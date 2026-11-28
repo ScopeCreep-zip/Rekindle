@@ -92,7 +92,8 @@ async function openInbox(pack: string, how: "tab" | "menu"): Promise<boolean> {
     ""
   ).catch(() => undefined);
   console.log(`[reenrol] ${pack} inbox (${how}) focus: ${focus}`);
-  if (!focus.startsWith("in panel")) throw new Error(`the ${pack} inbox (${how}) did not take focus: ${focus}`);
+  if (!focus.startsWith("in panel"))
+    throw new Error(`the ${pack} inbox (${how}) did not take focus: ${focus}`);
   const paint = await painted(browser, ".notification-panel");
   console.log(`[reenrol] ${pack} inbox (${how}) painted: ${JSON.stringify(paint)}`);
   return paint.total > 0 && paint.changed >= paint.total / 2;
@@ -487,20 +488,25 @@ describe("a restored copy re-enrols the device: the original is told and offered
 
     // Read the normal Host view from the real app: the device is enrolled
     // again and the unlock barrier no longer holds its op; the line, which
-    // showed the label while it was held, is gone. Each sample reads the
-    // Host's view and the line together, and they must agree.
+    // showed the label while it was held, is gone. The two reads cannot be
+    // one instant, so each sample reads the line FIRST and the Host's view
+    // after it: the line may only clear in answer to the Host clearing, so
+    // a line already gone while the Host, read later, still holds the op is
+    // the shell running ahead of the Host. A line still shown while the Host
+    // has just cleared is the event in flight, and the final read below
+    // must find it gone.
     await openCommunity(browser, COMMUNITY);
     const disagreements: string[] = [];
     await waitUntil(
       async () => {
-        const view = await deviceView();
         const line = (
           (await browser.execute(
             () => document.querySelector(".catch-up-notice")?.textContent ?? ""
           )) as string
         ).trim();
-        if (view?.held !== line.includes(LABEL))
-          disagreements.push(`held ${view?.held}, line "${line}"`);
+        const view = await deviceView();
+        if (view?.held === true && !line.includes(LABEL))
+          disagreements.push(`line "${line}" gone while the Host still held the op`);
         return view?.status === "enrolled" && !view.held;
       },
       NET_WAIT_MS * 2,
