@@ -2,11 +2,15 @@
 
 use std::collections::BTreeMap;
 
-use super::*;
+use rekindle_types::dto::skin_library::SkinApplyFailure;
 use rekindle_types::subscription_events::{
-    CallEvent, MembershipEvent, NotificationEvent, PresenceEvent, PresenceSnapshot, VoiceEvent,
-    VoiceScope,
+    CallEvent, ChannelMessageEvent, MembershipEvent, NotificationEvent, PresenceEvent,
+    PresenceSnapshot, SubscriptionEvent, SystemEvent, VoiceEvent, VoiceScope,
 };
+
+use super::WebviewEvent;
+use crate::event_router::Audience;
+use crate::window_labels as labels;
 
 const PK: &str = "3f1a9c0b7e2d4f6a8b1c3e5d7f9a0b2c4d6e8f0a1b3c5d7e9f1a2b4c6d8e0f1a";
 const CALL: &str = "0123456789abcdef0123456789abcdef";
@@ -40,12 +44,13 @@ fn the_skin_minimum_notice_only_reaches_the_constrained_window() {
         WebviewEvent::Subscription(SubscriptionEvent::System(SystemEvent::SkinApplyFailed {
             window: "buddy-list".to_owned(),
             skin: "builtin:total-chaos".to_owned(),
-            cause: rekindle_types::dto::skin_library::SkinApplyFailure::WindowTooSmall {
+            cause: SkinApplyFailure::WindowTooSmall {
                 width: 470,
                 height: 380,
             },
             notice: "This skin needs a window at least 470 × 380 pixels.".to_owned(),
             reverted: false,
+            notify_settings: false,
         }));
     assert!(event.audience().includes("buddy-list"));
     assert!(!event.audience().includes("settings"));
@@ -377,32 +382,40 @@ fn a_skin_trial_reaches_the_settings_window_only() {
     }
 }
 
-/// Plan SK2-T1: a skin a window could not apply reaches that window, by
-/// label, and Settings; no other window.
 #[test]
-fn a_skin_apply_failure_reaches_its_window_and_settings_only() {
-    let e = WebviewEvent::Subscription(SubscriptionEvent::System(SystemEvent::SkinApplyFailed {
-        window: "chat-0123456789ab".into(),
-        skin: "builtin:xfire-classic".into(),
-        cause: rekindle_types::dto::skin_library::SkinApplyFailure::SheetError {
-            detail: "failed to load".into(),
-        },
-        notice: "Rekindle could not load the skin for this window.".into(),
-        reverted: false,
-    }));
-    assert_eq!(e.channel(), "skin-apply-event");
-    let audience = e.audience();
-    assert!(audience.includes("chat-0123456789ab"));
-    assert!(audience.includes("settings"));
-    for label in [
-        "login",
-        "buddy-list",
-        "chat-ba9876543210",
-        "community-x",
-        "profile-x",
-    ] {
-        assert!(!audience.includes(label), "{label}");
+fn each_skin_load_timeout_reaches_its_window_and_settings_receives_one() {
+    let windows = ["chat-0123456789ab", "buddy-list"];
+    let cause = SkinApplyFailure::load_timeout();
+    let mut settings_deliveries = 0;
+    for (index, window) in windows.into_iter().enumerate() {
+        let event =
+            WebviewEvent::Subscription(SubscriptionEvent::System(SystemEvent::SkinApplyFailed {
+                window: window.into(),
+                skin: "builtin:xfire-classic".into(),
+                cause: cause.clone(),
+                notice: cause.notice(),
+                reverted: false,
+                notify_settings: index == 0,
+            }));
+        let audience = event.audience();
+        assert!(audience.includes(window));
+        assert!(!audience.includes(windows[1 - index]));
+        for unrelated in ["login", "chat-ba9876543210", "community-x", "profile-x"] {
+            assert!(!audience.includes(unrelated), "{unrelated}");
+        }
+        settings_deliveries += usize::from(audience.includes("settings"));
+
+        let envelope = event.envelope(None).unwrap();
+        assert_eq!(envelope.channel, "skin-apply-event");
+        assert_eq!(
+            envelope
+                .payload
+                .pointer("/system/skinApplyFailed/notice")
+                .and_then(serde_json::Value::as_str),
+            Some(SkinApplyFailure::LOAD_TIMEOUT_MESSAGE),
+        );
     }
+    assert_eq!(settings_deliveries, 1);
 }
 
 #[test]

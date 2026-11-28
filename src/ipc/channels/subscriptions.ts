@@ -316,12 +316,14 @@ export interface SkinApplyFailed {
   notice: string;
   /** The Host reverted `skin`, which was on trial. */
   reverted: boolean;
+  /** The Host chose this report for Settings → Appearance. */
+  notifySettings: boolean;
 }
 
 /**
  * Subscribe to a window's failure to apply a skin (`SystemEvent::
- * SkinApplyFailed`, plan SK2-T1): that window and Settings receive it on
- * `skin-apply-event`, after the Host logged it and reverted a skin on trial.
+ * SkinApplyFailed`, plan SK2-T1). The named window receives it on
+ * `skin-apply-event`. Settings also receives the first report of a failure.
  */
 export function subscribeSkinApplyFailed(
   onFailed: (failed: SkinApplyFailed) => void

@@ -177,29 +177,20 @@ fn subscription_audience(event: &SubscriptionEvent) -> Audience {
         SubscriptionEvent::System(
             SystemEvent::SkinTrialChanged { .. } | SystemEvent::QuickWipeChanged { .. },
         ) => Audience::kinds(&[WindowKind::Settings]),
-        // A skin a window could not apply goes to that window, by label,
-        // and to Settings, where skins are chosen and a trial ends (plan
-        // SK2-T1).
-        // Each of these also goes to the one window it names, by label (ADR 0013):
-        // - a window's Infoview, asked with its own label (`commands::infoview`);
-        // - a skin window's signals (plan SK2-A4 step 3, lead decision 48):
-        //   another chat window's set names another friend's capabilities;
-        // - a view switch pressed in a popup, addressed by the Host to its
-        //   launcher (plan SK2-N4).
-        // This arm stays ahead of the general SkinApplyFailed arm below.
+        // The first report also reaches Settings, where skins are chosen.
+        SubscriptionEvent::System(SystemEvent::SkinApplyFailed {
+            window,
+            notify_settings: true,
+            ..
+        }) => Audience::labels([window.clone()]).with_kinds(&[WindowKind::Settings]),
+        // A window's skin failure, Infoview, skin signals, and view switches
+        // from a popup launcher reach only the window each event names.
         SubscriptionEvent::System(
-            SystemEvent::SkinApplyFailed {
-                window,
-                cause: rekindle_types::dto::skin_library::SkinApplyFailure::WindowTooSmall { .. },
-                ..
-            }
+            SystemEvent::SkinApplyFailed { window, .. }
             | SystemEvent::Infoview(InfoviewEvent::Updated { window, .. })
             | SystemEvent::SkinSignals { window, .. }
             | SystemEvent::SkinShell { window, .. },
         ) => Audience::labels([window.clone()]),
-        SubscriptionEvent::System(SystemEvent::SkinApplyFailed { window, .. }) => {
-            Audience::labels([window.clone()]).with_kinds(&[WindowKind::Settings])
-        }
         SubscriptionEvent::System(
             // The Infoview shows the feed: the buddy list's and each chat
             // window's (plan E7.15, design §2.1).

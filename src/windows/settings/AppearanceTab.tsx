@@ -24,7 +24,7 @@ function refusal(e: unknown): string | null {
 
 /** Why a window could not show a skin, as one sentence (plan SK2-T1). */
 function failureText(f: SkinApplyFailed, name: string): string {
-  if (f.cause.type === "loadTimeout") return f.cause.data.message;
+  if (f.cause.type === "loadTimeout") return f.notice;
   const why =
     f.cause.type === "imageDecode"
       ? `its image ${f.cause.data.path.split("/").pop() ?? f.cause.data.path} did not load`
@@ -88,8 +88,9 @@ const AppearanceTab: Component = () => {
       if (t === null) refresh();
     });
     const skinSub = subscribeSkinEvents(() => refresh());
-    // Every window that applies the skin reports alone; the newest stands.
+    // The Host selects one report for Appearance per skin and cause.
     const failedSub = subscribeSkinApplyFailed((f) => {
+      if (!f.notifySettings) return;
       setFailed(f);
       if (f.reverted) refresh();
     });
