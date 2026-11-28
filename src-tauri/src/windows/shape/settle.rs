@@ -1,5 +1,5 @@
 //! Plan a Wayland margin update from an actual matching GTK allocation.
-//! The adapter performs the setters and confirms another allocation before
+//! The adapter performs the setters and verifies the live allocation before
 //! publishing. A planned canvas is never itself a published allocation.
 
 use std::time::{Duration, Instant};
@@ -34,6 +34,13 @@ pub(super) enum AllocationDecision {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum WaylandAllocation {
+    Current,
+    Resize(Canvas),
+    Await,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum MarginUpdate {
     Ready,
     SetMargins {
@@ -60,6 +67,21 @@ pub(super) struct Settling {
 }
 
 impl Settling {
+    pub fn select_wayland(
+        &mut self,
+        target: Canvas,
+        fixed: bool,
+        current: Option<Canvas>,
+        now: Instant,
+    ) -> WaylandAllocation {
+        let request = self.select(target, fixed, now);
+        match (current, request) {
+            (Some(canvas), _) if fixed || canvas == target => WaylandAllocation::Current,
+            (_, Some(size)) => WaylandAllocation::Resize(size),
+            _ => WaylandAllocation::Await,
+        }
+    }
+
     pub fn select(&mut self, target: Canvas, fixed: bool, now: Instant) -> Option<Canvas> {
         self.reset_transition();
         self.paint_retry = false;

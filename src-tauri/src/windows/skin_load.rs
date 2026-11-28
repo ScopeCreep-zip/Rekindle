@@ -551,7 +551,10 @@ pub(crate) fn start_apply(
         let (end, stop) = state.deliver(skin.to_owned(), href.to_owned(), now);
         watch_apply(window, &load, end, stop);
     }
-    state.begin_apply(serial, skin, href, expired, now)
+    let attempt = state.begin_apply(serial, skin, href, expired, now);
+    let label = window.label();
+    tracing::debug!(label, serial, ?attempt, "start_skin_apply");
+    attempt
 }
 
 fn watch_apply(window: &WebviewWindow, load: &Arc<Load>, end: Instant, stop: CancellationToken) {
@@ -585,6 +588,8 @@ pub(crate) fn finish_apply(window: &WebviewWindow, attempt_id: &str, href: Optio
         .state
         .lock()
         .finish_apply(attempt_id, href, Instant::now());
+    let (label, attempt) = (window.label(), attempt_id.parse::<u64>().ok());
+    tracing::debug!(label, ?attempt, committed, "finish_skin_apply");
     if committed && framed(window) {
         enqueue(window, &load);
     }

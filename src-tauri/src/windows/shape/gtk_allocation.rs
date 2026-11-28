@@ -19,7 +19,10 @@ use super::super::{
     desired, fitting, is_current, is_latest, logical::LogicalShape, publish, report_fit, settle,
     sizing, skin, Shaped,
 };
-use settle::{AllocationDecision, MarginUpdate, Settling, ShapeSettleError, PAINT_WAIT, SIZE_WAIT};
+use settle::{
+    AllocationDecision, MarginUpdate, Settling, ShapeSettleError, WaylandAllocation, PAINT_WAIT,
+    SIZE_WAIT,
+};
 
 type Canvas = (i32, i32);
 
@@ -261,21 +264,75 @@ impl Controller {
                 return;
             }
             let size = LogicalSize::new(sizing.wanted.0, sizing.wanted.1).cast::<i32>();
-            let is_fixed = widget.window().is_some_and(|root| fixed(root.state()));
+            let root = widget.window();
+            let is_fixed = root.as_ref().is_some_and(|root| fixed(root.state()));
             self.fixed.set(is_fixed);
-            let request = self.settling.borrow_mut().select(
-                (size.width, size.height),
+            let target = (size.width, size.height);
+            let now = Instant::now();
+            tracing::debug!(
+                label = self.label(),
+                generation = generation.serial,
                 is_fixed,
-                Instant::now(),
+                "GTK skin generation staged"
             );
-            if let Some(size) = request {
-                self.request(widget, size);
+            if self.wayland {
+                let allocation = widget.allocation();
+                let canvas = (allocation.width(), allocation.height());
+                // A first map must establish its allocation through GTK.
+                // A live switch can use the current one even if the compositor
+                // never sends a configure for this generation.
+                let current = (widget.is_mapped()
+                    && self.applied.get().is_some()
+                    && root.as_ref().is_some_and(|root| {
+                        root_canvas(root) == canvas && root.scale_factor() == widget.scale_factor()
+                    }))
+                .then_some(canvas);
+                let plan = self
+                    .settling
+                    .borrow_mut()
+                    .select_wayland(target, is_fixed, current, now);
+                match plan {
+                    WaylandAllocation::Current => {
+                        tracing::debug!(
+                            label = self.label(),
+                            generation = generation.serial,
+                            is_fixed,
+                            "GTK skin resize not needed"
+                        );
+                        self.allocate(widget, &allocation);
+                    }
+                    WaylandAllocation::Resize(size) => self.request(widget, size),
+                    WaylandAllocation::Await => tracing::debug!(
+                        label = self.label(),
+                        generation = generation.serial,
+                        is_fixed,
+                        "GTK skin waiting for matching allocation"
+                    ),
+                }
+            } else {
+                let request = self.settling.borrow_mut().select(target, is_fixed, now);
+                if let Some(size) = request {
+                    self.request(widget, size);
+                } else {
+                    tracing::debug!(
+                        label = self.label(),
+                        generation = generation.serial,
+                        is_fixed,
+                        "GTK skin resize deferred"
+                    );
+                }
             }
         }
         self.queue_layout(widget);
     }
 
     fn request(self: &Rc<Self>, widget: &gtk::ApplicationWindow, size: Canvas) {
+        tracing::debug!(
+            label = self.label(),
+            generation = self.selected.get(),
+            ?size,
+            "GTK skin allocation requested"
+        );
         if let Some(root) = widget.window().filter(|_| widget.is_mapped()) {
             self.freeze(widget, &root);
         }
@@ -409,6 +466,17 @@ impl Controller {
         };
         let logical_canvas = (f64::from(canvas.0), f64::from(canvas.1));
         let fitted = fitting(&self.target, &self.shaped, &generation, logical_canvas);
+        let fitted_generation = fitted.as_ref().map(|fit| fit.serial);
+        if self.applied.get().map(|stamp| stamp.serial) != Some(generation.serial) {
+            tracing::debug!(
+                label = self.label(),
+                generation = generation.serial,
+                ?fitted_generation,
+                ?canvas,
+                scale,
+                "GTK skin allocation accepted"
+            );
+        }
         let logical = if let Some(fitted) = fitted.as_ref() {
             let size = LogicalSize::new(f64::from(canvas.0), f64::from(canvas.1))
                 .to_physical(f64::from(scale));
@@ -464,8 +532,10 @@ impl Controller {
                     if let Some(size) = restore.filter(|size| *size != measured) {
                         root.resize(size.0, size.1);
                     }
-                    self.queue_layout(widget);
-                    return;
+                    if expected != canvas || measured != canvas {
+                        self.queue_layout(widget);
+                        return;
+                    }
                 }
                 Err(reason) => {
                     self.degrade(widget, reason);
@@ -483,6 +553,7 @@ impl Controller {
             let region_rects = logical.as_ref().map_or(0, |shape| shape.rects.len());
             tracing::debug!(
                 label = self.label(),
+                generation = generation.serial,
                 backend = if self.wayland { "wayland" } else { "x11" },
                 ?stamp,
                 ?bounds,
@@ -499,7 +570,10 @@ impl Controller {
         if changed || thawed {
             widget.queue_draw();
         }
-        let fits = fitted.is_some();
+        // A retained presentation only proves the previous skin fits.
+        let fits = fitted
+            .as_ref()
+            .is_some_and(|fit| !self.wayland || Arc::ptr_eq(fit, &generation));
         publish(&self.target, &self.shaped, &generation, fitted);
         report_fit(
             &self.target,

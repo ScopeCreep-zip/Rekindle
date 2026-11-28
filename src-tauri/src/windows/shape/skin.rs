@@ -178,6 +178,18 @@ pub fn refresh(app: &AppHandle, announced: Option<SkinApplied>) {
         return;
     };
     let generation = super::begin_fetch(app);
+    if let Some(skin) = &announced {
+        for window in app.webview_windows().values() {
+            if super::super::skin_load::framed(window) {
+                tracing::debug!(
+                    label = window.label(),
+                    generation,
+                    "SkinChanged handed to native presentation"
+                );
+                super::super::skin_load::delivered(window, skin);
+            }
+        }
+    }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         if let Err(error) = stage(&app, &state, generation, announced).await {
