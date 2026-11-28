@@ -158,7 +158,16 @@ async fn dead_behind_dropped_hints(community: &Community, x: usize, settle: Dura
     for node in 1..community.nodes.len() {
         sim.fault(Fault::DropFrom { node, per_mille: 0 });
     }
-    assert_eq!(cached(community, x).await, old, "the hint was dropped");
+    let record = record_of(community, x).await;
+    let verified = community.nodes[0]
+        .host
+        .governance()
+        .netsim_member_route_version(&community.anchor, &record);
+    assert_eq!(
+        verified.map(|route| route.blob),
+        old,
+        "the dropped hint never advanced the verified M/6 publication"
+    );
 }
 
 /// Node 0 calls node `x`: the call lands, after exactly one `M`/6 read and
@@ -448,7 +457,7 @@ async fn member_call_reread_rejects_a_late_read_and_probe_after_the_successor_di
         let successor = dee.routes.own_blob(RouteClass::General).unwrap();
         assert_ne!(successor, old.blob);
         assert_eq!(cached(&community, 1).await, Some(successor.clone()));
-        caller.netsim_declare_member_route_dead(&community.anchor, successor);
+        caller.netsim_declare_member_route_dead(successor);
         assert!(!caller.netsim_observe_route_value(&community.anchor, &record, &previous));
         resume.send(()).unwrap();
     };

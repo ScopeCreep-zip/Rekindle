@@ -98,7 +98,20 @@ impl HostGovernance {
 
     pub(super) fn cached_route(&self, community: &str, record: &str) -> Option<RouteVersion> {
         let map = self.ctx.communities.map().read();
-        map.get(community)?.member_routes.get(record).cloned()
+        map.get(community)?
+            .member_routes
+            .get(record)
+            .filter(|route| !self.route_declared_dead(&route.blob))
+            .cloned()
+    }
+
+    pub(super) fn held_route(&self, community: &str, record: &str) -> Option<RouteVersion> {
+        let map = self.ctx.communities.map().read();
+        map.get(community)?
+            .member_routes
+            .highest(record)
+            .filter(|route| self.route_declared_dead(&route.blob))
+            .cloned()
     }
 
     pub(super) fn route_read_lock(&self, community: &str, record: &str) -> Option<Arc<Mutex<()>>> {
@@ -125,20 +138,26 @@ impl HostGovernance {
         let (seen, disposition) = {
             let mut map = self.ctx.communities.map().write();
             let cache = &mut map.get_mut(community)?.member_routes;
+            let prior_seq = cache
+                .highest(record)
+                .filter(|prior| prior.blob == version.blob)
+                .map(|prior| prior.seq);
             if !cache.verify(record, version) {
                 trace_route(control, record, Some(version), "stale");
                 return None;
             }
-            let seen = self.route_read_at(record, &version.blob, version.seq);
-            let dead = self.route_declared_dead(&version.blob);
+            let seen = self.route_read_at(record, &version.blob, version.seq, prior_seq);
+            let held = matches!(seen, DeadRouteVerdict::Held | DeadRouteVerdict::Probe);
             let unchanged = Some(version.blob.as_slice()) == failed_blob;
-            if !unchanged || dead {
-                cache.set_usable(record, version, !dead);
+            // Keep a verified held publication selectable as soon as the
+            // shared transport verdict clears, including a probe from DM.
+            if !unchanged || held || seen == DeadRouteVerdict::Cleared {
+                cache.set_usable(record, version, true);
             }
-            let disposition = if unchanged {
-                "unchanged"
-            } else if dead {
+            let disposition = if held {
                 "dead"
+            } else if unchanged && seen != DeadRouteVerdict::Cleared {
+                "unchanged"
             } else {
                 "usable"
             };
@@ -294,30 +313,28 @@ impl HostGovernance {
         control: &str,
     ) -> Option<RouteVersion> {
         if let Some(cached) = self.cached_route(community, &binding.record) {
-            if !self.route_declared_dead(&cached.blob) {
-                trace_route(control, &binding.record, Some(&cached), "cached");
-                return Some(cached);
-            }
+            trace_route(control, &binding.record, Some(&cached), "cached");
+            return Some(cached);
+        }
+        if let Some(held) = self.held_route(community, &binding.record) {
             return self
                 .reread_route(
                     community,
                     member,
                     binding,
-                    FailedRoute::Version(&cached),
+                    FailedRoute::Version(&held),
                     control,
                 )
                 .await;
         }
         let lock = self.route_read_lock(community, &binding.record)?;
         let _reading = lock.lock().await;
-        if let Some(cached) = self
-            .cached_route(community, &binding.record)
-            .filter(|version| !self.route_declared_dead(&version.blob))
-        {
+        if let Some(cached) = self.cached_route(community, &binding.record) {
             trace_route(control, &binding.record, Some(&cached), "cached");
             return Some(cached);
         }
         if !self.may_read_route(community, &binding.record, Instant::now()) {
+            self.probe_capped_route(community, binding);
             trace_route(control, &binding.record, None, "capped");
             return None;
         }
@@ -376,15 +393,14 @@ impl HostGovernance {
     #[must_use]
     pub fn routed_members(&self, community: &str) -> Vec<(String, Vec<u8>)> {
         let me = self.me_in(community);
-        let mut map = self.ctx.communities.map().write();
-        let Some(c) = map.get_mut(community) else {
+        let map = self.ctx.communities.map().read();
+        let Some(c) = map.get(community) else {
             return Vec::new();
         };
         let Some(state) = &c.governance_state else {
             return Vec::new();
         };
-        let cache = &mut c.member_routes;
-        cache.forget_blobs(|blob| self.route_declared_dead(blob));
+        let cache = &c.member_routes;
         state
             .members
             .keys()
@@ -392,7 +408,8 @@ impl HostGovernance {
             .filter_map(|member| {
                 let route = member_device_records(state, community, member)
                     .into_iter()
-                    .find_map(|binding| cache.get(binding.record))?;
+                    .filter_map(|binding| cache.get(binding.record))
+                    .find(|route| !self.route_declared_dead(&route.blob))?;
                 Some((member.to_hex(), route.blob.clone()))
             })
             .collect()
@@ -418,8 +435,27 @@ impl HostGovernance {
         state.members.get(&member)?;
         member_device_records(state, community, &member)
             .into_iter()
-            .find_map(|binding| c.member_routes.get(binding.record))
+            .filter_map(|binding| c.member_routes.get(binding.record))
+            .find(|route| !self.route_declared_dead(&route.blob))
             .map(|route| route.blob.clone())
+    }
+
+    /// Inspect the verified watermark independently of transport liveness.
+    #[cfg(feature = "netsim-entry")]
+    #[must_use]
+    pub fn netsim_member_route_version(
+        &self,
+        community: &str,
+        record: &str,
+    ) -> Option<RouteVersion> {
+        self.ctx
+            .communities
+            .map()
+            .read()
+            .get(community)?
+            .member_routes
+            .highest(record)
+            .cloned()
     }
 
     /// Deliver a verified version as a delayed replica read in the simulator.
@@ -453,13 +489,9 @@ impl HostGovernance {
 
     /// Deliver a route death on this simulator reader.
     #[cfg(feature = "netsim-entry")]
-    pub fn netsim_declare_member_route_dead(&self, community: &str, blob: Vec<u8>) {
+    pub fn netsim_declare_member_route_dead(&self, blob: Vec<u8>) {
         if let Ok(transport) = self.transport() {
             transport.liveness().declare_dead_by_veilid(&[blob]);
-        }
-        if let Some(c) = self.ctx.communities.map().write().get_mut(community) {
-            c.member_routes
-                .forget_blobs(|blob| self.route_declared_dead(blob));
         }
     }
 }

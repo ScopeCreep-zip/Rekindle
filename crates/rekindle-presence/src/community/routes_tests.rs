@@ -35,7 +35,7 @@ fn a_dead_successor_keeps_its_watermark_against_stale_reads_and_probes() {
     assert!(cache.set_usable("record", &successor, true));
     assert!(!cache.set_usable("record", &initial, false));
     assert_eq!(cache.get("record"), Some(&successor));
-    cache.forget_blobs(|blob| blob == successor.blob);
+    assert!(cache.set_usable("record", &successor, false));
     assert_eq!(cache.get("record"), None);
     assert!(cache.is_current("record", &successor));
     assert!(!cache.verify("record", &initial));

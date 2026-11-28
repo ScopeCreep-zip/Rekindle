@@ -3,13 +3,46 @@
 //! answer visible. Watches or concurrent reads can advance M/6 meanwhile.
 
 use rekindle_presence::community::RouteVersion;
+use rekindle_route::dead_routes::DeadRouteVerdict;
 use rekindle_transport::liveness::dead::Probed;
 use rekindle_transport::route_trace::blob_tag;
 use rekindle_utils::log_scrub::tag;
+use tokio::time::Instant;
 
+use super::member_route_cache::RouteRecord;
 use super::HostGovernance;
 
 impl HostGovernance {
+    /// A capped re-read can still re-test its last verified publication.
+    /// Claim the same per-blob slot as profile reads and M/6 watches.
+    pub(super) fn probe_capped_route(&self, community: &str, binding: &RouteRecord) {
+        let record = &binding.record;
+        if self
+            .resolve_binding(community, record, binding.frontier)
+            .is_none_or(|(_, current)| current != *binding)
+        {
+            return;
+        }
+        let version = {
+            let mut map = self.ctx.communities.map().write();
+            let Some(cache) = map.get_mut(community).map(|c| &mut c.member_routes) else {
+                return;
+            };
+            let Some(version) = cache.highest(record).cloned() else {
+                return;
+            };
+            let seen = self.route_read_at(record, &version.blob, version.seq, None);
+            if matches!(seen, DeadRouteVerdict::Held | DeadRouteVerdict::Probe) {
+                cache.set_usable(record, &version, true);
+            }
+            if seen != DeadRouteVerdict::Probe {
+                return;
+            }
+            version
+        };
+        self.spawn_member_route_probe(community, record, version);
+    }
+
     pub(crate) fn take_probed_route(
         &self,
         community: &str,
@@ -23,8 +56,15 @@ impl HostGovernance {
                 .map()
                 .write()
                 .get_mut(community)
-                .is_some_and(|c| c.member_routes.set_usable(record, version, true));
+                .is_some_and(|c| {
+                    if !c.member_routes.set_usable(record, version, true) {
+                        return false;
+                    }
+                    c.member_routes.finish_reread(record, true, Instant::now());
+                    true
+                });
         if current {
+            self.ctx.communities.unlock_barriers().poke(community);
             self.drain_pending_mesh(community);
         }
         current
@@ -50,6 +90,9 @@ impl HostGovernance {
         let Ok(node) = self.transport() else {
             return false;
         };
+        if !node.liveness().route_declared_dead(&version.blob) {
+            return false;
+        }
         let disposition = match node.probe_route(&version.blob).await {
             Probed::Answered => {
                 if self.take_probed_route(community, record, version) {

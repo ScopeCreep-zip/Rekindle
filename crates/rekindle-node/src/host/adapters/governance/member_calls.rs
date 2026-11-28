@@ -112,9 +112,13 @@ impl HostGovernance {
         let record = &binding.record;
         // The typed call sees an unusable cached blob and gets its one
         // retry budget here, so a cold re-resolution cannot spend it twice.
-        let initial = match self.cached_route(community, record) {
+        let initial = match self
+            .cached_route(community, record)
+            .or_else(|| self.held_route(community, record))
+        {
             Some(cached) => cached,
             None if !self.may_read_route(community, record, Instant::now()) => {
+                self.probe_capped_route(community, binding);
                 trace_route(control, record, None, "capped");
                 return Err(MemberCallError::Unreachable);
             }
@@ -131,11 +135,13 @@ impl HostGovernance {
         {
             return Err(MemberCallError::NoRoute);
         }
-        trace_route(control, record, Some(&initial), "call");
-        match self.call_route_typed(&initial.blob, payload.to_vec()).await {
-            Ok(reply) => return Ok(reply),
-            Err(error) if error.rereads_route() => {}
-            Err(error) => return Err(MemberCallError::Call(error.to_string())),
+        if !self.route_declared_dead(&initial.blob) {
+            trace_route(control, record, Some(&initial), "call");
+            match self.call_route_typed(&initial.blob, payload.to_vec()).await {
+                Ok(reply) => return Ok(reply),
+                Err(error) if error.rereads_route() => {}
+                Err(error) => return Err(MemberCallError::Call(error.to_string())),
+            }
         }
         let fresh = self
             .reread_route(
@@ -185,18 +191,22 @@ impl HostGovernance {
         let now = Instant::now();
         let (failed_blob, attempted) = match failed {
             FailedRoute::Version(version) => {
-                self.route_failed(community, record, version);
+                if !self.route_declared_dead(&version.blob) {
+                    self.route_failed(community, record, version);
+                }
                 (version.blob.as_slice(), Some(version))
             }
             FailedRoute::Blob(blob) => (blob, None),
         };
-        if let Some(fresh) = self.cached_route(community, record).filter(|version| {
-            version.blob != failed_blob && !self.route_declared_dead(&version.blob)
-        }) {
+        if let Some(fresh) = self
+            .cached_route(community, record)
+            .filter(|version| version.blob != failed_blob)
+        {
             trace_route(control, record, Some(&fresh), "cached_after_failure");
             return Some(fresh);
         }
         if !self.may_read_route(community, record, now) {
+            self.probe_capped_route(community, binding);
             trace_route(control, record, attempted, "capped");
             return None;
         }
@@ -219,13 +229,15 @@ impl HostGovernance {
         }
         let mut map = self.ctx.communities.map().write();
         let cache = &mut map.get_mut(community)?.member_routes;
-        let fresh = cache
+        let usable = cache
             .get(record)
-            .filter(|current| {
-                current.blob.as_slice() != failed_blob && !self.route_declared_dead(&current.blob)
-            })
+            .filter(|current| !self.route_declared_dead(&current.blob));
+        let fresh = usable
+            .filter(|current| current.blob.as_slice() != failed_blob)
             .cloned();
-        cache.finish_reread(record, fresh.is_some(), now);
+        let republished = attempted
+            .is_some_and(|previous| usable.is_some_and(|current| current.seq > previous.seq));
+        cache.finish_reread(record, fresh.is_some() || republished, now);
         fresh
     }
 
@@ -243,7 +255,7 @@ impl HostGovernance {
         let bindings = self.route_records(community, &member);
         for binding in bindings {
             if let Some(current) = self.cached_route(community, &binding.record) {
-                if current.blob != failed_blob && !self.route_declared_dead(&current.blob) {
+                if current.blob != failed_blob {
                     return Some(current.blob);
                 }
             }
