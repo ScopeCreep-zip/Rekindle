@@ -66,10 +66,22 @@ impl Liveness {
 
     /// Observe a sequence on the record that published this route.
     pub fn route_read_on(&self, record: &str, blob: &[u8], seq: u64) -> DeadRouteVerdict {
+        self.route_read_on_with_prior(record, blob, seq, None)
+    }
+
+    /// Observe a publication with its previously verified sequence for
+    /// this record and blob, when known.
+    pub fn route_read_on_with_prior(
+        &self,
+        record: &str,
+        blob: &[u8],
+        seq: u64,
+        prior_seq: Option<u64>,
+    ) -> DeadRouteVerdict {
         let seen = self
             .dead
             .lock()
-            .observe_at(record, blob, seq, Instant::now());
+            .observe_at(record, blob, seq, prior_seq, Instant::now());
         match seen {
             DeadRouteVerdict::Cleared => tracing::info!(
                 blob = %route_trace::blob_tag(blob),

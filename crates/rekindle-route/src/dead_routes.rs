@@ -12,8 +12,8 @@
 //! the peer's unchanged record re-imports the same blob and Veilid tests and
 //! drops it again, once per attempt. It leaves after [`FAILURE_CACHE`] (the
 //! sender rule's failure cache, S4) or when a read of the peer's record
-//! returns it at a strictly higher seq than the first read after its death
-//! (the peer republished it; [`PeerLiveness::observe`]'s rule).
+//! returns it at a strictly higher seq than the known publication when
+//! it died (the peer republished it; [`PeerLiveness::observe`]'s rule).
 //!
 //! A peer whose route is alive never republishes it (its loopback passes,
 //! so Veilid tells it nothing), so a blob whose death was one test ping
@@ -38,8 +38,7 @@ use crate::liveness::{FAILURE_CACHE, REFETCH_GAP};
 #[derive(Debug, Clone)]
 struct Dead {
     at: Instant,
-    /// The record seq of the first read after the death; a strictly higher
-    /// one clears the entry.
+    /// The known publication per record; a strictly higher seq clears the entry.
     seen_seq: HashMap<String, u64>,
     /// When it was last handed out for a probe.
     probed: Option<Instant>,
@@ -122,19 +121,23 @@ impl DeadRoutes {
     }
 
     /// A read of the peer's record returned `blob` at `seq` at `now`: the
-    /// first read after its death is the baseline, a strictly higher seq
-    /// clears it, and the baseline seq read again one [`REFETCH_GAP`] after
-    /// the death or the last probe asks for a probe ([`DeadRouteVerdict`]).
+    /// first read after its death is the baseline for callers without a
+    /// prior sequence. A strictly higher seq clears it, and the baseline
+    /// seq read again one [`REFETCH_GAP`] after the death or the last
+    /// probe asks for a probe ([`DeadRouteVerdict`]).
     pub fn observe(&mut self, blob: &[u8], seq: u64, now: Instant) -> DeadRouteVerdict {
-        self.observe_at("", blob, seq, now)
+        self.observe_at("", blob, seq, None, now)
     }
 
-    /// Observe a version scoped to the record that published it.
+    /// Observe a version scoped to its publishing record. If the caller
+    /// retained a verified sequence for this blob on that record, use it
+    /// as the baseline even on the first read after death.
     pub fn observe_at(
         &mut self,
         record: &str,
         blob: &[u8],
         seq: u64,
+        prior_seq: Option<u64>,
         now: Instant,
     ) -> DeadRouteVerdict {
         if !self.is_dead(blob, now) {
@@ -143,7 +146,10 @@ impl DeadRoutes {
         let Some(d) = self.dead.get_mut(blob) else {
             return DeadRouteVerdict::NotDead;
         };
-        let seen = *d.seen_seq.entry(record.to_owned()).or_insert(seq);
+        let seen = *d
+            .seen_seq
+            .entry(record.to_owned())
+            .or_insert_with(|| prior_seq.unwrap_or(seq));
         if seq > seen {
             self.dead.remove(blob);
             return DeadRouteVerdict::Cleared;

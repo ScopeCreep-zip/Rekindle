@@ -11,8 +11,11 @@ use rekindle_ipc::protocol::IpcRequest;
 use rekindle_netsim::Fault;
 use rekindle_presence::community::REREAD_BACKOFF_MIN;
 use rekindle_records::port::RouteClass;
+use rekindle_route::liveness::{FAILURE_CACHE, REFETCH_GAP};
 use rekindle_transport::operations::direct::CALL_DEADLINE;
+use rekindle_transport::route_trace::blob_tag;
 use rekindle_types::dht_layout::member_record::{BEAT, CARD, GOV_HEAD, ROUTES};
+use rekindle_types::display_catch_up::PendingGovKind;
 use rekindle_types::id::PseudonymKey;
 use rekindle_types::intent::IntentProof;
 
@@ -55,33 +58,20 @@ async fn two_restarts_release_the_unlock_barriers_with_a_fresh_inert_device() {
     );
     let old_head = community.sim.network_get(&record, GOV_HEAD).unwrap();
 
-    // Netsim restarts its allocation counters. Rotate Dee's route before
-    // shutdown so the first allocation after restart cannot reuse its id.
-    let dee_routes = &community.nodes[DEE].routes;
-    let old_dee = dee_routes.own_blob(RouteClass::General).unwrap();
-    dee_routes.replace_own_class(RouteClass::General);
     let dee_author = community.nodes[DEE]
         .host
         .governance()
         .my_pseudonym(&community.anchor)
         .unwrap();
-    assert!(
-        eventually(&community.sim, LIMIT, || async {
-            dee_routes
-                .own_blob(RouteClass::General)
-                .is_some_and(|route| {
-                    route != old_dee
-                        && network_route(&community, &dee_record, &dee_author) == Some(route)
-                })
-        })
-        .await,
-        "Dee advertises a route from before the restart"
-    );
+    rotate_dees_route(&community, &dee_record, &dee_author).await;
     let records = [(ARI, &record, &author), (DEE, &dee_record, &dee_author)];
     let stale = records.map(|(_, key, signer)| {
         network_route(&community, key, signer).expect("the old process published M/6")
     });
     restart_ring(&mut community).await;
+    for node in [ARI, DEE] {
+        block_answers(&community, node, false);
+    }
     // Allow the first D8 re-read window and several bounded frontier
     // rounds, including DHT/watch delivery during unlock.
     assert!(
@@ -119,6 +109,184 @@ async fn two_restarts_release_the_unlock_barriers_with_a_fresh_inert_device() {
         .is_err());
 }
 
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn re_enrol_restart_retests_dees_locally_dead_member_route() {
+    let mut community = Community::create(3, 7035).await;
+    community.join(DEE).await;
+    let retired = hold_original_re_enrolment(&mut community).await;
+
+    let record = own_record(&community, DEE);
+    let author = community.nodes[DEE]
+        .host
+        .governance()
+        .my_pseudonym(&community.anchor)
+        .unwrap();
+    let old = rotate_dees_route(&community, &record, &author).await;
+    let prior = community.sim.network_get(&record, ROUTES).unwrap();
+    let timeout_count = ari_timeouts().len();
+    let pass_count = ari_ring_passes();
+    restart_ring(&mut community).await;
+
+    let sim = &community.sim;
+    let ari = &community.nodes[ARI];
+    let dee = &community.nodes[DEE];
+    let barrier = ari.host.governance().unlock_barrier(&community.anchor);
+    assert!(barrier
+        .view()
+        .unwrap()
+        .pending
+        .iter()
+        .any(|op| op.kind == PendingGovKind::DeviceReEnrol));
+    assert!(
+        eventually(sim, CALL_DEADLINE * 5, || async {
+            dee.routes
+                .own_blob(RouteClass::General)
+                .is_some_and(|route| {
+                    route != old && network_route(&community, &record, &author) == Some(route)
+                })
+        })
+        .await,
+        "Dee published a fresh M/6 during catch-up"
+    );
+    let fresh = dee.routes.own_blob(RouteClass::General).unwrap();
+    let publication = sim.network_get(&record, ROUTES).unwrap();
+    assert!(publication.seq > prior.seq);
+    lose_restarted_route(&community, &fresh, timeout_count).await;
+    let reads = || sim.app_gets_at(ARI, &record, ROUTES);
+    let dead_reads = reads();
+    let died = tokio::time::Instant::now();
+    block_answers(&community, ARI, false);
+    block_answers(&community, DEE, false);
+
+    assert!(
+        eventually(sim, REFETCH_GAP.saturating_sub(CALL_DEADLINE), || async {
+            reads() > dead_reads
+        })
+        .await,
+        "Ari's one pre-gap re-read found the unchanged dead publication"
+    );
+    assert_eq!(barrier.phase(), BarrierPhase::CatchingUp);
+    // A mesh send failed on the same blob while the barrier was waiting.
+    // Its production recovery path shares the member call's D8 cap.
+    assert!(ari
+        .host
+        .governance()
+        .reread_member_route(&community.anchor, &author.to_hex(), &fresh)
+        .await
+        .is_none());
+    assert!(died.elapsed() < REFETCH_GAP);
+    let capped_reads = reads();
+    let bound = REFETCH_GAP + CALL_DEADLINE * 4;
+    assert!(bound < FAILURE_CACHE);
+    assert!(
+        eventually(sim, bound.saturating_sub(died.elapsed()), || async {
+            barrier.phase() == BarrierPhase::Passed
+        })
+        .await,
+        "Ari must get a ring answer before the dead mark expires"
+    );
+    assert_eq!(
+        ari_ring_passes(),
+        pass_count + 1,
+        "Ari passed with one actual ring answer"
+    );
+    let probes = crate::logs::logged(
+        ARI,
+        &["still published one re-fetch gap later", &blob_tag(&fresh)],
+    );
+    assert_eq!(
+        probes.len(),
+        1,
+        "one shared liveness probe for Dee's unchanged blob"
+    );
+    assert_eq!(
+        reads(),
+        capped_reads,
+        "the liveness probe did not re-read M/6"
+    );
+    assert!(
+        eventually(sim, LIMIT, || async {
+            barrier.view().is_none() && community_key(&community, ARI) != retired
+        })
+        .await,
+        "the verified frontier reply releases Ari's persisted re-enrolment"
+    );
+    assert_eq!(sim.network_get(&record, ROUTES), Some(publication));
+    assert_eq!(dee.routes.own_blob(RouteClass::General), Some(fresh));
+}
+
+/// Netsim resets the route allocation counters on restart. Rotate first so
+/// the post-restart allocation cannot reuse the last published route ID.
+async fn rotate_dees_route(community: &Community, record: &str, author: &PseudonymKey) -> Vec<u8> {
+    let routes = &community.nodes[DEE].routes;
+    let old = routes.own_blob(RouteClass::General).unwrap();
+    routes.replace_own_class(RouteClass::General);
+    assert!(
+        eventually(&community.sim, LIMIT, || async {
+            routes.own_blob(RouteClass::General).is_some_and(|current| {
+                current != old && network_route(community, record, author) == Some(current)
+            })
+        })
+        .await,
+        "Dee publishes a distinct route before the restart"
+    );
+    routes.own_blob(RouteClass::General).unwrap()
+}
+
+fn ari_timeouts() -> Vec<String> {
+    crate::logs::logged(ARI, &["community-envelope RPC timed out"])
+}
+
+fn ari_ring_passes() -> usize {
+    crate::logs::logged(
+        ARI,
+        &[
+            "unlock barrier phase",
+            "phase=passed",
+            "ring=1",
+            "answers=1",
+        ],
+    )
+    .len()
+}
+
+async fn lose_restarted_route(community: &Community, fresh: &[u8], earlier_timeouts: usize) {
+    let sim = &community.sim;
+    let tag = blob_tag(fresh);
+    assert!(
+        eventually(sim, CALL_DEADLINE * 5, || async {
+            ari_timeouts()
+                .iter()
+                .skip(earlier_timeouts)
+                .any(|line| line.contains(&tag))
+        })
+        .await,
+        "Ari's first call to Dee's restarted M/6 timed out"
+    );
+    assert_eq!(phase(community, ARI), BarrierPhase::CatchingUp);
+    let transport = community.nodes[ARI].host.friend_host().node().unwrap();
+    assert!(!transport.liveness().route_declared_dead(fresh));
+    sim.fault(Fault::RemoteTestLost {
+        importer: ARI,
+        owner: DEE,
+        class: RouteClass::General,
+    });
+    assert!(
+        eventually(sim, CALL_DEADLINE * 10, || async {
+            transport.liveness().route_declared_dead(fresh)
+        })
+        .await,
+        "Veilid on Ari alone declared Dee's fresh route dead"
+    );
+    assert_eq!(
+        community.nodes[DEE]
+            .routes
+            .own_blob(RouteClass::General)
+            .as_deref(),
+        Some(fresh)
+    );
+}
+
 async fn wait_for_inert_binding(community: &Community, author: &PseudonymKey, key: &[u8; 32]) {
     assert!(
         eventually(&community.sim, LIMIT, || async {
@@ -145,6 +313,25 @@ async fn wait_for_inert_binding(community: &Community, author: &PseudonymKey, ke
 }
 
 async fn retire_and_re_enrol_original(community: &mut Community) {
+    let retired = hold_original_re_enrolment(community).await;
+    block_answers(community, DEE, false);
+    assert!(
+        eventually(&community.sim, LIMIT, || async {
+            phase(community, ARI) == BarrierPhase::Passed
+                && community_key(community, ARI) != retired
+                && community.nodes[ARI]
+                    .host
+                    .governance()
+                    .unlock_barrier(&community.anchor)
+                    .view()
+                    .is_none()
+        })
+        .await,
+        "one verified answer releases the held re-enrolment"
+    );
+}
+
+async fn hold_original_re_enrolment(community: &mut Community) -> [u8; 32] {
     assert!(
         eventually(&community.sim, LIMIT, || async {
             community.nodes[ARI]
@@ -201,21 +388,7 @@ async fn retire_and_re_enrol_original(community: &mut Community) {
         "{answer:?}"
     );
     assert_eq!(community_key(community, ARI), retired);
-    block_answers(community, DEE, false);
-    assert!(
-        eventually(&community.sim, LIMIT, || async {
-            phase(community, ARI) == BarrierPhase::Passed
-                && community_key(community, ARI) != retired
-                && community.nodes[ARI]
-                    .host
-                    .governance()
-                    .unlock_barrier(&community.anchor)
-                    .view()
-                    .is_none()
-        })
-        .await,
-        "one verified answer releases the held re-enrolment"
-    );
+    retired
 }
 
 async fn restart_ring(community: &mut Community) {
@@ -235,7 +408,6 @@ async fn restart_ring(community: &mut Community) {
     tokio::join!(unlock(community, ARI), unlock(community, DEE));
     for node in [ARI, DEE] {
         assert_eq!(phase(community, node), BarrierPhase::CatchingUp);
-        block_answers(community, node, false);
     }
 }
 

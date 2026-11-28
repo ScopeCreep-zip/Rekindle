@@ -40,12 +40,17 @@ impl MemberRouteCache {
             .map(|r| &r.highest)
     }
 
+    /// The highest verified version, even when transport or a failed call
+    /// prevents its use.
+    #[must_use]
+    pub fn highest(&self, record: &str) -> Option<&RouteVersion> {
+        self.by_record.get(record).map(|r| &r.highest)
+    }
+
     /// Whether `version` is still the highest verified version.
     #[must_use]
     pub fn is_current(&self, record: &str, version: &RouteVersion) -> bool {
-        self.by_record
-            .get(record)
-            .is_some_and(|r| r.highest == *version)
+        self.highest(record) == Some(version)
     }
 
     /// Accept only an advance or the same verified version. Observing a
@@ -79,15 +84,6 @@ impl MemberRouteCache {
         };
         held.usable = usable;
         true
-    }
-
-    /// Mark every route the transport declared dead as unusable.
-    pub fn forget_blobs(&mut self, mut dead: impl FnMut(&[u8]) -> bool) {
-        for held in self.by_record.values_mut() {
-            if held.usable && dead(&held.highest.blob) {
-                held.usable = false;
-            }
-        }
     }
 
     /// Keep the records that are still eligible in the merged view.
