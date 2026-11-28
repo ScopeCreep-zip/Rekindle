@@ -232,6 +232,18 @@ fn state_selector(element: &str, state: RegionState) -> Option<String> {
     })
 }
 
+/// Whether `slot`'s disabled state falls back to its normal art. Only the
+/// scrollbar's chrome does: its `:disabled` is an arrow or track at the end
+/// of travel, not an action the Host refuses with a reason, so the owner's
+/// "never hide" ruling keeps it drawn (Xfire drew it normally where a pack
+/// has no disabled scrollbar art); a pack's own disabled scrollbar image
+/// still wins. Every other slot's disabled control is visibly disabled:
+/// its own disabled image, else none.
+#[must_use]
+pub fn disabled_keeps_normal_art(slot: &str) -> bool {
+    family(slot) == "scrollbar"
+}
+
 /// Cascade order: a later state wins at equal specificity.
 const ORDER: [RegionState; 6] = [
     RegionState::WindowInactive,
@@ -380,11 +392,13 @@ fn rules(
             // ruling: visibly disabled): the pack's own disabled image, else
             // none, and the shell's disabled look (00-rules.css: its
             // `text.disabled` label and dashed inset outline) shows instead.
-            let (fallback, fallback_still) = if state == RegionState::Disabled {
-                ("none".to_owned(), "none".to_owned())
-            } else {
-                (format!("var({normal})"), normal_still.clone())
-            };
+            // Scrollbar chrome excepted ([`disabled_keeps_normal_art`]).
+            let (fallback, fallback_still) =
+                if state == RegionState::Disabled && !disabled_keeps_normal_art(slot.id) {
+                    ("none".to_owned(), "none".to_owned())
+                } else {
+                    (format!("var({normal})"), normal_still.clone())
+                };
             let _ = write!(
                 out,
                 "  {} {{\n    border-image: var({}, {fallback});\n  }}\n",
