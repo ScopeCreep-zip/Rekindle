@@ -12,7 +12,7 @@ fn revision() -> u64 {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Allocation {
+pub(super) struct WebviewAllocation {
     pub css: (u32, u32),
     pub physical: PhysicalSize<u32>,
     pub origin: (i32, i32),
@@ -55,7 +55,7 @@ pub struct Viewport {
 }
 
 impl Viewport {
-    fn matches(self, allocation: Allocation) -> bool {
+    fn matches(self, allocation: WebviewAllocation) -> bool {
         (self.width - f64::from(allocation.css.0)).abs() <= 0.5
             && (self.height - f64::from(allocation.css.1)).abs() <= 0.5
             && (self.device_pixel_ratio - allocation.scale).abs() <= 0.001
@@ -75,7 +75,7 @@ pub enum LayoutRequest {
 pub(super) struct Presentation {
     surface: u64,
     document: u64,
-    allocation: Option<Allocation>,
+    allocation: Option<WebviewAllocation>,
     selected: u64,
     observed_match: Option<bool>,
     snapshot: Option<LayoutSnapshot>,
@@ -102,7 +102,7 @@ impl Presentation {
         self.invalidate();
     }
 
-    pub fn allocation(&mut self, allocation: Option<Allocation>) -> bool {
+    pub fn allocation(&mut self, allocation: Option<WebviewAllocation>) -> bool {
         if self.allocation == allocation {
             return false;
         }
@@ -140,7 +140,7 @@ impl Presentation {
         &mut self,
         serial: u64,
         content_key: &str,
-        authored: impl FnOnce(Allocation) -> Option<Silhouette>,
+        authored: impl FnOnce(WebviewAllocation) -> Option<Silhouette>,
     ) -> bool {
         let Some(allocation) = self.allocation else {
             return false;
@@ -194,7 +194,10 @@ impl Presentation {
             .is_some_and(|snapshot| snapshot.key == *key)
     }
 
-    pub fn acknowledged(&self, request: &LayoutRequest) -> Option<(&Silhouette, Allocation)> {
+    pub fn acknowledged(
+        &self,
+        request: &LayoutRequest,
+    ) -> Option<(&Silhouette, WebviewAllocation)> {
         let LayoutRequest::Acknowledge { key, viewport } = request else {
             return None;
         };

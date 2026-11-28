@@ -27,8 +27,8 @@ use rekindle_types::dto::skin_library::SkinApplied;
 use tauri::{AppHandle, Manager, WebviewWindow, WindowEvent};
 use tokio::sync::{oneshot, watch};
 
-use presentation::{Allocation, Presentation};
 pub(crate) use presentation::{LayoutRequest, LayoutSnapshot};
+use presentation::{Presentation, WebviewAllocation};
 
 use crate::event_dispatch::WebviewEvent;
 use crate::state::SharedState;
@@ -145,7 +145,11 @@ fn send(window: &WebviewWindow, event: &WebviewEvent) {
     }
 }
 
-fn region(window: &WebviewWindow, shaped: &Shaped, input: Option<(&Silhouette, Allocation)>) {
+fn region(
+    window: &WebviewWindow,
+    shaped: &Shaped,
+    input: Option<(&Silhouette, WebviewAllocation)>,
+) {
     #[cfg(target_os = "linux")]
     let result = linux::apply(window, input);
     #[cfg(not(target_os = "linux"))]
@@ -180,7 +184,7 @@ fn reconcile(
     }
 }
 
-fn sample(window: &WebviewWindow) -> Option<Allocation> {
+fn sample(window: &WebviewWindow) -> Option<WebviewAllocation> {
     #[cfg(target_os = "linux")]
     {
         linux::sample(window)
@@ -193,7 +197,7 @@ fn update(
     window: &WebviewWindow,
     shaped: &Shaped,
     state: &mut Presentation,
-    allocation: Option<Allocation>,
+    allocation: Option<WebviewAllocation>,
 ) {
     if state.allocation(allocation) {
         region(window, shaped, None);

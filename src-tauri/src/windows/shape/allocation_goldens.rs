@@ -106,7 +106,7 @@ fn all_builtin_frames_keep_their_masks_at_minimum_preferred_and_larger_allocatio
 
 #[test]
 fn all_builtin_frames_choose_mode_at_actual_extent_boundaries() {
-    use super::Allocation;
+    use super::WebviewAllocation;
     use rekindle_skin::shape::{MAX_WINDOW_HEIGHT, MAX_WINDOW_WIDTH};
     use tauri::PhysicalSize;
 
@@ -127,7 +127,7 @@ fn all_builtin_frames_choose_mode_at_actual_extent_boundaries() {
                 (MAX_WINDOW_WIDTH + 1, h, false),
                 (w, MAX_WINDOW_HEIGHT + 1, false),
             ] {
-                let view = Allocation {
+                let view = WebviewAllocation {
                     css: (width, height),
                     physical: PhysicalSize::new(width, height),
                     origin: (0, 0),
@@ -147,7 +147,7 @@ fn all_builtin_frames_choose_mode_at_actual_extent_boundaries() {
 
 #[test]
 fn classic_uses_the_same_skin_in_both_recorded_tiles() {
-    use super::Allocation;
+    use super::WebviewAllocation;
     use tauri::PhysicalSize;
 
     let frames = frames("builtin:xfire-classic");
@@ -155,7 +155,7 @@ fn classic_uses_the_same_skin_in_both_recorded_tiles() {
         (SkinWindow::Main, (368, 555)),
         (SkinWindow::Chat, (332, 290)),
     ] {
-        let view = Allocation {
+        let view = WebviewAllocation {
             css: (w, h),
             physical: PhysicalSize::new(w, h),
             origin: (0, 0),
@@ -169,14 +169,14 @@ fn classic_uses_the_same_skin_in_both_recorded_tiles() {
 
 #[test]
 fn authored_region_keeps_hit_targets_with_root_offset_and_backing_scale() {
-    use super::Allocation;
+    use super::WebviewAllocation;
     use tauri::PhysicalSize;
 
     let frames = frames("builtin:symbiosis");
     let frame = SkinWindow::Main;
     let (layout, _) = &frames[&frame];
     let (w, h) = (400, 651);
-    let allocation = Allocation {
+    let allocation = WebviewAllocation {
         css: (w, h),
         physical: PhysicalSize::new(w * 2, h * 2),
         origin: (7, -3),

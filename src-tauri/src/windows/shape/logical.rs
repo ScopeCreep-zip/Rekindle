@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use super::geometry::{to_logical, LogicalRect, Silhouette, MAX_RECTS};
-use super::presentation::Allocation;
+use super::presentation::WebviewAllocation;
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(super) struct LogicalShape {
@@ -63,7 +63,10 @@ impl LogicalShape {
         Self::project_at(silhouette, canvas, scale, (0, 0))
     }
 
-    pub fn project_allocation(silhouette: &Silhouette, allocation: Allocation) -> Option<Self> {
+    pub fn project_allocation(
+        silhouette: &Silhouette,
+        allocation: WebviewAllocation,
+    ) -> Option<Self> {
         let root = (
             i32::try_from(allocation.root.0).ok()?,
             i32::try_from(allocation.root.1).ok()?,

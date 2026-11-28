@@ -307,7 +307,7 @@ fn transparent_pixels_in_a_served_hit_target_take_input_and_other_holes_stay_ope
     });
     let frames = decode(served).unwrap();
     let physical = PhysicalSize::new(8, 8);
-    let allocation = super::super::Allocation {
+    let allocation = super::super::WebviewAllocation {
         css: (4, 4),
         physical,
         origin: (0, 0),
