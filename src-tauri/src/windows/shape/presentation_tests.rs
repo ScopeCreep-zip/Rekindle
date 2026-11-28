@@ -1,6 +1,6 @@
 use tauri::PhysicalSize;
 
-use super::{Allocation, LayoutKey, LayoutMode, Presentation, Silhouette, Viewport};
+use super::{Allocation, LayoutKey, LayoutMode, LayoutRequest, Presentation, Silhouette, Viewport};
 
 fn allocation(width: u32, height: u32) -> Allocation {
     Allocation {
@@ -29,6 +29,15 @@ fn reconcile(state: &mut Presentation, serial: u64, href: &str) -> LayoutKey {
     state.snapshot().unwrap().key.clone()
 }
 
+fn acknowledges(state: &Presentation, key: &LayoutKey, viewport: Viewport) -> bool {
+    state
+        .acknowledged(&LayoutRequest::Acknowledge {
+            key: key.clone(),
+            viewport,
+        })
+        .is_some()
+}
+
 #[test]
 fn same_size_switches_and_three_rapid_generations_invalidate_old_commits() {
     let mut state = Presentation::default();
@@ -41,9 +50,9 @@ fn same_size_switches_and_three_rapid_generations_invalidate_old_commits() {
     assert!(!state.select(2));
     assert!(!state.reconcile(2, "B", |_| panic!("obsolete generation")));
     assert_eq!(a.surface_incarnation, c.surface_incarnation);
-    assert!(state.acknowledged(&a, css).is_none());
-    assert!(state.acknowledged(&b, css).is_none());
-    assert!(state.acknowledged(&c, css).is_some());
+    assert!(!acknowledges(&state, &a, css));
+    assert!(!acknowledges(&state, &b, css));
+    assert!(acknowledges(&state, &c, css));
 }
 
 #[test]
@@ -54,11 +63,11 @@ fn decode_and_acknowledgement_use_the_newest_allocation() {
     state.allocation(Some(allocation(399, 600)));
     let ready = reconcile(&mut state, 1, "A");
     assert_eq!(state.snapshot().unwrap().viewport, [399, 600]);
-    assert!(state.acknowledged(&decode, viewport(400, 600)).is_none());
+    assert!(!acknowledges(&state, &decode, viewport(400, 600)));
     state.allocation(Some(allocation(398, 600)));
     let committed = reconcile(&mut state, 1, "A");
-    assert!(state.acknowledged(&ready, viewport(399, 600)).is_none());
-    assert!(state.acknowledged(&committed, viewport(398, 600)).is_some());
+    assert!(!acknowledges(&state, &ready, viewport(399, 600)));
+    assert!(acknowledges(&state, &committed, viewport(398, 600)));
 }
 
 #[test]
@@ -72,21 +81,21 @@ fn first_map_remap_reload_and_label_reuse_change_the_scope() {
     let mapped = reconcile(&mut state, 1, "A");
     state.allocation(None);
     assert!(state.snapshot().is_none());
-    assert!(state.acknowledged(&mapped, css).is_none());
+    assert!(!acknowledges(&state, &mapped, css));
     state.allocation(Some(allocation));
     let remap = reconcile(&mut state, 1, "A");
     assert_ne!(mapped.surface_incarnation, remap.surface_incarnation);
-    assert!(state.acknowledged(&mapped, css).is_none());
+    assert!(!acknowledges(&state, &mapped, css));
     state.new_document();
     let reload = reconcile(&mut state, 1, "A");
     assert_ne!(remap.document_epoch, reload.document_epoch);
-    assert!(state.acknowledged(&remap, css).is_none());
+    assert!(!acknowledges(&state, &remap, css));
 
     let mut reused = Presentation::default();
     reused.allocation(Some(allocation));
     let fresh = reconcile(&mut reused, 1, "A");
-    assert!(reused.acknowledged(&reload, css).is_none());
-    assert!(reused.acknowledged(&fresh, css).is_some());
+    assert!(!acknowledges(&reused, &reload, css));
+    assert!(acknowledges(&reused, &fresh, css));
 }
 
 #[test]
@@ -96,12 +105,12 @@ fn mismatching_viewport_requires_reflow_even_for_a_large_allocation() {
     let authored = reconcile(&mut state, 1, "A");
     assert_eq!(state.snapshot().unwrap().mode, LayoutMode::Authored);
     let zoomed = viewport(320, 480);
-    assert!(state.acknowledged(&authored, zoomed).is_none());
+    assert!(!acknowledges(&state, &authored, zoomed));
     assert!(state.observe(&authored, zoomed));
     let reflow = reconcile(&mut state, 1, "A");
     assert_eq!(state.snapshot().unwrap().mode, LayoutMode::Reflowed);
-    assert!(state.acknowledged(&authored, viewport(400, 600)).is_none());
-    assert!(state.acknowledged(&reflow, zoomed).is_none());
+    assert!(!acknowledges(&state, &authored, viewport(400, 600)));
+    assert!(!acknowledges(&state, &reflow, zoomed));
     assert!(state.observe(&reflow, viewport(400, 600)));
     reconcile(&mut state, 1, "A");
     assert_eq!(state.snapshot().unwrap().mode, LayoutMode::Authored);
@@ -137,16 +146,16 @@ fn resize_scale_origin_and_compositor_changes_each_invalidate_the_native_cut() {
         let current = reconcile(&mut state, 1, "A");
         assert_ne!(old.geometry_revision, current.geometry_revision);
         assert_eq!(old.surface_incarnation, current.surface_incarnation);
-        assert!(state.acknowledged(&old, css).is_none());
+        assert!(!acknowledges(&state, &old, css));
         old = current;
         last = next;
     }
-    assert!(state.acknowledged(&old, css).is_none(), "scale has changed");
+    assert!(!acknowledges(&state, &old, css), "scale has changed");
     let matching = Viewport {
         device_pixel_ratio: last.scale,
         ..css
     };
-    assert!(state.acknowledged(&old, matching).is_some());
+    assert!(acknowledges(&state, &old, matching));
 }
 
 #[test]
@@ -172,8 +181,21 @@ fn layout_wire_uses_an_opaque_key_and_a_window_local_event() {
         "viewport": { "width": 400, "height": 600, "devicePixelRatio": 2 },
     }))
     .unwrap();
-    let super::LayoutRequest::Acknowledge { key, viewport } = request else {
-        panic!("expected an acknowledgement");
+    assert!(state.acknowledged(&request).is_some());
+}
+
+#[test]
+fn querying_and_measuring_without_a_commit_leave_input_rectangular() {
+    let mut state = Presentation::default();
+    state.allocation(Some(allocation(400, 600)));
+    let key = reconcile(&mut state, 1, "A");
+    let viewport = viewport(400, 600);
+    assert!(!state.observe(&key, viewport));
+    assert!(state.acknowledged(&LayoutRequest::Query).is_none());
+    let observation = LayoutRequest::Observe {
+        key: key.clone(),
+        viewport,
     };
-    assert!(state.acknowledged(&key, viewport).is_some());
+    assert!(state.acknowledged(&observation).is_none());
+    assert!(acknowledges(&state, &key, viewport));
 }
