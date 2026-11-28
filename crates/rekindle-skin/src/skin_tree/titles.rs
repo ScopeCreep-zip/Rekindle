@@ -335,19 +335,12 @@ fn walk(
     Ok(())
 }
 
-/// Labels every tab the pack draws as text (plan SK6): a `Tab` node with no
-/// art of its own is a text component, its word drawn by the engine from
-/// the pack's strings over its button part (Classic's `TabNormalText`,
-/// `Class="Text"` 40 x 15, `<Text>FriendsTitle</Text>`,
-/// `xfirecomponents.xml:1071-1079`, laid over `TabNormalButton`,
-/// `xfiremainwindow.xml:73-75`). Those strings are resource ids of the
-/// Xfire binary (`strings.xml:21`), so the words are the Host's names for
-/// the views ([`ViewKey::title`](rekindle_types::dto::skin_tree_role::ViewKey::title)): `{text}`, no cover, no glyph. A tab
-/// whose art draws its word (Alloy's, Symbiosis's icons) and the Host's
-/// own Communities tab, labelled already (rule N4), keep theirs.
+/// Supplies the Host's view name for text drawn above a tab button or
+/// directly on an artless tab. Bitmap tabs and the already labelled
+/// Communities clone retain their authored or served face.
 fn tab_words(nodes: &mut [SkinNode]) {
     for n in nodes {
-        if let NodeRole::Tab(view) = n.role {
+        if let NodeRole::Tab(view) | NodeRole::ViewTitle(view) = n.role {
             if n.art.is_none() && n.label.is_none() {
                 n.label = Some(NodeLabel {
                     text: view.title().to_owned(),

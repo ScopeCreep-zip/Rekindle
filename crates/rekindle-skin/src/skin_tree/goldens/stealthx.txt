@@ -33,12 +33,12 @@ popup MainMenuPopup
       HelpMenuText MenuTitle label "Help"
         HelpMenu Part
     TabHeader TabStrip
-      TabNormalText Tab(Friends) label "Friends"
-        TabNormalButton Part target [0, 0, 110, 21] art [0, 0, 110, 25] Short
-      TabServerText Tab(Servers) label "Servers"
-        TabServerButton Part target [0, 0, 110, 21] art [0, 0, 110, 25] Short
-      TabDownloadText Tab(Files) label "Downloads"
-        TabDownloadButton Part
+      TabNormalText ViewTitle(Friends) label "Friends"
+        TabNormalButton Tab(Friends) target [0, 0, 110, 21] art [0, 0, 110, 25] Short
+      TabServerText ViewTitle(Servers) label "Servers"
+        TabServerButton Tab(Servers) target [0, 0, 110, 21] art [0, 0, 110, 25] Short
+      TabDownloadText ViewTitle(Files) label "Downloads"
+        TabDownloadButton Tab(Files)
       TabDownloadText.Communities Tab(Communities) label "Communities" target [0, 0, 109, 16] art [0, 0, 109, 16] Short
         TabDownloadButton.Communities Part
     ButtonArea ButtonBar

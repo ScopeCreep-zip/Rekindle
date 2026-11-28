@@ -46,6 +46,7 @@ pub mod text_top;
 pub mod titles;
 mod triggers;
 pub mod validate;
+pub(crate) mod view_title;
 pub mod wired;
 
 #[cfg(test)]

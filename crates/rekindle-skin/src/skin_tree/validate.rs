@@ -45,6 +45,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rekindle_types::dto::skin::{SkinError, SkinRule, WindowLayout};
+use rekindle_types::dto::skin_action::{AppSignal, NodeState, NodeTrigger, SkinAction, SkinEvent};
 use rekindle_types::dto::skin_tree::{NodeArt, NodeRole, NodeSpan, SkinNode, SkinTree, ViewKey};
 
 /// The most nodes a tree may hold.
@@ -93,7 +94,11 @@ pub fn text_sized(n: &SkinNode) -> bool {
     n.art.is_none()
         && matches!(
             n.role,
-            NodeRole::MenuTitle | NodeRole::Tab(_) | NodeRole::StatusText | NodeRole::NameField
+            NodeRole::MenuTitle
+                | NodeRole::Tab(_)
+                | NodeRole::ViewTitle(_)
+                | NodeRole::StatusText
+                | NodeRole::NameField
         )
         && (empty(n.x.clone()) || empty(n.y.clone()))
 }
@@ -268,6 +273,52 @@ impl<'a> Apart<'a> {
     }
 }
 
+/// Refuses any press control with neither a primary trigger nor a Host
+/// disable cause. Name and status edit fields have their own input binding.
+pub(crate) fn check_controls(field: &str, nodes: &[SkinNode]) -> Result<(), SkinError> {
+    for node in nodes {
+        let needs_action = matches!(
+            node.role,
+            NodeRole::MenuTitle
+                | NodeRole::StatusList
+                | NodeRole::Tab(_)
+                | NodeRole::Knob(_)
+                | NodeRole::Button
+                | NodeRole::WindowButton(_)
+                | NodeRole::RoomName
+        );
+        let has_reason = node.triggers.iter().any(|trigger| {
+            trigger.run == SkinAction::SetState(NodeState::Disabled)
+                && matches!(
+                    trigger.on,
+                    SkinEvent::App(
+                        AppSignal::Cannot(_)
+                            | AppSignal::Disconnected
+                            | AppSignal::ActiveUserTyping
+                            | AppSignal::VoiceRinging
+                            | AppSignal::UserStartedTalking
+                            | AppSignal::NewNotification
+                    )
+                )
+        });
+        // A tab or knob is directly pressable on the shell. Menu and
+        // button assemblies may delegate their press to an authored part.
+        let has_press = if matches!(node.role, NodeRole::Tab(_) | NodeRole::Knob(_)) {
+            node.triggers.iter().any(NodeTrigger::presses)
+        } else {
+            node.presses().next().is_some()
+        };
+        if needs_action && !has_press && !has_reason {
+            return Err(bad(
+                &format!("{field}.{}", node.id),
+                "a primary trigger or a Host disabled reason",
+            ));
+        }
+        check_controls(field, &node.children)?;
+    }
+    Ok(())
+}
+
 /// Refuses `tree` (laid in `layout`) when it breaks a rule above.
 ///
 /// # Errors
@@ -297,6 +348,7 @@ pub fn check_in(
     images: &BTreeMap<String, Vec<u8>>,
     views: &BTreeSet<NodeRole>,
 ) -> Result<(), SkinError> {
+    check_controls(field, &tree.root)?;
     let out = layout.outsets;
     let w = i32::from(layout.min_width) + i32::from(out.left) + i32::from(out.right);
     let h = i32::from(layout.min_height) + i32::from(out.top) + i32::from(out.bottom);

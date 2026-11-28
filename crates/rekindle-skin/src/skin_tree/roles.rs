@@ -185,9 +185,7 @@ fn chat_states(children: &[String]) -> bool {
         })
 }
 
-/// A tab outside a tab strip: Classic's `TabNormalText`/`TabNormalButton`
-/// pairs in Onyx's menu bar and Alloy's tab bar, Symbiosis's
-/// `ButtonNotificationsTab` beside the name, XGlow's `[Friends]`.
+/// The named tabs that can appear outside a tab strip.
 fn tab(k: &str) -> Option<()> {
     let paired = (k.starts_with("tab") && (k.ends_with("text") || k.ends_with("button")))
         || (k.starts_with("button") && k.ends_with("tab"));
@@ -566,9 +564,8 @@ pub fn role(
     };
     match (found, parent) {
         // The same component inside itself is its piece (`FileMenu` under
-        // `XfireMenuText`, `UserNameText` under `UserNameField`, Classic's
-        // `TabNormalButton` art under its `TabNormalText` tab); a group or
-        // decor inside one is its own.
+        // `XfireMenuText`, `UserNameText` under `UserNameField`, a tab's
+        // nested state art). A nested group or decor keeps its own role.
         (Some(r), Some(p)) if !matches!(r.shown(), R::Group | R::Decor | R::Part) && &r == p => {
             shows(R::Part)
         }
@@ -577,7 +574,13 @@ pub fn role(
             if p.interactive()
                 || matches!(
                     p.shown(),
-                    R::Logo | R::AdArea | R::View(_) | R::ConsoleLabel | R::Lamp(_) | R::NameField
+                    R::Logo
+                        | R::AdArea
+                        | R::View(_)
+                        | R::ConsoleLabel
+                        | R::Lamp(_)
+                        | R::NameField
+                        | R::ViewTitle(_)
                 ) =>
         {
             shows(R::Part)

@@ -35,12 +35,12 @@ MenuBar MenuBar
   MenuDiv1 Decor
   MenuDiv2 Decor
   MenuDiv3 Decor
-  TabNormalText Tab(Friends) label "Friends"
-    TabNormalButton Part target [0, -2, 48, 23] art [0, 2, 48, 19] Spacing
-  TabServerText Tab(Servers) label "Servers"
-    TabServerButton Part target [0, -2, 48, 23] art [0, 2, 48, 19] Spacing
-  TabDownloadText Tab(Files) label "Downloads"
-    TabDownloadButton Part target [0, -2, 65, 23] art [0, 2, 65, 19] Spacing
+  TabNormalText ViewTitle(Friends) label "Friends"
+    TabNormalButton Tab(Friends) target [0, -2, 48, 23] art [0, 2, 48, 19] Spacing
+  TabServerText ViewTitle(Servers) label "Servers"
+    TabServerButton Tab(Servers) target [0, -2, 48, 23] art [0, 2, 48, 19] Spacing
+  TabDownloadText ViewTitle(Files) label "Downloads"
+    TabDownloadButton Tab(Files) target [0, -2, 65, 23] art [0, 2, 65, 19] Spacing
   TabDownloadText.Communities Tab(Communities) label "Communities" target [0, -4, 68, 23] art [0, 4, 68, 16] Spacing
     TabDownloadButton.Communities Part
   MenuDiv4 Decor

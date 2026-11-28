@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use rekindle_types::dto::skin_action::SkinAction;
+use rekindle_types::dto::skin::SkinWindow;
+use rekindle_types::dto::skin_action::{AppSignal, Capability, NodeState, SkinAction, SkinEvent};
 use rekindle_types::dto::skin_tree::{NodeRole, ShellNode, ViewKey};
 
 use crate::{builtin, serve, validate};
@@ -96,4 +97,80 @@ fn every_served_flow_preserves_the_tree_controls_and_resource_inventory() {
     }
     assert!(pack_control);
     assert!(tabbed_buttons);
+}
+
+#[test]
+fn view_header_titles_and_their_buttons_are_served_separately() {
+    for pack_id in [
+        "onyx",
+        "simple-x",
+        "spacecowboy",
+        "xfire-classic",
+        "stealthx",
+    ] {
+        let (_, pack) = builtin::find(&format!("builtin:{pack_id}")).unwrap();
+        let canonical = validate::run(pack.bytes).unwrap();
+        let sheet = serve::stylesheet(&canonical.bytes, &canonical.address()).unwrap();
+        let popup = (pack_id == "stealthx").then_some("MainMenuPopup");
+        let shell = sheet
+            .shells
+            .iter()
+            .find(|shell| {
+                shell.window == SkinWindow::Main
+                    && shell.popup.as_ref().map(|popup| popup.name.as_str()) == popup
+            })
+            .unwrap();
+        let mut by_id = BTreeMap::new();
+        index(&shell.root, &mut by_id);
+        for (stem, view, page) in [
+            ("TabNormal", ViewKey::Friends, 0),
+            ("TabServer", ViewKey::Servers, 1),
+            ("TabDownload", ViewKey::Files, 2),
+        ] {
+            let title = by_id[format!("{stem}Text").as_str()];
+            assert_eq!(title.role, NodeRole::ViewTitle(view), "{pack_id} {stem}");
+            assert_eq!(
+                title.label.as_ref().unwrap().text,
+                view.title(),
+                "{pack_id} {stem}"
+            );
+            assert!(title.triggers.is_empty(), "{pack_id} {stem}");
+            assert!(title.disabled_by.is_none(), "{pack_id} {stem}");
+            let button = title
+                .children
+                .iter()
+                .find(|node| node.id == format!("{stem}Button"))
+                .unwrap();
+            assert_eq!(button.role, NodeRole::Tab(view), "{pack_id} {stem}");
+            assert!(
+                button.triggers.iter().any(|trigger| {
+                    trigger.on == SkinEvent::LeftDown
+                        && trigger.run == SkinAction::GroupPage { group: 1, page }
+                }),
+                "{pack_id} {stem}"
+            );
+        }
+    }
+}
+
+#[test]
+fn symbiosis_retains_the_room_name_field_with_a_host_refusal() {
+    let (_, pack) = builtin::find(builtin::DEFAULT).unwrap();
+    let canonical = validate::run(pack.bytes).unwrap();
+    let sheet = serve::stylesheet(&canonical.bytes, &canonical.address()).unwrap();
+    let main = sheet
+        .shells
+        .iter()
+        .find(|shell| shell.window == SkinWindow::Main && shell.popup.is_none())
+        .unwrap();
+    let mut by_id = BTreeMap::new();
+    index(&main.root, &mut by_id);
+    let room = by_id["ChatRoomEdit"];
+    assert_eq!(room.role, NodeRole::RoomName);
+    assert_eq!(room.label.as_ref().unwrap().text, "Room name");
+    assert!(room.disabled_by.is_some());
+    assert!(room.triggers.iter().any(|trigger| {
+        trigger.on == SkinEvent::App(AppSignal::Cannot(Capability::EditRoomName))
+            && trigger.run == SkinAction::SetState(NodeState::Disabled)
+    }));
 }

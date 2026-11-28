@@ -147,6 +147,11 @@ pub fn place(manifest: &mut SkinManifest, package: &Package<'_>) -> Result<Made,
     // Plan SK15b: content texts sized to the served words and every chain
     // resolved first, so each pass after lays numeric spans.
     for layout in manifest.windows.values_mut() {
+        crate::skin_tree::cover::each_root(layout, |root| {
+            crate::skin_tree::view_title::bind(root);
+            crate::skin_tree::disabled::bind_room_name(root);
+            Ok(())
+        })?;
         crate::skin_tree::content::serve(layout);
         crate::skin_tree::row_pages::rows(layout);
         crate::skin_tree::ad::serve(layout);
@@ -178,6 +183,21 @@ pub fn place(manifest: &mut SkinManifest, package: &Package<'_>) -> Result<Made,
     // Plan SK17-6: the Community window wears the pack's own frame, the
     // served layout of its room window, else its chat, else its buddy list.
     crate::skin_tree::compose::community(manifest);
+    for (&window, layout) in &manifest.windows {
+        let window = crate::shape::css::window_attr(window);
+        if let Some(tree) = &layout.tree {
+            crate::skin_tree::validate::check_controls(
+                &format!("windows.{window}.tree"),
+                &tree.root,
+            )?;
+        }
+        for (name, popup) in &layout.popups {
+            crate::skin_tree::validate::check_controls(
+                &format!("windows.{window}.popups.{name}.tree"),
+                &popup.tree.root,
+            )?;
+        }
+    }
     Ok(measured.made())
 }
 

@@ -8,8 +8,11 @@ use std::collections::HashMap;
 
 use rekindle_image::RgbaImage;
 use rekindle_types::dto::skin::{RegionState, SkinError, SkinRule, WindowLayout};
+use rekindle_types::dto::skin_action::{
+    AppSignal, Capability, NodeState, NodeTrigger, SkinAction, SkinEvent,
+};
 use rekindle_types::dto::skin_tree::{
-    DisabledBy, NodeArt, NodePiece, NodePieces, NodeRole, SkinNode, SkinTree,
+    DisabledBy, NodeArt, NodeLabel, NodePiece, NodePieces, NodeRole, SkinNode, SkinTree,
 };
 
 use super::dim::{self, Made, Under};
@@ -47,6 +50,29 @@ impl Measured {
     #[must_use]
     pub fn made(self) -> Made {
         self.made
+    }
+}
+
+/// The room-name editor has no edit binding in the shell. Keep its
+/// authored box and let the Host's capability signal explain the refusal.
+pub(crate) fn bind_room_name(nodes: &mut [SkinNode]) {
+    for node in nodes {
+        if node.role == NodeRole::RoomName {
+            let refusal = NodeTrigger {
+                on: SkinEvent::App(AppSignal::Cannot(Capability::EditRoomName)),
+                run: SkinAction::SetState(NodeState::Disabled),
+            };
+            node.label = Some(NodeLabel {
+                text: "Room name".to_owned(),
+                cover: None,
+                glyph: None,
+                style: None,
+            });
+            if !node.triggers.contains(&refusal) {
+                node.triggers.push(refusal);
+            }
+        }
+        bind_room_name(&mut node.children);
     }
 }
 

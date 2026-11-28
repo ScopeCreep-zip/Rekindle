@@ -37,7 +37,7 @@ use super::place_order::{place, Lay};
 use super::roles::{check_grip, role, with_implied, Facts, Role};
 use super::{
     triggers::{self, Pack},
-    wired,
+    view_title, wired,
 };
 use crate::import::tree::Node;
 use crate::import::xfire_xml::title::{component_pieces, Decode};
@@ -310,6 +310,15 @@ impl Walk<'_> {
             .then(|| super::chat_roles::role(&id, component, parent, &facts))
             .flatten();
         let role = chat
+            .or_else(|| {
+                view_title::authored(
+                    comp,
+                    facts.has_art,
+                    parent.map(Role::shown),
+                    own_triggers.as_deref().unwrap_or_default(),
+                )
+                .map(Role::Shows)
+            })
             .or_else(|| role(&id, component, parent, &facts))
             .or_else(|| wired::role(&facts, own_triggers.as_deref().unwrap_or_default()))
             .or_else(|| wired::text_role(&facts, comp, self.window == SkinWindow::Chat))

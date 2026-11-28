@@ -65,6 +65,7 @@ pub fn buddy_list_only(role: NodeRole) -> bool {
         NodeRole::AdArea
             | NodeRole::TabStrip
             | NodeRole::Tab(_)
+            | NodeRole::ViewTitle(_)
             | NodeRole::Knob(_)
             | NodeRole::Views
             | NodeRole::View(_)
