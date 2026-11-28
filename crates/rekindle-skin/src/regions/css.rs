@@ -6,8 +6,10 @@
 //!   `src/styles/regions.toml`: in `@layer components`, after every app
 //!   rule, each painted slot's elements and their state selectors read the
 //!   slot's custom property into `border-image`. A state without its own
-//!   image shows the normal one; with no skin region the property is unset
-//!   and `border-image` computes to `none`. [`app_a11y_css`], generated
+//!   image shows the normal one, except `disabled`, which shows none unless
+//!   [`disabled_keeps_normal_art`] (scrollbar chrome; the owner's visibly
+//!   disabled ruling); with no skin region the property is unset and
+//!   `border-image` computes to `none`. [`app_a11y_css`], generated
 //!   beside it into `regions-a11y.css`, holds the same rules under the
 //!   user's settings (below).
 //! * [`skin_css`], built per skin: `@layer skin { <skinned roots> { … } }`
@@ -130,51 +132,6 @@ impl RegionMap {
     }
 }
 
-/// The custom property holding a sized slot's `side` (`width` or
-/// `height`): its image's, set by [`skin_css`].
-#[must_use]
-pub fn size_property(slot: &str, side: &str) -> String {
-    format!("{}-{side}", property(slot, None))
-}
-
-/// The scrollbar button slots and the side along their scroll axis.
-const BUTTON_LENGTH: [(&str, &str); 4] = [
-    ("scrollbar.button-up", "height"),
-    ("scrollbar.button-down", "height"),
-    ("scrollbar.button-left", "width"),
-    ("scrollbar.button-right", "width"),
-];
-
-/// The side along the scroll axis of the button `slot`, if it is one.
-pub(super) fn button_side(slot: &str) -> Option<&'static str> {
-    BUTTON_LENGTH
-        .iter()
-        .find(|(id, _)| *id == slot)
-        .map(|(_, side)| *side)
-}
-
-/// The custom property holding a scrollbar button's length.
-#[must_use]
-pub fn length_property(slot: &str) -> String {
-    format!("{}-length", property(slot, None))
-}
-
-/// The custom property holding a text slot's backing colour.
-#[must_use]
-pub fn backing_property(slot: &str) -> String {
-    format!("{}-backing", property(slot, None))
-}
-
-/// The custom property holding a text slot's nine-slice width on `side`
-/// (`top`, `right`, `bottom` or `left`).
-#[must_use]
-pub fn slice_property(slot: &str, side: &str) -> String {
-    format!("{}-slice-{side}", property(slot, None))
-}
-
-/// The sides of a nine-slice, in CSS order.
-const SIDES: [&str; 4] = ["top", "right", "bottom", "left"];
-
 /// The `::before` of a text slot's `elements` that paints the backing
 /// under the label: the image's centre and the label's content box.
 fn backing_rule(id: &str, elements: &[String]) -> Result<String, String> {
@@ -191,23 +148,6 @@ fn backing_rule(id: &str, elements: &[String]) -> Result<String, String> {
         "  {} {{\n    content: \"\";\n    position: absolute;\n    inset: 0;\n    z-index: -1;\n    padding: inherit;\n    border-radius: inherit;\n    background:\n      {fill} {l} {t} / calc(100% - {l} - {r}) calc(100% - {t} - {b}) no-repeat padding-box,\n      {fill} no-repeat content-box;\n    pointer-events: none;\n  }}\n",
         before.join(",\n  ")
     ))
-}
-
-/// The custom property holding the still of `slot`'s (or its `state`'s)
-/// image: set by [`skin_css`] only when that image is an animated GIF.
-#[must_use]
-pub fn still_property(slot: &str, state: Option<RegionState>) -> String {
-    format!("{}--still", property(slot, state))
-}
-
-/// The custom property of `slot`, or of its `state` image.
-#[must_use]
-pub fn property(slot: &str, state: Option<RegionState>) -> String {
-    let slug = slot.replace('.', "-");
-    match state {
-        None => format!("--skin-region-{slug}"),
-        Some(s) => format!("--skin-region-{slug}--{}", s.key().to_ascii_lowercase()),
-    }
 }
 
 /// The selector of `element` in `state`.
@@ -446,15 +386,6 @@ fn rules(
     Ok((out, a11y))
 }
 
-/// The custom property a status icon's image is served under
-/// (`status.online` → `--skin-icon-status-online`); `<property>-paint` is
-/// `transparent` beside it, so StatusDot's shape stops painting its token
-/// colour and shows the icon it clips (`src/styles/theme/00-rules.css`).
-#[must_use]
-pub fn icon_property(id: &str) -> String {
-    format!("--skin-icon-{}", id.replace('.', "-"))
-}
-
 /// A serving base the Host owns: ASCII letters, digits and `:/._-`.
 fn base_ok(base: &str) -> bool {
     !base.is_empty()
@@ -602,12 +533,19 @@ pub fn skin_css(
 mod band;
 mod family;
 mod frame;
+mod props;
 pub mod scope;
 mod strip;
 pub use band::band_property;
 use band::band_rule;
 pub use family::{families, family, family_css};
 pub use frame::border_property;
+pub(in crate::regions) use props::button_side;
+use props::SIDES;
+pub use props::{
+    backing_property, icon_property, length_property, property, size_property, slice_property,
+    still_property,
+};
 
 #[cfg(test)]
 mod tests;

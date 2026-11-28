@@ -111,6 +111,8 @@
 '.skin-row-btn' = { on = ["--color-xfire-bg-secondary"], on_hover = ["--color-xfire-accent 12% over --color-xfire-bg-secondary"] }
 '.skin-row-btn:disabled' = { on = ["--color-xfire-bg-secondary"] }
 '.form-btn-danger' = { on = ["--color-xfire-danger var(--tint-fill) over --color-xfire-bg-dark", "--color-xfire-danger var(--tint-fill) over --color-xfire-bg-panel"], on_hover = ["--color-xfire-danger"] }
+# Visibly disabled (owner ruling): every disabled app button's label in text.disabled on its bg.secondary fill.
+':is(.form-btn-primary, .form-btn-secondary, .form-btn-danger, .skin-row-btn):is(:disabled, [aria-disabled="true"]):not(:focus-visible)' = { on = ["--color-xfire-bg-secondary"] }
 '.form-field-label' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
 '.form-tabs-equal .form-tab' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
 '.form-tab' = { on = ["--color-xfire-menubar-bg"] }
