@@ -154,6 +154,21 @@ impl WebviewRouter {
         self.deliver_observed(envelope, audience, |_| ());
     }
 
+    /// Send a presentation to the registered channel for this window.
+    pub fn deliver_to(&self, envelope: OutboundEnvelope, label: &str) -> bool {
+        let subs = self.subs.read();
+        let Some(channel) = subs.get(label) else {
+            return false;
+        };
+        match channel.send(envelope) {
+            Ok(()) => true,
+            Err(error) => {
+                tracing::debug!(window = %label, %error, "event send failed");
+                false
+            }
+        }
+    }
+
     /// Record each native delivery before its callback can run in the webview.
     pub fn deliver_observed(
         &self,

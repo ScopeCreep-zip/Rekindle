@@ -34,7 +34,6 @@ use tauri::{AppHandle, Manager, WebviewWindow, WindowEvent};
 use tokio::sync::watch;
 
 use crate::event_dispatch::WebviewEvent;
-use crate::event_router::Audience;
 use crate::state::SharedState;
 use rekindle_types::subscription_events::{SubscriptionEvent, SystemEvent};
 
@@ -162,8 +161,8 @@ pub(super) fn initial_sizing(
     Some((policy.wanted, policy.constraints()))
 }
 
-/// Called only by a successful native allocation pass. A newer generation
-/// or a new window under the same label invalidates delayed work.
+/// Called after checking the native allocation. A newer generation or a new
+/// window under the same label invalidates delayed work.
 fn publish(
     window: &WebviewWindow,
     shaped: &Arc<Shaped>,
@@ -181,7 +180,7 @@ fn publish(
     {
         return;
     }
-    let (skin, current) = match fitted {
+    let (skin, current, generation) = match fitted {
         Some(applied) => {
             let mut previous = shaped.applied.lock();
             let current = Arc::ptr_eq(wanted, &applied)
@@ -193,16 +192,22 @@ fn publish(
                 return;
             }
             let skin = applied.skin.clone();
+            let generation = applied.serial;
             *previous = Some(applied);
-            (skin, current)
+            (skin, current, generation)
         }
-        None => (None, false),
+        None => (None, false, wanted.serial),
     };
     let ready = skin.as_ref().filter(|_| current);
     super::skin_load::allocated(window, ready.map(|skin| skin.tokens_href.as_str()));
     if *shaped.presented.borrow() == skin {
         return;
     }
+    tracing::debug!(
+        label = window.label(),
+        generation,
+        "native skin presentation published"
+    );
     let event = match &skin {
         Some(skin) => {
             WebviewEvent::Subscription(SubscriptionEvent::System(SystemEvent::SkinChanged {
@@ -216,9 +221,13 @@ fn publish(
     // This presentation may follow a newer Host cursor. Its generation has
     // already been checked above, so the normal stream must not discard it.
     if let (Some(state), Some(envelope)) = (app.try_state::<SharedState>(), event.envelope(None)) {
-        state
-            .event_router
-            .deliver(&envelope, &Audience::labels([window.label().to_owned()]));
+        let sent = state.event_router.deliver_to(envelope, window.label());
+        tracing::debug!(
+            label = window.label(),
+            generation,
+            sent,
+            "native skin presentation webview send"
+        );
     }
     shaped.presented.send_replace(skin);
 }
@@ -402,6 +411,7 @@ fn set_frames(
     let windows = state.windows.lock().clone();
     for (label, shaped) in windows {
         if let Some(window) = app.get_webview_window(&label) {
+            tracing::debug!(%label, generation = serial, "skin frames fetched and validated");
             #[cfg(target_os = "linux")]
             linux::queue(&window, &shaped);
             #[cfg(not(target_os = "linux"))]

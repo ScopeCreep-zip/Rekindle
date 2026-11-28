@@ -1,4 +1,9 @@
-use super::*;
+use std::time::Instant;
+
+use super::{
+    AllocationDecision, MarginUpdate, Margins, Settling, ShapeSettleError, WaylandAllocation,
+    SIZE_WAIT,
+};
 
 #[test]
 fn a_second_unconfirmed_root_paint_is_a_failure() {
@@ -21,6 +26,81 @@ fn left(value: i32) -> Margins {
         left: value,
         ..Margins::default()
     }
+}
+
+#[test]
+fn wayland_same_size_switch_uses_the_current_allocation() {
+    let now = Instant::now();
+    let mut state = Settling::default();
+    let current = (368, 555);
+    assert_eq!(
+        state.select_wayland(current, false, Some(current), now),
+        WaylandAllocation::Current
+    );
+    assert_eq!(
+        state.allocation(current, current, false, now),
+        AllocationDecision::Accept {
+            override_size: false
+        }
+    );
+    assert_eq!(
+        state.update(current, Margins::default(), false),
+        Ok(MarginUpdate::Ready)
+    );
+}
+
+#[test]
+fn wayland_tiled_switch_uses_the_current_allocation_and_defers_the_resize() {
+    let now = Instant::now();
+    let mut state = Settling::default();
+    let current = (332, 290);
+    let wanted = (480, 550);
+    assert_eq!(
+        state.select_wayland(wanted, true, Some(current), now),
+        WaylandAllocation::Current
+    );
+    assert_eq!(
+        state.allocation(current, wanted, true, now),
+        AllocationDecision::Await
+    );
+    assert_eq!(
+        state.allocation(current, current, true, now),
+        AllocationDecision::Accept {
+            override_size: false
+        }
+    );
+    assert_eq!(
+        state.update(current, Margins::default(), true),
+        Ok(MarginUpdate::Ready)
+    );
+    state.applied();
+    assert_eq!(state.state_changed(false, now), Some(wanted));
+}
+
+#[test]
+fn wayland_switch_waits_for_a_changed_or_initial_allocation() {
+    let now = Instant::now();
+    let mut state = Settling::default();
+    let current = (368, 555);
+    let wanted = (400, 650);
+    assert_eq!(
+        state.select_wayland(wanted, true, None, now),
+        WaylandAllocation::Await
+    );
+    assert_eq!(
+        state.select_wayland(wanted, false, Some(current), now),
+        WaylandAllocation::Resize(wanted)
+    );
+    assert_eq!(
+        state.allocation(current, current, false, now),
+        AllocationDecision::Await
+    );
+    assert_eq!(
+        state.allocation(wanted, wanted, false, now),
+        AllocationDecision::Accept {
+            override_size: false
+        }
+    );
 }
 
 #[test]
