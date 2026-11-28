@@ -17,7 +17,7 @@
     border-image: var(--skin-region-scrollbar-track--down, var(--skin-region-scrollbar-track));
   }
   ::-webkit-scrollbar-track:vertical:disabled {
-    border-image: var(--skin-region-scrollbar-track--disabled, none);
+    border-image: var(--skin-region-scrollbar-track--disabled, var(--skin-region-scrollbar-track));
   }
   ::-webkit-scrollbar-thumb:vertical {
     border-image: var(--skin-region-scrollbar-thumb);
@@ -33,7 +33,7 @@
     border-image: var(--skin-region-scrollbar-thumb--down, var(--skin-region-scrollbar-thumb));
   }
   ::-webkit-scrollbar-thumb:vertical:disabled {
-    border-image: var(--skin-region-scrollbar-thumb--disabled, none);
+    border-image: var(--skin-region-scrollbar-thumb--disabled, var(--skin-region-scrollbar-thumb));
   }
   ::-webkit-scrollbar-track:horizontal {
     border-image: var(--skin-region-scrollbar-track-horizontal);
@@ -49,7 +49,7 @@
     border-image: var(--skin-region-scrollbar-track-horizontal--down, var(--skin-region-scrollbar-track-horizontal));
   }
   ::-webkit-scrollbar-track:horizontal:disabled {
-    border-image: var(--skin-region-scrollbar-track-horizontal--disabled, none);
+    border-image: var(--skin-region-scrollbar-track-horizontal--disabled, var(--skin-region-scrollbar-track-horizontal));
   }
   ::-webkit-scrollbar-thumb:horizontal {
     border-image: var(--skin-region-scrollbar-thumb-horizontal);
@@ -65,7 +65,7 @@
     border-image: var(--skin-region-scrollbar-thumb-horizontal--down, var(--skin-region-scrollbar-thumb-horizontal));
   }
   ::-webkit-scrollbar-thumb:horizontal:disabled {
-    border-image: var(--skin-region-scrollbar-thumb-horizontal--disabled, none);
+    border-image: var(--skin-region-scrollbar-thumb-horizontal--disabled, var(--skin-region-scrollbar-thumb-horizontal));
   }
   ::-webkit-scrollbar-button:vertical:start:decrement {
     border-image: var(--skin-region-scrollbar-button-up);
@@ -82,7 +82,7 @@
     border-image: var(--skin-region-scrollbar-button-up--down, var(--skin-region-scrollbar-button-up));
   }
   ::-webkit-scrollbar-button:vertical:start:decrement:disabled {
-    border-image: var(--skin-region-scrollbar-button-up--disabled, none);
+    border-image: var(--skin-region-scrollbar-button-up--disabled, var(--skin-region-scrollbar-button-up));
   }
   ::-webkit-scrollbar-button:vertical:end:increment {
     border-image: var(--skin-region-scrollbar-button-down);
@@ -99,7 +99,7 @@
     border-image: var(--skin-region-scrollbar-button-down--down, var(--skin-region-scrollbar-button-down));
   }
   ::-webkit-scrollbar-button:vertical:end:increment:disabled {
-    border-image: var(--skin-region-scrollbar-button-down--disabled, none);
+    border-image: var(--skin-region-scrollbar-button-down--disabled, var(--skin-region-scrollbar-button-down));
   }
   ::-webkit-scrollbar-button:horizontal:start:decrement {
     border-image: var(--skin-region-scrollbar-button-left);
@@ -116,7 +116,7 @@
     border-image: var(--skin-region-scrollbar-button-left--down, var(--skin-region-scrollbar-button-left));
   }
   ::-webkit-scrollbar-button:horizontal:start:decrement:disabled {
-    border-image: var(--skin-region-scrollbar-button-left--disabled, none);
+    border-image: var(--skin-region-scrollbar-button-left--disabled, var(--skin-region-scrollbar-button-left));
   }
   ::-webkit-scrollbar-button:horizontal:end:increment {
     border-image: var(--skin-region-scrollbar-button-right);
@@ -133,7 +133,7 @@
     border-image: var(--skin-region-scrollbar-button-right--down, var(--skin-region-scrollbar-button-right));
   }
   ::-webkit-scrollbar-button:horizontal:end:increment:disabled {
-    border-image: var(--skin-region-scrollbar-button-right--disabled, none);
+    border-image: var(--skin-region-scrollbar-button-right--disabled, var(--skin-region-scrollbar-button-right));
   }
   ::-webkit-scrollbar-corner {
     border-image: var(--skin-region-scrollbar-corner);
