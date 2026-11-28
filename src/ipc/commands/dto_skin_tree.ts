@@ -415,10 +415,12 @@ export interface SkinShell {
   /** The popup this outline is (its frame carries `data-skin-popup="<name>"`) and where it sits, else the window's own tree. */
   popup?: ShellPopup;
   root: ShellNode[];
+  /** Semantic flow and art for a framed tree, absent on popup outlines. */
+  reflow?: SkinReflow;
   /** The items of every engine menu the shell's buttons open. */
   menus: MenuRegistry;
   /** The tree-laid window's served minimum, logical px, the frame's outsets included
-   *  (plan SK4): what the desktop's fit holds the window to. */
+   *  which sets the lower bound for authored layout (ADR 0024). */
   minWidth: number;
   minHeight: number;
   /** The window's served maximum, absent on an axis with no limit (`rekindle_skin::shape::max_size`). */
@@ -460,4 +462,79 @@ interface ShellPopup {
   minHeight: number;
   /** Its vertical span in the launching window's height. */
   y: NodeSpan;
+}
+
+/** Native allocation snapshot for one framed desktop document. */
+export interface SkinLayoutKey {
+  surfaceIncarnation: string;
+  documentEpoch: string;
+  skinContentKey: string;
+  geometryRevision: string;
+  scale: number;
+}
+
+export interface SkinLayoutSnapshot {
+  key: SkinLayoutKey;
+  mode: "authored" | "reflowed";
+  viewport: [width: number, height: number];
+}
+
+export interface SkinViewport {
+  width: number;
+  height: number;
+  devicePixelRatio: number;
+}
+
+export type SkinLayoutRequest =
+  | { type: "query" }
+  | { type: "observe"; key: SkinLayoutKey; viewport: SkinViewport }
+  | { type: "acknowledge"; key: SkinLayoutKey; viewport: SkinViewport };
+
+type ReflowSection = "title" | "tabs" | "content" | "composer" | "actions" | "frame";
+type ReflowPieceSlot =
+  | "topLeft"
+  | "top"
+  | "topRight"
+  | "left"
+  | "middle"
+  | "right"
+  | "bottomLeft"
+  | "bottom"
+  | "bottomRight";
+type ReflowRegionState =
+  | "normal"
+  | "hover"
+  | "down"
+  | "disabled"
+  | "focused"
+  | "windowInactive"
+  | "selected"
+  | "ringing"
+  | "talking"
+  | "muted";
+
+interface ReflowPiece {
+  image: string;
+  width: number;
+  height: number;
+}
+
+type ReflowPieces = Partial<Record<ReflowPieceSlot, ReflowPiece>>;
+
+interface ReflowArt {
+  normal: ReflowPieces;
+  states: Partial<Record<ReflowRegionState, ReflowPieces>>;
+  refused?: ReflowPieces;
+}
+
+interface ReflowNode {
+  id: string;
+  section: ReflowSection;
+  label?: string;
+  art?: ReflowArt;
+}
+
+export interface SkinReflow {
+  nodes: ReflowNode[];
+  strips: ReflowPiece[];
 }
