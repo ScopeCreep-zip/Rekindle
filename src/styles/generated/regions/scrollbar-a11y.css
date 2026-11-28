@@ -18,7 +18,7 @@
       border-image: var(--skin-region-scrollbar-track--down--still, var(--skin-region-scrollbar-track--down, var(--skin-region-scrollbar-track--still, var(--skin-region-scrollbar-track))));
     }
     ::-webkit-scrollbar-track:vertical:disabled {
-      border-image: var(--skin-region-scrollbar-track--disabled--still, var(--skin-region-scrollbar-track--disabled, var(--skin-region-scrollbar-track--still, var(--skin-region-scrollbar-track))));
+      border-image: var(--skin-region-scrollbar-track--disabled--still, var(--skin-region-scrollbar-track--disabled, none));
     }
     ::-webkit-scrollbar-thumb:vertical {
       border-image: var(--skin-region-scrollbar-thumb--still, var(--skin-region-scrollbar-thumb));
@@ -33,7 +33,7 @@
       border-image: var(--skin-region-scrollbar-thumb--down--still, var(--skin-region-scrollbar-thumb--down, var(--skin-region-scrollbar-thumb--still, var(--skin-region-scrollbar-thumb))));
     }
     ::-webkit-scrollbar-thumb:vertical:disabled {
-      border-image: var(--skin-region-scrollbar-thumb--disabled--still, var(--skin-region-scrollbar-thumb--disabled, var(--skin-region-scrollbar-thumb--still, var(--skin-region-scrollbar-thumb))));
+      border-image: var(--skin-region-scrollbar-thumb--disabled--still, var(--skin-region-scrollbar-thumb--disabled, none));
     }
     ::-webkit-scrollbar-track:horizontal {
       border-image: var(--skin-region-scrollbar-track-horizontal--still, var(--skin-region-scrollbar-track-horizontal));
@@ -48,7 +48,7 @@
       border-image: var(--skin-region-scrollbar-track-horizontal--down--still, var(--skin-region-scrollbar-track-horizontal--down, var(--skin-region-scrollbar-track-horizontal--still, var(--skin-region-scrollbar-track-horizontal))));
     }
     ::-webkit-scrollbar-track:horizontal:disabled {
-      border-image: var(--skin-region-scrollbar-track-horizontal--disabled--still, var(--skin-region-scrollbar-track-horizontal--disabled, var(--skin-region-scrollbar-track-horizontal--still, var(--skin-region-scrollbar-track-horizontal))));
+      border-image: var(--skin-region-scrollbar-track-horizontal--disabled--still, var(--skin-region-scrollbar-track-horizontal--disabled, none));
     }
     ::-webkit-scrollbar-thumb:horizontal {
       border-image: var(--skin-region-scrollbar-thumb-horizontal--still, var(--skin-region-scrollbar-thumb-horizontal));
@@ -63,7 +63,7 @@
       border-image: var(--skin-region-scrollbar-thumb-horizontal--down--still, var(--skin-region-scrollbar-thumb-horizontal--down, var(--skin-region-scrollbar-thumb-horizontal--still, var(--skin-region-scrollbar-thumb-horizontal))));
     }
     ::-webkit-scrollbar-thumb:horizontal:disabled {
-      border-image: var(--skin-region-scrollbar-thumb-horizontal--disabled--still, var(--skin-region-scrollbar-thumb-horizontal--disabled, var(--skin-region-scrollbar-thumb-horizontal--still, var(--skin-region-scrollbar-thumb-horizontal))));
+      border-image: var(--skin-region-scrollbar-thumb-horizontal--disabled--still, var(--skin-region-scrollbar-thumb-horizontal--disabled, none));
     }
     ::-webkit-scrollbar-button:vertical:start:decrement {
       border-image: var(--skin-region-scrollbar-button-up--still, var(--skin-region-scrollbar-button-up));
@@ -78,7 +78,7 @@
       border-image: var(--skin-region-scrollbar-button-up--down--still, var(--skin-region-scrollbar-button-up--down, var(--skin-region-scrollbar-button-up--still, var(--skin-region-scrollbar-button-up))));
     }
     ::-webkit-scrollbar-button:vertical:start:decrement:disabled {
-      border-image: var(--skin-region-scrollbar-button-up--disabled--still, var(--skin-region-scrollbar-button-up--disabled, var(--skin-region-scrollbar-button-up--still, var(--skin-region-scrollbar-button-up))));
+      border-image: var(--skin-region-scrollbar-button-up--disabled--still, var(--skin-region-scrollbar-button-up--disabled, none));
     }
     ::-webkit-scrollbar-button:vertical:end:increment {
       border-image: var(--skin-region-scrollbar-button-down--still, var(--skin-region-scrollbar-button-down));
@@ -93,7 +93,7 @@
       border-image: var(--skin-region-scrollbar-button-down--down--still, var(--skin-region-scrollbar-button-down--down, var(--skin-region-scrollbar-button-down--still, var(--skin-region-scrollbar-button-down))));
     }
     ::-webkit-scrollbar-button:vertical:end:increment:disabled {
-      border-image: var(--skin-region-scrollbar-button-down--disabled--still, var(--skin-region-scrollbar-button-down--disabled, var(--skin-region-scrollbar-button-down--still, var(--skin-region-scrollbar-button-down))));
+      border-image: var(--skin-region-scrollbar-button-down--disabled--still, var(--skin-region-scrollbar-button-down--disabled, none));
     }
     ::-webkit-scrollbar-button:horizontal:start:decrement {
       border-image: var(--skin-region-scrollbar-button-left--still, var(--skin-region-scrollbar-button-left));
@@ -108,7 +108,7 @@
       border-image: var(--skin-region-scrollbar-button-left--down--still, var(--skin-region-scrollbar-button-left--down, var(--skin-region-scrollbar-button-left--still, var(--skin-region-scrollbar-button-left))));
     }
     ::-webkit-scrollbar-button:horizontal:start:decrement:disabled {
-      border-image: var(--skin-region-scrollbar-button-left--disabled--still, var(--skin-region-scrollbar-button-left--disabled, var(--skin-region-scrollbar-button-left--still, var(--skin-region-scrollbar-button-left))));
+      border-image: var(--skin-region-scrollbar-button-left--disabled--still, var(--skin-region-scrollbar-button-left--disabled, none));
     }
     ::-webkit-scrollbar-button:horizontal:end:increment {
       border-image: var(--skin-region-scrollbar-button-right--still, var(--skin-region-scrollbar-button-right));
@@ -123,7 +123,7 @@
       border-image: var(--skin-region-scrollbar-button-right--down--still, var(--skin-region-scrollbar-button-right--down, var(--skin-region-scrollbar-button-right--still, var(--skin-region-scrollbar-button-right))));
     }
     ::-webkit-scrollbar-button:horizontal:end:increment:disabled {
-      border-image: var(--skin-region-scrollbar-button-right--disabled--still, var(--skin-region-scrollbar-button-right--disabled, var(--skin-region-scrollbar-button-right--still, var(--skin-region-scrollbar-button-right))));
+      border-image: var(--skin-region-scrollbar-button-right--disabled--still, var(--skin-region-scrollbar-button-right--disabled, none));
     }
     ::-webkit-scrollbar-corner {
       border-image: var(--skin-region-scrollbar-corner--still, var(--skin-region-scrollbar-corner));

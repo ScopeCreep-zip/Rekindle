@@ -376,16 +376,25 @@ fn rules(
                     })
                 })
                 .collect::<Result<Vec<_>, _>>()?;
+            // A disabled control never falls back to its normal art (owner
+            // ruling: visibly disabled): the pack's own disabled image, else
+            // none, and the shell's disabled look (00-rules.css: its
+            // `text.disabled` label and dashed inset outline) shows instead.
+            let (fallback, fallback_still) = if state == RegionState::Disabled {
+                ("none".to_owned(), "none".to_owned())
+            } else {
+                (format!("var({normal})"), normal_still.clone())
+            };
             let _ = write!(
                 out,
-                "  {} {{\n    border-image: var({}, var({normal}));\n  }}\n",
+                "  {} {{\n    border-image: var({}, {fallback});\n  }}\n",
                 selectors.join(",\n  "),
                 property(slot.id, Some(state))
             );
             painted.push(selectors.join(",\n    "));
             let _ = write!(
                 motion,
-                "    {} {{\n      border-image: var({}, var({}, {normal_still}));\n    }}\n",
+                "    {} {{\n      border-image: var({}, var({}, {fallback_still}));\n    }}\n",
                 selectors.join(",\n    "),
                 still_property(slot.id, Some(state)),
                 property(slot.id, Some(state))

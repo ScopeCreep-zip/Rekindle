@@ -148,3 +148,51 @@ fn the_community_window_headers_are_skinned_in_every_family() {
         }
     }
 }
+
+/// Owner ruling (visibly disabled): a disabled control shows the pack's own
+/// disabled image or none, never its normal art; the shell's disabled look
+/// shows where the pack has none. Every slot with a disabled state, in both
+/// sheets (the reduced-motion swap too).
+#[test]
+fn a_disabled_slot_never_falls_back_to_its_normal_art() {
+    let map: BTreeMap<String, RegionMap> = SLOTS
+        .iter()
+        .filter(|s| s.css)
+        .map(|s| {
+            let el = format!(".e-{}", s.id.replace('.', "-"));
+            let entry = if s.labelled {
+                RegionMap::labelled(&[el.as_str()], &[format!("{el} .label").as_str()])
+            } else {
+                RegionMap::elements(&[el.as_str()])
+            };
+            (s.id.to_owned(), entry)
+        })
+        .collect();
+    let sheets = [
+        app_css("t", &map).unwrap(),
+        app_a11y_css("t", &map).unwrap(),
+    ];
+    let mut checked = 0;
+    for slot in SLOTS
+        .iter()
+        .filter(|s| s.css && s.has(RegionState::Disabled))
+    {
+        let disabled = property(slot.id, Some(RegionState::Disabled));
+        let normal = property(slot.id, None);
+        for css in &sheets {
+            for rule in css
+                .split('}')
+                .filter(|r| r.contains(&format!("var({disabled}")))
+            {
+                assert!(
+                    !rule.contains(&format!("var({normal})")),
+                    "`{}`'s disabled rule falls back to its normal art: {rule}",
+                    slot.id
+                );
+                assert!(rule.contains("none)"), "`{}`: {rule}", slot.id);
+                checked += 1;
+            }
+        }
+    }
+    assert!(checked > 0, "no slot has a disabled state");
+}
