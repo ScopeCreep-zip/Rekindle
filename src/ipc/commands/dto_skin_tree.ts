@@ -491,7 +491,7 @@ export type SkinLayoutRequest =
   | { type: "observe"; key: SkinLayoutKey; viewport: SkinViewport }
   | { type: "acknowledge"; key: SkinLayoutKey; viewport: SkinViewport };
 
-type ReflowSection = "title" | "tabs" | "content" | "composer" | "actions" | "frame";
+export type ReflowSection = "title" | "tabs" | "content" | "composer" | "actions" | "frame";
 type ReflowPieceSlot =
   | "topLeft"
   | "top"
@@ -514,21 +514,21 @@ type ReflowRegionState =
   | "talking"
   | "muted";
 
-interface ReflowPiece {
+export interface ReflowPiece {
   image: string;
   width: number;
   height: number;
 }
 
-type ReflowPieces = Partial<Record<ReflowPieceSlot, ReflowPiece>>;
+export type ReflowPieces = Partial<Record<ReflowPieceSlot, ReflowPiece>>;
 
-interface ReflowArt {
+export interface ReflowArt {
   normal: ReflowPieces;
   states: Partial<Record<ReflowRegionState, ReflowPieces>>;
   refused?: ReflowPieces;
 }
 
-interface ReflowNode {
+export interface ReflowNode {
   id: string;
   section: ReflowSection;
   label?: string;

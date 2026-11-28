@@ -64,6 +64,7 @@ import { subscribePairingLinkHandler } from "../handlers/pairing-link.handler";
 import { subscribeBuddyListPresenceEvents } from "../handlers/presence-events.handlers";
 import { subscribeBuddyListTransferEvents } from "../handlers/transfer.handlers";
 import { subscribeBuddyListVoiceEvents } from "../handlers/voice.handlers";
+import { skinLayoutMode } from "../hooks/skin_layout";
 import { skinShell } from "../hooks/useSkin";
 import { fetchAvatarUrl } from "../ipc/avatar";
 import type { NetworkStatusEvent } from "../ipc/channels";
@@ -274,9 +275,18 @@ const BuddyListWindow: Component = () => {
   });
 
   return (
-    // `data-skin-window` names the skin's main frame layout (plan SK0 S2).
-    <div class="app-frame buddy-list-window" data-skin-window="main">
-      <SkinFrame />
+    // `data-skin-frame` names the skin's main frame; `data-skin-window`
+    // carries its authored layout (plan SK0 S2) and is absent while the
+    // window lays the skin reflowed (ADR 0024), so no authored rule applies.
+    <div
+      class="app-frame buddy-list-window"
+      data-skin-frame="main"
+      data-skin-window={skinLayoutMode() === "authored" ? "main" : undefined}
+      data-skin-layout={skinLayoutMode()}
+    >
+      <Show when={skinLayoutMode() === "authored"}>
+        <SkinFrame />
+      </Show>
       {/* Architecture §32 a11y — keyboard skip link past menu/identity rail. */}
       <a href="#main-content" class="skip-link">
         Skip to buddy list

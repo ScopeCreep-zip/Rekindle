@@ -41,7 +41,7 @@
     border-image: var(--skin-region-titlebar-btn-minimize--down, var(--skin-region-titlebar-btn-minimize));
   }
   .xfire-titlebar-btn-minimize:disabled, .xfire-titlebar-btn-minimize[aria-disabled="true"] {
-    border-image: var(--skin-region-titlebar-btn-minimize--disabled, var(--skin-region-titlebar-btn-minimize));
+    border-image: var(--skin-region-titlebar-btn-minimize--disabled, none);
   }
   .xfire-titlebar-btn-maximize {
     border-image: var(--skin-region-titlebar-btn-maximize);
@@ -60,7 +60,7 @@
     border-image: var(--skin-region-titlebar-btn-maximize--down, var(--skin-region-titlebar-btn-maximize));
   }
   .xfire-titlebar-btn-maximize:disabled, .xfire-titlebar-btn-maximize[aria-disabled="true"] {
-    border-image: var(--skin-region-titlebar-btn-maximize--disabled, var(--skin-region-titlebar-btn-maximize));
+    border-image: var(--skin-region-titlebar-btn-maximize--disabled, none);
   }
   .xfire-titlebar-btn-close {
     border-image: var(--skin-region-titlebar-btn-close);
@@ -79,6 +79,6 @@
     border-image: var(--skin-region-titlebar-btn-close--down, var(--skin-region-titlebar-btn-close));
   }
   .xfire-titlebar-btn-close:disabled, .xfire-titlebar-btn-close[aria-disabled="true"] {
-    border-image: var(--skin-region-titlebar-btn-close--disabled, var(--skin-region-titlebar-btn-close));
+    border-image: var(--skin-region-titlebar-btn-close--disabled, none);
   }
 }
