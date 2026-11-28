@@ -117,7 +117,7 @@ pub(super) fn compute(
 pub(super) fn authored_region(
     frames: &SkinFrameMap,
     frame: SkinWindow,
-    allocation: super::Allocation,
+    allocation: super::WebviewAllocation,
 ) -> Option<Silhouette> {
     let (layout, _) = frames.get(&frame)?;
     if !rekindle_skin::shape::authored_extent(layout, allocation.css.0, allocation.css.1) {

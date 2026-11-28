@@ -1,9 +1,11 @@
 use tauri::PhysicalSize;
 
-use super::{Allocation, LayoutKey, LayoutMode, LayoutRequest, Presentation, Silhouette, Viewport};
+use super::{
+    LayoutKey, LayoutMode, LayoutRequest, Presentation, Silhouette, Viewport, WebviewAllocation,
+};
 
-fn allocation(width: u32, height: u32) -> Allocation {
-    Allocation {
+fn allocation(width: u32, height: u32) -> WebviewAllocation {
+    WebviewAllocation {
         css: (width, height),
         physical: PhysicalSize::new(width * 2, height * 2),
         origin: (3, 4),
@@ -125,16 +127,16 @@ fn resize_scale_origin_and_compositor_changes_each_invalidate_the_native_cut() {
     state.allocation(Some(base));
     let mut old = reconcile(&mut state, 1, "A");
     for next in [
-        Allocation {
+        WebviewAllocation {
             origin: (8, 4),
             ..base
         },
-        Allocation {
+        WebviewAllocation {
             root: (410, 610),
             ..base
         },
-        Allocation { state: 1, ..base },
-        Allocation {
+        WebviewAllocation { state: 1, ..base },
+        WebviewAllocation {
             scale: 1.0,
             physical: PhysicalSize::new(400, 600),
             ..base

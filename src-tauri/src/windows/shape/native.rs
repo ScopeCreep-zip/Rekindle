@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use tauri::WebviewWindow;
 
-use super::{on_main, presentation::Allocation, sample_now, Shaped, Silhouette};
+use super::{on_main, presentation::WebviewAllocation, sample_now, Shaped, Silhouette};
 
 pub(super) fn queue(window: &WebviewWindow, shaped: &Arc<Shaped>) {
     if shaped.queued.swap(true, Ordering::AcqRel) {
@@ -22,7 +22,7 @@ pub(super) fn queue(window: &WebviewWindow, shaped: &Arc<Shaped>) {
     });
 }
 
-pub(super) fn sample(window: &WebviewWindow) -> Option<Allocation> {
+pub(super) fn sample(window: &WebviewWindow) -> Option<WebviewAllocation> {
     if window.is_minimized().ok()? {
         return None;
     }
@@ -32,7 +32,7 @@ pub(super) fn sample(window: &WebviewWindow) -> Option<Allocation> {
         return None;
     }
     let logical = physical.to_logical::<u32>(scale);
-    Some(Allocation {
+    Some(WebviewAllocation {
         css: (logical.width, logical.height),
         physical,
         origin: (0, 0),

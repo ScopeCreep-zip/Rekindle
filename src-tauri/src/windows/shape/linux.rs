@@ -12,7 +12,7 @@ use gtk::prelude::{Cast, GtkWindowExt, ObjectExt, WidgetExt};
 use tauri::{PhysicalSize, WebviewWindow};
 
 use super::{
-    is_current, logical::LogicalShape, sample_now, update, Allocation, Shaped, Silhouette,
+    is_current, logical::LogicalShape, sample_now, update, Shaped, Silhouette, WebviewAllocation,
 };
 
 struct Controller {
@@ -127,7 +127,7 @@ pub(super) fn attach(window: &WebviewWindow, shaped: &Arc<Shaped>) {
     }
 }
 
-pub(super) fn sample(window: &WebviewWindow) -> Option<Allocation> {
+pub(super) fn sample(window: &WebviewWindow) -> Option<WebviewAllocation> {
     let widget = window.gtk_window().ok()?;
     let root = widget.window()?;
     let webview = CONTROLLERS
@@ -143,7 +143,7 @@ pub(super) fn sample(window: &WebviewWindow) -> Option<Allocation> {
         positive(allocation.height())?,
     );
     let scale = positive(root.scale_factor())?;
-    Some(Allocation {
+    Some(WebviewAllocation {
         css,
         origin,
         root: (positive(root.width())?, positive(root.height())?),
@@ -155,7 +155,7 @@ pub(super) fn sample(window: &WebviewWindow) -> Option<Allocation> {
 
 pub(super) fn apply(
     window: &WebviewWindow,
-    input: Option<(&Silhouette, Allocation)>,
+    input: Option<(&Silhouette, WebviewAllocation)>,
 ) -> Result<(), String> {
     let widget = window.gtk_window().map_err(|error| error.to_string())?;
     if !widget.is_realized() {
