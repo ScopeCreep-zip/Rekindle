@@ -7,8 +7,9 @@ use std::collections::HashMap;
 use rekindle_governance_runtime::origin::{OWNER_ROLE_ID, OWNER_ROLE_POSITION};
 use rekindle_types::dto::community::{
     CommunityCategoryView, CommunityChannelView, CommunityMemberView, CommunityRoleView,
-    CommunityView, MemberGroup, MemberModeration,
+    CommunityView, DeviceStatus, MemberGroup, MemberModeration,
 };
+use rekindle_types::dto::community_capability::DeviceReEnrolControl;
 use rekindle_types::dto::member_groups::{group_members, GroupRole};
 use rekindle_types::id::{ChannelId, PseudonymKey, RoleId};
 use rekindle_types::presence::SessionLocation;
@@ -222,7 +223,8 @@ fn community_view(
         my_custom_status,
         removed: None,
         op_publications: std::collections::BTreeMap::new(),
-        device_status: rekindle_types::dto::community::DeviceStatus::Enrolled,
+        device_status: DeviceStatus::Enrolled,
+        device_re_enrol: DeviceReEnrolControl::new(DeviceStatus::Enrolled, None),
         catch_up: None,
         key_status: rekindle_types::dto::community::KeyStatus::default(),
     }
@@ -427,6 +429,7 @@ impl HostGovernance {
             if view.removed.is_none() {
                 view.device_status = self.device_status(&view.id);
             }
+            view.device_re_enrol = self.device_re_enrol_control(view.device_status);
             let held = self.held_community_generation(&view.id);
             if let Some(c) = self.ctx.communities.map().read().get(&view.id) {
                 view.key_status = super::key_status::key_status(c, held);

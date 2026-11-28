@@ -6,6 +6,7 @@
 
 use rekindle_governance_runtime::{GovernanceRuntimeError, OpOutcome};
 use rekindle_ipc::protocol::IpcResponse;
+use rekindle_types::dto::community_capability::DEVICE_RE_ENROL_HELD;
 use rekindle_types::id::PseudonymKey;
 use rekindle_types::key_format;
 
@@ -28,6 +29,9 @@ pub(crate) async fn handle_device_enrol(
     };
     match Box::pin(adapter(ctx).enrol_device(&membership.anchor)).await {
         Ok((outcome, key)) => answer("enrolled", &hex::encode(key), Ok(outcome)),
+        Err(GovernanceRuntimeError::DeviceActRefused(DEVICE_RE_ENROL_HELD)) => {
+            IpcResponse::error(409, DEVICE_RE_ENROL_HELD)
+        }
         Err(e) => answer("enrolled", "", Err(e)),
     }
 }
@@ -40,6 +44,9 @@ pub(crate) async fn handle_device_re_enrol(ctx: &DaemonContext, state: DaemonSta
     }
     let written = match Box::pin(adapter(ctx).re_enrol_everywhere()).await {
         Ok(written) => written,
+        Err(GovernanceRuntimeError::DeviceActRefused(reason)) => {
+            return IpcResponse::error(409, reason)
+        }
         Err(error) => return IpcResponse::error(500, format!("device re-enrolment: {error}")),
     };
     if written.is_empty() {

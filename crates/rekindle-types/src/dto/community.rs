@@ -206,6 +206,8 @@ pub struct CommunityView {
     /// another device); the window offers `CommunityDeviceEnrol`.
     #[serde(default)]
     pub device_status: DeviceStatus,
+    /// The Host-served button and its availability.
+    pub device_re_enrol: super::community_capability::DeviceReEnrolControl,
     /// The unlock barrier's view while it holds our governance writes
     /// (plan E3.2 S7d-keys.8): what a window opened mid-barrier reads at
     /// load; later changes arrive as `GovernanceEvent::CatchUp`.

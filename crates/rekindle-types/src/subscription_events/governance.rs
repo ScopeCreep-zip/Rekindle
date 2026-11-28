@@ -76,6 +76,8 @@ pub enum GovernanceEvent {
         community: String,
         catching_up: bool,
         pending: Vec<crate::display_catch_up::PendingGovOp>,
+        /// The re-enrol control is refreshed when an approval is held or released.
+        device_re_enrol: crate::dto::community_capability::DeviceReEnrolControl,
     },
 
     /// Our community key's status changed (`CommunityView::key_status`):

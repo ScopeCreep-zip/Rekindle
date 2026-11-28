@@ -25,6 +25,7 @@ use rekindle_secrets::ed25519_dalek::SigningKey;
 use rekindle_types::display_catch_up::{
     CatchUpView, PendingGovKind, PendingGovOp, PendingGovTarget,
 };
+use rekindle_types::dto::community_capability::DEVICE_RE_ENROL_HELD;
 use rekindle_types::intent::IntentKind;
 use rekindle_vault::{VaultError, VaultKey, VaultStore};
 use serde::{Deserialize, Serialize};
@@ -74,7 +75,8 @@ impl HostGovernance {
     /// Raise the backend-originated `ReEnrolDevice` review, found in
     /// `community`.
     pub(super) async fn raise_re_enrol(&self, community: &str) {
-        if !matches!(self.re_enrol_is_held(), Ok(false)) {
+        let _re_enrol = self.ctx.device_re_enrol.lock().await;
+        if self.require_no_held_re_enrol().is_err() {
             return;
         }
         let raised = crate::host::backend_hold::raise(
@@ -142,14 +144,12 @@ impl HostGovernance {
     /// The commit: one `DeviceReEnrol` in every community this data root
     /// holds (a copied data root copied every community's key, ADR 0022
     /// rule 4), each answered.
-    pub(crate) async fn re_enrol_everywhere(&self) -> Result<ReEnrolResults, String> {
-        if self.re_enrol_is_held()? {
-            return Err("device re-enrolment is already waiting for catch-up".into());
-        }
+    pub(crate) async fn re_enrol_everywhere(
+        &self,
+    ) -> Result<ReEnrolResults, GovernanceRuntimeError> {
+        self.require_no_held_re_enrol()?;
         let _re_enrol = self.ctx.device_re_enrol.lock().await;
-        if self.re_enrol_is_held()? {
-            return Err("device re-enrolment is already waiting for catch-up".into());
-        }
+        self.require_no_held_re_enrol()?;
         let communities = self.sorted_held_communities();
         if !communities
             .iter()
@@ -164,7 +164,10 @@ impl HostGovernance {
             let mut keys = BTreeMap::new();
             let mut unavailable = Vec::new();
             for community in communities {
-                if let Some(key) = self.re_enrol_key(&community)? {
+                if let Some(key) = self
+                    .re_enrol_key(&community)
+                    .map_err(GovernanceRuntimeError::Adapter)?
+                {
                     keys.insert(community, key);
                 } else {
                     let error = GovernanceRuntimeError::DeviceOpKeyMissing(community.clone());
@@ -175,18 +178,29 @@ impl HostGovernance {
                 return Ok(unavailable);
             }
             let committed = CommittedReEnrol {
-                device_id: self.re_enrol_device_id().await?,
+                device_id: self
+                    .re_enrol_device_id()
+                    .await
+                    .map_err(GovernanceRuntimeError::Adapter)?,
                 keys,
             };
-            let bytes = serde_json::to_vec(&committed).map_err(|error| error.to_string())?;
-            self.with_re_enrol_vault(|vault| vault.put(&VaultKey::PendingDeviceReEnrol, &bytes))?;
-            let mut results = self.hold_re_enrol(committed)?;
+            let bytes = serde_json::to_vec(&committed)
+                .map_err(|error| GovernanceRuntimeError::adapter(error.to_string()))?;
+            self.with_re_enrol_vault(|vault| vault.put(&VaultKey::PendingDeviceReEnrol, &bytes))
+                .map_err(GovernanceRuntimeError::Adapter)?;
+            let mut results = self
+                .hold_re_enrol(committed)
+                .map_err(GovernanceRuntimeError::Adapter)?;
             results.append(&mut unavailable);
             results.sort_by(|(a, _), (b, _)| a.cmp(b));
             return Ok(results);
         }
-        crate::host::own_prekeys::replace_for_re_enrol(&self.ctx).await?;
-        self.write_re_enrol(communities).await
+        crate::host::own_prekeys::replace_for_re_enrol(&self.ctx)
+            .await
+            .map_err(GovernanceRuntimeError::Adapter)?;
+        self.write_re_enrol(communities)
+            .await
+            .map_err(GovernanceRuntimeError::Adapter)
     }
 
     fn with_re_enrol_vault<T>(
@@ -225,9 +239,17 @@ impl HostGovernance {
         Ok(())
     }
 
-    fn re_enrol_is_held(&self) -> Result<bool, String> {
-        self.with_re_enrol_vault(|vault| vault.get(&VaultKey::PendingDeviceReEnrol))
-            .map(|pending| pending.is_some())
+    /// A committed approval covers the entire device, including during signing.
+    pub(crate) fn require_no_held_re_enrol(&self) -> Result<(), GovernanceRuntimeError> {
+        let pending = self
+            .with_re_enrol_vault(|vault| vault.get(&VaultKey::PendingDeviceReEnrol))
+            .map_err(GovernanceRuntimeError::Adapter)?;
+        if pending.is_some() {
+            return Err(GovernanceRuntimeError::DeviceActRefused(
+                DEVICE_RE_ENROL_HELD,
+            ));
+        }
+        Ok(())
     }
 
     fn hold_re_enrol(&self, committed: CommittedReEnrol) -> Result<ReEnrolResults, String> {
@@ -252,7 +274,6 @@ impl HostGovernance {
                 PendingGovTarget::default(),
             );
             barrier.hold(pending.clone());
-            self.announce_re_enrol(community);
             results.push((
                 community.clone(),
                 Ok(OpOutcome::Held {
@@ -266,6 +287,7 @@ impl HostGovernance {
                 pending,
             });
         }
+        self.announce_re_enrol_controls();
         let host = self.clone();
         scope
             .spawn_with_token("held device re-enrolment", move |stop| async move {
@@ -350,14 +372,24 @@ impl HostGovernance {
             self.with_re_enrol_vault(|vault| vault.delete(&VaultKey::PendingDeviceReEnrol))
         {
             tracing::warn!(%error, "committed re-enrolment could not be cleared");
+        } else {
+            self.announce_re_enrol_controls();
+        }
+    }
+
+    fn announce_re_enrol_controls(&self) {
+        for community in self.sorted_held_communities() {
+            self.announce_re_enrol(&community);
         }
     }
 
     fn announce_re_enrol(&self, community: &str) {
         self.emit_catch_up(
             community,
-            self.unlock_barrier(community)
-                .view()
+            self.ctx
+                .communities
+                .unlock_barriers()
+                .view(community)
                 .unwrap_or(CatchUpView {
                     catching_up: false,
                     pending: Vec::new(),

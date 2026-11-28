@@ -8,6 +8,7 @@
 use rekindle_governance_runtime::device_signer::{self, OwnDevice};
 use rekindle_governance_runtime::{device_ops, GovernanceRuntimeError, OpOutcome};
 use rekindle_types::dto::community::DeviceStatus;
+use rekindle_types::dto::community_capability::DeviceReEnrolControl;
 use rekindle_types::id::PseudonymKey;
 
 use super::HostGovernance;
@@ -34,6 +35,18 @@ impl HostGovernance {
         } else {
             DeviceStatus::Enrolled
         }
+    }
+
+    /// The button is gated separately from whether this device can post.
+    pub(super) fn device_re_enrol_control(&self, status: DeviceStatus) -> DeviceReEnrolControl {
+        let blocked = self
+            .require_no_held_re_enrol()
+            .err()
+            .map(|error| match error {
+                GovernanceRuntimeError::DeviceActRefused(reason) => reason.to_owned(),
+                error => error.to_string(),
+            });
+        DeviceReEnrolControl::new(status, blocked.as_deref())
     }
 
     /// The unlock catch-up's device check (ADR 0022 rule 4, lead decision
@@ -67,7 +80,12 @@ impl HostGovernance {
         &self,
         anchor: &str,
     ) -> Result<(OpOutcome, [u8; 32]), GovernanceRuntimeError> {
-        let outcome = Box::pin(device_ops::enrol(self, anchor)).await?;
+        self.require_no_held_re_enrol()?;
+        let outcome = {
+            let _re_enrol = self.ctx.device_re_enrol.lock().await;
+            self.require_no_held_re_enrol()?;
+            Box::pin(device_ops::enrol(self, anchor)).await?
+        };
         self.persist_governance_snapshot(anchor).await;
         self.wake_device_publication(anchor);
         if let Err(error) = self

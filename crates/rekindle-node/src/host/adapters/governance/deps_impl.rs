@@ -297,6 +297,7 @@ impl GovernanceRuntimeDeps for HostGovernance {
                     community: community_id.to_owned(),
                     catching_up: view.catching_up,
                     pending: view.pending,
+                    device_re_enrol: self.device_re_enrol_control(self.device_status(community_id)),
                 },
             ),
         );
