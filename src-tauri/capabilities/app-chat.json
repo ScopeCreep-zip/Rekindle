@@ -6,6 +6,7 @@
     "chat-*"
   ],
   "permissions": [
+    "allow-skin-layout",
     "allow-wait-skin-open",
     "allow-get-own-presence",
     "allow-get-infoview",

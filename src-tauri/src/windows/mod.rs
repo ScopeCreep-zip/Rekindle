@@ -15,7 +15,7 @@ mod reveal;
 mod shape;
 pub(crate) mod skin_load;
 mod skin_reveal;
-pub(crate) use shape::{frame_of_label, presented_skin};
+pub(crate) use shape::{frame_of_label, layout, validated_skin, LayoutRequest, LayoutSnapshot};
 mod titles;
 
 pub use rebind::follow_event;
@@ -146,10 +146,8 @@ fn base_builder<'a>(
     };
     let captures_media = kind.captures_media();
     let builder = WebviewWindowBuilder::new(app, label, WebviewUrl::App(path.into()));
-    let builder = if let Some((wanted, constraints)) = shape::initial_sizing(app, label) {
-        builder
-            .inner_size(wanted.0, wanted.1)
-            .inner_size_constraints(constraints)
+    let builder = if let Some((width, height)) = shape::initial_size(app, label) {
+        builder.inner_size(width, height)
     } else {
         let Size { inner, min } = size(kind);
         builder
@@ -167,6 +165,7 @@ fn base_builder<'a>(
         .on_page_load(|window, page| {
             if page.event() == PageLoadEvent::Started {
                 skin_load::page_started(&window);
+                shape::page_started(&window);
             }
         })
         .on_new_window(|_, _| NewWindowResponse::Deny)

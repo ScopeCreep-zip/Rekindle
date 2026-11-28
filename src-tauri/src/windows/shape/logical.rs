@@ -4,36 +4,13 @@
 use std::collections::BTreeMap;
 
 use super::geometry::{to_logical, LogicalRect, Silhouette, MAX_RECTS};
-
-#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
-pub(super) struct Margins {
-    pub left: i32,
-    pub top: i32,
-    pub right: i32,
-    pub bottom: i32,
-}
-
-impl Margins {
-    pub fn canvas(self, visible: (i32, i32)) -> (i32, i32) {
-        (
-            visible.0 + self.left + self.right,
-            visible.1 + self.top + self.bottom,
-        )
-    }
-
-    pub fn visible(self, canvas: (i32, i32)) -> (i32, i32) {
-        (
-            canvas.0 - self.left - self.right,
-            canvas.1 - self.top - self.bottom,
-        )
-    }
-}
+use super::presentation::Allocation;
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(super) struct LogicalShape {
     pub rects: Vec<LogicalRect>,
+    #[cfg(test)]
     pub bounds: LogicalRect,
-    pub margins: Margins,
 }
 
 /// Non-overlapping horizontal runs for the active vertical band.
@@ -81,15 +58,37 @@ fn bands(events: BTreeMap<i32, Vec<(i32, i32)>>) -> Option<Vec<LogicalRect>> {
 }
 
 impl LogicalShape {
+    #[cfg(test)]
     pub fn project(silhouette: &Silhouette, canvas: (i32, i32), scale: i32) -> Option<Self> {
+        Self::project_at(silhouette, canvas, scale, (0, 0))
+    }
+
+    pub fn project_allocation(silhouette: &Silhouette, allocation: Allocation) -> Option<Self> {
+        let root = (
+            i32::try_from(allocation.root.0).ok()?,
+            i32::try_from(allocation.root.1).ok()?,
+        );
+        let scale = i32::try_from(allocation.physical.width.checked_div(allocation.css.0)?).ok()?;
+        Self::project_at(silhouette, root, scale, allocation.origin)
+    }
+
+    pub fn project_at(
+        silhouette: &Silhouette,
+        canvas: (i32, i32),
+        scale: i32,
+        origin: (i32, i32),
+    ) -> Option<Self> {
         if canvas.0 <= 0 || canvas.1 <= 0 || scale <= 0 {
             return None;
         }
         let mut events = BTreeMap::<i32, Vec<(i32, i32)>>::new();
+        #[cfg(test)]
         let (mut left, mut top, mut right, mut bottom) = (canvas.0, canvas.1, 0, 0);
         for (x, y, w, h) in to_logical(silhouette, scale) {
-            let x1 = (x + w).min(canvas.0);
-            let y1 = (y + h).min(canvas.1);
+            let x = x.saturating_add(origin.0);
+            let y = y.saturating_add(origin.1);
+            let x1 = x.saturating_add(w).min(canvas.0);
+            let y1 = y.saturating_add(h).min(canvas.1);
             let x0 = x.max(0);
             let y0 = y.max(0);
             if x0 >= x1 || y0 >= y1 {
@@ -97,21 +96,19 @@ impl LogicalShape {
             }
             events.entry(y0).or_default().extend([(x0, 1), (x1, -1)]);
             events.entry(y1).or_default().extend([(x0, -1), (x1, 1)]);
-            (left, top) = (left.min(x0), top.min(y0));
-            (right, bottom) = (right.max(x1), bottom.max(y1));
+            #[cfg(test)]
+            {
+                (left, top) = (left.min(x0), top.min(y0));
+                (right, bottom) = (right.max(x1), bottom.max(y1));
+            }
         }
         if events.is_empty() {
             return None;
         }
         Some(Self {
             rects: bands(events)?,
+            #[cfg(test)]
             bounds: (left, top, right - left, bottom - top),
-            margins: Margins {
-                left,
-                top,
-                right: canvas.0 - right,
-                bottom: canvas.1 - bottom,
-            },
         })
     }
 }

@@ -1,6 +1,4 @@
-//! One allocation-driven controller per framed window. The validated Host
-//! frames, actual native allocation and backing scale determine the shape.
-//! No webview message can supply a shape, margins or cursor-ignore state.
+//! Content delivery and allocation reconciliation for framed windows.
 
 #[cfg(test)]
 mod allocation_goldens;
@@ -13,25 +11,24 @@ mod logical;
 mod macos;
 #[cfg(not(target_os = "linux"))]
 mod native;
-#[cfg(any(target_os = "linux", test))]
-mod settle;
+mod presentation;
 mod sizing;
 mod skin;
 #[cfg(windows)]
 mod win32_region;
 
 use std::collections::HashMap;
-use std::future::Future;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 
 use parking_lot::Mutex;
-use rekindle_ipc::protocol::IpcRequest;
-use rekindle_lifecycle::SessionScope;
 use rekindle_types::dto::skin::SkinWindow;
-use rekindle_types::dto::skin_library::{SkinApplied, SkinApplyFailure};
+use rekindle_types::dto::skin_library::SkinApplied;
 use tauri::{AppHandle, Manager, WebviewWindow, WindowEvent};
-use tokio::sync::watch;
+use tokio::sync::{oneshot, watch};
+
+use presentation::{Allocation, Presentation};
+pub(crate) use presentation::{LayoutRequest, LayoutSnapshot};
 
 use crate::event_dispatch::WebviewEvent;
 use crate::state::SharedState;
@@ -50,24 +47,16 @@ struct Generation {
 
 struct Shaped {
     frame: SkinWindow,
-    presented: watch::Sender<Option<SkinApplied>>,
-    applied: Mutex<Option<Arc<Generation>>>,
-    unfitted: AtomicU64,
-    tasks: Arc<SessionScope>,
-    #[cfg(not(target_os = "linux"))]
-    native: Mutex<native::State>,
+    validated: watch::Sender<Arc<Generation>>,
+    presentation: Mutex<Presentation>,
     #[cfg(not(target_os = "linux"))]
     queued: AtomicBool,
+    #[cfg(not(target_os = "linux"))]
+    tasks: Arc<rekindle_lifecycle::SessionScope>,
     #[cfg(target_os = "macos")]
     current: Arc<Mutex<Option<Silhouette>>>,
     #[cfg(target_os = "macos")]
     ignoring: Arc<AtomicBool>,
-}
-
-impl Shaped {
-    fn spawn(&self, name: &'static str, task: impl Future<Output = ()> + Send + 'static) {
-        super::spawn_window_task(&self.tasks, name, task);
-    }
 }
 
 struct ShapeRegistry {
@@ -115,207 +104,186 @@ fn is_current(window: &WebviewWindow, shaped: &Arc<Shaped>) -> bool {
         .is_some_and(|live| Arc::ptr_eq(live, shaped))
 }
 
-fn sizing(generation: &Generation, frame: SkinWindow) -> sizing::Sizing {
-    sizing::Sizing::for_frame(
-        frame,
-        generation.frames.get(&frame).map(|(layout, _)| layout),
-    )
-}
-
-/// Prefer the desired validated frames. A constrained canvas can keep an
-/// earlier generation until it can accommodate the new one.
-fn fitting(
-    window: &WebviewWindow,
-    shaped: &Shaped,
-    desired: &Arc<Generation>,
-    canvas: (f64, f64),
-) -> Option<Arc<Generation>> {
-    let fits = |generation: &Generation| {
-        !generation.frames.contains_key(&shaped.frame)
-            || sizing(generation, shaped.frame).fits(canvas)
-    };
-    if is_latest(window.app_handle(), desired) && fits(desired) {
-        return Some(Arc::clone(desired));
-    }
-    shaped
-        .applied
-        .lock()
-        .as_ref()
-        .filter(|applied| fits(applied))
-        .map(Arc::clone)
-}
-
-/// Use validated sizing at construction when it is already available.
-/// Otherwise start with the window kind's native defaults.
-pub(super) fn initial_sizing(
-    app: &AppHandle,
-    label: &str,
-) -> Option<((f64, f64), tauri::WindowSizeConstraints)> {
+pub(super) fn initial_size(app: &AppHandle, label: &str) -> Option<(f64, f64)> {
     let frame = frame_of_label(label)?;
     let generation = desired(app);
-    let policy = if is_latest(app, &generation) {
-        sizing(&generation, frame)
-    } else {
-        sizing::Sizing::for_frame(frame, None)
-    };
-    Some((policy.wanted, policy.constraints()))
+    let layout = is_latest(app, &generation)
+        .then(|| generation.frames.get(&frame))
+        .flatten()
+        .map(|(layout, _)| layout);
+    Some(sizing::preferred(frame, layout))
 }
 
-/// Called after checking the native allocation. A newer generation or a new
-/// window under the same label invalidates delayed work.
-fn publish(
-    window: &WebviewWindow,
-    shaped: &Arc<Shaped>,
-    wanted: &Arc<Generation>,
-    fitted: Option<Arc<Generation>>,
-) {
-    let app = window.app_handle();
-    let state = registry(app);
-    let windows = state.windows.lock();
-    let selected = state.generation.lock();
-    if !windows
-        .get(window.label())
-        .is_some_and(|live| Arc::ptr_eq(live, shaped))
-        || !Arc::ptr_eq(&selected, wanted)
-    {
-        return;
-    }
-    let (skin, current, generation) = match fitted {
-        Some(applied) => {
-            let mut previous = shaped.applied.lock();
-            let current = Arc::ptr_eq(wanted, &applied)
-                && state.fetch.load(Ordering::SeqCst) == applied.serial;
-            let retained = previous
-                .as_ref()
-                .is_some_and(|saved| Arc::ptr_eq(saved, &applied));
-            if !current && !retained {
-                return;
-            }
-            let skin = applied.skin.clone();
-            let generation = applied.serial;
-            *previous = Some(applied);
-            (skin, current, generation)
-        }
-        None => (None, false, wanted.serial),
-    };
-    let ready = skin.as_ref().filter(|_| current);
-    super::skin_load::allocated(window, ready.map(|skin| skin.tokens_href.as_str()));
-    if *shaped.presented.borrow() == skin {
-        return;
-    }
-    tracing::debug!(
-        label = window.label(),
-        generation,
-        "native skin presentation published"
+pub async fn validated_skin(window: &WebviewWindow) -> Option<SkinApplied> {
+    let scoped = scoped(window)?;
+    let mut generation = scoped.validated.subscribe();
+    let wait = tokio::time::timeout(
+        super::skin_reveal::LOAD_LIMIT,
+        generation.wait_for(|generation| generation.skin.is_some()),
     );
-    let event = match &skin {
-        Some(skin) => {
-            WebviewEvent::Subscription(SubscriptionEvent::System(SystemEvent::SkinChanged {
-                skin: skin.clone(),
-            }))
-        }
-        None => WebviewEvent::SkinFrameBase {
-            window: window.label().to_owned(),
-        },
+    let generation = tokio::select! {
+        result = wait => result.ok()?.ok()?,
+        _ = super::skin_load::wait_open(window) => return None,
     };
-    // This presentation may follow a newer Host cursor. Its generation has
-    // already been checked above, so the normal stream must not discard it.
-    if let (Some(state), Some(envelope)) = (app.try_state::<SharedState>(), event.envelope(None)) {
-        let sent = state.event_router.deliver_to(envelope, window.label());
-        tracing::debug!(
-            label = window.label(),
-            generation,
-            sent,
-            "native skin presentation webview send"
-        );
-    }
-    shaped.presented.send_replace(skin);
+    generation.skin.clone()
 }
 
-fn report_fit(
+fn scoped(window: &WebviewWindow) -> Option<Arc<Shaped>> {
+    registry(window.app_handle())
+        .windows
+        .lock()
+        .get(window.label())
+        .cloned()
+}
+
+fn send(window: &WebviewWindow, event: &WebviewEvent) {
+    if let (Some(state), Some(envelope)) = (
+        window.app_handle().try_state::<SharedState>(),
+        event.envelope(None),
+    ) {
+        state.event_router.deliver_to(envelope, window.label());
+    }
+}
+
+fn region(window: &WebviewWindow, shaped: &Shaped, input: Option<(&Silhouette, Allocation)>) {
+    #[cfg(target_os = "linux")]
+    let result = linux::apply(window, input);
+    #[cfg(not(target_os = "linux"))]
+    let result = native::apply(window, shaped, input.map(|(shape, _)| shape));
+    #[cfg(target_os = "linux")]
+    let _ = shaped;
+    if let Err(error) = result {
+        tracing::warn!(%error, label = window.label(), "skin input region failed");
+    }
+}
+
+fn reconcile(
     window: &WebviewWindow,
     shaped: &Shaped,
-    wanted: &Generation,
-    fits: bool,
-    canvas: (f64, f64),
+    state: &mut Presentation,
+    generation: &Generation,
 ) {
-    if fits {
-        shaped.unfitted.store(0, Ordering::Release);
-        return;
-    }
-    if !is_latest(window.app_handle(), wanted) {
-        return;
-    }
-    let Some((layout, _)) = wanted.frames.get(&shaped.frame) else {
-        return;
-    };
-    let Some((width, height)) = rekindle_skin::shape::min_window(layout) else {
-        return;
-    };
-    let Some(skin) = &wanted.skin else { return };
-    if shaped.unfitted.swap(wanted.serial, Ordering::AcqRel) == wanted.serial {
-        return;
-    }
-    super::skin_load::refused(window, skin);
-    let label = window.label().to_owned();
-    tracing::warn!(%label, skin = %skin.id, ?canvas, width, height, "window_skin_too_small");
-    let Some(state) = window
-        .app_handle()
-        .try_state::<SharedState>()
-        .map(|state| Arc::clone(&state))
-    else {
-        return;
-    };
-    let request = IpcRequest::SkinApplyFailed {
-        window: label,
-        skin: Some(skin.id.clone()),
-        cause: SkinApplyFailure::WindowTooSmall { width, height },
-    };
-    shaped.spawn("report constrained skin window", async move {
-        // The window's own toast shows the event's notice.
-        if let Err(error) = crate::host_call::call::<String>(&state, request).await {
-            tracing::warn!(?error, "window skin size could not be reported");
+    let Some(skin) = &generation.skin else { return };
+    if state.reconcile(generation.serial, &skin.tokens_href, |allocation| {
+        skin::authored_region(&generation.frames, shaped.frame, allocation)
+    }) {
+        region(window, shaped, None);
+        if let Some(layout) = state.snapshot() {
+            send(
+                window,
+                &WebviewEvent::SkinLayoutChanged {
+                    window: window.label().to_owned(),
+                    layout: layout.clone(),
+                },
+            );
         }
+    }
+}
+
+fn sample(window: &WebviewWindow) -> Option<Allocation> {
+    #[cfg(target_os = "linux")]
+    {
+        linux::sample(window)
+    }
+    #[cfg(not(target_os = "linux"))]
+    native::sample(window)
+}
+
+fn update(
+    window: &WebviewWindow,
+    shaped: &Shaped,
+    state: &mut Presentation,
+    allocation: Option<Allocation>,
+) {
+    if state.allocation(allocation) {
+        region(window, shaped, None);
+    }
+    reconcile(window, shaped, state, &shaped.validated.borrow());
+}
+
+fn sample_now(window: &WebviewWindow, shaped: &Arc<Shaped>) {
+    if is_current(window, shaped) {
+        update(
+            window,
+            shaped,
+            &mut shaped.presentation.lock(),
+            sample(window),
+        );
+    }
+}
+
+pub(super) fn page_started(window: &WebviewWindow) {
+    let Some(shaped) = scoped(window) else { return };
+    on_main(window, &shaped, |window, shaped| {
+        let mut state = shaped.presentation.lock();
+        state.new_document();
+        region(window, shaped, None);
+        update(window, shaped, &mut state, sample(window));
     });
 }
 
-/// Bootstrap a framed webview from its native presentation, including
-/// reloads during a pending switch. Unframed windows query the Host directly.
-pub async fn presented_skin(window: &WebviewWindow) -> Option<SkinApplied> {
-    let mut presented = registry(window.app_handle())
-        .windows
-        .lock()
-        .get(window.label())?
-        .presented
-        .subscribe();
-    let wait = tokio::time::timeout(
-        super::skin_reveal::LOAD_LIMIT,
-        presented.wait_for(Option::is_some),
-    );
-    let skin = tokio::select! {
-        skin = wait => skin.ok()?.ok()?,
-        _ = super::skin_load::wait_open(window) => return None,
-    };
-    skin.as_ref().cloned()
+pub(crate) async fn layout(
+    window: &WebviewWindow,
+    request: LayoutRequest,
+) -> Option<LayoutSnapshot> {
+    let shaped = scoped(window)?;
+    let (reply, result) = oneshot::channel();
+    on_main(window, &shaped, move |window, shaped| {
+        let mut state = shaped.presentation.lock();
+        update(window, shaped, &mut state, sample(window));
+        let acknowledge = matches!(request, LayoutRequest::Acknowledge { .. });
+        match request {
+            LayoutRequest::Observe { key, viewport }
+            | LayoutRequest::Acknowledge { key, viewport } => {
+                if state.observe(&key, viewport) {
+                    reconcile(window, shaped, &mut state, &shaped.validated.borrow());
+                } else if acknowledge {
+                    if let Some(input) = state.acknowledged(&key, viewport) {
+                        region(window, shaped, Some(input));
+                    }
+                }
+            }
+            LayoutRequest::Query => {}
+        }
+        let _ = reply.send(state.snapshot().cloned());
+    });
+    result.await.ok().flatten()
+}
+
+fn on_main(
+    window: &WebviewWindow,
+    shaped: &Arc<Shaped>,
+    run: impl FnOnce(&WebviewWindow, &Arc<Shaped>) + Send + 'static,
+) {
+    let target = window.clone();
+    let scoped = Arc::clone(shaped);
+    if let Err(error) = window.run_on_main_thread(move || {
+        if is_current(&target, &scoped) {
+            run(&target, &scoped);
+        }
+    }) {
+        tracing::warn!(%error, label = window.label(), "skin presentation turn failed");
+    }
 }
 
 /// Attach before the first show. GTK owns the realized root and calls its
 /// allocation handler. Other desktops schedule one native UI turn per burst.
 pub fn attach(window: &WebviewWindow, frame: Option<SkinWindow>) {
     let Some(frame) = frame else { return };
+    let generation = desired(window.app_handle());
+    let mut presentation = Presentation::default();
+    presentation.select(generation.serial);
     let scoped = Arc::new(Shaped {
         frame,
-        presented: watch::channel(None).0,
-        applied: Mutex::default(),
-        unfitted: AtomicU64::new(0),
-        tasks: SessionScope::new(
+        validated: watch::channel(generation).0,
+        presentation: Mutex::new(presentation),
+        #[cfg(not(target_os = "linux"))]
+        queued: AtomicBool::new(false),
+        #[cfg(not(target_os = "linux"))]
+        tasks: rekindle_lifecycle::SessionScope::new(
             "window shape",
             Arc::new(|task| tracing::error!(task, "window shape task panicked")),
         ),
-        #[cfg(not(target_os = "linux"))]
-        native: Mutex::default(),
-        #[cfg(not(target_os = "linux"))]
-        queued: AtomicBool::new(false),
         #[cfg(target_os = "macos")]
         current: Arc::new(Mutex::new(None)),
         #[cfg(target_os = "macos")]
@@ -353,21 +321,9 @@ pub fn attach(window: &WebviewWindow, frame: Option<SkinWindow>) {
     #[cfg(target_os = "linux")]
     linux::attach(window, &scoped);
     #[cfg(not(target_os = "linux"))]
-    native::queue(window, &scoped);
+    on_main(window, &scoped, sample_now);
     if !registry(app).requested.swap(true, Ordering::AcqRel) {
         refresh(app, None);
-    }
-}
-
-#[cfg(not(target_os = "linux"))]
-pub fn revealed(window: &WebviewWindow) {
-    let scoped = registry(window.app_handle())
-        .windows
-        .lock()
-        .get(window.label())
-        .cloned();
-    if let Some(scoped) = scoped {
-        native::queue(window, &scoped);
     }
 }
 
@@ -380,6 +336,7 @@ fn forget(window: &WebviewWindow, shaped: &Arc<Shaped>) {
     {
         windows.remove(window.label());
     }
+    #[cfg(not(target_os = "linux"))]
     shaped.tasks.token().cancel();
 }
 
@@ -390,33 +347,56 @@ fn begin_fetch(app: &AppHandle) -> u64 {
     state.fetch.fetch_add(1, Ordering::SeqCst) + 1
 }
 
-fn set_frames(
+async fn set_frames(
     app: &AppHandle,
     serial: u64,
     frames: skin::SkinFrameMap,
     skin: SkinApplied,
 ) -> Result<(), String> {
-    let state = registry(app);
-    {
-        let mut desired = state.generation.lock();
-        if state.fetch.load(Ordering::SeqCst) != serial {
-            return Err("Host skin presentation was superseded during fetch".to_owned());
-        }
-        *desired = Arc::new(Generation {
+    let handle = app.clone();
+    let (reply, result) = oneshot::channel();
+    app.run_on_main_thread(move || {
+        let state = registry(&handle);
+        let generation = Arc::new(Generation {
             serial,
             frames,
-            skin: Some(skin),
+            skin: Some(skin.clone()),
         });
-    }
-    let windows = state.windows.lock().clone();
-    for (label, shaped) in windows {
-        if let Some(window) = app.get_webview_window(&label) {
-            tracing::debug!(%label, generation = serial, "skin frames fetched and validated");
-            #[cfg(target_os = "linux")]
-            linux::queue(&window, &shaped);
-            #[cfg(not(target_os = "linux"))]
-            native::queue(&window, &shaped);
+        {
+            let mut selected = state.generation.lock();
+            if !is_latest(&handle, &generation) {
+                let _ = reply.send(Err(
+                    "Host skin presentation was superseded during fetch".to_owned()
+                ));
+                return;
+            }
+            *selected = Arc::clone(&generation);
         }
-    }
-    Ok(())
+        let windows = state.windows.lock().clone();
+        for (label, shaped) in &windows {
+            let Some(window) = handle.get_webview_window(label) else {
+                continue;
+            };
+            if !is_current(&window, shaped) || !shaped.presentation.lock().select(serial) {
+                continue;
+            }
+            region(&window, shaped, None);
+            super::skin_load::delivered(&window, &skin);
+            shaped.validated.send_replace(Arc::clone(&generation));
+            send(
+                &window,
+                &WebviewEvent::Subscription(SubscriptionEvent::System(SystemEvent::SkinChanged {
+                    skin: skin.clone(),
+                })),
+            );
+        }
+        for (label, shaped) in windows {
+            if let Some(window) = handle.get_webview_window(&label) {
+                sample_now(&window, &shaped);
+            }
+        }
+        let _ = reply.send(Ok(()));
+    })
+    .map_err(|error| error.to_string())?;
+    result.await.map_err(|error| error.to_string())?
 }

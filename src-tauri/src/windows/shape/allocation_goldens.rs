@@ -5,7 +5,7 @@ use rekindle_types::dto::skin::SkinWindow;
 use rekindle_types::dto::skin_library::SkinFrames;
 use tauri::LogicalSize;
 
-use super::{logical::LogicalShape, sizing::Sizing, skin, ShapeRect, Silhouette};
+use super::{logical::LogicalShape, sizing, skin, ShapeRect, Silhouette};
 
 fn frames(id: &str) -> skin::SkinFrameMap {
     let (_, pack) = rekindle_skin::builtin::find(id).unwrap();
@@ -74,23 +74,16 @@ fn all_builtin_frames_keep_their_masks_at_minimum_preferred_and_larger_allocatio
         let id = format!("builtin:{}", pack.id);
         let frames = frames(&id);
         for (&frame, (layout, _)) in &frames {
-            let policy = Sizing::for_frame(frame, Some(layout));
-            let pixels = |(w, h)| LogicalSize::new(w, h).cast::<i32>();
-            let min = pixels(policy.minimum);
-            let preferred = pixels(policy.wanted);
-            let larger = pixels((
-                (policy.wanted.0 + 61.0).min(policy.maximum.0.unwrap_or(f64::MAX)),
-                (policy.wanted.1 + 47.0).min(policy.maximum.1.unwrap_or(f64::MAX)),
-            ));
+            let min = rekindle_skin::shape::min_window(layout).unwrap();
+            let min = LogicalSize::new(i32::from(min.0), i32::from(min.1));
+            let (w, h) = sizing::preferred(frame, Some(layout));
+            let preferred = LogicalSize::new(w, h).cast::<i32>();
+            let larger = LogicalSize::new(preferred.width + 61, preferred.height + 47);
             for size in [min, preferred, larger] {
                 let canvas = (size.width, size.height);
                 for scale in [1, 2] {
                     let source = shape(&frames, frame, canvas, scale);
                     let logical = LogicalShape::project(&source, canvas, scale).unwrap();
-                    assert_eq!(
-                        logical.margins.visible(canvas),
-                        (logical.bounds.2, logical.bounds.3)
-                    );
                     let regions: Vec<_> = logical
                         .rects
                         .iter()
@@ -109,4 +102,110 @@ fn all_builtin_frames_keep_their_masks_at_minimum_preferred_and_larger_allocatio
             }
         }
     }
+}
+
+#[test]
+fn all_builtin_frames_choose_mode_at_actual_extent_boundaries() {
+    use super::Allocation;
+    use rekindle_skin::shape::{MAX_WINDOW_HEIGHT, MAX_WINDOW_WIDTH};
+    use tauri::PhysicalSize;
+
+    for pack in rekindle_skin::builtin::PACKS {
+        let id = format!("builtin:{}", pack.id);
+        let frames = frames(&id);
+        for (&frame, (layout, _)) in &frames {
+            let (w, h) = rekindle_skin::shape::min_window(layout).unwrap();
+            let (w, h) = (u32::from(w), u32::from(h));
+            for (width, height, authored) in [
+                (w, h, true),
+                (w - 1, h, false),
+                (w + 1, h, true),
+                (w, h - 1, false),
+                (w, h + 1, true),
+                (w + 1 + w % 2, h + 1 + h % 2, true),
+                (w, 1, false),
+                (MAX_WINDOW_WIDTH + 1, h, false),
+                (w, MAX_WINDOW_HEIGHT + 1, false),
+            ] {
+                let view = Allocation {
+                    css: (width, height),
+                    physical: PhysicalSize::new(width, height),
+                    origin: (0, 0),
+                    root: (width, height),
+                    scale: 1.0,
+                    state: 0,
+                };
+                assert_eq!(
+                    skin::authored_region(&frames, frame, view).is_some(),
+                    authored,
+                    "{id} {frame:?} {width}x{height}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn classic_uses_the_same_skin_in_both_recorded_tiles() {
+    use super::Allocation;
+    use tauri::PhysicalSize;
+
+    let frames = frames("builtin:xfire-classic");
+    for (frame, (w, h)) in [
+        (SkinWindow::Main, (368, 555)),
+        (SkinWindow::Chat, (332, 290)),
+    ] {
+        let view = Allocation {
+            css: (w, h),
+            physical: PhysicalSize::new(w, h),
+            origin: (0, 0),
+            root: (w, h),
+            scale: 1.0,
+            state: 0,
+        };
+        assert!(skin::authored_region(&frames, frame, view).is_none());
+    }
+}
+
+#[test]
+fn authored_region_keeps_hit_targets_with_root_offset_and_backing_scale() {
+    use super::Allocation;
+    use tauri::PhysicalSize;
+
+    let frames = frames("builtin:symbiosis");
+    let frame = SkinWindow::Main;
+    let (layout, _) = &frames[&frame];
+    let (w, h) = (400, 651);
+    let allocation = Allocation {
+        css: (w, h),
+        physical: PhysicalSize::new(w * 2, h * 2),
+        origin: (7, -3),
+        root: (w + 4, h - 5),
+        scale: 2.0,
+        state: 0,
+    };
+    let shape = skin::authored_region(&frames, frame, allocation).unwrap();
+    let root = (404, 646);
+    let region = LogicalShape::project_allocation(&shape, allocation).unwrap();
+    let inside = |x, y| {
+        region
+            .rects
+            .iter()
+            .any(|&(rx, ry, rw, rh)| x >= rx && x < rx + rw && y >= ry && y < ry + rh)
+    };
+    let targets = rekindle_skin::shape::input_targets(layout, w, h, 2000);
+    assert!(!targets.is_empty());
+    let to_i32 = |n| i32::try_from(n).unwrap();
+    for t in &targets {
+        let x0 = (to_i32(t.x) / 2 + 7).max(0);
+        let y0 = (to_i32(t.y) / 2 - 3).max(0);
+        let x1 = ((to_i32(t.x + t.width) + 1) / 2 + 7).min(root.0);
+        let y1 = ((to_i32(t.y + t.height) + 1) / 2 - 3).min(root.1);
+        assert!((y0..y1).all(|y| (x0..x1).all(|x| inside(x, y))), "{t:?}");
+    }
+    assert!(region
+        .rects
+        .iter()
+        .all(|&(x, y, w, h)| x >= 0 && y >= 0 && x + w <= root.0 && y + h <= root.1));
+    assert!(!inside(0, 0));
 }

@@ -23,14 +23,6 @@ fn every_skin_failure_cause_has_the_hosts_words() {
         load
     );
     assert_eq!(
-        SkinApplyFailure::WindowTooSmall {
-            width: 470,
-            height: 380
-        }
-        .notice(),
-        "This skin needs a window at least 470 × 380 pixels."
-    );
-    assert_eq!(
         SkinApplyFailure::load_timeout().notice(),
         SkinApplyFailure::LOAD_TIMEOUT_MESSAGE
     );

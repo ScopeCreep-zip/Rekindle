@@ -91,7 +91,6 @@ fn a_finish_from_before_reload_cannot_commit_the_new_document() {
     let mut state = State::default();
     let now = Instant::now();
     assert!(state.gate.request(now, Show::First).is_some());
-    state.gate.allocate(Some(HREF), now);
     state.deliver("same".into(), HREF.into(), now);
     let old = begin(&mut state, now);
     state.new_document();

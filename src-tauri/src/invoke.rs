@@ -343,6 +343,7 @@ macro_rules! skin_commands {
         commands::skin::wait_skin_open,
         commands::skin::start_skin_apply,
         commands::skin::finish_skin_apply,
+        commands::skin::skin_layout,
         commands::skin::list_skins,
         commands::skin::import_skin,
         commands::skin::remove_skin,
