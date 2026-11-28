@@ -426,20 +426,23 @@ pub struct SkinShell {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub popup: Option<ShellPopup>,
     pub root: Vec<ShellNode>,
+    /// Responsive presentation of this framed tree. Popups use their own placement.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reflow: Option<super::skin_reflow::SkinReflow>,
     /// Rekindle's items for each engine menu the pack's buttons open
     /// (design §2.6), so the shell draws a pressed menu from the same
     /// answer that laid its button.
     pub menus: super::skin_action::MenuRegistry,
     /// The window's served minimum (logical px), the frame's outsets
-    /// included: what the desktop shell's fit holds the window to (plan
-    /// SK4); a popup's is its frame's at the launching window's minimum.
+    /// included: the lower bound for authored presentation (ADR 0024).
+    /// A popup's is its frame's at the launching window's minimum.
     pub min_width: u16,
     pub min_height: u16,
     /// The window's served maximum (logical px), `None` on an axis with no
     /// limit: Rekindle's ceiling for its kind raised to the pack's minimum
     /// and default, lowered to the pack's maximum
-    /// (`rekindle_skin::shape::max_size`), the limit the desktop shell holds
-    /// the native window to. A popup is placed from `popup` and has none.
+    /// (`rekindle_skin::shape::max_size`), used for initial sizing. A popup
+    /// is placed from `popup` and has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_width: Option<u16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -547,6 +550,7 @@ impl SkinTree {
             window,
             popup: None,
             root: self.root.iter().map(SkinNode::shell).collect(),
+            reflow: None,
             menus: super::skin_action::MenuRegistry::rekindle(),
             min_width: min.0,
             min_height: min.1,

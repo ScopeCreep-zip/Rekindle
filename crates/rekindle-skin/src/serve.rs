@@ -211,7 +211,7 @@ pub fn stylesheet(bytes: &[u8], address: &str) -> Result<Stylesheet, SkinError> 
     css.push_str(&shape::layered(&frames, &trees));
     Ok(Stylesheet {
         base: v.base,
-        shells: shells(&m, &trees, &shared, &base)?,
+        shells: shells(&m, &trees, &shared, &base, &images)?,
         images: shared,
         frame_images,
         css,
@@ -230,6 +230,7 @@ fn shells(
     trees: &[shape::TreeSheet],
     shared: &[String],
     base: &str,
+    images: &BTreeMap<String, Vec<u8>>,
 ) -> Result<Vec<SkinShell>, SkinError> {
     let own = |css: &str| -> Vec<String> {
         sheet_images(css, base)
@@ -247,6 +248,14 @@ fn shells(
                     let tree = layout.tree.as_ref().ok_or_else(|| unreadable("tree"))?;
                     let min = shape::min_window(layout).ok_or_else(|| unreadable("minimum"))?;
                     let mut shell = tree.shell(t.window, min, own(&t.css));
+                    let reflow = crate::skin_tree::reflow::serve(tree, layout, base, images)
+                        .ok_or_else(|| unreadable("reflow artwork"))?;
+                    for href in reflow.images() {
+                        if !shared.contains(href) && !shell.images.contains(href) {
+                            shell.images.push(href.clone());
+                        }
+                    }
+                    shell.reflow = Some(reflow);
                     (shell.max_width, shell.max_height) =
                         shape::max_size(t.window, min, &layout.size_hints);
                     shell

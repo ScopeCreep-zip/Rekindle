@@ -125,6 +125,7 @@ fn a_skin_without_the_popup_closes_it() {
         window,
         popup,
         root: Vec::new(),
+        reflow: None,
         menus: rekindle_types::dto::skin_action::MenuRegistry { menus: Vec::new() },
         min_width: 0,
         min_height: 0,
