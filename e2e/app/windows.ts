@@ -232,6 +232,33 @@ export async function servedSize(b: Browser, size: Size): Promise<Size> {
 }
 
 /**
+ * How the window `b` is in lays its skin now (ADR 0024): `authored` or
+ * `reflowed`, as native serves it for the window's actual allocation (the
+ * frame's `data-skin-layout`), or undefined in a window with no skin frame.
+ */
+async function skinLayoutOf(b: Browser): Promise<"authored" | "reflowed" | undefined> {
+  return (await b.execute(
+    () => document.querySelector(".app-frame[data-skin-frame]")?.getAttribute("data-skin-layout") ?? undefined
+  )) as "authored" | "reflowed" | undefined;
+}
+
+/** Wait until the window `b` is in lays its skin `mode`, with its tree for that mode in the DOM. */
+export async function skinLayoutShown(b: Browser, mode: "authored" | "reflowed", why: string): Promise<void> {
+  const tree = mode === "reflowed" ? ".skin-reflow" : ".skin-tree";
+  let now: string | undefined;
+  await waitUntil(
+    async () => {
+      now = await skinLayoutOf(b);
+      return now === mode && (await (await b.$(`.app-frame[data-skin-frame] ${tree}`)).isExisting());
+    },
+    WAIT_MS * 2,
+    "",
+  ).catch(() => {
+    throw new Error(`${why}: the window lays its skin ${now ?? "with no frame"}, not ${mode}`);
+  });
+}
+
+/**
  * `w`'s sizes for the window `b` is in: a tree-laid window is measured from
  * the minimum its skin serves upward (no axis below it; a size equal to an
  * earlier one is measured once), any other at its kind's sizes.

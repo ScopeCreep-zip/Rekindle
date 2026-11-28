@@ -29,6 +29,7 @@ import { applySkin, skinShown } from "../../journeys_skins.ts";
 import { decodePng, type Rgba } from "../../png.ts";
 import { saveImage, shot } from "../../shots.ts";
 import { disagreements, silhouette } from "../../silhouette.ts";
+import { skinLayoutShown } from "../../windows.ts";
 
 /**
  * Every built-in pack the Host ships, as its library lists it (`list_skins`):
@@ -58,11 +59,14 @@ async function builtinPacks(): Promise<{ name: string; file: string }[]> {
 }
 
 /**
- * The minimum the Host serves for `file`'s buddy list (`get_skin`'s Main shell,
- * logical px with the frame's outsets: what the desktop's fit holds the window
- * to), or null when the pack lays no tree for it.
+ * The limits the Host serves for `file`'s buddy list (`get_skin`'s Main shell,
+ * logical px with the frame's outsets): the minimum below which native lays
+ * it reflowed (ADR 0024) and the maximum of its authored layout, or null
+ * when the pack lays no tree for it.
  */
-async function servedMinimum(file: string): Promise<[number, number] | null> {
+async function servedLimits(
+  file: string
+): Promise<{ min: [number, number]; max: [number | undefined, number | undefined] } | null> {
   const shell = (await browser.execute(async (id: string) => {
     const { invoke } = (
       window as unknown as {
@@ -72,7 +76,14 @@ async function servedMinimum(file: string): Promise<[number, number] | null> {
             args: unknown
           ): Promise<{
             value: {
-              shells?: { window: string; popup?: unknown; minWidth: number; minHeight: number }[];
+              shells?: {
+                window: string;
+                popup?: unknown;
+                minWidth: number;
+                minHeight: number;
+                maxWidth?: number;
+                maxHeight?: number;
+              }[];
             };
           }>;
         };
@@ -82,8 +93,13 @@ async function servedMinimum(file: string): Promise<[number, number] | null> {
     const main = (applied.value.shells ?? []).find(
       (s) => s.window === "main" && s.popup === undefined
     );
-    return main ? [main.minWidth, main.minHeight] : null;
-  }, `builtin:${file}`)) as [number, number] | null;
+    return main
+      ? { min: [main.minWidth, main.minHeight], max: [main.maxWidth, main.maxHeight] }
+      : null;
+  }, `builtin:${file}`)) as {
+    min: [number, number];
+    max: [number | undefined, number | undefined];
+  } | null;
   return shell;
 }
 
@@ -428,11 +444,12 @@ describe("a pack's tiles join at its minimum and when resized larger (SKC4c)", f
     for (const pack of packs) {
       try {
         // Squeezed below the pack's served minimum first, then the pack applied:
-        // where the squeeze took (an allocation below the minimum), the fit must
-        // grow the window to it. Then the window is set to the served minimum
-        // and verified there, and resized larger and verified changed, so a
-        // pack that was already active (no reapply) or a clamped resize cannot
-        // pass for a size that was never laid.
+        // the window keeps its size (a skin switch never resizes it, ADR 0024)
+        // and lays the same skin reflowed. Then the window is set to the served
+        // minimum and verified authored there, and resized larger (within the
+        // authored maximum) and verified changed, so a pack that was already
+        // active (no reapply) or a clamped resize cannot pass for a size that
+        // was never laid.
         await switchTo(browser, BUDDY);
         await browser.setWindowSize(200, 300);
         const squeezed = await settledSize();
@@ -444,16 +461,18 @@ describe("a pack's tiles join at its minimum and when resized larger (SKC4c)", f
         const href = await applySkin(browser, ada, pack.name);
         await switchTo(browser, BUDDY);
         await skinShown(browser, href);
-        const served = await servedMinimum(pack.file);
+        const limits = await servedLimits(pack.file);
+        const served = limits?.min ?? null;
         const afterApply = await settledSize();
         console.log(
           `[resize-tiles] ${pack.name}: served minimum ${served ? served.join("x") : "none (no tree)"}; squeezed ${squeezed.join("x")}; after apply ${afterApply.join("x")}`
         );
         if (served && (squeezed[0] < served[0] - 2 || squeezed[1] < served[1] - 2)) {
-          if (afterApply[0] < served[0] - 2 || afterApply[1] < served[1] - 2)
+          if (!near(afterApply, squeezed))
             faults.push(
-              `${pack.name}: the window stayed below its served minimum ${served.join("x")} (${afterApply.join("x")})`
+              `${pack.name}: applying it resized the window (${squeezed.join("x")} to ${afterApply.join("x")}); a skin switch keeps the window's size`
             );
+          await skinLayoutShown(browser, "reflowed", `${pack.name} below its minimum`);
         }
         const min: [number, number] = served ?? afterApply;
         await browser.setWindowSize(min[0], min[1]);
@@ -462,12 +481,22 @@ describe("a pack's tiles join at its minimum and when resized larger (SKC4c)", f
           throw new Error(
             `the window did not take its minimum ${min.join("x")} (${atMin.join("x")})`
           );
+        if (served) await skinLayoutShown(browser, "authored", `${pack.name} at its minimum`);
         faults.push(...(await checkSize(pack, "minimum")));
-        await browser.setWindowSize(min[0] + 160, min[1] + 120);
-        const larger = await settledSize();
-        if (larger[0] <= atMin[0] && larger[1] <= atMin[1])
-          throw new Error(`the window did not grow from ${atMin.join("x")} (${larger.join("x")})`);
-        faults.push(...(await checkSize(pack, "larger")));
+        // Larger, within the authored maximum (beyond it native lays the skin reflowed).
+        const grow: [number, number] = [
+          Math.min(min[0] + 160, limits?.max[0] ?? Number.POSITIVE_INFINITY),
+          Math.min(min[1] + 120, limits?.max[1] ?? Number.POSITIVE_INFINITY),
+        ];
+        if (grow[0] === min[0] && grow[1] === min[1]) {
+          console.log(`[resize-tiles] ${pack.name}: authored only at ${min.join("x")}, not grown`);
+        } else {
+          await browser.setWindowSize(grow[0], grow[1]);
+          const larger = await settledSize();
+          if (larger[0] <= atMin[0] && larger[1] <= atMin[1])
+            throw new Error(`the window did not grow from ${atMin.join("x")} (${larger.join("x")})`);
+          faults.push(...(await checkSize(pack, "larger")));
+        }
         walked.push(pack.file);
         console.log(`[resize-tiles] walked ${walked.length} of ${packs.length}: ${pack.file}`);
       } catch (e) {
