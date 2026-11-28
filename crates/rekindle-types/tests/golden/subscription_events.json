@@ -659,6 +659,11 @@
       "catchUp": {
         "catchingUp": true,
         "community": "VLD0:ggggggggggggggggggggggggggggggggggggggggggg",
+        "deviceReEnrol": {
+          "disabledReason": null,
+          "label": "Re-enrol this device",
+          "statusText": "This device can't post here until it is enrolled again."
+        },
         "pending": [
           {
             "kind": "kick",
