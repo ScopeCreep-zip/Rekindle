@@ -253,6 +253,13 @@ impl VoiceSessionDeps for Joiner {
     fn set_voice_engine_input_channels(&self, _: BTreeMap<String, Vec<u16>>) {
         unreachable!("not on the leave path")
     }
+    fn audio_ends_changed(
+        &self,
+        _: rekindle_types::dto::voice::VoiceEndState,
+        _: rekindle_types::dto::voice::VoiceEndState,
+    ) {
+    }
+
     fn emit_device_changed(&self, _: String, _: String, _: String) {
         unreachable!("not on the leave path")
     }

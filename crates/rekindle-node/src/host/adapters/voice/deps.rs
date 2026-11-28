@@ -456,6 +456,7 @@ impl VoiceSessionDeps for HostVoiceDeps {
         }
         if let (Some(scope), Some(pseudonym)) = (ended, self.owner()) {
             self.publish(VoiceEvent::Left { scope, pseudonym });
+            super::status::publish(&self.ctx);
         }
     }
 
@@ -495,6 +496,20 @@ impl VoiceSessionDeps for HostVoiceDeps {
 
     fn set_voice_engine_input_channels(&self, input_channels: BTreeMap<String, Vec<u16>>) {
         self.with_engine(|e| e.set_input_channels(input_channels));
+    }
+
+    fn audio_ends_changed(
+        &self,
+        input: rekindle_types::dto::voice::VoiceEndState,
+        output: rekindle_types::dto::voice::VoiceEndState,
+    ) {
+        {
+            let mut live = self.voice().live.lock();
+            let Some(session) = live.as_mut() else { return };
+            session.input = input;
+            session.output = output;
+        }
+        super::status::publish(&self.ctx);
     }
 
     fn emit_device_changed(&self, device_type: String, device_name: String, notice: String) {

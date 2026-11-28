@@ -356,12 +356,10 @@ fn own(request: &IpcRequest) -> Checked {
     }
 }
 
-/// Validate every field of `request`. The first malformed field answers
-/// 400; nothing past this point sees malformed input.
+/// Validate the request and return 400 for its first malformed field.
 pub fn validate_request(request: &IpcRequest) -> Checked {
     match request {
-        // A passphrase is opaque: any bytes may be one (a new identity's
-        // may not be empty, below).
+        // A passphrase is opaque. A newly chosen passphrase must be nonempty.
         IpcRequest::Lock
         | IpcRequest::Logout
         | IpcRequest::IdentityList
@@ -394,6 +392,8 @@ pub fn validate_request(request: &IpcRequest) -> Checked {
         | IpcRequest::VoiceLeave
         | IpcRequest::VoiceSetMute { .. }
         | IpcRequest::VoiceSetDeafen { .. }
+        | IpcRequest::VoiceDevices
+        | IpcRequest::VoiceStatus
         | IpcRequest::NetworkStatus
         | IpcRequest::NetworkPeers
         | IpcRequest::PolicyReload
@@ -537,6 +537,15 @@ IpcRequest::DisappearingSet { .. } | IpcRequest::DisappearingGet { .. } => group
             })
         }
 
+        IpcRequest::VoiceSetDevices { input, output } => {
+            use rekindle_types::audio::VoiceStatusNotice;
+            if [input, output].into_iter().flatten().any(|id| {
+                id.is_empty() || id.len() > 1024 || id.chars().any(char::is_control)
+            }) {
+                return Err(IpcResponse::error(400, VoiceStatusNotice::InvalidDeviceId.notice()));
+            }
+            Ok(())
+        }
         IpcRequest::VoiceJoin {
             community: c,
             channel: ch,

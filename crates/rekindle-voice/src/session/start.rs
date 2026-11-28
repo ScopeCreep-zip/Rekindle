@@ -95,6 +95,8 @@ pub async fn start_session<D: VoiceSessionDeps + ?Sized>(
         return Err(e);
     }
 
+    let (input, output) = targets.states();
+    deps.audio_ends_changed(input, output);
     deps.emit_local_joined(
         &session,
         channel_id,

@@ -1,78 +1,6 @@
-//! Phase 23.C — voice-handler Tauri-runtime orchestration lifted from
-//! `commands/voice.rs`. Hosts:
-//! * `list_audio_devices_inner` — pure DTO mapping over
-//!   `rekindle_voice::device::enumerate_audio_devices`.
-//! * `persist_audio_device_prefs` — write the user's selected devices to
-//!   the unlocked identity's preferences (`services::preferences`).
-//! * `apply_stage_audience_gate` — force-mute when joining a Stage channel
-//!   as an audience member (not on the speaker list).
-//!
-//! The Tauri command handlers in `commands/voice.rs` stay as ≤15-LoC
-//! delegations.
+//! Desktop voice operations pending the S6 port.
 
 use crate::state::SharedState;
-
-#[derive(Debug, Clone, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AudioDeviceInfo {
-    /// Stable id (cpal `DeviceId`): what a choice saves.
-    pub id: String,
-    /// Display name.
-    pub name: String,
-    pub is_default: bool,
-    /// Input channels an input-channel choice picks from (plan C7.24b);
-    /// 0 for output devices.
-    pub channels: u16,
-}
-
-#[derive(Debug, Clone, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AudioDevices {
-    pub input_devices: Vec<AudioDeviceInfo>,
-    pub output_devices: Vec<AudioDeviceInfo>,
-}
-
-pub fn list_audio_devices_inner() -> AudioDevices {
-    let devices = rekindle_voice::device::enumerate_audio_devices();
-    AudioDevices {
-        input_devices: devices
-            .input_devices
-            .into_iter()
-            .map(|(d, channels)| AudioDeviceInfo {
-                id: d.id,
-                name: d.label,
-                is_default: d.is_default,
-                channels,
-            })
-            .collect(),
-        output_devices: devices
-            .output_devices
-            .into_iter()
-            .map(|d| AudioDeviceInfo {
-                id: d.id,
-                name: d.label,
-                is_default: d.is_default,
-                channels: 0,
-            })
-            .collect(),
-    }
-}
-
-pub async fn persist_audio_device_prefs(
-    state: &SharedState,
-    input_device: Option<&str>,
-    output_device: Option<&str>,
-) -> Result<(), String> {
-    let (input, output) = (
-        input_device.map(str::to_string),
-        output_device.map(str::to_string),
-    );
-    crate::services::preferences::update(state, |prefs| {
-        prefs.input_device = input;
-        prefs.output_device = output;
-    })
-    .await
-}
 
 /// Persist the input-channel choice for input `device` (plan C7.24b). The
 /// channels must exist on the connected device; an empty choice clears the
@@ -82,10 +10,10 @@ pub async fn persist_input_channels(
     device: &str,
     mut channels: Vec<u16>,
 ) -> Result<(), String> {
-    let available = rekindle_voice::device::enumerate_audio_devices()
+    let available = rekindle_voice::device::voice_devices(rekindle_voice::AudioIo::DEVICES)
         .input_devices
         .into_iter()
-        .find_map(|(d, count)| (d.id == device).then_some(count))
+        .find_map(|d| (d.id == device).then_some(d.channels))
         .ok_or_else(|| format!("input device \"{device}\" is not connected"))?;
     channels.sort_unstable();
     channels.dedup();

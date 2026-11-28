@@ -297,6 +297,7 @@ macro_rules! voice_commands {
         commands::voice::set_mute,
         commands::voice::set_deafen,
         commands::voice::list_audio_devices,
+        commands::voice::get_voice_status,
         commands::voice::set_audio_devices,
         commands::voice::set_input_channels,
         commands::voice::set_voice_mode,

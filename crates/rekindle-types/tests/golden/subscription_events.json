@@ -2814,6 +2814,16 @@
       }
     }
   },
+  "voice.devicesChanged": {
+    "voice": {
+      "devicesChanged": {
+        "devices": {
+          "inputDevices": [],
+          "outputDevices": []
+        }
+      }
+    }
+  },
   "voice.joinHandshake": {
     "voice": {
       "joinHandshake": {
@@ -3075,6 +3085,21 @@
           "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
         ],
         "topic": "Patch notes"
+      }
+    }
+  },
+  "voice.statusChanged": {
+    "voice": {
+      "statusChanged": {
+        "status": {
+          "deafened": false,
+          "input": "idle",
+          "muted": false,
+          "notice": "You're not connected to voice.",
+          "output": "idle",
+          "session": null,
+          "startRefusal": null
+        }
       }
     }
   }

@@ -22,6 +22,7 @@
     "allow-get-community-members",
     "allow-get-friends",
     "allow-get-identity",
+    "allow-get-voice-status",
     "allow-intent-cancel",
     "allow-intent-commit",
     "allow-list-automod-rules",

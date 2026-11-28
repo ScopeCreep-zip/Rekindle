@@ -263,7 +263,9 @@ pub(crate) async fn select(
             server,
             source,
         } => game_launch::selection(ctx, *game_id, server.as_ref(), *source, &mut s).await?,
-        IpcRequest::VoiceSetMute { .. } | IpcRequest::VoiceSetDeafen { .. } => {
+        IpcRequest::VoiceSetMute { .. }
+        | IpcRequest::VoiceSetDeafen { .. }
+        | IpcRequest::VoiceSetDevices { .. } => {
             s.subject = unlocked_identity(ctx);
         }
         IpcRequest::VoiceJoin { channel, .. } => {
@@ -341,6 +343,8 @@ pub(crate) async fn select(
         | IpcRequest::Undo { .. }
         | IpcRequest::Subscribe { .. }
         | IpcRequest::Unsubscribe { .. }
+        | IpcRequest::VoiceDevices
+        | IpcRequest::VoiceStatus
         | IpcRequest::NetworkStatus
         | IpcRequest::NetworkPeers
         | IpcRequest::Transfer(_) => {}

@@ -2325,6 +2325,21 @@
     "deafened": false,
     "muted": true
   },
+  "voice.deviceSelection": {
+    "inputDevice": "mic",
+    "outputDevice": null
+  },
+  "voice.devices": {
+    "inputDevices": [
+      {
+        "channels": 2,
+        "id": "mic",
+        "isDefault": true,
+        "name": "Microphone"
+      }
+    ],
+    "outputDevices": []
+  },
   "voice.joined": {
     "channel": "04040404040404040404040404040404",
     "community": "community",
@@ -2336,5 +2351,28 @@
     "channel": "04040404040404040404040404040404",
     "community": "community",
     "left": true
+  },
+  "voice.status": {
+    "deafened": false,
+    "input": {
+      "device": {
+        "id": "mic",
+        "name": "Microphone",
+        "standsInFor": "usb"
+      }
+    },
+    "muted": true,
+    "notice": "Connected to voice.",
+    "output": {
+      "unavailable": {
+        "reason": "No speaker is available."
+      }
+    },
+    "session": {
+      "dm": {
+        "peerKey": "peer"
+      }
+    },
+    "startRefusal": "Leave the current call first."
   }
 }

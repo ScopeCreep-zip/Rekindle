@@ -47,7 +47,19 @@ pub async fn dispatch(
             let value = helpers::send(client, IpcRequest::VoiceLeave).await?;
             format::print_structured(&value, mode)
         }
-        VoiceCmd::Status => Err(crate::identity::unimplemented("voice status")),
+        VoiceCmd::Status => helpers::send_and_print(client, IpcRequest::VoiceStatus, mode).await,
+        VoiceCmd::Devices => helpers::send_and_print(client, IpcRequest::VoiceDevices, mode).await,
+        VoiceCmd::SetDevices { input, output } => {
+            helpers::send_and_print(
+                client,
+                IpcRequest::VoiceSetDevices {
+                    input: input.clone(),
+                    output: output.clone(),
+                },
+                mode,
+            )
+            .await
+        }
         VoiceCmd::Mute { muted } => {
             let value = helpers::send(client, IpcRequest::VoiceSetMute { muted: *muted }).await?;
             format::print_structured(&value, mode)

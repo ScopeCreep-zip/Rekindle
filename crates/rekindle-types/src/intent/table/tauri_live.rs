@@ -60,6 +60,7 @@ pub(crate) const TAURI_LIVE_ROWS: &[(&str, Option<IntentKind>)] = &[
     ("set_mute", Some(IntentKind::SetMute)),
     ("set_deafen", Some(IntentKind::SetDeafen)),
     ("list_audio_devices", None),
+    ("get_voice_status", None),
     ("set_audio_devices", Some(IntentKind::SetAudioDevices)),
     ("set_input_channels", Some(IntentKind::SetInputChannels)),
     ("set_voice_mode", Some(IntentKind::SetVoiceMode)),

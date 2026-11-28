@@ -1,12 +1,11 @@
 use rekindle_ipc::protocol::IpcRequest;
-use rekindle_types::dto::voice::{VoiceControls, VoiceJoined, VoiceLeft};
+use rekindle_types::dto::voice::{
+    VoiceControls, VoiceDeviceSelection, VoiceDevices, VoiceJoined, VoiceLeft, VoiceStatus,
+};
 use rekindle_types::dto::{CommandError, Done};
 use tauri::State;
 
-use crate::services::voice_runtime::{
-    build_voice_signaling_deps, list_audio_devices_inner, persist_audio_device_prefs,
-    server_mute_member_inner, AudioDevices,
-};
+use crate::services::voice_runtime::{build_voice_signaling_deps, server_mute_member_inner};
 use crate::state::SharedState;
 
 /// Join a voice channel — initialize the voice engine and emit join event.
@@ -63,8 +62,18 @@ pub async fn set_deafen(
 
 /// List available audio input and output devices.
 #[tauri::command]
-pub fn list_audio_devices() -> AudioDevices {
-    list_audio_devices_inner()
+pub async fn list_audio_devices(
+    state: State<'_, SharedState>,
+) -> Result<Done<VoiceDevices>, CommandError> {
+    crate::host_call::call(state.inner(), IpcRequest::VoiceDevices).await
+}
+
+/// Read the Host's current voice session.
+#[tauri::command]
+pub async fn get_voice_status(
+    state: State<'_, SharedState>,
+) -> Result<Done<VoiceStatus>, CommandError> {
+    crate::host_call::call(state.inner(), IpcRequest::VoiceStatus).await
 }
 
 /// Set the preferred audio devices for voice calls.
@@ -76,19 +85,15 @@ pub async fn set_audio_devices(
     input_device: Option<String>,
     output_device: Option<String>,
     state: State<'_, SharedState>,
-) -> Result<(), String> {
-    persist_audio_device_prefs(
+) -> Result<Done<VoiceDeviceSelection>, CommandError> {
+    crate::host_call::call(
         state.inner(),
-        input_device.as_deref(),
-        output_device.as_deref(),
+        IpcRequest::VoiceSetDevices {
+            input: input_device,
+            output: output_device,
+        },
     )
-    .await?;
-    state
-        .host
-        .get()
-        .await
-        .reopen_voice_devices(input_device, output_device)
-        .await
+    .await
 }
 
 /// Save the input-channel choice for input `device` (0-based channel
@@ -102,13 +107,7 @@ pub async fn set_input_channels(
 ) -> Result<(), String> {
     crate::services::voice_runtime::persist_input_channels(state.inner(), &device, channels)
         .await?;
-    let prefs = crate::services::preferences::current(state.inner());
-    state
-        .host
-        .get()
-        .await
-        .reopen_voice_devices(prefs.input_device, prefs.output_device)
-        .await
+    state.host.get().await.reopen_voice_devices().await
 }
 
 /// Switch voice mode between mesh and MCU.

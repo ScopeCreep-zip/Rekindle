@@ -265,6 +265,11 @@ async fn route(
         IpcRequest::VoiceLeave => voice::handle_voice_leave(ctx).await,
         IpcRequest::VoiceSetMute { muted } => voice::handle_voice_mute(ctx, muted).await,
         IpcRequest::VoiceSetDeafen { deafened } => voice::handle_voice_deafen(ctx, deafened).await,
+        IpcRequest::VoiceDevices => IpcResponse::ok(&ctx.voice.devices()),
+        IpcRequest::VoiceStatus => voice::handle_voice_status(ctx).await,
+        IpcRequest::VoiceSetDevices { input, output } => {
+            voice::handle_voice_set_devices(ctx, input, output).await
+        }
 
         // ── Admin / Network ──────────────────────────────────────
         // Subscribe/Unsubscribe are handled server-side in the IPC bus router.

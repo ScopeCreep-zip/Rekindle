@@ -36,6 +36,7 @@ pub enum AgentCapability {
     ImWrite,
     PresenceWrite,
     VoiceWrite,
+    VoiceRead,
 }
 
 impl AgentCapability {
@@ -55,6 +56,7 @@ impl AgentCapability {
         Self::ImWrite,
         Self::PresenceWrite,
         Self::VoiceWrite,
+        Self::VoiceRead,
     ];
 
     /// The capability's wire name.
@@ -75,6 +77,7 @@ impl AgentCapability {
             Self::ImWrite => "im:write",
             Self::PresenceWrite => "presence:write",
             Self::VoiceWrite => "voice:write",
+            Self::VoiceRead => "voice:read",
         }
     }
 
@@ -169,7 +172,9 @@ impl IpcRequest {
             Self::VoiceJoin { .. }
             | Self::VoiceLeave
             | Self::VoiceSetMute { .. }
-            | Self::VoiceSetDeafen { .. } => Some(C::VoiceWrite),
+            | Self::VoiceSetDeafen { .. }
+            | Self::VoiceSetDevices { .. } => Some(C::VoiceWrite),
+            Self::VoiceDevices | Self::VoiceStatus => Some(C::VoiceRead),
             Self::Unlock { .. }
             | Self::Lock
             | Self::Logout

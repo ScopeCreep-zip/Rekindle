@@ -195,6 +195,9 @@ impl IpcRequest {
             Self::VoiceLeave => ("VoiceLeave", Write, Authenticated),
             Self::VoiceSetMute { .. } => ("VoiceSetMute", Write, Authenticated),
             Self::VoiceSetDeafen { .. } => ("VoiceSetDeafen", Write, Authenticated),
+            Self::VoiceDevices => ("VoiceDevices", Query, Authenticated),
+            Self::VoiceStatus => ("VoiceStatus", Query, Authenticated),
+            Self::VoiceSetDevices { .. } => ("VoiceSetDevices", Write, Authenticated),
 
             Self::NetworkStatus => ("NetworkStatus", Query, Authenticated),
             Self::NetworkPeers => ("NetworkPeers", Query, Authenticated),

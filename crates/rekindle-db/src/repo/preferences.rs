@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 
+use rekindle_types::dto::voice::VoiceDeviceSelection;
 use rekindle_types::preferences::{NotificationContent, Preferences};
 use rusqlite::{params, Connection, OptionalExtension as _};
 
@@ -92,7 +93,12 @@ pub fn load(conn: &Connection, owner_key: &str) -> rusqlite::Result<Preferences>
 /// A write failed, or a value is out of its column's range.
 pub fn save(conn: &mut Connection, owner_key: &str, prefs: &Preferences) -> rusqlite::Result<()> {
     let tx = conn.transaction()?;
-    tx.execute(
+    save_in(&tx, owner_key, prefs)?;
+    tx.commit()
+}
+
+fn save_in(conn: &Connection, owner_key: &str, prefs: &Preferences) -> rusqlite::Result<()> {
+    conn.execute(
         "INSERT INTO app_settings (owner_key, notifications_enabled, notification_sound, \
          start_minimized, game_scan_interval_secs, input_device, \
          output_device, video_device_id, video_device_label, input_volume, output_volume, \
@@ -141,20 +147,59 @@ pub fn save(conn: &mut Connection, owner_key: &str, prefs: &Preferences) -> rusq
             prefs.notification_content.as_str(),
         ],
     )?;
-    tx.execute(
+    conn.execute(
         "DELETE FROM app_input_channels WHERE owner_key = ?1",
         params![owner_key],
     )?;
     for (device, channels) in &prefs.input_channels {
         for channel in channels {
-            tx.execute(
+            conn.execute(
                 "INSERT OR IGNORE INTO app_input_channels (owner_key, device_name, channel) \
                  VALUES (?1, ?2, ?3)",
                 params![owner_key, device, channel],
             )?;
         }
     }
-    tx.commit()
+    Ok(())
+}
+
+/// Save the desktop's remaining preferences while retaining Host-owned audio choices.
+///
+/// # Errors
+/// The preference read or write failed.
+pub fn update_shell(
+    conn: &mut Connection,
+    owner: &str,
+    change: impl FnOnce(&mut Preferences),
+) -> rusqlite::Result<Preferences> {
+    let tx = conn.transaction()?;
+    let mut prefs = load(&tx, owner)?;
+    let input = prefs.input_device.clone();
+    let output = prefs.output_device.clone();
+    change(&mut prefs);
+    prefs.input_device = input;
+    prefs.output_device = output;
+    save_in(&tx, owner, &prefs)?;
+    tx.commit()?;
+    Ok(prefs)
+}
+
+/// Save the two machine-local device choices without touching other preferences.
+///
+/// # Errors
+/// The write failed.
+pub fn set_audio_devices(
+    conn: &Connection,
+    owner: &str,
+    selection: &VoiceDeviceSelection,
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT INTO app_settings (owner_key, input_device, output_device) VALUES (?1, ?2, ?3) \
+         ON CONFLICT(owner_key) DO UPDATE SET input_device = excluded.input_device, \
+         output_device = excluded.output_device",
+        params![owner, selection.input_device, selection.output_device],
+    )?;
+    Ok(())
 }
 
 /// Turn DM read receipts on or off (`SetReadReceiptsEnabled`, plan E2.5);

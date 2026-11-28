@@ -27,6 +27,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::dto::voice::{VoiceDevices, VoiceStatus};
+
 /// The local three-way voice join handshake stage.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -332,6 +334,10 @@ pub enum VoiceEvent {
         /// counts — which cannot observe network loss at all.
         link: Option<LinkMeasurement>,
     },
+    /// The identity's current local voice status, also served by VoiceStatus.
+    StatusChanged { status: Box<VoiceStatus> },
+    /// The machine-wide audio device inventory changed.
+    DevicesChanged { devices: VoiceDevices },
 }
 
 /// One window's end-to-end measurement of an outbound media stream, as
@@ -388,8 +394,8 @@ impl VoiceEvent {
         }
     }
 
-    /// The scope this event belongs to, or `None` for device changes,
-    /// which are machine-wide.
+    /// The scope this event belongs to, or `None` for machine-wide status
+    /// and device changes.
     #[must_use]
     pub fn scope(&self) -> Option<&VoiceScope> {
         match self {
@@ -410,7 +416,9 @@ impl VoiceEvent {
             | Self::SpeakingChanged { scope, .. }
             | Self::PacketsDropped { scope, .. }
             | Self::ConnectionQuality { scope, .. } => Some(scope),
-            Self::DeviceChanged { .. } => None,
+            Self::DeviceChanged { .. }
+            | Self::DevicesChanged { .. }
+            | Self::StatusChanged { .. } => None,
         }
     }
 

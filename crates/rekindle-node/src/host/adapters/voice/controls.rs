@@ -17,6 +17,7 @@ impl Host {
                 let _transition = ctx.voice.transitions.lock().await;
                 if let Some(muted) = ctx.voice.toggle_muted() {
                     publish_mute(&ctx, muted);
+                    super::status::publish(&ctx);
                 }
             });
     }
@@ -28,6 +29,7 @@ pub(crate) async fn set_mute(ctx: &DaemonContext, muted: bool) -> Option<VoiceCo
         return None;
     }
     publish_mute(ctx, muted);
+    super::status::publish(ctx);
     let (muted, deafened) = ctx.voice.controls()?;
     Some(VoiceControls { muted, deafened })
 }
@@ -37,6 +39,7 @@ pub(crate) async fn set_deafen(ctx: &DaemonContext, deafened: bool) -> Option<Vo
     if !ctx.voice.set_deafened(deafened) {
         return None;
     }
+    super::status::publish(ctx);
     let (muted, deafened) = ctx.voice.controls()?;
     Some(VoiceControls { muted, deafened })
 }

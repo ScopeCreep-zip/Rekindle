@@ -34,15 +34,12 @@ pub fn current(state: &AppState) -> Preferences {
 /// No identity is unlocked, or the database refused the values.
 pub async fn update(
     state: &std::sync::Arc<AppState>,
-    change: impl FnOnce(&mut Preferences),
+    change: impl FnOnce(&mut Preferences) + Send + 'static,
 ) -> Result<(), String> {
     let pool = state.db.current()?;
     let owner = crate::state_helpers::current_owner_key(state)?;
-    let mut prefs = current(state);
-    change(&mut prefs);
-    let saved = prefs.clone();
-    crate::db_helpers::db_call(&pool, move |conn| {
-        rekindle_db::repo::preferences::save(conn, &owner, &saved)
+    let prefs = crate::db_helpers::db_call(&pool, move |conn| {
+        rekindle_db::repo::preferences::update_shell(conn, &owner, change)
     })
     .await?;
     *state.preferences.write() = prefs;

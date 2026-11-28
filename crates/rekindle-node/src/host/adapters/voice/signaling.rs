@@ -189,11 +189,15 @@ impl VoiceSignalingDeps for HostVoiceDeps {
     }
 
     fn set_voice_engine_muted(&self, muted: bool) {
-        self.voice().set_muted(muted);
+        if self.voice().set_muted(muted) {
+            super::status::after_signal(self.ctx());
+        }
     }
 
     fn set_voice_engine_deafened(&self, deafened: bool) {
-        self.voice().set_deafened(deafened);
+        if self.voice().set_deafened(deafened) {
+            super::status::after_signal(self.ctx());
+        }
     }
 
     fn media_live_peers(&self) -> std::collections::HashSet<String> {

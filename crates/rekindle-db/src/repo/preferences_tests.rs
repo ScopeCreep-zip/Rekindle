@@ -117,3 +117,24 @@ fn detection_and_current_game_sharing_change_only_through_their_setters() {
     assert!(!stored.game_detection_enabled, "the bulk save leaves it");
     assert!(stored.share_current_game, "the bulk save leaves it");
 }
+
+#[test]
+fn a_shell_preferences_save_keeps_the_hosts_audio_selection() {
+    let mut conn = fixture::conn();
+    let selection = rekindle_types::dto::voice::VoiceDeviceSelection {
+        input_device: Some("usb-mic".into()),
+        output_device: Some("usb-speakers".into()),
+    };
+    set_audio_devices(&conn, OWNER, &selection).unwrap();
+    update_shell(&mut conn, OWNER, |prefs| {
+        *prefs = Preferences {
+            auto_away_minutes: 17,
+            ..Preferences::default()
+        };
+    })
+    .unwrap();
+    let stored = load(&conn, OWNER).unwrap();
+    assert_eq!(stored.input_device, selection.input_device);
+    assert_eq!(stored.output_device, selection.output_device);
+    assert_eq!(stored.auto_away_minutes, 17);
+}

@@ -4,7 +4,7 @@
 //!
 //! One live voice session per identity across a 1:1 call, a group call and
 //! community voice. Starting a second while one is live is refused with
-//! the Host's reason ([`LEAVE_CALL_FIRST`], [`leave_voice_in`]); nothing
+//! the Host's reason; nothing
 //! ends the first session implicitly, and leave is always available.
 //!
 //! The media fast path (`InboundHandler::on_media`) reaches the session
@@ -17,22 +17,13 @@ use std::sync::Arc;
 use parking_lot::{Mutex, RwLock};
 use rekindle_lifecycle::SessionScope;
 use rekindle_secrets::media_sender_key::keyring::ChannelSenderKeyStore;
+use rekindle_types::dto::voice::{VoiceDevices, VoiceEndState};
 use rekindle_types::subscription_events::VoiceScope;
 use rekindle_voice::liveness::{MediaLiveness, MEDIA_LIVE_WINDOW_MS};
 use rekindle_voice::receiver_report::VoiceReceiverReport;
 use rekindle_voice::transport::roster::MediaRoster;
 use rekindle_voice::transport::{VoicePacket, VoiceTransport};
 use tokio::sync::mpsc;
-
-/// The refusal while a 1:1 or group call is live (lead ruling 2026-11-26).
-pub const LEAVE_CALL_FIRST: &str = "Leave the current call first.";
-
-/// The refusal while community voice in `community_name` is live (lead
-/// ruling 2026-11-26).
-#[must_use]
-pub fn leave_voice_in(community_name: &str) -> String {
-    format!("Leave voice in {community_name} first.")
-}
 
 /// The direct call that owns the session and its media keys.
 pub(super) struct DirectMedia {
@@ -43,6 +34,8 @@ pub(super) struct DirectMedia {
 
 /// The live session, its engine, transport, controls and child scopes.
 pub(crate) struct LiveVoice {
+    pub(super) input: VoiceEndState,
+    pub(super) output: VoiceEndState,
     pub scope: VoiceScope,
     /// Read by the send loop (muted) and the receive loop (deafened).
     pub muted: Arc<AtomicBool>,
@@ -90,7 +83,7 @@ impl LiveRoster {
 pub struct HostVoice {
     pub(crate) live: Mutex<Option<LiveVoice>>,
     drops: rekindle_voice::packet_drops::PacketDrops,
-    pub(super) transitions: tokio::sync::Mutex<()>,
+    pub(super) transitions: Arc<tokio::sync::Mutex<()>>,
     pub(super) call: Mutex<Option<DirectMedia>>,
     clock: Arc<dyn rekindle_utils::Clock>,
     /// Where audio comes from and goes (`HostConfig::audio`).
@@ -114,7 +107,7 @@ impl HostVoice {
         Self {
             live: Mutex::new(None),
             drops: rekindle_voice::packet_drops::PacketDrops::default(),
-            transitions: tokio::sync::Mutex::new(()),
+            transitions: Arc::default(),
             call: Mutex::new(None),
             clock,
             io,
@@ -228,6 +221,10 @@ impl HostVoice {
         })
     }
 
+    pub(crate) fn devices(&self) -> VoiceDevices {
+        rekindle_voice::device::voice_devices(self.io)
+    }
+
     /// Inbound voice packets dropped since the Host started.
     #[must_use]
     pub fn voice_drops(&self) -> u64 {
@@ -254,6 +251,7 @@ mod route_heal;
 mod setup;
 mod signaling;
 mod signaling_events;
+mod status;
 mod video;
 
 pub(crate) use carrier::install_carrier;
@@ -261,6 +259,9 @@ pub(crate) use controls::{set_deafen, set_mute};
 pub use deps::HostVoiceDeps;
 pub(crate) use ingress::ingest_media;
 pub use presence::HostVoicePresence;
-pub(crate) use requests::{join, leave, leave_community, spawn_telemetry, start_refusal, stop};
+pub(crate) use requests::{
+    join, leave, leave_community, set_devices, spawn_telemetry, start_refusal, stop,
+};
 pub(crate) use route_heal::spawn_route_heal;
 pub(crate) use signaling::{answer_media_key_call, handle_signaling};
+pub(crate) use status::read as read_status;

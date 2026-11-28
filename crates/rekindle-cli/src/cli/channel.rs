@@ -238,8 +238,19 @@ pub enum VoiceCmd {
     /// Leave current voice session.
     Leave,
 
-    /// Show current voice session participants.
+    /// Show the current voice session and audio endpoints.
     Status,
+
+    /// List audio inputs and outputs on the Host.
+    Devices,
+
+    /// Set audio device IDs. An omitted ID selects the system default.
+    SetDevices {
+        #[arg(long)]
+        input: Option<String>,
+        #[arg(long)]
+        output: Option<String>,
+    },
 
     /// Set microphone mute (default on).
     Mute {

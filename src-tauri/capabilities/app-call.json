@@ -19,6 +19,7 @@
     "allow-get-active-call",
     "allow-end-dm-call",
     "allow-send-call-media-state",
+    "allow-list-audio-devices",
     "allow-set-audio-devices",
     "allow-set-input-channels",
     "allow-set-voice-mode",

@@ -225,6 +225,28 @@ pub(super) fn hash_voice(h: &mut blake3::Hasher, v: &VoiceEvent, now_ms: u64) {
             h.update(b"|");
             h.update(notice.as_bytes());
         }
+        VoiceEvent::StatusChanged { .. } => {
+            // The journal holds the latest snapshot under its state key.
+            h.update(b"status|");
+            h.update(&now_ms.to_le_bytes());
+        }
+        VoiceEvent::DevicesChanged { devices } => {
+            h.update(b"devices|");
+            for (direction, entries) in [
+                (b"i", &devices.input_devices),
+                (b"o", &devices.output_devices),
+            ] {
+                h.update(direction);
+                for device in entries {
+                    h.update(&(device.id.len() as u64).to_le_bytes());
+                    h.update(device.id.as_bytes());
+                    h.update(&(device.name.len() as u64).to_le_bytes());
+                    h.update(device.name.as_bytes());
+                    h.update(&[u8::from(device.is_default)]);
+                    h.update(&device.channels.to_le_bytes());
+                }
+            }
+        }
         VoiceEvent::PacketsDropped { reason, .. } => {
             // Coalesce reports of the same cause within the bucket.
             h.update(b"drops|");

@@ -3,9 +3,10 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use rekindle_types::audio::VoiceFailure;
+use rekindle_types::audio::{VoiceFailure, VoiceStatusNotice};
+use rekindle_types::dto::voice::VoiceDeviceSelection;
 use rekindle_types::id::ChannelId;
-use rekindle_types::subscription_events::{SubscriptionEvent, VoiceScope};
+use rekindle_types::subscription_events::{SubscriptionEvent, VoiceEvent, VoiceScope};
 use rekindle_voice::{AudioPrefs, CallMediaKeys, VoiceError, VoiceSessionDeps, VoiceShutdownOpts};
 
 use super::deps::HostVoiceDeps;
@@ -21,20 +22,9 @@ impl crate::host::Host {
     }
 
     /// Reopen the live audio devices after their preferences were written.
-    pub async fn reopen_voice_devices(
-        &self,
-        input: Option<String>,
-        output: Option<String>,
-    ) -> Result<(), String> {
+    pub async fn reopen_voice_devices(&self) -> Result<(), String> {
         let _transition = self.voice().transitions.lock().await;
-        if !self.voice().engine_present() {
-            return Ok(());
-        }
-        let prefs = audio_prefs(&self.ctx).await?;
-        let deps = Arc::new(HostVoiceDeps::new(Arc::clone(&self.ctx), Some(prefs)));
-        rekindle_voice::session::change_audio_devices(&deps, input, output)
-            .await
-            .map_err(|error| session_notice(&error))
+        reopen_devices(&self.ctx).await
     }
 
     /// Reconfigure the held session's mixer topology.
@@ -114,6 +104,41 @@ pub(crate) fn reannounce_route(ctx: &DaemonContext) {
     }
 }
 
+pub(crate) async fn set_devices(
+    ctx: &DaemonContext,
+    selection: VoiceDeviceSelection,
+) -> Result<VoiceDeviceSelection, String> {
+    let _transition = ctx.voice.transitions.lock().await;
+    let owner = ctx
+        .require_owner()
+        .map_err(|_| VoiceFailure::SignInRequired.notice())?;
+    let db = ctx
+        .require_db()
+        .map_err(|_| VoiceFailure::SignInRequired.notice())?;
+    let saved = selection.clone();
+    db.call(move |conn| rekindle_db::repo::preferences::set_audio_devices(conn, &owner, &saved))
+        .await
+        .inspect_err(|error| tracing::warn!(%error, "voice device selection could not be saved"))
+        .map_err(|_| VoiceFailure::Session.notice())?;
+    reopen_devices(ctx).await?;
+    Ok(selection)
+}
+
+async fn reopen_devices(ctx: &DaemonContext) -> Result<(), String> {
+    if !ctx.voice.engine_present() {
+        return Ok(());
+    }
+    let prefs = audio_prefs(ctx).await?;
+    let ctx = ctx
+        .this
+        .upgrade()
+        .ok_or_else(|| VoiceFailure::SignInRequired.notice())?;
+    let deps = Arc::new(HostVoiceDeps::new(ctx, Some(prefs.clone())));
+    rekindle_voice::session::change_audio_devices(&deps, &prefs)
+        .await
+        .map_err(|error| session_notice(&error))
+}
+
 async fn audio_prefs(ctx: &DaemonContext) -> Result<AudioPrefs, String> {
     let owner = ctx
         .session
@@ -153,10 +178,10 @@ pub(crate) fn start_refusal(ctx: &DaemonContext) -> Option<String> {
             let map = ctx.communities.map().read();
             Some(map.get(&community).map_or_else(
                 || VoiceFailure::Session.notice(),
-                |held| super::leave_voice_in(&held.name),
+                |held| VoiceStatusNotice::LeaveCommunity(&held.name).notice(),
             ))
         }
-        VoiceScope::Dm { .. } => Some(super::LEAVE_CALL_FIRST.to_owned()),
+        VoiceScope::Dm { .. } => Some(VoiceStatusNotice::LeaveCall.notice()),
     }
 }
 
@@ -253,7 +278,9 @@ pub(crate) fn spawn_telemetry(
     scope: &Arc<rekindle_lifecycle::SessionScope>,
 ) -> Result<(), rekindle_lifecycle::ScopeClosed> {
     let ctx = ctx.this.clone();
-    scope.spawn_with_token("voice drop telemetry", move |stop| async move {
+    scope.spawn_with_token("voice telemetry", move |stop| async move {
+        let mut inventory = None;
+        let mut ticks = 0;
         loop {
             if stop
                 .run_until_cancelled(tokio::time::sleep(Duration::from_secs(1)))
@@ -263,6 +290,17 @@ pub(crate) fn spawn_telemetry(
                 return;
             }
             let Some(ctx) = ctx.upgrade() else { return };
+            if ticks == 0 {
+                let devices = ctx.voice.devices();
+                if inventory.as_ref() != Some(&devices) {
+                    inventory = Some(devices.clone());
+                    ctx.journal.publish_state(
+                        "voice.devices",
+                        SubscriptionEvent::Voice(VoiceEvent::DevicesChanged { devices }),
+                    );
+                }
+            }
+            ticks = (ticks + 1) % 5;
             for event in ctx.voice.drops.drain(ctx.voice.session()) {
                 ctx.publish_event(SubscriptionEvent::Voice(event));
             }

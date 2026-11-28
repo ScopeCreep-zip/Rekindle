@@ -1,5 +1,7 @@
 //! `VoiceEvent` samples, covering both `VoiceScope`s.
 
+use rekindle_types::audio::VoiceStatusNotice;
+use rekindle_types::dto::voice::{VoiceDevices, VoiceEndState, VoiceStatus};
 use rekindle_types::subscription_events::{
     JoinHandshake, LinkMeasurement, PacketDropReason, SubscriptionEvent, VoiceEvent,
     VoiceMediaReady, VoiceParticipant, VoiceQuality, VoiceScope,
@@ -26,6 +28,8 @@ pub const NAMES: &[&str] = &[
     "deviceChanged",
     "packetsDropped",
     "connectionQuality",
+    "statusChanged",
+    "devicesChanged",
 ];
 
 pub const NESTED: &[&str] = &["VoiceScope.community", "VoiceScope.dm"];
@@ -48,6 +52,8 @@ pub fn variant_name(e: &VoiceEvent) -> &'static str {
         VoiceEvent::LocalJoined { .. } => "localJoined",
         VoiceEvent::SpeakingChanged { .. } => "speakingChanged",
         VoiceEvent::DeviceChanged { .. } => "deviceChanged",
+        VoiceEvent::DevicesChanged { .. } => "devicesChanged",
+        VoiceEvent::StatusChanged { .. } => "statusChanged",
         VoiceEvent::PacketsDropped { .. } => "packetsDropped",
         VoiceEvent::ConnectionQuality { .. } => "connectionQuality",
     }
@@ -101,6 +107,29 @@ pub fn samples() -> Vec<Sample> {
     let mut all = roster();
     all.extend(moderation());
     all.extend(local_session());
+    all.push(ev(
+        "statusChanged",
+        VoiceEvent::StatusChanged {
+            status: Box::new(VoiceStatus {
+                session: None,
+                start_refusal: None,
+                muted: false,
+                deafened: false,
+                input: VoiceEndState::Idle,
+                output: VoiceEndState::Idle,
+                notice: VoiceStatusNotice::Idle.notice(),
+            }),
+        },
+    ));
+    all.push(ev(
+        "devicesChanged",
+        VoiceEvent::DevicesChanged {
+            devices: VoiceDevices {
+                input_devices: vec![],
+                output_devices: vec![],
+            },
+        },
+    ));
     all
 }
 

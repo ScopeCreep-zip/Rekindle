@@ -238,6 +238,8 @@ impl App {
                 | VoiceEvent::LocalJoined { .. }
                 | VoiceEvent::SpeakingChanged { .. }
                 | VoiceEvent::DeviceChanged { .. }
+                | VoiceEvent::DevicesChanged { .. }
+                | VoiceEvent::StatusChanged { .. }
                 | VoiceEvent::PacketsDropped { .. }
                 | VoiceEvent::ConnectionQuality { .. },
             )

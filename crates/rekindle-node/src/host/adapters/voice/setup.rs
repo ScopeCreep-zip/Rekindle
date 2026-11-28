@@ -7,6 +7,7 @@
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
+use rekindle_types::dto::voice::VoiceEndState;
 use rekindle_voice::{
     AudioPrefs, VoiceError, VoiceLoopScopes, VoiceSessionDeps, VoiceSessionStartup,
     VoiceShutdownOpts,
@@ -48,6 +49,8 @@ pub(super) fn init_voice_session(
     let media = transport.media();
     let transport = Arc::new(tokio::sync::Mutex::new(transport));
     *voice.live.lock() = Some(LiveVoice {
+        input: VoiceEndState::Idle,
+        output: VoiceEndState::Idle,
         scope: events::scope_of(channel_id, community_id),
         muted: Arc::clone(&muted),
         deafened: Arc::clone(&deafened),
@@ -250,6 +253,7 @@ pub(super) fn spawn_voice_loops(
     let monitor = unlock.child("voice device monitor");
     if let Some(error_rx) = bundle.device_error_rx {
         let deps_monitor: Arc<dyn VoiceSessionDeps> = Arc::new(deps.clone());
+        let transitions = Arc::clone(&voice.transitions);
         monitor
             .spawn_with_token("voice device monitor", |stop| {
                 rekindle_voice::session::device_monitor::run(
@@ -257,6 +261,7 @@ pub(super) fn spawn_voice_loops(
                         device_error_rx: error_rx,
                         stop,
                         deps: deps_monitor,
+                        transitions,
                     },
                 )
             })

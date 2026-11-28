@@ -492,6 +492,13 @@ pub trait VoiceSessionDeps: MediaKeySource + Send + Sync + 'static {
         input_channels: std::collections::BTreeMap<String, Vec<u16>>,
     );
 
+    /// Publish the actual endpoints after voice startup or a reopen.
+    fn audio_ends_changed(
+        &self,
+        input: rekindle_types::dto::voice::VoiceEndState,
+        output: rekindle_types::dto::voice::VoiceEndState,
+    );
+
     /// Emit a `VoiceEvent::DeviceChanged` with the given fields.
     fn emit_device_changed(&self, device_type: String, device_name: String, notice: String);
 

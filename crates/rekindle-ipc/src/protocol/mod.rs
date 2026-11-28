@@ -550,6 +550,15 @@ pub enum IpcRequest {
     VoiceSetMute { muted: bool },
     /// Set the held voice session's playback state.
     VoiceSetDeafen { deafened: bool },
+    /// List the audio devices on the machine that runs the Host.
+    VoiceDevices,
+    /// Read the current local voice session.
+    VoiceStatus,
+    /// Save device choices and apply them to a held voice session.
+    VoiceSetDevices {
+        input: Option<String>,
+        output: Option<String>,
+    },
 
     #[cfg(all(feature = "webdriver-test", debug_assertions))]
     WebdriverPostSkippingLocalPermission {

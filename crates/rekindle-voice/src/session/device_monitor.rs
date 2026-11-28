@@ -24,6 +24,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rekindle_types::audio::{AudioDeviceChange, AudioDeviceKind, AudioNotice};
+use rekindle_types::dto::voice::VoiceEndState;
 use tokio::sync::mpsc;
 
 use crate::device::{select_device, DeviceDirection, SelectedDevice};
@@ -73,6 +74,17 @@ impl AudioTargets {
         )
     }
 
+    pub(crate) fn states(&self) -> (VoiceEndState, VoiceEndState) {
+        fn state(selected: Option<&SelectedDevice>) -> VoiceEndState {
+            selected.map_or(VoiceEndState::Headless, |device| VoiceEndState::Device {
+                id: device.id.clone(),
+                name: device.label.clone(),
+                stands_in_for: device.saved_missing.clone(),
+            })
+        }
+        (state(self.input.as_ref()), state(self.output.as_ref()))
+    }
+
     fn match_open(&self, open: &(Option<String>, Option<String>)) -> bool {
         self.input.as_ref().map(|device| device.id.as_str()) == open.0.as_deref()
             && self.output.as_ref().map(|device| device.id.as_str()) == open.1.as_deref()
@@ -104,6 +116,8 @@ pub struct DeviceMonitorParams<D: VoiceSessionDeps + ?Sized> {
     /// Cancelled when the loop's session scope shuts down.
     pub stop: tokio_util::sync::CancellationToken,
     pub deps: Arc<D>,
+    /// Serialize reopens with explicit device changes and session teardown.
+    pub transitions: Arc<tokio::sync::Mutex<()>>,
 }
 
 pub async fn run<D: VoiceSessionDeps + ?Sized>(mut params: DeviceMonitorParams<D>) {
@@ -125,6 +139,9 @@ pub async fn run<D: VoiceSessionDeps + ?Sized>(mut params: DeviceMonitorParams<D
                 tracing::warn!(error = %error_msg, "device monitor: cpal stream error detected");
                 // The open device failed: reopen on whatever the call should
                 // use now, even if that is the same name.
+                let Some(_transition) = params.stop.run_until_cancelled(params.transitions.lock()).await else {
+                    break;
+                };
                 if let Err(e) = reselect(&params.deps, true).await {
                     tracing::error!(error = %e, "device monitor: reopen after stream error failed");
                 }
@@ -133,6 +150,9 @@ pub async fn run<D: VoiceSessionDeps + ?Sized>(mut params: DeviceMonitorParams<D
             }
 
             _ = tick.tick() => {
+                let Some(_transition) = params.stop.run_until_cancelled(params.transitions.lock()).await else {
+                    break;
+                };
                 match reselect(&params.deps, false).await {
                     Ok(false) => {}
                     Ok(true) => break,
@@ -159,6 +179,10 @@ pub(crate) fn report_reopen_failure<D: VoiceSessionDeps + ?Sized>(
     tracing::error!(%error, "audio devices not reopened after a device change; the call has no audio");
     let (title, body) = AudioNotice::RestartFailed.notice();
     deps.emit_system_alert(title, body);
+    let unavailable = VoiceEndState::Unavailable {
+        reason: error.notice(),
+    };
+    deps.audio_ends_changed(unavailable.clone(), unavailable);
 }
 
 /// Reopen on the devices the call should use if they differ from the open
@@ -187,6 +211,9 @@ async fn reselect<D: VoiceSessionDeps + ?Sized>(
     deps.set_voice_engine_devices(input, output);
     deps.set_voice_engine_input_channels(prefs.input_channels.clone());
     crate::session::restart::restart_loops(deps).inspect_err(|e| report_reopen_failure(deps, e))?;
+
+    let (input, output) = targets.states();
+    deps.audio_ends_changed(input, output);
 
     for (kind, selected, was, saved) in [
         (

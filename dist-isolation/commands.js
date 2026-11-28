@@ -130,6 +130,7 @@ const REKINDLE_ISOLATION_COMMANDS = Object.freeze([
   "get_thread_messages",
   "get_unread_counts",
   "get_voice_message_audio",
+  "get_voice_status",
   "get_welcome_screen",
   "group_dm_accept",
   "group_dm_create",

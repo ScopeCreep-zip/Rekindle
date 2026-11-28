@@ -1,6 +1,7 @@
 use cpal::traits::{DeviceTrait, HostTrait};
 
-use rekindle_types::audio::AudioDeviceKind;
+use rekindle_types::audio::{AudioDeviceKind, AudioIo, VoiceSink, VoiceSource};
+use rekindle_types::dto::voice::{VoiceDevice, VoiceDevices};
 
 use crate::VoiceError;
 
@@ -195,56 +196,47 @@ pub fn resolve_device(
     }
 }
 
-/// One device in a settings list.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ListedDevice {
-    /// Stable id ([`device_id`]): what a choice saves.
-    pub id: String,
-    /// Display name.
-    pub label: String,
-    pub is_default: bool,
-}
-
-/// Enumerated audio devices (input and output).
-pub struct EnumeratedDevices {
-    /// Input devices with their channel counts, which an input-channel
-    /// choice picks from.
-    pub input_devices: Vec<(ListedDevice, u16)>,
-    pub output_devices: Vec<ListedDevice>,
-}
-
-fn listed(device: &cpal::Device, default_id: Option<&str>) -> Option<ListedDevice> {
-    let id = device_id(device)?;
-    Some(ListedDevice {
-        is_default: default_id == Some(id.as_str()),
-        label: device_label(device),
-        id,
-    })
-}
-
-/// Enumerate all available audio input and output devices.
-pub fn enumerate_audio_devices() -> EnumeratedDevices {
-    let host = cpal::default_host();
-    let default_input = DeviceDirection::Input
-        .default_device(&host)
-        .as_ref()
-        .and_then(device_id);
-    let default_output = DeviceDirection::Output
-        .default_device(&host)
-        .as_ref()
-        .and_then(device_id);
-    EnumeratedDevices {
-        input_devices: DeviceDirection::Input
-            .devices(&host)
-            .iter()
-            .filter_map(|d| listed(d, default_input.as_deref()).map(|l| (l, max_input_channels(d))))
-            .collect(),
-        output_devices: DeviceDirection::Output
-            .devices(&host)
-            .iter()
-            .filter_map(|d| listed(d, default_output.as_deref()))
-            .collect(),
+/// The Host's device list, limited to the configured physical endpoints.
+#[must_use]
+pub fn voice_devices(io: AudioIo) -> VoiceDevices {
+    let input = io.source == VoiceSource::Mic;
+    let output = io.sink == VoiceSink::Speakers;
+    let mut listed = VoiceDevices {
+        input_devices: Vec::new(),
+        output_devices: Vec::new(),
+    };
+    if input || output {
+        let host = cpal::default_host();
+        if input {
+            listed.input_devices = list_direction(&host, &DeviceDirection::Input);
+        }
+        if output {
+            listed.output_devices = list_direction(&host, &DeviceDirection::Output);
+        }
     }
+    listed
+}
+
+fn list_direction(host: &cpal::Host, direction: &DeviceDirection) -> Vec<VoiceDevice> {
+    let default = direction.default_device(host).as_ref().and_then(device_id);
+    let mut listed: Vec<_> = direction
+        .devices(host)
+        .iter()
+        .filter_map(|device| {
+            let id = device_id(device)?;
+            Some(VoiceDevice {
+                is_default: default.as_deref() == Some(id.as_str()),
+                id,
+                name: device_label(device),
+                channels: match direction {
+                    DeviceDirection::Input => max_input_channels(device),
+                    DeviceDirection::Output => 0,
+                },
+            })
+        })
+        .collect();
+    listed.sort_by(|a, b| a.id.cmp(&b.id));
+    listed
 }
 
 #[cfg(test)]

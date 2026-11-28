@@ -219,6 +219,9 @@ impl std::fmt::Debug for IpcRequest {
             | Self::VoiceLeave
             | Self::VoiceSetMute { .. }
             | Self::VoiceSetDeafen { .. }
+            | Self::VoiceSetDevices { .. }
+            | Self::VoiceDevices
+            | Self::VoiceStatus
             | Self::NetworkStatus
             | Self::NetworkPeers
             | Self::AgentRegister { .. }
@@ -443,6 +446,9 @@ impl IpcRequest {
                 .field("deafened", deafened)
                 .finish(),
             Self::VoiceLeave => write!(f, "VoiceLeave"),
+            Self::VoiceDevices => write!(f, "VoiceDevices"),
+            Self::VoiceStatus => write!(f, "VoiceStatus"),
+            Self::VoiceSetDevices { .. } => write!(f, "VoiceSetDevices {{ .. }}"),
             Self::VoiceSetMute { muted } => f
                 .debug_struct("VoiceSetMute")
                 .field("muted", muted)

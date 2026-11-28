@@ -157,3 +157,25 @@ impl VoiceFailure {
         }
     }
 }
+
+/// Local voice status text and the refusal to replace the active scope.
+pub enum VoiceStatusNotice<'a> {
+    Idle,
+    Connected,
+    LeaveCall,
+    LeaveCommunity(&'a str),
+    InvalidDeviceId,
+}
+
+impl VoiceStatusNotice<'_> {
+    #[must_use]
+    pub fn notice(self) -> String {
+        match self {
+            Self::Idle => "You're not connected to voice.".into(),
+            Self::Connected => "Connected to voice.".into(),
+            Self::LeaveCall => "Leave the current call first.".into(),
+            Self::LeaveCommunity(name) => format!("Leave voice in {name} first."),
+            Self::InvalidDeviceId => "That audio device ID is invalid.".into(),
+        }
+    }
+}

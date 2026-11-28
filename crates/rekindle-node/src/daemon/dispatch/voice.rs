@@ -2,7 +2,7 @@
 
 use rekindle_ipc::protocol::IpcResponse;
 use rekindle_types::audio::VoiceFailure;
-use rekindle_types::dto::voice::{VoiceJoined, VoiceLeft};
+use rekindle_types::dto::voice::{VoiceDeviceSelection, VoiceJoined, VoiceLeft};
 
 use super::{state_error, DaemonContext};
 use crate::daemon::DaemonState;
@@ -57,5 +57,28 @@ pub(crate) async fn handle_voice_deafen(ctx: &DaemonContext, deafened: bool) -> 
     match voice::set_deafen(ctx, deafened).await {
         Some(controls) => IpcResponse::ok(&controls),
         None => IpcResponse::error(409, VoiceFailure::NotConnected.notice()),
+    }
+}
+
+pub(crate) async fn handle_voice_status(ctx: &DaemonContext) -> IpcResponse {
+    IpcResponse::ok(&voice::read_status(ctx).await)
+}
+
+pub(crate) async fn handle_voice_set_devices(
+    ctx: &DaemonContext,
+    input_device: Option<String>,
+    output_device: Option<String>,
+) -> IpcResponse {
+    match voice::set_devices(
+        ctx,
+        VoiceDeviceSelection {
+            input_device,
+            output_device,
+        },
+    )
+    .await
+    {
+        Ok(selection) => IpcResponse::ok(&selection),
+        Err(notice) => IpcResponse::error(409, notice),
     }
 }

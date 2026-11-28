@@ -155,36 +155,31 @@ pub async fn leave_voice<D: VoiceSessionDeps + ?Sized>(deps: &Arc<D>) -> Result<
 }
 
 /// Hot-swap audio devices mid-call. No-op when no voice session is
-/// active (settings persist in the Tauri store separately, handled
-/// by the command facade). When active: shutdown loops (KEEP_ENGINE),
+/// active. When active: shutdown loops (KEEP_ENGINE),
 /// stop devices, swap the engine's device config, restart loops.
 /// ~100 ms audio interruption.
 pub async fn change_audio_devices<D: VoiceSessionDeps + ?Sized>(
     deps: &Arc<D>,
-    input: Option<String>,
-    output: Option<String>,
+    prefs: &crate::AudioPrefs,
 ) -> Result<(), VoiceError> {
     if !deps.voice_engine_present() {
         return Ok(()); // No active call — settings take effect next join.
     }
-    tracing::info!(?input, ?output, "hot-swapping audio devices mid-call");
+    tracing::info!("hot-swapping audio devices mid-call");
     // Plan C7.24 — open the concrete devices the choice resolves to (the
     // system default for "default"), so the device monitor compares like
     // with like.
-    let prefs = crate::AudioPrefs {
-        input_device: input,
-        output_device: output,
-        ..deps.audio_prefs()?
-    };
-    let targets = crate::session::device_monitor::AudioTargets::select(&prefs)?;
+    let targets = crate::session::device_monitor::AudioTargets::select(prefs)?;
     targets.announce_missing(deps);
     crate::session::shutdown_voice(deps, &VoiceShutdownOpts::KEEP_ENGINE).await;
     deps.stop_audio_devices();
     let (input, output) = targets.ids();
     deps.set_voice_engine_devices(input, output);
-    deps.set_voice_engine_input_channels(prefs.input_channels);
+    deps.set_voice_engine_input_channels(prefs.input_channels.clone());
     crate::session::restart_loops(deps)
         .inspect_err(|e| crate::session::device_monitor::report_reopen_failure(deps, e))?;
+    let (input, output) = targets.states();
+    deps.audio_ends_changed(input, output);
     Ok(())
 }
 

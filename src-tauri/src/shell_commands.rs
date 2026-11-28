@@ -7,9 +7,7 @@
 //! empty. The test below keeps the tables true to `invoke.rs` and the
 //! command table.
 
-/// How a Host-call command reaches the Host. E4.1 adds `MediaUp`, the
-/// client→Host encoded-media lane (`HostApi::media_up`), with its first
-/// command.
+/// How a ported command reaches the Host.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HostCall {
     /// One `IpcRequest`, by its `name()`.
@@ -22,6 +20,9 @@ pub const HOST_CALLS: &[(&str, HostCall)] = &[
     ("leave_voice", HostCall::Request("VoiceLeave")),
     ("set_mute", HostCall::Request("VoiceSetMute")),
     ("set_deafen", HostCall::Request("VoiceSetDeafen")),
+    ("list_audio_devices", HostCall::Request("VoiceDevices")),
+    ("get_voice_status", HostCall::Request("VoiceStatus")),
+    ("set_audio_devices", HostCall::Request("VoiceSetDevices")),
     ("create_identity", HostCall::Request("IdentityCreate")),
     ("login", HostCall::Request("Unlock")),
     ("get_identity", HostCall::Request("IdentityShow")),
@@ -513,12 +514,10 @@ pub const PENDING_PORT: &[(&str, &str)] = &[
     ("start_dm_call", "E4.1"),
     ("start_group_call", "E4.1"),
     ("get_stage_hand_raises", "E4.1"),
-    ("list_audio_devices", "E4.1"),
     ("request_to_speak", "E4.1"),
     ("respond_to_speak_request", "E4.1"),
     ("server_deafen_member", "E4.1"),
     ("server_mute_member", "E4.1"),
-    ("set_audio_devices", "E4.1"),
     ("set_input_channels", "E4.1"),
     ("set_voice_mode", "E4.1"),
     ("play_soundboard", "E4.1"),
