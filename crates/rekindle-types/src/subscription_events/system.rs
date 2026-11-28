@@ -63,13 +63,15 @@ pub enum SystemEvent {
     /// The window labelled `window` could not apply `skin` (`cause`) and
     /// kept the skin it shows. `notice`: what that window tells the user
     /// (`SkinApplyFailure::notice`). `reverted`: `skin` was on trial and the
-    /// Host put the stored choice back. Triggered by: `SkinApplyFailed`.
+    /// Host put the stored choice back for this failure. `notify_settings`
+    /// marks the one report shown in Settings. Triggered by: `SkinApplyFailed`.
     SkinApplyFailed {
         window: String,
         skin: String,
         cause: crate::dto::skin_library::SkinApplyFailure,
         notice: String,
         reverted: bool,
+        notify_settings: bool,
     },
     /// The quick wipe was armed (`armed`, with its panic shortcut or none)
     /// or disarmed (plan E7.1). The GUI registers or releases the panic

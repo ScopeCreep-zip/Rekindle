@@ -168,13 +168,14 @@ pub(super) fn hash_system(h: &mut blake3::Hasher, s: &SystemEvent, now_ms: u64) 
             }
         }
         // `notice` is `cause`'s wording (`SkinApplyFailure::notice`), so
-        // the cause identifies it.
+        // the cause identifies it. `notify_settings` is routing metadata.
         SystemEvent::SkinApplyFailed {
             window,
             skin,
             cause,
             notice: _,
             reverted,
+            notify_settings: _,
         } => {
             h.update(b"skin_apply_failed|");
             h.update(window.as_bytes());

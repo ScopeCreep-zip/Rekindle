@@ -136,6 +136,7 @@ fn sync() -> Vec<Sample> {
                 },
                 notice: "Rekindle could not load the skin for this window.".into(),
                 reverted: true,
+                notify_settings: true,
             },
         ),
         ev(
