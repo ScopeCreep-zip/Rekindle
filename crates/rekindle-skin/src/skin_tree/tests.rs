@@ -4,7 +4,9 @@ use std::collections::BTreeMap;
 
 use rekindle_image::Rgba;
 use rekindle_types::dto::skin::{Insets, WindowLayout, WindowSizeHints};
-use rekindle_types::dto::skin_action::{EngineMenu, NodeTrigger, SkinAction, SkinEvent};
+use rekindle_types::dto::skin_action::{
+    AppSignal, Capability, EngineMenu, NodeState, NodeTrigger, SkinAction, SkinEvent,
+};
 use rekindle_types::dto::skin_tree::{
     Anchor, NodeArt, NodeRole, NodeSpan, SkinNode, SkinTree, ViewKey,
 };
@@ -334,4 +336,38 @@ fn a_tree_never_requires_a_component_the_pack_lacks() {
         SkinAction::Minimize,
     )];
     assert_eq!(checked(t, &BTreeMap::new()), Ok(()));
+}
+
+#[test]
+fn an_unwired_press_control_requires_a_host_disabled_reason() {
+    for role in [
+        NodeRole::Tab(ViewKey::Friends),
+        NodeRole::Button,
+        NodeRole::RoomName,
+    ] {
+        let node = n("Unwired", role, fixed(0, 40), fixed(0, 24));
+        let mut tree = SkinTree {
+            outsets: layout(None).outsets,
+            root: vec![node.clone()],
+        };
+        let check =
+            |tree: &SkinTree| validate::check("main", tree, &layout(None), &BTreeMap::new());
+        let error = check(&tree).unwrap_err();
+        assert_eq!(error.entry, "main.Unwired");
+        assert!(error
+            .to_string()
+            .contains("a primary trigger or a Host disabled reason"));
+        tree.root[0] = acts(
+            node.clone(),
+            SkinEvent::Deactivate,
+            SkinAction::SetState(NodeState::Disabled),
+        );
+        assert!(check(&tree).is_err());
+        tree.root[0] = acts(
+            node,
+            SkinEvent::App(AppSignal::Cannot(Capability::EditRoomName)),
+            SkinAction::SetState(NodeState::Disabled),
+        );
+        assert!(check(&tree).is_ok());
+    }
 }

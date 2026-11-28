@@ -8,7 +8,7 @@
 use rekindle_types::dto::skin_action::{EngineMenu, NodeTrigger, SkinAction};
 use rekindle_types::dto::skin_tree::NodeRole;
 
-use super::roles::{classless, view, Facts, Role};
+use super::roles::{classless, Facts, Role};
 use crate::import::tree::Node;
 
 /// The role of a tile from its class, art, children and own `triggers`:
@@ -43,8 +43,9 @@ use crate::import::tree::Node;
 ///   `Action.lbtndown=MenuSys` (`CleanXChatSkin.ini:186-192`) and Guild
 ///   Wars UI's `Sysmenu` `Class="Menu"` on its `thex` image with
 ///   `MenuSys` (`gwcomponents.xml:609-622`);
-/// * a tile holding none and wired to nothing, a picture class or a
-///   control the pack leaves unwired, is decor: it shows its art, or,
+/// * a PushButton or SkinLauncher remains a button when unwired so the
+///   tree validator can refuse it;
+/// * an unwired picture class or a Menu used as a picture is decor: it shows its art, or,
 ///   its art undefined, lays nothing (spec A8): Wolf ET's own logo
 ///   `[WolfETLogo]` `Class=Menu` `MouseOver=false` with no action
 ///   (`Wolf ET infoskin.ini:82-86`), FEAR's `[TIGraphic]` `Class=Tile`
@@ -58,13 +59,16 @@ pub fn role(f: &Facts<'_>, triggers: &[NodeTrigger]) -> Option<Role> {
     if f.children.is_empty() && triggers.iter().any(|t| t.run == SkinAction::DragWindow) {
         return Some(Role::Shows(NodeRole::Drag));
     }
-    let control = f.class.is_some_and(|c| {
-        ["pushbutton", "menu"]
+    let button = f.class.is_some_and(|c| {
+        ["pushbutton", "skinlauncher"]
             .iter()
             .any(|k| c.trim().eq_ignore_ascii_case(k))
     });
+    let menu = f
+        .class
+        .is_some_and(|c| c.trim().eq_ignore_ascii_case("Menu"));
     let mut pressed = triggers.iter().filter(|t| t.presses()).map(|t| &t.run);
-    if control {
+    if button || menu {
         match pressed.clone().find(|r| matches!(r, SkinAction::Menu(_))) {
             Some(SkinAction::Menu(EngineMenu::Sys)) => return Some(Role::Shows(NodeRole::Logo)),
             Some(_) => return Some(Role::Acts(NodeRole::MenuTitle, None)),
@@ -72,11 +76,11 @@ pub fn role(f: &Facts<'_>, triggers: &[NodeTrigger]) -> Option<Role> {
         }
     }
     let resizes = pressed.clone().any(|r| matches!(r, SkinAction::Resize(_)));
-    if (control && pressed.next().is_some()) || resizes {
+    if button || (menu && pressed.next().is_some()) || resizes {
         return Some(Role::Acts(NodeRole::Button, None));
     }
     // A tile whose component the pack never defines stays refused (rule 1).
-    (f.class.is_some() && f.children.is_empty() && triggers.is_empty() && (control || classless(f)))
+    (f.class.is_some() && f.children.is_empty() && triggers.is_empty() && (menu || classless(f)))
         .then_some(Role::Shows(NodeRole::Decor))
 }
 
@@ -85,15 +89,6 @@ pub fn role(f: &Facts<'_>, triggers: &[NodeTrigger]) -> Option<Role> {
 /// function"). A text's string is a resource id of the Xfire binary
 /// (`strings.xml:21`) that the engine draws, so it says what the text is:
 ///
-/// * a view's title (`FriendsTitle`, `ServerTitle`, `DownloadTitle`) on a
-///   text holding its tab button is that view's tab, as Classic's
-///   `TabNormalText` `Class="Text"` `<Text>FriendsTitle</Text>` over its
-///   nested `TabNormalButton` (`xfirecomponents.xml:1071-1079`,
-///   `xfiremainwindow.xml:73-74`): Guild Wars UI's `FriendsText`
-///   `Class="Text"` `<Text>FriendsTitle</Text>` holds the sticky
-///   `FriendsTab` running `GroupMessage(0)` (`gwcomponents.xml:711-741`,
-///   `gwmainwindow.xml:43-45`), its `ServerText` and `FilesText` the
-///   Servers and Files tabs (`:764-771`, `:802`);
 /// * in a chat window, the conversation's title string is the chat title:
 ///   StreamEngine's `[WindowTitle]` `Class=Text Text.text=ChatTitle`
 ///   (`chat.ini:115-122`; `groupchat.ini:121-128` `GroupChatTitle`), as
@@ -116,6 +111,5 @@ pub fn text_role(f: &Facts<'_>, component: Option<&Node>, chat: bool) -> Option<
     {
         return Some(Role::Shows(NodeRole::ChatTitle));
     }
-    let tab = view(string.strip_suffix("title")?)?;
-    (!f.children.is_empty()).then_some(Role::Shows(NodeRole::Tab(tab)))
+    None
 }

@@ -28,7 +28,7 @@ export type Edge =
 /** `NodeRole` (serde `tag = "kind"`, `content = "key"`; plan SK2-A3: what a
  *  node shows; what it does is its `triggers`). */
 type NodeRole =
-  | { kind: "tab" | "knob" | "view" | "buttonRow"; key: ViewKey }
+  | { kind: "tab" | "viewTitle" | "knob" | "view" | "buttonRow"; key: ViewKey }
   | { kind: "lamp"; key: string }
   | { kind: "windowButton"; key: WindowButtonKind }
   | { kind: "slot"; key: SlotKey }
@@ -236,6 +236,7 @@ export type Capability =
   | "createRoom"
   | "enterRoom"
   | "renameRoom"
+  | "editRoomName"
   | "delete"
   | "deleteSelected"
   | "openSelected"

@@ -27,9 +27,11 @@ fn section(node: &SkinNode, inherited: ReflowSection) -> ReflowSection {
         | NodeRole::TitleBar
         | NodeRole::ChatTitle
         | NodeRole::WindowButton(_) => S::Title,
-        NodeRole::TabStrip | NodeRole::Tab(_) | NodeRole::Knob(_) | NodeRole::ConsoleLabel => {
-            S::Tabs
-        }
+        NodeRole::TabStrip
+        | NodeRole::Tab(_)
+        | NodeRole::ViewTitle(_)
+        | NodeRole::Knob(_)
+        | NodeRole::ConsoleLabel => S::Tabs,
         NodeRole::Views
         | NodeRole::View(_)
         | NodeRole::ColumnHeader
@@ -77,7 +79,6 @@ fn label(node: &SkinNode) -> Option<String> {
         ),
         NodeRole::NameField => Some("Display name".to_owned()),
         NodeRole::StatusText | NodeRole::StatusList => Some("Status".to_owned()),
-        NodeRole::RoomName => Some("Room name".to_owned()),
         NodeRole::Slot(SlotKey::ChatEdit) => Some("Message".to_owned()),
         NodeRole::Slot(SlotKey::ChatSend) => Some("Send".to_owned()),
         NodeRole::Slot(SlotKey::InfoviewButton) => Some("Info view".to_owned()),

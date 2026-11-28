@@ -358,6 +358,7 @@ pub(crate) fn allows(
         }
         // Only the creator names the room (lead decision 1a; the others
         // drop a rename from anyone else, `group_dm/rename.rs`).
+        C::EditRoomName => false,
         C::RenameRoom => matches!(group, Some(Group::Joined { creator: true, .. })),
         // The Communities row's Open and Leave act on the selected
         // community (plan E7.7).
@@ -454,6 +455,7 @@ fn why(capability: Capability, inputs: &Inputs, selected: Selected<'_>) -> &'sta
         C::StartDownload | C::StopDownload | C::ExecuteDownload => "Select a download first.",
         C::CreateRoom => "A room needs at least two friends.",
         C::EnterRoom => "Select a room, or a chat that has one.",
+        C::EditRoomName => "Editing a room name from this field is unavailable.",
         C::RenameRoom => "Only the room's creator can rename it.",
         C::UploadSelected if media_exists(selected) => {
             "There's no one to share it with yet: add a friend, or join a room or a community."

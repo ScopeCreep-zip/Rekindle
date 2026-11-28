@@ -5,7 +5,7 @@ use rekindle_types::dto::skin_action::{EngineMenu, NodeTrigger, PackUrl, SkinAct
 use rekindle_types::dto::skin_tree::{Edge, NodeRole, SlotKey, ViewKey};
 
 use super::roles::{Facts, Role};
-use super::{chat_roles, roles, wired};
+use super::{chat_roles, roles, view_title, wired};
 use crate::import::tree::Node;
 
 fn facts<'a>(class: Option<&'a str>, has_art: bool, children: &'a [String]) -> Facts<'a> {
@@ -54,11 +54,10 @@ fn a_wired_push_button_or_grip_is_a_button_run_by_its_trigger() {
         wired::role(&facts(Some("PushButton"), true, &[]), &close),
         button
     );
-    // An unwired push button is its art (SKC4), a wired tile of another
-    // class is not a button.
+    // An unwired push button stays a control so validation can refuse it.
     assert_eq!(
         wired::role(&facts(Some("PushButton"), true, &[]), &[]),
-        Some(Role::Shows(NodeRole::Decor))
+        button
     );
     assert_eq!(wired::role(&facts(Some("Text"), false, &[]), &close), None);
     let grip = on(SkinEvent::LeftDown, SkinAction::Resize(Edge::Left));
@@ -151,20 +150,21 @@ fn a_text_takes_the_role_its_string_names() {
     let text = |kids| facts(Some("Text"), false, kids);
     let role = |f: &Facts<'_>, s: &str, chat| wired::text_role(f, Some(&face(s)), chat);
     let shows = |r| Some(Role::Shows(r));
-    assert_eq!(
-        role(&text(&tab), "FriendsTitle", false),
-        shows(NodeRole::Tab(ViewKey::Friends))
-    );
-    assert_eq!(
-        role(&text(&tab), "ServerTitle", false),
-        shows(NodeRole::Tab(ViewKey::Servers))
-    );
-    assert_eq!(
-        role(&text(&tab), "DownloadTitle", false),
-        shows(NodeRole::Tab(ViewKey::Files))
-    );
-    // A view's title on a text holding no tab button is no tab.
-    assert_eq!(role(&text(&[]), "FriendsTitle", false), None);
+    for (string, view) in [
+        ("FriendsTitle", ViewKey::Friends),
+        ("ServerTitle", ViewKey::Servers),
+        ("DownloadTitle", ViewKey::Files),
+    ] {
+        let mut component = face(string);
+        component
+            .attrs
+            .insert("Class".to_owned(), "Text".to_owned());
+        assert_eq!(view_title::binding(&component), Some(view));
+        component
+            .attrs
+            .insert("Class".to_owned(), "Tile".to_owned());
+        assert_eq!(view_title::binding(&component), None);
+    }
     // The conversation's title, only in a chat window.
     assert_eq!(
         role(&text(&[]), " ChatTitle ", true),

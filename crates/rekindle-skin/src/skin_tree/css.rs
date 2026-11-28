@@ -319,6 +319,11 @@ fn node(out: &mut String, (n, prev): (&SkinNode, &[SkinNode]), ctx: &Ctx<'_>) ->
             None => {}
         }
     }
+    if n.role == NodeRole::RoomName {
+        // The room field has no input listener. Let the refused field's
+        // Host-provided reason remain available through its title tooltip.
+        let _ = writeln!(out, "  {sel}{REFUSED} {{ pointer-events: auto; }}");
+    }
     for (i, c) in n.children.iter().enumerate() {
         node(out, (c, &n.children[..i]), ctx)?;
     }

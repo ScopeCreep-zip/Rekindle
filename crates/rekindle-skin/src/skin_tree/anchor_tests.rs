@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use rekindle_image::RgbaImage;
 use rekindle_types::dto::skin::{SkinWindow, WindowLayout};
-use rekindle_types::dto::skin_action::{NodeTrigger, SkinAction, SkinEvent};
+use rekindle_types::dto::skin_action::{EngineView, NodeTrigger, SkinAction, SkinEvent};
 use rekindle_types::dto::skin_tree::{Anchor, NodeRole, NodeSpan, SkinNode, SkinTree, ViewKey};
 
 use super::roles::{role, Facts, Role};
@@ -464,5 +464,33 @@ fn a_stretch_chained_past_a_moving_edge_keeps_its_end_inset() {
             permille: 1000,
             end: 19,
         }
+    );
+}
+
+#[test]
+fn imported_view_titles_follow_their_text_binding_and_own_events() {
+    let tiles = br#"<Tile Name="MainWindow">
+<Tile Name="FriendsCaption" Component="FriendsCaption"/>
+<Tile Name="ServerCaption" Component="ServerCaption" X="60"/>
+</Tile>"#;
+    let components = br#"<Components>
+<Component Name="FriendsCaption" Class="Text" Events="Transparent" MinWidth="40" MinHeight="15">
+    <Text>FriendsTitle</Text>
+</Component>
+<Component Name="ServerCaption" Class="Text" MinWidth="40" MinHeight="15">
+    <Text>ServerTitle</Text>
+    <Triggers><Trigger Type="OnClick">ShowServers</Trigger></Triggers>
+</Component>
+</Components>"#;
+    let (_, tree) = imported_with(tiles, components).unwrap();
+    assert_eq!(tree.root[0].role, NodeRole::ViewTitle(ViewKey::Friends));
+    assert!(tree.root[0].triggers.is_empty());
+    assert_eq!(tree.root[1].role, NodeRole::Tab(ViewKey::Servers));
+    assert_eq!(
+        tree.root[1].triggers,
+        [NodeTrigger {
+            on: SkinEvent::Click,
+            run: SkinAction::ShowView(EngineView::Servers)
+        }]
     );
 }
