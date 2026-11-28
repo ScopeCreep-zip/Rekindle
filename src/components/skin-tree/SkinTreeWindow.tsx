@@ -2,6 +2,7 @@ import {
   type Component,
   createContext,
   createEffect,
+  createMemo,
   createSignal,
   For,
   type JSX,
@@ -16,10 +17,12 @@ import { createStore, produce } from "solid-js/store";
 import { Dynamic } from "solid-js/web";
 import { handleOpenDocs, openSettingsTab } from "../../actions/app_menu.actions";
 import { dispatchSkinAction, registerShellRunner } from "../../actions/skin.actions";
+import { skinLayoutMode } from "../../hooks/skin_layout";
 import type { SkinSignalSet } from "../../ipc/commands/dto_skin_run";
 import type {
   EngineMenu,
   MenuItem,
+  ReflowNode,
   ShellNode,
   SkinAction,
   SkinShell,
@@ -44,6 +47,8 @@ import {
   roleAttr,
 } from "./nodeQueries";
 import { InBar, PackContextMenu, PackMenu, PackMenuBar } from "./PackMenus";
+import ReflowLayout from "./ReflowLayout";
+import { artVars, flowOf } from "./reflow";
 import {
   applyTreeOp,
   fired,
@@ -54,38 +59,8 @@ import {
   type TreeState,
 } from "./signalEffects";
 import { useSlotRegister } from "./slots";
+import { TreeCtx, useTree } from "./tree_context";
 import type { TreePieces } from "./tree_pieces";
-
-/** What every node of one window's tree reads. */
-interface Tree {
-  pieces: TreePieces;
-  views: () => JSX.Element;
-  /** What the Communities view shows (plan SK2-N4); null where a window has none. */
-  communities: () => JSX.Element;
-  hasFriendsView: boolean;
-  /** The conversation title a chat window's `chatTitle` node shows (the
-   *  Host's, as the window's title); "" in a window without one. */
-  chatTitle: () => string;
-  state: TreeState;
-  /** Each node's parent, for a control group's pages. */
-  parent: Map<string, ShellNode>;
-  menus: (menu: EngineMenu) => MenuItem[];
-  /** Run one trigger's action for a node: a tree operation here, anything
-   *  else through the dispatcher. */
-  run: (node: string, action: SkinAction) => void;
-  /** Edit requests for the name field (the pack's `EditName`). */
-  nameEdits: () => number;
-  /** An action's accessible name (a tab names the view its page shows). */
-  label: (a: SkinAction) => string;
-}
-
-const TreeCtx = createContext<Tree>();
-
-function useTree(): Tree {
-  const ctx = useContext(TreeCtx);
-  if (!ctx) throw new Error("a skin node outside SkinTreeWindow");
-  return ctx;
-}
 
 /** One node, as the served role draws it and its triggers drive it
  *  (design §2.4, §2.6). */
@@ -95,6 +70,9 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
   const role = (): ShellNode["role"] => props.node.role;
   const press = (): SkinAction | undefined => pressAction(n());
   const fx = () => tree.state.nodes[n().id];
+  // Reflowed (ADR 0024): the Host's label and art for this node, drawn in flow.
+  const served = () => tree.served()?.get(n().id);
+  const art = () => artVars(served()?.art);
   /** Refused (plan CR1): in its Disabled art for a refusal, so not
    *  pressable, and saying why. The pack's unfocused-window look draws the
    *  same art (`windowInactive`) on a node that stays pressable (lead
@@ -218,9 +196,13 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
     // pack's controls laid over it.
     get style() {
       const i = n().inset;
-      return i
+      const inset = i
         ? { "--field-inset-left": `${i.left}px`, "--field-inset-right": `${i.right}px` }
         : undefined;
+      return inset || art() ? { ...inset, ...art() } : undefined;
+    },
+    get "data-reflow-art"() {
+      return art() ? "" : undefined;
     },
     get "aria-disabled"() {
       return disabled() ? "true" : undefined;
@@ -259,7 +241,10 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
     // The words the node shows are its name (plan SK14, WCAG 2.5.3): a served
     // label names it, else its action; the label is also its tooltip, so words
     // the box cuts short read in full on hover (focus: skin-tree.css).
-    "aria-label": { get: () => n().label?.text ?? tree.label(press()!), enumerable: true },
+    "aria-label": {
+      get: () => n().label?.text ?? served()?.label ?? tree.label(press()!),
+      enumerable: true,
+    },
     // A refused button's tooltip is the Host's reason (plan CR1), as its
     // aria-description is; otherwise its label, read in full on hover.
     title: {
@@ -283,6 +268,10 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
     <>
       <Children node={n()} />
       <Show when={n().label}>{(label) => <NodeLabelView label={label()} />}</Show>
+      {/* Reflowed, a node with neither art nor a label of its own shows the Host's flow label. */}
+      <Show when={!n().label && !art() ? served()?.label : undefined}>
+        {(text) => <span class="skin-reflow-label">{text()}</span>}
+      </Show>
     </>
   );
   const menuOf = (): EngineMenu | undefined => {
@@ -517,6 +506,21 @@ const SkinTreeWindow: Component<{
 
   const menus = (menu: EngineMenu): MenuItem[] =>
     props.shell.menus.menus.find((m) => m.menu === menu)?.items ?? [];
+  const parent = createMemo(() => parents(props.shell.root));
+  // ADR 0024: below the pack's validated extent native serves `reflowed`;
+  // the same tree then stands in flow by the Host's sections.
+  const flow = createMemo(() => {
+    const reflow = props.shell.reflow;
+    return skinLayoutMode() === "reflowed" && reflow
+      ? flowOf(reflow, props.shell.root, parent())
+      : undefined;
+  });
+  // The tree's signal state, as the real-app suite reads it, in both modes.
+  const signalAttrs = (): Record<string, string> => ({
+    "data-skin-signals": skinSignals() ? "live" : "none",
+    "data-skin-signal-on": signalFlags(skinSignals()),
+    "data-skin-cannot": skinSignals()?.cannot.join(" ") ?? "",
+  });
 
   return (
     <TreeCtx.Provider
@@ -527,7 +531,9 @@ const SkinTreeWindow: Component<{
         chatTitle: () => props.chatTitle?.() ?? "",
         hasFriendsView: hasFriendsView(props.shell.root),
         state,
-        parent: parents(props.shell.root),
+        get parent() {
+          return parent();
+        },
         menus,
         run,
         nameEdits,
@@ -538,6 +544,7 @@ const SkinTreeWindow: Component<{
           }
           return actionLabel(a);
         },
+        served: () => flow()?.served,
       }}
     >
       {/* Whether this window's signal sets have started arriving: the
@@ -545,14 +552,23 @@ const SkinTreeWindow: Component<{
        *  waits for "live" before reading a button's state. The set itself,
        *  as the Host served it (its true flags and what it cannot do), so
        *  a node's state can be read against the signals that drove it. */}
-      <div
-        class="skin-tree"
-        data-skin-signals={skinSignals() ? "live" : "none"}
-        data-skin-signal-on={signalFlags(skinSignals())}
-        data-skin-cannot={skinSignals()?.cannot.join(" ") ?? ""}
+      <Show
+        when={flow()}
+        fallback={
+          <div class="skin-tree" {...signalAttrs()}>
+            <For each={props.shell.root}>{(node) => <SkinNodeView node={node} />}</For>
+          </div>
+        }
       >
-        <For each={props.shell.root}>{(node) => <SkinNodeView node={node} />}</For>
-      </div>
+        {(f) => (
+          <ReflowLayout
+            flow={f()}
+            strips={props.shell.reflow?.strips ?? []}
+            node={(node) => <SkinNodeView node={node} />}
+            attrs={signalAttrs()}
+          />
+        )}
+      </Show>
     </TreeCtx.Provider>
   );
 };

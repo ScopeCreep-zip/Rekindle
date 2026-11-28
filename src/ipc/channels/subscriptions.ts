@@ -8,6 +8,7 @@ import type {
 import type { InfoviewView } from "../commands/dto_infoview";
 import type { ServersView } from "../commands/dto_servers";
 import type { ShellOp, SkinSignalSet } from "../commands/dto_skin_run";
+import type { SkinLayoutSnapshot } from "../commands/dto_skin_tree";
 import type { TransferEvent } from "../commands/dto_transfer";
 import type { SettingsTab } from "../commands/types";
 import { Channel, invoke } from "../invoke";
@@ -237,12 +238,22 @@ export function subscribeCommunityEvents(
  * Subscribe to skin changes (`SystemEvent::SkinChanged`, plan E7.7.2):
  * every window, the login window included, receives them on `skin-event`.
  */
-export function subscribeSkinEvents(
-  onSkin: (skin: SkinApplied | null) => void
-): Promise<UnlistenFn> {
-  return on<{ system: { skinChanged: { skin: SkinApplied | null } } }>("skin-event", (payload) => {
+export function subscribeSkinEvents(onSkin: (skin: SkinApplied) => void): Promise<UnlistenFn> {
+  return on<{ system: { skinChanged: { skin: SkinApplied } } }>("skin-event", (payload) => {
     onSkin(payload.system.skinChanged.skin);
   });
+}
+
+/**
+ * Subscribe to this window's layout snapshots (ADR 0024): native serves the
+ * window's actual allocation and whether the skin lays it authored or
+ * reflowed, on `skin-layout-event`, scoped to the receiving window. The
+ * snapshot is the payload itself.
+ */
+export function subscribeSkinLayout(
+  onLayout: (snapshot: SkinLayoutSnapshot) => void
+): Promise<UnlistenFn> {
+  return on<SkinLayoutSnapshot>("skin-layout-event", onLayout);
 }
 
 /**

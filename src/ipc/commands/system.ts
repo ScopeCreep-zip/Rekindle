@@ -20,7 +20,7 @@ import type {
 import type { InfoviewRequest, InfoviewView } from "./dto_infoview";
 import type { RegionFit, SkinDraft, SkinDraftReport } from "./dto_skin_draft";
 import type { SkinSelection } from "./dto_skin_run";
-import type { SkinAction } from "./dto_skin_tree";
+import type { SkinAction, SkinLayoutRequest, SkinLayoutSnapshot } from "./dto_skin_tree";
 import type {
   ActivityListItem,
   FavouriteServerView,
@@ -72,6 +72,12 @@ export const systemCommands = {
   // for the skin this device shows now.
   getSkin: (id: string | null = null) => hostInvoke<SkinApplied>("get_skin", { id }),
   waitSkinOpen: () => invoke<string | null>("wait_skin_open"),
+  // ADR 0024: this window's newest layout snapshot (native allocation and
+  // mode); `observe` reports the viewport the document measures and
+  // `acknowledge` the snapshot it committed. Null until the window has a
+  // usable framed allocation and a validated skin pair.
+  skinLayout: (request: SkinLayoutRequest) =>
+    invoke<SkinLayoutSnapshot | null>("skin_layout", { request }),
   startSkinApply: (serial: number, skin: string, href: string, expired: Channel<string>) =>
     invoke<string | null>("start_skin_apply", { serial, skin, href, expired }),
   finishSkinApply: (attemptId: string, href: string | null) =>

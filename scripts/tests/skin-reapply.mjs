@@ -10,7 +10,8 @@ const fixture = {
   links: [],
   alerts: [],
   finishes: [],
-  toasts: [],
+  layoutCommits: [],
+  order: [],
 };
 
 const imports = {
@@ -20,6 +21,7 @@ const imports = {
       value = typeof next === "function" ? next(value) : next;
     }];
     export const onCleanup = () => {};
+    export const batch = (run) => run();
   `,
   "../ipc/channels": `
     export async function subscribeSkinEvents(apply) { fixture.apply = apply; }
@@ -34,11 +36,32 @@ const imports = {
         fixture.expire = expired.receive;
         return String(serial);
       },
-      async finishSkinApply(id, href) { fixture.finishes.push([id, href]); },
+      async finishSkinApply(id, href) {
+        fixture.finishes.push([id, href]);
+        fixture.order.push("finish");
+      },
     };
   `,
   "../ipc/invoke": `export class Channel { constructor(receive) { this.receive = receive; } }`,
-  "../stores/toast.store": `export const addToast = (message) => fixture.toasts.push(message);`,
+  // The layout module (ADR 0024) as useSkin sees it: a snapshot per skin
+  // content (immediate unless a test holds it), the mode committed in the
+  // same update as the sheet, and the acknowledgement after it.
+  "./skin_layout": `
+    export const skinLayoutMode = () => "authored";
+    export const followSkinLayout = () => () => {};
+    export function snapshotFor(href, signal) {
+      return fixture.snapshotFor
+        ? fixture.snapshotFor(href, signal)
+        : Promise.resolve({ key: { skinContentKey: href }, mode: "authored", viewport: [0, 0] });
+    }
+    export function commitLayout(href, snapshot) {
+      const shown = document.getElementById("rekindle-skin");
+      fixture.layoutCommits.push({ href, paired: snapshot?.key.skinContentKey ?? null, sheet: shown?.href ?? null, media: shown?.attributes.get("media") });
+    }
+    export function committedLayout(snapshot) {
+      fixture.order.push("acknowledge " + (snapshot?.key.skinContentKey ?? "none"));
+    }
+  `,
 };
 globalThis.fixture = fixture;
 registerHooks({
@@ -63,6 +86,12 @@ class Element extends EventTarget {
   setAttribute(name, value) {
     this.attributes.set(name, value);
   }
+  removeAttribute(name) {
+    this.attributes.delete(name);
+  }
+  set media(value) {
+    this.attributes.set("media", value);
+  }
   remove() {
     this.removed = true;
   }
@@ -72,7 +101,7 @@ globalThis.window = { location: { pathname: "/profile", search: "?key=friend" } 
 globalThis.document = {
   documentElement: { dataset: {} },
   getElementById: (id) => fixture.links.find((link) => link.id === id && !link.removed) ?? null,
-  querySelector: (selector) => selector === '.app-frame[data-skin-window="main"]',
+  querySelector: (selector) => selector === '.app-frame[data-skin-frame="main"]',
   createElement: () => new Element(),
   head: { appendChild: (link) => fixture.links.push(link) },
   // The alert goes before the page (prepend), in flow above it, so it
@@ -91,7 +120,9 @@ async function openDocument(name, label = "profile") {
   fixture.links.length = 0;
   fixture.alerts.length = 0;
   fixture.finishes.length = 0;
-  fixture.toasts.length = 0;
+  fixture.layoutCommits.length = 0;
+  fixture.order.length = 0;
+  delete fixture.snapshotFor;
   fixture.decodeImage = () => Promise.resolve();
   fixture.label = label;
   window.location.pathname = `/${label}`;
@@ -202,4 +233,31 @@ test("a buddy list shows its delivery timeout even if it never received the appl
   assert.equal(committed(), oldSkin.tokensHref);
   assert.equal(fixture.finishes.length, 1);
   assert.equal(fixture.alerts[0]?.textContent, failure.notice);
+});
+
+test("a framed window commits its sheet only with the layout of the same skin, then acknowledges", async () => {
+  await openDocument("layout-pairing", "buddy-list");
+  let release;
+  fixture.snapshotFor = (href) =>
+    new Promise((resolve) => {
+      release = () => resolve({ key: { skinContentKey: href }, mode: "reflowed", viewport: [0, 0] });
+    });
+  fixture.apply(nextSkin);
+  await flush();
+  fixture.links.at(-1).dispatchEvent(new Event("load"));
+  await flush();
+  // Decoded and loaded, but inactive and uncommitted until its snapshot arrives.
+  assert.equal(committed(), oldSkin.tokensHref);
+  assert.equal(fixture.links.at(-1).attributes.get("media"), "not all");
+  release();
+  await flush();
+  assert.equal(committed(), nextSkin.tokensHref);
+  // The mode was committed in the same update as the sheet, now active.
+  assert.deepEqual(fixture.layoutCommits.at(-1), {
+    href: nextSkin.tokensHref,
+    paired: nextSkin.tokensHref,
+    sheet: nextSkin.tokensHref,
+    media: undefined,
+  });
+  assert.deepEqual(fixture.order.slice(-2), ["finish", `acknowledge ${nextSkin.tokensHref}`]);
 });
