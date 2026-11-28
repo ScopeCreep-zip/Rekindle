@@ -1,0 +1,191 @@
+/* A skin's window reflowed (ADR 0024, `components/skin-tree/ReflowLayout.tsx`):
+ * below the pack's validated extent native serves `reflowed`, and the same
+ * tree's controls stand in flow by the Host's sections on a rectangular
+ * window. Outside `.app-frame[data-skin-window]` (absent in this mode), so
+ * none of the authored placement, tile or frame rules apply. The palette
+ * is the pack's (its sheet's tokens); the art is each node's served piece at
+ * its intrinsic size, in a box never smaller than 24 x 24 CSS px (WCAG 2.2
+ * 2.5.8); one vertical scroll reveals every control and its focus ring. */
+@layer components {
+  .skin-reflow {
+    position: absolute;
+    inset: 0;
+    isolation: isolate;
+    display: flex;
+    flex-direction: column;
+    overflow-x: hidden;
+    overflow-y: auto;
+    font-family: var(--font-family-xfire);
+    color: var(--color-xfire-text);
+    background: var(--color-xfire-bg-dark);
+  }
+
+  /* One section: its items wrap, so a narrow window never scrolls sideways. */
+  .skin-reflow-section {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem;
+    min-inline-size: 0;
+    padding: 0.25rem;
+  }
+
+  /* The title band on the frame's own horizontal strip, repeated. */
+  .skin-reflow-section[data-reflow-section="title"] {
+    min-block-size: var(--reflow-strip-h, auto);
+    background-image: var(--reflow-strip);
+    background-repeat: repeat-x;
+  }
+
+  /* The window's content (its lists, the transcript) takes the room left,
+   * and keeps a usable height when the window is short. */
+  .skin-reflow-section[data-reflow-section="content"] {
+    flex: 1 0 auto;
+    flex-direction: column;
+    align-items: stretch;
+    min-block-size: 10rem;
+  }
+
+  .skin-reflow-section[data-reflow-section="content"] > [data-skin-node] {
+    flex: 1 1 auto;
+    min-block-size: 0;
+  }
+
+  .skin-reflow [data-skin-node] {
+    position: relative;
+    overflow-wrap: anywhere;
+    scroll-margin: 0.25rem;
+  }
+
+  /* A node's served art, at its intrinsic size, centred in its target. */
+  .skin-reflow [data-reflow-art] {
+    min-inline-size: max(24px, var(--reflow-art-w));
+    min-block-size: max(24px, var(--reflow-art-h));
+    background-image: var(--reflow-art);
+    background-repeat: no-repeat;
+    background-position: center;
+    image-rendering: pixelated;
+  }
+
+  .skin-reflow [data-reflow-art]:hover {
+    background-image: var(--reflow-art-hover, var(--reflow-art));
+  }
+
+  .skin-reflow [data-reflow-art]:active,
+  .skin-reflow [data-reflow-art][data-state="down"] {
+    background-image: var(--reflow-art-down, var(--reflow-art));
+  }
+
+  .skin-reflow [data-reflow-art][data-state="selected"] {
+    background-image: var(--reflow-art-selected, var(--reflow-art));
+  }
+
+  .skin-reflow [data-reflow-art][data-state="talking"] {
+    background-image: var(--reflow-art-talking, var(--reflow-art));
+  }
+
+  .skin-reflow [data-reflow-art][data-state="ringing"] {
+    background-image: var(--reflow-art-ringing, var(--reflow-art));
+  }
+
+  .skin-reflow [data-reflow-art][data-state="muted"] {
+    background-image: var(--reflow-art-muted, var(--reflow-art));
+  }
+
+  /* Refused (the Host's reason is its description): the pack's refused art,
+   * else its disabled art. */
+  .skin-reflow [data-reflow-art][aria-disabled="true"] {
+    background-image: var(--reflow-art-refused, var(--reflow-art-disabled, var(--reflow-art)));
+  }
+
+  /* Every control is a target of at least 24 x 24 CSS px. */
+  .skin-reflow :is([role="button"], button, [role="menuitem"], [role="tab"], input, select) {
+    min-inline-size: 24px;
+    min-block-size: 24px;
+  }
+
+  .skin-reflow [data-skin-node]:focus-visible {
+    outline: 2px solid var(--color-xfire-focus-outline);
+    outline-offset: 1px;
+  }
+
+  /* A node with neither art nor a label of its own: the Host's flow label. */
+  .skin-reflow-label {
+    display: inline-flex;
+    align-items: center;
+    min-block-size: 24px;
+    padding-inline: 0.25rem;
+    color: var(--color-xfire-text);
+  }
+
+  /* The pack's drag strip stays the window's grip, the width the title band leaves. */
+  .skin-reflow [data-skin-role="drag"] {
+    flex: 1 1 4rem;
+    min-block-size: 24px;
+  }
+
+  /* Frame decoration holding no control is the authored silhouette's, not the flow's. */
+  .skin-reflow [data-skin-role="decor"]:not(:has([data-skin-on])) {
+    display: none;
+  }
+
+  /* The frame's resize edges, on the rectangular window. */
+  .skin-reflow-grip {
+    position: fixed;
+    z-index: 1;
+  }
+
+  .skin-reflow-grip > [data-skin-node] {
+    inline-size: 100%;
+    block-size: 100%;
+  }
+
+  .skin-reflow-grip[data-reflow-edge="top"] {
+    inset: 0 8px auto;
+    block-size: 4px;
+    cursor: ns-resize;
+  }
+
+  .skin-reflow-grip[data-reflow-edge="bottom"] {
+    inset: auto 8px 0;
+    block-size: 4px;
+    cursor: ns-resize;
+  }
+
+  .skin-reflow-grip[data-reflow-edge="left"] {
+    inset: 8px auto 8px 0;
+    inline-size: 4px;
+    cursor: ew-resize;
+  }
+
+  .skin-reflow-grip[data-reflow-edge="right"] {
+    inset: 8px 0 8px auto;
+    inline-size: 4px;
+    cursor: ew-resize;
+  }
+
+  .skin-reflow-grip:is([data-reflow-edge="topLeft"], [data-reflow-edge="topRight"], [data-reflow-edge="bottomLeft"], [data-reflow-edge="bottomRight"]) {
+    inline-size: 8px;
+    block-size: 8px;
+  }
+
+  .skin-reflow-grip[data-reflow-edge="topLeft"] {
+    inset: 0 auto auto 0;
+    cursor: nwse-resize;
+  }
+
+  .skin-reflow-grip[data-reflow-edge="topRight"] {
+    inset: 0 0 auto auto;
+    cursor: nesw-resize;
+  }
+
+  .skin-reflow-grip[data-reflow-edge="bottomLeft"] {
+    inset: auto auto 0 0;
+    cursor: nesw-resize;
+  }
+
+  .skin-reflow-grip[data-reflow-edge="bottomRight"] {
+    inset: auto 0 0 auto;
+    cursor: nwse-resize;
+  }
+}

@@ -1,11 +1,17 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { createSignal, onCleanup } from "solid-js";
+import { batch, createSignal, onCleanup } from "solid-js";
 import { subscribeSkinApplyFailed, subscribeSkinEvents } from "../ipc/channels";
 import { commands } from "../ipc/commands";
 import type { BrandGlyphName, SkinApplied, SkinApplyFailure } from "../ipc/commands/dto";
-import type { SkinShell } from "../ipc/commands/dto_skin_tree";
+import type { SkinLayoutSnapshot, SkinShell } from "../ipc/commands/dto_skin_tree";
 import { Channel } from "../ipc/invoke";
-import { addToast } from "../stores/toast.store";
+import {
+  commitLayout,
+  committedLayout,
+  followSkinLayout,
+  skinLayoutMode,
+  snapshotFor,
+} from "./skin_layout";
 
 /// The shown skin's window outlines (plan SK2-S2): set with the sheet that
 /// places their nodes, so the nested divs and their rules always belong to
@@ -103,7 +109,10 @@ export function useSkin(): void {
       })
       .catch(logSkinError);
   }
-  const apply = (skin: SkinApplied | null): void => {
+  // ADR 0024: a framed window follows the layout native serves for its
+  // actual allocation (authored, or the same skin reflowed).
+  const stopLayout = frame ? followSkinLayout() : undefined;
+  const apply = (skin: SkinApplied): void => {
     if (!openingFailed) void applySkin(skin, frame).catch(logSkinError);
   };
   const unsubscribe = subscribeSkinEvents((skin) => {
@@ -116,9 +125,6 @@ export function useSkin(): void {
       // Native also reports a switch whose allocation or JS handler never started.
       showSkinError(notice);
     }
-    if (cause.type === "windowTooSmall" && !document.getElementById(LINK_ID) && !loading) {
-      addToast(notice);
-    }
   });
   void commands
     .getSkin()
@@ -128,6 +134,7 @@ export function useSkin(): void {
     .catch(logSkinError);
   onCleanup(() => {
     stopped = true;
+    stopLayout?.();
     pending?.abort();
     void unsubscribe.then((unlisten) => unlisten());
     void unsubscribeFailure.then((unlisten) => unlisten());
@@ -163,7 +170,6 @@ function logSkinError(error: unknown): void {
 let generation = 0;
 let pending: AbortController | undefined;
 let openingFailed = false;
-let loading: HTMLLinkElement | null = null;
 let skinError: HTMLDivElement | undefined;
 
 function framedWindow(): SkinShell["window"] | undefined {
@@ -180,23 +186,12 @@ function framedWindow(): SkinShell["window"] | undefined {
  * Hold decoded images through the stylesheet swap. A native deadline
  * cancels the apply even if neither the image decoder nor the link settles.
  */
-async function applySkin(skin: SkinApplied | null, frame: SkinShell["window"] | undefined) {
-  // A framed document keeps its last committed skin during a native
-  // allocation change. Its first open has its own native error surface.
-  if (skin === null && frame) return;
+async function applySkin(skin: SkinApplied, frame: SkinShell["window"] | undefined) {
   pending?.abort();
   const attempt = new AbortController();
   pending = attempt;
   const serial = ++generation;
   const shown = document.getElementById(LINK_ID);
-  if (skin === null) {
-    shown?.remove();
-    delete document.documentElement.dataset.skinBase;
-    setShells([]);
-    setSkinTitleLogo(undefined);
-    setSheetsLinked((n) => n + 1);
-    return;
-  }
 
   const expired = new Channel<string>((message) => {
     if (!attempt.signal.aborted) {
@@ -206,10 +201,11 @@ async function applySkin(skin: SkinApplied | null, frame: SkinShell["window"] | 
   });
   let attemptId: string | null = null;
   let href: string | null = null;
+  let snapshot: SkinLayoutSnapshot | null = null;
   try {
     attemptId = await commands.startSkinApply(serial, skin.id, skin.tokensHref, expired);
     if (attemptId === null || attempt.signal.aborted) return;
-    await untilAborted(commitSkin(skin, shown, frame, attempt.signal), attempt.signal);
+    snapshot = await untilAborted(commitSkin(skin, shown, frame, attempt.signal), attempt.signal);
     if (!attempt.signal.aborted) {
       href = skin.tokensHref;
       skinError?.remove();
@@ -241,15 +237,26 @@ async function applySkin(skin: SkinApplied | null, frame: SkinShell["window"] | 
     attempt.abort();
     if (attemptId !== null) await commands.finishSkinApply(attemptId, href);
   }
+  // After the DOM commit: native may tighten the window's input region.
+  if (href !== null) committedLayout(snapshot);
 }
 
+/**
+ * Decode this window's art and load the sheet inactive, then commit the
+ * sheet, shell, title and layout mode in one update against the newest
+ * snapshot for this skin content (a framed window, ADR 0024). Answers the
+ * snapshot committed, or null where the window has none.
+ */
 async function commitSkin(
   skin: SkinApplied,
   shown: HTMLElement | null,
   frame: SkinShell["window"] | undefined,
   signal: AbortSignal
-): Promise<void> {
+): Promise<SkinLayoutSnapshot | null> {
   const sameSheet = shown?.getAttribute("href") === skin.tokensHref;
+  let next: HTMLLinkElement | null = null;
+  // Held until the commit, so the decoded images stay in this document's cache.
+  let images: HTMLImageElement[] = [];
   if (!sameSheet) {
     const hrefs = [
       ...new Set([
@@ -258,7 +265,7 @@ async function commitSkin(
         ...boundShells(skin.shells ?? []).flatMap((s) => s.images),
       ]),
     ];
-    const images = hrefs.map((href) => {
+    images = hrefs.map((href) => {
       const img = new Image();
       img.src = href;
       return img;
@@ -277,42 +284,61 @@ async function commitSkin(
         })
       )
     );
-    if (signal.aborted) return;
-    const next = await linkSheet(skin.tokensHref, signal);
-    if (signal.aborted) {
-      next.remove();
-      return;
+    if (signal.aborted) return null;
+    next = await linkSheet(skin.tokensHref, signal);
+  }
+  const snapshot = frame ? await snapshotFor(skin.tokensHref, signal) : null;
+  if (signal.aborted) {
+    next?.remove();
+    return null;
+  }
+  const staged = next;
+  batch(() => {
+    if (staged) {
+      shown?.remove();
+      staged.id = LINK_ID;
+      staged.removeAttribute("media");
     }
-    shown?.remove();
-    next.id = LINK_ID;
-    images.length = 0;
-  }
-  document.documentElement.dataset.skinBase = skin.base;
-  setShells(skin.shells ?? []);
-  setSkinTitleLogo(skin.titleLogo);
-  if (!sameSheet) setSheetsLinked((n) => n + 1);
+    document.documentElement.dataset.skinBase = skin.base;
+    setShells(skin.shells ?? []);
+    setSkinTitleLogo(skin.titleLogo);
+    if (staged) setSheetsLinked((n) => n + 1);
+    commitLayout(skin.tokensHref, snapshot);
+  });
+  images.length = 0;
   if (frame) {
-    const hasTree = skin.shells?.some((s) => s.window === frame && !s.popup) ?? false;
-    await waitForTree(frame, hasTree, signal);
+    const shell = skin.shells?.find((s) => s.window === frame && !s.popup);
+    await waitForTree(frame, shell, signal);
   }
+  return snapshot;
 }
 
-function untilAborted(work: Promise<void>, signal: AbortSignal): Promise<void> {
+function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T | null> {
   return Promise.race([
     work,
-    new Promise<void>((resolve) =>
-      signal.addEventListener("abort", () => resolve(), { once: true })
+    new Promise<null>((resolve) =>
+      signal.addEventListener("abort", () => resolve(null), { once: true })
     ),
   ]);
 }
 
-/** The route is lazy; wait until its frame and any served tree are in the DOM. */
+/**
+ * The route is lazy; wait until its frame and the served tree, as the
+ * committed mode lays it (authored `.skin-tree`, reflowed `.skin-reflow`),
+ * are in the DOM.
+ */
 function waitForTree(
   frame: SkinShell["window"],
-  hasTree: boolean,
+  shell: SkinShell | undefined,
   signal: AbortSignal
 ): Promise<void> {
-  const selector = `.app-frame[data-skin-window="${frame}"]${hasTree ? " .skin-tree" : ""}`;
+  const tree =
+    shell === undefined
+      ? ""
+      : skinLayoutMode() === "reflowed" && shell.reflow
+        ? " .skin-reflow"
+        : " .skin-tree";
+  const selector = `.app-frame[data-skin-frame="${frame}"]${tree}`;
   if (document.querySelector(selector)) return Promise.resolve();
   return new Promise((resolve) => {
     const observer = new MutationObserver(() => {
@@ -332,21 +358,23 @@ class SkinImageError extends Error {
   }
 }
 
+/**
+ * Load `href` as an inactive sheet (`media="not all"`): it applies only
+ * when the commit removes that, together with the shell and layout.
+ */
 function linkSheet(href: string, signal: AbortSignal): Promise<HTMLLinkElement> {
   return new Promise((resolve, reject) => {
     const next = document.createElement("link");
     next.rel = "stylesheet";
+    next.media = "not all";
     next.href = href;
-    loading = next;
     const cancel = (): void => {
-      loading = null;
       next.remove();
     };
     signal.addEventListener("abort", cancel, { once: true });
     next.addEventListener(
       "load",
       () => {
-        loading = null;
         signal.removeEventListener("abort", cancel);
         resolve(next);
       },
