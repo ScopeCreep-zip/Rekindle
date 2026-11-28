@@ -14,6 +14,11 @@ import {
   setCommunityMembers,
   setCommunityState,
 } from "../../stores/community.store";
+import {
+  applyDeviceReEnrolEvent,
+  applyDeviceReEnrolRead,
+  deviceReEnrolMark,
+} from "../../stores/device_reenrol.store";
 import { applySuccessorEvent } from "../../stores/successor.store";
 import { transformChannel, transformMember } from "../../utils/transformers";
 import { withCommunity } from "./community_reread";
@@ -32,6 +37,7 @@ function readCommunityPermissions(community: string, rebuild: boolean): void {
   if (!row) return;
   const read = { rebuild: rebuild || permissionReads.get(row)?.rebuild === true };
   permissionReads.set(row, read);
+  const reEnrolMark = deviceReEnrolMark(community);
 
   void commands
     .getCommunityDetails()
@@ -55,6 +61,7 @@ function readCommunityPermissions(community: string, rebuild: boolean): void {
         );
         setCommunityState("communities", community, "weAreCreator", detail.weAreCreator);
         setCommunityState("communities", community, "deviceStatus", detail.deviceStatus);
+        applyDeviceReEnrolRead(community, reEnrolMark, detail.deviceReEnrol);
         if (read.rebuild) {
           setCommunityState("communities", community, {
             name: detail.name,
@@ -115,9 +122,11 @@ function governanceRowCommunity(g: GovernanceEvent): string | null {
 function applyGovernance(g: GovernanceEvent): void {
   // S7d-keys.10: the writes the unlock barrier holds, as the Host labels them.
   if ("catchUp" in g) {
-    const { community, catchingUp, pending } = g.catchUp;
+    const { community, catchingUp, pending, deviceReEnrol } = g.catchUp;
     if (communityState.communities[community])
       setCommunityState("communities", community, "catchUp", { catchingUp, pending });
+    // Sent on hold and release, with `pending` empty too.
+    applyDeviceReEnrolEvent(community, deviceReEnrol);
     return;
   }
   // FX3: the community key we hold, current or waiting on a key holder.

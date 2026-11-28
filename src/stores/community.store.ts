@@ -193,7 +193,11 @@ import type { EventLocation, GameServer, RecurrenceRule, Thread } from "../ipc/c
 
 export type { GameServer, Thread };
 
-import type { CatchUpView, KeyStatus } from "../ipc/channels/community_governance_events";
+import type {
+  CatchUpView,
+  DeviceReEnrolControl,
+  KeyStatus,
+} from "../ipc/channels/community_governance_events";
 
 /**
  * A scheduled community event (architecture §21) — the calendar entry
@@ -286,6 +290,8 @@ export interface Community {
   weAreCreator: boolean;
   /** Whether this device may write here, as the Host states it (`CommunityView::device_status`). */
   deviceStatus: DeviceStatus;
+  /** The Host's re-enrol button: its words and why it is disabled (`CommunityView::device_re_enrol`). */
+  deviceReEnrol: DeviceReEnrolControl;
   /** Our name in this community, never empty, as the Host states it (plan E3.4 S6); never our identity name. */
   myDisplayName: string;
   /** Our per-community name as set, or null (the set-name form's prefill). */
