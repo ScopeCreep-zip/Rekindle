@@ -97,17 +97,6 @@ pub(crate) async fn report(ctx: &DaemonContext, request: IpcRequest) -> IpcRespo
     };
     // Every reporting window shows the Host's words for its failure.
     let notice = cause.notice();
-    if matches!(cause, SkinApplyFailure::WindowTooSmall { .. }) {
-        ctx.publish_event(SubscriptionEvent::System(SystemEvent::SkinApplyFailed {
-            window,
-            skin,
-            cause,
-            notice: notice.clone(),
-            reverted: false,
-            notify_settings: false,
-        }));
-        return IpcResponse::ok(&notice);
-    }
     let recorded = ctx.skin.failures.record(&window, &skin, &cause, || {
         ctx.require_owner()
             .is_ok_and(|owner| trial::take_failed(ctx, &owner, &skin))

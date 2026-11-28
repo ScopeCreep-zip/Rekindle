@@ -23,12 +23,12 @@ pub async fn get_skin(
     state: State<'_, SharedState>,
 ) -> Result<Done<SkinApplied>, CommandError> {
     if id.is_none() && crate::windows::frame_of_label(window.label()).is_some() {
-        return crate::windows::presented_skin(&window)
+        return crate::windows::validated_skin(&window)
             .await
             .map(|value| Done { value, undo: None })
             .ok_or_else(|| CommandError::Failed {
                 code: 503,
-                message: "The window is waiting for its skin allocation".to_owned(),
+                message: "The window is waiting for validated skin content".to_owned(),
                 remediation: None,
             });
     }
@@ -250,10 +250,7 @@ pub async fn report_skin_apply_failed(
     skin: String,
     cause: SkinApplyFailure,
 ) -> Result<Done<String>, CommandError> {
-    if matches!(
-        cause,
-        SkinApplyFailure::WindowTooSmall { .. } | SkinApplyFailure::LoadTimeout { .. }
-    ) {
+    if matches!(cause, SkinApplyFailure::LoadTimeout { .. }) {
         return Err(CommandError::Failed {
             code: 400,
             message: "Native skin failures come from the desktop shell".to_owned(),
@@ -290,9 +287,17 @@ pub async fn start_skin_apply(
     crate::windows::skin_load::start_apply(&window, serial, &skin, &href, expired)
 }
 
-/// A completed apply cancels its watchdog. A committed sheet also joins
-/// the native allocation at the reveal gate.
+/// A completed apply cancels its watchdog and marks the document ready.
 #[tauri::command]
 pub async fn finish_skin_apply(window: WebviewWindow, attempt_id: String, href: Option<String>) {
     crate::windows::skin_load::finish_apply(&window, &attempt_id, href);
+}
+
+/// Read, measure or acknowledge the calling window's current layout.
+#[tauri::command]
+pub async fn skin_layout(
+    window: WebviewWindow,
+    request: crate::windows::LayoutRequest,
+) -> Option<crate::windows::LayoutSnapshot> {
+    crate::windows::layout(&window, request).await
 }

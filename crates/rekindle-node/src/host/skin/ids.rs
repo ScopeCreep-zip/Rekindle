@@ -82,18 +82,13 @@ pub(crate) fn target_fits(target: &rekindle_types::dto::transfer::TransferTarget
     community.len() <= 128 && channel_id.len() <= 64
 }
 
-/// Failure details are bounded as a media path, a short message, or the
-/// same positive layout dimensions already checked by the skin helper.
+/// Failure details are a bounded media path or a short message.
 fn cause_fits(cause: &rekindle_types::dto::skin_library::SkinApplyFailure) -> bool {
     use rekindle_types::dto::skin_library::SkinApplyFailure as F;
     match cause {
         F::ImageDecode { path } => !path.is_empty() && path.len() <= 4096,
         F::SheetError { detail } => detail.len() <= 1024,
         F::LoadTimeout { message } => message == F::LOAD_TIMEOUT_MESSAGE,
-        F::WindowTooSmall { width, height } => {
-            (1..=rekindle_skin::shape::MAX_WINDOW_WIDTH).contains(&u32::from(*width))
-                && (1..=rekindle_skin::shape::MAX_WINDOW_HEIGHT).contains(&u32::from(*height))
-        }
     }
 }
 

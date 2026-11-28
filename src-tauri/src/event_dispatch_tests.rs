@@ -21,42 +21,6 @@ fn sub(e: SubscriptionEvent) -> Audience {
     WebviewEvent::Subscription(e).audience()
 }
 
-#[test]
-fn the_rectangular_skin_fallback_only_resets_the_allocated_window() {
-    let event = WebviewEvent::SkinFrameBase {
-        window: "buddy-list".to_owned(),
-    };
-    let audience = event.audience();
-    assert!(audience.includes("buddy-list"));
-    assert!(!audience.includes("settings"));
-    assert!(!audience.includes("chat-3f1a9c0b7e2d4f6a"));
-    let envelope = event.envelope(None).unwrap();
-    assert_eq!(envelope.channel, "skin-event");
-    assert_eq!(
-        envelope.payload.pointer("/system/skinChanged/skin"),
-        Some(&serde_json::Value::Null)
-    );
-}
-
-#[test]
-fn the_skin_minimum_notice_only_reaches_the_constrained_window() {
-    let event =
-        WebviewEvent::Subscription(SubscriptionEvent::System(SystemEvent::SkinApplyFailed {
-            window: "buddy-list".to_owned(),
-            skin: "builtin:total-chaos".to_owned(),
-            cause: SkinApplyFailure::WindowTooSmall {
-                width: 470,
-                height: 380,
-            },
-            notice: "This skin needs a window at least 470 × 380 pixels.".to_owned(),
-            reverted: false,
-            notify_settings: false,
-        }));
-    assert!(event.audience().includes("buddy-list"));
-    assert!(!event.audience().includes("settings"));
-    assert_eq!(event.channel(), "skin-apply-event");
-}
-
 /// Our forget reaches the buddy list and every community window, not only
 /// the window that pressed Leave, nor a chat window.
 #[test]

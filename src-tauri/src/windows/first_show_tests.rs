@@ -92,7 +92,6 @@ fn late_host_skin_leaves_the_full_reveal_budget_for_the_new_window() {
         panic!("the prepared skin should release window construction");
     };
     let applied = time.get() + LOAD_LIMIT.saturating_sub(Duration::from_millis(1));
-    gate.allocate(Some("skin://current"), time.get());
     gate.commit("skin://current".to_owned(), applied);
     assert_eq!(
         gate.poll(applied),

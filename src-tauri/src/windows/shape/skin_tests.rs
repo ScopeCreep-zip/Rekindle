@@ -261,3 +261,10 @@ fn symbiosis_info_view_tab_protrudes_and_the_column_around_it_is_click_through()
         "the frame's right edge beside the tab"
     );
 }
+
+#[test]
+fn a_decodable_mask_with_a_different_extent_refuses_the_content_pair() {
+    let mut served = frames(vec![0b0110_0000]);
+    served.windows[0].masks[0].width = 5;
+    assert!(decode(served).is_err());
+}

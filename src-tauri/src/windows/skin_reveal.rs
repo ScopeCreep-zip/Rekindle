@@ -1,5 +1,4 @@
-//! A reveal needs the same stylesheet in the native allocation and in the
-//! committed document. The deadline includes the time spent waiting for either.
+//! Bound the wait for the first document to commit its skin.
 
 use std::time::{Duration, Instant};
 
@@ -21,7 +20,6 @@ pub(super) enum SkinRevealEffect {
 
 #[derive(Default)]
 pub(super) struct SkinRevealGate {
-    native: Option<(String, Instant)>,
     committed: Option<(String, Instant)>,
     pending: Option<(Instant, Show)>,
     failed: bool,
@@ -50,18 +48,9 @@ impl SkinRevealGate {
     }
 
     fn ready_before(&self, deadline: Instant) -> bool {
-        self.native
+        self.committed
             .as_ref()
-            .zip(self.committed.as_ref())
-            .is_some_and(|((native, allocated), (committed, rendered))| {
-                native == committed && *allocated < deadline && *rendered < deadline
-            })
-    }
-
-    pub(super) fn allocate(&mut self, href: Option<&str>, now: Instant) {
-        if self.native.as_ref().map(|(href, _)| href.as_str()) != href {
-            self.native = href.map(|href| (href.to_owned(), now));
-        }
+            .is_some_and(|(_, rendered)| *rendered < deadline)
     }
 
     pub(super) fn commit(&mut self, href: String, now: Instant) {

@@ -47,8 +47,11 @@ use subscription_channel::subscription_channel;
 pub enum WebviewEvent {
     /// The shared vocabulary every frontend observes.
     Subscription(SubscriptionEvent),
-    /// Present the rectangular base in a framed desktop window.
-    SkinFrameBase { window: String },
+    /// The current layout revision for one framed desktop window.
+    SkinLayoutChanged {
+        window: String,
+        layout: crate::windows::LayoutSnapshot,
+    },
     /// The app lifecycle state machine moved.
     Lifecycle {
         state: rekindle_lifecycle::LifecycleState,
@@ -79,7 +82,7 @@ impl WebviewEvent {
     pub fn channel(&self) -> &'static str {
         match self {
             Self::Subscription(e) => subscription_channel(e),
-            Self::SkinFrameBase { .. } => "skin-event",
+            Self::SkinLayoutChanged { .. } => "skin-layout-event",
             Self::Lifecycle { .. } => "lifecycle-event",
             Self::PairingLinkRefused => "pairing-link-refused",
             Self::SettingsSwitchTab(_) => "settings-switch-tab",
@@ -91,9 +94,7 @@ impl WebviewEvent {
     fn payload(&self) -> Result<serde_json::Value, serde_json::Error> {
         match self {
             Self::Subscription(e) => serde_json::to_value(e),
-            Self::SkinFrameBase { .. } => Ok(serde_json::json!({
-                "system": { "skinChanged": { "skin": null } },
-            })),
+            Self::SkinLayoutChanged { layout, .. } => serde_json::to_value(layout),
             Self::Lifecycle { state, at_ms } => serde_json::to_value(LifecyclePayload {
                 state: *state,
                 at_ms: *at_ms,
@@ -117,7 +118,7 @@ impl WebviewEvent {
             // community's events go to every one of them (each filters by
             // its selection) and to the buddy list's community list.
             Self::Community(_) => communities(),
-            Self::SkinFrameBase { window } | Self::CommunityFocusChannel { window, .. } => {
+            Self::SkinLayoutChanged { window, .. } | Self::CommunityFocusChannel { window, .. } => {
                 Audience::labels([window.clone()])
             }
         }
@@ -156,9 +157,8 @@ fn buddy_list() -> Audience {
 
 fn subscription_audience(event: &SubscriptionEvent) -> Audience {
     match event {
-        // Framed windows receive this same event from their native
-        // allocation controller after applying the matching geometry.
-        // Replaying an old Host cursor must not bypass that controller.
+        // Framed windows receive the event when the frames and sheet
+        // have been paired. Journal replay cannot bypass that check.
         SubscriptionEvent::System(SystemEvent::SkinChanged { .. }) => {
             Audience::kinds(&[
                 WindowKind::Login,

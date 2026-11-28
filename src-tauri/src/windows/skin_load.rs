@@ -246,24 +246,6 @@ pub(super) fn page_started(window: &WebviewWindow) {
     }
 }
 
-/// The load from the last successfully configured native allocation.
-pub(super) fn allocated(window: &WebviewWindow, href: Option<&str>) {
-    let live = registry(window.app_handle())
-        .0
-        .lock()
-        .get(window.label())
-        .cloned();
-    if let Some(load) = live {
-        let mut state = load.state.lock();
-        state.gate.allocate(href, Instant::now());
-        let pending = state.gate.pending();
-        drop(state);
-        if pending {
-            enqueue(window, &load);
-        }
-    }
-}
-
 pub(super) fn request(window: &WebviewWindow, show: Show) {
     let load = load(window);
     if let Some(end) = load.state.lock().gate.request(Instant::now(), show) {
@@ -306,15 +288,12 @@ fn enqueue(window: &WebviewWindow, load: &Arc<Load>) {
 fn update(window: &WebviewWindow, load: &Load) {
     let mut state = load.state.lock();
     let needs_staging = state.gate.pending() && !state.staged && hidden(window);
-    #[cfg(target_os = "linux")]
-    if needs_staging {
-        state.gate.allocate(None, Instant::now());
-    }
     let effect = state.gate.poll(Instant::now());
     if effect == SkinRevealEffect::Wait {
         if needs_staging {
             state.staged = true;
             drop(state);
+            #[cfg(target_os = "linux")]
             prepare_allocation(window);
         }
         return;
@@ -435,11 +414,6 @@ fn prepare_allocation(window: &WebviewWindow) {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
-fn prepare_allocation(window: &WebviewWindow) {
-    super::shape::revealed(window);
-}
-
 fn expose(window: &WebviewWindow, show: Show, staged: bool) {
     #[cfg(target_os = "linux")]
     if staged {
@@ -504,8 +478,7 @@ pub(crate) async fn wait_open(
     Ok(matches!(*status, Opening::Failed).then_some(SkinApplyFailure::LOAD_TIMEOUT_MESSAGE))
 }
 
-/// Accept a live Host switch for a window, even before a framed window's
-/// native allocation can release the matching event to its document.
+/// Start the watchdog when validated content is delivered.
 pub(crate) fn delivered(window: &WebviewWindow, skin: &SkinApplied) {
     let Some(load) = registry(window.app_handle())
         .0
@@ -522,13 +495,6 @@ pub(crate) fn delivered(window: &WebviewWindow, skin: &SkinApplied) {
         let (end, stop) = state.deliver(skin.id.clone(), skin.tokens_href.clone(), Instant::now());
         watch_apply(window, &load, end, stop);
     }
-}
-
-/// The settled native allocation reported WindowTooSmall for this skin.
-pub(super) fn refused(window: &WebviewWindow, skin: &SkinApplied) {
-    let load = load(window);
-    let mut state = load.state.lock();
-    state.apply.take_if(|apply| apply.href == skin.tokens_href);
 }
 
 /// Claim the delivered switch. A document's initial snapshot also needs a

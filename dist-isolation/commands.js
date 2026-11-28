@@ -317,6 +317,7 @@ const REKINDLE_ISOLATION_COMMANDS = Object.freeze([
   "set_welcome_screen",
   "show_buddy_list",
   "skin_draft_start",
+  "skin_layout",
   "start_dm_call",
   "start_group_call",
   "start_native_video",

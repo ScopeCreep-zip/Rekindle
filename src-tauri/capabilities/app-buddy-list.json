@@ -6,6 +6,7 @@
     "buddy-list"
   ],
   "permissions": [
+    "allow-skin-layout",
     "allow-wait-skin-open",
     "allow-get-own-presence",
     "core:window:allow-start-resize-dragging",

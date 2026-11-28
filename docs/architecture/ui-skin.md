@@ -71,10 +71,13 @@ drag region). The Host's served stylesheet appends `@layer shape`
   ground, beneath every in-flow child, so decorations never cover the
   UI or a security surface.
 
-The drawn outline equals `shape::silhouette` at every size (the same
-placement arithmetic; a unit test checks every built-in), the region the
-platform shaper cuts (S3). A window or skin without a layout matches no
-rule and keeps the plain box.
+At authored sizes the drawn outline equals `shape::silhouette` using the
+same placement arithmetic. Native input also includes the authored hit
+targets. [ADR 0024](../decisions/0024-size-dynamic-skin-presentation.md)
+defines the size boundary and acknowledgement for authored input. Below
+that boundary, or above the authored geometry budget, the selected pack
+uses a rectangular layout with controls in semantic flow. A pack without
+a frame for the window kind uses the rectangular shell.
 
 ## Window catalogue
 

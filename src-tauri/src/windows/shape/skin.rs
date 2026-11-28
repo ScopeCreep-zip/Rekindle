@@ -91,6 +91,8 @@ pub fn decode(frames: SkinFrames) -> Result<SkinFrameMap, String> {
                 .map(|m| Mask::from_parts(m.width, m.height, m.bits, m.faint))
                 .collect::<Option<Vec<_>>>()
                 .ok_or_else(|| format!("malformed mask in {:?}", w.window))?;
+            rekindle_skin::shape::check_masks(&w.layout, &masks)
+                .map_err(|error| format!("mask and layout differ in {:?}: {error:?}", w.window))?;
             Ok((w.window, (w.layout, masks)))
         })
         .collect()
@@ -102,11 +104,44 @@ pub fn decode(frames: SkinFrames) -> Result<SkinFrameMap, String> {
 ///
 /// # Errors
 /// A zero or unrepresentable size, or a layout the shaper refuses.
-pub fn compute(
+#[cfg(test)]
+pub(super) fn compute(
     frames: &SkinFrameMap,
     frame: Option<SkinWindow>,
     size: PhysicalSize<u32>,
     scale: f64,
+) -> Result<Silhouette, String> {
+    compute_region(frames, frame, size, scale, false)
+}
+
+pub(super) fn authored_region(
+    frames: &SkinFrameMap,
+    frame: SkinWindow,
+    allocation: super::Allocation,
+) -> Option<Silhouette> {
+    let (layout, _) = frames.get(&frame)?;
+    if !rekindle_skin::shape::authored_extent(layout, allocation.css.0, allocation.css.1) {
+        return None;
+    }
+    let region = compute_region(
+        frames,
+        Some(frame),
+        allocation.physical,
+        allocation.scale,
+        true,
+    )
+    .ok()?;
+    #[cfg(target_os = "linux")]
+    super::logical::LogicalShape::project_allocation(&region, allocation)?;
+    Some(region)
+}
+
+fn compute_region(
+    frames: &SkinFrameMap,
+    frame: Option<SkinWindow>,
+    size: PhysicalSize<u32>,
+    scale: f64,
+    input: bool,
 ) -> Result<Silhouette, String> {
     let Some((layout, masks)) = frame.and_then(|f| frames.get(&f)) else {
         return Silhouette::full(size.width, size.height);
@@ -134,7 +169,10 @@ pub fn compute(
     };
     let right = device_edge(w, size.width);
     let bottom = device_edge(h, size.height);
-    let rects = silhouette(layout, masks, w, h, per_mille).map_err(|e| format!("{e:?}"))?;
+    let mut rects = silhouette(layout, masks, w, h, per_mille).map_err(|e| format!("{e:?}"))?;
+    if input {
+        rects.extend(rekindle_skin::shape::input_targets(layout, w, h, per_mille));
+    }
     let rects: Vec<ShapeRect> = rects
         .into_iter()
         .map(|r| -> Result<ShapeRect, String> {
@@ -178,18 +216,6 @@ pub fn refresh(app: &AppHandle, announced: Option<SkinApplied>) {
         return;
     };
     let generation = super::begin_fetch(app);
-    if let Some(skin) = &announced {
-        for window in app.webview_windows().values() {
-            if super::super::skin_load::framed(window) {
-                tracing::debug!(
-                    label = window.label(),
-                    generation,
-                    "SkinChanged handed to native presentation"
-                );
-                super::super::skin_load::delivered(window, skin);
-            }
-        }
-    }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         if let Err(error) = stage(&app, &state, generation, announced).await {
@@ -228,7 +254,7 @@ async fn stage(
     if frames.id != skin.id || frames.tokens_href != skin.tokens_href {
         return Err("Host skin frames were superseded during fetch".to_owned());
     }
-    super::set_frames(app, generation, decode(frames)?, skin)
+    super::set_frames(app, generation, decode(frames)?, skin).await
 }
 
 #[cfg(test)]

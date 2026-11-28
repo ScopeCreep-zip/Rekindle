@@ -75,8 +75,6 @@ pub enum SkinApplyFailure {
     ImageDecode { path: String },
     /// The stylesheet did not load; `detail` is what the window saw.
     SheetError { detail: String },
-    /// The native canvas cannot fit the skin's minimum logical dimensions.
-    WindowTooSmall { width: u16, height: u16 },
     /// The native clock expired before the window could present this skin.
     LoadTimeout { message: String },
 }
@@ -105,9 +103,6 @@ impl SkinApplyFailure {
         match self {
             Self::ImageDecode { .. } | Self::SheetError { .. } => {
                 Self::LOAD_FAILED_MESSAGE.to_owned()
-            }
-            Self::WindowTooSmall { width, height } => {
-                format!("This skin needs a window at least {width} × {height} pixels.")
             }
             Self::LoadTimeout { message } => message.clone(),
         }
