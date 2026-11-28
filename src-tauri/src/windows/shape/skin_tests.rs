@@ -268,3 +268,56 @@ fn a_decodable_mask_with_a_different_extent_refuses_the_content_pair() {
     served.windows[0].masks[0].width = 5;
     assert!(decode(served).is_err());
 }
+
+#[test]
+fn transparent_pixels_in_a_served_hit_target_take_input_and_other_holes_stay_open() {
+    use rekindle_types::dto::skin_tree::{
+        Anchor, NodeRole, NodeSpan, NodeTarget, SkinNode, SkinTree, TargetRule, WindowButtonKind,
+    };
+
+    let mut served = frames(vec![0b0110_0000]);
+    let span = |offset| NodeSpan::Fixed {
+        at: Anchor::Start(offset),
+        size: 1,
+    };
+    served.windows[0].layout.tree = Some(SkinTree {
+        outsets: NO_INSETS,
+        root: vec![SkinNode {
+            id: "close".into(),
+            role: NodeRole::WindowButton(WindowButtonKind::Close),
+            x: span(1),
+            y: span(0),
+            z: 0,
+            art: None,
+            text: None,
+            label: None,
+            inset: None,
+            target: Some(NodeTarget {
+                area: [-1, 0, 2, 1],
+                art: [1, 0, 1, 1],
+                rule: TargetRule::Size,
+            }),
+            fit: None,
+            shows_with: None,
+            control_group: None,
+            disabled_by: None,
+            triggers: Vec::new(),
+            children: Vec::new(),
+        }],
+    });
+    let frames = decode(served).unwrap();
+    let physical = PhysicalSize::new(8, 8);
+    let allocation = super::super::Allocation {
+        css: (4, 4),
+        physical,
+        origin: (0, 0),
+        root: (4, 4),
+        scale: 2.0,
+        state: 0,
+    };
+    let authored = super::authored_region(&frames, SkinWindow::Main, allocation).unwrap();
+    let paint = compute(&frames, Some(SkinWindow::Main), physical, 2.0).unwrap();
+    assert!(!paint.contains(0.5, 0.5));
+    assert!(authored.contains(0.5, 0.5));
+    assert!(!authored.contains(7.5, 0.5));
+}

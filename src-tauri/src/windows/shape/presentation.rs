@@ -194,11 +194,10 @@ impl Presentation {
             .is_some_and(|snapshot| snapshot.key == *key)
     }
 
-    pub fn acknowledged(
-        &self,
-        key: &LayoutKey,
-        viewport: Viewport,
-    ) -> Option<(&Silhouette, Allocation)> {
+    pub fn acknowledged(&self, request: &LayoutRequest) -> Option<(&Silhouette, Allocation)> {
+        let LayoutRequest::Acknowledge { key, viewport } = request else {
+            return None;
+        };
         let allocation = self.allocation?;
         if self.current(key) && viewport.matches(allocation) {
             return Some((self.region.as_ref()?, allocation));

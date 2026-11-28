@@ -30,7 +30,7 @@ WebviewWindowBuilder::new(app, label, url)
     .decorations(false)
     .transparent(true)
     .resizable(true)
-    .shadow(true)
+    .shadow(false)
     .build()
 ```
 

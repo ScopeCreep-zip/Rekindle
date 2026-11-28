@@ -231,19 +231,15 @@ pub(crate) async fn layout(
     on_main(window, &shaped, move |window, shaped| {
         let mut state = shaped.presentation.lock();
         update(window, shaped, &mut state, sample(window));
-        let acknowledge = matches!(request, LayoutRequest::Acknowledge { .. });
-        match request {
+        let changed = match &request {
             LayoutRequest::Observe { key, viewport }
-            | LayoutRequest::Acknowledge { key, viewport } => {
-                if state.observe(&key, viewport) {
-                    reconcile(window, shaped, &mut state, &shaped.validated.borrow());
-                } else if acknowledge {
-                    if let Some(input) = state.acknowledged(&key, viewport) {
-                        region(window, shaped, Some(input));
-                    }
-                }
-            }
-            LayoutRequest::Query => {}
+            | LayoutRequest::Acknowledge { key, viewport } => state.observe(key, *viewport),
+            LayoutRequest::Query => false,
+        };
+        if changed {
+            reconcile(window, shaped, &mut state, &shaped.validated.borrow());
+        } else if let Some(input) = state.acknowledged(&request) {
+            region(window, shaped, Some(input));
         }
         let _ = reply.send(state.snapshot().cloned());
     });
