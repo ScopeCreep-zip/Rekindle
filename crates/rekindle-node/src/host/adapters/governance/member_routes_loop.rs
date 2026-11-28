@@ -16,7 +16,7 @@ use rekindle_codec::community::envelope::{CommunityEnvelope, ControlPayload};
 use rekindle_codec::member_record::head_advanced::HeadAdvanced;
 use rekindle_codec::member_record::{routes::decode_member_routes, BeatState, RecordScope};
 use rekindle_crypto::keypair_text::{parse_keypair_text, public_key_text};
-use rekindle_governance::device_judge::{judge_key, KeyJudgement};
+use rekindle_governance::device_judge::{judge_key, KeyJudgement, KeyRefusal};
 use rekindle_governance_runtime::member_card::SubkeyWriteError;
 use rekindle_governance_runtime::member_card::{write_own_beat, OwnBeat, OwnRecord};
 use rekindle_governance_runtime::member_routes::write_routes;
@@ -60,7 +60,7 @@ pub(super) async fn run(host: HostGovernance, stop: CancellationToken) {
                 if stop.is_cancelled() {
                     return;
                 }
-                let Ok(keys) = host.own_record_keys(&community) else {
+                let Ok(keys) = host.own_route_keys(&community) else {
                     continue;
                 };
                 if !host.route_needs_write(&community, &keys.record, &blob) {
@@ -167,6 +167,9 @@ impl HostGovernance {
         blob: &[u8],
     ) -> Result<bool, String> {
         let port = self.record_port().map_err(|e| e.to_string())?;
+        if !self.is_route_record(community_id, &keys.record) {
+            return Ok(false);
+        }
         let result = write_routes(
             &*port,
             &keys.own(community_id),
@@ -174,8 +177,8 @@ impl HostGovernance {
             self.ctx.clock.now_ms(),
         )
         .await;
-        if !self.is_publication_record(community_id, &keys.record) {
-            self.stop_member_record_republishes(&keys.record);
+        if !self.is_route_record(community_id, &keys.record) {
+            port.cancel_republish(&keys.record, &[ROUTES]);
             return Ok(false);
         }
         let rival = match result {
@@ -208,7 +211,7 @@ impl HostGovernance {
             RoutePin::Joined(&keys.owner),
         )
         .await;
-        let still_eligible = self.is_publication_record(community_id, record);
+        let still_eligible = self.is_route_record(community_id, record);
         if still_eligible
             && refreshed.as_ref().is_ok_and(|read| {
                 read.as_ref()
@@ -395,10 +398,37 @@ impl HostGovernance {
             .is_ok_and(|keys| keys.record == record)
     }
 
-    /// The one gate for ordinary member-record publication. Fresh record
-    /// initialization and the retirement pointer have their own writers.
+    /// Cancel an invalidated route independently of the ordinary write gate.
+    pub(super) fn update_route_publication(&self, community: &str, previous: Option<&str>) {
+        let current = self.own_route_keys(community).ok().map(|keys| keys.record);
+        if current.as_deref() == previous {
+            return;
+        }
+        if let Some(record) = previous {
+            if let Ok(port) = self.record_port() {
+                port.cancel_republish(record, &[ROUTES]);
+            }
+        }
+        self.ctx.communities.member_routes_changed.notify_one();
+    }
+
+    fn is_route_record(&self, community: &str, record: &str) -> bool {
+        self.own_route_keys(community)
+            .is_ok_and(|keys| keys.record == record)
+    }
+
+    pub(super) fn own_route_keys(&self, community: &str) -> Result<OwnRecordKeys, String> {
+        self.publication_keys(community, true)
+    }
+
+    /// Ordinary member-record publication still requires a passed barrier.
     pub(super) fn own_record_keys(&self, community: &str) -> Result<OwnRecordKeys, String> {
-        if self.ctx.communities.unlock_barriers().of(community).phase() != BarrierPhase::Passed {
+        self.publication_keys(community, false)
+    }
+
+    fn publication_keys(&self, community: &str, route: bool) -> Result<OwnRecordKeys, String> {
+        let barrier = self.ctx.communities.unlock_barriers().of(community);
+        if !route && barrier.phase() != BarrierPhase::Passed {
             return Err("device publication is waiting for catch-up".into());
         }
         if self
@@ -444,11 +474,18 @@ impl HostGovernance {
             parse_keypair_text(&writer).map_err(|error| error.to_string())?;
         owner_secret.zeroize();
         let owner = public_key_text(&public);
-        if endorsed.device_record != record
-            || endorsed.device_record_owner != owner
-            || judge_key(devices, &author, community, &membership, &device, u64::MAX)
-                != KeyJudgement::Effective
-        {
+        let judgement = judge_key(devices, &author, community, &membership, &device, u64::MAX);
+        let checked_route = route && barrier.may_advertise_route(&device, &record);
+        let eligible = match judgement {
+            KeyJudgement::Effective => barrier.phase() == BarrierPhase::Passed || checked_route,
+            // A replacement awaiting rule 7 readmission can serve the
+            // pseudonym-authenticated frontier from its own separate record.
+            KeyJudgement::Refused(KeyRefusal::NeedsReadmit) => {
+                checked_route && record != membership
+            }
+            _ => false,
+        };
+        if endorsed.device_record != record || endorsed.device_record_owner != owner || !eligible {
             return Err("our device does not own an effective publication binding".into());
         }
         Ok(OwnRecordKeys {

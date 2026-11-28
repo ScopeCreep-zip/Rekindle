@@ -89,11 +89,16 @@ impl HostGovernance {
             .own_record_keys(community_id)
             .ok()
             .map(|keys| keys.record);
+        let previous_route = self
+            .own_route_keys(community_id)
+            .ok()
+            .map(|keys| keys.record);
         let (projected, held) =
             self.ctx
                 .communities
                 .project_governance(community_id, state, now_secs);
         self.update_publication_binding(community_id, previous_device_record.as_deref());
+        self.update_route_publication(community_id, previous_route.as_deref());
         if devices_changed {
             crate::host::adapters::presence::view::retain_effective_beats(&self.ctx, community_id);
         }

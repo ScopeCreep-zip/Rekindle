@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use rekindle_codec::member_record::{routes::decode_member_routes, RecordScope};
 use rekindle_crypto::group::pseudonym::derive_community_pseudonym;
-use rekindle_governance_runtime::member_card::member_device_records;
+use rekindle_governance_runtime::member_card::{frontier_device_records, member_device_records};
 use rekindle_governance_runtime::member_routes::{read_member_route_at, RoutePin};
 use rekindle_governance_runtime::GovernanceRuntimeDeps as _;
 use rekindle_presence::community::RouteVersion;
@@ -24,6 +24,8 @@ use super::{member_calls::FailedRoute, HostGovernance};
 pub(super) struct RouteRecord {
     pub record: String,
     pub owner: String,
+    /// Revalidate using the frontier caller’s binding rules.
+    pub frontier: bool,
 }
 
 pub(super) fn trace_route(
@@ -44,15 +46,30 @@ pub(super) fn trace_route(
 
 impl HostGovernance {
     pub(super) fn route_records(&self, community: &str, author: &PseudonymKey) -> Vec<RouteRecord> {
+        self.call_route_records(community, author, false)
+    }
+
+    pub(super) fn call_route_records(
+        &self,
+        community: &str,
+        author: &PseudonymKey,
+        frontier: bool,
+    ) -> Vec<RouteRecord> {
         let map = self.ctx.communities.map().read();
         let Some(state) = map.get(community).and_then(|c| c.governance_state.as_ref()) else {
             return Vec::new();
         };
-        member_device_records(state, community, author)
+        let records = if frontier {
+            frontier_device_records(state, community, author)
+        } else {
+            member_device_records(state, community, author)
+        };
+        records
             .into_iter()
             .map(|at| RouteRecord {
                 record: at.record.to_owned(),
                 owner: at.owner.to_owned(),
+                frontier,
             })
             .collect()
     }
@@ -62,9 +79,18 @@ impl HostGovernance {
         community: &str,
         record: &str,
     ) -> Option<(PseudonymKey, RouteRecord)> {
+        self.resolve_binding(community, record, false)
+    }
+
+    pub(super) fn resolve_binding(
+        &self,
+        community: &str,
+        record: &str,
+        frontier: bool,
+    ) -> Option<(PseudonymKey, RouteRecord)> {
         let author = self.author_of_record(community, record)?;
         let binding = self
-            .route_records(community, &author)
+            .call_route_records(community, &author, frontier)
             .into_iter()
             .find(|at| at.record == record)?;
         Some((author, binding))
@@ -133,7 +159,7 @@ impl HostGovernance {
         record: &str,
         lease: LeaseId,
     ) -> Option<u64> {
-        let (author, binding) = self.binding_of_record(community, record)?;
+        let (author, binding) = self.resolve_binding(community, record, true)?;
         if self.record_port().ok()?.owner_of(lease).ok()? != binding.owner {
             return None;
         }
@@ -143,7 +169,7 @@ impl HostGovernance {
             member_record: record,
         };
         let routes = decode_member_routes(&bytes, at, &author.0).ok()?;
-        if self.binding_of_record(community, record)?.1 != binding {
+        if self.resolve_binding(community, record, true)?.1 != binding {
             return None;
         }
         let version = RouteVersion {
@@ -153,6 +179,9 @@ impl HostGovernance {
         let seen = self.observe_route(community, record, &version, None, "watch");
         if seen == Some(DeadRouteVerdict::Probe) {
             self.spawn_member_route_probe(community, record, version);
+        }
+        if seen.is_some() {
+            self.ctx.communities.unlock_barriers().poke(community);
         }
         seen.map(|_| seq)
     }
@@ -201,7 +230,7 @@ impl HostGovernance {
                 return None;
             }
         };
-        if self.binding_of_record(community, record)?.1 != *binding {
+        if self.resolve_binding(community, record, binding.frontier)?.1 != *binding {
             trace_route(control, record, Some(&version), "binding_changed");
             return None;
         }

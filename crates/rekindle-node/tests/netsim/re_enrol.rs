@@ -528,3 +528,6 @@ async fn re_enrol_recovers_a_carrier_after_cutover_before_the_outbox() {
         successor
     );
 }
+
+#[path = "re_enrol_restart.rs"]
+mod restart;

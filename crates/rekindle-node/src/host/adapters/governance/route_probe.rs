@@ -16,7 +16,7 @@ impl HostGovernance {
         record: &str,
         version: &RouteVersion,
     ) -> bool {
-        let current = self.binding_of_record(community, record).is_some()
+        let current = self.resolve_binding(community, record, true).is_some()
             && self
                 .ctx
                 .communities
@@ -36,7 +36,7 @@ impl HostGovernance {
         record: &str,
         version: &RouteVersion,
     ) -> bool {
-        if self.binding_of_record(community, record).is_none()
+        if self.resolve_binding(community, record, true).is_none()
             || !self
                 .ctx
                 .communities
