@@ -119,6 +119,8 @@ pub struct UnlockBarrier {
     /// Wakes a round with no answer early: a ring change or a
     /// `HeadAdvanced` (S7d-keys.8).
     retry: tokio::sync::Notify,
+    /// The device and record whose DHT head was checked for M/6 publication.
+    checked_route: Mutex<Option<([u8; 32], String)>>,
     /// Whether this unlock's round loop was started (one per community).
     rounds: std::sync::atomic::AtomicBool,
     /// Bumped on every release from the held list ([`Self::written`]).
@@ -139,6 +141,7 @@ impl Default for UnlockBarrier {
             next_id: AtomicU64::new(0),
             serving: watch::Sender::new(0),
             retry: tokio::sync::Notify::new(),
+            checked_route: Mutex::default(),
             rounds: std::sync::atomic::AtomicBool::new(false),
             released: watch::Sender::new(0),
             withdrawn_invites: Mutex::new(BTreeSet::new()),
@@ -211,6 +214,26 @@ impl UnlockBarrier {
     /// Claim this unlock's round loop: true once per barrier.
     pub fn claim_rounds(&self) -> bool {
         !self.rounds.swap(true, Ordering::AcqRel)
+    }
+
+    /// Record which device may advertise its route after the DHT head check.
+    /// Returns true when the publisher needs to re-evaluate the binding.
+    pub fn check_route_binding(&self, binding: Option<([u8; 32], String)>) -> bool {
+        let mut checked = self.checked_route.lock();
+        let changed = *checked != binding;
+        *checked = binding;
+        changed
+    }
+
+    /// Whether the own-head check cleared this device for catch-up routing.
+    #[must_use]
+    pub fn may_advertise_route(&self, device: &[u8; 32], record: &str) -> bool {
+        !matches!(self.phase(), BarrierPhase::Restored(_))
+            && self
+                .checked_route
+                .lock()
+                .as_ref()
+                .is_some_and(|(key, bound)| key == device && bound == record)
     }
 
     /// Retry a round with no answer now (a ring change, a `HeadAdvanced`).

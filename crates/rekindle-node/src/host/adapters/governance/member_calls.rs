@@ -62,12 +62,33 @@ impl HostGovernance {
         member: &PseudonymKey,
         payload: Vec<u8>,
     ) -> Result<Vec<u8>, MemberCallError> {
+        self.call_bound_member(community, member, payload, false)
+            .await
+    }
+
+    pub(super) async fn call_frontier_route(
+        &self,
+        community: &str,
+        member: &PseudonymKey,
+        payload: Vec<u8>,
+    ) -> Result<Vec<u8>, MemberCallError> {
+        self.call_bound_member(community, member, payload, true)
+            .await
+    }
+
+    async fn call_bound_member(
+        &self,
+        community: &str,
+        member: &PseudonymKey,
+        payload: Vec<u8>,
+        frontier: bool,
+    ) -> Result<Vec<u8>, MemberCallError> {
         if !self.is_key_reader(community, member) {
             return Err(MemberCallError::NoRoute);
         }
         let control = control_type(&payload);
         let mut failure = MemberCallError::NoRoute;
-        for binding in self.route_records(community, member) {
+        for binding in self.call_route_records(community, member, frontier) {
             match self
                 .call_record(community, member, &binding, &payload, control)
                 .await
@@ -103,7 +124,7 @@ impl HostGovernance {
                 .ok_or(MemberCallError::NoRoute)?,
         };
         if self
-            .binding_of_record(community, record)
+            .resolve_binding(community, record, binding.frontier)
             .map(|(_, current)| current)
             .as_ref()
             != Some(binding)
@@ -127,7 +148,7 @@ impl HostGovernance {
             .await
             .ok_or(MemberCallError::Unreachable)?;
         if self
-            .binding_of_record(community, record)
+            .resolve_binding(community, record, binding.frontier)
             .map(|(_, current)| current)
             .as_ref()
             != Some(binding)
@@ -188,7 +209,12 @@ impl HostGovernance {
             false,
         )
         .await;
-        if !self.route_records(community, member).contains(binding) {
+        if self
+            .resolve_binding(community, record, binding.frontier)
+            .as_ref()
+            .map(|(_, current)| current)
+            != Some(binding)
+        {
             return None;
         }
         let mut map = self.ctx.communities.map().write();

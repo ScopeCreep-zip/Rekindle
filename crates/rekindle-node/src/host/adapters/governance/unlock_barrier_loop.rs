@@ -40,6 +40,12 @@ struct RoundCounts {
     answers: usize,
 }
 
+#[derive(Default)]
+struct OwnDhtHead {
+    seq: Option<u64>,
+    record: Option<String>,
+}
+
 /// `value`, with a debug line naming the round's `exit` when it is `None`
 /// (a round with no verdict, or a ring peer that gave no answer).
 fn noted<T>(value: Option<T>, community: &str, exit: &'static str) -> Option<T> {
@@ -82,7 +88,10 @@ impl HostGovernance {
         let mut shown = None;
         loop {
             let mut counts = RoundCounts::default();
-            barrier.complete(self.barrier_round(community, &mut counts).await);
+            let verdict = self.barrier_round(community, &mut counts).await;
+            let previous_route = self.own_route_keys(community).ok().map(|keys| keys.record);
+            barrier.complete(verdict);
+            self.update_route_publication(community, previous_route.as_deref());
             let phase = barrier.phase();
             if shown != Some(phase) {
                 shown = Some(phase);
@@ -154,7 +163,18 @@ impl HostGovernance {
                 community,
                 "dht head",
             )?;
-            (local_head, dht_head)
+            // A copy whose DHT log is ahead must leave the shared route
+            // alone even while it still needs the ring's restore verdict.
+            let barrier = self.ctx.communities.unlock_barriers().of(community);
+            let previous_route = self.own_route_keys(community).ok().map(|keys| keys.record);
+            let route_binding = dht_head
+                .record
+                .filter(|_| dht_head.seq <= local_head)
+                .map(|record| (*device, record));
+            if barrier.check_route_binding(route_binding) {
+                self.update_route_publication(community, previous_route.as_deref());
+            }
+            (local_head, dht_head.seq)
         } else {
             // A device awaiting its first enrolment has no old log.
             (None, None)
@@ -182,20 +202,20 @@ impl HostGovernance {
     }
 
     /// The highest seq of `d` on our op record's log from `local_head` on;
-    /// `None` when the read failed, `Some(None)` with no op of `d` there.
+    /// The checked record is absent for a device without an endorsement.
     async fn own_dht_head(
         &self,
         community: &str,
         state: &rekindle_governance::state::GovernanceState,
         d: &[u8; 32],
         local_head: Option<u64>,
-    ) -> Option<Option<u64>> {
+    ) -> Option<OwnDhtHead> {
         let record = match device_signer::own_op_record(self, community, state) {
             Ok(record) => record,
             Err(
                 GovernanceRuntimeError::DeviceUnendorsed(_)
                 | GovernanceRuntimeError::DeviceOpKeyMissing(_),
-            ) => return Some(None),
+            ) => return Some(OwnDhtHead::default()),
             Err(_) => return None,
         };
         let port = GovernanceRuntimeDeps::record_port(self).ok()?;
@@ -216,13 +236,17 @@ impl HostGovernance {
                 rekindle_governance_runtime::rebuild_governance(self, community).await;
             }
         }
-        Some(
-            (read.entries.iter())
-                .filter_map(|e| rekindle_codec::governance_op::decode_op(&e.ciphertext).ok())
-                .filter(|op| op.op.device_key == *d)
-                .map(|op| op.op.seq)
-                .max(),
-        )
+        let seq = read
+            .entries
+            .iter()
+            .filter_map(|e| rekindle_codec::governance_op::decode_op(&e.ciphertext).ok())
+            .filter(|op| op.op.device_key == *d)
+            .map(|op| op.op.seq)
+            .max();
+        Some(OwnDhtHead {
+            seq,
+            record: Some(record),
+        })
     }
 
     /// One ring peer's answer: the highest seq of `d` reachable from its
@@ -242,7 +266,7 @@ impl HostGovernance {
         )?;
         let answer = noted(
             frontier_exchange::request_frontier(self, community, signer, |payload| async {
-                self.call_member_route(community, &peer, payload)
+                self.call_frontier_route(community, &peer, payload)
                     .await
                     .map_err(|error| GovernanceRuntimeError::Adapter(error.to_string()))
             })

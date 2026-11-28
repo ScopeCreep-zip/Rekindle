@@ -23,7 +23,7 @@ use rekindle_codec::member_record::{
     beat::decode_presence_beat, beat_number_at, card::decode_member_card, BeatState, MemberCard,
     PresenceBeat, RecordScope, SealedExtras, SignedMemberCard,
 };
-use rekindle_governance::device_judge::{judge_key, KeyJudgement};
+use rekindle_governance::device_judge::{judge_key, KeyJudgement, KeyRefusal};
 use rekindle_governance::state::GovernanceState;
 use rekindle_records::port::{OpenIntent, RecordPort, RecordValue, SetOutcome};
 use rekindle_secrets::ed25519_dalek::SigningKey;
@@ -326,6 +326,27 @@ pub fn member_device_records<'a>(
     community_id: &'a str,
     pseudonym: &'a PseudonymKey,
 ) -> Vec<MemberRecordRef<'a>> {
+    device_records(state, community_id, pseudonym, false)
+}
+
+/// Device records eligible for the admitted member's frontier service.
+/// A replacement awaiting readmission has a signed binding for its own
+/// record and can serve the member's verified DAG without signing ops.
+#[must_use]
+pub fn frontier_device_records<'a>(
+    state: &'a GovernanceState,
+    community_id: &'a str,
+    pseudonym: &'a PseudonymKey,
+) -> Vec<MemberRecordRef<'a>> {
+    device_records(state, community_id, pseudonym, true)
+}
+
+fn device_records<'a>(
+    state: &'a GovernanceState,
+    community_id: &'a str,
+    pseudonym: &'a PseudonymKey,
+    frontier: bool,
+) -> Vec<MemberRecordRef<'a>> {
     let Some((record, owner)) = state
         .members
         .get(pseudonym)
@@ -349,10 +370,15 @@ pub fn member_device_records<'a>(
         .filter_map(|endorsement| {
             let key = &endorsement.device_key;
             let current = devices.endorsement_for(pseudonym, community_id, record, key)?;
-            if current != endorsement
-                || judge_key(devices, pseudonym, community_id, record, key, u64::MAX)
-                    != KeyJudgement::Effective
+            let eligible = match judge_key(devices, pseudonym, community_id, record, key, u64::MAX)
             {
+                KeyJudgement::Effective => true,
+                KeyJudgement::Refused(KeyRefusal::NeedsReadmit) => {
+                    frontier && endorsement.device_record != *record
+                }
+                _ => false,
+            };
+            if current != endorsement || !eligible {
                 return None;
             }
             let device_record = &endorsement.device_record;
