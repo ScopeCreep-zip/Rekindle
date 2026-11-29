@@ -23,6 +23,8 @@ const FLOW_SECTIONS: ReflowSection[] = ["title", "tabs", "content", "composer", 
 const FLOW_ROLES = new Set<ShellNode["role"]["kind"]>([
   "button",
   "tab",
+  // A view's caption (the Host's title, no press): display text in the flow.
+  "viewTitle",
   "knob",
   "windowButton",
   "menuBar",
