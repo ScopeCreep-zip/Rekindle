@@ -52,9 +52,23 @@ const AUTO_AWAY = "settings-auto-away-label";
 export async function autoAwayOff(b: Browser, user: User): Promise<void> {
   await openSettings(b, "Application");
   await chooseSetting(b, AUTO_AWAY, "Disabled");
-  // Under load the review can come late, and an unanswered one drops the
-  // change (it read back "10 minutes"); the read-back below proves it.
-  await resolveIntent(b, { passphrase: user.passphrase, appearMs: 10_000 });
+  // The change is the Host's once it answers: the select shows the stored
+  // value only from that answer (handleSetAutoAway). Its review can come
+  // late under load, and Settings closed before it is answered drops the
+  // change (Linux skc: "10 minutes" read back on one display of two), so
+  // the review is answered whenever it appears, until the Host's answer
+  // shows; never a fixed window for the review to appear in.
+  await waitUntil(
+    async () => {
+      if (await (await b.$(".intent-dialog")).isDisplayed().catch(() => false)) {
+        await resolveIntent(b, { passphrase: user.passphrase, appearMs: 1_000 });
+        return false;
+      }
+      return (await settingShown(b, AUTO_AWAY)) === "Disabled";
+    },
+    NET_WAIT_MS,
+    `${user.displayName}'s auto-away change got no answer from the Host (the select never showed Disabled)`,
+  );
   await closeSettings(b);
   await openSettings(b, "Application");
   await waitUntil(
