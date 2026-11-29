@@ -39,6 +39,8 @@ glib = "0.18"
 gtk = "0.18"
 javascriptcore-rs = "1.1"
 tempfile = "3"
+# Core X SetInputFocus for the focus helper on X11 (linux_focus.rs); pure Rust, already in the graph (tao, arboard).
+x11rb = "0.13"
 # v2_40: `call_async_javascript_function` (exec_script); 2.40 is the WebKitGTK floor (plan E7.10).
 webkit2gtk = { version = "2.0", features = [ "v2_40" ] }
 
