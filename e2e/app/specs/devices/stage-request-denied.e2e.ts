@@ -194,6 +194,15 @@ describe("a stage's raise hand is shown, disabled with the Host's reason (PN1)",
 
     // The authored slot at Symbiosis's served size: in view, unscrolled.
     if (!(await layAuthored(browser, "symbiosis community window, stage panel"))) return;
+    // The Join and Request presses scrolled the panel to centre their button
+    // (press: scrollIntoView block "center"), at the opened size, and a
+    // larger window keeps that offset where the panel still overflows: the
+    // panel is put back at its top, so what is measured is what the authored
+    // panel shows unscrolled (Linux skc23: scrolled 59 after laying authored).
+    await browser.execute(() => {
+      const panel = document.querySelector(".stage-panel");
+      if (panel) panel.scrollTop = 0;
+    });
     const fit = await measure(false);
     console.log(
       `[stage] window ${fit.window.join("x")}, panel scrolled ${fit.scrolled}; Audience header ${JSON.stringify(fit.header)}; our row ${JSON.stringify(fit.row)}`

@@ -8,7 +8,7 @@
 // element; then a double-click opens her chat window, which is closed.
 
 import { browser, expect } from "@wdio/globals";
-import { NET_WAIT_MS, switchTo, waitForHandle, waitUntil } from "../../../walk/helpers.ts";
+import { NET_WAIT_MS, switchTo, WAIT_MS, waitForHandle, waitUntil } from "../../../walk/helpers.ts";
 import { BUDDY, closeSettings, openSettings, SETTINGS } from "../../../walk/nav.ts";
 import { type Peer, startFleet, stopFleet } from "../../fleet.ts";
 import { createIdentity, friendRow, newUser, openChat, type User } from "../../journeys.ts";
@@ -152,19 +152,32 @@ describe("a friend row survives a signal push, and a double-click opens the chat
       // naming the section it now sits in. The label is no heading: the
       // friends list is an ARIA tree, whose children are its nodes
       // (FE-LINT slice C, 7b71897bf, BuddyGroup.tsx).
-      const named = (await browser.execute(() => {
-        const r = Array.from(document.querySelectorAll<HTMLElement>(".buddy-item")).find((e) =>
-          (e.textContent ?? "").includes("Cara")
-        );
-        const label = r?.getAttribute("aria-describedby")
-          ? document.getElementById(r.getAttribute("aria-describedby")!)
-          : null;
-        return {
-          described: !!label,
-          role: label?.getAttribute("role") ?? "none",
-          text: (label?.textContent ?? "").trim(),
-        };
-      })) as { described: boolean; role: string; text: string };
+      // Read until it settles: her move between sections re-renders the list,
+      // and the section's header (on its first row only) can be absent for a
+      // moment, which read once as no words (Linux skc23 -wl, intermittent).
+      const readLabel = async () =>
+        (await browser.execute(() => {
+          const r = Array.from(document.querySelectorAll<HTMLElement>(".buddy-item")).find((e) =>
+            (e.textContent ?? "").includes("Cara")
+          );
+          const label = r?.getAttribute("aria-describedby")
+            ? document.getElementById(r.getAttribute("aria-describedby")!)
+            : null;
+          return {
+            described: !!label,
+            role: label?.getAttribute("role") ?? "none",
+            text: (label?.textContent ?? "").trim(),
+          };
+        })) as { described: boolean; role: string; text: string };
+      let named = await readLabel();
+      await waitUntil(
+        async () => {
+          named = await readLabel();
+          return named.described && named.text.startsWith("Online");
+        },
+        WAIT_MS,
+        ""
+      ).catch(() => undefined);
       console.log(`[row] ${file}: Cara's section label: ${JSON.stringify(named)}`);
       expect({ pack: file, described: named.described, names: named.text.startsWith("Online") }).toEqual({
         pack: file,
