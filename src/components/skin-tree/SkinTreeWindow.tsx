@@ -39,12 +39,13 @@ import {
   holdsControls,
   holdsNonMenuControls,
   isPointer,
+  keyPressRuns,
   type PointerEvent,
   parents,
-  pointerTriggers,
   pressAction,
   rightMenu,
   roleAttr,
+  runsOf,
 } from "./nodeQueries";
 import { InBar, PackContextMenu, PackMenu, PackMenuBar } from "./PackMenus";
 import ReflowLayout from "./ReflowLayout";
@@ -135,22 +136,16 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
    *  that listens (a press on a button is never its frame's window drag). */
   const mine = (e: Event): boolean =>
     e.target instanceof Element && e.target.closest("[data-skin-on]") === e.currentTarget;
+  // A served menu opens itself in its event (Kobalte, which must see the
+  // event undisturbed); only a menu with no items yet goes to the Host.
+  const opensItself = (a: SkinAction): boolean =>
+    (a.kind === "menu" || a.kind === "contextMenu") && tree.menus(a.arg).length > 0;
   const fire = (on: PointerEvent, e: Event): void => {
     if (!mine(e) || disabled()) return;
-    const ts = pointerTriggers(n(), on);
-    if (ts.length === 0) return;
-    // A served menu opens itself in this event (Kobalte, which must see
-    // the event undisturbed); only a menu with no items yet goes to the Host.
-    const runs = ts.filter(
-      (t) =>
-        !(
-          (t.run.kind === "menu" || t.run.kind === "contextMenu") &&
-          tree.menus(t.run.arg).length > 0
-        )
-    );
+    const runs = runsOf(n(), on, opensItself);
     if (runs.length === 0) return;
     if (on === "rightClick" || on === "rightDown") e.preventDefault();
-    for (const t of runs) tree.run(n().id, t.run);
+    for (const a of runs) tree.run(n().id, a);
   };
   // A drag strip is the window's grip, not a control: its double-click
   // maximize and right-click menu are pointer shortcuts for the pack's own
@@ -259,10 +254,10 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
     class: { get: () => "skin-tree-button", enumerable: true },
     onKeyDown: {
       value: (e: KeyboardEvent) => {
+        // The same actions, in the same order, as a click (keyPressRuns).
         if ((e.key === "Enter" || e.key === " ") && !disabled()) {
           e.preventDefault();
-          const a = press();
-          if (a) tree.run(n().id, a);
+          for (const a of keyPressRuns(n(), opensItself)) tree.run(n().id, a);
         }
       },
       enumerable: true,
