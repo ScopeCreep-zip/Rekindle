@@ -186,7 +186,7 @@ export function sizes(w: WindowCase): [string, Size][] {
  * window's minimum on macOS, so a spec asks for it rather than trusting the
  * OS to refuse a smaller size.
  */
-export async function treeMinimum(b: Browser): Promise<Size | undefined> {
+async function treeMinimum(b: Browser): Promise<Size | undefined> {
   return (await treeLimits(b))?.min;
 }
 

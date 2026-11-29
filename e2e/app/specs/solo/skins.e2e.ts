@@ -177,8 +177,20 @@ describe("every built-in skin, applied for real", function () {
         return settingsNow.href.startsWith("skin://") && settingsNow.href !== before && settingsNow.loaded;
       },
       NET_WAIT_MS,
-      "Settings never linked a skin sheet",
-    );
+      "",
+    ).catch(async () => {
+      // Which side stopped: the sheet the Host serves now (get_skin, the call
+      // useSkin makes), the one Settings links, whether it loaded, and the one before.
+      const served = (await browser.execute(async () => {
+        const w = window as unknown as {
+          __TAURI_INTERNALS__: { invoke(cmd: string, args: unknown): Promise<{ value: { tokensHref: string } }> };
+        };
+        return (await w.__TAURI_INTERNALS__.invoke("get_skin", { id: null })).value.tokensHref;
+      })) as string;
+      throw new Error(
+        `Settings never linked a skin sheet for ${pack.name}: the Host serves ${served}; Settings links ${settingsNow.href || "none"} (loaded ${settingsNow.loaded}); before the pick ${before || "none"}`,
+      );
+    });
     const variant = pack.variants.find((v) => v.base === settingsNow.base);
     if (!variant) return { variant: `no ${settingsNow.base} variant, but the window's base is ${settingsNow.base}` };
     const colours: [string, string, string][] = [];

@@ -26,7 +26,9 @@ import { shot } from "../../shots.ts";
 import { builtinPacks } from "../../skin-pack.ts";
 
 const COMMUNITY = "Disabled Look";
-const BUTTON = ".community-device-enrol";
+// Community Settings' row (the modal), not the main pane's device notice,
+// which mounts the same status and button (#53).
+const BUTTON = ".modal-container .community-device-enrol";
 
 interface Look {
   outline: string;
