@@ -203,6 +203,14 @@ pub fn served(
     if address != self::address() {
         return manifest::served_made(p);
     }
+    check_source(bytes)?;
+    let mut m = manifest::parse(p)?;
+    relayout(&mut m)?;
+    let made = manifest::place(&mut m, p)?;
+    Ok((m, made))
+}
+
+pub(crate) fn check_source(bytes: &[u8]) -> Result<(), SkinError> {
     if bytes != source() {
         return Err(SkinError::new(
             SkinError::PACKAGE,
@@ -213,10 +221,7 @@ pub fn served(
             },
         ));
     }
-    let mut m = manifest::parse(p)?;
-    relayout(&mut m)?;
-    let made = manifest::place(&mut m, p)?;
-    Ok((m, made))
+    Ok(())
 }
 
 fn shorts(nodes: &[SkinNode]) -> u32 {
@@ -272,7 +277,7 @@ pub fn builtin_short_targets(skin_id: &str) -> Result<Option<u32>, SkinError> {
     }
     let bytes = builtin::find(pack_id(skin_id)).map_or(&[][..], |(_, b)| b.bytes);
     let p = package::read(bytes)?;
-    let n = short_targets(&served(bytes, &p, &address)?.0);
+    let n = short_targets(&crate::serve::projection::get(bytes, &p, &address)?.0);
     Ok(Some(*COUNTS[slot].get_or_init(|| n)))
 }
 

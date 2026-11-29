@@ -447,3 +447,30 @@ fn combat_state_pages_own_their_art_in_both_presentations() {
         }
     }
 }
+
+#[test]
+fn alternate_files_share_one_projection() {
+    use std::sync::atomic::Ordering;
+
+    let bytes = builtin::find(conform::SOURCE).unwrap().1.bytes;
+    let address = conform::address();
+    let package = package::read(bytes).unwrap();
+    // Derive the expected PNGs independently of the cache under test.
+    let (_, made) = conform::served(bytes, &package, address).unwrap();
+    assert!(made.len() > 1);
+
+    for png in made.into_values() {
+        let hash = blake3::hash(&png).to_hex();
+        let file = File::Image {
+            hash: hash.as_str(),
+            ext: "png",
+        };
+        assert_eq!(body(bytes, address, file).unwrap().unwrap().bytes, png);
+    }
+    assert!(body(bytes, address, File::Stylesheet).unwrap().is_some());
+    assert!(!super::frames(bytes, address).unwrap().is_empty());
+    assert_eq!(
+        super::projection::ALTERNATE_BUILDS.load(Ordering::Relaxed),
+        1
+    );
+}

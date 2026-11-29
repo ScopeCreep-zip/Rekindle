@@ -38,6 +38,7 @@ use crate::shape;
 use crate::tokens;
 
 mod image;
+pub(crate) mod projection;
 
 /// The stylesheet's file name.
 pub const TOKENS_CSS: &str = "tokens.css";
@@ -188,17 +189,18 @@ pub(crate) fn files(p: &Package<'_>) -> BTreeMap<String, Vec<u8>> {
 /// not emit (never for a package the helper returned).
 pub fn stylesheet(bytes: &[u8], address: &str) -> Result<Stylesheet, SkinError> {
     let p = package::read(bytes)?;
-    let (m, made) = crate::conform::served(bytes, &p, address)?;
-    let (v, resolved) = active_resolved(&p, &m)?;
+    let projection = projection::get(bytes, &p, address)?;
+    let (m, made) = projection.as_ref();
+    let (v, resolved) = active_resolved(&p, m)?;
     let mut css = tokens_css(&resolved).ok_or_else(|| unreadable("tokens do not emit"))?;
     let base = format!("{}/{address}", origin());
     let mut images = files(&p);
-    images.extend(made);
-    css.push_str(&skin_css(&m, &images, &base).ok_or_else(|| unreadable("regions"))?);
-    css.push_str(&title_css(&m, &images, &resolved));
-    css.push_str(&label_css(&m, &images, &resolved));
+    images.extend(made.iter().map(|(name, png)| (name.clone(), png.clone())));
+    css.push_str(&skin_css(m, &images, &base).ok_or_else(|| unreadable("regions"))?);
+    css.push_str(&title_css(m, &images, &resolved));
+    css.push_str(&label_css(m, &images, &resolved));
     let (frames, trees) =
-        shape::frame_parts(&m, &images, &base).ok_or_else(|| unreadable("frame"))?;
+        shape::frame_parts(m, &images, &base).ok_or_else(|| unreadable("frame"))?;
     let shared = sheet_images(&css, &base);
     let frame_images = frames
         .iter()
@@ -215,13 +217,13 @@ pub fn stylesheet(bytes: &[u8], address: &str) -> Result<Stylesheet, SkinError> 
     css.push_str(&shape::layered(&frames, &trees));
     Ok(Stylesheet {
         base: v.base,
-        shells: shells(&m, &trees, &shared, &base, &images)?,
+        shells: shells(m, &trees, &shared, &base, &images)?,
         images: shared,
         frame_images,
         css,
         regions: m.regions.keys().cloned().collect(),
         palette: tui_colours(&resolved),
-        title_logo: crate::skin_tree::brand::title_logo(&m),
+        title_logo: crate::skin_tree::brand::title_logo(m),
     })
 }
 
@@ -353,9 +355,10 @@ fn sheet_images(css: &str, base: &str) -> Vec<String> {
 /// decode at its declared size (never for a package the helper returned).
 pub fn frames(bytes: &[u8], address: &str) -> Result<Vec<SkinWindowFrame>, SkinError> {
     let p = package::read(bytes)?;
-    let (m, made) = crate::conform::served(bytes, &p, address)?;
+    let projection = projection::get(bytes, &p, address)?;
+    let (m, made) = projection.as_ref();
     let mut images = files(&p);
-    images.extend(made);
+    images.extend(made.iter().map(|(name, png)| (name.clone(), png.clone())));
     m.windows
         .iter()
         .map(|(window, layout)| {
