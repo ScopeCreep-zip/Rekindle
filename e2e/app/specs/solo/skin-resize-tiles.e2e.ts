@@ -29,7 +29,7 @@ import { applySkin, skinShown } from "../../journeys_skins.ts";
 import { decodePng, type Rgba } from "../../png.ts";
 import { saveImage, shot } from "../../shots.ts";
 import { disagreements, silhouette } from "../../silhouette.ts";
-import { skinLayoutShown } from "../../windows.ts";
+import { nativeWayland, skinLayoutShown } from "../../windows.ts";
 
 /**
  * Every built-in pack the Host ships, as its library lists it (`list_skins`):
@@ -451,7 +451,11 @@ describe("a pack's tiles join at its minimum and when resized larger (SKC4c)", f
         // active (no reapply) or a clamped resize cannot pass for a size that
         // was never laid.
         await switchTo(browser, BUDDY);
-        await browser.setWindowSize(200, 300);
+        // A native Wayland window cannot resize itself (xdg-shell; COSMIC
+        // holds it tiled): it keeps its size, and the walk asserts what
+        // that size lays instead (below).
+        const wayland = nativeWayland(browser);
+        if (!wayland) await browser.setWindowSize(200, 300);
         const squeezed = await settledSize();
         // Settings stays open from builtinPacks: an apply never closes it (the
         // Host destroys only login, call and popup windows, windows/mod.rs), and
@@ -474,6 +478,33 @@ describe("a pack's tiles join at its minimum and when resized larger (SKC4c)", f
             );
           await skinLayoutShown(browser, "reflowed", `${pack.name} below its minimum`);
         }
+        if (wayland) {
+          // The size the compositor holds: authored within the pack's served
+          // extent, where its tiles are checked; reflowed outside it.
+          const max = [
+            limits?.max[0] ?? Number.POSITIVE_INFINITY,
+            limits?.max[1] ?? Number.POSITIVE_INFINITY,
+          ];
+          const within =
+            !served ||
+            (afterApply[0] >= served[0] - 0.5 &&
+              afterApply[1] >= served[1] - 0.5 &&
+              afterApply[0] <= max[0] + 0.5 &&
+              afterApply[1] <= max[1] + 0.5);
+          const mode = within ? "authored" : "reflowed";
+          await skinLayoutShown(
+            browser,
+            mode,
+            `${pack.name} at the compositor's ${afterApply.join("x")}`
+          );
+          console.log(
+            `[resize-tiles] ${pack.name}: native Wayland keeps ${afterApply.join("x")}; it lays the skin ${mode} (served minimum ${served ? served.join("x") : "none"})`
+          );
+          if (within) faults.push(...(await checkSize(pack, "opened")));
+          walked.push(pack.file);
+          console.log(`[resize-tiles] walked ${walked.length} of ${packs.length}: ${pack.file}`);
+          continue;
+        }
         const min: [number, number] = served ?? afterApply;
         await browser.setWindowSize(min[0], min[1]);
         const atMin = await settledSize();
@@ -494,7 +525,9 @@ describe("a pack's tiles join at its minimum and when resized larger (SKC4c)", f
           await browser.setWindowSize(grow[0], grow[1]);
           const larger = await settledSize();
           if (larger[0] <= atMin[0] && larger[1] <= atMin[1])
-            throw new Error(`the window did not grow from ${atMin.join("x")} (${larger.join("x")})`);
+            throw new Error(
+              `the window did not grow from ${atMin.join("x")} (${larger.join("x")})`
+            );
           faults.push(...(await checkSize(pack, "larger")));
         }
         walked.push(pack.file);
