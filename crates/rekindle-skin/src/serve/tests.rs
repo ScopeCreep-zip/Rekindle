@@ -173,11 +173,10 @@ fn accessible_symbiosis_keeps_frame_art_out_of_the_shared_preloads() {
     assert_eq!(applied.images, shared);
 }
 
-/// Plan SK4: a tree-laid window's shell serves its minimum with the
-/// frame's outsets, the value the desktop's fit applies
-/// ([`shape::min_window`]); Symbiosis's main window is 368 wide.
+/// Symbiosis's buddy list already fits the Host content at its design
+/// minimum, so the served minimum stays 368 px wide including outsets.
 #[test]
-fn a_shell_serves_its_windows_minimum_with_the_outsets() {
+fn a_shell_keeps_the_pack_minimum_when_its_content_already_fits() {
     let pack = builtin::PACKS.iter().find(|p| p.id == "symbiosis").unwrap();
     let c = validate::run(pack.bytes).unwrap();
     let applied = stylesheet(&c.bytes, &c.address()).unwrap();
@@ -192,7 +191,7 @@ fn a_shell_serves_its_windows_minimum_with_the_outsets() {
     assert_eq!(shell.min_width, 368);
     assert_eq!(
         Some((shell.min_width, shell.min_height)),
-        shape::min_window(main)
+        shape::served_minimum(SkinWindow::Main, main)
     );
     let o = main.outsets;
     assert_eq!(shell.min_width, main.min_width + o.left + o.right);

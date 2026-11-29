@@ -9,16 +9,16 @@ fn wanted(initial: f64, minimum: u16, default: Option<u16>, maximum: Option<u16>
     maximum.map_or(preferred, |max| preferred.min(f64::from(max)))
 }
 
-pub(super) fn preferred(frame: SkinWindow, layout: Option<&WindowLayout>) -> (f64, f64) {
+pub(super) fn preferred(frame: SkinWindow, layout: Option<&WindowLayout>) -> Option<(f64, f64)> {
     let base = super::super::size(skin::kind_of(frame));
     let Some(layout) = layout else {
-        return base.inner;
+        return Some(base.inner);
     };
-    let minimum = rekindle_skin::shape::min_window(layout).unwrap_or(base.min);
+    let minimum = rekindle_skin::shape::served_minimum(frame, layout)?;
     let hints = layout.size_hints;
     let (max_w, max_h) = rekindle_skin::shape::max_size(frame, minimum, &hints);
-    (
+    Some((
         wanted(base.inner.0, minimum.0, hints.default_width, max_w),
         wanted(base.inner.1, minimum.1, hints.default_height, max_h),
-    )
+    ))
 }

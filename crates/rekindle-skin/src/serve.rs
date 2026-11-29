@@ -231,7 +231,7 @@ pub fn stylesheet(bytes: &[u8], address: &str) -> Result<Stylesheet, SkinError> 
 }
 
 /// Each tree-laid window kind's shell and each of its popups', in
-/// [`shape::frame_parts`]' order: its served minimum ([`shape::min_window`])
+/// [`shape::frame_parts`]' order: its served minimum
 /// and the images its own rules draw that `shared` does not list (plan
 /// SK4: a window decodes only the shared images and its own shell's).
 fn shells(
@@ -255,7 +255,8 @@ fn shells(
             let mut shell = match &t.popup {
                 None => {
                     let tree = layout.tree.as_ref().ok_or_else(|| unreadable("tree"))?;
-                    let min = shape::min_window(layout).ok_or_else(|| unreadable("minimum"))?;
+                    let min = shape::served_minimum(t.window, layout)
+                        .ok_or_else(|| unreadable("minimum"))?;
                     let mut shell = tree.shell(t.window, min, own(&t.css));
                     let reflow = crate::skin_tree::reflow::serve(tree, layout, base, images)
                         .ok_or_else(|| unreadable("reflow artwork"))?;

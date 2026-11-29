@@ -307,12 +307,15 @@ fn transparent_pixels_in_a_served_hit_target_take_input_and_other_holes_stay_ope
         }],
     });
     let frames = decode(served).unwrap();
-    let physical = PhysicalSize::new(8, 8);
+    let (layout, _) = &frames[&SkinWindow::Main];
+    let (width, height) = rekindle_skin::shape::served_minimum(SkinWindow::Main, layout).unwrap();
+    let canvas = (u32::from(width), u32::from(height));
+    let physical = PhysicalSize::new(canvas.0 * 2, canvas.1 * 2);
     let allocation = super::super::WebviewAllocation {
-        css: (4, 4),
+        css: canvas,
         physical,
         origin: (0, 0),
-        root: (4, 4),
+        root: canvas,
         scale: 2.0,
         state: 0,
     };

@@ -120,7 +120,7 @@ pub(super) fn initial_size(app: &AppHandle, label: &str) -> Option<(f64, f64)> {
         .then(|| generation.frames.get(&frame))
         .flatten()
         .map(|(layout, _)| layout);
-    Some(sizing::preferred(frame, layout))
+    sizing::preferred(frame, layout)
 }
 
 pub async fn validated_skin(window: &WebviewWindow) -> Result<SkinApplied, CommandError> {

@@ -1,17 +1,9 @@
-//! Layout eligibility and input coverage for a live framed viewport.
+//! Input coverage for a live framed viewport.
 
 use rekindle_types::dto::skin::WindowLayout;
 use rekindle_types::dto::skin_tree::{NodeRole, SlotKey};
 
-use super::{min_window, Rect, MAX_WINDOW_HEIGHT, MAX_WINDOW_WIDTH, SCALE_ONE};
-
-/// Whether the actual CSS extent lies within the authored geometry budget.
-#[must_use]
-pub fn authored_extent(layout: &WindowLayout, width: u32, height: u32) -> bool {
-    width <= MAX_WINDOW_WIDTH
-        && height <= MAX_WINDOW_HEIGHT
-        && min_window(layout).is_some_and(|(w, h)| width >= u32::from(w) && height >= u32::from(h))
-}
+use super::{Rect, SCALE_ONE};
 
 /// All authored interactive boxes, including expanded controls and grips.
 /// The native region takes their union across tabs and button bar pages.

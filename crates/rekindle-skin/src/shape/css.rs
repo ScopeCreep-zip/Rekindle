@@ -286,8 +286,7 @@ pub fn frame_parts(
 
 /// The smallest window (logical px) that holds `layout`: its `min_*` (the
 /// smallest frame its tiles fit, plan SK0 S1) grown by its `outsets`, as
-/// the window is the frame grown by them. The one source of the minimum
-/// the Host serves on a shell and the desktop's fit applies (plan SK4).
+/// the window is the frame grown by them. This is the pack design minimum.
 /// `None` past `u16` (never for a validated package: [`super::check`]
 /// bounds a window by [`super::MAX_WINDOW_WIDTH`]/[`super::MAX_WINDOW_HEIGHT`]).
 #[must_use]
