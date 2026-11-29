@@ -44,7 +44,7 @@ pub fn exit_code(err: &anyhow::Error) -> i32 {
         Some(ClientError::Daemon { code: 403, .. }) => 3,
         Some(
             ClientError::NotRunning { .. }
-            | ClientError::ConnectionLost
+            | ClientError::ConnectionLost { .. }
             | ClientError::Daemon {
                 code: 409 | 503, ..
             },
@@ -62,7 +62,7 @@ pub fn remediation(err: &anyhow::Error) -> Option<String> {
             ..
         } => return Some(hint.clone()),
         ClientError::NotRunning { .. } => cmd!("node start"),
-        ClientError::Timeout { .. } | ClientError::ConnectionLost => cmd!("status"),
+        ClientError::Timeout { .. } | ClientError::ConnectionLost { .. } => cmd!("status"),
         ClientError::Daemon { code, .. } => match *code {
             403 => cmd!("unlock"),
             409 | 503 => cmd!("status"),
