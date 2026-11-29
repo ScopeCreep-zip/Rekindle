@@ -203,8 +203,14 @@ fn a_single_views_control_is_one_view_per_tab() {
 /// a plain group stay refused.
 #[test]
 fn rule_4_a_button_bars_pages_are_never_shown_together() {
-    let bar = |role| {
-        let mut b = n("ChatTab", role, fixed(20, 110), fixed(60, 21));
+    let bar = |group| {
+        let mut b = n(
+            "ChatTab",
+            NodeRole::ButtonBar,
+            fixed(20, 110),
+            fixed(60, 21),
+        );
+        b.control_group = group;
         b.children = [
             ("HostChatButton", SkinAction::HostVoiceChat),
             ("JoinChatButton", SkinAction::VoiceChat),
@@ -222,9 +228,9 @@ fn rule_4_a_button_bars_pages_are_never_shown_together() {
         b
     };
     let mut t = good();
-    t.push(bar(NodeRole::ButtonBar));
+    t.push(bar(Some(5)));
     assert_eq!(checked(t, &BTreeMap::new()), Ok(()));
     let mut t = good();
-    t.push(bar(NodeRole::Group));
+    t.push(bar(None));
     refused(t, "rule 4");
 }

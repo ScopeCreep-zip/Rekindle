@@ -68,8 +68,20 @@ export async function applySkin(b: Browser, user: User, name: string): Promise<s
     ).catch(() => {
       throw new Error(`could not choose ${name} in Settings: ${lastError}`);
     });
-    await resolveIntent(b, { passphrase: user.passphrase, appearMs: 1500 });
-    await waitUntil(async () => (await inUse()) === name, NET_WAIT_MS, `${name} never shown as the skin in use`);
+    // The pick's review is answered whenever it appears, until the row
+    // says the skin is in use: a review later than a fixed window went
+    // unanswered and dropped the pick (autoAwayOff, the same race).
+    await waitUntil(
+      async () => {
+        if (await (await b.$(".intent-dialog")).isDisplayed().catch(() => false)) {
+          await resolveIntent(b, { passphrase: user.passphrase, appearMs: 1_000 });
+          return false;
+        }
+        return (await inUse()) === name;
+      },
+      NET_WAIT_MS,
+      `${name} never shown as the skin in use`,
+    );
   }
   let href = "";
   await waitUntil(
@@ -78,8 +90,20 @@ export async function applySkin(b: Browser, user: User, name: string): Promise<s
       return href.startsWith("skin://") && href !== before;
     },
     NET_WAIT_MS,
-    `Settings never linked ${name}'s sheet`,
-  );
+    "",
+  ).catch(async () => {
+    // Which side stopped: the sheet the Host serves now (get_skin, the call
+    // useSkin makes) against the one Settings links, and the one before.
+    const served = (await b.execute(async () => {
+      const w = window as unknown as {
+        __TAURI_INTERNALS__: { invoke(cmd: string, args: unknown): Promise<{ value: { tokensHref: string } }> };
+      };
+      return (await w.__TAURI_INTERNALS__.invoke("get_skin", { id: null })).value.tokensHref;
+    })) as string;
+    throw new Error(
+      `Settings never linked ${name}'s sheet: the Host serves ${served}; Settings links ${href || "none"}; before the pick ${before || "none"}`,
+    );
+  });
   return href;
 }
 

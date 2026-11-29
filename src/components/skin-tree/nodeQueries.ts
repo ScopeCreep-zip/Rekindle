@@ -92,3 +92,31 @@ export function actionAttr(a: SkinAction | undefined): string | undefined {
   if (!a) return undefined;
   return "arg" in a && typeof a.arg === "string" ? `${a.kind}:${a.arg}` : a.kind;
 }
+
+/**
+ * What the `on` event runs on `n`, in served order, less a menu the shell
+ * opens itself in that event (a served menu: Kobalte, `opensItself`).
+ */
+export function runsOf(
+  n: ShellNode,
+  on: PointerEvent,
+  opensItself: (a: SkinAction) => boolean
+): SkinAction[] {
+  return pointerTriggers(n, on)
+    .map((t) => t.run)
+    .filter((a) => !opensItself(a));
+}
+
+/**
+ * What a keyboard press (Enter, Space) on `n` runs: what a user's click
+ * runs, in the same order. A click fires the press down, then the click
+ * (`leftDown`'s actions, then `click`'s); a node that listens for neither
+ * is pressed by its double-click. The window's drag and resize grips are
+ * pointer gestures, never a key's (Combat's Info switch: `groupPage`, then
+ * `launchPopup`; a key ran only the first).
+ */
+export function keyPressRuns(n: ShellNode, opensItself: (a: SkinAction) => boolean): SkinAction[] {
+  const click = [...runsOf(n, "leftDown", opensItself), ...runsOf(n, "click", opensItself)];
+  const runs = click.length > 0 ? click : runsOf(n, "doubleClick", opensItself);
+  return runs.filter((a) => a.kind !== "dragWindow" && a.kind !== "resize");
+}

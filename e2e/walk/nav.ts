@@ -50,15 +50,28 @@ const ENGINE_MENU: Record<string, string> = { Rekindle: "file", Tools: "tool", H
  * registry) under a skin's tree, else the app's menu bar (Kobalte Menubar).
  */
 export async function menu(b: Browser, trigger: string, item: string): Promise<void> {
+  let pressed: string;
   if (await underTree(b)) {
     const engine = ENGINE_MENU[trigger];
     if (!engine) throw new Error(`no engine menu for the "${trigger}" menu`);
-    await press(b, await shown(b, `[data-skin-action="menu:${engine}"]`));
+    const title = await shown(b, `[data-skin-action="menu:${engine}"]`);
+    pressed = `${await title.getAttribute("data-skin-node")} (${await title.getAttribute("class")}, ${await title.getAttribute("aria-label")})`;
+    await press(b, title);
   } else {
+    pressed = `the app's "${trigger}" menu`;
     await press(b, await byText(b, ".menu-bar-item", trigger));
   }
   await shown(b, ".menu-dropdown");
-  await press(b, await byText(b, ".menu-dropdown-item", item));
+  const choice = await byText(b, ".menu-dropdown-item", item).catch(async (e: unknown) => {
+    // What opened instead: every open dropdown's items, and the title pressed.
+    const open = (await b.execute(() =>
+      Array.from(document.querySelectorAll(".menu-dropdown")).map((d) =>
+        Array.from(d.querySelectorAll(".menu-dropdown-item")).map((i) => (i.textContent ?? "").trim()),
+      ),
+    )) as string[][];
+    throw new Error(`${e instanceof Error ? e.message : String(e)}; pressed ${pressed}; open menus ${JSON.stringify(open)}`);
+  });
+  await press(b, choice);
 }
 
 export async function closeModal(b: Browser): Promise<void> {

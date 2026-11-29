@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use rekindle_types::dto::skin::SkinWindow;
 use rekindle_types::dto::skin_action::{AppSignal, MenuRegistry, PackUrl, SkinAction, SkinEvent};
-use rekindle_types::dto::skin_tree::NodeRole;
+use rekindle_types::dto::skin_tree::{NodeRole, ShellNode};
 
 use super::{body, files, origin, pack_link, parse_path, sheet_images, stylesheet, Cache, File};
 use crate::{builtin, conform, manifest, package, shape, validate};
@@ -298,4 +298,152 @@ fn a_served_shell_carries_the_registry_menus() {
 fn only_built_ins_are_immutable() {
     assert!(Cache::Immutable.header().contains("immutable"));
     assert_eq!(Cache::NoStore.header(), "no-store");
+}
+
+fn shell_node<'a>(nodes: &'a [ShellNode], id: &str) -> Option<&'a ShellNode> {
+    nodes.iter().find_map(|n| {
+        (n.id == id)
+            .then_some(n)
+            .or_else(|| shell_node(&n.children, id))
+    })
+}
+
+fn assert_download_triggers(node: &ShellNode) {
+    let group = 100;
+    let runs = |on| {
+        node.triggers
+            .iter()
+            .filter(move |t| t.on == on)
+            .map(|t| &t.run)
+            .collect::<Vec<_>>()
+    };
+    let complete = runs(SkinEvent::App(AppSignal::DownloadComplete));
+    assert!(matches!(complete.as_slice(), [
+        SkinAction::AnimationStart { group: 100, spec },
+        SkinAction::GroupPage { group: 100, page: 1 },
+    ] if spec.delay == 7 && spec.repeat.is_none()));
+    for event in [SkinEvent::FilesFocus, SkinEvent::FilesKillFocus] {
+        assert_eq!(
+            runs(event),
+            [
+                &SkinAction::AnimationStop { group },
+                &SkinAction::GroupPage { group, page: 0 },
+            ]
+        );
+    }
+}
+
+fn assert_page_paint(css: &str, owner: &str, pages: [&str; 2]) {
+    for id in [owner, pages[0], pages[1]] {
+        let selector = format!("[data-skin-node=\"{id}\"] {{");
+        let normal = css
+            .split_once(&selector)
+            .unwrap()
+            .1
+            .split_once('}')
+            .unwrap()
+            .0;
+        assert_eq!(
+            normal.contains("background-image: url"),
+            id != owner,
+            "{id}"
+        );
+    }
+}
+
+#[test]
+fn combat_state_pages_own_their_art_in_both_presentations() {
+    let combat = builtin::find("builtin:combat").unwrap().1;
+    let sheet = stylesheet(combat.bytes, H).unwrap();
+    let frames = super::frames(combat.bytes, H).unwrap();
+    let package = package::read(combat.bytes).unwrap();
+    let mut images = files(&package);
+    images.extend(manifest::served_made(&package).unwrap().1);
+    let info = ["InfoViewSwitchIn", "InfoviewSwitchOut"];
+    for (window, owner, group, pages) in [
+        (
+            SkinWindow::Main,
+            "DownloadBlink",
+            100,
+            ["WhiteBlinkNoAnimation", "RedBlinker"],
+        ),
+        (SkinWindow::Main, "InfoViewSwitch", 4, info),
+        (SkinWindow::Chat, "ExpandButton", 4, info),
+        (SkinWindow::Community, "ExpandButton", 4, info),
+    ] {
+        let shell = sheet
+            .shells
+            .iter()
+            .find(|s| s.window == window && s.popup.is_none())
+            .unwrap();
+        let parent = shell_node(&shell.root, owner).unwrap();
+        assert_eq!(parent.control_group, Some(group));
+        assert_eq!(
+            parent
+                .children
+                .iter()
+                .map(|child| child.id.as_str())
+                .collect::<Vec<_>>(),
+            pages
+        );
+        assert!(parent
+            .children
+            .iter()
+            .all(|child| child.shows_with.is_none()));
+        let layout = &frames
+            .iter()
+            .find(|frame| frame.window == window)
+            .unwrap()
+            .layout;
+        let tree = layout.tree.as_ref().unwrap();
+        let size = (i32::from(shell.min_width), i32::from(shell.min_height));
+        let boxes = tree.boxes(size.0, size.1);
+        let (source, bounds) = boxes.iter().find(|(node, _)| node.id == owner).unwrap();
+        assert!(source.art.as_ref().unwrap().size_only);
+        assert!(source.paint_art().is_none());
+        let visible: Vec<_> = shape::outline_nodes(tree, size.0, size.1)
+            .into_iter()
+            .filter(|(node, _)| node.id == owner || pages.contains(&node.id.as_str()))
+            .map(|(node, _)| node.id.as_str())
+            .collect();
+        assert_eq!(visible, [pages[0]], "{owner} initial paint");
+        let tree_css = crate::skin_tree::css::tree_css(".test", tree, layout, &images, H).unwrap();
+        assert_page_paint(&tree_css, owner, pages);
+        let flow = shell.reflow.as_ref().unwrap();
+        let flow_owner = flow.nodes.iter().find(|node| node.id == owner).unwrap();
+        assert!(flow_owner.art.is_none());
+        use rekindle_types::dto::skin_reflow::ReflowSection;
+        assert_eq!(
+            flow_owner.section,
+            if group == 100 {
+                ReflowSection::Tabs
+            } else {
+                ReflowSection::Actions
+            }
+        );
+        for (page, child) in parent.children.iter().enumerate() {
+            let (_, child_box) = boxes.iter().find(|(node, _)| node.id == child.id).unwrap();
+            assert_eq!(bounds, child_box);
+            assert!(child.target.is_none());
+            let node = flow.nodes.iter().find(|node| node.id == child.id).unwrap();
+            assert!(!node.art.as_ref().unwrap().normal.is_empty());
+            assert_eq!(node.section, flow_owner.section);
+            if group == 4 {
+                assert_eq!(child.triggers[0].on, SkinEvent::Click);
+                assert_eq!(
+                    child.triggers[0].run,
+                    SkinAction::GroupPage {
+                        group,
+                        page: u16::from(page == 0)
+                    }
+                );
+                assert!(
+                    matches!(&child.triggers[1].run, SkinAction::LaunchPopup(popup) if popup.popup == "CombatInfoSkin")
+                );
+            }
+        }
+        if group == 100 {
+            assert_download_triggers(parent);
+        }
+    }
 }

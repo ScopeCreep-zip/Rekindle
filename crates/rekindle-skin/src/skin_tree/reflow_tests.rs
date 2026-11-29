@@ -47,6 +47,58 @@ fn assert_served_control(
     }
 }
 
+fn assert_flow_art(
+    pack: &str,
+    authored: &SkinNode,
+    reflow: &rekindle_types::dto::skin_reflow::ReflowNode,
+    known: impl Fn(&str) -> bool,
+) {
+    assert_eq!(
+        reflow.art.is_some(),
+        authored.paint_art().is_some(),
+        "{} {}",
+        pack,
+        authored.id
+    );
+    if let (Some(art), Some(source)) = (&reflow.art, authored.paint_art()) {
+        let geometry = |set: &rekindle_types::dto::skin_tree::NodePieces| {
+            set.iter()
+                .map(|(&slot, piece)| (slot, (piece.width, piece.height)))
+                .collect::<BTreeMap<_, _>>()
+        };
+        assert_eq!(geometry(&art.normal), geometry(&source.normal));
+        assert_eq!(
+            art.states
+                .iter()
+                .map(|(state, set)| (state, geometry(set)))
+                .collect::<Vec<_>>(),
+            source
+                .states
+                .iter()
+                .map(|(state, set)| (state, geometry(set)))
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(
+            art.refused.as_ref().map(geometry),
+            source.refused.as_ref().map(geometry)
+        );
+        for piece in art
+            .normal
+            .values()
+            .chain(art.states.values().flatten().map(|(_, p)| p))
+            .chain(art.refused.iter().flatten().map(|(_, p)| p))
+        {
+            assert!(
+                known(&piece.image),
+                "{} {} {}",
+                pack,
+                authored.id,
+                piece.image
+            );
+        }
+    }
+}
+
 #[test]
 fn every_served_flow_preserves_the_tree_controls_and_resource_inventory() {
     let mut pack_control = false;
@@ -126,22 +178,7 @@ fn every_served_flow_preserves_the_tree_controls_and_resource_inventory() {
                 if authored.role == NodeRole::ButtonRow(ViewKey::Servers) {
                     tabbed_buttons = true;
                 }
-                if let Some(art) = &reflow.art {
-                    for piece in art
-                        .normal
-                        .values()
-                        .chain(art.states.values().flatten().map(|(_, p)| p))
-                        .chain(art.refused.iter().flatten().map(|(_, p)| p))
-                    {
-                        assert!(
-                            known(&piece.image),
-                            "{} {} {}",
-                            pack.id,
-                            authored.id,
-                            piece.image
-                        );
-                    }
-                }
+                assert_flow_art(pack.id, authored, reflow, known);
             }
             for strip in &flow.strips {
                 assert!(known(&strip.image), "{}: {}", pack.id, strip.image);

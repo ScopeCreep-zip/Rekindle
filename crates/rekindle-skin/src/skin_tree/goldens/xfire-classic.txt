@@ -77,7 +77,7 @@ popup MainInfoViewPopup
   InfoBottomRow Decor
     InfoBottomRowBG Decor
     InfoJoinGameButton Button target [0, -1, 35, 24] art [0, 1, 35, 21] Size
-    InfoJoinChatTab ButtonBar
+    InfoJoinChatTab ButtonBar (page art)
       InfoHostChatButton Button target [0, -1, 35, 24] art [0, 1, 35, 21] Size
       InfoJoinChatButton Button target [0, -1, 35, 24] art [0, 1, 35, 21] Size
       InfoLeaveChatButton Button target [0, -1, 35, 24] art [0, 1, 35, 21] Size

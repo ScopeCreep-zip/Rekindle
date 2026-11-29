@@ -31,6 +31,7 @@ fn section(node: &SkinNode, inherited: ReflowSection) -> ReflowSection {
         | NodeRole::Tab(_)
         | NodeRole::ViewTitle(_)
         | NodeRole::Knob(_)
+        | NodeRole::Lamp(_)
         | NodeRole::ConsoleLabel => S::Tabs,
         NodeRole::Views
         | NodeRole::View(_)
@@ -142,7 +143,7 @@ fn walk(
             id: node.id.clone(),
             section,
             label: label(node),
-            art: match &node.art {
+            art: match node.paint_art() {
                 Some(art) => Some(resources.art(art)?),
                 None => None,
             },

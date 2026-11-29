@@ -29,6 +29,7 @@ import {
 } from "../../journeys.ts";
 import { applySkin, skinShown } from "../../journeys_skins.ts";
 import { shot } from "../../shots.ts";
+import { layAuthored } from "../../windows.ts";
 
 const COMMUNITY = `Stage Hall ${Date.now() % 100000}`;
 const STAGE = "town-hall";
@@ -113,59 +114,87 @@ describe("a stage's raise hand is shown, disabled with the Host's reason (PN1)",
     // The Audience header and our own row are in view, unscrolled: each
     // inside the box every clipping ancestor (and the window) leaves visible.
     await shown(browser, ".stage-panel-section .stage-panel-member-card", NET_WAIT_MS);
-    const fit = (await browser.execute(() => {
-      const clip = (el: Element): DOMRect => {
-        let box = new DOMRect(0, 0, window.innerWidth, window.innerHeight);
-        for (let a = el.parentElement; a; a = a.parentElement) {
-          const s = getComputedStyle(a);
-          if (s.overflowX === "visible" && s.overflowY === "visible") continue;
-          const r = a.getBoundingClientRect();
-          const left = Math.max(box.left, r.left);
-          const top = Math.max(box.top, r.top);
-          box = new DOMRect(
-            left,
-            top,
-            Math.min(box.right, r.right) - left,
-            Math.min(box.bottom, r.bottom) - top
-          );
-        }
-        return box;
-      };
-      const inside = (
-        el: Element | null | undefined
-      ): { inside: boolean; el: number[]; clip: number[] } => {
-        if (!el) return { inside: false, el: [], clip: [] };
-        const r = el.getBoundingClientRect();
-        const c = clip(el);
-        const round = (b: DOMRect) => [b.left, b.top, b.right, b.bottom].map(Math.round);
-        return {
-          inside:
-            r.top >= c.top - 0.5 &&
-            r.bottom <= c.bottom + 0.5 &&
-            r.left >= c.left - 0.5 &&
-            r.right <= c.right + 0.5,
-          el: round(r),
-          clip: round(c),
+    // Where the Audience header and our row sit against every clipping
+    // ancestor; with `reach`, each is first scrolled into view (a user's
+    // scroll), then the panel's own scroll is put back.
+    const measure = async (reach: boolean) =>
+      (await browser.execute((reach: boolean) => {
+        const clip = (el: Element): DOMRect => {
+          let box = new DOMRect(0, 0, window.innerWidth, window.innerHeight);
+          for (let a = el.parentElement; a; a = a.parentElement) {
+            const s = getComputedStyle(a);
+            if (s.overflowX === "visible" && s.overflowY === "visible") continue;
+            const r = a.getBoundingClientRect();
+            const left = Math.max(box.left, r.left);
+            const top = Math.max(box.top, r.top);
+            box = new DOMRect(
+              left,
+              top,
+              Math.min(box.right, r.right) - left,
+              Math.min(box.bottom, r.bottom) - top
+            );
+          }
+          return box;
         };
+        const inside = (
+          el: Element | null | undefined
+        ): { inside: boolean; el: number[]; clip: number[] } => {
+          if (!el) return { inside: false, el: [], clip: [] };
+          if (reach) el.scrollIntoView({ block: "nearest", inline: "nearest" });
+          const r = el.getBoundingClientRect();
+          const c = clip(el);
+          const round = (b: DOMRect) => [b.left, b.top, b.right, b.bottom].map(Math.round);
+          return {
+            inside:
+              r.top >= c.top - 0.5 &&
+              r.bottom <= c.bottom + 0.5 &&
+              r.left >= c.left - 0.5 &&
+              r.right <= c.right + 0.5,
+            el: round(r),
+            clip: round(c),
+          };
+        };
+        const sections = Array.from(
+          document.querySelectorAll(".stage-panel-grid .stage-panel-section")
+        );
+        const audience = sections.find((s) =>
+          (s.querySelector(".stage-panel-section-title")?.textContent ?? "").includes("Audience")
+        );
+        const panel = document.querySelector(".stage-panel");
+        const seen = {
+          header: inside(audience?.querySelector(".stage-panel-section-title")),
+          row: inside(audience?.querySelector(".stage-panel-member-card")),
+          scrolled: panel?.scrollTop ?? -1,
+          window: [window.innerWidth, window.innerHeight],
+        };
+        if (reach && panel) panel.scrollTop = 0;
+        return seen;
+      }, reach)) as {
+        header: { inside: boolean; el: number[]; clip: number[] };
+        row: { inside: boolean; el: number[]; clip: number[] };
+        scrolled: number;
+        window: number[];
       };
-      const sections = Array.from(
-        document.querySelectorAll(".stage-panel-grid .stage-panel-section")
-      );
-      const audience = sections.find((s) =>
-        (s.querySelector(".stage-panel-section-title")?.textContent ?? "").includes("Audience")
-      );
-      return {
-        header: inside(audience?.querySelector(".stage-panel-section-title")),
-        row: inside(audience?.querySelector(".stage-panel-member-card")),
-        scrolled: document.querySelector(".stage-panel")?.scrollTop ?? -1,
-        window: [window.innerWidth, window.innerHeight],
-      };
-    })) as {
-      header: { inside: boolean; el: number[]; clip: number[] };
-      row: { inside: boolean; el: number[]; clip: number[] };
-      scrolled: number;
-      window: number[];
-    };
+
+    // ADR 0024, every control reachable: at the window's default opened size,
+    // where Symbiosis can lay reflowed, the Audience header and our row are
+    // each reached through the one vertical scroll.
+    const opened = (await browser.execute(
+      () =>
+        document.querySelector(".app-frame[data-skin-frame]")?.getAttribute("data-skin-layout") ??
+        "none"
+    )) as string;
+    const reached = opened === "reflowed" ? await measure(true) : null;
+    console.log(
+      reached
+        ? `[stage] opened reflowed ${reached.window.join("x")}: Audience header ${JSON.stringify(reached.header)}; our row ${JSON.stringify(reached.row)}`
+        : `[stage] the window opened ${opened}; no reflowed pass`
+    );
+    if (reached) await shot("stage-panel-reflowed");
+
+    // The authored slot at Symbiosis's served size: in view, unscrolled.
+    if (!(await layAuthored(browser, "symbiosis community window, stage panel"))) return;
+    const fit = await measure(false);
     console.log(
       `[stage] window ${fit.window.join("x")}, panel scrolled ${fit.scrolled}; Audience header ${JSON.stringify(fit.header)}; our row ${JSON.stringify(fit.row)}`
     );
@@ -189,6 +218,11 @@ describe("a stage's raise hand is shown, disabled with the Host's reason (PN1)",
       reason: state.reason.length > 0,
       dimmed: state.dimmed,
     }).toEqual({ shown: true, disabled: true, reason: true, dimmed: true });
+    if (reached)
+      expect({ reflowedHeader: reached.header.inside, reflowedRow: reached.row.inside }).toEqual({
+        reflowedHeader: true,
+        reflowedRow: true,
+      });
     expect({
       scrolled: fit.scrolled,
       header: fit.header.inside,

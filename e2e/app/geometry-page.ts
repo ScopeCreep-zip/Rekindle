@@ -385,7 +385,10 @@ export function treeFit(root: Element): TreeFit | null {
  * clone right after it with the pseudo-class swapped for a data attribute,
  * so the cascade, specificity and order stay WebKit's own; the attribute is
  * set on the element (and on it and its ancestors for `:focus-within`)
- * while its computed style is read; the clones are removed at the end. The
+ * while its computed style is read; the clones are removed at the end. A
+ * rule for the unfocused state (`:not(:focus-visible)`) is swapped in place
+ * instead, and put back at the end, since the forced element has no real
+ * focus to turn the original off. The
  * app draws its own ring for every element (`*:focus-visible`,
  * src/styles/regions.toml), so no UA rule is needed.
  */
@@ -398,14 +401,28 @@ export function focusIndicators(rootEl: Element, skip: string[]): { el: string; 
   const swap = (sel: string): string =>
     sel.replace(/:focus-visible\b/g, `[${FOCUS}]`).replace(/:focus-within\b/g, `[${WITHIN}]`).replace(/:focus(?![-\w])/g, `[${FOCUS}]`);
   type Owner = { cssRules: CSSRuleList; insertRule(rule: string, index: number): number; deleteRule(index: number): void };
-  const clones: { owner: Owner; rule: CSSRule }[] = [];
+  // A clone (`original` undefined) is deleted at the end; a swapped rule is
+  // put back as `original`.
+  const clones: { owner: Owner; rule: CSSRule; original?: string }[] = [];
   const isOwner = (r: unknown): r is Owner =>
     !!r && typeof (r as Owner).insertRule === "function" && (r as Owner).cssRules !== undefined;
   const clone = (owner: Owner): void => {
     for (let i = 0; i < owner.cssRules.length; i++) {
       const r = owner.cssRules[i];
       if (r instanceof CSSStyleRule && /:focus/.test(r.selectorText)) {
-        owner.insertRule(swap(r.selectorText) + r.cssText.slice(r.selectorText.length), i + 1);
+        const swapped = swap(r.selectorText) + r.cssText.slice(r.selectorText.length);
+        if (/:not\([^)]*:focus/.test(r.selectorText)) {
+          // A rule for the unfocused state (`:not(:focus-visible)`: the
+          // visibly-disabled outline) is swapped in place: left as it is it
+          // still matches the forced element, which has no real focus, where
+          // WebKit's own focus would turn it off.
+          const original = r.cssText;
+          owner.insertRule(swapped, i + 1);
+          owner.deleteRule(i);
+          clones.push({ owner, rule: owner.cssRules[i], original });
+          continue;
+        }
+        owner.insertRule(swapped, i + 1);
         clones.push({ owner, rule: owner.cssRules[i + 1] });
         i++;
         continue;
@@ -465,9 +482,11 @@ export function focusIndicators(rootEl: Element, skip: string[]): { el: string; 
     }
   } finally {
     (document.activeElement as HTMLElement | null)?.blur();
-    for (const { owner, rule } of clones.reverse()) {
+    for (const { owner, rule, original } of clones.reverse()) {
       const i = Array.from(owner.cssRules).indexOf(rule);
-      if (i >= 0) owner.deleteRule(i);
+      if (i < 0) continue;
+      owner.deleteRule(i);
+      if (original !== undefined) owner.insertRule(original, i);
     }
   }
   return out.slice(0, 12);
