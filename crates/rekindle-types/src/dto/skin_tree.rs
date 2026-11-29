@@ -99,6 +99,10 @@ pub type NodePieces = BTreeMap<PieceSlot, NodePiece>;
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NodeArt {
     pub normal: NodePieces,
+    /// The tab control's sizing artwork. Its selected page supplies the
+    /// paint while this set retains the pack's original image references.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub size_only: bool,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub states: BTreeMap<RegionState, NodePieces>,
     /// The Disabled set the serve draws for a refusal where the pack draws
@@ -126,6 +130,7 @@ impl NodeArt {
                 },
             )]),
             states: BTreeMap::new(),
+            size_only: false,
             refused: None,
         }
     }
@@ -474,6 +479,12 @@ pub struct ShellPopup {
 }
 
 impl SkinNode {
+    /// The artwork painted by this node, excluding tab control sizing art.
+    #[must_use]
+    pub fn paint_art(&self) -> Option<&NodeArt> {
+        self.art.as_ref().filter(|art| !art.size_only)
+    }
+
     /// The node's pressing triggers and its parts' (a control's label
     /// tile holding the part that runs it, StealthX's `XfireMenuText` >
     /// `FileMenu`).

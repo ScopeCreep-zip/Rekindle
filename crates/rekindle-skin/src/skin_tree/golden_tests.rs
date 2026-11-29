@@ -13,6 +13,9 @@ use crate::{builtin, images, manifest, package};
 pub(super) fn lines(nodes: &[SkinNode], depth: usize, out: &mut String) {
     for n in nodes {
         let _ = write!(out, "{}{} {:?}", "  ".repeat(depth), n.id, n.role);
+        if n.art.as_ref().is_some_and(|art| art.size_only) {
+            out.push_str(" (page art)");
+        }
         if let Some(l) = &n.label {
             let _ = write!(out, " label {:?}", l.text);
             if let Some(c) = l.cover {

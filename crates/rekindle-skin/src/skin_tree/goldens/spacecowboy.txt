@@ -86,7 +86,7 @@ popup InfoPopup
   InfoView InfoView
   ResizeRight Button target [-19, 0, 24, 470] art [19, 0, 5, 470] Size
   JoinButton Button target [0, -3, 54, 24] art [0, 3, 54, 18] Size
-  JoinChatTab ButtonBar
+  JoinChatTab ButtonBar (page art)
     HostChatButton Button target [0, -3, 54, 24] art [0, 3, 54, 18] Size
     JoinChatButton Button target [0, -3, 54, 24] art [0, 3, 54, 18] Size
     LeaveChatButton Button target [0, -3, 54, 24] art [0, 3, 54, 18] Size
