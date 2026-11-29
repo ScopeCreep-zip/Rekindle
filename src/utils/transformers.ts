@@ -1,5 +1,9 @@
 import type { DmHistoryGap } from "../ipc/channels/chat_events";
-import type { KeyStatus } from "../ipc/channels/community_governance_events";
+import type {
+  CatchUpView,
+  DeviceReEnrolControl,
+  KeyStatus,
+} from "../ipc/channels/community_governance_events";
 import type { ExpressionInfo, FriendInfo, Message as IpcMessage } from "../ipc/commands";
 import type { DeviceStatus } from "../ipc/commands/community";
 import type { GameInfo, MemberGroup } from "../ipc/commands/dto";
@@ -303,6 +307,7 @@ export function transformCommunityDetail(c: {
   onboardingComplete?: boolean;
   weAreCreator: boolean;
   deviceStatus: DeviceStatus;
+  deviceReEnrol: DeviceReEnrolControl;
   myDisplayName: string;
   myCardName?: string;
   myCustomStatus?: string;
@@ -319,6 +324,7 @@ export function transformCommunityDetail(c: {
     reason?: string | null;
   } | null;
   keyStatus?: KeyStatus | null;
+  catchUp?: CatchUpView | null;
   denied?: DeniedCapabilities;
 }): Community {
   return {
@@ -345,6 +351,7 @@ export function transformCommunityDetail(c: {
     onboardingComplete: c.onboardingComplete ?? true,
     weAreCreator: c.weAreCreator,
     deviceStatus: c.deviceStatus,
+    deviceReEnrol: c.deviceReEnrol,
     myDisplayName: c.myDisplayName,
     myCardName: c.myCardName ?? null,
     myCustomStatus: c.myCustomStatus ?? null,
@@ -358,6 +365,7 @@ export function transformCommunityDetail(c: {
     myBannerRef: c.myBannerRef ?? null,
     removed: c.removed ?? null,
     keyStatus: c.keyStatus ?? null,
+    catchUp: c.catchUp ?? null,
     denied: c.denied ?? {},
   };
 }

@@ -1,8 +1,9 @@
 //! The selection of a community lifecycle and invite request (plans D3.3, E3.1).
 
 use super::{
-    community, leave_escalations, members, pseudonym, unavailable, DaemonContext, Fact, IntentKind,
-    IpcResponse, LifecycleRequest, Notifies, Reversibility, Selection, Subject,
+    check_re_enrol_hold, community, leave_escalations, members, pseudonym, unavailable,
+    DaemonContext, Fact, IntentKind, IpcResponse, LifecycleRequest, Notifies, Reversibility,
+    Selection, Subject,
 };
 
 /// `selection` for the community lifecycle and invite requests.
@@ -178,6 +179,7 @@ pub(super) fn selection(
             s.notifies = Notifies::Subject;
         }
         LifecycleRequest::CommunityDeviceEnrol { anchor } => {
+            check_re_enrol_hold(ctx)?;
             // ADR 0022 rules 1-4: `p` endorses a fresh key minted on this
             // device; the review names the community and says every member
             // then trusts this device to sign as us, and an endorsement is
