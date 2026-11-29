@@ -4,7 +4,7 @@
 // which re-exports them.
 
 import type { Browser } from "webdriverio";
-import { NET_WAIT_MS, byText, gone, press, resolveIntent, shown, sleep, switchTo, waitForHandle, waitUntil, xpathString } from "../walk/helpers.ts";
+import { NET_WAIT_MS, byText, gone, press, resolveIntent, shown, skinPipeline, sleep, switchTo, waitForHandle, waitUntil, xpathString } from "../walk/helpers.ts";
 import { BUDDY, SETTINGS, pickNextFile } from "../walk/nav.ts";
 import type { User } from "./user.ts";
 
@@ -25,8 +25,16 @@ export async function applySkin(b: Browser, user: User, name: string): Promise<s
       await (await byText(b, ".form-tab", "Appearance")).click();
     }
   };
-  await onAppearance();
-  await shown(b, ".skin-row-shown .skin-name", NET_WAIT_MS);
+  // Appearance again on every read until its list shows the row in use:
+  // the menu's Profile can land after the first tab click.
+  await waitUntil(
+    async () => {
+      await onAppearance();
+      return (await b.$(".skin-row-shown .skin-name")).isDisplayed().catch(() => false);
+    },
+    NET_WAIT_MS,
+    "Settings never showed Appearance's skin in use",
+  );
   const inUse = async (): Promise<string> => {
     await onAppearance();
     return (await (await b.$(".skin-row-shown .skin-name")).getText().catch(() => "")).trim();
@@ -92,17 +100,8 @@ export async function applySkin(b: Browser, user: User, name: string): Promise<s
     NET_WAIT_MS,
     "",
   ).catch(async () => {
-    // Which side stopped: the sheet the Host serves now (get_skin, the call
-    // useSkin makes) against the one Settings links, and the one before.
-    const served = (await b.execute(async () => {
-      const w = window as unknown as {
-        __TAURI_INTERNALS__: { invoke(cmd: string, args: unknown): Promise<{ value: { tokensHref: string } }> };
-      };
-      return (await w.__TAURI_INTERNALS__.invoke("get_skin", { id: null })).value.tokensHref;
-    })) as string;
-    throw new Error(
-      `Settings never linked ${name}'s sheet: the Host serves ${served}; Settings links ${href || "none"}; before the pick ${before || "none"}`,
-    );
+    // Which side stopped, against the sheet linked before the pick.
+    throw new Error(`Settings never linked ${name}'s sheet (before the pick ${before || "none"}): ${await skinPipeline(b)}`);
   });
   return href;
 }
@@ -160,11 +159,13 @@ export async function skinShown(b: Browser, href: string): Promise<void> {
     },
     NET_WAIT_MS,
     "",
-  ).catch(() => {
+  ).catch(async () => {
+    // Where this window's apply stopped, and what the Host serves it now.
+    const pipeline = await skinPipeline(b, href);
     throw new Error(
       now.opening
-        ? `the window never showed the applied skin: still hidden behind data-skin-opening (sheet ${now.href || "none"})`
-        : `the window never showed the applied skin (shows ${now.href || "no sheet"})`,
+        ? `the window never showed the applied skin: still hidden behind data-skin-opening (sheet ${now.href || "none"}); ${pipeline}`
+        : `the window never showed the applied skin (shows ${now.href || "no sheet"}); ${pipeline}`,
     );
   });
 }

@@ -315,7 +315,11 @@ async function submitModal(b: Browser, user: User, input: string): Promise<void>
  */
 export async function communitiesTab(b: Browser): Promise<void> {
   if (await underTree(b)) {
-    await press(b, await shown(b, '[data-skin-role="tab:communities"], [data-skin-role="knob:communities"]'));
+    // The pack's own control for the view wherever the Host placed it: a
+    // tab, a knob (Combat's stops share one box) or a popup rail (StealthX);
+    // a press on a tab or knob node alone never reached StealthX's
+    // Communities (Linux: "no .community-item").
+    await showSkinView(b, "communities");
     await shown(b, '[data-skin-role="view:communities"]:not([hidden])');
     return;
   }

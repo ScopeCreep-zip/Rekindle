@@ -3,7 +3,7 @@
 // menu bar, the Settings window and modals.
 
 import type { Browser } from "webdriverio";
-import { NET_WAIT_MS, WAIT_MS, byText, gone, present, press, resolveIntent, shown, switchTo, typeInto, waitUntil, xpathString } from "./helpers.ts";
+import { NET_WAIT_MS, WAIT_MS, byText, gone, present, press, resolveIntent, shown, skinPipeline, switchTo, typeInto, waitUntil, xpathString } from "./helpers.ts";
 
 export const LOGIN = "login";
 export const BUDDY = "buddy-list";
@@ -32,8 +32,10 @@ export async function inBuddy(b: Browser): Promise<void> {
         );
       })) as boolean,
     NET_WAIT_MS,
-    "the buddy list showed neither its skin's tree nor its own bar",
-  );
+    "",
+  ).catch(async () => {
+    throw new Error(`the buddy list showed neither its skin's tree nor its own bar: ${await skinPipeline(b)}`);
+  });
 }
 
 /** Whether the buddy list is drawn as its skin's tree, authored or reflowed (call after `inBuddy`). */
@@ -54,7 +56,21 @@ export async function menu(b: Browser, trigger: string, item: string): Promise<v
   if (await underTree(b)) {
     const engine = ENGINE_MENU[trigger];
     if (!engine) throw new Error(`no engine menu for the "${trigger}" menu`);
-    const title = await shown(b, `[data-skin-action="menu:${engine}"]`);
+    const sel = `[data-skin-action="menu:${engine}"]`;
+    const title = await shown(b, sel).catch(async (e: unknown) => {
+      // What the pack serves for that menu and why none is displayed.
+      const seen = (await b.execute((s: string) => {
+        const layout = document.querySelector(".app-frame[data-skin-frame]")?.getAttribute("data-skin-layout") ?? "none";
+        const nodes = Array.from(document.querySelectorAll<HTMLElement>(s)).map((n) => {
+          const r = n.getBoundingClientRect();
+          const cs = getComputedStyle(n);
+          const hid = n.closest("[hidden]") as HTMLElement | null;
+          return `${n.dataset.skinNode} ${Math.round(r.width)}x${Math.round(r.height)} display=${cs.display} visibility=${cs.visibility}${hid ? ` under hidden ${hid.dataset.skinNode ?? hid.className}` : ""}`;
+        });
+        return `layout ${layout}; ${nodes.length ? nodes.join("; ") : "no node serves it"}`;
+      }, sel)) as string;
+      throw new Error(`${e instanceof Error ? e.message : String(e)}; ${seen}`);
+    });
     pressed = `${await title.getAttribute("data-skin-node")} (${await title.getAttribute("class")}, ${await title.getAttribute("aria-label")})`;
     await press(b, title);
   } else {

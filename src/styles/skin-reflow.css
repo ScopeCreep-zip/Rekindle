@@ -119,6 +119,21 @@
     min-inline-size: 0;
   }
 
+  /* A press plate: a part that takes the press with no art, words or parts
+   * of its own to draw (its art only sizes it, `NodeArt.sizeOnly`), such as
+   * xSLIMFIRE's FileMenu under its XfireMenuText caption. As authored
+   * (ResizeX/Y 100), it covers the node it sits in, so the caption is
+   * pressed and focused through it; in flow it had no box at all. */
+  .skin-reflow
+    [data-skin-node]
+    > [data-skin-node][data-skin-on]:not(
+      [data-reflow-art],
+      :has(> .skin-node-label, > .skin-reflow-label, > [data-skin-node])
+    ) {
+    position: absolute;
+    inset: 0;
+  }
+
   /* A label sits in flow with its node, not at the authored layout's cover box. */
   .skin-reflow .skin-node-label {
     position: static;

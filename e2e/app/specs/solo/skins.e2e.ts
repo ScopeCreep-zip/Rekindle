@@ -16,7 +16,7 @@ import path from "node:path";
 import { browser, expect } from "@wdio/globals";
 import type { Browser } from "webdriverio";
 import { type SkinTokenId, tokenVar } from "../../../../src/styles/generated/tokens.ts";
-import { NET_WAIT_MS, WAIT_MS, byText, press, resolveIntent, shown, switchTo, typeAndSend, waitForHandle, waitUntil } from "../../../walk/helpers.ts";
+import { NET_WAIT_MS, WAIT_MS, byText, press, resolveIntent, shown, skinPipeline, switchTo, typeAndSend, waitForHandle, waitUntil } from "../../../walk/helpers.ts";
 import { BUDDY, SETTINGS, openSettings } from "../../../walk/nav.ts";
 import { type Peer, peerAcceptGroup, peerSendDm, peerSendGroup, startFleet, stopFleet } from "../../fleet.ts";
 import { communitiesView, createCommunity, createGroup, createIdentity, createTextChannel, friendRow, friendsView, newUser, openChat, openCommunity, openGroup, postMessage, seesMessage, selectChannel, type User } from "../../journeys.ts";
@@ -179,17 +179,8 @@ describe("every built-in skin, applied for real", function () {
       NET_WAIT_MS,
       "",
     ).catch(async () => {
-      // Which side stopped: the sheet the Host serves now (get_skin, the call
-      // useSkin makes), the one Settings links, whether it loaded, and the one before.
-      const served = (await browser.execute(async () => {
-        const w = window as unknown as {
-          __TAURI_INTERNALS__: { invoke(cmd: string, args: unknown): Promise<{ value: { tokensHref: string } }> };
-        };
-        return (await w.__TAURI_INTERNALS__.invoke("get_skin", { id: null })).value.tokensHref;
-      })) as string;
-      throw new Error(
-        `Settings never linked a skin sheet for ${pack.name}: the Host serves ${served}; Settings links ${settingsNow.href || "none"} (loaded ${settingsNow.loaded}); before the pick ${before || "none"}`,
-      );
+      // Which side stopped, against the sheet linked before the pick.
+      throw new Error(`Settings never linked a skin sheet for ${pack.name} (before the pick ${before || "none"}): ${await skinPipeline(browser)}`);
     });
     const variant = pack.variants.find((v) => v.base === settingsNow.base);
     if (!variant) return { variant: `no ${settingsNow.base} variant, but the window's base is ${settingsNow.base}` };

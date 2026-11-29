@@ -94,7 +94,10 @@ async function setDisabled(on: boolean): Promise<void> {
 }
 
 describe("a disabled button is visibly disabled in every built-in pack (owner ruling)", function () {
-  this.timeout(1_800_000);
+  // Every pack walked or named: a pack's slow failure (two 120 s waits)
+  // ran out the 30 minutes before Simple X and XGlow were reached or
+  // reported (Linux: "of 12", neither listed).
+  this.timeout(5_400_000);
   const me: User = { ...newUser("disabled"), displayName: "Ari" };
 
   it("dashed inset outline, no layout shift, pixels unlike the enabled button, hover changes nothing", async () => {
@@ -104,9 +107,12 @@ describe("a disabled button is visibly disabled in every built-in pack (owner ru
     expect(packs.length).toBeGreaterThan(0);
     const faults: string[] = [];
     const walked: string[] = [];
+    // Settings is opened once, under the default skin, and stays open: an
+    // apply never closes it (windows/mod.rs destroys only login, call and
+    // popup windows), so no pack's own menu is the walk's route to it.
+    await openSettings(browser, "Appearance");
     for (const pack of packs) {
       try {
-        await openSettings(browser, "Appearance");
         const href = await applySkin(browser, me, pack.name);
         await openCommunity(browser, COMMUNITY);
         await skinShown(browser, href);
@@ -156,7 +162,10 @@ describe("a disabled button is visibly disabled in every built-in pack (owner ru
         }
         walked.push(pack.file);
       } catch (e) {
-        faults.push(`${pack.file}: not walked: ${(e instanceof Error ? e.message : String(e)).split("\n")[0]}`);
+        const why = `${pack.file}: not walked: ${(e instanceof Error ? e.message : String(e)).split("\n")[0]}`;
+        // Logged at once, so a run cut short still names each pack.
+        console.log(`[disabled] ${why}`);
+        faults.push(why);
       }
     }
     console.log(`[disabled] walked ${walked.length} of ${packs.length}: ${walked.join(", ")}`);

@@ -331,3 +331,31 @@ export function identityBarState(b: Browser): Promise<string> {
     return `field=${f ? JSON.stringify(f.value) : "gone"} focus=${focus} label=${JSON.stringify(label)} dialog=${!!document.querySelector(".intent-dialog")}`;
   });
 }
+
+/**
+ * Where the window `b` is in stands in applying its skin (useSkin): what the
+ * Host serves it (`get_skin`), the sheet it links, whether the applied sheet
+ * is staged (`media="not all"`: every image decoded, waiting on native's
+ * layout snapshot) or not (decoding, or never told), and its layout. For a
+ * failure's text, so a stalled apply names its side.
+ */
+export async function skinPipeline(b: Browser, want?: string): Promise<string> {
+  return (await b.execute(async (applied: string) => {
+    const link = document.getElementById("rekindle-skin") as HTMLLinkElement | null;
+    const staged = Array.from(document.querySelectorAll<HTMLLinkElement>('link[media="not all"]')).map((l) => l.getAttribute("href") ?? "");
+    const layout = document.querySelector(".app-frame[data-skin-frame]")?.getAttribute("data-skin-layout") ?? "no skin frame";
+    const w = window as unknown as {
+      __TAURI_INTERNALS__: { invoke(cmd: string, args: unknown): Promise<{ value: { tokensHref: string } }> };
+    };
+    const served = await w.__TAURI_INTERNALS__
+      .invoke("get_skin", { id: null })
+      .then((r) => r.value.tokensHref, (e: unknown) => `get_skin failed: ${String(e)}`);
+    const target = applied || served;
+    const stage = staged.includes(target)
+      ? "staged (waiting on native's layout)"
+      : staged.length
+        ? `not staged; other sheets staged ${JSON.stringify(staged)}`
+        : "not staged (decoding, or never told)";
+    return `the Host serves ${served}; linked ${link?.getAttribute("href") ?? "none"}${link && !link.sheet ? " (not loaded)" : ""}; ${target} ${stage}; layout ${layout}`;
+  }, want ?? "")) as string;
+}
