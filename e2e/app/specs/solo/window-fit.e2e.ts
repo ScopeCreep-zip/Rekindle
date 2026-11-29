@@ -13,7 +13,7 @@ import { switchTo } from "../../../walk/helpers.ts";
 import { BUDDY, openSettings } from "../../../walk/nav.ts";
 import { applySkin, createIdentity, newUser, type User } from "../../journeys.ts";
 import { builtinPacks } from "../../skin-pack.ts";
-import { nativeWayland, sizeWindow, skinLayoutShown, treeLimits } from "../../windows.ts";
+import { nativeWayland, servedMode, sizeWindow, skinLayoutShown, treeLimits } from "../../windows.ts";
 
 const packName = (file: string): string => {
   const pack = builtinPacks().find((p) => p.file === file);
@@ -33,18 +33,13 @@ async function buddySize(): Promise<{ width: number; height: number }> {
  */
 async function laysPerLimits(why: string): Promise<"authored" | "reflowed"> {
   await switchTo(browser, BUDDY);
-  const limits = await treeLimits(browser);
-  if (!limits) throw new Error(`${why}: the buddy list lays no skin tree`);
   const view = (await browser.execute(() => ({ width: innerWidth, height: innerHeight }))) as { width: number; height: number };
-  const { min, max } = limits;
-  const within =
-    view.width >= min.width && view.height >= min.height &&
-    view.width <= (max.width ?? Number.POSITIVE_INFINITY) && view.height <= (max.height ?? Number.POSITIVE_INFINITY);
-  const mode = within ? "authored" : "reflowed";
-  const numbers = `viewport ${view.width}x${view.height}, served min ${min.width}x${min.height}, max ${max.width ?? "-"}x${max.height ?? "-"}`;
-  console.log(`[fit] ${why}: ${numbers}; must lay ${mode}`);
-  await skinLayoutShown(browser, mode, `${why} (${numbers})`);
-  return mode;
+  const served = await servedMode(browser, view);
+  if (!served) throw new Error(`${why}: the buddy list lays no skin tree`);
+  const numbers = `viewport ${view.width}x${view.height}, ${served.why}`;
+  console.log(`[fit] ${why}: ${numbers}`);
+  await skinLayoutShown(browser, served.want, `${why} (${numbers})`);
+  return served.want;
 }
 
 describe("a skin's window size (SK2-N4 fit)", function () {
