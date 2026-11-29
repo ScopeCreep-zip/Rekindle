@@ -84,7 +84,7 @@ fn profile_patch_round_trips_on_the_bus() {
         patch: CommunityProfilePatch {
             bio: ProfileField::Set("Hello".into()),
             pronouns: ProfileField::Clear,
-            theme_color: ProfileField::Set(0x123456),
+            theme_color: ProfileField::Set(0x12_34_56),
             badges: ProfileField::Set(vec!["example".into()]),
             ..CommunityProfilePatch::default()
         },

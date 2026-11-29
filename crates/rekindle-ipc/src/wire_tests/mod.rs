@@ -19,19 +19,24 @@ use crate::protocol::{BusPayload, IpcResponse};
 /// Nested request families expand to one sample per leaf.
 macro_rules! samples {
     ($name:ident { $($(#[$attr:meta])* $variant:ident $( { $($field:ident: $value:expr),* $(,)? } )? $(=> $nested:ident)?),* $(,)? }) => {{
-        let _exhaustive = |sample: $name| match sample {
+        let variant_name = |sample: &$name| match sample {
             $($(#[$attr])* $name::$variant $( { $($field: _,)* } )? $( (samples!(@ignore $nested)) )? => stringify!($variant),)*
         };
-        let mut values = Vec::new();
-        $($(#[$attr])* samples!(@push values, $name::$variant $( { $($field: $value),* } )? $(=> $nested)?);)*
+        let rows = [
+            $($(#[$attr])* samples!(@row $name::$variant $( { $($field: $value),* } )? $(=> $nested)?),)*
+        ];
+        let count = rows.len();
+        let values: Vec<_> = rows.into_iter().flatten().collect();
+        let seen: std::collections::HashSet<_> = values.iter().map(variant_name).collect();
+        assert_eq!(seen.len(), count, "one row per {} variant", stringify!($name));
         values
     }};
     (@ignore $nested:ident) => { _ };
-    (@push $values:ident, $name:ident::$variant:ident => $nested:ident) => {
-        $values.extend($nested().into_iter().map($name::$variant))
+    (@row $name:ident::$variant:ident => $nested:ident) => {
+        $nested().into_iter().map($name::$variant).collect::<Vec<_>>()
     };
-    (@push $values:ident, $value:expr) => {
-        $values.push($value)
+    (@row $value:expr) => {
+        vec![$value]
     };
 }
 
@@ -39,6 +44,12 @@ mod community;
 mod requests;
 
 fn round_trip(name: &str, payload: BusPayload, correlated: bool) -> BusPayload {
+    let family = match &payload {
+        BusPayload::Request(_) => "request",
+        BusPayload::Response(_) => "response",
+        BusPayload::Event(_) => "event",
+        BusPayload::Media(_) => "media",
+    };
     let expected = serde_json::to_value(&payload).expect("JSON sample");
     let mut frame = Message::new(
         &MessageContext::new(Uuid::nil()),
@@ -49,9 +60,9 @@ fn round_trip(name: &str, payload: BusPayload, correlated: bool) -> BusPayload {
     if correlated {
         frame = frame.with_correlation(Uuid::from_u128(1));
     }
-    let bytes = encode_frame(&frame).unwrap_or_else(|e| panic!("{name}: {e}"));
+    let bytes = encode_frame(&frame).unwrap_or_else(|e| panic!("{family} {name}: {e}"));
     let decoded: Message<BusPayload> =
-        decode_frame(&bytes).unwrap_or_else(|e| panic!("{name}: {e}"));
+        decode_frame(&bytes).unwrap_or_else(|e| panic!("{family} {name}: {e}"));
     assert_eq!(decoded.msg_id, frame.msg_id, "{name}");
     assert_eq!(decoded.correlation_id, frame.correlation_id, "{name}");
     assert_eq!(
@@ -105,7 +116,7 @@ fn every_golden_event_crosses_the_bus() {
 
 #[test]
 fn stream_control_frames_cross_the_bus() {
-    let _exhaustive = |frame| match frame {
+    let frame_name = |frame: &StreamFrame| match frame {
         StreamFrame::Event(_) => "event",
         StreamFrame::Resumed(_) => "resumed",
         StreamFrame::InvalidSession => "invalid session",
@@ -118,13 +129,13 @@ fn stream_control_frames_cross_the_bus() {
             reason: StopReason::DataWiped,
         },
     ] {
-        round_trip("stream control", BusPayload::Event(frame), false);
+        round_trip(frame_name(&frame), BusPayload::Event(frame), false);
     }
 }
 
 #[test]
 fn every_response_crosses_the_bus() {
-    let _exhaustive = |response| match response {
+    let response_name = |response: &IpcResponse| match response {
         IpcResponse::Ok { .. } => "ok",
         IpcResponse::IntentRequired(_) => "intent required",
         IpcResponse::Error { .. } => "error",
@@ -153,7 +164,7 @@ fn every_response_crosses_the_bus() {
         let expected = serde_json::to_value(&response).unwrap();
         let bytes = serde_json::to_vec(&response).unwrap();
         let BusPayload::Response(decoded) =
-            round_trip("response", BusPayload::Response(bytes), true)
+            round_trip(response_name(&response), BusPayload::Response(bytes), true)
         else {
             panic!("expected a response");
         };
@@ -164,12 +175,6 @@ fn every_response_crosses_the_bus() {
 
 #[test]
 fn media_crosses_the_bus() {
-    let _exhaustive = |payload| match payload {
-        BusPayload::Request(_) => "request",
-        BusPayload::Response(_) => "response",
-        BusPayload::Event(_) => "event",
-        BusPayload::Media(_) => "media",
-    };
     round_trip(
         "media",
         BusPayload::Media(MediaFrame {
