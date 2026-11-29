@@ -5,8 +5,9 @@ use std::time::{Duration, Instant};
 
 use tauri::ipc::Channel;
 
+use super::super::skin_reveal::LOAD_LIMIT;
 use super::allocation::{set_allocation_staged, AllocationWidget};
-use super::{Show, SkinRevealEffect, State, LOAD_LIMIT};
+use super::{Show, SkinRevealEffect, State};
 
 const HREF: &str = "skin://same-skin";
 
@@ -167,4 +168,58 @@ fn an_uncommitted_finish_from_before_reload_keeps_the_new_watchdog() {
     assert!(!state.finish_apply(&active, None, now));
     assert!(watchdog.is_cancelled());
     assert!(state.apply.is_none());
+}
+
+/// Starts `serial` for `skin` at `href` as `start_apply` does: a delivery of
+/// its own where `claim` grants one, then the claim.
+fn start(
+    state: &mut State,
+    serial: u32,
+    skin: &str,
+    href: &str,
+    framed: bool,
+    now: Instant,
+) -> Option<String> {
+    let _ = state.claim(serial, skin, href, framed, now);
+    state.begin_apply(serial, skin, href, Channel::new(|_| Ok(())), now)
+}
+
+#[test]
+fn an_unframed_window_s_rapid_switches_link_the_last_one() {
+    // Settings or the profile: native delivers nothing; each document start
+    // is the newest switch. A, B and C start before any earlier finish.
+    let mut state = State::default();
+    let now = Instant::now();
+    let a = start(&mut state, 1, "a", "skin://a", false, now).expect("A claims");
+    let b = start(&mut state, 2, "b", "skin://b", false, now).expect("B replaces pending A");
+    // A's aborted finish arrives after B began: it cannot clear B.
+    assert!(!state.finish_apply(&a, None, now));
+    let c = start(&mut state, 3, "c", "skin://c", false, now).expect("C replaces pending B");
+    assert!(!state.finish_apply(&b, None, now));
+    assert!(!state.finish_apply(&a, Some("skin://a".into()), now));
+    // The last switch is the one committed.
+    assert!(state.finish_apply(&c, Some("skin://c".into()), now));
+    assert!(state.gate.committed_to("skin://c"));
+}
+
+#[test]
+fn an_unframed_window_s_older_start_cannot_replace_a_newer_one() {
+    let mut state = State::default();
+    let now = Instant::now();
+    let b = start(&mut state, 2, "b", "skin://b", false, now).expect("B claims");
+    assert!(start(&mut state, 1, "a", "skin://a", false, now).is_none());
+    assert!(state.finish_apply(&b, Some("skin://b".into()), now));
+}
+
+#[test]
+fn a_framed_window_s_stale_start_cannot_replace_native_s_delivery() {
+    // Native delivered C to the buddy list; a start for an older sheet
+    // (the document's first snapshot, say) is refused, not delivered.
+    let mut state = State::default();
+    let now = Instant::now();
+    let (_, active) = state.deliver("c".into(), "skin://c".into(), now);
+    assert!(start(&mut state, 5, "a", "skin://a", true, now).is_none());
+    assert!(!active.is_cancelled());
+    let c = start(&mut state, 6, "c", "skin://c", true, now).expect("C claims");
+    assert!(state.finish_apply(&c, Some("skin://c".into()), now));
 }

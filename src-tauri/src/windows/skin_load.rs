@@ -2,7 +2,6 @@
 
 use std::collections::HashMap;
 use std::future::Future;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -14,10 +13,9 @@ use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, WebviewWindow, WindowEvent};
 #[cfg(not(target_os = "linux"))]
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
-use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
-use super::skin_reveal::{Show, SkinRevealEffect, SkinRevealGate, LOAD_LIMIT};
+use super::skin_reveal::{Show, SkinRevealEffect};
 use crate::state::SharedState;
 
 #[cfg(target_os = "linux")]
@@ -25,31 +23,9 @@ use self::allocation::set_allocation_staged;
 
 #[cfg(any(target_os = "linux", test))]
 mod allocation;
+mod state;
 
-#[derive(Clone, Copy)]
-enum Opening {
-    Waiting,
-    Skinned,
-    Failed,
-}
-
-// A document restart resets its local serial. Native attempt IDs are
-// independent of a document and survive window label reuse.
-static NEXT_APPLY_ID: AtomicU64 = AtomicU64::new(1);
-
-struct Apply {
-    skin: String,
-    href: String,
-    end: Instant,
-    started: Option<(String, Channel<&'static str>)>,
-    stop: CancellationToken,
-}
-
-impl Drop for Apply {
-    fn drop(&mut self) {
-        self.stop.cancel();
-    }
-}
+use self::state::{Apply, Opening, State};
 
 struct Load {
     state: Mutex<State>,
@@ -69,116 +45,6 @@ impl Load {
 
     fn spawn(&self, name: &'static str, task: impl Future<Output = ()> + Send + 'static) {
         super::spawn_window_task(&self.tasks, name, task);
-    }
-}
-
-struct State {
-    gate: SkinRevealGate,
-    apply: Option<Apply>,
-    timed_out: Option<String>,
-    serial: u32,
-    staged: bool,
-    opening: watch::Sender<Opening>,
-}
-
-impl Default for State {
-    fn default() -> Self {
-        Self {
-            gate: SkinRevealGate::default(),
-            apply: None,
-            timed_out: None,
-            serial: 0,
-            staged: false,
-            opening: watch::channel(Opening::Waiting).0,
-        }
-    }
-}
-
-impl State {
-    fn new_document(&mut self) {
-        self.apply = None;
-        self.timed_out = None;
-        self.serial = 0;
-        self.gate.new_document();
-        self.opening = watch::channel(Opening::Waiting).0;
-    }
-
-    fn expects_delivery(&self, skin: &str, href: &str) -> bool {
-        !self.gate.failed()
-            && self.apply.as_ref().map_or_else(
-                || !self.gate.committed_to(href),
-                |apply| apply.skin != skin || apply.href != href,
-            )
-    }
-
-    fn deliver(
-        &mut self,
-        skin: String,
-        href: String,
-        now: Instant,
-    ) -> (Instant, CancellationToken) {
-        let stop = CancellationToken::new();
-        let end = now + LOAD_LIMIT;
-        self.timed_out = None;
-        self.apply = Some(Apply {
-            skin,
-            href,
-            end,
-            started: None,
-            stop: stop.clone(),
-        });
-        (end, stop)
-    }
-
-    fn begin_apply(
-        &mut self,
-        serial: u32,
-        skin: &str,
-        href: &str,
-        expired: Channel<&'static str>,
-        now: Instant,
-    ) -> Option<String> {
-        if self.gate.failed() || self.timed_out.as_deref() == Some(href) {
-            let _ = expired.send(SkinApplyFailure::LOAD_TIMEOUT_MESSAGE);
-            return None;
-        }
-        let apply = self.apply.as_mut()?;
-        if serial <= self.serial || skin != apply.skin || href != apply.href || now >= apply.end {
-            return None;
-        }
-        let id = NEXT_APPLY_ID.fetch_add(1, Ordering::Relaxed).to_string();
-        self.serial = serial;
-        apply.started = Some((id.clone(), expired));
-        Some(id)
-    }
-
-    fn expire_apply(&mut self, now: Instant) -> Option<Apply> {
-        let apply = self.apply.take_if(|apply| now >= apply.end)?;
-        self.timed_out = Some(apply.href.clone());
-        Some(apply)
-    }
-
-    /// Complete only the native attempt that the document started.
-    fn finish_apply(&mut self, attempt_id: &str, href: Option<String>, now: Instant) -> bool {
-        if self
-            .apply
-            .take_if(|apply| {
-                now < apply.end
-                    && href.as_ref().is_none_or(|href| href == &apply.href)
-                    && apply
-                        .started
-                        .as_ref()
-                        .is_some_and(|(id, _)| id == attempt_id)
-            })
-            .is_none()
-        {
-            return false;
-        }
-        if let Some(href) = href {
-            self.gate.commit(href, now);
-            return true;
-        }
-        false
     }
 }
 
@@ -531,12 +397,7 @@ pub(crate) fn start_apply(
     let load = load(window);
     let mut state = load.state.lock();
     let now = Instant::now();
-    if state.apply.is_none()
-        && state.timed_out.as_deref() != Some(href)
-        && !state.gate.failed()
-        && serial > state.serial
-    {
-        let (end, stop) = state.deliver(skin.to_owned(), href.to_owned(), now);
+    if let Some((end, stop)) = state.claim(serial, skin, href, framed(window), now) {
         watch_apply(window, &load, end, stop);
     }
     let attempt = state.begin_apply(serial, skin, href, expired, now);
