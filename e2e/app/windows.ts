@@ -443,14 +443,28 @@ function waylandHint(b: Browser): string {
  * at its opened size (Linux on ce462eace).
  */
 export function nativeWayland(b: Browser): boolean {
-  if (process.platform !== "linux" || !process.env.WAYLAND_DISPLAY) return false;
-  if (process.env.GDK_BACKEND === "x11") return false;
   const caps =
     (b as unknown as { requestedCapabilities?: Record<string, unknown> }).requestedCapabilities ??
     {};
   // `rekindle:app` is consumed by the launcher; it keeps the display here.
-  return (caps[DISPLAY_CAPABILITY] as AppCapability["display"] | undefined) !== "x11";
+  const display = caps[DISPLAY_CAPABILITY] as AppCapability["display"] | undefined;
+  const native =
+    process.platform === "linux" &&
+    Boolean(process.env.WAYLAND_DISPLAY) &&
+    process.env.GDK_BACKEND !== "x11" &&
+    display !== "x11";
+  // Once per worker (one spec file): whether this run resizes, and why, so
+  // a run's log proves its resize sweeps ran (or names why they did not).
+  if (!displayLogged) {
+    displayLogged = true;
+    console.log(
+      `[display] ${native ? "native Wayland: resize sweeps skipped (xdg-shell)" : "windows resize"} (platform ${process.platform}, WAYLAND_DISPLAY ${process.env.WAYLAND_DISPLAY ? "set" : "unset"}, runner GDK_BACKEND ${process.env.GDK_BACKEND ?? "unset"}, rekindle:display ${display ?? "unset"})`
+    );
+  }
+  return native;
 }
+
+let displayLogged = false;
 
 /**
  * Give the current window the inner (CSS viewport) size `size`, off
@@ -481,6 +495,8 @@ export async function sizeWindow(b: Browser, size: Size): Promise<void> {
     WAIT_MS,
     `window viewport stayed ${JSON.stringify(inner)}, wanted ${JSON.stringify(size)}${waylandHint(b)}`
   );
+  // Every resize that landed, so a run's log shows its sweeps really resized.
+  console.log(`[resize] viewport ${inner.width}x${inner.height} (asked ${size.width}x${size.height})`);
   // Let layout and any ResizeObserver work land (E7.12 waited 300 ms after
   // its window's IPC settled; a window behind others renders no frames, so
   // a frame callback cannot be the signal).

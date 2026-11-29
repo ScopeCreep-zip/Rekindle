@@ -84,6 +84,7 @@ describe("a skin's window size (SK2-N4 fit)", function () {
     // Squeezed below every frame: the window stays squeezed, the skin reflowed.
     await browser.setWindowSize(200, 300);
     const squeezed = await buddySize();
+    console.log(`[resize] squeezed: asked 200x300 (outer), window ${squeezed.width}x${squeezed.height}`);
     await applySkin(browser, me, packName("total-chaos"));
     expect(await laysPerLimits("Total Chaos in a squeezed window")).toBe("reflowed");
     expect(await buddySize()).toEqual(squeezed);
