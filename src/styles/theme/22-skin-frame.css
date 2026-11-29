@@ -4,8 +4,10 @@
    * rectangle where the skin lays no frame for it; either way the shaper
    * leaves its corners square, so the drawing must not round them
    * (`.app-frame`'s radius would leave four see-through corner pixels
-   * inside the cut). */
-  .app-frame[data-skin-window] {
+   * inside the cut). A reflowed window (ADR 0024) is a full rectangle, so
+   * its corners are square too (Linux skc: Total Chaos's chat at 332x290,
+   * 20 corner pixels not opaque). */
+  .app-frame:is([data-skin-window], [data-skin-layout="reflowed"]) {
     border-radius: 0;
   }
 
