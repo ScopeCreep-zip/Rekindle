@@ -10,6 +10,7 @@ use rekindle_ipc::protocol::IpcRequest;
 use rekindle_skin::shape::{silhouette, Mask, SCALE_ONE};
 use rekindle_types::dto::skin::{SkinWindow, WindowLayout};
 use rekindle_types::dto::skin_library::{SkinApplied, SkinFrames};
+use rekindle_types::dto::CommandError;
 use tauri::{AppHandle, Manager, PhysicalSize};
 
 use super::{ShapeRect, Silhouette};
@@ -220,6 +221,7 @@ pub fn refresh(app: &AppHandle, announced: Option<SkinApplied>) {
     tauri::async_runtime::spawn(async move {
         if let Err(error) = stage(&app, &state, generation, announced).await {
             tracing::debug!(%error, generation, "skin presentation not staged");
+            super::publish_failure(&app, generation, error);
         }
     });
 }
@@ -230,7 +232,12 @@ pub(in crate::windows) async fn prepare(
     app: &AppHandle,
     state: &SharedState,
 ) -> Result<(), String> {
-    stage(app, state, super::begin_fetch(app), None).await
+    let generation = super::begin_fetch(app);
+    stage(app, state, generation, None).await.map_err(|error| {
+        let words = error.to_string();
+        super::publish_failure(app, generation, error);
+        words
+    })
 }
 
 async fn stage(
@@ -238,23 +245,29 @@ async fn stage(
     state: &SharedState,
     generation: u64,
     announced: Option<SkinApplied>,
-) -> Result<(), String> {
+) -> Result<(), CommandError> {
     let skin = if let Some(skin) = announced {
         skin
     } else {
         crate::host_call::call::<SkinApplied>(state, IpcRequest::SkinGet { id: None })
-            .await
-            .map_err(|e| e.to_string())?
+            .await?
             .value
     };
     let frames = crate::host_call::call::<SkinFrames>(state, IpcRequest::SkinFrames)
-        .await
-        .map_err(|e| e.to_string())?
+        .await?
         .value;
     if frames.id != skin.id || frames.tokens_href != skin.tokens_href {
-        return Err("Host skin frames were superseded during fetch".to_owned());
+        return Err(CommandError::internal(
+            "Host skin frames were superseded during fetch",
+        ));
     }
-    super::set_frames(app, generation, decode(frames)?, skin).await
+    super::set_frames(
+        app,
+        generation,
+        decode(frames).map_err(CommandError::internal)?,
+        skin,
+    )
+    .await
 }
 
 #[cfg(test)]

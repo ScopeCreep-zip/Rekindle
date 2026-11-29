@@ -9,6 +9,7 @@
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import type { Browser } from "webdriverio";
+import { errorMessage } from "../../src/utils/error.ts";
 import { sleep, WAIT_MS, waitUntil } from "../walk/helpers.ts";
 import { checkGeometry, type Findings, treeFitIn } from "./geometry.ts";
 import type { TreeFit } from "./geometry-page.ts";
@@ -203,7 +204,7 @@ export interface TreeLimits {
  * limit), or undefined when the window lays no tree.
  */
 export async function treeLimits(b: Browser): Promise<TreeLimits | undefined> {
-  type Got = TreeLimits | { none: true } | { error: string };
+  type Got = TreeLimits | { none: true } | { error: string } | { rejected: unknown };
   const got = (await b.execute((): Promise<Got> => {
     // The window's skin frame in either layout (ADR 0024: `data-skin-frame`
     // always; `data-skin-window` only while authored).
@@ -238,9 +239,10 @@ export async function treeLimits(b: Browser): Promise<TreeLimits | undefined> {
             }
           : { error: `no served shell for ${popup ?? kind ?? "this window"}` };
       },
-      (e: unknown): Got => ({ error: `get_skin failed: ${String(e)}` })
+      (e: unknown): Got => ({ rejected: e })
     );
   })) as Got;
+  if ("rejected" in got) throw new Error(`get_skin failed: ${errorMessage(got.rejected)}`);
   if ("error" in got) throw new Error(got.error);
   return "none" in got ? undefined : got;
 }

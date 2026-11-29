@@ -5,6 +5,7 @@ import { commands } from "../ipc/commands";
 import type { BrandGlyphName, SkinApplied, SkinApplyFailure } from "../ipc/commands/dto";
 import type { SkinLayoutSnapshot, SkinShell } from "../ipc/commands/dto_skin_tree";
 import { Channel } from "../ipc/invoke";
+import { errorMessage } from "../utils/error";
 import {
   commitLayout,
   committedLayout,
@@ -131,7 +132,10 @@ export function useSkin(): void {
     .then((skin) => {
       if (!stopped && !received) apply(skin);
     })
-    .catch(logSkinError);
+    .catch((error: unknown) => {
+      if (!stopped && !received) showSkinError(errorMessage(error));
+      logSkinError(error);
+    });
   onCleanup(() => {
     stopped = true;
     stopLayout?.();
@@ -145,7 +149,7 @@ function showOpeningError(message: string): void {
   openingFailed = true;
   pending?.abort();
   document.documentElement.dataset.skinOpening = "";
-  showSkinError(message);
+  if (!skinError) showSkinError(message);
 }
 
 /**
@@ -164,7 +168,7 @@ function showSkinError(message: string): void {
 }
 
 function logSkinError(error: unknown): void {
-  console.error("Skin presentation failed", error);
+  console.error("Skin presentation failed", errorMessage(error));
 }
 
 let generation = 0;

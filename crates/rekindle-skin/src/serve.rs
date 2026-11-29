@@ -37,7 +37,10 @@ use crate::registry::{resolve, Base, TokenEntry, ENTRIES};
 use crate::shape;
 use crate::tokens;
 
+mod builtin_files;
 mod image;
+
+pub use builtin_files::BuiltinFiles;
 pub(crate) mod projection;
 
 /// The stylesheet's file name.
@@ -393,15 +396,19 @@ pub fn body(bytes: &[u8], address: &str, file: File<'_>) -> Result<Option<Body>,
         })),
         File::Image { hash, ext } => {
             let bytes = image::named(bytes, address, hash, ext)?;
-            Ok(bytes.map(|bytes| Body {
-                content_type: if ext == "gif" {
-                    "image/gif"
-                } else {
-                    "image/png"
-                },
-                bytes,
-            }))
+            Ok(bytes.map(|bytes| image_body(ext, bytes)))
         }
+    }
+}
+
+fn image_body(ext: &str, bytes: Vec<u8>) -> Body {
+    Body {
+        content_type: if ext == "gif" {
+            "image/gif"
+        } else {
+            "image/png"
+        },
+        bytes,
     }
 }
 

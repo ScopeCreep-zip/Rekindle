@@ -5,6 +5,7 @@
 // instead (platform/pointer_input.rs synthesises the full sequence).
 
 import { Key, type Browser } from "webdriverio";
+import { errorMessage } from "../../src/utils/error.ts";
 
 type El = Awaited<ReturnType<Browser["$"]>>;
 
@@ -340,22 +341,27 @@ export function identityBarState(b: Browser): Promise<string> {
  * failure's text, so a stalled apply names its side.
  */
 export async function skinPipeline(b: Browser, want?: string): Promise<string> {
-  return (await b.execute(async (applied: string) => {
+  const { served, rejected, link, loaded, staged, layout } = await b.execute(async () => {
     const link = document.getElementById("rekindle-skin") as HTMLLinkElement | null;
     const staged = Array.from(document.querySelectorAll<HTMLLinkElement>('link[media="not all"]')).map((l) => l.getAttribute("href") ?? "");
     const layout = document.querySelector(".app-frame[data-skin-frame]")?.getAttribute("data-skin-layout") ?? "no skin frame";
     const w = window as unknown as {
       __TAURI_INTERNALS__: { invoke(cmd: string, args: unknown): Promise<{ value: { tokensHref: string } }> };
     };
-    const served = await w.__TAURI_INTERNALS__
+    const outcome = await w.__TAURI_INTERNALS__
       .invoke("get_skin", { id: null })
-      .then((r) => r.value.tokensHref, (e: unknown) => `get_skin failed: ${String(e)}`);
-    const target = applied || served;
-    const stage = staged.includes(target)
-      ? "staged (waiting on native's layout)"
-      : staged.length
-        ? `not staged; other sheets staged ${JSON.stringify(staged)}`
-        : "not staged (decoding, or never told)";
-    return `the Host serves ${served}; linked ${link?.getAttribute("href") ?? "none"}${link && !link.sheet ? " (not loaded)" : ""}; ${target} ${stage}; layout ${layout}`;
-  }, want ?? "")) as string;
+      .then(
+        (r) => ({ served: r.value.tokensHref, rejected: null }),
+        (e: unknown) => ({ served: null, rejected: e })
+      );
+    return { ...outcome, link: link?.getAttribute("href") ?? "none", loaded: !link || !!link.sheet, staged, layout };
+  });
+  const answer = served ?? `get_skin failed: ${errorMessage(rejected)}`;
+  const target = want || answer;
+  const stage = staged.includes(target)
+    ? "staged (waiting on native's layout)"
+    : staged.length
+      ? `not staged; other sheets staged ${JSON.stringify(staged)}`
+      : "not staged (decoding, or never told)";
+  return `the Host serves ${answer}; linked ${link}${loaded ? "" : " (not loaded)"}; ${target} ${stage}; layout ${layout}`;
 }

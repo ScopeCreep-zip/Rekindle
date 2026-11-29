@@ -29,7 +29,7 @@ const imports = {
   `,
   "../ipc/commands": `
     export const commands = {
-      getSkin: () => new Promise(() => {}),
+      getSkin: () => fixture.getSkin?.() ?? new Promise(() => {}),
       waitSkinOpen: () => new Promise(() => {}),
       async startSkinApply(serial, _, href, expired) {
         fixture.startedHref = href;
@@ -66,6 +66,9 @@ const imports = {
 globalThis.fixture = fixture;
 registerHooks({
   resolve(specifier, context, next) {
+    if (context.parentURL?.split("?")[0] === hook.href && specifier === "../utils/error") {
+      return next("../utils/error.ts", context);
+    }
     if (context.parentURL?.split("?")[0] === hook.href && Object.hasOwn(imports, specifier)) {
       return {
         url: `data:text/javascript,${encodeURIComponent(imports[specifier])}`,
@@ -260,4 +263,25 @@ test("a framed window commits its sheet only with the layout of the same skin, t
     media: undefined,
   });
   assert.deepEqual(fixture.order.slice(-2), ["finish", `acknowledge ${nextSkin.tokensHref}`]);
+});
+
+
+test("get_skin shows the backend's refusal and remediation", async () => {
+  fixture.alerts.length = 0;
+  fixture.getSkin = () => Promise.reject({
+    type: "failed",
+    data: {
+      code: 500,
+      message: "skin helper: the validator could not start",
+      remediation: "Install the validator",
+    },
+  });
+  try {
+    const { useSkin } = await import(`${hook.href}?get-refused`);
+    useSkin();
+    await flush();
+    assert.equal(fixture.alerts[0]?.textContent, "skin helper: the validator could not start — Install the validator");
+  } finally {
+    delete fixture.getSkin;
+  }
 });

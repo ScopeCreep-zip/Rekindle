@@ -82,7 +82,7 @@ mod skin_apply_failed;
 mod skin_draft;
 #[cfg(unix)]
 #[path = "skin_tests.rs"]
-mod skin_requests;
+pub(in crate::host) mod skin_requests;
 #[cfg(unix)]
 #[path = "skin_serve_tests.rs"]
 mod skin_serve;

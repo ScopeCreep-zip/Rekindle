@@ -25,12 +25,7 @@ pub async fn get_skin(
     if id.is_none() && crate::windows::frame_of_label(window.label()).is_some() {
         return crate::windows::validated_skin(&window)
             .await
-            .map(|value| Done { value, undo: None })
-            .ok_or_else(|| CommandError::Failed {
-                code: 503,
-                message: "The window is waiting for validated skin content".to_owned(),
-                remediation: None,
-            });
+            .map(|value| Done { value, undo: None });
     }
     host_call::call(&state, IpcRequest::SkinGet { id }).await
 }

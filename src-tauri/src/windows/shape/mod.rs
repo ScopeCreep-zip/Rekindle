@@ -23,7 +23,8 @@ use std::sync::Arc;
 
 use parking_lot::Mutex;
 use rekindle_types::dto::skin::SkinWindow;
-use rekindle_types::dto::skin_library::SkinApplied;
+use rekindle_types::dto::skin_library::{SkinApplied, SkinApplyFailure};
+use rekindle_types::dto::CommandError;
 use tauri::{AppHandle, Manager, WebviewWindow, WindowEvent};
 use tokio::sync::{oneshot, watch};
 
@@ -42,7 +43,7 @@ pub use skin::{frame_of, frame_of_label, refresh};
 struct Generation {
     serial: u64,
     frames: skin::SkinFrameMap,
-    skin: Option<SkinApplied>,
+    skin: Option<Arc<SkinApplied>>,
 }
 
 struct Shaped {
@@ -59,9 +60,16 @@ struct Shaped {
     ignoring: Arc<AtomicBool>,
 }
 
+enum Delivery {
+    Pending,
+    Ready(Arc<SkinApplied>),
+    Failed(CommandError),
+}
+
 struct ShapeRegistry {
     windows: Mutex<HashMap<String, Arc<Shaped>>>,
     generation: Mutex<Arc<Generation>>,
+    delivery: watch::Sender<Delivery>,
     requested: AtomicBool,
     fetch: AtomicU64,
 }
@@ -75,6 +83,7 @@ impl Default for ShapeRegistry {
                 frames: skin::SkinFrameMap::new(),
                 skin: None,
             })),
+            delivery: watch::channel(Delivery::Pending).0,
             requested: AtomicBool::new(false),
             fetch: AtomicU64::new(0),
         }
@@ -114,18 +123,48 @@ pub(super) fn initial_size(app: &AppHandle, label: &str) -> Option<(f64, f64)> {
     Some(sizing::preferred(frame, layout))
 }
 
-pub async fn validated_skin(window: &WebviewWindow) -> Option<SkinApplied> {
-    let scoped = scoped(window)?;
-    let mut generation = scoped.validated.subscribe();
-    let wait = tokio::time::timeout(
-        super::skin_reveal::LOAD_LIMIT,
-        generation.wait_for(|generation| generation.skin.is_some()),
-    );
-    let generation = tokio::select! {
-        result = wait => result.ok()?.ok()?,
-        _ = super::skin_load::wait_open(window) => return None,
+pub async fn validated_skin(window: &WebviewWindow) -> Result<SkinApplied, CommandError> {
+    let delivery = registry(window.app_handle()).delivery.subscribe();
+    wait_validated(delivery, super::skin_load::wait_open(window)).await
+}
+
+async fn wait_validated(
+    mut delivery: watch::Receiver<Delivery>,
+    opening: impl std::future::Future<Output = Result<Option<&'static str>, &'static str>>,
+) -> Result<SkinApplied, CommandError> {
+    let content = async {
+        let delivery = delivery
+            .wait_for(|delivery| !matches!(delivery, Delivery::Pending))
+            .await
+            .map_err(|_| CommandError::internal("The skin delivery was replaced"))?;
+        match &*delivery {
+            Delivery::Ready(skin) => Ok(skin.as_ref().clone()),
+            Delivery::Failed(error) => Err(error.clone()),
+            Delivery::Pending => unreachable!("wait_for returned a pending skin delivery"),
+        }
     };
-    generation.skin.clone()
+    // An already published skin or Host error is authoritative even if
+    // the older document's reveal watchdog has also reported failure.
+    tokio::select! {
+        biased;
+        result = tokio::time::timeout(super::skin_reveal::LOAD_LIMIT, content) => {
+            result.map_err(|_| skin_load_timeout())?
+        }
+        result = opening => {
+            match result {
+                Err(message) => Err(CommandError::internal(message)),
+                Ok(_) => Err(skin_load_timeout()),
+            }
+        }
+    }
+}
+
+fn skin_load_timeout() -> CommandError {
+    CommandError::Failed {
+        code: 503,
+        message: SkinApplyFailure::LOAD_TIMEOUT_MESSAGE.to_owned(),
+        remediation: None,
+    }
 }
 
 fn scoped(window: &WebviewWindow) -> Option<Arc<Shaped>> {
@@ -327,7 +366,23 @@ fn begin_fetch(app: &AppHandle) -> u64 {
     let state = registry(app);
     let _presentation = state.generation.lock();
     state.requested.store(true, Ordering::Release);
-    state.fetch.fetch_add(1, Ordering::SeqCst) + 1
+    let serial = state.fetch.fetch_add(1, Ordering::SeqCst) + 1;
+    state.delivery.send_if_modified(|delivery| {
+        let failed = matches!(delivery, Delivery::Failed(_));
+        if failed {
+            *delivery = Delivery::Pending;
+        }
+        failed
+    });
+    serial
+}
+
+fn publish_failure(app: &AppHandle, serial: u64, error: CommandError) {
+    let state = registry(app);
+    let _presentation = state.generation.lock();
+    if state.fetch.load(Ordering::SeqCst) == serial {
+        state.delivery.send_replace(Delivery::Failed(error));
+    }
 }
 
 async fn set_frames(
@@ -335,22 +390,23 @@ async fn set_frames(
     serial: u64,
     frames: skin::SkinFrameMap,
     skin: SkinApplied,
-) -> Result<(), String> {
+) -> Result<(), CommandError> {
     let handle = app.clone();
     let (reply, result) = oneshot::channel();
     app.run_on_main_thread(move || {
         let state = registry(&handle);
+        let skin = Arc::new(skin);
         let generation = Arc::new(Generation {
             serial,
             frames,
-            skin: Some(skin.clone()),
+            skin: Some(Arc::clone(&skin)),
         });
         {
             let mut selected = state.generation.lock();
             if !is_latest(&handle, &generation) {
-                let _ = reply.send(Err(
-                    "Host skin presentation was superseded during fetch".to_owned()
-                ));
+                let _ = reply.send(Err(CommandError::internal(
+                    "Host skin presentation was superseded during fetch",
+                )));
                 return;
             }
             *selected = Arc::clone(&generation);
@@ -369,9 +425,15 @@ async fn set_frames(
             send(
                 &window,
                 &WebviewEvent::Subscription(SubscriptionEvent::System(SystemEvent::SkinChanged {
-                    skin: skin.clone(),
+                    skin: skin.as_ref().clone(),
                 })),
             );
+        }
+        {
+            let _presentation = state.generation.lock();
+            if is_latest(&handle, &generation) {
+                state.delivery.send_replace(Delivery::Ready(skin));
+            }
         }
         for (label, shaped) in windows {
             if let Some(window) = handle.get_webview_window(&label) {
@@ -380,6 +442,12 @@ async fn set_frames(
         }
         let _ = reply.send(Ok(()));
     })
-    .map_err(|error| error.to_string())?;
-    result.await.map_err(|error| error.to_string())?
+    .map_err(|error| CommandError::internal(error.to_string()))?;
+    result
+        .await
+        .map_err(|error| CommandError::internal(error.to_string()))?
 }
+
+#[cfg(test)]
+#[path = "delivery_tests.rs"]
+mod delivery_tests;

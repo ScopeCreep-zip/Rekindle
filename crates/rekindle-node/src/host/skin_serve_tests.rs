@@ -134,6 +134,8 @@ async fn a_library_skin_is_announced_and_served_no_store() {
             .await,
     );
     assert_eq!(css.cache_control, "no-store");
+    let path = format!("/{a}/tokens.css");
+    assert_eq!(host.skin_file(&path).await.unwrap(), css);
 
     // Locked, the library is out of reach.
     let lock = host.call(Caller::shell(), IpcRequest::Lock).await;
@@ -142,6 +144,10 @@ async fn a_library_skin_is_announced_and_served_no_store() {
         .call(Caller::shell(), file(format!("/{a}/tokens.css")))
         .await;
     assert_eq!(status_of(&answer), Some(404));
+    assert!(matches!(
+        host.skin_file(&path).await,
+        Err(rekindle_types::dto::CommandError::Failed { code: 404, .. })
+    ));
 }
 
 /// The built-in cache is process-wide, so a host's helper must not define
@@ -193,11 +199,25 @@ async fn one_hosts_helper_cannot_change_the_builtins_another_host_serves() {
 
 #[tokio::test]
 async fn skin_frames_are_the_shown_skins_validated_layouts() {
+    // Another test may already have validated the default in this process.
+    // Use a pack no other Host fixture loads and an explicitly missing helper.
+    let cold_dir = tempfile::tempdir().unwrap();
+    let cold = offline_host(&cold_dir).await;
+    crate::host::skin::login::set_builtin(cold.root(), "builtin:onyx").unwrap();
+    cold.ctx
+        .skin
+        .helper
+        .set(rekindle_skin::helper::HelperOpts {
+            path: cold_dir.path().join("missing-helper"),
+            timeout: rekindle_skin::helper::HELPER_TIMEOUT,
+            footprint_cap: rekindle_skin::helper::FOOTPRINT_BYTES,
+        })
+        .unwrap();
+    let refused = cold.call(Caller::shell(), IpcRequest::SkinFrames).await;
+    assert!(matches!(refused, IpcResponse::Error { code: 500, .. }));
+
     let dir = tempfile::tempdir().unwrap();
     let host = offline_host(&dir).await;
-    // No helper: no validated package, so no frames.
-    let refused = host.call(Caller::shell(), IpcRequest::SkinFrames).await;
-    assert!(matches!(refused, IpcResponse::Error { .. }), "{refused:?}");
     let canonical = validate::run(builtin::PACKS[0].bytes).unwrap();
     host.ctx
         .skin

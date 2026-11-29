@@ -18,7 +18,7 @@
 use std::sync::OnceLock;
 
 use crate::helper::{self, HelperError, HelperOpts};
-use crate::output::Canonical;
+use parking_lot::Mutex;
 
 /// The prefix of a built-in's skin id (`app_settings.skin_id`'s `GLOB
 /// 'builtin:*'`).
@@ -97,7 +97,8 @@ pub const PACKS: [Builtin; 11] = [
 ];
 
 /// Each pack's helper-validated canonical package, once per process.
-static VALIDATED: [OnceLock<Canonical>; PACKS.len()] = [const { OnceLock::new() }; PACKS.len()];
+static VALIDATED: [OnceLock<()>; PACKS.len()] = [const { OnceLock::new() }; PACKS.len()];
+static VALIDATING: [Mutex<()>; PACKS.len()] = [const { Mutex::new(()) }; PACKS.len()];
 
 /// Each pack's address: BLAKE3 of its committed bytes, which is the
 /// address of the only canonical package [`validated`] accepts for it.
@@ -110,40 +111,62 @@ pub fn find(skin_id: &str) -> Option<(usize, &'static Builtin)> {
     PACKS.iter().enumerate().find(|(_, b)| b.id == id)
 }
 
+/// The content address of the pack at `index` in [`PACKS`].
+///
+/// # Panics
+/// The index must name a built-in.
+#[must_use]
+pub fn address(index: usize) -> &'static str {
+    &addresses()[index]
+}
+
+fn addresses() -> &'static [String; PACKS.len()] {
+    ADDRESSES
+        .get_or_init(|| std::array::from_fn(|i| blake3::hash(PACKS[i].bytes).to_hex().to_string()))
+}
+
 /// The built-in whose canonical package has `address` (a `skin://` path's
 /// first segment), and its index in [`PACKS`]: looked up by address, so
 /// serving one file validates one pack, not every pack.
 #[must_use]
 pub fn by_address(address: &str) -> Option<(usize, &'static Builtin)> {
-    let addresses = ADDRESSES
-        .get_or_init(|| std::array::from_fn(|i| blake3::hash(PACKS[i].bytes).to_hex().to_string()));
-    let i = addresses.iter().position(|a| a == address)?;
+    let i = addresses().iter().position(|a| a == address)?;
     Some((i, &PACKS[i]))
 }
 
-/// The canonical package of the built-in `skin_id`: validated by the
-/// helper at `opts` on first use in this process, the result kept for
-/// every later call. A failure is not kept, so a helper that did not
-/// answer is tried again on the next use; nor is an answer that is not
-/// the committed pack ([`HelperError::NotTheBuiltin`]), so one host's
-/// helper cannot define the built-ins another host serves.
+/// The committed package, if the helper has already validated it.
+#[must_use]
+pub fn cached(index: usize) -> Option<&'static Builtin> {
+    VALIDATED.get(index)?.get()?;
+    PACKS.get(index)
+}
+
+/// Validate the built-in `skin_id` with the helper on first use. The helper
+/// must return the committed bytes. Keep the successful check and use those
+/// static bytes; a failed check can be retried.
 ///
 /// `Ok(None)` when `skin_id` names no built-in pack.
 ///
 /// # Errors
-/// What [`helper::validate`] returns.
-pub fn validated(skin_id: &str, opts: &HelperOpts) -> Result<Option<Canonical>, HelperError> {
+/// What [`helper::validate`] returns, or [`HelperError::NotTheBuiltin`].
+pub fn validated(
+    skin_id: &str,
+    opts: &HelperOpts,
+) -> Result<Option<&'static Builtin>, HelperError> {
     let Some((i, pack)) = find(skin_id) else {
         return Ok(None);
     };
-    if let Some(c) = VALIDATED[i].get() {
-        return Ok(Some(c.clone()));
+    if VALIDATED[i].get().is_none() {
+        let _validation = VALIDATING[i].lock();
+        if VALIDATED[i].get().is_none() {
+            let canonical = helper::validate(pack.bytes, opts)?;
+            if canonical.bytes != pack.bytes {
+                return Err(HelperError::NotTheBuiltin(skin_id.to_owned()));
+            }
+            let _ = VALIDATED[i].set(());
+        }
     }
-    let canonical = helper::validate(pack.bytes, opts)?;
-    if canonical.bytes != pack.bytes {
-        return Err(HelperError::NotTheBuiltin(skin_id.to_owned()));
-    }
-    Ok(Some(VALIDATED[i].get_or_init(|| canonical).clone()))
+    Ok(Some(pack))
 }
 
 #[cfg(test)]

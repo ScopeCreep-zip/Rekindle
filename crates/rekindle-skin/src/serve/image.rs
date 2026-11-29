@@ -13,12 +13,12 @@ use crate::regions::still;
 use crate::{builtin, manifest};
 
 /// The checked ZIP and an index of the shipped files' content addresses.
-struct Archive {
-    package: Package<'static>,
+pub(super) struct BuiltinArchive {
+    pub(super) package: Package<'static>,
     by_ext: BTreeMap<String, BTreeMap<String, &'static [u8]>>,
 }
 
-impl Archive {
+impl BuiltinArchive {
     fn read(bytes: &'static [u8]) -> Result<Self, SkinError> {
         let package = package::read(bytes)?;
         let mut by_ext = BTreeMap::<String, BTreeMap<_, _>>::new();
@@ -33,11 +33,22 @@ impl Archive {
         }
         Ok(Self { package, by_ext })
     }
+
+    pub(super) fn named(&self, hash: &str, ext: &str) -> Option<&'static [u8]> {
+        self.by_ext.get(ext)?.get(hash).copied()
+    }
 }
 
-type ArchiveSlot = OnceLock<Result<Archive, SkinError>>;
+type ArchiveSlot = OnceLock<Result<BuiltinArchive, SkinError>>;
 static ARCHIVES: [ArchiveSlot; builtin::PACKS.len()] =
     [const { OnceLock::new() }; builtin::PACKS.len()];
+
+pub(super) fn archive(index: usize) -> Result<&'static BuiltinArchive, SkinError> {
+    ARCHIVES[index]
+        .get_or_init(|| BuiltinArchive::read(builtin::PACKS[index].bytes))
+        .as_ref()
+        .map_err(Clone::clone)
+}
 
 /// The `ext` image of the canonical package `bytes` at `address` whose
 /// bytes have address `hash`; `Ok(None)` for one it neither holds nor makes.
@@ -47,12 +58,9 @@ pub(super) fn named(
     hash: &str,
     ext: &str,
 ) -> Result<Option<Vec<u8>>, SkinError> {
-    if let Some((index, pack)) = projection::embedded(bytes, address) {
-        let archive = ARCHIVES[index]
-            .get_or_init(|| Archive::read(pack.bytes))
-            .as_ref()
-            .map_err(Clone::clone)?;
-        if let Some(data) = archive.by_ext.get(ext).and_then(|files| files.get(hash)) {
+    if let Some((index, _)) = projection::embedded(bytes, address) {
+        let archive = archive(index)?;
+        if let Some(data) = archive.named(hash, ext) {
             return Ok(Some(data.to_vec()));
         }
         return derived(bytes, &archive.package, address, hash, ext);
