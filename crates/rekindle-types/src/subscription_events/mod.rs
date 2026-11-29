@@ -53,22 +53,20 @@ use serde::{Deserialize, Serialize};
 /// Top-level subscription event. Every signal the subscription manager
 /// emits is one of these. Consumers receive them via
 /// `SubscriptionManager::subscribe()`.
-/// Externally tagged and `camelCase` on purpose. This type crosses two
-/// wires: postcard on the daemon IPC socket (`ipc/framing.rs`), which
-/// cannot decode an internally/adjacently tagged enum, and JSON to the
-/// Tauri webview, which wants the project's camelCase convention.
-/// External tagging is the one representation that satisfies both.
+/// The family tag is external so it works in postcard and the webview's
+/// camelCase JSON. Fields that need the webview's tagged or sparse JSON
+/// shape use [`crate::wire_json`] on the bus.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum SubscriptionEvent {
     /// Channel message lifecycle (new, edited, deleted, pinned, thread).
-    ChannelMessage(ChannelMessageEvent),
+    ChannelMessage(#[serde(with = "crate::wire_json")] ChannelMessageEvent),
     /// Typing indicators (channel and DM).
     Typing(TypingEvent),
     /// Member presence changes (online, away, game activity).
     Presence(PresenceEvent),
     /// Community membership lifecycle (join, leave, ban, kick, timeout, roles).
-    Membership(MembershipEvent),
+    Membership(#[serde(with = "crate::wire_json")] MembershipEvent),
     /// Friend lifecycle (request, accept, reject, remove).
     Friend(FriendEvent),
     /// Group-DM lifecycle (invite, join, leave, key rotation, send state).

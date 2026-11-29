@@ -17,8 +17,8 @@ use uuid::Uuid;
 /// Postcard encoding is positional, so a field change makes old and new
 /// frames mutually unreadable. The bus server drops a frame whose
 /// `wire_version` is not this one; the Noise prologue
-/// (`REKINDLE-IPC-v3`) already refuses a mismatched peer at handshake.
-pub const WIRE_VERSION: u8 = 3;
+/// (`REKINDLE-IPC-v4`) already refuses a mismatched peer at handshake.
+pub const WIRE_VERSION: u8 = 4;
 
 /// This build's protocol id (`build.rs`: a hash of the sources that shape a
 /// frame). Both ends send it in the Noise handshake and refuse a peer whose

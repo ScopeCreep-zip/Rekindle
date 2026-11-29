@@ -14,6 +14,7 @@ pub enum SettingsRequest {
     /// Edit our own community profile. Each field can stay, clear, or be set.
     CommunityUpdateProfile {
         community: String,
+        #[serde(with = "rekindle_types::wire_json")]
         patch: CommunityProfilePatch,
     },
 
@@ -21,6 +22,7 @@ pub enum SettingsRequest {
     /// fingerprint.
     CommunitySetDisplayName {
         community: String,
+        #[serde(with = "rekindle_types::wire_json")]
         display_name: ProfileField<String>,
     },
 
@@ -67,6 +69,7 @@ pub enum SettingsRequest {
     /// Set a community's onboarding flow (`MANAGE_COMMUNITY`).
     OnboardingConfigSet {
         community: String,
+        #[serde(with = "rekindle_types::wire_json")]
         config: OnboardingConfigEdit,
     },
 
@@ -76,6 +79,7 @@ pub enum SettingsRequest {
     /// Set a community's welcome screen (`MANAGE_COMMUNITY`).
     WelcomeScreenSet {
         community: String,
+        #[serde(with = "rekindle_types::wire_json")]
         screen: WelcomeScreenDto,
     },
 

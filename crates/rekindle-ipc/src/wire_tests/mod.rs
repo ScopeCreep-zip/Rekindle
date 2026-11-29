@@ -1,0 +1,185 @@
+//! Coverage for the cleartext frame codec used inside Noise.
+
+use std::collections::{BTreeMap, HashSet};
+use std::time::Instant;
+
+use rekindle_types::intent::{IntentId, IntentKind, Reversibility, UndoOffer};
+use rekindle_types::subscription_events::{
+    Cursor, EventCategory, Sequenced, StopReason, StreamFrame, SubscriptionEvent,
+};
+use rekindle_types::video::{Codec, MediaFrame};
+use serde_json::{json, Value};
+use uuid::Uuid;
+
+use crate::framing::{decode_frame, encode_frame};
+use crate::message::{Message, MessageContext, SecurityLevel};
+use crate::protocol::{BusPayload, IpcResponse};
+
+/// Each row supplies both a constructor and an arm in an exhaustive match.
+/// Nested request families expand to one sample per leaf.
+macro_rules! samples {
+    ($name:ident { $($(#[$attr:meta])* $variant:ident $( { $($field:ident: $value:expr),* $(,)? } )? $(=> $nested:ident)?),* $(,)? }) => {{
+        let _exhaustive = |sample: $name| match sample {
+            $($(#[$attr])* $name::$variant $( { $($field: _,)* } )? $( (samples!(@ignore $nested)) )? => stringify!($variant),)*
+        };
+        let mut values = Vec::new();
+        $($(#[$attr])* samples!(@push values, $name::$variant $( { $($field: $value),* } )? $(=> $nested)?);)*
+        values
+    }};
+    (@ignore $nested:ident) => { _ };
+    (@push $values:ident, $name:ident::$variant:ident => $nested:ident) => {
+        $values.extend($nested().into_iter().map($name::$variant))
+    };
+    (@push $values:ident, $value:expr) => {
+        $values.push($value)
+    };
+}
+
+mod community;
+mod requests;
+
+fn round_trip(name: &str, payload: BusPayload, correlated: bool) -> BusPayload {
+    let expected = serde_json::to_value(&payload).expect("JSON sample");
+    let mut frame = Message::new(
+        &MessageContext::new(Uuid::nil()),
+        payload,
+        SecurityLevel::Authenticated,
+        Instant::now(),
+    );
+    if correlated {
+        frame = frame.with_correlation(Uuid::from_u128(1));
+    }
+    let bytes = encode_frame(&frame).unwrap_or_else(|e| panic!("{name}: {e}"));
+    let decoded: Message<BusPayload> =
+        decode_frame(&bytes).unwrap_or_else(|e| panic!("{name}: {e}"));
+    assert_eq!(decoded.msg_id, frame.msg_id, "{name}");
+    assert_eq!(decoded.correlation_id, frame.correlation_id, "{name}");
+    assert_eq!(
+        serde_json::to_value(&decoded.payload).unwrap(),
+        expected,
+        "{name}"
+    );
+    assert_eq!(encode_frame(&decoded).unwrap(), bytes, "{name}");
+    decoded.payload
+}
+
+#[test]
+fn every_request_crosses_the_bus() {
+    for request in requests::request_samples() {
+        let name = request.name();
+        round_trip(name, BusPayload::Request(Box::new(request)), false);
+    }
+}
+
+fn golden_events() -> BTreeMap<String, Value> {
+    serde_json::from_str(include_str!(
+        "../../../rekindle-types/tests/golden/subscription_events.json"
+    ))
+    .expect("subscription event goldens")
+}
+
+#[test]
+fn every_golden_event_crosses_the_bus() {
+    let cursor = Cursor { epoch: 11, seq: 42 };
+    let mut categories = HashSet::new();
+    for (name, json) in golden_events() {
+        // The golden corpus also pins JSON for standalone intent vocabulary.
+        if name.starts_with("intent.") {
+            continue;
+        }
+        let event: SubscriptionEvent =
+            serde_json::from_value(json.clone()).unwrap_or_else(|e| panic!("{name}: {e}"));
+        categories.insert(event.category());
+        let decoded = round_trip(
+            &name,
+            BusPayload::Event(StreamFrame::Event(Box::new(Sequenced { cursor, event }))),
+            false,
+        );
+        let BusPayload::Event(StreamFrame::Event(event)) = decoded else {
+            panic!("{name}: expected a journaled event");
+        };
+        assert_eq!(serde_json::to_value(event.event).unwrap(), json, "{name}");
+    }
+    assert_eq!(categories, EventCategory::ALL.into_iter().collect());
+}
+
+#[test]
+fn stream_control_frames_cross_the_bus() {
+    let _exhaustive = |frame| match frame {
+        StreamFrame::Event(_) => "event",
+        StreamFrame::Resumed(_) => "resumed",
+        StreamFrame::InvalidSession => "invalid session",
+        StreamFrame::HostStopping { .. } => "host stopping",
+    };
+    for frame in [
+        StreamFrame::Resumed(Cursor { epoch: 11, seq: 42 }),
+        StreamFrame::InvalidSession,
+        StreamFrame::HostStopping {
+            reason: StopReason::DataWiped,
+        },
+    ] {
+        round_trip("stream control", BusPayload::Event(frame), false);
+    }
+}
+
+#[test]
+fn every_response_crosses_the_bus() {
+    let _exhaustive = |response| match response {
+        IpcResponse::Ok { .. } => "ok",
+        IpcResponse::IntentRequired(_) => "intent required",
+        IpcResponse::Error { .. } => "error",
+    };
+    let pending = golden_events()
+        .remove("intentPending.intentPending")
+        .unwrap();
+    let SubscriptionEvent::IntentPending(review) = serde_json::from_value(pending).unwrap() else {
+        panic!("expected the intent review golden");
+    };
+    for response in [
+        IpcResponse::Ok {
+            data: json!({"nested": [true, null, {"message": "ok"}]}),
+            reversibility: Some(Reversibility::ReversibleByInverse(
+                IntentKind::JoinCommunity,
+            )),
+            undo: Some(UndoOffer {
+                id: IntentId::v7(1_000, [7; 10]),
+                inverse: IntentKind::JoinCommunity,
+                expires_at_ms: 100,
+            }),
+        },
+        IpcResponse::IntentRequired(review),
+        IpcResponse::error_with_remediation(403, "unlock required", "unlock"),
+    ] {
+        let expected = serde_json::to_value(&response).unwrap();
+        let bytes = serde_json::to_vec(&response).unwrap();
+        let BusPayload::Response(decoded) =
+            round_trip("response", BusPayload::Response(bytes), true)
+        else {
+            panic!("expected a response");
+        };
+        let response: IpcResponse = serde_json::from_slice(&decoded).unwrap();
+        assert_eq!(serde_json::to_value(response).unwrap(), expected);
+    }
+}
+
+#[test]
+fn media_crosses_the_bus() {
+    let _exhaustive = |payload| match payload {
+        BusPayload::Request(_) => "request",
+        BusPayload::Response(_) => "response",
+        BusPayload::Event(_) => "event",
+        BusPayload::Media(_) => "media",
+    };
+    round_trip(
+        "media",
+        BusPayload::Media(MediaFrame {
+            stream_id: "stream".into(),
+            sequence: 7,
+            keyframe: true,
+            codec: Codec::Vp9,
+            payload: vec![0, 1, 255],
+            timestamp_ms: 100,
+        }),
+        false,
+    );
+}
