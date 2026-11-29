@@ -65,6 +65,7 @@ pub enum GovernanceEvent {
     OpPublication {
         community: String,
         op: String,
+        #[serde(with = "crate::wire_json")]
         state: OpPublicationState,
     },
 

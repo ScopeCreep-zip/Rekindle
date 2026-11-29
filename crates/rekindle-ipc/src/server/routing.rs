@@ -2,45 +2,95 @@
 
 use std::sync::Arc;
 
+use serde::Deserialize;
 use uuid::Uuid;
 
 use super::{ServerState, DAEMON_AGENT_NAME, RATE_LIMIT_MAX_TOKENS, RATE_LIMIT_REFILL_MS};
 
 use crate::framing::{decode_frame, encode_frame};
-use crate::message::{Message, WIRE_VERSION};
-use crate::protocol::BusPayload;
+use crate::message::{Message, SecurityLevel, Timestamp, WIRE_VERSION};
+use crate::protocol::{BusPayload, IpcResponse};
 
-/// Route a received frame to the appropriate destination(s).
-///
-/// Pure router — the server has zero knowledge of IPC request/response
-/// semantics. It decodes the `Message<BusPayload>` envelope for routing
-/// metadata (correlation_id, sender, security_level, verified_sender_name)
-/// and forwards the frame to the correct destination(s).
-///
-/// - If `correlation_id` is set: this is a response — route to the
-///   connection that originated the matching request.
-/// - If `correlation_id` is None: this is a new request or broadcast —
-///   record the `msg_id` for response routing and forward to all other
-///   connections at sufficient clearance.
-pub(super) async fn route_frame(state: &Arc<ServerState>, sender_conn_id: u64, payload: &[u8]) {
-    // Decode the message envelope. Single type for all bus traffic.
-    let mut msg: Message<BusPayload> = match decode_frame(payload) {
-        Ok(m) => m,
-        Err(e) => {
-            tracing::warn!(conn_id = sender_conn_id, error = %e, "malformed frame, dropping");
-            return;
+/// Prefix of the positional Message envelope through the BusPayload tag.
+/// Only these fields can be recovered if the rest of the frame is malformed.
+#[derive(Deserialize)]
+struct FramePrefix {
+    version: u8,
+    id: Uuid,
+    correlation: Option<Uuid>,
+    _sender: Uuid,
+    _timestamp: Timestamp,
+    payload: PayloadKind,
+}
+
+/// Unit variants read just the postcard discriminant of BusPayload.
+#[derive(Deserialize)]
+enum PayloadKind {
+    Request,
+    Response,
+    Event,
+    Media,
+}
+
+/// Route an authenticated application frame. False closes the sender's
+/// connection so an uncorrelatable request cannot leave it waiting.
+pub(super) async fn route_frame(
+    state: &Arc<ServerState>,
+    sender_conn_id: u64,
+    payload: &[u8],
+) -> bool {
+    match decode_frame::<Message<BusPayload>>(payload) {
+        Ok(msg) if msg.wire_version == WIRE_VERSION => {
+            route_message(state, sender_conn_id, msg).await;
+            true
         }
-    };
-    if msg.wire_version != WIRE_VERSION {
-        tracing::warn!(
-            conn_id = sender_conn_id,
-            got = msg.wire_version,
-            expected = WIRE_VERSION,
-            "wire version mismatch, dropping"
-        );
-        return;
+        Ok(msg) => {
+            tracing::warn!(
+                conn_id = sender_conn_id,
+                got = msg.wire_version,
+                expected = WIRE_VERSION,
+                "wire version mismatch, closing"
+            );
+            false
+        }
+        Err(e) => {
+            tracing::warn!(conn_id = sender_conn_id, error = %e, "malformed IPC frame");
+            reject_malformed(state, sender_conn_id, payload).await
+        }
     }
+}
 
+async fn reject_malformed(state: &ServerState, conn_id: u64, payload: &[u8]) -> bool {
+    let Ok((prefix, _)) = postcard::take_from_bytes::<FramePrefix>(payload) else {
+        return false;
+    };
+    if prefix.version != WIRE_VERSION {
+        return false;
+    }
+    match (prefix.payload, prefix.correlation) {
+        (PayloadKind::Request, None) => {
+            let response = IpcResponse::error(400, "malformed IPC request");
+            // Answer the authenticated sender directly. This path does not use
+            // the pending map or any client-supplied identity or clearance.
+            send_direct(state, conn_id, prefix.id, SecurityLevel::Open, &response).await
+        }
+        (PayloadKind::Response, Some(id)) if is_daemon(state, conn_id).await => {
+            let target = state.pending_requests.write().await.remove(&id);
+            if let Some(target) = target {
+                let response = IpcResponse::error(502, "malformed IPC response from daemon");
+                send_direct(state, target, id, SecurityLevel::Open, &response).await;
+            }
+            true
+        }
+        _ => false,
+    }
+}
+
+async fn route_message(
+    state: &Arc<ServerState>,
+    sender_conn_id: u64,
+    mut msg: Message<BusPayload>,
+) {
     // Rate limit check: token bucket per connection.
     //
     // Daemon→client media frames BYPASS this limit: the token bucket bounds a
@@ -349,20 +399,37 @@ async fn reply_direct(
     request: &Message<BusPayload>,
     response: &crate::protocol::IpcResponse,
 ) {
+    send_direct(
+        state,
+        conn_id,
+        request.msg_id,
+        request.security_level,
+        response,
+    )
+    .await;
+}
+
+async fn send_direct(
+    state: &ServerState,
+    conn_id: u64,
+    request_id: Uuid,
+    level: SecurityLevel,
+    response: &IpcResponse,
+) -> bool {
     let body = match serde_json::to_vec(response) {
         Ok(body) => body,
         Err(e) => {
             tracing::error!(conn_id, error = %e, "reply serialization failed");
-            return;
+            return false;
         }
     };
     let reply = Message {
         wire_version: WIRE_VERSION,
-        msg_id: request.msg_id,
+        msg_id: request_id,
         sender: Uuid::nil(),
-        correlation_id: Some(request.msg_id),
+        correlation_id: Some(request_id),
         timestamp: crate::message::Timestamp::now(state.epoch),
-        security_level: request.security_level,
+        security_level: level,
         verified_sender_name: Some(DAEMON_AGENT_NAME.to_string()),
         verified_sender_key: None,
         verified_sender_conn: None,
@@ -373,11 +440,13 @@ async fn reply_direct(
     match encode_frame(&reply) {
         Ok(bytes) => {
             if let Some(conn) = state.connections.read().await.get(&conn_id) {
-                if conn.tx.try_send(bytes).is_err() {
-                    tracing::warn!(conn_id, "reply dropped: channel full");
+                if conn.tx.try_send(bytes).is_ok() {
+                    return true;
                 }
+                tracing::warn!(conn_id, "reply dropped: channel full");
             }
         }
         Err(e) => tracing::error!(conn_id, error = %e, "reply encode failed"),
     }
+    false
 }

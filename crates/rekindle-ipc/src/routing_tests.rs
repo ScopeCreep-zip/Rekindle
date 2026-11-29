@@ -221,3 +221,89 @@ async fn before_the_daemon_connects_requests_get_503_not_silence() {
         "answered, not timed out"
     );
 }
+
+#[tokio::test]
+async fn only_a_recoverable_request_prefix_gets_a_correlated_error() {
+    use tokio::io::{self, BufReader, BufWriter};
+
+    use crate::framing::{decode_frame, encode_frame, read_noise_message};
+    use crate::noise::{client_handshake, HandshakePeer};
+    use crate::transport::{self, PeerCredentials};
+
+    let bus = Bus::start().await;
+    let client_key = generate_keypair().unwrap();
+    let (stream, peer) = transport::connect(&bus.sock).await.unwrap();
+    let (read, write) = io::split(stream);
+    let mut reader = BufReader::new(read);
+    let mut writer = BufWriter::new(write);
+    let mut noise = client_handshake(
+        &mut reader,
+        &mut writer,
+        &bus.server_pub,
+        client_key.as_inner(),
+        HandshakePeer {
+            local_uid: PeerCredentials::local().uid,
+            remote_uid: peer.uid,
+            socket_path: &bus.sock,
+        },
+    )
+    .await
+    .unwrap();
+
+    let frame = Message::new(
+        &MessageContext::new(Uuid::now_v7()),
+        BusPayload::Request(Box::new(IpcRequest::Status)),
+        SecurityLevel::Open,
+        bus.server.epoch(),
+    );
+    let mut bytes = encode_frame(&frame).unwrap();
+    bytes.pop().expect("the last envelope field");
+    noise.write_frame(&mut writer, &bytes).await.unwrap();
+
+    let encrypted = tokio::time::timeout(WAIT, read_noise_message(&mut reader))
+        .await
+        .expect("the bus answers the malformed request")
+        .unwrap();
+    let reply = noise.read_message(&encrypted).unwrap().unwrap();
+    let reply: Message<BusPayload> = decode_frame(&reply).unwrap();
+    assert_eq!(reply.correlation_id, Some(frame.msg_id));
+    let BusPayload::Response(json) = reply.payload else {
+        panic!("expected response");
+    };
+    let response: IpcResponse = serde_json::from_slice(&json).unwrap();
+    assert!(matches!(response, IpcResponse::Error { code: 400, .. }));
+
+    // This one has a wire version but no recoverable request identifier.
+    noise
+        .write_frame(&mut writer, &[crate::WIRE_VERSION])
+        .await
+        .unwrap();
+    let eof = tokio::time::timeout(WAIT, read_noise_message(&mut reader))
+        .await
+        .expect("the bus closes on an unreadable header");
+    assert!(matches!(eof, Err(crate::IpcError::ConnectionClosed)));
+}
+
+#[tokio::test]
+async fn malformed_response_json_fails_the_correlated_request() {
+    let mut bus = Bus::start().await;
+    let (client, _) = bus.client().await;
+    let request = tokio::spawn(async move {
+        client
+            .request(IpcRequest::Status, SecurityLevel::Open, WAIT)
+            .await
+    });
+    let received = bus.next_request().await;
+    bus.daemon
+        .respond(b"not JSON".to_vec(), received.msg_id, SecurityLevel::Open)
+        .await
+        .unwrap();
+    let result = tokio::time::timeout(Duration::from_secs(1), request)
+        .await
+        .expect("the waiter is notified of an unreadable response")
+        .unwrap();
+    assert!(matches!(
+        result,
+        Err(crate::IpcError::DeserializationFailed { .. })
+    ));
+}
