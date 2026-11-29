@@ -48,13 +48,12 @@ import { decodePng, encodePng, over, type Rgba } from "../../png.ts";
 import { type Box, type Cut, disagreements, silhouette } from "../../silhouette.ts";
 import { ACCESSIBLE_VARIANT, builtinPacks, type SkinPack } from "../../skin-pack.ts";
 import { befriendFleet } from "../../social.ts";
-import { BUDDY_LIST, servedSize, sizeWindow, sizeWindowServed, treeLimits } from "../../windows.ts";
+import { BUDDY_LIST, nativeWayland, servedSize, sizeWindow, sizeWindowServed, treeLimits } from "../../windows.ts";
 
 const OUT = path.join(import.meta.dirname, "..", "..", "out", "shape");
 // The accessible variant (plan SK14) re-lays only Symbiosis's controls: its
 // window shape is Symbiosis's, and xtask's silhouette reads pack files only.
 const PACKS = builtinPacks().filter((p) => p.file !== ACCESSIBLE_VARIANT.file);
-const NATIVE_WAYLAND = process.platform === "linux" && Boolean(process.env.WAYLAND_DISPLAY) && process.env.GDK_BACKEND !== "x11";
 
 
 
@@ -175,9 +174,22 @@ describe("a skinned window is the skin's shape", function () {
     writeFileSync(path.join(dir, `${file}-over-grey.png`), encodePng(over(img, [128, 128, 128])));
     writeFileSync(path.join(dir, `${file}-over-magenta.png`), encodePng(over(img, [255, 0, 255])));
     const scale = Math.round((img.width * 1000) / viewport.width);
-    const cut = silhouette(pack.file, frame, viewport.width, viewport.height, scale);
     const found: Record<string, unknown> = {};
     const where = `${file} ${viewport.width}x${viewport.height}`;
+    // ADR 0024: below the pack's minimum native lays the skin reflowed, on a
+    // rectangular window: no authored cut is measured there, and the window
+    // must draw every pixel (none clear).
+    const mode = (await browser.execute(
+      () => document.querySelector(".app-frame[data-skin-frame]")?.getAttribute("data-skin-layout") ?? "none"
+    )) as string;
+    console.log(`[shape] ${pack.name} ${where}: the window lays the skin ${mode}`);
+    if (mode === "reflowed") {
+      let clear = 0;
+      for (let i = 3; i < img.data.length; i += 4) if (img.data[i] < 255) clear += 1;
+      if (clear !== 0) found[`${where} reflowed`] = `${clear} px not opaque: a reflowed window is a full rectangle`;
+      return found;
+    }
+    const cut = silhouette(pack.file, frame, viewport.width, viewport.height, scale);
     const cutOff = disagreements(img, cut);
     if (cutOff.outsideDrawn + cutOff.insideClear !== 0) found[`${where} at ${scale}‰`] = cutOff;
     // The content box is the pack's content region exactly. The profile
@@ -225,8 +237,10 @@ describe("a skinned window is the skin's shape", function () {
       const found: Record<string, unknown> = {};
       await switchTo(browser, BUDDY);
       Object.assign(found, await measure(pack, "main", "buddy-list", href));
-      Object.assign(found, await titleStrip("buddy-list"));
-      if (!NATIVE_WAYLAND) {
+      // The authored title strip: only where the window lays the skin authored.
+      if ((await browser.execute(() => document.querySelector(".app-frame[data-skin-frame]")?.getAttribute("data-skin-layout"))) !== "reflowed")
+        Object.assign(found, await titleStrip("buddy-list"));
+      if (!nativeWayland(browser)) {
         // A resize queues a fresh native allocation pass for the cut: grown
         // from the app default, or the pack's served minimum where wider, by
         // 60x80, held to its served maximum (rekindle_skin::shape::max_size,

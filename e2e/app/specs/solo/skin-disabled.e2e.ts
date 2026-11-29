@@ -35,11 +35,16 @@ interface Look {
   box: number[];
 }
 
-/** The button's outline and box, as the engine computes them. */
+/**
+ * The button's outline and box, as the engine computes them, after it is
+ * scrolled into view: every box and crop is taken where the button is on
+ * screen (a hover scrolls it there, which moved the box from y 771 to 151).
+ */
 async function look(): Promise<Look | null> {
   return (await browser.execute((sel: string) => {
     const el = document.querySelector<HTMLElement>(sel);
     if (!el) return null;
+    el.scrollIntoView({ block: "center", inline: "nearest" });
     const cs = getComputedStyle(el);
     const r = el.getBoundingClientRect();
     return {
@@ -114,6 +119,8 @@ describe("a disabled button is visibly disabled in every built-in pack (owner ru
           NET_WAIT_MS,
           `${pack.name}: the enrolled device's Re-enrol button is not disabled by the Host`
         );
+        // The pointer away from the button, then its look on screen.
+        await browser.execute(() => (document.activeElement as HTMLElement | null)?.blur());
         const disabled = await look();
         if (!disabled) throw new Error("the Re-enrol button is gone");
         if (disabled.outline !== "dashed" || disabled.width !== "1px" || disabled.offset !== "-1px")
@@ -122,7 +129,11 @@ describe("a disabled button is visibly disabled in every built-in pack (owner ru
           );
         const still = await pixels(disabled.box);
         await (await browser.$(BUTTON)).moveTo();
-        const hovered = await pixels(disabled.box);
+        // Hovered: the box again (a hover must not move it), and its pixels there.
+        const atHover = await look();
+        if (atHover && atHover.box.some((v, i) => Math.abs(v - disabled.box[i]) > 0.5))
+          faults.push(`${pack.name}: hovering moved the disabled button (${JSON.stringify(disabled.box)} to ${JSON.stringify(atHover.box)})`);
+        const hovered = await pixels(atHover?.box ?? disabled.box);
         const hoverChange = differing(still, hovered);
         if (hoverChange !== 0) faults.push(`${pack.name}: hovering the disabled button changed ${hoverChange} px`);
         await shot(`${pack.file}-disabled`);
@@ -132,7 +143,9 @@ describe("a disabled button is visibly disabled in every built-in pack (owner ru
           if (enabled && enabled.box.some((v, i) => Math.abs(v - disabled.box[i]) > 0.5))
             faults.push(`${pack.name}: the box moves between enabled ${JSON.stringify(enabled.box)} and disabled ${JSON.stringify(disabled.box)}`);
           await browser.execute(() => (document.activeElement as HTMLElement | null)?.blur());
-          const normal = await pixels(disabled.box);
+          // At rest: the pointer off the button, so the enabled look is its normal one.
+          await (await browser.$("body")).moveTo({ xOffset: 1, yOffset: 1 });
+          const normal = await pixels(enabled?.box ?? disabled.box);
           const unlike = differing(still, normal);
           console.log(`[disabled] ${pack.name}: ${unlike} of ${still.length / 4} px differ from the enabled button; hover changed ${hoverChange}`);
           if (unlike === 0) faults.push(`${pack.name}: the disabled button looks exactly like the enabled one`);

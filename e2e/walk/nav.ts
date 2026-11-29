@@ -23,18 +23,22 @@ export async function inBuddy(b: Browser): Promise<void> {
       (await b.execute(() => {
         const l = document.getElementById("rekindle-skin") as HTMLLinkElement | null;
         if (!l?.sheet) return false;
-        // A tree with its nodes laid (not every pack lays a name field: Total
-        // Chaos and xSLIMFIRE have none), or the app's own bar.
-        return !!document.querySelector(".skin-tree [data-skin-node]") || !!document.querySelector(".identity-bar");
+        // A tree with its nodes laid, authored or reflowed (ADR 0024; not
+        // every pack lays a name field: Total Chaos and xSLIMFIRE have none),
+        // or the app's own bar.
+        return (
+          !!document.querySelector(":is(.skin-tree, .skin-reflow) [data-skin-node]") ||
+          !!document.querySelector(".identity-bar")
+        );
       })) as boolean,
     NET_WAIT_MS,
     "the buddy list showed neither its skin's tree nor its own bar",
   );
 }
 
-/** Whether the buddy list is drawn as its skin's tree (call after `inBuddy`). */
+/** Whether the buddy list is drawn as its skin's tree, authored or reflowed (call after `inBuddy`). */
 export async function underTree(b: Browser): Promise<boolean> {
-  return present(b, ".skin-tree");
+  return present(b, ":is(.skin-tree, .skin-reflow)");
 }
 
 /** The engine menu a buddy-list menu title opens (design §2.2 `MenuRegistry`). */

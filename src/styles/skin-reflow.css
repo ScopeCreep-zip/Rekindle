@@ -109,6 +109,35 @@
     outline-offset: 1px;
   }
 
+  /* A node holding others lays them in flow, wrapping; never over each
+   * other (a hidden one stays hidden: `:not([hidden])`). */
+  .skin-reflow [data-skin-node]:not([hidden]):has(> [data-skin-node]) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem;
+    min-inline-size: 0;
+  }
+
+  /* A label sits in flow with its node, not at the authored layout's cover box. */
+  .skin-reflow .skin-node-label {
+    position: static;
+    inset: auto;
+    inline-size: auto;
+    block-size: auto;
+    min-block-size: 24px;
+    z-index: auto;
+    font-size: 11px;
+  }
+
+  /* A view's content fills its place in the content section. */
+  .skin-reflow .skin-tree-view-content {
+    position: static;
+    inset: auto;
+    flex: 1 1 auto;
+    min-block-size: 10rem;
+  }
+
   /* A node with neither art nor a label of its own: the Host's flow label. */
   .skin-reflow-label {
     display: inline-flex;

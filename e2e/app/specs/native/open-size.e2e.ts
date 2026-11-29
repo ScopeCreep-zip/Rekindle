@@ -26,16 +26,15 @@ import { type Peer, startFleet, stopFleet } from "../../fleet.ts";
 import { checkGeometry } from "../../geometry.ts";
 import { createCommunity, createIdentity, friendRow, newUser, openChat, openCommunity, type User } from "../../journeys.ts";
 import { befriendFleet } from "../../social.ts";
-import { BUDDY_LIST, CHAT_DM, COMMUNITY, LOGIN, PROFILE, SETTINGS_PROFILE, SKIN_EDITOR, type Size, type WindowCase } from "../../windows.ts";
+import { BUDDY_LIST, CHAT_DM, COMMUNITY, LOGIN, PROFILE, SETTINGS_PROFILE, SKIN_EDITOR, nativeWayland, type Size, type WindowCase } from "../../windows.ts";
 
 /** A Wayland session whose app runs as a Wayland client (this config's `display: "native"`). */
-const NATIVE_WAYLAND = process.platform === "linux" && Boolean(process.env.WAYLAND_DISPLAY) && process.env.GDK_BACKEND !== "x11";
 
 /** The window `browser` is in opened at `w`'s built size; on native Wayland, maximized, it passes the structure checks. */
 async function opensAsBuilt(w: WindowCase): Promise<void> {
   const viewport = (await browser.execute(() => ({ width: window.innerWidth, height: window.innerHeight }))) as Size;
   expect(viewport).toEqual(w.def);
-  if (NATIVE_WAYLAND) {
+  if (nativeWayland(browser)) {
     await browser.maximizeWindow();
     const found = await checkGeometry(browser, ".app-frame", { spacing: w.spacing, panes: w.panes ?? [], overlapAllow: w.overlapAllow, onScreen: true });
     expect(found).toEqual({});

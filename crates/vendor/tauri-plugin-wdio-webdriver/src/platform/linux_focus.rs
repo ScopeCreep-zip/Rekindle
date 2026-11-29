@@ -44,6 +44,23 @@ pub(super) async fn hold_keyboard_focus<R: Runtime>(
     }
 }
 
+/// Raise and activate `toplevel` as a user's click does. On X11 (XWayland
+/// included) GTK 3's `present()` activates with time 0 (`GDK_CURRENT_TIME`,
+/// gtk_window_present), an activation with no user time that a window
+/// manager's focus-stealing prevention may refuse (EWMH `_NET_ACTIVE_WINDOW`:
+/// the timestamp is the activating user action's); the X server's current
+/// time stands for it (`gdk_x11_get_server_time`). A native Wayland window
+/// keeps `present()`.
+fn present(toplevel: &gtk::Window) {
+    match toplevel
+        .window()
+        .and_then(|w| w.downcast::<gdkx11::X11Window>().ok())
+    {
+        Some(x11) => toplevel.present_with_time(gdkx11::functions::x11_get_server_time(&x11)),
+        None => toplevel.present(),
+    }
+}
+
 /// Whether the webview holds keyboard focus now; if not, present its toplevel
 /// and focus it, so a later read can find it focused. Runs on GTK's thread.
 async fn focus_once<R: Runtime>(window: &WebviewWindow<R>) -> Result<bool, WebDriverErrorResponse> {
@@ -57,7 +74,7 @@ async fn focus_once<R: Runtime>(window: &WebviewWindow<R>) -> Result<bool, WebDr
                     .toplevel()
                     .and_then(|w| w.downcast::<gtk::Window>().ok())
                 {
-                    toplevel.present();
+                    present(&toplevel);
                 }
                 view.grab_focus();
             }

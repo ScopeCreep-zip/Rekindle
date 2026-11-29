@@ -34,6 +34,7 @@ objc2-web-kit = { version = "0.3", features = [ "WKWebView", "WKWebViewConfigura
 
 [target.'cfg(target_os = "linux")'.dependencies]
 cairo-rs = { version = "0.18", features = [ "png" ] }
+gdkx11 = "0.18"
 glib = "0.18"
 gtk = "0.18"
 javascriptcore-rs = "1.1"

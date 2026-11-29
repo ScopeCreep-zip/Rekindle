@@ -22,7 +22,7 @@ import { painted } from "../../painted.ts";
 import { decodePng } from "../../png.ts";
 import { shot } from "../../shots.ts";
 import { befriendFleet } from "../../social.ts";
-import { sizeWindow, skinLayoutShown } from "../../windows.ts";
+import { nativeWayland, sizeWindow, skinLayoutShown } from "../../windows.ts";
 
 interface Reach {
   /** The last control in the page, by tag and accessible name. */
@@ -146,6 +146,11 @@ async function bothLayouts(where: string, shotName: string): Promise<string[]> {
   if (typeof authored !== "string") faults.push(...(await seenAndBack(`${where} authored`)));
   await removeStrip();
 
+  // A native Wayland client cannot resize itself (xdg-shell): no reflowed pass there.
+  if (nativeWayland(browser)) {
+    console.log(`[strip] ${where}: native Wayland, the window keeps its size; reflowed pass skipped`);
+    return faults;
+  }
   const size = await browser.getWindowSize();
   await sizeWindow(browser, SQUEEZED);
   try {

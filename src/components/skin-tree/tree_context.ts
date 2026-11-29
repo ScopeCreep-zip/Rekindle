@@ -32,6 +32,8 @@ export interface Tree {
   label: (a: SkinAction) => string;
   /** Each node's Host label and art while the window lays the skin reflowed (ADR 0024). */
   served: () => Map<string, ReflowNode> | undefined;
+  /** Reflowed: whether a node is drawn in its own place (a grip), so not inside its container. */
+  elsewhere: (id: string) => boolean;
 }
 
 export const TreeCtx = createContext<Tree>();
