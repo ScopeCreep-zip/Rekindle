@@ -6,6 +6,7 @@ import type { Browser } from "webdriverio";
 import { CHANNEL_COMPOSER, NET_WAIT_MS, byText, doubleClick, gone, present, press, resolveIntent, shown, switchTo, typeAndSend, typeInto, untilPublished, communityWindowLabel, waitForHandle, waitUntil } from "../walk/helpers.ts";
 import { BUDDY, LOGIN, chooseSetting, closeModal, closeSettings, inBuddy, menu, openAddFriend, openSettings, setValue, settingShown, submitJoin, underTree } from "../walk/nav.ts";
 import { servedSkinShown, showSkinView, skinViewShown } from "./journeys_skins.ts";
+import { communityListed } from "./community_rows.ts";
 import type { User } from "./user.ts";
 
 export { type User, newUser } from "./user.ts";
@@ -338,7 +339,7 @@ export async function createCommunity(b: Browser, user: User, name: string): Pro
   }
   await typeInto(await shown(b, 'input[placeholder="Community name..."]'), name);
   await submitModal(b, user, 'input[placeholder="Community name..."]');
-  await byText(b, ".community-item", name.slice(0, 24), NET_WAIT_MS);
+  await communityListed(b, name.slice(0, 24));
 }
 
 /** Open community `name`'s window from the buddy list (double-click) and switch to it. */
