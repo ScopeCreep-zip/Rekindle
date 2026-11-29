@@ -39,16 +39,16 @@ const alloy = [
 
 test("a flip mid-view keeps the shown view and its page", () => {
   // The authored root showed Communities (page 3 of group 1).
-  keepPlace("main", { nodes: { Tab: { state: "selected" } }, view: "communities", pages: { 1: 3 } });
+  keepPlace("alloy:main:", { nodes: { Tab: { state: "selected" } }, view: "communities", pages: { 1: 3 } });
   // The reflowed root mounts: it starts where the authored one stood.
-  const reflowed = restoredTreeState(keptPlace("main"), alloy);
+  const reflowed = restoredTreeState(keptPlace("alloy:main:"), alloy);
   assert.equal(reflowed.view, "communities");
   assert.deepEqual(reflowed.pages, { 1: 3 });
   // Node effects are derived again by the pack's triggers, not carried.
   assert.deepEqual(reflowed.nodes, {});
   // And back: a flip to authored after a move to Servers keeps that.
-  keepPlace("main", { ...reflowed, view: "servers", pages: { 1: 1 } });
-  const authored = restoredTreeState(keptPlace("main"), alloy);
+  keepPlace("alloy:main:", { ...reflowed, view: "servers", pages: { 1: 1 } });
+  const authored = restoredTreeState(keptPlace("alloy:main:"), alloy);
   assert.equal(authored.view, "servers");
   assert.deepEqual(authored.pages, { 1: 1 });
 });
@@ -58,10 +58,69 @@ test("a tree without the kept view or page starts on its defaults for them", () 
   const smaller = [{ ...alloy[0], children: alloy[0].children.slice(0, 2) }];
   const state = restoredTreeState({ view: "communities", pages: { 1: 3, 2: 0 } }, smaller);
   assert.equal(state.view, "friends");
-  assert.deepEqual(state.pages, {});
+  assert.deepEqual(state.pages, { 1: 0 });
 });
 
-test("a window with nothing kept starts on the default view", () => {
-  assert.deepEqual(restoredTreeState(undefined, alloy), { nodes: {}, pages: {}, view: "friends" });
-  assert.equal(keptPlace("chat"), undefined);
+test("a window with nothing kept starts on Friends, on Friends' page", () => {
+  assert.deepEqual(restoredTreeState(undefined, alloy), { nodes: {}, pages: { 1: 0 }, view: "friends" });
+  assert.equal(keptPlace("combat:main:"), undefined);
+});
+
+// Combat's buddy list (golden combat.txt): its views in MainTabbedArea, and a
+// second container of the same group (its button areas) with more pages.
+const combat = [
+  {
+    id: "MainTabbedArea",
+    role: { kind: "views" },
+    controlGroup: 1,
+    triggers: [],
+    children: [
+      view("BuddyView", "friends"),
+      view("ServerView", "servers"),
+      view("DownloadView", "files"),
+      view("MainTabbedArea.Communities", "communities"),
+    ],
+  },
+  {
+    id: "ButtonArea",
+    role: { kind: "buttonBar" },
+    controlGroup: 1,
+    triggers: [],
+    children: ["F", "S", "D", "C", "X"].map((id) => ({ id, role: { kind: "button" }, triggers: [] })),
+  },
+];
+
+test("a page left from another view never hides every view", () => {
+  // Kept from a pack where Servers was shown while group 1 stood on page 3:
+  // restored as given, Servers was off its page and page 3's view off its
+  // view, and Combat drew a blank content area (Linux on fd8a0ac4f).
+  const state = restoredTreeState({ view: "servers", pages: { 1: 3 } }, combat);
+  assert.equal(state.view, "servers");
+  assert.equal(state.pages[1], 1);
+});
+
+test("a page every container of its group does not have is dropped", () => {
+  // Page 4 is in the button area only: MainTabbedArea has four pages.
+  const state = restoredTreeState({ view: "files", pages: { 1: 4, 7: 0 } }, combat);
+  assert.deepEqual(state.pages, { 1: 2 });
+});
+
+test("switching packs restores nothing of the previous pack", () => {
+  // The place is keyed by the shown skin (SkinTreeWindow): Combat's key holds
+  // nothing when only another pack's was kept, so it opens on Friends.
+  keepPlace("alloy:main:", { nodes: {}, view: "communities", pages: { 1: 3 } });
+  const state = restoredTreeState(keptPlace("combat:main:"), combat);
+  assert.deepEqual(state, { nodes: {}, pages: { 1: 0 }, view: "friends" });
+});
+
+test("every pack opens with its shown view on a valid page", () => {
+  for (const tree of [alloy, combat]) {
+    for (const kept of [undefined, { view: "communities", pages: { 1: 9 } }, { view: "videos", pages: {} }]) {
+      const state = restoredTreeState(kept, tree);
+      const views = tree[0].children;
+      const page = state.pages[1] ?? 0;
+      assert.ok(page < views.length, `page ${page} of ${views.length}`);
+      assert.equal(views[page].role.key, state.view, `${tree[0].id}: ${JSON.stringify(kept)}`);
+    }
+  }
 });

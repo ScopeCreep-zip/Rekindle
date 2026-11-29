@@ -19,6 +19,7 @@ import { Dynamic } from "solid-js/web";
 import { handleOpenDocs, openSettingsTab } from "../../actions/app_menu.actions";
 import { dispatchSkinAction, registerShellRunner } from "../../actions/skin.actions";
 import { skinLayoutMode } from "../../hooks/skin_layout";
+import { shownSkin } from "../../hooks/useSkin";
 import type { SkinSignalSet } from "../../ipc/commands/dto_skin_run";
 import type {
   EngineMenu,
@@ -464,9 +465,7 @@ const SkinTreeWindow: Component<{
 }> = (props) => {
   // ADR 0024 §2: the view, pages, focus and scroll survive a new root (a
   // layout flip, or a mount for a re-served shell): tree_memory.ts.
-  const place = props.shell.popup
-    ? `${props.shell.window}:${props.shell.popup.name}`
-    : props.shell.window;
+  const place = `${shownSkin()}:${props.shell.window}:${props.shell.popup?.name ?? ""}`;
   const [state, setState] = createStore<TreeState>(
     restoredTreeState(keptPlace(place), props.shell.root)
   );

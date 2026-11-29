@@ -24,32 +24,55 @@ function hasView(root: ShellNode[], key: ViewKey): boolean {
   );
 }
 
-/** Whether a container of control group `group` in `root` has a child `page`. */
+/** Every node of control group `group` in `root`. */
+function groupContainers(root: ShellNode[], group: number): ShellNode[] {
+  return root.flatMap((n) => [
+    ...(n.controlGroup === group ? [n] : []),
+    ...groupContainers(n.children ?? [], group),
+  ]);
+}
+
+/** Whether every container of control group `group` has a child `page`. */
 function hasPage(root: ShellNode[], group: number, page: number): boolean {
-  return root.some(
-    (n) =>
-      (n.controlGroup === group && (n.children ?? []).length > page) ||
-      hasPage(n.children ?? [], group, page)
-  );
+  const all = groupContainers(root, group);
+  return all.length > 0 && all.every((n) => (n.children ?? []).length > page);
+}
+
+/** The control group and page that show view `key`: its container's group and its index there. */
+function pageOfView(root: ShellNode[], key: ViewKey): [number, number] | undefined {
+  for (const n of root) {
+    const page = (n.children ?? []).findIndex((c) => c.role.kind === "view" && c.role.key === key);
+    if (n.controlGroup !== undefined && page >= 0) return [n.controlGroup, page];
+    const inner = pageOfView(n.children ?? [], key);
+    if (inner) return inner;
+  }
+  return undefined;
 }
 
 /**
- * The state a new root starts from: the kept view and each kept page where
- * this tree still has them (a switch to another pack keeps only what it
- * also lays), else the defaults. Node effects are not kept: the pack's
- * triggers derive them again from the view and signals.
+ * The state a new root starts from: the kept view where this tree lays it,
+ * else Friends; each kept page that every container of its group still
+ * has; and the shown view's own group on its page, so view and page always
+ * agree (a page left from another view hid every view: Combat's buddy list
+ * drew a blank content area). Node effects are not kept: the pack's
+ * triggers derive them again from the view and signals. The kept place is
+ * one skin's (keyed by the shown skin, SkinTreeWindow): another pack starts
+ * fresh, its control groups and pages its own.
  */
 export function restoredTreeState(kept: KeptPlace | undefined, root: ShellNode[]): TreeState {
   const state = initialTreeState();
-  if (!kept) return state;
-  if (hasView(root, kept.view)) state.view = kept.view;
-  for (const [group, page] of Object.entries(kept.pages)) {
-    if (hasPage(root, Number(group), page)) state.pages[Number(group)] = page;
+  if (kept) {
+    if (hasView(root, kept.view)) state.view = kept.view;
+    for (const [group, page] of Object.entries(kept.pages)) {
+      if (hasPage(root, Number(group), page)) state.pages[Number(group)] = page;
+    }
   }
+  const shown = pageOfView(root, state.view);
+  if (shown) state.pages[shown[0]] = shown[1];
   return state;
 }
 
-/** Each window's kept place, by its shell (`window`, and a popup's name). */
+/** Each window's kept place, by its shown skin and shell (`window`, a popup's name). */
 const places = new Map<string, KeptPlace>();
 
 export function keptPlace(key: string): KeptPlace | undefined {

@@ -26,6 +26,16 @@ export function titleLogo(): BrandGlyphName | undefined {
   return skinTitleLogo();
 }
 
+/// The shown skin's id, set with its trees: a tree's kept place (its view,
+/// pages, focus, scroll; tree_memory.ts) is the shown skin's, never carried
+/// to another pack, whose control groups and pages differ.
+const [shownSkinId, setShownSkinId] = createSignal("");
+
+/** The id of the skin this window shows (empty before its first apply). */
+export function shownSkin(): string {
+  return shownSkinId();
+}
+
 /// How many sheets this window has linked: what reads the shown skin's
 /// custom properties (a pack-served icon, plan SK17-7a) reads them again.
 const [sheetsLinked, setSheetsLinked] = createSignal(0);
@@ -304,6 +314,7 @@ async function commitSkin(
       staged.removeAttribute("media");
     }
     document.documentElement.dataset.skinBase = skin.base;
+    setShownSkinId(skin.id);
     setShells(skin.shells ?? []);
     setSkinTitleLogo(skin.titleLogo);
     if (staged) setSheetsLinked((n) => n + 1);
