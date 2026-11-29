@@ -913,6 +913,7 @@
 .xfire-titlebar-text	text	var(--color-xfire-titlebar-text)	--color-xfire-titlebar-start	1.0	false
 ::selection	text	var(--color-xfire-selection-text)	--color-xfire-input-selection-bg 99.9% over --color-xfire-input-bg	1.0	false
 :is(.form-btn-primary, .form-btn-secondary, .form-btn-danger, .skin-row-btn):is(:disabled, [aria-disabled="true"]):not(:focus-visible)	boundary	var(--color-xfire-text-disabled)	--color-xfire-bg-secondary	1.0	true
+:is(.form-btn-primary, .form-btn-secondary, .form-btn-danger, .skin-row-btn):is(:disabled, [aria-disabled="true"]):not(:focus-visible)	text	var(--color-xfire-text-disabled)	--color-xfire-bg-secondary	1.0	false
 :is(.skin-tree, .skin-reflow) [data-skin-node][aria-disabled="true"]:not(:focus-visible)	boundary	var(--color-xfire-text-disabled)	--color-xfire-bg-dark	1.0	true
 :is(.skin-tree, .skin-reflow) [data-skin-node][aria-disabled="true"]:not(:focus-visible)	boundary	var(--color-xfire-text-disabled)	--color-xfire-bg-panel	1.0	true
 :root[data-window-focus="inactive"] ::selection	text	var(--color-xfire-input-text)	--color-xfire-input-selection-bg-inactive 99.9% over --color-xfire-input-bg	1.0	false
