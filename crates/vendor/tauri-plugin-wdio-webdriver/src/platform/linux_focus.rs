@@ -117,19 +117,16 @@ struct Seen {
 /// sends time 0), then the X server is asked to focus the toplevel itself
 /// (`focus_x11`). A native Wayland window keeps `present()`.
 fn present(toplevel: &gtk::Window) -> Result<(), String> {
-    match toplevel
+    if let Some(x11) = toplevel
         .window()
         .and_then(|w| w.downcast::<X11Window>().ok())
     {
-        Some(x11) => {
-            let time = x11_get_server_time(&x11);
-            toplevel.present_with_time(time);
-            focus_x11(&x11, time)
-        }
-        None => {
-            toplevel.present();
-            Ok(())
-        }
+        let time = x11_get_server_time(&x11);
+        toplevel.present_with_time(time);
+        focus_x11(&x11, time)
+    } else {
+        toplevel.present();
+        Ok(())
     }
 }
 
