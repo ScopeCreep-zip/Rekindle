@@ -39,6 +39,8 @@ pub(crate) enum Command {
     CheckNoEmitter,
     /// Verify no IPC command takes a window region, shape or cursor-ignore flag (plan SK0 S4).
     CheckNoShapeIpc,
+    /// Verify GTK callbacks defer Tauri and Host work until GLib idle.
+    CheckGtkSignals,
     /// Verify src/ declares no permission bit: the catalogue is the Host's (contract PN1).
     CheckNoShellPermissionBits,
     /// Verify every log sink and panic hook goes through `log_scrub` (rule B19).

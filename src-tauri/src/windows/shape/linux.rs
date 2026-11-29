@@ -1,9 +1,13 @@
 //! GTK supplies the WebView allocation. GDK owns the surface and its input
 //! commit on Wayland and X11.
+//!
+//! GTK signal handlers and their helpers must use only native objects and
+//! local state. The Tauri runtime may hold its windows map during emission.
+//! Post Tauri or Host work to GLib idle and recheck the controller there.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
 use gtk::cairo::{RectangleInt, Region};
@@ -12,14 +16,17 @@ use gtk::prelude::{Cast, GtkWindowExt, ObjectExt, WidgetExt};
 use tauri::{PhysicalSize, WebviewWindow};
 
 use super::{
-    is_current, logical::LogicalShape, sample_now, update, Shaped, Silhouette, WebviewAllocation,
+    is_current, logical::LogicalShape, sample_now, Presentation, Shaped, Silhouette,
+    WebviewAllocation,
 };
 
 struct Controller {
     target: WebviewWindow,
     shaped: Arc<Shaped>,
+    widget: WeakRef<gtk::ApplicationWindow>,
     webview: WeakRef<gtk::Widget>,
     queued: Cell<bool>,
+    suspended: Cell<bool>,
 }
 
 thread_local! {
@@ -33,69 +40,73 @@ impl Controller {
             // Tao installs a placeholder titlebar. Set the policy once, before realization.
             widget.set_titlebar(None::<&gtk::Widget>);
             widget.connect_realize(|widget| {
-                if let Some(root) = widget
-                    .window()
+                if let Some(root) = WidgetExt::window(widget)
                     .and_then(|w| w.downcast::<gdkwayland::WaylandWindow>().ok())
                 {
                     root.announce_csd();
                 }
             });
         }
-        let state = Rc::clone(self);
-        webview.connect_size_allocate(move |_, _| sample_now(&state.target, &state.shaped));
-        let state = Rc::clone(self);
-        webview.connect_scale_factor_notify(move |_| state.queue());
-        let state = Rc::clone(self);
+        let state = Rc::downgrade(self);
+        let pending = state.clone();
+        webview.connect_size_allocate(move |_, _| queue(&pending));
+        let pending = state.clone();
+        webview.connect_scale_factor_notify(move |_| queue(&pending));
+        let pending = state.clone();
         widget.connect_configure_event(move |_, _| {
-            state.queue();
+            queue(&pending);
             false
         });
-        let state = Rc::clone(self);
+        let pending = state.clone();
         widget.connect_window_state_event(move |_, _| {
-            state.queue();
+            queue(&pending);
             Propagation::Proceed
         });
-        let state = Rc::clone(self);
-        widget.connect_map(move |_| state.queue());
-        let state = Rc::clone(self);
-        widget.connect_unmap(move |_| state.suspend());
-        let state = Rc::clone(self);
-        widget.connect_unrealize(move |_| state.suspend());
-        let state = Rc::clone(self);
-        widget.connect_destroy(move |_| {
-            CONTROLLERS.with(|controllers| {
-                let mut controllers = controllers.borrow_mut();
-                if controllers
-                    .get(state.target.label())
-                    .is_some_and(|live| Rc::ptr_eq(live, &state))
-                {
-                    controllers.remove(state.target.label());
-                }
-            });
-        });
+        let pending = state.clone();
+        widget.connect_map(move |_| queue(&pending));
+        let pending = state.clone();
+        widget.connect_unmap(move |_| suspend(&pending));
+        widget.connect_unrealize(move |_| suspend(&state));
+        let label = self.target.label().to_owned();
+        let state = Rc::downgrade(self);
+        widget.connect_destroy(move |_| detach(&label, &state));
     }
+}
 
-    fn queue(self: &Rc<Self>) {
-        if self.queued.replace(true) {
-            return;
-        }
-        let state = Rc::clone(self);
-        glib::idle_add_local_once(move || {
+fn queue(pending: &Weak<Controller>) {
+    let Some(state) = pending.upgrade() else {
+        return;
+    };
+    if state.queued.replace(true) {
+        return;
+    }
+    let pending = pending.clone();
+    glib::idle_add_local_once(move || {
+        if let Some(state) = pending.upgrade() {
             state.queued.set(false);
-            sample_now(&state.target, &state.shaped);
-        });
-    }
-
-    fn suspend(&self) {
-        if is_current(&self.target, &self.shaped) {
-            update(
-                &self.target,
-                &self.shaped,
-                &mut self.shaped.presentation.lock(),
-                None,
-            );
+            if controller(state.target.label(), &state.shaped).is_some() {
+                sample_now(&state.target, &state.shaped);
+            }
         }
+    });
+}
+
+fn suspend(pending: &Weak<Controller>) {
+    if let Some(state) = pending.upgrade() {
+        state.suspended.set(true);
     }
+}
+
+fn detach(label: &str, pending: &Weak<Controller>) {
+    CONTROLLERS.with(|controllers| {
+        let mut controllers = controllers.borrow_mut();
+        if controllers
+            .get(label)
+            .is_some_and(|live| std::ptr::eq(Weak::as_ptr(pending), Rc::as_ptr(live)))
+        {
+            controllers.remove(label);
+        }
+    });
 }
 
 pub(super) fn attach(window: &WebviewWindow, shaped: &Arc<Shaped>) {
@@ -112,8 +123,10 @@ pub(super) fn attach(window: &WebviewWindow, shaped: &Arc<Shaped>) {
         let state = Rc::new(Controller {
             target,
             shaped,
+            widget: widget.downgrade(),
             webview: webview.downgrade(),
             queued: Cell::default(),
+            suspended: Cell::default(),
         });
         CONTROLLERS.with(|controllers| {
             controllers
@@ -127,14 +140,31 @@ pub(super) fn attach(window: &WebviewWindow, shaped: &Arc<Shaped>) {
     }
 }
 
-pub(super) fn sample(window: &WebviewWindow) -> Option<WebviewAllocation> {
-    let widget = window.gtk_window().ok()?;
-    let root = widget.window()?;
-    let webview = CONTROLLERS
-        .with(|controllers| controllers.borrow().get(window.label())?.webview.upgrade())?;
+fn controller(label: &str, shaped: &Shaped) -> Option<Rc<Controller>> {
+    CONTROLLERS.with(|controllers| {
+        let controllers = controllers.borrow();
+        let state = controllers.get(label)?;
+        std::ptr::eq(state.shaped.as_ref(), shaped).then(|| Rc::clone(state))
+    })
+}
+
+pub(super) fn sample(
+    label: &str,
+    shaped: &Shaped,
+    presentation: &mut Presentation,
+) -> Option<WebviewAllocation> {
+    let state = controller(label, shaped)?;
+    let widget = state.widget.upgrade()?;
+    let webview = state.webview.upgrade()?;
     if !widget.is_mapped() || !webview.is_mapped() {
         return None;
     }
+    // A remap can arrive before the queued sample runs, with identical geometry.
+    // Invalidate the previous surface and its acknowledgements before sampling.
+    if state.suspended.replace(false) {
+        presentation.allocation(None);
+    }
+    let root = widget.window()?;
     let origin = webview.translate_coordinates(&widget, 0, 0)?;
     let allocation = webview.allocation();
     let positive = |n| u32::try_from(n).ok().filter(|&n| n > 0);
@@ -154,11 +184,17 @@ pub(super) fn sample(window: &WebviewWindow) -> Option<WebviewAllocation> {
 }
 
 pub(super) fn apply(
-    window: &WebviewWindow,
+    label: &str,
+    shaped: &Shaped,
     input: Option<(&Silhouette, WebviewAllocation)>,
 ) -> Result<(), String> {
-    let widget = window.gtk_window().map_err(|error| error.to_string())?;
-    if !widget.is_realized() {
+    let Some(state) = controller(label, shaped) else {
+        return Ok(());
+    };
+    let Some(widget) = state.widget.upgrade() else {
+        return Ok(());
+    };
+    if state.suspended.get() || !widget.is_mapped() {
         return Ok(());
     }
     let region = if let Some((shape, allocation)) = input {

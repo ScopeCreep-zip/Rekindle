@@ -164,8 +164,10 @@ fn base_builder<'a>(
         .on_navigation(move |url| navigation::is_app_origin(url, dev_origin.as_ref()))
         .on_page_load(|window, page| {
             if page.event() == PageLoadEvent::Started {
-                skin_load::page_started(&window);
-                shape::page_started(&window);
+                #[cfg(target_os = "linux")]
+                defer_document_started(window);
+                #[cfg(not(target_os = "linux"))]
+                reset_document(&window);
             }
         })
         .on_new_window(|_, _| NewWindowResponse::Deny)
@@ -173,6 +175,27 @@ fn base_builder<'a>(
             navigation::permission_for(captures_media, permission)
         });
     Ok(with_store(builder, &store))
+}
+
+/// WebKitGTK invokes the page-load hook during its load-changed signal.
+#[cfg(target_os = "linux")]
+fn defer_document_started(window: WebviewWindow) {
+    use gtk::glib;
+
+    glib::idle_add_local_once(move || {
+        let Ok(widget) = window.gtk_window() else {
+            return;
+        };
+        let live = window.app_handle().get_webview_window(window.label());
+        if live.and_then(|current| current.gtk_window().ok()).as_ref() == Some(&widget) {
+            reset_document(&window);
+        }
+    });
+}
+
+fn reset_document(window: &WebviewWindow) {
+    skin_load::page_started(window);
+    shape::page_started(window);
 }
 
 /// Point the webview at `store`: a real install keeps the platform's
