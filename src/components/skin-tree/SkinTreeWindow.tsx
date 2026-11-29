@@ -7,6 +7,7 @@ import {
   For,
   type JSX,
   Match,
+  on,
   onCleanup,
   Show,
   Switch,
@@ -53,7 +54,6 @@ import { artVars, flowOf } from "./reflow";
 import {
   applyTreeOp,
   fired,
-  initialTreeState,
   pageView,
   type StateCause,
   signalFlags,
@@ -61,6 +61,7 @@ import {
 } from "./signalEffects";
 import { useSlotRegister } from "./slots";
 import { hostMenuName, LabelsAbove, TreeCtx, useTree } from "./tree_context";
+import { keepPlace, keptPlace, recordUi, restoredTreeState, restoreUi } from "./tree_memory";
 import type { TreePieces } from "./tree_pieces";
 
 /** One node, as the served role draws it and its triggers drive it
@@ -461,7 +462,16 @@ const SkinTreeWindow: Component<{
   /** The window-only parts this window draws (none for a chat window). */
   pieces?: TreePieces;
 }> = (props) => {
-  const [state, setState] = createStore<TreeState>(initialTreeState());
+  // ADR 0024 §2: the view, pages, focus and scroll survive a new root (a
+  // layout flip, or a mount for a re-served shell): tree_memory.ts.
+  const place = props.shell.popup
+    ? `${props.shell.window}:${props.shell.popup.name}`
+    : props.shell.window;
+  const [state, setState] = createStore<TreeState>(
+    restoredTreeState(keptPlace(place), props.shell.root)
+  );
+  createEffect(() => keepPlace(place, { nodes: {}, view: state.view, pages: { ...state.pages } }));
+  onCleanup(recordUi(place));
   const [nameEdits, setNameEdits] = createSignal(0);
   const root = (): ShellNode[] => props.shell.root;
 
@@ -526,6 +536,8 @@ const SkinTreeWindow: Component<{
       ? flowOf(reflow, props.shell.root, parent())
       : undefined;
   });
+  // Each new root (this mount, a flip) gets the recorded focus and scroll back.
+  createEffect(on(flow, () => queueMicrotask(() => restoreUi(place))));
   // The tree's signal state, as the real-app suite reads it, in both modes.
   const signalAttrs = (): Record<string, string> => ({
     "data-skin-signals": skinSignals() ? "live" : "none",

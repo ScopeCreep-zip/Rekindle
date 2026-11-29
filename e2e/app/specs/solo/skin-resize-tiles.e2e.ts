@@ -508,6 +508,9 @@ describe("a pack's tiles join at its minimum and when resized larger (SKC4c)", f
         const min: [number, number] = served ?? afterApply;
         await browser.setWindowSize(min[0], min[1]);
         const atMin = await settledSize();
+        console.log(
+          `[resize] ${pack.name}: asked ${min.join("x")} (its minimum), settled ${atMin.join("x")}`
+        );
         if (!near(atMin, min))
           throw new Error(
             `the window did not take its minimum ${min.join("x")} (${atMin.join("x")})`
@@ -524,6 +527,9 @@ describe("a pack's tiles join at its minimum and when resized larger (SKC4c)", f
         } else {
           await browser.setWindowSize(grow[0], grow[1]);
           const larger = await settledSize();
+          console.log(
+            `[resize] ${pack.name}: asked ${grow.join("x")} (larger), settled ${larger.join("x")}`
+          );
           if (larger[0] <= atMin[0] && larger[1] <= atMin[1])
             throw new Error(
               `the window did not grow from ${atMin.join("x")} (${larger.join("x")})`

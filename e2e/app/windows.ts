@@ -284,6 +284,31 @@ export async function layAuthored(b: Browser, why: string): Promise<boolean> {
   return true;
 }
 
+/**
+ * The layout the window `b` is in must lay at viewport `size` (ADR 0024):
+ * authored within its skin's served extent, reflowed below the minimum or
+ * above the maximum; with the numbers, for a log or a finding. Undefined in
+ * a window with no skin tree.
+ */
+export async function servedMode(
+  b: Browser,
+  size: Size
+): Promise<{ want: "authored" | "reflowed"; why: string } | undefined> {
+  const limits = await treeLimits(b);
+  if (!limits) return undefined;
+  const { min, max } = limits;
+  const within =
+    size.width >= min.width &&
+    size.height >= min.height &&
+    size.width <= (max.width ?? Number.POSITIVE_INFINITY) &&
+    size.height <= (max.height ?? Number.POSITIVE_INFINITY);
+  const want = within ? "authored" : "reflowed";
+  return {
+    want,
+    why: `served min ${min.width}x${min.height}, max ${max.width ?? "-"}x${max.height ?? "-"}: must lay ${want}`,
+  };
+}
+
 export async function sizeWindowServed(b: Browser, size: Size): Promise<Size> {
   const want = await servedSize(b, size);
   await sizeWindow(b, want);
@@ -407,20 +432,39 @@ function waylandHint(b: Browser): string {
 }
 
 /**
- * Whether the session's app runs as a native Wayland client (a Linux
- * Wayland session whose `rekindle:display` is not `x11`): it cannot resize
- * or place its own window (xdg-shell), so a spec skips its resize sweeps
- * there. The launcher sets `GDK_BACKEND` in the app's environment, not the
- * runner's, so the session's capability is what says it.
+ * Whether the session's app runs as a native Wayland client: it cannot
+ * resize or place its own window (xdg-shell), so a spec skips its resize
+ * sweeps there. The app is an X11 client when the session asked for `x11`
+ * (`rekindle:display`, which sets `GDK_BACKEND=x11` in the app's
+ * environment) or when the runner's own environment carries
+ * `GDK_BACKEND=x11`, which the app inherits (walk/launch.ts spawns it with
+ * the runner's environment). Reading the capability alone took such an X11
+ * run for native Wayland, and skins-a11y audited the community window only
+ * at its opened size (Linux on ce462eace).
  */
 export function nativeWayland(b: Browser): boolean {
-  if (process.platform !== "linux" || !process.env.WAYLAND_DISPLAY) return false;
   const caps =
     (b as unknown as { requestedCapabilities?: Record<string, unknown> }).requestedCapabilities ??
     {};
   // `rekindle:app` is consumed by the launcher; it keeps the display here.
-  return (caps[DISPLAY_CAPABILITY] as AppCapability["display"] | undefined) !== "x11";
+  const display = caps[DISPLAY_CAPABILITY] as AppCapability["display"] | undefined;
+  const native =
+    process.platform === "linux" &&
+    Boolean(process.env.WAYLAND_DISPLAY) &&
+    process.env.GDK_BACKEND !== "x11" &&
+    display !== "x11";
+  // Once per worker (one spec file): whether this run resizes, and why, so
+  // a run's log proves its resize sweeps ran (or names why they did not).
+  if (!displayLogged) {
+    displayLogged = true;
+    console.log(
+      `[display] ${native ? "native Wayland: resize sweeps skipped (xdg-shell)" : "windows resize"} (platform ${process.platform}, WAYLAND_DISPLAY ${process.env.WAYLAND_DISPLAY ? "set" : "unset"}, runner GDK_BACKEND ${process.env.GDK_BACKEND ?? "unset"}, rekindle:display ${display ?? "unset"})`
+    );
+  }
+  return native;
 }
+
+let displayLogged = false;
 
 /**
  * Give the current window the inner (CSS viewport) size `size`, off
@@ -451,6 +495,8 @@ export async function sizeWindow(b: Browser, size: Size): Promise<void> {
     WAIT_MS,
     `window viewport stayed ${JSON.stringify(inner)}, wanted ${JSON.stringify(size)}${waylandHint(b)}`
   );
+  // Every resize that landed, so a run's log shows its sweeps really resized.
+  console.log(`[resize] viewport ${inner.width}x${inner.height} (asked ${size.width}x${size.height})`);
   // Let layout and any ResizeObserver work land (E7.12 waited 300 ms after
   // its window's IPC settled; a window behind others renders no frames, so
   // a frame callback cannot be the signal).

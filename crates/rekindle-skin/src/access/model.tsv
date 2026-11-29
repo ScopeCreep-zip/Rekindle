@@ -795,7 +795,7 @@
 .skin-row-btn	text hovered	var(--color-xfire-text)	--color-xfire-accent 12% over --color-xfire-bg-secondary	1.0	false
 .skin-row-btn:disabled	text	var(--color-xfire-text-disabled)	--color-xfire-bg-secondary	1.0	false
 .skin-row-shown	text	var(--color-xfire-selection-text)	--color-xfire-accent 100% over --color-xfire-bg-dark	1.0	false
-.skin-row-shown :is(.skin-access, .skin-badge, .skin-credits, .skin-credits-stated, .skin-credits-term, .skin-credits-value, .skin-credits-url, .skin-credits-licence)	text	var(--color-xfire-selection-text)	--color-xfire-accent 100% over --color-xfire-bg-dark	1.0	false
+.skin-row-shown :is(.skin-name, .skin-access, .skin-badge, .skin-credits, .skin-credits-stated, .skin-credits-term, .skin-credits-value, .skin-credits-url, .skin-credits-licence)	text	var(--color-xfire-selection-text)	--color-xfire-accent 100% over --color-xfire-bg-dark	1.0	false
 .skin-status-edit	text	var(--color-xfire-text)	--color-xfire-bg-status	1.0	false
 .skin-status-edit::placeholder	text	var(--color-xfire-text-dim)	--color-xfire-bg-status	1.0	false
 .skin-status-edit:focus-visible	boundary	var(--color-xfire-focus-outline)	--color-xfire-bg-dark	1.0	true

@@ -49,6 +49,7 @@ import {
   sizeWindow,
   skinLayoutOf,
   spacingOf,
+  servedMode,
   treeGrowth,
   type WindowCase,
 } from "../../windows.ts";
@@ -489,9 +490,12 @@ describe("every built-in skin keeps the app accessible and laid out", function (
       console.log(
         `[a11y] ${pack.file} ${where}: the window lays its skin ${mode ?? "with no frame"}`
       );
-      // Held to the served minimum, a skinned window lays its skin authored.
-      if (!wayland && mode === "reflowed")
-        found[`${where}: layout`] = "reflowed at a size the pack lays authored";
+      // ADR 0024: a mode other than the one the served limits call for.
+      const served = mode ? await servedMode(browser, size) : undefined;
+      if (served) {
+        console.log(`[a11y] ${pack.file} ${where}: ${served.why}`);
+        if (mode !== served.want) found[`${where}: layout`] = `lays ${mode}; ${served.why}`;
+      }
       const all = await violations(browser);
       // Target size per node (plan SK7): a node the Host serves `short` (its
       // 24 px target would cross a neighbour's, pinned in targets-short.txt)
