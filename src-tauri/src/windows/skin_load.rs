@@ -285,7 +285,7 @@ fn enqueue(window: &WebviewWindow, load: &Arc<Load>) {
     });
 }
 
-fn update(window: &WebviewWindow, load: &Load) {
+fn update(window: &WebviewWindow, load: &Arc<Load>) {
     let mut state = load.state.lock();
     let needs_staging = state.gate.pending() && !state.staged && hidden(window);
     let effect = state.gate.poll(Instant::now());
@@ -326,7 +326,7 @@ fn update(window: &WebviewWindow, load: &Load) {
             if let Some(skin) = report {
                 report_timeout(window, load, skin);
             }
-            show_timeout_dialog(window);
+            show_timeout_dialog(window, load);
         }
     }
 }
@@ -334,7 +334,11 @@ fn update(window: &WebviewWindow, load: &Load) {
 // rfd's GTK message dialog does not use its raw parent handle. Use the
 // already mapped GTK toplevel so Wayland can place the dialog over it.
 #[cfg(target_os = "linux")]
-fn show_timeout_dialog(window: &WebviewWindow) {
+fn show_timeout_dialog(window: &WebviewWindow, load: &Arc<Load>) {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    use gtk::glib;
     use gtk::prelude::{DialogExt, WidgetExt};
 
     let parent = match window.gtk_window() {
@@ -354,16 +358,31 @@ fn show_timeout_dialog(window: &WebviewWindow) {
         .build();
     dialog.add_button("Close window", gtk::ResponseType::Close);
     dialog.set_default_response(gtk::ResponseType::Close);
-    let target = window.clone();
+    let destroyed = Rc::new(Cell::new(false));
+    let closed = Rc::clone(&destroyed);
+    dialog.connect_destroy(move |_| closed.set(true));
+    let target = Rc::new(window.clone());
+    let pending = Arc::downgrade(load);
     dialog.connect_response(move |dialog, _| {
-        dialog.hide();
-        log_window(target.destroy(), &target, "close failed skin window");
+        WidgetExt::hide(dialog);
+        let target = Rc::clone(&target);
+        let pending = pending.clone();
+        let destroyed = Rc::clone(&destroyed);
+        glib::idle_add_local_once(move || {
+            if !destroyed.get()
+                && pending
+                    .upgrade()
+                    .is_some_and(|load| current(&target, &load))
+            {
+                log_window(target.destroy(), &target, "close failed skin window");
+            }
+        });
     });
     dialog.show_all();
 }
 
 #[cfg(not(target_os = "linux"))]
-fn show_timeout_dialog(window: &WebviewWindow) {
+fn show_timeout_dialog(window: &WebviewWindow, _: &Load) {
     let target = window.clone();
     window
         .dialog()

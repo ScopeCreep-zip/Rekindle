@@ -138,6 +138,7 @@ mod frontend_duplication;
 mod frontend_key_slices;
 mod gen_isolation_commands;
 mod gen_skin_registry;
+mod gtk_signals;
 mod icon_glyphs;
 mod import_skin;
 mod import_xfire_data;
@@ -243,6 +244,7 @@ fn dispatch(cmd: &Command) -> Result<()> {
                     "no-shape-ipc",
                     Box::new(|| no_shape_ipc::check_no_shape_ipc(&root)),
                 ),
+                ("gtk-signals", Box::new(|| gtk_signals::check(&root))),
                 (
                     "no-shell-permission-bits",
                     Box::new(|| shell_permission_bits::check_no_shell_permission_bits(&root)),
@@ -376,6 +378,7 @@ fn dispatch(cmd: &Command) -> Result<()> {
         Command::CheckDomainLiterals => domain_literals::check_domain_literals(&root),
         Command::CheckNoEmitter => no_emitter::check_no_emitter(&root),
         Command::CheckNoShapeIpc => no_shape_ipc::check_no_shape_ipc(&root),
+        Command::CheckGtkSignals => gtk_signals::check(&root),
         Command::CheckNoShellPermissionBits => {
             shell_permission_bits::check_no_shell_permission_bits(&root)
         }

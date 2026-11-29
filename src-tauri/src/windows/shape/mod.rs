@@ -151,11 +151,9 @@ fn region(
     input: Option<(&Silhouette, WebviewAllocation)>,
 ) {
     #[cfg(target_os = "linux")]
-    let result = linux::apply(window, input);
+    let result = linux::apply(window.label(), shaped, input);
     #[cfg(not(target_os = "linux"))]
     let result = native::apply(window, shaped, input.map(|(shape, _)| shape));
-    #[cfg(target_os = "linux")]
-    let _ = shaped;
     if let Err(error) = result {
         tracing::warn!(%error, label = window.label(), "skin input region failed");
     }
@@ -184,21 +182,11 @@ fn reconcile(
     }
 }
 
-fn sample(window: &WebviewWindow) -> Option<WebviewAllocation> {
+fn update(window: &WebviewWindow, shaped: &Shaped, state: &mut Presentation) {
     #[cfg(target_os = "linux")]
-    {
-        linux::sample(window)
-    }
+    let allocation = linux::sample(window.label(), shaped, state);
     #[cfg(not(target_os = "linux"))]
-    native::sample(window)
-}
-
-fn update(
-    window: &WebviewWindow,
-    shaped: &Shaped,
-    state: &mut Presentation,
-    allocation: Option<WebviewAllocation>,
-) {
+    let allocation = native::sample(window);
     if state.allocation(allocation) {
         region(window, shaped, None);
     }
@@ -207,12 +195,7 @@ fn update(
 
 fn sample_now(window: &WebviewWindow, shaped: &Arc<Shaped>) {
     if is_current(window, shaped) {
-        update(
-            window,
-            shaped,
-            &mut shaped.presentation.lock(),
-            sample(window),
-        );
+        update(window, shaped, &mut shaped.presentation.lock());
     }
 }
 
@@ -222,7 +205,7 @@ pub(super) fn page_started(window: &WebviewWindow) {
         let mut state = shaped.presentation.lock();
         state.new_document();
         region(window, shaped, None);
-        update(window, shaped, &mut state, sample(window));
+        update(window, shaped, &mut state);
     });
 }
 
@@ -234,7 +217,7 @@ pub(crate) async fn layout(
     let (reply, result) = oneshot::channel();
     on_main(window, &shaped, move |window, shaped| {
         let mut state = shaped.presentation.lock();
-        update(window, shaped, &mut state, sample(window));
+        update(window, shaped, &mut state);
         let changed = match &request {
             LayoutRequest::Observe { key, viewport }
             | LayoutRequest::Acknowledge { key, viewport } => state.observe(key, *viewport),
