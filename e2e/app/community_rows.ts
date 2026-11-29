@@ -2,7 +2,7 @@
 // listed, and why a listed one is not seen (journeys.ts createCommunity).
 
 import type { Browser } from "webdriverio";
-import { NET_WAIT_MS, byText } from "../walk/helpers.ts";
+import { byText, NET_WAIT_MS } from "../walk/helpers.ts";
 
 /**
  * Wait until the buddy list shows a community row with `want` in it; if it
@@ -12,7 +12,9 @@ import { NET_WAIT_MS, byText } from "../walk/helpers.ts";
  */
 export async function communityListed(b: Browser, want: string): Promise<void> {
   await byText(b, ".community-item", want, NET_WAIT_MS).catch(async (e: unknown) => {
-    throw new Error(`${e instanceof Error ? e.message : String(e)}; ${await communityRows(b, want)}`);
+    throw new Error(
+      `${e instanceof Error ? e.message : String(e)}; ${await communityRows(b, want)}`
+    );
   });
 }
 
@@ -28,15 +30,24 @@ async function communityRows(b: Browser, want: string): Promise<string> {
         const s = getComputedStyle(a);
         if (s.overflowY === "visible" && s.overflowX === "visible") continue;
         const c = a.getBoundingClientRect();
-        if (box.bottom <= c.top || box.top >= c.bottom || box.right <= c.left || box.left >= c.right) {
+        if (
+          box.bottom <= c.top ||
+          box.top >= c.bottom ||
+          box.right <= c.left ||
+          box.left >= c.right
+        ) {
           clip = ` clipped by ${a.className || a.tagName.toLowerCase()} (overflow ${s.overflowY})`;
           break;
         }
       }
-      const why = hid ? ` under hidden ${hid.dataset.skinNode ?? hid.dataset.skinRole ?? hid.className}` : clip;
+      const why = hid
+        ? ` under hidden ${hid.dataset.skinNode ?? hid.dataset.skinRole ?? hid.className}`
+        : clip;
       return `"${text}" ${Math.round(box.width)}x${Math.round(box.height)}${why}`;
     });
-    const views = Array.from(document.querySelectorAll<HTMLElement>('[data-skin-role^="view:"]:not([hidden])'))
+    const views = Array.from(
+      document.querySelectorAll<HTMLElement>('[data-skin-role^="view:"]:not([hidden])')
+    )
       .map((v) => v.dataset.skinRole)
       .join(", ");
     const listed = rows.some((r) => r.includes(w));
