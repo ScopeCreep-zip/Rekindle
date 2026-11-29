@@ -29,6 +29,7 @@ import {
 } from "../../journeys.ts";
 import { applySkin, skinShown } from "../../journeys_skins.ts";
 import { shot } from "../../shots.ts";
+import { layAuthored } from "../../windows.ts";
 
 const COMMUNITY = `Stage Hall ${Date.now() % 100000}`;
 const STAGE = "town-hall";
@@ -88,9 +89,12 @@ describe("a stage's raise hand is shown, disabled with the Host's reason (PN1)",
     await joinCommunity(browser, me, await peerInvite(cara!, anchor), COMMUNITY);
     await openCommunity(browser, COMMUNITY);
     await skinShown(browser, symbiosis);
-    // Its tree in either layout (ADR 0024): the stage panel is a slot both lay.
-    if (!(await (await browser.$(":is(.skin-tree, .skin-reflow)")).isExisting()))
-      throw new Error("the community window is not under Symbiosis's tree");
+    // The stage panel's authored slot (ADR 0024): its header and our row are
+    // checked in view below, the geometry Symbiosis lays at its served size.
+    // At the default size the window can be under Symbiosis's minimum and
+    // lay it reflowed, where the panel has the content section's leftover
+    // height (Linux batch 2: scrolled 59 px, header and row clipped).
+    if (!(await layAuthored(browser, "symbiosis community window, stage panel"))) return;
 
     await (await byText(browser, ".channel-item", STAGE, NET_WAIT_MS)).click();
     await press(browser, await shown(browser, ".stage-panel-join-btn", NET_WAIT_MS));
