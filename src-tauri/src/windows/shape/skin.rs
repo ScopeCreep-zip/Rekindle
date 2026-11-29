@@ -63,8 +63,7 @@ pub const fn kind_of(frame: SkinWindow) -> WindowKind {
 }
 
 /// The smallest window (logical px) that holds `frame` of `frames`: the
-/// skin crate's [`rekindle_skin::shape::min_window`] of its served layout,
-/// the same value the Host serves on the window's shell (plan SK4). `None`
+/// pack design minimum ([`rekindle_skin::shape::min_window`]). `None`
 /// when the skin lays no frame for that kind (or a minimum past `u16`,
 /// which the helper never passes).
 #[must_use]
@@ -121,7 +120,7 @@ pub(super) fn authored_region(
     allocation: super::WebviewAllocation,
 ) -> Option<Silhouette> {
     let (layout, _) = frames.get(&frame)?;
-    if !rekindle_skin::shape::authored_extent(layout, allocation.css.0, allocation.css.1) {
+    if !rekindle_skin::shape::authored_extent(frame, layout, allocation.css.0, allocation.css.1) {
         return None;
     }
     let region = compute_region(

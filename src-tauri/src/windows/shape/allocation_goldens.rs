@@ -7,16 +7,33 @@ use tauri::LogicalSize;
 
 use super::{logical::LogicalShape, sizing, skin, ShapeRect, Silhouette};
 
+fn builtin_source(id: &str) -> (&'static [u8], &'static str) {
+    use rekindle_skin::{builtin, conform};
+
+    let (index, pack) = builtin::find(conform::pack_id(id)).unwrap();
+    let address = if id == conform::ID {
+        conform::address()
+    } else {
+        builtin::address(index)
+    };
+    (pack.bytes, address)
+}
+
 fn frames(id: &str) -> skin::SkinFrameMap {
-    let (_, pack) = rekindle_skin::builtin::find(id).unwrap();
-    let canonical = rekindle_skin::validate::run(pack.bytes).unwrap();
-    let address = canonical.address();
+    let (bytes, address) = builtin_source(id);
     skin::decode(SkinFrames {
         id: id.to_owned(),
-        tokens_href: rekindle_skin::serve::tokens_href(&address),
-        windows: rekindle_skin::serve::frames(&canonical.bytes, &address).unwrap(),
+        tokens_href: rekindle_skin::serve::tokens_href(address),
+        windows: rekindle_skin::serve::frames(bytes, address).unwrap(),
     })
     .unwrap()
+}
+
+fn builtin_ids() -> impl Iterator<Item = String> {
+    rekindle_skin::builtin::PACKS
+        .iter()
+        .map(|pack| format!("builtin:{}", pack.id))
+        .chain(std::iter::once(rekindle_skin::conform::ID.to_owned()))
 }
 
 fn shape(
@@ -70,13 +87,12 @@ fn raster(rects: &[ShapeRect], canvas: (i32, i32), scale: i32) -> Vec<bool> {
 
 #[test]
 fn all_builtin_frames_keep_their_masks_at_minimum_preferred_and_larger_allocations() {
-    for pack in rekindle_skin::builtin::PACKS {
-        let id = format!("builtin:{}", pack.id);
+    for id in builtin_ids() {
         let frames = frames(&id);
         for (&frame, (layout, _)) in &frames {
             let min = rekindle_skin::shape::min_window(layout).unwrap();
             let min = LogicalSize::new(i32::from(min.0), i32::from(min.1));
-            let (w, h) = sizing::preferred(frame, Some(layout));
+            let (w, h) = sizing::preferred(frame, Some(layout)).unwrap();
             let preferred = LogicalSize::new(w, h).cast::<i32>();
             let larger = LogicalSize::new(preferred.width + 61, preferred.height + 47);
             for size in [min, preferred, larger] {
@@ -106,15 +122,12 @@ fn all_builtin_frames_keep_their_masks_at_minimum_preferred_and_larger_allocatio
 
 #[test]
 fn all_builtin_frames_choose_mode_at_actual_extent_boundaries() {
-    use super::WebviewAllocation;
     use rekindle_skin::shape::{MAX_WINDOW_HEIGHT, MAX_WINDOW_WIDTH};
-    use tauri::PhysicalSize;
 
-    for pack in rekindle_skin::builtin::PACKS {
-        let id = format!("builtin:{}", pack.id);
+    for id in builtin_ids() {
         let frames = frames(&id);
         for (&frame, (layout, _)) in &frames {
-            let (w, h) = rekindle_skin::shape::min_window(layout).unwrap();
+            let (w, h) = rekindle_skin::shape::served_minimum(frame, layout).unwrap();
             let (w, h) = (u32::from(w), u32::from(h));
             for (width, height, authored) in [
                 (w, h, true),
@@ -127,16 +140,8 @@ fn all_builtin_frames_choose_mode_at_actual_extent_boundaries() {
                 (MAX_WINDOW_WIDTH + 1, h, false),
                 (w, MAX_WINDOW_HEIGHT + 1, false),
             ] {
-                let view = WebviewAllocation {
-                    css: (width, height),
-                    physical: PhysicalSize::new(width, height),
-                    origin: (0, 0),
-                    root: (width, height),
-                    scale: 1.0,
-                    state: 0,
-                };
                 assert_eq!(
-                    skin::authored_region(&frames, frame, view).is_some(),
+                    skin::authored_region(&frames, frame, tile(width, height)).is_some(),
                     authored,
                     "{id} {frame:?} {width}x{height}"
                 );
@@ -145,25 +150,117 @@ fn all_builtin_frames_choose_mode_at_actual_extent_boundaries() {
     }
 }
 
-#[test]
-fn classic_uses_the_same_skin_in_both_recorded_tiles() {
-    use super::WebviewAllocation;
-    use tauri::PhysicalSize;
+fn tile(width: u32, height: u32) -> super::WebviewAllocation {
+    super::WebviewAllocation {
+        css: (width, height),
+        physical: tauri::PhysicalSize::new(width, height),
+        origin: (0, 0),
+        root: (width, height),
+        scale: 1.0,
+        state: 0,
+    }
+}
 
-    let frames = frames("builtin:xfire-classic");
-    for (frame, (w, h)) in [
-        (SkinWindow::Main, (368, 555)),
-        (SkinWindow::Chat, (332, 290)),
-    ] {
-        let view = WebviewAllocation {
-            css: (w, h),
-            physical: PhysicalSize::new(w, h),
-            origin: (0, 0),
-            root: (w, h),
-            scale: 1.0,
-            state: 0,
-        };
-        assert!(skin::authored_region(&frames, frame, view).is_none());
+#[test]
+fn community_reflows_at_332_by_290_even_when_the_pack_design_fits() {
+    for pack in ["symbiosis", "symbiosis-access", "onyx", "alloy", "simple-x"] {
+        let id = format!("builtin:{pack}");
+        let frames = frames(&id);
+        let frame = SkinWindow::Community;
+        let (layout, _) = &frames[&frame];
+        let (w, h) = rekindle_skin::shape::min_window(layout).unwrap();
+        assert!(
+            w <= 332 && h <= 290,
+            "{id} must pass the old design-only check"
+        );
+        assert!(
+            skin::authored_region(&frames, frame, tile(332, 290)).is_none(),
+            "{id}"
+        );
+    }
+}
+
+#[test]
+fn builtins_fit_app_content_at_their_served_minima_and_choose_modes_in_both_tiles() {
+    use rekindle_skin::shape::{content_area, content_minimum, min_window};
+    use rekindle_types::dto::skin_tree::{NodeRole, SlotKey};
+
+    for id in builtin_ids() {
+        let frames = frames(&id);
+        let (bytes, address) = builtin_source(&id);
+        let sheet = rekindle_skin::serve::stylesheet(bytes, address).unwrap();
+        for label in [
+            "buddy-list",
+            "chat-0123456789abcdef",
+            "chat-g0123456789abcdef0123456789abcdef",
+            "community-0123456789abcdef",
+            "profile-0123456789ab",
+        ] {
+            let frame = skin::frame_of_label(label);
+            if label.starts_with("profile-") {
+                assert_eq!(frame, None, "Profile uses app chrome for {id}");
+                continue;
+            }
+            let frame = frame.unwrap();
+            let Some((layout, _)) = frames.get(&frame) else {
+                assert_eq!(
+                    (id.as_str(), frame),
+                    ("builtin:total-chaos", SkinWindow::Chat)
+                );
+                assert!(sheet.shells.iter().all(|shell| shell.window != frame));
+                for (w, h) in [(368, 555), (332, 290), (480, 550)] {
+                    assert!(skin::authored_region(&frames, frame, tile(w, h)).is_none());
+                }
+                assert_eq!(sizing::preferred(frame, None), Some((480.0, 550.0)));
+                continue;
+            };
+            let shell = sheet
+                .shells
+                .iter()
+                .find(|s| s.window == frame && s.popup.is_none())
+                .unwrap();
+            let served = (shell.min_width, shell.min_height);
+            let (preferred_w, preferred_h) = sizing::preferred(frame, Some(layout)).unwrap();
+            assert!(preferred_w >= f64::from(served.0) && preferred_h >= f64::from(served.1));
+            let design = min_window(layout).unwrap();
+            let (need_w, need_h) = content_minimum(frame);
+            assert!(served.0 >= need_w && served.1 >= need_h);
+            let role = match frame {
+                SkinWindow::Main => NodeRole::Views,
+                SkinWindow::Chat | SkinWindow::Community => NodeRole::Slot(SlotKey::ChatArea),
+            };
+            for (w, h) in [(368, 555), (332, 290), served] {
+                let (_, _, content_w, content_h) = content_area(layout, u32::from(w), u32::from(h));
+                let slots_fit = layout
+                    .tree
+                    .as_ref()
+                    .unwrap()
+                    .boxes(i32::from(w), i32::from(h))
+                    .into_iter()
+                    .filter(|(node, _)| node.role == role)
+                    .all(|(_, [x, y, width, height])| {
+                        let right = (x + width).min(i32::from(w));
+                        let bottom = (y + height).min(i32::from(h));
+                        right - x.max(0) >= i32::from(need_w)
+                            && bottom - y.max(0) >= i32::from(need_h)
+                    });
+                let fits = w >= design.0
+                    && h >= design.1
+                    && content_w >= i64::from(need_w)
+                    && content_h >= i64::from(need_h)
+                    && slots_fit;
+                let authored =
+                    skin::authored_region(&frames, frame, tile(u32::from(w), u32::from(h)))
+                        .is_some();
+                assert_eq!(authored, fits, "{id} {label} at {w}x{h}");
+                if (w, h) == served {
+                    assert!(
+                        authored,
+                        "{id} {label} does not fit at its served minimum {served:?}"
+                    );
+                }
+            }
+        }
     }
 }
 

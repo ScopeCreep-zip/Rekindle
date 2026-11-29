@@ -49,8 +49,8 @@ fn every_builtin_serves_its_community_window_in_its_chat_windows_frame() {
             "{id}: the Community layout is its source's"
         );
 
-        // The served shells: the Community window's (and each of its
-        // popups') are the source window's, nodes, roles, art and minimum.
+        // The composed shell shares the source's nodes, roles and art.
+        // Its window size comes from the Community content aperture.
         let sheet = serve::stylesheet(&c.bytes, &address).unwrap();
         let of = |w: SkinWindow| -> Vec<_> {
             sheet
@@ -64,19 +64,22 @@ fn every_builtin_serves_its_community_window_in_its_chat_windows_frame() {
                 })
                 .collect()
         };
-        let source = of(want);
-        assert!(
-            source.iter().any(|s| s.popup.is_none()),
-            "{id}: the source lays a tree"
-        );
+        let community = of(SkinWindow::Community);
+        let layout = expect.as_ref().unwrap();
+        let min = crate::shape::served_minimum(SkinWindow::Community, layout).unwrap();
+        let max = crate::shape::max_size(SkinWindow::Community, min, &layout.size_hints);
+        let shell = community.iter().find(|s| s.popup.is_none()).unwrap();
+        assert_eq!((shell.min_width, shell.min_height), min, "{id}: minimum");
+        assert_eq!((shell.max_width, shell.max_height), max, "{id}: maximum");
+
+        let mut source = of(want);
+        let source_shell = source.iter_mut().find(|s| s.popup.is_none()).unwrap();
         if want == SkinWindow::Chat {
-            assert_eq!(of(SkinWindow::Community), source, "{id}: shells");
+            (source_shell.min_width, source_shell.min_height) = min;
+            (source_shell.max_width, source_shell.max_height) = max;
+            assert_eq!(community, source, "{id}: shells");
         } else {
-            assert_eq!(
-                of(SkinWindow::Community).len(),
-                source.len(),
-                "{id}: shells"
-            );
+            assert_eq!(community.len(), source.len(), "{id}: shells");
         }
         assert!(
             sheet.css.contains("[data-skin-window=\"community\"]"),
