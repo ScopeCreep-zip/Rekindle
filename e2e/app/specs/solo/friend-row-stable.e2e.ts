@@ -9,7 +9,7 @@
 
 import { browser, expect } from "@wdio/globals";
 import { NET_WAIT_MS, switchTo, waitForHandle, waitUntil } from "../../../walk/helpers.ts";
-import { BUDDY, SETTINGS, closeSettings, openSettings } from "../../../walk/nav.ts";
+import { BUDDY, closeSettings, openSettings, SETTINGS } from "../../../walk/nav.ts";
 import { type Peer, startFleet, stopFleet } from "../../fleet.ts";
 import { createIdentity, friendRow, newUser, openChat, type User } from "../../journeys.ts";
 import { applySkin, skinShown } from "../../journeys_skins.ts";
@@ -17,7 +17,16 @@ import { shot } from "../../shots.ts";
 import { builtinPacks } from "../../skin-pack.ts";
 import { befriendFleet } from "../../social.ts";
 
-const PACKS = ["symbiosis", "combat", "onyx", "alloy", "xslimfire", "simple-x", "total-chaos", "xfire-classic"];
+const PACKS = [
+  "symbiosis",
+  "combat",
+  "onyx",
+  "alloy",
+  "xslimfire",
+  "simple-x",
+  "total-chaos",
+  "xfire-classic",
+];
 
 describe("a friend row survives a signal push, and a double-click opens the chat (CR1 audit)", function () {
   this.timeout(2_400_000);
@@ -56,60 +65,110 @@ describe("a friend row survives a signal push, and a double-click opens the chat
       // Online or Offline), so the control branch runs this same test.
       const sectionNow = async (): Promise<string> =>
         (await browser.execute(() => {
-          const r = Array.from(document.querySelectorAll<HTMLElement>(".buddy-item")).find((e) => (e.textContent ?? "").includes("Cara"));
-          return (r?.closest<HTMLElement>("[data-buddy-section]")?.dataset.buddySection ?? r?.closest<HTMLElement>(".buddy-subgroup[aria-label]")?.getAttribute("aria-label") ?? "none");
+          const r = Array.from(document.querySelectorAll<HTMLElement>(".buddy-item")).find((e) =>
+            (e.textContent ?? "").includes("Cara")
+          );
+          return (
+            r?.closest<HTMLElement>("[data-buddy-section]")?.dataset.buddySection ??
+            r?.closest<HTMLElement>(".buddy-subgroup[aria-label]")?.getAttribute("aria-label") ??
+            "none"
+          );
         })) as string;
       await peers[0].cli(["presence", "set", "--status", "invisible"]);
-      await waitUntil(async () => (await sectionNow()) === "Offline", NET_WAIT_MS, "Cara never showed offline");
+      await waitUntil(
+        async () => (await sectionNow()) === "Offline",
+        NET_WAIT_MS,
+        "Cara never showed offline"
+      );
       const row = await friendRow(browser, "Cara");
       // Evidence (lead, Symbiosis's replaced row): Cara's section (the
       // group's Online or Offline list) and status before the click and
       // after the push, and every Cara row added or removed meanwhile.
       const where = async (): Promise<string> =>
         (await browser.execute(() => {
-          const r = Array.from(document.querySelectorAll<HTMLElement>(".buddy-item")).find((e) => (e.textContent ?? "").includes("Cara"));
+          const r = Array.from(document.querySelectorAll<HTMLElement>(".buddy-item")).find((e) =>
+            (e.textContent ?? "").includes("Cara")
+          );
           return JSON.stringify({
-            section: (r?.closest<HTMLElement>("[data-buddy-section]")?.dataset.buddySection ?? r?.closest<HTMLElement>(".buddy-subgroup[aria-label]")?.getAttribute("aria-label") ?? "none"),
+            section:
+              r?.closest<HTMLElement>("[data-buddy-section]")?.dataset.buddySection ??
+              r?.closest<HTMLElement>(".buddy-subgroup[aria-label]")?.getAttribute("aria-label") ??
+              "none",
             status: r?.querySelector("[role=img]")?.getAttribute("aria-label") ?? "none",
           });
         })) as string;
-      await browser.execute((el: HTMLElement) => {
-        (el as HTMLElement & { __rowOnce?: number }).__rowOnce = 1;
-        const w = window as unknown as { __rowLog?: string[] };
-        w.__rowLog = [];
-        const cara = (n: Node): HTMLElement[] =>
-          n instanceof HTMLElement
-            ? [n, ...Array.from(n.querySelectorAll<HTMLElement>(".buddy-item"))].filter((e) => e.matches(".buddy-item") && (e.textContent ?? "").includes("Cara"))
-            : [];
-        new MutationObserver((records) => {
-          for (const rec of records) {
-            for (const n of Array.from(rec.addedNodes)) for (const f of cara(n)) w.__rowLog!.push(`${new Date().toISOString()} added in ${f.closest<HTMLElement>("[data-buddy-section]")?.dataset.buddySection ?? f.closest<HTMLElement>(".buddy-subgroup[aria-label]")?.getAttribute("aria-label") ?? "none"}`);
-            for (const n of Array.from(rec.removedNodes)) if (cara(n).length > 0) w.__rowLog!.push(`${new Date().toISOString()} removed`);
-          }
-        }).observe(document.body, { subtree: true, childList: true });
-      }, row as unknown as HTMLElement);
+      await browser.execute(
+        (el: HTMLElement) => {
+          (el as HTMLElement & { __rowOnce?: number }).__rowOnce = 1;
+          const w = window as unknown as { __rowLog?: string[] };
+          w.__rowLog = [];
+          const cara = (n: Node): HTMLElement[] =>
+            n instanceof HTMLElement
+              ? [n, ...Array.from(n.querySelectorAll<HTMLElement>(".buddy-item"))].filter(
+                  (e) => e.matches(".buddy-item") && (e.textContent ?? "").includes("Cara")
+                )
+              : [];
+          new MutationObserver((records) => {
+            for (const rec of records) {
+              for (const n of Array.from(rec.addedNodes))
+                for (const f of cara(n))
+                  w.__rowLog!.push(
+                    `${new Date().toISOString()} added in ${f.closest<HTMLElement>("[data-buddy-section]")?.dataset.buddySection ?? f.closest<HTMLElement>(".buddy-subgroup[aria-label]")?.getAttribute("aria-label") ?? "none"}`
+                  );
+              for (const n of Array.from(rec.removedNodes))
+                if (cara(n).length > 0) w.__rowLog!.push(`${new Date().toISOString()} removed`);
+            }
+          }).observe(document.body, { subtree: true, childList: true });
+        },
+        row as unknown as HTMLElement
+      );
       console.log(`[row] ${file}: before the click: ${await where()}`);
       await row.click();
       await peers[0].cli(["presence", "set", "--status", "online"]);
-      await waitUntil(async () => (await sectionNow()) === "Online", NET_WAIT_MS, "Cara never came back online");
+      await waitUntil(
+        async () => (await sectionNow()) === "Online",
+        NET_WAIT_MS,
+        "Cara never came back online"
+      );
       await browser.pause(1000);
       const kept = (await browser.execute(() => {
-        const r = Array.from(document.querySelectorAll<HTMLElement>(".buddy-item")).find((e) => (e.textContent ?? "").includes("Cara"));
-        return { same: (r as (HTMLElement & { __rowOnce?: number }) | undefined)?.__rowOnce === 1, signals: document.querySelector<HTMLElement>(".skin-tree")?.dataset.skinSignals ?? "no tree" };
+        const r = Array.from(document.querySelectorAll<HTMLElement>(".buddy-item")).find((e) =>
+          (e.textContent ?? "").includes("Cara")
+        );
+        return {
+          same: (r as (HTMLElement & { __rowOnce?: number }) | undefined)?.__rowOnce === 1,
+          signals:
+            document.querySelector<HTMLElement>(":is(.skin-tree, .skin-reflow)")?.dataset
+              .skinSignals ?? "no tree",
+        };
       })) as { same: boolean; signals: string };
       console.log(`[row] ${file}: after selecting Cara: ${JSON.stringify(kept)}`);
-      console.log(`[row] ${file}: after the push: ${await where()}; rows added/removed: ${JSON.stringify(await browser.execute(() => (window as unknown as { __rowLog?: string[] }).__rowLog ?? []))}`);
+      console.log(
+        `[row] ${file}: after the push: ${await where()}; rows added/removed: ${JSON.stringify(await browser.execute(() => (window as unknown as { __rowLog?: string[] }).__rowLog ?? []))}`
+      );
       await shot(`${file}-row-selected`);
       expect({ pack: file, rowKept: kept.same }).toEqual({ pack: file, rowKept: true });
       // WCAG 1.3.1 (lead): the row is described by its section's label,
       // which is a heading naming the section it now sits in.
       const named = (await browser.execute(() => {
-        const r = Array.from(document.querySelectorAll<HTMLElement>(".buddy-item")).find((e) => (e.textContent ?? "").includes("Cara"));
-        const label = r?.getAttribute("aria-describedby") ? document.getElementById(r.getAttribute("aria-describedby")!) : null;
-        return { role: label?.getAttribute("role") ?? "none", level: label?.getAttribute("aria-level") ?? "none", text: (label?.textContent ?? "").trim() };
+        const r = Array.from(document.querySelectorAll<HTMLElement>(".buddy-item")).find((e) =>
+          (e.textContent ?? "").includes("Cara")
+        );
+        const label = r?.getAttribute("aria-describedby")
+          ? document.getElementById(r.getAttribute("aria-describedby")!)
+          : null;
+        return {
+          role: label?.getAttribute("role") ?? "none",
+          level: label?.getAttribute("aria-level") ?? "none",
+          text: (label?.textContent ?? "").trim(),
+        };
       })) as { role: string; level: string; text: string };
       console.log(`[row] ${file}: Cara's section label: ${JSON.stringify(named)}`);
-      expect({ pack: file, role: named.role, names: named.text.startsWith("Online") }).toEqual({ pack: file, role: "heading", names: true });
+      expect({ pack: file, role: named.role, names: named.text.startsWith("Online") }).toEqual({
+        pack: file,
+        role: "heading",
+        names: true,
+      });
       await openChat(browser, "Cara");
       const chat = await browser.getWindowHandle();
       console.log(`[row] ${file}: double-click opened ${chat}`);

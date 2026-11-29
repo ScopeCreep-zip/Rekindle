@@ -6,10 +6,11 @@
 // stays the pack's; only the name and the mark are Rekindle's.
 import { browser, expect } from "@wdio/globals";
 import { byText, press, shown, sleep, switchTo } from "../../../walk/helpers.ts";
-import { BUDDY, SETTINGS, openSettings } from "../../../walk/nav.ts";
+import { BUDDY, openSettings, SETTINGS } from "../../../walk/nav.ts";
 import { applySkin, createIdentity, newUser, skinShown, type User } from "../../journeys.ts";
-import { builtinPacks } from "../../skin-pack.ts";
 import { shot } from "../../shots.ts";
+import { builtinPacks } from "../../skin-pack.ts";
+import { layAuthored } from "../../windows.ts";
 
 /**
  * Where the window `browser` is in shows Xfire: each finding names the place
@@ -20,19 +21,24 @@ async function xfireShown(): Promise<string[]> {
   return (await browser.execute(() => {
     const XFIRE = /xfire/i;
     const out: string[] = [];
-    const seen = (el: Element): boolean => el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
+    const seen = (el: Element): boolean =>
+      el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
     if (XFIRE.test(document.title)) out.push(`window title "${document.title}"`);
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
       const text = (n.textContent ?? "").trim();
-      if (text && XFIRE.test(text) && n.parentElement && seen(n.parentElement)) out.push(`text "${text.slice(0, 60)}"`);
+      if (text && XFIRE.test(text) && n.parentElement && seen(n.parentElement))
+        out.push(`text "${text.slice(0, 60)}"`);
     }
     // What a user meets besides the text: a screen reader's name, a tooltip,
     // a placeholder, an image's text and where a link goes.
-    for (const el of Array.from(document.body.querySelectorAll("[alt], [title], [aria-label], [placeholder], a[href]"))) {
+    for (const el of Array.from(
+      document.body.querySelectorAll("[alt], [title], [aria-label], [placeholder], a[href]")
+    )) {
       for (const attr of ["alt", "title", "aria-label", "placeholder", "href"]) {
         const v = el.getAttribute(attr);
-        if (v && XFIRE.test(v)) out.push(`${attr} "${v.slice(0, 60)}" on ${el.tagName.toLowerCase()}`);
+        if (v && XFIRE.test(v))
+          out.push(`${attr} "${v.slice(0, 60)}" on ${el.tagName.toLowerCase()}`);
       }
     }
     return out.slice(0, 12);
@@ -47,27 +53,37 @@ async function xfireShown(): Promise<string[]> {
 async function logosUnbranded(): Promise<string[]> {
   return (await browser.execute(() => {
     const DECOR = ["TheX", "TheXCover", "InfoLogo", "Logo2"];
-    const nodes = Array.from(document.querySelectorAll<HTMLElement>(".skin-tree [data-skin-node]")).filter(
-      (el) => el.dataset.skinRole === "logo" || DECOR.includes(el.dataset.skinNode ?? ""),
-    );
+    const nodes = Array.from(
+      document.querySelectorAll<HTMLElement>(".skin-tree [data-skin-node]")
+    ).filter((el) => el.dataset.skinRole === "logo" || DECOR.includes(el.dataset.skinNode ?? ""));
     const out: string[] = nodes.flatMap((el) => {
       if (!el.checkVisibility()) return [];
       const id = el.dataset.skinNode ?? "?";
       // Inside a branded node (Classic's TheX and TheXCover in its
       // XfireLogo, BR-E): the ancestor's mark covers it, so it draws neither
       // its own mark nor any art of its own.
-      const branded = el.parentElement?.closest<HTMLElement>("[data-skin-node]:has(> .skin-node-label .skin-node-glyph-brand)");
+      const branded = el.parentElement?.closest<HTMLElement>(
+        "[data-skin-node]:has(> .skin-node-label .skin-node-glyph-brand)"
+      );
       if (branded) {
         const own = el.querySelector(":scope > .skin-node-label .skin-node-glyph-brand");
         const art = getComputedStyle(el).backgroundImage;
         if (own) return [`${id} draws a second mark inside ${branded.dataset.skinNode ?? "?"}`];
-        return art && art !== "none" ? [`${id} draws art inside ${branded.dataset.skinNode ?? "?"}`] : [];
+        return art && art !== "none"
+          ? [`${id} draws art inside ${branded.dataset.skinNode ?? "?"}`]
+          : [];
       }
       const mark = el.querySelector<SVGElement>(":scope > .skin-node-label .skin-node-glyph-brand");
       if (!mark || !mark.checkVisibility()) return [`${id} draws no Rekindle mark`];
       const n = el.getBoundingClientRect();
       const m = mark.getBoundingClientRect();
-      const inside = m.width > 0 && m.height > 0 && m.left >= n.left - 0.5 && m.top >= n.top - 0.5 && m.right <= n.right + 0.5 && m.bottom <= n.bottom + 0.5;
+      const inside =
+        m.width > 0 &&
+        m.height > 0 &&
+        m.left >= n.left - 0.5 &&
+        m.top >= n.top - 0.5 &&
+        m.right <= n.right + 0.5 &&
+        m.bottom <= n.bottom + 0.5;
       return inside ? [] : [`${id}'s mark lies outside its box`];
     });
     // The title strip's logo, where the skin shows one: the mark drawn inside
@@ -76,7 +92,8 @@ async function logosUnbranded(): Promise<string[]> {
     if (strip && strip.checkVisibility()) {
       const art = getComputedStyle(strip).backgroundImage;
       if (art && art !== "none") out.push(`the title strip's logo draws "${art.slice(0, 80)}"`);
-      if (!strip.querySelector(".skin-node-glyph-brand")) out.push("the title strip's logo draws no Rekindle mark");
+      if (!strip.querySelector(".skin-node-glyph-brand"))
+        out.push("the title strip's logo draws no Rekindle mark");
     }
     return out;
   })) as string[];
@@ -88,7 +105,7 @@ async function menusShowXfire(): Promise<string[]> {
   const actions = (await browser.execute(() =>
     Array.from(document.querySelectorAll<HTMLElement>(".skin-tree [data-skin-action^='menu:']"))
       .filter((el) => el.checkVisibility())
-      .map((el) => el.getAttribute("data-skin-action") ?? ""),
+      .map((el) => el.getAttribute("data-skin-action") ?? "")
   )) as string[];
   for (const action of [...new Set(actions)]) {
     await press(browser, await shown(browser, `.skin-tree [data-skin-action="${action}"]`));
@@ -143,8 +160,14 @@ describe("no Xfire branding where the user sees", function () {
       const href = await applySkin(browser, me, pack.name);
       await switchTo(browser, BUDDY);
       await skinShown(browser, href);
+      // Each logo's mark in the box the pack authored for it (ADR 0024).
+      if (!(await layAuthored(browser, `${pack.file} logos`))) return;
       await shot("title-strip");
-      const found = [...(await xfireShown()), ...(await logosUnbranded()), ...(await menusShowXfire())];
+      const found = [
+        ...(await xfireShown()),
+        ...(await logosUnbranded()),
+        ...(await menusShowXfire()),
+      ];
       expect(found).toEqual([]);
     });
   }

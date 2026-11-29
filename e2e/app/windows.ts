@@ -9,10 +9,10 @@
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import type { Browser } from "webdriverio";
-import { WAIT_MS, sleep, waitUntil } from "../walk/helpers.ts";
-import { type Findings, checkGeometry, treeFitIn } from "./geometry.ts";
-import { type AppCapability, DISPLAY_CAPABILITY } from "./launcher.ts";
+import { sleep, WAIT_MS, waitUntil } from "../walk/helpers.ts";
+import { checkGeometry, type Findings, treeFitIn } from "./geometry.ts";
 import type { TreeFit } from "./geometry-page.ts";
+import { type AppCapability, DISPLAY_CAPABILITY } from "./launcher.ts";
 
 export interface Size {
   width: number;
@@ -107,7 +107,12 @@ export const CHAT_GROUP: WindowCase = {
   name: "chat-group",
   def: { width: 480, height: 550 },
   min: { width: 380, height: 400 },
-  spacing: [".xfire-titlebar", ".group-chat-header", ".group-chat-members", ".message-input-wrapper"],
+  spacing: [
+    ".xfire-titlebar",
+    ".group-chat-header",
+    ".group-chat-members",
+    ".message-input-wrapper",
+  ],
   panes: [".chat-message-area"],
 };
 
@@ -130,7 +135,12 @@ export const COMMUNITY: WindowCase = {
   def: { width: 900, height: 650 },
   min: { width: 750, height: 500 },
   spacing: [".xfire-titlebar", ".community-sidebar-header"],
-  spacingWithData: [".channel-list", ".member-list", ".member-list-header", ".community-channel-header"],
+  spacingWithData: [
+    ".channel-list",
+    ".member-list",
+    ".member-list-header",
+    ".community-channel-header",
+  ],
   panes: [".chat-message-area", ".channel-list", ".member-list"],
 };
 
@@ -161,7 +171,11 @@ export function sizes(w: WindowCase): [string, Size][] {
     large.width = Math.min(large.width, w.max.width);
     large.height = Math.min(large.height, w.max.height);
   }
-  return [["min", w.min], ["default", w.def], ["large", large]];
+  return [
+    ["min", w.min],
+    ["default", w.def],
+    ["large", large],
+  ];
 }
 
 /**
@@ -193,21 +207,38 @@ export async function treeLimits(b: Browser): Promise<TreeLimits | undefined> {
   const got = (await b.execute((): Promise<Got> => {
     // The window's skin frame in either layout (ADR 0024: `data-skin-frame`
     // always; `data-skin-window` only while authored).
-    const frame = document.querySelector(".app-frame[data-skin-frame], .app-frame[data-skin-popup]");
-    if (!frame || !frame.querySelector(":is(.skin-tree, .skin-reflow)")) return Promise.resolve({ none: true });
+    const frame = document.querySelector(
+      ".app-frame[data-skin-frame], .app-frame[data-skin-popup]"
+    );
+    if (!frame || !frame.querySelector(":is(.skin-tree, .skin-reflow)"))
+      return Promise.resolve({ none: true });
     const kind = frame.getAttribute("data-skin-frame");
     const popup = frame.getAttribute("data-skin-popup");
-    const w = window as unknown as { __TAURI_INTERNALS__: { invoke(cmd: string, args: unknown): Promise<unknown> } };
+    const w = window as unknown as {
+      __TAURI_INTERNALS__: { invoke(cmd: string, args: unknown): Promise<unknown> };
+    };
     return w.__TAURI_INTERNALS__.invoke("get_skin", { id: null }).then(
       (done): Got => {
         // A Host command answers `{ value, undo }` (ipc/invoke.ts hostInvoke).
-        type Shell = { window: string; popup?: { name: string }; minWidth: number; minHeight: number; maxWidth?: number; maxHeight?: number };
-        const shell = (done as { value: { shells?: Shell[] } }).value.shells?.find((s) => (popup ? s.popup?.name === popup : s.window === kind && !s.popup));
+        type Shell = {
+          window: string;
+          popup?: { name: string };
+          minWidth: number;
+          minHeight: number;
+          maxWidth?: number;
+          maxHeight?: number;
+        };
+        const shell = (done as { value: { shells?: Shell[] } }).value.shells?.find((s) =>
+          popup ? s.popup?.name === popup : s.window === kind && !s.popup
+        );
         return shell
-          ? { min: { width: shell.minWidth, height: shell.minHeight }, max: { width: shell.maxWidth, height: shell.maxHeight } }
+          ? {
+              min: { width: shell.minWidth, height: shell.minHeight },
+              max: { width: shell.maxWidth, height: shell.maxHeight },
+            }
           : { error: `no served shell for ${popup ?? kind ?? "this window"}` };
       },
-      (e: unknown): Got => ({ error: `get_skin failed: ${String(e)}` }),
+      (e: unknown): Got => ({ error: `get_skin failed: ${String(e)}` })
     );
   })) as Got;
   if ("error" in got) throw new Error(got.error);
@@ -221,6 +252,36 @@ export async function treeLimits(b: Browser): Promise<TreeLimits | undefined> {
  * honours it), so restoring an app default narrower than the pack asks a
  * size the window cannot take. The size it was given is returned.
  */
+/**
+ * Lay the window `b` is in authored (ADR 0024) before a check of the
+ * skin's authored geometry: grow it to at least the served minimum, from
+ * its current size, and wait until it lays its skin authored. On native
+ * Wayland the window cannot resize itself (xdg-shell): it stays as opened,
+ * and the answer says whether that size lays the skin authored, so the
+ * caller skips its authored checks when it does not.
+ */
+export async function layAuthored(b: Browser, why: string): Promise<boolean> {
+  if (nativeWayland(b)) {
+    // Wait for the committed layout, whichever it is.
+    await waitUntil(
+      async () => (await skinLayoutOf(b)) !== undefined,
+      WAIT_MS * 2,
+      `${why}: the window laid no skin frame`
+    );
+    const mode = await skinLayoutOf(b);
+    if (mode !== "authored")
+      console.log(
+        `[layout] ${why}: native Wayland keeps the window's size, which lays the skin ${mode}; authored checks skipped`
+      );
+    return mode === "authored";
+  }
+  const now = await innerSize(b);
+  const want = await servedSize(b, now);
+  if (want.width !== now.width || want.height !== now.height) await sizeWindow(b, want);
+  await skinLayoutShown(b, "authored", why);
+  return true;
+}
+
 export async function sizeWindowServed(b: Browser, size: Size): Promise<Size> {
   const want = await servedSize(b, size);
   await sizeWindow(b, want);
@@ -230,7 +291,9 @@ export async function sizeWindowServed(b: Browser, size: Size): Promise<Size> {
 /** `size` raised on each axis to the minimum the window's skin serves (`treeMinimum`). */
 export async function servedSize(b: Browser, size: Size): Promise<Size> {
   const min = await treeMinimum(b);
-  return min ? { width: Math.max(size.width, min.width), height: Math.max(size.height, min.height) } : size;
+  return min
+    ? { width: Math.max(size.width, min.width), height: Math.max(size.height, min.height) }
+    : size;
 }
 
 /**
@@ -238,23 +301,31 @@ export async function servedSize(b: Browser, size: Size): Promise<Size> {
  * `reflowed`, as native serves it for the window's actual allocation (the
  * frame's `data-skin-layout`), or undefined in a window with no skin frame.
  */
-async function skinLayoutOf(b: Browser): Promise<"authored" | "reflowed" | undefined> {
+export async function skinLayoutOf(b: Browser): Promise<"authored" | "reflowed" | undefined> {
   return (await b.execute(
-    () => document.querySelector(".app-frame[data-skin-frame]")?.getAttribute("data-skin-layout") ?? undefined
+    () =>
+      document.querySelector(".app-frame[data-skin-frame]")?.getAttribute("data-skin-layout") ??
+      undefined
   )) as "authored" | "reflowed" | undefined;
 }
 
 /** Wait until the window `b` is in lays its skin `mode`, with its tree for that mode in the DOM. */
-export async function skinLayoutShown(b: Browser, mode: "authored" | "reflowed", why: string): Promise<void> {
+export async function skinLayoutShown(
+  b: Browser,
+  mode: "authored" | "reflowed",
+  why: string
+): Promise<void> {
   const tree = mode === "reflowed" ? ".skin-reflow" : ".skin-tree";
   let now: string | undefined;
   await waitUntil(
     async () => {
       now = await skinLayoutOf(b);
-      return now === mode && (await (await b.$(`.app-frame[data-skin-frame] ${tree}`)).isExisting());
+      return (
+        now === mode && (await (await b.$(`.app-frame[data-skin-frame] ${tree}`)).isExisting())
+      );
     },
     WAIT_MS * 2,
-    "",
+    ""
   ).catch(() => {
     throw new Error(`${why}: the window lays its skin ${now ?? "with no frame"}, not ${mode}`);
   });
@@ -271,14 +342,18 @@ export async function sizesIn(b: Browser, w: WindowCase): Promise<[string, Size]
   const out: [string, Size][] = [];
   for (const [name, s] of sizes(w)) {
     const size = { width: Math.max(s.width, min.width), height: Math.max(s.height, min.height) };
-    if (!out.some(([, o]) => o.width === size.width && o.height === size.height)) out.push([name, size]);
+    if (!out.some(([, o]) => o.width === size.width && o.height === size.height))
+      out.push([name, size]);
   }
   return out;
 }
 
 /** The spacing containers of `w` in a window with or without a skin tree (`treeSpacing` under one). */
 export function spacingOf(w: WindowCase, tree: boolean, withData: boolean): string[] {
-  return [...(tree ? (w.treeSpacing ?? []) : w.spacing), ...(withData ? (w.spacingWithData ?? []) : [])];
+  return [
+    ...(tree ? (w.treeSpacing ?? []) : w.spacing),
+    ...(withData ? (w.spacingWithData ?? []) : []),
+  ];
 }
 
 /**
@@ -293,7 +368,8 @@ export function treeGrowth(fits: [string, TreeFit][]): string[] {
   if (!first) return out;
   for (const [name, fit] of fits.slice(1)) {
     for (const key of ["gapWidth", "gapHeight", "viewsGapHeight"] as const) {
-      if (fit[key] !== first[1][key]) out.push(`${key} ${String(first[1][key])} at ${first[0]}, ${String(fit[key])} at ${name}`);
+      if (fit[key] !== first[1][key])
+        out.push(`${key} ${String(first[1][key])} at ${first[0]}, ${String(fit[key])} at ${name}`);
     }
   }
   return out;
@@ -337,7 +413,9 @@ function waylandHint(b: Browser): string {
  */
 export function nativeWayland(b: Browser): boolean {
   if (process.platform !== "linux" || !process.env.WAYLAND_DISPLAY) return false;
-  const caps = (b as unknown as { requestedCapabilities?: Record<string, unknown> }).requestedCapabilities ?? {};
+  const caps =
+    (b as unknown as { requestedCapabilities?: Record<string, unknown> }).requestedCapabilities ??
+    {};
   // `rekindle:app` is consumed by the launcher; it keeps the display here.
   return (caps[DISPLAY_CAPABILITY] as AppCapability["display"] | undefined) !== "x11";
 }
@@ -353,20 +431,23 @@ export async function sizeWindow(b: Browser, size: Size): Promise<void> {
   if (process.platform === "darwin") {
     const rect = await b.getWindowRect();
     if (rect.x !== OFF_SCREEN.x || rect.y !== OFF_SCREEN.y) {
-      throw new Error(`the window stayed at ${rect.x},${rect.y}: off-screen placement (D-c) refused, so the real pointer can reach it`);
+      throw new Error(
+        `the window stayed at ${rect.x},${rect.y}: off-screen placement (D-c) refused, so the real pointer can reach it`
+      );
     }
   }
   let inner = await innerSize(b);
   const dx = size.width - inner.width;
   const dy = size.height - inner.height;
-  if (dx !== 0 || dy !== 0) await b.setWindowRect(OFF_SCREEN.x, OFF_SCREEN.y, size.width + dx, size.height + dy);
+  if (dx !== 0 || dy !== 0)
+    await b.setWindowRect(OFF_SCREEN.x, OFF_SCREEN.y, size.width + dx, size.height + dy);
   await waitUntil(
     async () => {
       inner = await innerSize(b);
       return inner.width === size.width && inner.height === size.height;
     },
     WAIT_MS,
-    `window viewport stayed ${JSON.stringify(inner)}, wanted ${JSON.stringify(size)}${waylandHint(b)}`,
+    `window viewport stayed ${JSON.stringify(inner)}, wanted ${JSON.stringify(size)}${waylandHint(b)}`
   );
   // Let layout and any ResizeObserver work land (E7.12 waited 300 ms after
   // its window's IPC settled; a window behind others renders no frames, so
@@ -381,13 +462,19 @@ const OUT_DIR = path.join(import.meta.dirname, "out", "layout");
  * (e2e/app/out/layout/) and the geometry checks as the pass/fail. Returns
  * findings keyed by size and check; `{}` when every size passes.
  */
-export async function checkWindow(b: Browser, w: WindowCase, opts: { withData: boolean; allow?: string[] }): Promise<Findings> {
+export async function checkWindow(
+  b: Browser,
+  w: WindowCase,
+  opts: { withData: boolean; allow?: string[] }
+): Promise<Findings> {
   mkdirSync(OUT_DIR, { recursive: true });
   const found: Findings = {};
   const fits: [string, TreeFit][] = [];
   for (const [sizeName, size] of await sizesIn(b, w)) {
     await sizeWindow(b, size);
-    await b.saveScreenshot(path.join(OUT_DIR, `${w.name}-${sizeName}-${opts.withData ? "data" : "empty"}.png`));
+    await b.saveScreenshot(
+      path.join(OUT_DIR, `${w.name}-${sizeName}-${opts.withData ? "data" : "empty"}.png`)
+    );
     const fit = await treeFitIn(b, ".app-frame");
     if (fit) fits.push([`${sizeName} ${size.width}x${size.height}`, fit]);
     const findings = await checkGeometry(b, ".app-frame", {
@@ -396,7 +483,8 @@ export async function checkWindow(b: Browser, w: WindowCase, opts: { withData: b
       allow: opts.allow,
       overlapAllow: w.overlapAllow,
     });
-    for (const [check, value] of Object.entries(findings)) found[`${sizeName} ${size.width}x${size.height}: ${check}`] = value;
+    for (const [check, value] of Object.entries(findings))
+      found[`${sizeName} ${size.width}x${size.height}: ${check}`] = value;
   }
   const growth = treeGrowth(fits);
   if (growth.length > 0) found["tree does not grow with the window"] = growth;
