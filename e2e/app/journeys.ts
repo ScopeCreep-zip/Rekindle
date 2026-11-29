@@ -338,8 +338,7 @@ export async function createCommunity(b: Browser, user: User, name: string): Pro
     await (await shown(b, '[aria-label="Create Community"]')).click();
   }
   await typeInto(await shown(b, 'input[placeholder="Community name..."]'), name);
-  await submitModal(b, user, 'input[placeholder="Community name..."]');
-  await communityListed(b, name.slice(0, 24));
+  await communityListed(b, name.slice(0, 24), () => submitModal(b, user, 'input[placeholder="Community name..."]'));
 }
 
 /** Open community `name`'s window from the buddy list (double-click) and switch to it. */

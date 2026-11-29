@@ -173,7 +173,7 @@
 # The Settings window's `.app-frame` (bg-dark); the chosen row (`.skin-row-shown`) is the solid
 # selected fill, its text the selected text.
 '.skin-row-shown' = { on = ["--color-xfire-accent 100% over --color-xfire-bg-dark"] }
-'.skin-row-shown :is(.skin-access, .skin-badge, .skin-credits, .skin-credits-stated, .skin-credits-term, .skin-credits-value, .skin-credits-url, .skin-credits-licence)' = { on = ["--color-xfire-accent 100% over --color-xfire-bg-dark"] }
+'.skin-row-shown :is(.skin-name, .skin-access, .skin-badge, .skin-credits, .skin-credits-stated, .skin-credits-term, .skin-credits-value, .skin-credits-url, .skin-credits-licence)' = { on = ["--color-xfire-accent 100% over --color-xfire-bg-dark"] }
 '.skin-badge' = { on = ["--color-xfire-bg-dark"] }
 # A skin's target-size line under its name (plan SK14), in the same row.
 '.skin-access' = { on = ["--color-xfire-bg-dark"] }

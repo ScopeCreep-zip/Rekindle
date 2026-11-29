@@ -54,7 +54,10 @@
   .channel-create-category-btn:focus-visible,
   /* A message log is the scroller its pane clips (plan E7.3: focusable for
    * SC 2.1.1), so its ring is drawn inside too. */
-  [role="log"][tabindex]:focus-visible {
+  [role="log"][tabindex]:focus-visible,
+  /* Settings' tab panel is a focusable scroller filling the window's
+   * content box edge to edge: an outset ring was cut to 500x462 of 506x465. */
+  .settings-content:focus-visible {
     outline-offset: -3px;
   }
 }

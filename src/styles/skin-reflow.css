@@ -145,6 +145,22 @@
     font-size: 11px;
   }
 
+  /* A glyph (the Rekindle mark over a pack's logo, a built-in tab glyph)
+   * keeps the box the pack drew it in, its served cover, as authored: in
+   * flow at auto size its SVG (100% of its label) grew to the section, a
+   * flame filling the top third over Alloy's tab row. One with no cover
+   * takes the 24px target. */
+  .skin-reflow .skin-node-label.skin-node-glyph {
+    inline-size: 24px;
+    block-size: 24px;
+    min-block-size: 0;
+    flex: none;
+  }
+  .skin-reflow .skin-node-label.skin-node-glyph[data-cover] {
+    inline-size: var(--label-w);
+    block-size: var(--label-h);
+  }
+
   /* A view's content fills its place in the content section. */
   .skin-reflow .skin-tree-view-content {
     position: static;

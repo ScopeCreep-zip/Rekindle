@@ -17,13 +17,14 @@
   }
 
   /* The skin shown is Xfire's selected list row, solid: its text, the
-   * target-size line, badge and credits included, is the selected text. */
+   * name (a .buddy-name, grounded on the dark list), the target-size line,
+   * badge and credits included, is the selected text. */
   .skin-row-shown {
     background: var(--color-xfire-accent);
     color: var(--color-xfire-selection-text);
   }
 
-  .skin-row-shown :is(.skin-access, .skin-badge, .skin-credits, .skin-credits-stated, .skin-credits-term, .skin-credits-value, .skin-credits-url, .skin-credits-licence) {
+  .skin-row-shown :is(.skin-name, .skin-access, .skin-badge, .skin-credits, .skin-credits-stated, .skin-credits-term, .skin-credits-value, .skin-credits-url, .skin-credits-licence) {
     color: var(--color-xfire-selection-text);
   }
 
