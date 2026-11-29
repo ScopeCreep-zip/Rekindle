@@ -3,7 +3,21 @@
 // menu bar, the Settings window and modals.
 
 import type { Browser } from "webdriverio";
-import { NET_WAIT_MS, WAIT_MS, byText, gone, present, press, resolveIntent, shown, skinPipeline, switchTo, typeInto, waitUntil, xpathString } from "./helpers.ts";
+import {
+  NET_WAIT_MS,
+  WAIT_MS,
+  byText,
+  gone,
+  present,
+  press,
+  resolveIntent,
+  shown,
+  skinPipeline,
+  switchTo,
+  typeInto,
+  waitUntil,
+  xpathString,
+} from "./helpers.ts";
 
 export const LOGIN = "login";
 export const BUDDY = "buddy-list";
@@ -32,9 +46,11 @@ export async function inBuddy(b: Browser): Promise<void> {
         );
       })) as boolean,
     NET_WAIT_MS,
-    "",
+    ""
   ).catch(async () => {
-    throw new Error(`the buddy list showed neither its skin's tree nor its own bar: ${await skinPipeline(b)}`);
+    throw new Error(
+      `the buddy list showed neither its skin's tree nor its own bar: ${await skinPipeline(b)}`
+    );
   });
 }
 
@@ -60,7 +76,9 @@ export async function menu(b: Browser, trigger: string, item: string): Promise<v
     const title = await shown(b, sel).catch(async (e: unknown) => {
       // What the pack serves for that menu and why none is displayed.
       const seen = (await b.execute((s: string) => {
-        const layout = document.querySelector(".app-frame[data-skin-frame]")?.getAttribute("data-skin-layout") ?? "none";
+        const layout =
+          document.querySelector(".app-frame[data-skin-frame]")?.getAttribute("data-skin-layout") ??
+          "none";
         const nodes = Array.from(document.querySelectorAll<HTMLElement>(s)).map((n) => {
           const r = n.getBoundingClientRect();
           const cs = getComputedStyle(n);
@@ -82,10 +100,14 @@ export async function menu(b: Browser, trigger: string, item: string): Promise<v
     // What opened instead: every open dropdown's items, and the title pressed.
     const open = (await b.execute(() =>
       Array.from(document.querySelectorAll(".menu-dropdown")).map((d) =>
-        Array.from(d.querySelectorAll(".menu-dropdown-item")).map((i) => (i.textContent ?? "").trim()),
-      ),
+        Array.from(d.querySelectorAll(".menu-dropdown-item")).map((i) =>
+          (i.textContent ?? "").trim()
+        )
+      )
     )) as string[][];
-    throw new Error(`${e instanceof Error ? e.message : String(e)}; pressed ${pressed}; open menus ${JSON.stringify(open)}`);
+    throw new Error(
+      `${e instanceof Error ? e.message : String(e)}; pressed ${pressed}; open menus ${JSON.stringify(open)}`
+    );
   });
   await press(b, choice);
 }
@@ -123,11 +145,22 @@ export async function openSettings(b: Browser, tab: string): Promise<void> {
     throw e;
   });
   await tabEl.click();
+  // The menu's Profile can land after this click and take the tab back
+  // (applySkin's onAppearance, the same race): the tab is chosen again on
+  // every read until it is the active one, never clicked once and awaited.
+  let active = "";
   await waitUntil(
-    async () => (await (await b.$(".form-tab-active")).getText()).trim() === tab,
+    async () => {
+      active = (await (await b.$(".form-tab-active")).getText()).trim();
+      if (active === tab) return true;
+      await (await byText(b, ".form-tab", tab)).click();
+      return false;
+    },
     WAIT_MS,
-    `Settings tab ${tab} did not become active`,
-  );
+    ""
+  ).catch(() => {
+    throw new Error(`Settings tab ${tab} did not become active (active: ${active || "none"})`);
+  });
 }
 
 /** One Settings tab as painted: its label, `aria-selected`, active class and underline colour. */
@@ -155,20 +188,21 @@ export async function expectOnlySelectedTab(b: Browser, tab: string): Promise<vo
         selected: el.getAttribute("aria-selected"),
         active: el.classList.contains("form-tab-active"),
         underline: getComputedStyle(el).borderBottomColor,
-      })),
+      }))
     );
     return (
       seen.length > 0 &&
       seen.every((t) =>
         t.text === tab
           ? t.selected === "true" && t.active && t.underline !== TRANSPARENT
-          : t.selected === "false" && !t.active && t.underline === TRANSPARENT,
+          : t.selected === "false" && !t.active && t.underline === TRANSPARENT
       )
     );
   };
   const deadline = Date.now() + WAIT_MS;
   while (!(await ok())) {
-    if (Date.now() > deadline) throw new Error(`Settings tab ${tab} is not the only one selected: ${JSON.stringify(seen)}`);
+    if (Date.now() > deadline)
+      throw new Error(`Settings tab ${tab} is not the only one selected: ${JSON.stringify(seen)}`);
     await new Promise((r) => setTimeout(r, 250));
   }
 }
@@ -179,7 +213,10 @@ export async function closeSettings(b: Browser): Promise<void> {
 }
 
 /** The checkbox of the `label.settings-option` whose text contains `text`. */
-export async function optionBox(b: Browser, text: string): Promise<Awaited<ReturnType<Browser["$"]>>> {
+export async function optionBox(
+  b: Browser,
+  text: string
+): Promise<Awaited<ReturnType<Browser["$"]>>> {
   const label = await byText(b, "label.settings-option, label.settings-toggle-row", text);
   return label.$("input[type=checkbox]");
 }
@@ -189,7 +226,12 @@ export async function optionBox(b: Browser, text: string): Promise<Awaited<Retur
  * reopen Settings and confirm the stored value came back; flip it back the
  * same way. Returns the two observed states.
  */
-export async function flipPersisted(b: Browser, tab: string, text: string, passphrase: string): Promise<string> {
+export async function flipPersisted(
+  b: Browser,
+  tab: string,
+  text: string,
+  passphrase: string
+): Promise<string> {
   const flip = async (): Promise<boolean> => {
     const box = await optionBox(b, text);
     // A box stays disabled until its stored value loads (NotificationsTab.tsx).
@@ -197,16 +239,24 @@ export async function flipPersisted(b: Browser, tab: string, text: string, passp
     const before = await box.isSelected();
     await box.click();
     await resolveIntent(b, { passphrase, appearMs: 1500 });
-    await waitUntil(async () => (await (await optionBox(b, text)).isSelected()) !== before, WAIT_MS, `"${text}" did not flip`);
+    await waitUntil(
+      async () => (await (await optionBox(b, text)).isSelected()) !== before,
+      WAIT_MS,
+      `"${text}" did not flip`
+    );
     await closeSettings(b);
     await openSettings(b, tab);
     // Read the stored value, not the box's initial one: every box is
     // disabled and unticked until its value loads (NotificationsTab.tsx,
     // PrivacyTab.tsx); ST21 and ST28 read an initial value back in walks 11-12.
     const reopened = await optionBox(b, text);
-    await reopened.waitForEnabled({ timeout: WAIT_MS, timeoutMsg: `"${text}" stayed disabled after reopening` });
+    await reopened.waitForEnabled({
+      timeout: WAIT_MS,
+      timeoutMsg: `"${text}" stayed disabled after reopening`,
+    });
     const stored = await reopened.isSelected();
-    if (stored === before) throw new Error(`"${text}" read back ${stored} after reopening Settings`);
+    if (stored === before)
+      throw new Error(`"${text}" read back ${stored} after reopening Settings`);
     return stored;
   };
   const first = await flip();
@@ -228,7 +278,13 @@ function settingsSelect(labelId: string): string {
 export async function chooseSetting(b: Browser, labelId: string, option: string): Promise<void> {
   await press(b, await shown(b, settingsSelect(labelId)));
   await shown(b, ".settings-select-content", NET_WAIT_MS);
-  await press(b, await shown(b, `//*[contains(@class,"settings-select-item")][normalize-space(.)=${xpathString(option)}]`));
+  await press(
+    b,
+    await shown(
+      b,
+      `//*[contains(@class,"settings-select-item")][normalize-space(.)=${xpathString(option)}]`
+    )
+  );
   await gone(b, ".settings-select-content");
 }
 
@@ -237,7 +293,9 @@ export async function settingOptions(b: Browser, labelId: string): Promise<strin
   await press(b, await shown(b, settingsSelect(labelId)));
   await shown(b, ".settings-select-content", NET_WAIT_MS);
   const labels = (await b.execute(() =>
-    Array.from(document.querySelectorAll(".settings-select-content .settings-select-item")).map((o) => (o.textContent ?? "").trim()),
+    Array.from(document.querySelectorAll(".settings-select-content .settings-select-item")).map(
+      (o) => (o.textContent ?? "").trim()
+    )
   )) as string[];
   await b.keys("Escape");
   await gone(b, ".settings-select-content");
@@ -246,7 +304,9 @@ export async function settingOptions(b: Browser, labelId: string): Promise<strin
 
 /** The option the Settings select named by `labelId` shows as chosen. */
 export async function settingShown(b: Browser, labelId: string): Promise<string> {
-  return (await (await shown(b, `${settingsSelect(labelId)} .settings-select-value`)).getText()).trim();
+  return (
+    await (await shown(b, `${settingsSelect(labelId)} .settings-select-value`)).getText()
+  ).trim();
 }
 
 export async function setValue(b: Browser, selector: string, value: string): Promise<void> {
@@ -258,7 +318,7 @@ export async function setValue(b: Browser, selector: string, value: string): Pro
       node.dispatchEvent(new Event("change", { bubbles: true }));
     },
     el as unknown as HTMLInputElement,
-    value,
+    value
   );
 }
 
@@ -267,7 +327,12 @@ export async function setValue(b: Browser, selector: string, value: string): Pro
  * the user picked it in the OS dialog, which WebDriver cannot drive: the
  * page's own change handler then runs on it.
  */
-export async function pickNextFile(b: Browser, name: string, mime: string, base64: string): Promise<void> {
+export async function pickNextFile(
+  b: Browser,
+  name: string,
+  mime: string,
+  base64: string
+): Promise<void> {
   await b.execute(
     (n: string, m: string, data: string) => {
       const proto = HTMLInputElement.prototype;
@@ -284,7 +349,7 @@ export async function pickNextFile(b: Browser, name: string, mime: string, base6
     },
     name,
     mime,
-    base64,
+    base64
   );
 }
 
@@ -299,15 +364,20 @@ export async function waitStored(b: Browser, key: string, value: unknown): Promi
   await waitUntil(
     async () => {
       const got = await b.execute((k: string) => {
-        const w = window as unknown as { __walkPref?: unknown; __TAURI_INTERNALS__: { invoke(cmd: string): Promise<Record<string, unknown>> } };
+        const w = window as unknown as {
+          __walkPref?: unknown;
+          __TAURI_INTERNALS__: { invoke(cmd: string): Promise<Record<string, unknown>> };
+        };
         const prev = w.__walkPref;
-        w.__TAURI_INTERNALS__.invoke("get_preferences").then((p) => { w.__walkPref = p[k]; });
+        w.__TAURI_INTERNALS__.invoke("get_preferences").then((p) => {
+          w.__walkPref = p[k];
+        });
         return prev;
       }, key);
       return got === value;
     },
     WAIT_MS,
-    `stored ${key} never read ${String(value)}`,
+    `stored ${key} never read ${String(value)}`
   );
 }
 
@@ -343,7 +413,7 @@ export async function submitJoin(b: Browser, link: string, passphrase: string): 
       return refused !== "" || !(await present(b, 'input[placeholder="rekindle://invite/..."]'));
     },
     NET_WAIT_MS,
-    'input[placeholder="rekindle://invite/..."] still displayed after the join, with no error',
+    'input[placeholder="rekindle://invite/..."] still displayed after the join, with no error'
   );
   if (refused) throw new Error(`join refused: ${refused}`);
 }
