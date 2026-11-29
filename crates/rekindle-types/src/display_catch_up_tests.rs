@@ -1,4 +1,6 @@
 use super::*;
+use crate::dto::community::DeviceStatus;
+use crate::dto::community_capability::{DeviceReEnrolControl, DEVICE_RE_ENROL_HELD};
 use crate::subscription_events::GovernanceEvent;
 
 fn view() -> CatchUpView {
@@ -26,10 +28,19 @@ fn the_catch_up_event_is_camel_case_on_the_wire() {
         community: "c1".into(),
         catching_up: view.catching_up,
         pending: view.pending,
+        device_re_enrol: DeviceReEnrolControl::new(
+            DeviceStatus::NeedsReenrol,
+            Some(DEVICE_RE_ENROL_HELD),
+        ),
     };
     let golden = serde_json::json!({"catchUp": {
         "community": "c1",
         "catchingUp": true,
+        "deviceReEnrol": {
+            "label": "Re-enrol this device",
+            "statusText": "This device can't post here until it is enrolled again.",
+            "disabledReason": DEVICE_RE_ENROL_HELD,
+        },
         "pending": [{
             "opId": "h1",
             "kind": "kick",
@@ -43,10 +54,20 @@ fn the_catch_up_event_is_camel_case_on_the_wire() {
         community: "c1".into(),
         catching_up: false,
         pending: vec![],
+        device_re_enrol: DeviceReEnrolControl::new(DeviceStatus::NeedsReenrol, None),
     };
     assert_eq!(
         serde_json::to_value(&clear).unwrap(),
-        serde_json::json!({"catchUp": {"community": "c1", "catchingUp": false, "pending": []}})
+        serde_json::json!({"catchUp": {
+            "community": "c1",
+            "catchingUp": false,
+            "pending": [],
+            "deviceReEnrol": {
+                "label": "Re-enrol this device",
+                "statusText": "This device can't post here until it is enrolled again.",
+                "disabledReason": null,
+            },
+        }})
     );
 }
 
@@ -97,4 +118,23 @@ fn a_held_write_relabelled_shows_its_target_by_name() {
     )
     .with_name("Mods");
     assert_eq!(role.label, "Role edited Mods");
+}
+
+/// The Host's word table (plan E3.2 S7d-keys.10): a held re-enrolment reads
+/// "Re-enrolling this device", and the other kinds keep the words they had
+/// when labels were derived from the kind's name.
+#[test]
+fn a_held_re_enrolment_reads_as_the_host_label_and_other_kinds_keep_their_words() {
+    let label = |kind| PendingGovOp::held_as("h".into(), kind, PendingGovTarget::default()).label;
+    assert_eq!(
+        label(PendingGovKind::DeviceReEnrol),
+        "Re-enrolling this device"
+    );
+    assert_eq!(label(PendingGovKind::Kick), "Kick");
+    assert_eq!(label(PendingGovKind::RoleEdited), "Role edited");
+    assert_eq!(label(PendingGovKind::DeviceKey), "Device key");
+    assert_eq!(
+        label(PendingGovKind::SuccessorLinkRequest),
+        "Successor link request"
+    );
 }

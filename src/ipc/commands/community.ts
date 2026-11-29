@@ -1,5 +1,6 @@
 import type {
   CatchUpView,
+  DeviceReEnrolControl,
   KeyStatus,
   OpPublicationState,
 } from "../channels/community_governance_events";
@@ -167,6 +168,7 @@ export const communityCommands = {
         opPublications?: Record<string, OpPublicationState>;
         /** Whether this device may write here (`CommunityView::device_status`, ADR 0022 rule 4). */
         deviceStatus: DeviceStatus;
+        deviceReEnrol: DeviceReEnrolControl;
         /** The unlock barrier's held governance writes (`CommunityView::catch_up`); later changes arrive as `catchUp`. */
         catchUp?: CatchUpView;
         /** Our community key, as the Host states it (`CommunityView::key_status`); changes arrive as `keyStatus`. */
