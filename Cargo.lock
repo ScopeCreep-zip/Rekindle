@@ -9851,6 +9851,7 @@ dependencies = [
  "base64 0.22.1",
  "block2",
  "cairo-rs",
+ "gdkx11",
  "glib 0.18.5",
  "gtk",
  "javascriptcore-rs",

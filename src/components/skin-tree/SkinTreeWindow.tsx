@@ -72,7 +72,10 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
   const fx = () => tree.state.nodes[n().id];
   // Reflowed (ADR 0024): the Host's label and art for this node, drawn in flow.
   const served = () => tree.served()?.get(n().id);
-  const art = () => artVars(served()?.art);
+  // Drawn once (ADR 0024 reflow): a node that holds others is a backdrop the
+  // authored layout placed controls over, so only a node with none draws
+  // art; one with its own label shows the label, not the art's baked word.
+  const art = () => (!n().label && !n().children?.length ? artVars(served()?.art) : undefined);
   /** Refused (plan CR1): in its Disabled art for a refusal, so not
    *  pressable, and saying why. The pack's unfocused-window look draws the
    *  same art (`windowInactive`) on a node that stays pressable (lead
@@ -431,9 +434,15 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
   );
 };
 
-const Children: Component<{ node: ShellNode }> = (props) => (
-  <For each={props.node.children ?? []}>{(c) => <SkinNodeView node={c} />}</For>
-);
+const Children: Component<{ node: ShellNode }> = (props) => {
+  const tree = useTree();
+  // Reflowed, a node drawn in its own place (a grip) is not drawn again here.
+  return (
+    <For each={(props.node.children ?? []).filter((c) => !tree.elsewhere(c.id))}>
+      {(c) => <SkinNodeView node={c} />}
+    </For>
+  );
+};
 
 /**
  * The window as the skin's component tree (plan SK2-S2, SK2-A5; design
@@ -545,6 +554,7 @@ const SkinTreeWindow: Component<{
           return actionLabel(a);
         },
         served: () => flow()?.served,
+        elsewhere: (id) => flow()?.elsewhere.has(id) ?? false,
       }}
     >
       {/* Whether this window's signal sets have started arriving: the

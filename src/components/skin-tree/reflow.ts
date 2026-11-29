@@ -71,7 +71,13 @@ function index(nodes: ShellNode[], into = new Map<string, ShellNode>()): Map<str
 export interface Flow {
   sections: { section: ReflowSection; nodes: ShellNode[] }[];
   grips: { edge: Edge; node: ShellNode }[];
-  /** Each served node's label and art, by id. */
+  /** Nodes drawn in their own place (the grips): never again inside their container. */
+  elsewhere: Set<string>;
+  /**
+   * Each served node's art, and the Host's flow label only for a top-level
+   * flow item: a nested part or a grip shows no words of its own, so every
+   * control is drawn once (its art, or else the Host's label).
+   */
   served: Map<string, ReflowNode>;
 }
 
@@ -114,10 +120,14 @@ export function flowOf(
     bySection.get(r.section)?.push(n);
     placed.add(n.id);
   }
+  const top = new Set([...bySection.values()].flat().map((n) => n.id));
   return {
     sections: FLOW_SECTIONS.map((section) => ({ section, nodes: bySection.get(section) ?? [] })),
     grips,
-    served: new Map(reflow.nodes.map((r) => [r.id, r])),
+    elsewhere: new Set(grips.map((g) => g.node.id)),
+    served: new Map(
+      reflow.nodes.map((r) => [r.id, top.has(r.id) ? r : { ...r, label: undefined }])
+    ),
   };
 }
 

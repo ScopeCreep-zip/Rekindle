@@ -191,9 +191,11 @@ export interface TreeLimits {
 export async function treeLimits(b: Browser): Promise<TreeLimits | undefined> {
   type Got = TreeLimits | { none: true } | { error: string };
   const got = (await b.execute((): Promise<Got> => {
-    const frame = document.querySelector(".app-frame");
-    if (!frame || !frame.querySelector(".skin-tree")) return Promise.resolve({ none: true });
-    const kind = frame.getAttribute("data-skin-window");
+    // The window's skin frame in either layout (ADR 0024: `data-skin-frame`
+    // always; `data-skin-window` only while authored).
+    const frame = document.querySelector(".app-frame[data-skin-frame], .app-frame[data-skin-popup]");
+    if (!frame || !frame.querySelector(":is(.skin-tree, .skin-reflow)")) return Promise.resolve({ none: true });
+    const kind = frame.getAttribute("data-skin-frame");
     const popup = frame.getAttribute("data-skin-popup");
     const w = window as unknown as { __TAURI_INTERNALS__: { invoke(cmd: string, args: unknown): Promise<unknown> } };
     return w.__TAURI_INTERNALS__.invoke("get_skin", { id: null }).then(
@@ -322,12 +324,22 @@ const OFF_SCREEN = { x: -16_000, y: -16_000 };
  * there a refused size is the window's own minimum, not the protocol.
  */
 function waylandHint(b: Browser): string {
-  if (process.platform !== "linux" || !process.env.WAYLAND_DISPLAY) return "";
+  if (!nativeWayland(b)) return "";
+  return ' (a Wayland session: a native Wayland client cannot resize its own window, xdg-shell; give this spec\'s config `display: "x11"`)';
+}
+
+/**
+ * Whether the session's app runs as a native Wayland client (a Linux
+ * Wayland session whose `rekindle:display` is not `x11`): it cannot resize
+ * or place its own window (xdg-shell), so a spec skips its resize sweeps
+ * there. The launcher sets `GDK_BACKEND` in the app's environment, not the
+ * runner's, so the session's capability is what says it.
+ */
+export function nativeWayland(b: Browser): boolean {
+  if (process.platform !== "linux" || !process.env.WAYLAND_DISPLAY) return false;
   const caps = (b as unknown as { requestedCapabilities?: Record<string, unknown> }).requestedCapabilities ?? {};
   // `rekindle:app` is consumed by the launcher; it keeps the display here.
-  const display = caps[DISPLAY_CAPABILITY] as AppCapability["display"] | undefined;
-  if (display === "x11") return "";
-  return ' (a Wayland session: a native Wayland client cannot resize its own window, xdg-shell; give this spec\'s config `display: "x11"`)';
+  return (caps[DISPLAY_CAPABILITY] as AppCapability["display"] | undefined) !== "x11";
 }
 
 /**
