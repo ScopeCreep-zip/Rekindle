@@ -273,10 +273,20 @@ impl<'a> Apart<'a> {
     }
 }
 
-/// Refuses any press control with neither a primary trigger nor a Host
-/// disable cause. Name and status edit fields have their own input binding.
+/// Refuses blank static titles and press controls with neither a primary
+/// trigger nor a Host disable cause. Name, status and conversation titles
+/// have their own runtime bindings.
 pub(crate) fn check_controls(field: &str, nodes: &[SkinNode]) -> Result<(), SkinError> {
     for node in nodes {
+        if matches!(node.role, NodeRole::MenuTitle | NodeRole::ViewTitle(_))
+            && node
+                .label
+                .as_ref()
+                .is_none_or(|label| label.text.trim().is_empty())
+            && !title_art(node)
+        {
+            return Err(bad(&format!("{field}.{}", node.id), "a title label or art"));
+        }
         let needs_action = matches!(
             node.role,
             NodeRole::MenuTitle
@@ -317,6 +327,19 @@ pub(crate) fn check_controls(field: &str, nodes: &[SkinNode]) -> Result<(), Skin
         check_controls(field, &node.children)?;
     }
     Ok(())
+}
+
+fn title_art(node: &SkinNode) -> bool {
+    node.art.as_ref().is_some_and(|art| {
+        !art.normal.is_empty()
+            || art.states.values().any(|pieces| !pieces.is_empty())
+            // Total Chaos's titles draw their words in the shared menu
+            // background, which the Host crops for their refused face.
+            || art.refused.as_ref().is_some_and(|pieces| !pieces.is_empty())
+    }) || node
+        .children
+        .iter()
+        .any(|part| part.role == NodeRole::Part && title_art(part))
 }
 
 /// Refuses `tree` (laid in `layout`) when it breaks a rule above.

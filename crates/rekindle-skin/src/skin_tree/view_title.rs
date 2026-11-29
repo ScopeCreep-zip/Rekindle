@@ -56,10 +56,9 @@ pub(super) fn authored(
     }
 }
 
-/// Serve a text-and-button tab assembly as a title with a separately
-/// actionable tab. Pack manifests can describe the assembly as an artless
-/// tab with the switching button as a part. The authored trigger belongs
-/// to the button that owns it, and the Host supplies the title's words.
+/// Bind view titles in compiled manifests predating the importer's text
+/// binding. Keep the tab press on its authored button and the console
+/// captions on their authored pages.
 pub(crate) fn bind(nodes: &mut [SkinNode]) {
     for node in nodes {
         match node.role {
@@ -71,9 +70,27 @@ pub(crate) fn bind(nodes: &mut [SkinNode]) {
                     button.role = NodeRole::Tab(view);
                 }
             }
+            NodeRole::ConsoleLabel => bind_console(&mut node.children),
             _ => {}
         }
         bind(&mut node.children);
+    }
+}
+
+/// Combat's `combat.ini:431-460` binds these three parts to the same
+/// resources as the text tabs. The compiled manifest stores only the IDs.
+fn bind_console(parts: &mut [SkinNode]) {
+    for part in parts {
+        if part.role != NodeRole::Part || part.fit.is_none() || !part.triggers.is_empty() {
+            continue;
+        }
+        let view = match part.id.as_str() {
+            "BuddyText" => ViewKey::Friends,
+            "ServerText" => ViewKey::Servers,
+            "DownloadText" => ViewKey::Files,
+            _ => continue,
+        };
+        part.role = NodeRole::ViewTitle(view);
     }
 }
 

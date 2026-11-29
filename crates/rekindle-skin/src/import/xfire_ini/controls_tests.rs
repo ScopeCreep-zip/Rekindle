@@ -189,7 +189,7 @@ fn combat_surfaces_import_from_the_skin_and_its_chat_files() {
 #[test]
 fn an_ini_face_carries_its_string() {
     let chat = "[MainWindow]\r\nClass=MainWindow\r\nWindow1.Name=WindowTitle\r\n\
-[WindowTitle]\r\nClass=Text\r\nText.text= ChatTitle\r\nText.font=Arial\r\n";
+[WindowTitle]\r\nClass=Text\r\nText.text= FriendsTitle\r\n";
     let ini = ini::parse("chat.ini", chat.as_bytes()).unwrap();
     let (_, components) = title::tree(&ini, "MainWindow").unwrap();
     let face = components
@@ -198,5 +198,5 @@ fn an_ini_face_carries_its_string() {
         .find(|c| c.attr("Name") == Some("WindowTitle"))
         .and_then(|c| c.children_named("Text").next())
         .unwrap();
-    assert_eq!(face.text, "ChatTitle");
+    assert_eq!(face.text, "FriendsTitle");
 }

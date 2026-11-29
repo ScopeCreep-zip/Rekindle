@@ -227,3 +227,195 @@ fn symbiosis_retains_the_room_name_field_with_a_host_refusal() {
             && trigger.run == SkinAction::SetState(NodeState::Disabled)
     }));
 }
+
+#[test]
+fn every_pack_menu_gets_its_accessible_name_from_the_host() {
+    for pack in builtin::PACKS {
+        let canonical = validate::run(pack.bytes).unwrap();
+        let sheet = serve::stylesheet(&canonical.bytes, &canonical.address()).unwrap();
+        let mut count = 0;
+        for shell in sheet.shells {
+            let mut by_id = BTreeMap::new();
+            index(&shell.root, &mut by_id);
+            for node in by_id.into_values() {
+                for trigger in &node.triggers {
+                    let (SkinAction::Menu(menu) | SkinAction::ContextMenu(menu)) = trigger.run
+                    else {
+                        continue;
+                    };
+                    let name = node.menu_names.get(&menu);
+                    assert!(
+                        name.is_some_and(|name| !name.trim().is_empty()),
+                        "{} {} {menu:?}",
+                        pack.id,
+                        node.id
+                    );
+                    count += 1;
+                }
+            }
+        }
+        assert!(count > 0, "{}", pack.id);
+    }
+}
+
+#[test]
+fn combat_serves_menu_words_and_paged_console_captions() {
+    use rekindle_types::dto::skin_action::EngineMenu;
+
+    let (_, pack) = builtin::find("builtin:combat").unwrap();
+    let canonical = validate::run(pack.bytes).unwrap();
+    let sheet = serve::stylesheet(&canonical.bytes, &canonical.address()).unwrap();
+    let main = sheet
+        .shells
+        .iter()
+        .find(|s| s.window == SkinWindow::Main && s.popup.is_none())
+        .unwrap();
+    let mut by_id = BTreeMap::new();
+    index(&main.root, &mut by_id);
+    for (id, menu, words) in [
+        ("FileMenu", EngineMenu::File, "Rekindle"),
+        ("ToolsMenu", EngineMenu::Tool, "Tools"),
+        ("HelpMenu", EngineMenu::Help, "Help"),
+    ] {
+        let title = by_id[format!("{id}Text").as_str()];
+        assert_eq!(title.role, NodeRole::MenuTitle);
+        let label = title.label.as_ref().unwrap();
+        assert_eq!(label.text, words);
+        assert_eq!(label.cover, None);
+        assert!(title.triggers.is_empty());
+        let part = title.children.iter().find(|part| part.id == id).unwrap();
+        assert_eq!(part.role, NodeRole::Part);
+        assert!(part
+            .triggers
+            .iter()
+            .any(|trigger| trigger.on == SkinEvent::LeftDown
+                && trigger.run == SkinAction::Menu(menu)));
+        assert_eq!(title.menu_names[&menu], words);
+        assert_eq!(part.menu_names[&menu], words);
+        if menu == EngineMenu::File {
+            let wire = serde_json::to_value(part).unwrap();
+            assert_eq!(wire["menuNames"]["file"], "Rekindle");
+        }
+    }
+
+    let console = by_id["ConsoleText"];
+    assert_eq!(console.role, NodeRole::ConsoleLabel);
+    assert_eq!(console.control_group, Some(1));
+    let flow = &main.reflow.as_ref().unwrap().nodes;
+    for (page, (id, view, words)) in [
+        ("BuddyText", ViewKey::Friends, "Friends"),
+        ("ServerText", ViewKey::Servers, "Servers"),
+        ("DownloadText", ViewKey::Files, "Downloads"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let caption = &console.children[page];
+        assert_eq!(caption.id, id);
+        assert_eq!(caption.role, NodeRole::ViewTitle(view));
+        assert!(caption.triggers.is_empty());
+        assert_eq!(caption.label.as_ref().unwrap().text, words);
+        assert_eq!(
+            flow.iter()
+                .find(|entry| entry.id == id)
+                .unwrap()
+                .label
+                .as_deref(),
+            Some(words)
+        );
+    }
+}
+
+#[test]
+fn symbiosis_uses_the_chat_artwork_name_for_its_actions_menu() {
+    use rekindle_types::dto::skin_action::EngineMenu;
+
+    let (_, pack) = builtin::find(builtin::DEFAULT).unwrap();
+    let canonical = validate::run(pack.bytes).unwrap();
+    let sheet = serve::stylesheet(&canonical.bytes, &canonical.address()).unwrap();
+    for shell in sheet
+        .shells
+        .iter()
+        .filter(|shell| shell.window != SkinWindow::Main && shell.popup.is_none())
+    {
+        let mut by_id = BTreeMap::new();
+        index(&shell.root, &mut by_id);
+        let node = by_id["ActionsMenu"];
+        assert_eq!(node.role, NodeRole::MenuTitle);
+        assert!(node.label.is_none());
+        assert_eq!(node.menu_names[&EngineMenu::Tool], "Actions");
+    }
+}
+
+#[test]
+fn xslimfire_serves_both_authored_menu_text_layers() {
+    let (_, pack) = builtin::find("builtin:xslimfire").unwrap();
+    let canonical = validate::run(pack.bytes).unwrap();
+    let sheet = serve::stylesheet(&canonical.bytes, &canonical.address()).unwrap();
+    for shell in sheet.shells.iter().filter(|shell| shell.popup.is_none()) {
+        let mut by_id = BTreeMap::new();
+        index(&shell.root, &mut by_id);
+        let titles = match shell.window {
+            SkinWindow::Main => [
+                ("XfireMenu", "Rekindle"),
+                ("ToolsMenu", "Tools"),
+                ("HelpMenu", "Help"),
+            ],
+            _ => [
+                ("SystemMenu", "System"),
+                ("ActionsMenu", "Actions"),
+                ("HelpMenu", "Help"),
+            ],
+        };
+        for (stem, words) in titles {
+            let title = by_id[format!("{stem}Text").as_str()];
+            assert_eq!(title.role, NodeRole::MenuTitle);
+            assert_eq!(title.label.as_ref().unwrap().text, words);
+            let layer = title
+                .children
+                .iter()
+                .find(|n| n.id == format!("{stem}TextT"))
+                .unwrap();
+            assert_eq!(layer.role, NodeRole::Part);
+            assert!(layer.triggers.is_empty());
+            assert_eq!(layer.label.as_ref().unwrap().text, words);
+        }
+    }
+}
+
+#[test]
+fn stealthx_serves_the_send_caption_on_its_chat_menu_popup() {
+    use rekindle_types::dto::skin_tree::SlotKey;
+
+    let (_, pack) = builtin::find("builtin:stealthx").unwrap();
+    let canonical = validate::run(pack.bytes).unwrap();
+    let sheet = serve::stylesheet(&canonical.bytes, &canonical.address()).unwrap();
+    for window in [SkinWindow::Chat, SkinWindow::Community] {
+        let popup = sheet
+            .shells
+            .iter()
+            .find(|shell| {
+                shell.window == window
+                    && shell
+                        .popup
+                        .as_ref()
+                        .is_some_and(|p| p.name == "ChatMenuPopup")
+            })
+            .unwrap();
+        let mut by_id = BTreeMap::new();
+        index(&popup.root, &mut by_id);
+        let button = by_id["SendButton"];
+        assert_eq!(button.role, NodeRole::Slot(SlotKey::ChatSend));
+        let text = button
+            .children
+            .iter()
+            .find(|n| n.id == "SendButtonText")
+            .unwrap();
+        assert_eq!(text.role, NodeRole::Part);
+        assert_eq!(text.label.as_ref().unwrap().text, "Send Text");
+        assert!(!text
+            .triggers
+            .iter()
+            .any(rekindle_types::dto::skin_action::NodeTrigger::presses));
+    }
+}

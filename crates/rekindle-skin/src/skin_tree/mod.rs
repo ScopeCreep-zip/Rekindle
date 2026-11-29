@@ -26,6 +26,7 @@ pub mod inset;
 mod keep;
 pub mod label_style;
 mod layer;
+pub(crate) mod menu_names;
 mod outdent;
 mod passes;
 pub mod pieces;

@@ -6,13 +6,13 @@ ChatTitleBar TitleBar target [0, 0, 255, 165] art [0, 0, 255, 165] Frame
   MinimizeBox WindowButton(Minimize) target [-7, 0, 17, 15] art [7, 0, 9, 5] Short
 ChatMenuBar MenuBar
   SystemMenuText MenuTitle label "System"
-    SystemMenuTextT Part
+    SystemMenuTextT Part label "System"
     SystemMenu Part target [0, -6, 43, 24] art [0, 6, 43, 12] Size
   ActionsMenuText MenuTitle label "Actions"
-    ActionsMenuTextT Part
+    ActionsMenuTextT Part label "Actions"
     ActionsMenu Part target [0, -6, 44, 24] art [0, 6, 44, 12] Size
   HelpMenuText MenuTitle label "Help"
-    HelpMenuTextT Part
+    HelpMenuTextT Part label "Help"
     HelpMenu Part target [0, -6, 28, 24] art [0, 6, 28, 12] Size
 ChatBaseBoard Group
   SendChatButton Slot(ChatSend)

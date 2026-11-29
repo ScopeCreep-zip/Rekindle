@@ -272,6 +272,7 @@ fn shells(
                 }
             };
             notifications_inbox(&mut shell.root);
+            crate::skin_tree::menu_names::serve(&mut shell.root);
             shell.menus = menus.clone();
             Ok(shell)
         })

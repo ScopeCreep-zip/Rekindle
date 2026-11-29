@@ -82,6 +82,8 @@ fn label(node: &SkinNode) -> Option<String> {
         NodeRole::Slot(SlotKey::ChatEdit) => Some("Message".to_owned()),
         NodeRole::Slot(SlotKey::ChatSend) => Some("Send".to_owned()),
         NodeRole::Slot(SlotKey::InfoviewButton) => Some("Info view".to_owned()),
+        NodeRole::MenuTitle => super::titles::menu_of(node)
+            .map(|menu| super::menu_names::title_name(&node.id, menu).to_owned()),
         _ => node
             .presses()
             .next()

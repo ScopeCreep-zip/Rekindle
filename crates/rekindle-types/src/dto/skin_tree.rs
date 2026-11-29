@@ -402,6 +402,10 @@ pub struct ShellNode {
     /// The Host's words over the node (rule N4), drawn by the shell.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<NodeLabel>,
+    /// Accessible names for the engine menus this node opens, keyed by
+    /// menu action argument. Independent of the node's painted label.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub menu_names: BTreeMap<super::skin_action::EngineMenu, String>,
     /// How far the pack's interactive siblings reach into a text field
     /// (plan SK5): the shell lays the field's text inside it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -532,6 +536,7 @@ impl SkinNode {
             control_group: self.control_group,
             disabled_by: self.disabled_by,
             label: self.label.clone(),
+            menu_names: BTreeMap::new(),
             inset: self.inset,
             target: self.target,
             triggers: self.triggers.clone(),

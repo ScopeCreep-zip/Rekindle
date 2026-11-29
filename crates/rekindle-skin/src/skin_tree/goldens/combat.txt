@@ -21,9 +21,9 @@ CenterConsole Group
     WhiteBlinkNoAnimation Part
     RedBlinker Part
   ConsoleText ConsoleLabel
-    BuddyText Part
-    ServerText Part
-    DownloadText Part
+    BuddyText ViewTitle(Friends) label "Friends"
+    ServerText ViewTitle(Servers) label "Servers"
+    DownloadText ViewTitle(Files) label "Downloads"
 MainTabbedArea Views
   BuddyView View(Friends)
   ServerView View(Servers)

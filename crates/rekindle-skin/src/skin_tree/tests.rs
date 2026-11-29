@@ -242,7 +242,7 @@ fn rule_5_an_interactive_node_has_a_hit_area_in_the_window() {
 #[test]
 fn rule_5_a_text_sized_menu_is_sized_at_render() {
     let mut t = good();
-    t.push(acts(
+    let mut title = acts(
         n(
             "XfireMenuText",
             NodeRole::MenuTitle,
@@ -251,7 +251,14 @@ fn rule_5_a_text_sized_menu_is_sized_at_render() {
         ),
         SkinEvent::LeftDown,
         SkinAction::Menu(EngineMenu::File),
-    ));
+    );
+    title.label = Some(rekindle_types::dto::skin_tree::NodeLabel {
+        text: "Rekindle".to_owned(),
+        cover: None,
+        glyph: None,
+        style: None,
+    });
+    t.push(title);
     assert_eq!(checked(t.clone(), &BTreeMap::new()), Ok(()));
     let out = css::tree_css(
         ".app-frame",
@@ -277,6 +284,23 @@ fn rule_5_a_text_sized_menu_is_sized_at_render() {
         SkinAction::ChatFriend,
     ));
     refused(t, "rule 5");
+}
+
+#[test]
+fn static_titles_require_words_or_art() {
+    for role in [NodeRole::MenuTitle, NodeRole::ViewTitle(ViewKey::Friends)] {
+        let mut tree = good();
+        let mut title = n("BlankTitle", role, fixed(40, 48), fixed(30, 24));
+        if role == NodeRole::MenuTitle {
+            title = acts(
+                title,
+                SkinEvent::LeftDown,
+                SkinAction::Menu(EngineMenu::File),
+            );
+        }
+        tree.push(title);
+        refused(tree, "a title label or art");
+    }
 }
 
 /// Lead decision 7: only singleton roles are unique; a button bar, a
