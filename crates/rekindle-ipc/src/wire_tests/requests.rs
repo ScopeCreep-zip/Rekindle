@@ -171,6 +171,7 @@ pub(super) fn request_samples() -> Vec<IpcRequest> {
             proof: IntentProof::Passphrase(rekindle_test_fixtures::PASSPHRASE_SPOKEN.to_owned().into()),
         },
         IntentCancel { intent_id: IntentId::v7(1_000, [7; 10]) },
+        IntentListHeld,
         Undo { id: IntentId::v7(1_000, [7; 10]) },
         Subscribe {
             filters: vec![SubscriptionFilter::all()],

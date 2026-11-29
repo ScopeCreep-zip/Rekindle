@@ -143,7 +143,8 @@ fn every_response_crosses_the_bus() {
     let pending = golden_events()
         .remove("intentPending.intentPending")
         .unwrap();
-    let SubscriptionEvent::IntentPending(review) = serde_json::from_value(pending).unwrap() else {
+    let SubscriptionEvent::IntentPending { review, .. } = serde_json::from_value(pending).unwrap()
+    else {
         panic!("expected the intent review golden");
     };
     for response in [

@@ -248,6 +248,7 @@ fn lifecycle_request_samples() -> Vec<LifecycleRequest> {
             device_key: "device-key".into(),
         },
         CommunityDeviceEnrol { anchor: "anchor".into() },
+        CommunityDeviceReEnrol {},
         CommunityDeviceReadmit {
             anchor: "anchor".into(),
             member: "member".into(),
