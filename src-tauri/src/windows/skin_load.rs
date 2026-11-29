@@ -20,6 +20,12 @@ use tokio_util::sync::CancellationToken;
 use super::skin_reveal::{Show, SkinRevealEffect, SkinRevealGate, LOAD_LIMIT};
 use crate::state::SharedState;
 
+#[cfg(target_os = "linux")]
+use self::allocation::set_allocation_staged;
+
+#[cfg(any(target_os = "linux", test))]
+mod allocation;
+
 #[derive(Clone, Copy)]
 enum Opening {
     Waiting,
@@ -407,17 +413,18 @@ fn hidden(window: &WebviewWindow) -> bool {
     !window.is_visible().unwrap_or(false) || window.is_minimized().unwrap_or(false)
 }
 
-// GTK does not allocate a toplevel until it maps. Map it with neither
-// pixels nor focus, with the same undecorated ordering as first_show.
+/// GTK needs a mapped toplevel for allocation. Stage the transparent window
+/// with GTK input disabled and the accept-focus hint off until reveal.
+///
+/// Keep the taskbar hint at its default throughout staging. GTK puts the X11
+/// hint in the initial window state, but changing it once mapped requires an
+/// EWMH client message that Smithay's XWM can ignore. Native GTK Wayland has
+/// no taskbar hint. A taskbar may list the window during allocation.
 #[cfg(target_os = "linux")]
 fn prepare_allocation(window: &WebviewWindow) {
-    use gtk::prelude::{GtkWindowExt, WidgetExt};
     match window.gtk_window() {
         Ok(widget) => {
-            widget.set_opacity(0.0);
-            widget.set_sensitive(false);
-            widget.set_accept_focus(false);
-            widget.set_skip_taskbar_hint(true);
+            set_allocation_staged(&widget, true);
             log_window(
                 window.show(),
                 window,
@@ -436,12 +443,8 @@ fn prepare_allocation(window: &WebviewWindow) {
 fn expose(window: &WebviewWindow, show: Show, staged: bool) {
     #[cfg(target_os = "linux")]
     if staged {
-        use gtk::prelude::{GtkWindowExt, WidgetExt};
         if let Ok(widget) = window.gtk_window() {
-            widget.set_sensitive(true);
-            widget.set_accept_focus(true);
-            widget.set_skip_taskbar_hint(false);
-            widget.set_opacity(1.0);
+            set_allocation_staged(&widget, false);
         }
     }
     // A staged GTK window first mapped without focus.

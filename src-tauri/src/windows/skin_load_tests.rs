@@ -1,12 +1,57 @@
+use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use tauri::ipc::Channel;
 
+use super::allocation::{set_allocation_staged, AllocationWidget};
 use super::{Show, SkinRevealEffect, State, LOAD_LIMIT};
 
 const HREF: &str = "skin://same-skin";
+
+struct AllocationWindow {
+    sensitive: Cell<bool>,
+    accept_focus: Cell<bool>,
+    opacity: Cell<f64>,
+    skip_taskbar: bool,
+}
+
+impl AllocationWidget for AllocationWindow {
+    fn set_sensitive(&self, sensitive: bool) {
+        self.sensitive.set(sensitive);
+    }
+
+    fn set_accept_focus(&self, accept_focus: bool) {
+        self.accept_focus.set(accept_focus);
+    }
+
+    fn set_opacity(&self, opacity: f64) {
+        self.opacity.set(opacity);
+    }
+}
+
+#[test]
+fn staged_then_revealed_window_keeps_its_taskbar_entry() {
+    let window = AllocationWindow {
+        sensitive: Cell::new(true),
+        accept_focus: Cell::new(true),
+        opacity: Cell::new(1.0),
+        skip_taskbar: false,
+    };
+
+    set_allocation_staged(&window, true);
+    assert!(!window.sensitive.get());
+    assert!(!window.accept_focus.get());
+    assert_eq!(window.opacity.get().to_bits(), 0.0_f64.to_bits());
+    assert!(!window.skip_taskbar);
+
+    set_allocation_staged(&window, false);
+    assert!(window.sensitive.get());
+    assert!(window.accept_focus.get());
+    assert_eq!(window.opacity.get().to_bits(), 1.0_f64.to_bits());
+    assert!(!window.skip_taskbar);
+}
 
 fn begin(state: &mut State, now: Instant) -> String {
     state
