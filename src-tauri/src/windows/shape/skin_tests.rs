@@ -281,6 +281,7 @@ fn transparent_pixels_in_a_served_hit_target_take_input_and_other_holes_stay_ope
         size: 1,
     };
     served.windows[0].layout.tree = Some(SkinTree {
+        restored_status_controls: Vec::new(),
         outsets: NO_INSETS,
         root: vec![SkinNode {
             id: "close".into(),

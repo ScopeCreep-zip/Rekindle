@@ -137,13 +137,16 @@ pub fn served_made(package: &Package<'_>) -> Result<(SkinManifest, Made), SkinEr
 /// and who dims each one (plan CR1, [`crate::skin_tree::disabled`]),
 /// then the Community window composed from the pack's own windows (plan
 /// SK17-6, [`crate::skin_tree::compose`]). Returns the images it made: the
-/// Disabled copies the serve draws ([`crate::skin_tree::dim`]), served
-/// beside the package's own and never written into it.
+/// restored status art and Disabled copies ([`crate::skin_tree::dim`]),
+/// served beside the package's own images.
 ///
 /// # Errors
 /// A glyph label's or menu title's picture, or a disabled node's Normal or
 /// Disabled piece, missing from `package` or not decoding.
 pub fn place(manifest: &mut SkinManifest, package: &Package<'_>) -> Result<Made, SkinError> {
+    let mut imported = crate::import::xfire_xml::total_chaos::place(manifest, package)?;
+    let with_images = (!imported.is_empty()).then(|| package.with_images(&imported));
+    let package = with_images.as_ref().unwrap_or(package);
     // Plan SK15b: content texts sized to the served words and every chain
     // resolved first, so each pass after lays numeric spans.
     for layout in manifest.windows.values_mut() {
@@ -187,10 +190,9 @@ pub fn place(manifest: &mut SkinManifest, package: &Package<'_>) -> Result<Made,
     for (&window, layout) in &manifest.windows {
         let window = crate::shape::css::window_attr(window);
         if let Some(tree) = &layout.tree {
-            crate::skin_tree::validate::check_controls(
-                &format!("windows.{window}.tree"),
-                &tree.root,
-            )?;
+            let field = format!("windows.{window}.tree");
+            crate::skin_tree::validate::check_controls(&field, &tree.root)?;
+            crate::skin_tree::validate::check_status_controls(&field, tree)?;
         }
         for (name, popup) in &layout.popups {
             crate::skin_tree::validate::check_controls(
@@ -199,7 +201,8 @@ pub fn place(manifest: &mut SkinManifest, package: &Package<'_>) -> Result<Made,
             )?;
         }
     }
-    Ok(measured.made())
+    imported.extend(measured.made());
+    Ok(imported)
 }
 
 /// Every `icons` key an icon slot and every `sounds` key a sound cue of

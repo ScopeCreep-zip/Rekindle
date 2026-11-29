@@ -45,8 +45,8 @@ fn still_named(p: &Package<'_>, hash: &str) -> Result<Option<Vec<u8>>, SkinError
         .find(|png| blake3::hash(png).to_hex().as_str() == hash))
 }
 
-/// The Disabled copy the serve made ([`crate::skin_tree::dim`]) whose PNG
-/// has address `hash`, made as [`super::stylesheet`] makes it.
+/// The projected image whose PNG has address `hash`, made as
+/// [`super::stylesheet`] makes it.
 fn made_named(
     bytes: &[u8],
     p: &Package<'_>,

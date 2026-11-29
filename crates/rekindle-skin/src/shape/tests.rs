@@ -547,6 +547,7 @@ fn a_tree_laid_window_may_draw_its_art_under_the_views() {
     let got = checked_with(&nine(), |l, files| {
         lay(l, files);
         l.tree = Some(rekindle_types::dto::skin_tree::SkinTree {
+            restored_status_controls: Vec::new(),
             outsets: rekindle_types::dto::skin::Insets {
                 top: 0,
                 right: 0,

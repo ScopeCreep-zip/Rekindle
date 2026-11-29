@@ -8,11 +8,6 @@
 //! `Indent*`/`Outdent*`, `Z` and `Y`, stretched on X (`ResizeX="100"`), and
 //! the views tile then starts at its bottom (`Y="StatusEdit.BOTTOM"`).
 //!
-//! The status list arrow is not laid: Total Chaos's `DownArrow`
-//! (`components.xml:904-920`) draws `statusarrow.gif`, which its tree does
-//! not hold, so there is no art to place; the status choice stays on the
-//! File menu and the tray.
-
 use std::collections::BTreeMap;
 
 use rekindle_types::dto::skin::SkinWindow;

@@ -13,6 +13,7 @@ fn validation_refuses_co_visible_duplicate_art_and_accepts_pages_and_layers() {
     owner.children = vec![first, second];
     let layout = layout(None);
     let mut tree = SkinTree {
+        restored_status_controls: Vec::new(),
         root: vec![owner],
         outsets: layout.outsets,
     };

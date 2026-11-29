@@ -47,7 +47,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rekindle_types::dto::skin::{SkinError, SkinRule, WindowLayout};
-use rekindle_types::dto::skin_action::{AppSignal, NodeState, NodeTrigger, SkinAction, SkinEvent};
+use rekindle_types::dto::skin_action::{
+    AppSignal, EngineMenu, NodeState, NodeTrigger, SkinAction, SkinEvent,
+};
 use rekindle_types::dto::skin_tree::{NodeArt, NodeRole, NodeSpan, SkinNode, SkinTree, ViewKey};
 
 /// The most nodes a tree may hold.
@@ -332,6 +334,39 @@ pub(crate) fn check_controls(field: &str, nodes: &[SkinNode]) -> Result<(), Skin
     Ok(())
 }
 
+/// Source-aware requirement carried by fresh imports and by the legacy
+/// Total Chaos projection. Other trees have no restored controls.
+pub(crate) fn check_status_controls(field: &str, tree: &SkinTree) -> Result<(), SkinError> {
+    if tree.restored_status_controls.is_empty() {
+        return Ok(());
+    }
+    let boxes = tree.boxes(0, 0);
+    if !boxes
+        .iter()
+        .any(|(node, _)| node.role == NodeRole::StatusText)
+    {
+        return Err(bad(
+            field,
+            "the synthesized status field for its declared status menu controls",
+        ));
+    }
+    for id in &tree.restored_status_controls {
+        if !boxes.iter().any(|(node, _)| {
+            node.id == *id
+                && node.role == NodeRole::StatusList
+                && node
+                    .presses()
+                    .any(|trigger| trigger.run == SkinAction::Menu(EngineMenu::Status))
+        }) {
+            return Err(bad(
+                &format!("{field}.{id}"),
+                "the synthesized status field's declared status menu control",
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn title_art(node: &SkinNode) -> bool {
     node.art.as_ref().is_some_and(|art| {
         !art.normal.is_empty()
@@ -375,6 +410,7 @@ pub fn check_in(
     views: &BTreeSet<NodeRole>,
 ) -> Result<(), SkinError> {
     check_controls(field, &tree.root)?;
+    check_status_controls(field, tree)?;
     let out = layout.outsets;
     let w = i32::from(layout.min_width) + i32::from(out.left) + i32::from(out.right);
     let h = i32::from(layout.min_height) + i32::from(out.top) + i32::from(out.bottom);

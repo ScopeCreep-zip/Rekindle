@@ -3,7 +3,7 @@
 
 use rekindle_image::{Rgba, RgbaImage};
 use rekindle_types::dto::skin::{Insets, WindowLayout, WindowSizeHints};
-use rekindle_types::dto::skin_tree::SkinNode;
+use rekindle_types::dto::skin_tree::{SkinNode, SkinTree};
 
 use crate::builtin;
 use crate::package::{self, Package};
@@ -28,6 +28,15 @@ pub(super) fn frame() -> WindowLayout {
         title: None,
         tree: None,
         popups: std::collections::BTreeMap::new(),
+    }
+}
+
+/// A fixture tree with no outsets or restored controls.
+pub(super) fn fixture_tree(root: Vec<SkinNode>) -> SkinTree {
+    SkinTree {
+        outsets: Z,
+        root,
+        restored_status_controls: Vec::new(),
     }
 }
 

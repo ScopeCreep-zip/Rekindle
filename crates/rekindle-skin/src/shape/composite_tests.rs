@@ -52,8 +52,9 @@ fn builtins() -> Vec<Builtin> {
     let mut out = Vec::new();
     for b in &builtin::PACKS {
         let package = package::read(b.bytes).unwrap();
-        let m = manifest::served(&package).unwrap();
-        let files = images::validate(&package, &m).unwrap();
+        let (m, made) = manifest::served_made(&package).unwrap();
+        let mut files = images::validate(&package, &m).unwrap();
+        files.extend(made);
         for (window, layout) in m.windows {
             let masks = of_layout("windows", &layout, &files).unwrap();
             let o = layout.outsets;

@@ -330,6 +330,7 @@ fn shell(add: &mut impl FnMut(&str, Value)) {
         children,
     };
     let tree = SkinTree {
+        restored_status_controls: Vec::new(),
         outsets: Insets {
             top: 0,
             right: 0,

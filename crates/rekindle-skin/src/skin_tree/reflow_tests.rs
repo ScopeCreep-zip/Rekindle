@@ -103,6 +103,7 @@ fn assert_flow_art(
 fn every_served_flow_preserves_the_tree_controls_and_resource_inventory() {
     let mut pack_control = false;
     let mut tabbed_buttons = false;
+    let mut restored_status_arrow = false;
     for pack in builtin::PACKS {
         let canonical = validate::run(pack.bytes).unwrap();
         let address = canonical.address();
@@ -179,6 +180,10 @@ fn every_served_flow_preserves_the_tree_controls_and_resource_inventory() {
                     tabbed_buttons = true;
                 }
                 assert_flow_art(pack.id, authored, reflow, known);
+                restored_status_arrow |= pack.id == "total-chaos"
+                    && shell.window == SkinWindow::Main
+                    && authored.role == NodeRole::StatusList
+                    && reflow.id == "DownArrow";
             }
             for strip in &flow.strips {
                 assert!(known(&strip.image), "{}: {}", pack.id, strip.image);
@@ -187,6 +192,7 @@ fn every_served_flow_preserves_the_tree_controls_and_resource_inventory() {
     }
     assert!(pack_control);
     assert!(tabbed_buttons);
+    assert!(restored_status_arrow);
 }
 
 #[test]

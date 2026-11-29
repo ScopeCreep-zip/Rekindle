@@ -182,6 +182,7 @@ fn bare(views_group: Option<u16>) -> WindowLayout {
     };
     let mut l = frame();
     l.tree = Some(SkinTree {
+        restored_status_controls: Vec::new(),
         outsets: Z,
         root: vec![views],
     });

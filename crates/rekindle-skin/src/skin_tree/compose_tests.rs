@@ -41,7 +41,7 @@ fn every_builtin_serves_its_community_window_in_its_chat_windows_frame() {
         let mut expect = m.windows.get(&want).cloned();
         if want == SkinWindow::Main {
             let tree = expect.as_mut().and_then(|l| l.tree.as_mut()).unwrap();
-            compose::strip_buddy_list(&mut tree.root);
+            compose::strip_buddy_list(tree);
         }
         assert_eq!(
             m.windows.get(&SkinWindow::Community),

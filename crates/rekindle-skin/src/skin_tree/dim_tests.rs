@@ -226,6 +226,7 @@ fn every_builtin_interactive_node_is_visibly_disabled() {
     for b in builtin::PACKS {
         let package = package::read(b.bytes).unwrap();
         let (m, made) = manifest::served_made(&package).unwrap();
+        let package = package.with_images(&made);
         let mut measured = Measured::default();
         for (at_name, tree, (win_w, win_h)) in trees(&m) {
             let boxes: HashMap<&str, [i32; 4]> = tree

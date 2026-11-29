@@ -99,6 +99,7 @@ fn pack_of(bytes: &[u8]) -> Pack {
 /// image (decoded frames = decodes). The copies' own pixels are made from
 /// those frames, never decoded.
 // The separate view-tab buttons now have their own disabled-art checks.
+// Total Chaos's restored status arrow adds one normal-art decode for its refusal.
 const PINNED: [(&str, [u64; 8]); 11] = [
     ("symbiosis", [39220, 5817, 19277, 26, 0, 245_125, 119, 119]),
     (
@@ -109,7 +110,7 @@ const PINNED: [(&str, [u64; 8]); 11] = [
     ("onyx", [0, 660, 2496, 10, 0, 98050, 52, 52]),
     ("spacecowboy", [0, 3336, 6966, 6, 0, 58830, 59, 59]),
     ("stealthx", [0, 3522, 5040, 6, 0, 58830, 84, 84]),
-    ("total-chaos", [0, 715_159, 1_117_134, 51, 0, 68635, 57, 57]),
+    ("total-chaos", [0, 715_159, 1_117_134, 51, 0, 68635, 58, 58]),
     ("xslimfire", [1_823_730, 10382, 31110, 9, 0, 68635, 51, 51]),
     ("alloy", [0, 526, 1734, 12, 0, 117_660, 43, 43]),
     ("simple-x", [0, 4000, 8514, 12, 0, 117_660, 36, 36]),

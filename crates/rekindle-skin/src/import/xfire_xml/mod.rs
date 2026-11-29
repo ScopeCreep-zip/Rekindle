@@ -42,6 +42,7 @@ pub mod tiles;
 use sources::{component_files, count_dropped};
 pub(crate) mod title;
 mod title_rows;
+pub(crate) mod total_chaos;
 pub mod v3;
 
 use std::collections::BTreeMap;
@@ -301,7 +302,13 @@ pub fn read(tree: &Tree) -> Result<Read, ImportError> {
         let main = xml(tree, f)?;
         title_rows::crop(&main, &mut controls, &tally.sources);
         let bitmaps = bitmaps(theme);
-        let decode = |name: &str, shift: Option<&str>| piece(tree, &bitmaps, &colours, name, shift);
+        let shared = total_chaos::shared_status_art(tree)?;
+        let decode = |name: &str, shift: Option<&str>| {
+            if let Some(bytes) = shared.get(name) {
+                return bitmap::decode(name, bytes);
+            }
+            piece(tree, &bitmaps, &colours, name, shift)
+        };
         let popups = sources::popup_files(tree, &included)?;
         decor::main_window(
             &main,

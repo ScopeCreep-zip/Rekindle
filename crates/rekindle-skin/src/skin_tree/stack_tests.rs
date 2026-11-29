@@ -98,6 +98,7 @@ fn rule_4_an_edge_grips_target_stops_at_a_button() {
 
 fn frame_tree(root: Vec<rekindle_types::dto::skin_tree::SkinNode>) -> SkinTree {
     SkinTree {
+        restored_status_controls: Vec::new(),
         outsets: rekindle_types::dto::skin::Insets {
             top: 0,
             right: 0,

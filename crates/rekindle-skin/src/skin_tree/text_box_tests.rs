@@ -285,6 +285,7 @@ fn a_name_field_stops_at_its_buttons_target_box() {
         SkinAction::Minimize,
     );
     let mut l = layout(Some(SkinTree {
+        restored_status_controls: Vec::new(),
         outsets: Z,
         root: vec![field, button],
     }));
@@ -324,6 +325,7 @@ fn a_text_box_is_laid_at_the_minimum_with_the_outsets() {
         SkinAction::Minimize,
     );
     let mut l = layout(Some(SkinTree {
+        restored_status_controls: Vec::new(),
         outsets: super::test_support::Z,
         root: vec![field, button],
     }));

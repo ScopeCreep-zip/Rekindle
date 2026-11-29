@@ -9,7 +9,7 @@ use rekindle_types::dto::skin::{SkinWindow, WindowLayout};
 use rekindle_types::dto::skin_action::{SkinAction, SkinEvent};
 use rekindle_types::dto::skin_tree::{Edge, NodeRole, NodeTarget, SkinNode, SkinTree, TargetRule};
 
-use super::test_support::Z;
+use super::test_support::fixture_tree;
 use super::tests::{acts, fixed, layout, n};
 use super::{css, target, validate};
 use crate::{builtin, images, manifest, package};
@@ -24,7 +24,7 @@ pub(super) fn button(id: &str, (x, y): (i16, i16), (w, h): (u16, u16)) -> SkinNo
 
 /// A 200 x 300 window holding `root`, its targets set as the Host serves.
 pub(super) fn laid(root: Vec<SkinNode>) -> WindowLayout {
-    let mut l = layout(Some(SkinTree { outsets: Z, root }));
+    let mut l = layout(Some(fixture_tree(root)));
     target::nodes(&mut l);
     l
 }
@@ -84,13 +84,10 @@ fn adjacent_small_buttons_never_overlap_and_each_meets_size_or_spacing() {
     // x, the tie): 23 x 24, its 24 px circle clears the corner, so the
     // spacing exception holds.
     let corner = target::targets(
-        &SkinTree {
-            outsets: Z,
-            root: vec![
-                button("A", (30, 30), (18, 18)),
-                button("B", (50, 50), (30, 30)),
-            ],
-        },
+        &fixture_tree(vec![
+            button("A", (30, 30), (18, 18)),
+            button("B", (50, 50), (30, 30)),
+        ]),
         (200, 300),
     );
     assert_eq!(corner[0].area, [27, 27, 23, 24]);
@@ -100,13 +97,10 @@ fn adjacent_small_buttons_never_overlap_and_each_meets_size_or_spacing() {
     // spacing holds, so each takes its 24 px from the free room on its far
     // side (plan SK15, `settle`); the boxes touch, never overlap.
     let tight = target::targets(
-        &SkinTree {
-            outsets: Z,
-            root: vec![
-                button("Min", (50, 10), (18, 18)),
-                button("Close", (70, 10), (18, 18)),
-            ],
-        },
+        &fixture_tree(vec![
+            button("Min", (50, 10), (18, 18)),
+            button("Close", (70, 10), (18, 18)),
+        ]),
         (200, 300),
     );
     assert_eq!(tight[0].area, [45, 7, 24, 24]);
@@ -117,13 +111,10 @@ fn adjacent_small_buttons_never_overlap_and_each_meets_size_or_spacing() {
 
 /// A small button at `at` beside a 30 x 40 button at x 0.
 fn laid_pair(at: (i16, i16), size: (u16, u16)) -> Vec<target::Laid> {
-    let tree = SkinTree {
-        outsets: Z,
-        root: vec![
-            button("Big", (0, 0), (30, 40)),
-            button("A", (at.0 - 20, at.1), size),
-        ],
-    };
+    let tree = fixture_tree(vec![
+        button("Big", (0, 0), (30, 40)),
+        button("A", (at.0 - 20, at.1), size),
+    ]);
     let mut l = target::targets(&tree, (200, 300));
     l.reverse();
     l

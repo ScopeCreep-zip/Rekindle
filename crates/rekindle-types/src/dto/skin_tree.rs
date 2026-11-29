@@ -340,6 +340,9 @@ pub struct SkinNode {
 pub struct SkinTree {
     pub outsets: Insets,
     pub root: Vec<SkinNode>,
+    /// IDs of status-menu controls restored with a synthesized status field.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub restored_status_controls: Vec<String>,
 }
 
 impl SkinTree {

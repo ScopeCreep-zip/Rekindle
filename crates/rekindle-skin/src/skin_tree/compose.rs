@@ -15,7 +15,7 @@
 //! package, and every read of a package composes again.
 
 use rekindle_types::dto::skin::{SkinManifest, SkinWindow};
-use rekindle_types::dto::skin_tree::{Anchor, NodeRole, NodeSpan, SkinNode, SlotKey};
+use rekindle_types::dto::skin_tree::{Anchor, NodeRole, NodeSpan, SkinNode, SkinTree, SlotKey};
 
 /// The windows the Community window is composed from, in order.
 pub const SOURCES: [SkinWindow; 2] = [SkinWindow::Chat, SkinWindow::Main];
@@ -45,7 +45,7 @@ pub fn community(m: &mut SkinManifest) {
     };
     if from == SkinWindow::Main {
         if let Some(tree) = layout.tree.as_mut() {
-            strip_buddy_list(&mut tree.root);
+            strip_buddy_list(tree);
         }
     }
     m.windows.insert(SkinWindow::Community, layout);
@@ -78,13 +78,20 @@ pub fn buddy_list_only(role: NodeRole) -> bool {
     )
 }
 
+/// Leaves a buddy list's own nodes and their restoration requirements
+/// out of its tree.
+pub fn strip_buddy_list(tree: &mut SkinTree) {
+    strip_nodes(&mut tree.root);
+    tree.restored_status_controls.clear();
+}
+
 /// Leaves a buddy list's own nodes out of `nodes`. The group holding the
 /// views is the window's content area: its children (the views, the tab
 /// strip, the expand button) become the community content ([`content`])
 /// filling it. Every other buddy-list-only node keeps its box, empty, so
 /// the siblings laid after it (`Anchor::After`) stay where the pack put
 /// them.
-pub fn strip_buddy_list(nodes: &mut [SkinNode]) {
+fn strip_nodes(nodes: &mut [SkinNode]) {
     for n in nodes {
         if let Some(views) = n.children.iter().find(|c| c.role == NodeRole::Views) {
             n.children = content(views);
@@ -95,7 +102,7 @@ pub fn strip_buddy_list(nodes: &mut [SkinNode]) {
         } else if buddy_list_only(n.role) || ad_frame(n) {
             empty(n);
         } else {
-            strip_buddy_list(&mut n.children);
+            strip_nodes(&mut n.children);
         }
     }
 }

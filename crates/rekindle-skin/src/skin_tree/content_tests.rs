@@ -196,6 +196,7 @@ fn a_content_fit_menu_title_keeps_its_words_over_its_press_plate() {
     ));
     title.children.push(plate);
     let mut layout = layout(Some(SkinTree {
+        restored_status_controls: Vec::new(),
         outsets: layout(None).outsets,
         root: vec![title],
     }));

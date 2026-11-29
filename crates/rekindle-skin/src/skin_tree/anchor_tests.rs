@@ -137,6 +137,7 @@ fn rule_2_an_anchor_that_does_not_resolve_is_refused() {
 #[test]
 fn css_lays_one_rule_per_node_with_its_target_box() {
     let mut l = layout(Some(SkinTree {
+        restored_status_controls: Vec::new(),
         outsets: rekindle_types::dto::skin::Insets {
             top: 0,
             right: 0,

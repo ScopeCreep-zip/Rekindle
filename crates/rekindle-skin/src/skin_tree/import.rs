@@ -45,9 +45,9 @@ use crate::import::ImportError;
 use crate::shape;
 
 /// The package images the tree adds, by path.
-pub(super) type Files = BTreeMap<String, Vec<u8>>;
+pub(crate) type Files = BTreeMap<String, Vec<u8>>;
 
-pub(super) fn bad(detail: impl Into<String>) -> ImportError {
+pub(crate) fn bad(detail: impl Into<String>) -> ImportError {
     ImportError::Format {
         file: "skin tree".to_owned(),
         detail: detail.into(),
@@ -106,22 +106,22 @@ struct Read<'n> {
     fit: Option<ContentFit>,
 }
 
-pub(super) struct Walk<'a> {
-    pub(super) window: SkinWindow,
-    pub(super) by_name: BTreeMap<String, &'a Node>,
-    pub(super) piece: Decode<'a>,
-    pub(super) files: Files,
+pub(crate) struct Walk<'a> {
+    pub(crate) window: SkinWindow,
+    pub(crate) by_name: BTreeMap<String, &'a Node>,
+    pub(crate) piece: Decode<'a>,
+    pub(crate) files: Files,
     /// The images `files` were encoded from, by path (lead decision 15
     /// crops them).
-    pub(super) images: Images,
+    pub(crate) images: Images,
     /// Each tab control's path of child indices and its `ControlGroupId`.
-    pub(super) groups: Vec<(Vec<usize>, String)>,
+    pub(crate) groups: Vec<(Vec<usize>, String)>,
     /// The pack's `<Popups>` tile names, lowercased.
-    pub(super) popups: BTreeSet<String>,
+    pub(crate) popups: BTreeSet<String>,
     /// Every control group the pack's components declare.
-    pub(super) group_ids: triggers::Groups,
+    pub(crate) group_ids: triggers::Groups,
     /// The art file prefix: a popup's name, so its art never meets the window's.
-    pub(super) prefix: String,
+    pub(crate) prefix: String,
 }
 
 impl Walk<'_> {
@@ -361,7 +361,7 @@ impl Walk<'_> {
     /// `node`'s tiles: placed in as many passes as their references need
     /// (Symbiosis's `ResizeTop` names `ResizeGripperTR`, the next tile),
     /// each against its siblings and `outer`, the names its parent sees.
-    pub(super) fn walk(
+    pub(crate) fn walk(
         &mut self,
         node: &Node,
         parent: Option<&Role>,
@@ -513,6 +513,7 @@ pub fn add(
         }
     }
     let laid = super::status_field::add(window, layout, &by_name)?;
+    let layout_source = layout;
     let layout = laid.as_ref().unwrap_or(layout);
     let popups = components
         .iter()
@@ -534,6 +535,7 @@ pub fn add(
         prefix: String::new(),
     };
     let mut tree = SkinTree {
+        restored_status_controls: Vec::new(),
         outsets: Insets {
             top: 0,
             right: 0,
@@ -555,6 +557,12 @@ pub fn add(
     };
     outdent::clip_window(&mut tree.root, &mut art)?;
     clip(&mut tree.root, ((None, None), [Some(0); 2]), &mut art)?;
+    if laid.is_some() {
+        let status = crate::import::status_controls::omitted(layout_source, components);
+        walk.files.extend(crate::import::status_controls::restore(
+            &mut tree, &status, &piece,
+        )?);
+    }
     let component = layout.attr_ci("Component").unwrap_or("MainWindow");
     let declared = walk.by_name.get(&component.to_ascii_lowercase()).copied();
     let pack_min = (

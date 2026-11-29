@@ -16,7 +16,7 @@ use super::anchor::{At, Axis};
 /// the window's bottom; there `ChatArea`'s bottom is a point, its top
 /// (82 px from the window's top) is not.
 #[derive(Clone, Default)]
-pub(super) struct Sibs {
+pub(crate) struct Sibs {
     pub(super) spans: BTreeMap<String, (NodeSpan, NodeSpan)>,
     /// Per axis (x, y), the near and far edge, when known in the frame.
     pub(super) edges: BTreeMap<String, [[Option<At>; 2]; 2]>,

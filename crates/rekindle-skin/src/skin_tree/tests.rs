@@ -133,6 +133,7 @@ pub(super) fn checked(
     images: &BTreeMap<String, Vec<u8>>,
 ) -> Result<(), String> {
     let tree = SkinTree {
+        restored_status_controls: Vec::new(),
         outsets: rekindle_types::dto::skin::Insets {
             top: 0,
             right: 0,
@@ -193,6 +194,7 @@ fn rule_5_an_interactive_node_has_a_hit_area_in_the_window() {
     let mut small = layout(None);
     small.min_width = 20;
     small.tree = Some(SkinTree {
+        restored_status_controls: Vec::new(),
         outsets: rekindle_types::dto::skin::Insets {
             top: 0,
             right: 0,
@@ -204,6 +206,7 @@ fn rule_5_an_interactive_node_has_a_hit_area_in_the_window() {
     let e = validate::check(
         "main",
         &SkinTree {
+            restored_status_controls: Vec::new(),
             outsets: rekindle_types::dto::skin::Insets {
                 top: 0,
                 right: 0,
@@ -263,6 +266,7 @@ fn rule_5_a_text_sized_menu_is_sized_at_render() {
     let out = css::tree_css(
         ".app-frame",
         &SkinTree {
+            restored_status_controls: Vec::new(),
             outsets: rekindle_types::dto::skin::Insets {
                 top: 0,
                 right: 0,
@@ -371,6 +375,7 @@ fn an_unwired_press_control_requires_a_host_disabled_reason() {
     ] {
         let node = n("Unwired", role, fixed(0, 40), fixed(0, 24));
         let mut tree = SkinTree {
+            restored_status_controls: Vec::new(),
             outsets: layout(None).outsets,
             root: vec![node.clone()],
         };

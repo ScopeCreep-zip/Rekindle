@@ -353,8 +353,9 @@ fn sheet_images(css: &str, base: &str) -> Vec<String> {
 /// decode at its declared size (never for a package the helper returned).
 pub fn frames(bytes: &[u8], address: &str) -> Result<Vec<SkinWindowFrame>, SkinError> {
     let p = package::read(bytes)?;
-    let (m, _) = crate::conform::served(bytes, &p, address)?;
-    let images = files(&p);
+    let (m, made) = crate::conform::served(bytes, &p, address)?;
+    let mut images = files(&p);
+    images.extend(made);
     m.windows
         .iter()
         .map(|(window, layout)| {
