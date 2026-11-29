@@ -148,6 +148,7 @@ pub fn place(manifest: &mut SkinManifest, package: &Package<'_>) -> Result<Made,
     // resolved first, so each pass after lays numeric spans.
     for layout in manifest.windows.values_mut() {
         crate::skin_tree::cover::each_root(layout, |root| {
+            crate::skin_tree::state_art::assign(root, None);
             crate::skin_tree::view_title::bind(root);
             crate::skin_tree::disabled::bind_room_name(root);
             Ok(())

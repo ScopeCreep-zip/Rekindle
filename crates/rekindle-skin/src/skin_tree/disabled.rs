@@ -129,8 +129,7 @@ fn mark(
             None
         };
         let own = n
-            .art
-            .as_ref()
+            .paint_art()
             .filter(|a| !a.normal.is_empty())
             .zip(boxes.get(&n.id))
             .map(|(a, at)| Under {
@@ -187,6 +186,7 @@ fn look(
         .get_or_insert_with(|| NodeArt {
             normal: NodePieces::new(),
             states: std::collections::BTreeMap::new(),
+            size_only: false,
             refused: None,
         })
         .refused = Some(set);

@@ -41,6 +41,8 @@
 //!     model and is withdrawn (lead decision 3): the window's background art
 //!     may lie under any component, the views included; the views node draws
 //!     opaque instead (its stylesheet rule's background).
+//! 11. co-visible nodes cannot repeat exactly the same paint in one box.
+//!     Distinct art can compose, and different views or pages can reuse it.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -221,19 +223,20 @@ fn views_of<'a>(
 fn pages_of<'a>(
     nodes: &'a [SkinNode],
     inherited: &[(&'a str, usize)],
+    parent_group: Option<u16>,
     out: &mut BTreeMap<&'a str, Vec<(&'a str, usize)>>,
 ) {
     for n in nodes {
         out.insert(n.id.as_str(), inherited.to_vec());
         let mut below = inherited.to_vec();
-        if n.role == NodeRole::ButtonBar || n.control_group.is_some() {
+        if n.control_group.is_some() && n.control_group != parent_group {
             for (i, c) in n.children.iter().enumerate() {
                 below.push((n.id.as_str(), i));
-                pages_of(std::slice::from_ref(c), &below, out);
+                pages_of(std::slice::from_ref(c), &below, n.control_group, out);
                 below.pop();
             }
         } else {
-            pages_of(&n.children, &below, out);
+            pages_of(&n.children, &below, n.control_group, out);
         }
     }
 }
@@ -252,7 +255,7 @@ impl<'a> Apart<'a> {
         let mut shown = BTreeMap::new();
         views_of(root, None, &mut shown);
         let mut pages = BTreeMap::new();
-        pages_of(root, &[], &mut pages);
+        pages_of(root, &[], None, &mut pages);
         Self { shown, pages }
     }
 
@@ -411,6 +414,12 @@ pub fn check_in(
         }
     }
     let apart = Apart::new(&tree.root);
+    if let Some((node, other)) = super::state_art::duplicate(&boxes, &apart, images) {
+        return Err(bad(
+            &format!("{field}.{node}"),
+            &format!("rule 11: independent paint (repeats the paint of {other})"),
+        ));
+    }
     let apart = |a: &str, b: &str| apart.apart(a, b);
     let stack = Stack::new(&tree.root);
     // A grip covers a node only when it does not yield to it (lead

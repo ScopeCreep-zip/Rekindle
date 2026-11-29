@@ -157,7 +157,7 @@ fn combat_join_button_serves_a_visibly_dimmed_copy() {
 /// Alloy's art-less `JoinChatButton`: its tab alone draws what is seen, so
 /// its copy is the tab's art cropped to its box and dimmed by one filter.
 #[test]
-fn alloy_join_chat_button_serves_the_tabs_region_cropped_and_dimmed() {
+fn alloy_join_chat_page_owns_the_tab_plate_and_its_refused_state() {
     let (served_manifest, made) = served("alloy");
     let layout: &WindowLayout = &served_manifest.windows[&SkinWindow::Main];
     let pop = &layout.popups["Infoskin"];
@@ -169,9 +169,11 @@ fn alloy_join_chat_button_serves_the_tabs_region_cropped_and_dimmed() {
         .map(|(n, b)| (n.id.as_str(), b))
         .collect();
     let n = find(&pop.tree.root, "JoinChatButton").unwrap();
-    assert!(
-        n.art.as_ref().unwrap().normal.is_empty(),
-        "no art of its own"
+    let owner = find(&pop.tree.root, "JoinChatTab").unwrap();
+    assert!(owner.paint_art().is_none());
+    assert_eq!(
+        n.paint_art().unwrap().normal,
+        owner.art.as_ref().unwrap().normal
     );
     let set = copy_of(n);
     let piece = &set[&rekindle_types::dto::skin_tree::PieceSlot::Middle];

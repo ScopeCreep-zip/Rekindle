@@ -9,7 +9,7 @@
 //!
 //! Only the art the window shows when it opens counts: the friends view
 //! (a node of another view, or under another view, is hidden until its
-//! tab is chosen) and the first child of each button bar, which shows one
+//! tab is chosen) and the first child of each button bar or sized page slot, which shows one
 //! child at a time (`skin_tree/validate.rs` `pages_of`).
 
 use rekindle_types::dto::skin_tree::{NodeRole, SkinNode, SkinTree, ViewKey};
@@ -20,19 +20,22 @@ fn other_view(n: &SkinNode) -> bool {
         || matches!(n.role, NodeRole::View(v) if v != ViewKey::Friends)
 }
 
-fn walk<'a>(nodes: &'a [SkinNode], out: &mut Vec<&'a str>) {
+fn walk<'a>(nodes: &'a [SkinNode], parent_group: Option<u16>, out: &mut Vec<&'a str>) {
     for n in nodes {
         if other_view(n) {
             continue;
         }
-        if n.art.is_some() {
+        if n.paint_art().is_some() {
             out.push(n.id.as_str());
         }
-        if n.role == NodeRole::ButtonBar {
-            walk(n.children.get(..1).unwrap_or_default(), out);
+        let paged = n.role == NodeRole::ButtonBar
+            || (n.control_group != parent_group && n.art.as_ref().is_some_and(|art| art.size_only));
+        let children = if paged {
+            &n.children[..n.children.len().min(1)]
         } else {
-            walk(&n.children, out);
-        }
+            &n.children
+        };
+        walk(children, n.control_group, out);
     }
 }
 
@@ -43,7 +46,7 @@ fn walk<'a>(nodes: &'a [SkinNode], out: &mut Vec<&'a str>) {
 #[must_use]
 pub fn outline_nodes(tree: &SkinTree, width: i32, height: i32) -> Vec<(&SkinNode, [i32; 4])> {
     let mut ids = Vec::new();
-    walk(&tree.root, &mut ids);
+    walk(&tree.root, None, &mut ids);
     tree.boxes(width, height)
         .into_iter()
         .filter(|(n, _)| ids.contains(&n.id.as_str()))

@@ -63,7 +63,7 @@ popup InfoPopup
   InfoBottomRow Decor
     CloseInfoView Button target [0, -5, 31, 24] art [0, 5, 31, 13] Size
     InfoJoinButton Button target [0, -5, 30, 24] art [0, 5, 30, 13] Size
-    JoinChatTab ButtonBar
+    JoinChatTab ButtonBar (page art)
       HostChatButton Button target [0, -5, 30, 24] art [0, 5, 30, 13] Size
       JoinChatButton Button target [0, -5, 30, 24] art [0, 5, 30, 13] Size
       LeaveChatButton Button target [0, -5, 30, 24] art [0, 5, 30, 13] Size

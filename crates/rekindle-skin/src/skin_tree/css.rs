@@ -269,7 +269,7 @@ fn node(out: &mut String, (n, prev): (&SkinNode, &[SkinNode]), ctx: &Ctx<'_>) ->
         decls.push_str(" pointer-events: none;");
     }
     let mut after = None;
-    if let Some(art) = &n.art {
+    if let Some(art) = n.paint_art() {
         let (main, over) = layers(&art.normal, images, base, outer)?;
         let _ = write!(decls, " {main}");
         after = over;
@@ -285,7 +285,7 @@ fn node(out: &mut String, (n, prev): (&SkinNode, &[SkinNode]), ctx: &Ctx<'_>) ->
     if let Some(over) = after {
         let _ = writeln!(out, "  {sel}::after {{\n    {over}\n  }}");
     }
-    let states = n.art.iter().flat_map(|a| {
+    let states = n.paint_art().into_iter().flat_map(|a| {
         a.states
             .iter()
             .filter_map(|(state, set)| {

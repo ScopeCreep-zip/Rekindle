@@ -5,15 +5,12 @@
 //! into a package ([`super::disabled`]).
 //!
 //! The shell's `opacity: 0.5` blends a node with what lies beneath it, so
-//! it changes nothing where the node's art equals the art under it: Alloy's
-//! info-popup `HostChatButton` and Combat's `JoinButton@Friends` are opaque
-//! copies of their parent tab's art at the same box (0 px change, research
-//! `research-dis3-transparent-art-2026-11-26.md`). The copy is drawn as the
+//! visually changes little where the art closely matches its background
+//! (research `research-dis3-transparent-art-2026-11-26.md`). The copy is drawn as the
 //! node's own Disabled layer instead, so it replaces what is seen there:
 //! - a node with Normal art of its own: each of its pieces dimmed, in its
 //!   slot, so the copy lays exactly as the Normal set does;
-//! - an art-less node (Alloy's `JoinChatButton`, whose tab alone draws
-//!   what is seen): its nearest ancestor's Normal set laid at that
+//! - an art-less node: its nearest painted ancestor's Normal set laid at that
 //!   ancestor's box ([`pieces::draw`], as the stylesheet lays it) in the
 //!   window at its served minimum, cropped to the node's box, dimmed.
 //!
@@ -105,7 +102,7 @@ pub fn copy(
     package: &Package<'_>,
     measured: &mut Measured,
 ) -> Result<Option<NodePieces>, SkinError> {
-    let normal = match n.art.as_ref().filter(|a| !a.normal.is_empty()) {
+    let normal = match n.paint_art().filter(|a| !a.normal.is_empty()) {
         Some(art) => {
             for p in art.normal.values() {
                 load(p, package, &mut measured.frames)?;
