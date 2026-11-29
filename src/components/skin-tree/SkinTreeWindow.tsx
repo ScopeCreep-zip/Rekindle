@@ -59,7 +59,7 @@ import {
   type TreeState,
 } from "./signalEffects";
 import { useSlotRegister } from "./slots";
-import { TreeCtx, useTree } from "./tree_context";
+import { hostMenuName, LabelsAbove, TreeCtx, useTree } from "./tree_context";
 import type { TreePieces } from "./tree_pieces";
 
 /** One node, as the served role draws it and its triggers drive it
@@ -69,6 +69,7 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
   const n = (): ShellNode => props.node;
   const role = (): ShellNode["role"] => props.node.role;
   const press = (): SkinAction | undefined => pressAction(n());
+  const above = useContext(LabelsAbove);
   const fx = () => tree.state.nodes[n().id];
   // Reflowed (ADR 0024): the Host's label and art for this node, drawn in flow.
   const served = () => tree.served()?.get(n().id);
@@ -245,7 +246,8 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
     // label names it, else its action; the label is also its tooltip, so words
     // the box cuts short read in full on hover (focus: skin-tree.css).
     "aria-label": {
-      get: () => n().label?.text ?? served()?.label ?? tree.label(press()!),
+      get: () =>
+        hostMenuName(n(), press()) ?? n().label?.text ?? served()?.label ?? tree.label(press()!),
       enumerable: true,
     },
     // A refused button's tooltip is the Host's reason (plan CR1), as its
@@ -269,8 +271,12 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
 
   const children = (): JSX.Element => (
     <>
-      <Children node={n()} />
-      <Show when={n().label}>{(label) => <NodeLabelView label={label()} />}</Show>
+      <LabelsAbove.Provider value={n().label ? [...above, n().label!.text] : above}>
+        <Children node={n()} />
+      </LabelsAbove.Provider>
+      <Show when={n().label && !(tree.served() && above.includes(n().label!.text))}>
+        <NodeLabelView label={n().label!} />
+      </Show>
       {/* Reflowed, a node with neither art nor a label of its own shows the Host's flow label. */}
       <Show when={!n().label && !art() ? served()?.label : undefined}>
         {(text) => <span class="skin-reflow-label">{text()}</span>}
@@ -302,7 +308,7 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
           <PackMenu
             attrs={attrs}
             menu={menu()}
-            label={n().label?.text}
+            name={hostMenuName(n(), press())}
             items={tree.menus(menu())}
             run={runItem}
           >
@@ -314,6 +320,7 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
         {(menu) => (
           <PackContextMenu
             attrs={pressable() ? buttonAttrs : attrs}
+            name={n().menuNames?.[menu()]}
             items={tree.menus(menu())}
             run={runItem}
           >

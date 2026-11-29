@@ -3,23 +3,6 @@ import { Menubar } from "@kobalte/core/menubar";
 import { type Component, createContext, For, type JSX, Show, useContext } from "solid-js";
 import type { EngineMenu, MenuItem } from "../../ipc/commands/dto_skin_tree";
 
-/// The accessible name of a menu title the Host serves no label for: its
-/// art already carries the right word (Tools, Help), or it is art alone (a
-/// logo opening the window menu), which has no name otherwise (axe
-/// button-name). A served label (plan SK4b) names the title instead.
-const ART_NAME: Record<EngineMenu, string> = {
-  file: "Rekindle",
-  tool: "Tools",
-  help: "Help",
-  status: "Status",
-  sys: "Window menu",
-  cwActions: "Actions",
-  cwHelp: "Help",
-  gcSystem: "Window menu",
-  gcActions: "Actions",
-  gcHelp: "Help",
-};
-
 /** Whether a menu sits inside the pack's menu bar (one Kobalte `Menubar`,
  *  so hover moves between open menus). */
 export const InBar = createContext(false);
@@ -62,8 +45,12 @@ const BarItems: Component<{ items: MenuItem[]; run: (item: MenuItem) => void }> 
 interface MenuProps {
   attrs: Record<string, unknown>;
   menu: EngineMenu;
-  /** The served label's words (plan SK4b), drawn by the node's NodeLabelView. */
-  label?: string;
+  /**
+   * The Host's accessible name for this menu (s54combat
+   * `ShellNode.menuNames`); the words drawn, if any, are the node's own
+   * label (NodeLabelView), served separately.
+   */
+  name: string | undefined;
   items: MenuItem[];
   run: (item: MenuItem) => void;
   children: JSX.Element;
@@ -71,11 +58,7 @@ interface MenuProps {
 
 const Menu: Component<MenuProps> = (props) => (
   <Menubar.Menu>
-    <Menubar.Trigger
-      class="skin-menu"
-      {...props.attrs}
-      aria-label={props.label ?? ART_NAME[props.menu]}
-    >
+    <Menubar.Trigger class="skin-menu" {...props.attrs} aria-label={props.name}>
       {props.children}
     </Menubar.Trigger>
     <BarItems items={props.items} run={props.run} />
@@ -105,7 +88,8 @@ export const PackContextMenu: Component<Omit<MenuProps, "menu">> = (props) => (
       {props.children}
     </ContextMenu.Trigger>
     <ContextMenu.Portal>
-      <ContextMenu.Content class="context-menu">
+      {/* The menu's own name; the trigger keeps its primary action's. */}
+      <ContextMenu.Content class="context-menu" aria-label={props.name}>
         <For each={props.items}>
           {(item) => (
             <>

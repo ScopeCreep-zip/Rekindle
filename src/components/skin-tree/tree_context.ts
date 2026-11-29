@@ -43,3 +43,22 @@ export function useTree(): Tree {
   if (!ctx) throw new Error("a skin node outside SkinTreeWindow");
   return ctx;
 }
+
+/**
+ * The Host's accessible name for the engine menu a press opens (s54combat
+ * `ShellNode.menuNames`, served on the wrapper and on its press part), or
+ * undefined when the press opens no menu.
+ */
+export function hostMenuName(node: ShellNode, press: SkinAction | undefined): string | undefined {
+  return press && (press.kind === "menu" || press.kind === "contextMenu")
+    ? node.menuNames?.[press.arg]
+    : undefined;
+}
+
+/**
+ * The words the nodes above already show. Reflowed (ADR 0024), a part
+ * repeating an ancestor's words (xSLIMFIRE's `*MenuTextT`, the authored
+ * second ink of its `*MenuText`) draws no second label; the part, and its
+ * hit target, stay.
+ */
+export const LabelsAbove = createContext<readonly string[]>([]);
