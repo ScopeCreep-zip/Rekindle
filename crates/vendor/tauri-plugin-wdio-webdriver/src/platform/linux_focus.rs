@@ -13,7 +13,8 @@
 
 use std::time::Duration;
 
-use gtk::prelude::*;
+use gdkx11::{functions::x11_get_server_time, X11Window};
+use gtk::prelude::{Cast, GtkWindowExt, WidgetExt};
 use tauri::{Runtime, WebviewWindow};
 use tokio::sync::oneshot;
 
@@ -54,9 +55,9 @@ pub(super) async fn hold_keyboard_focus<R: Runtime>(
 fn present(toplevel: &gtk::Window) {
     match toplevel
         .window()
-        .and_then(|w| w.downcast::<gdkx11::X11Window>().ok())
+        .and_then(|w| w.downcast::<X11Window>().ok())
     {
-        Some(x11) => toplevel.present_with_time(gdkx11::functions::x11_get_server_time(&x11)),
+        Some(x11) => toplevel.present_with_time(x11_get_server_time(&x11)),
         None => toplevel.present(),
     }
 }

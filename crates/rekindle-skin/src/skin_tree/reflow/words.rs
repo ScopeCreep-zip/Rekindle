@@ -1,4 +1,4 @@
-use rekindle_types::dto::skin_action::SkinAction;
+use rekindle_types::dto::skin_action::{EngineView, SkinAction};
 
 pub(super) fn action_label(action: &SkinAction) -> &'static str {
     use SkinAction as A;
@@ -12,6 +12,7 @@ pub(super) fn action_label(action: &SkinAction) -> &'static str {
         A::GroupPage { .. } => "Switch page",
         A::AnimationStart { .. } => "Start animation",
         A::AnimationStop { .. } => "Stop animation",
+        A::OpenNotifications | A::ShowView(EngineView::Notifications) => "Open notifications",
         A::ShowView(_) => "Switch view",
         A::ShowTile(_) => "Show tile",
         A::HideTile(_) => "Hide tile",
@@ -86,7 +87,6 @@ pub(super) fn action_label(action: &SkinAction) -> &'static str {
         A::ShowSafetyNumber => "Show safety number",
         A::ShowGameInvite => "Game invite",
         A::VideoChat => "Video chat",
-        A::OpenNotifications => "Open notifications",
         A::OpenCommunity => "Open community",
         A::LeaveCommunity => "Leave community",
         A::StartCommunity => "Start community",

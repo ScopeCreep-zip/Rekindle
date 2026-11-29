@@ -1,8 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rekindle_types::dto::skin::SkinWindow;
-use rekindle_types::dto::skin_action::{AppSignal, Capability, NodeState, SkinAction, SkinEvent};
-use rekindle_types::dto::skin_tree::{NodeRole, ShellNode, ViewKey};
+use rekindle_types::dto::skin_action::{
+    AppSignal, Capability, EngineView, NodeState, SkinAction, SkinEvent,
+};
+use rekindle_types::dto::skin_tree::{NodeRole, ShellNode, SkinNode, ViewKey};
 
 use crate::{builtin, serve, validate};
 
@@ -10,6 +12,38 @@ fn index<'a>(nodes: &'a [ShellNode], out: &mut BTreeMap<&'a str, &'a ShellNode>)
     for node in nodes {
         assert!(out.insert(&node.id, node).is_none());
         index(&node.children, out);
+    }
+}
+
+fn assert_served_control(
+    authored: &SkinNode,
+    served: &ShellNode,
+    notification_page: bool,
+    pack: &str,
+) {
+    let id = &authored.id;
+    let (role, shows_with) = if notification_page {
+        (NodeRole::Decor, None)
+    } else {
+        (authored.role, authored.shows_with)
+    };
+    assert_eq!(served.role, role, "{pack} {id}");
+    assert_eq!(served.shows_with, shows_with, "{pack} {id}");
+    assert_eq!(served.control_group, authored.control_group, "{pack} {id}");
+    assert_eq!(
+        served.triggers.len(),
+        authored.triggers.len(),
+        "{pack} {id}"
+    );
+    for (trigger, original) in served.triggers.iter().zip(&authored.triggers) {
+        assert_eq!(trigger.on, original.on, "{pack} {id}");
+        let action = match &original.run {
+            SkinAction::ShowView(EngineView::Notifications) if original.on.pointer() => {
+                &SkinAction::OpenNotifications
+            }
+            action => action,
+        };
+        assert_eq!(&trigger.run, action, "{pack} {id}");
     }
 }
 
@@ -49,13 +83,32 @@ fn every_served_flow_preserves_the_tree_controls_and_resource_inventory() {
                     .chain(sheet.frame_images.get(&shell.window).into_iter().flatten())
                     .any(|image| image == href)
             };
-            for (authored, _) in tree.boxes(i32::from(shell.min_width), i32::from(shell.min_height))
-            {
+            let boxes = tree.boxes(i32::from(shell.min_width), i32::from(shell.min_height));
+            // Notification gear art follows the unread page in every view.
+            let notification_pages: BTreeSet<_> = boxes
+                .iter()
+                .filter(|(node, _)| {
+                    node.triggers.iter().any(|trigger| {
+                        let SkinAction::GroupPage { group, .. } = trigger.run else {
+                            return false;
+                        };
+                        trigger.on == SkinEvent::App(AppSignal::NewNotification)
+                            && node.control_group == Some(group)
+                    })
+                })
+                .flat_map(|(node, _)| &node.children)
+                .filter(|page| page.role == NodeRole::ButtonRow(ViewKey::Notifications))
+                .map(|page| page.id.as_str())
+                .collect();
+
+            for (authored, _) in &boxes {
                 let matching = by_id[authored.id.as_str()];
-                assert_eq!(matching.role, authored.role);
-                assert_eq!(matching.triggers, authored.triggers);
-                assert_eq!(matching.shows_with, authored.shows_with);
-                assert_eq!(matching.control_group, authored.control_group);
+                assert_served_control(
+                    authored,
+                    matching,
+                    notification_pages.contains(authored.id.as_str()),
+                    pack.id,
+                );
                 let reflow = flow
                     .nodes
                     .iter()

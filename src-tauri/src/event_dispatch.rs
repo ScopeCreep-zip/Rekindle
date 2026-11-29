@@ -20,12 +20,13 @@
 //! the local queue and never replayed; a reloading window reads that
 //! history through `hydrateState()`.
 
-use rekindle_types::dto::infoview::InfoviewEvent;
-use rekindle_types::key_format::record_key;
 use std::sync::Arc;
 
+use rekindle_node::host::Host;
+use rekindle_types::dto::infoview::InfoviewEvent;
+use rekindle_types::key_format::record_key;
 use rekindle_types::subscription_events::{
-    CallEvent, ChannelMessageEvent, EventScope, FriendEvent, MembershipEvent, NetworkEvent,
+    CallEvent, ChannelMessageEvent, Cursor, EventScope, FriendEvent, MembershipEvent, NetworkEvent,
     SubscriptionEvent, SystemEvent,
 };
 use serde::Serialize;
@@ -136,6 +137,7 @@ impl WebviewEvent {
                 cursor,
                 channel: self.channel(),
                 payload,
+                standing: false,
             }),
             Err(e) => {
                 tracing::warn!(channel = self.channel(), error = %e, "event payload did not serialize");
@@ -206,7 +208,8 @@ fn subscription_audience(event: &SubscriptionEvent) -> Audience {
         // fold (plan E7.2 G12).
         SubscriptionEvent::Notification(_)
         | SubscriptionEvent::Transfer(_)
-        | SubscriptionEvent::IntentPending(_)
+        | SubscriptionEvent::IntentPending { .. }
+        | SubscriptionEvent::HeldReviews(_)
         | SubscriptionEvent::ChannelMessage(ChannelMessageEvent::ConversationFocusRequested {
             ..
         }) => buddy_list(),
@@ -342,7 +345,7 @@ pub fn spawn_dispatch_loop(state: &Arc<AppState>) {
                     .deliver_all(&OutboundEnvelope::invalid_session());
             }
             if let Some(envelope) = event.envelope(None) {
-                state.event_router.deliver(&envelope, &event.audience());
+                state.event_router.deliver(envelope, &event.audience());
             }
         }
         tracing::debug!("event-dispatch loop exited (channel closed)");
@@ -354,11 +357,7 @@ pub fn spawn_dispatch_loop(state: &Arc<AppState>) {
 /// picks as an OS notification. `InvalidSession` (a new epoch at login or
 /// logout, or this task fell behind) makes every window reload; the stream
 /// is then taken again, live.
-pub fn spawn_host_stream(
-    app: AppHandle,
-    state: &Arc<AppState>,
-    host: Arc<rekindle_node::host::Host>,
-) {
+pub fn spawn_host_stream(app: AppHandle, state: &Arc<AppState>, host: Arc<Host>) {
     use rekindle_ipc::HostApi as _;
     use rekindle_types::subscription_events::StreamFrame;
     let state = Arc::clone(state);
@@ -397,27 +396,7 @@ pub fn spawn_host_stream(
                             &sequenced.event,
                         );
                         crate::windows::follow_event(&app, &state, &sequenced.event);
-                        let event = WebviewEvent::Subscription(sequenced.event);
-                        if let Some(envelope) = event.envelope(Some(sequenced.cursor)) {
-                            let audience = event.audience();
-                            if let WebviewEvent::Subscription(SubscriptionEvent::System(
-                                SystemEvent::SkinChanged { skin },
-                            )) = &event
-                            {
-                                let windows = app.webview_windows();
-                                state.event_router.deliver_observed(
-                                    &envelope,
-                                    &audience,
-                                    |label| {
-                                        if let Some(window) = windows.get(label) {
-                                            crate::windows::skin_load::delivered(window, skin);
-                                        }
-                                    },
-                                );
-                            } else {
-                                state.event_router.deliver(&envelope, &audience);
-                            }
-                        }
+                        deliver_host_event(&app, &state, &host, sequenced.event, sequenced.cursor);
                     }
                     StreamFrame::InvalidSession => state
                         .event_router
@@ -438,6 +417,41 @@ pub fn spawn_host_stream(
             // behind): take it again, live.
         }
     });
+}
+
+fn deliver_host_event(
+    app: &AppHandle,
+    state: &AppState,
+    host: &Host,
+    subscription: SubscriptionEvent,
+    cursor: Cursor,
+) {
+    let event = WebviewEvent::Subscription(subscription);
+    let prepare = || match &event {
+        WebviewEvent::Subscription(SubscriptionEvent::HeldReviews(_)) => {
+            WebviewEvent::Subscription(host.held_reviews()).envelope(Some(cursor))
+        }
+        WebviewEvent::Subscription(SubscriptionEvent::IntentPending {
+            hold_id: Some(hold_id),
+            review,
+        }) if !host.holds_review(*hold_id, review.intent_id) => None,
+        _ => event.envelope(Some(cursor)),
+    };
+    let skin_delivery = match &event {
+        WebviewEvent::Subscription(SubscriptionEvent::System(SystemEvent::SkinChanged {
+            skin,
+        })) => Some((skin, app.webview_windows())),
+        _ => None,
+    };
+    state
+        .event_router
+        .deliver_with(&event.audience(), prepare, |label| {
+            if let Some((skin, windows)) = &skin_delivery {
+                if let Some(window) = windows.get(label) {
+                    crate::windows::skin_load::delivered(window, skin);
+                }
+            }
+        });
 }
 
 /// Send `event` to its audience, live only.

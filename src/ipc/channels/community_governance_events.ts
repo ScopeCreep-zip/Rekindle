@@ -90,7 +90,14 @@ export type GovernanceEvent =
   | { segmentsChanged: { community: string; segments: SegmentDescriptor[] } }
   | { bansChanged: { community: string } }
   | { opPublication: { community: string; op: string; state: OpPublicationState } }
-  | { catchUp: { community: string; catchingUp: boolean; pending: PendingGovOp[] } }
+  | {
+      catchUp: {
+        community: string;
+        catchingUp: boolean;
+        pending: PendingGovOp[];
+        deviceReEnrol: DeviceReEnrolControl;
+      };
+    }
   | { keyStatus: { community: string; status: KeyStatus } }
   | {
       inviteCreated: {
@@ -251,6 +258,7 @@ type PendingGovKind =
   | "deviceKey"
   | "deviceRetired"
   | "deviceReadmit"
+  | "deviceReEnrol"
   | "successorLinkRequest"
   | "successorLink";
 
@@ -262,4 +270,11 @@ export interface KeyStatus {
   have: number | null;
   need: number | null;
   sinceMs: number | null;
+}
+
+/** The Host's re-enrol button. A non-null reason disables it. */
+export interface DeviceReEnrolControl {
+  label: string;
+  statusText: string;
+  disabledReason: string | null;
 }

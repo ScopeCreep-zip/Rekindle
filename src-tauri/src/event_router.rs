@@ -28,6 +28,9 @@ pub struct OutboundEnvelope {
     pub cursor: Option<rekindle_types::subscription_events::Cursor>,
     pub channel: &'static str,
     pub payload: serde_json::Value,
+    /// Part of a standing snapshot (`crate::event_snapshot`), not a live
+    /// or replayed event.
+    pub standing: bool,
 }
 
 /// The channel of the stream's own frames: `{"invalidSession": null}` (the
@@ -42,6 +45,7 @@ impl OutboundEnvelope {
             cursor: None,
             channel: STREAM_CHANNEL,
             payload: serde_json::json!({ "invalidSession": null }),
+            standing: false,
         }
     }
 
@@ -52,6 +56,16 @@ impl OutboundEnvelope {
             cursor: Some(cursor),
             channel: STREAM_CHANNEL,
             payload: serde_json::json!({ "resumed": cursor }),
+            standing: false,
+        }
+    }
+
+    /// This envelope as part of a standing snapshot.
+    #[must_use]
+    pub fn into_standing(self) -> Self {
+        Self {
+            standing: true,
+            ..self
         }
     }
 }
@@ -118,16 +132,16 @@ pub struct WebviewRouter {
 }
 
 impl WebviewRouter {
-    /// Register `channel` for `label`, replacing any earlier one, then send
-    /// `replay` on it before any live event can be delivered to it.
+    /// Register `channel` for `label`, replacing any earlier one. Send its
+    /// snapshot before live delivery can reach the replacement channel.
     pub fn register(
         &self,
         label: String,
         channel: Channel<OutboundEnvelope>,
-        replay: impl IntoIterator<Item = OutboundEnvelope>,
+        snapshot: impl FnOnce() -> Vec<OutboundEnvelope>,
     ) {
         let mut subs = self.subs.write();
-        for envelope in replay {
+        for envelope in snapshot() {
             if let Err(e) = channel.send(envelope) {
                 tracing::debug!(window = %label, error = %e, "event replay send failed");
             }
@@ -143,45 +157,49 @@ impl WebviewRouter {
     /// Send `envelope` to every registered window.
     pub fn deliver_all(&self, envelope: &OutboundEnvelope) {
         for (label, channel) in self.subs.read().iter() {
-            if let Err(e) = channel.send(envelope.clone()) {
-                tracing::debug!(window = %label, error = %e, "event send failed");
-            }
+            Self::send(label, channel, envelope.clone());
         }
     }
 
     /// Send `envelope` to every registered window in `audience`.
-    pub fn deliver(&self, envelope: &OutboundEnvelope, audience: &Audience) {
-        self.deliver_observed(envelope, audience, |_| ());
+    pub fn deliver(&self, envelope: OutboundEnvelope, audience: &Audience) {
+        self.deliver_with(audience, || Some(envelope), |_| ());
     }
 
     /// Send a presentation to the registered channel for this window.
     pub fn deliver_to(&self, envelope: OutboundEnvelope, label: &str) -> bool {
         let subs = self.subs.read();
-        let Some(channel) = subs.get(label) else {
-            return false;
+        subs.get(label)
+            .is_some_and(|channel| Self::send(label, channel, envelope))
+    }
+
+    /// Prepare a live envelope under the lock that orders subscriber snapshots.
+    /// The preparation may recheck a queued event or read fresh state. For each
+    /// matching subscriber, run the observer before its callback can run.
+    pub fn deliver_with(
+        &self,
+        audience: &Audience,
+        prepare: impl FnOnce() -> Option<OutboundEnvelope>,
+        mut before_send: impl FnMut(&str),
+    ) {
+        let subs = self.subs.read();
+        let Some(envelope) = prepare() else {
+            return;
         };
+        for (label, channel) in subs.iter() {
+            if audience.includes(label) {
+                before_send(label);
+                Self::send(label, channel, envelope.clone());
+            }
+        }
+    }
+
+    fn send(label: &str, channel: &Channel<OutboundEnvelope>, envelope: OutboundEnvelope) -> bool {
         match channel.send(envelope) {
             Ok(()) => true,
             Err(error) => {
                 tracing::debug!(window = %label, %error, "event send failed");
                 false
-            }
-        }
-    }
-
-    /// Record each native delivery before its callback can run in the webview.
-    pub fn deliver_observed(
-        &self,
-        envelope: &OutboundEnvelope,
-        audience: &Audience,
-        mut before_send: impl FnMut(&str),
-    ) {
-        for (label, channel) in self.subs.read().iter() {
-            if audience.includes(label) {
-                before_send(label);
-                if let Err(e) = channel.send(envelope.clone()) {
-                    tracing::debug!(window = %label, error = %e, "event send failed");
-                }
             }
         }
     }

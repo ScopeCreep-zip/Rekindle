@@ -1,6 +1,8 @@
 //! `GovernanceEvent` samples.
 
 use rekindle_types::display::{CategoryDisplay, ChannelOverviewDisplay, RoleDisplay};
+use rekindle_types::dto::community::DeviceStatus;
+use rekindle_types::dto::community_capability::DeviceReEnrolControl;
 use rekindle_types::presence::SegmentDescriptor;
 use rekindle_types::subscription_events::{
     GovernanceEvent, OpPublicationState, OpQuarantineReason, SubscriptionEvent,
@@ -115,6 +117,7 @@ fn structure() -> Vec<Sample> {
             GovernanceEvent::CatchUp {
                 community: community(),
                 catching_up: true,
+                device_re_enrol: DeviceReEnrolControl::new(DeviceStatus::NeedsReenrol, None),
                 pending: vec![rekindle_types::display_catch_up::PendingGovOp {
                     op_id: "9".repeat(16),
                     kind: rekindle_types::display_catch_up::PendingGovKind::Kick,
