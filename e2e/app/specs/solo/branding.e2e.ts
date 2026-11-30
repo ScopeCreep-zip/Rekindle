@@ -128,6 +128,34 @@ async function markFindings(w: SkinWindow, file: string, marks: string[]): Promi
   return found;
 }
 
+async function checkTotalChaosCommunityFrame(): Promise<void> {
+  const fits = await browser.execute(() => {
+    const tree = document.querySelector(".skin-tree");
+    const box = (selector: string) => tree?.querySelector(selector)?.getBoundingClientRect();
+    const title = box('[data-skin-node="MainTitleBar"]');
+    const menu = box('[data-skin-node="MenuBar"]');
+    const body = box('[data-skin-node="Content"]');
+    const area = box('[data-skin-role="slot:chatArea"]');
+    const edit = box('[data-skin-role="slot:chatEdit"]');
+    if (!title || !menu || !body || !area || !edit) return null;
+    return {
+      titleGap: Math.round(menu.top - title.bottom),
+      menuGap: Math.round(body.top - menu.bottom),
+      conversationInset: area.left > body.left && area.right < body.right,
+      composerAligned:
+        edit.left === area.left && edit.right === area.right && edit.top === area.bottom,
+    };
+  });
+  if (!fits && nativeWayland(browser)) return;
+  await shot("total-chaos-community");
+  expect(fits).toEqual({
+    titleGap: 0,
+    menuGap: 0,
+    conversationInset: true,
+    composerAligned: true,
+  });
+}
+
 describe("no Xfire branding where the user sees", function () {
   this.timeout(2_400_000);
   const me: User = { ...newUser("branding"), displayName: "Ari" };
@@ -206,6 +234,9 @@ describe("no Xfire branding where the user sees", function () {
         // A pack that skins no such window leaves it the app's own layout.
         if (!(await servesTree(browser))) continue;
         found.push(...(await markFindings(w, pack.file, marks)));
+        if (pack.file === "total-chaos" && w.label === "community") {
+          await checkTotalChaosCommunityFrame();
+        }
       }
       // Each popup the four windows open (every pack that serves one), shot
       // while open and checked the same way.

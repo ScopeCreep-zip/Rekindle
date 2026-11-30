@@ -166,7 +166,8 @@ fn total_chaos_main_bevel_is_inside_at_the_served_minimum() {
 /// Chaos changes: its main and community windows share the frame whose top
 /// bevel is two mirrored 11-px diagonals of two overlapping faint layers
 /// (x 11–21 and width − 23 … width − 13, y 10–20), 22 pixels at either
-/// size; the rectangles drop by one as those rows merge.
+/// size. The community frame closes the 60 px ad gap, adding a continuous
+/// opaque span of width minus 15 px to both area counts.
 const COMPOSITE_CHANGES: [(&str, &str, u32, u32, usize, u64, usize, u64); 4] = [
     ("total-chaos", "main", 470, 380, 107, 166_212, 106, 166_234),
     ("total-chaos", "main", 770, 680, 107, 500_412, 106, 500_434),
@@ -176,9 +177,9 @@ const COMPOSITE_CHANGES: [(&str, &str, u32, u32, usize, u64, usize, u64); 4] = [
         470,
         380,
         93,
-        140_041,
+        167_341,
         92,
-        140_063,
+        167_363,
     ),
     (
         "total-chaos",
@@ -186,9 +187,9 @@ const COMPOSITE_CHANGES: [(&str, &str, u32, u32, usize, u64, usize, u64); 4] = [
         770,
         680,
         93,
-        456_241,
+        501_541,
         92,
-        456_263,
+        501_563,
     ),
 ];
 

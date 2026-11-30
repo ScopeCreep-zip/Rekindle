@@ -45,6 +45,9 @@ pub fn community(m: &mut SkinManifest) {
     };
     if from == SkinWindow::Main {
         if let Some(tree) = layout.tree.as_mut() {
+            if layout.tiles.is_empty() {
+                layout.content.top = layout.content.top.saturating_sub(compact_ad_band(tree));
+            }
             strip_buddy_list(tree);
         }
     }
@@ -94,11 +97,9 @@ pub fn strip_buddy_list(tree: &mut SkinTree) {
 fn strip_nodes(nodes: &mut [SkinNode]) {
     for n in nodes {
         if let Some(views) = n.children.iter().find(|c| c.role == NodeRole::Views) {
-            n.children = content(views);
+            n.children = vec![conversation(views)];
         } else if n.role == NodeRole::Views {
-            let children = content(n);
-            empty(n);
-            n.children = children;
+            *n = conversation(n);
         } else if buddy_list_only(n.role) || ad_frame(n) {
             empty(n);
         } else {
@@ -112,15 +113,13 @@ fn strip_nodes(nodes: &mut [SkinNode]) {
 /// xSLIMFIRE, `community_tests::the_community_content_slot_reaches_the_composer`).
 pub const COMPOSER_HEIGHT: u16 = 50;
 
-/// The community content in place of the buddy list's views, filling its
-/// parent as a chat window's content does: the conversation slot
-/// (`SlotKey::ChatArea`, where the group chat draws its messages) above
-/// the composer (`SlotKey::ChatEdit`), so the composer is drawn inside the
-/// pack's content area like every chat-laid pack's.
-fn content(views: &SkinNode) -> Vec<SkinNode> {
-    vec![
+/// Fit the conversation and composer inside the buddy list's authored aperture.
+fn conversation(views: &SkinNode) -> SkinNode {
+    let mut aperture = views.clone();
+    empty(&mut aperture);
+    aperture.children = vec![
         slot(
-            views.id.clone(),
+            format!("{}ChatArea", views.id),
             SlotKey::ChatArea,
             NodeSpan::Stretch {
                 start: 0,
@@ -137,7 +136,59 @@ fn content(views: &SkinNode) -> Vec<SkinNode> {
             },
             views.z,
         ),
-    ]
+    ];
+    aperture
+}
+
+/// Remove a dedicated full-width ad row from a tree-built frame. A root
+/// crossing that row prevents closing the gap because it shares the frame.
+fn compact_ad_band(tree: &mut SkinTree) -> u16 {
+    let Some((start, size)) = tree.root.iter().find_map(|node| match (&node.x, &node.y) {
+        (
+            NodeSpan::Stretch { start: 0, end: 0 },
+            NodeSpan::Fixed {
+                at: Anchor::Start(start),
+                size,
+            },
+        ) if node.role == NodeRole::AdArea || ad_frame(node) => Some((*start, *size)),
+        _ => None,
+    }) else {
+        return 0;
+    };
+    let end = start.saturating_add_unsigned(size);
+    let overlaps = tree
+        .root
+        .iter()
+        .filter(|n| n.role != NodeRole::AdArea && !ad_frame(n))
+        .any(|node| match node.y {
+            NodeSpan::Fixed {
+                at: Anchor::Start(top),
+                size,
+            } => top < end && top.saturating_add_unsigned(size) > start,
+            NodeSpan::Stretch { start, .. } => start < end,
+            NodeSpan::Fixed {
+                at: Anchor::End(_), ..
+            } => false,
+            _ => true,
+        });
+    if overlaps {
+        return 0;
+    }
+    for node in &mut tree.root {
+        match &mut node.y {
+            NodeSpan::Fixed {
+                at: Anchor::Start(top),
+                ..
+            }
+            | NodeSpan::Stretch { start: top, .. }
+                if *top >= end =>
+            {
+                *top = top.saturating_sub_unsigned(size);
+            }
+            _ => {}
+        }
+    }
+    size
 }
 
 fn slot(id: String, key: SlotKey, y: NodeSpan, z: i16) -> SkinNode {
