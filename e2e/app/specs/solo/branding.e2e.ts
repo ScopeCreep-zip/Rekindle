@@ -135,7 +135,7 @@ describe("no Xfire branding where the user sees", function () {
   let windows: SkinWindow[] = [];
 
   before(async () => {
-    await createIdentity(browser, me);
+    await createIdentity(browser, me, { keepAutoAway: true });
     peers = await startFleet(["Cara", "Dan"]);
     await befriendFleet(browser, me, peers);
     windows = await openSkinWindows(browser, me, { group: GROUP, community: COMMUNITY });
