@@ -37,7 +37,7 @@ use rekindle_types::subscription_events::{SubscriptionEvent, SystemEvent};
 
 pub use geometry::{ShapeRect, Silhouette};
 pub(super) use skin::prepare;
-pub use skin::{frame_of, frame_of_label, refresh};
+pub use skin::{frame_of_label, refresh};
 
 /// The frames and the stylesheet obtained from the same Host content key.
 struct Generation {
