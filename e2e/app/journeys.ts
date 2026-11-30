@@ -6,7 +6,6 @@ import type { Browser } from "webdriverio";
 import { CHANNEL_COMPOSER, NET_WAIT_MS, byText, doubleClick, gone, present, press, resolveIntent, shown, switchTo, typeAndSend, typeInto, untilPublished, communityWindowLabel, waitForHandle, waitUntil } from "../walk/helpers.ts";
 import { BUDDY, LOGIN, closeModal, inBuddy, menu, openAddFriend, setValue, submitJoin, underTree } from "../walk/nav.ts";
 import { servedSkinShown, showSkinView, skinViewShown } from "./journeys_skins.ts";
-import { autoAwayOff } from "./auto_away.ts";
 import { communityListed } from "./community_rows.ts";
 import type { User } from "./user.ts";
 
@@ -16,9 +15,9 @@ export * from "./journeys_skins.ts";
 /**
  * Create `user` on a first-run app: the Host makes the keys, vault and
  * database, Create waits for the Veilid node, and the buddy list opens
- * under the new name. Auto-away is then turned off unless `keepAutoAway`.
+ * under the new name. The launcher supplies the test's idle time.
  */
-export async function createIdentity(b: Browser, user: User, opts: { keepAutoAway?: boolean } = {}): Promise<void> {
+export async function createIdentity(b: Browser, user: User): Promise<void> {
   await switchTo(b, LOGIN, NET_WAIT_MS);
   // First run opens the create form without the account picker
   // (LoginWindow.tsx); the button is there only once identities exist.
@@ -36,11 +35,7 @@ export async function createIdentity(b: Browser, user: User, opts: { keepAutoAwa
   // name): the tree's name field, or the app's own bar.
   const name = (await underTree(b)) ? '[data-skin-role="nameField"] .skin-name-text' : ".identity-bar-name";
   await expect(b.$(name)).toHaveText(expect.stringContaining(user.displayName), { wait: 10_000 });
-  // The auto-away spec (AA1) keeps it on, to watch it fire and be turned off.
-  if (!opts.keepAutoAway) await autoAwayOff(b, user);
 }
-
-export { autoAwayOff } from "./auto_away.ts";
 
 async function closeAddFriend(b: Browser): Promise<void> {
   await (await b.$(".modal-close-btn")).click();

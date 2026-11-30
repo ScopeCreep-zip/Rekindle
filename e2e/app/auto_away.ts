@@ -51,10 +51,8 @@ async function noticesSeen(b: Browser): Promise<string> {
 /**
  * Turn `user`'s auto-away off (Settings > Application > "Disabled", the
  * stored 0 the Host's idle stage reads as off: host/idle.rs). Idle is the
- * OS's input idle, which WebDriver input does not reset, so with nobody at
- * the machine every identity would go Away after the default 10 minutes
- * and presence checks would race it (lead, PR1 trace). Read back after
- * reopening Settings, so the stored value is what holds.
+ * OS's input idle in the app and the launcher's supplied value in tests.
+ * Read back after reopening Settings to verify the Host stored it.
  */
 export async function autoAwayOff(b: Browser, user: User): Promise<void> {
   await openSettings(b, "Application");

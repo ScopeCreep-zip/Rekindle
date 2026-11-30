@@ -83,7 +83,7 @@ describe("Settings follows the theme's dialog roles (ST1)", function () {
 
   before(async () => {
     // Auto-away stays on: its select is one of the six.
-    await createIdentity(browser, me, { keepAutoAway: true });
+    await createIdentity(browser, me);
     await openSettings(browser, "Appearance");
   });
 
