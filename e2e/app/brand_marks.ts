@@ -1,0 +1,127 @@
+// The nodes that show Xfire's mark, and whether a window draws the Rekindle
+// mark on each (owner ruling 2026-11-23, plan BR; CLAUDE.md "1:1 Xfire look,
+// Rekindle brand"). A pack reuses its mark under other names: Xfire
+// Classic's chat and community title bars lay `TheChatX` and
+// `TheChatXCover` from the buddy list's `TheX` and `TheXCover`
+// (`xfirechatwindow.xml:12-17`), each node's art in a file of its own. So a
+// node shows the mark when it is a logo or one of Xfire's mark decor (as
+// rekindle-skin's `brand::branded`), or when it paints an image whose bytes
+// are one of those nodes' images, read from the built-in's own package.
+
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { browser } from "@wdio/globals";
+import { ACCESSIBLE_VARIANT, BUILTIN_DIR, members } from "./skin-pack.ts";
+
+/** Xfire's mark decor by name (rekindle-skin `brand.rs` `XFIRE_DECOR`). */
+const XFIRE_DECOR = ["thex", "thexcover", "infologo", "logo2"];
+
+type Pieces = Record<string, { image: string }>;
+interface PackNode {
+  id: string;
+  role?: { kind?: string };
+  art?: { normal?: Pieces; states?: Record<string, Pieces> };
+  children?: PackNode[];
+}
+type Tree = { root?: PackNode[] };
+interface PackManifest {
+  windows?: Record<string, { tree?: Tree; popups?: Record<string, { tree?: Tree }> }>;
+}
+
+function flat(nodes: PackNode[]): PackNode[] {
+  return nodes.flatMap((n) => [n, ...flat(n.children ?? [])]);
+}
+
+/** The images `n`'s art paints, in every state. */
+function images(n: PackNode): string[] {
+  const sets = [n.art?.normal ?? {}, ...Object.values(n.art?.states ?? {})];
+  return sets.flatMap((s) => Object.values(s).map((p) => p.image));
+}
+
+/** The ids of every node of the built-in `file` that shows Xfire's mark, in any window or popup. */
+export function markNodes(file: string): string[] {
+  const entry = `${file === ACCESSIBLE_VARIANT.file ? ACCESSIBLE_VARIANT.after : file}.rkskin`;
+  const zip = members(readFileSync(path.join(BUILTIN_DIR, entry)), entry);
+  const bytes = zip.get("manifest.json");
+  if (!bytes) throw new Error(`${entry}: no manifest.json`);
+  const manifest = JSON.parse(bytes.toString("utf8")) as PackManifest;
+  const all = Object.values(manifest.windows ?? {}).flatMap((w) =>
+    [w.tree, ...Object.values(w.popups ?? {}).map((p) => p.tree)].flatMap((t) =>
+      flat(t?.root ?? [])
+    )
+  );
+  const named = (n: PackNode): boolean =>
+    n.role?.kind === "logo" || XFIRE_DECOR.includes(n.id.toLowerCase());
+  const marks = all
+    .filter(named)
+    .flatMap(images)
+    .flatMap((p) => zip.get(p) ?? []);
+  const paintsMark = (n: PackNode): boolean =>
+    images(n).some((p) => {
+      const b = zip.get(p);
+      return b !== undefined && marks.some((m) => m.equals(b));
+    });
+  return [...new Set(all.filter((n) => named(n) || paintsMark(n)).map((n) => n.id))];
+}
+
+/**
+ * The nodes `ids` (and every logo) the current window draws, authored or
+ * reflowed, that do not draw the Rekindle mark in their box: each must hold
+ * a visible brand glyph (`.skin-node-glyph-brand`) inside its own box and
+ * paint no skin art, or sit inside a node that does and draw neither art
+ * nor a second mark; and the title strip's logo, where shown, draws the mark
+ * over no pack art.
+ */
+export async function marksUnbranded(ids: string[]): Promise<string[]> {
+  return (await browser.execute((want: string[]) => {
+    const nodes = Array.from(
+      document.querySelectorAll<HTMLElement>(":is(.skin-tree, .skin-reflow) [data-skin-node]")
+    ).filter((el) => el.dataset.skinRole === "logo" || want.includes(el.dataset.skinNode ?? ""));
+    const skinArt = (el: Element): string => {
+      const cs = getComputedStyle(el);
+      return [cs.backgroundImage, cs.borderImageSource]
+        .filter((v) => v.includes("skin://") || v.includes("skin.localhost"))
+        .join(" ");
+    };
+    const out: string[] = nodes.flatMap((el) => {
+      if (!el.checkVisibility()) return [];
+      const id = el.dataset.skinNode ?? "?";
+      // Inside a branded node (Classic's TheX in its XfireLogo, TheChatXCover
+      // in TheChatX): the ancestor's mark covers it, so it draws neither its
+      // own mark nor any art of its own.
+      const branded = el.parentElement?.closest<HTMLElement>(
+        "[data-skin-node]:has(> .skin-node-label .skin-node-glyph-brand)"
+      );
+      const art = skinArt(el);
+      if (branded) {
+        const own = el.querySelector(":scope > .skin-node-label .skin-node-glyph-brand");
+        const under = branded.dataset.skinNode ?? "?";
+        if (own) return [`${id} draws a second mark inside ${under}`];
+        return art ? [`${id} draws ${art.slice(0, 80)} inside ${under}`] : [];
+      }
+      if (art) return [`${id} paints the pack's art ${art.slice(0, 80)}`];
+      const mark = el.querySelector<SVGElement>(":scope > .skin-node-label .skin-node-glyph-brand");
+      if (!mark?.checkVisibility()) return [`${id} draws no Rekindle mark`];
+      const n = el.getBoundingClientRect();
+      const m = mark.getBoundingClientRect();
+      const inside =
+        m.width > 0 &&
+        m.height > 0 &&
+        m.left >= n.left - 0.5 &&
+        m.top >= n.top - 0.5 &&
+        m.right <= n.right + 0.5 &&
+        m.bottom <= n.bottom + 0.5;
+      return inside ? [] : [`${id}'s mark lies outside its box`];
+    });
+    // The title strip's logo, where the skin shows one: the mark drawn inside
+    // it (SkinApplied.titleLogo), and no pack art behind it.
+    const strip = document.querySelector<HTMLElement>(".xfire-titlebar-logo");
+    if (strip?.checkVisibility()) {
+      const art = getComputedStyle(strip).backgroundImage;
+      if (art && art !== "none") out.push(`the title strip's logo draws "${art.slice(0, 80)}"`);
+      if (!strip.querySelector(".skin-node-glyph-brand"))
+        out.push("the title strip's logo draws no Rekindle mark");
+    }
+    return out;
+  }, ids)) as string[];
+}

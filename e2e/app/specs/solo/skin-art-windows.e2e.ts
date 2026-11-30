@@ -10,19 +10,10 @@ import { browser, expect } from "@wdio/globals";
 import { byText, NET_WAIT_MS, press, shown, switchTo, waitUntil } from "../../../walk/helpers.ts";
 import { BUDDY, openSettings, underTree } from "../../../walk/nav.ts";
 import { type Peer, startFleet, stopFleet } from "../../fleet.ts";
-import {
-  createCommunity,
-  createGroup,
-  createIdentity,
-  friendsView,
-  newUser,
-  openChat,
-  openCommunity,
-  openGroup,
-  type User,
-} from "../../journeys.ts";
+import { createIdentity, friendsView, newUser, type User } from "../../journeys.ts";
 import { applySkin, skinShown } from "../../journeys_skins.ts";
 import { shot } from "../../shots.ts";
+import { openSkinWindows } from "../../skin_windows.ts";
 import { artElements, frameNodeDetail, frameNodes, windowKind } from "../../skin-art.ts";
 import { builtinPacks } from "../../skin-pack.ts";
 import { befriendFleet } from "../../social.ts";
@@ -56,30 +47,7 @@ describe("skinned windows keep their pack art (SB1)", function () {
     await createIdentity(browser, me);
     peers = await startFleet(["Cara", "Dan"]);
     await befriendFleet(browser, me, peers);
-    windows.push({
-      label: "buddy-list",
-      kind: "buddy-list",
-      handle: await browser.getWindowHandle(),
-    });
-    await openChat(browser, "Cara");
-    windows.push({ label: "chat", kind: "chat", handle: await browser.getWindowHandle() });
-    await switchTo(browser, BUDDY);
-    // A group DM is 3–8 people (NewGroupModal MIN_PICKED = 2 friends besides us).
-    await createGroup(browser, me, GROUP, ["Cara", "Dan"]);
-    await openGroup(browser, GROUP);
-    windows.push({
-      label: "group-chat",
-      kind: "group-chat",
-      handle: await browser.getWindowHandle(),
-    });
-    await switchTo(browser, BUDDY);
-    await createCommunity(browser, me, COMMUNITY);
-    await openCommunity(browser, COMMUNITY);
-    windows.push({
-      label: "community",
-      kind: "community",
-      handle: await browser.getWindowHandle(),
-    });
+    windows.push(...(await openSkinWindows(browser, me, { group: GROUP, community: COMMUNITY })));
   });
 
   after(async () => {

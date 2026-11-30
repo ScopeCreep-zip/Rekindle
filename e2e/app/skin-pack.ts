@@ -10,14 +10,21 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { crc32, inflateRawSync } from "node:zlib";
 
-const BUILTIN_DIR = path.join(import.meta.dirname, "..", "..", "crates", "rekindle-skin", "builtin");
+export const BUILTIN_DIR = path.join(
+  import.meta.dirname,
+  "..",
+  "..",
+  "crates",
+  "rekindle-skin",
+  "builtin"
+);
 
 const EOCD = 0x06054b50;
 const CENTRAL = 0x02014b50;
 const LOCAL = 0x04034b50;
 
 /** Every member of the archive `zip`, by name, uncompressed. */
-function members(zip: Buffer, file: string): Map<string, Buffer> {
+export function members(zip: Buffer, file: string): Map<string, Buffer> {
   let eocd = -1;
   for (let i = zip.length - 22; i >= 0; i--) {
     if (zip.readUInt32LE(i) === EOCD) {
@@ -30,7 +37,8 @@ function members(zip: Buffer, file: string): Map<string, Buffer> {
   let at = zip.readUInt32LE(eocd + 16);
   const out = new Map<string, Buffer>();
   for (let n = 0; n < count; n++) {
-    if (zip.readUInt32LE(at) !== CENTRAL) throw new Error(`${file}: bad central directory entry ${n}`);
+    if (zip.readUInt32LE(at) !== CENTRAL)
+      throw new Error(`${file}: bad central directory entry ${n}`);
     const method = zip.readUInt16LE(at + 10);
     const size = zip.readUInt32LE(at + 20);
     const nameLen = zip.readUInt16LE(at + 28);
@@ -96,7 +104,12 @@ function writeZip(entries: Map<string, Buffer>): Buffer {
  * Settings → Import (the real library path): its manifest, renamed `name`
  * under the id `id`, changed by `edit`; every other member as shipped.
  */
-function derivedPack(file: string, id: string, name: string, edit: (manifest: Record<string, unknown>) => void): Buffer {
+function derivedPack(
+  file: string,
+  id: string,
+  name: string,
+  edit: (manifest: Record<string, unknown>) => void
+): Buffer {
   const entry = `${file}.rkskin`;
   const zip = members(readFileSync(path.join(BUILTIN_DIR, entry)), entry);
   const bytes = zip.get("manifest.json");
@@ -120,7 +133,10 @@ export const SHOW_VOICE_PACK = { name: "Show Voice Test", node: "FriendAddButton
 
 export function showVoicePack(): Buffer {
   return derivedPack("symbiosis", "show-voice-test", SHOW_VOICE_PACK.name, (m) => {
-    const node = findNode((m.windows as Record<string, { tree: unknown }>).main.tree, SHOW_VOICE_PACK.node);
+    const node = findNode(
+      (m.windows as Record<string, { tree: unknown }>).main.tree,
+      SHOW_VOICE_PACK.node
+    );
     if (!node) throw new Error(`symbiosis has no ${SHOW_VOICE_PACK.node}`);
     node.triggers = [{ on: { kind: "click" }, run: { kind: "showVoiceWindow" } }];
   });
@@ -134,7 +150,12 @@ export function showVoicePack(): Buffer {
  * through Settings → Import and presses those nodes; Files uses Symbiosis's
  * own SearchFiles.
  */
-export const SEARCH_PACK = { name: "Search Test", friends: "FriendAddButton", servers: "RefreshServer", files: "SearchFiles" };
+export const SEARCH_PACK = {
+  name: "Search Test",
+  friends: "FriendAddButton",
+  servers: "RefreshServer",
+  files: "SearchFiles",
+};
 
 export function searchPack(): Buffer {
   return derivedPack("symbiosis", "search-test", SEARCH_PACK.name, (m) => {
@@ -180,19 +201,32 @@ export interface SkinPack {
 }
 
 /** The `$type: "color"` leaves of a DTCG tokens document, by dot path. */
-function colourLeaves(node: Record<string, unknown>, prefix: string, out: Record<string, string>): void {
+function colourLeaves(
+  node: Record<string, unknown>,
+  prefix: string,
+  out: Record<string, string>
+): void {
   for (const [key, value] of Object.entries(node)) {
     if (value === null || typeof value !== "object") continue;
     const leaf = value as Record<string, unknown>;
     if ("$value" in leaf) {
-      if (leaf.$type === "color" && typeof leaf.$value === "string") out[prefix + key] = leaf.$value.toLowerCase();
+      if (leaf.$type === "color" && typeof leaf.$value === "string")
+        out[prefix + key] = leaf.$value.toLowerCase();
     } else {
       colourLeaves(leaf, `${prefix + key}.`, out);
     }
   }
 }
 
-const BUILTIN_RS = path.join(import.meta.dirname, "..", "..", "crates", "rekindle-skin", "src", "builtin.rs");
+const BUILTIN_RS = path.join(
+  import.meta.dirname,
+  "..",
+  "..",
+  "crates",
+  "rekindle-skin",
+  "src",
+  "builtin.rs"
+);
 
 /**
  * The packages the app ships as built-in skins, in its order: the
@@ -202,10 +236,13 @@ const BUILTIN_RS = path.join(import.meta.dirname, "..", "..", "crates", "rekindl
 function shippedFiles(): string[] {
   const src = readFileSync(BUILTIN_RS, "utf8");
   const packs = src.slice(src.indexOf("pub const PACKS"));
-  const files = [...packs.matchAll(/include_bytes!\("\.\.\/builtin\/([\w-]+\.rkskin)"\)/g)].map((m) => m[1]);
+  const files = [...packs.matchAll(/include_bytes!\("\.\.\/builtin\/([\w-]+\.rkskin)"\)/g)].map(
+    (m) => m[1]
+  );
   if (files.length === 0) throw new Error("no packages found in rekindle_skin::builtin::PACKS");
   const present = new Set(readdirSync(BUILTIN_DIR));
-  for (const f of files) if (!present.has(f)) throw new Error(`PACKS names ${f}, which is not in ${BUILTIN_DIR}`);
+  for (const f of files)
+    if (!present.has(f)) throw new Error(`PACKS names ${f}, which is not in ${BUILTIN_DIR}`);
   return files;
 }
 
@@ -227,7 +264,11 @@ function servedName(name: string): string {
 }
 
 /** The conforming alternate the Host serves after Symbiosis (plan SK14): Symbiosis re-laid at serve time, no file of its own. */
-export const ACCESSIBLE_VARIANT = { file: "symbiosis-access", name: "Symbiosis (Accessible)", after: "symbiosis" };
+export const ACCESSIBLE_VARIANT = {
+  file: "symbiosis-access",
+  name: "Symbiosis (Accessible)",
+  after: "symbiosis",
+};
 
 /** Every built-in skin the app ships, in its order, as its manifest and tokens declare it, by its served name. */
 export function builtinPacks(): SkinPack[] {
@@ -236,7 +277,10 @@ export function builtinPacks(): SkinPack[] {
     const zip = members(readFileSync(path.join(BUILTIN_DIR, entry)), entry);
     const manifestBytes = zip.get("manifest.json");
     if (!manifestBytes) throw new Error(`${entry}: no manifest.json`);
-    const manifest = JSON.parse(manifestBytes.toString("utf8")) as { name: string; variants: { base: "dark" | "light"; tokens: string }[] };
+    const manifest = JSON.parse(manifestBytes.toString("utf8")) as {
+      name: string;
+      variants: { base: "dark" | "light"; tokens: string }[];
+    };
     const variants = manifest.variants.map((v) => {
       const tokens = zip.get(v.tokens);
       if (!tokens) throw new Error(`${entry}: variant tokens ${v.tokens} missing`);
@@ -247,12 +291,21 @@ export function builtinPacks(): SkinPack[] {
     const file = entry.replace(/\.rkskin$/, "");
     packs.push({ file, name: servedName(manifest.name), variants });
     // Its tokens are Symbiosis's; only the layout is re-laid.
-    if (file === ACCESSIBLE_VARIANT.after) packs.push({ file: ACCESSIBLE_VARIANT.file, name: ACCESSIBLE_VARIANT.name, variants });
+    if (file === ACCESSIBLE_VARIANT.after)
+      packs.push({ file: ACCESSIBLE_VARIANT.file, name: ACCESSIBLE_VARIANT.name, variants });
   }
   return packs;
 }
 
-const TOKENS_CSS = path.join(import.meta.dirname, "..", "..", "src", "styles", "generated", "tokens.css");
+const TOKENS_CSS = path.join(
+  import.meta.dirname,
+  "..",
+  "..",
+  "src",
+  "styles",
+  "generated",
+  "tokens.css"
+);
 
 /**
  * The registry's default value of each custom property on `base`

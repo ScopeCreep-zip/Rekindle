@@ -1,6 +1,6 @@
 ChatTitleBar TitleBar target [0, 0, 330, 51] art [0, 0, 330, 51] Frame
   ChatVent Decor
-  TheChatX Decor
+  TheChatX Decor label "Rekindle" cover [0, 0, 32, 19] glyph Rekindle
     TheChatXCover Decor target [0, -2, 32, 24] art [0, 2, 32, 19] Size
   ChatUserNameField ChatTitle
     ChatUserNameText Part

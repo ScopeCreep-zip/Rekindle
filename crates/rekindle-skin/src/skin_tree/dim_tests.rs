@@ -94,7 +94,14 @@ fn walk<'a>(
                 set: a.normal.clone(),
                 at,
             });
-        walk(&n.children, own.as_ref().or(under), boxes, f);
+        // The Host's mark covers a branded node's whole box (brand::covers,
+        // as the serve's own walk): nothing above it is seen under its parts.
+        let next = if crate::skin_tree::brand::covers(n) {
+            None
+        } else {
+            own.as_ref().or(under)
+        };
+        walk(&n.children, next, boxes, f);
     }
 }
 

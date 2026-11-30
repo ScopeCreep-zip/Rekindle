@@ -3,14 +3,39 @@
 // buddy list and every menu its tree opens, and Settings' Appearance and
 // About tabs show no "Xfire" in their text, accessible names, tooltips or
 // placeholders, link to no xfire.com, and title no window "Xfire". The look
-// stays the pack's; only the name and the mark are Rekindle's.
+// stays the pack's; only the name and the mark are Rekindle's: every node
+// that shows Xfire's mark (`markNodes`, by name or by the art it paints) in
+// the buddy list, the 1:1 chat, the group chat and the community window,
+// authored and reflowed, draws the Rekindle mark over its box and none of
+// the pack's art. Ari (the app) befriends the fleet's Cara and Dan so a chat
+// and a group of three open.
 import { browser, expect } from "@wdio/globals";
-import { byText, press, shown, sleep, switchTo } from "../../../walk/helpers.ts";
+import {
+  byText,
+  press,
+  shown,
+  sleep,
+  switchTo,
+  WAIT_MS,
+  waitUntil,
+} from "../../../walk/helpers.ts";
 import { BUDDY, openSettings, SETTINGS } from "../../../walk/nav.ts";
+import { markNodes, marksUnbranded } from "../../brand_marks.ts";
+import { type Peer, startFleet, stopFleet } from "../../fleet.ts";
 import { applySkin, createIdentity, newUser, skinShown, type User } from "../../journeys.ts";
 import { shot } from "../../shots.ts";
+import { openSkinWindows, type SkinWindow } from "../../skin_windows.ts";
 import { builtinPacks } from "../../skin-pack.ts";
-import { layAuthored } from "../../windows.ts";
+import { befriendFleet } from "../../social.ts";
+import {
+  layAuthored,
+  nativeWayland,
+  servesTree,
+  sizeWindow,
+  skinLayoutOf,
+  skinLayoutShown,
+  treeLimits,
+} from "../../windows.ts";
 
 /**
  * Where the window `browser` is in shows Xfire: each finding names the place
@@ -45,60 +70,6 @@ async function xfireShown(): Promise<string[]> {
   })) as string[];
 }
 
-/**
- * The buddy list's logo nodes and branded decor (plan BR) that do not draw
- * the Rekindle mark in their box: each must hold a visible brand glyph
- * (`.skin-node-glyph-brand`) inside its own box, over the pack's art.
- */
-async function logosUnbranded(): Promise<string[]> {
-  return (await browser.execute(() => {
-    const DECOR = ["TheX", "TheXCover", "InfoLogo", "Logo2"];
-    const nodes = Array.from(
-      document.querySelectorAll<HTMLElement>(".skin-tree [data-skin-node]")
-    ).filter((el) => el.dataset.skinRole === "logo" || DECOR.includes(el.dataset.skinNode ?? ""));
-    const out: string[] = nodes.flatMap((el) => {
-      if (!el.checkVisibility()) return [];
-      const id = el.dataset.skinNode ?? "?";
-      // Inside a branded node (Classic's TheX and TheXCover in its
-      // XfireLogo, BR-E): the ancestor's mark covers it, so it draws neither
-      // its own mark nor any art of its own.
-      const branded = el.parentElement?.closest<HTMLElement>(
-        "[data-skin-node]:has(> .skin-node-label .skin-node-glyph-brand)"
-      );
-      if (branded) {
-        const own = el.querySelector(":scope > .skin-node-label .skin-node-glyph-brand");
-        const art = getComputedStyle(el).backgroundImage;
-        if (own) return [`${id} draws a second mark inside ${branded.dataset.skinNode ?? "?"}`];
-        return art && art !== "none"
-          ? [`${id} draws art inside ${branded.dataset.skinNode ?? "?"}`]
-          : [];
-      }
-      const mark = el.querySelector<SVGElement>(":scope > .skin-node-label .skin-node-glyph-brand");
-      if (!mark || !mark.checkVisibility()) return [`${id} draws no Rekindle mark`];
-      const n = el.getBoundingClientRect();
-      const m = mark.getBoundingClientRect();
-      const inside =
-        m.width > 0 &&
-        m.height > 0 &&
-        m.left >= n.left - 0.5 &&
-        m.top >= n.top - 0.5 &&
-        m.right <= n.right + 0.5 &&
-        m.bottom <= n.bottom + 0.5;
-      return inside ? [] : [`${id}'s mark lies outside its box`];
-    });
-    // The title strip's logo, where the skin shows one: the mark drawn inside
-    // it (SkinApplied.titleLogo), and no pack art behind it.
-    const strip = document.querySelector<HTMLElement>(".xfire-titlebar-logo");
-    if (strip && strip.checkVisibility()) {
-      const art = getComputedStyle(strip).backgroundImage;
-      if (art && art !== "none") out.push(`the title strip's logo draws "${art.slice(0, 80)}"`);
-      if (!strip.querySelector(".skin-node-glyph-brand"))
-        out.push("the title strip's logo draws no Rekindle mark");
-    }
-    return out;
-  })) as string[];
-}
-
 /** Each menu the buddy list's tree opens (a pack's menu titles), by its served action, with its items' Xfire words. */
 async function menusShowXfire(): Promise<string[]> {
   const out: string[] = [];
@@ -117,13 +88,63 @@ async function menusShowXfire(): Promise<string[]> {
   return out;
 }
 
+const GROUP = `Brand Squad ${Date.now() % 100000}`;
+const COMMUNITY = `Brand Hall ${Date.now() % 100000}`;
+
+/**
+ * Where the window `browser` is in fails to draw the Rekindle mark on the
+ * nodes `marks`, in each layout it can lay (ADR 0024): authored, then
+ * reflowed below its served minimum width, then authored again. On native
+ * Wayland the window keeps its size (xdg-shell): it is checked once, in the
+ * layout that size gives.
+ */
+async function markFindings(w: SkinWindow, file: string, marks: string[]): Promise<string[]> {
+  const found: string[] = [];
+  const check = async (mode: string): Promise<void> => {
+    await sleep(500);
+    await shot(`${file}-${w.label}-marks-${mode}`);
+    for (const f of await marksUnbranded(marks)) found.push(`${w.label} ${mode}: ${f}`);
+  };
+  if (nativeWayland(browser)) {
+    await waitUntil(
+      async () => (await skinLayoutOf(browser)) !== undefined,
+      WAIT_MS,
+      `${w.label}: no skin frame`
+    );
+    await check((await skinLayoutOf(browser)) ?? "unlaid");
+    return found;
+  }
+  await layAuthored(browser, `${file} ${w.label} marks`);
+  await check("authored");
+  const limits = await treeLimits(browser);
+  if (!limits) return found;
+  await sizeWindow(browser, {
+    width: Math.max(200, limits.min.width - 80),
+    height: limits.min.height,
+  });
+  await skinLayoutShown(browser, "reflowed", `${file} ${w.label} squeezed`);
+  await check("reflowed");
+  await layAuthored(browser, `${file} ${w.label} marks, restored`);
+  return found;
+}
+
 describe("no Xfire branding where the user sees", function () {
-  this.timeout(900_000);
-  const me: User = newUser("branding");
+  this.timeout(2_400_000);
+  const me: User = { ...newUser("branding"), displayName: "Ari" };
+  let peers: Peer[] = [];
+  let windows: SkinWindow[] = [];
 
   before(async () => {
     await createIdentity(browser, me);
+    peers = await startFleet(["Cara", "Dan"]);
+    await befriendFleet(browser, me, peers);
+    windows = await openSkinWindows(browser, me, { group: GROUP, community: COMMUNITY });
+    await switchTo(browser, BUDDY);
     await openSettings(browser, "Appearance");
+  });
+
+  after(async () => {
+    await stopFleet(peers);
   });
 
   it("Settings' About and Appearance tabs say Rekindle, never Xfire", async () => {
@@ -165,9 +186,27 @@ describe("no Xfire branding where the user sees", function () {
       await shot("title-strip");
       const found = [
         ...(await xfireShown()),
-        ...(await logosUnbranded()),
+        ...(await marksUnbranded(markNodes(pack.file))),
         ...(await menusShowXfire()),
       ];
+      expect(found).toEqual([]);
+    });
+  }
+
+  for (const pack of builtinPacks()) {
+    it(`${pack.file}: the chat, group chat and community windows draw the Rekindle mark on every Xfire mark`, async () => {
+      const marks = markNodes(pack.file);
+      await switchTo(browser, BUDDY);
+      await openSettings(browser, "Appearance");
+      const href = await applySkin(browser, me, pack.name);
+      const found: string[] = [];
+      for (const w of windows.filter((x) => x.label !== "buddy-list")) {
+        await browser.switchToWindow(w.handle);
+        await skinShown(browser, href);
+        // A pack that skins no such window leaves it the app's own layout.
+        if (!(await servesTree(browser))) continue;
+        found.push(...(await markFindings(w, pack.file, marks)));
+      }
       expect(found).toEqual([]);
     });
   }

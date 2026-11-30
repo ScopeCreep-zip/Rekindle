@@ -138,7 +138,7 @@ fn mark(
             });
         // The Host's mark covers a branded node's whole box: nothing of
         // the art above it is seen inside it.
-        let inside = if super::brand::branded(n) {
+        let inside = if super::brand::covers(n) {
             None
         } else {
             own.as_ref().or(under)
@@ -203,7 +203,7 @@ pub(super) fn shell_only(n: &SkinNode) -> bool {
     let parts = n.children.iter().filter(|c| c.role == NodeRole::Part);
     worded(n)
         || parts.clone().any(|c| worded(c) || c.art.is_some())
-        || super::brand::branded(n)
+        || super::brand::covers(n)
         || super::validate::text_sized(n)
 }
 

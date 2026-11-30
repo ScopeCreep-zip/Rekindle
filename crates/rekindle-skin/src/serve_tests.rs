@@ -100,11 +100,15 @@ fn pack_of(bytes: &[u8]) -> Pack {
 /// those frames, never decoded.
 // The separate view-tab buttons now have their own disabled-art checks.
 // Total Chaos's restored status arrow adds one normal-art decode for its refusal.
+// xfire-classic decodes one image fewer (94): the chat and community title
+// bars' TheChatXCover is under the brand cover of TheChatX (branded for
+// painting Xfire's mark, brand::Marks), so no refusal copy of the title bar
+// art under it is made.
 const PINNED: [(&str, [u64; 8]); 11] = [
     ("symbiosis", [39220, 5817, 19277, 26, 0, 245_125, 119, 119]),
     (
         "xfire-classic",
-        [705_960, 40618, 79010, 24, 0, 215_710, 95, 95],
+        [705_960, 40618, 79010, 24, 0, 215_710, 94, 94],
     ),
     ("combat", [0, 66146, 86310, 15, 0, 147_075, 38, 38]),
     ("onyx", [0, 660, 2496, 10, 0, 98050, 52, 52]),
