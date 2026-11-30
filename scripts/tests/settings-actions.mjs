@@ -27,8 +27,11 @@ const imports = {
 };
 registerHooks({
   resolve(specifier, context, next) {
-    if (context.parentURL?.split("?")[0] === module.href && Object.hasOwn(imports, specifier)) {
-      return { url: `data:text/javascript,${encodeURIComponent(imports[specifier])}`, shortCircuit: true };
+    if (context.parentURL?.split("?")[0] === module.href) {
+      if (Object.hasOwn(imports, specifier)) {
+        return { url: `data:text/javascript,${encodeURIComponent(imports[specifier])}`, shortCircuit: true };
+      }
+      if (specifier === "../utils/error") return next("../utils/error.ts", context);
     }
     return next(specifier, context);
   },
@@ -44,13 +47,13 @@ function reset(refuse = null) {
 }
 
 test("a refused auto-away change shows the Host's words and leaves the shown value alone", async () => {
-  reset(new Error(REFUSAL));
+  const remediation = "Wait for the Host to reach operational state.";
+  reset({ type: "failed", data: { code: 409, message: REFUSAL, remediation } });
   await actions.handleSetAutoAway(0);
   assert.deepEqual(host.state, []);
   assert.equal(host.toasts.length, 1);
   assert.equal(host.toasts[0].type, "error");
-  assert.match(host.toasts[0].message, /^Auto-away not changed: /);
-  assert.ok(host.toasts[0].message.includes(REFUSAL), host.toasts[0].message);
+  assert.equal(host.toasts[0].message, `Auto-away not changed: ${REFUSAL} — ${remediation}`);
 });
 
 test("an answered auto-away change shows what the Host stored, with no toast", async () => {
