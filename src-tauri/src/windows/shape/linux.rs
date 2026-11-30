@@ -148,6 +148,25 @@ fn controller(label: &str, shaped: &Shaped) -> Option<Rc<Controller>> {
     })
 }
 
+pub(super) fn can_resize(label: &str, shaped: &Shaped) -> bool {
+    use gtk::gdk::WindowState as S;
+
+    controller(label, shaped)
+        .and_then(|state| state.widget.upgrade())
+        .and_then(|widget| widget.window())
+        .is_some_and(|root| {
+            !root.state().intersects(
+                S::MAXIMIZED
+                    | S::FULLSCREEN
+                    | S::TILED
+                    | S::TOP_TILED
+                    | S::RIGHT_TILED
+                    | S::BOTTOM_TILED
+                    | S::LEFT_TILED,
+            )
+        })
+}
+
 pub(super) fn sample(
     label: &str,
     shaped: &Shaped,

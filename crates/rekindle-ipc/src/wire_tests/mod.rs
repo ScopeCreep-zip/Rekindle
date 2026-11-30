@@ -115,6 +115,33 @@ fn every_golden_event_crosses_the_bus() {
 }
 
 #[test]
+fn skin_reflow_presentation_crosses_the_bus() {
+    let mut skin = golden_events().remove("system.skinChanged").unwrap();
+    skin["system"]["skinChanged"]["skin"]["shells"] = json!([{
+        "window": "main",
+        "root": [{ "id": "Title", "role": { "kind": "viewTitle", "key": "friends" } }],
+        "reflow": {
+            "nodes": [{ "id": "Title", "section": "tabs", "show": "text", "label": "Friends" }]
+        },
+        "menus": { "menus": [] },
+        "minWidth": 320,
+        "minHeight": 500,
+        "images": []
+    }]);
+    let event: SubscriptionEvent = serde_json::from_value(skin.clone()).unwrap();
+    let cursor = Cursor { epoch: 11, seq: 42 };
+    let decoded = round_trip(
+        "skin with a compact layout",
+        BusPayload::Event(StreamFrame::Event(Box::new(Sequenced { cursor, event }))),
+        false,
+    );
+    let BusPayload::Event(StreamFrame::Event(event)) = decoded else {
+        panic!("expected a journaled skin change");
+    };
+    assert_eq!(serde_json::to_value(event.event).unwrap(), skin);
+}
+
+#[test]
 fn stream_control_frames_cross_the_bus() {
     let frame_name = |frame: &StreamFrame| match frame {
         StreamFrame::Event(_) => "event",

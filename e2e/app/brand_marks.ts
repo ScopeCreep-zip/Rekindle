@@ -12,6 +12,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { browser } from "@wdio/globals";
 import { press, sleep, WAIT_MS, waitUntil } from "../walk/helpers.ts";
+import { painted } from "./painted.ts";
 import { shot } from "./shots.ts";
 import { ACCESSIBLE_VARIANT, BUILTIN_DIR, members } from "./skin-pack.ts";
 
@@ -40,14 +41,24 @@ function images(n: PackNode): string[] {
   return sets.flatMap((s) => Object.values(s).map((p) => p.image));
 }
 
-/** The ids of every node of the built-in `file` that shows Xfire's mark, in any window or popup. */
-export function markNodes(file: string): string[] {
+function readPack(file: string) {
   const entry = `${file === ACCESSIBLE_VARIANT.file ? ACCESSIBLE_VARIANT.after : file}.rkskin`;
   const zip = members(readFileSync(path.join(BUILTIN_DIR, entry)), entry);
   const bytes = zip.get("manifest.json");
   if (!bytes) throw new Error(`${entry}: no manifest.json`);
   const manifest = JSON.parse(bytes.toString("utf8")) as PackManifest;
-  const all = Object.values(manifest.windows ?? {}).flatMap((w) =>
+  return { zip, windows: Object.values(manifest.windows ?? {}) };
+}
+
+export function packPopupNames(file: string): string[] {
+  const { windows } = readPack(file);
+  return [...new Set(windows.flatMap((w) => Object.keys(w.popups ?? {})))];
+}
+
+/** The ids of every node of the built-in `file` that shows Xfire's mark, in any window or popup. */
+export function markNodes(file: string): string[] {
+  const { zip, windows } = readPack(file);
+  const all = windows.flatMap((w) =>
     [w.tree, ...Object.values(w.popups ?? {}).map((p) => p.tree)].flatMap((t) =>
       flat(t?.root ?? [])
     )
@@ -136,7 +147,7 @@ async function launchers(): Promise<string[]> {
   return (await browser.execute(() =>
     Array.from(
       document.querySelectorAll<HTMLElement>(
-        ":is(.skin-tree, .skin-reflow) [data-skin-action^='launchPopup']"
+        ":is(.skin-tree, .skin-reflow) [data-skin-popup-target]"
       )
     )
       .filter((el) => el.checkVisibility())
@@ -212,6 +223,19 @@ export async function popupMarkFindings(
     await sleep(500);
     await shot(`${file}-${w.label}-popup-${name || id}`);
     if (!checked.has(name)) {
+      const section = "[data-skin-role=infoView] .infoview-section";
+      if (
+        await browser.execute(() => document.querySelector("[data-skin-role=infoView]") !== null)
+      ) {
+        await waitUntil(
+          async () => (await browser.$(section)).isExisting(),
+          WAIT_MS,
+          `${why}: no Infoview sections`
+        );
+        if ((await painted(browser, section)).changed === 0) {
+          found.push(`${w.label} popup ${name}: the Infoview section paints no pixels`);
+        }
+      }
       checked.add(name);
       for (const f of await marksUnbranded(marks)) found.push(`${w.label} popup ${name}: ${f}`);
     }

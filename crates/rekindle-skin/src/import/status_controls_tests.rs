@@ -2,7 +2,7 @@ use std::path::Path;
 
 use rekindle_types::dto::skin::{RegionState, SkinWindow};
 use rekindle_types::dto::skin_action::{EngineMenu, NodeTrigger, SkinAction, SkinEvent};
-use rekindle_types::dto::skin_tree::{NodeRole, PieceSlot, ShellNode, SkinTree};
+use rekindle_types::dto::skin_tree::{NodeRole, ShellNode, SkinTree};
 
 use crate::{builtin, manifest, package, serve, skin_tree, validate};
 
@@ -145,11 +145,8 @@ fn total_chaos_serves_the_status_arrow_press_and_both_original_states() {
     .unwrap()
     .0;
     for (name, piece) in [
-        ("statusarrow.gif", &art.normal[&PieceSlot::Middle]),
-        (
-            "statusarrow_down.gif",
-            &art.states[&RegionState::Down][&PieceSlot::Middle],
-        ),
+        ("statusarrow.gif", &art.normal),
+        ("statusarrow_down.gif", &art.states[&RegionState::Down]),
     ] {
         let (_, path) = piece
             .image

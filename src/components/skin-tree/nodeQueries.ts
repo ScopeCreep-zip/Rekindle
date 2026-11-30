@@ -72,6 +72,14 @@ export function pressAction(n: ShellNode): SkinAction | undefined {
   )?.run;
 }
 
+/** All popup targets, including presses that also perform another action. */
+export function popupTargets(n: ShellNode): string | undefined {
+  const names = (n.triggers ?? []).flatMap(({ on, run }) =>
+    isPointer(on) && run.kind === "launchPopup" ? [run.arg.popup] : []
+  );
+  return names.length ? names.join(" ") : undefined;
+}
+
 export function rightMenu(n: ShellNode): EngineMenu | undefined {
   const t = (n.triggers ?? []).find(
     (t) =>

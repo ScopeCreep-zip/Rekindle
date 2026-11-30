@@ -494,16 +494,6 @@ export type SkinLayoutRequest =
   | { type: "acknowledge"; key: SkinLayoutKey; viewport: SkinViewport };
 
 export type ReflowSection = "title" | "tabs" | "content" | "composer" | "actions" | "frame";
-type ReflowPieceSlot =
-  | "topLeft"
-  | "top"
-  | "topRight"
-  | "left"
-  | "middle"
-  | "right"
-  | "bottomLeft"
-  | "bottom"
-  | "bottomRight";
 type ReflowRegionState =
   | "normal"
   | "hover"
@@ -516,28 +506,26 @@ type ReflowRegionState =
   | "talking"
   | "muted";
 
-export interface ReflowPiece {
+interface ReflowPiece {
   image: string;
   width: number;
   height: number;
 }
 
-export type ReflowPieces = Partial<Record<ReflowPieceSlot, ReflowPiece>>;
-
 export interface ReflowArt {
-  normal: ReflowPieces;
-  states: Partial<Record<ReflowRegionState, ReflowPieces>>;
-  refused?: ReflowPieces;
+  normal: ReflowPiece;
+  states: Partial<Record<ReflowRegionState, ReflowPiece>>;
+  refused?: ReflowPiece;
 }
 
 export interface ReflowNode {
   id: string;
   section: ReflowSection;
+  show: "text" | "icon" | "mount" | "group" | "none";
   label?: string;
   art?: ReflowArt;
 }
 
 export interface SkinReflow {
   nodes: ReflowNode[];
-  strips: ReflowPiece[];
 }

@@ -1,6 +1,5 @@
 import {
   type Component,
-  createContext,
   createEffect,
   createMemo,
   createSignal,
@@ -24,7 +23,6 @@ import type { SkinSignalSet } from "../../ipc/commands/dto_skin_run";
 import type {
   EngineMenu,
   MenuItem,
-  ReflowNode,
   ShellNode,
   SkinAction,
   SkinShell,
@@ -44,6 +42,7 @@ import {
   keyPressRuns,
   type PointerEvent,
   parents,
+  popupTargets,
   pressAction,
   rightMenu,
   roleAttr,
@@ -76,10 +75,11 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
   const fx = () => tree.state.nodes[n().id];
   // Reflowed (ADR 0024): the Host's label and art for this node, drawn in flow.
   const served = () => tree.served()?.get(n().id);
-  // Drawn once (ADR 0024 reflow): a node that holds others is a backdrop the
-  // authored layout placed controls over, so only a node with none draws
-  // art; one with its own label shows the label, not the art's baked word.
-  const art = () => (!n().label && !n().children?.length ? artVars(served()?.art) : undefined);
+  const art = () => artVars(served()?.art);
+  const label = () => {
+    const show = served()?.show;
+    return !show || show === "text" || show === "icon" ? n().label : undefined;
+  };
   /** Refused (plan CR1): in its Disabled art for a refusal, so not
    *  pressable, and saying why. The pack's unfocused-window look draws the
    *  same art (`windowInactive`) on a node that stays pressable (lead
@@ -182,6 +182,9 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
     get "data-skin-action"() {
       return actionAttr(press());
     },
+    get "data-skin-popup-target"() {
+      return popupTargets(n());
+    },
     get "data-skin-on"() {
       return listens() || (inputRole() ? "input" : undefined);
     },
@@ -201,6 +204,9 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
         ? { "--field-inset-left": `${i.left}px`, "--field-inset-right": `${i.right}px` }
         : undefined;
       return inset || art() ? { ...inset, ...art() } : undefined;
+    },
+    get "data-reflow-show"() {
+      return served()?.show;
     },
     get "data-reflow-art"() {
       return art() ? "" : undefined;
@@ -268,14 +274,13 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
 
   const children = (): JSX.Element => (
     <>
-      <LabelsAbove.Provider value={n().label ? [...above, n().label!.text] : above}>
+      <LabelsAbove.Provider value={label() ? [...above, label()!.text] : above}>
         <Children node={n()} />
       </LabelsAbove.Provider>
-      <Show when={n().label && !(tree.served() && above.includes(n().label!.text))}>
-        <NodeLabelView label={n().label!} />
+      <Show when={label() && !(served() && above.includes(label()!.text)) ? label() : undefined}>
+        {(visible) => <NodeLabelView label={visible()} />}
       </Show>
-      {/* Reflowed, a node with neither art nor a label of its own shows the Host's flow label. */}
-      <Show when={!n().label && !art() ? served()?.label : undefined}>
+      <Show when={!label() && served()?.show === "text" ? served()?.label : undefined}>
         {(text) => <span class="skin-reflow-label">{text()}</span>}
       </Show>
     </>
@@ -440,9 +445,13 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
 
 const Children: Component<{ node: ShellNode }> = (props) => {
   const tree = useTree();
-  // Reflowed, a node drawn in its own place (a grip) is not drawn again here.
+  // Grips have their own place in compact layout. Decorative leaves are omitted.
   return (
-    <For each={(props.node.children ?? []).filter((c) => !tree.elsewhere(c.id))}>
+    <For
+      each={(props.node.children ?? []).filter(
+        (c) => !tree.elsewhere(c.id) && tree.served()?.get(c.id)?.show !== "none"
+      )}
+    >
       {(c) => <SkinNodeView node={c} />}
     </For>
   );
@@ -528,15 +537,12 @@ const SkinTreeWindow: Component<{
   const menus = (menu: EngineMenu): MenuItem[] =>
     props.shell.menus.menus.find((m) => m.menu === menu)?.items ?? [];
   const parent = createMemo(() => parents(props.shell.root));
-  // ADR 0024: below the pack's validated extent native serves `reflowed`;
-  // the same tree then stands in flow by the Host's sections.
   const flow = createMemo(() => {
     const reflow = props.shell.reflow;
     return skinLayoutMode() === "reflowed" && reflow
       ? flowOf(reflow, props.shell.root, parent())
       : undefined;
   });
-  // Each new root (this mount, a flip) gets the recorded focus and scroll back.
   createEffect(on(flow, () => queueMicrotask(() => restoreUi(place))));
   // The tree's signal state, as the real-app suite reads it, in both modes.
   const signalAttrs = (): Record<string, string> => ({
@@ -571,11 +577,6 @@ const SkinTreeWindow: Component<{
         elsewhere: (id) => flow()?.elsewhere.has(id) ?? false,
       }}
     >
-      {/* Whether this window's signal sets have started arriving: the
-       *  pack's state art is applied from them, so the real-app suite
-       *  waits for "live" before reading a button's state. The set itself,
-       *  as the Host served it (its true flags and what it cannot do), so
-       *  a node's state can be read against the signals that drove it. */}
       <Show
         when={flow()}
         fallback={
@@ -587,7 +588,6 @@ const SkinTreeWindow: Component<{
         {(f) => (
           <ReflowLayout
             flow={f()}
-            strips={props.shell.reflow?.strips ?? []}
             node={(node) => <SkinNodeView node={node} />}
             attrs={signalAttrs()}
           />

@@ -18,6 +18,7 @@
     font-family: var(--font-family-xfire);
     color: var(--color-xfire-text);
     background: var(--color-xfire-bg-dark);
+    border: 1px solid var(--color-xfire-border);
   }
 
   /* One section: its items wrap, so a narrow window never scrolls sideways. */
@@ -30,11 +31,25 @@
     padding: 0.25rem;
   }
 
-  /* The title band on the frame's own horizontal strip, repeated. */
   .skin-reflow-section[data-reflow-section="title"] {
-    min-block-size: var(--reflow-strip-h, auto);
-    background-image: var(--reflow-strip);
-    background-repeat: repeat-x;
+    background: var(--color-xfire-bg-secondary);
+  }
+
+  .skin-reflow-section[data-reflow-section="composer"] {
+    align-items: flex-end;
+  }
+
+  .skin-reflow [data-skin-role="slot:chatEdit"] {
+    flex: 1 1 10rem;
+    min-block-size: 3rem;
+  }
+
+  .skin-reflow [data-skin-role="slot:typingNotice"] {
+    flex-basis: 100%;
+  }
+
+  .skin-reflow .message-input-send-btn {
+    white-space: nowrap;
   }
 
   /* The window's content (its lists, the transcript) takes the room left,
@@ -53,8 +68,21 @@
 
   .skin-reflow [data-skin-node] {
     position: relative;
-    overflow-wrap: anywhere;
+    max-inline-size: 100%;
     scroll-margin: 0.25rem;
+  }
+
+  .skin-reflow .community-layout {
+    flex-direction: column;
+    overflow: visible;
+  }
+
+  .skin-reflow :is(.community-sidebar, .member-sidebar) {
+    inline-size: auto;
+  }
+
+  .skin-reflow .community-main {
+    min-block-size: 12rem;
   }
 
   /* A node's served art, at its intrinsic size, centred in its target. */
@@ -95,7 +123,7 @@
   /* Refused (the Host's reason is its description): the pack's refused art,
    * else its disabled art. */
   .skin-reflow [data-reflow-art][aria-disabled="true"] {
-    background-image: var(--reflow-art-refused, var(--reflow-art-disabled, var(--reflow-art)));
+    background-image: var(--reflow-art-refused, var(--reflow-art-disabled, none));
   }
 
   /* Every control is a target of at least 24 x 24 CSS px. */
@@ -134,7 +162,7 @@
     inset: 0;
   }
 
-  /* A label sits in flow with its node, not at the authored layout's cover box. */
+  /* Labels use the compact layout’s line box. */
   .skin-reflow .skin-node-label {
     position: static;
     inset: auto;
@@ -157,8 +185,8 @@
     flex: none;
   }
   .skin-reflow .skin-node-label.skin-node-glyph[data-cover] {
-    inline-size: var(--label-w);
-    block-size: var(--label-h);
+    inline-size: clamp(24px, var(--label-w), 48px);
+    block-size: clamp(24px, var(--label-h), 48px);
   }
 
   /* A view's content fills its place in the content section. */
@@ -178,15 +206,15 @@
     color: var(--color-xfire-text);
   }
 
+  .skin-reflow [data-reflow-show="text"]:is([role="button"], [role="menuitem"], [role="tab"]) {
+    border: 1px solid var(--color-xfire-border);
+    background: var(--color-xfire-bg-secondary);
+  }
+
   /* The pack's drag strip stays the window's grip, the width the title band leaves. */
   .skin-reflow [data-skin-role="drag"] {
     flex: 1 1 4rem;
     min-block-size: 24px;
-  }
-
-  /* Frame decoration holding no control is the authored silhouette's, not the flow's. */
-  .skin-reflow [data-skin-role="decor"]:not(:has([data-skin-on])) {
-    display: none;
   }
 
   /* The frame's resize edges, on the rectangular window. */

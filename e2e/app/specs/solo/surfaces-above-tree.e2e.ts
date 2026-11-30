@@ -75,6 +75,13 @@ describe("Host surfaces paint above a skin tree (layer contract)", function () {
       await (await byText(b, ".modal-container .form-btn-primary", "Create")).click();
       await resolveIntent(b, { passphrase: ada.passphrase, appearMs: 3000 });
       if (!(await seen(pack, ".toast-item"))) unseen.push(`${pack} toast`);
+      const inFlow = await b.execute(() => {
+        const toast = document.querySelector(".toast-container");
+        const frame = document.querySelector(".app-frame");
+        return !!toast && !!frame &&
+          toast.getBoundingClientRect().bottom <= frame.getBoundingClientRect().top + 0.5;
+      });
+      if (!inFlow) unseen.push(`${pack} toast overlaps the window content`);
       const row = await byText(b, ".settings-role-row", role, NET_WAIT_MS);
       await (await row.$('button[title="Delete Role"]')).click();
       if (!(await seen(pack, ".intent-dialog"))) unseen.push(`${pack} intent review`);

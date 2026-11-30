@@ -401,7 +401,7 @@ async fn set_frames(
             frames,
             skin: Some(Arc::clone(&skin)),
         });
-        {
+        let switched = {
             let mut selected = state.generation.lock();
             if !is_latest(&handle, &generation) {
                 let _ = reply.send(Err(CommandError::internal(
@@ -409,8 +409,13 @@ async fn set_frames(
                 )));
                 return;
             }
+            let switched = selected
+                .skin
+                .as_ref()
+                .is_some_and(|previous| previous.tokens_href != skin.tokens_href);
             *selected = Arc::clone(&generation);
-        }
+            switched
+        };
         let windows = state.windows.lock().clone();
         for (label, shaped) in &windows {
             let Some(window) = handle.get_webview_window(label) else {
@@ -420,6 +425,13 @@ async fn set_frames(
                 continue;
             }
             region(&window, shaped, None);
+            if switched {
+                if let Some((layout, _)) = generation.frames.get(&shaped.frame) {
+                    if let Some(size) = sizing::preferred(shaped.frame, Some(layout)) {
+                        sizing::apply_switch(&window, shaped, size);
+                    }
+                }
+            }
             super::skin_load::delivered(&window, &skin);
             shaped.validated.send_replace(Arc::clone(&generation));
             send(
