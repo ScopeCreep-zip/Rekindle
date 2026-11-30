@@ -11,13 +11,13 @@ workspace = true
 
 [dependencies]
 async-trait = "0.1"
-base64 = "0.22"
-ed25519-dalek = { version = "2", features = [ "rand_core" ] }
+base64 = "0.23"
+ed25519-dalek = { version = "3", features = [ "rand_core" ] }
 futures = { workspace = true }
 hex = "0.4"
-hkdf = "0.12"
+hkdf = "0.13"
 parking_lot = { workspace = true }
-rand = "0.8"
+rand = "0.10"
 rekindle-codec = { path = "../rekindle-codec" }
 rekindle-crypto = { path = "../rekindle-crypto" }
 rekindle-lifecycle = { path = "../rekindle-lifecycle" }
@@ -29,7 +29,7 @@ rekindle-types = { path = "../rekindle-types" }
 rekindle-utils = { path = "../rekindle-utils", features = [ "retry" ] }
 serde = { workspace = true }
 serde_json = { workspace = true }
-sha2 = "0.10"
+sha2 = "0.11"
 thiserror = { workspace = true }
 tokio = { workspace = true }
 tokio-util = "0.7"

@@ -17,7 +17,7 @@ zeroize = "1"
 # represents a real member — so slot reclamation and presence polling
 # cannot drift on what "occupied" means.
 async-trait = "0.1"
-base64 = "0.22"
+base64 = "0.23"
 blake3 = "1"
 futures = { workspace = true }
 hex = { workspace = true }
@@ -39,7 +39,7 @@ tracing = { workspace = true }
 
 [dev-dependencies]
 # The member record's writes driven through a real pool (plan VU1).
-mockall = "0.13"
+mockall = "0.15"
 rekindle-governance = { path = "../rekindle-governance", features = [ "fixture" ] }
 rekindle-record-pool = { path = "../rekindle-record-pool", features = [ "test-support" ] }
 rekindle-types = { path = "../rekindle-types", features = [ "fixture" ] }
