@@ -188,7 +188,7 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
       return popupTargets(n());
     },
     get "data-skin-on"() {
-      return listens() || (inputRole() ? "input" : undefined);
+      return listens() || (n().disabledReason !== undefined || inputRole() ? "input" : undefined);
     },
     get "data-state"() {
       return n().disabledReason === undefined ? fx()?.state : "disabled";
