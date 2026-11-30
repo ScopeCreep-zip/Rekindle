@@ -27,7 +27,12 @@ export async function communityListed(
   });
 }
 
-type Watched = Window & { __viewLog?: string[]; __viewObserver?: MutationObserver };
+type Watched = Window & {
+  __viewLog?: string[];
+  __viewObserver?: MutationObserver;
+  __viewInfo?: (...args: unknown[]) => void;
+  __viewStart?: number;
+};
 type Tagged = HTMLElement & { __viewWatch?: true };
 
 /**
@@ -42,6 +47,7 @@ async function armViewWatch(b: Browser): Promise<void> {
     const log: string[] = [];
     w.__viewLog = log;
     const start = performance.now();
+    w.__viewStart = start;
     const root = document.querySelector<Tagged>(":is(.skin-tree, .skin-reflow)");
     if (root) root.__viewWatch = true;
     const views = () =>
@@ -52,6 +58,17 @@ async function armViewWatch(b: Browser): Promise<void> {
       document.querySelector(".app-frame[data-skin-frame]")?.getAttribute("data-skin-layout") ??
       "none";
     log.push(`0ms ${layout()}, shown ${views() || "none"}`);
+    // The tree's kept place, as tree_memory logs it (each change and each
+    // new root's restore, with its key), in the same timeline.
+    if (!w.__viewInfo) {
+      w.__viewInfo = console.info.bind(console);
+      console.info = (...args: unknown[]) => {
+        const text = args.map(String).join(" ");
+        if (text.startsWith("[tree-memory]"))
+          w.__viewLog?.push(`${Math.round(performance.now() - (w.__viewStart ?? 0))}ms ${text}`);
+        w.__viewInfo?.(...args);
+      };
+    }
     const observer = new MutationObserver(() => {
       const now = `shown ${views() || "none"}`;
       if (!log[log.length - 1]?.endsWith(now))

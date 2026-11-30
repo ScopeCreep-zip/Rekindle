@@ -18,7 +18,7 @@ registerHooks({
     return next(specifier, context);
   },
 });
-const { keepPlace, keptPlace, restoredTreeState } = await import(module.href);
+const { initialFire, keepPlace, keptPlace, restoredTreeState } = await import(module.href);
 
 const view = (id, key) => ({ id, role: { kind: "view", key }, triggers: [] });
 // Alloy's TabbedControl (control group 1): Friends, Servers, Files, Communities.
@@ -123,4 +123,16 @@ test("every pack opens with its shown view on a valid page", () => {
       assert.equal(views[page].role.key, state.view, `${tree[0].id}: ${JSON.stringify(kept)}`);
     }
   }
+});
+
+test("a resumed root's first fire never moves its view, a fresh root's does", () => {
+  // Alloy's buddy list on a remount with no flip (Linux on 027ecfeaa -x11):
+  // a trigger on a signal already true at mount paged the restored tree back.
+  const fired = [
+    { node: "TabbedControl", run: { kind: "groupPage", arg: { group: 1, page: 0 } } },
+    { node: "Tab", run: { kind: "showView", arg: "friends" } },
+    { node: "Lamp", run: { kind: "setState", arg: "on" } },
+  ];
+  assert.deepEqual(initialFire(fired, true).map((f) => f.node), ["Lamp"]);
+  assert.deepEqual(initialFire(fired, false), fired);
 });

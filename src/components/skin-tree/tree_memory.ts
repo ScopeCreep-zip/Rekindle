@@ -9,7 +9,7 @@
 // each new root.
 
 import type { ShellNode, ViewKey } from "../../ipc/commands/dto_skin_tree";
-import { initialTreeState, type TreeState } from "./signalEffects";
+import { type Fired, initialTreeState, type TreeState } from "./signalEffects";
 
 /** Where a window's tree stood: its view and each control group's page. */
 export interface KeptPlace {
@@ -80,7 +80,42 @@ export function keptPlace(key: string): KeptPlace | undefined {
 }
 
 export function keepPlace(key: string, state: TreeState): void {
-  places.set(key, { view: state.view, pages: { ...state.pages } });
+  const next = { view: state.view, pages: { ...state.pages } };
+  const before = places.get(key);
+  places.set(key, next);
+  // A changed place is logged with its key, so a new root that does not
+  // start where the old one stood shows which key and place it read.
+  if (JSON.stringify(before) !== JSON.stringify(next)) {
+    console.info(`[tree-memory] kept ${key}: ${JSON.stringify(next)}`);
+  }
+}
+
+/**
+ * The state triggers a root runs on its first signal set: all of them on a
+ * fresh root; on a root that resumed a kept place, all but those that move
+ * its view or pages. A pack's trigger on a signal already true at mount
+ * (Alloy's buddy list: a view page on an app signal) paged a resumed root
+ * back to Friends right after its restore, with no layout flip (Linux on
+ * 027ecfeaa -x11); its node effects are still derived, and later signal
+ * changes run every trigger as before.
+ */
+export function initialFire(fired: Fired[], resumed: boolean): Fired[] {
+  return resumed
+    ? fired.filter((f) => f.run.kind !== "groupPage" && f.run.kind !== "showView")
+    : fired;
+}
+
+/** A new root's starting state from the place kept under `key`, logged with the key. */
+export function restorePlace(
+  key: string,
+  root: ShellNode[]
+): { state: TreeState; resumed: boolean } {
+  const kept = places.get(key);
+  const state = restoredTreeState(kept, root);
+  console.info(
+    `[tree-memory] restore ${key}: kept ${kept ? JSON.stringify(kept) : "nothing"}; starts ${JSON.stringify({ view: state.view, pages: state.pages })}`
+  );
+  return { state, resumed: kept !== undefined };
 }
 
 /** The window's focused skin node and each scroller's offset, by its nearest node. */

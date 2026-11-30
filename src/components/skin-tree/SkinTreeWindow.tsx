@@ -62,7 +62,7 @@ import {
 } from "./signalEffects";
 import { useSlotRegister } from "./slots";
 import { hostMenuName, LabelsAbove, TreeCtx, useTree } from "./tree_context";
-import { keepPlace, keptPlace, recordUi, restoredTreeState, restoreUi } from "./tree_memory";
+import { initialFire, keepPlace, recordUi, restorePlace, restoreUi } from "./tree_memory";
 import type { TreePieces } from "./tree_pieces";
 
 /** One node, as the served role draws it and its triggers drive it
@@ -466,9 +466,8 @@ const SkinTreeWindow: Component<{
   // ADR 0024 §2: the view, pages, focus and scroll survive a new root (a
   // layout flip, or a mount for a re-served shell): tree_memory.ts.
   const place = `${shownSkin()}:${props.shell.window}:${props.shell.popup?.name ?? ""}`;
-  const [state, setState] = createStore<TreeState>(
-    restoredTreeState(keptPlace(place), props.shell.root)
-  );
+  const start = restorePlace(place, props.shell.root);
+  const [state, setState] = createStore<TreeState>(start.state);
   createEffect(() => keepPlace(place, { nodes: {}, view: state.view, pages: { ...state.pages } }));
   onCleanup(recordUi(place));
   const [nameEdits, setNameEdits] = createSignal(0);
@@ -490,7 +489,9 @@ const SkinTreeWindow: Component<{
     const now = { set: skinSignals(), view: state.view };
     if (!now.set) return;
     untrack(() => {
-      for (const f of fired(root(), before, now)) treeOp(f.node, f.run, f.cause);
+      // A resumed root's first fire keeps its place (tree_memory initialFire).
+      const run = initialFire(fired(root(), before, now), start.resumed && !before);
+      for (const f of run) treeOp(f.node, f.run, f.cause);
       before = { set: now.set, view: state.view };
     });
   });
