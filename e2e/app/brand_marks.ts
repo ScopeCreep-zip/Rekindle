@@ -225,6 +225,20 @@ export async function popupMarkFindings(
       )) as string;
       await sleep(500);
       await shot(`${file}-${w.label}-popup-${name || id}`);
+      if (file === "stealthx" && name === "ChatMenuPopup") {
+        const send = await browser.$('[data-skin-node="SendButton"][role="button"]');
+        const reason = "Send messages from the conversation window.";
+        if (
+          !(await send.isDisplayed()) ||
+          (await send.getAttribute("aria-label")) !== "Send Text" ||
+          (await send.getAttribute("aria-disabled")) !== "true" ||
+          (await send.getAttribute("data-state")) !== "disabled" ||
+          (await send.getAttribute("aria-description")) !== reason ||
+          (await send.getAttribute("title")) !== reason
+        ) {
+          found.push(`${w.label} popup ${name}: Send Text does not explain why it is disabled`);
+        }
+      }
       if (!checked.has(name)) {
         const section = "[data-skin-role=infoView] .infoview-section";
         if (

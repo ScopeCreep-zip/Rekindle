@@ -24,7 +24,7 @@ use rekindle_types::dto::skin_action::{
 };
 use rekindle_types::dto::skin_library::{SkinPaletteColour, SkinTileMask, SkinWindowFrame};
 use rekindle_types::dto::skin_tree::{
-    NodeGlyph, NodeRole, ShellNode, SkinNode, SkinShell, ViewKey,
+    DisabledBy, NodeGlyph, NodeLabel, NodeRole, ShellNode, SkinNode, SkinShell, SlotKey, ViewKey,
 };
 
 use crate::generate::tui_colours;
@@ -273,7 +273,9 @@ fn shells(
                     let popup = layout.popups.get(name).ok_or_else(|| unreadable("popup"))?;
                     let frame = crate::skin_tree::popup::frame(popup, layout.min_height);
                     let min = shape::min_window(&frame).ok_or_else(|| unreadable("minimum"))?;
-                    popup.shell(t.window, name, min, own(&t.css))
+                    let mut shell = popup.shell(t.window, name, min, own(&t.css));
+                    disable_popup_send(&mut shell.root);
+                    shell
                 }
             };
             notifications_inbox(&mut shell.root);
@@ -282,6 +284,27 @@ fn shells(
             Ok(shell)
         })
         .collect()
+}
+
+/// Popup windows have no composer to fill a Send slot. Keep the control's
+/// art and caption and give the shell the reason to display on it.
+fn disable_popup_send(nodes: &mut [ShellNode]) {
+    for node in nodes {
+        if node.role == NodeRole::Slot(SlotKey::ChatSend) {
+            node.role = NodeRole::Button;
+            node.disabled_by.get_or_insert(DisabledBy::Shell);
+            node.disabled_reason = Some("Send messages from the conversation window.".into());
+            if node.label.is_none() && node.children.iter().all(|child| child.label.is_none()) {
+                node.label = Some(NodeLabel {
+                    text: "Send message".into(),
+                    cover: None,
+                    glyph: None,
+                    style: None,
+                });
+            }
+        }
+        disable_popup_send(&mut node.children);
+    }
 }
 
 /// The webview handles view switches inside its tree. A notifications

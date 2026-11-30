@@ -428,9 +428,7 @@ fn xslimfire_serves_both_authored_menu_text_layers() {
 }
 
 #[test]
-fn stealthx_serves_the_send_caption_on_its_chat_menu_popup() {
-    use rekindle_types::dto::skin_tree::SlotKey;
-
+fn stealthx_serves_its_popup_send_button_disabled_with_its_caption() {
     let (_, pack) = builtin::find("builtin:stealthx").unwrap();
     let canonical = validate::run(pack.bytes).unwrap();
     let sheet = serve::stylesheet(&canonical.bytes, &canonical.address()).unwrap();
@@ -449,7 +447,12 @@ fn stealthx_serves_the_send_caption_on_its_chat_menu_popup() {
         let mut by_id = BTreeMap::new();
         index(&popup.root, &mut by_id);
         let button = by_id["SendButton"];
-        assert_eq!(button.role, NodeRole::Slot(SlotKey::ChatSend));
+        assert_eq!(button.role, NodeRole::Button);
+        assert_eq!(
+            button.disabled_reason.as_deref(),
+            Some("Send messages from the conversation window.")
+        );
+        assert!(button.disabled_by.is_some());
         let text = button
             .children
             .iter()

@@ -55,6 +55,22 @@ export function hostMenuName(node: ShellNode, press: SkinAction | undefined): st
     : undefined;
 }
 
+/** Name a control from its visible caption before falling back to its action. */
+export function buttonName(
+  node: ShellNode,
+  press: SkinAction | undefined,
+  tree: Tree
+): string | undefined {
+  return (
+    hostMenuName(node, press) ??
+    node.label?.text ??
+    tree.served()?.get(node.id)?.label ??
+    (node.disabledReason !== undefined
+      ? node.children?.find((child) => child.label)?.label?.text
+      : press && tree.label(press))
+  );
+}
+
 /**
  * The words the nodes above already show. Reflowed (ADR 0024), a part
  * repeating an ancestor's words (xSLIMFIRE's `*MenuTextT`) draws no second

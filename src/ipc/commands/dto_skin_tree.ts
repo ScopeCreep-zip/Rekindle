@@ -326,6 +326,8 @@ export interface ShellNode {
   /** Who draws an interactive node's disabled look (plan E7.7 CR1): "pack", its art has a
    *  disabled state image; "shell", none, so the shell dims it. Absent on other nodes. */
   disabledBy?: "pack" | "served" | "shell";
+  /** The Host's reason for a control disabled for the life of this shell. */
+  disabledReason?: string;
 }
 
 /**

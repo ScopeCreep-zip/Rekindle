@@ -60,7 +60,7 @@ import {
   type TreeState,
 } from "./signalEffects";
 import { useSlotRegister } from "./slots";
-import { hostMenuName, LabelsAbove, TreeCtx, useTree } from "./tree_context";
+import { buttonName, hostMenuName, LabelsAbove, TreeCtx, useTree } from "./tree_context";
 import { initialFire, keepPlace, placeKey, recordUi, restorePlace, restoreUi } from "./tree_memory";
 import type { TreePieces } from "./tree_pieces";
 
@@ -80,15 +80,17 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
     const show = served()?.show;
     return !show || show === "text" || show === "icon" ? n().label : undefined;
   };
-  /** Refused (plan CR1): in its Disabled art for a refusal, so not
-   *  pressable, and saying why. The pack's unfocused-window look draws the
-   *  same art (`windowInactive`) on a node that stays pressable (lead
-   *  ruling): an inactive window's caption buttons still work. */
-  const disabled = (): boolean => fx()?.state === "disabled" && fx()?.cause !== "windowInactive";
+  // An unfocused window can show Disabled art while controls remain usable.
+  const disabled = (): boolean =>
+    n().disabledReason !== undefined ||
+    (fx()?.state === "disabled" && fx()?.cause !== "windowInactive");
   /** The Host's words for why this node is refused (plan CR1). */
   const disabledReason = (): string | undefined => {
     const cause = fx()?.cause;
-    return cause && cause !== "windowInactive" ? skinSignals()?.disabledReasons[cause] : undefined;
+    return (
+      n().disabledReason ??
+      (cause && cause !== "windowInactive" ? skinSignals()?.disabledReasons[cause] : undefined)
+    );
   };
   const slotKey = (): SlotKey | undefined => {
     const r = role();
@@ -163,7 +165,7 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
   // button, a target and a focus stop the size of the frame.
   const drags = (): boolean => (n().triggers ?? []).some((t) => t.run.kind === "dragWindow");
   const pressable = (): boolean =>
-    press() !== undefined &&
+    (press() !== undefined || (role().kind === "button" && n().disabledReason !== undefined)) &&
     !role().kind.startsWith("menu") &&
     role().kind !== "drag" &&
     !drags() &&
@@ -189,12 +191,14 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
       return listens() || (inputRole() ? "input" : undefined);
     },
     get "data-state"() {
-      return fx()?.state;
+      return n().disabledReason === undefined ? fx()?.state : "disabled";
     },
     // Why the node shows its Disabled art: a refusal's cause, or
     // `windowInactive` (the pack's unfocused-window look).
     get "data-state-cause"() {
-      return fx()?.state === "disabled" ? fx()?.cause : undefined;
+      return n().disabledReason === undefined && fx()?.state === "disabled"
+        ? fx()?.cause
+        : undefined;
     },
     // A text field's served inset (plan SK5): its text keeps clear of the
     // pack's controls laid over it.
@@ -214,16 +218,12 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
     get "aria-disabled"() {
       return disabled() ? "true" : undefined;
     },
-    // Why it is disabled, in the Host's words (plan CR1): the reason the
-    // window's served `disabledReasons` gives for the trigger's cause; the
-    // shell dims only a node with no disabled art of its own (`shell`).
     get "aria-description"() {
       return disabled() ? disabledReason() : undefined;
     },
     get "data-disabled-by"() {
       return disabled() ? n().disabledBy : undefined;
     },
-    // The same words as the pointer's tooltip.
     get title() {
       return disabled() ? disabledReason() : undefined;
     },
@@ -249,8 +249,7 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
     // label names it, else its action; the label is also its tooltip, so words
     // the box cuts short read in full on hover (focus: skin-tree.css).
     "aria-label": {
-      get: () =>
-        hostMenuName(n(), press()) ?? n().label?.text ?? served()?.label ?? tree.label(press()!),
+      get: () => buttonName(n(), press(), tree),
       enumerable: true,
     },
     // A refused button's tooltip is the Host's reason (plan CR1), as its
