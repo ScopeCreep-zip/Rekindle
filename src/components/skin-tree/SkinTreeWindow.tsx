@@ -271,7 +271,7 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
       <LabelsAbove.Provider value={n().label ? [...above, n().label!.text] : above}>
         <Children node={n()} />
       </LabelsAbove.Provider>
-      <Show when={n().label && !(tree.served() && above.includes(n().label!.text))}>
+      <Show when={n().label && !above.includes(n().label!.text)}>
         <NodeLabelView label={n().label!} />
       </Show>
       {/* Reflowed, a node with neither art nor a label of its own shows the Host's flow label. */}

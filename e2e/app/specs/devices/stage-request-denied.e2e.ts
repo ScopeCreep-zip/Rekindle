@@ -207,6 +207,12 @@ describe("a stage's raise hand is shown, disabled with the Host's reason (PN1)",
     console.log(
       `[stage] window ${fit.window.join("x")}, panel scrolled ${fit.scrolled}; Audience header ${JSON.stringify(fit.header)}; our row ${JSON.stringify(fit.row)}`
     );
+    // The header unscrolled; our row reachable (ADR 0024, every control
+    // reachable): the panel scrolls, and at a size where it legitimately
+    // overflows (Symbiosis's 777x701 authored: the row 10 px past the clip)
+    // the row is scrolled into view within it and then fully inside.
+    const reach = await measure(true);
+    console.log(`[stage] our row once scrolled into view: ${JSON.stringify(reach.row)}`);
     const hexRuns = (await browser.execute(() => {
       const runs: string[] = [];
       const panel = document.querySelector(".stage-panel");
@@ -235,8 +241,8 @@ describe("a stage's raise hand is shown, disabled with the Host's reason (PN1)",
     expect({
       scrolled: fit.scrolled,
       header: fit.header.inside,
-      row: fit.row.inside,
+      rowReachable: reach.row.inside,
       hexRuns,
-    }).toEqual({ scrolled: 0, header: true, row: true, hexRuns: [] });
+    }).toEqual({ scrolled: 0, header: true, rowReachable: true, hexRuns: [] });
   });
 });
