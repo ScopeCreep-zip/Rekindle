@@ -49,7 +49,11 @@ export const base = {
   maxInstances: 1,
   services: [[RekindleAppLauncher, {}]],
   framework: "mocha",
-  mochaOpts: { ui: "bdd", timeout: 300_000 },
+  mochaOpts: {
+    ui: "bdd",
+    timeout: 300_000,
+    require: [path.join(import.meta.dirname, "machine_hooks.ts")],
+  },
   reporters: ["spec"],
   // `warn`: `info` logs every command's body (typed passphrases included);
   // request headers are never logged at any level.
