@@ -291,16 +291,20 @@ export async function communitiesTab(b: Browser): Promise<void> {
 
 export async function createCommunity(b: Browser, user: User, name: string): Promise<void> {
   await whenConnected(b);
-  await communitiesTab(b);
-  if (await underTree(b)) {
-    // A skin's tree has no BottomActionBar: the pack's first menu (the Host's registry).
-    await menu(b, "Rekindle", "Create Community…");
-  } else {
-    // The Create Community button shows only on the Communities tab (BottomActionBar.tsx).
-    await (await shown(b, '[aria-label="Create Community"]')).click();
-  }
-  await typeInto(await shown(b, 'input[placeholder="Community name..."]'), name);
-  await communityListed(b, name.slice(0, 24), () => submitModal(b, user, 'input[placeholder="Community name..."]'));
+  // Watched from before the Communities view is shown (community_rows): the
+  // switch to it, each kept and restored place, and the create.
+  await communityListed(b, name.slice(0, 24), async () => {
+    await communitiesTab(b);
+    if (await underTree(b)) {
+      // A skin's tree has no BottomActionBar: the pack's first menu (the Host's registry).
+      await menu(b, "Rekindle", "Create Community…");
+    } else {
+      // The Create Community button shows only on the Communities tab (BottomActionBar.tsx).
+      await (await shown(b, '[aria-label="Create Community"]')).click();
+    }
+    await typeInto(await shown(b, 'input[placeholder="Community name..."]'), name);
+    await submitModal(b, user, 'input[placeholder="Community name..."]');
+  });
 }
 
 /** Open community `name`'s window from the buddy list (double-click) and switch to it. */

@@ -155,3 +155,19 @@ test("a view switched by a skin action is kept and restored on a remount", () =>
   assert.equal(again.view, "servers");
   assert.equal(again.pages[1], 1);
 });
+
+test("Alloy's served Communities tab shows Communities through the store, kept and restored", () => {
+  // TabDownloadButton.Communities as rekindle-skin serves it (Main): on
+  // LeftDown, ShowView(Communities) then GroupPage { group: 1, page: 3 };
+  // the Communities view showsWith Communities under group 1's TabbedControl.
+  const served = [
+    { kind: "showView", arg: "communities" },
+    { kind: "groupPage", arg: { group: 1, page: 3 } },
+  ];
+  const state = initialTreeState();
+  for (const run of served) assert.ok(applyTreeOp(state, "TabDownloadButton.Communities", run, alloy));
+  assert.deepEqual({ view: state.view, pages: state.pages }, { view: "communities", pages: { 1: 3 } });
+  keepPlace("builtin:alloy:main:", state);
+  const remounted = restoredTreeState(keptPlace("builtin:alloy:main:"), alloy);
+  assert.deepEqual({ view: remounted.view, pages: remounted.pages }, { view: "communities", pages: { 1: 3 } });
+});
