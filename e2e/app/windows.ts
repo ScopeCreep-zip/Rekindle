@@ -510,16 +510,25 @@ export async function sizeWindow(b: Browser, size: Size): Promise<void> {
   const dy = size.height - inner.height;
   if (dx !== 0 || dy !== 0)
     await b.setWindowRect(OFF_SCREEN.x, OFF_SCREEN.y, size.width + dx, size.height + dy);
+  // Under a fractional device-pixel ratio not every CSS size is a whole
+  // number of device pixels (658 at 1.25 is 822.5), so the viewport settles
+  // on the nearest one it can hold, within a CSS pixel of the size asked;
+  // at a whole ratio the size is exact (Linux on 400e3417f: Alloy's served
+  // community minimum 658 settled at 659).
+  const dpr = (await b.execute(() => window.devicePixelRatio)) as number;
+  const slack = Number.isInteger(dpr) ? 0 : 1;
   await waitUntil(
     async () => {
       inner = await innerSize(b);
-      return inner.width === size.width && inner.height === size.height;
+      return Math.abs(inner.width - size.width) <= slack && Math.abs(inner.height - size.height) <= slack;
     },
     WAIT_MS,
-    `window viewport stayed ${JSON.stringify(inner)}, wanted ${JSON.stringify(size)}${waylandHint(b)}`
+    `window viewport stayed ${JSON.stringify(inner)}, wanted ${JSON.stringify(size)} (device-pixel ratio ${dpr})${waylandHint(b)}`
   );
   // Every resize that landed, so a run's log shows its sweeps really resized.
-  console.log(`[resize] viewport ${inner.width}x${inner.height} (asked ${size.width}x${size.height})`);
+  console.log(
+    `[resize] viewport ${inner.width}x${inner.height} (asked ${size.width}x${size.height}, device-pixel ratio ${dpr})`
+  );
   // Let layout and any ResizeObserver work land (E7.12 waited 300 ms after
   // its window's IPC settled; a window behind others renders no frames, so
   // a frame callback cannot be the signal).
