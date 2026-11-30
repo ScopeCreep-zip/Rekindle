@@ -4,10 +4,9 @@
 
 import type { Browser } from "webdriverio";
 import {
-  NET_WAIT_MS,
-  WAIT_MS,
   byText,
   gone,
+  NET_WAIT_MS,
   present,
   press,
   recordTreeMemory,
@@ -16,6 +15,8 @@ import {
   skinPipeline,
   switchTo,
   typeInto,
+  WAIT_MS,
+  waitForHandle,
   waitUntil,
   xpathString,
 } from "./helpers.ts";
@@ -62,6 +63,37 @@ export async function underTree(b: Browser): Promise<boolean> {
   return present(b, ":is(.skin-tree, .skin-reflow)");
 }
 
+/**
+ * Go to the buddy list's pack popup (StealthX's MENU side tab opens its
+ * MainMenuPopup rail, which holds its menu titles and view controls): the
+ * one already open, else opened by pressing the pack's launcher as a user
+ * does (it toggles its popup, shell popup.rs `close_if_open`, so an open one
+ * is never pressed shut). Leaves `b` in the popup; false when the buddy list
+ * shows no launcher.
+ */
+export async function openPackPopup(b: Browser): Promise<boolean> {
+  await switchTo(b, BUDDY);
+  const before = await b.getWindowHandles();
+  const open = before.find((h) => h.startsWith(`popup-${BUDDY}-`));
+  if (open) {
+    await b.switchToWindow(open);
+    return true;
+  }
+  let launcher: WebdriverIO.Element | undefined;
+  for (const el of await b.$$('[data-skin-action^="launchPopup"]')) {
+    if (await el.isDisplayed()) {
+      launcher = el;
+      break;
+    }
+  }
+  if (!launcher) return false;
+  await press(b, launcher);
+  await b.switchToWindow(
+    await waitForHandle(b, (h) => h.startsWith("popup-") && !before.includes(h), WAIT_MS)
+  );
+  return true;
+}
+
 /** The engine menu a buddy-list menu title opens (design §2.2 `MenuRegistry`). */
 const ENGINE_MENU: Record<string, string> = { Rekindle: "file", Tools: "tool", Help: "help" };
 
@@ -69,19 +101,26 @@ const ENGINE_MENU: Record<string, string> = { Rekindle: "file", Tools: "tool", H
  * Open a buddy-list menu and choose one of its items: the pack's own menu
  * title (`data-skin-action="menu:<engine menu>"`, its items the Host's
  * registry) under a skin's tree, else the app's menu bar (Kobalte Menubar).
+ * A pack whose buddy list serves no such title keeps its menus in its
+ * popup (StealthX's MENU rail): the popup is opened as a user opens it
+ * (`openPackPopup`), the title pressed there, and `b` is back in the buddy
+ * list after the choice.
  */
 export async function menu(b: Browser, trigger: string, item: string): Promise<void> {
   let pressed: string;
+  let inPopup = false;
   if (await underTree(b)) {
     const engine = ENGINE_MENU[trigger];
     if (!engine) throw new Error(`no engine menu for the "${trigger}" menu`);
     const sel = `[data-skin-action="menu:${engine}"]`;
+    if (!(await present(b, sel))) inPopup = await openPackPopup(b);
     const title = await shown(b, sel).catch(async (e: unknown) => {
       // What the pack serves for that menu and why none is displayed.
       const seen = (await b.execute((s: string) => {
         const layout =
-          document.querySelector(".app-frame[data-skin-frame]")?.getAttribute("data-skin-layout") ??
-          "none";
+          document
+            .querySelector(".app-frame[data-skin-frame], .app-frame[data-skin-popup]")
+            ?.getAttribute("data-skin-layout") ?? "none";
         const nodes = Array.from(document.querySelectorAll<HTMLElement>(s)).map((n) => {
           const r = n.getBoundingClientRect();
           const cs = getComputedStyle(n);
@@ -90,7 +129,9 @@ export async function menu(b: Browser, trigger: string, item: string): Promise<v
         });
         return `layout ${layout}; ${nodes.length ? nodes.join("; ") : "no node serves it"}`;
       }, sel)) as string;
-      throw new Error(`${e instanceof Error ? e.message : String(e)}; ${seen}`);
+      throw new Error(
+        `${e instanceof Error ? e.message : String(e)}; ${inPopup ? "in the pack popup; " : ""}${seen}`
+      );
     });
     pressed = `${await title.getAttribute("data-skin-node")} (${await title.getAttribute("class")}, ${await title.getAttribute("aria-label")})`;
     await press(b, title);
@@ -113,6 +154,9 @@ export async function menu(b: Browser, trigger: string, item: string): Promise<v
     );
   });
   await press(b, choice);
+  // Back to the buddy list, the menu's window, unless the choice closed it
+  // (Quit, Log Off).
+  if (inPopup && (await b.getWindowHandles()).includes(BUDDY)) await switchTo(b, BUDDY);
 }
 
 export async function closeModal(b: Browser): Promise<void> {

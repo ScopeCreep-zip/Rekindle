@@ -4,8 +4,8 @@
 // which re-exports them.
 
 import type { Browser } from "webdriverio";
-import { NET_WAIT_MS, byText, gone, press, resolveIntent, shown, skinPipeline, sleep, switchTo, waitForHandle, waitUntil, xpathString } from "../walk/helpers.ts";
-import { BUDDY, SETTINGS, pickNextFile } from "../walk/nav.ts";
+import { NET_WAIT_MS, byText, gone, press, resolveIntent, shown, skinPipeline, sleep, switchTo, waitUntil, xpathString } from "../walk/helpers.ts";
+import { BUDDY, SETTINGS, openPackPopup, pickNextFile } from "../walk/nav.ts";
 import type { User } from "./user.ts";
 
 /**
@@ -267,19 +267,9 @@ export async function pressSkinControl(b: Browser, view: string): Promise<void> 
       await sleep(600);
     }
   } else {
-    const launcher = await visibleSkinNode(b, '[data-skin-action^="launchPopup"]');
-    if (!launcher) throw new Error(`no control for ${view} in the main window, a knob or a popup`);
-    // The launcher toggles its popup (Xfire's MENU, shell popup.rs
-    // close_if_open), and a choice in the rail leaves it open: use the
-    // popup already open, else open it.
-    const before = await b.getWindowHandles();
-    const open = before.find((h) => h.startsWith(`popup-${BUDDY}-`));
-    if (open) {
-      await b.switchToWindow(open);
-    } else {
-      await press(b, await b.$(`[data-skin-node="${launcher}"]`));
-      await b.switchToWindow(await waitForHandle(b, (h) => h.startsWith("popup-") && !before.includes(h), 10_000));
-    }
+    // A choice in the rail leaves the popup open: openPackPopup uses the
+    // open one, else presses the launcher.
+    if (!(await openPackPopup(b))) throw new Error(`no control for ${view} in the main window, a knob or a popup`);
     // The rail's control, by the node that listens for its press (as in the
     // main window: a control may carry its press on a child Part).
     const item = await shown(b, `[data-skin-role="tab:${view}"], [data-skin-role="knob:${view}"]`);
