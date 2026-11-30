@@ -52,6 +52,12 @@
     white-space: nowrap;
   }
 
+  .skin-reflow .chat-peer-status {
+    flex-wrap: wrap;
+    block-size: auto;
+    min-block-size: var(--chrome-height);
+  }
+
   /* The window's content (its lists, the transcript) takes the room left,
    * and keeps a usable height when the window is short. */
   .skin-reflow-section[data-reflow-section="content"] {

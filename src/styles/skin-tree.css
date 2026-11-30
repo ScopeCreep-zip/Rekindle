@@ -327,7 +327,7 @@
     height: auto;
     min-height: 0;
   }
-  [data-skin-role="slot:chatArea"] :is(.group-chat-header, .chat-peer-status) {
+  .skin-tree [data-skin-role="slot:chatArea"] :is(.group-chat-header, .chat-peer-status) {
     flex-wrap: nowrap;
     overflow-x: auto;
   }

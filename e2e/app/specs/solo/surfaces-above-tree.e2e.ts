@@ -5,8 +5,8 @@
 // proves the other surfaces a skinned window raises are seen, by the owner's
 // rule (hiding the part changes its pixels, painted.ts), in Symbiosis and in
 // Alloy. In a community window, a role made (a Routine intent, which runs
-// without review and leaves a toast) then deleted (Consequential: the
-// intent dialog's review, every window's own) raises all three, the
+// without review) is edited to show a toast, then deleted (Consequential:
+// the intent dialog's review, every window's own). The
 // deletion's op showing the publication banner (in the pack's chat area
 // slot) while it waits for the network.
 
@@ -66,14 +66,18 @@ describe("Host surfaces paint above a skin tree (layer contract)", function () {
       await gone(b, ".governance-publication", NET_WAIT_MS);
       await gone(b, ".toast-item", NET_WAIT_MS);
 
-      // A role made (Routine: no review; it leaves a toast), then deleted
-      // (Consequential: the review), its op publishing in the chat area.
+      // Editing a role shows a toast. Deleting it shows the review and
+      // publishes the operation in the chat area.
       const role = `${pack} role`;
+      const renamed = `${role} updated`;
       await communitySettings(b, "Roles");
       await (await byText(b, ".modal-container .form-btn-secondary", "Create Role")).click();
       await typeInto(await shown(b, 'input[placeholder="Role name..."]'), role);
       await (await byText(b, ".modal-container .form-btn-primary", "Create")).click();
-      await resolveIntent(b, { passphrase: ada.passphrase, appearMs: 3000 });
+      const created = await byText(b, ".settings-role-summary", role, NET_WAIT_MS);
+      await created.click();
+      await typeInto(await shown(b, '.settings-section-accented input[type="text"]'), renamed);
+      await (await byText(b, ".settings-section-accented .form-btn-primary", "Save")).click();
       if (!(await seen(pack, ".toast-item"))) unseen.push(`${pack} toast`);
       const inFlow = await b.execute(() => {
         const toast = document.querySelector(".toast-container");
@@ -82,7 +86,7 @@ describe("Host surfaces paint above a skin tree (layer contract)", function () {
           toast.getBoundingClientRect().bottom <= frame.getBoundingClientRect().top + 0.5;
       });
       if (!inFlow) unseen.push(`${pack} toast overlaps the window content`);
-      const row = await byText(b, ".settings-role-row", role, NET_WAIT_MS);
+      const row = await byText(b, ".settings-role-row", renamed, NET_WAIT_MS);
       await (await row.$('button[title="Delete Role"]')).click();
       if (!(await seen(pack, ".intent-dialog"))) unseen.push(`${pack} intent review`);
       await shot(`review-${pack.toLowerCase()}`);

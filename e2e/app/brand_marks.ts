@@ -206,43 +206,59 @@ export async function popupMarkFindings(
     // A press that closed a popup already open opens it again.
     const popup = (await toggle(w.handle, id, why)) ?? (await toggle(w.handle, id, why));
     if (!popup) throw new Error(`${why}: the launcher closed its popup twice`);
-    await browser.switchToWindow(popup);
-    await waitUntil(
-      async () =>
-        (await browser.execute(
-          () =>
-            !!document.querySelector(".app-frame[data-skin-popup] :is(.skin-tree, .skin-reflow)")
-        )) as boolean,
-      WAIT_MS,
-      `${why}: the popup laid no skin tree`
-    );
-    const name = (await browser.execute(
-      () =>
-        document.querySelector(".app-frame[data-skin-popup]")?.getAttribute("data-skin-popup") ?? ""
-    )) as string;
-    await sleep(500);
-    await shot(`${file}-${w.label}-popup-${name || id}`);
-    if (!checked.has(name)) {
-      const section = "[data-skin-role=infoView] .infoview-section";
-      if (
-        await browser.execute(() => document.querySelector("[data-skin-role=infoView]") !== null)
-      ) {
-        await waitUntil(
-          async () => (await browser.$(section)).isExisting(),
-          WAIT_MS,
-          `${why}: no Infoview sections`
-        );
-        if ((await painted(browser, section)).changed === 0) {
-          found.push(`${w.label} popup ${name}: the Infoview section paints no pixels`);
+    let name = "";
+    try {
+      await browser.switchToWindow(popup);
+      await waitUntil(
+        async () =>
+          (await browser.execute(
+            () =>
+              !!document.querySelector(".app-frame[data-skin-popup] :is(.skin-tree, .skin-reflow)")
+          )) as boolean,
+        WAIT_MS,
+        `${why}: the popup laid no skin tree`
+      );
+      name = (await browser.execute(
+        () =>
+          document.querySelector(".app-frame[data-skin-popup]")?.getAttribute("data-skin-popup") ??
+          ""
+      )) as string;
+      await sleep(500);
+      await shot(`${file}-${w.label}-popup-${name || id}`);
+      if (!checked.has(name)) {
+        const section = "[data-skin-role=infoView] .infoview-section";
+        if (
+          await browser.execute(() => document.querySelector("[data-skin-role=infoView]") !== null)
+        ) {
+          await waitUntil(
+            async () =>
+              browser.execute((selector) => document.querySelector(selector) !== null, section),
+            WAIT_MS,
+            `${why}: no Infoview sections`
+          );
+          if ((await painted(browser, section)).changed === 0) {
+            found.push(`${w.label} popup ${name}: the Infoview section paints no pixels`);
+          }
         }
+        checked.add(name);
+        for (const f of await marksUnbranded(marks)) found.push(`${w.label} popup ${name}: ${f}`);
       }
-      checked.add(name);
-      for (const f of await marksUnbranded(marks)) found.push(`${w.label} popup ${name}: ${f}`);
+    } finally {
+      await browser.switchToWindow(w.handle);
+      const closer = await browser.execute(
+        (target) =>
+          Array.from(document.querySelectorAll<HTMLElement>("[data-skin-popup-target]")).find(
+            (el) => el.checkVisibility() && el.dataset.skinPopupTarget?.split(" ").includes(target)
+          )?.dataset.skinNode,
+        name
+      );
+      if (closer) {
+        await toggle(w.handle, closer, `${why} closing`);
+      } else {
+        await browser.switchToWindow(popup);
+        await browser.closeWindow();
+      }
     }
-    // Closed by its launcher, or by the one now shown in its place.
-    await browser.switchToWindow(w.handle);
-    const closer = (await launchers()).includes(id) ? id : (await launchers())[0];
-    if (closer) await toggle(w.handle, closer, `${why} closing`);
   }
   await browser.switchToWindow(w.handle);
   return found;
