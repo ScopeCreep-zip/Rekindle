@@ -505,26 +505,42 @@ export async function sizeWindow(b: Browser, size: Size): Promise<void> {
       );
     }
   }
+  // The correction for the window's chrome comes from a settled viewport:
+  // the driver returns once the native size is set, but the page's
+  // innerWidth/innerHeight can trail by a layout, and a stale read added a
+  // pixel the window then kept (a correction from 657 asks for 659).
   let inner = await innerSize(b);
+  for (let i = 0; i < 20; i++) {
+    await sleep(50);
+    const again = await innerSize(b);
+    if (again.width === inner.width && again.height === inner.height) break;
+    inner = again;
+  }
   const dx = size.width - inner.width;
   const dy = size.height - inner.height;
   if (dx !== 0 || dy !== 0)
     await b.setWindowRect(OFF_SCREEN.x, OFF_SCREEN.y, size.width + dx, size.height + dy);
-  // Under a fractional device-pixel ratio not every CSS size is a whole
-  // number of device pixels (658 at 1.25 is 822.5), so the viewport settles
-  // on the nearest one it can hold, within a CSS pixel of the size asked;
-  // at a whole ratio the size is exact (Linux on 400e3417f: Alloy's served
-  // community minimum 658 settled at 659).
   const dpr = (await b.execute(() => window.devicePixelRatio)) as number;
-  const slack = Number.isInteger(dpr) ? 0 : 1;
   await waitUntil(
     async () => {
       inner = await innerSize(b);
-      return Math.abs(inner.width - size.width) <= slack && Math.abs(inner.height - size.height) <= slack;
+      return inner.width === size.width && inner.height === size.height;
     },
     WAIT_MS,
-    `window viewport stayed ${JSON.stringify(inner)}, wanted ${JSON.stringify(size)} (device-pixel ratio ${dpr})${waylandHint(b)}`
-  );
+    ""
+  ).catch(async () => {
+    // Where a refused size stops (Linux on 400e3417f: Alloy's served
+    // community minimum 658 held at 659 at scale 1): the window's own rect
+    // as the driver reads it (tao's outer size), the page's viewport, the
+    // correction applied, and the limits the skin serves this window.
+    const rect = await b.getWindowRect().catch(() => undefined);
+    const limits = await treeLimits(b).catch((e: unknown) => String(e));
+    throw new Error(
+      `window viewport stayed ${JSON.stringify(inner)}, wanted ${JSON.stringify(size)} (device-pixel ratio ${dpr}; ` +
+        `the window's rect ${JSON.stringify(rect)}; asked again ${JSON.stringify({ width: size.width + dx, height: size.height + dy })}; ` +
+        `served limits ${JSON.stringify(limits ?? "none (no tree)")})${waylandHint(b)}`
+    );
+  });
   // Every resize that landed, so a run's log shows its sweeps really resized.
   console.log(
     `[resize] viewport ${inner.width}x${inner.height} (asked ${size.width}x${size.height}, device-pixel ratio ${dpr})`
