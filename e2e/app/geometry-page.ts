@@ -198,6 +198,20 @@ export function overlaps(rootEl: Element, skip: string[]): Clash[] {
     const owner = label.closest(".skin-node-label")?.parentElement?.closest("[data-skin-node]");
     return !!owner && owner.contains(other);
   };
+  // Whether `label` is a pack's decorative second ink of its control's
+  // words: an aria-hidden Host label repeating the label of an ancestor
+  // skin node that holds `other` (xSLIMFIRE's *MenuTextT, lighter blue and
+  // cropped, over its *MenuText title; the title's press plate is `other`).
+  const secondInk = (label: Element, other: Element): boolean => {
+    const box = label.closest<HTMLElement>(".skin-node-label");
+    if (!box || box.getAttribute("aria-hidden") !== "true") return false;
+    const words = (label.textContent ?? "").trim();
+    for (let p = box.parentElement?.parentElement?.closest("[data-skin-node]"); p; p = p.parentElement?.closest("[data-skin-node]")) {
+      const own = p.querySelector(":scope > .skin-node-label .skin-node-label-text");
+      if (own && (own.textContent ?? "").trim() === words) return p.contains(other);
+    }
+    return false;
+  };
   for (let i = 0; i < items.length; i++) {
     for (let j = i + 1; j < items.length; j++) {
       const a = items[i], b = items[j];
@@ -206,6 +220,7 @@ export function overlaps(rootEl: Element, skip: string[]): Clash[] {
       // pressing part on purpose (a text-drawn pack's menu title carries
       // the label, its Part child the press), not a neighbour's.
       if (ownLabel(a.el, b.el) || ownLabel(b.el, a.el)) continue;
+      if (secondInk(a.el, b.el) || secondInk(b.el, a.el)) continue;
       const overlapX = Math.min(a.box.x + a.box.w, b.box.x + b.box.w) - Math.max(a.box.x, b.box.x);
       const overlapY = Math.min(a.box.y + a.box.h, b.box.y + b.box.h) - Math.max(a.box.y, b.box.y);
       if (overlapX > 1 && overlapY > 1) out.push({ a: g.describe(a.el), b: g.describe(b.el), boxA: a.box, boxB: b.box });

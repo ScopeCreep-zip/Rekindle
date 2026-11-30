@@ -57,8 +57,12 @@ export function hostMenuName(node: ShellNode, press: SkinAction | undefined): st
 
 /**
  * The words the nodes above already show. Reflowed (ADR 0024), a part
- * repeating an ancestor's words (xSLIMFIRE's `*MenuTextT`, the authored
- * second ink of its `*MenuText`) draws no second label; the part, and its
- * hit target, stay.
+ * repeating an ancestor's words (xSLIMFIRE's `*MenuTextT`) draws no second
+ * label; the part, and its hit target, stay. Authored, that part is the
+ * pack's second ink and is drawn (owner ruling: match, never remove):
+ * xSLIMFIRE lays `*MenuTextT` (MenuTextCGT, a lighter blue) over
+ * `*MenuText` (MenuTextCG) cropped 6 px short (IndentBottom), a two-tone
+ * word. Every served word label is `aria-hidden` (NodeLabelView), so the
+ * accessible name stays the title's one served label.
  */
 export const LabelsAbove = createContext<readonly string[]>([]);
