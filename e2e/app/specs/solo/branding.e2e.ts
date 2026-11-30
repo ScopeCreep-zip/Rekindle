@@ -20,7 +20,7 @@ import {
   waitUntil,
 } from "../../../walk/helpers.ts";
 import { BUDDY, openSettings, SETTINGS } from "../../../walk/nav.ts";
-import { markNodes, marksUnbranded } from "../../brand_marks.ts";
+import { markNodes, marksUnbranded, popupMarkFindings } from "../../brand_marks.ts";
 import { type Peer, startFleet, stopFleet } from "../../fleet.ts";
 import { applySkin, createIdentity, newUser, skinShown, type User } from "../../journeys.ts";
 import { shot } from "../../shots.ts";
@@ -194,7 +194,7 @@ describe("no Xfire branding where the user sees", function () {
   }
 
   for (const pack of builtinPacks()) {
-    it(`${pack.file}: the chat, group chat and community windows draw the Rekindle mark on every Xfire mark`, async () => {
+    it(`${pack.file}: the chat, group chat and community windows and every pack popup draw the Rekindle mark on every Xfire mark`, async () => {
       const marks = markNodes(pack.file);
       await switchTo(browser, BUDDY);
       await openSettings(browser, "Appearance");
@@ -206,6 +206,14 @@ describe("no Xfire branding where the user sees", function () {
         // A pack that skins no such window leaves it the app's own layout.
         if (!(await servesTree(browser))) continue;
         found.push(...(await markFindings(w, pack.file, marks)));
+      }
+      // Each popup the four windows open (every pack that serves one), shot
+      // while open and checked the same way.
+      const checked = new Set<string>();
+      for (const w of windows) {
+        await browser.switchToWindow(w.handle);
+        if (!(await servesTree(browser))) continue;
+        found.push(...(await popupMarkFindings(w, pack.file, marks, checked)));
       }
       expect(found).toEqual([]);
     });

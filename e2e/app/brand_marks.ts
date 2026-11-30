@@ -11,6 +11,8 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { browser } from "@wdio/globals";
+import { press, sleep, WAIT_MS, waitUntil } from "../walk/helpers.ts";
+import { shot } from "./shots.ts";
 import { ACCESSIBLE_VARIANT, BUILTIN_DIR, members } from "./skin-pack.ts";
 
 /** Xfire's mark decor by name (rekindle-skin `brand.rs` `XFIRE_DECOR`). */
@@ -124,4 +126,100 @@ export async function marksUnbranded(ids: string[]): Promise<string[]> {
     }
     return out;
   }, ids)) as string[];
+}
+
+/** The pack popups a window's launchers open, by popup name (`data-skin-popup`), each checked once per pack. */
+type Checked = Set<string>;
+
+/** The displayed launchers (`launchPopup` presses) of the current window, by node id. */
+async function launchers(): Promise<string[]> {
+  return (await browser.execute(() =>
+    Array.from(
+      document.querySelectorAll<HTMLElement>(
+        ":is(.skin-tree, .skin-reflow) [data-skin-action^='launchPopup']"
+      )
+    )
+      .filter((el) => el.checkVisibility())
+      .map((el) => el.dataset.skinNode ?? "")
+      .filter((id) => id !== "")
+  )) as string[];
+}
+
+const isPopup = (h: string): boolean => h.startsWith("popup-");
+
+/**
+ * Press the launcher `id` in the window `owner` and wait until the popup
+ * set changes: the new popup's handle, or undefined when the press closed
+ * one already open (a launcher toggles its popup, shell popup.rs
+ * `close_if_open`).
+ */
+async function toggle(owner: string, id: string, why: string): Promise<string | undefined> {
+  await browser.switchToWindow(owner);
+  const before = (await browser.getWindowHandles()).filter(isPopup);
+  await press(browser, await browser.$(`[data-skin-node="${id}"]`));
+  let opened: string | undefined;
+  await waitUntil(
+    async () => {
+      const now = (await browser.getWindowHandles()).filter(isPopup);
+      opened = now.find((h) => !before.includes(h));
+      return opened !== undefined || before.some((h) => !now.includes(h));
+    },
+    WAIT_MS,
+    `${why}: pressing ${id} opened or closed no popup`
+  );
+  return opened;
+}
+
+/**
+ * Every pack popup the window `w` opens (StealthX's MENU rail and info
+ * view, Combat's info skin from its chat, each pack's info view): opened by
+ * pressing its displayed launcher as a user does, shot while open (a popup
+ * closed by the test's end is in no end-of-test shot), its mark nodes
+ * checked as `marksUnbranded` checks a window, then closed by the same
+ * launcher. A popup already checked in this pack (Combat's In and Out
+ * switches open one) is shot and closed, not checked again.
+ */
+export async function popupMarkFindings(
+  w: { label: string; handle: string },
+  file: string,
+  marks: string[],
+  checked: Checked
+): Promise<string[]> {
+  const found: string[] = [];
+  await browser.switchToWindow(w.handle);
+  for (const id of await launchers()) {
+    const why = `${file} ${w.label} ${id}`;
+    await browser.switchToWindow(w.handle);
+    // A launcher hidden by an earlier press (an In/Out pair) is skipped.
+    if (!(await launchers()).includes(id)) continue;
+    // A press that closed a popup already open opens it again.
+    const popup = (await toggle(w.handle, id, why)) ?? (await toggle(w.handle, id, why));
+    if (!popup) throw new Error(`${why}: the launcher closed its popup twice`);
+    await browser.switchToWindow(popup);
+    await waitUntil(
+      async () =>
+        (await browser.execute(
+          () =>
+            !!document.querySelector(".app-frame[data-skin-popup] :is(.skin-tree, .skin-reflow)")
+        )) as boolean,
+      WAIT_MS,
+      `${why}: the popup laid no skin tree`
+    );
+    const name = (await browser.execute(
+      () =>
+        document.querySelector(".app-frame[data-skin-popup]")?.getAttribute("data-skin-popup") ?? ""
+    )) as string;
+    await sleep(500);
+    await shot(`${file}-${w.label}-popup-${name || id}`);
+    if (!checked.has(name)) {
+      checked.add(name);
+      for (const f of await marksUnbranded(marks)) found.push(`${w.label} popup ${name}: ${f}`);
+    }
+    // Closed by its launcher, or by the one now shown in its place.
+    await browser.switchToWindow(w.handle);
+    const closer = (await launchers()).includes(id) ? id : (await launchers())[0];
+    if (closer) await toggle(w.handle, closer, `${why} closing`);
+  }
+  await browser.switchToWindow(w.handle);
+  return found;
 }
