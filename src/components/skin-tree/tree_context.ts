@@ -56,13 +56,13 @@ export function hostMenuName(node: ShellNode, press: SkinAction | undefined): st
 }
 
 /**
- * The words the nodes above already show. A part repeating an ancestor's
- * words (xSLIMFIRE's `*MenuTextT`, the authored second ink of its
- * `*MenuText`) draws no second label, in either layout; the part, and its
- * hit target, stay. Served labels take the app's colour, not a pack ink, so
- * the second layer was the same words again: a second text box over the
- * title's press plate (skins-a11y's overlapping elements on xSLIMFIRE's
- * community window, beyond trunk), where the title's own label is one
- * element with the control it names.
+ * The words the nodes above already show. Reflowed (ADR 0024), a part
+ * repeating an ancestor's words (xSLIMFIRE's `*MenuTextT`) draws no second
+ * label; the part, and its hit target, stay. Authored, that part is the
+ * pack's second ink and is drawn (owner ruling: match, never remove):
+ * xSLIMFIRE lays `*MenuTextT` (MenuTextCGT, a lighter blue) over
+ * `*MenuText` (MenuTextCG) cropped 6 px short (IndentBottom), a two-tone
+ * word. Every served word label is `aria-hidden` (NodeLabelView), so the
+ * accessible name stays the title's one served label.
  */
 export const LabelsAbove = createContext<readonly string[]>([]);
