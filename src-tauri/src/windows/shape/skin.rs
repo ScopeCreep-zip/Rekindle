@@ -120,7 +120,8 @@ pub(super) fn authored_region(
     allocation: super::WebviewAllocation,
 ) -> Option<Silhouette> {
     let (layout, _) = frames.get(&frame)?;
-    if !rekindle_skin::shape::authored_extent(frame, layout, allocation.css.0, allocation.css.1) {
+    let (width, height) = allocation.css;
+    if !rekindle_skin::shape::authored_extent(frame, layout, width, height) {
         return None;
     }
     let region = compute_region(

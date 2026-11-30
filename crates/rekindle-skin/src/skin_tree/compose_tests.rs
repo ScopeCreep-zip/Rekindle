@@ -66,7 +66,7 @@ fn every_builtin_serves_its_community_window_in_its_chat_windows_frame() {
         };
         let community = of(SkinWindow::Community);
         let layout = expect.as_ref().unwrap();
-        let min = crate::shape::served_minimum(SkinWindow::Community, layout).unwrap();
+        let min = crate::shape::authored_minimum(SkinWindow::Community, layout).unwrap();
         let max = crate::shape::max_size(SkinWindow::Community, min, &layout.size_hints);
         let shell = community.iter().find(|s| s.popup.is_none()).unwrap();
         assert_eq!((shell.min_width, shell.min_height), min, "{id}: minimum");

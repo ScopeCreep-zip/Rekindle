@@ -255,8 +255,8 @@ fn shells(
             let mut shell = match &t.popup {
                 None => {
                     let tree = layout.tree.as_ref().ok_or_else(|| unreadable("tree"))?;
-                    let min = shape::served_minimum(t.window, layout)
-                        .ok_or_else(|| unreadable("minimum"))?;
+                    let min = shape::authored_minimum(t.window, layout)
+                        .ok_or_else(|| unreadable("no extent fits the authored content"))?;
                     let mut shell = tree.shell(t.window, min, own(&t.css));
                     let reflow = crate::skin_tree::reflow::serve(tree, layout, base, images)
                         .ok_or_else(|| unreadable("reflow artwork"))?;

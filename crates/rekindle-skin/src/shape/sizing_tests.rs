@@ -26,3 +26,33 @@ fn only_the_buddy_list_has_rekindles_ceiling() {
     );
     assert_eq!(max_size(SkinWindow::Chat, (384, 400), &hints), (None, None));
 }
+
+#[test]
+fn a_fixed_chat_mount_below_the_floor_has_no_authored_minimum() {
+    use rekindle_types::dto::skin::WindowLayout;
+
+    let layout: WindowLayout = serde_json::from_value(serde_json::json!({
+        "outsets": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
+        "content": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
+        "minWidth": 300,
+        "minHeight": 200,
+        "tiles": [],
+        "tree": {
+            "outsets": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
+            "root": [{
+                "id": "ChatArea",
+                "role": { "kind": "slot", "key": "chatArea" },
+                "x": { "kind": "stretch", "start": 0, "end": 0 },
+                "y": { "kind": "fixed", "at": { "kind": "start", "offset": 0 }, "size": 99 }
+            }]
+        }
+    }))
+    .unwrap();
+    assert_eq!(super::authored_minimum(SkinWindow::Chat, &layout), None);
+    assert!(!super::authored_extent(
+        SkinWindow::Chat,
+        &layout,
+        super::MAX_WINDOW_WIDTH,
+        super::MAX_WINDOW_HEIGHT,
+    ));
+}

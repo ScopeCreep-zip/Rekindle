@@ -308,7 +308,7 @@ fn transparent_pixels_in_a_served_hit_target_take_input_and_other_holes_stay_ope
     });
     let frames = decode(served).unwrap();
     let (layout, _) = &frames[&SkinWindow::Main];
-    let (width, height) = rekindle_skin::shape::served_minimum(SkinWindow::Main, layout).unwrap();
+    let (width, height) = rekindle_skin::shape::authored_minimum(SkinWindow::Main, layout).unwrap();
     let canvas = (u32::from(width), u32::from(height));
     let physical = PhysicalSize::new(canvas.0 * 2, canvas.1 * 2);
     let allocation = super::super::WebviewAllocation {
