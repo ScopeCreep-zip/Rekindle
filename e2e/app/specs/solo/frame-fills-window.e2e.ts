@@ -43,7 +43,7 @@ import { checkered, shot } from "../../shots.ts";
 import { disagreements, silhouette } from "../../silhouette.ts";
 import { ACCESSIBLE_VARIANT, builtinPacks } from "../../skin-pack.ts";
 import { befriendFleet } from "../../social.ts";
-import { layAuthored } from "../../windows.ts";
+import { layAuthored, servesTree } from "../../windows.ts";
 
 /** Every built-in pack (lead: a hand-picked list let Simple X's tab go
  *  unchecked); the accessible variant shares Symbiosis's layout. */
@@ -212,6 +212,13 @@ async function rootPaint(): Promise<string> {
 }
 
 async function frameFills(file: string, label: string): Promise<void> {
+  // A pack that serves no tree for this window (Total Chaos lays no chat
+  // window) leaves it the app's own rectangular layout: no pack frame to
+  // reach its edges (Linux: tree [0,0,0,0], frame 0x0, edges drawn).
+  if (!(await servesTree(browser))) {
+    console.log(`[frame] ${file} ${label}: the skin serves no tree for this window; no pack frame to check`);
+    return;
+  }
   for (const [x, y] of PAINTER_POINTS[`${file}-${label}`] ?? []) {
     console.log(
       `[painters] ${file} ${label} at ${x},${y}: ${JSON.stringify(await paintersAt(x, y))}`

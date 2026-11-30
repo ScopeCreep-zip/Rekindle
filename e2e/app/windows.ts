@@ -255,7 +255,7 @@ export async function treeLimits(b: Browser): Promise<TreeLimits | undefined> {
  * size the window cannot take. The size it was given is returned.
  */
 /** Whether the shown skin serves a tree for the window `b` is in (its `get_skin` shells, by the frame's kind or popup). */
-async function servesTree(b: Browser): Promise<boolean> {
+export async function servesTree(b: Browser): Promise<boolean> {
   return (await b.execute(async () => {
     const frame = document.querySelector(".app-frame[data-skin-frame], .app-frame[data-skin-popup]");
     if (!frame) return false;

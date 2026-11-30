@@ -2,7 +2,7 @@
 //! triggers and the press part of a text-and-menu assembly.
 
 use rekindle_types::dto::skin_action::{EngineMenu, NodeTrigger, SkinAction};
-use rekindle_types::dto::skin_tree::{NodeRole, ShellNode};
+use rekindle_types::dto::skin_tree::{NodeLabel, NodeRole, ShellNode};
 
 fn menu(trigger: &NodeTrigger) -> Option<EngineMenu> {
     match trigger.run {
@@ -25,6 +25,27 @@ pub(crate) fn title_name(id: &str, menu: EngineMenu) -> &'static str {
         "Actions"
     } else {
         menu.title().ours
+    }
+}
+
+/// `words`, led by the trigger's own visible label where they do not
+/// already hold it (WCAG 2.5.3 label in name): Onyx's, SpaceCowboy's and
+/// Total Chaos's logos show "Rekindle" and open the window menu, so they are
+/// "Rekindle window menu", not "Window menu".
+fn named(label: Option<&NodeLabel>, words: &str) -> String {
+    match label
+        .map(|label| label.text.trim())
+        .filter(|text| !text.is_empty())
+    {
+        Some(text) if !words.to_lowercase().contains(&text.to_lowercase()) => {
+            let mut rest = words.chars();
+            let lower = rest
+                .next()
+                .map(|first| first.to_lowercase().chain(rest).collect::<String>())
+                .unwrap_or_default();
+            format!("{text} {lower}")
+        }
+        _ => words.to_owned(),
     }
 }
 
@@ -56,10 +77,12 @@ fn bind(nodes: &mut [ShellNode], parent_title: Option<(EngineMenu, &str)>) {
                 .or(parent_title.filter(|_| node.role == NodeRole::Part))
                 .filter(|(key, _)| *key == menu)
                 .map_or_else(|| name(menu), |(_, words)| words);
-            node.menu_names.insert(menu, words.to_owned());
+            node.menu_names
+                .insert(menu, named(node.label.as_ref(), words));
         }
         if let Some((menu, words)) = title {
-            node.menu_names.insert(menu, words.to_owned());
+            node.menu_names
+                .insert(menu, named(node.label.as_ref(), words));
         }
         bind(&mut node.children, title);
     }

@@ -19,6 +19,7 @@ registerHooks({
   },
 });
 const { initialFire, keepPlace, keptPlace, restoredTreeState } = await import(module.href);
+const { applyTreeOp, initialTreeState } = await import(new URL("./signalEffects.ts", module).href);
 
 const view = (id, key) => ({ id, role: { kind: "view", key }, triggers: [] });
 // Alloy's TabbedControl (control group 1): Friends, Servers, Files, Communities.
@@ -135,4 +136,22 @@ test("a resumed root's first fire never moves its view, a fresh root's does", ()
   ];
   assert.deepEqual(initialFire(fired, true).map((f) => f.node), ["Lamp"]);
   assert.deepEqual(initialFire(fired, false), fired);
+});
+
+test("a view switched by a skin action is kept and restored on a remount", () => {
+  // Alloy's Communities tab pages group 1 to its Communities view; the tree
+  // keeps that place on every change, and a remount starts there.
+  const state = initialTreeState();
+  assert.ok(applyTreeOp(state, "TabDownloadButton.Communities", { kind: "groupPage", arg: { group: 1, page: 3 } }, alloy));
+  assert.equal(state.view, "communities");
+  keepPlace("alloy:main:", state);
+  const remounted = restoredTreeState(keptPlace("alloy:main:"), alloy);
+  assert.equal(remounted.view, "communities");
+  assert.equal(remounted.pages[1], 3);
+  // The same by a showView action.
+  assert.ok(applyTreeOp(state, "Tab", { kind: "showView", arg: "servers" }, alloy));
+  keepPlace("alloy:main:", state);
+  const again = restoredTreeState(keptPlace("alloy:main:"), alloy);
+  assert.equal(again.view, "servers");
+  assert.equal(again.pages[1], 1);
 });

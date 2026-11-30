@@ -4,8 +4,9 @@
 import { expect } from "@wdio/globals";
 import type { Browser } from "webdriverio";
 import { CHANNEL_COMPOSER, NET_WAIT_MS, byText, doubleClick, gone, present, press, resolveIntent, shown, switchTo, typeAndSend, typeInto, untilPublished, communityWindowLabel, waitForHandle, waitUntil } from "../walk/helpers.ts";
-import { BUDDY, LOGIN, chooseSetting, closeModal, closeSettings, inBuddy, menu, openAddFriend, openSettings, setValue, settingShown, submitJoin, underTree } from "../walk/nav.ts";
+import { BUDDY, LOGIN, closeModal, inBuddy, menu, openAddFriend, setValue, submitJoin, underTree } from "../walk/nav.ts";
 import { servedSkinShown, showSkinView, skinViewShown } from "./journeys_skins.ts";
+import { autoAwayOff } from "./auto_away.ts";
 import { communityListed } from "./community_rows.ts";
 import type { User } from "./user.ts";
 
@@ -39,46 +40,7 @@ export async function createIdentity(b: Browser, user: User, opts: { keepAutoAwa
   if (!opts.keepAutoAway) await autoAwayOff(b, user);
 }
 
-/** Settings > Application's auto-away select (ApplicationTab.tsx). */
-const AUTO_AWAY = "settings-auto-away-label";
-
-/**
- * Turn `user`'s auto-away off (Settings > Application > "Disabled", the
- * stored 0 the Host's idle stage reads as off: host/idle.rs). Idle is the
- * OS's input idle, which WebDriver input does not reset, so with nobody at
- * the machine every identity would go Away after the default 10 minutes
- * and presence checks would race it (lead, PR1 trace). Read back after
- * reopening Settings, so the stored value is what holds.
- */
-export async function autoAwayOff(b: Browser, user: User): Promise<void> {
-  await openSettings(b, "Application");
-  await chooseSetting(b, AUTO_AWAY, "Disabled");
-  // The change is the Host's once it answers: the select shows the stored
-  // value only from that answer (handleSetAutoAway). Its review can come
-  // late under load, and Settings closed before it is answered drops the
-  // change (Linux skc: "10 minutes" read back on one display of two), so
-  // the review is answered whenever it appears, until the Host's answer
-  // shows; never a fixed window for the review to appear in.
-  await waitUntil(
-    async () => {
-      if (await (await b.$(".intent-dialog")).isDisplayed().catch(() => false)) {
-        await resolveIntent(b, { passphrase: user.passphrase, appearMs: 1_000 });
-        return false;
-      }
-      return (await settingShown(b, AUTO_AWAY)) === "Disabled";
-    },
-    NET_WAIT_MS,
-    `${user.displayName}'s auto-away change got no answer from the Host (the select never showed Disabled)`,
-  );
-  await closeSettings(b);
-  await openSettings(b, "Application");
-  await waitUntil(
-    async () => (await settingShown(b, AUTO_AWAY)) === "Disabled",
-    NET_WAIT_MS,
-    `${user.displayName}'s auto-away did not read back Disabled`,
-  );
-  await closeSettings(b);
-}
+export { autoAwayOff } from "./auto_away.ts";
 
 async function closeAddFriend(b: Browser): Promise<void> {
   await (await b.$(".modal-close-btn")).click();

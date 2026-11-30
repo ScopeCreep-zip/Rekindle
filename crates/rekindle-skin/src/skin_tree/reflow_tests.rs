@@ -293,6 +293,17 @@ fn every_pack_menu_gets_its_accessible_name_from_the_host() {
                         pack.id,
                         node.id
                     );
+                    // WCAG 2.5.3 label in name: a trigger showing words is
+                    // named with them (Onyx's Logo shows "Rekindle").
+                    if let (Some(name), Some(label)) = (name, &node.label) {
+                        assert!(
+                            name.to_lowercase().contains(&label.text.to_lowercase()),
+                            "{} {} {menu:?}: named {name:?}, shows {:?}",
+                            pack.id,
+                            node.id,
+                            label.text
+                        );
+                    }
                     count += 1;
                 }
             }
