@@ -49,7 +49,7 @@ describe("a skin's window size (SK2-N4 fit)", function () {
   const me: User = newUser("winfit");
 
   before(async () => {
-    await createIdentity(browser, me, { keepAutoAway: true });
+    await createIdentity(browser, me);
     await openSettings(browser, "Appearance");
   });
 

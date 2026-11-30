@@ -26,7 +26,7 @@ describe("Settings keyboard tabs", function () {
   this.timeout(180_000);
 
   it("selects tabs with horizontal keys and leaves the rail with Tab", async () => {
-    await createIdentity(browser, newUser("settings-keys"), { keepAutoAway: true });
+    await createIdentity(browser, newUser("settings-keys"));
     await openSettings(browser, "Profile");
     await browser.execute(() => document.getElementById("settings-tab-profile")?.focus());
     await expectTab("profile");

@@ -13,7 +13,8 @@
 import { browser } from "@wdio/globals";
 import { NET_WAIT_MS, switchTo, waitUntil } from "../../../walk/helpers.ts";
 import { BUDDY } from "../../../walk/nav.ts";
-import { DOT_STATUS, autoAwayOff, createCommunity, createIdentity, newUser, openCommunity, ownStatusValue, type User } from "../../journeys.ts";
+import { autoAwayOff } from "../../auto_away.ts";
+import { DOT_STATUS, createCommunity, createIdentity, newUser, openCommunity, ownStatusValue, type User } from "../../journeys.ts";
 import { shot } from "../../shots.ts";
 
 const COMMUNITY = `Away Hall ${Date.now() % 100000}`;
@@ -36,7 +37,7 @@ describe("auto-away fires, and turning it off brings us back (AA1)", function ()
 
   it("Away while idle, Online once auto-away is off, the buddy list and the member row agreeing", async () => {
     const problems: string[] = [];
-    await createIdentity(browser, me, { keepAutoAway: true });
+    await createIdentity(browser, me);
     await createCommunity(browser, me, COMMUNITY);
     await openCommunity(browser, COMMUNITY);
     communityHandle = await browser.getWindowHandle();
