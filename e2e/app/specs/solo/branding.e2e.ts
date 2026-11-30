@@ -20,7 +20,7 @@ import {
   waitUntil,
 } from "../../../walk/helpers.ts";
 import { BUDDY, openSettings, SETTINGS } from "../../../walk/nav.ts";
-import { markNodes, marksUnbranded, popupMarkFindings } from "../../brand_marks.ts";
+import { markNodes, marksUnbranded, packPopupNames, popupMarkFindings } from "../../brand_marks.ts";
 import { type Peer, startFleet, stopFleet } from "../../fleet.ts";
 import { applySkin, createIdentity, newUser, skinShown, type User } from "../../journeys.ts";
 import { shot } from "../../shots.ts";
@@ -212,8 +212,12 @@ describe("no Xfire branding where the user sees", function () {
       const checked = new Set<string>();
       for (const w of windows) {
         await browser.switchToWindow(w.handle);
+        await skinShown(browser, href);
         if (!(await servesTree(browser))) continue;
         found.push(...(await popupMarkFindings(w, pack.file, marks, checked)));
+      }
+      for (const name of packPopupNames(pack.file)) {
+        if (!checked.has(name)) found.push(`No launcher opened the manifest popup ${name}`);
       }
       expect(found).toEqual([]);
     });

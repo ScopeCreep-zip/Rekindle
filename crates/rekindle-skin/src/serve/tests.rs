@@ -351,7 +351,7 @@ fn assert_page_paint(css: &str, owner: &str, pages: [&str; 2]) {
 }
 
 #[test]
-fn combat_state_pages_own_their_art_in_both_presentations() {
+fn combat_state_pages_keep_their_authored_art_and_compact_presentation() {
     let combat = builtin::find("builtin:combat").unwrap().1;
     let sheet = stylesheet(combat.bytes, H).unwrap();
     let frames = super::frames(combat.bytes, H).unwrap();
@@ -425,7 +425,14 @@ fn combat_state_pages_own_their_art_in_both_presentations() {
             assert_eq!(bounds, child_box);
             assert!(child.target.is_none());
             let node = flow.nodes.iter().find(|node| node.id == child.id).unwrap();
-            assert!(!node.art.as_ref().unwrap().normal.is_empty());
+            use rekindle_types::dto::skin_reflow::ReflowShow;
+            if group == 100 {
+                assert_eq!(node.show, ReflowShow::Icon);
+                assert!(node.art.is_some());
+            } else {
+                assert_eq!(node.show, ReflowShow::Text);
+                assert!(node.art.is_none());
+            }
             assert_eq!(node.section, flow_owner.section);
             if group == 4 {
                 assert_eq!(child.triggers[0].on, SkinEvent::Click);

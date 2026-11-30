@@ -107,8 +107,9 @@ describe("a stage's raise hand is shown, disabled with the Host's reason (PN1)",
         disabled: (btn as HTMLButtonElement | null)?.disabled ?? false,
         reason: btn?.getAttribute("title") ?? "",
         dimmed: !!btn && getComputedStyle(btn).color === disabledColour,
+        outline: btn ? getComputedStyle(btn).outlineStyle : "",
       };
-    })) as { disabled: boolean; reason: string; dimmed: boolean };
+    })) as { disabled: boolean; reason: string; dimmed: boolean; outline: string };
     console.log(`[stage] Request to speak: disabled=${state.disabled} reason=${state.reason}`);
 
     // The Audience header and our own row are in view, unscrolled: each
@@ -232,7 +233,8 @@ describe("a stage's raise hand is shown, disabled with the Host's reason (PN1)",
       disabled: state.disabled,
       reason: state.reason.length > 0,
       dimmed: state.dimmed,
-    }).toEqual({ shown: true, disabled: true, reason: true, dimmed: true });
+      outline: state.outline,
+    }).toEqual({ shown: true, disabled: true, reason: true, dimmed: true, outline: "dashed" });
     if (reached)
       expect({ reflowedHeader: reached.header.inside, reflowedRow: reached.row.inside }).toEqual({
         reflowedHeader: true,

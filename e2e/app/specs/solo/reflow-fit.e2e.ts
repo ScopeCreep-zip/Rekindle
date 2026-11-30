@@ -1,0 +1,76 @@
+import { browser, expect } from "@wdio/globals";
+import { shown } from "../../../walk/helpers.ts";
+import { type Peer, startFleet, stopFleet } from "../../fleet.ts";
+import { createIdentity, newUser } from "../../journeys.ts";
+import { shot } from "../../shots.ts";
+import { openSkinWindows, type SkinWindow } from "../../skin_windows.ts";
+import { befriendFleet } from "../../social.ts";
+import { nativeWayland, sizeWindow, skinLayoutShown, treeLimits } from "../../windows.ts";
+
+describe("compact skin layout", function () {
+  this.timeout(600_000);
+  let peers: Peer[] = [];
+  let windows: SkinWindow[] = [];
+
+  before(async () => {
+    const user = { ...newUser("reflow-fit"), displayName: "Ari" };
+    await createIdentity(browser, user);
+    peers = await startFleet(["Cara", "Dan"]);
+    await befriendFleet(browser, user, peers);
+    windows = await openSkinWindows(browser, user, {
+      group: "Reflow group",
+      community: "Reflow community",
+    });
+  });
+
+  after(async () => {
+    await stopFleet(peers);
+  });
+
+  it("keeps the frame and native composer usable at small allocations", async () => {
+    for (const window of windows) {
+      await browser.switchToWindow(window.handle);
+      if (window.label === "community") {
+        await shown(browser, ".community-list .community-item-selected");
+      }
+      const limits = await treeLimits(browser);
+      if (!limits) throw new Error(`${window.label} has no skin tree`);
+      if (!nativeWayland(browser)) {
+        await sizeWindow(browser, { width: Math.min(220, limits.min.width - 1), height: 320 });
+        await skinLayoutShown(browser, "reflowed", window.label);
+      }
+
+      const tree = await shown(browser, ":is(.skin-tree, .skin-reflow)");
+      if (!(await tree.getAttribute("class"))?.includes("skin-reflow")) continue;
+      const faults = await browser.execute(() => {
+        const root = document.querySelector<HTMLElement>(".skin-reflow");
+        if (!root) return ["Missing compact layout"];
+        const result: string[] = [];
+        if (getComputedStyle(root).borderTopWidth !== "1px") result.push("Missing frame edge");
+        if (root.scrollWidth > root.clientWidth + 1) result.push("Horizontal overflow");
+        if (root.querySelector("[data-reflow-show=none]")) result.push("Rendered decorative nodes");
+        const icons = Array.from(root.querySelectorAll("[data-reflow-art]"));
+        if (
+          icons.some((icon) => {
+            const style = getComputedStyle(icon);
+            const width = Number.parseFloat(style.getPropertyValue("--reflow-art-w"));
+            const height = Number.parseFloat(style.getPropertyValue("--reflow-art-h"));
+            return Math.max(width, height) > 48;
+          })
+        )
+          result.push("Oversized icon");
+
+        const send = root.querySelector(".message-input-send-label");
+        if (!send) return result;
+        const text = document.createRange();
+        text.selectNodeContents(send);
+        if (text.getClientRects().length !== 1 || getComputedStyle(send).clipPath !== "none") {
+          result.push("Send label is clipped or wraps");
+        }
+        return result;
+      });
+      await shot(`${window.label}-compact`);
+      expect(faults).toEqual([]);
+    }
+  });
+});

@@ -2,7 +2,6 @@ import type {
   Edge,
   ReflowArt,
   ReflowNode,
-  ReflowPieces,
   ReflowSection,
   ShellNode,
   SkinReflow,
@@ -75,11 +74,7 @@ export interface Flow {
   grips: { edge: Edge; node: ShellNode }[];
   /** Nodes drawn in their own place (the grips): never again inside their container. */
   elsewhere: Set<string>;
-  /**
-   * Each served node's art, and the Host's flow label only for a top-level
-   * flow item: a nested part or a grip shows no words of its own, so every
-   * control is drawn once (its art, or else the Host's label).
-   */
+  /** Each node’s presentation as served by the Host. */
   served: Map<string, ReflowNode>;
 }
 
@@ -97,13 +92,16 @@ export function flowOf(
 ): Flow {
   const byId = index(root);
   const placed = new Set<string>();
-  const inFlow = (n: ShellNode, section: ReflowSection): boolean =>
-    section !== "frame" && standsInFlow(n);
-  const sectionOf = new Map(reflow.nodes.map((r) => [r.id, r.section]));
+  const served = new Map(reflow.nodes.map((r) => [r.id, r]));
+  const inFlow = (n: ShellNode): boolean => {
+    const entry = served.get(n.id);
+    return (
+      entry !== undefined && entry.section !== "frame" && entry.show !== "none" && standsInFlow(n)
+    );
+  };
   const ancestorInFlow = (n: ShellNode): boolean => {
     for (let p = parent.get(n.id); p; p = parent.get(p.id)) {
-      const s = sectionOf.get(p.id);
-      if (s !== undefined && inFlow(p, s)) return true;
+      if (inFlow(p)) return true;
     }
     return false;
   };
@@ -118,25 +116,16 @@ export function flowOf(
       placed.add(n.id);
       continue;
     }
-    if (!inFlow(n, r.section) || ancestorInFlow(n)) continue;
+    if (!inFlow(n) || ancestorInFlow(n)) continue;
     bySection.get(r.section)?.push(n);
     placed.add(n.id);
   }
-  const top = new Set([...bySection.values()].flat().map((n) => n.id));
   return {
     sections: FLOW_SECTIONS.map((section) => ({ section, nodes: bySection.get(section) ?? [] })),
     grips,
     elsewhere: new Set(grips.map((g) => g.node.id)),
-    served: new Map(
-      reflow.nodes.map((r) => [r.id, top.has(r.id) ? r : { ...r, label: undefined }])
-    ),
+    served,
   };
-}
-
-/** A piece set's single drawable piece: its middle, else the first the pack gives. */
-function pieceOf(set: ReflowPieces | undefined) {
-  if (!set) return undefined;
-  return set.middle ?? Object.values(set)[0];
 }
 
 /** The art states the reflow sheet switches on (`skin-reflow.css`). */
@@ -157,18 +146,18 @@ const ART_STATES = [
  * no art (it shows its Host label instead).
  */
 export function artVars(art: ReflowArt | undefined): Record<string, string> | undefined {
-  const normal = pieceOf(art?.normal);
-  if (!art || !normal) return undefined;
+  if (!art) return undefined;
+  const { normal } = art;
   const vars: Record<string, string> = {
     "--reflow-art": `url("${normal.image}")`,
     "--reflow-art-w": `${normal.width}px`,
     "--reflow-art-h": `${normal.height}px`,
   };
   for (const state of ART_STATES) {
-    const piece = pieceOf(art.states[state]);
+    const piece = art.states[state];
     if (piece) vars[`--reflow-art-${state}`] = `url("${piece.image}")`;
   }
-  const refused = pieceOf(art.refused);
+  const { refused } = art;
   if (refused) vars["--reflow-art-refused"] = `url("${refused.image}")`;
   return vars;
 }

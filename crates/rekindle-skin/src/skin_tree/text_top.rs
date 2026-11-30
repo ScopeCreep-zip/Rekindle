@@ -35,16 +35,20 @@ use super::target::listens;
 use super::validate::{overlap, Apart};
 
 /// Whether the node shows text the user reads or types: the name, status
-/// and room fields ([`is_text`]) and the chat composer.
+/// and room fields ([`is_text`]), the chat composer and the Infoview.
 #[must_use]
 pub fn shows_text(n: &SkinNode) -> bool {
-    is_text(n.role) || n.role == NodeRole::Slot(SlotKey::ChatEdit)
+    is_text(n.role)
+        || matches!(
+            n.role,
+            NodeRole::Slot(SlotKey::ChatEdit) | NodeRole::InfoView
+        )
 }
 
 /// Whether the node takes input: a press, a field, the status list, a tab.
 #[must_use]
 pub fn takes_input(n: &SkinNode) -> bool {
-    listens(n) || n.interactive()
+    listens(n) || n.interactive() || n.role == NodeRole::InfoView
 }
 
 /// Applies the rule to `layout`'s tree and popups.

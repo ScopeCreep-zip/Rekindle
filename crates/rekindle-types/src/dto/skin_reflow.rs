@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 use super::skin::RegionState;
-use super::skin_tree::{NodePiece, NodePieces};
+use super::skin_tree::NodePiece;
 
 /// The visual and keyboard order of the window's flow sections.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -22,10 +22,21 @@ pub enum ReflowSection {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ReflowArt {
     /// Each piece's image is a canonical resource href, with source dimensions.
-    pub normal: NodePieces,
-    pub states: BTreeMap<RegionState, NodePieces>,
+    pub normal: NodePiece,
+    pub states: BTreeMap<RegionState, NodePiece>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub refused: Option<NodePieces>,
+    pub refused: Option<NodePiece>,
+}
+
+/// What a node contributes to the compact layout.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ReflowShow {
+    Text,
+    Icon,
+    Mount,
+    Group,
+    None,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -34,6 +45,7 @@ pub struct ReflowNode {
     /// Identity in `SkinShell.root`, which owns role, triggers and visibility.
     pub id: String,
     pub section: ReflowSection,
+    pub show: ReflowShow,
     /// Host words for the flow control, when it has a static label.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
@@ -46,24 +58,19 @@ pub struct ReflowNode {
 pub struct SkinReflow {
     /// Semantic order. Within each section, ties follow validated tree order.
     pub nodes: Vec<ReflowNode>,
-    /// Repeatable horizontal frame tiles in pack paint order, at source size.
-    pub strips: Vec<NodePiece>,
 }
 
 impl SkinReflow {
     /// Every canonical image the reflowed window may draw.
     pub fn images(&self) -> impl Iterator<Item = &String> {
-        self.strips.iter().map(|piece| &piece.image).chain(
-            self.nodes
-                .iter()
-                .filter_map(|node| node.art.as_ref())
-                .flat_map(|art| {
-                    art.normal
-                        .values()
-                        .chain(art.states.values().flat_map(BTreeMap::values))
-                        .chain(art.refused.iter().flat_map(BTreeMap::values))
-                        .map(|piece| &piece.image)
-                }),
-        )
+        self.nodes
+            .iter()
+            .filter_map(|node| node.art.as_ref())
+            .flat_map(|art| {
+                std::iter::once(&art.normal)
+                    .chain(art.states.values())
+                    .chain(&art.refused)
+                    .map(|piece| &piece.image)
+            })
     }
 }

@@ -1,19 +1,18 @@
-// ADR 0024 (dynamic skins) for the buddy list's size. The window's actual
-// allocation is the truth: a skin switch never resizes it. Where the window
-// meets the pack's served minimum the skin is laid authored; below it, the
-// same skin reflowed; above its served maximum, reflowed too; a window
-// keeps its size through any switch. A native Wayland window cannot resize
-// itself (xdg-shell): there the switches run at the compositor's size and
-// each layout is checked against the pack's served limits.
-// (Before ADR 0024 a wider skin grew the window to its minimum; that fit is
-// deleted with the native min-size gate.)
+// ADR 0024: the preferred size is requested on a skin switch. The actual
+// allocation determines the layout, including after a user resize.
 
 import { browser, expect } from "@wdio/globals";
 import { switchTo } from "../../../walk/helpers.ts";
 import { BUDDY, openSettings } from "../../../walk/nav.ts";
 import { applySkin, createIdentity, newUser, type User } from "../../journeys.ts";
 import { builtinPacks } from "../../skin-pack.ts";
-import { nativeWayland, servedMode, sizeWindow, skinLayoutShown, treeLimits } from "../../windows.ts";
+import {
+  nativeWayland,
+  servedMode,
+  sizeWindow,
+  skinLayoutShown,
+  treeLimits,
+} from "../../windows.ts";
 
 const packName = (file: string): string => {
   const pack = builtinPacks().find((p) => p.file === file);
@@ -33,7 +32,10 @@ async function buddySize(): Promise<{ width: number; height: number }> {
  */
 async function laysPerLimits(why: string): Promise<"authored" | "reflowed"> {
   await switchTo(browser, BUDDY);
-  const view = (await browser.execute(() => ({ width: innerWidth, height: innerHeight }))) as { width: number; height: number };
+  const view = (await browser.execute(() => ({ width: innerWidth, height: innerHeight }))) as {
+    width: number;
+    height: number;
+  };
   const served = await servedMode(browser, view);
   if (!served) throw new Error(`${why}: the buddy list lays no skin tree`);
   const numbers = `viewport ${view.width}x${view.height}, ${served.why}`;
@@ -51,42 +53,27 @@ describe("a skin's window size (SK2-N4 fit)", function () {
     await openSettings(browser, "Appearance");
   });
 
-  it("keeps the window's size through a switch: authored within a pack's served extent, reflowed outside it", async () => {
-    // Symbiosis first, at the buddy list's kind size.
+  it("requests the new pack’s size and reflows when the same window is squeezed", async () => {
     await applySkin(browser, me, packName("symbiosis"));
-    expect(await laysPerLimits("Symbiosis at the kind size")).toBe("authored");
+    await laysPerLimits("Symbiosis before the switch");
+    const wayland = nativeWayland(browser);
+    if (!wayland) await sizeWindow(browser, { width: 200, height: 300 });
     const before = await buddySize();
 
-    // Total Chaos lays a wider frame: the window keeps its size and lays it reflowed.
     await applySkin(browser, me, packName("total-chaos"));
-    expect(await laysPerLimits("Total Chaos narrower than its minimum")).toBe("reflowed");
-    expect(await buddySize()).toEqual(before);
-
-    if (nativeWayland(browser)) {
-      console.log("[fit] native Wayland: the window keeps the compositor's size; the resize steps are skipped");
+    if (wayland) {
+      await laysPerLimits("Total Chaos at the Wayland allocation");
       return;
     }
 
-    // Given its served minimum (SK4), the same skin is laid authored, with no switch.
+    await skinLayoutShown(browser, "authored", "Total Chaos at its preferred size");
+    expect(await laysPerLimits("Total Chaos at its preferred size")).toBe("authored");
+    expect(await buddySize()).not.toEqual(before);
     const limits = await treeLimits(browser);
     if (!limits) throw new Error("Total Chaos lays no tree in the buddy list");
+    await sizeWindow(browser, { width: limits.min.width - 80, height: limits.min.height });
+    expect(await laysPerLimits("Total Chaos below its minimum")).toBe("reflowed");
     await sizeWindow(browser, limits.min);
     expect(await laysPerLimits("Total Chaos at its minimum")).toBe("authored");
-
-    // That window is wider than Symbiosis's served maximum (the buddy list's
-    // 400 px ceiling, sizing.rs MAIN_CEILING): the switch keeps its size,
-    // and Symbiosis lays reflowed there.
-    const larger = await buddySize();
-    await applySkin(browser, me, packName("symbiosis"));
-    expect(await laysPerLimits("Symbiosis above its maximum")).toBe("reflowed");
-    expect(await buddySize()).toEqual(larger);
-
-    // Squeezed below every frame: the window stays squeezed, the skin reflowed.
-    await browser.setWindowSize(200, 300);
-    const squeezed = await buddySize();
-    console.log(`[resize] squeezed: asked 200x300 (outer), window ${squeezed.width}x${squeezed.height}`);
-    await applySkin(browser, me, packName("total-chaos"));
-    expect(await laysPerLimits("Total Chaos in a squeezed window")).toBe("reflowed");
-    expect(await buddySize()).toEqual(squeezed);
   });
 });

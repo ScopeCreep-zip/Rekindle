@@ -1,5 +1,5 @@
 import { type Component, For, type JSX, Show } from "solid-js";
-import type { ReflowPiece, ShellNode } from "../../ipc/commands/dto_skin_tree";
+import type { ShellNode } from "../../ipc/commands/dto_skin_tree";
 import type { Flow } from "./reflow";
 
 /**
@@ -12,20 +12,12 @@ import type { Flow } from "./reflow";
  */
 const ReflowLayout: Component<{
   flow: Flow;
-  /** The frame's horizontal repeating strips, in pack order: the title band's ground. */
-  strips: ReflowPiece[];
   node: (n: ShellNode) => JSX.Element;
   /** The tree root's signal attributes, as the authored tree carries them. */
   attrs: Record<string, string>;
 }> = (props) => {
-  const strip = (): Record<string, string> | undefined => {
-    const s = props.strips[0];
-    return s
-      ? { "--reflow-strip": `url("${s.image}")`, "--reflow-strip-h": `${s.height}px` }
-      : undefined;
-  };
   return (
-    <div class="skin-reflow" style={strip()} {...props.attrs}>
+    <div class="skin-reflow" {...props.attrs}>
       <For each={props.flow.sections}>
         {(s) => (
           <Show when={s.nodes.length > 0}>

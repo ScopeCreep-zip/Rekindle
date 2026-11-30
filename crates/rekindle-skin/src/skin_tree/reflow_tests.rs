@@ -2,8 +2,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rekindle_types::dto::skin::SkinWindow;
 use rekindle_types::dto::skin_action::{
-    AppSignal, Capability, EngineView, NodeState, SkinAction, SkinEvent,
+    AppSignal, Capability, EngineView, NodeState, NodeTrigger, SkinAction, SkinEvent,
 };
+use rekindle_types::dto::skin_reflow::{ReflowNode, ReflowShow};
 use rekindle_types::dto::skin_tree::{NodeRole, ShellNode, SkinNode, ViewKey};
 
 use crate::{builtin, serve, validate};
@@ -47,55 +48,50 @@ fn assert_served_control(
     }
 }
 
-fn assert_flow_art(
+fn assert_flow_presentation(
     pack: &str,
     authored: &SkinNode,
-    reflow: &rekindle_types::dto::skin_reflow::ReflowNode,
+    reflow: &ReflowNode,
     known: impl Fn(&str) -> bool,
 ) {
-    assert_eq!(
-        reflow.art.is_some(),
-        authored.paint_art().is_some(),
-        "{} {}",
-        pack,
-        authored.id
-    );
-    if let (Some(art), Some(source)) = (&reflow.art, authored.paint_art()) {
-        let geometry = |set: &rekindle_types::dto::skin_tree::NodePieces| {
-            set.iter()
-                .map(|(&slot, piece)| (slot, (piece.width, piece.height)))
-                .collect::<BTreeMap<_, _>>()
-        };
-        assert_eq!(geometry(&art.normal), geometry(&source.normal));
-        assert_eq!(
-            art.states
-                .iter()
-                .map(|(state, set)| (state, geometry(set)))
-                .collect::<Vec<_>>(),
-            source
-                .states
-                .iter()
-                .map(|(state, set)| (state, geometry(set)))
-                .collect::<Vec<_>>()
+    let id = &authored.id;
+    if authored.interactive() || authored.triggers.iter().any(NodeTrigger::presses) {
+        assert!(
+            matches!(
+                reflow.show,
+                ReflowShow::Text | ReflowShow::Icon | ReflowShow::Mount
+            ),
+            "{pack} {id}"
         );
-        assert_eq!(
-            art.refused.as_ref().map(geometry),
-            source.refused.as_ref().map(geometry)
-        );
-        for piece in art
-            .normal
-            .values()
-            .chain(art.states.values().flatten().map(|(_, p)| p))
-            .chain(art.refused.iter().flatten().map(|(_, p)| p))
-        {
-            assert!(
-                known(&piece.image),
-                "{} {} {}",
-                pack,
-                authored.id,
-                piece.image
-            );
+    }
+    match reflow.show {
+        ReflowShow::Text => assert!(
+            reflow
+                .label
+                .as_ref()
+                .is_some_and(|label| !label.trim().is_empty()),
+            "{pack} {id}"
+        ),
+        ReflowShow::Icon => {
+            if let Some(art) = &reflow.art {
+                for piece in std::iter::once(&art.normal)
+                    .chain(art.states.values())
+                    .chain(&art.refused)
+                {
+                    assert!(known(&piece.image), "{pack} {id} {}", piece.image);
+                    assert!((1..=48).contains(&piece.width) && (1..=48).contains(&piece.height));
+                }
+            } else {
+                assert!(authored
+                    .label
+                    .as_ref()
+                    .is_some_and(|label| label.glyph.is_some()));
+            }
         }
+        _ => assert!(reflow.label.is_none(), "{pack} {id}"),
+    }
+    if reflow.show != ReflowShow::Icon {
+        assert!(reflow.art.is_none(), "{pack} {id}");
     }
 }
 
@@ -167,9 +163,6 @@ fn every_served_flow_preserves_the_tree_controls_and_resource_inventory() {
                     .iter()
                     .find(|node| node.id == authored.id)
                     .unwrap();
-                if authored.interactive() {
-                    assert!(reflow.label.is_some(), "{} {}", pack.id, authored.id);
-                }
                 if authored
                     .presses()
                     .any(|trigger| matches!(trigger.run, SkinAction::LaunchUrl(_)))
@@ -179,14 +172,11 @@ fn every_served_flow_preserves_the_tree_controls_and_resource_inventory() {
                 if authored.role == NodeRole::ButtonRow(ViewKey::Servers) {
                     tabbed_buttons = true;
                 }
-                assert_flow_art(pack.id, authored, reflow, known);
+                assert_flow_presentation(pack.id, authored, reflow, known);
                 restored_status_arrow |= pack.id == "total-chaos"
                     && shell.window == SkinWindow::Main
                     && authored.role == NodeRole::StatusList
                     && reflow.id == "DownArrow";
-            }
-            for strip in &flow.strips {
-                assert!(known(&strip.image), "{}: {}", pack.id, strip.image);
             }
         }
     }
@@ -467,9 +457,6 @@ fn stealthx_serves_the_send_caption_on_its_chat_menu_popup() {
             .unwrap();
         assert_eq!(text.role, NodeRole::Part);
         assert_eq!(text.label.as_ref().unwrap().text, "Send Text");
-        assert!(!text
-            .triggers
-            .iter()
-            .any(rekindle_types::dto::skin_action::NodeTrigger::presses));
+        assert!(!text.triggers.iter().any(NodeTrigger::presses));
     }
 }

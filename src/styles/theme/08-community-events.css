@@ -67,14 +67,28 @@
 
   /* Toast notifications */
   .toast-container {
-    position: fixed;
-    bottom: 12px;
-    right: 12px;
-    z-index: var(--z-toast);
     display: flex;
-    flex-direction: column-reverse;
+    flex: none;
+    flex-direction: column;
+    padding: 0;
+  }
+
+  .toast-container:has(.toast-item) {
+    position: relative;
+    z-index: var(--z-toast);
     gap: 6px;
-    pointer-events: none;
+    max-block-size: 40vh;
+    padding: 6px;
+    overflow: auto;
+  }
+
+  #root:has(> .toast-container .toast-item) {
+    overflow: auto;
+  }
+
+  #root:has(> .toast-container .toast-item) > .app-frame {
+    position: relative;
+    flex-shrink: 0;
   }
 
   /* The polite and assertive regions (plan E7.3) lay their toasts out as
@@ -93,7 +107,6 @@
     border-radius: 4px;
     font-size: 12px;
     color: var(--color-xfire-text-on-fill);
-    pointer-events: auto;
     cursor: pointer;
     max-width: 320px;
     word-break: normal;

@@ -275,7 +275,7 @@
    * button takes the slot's box with no background, border or visible label
    * of its own (its word stays its accessible name), so the pack's word is
    * not drawn twice (Linux SK17-2: "Send" over "SEND", Onyx's "end"). */
-  [data-skin-role="slot:chatSend"] .message-input-send-btn {
+  .skin-tree [data-skin-role="slot:chatSend"] .message-input-send-btn {
     position: absolute;
     inset: 0;
     margin: 0;
@@ -284,7 +284,7 @@
     background: none;
     box-shadow: none;
   }
-  [data-skin-role="slot:chatSend"] .message-input-send-label {
+  .skin-tree [data-skin-role="slot:chatSend"] .message-input-send-label {
     position: absolute;
     width: 1px;
     height: 1px;

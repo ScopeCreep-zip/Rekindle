@@ -3,11 +3,12 @@
 
 use std::collections::BTreeMap;
 
-use rekindle_types::dto::skin::{TileAxis, WindowLayout};
-use rekindle_types::dto::skin_action::SkinAction;
-use rekindle_types::dto::skin_reflow::{ReflowArt, ReflowNode, ReflowSection, SkinReflow};
+use rekindle_types::dto::skin_action::{NodeTrigger, SkinAction};
+use rekindle_types::dto::skin_reflow::{
+    ReflowArt, ReflowNode, ReflowSection, ReflowShow, SkinReflow,
+};
 use rekindle_types::dto::skin_tree::{
-    NodePiece, NodePieces, NodeRole, SkinNode, SkinTree, SlotKey, WindowButtonKind,
+    NodeArt, NodePiece, NodePieces, NodeRole, SkinNode, SkinTree, SlotKey, WindowButtonKind,
 };
 
 use self::words::action_label;
@@ -38,14 +39,15 @@ fn section(node: &SkinNode, inherited: ReflowSection) -> ReflowSection {
         | NodeRole::ColumnHeader
         | NodeRole::InfoView
         | NodeRole::Slot(SlotKey::ChatArea) => S::Content,
-        NodeRole::TalkingState | NodeRole::Slot(SlotKey::TypingNotice | SlotKey::ChatEdit) => {
+        NodeRole::TalkingState
+        | NodeRole::Slot(SlotKey::TypingNotice | SlotKey::ChatEdit | SlotKey::ChatSend) => {
             S::Composer
         }
         NodeRole::ButtonBar
         | NodeRole::ButtonRow(_)
         | NodeRole::RoomName
         | NodeRole::SideRail
-        | NodeRole::Slot(SlotKey::ChatSend | SlotKey::InfoviewButton) => S::Actions,
+        | NodeRole::Slot(SlotKey::InfoviewButton) => S::Actions,
         _ if node.resize_edge().is_some() => S::Frame,
         _ if node.presses().any(|t| {
             matches!(
@@ -67,6 +69,12 @@ fn section(node: &SkinNode, inherited: ReflowSection) -> ReflowSection {
 fn label(node: &SkinNode) -> Option<String> {
     if let Some(label) = &node.label {
         return Some(label.text.clone());
+    }
+    if let Some(popup) = node
+        .presses()
+        .find(|trigger| matches!(trigger.run, SkinAction::LaunchPopup(_)))
+    {
+        return Some(action_label(&popup.run).to_owned());
     }
     match node.role {
         NodeRole::Tab(view) | NodeRole::Knob(view) => Some(view.title().to_owned()),
@@ -97,81 +105,122 @@ struct Resources<'a> {
     images: &'a BTreeMap<String, Vec<u8>>,
 }
 
+/// Compact art must be a complete image in every state. In particular a
+/// sliced control has words or chrome spread across its pieces.
+fn icon_piece(set: &NodePieces) -> Option<&NodePiece> {
+    let piece = set.values().next()?;
+    (set.len() == 1 && (1..=48).contains(&piece.width) && (1..=48).contains(&piece.height))
+        .then_some(piece)
+}
+
 impl Resources<'_> {
-    fn piece(&self, path: &str, width: u16, height: u16) -> Option<NodePiece> {
-        let image = crate::regions::css::href(self.base, path, self.images)?;
+    fn piece(&self, piece: &NodePiece) -> Option<NodePiece> {
+        let image = crate::regions::css::href(self.base, &piece.image, self.images)?;
         Some(NodePiece {
             image,
-            width,
-            height,
+            ..piece.clone()
         })
     }
 
-    fn pieces(&self, set: &NodePieces) -> Option<NodePieces> {
-        set.iter()
-            .map(|(&slot, piece)| {
-                Some((slot, self.piece(&piece.image, piece.width, piece.height)?))
-            })
-            .collect()
-    }
-
-    fn art(&self, art: &rekindle_types::dto::skin_tree::NodeArt) -> Option<ReflowArt> {
+    fn icon(&self, art: &NodeArt) -> Option<ReflowArt> {
         Some(ReflowArt {
-            normal: self.pieces(&art.normal)?,
+            normal: self.piece(icon_piece(&art.normal)?)?,
             states: art
                 .states
                 .iter()
-                .map(|(&state, set)| Some((state, self.pieces(set)?)))
+                .map(|(&state, set)| Some((state, self.piece(icon_piece(set)?)?)))
                 .collect::<Option<_>>()?,
             refused: match &art.refused {
-                Some(set) => Some(self.pieces(set)?),
+                Some(set) => Some(self.piece(icon_piece(set)?)?),
                 None => None,
             },
         })
     }
+}
+
+fn show(
+    node: &SkinNode,
+    resources: &Resources<'_>,
+    parent: Option<NodeRole>,
+) -> (ReflowShow, Option<String>, Option<ReflowArt>) {
+    use NodeRole as R;
+    use ReflowShow as S;
+    let mount = matches!(
+        node.role,
+        R::Slot(_)
+            | R::View(_)
+            | R::Views
+            | R::InfoView
+            | R::NameField
+            | R::StatusText
+            | R::ChatTitle
+            | R::Drag
+    ) || node.resize_edge().is_some();
+    if mount {
+        return (S::Mount, None, None);
+    }
+    // A branded glyph is already supplied by the node's validated label.
+    if node
+        .label
+        .as_ref()
+        .is_some_and(|label| label.glyph.is_some())
+    {
+        return (S::Icon, label(node), None);
+    }
+    // Prefer words to bitmap text. A window caption button can use its
+    // complete, bounded icon, with the Host's words as its accessible name.
+    let indicator = matches!(node.role, R::Lamp(_) | R::TalkingState)
+        || (node.role == R::Part && matches!(parent, Some(R::Lamp(_) | R::TalkingState)));
+    if (indicator || matches!(node.role, R::WindowButton(_) | R::StatusList))
+        && node.label.is_none()
+    {
+        if let Some(icon) = node.paint_art().and_then(|art| resources.icon(art)) {
+            return (S::Icon, label(node), Some(icon));
+        }
+    }
+    let control = node.interactive() || node.triggers.iter().any(NodeTrigger::presses);
+    if control || node.label.is_some() {
+        return (S::Text, label(node), None);
+    }
+    if !node.children.is_empty() {
+        return (S::Group, None, None);
+    }
+    (S::None, None, None)
 }
 
 fn walk(
     nodes: &[SkinNode],
     resources: &Resources<'_>,
     inherited: ReflowSection,
+    parent: Option<NodeRole>,
     out: &mut Vec<ReflowNode>,
-) -> Option<()> {
+) {
     for node in nodes {
         let section = section(node, inherited);
+        let (show, label, art) = show(node, resources, parent);
         out.push(ReflowNode {
             id: node.id.clone(),
             section,
-            label: label(node),
-            art: match node.paint_art() {
-                Some(art) => Some(resources.art(art)?),
-                None => None,
-            },
+            show,
+            label,
+            art,
         });
-        walk(&node.children, resources, section, out)?;
+        walk(&node.children, resources, section, Some(node.role), out);
     }
-    Some(())
 }
 
-pub(crate) fn serve(
-    tree: &SkinTree,
-    layout: &WindowLayout,
-    base: &str,
-    images: &BTreeMap<String, Vec<u8>>,
-) -> Option<SkinReflow> {
+pub(crate) fn serve(tree: &SkinTree, base: &str, images: &BTreeMap<String, Vec<u8>>) -> SkinReflow {
     let resources = Resources { base, images };
     let mut nodes = Vec::new();
-    walk(&tree.root, &resources, ReflowSection::Frame, &mut nodes)?;
+    walk(
+        &tree.root,
+        &resources,
+        ReflowSection::Frame,
+        None,
+        &mut nodes,
+    );
     nodes.sort_by_key(|node| node.section);
-    let strips = layout
-        .tiles
-        .iter()
-        .filter(|tile| {
-            matches!(tile.x, TileAxis::Repeat { .. }) && !matches!(tile.y, TileAxis::Repeat { .. })
-        })
-        .map(|tile| resources.piece(&tile.image, tile.width, tile.height))
-        .collect::<Option<_>>()?;
-    Some(SkinReflow { nodes, strips })
+    SkinReflow { nodes }
 }
 
 #[cfg(test)]
