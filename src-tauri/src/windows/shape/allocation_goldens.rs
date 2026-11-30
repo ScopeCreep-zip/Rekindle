@@ -127,7 +127,7 @@ fn all_builtin_frames_choose_mode_at_actual_extent_boundaries() {
     for id in builtin_ids() {
         let frames = frames(&id);
         for (&frame, (layout, _)) in &frames {
-            let (w, h) = rekindle_skin::shape::served_minimum(frame, layout).unwrap();
+            let (w, h) = rekindle_skin::shape::authored_minimum(frame, layout).unwrap();
             let (w, h) = (u32::from(w), u32::from(h));
             for (width, height, authored) in [
                 (w, h, true),
@@ -180,6 +180,28 @@ fn community_reflows_at_332_by_290_even_when_the_pack_design_fits() {
     }
 }
 
+fn assert_served_boundary(
+    frames: &skin::SkinFrameMap,
+    frame: SkinWindow,
+    served: (u16, u16),
+    case: &str,
+) {
+    let (width, height) = (u32::from(served.0), u32::from(served.1));
+    let allocation = tile(width, height);
+    let region = skin::authored_region(frames, frame, allocation)
+        .unwrap_or_else(|| panic!("{case} reflows at its served minimum {width}x{height}"));
+    assert!(
+        LogicalShape::project_allocation(&region, allocation).is_some(),
+        "{case} cannot project its authored input into the GTK root"
+    );
+    for (w, h) in [(width - 1, height), (width, height - 1)] {
+        assert!(
+            skin::authored_region(frames, frame, tile(w, h)).is_none(),
+            "{case} is still authored below its served minimum at {w}x{h}"
+        );
+    }
+}
+
 #[test]
 fn builtins_fit_app_content_at_their_served_minima_and_choose_modes_in_both_tiles() {
     use rekindle_skin::shape::{content_area, content_minimum, min_window};
@@ -220,6 +242,7 @@ fn builtins_fit_app_content_at_their_served_minima_and_choose_modes_in_both_tile
                 .find(|s| s.window == frame && s.popup.is_none())
                 .unwrap();
             let served = (shell.min_width, shell.min_height);
+            assert_served_boundary(&frames, frame, served, &format!("{id} {label}"));
             let (preferred_w, preferred_h) = sizing::preferred(frame, Some(layout)).unwrap();
             assert!(preferred_w >= f64::from(served.0) && preferred_h >= f64::from(served.1));
             let design = min_window(layout).unwrap();
@@ -229,7 +252,7 @@ fn builtins_fit_app_content_at_their_served_minima_and_choose_modes_in_both_tile
                 SkinWindow::Main => NodeRole::Views,
                 SkinWindow::Chat | SkinWindow::Community => NodeRole::Slot(SlotKey::ChatArea),
             };
-            for (w, h) in [(368, 555), (332, 290), served] {
+            for (w, h) in [(368, 555), (332, 290)] {
                 let (_, _, content_w, content_h) = content_area(layout, u32::from(w), u32::from(h));
                 let slots_fit = layout
                     .tree
@@ -253,12 +276,6 @@ fn builtins_fit_app_content_at_their_served_minima_and_choose_modes_in_both_tile
                     skin::authored_region(&frames, frame, tile(u32::from(w), u32::from(h)))
                         .is_some();
                 assert_eq!(authored, fits, "{id} {label} at {w}x{h}");
-                if (w, h) == served {
-                    assert!(
-                        authored,
-                        "{id} {label} does not fit at its served minimum {served:?}"
-                    );
-                }
             }
         }
     }

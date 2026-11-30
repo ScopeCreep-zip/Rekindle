@@ -191,7 +191,7 @@ fn a_shell_keeps_the_pack_minimum_when_its_content_already_fits() {
     assert_eq!(shell.min_width, 368);
     assert_eq!(
         Some((shell.min_width, shell.min_height)),
-        shape::served_minimum(SkinWindow::Main, main)
+        shape::authored_minimum(SkinWindow::Main, main)
     );
     let o = main.outsets;
     assert_eq!(shell.min_width, main.min_width + o.left + o.right);

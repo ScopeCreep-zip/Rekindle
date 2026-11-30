@@ -14,7 +14,7 @@ pub(super) fn preferred(frame: SkinWindow, layout: Option<&WindowLayout>) -> Opt
     let Some(layout) = layout else {
         return Some(base.inner);
     };
-    let minimum = rekindle_skin::shape::served_minimum(frame, layout)?;
+    let minimum = rekindle_skin::shape::authored_minimum(frame, layout)?;
     let hints = layout.size_hints;
     let (max_w, max_h) = rekindle_skin::shape::max_size(frame, minimum, &hints);
     Some((

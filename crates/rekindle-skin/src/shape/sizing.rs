@@ -37,86 +37,72 @@ fn aperture(window: SkinWindow, layout: &WindowLayout, width: u16, height: u16) 
         SkinWindow::Main => NodeRole::Views,
         SkinWindow::Chat | SkinWindow::Community => NodeRole::Slot(SlotKey::ChatArea),
     };
-    let (width, height) = (i32::from(width), i32::from(height));
     if let Some(tree) = &layout.tree {
-        for (node, [x, y, slot_w, slot_h]) in tree.boxes(width, height) {
+        for (node, [x, y, slot_w, slot_h]) in tree.boxes(i32::from(width), i32::from(height)) {
             if node.role == role {
-                w = w.min(i64::from((x + slot_w).min(width) - x.max(0)));
-                h = h.min(i64::from((y + slot_h).min(height) - y.max(0)));
+                let [x, y, slot_w, slot_h] = [x, y, slot_w, slot_h].map(i64::from);
+                w = w.min((x + slot_w).min(i64::from(width)) - x.max(0));
+                h = h.min((y + slot_h).min(i64::from(height)) - y.max(0));
             }
         }
     }
     (w, h)
 }
 
-/// The design minimum or the canvas needed for the CSS content box,
-/// whichever is larger. This is also the preferred-size floor for a tree
-/// with a fixed undersized slot (which always presents reflowed).
-fn canvas_minimum(window: SkinWindow, layout: &WindowLayout) -> Option<(u16, u16)> {
-    let (w, h) = min_window(layout)?;
+/// Evaluate both axes independently. CSS insets and tree spans on one
+/// axis depend only on the canvas extent on that axis.
+fn fitting_axes(
+    window: SkinWindow,
+    layout: &WindowLayout,
+    design: (u16, u16),
+    width: u16,
+    height: u16,
+) -> (bool, bool) {
+    let (w, h) = aperture(window, layout, width, height);
+    let (content_w, content_h) = content_minimum(window);
+    (
+        width >= design.0 && w >= i64::from(content_w),
+        height >= design.1 && h >= i64::from(content_h),
+    )
+}
+
+/// Smallest canvas within the authored geometry budget where the pack
+/// frame and the Host's window content fit on both axes.
+#[must_use]
+pub fn authored_minimum(window: SkinWindow, layout: &WindowLayout) -> Option<(u16, u16)> {
+    let design = min_window(layout)?;
     let (content_w, content_h) = content_minimum(window);
     let (_, _, inset_w, inset_h) = content_area(layout, 0, 0);
-    Some((
-        w.max(u16::try_from(i64::from(content_w) - inset_w).ok()?),
-        h.max(u16::try_from(i64::from(content_h) - inset_h).ok()?),
-    ))
+    // Skip extents that cannot fit the frame or even the CSS content box.
+    let first_w = design
+        .0
+        .max(u16::try_from(i64::from(content_w) - inset_w).ok()?);
+    let first_h = design
+        .1
+        .max(u16::try_from(i64::from(content_h) - inset_h).ok()?);
+    let width = (first_w..=u16::try_from(MAX_WINDOW_WIDTH).ok()?)
+        .find(|&w| fitting_axes(window, layout, design, w, first_h).0)?;
+    let height = (first_h..=u16::try_from(MAX_WINDOW_HEIGHT).ok()?)
+        .find(|&h| fitting_axes(window, layout, design, width, h).1)?;
+    Some((width, height))
 }
 
-/// First extent with enough space on this axis. Slot spans are fixed,
-/// stretched or proportional to the available extent, independently per axis.
-fn slot_minimum(min: u16, limit: u16, fits: impl Fn(u16) -> bool) -> u16 {
-    if min >= limit || fits(min) || !fits(limit) {
-        return min;
-    }
-    let (mut lo, mut hi) = (min + 1, limit);
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        if fits(mid) {
-            hi = mid;
-        } else {
-            lo = mid + 1;
-        }
-    }
-    lo
-}
-
-/// Smallest preferred canvas for the pack and the Host's window content.
-/// The actual allocation is still checked against the geometry budget and
-/// the live aperture, including a slot that cannot grow to its content floor.
-#[must_use]
-pub fn served_minimum(window: SkinWindow, layout: &WindowLayout) -> Option<(u16, u16)> {
-    let (w, h) = canvas_minimum(window, layout)?;
-    let (content_w, content_h) = content_minimum(window);
-    Some((
-        slot_minimum(w, u16::try_from(MAX_WINDOW_WIDTH).ok()?, |width| {
-            aperture(window, layout, width, h).0 >= i64::from(content_w)
-        }),
-        slot_minimum(h, u16::try_from(MAX_WINDOW_HEIGHT).ok()?, |height| {
-            aperture(window, layout, w, height).1 >= i64::from(content_h)
-        }),
-    ))
-}
-
-/// Whether the actual CSS extent meets both the design and content minima
+/// Whether the actual CSS extent fits the frame and content on both axes
 /// within the authored geometry budget.
 #[must_use]
 pub fn authored_extent(window: SkinWindow, layout: &WindowLayout, width: u32, height: u32) -> bool {
     if width > MAX_WINDOW_WIDTH || height > MAX_WINDOW_HEIGHT {
         return false;
     }
-    let (Ok(width), Ok(height), Some((min_w, min_h))) = (
+    let (Ok(width), Ok(height), Some(design)) = (
         u16::try_from(width),
         u16::try_from(height),
         min_window(layout),
     ) else {
         return false;
     };
-    if width < min_w || height < min_h {
-        return false;
-    }
-    let (w, h) = aperture(window, layout, width, height);
-    let (content_w, content_h) = content_minimum(window);
-    w >= i64::from(content_w) && h >= i64::from(content_h)
+    let (width_fits, height_fits) = fitting_axes(window, layout, design, width, height);
+    width_fits && height_fits
 }
 
 /// Rekindle's ceiling for the buddy list (`SkinWindow::Main`), the narrow
@@ -168,12 +154,12 @@ pub fn max_size(
     )
 }
 
-/// `layout`'s served maximum: [`max_size`] at its [`served_minimum`].
+/// `layout`'s served maximum: [`max_size`] at its [`authored_minimum`].
 #[must_use]
 pub fn max_window(window: SkinWindow, layout: &WindowLayout) -> Option<(Option<u16>, Option<u16>)> {
     Some(max_size(
         window,
-        served_minimum(window, layout)?,
+        authored_minimum(window, layout)?,
         &layout.size_hints,
     ))
 }
