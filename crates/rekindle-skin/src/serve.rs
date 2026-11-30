@@ -294,6 +294,7 @@ fn disable_popup_send(nodes: &mut [ShellNode]) {
             node.role = NodeRole::Button;
             node.disabled_by.get_or_insert(DisabledBy::Shell);
             node.disabled_reason = Some("Send messages from the conversation window.".into());
+            node.triggers.retain(|trigger| !trigger.on.pointer());
             if node.label.is_none() && node.children.iter().all(|child| child.label.is_none()) {
                 node.label = Some(NodeLabel {
                     text: "Send message".into(),

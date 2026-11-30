@@ -49,7 +49,10 @@ export function isPointer(on: SkinEvent): on is { kind: PointerEvent } {
  *  menu titles included: a control inside `n`. */
 export function holdsControls(n: ShellNode): boolean {
   return (n.children ?? []).some(
-    (c) => (c.triggers ?? []).some((t) => isPointer(t.on)) || holdsControls(c)
+    (c) =>
+      c.disabledReason !== undefined ||
+      (c.triggers ?? []).some((t) => isPointer(t.on)) ||
+      holdsControls(c)
   );
 }
 
@@ -57,7 +60,10 @@ export function holdsControls(n: ShellNode): boolean {
  *  ARIA menubar may not own (Onyx lays its tab strip inside its MenuBar). */
 export function holdsNonMenuControls(n: ShellNode): boolean {
   return (n.children ?? []).some(
-    (c) => (c.role.kind !== "menuTitle" && pressAction(c) !== undefined) || holdsNonMenuControls(c)
+    (c) =>
+      (c.role.kind !== "menuTitle" &&
+        (c.disabledReason !== undefined || pressAction(c) !== undefined)) ||
+      holdsNonMenuControls(c)
   );
 }
 

@@ -453,6 +453,7 @@ fn stealthx_serves_its_popup_send_button_disabled_with_its_caption() {
             Some("Send messages from the conversation window.")
         );
         assert!(button.disabled_by.is_some());
+        assert!(button.triggers.iter().all(|trigger| !trigger.on.pointer()));
         let text = button
             .children
             .iter()
