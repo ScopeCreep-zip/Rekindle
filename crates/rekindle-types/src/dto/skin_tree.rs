@@ -407,6 +407,9 @@ pub struct ShellNode {
     /// the Host (`rekindle_skin::skin_tree::disabled`), never authored.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub disabled_by: Option<DisabledBy>,
+    /// A refusal that applies for the life of this served control.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disabled_reason: Option<String>,
     /// The Host's words over the node (rule N4), drawn by the shell.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<NodeLabel>,
@@ -549,6 +552,7 @@ impl SkinNode {
             shows_with: self.shows_with,
             control_group: self.control_group,
             disabled_by: self.disabled_by,
+            disabled_reason: None,
             label: self.label.clone(),
             menu_names: BTreeMap::new(),
             inset: self.inset,
