@@ -4,6 +4,7 @@ import { asImageKind } from "../ipc/commands/system";
 import type { SettingsState } from "../stores/settings.store";
 import { setSettingsState } from "../stores/settings.store";
 import { addToast } from "../stores/toast.store";
+import { errorMessage } from "../utils/error";
 
 export async function handleLoadSettings(): Promise<void> {
   try {
@@ -74,7 +75,7 @@ export async function handleSetAutoAway(minutes: number): Promise<void> {
     const prefs = await commands.setAutoAway(minutes);
     setSettingsState({ autoAwayMinutes: prefs.autoAwayMinutes });
   } catch (e) {
-    addToast(`Auto-away not changed: ${String(e)}`, "error");
+    addToast(`Auto-away not changed: ${errorMessage(e)}`, "error");
   }
 }
 
