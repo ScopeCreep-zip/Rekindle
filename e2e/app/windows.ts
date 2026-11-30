@@ -254,6 +254,20 @@ export async function treeLimits(b: Browser): Promise<TreeLimits | undefined> {
  * honours it), so restoring an app default narrower than the pack asks a
  * size the window cannot take. The size it was given is returned.
  */
+/** Whether the shown skin serves a tree for the window `b` is in (its `get_skin` shells, by the frame's kind or popup). */
+async function servesTree(b: Browser): Promise<boolean> {
+  return (await b.execute(async () => {
+    const frame = document.querySelector(".app-frame[data-skin-frame], .app-frame[data-skin-popup]");
+    if (!frame) return false;
+    const kind = frame.getAttribute("data-skin-frame");
+    const popup = frame.getAttribute("data-skin-popup");
+    const w = window as unknown as { __TAURI_INTERNALS__: { invoke(cmd: string, args: unknown): Promise<unknown> } };
+    type Shell = { window: string; popup?: { name: string } };
+    const done = (await w.__TAURI_INTERNALS__.invoke("get_skin", { id: null })) as { value: { shells?: Shell[] } };
+    return (done.value.shells ?? []).some((s) => (popup ? s.popup?.name === popup : s.window === kind && !s.popup));
+  })) as boolean;
+}
+
 /**
  * Lay the window `b` is in authored (ADR 0024) before a check of the
  * skin's authored geometry: grow it to at least the served minimum, from
@@ -263,6 +277,15 @@ export async function treeLimits(b: Browser): Promise<TreeLimits | undefined> {
  * caller skips its authored checks when it does not.
  */
 export async function layAuthored(b: Browser, why: string): Promise<boolean> {
+  // A pack that serves no tree for this window (Total Chaos and StealthX lay
+  // no chat window) leaves it the app's own rectangular layout, which ADR
+  // 0024's modes do not touch: nothing to lay authored, and no other pack's
+  // limits to size it by (Linux: Total Chaos's chat kept Combat's 605 px and
+  // waited for an authored frame it never serves).
+  if (!(await servesTree(b))) {
+    console.log(`[layout] ${why}: the skin serves no tree for this window; it keeps the app's own layout`);
+    return true;
+  }
   if (nativeWayland(b)) {
     // Wait for the committed layout, whichever it is.
     await waitUntil(
