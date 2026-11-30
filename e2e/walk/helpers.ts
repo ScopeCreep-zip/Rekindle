@@ -466,3 +466,25 @@ export async function skinPipeline(b: Browser, want?: string): Promise<string> {
       : "not staged (decoding, or never told)";
   return `the Host serves ${answer}; linked ${link}${loaded ? "" : " (not loaded)"}; ${target} ${stage}; layout ${layout}`;
 }
+
+/**
+ * From now until the page reloads, record the window's `[tree-memory]`
+ * console lines (each kept and restored skin-tree place, with its key) and
+ * when they came (`performance.now()`), so a later failure can show every
+ * mount and pack switch before it, not only those after its own watch.
+ * Idempotent.
+ */
+export async function recordTreeMemory(b: Browser): Promise<void> {
+  await b.execute(() => {
+    const w = window as Window & { __treeMemoryLog?: { t: number; text: string }[] };
+    if (w.__treeMemoryLog) return;
+    const log: { t: number; text: string }[] = [];
+    w.__treeMemoryLog = log;
+    const info = console.info.bind(console);
+    console.info = (...args: unknown[]) => {
+      const text = args.map(String).join(" ");
+      if (text.startsWith("[tree-memory]")) log.push({ t: performance.now(), text });
+      info(...args);
+    };
+  });
+}

@@ -18,7 +18,7 @@ registerHooks({
     return next(specifier, context);
   },
 });
-const { initialFire, keepPlace, keptPlace, restoredTreeState } = await import(module.href);
+const { initialFire, keepPlace, keptPlace, placeKey, restoredTreeState } = await import(module.href);
 const { applyTreeOp, initialTreeState } = await import(new URL("./signalEffects.ts", module).href);
 
 const view = (id, key) => ({ id, role: { kind: "view", key }, triggers: [] });
@@ -170,4 +170,21 @@ test("Alloy's served Communities tab shows Communities through the store, kept a
   keepPlace("builtin:alloy:main:", state);
   const remounted = restoredTreeState(keptPlace("builtin:alloy:main:"), alloy);
   assert.deepEqual({ view: remounted.view, pages: remounted.pages }, { view: "communities", pages: { 1: 3 } });
+});
+
+test("a pack switch while a non-default view shows starts the new pack from its own default", () => {
+  // Symbiosis left on Communities; the buddy list then lays Alloy. The new
+  // pack's tree starts on its own default, and what it shows and its store
+  // agree (Friends on Friends' page); a return to Symbiosis starts fresh too.
+  const symbiosis = placeKey("builtin:symbiosis", "main", undefined);
+  const alloyKey = placeKey("builtin:alloy", "main", undefined);
+  keepPlace(symbiosis, { nodes: {}, view: "communities", pages: { 1: 3 } });
+  const opened = restoredTreeState(keptPlace(alloyKey), alloy);
+  assert.deepEqual({ view: opened.view, pages: opened.pages }, { view: "friends", pages: { 1: 0 } });
+  keepPlace(alloyKey, opened);
+  assert.equal(keptPlace(symbiosis), undefined);
+  // A remount of Alloy keeps where Alloy stood, store and view agreeing.
+  keepPlace(alloyKey, { nodes: {}, view: "servers", pages: { 1: 1 } });
+  const remounted = restoredTreeState(keptPlace(alloyKey), alloy);
+  assert.deepEqual({ view: remounted.view, pages: remounted.pages }, { view: "servers", pages: { 1: 1 } });
 });

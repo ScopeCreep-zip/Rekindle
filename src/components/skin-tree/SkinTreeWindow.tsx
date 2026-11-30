@@ -62,7 +62,7 @@ import {
 } from "./signalEffects";
 import { useSlotRegister } from "./slots";
 import { hostMenuName, LabelsAbove, TreeCtx, useTree } from "./tree_context";
-import { initialFire, keepPlace, recordUi, restorePlace, restoreUi } from "./tree_memory";
+import { initialFire, keepPlace, placeKey, recordUi, restorePlace, restoreUi } from "./tree_memory";
 import type { TreePieces } from "./tree_pieces";
 
 /** One node, as the served role draws it and its triggers drive it
@@ -465,7 +465,7 @@ const SkinTreeWindow: Component<{
 }> = (props) => {
   // ADR 0024 §2: the view, pages, focus and scroll survive a new root (a
   // layout flip, or a mount for a re-served shell): tree_memory.ts.
-  const place = `${shownSkin()}:${props.shell.window}:${props.shell.popup?.name ?? ""}`;
+  const place = placeKey(shownSkin(), props.shell.window, props.shell.popup?.name);
   const start = restorePlace(place, props.shell.root);
   const [state, setState] = createStore<TreeState>(start.state);
   createEffect(() => keepPlace(place, { nodes: {}, view: state.view, pages: { ...state.pages } }));

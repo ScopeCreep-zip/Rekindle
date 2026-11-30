@@ -79,9 +79,25 @@ export function keptPlace(key: string): KeptPlace | undefined {
   return places.get(key);
 }
 
+/**
+ * A window's place key: its shell (window, a popup's name), then the shown
+ * skin. One pack's place lasts while that pack shows in the window.
+ */
+export function placeKey(skin: string, window: string, popup: string | undefined): string {
+  return `${window}:${popup ?? ""}|${skin}`;
+}
+
 export function keepPlace(key: string, state: TreeState): void {
   const next = { view: state.view, pages: { ...state.pages } };
   const before = places.get(key);
+  // A pack switch starts the new pack from its own default: the window's
+  // places under any other skin go (a return to a pack is a fresh start,
+  // never a view kept from an earlier visit).
+  const bar = key.indexOf("|");
+  if (bar >= 0) {
+    const shell = key.slice(0, bar + 1);
+    for (const k of [...places.keys()]) if (k !== key && k.startsWith(shell)) places.delete(k);
+  }
   places.set(key, next);
   // A changed place is logged with its key, so a new root that does not
   // start where the old one stood shows which key and place it read.

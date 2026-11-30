@@ -10,6 +10,7 @@ import {
   gone,
   present,
   press,
+  recordTreeMemory,
   resolveIntent,
   shown,
   skinPipeline,
@@ -52,6 +53,8 @@ export async function inBuddy(b: Browser): Promise<void> {
       `the buddy list showed neither its skin's tree nor its own bar: ${await skinPipeline(b)}`
     );
   });
+  // Every skin-tree mount and kept place from here on, for a later failure.
+  await recordTreeMemory(b);
 }
 
 /** Whether the buddy list is drawn as its skin's tree, authored or reflowed (call after `inBuddy`). */

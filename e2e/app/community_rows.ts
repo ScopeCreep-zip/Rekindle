@@ -28,9 +28,9 @@ export async function communityListed(
 }
 
 type Watched = Window & {
+  __treeMemoryLog?: { t: number; text: string }[];
   __viewLog?: string[];
   __viewObserver?: MutationObserver;
-  __viewInfo?: (...args: unknown[]) => void;
   __viewStart?: number;
 };
 type Tagged = HTMLElement & { __viewWatch?: true };
@@ -58,17 +58,6 @@ async function armViewWatch(b: Browser): Promise<void> {
       document.querySelector(".app-frame[data-skin-frame]")?.getAttribute("data-skin-layout") ??
       "none";
     log.push(`0ms ${layout()}, shown ${views() || "none"}`);
-    // The tree's kept place, as tree_memory logs it (each change and each
-    // new root's restore, with its key), in the same timeline.
-    if (!w.__viewInfo) {
-      w.__viewInfo = console.info.bind(console);
-      console.info = (...args: unknown[]) => {
-        const text = args.map(String).join(" ");
-        if (text.startsWith("[tree-memory]"))
-          w.__viewLog?.push(`${Math.round(performance.now() - (w.__viewStart ?? 0))}ms ${text}`);
-        w.__viewInfo?.(...args);
-      };
-    }
     const observer = new MutationObserver(() => {
       const now = `shown ${views() || "none"}`;
       if (!log[log.length - 1]?.endsWith(now))
@@ -97,7 +86,14 @@ async function viewWatch(b: Browser): Promise<string> {
           ? // A remount, or a layout flip (authored and reflowed draw different roots).
             `a new tree root (now ${document.querySelector(".app-frame[data-skin-frame]")?.getAttribute("data-skin-layout") ?? "none"})`
           : "no tree";
-    return `views over time: ${(w.__viewLog ?? []).join(" | ") || "unwatched"}; ${same}`;
+    // Every kept and restored skin-tree place since the buddy list came up
+    // (walk/helpers recordTreeMemory), negative before this watch was armed:
+    // the mounts and keys of the earlier pack switches too.
+    const start = w.__viewStart ?? 0;
+    const memory = (w.__treeMemoryLog ?? [])
+      .map((e) => `${Math.round(e.t - start)}ms ${e.text}`)
+      .join(" | ");
+    return `views over time: ${(w.__viewLog ?? []).join(" | ") || "unwatched"}; ${same}; tree memory: ${memory || "nothing logged"}`;
   })) as string;
 }
 
