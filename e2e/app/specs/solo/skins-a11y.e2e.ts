@@ -53,6 +53,7 @@ import {
   treeGrowth,
   type WindowCase,
 } from "../../windows.ts";
+import { labelNames } from "../../label_in_name.ts";
 
 const OUT = path.join(import.meta.dirname, "..", "..", "out", "skins-a11y");
 const PACKS = builtinPacks();
@@ -389,34 +390,6 @@ describe("every built-in skin keeps the app accessible and laid out", function (
   }
 
   /**
-   * The buddy list's labelled controls whose name or tooltip is not the
-   * label's words (plan SK14, WCAG 2.5.3): a pressable node and a menu title
-   * the Host labels are named by those words, and a pressable node's title
-   * repeats them (the full words where its box cuts them short).
-   */
-  async function labelNames(): Promise<string[]> {
-    return (await browser.execute(() =>
-      Array.from(document.querySelectorAll<HTMLElement>(".skin-tree [data-skin-node]")).flatMap(
-        (el) => {
-          if (!el.matches(".skin-tree-button, .skin-menu")) return [];
-          const label = el.querySelector(":scope > .skin-node-label");
-          const words = (
-            label?.querySelector(".skin-node-label-text, .sr-only")?.textContent ?? ""
-          ).trim();
-          if (!words) return [];
-          const id = el.dataset.skinNode ?? "?";
-          const out: string[] = [];
-          const name = el.getAttribute("aria-label") ?? "";
-          if (name !== words) out.push(`${id} named "${name}", shows "${words}"`);
-          if (el.matches(".skin-tree-button") && el.getAttribute("title") !== words)
-            out.push(`${id} titled "${el.getAttribute("title") ?? ""}"`);
-          return out;
-        }
-      )
-    )) as string[];
-  }
-
-  /**
    * What the Appearance picker gets wrong about the shown skin (plan SK14):
    * the accessible variant's row reads "Meets target sizes" and no pointer
    * shows; a faithful skin shows the pointer naming the accessible skin.
@@ -563,7 +536,7 @@ describe("every built-in skin keeps the app accessible and laid out", function (
       // is one keyboard step away.
       // Label words over the pack's authored buttons (ADR 0024: only where the buddy list lays authored).
       if ((await skinLayoutOf(browser)) === "authored") {
-        const misnamed = await labelNames();
+        const misnamed = await labelNames(browser);
         if (misnamed.length > 0) found["buddy-list: label words not the control's name"] = misnamed;
       }
       if (!(await appearanceChordOpens()))
