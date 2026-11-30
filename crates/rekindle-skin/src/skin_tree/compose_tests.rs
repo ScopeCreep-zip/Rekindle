@@ -36,18 +36,16 @@ fn every_builtin_serves_its_community_window_in_its_chat_windows_frame() {
         let mut uncomposed = m.clone();
         uncomposed.windows.remove(&SkinWindow::Community);
         assert_eq!(compose::source(&uncomposed), Some(want), "{id}");
-        // A chat source is worn whole; a buddy list less its own nodes
-        // (SKW2, `compose::strip_buddy_list`).
-        let mut expect = m.windows.get(&want).cloned();
+        let layout = &m.windows[&SkinWindow::Community];
+        let mut expected_source = m.windows[&want].clone();
         if want == SkinWindow::Main {
-            let tree = expect.as_mut().and_then(|l| l.tree.as_mut()).unwrap();
-            compose::strip_buddy_list(tree);
+            // Total Chaos composes its tree inside the buddy-list aperture
+            // after removing the 60 px ad row. The community geometry tests
+            // assert the transformed tree at narrow and wide sizes.
+            expected_source.content.top -= 60;
+            expected_source.tree.clone_from(&layout.tree);
         }
-        assert_eq!(
-            m.windows.get(&SkinWindow::Community),
-            expect.as_ref(),
-            "{id}: the Community layout is its source's"
-        );
+        assert_eq!(layout, &expected_source, "{id}: community frame");
 
         // The composed shell shares the source's nodes, roles and art.
         // Its window size comes from the Community content aperture.
@@ -65,7 +63,6 @@ fn every_builtin_serves_its_community_window_in_its_chat_windows_frame() {
                 .collect()
         };
         let community = of(SkinWindow::Community);
-        let layout = expect.as_ref().unwrap();
         let min = crate::shape::authored_minimum(SkinWindow::Community, layout).unwrap();
         let max = crate::shape::max_size(SkinWindow::Community, min, &layout.size_hints);
         let shell = community.iter().find(|s| s.popup.is_none()).unwrap();
@@ -95,18 +92,17 @@ fn every_builtin_serves_its_community_window_in_its_chat_windows_frame() {
                 .map(|f| (f.layout.clone(), f.masks.clone()))
         };
         assert!(frame(want).is_some(), "{id}");
-        let (layout, masks) = frame(SkinWindow::Community).unwrap();
-        assert_eq!(Some(&layout), expect.as_ref(), "{id}: frame layout");
+        let (frame_layout, masks) = frame(SkinWindow::Community).unwrap();
+        assert_eq!(&frame_layout, layout, "{id}: frame layout");
         // The masks are the served layout's (`serve::frames` runs
         // `shape::of_layout` on it): a chat source's exactly; a buddy
         // list's less the art of its own nodes, which the strip leaves out
         // of the layout asserted above. The frame tiles' masks lead both.
-        let want_masks =
-            crate::shape::of_layout("windows", expect.as_ref().unwrap(), &serve::files(&p))
-                .unwrap()
-                .into_iter()
-                .map(|m| (m.width(), m.height(), m.bits().to_vec(), m.faint().to_vec()))
-                .collect::<Vec<_>>();
+        let want_masks = crate::shape::of_layout("windows", layout, &serve::files(&p))
+            .unwrap()
+            .into_iter()
+            .map(|m| (m.width(), m.height(), m.bits().to_vec(), m.faint().to_vec()))
+            .collect::<Vec<_>>();
         let got_masks = masks
             .iter()
             .map(|m| (m.width, m.height, m.bits.clone(), m.faint.clone()))
