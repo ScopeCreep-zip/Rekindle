@@ -103,6 +103,15 @@ export async function applySkin(b: Browser, user: User, name: string): Promise<s
     // Which side stopped, against the sheet linked before the pick.
     throw new Error(`Settings never linked ${name}'s sheet (before the pick ${before || "none"}): ${await skinPipeline(b)}`);
   });
+  // Every window applies a new skin itself, after decoding its own art, and
+  // a journey's next step acts in the buddy list: it shows the applied skin
+  // before this returns. The Host's per-window served skin (get_skin, what
+  // servedSkinShown compares) names the skin a window shows now, so it
+  // cannot stand for the one just chosen: Alloy's community step pressed
+  // Symbiosis's tree, Alloy's mounting 0.6-0.8 s later (disabled-reasons).
+  await switchTo(b, BUDDY);
+  await skinShown(b, href);
+  await switchTo(b, SETTINGS);
   return href;
 }
 
