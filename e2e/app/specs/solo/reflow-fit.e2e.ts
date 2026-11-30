@@ -47,8 +47,12 @@ describe("compact skin layout", function () {
         if (!root) return ["Missing compact layout"];
         const result: string[] = [];
         if (getComputedStyle(root).borderTopWidth !== "1px") result.push("Missing frame edge");
-        if (root.scrollWidth > root.clientWidth + 1) result.push("Horizontal overflow");
         if (root.querySelector("[data-reflow-show=none]")) result.push("Rendered decorative nodes");
+        const rows = root.querySelectorAll(".group-chat-header, .chat-peer-status");
+        const overflow = [root, ...rows].filter(
+          (element) => element.scrollWidth > element.clientWidth + 1
+        );
+        result.push(...overflow.map((element) => `Horizontal overflow in ${element.className}`));
         const icons = Array.from(root.querySelectorAll("[data-reflow-art]"));
         if (
           icons.some((icon) => {

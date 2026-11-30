@@ -4,7 +4,7 @@
 import { browser, expect } from "@wdio/globals";
 import { switchTo } from "../../../walk/helpers.ts";
 import { BUDDY, openSettings } from "../../../walk/nav.ts";
-import { applySkin, createIdentity, newUser, type User } from "../../journeys.ts";
+import { applySkin, createIdentity, newUser, skinShown, type User } from "../../journeys.ts";
 import { builtinPacks } from "../../skin-pack.ts";
 import {
   nativeWayland,
@@ -60,7 +60,9 @@ describe("a skin's window size (SK2-N4 fit)", function () {
     if (!wayland) await sizeWindow(browser, { width: 200, height: 300 });
     const before = await buddySize();
 
-    await applySkin(browser, me, packName("total-chaos"));
+    const href = await applySkin(browser, me, packName("total-chaos"));
+    await switchTo(browser, BUDDY);
+    await skinShown(browser, href);
     if (wayland) {
       await laysPerLimits("Total Chaos at the Wayland allocation");
       return;
