@@ -6,7 +6,8 @@ use std::num::NonZeroUsize;
 use rekindle_records::port::{RecordSchema, RouteClass};
 
 use super::{pair, toggle, Netsim, PortEvent};
-use crate::network::{Faults, LaggingGets, NetRecord};
+use crate::fault_state::LaggingGets;
+use crate::network::NetRecord;
 use crate::records::GET_COUNT;
 
 /// A fault to put in force (plan C9.3).
@@ -341,25 +342,6 @@ impl Writes {
                     }
             }
         }
-    }
-}
-
-impl Faults {
-    /// How many replicas take `node`'s set of `key`/`subkey`: `None` when
-    /// no write fault selects it, else the fewest any selecting fault
-    /// allows (`0` for [`Fault::WriteFails`]).
-    pub(crate) fn accepting(
-        &self,
-        node: usize,
-        key: &str,
-        subkey: u32,
-        record: Option<&NetRecord>,
-    ) -> Option<usize> {
-        self.write_limits
-            .iter()
-            .filter(|((n, of), _)| *n == node && of.selects(node, key, subkey, record))
-            .map(|(_, accepting)| *accepting)
-            .min()
     }
 }
 
