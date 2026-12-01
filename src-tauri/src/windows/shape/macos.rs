@@ -108,6 +108,10 @@ pub(super) fn start(
             let current = Arc::clone(&current);
             let ignoring = Arc::clone(&ignoring);
             if let Err(error) = window.run_on_main_thread(move || {
+                if super::super::skin_load::is_staged(&target) {
+                    let _ = done.send(());
+                    return;
+                }
                 let shape = current.lock();
                 let want = visible
                     && shape.as_ref().is_some_and(|silhouette| {

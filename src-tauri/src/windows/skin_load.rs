@@ -23,6 +23,8 @@ use self::allocation::set_allocation_staged;
 
 #[cfg(any(target_os = "linux", test))]
 mod allocation;
+#[cfg(target_os = "macos")]
+mod macos;
 mod state;
 
 use self::state::{Apply, Opening, State};
@@ -112,8 +114,9 @@ pub(super) fn page_started(window: &WebviewWindow) {
         return;
     }
     state.new_document();
+    let staged = state.staged;
     drop(state);
-    if framed(window) && window.is_visible().unwrap_or(false) {
+    if !staged && framed(window) && window.is_visible().unwrap_or(false) {
         request(window, Show::Raise);
     }
 }
@@ -167,6 +170,12 @@ fn update(window: &WebviewWindow, load: &Arc<Load>) {
             drop(state);
             #[cfg(target_os = "linux")]
             prepare_allocation(window);
+            #[cfg(target_os = "macos")]
+            log_window(
+                macos::stage(window),
+                window,
+                "stage transparent AppKit window",
+            );
         }
         return;
     }
@@ -266,13 +275,16 @@ fn show_timeout_dialog(window: &WebviewWindow, _: &Load) {
         .show(move |_| log_window(target.destroy(), &target, "close failed skin window"));
 }
 
-pub(crate) fn is_revealed(window: &WebviewWindow) -> bool {
-    let staged = registry(window.app_handle())
+pub(crate) fn is_staged(window: &WebviewWindow) -> bool {
+    registry(window.app_handle())
         .0
         .lock()
         .get(window.label())
-        .is_some_and(|load| load.state.lock().staged);
-    !staged && window.is_visible().unwrap_or(false)
+        .is_some_and(|load| load.state.lock().staged)
+}
+
+pub(crate) fn is_revealed(window: &WebviewWindow) -> bool {
+    !is_staged(window) && window.is_visible().unwrap_or(false)
 }
 
 fn hidden(window: &WebviewWindow) -> bool {
@@ -313,7 +325,11 @@ fn expose(window: &WebviewWindow, show: Show, staged: bool) {
             set_allocation_staged(&widget, false);
         }
     }
-    // A staged GTK window first mapped without focus.
+    #[cfg(target_os = "macos")]
+    if staged {
+        log_window(macos::expose(window), window, "expose staged AppKit window");
+    }
+    // A staged window first mapped without focus.
     if staged || show == Show::Raise {
         super::reveal::reveal(window);
     } else {
