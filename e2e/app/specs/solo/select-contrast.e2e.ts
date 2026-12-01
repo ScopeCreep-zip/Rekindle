@@ -1,14 +1,9 @@
-// Plan E7.14 S5 (moved from E7.12's e2e/layout/select-contrast.spec.ts):
-// WebKitGTK drew the native <select> as a light Adwaita box under a dark
-// skin, its text unreadable (E7.13 Linux finding). Every select is
-// skin-drawn now (theme/91-top-level.css: `appearance: none`,
-// `color-scheme` from the skin's base, themed options). Under every
-// built-in skin, applied for real, each select in Settings → Application
-// and each of its options must be drawn by the skin with the skin's base as
-// its colour scheme, on an opaque ground, its text at WCAG 1.4.3's 4.5:1.
+// Plan E7.14 S5 and ST1. Check WCAG 1.4.3 contrast on the closed
+// Application settings control and its open options under every built-in
+// skin. SettingsSelect draws these options in a portaled listbox.
 
 import { browser, expect } from "@wdio/globals";
-import { byText, shown } from "../../../walk/helpers.ts";
+import { byText, gone, Key, press, shown } from "../../../walk/helpers.ts";
 import { openSettings } from "../../../walk/nav.ts";
 import { applySkin, createIdentity, newUser, type User } from "../../journeys.ts";
 import { builtinPacks } from "../../skin-pack.ts";
@@ -36,27 +31,18 @@ function contrast(fg: Rgba, bg: Rgba): number {
   return (a + 0.05) / (b + 0.05);
 }
 
-interface Painted {
-  what: string;
-  color: string;
-  background: string;
-  appearance: string;
-  scheme: string;
+/** Composite a translucent layer onto an opaque background. */
+function over([r, g, b, opacity]: Rgba, [bgR, bgG, bgB]: Rgba): Rgba {
+  return [
+    opacity * r + (1 - opacity) * bgR,
+    opacity * g + (1 - opacity) * bgG,
+    opacity * b + (1 - opacity) * bgB,
+    1,
+  ];
 }
 
-/** Every select in the window and each of its options, as the engine paints them. */
-const PAINTED = `var out = [];
-var selects = document.querySelectorAll("select.form-select");
-for (var i = 0; i < selects.length; i++) {
-  var s = selects[i], cs = getComputedStyle(s);
-  var label = (s.getAttribute("aria-label") || s.id || ("select " + i));
-  out.push({ what: label, color: cs.color, background: cs.backgroundColor, appearance: cs.appearance, scheme: cs.colorScheme });
-  for (var j = 0; j < s.options.length; j++) {
-    var o = s.options[j], os = getComputedStyle(o);
-    out.push({ what: label + " option " + JSON.stringify(o.textContent.trim()), color: os.color, background: os.backgroundColor, appearance: "none", scheme: cs.colorScheme });
-  }
-}
-return { base: document.documentElement.dataset.skinBase || "", painted: out };`;
+const TRIGGER = '.settings-select-trigger[aria-labelledby~="settings-auto-away-label"]';
+const LIST = ".settings-select-content";
 
 describe("every select reads under every built-in skin", function () {
   this.timeout(900_000);
@@ -68,22 +54,44 @@ describe("every select reads under every built-in skin", function () {
   });
 
   for (const pack of builtinPacks()) {
-    it(`${pack.name}: Settings → Application's selects and options are skin-drawn, opaque and at 4.5:1`, async () => {
+    it(`${pack.name}: the Auto-Away control and its options have opaque grounds and 4.5:1 contrast`, async () => {
       await applySkin(browser, me, pack.name);
       await (await byText(browser, ".form-tab", "Application")).click();
-      await shown(browser, "select.form-select");
-      const { base, painted } = (await browser.execute(PAINTED)) as { base: string; painted: Painted[] };
-      expect(base === "dark" || base === "light").toBe(true);
-      const selects = painted.filter((p) => !p.what.includes(" option "));
-      expect(selects.length).toBeGreaterThan(0);
+      const trigger = await shown(browser, TRIGGER);
+      expect(await trigger.getAttribute("role")).toBe("combobox");
+      const closed = await browser.execute((selector) => {
+        const trigger = document.querySelector(selector)!;
+        const control = getComputedStyle(trigger);
+        const value = getComputedStyle(trigger.querySelector(".settings-select-value")!);
+        return { what: "Auto-Away", color: value.color, background: control.backgroundColor };
+      }, TRIGGER);
+      await press(browser, trigger);
+      await shown(browser, LIST);
+      const opened = await browser.execute((selector) => {
+        const list = document.querySelector(selector)!;
+        const background = getComputedStyle(list).backgroundColor;
+        const options = Array.from(list.querySelectorAll('[role="option"]'), (item) => {
+          const style = getComputedStyle(item);
+          return { what: item.textContent?.trim() ?? "", color: style.color, background: style.backgroundColor };
+        });
+        return { background, options };
+      }, LIST).finally(async () => {
+        await browser.keys(Key.Escape);
+        await gone(browser, LIST);
+      });
+      expect(opened.options.length).toBeGreaterThan(1);
+      const listGround = parse(opened.background);
       const wrong: string[] = [];
+      if (listGround[3] !== 1) wrong.push(`Options list ground ${opened.background} is translucent`);
+      const closedGround = parse(closed.background);
+      if (closedGround[3] !== 1) wrong.push(`Auto-Away ground ${closed.background} is translucent`);
+      const painted = [
+        { ...closed, ground: closedGround },
+        ...opened.options.map((option) => ({ ...option, ground: over(parse(option.background), listGround) })),
+      ];
       for (const p of painted) {
-        if (p.appearance !== "none") wrong.push(`${p.what}: appearance ${p.appearance}, not skin-drawn`);
-        if (p.scheme !== base) wrong.push(`${p.what}: color-scheme ${p.scheme}, the skin's base is ${base}`);
-        const bg = parse(p.background);
-        if (bg[3] !== 1) wrong.push(`${p.what}: ground ${p.background} is not opaque`);
-        const ratio = contrast(parse(p.color), bg);
-        if (ratio < 4.5) wrong.push(`${p.what}: ${p.color} on ${p.background} is ${ratio.toFixed(2)}:1`);
+        const ratio = contrast(over(parse(p.color), p.ground), p.ground);
+        if (ratio < 4.5) wrong.push(`${p.what}: contrast is ${ratio.toFixed(2)}:1`);
       }
       expect(wrong).toEqual([]);
     });
