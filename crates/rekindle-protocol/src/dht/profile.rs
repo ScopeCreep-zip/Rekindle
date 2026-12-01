@@ -31,6 +31,14 @@ pub struct ProfileFields<'a> {
     pub route_blob: &'a [u8],
 }
 
+/// The aggregate result of writing the login fields and whether the
+/// submitted route is the one retained for the profile's route subkey.
+#[derive(Debug)]
+pub struct ProfilePublication<T = SetOutcome> {
+    pub fields: T,
+    pub route_landed: bool,
+}
+
 /// Create our profile record (a fresh owner key), publish `fields`, and
 /// hold it writable for the session. Returns the session lease (released
 /// when the profile is rotated away, else at logout), the record key, its
@@ -45,13 +53,30 @@ pub struct ProfileFields<'a> {
 pub async fn create_profile(
     pool: &dyn RecordPort,
     fields: ProfileFields<'_>,
-) -> Result<(LeaseId, String, zeroize::Zeroizing<String>, SetOutcome), ProtocolError> {
+) -> Result<
+    (
+        LeaseId,
+        String,
+        zeroize::Zeroizing<String>,
+        ProfilePublication,
+    ),
+    ProtocolError,
+> {
     let (lease, key, keypair) = pool
         .create(&rekindle_records::schema::profile(), None)
         .await?;
-    let outcome = publish_fields(pool, &key, fields, "profile create").await?;
+    let publication = publish_fields(pool, &key, fields, "profile create").await;
+    let outcome = publication.fields?;
     tracing::info!(key = %key, name = %fields.display_name, ?outcome, "profile record created");
-    Ok((lease, key, keypair, outcome))
+    Ok((
+        lease,
+        key,
+        keypair,
+        ProfilePublication {
+            fields: outcome,
+            route_landed: publication.route_landed,
+        },
+    ))
 }
 
 /// Hold our existing profile record writable for the session. Returns the
@@ -74,15 +99,13 @@ pub async fn open_profile(
 
 /// Publish the login fields to our profile (needs the session lease from
 /// [`open_profile`]). Returns the first missed outcome
-/// ([`SetOutcome::missed`]), or `Landed`.
-///
-/// # Errors
-/// The record could not be reached, or a write failed outright.
+/// ([`SetOutcome::missed`]), `Landed`, or a write error, along with the
+/// result for the route subkey itself.
 pub async fn publish_profile_fields(
     pool: &dyn RecordPort,
     key: &str,
     fields: ProfileFields<'_>,
-) -> Result<SetOutcome, ProtocolError> {
+) -> ProfilePublication<Result<SetOutcome, ProtocolError>> {
     publish_fields(pool, key, fields, "profile reopen").await
 }
 
@@ -182,14 +205,13 @@ pub fn status_payload(status: u8, now_ms: i64) -> Vec<u8> {
 /// Write the login fields (display name, status message, prekey device list,
 /// route blob), all durable. Not the STATUS: the session's one STATUS
 /// publisher writes it once the profile is open, so login never writes a
-/// status over one the user already picked (plan C7.8c). Returns the first
-/// missed outcome ([`SetOutcome::missed`]), or `Landed`.
+/// status over one the user already picked (plan C7.8c).
 async fn publish_fields(
     pool: &dyn RecordPort,
     key: &str,
     fields: ProfileFields<'_>,
     context: &str,
-) -> Result<SetOutcome, ProtocolError> {
+) -> ProfilePublication<Result<SetOutcome, ProtocolError>> {
     let writes = [
         (SUBKEY_DISPLAY_NAME, fields.display_name.as_bytes().to_vec()),
         (
@@ -213,6 +235,20 @@ async fn publish_fields(
         )
     }))
     .await;
+    let route_landed = outcomes.iter().any(|(subkey, outcome)| {
+        *subkey == SUBKEY_ROUTE_BLOB && outcome.as_ref().is_ok_and(|outcome| !outcome.missed())
+    });
+    ProfilePublication {
+        fields: report_fields(key, context, outcomes),
+        route_landed,
+    }
+}
+
+fn report_fields(
+    key: &str,
+    context: &str,
+    outcomes: Vec<(u32, Result<SetOutcome, ProtocolError>)>,
+) -> Result<SetOutcome, ProtocolError> {
     let mut first_miss = SetOutcome::Landed;
     for (subkey, outcome) in outcomes {
         let outcome = outcome?;
