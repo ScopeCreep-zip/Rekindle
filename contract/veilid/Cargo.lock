@@ -2664,6 +2664,7 @@ dependencies = [
  "tokio-util",
  "tracing",
  "veilid-core",
+ "zeroize",
 ]
 
 [[package]]
@@ -2675,10 +2676,12 @@ dependencies = [
  "parking_lot",
  "rekindle-lifecycle",
  "rekindle-records",
+ "rekindle-secrets",
  "rekindle-utils",
  "tokio",
  "tokio-util",
  "tracing",
+ "zeroize",
 ]
 
 [[package]]
@@ -2687,11 +2690,13 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "rekindle-codec",
+ "rekindle-secrets",
  "rekindle-types",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
+ "zeroize",
 ]
 
 [[package]]
@@ -2767,6 +2772,7 @@ version = "0.1.0"
 dependencies = [
  "rekindle-protocol",
  "rekindle-records",
+ "rekindle-route",
  "rekindle-types",
  "tokio",
  "veilid-core",

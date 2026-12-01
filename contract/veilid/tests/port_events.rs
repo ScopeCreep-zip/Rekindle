@@ -8,9 +8,12 @@
 //! from the `ApiTracingLayer` an application installs,
 //! `logging/api_tracing_layer.rs:16`).
 
+use std::sync::Arc;
+
 use rekindle_protocol::dht::backend::VeilidDht;
 use rekindle_protocol::ports::{to_port_event, VeilidPorts};
 use rekindle_records::port::{DhtBackend, OpenIntent, PortEvent, RecordSchema};
+use rekindle_route::ordered_watch::Follow;
 use rekindle_veilid_contract::{node_config, profile, start_node, EVENT_WAIT};
 use tokio::sync::watch;
 use veilid_core::{
@@ -25,9 +28,14 @@ use veilid_core::{
 #[tokio::test]
 async fn attachment_and_shutdown_map_through_the_ports() {
     let (_ready_tx, ready) = watch::channel(true);
-    let (ports, mut events) = VeilidPorts::start(&node_config("events-ports"), profile(), ready)
-        .await
-        .expect("ports");
+    let (ports, mut events) = VeilidPorts::start(
+        &node_config("events-ports"),
+        profile(),
+        Follow::shared(ready),
+        Arc::new(|| 0),
+    )
+    .await
+    .expect("ports");
     let mut next = async || {
         tokio::time::timeout(EVENT_WAIT, events.recv())
             .await
@@ -60,14 +68,15 @@ async fn attachment_and_shutdown_map_through_the_ports() {
     assert!(matches!(next().await, PortEvent::Shutdown));
 }
 
-/// `AppMessage` and `AppCall` map, and the call id they carry answers the
-/// call (`mock/app_messaging.rs:100-150`).
+/// `AppMessage` and `AppCall` preserve the mock's incoming route metadata,
+/// and the call id answers the call (`mock/app_messaging.rs:100-150`).
 #[tokio::test]
 async fn app_message_and_call_map() {
     let a = start_node("events-app-a").await;
     let mut b = start_node("events-app-b").await;
     let blob = b.api.new_private_route().await.expect("route").blob;
     let route = a.api.import_remote_private_route(blob).expect("import");
+    let expected_route = Some(route.to_string());
     let rc = a.api.routing_context().expect("routing context");
 
     rc.app_message(Target::RouteId(route.clone()), b"note".to_vec())
@@ -75,7 +84,7 @@ async fn app_message_and_call_map() {
         .expect("message");
     assert!(matches!(
         b.next_event().await,
-        PortEvent::AppMessage { message } if message == b"note"
+        PortEvent::AppMessage { message, route } if message == b"note" && route == expected_route
     ));
 
     let call = tokio::spawn(async move {
@@ -83,10 +92,16 @@ async fn app_message_and_call_map() {
             .await
             .expect("call answered")
     });
-    let PortEvent::AppCall { call_id, message } = b.next_event().await else {
+    let PortEvent::AppCall {
+        call_id,
+        message,
+        route,
+    } = b.next_event().await
+    else {
         panic!("expected AppCall");
     };
     assert_eq!(message, b"ping");
+    assert_eq!(route, expected_route);
     b.api
         .app_call_reply(OperationId::new(call_id.0), b"pong".to_vec())
         .await

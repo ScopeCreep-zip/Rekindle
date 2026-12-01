@@ -2,12 +2,15 @@
 //! the pool's `to_port`/`set_failed`, `ports.rs` `send_error` and
 //! `detach_result`) on the errors veilid-core's mock API actually returns.
 
+use std::sync::Arc;
+
 use rekindle_protocol::dht::backend::VeilidDht;
 use rekindle_protocol::dht::pool::{set_failed, to_port};
 use rekindle_protocol::ports::{peer_route_unusable, VeilidPorts};
 use rekindle_records::port::{
     DhtBackend, DhtErrorKind, OpenIntent, PeerTarget, PortError, RecordSchema, SetOutcome,
 };
+use rekindle_route::ordered_watch::Follow;
 use rekindle_veilid_contract::{node_config, profile, start_node, MockNode};
 use tokio::sync::watch;
 use veilid_core::VeilidAPIError;
@@ -104,9 +107,14 @@ async fn dht_refusals_keep_their_kind_and_classify() {
 #[tokio::test]
 async fn sends_and_detach_through_the_ports() {
     let (ready_tx, ready) = watch::channel(true);
-    let (ports, _events) = VeilidPorts::start(&node_config("errors-ports"), profile(), ready)
-        .await
-        .expect("ports");
+    let (ports, _events) = VeilidPorts::start(
+        &node_config("errors-ports"),
+        profile(),
+        Follow::shared(ready),
+        Arc::new(|| 0),
+    )
+    .await
+    .expect("ports");
     let mut peer = start_node("errors-ports-peer").await;
     let blob = peer.api.new_private_route().await.expect("route").blob;
 
@@ -118,7 +126,7 @@ async fn sends_and_detach_through_the_ports() {
         .expect("a live route delivers");
     assert!(matches!(
         peer.next_event().await,
-        rekindle_records::port::PortEvent::AppMessage { message } if message == b"hello"
+        rekindle_records::port::PortEvent::AppMessage { message, .. } if message == b"hello"
     ));
 
     let unknown = ports
