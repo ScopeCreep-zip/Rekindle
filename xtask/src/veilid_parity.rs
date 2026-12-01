@@ -4,9 +4,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use anyhow::{bail, ensure, Context, Result};
+use sha2::{Digest, Sha256};
 use toml_edit::{ArrayOfTables, DocumentMut, Item};
 
 const UPSTREAM_LOCK: &str = "contract/veilid/upstream/v0.5.8.lock";
+const UPSTREAM_COMMIT: &str = "759da70be95497cfaa2e0bb8c122b16c8cac449e";
+const UPSTREAM_LOCK_SHA256: &str =
+    "2ac4641266b9de6e1946037c7bda6f6487981eafa68eb2d1ec6666c1c1760aaa";
 const PROJECT_LOCKS: [&str; 2] = ["Cargo.lock", "contract/veilid/Cargo.lock"];
 const CRATES_IO: &str = "registry+https://github.com/rust-lang/crates.io-index";
 const VEILID_CRATES: [&str; 3] = ["veilid-core", "veilid-core-optimized", "veilid-tools"];
@@ -30,9 +34,25 @@ const SECURITY_PINS: [(&str, &str); 10] = [
 type Versions = BTreeMap<String, BTreeSet<String>>;
 
 pub(crate) fn check(root: &Path) -> Result<()> {
-    let mut expected = versions(packages(&read_lock(&root.join(UPSTREAM_LOCK))?)?)?;
+    let upstream = read_upstream_lock(root)?;
+    let mut expected = versions(packages(&upstream)?)?;
     replace_stock_pins(&mut expected, &SECURITY_PINS)?;
-    check_locks(root, &expected)
+    check_locks(root, &expected).with_context(|| format!("against Veilid commit {UPSTREAM_COMMIT}"))
+}
+
+fn read_upstream_lock(root: &Path) -> Result<DocumentMut> {
+    let path = root.join(UPSTREAM_LOCK);
+    let contents =
+        std::fs::read_to_string(&path).with_context(|| format!("read {}", path.display()))?;
+    let digest = format!("{:x}", Sha256::digest(contents.as_bytes()));
+    ensure!(
+        digest == UPSTREAM_LOCK_SHA256,
+        "{} does not match the verified lock at Veilid commit {UPSTREAM_COMMIT}",
+        path.display()
+    );
+    contents
+        .parse()
+        .with_context(|| format!("parse {}", path.display()))
 }
 
 fn replace_stock_pins(expected: &mut Versions, pins: &[(&str, &str)]) -> Result<()> {

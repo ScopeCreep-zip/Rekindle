@@ -351,6 +351,10 @@ fn dispatch(cmd: &Command) -> Result<()> {
                     Box::new(|| duplication::check_workspace_lints(&root)),
                 ),
                 (
+                    "veilid-dependency-parity",
+                    Box::new(|| veilid_parity::check(&root)),
+                ),
+                (
                     "supply-chain",
                     Box::new(|| supply_chain::check_supply_chain(&root)),
                 ),
