@@ -26,7 +26,7 @@ rekindle-types = { path = "../../crates/rekindle-types" }
 tokio = { version = "1", features = ["full"] }
 # The same fork and rev as the root (patched below); `mock-api` serves every
 # API path in process (veilid-core Cargo.toml `mock-api`).
-veilid-core = { version = "0.5", default-features = true, features = ["mock-api"] }
+veilid-core = { version = "=0.5.8", default-features = true, features = ["mock-api"] }
 
 [lints.rust]
 warnings = "deny"
@@ -46,8 +46,3 @@ opt-level = 3
 
 [profile.dev.package.veilid-core-optimized]
 opt-level = 3
-
-# Mirrors the root Cargo.toml `[patch.crates-io]` (ADR 0017): veilid-core
-# 0.5.8 plus the route-drain and route-pool fixes (e1158844). Keep the two revs equal.
-[patch.crates-io]
-veilid-core = { git = "https://github.com/radicalkjax/veilid.git", rev = "e1158844e181f311db3747367254f06cf8d2a760" }

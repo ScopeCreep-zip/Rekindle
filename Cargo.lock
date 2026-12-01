@@ -10700,7 +10700,8 @@ checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
 [[package]]
 name = "veilid-core"
 version = "0.5.8"
-source = "git+https://github.com/radicalkjax/veilid.git?rev=e1158844e181f311db3747367254f06cf8d2a760#e1158844e181f311db3747367254f06cf8d2a760"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9ffd7c725d8ceba0b22a8a84d12783448c0d3ec7d4ec92d7c44f6fc089da29e8"
 dependencies = [
  "arc-swap",
  "async-trait",
@@ -10762,7 +10763,8 @@ dependencies = [
 [[package]]
 name = "veilid-core-optimized"
 version = "0.5.8"
-source = "git+https://github.com/radicalkjax/veilid.git?rev=e1158844e181f311db3747367254f06cf8d2a760#e1158844e181f311db3747367254f06cf8d2a760"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a6e6bab731459cf63fbd9ad7c622482ce572e1c9422e88c9b09c5d0bd6847a1a"
 dependencies = [
  "argon2",
  "blake2 0.11.0-rc.6",
@@ -10791,7 +10793,8 @@ dependencies = [
 [[package]]
 name = "veilid-tools"
 version = "0.5.8"
-source = "git+https://github.com/radicalkjax/veilid.git?rev=e1158844e181f311db3747367254f06cf8d2a760#e1158844e181f311db3747367254f06cf8d2a760"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3ff7f5051cdd3ffc2178776a55a138a5dd30905705a14506499aa54aa62457c4"
 dependencies = [
  "android_logger",
  "async-lock",
