@@ -38,28 +38,6 @@ unsound = "all"
 # dependency-audit.md), review by 2027-02-20, or as soon as a compatible
 # patched release exists, whichever comes first.
 ignore = [
-    # glib 0.18.5 (Linux only, via gtk/webkit2gtk 0.18 <- tauri/wry/tao).
-    # Affected: `glib::VariantStrIter` (Variant::array_iter_str). Not
-    # reachable: no crate in our tree calls it (grep of gtk 0.18.2, gio
-    # 0.18.4, gdk 0.18.2, webkit2gtk 2.0.2 sources: only glib itself
-    # defines it); our only glib use is `Cast` in src-tauri/src/platform.rs.
-    # Fixed in glib 0.20, which tauri's GTK 3 stack cannot take.
-    # Re-checked 2026-11-27 (GHSA-wrw7-89jp-8q8g): no call to
-    # `array_iter_str`/`VariantStrIter` in gtk 0.18, gio 0.18, gdk 0.18,
-    # webkit2gtk 2, tao, wry, muda or our crates (src-tauri/src/platform.rs:168
-    # imports only `Cast`).
-    { id = "RUSTSEC-2024-0429", reason = "glib: VariantStrIter is never called in our tree; gtk-rs 0.18 is pinned by tauri/wry's GTK 3 stack (review by 2027-02-20)" },
-    # quick-xml 0.28.2 (Linux only, via wayland-scanner 0.30.1 <- wayland-client 0.30.2 <-
-    # gdkwayland 0.18.2 <- rekindle-desktop, the window shape's safe announce_csd, SK0 S3/S5).
-    # Advisories: O(N^2) duplicate-attribute check and unbounded NsReader namespace
-    # allocation on attacker-supplied XML. Not reachable: wayland-scanner is a proc-macro
-    # (`proc-macro = true`), so quick-xml runs only inside rustc at build time, parsing the
-    # protocol XML bundled in wayland-client; `cargo tree -e no-proc-macro -i quick-xml@0.28.2
-    # --target all` prints nothing, i.e. no shipped binary contains it. Fixed in quick-xml
-    # >= 0.41; wayland-scanner 0.30 requires ^0.28 and gdkwayland 0.18.2 (the last GTK 3
-    # release, pinned by tauri's GTK 3 stack) requires wayland-client 0.30.
-    { id = "RUSTSEC-2026-0194", reason = "quick-xml 0.28 runs only inside the wayland-scanner proc-macro at build time on wayland-client's bundled protocol XML; not in any shipped binary (cargo tree -e no-proc-macro); gdkwayland 0.18 pins it (review by 2027-02-28)" },
-    { id = "RUSTSEC-2026-0195", reason = "quick-xml 0.28 NsReader runs only inside the wayland-scanner proc-macro at build time on wayland-client's bundled protocol XML; not in any shipped binary (cargo tree -e no-proc-macro); gdkwayland 0.18 pins it (review by 2027-02-28)" },
     # lru 0.7.8 (via reed-solomon-erasure 6.0.0, the latest release, which
     # pins lru ^0.7.8 <- rekindle-video FEC, in the desktop app). Advisory:
     # `LruCache::pop()` is not panic-safe; UB needs a key whose `Drop`
@@ -97,11 +75,7 @@ ignore = [
     { id = "RUSTSEC-2026-0150", reason = "audiopus_sys: libopus build crate under opus 0.3 (rekindle-voice, rekindle-files); libopus itself is maintained; advisory is the CMake 4 build break, not a defect in code; replacing the Opus binding is its own media-engine slice (ADR 0015) (review by 2027-02-20)" },
     { id = "RUSTSEC-2026-0543", reason = "chrono: our direct use (quiet hours, CLI/TUI/xtask timestamps) moves to a maintained time crate in its own slice with chrono-tz; no safe upgrade exists (review by 2027-02-20)" },
     { id = "RUSTSEC-2026-0555", reason = "chrono-tz: quiet-hours IANA zones in src-tauri; replaced together with chrono in its own slice; no safe upgrade exists (review by 2027-02-20)" },
-    { id = "RUSTSEC-2026-0559", reason = "chrono-tz-build: build-time only, under chrono-tz 0.9; goes with it (review by 2027-02-20)" },
-    { id = "RUSTSEC-2024-0384", reason = "instant: via parking_lot 0.11 <- reed-solomon-erasure 6 (rekindle-video FEC, latest release); on native targets it is std::time::Instant (review by 2027-02-20)" },
     { id = "RUSTSEC-2024-0436", reason = "paste: build-time proc-macro under veilid-core's pinned tree (netlink, macro_rules_attribute; ADR 0017 forbids bumping it here) (review by 2027-02-20)" },
-    { id = "RUSTSEC-2026-0441", reason = "pin-utils: via futures-util 0.3 (the whole async stack); a one-macro crate with no open defect; goes when futures-util drops it (review by 2027-02-20)" },
-    { id = "RUSTSEC-2024-0370", reason = "proc-macro-error: build-time proc-macro under glib-macros/gtk3-macros 0.18, pinned by tauri/wry's GTK 3 stack (Linux only) (review by 2027-02-20)" },
     { id = "RUSTSEC-2026-0173", reason = "proc-macro-error2: build-time proc-macro under hax-lib-macros <- libcrux-ml-kem 0.0.12 (pinned for RUSTSEC-2026-0212, KAT-tested) (review by 2027-02-20)" },
     { id = "RUSTSEC-2026-0371", reason = "zbus_names: folded into zbus upstream; zbus 5 is ours (os_notify, portal_shortcuts) and notify-rust's/tauri plugins'; all move together on the next zbus release they take (review by 2027-02-20)" },
     { id = "RUSTSEC-2026-0370", reason = "zvariant: folded into zbus upstream; moves with zbus 5 as above (review by 2027-02-20)" },
