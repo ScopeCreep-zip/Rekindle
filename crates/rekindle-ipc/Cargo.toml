@@ -37,7 +37,7 @@ subtle = "2"
 
 # IPC transport encryption (Noise IK)
 snow = { git = "https://github.com/mcginty/snow", rev = "295dc7b", default-features = false, features = [ "ring-resolver" ] }
-curve25519-dalek = "=5.0.0"
+curve25519-dalek = "=5.1.0"
 blake2 = "=0.11.0-rc.6"
 
 [target.'cfg(unix)'.dependencies]
