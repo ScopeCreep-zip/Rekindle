@@ -47,7 +47,7 @@ const imports = {
   // content (immediate unless a test holds it), the mode committed in the
   // same update as the sheet, and the acknowledgement after it.
   "./skin_layout": `
-    export const skinLayoutMode = () => "authored";
+    export const skinLayoutMode = () => fixture.mode ?? "authored";
     export const followSkinLayout = () => () => {};
     export function snapshotFor(href, signal) {
       return fixture.snapshotFor
@@ -104,7 +104,7 @@ globalThis.window = { location: { pathname: "/profile", search: "?key=friend" } 
 globalThis.document = {
   documentElement: { dataset: {} },
   getElementById: (id) => fixture.links.find((link) => link.id === id && !link.removed) ?? null,
-  querySelector: (selector) => selector === '.app-frame[data-skin-frame="main"]',
+  querySelector: (selector) => selector === '.app-frame[data-skin-frame="main"]' ? {} : null,
   createElement: () => new Element(),
   head: { appendChild: (link) => fixture.links.push(link) },
   // The alert goes before the page (prepend), in flow above it, so it
@@ -263,6 +263,32 @@ test("a framed window commits its sheet only with the layout of the same skin, t
     media: undefined,
   });
   assert.deepEqual(fixture.order.slice(-2), ["finish", `acknowledge ${nextSkin.tokensHref}`]);
+});
+
+test("a buddy list can finish opening when its tree reflows before mounting", async () => {
+  await openDocument("layout-during-mount", "buddy-list");
+  const query = document.querySelector;
+  let notify;
+  let mountedSelector;
+  document.querySelector = (selector) => selector === mountedSelector ? {} : null;
+  globalThis.MutationObserver = class {
+    constructor(callback) { notify = callback; }
+    observe() {}
+    disconnect() {}
+  };
+  try {
+    await apply({ ...nextSkin, shells: [{ window: "main", images: [], reflow: {} }] });
+    assert.equal(fixture.finishes.length, 1);
+    fixture.mode = "reflowed";
+    mountedSelector = '.app-frame[data-skin-frame="main"] .skin-reflow';
+    notify();
+    await flush();
+    assert.deepEqual(fixture.finishes.at(-1), ["2", nextSkin.tokensHref]);
+  } finally {
+    document.querySelector = query;
+    delete fixture.mode;
+    delete globalThis.MutationObserver;
+  }
 });
 
 
