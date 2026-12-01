@@ -264,12 +264,76 @@ async fn a_reply_to_an_expired_call_is_ignored() {
     ));
 }
 
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_local_pool_eviction_preserves_the_import_and_retries_once() {
+    let (sim, mut nodes) = Netsim::nodes(2, 25);
+    let _pump = sim.start();
+    let target = route_to_1(&sim, &mut nodes).await;
+    let mut profile = SafetyProfile::default_dht();
+    profile.hop_count = 3;
+
+    sim.fault(Fault::PoolRouteEvicted {
+        node: 0,
+        attempts: 2,
+    });
+    assert!(matches!(
+        nodes[0]
+            .ports
+            .messages
+            .send(&target, &profile, vec![0])
+            .await,
+        Err(PortError::Send(_))
+    ));
+
+    sim.fault(Fault::PoolRouteEvicted {
+        node: 0,
+        attempts: 1,
+    });
+    let (us, them) = nodes.split_at_mut(1);
+    let callee = async {
+        loop {
+            if let PortEvent::AppCall {
+                call_id,
+                message,
+                route,
+            } = recv(&mut them[0]).await
+            {
+                assert_eq!(message, [1]);
+                assert_eq!(route.as_deref(), Some(target.as_str()));
+                them[0]
+                    .ports
+                    .messages
+                    .reply(call_id, vec![2])
+                    .await
+                    .unwrap();
+                break;
+            }
+        }
+    };
+    let (answer, ()) = tokio::join!(
+        us[0].ports.messages.call(&target, &profile, vec![1]),
+        callee,
+    );
+    assert_eq!(answer.unwrap(), [2]);
+    sim.quiesce().await;
+    let trace = sim.trace();
+    assert_eq!(
+        trace
+            .of(0)
+            .filter(|e| *e == "local pool route evicted at 4 hops")
+            .count(),
+        3
+    );
+    assert_eq!(trace.of(1).filter(|e| *e == "1<-0 AppCall").count(), 1);
+    assert!(!trace.of(1).any(|e| e == "1<-0 AppMessage"));
+}
+
 #[test]
 fn the_call_timeout_follows_veilid_s_hop_rule() {
     let mut profile = SafetyProfile::default_dht();
     profile.hop_count = 0;
-    // Floor 3 hops: 5 s + 500 ms × (6 − 4).
-    assert_eq!(call_timeout(&profile), Duration::from_secs(6));
+    // Four safety hops: 5 s + 500 ms × (8 − 4).
+    assert_eq!(call_timeout(&profile), Duration::from_secs(7));
     profile.hop_count = 4;
     assert_eq!(call_timeout(&profile), Duration::from_secs(7));
 }

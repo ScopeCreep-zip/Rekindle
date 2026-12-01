@@ -29,9 +29,8 @@ pub fn app_context(state: &Arc<AppState>) -> Option<(tauri::AppHandle, rekindle_
     Some((app_handle, pool))
 }
 
-/// The node's plain routing context if attached. Private: it is the base
-/// the safe context is built from, never used directly, since its default
-/// safety selection is one hop (V19).
+/// The node's default app routing context if attached. The calling
+/// helpers apply the relevant per-class profile for each operation.
 fn routing_context(state: &Arc<AppState>) -> Option<veilid_core::RoutingContext> {
     let node = state.node.read();
     node.as_ref()

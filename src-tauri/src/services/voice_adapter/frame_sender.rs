@@ -46,7 +46,7 @@ impl VeilidVoiceFrameSender {
         })
     }
 
-    /// Build the voice routing context: a 3-hop Tor-class Safe route
+    /// Build the voice routing context: a four-hop Tor-class Safe route
     /// (sender hidden behind an ephemeral route id) with `LowLatency`
     /// stability and PreferUnordered sequencing ([`MessageClass::Voice`],
     /// plan VU decision 2: media keeps UDP, to the peer's Media route,

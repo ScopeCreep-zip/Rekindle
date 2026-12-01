@@ -46,3 +46,18 @@ fn malformed_layer_is_an_error() {
     std::fs::write(&path, "unknown_field = 1").unwrap();
     assert!(matches!(load_layer(&path), Err(PolicyError::Parse { .. })));
 }
+
+#[test]
+fn an_admin_floor_outside_the_upstream_route_cap_is_rejected() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("policy.toml");
+    std::fs::write(&path, "min_hop_count = 6").unwrap();
+    assert!(matches!(
+        load_layer(&path),
+        Err(PolicyError::HopCount {
+            actual: 6,
+            maximum: 4,
+            ..
+        })
+    ));
+}

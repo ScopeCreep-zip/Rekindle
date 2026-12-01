@@ -122,6 +122,8 @@ pub(crate) struct Faults {
     pub send_hung: HashSet<usize>,
     /// Nodes whose next send fails at its own route's first hop.
     pub link_failure: HashSet<usize>,
+    /// Number of selected local routes to evict before dispatch for a node.
+    pub pool_evictions: HashMap<usize, u32>,
     /// Own routes dead from outside, by route id ([`crate::Fault::OutsideDead`]).
     pub outside_dead: HashSet<String>,
     /// (importer, route id): the importer's next remote route test of the

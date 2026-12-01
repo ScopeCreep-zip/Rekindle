@@ -13,8 +13,8 @@ pub use rekindle_types::config::VeilidStartupOptions;
 use veilid_core::VeilidConfig;
 
 /// Veilid's per-call timeout: `max(get_value, set_value, resolve_node,
-/// 2 × rpc)` under the internal defaults, which veilid-core resets
-/// non-default values to unless built with `footgun-config` (we are not).
+/// 2 × rpc)` under the internal timeout defaults. The startup config
+/// keeps those timeouts and Veilid's default maximum route depth of four.
 /// It is not an upper bound on a DHT call: before consensus a fanout's
 /// deadline moves to a full timeout past its last accepting node
 /// (0.5.8 `rpc_processor/fanout/fanout_call.rs:809-826`), plus the operation-gate
@@ -68,12 +68,9 @@ pub fn build_veilid_config(
     // `network_manager/network/native/mod.rs:1367-1370`).
     vc.network.upnp = opts.upnp;
 
-    // Inbound private-route hops. Default 1: compiled paths are
-    // safety(3)+private(1) = 4 hops, at/above the architecture §8 target.
-    // Rationale for 1 vs 3 and the retest protocol:
-    // rekindle-types `VeilidStartupOptions::route_hop_count` docs and
-    // migration-plan §4.1.
-    vc.network.rpc.default_route_hop_count = opts.route_hop_count;
+    // Veilid 0.5.8's default cap is four. At a default depth of two it
+    // maintains two- and four-hop cells. Rekindle selects the latter.
+    vc.network.rpc.default_route_hop_count = rekindle_types::config::VEILID_POOL_DEFAULT_HOPS;
 
     // Global DHT concurrency ceiling (0.5.4+). Upstream default is 16;
     // the per-subsystem semaphores stay as fairness limits beneath it.

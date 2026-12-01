@@ -7,10 +7,8 @@
 //! its safety route is a pool route of the send's hop count, floor-clamped
 //! (Veilid 0.5.8 `route_select.rs:119-124`), and a call's reply route is a
 //! pool route Veilid selects to match it (`rpc_processor/destination.rs`
-//! `:487-520`). The fork holds the selected reply route only through its
-//! assembly (`_held_reply_route`), so nothing holds it while the question is
-//! out. A pool route of the default hop count (`default_route_hop_count`,
-//! [`ANONYMITY_HOP_FLOOR`] in Rekindle's config) is kept and kept alive by
+//! `:487-520`). The selected route can expire while the question is out.
+//! The automatic pool maintains both its default and doubled, capped depths by
 //! the 10 s loopback keepalive (`private_route_management.rs:7`, `:143-150`);
 //! an automatic route of any other length is released by the management
 //! task the first time it needs testing (`:115-137`, the
@@ -28,7 +26,7 @@ use std::time::Duration;
 use rekindle_records::port::{
     check_message_len, AppCallId, AppMessagePort, PeerTarget, PortError, PortEvent,
 };
-use rekindle_types::config::{SafetyProfile, SequencingPreference, ANONYMITY_HOP_FLOOR};
+use rekindle_types::config::{SafetyProfile, SequencingPreference};
 use tokio::sync::oneshot;
 
 use crate::latency;
@@ -40,17 +38,8 @@ use crate::routes::RouteOrdering;
 /// Veilid 0.5.8 `veilid_config.rs:944`).
 pub const RPC_TIMEOUT: Duration = Duration::from_millis(5_000);
 
-/// The reply deadline of an app call over `profile`'s safety route:
-/// Veilid 0.5.8's `get_safety_selection_timeout`
-/// (`rpc_processor/mod.rs:1985-1994`) is `routed_timeout`
-/// (`:107-117`): the RPC timeout plus 10% of it (500 ms) per hop past 4 of
-/// twice the safety hop count, with the hop count floor-clamped as our
-/// transport sends it.
-#[must_use]
-pub fn call_timeout(profile: &SafetyProfile) -> Duration {
-    let hops = u32::from(profile.hop_count.max(ANONYMITY_HOP_FLOOR));
-    RPC_TIMEOUT + Duration::from_millis(500) * (hops * 2).saturating_sub(4)
-}
+/// The reply deadline uses the production safety selection's hop count.
+pub use rekindle_types::config::answer_wait as call_timeout;
 
 /// What a detached node's sends answer: its RPC processor is shut down
 /// (Veilid 0.5.8 `rpc_app_message.rs:18`, `rpc_app_call.rs:18`, `:165`: `TryAgain`
@@ -84,6 +73,24 @@ pub struct FakeMessages {
 impl FakeMessages {
     pub(crate) fn new(node: usize, net: Arc<Network>) -> Self {
         Self { node, net }
+    }
+
+    /// Consume an eviction between selection and assembly, before dispatch.
+    fn pool_route_evicted(&self, profile: &SafetyProfile) -> bool {
+        let mut inner = self.net.inner.lock();
+        let Some(remaining) = inner.faults.pool_evictions.get_mut(&self.node) else {
+            return false;
+        };
+        *remaining -= 1;
+        if *remaining == 0 {
+            inner.faults.pool_evictions.remove(&self.node);
+        }
+        let hops = profile.effective_hop_count();
+        inner.trace.push(
+            self.node,
+            format!("local pool route evicted at {hops} hops"),
+        );
+        true
     }
 
     /// Whether this node's automatic pool routes fail end to end
@@ -120,6 +127,13 @@ impl FakeMessages {
                 "no connection: route {} could not be resolved",
                 target.as_str()
             )));
+        }
+        // The real adapter retries selection once at this boundary. The
+        // peer import resolved above and the safety profile stay in place.
+        if self.pool_route_evicted(profile) && self.pool_route_evicted(profile) {
+            return Err(PortError::Send(
+                "local safety route evicted before dispatch".into(),
+            ));
         }
         if self.net.first_hop_failed(self.node) {
             // Our side: the port keeps the peer's route (`rekindle-protocol`
@@ -262,14 +276,17 @@ impl FakeMessages {
 
     /// Whether our pool reply route is gone as the answer reaches it: the
     /// node's pool routes fail ([`crate::Fault::PoolRoutesFail`]), or the
-    /// route is not of the default hop count and has been released
+    /// route is outside the two maintained depths and has been released
     /// ([`ROUTE_MIN_IDLE`] past its last validity).
     fn reply_route_gone(&self, profile: &SafetyProfile) -> bool {
         let inner = self.net.inner.lock();
-        let default_length = profile.hop_count.max(ANONYMITY_HOP_FLOOR)
-            == rekindle_types::config::VeilidStartupOptions::default().route_hop_count;
+        let pooled_depth = matches!(
+            profile.effective_hop_count(),
+            rekindle_types::config::VEILID_POOL_DEFAULT_HOPS
+                | rekindle_types::config::MAX_ROUTE_HOP_COUNT
+        );
         inner.faults.pool_failing.contains(&self.node)
-            || (!default_length
+            || (!pooled_depth
                 && inner
                     .nodes
                     .get(self.node)

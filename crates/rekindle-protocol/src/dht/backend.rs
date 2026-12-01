@@ -12,9 +12,7 @@ use rekindle_records::port::{
     RecordSchema, RecordValue, ReportScope, ValueChange, WriterKey,
 };
 use rekindle_secrets::record_writer::RecordWriterSecret;
-use rekindle_types::config::{
-    SafetyProfile, SequencingPreference, StabilityPreference, ANONYMITY_HOP_FLOOR,
-};
+use rekindle_types::config::{SafetyProfile, SequencingPreference, StabilityPreference};
 use veilid_core::{
     AllowOffline, BareMemberId, DHTRecordDescriptor, DHTRecordReport, DHTReportScope, DHTSchema,
     DHTSchemaSMPLMember, KeyPair, OpenDHTRecordOptions, RecordKey, RoutingContext, SafetySelection,
@@ -25,11 +23,11 @@ use veilid_core::{
 use crate::ProtocolError;
 
 /// The one mapping from a data class's profile to a Veilid safety
-/// selection (V19). Always Safe, never below [`ANONYMITY_HOP_FLOOR`].
+/// selection (V19). Always Safe, with the app’s effective pool depth.
 pub fn safety_selection(profile: &SafetyProfile) -> SafetySelection {
     SafetySelection::Safe(SafetySpec {
         preferred_route: None,
-        hop_count: usize::from(profile.hop_count.max(ANONYMITY_HOP_FLOOR)),
+        hop_count: usize::from(profile.effective_hop_count()),
         stability: match profile.stability {
             StabilityPreference::LowLatency => Stability::LowLatency,
             StabilityPreference::Reliable => Stability::Reliable,
