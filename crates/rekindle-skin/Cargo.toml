@@ -54,7 +54,7 @@ rlimit = "0.11"
 # through libproc's safe `pidrusage` (MIT; plan E7.7.1 "Helper process",
 # d4 §2.2): macOS has no usable hard memory cap.
 [target.'cfg(target_os = "macos")'.dependencies]
-libproc = "0.14.11"
+libproc = "0.15"
 
 [[bin]]
 name = "rekindle-skin-helper"

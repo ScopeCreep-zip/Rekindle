@@ -23,7 +23,7 @@ name = "rekindle_lib"
 crate-type = [ "staticlib", "cdylib", "rlib" ]
 
 [build-dependencies]
-tauri-build = { version = "2.7", features = [ "isolation" ] }
+tauri-build = { version = "2.8", features = [ "isolation" ] }
 
 [dependencies]
 # v2.0 crates (flat governance)
@@ -78,7 +78,7 @@ ed25519-dalek = "=3.0.0"
 futures.workspace = true
 rekindle-transport = { path = "../crates/rekindle-transport" }
 
-tauri = { version = "2.12", features = [ "macos-private-api", "tray-icon", "image-png", "isolation" ] }
+tauri = { version = "2.13", features = [ "macos-private-api", "tray-icon", "image-png", "isolation" ] }
 # OS notifications (`os_notify.rs`). On Linux its async `show_async()` runs on
 # zbus's own executor; the notification plugin's blocking `show` panicked
 # inside the async runtime, so the plugin is not used.
@@ -94,7 +94,7 @@ zbus = "5"
 axum = { version = "0.8", optional = true }
 tauri-plugin-autostart = "2"
 tauri-plugin-deep-link = "2"
-tauri-plugin-dialog = "2"
+tauri-plugin-dialog = "2.9"
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-single-instance = { version = "2", features = [ "deep-link" ] }
@@ -160,11 +160,11 @@ objc2-av-foundation = { version = "0.3", default-features = false, features = [
 # `enable-media-stream` in capture windows and allow device enumeration,
 # which wry's permission handler reports only as `Other`. v2_4 gates
 # `set_enable_media_stream`.
-webkit2gtk = { version = "2.0.2", features = [ "v2_4" ] }
+webkit2gtk = { version = "3", features = [ "v2_4" ] }
 # Shaped windows (plan SK0 S3, `windows/shape/linux.rs`): the GtkWindow's
-# widget input shape from a cairo region, through gtk's re-exported cairo. The same gtk 0.18 tauri compiles against, so
-# `WebviewWindow::gtk_window()` type-matches; already locked, no new crate.
-gtk = "0.18"
+# widget input shape from a cairo region, through gtk's re-exported cairo. Match Tauri's GTK binding so
+# `WebviewWindow::gtk_window()` returns the same widget type.
+gtk = "0.19"
 
 [target.'cfg(windows)'.dependencies]
 # Shaped windows (plan SK0 S3, `windows/shape/win32_region.rs`): SetWindowRgn,

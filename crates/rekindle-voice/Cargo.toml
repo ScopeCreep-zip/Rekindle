@@ -57,7 +57,7 @@ rekindle-media-stats = { path = "../rekindle-media-stats" }
 tokio = { workspace = true, features = [ "test-util" ] }
 # Phase 7 Week 26 — voice latency benchmark (architecture line 4147,
 # target <100ms mouth-to-ear).
-criterion = { version = "0.5", features = [ "html_reports" ] }
+criterion = { version = "0.8", features = [ "html_reports" ] }
 
 [[bench]]
 name = "latency"

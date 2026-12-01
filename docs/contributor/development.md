@@ -23,7 +23,7 @@ The `frontend` shell provides:
 
 | Tool | Purpose |
 | ------ | --------- |
-| Rust 1.92+ | Backend compilation (cargo, clippy, rust-analyzer) |
+| Rust 1.94.1 | Backend compilation (cargo, clippy, rust-analyzer) |
 | Node.js 22 | Frontend tooling |
 | pnpm | Package management |
 | GTK / WebKitGTK | Tauri 2 Linux dependencies |
