@@ -279,7 +279,6 @@ allow-registry = [ "https://github.com/rust-lang/crates.io-index" ]
 allow-git = [
     # Pinned git deps already in Cargo.toml. Keep this list in sync
     # with `[patch.crates-io]` and any `git = "..."` entries.
-    "https://github.com/mcginty/snow",
     # libdbus-sys at dbus-rs commit dd78d826 (HAVE_POLL in the vendored
     # build, upstream PR #523) until a release carries it (plan E7.13 W7,
     # root Cargo.toml [patch.crates-io]).

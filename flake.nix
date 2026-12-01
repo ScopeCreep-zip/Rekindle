@@ -9,6 +9,7 @@
 
   outputs =
     {
+      self,
       nixpkgs,
       flake-utils,
       konductor,
@@ -17,7 +18,10 @@
     flake-utils.lib.eachDefaultSystem (
       system:
       let
-        pkgs = import nixpkgs { inherit system; };
+        pkgs = import nixpkgs {
+          inherit system;
+          overlays = [ konductor.inputs.rust-overlay.overlays.default ];
+        };
 
         rekindlePackages =
           with pkgs;
@@ -75,9 +79,10 @@
 
       in
       {
+        devShells.frontend = self.devShells.${system}.default;
         devShells.default = pkgs.mkShell {
           name = "rekindle";
-          packages = rekindlePackages;
+          packages = [ (pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml) ] ++ rekindlePackages;
           inputsFrom = [ konductor.devShells.${system}.frontend ];
 
           # Use env instead of shellHook — direnv's use flake does NOT

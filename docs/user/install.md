@@ -77,7 +77,7 @@ from source:
 
 | Component | Minimum | Notes |
 | ----------- | --------- | ------- |
-| Rust | 1.92 | Use [`rustup`](https://rustup.rs/) |
+| Rust | 1.94 | Use [`rustup`](https://rustup.rs/) |
 | Node.js | 22 | Use [`nvm`](https://github.com/nvm-sh/nvm) or [`fnm`](https://github.com/Schniz/fnm) |
 | pnpm | 9+ | `npm install -g pnpm` |
 | OS deps | varies | See per-OS section below |

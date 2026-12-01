@@ -19,7 +19,7 @@ parking_lot = "0.12"
 rekindle-secrets = { path = "../../rekindle-secrets" }
 serde = { version = "1.0", features = [ "derive" ] }
 serde_json = "1"
-tauri = "2.10.0"
+tauri = "2.13"
 thiserror = "2"
 tokio = { version = "1", features = [ "rt-multi-thread", "sync", "net", "time", "macros" ] }
 tracing = "0.1"
@@ -33,16 +33,16 @@ objc2-foundation = { version = "0.3", features = [ "NSString", "NSData", "NSErro
 objc2-web-kit = { version = "0.3", features = [ "WKWebView", "WKWebViewConfiguration", "WKSnapshotConfiguration", "WKUIDelegate", "WKPDFConfiguration", "WKFrameInfo", "WKContentWorld", "WKUserContentController", "WKScriptMessage", "WKScriptMessageHandler", "WKSecurityOrigin", "WKOpenPanelParameters", "block2", "objc2-app-kit" ] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-cairo-rs = { version = "0.18", features = [ "png" ] }
-gdkx11 = "0.18"
-glib = "0.18"
-gtk = "0.18"
-javascriptcore-rs = "1.1"
+cairo-rs = { version = "0.22", features = [ "png" ] }
+gdkx11 = "0.19"
+glib = "0.22"
+gtk = "0.19"
+javascriptcore-rs = "2"
 tempfile = "3"
 # Core X SetInputFocus for the focus helper on X11 (linux_focus.rs); pure Rust, already in the graph (tao, arboard).
 x11rb = "0.13"
 # v2_40: `call_async_javascript_function` (exec_script); 2.40 is the WebKitGTK floor (plan E7.10).
-webkit2gtk = { version = "2.0", features = [ "v2_40" ] }
+webkit2gtk = { version = "3", features = [ "v2_40" ] }
 
 [dev-dependencies]
 tower = { version = "0.5", features = [ "util" ] }

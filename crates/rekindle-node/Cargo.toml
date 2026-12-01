@@ -97,7 +97,7 @@ serde_json = { workspace = true }
 toml = "=1.1.4"
 
 # IPC transport encryption (Noise IK)
-snow = { git = "https://github.com/mcginty/snow", rev = "295dc7b", default-features = false }
+snow = { version = "=0.10.3", default-features = false }
 
 # Crypto utilities
 blake3 = "1"

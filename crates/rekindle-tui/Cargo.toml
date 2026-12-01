@@ -22,7 +22,7 @@ clap = { version = "=4.6.6", features = [ "derive", "std", "help", "usage", "err
 color-eyre = "0.6"
 crossterm = { version = "0.29", features = [ "event-stream" ] }
 futures-util = { version = "0.3", default-features = false, features = [ "std" ] }
-opaline = { version = "0.2", features = [ "ratatui", "builtin-themes", "gradients" ] }
+opaline = { version = "0.4", features = [ "ratatui", "builtin-themes", "gradients" ] }
 ratatui = { version = "0.30", default-features = false, features = [ "crossterm" ] }
 ratatui-textarea = { version = "0.9", default-features = false, features = [ "crossterm", "search" ] }
 serde = { workspace = true }

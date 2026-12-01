@@ -22,7 +22,9 @@ thiserror = { workspace = true }
 tracing = { workspace = true }
 # Architecture §10.6 line 4080 — FEC data on VideoFragment so a small
 # number of dropped fragments doesn't force a keyframe re-request.
-reed-solomon-erasure = "6"
+# Each FEC operation owns its encoder or decoder, so its cache needs no
+# shared-thread parking lock. The alloc implementation uses the same codec.
+reed-solomon-erasure = { version = "6", default-features = false }
 
 [dev-dependencies]
 # Phase F — smoke-test harness needs an installed subscriber to confirm
