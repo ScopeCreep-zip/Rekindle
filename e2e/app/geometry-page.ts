@@ -257,6 +257,12 @@ export function textOverflows(rootEl: Element, skip: string[]): { el: string; sc
     if (s.overflowX === "auto" || s.overflowX === "scroll") continue;
     if (el.scrollWidth <= el.clientWidth + 1) continue;
     if (s.textOverflow === "ellipsis" && s.overflowX !== "visible") continue;
+    // Authored menu titles reveal their full words on keyboard focus. The
+    // clipping and overlap checks still inspect the revealed label.
+    if (el.matches(".skin-tree .skin-menu:focus-visible")) {
+      const label = el.querySelector(":scope > .skin-node-label .skin-node-label-text");
+      if (label && getComputedStyle(label).overflowX === "visible") continue;
+    }
     out.push({ el: g.describe(el), scrollWidth: el.scrollWidth, clientWidth: el.clientWidth });
   }
   return out.slice(0, 12);
