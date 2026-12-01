@@ -10,10 +10,12 @@ import { browser, expect } from "@wdio/globals";
 import {
   byText,
   doubleClick,
+  gone,
   NET_WAIT_MS,
   press,
   shown,
   switchTo,
+  typeInto,
   waitForHandle,
   waitUntil,
 } from "../../../walk/helpers.ts";
@@ -43,6 +45,7 @@ const PACKS = [
   "symbiosis",
   "spacecowboy",
   "stealthx",
+  "total-chaos",
   "alloy",
   "simple-x",
   "combat",
@@ -484,6 +487,39 @@ describe("a pack's chat tree draws the chat window, the chat in its slots", func
         await treeLaid(handle, title, text);
         await shot(`${kind}-min-${min}`);
         expect(min).not.toBe("");
+        if (file === "total-chaos") {
+          const composerFits = await browser.execute(() => {
+            const slot = document.querySelector('[data-skin-role="slot:chatEdit"]');
+            const field = slot?.querySelector(".message-input-field")?.getBoundingClientRect();
+            if (!slot || !field) return false;
+            const bounds = slot.getBoundingClientRect();
+            return (
+              field.height >= 24 && field.top >= bounds.top - 1 && field.bottom <= bounds.bottom + 1
+            );
+          });
+          expect(composerFits).toBe(true);
+        }
+        if (file === "total-chaos" && kind === "dm") {
+          const popup = `popup-${handle}-ChatInfoPopup`;
+          const toggle = '[data-skin-popup-target~="ChatInfoPopup"]';
+          await press(browser, await shown(browser, toggle));
+          await switchTo(browser, popup, NET_WAIT_MS);
+          await shown(browser, '[data-skin-role="infoView"]');
+          await shot("dm-infoview");
+          await press(browser, await shown(browser, toggle));
+          await waitUntil(
+            async () => !(await browser.getWindowHandles()).includes(popup),
+            NET_WAIT_MS,
+            "Total Chaos's InfoView popup stayed open"
+          );
+          await switchTo(browser, dm);
+          await gone(browser, ".skin-load-error");
+          const reply = "Total Chaos reply from the framed composer";
+          await typeInto(await shown(browser, ".message-input-field"), reply);
+          const send = '[data-skin-role="slot:chatSend"] button[aria-label="Send"]';
+          await press(browser, await shown(browser, send));
+          await seesMessage(browser, me, reply);
+        }
       }
     });
   }

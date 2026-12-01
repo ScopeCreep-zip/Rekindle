@@ -47,7 +47,7 @@ fn by_key(k: &str) -> Option<Role> {
         | "contentarea" | "baseboard" => {
             shows(R::Group)
         }
-        "chattitlebar" | "maintitlebar" | "infobar" => shows(R::TitleBar),
+        "chattitlebar" | "chatmaintitlebar" | "maintitlebar" | "infobar" => shows(R::TitleBar),
         // Alloy's and Simple X's `[ChatLogo]` (`Chatskin.ini:167`, `:150`).
         "logo" | "xfirelogo" | "xfirelogonolink" | "chatlogo" => shows(R::Logo),
         // StealthX's `UserNameText` (`chatwindow.xml:11`) is a text whose
@@ -59,8 +59,8 @@ fn by_key(k: &str) -> Option<Role> {
         "chattitle" | "chatuser" | "usernamefield" | "usernametext" | "title" => {
             shows(R::ChatTitle)
         }
-        "minimize" | "minimizebox" | "buttonminimize" => Some(button(W::Minimize)),
-        "maximize" | "maximizebox" | "buttonmaximize" => Some(button(W::Maximize)),
+        "chatminimize" | "minimize" | "minimizebox" | "buttonminimize" => Some(button(W::Minimize)),
+        "chatmaximize" | "maximize" | "maximizebox" | "buttonmaximize" => Some(button(W::Maximize)),
         // Combat's `[Close]` `Class=PushButton Action.click=AppClose`
         // (`CombatChatSkin.ini:279-286`), in its `[MainTitleBar]` (`:236`).
         "chatclose" | "closechatbox" | "closebox" | "buttonclose" | "close" => {
@@ -167,6 +167,13 @@ pub fn role(
             return Some(Role::Shows(R::Slot(SlotKey::TypingNotice)));
         }
         return Some(Role::Shows(R::Part));
+    }
+    // Total Chaos lays a separate ChatInfoPopup beside this launcher.
+    if name.eq_ignore_ascii_case("ChatExpandButton")
+        && f.class
+            .is_some_and(|class| class.eq_ignore_ascii_case("SkinLauncher"))
+    {
+        return Some(Role::Acts(R::Button, None));
     }
     let found = component
         .map(key)

@@ -7,9 +7,7 @@ use rekindle_types::dto::skin::SkinWindow;
 use super::compose;
 use crate::{builtin, manifest, package, serve, validate};
 
-/// The built-ins and the window each one's Community window is composed
-/// from: Total Chaos lays no chat window (its package holds only `main`),
-/// so its Community window falls to its buddy list (plan SK17's order).
+/// The built-ins and the window each one's Community window is composed from.
 const SOURCES: [(&str, SkinWindow); 11] = [
     ("symbiosis", SkinWindow::Chat),
     ("xfire-classic", SkinWindow::Chat),
@@ -19,7 +17,7 @@ const SOURCES: [(&str, SkinWindow); 11] = [
     ("simple-x", SkinWindow::Chat),
     ("spacecowboy", SkinWindow::Chat),
     ("stealthx", SkinWindow::Chat),
-    ("total-chaos", SkinWindow::Main),
+    ("total-chaos", SkinWindow::Chat),
     ("xglow", SkinWindow::Chat),
     ("xslimfire", SkinWindow::Chat),
 ];

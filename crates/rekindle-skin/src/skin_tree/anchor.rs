@@ -403,10 +403,15 @@ pub(super) fn axis(
         _ => None,
     };
     if let Some(link) = link {
+        let resize = if start_in == 0 {
+            super::anchor_share::chained_resize(&link, resize(tile, ax), (ax, sibs))
+        } else {
+            resize(tile, ax)
+        };
         return super::anchor_share::chained(
             link,
             size,
-            resize(tile, ax),
+            resize,
             (start_in, end_in, max),
             (at_end, centred),
             ax,

@@ -43,9 +43,10 @@ stealthx Community popup ChatMenuPopup: ActionsMenu art [2, 31, 110, 25] target 
 total-chaos Main: TopLeft art [11, 6, 16, 46] target [11, 6, 24, 24] (grip)
 total-chaos Main: TopRight art [442, 6, 16, 46] target [434, 6, 24, 24] (grip)
 total-chaos Main: Maximize art [421, 11, 12, 12] target [421, 5, 12, 24]
-total-chaos Community: TopLeft art [11, 6, 16, 46] target [11, 6, 24, 24] (grip)
-total-chaos Community: TopRight art [442, 6, 16, 46] target [434, 6, 24, 24] (grip)
-total-chaos Community: Maximize art [421, 11, 12, 12] target [421, 5, 12, 24]
+total-chaos Chat: ChatMaximize art [444, 10, 7, 7] target [444, 2, 7, 24]
+total-chaos Chat: ChatClose art [452, 10, 7, 7] target [452, 2, 16, 24]
+total-chaos Community: ChatMaximize art [444, 10, 7, 7] target [444, 2, 7, 24]
+total-chaos Community: ChatClose art [452, 10, 7, 7] target [452, 2, 16, 24]
 xslimfire Main: ResizeTopRight art [334, 0, 8, 8] target [318, 0, 24, 24] (grip)
 xslimfire Chat: ResizeTopRight art [247, 0, 8, 8] target [231, 0, 24, 24] (grip)
 xslimfire Chat: CloseBox art [228, 0, 9, 5] target [227, 0, 18, 15]

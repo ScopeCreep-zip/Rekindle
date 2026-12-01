@@ -212,9 +212,7 @@ async function rootPaint(): Promise<string> {
 }
 
 async function frameFills(file: string, label: string): Promise<void> {
-  // A pack that serves no tree for this window (Total Chaos lays no chat
-  // window) leaves it the app's own rectangular layout: no pack frame to
-  // reach its edges (Linux: tree [0,0,0,0], frame 0x0, edges drawn).
+  // A pack without a tree for this window leaves it in the app's rectangular layout.
   if (!(await servesTree(browser))) {
     console.log(`[frame] ${file} ${label}: the skin serves no tree for this window; no pack frame to check`);
     return;

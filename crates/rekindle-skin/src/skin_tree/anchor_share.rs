@@ -88,6 +88,27 @@ pub(super) fn moving(tile: &Node, ax: &Axis, sibs: &Sibs) -> Option<(String, i32
     Some((name.trim().to_owned(), gap))
 }
 
+/// Adjacent complementary shares partition one axis. Total Chaos gives
+/// the chat outline 70% and anchors the edit outline's 30% to its bottom.
+/// The edit outline gets the remaining span, short of its own end inset.
+pub(super) fn chained_resize(
+    (sibling, gap): &(String, i32),
+    resize: Option<u16>,
+    (ax, sibs): (&Axis, &Sibs),
+) -> Option<u16> {
+    match (resize, span_of(sibs, sibling, ax)) {
+        (
+            Some(percent @ 1..=99),
+            Some(NodeSpan::Share {
+                at: Anchor::Start(_),
+                permille,
+                ..
+            }),
+        ) if *gap == 0 && sibs.laid_here(sibling) && percent * 10 + permille == 1000 => Some(100),
+        _ => resize,
+    }
+}
+
 /// A tile `by` px past the far edge of `sibling` (a share, or a tile
 /// chained past one), of its own `size`, or stretched (`resize` 100) or a
 /// share of what remains between its start and its end inset (plan SKW3,

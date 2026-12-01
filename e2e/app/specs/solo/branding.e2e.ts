@@ -132,27 +132,28 @@ async function checkTotalChaosCommunityFrame(): Promise<void> {
   const fits = await browser.execute(() => {
     const tree = document.querySelector(".skin-tree");
     const box = (selector: string) => tree?.querySelector(selector)?.getBoundingClientRect();
-    const title = box('[data-skin-node="MainTitleBar"]');
-    const menu = box('[data-skin-node="MenuBar"]');
-    const body = box('[data-skin-node="Content"]');
+    const title = box('[data-skin-node="ChatMainTitleBar"]');
+    const body = box('[data-skin-node="ChatMiddle"]');
+    const bottom = box('[data-skin-node="ChatBottom"]');
     const area = box('[data-skin-role="slot:chatArea"]');
     const edit = box('[data-skin-role="slot:chatEdit"]');
-    if (!title || !menu || !body || !area || !edit) return null;
+    if (!title || !body || !bottom || !area || !edit) return null;
     return {
-      titleGap: Math.round(menu.top - title.bottom),
-      menuGap: Math.round(body.top - menu.bottom),
+      titleGap: Math.round(body.top - title.bottom),
+      bottomGap: Math.round(bottom.top - body.bottom),
       conversationInset: area.left > body.left && area.right < body.right,
-      composerAligned:
-        edit.left === area.left && edit.right === area.right && edit.top === area.bottom,
+      composerAligned: edit.left === area.left && edit.right === area.right,
+      composerGap: Math.round(edit.top - area.bottom),
     };
   });
   if (!fits && nativeWayland(browser)) return;
   await shot("total-chaos-community");
   expect(fits).toEqual({
     titleGap: 0,
-    menuGap: 0,
+    bottomGap: 0,
     conversationInset: true,
     composerAligned: true,
+    composerGap: 1,
   });
 }
 

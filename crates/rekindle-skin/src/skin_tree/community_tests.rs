@@ -142,7 +142,14 @@ fn the_community_title_is_the_packs_text_point() {
 
 #[test]
 fn a_community_window_composed_from_a_buddy_list_draws_none_of_its_own_nodes() {
-    let (tree, at) = community("total-chaos");
+    let pack = builtin::find("builtin:total-chaos").unwrap().1;
+    let package = package::read(pack.bytes).unwrap();
+    let mut manifest = manifest::served(&package).unwrap();
+    manifest.windows.remove(&SkinWindow::Chat);
+    manifest.windows.remove(&SkinWindow::Community);
+    compose::community(&mut manifest);
+    let layout = &manifest.windows[&SkinWindow::Community];
+    let (tree, at) = (layout.tree.as_ref().unwrap(), super::target::window(layout));
     let mut all = Vec::new();
     flat(&tree.root, None, &mut all);
     let kept: Vec<_> = all

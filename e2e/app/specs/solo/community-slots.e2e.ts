@@ -26,9 +26,7 @@ import { shot } from "../../shots.ts";
 import { builtinPacks } from "../../skin-pack.ts";
 import { layAuthored } from "../../windows.ts";
 
-/** Every pack the skin round ships. Each serves the community window's
- *  slots (xfire-classic and Total Chaos too, though they have no chat
- *  golden); a pack that served none would be said so from what is drawn. */
+/** Every pack the skin round ships with community window slots. */
 const PACKS = [
   "symbiosis",
   "alloy",
