@@ -20,7 +20,7 @@ async fn ending_the_session_ends_every_call() {
         kind: 0,
         participants: vec!["aa".repeat(32), "dd".repeat(32)],
         accepted: std::collections::HashSet::new(),
-        our_x25519_secret: Some(StaticSecret::random_from_rng(rand::rngs::OsRng)),
+        our_x25519_secret: Some(StaticSecret::random()),
         call_key: Some([0xAA; 32]),
         status: GroupCallStatus::Outgoing,
     });
