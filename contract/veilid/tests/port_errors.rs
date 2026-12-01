@@ -160,6 +160,10 @@ fn only_the_peers_unresolved_route_is_unusable() {
     for ours in [
         VeilidAPIError::no_connection("no routing domain"),
         VeilidAPIError::invalid_target("unknown route"),
+        // These are surfaced as Internal by stock RPC's pre-dispatch
+        // route assembly and compile paths. The mock has no safety pool.
+        VeilidAPIError::internal("Invalid target: route key does not exist"),
+        VeilidAPIError::internal("Internal: safety route not in cache"),
         VeilidAPIError::timeout(),
     ] {
         assert!(!peer_route_unusable(&ours), "{ours}");

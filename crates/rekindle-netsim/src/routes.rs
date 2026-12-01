@@ -133,10 +133,10 @@ pub enum RouteOrdering {
 
 impl RouteOrdering {
     /// The ordering our allocator asks for `class`, as
-    /// `rekindle-protocol` `own_routes.rs` (`media_private_spec`) asks it: General is `new_private_route`,
-    /// whose default spec is PreferOrdered (Veilid 0.5.8
-    /// `veilid_api/types/safety.rs:16-17`,
-    /// `api.rs:763-765`); Media is PreferUnordered (plan VU decision 2). A preference names the route's one ordering
+    /// `rekindle-protocol` `own_routes.rs` (`private_route_spec`) asks it:
+    /// General uses PreferOrdered (the Veilid 0.5.8 default in
+    /// `veilid_api/types/safety.rs:16-17`), and Media uses PreferUnordered
+    /// (plan VU decision 2). A preference names the route's one ordering
     /// (`safety.rs:24-29` `preferred_ordering`). The netsim cannot link that
     /// crate (ADR 0014), so this follows it by hand.
     #[must_use]
@@ -220,9 +220,8 @@ impl RouteAllocator for FakeAllocator {
         self.net.inner.lock().routes.remove(id);
     }
 
-    /// The simulated network does not model a route's hops.
     fn hop_count(&self, _class: RouteClass) -> Option<usize> {
-        None
+        Some(usize::from(rekindle_types::config::PRIVATE_ROUTE_HOPS))
     }
 }
 

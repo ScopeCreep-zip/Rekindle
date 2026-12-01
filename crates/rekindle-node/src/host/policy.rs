@@ -36,6 +36,12 @@ pub enum PolicyError {
         path: PathBuf,
         source: toml::de::Error,
     },
+    #[error("policy {path}: min_hop_count {actual} exceeds Veilid’s maximum of {maximum}")]
+    HopCount {
+        path: PathBuf,
+        actual: u8,
+        maximum: u8,
+    },
     #[error("policy: {0}")]
     Dir(#[from] rekindle_utils::config_layers::LayerError),
 }
@@ -64,12 +70,22 @@ pub fn load_layered(user_config: &Path) -> Result<PolicyConfig, PolicyError> {
 
 fn load_layer(path: &Path) -> Result<Option<PolicyConfig>, PolicyError> {
     match std::fs::read_to_string(path) {
-        Ok(contents) => toml::from_str(&contents)
-            .map(Some)
-            .map_err(|source| PolicyError::Parse {
-                path: path.to_path_buf(),
-                source,
-            }),
+        Ok(contents) => {
+            let config: PolicyConfig =
+                toml::from_str(&contents).map_err(|source| PolicyError::Parse {
+                    path: path.to_path_buf(),
+                    source,
+                })?;
+            let maximum = rekindle_types::config::MAX_ROUTE_HOP_COUNT;
+            if let Some(actual) = config.min_hop_count.filter(|count| *count > maximum) {
+                return Err(PolicyError::HopCount {
+                    path: path.to_path_buf(),
+                    actual,
+                    maximum,
+                });
+            }
+            Ok(Some(config))
+        }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(source) => Err(PolicyError::Read {
             path: path.to_path_buf(),

@@ -197,6 +197,9 @@ pub enum Fault {
     /// the route lives, nobody hears `dead_routes`, and the next send goes
     /// out on the recompiled route ([`routes`](crate::routes)).
     RouteLinkFailure { node: usize },
+    /// Evict the next `attempts` local pool routes selected for app sends
+    /// or calls. The eviction happens before the payload is dispatched.
+    PoolRouteEvicted { node: usize, attempts: u32 },
     /// The node's automatic pool routes stop carrying traffic end to end
     /// (or carry it again), while its own allocated routes (General, Media,
     /// `Sending`) are unaffected: the live case of the 2026-11-19 Linux
@@ -512,6 +515,14 @@ impl Netsim {
             }
             Fault::RouteLinkFailure { node } => {
                 self.net.inner.lock().faults.link_failure.insert(node);
+            }
+            Fault::PoolRouteEvicted { node, attempts } => {
+                let mut inner = self.net.inner.lock();
+                if attempts == 0 {
+                    inner.faults.pool_evictions.remove(&node);
+                } else {
+                    inner.faults.pool_evictions.insert(node, attempts);
+                }
             }
             Fault::PoolRoutesFail { node, failing } => {
                 toggle(

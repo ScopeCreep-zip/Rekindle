@@ -2,7 +2,7 @@
 //! node's private routes, one owner per route class (plan C7.9a, D4 "own
 //! routes react to `RouteChange`"). One per node, like `RouteImports`.
 //!
-//! veilid-core 0.5.8 (the pinned fork, ADR 0017), checked in source:
+//! Published veilid-core 0.5.8 route behavior:
 //! - `RouteChange.dead_routes` lists routes that died **or were released**
 //!   (`veilid_api/types/veilid_state.rs:272-278`), so a dead route is forgotten, never
 //!   released: releasing an id Veilid no longer knows is `InvalidArgument`,
@@ -25,27 +25,23 @@
 use async_trait::async_trait;
 use rekindle_records::port::RouteClass;
 use rekindle_route::own_routes::{AllocError, RouteAllocator};
+use rekindle_types::config::PRIVATE_ROUTE_HOPS;
 
-/// The spec of our `Media` route: the configured default hop count (0, as
-/// General; `ANONYMITY_HOP_FLOOR` by default, plan RV1), LowLatency,
-/// PreferUnordered, so its one ordering is UDP
-/// (`safety.rs:24-29`): media frames are `app_message`s that tolerate loss
-/// and must not queue behind a retransmit (plan VU decision 2).
-pub fn media_private_spec() -> veilid_core::PrivateSpec {
-    veilid_core::PrivateSpec {
-        // Empty = all available crypto kinds, as the default does.
-        crypto_kinds: Vec::new(),
-        // 0 = the configured default hop count, as General.
-        hop_count: 0,
-        stability: veilid_core::Stability::LowLatency,
-        sequencing: veilid_core::Sequencing::PreferUnordered,
+/// Keep app-owned receive routes outside the automatic pool's depths.
+/// General and relay offers use Veilid's default ordering and stability.
+#[must_use]
+pub fn private_route_spec(class: RouteClass) -> veilid_core::PrivateSpec {
+    let mut spec = veilid_core::PrivateSpec {
+        hop_count: usize::from(PRIVATE_ROUTE_HOPS),
+        ..Default::default()
+    };
+    if class == RouteClass::Media {
+        spec.stability = veilid_core::Stability::LowLatency;
+        spec.sequencing = veilid_core::Sequencing::PreferUnordered;
     }
+    spec
 }
 
-/// The Veilid allocator: `new_private_route` for General (the default
-/// spec, PreferOrdered, `safety.rs:16-17`), a LowLatency / PreferUnordered
-/// custom route for Media (same hop count, so anonymity is unchanged; only
-/// relay selection and its one ordering, UDP, differ).
 pub struct VeilidRouteAllocator {
     api: veilid_core::VeilidAPI,
 }
@@ -62,14 +58,10 @@ impl RouteAllocator for VeilidRouteAllocator {
     type Id = veilid_core::RouteId;
 
     async fn allocate(&self, class: RouteClass) -> Result<(Self::Id, Vec<u8>), AllocError> {
-        let result = match class {
-            RouteClass::General => self.api.new_private_route().await,
-            RouteClass::Media => {
-                self.api
-                    .new_custom_private_route(media_private_spec())
-                    .await
-            }
-        };
+        let result = self
+            .api
+            .new_custom_private_route(private_route_spec(class))
+            .await;
         match result {
             Ok(route) => Ok((route.route_id, route.blob)),
             Err(veilid_core::VeilidAPIError::TryAgain { message }) => {
@@ -79,14 +71,11 @@ impl RouteAllocator for VeilidRouteAllocator {
         }
     }
 
-    /// The configured default (`network.rpc.default_route_hop_count`,
-    /// which `new_private_route` and a 0-hop spec take, `api.rs:763-857`)
-    /// for both classes. `None` once the API is shut down.
     fn hop_count(&self, _class: RouteClass) -> Option<usize> {
         self.api
             .config()
             .ok()
-            .map(|config| usize::from(config.network.rpc.default_route_hop_count))
+            .map(|_| usize::from(PRIVATE_ROUTE_HOPS))
     }
 
     fn release(&self, id: &Self::Id) {

@@ -73,3 +73,15 @@ fn every_class_default_is_at_or_above_the_floor() {
         );
     }
 }
+
+#[test]
+fn a_legacy_three_hop_safety_profile_uses_the_four_hop_pool_and_deadline() {
+    let mut config = TransportConfig::default();
+    config.safety.rpc.hop_count = PRIVATE_ROUTE_HOPS;
+    config.validate().unwrap();
+    assert_eq!(config.safety.rpc.effective_hop_count(), MAX_ROUTE_HOP_COUNT);
+    assert_eq!(
+        answer_wait(&config.safety.rpc),
+        std::time::Duration::from_secs(7)
+    );
+}

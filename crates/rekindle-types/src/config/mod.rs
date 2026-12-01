@@ -18,6 +18,14 @@ use serde::{Deserialize, Serialize};
 /// a Safe route with `hop_count == 0`, so the floor is always a valid route.
 pub const ANONYMITY_HOP_FLOOR: u8 = 3;
 
+/// Depth reserved for Rekindle's General, Media and relay-offer routes.
+/// The automatic pool uses depths two and four.
+pub const PRIVATE_ROUTE_HOPS: u8 = ANONYMITY_HOP_FLOOR;
+
+/// Veilid also maintains the doubled, capped depth for direct destinations.
+/// Rekindle's own traffic requests the four-hop cell.
+pub const VEILID_POOL_DEFAULT_HOPS: u8 = 2;
+
 /// Percent of `rpc.timeout_ms` Veilid allows per route hop past those the
 /// base timeout covers (`ROUTE_HOP_ALLOWANCE_PERCENT`, veilid-core 0.5.8
 /// `rpc_processor/mod.rs:102`).
@@ -33,11 +41,11 @@ const ROUTE_HOPS_IN_BASE_TIMEOUT: u64 = 4;
 /// `rpc_processor/mod.rs:1985-1994`), which is `rpc.timeout_ms`
 /// (`crate::message::CALL_TIMEOUT_MS`) plus 10% of it for each effective hop (twice the
 /// safety route's) above four (`routed_timeout`, `:109-117`). At our 5 s
-/// timeout that is 500 ms a hop: 6 s at our 3-hop floor, 7 s at Veilid's
-/// 4-hop maximum (`max_route_hop_count`, `veilid_config.rs:945`).
+/// timeout that is 500 ms a hop: Rekindle's four-hop safety route has a
+/// seven-second reply wait.
 #[must_use]
 pub fn answer_wait(profile: &SafetyProfile) -> std::time::Duration {
-    let hops = u64::from(profile.hop_count.max(ANONYMITY_HOP_FLOOR));
+    let hops = u64::from(profile.effective_hop_count());
     let excess = (2 * hops).saturating_sub(ROUTE_HOPS_IN_BASE_TIMEOUT);
     let allowance = crate::message::CALL_TIMEOUT_MS * ROUTE_HOP_ALLOWANCE_PERCENT / 100;
     std::time::Duration::from_millis(crate::message::CALL_TIMEOUT_MS + allowance * excess)
@@ -174,22 +182,9 @@ pub struct VeilidStartupOptions {
     #[serde(default)]
     pub allow_insecure_fallback: bool,
 
-    /// Hops for inbound private routes and for Veilid's background
-    /// safety-route pool (`network.rpc.default_route_hop_count`).
-    ///
-    /// Default [`ANONYMITY_HOP_FLOOR`] (3), the hop count every Rekindle
-    /// send asks for through `safety_selection` (plan RV1, VA1 audit).
-    /// Veilid keeps its tested pool of safety routes at this hop count:
-    /// `DESIRED_BACKGROUND_SAFETY_ROUTE_COUNT` routes per (hop count,
-    /// ordering) cell, each kept alive by a loopback keepalive every 10 s
-    /// (veilid-core 0.5.8 `private_route_management.rs:7`, `:143-150`), and
-    /// a send picks a pool route of its own hop count
-    /// (`route_select.rs:119-124`). At the Veilid default of 1 the pool held
-    /// 1–2-hop routes no send selected, and every send rode an untested
-    /// 3-hop route built on the spot. Our General and Media routes allocate
-    /// at this count too (`new_private_route`, a 0-hop custom spec,
-    /// `veilid_api/api.rs:763-857`), and Veilid tests each at allocation
-    /// (`api.rs:831`).
+    /// Legacy route depth. Accepted in existing configuration files.
+    /// The app reserves three hops for inbound routes and configures
+    /// Veilid's background safety pool at two and four hops.
     #[serde(default = "default_route_hop_count")]
     pub route_hop_count: u8,
 
@@ -313,6 +308,14 @@ pub enum SequencingPreference {
 }
 
 impl SafetyProfile {
+    /// Promote supported safety profiles to the four-hop automatic cell.
+    /// Three hops is reserved for inbound routes and the two-hop cell is
+    /// maintained by Veilid for its own network work.
+    #[must_use]
+    pub fn effective_hop_count(&self) -> u8 {
+        self.hop_count.max(MAX_ROUTE_HOP_COUNT)
+    }
+
     pub fn default_text() -> Self {
         Self {
             hop_count: ANONYMITY_HOP_FLOOR,
@@ -439,8 +442,7 @@ fn default_gossip_ttl() -> u8 {
     5
 }
 
-/// Highest safety-route hop count accepted: Veilid's own
-/// `max_route_hop_count` default.
+/// Configured Veilid cap and Rekindle's outbound safety depth.
 pub const MAX_ROUTE_HOP_COUNT: u8 = 4;
 
 impl TransportConfig {

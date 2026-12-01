@@ -1,6 +1,6 @@
 use rekindle_records::port::{PortError, RecordSchema, SchemaMember, SetOutcome};
 use rekindle_types::config::{
-    SafetyProfile, SequencingPreference, StabilityPreference, ANONYMITY_HOP_FLOOR,
+    SafetyProfile, SequencingPreference, StabilityPreference, MAX_ROUTE_HOP_COUNT,
 };
 use veilid_core::{
     BarePublicKey, BareSecretKey, KeyPair, PublicKey, SafetySelection, Sequencing, Stability,
@@ -85,14 +85,14 @@ fn the_safety_selection_never_drops_below_the_anonymity_floor() {
     let SafetySelection::Safe(spec) = safety_selection(&profile) else {
         panic!("always Safe");
     };
-    assert_eq!(spec.hop_count, usize::from(ANONYMITY_HOP_FLOOR));
-    profile.hop_count = 5;
+    assert_eq!(spec.hop_count, usize::from(MAX_ROUTE_HOP_COUNT));
+    profile.hop_count = rekindle_types::config::PRIVATE_ROUTE_HOPS;
     profile.stability = StabilityPreference::LowLatency;
     profile.sequencing = SequencingPreference::NoPreference;
     let SafetySelection::Safe(spec) = safety_selection(&profile) else {
         panic!("always Safe");
     };
-    assert_eq!(spec.hop_count, 5);
+    assert_eq!(spec.hop_count, 4);
     assert_eq!(spec.stability, Stability::LowLatency);
     assert_eq!(spec.sequencing, Sequencing::PreferUnordered);
 }

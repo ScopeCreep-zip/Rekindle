@@ -108,9 +108,11 @@ async fn offer_relay(
         return Err("new-route budget spent; relay offer paused".into());
     }
     let route = api
-        .new_private_route()
+        .new_custom_private_route(rekindle_protocol::own_routes::private_route_spec(
+            rekindle_records::port::RouteClass::General,
+        ))
         .await
-        .map_err(|e| format!("new_private_route: {e}"))?;
+        .map_err(|e| format!("allocate relay offer route: {e}"))?;
     let route_id = route.route_id.to_string();
     let route_blob = route.blob;
 

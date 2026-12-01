@@ -289,6 +289,65 @@ fn send_error(e: &VeilidAPIError) -> PortError {
     }
 }
 
+/// Published Veilid wraps these local assembly failures in Internal
+/// before dispatch. Re-run selection once with the original application
+/// payload and the same peer import. A timeout may have delivered.
+async fn retry_local_selection<T, F>(
+    message: Vec<u8>,
+    attempt: impl Fn(Vec<u8>) -> F,
+) -> Result<T, VeilidAPIError>
+where
+    F: std::future::Future<Output = Result<T, VeilidAPIError>> + Send,
+{
+    let result = attempt(message.clone()).await;
+    if matches!(
+        &result,
+        Err(VeilidAPIError::Internal { message })
+            if matches!(message.as_str(),
+                "Invalid target: route key does not exist" | "Internal: safety route not in cache")
+    ) {
+        attempt(message).await
+    } else {
+        result
+    }
+}
+
+/// Run a routed `app_message` with one reselection for a local failure
+/// before dispatch. The caller controls the total deadline.
+///
+/// # Errors
+/// Veilid's error from the final attempt.
+pub async fn app_message_on_route(
+    ctx: &RoutingContext,
+    route: &RouteId,
+    message: Vec<u8>,
+) -> Result<(), VeilidAPIError> {
+    retry_local_selection(message, |payload| {
+        let route = route.clone();
+        let ctx = ctx.clone();
+        async move { ctx.app_message(Target::RouteId(route), payload).await }
+    })
+    .await
+}
+
+/// Run a routed `app_call` with one reselection for a local failure
+/// before dispatch. The caller controls the total deadline.
+///
+/// # Errors
+/// Veilid's error from the final attempt.
+pub async fn app_call_on_route(
+    ctx: &RoutingContext,
+    route: &RouteId,
+    message: Vec<u8>,
+) -> Result<Vec<u8>, VeilidAPIError> {
+    retry_local_selection(message, |payload| {
+        let route = route.clone();
+        let ctx = ctx.clone();
+        async move { ctx.app_call(Target::RouteId(route), payload).await }
+    })
+    .await
+}
+
 #[async_trait::async_trait]
 impl AppMessagePort for VeilidMessages {
     async fn send(
@@ -298,10 +357,11 @@ impl AppMessagePort for VeilidMessages {
         message: Vec<u8>,
     ) -> Result<(), PortError> {
         check_message_len(&message)?;
-        self.context(profile)?
-            .app_message(Target::RouteId(route_id(target.as_str())?), message)
+        let ctx = self.context(profile)?;
+        let route = route_id(target.as_str())?;
+        app_message_on_route(&ctx, &route, message)
             .await
-            .map_err(|e| send_error(&e))
+            .map_err(|error| send_error(&error))
     }
 
     async fn call(
@@ -311,10 +371,11 @@ impl AppMessagePort for VeilidMessages {
         message: Vec<u8>,
     ) -> Result<Vec<u8>, PortError> {
         check_message_len(&message)?;
-        self.context(profile)?
-            .app_call(Target::RouteId(route_id(target.as_str())?), message)
+        let ctx = self.context(profile)?;
+        let route = route_id(target.as_str())?;
+        app_call_on_route(&ctx, &route, message)
             .await
-            .map_err(|e| send_error(&e))
+            .map_err(|error| send_error(&error))
     }
 
     async fn reply(&self, call_id: AppCallId, message: Vec<u8>) -> Result<(), PortError> {
