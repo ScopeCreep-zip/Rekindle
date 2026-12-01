@@ -10,6 +10,7 @@ use rekindle_protocol::ports::VeilidRecords;
 use rekindle_records::port::{
     DhtBackend, DhtErrorKind, OpenIntent, RecordPort, RecordSchema, RecordStore, SetOutcome,
 };
+use rekindle_route::ordered_watch::Follow;
 use rekindle_veilid_contract::{profile, start_node};
 use tokio::sync::watch;
 use veilid_core::VeilidAPI;
@@ -18,7 +19,13 @@ use veilid_core::VeilidAPI;
 /// `VeilidRecords::start_session`). The sender keeps `ready` true.
 fn session(api: &VeilidAPI) -> (Arc<dyn RecordPort>, watch::Sender<bool>) {
     let (ready_tx, ready) = watch::channel(true);
-    let records = VeilidRecords::new(api.clone(), profile(), ready, RecordCloser::new());
+    let records = VeilidRecords::new(
+        api.clone(),
+        profile(),
+        Follow::shared(ready),
+        RecordCloser::new(),
+        Arc::new(|_| {}),
+    );
     (records.start_session().expect("a record session"), ready_tx)
 }
 

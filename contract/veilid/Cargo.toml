@@ -21,6 +21,7 @@ description = "Contract tests of rekindle-protocol's Veilid adapters over veilid
 [dependencies]
 rekindle-protocol = { path = "../../crates/rekindle-protocol" }
 rekindle-records = { path = "../../crates/rekindle-records" }
+rekindle-route = { path = "../../crates/rekindle-route" }
 rekindle-types = { path = "../../crates/rekindle-types" }
 tokio = { version = "1", features = ["full"] }
 # The same fork and rev as the root (patched below); `mock-api` serves every
