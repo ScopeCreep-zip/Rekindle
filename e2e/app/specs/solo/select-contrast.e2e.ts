@@ -58,7 +58,7 @@ describe("every select reads under every built-in skin", function () {
       await applySkin(browser, me, pack.name);
       await (await byText(browser, ".form-tab", "Application")).click();
       const trigger = await shown(browser, TRIGGER);
-      expect(await trigger.getAttribute("role")).toBe("combobox");
+      expect(await trigger.getAttribute("aria-haspopup")).toBe("listbox");
       const closed = await browser.execute((selector) => {
         const trigger = document.querySelector(selector)!;
         const control = getComputedStyle(trigger);
