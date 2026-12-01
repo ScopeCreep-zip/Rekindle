@@ -181,7 +181,9 @@ export const PEER_COMMUNITY_ROWS: Row[] = [
     title: "Member menu > Manage roles (assign walk-role)",
     needs: ["CS28"],
     async run({ b, s, shot }) {
-      await subItem(b, "Manage Roles", "walk-role", s.communityName);
+      await contextMenu(b, await peerMember(b), "Manage Roles…");
+      await typeInto(await shown(b, '.member-role-editor input[type="search"]'), "walk-role");
+      await press(b, await byText(b, ".member-role-choice", "walk-role"));
       await resolveIntent(b, { passphrase: s.passphrase, appearMs: 3000 });
       await b.keys("Escape");
       await waitUntil(async () => (await (await peerMember(b)).getText()).includes("walk-role"), NET_WAIT_MS, "the peer's member row shows no walk-role");
