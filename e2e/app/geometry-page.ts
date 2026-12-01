@@ -119,6 +119,12 @@ export function geometryLib(): void {
       h: parseFloat(b.height),
     };
   };
+  // A focused title may extend past its button while its glyphs remain visible.
+  const isRevealedGlyph = (label: Element, node: Node, rect: DOMRect): boolean => {
+    if (!node.parentElement || !label.contains(node)) return false;
+    const visible = visibleRect(node.parentElement, rect);
+    return !!visible && rect.width - visible.w <= 1 && rect.height - visible.h <= 1;
+  };
   /**
    * How far the text `el` shows runs past its padding box sideways: each text
    * node's glyphs, cut by every clipping box between it and `el` (a Host
@@ -126,7 +132,7 @@ export function geometryLib(): void {
    * past `el` is no text (a pack tab's button art, outdented 4 px around its
    * text node: a 68 px Communities tab scrolled to 72, crit49).
    */
-  const textSpill = (el: Element): number => {
+  const textSpill = (el: Element, revealedLabel?: Element): number => {
     const r = el.getBoundingClientRect();
     const s = getComputedStyle(el);
     const left = r.left + parseFloat(s.borderLeftWidth);
@@ -138,6 +144,7 @@ export function geometryLib(): void {
       const range = document.createRange();
       range.selectNodeContents(n);
       for (const g of Array.from(range.getClientRects())) {
+        if (revealedLabel && isRevealedGlyph(revealedLabel, n, g)) continue;
         let x0 = g.left, x1 = g.right;
         for (let a = n.parentElement; a && a !== el; a = a.parentElement) {
           if (!clips(getComputedStyle(a))) continue;

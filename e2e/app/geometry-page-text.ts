@@ -336,8 +336,16 @@ export function textOverflows(rootEl: Element, skip: string[]): { el: string; sc
     if (s.display.startsWith("inline") && s.display !== "inline-block" && s.display !== "inline-flex") continue;
     if (s.overflowX === "auto" || s.overflowX === "scroll") continue;
     if (el.scrollWidth <= el.clientWidth + 1) continue;
-    // What scrolls is a child's art, not words (textSpill).
-    if (g.textSpill(el) <= 1) continue;
+    // A keyboard-focused authored menu title reveals its full text
+    // past the press box. Only fully visible glyphs in that label qualify.
+    const label = el.matches('.skin-tree .skin-menu[data-skin-role="menuTitle"]:focus-visible')
+      ? el.querySelector(":scope > .skin-node-label .skin-node-label-text")
+      : null;
+    const labelStyle = label && getComputedStyle(label);
+    const revealedLabel =
+      labelStyle?.overflowX === "visible" && labelStyle.maxWidth === "none" ? label : undefined;
+    // Child art alone does not count as text spill.
+    if (g.textSpill(el, revealedLabel) <= 1) continue;
     if (s.textOverflow === "ellipsis" && s.overflowX !== "visible") continue;
     out.push({ el: g.describe(el), scrollWidth: el.scrollWidth, clientWidth: el.clientWidth });
   }
