@@ -37,6 +37,11 @@ rustflags = [
     "link-arg=-Wl,-rpath,/Library/Frameworks/GStreamer.framework/Versions/1.0/lib",
 ]
 
+# Stock ChaCha20 0.10.1 contains an SSE2 code path that calls an SSE4.1
+# intrinsic. Compile only the software backend on x86 and x86_64.
+[target.'cfg(any(target_arch = "x86", target_arch = "x86_64"))']
+rustflags = ["--cfg", 'chacha20_backend="soft"']
+
 [target.x86_64-pc-windows-msvc]
 # Static link the VC runtime to avoid requiring redistributables
 rustflags = ["-C", "target-feature=+crt-static"]
