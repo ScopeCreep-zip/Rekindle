@@ -87,6 +87,7 @@ fn press(skin: &SkinState, window: &str, action: A) -> Result<Resolved, IpcRespo
         window: window.into(),
         node: "JoinButton".into(),
         action,
+        view: None,
     };
     resolve(skin, &reads, request)
 }

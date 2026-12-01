@@ -42,6 +42,7 @@ async fn press(
         window: window.to_owned(),
         node: "ChatButtonCall".into(),
         action,
+        view: None,
     };
     match host.call(Caller::shell(), pressed).await {
         IpcResponse::Ok { data, .. } => data,

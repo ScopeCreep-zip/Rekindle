@@ -10,7 +10,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { commands } from "../ipc/commands";
 import { isCancelled } from "../ipc/commands/dto";
 import type { ShellOp, SkinRun, SkinSelection } from "../ipc/commands/dto_skin_run";
-import type { Edge, SkinAction } from "../ipc/commands/dto_skin_tree";
+import type { Edge, EngineView, SkinAction } from "../ipc/commands/dto_skin_tree";
 import type { TransferRow } from "../ipc/commands/dto_transfer";
 import { setLocalSearchScope } from "../stores/local_search.store";
 import { addToast } from "../stores/toast.store";
@@ -117,7 +117,11 @@ function isSkinRun(value: unknown): value is SkinRun {
  * A node's trigger: the OS drag and resize start here, inside the pointer
  * event; every other action is the Host's to resolve.
  */
-export async function dispatchSkinAction(node: string, action: SkinAction): Promise<void> {
+export async function dispatchSkinAction(
+  node: string,
+  action: SkinAction,
+  view?: EngineView
+): Promise<void> {
   if (action.kind === "dragWindow" || action.kind === "resize") {
     runShellOp(
       action.kind === "resize" ? { kind: "resize", arg: action.arg } : { kind: "dragWindow" },
@@ -127,7 +131,7 @@ export async function dispatchSkinAction(node: string, action: SkinAction): Prom
   }
   let answer: unknown;
   try {
-    answer = await commands.runSkinAction(node, action);
+    answer = await commands.runSkinAction(node, action, view);
   } catch (e) {
     // The Host's refusal in its words (a CommandError, never "[object
     // Object]"); a review the user cancelled is no error.
@@ -141,8 +145,7 @@ export async function dispatchSkinAction(node: string, action: SkinAction): Prom
     else if (answer.kind === "notBuiltYet") addToast(answer.arg.message, "info");
     return;
   }
-  // A feature action answered with its request's value. Downloads' info
-  // (the transfer list) is shown until its search view (plan G11) takes it.
+  // Outside the Files view, Downloads' info answers with the transfer list.
   if (action.kind === "downloadInfo" && Array.isArray(answer))
     addToast(transferSummary(answer as TransferRow[]), "info");
 }

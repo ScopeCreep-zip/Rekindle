@@ -487,7 +487,11 @@ const SkinTreeWindow: Component<{
     return done;
   };
   const run = (node: string, action: SkinAction): void => {
-    if (!treeOp(node, action)) void dispatchSkinAction(node, action);
+    if (treeOp(node, action)) return;
+    const search = action.kind === "searchFor" || action.kind === "downloadInfo";
+    const view = state.view === "pictures" ? "screenshots" : state.view;
+    const mainSearch = search && props.shell.window === "main" && !props.shell.popup;
+    void dispatchSkinAction(node, action, mainSearch ? view : undefined);
   };
 
   // The pack's state triggers, run on their events (a signal turning on,

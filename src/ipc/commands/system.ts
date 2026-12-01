@@ -20,7 +20,7 @@ import type {
 import type { InfoviewRequest, InfoviewView } from "./dto_infoview";
 import type { RegionFit, SkinDraft, SkinDraftReport } from "./dto_skin_draft";
 import type { SkinSelection } from "./dto_skin_run";
-import type { SkinAction, SkinLayoutRequest, SkinLayoutSnapshot } from "./dto_skin_tree";
+import type { EngineView, SkinAction, SkinLayoutRequest, SkinLayoutSnapshot } from "./dto_skin_tree";
 import type {
   ActivityListItem,
   FavouriteServerView,
@@ -109,8 +109,8 @@ export const systemCommands = {
   // A skin node's trigger (plan SK2-A4): a feature answers its own
   // request's value; any other a SkinRun for the window's shell.
   // The window is the calling one, by label (lead decision 48).
-  runSkinAction: (node: string, action: SkinAction) =>
-    hostInvoke<unknown>("run_skin_action", { node, action }),
+  runSkinAction: (node: string, action: SkinAction, view?: EngineView) =>
+    hostInvoke<unknown>("run_skin_action", { node, action, view }),
   setSkinSelection: (selection: SkinSelection | null) =>
     hostInvoke<void>("set_skin_selection", { selection }),
   // This window could not apply `skin` and kept the one it shows; the

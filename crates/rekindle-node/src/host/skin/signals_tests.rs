@@ -358,6 +358,7 @@ async fn an_alert_stays_unread_across_focus_until_the_notifications_panel_opens(
         window: BUDDY_LIST.into(),
         node: "ButtonNotificationsTab".into(),
         action: SkinAction::OpenNotifications,
+        view: None,
     };
     // Some platforms raise a standing memory notice on unlock. Clear it
     // via the same action before publishing this test's alert.

@@ -4,7 +4,7 @@
 
 use rekindle_ipc::protocol::IpcRequest;
 use rekindle_types::dto::skin::RegionFit;
-use rekindle_types::dto::skin_action::SkinAction;
+use rekindle_types::dto::skin_action::{EngineView, SkinAction};
 use rekindle_types::dto::skin_draft::{SkinDraft, SkinDraftRegion, SkinDraftReport};
 use rekindle_types::dto::skin_library::{SkinApplied, SkinApplyFailure, SkinEntry, SkinLibrary};
 use rekindle_types::dto::skin_run::SkinSelection;
@@ -209,6 +209,7 @@ pub async fn run_skin_action(
     window: tauri::WebviewWindow,
     node: String,
     action: SkinAction,
+    view: Option<EngineView>,
 ) -> Result<Done<serde_json::Value>, CommandError> {
     host_call::call(
         &state,
@@ -216,6 +217,7 @@ pub async fn run_skin_action(
             window: window.label().to_owned(),
             node,
             action,
+            view,
         },
     )
     .await

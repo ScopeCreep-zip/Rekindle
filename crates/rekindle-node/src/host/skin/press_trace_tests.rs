@@ -9,6 +9,7 @@ fn press(action: SkinAction) -> Press {
         window: "group-chat-1".into(),
         node: "CancelButton".into(),
         action,
+        view: None,
     })
     .expect("a RunSkinAction is a press")
 }

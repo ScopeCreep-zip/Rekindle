@@ -86,10 +86,8 @@ impl Selections {
     }
 }
 
-/// Each window's current view, by window label (SK2-G §8): the last
-/// `ShowView` the Host admitted for it, recorded on the window that shows
-/// it (a view switch pressed in a popup is its launcher's, [`addressed`]).
-/// `SearchFor` searches what that view lists.
+/// The last `ShowView` the Host admitted for each window (SK2-G §8). A
+/// view switch pressed in a popup belongs to its launcher ([`addressed`]).
 #[derive(Debug, Default)]
 pub(crate) struct Views(parking_lot::Mutex<BTreeMap<String, EngineView>>);
 
@@ -115,14 +113,16 @@ impl Views {
     /// What `SearchFor` pressed in `window` searches. A chat window
     /// (`chat-g<group id>`, or `chat-…` whose selection is its own peer,
     /// lead decision 48) searches its conversation; any other window the
-    /// view it (or, for a popup, its `launcher`) shows, the buddy list's
-    /// Friends until a view was shown. `None` for a view with nothing local
+    /// view it (or, for a popup, its `launcher`) shows. The buddy list's
+    /// skin tree reports its view with the press because it can page locally.
+    /// `None` for a view with nothing local
     /// to search yet (the pictures and videos, plan E7.2 G14).
     pub(crate) fn scope(
         &self,
         window: &str,
         launcher: Option<&str>,
         selections: &Selections,
+        view: Option<EngineView>,
     ) -> Option<LocalSearchScope> {
         if let Some(chat) = window.strip_prefix("chat-") {
             let conversation_id = match chat.strip_prefix('g') {
@@ -131,7 +131,9 @@ impl Views {
             };
             return Some(LocalSearchScope::Conversation { conversation_id });
         }
-        let shown = self.0.lock().get(launcher.unwrap_or(window)).copied();
+        let shown = view
+            .filter(|_| window == "buddy-list")
+            .or_else(|| self.0.lock().get(launcher.unwrap_or(window)).copied());
         match shown.unwrap_or(EngineView::Friends) {
             EngineView::Servers => Some(LocalSearchScope::Servers),
             EngineView::Files => Some(LocalSearchScope::Files),
@@ -286,7 +288,7 @@ pub(crate) fn map(
     match action {
         // Feature requests (the handlers' own requests, intent-gated).
         // The Downloads view (plan E7.2 G12, SK2-G §4): Xfire's Execute is
-        // a reveal; "Search for Files" lists our transfers.
+        // a reveal; "Search for Files" opens local transfer search.
         A::StartDownload => {
             let (attachment_id, target) = transfer_selected()?;
             transfer_request(TransferRequest::Start {
@@ -300,6 +302,9 @@ pub(crate) fn map(
         }),
         A::OpenDownload => transfer_request(TransferRequest::Open {
             attachment_id: transfer_selected()?.0,
+        }),
+        A::DownloadInfo if search == Some(&LocalSearchScope::Files) => shell(ShellOp::OpenSearch {
+            scope: LocalSearchScope::Files,
         }),
         A::DownloadInfo => transfer_request(TransferRequest::List),
         // SK2-G §8: the local search, scoped by the window's view.
@@ -552,7 +557,13 @@ pub(crate) fn resolve(
     reads: &Reads,
     request: IpcRequest,
 ) -> Result<Resolved, IpcResponse> {
-    let IpcRequest::RunSkinAction { window, action, .. } = &request else {
+    let IpcRequest::RunSkinAction {
+        window,
+        action,
+        view,
+        ..
+    } = &request
+    else {
         return Ok(Resolved::Request(request));
     };
     let selections = &skin.selection;
@@ -562,7 +573,9 @@ pub(crate) fn resolve(
     let server = selections.server(&at);
     let community = selections.community(&at);
     let launcher = skin.launchers.of(window);
-    let search = skin.views.scope(window, launcher.as_deref(), selections);
+    let search = skin
+        .views
+        .scope(window, launcher.as_deref(), selections, *view);
     let selected = Selected {
         friend: friend.as_deref(),
         transfer: transfer.as_ref(),

@@ -480,6 +480,8 @@ pub enum IpcRequest {
         node: String,
         #[serde(with = "rekindle_types::wire_json")]
         action: rekindle_types::dto::skin_action::SkinAction,
+        /// The view shown by the buddy list's skin tree when Search was pressed.
+        view: Option<rekindle_types::dto::skin_action::EngineView>,
     },
     /// Set or clear what the window labelled `window` has selected, the
     /// selection a selection-dependent skin action acts on.
