@@ -14,14 +14,17 @@ const VEILID_CRATES: [&str; 3] = ["veilid-core", "veilid-core-optimized", "veili
 // These are verified upstream crate releases. The original stock choices
 // are disallowed for these names, including when another copy is present.
 // Review when the Veilid release lock changes.
-const SECURITY_PINS: [(&str, &str); 7] = [
+const SECURITY_PINS: [(&str, &str); 10] = [
+    ("async-executor", "1.14.1"),  // Yanked 1.14.0 could use a freed waker.
     ("chacha20", "0.10.2"),        // Upstream SSE2 fix and unyanked release.
     ("clipboard-win", "5.4.3"),    // Stock 5.4.1 is yanked.
     ("ctutils", "0.4.8"),          // RUSTSEC-2026-0385.
     ("curve25519-dalek", "5.1.0"), // RUSTSEC-2026-0620.
+    ("form_urlencoded", "1.2.3"),  // Required by the patched url release.
     ("rustls", "0.23.46"),         // RUSTSEC-2026-0285, -0346, -0348, -0349.
     ("rustls-webpki", "0.103.17"), // RUSTSEC-2026-0382.
     ("url", "2.5.9"),              // RUSTSEC-2026-0592.
+    ("webpki-roots", "1.0.12"),    // RUSTSEC-2026-0381.
 ];
 
 type Versions = BTreeMap<String, BTreeSet<String>>;
