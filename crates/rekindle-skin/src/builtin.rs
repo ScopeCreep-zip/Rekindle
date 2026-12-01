@@ -2,23 +2,15 @@
 //!
 //! Each lives in `crates/rekindle-skin/builtin/<id>.rkskin`, written by
 //! `cargo xtask import-skin … --builtin <id>` (E7.7.3) beside its `NOTICE`,
-//! and is embedded here with `include_bytes!`. Embedding is not trust: a
-//! built-in passes the same helper validation as any import, on its first
-//! use in each process ([`validated`]). A committed pack is the pipeline's
-//! fixed point, so the helper's canonical package must be the pack itself:
-//! an answer naming other bytes is refused and never kept, which means no
-//! helper, a test's stand-in included, can make a built-in serve anything
-//! but its own committed bytes for any later caller. Its address is
-//! therefore known without the helper ([`by_address`]).
+//! and is embedded here with `include_bytes!`. CI tests require every
+//! committed pack to be a fixed point of the same validation pipeline
+//! used for imports. The app serves the embedded bytes directly.
 //!
 //! [`DEFAULT`] is Symbiosis, Xfire's stock skin, now that E7.7.3 imported
 //! it (`docs/architecture/ui-skin.md` "Reference assets"); `builtin:default`
 //! is the registry's token skin, which has no package.
 
 use std::sync::OnceLock;
-
-use crate::helper::{self, HelperError, HelperOpts};
-use parking_lot::Mutex;
 
 /// The prefix of a built-in's skin id (`app_settings.skin_id`'s `GLOB
 /// 'builtin:*'`).
@@ -96,12 +88,7 @@ pub const PACKS: [Builtin; 11] = [
     },
 ];
 
-/// Each pack's helper-validated canonical package, once per process.
-static VALIDATED: [OnceLock<()>; PACKS.len()] = [const { OnceLock::new() }; PACKS.len()];
-static VALIDATING: [Mutex<()>; PACKS.len()] = [const { Mutex::new(()) }; PACKS.len()];
-
-/// Each pack's address: BLAKE3 of its committed bytes, which is the
-/// address of the only canonical package [`validated`] accepts for it.
+/// Each pack's address: BLAKE3 of its committed bytes.
 static ADDRESSES: OnceLock<[String; PACKS.len()]> = OnceLock::new();
 
 /// The pack a `builtin:<id>` skin id names, and its index in [`PACKS`].
@@ -126,47 +113,11 @@ fn addresses() -> &'static [String; PACKS.len()] {
 }
 
 /// The built-in whose canonical package has `address` (a `skin://` path's
-/// first segment), and its index in [`PACKS`]: looked up by address, so
-/// serving one file validates one pack, not every pack.
+/// first segment), and its index in [`PACKS`].
 #[must_use]
 pub fn by_address(address: &str) -> Option<(usize, &'static Builtin)> {
     let i = addresses().iter().position(|a| a == address)?;
     Some((i, &PACKS[i]))
-}
-
-/// The committed package, if the helper has already validated it.
-#[must_use]
-pub fn cached(index: usize) -> Option<&'static Builtin> {
-    VALIDATED.get(index)?.get()?;
-    PACKS.get(index)
-}
-
-/// Validate the built-in `skin_id` with the helper on first use. The helper
-/// must return the committed bytes. Keep the successful check and use those
-/// static bytes; a failed check can be retried.
-///
-/// `Ok(None)` when `skin_id` names no built-in pack.
-///
-/// # Errors
-/// What [`helper::validate`] returns, or [`HelperError::NotTheBuiltin`].
-pub fn validated(
-    skin_id: &str,
-    opts: &HelperOpts,
-) -> Result<Option<&'static Builtin>, HelperError> {
-    let Some((i, pack)) = find(skin_id) else {
-        return Ok(None);
-    };
-    if VALIDATED[i].get().is_none() {
-        let _validation = VALIDATING[i].lock();
-        if VALIDATED[i].get().is_none() {
-            let canonical = helper::validate(pack.bytes, opts)?;
-            if canonical.bytes != pack.bytes {
-                return Err(HelperError::NotTheBuiltin(skin_id.to_owned()));
-            }
-            let _ = VALIDATED[i].set(());
-        }
-    }
-    Ok(Some(pack))
 }
 
 #[cfg(test)]

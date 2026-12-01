@@ -34,15 +34,10 @@ fn file(path: String) -> IpcRequest {
 }
 
 #[tokio::test]
-async fn the_login_skin_applies_before_unlock_and_is_served_immutable() {
+async fn the_builtin_login_skin_is_served_immutable_without_a_helper() {
     let dir = tempfile::tempdir().unwrap();
     let host = offline_host(&dir).await;
     let canonical = validate::run(builtin::PACKS[0].bytes).unwrap();
-    host.ctx
-        .skin
-        .helper
-        .set(stand_in(&dir, &Ok(canonical.clone())))
-        .unwrap();
     let applied: SkinApplied = data(
         host.call(Caller::shell(), IpcRequest::SkinGet { id: None })
             .await,
@@ -150,86 +145,25 @@ async fn a_library_skin_is_announced_and_served_no_store() {
     ));
 }
 
-/// The built-in cache is process-wide, so a host's helper must not define
-/// the built-ins another host serves: a stand-in answering another package
-/// for XGlow is refused, nothing is kept, and a second host with an honest
-/// helper serves XGlow's own committed bytes. XGlow is the pack no other
-/// test of this process validates, so the first answer is the stand-in's.
 #[tokio::test]
-async fn one_hosts_helper_cannot_change_the_builtins_another_host_serves() {
-    let xglow = format!("{}{}", builtin::PREFIX, builtin::PACKS[10].id);
-    let canonical = validate::run(builtin::PACKS[10].bytes).unwrap();
-    let lying_dir = tempfile::tempdir().unwrap();
-    let lying = offline_host(&lying_dir).await;
-    let other = rekindle_skin::login::strip(&canonical.bytes).unwrap();
-    lying
-        .ctx
-        .skin
-        .helper
-        .set(stand_in(&lying_dir, &Ok(other)))
-        .unwrap();
-    let get = |id: &str| IpcRequest::SkinGet {
-        id: Some(id.to_owned()),
-    };
-    let refused = lying.call(Caller::shell(), get(&xglow)).await;
-    assert!(matches!(refused, IpcResponse::Error { .. }), "{refused:?}");
-
-    let honest_dir = tempfile::tempdir().unwrap();
-    let honest = offline_host(&honest_dir).await;
-    honest
-        .ctx
-        .skin
-        .helper
-        .set(stand_in(&honest_dir, &Ok(canonical.clone())))
-        .unwrap();
-    let applied: SkinApplied = data(honest.call(Caller::shell(), get(&xglow)).await);
-    let a = canonical.address();
-    assert_eq!(applied.tokens_href, serve::tokens_href(&a));
-    let css: SkinServed = data(
-        honest
-            .call(Caller::shell(), file(format!("/{a}/tokens.css")))
-            .await,
-    );
-    assert_eq!(css.cache_control, serve::Cache::Immutable.header());
-    // What the process keeps is the committed pack, so the lying host now
-    // serves XGlow's own bytes too, never its helper's answer.
-    let again: SkinApplied = data(lying.call(Caller::shell(), get(&xglow)).await);
-    assert_eq!(again.tokens_href, serve::tokens_href(&a));
-}
-
-#[tokio::test]
-async fn skin_frames_are_the_shown_skins_validated_layouts() {
-    // Another test may already have validated the default in this process.
-    // Use a pack no other Host fixture loads and an explicitly missing helper.
-    let cold_dir = tempfile::tempdir().unwrap();
-    let cold = offline_host(&cold_dir).await;
-    crate::host::skin::login::set_builtin(cold.root(), "builtin:onyx").unwrap();
-    cold.ctx
+async fn a_builtin_frames_its_windows_without_a_helper() {
+    let dir = tempfile::tempdir().unwrap();
+    let host = offline_host(&dir).await;
+    let id = "builtin:onyx";
+    crate::host::skin::login::set_builtin(host.root(), id).unwrap();
+    host.ctx
         .skin
         .helper
         .set(rekindle_skin::helper::HelperOpts {
-            path: cold_dir.path().join("missing-helper"),
+            path: dir.path().join("missing-helper"),
             timeout: rekindle_skin::helper::HELPER_TIMEOUT,
             footprint_cap: rekindle_skin::helper::FOOTPRINT_BYTES,
         })
         .unwrap();
-    let refused = cold.call(Caller::shell(), IpcRequest::SkinFrames).await;
-    assert!(matches!(refused, IpcResponse::Error { code: 500, .. }));
-
-    let dir = tempfile::tempdir().unwrap();
-    let host = offline_host(&dir).await;
-    let canonical = validate::run(builtin::PACKS[0].bytes).unwrap();
-    host.ctx
-        .skin
-        .helper
-        .set(stand_in(&dir, &Ok(canonical.clone())))
-        .unwrap();
     let shown: SkinFrames = data(host.call(Caller::shell(), IpcRequest::SkinFrames).await);
-    assert_eq!(shown.id, builtin::DEFAULT);
-    assert!(
-        !shown.windows.is_empty(),
-        "the default skin frames its windows"
-    );
+    assert_eq!(shown.id, id);
+    assert!(!shown.windows.is_empty(), "Onyx frames its windows");
+    let canonical = validate::run(builtin::find(id).unwrap().1.bytes).unwrap();
     // Compared as the wire carries them: a node's served refusal copy
     // (`NodeArt::refused`, DIS3) is `#[serde(skip)]`, so the Host never sends
     // it over IPC and the shell draws it from the served stylesheet instead.

@@ -201,28 +201,13 @@ fn the_frame_refuses_another_version_or_trailing_bytes_after_a_refusal() {
     assert!(frame::decode(&longer).is_err());
 }
 
-/// A built-in is validated by the real helper on first use and kept for
-/// the process: a later call never starts the helper again.
 #[test]
-fn a_builtin_is_validated_once_per_process() {
-    use rekindle_skin::builtin;
-    let first = builtin::validated(builtin::DEFAULT, &real())
+fn the_import_helper_returns_the_embedded_default_unchanged() {
+    let pack = rekindle_skin::builtin::find(rekindle_skin::builtin::DEFAULT)
         .unwrap()
-        .unwrap();
-    let (_, pack) = builtin::find(builtin::DEFAULT).unwrap();
-    assert!(std::ptr::eq(first, pack));
-    let gone = HelperOpts {
-        path: PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("no-such-skin-helper"),
-        timeout: helper::HELPER_TIMEOUT,
-        footprint_cap: helper::FOOTPRINT_BYTES,
-    };
-    assert!(matches!(
-        helper::validate(pack.bytes, &gone),
-        Err(HelperError::Spawn(_))
-    ));
-    let again = builtin::validated(builtin::DEFAULT, &gone)
-        .unwrap()
-        .unwrap();
-    assert!(std::ptr::eq(again, first));
-    assert!(builtin::validated("builtin:nope", &gone).unwrap().is_none());
+        .1;
+    assert_eq!(
+        helper::validate(pack.bytes, &real()).unwrap().bytes,
+        pack.bytes
+    );
 }
