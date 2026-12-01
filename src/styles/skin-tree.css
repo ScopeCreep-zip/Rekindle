@@ -285,12 +285,7 @@
     box-shadow: none;
   }
   .skin-tree [data-skin-role="slot:chatSend"] .message-input-send-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
+    display: none;
   }
   /* The app's own control row in the chat area (the 1:1 status, calls and
    * safety number; the group's members, rename, invite, leave) keeps one line
@@ -330,6 +325,10 @@
   .skin-tree [data-skin-role="slot:chatArea"] :is(.group-chat-header, .chat-peer-status) {
     flex-wrap: nowrap;
     overflow-x: auto;
+  }
+  /* The scrollable peer toolbar clips any part of a ring outside it. */
+  .skin-tree [data-skin-role="slot:chatArea"] .chat-peer-status button:focus-visible {
+    outline-offset: -3px;
   }
 
   /* A disabled node the pack draws no disabled art for (plan CR1,
