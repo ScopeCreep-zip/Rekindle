@@ -9,19 +9,20 @@
 # (tauri-apps/tauri#11951: fails in dev, works in the built app).
 # This script builds the SAME dev binary `tauri dev` runs (it loads
 # the Vite dev server at devUrl, so frontend hot-reload still works),
-# wraps it in a one-file .app shell, and launches it via
+# wraps it and the skin validation helper in a .app shell, and launches it via
 # LaunchServices so macOS attributes camera access to the bundle.
 #
 # Usage:  ./scripts/mac-dev-app.sh
-#   - starts the Vite dev server if :1430 isn't already listening
-#   - rebuilds the debug binary (re-run the script after Rust changes;
+#   - starts or reuses this checkout's Vite dev server on :1430
+#   - rebuilds the debug app and skin helper (re-run after Rust changes;
 #     frontend changes hot-reload as usual)
 #   - first camera use prompts for "Rekindle Dev" — accept it
 #   - a previously-declined prompt: tccutil reset Camera com.rekindle.app.dev
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 APP_DIR="$ROOT/target/debug/dev-bundle/Rekindle Dev.app"
+MACOS_DIR="$APP_DIR/Contents/MacOS"
 VITE_LOG="${TMPDIR:-/tmp}/rekindle-vite-dev.log"
 
 # Rekindle's dev server runs on :1430 (NOT the Tauri scaffold default
@@ -31,21 +32,25 @@ VITE_LOG="${TMPDIR:-/tmp}/rekindle-vite-dev.log"
 # (Vite binds the IPv6 loopback [::1], so a raw 127.0.0.1 check can report
 # DOWN while the server is fine).
 #   vite_up     — is anything answering on :1430?
-#   is_rekindle — and is it REKINDLE's server (title marker), not another
-#                 app squatting the port? (guards the silent-wrong-app bug)
+# A title match alone can pick up a different Rekindle worktree, whose
+# frontend may expect a different native command or skin API.
 vite_up() {
     curl -s -o /dev/null --max-time 2 "http://localhost:1430/" 2>/dev/null
 }
-is_rekindle() {
-    curl -s --max-time 2 "http://localhost:1430/" 2>/dev/null | grep -q "<title>Rekindle</title>"
+vite_from_checkout() {
+    local pids pid
+    curl -fsS --max-time 2 "http://localhost:1430/" 2>/dev/null | grep -F '<title>Rekindle</title>' >/dev/null || return 1
+    pids=$(lsof -nP -iTCP:1430 -sTCP:LISTEN -t) || return 1
+    for pid in $pids; do
+        lsof -a -p "$pid" -d cwd -Fn | grep -Fx "n$ROOT" >/dev/null || return 1
+    done
 }
 
 # 1. Frontend dev server (devUrl http://localhost:1430).
 if vite_up; then
-    if ! is_rekindle; then
-        echo "✗ port 1430 is serving a DIFFERENT app, not Rekindle." >&2
-        echo "  Free it ('lsof -ti:1430 | xargs kill') or change Rekindle's" >&2
-        echo "  dev port (vite.config.ts + tauri.conf.json devUrl)." >&2
+    if ! vite_from_checkout; then
+        echo "✗ Port 1430 is in use by a server outside $ROOT." >&2
+        echo "  Stop that server before starting this checkout's dev app." >&2
         exit 1
     fi
     echo "→ reusing the Rekindle Vite dev server already on :1430"
@@ -53,10 +58,10 @@ else
     echo "→ starting Vite dev server (log: $VITE_LOG)"
     (cd "$ROOT" && nohup pnpm dev >"$VITE_LOG" 2>&1 &)
     for _ in $(seq 1 120); do
-        is_rekindle && break
+        vite_from_checkout && break
         sleep 0.5
     done
-    is_rekindle || {
+    vite_from_checkout || {
         echo "✗ Rekindle Vite did not come up on :1430 — see $VITE_LOG" >&2
         exit 1
     }
@@ -64,10 +69,44 @@ fi
 
 # 2. Dev binary — plain debug build, WITHOUT tauri/custom-protocol, so
 #    the webview loads devUrl exactly like `pnpm tauri dev`.
-echo "→ building dev binary"
-(cd "$ROOT" && cargo build -p rekindle-desktop --bins)
+echo "→ building dev app and skin helper"
+cd "$ROOT"
+# Read Cargo's actual executable paths for custom target directories and targets.
+executables=$(cargo build -p rekindle-desktop -p rekindle-skin \
+    --bin rekindle-desktop --bin rekindle-skin-helper --message-format=json-render-diagnostics |
+    node --input-type=module -e '
+        import { createInterface } from "node:readline";
+        const binaries = new Map();
+        for await (const line of createInterface({ input: process.stdin })) {
+            const message = JSON.parse(line);
+            if (message.reason === "compiler-artifact" && message.executable) {
+                binaries.set(message.target.name, message.executable);
+            }
+        }
+        for (const name of ["rekindle-desktop", "rekindle-skin-helper"]) {
+            if (!binaries.has(name)) throw new Error("Cargo did not produce " + name);
+            console.log(binaries.get(name));
+        }
+    ')
+desktop_binary=${executables%%$'\n'*}
+skin_helper=${executables#*$'\n'}
 
-# 3. Assemble the .app shell. The binary already embeds the usage
+# 3. Stop this checkout's app before replacing files in its bundle.
+if old_pid=$(pgrep -fx "$MACOS_DIR/rekindle-desktop"); then
+    echo "→ stopping the running Rekindle Dev instance"
+    kill -TERM "$old_pid" 2>/dev/null || true
+    # The desktop allows up to 60 seconds for graceful shutdown.
+    for _ in $(seq 1 130); do
+        kill -0 "$old_pid" 2>/dev/null || break
+        sleep 0.5
+    done
+    if kill -0 "$old_pid" 2>/dev/null; then
+        echo "✗ Rekindle Dev is still shutting down. Wait for it to exit and run this script again." >&2
+        exit 1
+    fi
+fi
+
+# Assemble the .app shell. The binary already embeds the usage
 #    strings (tauri-build embed-plist of src-tauri/Info.plist); the
 #    bundle plist adds the identity macOS needs for TCC + the WebKit
 #    GPU-helper sandbox extension. Keep the usage strings in BOTH in
@@ -81,9 +120,9 @@ echo "→ building dev binary"
 #    (A stable codesigning identity would avoid the re-prompt; none is
 #    configured on this machine.)
 echo "→ assembling $APP_DIR"
-mkdir -p "$APP_DIR/Contents/MacOS"
-if [ -f "$APP_DIR/Contents/MacOS/rekindle-desktop" ] \
-    && ! cmp -s "$ROOT/target/debug/rekindle-desktop" "$APP_DIR/Contents/MacOS/rekindle-desktop"; then
+mkdir -p "$MACOS_DIR"
+if [ -f "$MACOS_DIR/rekindle-desktop" ] \
+    && ! cmp -s "$desktop_binary" "$MACOS_DIR/rekindle-desktop"; then
     echo "→ binary changed — resetting stale TCC camera/mic grants (one new prompt)"
     tccutil reset Camera com.rekindle.app.dev >/dev/null 2>&1 || true
     tccutil reset Microphone com.rekindle.app.dev >/dev/null 2>&1 || true
@@ -91,8 +130,9 @@ fi
 # Replace, never overwrite: copying over the old file keeps its inode, and
 # the kernel's cached code-signing data for that file no longer matches the
 # new bytes, so the launch fails ("Launchd job spawn failed", POSIX 162).
-rm -f "$APP_DIR/Contents/MacOS/rekindle-desktop"
-cp "$ROOT/target/debug/rekindle-desktop" "$APP_DIR/Contents/MacOS/rekindle-desktop"
+rm -f "$MACOS_DIR/rekindle-desktop" "$MACOS_DIR/rekindle-skin-helper"
+cp "$desktop_binary" "$MACOS_DIR/rekindle-desktop"
+cp "$skin_helper" "$MACOS_DIR/rekindle-skin-helper"
 cat >"$APP_DIR/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -129,15 +169,8 @@ codesign --force --sign - "$APP_DIR" >/dev/null
 #    bundle attribution comes from how it's launched; running the
 #    binary from a terminal would re-attribute TCC to the terminal).
 #    `open --stdout/--stderr` captures the app's tracing output, which
-#    otherwise goes nowhere; we then tail it live. A still-running
-#    instance must exit first or `open` just activates it without the
-#    new redirection.
+#    otherwise goes nowhere; we then tail it live.
 APP_LOG="$ROOT/target/debug/dev-bundle/rekindle-dev.log"
-if pgrep -f "dev-bundle/Rekindle Dev.app/Contents/MacOS/rekindle-desktop" >/dev/null; then
-    echo "→ stopping the running Rekindle Dev instance"
-    pkill -f "dev-bundle/Rekindle Dev.app/Contents/MacOS/rekindle-desktop" || true
-    sleep 1
-fi
 echo "→ launching Rekindle Dev.app (log: $APP_LOG)"
 # Keep the previous run's log: a shutdown is often what needs explaining.
 [ -s "$APP_LOG" ] && mv -f "$APP_LOG" "${APP_LOG%.log}.prev.log"
