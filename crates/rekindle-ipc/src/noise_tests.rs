@@ -243,3 +243,63 @@ fn assembler_enforces_the_authenticated_length() {
         Err(IpcError::InvalidChunkHeader { got: 2 })
     ));
 }
+
+#[test]
+fn resolver_keeps_legacy_noise_ik_handshake_and_transport_bytes() {
+    use curve25519_dalek::montgomery::MontgomeryPoint;
+
+    let client = [1; 32];
+    let server = [2; 32];
+    let public = MontgomeryPoint::mul_base_clamped(server).to_bytes();
+    let prologue = b"Rekindle resolver interoperability";
+    let mut initiator = crate::noise_resolver::builder()
+        .unwrap()
+        .local_private_key(&client)
+        .unwrap()
+        .remote_public_key(&public)
+        .unwrap()
+        .fixed_ephemeral_key_for_testing_only(&[3; 32])
+        .prologue(prologue)
+        .unwrap()
+        .build_initiator()
+        .unwrap();
+    let mut responder = crate::noise_resolver::builder()
+        .unwrap()
+        .local_private_key(&server)
+        .unwrap()
+        .fixed_ephemeral_key_for_testing_only(&[4; 32])
+        .prologue(prologue)
+        .unwrap()
+        .build_responder()
+        .unwrap();
+
+    // Recorded from the original Snow default resolver with Dalek 4.1.3.
+    let mut frame = [0; 256];
+    let mut clear = [0; 256];
+    let n = initiator.write_message(b"first", &mut frame).unwrap();
+    assert_eq!(
+        hex::encode(&frame[..n]),
+        concat!(
+            "5dfedd3b6bd47f6fa28ee15d969d5bb0ea53774d488bdaf9df1c6e0124b3ef224",
+            "391bcfef3f1b0f051873c2103356110f8056ef928c4354783347c74dc7b71b7c",
+            "d532576800578aa53e98c490ba24c24896b8812e2a2845a90b0779b827cabcf98af27eda0"
+        )
+    );
+    let n = responder.read_message(&frame[..n], &mut clear).unwrap();
+    assert_eq!(&clear[..n], b"first");
+
+    let n = responder.write_message(b"second", &mut frame).unwrap();
+    assert_eq!(
+        hex::encode(&frame[..n]),
+        "ac01b2209e86354fb853237b5de0f4fab13c7fcbf433a61c019369617fecf10bda88fdc9defa564320602ba284a17a1f2a2290a6c429"
+    );
+    let n = initiator.read_message(&frame[..n], &mut clear).unwrap();
+    assert_eq!(&clear[..n], b"second");
+
+    let mut transport = initiator.into_transport_mode().unwrap();
+    let n = transport.write_message(b"transport", &mut frame).unwrap();
+    assert_eq!(
+        hex::encode(&frame[..n]),
+        "628d0a12cae9ba282d599dccf4de6a5259ada7d01f07ceeeaf"
+    );
+}

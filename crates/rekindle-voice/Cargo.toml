@@ -14,7 +14,7 @@ aec3 = "0.1"
 bytes = { workspace = true }
 cpal = { version = "0.18.2", features = [ "pipewire", "pulseaudio" ] }
 dasp_sample = "0.11"
-ed25519-dalek = "2"
+ed25519-dalek = "=3.0.0"
 # Without the default `bin` feature: that is nnnoiseless's CLI (clap 3,
 # whose `atty` is unmaintained, RUSTSEC-2024-0375); the library needs
 # only `dasp` (plan SC1).

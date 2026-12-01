@@ -18,7 +18,7 @@ aes = { version = "0.8", features = [ "zeroize" ] }
 base64 = "0.22"
 cbc = { version = "0.1", features = [ "alloc", "zeroize" ] }
 chacha20poly1305 = "0.10"
-ed25519-dalek = { version = "2", features = [ "rand_core", "zeroize" ] }
+ed25519-dalek = { version = "=3.0.0", features = [ "rand_core", "zeroize" ] }
 hex = "0.4"
 hkdf = "0.12"
 # KDF_CK and ENCRYPT's tag of the spec Double Ratchet (`signal::dr`):
@@ -37,7 +37,7 @@ serde = { workspace = true }
 sha2 = "0.10"
 thiserror = { workspace = true }
 tracing = { workspace = true }
-x25519-dalek = { version = "2", features = [ "static_secrets" ] }
+x25519-dalek = { version = "=3.0.0", features = [ "static_secrets", "getrandom" ] }
 zeroize = { version = "1", features = [ "derive" ] }
 # Identifier hashing under a derive-key context (`prekey_record::base_key_hash`,
 # crypto-primitives §7); also the test generator's seed (`signal::test_support`).
