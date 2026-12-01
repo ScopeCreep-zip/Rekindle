@@ -32,6 +32,8 @@ include_verbatim = false
 # CI runs and to speed up local invocations.
 cache = true
 max_cache_age = "1d"
+# Recheck failed and rate-limited responses on the second pass.
+cache_exclude_status = "..200,300.."
 
 # Status codes to accept beyond the 2xx default. Some sites return
 # these for valid pages.

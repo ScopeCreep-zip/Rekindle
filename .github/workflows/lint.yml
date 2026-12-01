@@ -229,10 +229,30 @@ jobs:
           globs: "**/*.md"
 
       - name: lychee — link check
+        id: lychee
         uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2
+        continue-on-error: true
         with:
           args: --config lychee.toml '**/*.md'
           fail: true
+
+      - name: Enforce the link check and retry link failures
+        env:
+          FIRST_OUTCOME: ${{ steps.lychee.outcome }}
+          FIRST_EXIT: ${{ steps.lychee.outputs.exit_code }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          case "$FIRST_OUTCOME:$FIRST_EXIT" in
+            success:0) exit 0 ;;
+            failure:2)
+              # Lychee 0.24.2 skips retries for errors during connect (#2297).
+              # Retry the scan with the successful responses from the first pass.
+              sleep 10
+              lychee --config lychee.toml '**/*.md'
+              echo 'The link check passed on retry.' >> "$GITHUB_STEP_SUMMARY"
+              ;;
+            *) echo 'Lychee failed to run or found no links.' >&2; exit 1 ;;
+          esac
 
   # ──────────────────────────────────────────────────────────────────
   # SQL — sqlfluff against the SQLite schema (crates/rekindle-db/schema).
