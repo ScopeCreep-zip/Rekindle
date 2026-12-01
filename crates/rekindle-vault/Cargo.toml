@@ -10,7 +10,7 @@ description = "Double-encrypted SQLCipher vault for Rekindle (SQLCipher page-lev
 workspace = true
 
 [dependencies]
-aes-gcm = "0.10"
+aes-gcm = "0.11"
 argon2 = "=0.6.0-rc.8"
 blake3 = "1"
 hex = "0.4"

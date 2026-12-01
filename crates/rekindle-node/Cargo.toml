@@ -100,7 +100,6 @@ toml = "=1.1.4"
 snow = { git = "https://github.com/mcginty/snow", rev = "295dc7b", default-features = false }
 
 # Crypto utilities
-aes-gcm = "0.10"
 blake3 = "1"
 rand = "0.8"
 zeroize = { version = "1", features = [ "derive" ] }
