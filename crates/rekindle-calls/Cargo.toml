@@ -24,7 +24,7 @@ zeroize = { version = "1", features = [ "derive" ] }
 # Wave 12 W12.9 — group call key wrap. The initiator generates a
 # random 32-byte call_key once, then per-recipient: derives a
 # wrap_key via X25519 + HKDF, and seals call_key with AES-256-GCM.
-aes-gcm = "0.10"
+aes-gcm = "0.11"
 blake3 = "1"
 # Phase 14 additions: async deps trait + tracing + tokio for signaling
 # orchestration and ring-timer spawn helpers.

@@ -61,7 +61,6 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 
 # Crypto
-aes-gcm = "0.10"
 blake3 = "1"
 ed25519-dalek = { version = "=3.0.0", features = [ "rand_core", "zeroize" ] }
 hkdf = "0.12"
