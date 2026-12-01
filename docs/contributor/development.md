@@ -116,9 +116,9 @@ is authorized and the per-origin prompt was granted
 (tauri-apps/tauri#11951 — fails in dev, works in the built app).
 
 To test camera on macOS, use the dev-bundle wrapper — it runs the SAME
-dev binary `tauri dev` runs (Vite dev server, frontend hot-reload)
-with `rekindle-skin-helper` beside it in the `.app`, so skins can load
-and macOS attributes camera access to the bundle:
+dev binary `tauri dev` runs (Vite dev server, frontend hot-reload) in a
+`.app` so macOS attributes camera access to the bundle. The bundle also
+includes `rekindle-skin-helper` for validating imported skins:
 
 ```bash
 pnpm dev:mac        # scripts/mac-dev-app.sh
@@ -174,8 +174,8 @@ camera capture just works. Do NOT add a Linux launch wrapper:
 
 What Linux DOES get is a log-capture pipe: `pnpm dev:linux`
 (`scripts/linux-dev.sh`) runs plain `pnpm tauri dev` through `tee`. Tauri
-builds `rekindle-skin-helper` beside the debug app before starting Vite, so
-skins work from either Linux dev entry point. With the launcher,
+builds `rekindle-skin-helper` beside the debug app before starting Vite so
+both Linux dev entry points can validate imported skins. With the launcher,
 the session's tracing output lands in `target/debug/rekindle-dev.log`
 (truncated each run) as well as the terminal — bare `tauri dev` output
 otherwise exists only in the launching terminal's scrollback, which

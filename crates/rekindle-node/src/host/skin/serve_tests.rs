@@ -2,7 +2,7 @@ use futures::FutureExt;
 use rekindle_ipc::HostApi;
 
 use super::*;
-use crate::host::{runtime::tests::skin_requests::stand_in, test_fixtures::offline_host};
+use crate::host::test_fixtures::offline_host;
 
 #[test]
 fn a_prepared_builtin_borrows_the_package_and_serves_without_a_blocking_slot() {
@@ -15,12 +15,6 @@ fn a_prepared_builtin_borrows_the_package_and_serves_without_a_blocking_slot() {
         let dir = tempfile::tempdir().unwrap();
         let host = offline_host(&dir).await;
         let (_, pack) = builtin::find(builtin::DEFAULT).unwrap();
-        let canonical = rekindle_skin::validate::run(pack.bytes).unwrap();
-        host.ctx
-            .skin
-            .helper
-            .set(stand_in(&dir, &Ok(canonical)))
-            .unwrap();
         let applied = get(&host.ctx, Some(conform::ID.to_owned())).await.unwrap();
         let paths = [&applied.tokens_href, &applied.images[0]].map(|url| {
             let path = url.strip_prefix(serve::origin()).unwrap();
@@ -36,16 +30,13 @@ fn a_prepared_builtin_borrows_the_package_and_serves_without_a_blocking_slot() {
             let _ = hold.recv();
         });
         blocked.await.unwrap();
-        let package = builtin_package(&host.ctx, conform::ID).now_or_never();
+        let package = builtin_package(conform::ID).unwrap();
         let answers = paths
             .each_ref()
             .map(|(path, _)| host.skin_file(path).now_or_never());
         drop(release);
         worker.await.unwrap();
 
-        let package = package
-            .expect("cached lookup can run on the async worker")
-            .unwrap();
         let Cow::Borrowed(bytes) = package.bytes else {
             panic!("built-in lookup allocated a copy of the package");
         };
