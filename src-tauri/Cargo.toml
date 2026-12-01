@@ -121,7 +121,7 @@ rand = "0.8"
 regex = "1"
 tokio_rusqlite = { package = "rekindle-asql", path = "../crates/rekindle-asql" }
 uuid = { version = "1", features = [ "v4" ] }
-veilid-core = { version = "0.5", default-features = true }
+veilid-core = { version = "=0.5.8", default-features = true }
 zeroize = "1"
 # Architecture §28.4 device pairing — QR-code rendering for the
 # pairing flow. SVG output keeps the frontend dep-free (it just
