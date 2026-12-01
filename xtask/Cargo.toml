@@ -15,7 +15,7 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow = "1"
-clap = { version = "4", features = ["derive"] }
+clap = { version = "=4.6.6", features = ["derive"] }
 walkdir = "2"
 ignore = "0.4"
 serde = { version = "1", features = ["derive"] }
@@ -56,4 +56,5 @@ rekindle-types = { path = "../crates/rekindle-types" }
 brotli-decompressor = "5"
 
 [dev-dependencies]
+tempfile = "3"
 rekindle-test-fixtures = { path = "../crates/rekindle-test-fixtures" }

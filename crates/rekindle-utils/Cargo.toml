@@ -41,7 +41,7 @@ tracing-subscriber = { workspace = true, optional = true }
 # Behind the `test-support` feature only.
 parking_lot = { workspace = true, optional = true }
 # Behind the `config` feature only.
-toml = { version = "0.8", optional = true }
+toml = { version = "=1.1.4", optional = true }
 # The `dirs` release Tauri 2.12.1 resolves its app directories with, so
 # `DataRoot` and `app.path()` agree (`evidence/c5-data-root-research.md` §1).
 dirs = { version = "7", optional = true }
