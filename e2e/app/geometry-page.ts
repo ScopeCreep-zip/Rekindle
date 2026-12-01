@@ -411,6 +411,7 @@ export function focusIndicators(rootEl: Element, skip: string[]): { el: string; 
   const g = (window as any).__geo;
   const skipSel = skip.join(", ");
   const out: { el: string; why: string; to?: string }[] = [];
+  const selectedTabs = rootEl.querySelectorAll<HTMLElement>('[role="tab"][aria-selected="true"]');
   const FOCUS = "data-geo-focus";
   const WITHIN = "data-geo-focus-within";
   const swap = (sel: string): string =>
@@ -496,6 +497,12 @@ export function focusIndicators(rootEl: Element, skip: string[]): { el: string; 
       }
     }
   } finally {
+    // Focusing a Settings tab selects it. Restore the panel the spec is measuring.
+    for (const tab of selectedTabs) {
+      if (tab.isConnected && tab.getAttribute("aria-selected") !== "true") {
+        tab.focus({ preventScroll: true });
+      }
+    }
     (document.activeElement as HTMLElement | null)?.blur();
     for (const { owner, rule, original } of clones.reverse()) {
       const i = Array.from(owner.cssRules).indexOf(rule);

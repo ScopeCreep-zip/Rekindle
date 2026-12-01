@@ -246,6 +246,7 @@ const MessageInput: Component<MessageInputProps> = (props) => {
               type="button"
               disabled={blocked() || !canSend(body())}
               title={blockedReason()}
+              aria-label="Send"
               aria-description={blockedReason()}
               onClick={() => {
                 send();
