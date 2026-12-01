@@ -38,7 +38,7 @@ interface Reach {
 
 /** With a strip up in the window `browser` is in, focus its page's last control and measure it. */
 async function lastControlUnderStrip(): Promise<Reach | string> {
-  return (await browser.execute(async () => {
+  return (await browser.execute(() => {
     const strip = document.createElement("div");
     strip.className = "skin-load-error";
     strip.setAttribute("role", "alert");
@@ -55,9 +55,10 @@ async function lastControlUnderStrip(): Promise<Reach | string> {
     if (!last) return "no control in the page";
     // Marked so the pixel check below can name it.
     last.setAttribute("data-strip-last", "");
-    last.focus();
-    last.scrollIntoView({ block: "nearest" });
-    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    last.focus({ preventScroll: true });
+    // Read the forced layout after an instant scroll. WebKit can suspend
+    // animation frames for a resized window. The screenshot checks paint below.
+    last.scrollIntoView({ block: "nearest", behavior: "instant" });
     const box = last.getBoundingClientRect();
     const name = last.getAttribute("aria-label") ?? last.getAttribute("title") ?? (last.textContent ?? "").trim().slice(0, 40);
     return {
