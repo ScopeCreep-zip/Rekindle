@@ -94,7 +94,7 @@ tokio-util = { version = "0.7", features = [ "rt" ] }
 async-trait = "0.1"
 serde = { workspace = true }
 serde_json = { workspace = true }
-toml = "0.8"
+toml = "=1.1.4"
 
 # IPC transport encryption (Noise IK)
 snow = { git = "https://github.com/mcginty/snow", rev = "295dc7b", default-features = false }
@@ -121,7 +121,7 @@ tracing-subscriber = { workspace = true }
 parking_lot = { workspace = true }
 
 # `rekindled` command line and log file
-clap = { version = "4", features = [ "derive", "std", "help", "usage", "error-context" ] }
+clap = { version = "=4.6.6", features = [ "derive", "std", "help", "usage", "error-context" ] }
 tracing-appender = "0.2"
 
 base64 = "0.22"

@@ -29,7 +29,7 @@ fn a_candidates_command_line_is_read_after_a_names_only_refresh() {
     d.system.refresh_processes_specifics(
         sysinfo::ProcessesToUpdate::All,
         true,
-        sysinfo::ProcessRefreshKind::new(),
+        sysinfo::ProcessRefreshKind::nothing(),
     );
     assert!(d.system.process(me).expect("listed").cmd().is_empty());
     let args = d.command_line(me);
