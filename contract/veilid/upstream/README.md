@@ -7,9 +7,10 @@
 Its SHA-256 is
 `2ac4641266b9de6e1946037c7bda6f6487981eafa68eb2d1ec6666c1c1760aaa`.
 
-`cargo xtask check-veilid-parity` checks the workspace and contract locks
-against the tagged package versions and verifies the Veilid crates come
-from crates.io.
+`cargo xtask check-veilid-parity` verifies the reference digest, compares
+the workspace and contract locks with the tagged package versions, and
+verifies that the Veilid crates come from crates.io. The standard
+`cargo xtask check` and PR guardrails run the same check.
 
 Rekindle uses the published Veilid crates without source changes. Shared
 dependency versions follow this lock, with reviewed replacements for

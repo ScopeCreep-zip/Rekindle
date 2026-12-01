@@ -48,6 +48,7 @@ quick-xml = "0.42"
 miniz_oxide = "0.8"
 crc32fast = "1.5"
 blake3 = "1"
+sha2 = "0.10"
 rekindle-image = { path = "../crates/rekindle-image" }
 rekindle-types = { path = "../crates/rekindle-types" }
 # `check-icon-glyphs` (plan E7.12) reads the bundled WOFF2 font's `cmap` and

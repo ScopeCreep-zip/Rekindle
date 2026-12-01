@@ -1,14 +1,28 @@
 use super::*;
 
 #[test]
+fn altered_upstream_reference_fails_before_comparison() {
+    let root = tempfile::tempdir().unwrap();
+    let fixture = root.path().join(UPSTREAM_LOCK);
+    std::fs::create_dir_all(fixture.parent().unwrap()).unwrap();
+    let upstream = include_str!("../../contract/veilid/upstream/v0.5.8.lock");
+    std::fs::write(&fixture, upstream).unwrap();
+    read_upstream_lock(root.path()).unwrap();
+    std::fs::write(fixture, format!("{upstream}\n")).unwrap();
+    assert!(read_upstream_lock(root.path())
+        .unwrap_err()
+        .to_string()
+        .contains(UPSTREAM_COMMIT));
+}
+
+#[test]
 fn checks_both_locks_and_rejects_an_extra_version_even_if_one_matches() {
     let root = tempfile::tempdir().unwrap();
     let root = root.path();
-    std::fs::create_dir_all(root.join("contract/veilid/upstream")).unwrap();
+    std::fs::create_dir_all(root.join("contract/veilid")).unwrap();
     let shared = "[[package]]\nname = 'example'\nversion = '1.0.0'\n";
     let extra = "[[package]]\nname = 'example'\nversion = '2.0.0'\n";
     let unrelated = "[[package]]\nname = 'unrelated'\nversion = '9.0.0'\n";
-    std::fs::write(root.join(UPSTREAM_LOCK), shared).unwrap();
     std::fs::write(root.join(PROJECT_LOCKS[0]), with_published_veilid(shared)).unwrap();
     std::fs::write(
         root.join(PROJECT_LOCKS[1]),
