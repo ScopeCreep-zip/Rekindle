@@ -45,6 +45,26 @@ export function isPointer(on: SkinEvent): on is { kind: PointerEvent } {
   );
 }
 
+/** Marks the nearest node that handles pointer input or owns a native control. */
+export function pointerAttr(n: ShellNode): string | undefined {
+  const events = (n.triggers ?? [])
+    .map((trigger) => trigger.on)
+    .filter(isPointer)
+    .map((event) => event.kind)
+    .join(" ");
+  const ownsInput = [
+    "nameField",
+    "statusText",
+    "statusList",
+    "menuBar",
+    "views",
+    "view",
+    "adArea",
+    "infoView",
+  ].includes(n.role.kind);
+  return events || (n.disabledReason !== undefined || ownsInput ? "input" : undefined);
+}
+
 /** Whether any node under `n` takes a press (its own pointer trigger),
  *  menu titles included: a control inside `n`. */
 export function holdsControls(n: ShellNode): boolean {

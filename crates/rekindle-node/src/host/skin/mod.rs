@@ -36,6 +36,7 @@ mod popup_selection_tests;
 pub(crate) mod press_trace;
 pub(crate) mod reads;
 pub(crate) mod rooms;
+mod selection;
 pub(crate) mod serve;
 mod shown;
 pub(crate) mod signals;

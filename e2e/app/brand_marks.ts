@@ -50,9 +50,17 @@ function readPack(file: string) {
   return { zip, windows: Object.values(manifest.windows ?? {}) };
 }
 
-export function packPopupNames(file: string): string[] {
+/** Each declared popup and whether its tree has an InfoView to paint. */
+export function packPopups(file: string): Map<string, boolean> {
   const { windows } = readPack(file);
-  return [...new Set(windows.flatMap((w) => Object.keys(w.popups ?? {})))];
+  const popups = new Map<string, boolean>();
+  for (const window of windows) {
+    for (const [name, { tree }] of Object.entries(window.popups ?? {})) {
+      const info = flat(tree?.root ?? []).some((node) => node.role?.kind === "infoView");
+      popups.set(name, info || popups.get(name) === true);
+    }
+  }
+  return popups;
 }
 
 /** The ids of every node of the built-in `file` that shows Xfire's mark, in any window or popup. */
@@ -194,7 +202,8 @@ export async function popupMarkFindings(
   w: { label: string; handle: string },
   file: string,
   marks: string[],
-  checked: Checked
+  checked: Checked,
+  expected: ReadonlyMap<string, boolean>
 ): Promise<string[]> {
   const found: string[] = [];
   await browser.switchToWindow(w.handle);
@@ -241,9 +250,7 @@ export async function popupMarkFindings(
       }
       if (!checked.has(name)) {
         const section = "[data-skin-role=infoView] .infoview-section";
-        if (
-          await browser.execute(() => document.querySelector("[data-skin-role=infoView]") !== null)
-        ) {
+        if (expected.get(name)) {
           await waitUntil(
             async () =>
               browser.execute((selector) => document.querySelector(selector) !== null, section),

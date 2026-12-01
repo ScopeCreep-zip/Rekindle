@@ -120,7 +120,7 @@
   }
 
   .member-role-choice:focus-within {
-    outline: 2px solid var(--color-xfire-accent);
+    outline: 2px solid var(--color-xfire-focus-outline);
     outline-offset: -2px;
   }
 

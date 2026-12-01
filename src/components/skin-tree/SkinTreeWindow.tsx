@@ -38,10 +38,10 @@ import {
   hasFriendsView,
   holdsControls,
   holdsNonMenuControls,
-  isPointer,
   keyPressRuns,
   type PointerEvent,
   parents,
+  pointerAttr,
   popupTargets,
   pressAction,
   rightMenu,
@@ -118,24 +118,6 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
     return (s !== undefined && s !== tree.state.view) || (v !== undefined && v !== tree.state.view);
   };
   const hidden = (): boolean => fx()?.hidden === true || offPage() || offView();
-  const listens = (): string =>
-    (n().triggers ?? [])
-      .map((t) => t.on)
-      .filter(isPointer)
-      .map((on) => on.kind)
-      .join(" ");
-  const inputRole = (): boolean =>
-    [
-      "nameField",
-      "statusText",
-      "statusList",
-      "menuBar",
-      "views",
-      "view",
-      "adArea",
-      "infoView",
-    ].includes(role().kind);
-
   /** This node takes a pointer event only when it is the nearest node
    *  that listens (a press on a button is never its frame's window drag). */
   const mine = (e: Event): boolean =>
@@ -188,7 +170,7 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
       return popupTargets(n());
     },
     get "data-skin-on"() {
-      return listens() || (n().disabledReason !== undefined || inputRole() ? "input" : undefined);
+      return pointerAttr(n());
     },
     get "data-state"() {
       return n().disabledReason === undefined ? fx()?.state : "disabled";
