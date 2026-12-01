@@ -25,6 +25,21 @@ APP_DIR="$ROOT/target/debug/dev-bundle/Rekindle Dev.app"
 MACOS_DIR="$APP_DIR/Contents/MacOS"
 VITE_LOG="${TMPDIR:-/tmp}/rekindle-vite-dev.log"
 
+# Rekindle resets older state layouts at startup. Refuse before building
+# or launching so a dev checkout cannot erase the existing local profile.
+layout_file="$HOME/Library/Application Support/com.rekindle.app/state/layout-version"
+if [ -f "$layout_file" ]; then
+    saved_layout=$(cat "$layout_file")
+    app_layout=$(sed -nE 's/^pub const SCHEMA_VERSION: i64 = ([0-9]+);$/\1/p' \
+        "$ROOT/crates/rekindle-db/src/open.rs")
+    if [ "$saved_layout" != "$app_layout" ]; then
+        printf '✗ The existing profile uses layout %s. This checkout uses layout %s.\n' \
+            "$saved_layout" "$app_layout" >&2
+        printf 'Starting the app would reset that profile. The launcher stopped before opening it.\n' >&2
+        exit 1
+    fi
+fi
+
 # Rekindle's dev server runs on :1430 (NOT the Tauri scaffold default
 # 1420), so it coexists with other Tauri/Vite projects on this machine
 # instead of colliding — a collision on 1420 silently loaded a different
