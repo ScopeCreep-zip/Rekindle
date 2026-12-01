@@ -411,7 +411,6 @@ export function focusIndicators(rootEl: Element, skip: string[]): { el: string; 
   const g = (window as any).__geo;
   const skipSel = skip.join(", ");
   const out: { el: string; why: string; to?: string }[] = [];
-  const selectedTabs = rootEl.querySelectorAll<HTMLElement>('[role="tab"][aria-selected="true"]');
   const FOCUS = "data-geo-focus";
   const WITHIN = "data-geo-focus-within";
   const swap = (sel: string): string =>
@@ -461,6 +460,15 @@ export function focusIndicators(rootEl: Element, skip: string[]): { el: string; 
     el.toggleAttribute(FOCUS, on);
     for (let a: Element | null = el; a; a = a.parentElement) a.toggleAttribute(WITHIN, on);
   };
+  // Measure an inactive tab's focus ring without activating the tab and
+  // replacing the panel the spec is measuring.
+  const keepTab = (event: Event): void => {
+    if (event.target instanceof Element && event.target.matches('[role="tab"][aria-selected="false"]')) {
+      event.stopPropagation();
+    }
+  };
+  rootEl.addEventListener("focus", keepTab, true);
+  rootEl.addEventListener("focusin", keepTab, true);
   try {
     const els = Array.from(rootEl.querySelectorAll(g.INTERACTIVE)) as HTMLElement[];
     for (const el of els) {
@@ -497,12 +505,8 @@ export function focusIndicators(rootEl: Element, skip: string[]): { el: string; 
       }
     }
   } finally {
-    // Focusing a Settings tab selects it. Restore the panel the spec is measuring.
-    for (const tab of selectedTabs) {
-      if (tab.isConnected && tab.getAttribute("aria-selected") !== "true") {
-        tab.focus({ preventScroll: true });
-      }
-    }
+    rootEl.removeEventListener("focus", keepTab, true);
+    rootEl.removeEventListener("focusin", keepTab, true);
     (document.activeElement as HTMLElement | null)?.blur();
     for (const { owner, rule, original } of clones.reverse()) {
       const i = Array.from(owner.cssRules).indexOf(rule);
