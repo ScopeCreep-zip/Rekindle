@@ -20,7 +20,12 @@ import type {
 import type { InfoviewRequest, InfoviewView } from "./dto_infoview";
 import type { RegionFit, SkinDraft, SkinDraftReport } from "./dto_skin_draft";
 import type { SkinSelection } from "./dto_skin_run";
-import type { EngineView, SkinAction, SkinLayoutRequest, SkinLayoutSnapshot } from "./dto_skin_tree";
+import type {
+  EngineView,
+  SkinAction,
+  SkinLayoutRequest,
+  SkinLayoutSnapshot,
+} from "./dto_skin_tree";
 import type {
   ActivityListItem,
   FavouriteServerView,
