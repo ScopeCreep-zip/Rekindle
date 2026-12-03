@@ -192,6 +192,7 @@ pub(super) fn report(
     match settled(before, after, asked, tiled_wayland) {
         Readback::Sized => tracing::info!(
             window = label,
+            tiled_wayland,
             after = ?after,
             width = asked.0,
             height = asked.1,
@@ -207,6 +208,7 @@ pub(super) fn report(
         ),
         Readback::KeptTiled => tracing::warn!(
             window = label,
+            tiled_wayland,
             size = ?after,
             width = asked.0,
             height = asked.1,
