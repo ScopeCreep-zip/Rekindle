@@ -288,9 +288,29 @@ async fn join_inbox_arm_race_uses_the_bootstrap_row() {
         node: 0,
         hangs: true,
     });
+    // Keep gossip out of this scenario while allowing the bootstrap
+    // retry to resume independently. A watch report would bypass it too.
+    community.sim.fault(Fault::SendHangs {
+        node: 0,
+        hangs: true,
+    });
+    community.sim.fault(Fault::DropValueChanges {
+        node: 0,
+        key: inbox.clone(),
+        drop: true,
+    });
     join(&community, 1, link).await;
     let member = community.pseudonym(1).await;
-    tokio::time::sleep(Duration::from_secs(15)).await;
+    let slot = rekindle_types::dht_layout::join_inbox::slots(1)
+        .next()
+        .unwrap();
+    assert!(
+        eventually(&community.sim, LIMIT, || async {
+            community.sim.network_get(&inbox, slot).is_some()
+        })
+        .await,
+        "the joiner submitted its locator during the watch placement delay"
+    );
     assert!(
         !lists_joiner(&community, &member).await,
         "remote watch is still delayed"
@@ -302,6 +322,13 @@ async fn join_inbox_arm_race_uses_the_bootstrap_row() {
     assert!(
         contains(&community, &member).await,
         "bootstrap retry delivered the join"
+    );
+    assert!(
+        eventually(&community.sim, LIMIT, || async {
+            !crate::logs::logged(1, &["bootstrap exchange answered: the join is known"]).is_empty()
+        })
+        .await,
+        "the queued bootstrap exchange was answered"
     );
 }
 
