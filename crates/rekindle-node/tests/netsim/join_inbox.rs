@@ -212,6 +212,57 @@ async fn join_inbox_jammed_preserves_live_join() {
 }
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn join_inbox_flood_coalesces_slot_changes() {
+    use rekindle_governance_runtime::GovernanceRuntimeDeps as _;
+
+    let mut community = Community::create(4, 7936).await;
+    let link = community.invite_for(2).await;
+    let capability = inbox_capability(&community, &link).await;
+    let minter = community.nodes[0].index;
+    let gets = || community.sim.app_gets(minter, &capability.record_key);
+    assert!(
+        eventually(&community.sim, LIMIT, || async {
+            gets() >= u64::from(capability.slots)
+        })
+        .await
+    );
+    let baseline = gets();
+
+    let pool = community.nodes[2].host.governance().record_port().unwrap();
+    let lease = pool
+        .acquire(
+            &capability.record_key,
+            Some(&capability.writer),
+            OpenIntent::Check,
+        )
+        .await
+        .unwrap();
+    let slot = rekindle_types::dht_layout::join_inbox::slots(capability.slots)
+        .next()
+        .unwrap();
+    for byte in 0..12 {
+        pool.set(lease, slot, vec![byte], None)
+            .await
+            .unwrap()
+            .require_stored(slot)
+            .unwrap();
+    }
+    pool.release(lease).await;
+    assert!(
+        gets() - baseline <= u64::from(capability.slots),
+        "repeated changes fit into one bounded read batch"
+    );
+
+    community.sim.fault(Fault::DropFrom {
+        node: community.nodes[1].index,
+        per_mille: 1000,
+    });
+    join(&community, 1, link).await;
+    assert!(contains(&community, &community.pseudonym(1).await).await);
+    assert!(holds_key(&community, 1).await);
+}
+
+#[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn join_inbox_arm_race_uses_the_bootstrap_row() {
     let mut community = Community::create(4, 7933).await;
     let link = community.invite().await;
