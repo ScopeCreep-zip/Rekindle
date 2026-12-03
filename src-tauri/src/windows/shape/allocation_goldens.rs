@@ -343,3 +343,64 @@ fn authored_region_keeps_hit_targets_with_root_offset_and_backing_scale() {
         .all(|&(x, y, w, h)| x >= 0 && y >= 0 && x + w <= root.0 && y + h <= root.1));
     assert!(!inside(0, 0));
 }
+
+/// Cosmicedge (skc46t): the window geometry announced to the compositor is the skin's body, so
+/// its outline wraps the body and a side tab sits outside it. Over every frame of every
+/// built-in, at a size each mode lays, behind a nonzero webview origin at scales 1 and 2, the
+/// margins equal the root less the body: the layout's outsets around the canvas laid
+/// authored, the bare canvas laid reflowed.
+#[test]
+fn announced_margins_are_the_root_less_the_skin_body() {
+    use super::presentation::{LayoutMode, Presentation};
+    use super::WebviewAllocation;
+    use tauri::PhysicalSize;
+
+    let mut modes = [0usize; 2];
+    for id in builtin_ids() {
+        let frames = frames(&id);
+        for (&frame, (layout, _)) in &frames {
+            let Some((min_w, min_h)) = rekindle_skin::shape::min_window(layout) else {
+                continue;
+            };
+            let sizes = [
+                (u32::from(min_w) + 40, u32::from(min_h) + 60),
+                (u32::from(min_w) / 2, u32::from(min_h) / 2),
+            ];
+            for (css, scale) in sizes.into_iter().flat_map(|c| [(c, 1u32), (c, 2)]) {
+                let allocation = WebviewAllocation {
+                    css,
+                    physical: PhysicalSize::new(css.0 * scale, css.1 * scale),
+                    origin: (5, 7),
+                    root: (css.0 + 9, css.1 + 11),
+                    scale: f64::from(scale),
+                    state: 0,
+                };
+                let mut state = Presentation::default();
+                state.select(1);
+                state.allocation(Some(allocation));
+                assert!(state.reconcile(1, "k", |a| skin::authored_region(&frames, frame, a)));
+                state.frame(|a, mode| skin::body(&frames, frame, a.css, mode));
+                let authored = skin::authored_region(&frames, frame, allocation).is_some();
+                let mode = if authored {
+                    LayoutMode::Authored
+                } else {
+                    LayoutMode::Reflowed
+                };
+                modes[usize::from(authored)] += 1;
+                let out = &layout.outsets;
+                let outsets = if authored {
+                    [out.left, out.right, out.top, out.bottom].map(i32::from)
+                } else {
+                    [0; 4]
+                };
+                let around = [5, 4, 7, 4];
+                assert_eq!(
+                    state.margins(),
+                    Some([0, 1, 2, 3].map(|i| around[i] + outsets[i])),
+                    "{id} {frame:?} {css:?} x{scale} {mode:?}"
+                );
+            }
+        }
+    }
+    assert!(modes[0] > 0 && modes[1] > 0, "both modes laid: {modes:?}");
+}
