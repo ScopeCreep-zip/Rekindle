@@ -104,7 +104,12 @@
     background: none;
   }
 
-  .skin-reflow [data-reflow-show="group"]:has(> [data-reflow-show="cover"]) {
+  /* Through any wrapper: a cover that opens a menu sits in its lone
+   * menubar (PackMenu), so Classic's TheXCover is no direct child of TheX
+   * (Linux skc42: it filled TheX's empty box, not the mark). */
+  .skin-reflow
+    :is([data-reflow-show="icon"], [data-reflow-show="text"])
+    [data-reflow-show="group"]:has([data-reflow-show="cover"]) {
     position: static;
   }
 
