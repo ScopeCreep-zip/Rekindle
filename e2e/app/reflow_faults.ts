@@ -327,7 +327,55 @@ function conversationFaults(): string[] {
   return result;
 }
 
-/** Every compact-layout fault of the window `b` is in (`compactFaults`, `placeFaults`, `keepFaults`, `drawFaults`, `conversationFaults`). */
+/**
+ * The reflowed panes and composer (critique CO12, T25): a member group's
+ * header lies inside its member list and the list inside the body; an
+ * enabled Send centres on its composer's row and draws in enabled ink, not
+ * the disabled token. Each fault names the measured boxes.
+ */
+function paneFaults(): string[] {
+  const root = document.querySelector<HTMLElement>(".skin-reflow");
+  const body = root?.querySelector<HTMLElement>(".skin-reflow-body");
+  if (!root || !body) return [];
+  const result: string[] = [];
+  const seen = (el: Element): boolean => el.checkVisibility({ checkVisibilityCSS: true });
+  const span = (r: DOMRect): string =>
+    `x ${Math.round(r.left)}-${Math.round(r.right)} y ${Math.round(r.top)}-${Math.round(r.bottom)}`;
+  const inside = (a: DOMRect, b: DOMRect): boolean =>
+    a.left >= b.left - 0.5 && a.right <= b.right + 0.5;
+  const b = body.getBoundingClientRect();
+  for (const list of Array.from(root.querySelectorAll<HTMLElement>(".member-list")).filter(seen)) {
+    const l = list.getBoundingClientRect();
+    if (!inside(l, b)) result.push(`Member list ${span(l)} crosses the body ${span(b)}`);
+    for (const header of Array.from(list.querySelectorAll(".member-group-header")).filter(seen)) {
+      const h = header.getBoundingClientRect();
+      if (!inside(h, l)) result.push(`Member group header ${span(h)} crosses its list ${span(l)}`);
+    }
+  }
+  const probe = document.createElement("span");
+  probe.style.color = "var(--color-xfire-text-disabled)";
+  root.append(probe);
+  const disabledInk = getComputedStyle(probe).color;
+  probe.remove();
+  for (const send of Array.from(
+    root.querySelectorAll<HTMLButtonElement>('[data-skin-role^="slot:"] .message-input-send-btn')
+  ).filter(seen)) {
+    if (send.disabled || send.getAttribute("aria-disabled") === "true") continue;
+    const shell = send.closest(".message-input-wrapper")?.querySelector(".message-input-shell");
+    const s = send.getBoundingClientRect();
+    if (shell && seen(shell)) {
+      const r = shell.getBoundingClientRect();
+      const mid = (s.top + s.bottom) / 2;
+      if (mid < r.top - 0.5 || mid > r.bottom + 0.5)
+        result.push(`Send ${span(s)} off its composer row ${span(r)}`);
+    }
+    if (getComputedStyle(send).color === disabledInk)
+      result.push(`Enabled Send ${span(s)} draws the disabled ink ${disabledInk}`);
+  }
+  return result;
+}
+
+/** Every compact-layout fault of the window `b` is in (`compactFaults`, `placeFaults`, `keepFaults`, `drawFaults`, `conversationFaults`, `paneFaults`). */
 export async function compactFindings(b: WebdriverIO.Browser): Promise<string[]> {
   return [
     ...((await b.execute(compactFaults)) as string[]),
@@ -335,5 +383,6 @@ export async function compactFindings(b: WebdriverIO.Browser): Promise<string[]>
     ...((await b.execute(keepFaults)) as string[]),
     ...((await b.execute(drawFaults)) as string[]),
     ...((await b.execute(conversationFaults)) as string[]),
+    ...((await b.execute(paneFaults)) as string[]),
   ];
 }
