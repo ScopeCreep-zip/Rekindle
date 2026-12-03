@@ -41,7 +41,7 @@ interface Box {
 }
 
 /** The rect a popper anchors to (Kobalte `getAnchorRect`). */
-export interface AnchorRect {
+interface AnchorRect {
   x: number;
   y: number;
   width: number;
@@ -56,7 +56,7 @@ const SLOP = 1;
  * else (a press reported elsewhere, a synthetic or keyboard request with no
  * real point) under the row's start, never across the window from it.
  */
-export function contextAnchor(pointer: Point | null, row: Box | undefined): AnchorRect {
+function contextAnchor(pointer: Point | null, row: Box | undefined): AnchorRect {
   if (!row) return { x: pointer?.x ?? 0, y: pointer?.y ?? 0, width: 0, height: 0 };
   const inside =
     pointer !== null &&

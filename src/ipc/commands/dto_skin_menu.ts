@@ -22,7 +22,7 @@ import type { SessionStatus } from "./types";
 
 /** What an item acts on, as the Host resolved it: the outcome oracle and the
  *  logs name it; selecting the item runs `run`, which already carries it. */
-export type MenuTarget =
+type MenuTarget =
   | { kind: "window" }
   | { kind: "friend"; key: string }
   | { kind: "group"; id: string }
@@ -60,7 +60,7 @@ export interface MenuCheckboxNode<Run> extends NodeBase {
 }
 
 /** One choice of a radio group. */
-export interface MenuRadioOption<Run> extends NodeBase {
+interface MenuRadioOption<Run> extends NodeBase {
   value: string;
   run: Run;
 }
@@ -84,7 +84,7 @@ export interface MenuSubmenuNode<Run> extends NodeBase {
   items: MenuNode<Run>[];
 }
 
-export interface MenuSeparatorNode {
+interface MenuSeparatorNode {
   kind: "separator";
   id: string;
 }
