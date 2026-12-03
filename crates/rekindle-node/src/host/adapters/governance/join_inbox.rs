@@ -103,7 +103,7 @@ impl HostGovernance {
     fn join_inbox_keypair(&self, invite_id: &str) -> Option<Zeroizing<String>> {
         let bytes = self
             .ctx
-            .vault
+            .device_vault
             .lock()
             .as_ref()?
             .get(&VaultKey::JoinInboxOwnerKeypair {
@@ -389,7 +389,7 @@ impl HostGovernance {
         else {
             return;
         };
-        if let Some(vault) = self.ctx.vault.lock().as_ref() {
+        if let Some(vault) = self.ctx.device_vault.lock().as_ref() {
             for inbox in invites.into_iter().filter_map(|invite| invite.join_inbox) {
                 if let Err(error) = vault.delete(&VaultKey::JoinInboxOwnerKeypair {
                     invite_id: inbox.invite_id,
@@ -405,7 +405,7 @@ impl HostGovernance {
             return;
         };
         let (community, invite_id) = (watch.community.clone(), watch.inbox.invite_id.clone());
-        let erased = self.ctx.vault.lock().as_ref().is_some_and(|vault| {
+        let erased = self.ctx.device_vault.lock().as_ref().is_some_and(|vault| {
             vault
                 .delete(&VaultKey::JoinInboxOwnerKeypair {
                     invite_id: invite_id.clone(),

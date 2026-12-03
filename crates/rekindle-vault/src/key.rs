@@ -174,10 +174,10 @@ impl VaultKey {
             | Self::RegistryKeypair { .. }
             | Self::SlotSeed { .. }
             | Self::MemberRecordOwner { .. }
-            | Self::JoinInboxOwnerKeypair { .. }
             | Self::MemberHpkeSecret { .. } => "communities",
             Self::AuditMacKey | Self::AuditTail => "audit",
             Self::DeviceOpKey { .. }
+            | Self::JoinInboxOwnerKeypair { .. }
             | Self::PendingRetirementOwner { .. }
             | Self::PendingDeviceReEnrol => "device",
             Self::ClientKey { .. } => "clients",
@@ -195,6 +195,7 @@ impl VaultKey {
             self,
             Self::DeviceVaultSecret
                 | Self::DeviceOpKey { .. }
+                | Self::JoinInboxOwnerKeypair { .. }
                 | Self::PendingRetirementOwner { .. }
                 | Self::PendingDeviceReEnrol
                 | Self::PendingPrekeyOwner

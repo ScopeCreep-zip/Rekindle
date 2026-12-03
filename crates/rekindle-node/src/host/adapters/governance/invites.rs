@@ -118,10 +118,10 @@ impl HostGovernance {
             invite_id: hex::encode(invite.invite_id),
         };
         self.ctx
-            .vault
+            .device_vault
             .lock()
             .as_ref()
-            .ok_or_else(|| InviteRefusal::Failed("the vault is locked".into()))?
+            .ok_or_else(|| InviteRefusal::Failed("the device vault is locked".into()))?
             .put(&inbox_owner_key, invite.join_inbox.owner_keypair.as_bytes())
             .map_err(|e| format!("join inbox owner not stored: {e}"))?;
         let inbox = rekindle_db::repo::community_invites::JoinInbox {
@@ -144,7 +144,7 @@ impl HostGovernance {
             })
             .await;
         if let Err(e) = stored {
-            if let Some(vault) = self.ctx.vault.lock().as_ref() {
+            if let Some(vault) = self.ctx.device_vault.lock().as_ref() {
                 if let Err(error) = vault.delete(&inbox_owner_key) {
                     tracing::warn!(%error, "unlisted join inbox owner could not be forgotten");
                 }
