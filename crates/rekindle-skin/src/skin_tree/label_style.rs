@@ -54,8 +54,8 @@ use rekindle_types::dto::skin_tree_role::ViewKey;
 
 use crate::package::Package;
 
-use super::cover::{each_root, picture_frame, seen, ICON_TOLERANCE};
-use super::glyph_face::{faces, Frames, Icon};
+use super::cover::{picture_frame, seen, ICON_TOLERANCE};
+use super::glyph_face::{each_root_cached, faces, FrameCache, Icon};
 
 /// Tahoma's cap height and em, font units (OS/2 table).
 const CAP_UNITS: u32 = 1489;
@@ -318,7 +318,7 @@ fn measure(
     Ok(Some((at, style(label, width, height, ink, at))))
 }
 
-fn walk(nodes: &mut [SkinNode], frames: &mut Frames<'_, '_>) -> Result<(), SkinError> {
+fn walk(nodes: &mut [SkinNode], frames: &mut FrameCache<'_, '_>) -> Result<(), SkinError> {
     for n in nodes {
         let worded = n.role == NodeRole::Tab(ViewKey::Communities)
             && n.label
@@ -355,6 +355,5 @@ fn walk(nodes: &mut [SkinNode], frames: &mut Frames<'_, '_>) -> Result<(), SkinE
 /// # Errors
 /// The clone's picture missing from the package or not decoding.
 pub fn worded(layout: &mut WindowLayout, package: &Package<'_>) -> Result<(), SkinError> {
-    let mut frames = Frames::new(package);
-    each_root(layout, |root| walk(root, &mut frames))
+    each_root_cached(layout, package, walk)
 }

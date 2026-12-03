@@ -85,12 +85,12 @@ pub enum Icon<'a> {
 type Placed = (RgbaImage, i32, i32);
 
 /// The package's frames for one serve pass, each image decoded once.
-pub struct Frames<'a, 'p> {
+pub struct FrameCache<'a, 'p> {
     package: &'a Package<'p>,
     decoded: HashMap<String, RgbaImage>,
 }
 
-impl<'a, 'p> Frames<'a, 'p> {
+impl<'a, 'p> FrameCache<'a, 'p> {
     #[must_use]
     pub fn new(package: &'a Package<'p>) -> Self {
         Self {
@@ -224,11 +224,25 @@ fn neighbours(x: usize, y: usize, w: usize, h: usize) -> impl Iterator<Item = (u
         })
 }
 
+/// Runs `pass` on `layout`'s tree root and each popup's with one frame
+/// cache over `package`, so each image decodes once per pass.
+///
+/// # Errors
+/// The first error `pass` returns.
+pub(super) fn each_root_cached(
+    layout: &mut rekindle_types::dto::skin::WindowLayout,
+    package: &Package<'_>,
+    mut pass: impl FnMut(&mut [SkinNode], &mut FrameCache<'_, '_>) -> Result<(), SkinError>,
+) -> Result<(), SkinError> {
+    let mut frames = FrameCache::new(package);
+    super::cover::each_root(layout, |root| pass(root, &mut frames))
+}
+
 /// The other stops' faces in `state`, beside `node` in `siblings`.
 fn other_faces(
     node: &SkinNode,
     siblings: &[SkinNode],
-    frames: &mut Frames<'_, '_>,
+    frames: &mut FrameCache<'_, '_>,
     state: RegionState,
 ) -> Result<Vec<RgbaImage>, SkinError> {
     let mut out = Vec::new();
@@ -254,7 +268,7 @@ fn other_faces(
 pub(super) fn knob_cover(
     node: &SkinNode,
     siblings: &[SkinNode],
-    frames: &mut Frames<'_, '_>,
+    frames: &mut FrameCache<'_, '_>,
 ) -> Result<Option<[u16; 4]>, SkinError> {
     let Some((own, dx, dy)) = frames.placed(node, RegionState::Normal)? else {
         return Ok(None);
@@ -400,7 +414,7 @@ pub(super) fn faces(
     node: &SkinNode,
     cover: [u16; 4],
     icon: &Icon<'_>,
-    frames: &mut Frames<'_, '_>,
+    frames: &mut FrameCache<'_, '_>,
 ) -> Result<Option<GlyphFaces>, SkinError> {
     let mut measured = Vec::with_capacity(STATES.len());
     for state in STATES {

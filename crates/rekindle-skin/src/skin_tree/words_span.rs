@@ -15,13 +15,13 @@
 use rekindle_types::dto::skin::{RegionState, SkinError, WindowLayout};
 use rekindle_types::dto::skin_tree::{NodeRole, NodeSpan, SkinNode, ViewKey};
 
-use super::cover::{each_root, icon_box};
-use super::glyph_face::Frames;
+use super::cover::icon_box;
+use super::glyph_face::{each_root_cached, FrameCache};
 use crate::package::Package;
 
 /// The words' run across `n` (a fixed width) clear of an icon at its art's
 /// start; `None` when the art draws none there.
-fn beside(n: &SkinNode, frames: &mut Frames<'_, '_>) -> Result<Option<[u16; 2]>, SkinError> {
+fn beside(n: &SkinNode, frames: &mut FrameCache<'_, '_>) -> Result<Option<[u16; 2]>, SkinError> {
     let NodeSpan::Fixed { size: w, .. } = &n.x else {
         return Ok(None);
     };
@@ -42,7 +42,7 @@ fn beside(n: &SkinNode, frames: &mut Frames<'_, '_>) -> Result<Option<[u16; 2]>,
     Ok(Some([start, w.saturating_sub(start)]))
 }
 
-fn walk(nodes: &mut [SkinNode], frames: &mut Frames<'_, '_>) -> Result<(), SkinError> {
+fn walk(nodes: &mut [SkinNode], frames: &mut FrameCache<'_, '_>) -> Result<(), SkinError> {
     for n in nodes {
         let plain = n.role == NodeRole::Tab(ViewKey::Communities)
             && n.label
@@ -65,8 +65,7 @@ fn walk(nodes: &mut [SkinNode], frames: &mut Frames<'_, '_>) -> Result<(), SkinE
 /// # Errors
 /// A clone's picture missing from the package or not decoding.
 pub fn serve(layout: &mut WindowLayout, package: &Package<'_>) -> Result<(), SkinError> {
-    let mut frames = Frames::new(package);
-    each_root(layout, |root| walk(root, &mut frames))
+    each_root_cached(layout, package, walk)
 }
 
 #[cfg(test)]

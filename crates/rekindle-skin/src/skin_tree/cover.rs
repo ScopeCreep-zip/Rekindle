@@ -248,7 +248,7 @@ pub(super) fn picture_frame(
 /// The cover of a glyph label on `n` (a fixed box), from its picture.
 fn cover_of(
     node: &SkinNode,
-    frames: &mut super::glyph_face::Frames<'_, '_>,
+    frames: &mut super::glyph_face::FrameCache<'_, '_>,
 ) -> Result<Option<[u16; 4]>, SkinError> {
     let Some((frame, dx, dy)) = frames.placed(node, RegionState::Normal)? else {
         return Ok(None);
@@ -264,7 +264,7 @@ fn cover_of(
 
 fn walk(
     nodes: &mut [SkinNode],
-    frames: &mut super::glyph_face::Frames<'_, '_>,
+    frames: &mut super::glyph_face::FrameCache<'_, '_>,
 ) -> Result<(), SkinError> {
     for i in 0..nodes.len() {
         if nodes[i].label.as_ref().is_some_and(|l| l.glyph.is_some()) {
@@ -312,8 +312,7 @@ fn walk(
 /// # Errors
 /// A glyph label's picture missing from the package or not decoding.
 pub fn glyphs(layout: &mut WindowLayout, package: &Package<'_>) -> Result<(), SkinError> {
-    let mut frames = super::glyph_face::Frames::new(package);
-    each_root(layout, |root| walk(root, &mut frames))
+    super::glyph_face::each_root_cached(layout, package, walk)
 }
 
 /// Runs `pass` on `layout`'s tree root and each popup's.
