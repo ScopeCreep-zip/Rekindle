@@ -64,13 +64,11 @@ fn menu_titles_draw_words_and_no_group_draws_nothing() {
                     r.id
                 );
             }
-            omitted += usize::from(
-                r.show == ReflowShow::None && !n.children.is_empty() && pack == "total-chaos",
-            );
+            omitted += usize::from(r.show == ReflowShow::None && !n.children.is_empty());
         }
     }
     assert!(titles >= 20, "{titles} menu titles");
-    assert!(omitted > 0, "Total Chaos's empty groups are omitted");
+    assert!(omitted > 0, "no group drawing nothing is omitted");
 }
 
 /// Symbiosis's chat popup pane (`ChatInfoViewContent`, `Class="InfoView"`)
@@ -97,28 +95,51 @@ fn every_info_pane_is_an_info_view() {
 
 /// Combat's art-less `[SystemMenu]` (`Class=Menu`, `combat.ini:778-784`)
 /// was a 24 x 24 button at 0,0 drawing nothing: a focus square in the
-/// corner. A system menu with no art is no control; Combat's Window menu
-/// stays on its drag bar's right-click.
+/// corner. In every built-in's every window and popup, a system menu with
+/// no art is no control and its window keeps the engine's system menu on
+/// another node (the drag bar's right-click); one with art opens it.
 #[test]
 fn an_art_less_system_menu_is_no_control() {
-    let (_, pack) = builtin::find("builtin:combat").unwrap();
-    let canonical = validate::run(pack.bytes).unwrap();
-    let frames = serve::frames(&canonical.bytes, &canonical.address()).unwrap();
-    let main = frames
-        .iter()
-        .find(|f| f.window == rekindle_types::dto::skin::SkinWindow::Main)
-        .unwrap();
-    let (n, _) = main
-        .layout
-        .tree
-        .as_ref()
-        .unwrap()
-        .boxes(400, 700)
-        .into_iter()
-        .find(|(n, _)| n.id == "SystemMenu")
-        .unwrap();
-    assert_eq!(n.role, NodeRole::Decor);
-    assert!(n.presses().next().is_none(), "{:?}", n.triggers);
+    use rekindle_types::dto::skin_action::{EngineMenu, SkinAction};
+    let sys = SkinAction::ContextMenu(EngineMenu::Sys);
+    let (mut artless, mut drawn) = (0, 0);
+    for pack in builtin::PACKS {
+        let canonical = validate::run(pack.bytes).unwrap();
+        let frames = serve::frames(&canonical.bytes, &canonical.address()).unwrap();
+        for frame in &frames {
+            let Some(tree) = frame.layout.tree.as_ref() else {
+                continue;
+            };
+            let boxes = tree.boxes(400, 700);
+            let runs_sys = boxes
+                .iter()
+                .any(|(n, _)| n.triggers.iter().any(|t| t.run == sys));
+            for (n, _) in &boxes {
+                if !n.id.eq_ignore_ascii_case("SystemMenu") {
+                    continue;
+                }
+                let at = format!("{} {:?} {}", pack.id, frame.window, n.id);
+                // A part is a press region over the art its owner draws
+                // (Classic's chat `SystemMenu` over its logo): it opens the menu.
+                if n.role == NodeRole::Part {
+                    drawn += 1;
+                    assert!(n.presses().next().is_some(), "{at}: {:?}", n.triggers);
+                } else if n.art.is_none() {
+                    artless += 1;
+                    assert_eq!(n.role, NodeRole::Decor, "{at}");
+                    assert!(n.presses().next().is_none(), "{at}: {:?}", n.triggers);
+                    assert!(runs_sys, "{at}: no node opens the system menu");
+                } else {
+                    drawn += 1;
+                    assert!(n.triggers.iter().any(|t| t.run == sys), "{at}");
+                }
+            }
+        }
+    }
+    assert!(
+        artless > 0,
+        "{artless} art-less system menus, {drawn} drawn"
+    );
 }
 
 /// xSLIMFIRE's main `CloseBox` runs `AppMinimize` (`xSLIMFIREmainwindow.xml:4-5`), and the

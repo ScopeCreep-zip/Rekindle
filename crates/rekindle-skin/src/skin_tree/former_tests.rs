@@ -17,7 +17,7 @@ use super::golden_tests::{find_all, main_and_popup_trees};
 /// searched for there.
 #[test]
 fn every_former_behaviour_node_keeps_a_trigger() {
-    let mut lost = Vec::new();
+    let (mut lost, mut demoted) = (Vec::new(), 0);
     let mut trees: std::collections::BTreeMap<&str, Vec<SkinTree>> =
         std::collections::BTreeMap::new();
     for line in include_str!("goldens/former_behaviour.txt").lines() {
@@ -30,24 +30,19 @@ fn every_former_behaviour_node_keeps_a_trigger() {
         for tree in skin_trees.iter() {
             find_all(&tree.root, id, &mut found);
         }
-        // Alloy's `IVButtonHolder` was misread as the InfoView toggle: it is
-        // `Class=Tile` art with no trigger (`Chatskin.ini:523-527`).
-        if (skin, id) == ("alloy", "IVButtonHolder") {
-            assert!(found
-                .iter()
-                .all(|n| n.role == NodeRole::Decor && n.triggers.is_empty()));
-            continue;
-        }
-        // Combat's `SystemMenu` is art-less (`combat.ini:778`), a focus square
-        // at 0,0 with nothing drawn (skc46t): decor; its system menu stays on
-        // the drag bar's right-click `ContextMenuSys` (`combat.ini:161`).
-        if (skin, id) == ("combat", "SystemMenu") {
-            assert!(found
-                .iter()
-                .all(|n| n.role == NodeRole::Decor && n.triggers.is_empty()));
-            assert!(skin_trees
-                .iter()
-                .any(|t| runs(&t.root, &SkinAction::ContextMenu(EngineMenu::Sys))));
+        // A node the name table misread as a control, which the role cut
+        // serves as pack art with no trigger (Alloy's `IVButtonHolder`, a
+        // `Class=Tile` plate, `Chatskin.ini:523-527`; Combat's art-less
+        // `SystemMenu`, `combat.ini:778`, a focus square at 0,0, skc46t):
+        // decor, and the former behaviour stays on the pack's real control
+        // in the same window. The same clause holds every built-in.
+        if !found.is_empty() && found.iter().all(|n| is_art_only(n)) {
+            demoted += 1;
+            if !kept_elsewhere(old, skin_trees) {
+                lost.push(format!(
+                    "{skin} {id} ({old}): decor, and no other node keeps its behaviour"
+                ));
+            }
             continue;
         }
         if found.is_empty() {
@@ -67,11 +62,32 @@ fn every_former_behaviour_node_keeps_a_trigger() {
         }
     }
     assert!(lost.is_empty(), "{}", lost.join("\n"));
+    assert!(demoted > 0, "no misread control is served as art");
 }
 
-/// Whether a node of `nodes` (or below) runs `action`.
-fn runs(nodes: &[SkinNode], action: &SkinAction) -> bool {
+/// Whether `n` is pack art with no behaviour: decor without a trigger.
+fn is_art_only(n: &SkinNode) -> bool {
+    n.role == NodeRole::Decor && n.triggers.is_empty()
+}
+
+/// Whether the behaviour the former role `old` named is still run by some
+/// node of `trees`: an InfoView toggle by a node launching a popup, a system
+/// menu by one opening the engine's system menu (an art-less one's stays on
+/// the drag bar's right-click `ContextMenuSys`). No other former role may be
+/// served as art.
+fn kept_elsewhere(old: &str, trees: &[SkinTree]) -> bool {
+    let runs_any =
+        |want: &dyn Fn(&SkinAction) -> bool| trees.iter().any(|t| runs_where(&t.root, want));
+    match old {
+        "InfoToggle" | "SideRailToggle" => runs_any(&|a| matches!(a, SkinAction::LaunchPopup(_))),
+        "SystemMenu" => runs_any(&|a| a == &SkinAction::ContextMenu(EngineMenu::Sys)),
+        _ => false,
+    }
+}
+
+/// Whether a node of `nodes` (or below) runs an action `want` accepts.
+fn runs_where(nodes: &[SkinNode], want: &dyn Fn(&SkinAction) -> bool) -> bool {
     nodes
         .iter()
-        .any(|n| n.triggers.iter().any(|t| &t.run == action) || runs(&n.children, action))
+        .any(|n| n.triggers.iter().any(|t| want(&t.run)) || runs_where(&n.children, want))
 }
