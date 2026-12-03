@@ -76,7 +76,7 @@ fn main() {
         if std::process::Command::new(&capnp_path)
             .arg("--version")
             .output()
-            .is_ok_and(|output| output.status.success())
+            .is_ok()
         {
             // If capnp is not in PATH, add its directory to PATH for capnpc
             if capnp_path.to_string_lossy() != "capnp" {
