@@ -168,6 +168,7 @@ pub fn place(manifest: &mut SkinManifest, package: &Package<'_>) -> Result<Made,
         crate::skin_tree::community_row::row(main);
         crate::skin_tree::cover::glyphs(main, package)?;
         crate::skin_tree::label_style::worded(main, package)?;
+        crate::skin_tree::words_span::serve(main, package)?;
     }
     let mut measured = crate::skin_tree::disabled::Measured::default();
     // The pack's Xfire-mark images, from every window before any is branded.

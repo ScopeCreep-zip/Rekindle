@@ -193,9 +193,7 @@ pub(super) fn state_piece(node: &SkinNode, state: RegionState) -> Option<(&NodeP
     };
     let (holder, dx, dy) = holder(node, i32::from(*width), i32::from(*height))?;
     let art = holder.art.as_ref()?;
-    let piece = art
-        .states
-        .get(&state)
+    let piece = super::state_art::state_set(art, state)
         .and_then(|set| set.get(&PieceSlot::Middle))
         .or_else(|| art.normal.get(&PieceSlot::Middle))?;
     Some((piece, dx, dy))

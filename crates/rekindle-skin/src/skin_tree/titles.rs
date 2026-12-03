@@ -301,6 +301,7 @@ fn title_label(menu: EngineMenu, word: Option<[u16; 4]>, icon: bool) -> Option<N
         glyph: (icon && word.is_some()).then_some(NodeGlyph::Rekindle),
         style: None,
         faces: None,
+        words_span: None,
     };
     match word {
         Some(cover) => words.renamed().then(|| label(Some(cover))),
@@ -381,6 +382,7 @@ fn tab_words(nodes: &mut [SkinNode]) {
                     glyph: None,
                     style: None,
                     faces: None,
+                    words_span: None,
                 });
             }
         }
@@ -467,6 +469,7 @@ fn button_text_words(nodes: &mut [SkinNode]) {
                     glyph: None,
                     style: None,
                     faces: None,
+                    words_span: None,
                 });
             }
         }

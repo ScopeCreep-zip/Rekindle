@@ -237,6 +237,7 @@ fn label(tab: &SkinNode) -> NodeLabel {
                     glyph: Some(NodeGlyph::Communities),
                     style: None,
                     faces: None,
+                    words_span: None,
                 };
             }
             let (dx, dy) = ((w / 10).max(3), (h / 5).max(2));
@@ -246,6 +247,7 @@ fn label(tab: &SkinNode) -> NodeLabel {
                 glyph: None,
                 style: None,
                 faces: None,
+                words_span: None,
             }
         }
         _ => NodeLabel {
@@ -254,6 +256,7 @@ fn label(tab: &SkinNode) -> NodeLabel {
             glyph: None,
             style: None,
             faces: None,
+            words_span: None,
         },
     }
 }
@@ -414,6 +417,7 @@ fn add_knob(knob: &mut Vec<SkinNode>, knob_group: Option<u16>, at: Target) {
         glyph: Some(NodeGlyph::Communities),
         style: None,
         faces: None,
+        words_span: None,
     });
     let views_group = at.group;
     for t in &mut knob[last].triggers {
@@ -475,6 +479,7 @@ fn host_tab(views: &SkinNode, at: Target) -> SkinNode {
             glyph: None,
             style: None,
             faces: None,
+            words_span: None,
         }),
         shows_with: None,
         inset: None,

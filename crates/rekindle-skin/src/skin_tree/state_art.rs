@@ -94,3 +94,21 @@ pub(super) fn duplicate<'a>(
 #[cfg(test)]
 #[path = "state_art_tests.rs"]
 mod tests;
+
+/// The piece set `art` draws in `state`, where the pack draws one: a tab's
+/// chosen look is its Selected set, else its Down set (Xfire's
+/// `PushType=Sticky` tab buttons stay down while their view shows,
+/// T11), so the stylesheet's `[data-selected]` rule ([`super::css`]) and
+/// the glyph faces measured for that state ([`super::glyph_face`]) read
+/// the same art.
+pub(crate) fn state_set(
+    art: &rekindle_types::dto::skin_tree::NodeArt,
+    state: rekindle_types::dto::skin::RegionState,
+) -> Option<&NodePieces> {
+    use rekindle_types::dto::skin::RegionState;
+    art.states.get(&state).or_else(|| {
+        (state == RegionState::Selected)
+            .then(|| art.states.get(&RegionState::Down))
+            .flatten()
+    })
+}

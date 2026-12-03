@@ -64,6 +64,15 @@ const NodeLabelView: Component<{ label: NodeLabel }> = (props) => {
         }
       : undefined;
   };
+  // The copied art's colours per state (item 12c, T12): on the cover, the glyph and the words.
+  const faces = (): JSX.CSSProperties | undefined =>
+    props.label.faces ? faceVars(props.label.faces) : undefined;
+  const hasFaces = (): "" | undefined => (props.label.faces ? "" : undefined);
+  // BL22: words beside an icon the copied art draws at its start.
+  const span = (): JSX.CSSProperties | undefined => {
+    const s = props.label.wordsSpan;
+    return s ? { "--label-x": `${s[0]}px`, "--label-w": `${s[1]}px` } : undefined;
+  };
   return (
     <Show
       when={props.label.glyph}
@@ -74,8 +83,15 @@ const NodeLabelView: Component<{ label: NodeLabel }> = (props) => {
             <span
               class="skin-node-label"
               data-cover={props.label.cover ? "" : undefined}
+              data-faces={hasFaces()}
+              data-span={props.label.wordsSpan ? "" : undefined}
               data-tight={fit() === undefined ? undefined : ""}
-              style={{ ...box(), "--label-fit": fit() === undefined ? undefined : `${fit()}px` }}
+              style={{
+                ...box(),
+                ...span(),
+                ...faces(),
+                "--label-fit": fit() === undefined ? undefined : `${fit()}px`,
+              }}
               aria-hidden="true"
             >
               <span class="skin-node-label-text" ref={fitText}>
@@ -87,13 +103,20 @@ const NodeLabelView: Component<{ label: NodeLabel }> = (props) => {
           {(words) => (
             <>
               <Show when={props.label.cover}>
-                <span class="skin-node-label" data-cover="" style={box()} aria-hidden="true" />
+                <span
+                  class="skin-node-label"
+                  data-cover=""
+                  data-faces={hasFaces()}
+                  style={{ ...box(), ...faces() }}
+                  aria-hidden="true"
+                />
               </Show>
               <span
                 class="skin-node-label"
                 data-styled=""
                 data-align={props.label.style?.align}
-                style={words()}
+                data-faces={hasFaces()}
+                style={{ ...words(), ...faces() }}
                 aria-hidden="true"
               >
                 <span class="skin-node-label-text">{props.label.text}</span>
@@ -107,8 +130,8 @@ const NodeLabelView: Component<{ label: NodeLabel }> = (props) => {
         <span
           class="skin-node-label skin-node-glyph"
           data-cover={props.label.cover ? "" : undefined}
-          data-faces={props.label.faces ? "" : undefined}
-          style={{ ...box(), ...(props.label.faces ? faceVars(props.label.faces) : undefined) }}
+          data-faces={hasFaces()}
+          style={{ ...box(), ...faces() }}
           title={props.label.text}
         >
           <NodeGlyphView glyph={glyph()} />

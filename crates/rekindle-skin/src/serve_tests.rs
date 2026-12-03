@@ -115,6 +115,10 @@ fn pack_of(bytes: &[u8]) -> Pack {
 // Symbiosis +2 (121 to 123): the copied Videos tab's hover and down frames.
 // Combat +8 (38 to 46): the four knob stops' normal and down faces, read to
 // find the stop's own pointer (`glyph_face::knob_cover`) and its faces.
+// T12: a worded clone's cover takes its faces from its state frames too
+// (the tab's hover and down art): Total Chaos +2, xSLIMFIRE +2, Alloy +3,
+// XGlow +2. BL22: a plain worded clone's Normal art is read for an icon at
+// its start (`words_span`): Onyx +1, StealthX +1, Simple X +1.
 const PINNED: [(&str, [u64; 8]); 11] = [
     ("symbiosis", [39220, 5817, 19277, 26, 0, 245_125, 123, 123]),
     (
@@ -122,14 +126,14 @@ const PINNED: [(&str, [u64; 8]); 11] = [
         [705_960, 40618, 79010, 24, 0, 215_710, 103, 103],
     ),
     ("combat", [0, 66146, 86310, 15, 0, 147_075, 46, 46]),
-    ("onyx", [0, 660, 2496, 10, 0, 98050, 62, 62]),
+    ("onyx", [0, 660, 2496, 10, 0, 98050, 63, 63]),
     ("spacecowboy", [0, 3336, 6966, 6, 0, 58830, 65, 65]),
-    ("stealthx", [0, 3522, 5040, 6, 0, 58830, 94, 94]),
-    ("total-chaos", [0, 715_159, 1_117_134, 51, 0, 68635, 58, 58]),
-    ("xslimfire", [1_823_730, 10382, 31110, 9, 0, 68635, 60, 60]),
-    ("alloy", [0, 526, 1734, 12, 0, 117_660, 49, 49]),
-    ("simple-x", [0, 4000, 8514, 12, 0, 117_660, 42, 42]),
-    ("xglow", [0, 32, 126, 3, 0, 29415, 36, 36]),
+    ("stealthx", [0, 3522, 5040, 6, 0, 58830, 95, 95]),
+    ("total-chaos", [0, 715_159, 1_117_134, 51, 0, 68635, 60, 60]),
+    ("xslimfire", [1_823_730, 10382, 31110, 9, 0, 68635, 62, 62]),
+    ("alloy", [0, 526, 1734, 12, 0, 117_660, 52, 52]),
+    ("simple-x", [0, 4000, 8514, 12, 0, 117_660, 43, 43]),
+    ("xglow", [0, 32, 126, 3, 0, 29415, 38, 38]),
 ];
 
 fn row(w: Work) -> [u64; 8] {

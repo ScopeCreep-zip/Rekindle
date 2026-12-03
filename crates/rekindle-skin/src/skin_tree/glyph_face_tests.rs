@@ -19,6 +19,18 @@ fn main_of(id: &str) -> WindowLayout {
     m.windows.remove(&SkinWindow::Main).unwrap()
 }
 
+/// Every Communities clone under `nodes` whose label has a cover (a glyph's
+/// or a copied word's), with its siblings.
+fn covered<'a>(nodes: &'a [SkinNode], out: &mut Vec<(&'a SkinNode, &'a [SkinNode])>) {
+    for n in nodes {
+        let clone = matches!(n.role, NodeRole::Tab(C) | NodeRole::Knob(C));
+        if clone && n.label.as_ref().is_some_and(|l| l.cover.is_some()) {
+            out.push((n, nodes));
+        }
+        covered(&n.children, out);
+    }
+}
+
 /// Every Communities glyph node under `nodes`, with its siblings.
 fn glyphs<'a>(nodes: &'a [SkinNode], out: &mut Vec<(&'a SkinNode, &'a [SkinNode])>) {
     for n in nodes {
@@ -44,6 +56,7 @@ fn face(faces: &rekindle_types::dto::skin_tree::GlyphFaces, s: RegionState) -> &
         RegionState::Hover => &faces.hover,
         RegionState::Down => &faces.down,
         RegionState::Disabled => &faces.disabled,
+        RegionState::Selected => &faces.selected,
         _ => &faces.normal,
     }
 }
@@ -62,6 +75,19 @@ fn every_clone(
             let mut found = Vec::new();
             glyphs(root, &mut found);
             out.extend(found.into_iter().map(|(n, s)| (*id, n.clone(), s.to_vec())));
+        }
+    }
+    out
+}
+
+/// The covered clones of every built-in: `(pack, node)`.
+fn every_covered(layouts: &[(&'static str, WindowLayout)]) -> Vec<(&'static str, SkinNode)> {
+    let mut out = Vec::new();
+    for (id, layout) in layouts {
+        for root in roots(layout) {
+            let mut found = Vec::new();
+            covered(root, &mut found);
+            out.extend(found.into_iter().map(|(n, _)| (*id, n.clone())));
         }
     }
     out
@@ -127,7 +153,7 @@ fn every_glyph_clone_serves_a_face_for_every_state() {
 #[test]
 fn glyph_faces_are_the_donor_state_pixels() {
     let all = layouts();
-    for (id, n, _) in every_clone(&all) {
+    for (id, n) in every_covered(&all) {
         let package = pack(id);
         let label = n.label.as_ref().unwrap();
         let [cx, cy, cw, ch] = label.cover.unwrap().map(usize::from);
@@ -459,4 +485,38 @@ fn collect<'a>(nodes: &'a [SkinNode], out: &mut Vec<&'a SkinNode>) {
         out.push(n);
         collect(&n.children, out);
     }
+}
+
+/// T12: every Communities clone's cover, a glyph's or a copied word's,
+/// takes the copied art's faces, so neither the cover nor the words are the
+/// theme's paint (before item 12c a worded cover was `bg.secondary` under
+/// `accent.text` or the normal-only measured word colour in every state).
+/// xSLIMFIRE's word turns `#FF0000` down, as its Files art does.
+#[test]
+fn every_covered_clone_wears_its_donors_faces() {
+    let all = layouts();
+    let covered = every_covered(&all);
+    let ids: Vec<&str> = covered.iter().map(|(p, _)| *p).collect();
+    assert_eq!(
+        ids,
+        [
+            "symbiosis",
+            "combat",
+            "total-chaos",
+            "xslimfire",
+            "alloy",
+            "xglow"
+        ],
+        "the covered clones"
+    );
+    for (id, n) in &covered {
+        let faces = n.label.as_ref().and_then(|l| l.faces.as_ref());
+        assert!(faces.is_some(), "{id} {}: a cover with no faces", n.id);
+    }
+    let xslimfire = &covered.iter().find(|(p, _)| *p == "xslimfire").unwrap().1;
+    let faces = xslimfire.label.as_ref().unwrap().faces.as_ref().unwrap();
+    assert_eq!(
+        (faces.normal.ink.as_str(), faces.down.ink.as_str()),
+        ("#0264B4", "#FF0000")
+    );
 }

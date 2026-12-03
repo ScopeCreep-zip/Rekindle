@@ -16,7 +16,7 @@ CenterConsole Group
     Knob02 Knob(Servers)
     Knob03 Knob(Files)
     Knob04 Knob(Servers)
-    Knob03.Communities Knob(Communities) label "Communities" cover [18, 20, 14, 9] glyph Communities normal #B5B5B5 #8C8C8C on #505050..#424242 hover #B5B5B5 #8C8C8C on #505050..#424242 down #B5B5B5 #8C8C8C on #505050..#424242 disabled #B5B5B5 #8C8C8C on #505050..#424242
+    Knob03.Communities Knob(Communities) label "Communities" cover [18, 20, 14, 9] glyph Communities normal #BCBCBC #B5B5B5 on #505050..#424242 hover #BCBCBC #B5B5B5 on #505050..#424242 down #BCBCBC #B5B5B5 on #505050..#424242 disabled #BCBCBC #B5B5B5 on #505050..#424242 selected #BCBCBC #B5B5B5 on #505050..#424242
   DownloadBlink Lamp(Files) (page art)
     WhiteBlinkNoAnimation Part
     RedBlinker Part

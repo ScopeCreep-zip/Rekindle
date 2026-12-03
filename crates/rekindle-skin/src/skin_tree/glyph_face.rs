@@ -13,6 +13,9 @@
 //! - **An icon button** ([`Icon::Plate`]): what stands off its row's
 //!   ground and does not reach the art's edge ([`super::cover`]'s rule),
 //!   read in each state's own frame.
+//! - **A baked word** ([`Icon::Word`], a worded tab clone's cover, which
+//!   [`super::label_style`] measured as the copied word's ink box): what
+//!   stands off its row's commonest colour.
 //! - **A knob stop** ([`Icon::Stops`]): the part of its face that moves
 //!   between the dial's stops, the pointer (Combat's `c_knob_01`-`03`: one
 //!   dial drawn three times, its pointer at each of three dots). A pixel is
@@ -27,15 +30,17 @@
 //!
 //! - **the ground** of each row is, on an icon button, the row's ground as
 //!   [`super::cover::row_ground`] reads it for the icon's box (the plate's
-//!   flank: Symbiosis's `#504C47` at row 15 to `#3E3D3C` at row 31); on a
-//!   knob, whose flanks are the console around the dial, the commonest
+//!   flank: Symbiosis's `#504C47` at row 15 to `#3E3D3C` at row 31); under
+//!   a word, and on a knob, whose flanks are the console around the dial,
+//!   the commonest
 //!   colour of the row's pixels inside the cover that are not the stop's
 //!   pointer (the cap the pointer turns on), else the flank;
 //! - **the ink** is the commonest colour of the icon pixels standing
-//!   farthest off their row's ground (the upper half by channel distance,
-//!   as [`super::label_style`] takes a word's core), a tie to the farther;
-//!   **the shade** the same of the nearer half (its edge and shading),
-//!   the ink where there is no nearer half;
+//!   farthest off their row's ground (the farthest quarter by channel
+//!   distance, as [`super::label_style`] takes a word's core: an
+//!   antialiased word's edge pixels outnumber its core), a tie to the
+//!   farther; **the shade** the commonest of the rest (its edge and
+//!   shading), the ink where there is no rest;
 //! - a state whose frame shows no icon in the cover keeps the Normal
 //!   face's ink and shade over its own ground.
 //!
@@ -49,23 +54,29 @@ use rekindle_image::RgbaImage;
 use rekindle_types::dto::skin::{RegionState, SkinError};
 use rekindle_types::dto::skin_tree::{GlyphFace, GlyphFaces, NodeRole, SkinNode};
 
-use super::cover::{edge_connected, frame_of, row_ground, seen, state_piece};
+use super::cover::{edge_connected, frame_of, row_ground, seen, state_piece, ICON_TOLERANCE};
 use super::disabled::visibly_differs;
 use crate::package::Package;
 
 /// The states a glyph label's node draws, as the stylesheet maps them
-/// (`:hover`, `:active`, `[data-state="disabled"]`, [`super::css`]).
-pub const STATES: [RegionState; 4] = [
+/// (`:hover`, `:active`, `[data-state="disabled"]`, `[data-selected]`,
+/// [`super::css`]).
+pub const STATES: [RegionState; 5] = [
     RegionState::Normal,
     RegionState::Hover,
     RegionState::Down,
     RegionState::Disabled,
+    RegionState::Selected,
 ];
 
 /// How a node's copied icon is found in a frame (see the module doc).
 pub enum Icon<'a> {
     /// An icon button's art.
     Plate,
+    /// A tab's baked word (xSLIMFIRE's "Files"): what stands off its row's
+    /// commonest colour ([`super::label_style`]'s ground: a word is a few
+    /// pixels of its row).
+    Word,
     /// A knob stop's face, among its dial's other stops.
     Stops(&'a [SkinNode]),
 }
@@ -86,6 +97,12 @@ impl<'a, 'p> Frames<'a, 'p> {
             package,
             decoded: HashMap::new(),
         }
+    }
+
+    /// The package the frames are read from.
+    #[must_use]
+    pub const fn package(&self) -> &'a Package<'p> {
+        self.package
     }
 
     /// `node`'s picture as drawn in `state`, and where it sits in its box
@@ -121,6 +138,19 @@ pub(super) fn mask(frame: &RgbaImage, icon: &Icon<'_>, others: &[RgbaImage]) -> 
             let edge = edge_connected(&differs, w, h);
             differs.iter().zip(&edge).map(|(d, e)| *d && !*e).collect()
         }
+        Icon::Word => frame
+            .rows()
+            .flat_map(|r| {
+                let row: Vec<[u8; 4]> = r.map(|p| seen(p.0)).collect();
+                let ground = commonest(row.iter().map(|&p| (p, 0))).unwrap_or([0; 4]);
+                row.into_iter().map(move |p| {
+                    p[3] > 0
+                        && p.iter()
+                            .zip(ground)
+                            .any(|(a, b)| a.abs_diff(b) > ICON_TOLERANCE)
+                })
+            })
+            .collect(),
         Icon::Stops(_) => {
             let distinct: Vec<&RgbaImage> = others
                 .iter()
@@ -317,7 +347,7 @@ fn measure(
         let icon = |x: &usize| icon_mask[y * w + *x];
         let g = match icon_kind {
             Icon::Plate => row_ground(row),
-            Icon::Stops(_) => commonest(
+            Icon::Word | Icon::Stops(_) => commonest(
                 (left..left + across)
                     .filter(|x| !icon(x))
                     .map(|x| (row[x], 0)),
@@ -337,10 +367,10 @@ fn measure(
         }
     }
     ink.sort_by_key(|&(p, d)| (std::cmp::Reverse(d), p));
-    let half = ink.len().div_ceil(2);
-    let tones = commonest(ink[..half].iter().copied()).map(|core| {
-        let shade = commonest(ink[half..].iter().copied()).unwrap_or(core);
-        (core, shade)
+    let core = ink.len().div_ceil(4);
+    let tones = commonest(ink[..core].iter().copied()).map(|core_ink| {
+        let shade = commonest(ink[core..].iter().copied()).unwrap_or(core_ink);
+        (core_ink, shade)
     });
     Some(Measured { ground, tones })
 }
@@ -362,7 +392,7 @@ pub(super) fn faces(
             return Ok(None);
         };
         let others = match icon {
-            Icon::Plate => Vec::new(),
+            Icon::Plate | Icon::Word => Vec::new(),
             Icon::Stops(siblings) => other_faces(node, siblings, frames, state)?,
         };
         let m = mask(&placed.0, icon, &others);
@@ -382,12 +412,13 @@ pub(super) fn faces(
             shade: hex(s),
         }
     };
-    let [normal, hover, down, disabled] = [0, 1, 2, 3].map(|i| face(&measured[i]));
+    let [normal, hover, down, disabled, selected] = [0, 1, 2, 3, 4].map(|i| face(&measured[i]));
     Ok(Some(GlyphFaces {
         normal,
         hover,
         down,
         disabled,
+        selected,
     }))
 }
 

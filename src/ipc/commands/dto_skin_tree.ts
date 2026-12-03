@@ -376,14 +376,19 @@ export interface NodeLabel {
   /** A glyph label's cover and glyph colours in each state its node draws, measured by the
    *  Host from the copied art's state frames (item 12c). Absent on a worded label. */
   faces?: GlyphFaces;
+  /** [x, width] in px of the node's box the words are laid in, clear of an icon the copied
+   *  art draws at its start (BL22: StealthX's rail bullet). Absent: the whole box. */
+  wordsSpan?: [number, number];
 }
 
-/** `GlyphFaces`: a glyph label's colours per state (item 12c). */
+/** `GlyphFaces`: a Host label's cover and glyph or word colours per state (item 12c). */
 export interface GlyphFaces {
   normal: GlyphFace;
   hover: GlyphFace;
   down: GlyphFace;
   disabled: GlyphFace;
+  /** While the node's view is the shown one (T11: its Selected art, else its Down art). */
+  selected: GlyphFace;
 }
 
 /** `GlyphFace`: one state's cover ground (one `#RRGGBB` per cover row, top to bottom) and
