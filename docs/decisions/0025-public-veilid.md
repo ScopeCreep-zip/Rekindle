@@ -1,4 +1,4 @@
-# 0025 — Build with public upstream Veilid and verify shared dependencies
+# 0025 — Use stock veilid-core 0.5.8 at exact lock parity
 
 - **Status:** Proposed for the upstream migration
 - **Decision date:** 2026-12-01
@@ -9,28 +9,31 @@
 
 Use the published `veilid-core`, `veilid-core-optimized`, and
 `veilid-tools` 0.5.8 with upstream source intact. The checked-in reference
-binds the public tag and commit to its original lockfile digest.
-Compare both Rekindle lockfiles with that reference and require explicit,
-reviewed replacements for security fixes or yanked releases. Run the
-dependency audit independently on both lockfiles.
+binds the registry archive to the digest of its packaged lock. Both Rekindle
+lockfiles must preserve the versions, sources and checksums of the
+packages resolved through Veilid. Advisories on locked versions are
+handled in `deny.toml` with reachability analysis. Run the dependency
+audit independently on both lockfiles.
 [Veilid release and lockfile reference](../../contract/veilid/upstream/README.md)
 
-The existing crate boundaries continue to apply. The isolated contract builds
-Veilid with `mock-api`. Veilid 0.5.8 stays at its four-hop cap. Setting a
-default depth of two creates two- and four-hop automatic cells. Rekindle
-explicitly selects four hops for its app-originated traffic and allocates
-three-hop General, Media, and relay-offer receive routes. Veilid matches
-ordinary selections by exact depth. It can prefer the route an inbound
-call arrived on when sending that call's reply.
+The contract enables `mock-api` in its separate workspace. Production
+sets Veilid's default safety depth to its fixed cap of four. All ordinary
+safety selections have that depth. General, Media and relay-offer receive
+routes have three hops. Veilid's exact hop predicate excludes those
+routes from ordinary four-hop selections even when a peer-info change
+clears their published flag. An inbound call can reply through the
+receive route on which it arrived.
 
-The initial three- and five-hop pool stalled in Veilid's
-`NeedsSafetyRoutes` stage during public-network testing on macOS. An
-isolated stock node with the two- and four-hop pool became ready and
-allocated a three-hop receive route on the same machine.
+The packaged lock resolves yanked ChaCha20 0.10.1. Rekindle builds its
+software backend on x86 and x86_64 and checks that selection in xtask.
+Linux process entry caps the soft file-descriptor limit at 1024 before
+vendored libdbus opens any file descriptors. The published libdbus
+package stays intact.
 
 Rekindle keeps its persisted route allocation budget and authenticated
 replacement signals. The message port retries once for a local assembly
-failure before dispatch, using the same peer route and payload. Operation
+failure before dispatch, using the same peer route and payload. Retired receive routes drain for twice
+Veilid’s seven-second answer wait. Operation
 timeouts retain the existing receipt and recovery behavior. DHT leases,
 settled outcomes, and durable writes remain owned by the record pool.
 
