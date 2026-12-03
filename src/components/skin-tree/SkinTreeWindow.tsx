@@ -15,7 +15,6 @@ import {
 } from "solid-js";
 import { createStore, produce } from "solid-js/store";
 import { Dynamic } from "solid-js/web";
-import { handleOpenDocs, openSettingsTab } from "../../actions/app_menu.actions";
 import { dispatchSkinAction, registerShellRunner } from "../../actions/skin.actions";
 import { skinLayoutMode } from "../../hooks/skin_layout";
 import { shownSkin } from "../../hooks/useSkin";
@@ -71,6 +70,7 @@ import {
 } from "./tree_context";
 import { initialFire, keepPlace, placeKey, recordUi, restorePlace, restoreUi } from "./tree_memory";
 import type { TreePieces } from "./tree_pieces";
+import { treeRunner } from "./tree_runner";
 
 /** One node, as the served role draws it and its triggers drive it
  *  (design §2.4, §2.6). */
@@ -511,34 +511,7 @@ const SkinTreeWindow: Component<{
   });
 
   // The operations the Host hands back that act on this tree.
-  onCleanup(
-    registerShellRunner((op, node) => {
-      switch (op.kind) {
-        case "setState":
-        case "showTile":
-        case "hideTile":
-        case "groupPage":
-          // A page is handled once set, views or not (false is for a press).
-          return treeOp(node, op as SkinAction) || op.kind === "groupPage";
-        case "showView":
-          if (treeOp(node, { kind: "showView", arg: op.arg })) return true;
-          if (op.arg === "options") {
-            openSettingsTab("application");
-            return true;
-          }
-          if (op.arg === "help") {
-            handleOpenDocs();
-            return true;
-          }
-          return false;
-        case "editName":
-          setNameEdits((c) => c + 1);
-          return true;
-        default:
-          return false;
-      }
-    })
-  );
+  onCleanup(registerShellRunner(treeRunner(treeOp, () => setNameEdits((c) => c + 1))));
 
   const parent = createMemo(() => parents(props.shell.root));
   const flow = createMemo(() => {
