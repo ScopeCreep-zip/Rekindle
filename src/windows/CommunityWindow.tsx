@@ -80,7 +80,7 @@ const CommunityWindow: Component = () => {
             )}
           </Show>
           {/* FX3: no local key mint; while a rotated key is missing we wait for a
-          member who holds it, and say so. Nothing is blocked. */}
+          member who holds it, and say so. The Host supplies the posting gate. */}
           <Show when={vm.keyPending()}>
             {(k) => (
               <div class="key-pending-notice" role="status">

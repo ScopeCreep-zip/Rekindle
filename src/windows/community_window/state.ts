@@ -166,12 +166,6 @@ export function createCommunityWindowState() {
   // disabled with the Host's reason when we may not request (never-hide);
   // the backend re-validates on the SpeakRequest envelope.
   const requestToSpeakDenied = createMemo(() => channelDenied("requestToSpeak"));
-  const canManageCommunity = createMemo(
-    () => deniedFor(activeCommunity(), "manageCommunity") === null
-  );
-  /// Why we may not post in the active channel, in the Host's words, or null.
-  const sendDenied = createMemo(() => channelDenied("sendMessages"));
-  const canSendMessages = createMemo(() => sendDenied() === null);
   const canBypassSlowmode = createMemo(() => channelDenied("bypassSlowmode") === null);
 
   const gameServers = createMemo(() => {
@@ -179,7 +173,6 @@ export function createCommunityWindowState() {
     return id ? (communityState.gameServers[id] ?? []) : [];
   });
 
-  const isAnnouncementChannel = createMemo(() => activeChannel()?.type === "announcement");
   const isForumChannel = createMemo(() => activeChannel()?.type === "forum");
   const isStageChannel = createMemo(() => activeChannel()?.type === "stage");
   const isVoiceChannel = createMemo(() => activeChannel()?.type === "voice");
@@ -196,24 +189,15 @@ export function createCommunityWindowState() {
   const ownRemoval = createMemo(() => activeCommunity()?.removed ?? null);
   /// A join the inviter refused after it returned (plan JW): the Host's words.
   const joinWithdrawn = createMemo(() => activeCommunity()?.withdrawn?.reasonText ?? null);
-  /// A restricted channel whose roster we are not on (FX3): the Host's words.
-  const channelLocked = createMemo(() =>
-    activeChannel()?.locked ? (activeChannel()?.lockedReason ?? "") : null
-  );
-  /// FX3: waiting for the community's current key from a member.
   /** The Host's labels for the governance writes it holds (S7d-keys.10). */
   const catchUpPending = createMemo(() => activeCommunity()?.catchUp?.pending ?? []);
-  const keyPending = createMemo(() =>
-    activeCommunity()?.keyStatus?.state === "pending" ? activeCommunity()!.keyStatus! : null
-  );
+  // FX3: waiting for the community's current key from a member.
+  const keyPending = createMemo(() => {
+    const status = activeCommunity()?.keyStatus;
+    return status?.state === "pending" ? status : null;
+  });
   /// Why we may not do `cap` here, in the Host's words (never-hide), or null.
   const denied = (cap: CommunityCapability): string | null => deniedFor(activeCommunity(), cap);
-  const canPostInChannel = createMemo(() => {
-    if (ownRemoval() || joinWithdrawn()) return false;
-    if (channelLocked() !== null) return false;
-    if (!isAnnouncementChannel()) return canSendMessages();
-    return canManageCommunity();
-  });
   const activeVoiceChannelState = createMemo(() => {
     const channelId = selectedChannelId();
     return channelId ? communityState.voiceChannels[channelId] : undefined;
@@ -332,12 +316,8 @@ export function createCommunityWindowState() {
     canManageChannels,
     canManageMessages,
     requestToSpeakDenied,
-    sendDenied,
-    canManageCommunity,
-    canSendMessages,
     canBypassSlowmode,
     gameServers,
-    isAnnouncementChannel,
     isForumChannel,
     isStageChannel,
     isVoiceChannel,
@@ -345,10 +325,8 @@ export function createCommunityWindowState() {
     denied,
     ownRemoval,
     joinWithdrawn,
-    channelLocked,
     keyPending,
     catchUpPending,
-    canPostInChannel,
     activeVoiceChannelState,
     isConnectedToActiveStage,
     channelTypingUsers,
