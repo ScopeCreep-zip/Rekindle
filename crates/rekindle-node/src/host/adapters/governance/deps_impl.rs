@@ -67,6 +67,17 @@ impl GovernanceRuntimeDeps for HostGovernance {
         self.store_device_record_impl(community_id, record, owner)
     }
 
+    fn commit_device_re_enrolment(
+        &self,
+        community: &str,
+        retired: [u8; 32],
+        secret: &[u8; 32],
+        owner: &str,
+        carrier: &rekindle_governance_runtime::op_log::HeldOp,
+    ) -> Result<(), GovernanceRuntimeError> {
+        self.commit_retirement_carrier(community, retired, secret, owner, carrier)
+    }
+
     fn identity_status(&self) -> UserStatusKind {
         self.identity_status_impl()
     }
@@ -97,6 +108,10 @@ impl GovernanceRuntimeDeps for HostGovernance {
 
     fn insert_community(&self, community: CommunityInsert) {
         self.insert_community_impl(community);
+    }
+
+    fn member_record_published(&self, community: &str, record: &str, route: &[u8]) {
+        self.finish_member_record(community, record, route);
     }
 
     async fn next_beat_seq(&self, community_id: &str) -> Result<u64, GovernanceRuntimeError> {
@@ -186,9 +201,15 @@ impl GovernanceRuntimeDeps for HostGovernance {
         lease: LeaseId,
         subkey: u32,
         value: Vec<u8>,
-        writer: Option<String>,
+        writer: Option<zeroize::Zeroizing<String>>,
     ) -> Result<Option<Vec<u8>>, GovernanceRuntimeError> {
-        self.set_dht_value_impl(lease, subkey, value, writer).await
+        self.set_dht_value_impl(
+            lease,
+            subkey,
+            value,
+            writer.as_ref().map(|key| key.as_str()),
+        )
+        .await
     }
 
     async fn inspect_dht_record_local_seqs(
@@ -249,11 +270,6 @@ impl GovernanceRuntimeDeps for HostGovernance {
         community_id: &str,
         perm_bits: u64,
     ) -> Result<(), GovernanceRuntimeError> {
-        if let Some(shell) = &self.ctx.shell {
-            return shell
-                .require_permission(community_id, perm_bits)
-                .map_err(|_| GovernanceRuntimeError::PermissionDenied);
-        }
         self.require_permission_impl(community_id, perm_bits)
     }
 
@@ -281,6 +297,7 @@ impl GovernanceRuntimeDeps for HostGovernance {
                     community: community_id.to_owned(),
                     catching_up: view.catching_up,
                     pending: view.pending,
+                    device_re_enrol: self.device_re_enrol_control(self.device_status(community_id)),
                 },
             ),
         );

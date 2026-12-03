@@ -1,19 +1,21 @@
-//! Route liveness (plan RH1r-c; live finding 75; research batch 12). A's
-//! General route stops delivering with no word from Veilid
-//! ([`Fault::RouteSilentDeath`], as live: its loopback failures dropped
-//! while Offline, `ping_validator.rs:666-690`). A finds it by its own
-//! round-trip self-test and republishes a replacement; B, whose sends go
-//! unanswered, re-reads A's route at a bounded rate. A healthy, busy route
-//! is never probed.
+//! Route liveness (plan RH1r-c, live finding 75, research batch 12).
+//! An owner replaces a General route that stops delivering. A sender
+//! whose fast-path sends go unanswered re-reads the peer's profile at a
+//! bounded rate and probes the same published route when eligible.
 
 use std::time::Duration;
 
-use rekindle_netsim::Fault;
+use rekindle_netsim::{Fault, Netsim, Records, Writes};
 use rekindle_records::port::RouteClass;
-use rekindle_types::message::SendState;
+use rekindle_route::liveness::{FAILURE_CACHE, REFETCH_GAP};
+use rekindle_transport::operations::dm::route;
+use rekindle_types::dht_layout::profile::ROUTE_BLOB;
+use rekindle_types::message::{SendState, CALL_TIMEOUT_MS, DM_ACK_DELAY_MAX_MS};
+use tokio::time::{sleep, sleep_until, Instant};
 
 use crate::harness::{eventually, start, SimNode};
 use crate::pair::{befriend, key, send, talk};
+use crate::watch_fallback::profile_key;
 
 async fn delivered(node: &SimNode, peer: &str, body: &str) -> bool {
     let history: Vec<rekindle_types::dto::dm::DmMessage> = serde_json::from_value(
@@ -33,11 +35,11 @@ async fn delivered(node: &SimNode, peer: &str, body: &str) -> bool {
 /// Bo's app calls to others: every app call he makes (plan RV1: no route
 /// of his is self-tested by an app call; Veilid's keepalive tests them; a
 /// suspect round's probe of Ada's route is a call to her).
-fn calls_to_others(sim: &rekindle_netsim::Netsim) -> u64 {
+fn calls_to_others(sim: &Netsim) -> u64 {
     sim.app_calls(1)
 }
 
-async fn friends(seed: u64) -> (rekindle_netsim::Netsim, Vec<SimNode>) {
+async fn friends(seed: u64) -> (Netsim, Vec<SimNode>) {
     let (sim, mut nodes) = start(2, seed).await;
     for (node, name) in nodes.iter_mut().zip(["Ada", "Bo"]) {
         node.unlock_new_identity(name).await;
@@ -71,34 +73,30 @@ async fn a_silently_dead_inbound_route_is_found_and_replaced_and_the_acks_arrive
     }
 }
 
-#[tokio::test(flavor = "current_thread", start_paused = true)]
-async fn eight_unanswered_sends_make_bo_suspect_adas_route_at_most_once_a_minute() {
+async fn settled_friends() -> (Netsim, Vec<SimNode>) {
     let (sim, nodes) = friends(123).await;
-    let ada = key(&nodes[0]);
     // Bo's chain is announced and its `StreamRecord` settled first: that
     // record goes as an app call until Ada receipts it (L-DM1), so with it
     // pending every call counted below would not be a probe.
     talk(&sim, &nodes[1], &nodes[0], "first").await;
-    tokio::time::sleep(Duration::from_millis(
-        rekindle_types::message::DM_ACK_DELAY_MAX_MS + rekindle_types::message::CALL_TIMEOUT_MS,
-    ))
-    .await;
-    sim.fault(Fault::RouteSilentDeath {
-        node: 0,
-        class: RouteClass::General,
-    });
-    // Unanswered: nothing of Ada's reaches Bo either. Her route's silence
-    // alone leaves Bo's sends answered, since she reads them from his chain
-    // and acks them over his route, and any authenticated frame resets his
-    // counters (plan RH1r-c S5; `direct/frame.rs` `open_ratchet`); healing
-    // that case is her own self-test's (O1, O2, S6).
+    sleep(Duration::from_millis(DM_ACK_DELAY_MAX_MS + CALL_TIMEOUT_MS)).await;
+    (sim, nodes)
+}
+
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn eight_unanswered_sends_make_bo_suspect_adas_route_at_most_once_a_minute() {
+    let (sim, nodes) = settled_friends().await;
+    let ada = key(&nodes[0]);
+    let profile = profile_key(&nodes[0]).await;
+    // Suppress Ada's authenticated replies (S5) while her route still
+    // passes Veilid's remote test. A declared-dead blob would have to wait
+    // for RV1g's shared re-test slot before S2 could probe it.
     sim.fault(Fault::DropFrom {
         node: 0,
         per_mille: 1000,
     });
-    // A suspect round re-reads Ada's route and, finding the record Bo
-    // holds, probes it with one app call; nothing else of Bo's calls to
-    // others here (his own routes' self-tests are not counted).
+    let reads = || sim.app_gets_at(1, &profile, ROUTE_BLOB);
+    let before_reads = reads();
     let calls = calls_to_others(&sim);
     for i in 0..9 {
         send(&nodes[1], &ada, &format!("unanswered {i}")).await;
@@ -107,22 +105,179 @@ async fn eight_unanswered_sends_make_bo_suspect_adas_route_at_most_once_a_minute
     // unanswered: the next of these rows' re-hints, within their re-ask
     // wait (and inside the 55 s ack deadline of a route not yet proven).
     assert!(
-        eventually(&sim, Duration::from_secs(60), || {
+        eventually(&sim, REFETCH_GAP, || {
             let now = calls_to_others(&sim);
             async move { now > calls }
         })
         .await,
-        "eight unanswered sends began a suspect round"
+        "eight unanswered sends made Bo probe Ada's route"
     );
-    let first = calls_to_others(&sim);
+    assert_eq!(reads(), before_reads + 1, "the round re-read Ada's route");
+    assert_eq!(calls_to_others(&sim), calls + 1, "one call probed it");
     for i in 0..9 {
         send(&nodes[1], &ada, &format!("still unanswered {i}")).await;
-        tokio::time::sleep(Duration::from_secs(5)).await;
+        sleep(REFETCH_GAP / 12).await;
+    }
+    assert_eq!(
+        reads(),
+        before_reads + 1,
+        "no second profile read within the first round's re-fetch gap"
+    );
+    assert_eq!(
+        calls_to_others(&sim),
+        calls + 1,
+        "no second probe within the first round's re-fetch gap"
+    );
+}
+
+/// Drive the same suspect round with Veilid also declaring Ada's route dead.
+async fn suspect_declared_dead_route(sim: &Netsim, nodes: &[SimNode], profile: &str) -> Instant {
+    let ada = key(&nodes[0]);
+    let bo = nodes[1].host.friend_host().node().expect("Bo's transport");
+    let old = sim.network_get(profile, ROUTE_BLOB).expect("Ada's route");
+    assert!(!bo.liveness().route_declared_dead(&old.data));
+    let reads = || sim.app_gets_at(1, profile, ROUTE_BLOB);
+    let before_reads = reads();
+    let before_calls = calls_to_others(sim);
+    let fault_at = Instant::now();
+    sim.fault(Fault::RouteSilentDeath {
+        node: 0,
+        class: RouteClass::General,
+    });
+    sim.fault(Fault::DropFrom {
+        node: 0,
+        per_mille: 1000,
+    });
+    for i in 0..8 {
+        send(&nodes[1], &ada, &format!("unanswered {i}")).await;
     }
     assert!(
-        calls_to_others(&sim) <= first + 1,
-        "no more than one more suspect round in the next minute"
+        eventually(
+            sim,
+            REFETCH_GAP.saturating_sub(fault_at.elapsed()),
+            || async { bo.liveness().route_declared_dead(&old.data) }
+        )
+        .await,
+        "Bo received Veilid's remote death for Ada's published blob"
     );
+    let dead_at = Instant::now();
+    assert_eq!(reads(), before_reads, "the death preceded the profile read");
+    // Eight unanswered hints make the round due before an ack deadline can.
+    assert!(fault_at.elapsed() < REFETCH_GAP / 2);
+    assert!(
+        bo.liveness().round_due(&ada),
+        "the eight sends made a round due"
+    );
+    send(&nodes[1], &ada, "send after the remote death").await;
+    assert!(
+        eventually(sim, REFETCH_GAP / 10, || async { reads() > before_reads }).await,
+        "eight unanswered sends made Bo re-read Ada's profile before the probe gap"
+    );
+    assert_eq!(
+        reads(),
+        before_reads + 1,
+        "the round re-read the profile once"
+    );
+    assert!(!bo.liveness().round_due(&ada), "the suspect round ran");
+    // Let the DHT answer and any probe spawned by the round run.
+    sleep(REFETCH_GAP / 20).await;
+    assert!(fault_at.elapsed() < REFETCH_GAP);
+    assert_eq!(sim.network_get(profile, ROUTE_BLOB), Some(old));
+    assert_eq!(
+        calls_to_others(sim),
+        before_calls,
+        "the suspect round made zero calls while the death was younger than REFETCH_GAP"
+    );
+    dead_at
+}
+
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_suspect_round_holds_a_fresh_death_then_shares_one_probe_slot() {
+    let (sim, nodes) = settled_friends().await;
+    let profile = profile_key(&nodes[0]).await;
+    let published = || sim.network_get(&profile, ROUTE_BLOB).expect("Ada's route");
+    let reads = || sim.app_gets_at(1, &profile, ROUTE_BLOB);
+    let calls = calls_to_others(&sim);
+    let old = published();
+    let dead_at = suspect_declared_dead_route(&sim, &nodes, &profile).await;
+    // Keep the published blob and seq fixed while Ada's own route can rotate.
+    sim.fault(Fault::WriteFails {
+        node: 0,
+        of: Writes::Subkey {
+            subkey: ROUTE_BLOB,
+            record: Some(Records::Key(profile.clone())),
+        },
+    });
+
+    let before_reads = reads();
+    sleep_until(dead_at + REFETCH_GAP).await;
+    assert!(
+        eventually(&sim, REFETCH_GAP / 10, || async {
+            calls_to_others(&sim) > calls
+        })
+        .await,
+        "the re-read at the probe gap called Ada's unchanged route"
+    );
+    let probe_at = Instant::now();
+    assert!(
+        reads() > before_reads,
+        "Bo re-read the profile for the probe"
+    );
+    assert_eq!(published(), old, "the probe read the same blob and seq");
+    assert_eq!(
+        calls_to_others(&sim),
+        calls + 1,
+        "the first slot made one call"
+    );
+
+    let bo = nodes[1].host.friend_host();
+    let ada = key(&nodes[0]);
+    let before_reads = reads();
+    assert!(route::fetch_from_profile(bo.as_ref(), &ada).await.is_none());
+    assert!(
+        reads() > before_reads,
+        "inline resolution re-read the same profile"
+    );
+    assert!(dead_at.elapsed() < FAILURE_CACHE);
+    assert_eq!(
+        calls_to_others(&sim),
+        calls + 1,
+        "the inline read shared the claimed slot and made no second probe"
+    );
+    sleep_until(probe_at + REFETCH_GAP).await;
+    assert_eq!(published(), old);
+    assert_eq!(
+        calls_to_others(&sim),
+        calls + 1,
+        "Bo made no second probe within the next REFETCH_GAP"
+    );
+}
+
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn bo_takes_adas_newer_publication_without_probing_the_old_route() {
+    let (sim, nodes) = settled_friends().await;
+    let ada = key(&nodes[0]);
+    let profile = profile_key(&nodes[0]).await;
+    let published = || sim.network_get(&profile, ROUTE_BLOB).expect("Ada's route");
+    let old = published();
+    let calls = calls_to_others(&sim);
+    let dead_at = suspect_declared_dead_route(&sim, &nodes, &profile).await;
+    let bo = nodes[1].host.friend_host().node().expect("Bo's transport");
+    assert!(
+        eventually(
+            &sim,
+            REFETCH_GAP.saturating_sub(dead_at.elapsed()),
+            || async {
+                let current = published();
+                current.seq > old.seq
+                    && current.data != old.data
+                    && route::cached(&bo, &ada).as_ref() == Some(&current.data)
+            }
+        )
+        .await,
+        "Ada republished at a strictly higher seq and Bo took the new blob"
+    );
+    assert_eq!(calls_to_others(&sim), calls, "Bo never probed the old blob");
 }
 
 /// Plan LF9 rewritten for RV1 (Linux r22: Ada's General route took nothing

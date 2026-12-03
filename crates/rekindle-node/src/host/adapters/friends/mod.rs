@@ -26,7 +26,7 @@ use rekindle_types::subscription_events::SubscriptionEvent;
 use zeroize::Zeroizing;
 
 use crate::daemon::dispatch::DaemonContext;
-use crate::host::gate::IntentOwner;
+use crate::host::backend_hold::HoldRefused;
 
 pub(crate) use maintenance::{
     start as start_maintenance, start_prekeys as start_prekey_maintenance,
@@ -120,7 +120,7 @@ impl HostFriends {
             .ok_or_else(|| FriendError::NotReady("the vault is locked".to_string()))?;
         let entry = rekindle_vault::typed::owner_keys::OwnerEntry {
             record_key: record_key.to_string(),
-            keypair: owner_keypair.to_string(),
+            keypair: zeroize::Zeroizing::new(owner_keypair.to_owned()),
         };
         rekindle_vault::typed::owner_keys::persist_inbox_owner(vault, &entry)
             .map_err(|e| FriendError::Failed(format!("inbox owner not saved: {e}")))
@@ -440,7 +440,7 @@ impl FriendHost for HostFriends {
             .as_ref()
             .ok_or_else(|| FriendError::NotReady("the vault is locked".to_string()))?;
         rekindle_vault::typed::owner_keys::load_inbox_owner(vault, record_key)
-            .map(|entry| entry.map(|entry| zeroize::Zeroizing::new(entry.keypair.clone())))
+            .map(|entry| entry.map(|entry| entry.keypair))
             .map_err(|e| FriendError::Failed(format!("reply inbox owner not read: {e}")))
     }
 
@@ -493,46 +493,13 @@ impl FriendHost for HostFriends {
                 )
             }
         };
-        let owner = IntentOwner {
-            conn: None,
-            identity: self.ctx.require_owner().map_err(|_| FriendError::Locked)?,
-        };
-        let selection = crate::host::intent_select::select(&self.ctx, &action, kind)
+        crate::host::backend_hold::raise(&self.ctx, action, cancel, kind, same_hold)
             .await
-            .map_err(|e| FriendError::Failed(format!("{e:?}")))?;
-        // One hold per friend and kind: a newer one replaces the older,
-        // which goes without its cancel, but only once the newer fits: a
-        // full gate refuses it and keeps the older (plan audit D-4).
-        let now = self.ctx.clock.now_ms();
-        if !self
-            .ctx
-            .intents
-            .has_room(&owner, |held_action| same_hold(held_action, &action), now)
-        {
-            return Err(FriendError::Conflict(
-                rekindle_idempotency::intent_gate::GateError::TooManyPending.to_string(),
-            ));
-        }
-        self.ctx.intents.retain_held(|held_by, held_action| {
-            !(held_by.conn.is_none()
-                && held_by.identity == owner.identity
-                && same_hold(held_action, &action))
-        });
-        let review = self
-            .ctx
-            .intents
-            .hold(
-                owner,
-                selection,
-                action,
-                cancel,
-                rekindle_idempotency::intent_gate::BACKEND_HOLD_TTL_MS,
-                now,
-            )
-            .map_err(|e| FriendError::Conflict(e.to_string()))?;
-        self.ctx
-            .publish_event(SubscriptionEvent::IntentPending(review));
-        Ok(())
+            .map_err(|refused| match refused {
+                HoldRefused::Locked => FriendError::Locked,
+                HoldRefused::Select(why) => FriendError::Failed(why),
+                HoldRefused::Gate(why) => FriendError::Conflict(why),
+            })
     }
 
     fn own_prekey_lease(&self) -> Option<LeaseId> {

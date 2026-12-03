@@ -143,6 +143,10 @@ impl IpcRequest {
             | Self::IdentityRotationAccept { .. }
             | Self::IdentityRotationDecline { .. }
             | Self::SessionResetDecline { .. } => Some(C::FriendsWrite),
+            #[cfg(all(feature = "webdriver-test", debug_assertions))]
+            Self::WebdriverPostSkippingLocalPermission { .. }
+            | Self::WebdriverHoldGovernanceOps { .. }
+            | Self::WebdriverReleaseGovernanceOps { .. } => None,
             Self::Community(request) => request.agent_capability(),
             Self::Transfer(request) => request.agent_capability(),
             Self::Servers(request) => request.agent_capability(),
@@ -167,6 +171,7 @@ impl IpcRequest {
             | Self::Lock
             | Self::Logout
             | Self::Status
+            | Self::PermissionCatalogue
             | Self::Shutdown
             | Self::IdentityCreate { .. }
             | Self::IdentityList
@@ -184,6 +189,7 @@ impl IpcRequest {
             // A commit runs the request the gate held, which passed this
             // caller's capability check when it was selected.
             | Self::IntentCommit { .. }
+            | Self::IntentListHeld
             | Self::IntentCancel { .. }
             // An undo's inverse passes this check on its own at the gate.
             | Self::Undo { .. }

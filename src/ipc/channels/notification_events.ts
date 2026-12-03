@@ -29,6 +29,8 @@ export type NotificationEvent =
     }
   | {
       systemAlert: {
+        /** The Host's id for this alert: the same in the live event, the standing snapshot and the journal. */
+        id: string;
         title: string;
         body: string;
         subject: { displayName: string; unnamedBody: string } | null;
@@ -63,7 +65,7 @@ export type NotificationSubscriptionEvent = { notification: NotificationEvent };
  * plan F9-A) to carry what this already had, and `mediaRoute` for the
  * media-class route voice needs (plan C7.9c).
  */
-export type NetworkEvent =
+type NetworkEvent =
   | {
       attachmentChanged: {
         attachmentState: string;

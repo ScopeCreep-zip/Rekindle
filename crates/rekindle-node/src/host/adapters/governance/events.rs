@@ -63,6 +63,7 @@ impl HostGovernance {
         // One rebuild, two frontend events: the governance and the members.
         if let GovernanceRuntimeEvent::GovernanceRebuilt { community_id } = event {
             self.prune_head_hints(community_id);
+            self.note_retirement_after_rebuild(community_id);
             self.retire_ended_join_inboxes(community_id);
             self.ctx.publish_event(SubscriptionEvent::Governance(
                 GovernanceEvent::GovernanceRebuilt {
@@ -80,7 +81,14 @@ impl HostGovernance {
             tracing::debug!(?event, "governance event: no frontend counterpart");
             return;
         };
-        self.ctx.publish_event(mapped);
+        if let GovernanceRuntimeEvent::OwnKeyRetired { community_id, .. } = event {
+            // The alert and review must reach the buddy list even when
+            // retirement is discovered before it subscribes.
+            self.ctx.publish_standing(mapped);
+            self.spawn_re_enrol_review(community_id);
+        } else {
+            self.ctx.publish_event(mapped);
+        }
     }
 
     fn map_event(&self, event: &GovernanceRuntimeEvent) -> Option<SubscriptionEvent> {
@@ -116,6 +124,7 @@ impl HostGovernance {
                 have_manage_community,
             } => Some(SubscriptionEvent::Notification(
                 NotificationEvent::SystemAlert {
+                    id: self.ctx.alert_id(),
                     title: "Joining community…".to_string(),
                     subject: None,
                     body: if *have_manage_community {
@@ -128,12 +137,21 @@ impl HostGovernance {
             )),
             GovernanceRuntimeEvent::HeldWriteRefused { label, reason, .. } => Some(
                 SubscriptionEvent::Notification(NotificationEvent::SystemAlert {
+                    id: self.ctx.alert_id(),
                     title: "Change not made".to_string(),
                     subject: None,
                     body: match label {
                         Some(label) => format!("{label}: {reason}"),
                         None => reason.clone(),
                     },
+                }),
+            ),
+            GovernanceRuntimeEvent::OwnKeyRetired { notice, .. } => Some(
+                SubscriptionEvent::Notification(NotificationEvent::SystemAlert {
+                    id: self.ctx.alert_id(),
+                    title: "Signing stopped".to_string(),
+                    subject: None,
+                    body: notice.clone(),
                 }),
             ),
             GovernanceRuntimeEvent::OnboardingComplete {

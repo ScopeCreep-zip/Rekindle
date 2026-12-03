@@ -5,11 +5,16 @@
 //! reason, never hides one and never reads permission bits itself (the
 //! frontend computes no policy, plan E6.11; memory: never hide buttons).
 //!
-//! Which permission grants each one is the governance crate's
+//! Device re-enrolment has its own control because it depends on the
+//! local device and its held approval.
+//!
+//! Which permission grants each role-gated control is the governance crate's
 //! (`rekindle_governance::permissions::capabilities`), the same bits the
 //! validator checks on the entry the control writes.
 
 use serde::{Deserialize, Serialize};
+
+use super::community::DeviceStatus;
 
 /// One gated control family of the community window. On the wire a
 /// camelCase string, also as a map key (`denied: Record<CommunityCapability,
@@ -102,13 +107,68 @@ pub enum ChannelCapability {
     ManageMessages,
     /// Play a soundboard sound in this voice channel (`SoundboardPlay`).
     UseSoundboard,
+    /// Create a public thread or forum post.
+    CreatePublicThreads,
+    /// Reply in a thread or send the starter of a forum post.
+    SendInThreads,
+    /// Send a message in the channel's composer.
+    SendMessages,
+    /// Send without waiting for the channel's slowmode.
+    BypassSlowmode,
+    /// Raise a hand to speak in a stage channel.
+    RequestToSpeak,
+    /// Mention everyone or here in the channel.
+    MentionEveryone,
 }
 
 impl ChannelCapability {
     /// Every channel capability, in wire order.
-    pub const ALL: [Self; 2] = [Self::ManageMessages, Self::UseSoundboard];
+    pub const ALL: [Self; 8] = [
+        Self::ManageMessages,
+        Self::UseSoundboard,
+        Self::CreatePublicThreads,
+        Self::SendInThreads,
+        Self::SendMessages,
+        Self::BypassSlowmode,
+        Self::RequestToSpeak,
+        Self::MentionEveryone,
+    ];
 }
 
 /// The channel capabilities a member lacks in one channel, each with the
 /// Host's words; a capability held is absent.
 pub type ChannelDeniedCapabilities = std::collections::BTreeMap<ChannelCapability, String>;
+
+/// Refusal shared by the button, intent selection, and commit.
+pub const DEVICE_RE_ENROL_HELD: &str =
+    "A re-enrolment for this device is already waiting for catch-up.";
+
+/// The re-enrol button as rendered in a community window.
+/// A reason disables the button and is displayed alongside it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceReEnrolControl {
+    pub label: String,
+    pub status_text: String,
+    pub disabled_reason: Option<String>,
+}
+
+impl DeviceReEnrolControl {
+    /// The control for this device's standing and the device-wide approval.
+    #[must_use]
+    pub fn new(status: DeviceStatus, blocked: Option<&str>) -> Self {
+        let status_text = match status {
+            DeviceStatus::Enrolled => "This device is enrolled.",
+            DeviceStatus::NeedsReenrol => "This device can't post here until it is enrolled again.",
+        };
+        let disabled_reason = blocked.or(match status {
+            DeviceStatus::Enrolled => Some(status_text),
+            DeviceStatus::NeedsReenrol => None,
+        });
+        Self {
+            label: "Re-enrol this device".into(),
+            status_text: status_text.into(),
+            disabled_reason: disabled_reason.map(str::to_owned),
+        }
+    }
+}

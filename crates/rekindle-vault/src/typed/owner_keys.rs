@@ -13,7 +13,7 @@
 //! keypair is lost can no longer be written.
 
 use serde::{Deserialize, Serialize};
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::{VaultError, VaultKey, VaultStore};
 
@@ -44,7 +44,8 @@ impl OwnerKey {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OwnerEntry {
     pub record_key: String,
-    pub keypair: String,
+    #[serde(with = "owner_text")]
+    pub keypair: Zeroizing<String>,
 }
 
 impl std::fmt::Debug for OwnerEntry {
@@ -55,6 +56,9 @@ impl std::fmt::Debug for OwnerEntry {
             .finish()
     }
 }
+
+#[path = "owner_keys_owner_text.rs"]
+mod owner_text;
 
 /// Store `record`'s key and owner keypair, replacing the entry before.
 ///
@@ -70,6 +74,38 @@ pub fn persist_owner(
     let stored = vault.put(&record.vault_key(), &bytes);
     bytes.zeroize();
     stored
+}
+
+/// Stage a replacement prekey owner before the identity database changes.
+///
+/// # Errors
+/// The entry could not be encoded or saved.
+pub fn stage_prekey_owner(vault: &VaultStore, entry: &OwnerEntry) -> Result<(), VaultError> {
+    let bytes = zeroize::Zeroizing::new(
+        serde_json::to_vec(entry).map_err(|e| VaultError::Schema(format!("owner entry: {e}")))?,
+    );
+    vault.put(&VaultKey::PendingPrekeyOwner, &bytes)
+}
+
+/// Complete a replacement only if the identity row and prekeys
+/// committed. Otherwise the old owner remains the committed one.
+///
+/// # Errors
+/// The pending owner could not be read, promoted or discarded.
+pub fn finish_prekey_owner(vault: &VaultStore, record_key: Option<&str>) -> Result<(), VaultError> {
+    let Some(bytes) = vault.get(&VaultKey::PendingPrekeyOwner)? else {
+        return Ok(());
+    };
+    let mut entry: OwnerEntry = serde_json::from_slice(&bytes)
+        .map_err(|e| VaultError::Schema(format!("pending prekey owner: {e}")))?;
+    let promoted = if Some(entry.record_key.as_str()) == record_key {
+        persist_owner(vault, OwnerKey::Prekeys, &entry)
+    } else {
+        Ok(())
+    };
+    entry.keypair.zeroize();
+    promoted?;
+    vault.delete(&VaultKey::PendingPrekeyOwner)
 }
 
 /// Store an invite's request inbox owner keypair (plan E2.5, D17), under

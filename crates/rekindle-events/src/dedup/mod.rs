@@ -13,7 +13,7 @@ use tokio::time::Instant;
 
 use tracing::{debug, trace};
 
-use rekindle_types::subscription_events::SubscriptionEvent;
+use rekindle_types::subscription_events::{ChannelMessageEvent, SubscriptionEvent};
 
 // Per-event-family Blake3 content hashers, split out by domain for
 // line-count. CRITICAL INVARIANT: these hashers are wire-visible dedup
@@ -73,12 +73,15 @@ impl EventDedup {
     /// Returns `false` if the event is a duplicate.
     pub fn check(&mut self, event: &SubscriptionEvent, now_ms: u64) -> bool {
         // UnreadChanged is always emitted — it's a computed aggregate, not a network event.
-        // A transfer event is the Host's own local state (plan E7.2 G12): it
-        // arrives by one path only, and the same state legitimately repeats
-        // (stop, start, stop again), so no digest may suppress it.
+        // Transfers and post admission changes come from local state.
+        // Each change may legitimately repeat the same event payload.
         if matches!(
             event,
-            SubscriptionEvent::UnreadChanged { .. } | SubscriptionEvent::Transfer(_)
+            SubscriptionEvent::UnreadChanged { .. }
+                | SubscriptionEvent::Transfer(_)
+                | SubscriptionEvent::ChannelMessage(
+                    ChannelMessageEvent::PostAdmissionChanged { .. }
+                )
         ) {
             return true;
         }
@@ -189,8 +192,15 @@ fn hash_event(event: &SubscriptionEvent, now_ms: u64) -> [u8; 32] {
             hasher.update(b"transfer");
         }
         // Each review has its own id: two are never the same action.
-        SubscriptionEvent::IntentPending(review) => {
+        SubscriptionEvent::IntentPending { review, .. } => {
             hasher.update(review.intent_id.to_string().as_bytes());
+        }
+        // A snapshot of the held set: each held review's current id.
+        SubscriptionEvent::HeldReviews(held) => {
+            hasher.update(b"held");
+            for held in held {
+                hasher.update(held.review.intent_id.to_string().as_bytes());
+            }
         }
     }
 
@@ -215,7 +225,8 @@ fn event_discriminant_tag(event: &SubscriptionEvent) -> &'static str {
         SubscriptionEvent::System(_) => "sy",
         SubscriptionEvent::Transfer(_) => "tf",
         SubscriptionEvent::UnreadChanged { .. } => "ur",
-        SubscriptionEvent::IntentPending(_) => "ip",
+        SubscriptionEvent::IntentPending { .. } => "ip",
+        SubscriptionEvent::HeldReviews(_) => "ih",
     }
 }
 

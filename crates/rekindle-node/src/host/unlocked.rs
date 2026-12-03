@@ -11,8 +11,7 @@ use crate::daemon::dispatch::DaemonContext;
 
 /// What an install hands the caller.
 pub struct Installed {
-    pub public_key: String,
-    pub display_name: String,
+    pub view: rekindle_types::dto::identity::IdentityView,
     /// The Ed25519 identity secret.
     pub secret: Zeroizing<[u8; 32]>,
     /// What the audit chain's restore found, when it ran.
@@ -33,6 +32,13 @@ pub(crate) async fn install(ctx: &DaemonContext, unlocked: Unlocked) -> Result<I
         friend_store,
         failed_attempts,
     } = unlocked;
+    let view = match super::identity::view(public_key, display_name) {
+        Ok(view) => view,
+        Err(e) => {
+            release(ctx).await;
+            return Err(e.to_string());
+        }
+    };
     // This unlock's events start a new journal epoch (plan D3.2).
     ctx.journal.begin();
     *ctx.signing_key.write() = Some(crate::state::signing_key::SigningKeyHandle::new(*secret));
@@ -43,7 +49,7 @@ pub(crate) async fn install(ctx: &DaemonContext, unlocked: Unlocked) -> Result<I
         Ok(db) => super::session::load(
             &db,
             &ctx.vault,
-            &public_key,
+            &view.public_key,
             ctx.rng.as_ref(),
             ctx.clock.now_ms_i64(),
         )
@@ -61,13 +67,12 @@ pub(crate) async fn install(ctx: &DaemonContext, unlocked: Unlocked) -> Result<I
     *ctx.session.write() = Some(session);
     // A download the last Host left running resumes only when asked.
     super::transfers::pause_interrupted(ctx).await;
-    let audit = restore_audit(ctx, &public_key, failed_attempts).await;
+    let audit = restore_audit(ctx, &view.public_key, failed_attempts).await;
     // The identity's trusted clients get their clearance back (plan D1).
     crate::daemon::clients::load(ctx).await;
     raise_memory_notice(ctx, &held_secrets_locked(ctx));
     Ok(Installed {
-        public_key,
-        display_name,
+        view,
         secret,
         audit,
     })
@@ -77,7 +82,7 @@ pub(crate) async fn install(ctx: &DaemonContext, unlocked: Unlocked) -> Result<I
 /// install, before any frontend has connected, and holds for the session,
 /// so each frontend that connects later is shown it (plan E7.1).
 fn raise_memory_notice(ctx: &DaemonContext, locked: &[bool]) {
-    if let Some(notice) = memory_notice(locked) {
+    if let Some(notice) = memory_notice(locked, ctx.alert_id()) {
         ctx.publish_standing(notice);
     }
 }
@@ -104,6 +109,7 @@ fn held_secrets_locked(ctx: &DaemonContext) -> [bool; 2] {
 /// reach swap, and raising the lock limit (`ulimit -l`) fixes it.
 pub(crate) fn memory_notice(
     locked: &[bool],
+    id: String,
 ) -> Option<rekindle_types::subscription_events::SubscriptionEvent> {
     use rekindle_types::subscription_events::{NotificationEvent, SubscriptionEvent};
     let refused = locked.iter().filter(|l| !**l).count();
@@ -113,6 +119,7 @@ pub(crate) fn memory_notice(
             "the unlocked identity's keys are not in locked memory"
         );
         SubscriptionEvent::Notification(NotificationEvent::SystemAlert {
+            id,
             title: "Keys not in locked memory".into(),
             subject: None,
             body: "The system refused to lock this identity's keys in memory, so they may be \
