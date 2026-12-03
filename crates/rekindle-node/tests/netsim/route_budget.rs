@@ -236,6 +236,8 @@ async fn persisted_route_spend(node: &SimNode) -> u32 {
     let owner = key(node);
     let (_, _, _, spent) = node
         .db
+        .current()
+        .expect("unlocked database")
         .call(move |conn| route_budget::load(conn, &owner, BudgetKind::Routes))
         .await
         .expect("read the identity route budget")
