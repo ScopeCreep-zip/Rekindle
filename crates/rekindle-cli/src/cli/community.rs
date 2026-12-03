@@ -318,7 +318,7 @@ pub enum InviteCmd {
 
     /// Revoke an invite.
     Revoke {
-        /// Invite code to revoke.
+        /// Invite ID returned by `community invite list`.
         #[arg(long, short = 'i')]
         invite_code: String,
     },
