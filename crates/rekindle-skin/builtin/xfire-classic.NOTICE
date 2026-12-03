@@ -85,9 +85,10 @@ Colours (68 defined)
   XIGFocusedRectColor RGBA(0,128,255,0) -> dropped: in-game overlay (E7.5 research)
   SpeakerOn RGBA(0,128,0,0) -> dropped: voice indicator: no region slot
   MicOn RGBA(128,0,0,0) -> dropped: voice indicator: no region slot
-Colour roles by reference (13)
+Colour roles by reference (14)
   [BuddyView] text.color_selected=BuddyViewSelected -> accent.fill kept: its role-named colour wins
   [BuddyView] text.color_selected=BuddyViewSelected -> token accent.text
+  [BuddyView] text.color_selectedtext=BuddyViewSelectedText -> selection.text kept: its role-named colour wins
   [StatusEdit] text.background=StatusBackgroundCG -> bg.status kept: its role-named colour wins
   [StatusEdit] text.color=StatusCG -> text.status kept: its role-named colour wins
   [BuddyView] color=BuddyViewBG -> bg.primary kept: its role-named colour wins
@@ -333,12 +334,13 @@ Dropped
   layout tiles: 0
   sounds, strings, popups, other bitmaps and the in-game overlay (XIG) are not read.
 
-Contrast changes (minimal Oklab-lightness walk) (13 made)
+Contrast changes (minimal Oklab-lightness walk) (14 made)
   accent.text: #1e498c -> #4e7cc3 (1.4.3 accent.text on bg.dark: 2.15:1 -> 4.51:1, required 4.50:1)
   accent.text: #4e7cc3 -> #5584cb (1.4.3 accent.text on bg.tertiary: 4.05:1 -> 4.50:1, required 4.50:1)
   text.clan: #4678e1 -> #4d80e9 (1.4.3 text.clan on bg.tertiary: 4.09:1 -> 4.53:1, required 4.50:1)
+  accent.text: #5584cb -> #5787ce (1.4.3 .announcement-icon accent.text on accent.fill 25% over bg.dark: 4.37:1 -> passes, required 4.50:1)
+  danger.text: #ff5955 -> #ff5e5a (1.4.3 .removal-banner danger.text on status.busy 30% over bg.dark: 4.38:1 -> passes, required 4.50:1)
   bg.primary: #081020 -> #060d1d (D4 text.on-fill on status.online 60.0% over bg.dark: 4.44:1 -> passes, required 4.50:1)
-  accent.text: #5584cb -> #5585cc (1.4.3 .announcement-icon accent.text on accent.fill 25% over bg.dark: 4.47:1 -> passes, required 4.50:1)
   bg.primary: #060d1d -> #060c1c (1.4.3 .channel-voice-join-btn text.on-fill on status.online tint.fill over bg.dark: 4.49:1 -> passes, required 4.50:1)
   titlebar.start: #b4b4b4 -> #686868 (1.4.3 titlebar.text on titlebar.start: 1.67:1 -> 4.50:1, required 4.50:1)
   titlebar.end: #b5b5b5 -> #686868 (1.4.3 titlebar.text on titlebar.end: 1.65:1 -> 4.50:1, required 4.50:1)

@@ -71,9 +71,10 @@ Colours (57 defined)
   UserNameCG RGBA(121,121,121,0) -> not mapped: no registry role self.name yet
   VentCG RGBA(0,0,0,0) -> dropped: not an Xfire colour name
   VoiceTalkingShift RGBA(0,0,0,0) -> dropped: not an Xfire colour name
-Colour roles by reference (13)
+Colour roles by reference (14)
   [BuddyView] text.color_selectedtext=BuddyViewSelectedText -> token accent.fill
   [BuddyView] text.color_selectedtext=BuddyViewSelectedText -> token accent.text
+  [BuddyView] text.color_selectedtext=BuddyViewSelectedText -> token selection.text
   [StatusEdit] text.background=StatusBackgroundCG -> bg.status kept: its role-named colour wins
   [StatusEdit] text.color=StatusCG -> token text.status
   [BuddyView] color=BuddyViewBG -> token bg.primary
@@ -211,15 +212,22 @@ Dropped
   layout tiles: 0
   sounds, strings, popups, other bitmaps and the in-game overlay (XIG) are not read.
 
-Contrast changes (minimal Oklab-lightness walk) (9 made)
+Contrast changes (minimal Oklab-lightness walk) (16 made)
   accent.text: #0264b4 -> #2d80d2 (1.4.3 accent.text on bg.dark: 3.08:1 -> 4.53:1, required 4.50:1)
   text.status: #6a6a6a -> #7d7d7d (1.4.3 text.status on bg.dark: 3.43:1 -> 4.51:1, required 4.50:1)
   link: #0264b4 -> #2d80d2 (1.4.3 link on bg.dark: 3.08:1 -> 4.53:1, required 4.50:1)
+  accent.text: #2d80d2 -> #3184d6 (1.4.3 .account-create-btn hovered accent.text on accent.fill 8% over bg.dark: 4.31:1 -> passes, required 4.50:1)
+  accent.text: #3184d6 -> #3588da (1.4.3 .action-bar-btn hovered accent.text on accent.fill 15% over bg.dark: 4.30:1 -> passes, required 4.50:1)
+  accent.text: #3588da -> #3c8fe1 (1.4.3 .announcement-icon accent.text on accent.fill 25% over bg.dark: 4.12:1 -> passes, required 4.50:1)
+  danger.text: #ff5955 -> #ff6761 (1.4.3 .removal-banner danger.text on status.busy 30% over bg.dark: 4.16:1 -> passes, required 4.50:1)
   bg.primary: #131313 -> #0d0d0d (D4 text.on-fill on status.online 60.0% over bg.dark: 4.33:1 -> passes, required 4.50:1)
-  accent.text: #2d80d2 -> #3184d6 (1.4.3 .action-bar-btn hovered accent.text on accent.fill 15% over bg.dark: 4.30:1 -> passes, required 4.50:1)
-  accent.text: #3184d6 -> #388bdd (1.4.3 .announcement-icon accent.text on accent.fill 25% over bg.dark: 4.13:1 -> passes, required 4.50:1)
+  text.dim: #5d86af -> #668fb9 (1.4.3 .buddy-group-header selected text.dim on accent.fill 30% over bg.dark: 3.99:1 -> passes, required 4.50:1)
+  text.dim: #668fb9 -> #6690ba (1.4.3 .channel-manage-type text.dim on overlay 8% over bg.panel: 4.47:1 -> passes, required 4.50:1)
   bg.primary: #0d0d0d -> #0d0d0c (1.4.3 .channel-voice-join-btn text.on-fill on status.online tint.fill over bg.dark: 4.49:1 -> passes, required 4.50:1)
-  danger.text: #ff5955 -> #ff5d58 (1.4.3 .removal-banner danger.text on status.busy 30% over bg.dark: 4.40:1 -> passes, required 4.50:1)
+  text.dim: #6690ba -> #6b95c0 (1.4.3 .event-card-meta text.dim on bg.secondary: 4.24:1 -> 6.68:1, required 4.50:1)
+  text.dim: #6b95c0 -> #719cc7 (1.4.3 .notification-body text.dim on bg.panel: 4.20:1 -> 6.44:1, required 4.50:1)
+  text.dim: #719cc7 -> #81add8 (1.4.3 .thread-list-item-meta text.dim on bg.dark: 3.82:1 -> 8.24:1, required 4.50:1)
+  selection.text: #0264b4 -> #99ebff (1.4.3 selection.text on accent.fill: 1.00:1 -> 4.50:1, required 4.50:1)
   menubar.text: #0264b4 -> #287cce (1.4.3 menubar.text on menubar.bg: 3.22:1 -> 4.50:1, required 4.50:1)
 
 Source corrections (our copy of the pack source differs from the author's)

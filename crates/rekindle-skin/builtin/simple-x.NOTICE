@@ -68,7 +68,8 @@ Colour groups (55 defined)
   StatusArrowCG RGBA(0,0,0,0) -> dropped: not an Xfire colour name
   FriendsFavoritesText RGBA(255,255,255,0) -> dropped: server browser
   AllServersText RGBA(255,255,255,0) -> dropped: server browser
-Colour roles by reference (7)
+Colour roles by reference (8)
+  [BuddyView] text.color_selectedtext=BuddyViewSelectedText -> selection.text kept: its role-named colour wins
   [StatusEdit] text.color=StatusCG -> text.status kept: its role-named colour wins
   [StatusEdit] text.background=StatusBackgroundCG -> bg.status kept: its role-named colour wins
   [BuddyView] colorgroup=BuddyViewBG -> bg.primary kept: its role-named colour wins

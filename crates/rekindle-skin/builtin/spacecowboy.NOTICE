@@ -63,9 +63,11 @@ Colours (49 defined)
   ButtonHoverCG RGBA(32,32,32,0) -> dropped: not an Xfire colour name
   ButtonDownCG RGBA(42,42,42,0) -> dropped: not an Xfire colour name
   ButtonCG RGBA(0,0,0,0) -> dropped: not an Xfire colour name
-Colour roles by reference (13)
+Colour roles by reference (15)
   [BuddyView] text.color_selectedtext=SelectedText -> accent.fill kept: D1-D3: this hue as a fill would read as danger
+  [BuddyView] text.color_selected=Selected -> token accent.fill
   [BuddyView] text.color_selectedtext=SelectedText -> token accent.text
+  [BuddyView] text.color_selectedtext=SelectedText -> token selection.text
   [BuddyView] colorgroup=ListviewCG -> token bg.primary
   [StatusEdit] text.background=StatusBG -> token bg.status
   [StatusEdit] text.color=StatusText -> token text.status
@@ -208,11 +210,16 @@ Dropped
   layout tiles: 0
   sounds, strings, popups, other bitmaps and the in-game overlay (XIG) are not read.
 
-Contrast changes (minimal Oklab-lightness walk) (7 made)
+Contrast changes (minimal Oklab-lightness walk) (12 made)
   accent.text: #b90000 -> #da3529 (1.4.3 accent.text on bg.dark: 3.06:1 -> 4.52:1, required 4.50:1)
   accent.text: #da3529 -> #e13c2f (1.4.3 accent.text on bg.tertiary: 4.18:1 -> 4.52:1, required 4.50:1)
   text.status: #767676 -> #7a7a7a (1.4.3 text.status on bg.tertiary: 4.27:1 -> 4.52:1, required 4.50:1)
   link: #eb0000 -> #f2150e (1.4.3 link on bg.tertiary: 4.19:1 -> 4.52:1, required 4.50:1)
-  accent.text: #e13c2f -> #e33f31 (1.4.3 .action-bar-btn hovered accent.text on accent.fill 15% over bg.dark: 4.39:1 -> passes, required 4.50:1)
-  accent.text: #e33f31 -> #ed4939 (1.4.3 .announcement-icon accent.text on accent.fill 25% over bg.dark: 4.03:1 -> passes, required 4.50:1)
-  titlebar.start: #0b3e60 -> #003456 (1.4.11 .skin-menu:focus-visible boundary focus-outline on titlebar.start: 2.61:1 -> 3.00:1, required 3.00:1)
+  text.dim: #555555 -> #757575 (1.4.3 text.dim on bg.dark: 2.81:1 -> 4.55:1, required 4.50:1)
+  text.dim: #757575 -> #7a7a7a (1.4.3 text.dim on bg.tertiary: 4.21:1 -> 4.52:1, required 4.50:1)
+  text.dim: #7a7a7a -> #7e7e7e (1.4.3 .channel-manage-type text.dim on overlay 8% over bg.panel: 4.27:1 -> passes, required 4.50:1)
+  text.dim: #7e7e7e -> #929292 (1.4.3 .event-card-meta text.dim on bg.secondary: 3.59:1 -> 6.74:1, required 4.50:1)
+  text.dim: #929292 -> #a6a6a6 (1.4.3 .thread-list-item-meta text.dim on bg.dark: 3.66:1 -> 8.62:1, required 4.50:1)
+  selection.text: #b90000 -> #e54133 (1.4.3 selection.text on accent.fill: 2.68:1 -> 4.50:1, required 4.50:1)
+  progress.fill: #141414 -> #5a5a5a (1.4.11 progress.fill on progress.bg: 1.13:1 -> 3.04:1, required 3.00:1)
+  selection.text: #e54133 -> #ee4b3b (1.4.11 .form-btn-primary icon selection.text on accent.fill 100% over bg.dark: 2.75:1 -> 3.00:1, required 3.00:1)
