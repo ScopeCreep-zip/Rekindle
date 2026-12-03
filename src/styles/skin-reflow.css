@@ -11,6 +11,7 @@
     position: absolute;
     inset: 0;
     isolation: isolate;
+    container: skin-reflow / inline-size;
     display: flex;
     flex-direction: column;
     overflow-x: hidden;
@@ -78,13 +79,18 @@
     scroll-margin: 0.25rem;
   }
 
-  .skin-reflow .community-layout {
-    flex-direction: column;
-    overflow: visible;
-  }
+  /* The community's sidebar, channel and members stand side by side while
+   * the window has room for them (170 + 200 px sidebars and a channel);
+   * below 600 px they stack, each full width, under one scroll. */
+  @container skin-reflow (inline-size < 600px) {
+    .skin-reflow .community-layout {
+      flex-direction: column;
+      overflow: visible;
+    }
 
-  .skin-reflow :is(.community-sidebar, .member-sidebar) {
-    inline-size: auto;
+    .skin-reflow :is(.community-sidebar, .member-sidebar) {
+      inline-size: auto;
+    }
   }
 
   .skin-reflow .community-main {

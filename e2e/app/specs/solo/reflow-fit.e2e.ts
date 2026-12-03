@@ -100,6 +100,48 @@ describe("compact skin layout", function () {
     await stopFleet(peers);
   });
 
+  // Linux skc37: the reflowed community window stacked its sidebar, channel
+  // and members in one column at 777 x 689. Wide enough for the three, a
+  // reflowed community keeps them side by side; it stacks only when narrow
+  // (the first test's 220 px).
+  it("keeps the community's three panes side by side in a wide reflowed window", async () => {
+    if (nativeWayland(browser)) {
+      console.log("[reflow-fit] native Wayland: the spec cannot size the window; checked on X11");
+      return;
+    }
+    const community = windows.find((w) => w.label === "community");
+    if (!community) throw new Error("no community window");
+    await browser.switchToWindow(community.handle);
+    await shown(browser, ".community-list .community-item-selected");
+    const limits = await treeLimits(browser);
+    if (!limits) throw new Error("the community window has no skin tree");
+    // Wide, but below the pack's minimum height: reflowed.
+    await sizeWindow(browser, { width: 777, height: Math.max(320, limits.min.height - 40) });
+    await skinLayoutShown(browser, "reflowed", "community at 777 px, below its minimum height");
+    const panes = (await browser.execute(() => {
+      const box = (sel: string) => {
+        const el = document.querySelector(`.skin-reflow ${sel}`);
+        if (!el?.checkVisibility()) return null;
+        const r = el.getBoundingClientRect();
+        return { left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top) };
+      };
+      return {
+        sidebar: box(".community-sidebar"),
+        main: box(".community-main"),
+        members: box(".member-sidebar"),
+      };
+    })) as Record<string, { left: number; right: number; top: number } | null>;
+    await shot("community-wide-reflowed");
+    const { sidebar, main, members } = panes;
+    expect(sidebar && main && members).toBeTruthy();
+    if (!sidebar || !main || !members) return;
+    // Side by side: one row, left to right.
+    expect(sidebar.right).toBeLessThanOrEqual(main.left + 1);
+    expect(main.right).toBeLessThanOrEqual(members.left + 1);
+    expect(Math.abs(sidebar.top - main.top)).toBeLessThanOrEqual(1);
+    expect(Math.abs(members.top - main.top)).toBeLessThanOrEqual(1);
+  });
+
   it("lays each window as its size asks, and a reflowed window's controls fit", async () => {
     let laid = 0;
     let reflowed = 0;
