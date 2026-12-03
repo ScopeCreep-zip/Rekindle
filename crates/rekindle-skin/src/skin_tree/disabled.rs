@@ -68,6 +68,7 @@ pub(crate) fn bind_room_name(nodes: &mut [SkinNode]) {
                 glyph: None,
                 style: None,
                 faces: None,
+                words_span: None,
             });
             if !node.triggers.contains(&refusal) {
                 node.triggers.push(refusal);

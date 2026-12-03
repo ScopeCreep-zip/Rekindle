@@ -47,6 +47,7 @@ import {
   rightMenu,
   roleAttr,
   runsOf,
+  selectedTab,
 } from "./nodeQueries";
 import { InBar, PackContextMenu, PackMenu, PackMenuBar } from "./PackMenus";
 import ReflowLayout from "./ReflowLayout";
@@ -196,6 +197,9 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
     },
     get "data-skin-on"() {
       return listens() || (n().disabledReason !== undefined || inputRole() ? "input" : undefined);
+    },
+    get "data-selected"() {
+      return selectedTab(n(), tree.state.view) ? "" : undefined;
     },
     get "data-state"() {
       return n().disabledReason === undefined ? fx()?.state : "disabled";

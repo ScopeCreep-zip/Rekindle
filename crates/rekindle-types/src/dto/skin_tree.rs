@@ -170,11 +170,18 @@ pub struct NodeLabel {
     /// XGlow's `Downloads`); `None`: the shell's label style.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub style: Option<LabelStyle>,
-    /// A glyph label's cover and glyph colours in each state, measured
-    /// from the copied art's state frames (item 12c); `None` for a worded
-    /// label or a glyph with no copied art under it.
+    /// The cover's and the glyph's or words' colours in each state,
+    /// measured from the copied art's state frames (item 12c); `None` for
+    /// a label with no cover.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub faces: Option<GlyphFaces>,
+    /// `[x, width]`: the run across the node's box the words are laid in,
+    /// clear of an icon the copied art draws at its start (StealthX's rail
+    /// bullet, in the 27 px its text tile indents): the words sit beside
+    /// the icon, never over it (BL22), the box's full height. `None`: the
+    /// whole box (or `cover`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub words_span: Option<[u16; 2]>,
 }
 
 /// The part of a text field's box its pack's interactive siblings cover

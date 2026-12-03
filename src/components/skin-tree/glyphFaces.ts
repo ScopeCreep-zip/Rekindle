@@ -1,7 +1,7 @@
 import type { JSX } from "solid-js";
 import type { GlyphFaces } from "../../ipc/commands/dto_skin_tree";
 
-const STATES = ["normal", "hover", "down", "disabled"] as const;
+const STATES = ["normal", "hover", "down", "disabled", "selected"] as const;
 
 /** One state's ground rows as a hard-stopped vertical gradient: row `i` of `n` fills
  *  `i/n` to `(i+1)/n` of the cover, so a plate graded top to bottom stays graded. */
@@ -14,8 +14,9 @@ function rows(ground: readonly string[]): string {
 
 /**
  * The custom properties of a glyph label's faces (item 12c, `glyph_face.rs`): each state's
- * cover ground, glyph ink and shade, which `skin-tree.css` switches with the node's state
- * (`:hover`, `:active`, `[data-state="disabled"]`), as the pack's own state art switches.
+ * cover ground and glyph or word ink and shade, which `skin-tree.css` switches with the
+ * node's state (`:hover`, `:active`, `[data-state="disabled"]`, `[data-selected]`), as the
+ * pack's own state art switches.
  */
 export function faceVars(faces: GlyphFaces): JSX.CSSProperties {
   const out: JSX.CSSProperties = {};

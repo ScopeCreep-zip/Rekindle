@@ -19,6 +19,18 @@ fn main_of(id: &str) -> WindowLayout {
     m.windows.remove(&SkinWindow::Main).unwrap()
 }
 
+/// Every Communities clone under `nodes` whose label has a cover (a glyph's
+/// or a copied word's), with its siblings.
+fn covered<'a>(nodes: &'a [SkinNode], out: &mut Vec<(&'a SkinNode, &'a [SkinNode])>) {
+    for n in nodes {
+        let clone = matches!(n.role, NodeRole::Tab(C) | NodeRole::Knob(C));
+        if clone && n.label.as_ref().is_some_and(|l| l.cover.is_some()) {
+            out.push((n, nodes));
+        }
+        covered(&n.children, out);
+    }
+}
+
 /// Every Communities glyph node under `nodes`, with its siblings.
 fn glyphs<'a>(nodes: &'a [SkinNode], out: &mut Vec<(&'a SkinNode, &'a [SkinNode])>) {
     for n in nodes {
@@ -44,6 +56,7 @@ fn face(faces: &rekindle_types::dto::skin_tree::GlyphFaces, s: RegionState) -> &
         RegionState::Hover => &faces.hover,
         RegionState::Down => &faces.down,
         RegionState::Disabled => &faces.disabled,
+        RegionState::Selected => &faces.selected,
         _ => &faces.normal,
     }
 }
@@ -62,6 +75,19 @@ fn every_clone(
             let mut found = Vec::new();
             glyphs(root, &mut found);
             out.extend(found.into_iter().map(|(n, s)| (*id, n.clone(), s.to_vec())));
+        }
+    }
+    out
+}
+
+/// The covered clones of every built-in: `(pack, node)`.
+fn every_covered(layouts: &[(&'static str, WindowLayout)]) -> Vec<(&'static str, SkinNode)> {
+    let mut out = Vec::new();
+    for (id, layout) in layouts {
+        for root in roots(layout) {
+            let mut found = Vec::new();
+            covered(root, &mut found);
+            out.extend(found.into_iter().map(|(n, _)| (*id, n.clone())));
         }
     }
     out
@@ -127,7 +153,7 @@ fn every_glyph_clone_serves_a_face_for_every_state() {
 #[test]
 fn glyph_faces_are_the_donor_state_pixels() {
     let all = layouts();
-    for (id, n, _) in every_clone(&all) {
+    for (id, n) in every_covered(&all) {
         let package = pack(id);
         let label = n.label.as_ref().unwrap();
         let [cx, cy, cw, ch] = label.cover.unwrap().map(usize::from);
@@ -171,6 +197,11 @@ fn glyph_faces_are_the_donor_state_pixels() {
     }
 }
 
+/// `n` as a float (a count or a pixel index: far below 2^32).
+fn real(n: usize) -> f64 {
+    f64::from(u32::try_from(n).unwrap())
+}
+
 /// The glyph's drawing (`communities-glyph.json`, the one the shell draws),
 /// rasterised at `size` px: inside any of its polygons (even-odd each).
 pub(super) fn glyph_mask(size: usize) -> Vec<bool> {
@@ -182,82 +213,80 @@ pub(super) fn glyph_mask(size: usize) -> Vec<bool> {
     let polys: Vec<Vec<(f64, f64)>> = ["ink", "shade"]
         .iter()
         .flat_map(|k| json[*k].as_array().unwrap().iter())
-        .map(|p| {
-            p.as_array()
+        .map(|poly| {
+            poly.as_array()
                 .unwrap()
                 .iter()
-                .map(|q| (q[0].as_f64().unwrap(), q[1].as_f64().unwrap()))
+                .map(|pt| (pt[0].as_f64().unwrap(), pt[1].as_f64().unwrap()))
                 .collect()
         })
         .collect();
-    let inside = |poly: &[(f64, f64)], x: f64, y: f64| {
+    let inside = |poly: &[(f64, f64)], px: f64, py: f64| {
         let mut odd = false;
         for i in 0..poly.len() {
-            let (a, b) = (poly[i], poly[(i + 1) % poly.len()]);
-            if (a.1 > y) != (b.1 > y) && x < a.0 + (y - a.1) * (b.0 - a.0) / (b.1 - a.1) {
+            let (from, to) = (poly[i], poly[(i + 1) % poly.len()]);
+            if (from.1 > py) != (to.1 > py)
+                && px < from.0 + (py - from.1) * (to.0 - from.0) / (to.1 - from.1)
+            {
                 odd = !odd;
             }
         }
         odd
     };
-    let scale = view / size as f64;
+    let scale = view / real(size);
     (0..size * size)
         .map(|i| {
-            let (x, y) = (
-                ((i % size) as f64 + 0.5) * scale,
-                ((i / size) as f64 + 0.5) * scale,
-            );
-            polys.iter().any(|p| inside(p, x, y))
+            let px = (real(i % size) + 0.5) * scale;
+            let py = (real(i / size) + 0.5) * scale;
+            polys.iter().any(|poly| inside(poly, px, py))
         })
         .collect()
 }
 
-/// The shape of `mask` (`w` wide), cropped to its box and scaled with its
-/// aspect kept into an `S x S` box, centred.
-pub(super) fn normalised(mask: &[bool], w: usize) -> Vec<bool> {
-    const S: usize = 32;
+/// The shape of `mask` (`width` wide), cropped to its box and scaled with
+/// its aspect kept into a `SIDE x SIDE` box, centred: the target pixel
+/// centre `(2t + 1) / 2` maps to source `((2t + 1) m + box SIDE - SIDE m) /
+/// 2 SIDE`, `m` the box's longer side, in whole numbers.
+pub(super) fn normalised(mask: &[bool], width: usize) -> Vec<bool> {
+    const SIDE: i64 = 32;
     let on: Vec<(usize, usize)> = (0..mask.len())
         .filter(|&i| mask[i])
-        .map(|i| (i % w, i / w))
+        .map(|i| (i % width, i / width))
         .collect();
+    let cells = usize::try_from(SIDE * SIDE).unwrap();
     if on.is_empty() {
-        return vec![false; S * S];
+        return vec![false; cells];
     }
-    let (l, r) = (
-        on.iter().map(|p| p.0).min().unwrap(),
-        on.iter().map(|p| p.0).max().unwrap(),
-    );
-    let (t, b) = (
-        on.iter().map(|p| p.1).min().unwrap(),
-        on.iter().map(|p| p.1).max().unwrap(),
-    );
-    let (bw, bh) = (r - l + 1, b - t + 1);
-    let scale = S as f64 / bw.max(bh) as f64;
-    let (ox, oy) = (
-        (S as f64 - bw as f64 * scale) / 2.0,
-        (S as f64 - bh as f64 * scale) / 2.0,
-    );
-    (0..S * S)
-        .map(|i| {
-            let sx = ((i % S) as f64 + 0.5 - ox) / scale;
-            let sy = ((i / S) as f64 + 0.5 - oy) / scale;
-            sx >= 0.0
-                && sy >= 0.0
-                && (sx as usize) < bw
-                && (sy as usize) < bh
-                && mask[(t + sy as usize) * w + l + sx as usize]
+    let left = on.iter().map(|p| p.0).min().unwrap();
+    let right = on.iter().map(|p| p.0).max().unwrap();
+    let top = on.iter().map(|p| p.1).min().unwrap();
+    let bottom = on.iter().map(|p| p.1).max().unwrap();
+    let wide = i64::try_from(right - left + 1).unwrap();
+    let tall = i64::try_from(bottom - top + 1).unwrap();
+    let long = wide.max(tall);
+    let source = |target: i64, side: i64| {
+        let n = (2 * target + 1) * long + side * SIDE - SIDE * long;
+        (n >= 0)
+            .then_some(n / (2 * SIDE))
+            .filter(|&v| v < side)
+            .and_then(|v| usize::try_from(v).ok())
+    };
+    (0..SIDE * SIDE)
+        .map(|i| match (source(i % SIDE, wide), source(i / SIDE, tall)) {
+            (Some(sx), Some(sy)) => mask[(top + sy) * width + left + sx],
+            _ => false,
         })
         .collect()
 }
 
 /// Intersection over union of two same-size masks.
-pub(super) fn iou(a: &[bool], b: &[bool]) -> f64 {
-    let both = a.iter().zip(b).filter(|(x, y)| **x && **y).count();
-    let either = a.iter().zip(b).filter(|(x, y)| **x || **y).count();
+pub(super) fn iou(one: &[bool], other: &[bool]) -> f64 {
+    let both = one.iter().zip(other).filter(|(p, q)| **p && **q).count();
+    let either = one.iter().zip(other).filter(|(p, q)| **p || **q).count();
     if either == 0 {
         0.0
     } else {
-        both as f64 / either as f64
+        real(both) / real(either)
     }
 }
 
@@ -269,15 +298,19 @@ pub(super) fn iou(a: &[bool], b: &[bool]) -> f64 {
 /// 0.56; the banner's largest overlap is 0.45, Symbiosis's Servers tower.
 pub(super) const SAME_SYMBOL: f64 = 0.5;
 
-/// The icon each strip neighbour of a clone draws, as a mask, `w` wide:
-/// an icon tab's icon (the plate rule, cropped to its icon box), a knob
-/// stop's own pointer.
-fn strip_icons(n: &SkinNode, siblings: &[SkinNode], id: &str) -> Vec<(String, Vec<bool>, usize)> {
+/// The icon each strip neighbour of a clone draws, as a mask with its
+/// width: an icon tab's icon (the plate rule, cropped to its icon box), a
+/// knob stop's own pointer.
+fn strip_icons(
+    clone: &SkinNode,
+    siblings: &[SkinNode],
+    id: &str,
+) -> Vec<(String, Vec<bool>, usize)> {
     let package = pack(id);
-    let knob = matches!(n.role, NodeRole::Knob(_));
+    let knob = matches!(clone.role, NodeRole::Knob(_));
     let stops: Vec<RgbaImage> = siblings
         .iter()
-        .filter(|s| matches!(s.role, NodeRole::Knob(_)) && s.id != n.id)
+        .filter(|s| matches!(s.role, NodeRole::Knob(_)) && s.id != clone.id)
         .filter_map(|s| {
             state_frame(s, &package, RegionState::Normal)
                 .unwrap()
@@ -285,62 +318,71 @@ fn strip_icons(n: &SkinNode, siblings: &[SkinNode], id: &str) -> Vec<(String, Ve
         })
         .collect();
     let mut out = Vec::new();
-    for s in siblings.iter().filter(|s| s.id != n.id) {
-        let neighbour = matches!(s.role, NodeRole::Tab(_) | NodeRole::Knob(_));
-        let Some((frame, _, _)) = state_frame(s, &package, RegionState::Normal).unwrap() else {
-            continue;
-        };
-        if !neighbour {
+    for sib in siblings.iter().filter(|s| s.id != clone.id) {
+        if !matches!(sib.role, NodeRole::Tab(_) | NodeRole::Knob(_)) {
             continue;
         }
-        let w = frame.width() as usize;
-        let m = if knob {
+        let Some((frame, _, _)) = state_frame(sib, &package, RegionState::Normal).unwrap() else {
+            continue;
+        };
+        let width = usize::try_from(frame.width()).unwrap();
+        let shape = if knob {
             let others: Vec<RgbaImage> = stops
                 .iter()
                 .filter(|o| o.as_raw() != frame.as_raw())
                 .cloned()
                 .collect();
-            let m = mask(&frame, &Icon::Stops(siblings), &others);
-            let Some([l, t, bw, bh]) = largest_run(&m, w) else {
+            let marked = mask(&frame, &Icon::Stops(siblings), &others);
+            let Some(run) = largest_run(&marked, width) else {
                 continue;
             };
-            strokes(&frame, &m, w, [l, t, bw, bh])
+            strokes(&frame, &marked, width, run)
         } else {
-            let Some(b) = icon_box(&frame) else {
+            let Some(found) = icon_box(&frame) else {
                 continue;
             };
-            let m = mask(&frame, &Icon::Plate, &[]);
-            strokes(&frame, &m, w, b.map(usize::from))
+            let marked = mask(&frame, &Icon::Plate, &[]);
+            strokes(&frame, &marked, width, found.map(usize::from))
         };
-        out.push((s.id.clone(), m, w));
+        out.push((sib.id.clone(), shape, width));
     }
     out
 }
 
-/// The strokes of the icon `m` marks inside `[l, t, bw, bh]` of `frame`
-/// (`w` wide): its pixels split in two by luma at Otsu's threshold (the
-/// split of least within-class variance), the class whose mean is the
-/// farther from the box's other pixels (the plate or cap under the icon)
-/// kept. Symbiosis's icons are light figures on a dark backing square; the
-/// figures are the symbol, the square is not.
-fn strokes(frame: &RgbaImage, m: &[bool], w: usize, [l, t, bw, bh]: [usize; 4]) -> Vec<bool> {
+/// The strokes of the icon `marked` marks inside `bounds` (`[left, top,
+/// width, height]`) of `frame` (`width` wide): its pixels split in two by
+/// luma at Otsu's threshold (the split of least within-class variance),
+/// the class whose mean is the farther from the box's other pixels (the
+/// plate or cap under the icon) kept. Symbiosis's icons are light figures
+/// on a dark backing square; the figures are the symbol, the square is not.
+fn strokes(frame: &RgbaImage, marked: &[bool], width: usize, bounds: [usize; 4]) -> Vec<bool> {
+    let [left, top, across, down] = bounds;
     let luma = |i: usize| {
-        let p = frame
-            .get_pixel(u32::try_from(i % w).unwrap(), u32::try_from(i / w).unwrap())
+        let px = frame
+            .get_pixel(
+                u32::try_from(i % width).unwrap(),
+                u32::try_from(i / width).unwrap(),
+            )
             .0;
-        (2126 * u32::from(p[0]) + 7152 * u32::from(p[1]) + 722 * u32::from(p[2])) / 10000
+        (2126 * u32::from(px[0]) + 7152 * u32::from(px[1]) + 722 * u32::from(px[2])) / 10000
     };
-    let inside = |i: usize| (l..l + bw).contains(&(i % w)) && (t..t + bh).contains(&(i / w));
-    let icon: Vec<usize> = (0..m.len()).filter(|&i| m[i] && inside(i)).collect();
-    let rest: Vec<u32> = (0..m.len())
-        .filter(|&i| !m[i] && inside(i))
+    let inside = |i: usize| {
+        (left..left + across).contains(&(i % width)) && (top..top + down).contains(&(i / width))
+    };
+    let icon: Vec<usize> = (0..marked.len())
+        .filter(|&i| marked[i] && inside(i))
+        .collect();
+    let rest: Vec<u32> = (0..marked.len())
+        .filter(|&i| !marked[i] && inside(i))
         .map(luma)
         .collect();
     let values: Vec<u32> = icon.iter().map(|&i| luma(i)).collect();
-    let mean = |v: &[u32]| v.iter().map(|&x| f64::from(x)).sum::<f64>() / v.len().max(1) as f64;
+    let mean = |v: &[u32]| v.iter().map(|&x| f64::from(x)).sum::<f64>() / real(v.len().max(1));
     let spread = |v: &[u32]| {
-        let m = mean(v);
-        v.iter().map(|&x| (f64::from(x) - m).powi(2)).sum::<f64>()
+        let centre = mean(v);
+        v.iter()
+            .map(|&x| (f64::from(x) - centre).powi(2))
+            .sum::<f64>()
     };
     let (_, cut) = (1..=255u32)
         .map(|c| {
@@ -351,7 +393,7 @@ fn strokes(frame: &RgbaImage, m: &[bool], w: usize, [l, t, bw, bh]: [usize; 4]) 
     let (lo, hi): (Vec<u32>, Vec<u32>) = values.iter().partition(|&&v| v < cut);
     let ground = mean(&rest);
     let keep_hi = (mean(&hi) - ground).abs() >= (mean(&lo) - ground).abs() || lo.is_empty();
-    let mut out = vec![false; m.len()];
+    let mut out = vec![false; marked.len()];
     for (&i, &v) in icon.iter().zip(&values) {
         out[i] = (v >= cut) == keep_hi;
     }
@@ -368,11 +410,11 @@ fn the_glyph_differs_from_every_strip_icon() {
     let glyph = normalised(&glyph_mask(96), 96);
     let mut compared = 0;
     for (id, n, siblings) in every_clone(&all) {
-        for (other, m, w) in strip_icons(&n, &siblings, id) {
-            let o = iou(&glyph, &normalised(&m, w));
+        for (other, shape, width) in strip_icons(&n, &siblings, id) {
+            let overlap = iou(&glyph, &normalised(&shape, width));
             assert!(
-                o < SAME_SYMBOL,
-                "{id}: the glyph overlaps {other}'s icon by {o:.2}"
+                overlap < SAME_SYMBOL,
+                "{id}: the glyph overlaps {other}'s icon by {overlap:.2}"
             );
             compared += 1;
         }
@@ -459,4 +501,38 @@ fn collect<'a>(nodes: &'a [SkinNode], out: &mut Vec<&'a SkinNode>) {
         out.push(n);
         collect(&n.children, out);
     }
+}
+
+/// T12: every Communities clone's cover, a glyph's or a copied word's,
+/// takes the copied art's faces, so neither the cover nor the words are the
+/// theme's paint (before item 12c a worded cover was `bg.secondary` under
+/// `accent.text` or the normal-only measured word colour in every state).
+/// xSLIMFIRE's word turns `#FF0000` down, as its Files art does.
+#[test]
+fn every_covered_clone_wears_its_donors_faces() {
+    let all = layouts();
+    let covered = every_covered(&all);
+    let ids: Vec<&str> = covered.iter().map(|(p, _)| *p).collect();
+    assert_eq!(
+        ids,
+        [
+            "symbiosis",
+            "combat",
+            "total-chaos",
+            "xslimfire",
+            "alloy",
+            "xglow"
+        ],
+        "the covered clones"
+    );
+    for (id, n) in &covered {
+        let faces = n.label.as_ref().and_then(|l| l.faces.as_ref());
+        assert!(faces.is_some(), "{id} {}: a cover with no faces", n.id);
+    }
+    let xslimfire = &covered.iter().find(|(p, _)| *p == "xslimfire").unwrap().1;
+    let faces = xslimfire.label.as_ref().unwrap().faces.as_ref().unwrap();
+    assert_eq!(
+        (faces.normal.ink.as_str(), faces.down.ink.as_str()),
+        ("#0264B4", "#FF0000")
+    );
 }

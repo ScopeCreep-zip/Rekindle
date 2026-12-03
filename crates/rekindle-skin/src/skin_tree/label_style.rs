@@ -54,7 +54,8 @@ use rekindle_types::dto::skin_tree_role::ViewKey;
 
 use crate::package::Package;
 
-use super::cover::{each_root, picture_frame, seen, ICON_TOLERANCE};
+use super::cover::{picture_frame, seen, ICON_TOLERANCE};
+use super::glyph_face::{each_root_cached, faces, FrameCache, Icon};
 
 /// Tahoma's cap height and em, font units (OS/2 table).
 const CAP_UNITS: u32 = 1489;
@@ -317,21 +318,33 @@ fn measure(
     Ok(Some((at, style(label, width, height, ink, at))))
 }
 
-fn walk(nodes: &mut [SkinNode], package: &Package<'_>) -> Result<(), SkinError> {
+fn walk(nodes: &mut [SkinNode], frames: &mut FrameCache<'_, '_>) -> Result<(), SkinError> {
     for n in nodes {
         let worded = n.role == NodeRole::Tab(ViewKey::Communities)
             && n.label
                 .as_ref()
                 .is_some_and(|l| l.cover.is_some() && l.glyph.is_none());
         if worded {
-            if let Some((cover, style)) = measure(n, package)? {
-                if let Some(l) = n.label.as_mut() {
-                    l.cover = Some(cover);
+            let measured = measure(n, frames.package())?;
+            let given = n.label.as_ref().and_then(|l| l.cover);
+            // Item 12c/T12: the cover, measured or the one place gave (a
+            // word band no ink rule reads: Alloy's, Total Chaos's), takes
+            // the copied word's ground and the words its ink, in each state
+            // the tab draws, never the theme's ground.
+            let cover = measured.as_ref().map(|m| m.0).or(given);
+            let faces = match cover {
+                Some(c) => faces(n, c, &Icon::Word, frames)?,
+                None => None,
+            };
+            if let Some(l) = n.label.as_mut() {
+                if let Some((c, style)) = measured {
+                    l.cover = Some(c);
                     l.style = Some(style);
                 }
+                l.faces = faces;
             }
         }
-        walk(&mut n.children, package)?;
+        walk(&mut n.children, frames)?;
     }
     Ok(())
 }
@@ -342,5 +355,5 @@ fn walk(nodes: &mut [SkinNode], package: &Package<'_>) -> Result<(), SkinError> 
 /// # Errors
 /// The clone's picture missing from the package or not decoding.
 pub fn worded(layout: &mut WindowLayout, package: &Package<'_>) -> Result<(), SkinError> {
-    each_root(layout, |root| walk(root, package))
+    each_root_cached(layout, package, walk)
 }

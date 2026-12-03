@@ -217,34 +217,6 @@
   :is([data-skin-role="logo"], [data-skin-role="decor"]) > .skin-node-glyph[data-cover]:has(> .skin-node-glyph-brand) {
     background-color: transparent;
   }
-  /* A Communities glyph's faces (item 12c, `glyph_face.rs`): the cover takes
-   * the copied art's ground row by row and the glyph its ink and shade, each
-   * measured by the Host from the art drawn in that state, so the cover and
-   * glyph change with the node as the pack's state art does (Symbiosis's plate
-   * grey, orange on hover, amber down). The served faces are custom properties
-   * on the label (NodeLabelView `faceVars`). */
-  .skin-node-label.skin-node-glyph[data-faces] {
-    --face-ground: var(--face-ground-normal);
-    --face-ink: var(--face-ink-normal);
-    --face-shade: var(--face-shade-normal);
-
-    background: var(--face-ground);
-  }
-  .skin-tree [data-skin-node]:hover > .skin-node-label.skin-node-glyph[data-faces] {
-    --face-ground: var(--face-ground-hover);
-    --face-ink: var(--face-ink-hover);
-    --face-shade: var(--face-shade-hover);
-  }
-  .skin-tree [data-skin-node]:active > .skin-node-label.skin-node-glyph[data-faces] {
-    --face-ground: var(--face-ground-down);
-    --face-ink: var(--face-ink-down);
-    --face-shade: var(--face-shade-down);
-  }
-  .skin-tree [data-skin-node][data-state="disabled"] > .skin-node-label.skin-node-glyph[data-faces] {
-    --face-ground: var(--face-ground-disabled);
-    --face-ink: var(--face-ink-disabled);
-    --face-shade: var(--face-shade-disabled);
-  }
   .skin-node-glyph-svg .rk-glyph-ink {
     fill: var(--face-ink);
   }
@@ -268,6 +240,51 @@
   }
   .skin-node-label[data-tight] {
     font-size: min(var(--label-fit, 10px), calc(var(--label-h, 12px) - 2px));
+  }
+  /* A Communities clone's faces (item 12c, T12, T13; `glyph_face.rs`): its
+   * cover takes the copied art's ground row by row and its glyph or words the
+   * copied icon's or word's ink and shade, each measured by the Host from the
+   * art drawn in that state, so cover, glyph and words change with the node as
+   * the pack's state art does (Symbiosis's plate grey, orange on hover, amber
+   * down; xSLIMFIRE's word blue, red down), and only the shown view's tab
+   * wears its chosen face. The served faces are custom properties on the
+   * label (NodeLabelView `faceVars`); no theme paint. */
+  .skin-node-label[data-faces] {
+    --face-ground: var(--face-ground-normal);
+    --face-ink: var(--face-ink-normal);
+    --face-shade: var(--face-shade-normal);
+
+    color: var(--face-ink);
+  }
+  .skin-node-label[data-faces][data-cover] {
+    background: var(--face-ground);
+  }
+  .skin-tree [data-skin-node]:hover > .skin-node-label[data-faces] {
+    --face-ground: var(--face-ground-hover);
+    --face-ink: var(--face-ink-hover);
+    --face-shade: var(--face-shade-hover);
+  }
+  .skin-tree [data-skin-node]:active > .skin-node-label[data-faces] {
+    --face-ground: var(--face-ground-down);
+    --face-ink: var(--face-ink-down);
+    --face-shade: var(--face-shade-down);
+  }
+  .skin-tree [data-skin-node][data-selected]:not([data-state="disabled"]) > .skin-node-label[data-faces] {
+    --face-ground: var(--face-ground-selected);
+    --face-ink: var(--face-ink-selected);
+    --face-shade: var(--face-shade-selected);
+  }
+  .skin-tree [data-skin-node][data-state="disabled"] > .skin-node-label[data-faces] {
+    --face-ground: var(--face-ground-disabled);
+    --face-ink: var(--face-ink-disabled);
+    --face-shade: var(--face-shade-disabled);
+  }
+  /* Words laid beside an icon the copied art draws at its start (BL22,
+   * `words_span.rs`): the icon keeps its place, the words take the rest. */
+  .skin-node-label[data-span] {
+    right: auto;
+    left: var(--label-x);
+    width: var(--label-w);
   }
 
   /* A built-in glyph the Host placed (plan SK3) fills the served label's box:

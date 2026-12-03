@@ -31,7 +31,7 @@ pub enum LabelAlign {
     Centre,
 }
 
-/// The colours of a glyph label in each state its node draws (item 12c,
+/// The colours of a Host label's cover and its glyph or words in each state its node draws (item 12c,
 /// [`super::skin_tree::NodeLabel::faces`]): measured by the Host from the
 /// copied art's own state frames, so the cover and the glyph change with
 /// the node as the art they replace did (Symbiosis's Videos plate goes
@@ -43,6 +43,9 @@ pub struct GlyphFaces {
     pub hover: GlyphFace,
     pub down: GlyphFace,
     pub disabled: GlyphFace,
+    /// While the node's view is the shown one (a sticky tab's chosen look:
+    /// its Selected art, else its Down art).
+    pub selected: GlyphFace,
 }
 
 /// One state's cover and glyph colours ([`GlyphFaces`]), each `#RRGGBB`

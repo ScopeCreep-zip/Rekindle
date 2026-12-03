@@ -310,6 +310,7 @@ fn walk(nodes: &mut [SkinNode], parent: [i32; 4], inside: bool, marks: &Marks<'_
                         glyph: Some(glyph(w, h)),
                         style: None,
                         faces: None,
+                        words_span: None,
                     }),
                     _ => n.label.take(),
                 }
