@@ -185,9 +185,10 @@ Mechanical once Phase 0 lands.
    background transaction losing to a foreground record open is
    transient — left alone it will suppress retries that would have
    succeeded. Make this an explicit decision with a test.
-6. **No action:** capnp 0.25→0.26 (transitive); MSRV 1.89 (toolchain
-   pinned 1.92.0); `footgun` → `footgun-nodeid-target` (never
-   enabled — but fix the stale comments at
+6. **No action:** capnp 0.25→0.26 (transitive), MSRV 1.89 (toolchain
+   pinned 1.92.0 at the time of this plan, with the active pin in
+   `rust-toolchain.toml`), and `footgun` → `footgun-nodeid-target`
+   (never enabled, but fix the stale comments at
    `broadcast/node.rs:827` and `frame_sender.rs:41`).
 
 **Status — phases 0 and 1 are done and verified in this branch.**

@@ -23,6 +23,17 @@
           overlays = [ konductor.inputs.rust-overlay.overlays.default ];
         };
 
+        rustToolchain = (pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml).override (old: {
+          extensions = old.extensions ++ [ "rust-analyzer" ];
+        });
+        # Konductor includes its own Rust toolchain in the frontend shell.
+        # Use the workspace toolchain for cargo, rustc, and editor tooling.
+        konductorFrontend = konductor.devShells.${system}.frontend.overrideAttrs (old: {
+          nativeBuildInputs =
+            pkgs.lib.remove konductor.packages.${system}.rust-toolchain
+              old.nativeBuildInputs;
+        });
+
         rekindlePackages =
           with pkgs;
           [
@@ -30,7 +41,16 @@
             cmake
             libsodium.dev
           ]
-          ++ pkgs.lib.optionals pkgs.stdenv.isLinux [
+          ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [
+            # Tauri uses GTK 3.24, libsoup 3 and WebKitGTK 4.1 >= 2.40.
+            # webkitgtk_4_1.dev also provides javascriptcoregtk-4.1.pc.
+            pkg-config
+            gtk3.dev
+            libsoup_3.dev
+            webkitgtk_4_1.dev
+            libayatana-appindicator
+            librsvg
+            xdotool
             alsa-lib.dev
             # cpal's native PipeWire host (crates/rekindle-voice): pipewire-sys
             # finds libpipewire-0.3 through pkg-config and generates its
@@ -48,10 +68,15 @@
           ];
 
         # Runtime library path for Nix-provided shared libs on Linux.
-        rekindleLibPath = pkgs.lib.optionalString pkgs.stdenv.isLinux (
+        rekindleLibPath = pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux (
           pkgs.lib.makeLibraryPath (
             with pkgs;
             [
+              gtk3
+              libsoup_3
+              webkitgtk_4_1
+              libayatana-appindicator
+              xdotool
               libsodium
               libopus
               alsa-lib
@@ -66,7 +91,7 @@
 
         # GStreamer plugin search path for the dev shell — the system
         # plugin dirs are invisible from Nix-provided libgstreamer.
-        rekindleGstPluginPath = pkgs.lib.optionalString pkgs.stdenv.isLinux (
+        rekindleGstPluginPath = pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux (
           pkgs.lib.makeSearchPath "lib/gstreamer-1.0" (
             with pkgs;
             [
@@ -82,8 +107,8 @@
         devShells.frontend = self.devShells.${system}.default;
         devShells.default = pkgs.mkShell {
           name = "rekindle";
-          packages = [ (pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml) ] ++ rekindlePackages;
-          inputsFrom = [ konductor.devShells.${system}.frontend ];
+          packages = [ rustToolchain ] ++ rekindlePackages;
+          inputsFrom = [ konductorFrontend ];
 
           # Use env instead of shellHook — direnv's use flake does NOT
           # execute shellHook, only captures env attrs.
@@ -91,7 +116,7 @@
             KONDUCTOR_SHELL = "rekindle";
             SODIUM_USE_PKG_CONFIG = "1";
           }
-          // pkgs.lib.optionalAttrs pkgs.stdenv.isLinux {
+          // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
             LIBCLANG_PATH = "${pkgs.llvmPackages.libclang.lib}/lib";
           }
           // {

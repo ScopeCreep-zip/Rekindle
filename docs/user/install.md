@@ -7,7 +7,7 @@ systems with the standard distribution format for each:
 | ---- | -------- | ------- |
 | Windows | NSIS installer (`.exe`) | Windows 10 1903+ / Windows 11; uses the system WebView2 runtime |
 | macOS | DMG (`.dmg`) | macOS 14 Sonoma or later, both Intel and Apple Silicon; uses the system WebKit |
-| Linux | AppImage and `.deb` | x86_64; GTK 3 + WebKitGTK 4.1 (2.40 or later) required |
+| Linux | AppImage and `.deb` | x86_64; GTK 3.24 or later, WebKitGTK 4.1 (2.40 or later), matching JavaScriptCoreGTK 4.1, and libsoup 3 |
 
 The macOS floor tracks the oldest macOS release Apple still patches.
 On macOS the app renders in the system WebKit, which only receives
@@ -77,7 +77,7 @@ from source:
 
 | Component | Minimum | Notes |
 | ----------- | --------- | ------- |
-| Rust | 1.94 | Use [`rustup`](https://rustup.rs/) |
+| Rust | 1.94.1 | Selected by [`rustup`](https://rustup.rs/) in the checkout |
 | Node.js | 22 | Use [`nvm`](https://github.com/nvm-sh/nvm) or [`fnm`](https://github.com/Schniz/fnm) |
 | pnpm | 9+ | `npm install -g pnpm` |
 | OS deps | varies | See per-OS section below |
@@ -100,8 +100,8 @@ dependency version is pinned.
 
 ```sh
 sudo apt install \
-    libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
-    librsvg2-dev libssl-dev libsoup-3.0-dev pkg-config \
+    libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libgtk-3-dev \
+    libayatana-appindicator3-dev librsvg2-dev libssl-dev libsoup-3.0-dev libxdo-dev pkg-config \
     build-essential curl
 
 # Install Rust + Node toolchains via rustup / nvm.

@@ -5,7 +5,7 @@
 ### Konductor (Recommended on Linux)
 
 [Konductor](https://github.com/braincraftio/konductor) is a Nix flake providing
-a reproducible development environment. Its `frontend` devshell includes all
+a reproducible development environment. Rekindle's `frontend` devshell includes
 dependencies for Tauri 2 development.
 
 **Prerequisites:** Nix package manager with flakes enabled.
@@ -26,22 +26,22 @@ The `frontend` shell provides:
 | Rust 1.94.1 | Backend compilation (cargo, clippy, rust-analyzer) |
 | Node.js 22 | Frontend tooling |
 | pnpm | Package management |
-| GTK / WebKitGTK | Tauri 2 Linux dependencies |
+| GTK 3.24+, WebKitGTK 4.1 (2.40+), JavaScriptCoreGTK 4.1, libsoup 3 | Tauri 2 Linux dependencies |
 | OpenSSL | TLS support |
 | Cap'n Proto compiler | Build-time schema generation |
 | 13 linters | Code quality (hermetic configs) |
 | 8 formatters | Code formatting (hermetic configs) |
 
-The Konductor `frontend` shell is Linux-only (x86_64-linux) due to
-GTK/WebKitGTK dependencies. macOS and Windows users should use manual setup.
+Use the `frontend` shell on Linux and manual setup on macOS and Windows.
 
 ### Manual Setup (macOS / Non-Nix)
 
 **Rust:**
 
 ```bash
-curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-rustup default stable
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- --default-toolchain none
+# From the checkout, rustup selects Rust 1.94.1 via rust-toolchain.toml.
+rustup show
 ```
 
 **Node.js:**
@@ -65,11 +65,13 @@ sudo apt install capnproto
 
 **Tauri 2 System Dependencies:**
 
-Linux (Debian/Ubuntu):
+Linux (Debian/Ubuntu) requires WebKitGTK 4.1 version 2.40 or later,
+its matching JavaScriptCoreGTK 4.1, GTK 3.24 or later, and libsoup 3.
 
 ```bash
 sudo apt update
-sudo apt install libwebkit2gtk-4.1-dev build-essential curl wget file \
+sudo apt install libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev \
+  libgtk-3-dev libsoup-3.0-dev pkg-config build-essential curl wget file \
   libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
 ```
 
