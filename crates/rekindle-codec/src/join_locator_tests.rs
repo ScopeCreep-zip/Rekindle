@@ -25,6 +25,6 @@ fn the_sealed_locator_opens_only_for_its_inviter_and_invite() {
     );
     assert!(JoinLocator::open(&bytes, &other, &invite).is_err());
     assert!(JoinLocator::open(&bytes, &inviter, &[7; 16]).is_err());
-    assert!(JoinLocator::open(&bytes[..HEADER_LEN], &inviter, &invite).is_err());
+    assert!(JoinLocator::open(&bytes[..1 + hpke::ENC_LEN], &inviter, &invite).is_err());
     assert!(JoinLocator::open(&[0; MAX_ENTRY_LEN + 1], &inviter, &invite).is_err());
 }
