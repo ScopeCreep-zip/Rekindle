@@ -134,7 +134,7 @@ async fn join_inbox_concurrent() {
     }
 }
 
-async fn inbox_capability(community: &Community, url: &str) -> JoinInboxCapability {
+pub(super) async fn inbox_capability(community: &Community, url: &str) -> JoinInboxCapability {
     use base64::Engine as _;
     use rekindle_types::invite::{InviteLink, InviteSecrets};
     let link = InviteLink::parse(url).expect("minted invite link");
