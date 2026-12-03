@@ -13,7 +13,7 @@ pub(crate) enum HoldEnd {
     /// The inviter refused a join after it returned (plan E3.1/JN1): only
     /// `JoinWithdrawn`, so a community window holding it keeps it and
     /// shows the withdrawal in place (plan JW ruling).
-    JoinWithdrawn(rekindle_types::join_refusal::JoinRefusal),
+    JoinWithdrawn(rekindle_types::join_refusal::JoinRefusal, [u8; 32]),
     /// Our Forget of a community we were removed from: `Forgotten`.
     ForgetAfterRemoval,
 }
@@ -30,10 +30,12 @@ impl HoldEnd {
             Self::Left | Self::JoinRefusedAtOnce | Self::ForgetAfterRemoval => {
                 MembershipEvent::Forgotten { community }
             }
-            Self::JoinWithdrawn(reason) => MembershipEvent::JoinWithdrawn {
+            Self::JoinWithdrawn(reason, op) => MembershipEvent::JoinWithdrawn {
                 community,
                 reason,
                 reason_text: reason.withdrawn_text(),
+                op: hex::encode(op),
+                posting_disabled_reason: "Posting is disabled because the join was refused.".into(),
             },
         })
     }

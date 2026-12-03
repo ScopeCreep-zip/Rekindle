@@ -44,7 +44,7 @@ async fn holds(community: &Community, i: usize) -> bool {
 /// use; node 2 then joined while the inviter answered nothing, so its join
 /// stands from the DHT and its exchange is a queued `bootstrap` row. Each
 /// joiner's events from before its join.
-async fn second_join_queued(seed: u64) -> (Community, Events, Events) {
+async fn second_join_queued(seed: u64) -> (Community, Events, Events, String) {
     let mut community = Community::create(3, seed).await;
     let link = community.invite().await;
     // The inviter's frontier never cites the first join, so the second
@@ -85,12 +85,31 @@ async fn second_join_queued(seed: u64) -> (Community, Events, Events) {
         0,
         "nothing is withdrawn before the inviter answers"
     );
-    (community, first_seen, second_seen)
+    let joiner = &community.nodes[2];
+    let owner = joiner.public_key.clone().expect("unlocked identity");
+    let stream = format!("bootstrap:{}", community.anchor);
+    let joined = joiner
+        .db
+        .current()
+        .expect("unlocked database")
+        .call(move |conn| {
+            let rows = rekindle_db::repo::outbox::pending_stream_rows(conn, &owner, &stream)?;
+            assert_eq!(rows.len(), 1, "exactly one retry of our MemberJoined");
+            Ok(hex::encode(&rows[0].payload[..32]))
+        })
+        .await
+        .expect("read the queued bootstrap's op");
+    (community, first_seen, second_seen, joined)
 }
 
 /// Exactly one `JoinWithdrawn` for node 2, with the inviter's reason and
 /// the Host's words; none for node 1, whose join stands.
-async fn withdrawn_once(community: &Community, first_seen: &Events, second_seen: &Events) {
+async fn withdrawn_once(
+    community: &Community,
+    first_seen: &Events,
+    second_seen: &Events,
+    joined: &str,
+) {
     assert!(
         eventually(&community.sim, Duration::from_secs(600), || async {
             withdrawn(second_seen, &community.anchor) > 0
@@ -113,9 +132,9 @@ async fn withdrawn_once(community: &Community, first_seen: &Events, second_seen:
     assert!(
         second_seen.any(|e| matches!(e,
             SubscriptionEvent::Membership(MembershipEvent::JoinWithdrawn {
-                community, reason: r, reason_text,
-            }) if *community == anchor && *r == reason && *reason_text == reason.withdrawn_text())),
-        "the JoinWithdrawn carries the inviter's reason and the Host's words"
+                community, reason: r, reason_text, op, ..
+            }) if *community == anchor && *r == reason && *reason_text == reason.withdrawn_text() && op == joined)),
+        "the JoinWithdrawn identifies the retried MemberJoined and carries the Host's words"
     );
     assert_eq!(
         withdrawn(first_seen, &anchor),
@@ -127,13 +146,13 @@ async fn withdrawn_once(community: &Community, first_seen: &Events, second_seen:
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn a_join_refused_after_it_returned_is_withdrawn_with_its_reason() {
-    let (community, first_seen, second_seen) = second_join_queued(4414).await;
+    let (community, first_seen, second_seen, joined) = second_join_queued(4414).await;
     // The inviter answers the retried exchange and refuses it.
     community.sim.fault(Fault::Unanswered {
         node: 0,
         unanswered: false,
     });
-    withdrawn_once(&community, &first_seen, &second_seen).await;
+    withdrawn_once(&community, &first_seen, &second_seen, &joined).await;
 }
 
 /// Finding JW2 (real app): the joiner locked while its exchange was
@@ -145,7 +164,7 @@ async fn a_join_refused_after_it_returned_is_withdrawn_with_its_reason() {
 /// inviter refuses it, and the join is withdrawn once.
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn a_join_queued_across_a_lock_is_retried_at_unlock_and_withdrawn_once() {
-    let (community, first_seen, second_seen) = second_join_queued(4415).await;
+    let (community, first_seen, second_seen, joined) = second_join_queued(4415).await;
     let joiner = &community.nodes[2];
     let key = joiner.public_key.clone().expect("an identity");
     joiner.ok(IpcRequest::Lock).await;
@@ -167,5 +186,5 @@ async fn a_join_queued_across_a_lock_is_retried_at_unlock_and_withdrawn_once() {
             passphrase: crate::harness::PASSPHRASE.into(),
         })
         .await;
-    withdrawn_once(&community, &first_seen, &second_seen).await;
+    withdrawn_once(&community, &first_seen, &second_seen, &joined).await;
 }

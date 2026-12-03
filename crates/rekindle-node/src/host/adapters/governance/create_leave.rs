@@ -175,7 +175,7 @@ impl HostGovernance {
             // (plan SU1): no `Departed` beat, no departure notice, and the
             // frontends hear `end`'s event once.
             LeaveOutcome::Held { .. }
-                if matches!(end, HoldEnd::JoinWithdrawn(_) | HoldEnd::JoinRefusedAtOnce) =>
+                if matches!(end, HoldEnd::JoinWithdrawn(..) | HoldEnd::JoinRefusedAtOnce) =>
             {
                 tracing::warn!(community = %id, "refused join withdrawn while catching up");
                 return self.withdraw_locally(&transport, &id, end).await;
