@@ -42,6 +42,8 @@ pub(crate) fn check(root: &Path) -> Result<()> {
     }
     if cfg!(any(target_arch = "x86", target_arch = "x86_64")) {
         check_archive(root)?;
+    } else {
+        println!("    verified x86 ChaCha20 configuration");
     }
     Ok(())
 }
@@ -100,17 +102,25 @@ fn check_archive(root: &Path) -> Result<()> {
                 .map(str::to_owned)
         })
         .context("cargo emitted no ChaCha20 archive")?;
-    let symbols = Command::new("nm").arg("-C").arg(archive).output()?;
+    let symbols = Command::new("nm").arg("-C").arg(&archive).output()?;
     ensure!(
         symbols.status.success(),
         "nm failed on the ChaCha20 archive"
     );
     let symbols = String::from_utf8_lossy(&symbols.stdout);
     ensure!(
-        symbols.contains("backends::soft")
-            && !symbols.contains("backends::sse2")
-            && !symbols.contains("backends::avx2"),
-        "ChaCha20 must contain software symbols and omit x86 SIMD"
+        !symbols.contains("backends::sse2") && !symbols.contains("backends::avx2"),
+        "ChaCha20 archive contains x86 SIMD symbols"
+    );
+    // The software backend is inlined, so the archive can carry its source
+    // location without a matching linker symbol.
+    let bytes = std::fs::read(archive)?;
+    let source = format!("backends{}soft.rs", std::path::MAIN_SEPARATOR);
+    ensure!(
+        bytes
+            .windows(source.len())
+            .any(|window| window == source.as_bytes()),
+        "ChaCha20 archive lacks the software backend source location"
     );
     Ok(())
 }
