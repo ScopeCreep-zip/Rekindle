@@ -428,7 +428,10 @@ fn same_words(a: &str, b: &str) -> bool {
 /// the control; in flow each would be drawn again beside it. A node that
 /// runs nothing on a press, whose words are a pressed control's and whose
 /// box meets that control's (at the large window), is omitted: the control
-/// shows the words.
+/// shows the words. A layer that holds nodes of its own (Classic's
+/// `TabNormalText` caption over its `TabNormalButton` tab) keeps its place
+/// as a group without words: an omitted node takes its subtree with it, and
+/// the tabs vanished (Linux skc45).
 fn text_layers(tree: &SkinTree, nodes: &mut [ReflowNode]) {
     let boxes: BTreeMap<&str, ([i32; 4], &SkinNode)> = tree
         .boxes(super::chat_slots::LARGE.0, super::chat_slots::LARGE.1)
@@ -459,7 +462,11 @@ fn text_layers(tree: &SkinTree, nodes: &mut [ReflowNode]) {
             .iter()
             .any(|(c, w)| same_words(w, words) && super::validate::overlap(*b, *c))
         {
-            r.show = ReflowShow::None;
+            r.show = if n.children.is_empty() {
+                ReflowShow::None
+            } else {
+                ReflowShow::Group
+            };
             r.label = None;
         }
     }

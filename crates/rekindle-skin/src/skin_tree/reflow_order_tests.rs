@@ -413,3 +413,62 @@ fn every_popup_menu_title_opens_its_menu() {
         "no StealthX popup menu title checked: {titles:?}"
     );
 }
+
+/// Linux skc45: Classic's, Onyx's, Space Cowboy's and Simple X's compact
+/// buddy lists showed only the Communities tab. Their Friends, Servers and
+/// Downloads captions were omitted as text layers of their tabs, and an
+/// omitted node takes its subtree (`SkinTreeWindow` `Children`): the tabs
+/// went with them. No node is served omitted while it holds a node served
+/// shown, and every tab is reached through shown ancestors.
+#[test]
+fn no_omitted_node_takes_a_shown_node_with_it() {
+    use rekindle_types::dto::skin_reflow::ReflowNode;
+    use rekindle_types::dto::skin_tree_role::ViewKey;
+    let mut tabs = 0;
+    for pack in builtin::PACKS {
+        let canonical = validate::run(pack.bytes).unwrap();
+        let sheet = serve::stylesheet(&canonical.bytes, &canonical.address()).unwrap();
+        for shell in sheet.shells.iter().filter(|s| s.popup.is_none()) {
+            let Some(flow) = shell.reflow.as_ref() else {
+                continue;
+            };
+            let served: BTreeMap<&str, &ReflowNode> =
+                flow.nodes.iter().map(|r| (r.id.as_str(), r)).collect();
+            let omitted = |n: &ShellNode| {
+                served
+                    .get(n.id.as_str())
+                    .is_some_and(|r| r.show == ReflowShow::None)
+            };
+            let mut views = Vec::new();
+            let mut stack: Vec<(&ShellNode, Option<String>)> =
+                shell.root.iter().map(|n| (n, None)).collect();
+            while let Some((n, hidden_by)) = stack.pop() {
+                let at = format!("{} {:?} {}", pack.id, shell.window, n.id);
+                if let Some(by) = &hidden_by {
+                    assert!(omitted(n), "{at}: shown, but its ancestor {by} is omitted");
+                }
+                if let NodeRole::Tab(view) = n.role {
+                    assert!(hidden_by.is_none() && !omitted(n), "{at}: a tab not shown");
+                    views.push(view);
+                    tabs += 1;
+                }
+                let by = hidden_by.or_else(|| omitted(n).then(|| n.id.clone()));
+                stack.extend(n.children.iter().map(|c| (c, by.clone())));
+            }
+            // The compact checks' rule (`reflow_faults.ts`): a buddy list
+            // with tabs has the Friends and Communities tabs.
+            if shell.window == rekindle_types::dto::skin_layout::SkinWindow::Main
+                && !views.is_empty()
+            {
+                for want in [ViewKey::Friends, ViewKey::Communities] {
+                    assert!(
+                        views.contains(&want),
+                        "{} Main: no {want:?} tab in {views:?}",
+                        pack.id
+                    );
+                }
+            }
+        }
+    }
+    assert!(tabs >= 16, "only {tabs} tabs checked");
+}
