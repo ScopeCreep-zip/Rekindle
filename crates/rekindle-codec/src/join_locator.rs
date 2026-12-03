@@ -8,15 +8,13 @@ use rekindle_types::{
 use zeroize::Zeroizing;
 
 use crate::{
-    capnp_codec::{bounds::Bound, capnp_err, pack, unpack_bounded},
+    capnp_codec::{bounds::JOIN_LOCATOR_BOUND, capnp_err, pack, unpack_bounded},
     governance_op::{read_op_ref, write_op_ref},
     governance_op_capnp::op_ref,
     CodecError,
 };
 
 const VERSION: u8 = 1;
-const LOCATOR_HEADER_LEN: usize = 1 + hpke::ENC_LEN;
-const MAX_PLAINTEXT: usize = MAX_ENTRY_LEN - LOCATOR_HEADER_LEN - hpke::TAG_LEN;
 
 /// The member-record locator is the author record in the op reference.
 /// A reader verifies that the fetched MemberJoined names this same record.
@@ -39,7 +37,7 @@ impl JoinLocator {
         let mut message = capnp::message::Builder::new_default();
         write_op_ref(message.init_root::<op_ref::Builder<'_>>(), &self.joined_op);
         let plaintext = Zeroizing::new(pack(&message)?);
-        if plaintext.len() > MAX_PLAINTEXT {
+        if plaintext.len() > JOIN_LOCATOR_BOUND.max_bytes {
             return Err(CodecError::Serialization(
                 "join locator exceeds its bound".into(),
             ));
@@ -83,7 +81,7 @@ impl JoinLocator {
             ciphertext,
         )
         .map_err(|e| CodecError::Verification(e.to_string()))?;
-        let message = unpack_bounded(&plaintext, Bound::packed(MAX_PLAINTEXT))?;
+        let message = unpack_bounded(&plaintext, JOIN_LOCATOR_BOUND)?;
         let joined_op = read_op_ref(
             message
                 .get_root::<op_ref::Reader<'_>>()
