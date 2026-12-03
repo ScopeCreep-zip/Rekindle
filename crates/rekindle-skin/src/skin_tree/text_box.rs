@@ -51,6 +51,7 @@ use super::titles::{each_laid, laid_window, place};
 use super::validate::{overlap, Apart};
 
 mod obstacle;
+mod one_line;
 
 use obstacle::{obstacles, on_line, stops};
 pub(super) use obstacle::{obstacles_of, Obstacle};
@@ -504,6 +505,8 @@ fn lay_tree(tree: &mut SkinTree, window: (i32, i32)) {
         all.retain(|o| !apart.apart(id, &o.id));
         cut_one(&mut tree.root, &path, at, &[], &all);
     }
+    // BL26: a bar's titles share the line the cuts left them.
+    one_line::one_line(&mut tree.root);
 }
 
 /// The node at index path `path` (non-empty) under `nodes`.

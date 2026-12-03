@@ -66,6 +66,29 @@
       border-image: var(--skin-region-titlebar-btn-close--disabled--still, var(--skin-region-titlebar-btn-close--disabled, none));
     }
   }
+  .xfire-titlebar-btn-minimize:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
+  :where(:root[data-window-inactive]) .xfire-titlebar-btn-minimize:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
+  .xfire-titlebar-btn-minimize:hover:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
+  .xfire-titlebar-btn-minimize:focus-visible:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
+  .xfire-titlebar-btn-minimize:active:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
+  .xfire-titlebar-btn-minimize:disabled:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
+  .xfire-titlebar-btn-minimize[aria-disabled="true"]:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
+  .xfire-titlebar-btn-maximize:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
+  :where(:root[data-window-inactive]) .xfire-titlebar-btn-maximize:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
+  .xfire-titlebar-btn-maximize:hover:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
+  .xfire-titlebar-btn-maximize:focus-visible:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
+  .xfire-titlebar-btn-maximize:active:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
+  .xfire-titlebar-btn-maximize:disabled:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
+  .xfire-titlebar-btn-maximize[aria-disabled="true"]:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
+  .xfire-titlebar-btn-close:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
+  :where(:root[data-window-inactive]) .xfire-titlebar-btn-close:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
+  .xfire-titlebar-btn-close:hover:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
+  .xfire-titlebar-btn-close:focus-visible:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
+  .xfire-titlebar-btn-close:active:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
+  .xfire-titlebar-btn-close:disabled:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
+  .xfire-titlebar-btn-close[aria-disabled="true"]:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *) {
+    border-image: none;
+  }
 
   @media (forced-colors: active) {
     .xfire-titlebar,
@@ -93,28 +116,5 @@
     .xfire-titlebar::before {
       content: none;
     }
-  }
-  .xfire-titlebar-btn-minimize:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  :where(:root[data-window-inactive]) .xfire-titlebar-btn-minimize:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  .xfire-titlebar-btn-minimize:hover:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  .xfire-titlebar-btn-minimize:focus-visible:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  .xfire-titlebar-btn-minimize:active:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  .xfire-titlebar-btn-minimize:disabled:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  .xfire-titlebar-btn-minimize[aria-disabled="true"]:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  .xfire-titlebar-btn-maximize:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  :where(:root[data-window-inactive]) .xfire-titlebar-btn-maximize:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  .xfire-titlebar-btn-maximize:hover:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  .xfire-titlebar-btn-maximize:focus-visible:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  .xfire-titlebar-btn-maximize:active:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  .xfire-titlebar-btn-maximize:disabled:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  .xfire-titlebar-btn-maximize[aria-disabled="true"]:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  .xfire-titlebar-btn-close:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  :where(:root[data-window-inactive]) .xfire-titlebar-btn-close:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  .xfire-titlebar-btn-close:hover:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  .xfire-titlebar-btn-close:focus-visible:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  .xfire-titlebar-btn-close:active:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  .xfire-titlebar-btn-close:disabled:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  .xfire-titlebar-btn-close[aria-disabled="true"]:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *) {
-    border-image: none;
   }
 }

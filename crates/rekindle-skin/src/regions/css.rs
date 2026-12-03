@@ -374,6 +374,9 @@ fn rules(
         }
     }
     let mut a11y = format!("  @media (prefers-reduced-motion: reduce) {{\n{motion}  }}\n");
+    // The slot guard after the reduced-motion swap, before the forced
+    // palette's reset (both `none`).
+    a11y.push_str(&slot_guard::rules(&controls, &control_backed));
     // Last, at each rule's own specificity, so every state is reset too:
     // a selector list matches at the specificity of the selector that
     // matches (Selectors 4 §17), so the element rules share one list. A
@@ -401,8 +404,6 @@ fn rules(
         );
     }
     a11y.push_str("  }\n");
-    // Last, so no reduced-motion rule follows it at equal weight.
-    a11y.push_str(&slot_guard::rules(&controls, &control_backed));
     Ok((out, a11y))
 }
 

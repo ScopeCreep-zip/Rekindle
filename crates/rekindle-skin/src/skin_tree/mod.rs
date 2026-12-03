@@ -90,6 +90,8 @@ mod placement_tests;
 #[cfg(test)]
 mod rail_tests;
 #[cfg(test)]
+mod role_rules_tests;
+#[cfg(test)]
 mod row_pages_tests;
 #[cfg(test)]
 mod settle_tests;
