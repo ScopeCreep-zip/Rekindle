@@ -3,13 +3,11 @@ use super::*;
 #[test]
 fn only_exhausted_capacity_is_reported() {
     let mut observations = Observations::default();
-    observations.values.insert(1, (u32::MAX - 1, true));
-    assert!(!observations.unavailable(2));
-    observations.values.insert(2, (1, false));
-    assert!(observations.unavailable(2));
-
-    observations.values.insert(1, (1, false));
-    assert!(!observations.unavailable(2));
+    observations.settled.insert(1, u32::MAX - 1);
+    assert!(!observations.unavailable(2, true));
+    observations.settled.insert(2, 1);
+    assert!(observations.unavailable(2, true));
+    assert!(!observations.unavailable(2, false));
 }
 
 #[test]
