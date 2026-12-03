@@ -236,6 +236,7 @@ fn label(tab: &SkinNode) -> NodeLabel {
                     cover: None,
                     glyph: Some(NodeGlyph::Communities),
                     style: None,
+                    faces: None,
                 };
             }
             let (dx, dy) = ((w / 10).max(3), (h / 5).max(2));
@@ -244,6 +245,7 @@ fn label(tab: &SkinNode) -> NodeLabel {
                 cover: Some([dx, dy, w.saturating_sub(2 * dx), h.saturating_sub(2 * dy)]),
                 glyph: None,
                 style: None,
+                faces: None,
             }
         }
         _ => NodeLabel {
@@ -251,6 +253,7 @@ fn label(tab: &SkinNode) -> NodeLabel {
             cover: None,
             glyph: None,
             style: None,
+            faces: None,
         },
     }
 }
@@ -401,6 +404,17 @@ fn add_knob(knob: &mut Vec<SkinNode>, knob_group: Option<u16>, at: Target) {
     suffix_ids(&mut new);
     new.role = NodeRole::Knob(C);
     new.shows_with = Some(C);
+    // The copied face is the last view's (Combat's `c_knob_03`, its pointer
+    // at the Files dot): the Communities glyph covers the copied pointer,
+    // in the face's own colours ([`super::glyph_face`]), so this stop's
+    // face is its own.
+    new.label = Some(NodeLabel {
+        text: WORDS.to_owned(),
+        cover: None,
+        glyph: Some(NodeGlyph::Communities),
+        style: None,
+        faces: None,
+    });
     let views_group = at.group;
     for t in &mut knob[last].triggers {
         match &mut t.run {
@@ -460,6 +474,7 @@ fn host_tab(views: &SkinNode, at: Target) -> SkinNode {
             cover: None,
             glyph: None,
             style: None,
+            faces: None,
         }),
         shows_with: None,
         inset: None,
@@ -485,6 +500,7 @@ pub fn communities(layout: &mut WindowLayout) {
     let Some((at, views)) = place_view(&mut tree.root) else {
         return;
     };
+    super::view_title::console_communities(&mut tree.root, at.group, at.page);
     let is_tab = |n: &SkinNode| super::view_title::tab_key(n) == Some(ViewKey::Friends);
     let is_knob = |r: NodeRole| matches!(r, NodeRole::Knob(_));
     let keys: Vec<String> = layout.popups.keys().cloned().collect();

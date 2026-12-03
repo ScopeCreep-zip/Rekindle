@@ -30,3 +30,32 @@ pub enum LabelAlign {
     Start,
     Centre,
 }
+
+/// The colours of a glyph label in each state its node draws (item 12c,
+/// [`super::skin_tree::NodeLabel::faces`]): measured by the Host from the
+/// copied art's own state frames, so the cover and the glyph change with
+/// the node as the art they replace did (Symbiosis's Videos plate goes
+/// grey to orange on hover; its clapperboard stays white).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GlyphFaces {
+    pub normal: GlyphFace,
+    pub hover: GlyphFace,
+    pub down: GlyphFace,
+    pub disabled: GlyphFace,
+}
+
+/// One state's cover and glyph colours ([`GlyphFaces`]), each `#RRGGBB`
+/// and each a pixel of that state's art.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GlyphFace {
+    /// The ground under the copied icon, one colour per row of the cover,
+    /// top to bottom: the shell fills the cover's rows with them, so a
+    /// plate graded top to bottom stays graded.
+    pub ground: Vec<String>,
+    /// The icon's ink: the glyph's fill.
+    pub ink: String,
+    /// The icon's second tone (its edge and shading): the glyph's detail.
+    pub shade: String,
+}

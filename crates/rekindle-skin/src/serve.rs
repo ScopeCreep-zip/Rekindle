@@ -302,6 +302,7 @@ fn disable_popup_send(nodes: &mut [ShellNode]) {
                     cover: None,
                     glyph: None,
                     style: None,
+                    faces: None,
                 });
             }
         }

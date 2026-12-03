@@ -20,6 +20,7 @@ pub mod css;
 pub mod dim;
 pub mod disabled;
 mod fit;
+pub mod glyph_face;
 pub(crate) mod grip_names;
 pub mod import;
 mod import_sizing;

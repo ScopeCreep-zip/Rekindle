@@ -234,10 +234,7 @@ fn luma([r, g, b]: [u8; 3]) -> u32 {
 
 /// The ink of `image` (see the module doc).
 fn ink(image: &rekindle_image::RgbaImage) -> Vec<[u8; 3]> {
-    let Ok(width) = usize::try_from(image.width()) else {
-        return Vec::new();
-    };
-    let differs = differing(image, width);
+    let differs = differing(image);
     let pixels: Vec<[u8; 4]> = image.rows().flatten().map(|p| seen(p.0)).collect();
     let rgb = |p: &[u8; 4]| [p[0], p[1], p[2]];
     let standing: Vec<[u8; 3]> = pixels

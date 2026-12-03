@@ -393,6 +393,7 @@ fn an_art_label_clone_carries_its_own_label() {
             cover: Some(cover),
             glyph: None,
             style: _,
+            faces: None,
         }) = &clone.label
         else {
             panic!("{id}: {:?}", clone.label);
@@ -471,13 +472,15 @@ fn clone_shell_label(id: &str) -> Option<NodeLabel> {
 #[test]
 fn an_icon_tab_clone_carries_a_glyph_over_the_copied_icon() {
     let label = clone_shell_label("symbiosis");
+    // Its faces, the copied art's colours per state, are glyph_face_tests'.
     assert_eq!(
-        label,
+        label.clone().map(|l| NodeLabel { faces: None, ..l }),
         Some(NodeLabel {
             text: "Communities".to_owned(),
             cover: Some([14, 15, 18, 17]),
             glyph: Some(NodeGlyph::Communities),
             style: None,
+            faces: None,
         })
     );
     let [x, y, w, h] = label.and_then(|l| l.cover).unwrap();
@@ -502,6 +505,7 @@ fn a_worded_tab_clone_keeps_its_words() {
                 align: LabelAlign::Centre,
                 text_box: [6, 3, 53, 12],
             }),
+            faces: None,
         })
     );
     assert_eq!(
@@ -511,6 +515,7 @@ fn a_worded_tab_clone_keeps_its_words() {
             cover: None,
             glyph: None,
             style: None,
+            faces: None,
         })
     );
 }

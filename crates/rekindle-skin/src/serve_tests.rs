@@ -111,13 +111,17 @@ fn pack_of(bytes: &[u8]) -> Pack {
 // Simple X +6, XGlow +4 (Combat ships none; Total Chaos's was imported).
 // Symbiosis -9 (130 to 121): its info popup's `ChatInfoContent` is the pane
 // (`InfoView` by class, skc46t), no button whose art is decoded for those measures.
+// Item 12c: the Communities glyph's faces are measured from each state's art.
+// Symbiosis +2 (121 to 123): the copied Videos tab's hover and down frames.
+// Combat +8 (38 to 46): the four knob stops' normal and down faces, read to
+// find the stop's own pointer (`glyph_face::knob_cover`) and its faces.
 const PINNED: [(&str, [u64; 8]); 11] = [
-    ("symbiosis", [39220, 5817, 19277, 26, 0, 245_125, 121, 121]),
+    ("symbiosis", [39220, 5817, 19277, 26, 0, 245_125, 123, 123]),
     (
         "xfire-classic",
         [705_960, 40618, 79010, 24, 0, 215_710, 103, 103],
     ),
-    ("combat", [0, 66146, 86310, 15, 0, 147_075, 38, 38]),
+    ("combat", [0, 66146, 86310, 15, 0, 147_075, 46, 46]),
     ("onyx", [0, 660, 2496, 10, 0, 98050, 62, 62]),
     ("spacecowboy", [0, 3336, 6966, 6, 0, 58830, 65, 65]),
     ("stealthx", [0, 3522, 5040, 6, 0, 58830, 94, 94]),

@@ -24,6 +24,20 @@ pub(super) fn lines(nodes: &[SkinNode], depth: usize, out: &mut String) {
             if let Some(g) = l.glyph {
                 let _ = write!(out, " glyph {g:?}");
             }
+            if let Some(f) = &l.faces {
+                for (state, face) in [
+                    ("normal", &f.normal),
+                    ("hover", &f.hover),
+                    ("down", &f.down),
+                    ("disabled", &f.disabled),
+                ] {
+                    let ground = match (face.ground.first(), face.ground.last()) {
+                        (Some(a), Some(b)) => format!("{a}..{b}"),
+                        _ => String::new(),
+                    };
+                    let _ = write!(out, " {state} {} {} on {ground}", face.ink, face.shade);
+                }
+            }
             if let Some(s) = &l.style {
                 let _ = write!(
                     out,

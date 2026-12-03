@@ -16,7 +16,7 @@ use super::skin::{Insets, RegionState};
 use super::skin_action::NodeTrigger;
 use super::skin_layout::SkinWindow;
 pub use super::skin_title::{TitleSlices as NodeSlices, TitleText as NodeText};
-pub use super::skin_tree_label::{LabelAlign, LabelStyle};
+pub use super::skin_tree_label::{GlyphFace, GlyphFaces, LabelAlign, LabelStyle};
 pub use super::skin_tree_role::{Edge, LampKey, NodeRole, SlotKey, ViewKey, WindowButtonKind};
 
 pub use super::skin_tree_span::{share_of, Anchor, NodeSpan};
@@ -170,6 +170,11 @@ pub struct NodeLabel {
     /// XGlow's `Downloads`); `None`: the shell's label style.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub style: Option<LabelStyle>,
+    /// A glyph label's cover and glyph colours in each state, measured
+    /// from the copied art's state frames (item 12c); `None` for a worded
+    /// label or a glyph with no copied art under it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub faces: Option<GlyphFaces>,
 }
 
 /// The part of a text field's box its pack's interactive siblings cover
