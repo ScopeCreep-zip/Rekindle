@@ -156,6 +156,7 @@ pub(super) fn apply_switch(window: &tauri::WebviewWindow, shaped: &Shaped, size:
         window = window.label(),
         imposed = imposed(&observed),
         state = %observed.detail,
+        tiled_wayland = observed.tiled_wayland,
         before = ?before,
         width = size.0,
         height = size.1,
@@ -198,6 +199,7 @@ pub(super) fn report(
         ),
         Readback::Kept => tracing::warn!(
             window = label,
+            tiled_wayland,
             size = ?after,
             width = asked.0,
             height = asked.1,
