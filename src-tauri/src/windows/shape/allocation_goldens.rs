@@ -350,11 +350,15 @@ fn authored_region_keeps_hit_targets_with_root_offset_and_backing_scale() {
 /// margins equal the root less the body: the layout's outsets around the canvas laid
 /// authored, the bare canvas laid reflowed.
 #[test]
-fn announced_margins_are_the_root_less_the_skin_body() {
+fn announced_margins_are_the_skin_body_and_never_the_roots_slack() {
     use super::presentation::{LayoutMode, Presentation};
     use super::WebviewAllocation;
     use tauri::PhysicalSize;
 
+    // Settled (the webview over the whole root), the margins are the body's room in the
+    // canvas: the outsets authored, none reflowed. With slack round the webview (GTK mid-
+    // resize), nothing is announced: the slack fed back into the window manager's sizing on
+    // X11 (skc47t: a 220 px request laid 207 px), so the margins never read it.
     let mut modes = [0usize; 2];
     for id in builtin_ids() {
         let frames = frames(&id);
@@ -367,38 +371,42 @@ fn announced_margins_are_the_root_less_the_skin_body() {
                 (u32::from(min_w) / 2, u32::from(min_h) / 2),
             ];
             for (css, scale) in sizes.into_iter().flat_map(|c| [(c, 1u32), (c, 2)]) {
-                let allocation = WebviewAllocation {
-                    css,
-                    physical: PhysicalSize::new(css.0 * scale, css.1 * scale),
-                    origin: (5, 7),
-                    root: (css.0 + 9, css.1 + 11),
-                    scale: f64::from(scale),
-                    state: 0,
-                };
-                let mut state = Presentation::default();
-                state.select(1);
-                state.allocation(Some(allocation));
-                assert!(state.reconcile(1, "k", |a| skin::authored_region(&frames, frame, a)));
-                state.frame(|a, mode| skin::body(&frames, frame, a.css, mode));
-                let authored = skin::authored_region(&frames, frame, allocation).is_some();
-                let mode = if authored {
-                    LayoutMode::Authored
-                } else {
-                    LayoutMode::Reflowed
-                };
-                modes[usize::from(authored)] += 1;
-                let out = &layout.outsets;
-                let outsets = if authored {
-                    [out.left, out.right, out.top, out.bottom].map(i32::from)
-                } else {
-                    [0; 4]
-                };
-                let around = [5, 4, 7, 4];
-                assert_eq!(
-                    state.margins(),
-                    Some([0, 1, 2, 3].map(|i| around[i] + outsets[i])),
-                    "{id} {frame:?} {css:?} x{scale} {mode:?}"
-                );
+                for (origin, root) in [((0, 0), css), ((5, 7), (css.0 + 9, css.1 + 11))] {
+                    let allocation = WebviewAllocation {
+                        css,
+                        physical: PhysicalSize::new(css.0 * scale, css.1 * scale),
+                        origin,
+                        root,
+                        scale: f64::from(scale),
+                        state: 0,
+                    };
+                    let mut state = Presentation::default();
+                    state.select(1);
+                    state.allocation(Some(allocation));
+                    assert!(state.reconcile(1, "k", |a| skin::authored_region(&frames, frame, a)));
+                    state.frame(|a, mode| skin::body(&frames, frame, a.css, mode));
+                    let authored = skin::authored_region(&frames, frame, allocation).is_some();
+                    let mode = if authored {
+                        LayoutMode::Authored
+                    } else {
+                        LayoutMode::Reflowed
+                    };
+                    let out = &layout.outsets;
+                    let want = if root != css {
+                        None
+                    } else if authored {
+                        modes[1] += 1;
+                        Some([out.left, out.right, out.top, out.bottom].map(i32::from))
+                    } else {
+                        modes[0] += 1;
+                        Some([0; 4])
+                    };
+                    assert_eq!(
+                        state.margins(),
+                        want,
+                        "{id} {frame:?} {css:?} x{scale} {mode:?} root {root:?}"
+                    );
+                }
             }
         }
     }

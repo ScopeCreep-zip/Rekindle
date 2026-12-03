@@ -283,12 +283,12 @@ pub(super) fn apply(
 /// tiled edges on every floating window it clips, its default `clip_floating_windows`,
 /// pop-os/cosmic-comp#3029; a COSMIC or Sway tile clips to its geometry, `xdg-shell.xml`
 /// `set_window_geometry`), MAXIMIZED or FULLSCREEN; there the whole surface stays the geometry.
-pub(super) fn published(body: Option<[i32; 4]>, state: gtk::gdk::WindowState) -> [i32; 4] {
+pub(super) fn published(body: [i32; 4], state: gtk::gdk::WindowState) -> [i32; 4] {
     use gtk::gdk::WindowState as S;
     if state.intersects(S::TILED | S::MAXIMIZED | S::FULLSCREEN) {
         return [0; 4];
     }
-    body.unwrap_or([0; 4])
+    body
 }
 
 /// Sets the root's shadow width (GDK: `xdg_surface.set_window_geometry` on Wayland,
@@ -296,6 +296,11 @@ pub(super) fn published(body: Option<[i32; 4]>, state: gtk::gdk::WindowState) ->
 /// changed tuple is sent: on Wayland the setter also reconfigures the surface, and the
 /// next allocation's identical margins end there.
 pub(super) fn apply_geometry(label: &str, shaped: &Shaped, margins: Option<[i32; 4]>) {
+    // Nothing to publish before GTK settles the webview over the root (presentation::settled):
+    // the last tuple stands, so a resize never announces its transient slack.
+    let Some(margins) = margins else {
+        return;
+    };
     let Some(state) = controller(label, shaped) else {
         return;
     };

@@ -22,7 +22,7 @@ import { switchTo } from "../../../walk/helpers.ts";
 import { OUT_DIR as WALK_LOGS } from "../../../walk/launch.ts";
 import { BUDDY } from "../../../walk/nav.ts";
 import { createIdentity, newUser, type User } from "../../journeys.ts";
-import { nativeWayland, skinLayoutOf } from "../../windows.ts";
+import { nativeWayland, sizeWindow, skinLayoutOf, treeLimits } from "../../windows.ts";
 
 /** One tuple the app published: margins (left, right, top, bottom) and the root, logical px. */
 interface Published {
@@ -45,16 +45,26 @@ function appLog(): string {
   return readFileSync(path.join(WALK_LOGS, `wdio-${worker}.log`), "utf8");
 }
 
-/** The last tuple the app published for `label`. */
-function lastPublished(label: string): Published | undefined {
-  let last: Published | undefined;
+/** Every tuple the app published for `label`, in order. */
+function allPublished(label: string): Published[] {
+  const out: Published[] = [];
   for (const line of appLog().split("\n")) {
     const m = PUBLISHED.exec(line);
     if (m?.[1] !== label) continue;
     const n = m.slice(2).map(Number);
-    last = { label, margins: [n[0], n[1], n[2], n[3]], root: [n[4], n[5]], scale: n[6] };
+    out.push({ label, margins: [n[0], n[1], n[2], n[3]], root: [n[4], n[5]], scale: n[6] });
   }
-  return last;
+  return out;
+}
+
+/** The last tuple the app published for `label`. */
+function lastPublished(label: string): Published | undefined {
+  const all = allPublished(label);
+  return all[all.length - 1];
+}
+
+async function viewport(): Promise<{ width: number; height: number }> {
+  return browser.execute(() => ({ width: window.innerWidth, height: window.innerHeight }));
 }
 
 /** The X11 windows' `_GTK_FRAME_EXTENTS` (left, right, top, bottom, device px) by title. */
@@ -126,5 +136,53 @@ describe("a skinned window announces its skin's body as its geometry", function 
       const device = [left, right, top, bottom].map((v) => v * published.scale);
       expect(extents).toEqual(device);
     }
+  });
+
+  // skc47t (X11): announcing the room round the webview as frame extents shrank a sized
+  // window (220 asked, 207 laid) and a resize stepped the right extent 13, 39, 65, 91, 117.
+  // The margins are now the body's room in a settled canvas only: a size asked is the
+  // viewport laid, with margins or without, and a sweep announces nothing but its modes'
+  // own tuples.
+  it("a size asked is the viewport laid, margins announced or not, and a sweep settles", async function () {
+    if (process.platform !== "linux") {
+      console.log("[skip] window geometry is a Linux compositor contract (GDK shadow width)");
+      this.skip();
+    }
+    const limits = await treeLimits(browser);
+    expect(limits).toBeDefined();
+    if (!limits) return;
+    const authored = { width: limits.min.width + 24, height: limits.min.height + 36 };
+    const reflowed = {
+      width: Math.max(160, limits.min.width - 40),
+      height: Math.max(200, limits.min.height - 60),
+    };
+    const before = allPublished(BUDDY).length;
+    const tuples = new Map<string, string>();
+    for (const [name, size] of [
+      ["authored", authored],
+      ["reflowed", reflowed],
+      ["authored again", authored],
+    ] as const) {
+      await sizeWindow(browser, size);
+      await browser.pause(400);
+      const laid = await viewport();
+      const mode = await skinLayoutOf(browser);
+      const last = lastPublished(BUDDY);
+      console.log(
+        `[geometry] ${name}: asked ${JSON.stringify(size)} laid ${JSON.stringify(laid)} ${mode}; published ${JSON.stringify(last?.margins)}`
+      );
+      expect(laid).toEqual(size);
+      if (last) tuples.set(mode ?? name, JSON.stringify(last.margins));
+      if (mode === "reflowed") expect(last?.margins).toEqual([0, 0, 0, 0]);
+    }
+    // Every tuple the sweep announced is one of the settled modes' own: no growing extent.
+    const settled = new Set([...tuples.values(), JSON.stringify([0, 0, 0, 0])]);
+    const sweep = allPublished(BUDDY)
+      .slice(before)
+      .map((p) => JSON.stringify(p.margins));
+    console.log(
+      `[geometry] sweep published ${JSON.stringify(sweep)}; settled ${JSON.stringify([...settled])}`
+    );
+    expect(sweep.filter((t) => !settled.has(t))).toEqual([]);
   });
 });
