@@ -202,6 +202,29 @@ is `src/styles/global.css`. The grey
 hierarchy (`#0a → #14 → #1a → #1e → #25 → #2a`) gives subtle elevation
 without breaking the dark-mode-first aesthetic.
 
+### The Rekindle mark's colours (item 12a)
+
+Where a pack drew Xfire's logo, the Host draws the Rekindle mark
+(`skin_tree/brand.rs`). The mark keeps its shape, and its colours come from
+the pack, as Xfire's logo did. Each variant carries 30 opaque colour tokens,
+`mark.{main,chat,popup,title,menu}.{start,mid,end,highlight,shadow,word}`
+(`registry/mark.rs`, type `OpaqueColor`). The importer measures them from the
+decoded, colour-keyed and tinted logo art each mark replaces
+(`import/mark_palette.rs`):
+
+- the ink is what stands off each row's ground, so an opaque plate drops out;
+- `shadow`, `end`, `mid`, `start` and `highlight` are the darkest pixel, the
+  three quartiles and the brightest pixel by luma;
+- `word` is the commonest colour in the lit half of the widest image.
+
+A placement with no art of its own takes the pack's logo palette. A pack with
+no logo art takes its own settled text, accent and ground colours. Because
+Classic's theme shift is baked into the measured pixels, its mark follows the
+theme. `skin-tree.css` maps each placement's tokens to the drawing's
+`--mark-*` tones (buddy list `main`; conversation, room and Community `chat`;
+popups `popup`; renamed menu titles `menu`; the title strip `title`).
+`BrandGlyphs.tsx` and `src/assets/brand/*.svg` hold no colour of their own.
+
 ## Style conventions
 
 The project enforces three style rules in code review:
