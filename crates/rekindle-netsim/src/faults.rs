@@ -37,7 +37,7 @@ pub enum Fault {
     /// fewer is below consensus. With
     /// `AllowOffline(false)` the writer stores and queues nothing locally
     /// (`local_record_store_interface.rs:61-62`) and hears `Ok(None)`
-    /// (fork `e1158844` `set_value.rs:731-738` then `:306-308`), while a
+    /// (stock 0.5.8 `set_value.rs:731-738` then `:306-308`), while a
     /// reader whose fanout reaches an accepting replica sees the value.
     WritePartial {
         node: usize,
@@ -242,7 +242,7 @@ pub enum Fault {
     /// (or no longer does), while ordered sends and route tests to it, and
     /// unordered sends to its Unordered (Media) route, arrive. Veilid chooses
     /// and proves a private route's hops on that route's one ordering alone
-    /// (0.5.8 fork `route_allocate.rs:580-588`, the pair probe `:897-936`)
+    /// (0.5.8 `route_allocate.rs:580-588`, the pair probe `:897-936`)
     /// and tests it on that ordering (loopback `tasks/ping_validator.rs`
     /// `:673-676`, the remote test PreferOrdered `:692-697`). A routed
     /// operation carries the *sender's* sequencing and every hop filters the

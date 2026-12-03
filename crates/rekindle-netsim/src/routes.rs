@@ -69,6 +69,9 @@
 //!   Veilid's `DurationRecorder` dropped unfinished logs an error
 //!   (`logging/duration_recorder.rs:84-90`).
 
+#[path = "safety_selection.rs"]
+mod safety_selection;
+
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -412,8 +415,8 @@ impl RoutePort for FakeRoutes {
         self.own.replace(class);
     }
 
-    fn release_retired_own(&self, class: RouteClass) {
-        self.own.release_retired(class);
+    fn release_retired_own(&self, class: RouteClass, replacement: &[u8]) {
+        self.own.release_retired(class, replacement);
     }
 
     fn on_dead_own(&self, dead: &[String]) {
@@ -578,47 +581,6 @@ impl Network {
     pub(crate) fn answered(&self, node: usize) {
         if let Some(slot) = self.inner.lock().nodes.get_mut(node) {
             slot.pool_reply_valid = Some(tokio::time::Instant::now());
-        }
-    }
-
-    /// Today's safety selections and unpinned replies require the same
-    /// exact hop count and ordering. Every simulated API route is
-    /// bidirectional, so it satisfies Veilid's directions predicate.
-    pub(crate) fn select_safety(
-        &self,
-        node: usize,
-        profile: &rekindle_types::config::SafetyProfile,
-    ) {
-        let ordering = match profile.sequencing {
-            rekindle_types::config::SequencingPreference::NoPreference => RouteOrdering::Unordered,
-            _ => RouteOrdering::Ordered,
-        };
-        let mut inner = self.inner.lock();
-        let manual = inner.routes.iter().find(|(_, route)| {
-            route.node == node
-                && route.ordering == ordering
-                && !route.published
-                && route.hops == rekindle_types::config::SAFETY_ROUTE_HOP_COUNT
-        });
-        if let Some((id, _)) = manual {
-            let event = format!("manual route selected for safety: {id}");
-            inner.trace.push(node, event);
-        }
-    }
-
-    pub(crate) fn select_pool_reply(
-        &self,
-        node: usize,
-        profile: &rekindle_types::config::SafetyProfile,
-    ) {
-        self.select_safety(node, profile);
-        if let Some(slot) = self.inner.lock().nodes.get_mut(node) {
-            let released = slot
-                .pool_reply_valid
-                .is_none_or(|valid| valid.elapsed() >= crate::loopback::ROUTE_MIN_IDLE);
-            if released {
-                slot.pool_reply_valid = Some(tokio::time::Instant::now());
-            }
         }
     }
 }

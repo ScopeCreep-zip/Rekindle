@@ -6,6 +6,7 @@
 - **Amended by [0017](0017-veilid-fork.md):** veilid-core is built from a minimal pinned fork
   until upstream carries our fixes.
 - **Date:** 2026-04 (initial); reconfirmed 2026-05 in v2.0 architecture work
+- **Stock cutover:** [0025](0025-public-veilid.md) restores the public release and defines lock parity.
 
 ## Context and problem statement
 

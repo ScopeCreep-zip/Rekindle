@@ -135,11 +135,7 @@ pub(crate) async fn run_publisher(
                 Some(landed) => {
                     live.published(Instant::now());
                     if landed {
-                        if live.routes.own_blob(RouteClass::General).as_deref()
-                            == Some(blob.as_slice())
-                        {
-                            live.routes.release_retired_own(RouteClass::General);
-                        }
+                        live.routes.release_retired_own(RouteClass::General, &blob);
                         break;
                     }
                     if !heal {

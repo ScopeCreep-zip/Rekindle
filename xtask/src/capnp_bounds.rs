@@ -63,7 +63,7 @@ const BOUNDS_FILE: &str = "crates/rekindle-codec/src/capnp_codec/bounds.rs";
 /// - `capnpc`, the schema compiler `rekindle-codec`'s build script runs
 ///   (and veilid-core's), which depends on `capnp` for its own schema
 ///   reader;
-/// - `veilid-core` (the pinned fork, ADR 0017), whose RPC wire is Cap'n
+/// - `veilid-core` (stock 0.5.8, ADR 0025), whose RPC wire is Cap'n
 ///   Proto; it decodes its own messages, never ours.
 const CAPNP_DEPENDENTS: &[&str] = &["rekindle-codec", "capnpc", "veilid-core"];
 

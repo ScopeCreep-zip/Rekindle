@@ -160,10 +160,13 @@ where
     F: std::future::Future<Output = Result<T, PortError>>,
 {
     match attempt(message.clone()).await {
-        Err(PortError::LocalRouteLost(_)) => attempt(message).await.map_err(|error| match error {
-            PortError::LocalRouteLost(reason) => PortError::Send(reason),
-            other => other,
-        }),
+        Err(PortError::LocalRouteLost(reason)) => {
+            debug!(%reason, "retrying after a local route release before dispatch");
+            attempt(message).await.map_err(|error| match error {
+                PortError::LocalRouteLost(reason) => PortError::Send(reason),
+                other => other,
+            })
+        }
         result => result,
     }
 }

@@ -1,6 +1,6 @@
 //! A set's fanout over a record's replicas (plan E2.B slices S4 and S11;
 //! plan VU2 items 1, 9 and 13), after veilid-core 0.5.8 (Rekindle's fork,
-//! ADR 0017; `veilid-core/src`):
+//! ADR 0025; `veilid-core/src`):
 //!
 //! - **lanes:** at most [`LANES`] set RPCs are in flight at once
 //!   (`set_value_fanout`, `veilid_config.rs:1012`), and no more than
@@ -551,7 +551,7 @@ async fn land_tail(
 /// when it is not ours or some replica holds a rival at its seq
 /// (`set_value.rs:753-760`). A set that did not land stores nothing: with
 /// the `AllowOffline(false)` every Rekindle set passes, Veilid's offline
-/// handler bails `TryAgain` before writing or queuing (fork `e1158844`
+/// handler bails `TryAgain` before writing or queuing (stock 0.5.8
 /// `set_value.rs:731-738` → `local_record_store_interface.rs:61-62`), and
 /// `set_value` turns that `TryAgain` into `Ok(None)` unless the write is at
 /// the max seq and so closes the subkey (`set_value.rs:244-245,306-308`;

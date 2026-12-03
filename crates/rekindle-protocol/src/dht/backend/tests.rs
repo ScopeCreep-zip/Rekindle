@@ -79,12 +79,17 @@ fn schemas_keep_their_subkey_counts() {
 }
 
 #[test]
-fn the_safety_selection_never_drops_below_the_anonymity_floor() {
-    let profile = SafetyProfile::default_dht();
+fn the_safety_selection_uses_the_four_hop_pool() {
+    let profile = SafetyProfile {
+        stability: StabilityPreference::LowLatency,
+        sequencing: SequencingPreference::NoPreference,
+    };
     let SafetySelection::Safe(spec) = safety_selection(&profile) else {
         panic!("expected a safety route");
     };
     assert_eq!(spec.hop_count, usize::from(SAFETY_ROUTE_HOP_COUNT));
+    assert_eq!(spec.stability, Stability::LowLatency);
+    assert_eq!(spec.sequencing, Sequencing::PreferUnordered);
     assert!(spec.preferred_route.is_none());
 }
 
