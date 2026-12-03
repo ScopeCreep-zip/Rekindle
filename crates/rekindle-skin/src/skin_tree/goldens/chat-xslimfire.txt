@@ -18,7 +18,7 @@ ChatBaseBoard Group
   SendChatButton Slot(ChatSend)
   ChatTypingMessage Slot(TypingNotice)
 ChatMiddleRow Decor
-InfoViewButton Slot(InfoviewButton)
+InfoViewButton Button target [-8, 0, 24, 54] art [8, 0, 16, 54] Size
 ChatArea Slot(ChatArea)
 ChatEdit Slot(ChatEdit)
 ResizeTopLeft Button target [0, 0, 24, 24] art [0, 0, 8, 8] Size

@@ -43,15 +43,17 @@ import { ACCESSIBLE_VARIANT, builtinPacks, type SkinPack } from "../../skin-pack
 import {
   BUDDY_LIST,
   COMMUNITY,
-  nativeWayland,
   SETTINGS_APPEARANCE,
+  type WindowCase,
+} from "../../window_cases.ts";
+import {
+  nativeWayland,
   sizesIn,
   sizeWindow,
   skinLayoutOf,
   spacingOf,
   servedMode,
   treeGrowth,
-  type WindowCase,
 } from "../../windows.ts";
 import { labelNames } from "../../label_in_name.ts";
 

@@ -9,7 +9,8 @@ import { browser, expect } from "@wdio/globals";
 import { NET_WAIT_MS, WAIT_MS, doubleClick, press, shown, waitForHandle, waitUntil } from "../../../walk/helpers.ts";
 import { type Peer, peerRequestFriend, startFleet, stopFleet } from "../../fleet.ts";
 import { acceptRequest, createIdentity, friendCode, friendRow, newUser, pendingRequest } from "../../journeys.ts";
-import { CALL, checkWindow } from "../../windows.ts";
+import { CALL } from "../../window_cases.ts";
+import { checkWindow } from "../../windows.ts";
 
 describe("call window", () => {
   const me = newUser("caller");

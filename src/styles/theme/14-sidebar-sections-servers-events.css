@@ -16,6 +16,10 @@
     cursor: pointer;
     padding: 2px 12px;
     text-align: left;
+    /* A control's target is at least 24 x 24 CSS px (WCAG 2.2 SC 2.5.8;
+     * Linux dp50: "All servers" was 19 px tall). */
+    min-block-size: 24px;
+    min-inline-size: 24px;
   }
 
   .sidebar-section-more:hover {

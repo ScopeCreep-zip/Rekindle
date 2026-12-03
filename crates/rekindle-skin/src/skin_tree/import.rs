@@ -284,10 +284,12 @@ impl Walk<'_> {
         // fixed tile above its art (Classic's `MainTitleBar` `MinHeight="51"`
         // over 47 px art, `xfirecomponents.xml:65-69`: 51 tall, so
         // `GripperTopLeft` `Y="MainTitleBar.Bottom-15"` lands at y 36).
-        let wh = (
-            wh.0.max(limit_of(comp, "MinWidth").unwrap_or(0)),
-            wh.1.max(limit_of(comp, "MinHeight").unwrap_or(0)),
-        );
+        // So does the tile's own (Onyx's centred `TabButtonArea`
+        // `MinWidth="194"`, its four 47 px buttons, `mainwindow.xml:88`;
+        // StealthX's popup `ButtonArea` `MinWidth="110"`, `popups.xml:28`).
+        let limit = |key| limit_of(comp, key).max(limit_of(Some(tile), key));
+        let (w, h) = (limit("MinWidth"), limit("MinHeight"));
+        let wh = (wh.0.max(w.unwrap_or(0)), wh.1.max(h.unwrap_or(0)));
         let children: Vec<String> = tile
             .children_named("Tile")
             .filter_map(|t| {

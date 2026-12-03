@@ -83,6 +83,8 @@ mod overlap_tests;
 #[cfg(test)]
 mod place_tests;
 #[cfg(test)]
+mod placement_tests;
+#[cfg(test)]
 mod rail_tests;
 #[cfg(test)]
 mod row_pages_tests;

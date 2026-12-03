@@ -14,154 +14,8 @@ import { sleep, WAIT_MS, waitUntil } from "../walk/helpers.ts";
 import { checkGeometry, type Findings, treeFitIn } from "./geometry.ts";
 import type { TreeFit } from "./geometry-page.ts";
 import { type AppCapability, DISPLAY_CAPABILITY } from "./launcher.ts";
-
-export interface Size {
-  width: number;
-  height: number;
-}
-
-export interface WindowCase {
-  name: string;
-  min: Size;
-  def: Size;
-  max?: Size;
-  /** Containers whose declared gaps must sit on the spacing grid. */
-  spacing: string[];
-  /** Under a skin's tree, which draws none of the app's bars: the containers
-   *  the app itself draws inside the tree, in place of `spacing`. */
-  treeSpacing?: string[];
-  /** More such containers, rendered only when the window has data. */
-  spacingWithData?: string[];
-  /** Content panes, rendered when the window has data, that must never scroll sideways. */
-  panes?: string[];
-  /** Elements this window overlaps on purpose, exempt from the overlap check only (`GeometryOptions.overlapAllow`). */
-  overlapAllow?: string[];
-}
-
-const SETTINGS_SIZES = { def: { width: 500, height: 550 }, min: { width: 420, height: 450 } };
-
-export const LOGIN: WindowCase = {
-  name: "login",
-  def: { width: 380, height: 480 },
-  min: { width: 340, height: 440 },
-  spacing: [".xfire-titlebar"],
-};
-
-export const BUDDY_LIST: WindowCase = {
-  name: "buddy-list",
-  def: { width: 320, height: 650 },
-  min: { width: 300, height: 500 },
-  max: { width: 400, height: 900 },
-  spacing: [".xfire-titlebar", ".status-bar", ".menu-bar"],
-  treeSpacing: [".skin-tree-view-content"],
-  spacingWithData: [".buddy-group-header"],
-  panes: [".buddy-list"],
-  // The bell's count badge sits on the glyph's corner by design (lead
-  // decision O1, 2026-11-19); its row, clipping and text are still checked.
-  overlapAllow: [".notification-badge"],
-};
-
-/** The buddy list on its Communities tab: no friend groups, so no group headers. */
-export const BUDDY_LIST_COMMUNITIES: WindowCase = {
-  ...BUDDY_LIST,
-  name: "buddy-list-communities",
-  spacingWithData: [],
-};
-
-/**
- * Settings → Profile (plan E7.2 game time). Settings opens on this tab
- * (SettingsWindow.tsx `getInitialTab`), so it is also E7.12's "settings"
- * case.
- */
-export const SETTINGS_PROFILE: WindowCase = {
-  name: "settings-profile",
-  ...SETTINGS_SIZES,
-  spacing: [".xfire-titlebar", ".form-tabs"],
-  panes: [".settings-content"],
-};
-
-/** Settings → Privacy (plan E7.1): the quick wipe's fields and buttons beside the switches. */
-export const SETTINGS_PRIVACY: WindowCase = {
-  name: "settings-privacy",
-  ...SETTINGS_SIZES,
-  spacing: [".xfire-titlebar", ".form-tabs", ".form-field-row"],
-  panes: [".settings-content"],
-};
-
-/** Settings → Appearance (plan E7.7.2): the skin list. */
-export const SETTINGS_APPEARANCE: WindowCase = {
-  name: "settings-appearance",
-  ...SETTINGS_SIZES,
-  spacing: [".xfire-titlebar", ".form-tabs"],
-  spacingWithData: [".skin-list"],
-};
-
-export const CHAT_DM: WindowCase = {
-  name: "chat-dm",
-  def: { width: 480, height: 550 },
-  min: { width: 380, height: 400 },
-  spacing: [".xfire-titlebar", ".message-input-wrapper", ".message-input-shell"],
-  panes: [".chat-message-area"],
-};
-
-export const CHAT_GROUP: WindowCase = {
-  name: "chat-group",
-  def: { width: 480, height: 550 },
-  min: { width: 380, height: 400 },
-  spacing: [
-    ".xfire-titlebar",
-    ".group-chat-header",
-    ".group-chat-members",
-    ".message-input-wrapper",
-  ],
-  panes: [".chat-message-area"],
-};
-
-export const CALL: WindowCase = {
-  name: "call",
-  def: { width: 420, height: 540 },
-  min: { width: 360, height: 420 },
-  spacing: [".xfire-titlebar", ".active-call-controls"],
-};
-
-export const PROFILE: WindowCase = {
-  name: "profile",
-  def: { width: 380, height: 500 },
-  min: { width: 340, height: 420 },
-  spacing: [".xfire-titlebar"],
-};
-
-export const COMMUNITY: WindowCase = {
-  name: "community",
-  def: { width: 900, height: 650 },
-  min: { width: 750, height: 500 },
-  spacing: [".xfire-titlebar", ".community-sidebar-header"],
-  spacingWithData: [
-    ".channel-list",
-    ".member-list",
-    ".member-list-header",
-    ".community-channel-header",
-  ],
-  panes: [".chat-message-area", ".channel-list", ".member-list"],
-};
-
-/** Settings → Appearance with a built-in's credits panel open (plan E7.7.3d). */
-export const SETTINGS_APPEARANCE_CREDITS: WindowCase = {
-  ...SETTINGS_APPEARANCE,
-  name: "settings-appearance-credits",
-};
-
-/**
- * The skin editor's own window (plan E7.7.5; `windows::open_skin_editor`'s
- * sizes), opened from Settings → Appearance → "Edit a skin…".
- */
-export const SKIN_EDITOR: WindowCase = {
-  name: "skin-editor",
-  def: { width: 640, height: 620 },
-  min: { width: 480, height: 480 },
-  spacing: [".xfire-titlebar", ".skin-editor-bar"],
-  spacingWithData: [".skin-editor-meta", ".skin-region-import", ".skin-pairs"],
-};
+import { compactFindings } from "./reflow_faults.ts";
+import type { Size, WindowCase } from "./window_cases.ts";
 
 export function sizes(w: WindowCase): [string, Size][] {
   const large = {
@@ -257,14 +111,22 @@ export async function treeLimits(b: Browser): Promise<TreeLimits | undefined> {
 /** Whether the shown skin serves a tree for the window `b` is in (its `get_skin` shells, by the frame's kind or popup). */
 export async function servesTree(b: Browser): Promise<boolean> {
   return (await b.execute(async () => {
-    const frame = document.querySelector(".app-frame[data-skin-frame], .app-frame[data-skin-popup]");
+    const frame = document.querySelector(
+      ".app-frame[data-skin-frame], .app-frame[data-skin-popup]"
+    );
     if (!frame) return false;
     const kind = frame.getAttribute("data-skin-frame");
     const popup = frame.getAttribute("data-skin-popup");
-    const w = window as unknown as { __TAURI_INTERNALS__: { invoke(cmd: string, args: unknown): Promise<unknown> } };
+    const w = window as unknown as {
+      __TAURI_INTERNALS__: { invoke(cmd: string, args: unknown): Promise<unknown> };
+    };
     type Shell = { window: string; popup?: { name: string } };
-    const done = (await w.__TAURI_INTERNALS__.invoke("get_skin", { id: null })) as { value: { shells?: Shell[] } };
-    return (done.value.shells ?? []).some((s) => (popup ? s.popup?.name === popup : s.window === kind && !s.popup));
+    const done = (await w.__TAURI_INTERNALS__.invoke("get_skin", { id: null })) as {
+      value: { shells?: Shell[] };
+    };
+    return (done.value.shells ?? []).some((s) =>
+      popup ? s.popup?.name === popup : s.window === kind && !s.popup
+    );
   })) as boolean;
 }
 
@@ -273,8 +135,10 @@ export async function servesTree(b: Browser): Promise<boolean> {
  * skin's authored geometry: grow it to at least the served minimum, from
  * its current size, and wait until it lays its skin authored. On native
  * Wayland the window cannot resize itself (xdg-shell): it stays as opened,
- * and the answer says whether that size lays the skin authored, so the
- * caller skips its authored checks when it does not.
+ * and the answer says whether that size lays the skin authored. When it
+ * lays reflowed, the reflowed layout is asserted here (the mode its size
+ * asks for, and every compact check) before the caller leaves out its
+ * authored checks.
  */
 export async function layAuthored(b: Browser, why: string): Promise<boolean> {
   // A pack that serves no tree for this window (Total Chaos and StealthX lay
@@ -283,7 +147,9 @@ export async function layAuthored(b: Browser, why: string): Promise<boolean> {
   // limits to size it by (Linux: Total Chaos's chat kept Combat's 605 px and
   // waited for an authored frame it never serves).
   if (!(await servesTree(b))) {
-    console.log(`[layout] ${why}: the skin serves no tree for this window; it keeps the app's own layout`);
+    console.log(
+      `[layout] ${why}: the skin serves no tree for this window; it keeps the app's own layout`
+    );
     return true;
   }
   if (nativeWayland(b)) {
@@ -294,11 +160,23 @@ export async function layAuthored(b: Browser, why: string): Promise<boolean> {
       `${why}: the window laid no skin frame`
     );
     const mode = await skinLayoutOf(b);
-    if (mode !== "authored")
-      console.log(
-        `[layout] ${why}: native Wayland keeps the window's size, which lays the skin ${mode}; authored checks skipped`
+    if (mode === "authored") return true;
+    // Never a silent pass: the size the window keeps must ask for the
+    // layout it lays (ADR 0024), and the compact layout must pass its
+    // checks, before the caller's authored checks are left out.
+    const size = await innerSize(b);
+    const served = await servedMode(b, size);
+    if (!served || served.want !== mode)
+      throw new Error(
+        `${why}: ${size.width}x${size.height} lays ${mode}, but ${served?.why ?? "no tree"}`
       );
-    return mode === "authored";
+    const faults = await compactFindings(b);
+    if (faults.length > 0)
+      throw new Error(`${why}: the reflowed layout fails: ${faults.join("; ")}`);
+    console.log(
+      `[layout] ${why}: native Wayland keeps ${size.width}x${size.height}, which lays the skin reflowed (${served.why}); its compact checks passed`
+    );
+    return false;
   }
   const now = await innerSize(b);
   const want = await servedSize(b, now);

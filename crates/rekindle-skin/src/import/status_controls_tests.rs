@@ -247,8 +247,12 @@ fn status_row_restores_each_omitted_primary_status_menu_declaration() {
     let wide = find("Wide");
     assert_eq!(narrow, [field[0] + field[2] + 5, field[1], 11, 10]);
     assert_eq!(wide, [narrow[0] + narrow[2] + 5, field[1], 17, 19]);
+    // The built-in already carries its restored `DownArrow` at the row's
+    // end (the import restores it), so the new controls lay before it.
+    let arrow = find("DownArrow");
+    assert_eq!(wide[0] + wide[2] + 5, arrow[0]);
     assert_eq!(
-        wide[0] + wide[2],
+        arrow[0] + arrow[2],
         find("TabbedControl")[0] + find("TabbedControl")[2]
     );
 }

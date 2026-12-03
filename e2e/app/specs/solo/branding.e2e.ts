@@ -20,7 +20,13 @@ import {
   waitUntil,
 } from "../../../walk/helpers.ts";
 import { BUDDY, openSettings, SETTINGS } from "../../../walk/nav.ts";
-import { markNodes, marksUnbranded, packPopupNames, popupMarkFindings } from "../../brand_marks.ts";
+import {
+  markNodes,
+  marksUnbranded,
+  packPopupNames,
+  popupMarkFindings,
+  unopenedLaunches,
+} from "../../brand_marks.ts";
 import { type Peer, startFleet, stopFleet } from "../../fleet.ts";
 import { applySkin, createIdentity, newUser, skinShown, type User } from "../../journeys.ts";
 import { compactFindings } from "../../reflow_faults.ts";
@@ -132,14 +138,16 @@ async function markFindings(w: SkinWindow, file: string, marks: string[]): Promi
 }
 
 /**
- * Total Chaos's community frame. On X11 it lays authored (laid so again
- * after its reflowed check). On native Wayland the switch's logged
- * read-back says whether the window took the pack's default or kept its
- * size (GTK 3 on a compositor marking it tiled, ADR 0024), and the window
- * lays as its actual size asks: the frame checked where that is authored,
- * the compact layout's checks where it is reflowed.
+ * Every pack's community frame, by the standard model's slots. On X11 it
+ * lays authored (laid so again after its reflowed check). On native
+ * Wayland the switch's logged read-back says whether the window took the
+ * pack's default or kept its size (GTK 3 on a compositor marking it tiled,
+ * ADR 0024), and the window lays as its actual size asks: the frame
+ * checked where that is authored, the compact layout's checks where it is
+ * reflowed. Authored, the conversation and its composer are inside the
+ * window, side by side in width, the composer under the conversation.
  */
-async function checkTotalChaosCommunityFrame(label: string, mark: number): Promise<void> {
+async function checkCommunityFrame(file: string, label: string, mark: number): Promise<void> {
   if (nativeWayland(browser)) {
     const outcome = await switchOutcome(label, mark);
     const view = (await browser.execute(() => ({
@@ -147,56 +155,34 @@ async function checkTotalChaosCommunityFrame(label: string, mark: number): Promi
       height: innerHeight,
     }))) as { width: number; height: number };
     const served = await servedMode(browser, view);
-    if (!served) throw new Error("Total Chaos's community lays no skin tree");
-    console.log(`[branding] Total Chaos community: switch ${outcome}; ${served.why}`);
-    await skinLayoutShown(browser, served.want, `Total Chaos community (${served.why})`);
+    if (!served) throw new Error(`${file}: the community lays no skin tree`);
+    console.log(`[branding] ${file} community: switch ${outcome}; ${served.why}`);
+    await skinLayoutShown(browser, served.want, `${file} community (${served.why})`);
     if (served.want === "reflowed") {
-      await shot("total-chaos-community");
+      await shot(`${file}-community`);
       expect(await compactFindings(browser)).toEqual([]);
       return;
     }
   }
   const fits = await browser.execute(() => {
     const tree = document.querySelector(".skin-tree");
-    const box = (selector: string) => tree?.querySelector(selector)?.getBoundingClientRect();
-    const title = box('[data-skin-node="MainTitleBar"]');
-    const menu = box('[data-skin-node="MenuBar"]');
-    const body = box('[data-skin-node="Content"]');
-    const area = box('[data-skin-role="slot:chatArea"]');
-    const edit = box('[data-skin-role="slot:chatEdit"]');
-    if (!title || !menu || !body || !area || !edit) return null;
+    const box = (role: string) =>
+      tree?.querySelector(`[data-skin-role="${role}"]`)?.getBoundingClientRect();
+    const area = box("slot:chatArea");
+    const edit = box("slot:chatEdit");
+    if (!area || !edit) return { slots: false };
+    const inside = (r: DOMRect) =>
+      r.left >= 0 && r.top >= 0 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1;
     return {
-      titleGap: Math.round(menu.top - title.bottom),
-      menuGap: Math.round(body.top - menu.bottom),
-      conversationInset: area.left > body.left && area.right < body.right,
-      composerAligned:
-        edit.left === area.left && edit.right === area.right && edit.top === area.bottom,
+      slots: true,
+      inWindow: inside(area) && inside(edit),
+      beside: edit.left < area.right && area.left < edit.right,
+      under: edit.top >= area.bottom - 1,
     };
   });
-  await shot("total-chaos-community");
+  await shot(`${file}-community`);
   expect(await skinLayoutOf(browser)).toBe("authored");
-  expect(fits).toEqual({
-    titleGap: 0,
-    menuGap: 0,
-    conversationInset: true,
-    composerAligned: true,
-  });
-}
-
-/**
- * The launchers that broke before, by `<window label>:<popup name>`, that
- * never opened their popup: StealthX's MENU in the community window (no
- * popup runner and no grant there), and Combat's info switches, whose first
- * press trigger is a group page.
- */
-function neverOpened(file: string, opened: Set<string>): string[] {
-  const want: Record<string, string[]> = {
-    stealthx: ["community:ChatMenuPopup"],
-    combat: ["buddy-list:CombatInfoSkin", "chat:CombatInfoSkin"],
-  };
-  return (want[file] ?? [])
-    .filter((at) => !opened.has(at))
-    .map((at) => `${at} was never opened (opened: ${[...opened].join(", ")})`);
+  expect(fits).toEqual({ slots: true, inWindow: true, beside: true, under: true });
 }
 
 describe("no Xfire branding where the user sees", function () {
@@ -282,9 +268,7 @@ describe("no Xfire branding where the user sees", function () {
         // A pack that skins no such window leaves it the app's own layout.
         if (!(await servesTree(browser))) continue;
         found.push(...(await markFindings(w, pack.file, marks)));
-        if (pack.file === "total-chaos" && w.label === "community") {
-          await checkTotalChaosCommunityFrame(community, communityMark);
-        }
+        if (w.label === "community") await checkCommunityFrame(pack.file, community, communityMark);
       }
       // Each popup the four windows open (every pack that serves one), shot
       // while open and checked the same way.
@@ -299,7 +283,7 @@ describe("no Xfire branding where the user sees", function () {
       for (const name of packPopupNames(pack.file)) {
         if (!checked.has(name)) found.push(`No launcher opened the manifest popup ${name}`);
       }
-      found.push(...neverOpened(pack.file, opened));
+      found.push(...(await unopenedLaunches(windows, opened)));
       expect(found).toEqual([]);
     });
   }

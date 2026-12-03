@@ -109,18 +109,23 @@ function placeFaults(): string[] {
   const r = port.getBoundingClientRect();
   const left = r.left + port.clientLeft;
   const top = r.top + port.clientTop;
-  const shown = (d: Element): DOMRect => {
+  // Nothing for a node wholly outside the body's visible box (Linux dp46:
+  // the skin's ChatButtonCall scrolled below it, under ResizeBottom).
+  const shown = (d: Element): DOMRect | undefined => {
     const b = d.getBoundingClientRect();
     const x = Math.max(b.left, left);
     const y = Math.max(b.top, top);
     const w = Math.min(b.right, left + port.clientWidth) - x;
     const h = Math.min(b.bottom, top + port.clientHeight) - y;
-    return new DOMRect(x, y, Math.max(w, 0), Math.max(h, 0));
+    return w > 0 && h > 0 ? new DOMRect(x, y, w, h) : undefined;
+  };
+  const under = (a: DOMRect, d: Element): boolean => {
+    const b = shown(d);
+    return b !== undefined && meets(a, b);
   };
   const lies = (m: Element): Element | undefined =>
     drawn.find(
-      (d) =>
-        seen(d) && !m.contains(d) && !d.contains(m) && meets(m.getBoundingClientRect(), shown(d))
+      (d) => seen(d) && !m.contains(d) && !d.contains(m) && under(m.getBoundingClientRect(), d)
     );
   // A resize grip lies in the frame's border zone, over no control and no
   // drawn node: a transparent grip still takes the press (Linux skc43).
@@ -131,7 +136,7 @@ function placeFaults(): string[] {
   );
   for (const g of Array.from(root.querySelectorAll(".skin-reflow-grip"))) {
     const over = [...drawn, ...pressable].find(
-      (d) => seen(d) && !g.contains(d) && meets(g.getBoundingClientRect(), shown(d))
+      (d) => seen(d) && !g.contains(d) && under(g.getBoundingClientRect(), d)
     );
     if (over) result.push(`Grip ${(g as HTMLElement).dataset.reflowEdge} lies over ${id(over)}`);
   }
@@ -141,11 +146,58 @@ function placeFaults(): string[] {
     const over = seen(m) && !m.matches("[data-skin-role=drag]") ? lies(m) : undefined;
     if (over) result.push(`Mount ${id(m)} lies over ${id(over)}`);
   }
-  // A compact buddy list that draws tabs draws the Friends and Communities
-  // tabs (Linux skc45: Classic's, Onyx's and Simple X's showed only
-  // Communities). A knob pack cycles one knob; StealthX keeps its views in
-  // its popup rail.
+  return result;
+}
+
+/**
+ * What the compact layout fails to keep in view, run in the page: the
+ * composer as the window opens, each view's width, a buddy list's tabs.
+ */
+function keepFaults(): string[] {
+  const root = document.querySelector<HTMLElement>(".skin-reflow");
+  if (!root) return [];
+  const result: string[] = [];
+  const seen = (el: Element): boolean => el.checkVisibility({ checkVisibilityCSS: true });
+  const id = (el: Element): string => (el as HTMLElement).dataset.skinNode ?? el.className;
+  const port = root.querySelector(".skin-reflow-body") ?? root;
+  const top = port.getBoundingClientRect().top + port.clientTop;
   const tabs = Array.from(root.querySelectorAll('[data-skin-role^="tab:"]')).filter(seen);
+  // A composer is in view as the window opens (Linux dp47: Classic's
+  // group chat drew Send 17 px below the body's visible bottom).
+  if (port.scrollTop === 0) {
+    const bottom = top + port.clientHeight;
+    for (const c of Array.from(
+      root.querySelectorAll('[data-skin-role="slot:chatEdit"], [data-skin-role="slot:chatSend"]')
+    ).filter(seen)) {
+      const end = c.getBoundingClientRect().bottom;
+      if (end > bottom + 1)
+        result.push(`Composer ${id(c)} ends ${Math.round(end - bottom)} px below the window`);
+    }
+  }
+  // No shown node lays with no box at all: a pack's control drawn 0 x 0 is
+  // a hidden button (Linux dp46: InfoViewButton). A node empty in one axis
+  // only (an empty typing notice, 190 x 0) keeps its place.
+  for (const n of Array.from(root.querySelectorAll("[data-skin-node]")).filter(seen)) {
+    const r = n.getBoundingClientRect();
+    if (r.width === 0 && r.height === 0) result.push(`Node ${id(n)} lays 0 x 0`);
+  }
+  // A views container's shown view fills its width (Linux dp46: Classic's
+  // BuddyView 161 px wide in its 346 px TabbedControl).
+  for (const views of Array.from(root.querySelectorAll('[data-skin-role="views"]')).filter(seen)) {
+    const s = getComputedStyle(views);
+    const room = views.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
+    for (const v of Array.from(views.children).filter(
+      (c) => c.matches("[data-skin-node]") && seen(c)
+    )) {
+      const w = v.getBoundingClientRect().width;
+      if (w < room - 2)
+        result.push(`View ${id(v)} fills ${Math.round(w)} of ${Math.round(room)} px`);
+    }
+  }
+  // A compact buddy list that draws tabs draws the Friends and Communities
+  // tabs (Linux skc45: three packs showed only Communities). A list that
+  // switches its views by one knob, or from a rail in its popup, draws no
+  // `tab:` roles here and is not asked.
   if (root.closest('[data-skin-frame="main"]') && tabs.length > 0) {
     for (const view of ["friends", "communities"]) {
       if (!tabs.some((t) => t.matches(`[data-skin-role="tab:${view}"]`)))
@@ -155,10 +207,50 @@ function placeFaults(): string[] {
   return result;
 }
 
-/** Every compact-layout fault of the window `b` is in (`compactFaults`, `placeFaults`). */
+/**
+ * What the compact layout draws wrong, run in the page: a focus ring the
+ * body's edge would cut, and a slot's shell control painted with pack
+ * art re-sliced to its words.
+ */
+function drawFaults(): string[] {
+  const root = document.querySelector<HTMLElement>(".skin-reflow");
+  const port = root?.querySelector<HTMLElement>(".skin-reflow-body");
+  if (!root || !port) return [];
+  const result: string[] = [];
+  const seen = (el: Element): boolean => el.checkVisibility({ checkVisibilityCSS: true });
+  const id = (el: Element): string => (el as HTMLElement).dataset.skinNode ?? el.className;
+  // The focus ring reaches 4 px past a control (00-focus.css); the body
+  // clips, so it keeps that room inside its edges (Linux dp48: Alloy's
+  // attach button 3 px from the body's left edge).
+  const p = port.getBoundingClientRect();
+  const inner = {
+    left: p.left + port.clientLeft,
+    right: p.left + port.clientLeft + port.clientWidth,
+  };
+  const focusable = 'button, input, textarea, select, a[href], [tabindex]:not([tabindex="-1"])';
+  for (const c of Array.from(port.querySelectorAll(focusable)).filter(seen)) {
+    const r = c.getBoundingClientRect();
+    if (r.width === 0 || r.right < inner.left || r.left > inner.right) continue;
+    if (r.left - 4 < inner.left - 0.5 || r.right + 4 > inner.right + 0.5)
+      result.push(`Control ${id(c)} leaves its focus ring no room at the body's edge`);
+  }
+  // A slot's shell control lays as every reflowed control does: no pack
+  // bitmap re-sliced under it (Linux dp48: Combat's Send).
+  for (const b of Array.from(root.querySelectorAll('[data-skin-role^="slot:"] button')).filter(
+    seen
+  )) {
+    if (getComputedStyle(b).borderImageSource !== "none")
+      result.push(`Slot control ${id(b)} paints a border image`);
+  }
+  return result;
+}
+
+/** Every compact-layout fault of the window `b` is in (`compactFaults`, `placeFaults`, `keepFaults`, `drawFaults`). */
 export async function compactFindings(b: WebdriverIO.Browser): Promise<string[]> {
   return [
     ...((await b.execute(compactFaults)) as string[]),
     ...((await b.execute(placeFaults)) as string[]),
+    ...((await b.execute(keepFaults)) as string[]),
+    ...((await b.execute(drawFaults)) as string[]),
   ];
 }

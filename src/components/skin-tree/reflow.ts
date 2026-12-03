@@ -16,7 +16,14 @@ import { pressAction } from "./nodeQueries";
  */
 
 /** The sections in the order the flow lays them; `frame` holds no control. */
-const FLOW_SECTIONS: ReflowSection[] = ["title", "tabs", "content", "composer", "actions"];
+const FLOW_SECTIONS: ReflowSection[] = [
+  "title",
+  "controls",
+  "tabs",
+  "content",
+  "composer",
+  "actions",
+];
 
 /** Roles that stand in the flow themselves; their children (parts, titles, views) go inside them. */
 const FLOW_ROLES = new Set<ShellNode["role"]["kind"]>([
@@ -72,7 +79,7 @@ function index(nodes: ShellNode[], into = new Map<string, ShellNode>()): Map<str
 export interface Flow {
   sections: { section: ReflowSection; nodes: ShellNode[] }[];
   grips: { edge: Edge; node: ShellNode }[];
-  /** Nodes drawn in their own place (the grips): never again inside their container. */
+  /** Nodes drawn in their own place (the grips, the window controls): never again inside their container. */
   elsewhere: Set<string>;
   /** Each node’s presentation as served by the Host. */
   served: Map<string, ReflowNode>;
@@ -105,6 +112,15 @@ export function flowOf(
     }
     return false;
   };
+  // A window control stands in the title row's controls wherever the pack
+  // nests it (a MenuBar); its parts stay inside it.
+  const control = (n: ShellNode): boolean => served.get(n.id)?.section === "controls";
+  const ancestorControl = (n: ShellNode): boolean => {
+    for (let p = parent.get(n.id); p; p = parent.get(p.id)) {
+      if (control(p)) return true;
+    }
+    return false;
+  };
   const bySection = new Map<ReflowSection, ShellNode[]>(FLOW_SECTIONS.map((s) => [s, []]));
   const grips: Flow["grips"] = [];
   for (const r of reflow.nodes) {
@@ -116,6 +132,11 @@ export function flowOf(
       placed.add(n.id);
       continue;
     }
+    if (inFlow(n) && control(n) && !ancestorControl(n)) {
+      bySection.get("controls")?.push(n);
+      placed.add(n.id);
+      continue;
+    }
     if (!inFlow(n) || ancestorInFlow(n)) continue;
     bySection.get(r.section)?.push(n);
     placed.add(n.id);
@@ -123,7 +144,10 @@ export function flowOf(
   return {
     sections: FLOW_SECTIONS.map((section) => ({ section, nodes: bySection.get(section) ?? [] })),
     grips,
-    elsewhere: new Set(grips.map((g) => g.node.id)),
+    elsewhere: new Set([
+      ...grips.map((g) => g.node.id),
+      ...(bySection.get("controls") ?? []).map((n) => n.id),
+    ]),
     served,
   };
 }

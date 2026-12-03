@@ -104,21 +104,26 @@ fn pack_of(bytes: &[u8]) -> Pack {
 // bars' TheChatXCover is under the brand cover of TheChatX (branded for
 // painting Xfire's mark, brand::Marks), so no refusal copy of the title bar
 // art under it is made.
+// Each pack's chat and buddy-list info popups (the info toggles' LaunchSkin
+// InfoView, imported for every built-in) decode their controls' art once
+// for the Disabled and refusal measures: Symbiosis +11, xfire-classic +9,
+// Onyx +10, Space Cowboy +6, StealthX +10, xslimfire +9, Alloy +6,
+// Simple X +6, XGlow +4 (Combat ships none; Total Chaos's was imported).
 const PINNED: [(&str, [u64; 8]); 11] = [
-    ("symbiosis", [39220, 5817, 19277, 26, 0, 245_125, 119, 119]),
+    ("symbiosis", [39220, 5817, 19277, 26, 0, 245_125, 130, 130]),
     (
         "xfire-classic",
-        [705_960, 40618, 79010, 24, 0, 215_710, 94, 94],
+        [705_960, 40618, 79010, 24, 0, 215_710, 103, 103],
     ),
     ("combat", [0, 66146, 86310, 15, 0, 147_075, 38, 38]),
-    ("onyx", [0, 660, 2496, 10, 0, 98050, 52, 52]),
-    ("spacecowboy", [0, 3336, 6966, 6, 0, 58830, 59, 59]),
-    ("stealthx", [0, 3522, 5040, 6, 0, 58830, 84, 84]),
+    ("onyx", [0, 660, 2496, 10, 0, 98050, 62, 62]),
+    ("spacecowboy", [0, 3336, 6966, 6, 0, 58830, 65, 65]),
+    ("stealthx", [0, 3522, 5040, 6, 0, 58830, 94, 94]),
     ("total-chaos", [0, 715_159, 1_117_134, 51, 0, 68635, 58, 58]),
-    ("xslimfire", [1_823_730, 10382, 31110, 9, 0, 68635, 51, 51]),
-    ("alloy", [0, 526, 1734, 12, 0, 117_660, 43, 43]),
-    ("simple-x", [0, 4000, 8514, 12, 0, 117_660, 36, 36]),
-    ("xglow", [0, 32, 126, 3, 0, 29415, 32, 32]),
+    ("xslimfire", [1_823_730, 10382, 31110, 9, 0, 68635, 60, 60]),
+    ("alloy", [0, 526, 1734, 12, 0, 117_660, 49, 49]),
+    ("simple-x", [0, 4000, 8514, 12, 0, 117_660, 42, 42]),
+    ("xglow", [0, 32, 126, 3, 0, 29415, 36, 36]),
 ];
 
 fn row(w: Work) -> [u64; 8] {

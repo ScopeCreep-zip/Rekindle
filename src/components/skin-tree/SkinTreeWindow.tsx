@@ -38,6 +38,7 @@ import {
   hasFriendsView,
   holdsControls,
   holdsNonMenuControls,
+  insetStyle,
   isPointer,
   keyPressRuns,
   type PointerEvent,
@@ -203,10 +204,7 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
     // A text field's served inset (plan SK5): its text keeps clear of the
     // pack's controls laid over it.
     get style() {
-      const i = n().inset;
-      const inset = i
-        ? { "--field-inset-left": `${i.left}px`, "--field-inset-right": `${i.right}px` }
-        : undefined;
+      const inset = insetStyle(n());
       return inset || art() ? { ...inset, ...art() } : undefined;
     },
     get "data-reflow-show"() {

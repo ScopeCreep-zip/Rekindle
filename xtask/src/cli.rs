@@ -85,6 +85,11 @@ pub(crate) enum Command {
     GenIsolationCommands,
     /// Verify the skin registry's generated files are current and its defaults meet their constraints.
     CheckSkinRegistry,
+    /// Every built-in skin pack and NOTICE is what its recorded source
+    /// imports (plan E7.7.3), byte for byte.
+    CheckBuiltinSources,
+    /// Write every built-in skin pack and NOTICE from its recorded source.
+    ImportBuiltins,
     /// Write the skin registry's generated CSS, TS, TUI palettes and JSON Schema.
     GenSkinRegistry,
     /// Write the skin validator's pair model from the sheets and `src/styles/regions.toml`.

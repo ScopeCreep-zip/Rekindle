@@ -9,8 +9,7 @@ use rekindle_types::dto::skin_tree::{
 };
 
 use super::super::disabled::{
-    changed_pixels, shell_only, visible_difference, visibly_changed, visibly_differs, Measured,
-    VISIBLE_PIXELS,
+    changed_pixels, shell_only, visible_difference, visibly_changed, Measured, VISIBLE_PIXELS,
 };
 use super::super::test_support::{each, find, pack};
 use super::super::{popup, target};
@@ -424,46 +423,24 @@ fn the_served_copy_draws_for_a_refusal_never_for_an_inactive_window() {
     assert!(heads.contains(&format!("{sel}{refused} {{")), "{heads:#?}");
 }
 
-/// Lead ruling (DIS3): Space Cowboy's `Main DownArrow` has no art; its
-/// copy crops `StatusWrapper`'s art, which paints 18 pixels of its 270 px
-/// box. Every one of the 18 changes, so the copy is served though fewer
-/// than [`VISIBLE_PIXELS`] change.
+/// Space Cowboy's `Main DownArrow`: the import restores its declared
+/// status control with the standard art (`status_controls`, `cfd9b2d12`),
+/// so its served Disabled copy is made from its own art, visibly changed.
+/// (Before that restore it had no art and its copy cropped
+/// `StatusWrapper`'s, lead ruling DIS3; the every-painted-pixel arm that
+/// served is still checked below on synthetic art.)
 #[test]
-fn spacecowboy_down_arrow_serves_a_copy_changing_every_painted_pixel() {
-    let (served_manifest, made) = served("spacecowboy");
-    let pkg = pack("spacecowboy");
-    let layout = &served_manifest.windows[&SkinWindow::Main];
-    let tree = layout.tree.as_ref().unwrap();
-    let (win_w, win_h) = target::window(layout);
-    let boxes: HashMap<&str, [i32; 4]> = tree
-        .boxes(win_w, win_h)
-        .into_iter()
-        .map(|(n, b)| (n.id.as_str(), b))
-        .collect();
-    let mut measured = Measured::default();
-    let mut from = None;
-    walk(&tree.root, None, &boxes, &mut |n, at, under| {
-        if n.id == "DownArrow" {
-            from = Some(before(n, at, under, &pkg, &mut measured));
-        }
-    });
-    let from = from.unwrap();
-    let copy = copy_of(find(&tree.root, "DownArrow").unwrap());
-    let normal = &measured.frames[&from[&PieceSlot::Middle].image];
-    let dimmed = frame(&copy[&PieceSlot::Middle].image, &made, &pkg);
-    assert_eq!(normal.width() * normal.height(), 270);
-    let painted: Vec<_> = normal
-        .enumerate_pixels()
-        .filter(|(_, _, px)| px.0[3] > 0)
-        .collect();
-    assert_eq!(painted.len(), 18);
-    for (x, y, px) in painted {
-        assert!(
-            visibly_differs(px.0, dimmed.get_pixel(x, y).0),
-            "({x}, {y})"
-        );
-    }
-    assert!(visible_difference(normal, &dimmed) < VISIBLE_PIXELS);
+fn spacecowboy_down_arrow_serves_a_copy_of_its_own_art() {
+    let (m, made) = served("spacecowboy");
+    let tree = m.windows[&SkinWindow::Main].tree.as_ref().unwrap();
+    let n = find(&tree.root, "DownArrow").unwrap();
+    let normal = &n.art.as_ref().unwrap().normal;
+    assert_eq!(
+        normal[&PieceSlot::Middle].image,
+        "assets/frame/main/node-downarrow.png"
+    );
+    let p = pack("spacecowboy");
+    assert!(changed(normal, copy_of(n), &made, &p) >= VISIBLE_PIXELS);
 }
 
 /// Lead ruling (DIS3): the every-painted-pixel arm is only for art that
