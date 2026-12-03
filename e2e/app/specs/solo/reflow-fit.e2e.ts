@@ -2,7 +2,7 @@ import { browser, expect } from "@wdio/globals";
 import { shown } from "../../../walk/helpers.ts";
 import { type Peer, startFleet, stopFleet } from "../../fleet.ts";
 import { createIdentity, newUser } from "../../journeys.ts";
-import { compactFaults } from "../../reflow_faults.ts";
+import { compactFindings } from "../../reflow_faults.ts";
 import { shot } from "../../shots.ts";
 import { openSkinWindows, type SkinWindow } from "../../skin_windows.ts";
 import { befriendFleet } from "../../social.ts";
@@ -107,7 +107,7 @@ describe("compact skin layout", function () {
         continue;
       }
       reflowed++;
-      const faults = await browser.execute(compactFaults);
+      const faults = await compactFindings(browser);
       await shot(`${window.label}-compact`);
       expect(faults).toEqual([]);
     }

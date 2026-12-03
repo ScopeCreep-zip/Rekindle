@@ -23,7 +23,7 @@ import { BUDDY, openSettings, SETTINGS } from "../../../walk/nav.ts";
 import { markNodes, marksUnbranded, packPopupNames, popupMarkFindings } from "../../brand_marks.ts";
 import { type Peer, startFleet, stopFleet } from "../../fleet.ts";
 import { applySkin, createIdentity, newUser, skinShown, type User } from "../../journeys.ts";
-import { compactFaults } from "../../reflow_faults.ts";
+import { compactFindings } from "../../reflow_faults.ts";
 import { shot } from "../../shots.ts";
 import { openSkinWindows, type SkinWindow } from "../../skin_windows.ts";
 import { builtinPacks } from "../../skin-pack.ts";
@@ -152,7 +152,7 @@ async function checkTotalChaosCommunityFrame(mark: number): Promise<void> {
     await skinLayoutShown(browser, served.want, `Total Chaos community (${served.why})`);
     if (served.want === "reflowed") {
       await shot("total-chaos-community");
-      expect(await browser.execute(compactFaults)).toEqual([]);
+      expect(await compactFindings(browser)).toEqual([]);
       return;
     }
   }

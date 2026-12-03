@@ -8,7 +8,7 @@
  * px, a control under 24 x 24 (ADR 0024, WCAG 2.5.8), a Text control without
  * words or whose words wrap, an Icon that draws nothing, and a clipped Send.
  */
-export function compactFaults(): string[] {
+function compactFaults(): string[] {
   const root = document.querySelector<HTMLElement>(".skin-reflow");
   if (!root) return ["Missing compact layout"];
   const result: string[] = [];
@@ -59,6 +59,26 @@ export function compactFaults(): string[] {
     if ((!art || art === "none") && !el.querySelector("svg")) result.push(`Empty icon ${id(el)}`);
   }
 
+  const send = root.querySelector(".message-input-send-label");
+  if (!send) return result;
+  const text = document.createRange();
+  text.selectNodeContents(send);
+  if (text.getClientRects().length !== 1 || getComputedStyle(send).clipPath !== "none") {
+    result.push("Send label is clipped or wraps");
+  }
+  return result;
+}
+
+/**
+ * Where the compact layout's pieces lie wrong, run in the page: a cover
+ * that does not fill the node it presses, a mount over a drawn control.
+ */
+function placeFaults(): string[] {
+  const root = document.querySelector<HTMLElement>(".skin-reflow");
+  if (!root) return [];
+  const result: string[] = [];
+  const seen = (el: Element): boolean => el.checkVisibility({ checkVisibilityCSS: true });
+  const id = (el: Element): string => (el as HTMLElement).dataset.skinNode ?? el.className;
   // A cover presses over the drawn node it lies in (the Rekindle mark, a
   // menu title), filling it exactly.
   const fillsNode = (el: Element): boolean => {
@@ -75,12 +95,33 @@ export function compactFaults(): string[] {
       result.push(`Cover ${id(el)} does not fill the node it presses`);
   }
 
-  const send = root.querySelector(".message-input-send-label");
-  if (!send) return result;
-  const text = document.createRange();
-  text.selectNodeContents(send);
-  if (text.getClientRects().length !== 1 || getComputedStyle(send).clipPath !== "none") {
-    result.push("Send label is clipped or wraps");
+  // A mount (the shell's name field, a view) never lies over a drawn
+  // control outside its own subtree (Linux skc41: Classic's name over the
+  // wordmark).
+  const drawn = Array.from(
+    root.querySelectorAll("[data-reflow-show=icon], [data-reflow-show=text]")
+  );
+  const meets = (a: DOMRect, b: DOMRect): boolean =>
+    a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+  const lies = (m: Element): Element | undefined =>
+    drawn.find(
+      (d) =>
+        seen(d) &&
+        !m.contains(d) &&
+        !d.contains(m) &&
+        meets(m.getBoundingClientRect(), d.getBoundingClientRect())
+    );
+  for (const m of Array.from(root.querySelectorAll("[data-reflow-show=mount]"))) {
+    const over = seen(m) && !m.matches("[data-skin-role=drag]") ? lies(m) : undefined;
+    if (over) result.push(`Mount ${id(m)} lies over ${id(over)}`);
   }
   return result;
+}
+
+/** Every compact-layout fault of the window `b` is in (`compactFaults`, `placeFaults`). */
+export async function compactFindings(b: WebdriverIO.Browser): Promise<string[]> {
+  return [
+    ...((await b.execute(compactFaults)) as string[]),
+    ...((await b.execute(placeFaults)) as string[]),
+  ];
 }

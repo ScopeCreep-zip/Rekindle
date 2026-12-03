@@ -27,7 +27,7 @@ import { BUDDY, openSettings, SETTINGS } from "../../../walk/nav.ts";
 import { createIdentity, newUser, type User } from "../../journeys.ts";
 import { applySkin, skinShown } from "../../journeys_skins.ts";
 import { decodePng, type Rgba } from "../../png.ts";
-import { compactFaults } from "../../reflow_faults.ts";
+import { compactFindings } from "../../reflow_faults.ts";
 import { saveImage, shot } from "../../shots.ts";
 import { disagreements, silhouette } from "../../silhouette.ts";
 import { switchSize } from "../../skin-pack.ts";
@@ -548,7 +548,7 @@ describe("a pack's tiles join at its minimum and when resized larger (SKC4c)", f
           );
           if (within) faults.push(...(await checkSize(pack, "opened")));
           else
-            for (const f of (await browser.execute(compactFaults)) as string[])
+            for (const f of await compactFindings(browser))
               faults.push(`${pack.name} reflowed at ${afterApply.join("x")}: ${f}`);
           walked.push(pack.file);
           console.log(`[resize-tiles] walked ${walked.length} of ${packs.length}: ${pack.file}`);

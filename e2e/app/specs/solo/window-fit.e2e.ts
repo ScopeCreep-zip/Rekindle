@@ -19,7 +19,7 @@ import { browser, expect } from "@wdio/globals";
 import { switchTo, WAIT_MS, waitUntil } from "../../../walk/helpers.ts";
 import { BUDDY, openSettings } from "../../../walk/nav.ts";
 import { applySkin, createIdentity, newUser, skinShown, type User } from "../../journeys.ts";
-import { compactFaults } from "../../reflow_faults.ts";
+import { compactFindings } from "../../reflow_faults.ts";
 import { builtinPacks, switchSize } from "../../skin-pack.ts";
 import { switchMark, switchOutcome } from "../../switch_log.ts";
 import {
@@ -57,7 +57,7 @@ async function laysPerLimits(why: string): Promise<"authored" | "reflowed"> {
   console.log(`[fit] ${why}: ${numbers}`);
   await skinLayoutShown(browser, served.want, `${why} (${numbers})`);
   if (served.want === "reflowed") {
-    expect(await browser.execute(compactFaults)).toEqual([]);
+    expect(await compactFindings(browser)).toEqual([]);
   }
   return served.want;
 }
