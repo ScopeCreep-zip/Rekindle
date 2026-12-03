@@ -36,7 +36,9 @@ tokio-util = { version = "0.7", features = [ "rt" ] }
 subtle = "2"
 
 # IPC transport encryption (Noise IK)
-snow = { version = "=0.10.3", default-features = false, features = [ "ring-resolver" ] }
+snow = { version = "=0.10.3", default-features = false }
+chacha20poly1305 = "=0.11.0"
+getrandom = "0.4"
 curve25519-dalek = "=5.0.0"
 blake2 = "=0.11.0-rc.6"
 
