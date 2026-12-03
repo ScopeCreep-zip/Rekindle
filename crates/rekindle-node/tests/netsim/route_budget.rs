@@ -7,7 +7,8 @@
 use std::time::Duration;
 
 use rekindle_codec::ingress::{LIVENESS_PROBE_LEN, LIVENESS_TAG};
-use rekindle_netsim::Fault;
+use rekindle_db::repo::route_budget::{self, BudgetKind};
+use rekindle_netsim::{Fault, FORGETS_PEER_ROUTE, RELEASES_PEER_ROUTE};
 use rekindle_records::port::{RouteClass, RoutePauseCause, RouteState};
 use rekindle_route::budget::BUDGET_CAPACITY;
 use rekindle_route::liveness::REPORT_ROTATE_AGE;
@@ -198,6 +199,8 @@ async fn selected_route_released_before_use() {
     let ada = key(&nodes[0]);
     let bo = key(&nodes[1]);
     let routes = sim.route_blobs(0);
+    let budget_spend = persisted_route_spend(&nodes[0]).await;
+    let invalidations = invalidated_peer_routes(&sim);
     sim.fault(Fault::PoolRouteEvicted {
         node: 0,
         attempts: 1,
@@ -224,5 +227,25 @@ async fn selected_route_released_before_use() {
         1
     );
     assert_eq!(sim.route_blobs(0), routes);
+    assert_eq!(invalidated_peer_routes(&sim), invalidations);
+    assert_eq!(persisted_route_spend(&nodes[0]).await, budget_spend);
     assert!(paused(&nodes[0]).is_none());
+}
+
+async fn persisted_route_spend(node: &SimNode) -> u32 {
+    let owner = key(node);
+    let (_, _, _, spent) = node
+        .db
+        .call(move |conn| route_budget::load(conn, &owner, BudgetKind::Routes))
+        .await
+        .expect("read the identity route budget")
+        .expect("the unlocked identity has a route budget");
+    spent
+}
+
+fn invalidated_peer_routes(sim: &rekindle_netsim::Netsim) -> usize {
+    sim.trace()
+        .of(0)
+        .filter(|event| [FORGETS_PEER_ROUTE, RELEASES_PEER_ROUTE].contains(event))
+        .count()
 }
