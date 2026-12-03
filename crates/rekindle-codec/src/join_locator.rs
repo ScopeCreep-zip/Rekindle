@@ -38,7 +38,7 @@ impl JoinLocator {
             .map_err(|e| CodecError::Verification(e.to_string()))?;
         let mut message = capnp::message::Builder::new_default();
         write_op_ref(message.init_root::<op_ref::Builder<'_>>(), &self.joined_op);
-        let plaintext = Zeroizing::new(pack(&message));
+        let plaintext = Zeroizing::new(pack(&message)?);
         if plaintext.len() > MAX_PLAINTEXT {
             return Err(CodecError::Serialization(
                 "join locator exceeds its bound".into(),
@@ -51,7 +51,7 @@ impl JoinLocator {
             &plaintext,
         )
         .map_err(|e| CodecError::Verification(e.to_string()))?;
-        let mut bytes = Vec::with_capacity(HEADER_LEN + sealed.ciphertext.len());
+        let mut bytes = Vec::with_capacity(MAX_ENTRY_LEN);
         bytes.push(VERSION);
         bytes.extend_from_slice(&sealed.enc);
         bytes.extend_from_slice(&sealed.ciphertext);
@@ -68,20 +68,19 @@ impl JoinLocator {
         recipient: &ed25519_dalek::SigningKey,
         invite_id: &[u8; 16],
     ) -> Result<Self, CodecError> {
-        if !(HEADER_LEN + hpke::TAG_LEN..=MAX_ENTRY_LEN).contains(&bytes.len())
-            || bytes[0] != VERSION
-        {
-            return Err(CodecError::Deserialization(
-                "invalid join locator carrier".into(),
-            ));
+        let invalid = || CodecError::Deserialization("invalid join locator carrier".into());
+        let (version, body) = bytes.split_first().ok_or_else(invalid)?;
+        let (enc, ciphertext) = body.split_at_checked(hpke::ENC_LEN).ok_or_else(invalid)?;
+        if *version != VERSION || bytes.len() > MAX_ENTRY_LEN || ciphertext.len() < hpke::TAG_LEN {
+            return Err(invalid());
         }
         let secret = Zeroizing::new(pseudonym_to_x25519(recipient).to_bytes());
         let plaintext = hpke::open_base(
             &secret,
             domains::JOIN_LOCATOR,
             invite_id,
-            &bytes[1..HEADER_LEN],
-            &bytes[HEADER_LEN..],
+            enc,
+            ciphertext,
         )
         .map_err(|e| CodecError::Verification(e.to_string()))?;
         let message = unpack_bounded(&plaintext, Bound::packed(MAX_PLAINTEXT))?;
