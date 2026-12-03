@@ -133,7 +133,8 @@ function applyGovernance(g: GovernanceEvent): void {
   // FX3: the community key we hold, current or waiting on a key holder.
   if ("keyStatus" in g) {
     const { community, status } = g.keyStatus;
-    if (communityState.communities[community]) {
+    const row = communityState.communities[community];
+    if (row && !row.withdrawn) {
       setCommunityState("communities", community, "keyStatus", status);
       refreshCommunityMembers(community);
     }

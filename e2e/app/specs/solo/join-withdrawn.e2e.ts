@@ -7,7 +7,7 @@
 // is the second redemption, Cara refuses it, and the Host withdraws the join
 // (netsim join_withdrawn.rs, with real peers: the inviter offline in place
 // of Fault::Unanswered, the logout in place of the record-write fault).
-// Ari's buddy list must drop the community and say the Host's words, once.
+// Ari's buddy list must drop the community and each window says the Host's words once.
 // Each state a shot.
 
 import { browser, expect } from "@wdio/globals";
@@ -17,8 +17,9 @@ import { communitiesTab, createIdentity, joinCommunity, logOut, newUser, openCom
 import { shot } from "../../shots.ts";
 
 const COMMUNITY = `Refusal Hall ${Date.now() % 100000}`;
-/** The Host's words for an invite whose one use is taken (rekindle_types JoinRefusal::InviteUsedUp withdrawn_text). */
+/** The Host's words for an invite whose one use is taken. */
 const USED_UP = "This invite has already been used";
+const WITHDRAWAL = `The inviter refused this join. ${USED_UP}. Ask for a new invite.`;
 
 /** From now on, record in the page the text of every toast added (a toast dismisses itself, so it is counted as it appears). */
 async function recordToasts(): Promise<void> {
@@ -92,15 +93,40 @@ describe("a join the inviter refuses after it returned is withdrawn, in the Host
     );
     await shot("withdrawn-in-place");
     await browser.pause(5000);
-    const kept = (await browser.execute(
-      (n: string) => ({
-        banner: document.querySelector(".removal-banner-text")?.textContent ?? "",
-        held: Array.from(document.querySelectorAll(".community-sidebar .community-item")).some((r) => (r.textContent ?? "").includes(n)),
-      }),
+    const kept = await browser.execute(
+      (n: string, refusal: string) => {
+        const composer = document.querySelector<HTMLTextAreaElement>("textarea.message-input-field");
+        // The composer exposes its disabled reason in attributes as well as visible text.
+        const surface = [
+          document.body.innerText,
+          ...Array.from(
+            document.querySelectorAll("[placeholder], [title], [aria-description]"),
+          ).flatMap((element) =>
+            ["placeholder", "title", "aria-description"].map(
+              (name) => element.getAttribute(name) ?? "",
+            ),
+          ),
+        ];
+        return {
+          banner: document.querySelector(".removal-banner-text")?.textContent ?? "",
+          refusalCount: surface.reduce((count, text) => count + text.split(refusal).length - 1, 0),
+          keyPending: document.querySelector(".key-pending-notice:not(.catch-up-notice)") !== null,
+          composerDisabled: composer?.disabled,
+          composerPlaceholder: composer?.placeholder,
+          held: Array.from(document.querySelectorAll(".community-sidebar .community-item")).some(
+            (row) => (row.textContent ?? "").includes(n),
+          ),
+        };
+      },
       COMMUNITY.slice(0, 24),
-    )) as { banner: string; held: boolean };
+      USED_UP,
+    );
     await shot("withdrawn-in-place-later");
-    expect(kept.banner).toContain(USED_UP);
+    expect(kept.banner).toBe(WITHDRAWAL);
+    expect(kept.refusalCount).toBe(1);
+    expect(kept.keyPending).toBe(false);
+    expect(kept.composerDisabled).toBe(true);
+    expect(kept.composerPlaceholder).toBe("Posting is disabled because the join was refused.");
     expect(kept.held).toBe(true);
     await browser.switchToWindow(buddy);
     await communitiesTab(browser);

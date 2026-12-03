@@ -207,8 +207,7 @@ function applyMembershipRow(m: MembershipEvent, notices: boolean): void {
   }
 }
 
-/** Membership events that write no community row: join progress, a
- *  withdrawn join, and our own removal (written on no row: the row goes). */
+/** Membership events that can be applied without reading a community row. */
 function applyMembershipNotice(m: MembershipEvent, notices: boolean): void {
   if ("forgotten" in m) {
     // The Host forgot the community (LF1): drop its row and, when it was the
@@ -228,7 +227,9 @@ function applyMembershipNotice(m: MembershipEvent, notices: boolean): void {
       dropCommunity(community);
       addToast(reasonText, "error");
     } else if (communityState.communities[community]) {
-      setCommunityState("communities", community, "withdrawn", { reasonText });
+      // The open window retains the row. Its key wait ends with the Host's
+      // withdrawal event.
+      setCommunityState("communities", community, { withdrawn: { reasonText }, keyStatus: null });
     }
     return;
   }
