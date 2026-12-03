@@ -1,4 +1,4 @@
-import { createEffect, createRoot, untrack } from "solid-js";
+import { createRoot, createTrackedEffect, untrack } from "solid-js";
 import { communityState } from "../../stores/community.store";
 
 /**
@@ -13,7 +13,7 @@ export function onCommunityListed(community: string, apply: () => void): void {
     return;
   }
   createRoot((dispose) => {
-    createEffect(() => {
+    createTrackedEffect(() => {
       if (!communityState.communities[community]) return;
       dispose();
       untrack(apply);

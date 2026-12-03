@@ -1,4 +1,4 @@
-import { type Component, createEffect, createMemo, createSignal, For, Show } from "solid-js";
+import { type Component, createMemo, createSignal, createTrackedEffect, For, Show } from "solid-js";
 import type { CommunityCapability } from "../../ipc/commands/dto_capabilities";
 import type { Community } from "../../stores/community.store";
 import { deniedFor } from "../../utils/denied";
@@ -88,7 +88,7 @@ const CommunitySettingsModal: Component<CommunitySettingsModalProps> = (props) =
     ];
   });
 
-  createEffect(() => {
+  createTrackedEffect(() => {
     if (props.isOpen) {
       setActiveTab("overview");
       setConfirmAction(null);

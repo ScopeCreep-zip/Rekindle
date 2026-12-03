@@ -1,20 +1,20 @@
+import type { JSX } from "@solidjs/web";
+import { Dynamic } from "@solidjs/web";
 import {
   type Component,
   createEffect,
   createMemo,
   createSignal,
+  createStore,
+  createTrackedEffect,
   For,
-  type JSX,
   Match,
-  on,
   onCleanup,
   Show,
   Switch,
   untrack,
   useContext,
 } from "solid-js";
-import { createStore, produce } from "solid-js/store";
-import { Dynamic } from "solid-js/web";
 import { handleOpenDocs, openSettingsTab } from "../../actions/app_menu.actions";
 import { dispatchSkinAction, registerShellRunner } from "../../actions/skin.actions";
 import { skinLayoutMode } from "../../hooks/skin_layout";
@@ -271,9 +271,9 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
 
   const children = (): JSX.Element => (
     <>
-      <LabelsAbove.Provider value={label() ? [...above, label()!.text] : above}>
+      <LabelsAbove value={label() ? [...above, label()!.text] : above}>
         <Children node={n()} />
-      </LabelsAbove.Provider>
+      </LabelsAbove>
       <Show when={label() && !(served() && above.includes(label()!.text)) ? label() : undefined}>
         {(visible) => <NodeLabelView label={visible()} />}
       </Show>
@@ -472,14 +472,18 @@ const SkinTreeWindow: Component<{
   const place = placeKey(shownSkin(), props.shell.window, props.shell.popup?.name);
   const start = restorePlace(place, props.shell.root);
   const [state, setState] = createStore<TreeState>(start.state);
-  createEffect(() => keepPlace(place, { nodes: {}, view: state.view, pages: { ...state.pages } }));
+  createTrackedEffect(() => {
+    keepPlace(place, { nodes: {}, view: state.view, pages: { ...state.pages } });
+  });
   onCleanup(recordUi(place));
   const [nameEdits, setNameEdits] = createSignal(0);
   const root = (): ShellNode[] => props.shell.root;
 
   const treeOp = (node: string, action: SkinAction, cause?: StateCause): boolean => {
     let done = false;
-    setState(produce((s) => (done = applyTreeOp(s, node, action, root(), cause))));
+    setState((s) => {
+      done = applyTreeOp(s, node, action, root(), cause);
+    });
     return done;
   };
   const run = (node: string, action: SkinAction): void => {
@@ -489,7 +493,7 @@ const SkinTreeWindow: Component<{
   // The pack's state triggers, run on their events (a signal turning on,
   // a view being shown), in document order.
   let before: { set: SkinSignalSet | null; view: ViewKey } | null = null;
-  createEffect(() => {
+  createTrackedEffect(() => {
     const now = { set: skinSignals(), view: state.view };
     if (!now.set) return;
     untrack(() => {
@@ -539,7 +543,7 @@ const SkinTreeWindow: Component<{
       ? flowOf(reflow, props.shell.root, parent())
       : undefined;
   });
-  createEffect(on(flow, () => queueMicrotask(() => restoreUi(place))));
+  createEffect(flow, () => queueMicrotask(() => restoreUi(place)));
   // The tree's signal state, as the real-app suite reads it, in both modes.
   const signalAttrs = (): Record<string, string> => ({
     "data-skin-signals": skinSignals() ? "live" : "none",
@@ -548,7 +552,7 @@ const SkinTreeWindow: Component<{
   });
 
   return (
-    <TreeCtx.Provider
+    <TreeCtx
       value={{
         views: props.views,
         communities: props.communities,
@@ -589,7 +593,7 @@ const SkinTreeWindow: Component<{
           />
         )}
       </Show>
-    </TreeCtx.Provider>
+    </TreeCtx>
   );
 };
 

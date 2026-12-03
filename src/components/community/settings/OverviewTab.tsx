@@ -1,4 +1,4 @@
-import { type Component, createEffect, createSignal, createUniqueId, Show } from "solid-js";
+import { type Component, createSignal, createTrackedEffect, createUniqueId, Show } from "solid-js";
 import { handleUpdateCommunityInfo } from "../../../actions/community.actions";
 import type { Community } from "../../../stores/community.store";
 import { addToast } from "../../../stores/toast.store";
@@ -22,7 +22,7 @@ const OverviewTab: Component<OverviewTabProps> = (props) => {
   const [copied, setCopied] = createSignal(false);
   const [savingOverview, setSavingOverview] = createSignal(false);
 
-  createEffect(() => {
+  createTrackedEffect(() => {
     setEditName(props.community.name);
     setEditDescription(props.community.description ?? "");
   });

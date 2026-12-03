@@ -29,15 +29,17 @@ const ParticipantTile: Component<{
 
   return (
     <div
-      class="call-stage-tile"
-      classList={{
-        "call-stage-tile-spotlight": props.spotlighted,
-        "call-stage-tile-speaking": isSpeaking(),
-        // Mirror only the SELF CAMERA surface — screens must read
-        // normally (mirrored text), remotes are never mirrored.
-        "call-stage-tile-mirror": props.tile.mirror === true,
-        "call-stage-tile-screen": props.tile.isScreen,
-      }}
+      class={[
+        "call-stage-tile",
+        {
+          "call-stage-tile-spotlight": props.spotlighted,
+          "call-stage-tile-speaking": isSpeaking(),
+          // Mirror only the SELF CAMERA surface — screens must read
+          // normally (mirrored text), remotes are never mirrored.
+          "call-stage-tile-mirror": props.tile.mirror === true,
+          "call-stage-tile-screen": props.tile.isScreen,
+        },
+      ]}
     >
       <Show
         when={props.tile.canvas}
@@ -79,7 +81,7 @@ const ParticipantTile: Component<{
       <button
         type="button"
         class="call-stage-tile-spotlight-btn"
-        aria-pressed={!!props.spotlighted}
+        aria-pressed={props.spotlighted ? "true" : "false"}
         aria-label={`Spotlight ${name()}`}
         onDblClick={() => props.onSpotlight?.()}
         onClick={(e) => {

@@ -1,4 +1,4 @@
-import { type Component, createEffect, createSignal, For, onMount, Show } from "solid-js";
+import { type Component, createSignal, createTrackedEffect, For, onSettled, Show } from "solid-js";
 import { sendSkinSelection } from "../../actions/skin.actions";
 import { loadTransfers } from "../../actions/transfer.actions";
 import type { TransferRow, TransferState } from "../../ipc/commands/dto_transfer";
@@ -33,12 +33,14 @@ const FilesView: Component<{
 }> = (props) => {
   const [selected, setSelected] = createSignal<string | null>(null);
 
-  onMount(() => {
-    if (!transfersState.loaded) void loadTransfers();
+  onSettled(() => {
+    void (() => {
+      if (!transfersState.loaded) void loadTransfers();
+    })();
   });
 
   // A selected transfer the Host removed is no longer the selection.
-  createEffect(() => {
+  createTrackedEffect(() => {
     const id = selected();
     if (id !== null && !transfersState.rows[id]) {
       setSelected(null);
@@ -77,8 +79,8 @@ const FilesView: Component<{
                   <div
                     class="files-view-row"
                     role="option"
-                    tabIndex={0}
-                    aria-selected={selected() === id}
+                    tabindex={0}
+                    aria-selected={selected() === id ? "true" : "false"}
                     data-state={r().state}
                     onClick={() => void select(r())}
                     onDblClick={() => void select(r()).then(() => props.onExecute(r()))}

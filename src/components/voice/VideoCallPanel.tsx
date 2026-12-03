@@ -33,7 +33,7 @@ const VideoCallPanel: Component<VideoCallPanelProps> = (props) => {
   const vm = useVideoCallPanel(props);
 
   return (
-    <div class="video-call-panel" classList={{ "video-call-panel-hidden": !props.visible }}>
+    <div class={["video-call-panel", { "video-call-panel-hidden": !props.visible }]}>
       <Show when={vm.error()}>
         <div class="search-panel-error" role="alert">
           {vm.error()}

@@ -1,6 +1,6 @@
 import path from "node:path";
 import { defineConfig } from "vite";
-import solid from "vite-plugin-solid";
+import solid from "@solidjs/vite-plugin";
 import tailwindcss from "@tailwindcss/vite";
 
 const host = process.env.TAURI_DEV_HOST;
@@ -9,7 +9,7 @@ export default defineConfig({
   plugins: [solid(), tailwindcss()],
   resolve: {
     alias: {
-      "@": path.resolve(__dirname, "src"),
+      "@": path.resolve(import.meta.dirname, "src"),
     },
   },
 
@@ -24,8 +24,7 @@ export default defineConfig({
       "@tauri-apps/api/event",
       "@tauri-apps/api/window",
       "solid-js",
-      "solid-js/web",
-      "solid-js/store",
+      "@solidjs/web",
     ],
   },
 
@@ -74,7 +73,7 @@ export default defineConfig({
       process.env.TAURI_ENV_PLATFORM === "windows"
         ? "chrome111"
         : "safari16.4",
-    minify: !process.env.TAURI_ENV_DEBUG ? "esbuild" : false,
+    minify: !process.env.TAURI_ENV_DEBUG ? "oxc" : false,
     sourcemap: !!process.env.TAURI_ENV_DEBUG,
     chunkSizeWarningLimit: 1024,
     reportCompressedSize: false,

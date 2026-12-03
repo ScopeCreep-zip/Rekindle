@@ -1,4 +1,4 @@
-import { type Component, For, onCleanup, onMount } from "solid-js";
+import { type Component, For, onCleanup, onSettled } from "solid-js";
 import { setShortcutsHelpOpen, shortcutsHelpOpen } from "../../stores/shortcuts_help.store";
 import { isHelpChord, keyLabel, SHORTCUT_SECTIONS } from "../../utils/keyboard_shortcuts";
 import { createScrollFocus } from "../../utils/scroll_focus";
@@ -19,7 +19,9 @@ const KeyboardShortcutsDialog: Component = () => {
       setShortcutsHelpOpen(true);
     }
   }
-  onMount(() => window.addEventListener("keydown", onKeyDown));
+  onSettled(() => {
+    void (() => window.addEventListener("keydown", onKeyDown))();
+  });
   onCleanup(() => window.removeEventListener("keydown", onKeyDown));
 
   return (
@@ -35,7 +37,7 @@ const KeyboardShortcutsDialog: Component = () => {
         class="shortcuts-help"
         aria-label="All shortcuts"
         ref={scrollFocus.setElement}
-        tabIndex={scrollFocus.tabIndex()}
+        tabindex={scrollFocus.tabIndex()}
       >
         <For each={SHORTCUT_SECTIONS}>
           {(section) => (

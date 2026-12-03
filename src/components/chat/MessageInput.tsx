@@ -1,5 +1,12 @@
 import { Popover } from "@kobalte/core/popover";
-import { type Component, createEffect, createSignal, createUniqueId, For, Show } from "solid-js";
+import {
+  type Component,
+  createSignal,
+  createTrackedEffect,
+  createUniqueId,
+  For,
+  Show,
+} from "solid-js";
 import { canSend } from "../../actions/chat.actions";
 import { handleUploadAttachment } from "../../actions/community.actions";
 import { voiceState } from "../../stores/voice.store";
@@ -35,7 +42,7 @@ const MessageInput: Component<MessageInputProps> = (props) => {
   const slowmode = useSlowmode(props);
 
   // When entering edit mode, populate the input with the message body.
-  createEffect(() => {
+  createTrackedEffect(() => {
     const edit = props.editMode;
     if (edit) setBody(edit.body);
   });
@@ -169,7 +176,7 @@ const MessageInput: Component<MessageInputProps> = (props) => {
                 ? "Recording voice — release to send"
                 : "Hold to record a voice message"
             }
-            aria-pressed={recorder.recording()}
+            aria-pressed={recorder.recording() ? "true" : "false"}
             disabled={blocked()}
             aria-description={blockedReason()}
             onMouseDown={() => void recorder.startRecording()}
@@ -198,7 +205,7 @@ const MessageInput: Component<MessageInputProps> = (props) => {
             title={blockedReason() ?? "Insert emoji"}
             aria-label="Insert emoji"
             aria-description={blockedReason()}
-            aria-pressed={showEmojiPicker()}
+            aria-pressed={showEmojiPicker() ? "true" : "false"}
           >
             <SkinGlyph name="emoticon" />
           </Popover.Trigger>
@@ -231,7 +238,7 @@ const MessageInput: Component<MessageInputProps> = (props) => {
           aria-label={props.label}
           role="combobox"
           aria-autocomplete="list"
-          aria-expanded={mentionOpen()}
+          aria-expanded={mentionOpen() ? "true" : "false"}
           aria-controls={mentionOpen() ? mentionListId : undefined}
           aria-activedescendant={
             mentionOpen() ? mentionOptionId(mentions.mentionSelected()) : undefined
@@ -274,10 +281,10 @@ const MessageInput: Component<MessageInputProps> = (props) => {
               {(candidate, index) => (
                 <div
                   role="option"
-                  tabIndex={-1}
+                  tabindex={-1}
                   id={mentionOptionId(index())}
-                  aria-selected={index() === mentions.mentionSelected()}
-                  aria-disabled={candidate.deniedReason !== undefined}
+                  aria-selected={index() === mentions.mentionSelected() ? "true" : "false"}
+                  aria-disabled={candidate.deniedReason !== undefined ? "true" : "false"}
                   aria-describedby={
                     candidate.deniedReason !== undefined
                       ? `${mentionOptionId(index())}-reason`

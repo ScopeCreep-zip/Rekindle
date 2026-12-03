@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, onCleanup } from "solid-js";
+import { createMemo, createSignal, createTrackedEffect } from "solid-js";
 import type { MessageInputProps } from "./types";
 
 // Persists the most recent successful-send timestamp per channel/peer across
@@ -13,11 +13,11 @@ export function useSlowmode(props: MessageInputProps) {
   const [now, setNow] = createSignal(Date.now());
 
   // Tick once per second so the countdown updates. Only when slowmode applies.
-  createEffect(() => {
+  createTrackedEffect(() => {
     const seconds = props.slowmodeSeconds ?? 0;
     if (seconds <= 0 || props.bypassSlowmode) return;
     const interval = window.setInterval(() => setNow(Date.now()), 1000);
-    onCleanup(() => window.clearInterval(interval));
+    return () => window.clearInterval(interval);
   });
 
   const cooldownRemainingMs = createMemo(() => {

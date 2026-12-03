@@ -1,4 +1,4 @@
-import { type Component, createEffect, createSignal, For, Show } from "solid-js";
+import { type Component, createSignal, createTrackedEffect, For, Show } from "solid-js";
 import { handleFollowSuccessor, trackSuccessors } from "../../actions/community/successor";
 import { communityState } from "../../stores/community.store";
 import { openSuccessorOffers } from "../../stores/successor.store";
@@ -15,7 +15,7 @@ const SuccessorOffers: Component = () => {
   const [error, setError] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
   // Offers made before this window opened, per community we hold.
-  createEffect(() => {
+  createTrackedEffect(() => {
     for (const id of Object.keys(communityState.communities)) trackSuccessors(id);
   });
   // A successor we already hold (we published it, or followed it from

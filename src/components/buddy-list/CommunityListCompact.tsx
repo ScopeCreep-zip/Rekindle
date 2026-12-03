@@ -1,4 +1,4 @@
-import { type Component, createEffect, createMemo, createSignal, For, Show } from "solid-js";
+import { type Component, createMemo, createSignal, createTrackedEffect, For, Show } from "solid-js";
 import { sendSkinSelection } from "../../actions/skin.actions";
 import { commands } from "../../ipc/commands";
 import { buddyListUI } from "../../stores/buddylist-ui.store";
@@ -32,11 +32,11 @@ const CommunityListCompact: Component = () => {
   // a skin's Open and Leave act on it and are disabled without one.
   const [selected, setSelected] = createSignal<string | null>(null);
   // A community no longer listed (left, removed) is no longer selected.
-  createEffect(() => {
+  createTrackedEffect(() => {
     const id = selected();
     if (id !== null && !(id in communityState.communities)) setSelected(null);
   });
-  createEffect(() => {
+  createTrackedEffect(() => {
     const id = selected();
     void sendSkinSelection(
       id !== null
@@ -73,8 +73,8 @@ const CommunityListCompact: Component = () => {
                   <div
                     class={`community-item${selected() === community.id ? " community-item-selected" : ""}`}
                     role="option"
-                    tabIndex={0}
-                    aria-selected={selected() === community.id}
+                    tabindex={0}
+                    aria-selected={selected() === community.id ? "true" : "false"}
                     onClick={() => setSelected(community.id)}
                     onDblClick={() => handleDoubleClick(community)}
                     onKeyDown={(e) => {

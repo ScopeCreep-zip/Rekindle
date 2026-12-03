@@ -31,43 +31,72 @@ export async function initVoiceEventListener(): Promise<UnlistenFn> {
       const { scope, joinHandshake, mediaReady } = event.localJoined;
       // The handshake and media readiness as the Host had them when the
       // session started (VN3), never assumed here.
-      setVoiceState({
-        isConnected: true,
-        channelId: sessionKey(scope),
-        activeCallType: callType(scope),
-        joinHandshake,
-        mediaReady,
+      setVoiceState((draft) => {
+        Object.assign(draft, {
+          isConnected: true,
+          channelId: sessionKey(scope),
+          activeCallType: callType(scope),
+          joinHandshake,
+          mediaReady,
+        });
       });
     } else if ("joined" in event) {
       const { pseudonym, displayName } = event.joined;
-      setVoiceState("participants", (prev) =>
-        prev.some((p) => p.publicKey === pseudonym)
+      setVoiceState((draft) => {
+        const prev = draft.participants;
+        draft.participants = prev.some((p) => p.publicKey === pseudonym)
           ? prev.map((p) => (p.publicKey === pseudonym ? { ...p, displayName } : p))
-          : [...prev, { publicKey: pseudonym, displayName, isMuted: false, isSpeaking: false }]
-      );
+          : [...prev, { publicKey: pseudonym, displayName, isMuted: false, isSpeaking: false }];
+      });
     } else if ("left" in event) {
       const { pseudonym } = event.left;
-      setVoiceState("participants", (prev) => prev.filter((p) => p.publicKey !== pseudonym));
+      setVoiceState((draft) => {
+        const prev = draft.participants;
+        draft.participants = prev.filter((p) => p.publicKey !== pseudonym);
+      });
     } else if ("speakingChanged" in event) {
       const { pseudonym, speaking } = event.speakingChanged;
-      setVoiceState("participants", (p) => p.publicKey === pseudonym, "isSpeaking", speaking);
+      setVoiceState((draft) => {
+        for (const row of draft["participants"].filter((p) => p.publicKey === pseudonym)) {
+          row["isSpeaking"] = speaking;
+        }
+      });
     } else if ("muteChanged" in event) {
       const { targetPseudonym, muted } = event.muteChanged;
-      setVoiceState("participants", (p) => p.publicKey === targetPseudonym, "isMuted", muted);
+      setVoiceState((draft) => {
+        for (const row of draft["participants"].filter((p) => p.publicKey === targetPseudonym)) {
+          row["isMuted"] = muted;
+        }
+      });
     } else if ("connectionQuality" in event) {
       const q = event.connectionQuality;
-      setVoiceState("connectionQuality", q.quality);
-      setVoiceState("rxOverflowDrops", q.rxOverflowDrops);
-      setVoiceState("rxLateDrops", q.rxLateDrops);
-      setVoiceState("rxKeyDrops", q.rxKeyDrops);
-      setVoiceState("ingressDrops", q.ingressDrops);
+      setVoiceState((draft) => {
+        draft.connectionQuality = q.quality;
+      });
+      setVoiceState((draft) => {
+        draft.rxOverflowDrops = q.rxOverflowDrops;
+      });
+      setVoiceState((draft) => {
+        draft.rxLateDrops = q.rxLateDrops;
+      });
+      setVoiceState((draft) => {
+        draft.rxKeyDrops = q.rxKeyDrops;
+      });
+      setVoiceState((draft) => {
+        draft.ingressDrops = q.ingressDrops;
+      });
       // Keep the last known measurement when a window carried none,
       // so the readout doesn't blink empty between reports.
       if (q.link !== null) {
-        setVoiceState("link", q.link);
+        setVoiceState((draft) => {
+          draft.link = q.link;
+        });
       }
     } else if ("deviceChanged" in event) {
-      setVoiceState("deviceChangeCount", (prev) => prev + 1);
+      setVoiceState((draft) => {
+        const prev = draft.deviceChangeCount;
+        draft.deviceChangeCount = prev + 1;
+      });
     } else if ("packetsDropped" in event) {
       // W14.4 — backend tells us audio packets were dropped over
       // the last 1 s. Toast so the user sees an objective signal
@@ -140,14 +169,16 @@ export async function handleLeaveVoice(): Promise<void> {
       voiceEventUnlisten = null;
     }
 
-    setVoiceState({
-      isConnected: false,
-      channelId: null,
-      participants: [],
-      connectionQuality: "good",
-      activeCallType: null,
-      joinHandshake: null,
-      mediaReady: null,
+    setVoiceState((draft) => {
+      Object.assign(draft, {
+        isConnected: false,
+        channelId: null,
+        participants: [],
+        connectionQuality: "good",
+        activeCallType: null,
+        joinHandshake: null,
+        mediaReady: null,
+      });
     });
 
     // Clear our Voice session location so the roster stops showing us in the
@@ -171,7 +202,9 @@ export async function handleToggleMute(): Promise<void> {
 export async function handleSetMuted(muted: boolean): Promise<void> {
   try {
     await commands.setMute(muted);
-    setVoiceState("isMuted", muted);
+    setVoiceState((draft) => {
+      draft.isMuted = muted;
+    });
   } catch (e) {
     // Never silent: the Host's words (a pack's Mute in any window).
     addToast(errorMessage(e), "error");
@@ -182,7 +215,9 @@ export async function handleToggleDeafen(): Promise<void> {
   try {
     const newDeafened = !voiceState.isDeafened;
     await commands.setDeafen(newDeafened);
-    setVoiceState("isDeafened", newDeafened);
+    setVoiceState((draft) => {
+      draft.isDeafened = newDeafened;
+    });
   } catch (e) {
     console.error("Failed to toggle deafen:", e);
   }

@@ -1,4 +1,4 @@
-import { type Component, createEffect, createSignal, For, onCleanup, Show } from "solid-js";
+import { type Component, createSignal, createTrackedEffect, For, onCleanup, Show } from "solid-js";
 import {
   handleCreateCommunityInvite,
   handleListCommunityInvites,
@@ -39,7 +39,7 @@ const InvitesTab: Component<InvitesTabProps> = (props) => {
   const expiryTimer = setInterval(() => setTick((t) => t + 1), 60_000);
   onCleanup(() => clearInterval(expiryTimer));
 
-  createEffect(() => {
+  createTrackedEffect(() => {
     if ((props.revokeDenied === null || props.canCreateInvite) && !loaded()) {
       setLoaded(true);
       handleListCommunityInvites(props.communityId);
@@ -143,7 +143,7 @@ const InvitesTab: Component<InvitesTabProps> = (props) => {
           <input
             class="form-input"
             type="text"
-            readOnly
+            readonly
             value={createdLink()!}
             onClick={(e) => e.currentTarget.select()}
           />

@@ -1,4 +1,12 @@
-import { type Component, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import {
+  type Component,
+  createMemo,
+  createSignal,
+  For,
+  onCleanup,
+  onSettled,
+  Show,
+} from "solid-js";
 import { useReducedMotion } from "../../hooks/useReducedMotion";
 import ExpressionPicker from "../community/ExpressionPicker";
 
@@ -241,9 +249,11 @@ const EmojiPicker: Component<EmojiPickerProps> = (props) => {
     }
   }
 
-  onMount(() => {
-    document.addEventListener("mousedown", handleClickOutside);
-    requestAnimationFrame(() => searchRef?.focus());
+  onSettled(() => {
+    void (() => {
+      document.addEventListener("mousedown", handleClickOutside);
+      requestAnimationFrame(() => searchRef?.focus());
+    })();
   });
 
   onCleanup(() => {

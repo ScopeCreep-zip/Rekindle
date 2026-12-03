@@ -1,4 +1,4 @@
-import { type Component, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { type Component, createSignal, For, onSettled, Show } from "solid-js";
 import SkinCredits from "../../components/settings/SkinCredits";
 import SkinTrialPrompt from "../../components/settings/SkinTrialPrompt";
 import {
@@ -80,7 +80,7 @@ const AppearanceTab: Component = () => {
 
   const refresh = (): void => void run(() => commands.listSkins());
 
-  onMount(() => {
+  onSettled(() => {
     refresh();
     const ticker = window.setInterval(() => setNow(Date.now()), 250);
     const trialSub = subscribeSkinTrial((t) => {
@@ -94,12 +94,12 @@ const AppearanceTab: Component = () => {
       setFailed(f);
       if (f.reverted) refresh();
     });
-    onCleanup(() => {
+    return () => {
       window.clearInterval(ticker);
       void trialSub.then((unlisten) => unlisten());
       void skinSub.then((unlisten) => unlisten());
       void failedSub.then((unlisten) => unlisten());
-    });
+    };
   });
 
   /** The skin every window shows now: the trial's, else the stored one. */
@@ -122,7 +122,7 @@ const AppearanceTab: Component = () => {
   }
 
   const row = (skin: SkinEntry, index: () => number) => (
-    <div class="skin-row" classList={{ "skin-row-shown": shown() === skin.id }}>
+    <div class={["skin-row", { "skin-row-shown": shown() === skin.id }]}>
       <label class="settings-option skin-choice">
         <input
           type="radio"
@@ -150,7 +150,7 @@ const AppearanceTab: Component = () => {
           type="button"
           class="skin-row-btn skin-info"
           aria-label={`Credits for ${skin.name}`}
-          aria-expanded={creditsOf() === skin.id}
+          aria-expanded={creditsOf() === skin.id ? "true" : "false"}
           aria-controls={`skin-credits-${index()}`}
           onClick={() => setCreditsOf(creditsOf() === skin.id ? null : skin.id)}
         >

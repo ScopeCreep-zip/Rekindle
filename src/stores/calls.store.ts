@@ -1,4 +1,4 @@
-import { createStore } from "solid-js/store";
+import { createStore } from "solid-js";
 import type { CallParticipant } from "../ipc/channels/chat_events";
 
 /** Plan §Failure 5 — frontend mirror of backend call state. The backend

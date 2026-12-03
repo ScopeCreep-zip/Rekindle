@@ -90,7 +90,11 @@ const MenuBar: Component = () => {
           <Menubar.Content class="menu-dropdown">
             <Menubar.Item
               class="menu-dropdown-item"
-              onSelect={() => setBuddyListUI("showStartGroupCall", true)}
+              onSelect={() =>
+                setBuddyListUI((draft) => {
+                  draft.showStartGroupCall = true;
+                })
+              }
             >
               Start Group Call…
             </Menubar.Item>

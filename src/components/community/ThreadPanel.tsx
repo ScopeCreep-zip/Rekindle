@@ -1,4 +1,4 @@
-import { type Component, createEffect, createSignal, For, Show } from "solid-js";
+import { type Component, createSignal, createTrackedEffect, For, Show } from "solid-js";
 import type { Message } from "../../stores/chat.store";
 import type { Thread } from "../../stores/community.store";
 import { messageCount } from "../../utils/formatting";
@@ -34,7 +34,7 @@ const ThreadPanel: Component<ThreadPanelProps> = (props) => {
   const [body, setBody] = createSignal("");
   let containerRef: HTMLDivElement | undefined;
 
-  createEffect(() => {
+  createTrackedEffect(() => {
     props.messages.length;
     requestAnimationFrame(() => {
       if (containerRef) containerRef.scrollTop = containerRef.scrollHeight;

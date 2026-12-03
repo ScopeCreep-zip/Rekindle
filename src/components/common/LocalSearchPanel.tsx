@@ -1,4 +1,4 @@
-import { type Component, createEffect, createSignal, For, on, onCleanup, Show } from "solid-js";
+import { type Component, createEffect, createSignal, For, onCleanup, Show } from "solid-js";
 import { handleOpenGroupChat } from "../../actions/group-dm.actions";
 import { sendSkinSelection } from "../../actions/skin.actions";
 import { commands } from "../../ipc/commands";
@@ -126,38 +126,34 @@ const LocalSearchPanel: Component = () => {
   onCleanup(() => clearTimeout(timer));
 
   // A new scope starts empty.
-  createEffect(
-    on(localSearchScope, () => {
-      setQuery("");
-      setHits([]);
-      setError(null);
-    })
-  );
+  createEffect(localSearchScope, () => {
+    setQuery("");
+    setHits([]);
+    setError(null);
+  });
 
   // Search as the user types, after a short pause; only the latest answer shows.
-  createEffect(
-    on(query, (q) => {
-      clearTimeout(timer);
-      const scope = localSearchScope();
-      if (!scope || !q.trim()) {
-        setHits([]);
-        return;
-      }
-      timer = setTimeout(() => {
-        const mine = ++generation;
-        localSearchCommands.search(scope, q.trim()).then(
-          (r) => {
-            if (mine !== generation) return;
-            setHits(r.hits);
-            setError(null);
-          },
-          (e) => {
-            if (mine === generation) setError(errorMessage(e));
-          }
-        );
-      }, 200);
-    })
-  );
+  createEffect(query, (q) => {
+    clearTimeout(timer);
+    const scope = localSearchScope();
+    if (!scope || !q.trim()) {
+      setHits([]);
+      return;
+    }
+    timer = setTimeout(() => {
+      const mine = ++generation;
+      localSearchCommands.search(scope, q.trim()).then(
+        (r) => {
+          if (mine !== generation) return;
+          setHits(r.hits);
+          setError(null);
+        },
+        (e) => {
+          if (mine === generation) setError(errorMessage(e));
+        }
+      );
+    }, 200);
+  });
 
   const open = (hit: LocalHit): void => {
     setLocalSearchScope(null);

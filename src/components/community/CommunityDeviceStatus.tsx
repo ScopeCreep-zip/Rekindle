@@ -1,4 +1,4 @@
-import { batch, type Component, createSignal, Show } from "solid-js";
+import { type Component, createSignal, Show } from "solid-js";
 import { commands } from "../../ipc/commands";
 import { isCommandError } from "../../ipc/commands/dto";
 import { communityState, setCommunityState } from "../../stores/community.store";
@@ -35,11 +35,12 @@ const CommunityDeviceStatus: Component<{ communityId: string; notice?: boolean }
     try {
       await commands.communityDeviceEnrol(props.communityId);
       const detail = (await commands.getCommunityDetails()).find((d) => d.id === props.communityId);
-      if (detail)
-        batch(() => {
-          setCommunityState("communities", props.communityId, "deviceStatus", detail.deviceStatus);
-          applyDeviceReEnrolRead(props.communityId, mark, detail.deviceReEnrol);
+      if (detail) {
+        setCommunityState((draft) => {
+          draft.communities[props.communityId].deviceStatus = detail.deviceStatus;
         });
+        applyDeviceReEnrolRead(props.communityId, mark, detail.deviceReEnrol);
+      }
     } catch (e) {
       if (!(isCommandError(e) && e.type === "cancelled")) setError(errorMessage(e));
     } finally {
@@ -68,7 +69,7 @@ const CommunityDeviceStatus: Component<{ communityId: string; notice?: boolean }
               type="button"
               class="form-btn-secondary community-device-enrol"
               disabled={c().disabledReason !== null}
-              aria-busy={busy()}
+              aria-busy={busy() ? "true" : "false"}
               aria-describedby={describedBy()}
               onClick={() => void enrol()}
             >

@@ -115,7 +115,7 @@ const ActivityFeed: Component<{ entries: ActivityListItem[]; more: InfoviewActio
             {(e) => (
               <li class="activity-feed-item">
                 <span class="activity-feed-text">{text(e)}</span>
-                <time class="activity-feed-time" dateTime={new Date(e.at).toISOString()}>
+                <time class="activity-feed-time" datetime={new Date(e.at).toISOString()}>
                   {formatRelativeTime(e.at)}
                 </time>
                 <Show when={e.identityPinMismatch}>

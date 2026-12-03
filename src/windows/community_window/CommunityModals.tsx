@@ -126,7 +126,9 @@ const CommunityModals: Component<{ vm: CommunityVm }> = (props) => {
           communityId={vm.selectedCommunityId()}
           config={vm.activeCommunity()!.onboardingConfig!}
           onComplete={() => {
-            setCommunityState("communities", vm.selectedCommunityId(), "onboardingComplete", true);
+            setCommunityState((draft) => {
+              draft.communities[vm.selectedCommunityId()].onboardingComplete = true;
+            });
             if (vm.activeCommunity()?.welcomeScreen) {
               vm.setShowWelcomeForCommunity(vm.selectedCommunityId());
             }

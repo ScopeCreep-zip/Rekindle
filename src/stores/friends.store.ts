@@ -1,4 +1,4 @@
-import { createStore } from "solid-js/store";
+import { createStore } from "solid-js";
 import type { DeliveryRetry } from "../ipc/channels/chat_events";
 import type { GameInfo } from "../ipc/commands/dto";
 import type { SendState } from "../ipc/commands/types";

@@ -1,5 +1,5 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { batch, createSignal, onCleanup } from "solid-js";
+import { createSignal, onCleanup } from "solid-js";
 import { subscribeSkinApplyFailed, subscribeSkinEvents } from "../ipc/channels";
 import { commands } from "../ipc/commands";
 import type { BrandGlyphName, SkinApplied, SkinApplyFailure } from "../ipc/commands/dto";
@@ -307,19 +307,17 @@ async function commitSkin(
     return null;
   }
   const staged = next;
-  batch(() => {
-    if (staged) {
-      shown?.remove();
-      staged.id = LINK_ID;
-      staged.removeAttribute("media");
-    }
-    document.documentElement.dataset.skinBase = skin.base;
-    setShownSkinId(skin.id);
-    setShells(skin.shells ?? []);
-    setSkinTitleLogo(skin.titleLogo);
-    if (staged) setSheetsLinked((n) => n + 1);
-    commitLayout(skin.tokensHref, snapshot);
-  });
+  if (staged) {
+    shown?.remove();
+    staged.id = LINK_ID;
+    staged.removeAttribute("media");
+  }
+  document.documentElement.dataset.skinBase = skin.base;
+  setShownSkinId(skin.id);
+  setShells(skin.shells ?? []);
+  setSkinTitleLogo(skin.titleLogo);
+  if (staged) setSheetsLinked((n) => n + 1);
+  commitLayout(skin.tokensHref, snapshot);
   images.length = 0;
   if (frame) {
     const shell = skin.shells?.find((s) => s.window === frame && !s.popup);

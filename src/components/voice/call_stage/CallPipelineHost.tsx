@@ -1,4 +1,4 @@
-import { type Component, createMemo, onCleanup, onMount, Show } from "solid-js";
+import { type Component, createMemo, onCleanup, onSettled, Show } from "solid-js";
 import { voiceState } from "../../../stores/voice.store";
 import { useVideoCallPanel } from "../video_call/useVideoCallPanel";
 import { setActivePipeline } from "./pipeline_store";
@@ -14,7 +14,9 @@ const PipelineInstance: Component<{ communityId: string; channelId: string }> = 
     channelId: props.channelId,
     visible: true,
   });
-  onMount(() => setActivePipeline(vm));
+  onSettled(() => {
+    void (() => setActivePipeline(vm))();
+  });
   onCleanup(() => setActivePipeline(null));
   return null;
 };

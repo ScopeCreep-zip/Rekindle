@@ -1,4 +1,4 @@
-import { type Component, createEffect, createMemo, createSignal, For, Show } from "solid-js";
+import { type Component, createMemo, createSignal, createTrackedEffect, For, Show } from "solid-js";
 import { handleCreateChannel, handleSetChannelForumTags } from "../../actions/community.actions";
 import { communityState } from "../../stores/community.store";
 import Modal from "../common/Modal";
@@ -22,7 +22,7 @@ const CreateChannelModal: Component<CreateChannelModalProps> = (props) => {
   const [forumTags, setForumTags] = createSignal<string[]>([]);
   const [tagInput, setTagInput] = createSignal("");
 
-  createEffect(() => {
+  createTrackedEffect(() => {
     if (props.isOpen) {
       setName("");
       setChannelType("text");

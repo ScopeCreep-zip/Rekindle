@@ -4,8 +4,10 @@ import { removeToast, type Toast, toastState } from "../../stores/toast.store";
 /** One toast. Its message dismisses it; its action, if any, runs and dismisses. */
 const ToastItem: Component<{ toast: Toast }> = (props) => (
   <div
-    class={`toast-item toast-${props.toast.type}`}
-    classList={{ "toast-with-action": props.toast.action !== undefined }}
+    class={[
+      `toast-item toast-${props.toast.type}`,
+      { "toast-with-action": props.toast.action !== undefined },
+    ]}
   >
     <button
       type="button"

@@ -39,15 +39,20 @@ export async function handleSendMessage(to: string, body: string): Promise<void>
 export function upsertOwnMessage(to: string, message: Message): void {
   const existing = chatState.conversations[to];
   if (!existing) {
-    setChatState("conversations", to, {
-      peerId: to,
-      messages: [message],
-      isTyping: false,
-      lastRead: 0,
+    setChatState((draft) => {
+      draft.conversations[to] = {
+        peerId: to,
+        messages: [message],
+        isTyping: false,
+        lastRead: 0,
+      };
     });
     return;
   }
-  setChatState("conversations", to, "messages", (msgs) => withOwnRow(msgs, message));
+  setChatState((draft) => {
+    const msgs = draft.conversations[to].messages;
+    draft.conversations[to].messages = withOwnRow(msgs, message);
+  });
 }
 
 /// Whether a draft can be sent: it holds more than whitespace. The Send
@@ -75,23 +80,30 @@ export function handleIncomingMessage(peerId: string, message: Message): void {
       ? existing.messages.findIndex((m) => m.serverMessageId === message.serverMessageId)
       : -1;
     if (idx >= 0) {
-      setChatState("conversations", peerId, "messages", idx, (m) => ({
-        ...m,
-        ...message,
-        id: m.id,
-      }));
+      setChatState((draft) => {
+        const m = draft.conversations[peerId].messages[idx];
+        Object.assign(draft.conversations[peerId].messages[idx], {
+          ...m,
+          ...message,
+          id: m.id,
+        });
+      });
       return;
     }
-    setChatState("conversations", peerId, {
-      ...existing,
-      messages: [...existing.messages, message],
+    setChatState((draft) => {
+      draft.conversations[peerId] = {
+        ...existing,
+        messages: [...existing.messages, message],
+      };
     });
   } else {
-    setChatState("conversations", peerId, {
-      peerId,
-      messages: [message],
-      isTyping: false,
-      lastRead: 0,
+    setChatState((draft) => {
+      draft.conversations[peerId] = {
+        peerId,
+        messages: [message],
+        isTyping: false,
+        lastRead: 0,
+      };
     });
   }
 }
@@ -101,9 +113,11 @@ export function handleIncomingMessage(peerId: string, message: Message): void {
 export function handleTypingIndicator(peerId: string, isTyping: boolean): void {
   const existing = chatState.conversations[peerId];
   if (existing) {
-    setChatState("conversations", peerId, {
-      ...existing,
-      isTyping,
+    setChatState((draft) => {
+      draft.conversations[peerId] = {
+        ...existing,
+        isTyping,
+      };
     });
   }
 }
@@ -124,11 +138,13 @@ export async function handleLoadHistory(peerId: string, limit: number): Promise<
       (m) => m.serverMessageId && !stored.has(m.serverMessageId) && m.timestamp > newest
     );
     if (mapped.length > 0 || live.length > 0 || !existing || existing.messages.length === 0) {
-      setChatState("conversations", peerId, {
-        peerId,
-        messages: [...mapped, ...live],
-        isTyping: existing?.isTyping ?? false,
-        lastRead: existing?.lastRead ?? 0,
+      setChatState((draft) => {
+        draft.conversations[peerId] = {
+          peerId,
+          messages: [...mapped, ...live],
+          isTyping: existing?.isTyping ?? false,
+          lastRead: existing?.lastRead ?? 0,
+        };
       });
     }
   } catch (e) {

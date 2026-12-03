@@ -60,15 +60,17 @@ const CallControlBar: Component<{
     <div class="call-control-bar">
       <div class="call-control-quality" title={qualityTooltip()}>
         <span
-          class="call-control-quality-dot"
-          classList={{
-            "call-control-quality-good": voiceState.connectionQuality === "good",
-            "call-control-quality-fair":
-              voiceState.connectionQuality === "fair" ||
-              voiceState.connectionQuality === "recovering",
-            "call-control-quality-poor":
-              voiceState.connectionQuality === "poor" || voiceState.connectionQuality === "lost",
-          }}
+          class={[
+            "call-control-quality-dot",
+            {
+              "call-control-quality-good": voiceState.connectionQuality === "good",
+              "call-control-quality-fair":
+                voiceState.connectionQuality === "fair" ||
+                voiceState.connectionQuality === "recovering",
+              "call-control-quality-poor":
+                voiceState.connectionQuality === "poor" || voiceState.connectionQuality === "lost",
+            },
+          ]}
           aria-hidden="true"
         />
         <span class="call-control-quality-label">{voiceState.connectionQuality}</span>
@@ -84,7 +86,7 @@ const CallControlBar: Component<{
           onClick={handleToggleMute}
           title={voiceState.isMuted ? "Unmute" : "Mute"}
           aria-label={voiceState.isMuted ? "Unmute microphone" : "Mute microphone"}
-          aria-pressed={voiceState.isMuted}
+          aria-pressed={voiceState.isMuted ? "true" : "false"}
         >
           <SkinGlyph name={voiceState.isMuted ? "mic.off" : "mic.on"} />
         </button>
@@ -94,14 +96,18 @@ const CallControlBar: Component<{
           onClick={handleToggleDeafen}
           title={voiceState.isDeafened ? "Undeafen" : "Deafen"}
           aria-label={voiceState.isDeafened ? "Undeafen output" : "Deafen output"}
-          aria-pressed={voiceState.isDeafened}
+          aria-pressed={voiceState.isDeafened ? "true" : "false"}
         >
           <SkinGlyph name={voiceState.isDeafened ? "speaker.off" : "speaker.on"} />
         </button>
         <button
           type="button"
           class={`voice-btn ${voiceState.cameraOn ? "voice-btn-active" : ""}`}
-          onClick={() => setVoiceState("cameraOn", !voiceState.cameraOn)}
+          onClick={() =>
+            setVoiceState((draft) => {
+              draft.cameraOn = !voiceState.cameraOn;
+            })
+          }
           title={
             voiceState.cameraOn
               ? "Stop camera"
@@ -110,14 +116,18 @@ const CallControlBar: Component<{
                 : "Start camera"
           }
           aria-label={voiceState.cameraOn ? "Stop camera" : "Start camera"}
-          aria-pressed={voiceState.cameraOn}
+          aria-pressed={voiceState.cameraOn ? "true" : "false"}
         >
           <SkinGlyph name={voiceState.cameraOn ? "video" : "video-off"} />
         </button>
         <button
           type="button"
           class={`voice-btn ${voiceState.screenShareOn ? "voice-btn-active" : ""}`}
-          onClick={() => setVoiceState("screenShareOn", !voiceState.screenShareOn)}
+          onClick={() =>
+            setVoiceState((draft) => {
+              draft.screenShareOn = !voiceState.screenShareOn;
+            })
+          }
           title={
             voiceState.screenShareOn
               ? "Stop screen share"
@@ -126,7 +136,7 @@ const CallControlBar: Component<{
                 : "Share screen"
           }
           aria-label={voiceState.screenShareOn ? "Stop screen share" : "Share screen"}
-          aria-pressed={voiceState.screenShareOn}
+          aria-pressed={voiceState.screenShareOn ? "true" : "false"}
         >
           <SkinGlyph name="screen-share" />
         </button>
@@ -152,7 +162,7 @@ const CallControlBar: Component<{
           onClick={() => props.onToggleChat()}
           title={props.chatOpen ? "Hide chat" : "Show chat"}
           aria-label={props.chatOpen ? "Hide channel chat" : "Show channel chat"}
-          aria-pressed={props.chatOpen}
+          aria-pressed={props.chatOpen ? "true" : "false"}
         >
           <SkinGlyph name="chat" />
         </button>

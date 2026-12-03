@@ -22,7 +22,7 @@ const imports = {
     };
   `,
   "../ipc/commands/system": `export const asImageKind = (mime) => (mime === "image/png" ? "png" : null);`,
-  "../stores/settings.store": `export function setSettingsState(patch) { host.state.push(patch); }`,
+  "../stores/settings.store": `export function setSettingsState(update) { const draft = {}; update(draft); host.state.push(draft); }`,
   "../stores/toast.store": `export function addToast(message, type) { host.toasts.push({ message, type }); return host.toasts.length; }`,
 };
 registerHooks({

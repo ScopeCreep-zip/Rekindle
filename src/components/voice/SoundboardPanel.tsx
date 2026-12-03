@@ -43,7 +43,7 @@ const SoundboardPanel: Component = () => {
         <button
           type="button"
           class="soundboard-panel-header"
-          aria-expanded={!collapsed()}
+          aria-expanded={!collapsed() ? "true" : "false"}
           onClick={() => setCollapsed((v) => !v)}
         >
           <span>Soundboard</span>

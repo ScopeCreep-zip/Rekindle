@@ -1,5 +1,6 @@
-import { type Component, createSignal, type JSX, onCleanup, Show } from "solid-js";
-import { Dynamic } from "solid-js/web";
+import type { JSX } from "@solidjs/web";
+import { Dynamic } from "@solidjs/web";
+import { type Component, createSignal, onCleanup, Show } from "solid-js";
 import type { NodeGlyph, NodeLabel, ReflowNode } from "../../ipc/commands/dto_skin_tree";
 import { BrandGlyph } from "./BrandGlyphs";
 

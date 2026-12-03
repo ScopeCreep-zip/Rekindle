@@ -1,4 +1,4 @@
-import { type Component, createMemo, createSignal, ErrorBoundary, For, Show } from "solid-js";
+import { type Component, createMemo, createSignal, Errored, For, Show } from "solid-js";
 import { handleSetVerified } from "../../actions/verification.actions";
 import type { SafetyNumberView } from "../../ipc/commands/dto";
 import { addToast } from "../../stores/toast.store";
@@ -61,7 +61,7 @@ const SafetyNumberPanel: Component<{
           {/* The Host always sends valid rows; if a reply ever does not
               draw, only the code says so, never the digits, the name or
               the badge above. */}
-          <ErrorBoundary
+          <Errored
             fallback={
               <p class="sec-safety-number-hint" role="alert">
                 The QR code could not be drawn. Compare the numbers above instead.
@@ -78,7 +78,7 @@ const SafetyNumberPanel: Component<{
               <rect class="sec-safety-number-qr-ground" width={size()} height={size()} />
               <path class="sec-safety-number-qr-modules" d={qrPath(view().qrRows)} />
             </svg>
-          </ErrorBoundary>
+          </Errored>
           <p class="sec-safety-number-hint">
             Compare these numbers with them in person or on a call you trust.
           </p>

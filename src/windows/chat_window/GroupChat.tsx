@@ -1,4 +1,12 @@
-import { type Component, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import {
+  type Component,
+  createMemo,
+  createSignal,
+  For,
+  onCleanup,
+  onSettled,
+  Show,
+} from "solid-js";
 import { handleAcceptGroupCall, handleEndGroupCall } from "../../actions/calls.actions";
 import { handleLoadDisappearingTimer } from "../../actions/disappearing.actions";
 import {
@@ -63,16 +71,21 @@ const GroupChat: Component<{ groupId: string }> = (props) => {
   // Focusing the window displays what it shows: received disappearing
   // timers start (plan E7.1).
   const onFocus = (): void => handleGroupDisplayed(groupId);
-  onMount(async () => {
-    unlisteners.push(
-      ...subscribeGroupChatEvents(groupId, () => authState.publicKey ?? "", onFocus)
-    );
-    void startEventStream(() => void hydrateState());
-    await hydrateState();
-    await handleLoadGroupDms();
-    await Promise.all([handleLoadGroupMessages(groupId, 50), handleLoadDisappearingTimer(groupId)]);
-    setHistoryReady(true);
-    window.addEventListener("focus", onFocus);
+  onSettled(() => {
+    void (async () => {
+      unlisteners.push(
+        ...subscribeGroupChatEvents(groupId, () => authState.publicKey ?? "", onFocus)
+      );
+      void startEventStream(() => void hydrateState());
+      await hydrateState();
+      await handleLoadGroupDms();
+      await Promise.all([
+        handleLoadGroupMessages(groupId, 50),
+        handleLoadDisappearingTimer(groupId),
+      ]);
+      setHistoryReady(true);
+      window.addEventListener("focus", onFocus);
+    })();
   });
   // GV2: this group's Call (HostGroupVoiceChat) answers with Start Group
   // Call for this group, shown here, where it was pressed.

@@ -29,7 +29,9 @@ function rereadCommunity(community: string): Promise<boolean> {
       const detail = details.find((d) => d.id === community);
       // Not one of ours: the event is not this window's to apply.
       if (!detail) return false;
-      setCommunityState("communities", community, transformCommunityDetail(detail));
+      setCommunityState((draft) => {
+        draft.communities[community] = transformCommunityDetail(detail);
+      });
       const members = await commands.getCommunityMembers(community);
       setCommunityMembers(community, members.map(transformMember));
       void handleLoadExpressions(community);

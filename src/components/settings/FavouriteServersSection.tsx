@@ -1,4 +1,4 @@
-import { type Component, createSignal, For, onMount, Show } from "solid-js";
+import { type Component, createSignal, For, onSettled, Show } from "solid-js";
 import type { FavouriteServerView } from "../../ipc/commands";
 import { commands } from "../../ipc/commands";
 import type { GameTotalView } from "../../ipc/commands/dto";
@@ -15,15 +15,17 @@ const FavouriteServersSection: Component = () => {
   const [label, setLabel] = createSignal("");
   const [error, setError] = createSignal<string | null>(null);
 
-  onMount(() => {
-    commands
-      .getFavouriteServers()
-      .then(setFavourites)
-      .catch((e) => setError(String(e)));
-    commands
-      .getGameTotals()
-      .then(setPlayed)
-      .catch((e) => setError(String(e)));
+  onSettled(() => {
+    void (() => {
+      commands
+        .getFavouriteServers()
+        .then(setFavourites)
+        .catch((e) => setError(String(e)));
+      commands
+        .getGameTotals()
+        .then(setPlayed)
+        .catch((e) => setError(String(e)));
+    })();
   });
 
   async function change(run: () => Promise<FavouriteServerView[]>): Promise<boolean> {
@@ -100,7 +102,7 @@ const FavouriteServersSection: Component = () => {
             class="form-input"
             aria-label="Label"
             placeholder="Label"
-            maxLength={64}
+            maxlength={64}
             value={label()}
             onInput={(e) => setLabel(e.currentTarget.value)}
           />

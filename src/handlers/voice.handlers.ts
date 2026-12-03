@@ -14,12 +14,16 @@ export function subscribeBuddyListVoiceEvents(): Promise<UnlistenFn> {
     if ("joined" in event) {
       const { pseudonym } = event.joined;
       if (friendsState.friends[pseudonym]) {
-        setFriendsState("friends", pseudonym, "voiceChannel", "active");
+        setFriendsState((draft) => {
+          draft.friends[pseudonym].voiceChannel = "active";
+        });
       }
     } else if ("left" in event) {
       const { pseudonym } = event.left;
       if (friendsState.friends[pseudonym]) {
-        setFriendsState("friends", pseudonym, "voiceChannel", null);
+        setFriendsState((draft) => {
+          draft.friends[pseudonym].voiceChannel = null;
+        });
       }
     }
   });

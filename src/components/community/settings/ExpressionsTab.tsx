@@ -1,4 +1,4 @@
-import { type Component, For, onMount, Show } from "solid-js";
+import { type Component, For, onSettled, Show } from "solid-js";
 import { handleLoadExpressions } from "../../../actions/community.actions";
 import { commands } from "../../../ipc/commands";
 import type { Community } from "../../../stores/community.store";
@@ -15,7 +15,9 @@ interface ExpressionsTabProps {
  * after a delete.
  */
 const ExpressionsTab: Component<ExpressionsTabProps> = (props) => {
-  onMount(() => void handleLoadExpressions(props.community.id));
+  onSettled(() => {
+    void (() => void handleLoadExpressions(props.community.id))();
+  });
 
   async function remove(id: string, name: string): Promise<void> {
     try {

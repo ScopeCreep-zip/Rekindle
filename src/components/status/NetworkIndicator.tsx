@@ -75,8 +75,7 @@ const NetworkIndicator: Component = () => {
         <For each={BAR_LEVELS}>
           {(level) => (
             <div
-              class="network-bar"
-              classList={{ "network-bar-on": networkState.bars >= level }}
+              class={["network-bar", { "network-bar-on": networkState.bars >= level }]}
               data-level={level}
             />
           )}

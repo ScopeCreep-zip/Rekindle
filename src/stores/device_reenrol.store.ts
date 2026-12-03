@@ -15,7 +15,9 @@ const events = new Map<string, number>();
 export function applyDeviceReEnrolEvent(community: string, control: DeviceReEnrolControl): void {
   events.set(community, (events.get(community) ?? 0) + 1);
   if (communityState.communities[community])
-    setCommunityState("communities", community, "deviceReEnrol", control);
+    setCommunityState((draft) => {
+      draft.communities[community].deviceReEnrol = control;
+    });
 }
 
 /** The catch-up count for `community`, noted when a details read starts. */
@@ -30,5 +32,7 @@ export function applyDeviceReEnrolRead(
   control: DeviceReEnrolControl
 ): void {
   if (deviceReEnrolMark(community) !== mark || !communityState.communities[community]) return;
-  setCommunityState("communities", community, "deviceReEnrol", control);
+  setCommunityState((draft) => {
+    draft.communities[community].deviceReEnrol = control;
+  });
 }

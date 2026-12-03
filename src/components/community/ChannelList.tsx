@@ -1,5 +1,6 @@
 import { ContextMenu } from "@kobalte/core/context-menu";
-import { type Component, createMemo, createSignal, For, type JSX, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { type Component, createMemo, createSignal, For, Show } from "solid-js";
 import type { Category, Channel, Member } from "../../stores/community.store";
 import { voiceState } from "../../stores/voice.store";
 import { rovingList } from "../../utils/roving_list";

@@ -1,14 +1,7 @@
 import { ContextMenu } from "@kobalte/core/context-menu";
 import { Popover } from "@kobalte/core/popover";
-import {
-  type Component,
-  createEffect,
-  createMemo,
-  createSignal,
-  For,
-  type JSX,
-  Show,
-} from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { type Component, createMemo, createSignal, createTrackedEffect, For, Show } from "solid-js";
 import {
   handleAssignRole,
   handleBanMember,
@@ -89,7 +82,7 @@ const MemberList: Component<MemberListProps> = (props) => {
   const [blocked, setBlocked] = createSignal<Set<string>>(new Set());
   const onScreen = useMembersOnScreen(() => props.communityId);
 
-  createEffect(() => {
+  createTrackedEffect(() => {
     const communityId = props.communityId;
     setEditingRolesFor(null);
     void loadCommunityBlocks(communityId).then((set) => {

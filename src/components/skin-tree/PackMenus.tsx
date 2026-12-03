@@ -1,6 +1,7 @@
 import { ContextMenu } from "@kobalte/core/context-menu";
 import { Menubar } from "@kobalte/core/menubar";
-import { type Component, createContext, For, type JSX, Show, useContext } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { type Component, createContext, For, Show, useContext } from "solid-js";
 import type { EngineMenu, MenuItem } from "../../ipc/commands/dto_skin_tree";
 
 /** Whether a menu sits inside the pack's menu bar (one Kobalte `Menubar`,
@@ -12,7 +13,7 @@ export const PackMenuBar: Component<{ attrs: Record<string, unknown>; children: 
   props
 ) => (
   <Menubar class="skin-menubar" {...props.attrs}>
-    <InBar.Provider value={true}>{props.children}</InBar.Provider>
+    <InBar value={true}>{props.children}</InBar>
   </Menubar>
 );
 

@@ -1,4 +1,4 @@
-import { createEffect, createSignal, onCleanup, onMount } from "solid-js";
+import { createSignal, createTrackedEffect, onCleanup, onSettled } from "solid-js";
 import { probeAndReportLocalVideoCapabilities } from "../../../actions/video.actions";
 import {
   subscribeCommunityEvents,
@@ -35,9 +35,15 @@ export function useVideoCallPanel(props: VideoCallPanelProps) {
   // toggle buttons in VoicePanel stay visible regardless of whether
   // VideoCallPanel is mounted. Local accessors mirror the store.
   const cameraOn = (): boolean => voiceState.cameraOn;
-  const setCameraOn = (next: boolean): void => setVoiceState("cameraOn", next);
+  const setCameraOn = (next: boolean): void =>
+    setVoiceState((draft) => {
+      draft.cameraOn = next;
+    });
   const screenOn = (): boolean => voiceState.screenShareOn;
-  const setScreenOn = (next: boolean): void => setVoiceState("screenShareOn", next);
+  const setScreenOn = (next: boolean): void =>
+    setVoiceState((draft) => {
+      draft.screenShareOn = next;
+    });
   const [error, setError] = createSignal<string | null>(null);
   const [remotes, setRemotes] = createSignal<RemoteStream[]>([]);
 
@@ -166,128 +172,130 @@ export function useVideoCallPanel(props: VideoCallPanelProps) {
   // Architecture §10.6 / Phase 11 Tier 1 — receiver pipeline. Reassembled
   // video frames flow over a dedicated per-stream `ipc::Channel`; community
   // control events (acks, keyframe/topology) still ride `community-event`.
-  onMount(() => {
-    // Idempotent WebCodecs probe (no-op if handleJoinVoice already ran
-    // it). Guarantees the media stack is warm before this panel's
-    // first `new VideoDecoder` — a cold WebCodecs call aborts the web
-    // process on WebKitGTK 2.52.3 + GStreamer 1.24 (Ubuntu/Pop!_OS
-    // 24.04); see handlers/video.handlers.ts.
-    probeAndReportLocalVideoCapabilities().catch((e) => {
-      console.error("WebCodecs capability probe failed:", e);
-    });
-    commands
-      .nativeVideoCaptureAvailable()
-      .then((available) => {
-        setNativeCaptureAvailable(available);
-      })
-      .catch(() => {
-        // Probe failure = webview path; same as off-Linux.
+  onSettled(() => {
+    void (() => {
+      // Idempotent WebCodecs probe (no-op if handleJoinVoice already ran
+      // it). Guarantees the media stack is warm before this panel's
+      // first `new VideoDecoder` — a cold WebCodecs call aborts the web
+      // process on WebKitGTK 2.52.3 + GStreamer 1.24 (Ubuntu/Pop!_OS
+      // 24.04); see handlers/video.handlers.ts.
+      probeAndReportLocalVideoCapabilities().catch((e) => {
+        console.error("WebCodecs capability probe failed:", e);
       });
-    // One clock paces playout for all remotes.
-    schedulePlayout();
-    document.addEventListener("visibilitychange", onPlayoutVisibilityChange);
-    if (props.mode === "community") {
-      const communityIdLocal = props.communityId;
-      unlistenCommunity = subscribeCommunityEvents((event) => {
-        // Video signalling still rides the legacy envelope; the
-        // membership family has moved to the daemon vocabulary.
-        if (!isLegacyCommunityEvent(event)) return;
-        if (event.type === "videoTopologyChange") {
-          const { communityId, streamId } = event.data;
-          if (communityId !== communityIdLocal) return;
-          // Drop matching remote so the next frame seeds a fresh decoder.
-          setRemotes((prev) =>
-            prev.filter((r) => {
-              if (r.streamId === streamId) {
-                releaseRemoteStream(r);
-                return false;
-              }
-              return true;
-            })
-          );
-        } else if (event.type === "videoKeyframeRequest") {
-          sender.forceKeyframe(event.data.streamId);
-        } else if (event.type === "videoBitrateTarget") {
-          // The backend allocator owns the bitrate (plan E4.3.3): each
-          // media route's estimate, audio first, video the rest. The
-          // encoder just follows the target; the native path is set
-          // by the backend directly.
-          if (event.data.channelId === props.channelId && !ctx.nativeStreamId) {
-            sender.setTargetKbps(event.data.kbps);
-          }
-        } else if (event.type === "nativeVideoError") {
-          // The backend camera session died asynchronously (unplug,
-          // pipeline failure) — revert the toggle and surface it.
-          if (event.data.channelId === props.channelId) {
-            ctx.nativeStreamId = null;
-            void commands.unregisterNativePreviewChannel();
-            ctx.nativePreviewChannel = null;
-            setNativeSelfCanvas(null);
-            setCameraOn(false);
-            setError(`Camera stopped: ${event.data.message}`);
-          }
-        }
-      });
-      // Peer-confirmed moved to the voice family, which the backend
-      // routes to `voice-event` — it is voice signalling, not a
-      // community-channel signal.
-      unlistenVoice = subscribeVoiceEvents((event) => {
-        if (!("peerConfirmed" in event)) return;
-        const { scope } = event.peerConfirmed;
-        if (!("community" in scope) || scope.community.channel !== props.channelId) return;
-        // Three-way handshake leg 3 landed: the joiner is
-        // transport-ready. RFC 5104 FIR semantics — a new member
-        // needs a full intra to start decoding; force one on every
-        // active local stream so their tiles light up immediately
-        // instead of waiting out the keyframe cadence.
-        if (ctx.nativeStreamId) {
-          void commands.forceNativeKeyframes();
-        } else {
-          sender.forceKeyframeAll();
-        }
-      });
-      const ch = new Channel<CommunityVideoFrameMsg>();
-      ch.onmessage = (msg) => {
-        decode.ingestRemoteFrame(
-          msg.senderPseudonym,
-          msg.streamId,
-          msg.frameSeq,
-          msg.keyframe,
-          msg.codec,
-          msg.timestamp,
-          msg.payloadB64
-        );
-      };
-      communityFrameChannel = ch;
-      void commands.registerCommunityVideoChannel(communityIdLocal, ch);
-    } else {
-      const ch = new Channel<DmVideoFrameMsg>();
-      ch.onmessage = (msg) => {
-        decode.ingestRemoteFrame(
-          msg.peerPubkey,
-          msg.streamIdHex,
-          msg.frameSeq,
-          msg.keyframe,
-          msg.codec,
-          msg.timestamp,
-          msg.encodedPayloadB64
-        );
-      };
-      dmFrameChannel = ch;
-      void commands.registerDmVideoChannel(props.peerId, ch);
-      // Phase 5 — pull the peer's decode codecs (captured from their
-      // CallInvite/CallAccept) so the DM sender can intersect against
-      // its own encode set. Pre-fetch frames go out as VP9; the
-      // sender's per-frame constraints check picks up the store write
-      // and reconfigures.
-      const peerId = props.peerId;
-      void commands
-        .dmPeerVideoDecodeCodecs(peerId)
-        .then((codecs) => setDmPeerDecodeCodecs(peerId, codecs))
-        .catch((e: unknown) => {
-          console.error("dmPeerVideoDecodeCodecs fetch failed:", e);
+      commands
+        .nativeVideoCaptureAvailable()
+        .then((available) => {
+          setNativeCaptureAvailable(available);
+        })
+        .catch(() => {
+          // Probe failure = webview path; same as off-Linux.
         });
-    }
+      // One clock paces playout for all remotes.
+      schedulePlayout();
+      document.addEventListener("visibilitychange", onPlayoutVisibilityChange);
+      if (props.mode === "community") {
+        const communityIdLocal = props.communityId;
+        unlistenCommunity = subscribeCommunityEvents((event) => {
+          // Video signalling still rides the legacy envelope; the
+          // membership family has moved to the daemon vocabulary.
+          if (!isLegacyCommunityEvent(event)) return;
+          if (event.type === "videoTopologyChange") {
+            const { communityId, streamId } = event.data;
+            if (communityId !== communityIdLocal) return;
+            // Drop matching remote so the next frame seeds a fresh decoder.
+            setRemotes((prev) =>
+              prev.filter((r) => {
+                if (r.streamId === streamId) {
+                  releaseRemoteStream(r);
+                  return false;
+                }
+                return true;
+              })
+            );
+          } else if (event.type === "videoKeyframeRequest") {
+            sender.forceKeyframe(event.data.streamId);
+          } else if (event.type === "videoBitrateTarget") {
+            // The backend allocator owns the bitrate (plan E4.3.3): each
+            // media route's estimate, audio first, video the rest. The
+            // encoder just follows the target; the native path is set
+            // by the backend directly.
+            if (event.data.channelId === props.channelId && !ctx.nativeStreamId) {
+              sender.setTargetKbps(event.data.kbps);
+            }
+          } else if (event.type === "nativeVideoError") {
+            // The backend camera session died asynchronously (unplug,
+            // pipeline failure) — revert the toggle and surface it.
+            if (event.data.channelId === props.channelId) {
+              ctx.nativeStreamId = null;
+              void commands.unregisterNativePreviewChannel();
+              ctx.nativePreviewChannel = null;
+              setNativeSelfCanvas(null);
+              setCameraOn(false);
+              setError(`Camera stopped: ${event.data.message}`);
+            }
+          }
+        });
+        // Peer-confirmed moved to the voice family, which the backend
+        // routes to `voice-event` — it is voice signalling, not a
+        // community-channel signal.
+        unlistenVoice = subscribeVoiceEvents((event) => {
+          if (!("peerConfirmed" in event)) return;
+          const { scope } = event.peerConfirmed;
+          if (!("community" in scope) || scope.community.channel !== props.channelId) return;
+          // Three-way handshake leg 3 landed: the joiner is
+          // transport-ready. RFC 5104 FIR semantics — a new member
+          // needs a full intra to start decoding; force one on every
+          // active local stream so their tiles light up immediately
+          // instead of waiting out the keyframe cadence.
+          if (ctx.nativeStreamId) {
+            void commands.forceNativeKeyframes();
+          } else {
+            sender.forceKeyframeAll();
+          }
+        });
+        const ch = new Channel<CommunityVideoFrameMsg>();
+        ch.onmessage = (msg) => {
+          decode.ingestRemoteFrame(
+            msg.senderPseudonym,
+            msg.streamId,
+            msg.frameSeq,
+            msg.keyframe,
+            msg.codec,
+            msg.timestamp,
+            msg.payloadB64
+          );
+        };
+        communityFrameChannel = ch;
+        void commands.registerCommunityVideoChannel(communityIdLocal, ch);
+      } else {
+        const ch = new Channel<DmVideoFrameMsg>();
+        ch.onmessage = (msg) => {
+          decode.ingestRemoteFrame(
+            msg.peerPubkey,
+            msg.streamIdHex,
+            msg.frameSeq,
+            msg.keyframe,
+            msg.codec,
+            msg.timestamp,
+            msg.encodedPayloadB64
+          );
+        };
+        dmFrameChannel = ch;
+        void commands.registerDmVideoChannel(props.peerId, ch);
+        // Phase 5 — pull the peer's decode codecs (captured from their
+        // CallInvite/CallAccept) so the DM sender can intersect against
+        // its own encode set. Pre-fetch frames go out as VP9; the
+        // sender's per-frame constraints check picks up the store write
+        // and reconfigures.
+        const peerId = props.peerId;
+        void commands
+          .dmPeerVideoDecodeCodecs(peerId)
+          .then((codecs) => setDmPeerDecodeCodecs(peerId, codecs))
+          .catch((e: unknown) => {
+            console.error("dmPeerVideoDecodeCodecs fetch failed:", e);
+          });
+      }
+    })();
   });
 
   onCleanup(() => {
@@ -320,7 +328,7 @@ export function useVideoCallPanel(props: VideoCallPanelProps) {
   // skips that first run so we don't tear down a remote that never
   // existed.
   let previousConfig: SessionVideoConfig | undefined;
-  createEffect(() => {
+  createTrackedEffect(() => {
     if (props.mode !== "community") return;
     const config = videoSessionConfigFor(props.communityId, props.channelId);
     if (config === undefined) return;
@@ -362,26 +370,30 @@ export function useVideoCallPanel(props: VideoCallPanelProps) {
   let screenRunning = false;
   const mediaGateOpen = (): boolean =>
     props.mode !== "community" || (voiceState.mediaReady?.ready ?? false);
-  createEffect(() => {
+  createTrackedEffect(() => {
     const want = voiceState.cameraOn;
     if (want && !cameraRunning) {
       cameraRunning = true;
       void capture.startCamera().catch(() => {
         cameraRunning = false;
-        setVoiceState("cameraOn", false);
+        setVoiceState((draft) => {
+          draft.cameraOn = false;
+        });
       });
     } else if (!want && cameraRunning) {
       cameraRunning = false;
       void capture.stopCamera();
     }
   });
-  createEffect(() => {
+  createTrackedEffect(() => {
     const want = voiceState.screenShareOn;
     if (want && !screenRunning) {
       screenRunning = true;
       void capture.startScreen().catch(() => {
         screenRunning = false;
-        setVoiceState("screenShareOn", false);
+        setVoiceState((draft) => {
+          draft.screenShareOn = false;
+        });
       });
     } else if (!want && screenRunning) {
       screenRunning = false;
@@ -392,7 +404,7 @@ export function useVideoCallPanel(props: VideoCallPanelProps) {
   // gate close (channel emptied) keeps the preview alive while the
   // encoder stops feeding the backend gate.
   let cameraSending = false;
-  createEffect(() => {
+  createTrackedEffect(() => {
     const stream = cameraCapture();
     const shouldSend = voiceState.cameraOn && stream !== null && mediaGateOpen();
     if (shouldSend && !cameraSending) {
@@ -408,7 +420,7 @@ export function useVideoCallPanel(props: VideoCallPanelProps) {
     }
   });
   let screenSending = false;
-  createEffect(() => {
+  createTrackedEffect(() => {
     const stream = screenCapture();
     const shouldSend = voiceState.screenShareOn && stream !== null && mediaGateOpen();
     if (shouldSend && !screenSending) {

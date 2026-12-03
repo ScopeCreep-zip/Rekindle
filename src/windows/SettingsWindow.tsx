@@ -1,4 +1,4 @@
-import { type Component, createSignal, For, onCleanup, onMount, Show, Suspense } from "solid-js";
+import { type Component, createSignal, For, Loading, onCleanup, onSettled, Show } from "solid-js";
 import { handleLoadSettings } from "../actions/settings.actions";
 import PushRelaySettingsSection from "../components/settings/PushRelaySettingsSection";
 import Titlebar from "../components/titlebar/Titlebar";
@@ -6,6 +6,7 @@ import { startEventStream, subscribeSettingsTab, type UnlistenFn } from "../ipc/
 import type { SettingsTab } from "../ipc/commands/types";
 import { hydrateState } from "../stores/hydrate";
 import { rovingList } from "../utils/roving_list";
+import { createScrollFocus } from "../utils/scroll_focus";
 import { setWindowKind } from "../utils/window_kind";
 import AboutTab from "./settings/AboutTab";
 import AppearanceTab from "./settings/AppearanceTab";
@@ -37,24 +38,29 @@ function getInitialTab(): SettingsTab {
 
 /** While mounted (a tab's resources still loading), the panel says it is busy. */
 const PanelBusy: Component<{ set: (busy: boolean) => void }> = (props) => {
-  onMount(() => props.set(true));
+  onSettled(() => {
+    void (() => props.set(true))();
+  });
   onCleanup(() => props.set(false));
   return null;
 };
 
 const SettingsWindow: Component = () => {
+  const scrollFocus = createScrollFocus<HTMLDivElement>();
   const [activeTab, setActiveTab] = createSignal<SettingsTab>(getInitialTab());
   const [panelBusy, setPanelBusy] = createSignal(false);
 
   let unlistenSwitchTab: Promise<UnlistenFn> | undefined;
 
-  onMount(() => {
-    // Hydrate global stores read by every tab (identity, preferences).
-    void hydrateState();
-    handleLoadSettings();
+  onSettled(() => {
+    void (() => {
+      // Hydrate global stores read by every tab (identity, preferences).
+      void hydrateState();
+      handleLoadSettings();
 
-    unlistenSwitchTab = subscribeSettingsTab(setActiveTab);
-    void startEventStream(() => void hydrateState());
+      unlistenSwitchTab = subscribeSettingsTab(setActiveTab);
+      void startEventStream(() => void hydrateState());
+    })();
   });
 
   onCleanup(() => {
@@ -85,7 +91,7 @@ const SettingsWindow: Component = () => {
               type="button"
               role="tab"
               id={`settings-tab-${tab.id}`}
-              aria-selected={activeTab() === tab.id}
+              aria-selected={activeTab() === tab.id ? "true" : "false"}
               aria-controls="main-content"
               class={`form-tab ${activeTab() === tab.id ? "form-tab-active" : ""}`}
               onFocus={() => setActiveTab(tab.id)}
@@ -99,7 +105,8 @@ const SettingsWindow: Component = () => {
       <div
         class="settings-content"
         id="main-content"
-        tabindex="0"
+        ref={scrollFocus.setElement}
+        tabindex={scrollFocus.tabIndex()}
         role="tabpanel"
         aria-labelledby={`settings-tab-${activeTab()}`}
         aria-busy={panelBusy() ? "true" : undefined}
@@ -108,9 +115,9 @@ const SettingsWindow: Component = () => {
           {/* Profile's resources load under their own boundary: the rail and
               this panel stay mounted (focus keeps its place), and the panel
               is aria-busy until Profile renders. */}
-          <Suspense fallback={<PanelBusy set={setPanelBusy} />}>
+          <Loading fallback={<PanelBusy set={setPanelBusy} />}>
             <ProfileTab />
-          </Suspense>
+          </Loading>
         </Show>
         <Show when={activeTab() === "application"}>
           <ApplicationTab />

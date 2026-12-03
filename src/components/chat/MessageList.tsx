@@ -1,4 +1,12 @@
-import { type Component, createEffect, createMemo, For, onCleanup, onMount, Show } from "solid-js";
+import {
+  type Component,
+  createMemo,
+  createTrackedEffect,
+  For,
+  onCleanup,
+  onSettled,
+  Show,
+} from "solid-js";
 import type { Message } from "../../stores/chat.store";
 import {
   bulkSelection,
@@ -80,28 +88,30 @@ const MessageList: Component<MessageListProps> = (props) => {
     });
   }
 
-  onMount(() => {
-    scrollToBottom();
+  onSettled(() => {
+    void (() => {
+      scrollToBottom();
 
-    // IntersectionObserver for infinite scroll (loads older messages when sentinel is visible)
-    if (sentinelRef && containerRef) {
-      observer = new IntersectionObserver(
-        (entries) => {
-          if (entries[0].isIntersecting && props.onLoadOlder && !props.isLoadingOlder) {
-            props.onLoadOlder();
-          }
-        },
-        { root: containerRef, threshold: 0.1 }
-      );
-      observer.observe(sentinelRef);
-    }
+      // IntersectionObserver for infinite scroll (loads older messages when sentinel is visible)
+      if (sentinelRef && containerRef) {
+        observer = new IntersectionObserver(
+          (entries) => {
+            if (entries[0].isIntersecting && props.onLoadOlder && !props.isLoadingOlder) {
+              props.onLoadOlder();
+            }
+          },
+          { root: containerRef, threshold: 0.1 }
+        );
+        observer.observe(sentinelRef);
+      }
+    })();
   });
 
   onCleanup(() => {
     observer?.disconnect();
   });
 
-  createEffect(() => {
+  createTrackedEffect(() => {
     // Re-scroll when messages change
     props.messages.length;
     scrollToBottom();

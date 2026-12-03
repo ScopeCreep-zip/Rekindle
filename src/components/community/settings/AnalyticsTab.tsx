@@ -1,4 +1,5 @@
-import { type Component, createMemo, createResource, For, Show } from "solid-js";
+import { type Component, createMemo, For, Show } from "solid-js";
+import { useHostQuery } from "../../../hooks/useHostQuery";
 import { type CommunityAnalytics, commands, type DailyTimeseries } from "../../../ipc/commands";
 import type { Community } from "../../../stores/community.store";
 
@@ -64,23 +65,23 @@ const Sparkline: Component<{ series: DailyTimeseries; label: string }> = (props)
 };
 
 const AnalyticsTab: Component<AnalyticsTabProps> = (props) => {
-  const [analytics] = createResource<CommunityAnalytics, string>(
+  const analytics = useHostQuery<string, CommunityAnalytics>(
     () => props.community.id,
     (id: string) => commands.getCommunityAnalytics(id)
   );
 
   return (
     <div class="settings-section">
-      <Show when={analytics.loading}>
+      <Show when={analytics.loading()}>
         <div class="settings-hint">Computing analytics…</div>
       </Show>
-      <Show when={analytics.error}>
+      <Show when={analytics.error()}>
         <div class="search-panel-error">
-          {String(analytics.error)} — analytics requires the
+          {String(analytics.error())} — analytics requires the
           <code> VIEW_INSIGHTS </code> permission.
         </div>
       </Show>
-      <Show when={analytics()}>
+      <Show when={analytics.value()}>
         {(data) => (
           <>
             <div class="settings-section-title" id="analytics-members-heading">

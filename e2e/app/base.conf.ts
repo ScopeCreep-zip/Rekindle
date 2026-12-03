@@ -10,6 +10,7 @@ import type { Browser } from "webdriverio";
 import { keepDir } from "./keep.ts";
 import { RekindleAppLauncher } from "./launcher.ts";
 import { machineState } from "./machine.ts";
+import { mochaHooks } from "./machine_hooks.ts";
 import { shotAllWindows, shotsFor } from "./shots.ts";
 import { timingAfter, timingBefore, timingTest } from "./timing.ts";
 
@@ -52,7 +53,7 @@ export const base = {
   mochaOpts: {
     ui: "bdd",
     timeout: 300_000,
-    require: [path.join(import.meta.dirname, "machine_hooks.ts")],
+    rootHooks: mochaHooks,
   },
   reporters: ["spec"],
   // `warn`: `info` logs every command's body (typed passphrases included);

@@ -1,10 +1,9 @@
 import {
   type Component,
-  createEffect,
   createMemo,
   createSignal,
+  createTrackedEffect,
   createUniqueId,
-  onCleanup,
   Show,
 } from "solid-js";
 import { handleEndDmCall } from "../../actions/calls.actions";
@@ -40,13 +39,13 @@ const ActiveCallPanel: Component<ActiveCallPanelProps> = (props) => {
   const [now, setNow] = createSignal(Date.now());
   let interval: ReturnType<typeof setInterval> | undefined;
 
-  createEffect(() => {
+  createTrackedEffect(() => {
     if (props.call) {
       interval = setInterval(() => setNow(Date.now()), 1000);
-      onCleanup(() => {
+      return () => {
         if (interval) clearInterval(interval);
         interval = undefined;
-      });
+      };
     }
   });
 
@@ -103,24 +102,32 @@ const ActiveCallPanel: Component<ActiveCallPanelProps> = (props) => {
 
   async function toggleMute(): Promise<void> {
     const next = !voiceState.isMuted;
-    setVoiceState("isMuted", next);
+    setVoiceState((draft) => {
+      draft.isMuted = next;
+    });
     try {
       await commands.setMute(next);
       await pingMediaState(!next, voiceState.cameraOn, voiceState.screenShareOn);
     } catch (e) {
       // Revert UI on failure.
-      setVoiceState("isMuted", !next);
+      setVoiceState((draft) => {
+        draft.isMuted = !next;
+      });
       console.error("setMute failed:", e);
     }
   }
 
   async function toggleDeafen(): Promise<void> {
     const next = !voiceState.isDeafened;
-    setVoiceState("isDeafened", next);
+    setVoiceState((draft) => {
+      draft.isDeafened = next;
+    });
     try {
       await commands.setDeafen(next);
     } catch (e) {
-      setVoiceState("isDeafened", !next);
+      setVoiceState((draft) => {
+        draft.isDeafened = !next;
+      });
       console.error("setDeafen failed:", e);
     }
   }
@@ -128,7 +135,9 @@ const ActiveCallPanel: Component<ActiveCallPanelProps> = (props) => {
   function toggleCamera(): void {
     if (!isVideoCall()) return;
     const next = !voiceState.cameraOn;
-    setVoiceState("cameraOn", next);
+    setVoiceState((draft) => {
+      draft.cameraOn = next;
+    });
     void pingMediaState(!voiceState.isMuted, next, voiceState.screenShareOn);
   }
 
@@ -137,12 +146,16 @@ const ActiveCallPanel: Component<ActiveCallPanelProps> = (props) => {
   // flag; we just flip it here and the panel reacts.
   function toggleScreenShare(): void {
     const next = !voiceState.screenShareOn;
-    setVoiceState("screenShareOn", next);
+    setVoiceState((draft) => {
+      draft.screenShareOn = next;
+    });
     void pingMediaState(!voiceState.isMuted, voiceState.cameraOn, next);
   }
 
   async function pickInputDevice(deviceName: string): Promise<void> {
-    setSettingsState("selectedInputDevice", deviceName || null);
+    setSettingsState((draft) => {
+      draft.selectedInputDevice = deviceName || null;
+    });
     try {
       await commands.setAudioDevices(deviceName || null, settingsState.selectedOutputDevice);
     } catch (e) {
@@ -151,7 +164,9 @@ const ActiveCallPanel: Component<ActiveCallPanelProps> = (props) => {
   }
 
   async function pickOutputDevice(deviceName: string): Promise<void> {
-    setSettingsState("selectedOutputDevice", deviceName || null);
+    setSettingsState((draft) => {
+      draft.selectedOutputDevice = deviceName || null;
+    });
     try {
       await commands.setAudioDevices(settingsState.selectedInputDevice, deviceName || null);
     } catch (e) {
@@ -201,7 +216,7 @@ const ActiveCallPanel: Component<ActiveCallPanelProps> = (props) => {
           type="button"
           class={`call-control-btn${voiceState.isMuted ? " call-control-btn-active" : ""}`}
           onClick={() => void toggleMute()}
-          aria-pressed={voiceState.isMuted}
+          aria-pressed={voiceState.isMuted ? "true" : "false"}
           aria-label={voiceState.isMuted ? "Unmute microphone" : "Mute microphone"}
           title={voiceState.isMuted ? "Unmute" : "Mute"}
         >
@@ -211,7 +226,7 @@ const ActiveCallPanel: Component<ActiveCallPanelProps> = (props) => {
           type="button"
           class={`call-control-btn${voiceState.isDeafened ? " call-control-btn-active" : ""}`}
           onClick={() => void toggleDeafen()}
-          aria-pressed={voiceState.isDeafened}
+          aria-pressed={voiceState.isDeafened ? "true" : "false"}
           aria-label={voiceState.isDeafened ? "Undeafen" : "Deafen"}
           title={voiceState.isDeafened ? "Undeafen" : "Deafen"}
         >
@@ -222,7 +237,7 @@ const ActiveCallPanel: Component<ActiveCallPanelProps> = (props) => {
             type="button"
             class={`call-control-btn${voiceState.cameraOn ? " call-control-btn-active" : ""}`}
             onClick={toggleCamera}
-            aria-pressed={voiceState.cameraOn}
+            aria-pressed={voiceState.cameraOn ? "true" : "false"}
             aria-label={voiceState.cameraOn ? "Turn off camera" : "Turn on camera"}
             title={voiceState.cameraOn ? "Turn off camera" : "Turn on camera"}
           >
@@ -236,7 +251,7 @@ const ActiveCallPanel: Component<ActiveCallPanelProps> = (props) => {
           type="button"
           class={`call-control-btn${voiceState.screenShareOn ? " call-control-btn-active" : ""}`}
           onClick={toggleScreenShare}
-          aria-pressed={voiceState.screenShareOn}
+          aria-pressed={voiceState.screenShareOn ? "true" : "false"}
           aria-label={voiceState.screenShareOn ? "Stop sharing screen" : "Share screen"}
           title={voiceState.screenShareOn ? "Stop sharing screen" : "Share screen"}
         >

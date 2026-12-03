@@ -1,12 +1,5 @@
-import {
-  type Component,
-  createResource,
-  createSignal,
-  For,
-  onCleanup,
-  onMount,
-  Show,
-} from "solid-js";
+import { type Component, createSignal, For, onCleanup, onSettled, Show } from "solid-js";
+import { useHostQuery } from "../../hooks/useHostQuery";
 import { subscribeGroupDmEvents, type UnlistenFn } from "../../ipc/channels";
 import { commands, type LobbyRefusal, type LobbyVerdict, type LobbyView } from "../../ipc/commands";
 import { authState } from "../../stores/auth.store";
@@ -44,7 +37,7 @@ const GameLobbyCard: Component<{ groupId: string; memberNames: Record<string, st
   // The server a launch names (host:port); blank lets the Host take our
   // game's own server (lobby.rs launch_server). The Host validates it.
   const [server, setServer] = createSignal("");
-  const [gameName] = createResource(
+  const { value: gameName } = useHostQuery(
     () => lobby()?.gameId,
     async (id) => (await commands.getGameName(id)) ?? `Game ${id}`
   );
@@ -53,15 +46,17 @@ const GameLobbyCard: Component<{ groupId: string; memberNames: Record<string, st
   const reasonId = (action: string): string => `lobby-${action}-reason-${props.groupId}`;
 
   let unlisten: UnlistenFn | undefined;
-  onMount(async () => {
-    unlisten = await subscribeGroupDmEvents((event) => {
-      if ("lobby" in event && event.lobby.groupId === props.groupId) setLobby(event.lobby.lobby);
-    });
-    try {
-      setLobby(await commands.lobbyGet(props.groupId));
-    } catch (e) {
-      setError(errorMessage(e));
-    }
+  onSettled(() => {
+    void (async () => {
+      unlisten = await subscribeGroupDmEvents((event) => {
+        if ("lobby" in event && event.lobby.groupId === props.groupId) setLobby(event.lobby.lobby);
+      });
+      try {
+        setLobby(await commands.lobbyGet(props.groupId));
+      } catch (e) {
+        setError(errorMessage(e));
+      }
+    })();
   });
   onCleanup(() => unlisten?.());
 

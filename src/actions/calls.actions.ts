@@ -50,10 +50,14 @@ export async function handleEndDmCall(callId: string, reason?: string): Promise<
     // event); clear the local slot defensively so the UI doesn't get
     // stuck showing an "Active" call that's already gone server-side.
     if (callsState.activeCall?.callId === callId) {
-      setCallsState("activeCall", null);
+      setCallsState((draft) => {
+        draft.activeCall = null;
+      });
     }
     if (callsState.outgoingCall?.callId === callId) {
-      setCallsState("outgoingCall", null);
+      setCallsState((draft) => {
+        draft.outgoingCall = null;
+      });
     }
   }
 }
@@ -88,7 +92,10 @@ export async function handleAcceptGroupCall(callId: string): Promise<void> {
     await commands.acceptGroupCall(callId);
   } catch (e) {
     addToast(`Failed to accept group call: ${String(e)}`, "error");
-    setCallsState("incomingGroupCalls", (p) => p.filter((c) => c.callId !== callId));
+    setCallsState((draft) => {
+      const p = draft.incomingGroupCalls;
+      draft.incomingGroupCalls = p.filter((c) => c.callId !== callId);
+    });
   }
 }
 
@@ -99,7 +106,10 @@ export async function handleDeclineGroupCall(callId: string, reason?: string): P
   } catch (e) {
     console.error("decline group call:", e);
   }
-  setCallsState("incomingGroupCalls", (p) => p.filter((c) => c.callId !== callId));
+  setCallsState((draft) => {
+    const p = draft.incomingGroupCalls;
+    draft.incomingGroupCalls = p.filter((c) => c.callId !== callId);
+  });
 }
 
 export async function handleEndGroupCall(callId: string, reason?: string): Promise<void> {
@@ -109,7 +119,9 @@ export async function handleEndGroupCall(callId: string, reason?: string): Promi
   } catch (e) {
     addToast(`Failed to end group call: ${String(e)}`, "error");
     if (callsState.activeGroupCall?.callId === callId) {
-      setCallsState("activeGroupCall", null);
+      setCallsState((draft) => {
+        draft.activeGroupCall = null;
+      });
     }
   }
 }
@@ -120,15 +132,18 @@ export async function handleEndGroupCall(callId: string, reason?: string): Promi
 export async function handleSendCallReaction(emoji: string): Promise<void> {
   const active = callsState.activeCall;
   if (!active) return;
-  setCallsState("recentReactions", (prev) => [
-    ...prev,
-    {
-      id: crypto.randomUUID(),
-      emoji,
-      sender: "us",
-      timestampMs: Date.now(),
-    },
-  ]);
+  setCallsState((draft) => {
+    const prev = draft.recentReactions;
+    draft.recentReactions = [
+      ...prev,
+      {
+        id: crypto.randomUUID(),
+        emoji,
+        sender: "us",
+        timestampMs: Date.now(),
+      },
+    ];
+  });
   try {
     await commands.sendCallReaction(active.callId, emoji);
   } catch (e) {
@@ -139,7 +154,10 @@ export async function handleSendCallReaction(emoji: string): Promise<void> {
 /// Wave 12 W12.11 — remove a reaction once its float animation finished.
 /// Called by ReactionFloater on each glyph's `animationend`.
 export function removeCallReaction(id: string): void {
-  setCallsState("recentReactions", (prev) => prev.filter((r) => r.id !== id));
+  setCallsState((draft) => {
+    const prev = draft.recentReactions;
+    draft.recentReactions = prev.filter((r) => r.id !== id);
+  });
 }
 
 export async function handleAcceptIncomingCall(callId: string): Promise<void> {
@@ -151,7 +169,10 @@ export async function handleAcceptIncomingCall(callId: string): Promise<void> {
     await commands.acceptDmCall(callId);
   } catch (e) {
     addToast(`Failed to accept call: ${String(e)}`, "error");
-    setCallsState("incomingCalls", (prev) => prev.filter((c) => c.callId !== callId));
+    setCallsState((draft) => {
+      const prev = draft.incomingCalls;
+      draft.incomingCalls = prev.filter((c) => c.callId !== callId);
+    });
   }
 }
 
@@ -162,5 +183,8 @@ export async function handleDeclineIncomingCall(callId: string, reason?: string)
   } catch (e) {
     console.error("Failed to decline call:", e);
   }
-  setCallsState("incomingCalls", (prev) => prev.filter((c) => c.callId !== callId));
+  setCallsState((draft) => {
+    const prev = draft.incomingCalls;
+    draft.incomingCalls = prev.filter((c) => c.callId !== callId);
+  });
 }

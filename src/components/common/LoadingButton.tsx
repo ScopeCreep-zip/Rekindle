@@ -1,4 +1,5 @@
-import { type Component, type JSX, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { type Component, Show } from "solid-js";
 
 type Variant = "primary" | "secondary" | "danger";
 
@@ -35,7 +36,7 @@ const LoadingButton: Component<LoadingButtonProps> = (props) => {
       type={props.type ?? "button"}
       class={className()}
       disabled={props.loading || props.disabled}
-      aria-busy={props.loading}
+      aria-busy={props.loading ? "true" : "false"}
       aria-label={props.ariaLabel}
       onClick={props.onClick}
     >

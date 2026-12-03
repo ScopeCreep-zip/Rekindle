@@ -1,4 +1,4 @@
-import { type Component, createEffect, createSignal, createUniqueId, For } from "solid-js";
+import { type Component, createSignal, createTrackedEffect, createUniqueId, For } from "solid-js";
 import { handleDeleteAutoModRule, handleSetAutoModRule } from "../../../actions/community.actions";
 import type { Community } from "../../../stores/community.store";
 import { addToast } from "../../../stores/toast.store";
@@ -23,7 +23,7 @@ const AutoModTab: Component<AutoModTabProps> = (props) => {
   const [enabled, setEnabled] = createSignal(true);
   const [saving, setSaving] = createSignal(false);
 
-  createEffect(() => {
+  createTrackedEffect(() => {
     if (editingRuleId()) return;
     setName("");
     setKeywords("");

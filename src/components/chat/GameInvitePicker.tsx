@@ -1,4 +1,4 @@
-import { type Component, createSignal, For, onMount, Show } from "solid-js";
+import { type Component, createSignal, For, onSettled, Show } from "solid-js";
 import type { FavouriteServerView } from "../../ipc/commands";
 import { commands } from "../../ipc/commands";
 
@@ -9,11 +9,13 @@ const GameInvitePicker: Component<{ peerId: string; peerName: string }> = (props
   const [favourites, setFavourites] = createSignal<FavouriteServerView[]>([]);
   const [status, setStatus] = createSignal<string | null>(null);
 
-  onMount(() => {
-    commands
-      .getFavouriteServers()
-      .then((all) => setFavourites(all.filter((f) => f.invitable)))
-      .catch((e) => setStatus(`Favourite servers not read: ${String(e)}`));
+  onSettled(() => {
+    void (() => {
+      commands
+        .getFavouriteServers()
+        .then((all) => setFavourites(all.filter((f) => f.invitable)))
+        .catch((e) => setStatus(`Favourite servers not read: ${String(e)}`));
+    })();
   });
 
   const send = async (fav: FavouriteServerView) => {

@@ -1,13 +1,6 @@
-import {
-  type Component,
-  children,
-  createContext,
-  createSignal,
-  type JSX,
-  Show,
-  useContext,
-} from "solid-js";
-import { Portal } from "solid-js/web";
+import type { JSX } from "@solidjs/web";
+import { Portal } from "@solidjs/web";
+import { type Component, children, createContext, createSignal, Show, useContext } from "solid-js";
 import type { SlotKey } from "../../ipc/commands/dto_skin_tree";
 
 /**
@@ -36,7 +29,7 @@ export const SlotProvider: Component<{ children: JSX.Element }> = (props) => {
     target: (key) => targets()[key],
     register: (key, el) => setTargets((t) => ({ ...t, [key]: el })),
   };
-  return <SlotContext.Provider value={value}>{props.children}</SlotContext.Provider>;
+  return <SlotContext value={value}>{props.children}</SlotContext>;
 };
 
 /** A slot node's ref: registers its element as the slot `key`'s target. */

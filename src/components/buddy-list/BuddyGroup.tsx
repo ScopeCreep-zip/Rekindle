@@ -1,4 +1,5 @@
-import { type Component, createSignal, createUniqueId, For, type JSX, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { type Component, createSignal, createUniqueId, For, Show } from "solid-js";
 import { handleRenameFriendGroup } from "../../actions/buddy.actions";
 import type { Friend } from "../../stores/friends.store";
 import BuddyItem from "./BuddyItem";
@@ -155,13 +156,12 @@ const BuddyGroup: Component<BuddyGroupProps> = (props) => {
         }
       >
         <div
-          class="buddy-group-header"
-          classList={{ "buddy-group-header-selected": !!props.groupSelected }}
+          class={["buddy-group-header", { "buddy-group-header-selected": !!props.groupSelected }]}
           role="treeitem"
-          tabIndex={-1}
+          tabindex={-1}
           aria-level={1}
-          aria-expanded={!collapsed()}
-          aria-selected={!!props.groupSelected}
+          aria-expanded={!collapsed() ? "true" : "false"}
+          aria-selected={props.groupSelected ? "true" : "false"}
           onClick={activateHeader}
           onKeyDown={handleHeaderKeyDown}
           onContextMenu={handleGroupContextMenu}

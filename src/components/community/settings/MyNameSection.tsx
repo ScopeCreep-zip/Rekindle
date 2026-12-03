@@ -1,4 +1,4 @@
-import { type Component, createEffect, createSignal, createUniqueId, Show } from "solid-js";
+import { type Component, createSignal, createTrackedEffect, createUniqueId, Show } from "solid-js";
 import { commands } from "../../../ipc/commands";
 import { isCommandError } from "../../../ipc/commands/dto";
 import { communityState } from "../../../stores/community.store";
@@ -19,7 +19,9 @@ const MyNameSection: Component<{ communityId: string }> = (props) => {
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
 
-  createEffect(() => setDraft(community()?.myCardName ?? ""));
+  createTrackedEffect(() => {
+    setDraft(community()?.myCardName ?? "");
+  });
 
   const changed = (): boolean => draft().trim() !== (community()?.myCardName ?? "");
 

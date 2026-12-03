@@ -32,7 +32,7 @@ const ReactionBar: Component<ReactionBarProps> = (props) => {
                 onClick={() => props.onToggle(reaction.emoji)}
                 title={reaction.reactors.join(", ")}
                 aria-label={`${isActive() ? "Remove" : "Add"} reaction ${reaction.emoji} (${reaction.count} ${reaction.count === 1 ? "person" : "people"})`}
-                aria-pressed={isActive()}
+                aria-pressed={isActive() ? "true" : "false"}
               >
                 <Show
                   when={resolveCustomEmojiSrc(reaction.emoji)}

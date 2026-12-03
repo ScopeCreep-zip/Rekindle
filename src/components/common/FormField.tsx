@@ -1,4 +1,5 @@
-import { type Component, createUniqueId, type JSX, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { type Component, createUniqueId, Show } from "solid-js";
 
 interface FormFieldProps {
   label?: string;

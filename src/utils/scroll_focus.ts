@@ -1,4 +1,4 @@
-import { createEffect, createSignal, onCleanup } from "solid-js";
+import { createSignal, createTrackedEffect } from "solid-js";
 
 /** Keep an overflowing reading region in the keyboard order. A short region
  * can still be focused directly without adding a Tab stop. */
@@ -6,7 +6,7 @@ export function createScrollFocus<E extends HTMLElement>() {
   const [element, setElement] = createSignal<E>();
   const [overflows, setOverflows] = createSignal(false);
 
-  createEffect(() => {
+  createTrackedEffect(() => {
     const node = element();
     if (!node) return;
 
@@ -30,12 +30,12 @@ export function createScrollFocus<E extends HTMLElement>() {
     node.addEventListener("load", schedule, true);
     schedule();
 
-    onCleanup(() => {
+    return () => {
       if (frame !== undefined) cancelAnimationFrame(frame);
       node.removeEventListener("load", schedule, true);
       content.disconnect();
       resize.disconnect();
-    });
+    };
   });
 
   return { setElement, tabIndex: () => (overflows() ? 0 : -1) };

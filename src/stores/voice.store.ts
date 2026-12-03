@@ -1,4 +1,4 @@
-import { createStore } from "solid-js/store";
+import { createStore } from "solid-js";
 
 import type { LinkMeasurement } from "../ipc/channels/voice_events";
 

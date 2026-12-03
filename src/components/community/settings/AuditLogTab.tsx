@@ -1,4 +1,4 @@
-import { type Component, createEffect, createSignal, For, Show } from "solid-js";
+import { type Component, createSignal, createTrackedEffect, For, Show } from "solid-js";
 import { handleGetAuditLog } from "../../../actions/community.actions";
 import type { CommunityAuditEntry } from "../../../ipc/commands/dto";
 import { formatAction, formatDateTimeSecs } from "../../../utils/formatting";
@@ -13,7 +13,7 @@ const AuditLogTab: Component<AuditLogTabProps> = (props) => {
   const [hasMore, setHasMore] = createSignal(true);
   const [loaded, setLoaded] = createSignal(false);
 
-  createEffect(() => {
+  createTrackedEffect(() => {
     if (!loaded()) {
       setLoaded(true);
       loadEntries();

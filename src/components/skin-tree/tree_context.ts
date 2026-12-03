@@ -1,4 +1,5 @@
-import { createContext, type JSX, useContext } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createContext, useContext } from "solid-js";
 import type {
   EngineMenu,
   MenuItem,

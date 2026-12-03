@@ -18,7 +18,7 @@ const TabBar: Component = () => (
           type="button"
           class={`buddy-tab ${buddyListUI.activeTab === t.tab ? "buddy-tab-active" : ""}`}
           role="tab"
-          aria-selected={buddyListUI.activeTab === t.tab}
+          aria-selected={buddyListUI.activeTab === t.tab ? "true" : "false"}
           onClick={() => switchTab(t.tab)}
           title={`${t.label} (Alt+${i() + 1})`}
         >

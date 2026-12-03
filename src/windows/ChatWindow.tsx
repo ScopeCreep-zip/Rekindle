@@ -1,4 +1,4 @@
-import { type Component, Match, onCleanup, onMount, Show, Switch } from "solid-js";
+import { type Component, Match, onCleanup, onSettled, Show, Switch } from "solid-js";
 import { callOps, friendOps, menuOps, muteOps, popupOps } from "../actions/shell_runners";
 import { registerShellRunner, sendSkinSelection } from "../actions/skin.actions";
 import SkinFrame from "../components/common/SkinFrame";
@@ -29,13 +29,15 @@ const ChatWindow: Component = () => {
   const unregister = [menuOps, popupOps, friendOps, callOps, muteOps].map((run) =>
     registerShellRunner(run)
   );
-  onMount(async () => {
-    // A group window's selection is its group (as a 1:1 window's is its
-    // friend, useChatSearchChord): the Host builds the group's call, and
-    // its capabilities, from it (reads.rs group_call); without it a pack's
-    // Call fell to the 1:1 path, drawn disabled with no friend selected.
-    if (group) void sendSkinSelection({ kind: "group", arg: { groupId: group } });
-    unlisten = await subscribeSkinSignals(setSkinSignals);
+  onSettled(() => {
+    void (async () => {
+      // A group window's selection is its group (as a 1:1 window's is its
+      // friend, useChatSearchChord): the Host builds the group's call, and
+      // its capabilities, from it (reads.rs group_call); without it a pack's
+      // Call fell to the 1:1 path, drawn disabled with no friend selected.
+      if (group) void sendSkinSelection({ kind: "group", arg: { groupId: group } });
+      unlisten = await subscribeSkinSignals(setSkinSignals);
+    })();
   });
   onCleanup(() => {
     unlisten?.();

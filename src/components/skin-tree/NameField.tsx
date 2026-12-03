@@ -1,4 +1,5 @@
-import { type Component, createEffect, createSignal, type JSX, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { type Component, createEffect, createSignal, Show } from "solid-js";
 import { handleSetDisplayName } from "../../actions/auth.actions";
 import { authState } from "../../stores/auth.store";
 
@@ -19,10 +20,11 @@ const NameField: Component<{
     setValue(authState.displayName ?? "");
     setEditing(true);
   }
-  createEffect((seen: number) => {
-    if (props.edit !== seen) start();
-    return props.edit;
-  }, props.edit);
+  createEffect(
+    () => props.edit,
+    () => start(),
+    { defer: true }
+  );
   async function commit(): Promise<void> {
     await handleSetDisplayName(value());
     setEditing(false);

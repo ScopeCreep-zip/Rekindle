@@ -1,4 +1,4 @@
-import { type Component, For, onCleanup, onMount, Show } from "solid-js";
+import { type Component, For, onCleanup, onSettled, Show } from "solid-js";
 import { subscribeCommunityEvents, type UnlistenFn } from "../../ipc/channels";
 import { isLegacyCommunityEvent } from "../../ipc/channels/community_subscription_events";
 import { applyJoinProgress, type JoinStageStatus, joinProgress } from "../../stores/join.store";
@@ -22,21 +22,23 @@ function dotClass(status: JoinStageStatus): string {
 const JoinProgressStepper: Component = () => {
   let unlisten: UnlistenFn | undefined;
 
-  onMount(() => {
-    void subscribeCommunityEvents((event) => {
-      // Join progress moved to the daemon vocabulary; the legacy
-      // envelope no longer carries it.
-      if (
-        !isLegacyCommunityEvent(event) &&
-        "membership" in event &&
-        "joinProgress" in event.membership
-      ) {
-        const { stage, status } = event.membership.joinProgress;
-        applyJoinProgress(stage, status as JoinStageStatus);
-      }
-    }).then((fn) => {
-      unlisten = fn;
-    });
+  onSettled(() => {
+    void (() => {
+      void subscribeCommunityEvents((event) => {
+        // Join progress moved to the daemon vocabulary; the legacy
+        // envelope no longer carries it.
+        if (
+          !isLegacyCommunityEvent(event) &&
+          "membership" in event &&
+          "joinProgress" in event.membership
+        ) {
+          const { stage, status } = event.membership.joinProgress;
+          applyJoinProgress(stage, status as JoinStageStatus);
+        }
+      }).then((fn) => {
+        unlisten = fn;
+      });
+    })();
   });
 
   onCleanup(() => unlisten?.());

@@ -1,4 +1,4 @@
-import { type Component, createEffect, createSignal, Show } from "solid-js";
+import { type Component, createSignal, createTrackedEffect, Show } from "solid-js";
 import { commands } from "../../ipc/commands";
 import { addToast } from "../../stores/toast.store";
 
@@ -18,7 +18,9 @@ const FriendNicknameField: Component<FriendNicknameFieldProps> = (props) => {
   const [value, setValue] = createSignal("");
   const [saving, setSaving] = createSignal(false);
 
-  createEffect(() => setValue(props.nickname ?? ""));
+  createTrackedEffect(() => {
+    setValue(props.nickname ?? "");
+  });
 
   async function write(nickname: string | null): Promise<void> {
     setSaving(true);

@@ -58,7 +58,9 @@ function loadJoinedCommunity(communityId: string): void {
 }
 
 export function handleSelectCommunity(communityId: string): void {
-  setCommunityState("activeCommunity", communityId);
+  setCommunityState((draft) => {
+    draft.activeCommunity = communityId;
+  });
   // Fetch members for the selected community
   commands
     .getCommunityMembers(communityId)
@@ -76,24 +78,30 @@ export function handleSelectCommunity(communityId: string): void {
     .then((details) => {
       const detail = details.find((c) => c.id === communityId);
       if (detail) {
-        setCommunityState(
-          "communities",
-          communityId,
-          "myPseudonymKey",
-          detail.myPseudonymKey ?? null
-        );
-        setCommunityState("communities", communityId, "mekGeneration", detail.mekGeneration ?? 0);
-        setCommunityState("communities", communityId, "myRoleIds", detail.myRoleIds);
-        setCommunityState("communities", communityId, "myPermissions", detail.myPermissions);
-        setCommunityState(
-          "communities",
-          communityId,
-          "myChannelPermissions",
-          detail.myChannelPermissions
-        );
-        setCommunityState("communities", communityId, "roles", detail.roles ?? []);
-        setCommunityState("communities", communityId, "description", detail.description ?? null);
-        setCommunityState("communities", communityId, "categories", detail.categories ?? []);
+        setCommunityState((draft) => {
+          draft.communities[communityId].myPseudonymKey = detail.myPseudonymKey ?? null;
+        });
+        setCommunityState((draft) => {
+          draft.communities[communityId].mekGeneration = detail.mekGeneration ?? 0;
+        });
+        setCommunityState((draft) => {
+          draft.communities[communityId].myRoleIds = detail.myRoleIds;
+        });
+        setCommunityState((draft) => {
+          draft.communities[communityId].myPermissions = detail.myPermissions;
+        });
+        setCommunityState((draft) => {
+          draft.communities[communityId].myChannelPermissions = detail.myChannelPermissions;
+        });
+        setCommunityState((draft) => {
+          draft.communities[communityId].roles = detail.roles ?? [];
+        });
+        setCommunityState((draft) => {
+          draft.communities[communityId].description = detail.description ?? null;
+        });
+        setCommunityState((draft) => {
+          draft.communities[communityId].categories = detail.categories ?? [];
+        });
       }
     })
     .catch((e) => {
@@ -108,12 +116,9 @@ export function handleSelectCommunity(communityId: string): void {
 export async function handleLoadExpressions(communityId: string): Promise<void> {
   try {
     const expressions = await commands.listExpressions(communityId);
-    setCommunityState(
-      "communities",
-      communityId,
-      "expressions",
-      expressions.map(transformExpression)
-    );
+    setCommunityState((draft) => {
+      draft.communities[communityId].expressions = expressions.map(transformExpression);
+    });
   } catch (e) {
     console.error("Failed to load expressions:", e);
   }
@@ -122,7 +127,9 @@ export async function handleLoadExpressions(communityId: string): Promise<void> 
 export async function handleLoadAutoModRules(communityId: string): Promise<void> {
   try {
     const rules = await commands.listAutoModRules(communityId);
-    setCommunityState("communities", communityId, "automodRules", rules.map(transformAutoModRule));
+    setCommunityState((draft) => {
+      draft.communities[communityId].automodRules = rules.map(transformAutoModRule);
+    });
   } catch (e) {
     console.error("Failed to load automod rules:", e);
   }
@@ -146,25 +153,37 @@ export async function handleResolveCommunityImageDataUrls(communityId: string): 
   if (iconHash) {
     try {
       const url = await commands.getCommunityAvatarDataUrl(communityId, iconHash);
-      setCommunityState("communities", communityId, "iconDataUrl", url ?? null);
+      setCommunityState((draft) => {
+        draft.communities[communityId].iconDataUrl = url ?? null;
+      });
     } catch (e) {
       console.error(`Failed to resolve community icon for ${communityId}:`, e);
-      setCommunityState("communities", communityId, "iconDataUrl", null);
+      setCommunityState((draft) => {
+        draft.communities[communityId].iconDataUrl = null;
+      });
     }
   } else {
-    setCommunityState("communities", communityId, "iconDataUrl", null);
+    setCommunityState((draft) => {
+      draft.communities[communityId].iconDataUrl = null;
+    });
   }
 
   if (bannerHash) {
     try {
       const url = await commands.getCommunityAvatarDataUrl(communityId, bannerHash);
-      setCommunityState("communities", communityId, "bannerDataUrl", url ?? null);
+      setCommunityState((draft) => {
+        draft.communities[communityId].bannerDataUrl = url ?? null;
+      });
     } catch (e) {
       console.error(`Failed to resolve community banner for ${communityId}:`, e);
-      setCommunityState("communities", communityId, "bannerDataUrl", null);
+      setCommunityState((draft) => {
+        draft.communities[communityId].bannerDataUrl = null;
+      });
     }
   } else {
-    setCommunityState("communities", communityId, "bannerDataUrl", null);
+    setCommunityState((draft) => {
+      draft.communities[communityId].bannerDataUrl = null;
+    });
   }
 }
 

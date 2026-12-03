@@ -1,8 +1,8 @@
-import type { JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import {
   type Component,
-  createEffect,
   createSignal,
+  createTrackedEffect,
   createUniqueId,
   onCleanup,
   Show,
@@ -100,7 +100,7 @@ const AddDeviceModal: Component<AddDeviceModalProps> = (props) => {
 
   // Drop pairing state whenever the modal closes so the user starts
   // fresh on the next open. The SMPL session is one-shot anyway.
-  createEffect(() => {
+  createTrackedEffect(() => {
     if (!props.isOpen) {
       stopCountdown();
       setStage("intro");
@@ -117,7 +117,7 @@ const AddDeviceModal: Component<AddDeviceModalProps> = (props) => {
   });
 
   // Auto-expire when the countdown reaches zero.
-  createEffect(() => {
+  createTrackedEffect(() => {
     const session = pairingSession();
     if (!session) return;
     if (nowMs() >= session.expiresAt) {
@@ -346,7 +346,7 @@ const AddDeviceModal: Component<AddDeviceModalProps> = (props) => {
             id={manualPairingBundleId}
             class="form-input"
             rows={8}
-            readOnly
+            readonly
             value={pairingBundleJson()}
             onClick={(e) => e.currentTarget.select()}
             aria-label="Pairing bundle JSON for manual transfer"

@@ -18,15 +18,15 @@ export async function handleAssignRole(
       const nextRoleIds = community.members[memberIdx].roleIds.includes(roleId)
         ? community.members[memberIdx].roleIds
         : [...community.members[memberIdx].roleIds, roleId];
-      setCommunityState("communities", communityId, "members", memberIdx, "roleIds", nextRoleIds);
-      setCommunityState(
-        "communities",
-        communityId,
-        "members",
-        memberIdx,
-        "displayRole",
-        computeDisplayRoleName(nextRoleIds, community.roles)
-      );
+      setCommunityState((draft) => {
+        draft.communities[communityId].members[memberIdx].roleIds = nextRoleIds;
+      });
+      setCommunityState((draft) => {
+        draft.communities[communityId].members[memberIdx].displayRole = computeDisplayRoleName(
+          nextRoleIds,
+          community.roles
+        );
+      });
     }
   } catch (e) {
     console.error("Failed to assign role:", e);
@@ -47,15 +47,15 @@ export async function handleUnassignRole(
       community?.members.findIndex((member) => member.pseudonymKey === pseudonymKey) ?? -1;
     if (community && memberIdx >= 0) {
       const nextRoleIds = community.members[memberIdx].roleIds.filter((id) => id !== roleId);
-      setCommunityState("communities", communityId, "members", memberIdx, "roleIds", nextRoleIds);
-      setCommunityState(
-        "communities",
-        communityId,
-        "members",
-        memberIdx,
-        "displayRole",
-        computeDisplayRoleName(nextRoleIds, community.roles)
-      );
+      setCommunityState((draft) => {
+        draft.communities[communityId].members[memberIdx].roleIds = nextRoleIds;
+      });
+      setCommunityState((draft) => {
+        draft.communities[communityId].members[memberIdx].displayRole = computeDisplayRoleName(
+          nextRoleIds,
+          community.roles
+        );
+      });
     }
   } catch (e) {
     console.error("Failed to unassign role:", e);
@@ -127,7 +127,9 @@ export async function handleEditRole(
         if (hoist !== null) updated.hoist = hoist;
         if (mentionable !== null) updated.mentionable = mentionable;
         if (selfAssignable !== null) updated.selfAssignable = selfAssignable;
-        setCommunityState("communities", communityId, "roles", idx, updated);
+        setCommunityState((draft) => {
+          draft.communities[communityId].roles[idx] = updated;
+        });
       }
     }
   } catch (e) {
@@ -142,33 +144,26 @@ export async function handleDeleteRole(communityId: string, roleId: string): Pro
     // Optimistic update — remove role from store and scrub from members
     const community = communityState.communities[communityId];
     if (community) {
-      setCommunityState(
-        "communities",
-        communityId,
-        "roles",
-        community.roles.filter((r) => r.id !== roleId)
-      );
+      setCommunityState((draft) => {
+        draft.communities[communityId].roles = community.roles.filter((r) => r.id !== roleId);
+      });
       // Scrub the deleted roleId from all members
       community.members.forEach((member, idx) => {
         if (member.roleIds.includes(roleId)) {
-          setCommunityState(
-            "communities",
-            communityId,
-            "members",
-            idx,
-            "roleIds",
-            member.roleIds.filter((id) => id !== roleId)
-          );
+          setCommunityState((draft) => {
+            draft.communities[communityId].members[idx].roleIds = member.roleIds.filter(
+              (id) => id !== roleId
+            );
+          });
         }
       });
       // Scrub from myRoleIds
       if (community.myRoleIds.includes(roleId)) {
-        setCommunityState(
-          "communities",
-          communityId,
-          "myRoleIds",
-          community.myRoleIds.filter((id) => id !== roleId)
-        );
+        setCommunityState((draft) => {
+          draft.communities[communityId].myRoleIds = community.myRoleIds.filter(
+            (id) => id !== roleId
+          );
+        });
       }
     }
   } catch (e) {
@@ -184,22 +179,24 @@ export async function handleSelfAssignRole(communityId: string, roleId: string):
     const myPseudonymKey = community?.myPseudonymKey;
     if (!community || !myPseudonymKey) return;
     if (!community.myRoleIds.includes(roleId)) {
-      setCommunityState("communities", communityId, "myRoleIds", [...community.myRoleIds, roleId]);
+      setCommunityState((draft) => {
+        draft.communities[communityId].myRoleIds = [...community.myRoleIds, roleId];
+      });
     }
     const memberIdx = community.members.findIndex(
       (member) => member.pseudonymKey === myPseudonymKey
     );
     if (memberIdx >= 0 && !community.members[memberIdx].roleIds.includes(roleId)) {
       const nextRoleIds = [...community.members[memberIdx].roleIds, roleId];
-      setCommunityState("communities", communityId, "members", memberIdx, "roleIds", nextRoleIds);
-      setCommunityState(
-        "communities",
-        communityId,
-        "members",
-        memberIdx,
-        "displayRole",
-        computeDisplayRoleName(nextRoleIds, community.roles)
-      );
+      setCommunityState((draft) => {
+        draft.communities[communityId].members[memberIdx].roleIds = nextRoleIds;
+      });
+      setCommunityState((draft) => {
+        draft.communities[communityId].members[memberIdx].displayRole = computeDisplayRoleName(
+          nextRoleIds,
+          community.roles
+        );
+      });
     }
   } catch (e) {
     console.error("Failed to self-assign role:", e);
@@ -213,26 +210,23 @@ export async function handleSelfUnassignRole(communityId: string, roleId: string
     const community = communityState.communities[communityId];
     const myPseudonymKey = community?.myPseudonymKey;
     if (!community || !myPseudonymKey) return;
-    setCommunityState(
-      "communities",
-      communityId,
-      "myRoleIds",
-      community.myRoleIds.filter((id) => id !== roleId)
-    );
+    setCommunityState((draft) => {
+      draft.communities[communityId].myRoleIds = community.myRoleIds.filter((id) => id !== roleId);
+    });
     const memberIdx = community.members.findIndex(
       (member) => member.pseudonymKey === myPseudonymKey
     );
     if (memberIdx >= 0) {
       const nextRoleIds = community.members[memberIdx].roleIds.filter((id) => id !== roleId);
-      setCommunityState("communities", communityId, "members", memberIdx, "roleIds", nextRoleIds);
-      setCommunityState(
-        "communities",
-        communityId,
-        "members",
-        memberIdx,
-        "displayRole",
-        computeDisplayRoleName(nextRoleIds, community.roles)
-      );
+      setCommunityState((draft) => {
+        draft.communities[communityId].members[memberIdx].roleIds = nextRoleIds;
+      });
+      setCommunityState((draft) => {
+        draft.communities[communityId].members[memberIdx].displayRole = computeDisplayRoleName(
+          nextRoleIds,
+          community.roles
+        );
+      });
     }
   } catch (e) {
     console.error("Failed to self-unassign role:", e);

@@ -1,4 +1,4 @@
-import { reconcile } from "solid-js/store";
+import { reconcile } from "solid-js";
 import { commands, type GroupDmView } from "../ipc/commands";
 import { disappearingState } from "../stores/disappearing.store";
 import { groupDmState, setGroupDmState } from "../stores/group-dm.store";
@@ -16,7 +16,9 @@ export async function handleLoadGroupDms(): Promise<void> {
     const list = await commands.groupDmList();
     const byId: Record<string, GroupDmView> = {};
     for (const g of list) byId[g.groupId] = g;
-    setGroupDmState("groups", reconcile(byId));
+    setGroupDmState((draft) => {
+      draft.groups = reconcile(byId)(draft.groups);
+    });
   } catch (e) {
     console.error("group_dm_list failed", e);
   }
@@ -78,9 +80,11 @@ async function loadGroupRows(groupId: string, limit: number): Promise<boolean> {
     const live = (held?.messages ?? []).filter(
       (m) => m.serverMessageId && !stored.has(m.serverMessageId) && m.timestamp > newest
     );
-    setGroupDmState("conversations", groupId, {
-      messages: [...mapped, ...live],
-      typing: held?.typing ?? {},
+    setGroupDmState((draft) => {
+      draft.conversations[groupId] = {
+        messages: [...mapped, ...live],
+        typing: held?.typing ?? {},
+      };
     });
     return true;
   } catch (e) {

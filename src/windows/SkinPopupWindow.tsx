@@ -1,4 +1,4 @@
-import { type Component, onCleanup, onMount, Show } from "solid-js";
+import { type Component, onCleanup, onSettled, Show } from "solid-js";
 import { callOps, chatOpenOps, friendOps, menuOps, transferOps } from "../actions/shell_runners";
 import { registerShellRunner } from "../actions/skin.actions";
 import { handleClose } from "../actions/titlebar.actions";
@@ -19,27 +19,29 @@ import { setWindowKind } from "../utils/window_kind";
 const SkinPopupWindow: Component = () => {
   const name = popupName();
   const unlisteners: Promise<UnlistenFn>[] = [];
-  onMount(() => {
-    unlisteners.push(subscribeSkinSignals(setSkinSignals));
-    // Some packs put the same toggle on the popup and its launcher.
-    unlisteners.push(
-      Promise.resolve(
-        registerShellRunner((op) => {
-          if (op.kind !== "close" && !(op.kind === "launchPopup" && op.arg.popup === name)) {
-            return false;
-          }
-          handleClose();
-          return true;
-        })
-      )
-    );
-    // The groups the pack popups' trees serve (shell_runners): the menus
-    // a main-menu popup carries, a friend's profile and chat, downloads,
-    // and a call started or ended.
-    for (const run of [menuOps, friendOps, chatOpenOps, transferOps, callOps]) {
-      unlisteners.push(Promise.resolve(registerShellRunner(run)));
-    }
-    void startEventStream();
+  onSettled(() => {
+    void (() => {
+      unlisteners.push(subscribeSkinSignals(setSkinSignals));
+      // Some packs put the same toggle on the popup and its launcher.
+      unlisteners.push(
+        Promise.resolve(
+          registerShellRunner((op) => {
+            if (op.kind !== "close" && !(op.kind === "launchPopup" && op.arg.popup === name)) {
+              return false;
+            }
+            handleClose();
+            return true;
+          })
+        )
+      );
+      // The groups the pack popups' trees serve (shell_runners): the menus
+      // a main-menu popup carries, a friend's profile and chat, downloads,
+      // and a call started or ended.
+      for (const run of [menuOps, friendOps, chatOpenOps, transferOps, callOps]) {
+        unlisteners.push(Promise.resolve(registerShellRunner(run)));
+      }
+      void startEventStream();
+    })();
   });
   onCleanup(() => {
     for (const p of unlisteners) void p.then((unlisten) => unlisten());

@@ -1,5 +1,6 @@
 import { Dialog } from "@kobalte/core/dialog";
-import { type Component, type JSX, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { type Component, Show } from "solid-js";
 import { returnFocusToOpener } from "../../utils/dialog_focus";
 import SkinGlyph from "./SkinGlyph";
 

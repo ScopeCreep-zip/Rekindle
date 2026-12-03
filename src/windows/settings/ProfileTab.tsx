@@ -1,9 +1,10 @@
-import { type Component, createResource, createSignal, For, Show } from "solid-js";
+import { type Component, createSignal, For, Show } from "solid-js";
 import { handleSetAvatar } from "../../actions/settings.actions";
 import Avatar from "../../components/common/Avatar";
 import FormField from "../../components/common/FormField";
 import GameIcon from "../../components/game/GameIcon";
 import { useDraft } from "../../hooks/useDraft";
+import { useHostQuery } from "../../hooks/useHostQuery";
 import { fetchAvatarUrl } from "../../ipc/avatar";
 import { commands } from "../../ipc/commands";
 import { authState, setAuthState } from "../../stores/auth.store";
@@ -26,12 +27,13 @@ const ProfileTab: Component = () => {
 
   // Our time in each detected game and when we last played it (plan E7.2),
   // from the Host's `game_sessions`.
-  const [gameTotals] = createResource(() => commands.getGameTotals());
+  const gameTime = useHostQuery(() => true, commands.getGameTotals);
+  const gameTotals = gameTime.value;
 
   // Our bio (plan E7.2), from `identity.bio`; it reaches friends only as a
   // sealed message, never the profile record.
   // The same rule as the name: `getBio` may answer after the user began.
-  const [storedBio, { mutate: setStoredBio }] = createResource(() => commands.getBio());
+  const { value: storedBio, setValue: setStoredBio } = useHostQuery(() => true, commands.getBio);
   const bio = useDraft(() => storedBio() ?? "");
   // Characters as the Host counts them (Unicode scalar values).
   const bioLength = () => [...bio.value()].length;
@@ -53,11 +55,15 @@ const ProfileTab: Component = () => {
     const next = typed.trim();
     if (next && next !== authState.displayName) {
       const oldName = authState.displayName;
-      setAuthState("displayName", next);
+      setAuthState((draft) => {
+        draft.displayName = next;
+      });
       commands.setNickname(next).then(
         () => name.settle(),
         (e: unknown) => {
-          setAuthState("displayName", oldName);
+          setAuthState((draft) => {
+            draft.displayName = oldName;
+          });
           addToast(`Name not changed: ${errorMessage(e)}`, "error");
         }
       );
@@ -89,7 +95,9 @@ const ProfileTab: Component = () => {
       // Refresh avatar in store after upload
       if (set && authState.publicKey) {
         const avatarUrl = await fetchAvatarUrl(authState.publicKey);
-        setAuthState("avatarUrl", avatarUrl);
+        setAuthState((draft) => {
+          draft.avatarUrl = avatarUrl;
+        });
       }
     };
     input.click();
@@ -164,8 +172,7 @@ const ProfileTab: Component = () => {
         <div class="form-field-row">
           <span
             id="bio-count"
-            class="bio-count"
-            classList={{ "bio-count-over": bioLength() > MAX_BIO_LEN }}
+            class={["bio-count", { "bio-count-over": bioLength() > MAX_BIO_LEN }]}
           >
             {bioLength()} of {MAX_BIO_LEN} characters
           </span>
@@ -184,7 +191,7 @@ const ProfileTab: Component = () => {
         when={(gameTotals() ?? []).length > 0}
         fallback={
           <div class="game-time-empty">
-            {gameTotals.error ? "Game time could not be read" : "No games played yet"}
+            {gameTime.error() ? "Game time could not be read" : "No games played yet"}
           </div>
         }
       >

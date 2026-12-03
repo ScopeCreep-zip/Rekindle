@@ -1,4 +1,4 @@
-import { type Component, createEffect } from "solid-js";
+import { type Component, createTrackedEffect } from "solid-js";
 import { handleJoinCommunity } from "../../actions/community.actions";
 import { beginJoinProgress, endJoinProgress, resetJoinProgress } from "../../stores/join.store";
 import SimpleInputModal from "../common/SimpleInputModal";
@@ -12,7 +12,7 @@ interface JoinCommunityModalProps {
 const JoinCommunityModal: Component<JoinCommunityModalProps> = (props) => {
   // Clear any prior dial-in steps each time the modal opens so a
   // previous failed attempt isn't shown before the user retries.
-  createEffect(() => {
+  createTrackedEffect(() => {
     if (props.isOpen) resetJoinProgress();
   });
 

@@ -1,4 +1,4 @@
-import { type Component, createEffect, createSignal } from "solid-js";
+import { type Component, createSignal, createTrackedEffect } from "solid-js";
 import { handleCreateEvent, handleEditEvent } from "../../actions/community.actions";
 import Modal from "../common/Modal";
 
@@ -35,7 +35,7 @@ const CreateEventModal: Component<CreateEventModalProps> = (props) => {
   const [maxAttendees, setMaxAttendees] = createSignal("");
   const [validationError, setValidationError] = createSignal("");
 
-  createEffect(() => {
+  createTrackedEffect(() => {
     if (props.isOpen) {
       if (props.isEditing) {
         setTitle(props.initialTitle ?? "");

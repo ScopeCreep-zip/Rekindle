@@ -1,4 +1,4 @@
-import { type Component, createEffect, createSignal, For } from "solid-js";
+import { type Component, createSignal, createTrackedEffect, For } from "solid-js";
 import {
   handleLoadOnboardingConfig,
   handleLoadWelcomeScreen,
@@ -40,7 +40,7 @@ const WelcomeTab: Component<WelcomeTabProps> = (props) => {
   const [flow, setFlow] = createSignal<OnboardingConfigEdit>(EMPTY_FLOW);
   const [saving, setSaving] = createSignal(false);
 
-  createEffect(() => {
+  createTrackedEffect(() => {
     const id = props.community.id;
     if (!id) return;
     void commands

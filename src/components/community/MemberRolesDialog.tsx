@@ -47,7 +47,7 @@ const MemberRolesDialog: Component<MemberRolesDialogProps> = (props) => {
           />
         </label>
         <Show when={denied()}>{(reason) => <p role="status">{reason()}</p>}</Show>
-        <fieldset class="member-role-choices" aria-busy={pending()}>
+        <fieldset class="member-role-choices" aria-busy={pending() ? "true" : "false"}>
           <legend class="sr-only">Roles</legend>
           <For each={roles()} fallback={<p role="status">No matching roles</p>}>
             {(role) => (

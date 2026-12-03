@@ -2,7 +2,8 @@ import { subscribeBackendIntents } from "../handlers/intent.handlers";
 
 // The intent handler loads the store that registers the review and undo presenters.
 
-import { type Component, createSignal, type JSX, onCleanup, onMount, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { type Component, createSignal, onCleanup, onSettled, Show } from "solid-js";
 import { handleLoadPendingRequests, handleToggleAddFriend } from "../actions/buddy.actions";
 import { handleLoadGroupDms } from "../actions/group-dm.actions";
 import { handleHydrateRelayState } from "../actions/relay.actions";
@@ -158,10 +159,14 @@ function runBuddyListOp(op: ShellOp): boolean {
           handleToggleNewChat();
           return true;
         case "newGroup":
-          setBuddyListUI("showNewGroup", true);
+          setBuddyListUI((draft) => {
+            draft.showNewGroup = true;
+          });
           return true;
         case "startGroupCall":
-          setBuddyListUI("showStartGroupCall", true);
+          setBuddyListUI((draft) => {
+            draft.showStartGroupCall = true;
+          });
           return true;
         case "createCommunity":
           handleToggleCreateCommunity();
@@ -170,24 +175,32 @@ function runBuddyListOp(op: ShellOp): boolean {
           handleToggleJoinCommunity();
           return true;
         case "communityStart":
-          setBuddyListUI("showCommunityStart", true);
+          setBuddyListUI((draft) => {
+            draft.showCommunityStart = true;
+          });
           return true;
         case "shortcuts":
           setShortcutsHelpOpen(true);
           return true;
         case "notifications":
-          setBuddyListUI("showNotifications", true);
+          setBuddyListUI((draft) => {
+            draft.showNotifications = true;
+          });
           return true;
       }
       return false;
     case "newRoom":
       // A room is a group DM (SK2-G §6): the New Group dialog, with the
       // selected friend the Host named already picked.
-      setBuddyListUI({ newGroupPeer: op.arg.peer, showNewGroup: true });
+      setBuddyListUI((draft) => {
+        Object.assign(draft, { newGroupPeer: op.arg.peer, showNewGroup: true });
+      });
       return true;
     case "inviteToRoom":
       // The Host answered a skin's Invite Users to Room for this group (G8).
-      setBuddyListUI("inviteToRoom", op.arg.groupId);
+      setBuddyListUI((draft) => {
+        draft.inviteToRoom = op.arg.groupId;
+      });
       return true;
     default:
       return false;
@@ -201,71 +214,87 @@ const BuddyListWindow: Component = () => {
   async function handleProfileUpdated(): Promise<void> {
     const identity = await commands.getIdentity();
     if (identity) {
-      setAuthState("displayName", identity.displayName);
+      setAuthState((draft) => {
+        draft.displayName = identity.displayName;
+      });
       const avatarUrl = await fetchAvatarUrl(identity.publicKey);
-      setAuthState("avatarUrl", avatarUrl);
+      setAuthState((draft) => {
+        draft.avatarUrl = avatarUrl;
+      });
     }
   }
 
-  onMount(async () => {
-    // Register event listeners FIRST so no events are missed during hydration.
-    // The buddy list owns the device-wide UI: the call shell (ring, modal,
-    // outgoing/group panels), OS notifications and the notification inbox.
-    unlisteners.push(subscribeCallEvents({ owner: true }));
-    unlisteners.push(subscribeNotificationHandler());
-    unlisteners.push(subscribeBuddyListChatEvents());
-    unlisteners.push(subscribeBuddyListGroupDmEvents());
-    // The Downloads view's transfers (plan E7.2 G12): only this window lists them.
-    unlisteners.push(subscribeBuddyListTransferEvents());
-    unlisteners.push(subscribeBuddyListPresenceEvents());
-    unlisteners.push(subscribeBuddyListVoiceEvents());
-    // Each community's arrival, from the Host's one create and join path.
-    unlisteners.push(subscribeBuddyListCommunityEvents());
-    unlisteners.push(
-      subscribeNetworkStatus((event: NetworkStatusEvent) => {
-        setNetworkAttached(event.isAttached);
-      })
-    );
-    unlisteners.push(subscribeProfileUpdates(handleProfileUpdated));
-    // This window's skin signals: the tree applies the triggers they fire.
-    unlisteners.push(subscribeSkinSignals(setSkinSignals));
-    unlisteners.push(subscribeSkinShell(runAddressedShellOp));
-    // The skin operations only the buddy list runs (plan SK2-A5): Close
-    // hides it in the tray, and its dialogs.
-    unlisteners.push(Promise.resolve(registerShellRunner(runBuddyListOp)));
-    // The groups the main window's trees serve (shell_runners): its menus,
-    // popups, a friend's profile and chat, a room, downloads, Copy Key and
-    // Show Voice. No call or mute: no main tree lays one.
-    for (const run of [menuOps, popupOps, friendOps, chatOpenOps, transferOps, mainOps, muteOps]) {
-      unlisteners.push(Promise.resolve(registerShellRunner(run)));
-    }
-    unlisteners.push(subscribePairingLinkHandler());
-    // Reviews of actions the backend began, in the router root's dialog.
-    unlisteners.push(subscribeBackendIntents());
-    void startEventStream(() => void hydrateState());
-    void refreshMissedCalls();
+  onSettled(() => {
+    void (async () => {
+      // Register event listeners FIRST so no events are missed during hydration.
+      // The buddy list owns the device-wide UI: the call shell (ring, modal,
+      // outgoing/group panels), OS notifications and the notification inbox.
+      unlisteners.push(subscribeCallEvents({ owner: true }));
+      unlisteners.push(subscribeNotificationHandler());
+      unlisteners.push(subscribeBuddyListChatEvents());
+      unlisteners.push(subscribeBuddyListGroupDmEvents());
+      // The Downloads view's transfers (plan E7.2 G12): only this window lists them.
+      unlisteners.push(subscribeBuddyListTransferEvents());
+      unlisteners.push(subscribeBuddyListPresenceEvents());
+      unlisteners.push(subscribeBuddyListVoiceEvents());
+      // Each community's arrival, from the Host's one create and join path.
+      unlisteners.push(subscribeBuddyListCommunityEvents());
+      unlisteners.push(
+        subscribeNetworkStatus((event: NetworkStatusEvent) => {
+          setNetworkAttached(event.isAttached);
+        })
+      );
+      unlisteners.push(subscribeProfileUpdates(handleProfileUpdated));
+      // This window's skin signals: the tree applies the triggers they fire.
+      unlisteners.push(subscribeSkinSignals(setSkinSignals));
+      unlisteners.push(subscribeSkinShell(runAddressedShellOp));
+      // The skin operations only the buddy list runs (plan SK2-A5): Close
+      // hides it in the tray, and its dialogs.
+      unlisteners.push(Promise.resolve(registerShellRunner(runBuddyListOp)));
+      // The groups the main window's trees serve (shell_runners): its menus,
+      // popups, a friend's profile and chat, a room, downloads, Copy Key and
+      // Show Voice. No call or mute: no main tree lays one.
+      for (const run of [
+        menuOps,
+        popupOps,
+        friendOps,
+        chatOpenOps,
+        transferOps,
+        mainOps,
+        muteOps,
+      ]) {
+        unlisteners.push(Promise.resolve(registerShellRunner(run)));
+      }
+      unlisteners.push(subscribePairingLinkHandler());
+      // Reviews of actions the backend began, in the router root's dialog.
+      unlisteners.push(subscribeBackendIntents());
+      void startEventStream(() => void hydrateState());
+      void refreshMissedCalls();
 
-    // Await hydration so store is populated before subsequent commands
-    await hydrateState();
-    handleHydrateRelayState();
+      // Await hydration so store is populated before subsequent commands
+      await hydrateState();
+      handleHydrateRelayState();
 
-    // Load persisted pending friend requests from SQLite
-    handleLoadPendingRequests();
-    void handleLoadGroupDms();
+      // Load persisted pending friend requests from SQLite
+      handleLoadPendingRequests();
+      void handleLoadGroupDms();
 
-    // Poll current game status on mount
-    handleGetGameStatus().then((game) => {
-      setAuthState("gameInfo", game);
-    });
+      // Poll current game status on mount
+      handleGetGameStatus().then((game) => {
+        setAuthState((draft) => {
+          draft.gameInfo = game;
+        });
+      });
 
-    // NOTE: the WebCodecs probe matrix deliberately does NOT run here.
-    // The login path must never be the first media-stack touch — a cold
-    // WebCodecs call aborts the WebKitWebProcess on WebKitGTK 2.52.3 +
-    // GStreamer 1.24 (Ubuntu/Pop!_OS 24.04). The probe runs lazily from
-    // handleJoinVoice; see handlers/video.handlers.ts.
+      // NOTE: the WebCodecs probe matrix deliberately does NOT run here.
+      // The login path must never be the first media-stack touch — a cold
+      // WebCodecs call aborts the WebKitWebProcess on WebKitGTK 2.52.3 +
+      // GStreamer 1.24 (Ubuntu/Pop!_OS 24.04). The probe runs lazily from
+      // handleJoinVoice; see handlers/video.handlers.ts.
 
-    // Keyboard shortcuts
-    document.addEventListener("keydown", handleKeyboardShortcuts);
+      // Keyboard shortcuts
+      document.addEventListener("keydown", handleKeyboardShortcuts);
+    })();
   });
 
   onCleanup(() => {
@@ -354,11 +383,19 @@ const BuddyListWindow: Component = () => {
       <NewChatModal />
       <CreateCommunityModal
         isOpen={buddyListUI.showCreateCommunity}
-        onClose={() => setBuddyListUI("showCreateCommunity", false)}
+        onClose={() =>
+          setBuddyListUI((draft) => {
+            draft.showCreateCommunity = false;
+          })
+        }
       />
       <JoinCommunityModal
         isOpen={buddyListUI.showJoinCommunity}
-        onClose={() => setBuddyListUI("showJoinCommunity", false)}
+        onClose={() =>
+          setBuddyListUI((draft) => {
+            draft.showJoinCommunity = false;
+          })
+        }
       />
       <CallController />
       {/* The notification inbox, in the stock layout and under every pack. */}
@@ -366,15 +403,27 @@ const BuddyListWindow: Component = () => {
       <NewGroupModal />
       <InviteToRoomModal
         groupId={buddyListUI.inviteToRoom}
-        onClose={() => setBuddyListUI("inviteToRoom", null)}
+        onClose={() =>
+          setBuddyListUI((draft) => {
+            draft.inviteToRoom = null;
+          })
+        }
       />
       <CommunityStartModal
         isOpen={buddyListUI.showCommunityStart}
-        onClose={() => setBuddyListUI("showCommunityStart", false)}
+        onClose={() =>
+          setBuddyListUI((draft) => {
+            draft.showCommunityStart = false;
+          })
+        }
       />
       <StartGroupCallModal
         isOpen={buddyListUI.showStartGroupCall}
-        onClose={() => setBuddyListUI("showStartGroupCall", false)}
+        onClose={() =>
+          setBuddyListUI((draft) => {
+            draft.showStartGroupCall = false;
+          })
+        }
       />
       {/* Wave 12 W12.1 — IncomingCallModal moved to <CallController />
        *  in main.tsx so it overlays the active window in every webview,

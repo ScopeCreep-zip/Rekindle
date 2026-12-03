@@ -1,4 +1,4 @@
-import { type Component, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { type Component, createSignal, For, onSettled, Show } from "solid-js";
 import { handleCreateIdentity, handleLogin } from "../actions/auth.actions";
 import Avatar from "../components/common/Avatar";
 import LoadingButton from "../components/common/LoadingButton";
@@ -49,20 +49,23 @@ const LoginWindow: Component = () => {
     }
   }
 
-  onMount(async () => {
-    loadIdentities();
-    // Seed the derived lifecycle view from the single backend authority,
-    // then observe transitions — mirrors Briar's StartupViewModel. The
-    // login button stays "Connecting…" until the node attaches (locked).
-    try {
-      setLifecycleState(await commands.lifecycleCurrent());
-    } catch {
-      // lifecycle_current unavailable (very early boot) — the subscription
-      // below resyncs on the first transition.
-    }
-    const unlisten = await subscribeLifecycleEvents(setLifecycleState);
-    void startEventStream();
-    onCleanup(unlisten);
+  onSettled(() => {
+    const subscription = (async () => {
+      loadIdentities();
+      // Seed the derived lifecycle view from the single backend authority,
+      // then observe transitions — mirrors Briar's StartupViewModel. The
+      // login button stays "Connecting…" until the node attaches (locked).
+      try {
+        setLifecycleState(await commands.lifecycleCurrent());
+      } catch {
+        // lifecycle_current unavailable (very early boot) — the subscription
+        // below resyncs on the first transition.
+      }
+      const unlisten = await subscribeLifecycleEvents(setLifecycleState);
+      void startEventStream();
+      return unlisten;
+    })();
+    return () => void subscription.then((unlisten) => unlisten());
   });
 
   function selectAccount(id: IdentitySummary): void {

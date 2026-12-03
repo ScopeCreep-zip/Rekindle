@@ -1,4 +1,4 @@
-import { type Component, Index } from "solid-js";
+import { type Component, For } from "solid-js";
 
 /// The tile slots a skin's window frame draws into (plan SK0 S2). Equal to
 /// `rekindle-skin` `shape::MAX_FRAME_TILES`; a test there reads this line.
@@ -14,7 +14,9 @@ const SLOTS = Array.from({ length: FRAME_TILES });
 /// window root (the flex contract is unchanged).
 const SkinFrame: Component = () => (
   <div class="skin-frame" aria-hidden="true" data-tauri-drag-region>
-    <Index each={SLOTS}>{() => <i data-tauri-drag-region />}</Index>
+    <For keyed={false} each={SLOTS}>
+      {() => <i data-tauri-drag-region />}
+    </For>
   </div>
 );
 

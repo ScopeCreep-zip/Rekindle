@@ -1,4 +1,4 @@
-import { type Component, createEffect, createSignal } from "solid-js";
+import { type Component, createSignal, createTrackedEffect } from "solid-js";
 import { handleCreateCategory } from "../../actions/community.actions";
 import LoadingButton from "../common/LoadingButton";
 import Modal from "../common/Modal";
@@ -13,7 +13,7 @@ const CreateCategoryModal: Component<CreateCategoryModalProps> = (props) => {
   const [name, setName] = createSignal("");
   const [loading, setLoading] = createSignal(false);
 
-  createEffect(() => {
+  createTrackedEffect(() => {
     if (props.isOpen) {
       setName("");
       setLoading(false);

@@ -1,4 +1,4 @@
-import { createStore } from "solid-js/store";
+import { createStore } from "solid-js";
 
 interface RelayState {
   /// Friends we've volunteered to relay for, by public key. Drives the

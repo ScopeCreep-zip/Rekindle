@@ -1,4 +1,4 @@
-import { onCleanup, onMount } from "solid-js";
+import { onCleanup, onSettled } from "solid-js";
 import { dispatchSkinAction, sendSkinSelection } from "../actions/skin.actions";
 
 /** The node a chat window's Mod+F presses: no pack lays a chat-window tree. */
@@ -20,9 +20,11 @@ export function useChatSearchChord(peer: string | null): void {
     e.preventDefault();
     void dispatchSkinAction(CHAT_SEARCH_NODE, { kind: "searchFor" });
   };
-  onMount(() => {
-    if (peer) void sendSkinSelection({ kind: "friend", arg: { publicKey: peer } });
-    window.addEventListener("keydown", onKeyDown);
+  onSettled(() => {
+    void (() => {
+      if (peer) void sendSkinSelection({ kind: "friend", arg: { publicKey: peer } });
+      window.addEventListener("keydown", onKeyDown);
+    })();
   });
   onCleanup(() => window.removeEventListener("keydown", onKeyDown));
 }

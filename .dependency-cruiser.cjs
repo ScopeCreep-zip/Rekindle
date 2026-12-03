@@ -52,6 +52,9 @@
 // "windows → handlers is forbidden" note described an intent the code
 // never had.
 
+// SWC supplies the TS/TSX parser. TypeScript 7.0 exposes only the CLI.
+require.resolve("@swc/core");
+
 /** @type {import('dependency-cruiser').IConfiguration} */
 module.exports = {
   forbidden: [
@@ -277,10 +280,8 @@ module.exports = {
       ],
     },
     moduleSystems: ["es6", "cjs"],
-    tsPreCompilationDeps: true,
-    tsConfig: {
-      fileName: "tsconfig.json",
-    },
+    parser: "swc",
+    tsConfig: { fileName: "tsconfig.json" },
     enhancedResolveOptions: {
       exportsFields: ["exports"],
       conditionNames: ["import", "require", "node", "default", "types"],

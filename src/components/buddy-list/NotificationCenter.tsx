@@ -13,7 +13,10 @@ import { unreadNotifications } from "../../stores/notification.store";
  */
 const NotificationCenter: Component = () => {
   const toggle = (): void => {
-    if (buddyListUI.showNotifications) setBuddyListUI("showNotifications", false);
+    if (buddyListUI.showNotifications)
+      setBuddyListUI((draft) => {
+        draft.showNotifications = false;
+      });
     else void dispatchSkinAction("NotificationBell", { kind: "openNotifications" });
   };
   return (
@@ -28,7 +31,7 @@ const NotificationCenter: Component = () => {
             ? `Notifications, ${unreadNotifications()} unread`
             : "Notifications"
         }
-        aria-expanded={buddyListUI.showNotifications}
+        aria-expanded={buddyListUI.showNotifications ? "true" : "false"}
       >
         <span class="nf-icon nf-icon-md" aria-hidden="true">
           {ICON_BELL}

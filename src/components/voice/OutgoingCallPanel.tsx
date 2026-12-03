@@ -1,4 +1,4 @@
-import { type Component, createEffect, createSignal, onCleanup, Show } from "solid-js";
+import { type Component, createSignal, createTrackedEffect, Show } from "solid-js";
 import { handleEndDmCall } from "../../actions/calls.actions";
 import { callsState } from "../../stores/calls.store";
 
@@ -17,13 +17,13 @@ const OutgoingCallPanel: Component = () => {
 
   const outgoing = (): typeof callsState.outgoingCall => callsState.outgoingCall;
 
-  createEffect(() => {
+  createTrackedEffect(() => {
     if (outgoing()) {
       interval = setInterval(() => setNow(Date.now()), 1000);
-      onCleanup(() => {
+      return () => {
         if (interval) clearInterval(interval);
         interval = undefined;
-      });
+      };
     }
   });
 

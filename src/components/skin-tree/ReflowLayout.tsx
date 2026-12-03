@@ -1,4 +1,5 @@
-import { type Component, For, type JSX, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { type Component, For, Show } from "solid-js";
 import type { ReflowSection, ShellNode } from "../../ipc/commands/dto_skin_tree";
 import type { Flow } from "./reflow";
 

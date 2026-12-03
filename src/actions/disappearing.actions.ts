@@ -16,7 +16,9 @@ import { errorMessage } from "../utils/error";
 export async function handleLoadDisappearingTimer(conversation: string): Promise<void> {
   try {
     const view = await commands.disappearingGet(conversation);
-    setDisappearingState("timers", conversation, view);
+    setDisappearingState((draft) => {
+      draft.timers[conversation] = view;
+    });
   } catch (e) {
     console.error("disappearing_get failed", e);
   }
@@ -45,7 +47,10 @@ let noticeRows = 0;
 export function applyTimerChanged(change: DisappearingTimerChanged, ownKey: string): Message {
   const id = conversationId(change.context);
   const held = disappearingState.timers[id];
-  if (held) setDisappearingState("timers", id, "seconds", change.seconds);
+  if (held)
+    setDisappearingState((draft) => {
+      draft.timers[id].seconds = change.seconds;
+    });
   noticeRows += 1;
   return {
     // Local rows below any live-message or gap-marker id.

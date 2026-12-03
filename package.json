@@ -6,7 +6,7 @@
   "license": "MIT OR Apache-2.0",
   "type": "module",
   "engines": {
-    "node": "^22.18.0 || >=23.6.0"
+    "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
   },
   "scripts": {
     "dev": "vite",
@@ -24,32 +24,34 @@
     "test:app:devices": "wdio run e2e/app/wdio.devices.conf.ts; solo=$?; REKINDLE_APP_NO_BUILD=1 wdio run e2e/app/wdio.devices-peers.conf.ts; peers=$?; echo \"test:app:devices: solo exit $solo, peers exit $peers\"; [ $solo -eq 0 ] && [ $peers -eq 0 ]"
   },
   "dependencies": {
-    "@kobalte/core": "^0.13.11",
-    "@tauri-apps/api": "^2.13.0",
+    "@kobalte/core": "^2.0.0",
+    "@solidjs/web": "^2.0.4",
+    "@tauri-apps/api": "2.13.0",
     "qr-scanner": "^1.4.2",
-    "solid-js": "^1.9.20"
+    "solid-js": "^2.0.4"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.4.16",
-    "@tailwindcss/vite": "^4.0.0",
-    "@tauri-apps/cli": "^2.13.0",
-    "@types/node": "^26.5.0",
+    "@biomejs/biome": "2.6.10",
+    "@solidjs/vite-plugin": "^3.0.1",
+    "@swc/core": "^1.16.22",
+    "@tailwindcss/vite": "^4.3.5",
+    "@tauri-apps/cli": "2.13.0",
+    "@types/node": "^26.6.11",
     "@wdio/cli": "10.2.0",
     "@wdio/globals": "10.2.0",
     "@wdio/local-runner": "10.2.0",
     "@wdio/mocha-framework": "10.2.0",
     "@wdio/spec-reporter": "10.2.0",
     "@wdio/types": "10.2.0",
-    "axe-core": "4.14.0",
-    "dependency-cruiser": "^18.2.0",
+    "axe-core": "4.14.1",
+    "dependency-cruiser": "^18.9.0",
     "expect-webdriverio": "8.1.0",
-    "knip": "^6.39.0",
-    "stylelint": "18.0.0",
-    "stylelint-config-standard": "41.0.0",
-    "tailwindcss": "^4.0.0",
-    "typescript": "^5.7.0",
-    "vite": "^6.4.6",
-    "vite-plugin-solid": "^2.0.0",
+    "knip": "^6.51.0",
+    "stylelint": "18.2.0",
+    "stylelint-config-standard": "41.1.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
     "webdriverio": "10.2.0"
   }
 }

@@ -41,12 +41,11 @@ const DisappearingTimerControl: Component<{ conversation: string; label: string 
         <div class="chat-disappearing">
           <button
             type="button"
-            class="chat-disappearing-btn"
-            classList={{ "chat-disappearing-btn-on": seconds() > 0 }}
+            class={["chat-disappearing-btn", { "chat-disappearing-btn-on": seconds() > 0 }]}
             onClick={() => setOpen(!open())}
             title={`Disappearing messages: ${durationText(seconds())}`}
             aria-label={`Disappearing messages in ${props.label}: ${durationText(seconds())}`}
-            aria-expanded={open()}
+            aria-expanded={open() ? "true" : "false"}
             aria-controls={open() ? panelId : undefined}
           >
             <SkinGlyph name="timer-sand" />
@@ -72,7 +71,7 @@ const DisappearingTimerControl: Component<{ conversation: string; label: string 
                     <button
                       type="button"
                       class="chat-disappearing-preset"
-                      aria-pressed={preset === seconds()}
+                      aria-pressed={preset === seconds() ? "true" : "false"}
                       onClick={() => void choose(preset)}
                     >
                       {durationText(preset)}

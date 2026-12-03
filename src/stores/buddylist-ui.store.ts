@@ -1,4 +1,4 @@
-import { createStore } from "solid-js/store";
+import { createStore } from "solid-js";
 
 /** The app's own layout's tabs: Xfire's Friends, Servers and Downloads, and Communities. */
 export type BuddyListTab = "friends" | "communities" | "servers" | "files";
@@ -36,8 +36,12 @@ const [buddyListUI, setBuddyListUI] = createStore<BuddyListUIState>({
 });
 
 export function switchTab(tab: BuddyListTab): void {
-  setBuddyListUI("activeTab", tab);
-  setBuddyListUI("searchQuery", "");
+  setBuddyListUI((draft) => {
+    draft.activeTab = tab;
+  });
+  setBuddyListUI((draft) => {
+    draft.searchQuery = "";
+  });
 }
 
 export { buddyListUI, setBuddyListUI };

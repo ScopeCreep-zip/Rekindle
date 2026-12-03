@@ -4,7 +4,7 @@ import {
   For,
   Match,
   onCleanup,
-  onMount,
+  onSettled,
   Show,
   Switch,
 } from "solid-js";
@@ -34,12 +34,14 @@ const Infoview: Component<{ subject: InfoviewRequest }> = (props) => {
   const [view, setView] = createSignal<InfoviewView | null>(null);
   const [error, setError] = createSignal<string | null>(null);
   let unlisten: (() => void) | undefined;
-  onMount(() => {
-    void subscribeInfoview(setView).then((u) => (unlisten = u));
-    commands
-      .getInfoview(props.subject)
-      .then(setView)
-      .catch((e) => setError(`Infoview not read: ${String(e)}`));
+  onSettled(() => {
+    void (() => {
+      void subscribeInfoview(setView).then((u) => (unlisten = u));
+      commands
+        .getInfoview(props.subject)
+        .then(setView)
+        .catch((e) => setError(`Infoview not read: ${String(e)}`));
+    })();
   });
   onCleanup(() => unlisten?.());
   return (
@@ -279,7 +281,7 @@ const Section: Component<{ section: InfoviewSection }> = (props) => (
                     <span class="infoview-text">{ev.title}</span>
                     <time
                       class="infoview-meta"
-                      dateTime={new Date(ev.startTime * 1000).toISOString()}
+                      datetime={new Date(ev.startTime * 1000).toISOString()}
                     >
                       {new Date(ev.startTime * 1000).toLocaleString()}
                     </time>

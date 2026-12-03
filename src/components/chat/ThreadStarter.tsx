@@ -14,8 +14,7 @@ const ThreadStarter: Component<ThreadStarterProps> = (props) => {
   return (
     <button
       type="button"
-      class="thread-starter-badge"
-      classList={{ "thread-starter-archived": props.archived }}
+      class={["thread-starter-badge", { "thread-starter-archived": props.archived }]}
       onClick={props.onClick}
     >
       <SkinGlyph name="thread" />

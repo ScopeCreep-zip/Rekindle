@@ -1,5 +1,5 @@
 import { Dialog } from "@kobalte/core/dialog";
-import { type Component, createEffect, createSignal, For, on, Show } from "solid-js";
+import { type Component, createEffect, createSignal, For, Show } from "solid-js";
 import { handleStartGroupCall } from "../../actions/calls.actions";
 import type { GroupCallInvitee } from "../../ipc/commands/dto_skin_run";
 import { friendsState } from "../../stores/friends.store";
@@ -29,13 +29,11 @@ const StartGroupCallModal: Component<StartGroupCallModalProps> = (props) => {
 
   // A group's Call opens with its members ticked (the user may untick).
   createEffect(
-    on(
-      () => [props.isOpen, props.group] as const,
-      ([open, group]) => {
-        if (open && group)
-          setSelected(Object.fromEntries(group.members.map((m) => [m.pubkey, true])));
-      }
-    )
+    () => [props.isOpen, props.group] as const,
+    ([open, group]) => {
+      if (open && group)
+        setSelected(Object.fromEntries(group.members.map((m) => [m.pubkey, true])));
+    }
   );
 
   function toggle(key: string): void {

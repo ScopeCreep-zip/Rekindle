@@ -1,4 +1,4 @@
-import { type Component, createEffect, For, on, onCleanup, onMount, Show } from "solid-js";
+import { type Component, createEffect, For, onCleanup, onSettled, Show } from "solid-js";
 import { handleStartDmCall } from "../../actions/calls.actions";
 import { ICON_CHECK, ICON_PHONE, ICON_SEND } from "../../icons";
 import { commands } from "../../ipc/commands";
@@ -29,7 +29,9 @@ const NotificationPanel: Component = () => {
   let panel: HTMLDivElement | undefined;
   let returnTo: HTMLElement | null = null;
   const close = (): void => {
-    setBuddyListUI("showNotifications", false);
+    setBuddyListUI((draft) => {
+      draft.showNotifications = false;
+    });
     returnTo?.focus();
     returnTo = null;
   };
@@ -54,19 +56,17 @@ const NotificationPanel: Component = () => {
     close();
   };
   createEffect(
-    on(
-      () => buddyListUI.showNotifications,
-      (open) => {
-        if (!open) return;
-        returnTo = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-        document.addEventListener("mousedown", onPointer);
-        document.addEventListener("keydown", onKey, true);
-        onCleanup(() => {
-          document.removeEventListener("mousedown", onPointer);
-          document.removeEventListener("keydown", onKey, true);
-        });
-      }
-    )
+    () => buddyListUI.showNotifications,
+    (open) => {
+      if (!open) return;
+      returnTo = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      document.addEventListener("mousedown", onPointer);
+      document.addEventListener("keydown", onKey, true);
+      onCleanup(() => {
+        document.removeEventListener("mousedown", onPointer);
+        document.removeEventListener("keydown", onKey, true);
+      });
+    }
   );
 
   return (
@@ -77,7 +77,9 @@ const NotificationPanel: Component = () => {
         // callback is throttled for a window that is not on screen). The
         // panel opens after its trigger's action resolved, so a trigger's
         // own focus handling has already run.
-        onMount(() => panel?.focus());
+        onSettled(() => {
+          void (() => panel?.focus())();
+        });
         return (
           <div
             ref={panel}

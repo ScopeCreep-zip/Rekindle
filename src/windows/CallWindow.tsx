@@ -1,4 +1,4 @@
-import { type Component, createMemo, onCleanup, onMount, Show } from "solid-js";
+import { type Component, createMemo, onCleanup, onSettled, Show } from "solid-js";
 import { initVoiceEventListener } from "../actions/voice.actions";
 import Titlebar from "../components/titlebar/Titlebar";
 import ActiveCallPanel from "../components/voice/ActiveCallPanel";
@@ -38,23 +38,29 @@ const CallWindow: Component = () => {
       expiresAtMs: snapshot.expiresAtMs,
       startedAtMs: Date.now(),
     };
-    setCallsState(snapshot.connected ? "activeCall" : "outgoingCall", entry);
+    setCallsState((draft) => {
+      draft[snapshot.connected ? "activeCall" : "outgoingCall"] = entry;
+    });
     // The window opens right after `connected`, which carries the camera
     // policy, so it applies the same policy from the snapshot: a video
     // call starts with the camera on.
     if (snapshot.connected && snapshot.kind === "video") {
-      setVoiceState("cameraOn", true);
+      setVoiceState((draft) => {
+        draft.cameraOn = true;
+      });
     }
   }
 
-  onMount(async () => {
-    unlisteners.push(subscribeCallEvents({ owner: false }));
-    // The backend sends a DM call's voice events (mute, speaking,
-    // connection quality) to its call window too; without this the
-    // panel's peer state never moved (plan C7.28).
-    unlisteners.push(initVoiceEventListener());
-    void startEventStream(() => void load());
-    await load();
+  onSettled(() => {
+    void (async () => {
+      unlisteners.push(subscribeCallEvents({ owner: false }));
+      // The backend sends a DM call's voice events (mute, speaking,
+      // connection quality) to its call window too; without this the
+      // panel's peer state never moved (plan C7.28).
+      unlisteners.push(initVoiceEventListener());
+      void startEventStream(() => void load());
+      await load();
+    })();
   });
 
   onCleanup(() => {

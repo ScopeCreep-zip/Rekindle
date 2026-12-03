@@ -11,20 +11,28 @@ export async function handleHydrateRelayState(): Promise<void> {
   ]);
   const vMap: Record<string, true> = {};
   for (const k of volunteered) vMap[k] = true;
-  setRelayState("volunteeredFor", vMap);
+  setRelayState((draft) => {
+    draft.volunteeredFor = vMap;
+  });
   const rMap: Record<string, true> = {};
   for (const k of received) rMap[k] = true;
-  setRelayState("receivedOffersFrom", rMap);
+  setRelayState((draft) => {
+    draft.receivedOffersFrom = rMap;
+  });
 }
 
 export async function handleVolunteerRelay(friendPublicKey: string): Promise<void> {
   await commands.volunteerRelay(friendPublicKey);
-  setRelayState("volunteeredFor", friendPublicKey, true);
+  setRelayState((draft) => {
+    draft.volunteeredFor[friendPublicKey] = true;
+  });
 }
 
 export async function handleRevokeRelay(friendPublicKey: string): Promise<void> {
   await commands.revokeRelay(friendPublicKey);
-  setRelayState("volunteeredFor", friendPublicKey, undefined!);
+  setRelayState((draft) => {
+    draft.volunteeredFor[friendPublicKey] = undefined!;
+  });
 }
 
 export { relayState };

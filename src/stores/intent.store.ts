@@ -9,7 +9,7 @@
  * from the backend (`IntentPending`, whose commit's answer is the Host's).
  */
 
-import { createStore } from "solid-js/store";
+import { createStore } from "solid-js";
 import type { CommandError, Done, IntentProof, IntentReview, UndoOffer } from "../ipc/commands/dto";
 import { isCommandError } from "../ipc/commands/dto";
 import { hostInvoke, invoke, registerIntentPresenter, registerUndoPresenter } from "../ipc/invoke";
@@ -45,7 +45,9 @@ const [intentState, setIntentState] = createStore<IntentState>({
 const queue: Pending[] = [];
 
 function showFirst(): void {
-  setIntentState({ review: queue[0]?.review ?? null, error: null, busy: false });
+  setIntentState((draft) => {
+    Object.assign(draft, { review: queue[0]?.review ?? null, error: null, busy: false });
+  });
 }
 
 /** Hold `review` for the dialog; resolves with its commit's `Done`. */
@@ -72,7 +74,10 @@ function upsertHeld({ review, holdId }: HeldReview): void {
     held.review = review;
     // While its commit or cancel is in flight the dialog stays busy: the
     // answer settles this entry, and a refreshed review comes back with it.
-    if (queue[0] === held && !intentState.busy) setIntentState({ review, error: null });
+    if (queue[0] === held && !intentState.busy)
+      setIntentState((draft) => {
+        Object.assign(draft, { review, error: null });
+      });
     return;
   }
   queue.push({ review, holdId, resolve: () => {}, reject: () => {} });
@@ -137,7 +142,9 @@ function answerIsCurrent(entry: Pending, sent: string): boolean {
 export async function commitReview(proof: IntentProof): Promise<void> {
   const pending = queue[0];
   if (pending === undefined || intentState.busy) return;
-  setIntentState({ busy: true, error: null });
+  setIntentState((draft) => {
+    Object.assign(draft, { busy: true, error: null });
+  });
   const sent = pending.review.intentId;
   try {
     const done = await invoke<Done<unknown>>("intent_commit", { intentId: sent, proof });
@@ -148,14 +155,20 @@ export async function commitReview(proof: IntentProof): Promise<void> {
     if (!answerIsCurrent(pending, sent)) return;
     if (isCommandError(e) && e.type === "intentRequired") {
       pending.review = e.data;
-      if (queue[0] === pending) setIntentState({ review: e.data, busy: false, error: null });
+      if (queue[0] === pending)
+        setIntentState((draft) => {
+          Object.assign(draft, { review: e.data, busy: false, error: null });
+        });
       return;
     }
     // Only the gate's wrong-proof answer (401) keeps the review open; an
     // action's own refusal (a join not admitted, 403) closes it and the
     // call rejects with its reason (IJ3).
     if (isCommandError(e) && e.type === "failed" && e.data.code === 401) {
-      if (queue[0] === pending) setIntentState({ busy: false, error: errorMessage(e) });
+      if (queue[0] === pending)
+        setIntentState((draft) => {
+          Object.assign(draft, { busy: false, error: errorMessage(e) });
+        });
       return;
     }
     pending.reject(e);
@@ -170,7 +183,9 @@ export async function commitReview(proof: IntentProof): Promise<void> {
 export async function cancelReview(): Promise<void> {
   const pending = queue[0];
   if (pending === undefined || intentState.busy) return;
-  setIntentState({ busy: true, error: null });
+  setIntentState((draft) => {
+    Object.assign(draft, { busy: true, error: null });
+  });
   const sent = pending.review.intentId;
   let answer: unknown;
   try {
@@ -191,14 +206,18 @@ function clearUndo(): void {
   if (undoToast !== null) removeToast(undoToast);
   undoTimer = null;
   undoToast = null;
-  setIntentState("undo", null);
+  setIntentState((draft) => {
+    draft.undo = null;
+  });
 }
 
 /** Offer an undo, as a toast with one action (plan E7.3), until the Host's
  *  offer expires: the window is the Host's, not a UI timer. */
 function presentUndo(offer: UndoOffer): void {
   clearUndo();
-  setIntentState("undo", offer);
+  setIntentState((draft) => {
+    draft.undo = offer;
+  });
   undoToast = addToast("Done.", "info", {
     label: "Undo",
     ariaLabel: `Undo: ${kindPhrase(offer.inverse)}`,

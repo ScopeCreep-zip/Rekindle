@@ -1,4 +1,4 @@
-import { type Component, createEffect, createSignal, For, Show } from "solid-js";
+import { type Component, createSignal, createTrackedEffect, For, Show } from "solid-js";
 import { handlePublishSuccessor, trackSuccessors } from "../../../actions/community/successor";
 import { communityState } from "../../../stores/community.store";
 import { successorsOf } from "../../../stores/successor.store";
@@ -24,7 +24,9 @@ const SuccessorSection: Component<SuccessorSectionProps> = (props) => {
   const [error, setError] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
   // Offers made before this window opened (lead decision (33)).
-  createEffect(() => trackSuccessors(props.communityId));
+  createTrackedEffect(() => {
+    trackSuccessors(props.communityId);
+  });
   const offers = () => successorsOf(props.communityId);
   // Never-hide: Re-create is drawn for everyone; the Host says why not.
   const denied = (): string | null =>

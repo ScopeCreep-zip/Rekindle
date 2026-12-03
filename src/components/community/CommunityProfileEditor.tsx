@@ -1,4 +1,4 @@
-import { Component, createEffect, createSignal, Show, untrack } from "solid-js";
+import { type Component, createSignal, createTrackedEffect, Show, untrack } from "solid-js";
 import { handleUpdateCommunityProfile } from "../../actions/community.actions";
 import { commands } from "../../ipc/commands";
 import { asImageKind } from "../../ipc/commands/system";
@@ -87,7 +87,7 @@ const CommunityProfileEditor: Component<CommunityProfileEditorProps> = (props) =
   // Each opening starts from the card as it is then, and only an opening:
   // the card is read untracked, so a Host change while the dialog is open
   // (a MemberCardChanged) never resets the drafts the user is typing (PF2).
-  createEffect(() => {
+  createTrackedEffect(() => {
     if (!props.isOpen) return;
     untrack(() => {
       baseline = takeBaseline();
@@ -101,7 +101,7 @@ const CommunityProfileEditor: Component<CommunityProfileEditorProps> = (props) =
     });
   });
 
-  createEffect(() => {
+  createTrackedEffect(() => {
     const hash = avatarRefDraft();
     if (!hash) {
       setAvatarDataUrl(null);
@@ -112,7 +112,7 @@ const CommunityProfileEditor: Component<CommunityProfileEditorProps> = (props) =
       .then((url) => setAvatarDataUrl(url))
       .catch(() => setAvatarDataUrl(null));
   });
-  createEffect(() => {
+  createTrackedEffect(() => {
     const hash = bannerRefDraft();
     if (!hash) {
       setBannerDataUrl(null);
@@ -288,7 +288,7 @@ const CommunityProfileEditor: Component<CommunityProfileEditorProps> = (props) =
           <input
             class="profile-editor-input"
             type="text"
-            maxLength={MAX_PRONOUNS_LEN}
+            maxlength={MAX_PRONOUNS_LEN}
             value={pronounsDraft()}
             onInput={(e) => setPronounsDraft(e.currentTarget.value)}
             placeholder="they/them"
@@ -298,7 +298,7 @@ const CommunityProfileEditor: Component<CommunityProfileEditorProps> = (props) =
           <span>Bio</span>
           <textarea
             class="profile-editor-textarea"
-            maxLength={MAX_BIO_LEN}
+            maxlength={MAX_BIO_LEN}
             rows={3}
             value={bioDraft()}
             onInput={(e) => setBioDraft(e.currentTarget.value)}

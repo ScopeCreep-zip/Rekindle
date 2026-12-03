@@ -1,4 +1,4 @@
-import { type Component, createEffect, createSignal, onCleanup, Show } from "solid-js";
+import { type Component, createSignal, createTrackedEffect, Show } from "solid-js";
 import {
   handleAcceptIncomingCall,
   handleDeclineIncomingCall,
@@ -26,13 +26,13 @@ const CallWaitingBanner: Component = () => {
       ? callsState.incomingCalls[0]
       : undefined;
 
-  createEffect(() => {
+  createTrackedEffect(() => {
     if (incoming()) {
       interval = setInterval(() => setNow(Date.now()), 1000);
-      onCleanup(() => {
+      return () => {
         if (interval) clearInterval(interval);
         interval = undefined;
-      });
+      };
     }
   });
 

@@ -1,5 +1,4 @@
-import { batch } from "solid-js";
-import { produce, reconcile } from "solid-js/store";
+import { reconcile } from "solid-js";
 import { handleLoadChannelThreads } from "../../actions/community/events_threads";
 import {
   handleLoadAutoModRules,
@@ -50,20 +49,27 @@ function readCommunityPermissions(community: string, rebuild: boolean): void {
       )
         return;
       permissionReads.delete(row);
-      batch(() => {
-        setCommunityState("communities", community, "myPermissions", detail.myPermissions);
-        setCommunityState("communities", community, "denied", reconcile(detail.denied ?? {}));
-        setCommunityState(
-          "communities",
-          community,
-          "myChannelPermissions",
-          detail.myChannelPermissions
+      setCommunityState((draft) => {
+        draft.communities[community].myPermissions = detail.myPermissions;
+      });
+      setCommunityState((draft) => {
+        draft.communities[community].denied = reconcile(detail.denied ?? {})(
+          draft.communities[community].denied
         );
-        setCommunityState("communities", community, "weAreCreator", detail.weAreCreator);
-        setCommunityState("communities", community, "deviceStatus", detail.deviceStatus);
-        applyDeviceReEnrolRead(community, reEnrolMark, detail.deviceReEnrol);
-        if (read.rebuild) {
-          setCommunityState("communities", community, {
+      });
+      setCommunityState((draft) => {
+        draft.communities[community].myChannelPermissions = detail.myChannelPermissions;
+      });
+      setCommunityState((draft) => {
+        draft.communities[community].weAreCreator = detail.weAreCreator;
+      });
+      setCommunityState((draft) => {
+        draft.communities[community].deviceStatus = detail.deviceStatus;
+      });
+      applyDeviceReEnrolRead(community, reEnrolMark, detail.deviceReEnrol);
+      if (read.rebuild) {
+        setCommunityState((draft) => {
+          Object.assign(draft.communities[community], {
             name: detail.name,
             description: detail.description ?? null,
             roles: detail.roles ?? [],
@@ -73,20 +79,19 @@ function readCommunityPermissions(community: string, rebuild: boolean): void {
             mekGeneration: detail.mekGeneration ?? 0,
             removed: detail.removed ?? null,
           });
-          return;
-        }
-        // A permission-only event doesn't replace the rest of a channel.
-        for (const ch of detail.channels) {
-          setCommunityState(
-            "communities",
-            community,
-            "channels",
-            (c) => c.id === ch.id,
-            "denied",
-            reconcile(ch.denied ?? {})
-          );
-        }
-      });
+        });
+        return;
+      }
+      // A permission-only event doesn't replace the rest of a channel.
+      for (const ch of detail.channels) {
+        setCommunityState((draft) => {
+          for (const row of draft["communities"][community]["channels"].filter(
+            (c) => c.id === ch.id
+          )) {
+            row["denied"] = reconcile(ch.denied ?? {})(row["denied"]);
+          }
+        });
+      }
     })
     .catch(() => {});
 }
@@ -124,7 +129,9 @@ function applyGovernance(g: GovernanceEvent): void {
   if ("catchUp" in g) {
     const { community, catchingUp, pending, deviceReEnrol } = g.catchUp;
     if (communityState.communities[community])
-      setCommunityState("communities", community, "catchUp", { catchingUp, pending });
+      setCommunityState((draft) => {
+        draft.communities[community].catchUp = { catchingUp, pending };
+      });
     // Sent on hold and release, with `pending` empty too.
     applyDeviceReEnrolEvent(community, deviceReEnrol);
     return;
@@ -133,7 +140,9 @@ function applyGovernance(g: GovernanceEvent): void {
   if ("keyStatus" in g) {
     const { community, status } = g.keyStatus;
     if (communityState.communities[community]) {
-      setCommunityState("communities", community, "keyStatus", status);
+      setCommunityState((draft) => {
+        draft.communities[community].keyStatus = status;
+      });
       refreshCommunityMembers(community);
     }
     return;
@@ -143,7 +152,10 @@ function applyGovernance(g: GovernanceEvent): void {
   if ("bansChanged" in g) {
     const { community } = g.bansChanged;
     if (communityState.communities[community]) {
-      setCommunityState("communities", community, "bansRevision", (n) => (n ?? 0) + 1);
+      setCommunityState((draft) => {
+        const n = draft.communities[community].bansRevision;
+        draft.communities[community].bansRevision = (n ?? 0) + 1;
+      });
     }
     return;
   }
@@ -156,17 +168,14 @@ function applyGovernance(g: GovernanceEvent): void {
       // that loses low bits once permission bits pass 2^53 — so the
       // string form is preserved here rather than widening every
       // permission check to accept a number.
-      setCommunityState(
-        "communities",
-        community,
-        "roles",
-        roles.map((r) => ({
+      setCommunityState((draft) => {
+        draft.communities[community].roles = roles.map((r) => ({
           ...r,
           permissions: String(r.permissions),
           // The store uses `undefined` for absent, Tier 1 uses `null`.
           exclusionGroup: r.exclusionGroup ?? undefined,
-        }))
-      );
+        }));
+      });
       // A role's hoist or position moves members between groups.
       refreshCommunityMembers(community);
     }
@@ -176,7 +185,9 @@ function applyGovernance(g: GovernanceEvent): void {
   if ("segmentsChanged" in g) {
     const { community, segments } = g.segmentsChanged;
     if (communityState.communities[community]) {
-      setCommunityState("communities", community, "segments", segments);
+      setCommunityState((draft) => {
+        draft.communities[community].segments = segments;
+      });
     }
     return;
   }
@@ -190,11 +201,8 @@ function applyGovernance(g: GovernanceEvent): void {
     for (const ch of c.channels) {
       unreadMap[ch.id] = ch.unreadCount;
     }
-    setCommunityState(
-      "communities",
-      community,
-      "channels",
-      channels.map((ch) => ({
+    setCommunityState((draft) => {
+      draft.communities[community].channels = channels.map((ch) => ({
         id: ch.id,
         name: ch.name,
         // Tier 1 calls it `kind`; the store calls it `type`.
@@ -205,37 +213,42 @@ function applyGovernance(g: GovernanceEvent): void {
         slowmodeSeconds: ch.slowmodeSeconds ?? undefined,
         locked: ch.locked ?? false,
         lockedReason: ch.lockedReason,
-      }))
-    );
-    setCommunityState(
-      "communities",
-      community,
-      "categories",
-      categories.map((cat) => ({
+      }));
+    });
+    setCommunityState((draft) => {
+      draft.communities[community].categories = categories.map((cat) => ({
         id: cat.id,
         name: cat.name,
         sortOrder: cat.sortOrder,
-      }))
-    );
+      }));
+    });
     return;
   }
 
   if ("metadataChanged" in g) {
     const { community, name, description, iconHash, bannerHash } = g.metadataChanged;
     if (name !== null) {
-      setCommunityState("communities", community, "name", name);
+      setCommunityState((draft) => {
+        draft.communities[community].name = name;
+      });
     }
     if (description !== null) {
-      setCommunityState("communities", community, "description", description);
+      setCommunityState((draft) => {
+        draft.communities[community].description = description;
+      });
     }
     // Architecture §32 Phase 5 W15 — when the icon/banner hash changes
     // the cached data URL is stale; clear it and re-resolve through the
     // local cache so the buddy-list icon updates.
     if (iconHash !== null) {
-      setCommunityState("communities", community, "iconHash", iconHash);
+      setCommunityState((draft) => {
+        draft.communities[community].iconHash = iconHash;
+      });
     }
     if (bannerHash !== null) {
-      setCommunityState("communities", community, "bannerHash", bannerHash);
+      setCommunityState((draft) => {
+        draft.communities[community].bannerHash = bannerHash;
+      });
     }
     if (iconHash !== null || bannerHash !== null) {
       void handleResolveCommunityImageDataUrls(community);
@@ -250,7 +263,11 @@ function applyGovernance(g: GovernanceEvent): void {
     if (communityState.communityInvites[community] !== undefined) {
       void commands
         .listCommunityInvites(community)
-        .then((invites) => setCommunityState("communityInvites", community, invites))
+        .then((invites) =>
+          setCommunityState((draft) => {
+            draft.communityInvites[community] = invites;
+          })
+        )
         .catch((e) => console.error("[Community] Failed to re-list invites:", e));
     }
     return;
@@ -258,17 +275,22 @@ function applyGovernance(g: GovernanceEvent): void {
 
   if ("governanceOpQuarantined" in g) {
     const { community, op, author, reason, cause } = g.governanceOpQuarantined;
-    setCommunityState("quarantinedOps", community, (prev) => ({
-      ...(prev ?? {}),
-      [op]: { author, reason, cause },
-    }));
+    setCommunityState((draft) => {
+      const prev = draft.quarantinedOps[community];
+      Object.assign(draft.quarantinedOps[community], {
+        ...(prev ?? {}),
+        [op]: { author, reason, cause },
+      });
+    });
     return;
   }
 
   if ("checkpointSnapshotMismatch" in g) {
     // Keyed by community, not under its row: the backfill that finds it can
     // finish before the window holds the community.
-    setCommunityState("snapshotMismatch", g.checkpointSnapshotMismatch.community, true);
+    setCommunityState((draft) => {
+      draft.snapshotMismatch[g.checkpointSnapshotMismatch.community] = true;
+    });
     return;
   }
 
@@ -279,32 +301,36 @@ function applyGovernance(g: GovernanceEvent): void {
     // given into the one it holds, so a copy without the op kept it (walk
     // M86, "Publishing 6 changes" after all six landed).
     if (state.kind !== "landed") {
-      setCommunityState("opPublications", community, (prev) => ({ ...(prev ?? {}), [op]: state }));
+      setCommunityState((draft) => {
+        const prev = draft.opPublications[community];
+        Object.assign(draft.opPublications[community], { ...(prev ?? {}), [op]: state });
+      });
     } else if (communityState.opPublications[community]?.[op]) {
-      setCommunityState(
-        "opPublications",
-        community,
-        produce((ops) => {
-          delete ops[op];
-        })
-      );
+      setCommunityState((draft) => {
+        const ops = draft.opPublications[community];
+        delete ops[op];
+      });
     }
     return;
   }
 
   if ("inviteRevoked" in g || "inviteExpired" in g) {
     const { community, codeHash } = "inviteRevoked" in g ? g.inviteRevoked : g.inviteExpired;
-    setCommunityState("communityInvites", community, (prev) =>
-      (prev ?? []).filter((inv) => inv.codeHash !== codeHash)
-    );
+    setCommunityState((draft) => {
+      const prev = draft.communityInvites[community];
+      draft.communityInvites[community] = (prev ?? []).filter((inv) => inv.codeHash !== codeHash);
+    });
     return;
   }
 
   if ("inviteUsed" in g) {
     const { community, codeHash, uses } = g.inviteUsed;
-    setCommunityState("communityInvites", community, (prev) =>
-      (prev ?? []).map((inv) => (inv.codeHash === codeHash ? { ...inv, uses } : inv))
-    );
+    setCommunityState((draft) => {
+      const prev = draft.communityInvites[community];
+      draft.communityInvites[community] = (prev ?? []).map((inv) =>
+        inv.codeHash === codeHash ? { ...inv, uses } : inv
+      );
+    });
     return;
   }
 
@@ -321,7 +347,9 @@ function applyGovernance(g: GovernanceEvent): void {
       .then((details) => {
         const detail = details.find((d: { id: string }) => d.id === community);
         if (detail) {
-          setCommunityState("communities", community, "roles", detail.roles);
+          setCommunityState((draft) => {
+            draft.communities[community].roles = detail.roles;
+          });
           // The overwrite moves what we may do in that channel: its served
           // denied map and lock replace the ones we held (reconcile: a held
           // capability is absent from the Host's map), so New post, the reply
@@ -332,23 +360,17 @@ function applyGovernance(g: GovernanceEvent): void {
             -1;
           if (served && idx >= 0) {
             const view = transformChannel(served);
-            setCommunityState(
-              "communities",
-              community,
-              "channels",
-              idx,
-              "denied",
-              reconcile(view.denied)
-            );
-            setCommunityState("communities", community, "channels", idx, "locked", view.locked);
-            setCommunityState(
-              "communities",
-              community,
-              "channels",
-              idx,
-              "lockedReason",
-              view.lockedReason
-            );
+            setCommunityState((draft) => {
+              draft.communities[community].channels[idx].denied = reconcile(view.denied)(
+                draft.communities[community].channels[idx].denied
+              );
+            });
+            setCommunityState((draft) => {
+              draft.communities[community].channels[idx].locked = view.locked;
+            });
+            setCommunityState((draft) => {
+              draft.communities[community].channels[idx].lockedReason = view.lockedReason;
+            });
           }
         }
       })
@@ -366,7 +388,12 @@ function applyGovernance(g: GovernanceEvent): void {
     // Every denied map is the Host's whole snapshot (it serializes only the
     // denied actions), so it replaces the old map by reconcile: Solid merges a
     // plain object set at a path, which would keep a reason the Host dropped.
-    if (denied) setCommunityState("communities", community, "denied", reconcile(denied));
+    if (denied)
+      setCommunityState((draft) => {
+        draft.communities[community].denied = reconcile(denied)(
+          draft.communities[community].denied
+        );
+      });
     // Our rank may have moved, so the per-member moderation verdicts too.
     refreshCommunityMembers(community);
     readCommunityPermissions(community, false);

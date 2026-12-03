@@ -1,4 +1,4 @@
-import { createStore } from "solid-js/store";
+import { createStore } from "solid-js";
 import type { SessionVideoConfig } from "../ipc/commands";
 
 /**
@@ -51,7 +51,9 @@ export function setVideoSessionConfig(
   channelId: string,
   config: SessionVideoConfig
 ): void {
-  setVideoState("configs", configKey(communityId, channelId), config);
+  setVideoState((draft) => {
+    draft.configs[configKey(communityId, channelId)] = config;
+  });
 }
 
 /** Read the current negotiated config; `undefined` until the backend
@@ -66,7 +68,9 @@ export function videoSessionConfigFor(
 }
 
 export function setDmPeerDecodeCodecs(peerPubkey: string, codecs: string[]): void {
-  setVideoState("dmPeerDecodeCodecs", peerPubkey, codecs);
+  setVideoState((draft) => {
+    draft.dmPeerDecodeCodecs[peerPubkey] = codecs;
+  });
 }
 
 /** The DM peer's decode codec wire strings, or `undefined` before the

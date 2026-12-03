@@ -1,4 +1,4 @@
-import { type Component, createSignal, createUniqueId, For, onMount, Show } from "solid-js";
+import { type Component, createSignal, createUniqueId, For, onSettled, Show } from "solid-js";
 import { commands } from "../../ipc/commands";
 import FormField from "../common/FormField";
 
@@ -42,7 +42,9 @@ const PushRelaySettingsSection: Component = () => {
     }
   }
 
-  onMount(refresh);
+  onSettled(() => {
+    void refresh();
+  });
 
   async function handleRegister(): Promise<void> {
     const pseudonym = relayPseudonym().trim();

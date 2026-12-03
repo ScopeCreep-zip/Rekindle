@@ -28,9 +28,10 @@ export async function handleRevokeCommunityInvite(
   try {
     await commands.revokeCommunityInvite(communityId, inviteId);
     // Optimistic store removal
-    setCommunityState("communityInvites", communityId, (prev) =>
-      (prev ?? []).filter((inv) => inv.inviteId !== inviteId)
-    );
+    setCommunityState((draft) => {
+      const prev = draft.communityInvites[communityId];
+      draft.communityInvites[communityId] = (prev ?? []).filter((inv) => inv.inviteId !== inviteId);
+    });
     return true;
   } catch (err) {
     console.error("[Community] Failed to revoke invite:", err);
@@ -42,7 +43,9 @@ export async function handleRevokeCommunityInvite(
 export async function handleListCommunityInvites(communityId: string): Promise<InviteDto[]> {
   try {
     const invites = await commands.listCommunityInvites(communityId);
-    setCommunityState("communityInvites", communityId, invites);
+    setCommunityState((draft) => {
+      draft.communityInvites[communityId] = invites;
+    });
     return invites;
   } catch (err) {
     console.error("[Community] Failed to list invites:", err);
