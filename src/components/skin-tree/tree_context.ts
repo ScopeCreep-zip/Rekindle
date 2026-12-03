@@ -1,11 +1,13 @@
 import { createContext, type JSX, useContext } from "solid-js";
+import { type MenuNode, menuNodes } from "../../ipc/commands/dto_skin_menu";
 import type {
   EngineMenu,
-  MenuItem,
   ReflowNode,
   ShellNode,
   SkinAction,
+  SkinShell,
 } from "../../ipc/commands/dto_skin_tree";
+import { authState } from "../../stores/auth.store";
 import type { TreeState } from "./signalEffects";
 import type { TreePieces } from "./tree_pieces";
 
@@ -22,7 +24,8 @@ export interface Tree {
   state: TreeState;
   /** Each node's parent, for a control group's pages. */
   parent: Map<string, ShellNode>;
-  menus: (menu: EngineMenu) => MenuItem[];
+  /** One engine menu's tree (`dto_skin_menu.ts`): the Host's, or built from its flat rows. */
+  menus: (menu: EngineMenu) => MenuNode[];
   /** Run one trigger's action for a node: a tree operation here, anything
    *  else through the dispatcher. */
   run: (node: string, action: SkinAction) => void;
@@ -37,6 +40,15 @@ export interface Tree {
 }
 
 export const TreeCtx = createContext<Tree>();
+
+/** A shell's engine menus as trees: the Host's `nodes`, else built from its
+ *  flat rows, the Status radio showing the status the Host answered. */
+export const shellMenus =
+  (shell: () => SkinShell) =>
+  (menu: EngineMenu): MenuNode[] => {
+    const served = shell().menus.menus.find((m) => m.menu === menu);
+    return served ? menuNodes(menu, served.items, served.nodes, { status: authState.status }) : [];
+  };
 
 export function useTree(): Tree {
   const ctx = useContext(TreeCtx);

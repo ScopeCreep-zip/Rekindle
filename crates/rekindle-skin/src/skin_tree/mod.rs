@@ -20,6 +20,7 @@ pub mod css;
 pub mod dim;
 pub mod disabled;
 mod fit;
+pub mod glyph_face;
 pub(crate) mod grip_names;
 pub mod import;
 mod import_sizing;
@@ -52,6 +53,7 @@ pub(crate) mod triggers;
 pub mod validate;
 pub(crate) mod view_title;
 pub mod wired;
+pub mod words_span;
 
 #[cfg(test)]
 mod anchor_moving_tests;

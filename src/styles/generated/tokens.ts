@@ -75,7 +75,37 @@ export type SkinTokenId =
   | "scrollbar.track"
   | "scrollbar.thumb"
   | "tooltip.bg"
-  | "tooltip.text";
+  | "tooltip.text"
+  | "mark.main.start"
+  | "mark.main.mid"
+  | "mark.main.end"
+  | "mark.main.highlight"
+  | "mark.main.shadow"
+  | "mark.main.word"
+  | "mark.chat.start"
+  | "mark.chat.mid"
+  | "mark.chat.end"
+  | "mark.chat.highlight"
+  | "mark.chat.shadow"
+  | "mark.chat.word"
+  | "mark.popup.start"
+  | "mark.popup.mid"
+  | "mark.popup.end"
+  | "mark.popup.highlight"
+  | "mark.popup.shadow"
+  | "mark.popup.word"
+  | "mark.title.start"
+  | "mark.title.mid"
+  | "mark.title.end"
+  | "mark.title.highlight"
+  | "mark.title.shadow"
+  | "mark.title.word"
+  | "mark.menu.start"
+  | "mark.menu.mid"
+  | "mark.menu.end"
+  | "mark.menu.highlight"
+  | "mark.menu.shadow"
+  | "mark.menu.word";
 
 const CSS_PROPERTY: Readonly<Record<SkinTokenId, string>> = {
   "bg.dark": "--color-xfire-bg-dark",
@@ -152,6 +182,36 @@ const CSS_PROPERTY: Readonly<Record<SkinTokenId, string>> = {
   "scrollbar.thumb": "--color-xfire-scrollbar-thumb",
   "tooltip.bg": "--color-xfire-tooltip-bg",
   "tooltip.text": "--color-xfire-tooltip-text",
+  "mark.main.start": "--color-xfire-mark-main-start",
+  "mark.main.mid": "--color-xfire-mark-main-mid",
+  "mark.main.end": "--color-xfire-mark-main-end",
+  "mark.main.highlight": "--color-xfire-mark-main-highlight",
+  "mark.main.shadow": "--color-xfire-mark-main-shadow",
+  "mark.main.word": "--color-xfire-mark-main-word",
+  "mark.chat.start": "--color-xfire-mark-chat-start",
+  "mark.chat.mid": "--color-xfire-mark-chat-mid",
+  "mark.chat.end": "--color-xfire-mark-chat-end",
+  "mark.chat.highlight": "--color-xfire-mark-chat-highlight",
+  "mark.chat.shadow": "--color-xfire-mark-chat-shadow",
+  "mark.chat.word": "--color-xfire-mark-chat-word",
+  "mark.popup.start": "--color-xfire-mark-popup-start",
+  "mark.popup.mid": "--color-xfire-mark-popup-mid",
+  "mark.popup.end": "--color-xfire-mark-popup-end",
+  "mark.popup.highlight": "--color-xfire-mark-popup-highlight",
+  "mark.popup.shadow": "--color-xfire-mark-popup-shadow",
+  "mark.popup.word": "--color-xfire-mark-popup-word",
+  "mark.title.start": "--color-xfire-mark-title-start",
+  "mark.title.mid": "--color-xfire-mark-title-mid",
+  "mark.title.end": "--color-xfire-mark-title-end",
+  "mark.title.highlight": "--color-xfire-mark-title-highlight",
+  "mark.title.shadow": "--color-xfire-mark-title-shadow",
+  "mark.title.word": "--color-xfire-mark-title-word",
+  "mark.menu.start": "--color-xfire-mark-menu-start",
+  "mark.menu.mid": "--color-xfire-mark-menu-mid",
+  "mark.menu.end": "--color-xfire-mark-menu-end",
+  "mark.menu.highlight": "--color-xfire-mark-menu-highlight",
+  "mark.menu.shadow": "--color-xfire-mark-menu-shadow",
+  "mark.menu.word": "--color-xfire-mark-menu-word",
 };
 
 /** `var(--…)` of a registry token, for inline custom properties. */

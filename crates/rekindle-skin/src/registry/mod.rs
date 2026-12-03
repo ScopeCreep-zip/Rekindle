@@ -20,6 +20,7 @@
 pub mod dialog;
 pub mod dialog_walk;
 mod fonts;
+pub mod mark;
 pub mod pack_roles;
 mod slots;
 mod table;
@@ -37,10 +38,13 @@ pub const BASE_TABLE: &[TokenEntry] = &BASE_AND_TITLE;
 const BASE_AND_TITLE: [TokenEntry; table::BASE.len() + 2] =
     concat(table::BASE, &dialog::TITLE_AS_BEFORE);
 
-/// Every row: the base table, then the dialog roles.
-pub const ENTRIES: &[TokenEntry] = &BASE_THEN_DIALOG;
+/// Every row: the base table, then the dialog roles, then the mark's
+/// colours ([`mark::MARK`]).
+pub const ENTRIES: &[TokenEntry] = &EVERY_ROW;
 const BASE_THEN_DIALOG: [TokenEntry; table::BASE.len() + DIALOG.len()] =
     concat(table::BASE, DIALOG);
+static EVERY_ROW: [TokenEntry; BASE_THEN_DIALOG.len() + mark::MARK.len()] =
+    concat(&BASE_THEN_DIALOG, &mark::MARK);
 
 const fn concat<const N: usize>(a: &[TokenEntry], b: &[TokenEntry]) -> [TokenEntry; N] {
     assert!(a.len() + b.len() == N && !a.is_empty());
@@ -59,6 +63,9 @@ use crate::colour;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TokenType {
     Color,
+    /// A colour with no transparency (`#RRGGBB`): a drawing's own paint,
+    /// never a tint over what lies under it (the mark's tones).
+    OpaqueColor,
     /// Integer CSS pixels within `min..=max`.
     Dimension {
         min: i32,
@@ -84,7 +91,7 @@ impl TokenType {
     #[must_use]
     pub fn dtcg(self) -> &'static str {
         match self {
-            Self::Color => "color",
+            Self::Color | Self::OpaqueColor => "color",
             Self::Dimension { .. } => "dimension",
             Self::Number { .. } | Self::Fraction { .. } => "number",
             Self::FontFamily => "fontFamily",

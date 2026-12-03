@@ -9,6 +9,7 @@ import type {
   ShellNode,
   SkinAction,
   SkinEvent,
+  ViewKey,
 } from "../../ipc/commands/dto_skin_tree";
 
 export function hasFriendsView(nodes: ShellNode[]): boolean {
@@ -152,4 +153,13 @@ export function keyPressRuns(n: ShellNode, opensItself: (a: SkinAction) => boole
   const click = [...runsOf(n, "leftDown", opensItself), ...runsOf(n, "click", opensItself)];
   const runs = click.length > 0 ? click : runsOf(n, "doubleClick", opensItself);
   return runs.filter((a) => a.kind !== "dragWindow" && a.kind !== "resize");
+}
+
+/**
+ * Whether `n` is the tab of the tree's shown view `view` (T11): the one tab that draws its
+ * chosen look, the Host's `[data-selected]` rule (its Selected art, else its Down art: Xfire's
+ * sticky tab buttons), and its glyph's selected face. Every other tab draws its own state.
+ */
+export function selectedTab(n: ShellNode, view: ViewKey): boolean {
+  return n.role.kind === "tab" && n.role.key === view;
 }

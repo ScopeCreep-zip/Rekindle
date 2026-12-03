@@ -1,13 +1,4 @@
-import { ContextMenu } from "@kobalte/core/context-menu";
-import {
-  type Component,
-  createEffect,
-  createMemo,
-  createSignal,
-  For,
-  type JSX,
-  Show,
-} from "solid-js";
+import { type Component, createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import {
   handleBlockUser,
   handleCancelRequest,
@@ -22,6 +13,7 @@ import { handleLaunchGame } from "../../actions/game.actions";
 import { handleRevokeRelay, handleVolunteerRelay, relayState } from "../../actions/relay.actions";
 import { sendSkinSelection } from "../../actions/skin.actions";
 import { commands } from "../../ipc/commands";
+import type { MenuNode } from "../../ipc/commands/dto_skin_menu";
 import { buddyListUI } from "../../stores/buddylist-ui.store";
 import type { Friend } from "../../stores/friends.store";
 import { friendsState } from "../../stores/friends.store";
@@ -30,6 +22,7 @@ import { notJoinableText } from "../../utils/joinable_text";
 import { rovingList } from "../../utils/roving_list";
 import ScrollArea from "../common/ScrollArea";
 import SimpleInputModal from "../common/SimpleInputModal";
+import { callHandler, type Handler, RowMenu } from "../menu/RowMenu";
 import BuddyGroup from "./BuddyGroup";
 
 /** The list of our sent requests, shown as a group of its own. */
@@ -148,153 +141,148 @@ const BuddyList: Component = () => {
     }
   }
 
-  function buddyMenu(friend: Friend): JSX.Element {
+  function buddyMenu(friend: Friend): MenuNode<Handler>[] {
     const key = friend.publicKey;
     const name = friend.displayName ?? key.slice(0, 12);
+    const target = { kind: "friend" as const, key };
+    const copyKey: MenuNode<Handler> = {
+      kind: "action",
+      id: "friend.copyKey",
+      label: "Copy Public Key",
+      target,
+      run: () => void navigator.clipboard.writeText(key),
+    };
+    const block: MenuNode<Handler> = {
+      kind: "action",
+      id: "friend.block",
+      label: "Block",
+      danger: true,
+      target,
+      run: () => void handleBlockUser(key),
+    };
 
     if (friend.friendshipState === "pendingOut") {
-      return (
-        <ContextMenu.Portal>
-          <ContextMenu.Content class="context-menu">
-            <ContextMenu.Item
-              class="context-menu-item context-menu-item-danger"
-              onSelect={() => handleCancelRequest(key)}
-            >
-              Cancel Request
-            </ContextMenu.Item>
-            <ContextMenu.Item
-              class="context-menu-item context-menu-item-danger"
-              onSelect={() => handleBlockUser(key)}
-            >
-              Block
-            </ContextMenu.Item>
-            <ContextMenu.Item
-              class="context-menu-item"
-              onSelect={() => navigator.clipboard.writeText(key)}
-            >
-              Copy Public Key
-            </ContextMenu.Item>
-          </ContextMenu.Content>
-        </ContextMenu.Portal>
-      );
+      return [
+        {
+          kind: "action",
+          id: "friend.cancelRequest",
+          label: "Cancel Request",
+          danger: true,
+          target,
+          run: () => void handleCancelRequest(key),
+        },
+        block,
+        { kind: "separator", id: "friend.sep.key" },
+        copyKey,
+      ];
     }
 
-    return (
-      <ContextMenu.Portal>
-        <ContextMenu.Content class="context-menu">
-          <ContextMenu.Item class="context-menu-item" onSelect={() => commands.openChatWindow(key)}>
-            Chat
-          </ContextMenu.Item>
-          {/* Wave 12 W12.8 — quick-call entries so the user doesn't have
-           *  to open the chat window first. handleStartDmCall seeds the
-           *  outgoingCall store entry; OutgoingCallPanel (mounted in
-           *  CallController) surfaces the "Calling…" UX globally. */}
-          <ContextMenu.Item
-            class="context-menu-item"
-            onSelect={() => void handleStartDmCall(key, name, false)}
-          >
-            Voice Call
-          </ContextMenu.Item>
-          <ContextMenu.Item
-            class="context-menu-item"
-            onSelect={() => void handleStartDmCall(key, name, true)}
-          >
-            Video Call
-          </ContextMenu.Item>
-          <ContextMenu.Item
-            class="context-menu-item"
-            onSelect={() => commands.openProfileWindow(key)}
-          >
-            View Profile
-          </ContextMenu.Item>
-
-          {/* Always shown (owner: no button is hidden); enabled only while
-           *  the Host states the friend's game is joinable (IV3c), and
-           *  otherwise says why. A refused launch is shown, never dropped. */}
-          <ContextMenu.Item
-            class="context-menu-item"
-            disabled={friend.gameInfo?.joinable !== true}
-            onSelect={() => void joinFriendGame(friend)}
-          >
-            Join Game
-            <Show when={friend.gameInfo?.joinable !== true}>
-              <span class="context-menu-item-reason">{notJoinableText(friend.gameInfo)}</span>
-            </Show>
-          </ContextMenu.Item>
-
-          <ContextMenu.Sub>
-            <ContextMenu.SubTrigger class="context-menu-item">Move to Group</ContextMenu.SubTrigger>
-            <ContextMenu.Portal>
-              <ContextMenu.SubContent class="context-menu">
-                <For each={existingGroups()}>
-                  {(group) => (
-                    <ContextMenu.Item
-                      class="context-menu-item"
-                      onSelect={() => void moveToExistingGroup(key, group)}
-                    >
-                      {group}
-                    </ContextMenu.Item>
-                  )}
-                </For>
-                <ContextMenu.Separator class="context-menu-separator" />
-                <ContextMenu.Item class="context-menu-item" onSelect={() => setNewGroupTarget(key)}>
-                  + New Group…
-                </ContextMenu.Item>
-              </ContextMenu.SubContent>
-            </ContextMenu.Portal>
-          </ContextMenu.Sub>
-
-          <ContextMenu.Item
-            class="context-menu-item"
-            onSelect={() =>
-              relayState.volunteeredFor[key] ? handleRevokeRelay(key) : handleVolunteerRelay(key)
-            }
-          >
-            {relayState.volunteeredFor[key]
-              ? "Stop relaying for this friend"
-              : "Volunteer to relay for this friend"}
-          </ContextMenu.Item>
-
-          <ContextMenu.Item
-            class="context-menu-item"
-            onSelect={() => navigator.clipboard.writeText(key)}
-          >
-            Copy Public Key
-          </ContextMenu.Item>
-
-          {/* B6 — explicit Signal session reset. Confirms with the user
-           * because the safety stance forbids auto-rehandshake; the
-           * user is expected to verify the peer's safety number
-           * out-of-band before resuming sensitive conversations on
-           * the new session. */}
-          <ContextMenu.Item
-            class="context-menu-item"
-            onSelect={() =>
-              void handleResetSignalSession(key).then((err) => {
-                if (err) addToast(err, "error");
-              })
-            }
-          >
-            Reset Secure Session
-          </ContextMenu.Item>
-
-          <ContextMenu.Separator class="context-menu-separator" />
-
-          <ContextMenu.Item
-            class="context-menu-item context-menu-item-danger"
-            onSelect={() => handleRemoveFriend(key)}
-          >
-            Remove Friend
-          </ContextMenu.Item>
-          <ContextMenu.Item
-            class="context-menu-item context-menu-item-danger"
-            onSelect={() => handleBlockUser(key)}
-          >
-            Block
-          </ContextMenu.Item>
-        </ContextMenu.Content>
-      </ContextMenu.Portal>
-    );
+    return [
+      {
+        kind: "action",
+        id: "friend.chat",
+        label: "Chat",
+        target,
+        run: () => void commands.openChatWindow(key),
+      },
+      // Wave 12 W12.8: quick calls without opening the chat window first;
+      // OutgoingCallPanel (CallController) shows "Calling…" globally.
+      {
+        kind: "action",
+        id: "friend.voiceCall",
+        label: "Voice Call",
+        target,
+        run: () => void handleStartDmCall(key, name, false),
+      },
+      {
+        kind: "action",
+        id: "friend.videoCall",
+        label: "Video Call",
+        target,
+        run: () => void handleStartDmCall(key, name, true),
+      },
+      {
+        kind: "action",
+        id: "friend.profile",
+        label: "View Profile",
+        target,
+        run: () => void commands.openProfileWindow(key),
+      },
+      // Always shown (owner: no button is hidden); enabled only while the
+      // Host states the friend's game is joinable (IV3c), and otherwise says
+      // why. A refused launch is shown, never dropped.
+      {
+        kind: "action",
+        id: "friend.joinGame",
+        label: "Join Game",
+        refusal: friend.gameInfo?.joinable === true ? null : notJoinableText(friend.gameInfo),
+        target,
+        run: () => void joinFriendGame(friend),
+      },
+      { kind: "separator", id: "friend.sep.group" },
+      {
+        kind: "submenu",
+        id: "friend.moveToGroup",
+        label: "Move to Group",
+        target,
+        items: [
+          ...existingGroups().map(
+            (group): MenuNode<Handler> => ({
+              kind: "action",
+              id: `friend.moveToGroup.${group}`,
+              label: group,
+              target,
+              run: () => void moveToExistingGroup(key, group),
+            })
+          ),
+          { kind: "separator", id: "friend.moveToGroup.sep" },
+          {
+            kind: "action",
+            id: "friend.moveToGroup.new",
+            label: "+ New Group…",
+            target,
+            run: () => setNewGroupTarget(key),
+          },
+        ],
+      },
+      { kind: "separator", id: "friend.sep.session" },
+      {
+        kind: "action",
+        id: "friend.relay",
+        label: relayState.volunteeredFor[key]
+          ? "Stop relaying for this friend"
+          : "Volunteer to relay for this friend",
+        target,
+        run: () =>
+          void (relayState.volunteeredFor[key]
+            ? handleRevokeRelay(key)
+            : handleVolunteerRelay(key)),
+      },
+      copyKey,
+      // B6: an explicit Signal session reset. The Host confirms it, since the
+      // safety stance forbids an automatic re-handshake: the user verifies
+      // the peer's safety number out of band before sensitive talk resumes.
+      {
+        kind: "action",
+        id: "friend.resetSession",
+        label: "Reset Secure Session",
+        target,
+        run: () =>
+          void handleResetSignalSession(key).then((err) => {
+            if (err) addToast(err, "error");
+          }),
+      },
+      { kind: "separator", id: "friend.sep.remove" },
+      {
+        kind: "action",
+        id: "friend.remove",
+        label: "Remove Friend",
+        danger: true,
+        target,
+        run: () => void handleRemoveFriend(key),
+      },
+      block,
+    ];
   }
 
   return (
@@ -337,10 +325,9 @@ const BuddyList: Component = () => {
                   onDoubleClick={handleDblClick}
                   onSelect={handleSelectFriend}
                   renderItem={(friend, item) => (
-                    <ContextMenu>
-                      <ContextMenu.Trigger as="div">{item}</ContextMenu.Trigger>
-                      {buddyMenu(friend)}
-                    </ContextMenu>
+                    <RowMenu nodes={buddyMenu(friend)} run={callHandler}>
+                      {item}
+                    </RowMenu>
                   )}
                 />
               )}

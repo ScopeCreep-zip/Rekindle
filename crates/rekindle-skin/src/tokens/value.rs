@@ -15,6 +15,10 @@ fn bad(token: &str, expected: impl Into<String>) -> SkinRule {
 pub(super) fn parse(token: &str, ty: TokenType, v: &Value) -> Result<TokenValue, SkinRule> {
     match ty {
         TokenType::Color => color(token, v),
+        TokenType::OpaqueColor => match color(token, v)? {
+            opaque @ TokenValue::Color { a: 255, .. } => Ok(opaque),
+            _ => Err(bad(token, "an opaque colour (#RRGGBB, alpha 1)")),
+        },
         TokenType::Dimension { min, max } => dimension(token, v, min, max),
         TokenType::Number { min, max } | TokenType::Fraction { min, max } => {
             number(token, v, min, max)

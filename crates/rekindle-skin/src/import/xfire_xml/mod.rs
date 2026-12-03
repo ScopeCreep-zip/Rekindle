@@ -485,6 +485,18 @@ fn manifest(
     }
 }
 
+/// The art files of `read`'s controls and windows.
+fn art_files(read: &Read) -> Result<BTreeMap<String, Vec<u8>>, ImportError> {
+    let mut files = BTreeMap::new();
+    for c in &read.controls {
+        files.extend(c.files()?);
+    }
+    for (_, own) in read.windows.values() {
+        files.extend(own.clone());
+    }
+    Ok(files)
+}
+
 /// Imports `tree` as the package `id`: read, build, validate, and settle
 /// every failing pair by the walk.
 ///
@@ -514,19 +526,17 @@ pub fn import(
         )?),
         None => None,
     };
-    let mut control_files = BTreeMap::new();
-    for c in &read.controls {
-        control_files.extend(c.files()?);
-    }
-    for (_, files) in read.windows.values() {
-        control_files.extend(files.clone());
-    }
+    let control_files = art_files(&read)?;
+    let marks =
+        super::mark_palette::measure(&manifest, &control_files).map_err(ImportError::Refused)?;
     let build = |tokens: &BTreeMap<String, TokenValue>| {
         let mut files = control_files.clone();
         files.insert(MANIFEST.to_owned(), manifest_json.clone());
+        let mut tokens = tokens.clone();
+        tokens.extend(marks.tokens(&tokens));
         files.insert(
             TOKENS.to_owned(),
-            token_file(TOKENS, tokens).map_err(ImportError::Refused)?,
+            token_file(TOKENS, &tokens).map_err(ImportError::Refused)?,
         );
         if let Some(png) = &frame_png {
             files.insert(FRAME_IMAGE.to_owned(), png.clone());
@@ -566,3 +576,6 @@ mod chat_surfaces_tests;
 
 #[cfg(test)]
 mod dialog_surfaces_tests;
+
+#[cfg(test)]
+mod mark_tests;

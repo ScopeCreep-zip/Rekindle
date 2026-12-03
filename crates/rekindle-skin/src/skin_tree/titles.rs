@@ -102,7 +102,7 @@ fn own_or_part(n: &SkinNode, b: [i32; 4]) -> Option<Pic> {
 
 /// The engine menu the title opens: its own trigger or a part's (Xfire
 /// Classic's `XfireMenuText` holds the `FileMenu` part that runs it).
-pub(super) fn menu_of(n: &SkinNode) -> Option<EngineMenu> {
+pub(crate) fn menu_of(n: &SkinNode) -> Option<EngineMenu> {
     n.triggers
         .iter()
         .find_map(|t| match t.run {
@@ -163,7 +163,7 @@ fn usable(image: &RgbaImage, word: [u16; 4]) -> [u16; 4] {
     ) else {
         return word;
     };
-    let frame = edge_connected(&differing(image, cols), cols, rows);
+    let frame = edge_connected(&differing(image), cols, rows);
     let [left, top, wide, high] = word.map(usize::from);
     let mut e = [left, top, left + wide - 1, top + high - 1];
     let column = |col: usize, e: [usize; 4]| (e[1]..=e[3]).all(|row| !frame[row * cols + col]);
@@ -257,7 +257,7 @@ fn word_cover(image: &RgbaImage) -> Option<[u16; 4]> {
         .rows()
         .flat_map(|line| line.map(|pixel| seen(pixel.0)))
         .collect();
-    let differs = differing(image, cols);
+    let differs = differing(image);
     let frame = edge_connected(&differs, cols, rows);
     let measured: Vec<bool> = differs
         .iter()
@@ -300,6 +300,8 @@ fn title_label(menu: EngineMenu, word: Option<[u16; 4]>, icon: bool) -> Option<N
         cover,
         glyph: (icon && word.is_some()).then_some(NodeGlyph::Rekindle),
         style: None,
+        faces: None,
+        words_span: None,
     };
     match word {
         Some(cover) => words.renamed().then(|| label(Some(cover))),
@@ -379,6 +381,8 @@ fn tab_words(nodes: &mut [SkinNode]) {
                     cover: None,
                     glyph: None,
                     style: None,
+                    faces: None,
+                    words_span: None,
                 });
             }
         }
@@ -464,6 +468,8 @@ fn button_text_words(nodes: &mut [SkinNode]) {
                     cover: None,
                     glyph: None,
                     style: None,
+                    faces: None,
+                    words_span: None,
                 });
             }
         }

@@ -2,7 +2,7 @@
 //! each node's own geometry, artwork and events.
 
 use rekindle_types::dto::skin_action::{NodeTrigger, SkinAction};
-use rekindle_types::dto::skin_tree::{NodeRole, SkinNode, ViewKey};
+use rekindle_types::dto::skin_tree::{NodeRole, NodeSpan, SkinNode, ViewKey};
 
 use crate::import::tree::Node;
 
@@ -91,6 +91,49 @@ fn bind_console(parts: &mut [SkinNode]) {
             _ => continue,
         };
         part.role = NodeRole::ViewTitle(view);
+    }
+}
+
+/// Gives every console label paged by the views' control group `group`
+/// its Communities caption at the Communities view's `page` (rule N4,
+/// [`super::place`]): Combat's `[ConsoleText]` (`ControlGroupId=1`, the
+/// views' group) names the view the knob turns to, one caption per page
+/// (`BuddyText`, `ServerText`, `DownloadText`); with no fourth caption it
+/// showed nothing when the dial turned to Communities. The caption is the
+/// last one's clone, in its place and font, its width the served words'
+/// ([`super::content::width`]).
+pub(super) fn console_communities(nodes: &mut [SkinNode], group: Option<u16>, page: u16) {
+    for node in nodes {
+        let paged = node.role == NodeRole::ConsoleLabel
+            && group.is_some()
+            && node.control_group == group
+            && node.children.len() == usize::from(page)
+            && !node
+                .children
+                .iter()
+                .any(|c| c.role == NodeRole::ViewTitle(ViewKey::Communities));
+        let last = node
+            .children
+            .iter()
+            .rposition(|c| matches!(c.role, NodeRole::ViewTitle(_)));
+        if let (true, Some(last)) = (paged, last) {
+            let mut caption = node.children[last].clone();
+            caption.id.push_str(".Communities");
+            caption.role = NodeRole::ViewTitle(ViewKey::Communities);
+            caption.shows_with = Some(ViewKey::Communities);
+            let words = ViewKey::Communities.title();
+            if let Some(label) = caption.label.as_mut() {
+                words.clone_into(&mut label.text);
+            }
+            if let (Some(fit), NodeSpan::Fixed { at, .. }) = (caption.fit, caption.x.clone()) {
+                caption.x = NodeSpan::Fixed {
+                    at,
+                    size: super::content::width(fit, words),
+                };
+            }
+            node.children.push(caption);
+        }
+        console_communities(&mut node.children, group, page);
     }
 }
 

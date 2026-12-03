@@ -155,10 +155,10 @@
 '.message-input:disabled::placeholder' = { on = ["--color-xfire-bg-input"] }
 '.message-input-emoji-btn:disabled' = { on = ["--color-xfire-bg-input"] }
 '.status-bar' = { on = ["--color-xfire-bg-status"] }
-'.context-menu-item' = { on = ["--color-xfire-bg-panel"], on_hover = ["--color-xfire-accent 30% over --color-xfire-bg-panel"] }
-'.context-menu-item-danger' = { on = ["--color-xfire-bg-panel"], on_hover = ["--color-xfire-busy 12% over --color-xfire-bg-panel"] }
-'.context-menu-item[data-disabled]' = { on = ["--color-xfire-bg-panel"] }
-'.context-menu-item-reason' = { on = ["--color-xfire-bg-panel"] }
+'.context-menu-item' = { on = ["--color-xfire-menubar-bg"] }
+'.context-menu-item-danger' = { on = ["--color-xfire-menubar-bg"] }
+'.context-menu-item[data-disabled]' = { on = ["--color-xfire-menubar-bg"] }
+'.context-menu-item[data-highlighted]' = { on = ["--color-xfire-accent"] }
 '.login-title' = { on = ["--color-xfire-bg-dark"] }
 '.login-subtitle' = { on = ["--color-xfire-bg-dark"] }
 '.account-picker-subtitle' = { on = ["--color-xfire-bg-dark"] }
@@ -197,9 +197,6 @@
 # ground, the cover's pair (accent.text on bg.secondary).
 '.skin-name:is(:focus-visible, :has(:focus-visible)) .skin-name-text' = { on = ["--color-xfire-bg-secondary"] }
 '.skin-tree [data-skin-node]:is(:focus-visible, :has(:focus-visible)) > .skin-node-label .skin-node-label-text' = { on = ["--color-xfire-bg-secondary"] }
-# The title strip's Rekindle mark (plan BR): its word in titlebar.text on the
-# strip, as `.xfire-titlebar-text`.
-'.xfire-titlebar-logo' = { on = ["--color-xfire-titlebar-start", "--color-xfire-titlebar-end"] }
 '.skin-name-edit' = { on = ["--color-xfire-bg-input"] }
 '.skin-status-edit' = { on = ["--color-xfire-bg-status"] }
 '.skin-status-edit::placeholder' = { on = ["--color-xfire-bg-status"] }
@@ -439,9 +436,10 @@
 '.menu-bar-item:hover' = { on = ["--color-xfire-overlay 8% over --color-xfire-overlay 10% over --color-xfire-bg-dark"] }
 '.menu-bar-item:focus-visible' = { on = ["--color-xfire-overlay 8% over --color-xfire-overlay 10% over --color-xfire-bg-dark"] }
 '.menu-bar-item[data-expanded]' = { on = ["--color-xfire-overlay 12% over --color-xfire-overlay 10% over --color-xfire-bg-dark"] }
-'.menu-dropdown-item' = { on = ["--color-xfire-bg-panel"], on_hover = ["--color-xfire-accent 25% over --color-xfire-bg-panel"] }
-'.menu-dropdown-item-disabled' = { on = ["--color-xfire-bg-panel"] }
-'.menu-dropdown-item-danger' = { on = ["--color-xfire-bg-panel"], on_hover = ["--color-xfire-busy 12% over --color-xfire-bg-panel"] }
+'.menu-dropdown-item' = { on = ["--color-xfire-menubar-bg"] }
+'.menu-dropdown-item[data-disabled]' = { on = ["--color-xfire-menubar-bg"] }
+'.menu-dropdown-item[data-highlighted]' = { on = ["--color-xfire-accent"] }
+'.menu-dropdown-item-danger' = { on = ["--color-xfire-menubar-bg"] }
 '.identity-bar-status-msg' = { on = ["--color-xfire-bg-dark"] }
 '.identity-bar-status-msg:hover' = { on = ["--color-xfire-bg-dark"] }
 '.identity-bar-status-msg-edit' = { on = ["--color-xfire-bg-input"] }
@@ -752,7 +750,6 @@
 '.notification-item-read' = { dims = [".notification-title", ".notification-body", ".notification-time"] }
 '.event-card-cancelled' = { dims = [".event-card-title", ".event-card-description", ".event-card-meta"] }
 '.thread-archived' = { dims = [".thread-list-item-name", ".thread-list-item-meta"] }
-'.context-menu-icon' = { dims = [".context-menu-item", ".context-menu-item-danger"], graphic = true }
 '.buddy-voice-icon' = { dims = ["body"], graphic = true }
 '.emoji-picker-tab' = { dims = ["body"], graphic = true }
 '.loading-button-spinner' = { dims = [".form-btn-primary", ".form-btn-secondary"], graphic = true }

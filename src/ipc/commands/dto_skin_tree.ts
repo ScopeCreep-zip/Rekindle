@@ -2,6 +2,7 @@
 /// plan SK2-S2): the served component tree's ids, roles and nesting. It
 /// carries no box: every position is the Host's emitted rule.
 
+import type { MenuNode } from "./dto_skin_menu";
 import type { SessionStatus } from "./types";
 
 export type ViewKey =
@@ -373,6 +374,30 @@ export interface NodeLabel {
    *  `sizePx`/`weight`/`color`, laid in `textBox` (not filled; `cover` hides the copied word).
    *  Absent: the shell's label style. */
   style?: LabelStyle;
+  /** A glyph label's cover and glyph colours in each state its node draws, measured by the
+   *  Host from the copied art's state frames (item 12c). Absent on a worded label. */
+  faces?: GlyphFaces;
+  /** [x, width] in px of the node's box the words are laid in, clear of an icon the copied
+   *  art draws at its start (BL22: StealthX's rail bullet). Absent: the whole box. */
+  wordsSpan?: [number, number];
+}
+
+/** `GlyphFaces`: a Host label's cover and glyph or word colours per state (item 12c). */
+export interface GlyphFaces {
+  normal: GlyphFace;
+  hover: GlyphFace;
+  down: GlyphFace;
+  disabled: GlyphFace;
+  /** While the node's view is the shown one (T11: its Selected art, else its Down art). */
+  selected: GlyphFace;
+}
+
+/** `GlyphFace`: one state's cover ground (one `#RRGGBB` per cover row, top to bottom) and
+ *  the glyph's ink and shade, each a pixel of that state's art. */
+interface GlyphFace {
+  ground: string[];
+  ink: string;
+  shade: string;
 }
 
 /** `LabelStyle`: a source tab's word style (plan SK15). */
@@ -415,6 +440,9 @@ export interface MenuItem {
 interface EngineMenuItems {
   menu: EngineMenu;
   items: MenuItem[];
+  /** The same menu as the Host's recursive model (`dto_skin_menu.ts`), once
+   *  it serves it; absent, the renderer builds the tree from `items`. */
+  nodes?: MenuNode[];
 }
 
 /** `MenuRegistry`: Rekindle's items for each engine menu a pack opens. */

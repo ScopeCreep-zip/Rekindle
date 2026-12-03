@@ -911,8 +911,6 @@
 .xfire-titlebar-btn-close:hover	text	var(--color-xfire-danger-fg)	--color-xfire-danger var(--tint-fill-strong) over --color-xfire-titlebar-start	1.0	false
 .xfire-titlebar-btn:hover	text	var(--color-xfire-titlebar-text)	--color-xfire-titlebar-text 15% over --color-xfire-titlebar-end	1.0	false
 .xfire-titlebar-btn:hover	text	var(--color-xfire-titlebar-text)	--color-xfire-titlebar-text 15% over --color-xfire-titlebar-start	1.0	false
-.xfire-titlebar-logo	text	var(--color-xfire-titlebar-text)	--color-xfire-titlebar-end	1.0	false
-.xfire-titlebar-logo	text	var(--color-xfire-titlebar-text)	--color-xfire-titlebar-start	1.0	false
 .xfire-titlebar-text	text	var(--color-xfire-titlebar-text)	--color-xfire-titlebar-end	1.0	false
 .xfire-titlebar-text	text	var(--color-xfire-titlebar-text)	--color-xfire-titlebar-start	1.0	false
 ::selection	text	var(--color-xfire-selection-text)	--color-xfire-input-selection-bg 99.9% over --color-xfire-input-bg	1.0	false

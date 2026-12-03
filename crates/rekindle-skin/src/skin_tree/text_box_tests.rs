@@ -141,9 +141,13 @@ fn onyxs_menu_titles_take_the_room_up_to_the_next_title() {
 /// its served width.
 #[test]
 fn labels_hold_their_words_where_room_exists() {
-    // Plan SK15b-2: none. Simple-X's file title takes the small mark (its
-    // row clears `TabHeader`), and Classic's re-import keeps its tab chains.
-    let no_room: &[(&str, &str, i32)] = &[];
+    // Plan SK15b-2: Simple-X's file title takes the small mark (its row
+    // clears `TabHeader`), and Classic's re-import keeps its tab chains.
+    // Item 12c: Combat's console caption plate is 66 px between its 7 px
+    // indents at the window's minimum (`combat.ini` `[ConsoleText]`), and
+    // "Communities" is 67 px at 10 px: the shell fits it a pixel smaller
+    // (NodeLabelView's fit, down to the packs' own 8 px floor).
+    let no_room: &[(&str, &str, i32)] = &[("combat", "DownloadText.Communities", 66)];
     let mut short = Vec::new();
     for pack in PACKS {
         for l in laid(pack) {

@@ -11,7 +11,7 @@ use serde_json::{json, Map, Value};
 
 use rekindle_types::dto::skin_library::SkinPaletteColour;
 
-use crate::registry::{resolve, Base, Class, TokenEntry, TokenType, ENTRIES, FONTS};
+use crate::registry::{mark, resolve, Base, Class, TokenEntry, TokenType, ENTRIES, FONTS};
 use crate::tokens::emit::{css_value, declarations_with};
 use crate::tokens::EXTENSIONS_NAMESPACE;
 
@@ -27,7 +27,7 @@ fn defaults(base: Base) -> Vec<(&'static TokenEntry, rekindle_types::dto::skin::
 
 fn css_syntax(ty: TokenType) -> Option<&'static str> {
     match ty {
-        TokenType::Color => Some("<color>"),
+        TokenType::Color | TokenType::OpaqueColor => Some("<color>"),
         TokenType::Dimension { .. } => Some("<length>"),
         TokenType::Number { .. } => Some("<number>"),
         TokenType::Fraction { .. } => Some("<percentage>"),
@@ -54,16 +54,46 @@ fn sheet_value(e: &TokenEntry, value: &rekindle_types::dto::skin::TokenValue) ->
 
 /// `src/styles/generated/tokens.css`: `@property` registrations of the
 /// typed tokens, the dark defaults as Tailwind 4 `@theme`, and the light
-/// values that differ, in `@layer xfire-defaults`.
+/// values that differ, in `@layer xfire-defaults`; every row but the
+/// mark's ([`mark_tokens_css`]).
 ///
 /// # Panics
 /// Never for the shipped registry (its defaults fit their types, which
 /// this crate's tests check).
 #[must_use]
 pub fn tokens_css() -> String {
-    let dark = defaults(Base::Dark);
-    let light = defaults(Base::Light);
-    let mut out = format!("/* {HEADER}\n *\n * The dark defaults are `@theme`; the light base revalues\n * what differs under `:root[data-skin-base=\"light\"]` (E7.7.2's apply\n * step sets the attribute). */\n");
+    sheet(
+        |e| !mark::is_mark(e.id),
+        "The dark defaults are `@theme`; the light base revalues\n * what differs under `:root[data-skin-base=\"light\"]` (E7.7.2's apply\n * step sets the attribute).",
+    )
+}
+
+/// `src/styles/generated/tokens-mark.css`: the Rekindle mark's rows
+/// ([`crate::registry::mark`]), as [`tokens_css`] emits the rest. Every
+/// pack serves its own measured tones; these are the registry's floor.
+///
+/// # Panics
+/// As [`tokens_css`].
+#[must_use]
+pub fn mark_tokens_css() -> String {
+    sheet(
+        |e| mark::is_mark(e.id),
+        "The Rekindle mark's tones (`registry/mark.rs`): every pack\n * serves the tones its importer measured from its logo art.",
+    )
+}
+
+/// The `@property` registrations, `@theme` dark defaults and light layer
+/// of the rows `keep` accepts, under the header and `intro`.
+fn sheet(keep: impl Fn(&TokenEntry) -> bool, intro: &str) -> String {
+    let dark: Vec<_> = defaults(Base::Dark)
+        .into_iter()
+        .filter(|(e, _)| keep(e))
+        .collect();
+    let light: Vec<_> = defaults(Base::Light)
+        .into_iter()
+        .filter(|(e, _)| keep(e))
+        .collect();
+    let mut out = format!("/* {HEADER}\n *\n * {intro} */\n");
     for (e, v) in &dark {
         let (Some(syntax), Some(value)) = (css_syntax(e.ty), sheet_value(e, v)) else {
             continue;
@@ -246,6 +276,15 @@ fn value_schema(ty: TokenType) -> Value {
                 "components": { "type": "array", "minItems": 3, "maxItems": 3,
                                 "items": { "type": "number", "minimum": 0, "maximum": 1 } },
                 "alpha": { "type": "number", "minimum": 0, "maximum": 1 },
+                "hex": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" } } } ] }),
+        TokenType::OpaqueColor => json!({ "oneOf": [
+            { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+            { "type": "object", "additionalProperties": false, "required": ["colorSpace", "components"],
+              "properties": {
+                "colorSpace": { "const": "srgb" },
+                "components": { "type": "array", "minItems": 3, "maxItems": 3,
+                                "items": { "type": "number", "minimum": 0, "maximum": 1 } },
+                "alpha": { "const": 1 },
                 "hex": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" } } } ] }),
         TokenType::Dimension { min, max } => json!({
             "type": "object", "additionalProperties": false, "required": ["value", "unit"],
