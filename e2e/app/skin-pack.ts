@@ -271,6 +271,43 @@ export const ACCESSIBLE_VARIANT = {
 };
 
 /**
+ * Whether the Host serves built-in `file` with no control under 24 px (plan
+ * SK14), from the reviewed golden of every short target it serves
+ * (`skin_tree/goldens/targets-short.txt`, one `<pack> <window>: …` line per
+ * target): the picker's line and its pointer follow that verdict, so a
+ * check expects it by pack, not by which file is the accessible variant
+ * (Linux skc46t: Classic and Combat serve none and read "Meets target
+ * sizes", which the check called wrong).
+ */
+export function conforming(file: string): boolean {
+  return !shortGolden().some((line) => line.split(" ")[0] === file);
+}
+
+/** The lines of the reviewed golden of every short target the Host serves. */
+function shortGolden(): string[] {
+  return readFileSync(
+    path.join(BUILTIN_DIR, "..", "src", "skin_tree", "goldens", "targets-short.txt"),
+    "utf8"
+  ).split("\n");
+}
+
+/**
+ * The controls built-in `file` serves short in its buddy list and its
+ * community window, from their pack's geometry (the reviewed golden's
+ * `<pack> Main: <node>` and `<pack> Community: <node>` lines, grips and
+ * popups aside), as `buddy-list: <node>` and `community: <node>`.
+ */
+export function servedShort(file: string): Set<string> {
+  const windows: Record<string, string> = { Main: "buddy-list", Community: "community" };
+  const out = new Set<string>();
+  for (const line of shortGolden()) {
+    const m = /^(\S+) (Main|Community): (\S+) /.exec(line);
+    if (m?.[1] === file && !line.endsWith("(grip)")) out.add(`${windows[m[2]]}: ${m[3]}`);
+  }
+  return out;
+}
+
+/**
  * The inner size a skin switch asks for the window (`src-tauri`
  * `windows/shape/sizing.rs` `preferred`): on each axis the built-in `file`'s
  * own default for that window (`sizeHints.defaultWidth/defaultHeight`), else

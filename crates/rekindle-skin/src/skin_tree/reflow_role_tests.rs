@@ -1,0 +1,147 @@
+//! What each role draws in a reflowed window and what each pack component
+//! is, checked over every built-in (Linux skc46t): a menu title draws the
+//! menu's words, a group drawing nothing is omitted, a pack's info pane is
+//! its class, and an art-less system menu is no target.
+
+use std::collections::BTreeMap;
+
+use rekindle_types::dto::skin_reflow::ReflowShow;
+use rekindle_types::dto::skin_tree::{NodeRole, ShellNode};
+
+use super::tests::index;
+use crate::{builtin, serve, validate};
+
+/// Every served window shell of every built-in, with its pack's id.
+fn shells() -> Vec<(&'static str, rekindle_types::dto::skin_tree::SkinShell)> {
+    builtin::PACKS
+        .iter()
+        .flat_map(|pack| {
+            let canonical = validate::run(pack.bytes).unwrap();
+            let sheet = serve::stylesheet(&canonical.bytes, &canonical.address()).unwrap();
+            sheet.shells.into_iter().map(move |s| (pack.id, s))
+        })
+        .collect()
+}
+
+/// Whether `n` or a node under it is drawn in `shows`.
+fn draws(n: &ShellNode, shows: &BTreeMap<&str, ReflowShow>) -> bool {
+    shows.get(n.id.as_str()) != Some(&ReflowShow::None)
+        && (shows.get(n.id.as_str()) != Some(&ReflowShow::Group)
+            || n.children.iter().any(|c| draws(c, shows)))
+}
+
+/// Simple X's `XfireMenuText` drew the Rekindle mark beside its `Logo`'s,
+/// one doubled mark in flow; and Total Chaos's community `TabButtonArea`,
+/// every row of it empty there, laid as a 0 x 0 box. A menu title is drawn
+/// as the menu's words, and no group is served whose subtree draws nothing.
+#[test]
+fn menu_titles_draw_words_and_no_group_draws_nothing() {
+    let (mut titles, mut omitted) = (0, 0);
+    for (pack, shell) in shells() {
+        let Some(flow) = &shell.reflow else { continue };
+        let shows: BTreeMap<&str, ReflowShow> =
+            flow.nodes.iter().map(|r| (r.id.as_str(), r.show)).collect();
+        let mut by_id = BTreeMap::new();
+        index(&shell.root, &mut by_id);
+        for r in &flow.nodes {
+            let n = by_id[r.id.as_str()];
+            if n.role == NodeRole::MenuTitle {
+                titles += 1;
+                assert_eq!(
+                    r.show,
+                    ReflowShow::Text,
+                    "{pack} {:?} {}",
+                    shell.window,
+                    r.id
+                );
+                assert!(r.glyph.is_none(), "{pack} {:?} {}", shell.window, r.id);
+            }
+            if r.show == ReflowShow::Group {
+                assert!(
+                    n.children.iter().any(|c| draws(c, &shows)),
+                    "{pack} {:?} {} is a group drawing nothing",
+                    shell.window,
+                    r.id
+                );
+            }
+            omitted += usize::from(
+                r.show == ReflowShow::None && !n.children.is_empty() && pack == "total-chaos",
+            );
+        }
+    }
+    assert!(titles >= 20, "{titles} menu titles");
+    assert!(omitted > 0, "Total Chaos's empty groups are omitted");
+}
+
+/// Symbiosis's chat popup pane (`ChatInfoViewContent`, `Class="InfoView"`)
+/// was imported by its name as a "chat" button: the popup an empty frame
+/// whose pane started a chat. Every popup that holds a pane by class holds
+/// an InfoView, and no pane runs an action.
+#[test]
+fn every_info_pane_is_an_info_view() {
+    let mut panes = 0;
+    for (pack, shell) in shells() {
+        let Some(popup) = &shell.popup else { continue };
+        let mut by_id = BTreeMap::new();
+        index(&shell.root, &mut by_id);
+        for (id, n) in by_id {
+            if id.ends_with("InfoContent") || id == "InfoView" {
+                panes += 1;
+                assert_eq!(n.role, NodeRole::InfoView, "{pack} {} {id}", popup.name);
+                assert!(n.triggers.is_empty(), "{pack} {} {id}", popup.name);
+            }
+        }
+    }
+    assert!(panes >= 4, "{panes} info panes");
+}
+
+/// Combat's art-less `[SystemMenu]` (`Class=Menu`, `combat.ini:778-784`)
+/// was a 24 x 24 button at 0,0 drawing nothing: a focus square in the
+/// corner. A system menu with no art is no control; Combat's Window menu
+/// stays on its drag bar's right-click.
+#[test]
+fn an_art_less_system_menu_is_no_control() {
+    let (_, pack) = builtin::find("builtin:combat").unwrap();
+    let canonical = validate::run(pack.bytes).unwrap();
+    let frames = serve::frames(&canonical.bytes, &canonical.address()).unwrap();
+    let main = frames
+        .iter()
+        .find(|f| f.window == rekindle_types::dto::skin::SkinWindow::Main)
+        .unwrap();
+    let (n, _) = main
+        .layout
+        .tree
+        .as_ref()
+        .unwrap()
+        .boxes(400, 700)
+        .into_iter()
+        .find(|(n, _)| n.id == "SystemMenu")
+        .unwrap();
+    assert_eq!(n.role, NodeRole::Decor);
+    assert!(n.presses().next().is_none(), "{:?}", n.triggers);
+}
+
+/// xSLIMFIRE's main `CloseBox` runs `AppMinimize` (`xSLIMFIREmainwindow.xml:4-5`), and the
+/// reflowed window drew the same bar for it as for `MinimizeBox` (skc46t). In every reflowed
+/// window, no two window controls draw the same sign.
+#[test]
+fn no_two_window_controls_draw_one_sign() {
+    use rekindle_types::dto::skin_tree::NodeGlyph as G;
+    let mut signs = 0;
+    for (pack, shell) in shells() {
+        let Some(flow) = &shell.reflow else { continue };
+        let mut seen: BTreeMap<String, &str> = BTreeMap::new();
+        for r in &flow.nodes {
+            let Some(g) = r.glyph else { continue };
+            if !matches!(g, G::WindowClose | G::WindowMinimize | G::WindowMaximize) {
+                continue;
+            }
+            signs += 1;
+            let key = format!("{g:?}");
+            if let Some(other) = seen.insert(key, r.id.as_str()) {
+                panic!("{pack} {:?}: {other} and {} draw {g:?}", shell.window, r.id);
+            }
+        }
+    }
+    assert!(signs > 0);
+}

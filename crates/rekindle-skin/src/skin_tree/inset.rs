@@ -53,6 +53,13 @@ use rekindle_types::dto::skin_tree::{NodeInset, NodeRole, SkinNode, SkinTree, Vi
 use super::target::listens;
 use super::titles::{each_laid, laid_window, place};
 
+/// A node whose words the shell lays in its box: a text field, or a chat
+/// window's title (Linux skc46t: Classic's community title, a box with art
+/// the text-box pass keeps, ran 5 px under `MinimizeChatBox`'s target).
+const fn holds_text(role: NodeRole) -> bool {
+    is_text(role) || matches!(role, NodeRole::ChatTitle)
+}
+
 /// An editable text role (the name, status and room fields).
 pub(super) const fn is_text(role: NodeRole) -> bool {
     matches!(
@@ -206,7 +213,7 @@ fn walk(
             if nodes[i].role == NodeRole::InfoView {
                 return view_top(&nodes[i], boxes[i], (up, shows), all);
             }
-            is_text(nodes[i].role)
+            holds_text(nodes[i].role)
                 .then(|| {
                     let from = press_reach(&nodes[i], boxes[i], (up, shows), all);
                     inset_of(i, nodes, &boxes, from)
@@ -216,7 +223,7 @@ fn walk(
         .collect();
     for ((n, inset), b) in nodes.iter_mut().zip(insets).zip(boxes) {
         n.inset = inset;
-        if is_text(n.role) {
+        if holds_text(n.role) {
             fields.insert(n.id.clone(), (b, inset));
         }
         let shows = n.shows_with.or(view);

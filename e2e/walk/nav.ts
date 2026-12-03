@@ -214,6 +214,17 @@ export async function openSettings(b: Browser, tab: string): Promise<void> {
   await inBuddy(b);
   await menu(b, "Rekindle", "Profile");
   await switchTo(b, SETTINGS);
+  // The menu's choice reaches Settings as its tab (a new window's
+  // ?tab=profile; an open one's settings-switch-tab, delivered with no ack):
+  // wait for Profile first, so the switch does not land after `tab` was read
+  // as active (Linux skc46t: StealthX and XGlow, whose menu is in a pack
+  // popup, left Settings on Profile and the skin list never shown).
+  await waitUntil(
+    async () =>
+      (await (await b.$(".form-tab-active")).getText().catch(() => "")).trim() === "Profile",
+    WAIT_MS,
+    "the menu's Profile never reached Settings"
+  );
   // Settings has sometimes opened blank (its tab rail never drawn; lead,
   // 2026-11-26). If the tab is not found, its page's state is logged before
   // the failure, so the rare open that fails carries its own evidence.
@@ -251,7 +262,18 @@ export async function openSettings(b: Browser, tab: string): Promise<void> {
   // Appearance lists the skins once the Host's library answers (and again
   // after a reload): a shot or a press before then saw only Import and Edit
   // (Linux skc45 chattree, bleed).
-  if (tab === "Appearance") await shown(b, '.skin-list input[type="radio"]');
+  // An open window already on Profile passes the wait above with its switch
+  // still in flight, so the tab is chosen again until the list shows.
+  if (tab === "Appearance")
+    await waitUntil(
+      async () => {
+        if ((await (await b.$(".form-tab-active")).getText()).trim() !== tab)
+          await (await byText(b, ".form-tab", tab)).click();
+        return (await b.$('.skin-list input[type="radio"]')).isDisplayed().catch(() => false);
+      },
+      NET_WAIT_MS,
+      "Appearance never listed the skins"
+    );
 }
 
 /** One Settings tab as painted: its label, `aria-selected`, active class and underline colour. */

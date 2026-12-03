@@ -152,24 +152,31 @@ fn window_control(node: &SkinNode) -> bool {
             }))
 }
 
-/// A window control's Host sign, by what its first press does (else its
-/// caption role): drawn where the pack's art is no complete compact icon.
+/// A window control's Host sign, by the caption it is (its role, else its name), else by what
+/// its first press does: drawn where the pack's art is no complete compact icon. A close that
+/// hides keeps the close sign (xSLIMFIRE's main `CloseBox` runs `AppMinimize`, and drew the
+/// same bar as its minimize, skc46t).
 fn window_glyph(node: &SkinNode) -> Option<NodeGlyph> {
     use WindowButtonKind as K;
     if !window_control(node) {
         return None;
     }
-    let pressed = node.presses().find_map(|t| match t.run {
-        SkinAction::Close => Some(NodeGlyph::WindowClose),
-        SkinAction::Minimize => Some(NodeGlyph::WindowMinimize),
-        SkinAction::Maximize => Some(NodeGlyph::WindowMaximize),
-        _ => None,
-    });
-    pressed.or(match node.role {
-        NodeRole::WindowButton(K::Close) => Some(NodeGlyph::WindowClose),
-        NodeRole::WindowButton(K::Minimize) => Some(NodeGlyph::WindowMinimize),
-        NodeRole::WindowButton(K::Maximize) => Some(NodeGlyph::WindowMaximize),
-        _ => None,
+    let kind = match node.role {
+        NodeRole::WindowButton(k) => Some(k),
+        _ => super::roles::caption(&node.id.to_ascii_lowercase()),
+    };
+    let pressed = || {
+        node.presses().find_map(|t| match t.run {
+            SkinAction::Close => Some(K::Close),
+            SkinAction::Minimize => Some(K::Minimize),
+            SkinAction::Maximize => Some(K::Maximize),
+            _ => None,
+        })
+    };
+    kind.or_else(pressed).map(|k| match k {
+        K::Close => NodeGlyph::WindowClose,
+        K::Minimize => NodeGlyph::WindowMinimize,
+        K::Maximize => NodeGlyph::WindowMaximize,
     })
 }
 
@@ -213,6 +220,13 @@ fn show(
     let glyph = node.label.as_ref().is_some_and(|l| l.glyph.is_some());
     if under_mark && !glyph && node.triggers.iter().any(NodeTrigger::presses) {
         return (S::Cover, label(node), None);
+    }
+    // A menu title shows the menu's words, even where the pack drew them as
+    // a rebranded wordmark: the window's logo draws the Rekindle mark, and
+    // a title drawn as the mark again beside it read as one doubled mark
+    // (Linux skc46t: Simple X's `XfireMenuText` by its `Logo`, x 15-87).
+    if node.role == R::MenuTitle {
+        return (S::Text, label(node), None);
     }
     // A branded glyph is already supplied by the node's validated label.
     if node
@@ -330,6 +344,12 @@ pub(crate) fn serve(
         &mut nodes,
     );
     text_layers(tree, &mut nodes);
+    let mut shows: BTreeMap<String, ReflowShow> =
+        nodes.iter().map(|r| (r.id.clone(), r.show)).collect();
+    empty_groups(&tree.root, &mut shows);
+    for r in &mut nodes {
+        r.show = shows.get(&r.id).copied().unwrap_or(r.show);
+    }
     popup_words(tree, popups, &mut nodes);
     let by_id = by_id(&tree.root);
     nodes.sort_by_key(|node| {
@@ -337,6 +357,25 @@ pub(crate) fn serve(
         (node.section, rank(node.section, n))
     });
     SkinReflow { nodes }
+}
+
+/// A group draws nothing of its own, so one whose whole subtree draws
+/// nothing is omitted, never laid as an empty box (Linux skc46t: Total
+/// Chaos's community `TabButtonArea`, every row of it empty there, and a
+/// `ButtonNotificationsTabControl` of decor alone laid 0 x 0). Whether
+/// `nodes` draw anything.
+fn empty_groups(nodes: &[SkinNode], shows: &mut BTreeMap<String, ReflowShow>) -> bool {
+    let mut any = false;
+    for n in nodes {
+        let inner = empty_groups(&n.children, shows);
+        if let Some(show) = shows.get_mut(&n.id) {
+            if *show == ReflowShow::Group && !inner {
+                *show = ReflowShow::None;
+            }
+            any |= *show != ReflowShow::None;
+        }
+    }
+    any
 }
 
 /// A control that opens one of the window's popups, with no words of its
@@ -477,3 +516,7 @@ mod tests;
 #[cfg(test)]
 #[path = "reflow_order_tests.rs"]
 mod order_tests;
+
+#[cfg(test)]
+#[path = "reflow_role_tests.rs"]
+mod role_tests;

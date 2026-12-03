@@ -1,8 +1,6 @@
 symbiosis Main: ResizeGripperTR art [345, 0, 10, 10] target [331, 0, 24, 24] (grip)
 symbiosis Chat: ResizeGripperTR art [309, 0, 10, 10] target [295, 0, 24, 24] (grip)
-symbiosis Chat popup ChatInfoViewPopup: ChatInfoViewButton art [183, 64, 13, 115] target [178, 64, 18, 115]
 symbiosis Community: ResizeGripperTR art [309, 0, 10, 10] target [295, 0, 24, 24] (grip)
-symbiosis Community popup ChatInfoViewPopup: ChatInfoViewButton art [183, 64, 13, 115] target [178, 64, 18, 115]
 onyx Main: Minimize art [326, 5, 15, 15] target [322, 1, 20, 20]
 onyx Main: Maximize art [344, 5, 15, 15] target [343, 1, 17, 20]
 onyx Main: Close art [362, 5, 15, 15] target [361, 1, 21, 20]

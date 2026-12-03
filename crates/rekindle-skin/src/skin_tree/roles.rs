@@ -4,7 +4,9 @@
 //! (Classic's `GameButton1`/`GameButton2`, Combat's `Knob01`).
 
 use rekindle_types::dto::skin_action::{EngineMenu, NodeTrigger, SkinAction, SkinEvent};
-use rekindle_types::dto::skin_tree::{Edge, LampKey, NodeRole, SkinNode, ViewKey};
+use rekindle_types::dto::skin_tree::{LampKey, NodeRole, SkinNode, ViewKey, WindowButtonKind};
+
+use super::grip_names::{edge, grip};
 
 /// What the name table makes of a tile (plan SK2 decision 36, design
 /// §2.4): a role that only shows, or a control that acts: its shown role
@@ -192,75 +194,9 @@ fn tab(k: &str) -> Option<()> {
     (paired || matches!(k, "friends" | "servers" | "downloads" | "files")).then_some(())
 }
 
-/// The edge part of a grip's key (`MainResizeGripperBL`, `ResizeUp`,
-/// `GripperTopLeft`, `BRGripper`), `None` for a key that names no grip.
-fn grip(k: &str) -> Option<&str> {
-    k.strip_prefix("mainresizegripper")
-        .or_else(|| k.strip_prefix("popupresizegripper"))
-        // The info popup's grip: Classic's `InfoInfoResizeRight` on its
-        // `InfoResizeRight` tile (`xfirepopups.xml`, `ResizeR`,
-        // `xfirecomponents.xml:1862-1870`); its `InfoGripperTR`/`BR` are
-        // corner art ([`named_shown`]).
-        .or_else(|| k.strip_prefix("infoinforesize"))
-        .or_else(|| k.strip_prefix("inforesize"))
-        .or_else(|| k.strip_prefix("resizegripper"))
-        .or_else(|| k.strip_prefix("resize"))
-        .or_else(|| k.strip_prefix("gripper"))
-        .or_else(|| k.strip_suffix("gripper"))
-}
-
-/// The closed table of edge spellings the packs use (Symbiosis's
-/// `MainResizeGripperBL`/`TL`/`TR`/`L`/`R` and popup `PopupResizeGripperR`
-/// (Symbiosis `Popups.xml:16`), Classic's `ResizeUp`, XGlow's `[ResizeTop]`): an edge outside it is an import error
-/// ([`check_grip`]), never a guessed corner.
-fn edge(rest: &str) -> Option<Edge> {
-    Some(match rest {
-        "up" | "top" | "t" => Edge::Top,
-        "down" | "bottom" | "b" => Edge::Bottom,
-        "left" | "l" => Edge::Left,
-        "right" | "r" => Edge::Right,
-        "topleft" | "tl" | "ul" => Edge::TopLeft,
-        "topright" | "tr" | "ur" => Edge::TopRight,
-        "bottomleft" | "bl" => Edge::BottomLeft,
-        "bottomright" | "br" => Edge::BottomRight,
-        _ => return None,
-    })
-}
-
-/// Refuses a tile the pack wires no pressing trigger on whose name or
-/// component is a grip with an edge outside [`edge`]'s table (plan SK2-A4:
-/// the old `_ => BottomRight` default misread five Symbiosis grips). A
-/// grip the pack wires itself (XGlow's `[Gripper]`, Combat's
-/// `[ResizeUlbr]`: `Action.lbtndown=ResizeBR`) needs no edge from its
-/// name. A tile holding tiles is their container, not a grip: Xfire's
-/// grip is the tile its `Resize<edge>` press runs on (`ResizeT`/`B`/`L`/
-/// `R`/`UL`/`UR`/`BL`/`BR`, [`super::triggers`]), and StreamEngine's
-/// `[ResizeTile]` and WoW TBC's `[Resize]` are `Class=Tile
-/// events=Transparent` holders of their grip windows (`chat.ini:223-231`,
-/// `Chat.ini:420-428`), which take no press themselves (SKC4).
-///
-/// # Errors
-/// The refusal, naming the tile and the grip's key.
-pub fn check_grip(
-    name: &str,
-    component: Option<&str>,
-    children: &[String],
-    triggers: &[NodeTrigger],
-) -> Result<(), String> {
-    if !children.is_empty() || triggers.iter().any(NodeTrigger::presses) {
-        return Ok(());
-    }
-    [Some(name), component]
-        .into_iter()
-        .flatten()
-        .map(key)
-        .find(|k| grip(k).is_some_and(|rest| edge(rest).is_none()))
-        .map_or(Ok(()), |k| Err(format!("{name}: grip {k}: unknown edge")))
-}
-
 /// A grip: the resize its name's edge implies, or, for a name without a
 /// known edge, a button whose action is the pack's own trigger
-/// ([`check_grip`] refuses one the pack leaves unwired).
+/// ([`super::grip_names::check_grip`] refuses one the pack leaves unwired).
 fn resize(k: &str) -> Option<Role> {
     Some(
         edge(grip(k)?).map_or(Role::Acts(NodeRole::Button, None), |e| {
@@ -269,48 +205,71 @@ fn resize(k: &str) -> Option<Role> {
     )
 }
 
+/// The caption a window control's name says it is (`k` lowercased), whatever its press runs:
+/// xSLIMFIRE's main `CloseBox` runs `AppMinimize` and is still its close (skc46t).
+pub(super) fn caption(k: &str) -> Option<WindowButtonKind> {
+    match k {
+        "minimizebox" | "minimize" | "buttonminimize" | "wndmin" | "minimizebutton" => {
+            Some(WindowButtonKind::Minimize)
+        }
+        "maximizebox" | "maximize" | "buttonmaximize" | "wndmax" => {
+            Some(WindowButtonKind::Maximize)
+        }
+        "closebox" | "close" | "buttonclose" | "wndclose" => Some(WindowButtonKind::Close),
+        _ => None,
+    }
+}
+
 fn named(k: &str, f: &Facts<'_>) -> Option<Role> {
     use NodeRole as R;
     use SkinAction as A;
-    named_shown(k, f).map(Role::Shows).or_else(|| match k {
-        "minimizebox" | "minimize" | "buttonminimize" | "wndmin" | "minimizebutton" => {
-            Some(click(A::Minimize))
-        }
-        "maximizebox" | "maximize" | "buttonmaximize" | "wndmax" => Some(click(A::Maximize)),
-        "closebox" | "close" | "buttonclose" | "wndclose" => Some(click(A::Close)),
-        "xfiremenutext" | "xfiremenu" | "filemenutext" | "filemenu" => Some(menu(EngineMenu::File)),
-        "toolsmenutext" | "toolsmenu" | "toolmenu" => Some(menu(EngineMenu::Tool)),
-        "helpmenutext" | "helpmenu" => Some(menu(EngineMenu::Help)),
-        // The InfoView toggle and StealthX's rail toggle launch the pack's
-        // popup (`LaunchSkin` + `<Popup>`); a pack link opens the pack's
-        // URL (`AppLaunchUrl`): both from the pack's own triggers.
-        k if info_toggle(k) => Some(Role::Acts(R::Button, None)),
-        // XGlow's popup `[Voice]` runs the pack's `Action.click=AppVoiceChat`
-        // (`XGlowInfoSkin.ini:168-181`).
-        // Combat's info popup `[JoinChatButton]` `Class=PushButton` runs the
-        // pack's own `Action.click=AppVoiceChat` (`CombatInfoSkin.ini:136-146`,
-        // `CombatGroupChatInfoSkin.ini:150-160`), outside any button row.
-        "menubutton" | "tclink" | "voice" | "joinchatbutton" => Some(Role::Acts(R::Button, None)),
-        "systemmenu" => Some(acts(
-            R::Button,
-            SkinEvent::LeftDown,
-            A::ContextMenu(EngineMenu::Sys),
-        )),
-        // The info popup's join button: the selected friend's game
-        // (Classic's `InfoJoinGameButton`, Space Cowboy's and Onyx's
-        // `JoinButton`, Total Chaos's `InfoJoinButton`, XGlow's `[Join]`
-        // `Class=PushButton` with `Graphics.Trigger=AppCanJoin`,
-        // `XGlowInfoSkin.ini:185-189`; its main window's `[Join]` is a
-        // `Class=TabControl`, `Xglow.ini:616-618`, laid as a tab control above).
-        "joinbutton" | "infojoingamebutton" | "infojoinbutton" | "joingamebutton" | "join" => {
-            Some(click(A::JoinFriend))
-        }
-        "adddownloadtab" => Some(click(A::AddFriend)),
-        "chatrefreshstoptab" => Some(click(A::ChatFriend)),
-        "joinplaytab" => Some(click(A::JoinFriend)),
-        "profilebrowsetab" => Some(click(A::ProfileFriend)),
-        _ => None,
-    })
+    let by_caption = |c| match c {
+        WindowButtonKind::Minimize => click(A::Minimize),
+        WindowButtonKind::Maximize => click(A::Maximize),
+        WindowButtonKind::Close => click(A::Close),
+    };
+    named_shown(k, f)
+        .map(Role::Shows)
+        .or_else(|| caption(k).map(by_caption))
+        .or_else(|| match k {
+            "xfiremenutext" | "xfiremenu" | "filemenutext" | "filemenu" => {
+                Some(menu(EngineMenu::File))
+            }
+            "toolsmenutext" | "toolsmenu" | "toolmenu" => Some(menu(EngineMenu::Tool)),
+            "helpmenutext" | "helpmenu" => Some(menu(EngineMenu::Help)),
+            // The InfoView toggle and StealthX's rail toggle launch the pack's
+            // popup (`LaunchSkin` + `<Popup>`); a pack link opens the pack's
+            // URL (`AppLaunchUrl`): both from the pack's own triggers.
+            k if info_toggle(k) => Some(Role::Acts(R::Button, None)),
+            // XGlow's popup `[Voice]` and Combat's `[JoinChatButton]` run the pack's
+            // `Action.click=AppVoiceChat` (`XGlowInfoSkin.ini:168-181`,
+            // `CombatInfoSkin.ini:136-146`), outside any button row.
+            "menubutton" | "tclink" | "voice" | "joinchatbutton" => {
+                Some(Role::Acts(R::Button, None))
+            }
+            // An art-less system menu is Xfire's Alt+Space hook (Combat, `combat.ini:778`; skc46t:
+            // a focus square at 0,0): decor, its menu on the drag bar's `ContextMenuSys` (:161).
+            "systemmenu" if !f.has_art => Some(Role::Shows(R::Decor)),
+            "systemmenu" => Some(acts(
+                R::Button,
+                SkinEvent::LeftDown,
+                A::ContextMenu(EngineMenu::Sys),
+            )),
+            // The info popup's join button: the selected friend's game
+            // (Classic's `InfoJoinGameButton`, Space Cowboy's and Onyx's
+            // `JoinButton`, Total Chaos's `InfoJoinButton`, XGlow's `[Join]`
+            // `Class=PushButton` with `Graphics.Trigger=AppCanJoin`,
+            // `XGlowInfoSkin.ini:185-189`; its main window's `[Join]` is a
+            // `Class=TabControl`, `Xglow.ini:616-618`, laid as a tab control above).
+            "joinbutton" | "infojoingamebutton" | "infojoinbutton" | "joingamebutton" | "join" => {
+                Some(click(A::JoinFriend))
+            }
+            "adddownloadtab" => Some(click(A::AddFriend)),
+            "chatrefreshstoptab" => Some(click(A::ChatFriend)),
+            "joinplaytab" => Some(click(A::JoinFriend)),
+            "profilebrowsetab" => Some(click(A::ProfileFriend)),
+            _ => None,
+        })
 }
 
 /// Whether `k` names the InfoView toggle (`InfoViewButton`,
@@ -420,12 +379,10 @@ fn named_shown(k: &str, f: &Facts<'_>) -> Option<NodeRole> {
         "roomedit" => Some(R::RoomName),
         "downloadblink" => Some(R::Lamp(LampKey::Files)),
         "gamelogo" => Some(R::GameLogo),
-        // The popup's info pane (Space Cowboy's, Total Chaos's and Onyx's
-        // `InfoView` component, StealthX's `InfoViewTile`; Classic's
-        // `InfoInfoView` component on its `InfoView` tile; Symbiosis's
-        // `MainInfoViewContent` component, `Class="InfoView"`,
-        // `Components/Popups.xml:83`, on its `MainInfoContent` tile).
-        "infoview" | "infoviewtile" | "maininfoviewcontent" => Some(R::InfoView),
+        // The info pane is its class, whatever its name (Symbiosis `Components/Popups.xml:83,100`:
+        // by name its `ChatInfoContent` read as a "chat" button, skc46t: an empty popup that chatted).
+        _ if f.class.is_some_and(|c| c.trim().eq_ignore_ascii_case("InfoView")) => Some(R::InfoView),
+        "infoview" | "infoviewtile" => Some(R::InfoView),
         "topbuttonbar"
         | "baseboard"
         | "buttonarea"

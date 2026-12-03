@@ -20,6 +20,7 @@ pub mod css;
 pub mod dim;
 pub mod disabled;
 mod fit;
+pub(crate) mod grip_names;
 pub mod import;
 mod import_sizing;
 pub mod inset;
@@ -70,6 +71,8 @@ mod content_tests;
 mod disabled_tests;
 #[cfg(test)]
 mod fit_tests;
+#[cfg(test)]
+mod former_tests;
 #[cfg(test)]
 mod golden_tests;
 #[cfg(test)]

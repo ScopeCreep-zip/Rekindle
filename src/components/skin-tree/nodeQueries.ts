@@ -98,7 +98,9 @@ export function rightMenu(n: ShellNode): EngineMenu | undefined {
 /** `kind[:key]`: the served role, stable across every pack and window. */
 /**
  * The Host's inset of `n` as the custom properties its rules read: a text
- * field's left and right (plan SK5), an InfoView's top.
+ * field's left and right (plan SK5), an InfoView's top, and the stop its
+ * text ends at (plan SK15 `maxWidth`: served, never read, so Alloy's name
+ * ran into its status edit at 400 x 900, Linux skc46t).
  */
 export function insetStyle(n: ShellNode): Record<string, string> | undefined {
   const i = n.inset;
@@ -108,6 +110,7 @@ export function insetStyle(n: ShellNode): Record<string, string> | undefined {
       "--field-inset-left": px(i.left),
       "--field-inset-right": px(i.right),
       "--field-inset-top": px(i.top),
+      ...(i.maxWidth === undefined ? {} : { "--field-max-width": px(i.maxWidth) }),
     }
   );
 }

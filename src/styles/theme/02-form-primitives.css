@@ -180,16 +180,6 @@
     line-height: 1;
   }
 
-  /* Member list sidebar */
-  .member-sidebar {
-    width: 200px;
-    background: var(--color-xfire-bg-dark);
-    border-left: 1px solid color-mix(in srgb, var(--color-xfire-offline) 20%, transparent);
-    display: flex;
-    flex-direction: column;
-    flex-shrink: 0;
-  }
-
 
   .member-list-header {
     padding: 8px 12px;

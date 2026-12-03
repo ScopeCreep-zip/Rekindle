@@ -72,14 +72,22 @@
    * pack lays a control over the field (plan SK5; Symbiosis's notifications
    * tab over the name's end). */
   .skin-name,
-  .skin-status {
+  .skin-status,
+  [data-skin-role="chatTitle"] {
     padding-inline: var(--field-inset-left, 0) var(--field-inset-right, 0);
+  }
+
+  /* A chat title's words stop where the Host's inset says, before the
+   * window's controls (plan SK13/SK15). */
+  [data-skin-role="chatTitle"] > .skin-chat-title {
+    max-inline-size: var(--field-max-width, none);
   }
   /* A flex item shrinks below its text only with min-width: 0, so a long
    * name ellipsizes inside the pack's name box instead of running off. */
   .skin-name-text {
     position: relative;
     min-width: 0;
+    max-inline-size: var(--field-max-width, none);
     font-size: 12px;
     font-weight: 700;
     white-space: nowrap;
@@ -209,8 +217,23 @@
   :is([data-skin-role="logo"], [data-skin-role="decor"]) > .skin-node-glyph[data-cover]:has(> .skin-node-glyph-brand) {
     background-color: transparent;
   }
+  /* Words in the source tab's measured style (plan SK15), laid in the
+   * Host's text box; its cover, a sibling, hides the copied word. */
+  .skin-node-label[data-styled] {
+    inset: auto;
+    left: var(--label-x);
+    top: var(--label-y);
+    width: var(--label-w);
+    height: var(--label-h);
+    font-size: var(--label-size);
+    font-weight: var(--label-weight);
+    color: var(--label-color);
+  }
+  .skin-node-label[data-styled][data-align="start"] {
+    justify-content: flex-start;
+  }
   .skin-node-label[data-tight] {
-    font-size: min(10px, calc(var(--label-h, 12px) - 2px));
+    font-size: min(var(--label-fit, 10px), calc(var(--label-h, 12px) - 2px));
   }
 
   /* A built-in glyph on an icon tab the Host placed (plan SK3): it takes the

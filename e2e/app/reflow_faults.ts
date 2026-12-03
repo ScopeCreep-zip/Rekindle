@@ -194,6 +194,10 @@ function keepFaults(): string[] {
         result.push(`View ${id(v)} fills ${Math.round(w)} of ${Math.round(room)} px`);
     }
   }
+  // A tab stands in the tabs row wherever the pack nests it (Linux skc46t:
+  // Onyx's, laid along its MenuBar, wrapped through the title row).
+  for (const t of tabs.filter((t) => t.closest('[data-reflow-section="title"]')))
+    result.push(`Tab ${id(t)} stands in the title row`);
   // A compact buddy list that draws tabs draws the Friends and Communities
   // tabs (Linux skc45: three packs showed only Communities). A list that
   // switches its views by one knob, or from a rail in its popup, draws no
@@ -219,20 +223,52 @@ function drawFaults(): string[] {
   const result: string[] = [];
   const seen = (el: Element): boolean => el.checkVisibility({ checkVisibilityCSS: true });
   const id = (el: Element): string => (el as HTMLElement).dataset.skinNode ?? el.className;
-  // The focus ring reaches 4 px past a control (00-focus.css); the body
-  // clips, so it keeps that room inside its edges (Linux dp48: Alloy's
-  // attach button 3 px from the body's left edge).
+  // A focus ring (its outline width plus offset; 4 px, 00-focus.css, where
+  // a programmatic focus draws none) stays inside the body's padding box,
+  // which clips (Linux dp48: Alloy's attach button 3 px from its left
+  // edge). Measured with the control focused, as skins-a11y measures it: a
+  // message's action bar lies collapsed past its row's end until focus
+  // opens it inside the row (Linux skc46t: read at rest, every chat's
+  // message-action-btn was flagged while skins-a11y found no ring cut).
   const p = port.getBoundingClientRect();
   const inner = {
     left: p.left + port.clientLeft,
     right: p.left + port.clientLeft + port.clientWidth,
   };
   const focusable = 'button, input, textarea, select, a[href], [tabindex]:not([tabindex="-1"])';
-  for (const c of Array.from(port.querySelectorAll(focusable)).filter(seen)) {
-    const r = c.getBoundingClientRect();
-    if (r.width === 0 || r.right < inner.left || r.left > inner.right) continue;
-    if (r.left - 4 < inner.left - 0.5 || r.right + 4 > inner.right + 0.5)
-      result.push(`Control ${id(c)} leaves its focus ring no room at the body's edge`);
+  const was = document.activeElement as HTMLElement | null;
+  // Focus selects nothing: an unselected tab keeps its panel.
+  const keepTab = (event: Event): void => {
+    if (
+      event.target instanceof Element &&
+      event.target.matches('[role="tab"][aria-selected="false"]')
+    )
+      event.stopPropagation();
+  };
+  root.addEventListener("focus", keepTab, true);
+  root.addEventListener("focusin", keepTab, true);
+  try {
+    for (const c of Array.from(port.querySelectorAll<HTMLElement>(focusable)).filter(seen)) {
+      if ((c as HTMLButtonElement).disabled) continue;
+      c.focus({ preventScroll: true });
+      if (document.activeElement !== c) continue;
+      const s = getComputedStyle(c);
+      const ring =
+        s.outlineStyle === "none"
+          ? 4
+          : Math.max(0, parseFloat(s.outlineWidth) + (parseFloat(s.outlineOffset) || 0));
+      const r = c.getBoundingClientRect();
+      if (r.width === 0 || r.right < inner.left || r.left > inner.right) continue;
+      if (r.left - ring < inner.left - 0.5 || r.right + ring > inner.right + 0.5)
+        result.push(
+          `Control ${id(c)} leaves its ${ring} px focus ring no room at the body's edge (x ${Math.round(r.left)}-${Math.round(r.right)}, body ${Math.round(inner.left)}-${Math.round(inner.right)})`
+        );
+    }
+  } finally {
+    root.removeEventListener("focus", keepTab, true);
+    root.removeEventListener("focusin", keepTab, true);
+    (document.activeElement as HTMLElement | null)?.blur();
+    was?.focus({ preventScroll: true });
   }
   // A slot's shell control lays as every reflowed control does: no pack
   // bitmap re-sliced under it (Linux dp48: Combat's Send).

@@ -95,18 +95,12 @@
     white-space: nowrap;
   }
 
-  /* A slot's shell control lays as every reflowed control does (the
-   * Host's words over the theme, ADR 0024), never the pack's bitmap
-   * re-sliced to the word's width under a legibility plate: Linux dp48,
-   * Combat's ImButton art nine-sliced at the region's 4 px with the
-   * region's text backing over its middle. */
+  /* Send lays as every reflowed control does (the Host's words over the
+   * theme, ADR 0024); no control in a slot draws pack art (the `a11y`
+   * block at the end of this file). */
   .skin-reflow [data-skin-role^="slot:"] .message-input-send-btn {
     border: 1px solid var(--color-xfire-border);
-    border-image: none;
     background: var(--color-xfire-bg-secondary);
-  }
-  .skin-reflow [data-skin-role^="slot:"] .message-input-send-btn::before {
-    content: none;
   }
 
   .skin-reflow .chat-peer-status {
@@ -141,6 +135,32 @@
     block-size: auto;
   }
 
+  /* A conversation keeps its transcript: two lines at least, under its
+   * header and lobby bar, never squeezed to its scroll arrow (Linux skc46t:
+   * Alloy's group history 6 px, Simple X's lobby bar cut to 8 px, no pane
+   * at all on Symbiosis (Accessible)). The transcript's block size is its
+   * flex basis, so its messages never grow it (dp47) yet it asks that much
+   * of the column; the mount, the slot and the content section each keep
+   * what their parts ask (a basis of 0 asked nothing), and the body scrolls
+   * only below that. */
+  .skin-reflow [data-skin-role="slot:chatArea"] > .skin-slot-mount > .chat-message-area {
+    flex: 1 1 auto;
+    block-size: 4rem;
+    min-block-size: 4rem;
+  }
+
+  .skin-reflow [data-skin-role="slot:chatArea"] > .skin-slot-mount:has(> .chat-message-area) {
+    flex: 1 1 auto;
+  }
+
+  .skin-reflow-section[data-reflow-section="content"]
+    > [data-skin-role="slot:chatArea"]:has(> .skin-slot-mount > .chat-message-area),
+  .skin-reflow-section[data-reflow-section="content"]:has(
+      > [data-skin-role="slot:chatArea"] > .skin-slot-mount > .chat-message-area
+    ) {
+    min-block-size: min-content;
+  }
+
   .skin-reflow-section[data-reflow-section="content"] > [data-skin-node] {
     flex: 1 1 auto;
     min-block-size: 0;
@@ -153,7 +173,9 @@
   }
 
   /* The community's sidebar, channel and members stand side by side while
-   * the window has room for them (170 + 200 px sidebars and a channel);
+   * the window has room for them (170 + 200 px sidebars and a channel; the
+   * members rail is `.right-panel`: `.member-sidebar`, gone since 99f7d8349,
+   * left the rail 200 px wide in the stack, Linux skc46t);
    * below 600 px they stack, each full width, under one scroll. */
   @container skin-reflow (inline-size < 600px) {
     .skin-reflow .community-layout {
@@ -161,7 +183,7 @@
       overflow: visible;
     }
 
-    .skin-reflow :is(.community-sidebar, .member-sidebar) {
+    .skin-reflow :is(.community-sidebar, .right-panel) {
       inline-size: auto;
     }
   }
@@ -179,11 +201,13 @@
 
   /* Through any wrapper: a cover that opens a menu sits in its lone
    * menubar (PackMenu), so Classic's TheXCover is no direct child of TheX
-   * (Linux skc42: it filled TheX's empty box, not the mark). */
+   * (Linux skc42: it filled TheX's empty box, not the mark). The group
+   * between them places nothing and takes no box (Linux skc46t: TheX laid
+   * 0 x 0 as a box of its own), so the cover fills the drawn node. */
   .skin-reflow
     :is([data-reflow-show="icon"], [data-reflow-show="text"])
     [data-reflow-show="group"]:has([data-reflow-show="cover"]) {
-    position: static;
+    display: contents;
   }
 
   .skin-reflow .community-main {
@@ -254,11 +278,22 @@
     min-inline-size: 0;
   }
 
+  /* A group with no part shown draws nothing (its pack's paging or the
+   * app's state hides each: Symbiosis's TabbedTalkingState, whose talking
+   * art is off its page while no one talks), so it takes no box (Linux
+   * skc46t: laid 0 x 0). Any depth: a cover may sit in a menubar wrapper. */
+  .skin-reflow [data-reflow-show="group"]:not(:has([data-skin-node]:not([hidden]))) {
+    display: none;
+  }
+
   /* A views container shows one view at a time, filling it: a column whose
    * view takes its whole width and height, never a content-sized item in
    * a wrapping row (Linux dp46: Classic's BuddyView 161 px wide, lowered
    * to y 194 inside its 346 px TabbedControl). */
-  .skin-reflow [data-skin-role="views"]:not([hidden]) {
+  /* As specific as the rule above, and after it: at 0,3,0 its centred
+   * wrapping row won, and a content-sized BuddyView stood centred (Linux
+   * skc46t: x 103-265 of 368, "fills 161 of 338 px"). */
+  .skin-reflow [data-skin-node][data-skin-role="views"]:not([hidden]) {
     flex-direction: column;
     flex-wrap: nowrap;
     align-items: stretch;
@@ -298,6 +333,12 @@
     font-size: 11px;
   }
 
+  /* A styled label's cover only hides the copied word in the pack's art,
+   * which the compact layout does not draw. */
+  .skin-reflow .skin-node-label[data-cover]:empty {
+    display: none;
+  }
+
   /* A glyph (the Rekindle mark over a pack's logo, a built-in tab glyph)
    * keeps the box the pack drew it in, its served cover, as authored: in
    * flow at auto size its SVG (100% of its label) grew to the section, a
@@ -331,7 +372,17 @@
     color: var(--color-xfire-text);
   }
 
-  .skin-reflow [data-reflow-show="text"]:is([role="button"], [role="menuitem"], [role="tab"]) {
+  /* A control's words: a pressable node's, or a title pressed through the
+   * cover laid over it (a menu title's FileMenu), which takes no role of its
+   * own: without the box, Classic's and Onyx's three menu titles read as one
+   * "Rekindle Tools Help" label (Linux skc46t). */
+  .skin-reflow
+    [data-reflow-show="text"]:is(
+      [role="button"],
+      [role="menuitem"],
+      [role="tab"],
+      :has([data-reflow-show="cover"])
+    ) {
     border: 1px solid var(--color-xfire-border);
     background: var(--color-xfire-bg-secondary);
   }
@@ -400,5 +451,26 @@
   .skin-reflow-grip[data-reflow-edge="bottomRight"] {
     inset: auto 0 0 auto;
     cursor: nwse-resize;
+  }
+}
+
+/* No control in a reflowed slot draws pack art: the app's own controls the
+ * slots hold (Send, Call, a form's buttons) lay as every reflowed control
+ * does, the Host's words over the theme (ADR 0024), never the pack's bitmap
+ * re-sliced to their words under a legibility plate (Linux dp48: Combat's
+ * Send). In `@layer a11y` with the region rules' variants under the user's
+ * settings, and more specific than any region selector (at most 0,4,0:
+ * `.chat-window .chat-call-btn.chat-call-btn-active:disabled`), so no state
+ * or setting brings the art back: in `components` the region's own
+ * `:disabled` rule came later at equal weight and painted it on the empty
+ * composer's disabled Send (Linux skc46t: "message-input-send-btn paints a
+ * border image" in five packs, "chat-call-btn", "form-btn-secondary"). */
+@layer a11y {
+  :root .skin-reflow [data-skin-node][data-skin-role^="slot:"] :is(button, [role="button"]) {
+    border-image: none;
+  }
+
+  :root .skin-reflow [data-skin-node][data-skin-role^="slot:"] :is(button, [role="button"])::before {
+    content: none;
   }
 }

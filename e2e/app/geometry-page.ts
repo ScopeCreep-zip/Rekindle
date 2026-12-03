@@ -192,10 +192,15 @@ export function overlaps(rootEl: Element, skip: string[]): Clash[] {
   const g = (window as any).__geo;
   const items = g.candidates(rootEl, skip) as { el: Element; box: Box }[];
   const out: Clash[] = [];
-  // Whether `label` is a Host label (`.skin-node-label`) of the skin node
-  // holding `other` (defined here: a check crosses to the page as its source).
+  // Whether `label` is a Host label (`.skin-node-label`, or the reflowed
+  // layout's `.skin-reflow-label`) of the skin node holding `other`: its own
+  // control's words over that control's press plate (Linux skc46t: Combat's
+  // InfoViewSwitchIn over its "Info view") (defined here: a check crosses
+  // to the page as its source).
   const ownLabel = (label: Element, other: Element): boolean => {
-    const owner = label.closest(".skin-node-label")?.parentElement?.closest("[data-skin-node]");
+    const owner = label
+      .closest(".skin-node-label, .skin-reflow-label")
+      ?.parentElement?.closest("[data-skin-node]");
     return !!owner && owner.contains(other);
   };
   // Whether `label` is a pack's decorative second ink of its control's

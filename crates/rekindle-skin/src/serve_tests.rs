@@ -109,8 +109,10 @@ fn pack_of(bytes: &[u8]) -> Pack {
 // for the Disabled and refusal measures: Symbiosis +11, xfire-classic +9,
 // Onyx +10, Space Cowboy +6, StealthX +10, xslimfire +9, Alloy +6,
 // Simple X +6, XGlow +4 (Combat ships none; Total Chaos's was imported).
+// Symbiosis -9 (130 to 121): its info popup's `ChatInfoContent` is the pane
+// (`InfoView` by class, skc46t), no button whose art is decoded for those measures.
 const PINNED: [(&str, [u64; 8]); 11] = [
-    ("symbiosis", [39220, 5817, 19277, 26, 0, 245_125, 130, 130]),
+    ("symbiosis", [39220, 5817, 19277, 26, 0, 245_125, 121, 121]),
     (
         "xfire-classic",
         [705_960, 40618, 79010, 24, 0, 215_710, 103, 103],

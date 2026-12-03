@@ -74,7 +74,7 @@ XfireLogo Logo label "Rekindle" cover [0, 0, 92, 47] glyph Rekindle
 InfoViewSwitch Button (page art)
   InfoViewSwitchIn Part
   InfoviewSwitchOut Part
-SystemMenu Button target [0, 0, 24, 24] art [0, 0, 10, 10] Size
+SystemMenu Decor
 popup CombatInfoSkin
   XfireTopRow Decor
   XfireBottomRow Decor

@@ -106,23 +106,25 @@ export function flowOf(
       entry !== undefined && entry.section !== "frame" && entry.show !== "none" && standsInFlow(n)
     );
   };
-  const ancestorInFlow = (n: ShellNode): boolean => {
+  const flowAncestor = (n: ShellNode): ShellNode | undefined => {
     for (let p = parent.get(n.id); p; p = parent.get(p.id)) {
-      if (inFlow(p)) return true;
+      if (inFlow(p)) return p;
     }
-    return false;
+    return undefined;
   };
-  // A window control stands in the title row's controls wherever the pack
-  // nests it (a MenuBar); its parts stay inside it.
-  const control = (n: ShellNode): boolean => served.get(n.id)?.section === "controls";
-  const ancestorControl = (n: ShellNode): boolean => {
-    for (let p = parent.get(n.id); p; p = parent.get(p.id)) {
-      if (control(p)) return true;
-    }
-    return false;
+  // A node stands in the section the Host serves it, wherever the pack
+  // nests it: a window control in a MenuBar stands in the title row's
+  // controls, and Onyx's tabs, laid along its MenuBar, stand in the tabs
+  // row (Linux skc46t: drawn inside the menu bar, they wrapped onto two
+  // and three rows of the title beside the menu). Inside a flowing node
+  // of its own section it stays there: a part with its button.
+  const ownSection = (n: ShellNode, section: ReflowSection): boolean => {
+    const a = flowAncestor(n);
+    return a === undefined || served.get(a.id)?.section !== section;
   };
   const bySection = new Map<ReflowSection, ShellNode[]>(FLOW_SECTIONS.map((s) => [s, []]));
   const grips: Flow["grips"] = [];
+  const moved: string[] = [];
   for (const r of reflow.nodes) {
     const n = byId.get(r.id);
     if (!n || placed.has(n.id)) continue;
@@ -132,22 +134,15 @@ export function flowOf(
       placed.add(n.id);
       continue;
     }
-    if (inFlow(n) && control(n) && !ancestorControl(n)) {
-      bySection.get("controls")?.push(n);
-      placed.add(n.id);
-      continue;
-    }
-    if (!inFlow(n) || ancestorInFlow(n)) continue;
+    if (!inFlow(n) || !ownSection(n, r.section)) continue;
     bySection.get(r.section)?.push(n);
     placed.add(n.id);
+    if (flowAncestor(n)) moved.push(n.id);
   }
   return {
     sections: FLOW_SECTIONS.map((section) => ({ section, nodes: bySection.get(section) ?? [] })),
     grips,
-    elsewhere: new Set([
-      ...grips.map((g) => g.node.id),
-      ...(bySection.get("controls") ?? []).map((n) => n.id),
-    ]),
+    elsewhere: new Set([...grips.map((g) => g.node.id), ...moved]),
     served,
   };
 }

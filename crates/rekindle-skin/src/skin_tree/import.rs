@@ -29,12 +29,13 @@ use super::anchor_client::{client_box, client_inset, to_tile};
 use super::clip::{clip, Art, Images};
 use super::content::{self, Link};
 use super::fit::fit;
+use super::grip_names::check_grip;
 use super::import_sizing::root_size_hints;
 use super::layer::layer_of;
 use super::outdent;
 use super::passes::{by_view, pages, qualify, rows_by_view, tab_views};
 use super::place_order::{place, Lay};
-use super::roles::{check_grip, role, with_implied, Facts, Role};
+use super::roles::{role, with_implied, Facts, Role};
 use super::{
     triggers::{self, Pack},
     view_title, wired,
@@ -336,10 +337,8 @@ impl Walk<'_> {
             .and_then(|c| c.attr_ci("ControlGroupId"))
             .or(tile.attr_ci("ControlGroupId"))
             .map(|g| g.trim().to_owned());
-        // A slot is a box the shell mounts its own control into (plan
-        // SK17-2): the pack's engine triggers on it (the InfoView toggle's
-        // `LaunchSkin` of a chat popup) are the control's, not the box's.
-        let triggers = if matches!(role.shown(), NodeRole::Slot(_)) {
+        let own = own_triggers.as_deref().unwrap_or_default();
+        let triggers = if wired::inert(role.shown(), facts.has_art, own) {
             Vec::new()
         } else {
             own_triggers?

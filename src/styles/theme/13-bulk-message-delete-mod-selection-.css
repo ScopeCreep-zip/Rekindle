@@ -499,4 +499,11 @@
     font-size: 10px;
   }
 
+  /* In the main pane (not Settings' row): inset from the sidebar's divider
+   * as the governance line above it is (Linux skc46t: Combat's "This device
+   * is enrolled." touched the divider). */
+  .community-main > .community-device-status {
+    padding-inline: 8px;
+  }
+
 }

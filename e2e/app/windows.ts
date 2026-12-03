@@ -276,10 +276,25 @@ export async function sizesIn(b: Browser, w: WindowCase): Promise<[string, Size]
   return out;
 }
 
-/** The spacing containers of `w` in a window with or without a skin tree (`treeSpacing` under one). */
-export function spacingOf(w: WindowCase, tree: boolean, withData: boolean): string[] {
+/**
+ * The reflowed frame's own containers (ADR 0024, `ReflowLayout.tsx`), the
+ * same in every window: under it the app's titlebar, status and menu bars
+ * are never drawn (Linux skc46t: "spacing off the grid" matched nothing).
+ */
+const REFLOW_SPACING = [".skin-reflow-body", ".skin-reflow-titlebar", ".skin-reflow-section"];
+
+/**
+ * The spacing containers of `w` as its skin lays it: under a tree laid as
+ * authored (`treeSpacing`), the reflowed frame's, else the app's own.
+ */
+export function spacingOf(
+  w: WindowCase,
+  layout: "authored" | "reflowed" | undefined,
+  withData: boolean
+): string[] {
+  const own = layout === "reflowed" ? REFLOW_SPACING : w.spacing;
   return [
-    ...(tree ? (w.treeSpacing ?? []) : w.spacing),
+    ...(layout === "authored" ? (w.treeSpacing ?? []) : own),
     ...(withData ? (w.spacingWithData ?? []) : []),
   ];
 }
@@ -452,7 +467,7 @@ export async function checkWindow(
     const fit = await treeFitIn(b, ".app-frame");
     if (fit) fits.push([`${sizeName} ${size.width}x${size.height}`, fit]);
     const findings = await checkGeometry(b, ".app-frame", {
-      spacing: spacingOf(w, fit !== null, opts.withData),
+      spacing: spacingOf(w, fit ? "authored" : await skinLayoutOf(b), opts.withData),
       panes: opts.withData ? (w.panes ?? []) : [],
       allow: opts.allow,
       overlapAllow: w.overlapAllow,

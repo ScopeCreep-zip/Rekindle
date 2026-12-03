@@ -51,6 +51,18 @@ use crate::import::tree::Node;
 ///   (`Wolf ET infoskin.ini:82-86`), FEAR's `[TIGraphic]` `Class=Tile`
 ///   naming `infoview/topinset.gif`, which the pack does not hold
 ///   (`FEARInfoSkin.ini:188-191`).
+/// Whether a node of role `shown` keeps none of the pack's `triggers`: a slot is a box the
+/// shell mounts its control into (SK17-2), so a pack's engine trigger on it (a chat popup's
+/// InfoView `LaunchSkin`) is the control's; an art-less decor lays nothing to press (Combat's
+/// `SystemMenu`, `combat.ini:778`, skc46t), though its resize strips keep their frame gestures
+/// (Combat's `TopOuterEdge` `ResizeT`, `combat.ini:745-749`).
+#[must_use]
+pub fn inert(shown: NodeRole, has_art: bool, triggers: &[NodeTrigger]) -> bool {
+    let decor =
+        shown == NodeRole::Decor && !has_art && !triggers.iter().any(NodeTrigger::frame_gesture);
+    decor || matches!(shown, NodeRole::Slot(_))
+}
+
 #[must_use]
 pub fn role(f: &Facts<'_>, triggers: &[NodeTrigger]) -> Option<Role> {
     if classless(f) && !f.has_art && !f.children.is_empty() {

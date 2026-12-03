@@ -40,9 +40,15 @@
   /* A skin's target sizes (plan SK14), on its own line under the name. */
   .skin-access {
     flex-basis: 100%;
-    padding-left: 24px;
     font-size: 11px;
     color: var(--color-xfire-text-dim);
+  }
+
+  /* Every line under the name starts at the name's text, past the radio
+   * (Linux skc46t: "Login skin", wrapped after the full-width target-size
+   * line, sat flush at the row's edge). */
+  .skin-row > :is(.skin-access, .skin-badge) {
+    padding-left: 24px;
   }
 
   .skin-badge {

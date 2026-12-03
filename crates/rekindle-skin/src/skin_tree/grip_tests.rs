@@ -7,7 +7,8 @@
 use rekindle_types::dto::skin_action::{NodeTrigger, SkinAction, SkinEvent};
 use rekindle_types::dto::skin_tree::{Edge, NodeRole};
 
-use super::roles::{check_grip, role, Facts, Role};
+use super::grip_names::check_grip;
+use super::roles::{role, Facts, Role};
 
 fn implied(name: &str) -> Option<Role> {
     let facts = Facts {
