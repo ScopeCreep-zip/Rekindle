@@ -22,23 +22,14 @@ import {
   type User,
 } from "../../journeys.ts";
 import { applySkin, skinShown } from "../../journeys_skins.ts";
+import { defaultPack, hasRole, packsWhere, shippedPacks } from "../../pack-roles.ts";
 import { shot } from "../../shots.ts";
-import { builtinPacks } from "../../skin-pack.ts";
 import { layAuthored } from "../../windows.ts";
 
-/** Every pack the skin round ships. Each serves the community window's
- *  slots (xfire-classic and Total Chaos too, though they have no chat
- *  golden); a pack that served none would be said so from what is drawn. */
-const PACKS = [
-  "symbiosis",
-  "alloy",
-  "xslimfire",
-  "combat",
-  "onyx",
-  "simple-x",
-  "xfire-classic",
-  "total-chaos",
-];
+/** Every pack the app ships. Each serves the community window's slots
+ *  (packs with no chat golden too); a pack that served none would be said
+ *  so from what is drawn. */
+const PACKS = shippedPacks();
 
 type Box = [number, number, number, number];
 
@@ -148,10 +139,9 @@ describe("a skinned community window's slots and the content mounted in them (SK
     community = await browser.getWindowHandle();
   });
 
-  for (const file of PACKS) {
+  for (const pack of PACKS) {
+    const file = pack.file;
     it(`${file}: the community window's slot boxes and mounted content`, async () => {
-      const pack = builtinPacks().find((p) => p.file === file);
-      if (!pack) throw new Error(`no built-in pack ${file}`);
       await switchTo(browser, BUDDY);
       await openSettings(browser, "Appearance");
       const href = await applySkin(browser, me, pack.name);
@@ -217,9 +207,12 @@ describe("a skinned community window's slots and the content mounted in them (SK
   // the community composer survives a skin switch, which re-creates the
   // window's tree and re-registers its slots: the composer is the same
   // element (an expando the test sets stays on it) with the same text.
+  // The switch is from the default pack to another pack whose chat frame
+  // lays the composer's slot, so the part is re-registered in a new tree.
   it("a skin switch keeps the composer's element and its draft", async () => {
-    const [from, to] = ["symbiosis", "alloy"].map((f) => builtinPacks().find((p) => p.file === f));
-    if (!from || !to) throw new Error("no built-in symbiosis/alloy");
+    const from = defaultPack();
+    const to = packsWhere((f) => f !== from.file && hasRole(f, "chat", "slot:chatEdit"))[0];
+    if (!to) throw new Error("no second pack lays the chatEdit slot");
     await switchTo(browser, BUDDY);
     await openSettings(browser, "Appearance");
     const fromHref = await applySkin(browser, me, from.name);

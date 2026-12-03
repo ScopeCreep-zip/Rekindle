@@ -19,14 +19,15 @@
 // Actions that need another member (moderating someone, a friend's
 // community) are in specs/peers/clickables-peers.e2e.ts.
 //
-// Slices: CLICKABLES_PACKS (pack file stems), CLICKABLES_WINDOWS
-// (buddy-list, chat, group-chat, community, profile, settings) and
+// Slices: CLICKABLES_PACKS (pack file stems), CLICKABLES_WINDOWS (window
+// kinds, each walked or skipped with its reason in `REACH`) and
 // CLICKABLES_LAYOUTS (authored, reflowed), each a comma list. Every press
 // logs one `[clickables]` line; each window prints a `[clickables-count]`
 // line (found, mapped, passed, refused, guarded, unreachable, failed) and its
 // `[clickables-fail]` and `[clickables-refusal]` lines.
 
 import { browser, expect } from "@wdio/globals";
+import type { WindowKind } from "../../../../src/utils/window_kind.ts";
 import { byText, press, shown, switchTo, waitForHandle } from "../../../walk/helpers.ts";
 import { BUDDY, openSettings, SETTINGS } from "../../../walk/nav.ts";
 import { slice, walkMatrix } from "../../clickables_matrix.ts";
@@ -41,8 +42,35 @@ const GROUP = `Click Squad ${Date.now() % 100000}`;
 const COMMUNITY = `Click Hall ${Date.now() % 100000}`;
 const packs = builtinPacks().filter((p) => slice("CLICKABLES_PACKS")(p.file));
 const windowWanted = slice("CLICKABLES_WINDOWS");
-const KINDS = ["buddy-list", "chat", "group-chat", "community", "profile", "settings"].filter(
-  windowWanted
+/** Why the walk does not press a window kind's controls itself. */
+interface Skipped {
+  skip: string;
+}
+
+/**
+ * How this walk reaches each window kind the app names (`WindowKind`, the
+ * kinds `<html data-window>` takes): one of the skinned windows it opens
+ * (`openSkinWindows`), Profile or Settings, or the reason it does not. Typed
+ * over the app's own `WindowKind`, so a kind the app adds fails `pnpm
+ * typecheck` here until it is walked or skipped with a reason (plan E7.14).
+ */
+const REACH: Record<WindowKind, "opened" | "profile" | "settings" | Skipped> = {
+  login: { skip: "the walk runs signed in; Log Off is a guarded control (clickables.ts guardOf)" },
+  "buddy-list": "opened",
+  settings: "settings",
+  "skin-editor": { skip: "a Settings sub-window; its controls are skin-editor.e2e.ts's" },
+  chat: "opened",
+  "group-chat": "opened",
+  community: "opened",
+  "community-browser": {
+    skip: "no control opens it (xtask e2e_parity_windows EXEMPT, kind:community-browser)",
+  },
+  call: { skip: "a call needs a camera and microphone: the devices suites drive it" },
+  profile: "profile",
+  popup: { skip: "each popup is walked from the window whose launcher opens it (walkPopups)" },
+};
+const KINDS = (Object.keys(REACH) as WindowKind[]).filter(
+  (k) => typeof REACH[k] === "string" && windowWanted(k)
 );
 
 describe("every control does something a user can see (item 15c)", function () {
@@ -104,10 +132,10 @@ describe("every control does something a user can see (item 15c)", function () {
       it(`${pack.file}: ${kind}`, async () => {
         await showPack(pack.file, pack.name);
         const href = applied.get(pack.file) ?? "";
-        if (kind === "settings") {
+        if (REACH[kind] === "settings") {
           await openSettings(browser, "Profile");
           await switchTo(browser, SETTINGS);
-        } else if (kind === "profile") {
+        } else if (REACH[kind] === "profile") {
           await openProfile();
         } else {
           const w = windows.find((x) => x.label === kind);
@@ -115,14 +143,9 @@ describe("every control does something a user can see (item 15c)", function () {
           await browser.switchToWindow(w.handle);
           await skinShown(browser, href);
         }
-        const failed = await walkMatrix(
-          browser,
-          pack.file,
-          kind,
-          kind !== "profile" && kind !== "settings"
-        );
-        if (kind === "settings" || kind === "profile")
-          await browser.closeWindow().catch(() => undefined);
+        const opened = REACH[kind] === "opened";
+        const failed = await walkMatrix(browser, pack.file, kind, opened);
+        if (!opened) await browser.closeWindow().catch(() => undefined);
         // Every failure is listed above with its press, outcome and shot.
         expect(failed).toEqual([]);
       });
