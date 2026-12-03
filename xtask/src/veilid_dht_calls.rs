@@ -64,11 +64,12 @@ const RULES: &[Rule] = &[
         why: "peer routes are imported only by RouteImports",
     },
     Rule {
-        methods: &[
-            "new_private_route",
-            "new_custom_private_route",
-            "release_private_route",
-        ],
+        methods: &["new_private_route"],
+        owners: &[],
+        why: "Rekindle receive routes require an explicit hop depth",
+    },
+    Rule {
+        methods: &["new_custom_private_route", "release_private_route"],
         owners: &[
             "crates/rekindle-protocol/src/own_routes.rs",
             "src-tauri/src/services/relay/offer.rs",

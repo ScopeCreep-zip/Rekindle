@@ -78,7 +78,7 @@ fn told_exhausted(e: &SubscriptionEvent) -> bool {
 /// routes are untouched (no own route is a safety route); once the pool
 /// heals the send is delivered.
 #[tokio::test(flavor = "current_thread", start_paused = true)]
-async fn sends_ride_tested_pool_routes_at_the_default_hop_count() {
+async fn sends_ride_tested_pool_routes_at_the_safety_hop_count() {
     let (sim, nodes) = friends(131).await;
     let bo = key(&nodes[1]);
     for i in 0..4 {
@@ -190,4 +190,39 @@ async fn a_probe_storm_rotates_nothing() {
     assert_eq!(paused(&nodes[0]), None);
     assert_eq!(nodes[0].routes.own_id(RouteClass::General), general);
     assert_eq!(sim.route_blobs(0).len(), drawn, "no route drawn");
+}
+
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn selected_route_released_before_use() {
+    let (sim, nodes) = friends(134).await;
+    let ada = key(&nodes[0]);
+    let bo = key(&nodes[1]);
+    let routes = sim.route_blobs(0);
+    sim.fault(Fault::PoolRouteEvicted {
+        node: 0,
+        attempts: 1,
+    });
+    let body = "during local route selection";
+    send(&nodes[0], &bo, body).await;
+    assert!(eventually(&sim, LIMIT, || delivered(&nodes[0], &bo, body)).await);
+    let history: Vec<rekindle_types::dto::dm::DmMessage> = serde_json::from_value(
+        nodes[1]
+            .ok(rekindle_ipc::protocol::IpcRequest::DmHistory {
+                peer_key: ada,
+                limit: 100,
+                before: None,
+            })
+            .await,
+    )
+    .unwrap();
+    assert_eq!(history.iter().filter(|m| m.body == body).count(), 1);
+    assert_eq!(
+        sim.trace()
+            .of(0)
+            .filter(|e| *e == "local pool route evicted at 4 hops")
+            .count(),
+        1
+    );
+    assert_eq!(sim.route_blobs(0), routes);
+    assert!(paused(&nodes[0]).is_none());
 }

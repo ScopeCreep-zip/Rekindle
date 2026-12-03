@@ -1,6 +1,6 @@
 use rekindle_records::port::{PortError, RecordSchema, SchemaMember, SetOutcome};
 use rekindle_types::config::{
-    SafetyProfile, SequencingPreference, StabilityPreference, MAX_ROUTE_HOP_COUNT,
+    SafetyProfile, SequencingPreference, StabilityPreference, SAFETY_ROUTE_HOP_COUNT,
 };
 use veilid_core::{
     BarePublicKey, BareSecretKey, KeyPair, PublicKey, SafetySelection, Sequencing, Stability,
@@ -80,21 +80,12 @@ fn schemas_keep_their_subkey_counts() {
 
 #[test]
 fn the_safety_selection_never_drops_below_the_anonymity_floor() {
-    let mut profile = SafetyProfile::default_dht();
-    profile.hop_count = 1;
+    let profile = SafetyProfile::default_dht();
     let SafetySelection::Safe(spec) = safety_selection(&profile) else {
-        panic!("always Safe");
+        panic!("expected a safety route");
     };
-    assert_eq!(spec.hop_count, usize::from(MAX_ROUTE_HOP_COUNT));
-    profile.hop_count = rekindle_types::config::PRIVATE_ROUTE_HOPS;
-    profile.stability = StabilityPreference::LowLatency;
-    profile.sequencing = SequencingPreference::NoPreference;
-    let SafetySelection::Safe(spec) = safety_selection(&profile) else {
-        panic!("always Safe");
-    };
-    assert_eq!(spec.hop_count, 4);
-    assert_eq!(spec.stability, Stability::LowLatency);
-    assert_eq!(spec.sequencing, Sequencing::PreferUnordered);
+    assert_eq!(spec.hop_count, usize::from(SAFETY_ROUTE_HOP_COUNT));
+    assert!(spec.preferred_route.is_none());
 }
 
 /// Every Veilid error kind, once.

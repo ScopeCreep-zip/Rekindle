@@ -120,9 +120,7 @@ async fn a_suspect_rounds_probe_never_holds_the_hint_back() {
     use rekindle_netsim::latency::DEADLINE;
     use rekindle_route::liveness::ACK_TIMEOUT_PROVEN;
     use rekindle_transport::broadcast::deadline::app_call_deadline;
-    use rekindle_types::config::{
-        SafetyProfile, SequencingPreference, StabilityPreference, ANONYMITY_HOP_FLOOR,
-    };
+    use rekindle_types::config::{SafetyProfile, SequencingPreference, StabilityPreference};
 
     let (sim, mut nodes) = start(2, 79).await;
     for (node, name) in nodes.iter_mut().zip(["Ida", "Jon"]) {
@@ -159,11 +157,7 @@ async fn a_suspect_rounds_probe_never_holds_the_hint_back() {
 
     // The round's re-read (one profile subkey read, bounded by the fanout
     // deadline at worst), then the hint: well inside the probe's deadline.
-    let probe = app_call_deadline(&SafetyProfile {
-        hop_count: ANONYMITY_HOP_FLOOR,
-        stability: StabilityPreference::default(),
-        sequencing: SequencingPreference::default(),
-    });
+    let probe = app_call_deadline();
     let bound = GET.max + MESSAGE.max * 2;
     assert!(bound * 4 < probe, "a held hint would show");
     assert!(GET.max < DEADLINE.min);

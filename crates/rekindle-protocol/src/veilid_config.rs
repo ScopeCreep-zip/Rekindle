@@ -68,9 +68,7 @@ pub fn build_veilid_config(
     // `network_manager/network/native/mod.rs:1367-1370`).
     vc.network.upnp = opts.upnp;
 
-    // Veilid 0.5.8's default cap is four. At a default depth of two it
-    // maintains two- and four-hop cells. Rekindle selects the latter.
-    vc.network.rpc.default_route_hop_count = rekindle_types::config::VEILID_POOL_DEFAULT_HOPS;
+    vc.network.rpc.default_route_hop_count = rekindle_types::config::SAFETY_ROUTE_HOP_COUNT;
 
     // Global DHT concurrency ceiling (0.5.4+). Upstream default is 16;
     // the per-subsystem semaphores stay as fairness limits beneath it.

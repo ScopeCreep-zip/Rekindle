@@ -201,6 +201,8 @@ pub enum Fault {
     /// Evict the next `attempts` local pool routes selected for app sends
     /// or calls. The eviction happens before the payload is dispatched.
     PoolRouteEvicted { node: usize, attempts: u32 },
+    /// Peer-info change clears the published bit on each allocated route.
+    PeerInfoChanged { node: usize },
     /// The node's automatic pool routes stop carrying traffic end to end
     /// (or carry it again), while its own allocated routes (General, Media,
     /// `Sending`) are unaffected: the live case of the 2026-11-19 Linux
@@ -497,6 +499,12 @@ impl Netsim {
             }
             Fault::RouteLinkFailure { node } => {
                 self.net.inner.lock().faults.link_failure.insert(node);
+            }
+            Fault::PeerInfoChanged { node } => {
+                let mut inner = self.net.inner.lock();
+                for route in inner.routes.values_mut().filter(|route| route.node == node) {
+                    route.published = false;
+                }
             }
             Fault::PoolRouteEvicted { node, attempts } => {
                 let mut inner = self.net.inner.lock();

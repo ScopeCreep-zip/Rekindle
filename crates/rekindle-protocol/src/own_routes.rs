@@ -25,14 +25,13 @@
 use async_trait::async_trait;
 use rekindle_records::port::RouteClass;
 use rekindle_route::own_routes::{AllocError, RouteAllocator};
-use rekindle_types::config::PRIVATE_ROUTE_HOPS;
+use rekindle_types::config::RECEIVE_ROUTE_HOP_COUNT;
 
 /// Keep app-owned receive routes outside the automatic pool's depths.
 /// General and relay offers use Veilid's default ordering and stability.
-#[must_use]
 pub fn private_route_spec(class: RouteClass) -> veilid_core::PrivateSpec {
     let mut spec = veilid_core::PrivateSpec {
-        hop_count: usize::from(PRIVATE_ROUTE_HOPS),
+        hop_count: usize::from(RECEIVE_ROUTE_HOP_COUNT),
         ..Default::default()
     };
     if class == RouteClass::Media {
@@ -75,7 +74,7 @@ impl RouteAllocator for VeilidRouteAllocator {
         self.api
             .config()
             .ok()
-            .map(|_| usize::from(PRIVATE_ROUTE_HOPS))
+            .map(|_| usize::from(RECEIVE_ROUTE_HOP_COUNT))
     }
 
     fn release(&self, id: &Self::Id) {
