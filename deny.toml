@@ -64,6 +64,11 @@ ignore = [
     # crates align on Veilid's own versions (ed25519-dalek 3.0.0 / x25519-dalek 3.0.0 / curve25519-dalek
     # from Veilid's lock) and Veilid's pin moves to a patched curve25519-dalek: plan items.
     { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek AVX-512 backend only: 5.0.0 (Veilid's locked version, kept as Veilid ships it) needs the avx512 cfg or target features, 4.1.3 needs nightly runtime selection; we build on stable 1.92 with neither (review by 2027-02-20)" },
+    # pin-project-lite 0.2.17: yanked, no advisory. 0.2.19 (2026-12-02) made its macro reject four
+    # kinds of invalid pin_project! input and every release to 0.2.18 was yanked; valid input expands
+    # identically. No Rekindle crate uses pin_project!; async-lock rwlock/raw.rs, the one dependency
+    # using project_replace with PinnedDrop, puts them on separate types.
+    { crate = "pin-project-lite@0.2.17", reason = "Veilid's locked version (veilid-core 0.5.8 and fork e1158844 pin 0.2.17; kept as Veilid ships it). Yanked 2026-12-02 with every release to 0.2.18 when 0.2.19's macro began rejecting invalid pin_project! input; no advisory; valid input expands identically. No Rekindle crate uses pin_project!, and the one dependency using project_replace with PinnedDrop (async-lock rwlock/raw.rs) puts them on separate types. Review by 2027-03-01" },
     # quick-xml 0.28.2 (Linux only, via wayland-scanner 0.30.1 <- wayland-client 0.30.2 <-
     # gdkwayland 0.18.2 <- rekindle-desktop, the window shape's safe announce_csd, SK0 S3/S5).
     # Advisories: O(N^2) duplicate-attribute check and unbounded NsReader namespace
