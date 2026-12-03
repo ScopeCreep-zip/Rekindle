@@ -62,7 +62,9 @@ pub const APP_CONTROLS: [AppControl; 4] = [
     // G07: a pending group's Send and Call are refused with the Host's words.
     AppControl {
         key: "groupSend",
-        outcome: ActionOutcome::Sends { event: "GroupDmSend" },
+        outcome: ActionOutcome::Sends {
+            event: "GroupDmSend",
+        },
         refused_when: "the group is a pending invite",
     },
     AppControl {

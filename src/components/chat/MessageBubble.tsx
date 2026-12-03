@@ -10,10 +10,12 @@ import { formatTimestamp } from "../../utils/formatting";
 import { messageAnnouncement } from "../../utils/message_announcement";
 import type { GlyphName } from "../common/glyph_art";
 import SkinGlyph from "../common/SkinGlyph";
+import { callHandler, RowMenu } from "../menu/RowMenu";
 import AttachmentDisplay from "./AttachmentDisplay";
 import EmojiPicker from "./EmojiPicker";
 import ExpiryIndicator from "./ExpiryIndicator";
 import MessageRichBody from "./MessageRichBody";
+import { messageMenu } from "./message_menu";
 import PollCard from "./PollCard";
 import ReactionBar from "./ReactionBar";
 import ThreadStarter from "./ThreadStarter";
@@ -162,10 +164,16 @@ const MessageBubble: Component<MessageBubbleProps> = (props) => {
     messageAnnouncement(props.message, props.senderName, removedByName);
 
   return (
-    <article
-      class={`chat-message message-enter ${props.selectable ? "chat-message-selectable" : ""} ${props.selected ? "chat-message-selected" : ""}`}
-      data-message-id={props.message.serverMessageId ?? undefined}
-      aria-label={ariaAnnouncement()}
+    <RowMenu
+      as="article"
+      attrs={{
+        class: `chat-message message-enter ${props.selectable ? "chat-message-selectable" : ""} ${props.selected ? "chat-message-selected" : ""}`,
+        "data-message-id": props.message.serverMessageId ?? undefined,
+        "aria-label": ariaAnnouncement(),
+      }}
+      nodes={messageMenu(props)}
+      run={callHandler}
+      label="Message"
     >
       <Show when={props.selectable}>
         {/* The whole bubble is the checkbox's label: a click anywhere on it selects. */}
@@ -530,7 +538,7 @@ const MessageBubble: Component<MessageBubbleProps> = (props) => {
         myPseudonymKey={props.myPseudonymKey ?? null}
         onToggle={handleReactionToggle}
       />
-    </article>
+    </RowMenu>
   );
 };
 

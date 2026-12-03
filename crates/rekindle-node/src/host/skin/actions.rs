@@ -401,23 +401,19 @@ pub(crate) fn map(
         // Deleting a room is leaving it (SK2-G §6); a picture or video's
         // delete is the media library's (E7.2 G14).
         // A download's delete forgets the transfer (its file kept); with
-        // nothing selected the Host says what to select, except in the
-        // pictures and videos views, whose library is E7.2 G14.
-        A::DeleteSelected => match (&rooms.selected, transfer, search) {
+        // neither a room nor a download selected it is the pictures and
+        // videos library's delete (E7.2 G14), answered with its words.
+        A::DeleteSelected => match (&rooms.selected, transfer) {
             (Some(Room::Joined(group_id)), ..) => Ok(Request(Box::new(IpcRequest::GroupDm(
                 GroupDmRequest::Leave {
                     group_id: group_id.clone(),
                 },
             )))),
-            (_, Some((attachment_id, _)), _) => transfer_request(TransferRequest::Remove {
+            (_, Some((attachment_id, _))) => transfer_request(TransferRequest::Remove {
                 attachment_id: attachment_id.clone(),
                 delete_file: false,
             }),
-            (_, None, None) => Ok(gap(action)),
-            (_, None, Some(_)) => Err(IpcResponse::error(
-                409,
-                "Select a room or a download first.",
-            )),
+            (_, None) => Ok(gap(action)),
         },
         A::JoinFriend => join_friend(&selected()?, reads.friend_game.as_ref()),
         A::AddServer => add_server(server),

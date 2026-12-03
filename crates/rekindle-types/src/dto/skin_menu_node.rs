@@ -20,7 +20,11 @@ use super::skin_action::{Capability, SkinAction};
 /// Host resolves on that same selection). Bound live by [`bind`] from the
 /// item's [`TargetKind`] and [`MenuLive::target`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", rename_all_fields = "camelCase", tag = "kind")]
+#[serde(
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    tag = "kind"
+)]
 pub enum MenuTarget {
     /// The window itself (its frame, its session).
     Window,
@@ -174,9 +178,9 @@ impl MenuNode {
     #[must_use]
     pub fn id(&self) -> &str {
         match self {
-            Self::Action { base, .. } | Self::Checkbox { base, .. } | Self::Submenu { base, .. } => {
-                &base.id
-            }
+            Self::Action { base, .. }
+            | Self::Checkbox { base, .. }
+            | Self::Submenu { base, .. } => &base.id,
             Self::RadioGroup { id, .. } | Self::Separator { id } => id,
         }
     }

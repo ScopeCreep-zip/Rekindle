@@ -236,12 +236,15 @@ fn actions(add: &mut impl FnMut(&str, Value)) {
             run: SkinAction::SetState(NodeState::Disabled),
         }),
     );
-    add("skin.menuRegistry", super::to(MenuRegistry::for_window(
+    add(
+        "skin.menuRegistry",
+        super::to(MenuRegistry::for_window(
             rekindle_types::dto::skin_layout::SkinWindow::Chat,
             "Pack",
             None,
             &rekindle_types::dto::skin_action::ShellOwns::default(),
-        )));
+        )),
+    );
     shell(add);
     inset_samples(add);
     content_samples(add);

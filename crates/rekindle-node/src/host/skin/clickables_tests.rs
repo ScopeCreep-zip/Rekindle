@@ -27,7 +27,7 @@ use super::rooms::{Room, Rooms};
 /// overlay (E7.2 G15–G18).
 fn planned_gap(action: &A) -> Option<&'static str> {
     match action {
-        A::OpenSelected | A::UploadSelected => Some("E7.2 G14"),
+        A::OpenSelected | A::UploadSelected | A::DeleteSelected => Some("E7.2 G14"),
         A::ShowWindow
         | A::HideWindow
         | A::DialogOk
@@ -170,7 +170,10 @@ fn problems(pack: &str, shell: &SkinShell) -> Vec<String> {
     if let Some(reflow) = &shell.reflow {
         for placed in &reflow.nodes {
             if !ids.contains(placed.id.as_str()) {
-                out.push(format!("{pack} {:?}: reflow places unknown {}", shell.window, placed.id));
+                out.push(format!(
+                    "{pack} {:?}: reflow places unknown {}",
+                    shell.window, placed.id
+                ));
             }
         }
     }
@@ -191,11 +194,17 @@ fn problems(pack: &str, shell: &SkinShell) -> Vec<String> {
         let at = format!(
             "{pack} {:?}{} {}",
             shell.window,
-            shell.popup.as_ref().map_or(String::new(), |p| format!(" popup {}", p.name)),
+            shell
+                .popup
+                .as_ref()
+                .map_or(String::new(), |p| format!(" popup {}", p.name)),
             node.id
         );
         match actions.as_slice() {
-            [] => out.push(format!("{at}: clickable ({:?}) but runs nothing", node.role)),
+            [] => out.push(format!(
+                "{at}: clickable ({:?}) but runs nothing",
+                node.role
+            )),
             [action] => {
                 for &group in groups {
                     if let Err(e) = resolves(action, shell, group) {
@@ -219,7 +228,12 @@ fn every_clickable_node_of_every_built_in_resolves() {
             all.extend(problems(pack.id, shell));
         }
     }
-    assert!(all.is_empty(), "{} dead or ambiguous clicks:\n{}", all.len(), all.join("\n"));
+    assert!(
+        all.is_empty(),
+        "{} dead or ambiguous clicks:\n{}",
+        all.len(),
+        all.join("\n")
+    );
 }
 
 /// The real-press check's chat titles (Alloy's and Simple X's Actions and
@@ -231,7 +245,11 @@ fn every_chat_menu_title_opens_a_chat_scope_menu() {
     for pack in &rekindle_skin::builtin::PACKS {
         let address = blake3::hash(pack.bytes).to_hex();
         let served = rekindle_skin::serve::stylesheet(pack.bytes, address.as_str()).unwrap();
-        for shell in served.shells.iter().filter(|s| s.window != SkinWindow::Main) {
+        for shell in served
+            .shells
+            .iter()
+            .filter(|s| s.window != SkinWindow::Main)
+        {
             let mut nodes = Vec::new();
             all_nodes(&shell.root, &mut nodes);
             for node in nodes.iter().filter(|n| n.role == NodeRole::MenuTitle) {

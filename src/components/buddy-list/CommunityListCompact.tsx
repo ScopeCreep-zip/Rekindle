@@ -1,10 +1,13 @@
 import { type Component, createEffect, createMemo, createSignal, For, Show } from "solid-js";
+import { handleLeaveCommunity } from "../../actions/community/lifecycle";
 import { sendSkinSelection } from "../../actions/skin.actions";
 import { commands } from "../../ipc/commands";
+import type { MenuNode } from "../../ipc/commands/dto_skin_menu";
 import { buddyListUI } from "../../stores/buddylist-ui.store";
 import type { Community } from "../../stores/community.store";
 import { communityState } from "../../stores/community.store";
 import ScrollArea from "../common/ScrollArea";
+import { callHandler, type Handler, RowMenu } from "../menu/RowMenu";
 
 function communityUnreads(community: Community): number {
   let total = 0;
@@ -45,6 +48,30 @@ const CommunityListCompact: Component = () => {
     );
   });
 
+  /** A community row's menu (plan item 14 (c)): open its window, or leave
+   *  it (the Host reviews the leave). */
+  function communityMenu(community: Community): MenuNode<Handler>[] {
+    const target = { kind: "community" as const, id: community.id };
+    return [
+      {
+        kind: "action",
+        id: "community.open",
+        label: "Open Community",
+        target,
+        run: () => handleDoubleClick(community),
+      },
+      { kind: "separator", id: "community.sep.leave" },
+      {
+        kind: "action",
+        id: "community.leave",
+        label: "Leave Community",
+        danger: true,
+        target,
+        run: () => void handleLeaveCommunity(community.id),
+      },
+    ];
+  }
+
   return (
     <ScrollArea class="buddy-list">
       <Show
@@ -70,42 +97,48 @@ const CommunityListCompact: Component = () => {
               {(community) => {
                 const unreads = () => communityUnreads(community);
                 return (
-                  <div
-                    class={`community-item${selected() === community.id ? " community-item-selected" : ""}`}
-                    role="option"
-                    tabIndex={0}
-                    aria-selected={selected() === community.id}
-                    onClick={() => setSelected(community.id)}
-                    onDblClick={() => handleDoubleClick(community)}
-                    onKeyDown={(e) => {
-                      // Enter opens, Space selects, as a double-click and a click do.
-                      if (e.key === "Enter") handleDoubleClick(community);
-                      else if (e.key === " ") {
-                        e.preventDefault();
-                        setSelected(community.id);
-                      }
-                    }}
-                    title={`Double-click to open ${community.name}`}
+                  <RowMenu
+                    nodes={communityMenu(community)}
+                    run={callHandler}
+                    label={community.name}
                   >
-                    <Show
-                      when={community.iconDataUrl}
-                      fallback={
-                        <div class="community-icon">{community.name.charAt(0).toUpperCase()}</div>
-                      }
+                    <div
+                      class={`community-item${selected() === community.id ? " community-item-selected" : ""}`}
+                      role="option"
+                      tabIndex={0}
+                      aria-selected={selected() === community.id}
+                      onClick={() => setSelected(community.id)}
+                      onDblClick={() => handleDoubleClick(community)}
+                      onKeyDown={(e) => {
+                        // Enter opens, Space selects, as a double-click and a click do.
+                        if (e.key === "Enter") handleDoubleClick(community);
+                        else if (e.key === " ") {
+                          e.preventDefault();
+                          setSelected(community.id);
+                        }
+                      }}
+                      title={`Double-click to open ${community.name}`}
                     >
-                      {(url) => (
-                        <img
-                          class="community-icon community-icon-image"
-                          src={url()}
-                          alt={community.name}
-                        />
-                      )}
-                    </Show>
-                    <span class="community-name">{community.name}</span>
-                    <Show when={unreads() > 0}>
-                      <span class="buddy-unread-badge">{unreads()}</span>
-                    </Show>
-                  </div>
+                      <Show
+                        when={community.iconDataUrl}
+                        fallback={
+                          <div class="community-icon">{community.name.charAt(0).toUpperCase()}</div>
+                        }
+                      >
+                        {(url) => (
+                          <img
+                            class="community-icon community-icon-image"
+                            src={url()}
+                            alt={community.name}
+                          />
+                        )}
+                      </Show>
+                      <span class="community-name">{community.name}</span>
+                      <Show when={unreads() > 0}>
+                        <span class="buddy-unread-badge">{unreads()}</span>
+                      </Show>
+                    </div>
+                  </RowMenu>
                 );
               }}
             </For>

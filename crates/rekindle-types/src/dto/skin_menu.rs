@@ -250,7 +250,10 @@ fn take(nodes: Vec<MenuNode>, taken: &mut Vec<SkinAction>) -> Vec<MenuNode> {
             }
             MenuNode::Submenu { base, items } => {
                 let items = take(items, taken);
-                if items.iter().all(|n| matches!(n, MenuNode::Separator { .. })) {
+                if items
+                    .iter()
+                    .all(|n| matches!(n, MenuNode::Separator { .. }))
+                {
                     continue;
                 }
                 MenuNode::Submenu { base, items }
@@ -266,12 +269,19 @@ fn trim_separators(nodes: Vec<MenuNode>) -> Vec<MenuNode> {
     let mut out: Vec<MenuNode> = Vec::new();
     for node in nodes {
         let sep = matches!(node, MenuNode::Separator { .. });
-        if sep && out.last().is_none_or(|n| matches!(n, MenuNode::Separator { .. })) {
+        if sep
+            && out
+                .last()
+                .is_none_or(|n| matches!(n, MenuNode::Separator { .. }))
+        {
             continue;
         }
         out.push(node);
     }
-    if out.last().is_some_and(|n| matches!(n, MenuNode::Separator { .. })) {
+    if out
+        .last()
+        .is_some_and(|n| matches!(n, MenuNode::Separator { .. }))
+    {
         out.pop();
     }
     out

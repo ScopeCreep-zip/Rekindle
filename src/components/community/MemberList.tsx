@@ -274,6 +274,26 @@ const MemberList: Component<MemberListProps> = (props) => {
     ];
   }
 
+  /** Our own row's menu: our community profile, then the roles we may
+   *  assign ourselves (the Host's verdict, as for any member). */
+  function selfMenu(member: Member): MenuNode<Handler>[] {
+    const [roles] = memberMenu(member);
+    return [
+      {
+        kind: "action",
+        id: "member.editProfile",
+        label: "Edit Community Profile…",
+        target: {
+          kind: "member",
+          communityId: props.communityId,
+          pseudonymKey: member.pseudonymKey,
+        },
+        run: () => editOwnProfile(member.pseudonymKey),
+      },
+      ...(roles ? [{ kind: "separator" as const, id: "member.sep.roles" }, roles] : []),
+    ];
+  }
+
   function renderMember(member: Member): JSX.Element {
     const isSelf = () => member.pseudonymKey === props.myPseudonymKey;
     const roles = () => memberRoles(member);
@@ -340,12 +360,16 @@ const MemberList: Component<MemberListProps> = (props) => {
       </Popover>
     );
 
+    // Our own row's menu edits our profile and roles; another member's
+    // carries the moderation items (plan item 14 (c)).
     return (
-      <Show when={!isSelf()} fallback={popover()}>
-        <RowMenu nodes={memberMenu(member)} run={callHandler}>
-          {popover()}
-        </RowMenu>
-      </Show>
+      <RowMenu
+        nodes={isSelf() ? selfMenu(member) : memberMenu(member)}
+        run={callHandler}
+        label={member.displayName}
+      >
+        {popover()}
+      </RowMenu>
     );
   }
 

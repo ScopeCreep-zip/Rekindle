@@ -101,7 +101,10 @@ fn every_rows_outcome_is_what_the_action_table_answers() {
         let declared = outcome(&action);
         match map(&action, selected, &reads) {
             Ok(Mapped::Run(SkinRun::Shell(op))) => {
-                assert!(shell_agrees(&op, declared), "{action:?}: {op:?} vs {declared:?}");
+                assert!(
+                    shell_agrees(&op, declared),
+                    "{action:?}: {op:?} vs {declared:?}"
+                );
             }
             Ok(Mapped::Run(SkinRun::NotBuiltYet { message, .. })) => {
                 assert_eq!(declared, O::ShowsRefusal, "{action:?}");
@@ -111,7 +114,10 @@ fn every_rows_outcome_is_what_the_action_table_answers() {
             Ok(Mapped::Request(_)) => assert!(
                 matches!(
                     declared,
-                    O::Sends { .. } | O::ShowsReview { .. } | O::Toggles { .. } | O::OpensWindow { .. }
+                    O::Sends { .. }
+                        | O::ShowsReview { .. }
+                        | O::Toggles { .. }
+                        | O::OpensWindow { .. }
                 ),
                 "{action:?}: a request, declared {declared:?}"
             ),
@@ -168,6 +174,8 @@ fn voice_answers_a_ringing_call_and_refuses_with_words_otherwise() {
     assert_eq!(words(&refused), Some("No call from them is ringing."));
     assert!(matches!(
         map(&A::VoiceChat, friend, &rich_reads()),
-        Ok(Mapped::Run(SkinRun::Shell(ShellOp::Call(CallOp::Answer { .. }))))
+        Ok(Mapped::Run(SkinRun::Shell(ShellOp::Call(
+            CallOp::Answer { .. }
+        ))))
     ));
 }

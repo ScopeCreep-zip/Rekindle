@@ -157,6 +157,20 @@ const ChannelList: Component<ChannelListProps> = (props) => {
     ];
   }
 
+  /** The uncategorized header's menu: a new category, refused with the
+   *  Host's reason when we may not manage channels. */
+  function uncategorizedMenu(): MenuNode<Handler>[] {
+    return [
+      {
+        kind: "action",
+        id: "category.create",
+        label: "Create Category…",
+        refusal: props.onCreateCategory ? props.manageDenied : "Categories can't be made here.",
+        run: () => props.onCreateCategory?.(),
+      },
+    ];
+  }
+
   function categoryMenu(cat: Category): MenuNode<Handler>[] {
     const manage = { refusal: props.manageDenied };
     return [
@@ -252,7 +266,11 @@ const ChannelList: Component<ChannelListProps> = (props) => {
             <>
               <Show
                 when={group.category}
-                fallback={<div class="channel-section-header">Channels</div>}
+                fallback={
+                  <RowMenu nodes={uncategorizedMenu()} run={callHandler} label="Channels">
+                    <div class="channel-section-header">Channels</div>
+                  </RowMenu>
+                }
               >
                 {(cat) => (
                   // Never-hide: the category's menu is always there; its items are

@@ -22,7 +22,7 @@ import type { SessionStatus } from "./types";
 
 /** What an item acts on, as the Host resolved it: the outcome oracle and the
  *  logs name it; selecting the item runs `run`, which already carries it. */
-export type MenuTarget =
+type MenuTarget =
   | { kind: "window" }
   | { kind: "friend"; key: string }
   | { kind: "group"; id: string }
@@ -51,7 +51,7 @@ interface NodeBase {
 }
 
 /** `TargetKind`: the shape's half of a `MenuTarget`. */
-export type TargetKind = "window" | "friend" | "group" | "community" | "server";
+type TargetKind = "window" | "friend" | "group" | "community" | "server";
 
 /** `MenuLive`: a window's menu live values, carried on its signals. */
 export interface MenuLive {
@@ -79,7 +79,7 @@ export interface MenuCheckboxNode<Run> extends NodeBase {
 }
 
 /** One choice of a radio group. */
-export interface MenuRadioOption<Run> extends NodeBase {
+interface MenuRadioOption<Run> extends NodeBase {
   value: string;
   run: Run;
 }
@@ -202,7 +202,7 @@ export function bindMenu(
         };
       case "submenu":
         return { ...base(n), items: bindMenu(n.items, live, refusal) };
-      case "separator":
+      default:
         return n;
     }
   });

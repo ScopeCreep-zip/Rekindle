@@ -270,10 +270,14 @@ fn a_served_shell_carries_its_windows_menus() {
                     shell.window
                 );
             }
-            let site = shell.menus.items(EngineMenu::Help).iter().find_map(|i| match &i.run {
-                SkinAction::LaunchUrl(u) => Some(u.url.clone()),
-                _ => None,
-            });
+            let site = shell
+                .menus
+                .items(EngineMenu::Help)
+                .iter()
+                .find_map(|i| match &i.run {
+                    SkinAction::LaunchUrl(u) => Some(u.url.clone()),
+                    _ => None,
+                });
             if let Some(url) = site {
                 assert!(!crate::skin_tree::brand::is_xfire_url(&url), "{}", pack.id);
                 assert!(

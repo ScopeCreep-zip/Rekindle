@@ -18,9 +18,9 @@ mod actions_tests;
 mod call_fixtures;
 pub(crate) mod capability;
 #[cfg(test)]
-mod clickables_tests;
-#[cfg(test)]
 mod capability_tests;
+#[cfg(test)]
+mod clickables_tests;
 pub(crate) mod community;
 #[cfg(test)]
 mod community_row_tests;
@@ -33,16 +33,16 @@ mod launchers;
 #[cfg(test)]
 mod leave_tests;
 pub(crate) mod login;
-#[cfg(test)]
-mod popup_selection_tests;
-pub(crate) mod press_trace;
-pub(crate) mod reads;
 mod menu_live;
 #[cfg(any(test, all(feature = "webdriver-test", debug_assertions)))]
 pub(crate) mod outcome_table;
 pub(crate) mod outcomes;
 #[cfg(test)]
 mod outcomes_tests;
+#[cfg(test)]
+mod popup_selection_tests;
+pub(crate) mod press_trace;
+pub(crate) mod reads;
 pub(crate) mod rooms;
 pub(crate) mod serve;
 mod shown;

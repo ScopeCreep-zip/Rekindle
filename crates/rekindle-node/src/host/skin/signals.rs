@@ -463,7 +463,8 @@ pub(crate) fn changed(ctx: &DaemonContext, world: &SkinWorld) -> Vec<(String, Sk
                 .skin
                 .selection
                 .get(&ctx.skin.launchers.selection_window(&window));
-            set.menu = super::menu_live::of(world, selection.as_ref(), ctx.skin.on_top.get(&window));
+            set.menu =
+                super::menu_live::of(world, selection.as_ref(), ctx.skin.on_top.get(&window));
             (window, set)
         })
         .collect();

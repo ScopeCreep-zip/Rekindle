@@ -89,7 +89,10 @@ fn window(prefix: &str) -> Vec<MenuNode> {
         MenuNode::Checkbox {
             base: MenuNodeBase {
                 acts_on: Some(TargetKind::Window),
-                ..base(&format!("{prefix}.{}", live::ALWAYS_ON_TOP), "Always on Top")
+                ..base(
+                    &format!("{prefix}.{}", live::ALWAYS_ON_TOP),
+                    "Always on Top",
+                )
             },
             checked: false,
             run: A::AlwaysOnTop,
@@ -131,7 +134,11 @@ fn help(prefix: &str, pack: &str, site: Option<&PackUrl>) -> Vec<MenuNode> {
             "Contents…",
             A::ShowView(EngineView::Help),
         ),
-        act(&format!("{prefix}.reportBug"), "Report a Bug…", A::ReportBug),
+        act(
+            &format!("{prefix}.reportBug"),
+            "Report a Bug…",
+            A::ReportBug,
+        ),
     ];
     if let Some(site) = site {
         nodes.push(sep(&format!("{prefix}.sep.site")));
@@ -239,11 +246,7 @@ fn main_tools() -> Vec<MenuNode> {
             "Start Group Call…",
             A::HostGroupVoiceChat,
         ),
-        act(
-            "tools.shortcuts",
-            "Keyboard Shortcuts",
-            A::ShowShortcuts,
-        ),
+        act("tools.shortcuts", "Keyboard Shortcuts", A::ShowShortcuts),
     ]
 }
 
@@ -338,7 +341,12 @@ fn chat_actions(prefix: &str) -> Vec<MenuNode> {
             ],
         ),
         sep(&format!("{prefix}.sep.game")),
-        peer("joinGame", "Join Game", A::JoinFriend, Some(Capability::Join)),
+        peer(
+            "joinGame",
+            "Join Game",
+            A::JoinFriend,
+            Some(Capability::Join),
+        ),
         peer("gameInvite", "Invite to Game…", A::ShowGameInvite, None),
         peer(
             "invite",

@@ -101,10 +101,7 @@ fn a_window_lists_each_action_once_and_never_a_pack_controls() {
                     reg.nodes(menu)
                 };
                 for run in runs(nodes) {
-                    assert!(
-                        !owned.contains(&run),
-                        "{window:?} {menu:?} repeats {run:?}"
-                    );
+                    assert!(!owned.contains(&run), "{window:?} {menu:?} repeats {run:?}");
                     assert!(!seen.contains(&run), "{window:?} {menu:?}: {run:?} twice");
                     seen.push(run);
                 }

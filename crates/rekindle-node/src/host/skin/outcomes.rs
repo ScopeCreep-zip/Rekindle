@@ -14,7 +14,11 @@ use serde::Serialize;
 
 /// What pressing a control does, as the window shows it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase", rename_all_fields = "camelCase", tag = "kind")]
+#[serde(
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    tag = "kind"
+)]
 pub enum ActionOutcome {
     /// Opens window `window`.
     OpensWindow { window: &'static str },
@@ -85,9 +89,7 @@ pub fn outcome(action: &A) -> ActionOutcome {
         A::Close => toggles("windowShown", "window closes or hides to the tray"),
         A::AlwaysOnTop => toggles("alwaysOnTop", "the menu's Always on Top check"),
         A::Menu(_) | A::ContextMenu(_) => OpensMenu,
-        A::ShowView(EngineView::Notifications) | A::OpenNotifications => {
-            dialog("notifications")
-        }
+        A::ShowView(EngineView::Notifications) | A::OpenNotifications => dialog("notifications"),
         A::ShowView(_) => toggles("view", "the view and its tab's selected art"),
         A::GroupPage { .. } => toggles("controlGroupPage", "the group's shown page"),
         A::ShowTile(_) | A::HideTile(_) => toggles("tileShown", "the tile shows or hides"),
@@ -105,10 +107,7 @@ pub fn outcome(action: &A) -> ActionOutcome {
         A::ShowSafetyNumber => window("safetyNumber"),
         A::ShowGameInvite => dialog("gameInvite"),
         A::JoinFriend | A::JoinGameLobby | A::LaunchGameLobby => review("gameLaunch"),
-        A::VoiceChat
-        | A::HostVoiceChat
-        | A::VideoChat
-        | A::GroupVoiceChat => window("call"),
+        A::VoiceChat | A::HostVoiceChat | A::VideoChat | A::GroupVoiceChat => window("call"),
         A::HostGroupVoiceChat => dialog("startGroupCall"),
         A::LeaveVoiceChat | A::LeaveGroupVoiceChat | A::CancelVoiceChat | A::EndVoiceChat => {
             toggles("inCall", "the call ends and its controls return to Call")
