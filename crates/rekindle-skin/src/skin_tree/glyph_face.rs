@@ -455,3 +455,11 @@ pub(super) fn faces(
 #[cfg(test)]
 #[path = "glyph_face_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "glyph_distinct_tests.rs"]
+mod distinct_tests;
+
+#[cfg(test)]
+#[path = "glyph_motif_tests.rs"]
+mod motif_tests;

@@ -180,18 +180,16 @@ const WindowGlyph: Component<{ d: string }> = (props) => (
 const points = (poly: number[][]): string => poly.map((p) => p.join(",")).join(" ");
 
 /**
- * The community mark (item 12c): a clan banner on its pole, a symbol no built-in strip
- * draws (`glyph_face_tests.rs` holds its silhouette apart from every strip icon), drawn
- * from `communities-glyph.json`, the polygons the Host's test rasterises. The cloth takes
- * the copied icon's ink, the pole, foot and chevron its shade (`--face-ink`/`--face-shade`,
- * measured per state by the Host).
+ * The community mark (item 12c): a meeting hall, a wide hipped roof on two posts over its
+ * door, a symbol no built-in strip draws and no figure (`glyph_distinct_tests.rs` holds
+ * its silhouette and outline apart from every strip icon, `glyph_motif_tests.rs` keeps
+ * people out of it), drawn from `communities-glyph.json`, the polygons the Host's tests
+ * rasterise. Its view box is the drawing's own wide box, so it fills a wide cover. The
+ * roof takes the copied icon's ink, the posts and door its shade
+ * (`--face-ink`/`--face-shade`, measured per state by the Host).
  */
 const CommunitiesGlyph: Component = () => (
-  <svg
-    class="skin-node-glyph-svg"
-    viewBox={`0 0 ${COMMUNITIES.viewBox} ${COMMUNITIES.viewBox}`}
-    aria-hidden="true"
-  >
+  <svg class="skin-node-glyph-svg" viewBox={COMMUNITIES.viewBox.join(" ")} aria-hidden="true">
     {COMMUNITIES.ink.map((poly) => (
       <polygon class="rk-glyph-ink" points={points(poly)} />
     ))}
@@ -202,7 +200,7 @@ const CommunitiesGlyph: Component = () => (
 );
 
 /**
- * Each built-in glyph's drawing (plan SK3, BR): the community banner in its
+ * Each built-in glyph's drawing (plan SK3, BR): the community hall in its
  * measured faces, the Rekindle marks in theirs, centred in the node's box
  * with their aspect kept. A `Record` over every `NodeGlyph`, so a variant the
  * Host adds without a drawing fails tsc rather than rendering nothing.
