@@ -256,8 +256,39 @@ pub(crate) fn serve(tree: &SkinTree, base: &str, images: &BTreeMap<String, Vec<u
         &mut nodes,
     );
     text_layers(tree, &mut nodes);
-    nodes.sort_by_key(|node| node.section);
+    let roles = roles(&tree.root);
+    nodes.sort_by_key(|node| {
+        (
+            node.section,
+            composer_rank(roles.get(node.id.as_str()).copied()),
+        )
+    });
     SkinReflow { nodes }
+}
+
+/// Every node's role, by id.
+fn roles(nodes: &[SkinNode]) -> BTreeMap<&str, NodeRole> {
+    let mut out = BTreeMap::new();
+    let mut stack: Vec<&SkinNode> = nodes.iter().collect();
+    while let Some(n) = stack.pop() {
+        out.insert(n.id.as_str(), n.role);
+        stack.extend(n.children.iter());
+    }
+    out
+}
+
+/// The composer's order, whatever the pack's tree order: the typing notice,
+/// the message field, the composer's other controls, then Send, so Send
+/// stands beside or after the field, never on a row above it (Classic and
+/// xSLIMFIRE lay `ChatSend` before `ChatEdit`). Other sections keep the
+/// served order (every node ranks the same there).
+fn composer_rank(role: Option<NodeRole>) -> u8 {
+    match role {
+        Some(NodeRole::Slot(SlotKey::TypingNotice)) => 0,
+        Some(NodeRole::Slot(SlotKey::ChatEdit)) => 1,
+        Some(NodeRole::Slot(SlotKey::ChatSend)) => 3,
+        _ => 2,
+    }
 }
 
 /// Whether the node runs an action on a press (the menu title `FileMenu`
@@ -316,3 +347,7 @@ fn text_layers(tree: &SkinTree, nodes: &mut [ReflowNode]) {
 #[cfg(test)]
 #[path = "reflow_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "reflow_order_tests.rs"]
+mod order_tests;
