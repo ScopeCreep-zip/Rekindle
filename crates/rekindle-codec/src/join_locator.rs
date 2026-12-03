@@ -15,8 +15,8 @@ use crate::{
 };
 
 const VERSION: u8 = 1;
-const HEADER_LEN: usize = 1 + hpke::ENC_LEN;
-const MAX_PLAINTEXT: usize = MAX_ENTRY_LEN - HEADER_LEN - hpke::TAG_LEN;
+const LOCATOR_HEADER_LEN: usize = 1 + hpke::ENC_LEN;
+const MAX_PLAINTEXT: usize = MAX_ENTRY_LEN - LOCATOR_HEADER_LEN - hpke::TAG_LEN;
 
 /// The member-record locator is the author record in the op reference.
 /// A reader verifies that the fetched MemberJoined names this same record.
