@@ -199,17 +199,21 @@ async function toggle(owner: string, id: string, why: string): Promise<string | 
 }
 
 /**
- * Close the popup `name` with the displayed launcher in the window `owner`
- * that targets it, as a user does. One no displayed launcher closes is a
- * finding, never closed behind the app's back; `failed` (a check's own
- * failure before the close) is named in that error.
+ * Close the popup `name` (window `handle`) with the displayed launcher in
+ * the window `owner` that targets it, as a user does, and require that
+ * popup's window gone and no other opened (Linux skc40: on Wayland a
+ * Classic popup outlived its close into the next pack's test). One no
+ * displayed launcher closes is a finding, never closed behind the app's
+ * back; `failed` (a check's own failure before the close) is named in that
+ * error.
  */
 async function closeByLauncher(
   owner: string,
-  name: string,
+  popup: { name: string; handle: string },
   why: string,
   failed: unknown
 ): Promise<void> {
+  const { name, handle } = popup;
   await browser.switchToWindow(owner);
   const closer = await browser.execute(
     (target) =>
@@ -222,7 +226,12 @@ async function closeByLauncher(
     const before = failed === undefined ? "" : ` (after: ${String(failed)})`;
     throw new Error(`${why}: no displayed launcher closes the popup ${name}${before}`);
   }
-  await toggle(owner, closer, `${why} closing`);
+  const reopened = await toggle(owner, closer, `${why} closing`);
+  const after = await browser.getWindowHandles();
+  if (reopened !== undefined || after.includes(handle)) {
+    const left = after.filter(isPopup).join(", ");
+    throw new Error(`${why}: pressing ${closer} left the popup ${name} open (popups: ${left})`);
+  }
 }
 
 /**
@@ -310,7 +319,7 @@ export async function popupMarkFindings(
     } catch (e) {
       failed = e;
     }
-    await closeByLauncher(w.handle, name, why, failed);
+    await closeByLauncher(w.handle, { name, handle: popup }, why, failed);
     if (failed !== undefined) throw failed;
   }
   await browser.switchToWindow(w.handle);

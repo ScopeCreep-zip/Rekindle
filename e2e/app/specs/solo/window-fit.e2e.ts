@@ -6,8 +6,12 @@
 // then on the window's actual allocation is the truth: within the pack's
 // served extent the skin lays authored; below its minimum or above its
 // maximum, the same skin reflowed. A native Wayland window cannot be sized
-// by the spec (xdg-shell): there the switches' own sizes are checked, and
-// the user-resize steps need a size only the spec can set.
+// by the spec (xdg-shell), and a compositor that marks floating windows
+// tiled (COSMIC's default) has GTK 3 keep the window's size: there each
+// switch's logged request and read-back decide (`switch_log.ts`), the size
+// exact where the window took it, the size kept where it kept it, and the
+// layout always the one the actual allocation asks for; the user-resize
+// steps need a size only the spec can set.
 // (Before ADR 0024's amendment a switch kept the window's size; each of
 // those cases is asserted here under the switch-size rule instead.)
 
@@ -15,7 +19,9 @@ import { browser, expect } from "@wdio/globals";
 import { switchTo, WAIT_MS, waitUntil } from "../../../walk/helpers.ts";
 import { BUDDY, openSettings } from "../../../walk/nav.ts";
 import { applySkin, createIdentity, newUser, skinShown, type User } from "../../journeys.ts";
+import { compactFaults } from "../../reflow_faults.ts";
 import { builtinPacks, switchSize } from "../../skin-pack.ts";
+import { switchMark, switchOutcome } from "../../switch_log.ts";
 import {
   BUDDY_LIST,
   nativeWayland,
@@ -50,20 +56,38 @@ async function laysPerLimits(why: string): Promise<"authored" | "reflowed"> {
   const numbers = `viewport ${view.width}x${view.height}, ${served.why}`;
   console.log(`[fit] ${why}: ${numbers}`);
   await skinLayoutShown(browser, served.want, `${why} (${numbers})`);
+  if (served.want === "reflowed") {
+    expect(await browser.execute(compactFaults)).toEqual([]);
+  }
   return served.want;
 }
 
 /**
  * Switch the buddy list to the built-in `file` and wait until the window is
- * at the size the switch asks for that pack (`switchSize`); returns it.
+ * at the size the switch asks for that pack (`switchSize`); returns it. On
+ * native Wayland the switch's logged read-back decides: the window took that
+ * size exactly, or kept the size it had (GTK 3 on a compositor marking it
+ * tiled); returns the size the window is at.
  */
 async function switchPack(me: User, file: string): Promise<Size> {
+  const before = await viewport();
+  const mark = switchMark("buddy-list");
   const href = await applySkin(browser, me, packName(file));
   await switchTo(browser, BUDDY);
   await skinShown(browser, href);
   const limits = await treeLimits(browser);
   if (!limits) throw new Error(`${file} lays no tree in the buddy list`);
   const want = switchSize(file, "main", BUDDY_LIST.def, limits);
+  if (nativeWayland(browser)) {
+    const outcome = await switchOutcome("buddy-list", mark);
+    const now = await viewport();
+    console.log(
+      `[fit] ${file}: switch ${outcome}, ${before.width}x${before.height} -> ${now.width}x${now.height}`
+    );
+    if (outcome === "sized") expect(now).toEqual(want);
+    if (outcome === "kept") expect(now).toEqual(before);
+    return now;
+  }
   let got = await viewport();
   await waitUntil(
     async () => {
@@ -90,6 +114,17 @@ describe("a skin's window size (SK2-N4 fit)", function () {
   });
 
   it("a switch sizes the window to the pack's default; its actual size then decides authored or reflowed", async () => {
+    if (nativeWayland(browser)) {
+      // Each switch is asked and read back; the layout is the one the
+      // window's actual size asks for (laysPerLimits), whichever outcome.
+      for (const file of ["symbiosis", "total-chaos", "symbiosis"]) {
+        await switchPack(me, file);
+        await laysPerLimits(`${file} after its switch`);
+      }
+      console.log("[fit] native Wayland: the user-resize steps need a size only the spec can set");
+      return;
+    }
+
     // Symbiosis first: its default (333 x 555), laid authored.
     await switchPack(me, "symbiosis");
     expect(await laysPerLimits("Symbiosis at its default")).toBe("authored");
@@ -98,16 +133,6 @@ describe("a skin's window size (SK2-N4 fit)", function () {
     // Chaos's default, which lays it authored.
     await switchPack(me, "total-chaos");
     expect(await laysPerLimits("Total Chaos at its default")).toBe("authored");
-
-    if (nativeWayland(browser)) {
-      // The switch back sizes the window again, on the compositor too.
-      await switchPack(me, "symbiosis");
-      expect(await laysPerLimits("Symbiosis switched back, at its default")).toBe("authored");
-      console.log(
-        "[fit] native Wayland: each switch sized the window; the user-resize steps need a size only the spec can set"
-      );
-      return;
-    }
 
     // Below its served minimum (a user's resize, no switch): reflowed; at
     // its minimum, authored again.

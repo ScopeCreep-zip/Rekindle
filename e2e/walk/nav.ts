@@ -69,14 +69,20 @@ export async function underTree(b: Browser): Promise<boolean> {
  * one already open, else opened by pressing the pack's launcher as a user
  * does (it toggles its popup, shell popup.rs `close_if_open`, so an open one
  * is never pressed shut). Leaves `b` in the popup; false when the buddy list
- * shows no launcher.
+ * shows no launcher. With `holds`, an open popup is used only when it serves
+ * that selector: one that does not is a popup an earlier step left open
+ * (Linux skc40: Classic's MainInfoViewPopup, open into Combat's test), a
+ * failure named here, never a window to press the action in.
  */
-export async function openPackPopup(b: Browser): Promise<boolean> {
+export async function openPackPopup(b: Browser, holds?: string): Promise<boolean> {
   await switchTo(b, BUDDY);
   const before = await b.getWindowHandles();
   const open = before.find((h) => h.startsWith(`popup-${BUDDY}-`));
   if (open) {
     await b.switchToWindow(open);
+    if (holds !== undefined && !(await present(b, holds))) {
+      throw new Error(`the popup ${open}, left open, serves no ${holds}`);
+    }
     return true;
   }
   let launcher: WebdriverIO.Element | undefined;
@@ -113,7 +119,8 @@ export async function menu(b: Browser, trigger: string, item: string): Promise<v
     const engine = ENGINE_MENU[trigger];
     if (!engine) throw new Error(`no engine menu for the "${trigger}" menu`);
     const sel = `[data-skin-action="menu:${engine}"]`;
-    if (!(await present(b, sel))) inPopup = await openPackPopup(b);
+    // The buddy list's own title when it serves one, never a popup's.
+    if (!(await present(b, sel))) inPopup = await openPackPopup(b, sel);
     const title = await shown(b, sel).catch(async (e: unknown) => {
       // What the pack serves for that menu and why none is displayed.
       const seen = (await b.execute((s: string) => {

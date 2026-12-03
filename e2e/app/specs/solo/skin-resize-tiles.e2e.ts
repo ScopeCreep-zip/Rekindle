@@ -27,9 +27,11 @@ import { BUDDY, openSettings, SETTINGS } from "../../../walk/nav.ts";
 import { createIdentity, newUser, type User } from "../../journeys.ts";
 import { applySkin, skinShown } from "../../journeys_skins.ts";
 import { decodePng, type Rgba } from "../../png.ts";
+import { compactFaults } from "../../reflow_faults.ts";
 import { saveImage, shot } from "../../shots.ts";
 import { disagreements, silhouette } from "../../silhouette.ts";
 import { switchSize } from "../../skin-pack.ts";
+import { switchMark, switchOutcome } from "../../switch_log.ts";
 import { BUDDY_LIST, nativeWayland, skinLayoutShown } from "../../windows.ts";
 
 /**
@@ -427,6 +429,45 @@ async function checkSize(pack: { name: string; file: string }, label: string): P
   return faults;
 }
 
+/**
+ * What a switch to `pack` got wrong about the window's size (ADR 0024): it
+ * sizes the window to the pack's default. On native Wayland the switch's
+ * logged read-back decides (`switch_log.ts`): a window that took the size
+ * is held to the default, one that kept it (GTK 3 on a compositor marking
+ * it tiled, COSMIC's default) to the size it had.
+ */
+async function switchFaults(
+  pack: { name: string; file: string },
+  at: {
+    wayland: boolean;
+    mark: number;
+    squeezed: [number, number];
+    afterApply: [number, number];
+    limits: Awaited<ReturnType<typeof servedLimits>>;
+  }
+): Promise<string[]> {
+  const { squeezed, afterApply, limits } = at;
+  const outcome = at.wayland ? await switchOutcome("buddy-list", at.mark) : "sized";
+  if (at.wayland) console.log(`[resize-tiles] ${pack.name}: native Wayland switch ${outcome}`);
+  if (outcome === "kept") {
+    return near(afterApply, squeezed)
+      ? []
+      : [
+          `${pack.name}: the switch logged a kept size, but the window went from ${squeezed.join("x")} to ${afterApply.join("x")}`,
+        ];
+  }
+  if (!limits || outcome !== "sized") return [];
+  const want = switchSize(pack.file, "main", BUDDY_LIST.def, {
+    min: { width: limits.min[0], height: limits.min[1] },
+    max: { width: limits.max[0], height: limits.max[1] },
+  });
+  return near(afterApply, [want.width, want.height])
+    ? []
+    : [
+        `${pack.name}: applying it left the window at ${afterApply.join("x")} (from ${squeezed.join("x")}); a skin switch sizes it to the pack's default ${want.width}x${want.height}`,
+      ];
+}
+
 describe("a pack's tiles join at its minimum and when resized larger (SKC4c)", function () {
   this.timeout(2_700_000);
   const ada: User = { ...newUser("resize-tiles"), displayName: "Ada" };
@@ -463,6 +504,7 @@ describe("a pack's tiles join at its minimum and when resized larger (SKC4c)", f
         const wayland = nativeWayland(browser);
         if (!wayland) await browser.setWindowSize(200, 300);
         const squeezed = await settledSize();
+        const mark = switchMark("buddy-list");
         // Settings stays open from builtinPacks: an apply never closes it (the
         // Host destroys only login, call and popup windows, windows/mod.rs), and
         // applySkin switches to it and selects Appearance itself. Reopening it
@@ -477,18 +519,7 @@ describe("a pack's tiles join at its minimum and when resized larger (SKC4c)", f
         console.log(
           `[resize-tiles] ${pack.name}: served minimum ${served ? served.join("x") : "none (no tree)"}; squeezed ${squeezed.join("x")}; after apply ${afterApply.join("x")}`
         );
-        if (limits) {
-          // Applying it sized the window to the pack's default (a floating
-          // window on every display, native Wayland included).
-          const want = switchSize(pack.file, "main", BUDDY_LIST.def, {
-            min: { width: limits.min[0], height: limits.min[1] },
-            max: { width: limits.max[0], height: limits.max[1] },
-          });
-          if (!near(afterApply, [want.width, want.height]))
-            faults.push(
-              `${pack.name}: applying it left the window at ${afterApply.join("x")} (from ${squeezed.join("x")}); a skin switch sizes it to the pack's default ${want.width}x${want.height}`
-            );
-        }
+        faults.push(...(await switchFaults(pack, { wayland, mark, squeezed, afterApply, limits })));
         if (served && !wayland) {
           await browser.setWindowSize(200, 300);
           await skinLayoutShown(browser, "reflowed", `${pack.name} below its minimum`);
@@ -516,6 +547,9 @@ describe("a pack's tiles join at its minimum and when resized larger (SKC4c)", f
             `[resize-tiles] ${pack.name}: native Wayland allocated ${afterApply.join("x")}; it lays the skin ${mode} (served minimum ${served ? served.join("x") : "none"})`
           );
           if (within) faults.push(...(await checkSize(pack, "opened")));
+          else
+            for (const f of (await browser.execute(compactFaults)) as string[])
+              faults.push(`${pack.name} reflowed at ${afterApply.join("x")}: ${f}`);
           walked.push(pack.file);
           console.log(`[resize-tiles] walked ${walked.length} of ${packs.length}: ${pack.file}`);
           continue;

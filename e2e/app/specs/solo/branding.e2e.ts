@@ -23,13 +23,16 @@ import { BUDDY, openSettings, SETTINGS } from "../../../walk/nav.ts";
 import { markNodes, marksUnbranded, packPopupNames, popupMarkFindings } from "../../brand_marks.ts";
 import { type Peer, startFleet, stopFleet } from "../../fleet.ts";
 import { applySkin, createIdentity, newUser, skinShown, type User } from "../../journeys.ts";
+import { compactFaults } from "../../reflow_faults.ts";
 import { shot } from "../../shots.ts";
 import { openSkinWindows, type SkinWindow } from "../../skin_windows.ts";
 import { builtinPacks } from "../../skin-pack.ts";
 import { befriendFleet } from "../../social.ts";
+import { switchMark, switchOutcome } from "../../switch_log.ts";
 import {
   layAuthored,
   nativeWayland,
+  servedMode,
   servesTree,
   sizeWindow,
   skinLayoutOf,
@@ -128,7 +131,31 @@ async function markFindings(w: SkinWindow, file: string, marks: string[]): Promi
   return found;
 }
 
-async function checkTotalChaosCommunityFrame(): Promise<void> {
+/**
+ * Total Chaos's community frame. On X11 it lays authored (laid so again
+ * after its reflowed check). On native Wayland the switch's logged
+ * read-back says whether the window took the pack's default or kept its
+ * size (GTK 3 on a compositor marking it tiled, ADR 0024), and the window
+ * lays as its actual size asks: the frame checked where that is authored,
+ * the compact layout's checks where it is reflowed.
+ */
+async function checkTotalChaosCommunityFrame(mark: number): Promise<void> {
+  if (nativeWayland(browser)) {
+    const outcome = await switchOutcome("community", mark);
+    const view = (await browser.execute(() => ({
+      width: innerWidth,
+      height: innerHeight,
+    }))) as { width: number; height: number };
+    const served = await servedMode(browser, view);
+    if (!served) throw new Error("Total Chaos's community lays no skin tree");
+    console.log(`[branding] Total Chaos community: switch ${outcome}; ${served.why}`);
+    await skinLayoutShown(browser, served.want, `Total Chaos community (${served.why})`);
+    if (served.want === "reflowed") {
+      await shot("total-chaos-community");
+      expect(await browser.execute(compactFaults)).toEqual([]);
+      return;
+    }
+  }
   const fits = await browser.execute(() => {
     const tree = document.querySelector(".skin-tree");
     const box = (selector: string) => tree?.querySelector(selector)?.getBoundingClientRect();
@@ -147,9 +174,6 @@ async function checkTotalChaosCommunityFrame(): Promise<void> {
     };
   });
   await shot("total-chaos-community");
-  // Authored on every display: on X11 the window was laid authored again
-  // after its reflowed check, and on native Wayland the switch to Total
-  // Chaos sized it to the pack's default (ADR 0024), which lays authored.
   expect(await skinLayoutOf(browser)).toBe("authored");
   expect(fits).toEqual({
     titleGap: 0,
@@ -245,6 +269,7 @@ describe("no Xfire branding where the user sees", function () {
       const marks = markNodes(pack.file);
       await switchTo(browser, BUDDY);
       await openSettings(browser, "Appearance");
+      const communityMark = switchMark("community");
       const href = await applySkin(browser, me, pack.name);
       const found: string[] = [];
       for (const w of windows.filter((x) => x.label !== "buddy-list")) {
@@ -254,7 +279,7 @@ describe("no Xfire branding where the user sees", function () {
         if (!(await servesTree(browser))) continue;
         found.push(...(await markFindings(w, pack.file, marks)));
         if (pack.file === "total-chaos" && w.label === "community") {
-          await checkTotalChaosCommunityFrame();
+          await checkTotalChaosCommunityFrame(communityMark);
         }
       }
       // Each popup the four windows open (every pack that serves one), shot
