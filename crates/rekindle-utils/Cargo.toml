@@ -53,6 +53,9 @@ thiserror = { workspace = true, optional = true }
 [target.'cfg(target_os = "macos")'.dependencies]
 rustix = { version = "1", features = [ "fs" ], optional = true }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "1", features = [ "process" ] }
+
 [dev-dependencies]
 rekindle-test-fixtures = { path = "../rekindle-test-fixtures" }
 serde_json = { workspace = true }

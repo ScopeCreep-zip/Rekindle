@@ -82,7 +82,7 @@ tauri = { version = "2.13", features = [ "macos-private-api", "tray-icon", "imag
 # OS notifications (`os_notify.rs`). On Linux its async `show_async()` runs on
 # zbus's own executor; the notification plugin's blocking `show` panicked
 # inside the async runtime, so the plugin is not used.
-notify-rust = "4"
+notify-rust = "=4.18.2"
 # The panic shortcut on a Wayland session (plan E7.1, `portal_shortcuts.rs`):
 # the GlobalShortcuts portal over the session bus. The same zbus 5 notify-rust
 # already brings in; no new crate.
@@ -112,7 +112,7 @@ tracing-subscriber = { workspace = true }
 # conflicts with veilid-core 0.5.3's sqlite chain). package-renamed so all
 # `tokio_rusqlite::` references compile unchanged.
 argon2 = "=0.6.0-rc.8"
-base64 = "0.22"
+base64 = "0.23"
 blake3 = "1"
 hex = "0.4"
 image = { version = "0.25", default-features = false, features = [ "webp", "png", "jpeg", "gif" ] }
@@ -121,7 +121,7 @@ rand = "0.8"
 regex = "1"
 tokio_rusqlite = { package = "rekindle-asql", path = "../crates/rekindle-asql" }
 uuid = { version = "1", features = [ "v4" ] }
-veilid-core = { version = "=0.5.8", default-features = true }
+veilid-core = { workspace = true }
 zeroize = "1"
 # Architecture §28.4 device pairing — QR-code rendering for the
 # pairing flow. SVG output keeps the frontend dep-free (it just

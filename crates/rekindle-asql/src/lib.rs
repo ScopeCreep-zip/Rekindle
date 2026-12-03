@@ -112,7 +112,7 @@
 #![warn(
     clippy::await_holding_lock,
     clippy::dbg_macro,
-    clippy::empty_enum,
+    clippy::empty_enums,
     clippy::enum_glob_use,
     clippy::inefficient_to_string,
     clippy::mem_forget,
