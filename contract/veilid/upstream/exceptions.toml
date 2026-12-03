@@ -80,14 +80,14 @@ review_by = "2027-02-20"
 [[extra]]
 lock = "Cargo.lock"
 package = "windows-sys 0.45.0"
-parents = ["jni 0.21.1", "os_pipe 1.2.3"]
+parents = ["jni 0.21.1"]
 reason = "The listed platform dependencies specify an older Windows bindings version."
 review_by = "2027-02-20"
 
 [[extra]]
 lock = "Cargo.lock"
 package = "windows-sys 0.59.0"
-parents = ["arboard 3.6.1", "global-hotkey 0.8.0", "rustix 0.38.44", "winreg 0.56.0"]
+parents = ["arboard 3.6.1", "global-hotkey 0.8.0", "rustix 0.38.44"]
 reason = "The listed platform dependencies specify an older Windows bindings version."
 review_by = "2027-02-20"
 
