@@ -269,7 +269,9 @@ export async function openSettings(b: Browser, tab: string): Promise<void> {
       async () => {
         if ((await (await b.$(".form-tab-active")).getText()).trim() !== tab)
           await (await byText(b, ".form-tab", tab)).click();
-        return (await b.$('.skin-list input[type="radio"]')).isDisplayed().catch(() => false);
+        // Every skin is a radio: present() reads all of them (webdriverio 10's
+        // `$` throws on a second match, skc47t).
+        return present(b, '.skin-list input[type="radio"]');
       },
       NET_WAIT_MS,
       "Appearance never listed the skins"
