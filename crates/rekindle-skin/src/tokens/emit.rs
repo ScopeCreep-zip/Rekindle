@@ -32,6 +32,9 @@ pub fn in_alphabet(s: &str) -> bool {
 #[must_use]
 pub fn css_value(e: &TokenEntry, v: &TokenValue) -> Option<String> {
     match (e.ty, v) {
+        (TokenType::OpaqueColor, TokenValue::Color { r, g, b, a: 255 }) => {
+            Some(format!("#{r:02x}{g:02x}{b:02x}"))
+        }
         (TokenType::Color, TokenValue::Color { r, g, b, a }) => Some(if *a == 255 {
             format!("#{r:02x}{g:02x}{b:02x}")
         } else {
