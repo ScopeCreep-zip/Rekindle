@@ -329,7 +329,7 @@ suggestive but not proof.
 | Per-node RPC stats removed from `PeerStats` | No usage found |
 | `footgun` → `footgun-nodeid-target` | Never enabled. Only stale comments reference it: `broadcast/node.rs:827`, `frame_sender.rs:41` |
 | `TransactionNotFound` added to `VeilidAPIError` | Needs a classification decision (§1.6) |
-| MSRV 1.89.0 | Fine — toolchain pinned at 1.92.0 |
+| MSRV 1.89.0 | Compatible with the 1.92.0 toolchain used at the time of this audit. See `rust-toolchain.toml` for the active pin. |
 | capnp 0.25 → 0.26 (0.5.6) | Transitive |
 | sqlite chain moves | `crates/rekindle-asql` exists *solely* because upstream tokio-rusqlite hard-pins rusqlite 0.37, which conflicts with veilid-core 0.5.3's sqlite chain. `4cd4dc8` unified on rusqlite 0.39 and dropped tokio-rusqlite entirely — check whether `rekindle-asql`'s vendoring is still needed |
 
