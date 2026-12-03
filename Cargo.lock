@@ -7372,8 +7372,10 @@ dependencies = [
  "async-trait",
  "blake2",
  "blake3",
+ "chacha20poly1305",
  "curve25519-dalek",
  "dirs 6.0.0",
+ "getrandom 0.4.3",
  "hex",
  "interprocess",
  "parking_lot",
@@ -8826,7 +8828,6 @@ version = "0.10.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9cdc2f454d9ede9afabf52b058a4b871c856df58efb1ffa8ea1e67e32c40c42f"
 dependencies = [
- "ring",
  "rustc_version",
  "subtle",
 ]

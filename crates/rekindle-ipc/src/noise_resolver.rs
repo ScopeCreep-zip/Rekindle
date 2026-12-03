@@ -1,11 +1,14 @@
-//! Keep Snow's Noise IK construction and use the workspace's Curve25519
-//! version for X25519. Snow supplies the RNG and ChaChaPoly through ring.
-//! BLAKE2s comes from RustCrypto.
+//! Snow supplies the Noise IK state machine. The primitives use the
+//! workspace's Veilid-aligned cryptographic dependencies.
 
 use blake2::{Blake2s256, Digest};
+use chacha20poly1305::{
+    aead::{inout::InOutBuf, AeadInOut, KeyInit},
+    ChaCha20Poly1305, Nonce, Tag,
+};
 use curve25519_dalek::montgomery::MontgomeryPoint;
 use snow::params::{CipherChoice, DHChoice, HashChoice};
-use snow::resolvers::{CryptoResolver, RingResolver};
+use snow::resolvers::CryptoResolver;
 use snow::types::{Cipher, Dh, Hash, Random};
 use zeroize::{ZeroizeOnDrop, Zeroizing};
 
@@ -27,7 +30,7 @@ struct Resolver;
 
 impl CryptoResolver for Resolver {
     fn resolve_rng(&self) -> Option<Box<dyn Random>> {
-        RingResolver.resolve_rng()
+        Some(Box::new(OsRandom))
     }
 
     fn resolve_dh(&self, choice: &DHChoice) -> Option<Box<dyn Dh>> {
@@ -39,7 +42,64 @@ impl CryptoResolver for Resolver {
     }
 
     fn resolve_cipher(&self, choice: &CipherChoice) -> Option<Box<dyn Cipher>> {
-        RingResolver.resolve_cipher(choice)
+        (*choice == CipherChoice::ChaChaPoly)
+            .then(|| Box::<ChaChaPoly>::default() as Box<dyn Cipher>)
+    }
+}
+
+struct OsRandom;
+
+impl Random for OsRandom {
+    fn try_fill_bytes(&mut self, dest: &mut [u8]) -> std::result::Result<(), snow::Error> {
+        getrandom::fill(dest).map_err(|_| snow::Error::Rng)
+    }
+}
+
+#[derive(Default, ZeroizeOnDrop)]
+struct ChaChaPoly([u8; KEY_LEN]);
+
+fn chacha_nonce(counter: u64) -> Nonce {
+    let mut nonce = [0; 12];
+    nonce[4..].copy_from_slice(&counter.to_le_bytes());
+    nonce.into()
+}
+
+impl Cipher for ChaChaPoly {
+    fn name(&self) -> &'static str {
+        "ChaChaPoly"
+    }
+
+    fn set(&mut self, key: &[u8; KEY_LEN]) {
+        self.0 = *key;
+    }
+
+    fn encrypt(&self, nonce: u64, ad: &[u8], plaintext: &[u8], out: &mut [u8]) -> usize {
+        // Snow bounds the plaintext and checks the output has space for the tag.
+        let (body, suffix) = out.split_at_mut(plaintext.len());
+        let buffer = InOutBuf::new(plaintext, body).expect("equal Noise input and output lengths");
+        let tag = ChaCha20Poly1305::new((&self.0).into())
+            .encrypt_inout_detached(&chacha_nonce(nonce), ad, buffer)
+            .expect("Snow messages fit within the ChaCha20Poly1305 length bound");
+        suffix[..tag.len()].copy_from_slice(&tag);
+        plaintext.len() + tag.len()
+    }
+
+    fn decrypt(
+        &self,
+        nonce: u64,
+        ad: &[u8],
+        ciphertext: &[u8],
+        out: &mut [u8],
+    ) -> std::result::Result<usize, snow::Error> {
+        let (body, tag) = ciphertext
+            .split_last_chunk::<16>()
+            .ok_or(snow::Error::Decrypt)?;
+        let output = out.get_mut(..body.len()).ok_or(snow::Error::Decrypt)?;
+        let buffer = InOutBuf::new(body, output).map_err(|_| snow::Error::Decrypt)?;
+        ChaCha20Poly1305::new((&self.0).into())
+            .decrypt_inout_detached(&chacha_nonce(nonce), ad, buffer, &Tag::from(*tag))
+            .map_err(|_| snow::Error::Decrypt)?;
+        Ok(body.len())
     }
 }
 

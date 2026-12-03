@@ -303,3 +303,67 @@ fn resolver_keeps_legacy_noise_ik_handshake_and_transport_bytes() {
         "628d0a12cae9ba282d599dccf4de6a5259ada7d01f07ceeeaf"
     );
 }
+
+/// Published Cacophony Noise IK vector distributed in snow's tests/vectors/cacophony.txt.
+#[test]
+fn cacophony_noise_ik_transcript_matches() {
+    let decode = |bytes| hex::decode(bytes).unwrap();
+    let prologue = decode("4a6f686e2047616c74");
+    let client = decode("e61ef9919cde45dd5f82166404bd08e38bceb5dfdfded0a34c8df7ed542214d1");
+    let server = decode("4a3acbfdb163dec651dfa3194dece676d437029c62a408b4c5ea9114246e4893");
+    let server_public = decode("31e0303fd6418d2f8c0e78b91f22e8caed0fbe48656dcf4767e4834f701b8f62");
+    let client_ephemeral =
+        decode("893e28b9dc6ca8d611ab664754b8ceb7bac5117349a4439a6b0569da977c464a");
+    let server_ephemeral =
+        decode("bbdb4cdbd309f1a1f2e1456967fe288cadd6f712d65dc7b7793d5e63da6b375b");
+    let mut initiator = crate::noise_resolver::builder()
+        .unwrap()
+        .local_private_key(&client)
+        .unwrap()
+        .remote_public_key(&server_public)
+        .unwrap()
+        .fixed_ephemeral_key_for_testing_only(&client_ephemeral)
+        .prologue(&prologue)
+        .unwrap()
+        .build_initiator()
+        .unwrap();
+    let mut responder = crate::noise_resolver::builder()
+        .unwrap()
+        .local_private_key(&server)
+        .unwrap()
+        .fixed_ephemeral_key_for_testing_only(&server_ephemeral)
+        .prologue(&prologue)
+        .unwrap()
+        .build_responder()
+        .unwrap();
+
+    let mut frame = [0; 256];
+    let mut clear = [0; 256];
+    let messages = [
+        ("4c756477696720766f6e204d69736573", "ca35def5ae56cec33dc2036731ab14896bc4c75dbb07a61f879f8e3afa4c79440b03ddc7aac5123d06a1b23b71670e32e76c28239a7ca4ac8f784de7e44c1adbfc6e83fef7352a58d9d56157400c0a737b1d171ce368229c7b752ac25b8faf4eca690f6d896f543be02c996ab2b86b76"),
+        ("4d757272617920526f746862617264", "95ebc60d2b1fa672c1f46a8aa265ef51bfe38e7ccb39ec5be34069f144808843d9b5a8927f0ac9655ef76833bc7e5561f42e691ac8404efd6fbd6308b6a27c"),
+    ];
+    for (index, (payload, expected)) in messages.into_iter().enumerate() {
+        let (sender, recipient) = if index == 0 {
+            (&mut initiator, &mut responder)
+        } else {
+            (&mut responder, &mut initiator)
+        };
+        let n = sender.write_message(&decode(payload), &mut frame).unwrap();
+        assert_eq!(&frame[..n], decode(expected));
+        let n = recipient.read_message(&frame[..n], &mut clear).unwrap();
+        assert_eq!(&clear[..n], decode(payload));
+    }
+    assert_eq!(
+        initiator.get_handshake_hash(),
+        decode("48f3cb8bc9319da4ba1e9933991b1c4ed4034f1f126a76d3a1fbcfd7f94248d4")
+    );
+    let mut transport = initiator.into_transport_mode().unwrap();
+    let n = transport
+        .write_message(&decode("462e20412e20486179656b"), &mut frame)
+        .unwrap();
+    assert_eq!(
+        &frame[..n],
+        decode("2c256ed08fcd08c2980f954ee4beaccb61c9581340f5dd2fd1cf3b")
+    );
+}
