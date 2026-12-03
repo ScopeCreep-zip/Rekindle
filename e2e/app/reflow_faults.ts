@@ -281,12 +281,59 @@ function drawFaults(): string[] {
   return result;
 }
 
-/** Every compact-layout fault of the window `b` is in (`compactFaults`, `placeFaults`, `keepFaults`, `drawFaults`). */
+/**
+ * The conversation mount (critique T3, T28, G06, G08, G09): in the chat
+ * area's slot the header, the lobby and the transcript stand in that order,
+ * none over the next; the transcript keeps two lines (4rem, skin-reflow.css)
+ * and is its own scroller, its thumb beside its messages, never the body's
+ * or the header's. Each fault names the measured boxes.
+ */
+function conversationFaults(): string[] {
+  const root = document.querySelector<HTMLElement>(".skin-reflow");
+  const slot = root?.querySelector<HTMLElement>('[data-skin-role="slot:chatArea"]');
+  const transcript = slot?.querySelector<HTMLElement>(".chat-message-area");
+  if (!slot || !transcript) return [];
+  const result: string[] = [];
+  const box = (el: Element): string => {
+    const r = el.getBoundingClientRect();
+    return `${el.className.split(" ")[0]} y ${Math.round(r.top)}-${Math.round(r.bottom)}`;
+  };
+  const order = [".group-chat-header, .chat-peer-status", ".game-lobby", ".chat-message-area"]
+    .map((q) => slot.querySelector<HTMLElement>(q))
+    .filter((el): el is HTMLElement => el?.checkVisibility({ checkVisibilityCSS: true }) ?? false);
+  for (let i = 1; i < order.length; i++) {
+    const above = order[i - 1].getBoundingClientRect();
+    const below = order[i].getBoundingClientRect();
+    if (below.top < above.bottom - 0.5)
+      result.push(`Conversation ${box(order[i])} lies over ${box(order[i - 1])}`);
+  }
+  const line = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) * 4;
+  const t = transcript.getBoundingClientRect();
+  if (t.height < line - 0.5)
+    result.push(
+      `Transcript ${Math.round(t.height)} px tall, under ${Math.round(line)} px (${box(transcript)})`
+    );
+  const scrolls = (el: Element): boolean =>
+    el.scrollHeight > el.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(el).overflowY);
+  if (transcript.scrollHeight > transcript.clientHeight + 1 && !scrolls(transcript))
+    result.push(
+      `Transcript overflows ${transcript.scrollHeight - transcript.clientHeight} px without its own scroller`
+    );
+  for (const header of Array.from(slot.querySelectorAll(".group-chat-header, .chat-peer-status"))) {
+    if (header.contains(transcript)) continue;
+    if (scrolls(header) && header.scrollHeight - header.clientHeight > 1)
+      result.push(`Header ${box(header)} scrolls vertically beside the transcript`);
+  }
+  return result;
+}
+
+/** Every compact-layout fault of the window `b` is in (`compactFaults`, `placeFaults`, `keepFaults`, `drawFaults`, `conversationFaults`). */
 export async function compactFindings(b: WebdriverIO.Browser): Promise<string[]> {
   return [
     ...((await b.execute(compactFaults)) as string[]),
     ...((await b.execute(placeFaults)) as string[]),
     ...((await b.execute(keepFaults)) as string[]),
     ...((await b.execute(drawFaults)) as string[]),
+    ...((await b.execute(conversationFaults)) as string[]),
   ];
 }
