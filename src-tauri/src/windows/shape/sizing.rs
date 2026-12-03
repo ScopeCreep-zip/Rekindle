@@ -103,7 +103,7 @@ pub(super) fn settled(before: (f64, f64), after: (f64, f64), asked: (f64, f64)) 
     }
 }
 
-fn logical(window: &tauri::WebviewWindow) -> Option<(f64, f64)> {
+pub(super) fn logical(window: &tauri::WebviewWindow) -> Option<(f64, f64)> {
     let size = window.inner_size().ok()?;
     let scale = window.scale_factor().ok()?;
     let size = size.to_logical::<f64>(scale);
@@ -112,9 +112,9 @@ fn logical(window: &tauri::WebviewWindow) -> Option<(f64, f64)> {
 
 /// Request the new pack’s preferred size unless the window manager imposes
 /// the window's size (ADR 0024: the actual allocation decides the layout).
-/// The decision is logged with what it was made from; a request's
-/// allocation is read back once it holds still, and a window that kept its
-/// size is warned with the window and the size.
+/// The decision is logged with what it was made from; a request's size is
+/// read back (on Linux once it holds still) and a window that kept its size
+/// is warned with the window and the size.
 pub(super) fn apply_switch(window: &tauri::WebviewWindow, shaped: &Shaped, size: (f64, f64)) {
     #[cfg(target_os = "linux")]
     let observed = super::linux::observed(window.label(), shaped);
@@ -145,38 +145,35 @@ pub(super) fn apply_switch(window: &tauri::WebviewWindow, shaped: &Shaped, size:
         "skin switch: window size request"
     );
     if let (Switched::Requested, Some(before)) = (outcome, before) {
-        let window = window.clone();
-        tauri::async_runtime::spawn(read_back(window, before, size));
+        // Linux answers a size request in a later configure (Wayland and
+        // X11 alike): read back on the GTK main loop once it holds still.
+        #[cfg(target_os = "linux")]
+        super::linux::read_back(window, before, size);
+        // macOS and Windows set the frame before `set_size` returns.
+        #[cfg(not(target_os = "linux"))]
+        report(
+            window.label(),
+            before,
+            logical(window).unwrap_or(before),
+            size,
+        );
     }
 }
 
-/// Reads the window's size every 100 ms until it holds still for 300 ms
-/// (and has changed, or a second has passed), at most 3 s, then logs what
-/// the request did.
-async fn read_back(window: tauri::WebviewWindow, before: (f64, f64), asked: (f64, f64)) {
-    use std::time::Duration;
-    let mut last = before;
-    let mut still = 0;
-    for tick in 1..=30 {
-        tokio::time::sleep(Duration::from_millis(100)).await;
-        let Some(now) = logical(&window) else { return };
-        still = if now == last { still + 1 } else { 0 };
-        last = now;
-        if still >= 3 && (now != before || tick >= 10) {
-            break;
-        }
-    }
-    match settled(before, last, asked) {
+/// Logs what a request did, from the window's size `before` and `after`
+/// it against the size `asked`.
+pub(super) fn report(label: &str, before: (f64, f64), after: (f64, f64), asked: (f64, f64)) {
+    match settled(before, after, asked) {
         Readback::Sized => tracing::info!(
-            window = window.label(),
-            after = ?last,
+            window = label,
+            after = ?after,
             width = asked.0,
             height = asked.1,
             "skin switch: the window took its new size"
         ),
         Readback::Kept => tracing::warn!(
-            window = window.label(),
-            size = ?last,
+            window = label,
+            size = ?after,
             width = asked.0,
             height = asked.1,
             "skin switch: the window kept its size; the skin lays as that size asks"

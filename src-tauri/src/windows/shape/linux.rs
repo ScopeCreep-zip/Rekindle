@@ -176,6 +176,30 @@ pub(super) fn observed(label: &str, shaped: &Shaped) -> super::sizing::WindowSiz
     }
 }
 
+/// Reads `window`'s size on the GTK main loop every 100 ms until it holds
+/// still for 300 ms (and has changed, or a second has passed), at most 3 s,
+/// then reports what the skin switch's request did. It stops with the
+/// window: a size that can no longer be read ends it unreported.
+pub(super) fn read_back(window: &WebviewWindow, before: (f64, f64), asked: (f64, f64)) {
+    let window = window.clone();
+    let mut last = before;
+    let mut still = 0;
+    let mut tick = 0;
+    glib::timeout_add_local(std::time::Duration::from_millis(100), move || {
+        tick += 1;
+        let Some(now) = super::sizing::logical(&window) else {
+            return glib::ControlFlow::Break;
+        };
+        still = if now == last { still + 1 } else { 0 };
+        last = now;
+        if (still >= 3 && (now != before || tick >= 10)) || tick >= 30 {
+            super::sizing::report(window.label(), before, now, asked);
+            return glib::ControlFlow::Break;
+        }
+        glib::ControlFlow::Continue
+    });
+}
+
 pub(super) fn sample(
     label: &str,
     shaped: &Shaped,
