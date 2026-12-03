@@ -193,6 +193,11 @@ const InvitesTab: Component<InvitesTabProps> = (props) => {
                     {" (expired)"}
                   </Show>
                 </span>
+                <Show when={invite.inboxJammed}>
+                  <span class="settings-hint" role="status">
+                    This invite's offline join path is blocked. Revoke it and make a new one.
+                  </span>
+                </Show>
               </div>
               <div class="settings-list-actions">
                 <button
