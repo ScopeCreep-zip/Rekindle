@@ -17,7 +17,8 @@ jobs:
             args: --target aarch64-apple-darwin
           - platform: macos-15-intel
             args: --target x86_64-apple-darwin
-          - platform: ubuntu-22.04
+          # cpal's PipeWire host uses APIs newer than Ubuntu 22.04's 0.3.48.
+          - platform: ubuntu-24.04
             args: ''
           - platform: windows-latest
             args: ''
