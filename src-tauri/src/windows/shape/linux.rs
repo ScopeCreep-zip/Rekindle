@@ -148,31 +148,32 @@ fn controller(label: &str, shaped: &Shaped) -> Option<Rc<Controller>> {
     })
 }
 
-/// Whether the window floats (the window manager neither maximizes, makes
-/// fullscreen nor tiles it), with the GDK state it was decided from, or
-/// why there was none (no live controller or GDK window).
-pub(super) fn floating(label: &str, shaped: &Shaped) -> (bool, String) {
+/// The window's state, as GDK reports it (`known` false with no live
+/// controller or GDK window). The tiled bits are in the detail only: they
+/// say which edges touch something, not who chooses the size.
+pub(super) fn observed(label: &str, shaped: &Shaped) -> super::sizing::WindowSizeState {
     use gtk::gdk::WindowState as S;
 
+    let unknown = |detail: &str| super::sizing::WindowSizeState {
+        known: false,
+        maximized: false,
+        fullscreen: false,
+        detail: detail.to_owned(),
+    };
     let Some(state) = controller(label, shaped) else {
-        return (false, "no GTK controller".to_owned());
+        return unknown("no GTK controller");
     };
     let Some(root) = state.widget.upgrade().and_then(|widget| widget.window()) else {
-        return (false, "no GDK window".to_owned());
+        return unknown("no GDK window");
     };
     let bits = root.state();
-    let imposed = S::MAXIMIZED
-        | S::FULLSCREEN
-        | S::TILED
-        | S::TOP_TILED
-        | S::RIGHT_TILED
-        | S::BOTTOM_TILED
-        | S::LEFT_TILED;
     let wayland = root.display().is::<gdkwayland::WaylandDisplay>();
-    (
-        !bits.intersects(imposed),
-        format!("{bits:?} on {}", if wayland { "Wayland" } else { "X11" }),
-    )
+    super::sizing::WindowSizeState {
+        known: true,
+        maximized: bits.contains(S::MAXIMIZED),
+        fullscreen: bits.contains(S::FULLSCREEN),
+        detail: format!("{bits:?} on {}", if wayland { "Wayland" } else { "X11" }),
+    }
 }
 
 pub(super) fn sample(

@@ -46,6 +46,13 @@ const SCANNED: &[&str] = &[
 /// `(file, function, why it outlives every session)`.
 const ALLOWED: &[(&str, &str, &str)] = &[
     (
+        "src-tauri/src/windows/shape/sizing.rs",
+        "apply_switch",
+        "one skin switch's size read-back (ADR 0024): owned by the window, not a session; it holds \
+         only the window handle, reads the window's size every 100 ms for at most 3 s, logs whether \
+         the window took its new size, and ends",
+    ),
+    (
         "src-tauri/src/skin_scheme.rs",
         "handle",
         "one skin:// request's answer, before unlock too (the login skin); it holds no session \
