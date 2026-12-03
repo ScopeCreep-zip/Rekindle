@@ -251,16 +251,10 @@
 .confirm-dialog-body	text	var(--color-xfire-text)	--color-xfire-bg-panel	1.0	false
 .consent-dialog-error	text	var(--color-xfire-danger-text)	--color-xfire-bg-panel	1.0	false
 .context-menu-header	text	var(--color-xfire-text-dim)	--color-xfire-bg-panel	1.0	false
-.context-menu-item	icon	var(--color-xfire-text)	--color-xfire-bg-panel	0.7	true
-.context-menu-item	icon hovered	var(--color-xfire-text)	--color-xfire-accent 30% over --color-xfire-bg-panel	0.7	true
-.context-menu-item	text	var(--color-xfire-text)	--color-xfire-bg-panel	1.0	false
-.context-menu-item	text hovered	var(--color-xfire-text)	--color-xfire-accent 30% over --color-xfire-bg-panel	1.0	false
-.context-menu-item-danger	icon	var(--color-xfire-danger-text)	--color-xfire-bg-panel	0.7	true
-.context-menu-item-danger	icon hovered	var(--color-xfire-danger-text)	--color-xfire-busy 12% over --color-xfire-bg-panel	0.7	true
-.context-menu-item-danger	text	var(--color-xfire-danger-text)	--color-xfire-bg-panel	1.0	false
-.context-menu-item-danger	text hovered	var(--color-xfire-danger-text)	--color-xfire-busy 12% over --color-xfire-bg-panel	1.0	false
-.context-menu-item-reason	text	var(--color-xfire-text-disabled)	--color-xfire-bg-panel	1.0	false
-.context-menu-item[data-disabled]	text	var(--color-xfire-text-disabled)	--color-xfire-bg-panel	1.0	false
+.context-menu-item	text	var(--color-xfire-menubar-text)	--color-xfire-menubar-bg	1.0	false
+.context-menu-item[data-disabled]	text	var(--color-xfire-text-disabled)	--color-xfire-menubar-bg	1.0	false
+.context-menu-item[data-highlighted]	text	var(--color-xfire-selection-text)	--color-xfire-accent	1.0	false
+.context-menu:focus-visible	boundary	var(--color-xfire-focus-outline)	--color-xfire-menubar-bg	1.0	true
 .dm-history-gap	text	var(--color-xfire-text-dim)	--color-xfire-bg-panel	1.0	false
 .dm-timer-notice	text	var(--color-xfire-text-dim)	--color-xfire-bg-panel	1.0	false
 .edit-indicator	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
@@ -469,11 +463,10 @@
 .menu-bar-item:focus-visible	text	var(--color-xfire-text)	--color-xfire-overlay 8% over --color-xfire-overlay 10% over --color-xfire-bg-dark	1.0	false
 .menu-bar-item:hover	text	var(--color-xfire-text)	--color-xfire-overlay 8% over --color-xfire-overlay 10% over --color-xfire-bg-dark	1.0	false
 .menu-bar-item[data-expanded]	text	var(--color-xfire-text)	--color-xfire-overlay 12% over --color-xfire-overlay 10% over --color-xfire-bg-dark	1.0	false
-.menu-dropdown-item	text	var(--color-xfire-text)	--color-xfire-bg-panel	1.0	false
-.menu-dropdown-item	text hovered	var(--color-xfire-text)	--color-xfire-accent 25% over --color-xfire-bg-panel	1.0	false
-.menu-dropdown-item-danger	text	var(--color-xfire-danger-text)	--color-xfire-bg-panel	1.0	false
-.menu-dropdown-item-danger	text hovered	var(--color-xfire-danger-text)	--color-xfire-busy 12% over --color-xfire-bg-panel	1.0	false
-.menu-dropdown-item-disabled	text	var(--color-xfire-text-dim)	--color-xfire-bg-panel	1.0	false
+.menu-dropdown-item	text	var(--color-xfire-menubar-text)	--color-xfire-menubar-bg	1.0	false
+.menu-dropdown-item[data-disabled]	text	var(--color-xfire-text-disabled)	--color-xfire-menubar-bg	1.0	false
+.menu-dropdown-item[data-highlighted]	text	var(--color-xfire-selection-text)	--color-xfire-accent	1.0	false
+.menu-dropdown:focus-visible	boundary	var(--color-xfire-focus-outline)	--color-xfire-menubar-bg	1.0	true
 .message-action-btn	text	var(--color-xfire-text-dim)	--color-xfire-bg-panel	1.0	false
 .message-action-btn:hover	text	var(--color-xfire-text)	--color-xfire-overlay 10% over --color-xfire-bg-panel	1.0	false
 .message-automod-blur	text	var(--color-xfire-text-secondary)	--color-xfire-bg-dark	1.0	false

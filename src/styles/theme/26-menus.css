@@ -65,11 +65,11 @@
     color: var(--color-xfire-selection-text);
   }
 
-  /* Destructive: the Host's intent review is the cue; the ink is a second one. */
-  .context-menu-item-danger,
-  .menu-dropdown-item-danger {
-    color: var(--color-xfire-danger-text);
-  }
+  /* A destructive item keeps the menu's own ink, as Win32 menus drew every
+   * item: the Host's intent review is its cue, shown before anything happens.
+   * A red ink on the pack's menubar ground had no settled pair on every pack
+   * (Classic: 1.35:1, no lightness of either passes). The `-danger` class
+   * stays as the item's mark for tests. */
 
   /* A refused item stays listed (never-hide), in the disabled ink, with the
    * Host's words after its label. */

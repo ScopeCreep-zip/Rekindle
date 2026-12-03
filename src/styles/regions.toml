@@ -156,7 +156,6 @@
 '.message-input-emoji-btn:disabled' = { on = ["--color-xfire-bg-input"] }
 '.status-bar' = { on = ["--color-xfire-bg-status"] }
 '.context-menu-item' = { on = ["--color-xfire-menubar-bg"] }
-'.context-menu-item-danger' = { on = ["--color-xfire-menubar-bg"] }
 '.context-menu-item[data-disabled]' = { on = ["--color-xfire-menubar-bg"] }
 '.context-menu-item[data-highlighted]' = { on = ["--color-xfire-accent"] }
 '.login-title' = { on = ["--color-xfire-bg-dark"] }
@@ -439,7 +438,6 @@
 '.menu-dropdown-item' = { on = ["--color-xfire-menubar-bg"] }
 '.menu-dropdown-item[data-disabled]' = { on = ["--color-xfire-menubar-bg"] }
 '.menu-dropdown-item[data-highlighted]' = { on = ["--color-xfire-accent"] }
-'.menu-dropdown-item-danger' = { on = ["--color-xfire-menubar-bg"] }
 '.identity-bar-status-msg' = { on = ["--color-xfire-bg-dark"] }
 '.identity-bar-status-msg:hover' = { on = ["--color-xfire-bg-dark"] }
 '.identity-bar-status-msg-edit' = { on = ["--color-xfire-bg-input"] }
@@ -719,6 +717,9 @@
 '.skip-link:focus' = { on = ["--color-xfire-bg-dark"] }
 # The tree-laid buddy list's controls (plan SK2-S2): title-strip menus,
 # buttons and the status list beside the strip and the views' bg-dark.
+# The menu panels' inset ring (theme/26-menus.css) sits on the panel's own ground.
+'.context-menu:focus-visible' = { on = ["--color-xfire-menubar-bg"] }
+'.menu-dropdown:focus-visible' = { on = ["--color-xfire-menubar-bg"] }
 '.skin-tree-button:focus-visible' = { on = ["--color-xfire-titlebar-start", "--color-xfire-titlebar-end", "--color-xfire-bg-dark"] }
 # Visibly disabled (owner ruling): the 1 px dashed inset outline in text.disabled
 # on a disabled app button (its bg.secondary ground) and on a disabled skin
