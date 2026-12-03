@@ -144,6 +144,7 @@ mod e2e_parity;
 mod e2e_parity_drift;
 mod e2e_parity_lex;
 mod e2e_parity_literals;
+mod e2e_parity_outcomes;
 mod e2e_parity_selectors;
 mod e2e_parity_windows;
 mod file_sizes;

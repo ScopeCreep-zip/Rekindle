@@ -13,6 +13,9 @@
 //! - (c) [dead selectors](crate::e2e_parity_selectors): a class, `data-*`
 //!   attribute or `data-testid` an e2e selector names exists nowhere in
 //!   `src/` or the Host's served-CSS generators;
+//! - (d) [outcome rows](crate::e2e_parity_outcomes): a Host skin action
+//!   has no declared outcome row in the action→outcome table, the served
+//!   table omits it, or the clickables oracle does not read the table;
 //! - (e) [spec drift](crate::e2e_parity_drift): an e2e file invokes a Tauri
 //!   command `invoke.rs` does not register, posts to a `/wdio/` hook the
 //!   WebDriver build does not route, or listens on an event channel
@@ -137,16 +140,18 @@ pub(crate) fn check_e2e_parity(root: &Path) -> Result<()> {
 
     let packs = pack_ids(root)?;
     let kinds = windows.literal_kinds();
-    let a = crate::e2e_parity_literals::scan(&files, &packs, &kinds);
-    let b = windows.unreached(&files);
+    let literals = crate::e2e_parity_literals::scan(&files, &packs, &kinds);
+    let unreached = windows.unreached(&files);
     let corpus = selector_corpus(root)?;
-    let c = crate::e2e_parity_selectors::dead(&files, &corpus);
-    let e = crate::e2e_parity_drift::Registry::load(root)?.drift(&files);
+    let dead = crate::e2e_parity_selectors::dead(&files, &corpus);
+    let outcomes = crate::e2e_parity_outcomes::check(root)?;
+    let drift = crate::e2e_parity_drift::Registry::load(root)?.drift(&files);
     for (rule, hits) in [
-        ("spec-literal", a),
-        ("window-kind", b),
-        ("dead-selector", c),
-        ("spec-drift", e),
+        ("spec-literal", literals),
+        ("window-kind", unreached),
+        ("dead-selector", dead),
+        ("outcome-row", outcomes),
+        ("spec-drift", drift),
     ] {
         if let Err(err) = report(rule, &hits) {
             failed.push(err.to_string());

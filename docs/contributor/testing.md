@@ -243,6 +243,12 @@ group) fails when the two drift (code in `xtask/src/e2e_parity*.rs`):
   a spec sets itself (`setAttribute`, `dataset.x =`) count as defined. The
   reviewed `ALLOW` table in `xtask/src/e2e_parity_selectors.rs` holds names
   a dependency writes (Kobalte's `data-popper-positioner`).
+- **(d) Every Host action has an outcome row.** Each `SkinAction` variant
+  (`crates/rekindle-types/src/dto/skin_action.rs`) needs an arm of its own
+  in `fn outcome` of `crates/rekindle-node/src/host/skin/outcomes.rs` (no
+  wildcard arm) and an entry in its `fn samples` (the actions the served
+  table holds), and the clickables oracle (`e2e/app/clickables.ts`) must
+  read the table from `/wdio/skin-outcomes`.
 - **(e) No spec drift.** Every `invoke("…")` names a command `invoke.rs`
   registers (or a granted plugin command), every `"/wdio/…"` string a route
   the WebDriver build serves, every `"…-event"` string a channel
