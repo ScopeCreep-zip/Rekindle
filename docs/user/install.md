@@ -98,6 +98,9 @@ dependency version is pinned.
 
 #### Linux (Debian/Ubuntu)
 
+The Linux release and CI builds use Ubuntu 24.04, which supplies the
+PipeWire version required by the native audio backend.
+
 ```sh
 sudo apt install \
     libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libgtk-3-dev \

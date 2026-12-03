@@ -67,6 +67,7 @@ sudo apt install capnproto
 
 Linux (Debian/Ubuntu) requires WebKitGTK 4.1 version 2.40 or later,
 its matching JavaScriptCoreGTK 4.1, GTK 3.24 or later, and libsoup 3.
+Ubuntu 24.04 also supplies the PipeWire headers required by the audio backend.
 
 ```bash
 sudo apt update
