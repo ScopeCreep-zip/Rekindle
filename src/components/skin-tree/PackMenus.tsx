@@ -1,7 +1,10 @@
-import { ContextMenu } from "@kobalte/core/context-menu";
 import { Menubar } from "@kobalte/core/menubar";
-import { type Component, createContext, For, type JSX, Show, useContext } from "solid-js";
-import type { EngineMenu, MenuItem } from "../../ipc/commands/dto_skin_tree";
+import { type Component, createContext, type JSX, Show, useContext } from "solid-js";
+import type { MenuNode } from "../../ipc/commands/dto_skin_menu";
+import type { EngineMenu, SkinAction } from "../../ipc/commands/dto_skin_tree";
+import { BAR_LOOK, MenuEntries } from "../menu/MenuEntries";
+import { MENU_FIT } from "../menu/menu_place";
+import { RowMenu } from "../menu/RowMenu";
 
 /** Whether a menu sits inside the pack's menu bar (one Kobalte `Menubar`,
  *  so hover moves between open menus). */
@@ -18,26 +21,10 @@ export const PackMenuBar: Component<{ attrs: Record<string, unknown>; children: 
 
 /** The served items of one engine menu (the Host's `MenuRegistry`), each
  *  run through the window's dispatcher. */
-const BarItems: Component<{ items: MenuItem[]; run: (item: MenuItem) => void }> = (props) => (
+const BarItems: Component<{ items: MenuNode[]; run: (action: SkinAction) => void }> = (props) => (
   <Menubar.Portal>
-    <Menubar.Content class="menu-dropdown">
-      <For each={props.items}>
-        {(item) => (
-          <>
-            <Show when={item.apart}>
-              <Menubar.Separator class="menu-dropdown-separator" />
-            </Show>
-            <Menubar.Item
-              class={
-                item.danger ? "menu-dropdown-item menu-dropdown-item-danger" : "menu-dropdown-item"
-              }
-              onSelect={() => props.run(item)}
-            >
-              {item.label}
-            </Menubar.Item>
-          </>
-        )}
-      </For>
+    <Menubar.Content class="menu-dropdown menu-panel">
+      <MenuEntries nodes={props.items} run={props.run} look={BAR_LOOK} />
     </Menubar.Content>
   </Menubar.Portal>
 );
@@ -51,13 +38,13 @@ interface MenuProps {
    * label (NodeLabelView), served separately.
    */
   name: string | undefined;
-  items: MenuItem[];
-  run: (item: MenuItem) => void;
+  items: MenuNode[];
+  run: (action: SkinAction) => void;
   children: JSX.Element;
 }
 
 const Menu: Component<MenuProps> = (props) => (
-  <Menubar.Menu>
+  <Menubar.Menu {...MENU_FIT}>
     <Menubar.Trigger class="skin-menu" {...props.attrs} aria-label={props.name}>
       {props.children}
     </Menubar.Trigger>
@@ -83,31 +70,8 @@ export const PackMenu: Component<MenuProps> = (props) => (
 /** A node the pack opens a menu on with a right-click (`ContextMenu<Name>`,
  *  XGlow's right-click `MenuTool`): the node itself is the trigger. */
 export const PackContextMenu: Component<Omit<MenuProps, "menu">> = (props) => (
-  <ContextMenu>
-    <ContextMenu.Trigger as="div" {...props.attrs}>
-      {props.children}
-    </ContextMenu.Trigger>
-    <ContextMenu.Portal>
-      {/* The menu's own name; the trigger keeps its primary action's. */}
-      <ContextMenu.Content class="context-menu" aria-label={props.name}>
-        <For each={props.items}>
-          {(item) => (
-            <>
-              <Show when={item.apart}>
-                <ContextMenu.Separator class="menu-dropdown-separator" />
-              </Show>
-              <ContextMenu.Item
-                class={
-                  item.danger ? "context-menu-item menu-dropdown-item-danger" : "context-menu-item"
-                }
-                onSelect={() => props.run(item)}
-              >
-                {item.label}
-              </ContextMenu.Item>
-            </>
-          )}
-        </For>
-      </ContextMenu.Content>
-    </ContextMenu.Portal>
-  </ContextMenu>
+  // The menu's own name; the trigger keeps its primary action's.
+  <RowMenu attrs={props.attrs} nodes={props.items} run={props.run} label={props.name}>
+    {props.children}
+  </RowMenu>
 );

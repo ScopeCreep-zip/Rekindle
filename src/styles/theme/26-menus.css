@@ -1,0 +1,135 @@
+@layer components {
+
+  /* Every menu (plan item 14; menu audit §4, menu sweep F1–F4, D3): a menu
+   * bar title's dropdown (`.menu-dropdown`), a context menu, a cascade and
+   * the status menus, one look drawn from the skin's menu roles. Xfire's
+   * menus were square, in the pack's menu text (`MenuTextCG`, served as
+   * `menubar.text`) on its menu ground (`menubar.bg`, which the registry
+   * keeps at 4.5:1 under that text), with the system highlight. A role the
+   * skin does not serve yet keeps these tokens: the art hooks below
+   * (`--skin-menu-*`) are absent until the Host serves the pack's piece.
+   *
+   * The panel stays in flow inside Kobalte's positioner (`position:
+   * relative` only lifts it): an out-of-flow panel leaves the positioner
+   * 0 × 0, which never flips, slides or scrolls, and ran off a 407 × 301
+   * window. It takes at most the height the positioner leaves it and
+   * scrolls inside (`components/menu/menu_place.ts`). */
+  .context-menu,
+  .menu-dropdown {
+    position: relative;
+    z-index: var(--z-context-menu);
+    box-sizing: border-box;
+    min-width: 144px;
+    max-height: var(--kb-popper-content-available-height);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 2px 0;
+    background-color: var(--color-xfire-menubar-bg);
+    background-image: var(--skin-menu-panel-image, none);
+    background-size: 100% 100%;
+    border: 1px solid var(--color-xfire-border);
+    border-radius: 0;
+    box-shadow: 2px 2px 0 color-mix(in srgb, var(--color-xfire-shadow) 40%, transparent);
+    font-family: var(--font-family-xfire);
+    font-size: 11px;
+  }
+
+  /* Focus sits on the panel until an item is highlighted: a thin ring
+   * inside it, not the 2px outset ring that read as an accent border. */
+  .context-menu:focus-visible,
+  .menu-dropdown:focus-visible {
+    outline: 1px solid var(--color-xfire-focus-outline);
+    outline-offset: -1px;
+  }
+
+  .context-menu-item,
+  .menu-dropdown-item {
+    color: var(--color-xfire-menubar-text);
+    cursor: default;
+  }
+
+  .menu-row {
+    display: flex;
+    align-items: center;
+    min-height: 20px;
+    padding: 2px 16px 2px 0;
+    white-space: nowrap;
+  }
+
+  /* Pointer and keyboard alike (Kobalte marks the item it focuses). */
+  .context-menu-item[data-highlighted],
+  .menu-dropdown-item[data-highlighted] {
+    background-color: var(--color-xfire-accent);
+    background-image: var(--skin-menu-highlight-image, none);
+    background-size: 100% 100%;
+    color: var(--color-xfire-selection-text);
+  }
+
+  /* Destructive: the Host's intent review is the cue; the ink is a second one. */
+  .context-menu-item-danger,
+  .menu-dropdown-item-danger {
+    color: var(--color-xfire-danger-text);
+  }
+
+  /* A refused item stays listed (never-hide), in the disabled ink, with the
+   * Host's words after its label. */
+  .context-menu-item[data-disabled],
+  .menu-dropdown-item[data-disabled] {
+    color: var(--color-xfire-text-disabled);
+  }
+
+  .menu-row-label {
+    flex: 1 1 auto;
+  }
+
+  .menu-row-reason {
+    margin-left: 8px;
+    font-style: italic;
+  }
+
+  .menu-row-reason::before {
+    content: "(";
+  }
+
+  .menu-row-reason::after {
+    content: ")";
+  }
+
+  /* The mark column every row keeps, so labels align: a checkbox's check, a
+   * radio option's dot. A served mark (`--skin-menu-check-mark`, an image
+   * or a glyph) replaces the drawn one. */
+  .menu-row-mark {
+    display: inline-flex;
+    flex: 0 0 18px;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .menu-mark-check::before {
+    content: var(--skin-menu-check-mark, "✓");
+  }
+
+  .menu-mark-radio::before {
+    content: var(--skin-menu-radio-mark, "●");
+    font-size: 8px;
+  }
+
+  /* A cascade's arrow. */
+  .menu-row-arrow {
+    margin-left: 12px;
+    margin-right: -10px;
+  }
+
+  .menu-row-arrow::before {
+    content: var(--skin-menu-arrow-mark, "▸");
+  }
+
+  .context-menu-separator,
+  .menu-dropdown-separator {
+    height: 1px;
+    margin: 3px 1px;
+    background-color: color-mix(in srgb, var(--color-xfire-menubar-text) 35%, transparent);
+    background-image: var(--skin-menu-separator-image, none);
+    background-size: 100% 100%;
+  }
+}

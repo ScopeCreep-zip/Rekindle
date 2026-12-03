@@ -21,13 +21,6 @@
     margin-left: auto;
   }
 
-  .status-picker-dropdown {
-    position: absolute;
-    bottom: 100%;
-    left: 0;
-    z-index: var(--z-dropdown);
-  }
-
   .status-picker-label {
     margin-left: 8px;
   }

@@ -8,6 +8,7 @@ import {
   routeStatus,
   trackNetworkStatus,
 } from "../../stores/network.store";
+import { MENU_FIT } from "../menu/menu_place";
 import StatusDot from "../status/StatusDot";
 import { handleSelectStatus, statusOptions } from "../status/StatusPicker";
 
@@ -71,16 +72,23 @@ export const StatusText: Component<{ attrs: Record<string, unknown> }> = (props)
 export const StatusList: Component<{ attrs: Record<string, unknown>; children: JSX.Element }> = (
   props
 ) => (
-  <DropdownMenu placement="bottom-end">
+  <DropdownMenu placement="bottom-end" {...MENU_FIT}>
     <DropdownMenu.Trigger class="skin-status-list" {...props.attrs} aria-label="Status">
       {props.children}
     </DropdownMenu.Trigger>
     <DropdownMenu.Portal>
-      <DropdownMenu.Content class="context-menu status-picker-dropdown">
+      <DropdownMenu.Content class="context-menu menu-panel status-picker-dropdown">
         <DropdownMenu.RadioGroup value={authState.status} onChange={handleSelectStatus}>
           <For each={statusOptions}>
             {(option) => (
-              <DropdownMenu.RadioItem class="context-menu-item" value={option.value} closeOnSelect>
+              <DropdownMenu.RadioItem
+                class="context-menu-item menu-row"
+                value={option.value}
+                closeOnSelect
+              >
+                <span class="menu-row-mark" aria-hidden="true">
+                  <DropdownMenu.ItemIndicator class="menu-mark menu-mark-radio" />
+                </span>
                 <StatusDot status={option.value} />
                 <span class="status-picker-label">{option.label}</span>
               </DropdownMenu.RadioItem>

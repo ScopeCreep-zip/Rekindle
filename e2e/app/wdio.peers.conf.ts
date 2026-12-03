@@ -12,5 +12,7 @@ const user = { capabilities: { [APP_CAPABILITY]: { window: "login", display: "na
 export const config: WebdriverIO.MultiRemoteConfig = {
   ...base,
   specs: ["./specs/peers/**/*.e2e.ts"],
+  // The clickables walk is its own run, `pnpm test:app:clickables` (CLICKABLES=1).
+  exclude: process.env.CLICKABLES ? [] : ["./specs/peers/clickables-peers.e2e.ts"],
   capabilities: { alice: user, bob: structuredClone(user) },
 };
