@@ -370,3 +370,25 @@ fn every_control_target_lies_inside_its_window() {
     assert!(seen > 200, "{seen} controls");
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// T19, G10: every built-in's composer slot is served, at its window's
+/// minimum, an aperture with room for one text line (the 14 px label line
+/// and the field's 2 px border on each side) and a usable width.
+#[test]
+fn every_composer_aperture_holds_a_text_line() {
+    use rekindle_types::dto::skin_tree::SlotKey;
+    let layouts = layouts();
+    let mut bad = Vec::new();
+    let mut seen = 0;
+    for l in laid(&layouts)
+        .iter()
+        .filter(|l| l.node.role == NodeRole::Slot(SlotKey::ChatEdit))
+    {
+        seen += 1;
+        if l.b[3] < i32::from(line_box(l.node.role)) + 4 || l.b[2] < 120 {
+            bad.push(format!("{} {} {} {:?}", l.pack, l.window, l.node.id, l.b));
+        }
+    }
+    assert!(seen >= 10, "{seen} composers");
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
