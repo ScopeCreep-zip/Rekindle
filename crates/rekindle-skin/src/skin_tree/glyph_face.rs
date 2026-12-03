@@ -178,34 +178,39 @@ fn dims(frame: &RgbaImage) -> (usize, usize) {
 
 /// The box `[left, top, width, height]` of the largest 8-connected run of
 /// `mask` in a `w`-wide image; `None` for an empty mask.
-pub(super) fn largest_run(mask: &[bool], w: usize) -> Option<[usize; 4]> {
-    let h = if w == 0 { 0 } else { mask.len() / w };
+pub(super) fn largest_run(mask: &[bool], width: usize) -> Option<[usize; 4]> {
+    let height = if width == 0 { 0 } else { mask.len() / width };
     let mut seen = vec![false; mask.len()];
     let mut best: Option<(usize, [usize; 4])> = None;
     for start in 0..mask.len() {
         if !mask[start] || seen[start] {
             continue;
         }
-        let (mut count, mut b) = (0, [w, h, 0, 0]);
+        let (mut count, mut bounds) = (0, [width, height, 0, 0]);
         let mut stack = vec![start];
         seen[start] = true;
-        while let Some(i) = stack.pop() {
-            let (x, y) = (i % w, i / w);
+        while let Some(at) = stack.pop() {
+            let (col, row) = (at % width, at / width);
             count += 1;
-            b = [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)];
-            for (nx, ny) in neighbours(x, y, w, h) {
-                let j = ny * w + nx;
-                if mask[j] && !seen[j] {
-                    seen[j] = true;
-                    stack.push(j);
+            bounds = [
+                bounds[0].min(col),
+                bounds[1].min(row),
+                bounds[2].max(col),
+                bounds[3].max(row),
+            ];
+            for (nx, ny) in neighbours(col, row, width, height) {
+                let next = ny * width + nx;
+                if mask[next] && !seen[next] {
+                    seen[next] = true;
+                    stack.push(next);
                 }
             }
         }
-        if best.is_none_or(|(c, _)| count > c) {
-            best = Some((count, b));
+        if best.is_none_or(|(most, _)| count > most) {
+            best = Some((count, bounds));
         }
     }
-    best.map(|(_, [l, t, r, b])| [l, t, r - l + 1, b - t + 1])
+    best.map(|(_, [left, top, right, bottom])| [left, top, right - left + 1, bottom - top + 1])
 }
 
 fn neighbours(x: usize, y: usize, w: usize, h: usize) -> impl Iterator<Item = (usize, usize)> {
@@ -267,8 +272,9 @@ pub(super) fn knob_cover(
             }
         }
     }
-    let (w, _) = dims(&faces[0]);
+    let (width, _) = dims(&faces[0]);
     let icon = Icon::Stops(siblings);
+    // [left, top, right, bottom], inclusive.
     let mut sweep: Option<[usize; 4]> = None;
     for (i, face) in faces.iter().enumerate() {
         let others: Vec<RgbaImage> = faces
@@ -277,20 +283,30 @@ pub(super) fn knob_cover(
             .filter(|&(j, _)| j != i)
             .map(|(_, f)| f.clone())
             .collect();
-        if let Some([l, t, across, down]) = largest_run(&mask(face, &icon, &others), w) {
-            let [r, b] = [l + across - 1, t + down - 1];
-            sweep = Some(sweep.map_or([l, t, r, b], |[sl, st, sr, sb]| {
-                [sl.min(l), st.min(t), sr.max(r), sb.max(b)]
+        if let Some([left, top, across, down]) = largest_run(&mask(face, &icon, &others), width) {
+            let run = [left, top, left + across - 1, top + down - 1];
+            sweep = Some(sweep.map_or(run, |was| {
+                [
+                    was[0].min(run[0]),
+                    was[1].min(run[1]),
+                    was[2].max(run[2]),
+                    was[3].max(run[3]),
+                ]
             }));
         }
     }
-    let Some([l, t, r, b]) = sweep else {
+    let Some([left, top, right, bottom]) = sweep else {
         return Ok(None);
     };
     let at = |v: usize, by: i32| u16::try_from(i32::try_from(v).ok()? + by).ok();
     let side = |v: usize| u16::try_from(v).ok();
     Ok((|| {
-        Some([at(l, dx)?, at(t, dy)?, side(r - l + 1)?, side(b - t + 1)?])
+        Some([
+            at(left, dx)?,
+            at(top, dy)?,
+            side(right - left + 1)?,
+            side(bottom - top + 1)?,
+        ])
     })())
 }
 
