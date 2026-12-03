@@ -113,9 +113,9 @@ pub(crate) const SURFACES: &[(&str, &[&str])] = &[
 ];
 
 /// Solid's components that only choose what renders and draw nothing.
-/// `ErrorBoundary` renders its children or its `fallback`, whose elements
+/// `Errored` renders its children or its `fallback`, whose elements
 /// sit inside the security element and are checked like any other.
-const CONTROL_FLOW: &[&str] = &["Show", "For", "Index", "Switch", "Match", "ErrorBoundary"];
+const CONTROL_FLOW: &[&str] = &["Show", "For", "Switch", "Match", "Errored"];
 
 /// Attributes that can add a class to an element or hide it.
 const RESTYLING_ATTRS: &[&str] = &["classList", "className", "style", "hidden"];

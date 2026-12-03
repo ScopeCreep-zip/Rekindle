@@ -69,11 +69,11 @@ fn every_element_inside_a_security_element_is_checked() {
 }
 
 #[test]
-fn an_error_boundary_draws_nothing_but_its_fallback_is_checked() {
-    let fixed = r#"<section class="sec-safety-number"><ErrorBoundary fallback={<p class="sec-safety-number-hint">No code</p>}><svg class="sec-safety-number-qr" /></ErrorBoundary></section>"#;
+fn an_errored_boundary_draws_nothing_but_its_fallback_is_checked() {
+    let fixed = r#"<section class="sec-safety-number"><Errored fallback={<p class="sec-safety-number-hint">No code</p>}><svg class="sec-safety-number-qr" /></Errored></section>"#;
     let hits = scan(fixed, &[]);
     assert_eq!(hits.len(), 0, "{hits:?}");
-    let themed = r#"<section class="sec-safety-number"><ErrorBoundary fallback={<p class={dim()}>No code</p>}><svg class="sec-safety-number-qr" /></ErrorBoundary></section>"#;
+    let themed = r#"<section class="sec-safety-number"><Errored fallback={<p class={dim()}>No code</p>}><svg class="sec-safety-number-qr" /></Errored></section>"#;
     assert!(has(
         &scan(themed, &[]),
         "chooses its class with an expression"
