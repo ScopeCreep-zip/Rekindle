@@ -17,7 +17,8 @@ function compactFaults(): string[] {
   if (getComputedStyle(root).borderTopWidth !== "1px") result.push("Missing frame edge");
   if (root.querySelector("[data-reflow-show=none]")) result.push("Rendered decorative nodes");
   const rows = root.querySelectorAll(".group-chat-header, .chat-peer-status");
-  const overflow = [root, ...rows].filter(
+  const body = root.querySelector(".skin-reflow-body");
+  const overflow = [root, ...(body ? [body] : []), ...rows].filter(
     (element) => element.scrollWidth > element.clientWidth + 1
   );
   result.push(...overflow.map((element) => `Horizontal overflow in ${element.className}`));
@@ -111,6 +112,32 @@ function placeFaults(): string[] {
         !d.contains(m) &&
         meets(m.getBoundingClientRect(), d.getBoundingClientRect())
     );
+  // A resize grip lies in the frame's border zone, over no control and no
+  // drawn node: a transparent grip still takes the press (Linux skc43).
+  const pressable = Array.from(
+    root.querySelectorAll(
+      "[role=button], [role=menuitem], [role=tab], a, button, input, textarea, select, [data-skin-action]"
+    )
+  );
+  // What of a node shows: the body scrolls and clips inside the grip zone.
+  const port = root.querySelector(".skin-reflow-body") ?? root;
+  const r = port.getBoundingClientRect();
+  const left = r.left + port.clientLeft;
+  const top = r.top + port.clientTop;
+  const shown = (d: Element): DOMRect => {
+    const b = d.getBoundingClientRect();
+    const x = Math.max(b.left, left);
+    const y = Math.max(b.top, top);
+    const w = Math.min(b.right, left + port.clientWidth) - x;
+    const h = Math.min(b.bottom, top + port.clientHeight) - y;
+    return new DOMRect(x, y, Math.max(w, 0), Math.max(h, 0));
+  };
+  for (const g of Array.from(root.querySelectorAll(".skin-reflow-grip"))) {
+    const over = [...drawn, ...pressable].find(
+      (d) => seen(d) && !g.contains(d) && meets(g.getBoundingClientRect(), shown(d))
+    );
+    if (over) result.push(`Grip ${(g as HTMLElement).dataset.reflowEdge} lies over ${id(over)}`);
+  }
   for (const m of Array.from(root.querySelectorAll("[data-reflow-show=mount]"))) {
     const over = seen(m) && !m.matches("[data-skin-role=drag]") ? lies(m) : undefined;
     if (over) result.push(`Mount ${id(m)} lies over ${id(over)}`);
