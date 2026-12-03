@@ -86,6 +86,9 @@ ignore = [
     # report now uses postcard, our wire codec), `atty` (clap 3 came only
     # from nnnoiseless's default `bin` CLI feature, now off). Each entry
     # below has no maintained drop-in today; the reason names who pulls it.
+    # RustSec withdrew RUSTSEC-2024-0410 through RUSTSEC-2024-0420 after
+    # gtk3-rs maintenance resumed. The GTK 3 bindings (gtk 0.19) use glib
+    # 0.22, outside the affected range of RUSTSEC-2024-0429.
     { id = "RUSTSEC-2026-0543", reason = "chrono: our direct use (quiet hours, CLI/TUI/xtask timestamps) moves to a maintained time crate in its own slice with chrono-tz; no safe upgrade exists (review by 2027-02-20)" },
     { id = "RUSTSEC-2026-0555", reason = "chrono-tz: quiet-hours IANA zones in src-tauri; replaced together with chrono in its own slice; no safe upgrade exists (review by 2027-02-20)" },
     { id = "RUSTSEC-2024-0436", reason = "paste: build-time proc-macro under veilid-core's pinned tree (netlink, macro_rules_attribute; ADR 0025 preserves the packaged lock) (review by 2027-02-20)" },
