@@ -1,6 +1,7 @@
 import { batch } from "solid-js";
 import { produce, reconcile } from "solid-js/store";
 import { handleLoadChannelThreads } from "../../actions/community/events_threads";
+import { handleListCommunityInvites } from "../../actions/community/invites";
 import {
   handleLoadAutoModRules,
   handleLoadExpressions,
@@ -243,16 +244,9 @@ function applyGovernance(g: GovernanceEvent): void {
     return;
   }
 
-  if ("inviteCreated" in g) {
-    // Re-read the Host's list, which carries each invite's fingerprint
-    // (plan E7.15), when this window shows the invites.
-    const community = g.inviteCreated.community;
-    if (communityState.communityInvites[community] !== undefined) {
-      void commands
-        .listCommunityInvites(community)
-        .then((invites) => setCommunityState("communityInvites", community, invites))
-        .catch((e) => console.error("[Community] Failed to re-list invites:", e));
-    }
+  if ("inviteCreated" in g || "inviteJoinInboxChanged" in g) {
+    const { community } = "inviteCreated" in g ? g.inviteCreated : g.inviteJoinInboxChanged;
+    void handleListCommunityInvites(community, true);
     return;
   }
 
