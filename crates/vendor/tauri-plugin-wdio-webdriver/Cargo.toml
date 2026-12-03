@@ -14,7 +14,7 @@ workspace = true
 [dependencies]
 async-trait = "0.1"
 axum = "0.8"
-base64 = "0.22"
+base64 = "0.23"
 parking_lot = "0.12"
 rekindle-secrets = { path = "../../rekindle-secrets" }
 serde = { version = "1.0", features = [ "derive" ] }

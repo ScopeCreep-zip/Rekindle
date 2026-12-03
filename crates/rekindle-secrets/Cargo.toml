@@ -13,12 +13,12 @@ workspace = true
 aes-gcm = "0.11"
 blake3 = "1"
 ed25519-dalek = { version = "=3.0.0", features = [ "rand_core", "zeroize" ] }
-hkdf = "0.12"
+hkdf = "0.13"
 rekindle-types = { path = "../rekindle-types" }
 # `RandomSource` (plan C9.2): keys an engine mints come from its injected
 # generator, so a seeded run fixes them. AEAD nonces stay on `OsRng`.
 rekindle-utils = { path = "../rekindle-utils" }
-sha2 = "0.10"
+sha2 = "0.11"
 x25519-dalek = { version = "=3.0.0", features = [ "static_secrets" ] }
 # RFC 9180 HPKE for MEK wrapping v2 — the same crate veilid-core uses
 # (already in the dependency graph transitively). X25519-DHKEM +
@@ -30,7 +30,7 @@ libcrux-ml-kem = { workspace = true }
 parking_lot = { workspace = true }
 # `forked_random`: ChaCha20 with fast-key erasure, the cipher state wiped on
 # drop (audit C-1).
-chacha20 = { version = "=0.10.2", features = [ "legacy", "zeroize" ] }
+chacha20 = { version = "=0.10.1", features = [ "legacy", "zeroize" ] }
 rand = { workspace = true }
 # `friend_token`: the request token's base32 spelling and its
 # constant-time comparison (plan E2.5, D17).
@@ -43,4 +43,4 @@ region = "4"
 tracing = { workspace = true }
 
 [dev-dependencies]
-curve25519-dalek = { version = "=5.1.0", features = [ "rand_core", "digest" ] }
+curve25519-dalek = { version = "=5.0.0", features = [ "rand_core", "digest" ] }

@@ -73,13 +73,11 @@ fn main() {
     //   macOS:   brew install capnp
     //   Linux:   apt install capnproto (or nix-shell -p capnproto)
     if let Some(capnp_path) = find_capnp() {
-        if let Ok(output) = std::process::Command::new(&capnp_path)
+        if std::process::Command::new(&capnp_path)
             .arg("--version")
             .output()
+            .is_ok_and(|output| output.status.success())
         {
-            let version = String::from_utf8_lossy(&output.stdout);
-            println!("cargo:warning=Using capnp: {}", version.trim());
-
             // If capnp is not in PATH, add its directory to PATH for capnpc
             if capnp_path.to_string_lossy() != "capnp" {
                 if let Some(parent) = capnp_path.parent() {

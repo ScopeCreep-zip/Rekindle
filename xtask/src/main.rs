@@ -123,6 +123,7 @@ mod bare_spawn;
 mod boundaries;
 mod capnp_bounds;
 mod cargo_meta;
+mod chacha20_backend;
 mod cli;
 mod contrast_pairs;
 mod css;
@@ -354,7 +355,11 @@ fn dispatch(cmd: &Command) -> Result<()> {
                 ),
                 (
                     "veilid-dependency-parity",
-                    Box::new(|| veilid_parity::check(&root)),
+                    Box::new(|| veilid_parity::check(&root, false)),
+                ),
+                (
+                    "chacha20-backend",
+                    Box::new(|| chacha20_backend::check(&root)),
                 ),
                 (
                     "supply-chain",
@@ -394,7 +399,9 @@ fn dispatch(cmd: &Command) -> Result<()> {
         Command::CheckRelease => release_build::check_release(&root),
         Command::CheckRoleIds => role_ids::check_role_ids(&root),
         Command::CheckVeilidDhtCalls => veilid_dht_calls::check_veilid_dht_calls(&root),
-        Command::CheckVeilidParity => veilid_parity::check(&root),
+        Command::CheckVeilidParity { print_align } => veilid_parity::check(&root, *print_align),
+        Command::GenVeilidIgnores => veilid_parity::generate_ignores(&root),
+        Command::CheckChacha20Backend => chacha20_backend::check(&root),
         Command::CheckSqlite => sqlite::check_sqlite(&root),
         Command::CheckNoManagedDb => no_managed_db::check_no_managed_db(&root),
         Command::CheckTestFixtures => test_fixtures::check_test_fixtures(&root),

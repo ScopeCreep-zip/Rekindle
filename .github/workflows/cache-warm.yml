@@ -38,10 +38,6 @@ jobs:
     env: &ci-env
       CARGO_TERM_COLOR: always
       # Target flags preserve the checked-in platform flags.
-      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-D warnings"
-      CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS: "-D warnings"
-      CARGO_TARGET_X86_64_APPLE_DARWIN_RUSTFLAGS: "-D warnings"
-      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: "-D warnings"
       RUST_BACKTRACE: 1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -1,22 +1,17 @@
-# Veilid lockfile reference
+# Veilid 0.5.8 packaged lock
 
-`v0.5.8.lock` is the unmodified Cargo.lock from the public Veilid
-[v0.5.8 tag](https://gitlab.com/veilid/veilid/-/tree/v0.5.8), commit
-`759da70be95497cfaa2e0bb8c122b16c8cac449e`.
+`v0.5.8.lock` is the verbatim `Cargo.lock` published in the crates.io
+`veilid-core 0.5.8` archive. The package is built from upstream tag
+`v0.5.8` (commit `759da70be95497cfaa2e0bb8c122b16c8cac449e`).
 
-Its SHA-256 is
-`2ac4641266b9de6e1946037c7bda6f6487981eafa68eb2d1ec6666c1c1760aaa`.
+| Artifact | SHA-256 |
+| --- | --- |
+| `veilid-core-0.5.8.crate` | `9ffd7c725d8ceba0b22a8a84d12783448c0d3ec7d4ec92d7c44f6fc089da29e8` |
+| Packaged `Cargo.lock` | `e092ff9661fb46fef32ca7733affecf0f4890a72e7a207e17f5935afae5d0083` |
 
-`cargo xtask check-veilid-parity` verifies the reference digest, compares
-the workspace and contract locks with the tagged package versions, and
-verifies that the Veilid crates come from crates.io. The standard
-`cargo xtask check` and PR guardrails run the same check.
-
-Rekindle uses the published Veilid crates without source changes. Shared
-dependency versions follow this lock, with reviewed replacements for
-upstream security fixes and yanked releases. The parity command rejects the
-superseded versions for the entries in `SECURITY_PINS`. The original lock
-stays available to review each replacement when updating Veilid.
-
-`cargo deny` still applies the normal advisory and yank policy. The parity
-pins cannot suppress an advisory.
+`cargo xtask check-veilid-parity` checks versions, sources and checksums
+in the resolved Veilid dependency graphs of both Rekindle workspaces.
+`exceptions.toml` records copies used only outside those graphs when
+their parents require a different release. A change in parents requires
+review. Use `cargo xtask gen-veilid-ignores` after an intentional change to
+the covered graph.

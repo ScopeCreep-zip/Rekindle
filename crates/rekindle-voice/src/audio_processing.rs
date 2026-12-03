@@ -1,3 +1,5 @@
+use aec3::nodes::audio::AudioFormat;
+use aec3::pipelines::linear::{self, LinearPipeline};
 use nnnoiseless::DenoiseState;
 
 /// Result of processing a capture frame through the audio pipeline.
@@ -7,19 +9,6 @@ pub struct ProcessedFrame {
     /// Whether the frame contains speech (VAD result).
     pub is_speech: bool,
 }
-
-/// Newtype wrapper to allow `VoipAec3` to be used in async tasks.
-///
-/// `VoipAec3` is `!Send + !Sync` due to internal raw pointers, but it is only
-/// ever accessed from a single task at a time (the voice send loop). The tokio
-/// runtime may migrate the task between OS threads, which requires `Send`.
-/// This is safe because no concurrent access occurs.
-struct SendableAec3(aec3::voip::VoipAec3);
-
-// SAFETY: VoipAec3 is !Send due to internal raw pointers, but we only ever
-// access it from a single tokio task (voice send loop). The runtime may migrate
-// the task between threads but never accesses it concurrently.
-unsafe impl Send for SendableAec3 {}
 
 /// Audio processor that chains echo cancellation, noise suppression, and VAD.
 ///
@@ -36,7 +25,7 @@ unsafe impl Send for SendableAec3 {}
 /// are 960 samples (20ms), so we process two sub-frames per call.
 pub struct AudioProcessor {
     denoiser: Box<DenoiseState<'static>>,
-    echo_canceller: Option<SendableAec3>,
+    echo_canceller: Option<LinearPipeline>,
     /// Whether noise suppression is enabled (can be toggled at runtime).
     noise_suppression_enabled: bool,
     /// Whether echo cancellation is enabled.
@@ -49,8 +38,15 @@ pub struct AudioProcessor {
     is_speaking: bool,
 }
 
-const SAMPLE_RATE: usize = crate::SAMPLE_RATE_HZ as usize;
-const CHANNELS: usize = crate::CHANNELS as usize;
+fn build_echo_canceller() -> aec3::graph::GraphResult<LinearPipeline> {
+    let format = AudioFormat::ten_ms(crate::SAMPLE_RATE_HZ, crate::CHANNELS);
+    linear::builder(format, format)
+        .enable_high_pass_filter(false)
+        .enable_noise_suppression(false)
+        .enable_gain_controller2(false)
+        .enable_post_filter(false)
+        .build()
+}
 
 impl AudioProcessor {
     /// Create a new audio processor.
@@ -70,8 +66,8 @@ impl AudioProcessor {
         let hold_frames = vad_hold_ms.checked_div(frame_duration_ms).unwrap_or(0);
 
         let echo_canceller = if echo_cancellation {
-            match aec3::voip::VoipAec3::builder(SAMPLE_RATE, CHANNELS, CHANNELS).build() {
-                Ok(aec) => Some(SendableAec3(aec)),
+            match build_echo_canceller() {
+                Ok(aec) => Some(aec),
                 Err(e) => {
                     tracing::warn!(error = ?e, "failed to create AEC3 — echo cancellation disabled");
                     None
@@ -177,11 +173,12 @@ impl AudioProcessor {
         ) {
             (true, Some(aec), Some(reference)) if !reference.is_empty() => {
                 let mut aec_output = vec![0.0f32; sub_frame_size];
-                match aec
-                    .0
-                    .process(input, Some(reference), false, &mut aec_output)
-                {
-                    Ok(_metrics) => aec_output,
+                let processed = aec
+                    .handle_render_frame(reference)
+                    .and_then(|()| aec.process_capture_frame(input, &mut aec_output));
+                match processed {
+                    Ok(true) => aec_output,
+                    Ok(false) => input.to_vec(),
                     Err(e) => {
                         tracing::trace!(error = ?e, "AEC3 process failed — passing through");
                         input.to_vec()
@@ -250,7 +247,7 @@ impl AudioProcessor {
         let mut pos = 0;
         while pos + sub_frame_size <= speaker_audio.len() {
             let sub_frame = &speaker_audio[pos..pos + sub_frame_size];
-            if let Err(e) = aec.0.handle_render_frame(sub_frame) {
+            if let Err(e) = aec.handle_render_frame(sub_frame) {
                 tracing::trace!(error = ?e, "AEC3 render feed failed");
             }
             pos += sub_frame_size;
@@ -265,10 +262,7 @@ impl AudioProcessor {
 
         // Re-create AEC3 if it was enabled
         if self.echo_cancellation_enabled {
-            self.echo_canceller = aec3::voip::VoipAec3::builder(SAMPLE_RATE, CHANNELS, CHANNELS)
-                .build()
-                .ok()
-                .map(SendableAec3);
+            self.echo_canceller = build_echo_canceller().ok();
         }
     }
 

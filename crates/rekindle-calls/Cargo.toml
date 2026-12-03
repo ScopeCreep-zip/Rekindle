@@ -11,13 +11,13 @@ workspace = true
 
 [dependencies]
 hex = { workspace = true }
-hkdf = "0.12"
+hkdf = "0.13"
 rand = { workspace = true }
 rekindle-secrets = { path = "../rekindle-secrets" }               # SFrame sender state on CallState
 rekindle-types = { path = "../rekindle-types" }
 rekindle-utils = { path = "../rekindle-utils" }
 serde = { workspace = true }
-sha2 = "0.10"
+sha2 = "0.11"
 thiserror = { workspace = true }
 x25519-dalek = { version = "=3.0.0", features = [ "static_secrets", "getrandom" ] }
 zeroize = { version = "1", features = [ "derive" ] }
