@@ -52,12 +52,22 @@ fn every_built_in_skin_routes_its_notifications_control_to_the_inbox() {
                     .map(|node| (shell, node))
             })
             .unwrap_or_else(|| panic!("{} has no Rekindle menu control", pack.id));
+        // One owner (plan item 14): the window's own inbox control where
+        // the pack draws one, else the Rekindle menu's item.
         let item = shell
             .menus
             .items(EngineMenu::File)
             .iter()
-            .find(|item| item.label == "Notifications")
-            .unwrap_or_else(|| panic!("{} has no Notifications menu item", pack.id));
+            .find(|item| item.run == A::OpenNotifications);
+        let own = press_for(&shell.root, &|a| *a == A::OpenNotifications);
+        assert!(
+            item.is_some() != own.is_some(),
+            "{}: the inbox needs exactly one owner (menu {}, pack {:?})",
+            pack.id,
+            item.is_some(),
+            own
+        );
+        let menu_node = own.unwrap_or(menu_node);
         let (window, expected) = if let Some(popup) = &shell.popup {
             assert!(
                 press_for(&main.root, &|a| {
@@ -81,20 +91,11 @@ fn every_built_in_skin_routes_its_notifications_control_to_the_inbox() {
             ("buddy-list".into(), (SkinRun::Shell(inbox.clone()), None))
         };
         assert_eq!(
-            resolve_press(&window, menu_node, item.run.clone()),
+            resolve_press(&window, menu_node, A::OpenNotifications),
             expected,
             "{}",
             pack.id
         );
-
-        if pack.id == "symbiosis" {
-            let node = press_for(&main.root, &|a| *a == A::OpenNotifications);
-            assert_eq!(node.as_deref(), Some("ButtonNotificationsTab"));
-            assert_eq!(
-                resolve_press("buddy-list", node.unwrap(), A::OpenNotifications),
-                (SkinRun::Shell(inbox.clone()), None)
-            );
-        }
     }
     assert_eq!(
         run(&A::ShowView(EngineView::Notifications)),

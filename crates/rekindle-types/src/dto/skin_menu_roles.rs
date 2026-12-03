@@ -12,7 +12,7 @@
 use super::skin_action::{
     Capability, EngineMenu, EngineView, PackUrl, SkinAction as A, SkinSettingsTab,
 };
-use super::skin_menu_node::{live, MenuNode, MenuNodeBase, MenuRadioOption, MenuTarget};
+use super::skin_menu_node::{live, MenuNode, MenuNodeBase, MenuRadioOption, TargetKind};
 use crate::presence::SessionStatus;
 
 /// The window a menu is scoped to.
@@ -35,6 +35,7 @@ fn base(id: &str, label: &str) -> MenuNodeBase {
         refusal: None,
         danger: false,
         target: None,
+        acts_on: None,
         needs: None,
     }
 }
@@ -48,10 +49,10 @@ fn act(id: &str, label: &str, run: A) -> MenuNode {
 }
 
 /// A command on `target`, refused while `needs` is.
-fn on(id: &str, label: &str, run: A, target: MenuTarget, needs: Option<Capability>) -> MenuNode {
+fn on(id: &str, label: &str, run: A, target: TargetKind, needs: Option<Capability>) -> MenuNode {
     MenuNode::Action {
         base: MenuNodeBase {
-            target: Some(target),
+            acts_on: Some(target),
             needs,
             ..base(id, label)
         },
@@ -87,7 +88,7 @@ fn window(prefix: &str) -> Vec<MenuNode> {
     vec![
         MenuNode::Checkbox {
             base: MenuNodeBase {
-                target: Some(MenuTarget::Window),
+                acts_on: Some(TargetKind::Window),
                 ..base(&format!("{prefix}.{}", live::ALWAYS_ON_TOP), "Always on Top")
             },
             checked: false,
@@ -170,7 +171,7 @@ fn main_tools() -> Vec<MenuNode> {
             "tools.addFriend",
             "Add Friend…",
             A::AddFriend,
-            MenuTarget::Window,
+            TargetKind::Window,
             Some(Capability::AddFriend),
         ),
         act("tools.newChat", "New Chat…", A::NewChat),
@@ -266,7 +267,7 @@ fn community_file(prefix: &str) -> Vec<MenuNode> {
         &format!("{prefix}.leave"),
         "Leave Community",
         A::LeaveCommunity,
-        MenuTarget::Community,
+        TargetKind::Community,
         Some(Capability::LeaveCommunity),
     ))];
     nodes.push(sep(&format!("{prefix}.sep.window")));
@@ -282,7 +283,7 @@ fn chat_actions(prefix: &str) -> Vec<MenuNode> {
             &format!("{prefix}.{id}"),
             label,
             run,
-            MenuTarget::Friend,
+            TargetKind::Friend,
             needs,
         )
     };
@@ -364,7 +365,7 @@ fn group_actions(prefix: &str) -> Vec<MenuNode> {
             &format!("{prefix}.{id}"),
             label,
             run,
-            MenuTarget::Group,
+            TargetKind::Group,
             needs,
         )
     };
@@ -455,7 +456,7 @@ fn community_actions(prefix: &str) -> Vec<MenuNode> {
             &format!("{prefix}.{id}"),
             label,
             run,
-            MenuTarget::Community,
+            TargetKind::Community,
             needs,
         )
     };

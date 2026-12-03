@@ -37,6 +37,8 @@ pub(crate) struct Reads {
     /// A community window's selection, its community read from the joined
     /// ones (`super::community::read`).
     pub community: Option<super::community::CommunityRead>,
+    /// The pressed window's Always on Top (`AlwaysOnTop` flips it).
+    pub on_top: bool,
 }
 
 /// The call one window's leave acts on, by the window's kind.
@@ -221,7 +223,12 @@ pub(crate) async fn load(
         }
         _ => None,
     };
+    let on_top = match request {
+        IpcRequest::RunSkinAction { window, .. } => ctx.skin.on_top.get(window),
+        _ => false,
+    };
     Ok(Reads {
+        on_top,
         rooms,
         friend_game,
         show_call,

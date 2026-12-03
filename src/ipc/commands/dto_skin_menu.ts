@@ -17,12 +17,12 @@
  * row) builds the same tree around its own handlers.
  */
 
-import type { EngineMenu, MenuItem, SkinAction } from "./dto_skin_tree";
+import type { Capability, EngineMenu, MenuItem, SkinAction } from "./dto_skin_tree";
 import type { SessionStatus } from "./types";
 
 /** What an item acts on, as the Host resolved it: the outcome oracle and the
  *  logs name it; selecting the item runs `run`, which already carries it. */
-type MenuTarget =
+export type MenuTarget =
   | { kind: "window" }
   | { kind: "friend"; key: string }
   | { kind: "group"; id: string }
@@ -42,6 +42,25 @@ interface NodeBase {
   refusal?: string | null;
   /** Destroys something: the Host routes it through its intent review. */
   danger?: boolean;
+  /** Bound by `bindMenu` from `actsOn` and the window's live target. */
+  target?: MenuTarget;
+  /** What the item acts on, served with the shape (`TargetKind`). */
+  actsOn?: TargetKind;
+  /** The capability whose refusal disables it: its words are the refusal. */
+  needs?: Capability;
+}
+
+/** `TargetKind`: the shape's half of a `MenuTarget`. */
+export type TargetKind = "window" | "friend" | "group" | "community" | "server";
+
+/** `MenuLive`: a window's menu live values, carried on its signals. */
+export interface MenuLive {
+  /** Each radio group's chosen value, by group id (`status`, `skin`). */
+  selected: Record<string, string>;
+  /** Each check's state, by its id's last segment (`alwaysOnTop`). */
+  checked: Record<string, boolean>;
+  /** The options of each radio group the Host lists live (`skin`). */
+  choices: Record<string, MenuRadioOption<SkinAction>[]>;
   target?: MenuTarget;
 }
 
@@ -60,7 +79,7 @@ export interface MenuCheckboxNode<Run> extends NodeBase {
 }
 
 /** One choice of a radio group. */
-interface MenuRadioOption<Run> extends NodeBase {
+export interface MenuRadioOption<Run> extends NodeBase {
   value: string;
   run: Run;
 }
@@ -145,4 +164,46 @@ export function menuNodes(
     out.push({ kind: "action", id, label: item.label, run: item.run, danger: item.danger });
   });
   return out;
+}
+
+/**
+ * `nodes` with the window's live values (`rekindle_types::dto::skin_menu_node::bind`,
+ * mirrored): each radio group's selection and live options, each check's
+ * state, each item's target, and the refusal words of the capability it
+ * needs while that capability is refused. Nothing is decided here.
+ */
+export function bindMenu(
+  nodes: MenuNode[],
+  live: MenuLive | undefined,
+  refusal: (c: Capability) => string | undefined
+): MenuNode[] {
+  if (!live) return nodes;
+  const base = <T extends NodeBase>(n: T): T => ({
+    ...n,
+    refusal: n.needs ? (refusal(n.needs) ?? null) : n.refusal,
+    target:
+      n.actsOn === "window"
+        ? { kind: "window" }
+        : n.actsOn && live.target?.kind === n.actsOn
+          ? live.target
+          : n.target,
+  });
+  return nodes.map((n): MenuNode => {
+    switch (n.kind) {
+      case "action":
+        return base(n);
+      case "checkbox":
+        return { ...base(n), checked: live.checked[n.id.split(".").pop() ?? n.id] ?? false };
+      case "radioGroup":
+        return {
+          ...n,
+          selected: live.selected[n.id] ?? null,
+          options: n.options.length > 0 ? n.options : (live.choices[n.id] ?? []),
+        };
+      case "submenu":
+        return { ...base(n), items: bindMenu(n.items, live, refusal) };
+      case "separator":
+        return n;
+    }
+  });
 }

@@ -14,7 +14,7 @@ use rekindle_ipc::protocol::{
     GroupDmRequest, IpcRequest, IpcResponse, LobbyRequest, ServersRequest, TransferRequest,
 };
 use rekindle_types::dto::local_search::LocalSearchScope;
-use rekindle_types::dto::skin_action::{EngineView, MenuRegistry, SkinAction as A};
+use rekindle_types::dto::skin_action::{EngineView, SkinAction as A};
 use rekindle_types::dto::skin_run::{CallOp, ShellOp, ShellPanel, SkinRun, SkinSelection};
 use rekindle_types::dto::transfer::TransferTarget;
 use rekindle_types::friend::GameInfoState;
@@ -400,13 +400,24 @@ pub(crate) fn map(
         A::JoinGameLobby | A::LeaveGameLobby | A::LaunchGameLobby => rooms::lobby(action, rooms),
         // Deleting a room is leaving it (SK2-G §6); a picture or video's
         // delete is the media library's (E7.2 G14).
-        A::DeleteSelected => match &rooms.selected {
-            Some(Room::Joined(group_id)) => Ok(Request(Box::new(IpcRequest::GroupDm(
+        // A download's delete forgets the transfer (its file kept); with
+        // nothing selected the Host says what to select, except in the
+        // pictures and videos views, whose library is E7.2 G14.
+        A::DeleteSelected => match (&rooms.selected, transfer, search) {
+            (Some(Room::Joined(group_id)), ..) => Ok(Request(Box::new(IpcRequest::GroupDm(
                 GroupDmRequest::Leave {
                     group_id: group_id.clone(),
                 },
             )))),
-            _ => Ok(gap(action)),
+            (_, Some((attachment_id, _)), _) => transfer_request(TransferRequest::Remove {
+                attachment_id: attachment_id.clone(),
+                delete_file: false,
+            }),
+            (_, None, None) => Ok(gap(action)),
+            (_, None, Some(_)) => Err(IpcResponse::error(
+                409,
+                "Select a room or a download first.",
+            )),
         },
         A::JoinFriend => join_friend(&selected()?, reads.friend_game.as_ref()),
         A::AddServer => add_server(server),
@@ -433,16 +444,16 @@ pub(crate) fn map(
         A::Maximize => shell(ShellOp::Maximize),
         A::Close => shell(ShellOp::Close),
         A::Resize(e) => shell(ShellOp::Resize(*e)),
-        A::Menu(m) | A::ContextMenu(m) => {
-            if MenuRegistry::FEATURE_GAPS.contains(m) {
-                Ok(gap(action))
-            } else {
-                shell(ShellOp::OpenMenu {
-                    menu: *m,
-                    context: matches!(action, A::ContextMenu(_)),
-                })
-            }
-        }
+        A::Menu(m) | A::ContextMenu(m) => shell(ShellOp::OpenMenu {
+            menu: *m,
+            context: matches!(action, A::ContextMenu(_)),
+        }),
+        // The window's Always on Top flips what the Host keeps for it
+        // (`OnTop`, committed by `answer` once the press is admitted).
+        A::AlwaysOnTop => shell(ShellOp::SetAlwaysOnTop { on: !reads.on_top }),
+        A::UseSkin(choice) => Ok(Request(Box::new(IpcRequest::SkinSelect {
+            id: choice.id.clone(),
+        }))),
         A::ShowView(v) => shell(ShellOp::ShowView(*v)),
         A::GroupPage { group, page } => shell(ShellOp::GroupPage {
             group: *group,
@@ -527,7 +538,6 @@ fn gap_name(action: &A) -> (String, Option<&'static str>) {
         A::OpenOverlayOptions => (name("Overlay options"), OVERLAY),
         A::AttachedClose => (name("Closing an attached overlay window"), OVERLAY),
         A::BrowseBack | A::BrowseForward => (name("The overlay browser"), OVERLAY),
-        A::Menu(m) | A::ContextMenu(m) => (format!("The {m:?} menu"), Some("E7.2 G9")),
         other => (format!("{other:?}"), None),
     }
 }
@@ -576,14 +586,45 @@ pub(crate) fn resolve(
     }
 }
 
+/// Each window's Always on Top, by label (`AlwaysOnTop`): what its menus'
+/// check shows and the next press flips.
+#[derive(Debug, Default)]
+pub(crate) struct OnTop(parking_lot::Mutex<std::collections::BTreeSet<String>>);
+
+impl OnTop {
+    pub(crate) fn get(&self, window: &str) -> bool {
+        self.0.lock().contains(window)
+    }
+
+    fn flip(&self, window: &str) {
+        let mut all = self.0.lock();
+        if !all.remove(window) {
+            all.insert(window.to_owned());
+        }
+    }
+
+    /// A window closed: its state goes with it.
+    pub(crate) fn forget(&self, window: &str) {
+        self.0.lock().remove(window);
+    }
+}
+
 /// The router's answer to an admitted `RunSkinAction` (its run was
 /// resolved by [`resolve`]; `HostApi::call` answers with it), and to
-/// `SkinSelectionSet`.
-pub(crate) fn answer(selections: &Selections, request: IpcRequest) -> IpcResponse {
+/// `SkinSelectionSet`. An admitted `AlwaysOnTop` commits its flip.
+pub(crate) fn answer(skin: &super::SkinState, request: IpcRequest) -> IpcResponse {
     match request {
+        IpcRequest::RunSkinAction {
+            window,
+            action: A::AlwaysOnTop,
+            ..
+        } => {
+            skin.on_top.flip(&window);
+            IpcResponse::ok(&())
+        }
         IpcRequest::RunSkinAction { .. } => IpcResponse::ok(&()),
         IpcRequest::SkinSelectionSet { window, selection } => {
-            selections.set(&window, selection);
+            skin.selection.set(&window, selection);
             IpcResponse::ok(&())
         }
         other => unreachable!("{} is not a skin action request", other.name()),

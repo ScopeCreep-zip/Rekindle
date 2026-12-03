@@ -18,6 +18,8 @@ mod actions_tests;
 mod call_fixtures;
 pub(crate) mod capability;
 #[cfg(test)]
+mod clickables_tests;
+#[cfg(test)]
 mod capability_tests;
 pub(crate) mod community;
 #[cfg(test)]
@@ -35,6 +37,12 @@ pub(crate) mod login;
 mod popup_selection_tests;
 pub(crate) mod press_trace;
 pub(crate) mod reads;
+mod menu_live;
+#[cfg(any(test, all(feature = "webdriver-test", debug_assertions)))]
+pub(crate) mod outcome_table;
+pub(crate) mod outcomes;
+#[cfg(test)]
+mod outcomes_tests;
 pub(crate) mod rooms;
 pub(crate) mod serve;
 mod shown;
@@ -77,6 +85,8 @@ pub(crate) struct SkinState {
     pub(crate) launchers: actions::Launchers,
     /// Each skin window's current view (SK2-G §8, `SearchFor`).
     pub(crate) views: actions::Views,
+    /// Each skin window's Always on Top (plan item 14).
+    pub(crate) on_top: actions::OnTop,
     /// Each skin window's state signals (plan SK2-A4 step 3).
     pub(crate) signals: signals::SignalState,
     /// The apply failures already told, so N windows failing one skin the

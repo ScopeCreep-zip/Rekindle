@@ -6,6 +6,7 @@
 // An operation no registered group takes still answers in the window: the
 // dispatcher's "has no handler in this window" (skin.actions runShellOp),
 // never a silent drop, since an imported pack may lay what no built-in does.
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { commands } from "../ipc/commands";
 import type { ShellOp } from "../ipc/commands/dto_skin_run";
 import { transferCommands } from "../ipc/commands/dto_transfer";
@@ -37,6 +38,11 @@ export function menuOps(op: ShellOp): boolean {
       return true;
     case "quit":
       handleQuit();
+      return true;
+    case "setAlwaysOnTop":
+      getCurrentWindow()
+        .setAlwaysOnTop(op.arg.on)
+        .catch((e) => addToast(errorMessage(e), "error"));
       return true;
     default:
       return false;

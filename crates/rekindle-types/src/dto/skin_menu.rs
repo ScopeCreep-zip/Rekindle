@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use super::skin_action::{EngineMenu, PackUrl, SkinAction};
 use super::skin_layout::SkinWindow;
 pub use super::skin_menu_node::{
-    bind, live, MenuLive, MenuNode, MenuNodeBase, MenuRadioOption, MenuTarget,
+    bind, live, MenuLive, MenuNode, MenuNodeBase, MenuRadioOption, MenuTarget, TargetKind,
 };
 use super::skin_menu_roles::{canonical, menu_for, Scope};
 

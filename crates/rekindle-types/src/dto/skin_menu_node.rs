@@ -15,22 +15,63 @@ use serde::{Deserialize, Serialize};
 
 use super::skin_action::{Capability, SkinAction};
 
-/// What an item acts on, as the Host resolved it. Selecting the item runs
-/// its action, which the Host resolves on the window's own selection; the
-/// target names that scope for the outcome oracle and the logs.
+/// What an item acts on, as the Host resolved it for the window (the
+/// window's own selection; selecting the item runs its action, which the
+/// Host resolves on that same selection). Bound live by [`bind`] from the
+/// item's [`TargetKind`] and [`MenuLive::target`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", tag = "kind")]
+#[serde(rename_all = "camelCase", rename_all_fields = "camelCase", tag = "kind")]
 pub enum MenuTarget {
     /// The window itself (its frame, its session).
     Window,
-    /// The window's friend: the buddy list's selected one, a chat's peer.
+    Friend {
+        key: String,
+    },
+    Group {
+        id: String,
+    },
+    Community {
+        id: String,
+    },
+    Channel {
+        community_id: String,
+        channel_id: String,
+    },
+    Member {
+        community_id: String,
+        pseudonym_key: String,
+    },
+    Server {
+        game_id: u32,
+        address: String,
+    },
+}
+
+/// The kind of thing a served item acts on: the shape's half of its
+/// [`MenuTarget`], which the window's live selection completes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TargetKind {
+    Window,
     Friend,
-    /// The group conversation the window shows.
     Group,
-    /// The community the window shows.
     Community,
-    /// The window's selected game server.
     Server,
+}
+
+impl MenuTarget {
+    /// Whether this resolved target is of `kind`.
+    #[must_use]
+    pub fn is(&self, kind: TargetKind) -> bool {
+        matches!(
+            (self, kind),
+            (Self::Window, TargetKind::Window)
+                | (Self::Friend { .. }, TargetKind::Friend)
+                | (Self::Group { .. }, TargetKind::Group)
+                | (Self::Community { .. }, TargetKind::Community)
+                | (Self::Server { .. }, TargetKind::Server)
+        )
+    }
 }
 
 /// The live values a menu shows (ids are the constants in [`live`]).
@@ -62,8 +103,12 @@ pub struct MenuNodeBase {
     /// through its intent review.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub danger: bool,
+    /// The target as bound for the window ([`bind`]); served `None`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target: Option<MenuTarget>,
+    /// What the item acts on, served with the shape.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acts_on: Option<TargetKind>,
     /// The capability whose refusal disables the item (the same verdict
     /// a pack button running the action shows).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -160,11 +205,15 @@ impl MenuNode {
 pub struct MenuLive {
     /// Each radio group's chosen value, by group id ([`live`]).
     pub selected: BTreeMap<String, String>,
-    /// Each check's state, by item id ([`live`]).
+    /// Each check's state, by its id's last segment ([`live`]): the
+    /// window's `sys.alwaysOnTop` and `file.alwaysOnTop` are one state.
     pub checked: BTreeMap<String, bool>,
     /// The options of each radio group the Host lists live (the skins),
     /// by group id.
     pub choices: BTreeMap<String, Vec<MenuRadioOption>>,
+    /// What the window's items act on: its selection, resolved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<MenuTarget>,
 }
 
 /// `nodes` with `live`'s values and the window's refusals (`refusal`
@@ -178,6 +227,11 @@ pub fn bind(
 ) -> Vec<MenuNode> {
     let refuse = |base: &MenuNodeBase| MenuNodeBase {
         refusal: base.needs.and_then(refusal),
+        target: match base.acts_on {
+            Some(TargetKind::Window) => Some(MenuTarget::Window),
+            Some(kind) => live.target.clone().filter(|t| t.is(kind)),
+            None => None,
+        },
         ..base.clone()
     };
     nodes
@@ -188,7 +242,11 @@ pub fn bind(
                 run: run.clone(),
             },
             MenuNode::Checkbox { base, run, .. } => MenuNode::Checkbox {
-                checked: live.checked.get(&base.id).copied().unwrap_or(false),
+                checked: live
+                    .checked
+                    .get(base.id.rsplit('.').next().unwrap_or(&base.id))
+                    .copied()
+                    .unwrap_or(false),
                 base: refuse(base),
                 run: run.clone(),
             },

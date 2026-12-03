@@ -25,6 +25,14 @@ use super::Host;
 use crate::daemon::dispatch::{adapter, DaemonContext};
 
 impl Host {
+    /// The skin outcome table the real-app clickables oracle reads (plan
+    /// item 15 (b), `skin::outcome_table`): every action kind's declared,
+    /// observable outcome.
+    #[must_use]
+    pub fn skin_outcome_table(&self) -> serde_json::Value {
+        super::skin::outcome_table::table_json()
+    }
+
     /// Arm the one-shot: the next received channel post is damaged before
     /// it is opened.
     pub fn arm_damage_next_post(&self) {
