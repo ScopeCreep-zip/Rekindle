@@ -9,7 +9,7 @@ use rekindle_types::dto::skin_tree::{NodeRole, ShellNode, SkinNode, ViewKey};
 
 use crate::{builtin, serve, validate};
 
-fn index<'a>(nodes: &'a [ShellNode], out: &mut BTreeMap<&'a str, &'a ShellNode>) {
+pub(super) fn index<'a>(nodes: &'a [ShellNode], out: &mut BTreeMap<&'a str, &'a ShellNode>) {
     for node in nodes {
         assert!(out.insert(&node.id, node).is_none());
         index(&node.children, out);
@@ -52,28 +52,75 @@ fn assert_flow_presentation(
     pack: &str,
     authored: &SkinNode,
     reflow: &ReflowNode,
+    parent: Option<&ReflowNode>,
     known: impl Fn(&str) -> bool,
 ) {
     let id = &authored.id;
-    if authored.interactive() || authored.triggers.iter().any(NodeTrigger::presses) {
+    let worded = |label: &Option<String>| label.as_ref().is_some_and(|l| !l.trim().is_empty());
+    // A part's presses are its parent's (`SkinNode::presses`): Classic's
+    // `FileMenu` is the press region of its `XfireMenuText` title. Where that
+    // parent is drawn, the part covers it, holding the press.
+    let region = authored.role == NodeRole::Part
+        && authored.triggers.iter().any(NodeTrigger::presses)
+        && parent.is_some_and(|p| matches!(p.show, ReflowShow::Text | ReflowShow::Icon));
+    if region {
+        assert_eq!(
+            reflow.show,
+            ReflowShow::Cover,
+            "{pack} {id}: not pressed through its parent"
+        );
+    } else if authored.interactive() || authored.triggers.iter().any(NodeTrigger::presses) {
         assert!(
+            // A cover presses over the Rekindle mark it lies in.
             matches!(
                 reflow.show,
-                ReflowShow::Text | ReflowShow::Icon | ReflowShow::Mount
+                ReflowShow::Text | ReflowShow::Icon | ReflowShow::Mount | ReflowShow::Cover
             ),
             "{pack} {id}"
         );
     }
+    // Every interactive control the flow draws itself carries the Host's
+    // words: a Text control shows them, an Icon is named by them; only a
+    // Mount (the shell's own slot or engine view) names itself.
+    if authored.interactive() && reflow.show != ReflowShow::Mount {
+        assert!(worded(&reflow.label), "{pack} {id}: no Host label");
+    }
     match reflow.show {
-        ReflowShow::Text => assert!(
-            reflow
-                .label
-                .as_ref()
-                .is_some_and(|label| !label.trim().is_empty()),
-            "{pack} {id}"
-        ),
+        // A Text control shows its words; a cover draws nothing, and its
+        // words name its press.
+        ReflowShow::Text | ReflowShow::Cover => assert!(worded(&reflow.label), "{pack} {id}"),
         ReflowShow::Icon => {
             if let Some(art) = &reflow.art {
+                // The art fits: each drawn piece is the authored node's own
+                // single, whole piece at its source size, in every state the
+                // node authors, its refusal kept exactly when authored.
+                let source = authored
+                    .paint_art()
+                    .expect("an Icon's art is the node's own");
+                let whole = |set: &rekindle_types::dto::skin_tree::NodePieces| {
+                    assert_eq!(set.len(), 1, "{pack} {id}: a sliced Icon");
+                    let p = set.values().next().unwrap();
+                    (p.width, p.height)
+                };
+                let size = |p: &rekindle_types::dto::skin_tree::NodePiece| (p.width, p.height);
+                assert_eq!(size(&art.normal), whole(&source.normal), "{pack} {id}");
+                assert_eq!(
+                    art.states
+                        .iter()
+                        .map(|(s, p)| (*s, size(p)))
+                        .collect::<Vec<_>>(),
+                    source
+                        .states
+                        .iter()
+                        .map(|(s, set)| (*s, whole(set)))
+                        .collect::<Vec<_>>(),
+                    "{pack} {id}: states"
+                );
+                assert_eq!(
+                    art.refused.as_ref().map(size),
+                    source.refused.as_ref().map(whole),
+                    "{pack} {id}: refusal"
+                );
                 for piece in std::iter::once(&art.normal)
                     .chain(art.states.values())
                     .chain(&art.refused)
@@ -82,10 +129,16 @@ fn assert_flow_presentation(
                     assert!((1..=48).contains(&piece.width) && (1..=48).contains(&piece.height));
                 }
             } else {
-                assert!(authored
-                    .label
-                    .as_ref()
-                    .is_some_and(|label| label.glyph.is_some()));
+                // The mark from its validated label, or the Host's sign for
+                // a window control (XGlow's chat close).
+                assert!(
+                    reflow.glyph.is_some()
+                        || authored
+                            .label
+                            .as_ref()
+                            .is_some_and(|label| label.glyph.is_some()),
+                    "{pack} {id}: an icon with nothing to draw"
+                );
             }
         }
         _ => assert!(reflow.label.is_none(), "{pack} {id}"),
@@ -133,6 +186,16 @@ fn every_served_flow_preserves_the_tree_controls_and_resource_inventory() {
                     .any(|image| image == href)
             };
             let boxes = tree.boxes(i32::from(shell.min_width), i32::from(shell.min_height));
+            let mut parents = BTreeMap::new();
+            fn parents_of<'a>(ns: &'a [SkinNode], out: &mut BTreeMap<&'a str, &'a str>) {
+                for n in ns {
+                    for c in &n.children {
+                        out.insert(c.id.as_str(), n.id.as_str());
+                    }
+                    parents_of(&n.children, out);
+                }
+            }
+            parents_of(&tree.root, &mut parents);
             // Notification gear art follows the unread page in every view.
             let notification_pages: BTreeSet<_> = boxes
                 .iter()
@@ -172,7 +235,10 @@ fn every_served_flow_preserves_the_tree_controls_and_resource_inventory() {
                 if authored.role == NodeRole::ButtonRow(ViewKey::Servers) {
                     tabbed_buttons = true;
                 }
-                assert_flow_presentation(pack.id, authored, reflow, known);
+                let parent = parents
+                    .get(authored.id.as_str())
+                    .map(|p| flow.nodes.iter().find(|node| node.id == *p).unwrap());
+                assert_flow_presentation(pack.id, authored, reflow, parent, known);
                 restored_status_arrow |= pack.id == "total-chaos"
                     && shell.window == SkinWindow::Main
                     && authored.role == NodeRole::StatusList

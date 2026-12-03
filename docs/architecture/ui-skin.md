@@ -76,11 +76,11 @@ same placement arithmetic. Native input also includes the authored hit
 targets. [ADR 0024](../decisions/0024-size-dynamic-skin-presentation.md)
 defines the size boundary and acknowledgement for authored input. Below
 that boundary, or above the authored geometry budget, the selected pack
-uses an opaque rectangular frame in the pack’s palette. The Host supplies the
-order and presentation for each control, and the shell mounts native
-application controls, paints complete compact icons, and draws the Host’s
-words. Floating windows request the new pack’s preferred size on a switch.
-A pack without a frame for the window kind uses the rectangular shell.
+uses an opaque rectangular frame in the pack’s palette. The Host decides
+each control’s order and presentation. The shell mounts native application
+controls, paints complete compact icons and draws the Host’s words. On a
+skin switch a floating window requests the new pack’s preferred size. A
+pack without a frame for the window kind uses the rectangular shell.
 
 ## Window catalogue
 
@@ -347,8 +347,7 @@ theme tokens, and compose the component using `@apply` semantics.
   `crates/rekindle-skin/builtin/symbiosis.rkskin` and its `NOTICE`
   (Xfire, Inc.'s art under the owner's 2026-10-15 ruling; not MIT), and
   `rekindle_skin::builtin` embeds it as `builtin:symbiosis`, the default
-  skin (`builtin::DEFAULT`). CI validates the embedded packs. The bundled
-  helper validates user imports.
+  skin (`builtin::DEFAULT`), helper-validated on first use per process.
   The pack holds Symbiosis's palette, its chat-window frame, its title
   buttons and its scrollbar with their hover/down/disabled images (region
   slots `titlebar.btn.*` and `scrollbar.*`, painted by the generated

@@ -69,14 +69,20 @@ export async function underTree(b: Browser): Promise<boolean> {
  * one already open, else opened by pressing the pack's launcher as a user
  * does (it toggles its popup, shell popup.rs `close_if_open`, so an open one
  * is never pressed shut). Leaves `b` in the popup; false when the buddy list
- * shows no launcher.
+ * shows no launcher. With `holds`, an open popup is used only when it serves
+ * that selector: one that does not is a popup an earlier step left open
+ * (Linux skc40: Classic's MainInfoViewPopup, open into Combat's test), a
+ * failure named here, never a window to press the action in.
  */
-export async function openPackPopup(b: Browser): Promise<boolean> {
+export async function openPackPopup(b: Browser, holds?: string): Promise<boolean> {
   await switchTo(b, BUDDY);
   const before = await b.getWindowHandles();
   const open = before.find((h) => h.startsWith(`popup-${BUDDY}-`));
   if (open) {
     await b.switchToWindow(open);
+    if (holds !== undefined && !(await present(b, holds))) {
+      throw new Error(`the popup ${open}, left open, serves no ${holds}`);
+    }
     return true;
   }
   let launcher: WebdriverIO.Element | undefined;
@@ -88,10 +94,43 @@ export async function openPackPopup(b: Browser): Promise<boolean> {
   }
   if (!launcher) return false;
   await press(b, launcher);
-  await b.switchToWindow(
-    await waitForHandle(b, (h) => h.startsWith("popup-") && !before.includes(h), WAIT_MS)
+  const popup = await waitForHandle(
+    b,
+    (h) => h.startsWith("popup-") && !before.includes(h),
+    WAIT_MS
   );
-  return true;
+  await b.switchToWindow(popup);
+  if (holds === undefined) return true;
+  // Judged once the popup has laid its skin tree, never on a window still
+  // loading (Linux skc42: StealthX's MENU rail, read before it laid, was
+  // closed as serving no File menu).
+  await waitUntil(
+    async () => present(b, ".app-frame[data-skin-popup] :is(.skin-tree, .skin-reflow)"),
+    WAIT_MS,
+    `the popup ${popup} laid no skin tree`
+  );
+  const serves = await waitUntil(async () => present(b, holds), 2_000, "").then(
+    () => true,
+    () => false
+  );
+  if (serves) return true;
+  // The popup serves no such action (Linux skc41: Classic's info view, when
+  // its buddy list served no menu title): closed by the same launcher, and
+  // the step fails here, naming both windows.
+  await switchTo(b, BUDDY);
+  await press(b, launcher);
+  const closed = await waitUntil(
+    async () => !(await b.getWindowHandles()).includes(popup),
+    WAIT_MS,
+    "the popup stayed open"
+  ).then(
+    () => true,
+    () => false
+  );
+  const left = !closed;
+  throw new Error(
+    `neither ${BUDDY} nor its popup ${popup} serves ${holds}${left ? " (and the popup stayed open)" : ""}`
+  );
 }
 
 /** The engine menu a buddy-list menu title opens (design §2.2 `MenuRegistry`). */
@@ -113,7 +152,8 @@ export async function menu(b: Browser, trigger: string, item: string): Promise<v
     const engine = ENGINE_MENU[trigger];
     if (!engine) throw new Error(`no engine menu for the "${trigger}" menu`);
     const sel = `[data-skin-action="menu:${engine}"]`;
-    if (!(await present(b, sel))) inPopup = await openPackPopup(b);
+    // The buddy list's own title when it serves one, never a popup's.
+    if (!(await present(b, sel))) inPopup = await openPackPopup(b, sel);
     const title = await shown(b, sel).catch(async (e: unknown) => {
       // What the pack serves for that menu and why none is displayed.
       const seen = (await b.execute((s: string) => {

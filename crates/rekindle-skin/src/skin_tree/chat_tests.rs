@@ -468,11 +468,19 @@ fn stacks(nodes: &[SkinNode], at: &mut Vec<(i16, usize)>, out: &mut Vec<Vec<(i16
     }
 }
 
+/// The node at the sibling indices of `path` (from [`stacks`]).
+fn at_path<'a>(root: &'a [SkinNode], path: &[(i16, usize)]) -> &'a SkinNode {
+    let (first, rest) = path.split_first().unwrap();
+    rest.iter()
+        .fold(&root[first.1], |n, &(_, i)| &n.children[i])
+}
+
 /// Plan SK17 (round 34: Alloy's blank pane, Simple X's missing presence
 /// row): the message list and the composer are the engine's child
 /// windows, drawn over the skin's painted tiles, so each paints above
-/// every art node its box meets (Alloy's `MainTitleBar` and `Middle`,
-/// Simple X's 70 px title bar art), at the served minimum and 1200x900.
+/// every art-only node its box meets (Alloy's `MainTitleBar` and `Middle`,
+/// Simple X's 70 px title bar art), at the served minimum and 1200x900;
+/// a control it meets keeps the pack's order.
 /// Every node is its own stacking level, so the order is decided where
 /// the two nodes' ancestries part.
 #[test]
@@ -497,6 +505,17 @@ fn the_chat_area_and_composer_draw_above_the_art_they_meet() {
                         continue;
                     };
                     if art.art.is_some() && super::validate::overlap(*sb, *ab) {
+                        // Where the ancestries part, the art's side: a
+                        // control there keeps the pack's order, never
+                        // hidden under the view (Onyx's `FileMenu` meets
+                        // the top 4 px of its `ChatArea` and stays above it).
+                        let side = at_path(&t.root, &pa[..=d]);
+                        if super::text_top::subtree(side)
+                            .into_iter()
+                            .any(super::text_top::takes_input)
+                        {
+                            continue;
+                        }
                         assert!(
                             ps[d] > pa[d],
                             "{id} at {w}x{h}: {} {sb:?} under {} {ab:?}",

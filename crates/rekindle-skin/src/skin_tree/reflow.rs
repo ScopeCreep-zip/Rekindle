@@ -3,12 +3,14 @@
 
 use std::collections::BTreeMap;
 
+use rekindle_types::dto::skin::PopupLayout;
 use rekindle_types::dto::skin_action::{NodeTrigger, SkinAction};
 use rekindle_types::dto::skin_reflow::{
     ReflowArt, ReflowNode, ReflowSection, ReflowShow, SkinReflow,
 };
 use rekindle_types::dto::skin_tree::{
-    NodeArt, NodePiece, NodePieces, NodeRole, SkinNode, SkinTree, SlotKey, WindowButtonKind,
+    NodeArt, NodeGlyph, NodePiece, NodePieces, NodeRole, SkinNode, SkinTree, SlotKey,
+    WindowButtonKind,
 };
 
 use self::words::action_label;
@@ -138,10 +140,47 @@ impl Resources<'_> {
     }
 }
 
+/// A window caption control: the pack's title button (`WindowButton`) or
+/// a button whose first press minimizes, maximizes or closes the window
+/// (the buddy lists' `Minimize`, `Close`, `CloseBox`, StealthX's `WndMin`).
+fn window_control(node: &SkinNode) -> bool {
+    matches!(node.role, NodeRole::WindowButton(_))
+        || (node.role == NodeRole::Button
+            && node.presses().next().is_some_and(|t| {
+                matches!(
+                    t.run,
+                    SkinAction::Minimize | SkinAction::Maximize | SkinAction::Close
+                )
+            }))
+}
+
+/// A window control's Host sign, by what its first press does (else its
+/// caption role): drawn where the pack's art is no complete compact icon.
+fn window_glyph(node: &SkinNode) -> Option<NodeGlyph> {
+    use WindowButtonKind as K;
+    if !window_control(node) {
+        return None;
+    }
+    let pressed = node.presses().find_map(|t| match t.run {
+        SkinAction::Close => Some(NodeGlyph::WindowClose),
+        SkinAction::Minimize => Some(NodeGlyph::WindowMinimize),
+        SkinAction::Maximize => Some(NodeGlyph::WindowMaximize),
+        _ => None,
+    });
+    pressed.or(match node.role {
+        NodeRole::WindowButton(K::Close) => Some(NodeGlyph::WindowClose),
+        NodeRole::WindowButton(K::Minimize) => Some(NodeGlyph::WindowMinimize),
+        NodeRole::WindowButton(K::Maximize) => Some(NodeGlyph::WindowMaximize),
+        _ => None,
+    })
+}
+
 fn show(
     node: &SkinNode,
     resources: &Resources<'_>,
     parent: Option<NodeRole>,
+    parent_show: Option<ReflowShow>,
+    under_mark: bool,
 ) -> (ReflowShow, Option<String>, Option<ReflowArt>) {
     use NodeRole as R;
     use ReflowShow as S;
@@ -159,6 +198,24 @@ fn show(
     if mount {
         return (S::Mount, None, None);
     }
+    // A part's presses are its parent's (`SkinNode::presses`): Classic's
+    // `FileMenu` is the press region of the `XfireMenuText` title that
+    // opens the menu. Where the parent is drawn, the part covers it: the
+    // title's words drawn once, pressed through the part (which holds the
+    // press, `menu:file`); otherwise the part is drawn itself.
+    if node.role == R::Part
+        && matches!(parent_show, Some(S::Text | S::Icon))
+        && node.triggers.iter().any(NodeTrigger::presses)
+    {
+        return (S::Cover, label(node), None);
+    }
+    // A press region inside a node drawn as the Rekindle mark (Classic's
+    // `TheXCover`, the System menu over its logo): the mark is the control,
+    // drawn once, and the region presses over it with the Host's words.
+    let glyph = node.label.as_ref().is_some_and(|l| l.glyph.is_some());
+    if under_mark && !glyph && node.triggers.iter().any(NodeTrigger::presses) {
+        return (S::Cover, label(node), None);
+    }
     // A branded glyph is already supplied by the node's validated label.
     if node
         .label
@@ -171,11 +228,29 @@ fn show(
     // complete, bounded icon, with the Host's words as its accessible name.
     let indicator = matches!(node.role, R::Lamp(_) | R::TalkingState)
         || (node.role == R::Part && matches!(parent, Some(R::Lamp(_) | R::TalkingState)));
-    if (indicator || matches!(node.role, R::WindowButton(_) | R::StatusList))
+    if (indicator || window_control(node) || matches!(node.role, R::StatusList))
         && node.label.is_none()
     {
-        if let Some(icon) = node.paint_art().and_then(|art| resources.icon(art)) {
+        // A window control's art carries its sign only at 8 px a side or
+        // more: xSLIMFIRE's 9 x 5 close and minimize are one bar each,
+        // telling the two apart by nothing.
+        let legible = !window_control(node)
+            || node
+                .paint_art()
+                .and_then(|art| icon_piece(&art.normal))
+                .is_some_and(|p| p.width >= 8 && p.height >= 8);
+        if let Some(icon) = node
+            .paint_art()
+            .filter(|_| legible)
+            .and_then(|art| resources.icon(art))
+        {
             return (S::Icon, label(node), Some(icon));
+        }
+        // No complete, legible compact icon (XGlow's chat close, a 93 x 17
+        // banner; xSLIMFIRE's 9 x 5 bars): the Host's sign for the control,
+        // never its words.
+        if window_glyph(node).is_some() {
+            return (S::Icon, label(node), None);
         }
     }
     let control = node.interactive() || node.triggers.iter().any(NodeTrigger::presses);
@@ -188,41 +263,219 @@ fn show(
     (S::None, None, None)
 }
 
+/// Where `walk` stands: the parent's role and presentation, and whether an
+/// ancestor is drawn as the Rekindle mark (an Icon from a branded glyph).
+#[derive(Clone, Copy)]
+struct Within {
+    parent: Option<(NodeRole, ReflowShow)>,
+    under_mark: bool,
+}
+
 fn walk(
     nodes: &[SkinNode],
     resources: &Resources<'_>,
     inherited: ReflowSection,
-    parent: Option<NodeRole>,
+    within: Within,
     out: &mut Vec<ReflowNode>,
 ) {
     for node in nodes {
         let section = section(node, inherited);
-        let (show, label, art) = show(node, resources, parent);
+        let (show, label, art) = show(
+            node,
+            resources,
+            within.parent.map(|(role, _)| role),
+            within.parent.map(|(_, show)| show),
+            within.under_mark,
+        );
+        let mark =
+            show == ReflowShow::Icon && node.label.as_ref().is_some_and(|l| l.glyph.is_some());
+        let glyph = (show == ReflowShow::Icon && art.is_none() && !mark)
+            .then(|| window_glyph(node))
+            .flatten();
         out.push(ReflowNode {
             id: node.id.clone(),
             section,
             show,
             label,
             art,
+            glyph,
         });
-        walk(&node.children, resources, section, Some(node.role), out);
+        walk(
+            &node.children,
+            resources,
+            section,
+            Within {
+                parent: Some((node.role, show)),
+                under_mark: within.under_mark || mark,
+            },
+            out,
+        );
     }
 }
 
-pub(crate) fn serve(tree: &SkinTree, base: &str, images: &BTreeMap<String, Vec<u8>>) -> SkinReflow {
+pub(crate) fn serve(
+    tree: &SkinTree,
+    popups: &BTreeMap<String, PopupLayout>,
+    base: &str,
+    images: &BTreeMap<String, Vec<u8>>,
+) -> SkinReflow {
     let resources = Resources { base, images };
     let mut nodes = Vec::new();
     walk(
         &tree.root,
         &resources,
         ReflowSection::Frame,
-        None,
+        Within {
+            parent: None,
+            under_mark: false,
+        },
         &mut nodes,
     );
-    nodes.sort_by_key(|node| node.section);
+    text_layers(tree, &mut nodes);
+    popup_words(tree, popups, &mut nodes);
+    let by_id = by_id(&tree.root);
+    nodes.sort_by_key(|node| {
+        let n = by_id.get(node.id.as_str()).copied();
+        (node.section, rank(node.section, n))
+    });
     SkinReflow { nodes }
+}
+
+/// A control that opens one of the window's popups, with no words of its
+/// own, is named for what the popup is: "Info view" for one holding the
+/// Infoview (every pack's info panel: Symbiosis's `MainInfoViewPopup`,
+/// Onyx's `InfoPopup`, Alloy's `Infoskin`, Combat's `CombatInfoSkin`),
+/// "Menu" for a rail of the pack's controls (StealthX's `MainMenuPopup`
+/// and `ChatMenuPopup`), never the action's generic words.
+fn popup_words(tree: &SkinTree, popups: &BTreeMap<String, PopupLayout>, nodes: &mut [ReflowNode]) {
+    let by_id = by_id(&tree.root);
+    for r in nodes.iter_mut() {
+        let Some(n) = by_id.get(r.id.as_str()) else {
+            continue;
+        };
+        if n.label.is_some() || r.label.is_none() {
+            continue;
+        }
+        let Some(popup) = n.presses().find_map(|t| match &t.run {
+            SkinAction::LaunchPopup(p) => popups.get(&p.popup),
+            _ => None,
+        }) else {
+            continue;
+        };
+        let info = popup
+            .tree
+            .root
+            .iter()
+            .flat_map(super::text_top::subtree)
+            .any(|x| x.role == NodeRole::InfoView);
+        r.label = Some(if info { "Info view" } else { "Menu" }.to_owned());
+    }
+}
+
+/// Every node, by id.
+fn by_id(nodes: &[SkinNode]) -> BTreeMap<&str, &SkinNode> {
+    let mut out = BTreeMap::new();
+    let mut stack: Vec<&SkinNode> = nodes.iter().collect();
+    while let Some(n) = stack.pop() {
+        out.insert(n.id.as_str(), n);
+        stack.extend(n.children.iter());
+    }
+    out
+}
+
+/// A node's place in its section, whatever the pack's tree order; nodes of
+/// one rank keep the served order.
+///
+/// - The composer: the typing notice, the message field, its other
+///   controls, then Send, so Send stands beside or after the field, never
+///   on a row above it (Classic and xSLIMFIRE lay `ChatSend` before
+///   `ChatEdit`).
+/// - The actions: the pack's own site link (`LaunchUrl`, Total Chaos's
+///   `TCLink`) last, after the footer's button bar, so it stands with the
+///   footer controls and never on a row of its own above them.
+fn rank(section: ReflowSection, node: Option<&SkinNode>) -> u8 {
+    let Some(node) = node else { return 1 };
+    match (section, node.role) {
+        (ReflowSection::Composer, NodeRole::Slot(SlotKey::TypingNotice)) => 0,
+        (ReflowSection::Composer, NodeRole::Slot(SlotKey::ChatEdit)) => 1,
+        (ReflowSection::Composer, NodeRole::Slot(SlotKey::ChatSend)) => 3,
+        (ReflowSection::Composer, _) => 2,
+        (ReflowSection::Actions, _)
+            if node
+                .presses()
+                .any(|t| matches!(t.run, SkinAction::LaunchUrl(_))) =>
+        {
+            3
+        }
+        _ => 1,
+    }
+}
+
+/// Whether the node runs an action on a press (the menu title `FileMenu`
+/// that opens the menu, not the `XfireMenuText` words laid over it).
+fn presses(n: &SkinNode) -> bool {
+    n.presses().next().is_some()
+}
+
+/// The same words, case and space aside.
+fn same_words(a: &str, b: &str) -> bool {
+    a.trim().eq_ignore_ascii_case(b.trim())
+}
+
+/// A pack draws a control's words as text layers of their own: Classic's
+/// and Combat's `<Menu>Text` over the pressable `<Menu>`, xSLIMFIRE's
+/// `<Menu>Text` and its shadow `<Menu>TextT`. Authored, the layers lie on
+/// the control; in flow each would be drawn again beside it. A node that
+/// runs nothing on a press, whose words are a pressed control's and whose
+/// box meets that control's (at the large window), is omitted: the control
+/// shows the words. A layer that holds nodes of its own (Classic's
+/// `TabNormalText` caption over its `TabNormalButton` tab) keeps its place
+/// as a group without words: an omitted node takes its subtree with it, and
+/// the tabs vanished (Linux skc45).
+fn text_layers(tree: &SkinTree, nodes: &mut [ReflowNode]) {
+    let boxes: BTreeMap<&str, ([i32; 4], &SkinNode)> = tree
+        .boxes(super::chat_slots::LARGE.0, super::chat_slots::LARGE.1)
+        .into_iter()
+        .map(|(n, b)| (n.id.as_str(), (b, n)))
+        .collect();
+    let controls: Vec<([i32; 4], String)> = nodes
+        .iter()
+        .filter_map(|r| {
+            let (b, n) = boxes.get(r.id.as_str())?;
+            // A cover draws no words: the title it presses through stays.
+            (presses(n) && !matches!(r.show, ReflowShow::Mount | ReflowShow::Cover))
+                .then(|| Some((*b, r.label.clone()?)))
+                .flatten()
+        })
+        .collect();
+    for r in nodes.iter_mut() {
+        let Some((b, n)) = boxes.get(r.id.as_str()) else {
+            continue;
+        };
+        if presses(n) || r.show != ReflowShow::Text {
+            continue;
+        }
+        let Some(words) = r.label.as_deref() else {
+            continue;
+        };
+        if controls
+            .iter()
+            .any(|(c, w)| same_words(w, words) && super::validate::overlap(*b, *c))
+        {
+            r.show = if n.children.is_empty() {
+                ReflowShow::None
+            } else {
+                ReflowShow::Group
+            };
+            r.label = None;
+        }
+    }
 }
 
 #[cfg(test)]
 #[path = "reflow_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "reflow_order_tests.rs"]
+mod order_tests;

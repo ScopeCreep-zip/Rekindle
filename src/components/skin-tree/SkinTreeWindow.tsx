@@ -32,16 +32,16 @@ import type {
 import { skinSignals } from "../../stores/skin-signals.store";
 import { actionLabel } from "../../utils/skin_action_words";
 import AdArea from "./AdArea";
-import NodeLabelView from "./NodeLabelView";
+import NodeLabelView, { ServedLabel } from "./NodeLabelView";
 import {
   actionAttr,
   hasFriendsView,
   holdsControls,
   holdsNonMenuControls,
+  isPointer,
   keyPressRuns,
   type PointerEvent,
   parents,
-  pointerAttr,
   popupTargets,
   pressAction,
   rightMenu,
@@ -118,6 +118,24 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
     return (s !== undefined && s !== tree.state.view) || (v !== undefined && v !== tree.state.view);
   };
   const hidden = (): boolean => fx()?.hidden === true || offPage() || offView();
+  const listens = (): string =>
+    (n().triggers ?? [])
+      .map((t) => t.on)
+      .filter(isPointer)
+      .map((on) => on.kind)
+      .join(" ");
+  const inputRole = (): boolean =>
+    [
+      "nameField",
+      "statusText",
+      "statusList",
+      "menuBar",
+      "views",
+      "view",
+      "adArea",
+      "infoView",
+    ].includes(role().kind);
+
   /** This node takes a pointer event only when it is the nearest node
    *  that listens (a press on a button is never its frame's window drag). */
   const mine = (e: Event): boolean =>
@@ -170,7 +188,7 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
       return popupTargets(n());
     },
     get "data-skin-on"() {
-      return pointerAttr(n());
+      return listens() || (n().disabledReason !== undefined || inputRole() ? "input" : undefined);
     },
     get "data-state"() {
       return n().disabledReason === undefined ? fx()?.state : "disabled";
@@ -261,9 +279,7 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
       <Show when={label() && !(served() && above.includes(label()!.text)) ? label() : undefined}>
         {(visible) => <NodeLabelView label={visible()} />}
       </Show>
-      <Show when={!label() && served()?.show === "text" ? served()?.label : undefined}>
-        {(text) => <span class="skin-reflow-label">{text()}</span>}
-      </Show>
+      <Show when={!label() ? served() : undefined}>{(s) => <ServedLabel served={s()} />}</Show>
     </>
   );
   const menuOf = (): EngineMenu | undefined => {
@@ -469,11 +485,7 @@ const SkinTreeWindow: Component<{
     return done;
   };
   const run = (node: string, action: SkinAction): void => {
-    if (treeOp(node, action)) return;
-    const search = action.kind === "searchFor" || action.kind === "downloadInfo";
-    const view = state.view === "pictures" ? "screenshots" : state.view;
-    const mainSearch = search && props.shell.window === "main" && !props.shell.popup;
-    void dispatchSkinAction(node, action, mainSearch ? view : undefined);
+    if (!treeOp(node, action)) void dispatchSkinAction(node, action);
   };
 
   // The pack's state triggers, run on their events (a signal turning on,
@@ -498,7 +510,8 @@ const SkinTreeWindow: Component<{
         case "showTile":
         case "hideTile":
         case "groupPage":
-          return treeOp(node, { kind: op.kind, arg: op.arg } as SkinAction);
+          // A page is handled once set, views or not (false is for a press).
+          return treeOp(node, op as SkinAction) || op.kind === "groupPage";
         case "showView":
           if (treeOp(node, { kind: "showView", arg: op.arg })) return true;
           if (op.arg === "options") {

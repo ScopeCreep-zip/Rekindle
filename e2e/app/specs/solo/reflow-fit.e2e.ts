@@ -1,24 +1,29 @@
 import { browser, expect } from "@wdio/globals";
 import { shown } from "../../../walk/helpers.ts";
-import { type Peer, peerSendDm, startFleet, stopFleet } from "../../fleet.ts";
+import { type Peer, startFleet, stopFleet } from "../../fleet.ts";
 import { createIdentity, newUser } from "../../journeys.ts";
-import { painted } from "../../painted.ts";
+import { compactFindings } from "../../reflow_faults.ts";
 import { shot } from "../../shots.ts";
 import { openSkinWindows, type SkinWindow } from "../../skin_windows.ts";
 import { befriendFleet } from "../../social.ts";
-import { nativeWayland, sizeWindow, skinLayoutShown, treeLimits } from "../../windows.ts";
+import {
+  nativeWayland,
+  servedMode,
+  sizeWindow,
+  skinLayoutShown,
+  treeLimits,
+} from "../../windows.ts";
 
 describe("compact skin layout", function () {
   this.timeout(600_000);
   let peers: Peer[] = [];
   let windows: SkinWindow[] = [];
-  let publicKey = "";
 
   before(async () => {
     const user = { ...newUser("reflow-fit"), displayName: "Ari" };
     await createIdentity(browser, user);
     peers = await startFleet(["Cara", "Dan"]);
-    publicKey = await befriendFleet(browser, user, peers);
+    await befriendFleet(browser, user, peers);
     windows = await openSkinWindows(browser, user, {
       group: "Reflow group",
       community: "Reflow community",
@@ -29,34 +34,58 @@ describe("compact skin layout", function () {
     await stopFleet(peers);
   });
 
-  it("paints a full message line in Symbiosis at 407×301", async function () {
-    if (nativeWayland(browser)) this.skip();
-    const chat = windows.find((window) => window.label === "chat");
-    if (!chat) throw new Error("No direct chat window");
-    await browser.switchToWindow(chat.handle);
-    await peerSendDm(peers[0], publicKey, "A message in the short chat window");
-    const body = ".chat-message-body";
-    await shown(browser, body);
-    await sizeWindow(browser, { width: 407, height: 301 });
-    await shot("symbiosis-chat-407x301");
-    const lineFits = await browser.execute((selector) => {
-      const message = document.querySelector(selector);
-      const pane = message?.closest(".chat-message-area")?.getBoundingClientRect();
-      if (!message || !pane) return false;
-      const range = document.createRange();
-      range.selectNodeContents(message);
-      const line = range.getBoundingClientRect();
-      return (
-        line.height > 0 &&
-        line.top >= Math.max(0, pane.top) &&
-        line.bottom <= Math.min(pane.bottom, innerHeight)
-      );
-    }, body);
-    expect(lineFits).toBe(true);
-    expect((await painted(browser, body)).changed).toBeGreaterThan(20);
+  // Linux skc37: the reflowed community window stacked its sidebar, channel
+  // and members in one column at 777 x 689. Wide enough for the three, a
+  // reflowed community keeps them side by side; it stacks only when narrow
+  // (the first test's 220 px).
+  it("keeps the community's three panes side by side in a wide reflowed window", async () => {
+    if (nativeWayland(browser)) {
+      console.log("[reflow-fit] native Wayland: the spec cannot size the window; checked on X11");
+      return;
+    }
+    const community = windows.find((w) => w.label === "community");
+    if (!community) throw new Error("no community window");
+    await browser.switchToWindow(community.handle);
+    await shown(browser, ".community-list .community-item-selected");
+    const limits = await treeLimits(browser);
+    if (!limits) throw new Error("the community window has no skin tree");
+    // Wide, but below the pack's minimum height: reflowed.
+    await sizeWindow(browser, { width: 777, height: Math.max(320, limits.min.height - 40) });
+    await skinLayoutShown(browser, "reflowed", "community at 777 px, below its minimum height");
+    const panes = (await browser.execute(() => {
+      // The first match that shows: a pane can also be laid, hidden, by
+      // another part of the window.
+      const box = (sel: string) => {
+        const el = Array.from(document.querySelectorAll(`.skin-reflow ${sel}`)).find((e) =>
+          e.checkVisibility()
+        );
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return { left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top) };
+      };
+      return {
+        sidebar: box(".community-sidebar"),
+        main: box(".community-main"),
+        members: box(".member-sidebar"),
+      };
+    })) as Record<string, { left: number; right: number; top: number } | null>;
+    await shot("community-wide-reflowed");
+    const { sidebar, main, members } = panes;
+    const missing = Object.entries(panes)
+      .filter(([, box]) => !box)
+      .map(([name]) => name);
+    expect(missing).toEqual([]);
+    if (!sidebar || !main || !members) return;
+    // Side by side: one row, left to right.
+    expect(sidebar.right).toBeLessThanOrEqual(main.left + 1);
+    expect(main.right).toBeLessThanOrEqual(members.left + 1);
+    expect(Math.abs(sidebar.top - main.top)).toBeLessThanOrEqual(1);
+    expect(Math.abs(members.top - main.top)).toBeLessThanOrEqual(1);
   });
 
-  it("keeps the frame and native composer usable at small allocations", async () => {
+  it("lays each window as its size asks, and a reflowed window's controls fit", async () => {
+    let laid = 0;
+    let reflowed = 0;
     for (const window of windows) {
       await browser.switchToWindow(window.handle);
       if (window.label === "community") {
@@ -64,46 +93,34 @@ describe("compact skin layout", function () {
       }
       const limits = await treeLimits(browser);
       if (!limits) throw new Error(`${window.label} has no skin tree`);
+      // Squeezed below the pack's minimum where the spec can size the
+      // window; native Wayland keeps the size the window holds (xdg-shell).
       if (!nativeWayland(browser)) {
         await sizeWindow(browser, { width: Math.min(220, limits.min.width - 1), height: 320 });
-        await skinLayoutShown(browser, "reflowed", window.label);
       }
-
-      const tree = await shown(browser, ":is(.skin-tree, .skin-reflow)");
-      if (!(await tree.getAttribute("class"))?.includes("skin-reflow")) continue;
-      const faults = await browser.execute(() => {
-        const root = document.querySelector<HTMLElement>(".skin-reflow");
-        if (!root) return ["Missing compact layout"];
-        const result: string[] = [];
-        if (getComputedStyle(root).borderTopWidth !== "1px") result.push("Missing frame edge");
-        if (root.querySelector("[data-reflow-show=none]")) result.push("Rendered decorative nodes");
-        const rows = root.querySelectorAll(".group-chat-header, .chat-peer-status");
-        const overflow = [root, ...rows].filter(
-          (element) => element.scrollWidth > element.clientWidth + 1
+      // The layout the window's size asks for (ADR 0024), on every display.
+      const size = (await browser.execute(() => ({
+        width: globalThis.innerWidth,
+        height: globalThis.innerHeight,
+      }))) as { width: number; height: number };
+      const mode = await servedMode(browser, size);
+      if (!mode) throw new Error(`${window.label} serves no skin tree`);
+      await skinLayoutShown(browser, mode.want, `${window.label}: ${mode.why}`);
+      laid++;
+      if (mode.want !== "reflowed") {
+        console.log(
+          `[reflow-fit] ${window.label}: ${size.width}x${size.height} lays authored (${mode.why}); the reflow checks need a size below the minimum`
         );
-        result.push(...overflow.map((element) => `Horizontal overflow in ${element.className}`));
-        const icons = Array.from(root.querySelectorAll("[data-reflow-art]"));
-        if (
-          icons.some((icon) => {
-            const style = getComputedStyle(icon);
-            const width = Number.parseFloat(style.getPropertyValue("--reflow-art-w"));
-            const height = Number.parseFloat(style.getPropertyValue("--reflow-art-h"));
-            return Math.max(width, height) > 48;
-          })
-        )
-          result.push("Oversized icon");
-
-        const send = root.querySelector(".message-input-send-label");
-        if (!send) return result;
-        const text = document.createRange();
-        text.selectNodeContents(send);
-        if (text.getClientRects().length !== 1 || getComputedStyle(send).clipPath !== "none") {
-          result.push("Send label is clipped or wraps");
-        }
-        return result;
-      });
+        continue;
+      }
+      reflowed++;
+      const faults = await compactFindings(browser);
       await shot(`${window.label}-compact`);
       expect(faults).toEqual([]);
     }
+    // Every window laid as its size asks; where the spec sizes windows, each
+    // was checked reflowed. Nothing passes unchecked.
+    expect(laid).toBe(windows.length);
+    if (!nativeWayland(browser)) expect(reflowed).toBe(windows.length);
   });
 });

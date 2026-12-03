@@ -148,23 +148,63 @@ fn controller(label: &str, shaped: &Shaped) -> Option<Rc<Controller>> {
     })
 }
 
-pub(super) fn can_resize(label: &str, shaped: &Shaped) -> bool {
+/// The window's state, as GDK reports it (`known` false with no live
+/// controller or GDK window). The tiled bits are in the detail only: they
+/// say which edges touch something, not who chooses the size.
+pub(super) fn observed(label: &str, shaped: &Shaped) -> super::sizing::WindowSizeState {
     use gtk::gdk::WindowState as S;
 
-    controller(label, shaped)
-        .and_then(|state| state.widget.upgrade())
-        .and_then(|widget| widget.window())
-        .is_some_and(|root| {
-            !root.state().intersects(
-                S::MAXIMIZED
-                    | S::FULLSCREEN
-                    | S::TILED
-                    | S::TOP_TILED
-                    | S::RIGHT_TILED
-                    | S::BOTTOM_TILED
-                    | S::LEFT_TILED,
-            )
-        })
+    let unknown = |detail: &str| super::sizing::WindowSizeState {
+        known: false,
+        maximized: false,
+        fullscreen: false,
+        tiled_wayland: false,
+        detail: detail.to_owned(),
+    };
+    let Some(state) = controller(label, shaped) else {
+        return unknown("no GTK controller");
+    };
+    let Some(root) = state.widget.upgrade().and_then(|widget| widget.window()) else {
+        return unknown("no GDK window");
+    };
+    let bits = root.state();
+    let wayland = root.display().is::<gdkwayland::WaylandDisplay>();
+    super::sizing::WindowSizeState {
+        known: true,
+        maximized: bits.contains(S::MAXIMIZED),
+        fullscreen: bits.contains(S::FULLSCREEN),
+        tiled_wayland: wayland && bits.contains(S::TILED),
+        detail: format!("{bits:?} on {}", if wayland { "Wayland" } else { "X11" }),
+    }
+}
+
+/// Reads `window`'s size on the GTK main loop every 100 ms until it holds
+/// still for 300 ms (and has changed, or a second has passed), at most 3 s,
+/// then reports what the skin switch's request did. It stops with the
+/// window: a size that can no longer be read ends it unreported.
+pub(super) fn read_back(
+    window: &WebviewWindow,
+    before: (f64, f64),
+    asked: (f64, f64),
+    tiled_wayland: bool,
+) {
+    let window = window.clone();
+    let mut last = before;
+    let mut still = 0;
+    let mut tick = 0;
+    glib::timeout_add_local(std::time::Duration::from_millis(100), move || {
+        tick += 1;
+        let Some(now) = super::sizing::logical(&window) else {
+            return glib::ControlFlow::Break;
+        };
+        still = if now == last { still + 1 } else { 0 };
+        last = now;
+        if (still >= 3 && (now != before || tick >= 10)) || tick >= 30 {
+            super::sizing::report(window.label(), before, now, asked, tiled_wayland);
+            return glib::ControlFlow::Break;
+        }
+        glib::ControlFlow::Continue
+    });
 }
 
 pub(super) fn sample(

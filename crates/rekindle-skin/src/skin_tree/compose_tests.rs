@@ -2,12 +2,14 @@
 //! its group-chat window wears (the chat window's), node for node and art
 //! for art, on the served shell and on the served frame.
 
-use rekindle_types::dto::skin::SkinWindow;
+use rekindle_types::dto::skin::{SkinWindow, WindowLayout};
 
 use super::compose;
 use crate::{builtin, manifest, package, serve, validate};
 
-/// The built-ins and the window each one's Community window is composed from.
+/// The built-ins and the window each one's Community window is composed
+/// from: Total Chaos lays no chat window (its package holds only `main`),
+/// so its Community window falls to its buddy list (plan SK17's order).
 const SOURCES: [(&str, SkinWindow); 11] = [
     ("symbiosis", SkinWindow::Chat),
     ("xfire-classic", SkinWindow::Chat),
@@ -17,10 +19,37 @@ const SOURCES: [(&str, SkinWindow); 11] = [
     ("simple-x", SkinWindow::Chat),
     ("spacecowboy", SkinWindow::Chat),
     ("stealthx", SkinWindow::Chat),
-    ("total-chaos", SkinWindow::Chat),
+    ("total-chaos", SkinWindow::Main),
     ("xglow", SkinWindow::Chat),
     ("xslimfire", SkinWindow::Chat),
 ];
+
+/// Total Chaos's buddy list lays a full-width ad row, `AdBar`, 60 px tall
+/// at y 52 under its 52 px title bar (its package's `main` tree: the title
+/// bar 0..52, `AdBar` 52..112, `MenuBar` 112..181, `Content` from 181). The
+/// Community window shows no ads, so the composer closes that row: the menu
+/// sits on the title bar (y 52), the content starts at 121 and the content
+/// aperture's top is 60 px higher. `AdBar` stays where it was, emptied.
+/// Spelled out from the pack's numbers, not from the composer's rule.
+fn without_ad_row(layout: &mut WindowLayout) {
+    use rekindle_types::dto::skin_tree::{Anchor, NodeSpan};
+    const AD_ROW: u16 = 60;
+    layout.content.top -= AD_ROW;
+    for node in &mut layout.tree.as_mut().unwrap().root {
+        match (node.id.as_str(), &mut node.y) {
+            (
+                "MenuBar",
+                NodeSpan::Fixed {
+                    at: Anchor::Start(top),
+                    size: 69,
+                },
+            ) if *top == 112 => *top = 52,
+            ("Content", NodeSpan::Stretch { start, end: 61 }) if *start == 181 => *start = 121,
+            ("MainTitleBar" | "AdBar" | "BottomBar", _) => {}
+            (id, y) => panic!("total-chaos: an unexpected root {id} at {y:?}"),
+        }
+    }
+}
 
 #[test]
 fn every_builtin_serves_its_community_window_in_its_chat_windows_frame() {
@@ -34,16 +63,21 @@ fn every_builtin_serves_its_community_window_in_its_chat_windows_frame() {
         let mut uncomposed = m.clone();
         uncomposed.windows.remove(&SkinWindow::Community);
         assert_eq!(compose::source(&uncomposed), Some(want), "{id}");
-        let layout = &m.windows[&SkinWindow::Community];
-        let mut expected_source = m.windows[&want].clone();
+        // A chat source is worn whole; a buddy list less its own nodes
+        // (SKW2, `compose::strip_buddy_list`).
+        let mut expect = m.windows.get(&want).cloned();
         if want == SkinWindow::Main {
-            // Total Chaos composes its tree inside the buddy-list aperture
-            // after removing the 60 px ad row. The community geometry tests
-            // assert the transformed tree at narrow and wide sizes.
-            expected_source.content.top -= 60;
-            expected_source.tree.clone_from(&layout.tree);
+            let layout = expect.as_mut().unwrap();
+            compose::strip_buddy_list(layout.tree.as_mut().unwrap());
+            if id == "total-chaos" {
+                without_ad_row(layout);
+            }
         }
-        assert_eq!(layout, &expected_source, "{id}: community frame");
+        assert_eq!(
+            m.windows.get(&SkinWindow::Community),
+            expect.as_ref(),
+            "{id}: the Community layout is its source's"
+        );
 
         // The composed shell shares the source's nodes, roles and art.
         // Its window size comes from the Community content aperture.
@@ -61,6 +95,7 @@ fn every_builtin_serves_its_community_window_in_its_chat_windows_frame() {
                 .collect()
         };
         let community = of(SkinWindow::Community);
+        let layout = expect.as_ref().unwrap();
         let min = crate::shape::authored_minimum(SkinWindow::Community, layout).unwrap();
         let max = crate::shape::max_size(SkinWindow::Community, min, &layout.size_hints);
         let shell = community.iter().find(|s| s.popup.is_none()).unwrap();
@@ -90,17 +125,18 @@ fn every_builtin_serves_its_community_window_in_its_chat_windows_frame() {
                 .map(|f| (f.layout.clone(), f.masks.clone()))
         };
         assert!(frame(want).is_some(), "{id}");
-        let (frame_layout, masks) = frame(SkinWindow::Community).unwrap();
-        assert_eq!(&frame_layout, layout, "{id}: frame layout");
+        let (layout, masks) = frame(SkinWindow::Community).unwrap();
+        assert_eq!(Some(&layout), expect.as_ref(), "{id}: frame layout");
         // The masks are the served layout's (`serve::frames` runs
         // `shape::of_layout` on it): a chat source's exactly; a buddy
         // list's less the art of its own nodes, which the strip leaves out
         // of the layout asserted above. The frame tiles' masks lead both.
-        let want_masks = crate::shape::of_layout("windows", layout, &serve::files(&p))
-            .unwrap()
-            .into_iter()
-            .map(|m| (m.width(), m.height(), m.bits().to_vec(), m.faint().to_vec()))
-            .collect::<Vec<_>>();
+        let want_masks =
+            crate::shape::of_layout("windows", expect.as_ref().unwrap(), &serve::files(&p))
+                .unwrap()
+                .into_iter()
+                .map(|m| (m.width(), m.height(), m.bits().to_vec(), m.faint().to_vec()))
+                .collect::<Vec<_>>();
         let got_masks = masks
             .iter()
             .map(|m| (m.width, m.height, m.bits.clone(), m.faint.clone()))

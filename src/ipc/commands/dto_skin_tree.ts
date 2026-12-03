@@ -390,7 +390,14 @@ interface LabelStyle {
  *  menu title (plan SK5, XGlow's 24x22 file menu) and the brand mark over a pack's logo in a box
  *  at most 2:1; `rekindleWordmark`: the brand wordmark (flame and word) over a pack's logo or
  *  Xfire decor in a wider box, its cover the whole art box (design `br`). */
-export type NodeGlyph = "communities" | "rekindle" | "rekindleWordmark" | "rekindleMarkSmall";
+export type NodeGlyph =
+  | "communities"
+  | "rekindle"
+  | "rekindleWordmark"
+  | "rekindleMarkSmall"
+  | "windowClose"
+  | "windowMinimize"
+  | "windowMaximize";
 
 /** `MenuItem`: one item of an engine menu. */
 export interface MenuItem {
@@ -523,9 +530,11 @@ export interface ReflowArt {
 export interface ReflowNode {
   id: string;
   section: ReflowSection;
-  show: "text" | "icon" | "mount" | "group" | "none";
+  show: "text" | "icon" | "mount" | "group" | "cover" | "none";
   label?: string;
   art?: ReflowArt;
+  /** The Host's sign for an Icon whose pack art is no compact icon. */
+  glyph?: NodeGlyph;
 }
 
 export interface SkinReflow {

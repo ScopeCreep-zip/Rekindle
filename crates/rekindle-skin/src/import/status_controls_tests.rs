@@ -2,7 +2,7 @@ use std::path::Path;
 
 use rekindle_types::dto::skin::{RegionState, SkinWindow};
 use rekindle_types::dto::skin_action::{EngineMenu, NodeTrigger, SkinAction, SkinEvent};
-use rekindle_types::dto::skin_tree::{Anchor, NodeRole, NodeSpan, ShellNode, SkinTree};
+use rekindle_types::dto::skin_tree::{NodeRole, ShellNode, SkinTree};
 
 use crate::{builtin, manifest, package, serve, skin_tree, validate};
 
@@ -234,28 +234,6 @@ fn status_row_restores_each_omitted_primary_status_menu_declaration() {
         .unwrap()
         .windows;
     let mut tree = windows.remove(&SkinWindow::Main).unwrap().tree.unwrap();
-    // A freshly imported pack already has its real status control placed.
-    let row = &mut tree
-        .root
-        .iter_mut()
-        .find(|n| n.id == "Content")
-        .unwrap()
-        .children;
-    if let Some(index) = row.iter().position(|n| n.id == "DownArrow") {
-        let NodeSpan::Fixed {
-            at: Anchor::End(original_end),
-            ..
-        } = row.remove(index).x
-        else {
-            panic!("expected an end-anchored status control");
-        };
-        let field = row.iter_mut().find(|n| n.id == "StatusEdit").unwrap();
-        let NodeSpan::Stretch { end, .. } = &mut field.x else {
-            panic!("expected a stretched status field");
-        };
-        *end = original_end;
-        tree.restored_status_controls.clear();
-    }
     super::status_controls::restore(&mut tree, &missing, &|file, _| {
         panic!("unexpected art {file}")
     })

@@ -129,17 +129,37 @@ fn all_builtin_frames_choose_mode_at_actual_extent_boundaries() {
         for (&frame, (layout, _)) in &frames {
             let (w, h) = rekindle_skin::shape::authored_minimum(frame, layout).unwrap();
             let (w, h) = (u32::from(w), u32::from(h));
-            for (width, height, authored) in [
+            // Above the served maximum the skin lays reflowed, as below its
+            // minimum (ADR 0024): a size past the minimum is authored only
+            // within it (StealthX's buddy list is 400 wide at least and at
+            // most, so 401 is reflowed).
+            let (max_w, max_h) = rekindle_skin::shape::max_window(frame, layout).unwrap();
+            let within = |width: u32, height: u32| {
+                max_w.is_none_or(|m| width <= u32::from(m))
+                    && max_h.is_none_or(|m| height <= u32::from(m))
+            };
+            let mut cases = vec![
                 (w, h, true),
                 (w - 1, h, false),
-                (w + 1, h, true),
+                (w + 1, h, within(w + 1, h)),
                 (w, h - 1, false),
-                (w, h + 1, true),
-                (w + 1 + w % 2, h + 1 + h % 2, true),
+                (w, h + 1, within(w, h + 1)),
+                (
+                    w + 1 + w % 2,
+                    h + 1 + h % 2,
+                    within(w + 1 + w % 2, h + 1 + h % 2),
+                ),
                 (w, 1, false),
                 (MAX_WINDOW_WIDTH + 1, h, false),
                 (w, MAX_WINDOW_HEIGHT + 1, false),
-            ] {
+            ];
+            if let Some(m) = max_w {
+                cases.extend([(u32::from(m), h, true), (u32::from(m) + 1, h, false)]);
+            }
+            if let Some(m) = max_h {
+                cases.extend([(w, u32::from(m), true), (w, u32::from(m) + 1, false)]);
+            }
+            for (width, height, authored) in cases {
                 assert_eq!(
                     skin::authored_region(&frames, frame, tile(width, height)).is_some(),
                     authored,

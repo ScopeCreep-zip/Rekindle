@@ -50,17 +50,9 @@ function readPack(file: string) {
   return { zip, windows: Object.values(manifest.windows ?? {}) };
 }
 
-/** Each declared popup and whether its tree has an InfoView to paint. */
-export function packPopups(file: string): Map<string, boolean> {
+export function packPopupNames(file: string): string[] {
   const { windows } = readPack(file);
-  const popups = new Map<string, boolean>();
-  for (const window of windows) {
-    for (const [name, { tree }] of Object.entries(window.popups ?? {})) {
-      const info = flat(tree?.root ?? []).some((node) => node.role?.kind === "infoView");
-      popups.set(name, info || popups.get(name) === true);
-    }
-  }
-  return popups;
+  return [...new Set(windows.flatMap((w) => Object.keys(w.popups ?? {})))];
 }
 
 /** The ids of every node of the built-in `file` that shows Xfire's mark, in any window or popup. */
@@ -167,6 +159,67 @@ async function launchers(): Promise<string[]> {
 const isPopup = (h: string): boolean => h.startsWith("popup-");
 
 /**
+ * What the open popup's Infoview, where it holds one, gets wrong: sections
+ * that paint nothing, or blocks drawn over one another.
+ */
+async function infoviewFindings(why: string): Promise<string[]> {
+  const section = "[data-skin-role=infoView] .infoview-section";
+  if (!(await browser.execute(() => document.querySelector("[data-skin-role=infoView]") !== null)))
+    return [];
+  await waitUntil(
+    async () => browser.execute((selector) => document.querySelector(selector) !== null, section),
+    WAIT_MS,
+    `${why}: no Infoview sections`
+  );
+  const found = await infoviewOverlaps();
+  if ((await painted(browser, section)).changed === 0)
+    found.push("the Infoview section paints no pixels");
+  return found;
+}
+
+/**
+ * Where the open Infoview's blocks (its sections and Activity feed) draw
+ * over one another: each keeps its height and the Infoview scrolls (Linux
+ * skc37: Combat's 173 x 184 info skin drew Activity over "Your
+ * Communities").
+ */
+async function infoviewOverlaps(): Promise<string[]> {
+  return (await browser.execute(() => {
+    const view = document.querySelector("[data-skin-role=infoView] .infoview");
+    if (!view) return [];
+    const blocks = Array.from(view.children).map((el) => ({
+      name: (el as HTMLElement).getAttribute("aria-label") ?? el.className,
+      r: el.getBoundingClientRect(),
+      over: el.scrollHeight > el.clientHeight + 1,
+    }));
+    const out: string[] = [];
+    for (const [i, b] of blocks.entries()) {
+      if (b.over) out.push(`the Infoview's ${b.name} is shorter than its content`);
+      const next = blocks[i + 1];
+      if (next && next.r.top < b.r.bottom - 1)
+        out.push(`the Infoview's ${b.name} overlaps ${next.name}`);
+    }
+    return out;
+  })) as string[];
+}
+
+/**
+ * Fails when the window `owner` shows an operation no runner of it takes
+ * (skin.actions `runShellOp`'s "has no handler in this window" toast):
+ * Combat's info switch in a chat once raised one for its `groupPage`.
+ */
+async function noUnhandledOps(owner: string, why: string): Promise<void> {
+  await browser.switchToWindow(owner);
+  await sleep(300);
+  const toasts = (await browser.execute(() =>
+    Array.from(document.querySelectorAll(".toast-item .toast-message"))
+      .map((t) => t.textContent ?? "")
+      .filter((t) => t.includes("has no handler"))
+  )) as string[];
+  if (toasts.length > 0) throw new Error(`${why}: ${toasts.join("; ")}`);
+}
+
+/**
  * Press the launcher `id` in the window `owner` and wait until the popup
  * set changes: the new popup's handle, or undefined when the press closed
  * one already open (a launcher toggles its popup, shell popup.rs
@@ -176,6 +229,7 @@ async function toggle(owner: string, id: string, why: string): Promise<string | 
   await browser.switchToWindow(owner);
   const before = (await browser.getWindowHandles()).filter(isPopup);
   await press(browser, await browser.$(`[data-skin-node="${id}"]`));
+  await noUnhandledOps(owner, `${why}: pressing ${id}`);
   let opened: string | undefined;
   await waitUntil(
     async () => {
@@ -187,6 +241,42 @@ async function toggle(owner: string, id: string, why: string): Promise<string | 
     `${why}: pressing ${id} opened or closed no popup`
   );
   return opened;
+}
+
+/**
+ * Close the popup `name` (window `handle`) with the displayed launcher in
+ * the window `owner` that targets it, as a user does, and require that
+ * popup's window gone and no other opened (Linux skc40: on Wayland a
+ * Classic popup outlived its close into the next pack's test). One no
+ * displayed launcher closes is a finding, never closed behind the app's
+ * back; `failed` (a check's own failure before the close) is named in that
+ * error.
+ */
+async function closeByLauncher(
+  owner: string,
+  popup: { name: string; handle: string },
+  why: string,
+  failed: unknown
+): Promise<void> {
+  const { name, handle } = popup;
+  await browser.switchToWindow(owner);
+  const closer = await browser.execute(
+    (target) =>
+      Array.from(document.querySelectorAll<HTMLElement>("[data-skin-popup-target]")).find(
+        (el) => el.checkVisibility() && el.dataset.skinPopupTarget?.split(" ").includes(target)
+      )?.dataset.skinNode,
+    name
+  );
+  if (!closer) {
+    const before = failed === undefined ? "" : ` (after: ${String(failed)})`;
+    throw new Error(`${why}: no displayed launcher closes the popup ${name}${before}`);
+  }
+  const reopened = await toggle(owner, closer, `${why} closing`);
+  const after = await browser.getWindowHandles();
+  if (reopened !== undefined || after.includes(handle)) {
+    const left = after.filter(isPopup).join(", ");
+    throw new Error(`${why}: pressing ${closer} left the popup ${name} open (popups: ${left})`);
+  }
 }
 
 /**
@@ -203,7 +293,8 @@ export async function popupMarkFindings(
   file: string,
   marks: string[],
   checked: Checked,
-  expected: ReadonlyMap<string, boolean>
+  /** Each popup opened, as `<window label>:<popup name>`. */
+  opened: Set<string>
 ): Promise<string[]> {
   const found: string[] = [];
   await browser.switchToWindow(w.handle);
@@ -216,6 +307,9 @@ export async function popupMarkFindings(
     const popup = (await toggle(w.handle, id, why)) ?? (await toggle(w.handle, id, why));
     if (!popup) throw new Error(`${why}: the launcher closed its popup twice`);
     let name = "";
+    // The popup is closed by its launcher whatever the checks found; a
+    // check's own failure is raised after the close.
+    let failed: unknown;
     try {
       await browser.switchToWindow(popup);
       await waitUntil(
@@ -234,6 +328,7 @@ export async function popupMarkFindings(
       )) as string;
       await sleep(500);
       await shot(`${file}-${w.label}-popup-${name || id}`);
+      opened.add(`${w.label}:${name}`);
       if (file === "stealthx" && name === "ChatMenuPopup") {
         const send = await browser.$('[data-skin-node="SendButton"][role="button"]');
         const reason = "Send messages from the conversation window.";
@@ -249,37 +344,15 @@ export async function popupMarkFindings(
         }
       }
       if (!checked.has(name)) {
-        const section = "[data-skin-role=infoView] .infoview-section";
-        if (expected.get(name)) {
-          await waitUntil(
-            async () =>
-              browser.execute((selector) => document.querySelector(selector) !== null, section),
-            WAIT_MS,
-            `${why}: no Infoview sections`
-          );
-          if ((await painted(browser, section)).changed === 0) {
-            found.push(`${w.label} popup ${name}: the Infoview section paints no pixels`);
-          }
-        }
+        for (const f of await infoviewFindings(why)) found.push(`${w.label} popup ${name}: ${f}`);
         checked.add(name);
         for (const f of await marksUnbranded(marks)) found.push(`${w.label} popup ${name}: ${f}`);
       }
-    } finally {
-      await browser.switchToWindow(w.handle);
-      const closer = await browser.execute(
-        (target) =>
-          Array.from(document.querySelectorAll<HTMLElement>("[data-skin-popup-target]")).find(
-            (el) => el.checkVisibility() && el.dataset.skinPopupTarget?.split(" ").includes(target)
-          )?.dataset.skinNode,
-        name
-      );
-      if (closer) {
-        await toggle(w.handle, closer, `${why} closing`);
-      } else {
-        await browser.switchToWindow(popup);
-        await browser.closeWindow();
-      }
+    } catch (e) {
+      failed = e;
     }
+    await closeByLauncher(w.handle, { name, handle: popup }, why, failed);
+    if (failed !== undefined) throw failed;
   }
   await browser.switchToWindow(w.handle);
   return found;

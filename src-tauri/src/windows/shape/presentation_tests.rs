@@ -201,3 +201,23 @@ fn querying_and_measuring_without_a_commit_leave_input_rectangular() {
     assert!(state.acknowledged(&observation).is_none());
     assert!(acknowledges(&state, &key, viewport));
 }
+
+/// A skin switch whose resize failed (sizing `Switched::Kept`) leaves the
+/// window at the size it held: the presentation takes that actual
+/// allocation, never the size asked for, so a 200 x 300 window under a pack
+/// whose authored minimum is 340 x 520 lays the new skin reflowed.
+#[test]
+fn a_size_kept_by_a_failed_switch_lays_the_new_skin_reflowed() {
+    let minimum = (340, 520);
+    let mut state = Presentation::default();
+    state.allocation(Some(allocation(200, 300)));
+    assert!(state.select(1));
+    assert!(state.reconcile(1, "new pack", |view| {
+        (view.css.0 >= minimum.0 && view.css.1 >= minimum.1)
+            .then(|| Silhouette::full(view.physical.width, view.physical.height).ok())
+            .flatten()
+    }));
+    let snapshot = state.snapshot().unwrap();
+    assert_eq!(snapshot.mode, LayoutMode::Reflowed);
+    assert_eq!(snapshot.viewport, [200, 300]);
+}

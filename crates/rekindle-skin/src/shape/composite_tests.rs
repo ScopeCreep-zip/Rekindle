@@ -163,13 +163,34 @@ fn total_chaos_main_bevel_is_inside_at_the_served_minimum() {
 /// Every built-in window whose silhouette compositing changes, at the
 /// served minimum and 300 px over it: (pack, window, width, height, rects
 /// and area with each layer alone, rects and area composited). Only Total
-/// Chaos's main window changes: its frame's top
+/// Chaos changes: its main and community windows share the frame whose top
 /// bevel is two mirrored 11-px diagonals of two overlapping faint layers
 /// (x 11–21 and width − 23 … width − 13, y 10–20), 22 pixels at either
-/// size.
-const COMPOSITE_CHANGES: [(&str, &str, u32, u32, usize, u64, usize, u64); 2] = [
+/// size. The community frame closes the 60 px ad gap, adding a continuous
+/// opaque span of width minus 15 px to both area counts.
+const COMPOSITE_CHANGES: [(&str, &str, u32, u32, usize, u64, usize, u64); 4] = [
     ("total-chaos", "main", 470, 380, 107, 166_212, 106, 166_234),
     ("total-chaos", "main", 770, 680, 107, 500_412, 106, 500_434),
+    (
+        "total-chaos",
+        "community",
+        470,
+        380,
+        93,
+        167_341,
+        92,
+        167_363,
+    ),
+    (
+        "total-chaos",
+        "community",
+        770,
+        680,
+        93,
+        501_541,
+        92,
+        501_563,
+    ),
 ];
 
 #[test]

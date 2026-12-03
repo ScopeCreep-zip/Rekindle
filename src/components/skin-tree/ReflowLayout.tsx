@@ -18,15 +18,17 @@ const ReflowLayout: Component<{
 }> = (props) => {
   return (
     <div class="skin-reflow" {...props.attrs}>
-      <For each={props.flow.sections}>
-        {(s) => (
-          <Show when={s.nodes.length > 0}>
-            <div class="skin-reflow-section" data-reflow-section={s.section}>
-              <For each={s.nodes}>{(n) => props.node(n)}</For>
-            </div>
-          </Show>
-        )}
-      </For>
+      <div class="skin-reflow-body">
+        <For each={props.flow.sections}>
+          {(s) => (
+            <Show when={s.nodes.length > 0}>
+              <div class="skin-reflow-section" data-reflow-section={s.section}>
+                <For each={s.nodes}>{(n) => props.node(n)}</For>
+              </div>
+            </Show>
+          )}
+        </For>
+      </div>
       <For each={props.flow.grips}>
         {(g) => (
           <div class="skin-reflow-grip" data-reflow-edge={g.edge}>

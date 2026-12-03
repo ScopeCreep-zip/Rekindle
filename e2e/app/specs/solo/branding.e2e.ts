@@ -20,16 +20,19 @@ import {
   waitUntil,
 } from "../../../walk/helpers.ts";
 import { BUDDY, openSettings, SETTINGS } from "../../../walk/nav.ts";
-import { markNodes, marksUnbranded, packPopups, popupMarkFindings } from "../../brand_marks.ts";
+import { markNodes, marksUnbranded, packPopupNames, popupMarkFindings } from "../../brand_marks.ts";
 import { type Peer, startFleet, stopFleet } from "../../fleet.ts";
 import { applySkin, createIdentity, newUser, skinShown, type User } from "../../journeys.ts";
+import { compactFindings } from "../../reflow_faults.ts";
 import { shot } from "../../shots.ts";
 import { openSkinWindows, type SkinWindow } from "../../skin_windows.ts";
 import { builtinPacks } from "../../skin-pack.ts";
 import { befriendFleet } from "../../social.ts";
+import { switchMark, switchOutcome } from "../../switch_log.ts";
 import {
   layAuthored,
   nativeWayland,
+  servedMode,
   servesTree,
   sizeWindow,
   skinLayoutOf,
@@ -128,33 +131,72 @@ async function markFindings(w: SkinWindow, file: string, marks: string[]): Promi
   return found;
 }
 
-async function checkTotalChaosCommunityFrame(): Promise<void> {
+/**
+ * Total Chaos's community frame. On X11 it lays authored (laid so again
+ * after its reflowed check). On native Wayland the switch's logged
+ * read-back says whether the window took the pack's default or kept its
+ * size (GTK 3 on a compositor marking it tiled, ADR 0024), and the window
+ * lays as its actual size asks: the frame checked where that is authored,
+ * the compact layout's checks where it is reflowed.
+ */
+async function checkTotalChaosCommunityFrame(label: string, mark: number): Promise<void> {
+  if (nativeWayland(browser)) {
+    const outcome = await switchOutcome(label, mark);
+    const view = (await browser.execute(() => ({
+      width: innerWidth,
+      height: innerHeight,
+    }))) as { width: number; height: number };
+    const served = await servedMode(browser, view);
+    if (!served) throw new Error("Total Chaos's community lays no skin tree");
+    console.log(`[branding] Total Chaos community: switch ${outcome}; ${served.why}`);
+    await skinLayoutShown(browser, served.want, `Total Chaos community (${served.why})`);
+    if (served.want === "reflowed") {
+      await shot("total-chaos-community");
+      expect(await compactFindings(browser)).toEqual([]);
+      return;
+    }
+  }
   const fits = await browser.execute(() => {
     const tree = document.querySelector(".skin-tree");
     const box = (selector: string) => tree?.querySelector(selector)?.getBoundingClientRect();
-    const title = box('[data-skin-node="ChatMainTitleBar"]');
-    const body = box('[data-skin-node="ChatMiddle"]');
-    const bottom = box('[data-skin-node="ChatBottom"]');
+    const title = box('[data-skin-node="MainTitleBar"]');
+    const menu = box('[data-skin-node="MenuBar"]');
+    const body = box('[data-skin-node="Content"]');
     const area = box('[data-skin-role="slot:chatArea"]');
     const edit = box('[data-skin-role="slot:chatEdit"]');
-    if (!title || !body || !bottom || !area || !edit) return null;
+    if (!title || !menu || !body || !area || !edit) return null;
     return {
-      titleGap: Math.round(body.top - title.bottom),
-      bottomGap: Math.round(bottom.top - body.bottom),
+      titleGap: Math.round(menu.top - title.bottom),
+      menuGap: Math.round(body.top - menu.bottom),
       conversationInset: area.left > body.left && area.right < body.right,
-      composerAligned: edit.left === area.left && edit.right === area.right,
-      composerGap: Math.round(edit.top - area.bottom),
+      composerAligned:
+        edit.left === area.left && edit.right === area.right && edit.top === area.bottom,
     };
   });
-  if (!fits && nativeWayland(browser)) return;
   await shot("total-chaos-community");
+  expect(await skinLayoutOf(browser)).toBe("authored");
   expect(fits).toEqual({
     titleGap: 0,
-    bottomGap: 0,
+    menuGap: 0,
     conversationInset: true,
     composerAligned: true,
-    composerGap: 1,
   });
+}
+
+/**
+ * The launchers that broke before, by `<window label>:<popup name>`, that
+ * never opened their popup: StealthX's MENU in the community window (no
+ * popup runner and no grant there), and Combat's info switches, whose first
+ * press trigger is a group page.
+ */
+function neverOpened(file: string, opened: Set<string>): string[] {
+  const want: Record<string, string[]> = {
+    stealthx: ["community:ChatMenuPopup"],
+    combat: ["buddy-list:CombatInfoSkin", "chat:CombatInfoSkin"],
+  };
+  return (want[file] ?? [])
+    .filter((at) => !opened.has(at))
+    .map((at) => `${at} was never opened (opened: ${[...opened].join(", ")})`);
 }
 
 describe("no Xfire branding where the user sees", function () {
@@ -227,6 +269,11 @@ describe("no Xfire branding where the user sees", function () {
       const marks = markNodes(pack.file);
       await switchTo(browser, BUDDY);
       await openSettings(browser, "Appearance");
+      // The Host logs the window's own label (`community-<id>`), which is
+      // its WebDriver handle (Linux skc45: "community" matched no line).
+      const community = windows.find((x) => x.label === "community")?.handle;
+      if (!community) throw new Error("no community window");
+      const communityMark = switchMark(community);
       const href = await applySkin(browser, me, pack.name);
       const found: string[] = [];
       for (const w of windows.filter((x) => x.label !== "buddy-list")) {
@@ -236,22 +283,23 @@ describe("no Xfire branding where the user sees", function () {
         if (!(await servesTree(browser))) continue;
         found.push(...(await markFindings(w, pack.file, marks)));
         if (pack.file === "total-chaos" && w.label === "community") {
-          await checkTotalChaosCommunityFrame();
+          await checkTotalChaosCommunityFrame(community, communityMark);
         }
       }
       // Each popup the four windows open (every pack that serves one), shot
       // while open and checked the same way.
       const checked = new Set<string>();
-      const expected = packPopups(pack.file);
+      const opened = new Set<string>();
       for (const w of windows) {
         await browser.switchToWindow(w.handle);
         await skinShown(browser, href);
         if (!(await servesTree(browser))) continue;
-        found.push(...(await popupMarkFindings(w, pack.file, marks, checked, expected)));
+        found.push(...(await popupMarkFindings(w, pack.file, marks, checked, opened)));
       }
-      for (const name of expected.keys()) {
+      for (const name of packPopupNames(pack.file)) {
         if (!checked.has(name)) found.push(`No launcher opened the manifest popup ${name}`);
       }
+      found.push(...neverOpened(pack.file, opened));
       expect(found).toEqual([]);
     });
   }

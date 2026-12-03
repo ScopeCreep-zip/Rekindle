@@ -1,6 +1,6 @@
 import { type Component, createSignal, type JSX, onCleanup, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
-import type { NodeGlyph, NodeLabel } from "../../ipc/commands/dto_skin_tree";
+import type { NodeGlyph, NodeLabel, ReflowNode } from "../../ipc/commands/dto_skin_tree";
 import { BrandGlyph } from "./BrandGlyphs";
 
 /**
@@ -66,6 +66,40 @@ const NodeLabelView: Component<{ label: NodeLabel }> = (props) => {
   );
 };
 
+/**
+ * What a reflowed node with no label of its own draws (ADR 0024): a Text
+ * node the Host's words, an Icon whose pack art is no compact icon the
+ * Host's sign (a window control's close cross); its name is its button's.
+ */
+export const ServedLabel: Component<{ served: ReflowNode }> = (props) => (
+  <>
+    <Show when={props.served.show === "text" ? props.served.label : undefined}>
+      {(text) => <span class="skin-reflow-label">{text()}</span>}
+    </Show>
+    <Show when={props.served.show === "icon" ? props.served.glyph : undefined}>
+      {(glyph) => (
+        <span class="skin-node-label skin-node-glyph" aria-hidden="true">
+          <NodeGlyphView glyph={glyph()} />
+        </span>
+      )}
+    </Show>
+  </>
+);
+
+/** A window control's sign (`windowClose`, `windowMinimize`, `windowMaximize`), in the current colour. */
+const WindowGlyph: Component<{ d: string }> = (props) => (
+  <svg class="skin-node-glyph-svg" viewBox="0 0 24 24" aria-hidden="true">
+    <path
+      d={props.d}
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2.5"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+  </svg>
+);
+
 /** The community mark (plan SK3): three people, in the current colour. */
 const CommunitiesGlyph: Component = () => (
   <svg class="skin-node-glyph-svg" viewBox="0 0 24 24" aria-hidden="true">
@@ -97,6 +131,9 @@ const NODE_GLYPHS: Record<NodeGlyph, Component> = {
   rekindle: () => <BrandGlyph glyph="rekindle" />,
   rekindleMarkSmall: () => <BrandGlyph glyph="rekindleMarkSmall" />,
   rekindleWordmark: () => <BrandGlyph glyph="rekindleWordmark" />,
+  windowClose: () => <WindowGlyph d="M6 6l12 12M18 6L6 18" />,
+  windowMinimize: () => <WindowGlyph d="M5 18h14" />,
+  windowMaximize: () => <WindowGlyph d="M5 5h14v14H5z" />,
 };
 
 /** A built-in glyph, sized by its box. */
