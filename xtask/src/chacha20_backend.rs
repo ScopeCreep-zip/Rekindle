@@ -115,12 +115,15 @@ fn check_archive(root: &Path) -> Result<()> {
     // The software backend is inlined, so the archive can carry its source
     // location without a matching linker symbol.
     let bytes = std::fs::read(archive)?;
-    let source = format!("backends{}soft.rs", std::path::MAIN_SEPARATOR);
-    ensure!(
+    let has_source = |backend| {
+        let source = format!("backends{}{backend}.rs", std::path::MAIN_SEPARATOR);
         bytes
             .windows(source.len())
-            .any(|window| window == source.as_bytes()),
-        "ChaCha20 archive lacks the software backend source location"
+            .any(|window| window == source.as_bytes())
+    };
+    ensure!(
+        has_source("soft") && !has_source("sse2") && !has_source("avx2"),
+        "ChaCha20 archive must contain the software backend and omit x86 SIMD"
     );
     Ok(())
 }
