@@ -295,7 +295,7 @@ async fn a_member_with_a_stale_beat_is_not_asked() {
 #[tokio::test(start_paused = true)]
 async fn the_cap_bounds_the_attempts() {
     const ONE_CALL: Duration = Duration::from_secs(10);
-    assert_eq!(bootstrap_peers_cap(), Duration::from_secs(24));
+    assert_eq!(bootstrap_peers_cap(), Duration::from_secs(28));
     let pool = pool_on(Arc::new(MemDht::default()));
     let mut asked = Vec::new();
     for seed in 1..=6u8 {
