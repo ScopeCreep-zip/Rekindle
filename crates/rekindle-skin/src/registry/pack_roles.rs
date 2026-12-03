@@ -28,8 +28,9 @@
 //! * `text.dim` (the muted text Host status notices take): its accent text
 //!   halfway to its text (Symbiosis's own dim blue between its blue and its
 //!   white), unless that reads as danger at any lightness the walks can
-//!   take it to ([`distinct_from_danger`], Combat's dark green) or is
-//!   its text (no accent apart from it), then its text toward its ground.
+//!   take it to ([`distinct_from_danger`]) or is its text (no accent
+//!   apart from it), then its text's lightness without its hue (Combat's
+//!   dark green body text) toward its ground.
 //! * `danger.fill`: the first of its colours that is red (D1) and stays
 //!   apart from its accent fill (D2, D3), else a red (D1's middle hue) at
 //!   its accent fill's lightness, stepped in lightness until D1-D3 pass.
@@ -548,7 +549,10 @@ pub fn derive(tokens: &mut BTreeMap<String, TokenValue>, base: Base) -> Vec<&'st
         if dim != text && apart_at_every_lightness(dim) {
             dim
         } else {
-            mix(text, ground, 700)
+            // Its text's lightness without its hue (Combat's dark green body
+            // text reads as danger under deutan vision), toward its ground.
+            let [l, _, _] = lightness::oklab(text);
+            mix(lightness::from_oklab([l, 0.0, 0.0]), ground, 700)
         },
     );
     let grounds = Grounds::served(tokens, base);
