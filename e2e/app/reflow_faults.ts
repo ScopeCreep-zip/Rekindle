@@ -104,21 +104,6 @@ function placeFaults(): string[] {
   );
   const meets = (a: DOMRect, b: DOMRect): boolean =>
     a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
-  const lies = (m: Element): Element | undefined =>
-    drawn.find(
-      (d) =>
-        seen(d) &&
-        !m.contains(d) &&
-        !d.contains(m) &&
-        meets(m.getBoundingClientRect(), d.getBoundingClientRect())
-    );
-  // A resize grip lies in the frame's border zone, over no control and no
-  // drawn node: a transparent grip still takes the press (Linux skc43).
-  const pressable = Array.from(
-    root.querySelectorAll(
-      "[role=button], [role=menuitem], [role=tab], a, button, input, textarea, select, [data-skin-action]"
-    )
-  );
   // What of a node shows: the body scrolls and clips inside the grip zone.
   const port = root.querySelector(".skin-reflow-body") ?? root;
   const r = port.getBoundingClientRect();
@@ -132,15 +117,42 @@ function placeFaults(): string[] {
     const h = Math.min(b.bottom, top + port.clientHeight) - y;
     return new DOMRect(x, y, Math.max(w, 0), Math.max(h, 0));
   };
+  const lies = (m: Element): Element | undefined =>
+    drawn.find(
+      (d) =>
+        seen(d) && !m.contains(d) && !d.contains(m) && meets(m.getBoundingClientRect(), shown(d))
+    );
+  // A resize grip lies in the frame's border zone, over no control and no
+  // drawn node: a transparent grip still takes the press (Linux skc43).
+  const pressable = Array.from(
+    root.querySelectorAll(
+      "[role=button], [role=menuitem], [role=tab], a, button, input, textarea, select, [data-skin-action]"
+    )
+  );
   for (const g of Array.from(root.querySelectorAll(".skin-reflow-grip"))) {
     const over = [...drawn, ...pressable].find(
       (d) => seen(d) && !g.contains(d) && meets(g.getBoundingClientRect(), shown(d))
     );
     if (over) result.push(`Grip ${(g as HTMLElement).dataset.reflowEdge} lies over ${id(over)}`);
   }
+  // Measured against what shows, as the grips are: a control's part
+  // clipped by the body is under nothing a user can press (Linux skc45:
+  // the group chat's Call met ResizeBottom only in its clipped part; the
+  // grip check, measured so, found nothing).
   for (const m of Array.from(root.querySelectorAll("[data-reflow-show=mount]"))) {
     const over = seen(m) && !m.matches("[data-skin-role=drag]") ? lies(m) : undefined;
     if (over) result.push(`Mount ${id(m)} lies over ${id(over)}`);
+  }
+  // A compact buddy list that draws tabs draws the Friends and Communities
+  // tabs (Linux skc45: Classic's, Onyx's and Simple X's showed only
+  // Communities). A knob pack cycles one knob; StealthX keeps its views in
+  // its popup rail.
+  const tabs = Array.from(root.querySelectorAll('[data-skin-role^="tab:"]')).filter(seen);
+  if (root.closest('[data-skin-frame="main"]') && tabs.length > 0) {
+    for (const view of ["friends", "communities"]) {
+      if (!tabs.some((t) => t.matches(`[data-skin-role="tab:${view}"]`)))
+        result.push(`No ${view} tab shown beside ${tabs.map(id).join(", ")}`);
+    }
   }
   return result;
 }

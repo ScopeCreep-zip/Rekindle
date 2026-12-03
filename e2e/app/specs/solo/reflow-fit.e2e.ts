@@ -53,9 +53,13 @@ describe("compact skin layout", function () {
     await sizeWindow(browser, { width: 777, height: Math.max(320, limits.min.height - 40) });
     await skinLayoutShown(browser, "reflowed", "community at 777 px, below its minimum height");
     const panes = (await browser.execute(() => {
+      // The first match that shows: a pane can also be laid, hidden, by
+      // another part of the window.
       const box = (sel: string) => {
-        const el = document.querySelector(`.skin-reflow ${sel}`);
-        if (!el?.checkVisibility()) return null;
+        const el = Array.from(document.querySelectorAll(`.skin-reflow ${sel}`)).find((e) =>
+          e.checkVisibility()
+        );
+        if (!el) return null;
         const r = el.getBoundingClientRect();
         return { left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top) };
       };
@@ -67,7 +71,10 @@ describe("compact skin layout", function () {
     })) as Record<string, { left: number; right: number; top: number } | null>;
     await shot("community-wide-reflowed");
     const { sidebar, main, members } = panes;
-    expect(sidebar && main && members).toBeTruthy();
+    const missing = Object.entries(panes)
+      .filter(([, box]) => !box)
+      .map(([name]) => name);
+    expect(missing).toEqual([]);
     if (!sidebar || !main || !members) return;
     // Side by side: one row, left to right.
     expect(sidebar.right).toBeLessThanOrEqual(main.left + 1);

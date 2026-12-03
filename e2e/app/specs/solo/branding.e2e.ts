@@ -139,9 +139,9 @@ async function markFindings(w: SkinWindow, file: string, marks: string[]): Promi
  * lays as its actual size asks: the frame checked where that is authored,
  * the compact layout's checks where it is reflowed.
  */
-async function checkTotalChaosCommunityFrame(mark: number): Promise<void> {
+async function checkTotalChaosCommunityFrame(label: string, mark: number): Promise<void> {
   if (nativeWayland(browser)) {
-    const outcome = await switchOutcome("community", mark);
+    const outcome = await switchOutcome(label, mark);
     const view = (await browser.execute(() => ({
       width: innerWidth,
       height: innerHeight,
@@ -269,7 +269,11 @@ describe("no Xfire branding where the user sees", function () {
       const marks = markNodes(pack.file);
       await switchTo(browser, BUDDY);
       await openSettings(browser, "Appearance");
-      const communityMark = switchMark("community");
+      // The Host logs the window's own label (`community-<id>`), which is
+      // its WebDriver handle (Linux skc45: "community" matched no line).
+      const community = windows.find((x) => x.label === "community")?.handle;
+      if (!community) throw new Error("no community window");
+      const communityMark = switchMark(community);
       const href = await applySkin(browser, me, pack.name);
       const found: string[] = [];
       for (const w of windows.filter((x) => x.label !== "buddy-list")) {
@@ -279,7 +283,7 @@ describe("no Xfire branding where the user sees", function () {
         if (!(await servesTree(browser))) continue;
         found.push(...(await markFindings(w, pack.file, marks)));
         if (pack.file === "total-chaos" && w.label === "community") {
-          await checkTotalChaosCommunityFrame(communityMark);
+          await checkTotalChaosCommunityFrame(community, communityMark);
         }
       }
       // Each popup the four windows open (every pack that serves one), shot

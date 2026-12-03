@@ -18,7 +18,8 @@ const KEPT = "skin switch: the window kept its size";
 /** What a switch did: asked for the size and the window took it or kept its own, or asked nothing (the window manager imposes it, or the window is already there). */
 export type SwitchOutcome = "sized" | "kept" | "not-requested";
 
-/** The window `label`'s switch lines in this run's app log so far. */
+/** The window `label`'s switch lines in this run's app log so far: the
+ *  Tauri label the Host logs, which is the window's WebDriver handle. */
 function lines(label: string): string[] {
   return readFileSync(appLogPath(), "utf8")
     .split("\n")
