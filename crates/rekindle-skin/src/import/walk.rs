@@ -216,7 +216,7 @@ pub fn settle(
     // walk, from its settled colours, and settled with the dialog roles
     // (PR #54 item 12b): the base walk passes over their pairs, so no
     // registry default is walked into the package.
-    let lacking: BTreeSet<&'static str> = pack_roles::ROLES
+    let lacking: BTreeSet<&'static str> = pack_roles::PACK_ROLES
         .into_iter()
         .filter(|r| !tokens.contains_key(*r))
         .collect();

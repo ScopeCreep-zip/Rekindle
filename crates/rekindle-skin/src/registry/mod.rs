@@ -321,7 +321,7 @@ pub fn resolve<'a>(
     skin: &BTreeMap<String, TokenValue>,
 ) -> Vec<(&'a TokenEntry, TokenValue)> {
     let mut tokens = skin.clone();
-    let packed = pack_roles::ROLES
+    let packed = pack_roles::PACK_ROLES
         .iter()
         .all(|r| entry_in(table, r).is_some());
     let derived: BTreeSet<&str> = if packed {

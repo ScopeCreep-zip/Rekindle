@@ -30,7 +30,7 @@ fn every_role_is_derived_from_a_ground_and_text_alone() {
     let set = derive(&mut t, Base::Dark);
     let mut sorted = set.clone();
     sorted.sort_unstable();
-    let mut roles = ROLES.to_vec();
+    let mut roles = PACK_ROLES.to_vec();
     roles.sort_unstable();
     assert_eq!(sorted, roles);
     // No hue in the pack: a neutral raise of its text into its ground.

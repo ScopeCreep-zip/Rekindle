@@ -75,7 +75,7 @@ fn every_builtin_names_every_pack_role() {
     let mut missing = Vec::new();
     for pack in &builtin::PACKS {
         let (t, _) = variant_of(pack.id);
-        for id in pack_roles::ROLES {
+        for id in pack_roles::PACK_ROLES {
             if !t.contains_key(id) {
                 missing.push(format!("{}: {id}", pack.id));
             }
@@ -102,7 +102,7 @@ fn no_pack_role_resolves_to_a_registry_default() {
         ] {
             let real = served(ENTRIES, base, &t);
             let probe = served(&sentinel, base, &t);
-            for id in pack_roles::ROLES {
+            for id in pack_roles::PACK_ROLES {
                 if real[id] != probe[id] {
                     leaks.push(format!("{} ({what}): {id} = {:?}", pack.id, real[id]));
                 }

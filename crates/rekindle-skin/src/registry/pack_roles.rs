@@ -64,7 +64,7 @@ use crate::lightness;
 use super::{entry_in, Base, DefaultValue, ENTRIES};
 
 /// Every pack role, in derivation order: a role reads only earlier ones.
-pub const ROLES: [&str; 9] = [
+pub const PACK_ROLES: [&str; 9] = [
     "accent.fill",
     "accent.text",
     "link",
@@ -134,7 +134,7 @@ const GRAPHIC_FLOOR: f64 = 3.0;
 /// Whether `id` is a pack role.
 #[must_use]
 pub fn is_role(id: &str) -> bool {
-    ROLES.contains(&id)
+    PACK_ROLES.contains(&id)
 }
 
 fn rgb(tokens: &BTreeMap<String, TokenValue>, id: &str) -> Option<[u8; 3]> {
