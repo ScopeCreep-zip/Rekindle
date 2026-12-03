@@ -31,8 +31,8 @@
 //! (ADR 0011), and any member that merges our `MemberJoined` delivers the
 //! community key (D16). So past the cap the join stands and the DHT rebuild
 //! proceeds. The cap is one Veilid answer wait per member asked
-//! (`rekindle_types::config::answer_wait`: 6 s at our 3-hop floor,
-//! veilid-core 0.5.8 `rpc_processor/mod.rs:109-116,1993`), 24 s.
+//! (`rekindle_types::config::answer_wait`: 7 s at the four-hop safety depth,
+//! veilid-core 0.5.8 `rpc_processor/mod.rs:109-116,1993`), 28 s.
 //!
 //! **Refusals.** Only the inviter's NAK withdraws the join: it minted the
 //! invite, so its merge always holds the invite op our `MemberJoined`
@@ -65,7 +65,7 @@ use rekindle_presence::community::beat_is_live;
 pub const MAX_BOOTSTRAP_PEERS: usize = 4;
 
 /// The total time a joiner spends asking members after a partial inviter:
-/// one Veilid answer wait at our hop floor per member it may ask (see the
+/// one Veilid answer wait at the safety depth per member it may ask (see the
 /// module docs).
 #[must_use]
 pub fn bootstrap_peers_cap() -> Duration {
