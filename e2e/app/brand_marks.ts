@@ -159,6 +159,22 @@ async function launchers(): Promise<string[]> {
 const isPopup = (h: string): boolean => h.startsWith("popup-");
 
 /**
+ * Fails when the window `owner` shows an operation no runner of it takes
+ * (skin.actions `runShellOp`'s "has no handler in this window" toast):
+ * Combat's info switch in a chat once raised one for its `groupPage`.
+ */
+async function noUnhandledOps(owner: string, why: string): Promise<void> {
+  await browser.switchToWindow(owner);
+  await sleep(300);
+  const toasts = (await browser.execute(() =>
+    Array.from(document.querySelectorAll(".toast-item .toast-message"))
+      .map((t) => t.textContent ?? "")
+      .filter((t) => t.includes("has no handler"))
+  )) as string[];
+  if (toasts.length > 0) throw new Error(`${why}: ${toasts.join("; ")}`);
+}
+
+/**
  * Press the launcher `id` in the window `owner` and wait until the popup
  * set changes: the new popup's handle, or undefined when the press closed
  * one already open (a launcher toggles its popup, shell popup.rs
@@ -168,6 +184,7 @@ async function toggle(owner: string, id: string, why: string): Promise<string | 
   await browser.switchToWindow(owner);
   const before = (await browser.getWindowHandles()).filter(isPopup);
   await press(browser, await browser.$(`[data-skin-node="${id}"]`));
+  await noUnhandledOps(owner, `${why}: pressing ${id}`);
   let opened: string | undefined;
   await waitUntil(
     async () => {

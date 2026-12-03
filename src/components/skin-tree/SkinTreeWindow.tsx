@@ -512,7 +512,8 @@ const SkinTreeWindow: Component<{
         case "showTile":
         case "hideTile":
         case "groupPage":
-          return treeOp(node, { kind: op.kind, arg: op.arg } as SkinAction);
+          // A page is handled once set, views or not (false is for a press).
+          return treeOp(node, op as SkinAction) || op.kind === "groupPage";
         case "showView":
           if (treeOp(node, { kind: "showView", arg: op.arg })) return true;
           if (op.arg === "options") {
