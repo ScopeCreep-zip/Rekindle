@@ -217,6 +217,40 @@
   :is([data-skin-role="logo"], [data-skin-role="decor"]) > .skin-node-glyph[data-cover]:has(> .skin-node-glyph-brand) {
     background-color: transparent;
   }
+  /* A Communities glyph's faces (item 12c, `glyph_face.rs`): the cover takes
+   * the copied art's ground row by row and the glyph its ink and shade, each
+   * measured by the Host from the art drawn in that state, so the cover and
+   * glyph change with the node as the pack's state art does (Symbiosis's plate
+   * grey, orange on hover, amber down). The served faces are custom properties
+   * on the label (NodeLabelView `faceVars`). */
+  .skin-node-label.skin-node-glyph[data-faces] {
+    --face-ground: var(--face-ground-normal);
+    --face-ink: var(--face-ink-normal);
+    --face-shade: var(--face-shade-normal);
+
+    background: var(--face-ground);
+  }
+  .skin-tree [data-skin-node]:hover > .skin-node-label.skin-node-glyph[data-faces] {
+    --face-ground: var(--face-ground-hover);
+    --face-ink: var(--face-ink-hover);
+    --face-shade: var(--face-shade-hover);
+  }
+  .skin-tree [data-skin-node]:active > .skin-node-label.skin-node-glyph[data-faces] {
+    --face-ground: var(--face-ground-down);
+    --face-ink: var(--face-ink-down);
+    --face-shade: var(--face-shade-down);
+  }
+  .skin-tree [data-skin-node][data-state="disabled"] > .skin-node-label.skin-node-glyph[data-faces] {
+    --face-ground: var(--face-ground-disabled);
+    --face-ink: var(--face-ink-disabled);
+    --face-shade: var(--face-shade-disabled);
+  }
+  .skin-node-glyph-svg .rk-glyph-ink {
+    fill: var(--face-ink);
+  }
+  .skin-node-glyph-svg .rk-glyph-shade {
+    fill: var(--face-shade);
+  }
   /* Words in the source tab's measured style (plan SK15), laid in the
    * Host's text box; its cover, a sibling, hides the copied word. */
   .skin-node-label[data-styled] {
@@ -236,9 +270,9 @@
     font-size: min(var(--label-fit, 10px), calc(var(--label-h, 12px) - 2px));
   }
 
-  /* A built-in glyph on an icon tab the Host placed (plan SK3): it takes the
-   * served label's box and colour (.skin-node-label: the cover filled with the
-   * button's ground, accent.text), and the glyph fills the cover. */
+  /* A built-in glyph the Host placed (plan SK3) fills the served label's box:
+   * the Communities banner in its faces (item 12c), a window control's sign in
+   * the label's colour. */
   .skin-node-glyph-svg {
     width: 100%;
     height: 100%;

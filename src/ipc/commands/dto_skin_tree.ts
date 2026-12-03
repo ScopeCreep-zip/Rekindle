@@ -373,6 +373,25 @@ export interface NodeLabel {
    *  `sizePx`/`weight`/`color`, laid in `textBox` (not filled; `cover` hides the copied word).
    *  Absent: the shell's label style. */
   style?: LabelStyle;
+  /** A glyph label's cover and glyph colours in each state its node draws, measured by the
+   *  Host from the copied art's state frames (item 12c). Absent on a worded label. */
+  faces?: GlyphFaces;
+}
+
+/** `GlyphFaces`: a glyph label's colours per state (item 12c). */
+export interface GlyphFaces {
+  normal: GlyphFace;
+  hover: GlyphFace;
+  down: GlyphFace;
+  disabled: GlyphFace;
+}
+
+/** `GlyphFace`: one state's cover ground (one `#RRGGBB` per cover row, top to bottom) and
+ *  the glyph's ink and shade, each a pixel of that state's art. */
+interface GlyphFace {
+  ground: string[];
+  ink: string;
+  shade: string;
 }
 
 /** `LabelStyle`: a source tab's word style (plan SK15). */
