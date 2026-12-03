@@ -2,14 +2,12 @@
 //! its group-chat window wears (the chat window's), node for node and art
 //! for art, on the served shell and on the served frame.
 
-use rekindle_types::dto::skin::{SkinWindow, WindowLayout};
+use rekindle_types::dto::skin::SkinWindow;
 
 use super::compose;
 use crate::{builtin, manifest, package, serve, validate};
 
-/// The built-ins and the window each one's Community window is composed
-/// from: Total Chaos lays no chat window (its package holds only `main`),
-/// so its Community window falls to its buddy list (plan SK17's order).
+/// The built-ins and the window each one's Community window is composed from.
 const SOURCES: [(&str, SkinWindow); 11] = [
     ("symbiosis", SkinWindow::Chat),
     ("xfire-classic", SkinWindow::Chat),
@@ -19,37 +17,10 @@ const SOURCES: [(&str, SkinWindow); 11] = [
     ("simple-x", SkinWindow::Chat),
     ("spacecowboy", SkinWindow::Chat),
     ("stealthx", SkinWindow::Chat),
-    ("total-chaos", SkinWindow::Main),
+    ("total-chaos", SkinWindow::Chat),
     ("xglow", SkinWindow::Chat),
     ("xslimfire", SkinWindow::Chat),
 ];
-
-/// Total Chaos's buddy list lays a full-width ad row, `AdBar`, 60 px tall
-/// at y 52 under its 52 px title bar (its package's `main` tree: the title
-/// bar 0..52, `AdBar` 52..112, `MenuBar` 112..181, `Content` from 181). The
-/// Community window shows no ads, so the composer closes that row: the menu
-/// sits on the title bar (y 52), the content starts at 121 and the content
-/// aperture's top is 60 px higher. `AdBar` stays where it was, emptied.
-/// Spelled out from the pack's numbers, not from the composer's rule.
-fn without_ad_row(layout: &mut WindowLayout) {
-    use rekindle_types::dto::skin_tree::{Anchor, NodeSpan};
-    const AD_ROW: u16 = 60;
-    layout.content.top -= AD_ROW;
-    for node in &mut layout.tree.as_mut().unwrap().root {
-        match (node.id.as_str(), &mut node.y) {
-            (
-                "MenuBar",
-                NodeSpan::Fixed {
-                    at: Anchor::Start(top),
-                    size: 69,
-                },
-            ) if *top == 112 => *top = 52,
-            ("Content", NodeSpan::Stretch { start, end: 61 }) if *start == 181 => *start = 121,
-            ("MainTitleBar" | "AdBar" | "BottomBar", _) => {}
-            (id, y) => panic!("total-chaos: an unexpected root {id} at {y:?}"),
-        }
-    }
-}
 
 #[test]
 fn every_builtin_serves_its_community_window_in_its_chat_windows_frame() {
@@ -69,9 +40,6 @@ fn every_builtin_serves_its_community_window_in_its_chat_windows_frame() {
         if want == SkinWindow::Main {
             let layout = expect.as_mut().unwrap();
             compose::strip_buddy_list(layout.tree.as_mut().unwrap());
-            if id == "total-chaos" {
-                without_ad_row(layout);
-            }
         }
         assert_eq!(
             m.windows.get(&SkinWindow::Community),

@@ -211,7 +211,9 @@ fn every_site_link_follows_the_footer_controls() {
             );
         }
     }
-    assert!(links >= 3, "only {links} site links checked");
+    // Total Chaos uses its chat frame for Community, so the Main
+    // footer is checked only in the buddy-list shell.
+    assert!(links >= 2, "only {links} site links checked");
 }
 
 /// Linux skc37/skc40: Classic's reflowed windows drew a boxed "System"
