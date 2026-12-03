@@ -34,11 +34,12 @@
 //!   its accent fill's lightness, stepped in lightness until D1-D3 pass.
 //!   `success.fill` likewise: a green of its own, else a green stepped from
 //!   its accent fill's lightness, at least D2's distance from its danger.
-//! * `text.on-fill`, `accent.fg`, `danger.fg`: the lightest of its
+//! * `text.on-fill`, `danger.fg` and `accent.fg`: the lightest of its
 //!   selection text, text and ground (Xfire laid light text on its
 //!   selection; the app lays fills as tints over dark grounds and as
 //!   status fills, where only light text reads), taken to white or black
-//!   when only there does the danger fill carry it.
+//!   when only there does the danger fill carry it; `accent.fg` takes the
+//!   end that reads on a pack's own accent that cannot carry it.
 //!   The danger and success fills above prefer a candidate that carries
 //!   that text at 4.5:1 (danger also at every tint share over the window,
 //!   panel and status grounds, and 3:1 on the window and panel, D5).
@@ -472,7 +473,8 @@ pub fn derive(tokens: &mut BTreeMap<String, TokenValue>, base: Base) -> Vec<&'st
             }
         });
     let carry: Vec<[u8; 3]> = [Some(on), selected].into_iter().flatten().collect();
-    let accent = rgb(tokens, "accent.fill").unwrap_or_else(|| {
+    let named_accent = rgb(tokens, "accent.fill");
+    let accent = named_accent.unwrap_or_else(|| {
         ["accent.text", "link"]
             .iter()
             .filter_map(|id| rgb(tokens, id))
@@ -480,6 +482,18 @@ pub fn derive(tokens: &mut BTreeMap<String, TokenValue>, base: Base) -> Vec<&'st
             .unwrap_or_else(|| neutral(text, ground, &carry))
     });
     put(tokens, "accent.fill", accent);
+    // The text on the accent: the text on the fills, unless the pack's own
+    // accent cannot carry it (Alloy's mid grey on its light base), then the
+    // end of the lightness axis that reads on it. The other fills sit as
+    // tints over the grounds and keep the light text.
+    let away = extreme(accent).map(|v| 255 - v);
+    let accent_fg = match named_accent {
+        Some(a) if colour::contrast(on, a) < TEXT_FLOOR => [extreme(on), away]
+            .into_iter()
+            .find(|c| colour::contrast(*c, a) >= TEXT_FLOOR)
+            .unwrap_or(on),
+        _ => on,
+    };
     let accent_text = rgb(tokens, "accent.text")
         .or_else(|| rgb(tokens, "link"))
         .or_else(|| chromatic(accent).then_some(accent))
@@ -521,7 +535,8 @@ pub fn derive(tokens: &mut BTreeMap<String, TokenValue>, base: Base) -> Vec<&'st
     if let Some(s) = success {
         put(tokens, "success.fill", s);
     }
-    for id in ["accent.fg", "text.on-fill", "danger.fg"] {
+    put(tokens, "accent.fg", accent_fg);
+    for id in ["text.on-fill", "danger.fg"] {
         put(tokens, id, on);
     }
     set
