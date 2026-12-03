@@ -27,13 +27,14 @@
 //!   else its text. `link`: its accent text.
 //! * `text.dim` (the muted text Host status notices take): its accent text
 //!   halfway to its text (Symbiosis's own dim blue between its blue and its
-//!   white), unless that reads as danger ([`distinct_from_danger`]), then
-//!   its text toward its ground.
+//!   white), unless that reads as danger ([`distinct_from_danger`]) or is
+//!   its text (no accent apart from it), then its text toward its ground.
 //! * `danger.fill`: the first of its colours that is red (D1) and stays
 //!   apart from its accent fill (D2, D3), else a red (D1's middle hue) at
 //!   its accent fill's lightness, stepped in lightness until D1-D3 pass.
 //!   `success.fill` likewise: a green of its own, else a green stepped from
-//!   its accent fill's lightness, at least D2's distance from its danger.
+//!   its danger fill's lightness (the same weight), at least D2's distance
+//!   from its danger.
 //! * `text.on-fill`, `danger.fg` and `accent.fg`: the lightest of its
 //!   selection text, text and ground (Xfire laid light text on its
 //!   selection; the app lays fills as tints over dark grounds and as
@@ -455,7 +456,7 @@ fn success_of(
         .filter_map(|id| rgb(tokens, id))
         .filter(|c| is_green(*c))
         .chain(
-            ladder(lightness_of(accent))
+            ladder(lightness_of(danger.unwrap_or(accent)))
                 .into_iter()
                 .filter_map(|l| synthesised(SUCCESS_HUE, l)),
         )
@@ -525,13 +526,14 @@ pub fn derive(tokens: &mut BTreeMap<String, TokenValue>, base: Base) -> Vec<&'st
     put(tokens, "accent.text", accent_text);
     put(tokens, "link", accent_text);
     // The muted text Host status notices take: its accent halfway to its
-    // text, unless that reads as danger (Space Cowboy's red accent text),
-    // then its text toward its ground.
+    // text, unless that reads as danger (Space Cowboy's red accent text) or
+    // the pack has no accent apart from its text, then its text toward its
+    // ground.
     let dim = mix(accent_text, text, 500);
     put(
         tokens,
         "text.dim",
-        if distinct_from_danger(dim) {
+        if dim != text && distinct_from_danger(dim) {
             dim
         } else {
             mix(text, ground, 700)
