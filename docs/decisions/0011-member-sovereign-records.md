@@ -52,7 +52,6 @@
   caps the minter at eight extra watches. The member-record watch
   bound remains five.
 
-
 ## Context and problem statement
 
 Under 0003, every member derives every slot's writer keypair from one `slot_seed` carried in
