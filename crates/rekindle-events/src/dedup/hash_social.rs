@@ -80,9 +80,17 @@ pub(super) fn hash_governance(h: &mut blake3::Hasher, g: &GovernanceEvent) {
         GovernanceEvent::CatchUp {
             catching_up,
             pending,
+            device_re_enrol,
             ..
         } => {
             h.update(b"catch_up|");
+            h.update(device_re_enrol.label.as_bytes());
+            h.update(b"|");
+            h.update(device_re_enrol.status_text.as_bytes());
+            if let Some(reason) = &device_re_enrol.disabled_reason {
+                h.update(b"|");
+                h.update(reason.as_bytes());
+            }
             h.update(&[u8::from(*catching_up)]);
             for op in pending {
                 h.update(b"|");

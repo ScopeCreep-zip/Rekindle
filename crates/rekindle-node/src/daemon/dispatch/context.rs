@@ -10,6 +10,7 @@ use crate::daemon::DaemonState;
 use crate::host::gate::Acknowledged;
 use crate::host::skin::actions::Resolved;
 use rekindle_ipc::protocol::{BusPayload, IpcRequest, IpcResponse, Lane};
+use rekindle_types::dto::skin_run::{ShellOp, ShellPanel, SkinRun};
 use rekindle_types::subscription_events::{SubscriptionEvent, SystemEvent};
 
 use crate::daemon::shutdown::{ExitReason, REQUEST_DRAIN_DEADLINE};
@@ -125,7 +126,8 @@ pub(crate) fn runtime_refused(
     what: &str,
 ) -> IpcResponse {
     match e {
-        rekindle_governance_runtime::GovernanceRuntimeError::PermissionDenied => {
+        rekindle_governance_runtime::GovernanceRuntimeError::PermissionDenied
+        | rekindle_governance_runtime::GovernanceRuntimeError::PermissionRequired(_) => {
             IpcResponse::error(403, format!("{what}: {e}"))
         }
         rekindle_governance_runtime::GovernanceRuntimeError::Malformed
@@ -345,6 +347,13 @@ impl DaemonContext {
         let answered = crate::host::gate::run(self, request, caller).await;
         match (run, pressed_in, &answered) {
             (Some(run), Some(window), IpcResponse::Ok { .. }) => {
+                if matches!(
+                    run,
+                    SkinRun::Shell(ShellOp::OpenPanel(ShellPanel::Notifications))
+                ) {
+                    self.journal.acknowledge_alerts();
+                    self.skin.signals.poke();
+                }
                 let (run, elsewhere) =
                     crate::host::skin::actions::addressed(&self.skin.launchers, &window, run);
                 self.skin.views.record(&window, &run, elsewhere.as_ref());

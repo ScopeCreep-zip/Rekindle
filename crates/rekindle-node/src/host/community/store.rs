@@ -8,6 +8,9 @@
 //! overflow chain, the observed roster and the per-member roles, all on the
 //! one [`CommunityState`].
 
+#[cfg(all(feature = "webdriver-test", debug_assertions))]
+use crate::host::webdriver::GovernanceIngestHolds;
+
 use rekindle_channel::held::HeldChanges;
 use rekindle_governance_runtime::CardText;
 
@@ -49,6 +52,8 @@ pub fn new_map() -> CommunityMap {
 #[derive(Debug, Clone)]
 pub struct CommunityStore {
     map: CommunityMap,
+    #[cfg(all(feature = "webdriver-test", debug_assertions))]
+    pub(crate) governance_ingest_holds: GovernanceIngestHolds,
     /// The display names on members' verified cards (`M`/0), by community
     /// and pseudonym (plan E3.2).
     member_cards: Arc<RwLock<BTreeMap<(String, [u8; 32]), CardText>>>,
@@ -76,6 +81,8 @@ pub struct CommunityStore {
     /// SU1): the check, the store and the invite's used-up revoke of one
     /// join never interleave with another's.
     admissions: CommunityLocks,
+    /// Profile saves and game rewrites both modify our card.
+    profile_writes: CommunityLocks,
     /// The post-rebuild follow-up per community (S7l): at most one runs,
     /// and the rebuilds that finish meanwhile only mark it dirty.
     follow_ups: Arc<parking_lot::Mutex<BTreeMap<String, FollowUp>>>,
@@ -88,6 +95,8 @@ pub struct CommunityStore {
     /// Every community's unlock barrier and the governance writes it holds
     /// (plan E3.2 S7d-keys.8).
     barriers: Arc<rekindle_governance_runtime::unlock_barrier::UnlockBarriers>,
+    pub(crate) member_routes_changed: Arc<tokio::sync::Notify>,
+    pub(crate) member_history_changed: Arc<tokio::sync::Notify>,
 }
 
 impl CommunityStore {
@@ -96,6 +105,8 @@ impl CommunityStore {
     pub fn new(map: CommunityMap) -> Self {
         Self {
             map,
+            #[cfg(all(feature = "webdriver-test", debug_assertions))]
+            governance_ingest_holds: GovernanceIngestHolds::default(),
             member_cards: Arc::new(RwLock::new(BTreeMap::new())),
             ring_moves: Arc::default(),
             rebuilds: Arc::default(),
@@ -104,10 +115,13 @@ impl CommunityStore {
             successor_judgements: Arc::default(),
             frontier_writes: Arc::default(),
             admissions: Arc::default(),
+            profile_writes: Arc::default(),
             follow_ups: Arc::default(),
             card_refreshes: Arc::default(),
             held_changes: Arc::default(),
             barriers: Arc::default(),
+            member_routes_changed: Arc::default(),
+            member_history_changed: Arc::default(),
         }
     }
 
@@ -279,7 +293,8 @@ impl CommunityStore {
 
     /// Take the community's leases, for release (leave): its own, its
     /// watch ring's, its removal watch's (plan RM2) and its key drop
-    /// watch's (plan RV2d), so a ring move that finished after the leave's
+    /// watch's (plan RV2d) and its own record watch's (plan E3.2
+    /// S7d-keys.9), so a ring move that finished after the leave's
     /// `release_watch_ring` leaks no lease.
     pub fn take_leases(&self, community_id: &str) -> (CommunityLeases, Vec<LeaseId>) {
         self.map
@@ -292,6 +307,7 @@ impl CommunityStore {
                         .into_values()
                         .chain(std::mem::take(&mut c.removal_watch).into_values())
                         .chain(c.key_drop.take().map(|(_, lease)| lease))
+                        .chain(c.own_record_watch.take().map(|(_, lease)| lease))
                         .chain(
                             std::mem::take(&mut c.join_inboxes)
                                 .into_values()
@@ -397,7 +413,11 @@ impl CommunityStore {
 
     /// Set a joined community's registry owner keypair; a community not in
     /// the store is left absent.
-    pub fn set_registry_owner_keypair(&self, community_id: &str, keypair: String) {
+    pub fn set_registry_owner_keypair(
+        &self,
+        community_id: &str,
+        keypair: zeroize::Zeroizing<String>,
+    ) {
         if let Some(c) = self.map.write().get_mut(community_id) {
             c.registry_owner_keypair = Some(keypair);
         }
@@ -476,7 +496,7 @@ impl CommunityStore {
             c.slot_seed = membership.slot_seed.as_ref().map(hex::encode);
             c.mek_generation = membership.mek_generation;
             if let Some(keypair) = registry_owner_keypair {
-                c.registry_owner_keypair = Some(keypair.to_string());
+                c.registry_owner_keypair = Some(zeroize::Zeroizing::new(keypair.to_owned()));
             }
         });
     }

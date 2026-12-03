@@ -3,7 +3,7 @@ name = "rekindle-vault"
 version = "0.1.0"
 publish = false
 edition = "2021"
-license = "MIT"
+license.workspace = true
 description = "Double-encrypted SQLCipher vault for Rekindle (SQLCipher page-level AES-256-CBC + per-entry AES-256-GCM)"
 
 [lints]
@@ -11,7 +11,7 @@ workspace = true
 
 [dependencies]
 aes-gcm = "0.10"
-argon2 = "0.5"
+argon2 = "0.6"
 blake3 = "1"
 hex = "0.4"
 parking_lot = { workspace = true }

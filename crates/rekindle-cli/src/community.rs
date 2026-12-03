@@ -1,14 +1,23 @@
 //! Community commands: create, join, leave, list, info.
 
-use rekindle_ipc::protocol::LifecycleRequest;
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, SettingsRequest};
+use rekindle_ipc::protocol::{
+    ChannelMessageRequest, CommunityRequest, IpcRequest, LifecycleRequest,
+};
+use rekindle_types::display::CommunityDetail;
 
 use crate::cli::CommunityCmd;
+use crate::community_ref;
 use crate::governance;
 use crate::helpers;
 use crate::output::OutputMode;
 use crate::output::{format, table};
 use rekindle_client::DaemonClient;
+
+mod list;
+mod profile;
+mod roles;
+
+pub(crate) use roles::print_roles;
 
 pub async fn dispatch(
     cmd: &CommunityCmd,
@@ -24,19 +33,13 @@ pub async fn dispatch(
             ..
         } => {
             let validated_name = helpers::validate_name(name, "Community")?;
-            let value = helpers::send(
-                client,
-                IpcRequest::Community(CommunityRequest::Lifecycle(
-                    LifecycleRequest::CommunityCreate {
-                        name: validated_name,
-                        description: description.clone().unwrap_or_default(),
-                        approval_required: *approval_required,
-                        co_creators: co_creators.clone(),
-                    },
-                )),
-            )
-            .await?;
-            format::print_structured(&value, mode)
+            let request = LifecycleRequest::CommunityCreate {
+                name: validated_name,
+                description: description.clone().unwrap_or_default(),
+                approval_required: *approval_required,
+                co_creators: co_creators.clone(),
+            };
+            lifecycle(client, mode, request).await
         }
         CommunityCmd::CreatorRemove { anchor, identity } => {
             let (anchor, identity) = (anchor.clone(), identity.clone());
@@ -81,19 +84,12 @@ pub async fn dispatch(
             .await?;
             format::print_structured(&value, mode)
         }
-        CommunityCmd::SetName { community, name } => {
-            let value = helpers::send(
-                client,
-                IpcRequest::Community(CommunityRequest::Settings(
-                    SettingsRequest::CommunitySetDisplayName {
-                        community: community.clone(),
-                        display_name: name.clone(),
-                    },
-                )),
-            )
-            .await?;
-            format::print_structured(&value, mode)
-        }
+        CommunityCmd::SetName {
+            community,
+            name,
+            clear,
+        } => profile::set_name(client, mode, community, name.as_deref(), *clear).await,
+        CommunityCmd::Profile(args) => profile::update(client, mode, args).await,
         CommunityCmd::Forget { community } => {
             let value = helpers::send(
                 client,
@@ -106,46 +102,18 @@ pub async fn dispatch(
             .await?;
             format::print_structured(&value, mode)
         }
-        CommunityCmd::List => {
-            let value = helpers::send(
-                client,
-                IpcRequest::Community(CommunityRequest::Lifecycle(LifecycleRequest::CommunityList)),
-            )
-            .await?;
-            if mode.is_structured() {
-                return format::print_structured(&value, mode);
-            }
-            let rows = value
-                .as_array()
-                .map(|arr| {
-                    arr.iter()
-                        .map(|c| {
-                            vec![
-                                c.get("name")
-                                    .and_then(|v| v.as_str())
-                                    .unwrap_or("?")
-                                    .to_string(),
-                                c.get("memberCount")
-                                    .and_then(serde_json::Value::as_u64)
-                                    .map_or("?".into(), |n| n.to_string()),
-                                c.get("channelCount")
-                                    .and_then(serde_json::Value::as_u64)
-                                    .map_or("?".into(), |n| n.to_string()),
-                                rekindle_client::fmt::abbreviate_key(
-                                    c.get("anchor").and_then(|v| v.as_str()).unwrap_or("?"),
-                                ),
-                                removal_text(c.get("removed")),
-                            ]
-                        })
-                        .collect::<Vec<_>>()
-                })
-                .unwrap_or_default();
-            table::print_table(
-                &["Name", "Members", "Channels", "Key", "Standing"],
-                &rows,
-                mode,
-            )
+        CommunityCmd::Focus {
+            community,
+            channel,
+            voice,
+        } => {
+            let detail = community_ref::detail(client, community).await?;
+            let request = focus_request(&detail, channel.as_deref(), *voice)?;
+            let value = helpers::send(client, request).await?;
+            format::print_structured(&value, mode)
         }
+        CommunityCmd::List => list::dispatch(client, mode).await,
+        CommunityCmd::Permissions => roles::permissions(client, mode).await,
         CommunityCmd::Info { community, full } => {
             let value = helpers::send(
                 client,
@@ -303,6 +271,7 @@ pub async fn dispatch(
         | CommunityCmd::AcceptTransfer { .. }
         | CommunityCmd::AnswerLink { .. } => transfer(cmd, client, mode).await,
         CommunityCmd::RetireDevice { .. }
+        | CommunityCmd::ReEnrolDevice
         | CommunityCmd::ReadmitDevice { .. }
         | CommunityCmd::EnrolDevice { .. } => device(cmd, client, mode).await,
         CommunityCmd::Invite(sub) => governance::dispatch_invite(sub, client, mode).await,
@@ -313,6 +282,24 @@ pub async fn dispatch(
             crate::community_watch::watch(client, community.as_deref(), mode).await
         }
     }
+}
+
+/// The active-channel request for a community already resolved to its anchor.
+pub fn focus_request(
+    detail: &CommunityDetail,
+    channel: Option<&str>,
+    voice: bool,
+) -> anyhow::Result<IpcRequest> {
+    let channel = channel
+        .map(|channel| community_ref::channel_id(detail, channel).map(str::to_owned))
+        .transpose()?;
+    Ok(IpcRequest::Community(CommunityRequest::Messages(
+        ChannelMessageRequest::ChannelSetActive {
+            community: detail.anchor.clone(),
+            channel,
+            kind: if voice { "voice" } else { "text" }.into(),
+        },
+    )))
 }
 
 /// `community info --full`: the channel list and the roles with their
@@ -330,11 +317,7 @@ fn print_full_info(value: &serde_json::Value, mode: OutputMode) -> anyhow::Resul
         mode,
     )?;
     format::print_text("")?;
-    table::print_table(
-        &["Role", "Position", "Permissions", "ID"],
-        &role_rows(&roles),
-        mode,
-    )
+    print_roles(&roles, mode)
 }
 
 fn channel_rows(channels: &[rekindle_types::display::ChannelOverviewDisplay]) -> Vec<Vec<String>> {
@@ -353,22 +336,6 @@ fn channel_rows(channels: &[rekindle_types::display::ChannelOverviewDisplay]) ->
                 c.topic.clone(),
                 c.mek_generation.to_string(),
                 rekindle_client::fmt::abbreviate_key(&c.id),
-            ]
-        })
-        .collect()
-}
-
-fn role_rows(roles: &[rekindle_types::display::RoleDisplay]) -> Vec<Vec<String>> {
-    let mut sorted: Vec<_> = roles.iter().collect();
-    sorted.sort_by(|a, b| b.position.cmp(&a.position).then_with(|| a.id.cmp(&b.id)));
-    sorted
-        .into_iter()
-        .map(|r| {
-            vec![
-                r.name.clone(),
-                r.position.to_string(),
-                format!("{:#x}", r.permissions),
-                r.id.clone(),
             ]
         })
         .collect()
@@ -519,10 +486,15 @@ async fn transfer(
 /// The device-key commands (ADR 0022, plan E3.2 S7d-keys K5): retire one
 /// of our device keys, or co-sign a member's fork-answering key back in.
 async fn device(cmd: &CommunityCmd, client: &DaemonClient, mode: OutputMode) -> anyhow::Result<()> {
-    let request = match cmd {
+    lifecycle(client, mode, device_request(cmd)?).await
+}
+
+fn device_request(cmd: &CommunityCmd) -> anyhow::Result<LifecycleRequest> {
+    Ok(match cmd {
         CommunityCmd::EnrolDevice { community } => LifecycleRequest::CommunityDeviceEnrol {
             anchor: community.clone(),
         },
+        CommunityCmd::ReEnrolDevice => LifecycleRequest::CommunityDeviceReEnrol {},
         CommunityCmd::RetireDevice {
             community,
             device_key,
@@ -540,8 +512,7 @@ async fn device(cmd: &CommunityCmd, client: &DaemonClient, mode: OutputMode) -> 
             device_key: device_key.clone(),
         },
         _ => anyhow::bail!("not a device command"),
-    };
-    lifecycle(client, mode, request).await
+    })
 }
 
 /// Send a lifecycle `request` and print its answer (the creator-set
@@ -562,3 +533,7 @@ async fn lifecycle(
 #[cfg(test)]
 #[path = "community_removal_tests.rs"]
 mod removal_tests;
+
+#[cfg(test)]
+#[path = "community_device_tests.rs"]
+mod device_tests;

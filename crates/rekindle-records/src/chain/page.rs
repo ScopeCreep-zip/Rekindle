@@ -3,7 +3,9 @@
 //! is used. Nothing remote is trusted: a page that does not fit its pointer
 //! or the page before it is [`ChainError::Malformed`].
 
-use rekindle_codec::capnp_codec::chain::{self as wire, ChainHead, ChainPage, PagePointer};
+use rekindle_codec::capnp_codec::chain::{
+    self as wire, ChainHead, ChainPage, DeviceRetirementPointer, PagePointer,
+};
 use rekindle_types::dht_layout::dm_participant;
 
 use super::ChainError;
@@ -38,7 +40,7 @@ fn malformed(what: &'static str, reason: impl Into<String>) -> ChainError {
 
 /// The page's bytes, for its one write.
 pub(super) fn encode_page(page: &ChainPage) -> Result<Vec<u8>, ChainError> {
-    fits("chain page", wire::encode_chain_page(page), PAGE_CAP)
+    fits("chain page", wire::encode_chain_page(page)?, PAGE_CAP)
 }
 
 /// The longest page key a `HEAD` may name, for sizing a page before the
@@ -75,7 +77,18 @@ pub(super) fn runs(entries: &[Vec<u8>]) -> Result<Vec<&[Vec<u8>]>, ChainError> {
 
 /// The `HEAD` value: the newest page and the retire mark.
 pub(super) fn encode_head(head: &ChainHead) -> Result<Vec<u8>, ChainError> {
-    fits("chain head", wire::encode_chain_head(head), PARTICIPANT_CAP)
+    encode_head_value(Some(head), None)
+}
+
+pub(super) fn encode_head_value(
+    head: Option<&ChainHead>,
+    retirement: Option<&DeviceRetirementPointer>,
+) -> Result<Vec<u8>, ChainError> {
+    fits(
+        "chain head",
+        wire::encode_head_value(head, retirement)?,
+        PARTICIPANT_CAP,
+    )
 }
 
 /// A pointer names a page and a non-empty range starting at 1 or later.
@@ -107,6 +120,11 @@ pub(super) fn decode_head(bytes: &[u8]) -> Result<Option<ChainHead>, ChainError>
     else {
         return Ok(None);
     };
+    check_head(&head)?;
+    Ok(Some(head))
+}
+
+pub(super) fn check_head(head: &ChainHead) -> Result<(), ChainError> {
     check_pointer("chain head", &head.newest)?;
     if head.retired_through > head.newest.last_seq {
         return Err(malformed(
@@ -117,12 +135,12 @@ pub(super) fn decode_head(bytes: &[u8]) -> Result<Option<ChainHead>, ChainError>
             ),
         ));
     }
-    Ok(Some(head))
+    Ok(())
 }
 
 /// The empty `HEAD`, a new record's first write.
-pub(super) fn empty_head() -> Vec<u8> {
-    wire::encode_empty_chain_head()
+pub(super) fn empty_head() -> Result<Vec<u8>, ChainError> {
+    Ok(wire::encode_empty_chain_head()?)
 }
 
 /// A page read from the network, checked against the pointer that led to

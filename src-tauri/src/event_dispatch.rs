@@ -21,11 +21,12 @@
 //! history through `hydrateState()`.
 
 use rekindle_types::dto::infoview::InfoviewEvent;
+use rekindle_types::key_format::record_key;
 use std::sync::Arc;
 
 use rekindle_types::subscription_events::{
     CallEvent, ChannelMessageEvent, EventScope, FriendEvent, MembershipEvent, NetworkEvent,
-    SubscriptionEvent, SystemEvent, TypingContext, TypingEvent,
+    SubscriptionEvent, SystemEvent,
 };
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
@@ -36,6 +37,10 @@ use crate::event_router::{Audience, OutboundEnvelope};
 use crate::state::{AppState, SharedState};
 use crate::window_labels::{self as labels, WindowKind};
 use crate::windows::SettingsTab;
+
+mod subscription_channel;
+
+use subscription_channel::subscription_channel;
 
 /// Everything the backend sends to a webview.
 #[derive(Debug, Clone)]
@@ -122,6 +127,7 @@ impl WebviewEvent {
                 cursor,
                 channel: self.channel(),
                 payload,
+                standing: false,
             }),
             Err(e) => {
                 tracing::warn!(channel = self.channel(), error = %e, "event payload did not serialize");
@@ -187,7 +193,8 @@ fn subscription_audience(event: &SubscriptionEvent) -> Audience {
         // fold (plan E7.2 G12).
         SubscriptionEvent::Notification(_)
         | SubscriptionEvent::Transfer(_)
-        | SubscriptionEvent::IntentPending(_)
+        | SubscriptionEvent::IntentPending { .. }
+        | SubscriptionEvent::HeldReviews(_)
         | SubscriptionEvent::ChannelMessage(ChannelMessageEvent::ConversationFocusRequested {
             ..
         }) => buddy_list(),
@@ -228,6 +235,15 @@ fn subscription_audience(event: &SubscriptionEvent) -> Audience {
         | SubscriptionEvent::Membership(
             rekindle_types::subscription_events::MembershipEvent::Forgotten { .. },
         ) => communities(),
+        // Admission carries a history row. The Host checks the stream's read
+        // permission, and its community window owns that history.
+        SubscriptionEvent::ChannelMessage(ChannelMessageEvent::PostAdmissionChanged {
+            community,
+            ..
+        }) => match record_key(community) {
+            Ok(community) => Audience::labels([labels::community_label(Some(&community))]),
+            Err(_) => Audience::default(),
+        },
         _ => match event.scope() {
             EventScope::Device => Audience::post_auth(),
             EventScope::Community(_) | EventScope::CommunityJoin(_) => communities(),
@@ -245,73 +261,6 @@ fn subscription_audience(event: &SubscriptionEvent) -> Audience {
             }
             EventScope::Call(id) => buddy_list().with_labels(labels::call_label_for(&id)),
         },
-    }
-}
-
-/// Which frontend channel a [`SubscriptionEvent`] is consumed on.
-///
-/// Many families share a channel because the frontend's handlers are
-/// organized by window, not by family.
-fn subscription_channel(event: &SubscriptionEvent) -> &'static str {
-    match event {
-        SubscriptionEvent::Presence(_) => "presence-event",
-        // Every window applies it, not only the community dispatcher.
-        SubscriptionEvent::System(SystemEvent::SkinChanged { .. }) => "skin-event",
-        SubscriptionEvent::System(SystemEvent::SkinTrialChanged { .. }) => "skin-trial-event",
-        SubscriptionEvent::System(SystemEvent::SkinApplyFailed { .. }) => "skin-apply-event",
-        SubscriptionEvent::System(SystemEvent::QuickWipeChanged { .. }) => "quick-wipe-event",
-        SubscriptionEvent::System(SystemEvent::ActivityAppended { .. }) => "activity-event",
-        SubscriptionEvent::System(SystemEvent::ServersViewChanged { .. }) => "servers-event",
-        SubscriptionEvent::System(SystemEvent::Infoview(_)) => "infoview-event",
-        SubscriptionEvent::System(SystemEvent::SkinSignals { .. }) => "skin-signals-event",
-        SubscriptionEvent::System(SystemEvent::SkinShell { .. }) => "skin-shell-event",
-        SubscriptionEvent::Voice(_) => "voice-event",
-        // `ChannelMessage` and `Typing` split by context: the community
-        // half goes to the community dispatcher, the direct half to the
-        // chat handlers.
-        SubscriptionEvent::ChannelMessage(
-            ChannelMessageEvent::New { .. }
-            | ChannelMessageEvent::Edited { .. }
-            | ChannelMessageEvent::Deleted { .. }
-            | ChannelMessageEvent::ChannelSendStatus { .. }
-            | ChannelMessageEvent::ChannelHistoryGap { .. }
-            | ChannelMessageEvent::ChannelHistoryGapClosed { .. }
-            | ChannelMessageEvent::AttachmentDownloaded { .. }
-            | ChannelMessageEvent::ExpressionAssetReady { .. },
-        )
-        | SubscriptionEvent::Typing(
-            TypingEvent::Started {
-                context: TypingContext::Channel { .. },
-                ..
-            }
-            | TypingEvent::Stopped {
-                context: TypingContext::Channel { .. },
-                ..
-            },
-        )
-        | SubscriptionEvent::Membership(_)
-        | SubscriptionEvent::Governance(_)
-        | SubscriptionEvent::Crypto(_)
-        | SubscriptionEvent::Social(_)
-        // System events (announcements, raids, automod, lockdowns, sync,
-        // audit) are handled by the community dispatcher.
-        | SubscriptionEvent::System(_)
-        | SubscriptionEvent::UnreadChanged {
-            context: rekindle_types::subscription_events::UnreadContext::Channel { .. },
-            ..
-        } => "community-event",
-        // A DM's or the friend requests' unread count goes to the friend
-        // and chat handlers.
-        SubscriptionEvent::UnreadChanged { .. }
-        | SubscriptionEvent::ChannelMessage(_)
-        | SubscriptionEvent::Typing(_)
-        | SubscriptionEvent::Call(_)
-        | SubscriptionEvent::Friend(_)
-        | SubscriptionEvent::GroupDm(_) => "chat-event",
-        SubscriptionEvent::Notification(_) => "notification-event",
-        SubscriptionEvent::IntentPending(_) => "intent-event",
-        SubscriptionEvent::Network(_) => "network-status",
-        SubscriptionEvent::Transfer(_) => "transfer-event",
     }
 }
 
@@ -437,8 +386,28 @@ pub fn spawn_host_stream(
                         );
                         crate::windows::follow_event(&app, &state, &sequenced.event);
                         let event = WebviewEvent::Subscription(sequenced.event);
+                        if matches!(
+                            event,
+                            WebviewEvent::Subscription(SubscriptionEvent::HeldReviews(_))
+                        ) {
+                            state.event_router.deliver_snapshot(&event.audience(), || {
+                                WebviewEvent::Subscription(host.held_reviews())
+                                    .envelope(Some(sequenced.cursor))
+                            });
+                            continue;
+                        }
                         if let Some(envelope) = event.envelope(Some(sequenced.cursor)) {
-                            state.event_router.deliver(&envelope, &event.audience());
+                            state
+                                .event_router
+                                .deliver_if(&envelope, &event.audience(), || match &event {
+                                    WebviewEvent::Subscription(
+                                        SubscriptionEvent::IntentPending {
+                                            hold_id: Some(hold_id),
+                                            review,
+                                        },
+                                    ) => host.holds_review(*hold_id, review.intent_id),
+                                    _ => true,
+                                });
                         }
                     }
                     StreamFrame::InvalidSession => state
@@ -545,54 +514,6 @@ pub fn emit_notification(
 /// Send a legacy community-window event.
 pub fn emit_community(app: &AppHandle, event: CommunityEvent) {
     emit(app, WebviewEvent::Community(event));
-}
-
-/// A reloading window's replay from `from` (plan D3.2): the journaled
-/// events after it that were addressed to `label`, then `Resumed`; or
-/// `InvalidSession`, when the host cannot serve the cursor.
-#[must_use]
-pub fn replay_for(
-    host: &rekindle_node::host::Host,
-    label: &str,
-    from: rekindle_types::subscription_events::Cursor,
-) -> Vec<OutboundEnvelope> {
-    use rekindle_types::subscription_events::StreamFrame;
-    host.replay(from)
-        .into_iter()
-        .filter_map(|frame| match frame {
-            StreamFrame::Event(sequenced) => {
-                let event = WebviewEvent::Subscription(sequenced.event);
-                event
-                    .audience()
-                    .includes(label)
-                    .then(|| event.envelope(Some(sequenced.cursor)))
-                    .flatten()
-            }
-            StreamFrame::Resumed(cursor) => Some(OutboundEnvelope::resumed(cursor)),
-            StreamFrame::InvalidSession => Some(OutboundEnvelope::invalid_session()),
-            // Never journaled, so a replay never holds it.
-            StreamFrame::HostStopping { .. } => None,
-        })
-        .collect()
-}
-
-/// The session's standing events addressed to `label`, with their cursors
-/// (plan E7.1): what a window that just opened is handed before its live
-/// events, so a security alert raised at unlock, before the window
-/// subscribed, still reaches it.
-#[must_use]
-pub fn standing_for(host: &rekindle_node::host::Host, label: &str) -> Vec<OutboundEnvelope> {
-    host.standing()
-        .into_iter()
-        .filter_map(|sequenced| {
-            let event = WebviewEvent::Subscription(sequenced.event);
-            event
-                .audience()
-                .includes(label)
-                .then(|| event.envelope(Some(sequenced.cursor)))
-                .flatten()
-        })
-        .collect()
 }
 
 #[cfg(test)]

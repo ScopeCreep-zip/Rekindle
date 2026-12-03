@@ -46,8 +46,16 @@
         "groupId": "6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d",
         "kind": "audio",
         "participants": [
-          "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-          "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          {
+            "displayName": "aaaa aaaa",
+            "isSelf": true,
+            "publicKey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          {
+            "displayName": "Bob",
+            "isSelf": false,
+            "publicKey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          }
         ]
       }
     }
@@ -63,8 +71,16 @@
         "isGroup": true,
         "kind": "video",
         "participants": [
-          "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-          "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+          {
+            "displayName": "Bob",
+            "isSelf": false,
+            "publicKey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          {
+            "displayName": "cccc cccc",
+            "isSelf": true,
+            "publicKey": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+          }
         ]
       }
     }
@@ -350,6 +366,33 @@
       }
     }
   },
+  "channelMessage.postAdmissionChanged": {
+    "channelMessage": {
+      "postAdmissionChanged": {
+        "community": "VLD0:ggggggggggggggggggggggggggggggggggggggggggg",
+        "messageId": "msg_11111111111111111111111111111111",
+        "pending": true,
+        "row": {
+          "admission": {
+            "status": "pending",
+            "text": "Waiting to verify that this post was allowed."
+          },
+          "automodBlurred": false,
+          "body": "",
+          "decryptionFailed": false,
+          "flags": 0,
+          "id": 0,
+          "isOwn": false,
+          "sendState": "delivered",
+          "senderId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "serverMessageId": "msg_11111111111111111111111111111111",
+          "timestamp": 1700000000000
+        },
+        "streamId": "ch_cccccccccccccccccccccccccccccccc",
+        "thread": false
+      }
+    }
+  },
   "crypto.mekRequested": {
     "crypto": {
       "mekRequested": {
@@ -616,6 +659,11 @@
       "catchUp": {
         "catchingUp": true,
         "community": "VLD0:ggggggggggggggggggggggggggggggggggggggggggg",
+        "deviceReEnrol": {
+          "disabledReason": null,
+          "label": "Re-enrol this device",
+          "statusText": "This device can't post here until it is enrolled again."
+        },
         "pending": [
           {
             "kind": "kick",
@@ -816,6 +864,7 @@
             "name": "Moderator",
             "permissions": 2251799813685247,
             "position": 1,
+            "positionLabel": "1",
             "selfAssignable": false,
             "tagColours": {
               "dark": 65280,
@@ -1024,6 +1073,48 @@
       }
     }
   },
+  "heldReviews.heldReviews": {
+    "heldReviews": [
+      {
+        "holdId": "01900000-0000-7000-8000-000000000001",
+        "review": {
+          "acknowledgement": null,
+          "cancelSends": true,
+          "class": "destructive",
+          "escalations": [
+            {
+              "containerNotEmpty": {
+                "members": 57,
+                "messages": 1204
+              }
+            }
+          ],
+          "expiresAtMs": 1700000300000,
+          "facts": [
+            {
+              "messagesDeleted": {
+                "count": 1204
+              }
+            }
+          ],
+          "intentId": "01900000-0000-7000-8000-000000000001",
+          "kind": "deleteChannel",
+          "notifies": {
+            "members": 57
+          },
+          "proof": "typeSubject",
+          "reversibility": "never",
+          "subject": {
+            "channel": {
+              "communityName": "Raiders",
+              "id": "ch_cccccccccccccccccccccccccccccccc",
+              "name": "general"
+            }
+          }
+        }
+      }
+    ]
+  },
   "intent.escalation.attachment": {
     "attachment": {
       "fileName": "photo.jpg",
@@ -1071,6 +1162,12 @@
       "creators": [
         "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
       ]
+    }
+  },
+  "intent.fact.deviceReEnrolment": {
+    "deviceReEnrolment": {
+      "lastSeq": 7,
+      "statement": "an older backup or another copy of this data wrote under this device's key; this device's key is retired at seq 7 and a new one is minted; your DM sessions are re-established and contacts are prompted"
     }
   },
   "intent.fact.fingerprint": {
@@ -1274,37 +1371,40 @@
   },
   "intentPending.intentPending": {
     "intentPending": {
-      "acknowledgement": null,
-      "cancelSends": true,
-      "class": "destructive",
-      "escalations": [
-        {
-          "containerNotEmpty": {
-            "members": 57,
-            "messages": 1204
+      "holdId": "01900000-0000-7000-8000-000000000001",
+      "review": {
+        "acknowledgement": null,
+        "cancelSends": true,
+        "class": "destructive",
+        "escalations": [
+          {
+            "containerNotEmpty": {
+              "members": 57,
+              "messages": 1204
+            }
           }
-        }
-      ],
-      "expiresAtMs": 1700000300000,
-      "facts": [
-        {
-          "messagesDeleted": {
-            "count": 1204
+        ],
+        "expiresAtMs": 1700000300000,
+        "facts": [
+          {
+            "messagesDeleted": {
+              "count": 1204
+            }
           }
-        }
-      ],
-      "intentId": "01900000-0000-7000-8000-000000000001",
-      "kind": "deleteChannel",
-      "notifies": {
-        "members": 57
-      },
-      "proof": "typeSubject",
-      "reversibility": "never",
-      "subject": {
-        "channel": {
-          "communityName": "Raiders",
-          "id": "ch_cccccccccccccccccccccccccccccccc",
-          "name": "general"
+        ],
+        "intentId": "01900000-0000-7000-8000-000000000001",
+        "kind": "deleteChannel",
+        "notifies": {
+          "members": 57
+        },
+        "proof": "typeSubject",
+        "reversibility": "never",
+        "subject": {
+          "channel": {
+            "communityName": "Raiders",
+            "id": "ch_cccccccccccccccccccccccccccccccc",
+            "name": "general"
+          }
         }
       }
     }
@@ -1718,6 +1818,7 @@
     "notification": {
       "systemAlert": {
         "body": "Reconnected",
+        "id": "01900000-0000-7000-8000-0000000000a1",
         "subject": null,
         "title": "Network"
       }
@@ -2638,7 +2739,7 @@
             "community": "VLD0:ggggggggggggggggggggggggggggggggggggggggggg"
           }
         },
-        "state": "offerSent"
+        "state": "seen"
       }
     }
   },
@@ -2697,6 +2798,11 @@
   "voice.localJoined.community": {
     "voice": {
       "localJoined": {
+        "joinHandshake": "connected",
+        "mediaReady": {
+          "ready": true,
+          "reason": "ready"
+        },
         "scope": {
           "community": {
             "channel": "vc_cccccccccccccccccccccccccccccccc",
@@ -2709,6 +2815,11 @@
   "voice.localJoined.dm": {
     "voice": {
       "localJoined": {
+        "joinHandshake": "announced",
+        "mediaReady": {
+          "ready": false,
+          "reason": "handshake-announced"
+        },
         "scope": {
           "dm": {
             "peerKey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
@@ -2793,6 +2904,10 @@
           {
             "displayName": "Eve",
             "pseudonymKey": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+          },
+          {
+            "displayName": "aaaa aaaa",
+            "pseudonymKey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
           }
         ],
         "scope": {

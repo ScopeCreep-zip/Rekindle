@@ -73,6 +73,7 @@ pub(crate) const DAEMON_ROWS: &[(&str, Option<IntentKind>)] = &[
     ("CommunitySuccessors", None),
     ("CommunityDeviceRetire", Some(IntentKind::RetireDevice)),
     ("CommunityDeviceEnrol", Some(IntentKind::EnrolDevice)),
+    ("CommunityDeviceReEnrol", Some(IntentKind::ReEnrolDevice)),
     ("CommunityDeviceReadmit", Some(IntentKind::ReadmitDevice)),
     ("CreatorRemove", Some(IntentKind::RemoveCoCreator)),
     (
@@ -95,6 +96,11 @@ pub(crate) const DAEMON_ROWS: &[(&str, Option<IntentKind>)] = &[
     (
         "CommunitySetDisplayName",
         Some(IntentKind::SetCommunityDisplayName),
+    ),
+    ("CommunityGetPresencePolicy", None),
+    (
+        "CommunitySetPresencePolicyField",
+        Some(IntentKind::SetPresencePolicy),
     ),
     (
         "CommunitySetPresencePolicy",
@@ -145,6 +151,15 @@ pub(crate) const DAEMON_ROWS: &[(&str, Option<IntentKind>)] = &[
     ("CategoryReorder", Some(IntentKind::ReorderCategories)),
     ("ChannelSend", Some(IntentKind::SendChannelMessage)),
     ("ChannelMessageSend", Some(IntentKind::SendChannelMessage)),
+    #[cfg(all(feature = "webdriver-test", debug_assertions))]
+    (
+        "WebdriverPostSkippingLocalPermission",
+        Some(IntentKind::SendChannelMessage),
+    ),
+    #[cfg(all(feature = "webdriver-test", debug_assertions))]
+    ("WebdriverHoldGovernanceOps", None),
+    #[cfg(all(feature = "webdriver-test", debug_assertions))]
+    ("WebdriverReleaseGovernanceOps", None),
     ("ChannelMessages", None),
     ("ChannelMessagesBefore", None),
     ("ChannelMessageEdit", Some(IntentKind::EditChannelMessage)),
@@ -194,6 +209,7 @@ pub(crate) const DAEMON_ROWS: &[(&str, Option<IntentKind>)] = &[
     ("GroupDmMarkRead", None),
     // The gate answers these itself (plan D3.3).
     ("IntentCommit", None),
+    ("IntentListHeld", None),
     ("IntentCancel", None),
     ("Undo", None),
     ("Subscribe", None),
@@ -279,6 +295,7 @@ pub(crate) const DAEMON_ROWS: &[(&str, Option<IntentKind>)] = &[
     ("AuditVerify", None),
     ("AuditExport", Some(IntentKind::AuditExport)),
     ("LinkOpen", Some(IntentKind::OpenExternalUrl)),
+    ("PermissionCatalogue", None),
     ("RoleList", None),
     ("RoleCreate", Some(IntentKind::CreateRole)),
     ("RoleUpdate", Some(IntentKind::EditRole)),
@@ -350,6 +367,7 @@ pub(crate) const DAEMON_ROWS: &[(&str, Option<IntentKind>)] = &[
     ("ReactionAdd", Some(IntentKind::AddReaction)),
     ("ReactionRemove", Some(IntentKind::RemoveReaction)),
     ("ThreadCreate", Some(IntentKind::CreateThread)),
+    ("CreateForumPost", Some(IntentKind::CreateThread)),
     ("ThreadArchive", Some(IntentKind::ArchiveThread)),
     ("ThreadUnarchive", Some(IntentKind::UnarchiveThread)),
     ("ThreadList", None),

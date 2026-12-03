@@ -12,6 +12,7 @@ pub mod adapters;
 pub mod api;
 pub mod audit;
 pub(crate) mod audit_alert;
+pub(crate) mod backend_hold;
 #[cfg(test)]
 mod bio_tests;
 pub mod bus_key;
@@ -58,6 +59,8 @@ mod group_rendezvous_tests;
 mod group_reply_tests;
 pub mod hardening;
 #[cfg(test)]
+mod held_reviews_tests;
+#[cfg(test)]
 mod history_order_tests;
 #[cfg(test)]
 mod horizon_tests;
@@ -77,6 +80,7 @@ pub(crate) mod own_prekeys;
 pub(crate) mod own_presence;
 pub(crate) mod own_profile;
 mod own_records;
+pub(crate) mod own_voice;
 mod owned_record;
 pub mod policy;
 #[cfg(test)]
@@ -104,7 +108,7 @@ pub mod undo;
 pub(crate) mod unlock;
 pub(crate) mod unlocked;
 #[cfg(all(feature = "webdriver-test", debug_assertions))]
-mod webdriver;
+pub(crate) mod webdriver;
 
 #[cfg(test)]
 pub(crate) mod fixture;
@@ -171,4 +175,27 @@ impl ConfigFault {
     /// sysexits(3) EX_CONFIG: "Something was found in an unconfigured or
     /// misconfigured state."
     pub const EXIT_CODE: u8 = 78;
+}
+
+/// The unlocked identity's backend-held reviews, shared by desktop
+/// snapshots and the authenticated terminal query.
+pub(crate) fn held_reviews_of(
+    ctx: &crate::daemon::dispatch::DaemonContext,
+) -> Vec<rekindle_types::intent::HeldReview> {
+    use gate::IntentOwner;
+    use rekindle_types::intent::HeldReview;
+    ctx.require_owner().map_or_else(
+        |_| Vec::new(),
+        |identity| {
+            let owner = IntentOwner {
+                conn: None,
+                identity,
+            };
+            ctx.intents
+                .held_reviews(&owner, ctx.clock.now_ms())
+                .into_iter()
+                .map(|(hold_id, review)| HeldReview { review, hold_id })
+                .collect()
+        },
+    )
 }
