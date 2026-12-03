@@ -10,9 +10,7 @@ use std::time::Duration;
 
 use rekindle_netsim::{Fault, Writes};
 use rekindle_transport::broadcast::deadline::app_call_deadline;
-use rekindle_types::config::{
-    SafetyProfile, SequencingPreference, StabilityPreference, ANONYMITY_HOP_FLOOR,
-};
+use rekindle_types::config::{SafetyProfile, SequencingPreference, StabilityPreference};
 
 use crate::harness::{eventually, start};
 use crate::pair::{accept, is_accepted_friend, key, request, talk, LIMIT};
@@ -53,11 +51,7 @@ async fn a_call_that_never_resolves_times_out_and_the_row_lands() {
     });
     sim.fault(Fault::Heal);
     // The attempt in flight ends at our deadline, and the next one lands.
-    let bound = app_call_deadline(&SafetyProfile {
-        hop_count: ANONYMITY_HOP_FLOOR,
-        stability: StabilityPreference::default(),
-        sequencing: SequencingPreference::default(),
-    });
+    let bound = app_call_deadline();
     assert!(
         eventually(&sim, LIMIT * 20 + bound, || is_accepted_friend(
             &nodes[0], &ann

@@ -221,7 +221,7 @@ impl RouteAllocator for FakeAllocator {
     }
 
     fn hop_count(&self, _class: RouteClass) -> Option<usize> {
-        Some(usize::from(rekindle_types::config::PRIVATE_ROUTE_HOPS))
+        Some(usize::from(rekindle_types::config::RECEIVE_ROUTE_HOP_COUNT))
     }
 }
 
@@ -268,6 +268,8 @@ impl FakeAllocator {
             RouteEntry {
                 node: self.node,
                 ordering,
+                hops: rekindle_types::config::RECEIVE_ROUTE_HOP_COUNT,
+                published: true,
             },
         );
         let blob = blob_of(&id);
@@ -579,13 +581,37 @@ impl Network {
         }
     }
 
-    /// `node` asks an unpinned question: Veilid selects its pool reply
-    /// route, allocating a new one when the last was released
-    /// ([`ROUTE_MIN_IDLE`](crate::loopback::ROUTE_MIN_IDLE) past its last
-    /// validity); a new route is tested on the next tick
-    /// (Veilid 0.5.8 `private_route_management.rs:119-121`, never tested), so it counts
-    /// as valid from now.
-    pub(crate) fn select_pool_reply(&self, node: usize) {
+    /// Today's safety selections and unpinned replies require the same
+    /// exact hop count and ordering. Every simulated API route is
+    /// bidirectional, so it satisfies Veilid's directions predicate.
+    pub(crate) fn select_safety(
+        &self,
+        node: usize,
+        profile: &rekindle_types::config::SafetyProfile,
+    ) {
+        let ordering = match profile.sequencing {
+            rekindle_types::config::SequencingPreference::NoPreference => RouteOrdering::Unordered,
+            _ => RouteOrdering::Ordered,
+        };
+        let mut inner = self.inner.lock();
+        let manual = inner.routes.iter().find(|(_, route)| {
+            route.node == node
+                && route.ordering == ordering
+                && !route.published
+                && route.hops == rekindle_types::config::SAFETY_ROUTE_HOP_COUNT
+        });
+        if let Some((id, _)) = manual {
+            let event = format!("manual route selected for safety: {id}");
+            inner.trace.push(node, event);
+        }
+    }
+
+    pub(crate) fn select_pool_reply(
+        &self,
+        node: usize,
+        profile: &rekindle_types::config::SafetyProfile,
+    ) {
+        self.select_safety(node, profile);
         if let Some(slot) = self.inner.lock().nodes.get_mut(node) {
             let released = slot
                 .pool_reply_valid

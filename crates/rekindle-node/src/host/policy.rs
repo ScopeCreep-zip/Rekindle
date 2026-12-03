@@ -17,8 +17,6 @@ use std::path::{Path, PathBuf};
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PolicyConfig {
-    /// Minimum allowed hop_count for any safety profile.
-    pub min_hop_count: Option<u8>,
     /// Maximum allowed gossip TTL.
     pub max_gossip_ttl: Option<u8>,
 }
@@ -35,12 +33,6 @@ pub enum PolicyError {
     Parse {
         path: PathBuf,
         source: toml::de::Error,
-    },
-    #[error("policy {path}: min_hop_count {actual} exceeds Veilid’s maximum of {maximum}")]
-    HopCount {
-        path: PathBuf,
-        actual: u8,
-        maximum: u8,
     },
     #[error("policy: {0}")]
     Dir(#[from] rekindle_utils::config_layers::LayerError),
@@ -76,14 +68,6 @@ fn load_layer(path: &Path) -> Result<Option<PolicyConfig>, PolicyError> {
                     path: path.to_path_buf(),
                     source,
                 })?;
-            let maximum = rekindle_types::config::MAX_ROUTE_HOP_COUNT;
-            if let Some(actual) = config.min_hop_count.filter(|count| *count > maximum) {
-                return Err(PolicyError::HopCount {
-                    path: path.to_path_buf(),
-                    actual,
-                    maximum,
-                });
-            }
             Ok(Some(config))
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -97,16 +81,8 @@ fn load_layer(path: &Path) -> Result<Option<PolicyConfig>, PolicyError> {
 /// Merge a loaded layer into the active policy.
 ///
 /// Constraint direction is one-way: each successive layer can only
-/// tighten constraints, never relax them. A user who sets
-/// `min_hop_count = 0` when the system requires `2` gets `2`; one who sets
-/// `4` gets `4`.
+/// tighten constraints, never relax them.
 fn merge(active: &mut PolicyConfig, loaded: &PolicyConfig) {
-    // min_hop_count: higher value wins (more privacy, never less)
-    match (active.min_hop_count, loaded.min_hop_count) {
-        (Some(a), Some(b)) => active.min_hop_count = Some(a.max(b)),
-        (None, Some(b)) => active.min_hop_count = Some(b),
-        _ => {}
-    }
     // max_gossip_ttl: lower value wins (more restrictive, never more)
     match (active.max_gossip_ttl, loaded.max_gossip_ttl) {
         (Some(a), Some(b)) => active.max_gossip_ttl = Some(a.min(b)),

@@ -54,15 +54,15 @@ use tracing::{debug, warn};
 /// the same rule, plan E3.2 S7c.8 (i)).
 pub use rekindle_types::config::answer_wait;
 
-/// Our bound on one outbound `app_call` at `profile`: Veilid's answer wait
+/// Our bound on one outbound `app_call` : Veilid's answer wait
 /// ([`answer_wait`]) plus one more `CALL_TIMEOUT_MS` for the stages before
 /// it that Veilid does not bound (route resolution, rendering, the first
-/// hop's send, each of which is one RPC-scale step). 11 s at our 3-hop
-/// floor: past any call Veilid answers or times out itself, so the bound
+/// hop's send, each of which is one RPC-scale step). 12 s at our four-hop
+/// safety depth: past any call Veilid answers or times out itself, so the bound
 /// fires only on a call Veilid would leave unresolved.
 #[must_use]
-pub fn app_call_deadline(profile: &SafetyProfile) -> Duration {
-    answer_wait(profile) + Duration::from_millis(CALL_TIMEOUT_MS)
+pub fn app_call_deadline() -> Duration {
+    answer_wait() + Duration::from_millis(CALL_TIMEOUT_MS)
 }
 
 /// Our bound on one outbound `app_message`: one `CALL_TIMEOUT_MS` for the
@@ -84,13 +84,12 @@ impl Bounded {
     }
 }
 
-/// `call` within `profile`'s deadline; past it, a timeout.
+/// `call` within the configured deadline; past it, a timeout.
 async fn within(
-    profile: &SafetyProfile,
     call: impl std::future::Future<Output = Result<Vec<u8>, PortError>>,
 ) -> Result<Vec<u8>, PortError> {
-    let deadline = app_call_deadline(profile);
-    let wait = answer_wait(profile);
+    let deadline = app_call_deadline();
+    let wait = answer_wait();
     let started = tokio::time::Instant::now();
     let Ok(result) = tokio::time::timeout(deadline, call).await else {
         debug!(
@@ -152,6 +151,23 @@ async fn sent_within(
         })
 }
 
+/// Only a confirmed pre-dispatch loss is eligible for one more selection.
+async fn retry_local_route<T, F>(
+    message: Vec<u8>,
+    attempt: impl Fn(Vec<u8>) -> F,
+) -> Result<T, PortError>
+where
+    F: std::future::Future<Output = Result<T, PortError>>,
+{
+    match attempt(message.clone()).await {
+        Err(PortError::LocalRouteLost(_)) => attempt(message).await.map_err(|error| match error {
+            PortError::LocalRouteLost(reason) => PortError::Send(reason),
+            other => other,
+        }),
+        result => result,
+    }
+}
+
 #[async_trait::async_trait]
 impl AppMessagePort for Bounded {
     async fn send(
@@ -160,7 +176,10 @@ impl AppMessagePort for Bounded {
         profile: &SafetyProfile,
         message: Vec<u8>,
     ) -> Result<(), PortError> {
-        sent_within(self.inner.send(target, profile, message)).await
+        sent_within(retry_local_route(message, |payload| {
+            self.inner.send(target, profile, payload)
+        }))
+        .await
     }
 
     async fn call(
@@ -169,7 +188,10 @@ impl AppMessagePort for Bounded {
         profile: &SafetyProfile,
         message: Vec<u8>,
     ) -> Result<Vec<u8>, PortError> {
-        within(profile, self.inner.call(target, profile, message)).await
+        within(retry_local_route(message, |payload| {
+            self.inner.call(target, profile, payload)
+        }))
+        .await
     }
 
     async fn reply(&self, call_id: AppCallId, message: Vec<u8>) -> Result<(), PortError> {

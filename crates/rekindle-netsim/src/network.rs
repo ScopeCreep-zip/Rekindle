@@ -53,6 +53,8 @@ pub(crate) struct NetRecord {
 pub(crate) struct RouteEntry {
     pub node: usize,
     pub ordering: crate::routes::RouteOrdering,
+    pub hops: u8,
+    pub published: bool,
 }
 
 /// An event in flight.
@@ -198,7 +200,7 @@ pub(crate) struct Inner {
     pub nodes: Vec<NodeSlot>,
     pending: Vec<Pending>,
     ranks: HashMap<(usize, usize), u64>,
-    pub calls: HashMap<u64, oneshot::Sender<Vec<u8>>>,
+    pub calls: HashMap<u64, (String, oneshot::Sender<Vec<u8>>)>,
     pub next_call: u64,
     pub faults: Faults,
     pub trace: Trace,

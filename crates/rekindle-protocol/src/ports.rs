@@ -282,11 +282,26 @@ pub fn peer_route_unusable(e: &VeilidAPIError) -> bool {
 fn send_error(e: &VeilidAPIError) -> PortError {
     if peer_route_unusable(e) {
         PortError::RouteUnusable(e.to_string())
+    } else if local_route_lost(e) {
+        PortError::LocalRouteLost(e.to_string())
     } else if matches!(e, VeilidAPIError::Timeout) {
         PortError::Timeout(e.to_string())
     } else {
         PortError::Send(e.to_string())
     }
+}
+
+/// Exact stock 0.5.8 errors from route_assemble and route_compile.
+fn local_route_lost(error: &VeilidAPIError) -> bool {
+    matches!(
+        error,
+        VeilidAPIError::Internal { message } if matches!(
+            message.as_str(),
+            "Invalid target: route key does not exist"
+                | "Internal: route id does not exist"
+                | "Internal: safety route not in cache"
+        )
+    )
 }
 
 /// Published Veilid wraps these local assembly failures in Internal
@@ -300,12 +315,7 @@ where
     F: std::future::Future<Output = Result<T, VeilidAPIError>> + Send,
 {
     let result = attempt(message.clone()).await;
-    if matches!(
-        &result,
-        Err(VeilidAPIError::Internal { message })
-            if matches!(message.as_str(),
-                "Invalid target: route key does not exist" | "Internal: safety route not in cache")
-    ) {
+    if result.as_ref().is_err_and(local_route_lost) {
         attempt(message).await
     } else {
         result
@@ -359,7 +369,7 @@ impl AppMessagePort for VeilidMessages {
         check_message_len(&message)?;
         let ctx = self.context(profile)?;
         let route = route_id(target.as_str())?;
-        app_message_on_route(&ctx, &route, message)
+        ctx.app_message(Target::RouteId(route), message)
             .await
             .map_err(|error| send_error(&error))
     }
@@ -373,7 +383,7 @@ impl AppMessagePort for VeilidMessages {
         check_message_len(&message)?;
         let ctx = self.context(profile)?;
         let route = route_id(target.as_str())?;
-        app_call_on_route(&ctx, &route, message)
+        ctx.app_call(Target::RouteId(route), message)
             .await
             .map_err(|error| send_error(&error))
     }

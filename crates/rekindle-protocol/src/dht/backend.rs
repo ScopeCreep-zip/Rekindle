@@ -27,7 +27,7 @@ use crate::ProtocolError;
 pub fn safety_selection(profile: &SafetyProfile) -> SafetySelection {
     SafetySelection::Safe(SafetySpec {
         preferred_route: None,
-        hop_count: usize::from(profile.effective_hop_count()),
+        hop_count: usize::from(rekindle_types::config::SAFETY_ROUTE_HOP_COUNT),
         stability: match profile.stability {
             StabilityPreference::LowLatency => Stability::LowLatency,
             StabilityPreference::Reliable => Stability::Reliable,

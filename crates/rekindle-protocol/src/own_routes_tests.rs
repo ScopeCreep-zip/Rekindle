@@ -1,17 +1,11 @@
 use super::*;
-use rekindle_types::config::{MAX_ROUTE_HOP_COUNT, VEILID_POOL_DEFAULT_HOPS};
 use veilid_core::{SequenceOrdering, Sequencing, Stability};
 
 #[test]
-fn receive_routes_use_a_depth_outside_both_automatic_pool_cells() {
+fn receive_routes_use_a_depth_outside_the_automatic_pool() {
     let general = private_route_spec(RouteClass::General);
     let media = private_route_spec(RouteClass::Media);
     for spec in [&general, &media] {
-        assert!(![
-            usize::from(VEILID_POOL_DEFAULT_HOPS),
-            usize::from(MAX_ROUTE_HOP_COUNT),
-        ]
-        .contains(&spec.hop_count));
         assert_eq!(spec.hop_count, 3);
     }
     let default = veilid_core::PrivateSpec::default();

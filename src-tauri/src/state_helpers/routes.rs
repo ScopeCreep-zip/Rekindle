@@ -91,7 +91,7 @@ pub async fn call_route_blob(
     use rekindle_transport::broadcast::deadline::app_call_deadline;
     let route_id = import_route_blob(state, route_blob)?;
     let (_, rc) = safe_api_and_routing_context(state).ok_or("not attached")?;
-    let deadline = app_call_deadline(&safe_profile());
+    let deadline = app_call_deadline();
     let call = rekindle_protocol::ports::app_call_on_route(&rc, &route_id, payload);
     let result = tokio::time::timeout(deadline, call)
         .await

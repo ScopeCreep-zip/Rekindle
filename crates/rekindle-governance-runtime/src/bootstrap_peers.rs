@@ -52,9 +52,7 @@ use std::time::Duration;
 use rekindle_codec::community::envelope::{CommunityEnvelope, ControlPayload};
 use rekindle_governance::state::GovernanceState;
 use rekindle_records::port::RecordPort;
-use rekindle_types::config::{
-    answer_wait, SafetyProfile, SequencingPreference, StabilityPreference, ANONYMITY_HOP_FLOOR,
-};
+use rekindle_types::config::answer_wait;
 use rekindle_types::governance::OpRef;
 use rekindle_types::id::PseudonymKey;
 
@@ -71,12 +69,7 @@ pub const MAX_BOOTSTRAP_PEERS: usize = 4;
 /// module docs).
 #[must_use]
 pub fn bootstrap_peers_cap() -> Duration {
-    let floor = SafetyProfile {
-        hop_count: ANONYMITY_HOP_FLOOR,
-        stability: StabilityPreference::default(),
-        sequencing: SequencingPreference::default(),
-    };
-    answer_wait(&floor) * u32::try_from(MAX_BOOTSTRAP_PEERS).unwrap_or(u32::MAX)
+    answer_wait() * u32::try_from(MAX_BOOTSTRAP_PEERS).unwrap_or(u32::MAX)
 }
 
 /// A member a joiner may ask: its pseudonym, its member record and that

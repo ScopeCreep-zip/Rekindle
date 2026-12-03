@@ -103,7 +103,12 @@ async fn local_assembly_failure_reselects_once_with_the_identical_payload() {
     for reason in [
         VeilidAPIError::invalid_target("route key does not exist"),
         VeilidAPIError::internal("safety route not in cache"),
+        VeilidAPIError::internal("route id does not exist"),
     ] {
+        assert!(matches!(
+            super::send_error(&VeilidAPIError::internal(reason.to_string())),
+            rekindle_records::port::PortError::LocalRouteLost(_)
+        ));
         let attempts = AtomicUsize::new(0);
         let answer = super::retry_local_selection(original.to_vec(), |payload| {
             assert_eq!(payload, original);
