@@ -63,18 +63,40 @@ pub(super) fn request<E: std::fmt::Display>(
 }
 
 /// Request the new pack’s preferred size for a floating window. Its actual
-/// allocation still drives the presentation mode.
+/// allocation still drives the presentation mode. The decision is logged
+/// with what it was made from: the window state, its size before and the
+/// size asked for.
 pub(super) fn apply_switch(window: &tauri::WebviewWindow, shaped: &Shaped, size: (f64, f64)) {
     #[cfg(target_os = "linux")]
-    let floating = super::linux::can_resize(window.label(), shaped);
+    let (floating, state) = super::linux::floating(window.label(), shaped);
     #[cfg(not(target_os = "linux"))]
-    let floating = {
+    let (floating, state) = {
         let _ = shaped;
-        matches!(window.is_maximized(), Ok(false)) && matches!(window.is_fullscreen(), Ok(false))
+        let maximized = window.is_maximized();
+        let fullscreen = window.is_fullscreen();
+        (
+            matches!(maximized, Ok(false)) && matches!(fullscreen, Ok(false)),
+            format!("maximized {maximized:?}, fullscreen {fullscreen:?}"),
+        )
     };
-    request(window.label(), floating, size, || {
+    let before = window
+        .inner_size()
+        .ok()
+        .zip(window.scale_factor().ok())
+        .map(|(size, scale)| size.to_logical::<f64>(scale));
+    let outcome = request(window.label(), floating, size, || {
         window.set_size(tauri::LogicalSize::new(size.0, size.1))
     });
+    tracing::info!(
+        window = window.label(),
+        floating,
+        state = %state,
+        before = ?before.map(|s| (s.width, s.height)),
+        width = size.0,
+        height = size.1,
+        outcome = ?outcome,
+        "skin switch: window size request"
+    );
 }
 
 #[cfg(test)]

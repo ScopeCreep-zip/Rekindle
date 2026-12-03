@@ -88,9 +88,15 @@ pub fn authored_minimum(window: SkinWindow, layout: &WindowLayout) -> Option<(u1
 }
 
 /// Whether the actual CSS extent fits the frame and content on both axes
-/// within the authored geometry budget.
+/// within the authored geometry budget, and is within the served maximum
+/// ([`max_window`]): above it the skin lays reflowed (ADR 0024).
 #[must_use]
 pub fn authored_extent(window: SkinWindow, layout: &WindowLayout, width: u32, height: u32) -> bool {
+    let within = |size: u32, max: Option<u16>| max.is_none_or(|m| size <= u32::from(m));
+    match max_window(window, layout) {
+        Some((max_w, max_h)) if within(width, max_w) && within(height, max_h) => {}
+        _ => return false,
+    }
     if width > MAX_WINDOW_WIDTH || height > MAX_WINDOW_HEIGHT {
         return false;
     }

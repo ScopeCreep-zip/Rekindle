@@ -442,6 +442,15 @@ describe("a pack's tiles join at its minimum and when resized larger (SKC4c)", f
     // A pack counts as walked only once both sizes were measured: an empty or
     // short walk must fail, never pass with nothing checked.
     const walked: string[] = [];
+    // Every apply in the walk is a skin switch (a switch sizes the window,
+    // reapplying the active skin does not): the walk starts from the last
+    // pack, so the first pack (the default, Symbiosis) is switched to too.
+    const last = packs[packs.length - 1];
+    if (packs.length > 1 && last) {
+      const href = await applySkin(browser, ada, last.name);
+      await switchTo(browser, BUDDY);
+      await skinShown(browser, href);
+    }
     for (const pack of packs) {
       try {
         // Squeezed below the pack's served minimum first, then the pack

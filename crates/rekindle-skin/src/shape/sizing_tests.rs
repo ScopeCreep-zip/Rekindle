@@ -56,3 +56,32 @@ fn a_fixed_chat_mount_below_the_floor_has_no_authored_minimum() {
         super::MAX_WINDOW_HEIGHT,
     ));
 }
+
+/// ADR 0024: above the served maximum the skin lays reflowed, as below its
+/// minimum. Symbiosis's buddy list is served 368 x 555 at least and, under
+/// Rekindle's 400 x 900 ceiling, 400 x 900 at most (the Linux x11 run that
+/// laid it authored at 460 x 555).
+#[test]
+fn above_the_served_maximum_is_not_authored() {
+    let pack = crate::builtin::PACKS
+        .iter()
+        .find(|p| p.id == "symbiosis")
+        .unwrap();
+    let checked = crate::validate::run(pack.bytes).unwrap();
+    let package = crate::package::read(&checked.bytes).unwrap();
+    let m = crate::manifest::served(&package).unwrap();
+    let main = &m.windows[&SkinWindow::Main];
+    let min = super::authored_minimum(SkinWindow::Main, main).unwrap();
+    assert_eq!(min, (368, 555));
+    assert_eq!(
+        super::max_window(SkinWindow::Main, main),
+        Some((Some(400), Some(900)))
+    );
+    let fits = |w, h| super::authored_extent(SkinWindow::Main, main, w, h);
+    assert!(fits(368, 555));
+    assert!(fits(400, 900));
+    assert!(!fits(401, 555), "wider than the maximum");
+    assert!(!fits(460, 555), "the x11 run's window");
+    assert!(!fits(368, 901), "taller than the maximum");
+    assert!(!fits(367, 555), "narrower than the minimum");
+}
