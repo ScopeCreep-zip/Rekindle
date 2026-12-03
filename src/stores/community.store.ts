@@ -272,8 +272,9 @@ export interface Community {
    *  stays as read-only history. */
   /** Set when the inviter refused our join after it returned (plan JW):
    *  the Host's words, shown in place in this community's window. */
-  withdrawn?: { reasonText: string } | null;
+  withdrawn?: { reasonText: string; op: string; postingDisabledReason: string } | null;
   removed?: {
+    postingDisabledReason?: string | null;
     banned: boolean;
     by: string | null;
     byName: string | null;

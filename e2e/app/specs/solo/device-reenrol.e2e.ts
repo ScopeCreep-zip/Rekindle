@@ -61,6 +61,7 @@ import {
 } from "../../journeys.ts";
 import { applySkin, pressSkinControl, skinShown } from "../../journeys_skins.ts";
 import { painted } from "../../painted.ts";
+import { expectPostingDisabled } from "../../posting.ts";
 import { shot } from "../../shots.ts";
 
 const COMMUNITY = "Restore Hall";
@@ -457,6 +458,7 @@ describe("a restored copy re-enrols the device: the original is told and offered
     expect(await heldLine.getAttribute("role")).toBe("status");
     expect((await deviceView())?.status).toBe("needsReenrol");
     console.log(`[reenrol] held: catch-up line "${(await heldLine.getText()).trim()}"`);
+    await expectPostingDisabled("Re-enrol this device to post here.");
     await shot("catch-up-reenrolling");
 
     // The ring peers return: the barrier passes, the op signs and lands.
@@ -520,6 +522,9 @@ describe("a restored copy re-enrols the device: the original is told and offered
     console.log(
       `[reenrol] catch-up after the peers returned: disagreements ${JSON.stringify(disagreements)}; line "${lineAfter}"`
     );
+    const composer = await browser.$("textarea.message-input-field");
+    await expect(composer).toBeEnabled();
+    await expect(composer).toHaveAttribute("aria-disabled", "false");
     await shot("catch-up-cleared");
     expect({ disagreements, clearedAfter: !lineAfter.includes(LABEL) }).toEqual({
       disagreements: [],

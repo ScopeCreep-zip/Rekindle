@@ -115,7 +115,8 @@ const MessageInput: Component<MessageInputProps> = (props) => {
 
   // We may not post here (the Host's reason) or a slowmode cooldown runs:
   // the composer stays, every control disabled with the reason (never-hide).
-  const blocked = (): boolean => slowmode.effectiveDisabled() && !props.editMode;
+  const blocked = slowmode.effectiveDisabled;
+  const sendDisabled = () => blocked() || !canSend(body());
   const blockedReason = (): string | undefined =>
     blocked() ? slowmode.effectiveDisabledMessage() : undefined;
 
@@ -223,8 +224,9 @@ const MessageInput: Component<MessageInputProps> = (props) => {
             blockedReason() ?? (props.editMode ? "Edit your message..." : "Type a message...")
           }
           disabled={blocked()}
+          aria-disabled={blocked()}
           aria-description={blockedReason()}
-          value={body()}
+          value={props.disabled ? "" : body()}
           onInput={onInput}
           onKeyDown={onKeyDown}
           rows={2}
@@ -244,7 +246,8 @@ const MessageInput: Component<MessageInputProps> = (props) => {
             <button
               class="message-input-send-btn"
               type="button"
-              disabled={blocked() || !canSend(body())}
+              disabled={sendDisabled()}
+              aria-disabled={sendDisabled()}
               title={blockedReason()}
               aria-description={blockedReason()}
               onClick={() => {

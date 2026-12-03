@@ -37,7 +37,13 @@ const GovernancePublicationStatus: Component<{ communityId: string }> = (props) 
     communityState.communities[props.communityId]?.members.find(
       (member) => member.pseudonymKey === pseudonym
     )?.displayName ?? "a member";
-  const states = () => Object.values(communityState.opPublications[props.communityId] ?? {});
+  const states = () => {
+    const withdrawnOp = communityState.communities[props.communityId]?.withdrawn?.op;
+    // The withdrawal banner supersedes the verdict of the exact join it names.
+    return Object.entries(communityState.opPublications[props.communityId] ?? {}).flatMap(
+      ([op, state]) => (op === withdrawnOp ? [] : [state])
+    );
+  };
   const pending = () => states().filter((s) => s.kind === "pending").length;
   const failures = () => states().flatMap((s) => (s.kind === "failed" ? [s.reason] : []));
   const held = () => Object.values(communityState.quarantinedOps[props.communityId] ?? {});

@@ -284,7 +284,7 @@
     background: none;
     box-shadow: none;
   }
-  [data-skin-role="slot:chatSend"] .message-input-send-label {
+  [data-skin-role="slot:chatSend"] .message-input-send-btn:not([aria-description]) .message-input-send-label {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -292,6 +292,16 @@
     clip-path: inset(50%);
     white-space: nowrap;
   }
+  /* A posting refusal replaces the pack's Send art with the disabled
+   * control. The slot can only draw its own art independently of the button. */
+  [data-skin-role="slot:chatSend"] .message-input-send-btn:disabled[aria-description] {
+    background-color: var(--color-xfire-bg-dark);
+  }
+
+  [data-skin-role="slot:chatSend"] .message-input-send-btn:disabled[aria-description]::before {
+    content: none;
+  }
+
   /* The app's own control row in the chat area (the 1:1 status, calls and
    * safety number; the group's members, rename, invite, leave) keeps one line
    * and scrolls sideways where the pack's box is narrow: no control is

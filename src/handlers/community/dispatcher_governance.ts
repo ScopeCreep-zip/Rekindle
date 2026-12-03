@@ -64,11 +64,15 @@ function readCommunityPermissions(community: string, rebuild: boolean): void {
         setCommunityState("communities", community, "deviceStatus", detail.deviceStatus);
         applyDeviceReEnrolRead(community, reEnrolMark, detail.deviceReEnrol);
         if (read.rebuild) {
+          const unread = new Map(row.channels.map((channel) => [channel.id, channel.unreadCount]));
           setCommunityState("communities", community, {
             name: detail.name,
             description: detail.description ?? null,
             roles: detail.roles ?? [],
-            channels: detail.channels.map(transformChannel),
+            channels: detail.channels.map((channel) => ({
+              ...transformChannel(channel),
+              unreadCount: unread.get(channel.id) ?? 0,
+            })),
             categories: detail.categories ?? [],
             myRoleIds: detail.myRoleIds,
             mekGeneration: detail.mekGeneration ?? 0,
@@ -184,41 +188,9 @@ function applyGovernance(g: GovernanceEvent): void {
   }
 
   if ("channelsChanged" in g) {
-    const { community, channels, categories } = g.channelsChanged;
-    const c = communityState.communities[community];
-    if (!c) return;
-    // Preserve unread counts from existing channels
-    const unreadMap: Record<string, number> = {};
-    for (const ch of c.channels) {
-      unreadMap[ch.id] = ch.unreadCount;
-    }
-    setCommunityState(
-      "communities",
-      community,
-      "channels",
-      channels.map((ch) => ({
-        id: ch.id,
-        name: ch.name,
-        // Tier 1 calls it `kind`; the store calls it `type`.
-        type: ch.kind as "text" | "voice" | "announcement",
-        unreadCount: unreadMap[ch.id] ?? 0,
-        categoryId: ch.categoryId ?? undefined,
-        topic: ch.topic,
-        slowmodeSeconds: ch.slowmodeSeconds ?? undefined,
-        locked: ch.locked ?? false,
-        lockedReason: ch.lockedReason,
-      }))
-    );
-    setCommunityState(
-      "communities",
-      community,
-      "categories",
-      categories.map((cat) => ({
-        id: cat.id,
-        name: cat.name,
-        sortOrder: cat.sortOrder,
-      }))
-    );
+    // The overview carries the channel table, but the member-specific
+    // control reasons come from the Host's detailed view. Replace together.
+    readCommunityPermissions(g.channelsChanged.community, true);
     return;
   }
 
