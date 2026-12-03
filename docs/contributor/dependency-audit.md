@@ -95,6 +95,9 @@ cargo vet check
 # Outdated crates
 cargo install cargo-outdated --locked
 cargo outdated --workspace
+(cd contract/veilid && cargo outdated --workspace)
+pnpm outdated --recursive
+cargo xtask check-dependency-freshness
 ```
 
 Compare results against the most recent CI run. Anything new since
@@ -127,19 +130,13 @@ Any output is a P1 issue per
 
 ### 3. Outdated dep review
 
-Walk through `cargo outdated --workspace` output. For each dep that's
-behind:
-
-- Is the upstream still active? (last commit, open issues, CI
-  status).
-- Is the upgrade non-breaking? Note major-version bumps for follow-up.
-- Does the upgrade introduce new transitive deps? Run `cargo tree
-  --duplicates` after the bump to check.
-
-Same exercise for the JS side: `pnpm outdated --recursive`.
-
-Open a tracking issue for each dep that needs a non-mechanical
-upgrade, and tag it `dependency`.
+Review the outdated dependency results for both Cargo workspaces and
+JavaScript. Update each declaration and adapt the code for any API
+changes. Use `cargo tree --duplicates` to review new transitive
+dependencies and run `cargo xtask check-veilid-parity` after resolving
+the lockfiles. When a compatibility conflict requires a hold, record the
+retained version and exact conflict in `dependency-versions.toml` and
+the table above.
 
 ### 4. Maintainer-activity check
 
