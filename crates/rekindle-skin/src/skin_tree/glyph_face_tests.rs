@@ -1,12 +1,14 @@
 //! Item 12c over every built-in: the Communities glyph's cover and glyph
-//! take the copied art's colours in each state, the glyph is no symbol of
-//! its strip, and a knob clone's face is its own.
+//! take the copied art's colours in each state, and a knob clone's face is
+//! its own. That the glyph is no symbol of its strip is
+//! `glyph_distinct_tests.rs`'s, that it draws no figure
+//! `glyph_motif_tests.rs`'s.
 
 use rekindle_image::RgbaImage;
 use rekindle_types::dto::skin::{RegionState, SkinWindow, WindowLayout};
 use rekindle_types::dto::skin_tree::{GlyphFace, NodeGlyph, NodeRole, SkinNode, ViewKey};
 
-use super::super::cover::{icon_box, state_frame};
+use super::super::cover::state_frame;
 use super::super::test_support::pack;
 use super::{largest_run, mask, Icon, STATES};
 use crate::builtin;
@@ -66,7 +68,7 @@ fn hex(p: [u8; 4]) -> String {
 }
 
 /// The glyph clones of every built-in: `(pack, node, siblings)`.
-fn every_clone(
+pub(super) fn every_clone(
     layouts: &[(&'static str, WindowLayout)],
 ) -> Vec<(&'static str, SkinNode, Vec<SkinNode>)> {
     let mut out = Vec::new();
@@ -93,7 +95,7 @@ fn every_covered(layouts: &[(&'static str, WindowLayout)]) -> Vec<(&'static str,
     out
 }
 
-fn layouts() -> Vec<(&'static str, WindowLayout)> {
+pub(super) fn layouts() -> Vec<(&'static str, WindowLayout)> {
     builtin::PACKS
         .iter()
         .map(|b| (b.id, main_of(b.id)))
@@ -195,232 +197,6 @@ fn glyph_faces_are_the_donor_state_pixels() {
             assert_eq!(faces.disabled, faces.normal);
         }
     }
-}
-
-/// `n` as a float (a count or a pixel index: far below 2^32).
-fn real(n: usize) -> f64 {
-    f64::from(u32::try_from(n).unwrap())
-}
-
-/// The glyph's drawing (`communities-glyph.json`, the one the shell draws),
-/// rasterised at `size` px: inside any of its polygons (even-odd each).
-pub(super) fn glyph_mask(size: usize) -> Vec<bool> {
-    let json: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../../src/components/skin-tree/communities-glyph.json"
-    ))
-    .unwrap();
-    let view = json["viewBox"].as_f64().unwrap();
-    let polys: Vec<Vec<(f64, f64)>> = ["ink", "shade"]
-        .iter()
-        .flat_map(|k| json[*k].as_array().unwrap().iter())
-        .map(|poly| {
-            poly.as_array()
-                .unwrap()
-                .iter()
-                .map(|pt| (pt[0].as_f64().unwrap(), pt[1].as_f64().unwrap()))
-                .collect()
-        })
-        .collect();
-    let inside = |poly: &[(f64, f64)], px: f64, py: f64| {
-        let mut odd = false;
-        for i in 0..poly.len() {
-            let (from, to) = (poly[i], poly[(i + 1) % poly.len()]);
-            if (from.1 > py) != (to.1 > py)
-                && px < from.0 + (py - from.1) * (to.0 - from.0) / (to.1 - from.1)
-            {
-                odd = !odd;
-            }
-        }
-        odd
-    };
-    let scale = view / real(size);
-    (0..size * size)
-        .map(|i| {
-            let px = (real(i % size) + 0.5) * scale;
-            let py = (real(i / size) + 0.5) * scale;
-            polys.iter().any(|poly| inside(poly, px, py))
-        })
-        .collect()
-}
-
-/// The shape of `mask` (`width` wide), cropped to its box and scaled with
-/// its aspect kept into a `SIDE x SIDE` box, centred: the target pixel
-/// centre `(2t + 1) / 2` maps to source `((2t + 1) m + box SIDE - SIDE m) /
-/// 2 SIDE`, `m` the box's longer side, in whole numbers.
-pub(super) fn normalised(mask: &[bool], width: usize) -> Vec<bool> {
-    const SIDE: i64 = 32;
-    let on: Vec<(usize, usize)> = (0..mask.len())
-        .filter(|&i| mask[i])
-        .map(|i| (i % width, i / width))
-        .collect();
-    let cells = usize::try_from(SIDE * SIDE).unwrap();
-    if on.is_empty() {
-        return vec![false; cells];
-    }
-    let left = on.iter().map(|p| p.0).min().unwrap();
-    let right = on.iter().map(|p| p.0).max().unwrap();
-    let top = on.iter().map(|p| p.1).min().unwrap();
-    let bottom = on.iter().map(|p| p.1).max().unwrap();
-    let wide = i64::try_from(right - left + 1).unwrap();
-    let tall = i64::try_from(bottom - top + 1).unwrap();
-    let long = wide.max(tall);
-    let source = |target: i64, side: i64| {
-        let n = (2 * target + 1) * long + side * SIDE - SIDE * long;
-        (n >= 0)
-            .then_some(n / (2 * SIDE))
-            .filter(|&v| v < side)
-            .and_then(|v| usize::try_from(v).ok())
-    };
-    (0..SIDE * SIDE)
-        .map(|i| match (source(i % SIDE, wide), source(i / SIDE, tall)) {
-            (Some(sx), Some(sy)) => mask[(top + sy) * width + left + sx],
-            _ => false,
-        })
-        .collect()
-}
-
-/// Intersection over union of two same-size masks.
-pub(super) fn iou(one: &[bool], other: &[bool]) -> f64 {
-    let both = one.iter().zip(other).filter(|(p, q)| **p && **q).count();
-    let either = one.iter().zip(other).filter(|(p, q)| **p || **q).count();
-    if either == 0 {
-        0.0
-    } else {
-        real(both) / real(either)
-    }
-}
-
-/// The most two silhouettes may overlap, as intersection over union in a
-/// common box, and still read as different symbols: below one half, the
-/// overlap at which the PASCAL VOC benchmark first counts two shapes as
-/// the same object (Everingham et al. 2010, §4.4). The three-person glyph
-/// item 12c replaced overlaps Symbiosis's Friends icon (three figures) by
-/// 0.56; the banner's largest overlap is 0.45, Symbiosis's Servers tower.
-pub(super) const SAME_SYMBOL: f64 = 0.5;
-
-/// The icon each strip neighbour of a clone draws, as a mask with its
-/// width: an icon tab's icon (the plate rule, cropped to its icon box), a
-/// knob stop's own pointer.
-fn strip_icons(
-    clone: &SkinNode,
-    siblings: &[SkinNode],
-    id: &str,
-) -> Vec<(String, Vec<bool>, usize)> {
-    let package = pack(id);
-    let knob = matches!(clone.role, NodeRole::Knob(_));
-    let stops: Vec<RgbaImage> = siblings
-        .iter()
-        .filter(|s| matches!(s.role, NodeRole::Knob(_)) && s.id != clone.id)
-        .filter_map(|s| {
-            state_frame(s, &package, RegionState::Normal)
-                .unwrap()
-                .map(|f| f.0)
-        })
-        .collect();
-    let mut out = Vec::new();
-    for sib in siblings.iter().filter(|s| s.id != clone.id) {
-        if !matches!(sib.role, NodeRole::Tab(_) | NodeRole::Knob(_)) {
-            continue;
-        }
-        let Some((frame, _, _)) = state_frame(sib, &package, RegionState::Normal).unwrap() else {
-            continue;
-        };
-        let width = usize::try_from(frame.width()).unwrap();
-        let shape = if knob {
-            let others: Vec<RgbaImage> = stops
-                .iter()
-                .filter(|o| o.as_raw() != frame.as_raw())
-                .cloned()
-                .collect();
-            let marked = mask(&frame, &Icon::Stops(siblings), &others);
-            let Some(run) = largest_run(&marked, width) else {
-                continue;
-            };
-            strokes(&frame, &marked, width, run)
-        } else {
-            let Some(found) = icon_box(&frame) else {
-                continue;
-            };
-            let marked = mask(&frame, &Icon::Plate, &[]);
-            strokes(&frame, &marked, width, found.map(usize::from))
-        };
-        out.push((sib.id.clone(), shape, width));
-    }
-    out
-}
-
-/// The strokes of the icon `marked` marks inside `bounds` (`[left, top,
-/// width, height]`) of `frame` (`width` wide): its pixels split in two by
-/// luma at Otsu's threshold (the split of least within-class variance),
-/// the class whose mean is the farther from the box's other pixels (the
-/// plate or cap under the icon) kept. Symbiosis's icons are light figures
-/// on a dark backing square; the figures are the symbol, the square is not.
-fn strokes(frame: &RgbaImage, marked: &[bool], width: usize, bounds: [usize; 4]) -> Vec<bool> {
-    let [left, top, across, down] = bounds;
-    let luma = |i: usize| {
-        let px = frame
-            .get_pixel(
-                u32::try_from(i % width).unwrap(),
-                u32::try_from(i / width).unwrap(),
-            )
-            .0;
-        (2126 * u32::from(px[0]) + 7152 * u32::from(px[1]) + 722 * u32::from(px[2])) / 10000
-    };
-    let inside = |i: usize| {
-        (left..left + across).contains(&(i % width)) && (top..top + down).contains(&(i / width))
-    };
-    let icon: Vec<usize> = (0..marked.len())
-        .filter(|&i| marked[i] && inside(i))
-        .collect();
-    let rest: Vec<u32> = (0..marked.len())
-        .filter(|&i| !marked[i] && inside(i))
-        .map(luma)
-        .collect();
-    let values: Vec<u32> = icon.iter().map(|&i| luma(i)).collect();
-    let mean = |v: &[u32]| v.iter().map(|&x| f64::from(x)).sum::<f64>() / real(v.len().max(1));
-    let spread = |v: &[u32]| {
-        let centre = mean(v);
-        v.iter()
-            .map(|&x| (f64::from(x) - centre).powi(2))
-            .sum::<f64>()
-    };
-    let (_, cut) = (1..=255u32)
-        .map(|c| {
-            let (lo, hi): (Vec<u32>, Vec<u32>) = values.iter().partition(|&&v| v < c);
-            (spread(&lo) + spread(&hi), c)
-        })
-        .fold((f64::MAX, 0), |best, x| if x.0 < best.0 { x } else { best });
-    let (lo, hi): (Vec<u32>, Vec<u32>) = values.iter().partition(|&&v| v < cut);
-    let ground = mean(&rest);
-    let keep_hi = (mean(&hi) - ground).abs() >= (mean(&lo) - ground).abs() || lo.is_empty();
-    let mut out = vec![false; marked.len()];
-    for (&i, &v) in icon.iter().zip(&values) {
-        out[i] = (v >= cut) == keep_hi;
-    }
-    out
-}
-
-/// The Communities glyph is no symbol of the strip it joins: its
-/// silhouette overlaps no neighbour's icon by [`SAME_SYMBOL`] or more,
-/// both scaled into one box. Before item 12c the glyph was three people,
-/// Symbiosis's Friends icon again.
-#[test]
-fn the_glyph_differs_from_every_strip_icon() {
-    let all = layouts();
-    let glyph = normalised(&glyph_mask(96), 96);
-    let mut compared = 0;
-    for (id, n, siblings) in every_clone(&all) {
-        for (other, shape, width) in strip_icons(&n, &siblings, id) {
-            let overlap = iou(&glyph, &normalised(&shape, width));
-            assert!(
-                overlap < SAME_SYMBOL,
-                "{id}: the glyph overlaps {other}'s icon by {overlap:.2}"
-            );
-            compared += 1;
-        }
-    }
-    // Symbiosis's six tabs and Combat's other three knob faces.
-    assert!(compared >= 8, "{compared} icons compared");
 }
 
 /// A knob clone's face is its own (item 12c): the copied face is the last
