@@ -52,18 +52,14 @@ struct Batch {
 
 #[derive(Debug, Default)]
 struct Observations {
-    values: HashMap<u32, (u32, bool)>,
+    settled: HashMap<u32, u32>,
 }
 
 impl Observations {
-    fn unavailable(&self, slots: u8) -> bool {
-        // A bad or locked slot costs the invite one redemption. Report
-        // the inbox as blocked once every slot is occupied.
-        self.values.len() == usize::from(slots)
-            && self
-                .values
-                .values()
-                .any(|&(seq, invalid)| invalid || seq >= u32::MAX - 1)
+    fn unavailable(&self, slots: u8, has_redemptions_left: bool) -> bool {
+        // A new submission needs an empty slot. A full inbox is jammed
+        // only while the invite still has redemptions left.
+        has_redemptions_left && self.settled.len() == usize::from(slots)
     }
 }
 
@@ -281,17 +277,23 @@ impl HostGovernance {
         };
         for (slot, value) in values {
             if observations
-                .values
+                .settled
                 .get(&slot)
-                .is_some_and(|&(seq, _)| seq >= value.seq)
+                .is_some_and(|&seq| seq >= value.seq)
             {
                 continue;
             }
-            if let Some(unreadable) = self.receive_join_inbox_value(watch, &value).await {
-                observations.values.insert(slot, (value.seq, unreadable));
+            if self.receive_join_inbox_value(watch, &value).await {
+                observations.settled.insert(slot, value.seq);
             }
         }
-        let jammed = observations.unavailable(watch.inbox.slots);
+        let has_redemptions_left = self
+            .ctx
+            .communities
+            .governance_state(&watch.community)
+            .and_then(|gov| gov.invites.get(&watch.invite_id).cloned())
+            .is_some_and(|invite| invite.uses < invite.max_uses);
+        let jammed = observations.unavailable(watch.inbox.slots, has_redemptions_left);
         if self.holds_community(&watch.community)
             && watch.jammed.swap(jammed, Ordering::AcqRel) != jammed
         {
@@ -304,7 +306,7 @@ impl HostGovernance {
         }
     }
 
-    async fn receive_join_inbox_value(&self, watch: &Watch, value: &RecordValue) -> Option<bool> {
+    async fn receive_join_inbox_value(&self, watch: &Watch, value: &RecordValue) -> bool {
         match join_inbox::receive(
             self,
             &watch.community,
@@ -315,8 +317,8 @@ impl HostGovernance {
         )
         .await
         {
-            Receipt::Pending => None,
-            Receipt::Unreadable => Some(true),
+            Receipt::Pending => false,
+            Receipt::Unreadable => true,
             Receipt::Accepted(joiner) => {
                 let deps =
                     crate::daemon::mek_rotation::DaemonMekAdapter::new(Arc::clone(&self.ctx));
@@ -326,7 +328,7 @@ impl HostGovernance {
                 {
                     tracing::debug!(community = %watch.community, %error, "durable joiner's key could not be queued");
                 }
-                Some(false)
+                true
             }
         }
     }
