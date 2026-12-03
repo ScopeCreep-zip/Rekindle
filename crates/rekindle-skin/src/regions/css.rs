@@ -240,6 +240,9 @@ fn rules(
     // backing `::before`.
     let mut painted: Vec<String> = Vec::new();
     let mut backed: Vec<String> = Vec::new();
+    // The control slots' selectors and backings, one complex selector each,
+    // for the slot guard ([`slot_guard`]).
+    let (mut controls, mut control_backed): (Vec<String>, Vec<String>) = (Vec::new(), Vec::new());
     // Every rule again, reading the still under reduced motion.
     let mut motion = String::new();
     let mut out = String::new();
@@ -288,6 +291,10 @@ fn rules(
         };
         let frame = frame::rule(slot);
         let text = !slot.text.is_empty() && !slot.labelled;
+        let control = !slot.labelled && elements.iter().all(|e| !e.contains("::"));
+        if control {
+            controls.extend(elements.iter().cloned());
+        }
         let stack = if text {
             "    position: relative;\n    isolation: isolate;\n"
         } else {
@@ -318,6 +325,9 @@ fn rules(
         if text {
             out.push_str(&backing_rule(slot.id, elements)?);
             backed.extend(elements.iter().map(|e| format!("{e}::before")));
+            if control {
+                control_backed.extend(elements.iter().map(|e| format!("{e}::before")));
+            }
         }
         for state in ORDER.into_iter().filter(|s| slot.has(*s)) {
             let selectors = elements
@@ -346,6 +356,14 @@ fn rules(
                 property(slot.id, Some(state))
             );
             painted.push(selectors.join(",\n    "));
+            if control {
+                controls.extend(
+                    selectors
+                        .iter()
+                        .flat_map(|list| list.split(", "))
+                        .map(str::to_owned),
+                );
+            }
             let _ = write!(
                 motion,
                 "    {} {{\n      border-image: var({}, var({}, {fallback_still}));\n    }}\n",
@@ -383,6 +401,8 @@ fn rules(
         );
     }
     a11y.push_str("  }\n");
+    // Last, so no reduced-motion rule follows it at equal weight.
+    a11y.push_str(&slot_guard::rules(&controls, &control_backed));
     Ok((out, a11y))
 }
 
@@ -535,6 +555,7 @@ mod family;
 mod frame;
 mod props;
 pub mod scope;
+pub mod slot_guard;
 mod strip;
 pub use band::band_property;
 use band::band_rule;
