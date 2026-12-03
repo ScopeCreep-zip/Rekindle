@@ -46,6 +46,9 @@
 //!     cargo xtask check-destructive-controls
 //!                                      Destructive controls carry a
 //!                                      non-colour cue (rule D0).
+//!     cargo xtask check-e2e-parity     The e2e suite derives its packs and
+//!                                      windows and names only selectors,
+//!                                      commands and hooks the app has (E7.14).
 //!     cargo xtask check-declared-grounds
 //!                                      Every token-coloured text selector
 //!                                      declares its ground.
@@ -137,6 +140,12 @@ mod domain_literals;
 mod duplicate_bodies;
 mod duplicate_constants;
 mod duplication;
+mod e2e_parity;
+mod e2e_parity_drift;
+mod e2e_parity_lex;
+mod e2e_parity_literals;
+mod e2e_parity_selectors;
+mod e2e_parity_windows;
 mod file_sizes;
 mod frontend_boundaries;
 mod frontend_duplication;
@@ -307,6 +316,10 @@ fn dispatch(cmd: &Command) -> Result<()> {
                     Box::new(|| destructive_controls::check_destructive_controls(&root)),
                 ),
                 (
+                    "e2e-parity",
+                    Box::new(|| e2e_parity::check_e2e_parity(&root)),
+                ),
+                (
                     "declared-grounds",
                     Box::new(|| declared_grounds::check_declared_grounds(&root)),
                 ),
@@ -406,6 +419,7 @@ fn dispatch(cmd: &Command) -> Result<()> {
         Command::CheckIntentTable => intent_table::check_intent_table(&root),
         Command::CheckThemeLiterals => theme_literals::check_theme_literals(&root),
         Command::CheckSecSurfaces => sec_surfaces::check_sec_surfaces(&root),
+        Command::CheckE2eParity => e2e_parity::check_e2e_parity(&root),
         Command::CheckDestructiveControls => {
             destructive_controls::check_destructive_controls(&root)
         }

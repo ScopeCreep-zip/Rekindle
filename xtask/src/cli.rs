@@ -75,6 +75,8 @@ pub(crate) enum Command {
     CheckSecSurfaces,
     /// Verify destructive controls have a visible verb label, are never default, one per view.
     CheckDestructiveControls,
+    /// Verify the e2e suite derives its packs and windows, and names only selectors, commands and hooks the app has.
+    CheckE2eParity,
     /// Verify every token-coloured text selector declares its ground in the region map.
     CheckDeclaredGrounds,
     /// Verify every declared text-on-ground pair reads 4.5:1 (graphics 3:1) on each base.
