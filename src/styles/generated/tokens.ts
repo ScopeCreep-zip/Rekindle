@@ -46,6 +46,7 @@ export type SkinTokenId =
   | "tint.fill-soft"
   | "shadow"
   | "scrim.fill"
+  | "scrim.text"
   | "scrim.danger-text"
   | "video-backing"
   | "overlay"
@@ -121,6 +122,7 @@ const CSS_PROPERTY: Readonly<Record<SkinTokenId, string>> = {
   "tint.fill-soft": "--tint-fill-soft",
   shadow: "--color-xfire-shadow",
   "scrim.fill": "--color-xfire-scrim",
+  "scrim.text": "--color-xfire-scrim-text",
   "scrim.danger-text": "--color-xfire-scrim-danger-text",
   "video-backing": "--color-xfire-video-backing",
   overlay: "--color-xfire-overlay",

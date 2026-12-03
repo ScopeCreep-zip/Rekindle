@@ -268,6 +268,12 @@
   initial-value: #000;
 }
 
+@property --color-xfire-scrim-text {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #fff;
+}
+
 @property --color-xfire-scrim-danger-text {
   syntax: "<color>";
   inherits: true;
@@ -475,6 +481,7 @@
   --tint-fill-soft: 50%;
   --color-xfire-shadow: #000;
   --color-xfire-scrim: #000;
+  --color-xfire-scrim-text: #fff;
   --color-xfire-scrim-danger-text: #ff5955;
   --color-xfire-video-backing: #000;
   --color-xfire-overlay: #fff;

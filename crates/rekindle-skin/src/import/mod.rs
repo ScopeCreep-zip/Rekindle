@@ -53,7 +53,7 @@ use rekindle_types::dto::skin::{
 
 use crate::colour;
 use crate::output::Canonical;
-use crate::registry::{dialog, Base};
+use crate::registry::{dialog, pack_roles, Base};
 
 /// A legacy tree: relative `/`-separated paths to file bytes.
 pub type Tree = BTreeMap<String, Vec<u8>>;
@@ -231,12 +231,15 @@ pub(crate) fn conclude(
     let package = build(&tokens)?;
     let named: BTreeSet<String> = tokens.keys().cloned().collect();
     let (settled, changes) = walk::settle(&mut tokens, base, build)?;
-    // Lead round 4 b: a dialog role the pack does not name is ours, derived
-    // and settled as `registry::resolve` settles it at load; its move is
-    // recorded in the NOTICE but is no failure of the pack's colours.
+    // Lead round 4 b: a dialog or pack role the pack does not name is ours,
+    // derived and settled as `registry::resolve` settles it at load; its
+    // move is recorded in the NOTICE but is no failure of the pack's colours.
     let failures: Vec<walk::Change> = changes
         .iter()
-        .filter(|c| named.contains(&c.token) || !dialog::is_role(&c.token))
+        .filter(|c| {
+            named.contains(&c.token)
+                || !(dialog::is_role(&c.token) || pack_roles::is_role(&c.token))
+        })
         .cloned()
         .collect();
     let canonical = match settled {

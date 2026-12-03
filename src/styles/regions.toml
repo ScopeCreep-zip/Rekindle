@@ -14,7 +14,7 @@
 # A ground that is itself an overlay or shade mix (the menu bar's 10% raise)
 # is declared as that tint.
 # A video tile's text sits on a 60% scrim over arbitrary frames; its worst
-# case, a white frame, is written `scrim 60% over text-on-fill`.
+# case, a white frame, is written `scrim 60% over scrim-text`.
 #
 # `graphic = true` marks a selector whose colour paints a graphic rather
 # than text (the status-dot shapes): WCAG 1.4.11 asks 3:1 of it, where text
@@ -511,16 +511,16 @@
 '.game-server-join-btn' = { on = ["--color-xfire-ingame"], on_hover = ["--color-xfire-ingame 85% over --color-xfire-overlay"] }
 '.channel-slowmode-label' = { on = ["--color-xfire-overlay 8% over --color-xfire-bg-panel"] }
 '.profile-editor-image-placeholder' = { on = ["--color-xfire-bg-secondary"] }
-'.video-call-video' = { on = ["--color-xfire-scrim 60% over --color-xfire-text-on-fill"] }
-'.video-call-canvas' = { on = ["--color-xfire-scrim 60% over --color-xfire-text-on-fill"] }
-'.video-call-tile-label' = { on = ["--color-xfire-scrim 60% over --color-xfire-text-on-fill"] }
+'.video-call-video' = { on = ["--color-xfire-scrim 60% over --color-xfire-scrim-text"] }
+'.video-call-canvas' = { on = ["--color-xfire-scrim 60% over --color-xfire-scrim-text"] }
+'.video-call-tile-label' = { on = ["--color-xfire-scrim 60% over --color-xfire-scrim-text"] }
 '.call-stage-hero-icon' = { on = ["--color-xfire-bg-dark"] }
 '.call-stage-hero-title' = { on = ["--color-xfire-bg-dark"] }
 '.call-stage-hero-subtitle' = { on = ["--color-xfire-bg-dark"] }
 '.call-stage-join-btn' = { on = ["--color-xfire-success-fill"], on_hover = ["--color-xfire-success-fill 88% over --color-xfire-fill-shade"] }
-'.call-stage-tile-name' = { on = ["--color-xfire-scrim 60% over --color-xfire-text-on-fill"] }
-'.call-stage-tile-badge' = { on = ["--color-xfire-scrim 60% over --color-xfire-text-on-fill"] }
-'.call-stage-tile-badge-muted' = { on = ["--color-xfire-scrim 83% over --color-xfire-text-on-fill"] }
+'.call-stage-tile-name' = { on = ["--color-xfire-scrim 60% over --color-xfire-scrim-text"] }
+'.call-stage-tile-badge' = { on = ["--color-xfire-scrim 60% over --color-xfire-scrim-text"] }
+'.call-stage-tile-badge-muted' = { on = ["--color-xfire-scrim 83% over --color-xfire-scrim-text"] }
 '.call-control-quality' = { on = ["--color-xfire-bg-dark"] }
 '.call-control-g114' = { on = ["--color-xfire-bg-dark"] }
 '.analytics-card-value' = { on = ["--color-xfire-bg-secondary"] }
@@ -590,7 +590,8 @@
 '.plate-gate-status' = { on = ["--color-xfire-bg-panel"] }
 '.governance-publication-pending' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg"] }
 '.governance-publication-failed' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg"] }
-'.community-device-notice' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg"] }
+'.community-device-notice[data-tone="danger"]' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg"] }
+'.community-device-notice[data-tone="status"]' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg"] }
 '.message-forwarded-header' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
 '.message-forwarded-icon' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
 '.forward-dialog-title' = { on = ["--color-xfire-bg"] }

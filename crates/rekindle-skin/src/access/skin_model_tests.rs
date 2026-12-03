@@ -43,10 +43,12 @@ fn is_model(rule: &SkinRule) -> bool {
     matches!(rule, SkinRule::Contrast { rule, .. } if rule.contains(" ."))
 }
 
-/// A skin whose window ground is #161616 keeps the default accent
-/// text, which passes on every opaque ground but reads 4.44:1 on the
-/// accent tint `.search-panel-chip-active` is drawn on: the registry
-/// constraints and `PAIRS` pass it, the full model refuses it.
+/// A skin whose window ground is #161616 and whose accent is the
+/// registry's (#167bc0 fill, #3491d8 text, set by the skin so neither is a
+/// derived role the load walk moves) passes its accent text on every
+/// opaque ground, but it reads 4.44:1 on the accent tint
+/// `.search-panel-chip-active` is drawn on: the registry constraints and
+/// `PAIRS` pass it, the full model refuses it.
 #[test]
 fn the_validator_refuses_a_skin_whose_tint_pair_fails() {
     let base = Base::Dark;
@@ -65,9 +67,12 @@ fn the_validator_refuses_a_skin_whose_tint_pair_fails() {
         b: 10,
         a: 255,
     };
+    let accent = |r, g, b| TokenValue::Color { r, g, b, a: 255 };
     let tokens: BTreeMap<String, TokenValue> = [
         ("bg.primary".to_owned(), ground),
         ("bg.dark".to_owned(), window),
+        ("accent.fill".to_owned(), accent(0x16, 0x7b, 0xc0)),
+        ("accent.text".to_owned(), accent(0x34, 0x91, 0xd8)),
     ]
     .into_iter()
     .collect();

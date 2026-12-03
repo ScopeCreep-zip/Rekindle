@@ -9,6 +9,7 @@ mod helper;
 mod images;
 mod manifest;
 mod output;
+mod pack_roles;
 mod package;
 mod region_motion;
 mod region_states;

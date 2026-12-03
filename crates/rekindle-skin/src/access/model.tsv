@@ -146,9 +146,9 @@
 .call-stage-hero-title	text	var(--color-xfire-text-primary)	--color-xfire-bg-dark	1.0	false
 .call-stage-join-btn	text	var(--color-xfire-text-on-fill)	--color-xfire-success-fill	1.0	false
 .call-stage-join-btn	text hovered	var(--color-xfire-text-on-fill)	--color-xfire-success-fill 88% over --color-xfire-fill-shade	1.0	false
-.call-stage-tile-badge	text	var(--color-xfire-text-on-fill)	--color-xfire-scrim 60% over --color-xfire-text-on-fill	1.0	false
-.call-stage-tile-badge-muted	text	var(--color-xfire-scrim-danger-text)	--color-xfire-scrim 83% over --color-xfire-text-on-fill	1.0	false
-.call-stage-tile-name	text	var(--color-xfire-text-on-fill)	--color-xfire-scrim 60% over --color-xfire-text-on-fill	1.0	false
+.call-stage-tile-badge	text	var(--color-xfire-scrim-text)	--color-xfire-scrim 60% over --color-xfire-scrim-text	1.0	false
+.call-stage-tile-badge-muted	text	var(--color-xfire-scrim-danger-text)	--color-xfire-scrim 83% over --color-xfire-scrim-text	1.0	false
+.call-stage-tile-name	text	var(--color-xfire-scrim-text)	--color-xfire-scrim 60% over --color-xfire-scrim-text	1.0	false
 .call-waiting-banner-kind	text	var(--color-xfire-text-secondary)	--color-xfire-bg-secondary 96% over --color-xfire-bg-dark	1.0	false
 .call-waiting-banner-name	text	var(--color-xfire-text-primary)	--color-xfire-bg-secondary 96% over --color-xfire-bg-dark	1.0	false
 .category-header	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
@@ -877,11 +877,11 @@
 .typing-label	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
 .update-status	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
 .update-status-available	text	var(--color-xfire-online-text)	--color-xfire-bg-dark	1.0	false
-.video-call-canvas	text	var(--color-xfire-text-on-fill)	--color-xfire-scrim 60% over --color-xfire-text-on-fill	1.0	false
+.video-call-canvas	text	var(--color-xfire-scrim-text)	--color-xfire-scrim 60% over --color-xfire-scrim-text	1.0	false
 .video-call-pip-btn	text	var(--color-xfire-text-primary)	--color-xfire-bg-tertiary 70% over --color-xfire-bg-secondary	1.0	false
 .video-call-pip-btn	text hovered	var(--color-xfire-text-primary)	--color-xfire-bg-tertiary	1.0	false
-.video-call-tile-label	text	var(--color-xfire-text-on-fill)	--color-xfire-scrim 60% over --color-xfire-text-on-fill	1.0	false
-.video-call-video	text	var(--color-xfire-text-on-fill)	--color-xfire-scrim 60% over --color-xfire-text-on-fill	1.0	false
+.video-call-tile-label	text	var(--color-xfire-scrim-text)	--color-xfire-scrim 60% over --color-xfire-scrim-text	1.0	false
+.video-call-video	text	var(--color-xfire-scrim-text)	--color-xfire-scrim 60% over --color-xfire-scrim-text	1.0	false
 .voice-btn	text	var(--color-xfire-text)	--color-xfire-overlay 8% over --color-xfire-bg-dark	1.0	false
 .voice-btn	text	var(--color-xfire-text)	--color-xfire-overlay 8% over --color-xfire-bg-status	1.0	false
 .voice-btn	text hovered	var(--color-xfire-text)	--color-xfire-overlay 15% over --color-xfire-bg-dark	1.0	false

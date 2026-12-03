@@ -484,8 +484,15 @@
   }
 
   .governance-publication-failed,
-  .community-device-notice {
+  .community-device-notice[data-tone="danger"] {
     color: var(--color-xfire-danger-text);
+  }
+
+  /* This device's standing as a status (enrolled, or a held re-enrolment):
+   * the skin's muted text, a pack role served from its own colours and
+   * apart from its danger red (PR #54 item 12e). */
+  .community-device-notice[data-tone="status"] {
+    color: var(--color-xfire-text-dim);
   }
 
   /* This device's standing (CommunityDeviceStatus.tsx, ADR 0022 rule 4):

@@ -18,6 +18,7 @@
 pub mod dialog;
 pub mod dialog_walk;
 mod fonts;
+pub mod pack_roles;
 mod slots;
 mod table;
 
@@ -302,24 +303,38 @@ pub fn entry_in<'a>(table: &'a [TokenEntry], id: &str) -> Option<&'a TokenEntry>
 }
 
 /// Every token of `table` on `base` as a package serves it: what
-/// [`resolve_unwalked`] gives, and, when `table` serves the dialog roles and
-/// the skin lacks some, those roles derived from the skin's colours and
-/// settled by the dialog walk ([`dialog_walk::settle`], only the lacking
-/// roles movable: derived roles are ours, not the pack's; lead round 4 b).
-/// A role the walk cannot settle is served as derived, and the validator
-/// refuses its pair. `skin` holds only ids of `table` (what
-/// [`crate::tokens::parse`] returns).
+/// [`resolve_unwalked`] gives, after the roles the skin lacks are served
+/// from its own colours. The pack roles ([`pack_roles`]: fills, links,
+/// muted text and the text on fills) are derived from the skin's grounds
+/// and text; when `table` serves the dialog roles, the dialog roles it lacks
+/// are derived from the skin's colours too; and both are settled by the
+/// dialog walk ([`dialog_walk::settle`], only the lacking roles movable:
+/// derived roles are ours, not the pack's; lead round 4 b). A role the walk
+/// cannot settle is served as derived, and the validator refuses its pair.
+/// `skin` holds only ids of `table` (what [`crate::tokens::parse`] returns).
 #[must_use]
 pub fn resolve<'a>(
     table: &'a [TokenEntry],
     base: Base,
     skin: &BTreeMap<String, TokenValue>,
 ) -> Vec<(&'a TokenEntry, TokenValue)> {
-    let lacking: BTreeSet<&str> = dialog::roles().filter(|r| !skin.contains_key(*r)).collect();
-    if lacking.is_empty() || !DIALOG.iter().all(|d| table.contains(d)) {
-        return resolve_unwalked(table, base, skin);
-    }
     let mut tokens = skin.clone();
+    let packed = pack_roles::ROLES
+        .iter()
+        .all(|r| entry_in(table, r).is_some());
+    let derived: BTreeSet<&str> = if packed {
+        pack_roles::derive(&mut tokens, base).into_iter().collect()
+    } else {
+        BTreeSet::new()
+    };
+    let dialogs = DIALOG.iter().all(|d| table.contains(d));
+    let lacking: BTreeSet<&str> = dialog::roles()
+        .filter(|r| dialogs && !skin.contains_key(*r))
+        .chain(derived)
+        .collect();
+    if lacking.is_empty() || !dialogs {
+        return resolve_unwalked(table, base, &tokens);
+    }
     dialog::fill(&mut tokens, base);
     dialog_walk::settle(&mut tokens, base, &|id| lacking.contains(id));
     resolve_unwalked(table, base, &tokens)

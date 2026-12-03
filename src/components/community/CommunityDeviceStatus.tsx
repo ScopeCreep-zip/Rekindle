@@ -16,6 +16,10 @@ import { errorMessage } from "../../utils/error";
  * review (`CommunityDeviceEnrol`, TrustChanging), then reads the Host's
  * view again; a press the Host refuses shows the Host's message.
  *
+ * The status text takes the Host's tone (`statusTone`): an enrolled device
+ * is a status in the skin's muted text, a lapsed one a failure in its
+ * danger text; a reason the button is held is a status.
+ *
  * `notice`: the main pane's placement; otherwise the Settings row.
  */
 const CommunityDeviceStatus: Component<{ communityId: string; notice?: boolean }> = (props) => {
@@ -61,7 +65,12 @@ const CommunityDeviceStatus: Component<{ communityId: string; notice?: boolean }
               : statusId();
         return (
           <div class="community-device-status">
-            <span class="community-device-notice" role="status" id={statusId()}>
+            <span
+              class="community-device-notice"
+              data-tone={c().statusTone}
+              role="status"
+              id={statusId()}
+            >
               {c().statusText}
             </span>
             <button
@@ -75,7 +84,7 @@ const CommunityDeviceStatus: Component<{ communityId: string; notice?: boolean }
               {c().label}
             </button>
             <Show when={separateReason()}>
-              <span class="community-device-notice" id={reasonId()}>
+              <span class="community-device-notice" data-tone="status" id={reasonId()}>
                 {c().disabledReason}
               </span>
             </Show>

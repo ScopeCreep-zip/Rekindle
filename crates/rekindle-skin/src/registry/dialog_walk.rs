@@ -27,7 +27,8 @@
 //! breaks a pair that passed before it: a role drawn on two grounds (XGlow's
 //! `selection.text` on `accent.fill` and on the hovered primary button's
 //! darker ground) settles at the colour both accept, never alternating
-//! between one pair's smallest move and the other's. The base walk
+//! between one pair's smallest move and the other's, and never takes the
+//! danger fill into the accent's (D1-D3). The base walk
 //! (`import::walk`) never crosses and never reduces chroma. Each walk has
 //! its own limit of [`MAX_CHANGES`].
 
@@ -105,6 +106,18 @@ fn rgb_of(tokens: &BTreeMap<String, TokenValue>, base: Base, id: &str) -> Option
         })
 }
 
+/// Whether the danger fill stays apart from the accent fill (D1-D3): a
+/// move that breaks it, as one that breaks a passing pair, is refused.
+fn danger_apart(tokens: &BTreeMap<String, TokenValue>, base: Base) -> bool {
+    match (
+        rgb_of(tokens, base, "danger.fill"),
+        rgb_of(tokens, base, "accent.fill"),
+    ) {
+        (Some(d), Some(a)) => access::danger_failures(d, a).is_empty(),
+        _ => true,
+    }
+}
+
 /// The movable sides of `m`, each with the colour it moves away from: the
 /// text, then the parts of its ground.
 fn sides(m: &Measured, movable: &dyn Fn(&str) -> bool) -> Vec<(String, [u8; 3])> {
@@ -169,6 +182,7 @@ fn first_move(
             };
             let away = colour::luminance(original) >= colour::luminance(*other);
             let mut trial = tokens.clone();
+            let apart = danger_apart(tokens, base);
             let mut passes = |c: [u8; 3]| {
                 trial.insert(token.clone(), lightness::color(c));
                 let after = pairs(&trial, base);
@@ -176,6 +190,7 @@ fn first_move(
                     && after
                         .iter()
                         .all(|p| p.passes() || !passing.contains(&key(p)))
+                    && (!apart || danger_apart(&trial, base))
             };
             let walked = if reduce {
                 reduced(original, away != cross, passes)

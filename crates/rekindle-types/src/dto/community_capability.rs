@@ -143,6 +143,17 @@ pub type ChannelDeniedCapabilities = std::collections::BTreeMap<ChannelCapabilit
 pub const DEVICE_RE_ENROL_HELD: &str =
     "A re-enrolment for this device is already waiting for catch-up.";
 
+/// How a Host notice reads (PR #54 item 12e): a plain status, or a
+/// failure the user must act on. The frontend colours a status with the
+/// skin's muted status text and a failure with its danger text; the Host
+/// decides which a notice is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum NoticeTone {
+    Status,
+    Danger,
+}
+
 /// The re-enrol button as rendered in a community window.
 /// A reason disables the button and is displayed alongside it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -150,6 +161,8 @@ pub const DEVICE_RE_ENROL_HELD: &str =
 pub struct DeviceReEnrolControl {
     pub label: String,
     pub status_text: String,
+    /// An enrolled device is a status; one that must re-enrol, a failure.
+    pub status_tone: NoticeTone,
     pub disabled_reason: Option<String>,
 }
 
@@ -165,9 +178,14 @@ impl DeviceReEnrolControl {
             DeviceStatus::Enrolled => Some(status_text),
             DeviceStatus::NeedsReenrol => None,
         });
+        let status_tone = match status {
+            DeviceStatus::Enrolled => NoticeTone::Status,
+            DeviceStatus::NeedsReenrol => NoticeTone::Danger,
+        };
         Self {
             label: "Re-enrol this device".into(),
             status_text: status_text.into(),
+            status_tone,
             disabled_reason: disabled_reason.map(str::to_owned),
         }
     }

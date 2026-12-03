@@ -62,6 +62,16 @@ pub fn from_oklab(lab: [f64; 3]) -> [u8; 3] {
     mat(&FROM_LMS, lms).map(to_gamma)
 }
 
+/// Whether Oklab `lab` lies inside the sRGB gamut (every linear channel in
+/// `0..=1`, a hair of tolerance), so [`from_oklab`] keeps its hue.
+#[must_use]
+pub fn in_gamut(lab: [f64; 3]) -> bool {
+    let lms = mat(&FROM_OKLAB, lab).map(|v| v.powi(3));
+    mat(&FROM_LMS, lms)
+        .iter()
+        .all(|c| (-1e-6..=1.0 + 1e-6).contains(c))
+}
+
 /// The smallest lightness move of `original` (towards white when `up`)
 /// that `passes`, or `None` when even the end does not.
 ///

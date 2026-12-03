@@ -39,6 +39,7 @@ fn the_catch_up_event_is_camel_case_on_the_wire() {
         "deviceReEnrol": {
             "label": "Re-enrol this device",
             "statusText": "This device can't post here until it is enrolled again.",
+                "statusTone": "danger",
             "disabledReason": DEVICE_RE_ENROL_HELD,
         },
         "pending": [{
@@ -65,6 +66,7 @@ fn the_catch_up_event_is_camel_case_on_the_wire() {
             "deviceReEnrol": {
                 "label": "Re-enrol this device",
                 "statusText": "This device can't post here until it is enrolled again.",
+                "statusTone": "danger",
                 "disabledReason": null,
             },
         }})
@@ -137,4 +139,19 @@ fn a_held_re_enrolment_reads_as_the_host_label_and_other_kinds_keep_their_words(
         label(PendingGovKind::SuccessorLinkRequest),
         "Successor link request"
     );
+}
+
+/// PR #54 item 12e: "This device is enrolled." is a status, never drawn
+/// as a failure; a device that must re-enrol is one.
+/// Fail-without: the control carried no tone, and the notice was danger
+/// red in every skin even when enrolled.
+#[test]
+fn an_enrolled_device_reads_as_a_status_and_a_lapsed_one_as_a_failure() {
+    use crate::dto::community_capability::NoticeTone;
+    let enrolled = DeviceReEnrolControl::new(DeviceStatus::Enrolled, None);
+    assert_eq!(enrolled.status_tone, NoticeTone::Status);
+    let lapsed = DeviceReEnrolControl::new(DeviceStatus::NeedsReenrol, None);
+    assert_eq!(lapsed.status_tone, NoticeTone::Danger);
+    let wire = serde_json::to_value(&enrolled).unwrap();
+    assert_eq!(wire["statusTone"], "status");
 }

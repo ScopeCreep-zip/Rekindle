@@ -13,19 +13,19 @@
 //! only the dialog walk ([`dialog_walk`]) does, and it moves only dialog
 //! roles (ST1 ruling 1, lead round 4 c).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rekindle_types::dto::skin::{SkinError, SkinRule, TokenValue};
 
 use super::ImportError;
-use crate::access::scaled;
+use crate::access::{self, scaled};
 use crate::colour;
 pub use crate::lightness::{color, walk as lightness_walk};
 use crate::output::Canonical;
 pub use crate::registry::dialog_walk::Change;
 use crate::registry::dialog_walk::{self, ground_parts};
 use crate::registry::{
-    dialog, entry_in, resolve_unwalked, Base, Class, TokenType, BASE_TABLE, ENTRIES,
+    dialog, entry_in, pack_roles, resolve_unwalked, Base, Class, TokenType, BASE_TABLE, ENTRIES,
 };
 use crate::validate;
 
@@ -87,6 +87,19 @@ fn ratio_x100(a: [u8; 3], b: [u8; 3]) -> u32 {
     scaled(colour::contrast(a, b), 100.0)
 }
 
+/// Whether the danger fill stays apart from the accent fill (D1-D3) in
+/// `tokens`: a lightness move that breaks it is no settlement, since the
+/// walk settles contrast pairs only.
+pub(crate) fn keeps_danger_apart(tokens: &BTreeMap<String, TokenValue>, base: Base) -> bool {
+    match (
+        colour_of(tokens, base, "danger.fill"),
+        colour_of(tokens, base, "accent.fill"),
+    ) {
+        (Some(d), Some(a)) => access::danger_failures(d, a).is_empty(),
+        _ => true,
+    }
+}
+
 /// A refusal the walk cannot settle: the validator's error and why the walk
 /// stopped. A user import keeps it as a draft failure with no suggestion.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -124,10 +137,10 @@ fn owner(id: &str, tokens: &BTreeMap<String, TokenValue>) -> Option<String> {
 
 /// What the walk may move to fix `fg` on `ground`, in order, each with the
 /// colour it moves away from: the text token itself, then the opaque ground
-/// beneath a tint, then (when the text is a fixed role) the ground's
-/// tints. A derived colour the skin omits is moved through the colour it
-/// follows (plan E7.7.7 e777n: white on `status.online 60% over bg.dark`
-/// moves the skin's `bg.primary`).
+/// beneath a tint, then (when the text is a fixed role or a pack role,
+/// [`pack_roles`]) the ground's tints. A derived colour the skin omits is
+/// moved through the colour it follows (plan E7.7.7 e777n: white on
+/// `status.online 60% over bg.dark` moves the skin's `bg.primary`).
 pub(crate) fn targets(
     fg: &str,
     ground: &str,
@@ -145,7 +158,10 @@ pub(crate) fn targets(
         if parts.len() > 1 {
             push(owner(parts[0], tokens), fg);
         }
-    } else {
+    }
+    // Text on a fill (a fixed role, or a pack role the fills were chosen
+    // to carry): the fill itself and its tints may move too.
+    if !settable(fg) || pack_roles::is_role(fg) {
         for part in parts {
             push(owner(part, tokens), fg);
         }
@@ -177,13 +193,24 @@ pub fn settle(
     build: impl Fn(&BTreeMap<String, TokenValue>) -> Result<Vec<u8>, ImportError>,
 ) -> Result<(WalkResult, Vec<Change>), ImportError> {
     let mut changes = Vec::new();
+    // The pack roles the pack does not name, from its own colours, before
+    // the walk, so the walk settles them with the pack's colours and no
+    // registry default is walked into the package (PR #54 item 12b).
+    let derived: BTreeSet<String> = pack_roles::derive(tokens, base)
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
     let held: BTreeMap<String, TokenValue> = tokens
         .iter()
         .filter(|(id, _)| dialog::is_role(id))
         .map(|(id, v)| (id.clone(), v.clone()))
         .collect();
     tokens.retain(|id, _| !dialog::is_role(id));
-    let based = walk(tokens, base, &build, &mut changes)?;
+    let roles = Derived {
+        pack: &derived,
+        held: &held,
+    };
+    let based = walk(tokens, base, &build, &mut changes, &roles)?;
     tokens.extend(held);
     if let Err(unsettled) = based {
         return Ok((WalkResult::Unsettled(unsettled), changes));
@@ -203,15 +230,67 @@ pub fn settle(
     Ok((result, changes))
 }
 
+/// The roles the import derived: the pack roles it set before the walk,
+/// and the dialog roles the pack named (held out of the base walk).
+struct Derived<'a> {
+    pack: &'a BTreeSet<String>,
+    held: &'a BTreeMap<String, TokenValue>,
+}
+
+impl Derived<'_> {
+    fn names(&self, fg: &str, ground: &str) -> bool {
+        self.pack.contains(fg) || ground_parts(ground).iter().any(|p| self.pack.contains(*p))
+    }
+
+    /// Settles every failing pair that names a derived pack role with the
+    /// dialog walk, which moves a side through the other colour and keeps
+    /// every passing pair passing (the base walk does neither), over the
+    /// package with its dialog roles as they will be served; only the pack
+    /// roles' moves are kept (the dialog roles are derived after the base
+    /// walk). Whether a pack role moved.
+    fn settle(
+        &self,
+        tokens: &mut BTreeMap<String, TokenValue>,
+        base: Base,
+        changes: &mut Vec<Change>,
+    ) -> bool {
+        let mut trial = tokens.clone();
+        trial.extend(self.held.clone());
+        // The title grounds as the base walk measures them (their defaults
+        // until the pack's art sets them, ST1 ruling 2).
+        for e in &dialog::TITLE_AS_BEFORE {
+            if !trial.contains_key(e.id) {
+                trial.insert(e.id.to_owned(), e.defaults.on(base).value());
+            }
+        }
+        dialog::fill(&mut trial, base);
+        let named = |id: &str| self.held.contains_key(id);
+        let movable = |id: &str| self.pack.contains(id) || (dialog::is_role(id) && !named(id));
+        let done = dialog_walk::settle(&mut trial, base, &movable);
+        let mut moved = false;
+        for id in self.pack {
+            if let Some(v) = trial.get(id).filter(|v| tokens.get(id) != Some(*v)) {
+                tokens.insert(id.clone(), v.clone());
+                moved = true;
+            }
+        }
+        changes.extend(done.changes.into_iter().filter(|c| self.pack.contains(&c.token)));
+        moved
+    }
+}
+
 /// The base walk over the base rows ([`BASE_TABLE`]) until the package
-/// passes them or a refusal cannot be settled.
+/// passes them or a refusal cannot be settled. A failing pair that names a
+/// derived pack role is first settled by [`Derived::settle`].
 fn walk(
     tokens: &mut BTreeMap<String, TokenValue>,
     base: Base,
     build: &impl Fn(&BTreeMap<String, TokenValue>) -> Result<Vec<u8>, ImportError>,
     changes: &mut Vec<Change>,
+    derived: &Derived<'_>,
 ) -> Result<Result<(), Unsettled>, ImportError> {
     let check = |bytes: &[u8]| validate::check_trial(bytes, BASE_TABLE);
+    let mut last_settled: Option<(String, String, String)> = None;
     loop {
         let err = match check(&build(tokens)?) {
             Ok(()) => return Ok(Ok(())),
@@ -228,6 +307,16 @@ fn walk(
         };
         if changes.len() >= MAX_CHANGES {
             return Ok(stop("the walk made its limit of changes"));
+        }
+        // Once per pair: a pair the dialog walk left failing goes to the
+        // base walk's own moves.
+        let pair = (rule.clone(), fg.clone(), ground.clone());
+        if derived.names(&fg, &ground)
+            && last_settled.as_ref() != Some(&pair)
+            && derived.settle(tokens, base, changes)
+        {
+            last_settled = Some(pair);
+            continue;
         }
         let tries = targets(&fg, &ground, tokens);
         if tries.is_empty() {
@@ -248,11 +337,12 @@ fn walk(
                     colour::luminance(original) >= colour::luminance(o)
                 });
             let mut trial = tokens.clone();
+            let apart = keeps_danger_apart(tokens, base);
             let walked = lightness_walk(original, up, |c| {
                 trial.insert(target.clone(), color(c));
                 Ok(match check(&build(&trial)?) {
-                    Ok(()) => true,
-                    Err(e) => !same(&e),
+                    Ok(()) => !apart || keeps_danger_apart(&trial, base),
+                    Err(e) => !same(&e) && (!apart || keeps_danger_apart(&trial, base)),
                 })
             })?;
             if let Some(new) = walked {
