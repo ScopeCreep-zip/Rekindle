@@ -322,3 +322,51 @@ fn every_reflowed_role_keeps_its_section() {
     assert!(seen > 200, "{seen} nodes");
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// BL12, CO12: every control a pack lays (a node a press runs on, or a
+/// field) keeps its served target inside its window at the minimum, so no
+/// action pill's paint or hitbox crosses the frame (Onyx's action bar ran
+/// past the main window's right edge).
+#[test]
+fn every_control_target_lies_inside_its_window() {
+    let layouts = layouts();
+    let all = laid(&layouts);
+    let mut bad = Vec::new();
+    let mut seen = 0;
+    for (pack, window, layout) in &layouts {
+        let mut trees: Vec<(String, &SkinTree, (i32, i32))> = Vec::new();
+        if let Some(t) = layout.tree.as_ref() {
+            trees.push((format!("{window:?}"), t, super::target::window(layout)));
+        }
+        for (name, p) in &layout.popups {
+            trees.push((
+                format!("{window:?}/{name}"),
+                &p.tree,
+                popup_window(p, layout.min_height),
+            ));
+        }
+        for (w, _, (ww, wh)) in trees {
+            for l in all.iter().filter(|l| l.pack == *pack && l.window == w) {
+                let n = l.node;
+                if n.presses().next().is_none()
+                    || n.role == NodeRole::Part
+                    || n.resize_edge().is_some()
+                {
+                    continue;
+                }
+                seen += 1;
+                let t = n.target.as_ref().map_or(l.b, |t| {
+                    [l.b[0] + t.area[0], l.b[1] + t.area[1], t.area[2], t.area[3]]
+                });
+                if t[0] < 0 || t[1] < 0 || t[0] + t[2] > ww || t[1] + t[3] > wh {
+                    bad.push(format!(
+                        "{pack} {w} {} {:?} target {t:?} in {ww}x{wh}",
+                        n.id, n.role
+                    ));
+                }
+            }
+        }
+    }
+    assert!(seen > 200, "{seen} controls");
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
