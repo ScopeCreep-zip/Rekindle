@@ -211,6 +211,15 @@ pub enum NodeGlyph {
     /// 23 x 9, the 16 x 16 logos).
     #[serde(rename = "rekindleMarkSmall")]
     RekindleMarkSmall,
+    /// A window control's sign, drawn in compact layout where the pack's
+    /// art is no complete compact icon (XGlow's chat close, a 93 x 17
+    /// banner): the close cross, the minimize bar, the maximize box.
+    #[serde(rename = "windowClose")]
+    WindowClose,
+    #[serde(rename = "windowMinimize")]
+    WindowMinimize,
+    #[serde(rename = "windowMaximize")]
+    WindowMaximize,
 }
 
 /// How a node's served target meets WCAG 2.5.8 (plan SK7): `Size`, its

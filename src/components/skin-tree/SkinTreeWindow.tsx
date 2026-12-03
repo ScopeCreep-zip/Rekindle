@@ -32,7 +32,7 @@ import type {
 import { skinSignals } from "../../stores/skin-signals.store";
 import { actionLabel } from "../../utils/skin_action_words";
 import AdArea from "./AdArea";
-import NodeLabelView from "./NodeLabelView";
+import NodeLabelView, { ServedLabel } from "./NodeLabelView";
 import {
   actionAttr,
   hasFriendsView,
@@ -279,9 +279,7 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
       <Show when={label() && !(served() && above.includes(label()!.text)) ? label() : undefined}>
         {(visible) => <NodeLabelView label={visible()} />}
       </Show>
-      <Show when={!label() && served()?.show === "text" ? served()?.label : undefined}>
-        {(text) => <span class="skin-reflow-label">{text()}</span>}
-      </Show>
+      <Show when={!label() ? served() : undefined}>{(s) => <ServedLabel served={s()} />}</Show>
     </>
   );
   const menuOf = (): EngineMenu | undefined => {

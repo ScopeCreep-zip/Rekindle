@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 
 use rekindle_types::dto::skin_reflow::ReflowShow;
-use rekindle_types::dto::skin_tree::{NodeRole, SkinNode};
+use rekindle_types::dto::skin_tree::{NodeRole, ShellNode, SkinNode};
 
 use super::tests::index;
 use crate::{builtin, serve, validate};
@@ -59,20 +59,25 @@ fn every_title_strip_draws_each_words_once_and_its_window_controls_as_icons() {
                         );
                     }
                 }
-                let caption = n.role == NodeRole::Button
-                    && n.presses()
-                        .next()
-                        .is_some_and(|t| matches!(t.run, A::Minimize | A::Maximize | A::Close));
-                // XGlow's chat close draws its caption across sliced
-                // pieces: no complete compact icon, so its words.
-                if caption && n.paint_art().is_some_and(|a| a.normal.len() == 1) {
+                let caption = matches!(n.role, NodeRole::WindowButton(_))
+                    || (n.role == NodeRole::Button
+                        && n.presses().next().is_some_and(|t| {
+                            matches!(t.run, A::Minimize | A::Maximize | A::Close)
+                        }));
+                // Every window control is an icon: its pack art where that
+                // is one compact piece, else the Host's sign (XGlow's chat
+                // close, a 93 x 17 banner, Linux skc40), never its words.
+                if caption && r.show != ReflowShow::None {
                     controls += 1;
                     assert_eq!(
                         r.show,
                         ReflowShow::Icon,
                         "{at}: a window control drawn as words"
                     );
-                    assert!(r.art.is_some(), "{at}: no icon art");
+                    assert!(
+                        r.art.is_some() || r.glyph.is_some(),
+                        "{at}: an icon with neither art nor a sign"
+                    );
                 }
             }
         }
@@ -207,4 +212,163 @@ fn every_site_link_follows_the_footer_controls() {
         }
     }
     assert!(links >= 3, "only {links} site links checked");
+}
+
+/// Linux skc37/skc40: Classic's reflowed windows drew a boxed "System"
+/// inside the flame, its `TheXCover` (the System menu's press region over
+/// the mark) as a Text control. A pressing node inside a node drawn as the
+/// Rekindle mark is a Cover over that mark, with the Host's words, and no
+/// node inside a mark draws a box of its own.
+#[test]
+fn a_press_region_inside_the_rekindle_mark_covers_it() {
+    let mut covers = Vec::new();
+    for pack in builtin::PACKS {
+        let canonical = validate::run(pack.bytes).unwrap();
+        let sheet = serve::stylesheet(&canonical.bytes, &canonical.address()).unwrap();
+        for shell in sheet.shells.iter().filter(|s| s.popup.is_none()) {
+            let Some(flow) = &shell.reflow else { continue };
+            let served: BTreeMap<&str, _> = flow.nodes.iter().map(|r| (r.id.as_str(), r)).collect();
+            let mut stack: Vec<(&ShellNode, bool)> =
+                shell.root.iter().map(|n| (n, false)).collect();
+            while let Some((n, under)) = stack.pop() {
+                let r = served[n.id.as_str()];
+                if under {
+                    assert!(
+                        matches!(
+                            r.show,
+                            ReflowShow::Cover | ReflowShow::Group | ReflowShow::None
+                        ),
+                        "{} {:?} {}: {:?} inside the Rekindle mark",
+                        pack.id,
+                        shell.window,
+                        n.id,
+                        r.show
+                    );
+                    if r.show == ReflowShow::Cover {
+                        assert!(
+                            r.label.is_some(),
+                            "{} {}: a cover without words",
+                            pack.id,
+                            n.id
+                        );
+                        covers.push(format!("{} {:?} {}", pack.id, shell.window, n.id));
+                    }
+                }
+                let mark = r.show == ReflowShow::Icon
+                    && n.label.as_ref().is_some_and(|l| l.glyph.is_some());
+                stack.extend(n.children.iter().map(|c| (c, under || mark)));
+            }
+        }
+    }
+    for want in [
+        "xfire-classic Main TheXCover",
+        "xfire-classic Chat TheChatXCover",
+    ] {
+        assert!(
+            covers.iter().any(|c| c == want),
+            "{want} is no cover: {covers:?}"
+        );
+    }
+}
+
+/// Linux skc40: xSLIMFIRE's reflowed chat drew its close and minimize as
+/// two red dashes, its art for both a 9 x 5 bar. Every window control drawn
+/// with its pack's art draws it at 8 px a side or more; xSLIMFIRE's carry
+/// the Host's close and minimize signs.
+#[test]
+fn every_window_control_icon_is_large_enough_to_carry_its_sign() {
+    use rekindle_types::dto::skin_action::SkinAction as A;
+    use rekindle_types::dto::skin_tree::NodeGlyph;
+    let mut drawn = 0;
+    for pack in builtin::PACKS {
+        let canonical = validate::run(pack.bytes).unwrap();
+        let sheet = serve::stylesheet(&canonical.bytes, &canonical.address()).unwrap();
+        for shell in sheet.shells.iter().filter(|s| s.popup.is_none()) {
+            let Some(flow) = &shell.reflow else { continue };
+            let mut by_id = BTreeMap::new();
+            index(&shell.root, &mut by_id);
+            for r in flow.nodes.iter().filter(|r| r.show == ReflowShow::Icon) {
+                let n = by_id[r.id.as_str()];
+                let caption = n
+                    .triggers
+                    .iter()
+                    .any(|t| matches!(t.run, A::Close | A::Minimize | A::Maximize));
+                if let (true, Some(art)) = (caption, &r.art) {
+                    drawn += 1;
+                    assert!(
+                        art.normal.width >= 8 && art.normal.height >= 8,
+                        "{} {:?} {}: a {}x{} window control icon",
+                        pack.id,
+                        shell.window,
+                        r.id,
+                        art.normal.width,
+                        art.normal.height
+                    );
+                }
+            }
+        }
+    }
+    assert!(drawn > 20, "only {drawn} window control icons checked");
+    let pack = builtin::PACKS.iter().find(|p| p.id == "xslimfire").unwrap();
+    let canonical = validate::run(pack.bytes).unwrap();
+    let sheet = serve::stylesheet(&canonical.bytes, &canonical.address()).unwrap();
+    let chat = sheet
+        .shells
+        .iter()
+        .find(|s| s.popup.is_none() && format!("{:?}", s.window) == "Chat")
+        .and_then(|s| s.reflow.as_ref())
+        .unwrap();
+    let glyph = |id: &str| chat.nodes.iter().find(|r| r.id == id).and_then(|r| r.glyph);
+    assert_eq!(glyph("CloseBox"), Some(NodeGlyph::WindowClose));
+    assert_eq!(glyph("MinimizeBox"), Some(NodeGlyph::WindowMinimize));
+}
+
+/// Linux skc41: Classic's reflowed buddy list drew "Rekindle Tools Help" as
+/// words with no press (its `FileMenu` part, which holds `menu:file`, was
+/// omitted under its drawn `XfireMenuText`). In every served flow each node
+/// whose own press opens a menu is drawn pressable: as a control, or as a
+/// cover over a drawn node.
+#[test]
+fn every_menu_title_is_served_pressable_with_its_menu() {
+    use rekindle_types::dto::skin_action::SkinAction as A;
+    let mut titles = 0;
+    for pack in builtin::PACKS {
+        let canonical = validate::run(pack.bytes).unwrap();
+        let sheet = serve::stylesheet(&canonical.bytes, &canonical.address()).unwrap();
+        for shell in sheet.shells.iter().filter(|s| s.popup.is_none()) {
+            let Some(flow) = &shell.reflow else { continue };
+            let served: BTreeMap<&str, _> = flow.nodes.iter().map(|r| (r.id.as_str(), r)).collect();
+            let mut stack: Vec<(&ShellNode, Option<&ShellNode>)> =
+                shell.root.iter().map(|n| (n, None)).collect();
+            while let Some((n, parent)) = stack.pop() {
+                stack.extend(n.children.iter().map(|c| (c, Some(n))));
+                let opens = n
+                    .triggers
+                    .iter()
+                    .any(|t| t.on.pointer() && matches!(t.run, A::Menu(_)));
+                let r = served[n.id.as_str()];
+                if !opens || r.section == rekindle_types::dto::skin_reflow::ReflowSection::Frame {
+                    continue;
+                }
+                titles += 1;
+                let at = format!("{} {:?} {}", pack.id, shell.window, n.id);
+                match r.show {
+                    ReflowShow::Text | ReflowShow::Icon => {}
+                    ReflowShow::Cover => {
+                        let p = parent.map(|p| served[p.id.as_str()].show);
+                        assert!(
+                            matches!(
+                                p,
+                                Some(ReflowShow::Text | ReflowShow::Icon | ReflowShow::Group)
+                            ),
+                            "{at}: a cover over a node drawn {p:?}"
+                        );
+                    }
+                    other => panic!("{at}: a menu title served {other:?}"),
+                }
+                assert!(r.label.is_some(), "{at}: a menu title without words");
+            }
+        }
+    }
+    assert!(titles > 30, "only {titles} menu titles checked");
 }

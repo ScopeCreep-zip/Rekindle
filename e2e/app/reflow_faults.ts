@@ -39,24 +39,40 @@ export function compactFaults(): string[] {
     if (r.width < 23.5 || r.height < 23.5)
       result.push(`Small target ${id(el)} ${Math.round(r.width)}x${Math.round(r.height)}`);
   }
-  for (const el of Array.from(root.querySelectorAll("[data-reflow-show=text]"))) {
-    if (!seen(el)) continue;
-    // A Text control shows its words, on one line: items wrap, words don't.
+  // A Text control shows its words, on one line: items wrap, words don't.
+  const textFault = (el: Element): string | undefined => {
     const words = el.querySelector(".skin-reflow-label, .skin-node-label-text");
-    if (!words || !(words.textContent ?? "").trim()) {
-      result.push(`Empty text control ${id(el)}`);
-      continue;
-    }
+    if (!words || !(words.textContent ?? "").trim()) return `Empty text control ${id(el)}`;
     const range = document.createRange();
     range.selectNodeContents(words);
     const lines = new Set(Array.from(range.getClientRects()).map((r) => Math.round(r.top)));
-    if (lines.size > 1) result.push(`Wrapped words in ${id(el)}`);
+    return lines.size > 1 ? `Wrapped words in ${id(el)}` : undefined;
+  };
+  for (const el of Array.from(root.querySelectorAll("[data-reflow-show=text]"))) {
+    const fault = seen(el) ? textFault(el) : undefined;
+    if (fault) result.push(fault);
   }
   for (const el of Array.from(root.querySelectorAll("[data-reflow-show=icon]"))) {
     if (!seen(el)) continue;
     // An Icon draws its art or the Host's glyph: never an empty box.
     const art = getComputedStyle(el).backgroundImage;
     if ((!art || art === "none") && !el.querySelector("svg")) result.push(`Empty icon ${id(el)}`);
+  }
+
+  // A cover presses over the drawn node it lies in (the Rekindle mark, a
+  // menu title), filling it exactly.
+  const fillsNode = (el: Element): boolean => {
+    const mark = el.parentElement?.closest("[data-reflow-show=icon], [data-reflow-show=text]");
+    if (!mark) return false;
+    const c = el.getBoundingClientRect();
+    const m = mark.getBoundingClientRect();
+    return [c.left - m.left, c.top - m.top, c.right - m.right, c.bottom - m.bottom].every(
+      (d) => Math.abs(d) <= 1
+    );
+  };
+  for (const el of Array.from(root.querySelectorAll("[data-reflow-show=cover]"))) {
+    if (seen(el) && !fillsNode(el))
+      result.push(`Cover ${id(el)} does not fill the node it presses`);
   }
 
   const send = root.querySelector(".message-input-send-label");

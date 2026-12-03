@@ -9,7 +9,8 @@ use rekindle_types::dto::skin_reflow::{
     ReflowArt, ReflowNode, ReflowSection, ReflowShow, SkinReflow,
 };
 use rekindle_types::dto::skin_tree::{
-    NodeArt, NodePiece, NodePieces, NodeRole, SkinNode, SkinTree, SlotKey, WindowButtonKind,
+    NodeArt, NodeGlyph, NodePiece, NodePieces, NodeRole, SkinNode, SkinTree, SlotKey,
+    WindowButtonKind,
 };
 
 use self::words::action_label;
@@ -153,11 +154,33 @@ fn window_control(node: &SkinNode) -> bool {
             }))
 }
 
+/// A window control's Host sign, by what its first press does (else its
+/// caption role): drawn where the pack's art is no complete compact icon.
+fn window_glyph(node: &SkinNode) -> Option<NodeGlyph> {
+    use WindowButtonKind as K;
+    if !window_control(node) {
+        return None;
+    }
+    let pressed = node.presses().find_map(|t| match t.run {
+        SkinAction::Close => Some(NodeGlyph::WindowClose),
+        SkinAction::Minimize => Some(NodeGlyph::WindowMinimize),
+        SkinAction::Maximize => Some(NodeGlyph::WindowMaximize),
+        _ => None,
+    });
+    pressed.or(match node.role {
+        NodeRole::WindowButton(K::Close) => Some(NodeGlyph::WindowClose),
+        NodeRole::WindowButton(K::Minimize) => Some(NodeGlyph::WindowMinimize),
+        NodeRole::WindowButton(K::Maximize) => Some(NodeGlyph::WindowMaximize),
+        _ => None,
+    })
+}
+
 fn show(
     node: &SkinNode,
     resources: &Resources<'_>,
     parent: Option<NodeRole>,
     parent_show: Option<ReflowShow>,
+    under_mark: bool,
 ) -> (ReflowShow, Option<String>, Option<ReflowArt>) {
     use NodeRole as R;
     use ReflowShow as S;
@@ -177,13 +200,21 @@ fn show(
     }
     // A part's presses are its parent's (`SkinNode::presses`): Classic's
     // `FileMenu` is the press region of the `XfireMenuText` title that
-    // opens the menu. Where the parent is drawn as the control, it is the
-    // control in flow, drawn once; otherwise the part is drawn itself.
+    // opens the menu. Where the parent is drawn, the part covers it: the
+    // title's words drawn once, pressed through the part (which holds the
+    // press, `menu:file`); otherwise the part is drawn itself.
     if node.role == R::Part
         && matches!(parent_show, Some(S::Text | S::Icon))
         && node.triggers.iter().any(NodeTrigger::presses)
     {
-        return (S::None, None, None);
+        return (S::Cover, label(node), None);
+    }
+    // A press region inside a node drawn as the Rekindle mark (Classic's
+    // `TheXCover`, the System menu over its logo): the mark is the control,
+    // drawn once, and the region presses over it with the Host's words.
+    let glyph = node.label.as_ref().is_some_and(|l| l.glyph.is_some());
+    if under_mark && !glyph && node.triggers.iter().any(NodeTrigger::presses) {
+        return (S::Cover, label(node), None);
     }
     // A branded glyph is already supplied by the node's validated label.
     if node
@@ -200,8 +231,26 @@ fn show(
     if (indicator || window_control(node) || matches!(node.role, R::StatusList))
         && node.label.is_none()
     {
-        if let Some(icon) = node.paint_art().and_then(|art| resources.icon(art)) {
+        // A window control's art carries its sign only at 8 px a side or
+        // more: xSLIMFIRE's 9 x 5 close and minimize are one bar each,
+        // telling the two apart by nothing.
+        let legible = !window_control(node)
+            || node
+                .paint_art()
+                .and_then(|art| icon_piece(&art.normal))
+                .is_some_and(|p| p.width >= 8 && p.height >= 8);
+        if let Some(icon) = node
+            .paint_art()
+            .filter(|_| legible)
+            .and_then(|art| resources.icon(art))
+        {
             return (S::Icon, label(node), Some(icon));
+        }
+        // No complete, legible compact icon (XGlow's chat close, a 93 x 17
+        // banner; xSLIMFIRE's 9 x 5 bars): the Host's sign for the control,
+        // never its words.
+        if window_glyph(node).is_some() {
+            return (S::Icon, label(node), None);
         }
     }
     let control = node.interactive() || node.triggers.iter().any(NodeTrigger::presses);
@@ -214,11 +263,19 @@ fn show(
     (S::None, None, None)
 }
 
+/// Where `walk` stands: the parent's role and presentation, and whether an
+/// ancestor is drawn as the Rekindle mark (an Icon from a branded glyph).
+#[derive(Clone, Copy)]
+struct Within {
+    parent: Option<(NodeRole, ReflowShow)>,
+    under_mark: bool,
+}
+
 fn walk(
     nodes: &[SkinNode],
     resources: &Resources<'_>,
     inherited: ReflowSection,
-    parent: Option<(NodeRole, ReflowShow)>,
+    within: Within,
     out: &mut Vec<ReflowNode>,
 ) {
     for node in nodes {
@@ -226,21 +283,31 @@ fn walk(
         let (show, label, art) = show(
             node,
             resources,
-            parent.map(|(role, _)| role),
-            parent.map(|(_, show)| show),
+            within.parent.map(|(role, _)| role),
+            within.parent.map(|(_, show)| show),
+            within.under_mark,
         );
+        let mark =
+            show == ReflowShow::Icon && node.label.as_ref().is_some_and(|l| l.glyph.is_some());
+        let glyph = (show == ReflowShow::Icon && art.is_none() && !mark)
+            .then(|| window_glyph(node))
+            .flatten();
         out.push(ReflowNode {
             id: node.id.clone(),
             section,
             show,
             label,
             art,
+            glyph,
         });
         walk(
             &node.children,
             resources,
             section,
-            Some((node.role, show)),
+            Within {
+                parent: Some((node.role, show)),
+                under_mark: within.under_mark || mark,
+            },
             out,
         );
     }
@@ -258,7 +325,10 @@ pub(crate) fn serve(
         &tree.root,
         &resources,
         ReflowSection::Frame,
-        None,
+        Within {
+            parent: None,
+            under_mark: false,
+        },
         &mut nodes,
     );
     text_layers(tree, &mut nodes);
@@ -369,7 +439,8 @@ fn text_layers(tree: &SkinTree, nodes: &mut [ReflowNode]) {
         .iter()
         .filter_map(|r| {
             let (b, n) = boxes.get(r.id.as_str())?;
-            (presses(n) && r.show != ReflowShow::Mount)
+            // A cover draws no words: the title it presses through stays.
+            (presses(n) && !matches!(r.show, ReflowShow::Mount | ReflowShow::Cover))
                 .then(|| Some((*b, r.label.clone()?)))
                 .flatten()
         })

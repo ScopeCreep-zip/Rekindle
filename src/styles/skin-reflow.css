@@ -93,6 +93,21 @@
     }
   }
 
+  /* A press region over the drawn node it lies inside (ReflowShow Cover:
+   * Classic's System menu over its logo, its FileMenu over the "Rekindle"
+   * title): that node's whole area, no box, art or words of its own; a
+   * group between them (Classic's TheX) places nothing, so the cover fills
+   * the node. */
+  .skin-reflow [data-reflow-show="cover"] {
+    position: absolute;
+    inset: 0;
+    background: none;
+  }
+
+  .skin-reflow [data-reflow-show="group"]:has(> [data-reflow-show="cover"]) {
+    position: static;
+  }
+
   .skin-reflow .community-main {
     min-block-size: 12rem;
   }

@@ -58,22 +58,23 @@ fn assert_flow_presentation(
     let id = &authored.id;
     let worded = |label: &Option<String>| label.as_ref().is_some_and(|l| !l.trim().is_empty());
     // A part's presses are its parent's (`SkinNode::presses`): Classic's
-    // `FileMenu` is the press region of its `XfireMenuText` title. Omitted
-    // from flow only where that parent is drawn as the control.
+    // `FileMenu` is the press region of its `XfireMenuText` title. Where that
+    // parent is drawn, the part covers it, holding the press.
     let region = authored.role == NodeRole::Part
         && authored.triggers.iter().any(NodeTrigger::presses)
         && parent.is_some_and(|p| matches!(p.show, ReflowShow::Text | ReflowShow::Icon));
     if region {
         assert_eq!(
             reflow.show,
-            ReflowShow::None,
-            "{pack} {id}: drawn beside its parent"
+            ReflowShow::Cover,
+            "{pack} {id}: not pressed through its parent"
         );
     } else if authored.interactive() || authored.triggers.iter().any(NodeTrigger::presses) {
         assert!(
+            // A cover presses over the Rekindle mark it lies in.
             matches!(
                 reflow.show,
-                ReflowShow::Text | ReflowShow::Icon | ReflowShow::Mount
+                ReflowShow::Text | ReflowShow::Icon | ReflowShow::Mount | ReflowShow::Cover
             ),
             "{pack} {id}"
         );
@@ -85,7 +86,9 @@ fn assert_flow_presentation(
         assert!(worded(&reflow.label), "{pack} {id}: no Host label");
     }
     match reflow.show {
-        ReflowShow::Text => assert!(worded(&reflow.label), "{pack} {id}"),
+        // A Text control shows its words; a cover draws nothing, and its
+        // words name its press.
+        ReflowShow::Text | ReflowShow::Cover => assert!(worded(&reflow.label), "{pack} {id}"),
         ReflowShow::Icon => {
             if let Some(art) = &reflow.art {
                 // The art fits: each drawn piece is the authored node's own
@@ -126,10 +129,16 @@ fn assert_flow_presentation(
                     assert!((1..=48).contains(&piece.width) && (1..=48).contains(&piece.height));
                 }
             } else {
-                assert!(authored
-                    .label
-                    .as_ref()
-                    .is_some_and(|label| label.glyph.is_some()));
+                // The mark from its validated label, or the Host's sign for
+                // a window control (XGlow's chat close).
+                assert!(
+                    reflow.glyph.is_some()
+                        || authored
+                            .label
+                            .as_ref()
+                            .is_some_and(|label| label.glyph.is_some()),
+                    "{pack} {id}: an icon with nothing to draw"
+                );
             }
         }
         _ => assert!(reflow.label.is_none(), "{pack} {id}"),

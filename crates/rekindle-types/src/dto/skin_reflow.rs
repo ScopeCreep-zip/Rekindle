@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 use super::skin::RegionState;
-use super::skin_tree::NodePiece;
+use super::skin_tree::{NodeGlyph, NodePiece};
 
 /// The visual and keyboard order of the window's flow sections.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -36,6 +36,12 @@ pub enum ReflowShow {
     Icon,
     Mount,
     Group,
+    /// A press region over the drawn node it lies inside: the Rekindle mark
+    /// (Classic's `TheXCover` over its `XfireLogo`) or a title whose part
+    /// holds the press (Classic's `FileMenu` over `XfireMenuText`). No box,
+    /// art or words of its own, that node's whole area, named by the Host's
+    /// words.
+    Cover,
     None,
 }
 
@@ -51,6 +57,10 @@ pub struct ReflowNode {
     pub label: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub art: Option<ReflowArt>,
+    /// A Host glyph drawn as an Icon's sign where the pack's art is no
+    /// complete compact icon (a window control's close cross).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub glyph: Option<NodeGlyph>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

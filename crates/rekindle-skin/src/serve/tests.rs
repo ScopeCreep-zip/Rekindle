@@ -451,9 +451,9 @@ fn combat_state_pages_keep_their_authored_art_and_compact_presentation() {
                 // The info switches' pages carry the presses of their
                 // owner (a part's presses are its parent's). Where the owner
                 // is drawn as the control (the buddy list's
-                // `InfoViewSwitch`), it is the one control in flow, with the
-                // Host's words for opening the info panel, and its pages are
-                // not drawn again; where the owner is the shell's own slot
+                // `InfoViewSwitch`), its words are drawn once and its pages
+                // cover it, each holding its press with the Host's words for
+                // opening the info panel; where the owner is the shell's own slot
                 // (the chat's `ExpandButton`, a Mount), each page is the
                 // control, with those words. Never art: the art is a baked
                 // word.
@@ -461,7 +461,8 @@ fn combat_state_pages_keep_their_authored_art_and_compact_presentation() {
                     assert_eq!(node.show, ReflowShow::Text, "{}", child.id);
                     assert_eq!(node.label.as_deref(), Some("Info view"), "{}", child.id);
                 } else {
-                    assert_eq!(node.show, ReflowShow::None, "{}", child.id);
+                    assert_eq!(node.show, ReflowShow::Cover, "{}", child.id);
+                    assert_eq!(node.label.as_deref(), Some("Info view"), "{}", child.id);
                     assert_eq!(flow_owner.show, ReflowShow::Text, "{owner}");
                     assert_eq!(flow_owner.label.as_deref(), Some("Info view"), "{owner}");
                 }
