@@ -263,12 +263,10 @@ pub(crate) fn serve(
     );
     text_layers(tree, &mut nodes);
     popup_words(tree, popups, &mut nodes);
-    let roles = roles(&tree.root);
+    let by_id = by_id(&tree.root);
     nodes.sort_by_key(|node| {
-        (
-            node.section,
-            composer_rank(roles.get(node.id.as_str()).copied()),
-        )
+        let n = by_id.get(node.id.as_str()).copied();
+        (node.section, rank(node.section, n))
     });
     SkinReflow { nodes }
 }
@@ -280,12 +278,7 @@ pub(crate) fn serve(
 /// "Menu" for a rail of the pack's controls (StealthX's `MainMenuPopup`
 /// and `ChatMenuPopup`), never the action's generic words.
 fn popup_words(tree: &SkinTree, popups: &BTreeMap<String, PopupLayout>, nodes: &mut [ReflowNode]) {
-    let mut by_id = BTreeMap::new();
-    let mut stack: Vec<&SkinNode> = tree.root.iter().collect();
-    while let Some(n) = stack.pop() {
-        by_id.insert(n.id.as_str(), n);
-        stack.extend(n.children.iter());
-    }
+    let by_id = by_id(&tree.root);
     for r in nodes.iter_mut() {
         let Some(n) = by_id.get(r.id.as_str()) else {
             continue;
@@ -309,28 +302,42 @@ fn popup_words(tree: &SkinTree, popups: &BTreeMap<String, PopupLayout>, nodes: &
     }
 }
 
-/// Every node's role, by id.
-fn roles(nodes: &[SkinNode]) -> BTreeMap<&str, NodeRole> {
+/// Every node, by id.
+fn by_id(nodes: &[SkinNode]) -> BTreeMap<&str, &SkinNode> {
     let mut out = BTreeMap::new();
     let mut stack: Vec<&SkinNode> = nodes.iter().collect();
     while let Some(n) = stack.pop() {
-        out.insert(n.id.as_str(), n.role);
+        out.insert(n.id.as_str(), n);
         stack.extend(n.children.iter());
     }
     out
 }
 
-/// The composer's order, whatever the pack's tree order: the typing notice,
-/// the message field, the composer's other controls, then Send, so Send
-/// stands beside or after the field, never on a row above it (Classic and
-/// xSLIMFIRE lay `ChatSend` before `ChatEdit`). Other sections keep the
-/// served order (every node ranks the same there).
-fn composer_rank(role: Option<NodeRole>) -> u8 {
-    match role {
-        Some(NodeRole::Slot(SlotKey::TypingNotice)) => 0,
-        Some(NodeRole::Slot(SlotKey::ChatEdit)) => 1,
-        Some(NodeRole::Slot(SlotKey::ChatSend)) => 3,
-        _ => 2,
+/// A node's place in its section, whatever the pack's tree order; nodes of
+/// one rank keep the served order.
+///
+/// - The composer: the typing notice, the message field, its other
+///   controls, then Send, so Send stands beside or after the field, never
+///   on a row above it (Classic and xSLIMFIRE lay `ChatSend` before
+///   `ChatEdit`).
+/// - The actions: the pack's own site link (`LaunchUrl`, Total Chaos's
+///   `TCLink`) last, after the footer's button bar, so it stands with the
+///   footer controls and never on a row of its own above them.
+fn rank(section: ReflowSection, node: Option<&SkinNode>) -> u8 {
+    let Some(node) = node else { return 1 };
+    match (section, node.role) {
+        (ReflowSection::Composer, NodeRole::Slot(SlotKey::TypingNotice)) => 0,
+        (ReflowSection::Composer, NodeRole::Slot(SlotKey::ChatEdit)) => 1,
+        (ReflowSection::Composer, NodeRole::Slot(SlotKey::ChatSend)) => 3,
+        (ReflowSection::Composer, _) => 2,
+        (ReflowSection::Actions, _)
+            if node
+                .presses()
+                .any(|t| matches!(t.run, SkinAction::LaunchUrl(_))) =>
+        {
+            3
+        }
+        _ => 1,
     }
 }
 

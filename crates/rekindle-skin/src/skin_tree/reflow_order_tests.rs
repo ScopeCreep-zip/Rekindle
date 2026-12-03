@@ -166,3 +166,45 @@ fn every_popup_launcher_is_named_for_what_it_opens() {
     assert!(launchers > 15, "only {launchers} popup launchers checked");
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
+
+/// Linux skc37: Total Chaos's "Open skin website" (`TCLink`) stood on a row
+/// of its own above the buddy list's footer buttons. In every served flow a
+/// pack's site link comes after every other action, its button bar included.
+#[test]
+fn every_site_link_follows_the_footer_controls() {
+    use rekindle_types::dto::skin_action::SkinAction;
+    use rekindle_types::dto::skin_reflow::ReflowSection;
+    let mut links = 0;
+    for pack in builtin::PACKS {
+        let canonical = validate::run(pack.bytes).unwrap();
+        let sheet = serve::stylesheet(&canonical.bytes, &canonical.address()).unwrap();
+        for shell in sheet.shells.iter().filter(|s| s.popup.is_none()) {
+            let Some(flow) = &shell.reflow else { continue };
+            let mut by_id = BTreeMap::new();
+            index(&shell.root, &mut by_id);
+            let link = |id: &str| {
+                by_id[id]
+                    .triggers
+                    .iter()
+                    .any(|t| matches!(t.run, SkinAction::LaunchUrl(_)))
+            };
+            let actions: Vec<_> = flow
+                .nodes
+                .iter()
+                .filter(|r| r.section == ReflowSection::Actions && r.show != ReflowShow::None)
+                .collect();
+            let Some(first) = actions.iter().position(|r| link(&r.id)) else {
+                continue;
+            };
+            links += 1;
+            assert!(
+                actions[first..].iter().all(|r| link(&r.id)),
+                "{} {:?}: an action after the site link {}",
+                pack.id,
+                shell.window,
+                actions[first].id
+            );
+        }
+    }
+    assert!(links >= 3, "only {links} site links checked");
+}
