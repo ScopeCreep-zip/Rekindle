@@ -68,7 +68,7 @@ ensure_ifb() {
     modprobe ifb numifbs=0 2>/dev/null || true
     ip link show "$IFB" >/dev/null 2>&1 || ip link add "$IFB" type ifb
     ip link set "$IFB" up
-    if ! tc qdisc show dev "$IFACE" ingress | grep -q ingress; then
+    if ! grep -q ingress < <(tc qdisc show dev "$IFACE" ingress); then
         tc qdisc add dev "$IFACE" handle ffff: ingress
         tc filter add dev "$IFACE" parent ffff: matchall action mirred egress redirect dev "$IFB"
     fi
