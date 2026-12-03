@@ -27,7 +27,8 @@
 //!   else its text. `link`: its accent text.
 //! * `text.dim` (the muted text Host status notices take): its accent text
 //!   halfway to its text (Symbiosis's own dim blue between its blue and its
-//!   white), unless that reads as danger ([`distinct_from_danger`]) or is
+//!   white), unless that reads as danger at any lightness the walks can
+//!   take it to ([`distinct_from_danger`], Combat's dark green) or is
 //!   its text (no accent apart from it), then its text toward its ground.
 //! * `danger.fill`: the first of its colours that is red (D1) and stays
 //!   apart from its accent fill (D2, D3), else a red (D1's middle hue) at
@@ -230,6 +231,17 @@ pub fn hue_reads_as_danger(c: [u8; 3]) -> bool {
 #[must_use]
 pub fn distinct_from_danger(c: [u8; 3]) -> bool {
     !chromatic(c) || !hue_reads_as_danger(c)
+}
+
+/// [`distinct_from_danger`] at every lightness a walk can take `c` to
+/// (its hue and chroma kept): muted text the walks settle stays apart.
+fn apart_at_every_lightness(c: [u8; 3]) -> bool {
+    let [_, a, b] = lightness::oklab(c);
+    (5..=19u8).all(|i| {
+        let l = f64::from(i) * 0.05;
+        let lit = [l, a, b];
+        !lightness::in_gamut(lit) || distinct_from_danger(lightness::from_oklab(lit))
+    })
 }
 
 fn mix(a: [u8; 3], b: [u8; 3], a_weight: u16) -> [u8; 3] {
@@ -533,7 +545,7 @@ pub fn derive(tokens: &mut BTreeMap<String, TokenValue>, base: Base) -> Vec<&'st
     put(
         tokens,
         "text.dim",
-        if dim != text && distinct_from_danger(dim) {
+        if dim != text && apart_at_every_lightness(dim) {
             dim
         } else {
             mix(text, ground, 700)
