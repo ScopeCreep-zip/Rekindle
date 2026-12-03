@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 
+use rekindle_types::dto::skin::PopupLayout;
 use rekindle_types::dto::skin_action::{NodeTrigger, SkinAction};
 use rekindle_types::dto::skin_reflow::{
     ReflowArt, ReflowNode, ReflowSection, ReflowShow, SkinReflow,
@@ -245,7 +246,12 @@ fn walk(
     }
 }
 
-pub(crate) fn serve(tree: &SkinTree, base: &str, images: &BTreeMap<String, Vec<u8>>) -> SkinReflow {
+pub(crate) fn serve(
+    tree: &SkinTree,
+    popups: &BTreeMap<String, PopupLayout>,
+    base: &str,
+    images: &BTreeMap<String, Vec<u8>>,
+) -> SkinReflow {
     let resources = Resources { base, images };
     let mut nodes = Vec::new();
     walk(
@@ -256,6 +262,7 @@ pub(crate) fn serve(tree: &SkinTree, base: &str, images: &BTreeMap<String, Vec<u
         &mut nodes,
     );
     text_layers(tree, &mut nodes);
+    popup_words(tree, popups, &mut nodes);
     let roles = roles(&tree.root);
     nodes.sort_by_key(|node| {
         (
@@ -264,6 +271,42 @@ pub(crate) fn serve(tree: &SkinTree, base: &str, images: &BTreeMap<String, Vec<u
         )
     });
     SkinReflow { nodes }
+}
+
+/// A control that opens one of the window's popups, with no words of its
+/// own, is named for what the popup is: "Info view" for one holding the
+/// Infoview (every pack's info panel: Symbiosis's `MainInfoViewPopup`,
+/// Onyx's `InfoPopup`, Alloy's `Infoskin`, Combat's `CombatInfoSkin`),
+/// "Menu" for a rail of the pack's controls (StealthX's `MainMenuPopup`
+/// and `ChatMenuPopup`), never the action's generic words.
+fn popup_words(tree: &SkinTree, popups: &BTreeMap<String, PopupLayout>, nodes: &mut [ReflowNode]) {
+    let mut by_id = BTreeMap::new();
+    let mut stack: Vec<&SkinNode> = tree.root.iter().collect();
+    while let Some(n) = stack.pop() {
+        by_id.insert(n.id.as_str(), n);
+        stack.extend(n.children.iter());
+    }
+    for r in nodes.iter_mut() {
+        let Some(n) = by_id.get(r.id.as_str()) else {
+            continue;
+        };
+        if n.label.is_some() || r.label.is_none() {
+            continue;
+        }
+        let Some(popup) = n.presses().find_map(|t| match &t.run {
+            SkinAction::LaunchPopup(p) => popups.get(&p.popup),
+            _ => None,
+        }) else {
+            continue;
+        };
+        let info = popup
+            .tree
+            .root
+            .iter()
+            .flat_map(super::text_top::subtree)
+            .any(|x| x.role == NodeRole::InfoView);
+        r.label = Some(if info { "Info view" } else { "Menu" }.to_owned());
+    }
 }
 
 /// Every node's role, by id.

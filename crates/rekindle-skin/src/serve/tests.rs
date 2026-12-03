@@ -459,11 +459,11 @@ fn combat_state_pages_keep_their_authored_art_and_compact_presentation() {
                 // word.
                 if flow_owner.show == ReflowShow::Mount {
                     assert_eq!(node.show, ReflowShow::Text, "{}", child.id);
-                    assert_eq!(node.label.as_deref(), Some("Open panel"), "{}", child.id);
+                    assert_eq!(node.label.as_deref(), Some("Info view"), "{}", child.id);
                 } else {
                     assert_eq!(node.show, ReflowShow::None, "{}", child.id);
                     assert_eq!(flow_owner.show, ReflowShow::Text, "{owner}");
-                    assert_eq!(flow_owner.label.as_deref(), Some("Open panel"), "{owner}");
+                    assert_eq!(flow_owner.label.as_deref(), Some("Info view"), "{owner}");
                 }
                 assert!(node.art.is_none(), "{}", child.id);
             }

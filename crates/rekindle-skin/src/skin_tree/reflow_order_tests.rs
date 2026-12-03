@@ -122,3 +122,47 @@ fn every_composer_serves_send_after_the_message_field() {
     }
     assert!(checked > 5, "only {checked} composers checked");
 }
+
+/// Linux skc37: the compact layout drew "Open panel" on every control that
+/// opens a popup, a generic phrase that says nothing of what it opens. Each
+/// is named for its popup: "Info view" for one holding the Infoview, "Menu"
+/// for a rail of the pack's controls; no served control says "Open panel".
+#[test]
+fn every_popup_launcher_is_named_for_what_it_opens() {
+    use rekindle_types::dto::skin_action::SkinAction;
+    let mut wrong = Vec::new();
+    let mut launchers = 0;
+    for pack in builtin::PACKS {
+        let canonical = validate::run(pack.bytes).unwrap();
+        let sheet = serve::stylesheet(&canonical.bytes, &canonical.address()).unwrap();
+        for shell in sheet.shells.iter().filter(|s| s.popup.is_none()) {
+            let Some(flow) = &shell.reflow else { continue };
+            let mut by_id = BTreeMap::new();
+            index(&shell.root, &mut by_id);
+            for r in flow.nodes.iter().filter(|r| r.show != ReflowShow::None) {
+                let n = by_id[r.id.as_str()];
+                let launches = n
+                    .triggers
+                    .iter()
+                    .any(|t| matches!(t.run, SkinAction::LaunchPopup(_)));
+                let label = r.label.as_deref();
+                if launches && n.label.is_none() {
+                    launchers += 1;
+                    if !matches!(label, Some("Info view" | "Menu")) {
+                        wrong.push(format!(
+                            "{} {:?} {}: {label:?}",
+                            pack.id, shell.window, r.id
+                        ));
+                    }
+                } else if label == Some("Open panel") {
+                    wrong.push(format!(
+                        "{} {:?} {}: \"Open panel\"",
+                        pack.id, shell.window, r.id
+                    ));
+                }
+            }
+        }
+    }
+    assert!(launchers > 15, "only {launchers} popup launchers checked");
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
