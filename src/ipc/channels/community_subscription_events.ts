@@ -28,7 +28,15 @@ type MembershipEvent =
    * retried exchange and the Host forgot the community (plan E3.1/JN1).
    * `reasonText` is the Host's words for the user; render it as given.
    */
-  | { joinWithdrawn: { community: string; reason: JoinRefusal; reasonText: string } }
+  | {
+      joinWithdrawn: {
+        community: string;
+        reason: JoinRefusal;
+        reasonText: string;
+        op: string;
+        postingDisabledReason: string;
+      };
+    }
   | {
       joinRequested: {
         community: string;
@@ -68,6 +76,7 @@ type MembershipEvent =
         removedByName: string | null;
         /** The removal op's reason; null from gossip or when none was given. */
         reason: string | null;
+        postingDisabledReason: string | null;
       };
     }
   | {
@@ -78,6 +87,7 @@ type MembershipEvent =
         removedByName: string | null;
         /** The removal op's reason; null from gossip or when none was given. */
         reason: string | null;
+        postingDisabledReason: string | null;
       };
     }
   | { unbanned: { community: string; targetPseudonym: string } }

@@ -267,6 +267,7 @@ type PendingGovKind =
  *  (`rekindle_types::dto::community::KeyStatus`; `CommunityView::key_status`,
  *  `GovernanceEvent::KeyStatus`): `pending` while it is missing or behind. */
 export interface KeyStatus {
+  postingDisabledReason: string | null;
   state: "current" | "pending";
   have: number | null;
   need: number | null;
@@ -275,6 +276,7 @@ export interface KeyStatus {
 
 /** The Host's re-enrol button. A non-null reason disables it. */
 export interface DeviceReEnrolControl {
+  postingDisabledReason: string | null;
   label: string;
   statusText: string;
   disabledReason: string | null;

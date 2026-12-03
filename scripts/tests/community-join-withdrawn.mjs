@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
-import { test } from "node:test";
+import { after, before, test } from "node:test";
+import { renderToString } from "solid-js/web";
+import { createServer } from "vite";
+import solid from "vite-plugin-solid";
 
 const members = new URL("../../src/handlers/community/dispatcher_members.ts", import.meta.url);
 const governance = new URL("./dispatcher_governance.ts", members);
@@ -17,10 +20,14 @@ const stubs = {
     export function handleLoadExpressions() {}
     export function handleResolveCommunityImageDataUrls() {}
   `,
-  "../../ipc/commands": "export const commands = {};",
+  "../../ipc/commands": `
+    let details;
+    export const commands = { getCommunityDetails: async () => details };
+    export function setDetails(value) { details = value; }
+  `,
   "../../stores/toast.store": "export function addToast() {}",
   "../../utils/transformers": `
-    export function transformChannel() {}
+    export function transformChannel(channel) { return { ...channel, type: channel.channelType }; }
     export function transformMember() {}
   `,
   "./community_reread": "export function withCommunity(_id, apply) { apply(); }",
@@ -53,8 +60,59 @@ const resolver = registerHooks({
 });
 
 const { reduceSubscriptionMembership } = await import(members.href);
+const { setDetails } = await import(
+  `data:text/javascript,${encodeURIComponent(stubs["../../ipc/commands"])}`
+);
 const { communityState, setCommunityState } = await import(communityStore.href);
 resolver.deregister();
+const { postingDisabledReason } = await import(
+  "../../src/windows/community_window/postingDisabledReason.ts"
+);
+let vite;
+let MessageInput;
+let GovernancePublicationStatus;
+let viewStore;
+
+before(async () => {
+  vite = await createServer({
+    configFile: false,
+    plugins: [solid({ ssr: true })],
+    optimizeDeps: { noDiscovery: true, include: [] },
+    server: { middlewareMode: true, watch: null, ws: false },
+  });
+  ({ default: MessageInput } = await vite.ssrLoadModule("/src/components/chat/MessageInput.tsx"));
+  ({ default: GovernancePublicationStatus } = await vite.ssrLoadModule(
+    "/src/components/community/GovernancePublicationStatus.tsx"
+  ));
+  viewStore = await vite.ssrLoadModule("/src/stores/community.store.ts");
+});
+
+after(async () => {
+  await vite?.close();
+});
+
+function assertComposerBlocked(community, channel, reason) {
+  const disabledMessage = postingDisabledReason(community, channel);
+  assert.equal(disabledMessage, reason);
+  const html = renderToString(() =>
+    MessageInput({
+      label: "Message #general",
+      peerId: "general",
+      sendButton: true,
+      disabled: disabledMessage !== undefined,
+      disabledMessage,
+      onSend() {},
+    })
+  );
+  const composer = html.match(/<textarea\b[^>]*>/)?.[0];
+  const send = html.match(/<button\b[^>]*class="message-input-send-btn"[^>]*>/)?.[0];
+  for (const control of [composer, send]) {
+    assert.match(control, / disabled(?: |>)/);
+    assert.ok(control.includes('aria-disabled="true"'));
+    assert.ok(control.includes(`aria-description="${reason}"`));
+  }
+  assert.ok(composer.includes(`placeholder="${reason}"`));
+}
 
 test("the Host withdrawal ends the open window's key wait even if another key status arrives", () => {
   const community = "community-anchor";
@@ -67,12 +125,124 @@ test("the Host withdrawal ends the open window's key wait even if another key st
   reduceSubscriptionMembership(keyEvent);
   assert.deepEqual(communityState.communities[community].keyStatus, status);
 
+  const op = "11".repeat(32);
+  const refusal = "Posting is disabled because the join was refused.";
+  const verdict = {
+    governance: {
+      opPublication: {
+        community,
+        op,
+        state: { kind: "failed", reason: "the community's converged state refuses it" },
+      },
+    },
+  };
+  const unrelated = { kind: "failed", reason: "The topic change could not be published." };
+  reduceSubscriptionMembership(verdict);
+  setCommunityState("opPublications", community, "topic", unrelated);
   reduceSubscriptionMembership({
-    membership: { joinWithdrawn: { community, reason: "INVITE_USED_UP", reasonText } },
+    membership: {
+      joinWithdrawn: {
+        community,
+        reason: "INVITE_USED_UP",
+        reasonText,
+        op,
+        postingDisabledReason: refusal,
+      },
+    },
   });
-  assert.deepEqual(communityState.communities[community].withdrawn, { reasonText });
+  const row = communityState.communities[community];
+  assert.equal(row.withdrawn.reasonText, reasonText);
+  assertComposerBlocked(row, undefined, refusal);
+  viewStore.setCommunityState("communities", community, { withdrawn: { op } });
+  const publicationStatus = () =>
+    renderToString(() => GovernancePublicationStatus({ communityId: community }));
+  function assertOnlyUnrelatedFailure() {
+    viewStore.setCommunityState(
+      "opPublications",
+      community,
+      communityState.opPublications[community]
+    );
+    const notices = publicationStatus();
+    assert.doesNotMatch(notices, /converged state refuses it/);
+    assert.equal(notices.match(/Change not applied:/g)?.length, 1);
+    assert.match(notices, /The topic change could not be published/);
+  }
+  assertOnlyUnrelatedFailure();
+  reduceSubscriptionMembership(verdict);
+  assertOnlyUnrelatedFailure();
   assert.equal(communityState.communities[community].keyStatus, null);
 
   reduceSubscriptionMembership(keyEvent);
   assert.equal(communityState.communities[community].keyStatus, null);
+});
+
+test("the composer and Send share the Host's posting reason through device catch-up", () => {
+  const community = "reenrol";
+  const reason = "Re-enrol this device to post here.";
+  const enrolled = {
+    label: "Re-enrol this device",
+    statusText: "This device is enrolled.",
+    disabledReason: "This device is enrolled.",
+    postingDisabledReason: null,
+  };
+  const row = { id: community, deviceReEnrol: { ...enrolled } };
+  setCommunityState("communities", community, row);
+  const blocked = () => postingDisabledReason(communityState.communities[community]);
+  assert.equal(blocked(), undefined);
+  const catchUp = (deviceReEnrol) =>
+    reduceSubscriptionMembership({
+      governance: { catchUp: { community, catchingUp: true, pending: [], deviceReEnrol } },
+    });
+  catchUp({ ...enrolled, disabledReason: null, postingDisabledReason: reason });
+  assertComposerBlocked(communityState.communities[community], undefined, reason);
+  catchUp({ ...enrolled, disabledReason: "Re-enrolment is held.", postingDisabledReason: reason });
+  assertComposerBlocked(communityState.communities[community], undefined, reason);
+  catchUp(enrolled);
+  assert.equal(blocked(), undefined);
+});
+
+test("all other posting blocks use the supplied reason", () => {
+  for (const community of [
+    { removed: { postingDisabledReason: "removed", banned: false } },
+    { removed: { postingDisabledReason: "banned", banned: true } },
+    { keyStatus: { postingDisabledReason: "missing key", state: "pending" } },
+  ]) {
+    assertComposerBlocked(
+      community,
+      undefined,
+      (community.removed ?? community.keyStatus).postingDisabledReason
+    );
+  }
+  for (const reason of ["permission denied", "Send Messages is off", "read only"]) {
+    assertComposerBlocked({}, { denied: { sendMessages: reason } }, reason);
+  }
+});
+
+test("refreshing the channel table keeps the Host's posting refusal", async () => {
+  const community = "read-only-channel";
+  const reason = "Send Messages is turned off for you in this channel.";
+  const channel = {
+    id: "general",
+    name: "General",
+    denied: { sendMessages: reason },
+    unreadCount: 3,
+  };
+  setCommunityState("communities", community, { id: community, channels: [channel] });
+  setDetails([
+    {
+      id: community,
+      name: "Town Hall",
+      channels: [{ ...channel, name: "Lobby", channelType: "text" }],
+      denied: {},
+    },
+  ]);
+  const row = communityState.communities[community];
+  reduceSubscriptionMembership({
+    governance: { channelsChanged: { community, channels: [{ ...channel, name: "Lobby" }] } },
+  });
+  assertComposerBlocked(row, row.channels[0], reason);
+  await Promise.resolve();
+  assert.equal(row.channels[0].name, "Lobby");
+  assert.equal(row.channels[0].unreadCount, 3);
+  assertComposerBlocked(row, row.channels[0], reason);
 });

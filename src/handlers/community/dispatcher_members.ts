@@ -128,7 +128,13 @@ function applyMembershipRow(m: MembershipEvent, notices: boolean): void {
     if (c.myPseudonymKey === r.targetPseudonym) {
       // Our own removal, from the Host's merged governance (plan E3.2 S9):
       // the community stays as read-only history.
-      const removed = { banned, by: r.removedBy, byName: r.removedByName, reason: r.reason };
+      const removed = {
+        banned,
+        by: r.removedBy,
+        byName: r.removedByName,
+        reason: r.reason,
+        postingDisabledReason: r.postingDisabledReason,
+      };
       setCommunityState("communities", r.community, "removed", removed);
       if (notices) addToast(removalText(c.name, removed), "error");
       return;
@@ -221,7 +227,7 @@ function applyMembershipNotice(m: MembershipEvent, notices: boolean): void {
   // shows the withdrawal in place (its banner, a closed composer), so the
   // user sees why rather than a window going blank.
   if ("joinWithdrawn" in m) {
-    const { community, reasonText } = m.joinWithdrawn;
+    const { community, reasonText, op, postingDisabledReason } = m.joinWithdrawn;
     resetJoinProgress();
     if (notices) {
       dropCommunity(community);
@@ -229,7 +235,10 @@ function applyMembershipNotice(m: MembershipEvent, notices: boolean): void {
     } else if (communityState.communities[community]) {
       // The open window retains the row. Its key wait ends with the Host's
       // withdrawal event.
-      setCommunityState("communities", community, { withdrawn: { reasonText }, keyStatus: null });
+      setCommunityState("communities", community, {
+        withdrawn: { reasonText, op, postingDisabledReason },
+        keyStatus: null,
+      });
     }
     return;
   }

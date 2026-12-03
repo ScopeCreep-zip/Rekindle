@@ -11,9 +11,27 @@
 // Each state a shot.
 
 import { browser, expect } from "@wdio/globals";
-import { NET_WAIT_MS, waitUntil } from "../../../walk/helpers.ts";
-import { type Peer, peerCreateCommunity, peerInvite, peerJoinCommunity, peerMemberCount, startFleet, stopFleet } from "../../fleet.ts";
-import { communitiesTab, createIdentity, joinCommunity, logOut, newUser, openCommunity, unlock, type User } from "../../journeys.ts";
+import { byText, NET_WAIT_MS, waitUntil } from "../../../walk/helpers.ts";
+import {
+  type Peer,
+  peerCreateCommunity,
+  peerInvite,
+  peerJoinCommunity,
+  peerMemberCount,
+  startFleet,
+  stopFleet,
+} from "../../fleet.ts";
+import {
+  communitiesTab,
+  createIdentity,
+  joinCommunity,
+  logOut,
+  newUser,
+  openCommunity,
+  type User,
+  unlock,
+} from "../../journeys.ts";
+import { expectPostingDisabled } from "../../posting.ts";
 import { shot } from "../../shots.ts";
 
 const COMMUNITY = `Refusal Hall ${Date.now() % 100000}`;
@@ -25,13 +43,14 @@ const WITHDRAWAL = `The inviter refused this join. ${USED_UP}. Ask for a new inv
 async function recordToasts(): Promise<void> {
   await browser.execute(() => {
     const w = window as unknown as { __toasts?: string[] };
-    w.__toasts = [];
+    const toasts: string[] = [];
+    w.__toasts = toasts;
     const seen = new WeakSet<Element>();
     const note = (): void => {
       for (const t of Array.from(document.querySelectorAll(".toast-item"))) {
         if (seen.has(t)) continue;
         seen.add(t);
-        w.__toasts!.push((t.textContent ?? "").trim());
+        toasts.push((t.textContent ?? "").trim());
       }
     };
     note();
@@ -41,7 +60,9 @@ async function recordToasts(): Promise<void> {
 
 /** Every toast added since `recordToasts`, by text. */
 async function toasts(): Promise<string[]> {
-  return (await browser.execute(() => (window as unknown as { __toasts?: string[] }).__toasts ?? [])) as string[];
+  return (await browser.execute(
+    () => (window as unknown as { __toasts?: string[] }).__toasts ?? []
+  )) as string[];
 }
 
 describe("a join the inviter refuses after it returned is withdrawn, in the Host's words", function () {
@@ -73,7 +94,11 @@ describe("a join the inviter refuses after it returned is withdrawn, in the Host
     const [cara] = peers;
     await logOut(browser, me);
     await cara.resume();
-    await waitUntil(async () => (await peerMemberCount(cara, anchor)) >= 2, NET_WAIT_MS * 2, "Cara never admitted Bea");
+    await waitUntil(
+      async () => (await peerMemberCount(cara, anchor)) >= 2,
+      NET_WAIT_MS * 2,
+      "Cara never admitted Bea"
+    );
   });
 
   it("Ari unlocks: his retried join is refused, the community leaves his list and the Host's words show once", async () => {
@@ -87,46 +112,58 @@ describe("a join the inviter refuses after it returned is withdrawn, in the Host
     await openCommunity(browser, COMMUNITY);
     await waitUntil(
       async () =>
-        ((await browser.execute(() => document.querySelector(".removal-banner-text")?.textContent ?? "")) as string).includes(USED_UP),
+        (
+          (await browser.execute(
+            () => document.querySelector(".removal-banner-text")?.textContent ?? ""
+          )) as string
+        ).includes(USED_UP),
       NET_WAIT_MS * 2,
-      "the community window never showed the withdrawal in place",
+      "the community window never showed the withdrawal in place"
     );
+    const communityWindow = await browser.getWindowHandle();
+    await browser.switchToWindow(buddy);
+    // A toast dismisses after four seconds. Capture it before the retained-window checks.
+    await byText(browser, ".toast-message", WITHDRAWAL, 2_000);
+    await shot("withdrawn-notice");
+    await browser.switchToWindow(communityWindow);
     await shot("withdrawn-in-place");
     await browser.pause(5000);
     const kept = await browser.execute(
       (n: string, refusal: string) => {
-        const composer = document.querySelector<HTMLTextAreaElement>("textarea.message-input-field");
         // The composer exposes its disabled reason in attributes as well as visible text.
         const surface = [
           document.body.innerText,
           ...Array.from(
-            document.querySelectorAll("[placeholder], [title], [aria-description]"),
+            document.querySelectorAll("[placeholder], [title], [aria-description]")
           ).flatMap((element) =>
             ["placeholder", "title", "aria-description"].map(
-              (name) => element.getAttribute(name) ?? "",
-            ),
+              (name) => element.getAttribute(name) ?? ""
+            )
           ),
         ];
         return {
           banner: document.querySelector(".removal-banner-text")?.textContent ?? "",
           refusalCount: surface.reduce((count, text) => count + text.split(refusal).length - 1, 0),
           keyPending: document.querySelector(".key-pending-notice:not(.catch-up-notice)") !== null,
-          composerDisabled: composer?.disabled,
-          composerPlaceholder: composer?.placeholder,
+          redundantVerdict: Array.from(
+            document.querySelectorAll(".governance-publication-failed")
+          ).some((line) =>
+            line.textContent?.includes("the community's converged state refuses it")
+          ),
           held: Array.from(document.querySelectorAll(".community-sidebar .community-item")).some(
-            (row) => (row.textContent ?? "").includes(n),
+            (row) => (row.textContent ?? "").includes(n)
           ),
         };
       },
       COMMUNITY.slice(0, 24),
-      USED_UP,
+      USED_UP
     );
     await shot("withdrawn-in-place-later");
     expect(kept.banner).toBe(WITHDRAWAL);
     expect(kept.refusalCount).toBe(1);
     expect(kept.keyPending).toBe(false);
-    expect(kept.composerDisabled).toBe(true);
-    expect(kept.composerPlaceholder).toBe("Posting is disabled because the join was refused.");
+    expect(kept.redundantVerdict).toBe(false);
+    await expectPostingDisabled("Posting is disabled because the join was refused.");
     expect(kept.held).toBe(true);
     await browser.switchToWindow(buddy);
     await communitiesTab(browser);
@@ -137,7 +174,7 @@ describe("a join the inviter refuses after it returned is withdrawn, in the Host
         return seen.some((t) => t.includes(USED_UP));
       },
       NET_WAIT_MS * 2,
-      "",
+      ""
     ).catch(() => {
       throw new Error(`no withdrawal notice (toasts: ${JSON.stringify(seen)})`);
     });
@@ -145,13 +182,16 @@ describe("a join the inviter refuses after it returned is withdrawn, in the Host
     await waitUntil(
       async () =>
         !((await browser.execute(
-          (n: string) => Array.from(document.querySelectorAll(".community-item")).some((r) => (r.textContent ?? "").includes(n)),
-          COMMUNITY.slice(0, 24),
+          (n: string) =>
+            Array.from(document.querySelectorAll(".community-item")).some((r) =>
+              (r.textContent ?? "").includes(n)
+            ),
+          COMMUNITY.slice(0, 24)
         )) as boolean),
       NET_WAIT_MS,
-      `${COMMUNITY} stayed in Ari's list`,
+      `${COMMUNITY} stayed in Ari's list`
     );
-    await shot("withdrawn-notice");
+    await shot("withdrawn-list");
     // Never a second notice for the same withdrawal.
     await browser.pause(5000);
     expect((await toasts()).filter((t) => t.includes(USED_UP))).toHaveLength(1);
