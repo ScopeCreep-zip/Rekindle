@@ -10,7 +10,6 @@ use std::time::Duration;
 
 use rekindle_netsim::{Fault, Writes};
 use rekindle_transport::broadcast::deadline::app_call_deadline;
-use rekindle_types::config::{SafetyProfile, SequencingPreference, StabilityPreference};
 
 use crate::harness::{eventually, start};
 use crate::pair::{accept, is_accepted_friend, key, request, talk, LIMIT};

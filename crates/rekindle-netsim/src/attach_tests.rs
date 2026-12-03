@@ -308,8 +308,8 @@ async fn retired_route_answers_drain() {
             if let PortEvent::AppCall { call_id, .. } = recv(&mut callee[0]).await {
                 let routes = &callee[0].ports.routes;
                 routes.replace_own_class(RouteClass::General);
-                routes.available_own(RouteClass::General).await;
-                routes.release_retired_own(RouteClass::General);
+                let replacement = routes.available_own(RouteClass::General).await;
+                routes.release_retired_own(RouteClass::General, &replacement);
                 assert!(sim.net.inner.lock().routes.contains_key(target.as_str()));
                 callee[0]
                     .ports

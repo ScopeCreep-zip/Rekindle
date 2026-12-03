@@ -120,7 +120,6 @@ async fn a_suspect_rounds_probe_never_holds_the_hint_back() {
     use rekindle_netsim::latency::DEADLINE;
     use rekindle_route::liveness::ACK_TIMEOUT_PROVEN;
     use rekindle_transport::broadcast::deadline::app_call_deadline;
-    use rekindle_types::config::{SafetyProfile, SequencingPreference, StabilityPreference};
 
     let (sim, mut nodes) = start(2, 79).await;
     for (node, name) in nodes.iter_mut().zip(["Ida", "Jon"]) {

@@ -11,7 +11,7 @@ use rekindle_records::port::PortError;
 
 /// How the pool reports a set that failed: `TryAgain` is a write short of consensus that Veilid
 /// errors on (offline before the fanout, an outbound error, or a fanout below consensus at the max
-/// seq: fork `e1158844` `set_value.rs:248-255,276-290,306-308`); nothing was stored locally or
+/// seq: stock 0.5.8 `set_value.rs:248-255,276-290,306-308`); nothing was stored locally or
 /// queued. A fanout below consensus otherwise answers `Ok(None)` ([`RecordPool::set`]). Anything
 /// else is the error.
 ///

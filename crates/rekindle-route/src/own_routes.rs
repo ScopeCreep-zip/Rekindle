@@ -2,7 +2,7 @@
 //! (plan C7.9a, D4 "own routes react to `RouteChange`"). One per node, like
 //! `RouteImports`.
 //!
-//! veilid-core 0.5.8 (the pinned fork, ADR 0017), checked in source:
+//! veilid-core 0.5.8 (ADR 0025), checked in source:
 //! - `RouteChange.dead_routes` lists routes that died **or were released**
 //!   (`veilid_api/types/veilid_state.rs:272-278`), so a dead route is forgotten, never
 //!   released: releasing an id Veilid no longer knows is `InvalidArgument`,
@@ -21,6 +21,9 @@
 //! paired). Logout releases the session's routes and allocates fresh ones
 //! for the next login: a route is never shared by two identities, which
 //! would link them.
+
+#[path = "retired_routes.rs"]
+mod retired_routes;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -381,41 +384,6 @@ impl<A: RouteAllocator> OwnRoutes<A> {
         );
     }
 
-    /// Drain the currently retired routes after their replacement is available.
-    pub fn release_retired(self: &Arc<Self>, class: RouteClass) {
-        let now = tokio::time::Instant::now();
-        let deadline = now + rekindle_types::config::RETIRED_ROUTE_DRAIN;
-        let mut retiring = self.slot(class).retiring.lock();
-        if retiring.iter().all(|entry| entry.drain_until.is_some()) {
-            return;
-        }
-        for entry in retiring.iter_mut() {
-            entry.drain_until.get_or_insert(deadline);
-        }
-        drop(retiring);
-        let owner = Arc::clone(self);
-        self.scope
-            .spawn_with_token_or_drop("retired route drain", move |stop| async move {
-                if stop
-                    .run_until_cancelled(tokio::time::sleep_until(deadline))
-                    .await
-                    .is_some()
-                {
-                    let drained: Vec<_> = owner
-                        .slot(class)
-                        .retiring
-                        .lock()
-                        .extract_if(.., |entry| {
-                            entry.drain_until.is_some_and(|at| at <= deadline)
-                        })
-                        .collect();
-                    for entry in drained {
-                        owner.alloc.release(&entry.live.id);
-                    }
-                }
-            });
-    }
-
     /// How many retired routes of `class` are still allocated.
     #[must_use]
     pub fn retiring(&self, class: RouteClass) -> usize {
@@ -572,10 +540,10 @@ impl<A: RouteAllocator> OwnRoutes<A> {
                     }
                     let down_s = self.downs.up(class).map(|d| d.as_secs());
                     tracing::info!(class = ?slot.class, blob_len = blob.len(), ?down_s, "own route allocated");
-                    slot.state.send_replace(RouteState::Available { blob });
                     if class == RouteClass::Media {
-                        self.release_retired(class);
+                        self.release_retired(class, &blob);
                     }
+                    slot.state.send_replace(RouteState::Available { blob });
                     backoff = self.backoff_min;
                 }
                 Err(AllocError::TryAgain(reason)) => {

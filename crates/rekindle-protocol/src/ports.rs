@@ -169,8 +169,8 @@ impl RoutePort for VeilidRoutes {
         self.own.replace(class);
     }
 
-    fn release_retired_own(&self, class: RouteClass) {
-        self.own.release_retired(class);
+    fn release_retired_own(&self, class: RouteClass, replacement: &[u8]) {
+        self.own.release_retired(class, replacement);
     }
 
     fn on_dead_own(&self, dead: &[String]) {

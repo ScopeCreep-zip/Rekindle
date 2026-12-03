@@ -86,7 +86,7 @@ async fn a_partial_set_comes_back_as_our_own_stale_value() {
 /// An identical re-push is `Unchanged` whether or not it reaches consensus
 /// (DHT1, correcting VU2 item 15). Veilid re-sends the stored bytes at their
 /// seq (0.5.8 `set_value.rs:353-366`) and, short of consensus with
-/// `AllowOffline(false)`, answers `Ok(None)` (fork `e1158844`
+/// `AllowOffline(false)`, answers `Ok(None)` (stock 0.5.8
 /// `set_value.rs:731-738` → `local_record_store_interface.rs:61-62`, then
 /// `:306-308`), as it does at consensus, and the local seq moves in
 /// neither case. The value is already ours (it landed first), never a

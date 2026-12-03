@@ -9,12 +9,12 @@
 //! semantics that are easy to misread (`evidence/c7-pool-research.md` §2–§3):
 //!
 //! - **Anonymity.** Its backend's routing context is Safe with
-//!   `hop_count ≥ ANONYMITY_HOP_FLOOR` (`rekindle_protocol::dht::backend::VeilidDht`), and
+//!   `SAFETY_ROUTE_HOP_COUNT` (four hops) (`rekindle_protocol::dht::backend::VeilidDht`), and
 //!   every record goes through it, so no record is ever re-opened at
 //!   Veilid's 1-hop default (V19).
 //! - **Honest writes.** `set` passes `allow_offline: false` and reports a
 //!   [`SetOutcome`]. veilid returns `Ok(None)` for ours at consensus and
-//!   for a fanout below it, which stores nothing (fork `e1158844`
+//!   for a fanout below it, which stores nothing (stock 0.5.8
 //!   `set_value.rs:731-738` → `local_record_store_interface.rs:61-62`, then
 //!   `set_value.rs:306-308`); the pool tells them apart by the local seq
 //!   (only a landing writes it, `set_value.rs:741-746`) and reports the miss

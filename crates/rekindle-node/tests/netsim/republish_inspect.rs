@@ -22,7 +22,7 @@ const ROUNDS_IN_FIRST_HOUR: u64 = 6;
 /// Only network-scope inspects count (DHT1): each slot set Veilid answers
 /// `Ok(None)` is followed by a `Local` inspect of its seq, the pool's only way
 /// to tell a landing (which writes the local copy) from a fanout below
-/// consensus (which stores nothing; fork `e1158844` `set_value.rs:306-308`,
+/// consensus (which stores nothing; stock 0.5.8 `set_value.rs:306-308`,
 /// `:741-746`). The window opens when every slot is on the network, which a
 /// set reaches before its own post-set read runs, so the last in-flight
 /// sets' `Local` reads fell inside it. A `Local` inspect reads only the local

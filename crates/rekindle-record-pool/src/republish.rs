@@ -46,7 +46,7 @@
 //!
 //! The republish is also where an identical re-push's landedness is
 //! checked (DHT1). Veilid answers `Ok(None)` for a set at consensus and for
-//! a fanout below it (fork `e1158844` `set_value.rs:306-308`; the
+//! a fanout below it (stock 0.5.8 `set_value.rs:306-308`; the
 //! `set_dht_value` doc: "a failed network fanout does not error"), and an
 //! identical value keeps its seq (`set_value.rs:353-366`), so the set's return
 //! and the local seq say nothing about whether that re-push reached the

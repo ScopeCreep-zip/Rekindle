@@ -3,21 +3,11 @@
 //! ([`crate::latency::MESSAGE`]); a call's reply travels back one more
 //! latency later, who gives up after Veilid's reply timeout.
 //!
-//! Every send and call is unpinned, as `VeilidMessages` sends (plan RV1):
-//! its safety route is a pool route of the send's hop count, floor-clamped
-//! (Veilid 0.5.8 `route_select.rs:119-124`), and a call's reply route is a
-//! pool route Veilid selects to match it (`rpc_processor/destination.rs`
-//! `:487-520`). The selected route can expire while the question is out.
-//! The automatic pool maintains both its default and doubled, capped depths by
-//! the 10 s loopback keepalive (`private_route_management.rs:7`, `:143-150`);
-//! an automatic route of any other length is released by the management
-//! task the first time it needs testing (`:115-137`, the
-//! `else if v.is_automatic()` arm): once [`ROUTE_MIN_IDLE`] has passed since
-//! it was last known valid (`route_stats.rs:144-158`). An answer that reaches
-//! a released route is dropped (`route_validate.rs:22-33`), so the caller
-//! times out ([`FakeMessages::reply_route_gone`]); any reply also crosses
-//! the network as a message does: lost to a partition, a detached caller,
-//! or the drop fault ([`Network::lost_in_transit`]).
+//! Ordinary sends and unpinned replies use the four-hop pool. A manual
+//! receive route can only match the ordinary selector when its hop count
+//! and ordering match and its published bit is clear. An answer uses
+//! the incoming route as its preferred route while it is still allocated.
+//! Loss in transit leaves the caller waiting for Veilid's answer deadline.
 
 use std::collections::HashSet;
 use std::sync::Arc;
