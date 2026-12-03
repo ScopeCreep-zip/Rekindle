@@ -271,10 +271,9 @@ fn cursors_and_region_txt_are_never_read() {
 
 #[test]
 fn an_unsettled_refusal_is_a_draft_with_no_suggestion() {
-    // Stock Winamp's #ffffff window text: on #404040 fixed danger.fg ends
-    // up failing on its fill; on a light window no lightness of
-    // text.primary passes on every ground. Neither is an error.
-    for bg in [[0x40; 3], [0xbd, 0xce, 0xd6]] {
+    // Stock Winamp's #ffffff window text on a light window: no lightness of
+    // text.primary passes on every ground. Not an error.
+    for bg in [[0xbd, 0xce, 0xd6]] {
         let Outcome::Draft(d) = import(&skin_on([0xff; 3], bg), "w").unwrap() else {
             panic!("#ffffff on {bg:?} fails")
         };
@@ -283,6 +282,19 @@ fn an_unsettled_refusal_is_a_draft_with_no_suggestion() {
         assert!(d.suggested.is_none());
         assert!(validate::run(&d.package).is_err());
     }
+}
+
+/// On #404040 the fixed white `danger.fg` once ended up failing on its
+/// fill; the danger fill and the text on it are now the pack's (PR #54
+/// item 12b), chosen to carry each other, so the walk settles the skin.
+#[test]
+fn white_on_a_mid_grey_window_settles_with_its_own_danger_fill() {
+    let Outcome::Draft(d) = import(&skin_on([0xff; 3], [0x40; 3]), "w").unwrap() else {
+        panic!("#ffffff on #404040 passes as written")
+    };
+    assert!(d.unsettled.is_none(), "{:?}", d.unsettled);
+    let suggested = d.suggested.expect("a suggestion");
+    assert!(validate::run(&suggested.canonical.bytes).is_ok());
 }
 
 #[test]

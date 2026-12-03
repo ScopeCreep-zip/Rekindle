@@ -9,8 +9,10 @@
 //! registrations), the TS types, the TUI palettes and a JSON Schema for
 //! external editors; `cargo xtask check` fails when they are stale. A skin
 //! may omit a token, which then takes the default of its base (or its
-//! derivation, when the skin sets the token it derives from); the defaults
-//! themselves pass the constraints in this crate's tests.
+//! derivation, when the skin sets the token it derives from), except a
+//! pack role ([`pack_roles`]), which is derived from the skin's own
+//! colours; the defaults themselves pass the constraints in this crate's
+//! tests.
 //!
 //! Security-surface tokens (`--sec-*`) are absent: they live only in
 //! `@layer sec` of `global.css` and no skin reaches them (plan E7.7.0).

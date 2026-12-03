@@ -121,7 +121,13 @@ pub(super) fn settled(o: Outcome) -> Imported {
         panic!("#101010 under the online chip passed as written");
     };
     assert!(d.unsettled.is_none(), "{:?}", d.unsettled);
-    let c = d.failures.first().unwrap();
+    // The walk passes over the pack roles' pairs until it derives them
+    // (`walk::settle`), so this is not its first change.
+    let c = d
+        .failures
+        .iter()
+        .find(|c| c.token == "bg.primary" && c.rule == "D4")
+        .unwrap();
     assert_eq!(
         (
             c.token.as_str(),

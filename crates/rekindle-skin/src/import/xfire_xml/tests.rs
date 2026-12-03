@@ -83,8 +83,13 @@ fn imports_validates_and_is_byte_identical() {
     // #101010 is every window's ground too (`bg.dark` follows `bg.primary`,
     // plan E7.7.7 e777n): white on the online chip (`status.online` 60% over
     // it) is 4.44:1, under D4's 4.5:1, and the walk records darkening the
-    // skin's `bg.primary` to #0d0d0d.
-    let c = a.changes.first().unwrap();
+    // skin's `bg.primary` to #0d0d0d (after the base rows' own moves: the
+    // walk passes over the pack roles' pairs until it derives them).
+    let c = a
+        .changes
+        .iter()
+        .find(|c| c.token == "bg.primary" && c.rule == "D4")
+        .unwrap();
     assert_eq!(
         (c.token.as_str(), c.rule.as_str(), c.ground.as_str()),
         ("bg.primary", "D4", "status.online 60.0% over bg.dark")

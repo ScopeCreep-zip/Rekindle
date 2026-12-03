@@ -100,6 +100,21 @@ pub(crate) fn keeps_danger_apart(tokens: &BTreeMap<String, TokenValue>, base: Ba
     }
 }
 
+/// Whether refusal `r` names a pack role in `lacking`: its text or a
+/// colour of its ground, or (D1-D3) the accent or danger fill.
+fn names_lacking(r: &SkinRule, lacking: &BTreeSet<&'static str>) -> bool {
+    match r {
+        SkinRule::DangerNotRed { .. } | SkinRule::AccentIsRed { .. } => {
+            lacking.contains("accent.fill") || lacking.contains("danger.fill")
+        }
+        SkinRule::TooClose { a, b, .. } => lacking.contains(a.as_str()) || lacking.contains(b.as_str()),
+        _ => pair_of(r).is_some_and(|(_, fg, ground, _, _)| {
+            lacking.contains(fg.as_str())
+                || ground_parts(&ground).iter().any(|p| lacking.contains(p))
+        }),
+    }
+}
+
 /// A refusal the walk cannot settle: the validator's error and why the walk
 /// stopped. A user import keeps it as a draft failure with no suggestion.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -181,9 +196,11 @@ pub(crate) fn target_of(
 
 /// Builds with `build`, validates, and walks every failing pair until the
 /// package passes or a refusal cannot be settled: the base walk with every
-/// dialog role held out, then the roles the pack does not name derived from
-/// the settled base, then the dialog walk (ST1 rulings 1, 2), which moves
-/// only dialog roles, and the validator over every row.
+/// dialog role held out and passing over the pairs of the pack roles the
+/// pack lacks, then those pack roles ([`pack_roles::derive`]) and the
+/// dialog roles the pack does not name derived from the settled base, then
+/// the dialog walk (ST1 rulings 1, 2), which moves only those derived
+/// roles and the dialog roles, and the validator over every row.
 ///
 /// # Errors
 /// What `build` returns.
@@ -193,12 +210,13 @@ pub fn settle(
     build: impl Fn(&BTreeMap<String, TokenValue>) -> Result<Vec<u8>, ImportError>,
 ) -> Result<(WalkResult, Vec<Change>), ImportError> {
     let mut changes = Vec::new();
-    // The pack roles the pack does not name, from its own colours, before
-    // the walk, so the walk settles them with the pack's colours and no
-    // registry default is walked into the package (PR #54 item 12b).
-    let derived: BTreeSet<String> = pack_roles::derive(tokens, base)
+    // The pack roles the pack does not name are derived after the base
+    // walk, from its settled colours, and settled with the dialog roles
+    // (PR #54 item 12b): the base walk passes over their pairs, so no
+    // registry default is walked into the package.
+    let lacking: BTreeSet<&'static str> = pack_roles::ROLES
         .into_iter()
-        .map(str::to_owned)
+        .filter(|r| !tokens.contains_key(*r))
         .collect();
     let held: BTreeMap<String, TokenValue> = tokens
         .iter()
@@ -206,17 +224,26 @@ pub fn settle(
         .map(|(id, v)| (id.clone(), v.clone()))
         .collect();
     tokens.retain(|id, _| !dialog::is_role(id));
-    let roles = Derived {
-        pack: &derived,
-        held: &held,
-    };
-    let based = walk(tokens, base, &build, &mut changes, &roles)?;
-    tokens.extend(held);
+    let based = walk(tokens, base, &build, &mut changes, &lacking)?;
     if let Err(unsettled) = based {
+        tokens.extend(held);
         return Ok((WalkResult::Unsettled(unsettled), changes));
     }
+    // Then the derived roles, walked with the pack's colours as the base
+    // walk walks every base row (a fill under text it cannot carry moves);
+    // a pair of theirs it cannot settle is left to the dialog walk, which
+    // also moves through the other colour.
+    pack_roles::derive(tokens, base);
+    let rederived = walk(tokens, base, &build, &mut changes, &BTreeSet::new())?;
+    tokens.extend(held);
+    if let Err(unsettled) = rederived {
+        if !names_lacking(&unsettled.error.rule, &lacking) {
+            return Ok((WalkResult::Unsettled(unsettled), changes));
+        }
+    }
     dialog::fill(tokens, base);
-    let dialogs = dialog_walk::settle(tokens, base, &dialog::is_role);
+    let movable = |id: &str| dialog::is_role(id) || lacking.contains(id);
+    let dialogs = dialog_walk::settle(tokens, base, &movable);
     changes.extend(dialogs.changes);
     let result = match validate::run(&build(tokens)?) {
         Ok(c) => WalkResult::Passed(c),
@@ -230,67 +257,19 @@ pub fn settle(
     Ok((result, changes))
 }
 
-/// The roles the import derived: the pack roles it set before the walk,
-/// and the dialog roles the pack named (held out of the base walk).
-struct Derived<'a> {
-    pack: &'a BTreeSet<String>,
-    held: &'a BTreeMap<String, TokenValue>,
-}
-
-impl Derived<'_> {
-    fn names(&self, fg: &str, ground: &str) -> bool {
-        self.pack.contains(fg) || ground_parts(ground).iter().any(|p| self.pack.contains(*p))
-    }
-
-    /// Settles every failing pair that names a derived pack role with the
-    /// dialog walk, which moves a side through the other colour and keeps
-    /// every passing pair passing (the base walk does neither), over the
-    /// package with its dialog roles as they will be served; only the pack
-    /// roles' moves are kept (the dialog roles are derived after the base
-    /// walk). Whether a pack role moved.
-    fn settle(
-        &self,
-        tokens: &mut BTreeMap<String, TokenValue>,
-        base: Base,
-        changes: &mut Vec<Change>,
-    ) -> bool {
-        let mut trial = tokens.clone();
-        trial.extend(self.held.clone());
-        // The title grounds as the base walk measures them (their defaults
-        // until the pack's art sets them, ST1 ruling 2).
-        for e in &dialog::TITLE_AS_BEFORE {
-            if !trial.contains_key(e.id) {
-                trial.insert(e.id.to_owned(), e.defaults.on(base).value());
-            }
-        }
-        dialog::fill(&mut trial, base);
-        let named = |id: &str| self.held.contains_key(id);
-        let movable = |id: &str| self.pack.contains(id) || (dialog::is_role(id) && !named(id));
-        let done = dialog_walk::settle(&mut trial, base, &movable);
-        let mut moved = false;
-        for id in self.pack {
-            if let Some(v) = trial.get(id).filter(|v| tokens.get(id) != Some(*v)) {
-                tokens.insert(id.clone(), v.clone());
-                moved = true;
-            }
-        }
-        changes.extend(done.changes.into_iter().filter(|c| self.pack.contains(&c.token)));
-        moved
-    }
-}
-
 /// The base walk over the base rows ([`BASE_TABLE`]) until the package
-/// passes them or a refusal cannot be settled. A failing pair that names a
-/// derived pack role is first settled by [`Derived::settle`].
+/// passes them or a refusal cannot be settled, passing over every refusal
+/// that names a pack role the pack lacks ([`names_lacking`]): those roles
+/// are derived after it, from the settled colours.
 fn walk(
     tokens: &mut BTreeMap<String, TokenValue>,
     base: Base,
     build: &impl Fn(&BTreeMap<String, TokenValue>) -> Result<Vec<u8>, ImportError>,
     changes: &mut Vec<Change>,
-    derived: &Derived<'_>,
+    lacking: &BTreeSet<&'static str>,
 ) -> Result<Result<(), Unsettled>, ImportError> {
-    let check = |bytes: &[u8]| validate::check_trial(bytes, BASE_TABLE);
-    let mut last_settled: Option<(String, String, String)> = None;
+    let skip = |r: &SkinRule| names_lacking(r, lacking);
+    let check = |bytes: &[u8]| validate::check_trial_except(bytes, BASE_TABLE, &skip);
     loop {
         let err = match check(&build(tokens)?) {
             Ok(()) => return Ok(Ok(())),
@@ -307,16 +286,6 @@ fn walk(
         };
         if changes.len() >= MAX_CHANGES {
             return Ok(stop("the walk made its limit of changes"));
-        }
-        // Once per pair: a pair the dialog walk left failing goes to the
-        // base walk's own moves.
-        let pair = (rule.clone(), fg.clone(), ground.clone());
-        if derived.names(&fg, &ground)
-            && last_settled.as_ref() != Some(&pair)
-            && derived.settle(tokens, base, changes)
-        {
-            last_settled = Some(pair);
-            continue;
         }
         let tries = targets(&fg, &ground, tokens);
         if tries.is_empty() {

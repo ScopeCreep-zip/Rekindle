@@ -261,6 +261,10 @@ pub(super) const BASE: &[TokenEntry] = &[
         c4("#a0a0a0", "#545454", "#ffffff", "#000000"),
         TEXT,
     ),
+    // The fills, links, muted text and the text on fills below are pack
+    // roles: a pack that does not name one is served it from its own
+    // colours (`super::pack_roles`), so these defaults reach only the
+    // registry's own token skin (PR #54 item 12b).
     row("accent.fill", "--color-xfire-accent", c1("#167bc0"), NONE),
     row(
         "accent.text",

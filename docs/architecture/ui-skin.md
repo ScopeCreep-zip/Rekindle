@@ -147,7 +147,7 @@ the ordered parts under `src/styles/theme/*.css`.
   /* Accent */
   --color-xfire-accent:         #167bc0;   /* The Xfire blue, as a fill */
   --color-xfire-accent-text:    #3491d8;   /* the same blue as text */
-  --color-xfire-accent-fg:      #ffffff;   /* text on an accent fill */
+  --color-xfire-accent-fg:      #ffffff;   /* text on an accent fill (the pack's, pack_roles) */
   --color-xfire-danger:         #df3337;   /* destructive fills */
   --color-xfire-danger-text:    #ff5955;   /* errors and destructive text */
   --color-xfire-success-fill:   #00892d;   /* positive fills, white text */
@@ -196,7 +196,18 @@ the skin this device shows, a built-in or an imported one, never against
 skins the device does not show (they pushed every tag towards white once
 the packs' own grounds were imported, plan E7.7.7); when the shown skin
 changes, the Host re-sends the roles whose colours change with it
-(`RolesChanged`). This block is an excerpt:
+(`RolesChanged`). A pack that does not name a fill, link, muted text or the text on its
+fills (`accent.fill`, `accent.text`, `link`, `text.dim`, `danger.fill`,
+`success.fill`, `text.on-fill`, `accent.fg`, `danger.fg`) is served them
+from its own colours, never the registry's defaults
+(`crates/rekindle-skin/src/registry/pack_roles.rs`, PR #54 item 12b): the
+import derives them before its walk and writes them to the package, and
+the Host derives them at load for a package that lacks them; the walks
+then settle their rendered pairs (4.5:1 text, 3:1 non-text) and keep the
+danger fill apart from the accent (D1-D3). The text on a call's video
+scrim is the fixed `scrim.text`, since the frame beneath is any colour. A
+Host notice carries its tone (`NoticeTone`): a status is drawn in
+`text.dim`, a failure in `danger-text`. This block is an excerpt:
 the full set, with the per-base values and the reserved `--sec-*` tokens,
 is `src/styles/global.css`. The grey
 hierarchy (`#0a → #14 → #1a → #1e → #25 → #2a`) gives subtle elevation
