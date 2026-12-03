@@ -146,14 +146,33 @@ async function checkTotalChaosCommunityFrame(): Promise<void> {
         edit.left === area.left && edit.right === area.right && edit.top === area.bottom,
     };
   });
-  if (!fits && nativeWayland(browser)) return;
   await shot("total-chaos-community");
+  // Authored on every display: on X11 the window was laid authored again
+  // after its reflowed check, and on native Wayland the switch to Total
+  // Chaos sized it to the pack's default (ADR 0024), which lays authored.
+  expect(await skinLayoutOf(browser)).toBe("authored");
   expect(fits).toEqual({
     titleGap: 0,
     menuGap: 0,
     conversationInset: true,
     composerAligned: true,
   });
+}
+
+/**
+ * The launchers that broke before, by `<window label>:<popup name>`, that
+ * never opened their popup: StealthX's MENU in the community window (no
+ * popup runner and no grant there), and Combat's info switches, whose first
+ * press trigger is a group page.
+ */
+function neverOpened(file: string, opened: Set<string>): string[] {
+  const want: Record<string, string[]> = {
+    stealthx: ["community:ChatMenuPopup"],
+    combat: ["buddy-list:CombatInfoSkin", "chat:CombatInfoSkin"],
+  };
+  return (want[file] ?? [])
+    .filter((at) => !opened.has(at))
+    .map((at) => `${at} was never opened (opened: ${[...opened].join(", ")})`);
 }
 
 describe("no Xfire branding where the user sees", function () {
@@ -241,15 +260,17 @@ describe("no Xfire branding where the user sees", function () {
       // Each popup the four windows open (every pack that serves one), shot
       // while open and checked the same way.
       const checked = new Set<string>();
+      const opened = new Set<string>();
       for (const w of windows) {
         await browser.switchToWindow(w.handle);
         await skinShown(browser, href);
         if (!(await servesTree(browser))) continue;
-        found.push(...(await popupMarkFindings(w, pack.file, marks, checked)));
+        found.push(...(await popupMarkFindings(w, pack.file, marks, checked, opened)));
       }
       for (const name of packPopupNames(pack.file)) {
         if (!checked.has(name)) found.push(`No launcher opened the manifest popup ${name}`);
       }
+      found.push(...neverOpened(pack.file, opened));
       expect(found).toEqual([]);
     });
   }

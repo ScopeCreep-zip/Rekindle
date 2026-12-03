@@ -270,6 +270,34 @@ export const ACCESSIBLE_VARIANT = {
   after: "symbiosis",
 };
 
+/**
+ * The inner size a skin switch asks for the window (`src-tauri`
+ * `windows/shape/sizing.rs` `preferred`): on each axis the built-in `file`'s
+ * own default for that window (`sizeHints.defaultWidth/defaultHeight`), else
+ * the window kind's `base` size, held within the served `limits`.
+ */
+export function switchSize(
+  file: string,
+  window: "main" | "chat",
+  base: { width: number; height: number },
+  limits: { min: { width: number; height: number }; max: { width?: number; height?: number } }
+): { width: number; height: number } {
+  const entry = `${file === ACCESSIBLE_VARIANT.file ? ACCESSIBLE_VARIANT.after : file}.rkskin`;
+  const zip = members(readFileSync(path.join(BUILTIN_DIR, entry)), entry);
+  const bytes = zip.get("manifest.json");
+  if (!bytes) throw new Error(`${entry}: no manifest.json`);
+  const manifest = JSON.parse(bytes.toString("utf8")) as {
+    windows?: Record<string, { sizeHints?: { defaultWidth?: number; defaultHeight?: number } }>;
+  };
+  const hints = manifest.windows?.[window]?.sizeHints ?? {};
+  const held = (preferred: number, min: number, max: number | undefined): number =>
+    Math.min(Math.max(preferred, min), max ?? Number.POSITIVE_INFINITY);
+  return {
+    width: held(hints.defaultWidth ?? base.width, limits.min.width, limits.max.width),
+    height: held(hints.defaultHeight ?? base.height, limits.min.height, limits.max.height),
+  };
+}
+
 /** Every built-in skin the app ships, in its order, as its manifest and tokens declare it, by its served name. */
 export function builtinPacks(): SkinPack[] {
   const packs: SkinPack[] = [];

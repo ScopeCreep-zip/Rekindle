@@ -23,6 +23,45 @@ pub(super) fn preferred(frame: SkinWindow, layout: Option<&WindowLayout>) -> Opt
     ))
 }
 
+/// What a skin switch did to a window's size.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Switched {
+    /// The window manager imposes the size (maximized, fullscreen, tiled):
+    /// no request was made, and the skin lays as that size asks.
+    Imposed,
+    /// The window was asked for the new pack's default size.
+    Sized,
+    /// The request failed: the window keeps the size it held, and the skin
+    /// lays as that size asks (reflowed below the pack's minimum).
+    Kept,
+}
+
+/// Ask a floating window `label` for `size` through `set`; a failure is
+/// warned with the window and the size, and the window keeps its size.
+pub(super) fn request<E: std::fmt::Display>(
+    label: &str,
+    floating: bool,
+    size: (f64, f64),
+    set: impl FnOnce() -> Result<(), E>,
+) -> Switched {
+    if !floating {
+        return Switched::Imposed;
+    }
+    match set() {
+        Ok(()) => Switched::Sized,
+        Err(error) => {
+            tracing::warn!(
+                window = label,
+                width = size.0,
+                height = size.1,
+                %error,
+                "could not size the window to its new skin's default; it keeps its size and lays the skin as that size asks"
+            );
+            Switched::Kept
+        }
+    }
+}
+
 /// Request the new pack’s preferred size for a floating window. Its actual
 /// allocation still drives the presentation mode.
 pub(super) fn apply_switch(window: &tauri::WebviewWindow, shaped: &Shaped, size: (f64, f64)) {
@@ -33,9 +72,11 @@ pub(super) fn apply_switch(window: &tauri::WebviewWindow, shaped: &Shaped, size:
         let _ = shaped;
         matches!(window.is_maximized(), Ok(false)) && matches!(window.is_fullscreen(), Ok(false))
     };
-    if floating {
-        if let Err(error) = window.set_size(tauri::LogicalSize::new(size.0, size.1)) {
-            tracing::debug!(%error, "could not resize the window for its new skin");
-        }
-    }
+    request(window.label(), floating, size, || {
+        window.set_size(tauri::LogicalSize::new(size.0, size.1))
+    });
 }
+
+#[cfg(test)]
+#[path = "sizing_tests.rs"]
+mod tests;

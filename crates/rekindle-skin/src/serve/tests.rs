@@ -421,17 +421,39 @@ fn combat_state_pages_keep_their_authored_art_and_compact_presentation() {
             }
         );
         for (page, child) in parent.children.iter().enumerate() {
-            let (_, child_box) = boxes.iter().find(|(node, _)| node.id == child.id).unwrap();
+            let (page_source, child_box) =
+                boxes.iter().find(|(node, _)| node.id == child.id).unwrap();
             assert_eq!(bounds, child_box);
             assert!(child.target.is_none());
             let node = flow.nodes.iter().find(|node| node.id == child.id).unwrap();
             use rekindle_types::dto::skin_reflow::ReflowShow;
             if group == 100 {
-                assert_eq!(node.show, ReflowShow::Icon);
-                assert!(node.art.is_some());
+                // The download lamp's pages are indicators: each an Icon
+                // drawing its own authored page, whole, at source size, in
+                // every state it authors.
+                assert_eq!(node.show, ReflowShow::Icon, "{}", child.id);
+                let art = node.art.as_ref().expect("a lamp page's own art");
+                let own = page_source.paint_art().expect("a lamp page paints");
+                let whole = |set: &rekindle_types::dto::skin_tree::NodePieces| {
+                    assert_eq!(set.len(), 1, "{}", child.id);
+                    set.values().next().map(|p| (p.width, p.height)).unwrap()
+                };
+                assert_eq!((art.normal.width, art.normal.height), whole(&own.normal));
+                assert_eq!(
+                    art.states.keys().collect::<Vec<_>>(),
+                    own.states.keys().collect::<Vec<_>>(),
+                    "{}",
+                    child.id
+                );
+                // An indicator, not a control: it needs no Host words.
+                assert!(!page_source.interactive(), "{}", child.id);
             } else {
-                assert_eq!(node.show, ReflowShow::Text);
-                assert!(node.art.is_none());
+                // The info switches' pages are controls whose art is a
+                // baked word: the Host's words for opening the info panel,
+                // no art.
+                assert_eq!(node.show, ReflowShow::Text, "{}", child.id);
+                assert_eq!(node.label.as_deref(), Some("Open panel"), "{}", child.id);
+                assert!(node.art.is_none(), "{}", child.id);
             }
             assert_eq!(node.section, flow_owner.section);
             if group == 4 {

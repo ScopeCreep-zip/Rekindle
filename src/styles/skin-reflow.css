@@ -127,9 +127,11 @@
   }
 
   /* Refused (the Host's reason is its description): the pack's refused art,
-   * else its disabled art. */
+   * else its disabled art, else its own art. Never blank: a disabled icon
+   * stays visible, and the dashed outline every disabled skin node carries
+   * (skin-tree.css, authored or reflowed) marks it visibly disabled. */
   .skin-reflow [data-reflow-art][aria-disabled="true"] {
-    background-image: var(--reflow-art-refused, var(--reflow-art-disabled, none));
+    background-image: var(--reflow-art-refused, var(--reflow-art-disabled, var(--reflow-art)));
   }
 
   /* Every control is a target of at least 24 x 24 CSS px. */

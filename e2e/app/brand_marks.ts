@@ -182,6 +182,33 @@ async function toggle(owner: string, id: string, why: string): Promise<string | 
 }
 
 /**
+ * Close the popup `name` with the displayed launcher in the window `owner`
+ * that targets it, as a user does. One no displayed launcher closes is a
+ * finding, never closed behind the app's back; `failed` (a check's own
+ * failure before the close) is named in that error.
+ */
+async function closeByLauncher(
+  owner: string,
+  name: string,
+  why: string,
+  failed: unknown
+): Promise<void> {
+  await browser.switchToWindow(owner);
+  const closer = await browser.execute(
+    (target) =>
+      Array.from(document.querySelectorAll<HTMLElement>("[data-skin-popup-target]")).find(
+        (el) => el.checkVisibility() && el.dataset.skinPopupTarget?.split(" ").includes(target)
+      )?.dataset.skinNode,
+    name
+  );
+  if (!closer) {
+    const before = failed === undefined ? "" : ` (after: ${String(failed)})`;
+    throw new Error(`${why}: no displayed launcher closes the popup ${name}${before}`);
+  }
+  await toggle(owner, closer, `${why} closing`);
+}
+
+/**
  * Every pack popup the window `w` opens (StealthX's MENU rail and info
  * view, Combat's info skin from its chat, each pack's info view): opened by
  * pressing its displayed launcher as a user does, shot while open (a popup
@@ -194,7 +221,9 @@ export async function popupMarkFindings(
   w: { label: string; handle: string },
   file: string,
   marks: string[],
-  checked: Checked
+  checked: Checked,
+  /** Each popup opened, as `<window label>:<popup name>`. */
+  opened: Set<string>
 ): Promise<string[]> {
   const found: string[] = [];
   await browser.switchToWindow(w.handle);
@@ -207,6 +236,9 @@ export async function popupMarkFindings(
     const popup = (await toggle(w.handle, id, why)) ?? (await toggle(w.handle, id, why));
     if (!popup) throw new Error(`${why}: the launcher closed its popup twice`);
     let name = "";
+    // The popup is closed by its launcher whatever the checks found; a
+    // check's own failure is raised after the close.
+    let failed: unknown;
     try {
       await browser.switchToWindow(popup);
       await waitUntil(
@@ -225,6 +257,7 @@ export async function popupMarkFindings(
       )) as string;
       await sleep(500);
       await shot(`${file}-${w.label}-popup-${name || id}`);
+      opened.add(`${w.label}:${name}`);
       if (file === "stealthx" && name === "ChatMenuPopup") {
         const send = await browser.$('[data-skin-node="SendButton"][role="button"]');
         const reason = "Send messages from the conversation window.";
@@ -257,22 +290,11 @@ export async function popupMarkFindings(
         checked.add(name);
         for (const f of await marksUnbranded(marks)) found.push(`${w.label} popup ${name}: ${f}`);
       }
-    } finally {
-      await browser.switchToWindow(w.handle);
-      const closer = await browser.execute(
-        (target) =>
-          Array.from(document.querySelectorAll<HTMLElement>("[data-skin-popup-target]")).find(
-            (el) => el.checkVisibility() && el.dataset.skinPopupTarget?.split(" ").includes(target)
-          )?.dataset.skinNode,
-        name
-      );
-      if (closer) {
-        await toggle(w.handle, closer, `${why} closing`);
-      } else {
-        await browser.switchToWindow(popup);
-        await browser.closeWindow();
-      }
+    } catch (e) {
+      failed = e;
     }
+    await closeByLauncher(w.handle, name, why, failed);
+    if (failed !== undefined) throw failed;
   }
   await browser.switchToWindow(w.handle);
   return found;

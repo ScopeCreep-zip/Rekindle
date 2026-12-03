@@ -55,6 +55,7 @@ fn assert_flow_presentation(
     known: impl Fn(&str) -> bool,
 ) {
     let id = &authored.id;
+    let worded = |label: &Option<String>| label.as_ref().is_some_and(|l| !l.trim().is_empty());
     if authored.interactive() || authored.triggers.iter().any(NodeTrigger::presses) {
         assert!(
             matches!(
@@ -64,16 +65,46 @@ fn assert_flow_presentation(
             "{pack} {id}"
         );
     }
+    // Every interactive control the flow draws itself carries the Host's
+    // words: a Text control shows them, an Icon is named by them; only a
+    // Mount (the shell's own slot or engine view) names itself.
+    if authored.interactive() && reflow.show != ReflowShow::Mount {
+        assert!(worded(&reflow.label), "{pack} {id}: no Host label");
+    }
     match reflow.show {
-        ReflowShow::Text => assert!(
-            reflow
-                .label
-                .as_ref()
-                .is_some_and(|label| !label.trim().is_empty()),
-            "{pack} {id}"
-        ),
+        ReflowShow::Text => assert!(worded(&reflow.label), "{pack} {id}"),
         ReflowShow::Icon => {
             if let Some(art) = &reflow.art {
+                // The art fits: each drawn piece is the authored node's own
+                // single, whole piece at its source size, in every state the
+                // node authors, its refusal kept exactly when authored.
+                let source = authored
+                    .paint_art()
+                    .expect("an Icon's art is the node's own");
+                let whole = |set: &rekindle_types::dto::skin_tree::NodePieces| {
+                    assert_eq!(set.len(), 1, "{pack} {id}: a sliced Icon");
+                    let p = set.values().next().unwrap();
+                    (p.width, p.height)
+                };
+                let size = |p: &rekindle_types::dto::skin_tree::NodePiece| (p.width, p.height);
+                assert_eq!(size(&art.normal), whole(&source.normal), "{pack} {id}");
+                assert_eq!(
+                    art.states
+                        .iter()
+                        .map(|(s, p)| (*s, size(p)))
+                        .collect::<Vec<_>>(),
+                    source
+                        .states
+                        .iter()
+                        .map(|(s, set)| (*s, whole(set)))
+                        .collect::<Vec<_>>(),
+                    "{pack} {id}: states"
+                );
+                assert_eq!(
+                    art.refused.as_ref().map(size),
+                    source.refused.as_ref().map(whole),
+                    "{pack} {id}: refusal"
+                );
                 for piece in std::iter::once(&art.normal)
                     .chain(art.states.values())
                     .chain(&art.refused)
