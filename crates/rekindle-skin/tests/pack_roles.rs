@@ -7,8 +7,8 @@
 
 use std::collections::BTreeMap;
 
-use rekindle_skin::registry::{pack_roles, resolve, Base, DefaultValue, Defaults, TokenEntry};
 use rekindle_skin::registry::{dialog, DIALOG, ENTRIES};
+use rekindle_skin::registry::{pack_roles, resolve, Base, DefaultValue, Defaults, TokenEntry};
 use rekindle_skin::{access, builtin, manifest, package, tokens};
 use rekindle_types::dto::skin::TokenValue;
 
@@ -96,7 +96,10 @@ fn no_pack_role_resolves_to_a_registry_default() {
     let mut leaks = Vec::new();
     for pack in &builtin::PACKS {
         let (committed, base) = variant_of(pack.id);
-        for (what, t) in [("committed", committed.clone()), ("stripped", stripped(&committed))] {
+        for (what, t) in [
+            ("committed", committed.clone()),
+            ("stripped", stripped(&committed)),
+        ] {
             let real = served(ENTRIES, base, &t);
             let probe = served(&sentinel, base, &t);
             for id in pack_roles::ROLES {
@@ -118,7 +121,10 @@ fn every_builtin_serves_pack_roles_whose_pairs_pass() {
     let mut failing = Vec::new();
     for pack in &builtin::PACKS {
         let (committed, base) = variant_of(pack.id);
-        for (what, t) in [("committed", committed.clone()), ("stripped", stripped(&committed))] {
+        for (what, t) in [
+            ("committed", committed.clone()),
+            ("stripped", stripped(&committed)),
+        ] {
             for rule in access::failures(base, &resolve(ENTRIES, base, &t)) {
                 failing.push(format!("{} ({what}): {rule:?}", pack.id));
             }
@@ -126,7 +132,6 @@ fn every_builtin_serves_pack_roles_whose_pairs_pass() {
     }
     assert!(failing.is_empty(), "{failing:#?}");
 }
-
 
 fn rgb(v: &TokenValue) -> [u8; 3] {
     match v {

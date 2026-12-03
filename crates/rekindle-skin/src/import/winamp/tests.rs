@@ -273,15 +273,14 @@ fn cursors_and_region_txt_are_never_read() {
 fn an_unsettled_refusal_is_a_draft_with_no_suggestion() {
     // Stock Winamp's #ffffff window text on a light window: no lightness of
     // text.primary passes on every ground. Not an error.
-    for bg in [[0xbd, 0xce, 0xd6]] {
-        let Outcome::Draft(d) = import(&skin_on([0xff; 3], bg), "w").unwrap() else {
-            panic!("#ffffff on {bg:?} fails")
-        };
-        let u = d.unsettled.as_ref().expect("an unsettled failure");
-        assert!(!u.why.is_empty());
-        assert!(d.suggested.is_none());
-        assert!(validate::run(&d.package).is_err());
-    }
+    let bg = [0xbd, 0xce, 0xd6];
+    let Outcome::Draft(d) = import(&skin_on([0xff; 3], bg), "w").unwrap() else {
+        panic!("#ffffff on {bg:?} fails")
+    };
+    let u = d.unsettled.as_ref().expect("an unsettled failure");
+    assert!(!u.why.is_empty());
+    assert!(d.suggested.is_none());
+    assert!(validate::run(&d.package).is_err());
 }
 
 /// On #404040 the fixed white `danger.fg` once ended up failing on its

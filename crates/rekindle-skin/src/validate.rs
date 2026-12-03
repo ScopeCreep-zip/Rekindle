@@ -53,15 +53,11 @@ pub fn run_on(bytes: &[u8], table: &[TokenEntry]) -> Result<Canonical, SkinError
     )
 }
 
-/// Test a candidate's rules before encoding PNGs and writing the final pack.
-pub(crate) fn check_trial(bytes: &[u8], table: &[TokenEntry]) -> Result<(), SkinError> {
-    check(bytes, table, PngEncoding::Trial, &|_| false).map(|_| ())
-}
-
-/// [`check_trial`] passing over every refusal `skip` names: the import's
-/// base walk leaves the pairs of the roles it derives after it to the
-/// dialog walk (`import::walk::settle`).
-pub(crate) fn check_trial_except(
+/// Test a candidate's rules before encoding PNGs and writing the final
+/// pack, passing over every refusal `skip` names: the import's base walk
+/// leaves the pairs of the roles it derives after it to the dialog walk
+/// (`import::walk::settle`).
+pub(crate) fn check_trial(
     bytes: &[u8],
     table: &[TokenEntry],
     skip: &dyn Fn(&SkinRule) -> bool,

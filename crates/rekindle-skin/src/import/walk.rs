@@ -107,7 +107,9 @@ fn names_lacking(r: &SkinRule, lacking: &BTreeSet<&'static str>) -> bool {
         SkinRule::DangerNotRed { .. } | SkinRule::AccentIsRed { .. } => {
             lacking.contains("accent.fill") || lacking.contains("danger.fill")
         }
-        SkinRule::TooClose { a, b, .. } => lacking.contains(a.as_str()) || lacking.contains(b.as_str()),
+        SkinRule::TooClose { a, b, .. } => {
+            lacking.contains(a.as_str()) || lacking.contains(b.as_str())
+        }
         _ => pair_of(r).is_some_and(|(_, fg, ground, _, _)| {
             lacking.contains(fg.as_str())
                 || ground_parts(&ground).iter().any(|p| lacking.contains(p))
@@ -269,7 +271,7 @@ fn walk(
     lacking: &BTreeSet<&'static str>,
 ) -> Result<Result<(), Unsettled>, ImportError> {
     let skip = |r: &SkinRule| names_lacking(r, lacking);
-    let check = |bytes: &[u8]| validate::check_trial_except(bytes, BASE_TABLE, &skip);
+    let check = |bytes: &[u8]| validate::check_trial(bytes, BASE_TABLE, &skip);
     loop {
         let err = match check(&build(tokens)?) {
             Ok(()) => return Ok(Ok(())),

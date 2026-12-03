@@ -125,7 +125,10 @@ fn an_exported_draft_validates_reimports_byte_identically_and_starts_a_draft() {
 fn an_unknown_or_fixed_token_is_refused() {
     let unknown = draft(BTreeMap::from([("no.such".to_owned(), color([1, 2, 3]))]));
     assert!(report(&unknown).is_err());
-    let fixed = draft(BTreeMap::from([("scrim.fill".to_owned(), color([1, 2, 3]))]));
+    let fixed = draft(BTreeMap::from([(
+        "scrim.fill".to_owned(),
+        color([1, 2, 3]),
+    )]));
     assert!(report(&fixed).is_err());
 }
 

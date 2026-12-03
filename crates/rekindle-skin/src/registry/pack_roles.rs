@@ -243,10 +243,8 @@ fn neutral(text: [u8; 3], ground: [u8; 3], carry: &[[u8; 3]]) -> [u8; 3] {
         .flat_map(|i| [250 + 50 * i, 250u16.saturating_sub(50 * (i + 1))])
         .filter(|w| *w <= 1000)
         .collect();
-    let carries = |c: [u8; 3], on: &[[u8; 3]]| {
-        on.iter()
-            .all(|t| colour::contrast(*t, c) >= TEXT_FLOOR)
-    };
+    let carries =
+        |c: [u8; 3], on: &[[u8; 3]]| on.iter().all(|t| colour::contrast(*t, c) >= TEXT_FLOOR);
     let pick = |on: &[[u8; 3]]| {
         weights
             .iter()
@@ -398,13 +396,11 @@ fn danger_of(
     let candidates: Vec<[u8; 3]> = RED_SEEDS
         .iter()
         .filter_map(|id| rgb(tokens, id))
-        .chain(
-            danger_hues().into_iter().flat_map(|h| {
-                ladder(lightness_of(accent))
-                    .into_iter()
-                    .filter_map(move |l| synthesised(h, l))
-            }),
-        )
+        .chain(danger_hues().into_iter().flat_map(|h| {
+            ladder(lightness_of(accent))
+                .into_iter()
+                .filter_map(move |l| synthesised(h, l))
+        }))
         .collect();
     let score = |c: [u8; 3], on: [u8; 3]| danger_score(c, on, grounds, shares);
     first_of(
@@ -466,7 +462,7 @@ pub fn derive(tokens: &mut BTreeMap<String, TokenValue>, base: Base) -> Vec<&'st
         .into_iter()
         .flatten()
         .max_by(|a, b| colour::luminance(*a).total_cmp(&colour::luminance(*b)))
-        .map(|c| {
+        .map_or(text, |c| {
             // A dark base whose lightest colour is still dark: its end.
             let dark = matches!(base, Base::Dark | Base::HcDark);
             if dark && extreme(c) == [0, 0, 0] {
@@ -474,8 +470,7 @@ pub fn derive(tokens: &mut BTreeMap<String, TokenValue>, base: Base) -> Vec<&'st
             } else {
                 c
             }
-        })
-        .unwrap_or(text);
+        });
     let carry: Vec<[u8; 3]> = [Some(on), selected].into_iter().flatten().collect();
     let accent = rgb(tokens, "accent.fill").unwrap_or_else(|| {
         ["accent.text", "link"]
@@ -506,8 +501,8 @@ pub fn derive(tokens: &mut BTreeMap<String, TokenValue>, base: Base) -> Vec<&'st
     );
     let grounds = Grounds::served(tokens, base);
     let shares = shares(tokens, base);
-    let danger = rgb(tokens, "danger.fill")
-        .or_else(|| danger_of(tokens, accent, on, &grounds, &shares));
+    let danger =
+        rgb(tokens, "danger.fill").or_else(|| danger_of(tokens, accent, on, &grounds, &shares));
     if let Some(d) = danger {
         put(tokens, "danger.fill", d);
     }
