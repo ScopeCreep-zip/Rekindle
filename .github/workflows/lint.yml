@@ -318,6 +318,11 @@ jobs:
         uses: ludeeus/action-shellcheck@00b27aa7cb85167568cb48a3838b75f4265f2bca # master
         with:
           scandir: scripts
+          # Pinned: the default "stable" follows each ShellCheck release, so a
+          # new rule (v0.12.0's SC2337, 2026-12-03) turned this job red on
+          # unchanged scripts. Moving the pin is a reviewed change after the
+          # release clears the 14-day cooldown (dependabot.yml).
+          version: v0.11.0
 
       - name: shfmt
         run: |
