@@ -100,7 +100,20 @@ export async function openPackPopup(b: Browser, holds?: string): Promise<boolean
     WAIT_MS
   );
   await b.switchToWindow(popup);
-  if (holds === undefined || (await present(b, holds))) return true;
+  if (holds === undefined) return true;
+  // Judged once the popup has laid its skin tree, never on a window still
+  // loading (Linux skc42: StealthX's MENU rail, read before it laid, was
+  // closed as serving no File menu).
+  await waitUntil(
+    async () => present(b, ".app-frame[data-skin-popup] :is(.skin-tree, .skin-reflow)"),
+    WAIT_MS,
+    `the popup ${popup} laid no skin tree`
+  );
+  const serves = await waitUntil(async () => present(b, holds), 2_000, "").then(
+    () => true,
+    () => false
+  );
+  if (serves) return true;
   // The popup serves no such action (Linux skc41: Classic's info view, when
   // its buddy list served no menu title): closed by the same launcher, and
   // the step fails here, naming both windows.

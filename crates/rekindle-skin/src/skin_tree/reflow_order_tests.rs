@@ -372,3 +372,44 @@ fn every_menu_title_is_served_pressable_with_its_menu() {
     }
     assert!(titles > 30, "only {titles} menu titles checked");
 }
+
+/// The popups' half (Linux skc42: StealthX's `MainMenuPopup` rail, which
+/// holds its buddy list's menu titles): a popup lays authored, so each menu
+/// title there opens its menu by its own press or through a part of it.
+#[test]
+fn every_popup_menu_title_opens_its_menu() {
+    use rekindle_types::dto::skin_action::SkinAction as A;
+    let opens = |n: &ShellNode| {
+        n.triggers
+            .iter()
+            .any(|t| t.on.pointer() && matches!(t.run, A::Menu(_)))
+    };
+    let mut titles = Vec::new();
+    for pack in builtin::PACKS {
+        let canonical = validate::run(pack.bytes).unwrap();
+        let sheet = serve::stylesheet(&canonical.bytes, &canonical.address()).unwrap();
+        for shell in sheet.shells.iter().filter(|s| s.popup.is_some()) {
+            let mut stack: Vec<&ShellNode> = shell.root.iter().collect();
+            while let Some(n) = stack.pop() {
+                stack.extend(n.children.iter());
+                if n.role != NodeRole::MenuTitle {
+                    continue;
+                }
+                let at = format!("{} {:?}", pack.id, shell.popup);
+                assert!(
+                    opens(n)
+                        || n.children
+                            .iter()
+                            .any(|c| c.role == NodeRole::Part && opens(c)),
+                    "{at} {}: a menu title that opens no menu",
+                    n.id
+                );
+                titles.push(format!("{at} {}", n.id));
+            }
+        }
+    }
+    assert!(
+        titles.iter().any(|t| t.starts_with("stealthx")),
+        "no StealthX popup menu title checked: {titles:?}"
+    );
+}
