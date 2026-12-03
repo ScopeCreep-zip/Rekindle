@@ -30,6 +30,10 @@ pub(super) struct WindowSizeState {
     pub known: bool,
     pub maximized: bool,
     pub fullscreen: bool,
+    /// Wayland, with the compositor marking the window tiled (COSMIC marks
+    /// every floating window so by default): GTK 3 then keeps the window's
+    /// size and drops a client's resize (`should_use_fixed_size`).
+    pub tiled_wayland: bool,
     /// What it was read from, for the log.
     pub detail: String,
 }
@@ -90,14 +94,27 @@ pub(super) enum Readback {
     Sized,
     /// The window kept the size it had, though another was asked for.
     Kept,
+    /// Kept, by a window the compositor marks tiled on Wayland, whose size
+    /// GTK 3 keeps (`WindowSizeState::tiled_wayland`).
+    KeptTiled,
 }
 
 /// The read-back outcome: `before` and `after` the request, logical px,
-/// against the size `asked`, each within a pixel (fractional scales round).
-pub(super) fn settled(before: (f64, f64), after: (f64, f64), asked: (f64, f64)) -> Readback {
+/// against the size `asked`, each within a pixel (fractional scales round);
+/// a kept size names its cause when the window was `tiled_wayland`.
+pub(super) fn settled(
+    before: (f64, f64),
+    after: (f64, f64),
+    asked: (f64, f64),
+    tiled_wayland: bool,
+) -> Readback {
     let near = |a: (f64, f64), b: (f64, f64)| (a.0 - b.0).abs() <= 1.0 && (a.1 - b.1).abs() <= 1.0;
     if near(after, before) && !near(before, asked) {
-        Readback::Kept
+        if tiled_wayland {
+            Readback::KeptTiled
+        } else {
+            Readback::Kept
+        }
     } else {
         Readback::Sized
     }
@@ -127,6 +144,7 @@ pub(super) fn apply_switch(window: &tauri::WebviewWindow, shaped: &Shaped, size:
             known: maximized.is_ok() && fullscreen.is_ok(),
             maximized: matches!(maximized, Ok(true)),
             fullscreen: matches!(fullscreen, Ok(true)),
+            tiled_wayland: false,
             detail: format!("maximized {maximized:?}, fullscreen {fullscreen:?}"),
         }
     };
@@ -148,7 +166,7 @@ pub(super) fn apply_switch(window: &tauri::WebviewWindow, shaped: &Shaped, size:
         // Linux answers a size request in a later configure (Wayland and
         // X11 alike): read back on the GTK main loop once it holds still.
         #[cfg(target_os = "linux")]
-        super::linux::read_back(window, before, size);
+        super::linux::read_back(window, before, size, observed.tiled_wayland);
         // macOS and Windows set the frame before `set_size` returns.
         #[cfg(not(target_os = "linux"))]
         report(
@@ -156,14 +174,21 @@ pub(super) fn apply_switch(window: &tauri::WebviewWindow, shaped: &Shaped, size:
             before,
             logical(window).unwrap_or(before),
             size,
+            observed.tiled_wayland,
         );
     }
 }
 
 /// Logs what a request did, from the window's size `before` and `after`
 /// it against the size `asked`.
-pub(super) fn report(label: &str, before: (f64, f64), after: (f64, f64), asked: (f64, f64)) {
-    match settled(before, after, asked) {
+pub(super) fn report(
+    label: &str,
+    before: (f64, f64),
+    after: (f64, f64),
+    asked: (f64, f64),
+    tiled_wayland: bool,
+) {
+    match settled(before, after, asked, tiled_wayland) {
         Readback::Sized => tracing::info!(
             window = label,
             after = ?after,
@@ -177,6 +202,14 @@ pub(super) fn report(label: &str, before: (f64, f64), after: (f64, f64), asked: 
             width = asked.0,
             height = asked.1,
             "skin switch: the window kept its size; the skin lays as that size asks"
+        ),
+        Readback::KeptTiled => tracing::warn!(
+            window = label,
+            size = ?after,
+            width = asked.0,
+            height = asked.1,
+            "skin switch: the window kept its size: the compositor marks the window tiled; \
+             GTK keeps its size; the skin lays as that size asks"
         ),
     }
 }

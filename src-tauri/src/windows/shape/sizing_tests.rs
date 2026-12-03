@@ -5,6 +5,7 @@ fn state(known: bool, maximized: bool, fullscreen: bool) -> WindowSizeState {
         known,
         maximized,
         fullscreen,
+        tiled_wayland: false,
         detail: String::new(),
     }
 }
@@ -72,16 +73,23 @@ fn a_failed_resize_is_kept_not_retried() {
 #[test]
 fn the_read_back_allocation_decides_sized_or_kept() {
     let (before, asked) = ((368.0, 555.0), (470.0, 650.0));
-    assert_eq!(settled(before, asked, asked), Readback::Sized);
+    assert_eq!(settled(before, asked, asked, false), Readback::Sized);
     assert_eq!(
-        settled(before, (420.0, 600.0), asked),
+        settled(before, (420.0, 600.0), asked, false),
         Readback::Sized,
         "clamped is still new"
     );
-    assert_eq!(settled(before, before, asked), Readback::Kept);
-    assert_eq!(settled(before, (368.4, 555.6), asked), Readback::Kept);
+    assert_eq!(settled(before, before, asked, false), Readback::Kept);
+    // Linux skc40: COSMIC marks floating windows tiled, and GTK 3 keeps
+    // their size; the warning names that cause.
+    assert_eq!(settled(before, before, asked, true), Readback::KeptTiled);
+    assert_eq!(settled(before, asked, asked, true), Readback::Sized);
     assert_eq!(
-        settled(asked, asked, asked),
+        settled(before, (368.4, 555.6), asked, false),
+        Readback::Kept
+    );
+    assert_eq!(
+        settled(asked, asked, asked, false),
         Readback::Sized,
         "already there"
     );

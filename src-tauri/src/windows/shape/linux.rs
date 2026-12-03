@@ -158,6 +158,7 @@ pub(super) fn observed(label: &str, shaped: &Shaped) -> super::sizing::WindowSiz
         known: false,
         maximized: false,
         fullscreen: false,
+        tiled_wayland: false,
         detail: detail.to_owned(),
     };
     let Some(state) = controller(label, shaped) else {
@@ -172,6 +173,7 @@ pub(super) fn observed(label: &str, shaped: &Shaped) -> super::sizing::WindowSiz
         known: true,
         maximized: bits.contains(S::MAXIMIZED),
         fullscreen: bits.contains(S::FULLSCREEN),
+        tiled_wayland: wayland && bits.contains(S::TILED),
         detail: format!("{bits:?} on {}", if wayland { "Wayland" } else { "X11" }),
     }
 }
@@ -180,7 +182,12 @@ pub(super) fn observed(label: &str, shaped: &Shaped) -> super::sizing::WindowSiz
 /// still for 300 ms (and has changed, or a second has passed), at most 3 s,
 /// then reports what the skin switch's request did. It stops with the
 /// window: a size that can no longer be read ends it unreported.
-pub(super) fn read_back(window: &WebviewWindow, before: (f64, f64), asked: (f64, f64)) {
+pub(super) fn read_back(
+    window: &WebviewWindow,
+    before: (f64, f64),
+    asked: (f64, f64),
+    tiled_wayland: bool,
+) {
     let window = window.clone();
     let mut last = before;
     let mut still = 0;
@@ -193,7 +200,7 @@ pub(super) fn read_back(window: &WebviewWindow, before: (f64, f64), asked: (f64,
         still = if now == last { still + 1 } else { 0 };
         last = now;
         if (still >= 3 && (now != before || tick >= 10)) || tick >= 30 {
-            super::sizing::report(window.label(), before, now, asked);
+            super::sizing::report(window.label(), before, now, asked, tiled_wayland);
             return glib::ControlFlow::Break;
         }
         glib::ControlFlow::Continue
