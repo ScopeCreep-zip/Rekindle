@@ -32,6 +32,16 @@ use super::HostGovernance;
 /// How long a removed community's tasks get to stop.
 const COMMUNITY_STOP_DEADLINE: std::time::Duration = rekindle_types::config::SESSION_STOP_DEADLINE;
 
+/// The composer gate for a community retained as read-only history.
+pub(super) fn removal_posting_reason(banned: bool) -> String {
+    if banned {
+        "You can't post in this community because you were banned."
+    } else {
+        "You can't post in this community because you were removed."
+    }
+    .into()
+}
+
 impl HostGovernance {
     /// React to `removal` (computed from the state just projected): mark
     /// the community removed, keep the remover's name with it, announce it
@@ -282,6 +292,7 @@ impl HostGovernance {
                 removed_by,
                 removed_by_name,
                 reason,
+                posting_disabled_reason: Some(removal_posting_reason(removal.banned)),
             }
         } else {
             MembershipEvent::Kicked {
@@ -290,6 +301,7 @@ impl HostGovernance {
                 removed_by,
                 removed_by_name,
                 reason,
+                posting_disabled_reason: Some(removal_posting_reason(removal.banned)),
             }
         }
     }

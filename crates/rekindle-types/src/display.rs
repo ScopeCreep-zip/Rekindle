@@ -41,6 +41,7 @@ pub struct CommunityRemovalDisplay {
     /// The reason the removal op gave (A/B R5-2; Element shows
     /// "X removed you: reason").
     pub reason: Option<String>,
+    pub posting_disabled_reason: String,
 }
 
 /// Detailed community info for the info command and TUI view.

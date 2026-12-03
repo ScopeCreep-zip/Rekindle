@@ -16,7 +16,7 @@ use rekindle_types::presence::SessionLocation;
 
 use rekindle_skin::role_tag::SkinGrounds;
 
-use super::capability_words::joined_pseudonym;
+use super::capability_words::{channel_view_denied, joined_pseudonym};
 use super::HostGovernance;
 use crate::host::adapters::presence::view as beat_view;
 use crate::host::community::{display_role_name, CommunityState, RoleDefinition};
@@ -135,26 +135,6 @@ pub(crate) fn channel_lock(c: &CommunityState, channel: &str, now_secs: u64) -> 
     })
 }
 
-/// The controls of `channel` (hex) of `c` we may not use, with the Host's
-/// reasons (plan E3.2 S9); before the first merge every one.
-fn channel_denied(
-    c: &CommunityState,
-    channel: &str,
-    now_secs: u64,
-) -> rekindle_types::dto::community_capability::ChannelDeniedCapabilities {
-    use rekindle_types::dto::community_capability::ChannelCapability;
-    let me = c.my_pseudonym_key.as_deref().and_then(joined_pseudonym);
-    let id = ChannelId::from_hex(channel);
-    match (c.governance_state.as_ref(), me, id) {
-        (Some(gov), Some(me), Some(id)) => {
-            super::capability_words::channel_denied_of(&me, &id, gov, now_secs)
-        }
-        _ => (ChannelCapability::ALL.into_iter())
-            .map(|cap| (cap, super::capability_words::NOT_LOADED.to_owned()))
-            .collect(),
-    }
-}
-
 fn community_view(
     c: &CommunityState,
     own_card: (String, Option<String>, Option<String>),
@@ -186,8 +166,14 @@ fn community_view(
                 notification_level: channel.notification_level.clone(),
                 notification_sound_ref: channel.notification_sound_ref.clone(),
                 locked: lock.is_some(),
+                denied: channel_view_denied(
+                    c,
+                    &channel.id,
+                    channel.channel_type,
+                    lock.as_deref(),
+                    now_secs,
+                ),
                 locked_reason: lock.unwrap_or_default(),
-                denied: channel_denied(c, &channel.id, now_secs),
             })
             .collect(),
         categories: c
@@ -251,6 +237,7 @@ pub(crate) fn removal_display(
             .map(rekindle_types::id::PseudonymKey::to_hex),
         by_name,
         reason: removal.reason,
+        posting_disabled_reason: super::own_removal::removal_posting_reason(removal.banned),
     })
 }
 

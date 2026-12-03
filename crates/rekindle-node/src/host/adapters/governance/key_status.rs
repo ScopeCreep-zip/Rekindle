@@ -31,6 +31,8 @@ pub(crate) fn key_status(c: &CommunityState, held: Option<u64>) -> KeyStatus {
         state,
         have: held,
         need: Some(need),
+        posting_disabled_reason: (state == KeyState::Pending)
+            .then(|| "Waiting for the community key before posting.".to_owned()),
         since_ms: (state == KeyState::Pending)
             .then_some(c.key_pending_since_ms)
             .flatten(),

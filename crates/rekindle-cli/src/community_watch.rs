@@ -172,6 +172,7 @@ fn membership(event: &MembershipEvent) -> (&str, String) {
             removed_by,
             removed_by_name,
             reason,
+            ..
         }
         | MembershipEvent::Banned {
             community,
@@ -179,6 +180,7 @@ fn membership(event: &MembershipEvent) -> (&str, String) {
             removed_by,
             removed_by_name,
             reason,
+            ..
         } => {
             let what = if matches!(event, MembershipEvent::Banned { .. }) {
                 "banned"
