@@ -138,10 +138,25 @@ impl Resources<'_> {
     }
 }
 
+/// A window caption control: the pack's title button (`WindowButton`) or
+/// a button whose first press minimizes, maximizes or closes the window
+/// (the buddy lists' `Minimize`, `Close`, `CloseBox`, StealthX's `WndMin`).
+fn window_control(node: &SkinNode) -> bool {
+    matches!(node.role, NodeRole::WindowButton(_))
+        || (node.role == NodeRole::Button
+            && node.presses().next().is_some_and(|t| {
+                matches!(
+                    t.run,
+                    SkinAction::Minimize | SkinAction::Maximize | SkinAction::Close
+                )
+            }))
+}
+
 fn show(
     node: &SkinNode,
     resources: &Resources<'_>,
     parent: Option<NodeRole>,
+    parent_show: Option<ReflowShow>,
 ) -> (ReflowShow, Option<String>, Option<ReflowArt>) {
     use NodeRole as R;
     use ReflowShow as S;
@@ -159,6 +174,16 @@ fn show(
     if mount {
         return (S::Mount, None, None);
     }
+    // A part's presses are its parent's (`SkinNode::presses`): Classic's
+    // `FileMenu` is the press region of the `XfireMenuText` title that
+    // opens the menu. Where the parent is drawn as the control, it is the
+    // control in flow, drawn once; otherwise the part is drawn itself.
+    if node.role == R::Part
+        && matches!(parent_show, Some(S::Text | S::Icon))
+        && node.triggers.iter().any(NodeTrigger::presses)
+    {
+        return (S::None, None, None);
+    }
     // A branded glyph is already supplied by the node's validated label.
     if node
         .label
@@ -171,7 +196,7 @@ fn show(
     // complete, bounded icon, with the Host's words as its accessible name.
     let indicator = matches!(node.role, R::Lamp(_) | R::TalkingState)
         || (node.role == R::Part && matches!(parent, Some(R::Lamp(_) | R::TalkingState)));
-    if (indicator || matches!(node.role, R::WindowButton(_) | R::StatusList))
+    if (indicator || window_control(node) || matches!(node.role, R::StatusList))
         && node.label.is_none()
     {
         if let Some(icon) = node.paint_art().and_then(|art| resources.icon(art)) {
@@ -192,12 +217,17 @@ fn walk(
     nodes: &[SkinNode],
     resources: &Resources<'_>,
     inherited: ReflowSection,
-    parent: Option<NodeRole>,
+    parent: Option<(NodeRole, ReflowShow)>,
     out: &mut Vec<ReflowNode>,
 ) {
     for node in nodes {
         let section = section(node, inherited);
-        let (show, label, art) = show(node, resources, parent);
+        let (show, label, art) = show(
+            node,
+            resources,
+            parent.map(|(role, _)| role),
+            parent.map(|(_, show)| show),
+        );
         out.push(ReflowNode {
             id: node.id.clone(),
             section,
@@ -205,7 +235,13 @@ fn walk(
             label,
             art,
         });
-        walk(&node.children, resources, section, Some(node.role), out);
+        walk(
+            &node.children,
+            resources,
+            section,
+            Some((node.role, show)),
+            out,
+        );
     }
 }
 
@@ -219,8 +255,62 @@ pub(crate) fn serve(tree: &SkinTree, base: &str, images: &BTreeMap<String, Vec<u
         None,
         &mut nodes,
     );
+    text_layers(tree, &mut nodes);
     nodes.sort_by_key(|node| node.section);
     SkinReflow { nodes }
+}
+
+/// Whether the node runs an action on a press (the menu title `FileMenu`
+/// that opens the menu, not the `XfireMenuText` words laid over it).
+fn presses(n: &SkinNode) -> bool {
+    n.presses().next().is_some()
+}
+
+/// The same words, case and space aside.
+fn same_words(a: &str, b: &str) -> bool {
+    a.trim().eq_ignore_ascii_case(b.trim())
+}
+
+/// A pack draws a control's words as text layers of their own: Classic's
+/// and Combat's `<Menu>Text` over the pressable `<Menu>`, xSLIMFIRE's
+/// `<Menu>Text` and its shadow `<Menu>TextT`. Authored, the layers lie on
+/// the control; in flow each would be drawn again beside it. A node that
+/// runs nothing on a press, whose words are a pressed control's and whose
+/// box meets that control's (at the large window), is omitted: the control
+/// shows the words.
+fn text_layers(tree: &SkinTree, nodes: &mut [ReflowNode]) {
+    let boxes: BTreeMap<&str, ([i32; 4], &SkinNode)> = tree
+        .boxes(super::chat_slots::LARGE.0, super::chat_slots::LARGE.1)
+        .into_iter()
+        .map(|(n, b)| (n.id.as_str(), (b, n)))
+        .collect();
+    let controls: Vec<([i32; 4], String)> = nodes
+        .iter()
+        .filter_map(|r| {
+            let (b, n) = boxes.get(r.id.as_str())?;
+            (presses(n) && r.show != ReflowShow::Mount)
+                .then(|| Some((*b, r.label.clone()?)))
+                .flatten()
+        })
+        .collect();
+    for r in nodes.iter_mut() {
+        let Some((b, n)) = boxes.get(r.id.as_str()) else {
+            continue;
+        };
+        if presses(n) || r.show != ReflowShow::Text {
+            continue;
+        }
+        let Some(words) = r.label.as_deref() else {
+            continue;
+        };
+        if controls
+            .iter()
+            .any(|(c, w)| same_words(w, words) && super::validate::overlap(*b, *c))
+        {
+            r.show = ReflowShow::None;
+            r.label = None;
+        }
+    }
 }
 
 #[cfg(test)]
