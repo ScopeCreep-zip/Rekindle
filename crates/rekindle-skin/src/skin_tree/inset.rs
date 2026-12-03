@@ -155,6 +155,37 @@ fn inset_of(
         left: px(left),
         right: px(right),
         max_width: None,
+        top: 0,
+    })
+}
+
+/// An InfoView's inset: how far the press areas meeting it from above its
+/// centre reach down into it, so its content starts below them (Onyx's
+/// `CloseInfoView` tab, its 24 px press area ending at y 45 over the top of
+/// its InfoPopup's Infoview at y 7, serves `top: 38`). Kin, other views' nodes and frame
+/// nodes are left out as for a field ([`press_reach`]).
+fn view_top(
+    n: &SkinNode,
+    b: [i32; 4],
+    (up, shows): (&[String], Option<ViewKey>),
+    all: &[Press],
+) -> Option<NodeInset> {
+    let top = all
+        .iter()
+        .filter(|p| {
+            let apart = p.shows.is_some() && shows.is_some() && p.shows != shows;
+            let kin = p.id == n.id || p.up.contains(&n.id) || up.contains(&p.id);
+            !(apart || kin)
+                && reach(b, p.area).is_some()
+                && 2 * p.area[1] + p.area[3] < 2 * b[1] + b[3]
+        })
+        .map(|p| (p.area[1] + p.area[3] - b[1]).clamp(0, b[3]))
+        .max()?;
+    Some(NodeInset {
+        left: 0,
+        right: 0,
+        max_width: None,
+        top: u16::try_from(top).unwrap_or(u16::MAX),
     })
 }
 
@@ -172,6 +203,9 @@ fn walk(
     let insets: Vec<Option<NodeInset>> = (0..nodes.len())
         .map(|i| {
             let shows = nodes[i].shows_with.or(view);
+            if nodes[i].role == NodeRole::InfoView {
+                return view_top(&nodes[i], boxes[i], (up, shows), all);
+            }
             is_text(nodes[i].role)
                 .then(|| {
                     let from = press_reach(&nodes[i], boxes[i], (up, shows), all);

@@ -11,6 +11,11 @@ use super::skin_tree::{NodeGlyph, NodePiece};
 #[serde(rename_all = "camelCase")]
 pub enum ReflowSection {
     Title,
+    /// The window's controls (minimize, maximize, close): one cluster at the
+    /// end of the title row, never wrapped under it, wherever the pack nests
+    /// them (Onyx's, Alloy's and Simple X's sit in their `MenuBar`; Linux
+    /// skc45 saw them wrap under the title).
+    Controls,
     Tabs,
     Content,
     Composer,

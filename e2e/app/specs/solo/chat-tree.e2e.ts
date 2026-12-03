@@ -37,7 +37,8 @@ import { decodePng } from "../../png.ts";
 import { shot } from "../../shots.ts";
 import { builtinPacks } from "../../skin-pack.ts";
 import { befriendFleet } from "../../social.ts";
-import { CHAT_DM, layAuthored, nativeWayland, type Size, sizeWindowServed } from "../../windows.ts";
+import { CHAT_DM, type Size } from "../../window_cases.ts";
+import { layAuthored, nativeWayland, sizeWindowServed } from "../../windows.ts";
 
 const PACKS = [
   "onyx",

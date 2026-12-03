@@ -24,8 +24,10 @@ import { builtinPacks, switchSize } from "../../skin-pack.ts";
 import { switchMark, switchOutcome } from "../../switch_log.ts";
 import {
   BUDDY_LIST,
-  nativeWayland,
   type Size,
+} from "../../window_cases.ts";
+import {
+  nativeWayland,
   servedMode,
   sizeWindow,
   skinLayoutShown,

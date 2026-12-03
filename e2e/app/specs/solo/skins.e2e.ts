@@ -22,7 +22,8 @@ import { type Peer, peerAcceptGroup, peerSendDm, peerSendGroup, startFleet, stop
 import { communitiesView, createCommunity, createGroup, createIdentity, createTextChannel, friendRow, friendsView, newUser, openChat, openCommunity, openGroup, postMessage, seesMessage, selectChannel, type User } from "../../journeys.ts";
 import { type SkinPack, baseDefaults, builtinPacks } from "../../skin-pack.ts";
 import { befriendFleet } from "../../social.ts";
-import { BUDDY_LIST, CHAT_DM, CHAT_GROUP, COMMUNITY, PROFILE, SETTINGS_APPEARANCE, SETTINGS_PROFILE, type WindowCase, nativeWayland, sizeWindowServed } from "../../windows.ts";
+import { BUDDY_LIST, CHAT_DM, CHAT_GROUP, COMMUNITY, PROFILE, SETTINGS_APPEARANCE, SETTINGS_PROFILE, type WindowCase } from "../../window_cases.ts";
+import { nativeWayland, sizeWindowServed } from "../../windows.ts";
 
 const OUT = path.join(import.meta.dirname, "..", "..", "out", "skins");
 const PACKS = builtinPacks();

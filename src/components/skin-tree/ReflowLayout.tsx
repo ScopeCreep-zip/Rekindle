@@ -1,6 +1,9 @@
 import { type Component, For, type JSX, Show } from "solid-js";
-import type { ShellNode } from "../../ipc/commands/dto_skin_tree";
+import type { ReflowSection, ShellNode } from "../../ipc/commands/dto_skin_tree";
 import type { Flow } from "./reflow";
+
+/** The sections the title row lays together. */
+const TITLE_ROW = new Set<ReflowSection>(["title", "controls"]);
 
 /**
  * A skin's window reflowed (ADR 0024): its controls in the Host's semantic
@@ -16,10 +19,27 @@ const ReflowLayout: Component<{
   /** The tree root's signal attributes, as the authored tree carries them. */
   attrs: Record<string, string>;
 }> = (props) => {
+  const of = (section: ReflowSection): ShellNode[] =>
+    props.flow.sections.find((s) => s.section === section)?.nodes ?? [];
+  const title = () => of("title");
+  const controls = () => of("controls");
   return (
     <div class="skin-reflow" {...props.attrs}>
       <div class="skin-reflow-body">
-        <For each={props.flow.sections}>
+        {/* The title row: its titles wrap, its window controls stay at the end of its first line. */}
+        <Show when={title().length > 0 || controls().length > 0}>
+          <div class="skin-reflow-titlebar">
+            <div class="skin-reflow-section" data-reflow-section="title">
+              <For each={title()}>{(n) => props.node(n)}</For>
+            </div>
+            <Show when={controls().length > 0}>
+              <div class="skin-reflow-section" data-reflow-section="controls">
+                <For each={controls()}>{(n) => props.node(n)}</For>
+              </div>
+            </Show>
+          </div>
+        </Show>
+        <For each={props.flow.sections.filter((s) => !TITLE_ROW.has(s.section))}>
           {(s) => (
             <Show when={s.nodes.length > 0}>
               <div class="skin-reflow-section" data-reflow-section={s.section}>

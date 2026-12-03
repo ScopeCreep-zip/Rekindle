@@ -29,7 +29,8 @@ import { checkGeometry } from "../../geometry.ts";
 import { createCommunity, createIdentity, friendRow, friendsView, newUser, openChat, openCommunity, type User } from "../../journeys.ts";
 import { BUILTIN_DIR, members } from "../../skin-pack.ts";
 import { befriendFleet } from "../../social.ts";
-import { BUDDY_LIST, CHAT_DM, COMMUNITY, LOGIN, PROFILE, SETTINGS_PROFILE, SKIN_EDITOR, nativeWayland, treeLimits, type Size, type WindowCase } from "../../windows.ts";
+import { BUDDY_LIST, CHAT_DM, COMMUNITY, LOGIN, PROFILE, SETTINGS_PROFILE, SKIN_EDITOR, type Size, type WindowCase } from "../../window_cases.ts";
+import { nativeWayland, treeLimits } from "../../windows.ts";
 
 type Frame = "main" | "chat";
 

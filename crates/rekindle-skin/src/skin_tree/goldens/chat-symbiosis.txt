@@ -47,4 +47,4 @@ ButtonBar Group
   Separator3 Decor
   ButtonInfo Button
   Separator4 Decor
-ChatInfoViewButton Slot(InfoviewButton)
+ChatInfoViewButton Button target [-11, 0, 24, 115] art [11, 0, 13, 115] Size

@@ -364,6 +364,7 @@ fn inset_samples(add: &mut impl FnMut(&str, Value)) {
             left: 0,
             right: 54,
             max_width: Some(151),
+            top: 0,
         }),
     );
     add(
@@ -372,6 +373,16 @@ fn inset_samples(add: &mut impl FnMut(&str, Value)) {
             left: 0,
             right: 28,
             max_width: None,
+            top: 0,
+        }),
+    );
+    add(
+        "skin.nodeInset.top",
+        super::to(NodeInset {
+            left: 0,
+            right: 0,
+            max_width: None,
+            top: 36,
         }),
     );
 }

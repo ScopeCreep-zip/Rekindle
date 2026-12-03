@@ -85,7 +85,7 @@ popup InfoPopup
   XfireBottomRow Decor target [0, 0, 200, 117] art [0, 0, 200, 117] Frame
   XfireMiddleRow Decor target [0, 0, 200, 86] art [0, 0, 200, 86] Frame
   BackDrop Decor
-  InfoView InfoView
+  InfoView InfoView inset [0, 0] top 38
   ResizeRight Button target [-19, 0, 24, 320] art [19, 0, 5, 320] Size
   JoinButton Button target [0, -2, 47, 24] art [0, 2, 47, 20] Size
   JoinChatTab ButtonBar (page art)

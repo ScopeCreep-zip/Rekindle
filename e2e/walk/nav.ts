@@ -248,6 +248,10 @@ export async function openSettings(b: Browser, tab: string): Promise<void> {
   ).catch(() => {
     throw new Error(`Settings tab ${tab} did not become active (active: ${active || "none"})`);
   });
+  // Appearance lists the skins once the Host's library answers (and again
+  // after a reload): a shot or a press before then saw only Import and Edit
+  // (Linux skc45 chattree, bleed).
+  if (tab === "Appearance") await shown(b, '.skin-list input[type="radio"]');
 }
 
 /** One Settings tab as painted: its label, `aria-selected`, active class and underline colour. */

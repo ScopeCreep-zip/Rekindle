@@ -343,7 +343,7 @@ interface NodeTarget {
   rule: "size" | "spacing" | "short" | "frame";
 }
 
-/** `NodeInset`: px from the field's left and right edges (plan SK5). */
+/** `NodeInset`: px from the field's left and right edges (plan SK5), and an InfoView's top. */
 interface NodeInset {
   left: number;
   right: number;
@@ -354,6 +354,8 @@ interface NodeInset {
    * holds at every width.
    */
   maxWidth?: number;
+  /** An InfoView's: px the controls over its top reach into it; its content starts below them. */
+  top?: number;
 }
 
 /** A Host-placed node's words (`NodeLabel`, plan SK2-N4d). */
@@ -502,7 +504,14 @@ export type SkinLayoutRequest =
   | { type: "observe"; key: SkinLayoutKey; viewport: SkinViewport }
   | { type: "acknowledge"; key: SkinLayoutKey; viewport: SkinViewport };
 
-export type ReflowSection = "title" | "tabs" | "content" | "composer" | "actions" | "frame";
+export type ReflowSection =
+  | "title"
+  | "controls"
+  | "tabs"
+  | "content"
+  | "composer"
+  | "actions"
+  | "frame";
 type ReflowRegionState =
   | "normal"
   | "hover"

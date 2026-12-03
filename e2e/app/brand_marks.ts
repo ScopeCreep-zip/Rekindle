@@ -208,6 +208,28 @@ async function infoviewOverlaps(): Promise<string[]> {
  * (skin.actions `runShellOp`'s "has no handler in this window" toast):
  * Combat's info switch in a chat once raised one for its `groupPage`.
  */
+/**
+ * Every refused skin button in the current window that does not say why:
+ * shown disabled (`aria-disabled`, `data-state="disabled"`), it carries the
+ * Host's reason as both its description and its tooltip (plan CR1).
+ */
+async function unexplainedRefusals(): Promise<string[]> {
+  return (await browser.execute(() =>
+    Array.from(
+      document.querySelectorAll<HTMLElement>(
+        ':is(.skin-tree, .skin-reflow) [role="button"][aria-disabled="true"]'
+      )
+    )
+      .filter((el) => el.checkVisibility({ checkVisibilityCSS: true }))
+      .flatMap((el) => {
+        const why = el.getAttribute("aria-description") ?? "";
+        const ok =
+          el.dataset.state === "disabled" && why.trim() !== "" && el.getAttribute("title") === why;
+        return ok ? [] : [`${el.dataset.skinNode ?? el.className} is refused without its reason`];
+      })
+  )) as string[];
+}
+
 async function noUnhandledOps(owner: string, why: string): Promise<void> {
   await browser.switchToWindow(owner);
   await sleep(300);
@@ -329,20 +351,11 @@ export async function popupMarkFindings(
       await sleep(500);
       await shot(`${file}-${w.label}-popup-${name || id}`);
       opened.add(`${w.label}:${name}`);
-      if (file === "stealthx" && name === "ChatMenuPopup") {
-        const send = await browser.$('[data-skin-node="SendButton"][role="button"]');
-        const reason = "Send messages from the conversation window.";
-        if (
-          !(await send.isDisplayed()) ||
-          (await send.getAttribute("aria-label")) !== "Send Text" ||
-          (await send.getAttribute("aria-disabled")) !== "true" ||
-          (await send.getAttribute("data-state")) !== "disabled" ||
-          (await send.getAttribute("aria-description")) !== reason ||
-          (await send.getAttribute("title")) !== reason
-        ) {
-          found.push(`${w.label} popup ${name}: Send Text does not explain why it is disabled`);
-        }
-      }
+      // Every popup's refused buttons say why (CR1), in every pack: a
+      // button the Host refuses here (a popup's Send away from its
+      // conversation) is shown disabled, named, and carries the Host's
+      // reason as its description and its tooltip.
+      for (const f of await unexplainedRefusals()) found.push(`${w.label} popup ${name}: ${f}`);
       if (!checked.has(name)) {
         for (const f of await infoviewFindings(why)) found.push(`${w.label} popup ${name}: ${f}`);
         checked.add(name);
@@ -356,4 +369,52 @@ export async function popupMarkFindings(
   }
   await browser.switchToWindow(w.handle);
   return found;
+}
+
+/**
+ * Every popup a window's served tree launches that no launcher of that
+ * window opened, as `<window label>:<popup>` (one rule for every pack: a
+ * launcher whose popup never opens, StealthX's MENU in the community window
+ * once, is a finding wherever it is).
+ */
+export async function unopenedLaunches(
+  windows: { label: string; handle: string }[],
+  opened: Set<string>
+): Promise<string[]> {
+  const out: string[] = [];
+  for (const w of windows) {
+    await browser.switchToWindow(w.handle);
+    const names = (await browser.execute(async () => {
+      const frame = document.querySelector(".app-frame[data-skin-frame]");
+      const kind = frame?.getAttribute("data-skin-frame");
+      if (!kind) return [];
+      type Node = {
+        triggers?: { run: { kind: string; arg?: { popup?: string } } }[];
+        children?: Node[];
+      };
+      type Shell = { window: string; popup?: unknown; root: Node[] };
+      const internals = (
+        window as unknown as {
+          __TAURI_INTERNALS__: { invoke(cmd: string, args: unknown): Promise<unknown> };
+        }
+      ).__TAURI_INTERNALS__;
+      const got = (await internals.invoke("get_skin", { id: null })) as {
+        value: { shells?: Shell[] };
+      };
+      const shell = (got.value.shells ?? []).find((x) => x.window === kind && !x.popup);
+      const found = new Set<string>();
+      const walk = (ns: Node[]): void => {
+        for (const n of ns) {
+          for (const t of n.triggers ?? [])
+            if (t.run.kind === "launchPopup" && t.run.arg?.popup) found.add(t.run.arg.popup);
+          walk(n.children ?? []);
+        }
+      };
+      walk(shell?.root ?? []);
+      return [...found];
+    })) as string[];
+    for (const name of names)
+      if (!opened.has(`${w.label}:${name}`)) out.push(`${w.label}:${name} was never opened`);
+  }
+  return out;
 }

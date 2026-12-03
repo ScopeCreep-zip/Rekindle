@@ -20,6 +20,7 @@ pub use super::skin_tree_label::{LabelAlign, LabelStyle};
 pub use super::skin_tree_role::{Edge, LampKey, NodeRole, SlotKey, ViewKey, WindowButtonKind};
 
 pub use super::skin_tree_span::{share_of, Anchor, NodeSpan};
+pub use super::skin_tree_target::{NodeTarget, TargetRule};
 
 /// Where one piece of a component's image set draws in its tile's box
 /// (Xfire's `Image Type=`, spec A7; the engine's table, `Xfire.exe` UTF-16
@@ -189,6 +190,17 @@ pub struct NodeInset {
     /// at a wider window); `None` when `right` holds at every width.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_width: Option<u16>,
+    /// How far controls reach into an InfoView from its top edge, px: its
+    /// content starts below them (Onyx's `CloseInfoView` tab over its
+    /// InfoPopup's Infoview covered the first Activity line, Linux skc45).
+    /// A text field serves 0.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub top: u16,
+}
+
+// serde's `skip_serializing_if` hands the field by reference.
+const fn is_zero(v: &u16) -> bool {
+    *v == 0
 }
 
 /// The shell's built-in glyphs a [`NodeLabel`] may name.
@@ -220,42 +232,6 @@ pub enum NodeGlyph {
     WindowMinimize,
     #[serde(rename = "windowMaximize")]
     WindowMaximize,
-}
-
-/// How a node's served target meets WCAG 2.5.8 (plan SK7): `Size`, its
-/// target box is at least 24 x 24 px; `Spacing`, a neighbour left no room
-/// for 24 px, but the 24 px circle centred on its box meets no other target
-/// and no other undersized target's circle (the criterion's spacing
-/// exception); `Short`, neither holds (the pack lays its neighbours too
-/// close): a pack-layout finding, served with the box the node could grow
-/// to. `Frame`: a window-drag area ([`SkinNode::drag_area`]), served its
-/// pointer area with the holes cut over the controls it meets but no 2.5.8
-/// rule (plan SK11 lead decision): the criterion's targets are controls,
-/// and a title bar or a window's ground is no control (no OS sets a
-/// minimum for it). A resize grip is a control and takes the rule.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum TargetRule {
-    Size,
-    Spacing,
-    Short,
-    Frame,
-}
-
-/// The target box the Host serves a small interactive node (plan SK7, WCAG
-/// 2.5.8): its box grown about its art to 24 x 24 px (clamped to the
-/// window, stopped at its neighbours' targets), its art drawn at its own
-/// size inside. Measured at the window's served minimum.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct NodeTarget {
-    /// The target box `[x, y, w, h]`, `x` and `y` from the art box's
-    /// top-left (never positive).
-    #[serde(rename = "box")]
-    pub area: [i32; 4],
-    /// The art's rect `[x, y, w, h]` inside the target box.
-    pub art: [i32; 4],
-    pub rule: TargetRule,
 }
 
 /// A content-sized text (plan SK15b): Xfire's `Class=Text

@@ -44,6 +44,10 @@
     min-block-size: 0;
     overflow-x: hidden;
     overflow-y: auto;
+    /* Room for the focus ring (2px outline + 2px offset, 00-focus.css):
+     * the scroller clips, so a control at its edge kept a cut ring (Linux
+     * dp48: Alloy's attach button 3 px from it). */
+    padding: 4px;
   }
 
   /* One section: its items wrap, so a narrow window never scrolls sideways. */
@@ -56,8 +60,22 @@
     padding: 0.25rem;
   }
 
-  .skin-reflow-section[data-reflow-section="title"] {
+  /* The title row: the titles take the room and wrap; the window's
+   * controls keep one line at its end (Linux skc45: Onyx's restore and
+   * close wrapped under its title). */
+  .skin-reflow-titlebar {
+    display: flex;
+    align-items: flex-start;
     background: var(--color-xfire-bg-secondary);
+  }
+
+  .skin-reflow-section[data-reflow-section="title"] {
+    flex: 1 1 0;
+  }
+
+  .skin-reflow-section[data-reflow-section="controls"] {
+    flex: none;
+    flex-wrap: nowrap;
   }
 
   .skin-reflow-section[data-reflow-section="composer"] {
@@ -77,19 +95,50 @@
     white-space: nowrap;
   }
 
+  /* A slot's shell control lays as every reflowed control does (the
+   * Host's words over the theme, ADR 0024), never the pack's bitmap
+   * re-sliced to the word's width under a legibility plate: Linux dp48,
+   * Combat's ImButton art nine-sliced at the region's 4 px with the
+   * region's text backing over its middle. */
+  .skin-reflow [data-skin-role^="slot:"] .message-input-send-btn {
+    border: 1px solid var(--color-xfire-border);
+    border-image: none;
+    background: var(--color-xfire-bg-secondary);
+  }
+  .skin-reflow [data-skin-role^="slot:"] .message-input-send-btn::before {
+    content: none;
+  }
+
   .skin-reflow .chat-peer-status {
     flex-wrap: wrap;
     block-size: auto;
     min-block-size: var(--chrome-height);
   }
 
-  /* The window's content (its lists, the transcript) takes the room left,
-   * and keeps a usable height when the window is short. */
+  /* The window's content (its lists, the transcript) takes the room the
+   * title, composer and actions leave, and no more: it shrinks to a usable
+   * floor and scrolls inside, so the composer stays in view (Linux dp47:
+   * Classic's group chat grew its transcript to its messages and pushed
+   * the composer 17 px below the window). */
   .skin-reflow-section[data-reflow-section="content"] {
-    flex: 1 0 auto;
+    flex: 1 1 0;
     flex-direction: column;
     align-items: stretch;
-    min-block-size: 10rem;
+    min-block-size: 6rem;
+  }
+
+  /* A native view's slot (the transcript) is a column its shell part
+   * fills; the part scrolls inside it, never grows it. */
+  .skin-reflow [data-skin-role="slot:chatArea"] {
+    display: flex;
+    flex-direction: column;
+    min-block-size: 0;
+    overflow: hidden;
+  }
+
+  .skin-reflow [data-skin-role="slot:chatArea"] > .skin-slot-mount {
+    flex: 1 1 0;
+    block-size: auto;
   }
 
   .skin-reflow-section[data-reflow-section="content"] > [data-skin-node] {
@@ -203,6 +252,21 @@
     align-items: center;
     gap: 0.25rem;
     min-inline-size: 0;
+  }
+
+  /* A views container shows one view at a time, filling it: a column whose
+   * view takes its whole width and height, never a content-sized item in
+   * a wrapping row (Linux dp46: Classic's BuddyView 161 px wide, lowered
+   * to y 194 inside its 346 px TabbedControl). */
+  .skin-reflow [data-skin-role="views"]:not([hidden]) {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+  }
+
+  .skin-reflow [data-skin-role="views"] > [data-skin-node] {
+    flex: 1 1 auto;
+    min-block-size: 0;
   }
 
   /* A press plate: a part that takes the press with no art, words or parts

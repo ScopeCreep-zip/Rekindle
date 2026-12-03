@@ -33,4 +33,4 @@ ChatInnerBevel Decor
   ChatArea Slot(ChatArea)
   ChatDivider Decor
   ChatEdit Slot(ChatEdit)
-InfoViewButton Slot(InfoviewButton)
+InfoViewButton Button target [-11, 0, 24, 70] art [11, 0, 13, 70] Size

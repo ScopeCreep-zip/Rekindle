@@ -28,8 +28,8 @@ fn section(node: &SkinNode, inherited: ReflowSection) -> ReflowSection {
         | NodeRole::StatusText
         | NodeRole::StatusList
         | NodeRole::TitleBar
-        | NodeRole::ChatTitle
-        | NodeRole::WindowButton(_) => S::Title,
+        | NodeRole::ChatTitle => S::Title,
+        NodeRole::WindowButton(_) => S::Controls,
         NodeRole::TabStrip
         | NodeRole::Tab(_)
         | NodeRole::ViewTitle(_)
@@ -54,15 +54,13 @@ fn section(node: &SkinNode, inherited: ReflowSection) -> ReflowSection {
         _ if node.presses().any(|t| {
             matches!(
                 t.run,
-                SkinAction::Close
-                    | SkinAction::Minimize
-                    | SkinAction::Maximize
-                    | SkinAction::Menu(_)
+                SkinAction::Close | SkinAction::Minimize | SkinAction::Maximize
             )
         }) =>
         {
-            S::Title
+            S::Controls
         }
+        _ if node.presses().any(|t| matches!(t.run, SkinAction::Menu(_))) => S::Title,
         _ if inherited == S::Frame && node.interactive() => S::Actions,
         _ => inherited,
     }

@@ -42,7 +42,7 @@ fn every_title_strip_draws_each_words_once_and_its_window_controls_as_icons() {
             for r in flow
                 .nodes
                 .iter()
-                .filter(|r| r.section == ReflowSection::Title)
+                .filter(|r| matches!(r.section, ReflowSection::Title | ReflowSection::Controls))
             {
                 let at = format!("{} {:?} {}", pack.id, shell.window, r.id);
                 let n = nodes[r.id.as_str()];
@@ -471,4 +471,48 @@ fn no_omitted_node_takes_a_shown_node_with_it() {
         }
     }
     assert!(tabs >= 16, "only {tabs} tabs checked");
+}
+
+/// Linux skc45: Onyx's, Alloy's and Simple X's reflowed group chats wrapped
+/// their window controls under the title: the pack nests them in its
+/// `MenuBar`, and the menus and controls wrapped together. Every window
+/// control is served in the Controls section, which the title row lays as
+/// one unwrapped cluster at its end; the menus stay in Title.
+#[test]
+fn every_window_control_is_served_in_the_title_rows_controls() {
+    use rekindle_types::dto::skin_reflow::ReflowSection as S;
+    let mut controls = 0;
+    for pack in builtin::PACKS {
+        let canonical = validate::run(pack.bytes).unwrap();
+        let p = crate::package::read(&canonical.bytes).unwrap();
+        let m = crate::manifest::served(&p).unwrap();
+        let sheet = serve::stylesheet(&canonical.bytes, &canonical.address()).unwrap();
+        for shell in sheet.shells.iter().filter(|s| s.popup.is_none()) {
+            let Some(flow) = &shell.reflow else { continue };
+            let tree = m.windows[&shell.window].tree.as_ref().unwrap();
+            let mut stack: Vec<&SkinNode> = tree.root.iter().collect();
+            while let Some(n) = stack.pop() {
+                stack.extend(n.children.iter());
+                let Some(r) = flow.nodes.iter().find(|r| r.id == n.id) else {
+                    continue;
+                };
+                let at = format!("{} {:?} {}", pack.id, shell.window, n.id);
+                if super::window_control(n) && r.section != S::Frame {
+                    assert_eq!(
+                        r.section,
+                        S::Controls,
+                        "{at}: a window control outside the controls"
+                    );
+                    controls += 1;
+                } else if n.role == NodeRole::MenuTitle {
+                    assert_ne!(
+                        r.section,
+                        S::Controls,
+                        "{at}: a menu title among the window controls"
+                    );
+                }
+            }
+        }
+    }
+    assert!(controls >= 30, "only {controls} window controls checked");
 }

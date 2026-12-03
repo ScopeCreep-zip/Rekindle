@@ -102,10 +102,18 @@ const fn end(offset: i16, size: u16) -> NodeSpan {
 ///   bar's end) abuts `StatusChanger` (gap 0), whose target could take
 ///   only 21 px: it ends 3 px sooner, so the changer's target is 24 x 24
 ///   (x 329–353).
+/// - The chat info popup (196 px wide) lays its `ChatInfoViewButton`
+///   toggle, 13 px of art, on its last 13 px, its content
+///   (`ChatInfoContentContainer`, `IndentRight="18"`, `Popups.xml:82`) ending 5 px before
+///   it, and its resize strip `ChatInfoResizeR` (10 px, `JustX=Right` 13,
+///   `Popups.xml:59`) between them, so the toggle's target could take
+///   only 18 px: the content ends 6 px sooner (24 px from the edge) and
+///   the strip moves 11 px in (`JustX=Right` 24, x 162–172), so the
+///   toggle's target is 24 px wide (x 172–196) and meets neither.
 ///
 /// Every node, trigger and art is kept; only these spans move, in every
 /// window that holds the node.
-fn moves() -> [Move; 4] {
+fn moves() -> [Move; 6] {
     [
         Move {
             id: "ButtonMinimize",
@@ -126,6 +134,16 @@ fn moves() -> [Move; 4] {
             id: "Status",
             from: NodeSpan::Stretch { start: 5, end: 18 },
             to: NodeSpan::Stretch { start: 5, end: 21 },
+        },
+        Move {
+            id: "ChatInfoResizeR",
+            from: end(13, 10),
+            to: end(24, 10),
+        },
+        Move {
+            id: "ChatInfoContentContainer",
+            from: NodeSpan::Stretch { start: 0, end: 18 },
+            to: NodeSpan::Stretch { start: 0, end: 24 },
         },
     ]
 }

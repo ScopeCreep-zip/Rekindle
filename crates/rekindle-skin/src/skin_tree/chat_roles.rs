@@ -122,11 +122,14 @@ fn by_key(k: &str) -> Option<Role> {
         "chatmenubutton" | "groupchatmenubutton" | "gamebutton" => {
             Some(Role::Acts(R::Button, None))
         }
-        // XGlow's `[ViewInfoButton]` (`ChatSkin.ini:248`).
+        // The InfoView toggle (XGlow's `[ViewInfoButton]`, `ChatSkin.ini:248`;
+        // Simple X's `[InfoViewButton]` `Skin.Name=Infoskin`): a pack
+        // button run by its own trigger, as on the buddy list
+        // (`roles::info_toggle`): its `LaunchSkin` opens the pack's InfoView
+        // popup, which follows the window's selection, the chat's peer.
+        // Served as a slot, no mount drew it and it laid 0 x 0 (Linux dp46).
         "chatinfoviewbutton" | "infoviewbutton" | "chatexpandbutton" | "expandbutton"
-        | "viewinfobutton" => {
-            shows(R::Slot(SlotKey::InfoviewButton))
-        }
+        | "viewinfobutton" => Some(Role::Acts(R::Button, None)),
         _ => None,
     }
 }

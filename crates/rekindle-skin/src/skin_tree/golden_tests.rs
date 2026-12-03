@@ -37,6 +37,9 @@ pub(super) fn lines(nodes: &[SkinNode], depth: usize, out: &mut String) {
             if let Some(m) = i.max_width {
                 let _ = write!(out, " max {m}");
             }
+            if i.top > 0 {
+                let _ = write!(out, " top {}", i.top);
+            }
         }
         if let Some(t) = n.target {
             let _ = write!(out, " target {:?} art {:?} {:?}", t.area, t.art, t.rule);
@@ -345,7 +348,8 @@ fn a_clear_name_field_serves_no_inset() {
         Some(NodeInset {
             left: 0,
             right: 54,
-            max_width: Some(151)
+            max_width: Some(151),
+            top: 0,
         })
     );
     assert_eq!(name_field("xfire-classic").inset, None);
@@ -568,4 +572,23 @@ fn every_declared_status_field_is_laid_once() {
             .sum();
         assert_eq!(laid, 1, "{id}: {laid} status fields");
     }
+}
+
+/// Linux skc45: Onyx's `CloseInfoView` tab (47 x 20 at y 23) lies over the
+/// top of its InfoPopup's Infoview (y 7), and the first Activity line ran
+/// under it. The Infoview serves a top inset of the tab's press area's
+/// reach: its 24 px target (plan SK7) centred on the 20 px art ends at
+/// y 45, 45 - 7 = 38 px, and the content starts below it.
+#[test]
+fn an_infoview_starts_below_the_controls_over_its_top() {
+    let popup = main_layout("onyx").popups.remove("InfoPopup").unwrap();
+    let mut stack: Vec<&SkinNode> = popup.tree.root.iter().collect();
+    let view = loop {
+        let n = stack.pop().expect("onyx InfoPopup: no InfoView");
+        if n.role == NodeRole::InfoView {
+            break n.clone();
+        }
+        stack.extend(&n.children);
+    };
+    assert_eq!(view.inset.map(|i| i.top), Some(38));
 }

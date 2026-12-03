@@ -269,6 +269,8 @@
   [data-skin-role="infoView"] > .skin-tree-view-content {
     background-color: var(--color-xfire-bg-secondary);
     padding: 6px;
+    /* Below the controls the pack lays over its top (the Host's inset). */
+    padding-block-start: calc(6px + var(--field-inset-top, 0px));
   }
 
   /* In the pack's chatSend slot the pack's Send art is the control: our

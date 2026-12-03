@@ -18,7 +18,13 @@ import { applySkin, skinShown } from "../../journeys_skins.ts";
 import { shot } from "../../shots.ts";
 import { builtinPacks } from "../../skin-pack.ts";
 import { befriendFleet } from "../../social.ts";
-import { layAuthored, nativeWayland, sizeWindow, skinLayoutShown } from "../../windows.ts";
+import {
+  layAuthored,
+  nativeWayland,
+  servedMode,
+  sizeWindow,
+  skinLayoutShown,
+} from "../../windows.ts";
 
 /** What the window draws of its titles: each drawn title's words, and each menu trigger's name. */
 interface Titles {
@@ -106,57 +112,88 @@ describe("a pack's menu and view titles draw the Host's words (s54combat)", func
     await stopFleet(peers);
   });
 
-  it("combat: the buddy list's and chat window's titles show their words, each menu named by the Host", async () => {
-    const href = await apply(me, "combat");
-    if (!(await layAuthored(browser, "combat buddy list titles"))) return;
-    const buddy = await titles();
-    console.log(`[titles] combat buddy list: ${JSON.stringify(buddy)}`);
-    await shot("combat-buddy-titles");
-    await openChat(browser, "Cara");
-    await skinShown(browser, href);
-    if (!(await layAuthored(browser, "combat chat titles"))) return;
-    const chat = await titles();
-    console.log(`[titles] combat chat: ${JSON.stringify(chat)}`);
-    await shot("combat-chat-titles");
-    expect({ blank: buddy.blank, unnamed: buddy.unnamed }).toEqual({ blank: [], unnamed: [] });
-    expect({ blank: chat.blank, unnamed: chat.unnamed }).toEqual({ blank: [], unnamed: [] });
-    // The words Combat's titles were missing (Host labels: the pack's words, rebranded).
-    expect(buddy.menuTitles.length).toBeGreaterThan(0);
-    expect(buddy.viewTitles.length).toBeGreaterThan(0);
-    expect(chat.menuTitles.length).toBeGreaterThan(0);
-    await browser.closeWindow();
-  });
+  // Linux s54combat: Combat's titles drew no words. In every pack, the
+  // buddy list's and chat window's drawn titles show their words and each
+  // menu trigger has the Host's name (a window laid reflowed is checked so
+  // by layAuthored, never passed silently).
+  for (const pack of builtinPacks()) {
+    it(`${pack.file}: the buddy list's and chat window's titles show their words, each menu named by the Host`, async () => {
+      const href = await apply(me, pack.file);
+      const found: string[] = [];
+      const check = async (where: string): Promise<void> => {
+        if (!(await layAuthored(browser, `${pack.file} ${where} titles`))) return;
+        const got = await titles();
+        console.log(`[titles] ${pack.file} ${where}: ${JSON.stringify(got)}`);
+        await shot(`${pack.file}-${where}-titles`);
+        for (const b of got.blank) found.push(`${where}: blank title ${b}`);
+        for (const u of got.unnamed) found.push(`${where}: unnamed menu ${u}`);
+      };
+      await check("buddy");
+      await openChat(browser, "Cara");
+      await skinShown(browser, href);
+      await check("chat");
+      await browser.closeWindow();
+      expect(found).toEqual([]);
+    });
+  }
 
-  it("xslimfire: reflowed, each menu title's words are drawn once, every press part kept", async () => {
-    await apply(me, "xslimfire");
-    if (nativeWayland(browser)) {
-      console.log(
-        "[titles] xslimfire: native Wayland, the window keeps its size; reflowed pass skipped"
-      );
-      return;
-    }
-    const size = await browser.getWindowSize();
-    await sizeWindow(browser, { width: 220, height: 320 });
-    await skinLayoutShown(browser, "reflowed", "xslimfire squeezed");
-    const got = (await browser.execute(() => {
-      const shown = (e: Element): boolean =>
-        !e.closest("[hidden]") && e.getBoundingClientRect().width > 0;
-      const labels = Array.from(
-        document.querySelectorAll<HTMLElement>(".skin-reflow .skin-node-label-text")
-      )
-        .filter(shown)
-        .map((t) => (t.textContent ?? "").trim())
-        .filter(Boolean);
-      const twice = [...new Set(labels.filter((w, i) => labels.indexOf(w) !== i))];
-      const triggers = Array.from(
-        document.querySelectorAll<HTMLElement>(".skin-reflow .skin-menu")
-      ).filter(shown).length;
-      return { labels, twice, triggers };
-    })) as { labels: string[]; twice: string[]; triggers: number };
-    console.log(`[titles] xslimfire reflowed: ${JSON.stringify(got)}`);
-    await shot("xslimfire-reflowed-titles");
-    await sizeWindow(browser, size);
-    expect(got.twice).toEqual([]);
-    expect(got.triggers).toBeGreaterThan(0);
-  });
+  // Linux skc37: reflowed, menu titles were drawn twice (a title and its
+  // text layer). In every pack's reflowed buddy list no words are drawn
+  // twice for different actions (two controls for one action keep theirs,
+  // as the Host's rule says), and a pack's menus keep their triggers. On
+  // native Wayland the window keeps its size: where that lays reflowed it is
+  // checked so, and otherwise the size must ask for the authored layout it
+  // lays (ADR 0024), never a silent pass.
+  for (const pack of builtinPacks()) {
+    it(`${pack.file}: reflowed, each menu title's words are drawn once, every menu kept`, async () => {
+      await apply(me, pack.file);
+      const size = await browser.getWindowSize();
+      if (nativeWayland(browser)) {
+        const view = (await browser.execute(() => ({
+          width: innerWidth,
+          height: innerHeight,
+        }))) as {
+          width: number;
+          height: number;
+        };
+        const served = await servedMode(browser, view);
+        if (!served) throw new Error(`${pack.file}: the buddy list lays no skin tree`);
+        await skinLayoutShown(browser, served.want, `${pack.file} kept (${served.why})`);
+        if (served.want === "authored") return;
+      } else {
+        await sizeWindow(browser, { width: 220, height: 320 });
+        await skinLayoutShown(browser, "reflowed", `${pack.file} squeezed`);
+      }
+      const got = (await browser.execute(() => {
+        const shown = (e: Element): boolean =>
+          !e.closest("[hidden]") && e.getBoundingClientRect().width > 0;
+        const words = new Map<string, Set<string>>();
+        for (const t of Array.from(
+          document.querySelectorAll<HTMLElement>(".skin-reflow .skin-node-label-text")
+        ).filter(shown)) {
+          const w = (t.textContent ?? "").trim().toLowerCase();
+          if (!w) continue;
+          const owner = t.closest<HTMLElement>("[data-skin-node]");
+          const run =
+            owner?.closest<HTMLElement>("[data-skin-action]")?.dataset.skinAction ??
+            owner?.dataset.skinNode ??
+            "";
+          words.set(w, (words.get(w) ?? new Set()).add(run));
+        }
+        const twice = [...words].filter(([, runs]) => runs.size > 1).map(([w]) => w);
+        const menus = Array.from(
+          document.querySelectorAll<HTMLElement>('.skin-reflow [data-skin-role="menuTitle"]')
+        ).filter(shown).length;
+        const triggers = Array.from(
+          document.querySelectorAll<HTMLElement>(".skin-reflow .skin-menu")
+        ).filter(shown).length;
+        return { twice, menus, triggers };
+      })) as { twice: string[]; menus: number; triggers: number };
+      console.log(`[titles] ${pack.file} reflowed: ${JSON.stringify(got)}`);
+      await shot(`${pack.file}-reflowed-titles`);
+      if (!nativeWayland(browser)) await sizeWindow(browser, size);
+      expect(got.twice).toEqual([]);
+      if (got.menus > 0) expect(got.triggers).toBeGreaterThan(0);
+    });
+  }
 });

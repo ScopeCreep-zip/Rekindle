@@ -143,7 +143,19 @@ fn lay(
             end: -outsets.bottom.cast_signed(),
         },
     );
-    refs.insert(window_name.to_ascii_lowercase(), whole);
+    // The launching window by any name the packs give it: its root tile's
+    // component (and name, below), or the engine's own window names. A
+    // chat window's popup names the window as its pack copied it (Onyx's
+    // `ChatInfoPopup` `X="MainWindow.RIGHT-4"`, `popups.xml:20`, launched
+    // from `OnyxChatWindow`; Symbiosis's `ChatWindow.Right-13` from its
+    // `ChatMainWindow`), and Xfire's loader, which refuses an anchor tile
+    // it cannot find (xSLIMFIRE's NOTICE), loaded both.
+    refs.insert(window_name.to_ascii_lowercase(), whole.clone());
+    for alias in ["mainwindow", "chatwindow"] {
+        if !refs.spans.contains_key(alias) {
+            refs.insert(alias.to_owned(), whole.clone());
+        }
+    }
     let both = (&refs, &Sizes::new());
     let x = in_window(
         axis(&placed, &X, width, None, (false, true), both)?,

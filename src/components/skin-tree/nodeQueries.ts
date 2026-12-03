@@ -116,6 +116,22 @@ export function rightMenu(n: ShellNode): EngineMenu | undefined {
 }
 
 /** `kind[:key]`: the served role, stable across every pack and window. */
+/**
+ * The Host's inset of `n` as the custom properties its rules read: a text
+ * field's left and right (plan SK5), an InfoView's top.
+ */
+export function insetStyle(n: ShellNode): Record<string, string> | undefined {
+  const i = n.inset;
+  const px = (v = 0) => `${v}px`;
+  return (
+    i && {
+      "--field-inset-left": px(i.left),
+      "--field-inset-right": px(i.right),
+      "--field-inset-top": px(i.top),
+    }
+  );
+}
+
 export function roleAttr(n: ShellNode): string {
   const r = n.role;
   return "key" in r ? `${r.kind}:${r.key}` : r.kind;

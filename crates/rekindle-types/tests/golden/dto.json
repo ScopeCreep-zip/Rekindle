@@ -1902,6 +1902,11 @@
     "maxWidth": 151,
     "right": 54
   },
+  "skin.nodeInset.top": {
+    "left": 0,
+    "right": 0,
+    "top": 36
+  },
   "skin.nodeSpan.after": {
     "at": {
       "kind": "after",
