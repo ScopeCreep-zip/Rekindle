@@ -159,6 +159,51 @@ async function launchers(): Promise<string[]> {
 const isPopup = (h: string): boolean => h.startsWith("popup-");
 
 /**
+ * What the open popup's Infoview, where it holds one, gets wrong: sections
+ * that paint nothing, or blocks drawn over one another.
+ */
+async function infoviewFindings(why: string): Promise<string[]> {
+  const section = "[data-skin-role=infoView] .infoview-section";
+  if (!(await browser.execute(() => document.querySelector("[data-skin-role=infoView]") !== null)))
+    return [];
+  await waitUntil(
+    async () => browser.execute((selector) => document.querySelector(selector) !== null, section),
+    WAIT_MS,
+    `${why}: no Infoview sections`
+  );
+  const found = await infoviewOverlaps();
+  if ((await painted(browser, section)).changed === 0)
+    found.push("the Infoview section paints no pixels");
+  return found;
+}
+
+/**
+ * Where the open Infoview's blocks (its sections and Activity feed) draw
+ * over one another: each keeps its height and the Infoview scrolls (Linux
+ * skc37: Combat's 173 x 184 info skin drew Activity over "Your
+ * Communities").
+ */
+async function infoviewOverlaps(): Promise<string[]> {
+  return (await browser.execute(() => {
+    const view = document.querySelector("[data-skin-role=infoView] .infoview");
+    if (!view) return [];
+    const blocks = Array.from(view.children).map((el) => ({
+      name: (el as HTMLElement).getAttribute("aria-label") ?? el.className,
+      r: el.getBoundingClientRect(),
+      over: el.scrollHeight > el.clientHeight + 1,
+    }));
+    const out: string[] = [];
+    for (const [i, b] of blocks.entries()) {
+      if (b.over) out.push(`the Infoview's ${b.name} is shorter than its content`);
+      const next = blocks[i + 1];
+      if (next && next.r.top < b.r.bottom - 1)
+        out.push(`the Infoview's ${b.name} overlaps ${next.name}`);
+    }
+    return out;
+  })) as string[];
+}
+
+/**
  * Fails when the window `owner` shows an operation no runner of it takes
  * (skin.actions `runShellOp`'s "has no handler in this window" toast):
  * Combat's info switch in a chat once raised one for its `groupPage`.
@@ -299,20 +344,7 @@ export async function popupMarkFindings(
         }
       }
       if (!checked.has(name)) {
-        const section = "[data-skin-role=infoView] .infoview-section";
-        if (
-          await browser.execute(() => document.querySelector("[data-skin-role=infoView]") !== null)
-        ) {
-          await waitUntil(
-            async () =>
-              browser.execute((selector) => document.querySelector(selector) !== null, section),
-            WAIT_MS,
-            `${why}: no Infoview sections`
-          );
-          if ((await painted(browser, section)).changed === 0) {
-            found.push(`${w.label} popup ${name}: the Infoview section paints no pixels`);
-          }
-        }
+        for (const f of await infoviewFindings(why)) found.push(`${w.label} popup ${name}: ${f}`);
         checked.add(name);
         for (const f of await marksUnbranded(marks)) found.push(`${w.label} popup ${name}: ${f}`);
       }

@@ -64,6 +64,14 @@
     font-family: var(--font-family-xfire);
   }
 
+  /* Each section keeps its content's height and the Infoview scrolls: in a
+   * short panel (Combat's 173 x 184 info skin from chat, Linux skc37) the
+   * Activity feed (min-height 0) shrank under its words, which spilled over
+   * "Your Communities" while "Friends Playing Now" fell out of reach. */
+  .infoview > * {
+    flex-shrink: 0;
+  }
+
   .infoview-section {
     display: flex;
     flex-direction: column;
