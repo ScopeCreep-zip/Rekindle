@@ -136,9 +136,7 @@ function placeFaults(): string[] {
     if (over) result.push(`Grip ${(g as HTMLElement).dataset.reflowEdge} lies over ${id(over)}`);
   }
   // Measured against what shows, as the grips are: a control's part
-  // clipped by the body is under nothing a user can press (Linux skc45:
-  // the group chat's Call met ResizeBottom only in its clipped part; the
-  // grip check, measured so, found nothing).
+  // clipped by the body is under nothing a user can press.
   for (const m of Array.from(root.querySelectorAll("[data-reflow-show=mount]"))) {
     const over = seen(m) && !m.matches("[data-skin-role=drag]") ? lies(m) : undefined;
     if (over) result.push(`Mount ${id(m)} lies over ${id(over)}`);
