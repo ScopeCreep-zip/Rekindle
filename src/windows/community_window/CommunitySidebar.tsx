@@ -51,7 +51,8 @@ const CommunitySidebar: Component<{ vm: CommunityVm }> = (props) => {
           vm.handleSelectCommunity(id);
           vm.setShowSettings(true);
         }}
-        onLeave={() => void handleLeaveCommunity(vm.selectedCommunityId())}
+        // The row's own community, not the selected one (menu audit §1).
+        onLeave={(id) => void handleLeaveCommunity(id)}
       />
       <Show when={vm.activeCommunity()}>
         <div class="community-sidebar-header">

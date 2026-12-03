@@ -1,10 +1,11 @@
-import { ContextMenu } from "@kobalte/core/context-menu";
 import { type Component, createMemo, createSignal, For, type JSX, Show } from "solid-js";
+import type { MenuNode } from "../../ipc/commands/dto_skin_menu";
 import type { Category, Channel, Member } from "../../stores/community.store";
 import { voiceState } from "../../stores/voice.store";
 import { rovingList } from "../../utils/roving_list";
 import type { GlyphName } from "../common/glyph_art";
 import SkinGlyph from "../common/SkinGlyph";
+import { callHandler, type Handler, RowMenu } from "../menu/RowMenu";
 import CategoryHeader from "./CategoryHeader";
 
 interface ChannelListProps {
@@ -24,8 +25,10 @@ interface ChannelListProps {
   onRenameCategory?: (categoryId: string, currentName: string) => void;
   onDeleteCategory?: (categoryId: string) => void;
   onCreateCategory?: () => void;
-  onSetNotification?: (channelId: string, level: "all" | "mentions" | "nothing") => void;
+  onSetNotification?: (channelId: string, level: NotifyLevel) => void;
 }
+
+type NotifyLevel = "all" | "mentions" | "nothing";
 
 /** The presence badge's meaning in words, so its number never reads as unread. */
 function membersHere(n: number): string {
@@ -99,113 +102,142 @@ const ChannelList: Component<ChannelListProps> = (props) => {
     return "channel-icon";
   }
 
-  function channelMenu(channel: Channel): JSX.Element {
-    return (
-      <ContextMenu.Portal>
-        <ContextMenu.Content class="context-menu">
-          {/* Never-hide: listed always, disabled with the Host's reason. */}
-          <ContextMenu.Item
-            class="context-menu-item"
-            disabled={props.manageDenied !== null}
-            title={props.manageDenied ?? undefined}
-            onSelect={() => props.onRename?.(channel.id, channel.name)}
-          >
-            <SkinGlyph name="pencil" class="context-menu-icon" />
-            Rename Channel
-          </ContextMenu.Item>
-          <ContextMenu.Item
-            class="context-menu-item context-menu-item-danger"
-            disabled={props.manageDenied !== null}
-            title={props.manageDenied ?? undefined}
-            onSelect={() => props.onDelete?.(channel.id)}
-          >
-            <SkinGlyph name="delete" class="context-menu-icon" />
-            Delete Channel
-          </ContextMenu.Item>
-          <Show when={props.onSetNotification}>
-            <ContextMenu.Item
-              class="context-menu-item"
-              onSelect={() => props.onSetNotification!(channel.id, "all")}
-            >
-              <SkinGlyph name="bell" class="context-menu-icon" />
-              Notify: All
-            </ContextMenu.Item>
-            <ContextMenu.Item
-              class="context-menu-item"
-              onSelect={() => props.onSetNotification!(channel.id, "mentions")}
-            >
-              <SkinGlyph name="bell" class="context-menu-icon" />
-              Notify: Mentions
-            </ContextMenu.Item>
-            <ContextMenu.Item
-              class="context-menu-item"
-              onSelect={() => props.onSetNotification!(channel.id, "nothing")}
-            >
-              <SkinGlyph name="bell" class="context-menu-icon" />
-              Notify: Nothing
-            </ContextMenu.Item>
-          </Show>
-        </ContextMenu.Content>
-      </ContextMenu.Portal>
-    );
+  /** Never-hide: every item is listed; one we may not run is disabled with
+   *  the Host's reason. Notifications are one choice, marked where the Host
+   *  holds it. */
+  function channelMenu(channel: Channel): MenuNode<Handler>[] {
+    const manage = { refusal: props.manageDenied, target: channelTarget(channel) };
+    const nodes: MenuNode<Handler>[] = [
+      {
+        kind: "action",
+        id: "channel.rename",
+        label: "Rename Channel",
+        ...manage,
+        run: () => props.onRename?.(channel.id, channel.name),
+      },
+      {
+        kind: "action",
+        id: "channel.delete",
+        label: "Delete Channel",
+        danger: true,
+        ...manage,
+        run: () => props.onDelete?.(channel.id),
+      },
+    ];
+    const notify = props.onSetNotification;
+    if (!notify) return nodes;
+    const level = (value: NotifyLevel, label: string) => ({
+      id: `channel.notify.${value}`,
+      label,
+      value,
+      run: () => notify(channel.id, value),
+    });
+    return [
+      ...nodes,
+      { kind: "separator", id: "channel.sep.notify" },
+      {
+        kind: "submenu",
+        id: "channel.notifications",
+        label: "Notifications",
+        target: channelTarget(channel),
+        items: [
+          {
+            kind: "radioGroup",
+            id: "channel.notify",
+            label: "Notifications",
+            selected: channel.notificationLevel ?? null,
+            options: [
+              level("all", "All Messages"),
+              level("mentions", "Only Mentions"),
+              level("nothing", "Nothing"),
+            ],
+          },
+        ],
+      },
+    ];
   }
+
+  function categoryMenu(cat: Category): MenuNode<Handler>[] {
+    const manage = { refusal: props.manageDenied };
+    return [
+      {
+        kind: "action",
+        id: "category.rename",
+        label: "Rename Category",
+        ...manage,
+        run: () => props.onRenameCategory?.(cat.id, cat.name),
+      },
+      {
+        kind: "action",
+        id: "category.delete",
+        label: "Delete Category",
+        danger: true,
+        ...manage,
+        run: () => props.onDeleteCategory?.(cat.id),
+      },
+    ];
+  }
+
+  const channelTarget = (channel: Channel) => ({
+    kind: "channel" as const,
+    communityId: props.communityId,
+    channelId: channel.id,
+  });
 
   function renderChannel(channel: Channel): JSX.Element {
     return (
-      <ContextMenu>
-        <ContextMenu.Trigger
-          as="div"
-          class={`channel-item ${props.selectedId === channel.id ? "channel-item-selected" : ""}`}
-          onClick={() => props.onSelect(channel.id)}
-          onKeyDown={(e: KeyboardEvent) => {
+      <RowMenu
+        attrs={{
+          class: `channel-item ${props.selectedId === channel.id ? "channel-item-selected" : ""}`,
+          onClick: () => props.onSelect(channel.id),
+          onKeyDown: (e: KeyboardEvent) => {
             if (e.key === "Enter" && e.target === e.currentTarget) props.onSelect(channel.id);
-          }}
-        >
-          <SkinGlyph name={channelIcon(channel)} class={channelIconClass(channel)} />
-          <span class="channel-name">{channel.name}</span>
-          <Show when={channel.locked}>
-            <span
-              class="channel-locked"
-              role="img"
-              title={channel.lockedReason}
-              aria-label={channel.lockedReason ? `Locked: ${channel.lockedReason}` : "Locked"}
-            >
-              <SkinGlyph name="lock" class="channel-locked-icon" />
+          },
+        }}
+        nodes={channelMenu(channel)}
+        run={callHandler}
+      >
+        <SkinGlyph name={channelIcon(channel)} class={channelIconClass(channel)} />
+        <span class="channel-name">{channel.name}</span>
+        <Show when={channel.locked}>
+          <span
+            class="channel-locked"
+            role="img"
+            title={channel.lockedReason}
+            aria-label={channel.lockedReason ? `Locked: ${channel.lockedReason}` : "Locked"}
+          >
+            <SkinGlyph name="lock" class="channel-locked-icon" />
+          </span>
+        </Show>
+        {(presenceByChannel()[channel.id] ?? 0) > 0 && (
+          <span
+            class="channel-presence-badge"
+            role="img"
+            title={membersHere(presenceByChannel()[channel.id])}
+            aria-label={membersHere(presenceByChannel()[channel.id])}
+          >
+            <span class="channel-presence-dot" aria-hidden="true">
+              ●
             </span>
-          </Show>
-          {(presenceByChannel()[channel.id] ?? 0) > 0 && (
-            <span
-              class="channel-presence-badge"
-              role="img"
-              title={membersHere(presenceByChannel()[channel.id])}
-              aria-label={membersHere(presenceByChannel()[channel.id])}
-            >
-              <span class="channel-presence-dot" aria-hidden="true">
-                ●
-              </span>
-              {presenceByChannel()[channel.id]}
-            </span>
-          )}
-          {channel.unreadCount > 0 && (
-            <span class="channel-unread-badge">{channel.unreadCount}</span>
-          )}
-          {channel.type === "voice" && (
-            <button
-              type="button"
-              class="channel-voice-join-btn"
-              title="Join Voice"
-              aria-label={`Join voice channel ${channel.name}`}
-              onClick={(e) => {
-                e.stopPropagation();
-                props.onVoiceJoin?.(channel.id);
-              }}
-            >
-              <SkinGlyph name="phone" />
-            </button>
-          )}
-        </ContextMenu.Trigger>
-        {channelMenu(channel)}
-      </ContextMenu>
+            {presenceByChannel()[channel.id]}
+          </span>
+        )}
+        {channel.unreadCount > 0 && <span class="channel-unread-badge">{channel.unreadCount}</span>}
+        {channel.type === "voice" && (
+          <button
+            type="button"
+            class="channel-voice-join-btn"
+            title="Join Voice"
+            aria-label={`Join voice channel ${channel.name}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              props.onVoiceJoin?.(channel.id);
+            }}
+          >
+            <SkinGlyph name="phone" />
+          </button>
+        )}
+      </RowMenu>
     );
   }
 
@@ -223,39 +255,15 @@ const ChannelList: Component<ChannelListProps> = (props) => {
                 fallback={<div class="channel-section-header">Channels</div>}
               >
                 {(cat) => (
-                  <ContextMenu>
-                    {/* Never-hide: the category's menu is always there; its items are
-                        disabled with the Host's reason when we may not manage channels. */}
-                    <ContextMenu.Trigger as="div">
-                      <CategoryHeader
-                        name={cat().name}
-                        isExpanded={!isCollapsed()}
-                        onToggle={() => toggleCategory(cat().id)}
-                      />
-                    </ContextMenu.Trigger>
-                    <ContextMenu.Portal>
-                      <ContextMenu.Content class="context-menu">
-                        <ContextMenu.Item
-                          class="context-menu-item"
-                          disabled={props.manageDenied !== null}
-                          title={props.manageDenied ?? undefined}
-                          onSelect={() => props.onRenameCategory?.(cat().id, cat().name)}
-                        >
-                          <SkinGlyph name="pencil" class="context-menu-icon" />
-                          Rename Category
-                        </ContextMenu.Item>
-                        <ContextMenu.Item
-                          class="context-menu-item context-menu-item-danger"
-                          disabled={props.manageDenied !== null}
-                          title={props.manageDenied ?? undefined}
-                          onSelect={() => props.onDeleteCategory?.(cat().id)}
-                        >
-                          <SkinGlyph name="delete" class="context-menu-icon" />
-                          Delete Category
-                        </ContextMenu.Item>
-                      </ContextMenu.Content>
-                    </ContextMenu.Portal>
-                  </ContextMenu>
+                  // Never-hide: the category's menu is always there; its items are
+                  // disabled with the Host's reason when we may not manage channels.
+                  <RowMenu nodes={categoryMenu(cat())} run={callHandler}>
+                    <CategoryHeader
+                      name={cat().name}
+                      isExpanded={!isCollapsed()}
+                      onToggle={() => toggleCategory(cat().id)}
+                    />
+                  </RowMenu>
                 )}
               </Show>
               <Show when={!isCollapsed()}>

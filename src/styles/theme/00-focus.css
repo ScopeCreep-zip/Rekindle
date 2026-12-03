@@ -33,6 +33,7 @@
   [role="option"]:focus-visible,
   [role="tab"]:focus-visible,
   [role="menuitem"]:focus-visible,
+  [role="menuitemcheckbox"]:focus-visible,
   [role="menuitemradio"]:focus-visible,
   [role="row"]:focus-visible,
   .category-header:focus-visible,

@@ -5,6 +5,7 @@ import type { UserStatus } from "../../stores/auth.store";
 import { setAuthState } from "../../stores/auth.store";
 import { addToast } from "../../stores/toast.store";
 import { errorMessage } from "../../utils/error";
+import { MENU_FIT } from "../menu/menu_place";
 import StatusDot from "./StatusDot";
 
 interface StatusOption {
@@ -35,7 +36,7 @@ export function handleSelectStatus(value: string): void {
 
 const StatusPicker: Component<StatusPickerProps> = (props) => {
   return (
-    <DropdownMenu placement="top-start">
+    <DropdownMenu placement="top-start" {...MENU_FIT}>
       <DropdownMenu.Trigger class="buddy-item status-picker">
         <StatusDot status={props.currentStatus} />
         <span class="buddy-name">
@@ -45,7 +46,7 @@ const StatusPicker: Component<StatusPickerProps> = (props) => {
         <span class="status-picker-arrow" aria-hidden="true" />
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content class="context-menu status-picker-dropdown">
+        <DropdownMenu.Content class="context-menu menu-panel status-picker-dropdown">
           <DropdownMenu.RadioGroup value={props.currentStatus} onChange={handleSelectStatus}>
             <For each={statusOptions}>
               {(option) => (
@@ -53,10 +54,13 @@ const StatusPicker: Component<StatusPickerProps> = (props) => {
                 // `MenuRadioItem`, closeOnSelect false): choosing a status
                 // closes the picker, as Xfire's did.
                 <DropdownMenu.RadioItem
-                  class="context-menu-item"
+                  class="context-menu-item menu-row"
                   value={option.value}
                   closeOnSelect
                 >
+                  <span class="menu-row-mark" aria-hidden="true">
+                    <DropdownMenu.ItemIndicator class="menu-mark menu-mark-radio" />
+                  </span>
                   <StatusDot status={option.value} />
                   <span class="status-picker-label">{option.label}</span>
                 </DropdownMenu.RadioItem>

@@ -22,7 +22,6 @@ import { shownSkin } from "../../hooks/useSkin";
 import type { SkinSignalSet } from "../../ipc/commands/dto_skin_run";
 import type {
   EngineMenu,
-  MenuItem,
   ShellNode,
   SkinAction,
   SkinShell,
@@ -61,7 +60,14 @@ import {
   type TreeState,
 } from "./signalEffects";
 import { useSlotRegister } from "./slots";
-import { buttonName, hostMenuName, LabelsAbove, TreeCtx, useTree } from "./tree_context";
+import {
+  buttonName,
+  hostMenuName,
+  LabelsAbove,
+  shellMenus,
+  TreeCtx,
+  useTree,
+} from "./tree_context";
 import { initialFire, keepPlace, placeKey, recordUi, restorePlace, restoreUi } from "./tree_memory";
 import type { TreePieces } from "./tree_pieces";
 
@@ -290,7 +296,7 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
     const m = rightMenu(n());
     return m && tree.menus(m).length > 0 ? m : undefined;
   };
-  const runItem = (item: MenuItem): void => tree.run(n().id, item.run);
+  const runItem = (action: SkinAction): void => tree.run(n().id, action);
 
   return (
     <Switch
@@ -530,8 +536,6 @@ const SkinTreeWindow: Component<{
     })
   );
 
-  const menus = (menu: EngineMenu): MenuItem[] =>
-    props.shell.menus.menus.find((m) => m.menu === menu)?.items ?? [];
   const parent = createMemo(() => parents(props.shell.root));
   const flow = createMemo(() => {
     const reflow = props.shell.reflow;
@@ -559,7 +563,7 @@ const SkinTreeWindow: Component<{
         get parent() {
           return parent();
         },
-        menus,
+        menus: shellMenus(() => props.shell),
         run,
         nameEdits,
         label: (a) => {

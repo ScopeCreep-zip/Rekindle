@@ -2,6 +2,7 @@
 /// plan SK2-S2): the served component tree's ids, roles and nesting. It
 /// carries no box: every position is the Host's emitted rule.
 
+import type { MenuNode } from "./dto_skin_menu";
 import type { SessionStatus } from "./types";
 
 export type ViewKey =
@@ -434,6 +435,9 @@ export interface MenuItem {
 interface EngineMenuItems {
   menu: EngineMenu;
   items: MenuItem[];
+  /** The same menu as the Host's recursive model (`dto_skin_menu.ts`), once
+   *  it serves it; absent, the renderer builds the tree from `items`. */
+  nodes?: MenuNode[];
 }
 
 /** `MenuRegistry`: Rekindle's items for each engine menu a pack opens. */
