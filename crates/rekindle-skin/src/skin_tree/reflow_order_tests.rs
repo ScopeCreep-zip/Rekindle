@@ -169,7 +169,7 @@ fn every_popup_launcher_is_named_for_what_it_opens() {
         }
     }
     assert!(launchers > 15, "only {launchers} popup launchers checked");
-    assert!(wrong.is_empty(), "{wrong:#?}");
+    assert_eq!(wrong.len(), 0, "{wrong:#?}");
 }
 
 /// Linux skc37: Total Chaos's "Open skin website" (`TCLink`) stood on a row

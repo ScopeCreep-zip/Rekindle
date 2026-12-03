@@ -1,5 +1,4 @@
-# Tauri's dialog and filesystem plugins require Rust 1.94 or later.
 [toolchain]
-channel = "1.94.1"
+channel = "1.100.1"
 components = [ "rustfmt", "clippy", "rust-src" ]
 profile = "default"

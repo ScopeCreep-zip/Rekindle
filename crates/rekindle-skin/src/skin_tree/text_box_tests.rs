@@ -171,8 +171,9 @@ fn every_text_box_is_as_tall_as_its_line() {
             }
         }
     }
-    assert!(
-        short.is_empty(),
+    assert_eq!(
+        short.len(),
+        0,
         "text boxes shorter than their line: {short:?}"
     );
 }
@@ -228,7 +229,7 @@ fn no_text_box_exceeds_its_parent() {
             }
         }
     }
-    assert!(past.is_empty(), "text boxes past their parent: {past:?}");
+    assert_eq!(past.len(), 0, "text boxes past their parent: {past:?}");
 }
 
 /// The box of `node` in the pack's main tree laid at its minimum.

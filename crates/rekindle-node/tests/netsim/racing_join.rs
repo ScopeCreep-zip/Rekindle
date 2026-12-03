@@ -74,8 +74,9 @@ async fn a_join_beside_the_cut_keeps_the_hint_for_later_joiners() {
     community.join_with(3, later_link).await;
     for early in 1..=2 {
         let resumed = crate::logs::logged(early, &["join resumed from a checkpoint"]);
-        assert!(
-            resumed.is_empty(),
+        assert_eq!(
+            resumed.len(),
+            0,
             "node {early} joined with no hint: {resumed:?}"
         );
     }
@@ -89,5 +90,8 @@ async fn a_join_beside_the_cut_keeps_the_hint_for_later_joiners() {
         resumed[0].contains("height=1"),
         "from height 1: {resumed:?}"
     );
-    assert!(crate::logs::warned("roster checksum").is_empty());
+    assert_eq!(
+        crate::logs::warned("roster checksum"),
+        [] as [std::string::String; 0]
+    );
 }

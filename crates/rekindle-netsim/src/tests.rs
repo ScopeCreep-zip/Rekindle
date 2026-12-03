@@ -205,7 +205,7 @@ async fn an_offline_durable_write_is_held_and_the_pool_re_pushes_it() {
         .unwrap()
         .unwrap();
     assert!(landed.landed);
-    assert!(pool.held_writes().is_empty());
+    assert_eq!(pool.held_writes(), [] as [(std::string::String, u32); 0]);
     assert_eq!(sim.network_get(&key, 0).unwrap().data, b"held");
 }
 
@@ -345,7 +345,7 @@ async fn the_creator_s_owner_key_rewrites_and_a_crash_loses_held_writes() {
         SetOutcome::Offline
     );
     sim.lose_held(0);
-    assert!(pool.held_writes().is_empty());
+    assert_eq!(pool.held_writes(), [] as [(std::string::String, u32); 0]);
     sim.fault(Fault::Heal);
     assert_eq!(sim.network_get(&key, 1), None);
 }

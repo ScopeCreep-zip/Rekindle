@@ -91,7 +91,7 @@ fn cascade_candidates_returns_ordered_list() {
     let candidates = cascade_candidates(&departed, &remaining, 2);
     // Should return at most 3 candidates (primary + 2 cascades)
     assert!(candidates.len() <= 3);
-    assert!(!candidates.is_empty());
+    assert_ne!(candidates.len(), 0);
 
     // First candidate must be the same as select_rotator
     let primary = select_rotator(&departed, &remaining).unwrap();
@@ -114,5 +114,5 @@ fn cascade_candidates_respects_max() {
 fn cascade_candidates_empty_remaining() {
     let departed = key(0);
     let candidates = cascade_candidates(&departed, &[], 3);
-    assert!(candidates.is_empty());
+    assert_eq!(candidates.len(), 0);
 }

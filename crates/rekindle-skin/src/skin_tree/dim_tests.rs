@@ -296,11 +296,11 @@ fn every_builtin_interactive_node_is_visibly_disabled() {
             });
         }
     }
-    assert!(weak.is_empty(), "under the bar: {weak:#?}");
+    assert_eq!(weak.len(), 0, "under the bar: {weak:#?}");
     assert!(served_nodes > 0);
     shell.sort();
     shell.dedup();
-    assert!(shell.is_empty(), "painted, yet the shell's: {shell:#?}");
+    assert_eq!(shell.len(), 0, "painted, yet the shell's: {shell:#?}");
 }
 
 /// xSLIMFIRE's and Symbiosis's own visibly distinct Disabled art stays as

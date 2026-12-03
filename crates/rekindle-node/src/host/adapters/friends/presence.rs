@@ -338,21 +338,16 @@ impl FriendPresenceDeps for HostFriends {
 
     fn find_stale_friend_heartbeats(&self, threshold_ms: i64) -> Vec<String> {
         let now = self.ctx().clock.now_ms_i64();
-        self.ctx()
-            .session
-            .read()
-            .as_ref()
-            .map(|s| {
-                s.friends
-                    .values()
-                    .filter(|f| {
-                        f.status != UserStatus::Offline
-                            && f.last_heartbeat_at
-                                .is_some_and(|ts| now - ts > threshold_ms)
-                    })
-                    .map(|f| f.public_key.clone())
-                    .collect()
-            })
-            .unwrap_or_default()
+        self.ctx().session.read().as_ref().map_or_default(|s| {
+            s.friends
+                .values()
+                .filter(|f| {
+                    f.status != UserStatus::Offline
+                        && f.last_heartbeat_at
+                            .is_some_and(|ts| now - ts > threshold_ms)
+                })
+                .map(|f| f.public_key.clone())
+                .collect()
+        })
     }
 }

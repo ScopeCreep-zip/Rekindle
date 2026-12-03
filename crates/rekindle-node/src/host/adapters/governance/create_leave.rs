@@ -107,8 +107,7 @@ impl HostGovernance {
             .read()
             .as_ref()
             .and_then(|s| s.community(&id))
-            .map(|m| m.registry_key.clone())
-            .unwrap_or_default();
+            .map_or_default(|m| m.registry_key.clone());
         Ok(CommunityCreated {
             anchor: id,
             registry_key,

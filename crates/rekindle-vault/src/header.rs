@@ -15,7 +15,7 @@
 
 use std::path::{Path, PathBuf};
 
-use rand::RngCore;
+use rand::Rng;
 
 use crate::error::VaultError;
 
@@ -58,7 +58,7 @@ impl VaultHeader {
     #[must_use]
     pub fn fresh() -> Self {
         let mut salt = [0u8; 32];
-        rand::rngs::OsRng.fill_bytes(&mut salt);
+        rand::rand_core::UnwrapErr(rand::rngs::SysRng).fill_bytes(&mut salt);
         let mut header = Self {
             m_cost_kib: DEFAULT_M_COST_KIB,
             t_cost: DEFAULT_T_COST,
@@ -74,8 +74,8 @@ impl VaultHeader {
 
     /// Fill the duress pair with random bytes: the unarmed state.
     pub fn randomize_duress(&mut self) {
-        rand::rngs::OsRng.fill_bytes(&mut self.duress_salt);
-        rand::rngs::OsRng.fill_bytes(&mut self.duress_tag);
+        rand::rand_core::UnwrapErr(rand::rngs::SysRng).fill_bytes(&mut self.duress_salt);
+        rand::rand_core::UnwrapErr(rand::rngs::SysRng).fill_bytes(&mut self.duress_tag);
     }
 
     /// The Argon2id parameters this header names.

@@ -10,15 +10,15 @@ description = "LRU + TTL idempotency cache wrapping mutating Tauri commands in R
 workspace = true
 
 [dependencies]
-moka = { version = "0.12", features = [ "future" ] }
+moka = { version = "0.12.16", features = [ "future" ] }
 parking_lot = { workspace = true }
 rekindle-types = { path = "../rekindle-types" }
 rekindle-utils = { path = "../rekindle-utils" }
 serde = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }
-uuid = { version = "1", features = [ "v7", "serde" ] }
+uuid = { version = "1.29.3", features = [ "v7", "serde" ] }
 
 [dev-dependencies]
 tokio = { workspace = true, features = [ "sync", "macros", "time", "rt", "rt-multi-thread" ] }
-zeroize = "1"
+zeroize = "1.9.0"

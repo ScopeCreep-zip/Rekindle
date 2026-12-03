@@ -28,14 +28,12 @@ pub struct Beyond {
 /// What `outcome` applied beyond `prev`'s cut (all of it with no `prev`).
 #[must_use]
 pub fn beyond(ops: &[VerifiedOp], outcome: &MergeOutcome, prev: Option<&Checkpoint>) -> Beyond {
-    let inside: HashSet<OpHash> = prev
-        .map(|p| {
-            causal_past(ops, &p.cut)
-                .iter()
-                .map(VerifiedOp::hash)
-                .collect()
-        })
-        .unwrap_or_default();
+    let inside: HashSet<OpHash> = prev.map_or_default(|p| {
+        causal_past(ops, &p.cut)
+            .iter()
+            .map(VerifiedOp::hash)
+            .collect()
+    });
     let applied: HashSet<OpHash> = outcome.applied.iter().copied().collect();
     let mut out = Beyond::default();
     for op in ops {

@@ -41,8 +41,7 @@ fn named(label: Option<&NodeLabel>, words: &str) -> String {
             let mut rest = words.chars();
             let lower = rest
                 .next()
-                .map(|first| first.to_lowercase().chain(rest).collect::<String>())
-                .unwrap_or_default();
+                .map_or_default(|first| first.to_lowercase().chain(rest).collect::<String>());
             format!("{text} {lower}")
         }
         _ => words.to_owned(),

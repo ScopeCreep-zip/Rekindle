@@ -14,11 +14,11 @@ fn due(id: u8) -> Due {
 #[test]
 fn nothing_goes_before_a_failure_is_noted() {
     let conn = fixture::identity_conn(&OWNER);
-    assert!(take_due(&conn, &OWNER, &PEER, 0).unwrap().due.is_empty());
+    assert_eq!(take_due(&conn, &OWNER, &PEER, 0).unwrap().due.len(), 0);
     note_failed(&conn, &OWNER, &PEER, &due(1), 0).unwrap();
     assert_eq!(take_due(&conn, &OWNER, &PEER, 1).unwrap().due, vec![due(1)]);
     // Sent: not again until it fails again.
-    assert!(take_due(&conn, &OWNER, &PEER, 2).unwrap().due.is_empty());
+    assert_eq!(take_due(&conn, &OWNER, &PEER, 2).unwrap().due.len(), 0);
 }
 
 #[test]
@@ -64,7 +64,7 @@ fn ten_requests_per_peer_per_three_hours() {
         note_failed(&conn, &OWNER, &PEER, &due(id), i64::from(id)).unwrap();
     }
     assert_eq!(take_due(&conn, &OWNER, &PEER, 100).unwrap().due.len(), 10);
-    assert!(take_due(&conn, &OWNER, &PEER, 200).unwrap().due.is_empty());
+    assert_eq!(take_due(&conn, &OWNER, &PEER, 200).unwrap().due.len(), 0);
     // Another peer has its own window.
     note_failed(&conn, &OWNER, &[3; 32], &due(1), 0).unwrap();
     assert_eq!(take_due(&conn, &OWNER, &[3; 32], 300).unwrap().due.len(), 1);

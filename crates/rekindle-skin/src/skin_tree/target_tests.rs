@@ -335,7 +335,7 @@ fn no_target_box_covers_another_listening_nodes_centre() {
             }
         }
     }
-    assert!(found.is_empty(), "{}", found.join("\n"));
+    assert_eq!(found.len(), 0, "{}", found.join("\n"));
 }
 
 /// Plan SK11: every resize grip of the eleven built-ins is a pointer
@@ -367,7 +367,7 @@ fn every_builtin_grip_is_a_served_target() {
                     // A drag area's pointer area is its art in the window.
                     let Some(edge) = grip_edge(tree, &g.laid.id) else {
                         assert_eq!(Some(r), target::meet(a, [0, 0, at.0, at.1]));
-                        assert!(!g.holes.is_empty(), "{} {}", b.id, g.laid.id);
+                        assert_ne!(g.holes.len(), 0, "{} {}", b.id, g.laid.id);
                         continue;
                     };
                     // The pointer area is the frame band: 24 px on each
@@ -567,7 +567,7 @@ fn no_builtin_drag_area_takes_a_tab_centre() {
         }
     }
     assert!(tabs > 0, "no built-in tab button was checked");
-    assert!(taken.is_empty(), "{}", taken.join("\n"));
+    assert_eq!(taken.len(), 0, "{}", taken.join("\n"));
 }
 
 /// The check above fails when a region takes a tab's centre: a drag area
@@ -583,5 +583,5 @@ fn a_drag_area_over_a_tab_centre_is_reported() {
     let edge = [("TopLeft", [0, 0, 83, 128], vec![[10, 25, 40, 5]])];
     assert_eq!(tab_centres_taken(&tabs, &edge).len(), 1);
     let cut = [("TopLeft", [0, 0, 83, 128], vec![[10, 10, 40, 20]])];
-    assert!(tab_centres_taken(&tabs, &cut).is_empty());
+    assert_eq!(tab_centres_taken(&tabs, &cut).len(), 0);
 }

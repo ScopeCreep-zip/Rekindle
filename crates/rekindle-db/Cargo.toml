@@ -10,7 +10,7 @@ license.workspace = true
 workspace = true
 
 [dependencies]
-async-trait = "0.1"
+async-trait = "0.1.92"
 hex = { workspace = true }
 parking_lot = { workspace = true }
 rekindle-audit = { path = "../rekindle-audit" }
@@ -23,7 +23,7 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }
-zeroize = "1"
+zeroize = "1.9.0"
 
 # Vendored tokio-rusqlite: one background thread per connection.
 rekindle-asql = { path = "../rekindle-asql" }
@@ -45,10 +45,10 @@ rekindle-codec = { path = "../rekindle-codec", optional = true }
 # build.rs:223-226 links a system `libcrypto` dynamically, and on Windows
 # panics without OPENSSL_DIR, build.rs:170-171).
 [target.'cfg(target_vendor = "apple")'.dependencies]
-rusqlite = { version = "0.39", features = [ "bundled-sqlcipher" ] }
+rusqlite = { version = "0.39.0", features = [ "bundled-sqlcipher" ] }
 
 [target.'cfg(not(target_vendor = "apple"))'.dependencies]
-rusqlite = { version = "0.39", features = [ "bundled-sqlcipher-vendored-openssl" ] }
+rusqlite = { version = "0.39.0", features = [ "bundled-sqlcipher-vendored-openssl" ] }
 
 [features]
 test-support = [ "dep:rand", "dep:rekindle-codec" ]
@@ -56,5 +56,5 @@ test-support = [ "dep:rand", "dep:rekindle-codec" ]
 [dev-dependencies]
 rand = { workspace = true }
 rekindle-codec = { path = "../rekindle-codec" }
-tempfile = "3"
+tempfile = "3.27.0"
 tokio = { workspace = true, features = [ "macros", "rt", "rt-multi-thread" ] }

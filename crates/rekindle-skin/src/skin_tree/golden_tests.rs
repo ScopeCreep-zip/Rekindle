@@ -103,7 +103,7 @@ fn builtin_trees_match_their_goldens() {
             wrong.push(format!("=== {id}\n{got}=== end {id}"));
         }
     }
-    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert_eq!(wrong.len(), 0, "{}", wrong.join("\n"));
 }
 
 fn find_all<'a>(nodes: &'a [SkinNode], id: &str, out: &mut Vec<&'a SkinNode>) {
@@ -163,7 +163,7 @@ fn every_former_behaviour_node_keeps_a_trigger() {
             }
         }
     }
-    assert!(lost.is_empty(), "{}", lost.join("\n"));
+    assert_eq!(lost.len(), 0, "{}", lost.join("\n"));
 }
 
 /// The pack's `ControlGroupId` rides the node (design §2.6): Classic's
@@ -509,7 +509,7 @@ fn no_button_text_part_is_left_blank() {
             blank(&t.root, false, id, &mut left);
         }
     }
-    assert!(left.is_empty(), "{left:?}");
+    assert_eq!(left.len(), 0, "{left:?}");
 }
 
 /// Whether the built-in `id`'s source tree (`legacy/skins/<id>`) declares a

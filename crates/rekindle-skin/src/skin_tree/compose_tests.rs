@@ -136,5 +136,5 @@ fn an_authored_community_window_is_kept_and_nothing_is_invented() {
     assert_eq!(m.windows[&SkinWindow::Community], main);
     m.windows.clear();
     compose::community(&mut m);
-    assert!(m.windows.is_empty());
+    assert_eq!(m.windows.len(), 0);
 }

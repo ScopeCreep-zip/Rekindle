@@ -63,7 +63,7 @@ fn every_builtin_sets_every_dialog_role() {
             ));
         }
     }
-    assert!(unset.is_empty(), "{unset:#?}");
+    assert_eq!(unset.len(), 0, "{unset:#?}");
 }
 
 /// Symbiosis's `Themes.xml` (lines 16, 27, 29, 48-53).
@@ -144,7 +144,7 @@ fn xfire_classic_served_tokens_pass_every_dialog_constraint() {
         .filter(|m| !m.passes() && names_role(m))
         .map(|m| format!("{} on {}: {:.2}", m.fg, m.ground, m.ratio))
         .collect();
-    assert!(failing.is_empty(), "{failing:#?}");
+    assert_eq!(failing.len(), 0, "{failing:#?}");
 }
 
 /// The title ground of a pack with a strip is its strip's, not the

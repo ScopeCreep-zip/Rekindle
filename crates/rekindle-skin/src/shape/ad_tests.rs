@@ -106,7 +106,7 @@ fn every_builtin_ad_is_its_ad_view_inside_the_silhouette() {
             }
         }
     }
-    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert_eq!(wrong.len(), 0, "{}", wrong.join("\n"));
 }
 
 #[test]

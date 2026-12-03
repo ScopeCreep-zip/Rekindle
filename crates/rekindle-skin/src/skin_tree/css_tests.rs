@@ -81,7 +81,7 @@ fn every_builtin_node_sits_where_place_lays_it_at_odd_and_even_sizes() {
         }
     }
     assert!(centred > 0, "no centred node to check");
-    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert_eq!(wrong.len(), 0, "{}", wrong.join("\n"));
 }
 
 /// A built-in's served main tree and the stylesheet the Host serves it.
@@ -136,7 +136,7 @@ fn a_field_with_an_inset_keeps_the_shells_inline_padding() {
         all(&tree.root, &mut nodes);
         for n in nodes.into_iter().filter(|n| n.inset.is_some()) {
             let rules = own(&css, &sel(&n.id));
-            assert!(!rules.is_empty(), "{} {}: no rule", b.id, n.id);
+            assert_ne!(rules.len(), 0, "{} {}: no rule", b.id, n.id);
             for r in rules {
                 assert!(
                     !r.contains("padding:") && !r.contains("padding-inline"),

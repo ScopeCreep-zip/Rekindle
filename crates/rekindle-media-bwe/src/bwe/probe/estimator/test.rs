@@ -32,7 +32,7 @@ fn probe_estimator_lifecycle() {
 
     // Handle timeout clears expired probes
     estimator.handle_timeout(now + Duration::from_secs(1));
-    assert!(estimator.states.is_empty(), "All probes should be cleared");
+    assert_eq!(estimator.states.len(), 0, "All probes should be cleared");
     assert_eq!(estimator.poll_timeout(), not_happening());
 }
 
@@ -121,8 +121,9 @@ fn invalid_receive_send_ratio_is_rejected() {
     estimator.probe_start(config, base);
     let results: Vec<_> = estimator.update(records.iter()).collect();
 
-    assert!(
-        results.is_empty(),
+    assert_eq!(
+        results.len(),
+        0,
         "probe should be rejected by ratio validation, got: {results:?}"
     );
 }
@@ -152,8 +153,9 @@ fn send_interval_zero_is_rejected() {
     estimator.probe_start(config, base);
     let results: Vec<_> = estimator.update(records.iter()).collect();
 
-    assert!(
-        results.is_empty(),
+    assert_eq!(
+        results.len(),
+        0,
         "send_interval == 0 should be rejected, got: {results:?}"
     );
 }

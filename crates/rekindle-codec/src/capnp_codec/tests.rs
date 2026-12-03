@@ -152,8 +152,8 @@ fn account_header_without_avatar() {
     let decoded = account::decode_account_header(&account::encode_account_header(&header).unwrap()).unwrap();
 
     assert_eq!(decoded.display_name, "no_avatar");
-    assert!(decoded.status_message.is_empty());
-    assert!(decoded.avatar_hash.is_empty());
+    assert_eq!(decoded.status_message, "");
+    assert_eq!(decoded.avatar_hash, [] as [u8; 0]);
 }
 
 /// A head at its worst case: maximal ids, a full ML-KEM-768 key.

@@ -58,10 +58,7 @@ fn oversized_primary_entry_spills_to_overflow_page() {
     let sz = entry_size(&big);
     let pages = partition_into_pages(vec![big], sz / 2, sz * 2).unwrap();
     assert_eq!(pages.len(), 2);
-    assert!(
-        pages[0].is_empty(),
-        "primary page should have spilled empty"
-    );
+    assert_eq!(pages[0].len(), 0, "primary page should have spilled empty");
     assert_eq!(pages[1].len(), 1);
 }
 
@@ -288,8 +285,11 @@ async fn read_my_chain_empty_slot_returns_empty_chain() {
     let mock = MockDht::default();
     let author = PseudonymKey([4u8; 32]);
     let chain = read_my_chain(&mock, "govkey", 5, &author).await.unwrap();
-    assert!(chain.entries.is_empty());
-    assert!(chain.overflow_keys.is_empty());
+    assert_eq!(
+        chain.entries,
+        [] as [rekindle_types::governance::GovernanceEntry; 0]
+    );
+    assert_eq!(chain.overflow_keys, [] as [std::string::String; 0]);
     assert_eq!(mock.outstanding(), 0, "every borrow must be released");
 }
 

@@ -49,8 +49,6 @@ impl std::fmt::Debug for ForkedRandom {
     }
 }
 
-impl rand::CryptoRng for ForkedRandom {}
-
 impl RandomSource for ForkedRandom {
     fn fill(&self, dest: &mut [u8]) {
         let mut key = self.0.lock();

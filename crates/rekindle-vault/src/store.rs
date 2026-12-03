@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use aes_gcm::{aead::Aead, Aes256Gcm, KeyInit, Nonce};
 use parking_lot::Mutex;
-use rand::RngCore;
+use rand::Rng;
 use rekindle_secrets::locked::LockedBox;
 use rekindle_types::domains;
 use rusqlite::{params, Connection, OptionalExtension};
@@ -398,7 +398,7 @@ fn seal_aes_gcm(
     use aes_gcm::aead::Payload;
     let cipher = Aes256Gcm::new_from_slice(key).map_err(|e| VaultError::Aead(e.to_string()))?;
     let mut nonce = Nonce::default();
-    rand::rngs::OsRng.fill_bytes(&mut nonce);
+    rand::rand_core::UnwrapErr(rand::rngs::SysRng).fill_bytes(&mut nonce);
     let ct = cipher
         .encrypt(
             &nonce,

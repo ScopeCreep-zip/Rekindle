@@ -275,8 +275,7 @@ fn rules(
         }
         let normal = property(slot.id, None);
         let length = button_side(slot.id)
-            .map(|side| format!("    {side}: var({}, 0);\n", length_property(slot.id)))
-            .unwrap_or_default();
+            .map_or_default(|side| format!("    {side}: var({}, 0);\n", length_property(slot.id)));
         let size = if slot.sized {
             format!(
                 "    width: var({}, 0);\n    height: var({}, 0);\n",

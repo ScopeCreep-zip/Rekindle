@@ -138,7 +138,7 @@ fn no_art_draws_over_an_engine_child_window_in_any_builtin_window_or_popup() {
         }
     }
     assert!(natives > 0, "no engine child window in any built-in");
-    assert!(found.is_empty(), "{found:#?}");
+    assert_eq!(found.len(), 0, "{found:#?}");
 }
 
 /// Space Cowboy's `InfoPopup` lays its `ListViewBG` art at `Z` 2 over its

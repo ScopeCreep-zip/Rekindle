@@ -103,7 +103,7 @@ async fn a_protected_delete_runs_once_on_its_passphrase() {
         ),
         "{ran:?}"
     );
-    assert!(identity::list(host.root()).unwrap().is_empty());
+    assert_eq!(identity::list(host.root()).unwrap().len(), 0);
     let again = host
         .call(bus(1), commit(rekindle_test_fixtures::PASSPHRASE))
         .await;
@@ -437,7 +437,7 @@ async fn a_logout_with_a_queued_message_reviews_its_pending_work() {
         crate::host::intent_select::select(&host.ctx, &IpcRequest::Logout, IntentKind::Logout)
             .await
             .unwrap();
-    assert!(none.escalations.is_empty(), "{:?}", none.escalations);
+    assert_eq!(none.escalations.len(), 0, "{:?}", none.escalations);
     let send = IpcRequest::DmSend {
         peer_key: peer,
         body: "later".into(),

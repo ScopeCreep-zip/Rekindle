@@ -11,7 +11,9 @@
 
 `cargo xtask check-veilid-parity` checks versions, sources and checksums
 in the resolved Veilid dependency graphs of both Rekindle workspaces.
-`exceptions.toml` records copies used only outside those graphs when
-their parents require a different release. A change in parents requires
-review. Use `cargo xtask gen-veilid-ignores` after an intentional change to
-the covered graph.
+Cargo's lockfile records the union of feature edges. The check follows
+the enabled edges present in Veilid's packaged lock. App-only copies
+and edges introduced solely by workspace features or the mock contract
+do not require parity exceptions. After an intentional change to the
+graph, `cargo xtask gen-veilid-ignores` refreshes the Dependabot entries
+for Veilid packages that Rekindle does not declare directly.

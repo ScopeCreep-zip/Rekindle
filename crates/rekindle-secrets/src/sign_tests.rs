@@ -59,7 +59,7 @@ fn test_verify_strict_rejects_malleable_signatures() {
     use curve25519_dalek::scalar::Scalar;
     use curve25519_dalek::traits::IsIdentity;
     use ed25519_dalek::Verifier;
-    use rand::RngCore as _;
+    use rand::Rng as _;
     use sha2::{Digest, Sha512};
     use std::ops::Neg;
 
@@ -94,7 +94,7 @@ fn test_verify_strict_rejects_malleable_signatures() {
     // [k]A is small-order regardless of k, so the equation reduces to
     // checking that (-A + k*A).is_identity() — which succeeds with high
     // probability across random k for the right A.
-    let mut rng = rand::rngs::OsRng;
+    let mut rng = rand::rand_core::UnwrapErr(rand::rngs::SysRng);
     let (s, r) = loop {
         let s_candidate = {
             let mut bytes = [0; 64];

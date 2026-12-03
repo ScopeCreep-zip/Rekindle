@@ -227,7 +227,7 @@ fn compositing_only_adds_edge_pixels_and_the_changes_are_these() {
             ));
         }
     }
-    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert_eq!(wrong.len(), 0, "{}", wrong.join("\n"));
     let want: Vec<_> = COMPOSITE_CHANGES
         .iter()
         .map(|&(p, n, w, h, a, b, c, d)| (p, n.to_owned(), w, h, a, b, c, d))

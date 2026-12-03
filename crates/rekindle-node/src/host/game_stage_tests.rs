@@ -158,7 +158,7 @@ async fn the_hide_list_round_trips_through_the_host() {
     let IpcResponse::Ok { data, .. } = answer else {
         panic!("{answer:?}");
     };
-    assert!(data.as_array().unwrap().is_empty());
+    assert_eq!(data.as_array().unwrap().len(), 0);
     assert_eq!(
         class,
         Some(rekindle_types::intent::IntentClass::TrustChanging)

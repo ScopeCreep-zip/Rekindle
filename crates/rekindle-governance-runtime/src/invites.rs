@@ -139,8 +139,7 @@ pub async fn create_invite<D: GovernanceRuntimeDeps>(
         community_name: gov_state
             .metadata
             .as_ref()
-            .map(|m| m.name.clone())
-            .unwrap_or_default(),
+            .map_or_default(|m| m.name.clone()),
     };
     let secrets_json = serde_json::to_vec(&secrets)
         .map_err(|e| GovernanceRuntimeError::Encoding(format!("serialize invite secrets: {e}")))?;

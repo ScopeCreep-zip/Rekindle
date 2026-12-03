@@ -62,6 +62,8 @@ pub(crate) enum Command {
         #[arg(long)]
         print_align: bool,
     },
+    /// Compare declared dependencies with locally known registry releases.
+    CheckDependencyFreshness,
     /// Regenerate Veilid-pinned package names in Dependabot configuration.
     GenVeilidIgnores,
     /// Verify the software backend used by the pinned x86 ChaCha20 crate.

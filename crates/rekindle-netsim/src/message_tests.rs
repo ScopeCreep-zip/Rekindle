@@ -190,7 +190,7 @@ async fn route_death_reaches_the_owner_only() {
     let PortEvent::RouteChange { dead, .. } = recv(&mut nodes[1]).await else {
         panic!("expected a route change");
     };
-    assert!(!dead.is_empty());
+    assert_ne!(dead, [] as [std::string::String; 0]);
     // The importer hears nothing: its sends are lost.
     assert!(nodes[0].events.try_recv().is_err());
     // The owner forgets the dead route and allocates a new one, as the

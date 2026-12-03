@@ -55,7 +55,7 @@ async fn a_landed_prekey_record_costs_one_inspect_a_round_and_no_re_send() {
         "the prekey record is published in full"
     );
     let (inspects, resends) = (sim.app_network_inspects(0, &record), sim.app_resends(0));
-    tokio::time::sleep(Duration::from_secs(62 * 60)).await;
+    tokio::time::sleep(Duration::from_mins(62)).await;
     let inspected = sim.app_network_inspects(0, &record) - inspects;
     let resent = sim.app_resends(0) - resends;
     tracing::info!(

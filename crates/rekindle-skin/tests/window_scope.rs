@@ -101,7 +101,7 @@ fn no_builtin_art_rule_can_match_settings() {
             .into_iter()
             .filter(|(_, body)| is_art(body))
             .collect();
-        assert!(!art.is_empty(), "{}: no art", pack.id);
+        assert_ne!(art.len(), 0, "{}: no art", pack.id);
         for (sel, _) in &art {
             for part in parts(sel) {
                 assert!(scoped(part), "{}: unscoped art rule `{part}`", pack.id);

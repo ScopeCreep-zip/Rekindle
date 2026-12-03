@@ -189,9 +189,7 @@ pub fn partition_into_pages(
     let mut pages: Vec<Vec<GovernanceEntry>> = vec![Vec::new()];
     let mut cur = 0usize;
     for entry in entries {
-        let sz = serde_json::to_vec(&entry)
-            .map(|v| v.len())
-            .unwrap_or(usize::MAX);
+        let sz = serde_json::to_vec(&entry).map_or(usize::MAX, |v| v.len());
         if sz > overflow_budget {
             return Err(sz);
         }

@@ -110,6 +110,6 @@ fn conversation_scope_finds_only_that_conversations_messages() {
 
 #[test]
 fn like_wildcards_are_literal_and_blank_finds_nothing() {
-    assert!(run(&LocalSearchScope::Friends, "%").is_empty());
-    assert!(run(&LocalSearchScope::Friends, "   ").is_empty());
+    assert_eq!(run(&LocalSearchScope::Friends, "%").len(), 0);
+    assert_eq!(run(&LocalSearchScope::Friends, "   ").len(), 0);
 }

@@ -292,8 +292,7 @@ impl ChannelSenderKeys {
         inner
             .admitted
             .get(participant)
-            .map(|from| inner.keys_from(*from))
-            .unwrap_or_default()
+            .map_or_default(|from| inner.keys_from(*from))
     }
 
     /// Whether a delivery of our key at `index` is still worth making: the
@@ -342,7 +341,7 @@ impl ChannelSenderKeys {
         let keys = inner.held.entry(sender.to_string()).or_default();
         keys.retain(|(i, _)| *i != index);
         keys.push((index, secret));
-        keys.sort_by(|a, b| b.0.cmp(&a.0));
+        keys.sort_by_key(|a| std::cmp::Reverse(a.0));
         keys.truncate(HELD_PER_SENDER);
         true
     }

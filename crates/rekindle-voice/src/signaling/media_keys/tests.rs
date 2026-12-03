@@ -257,7 +257,7 @@ impl VoiceSignalingDeps for Peer {
         }
         if self
             .drop_calls
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
             .is_ok()
         {
             return None;
@@ -397,7 +397,7 @@ async fn stage_departure_rotates_only_when_the_member_left_the_community() {
     };
     remove(Departure::LeftChannel).await;
     alice.settle().await;
-    assert!(alice.take_calls().is_empty());
+    assert_eq!(alice.take_calls(), [] as [(std::string::String, u64); 0]);
 
     remove(Departure::LeftCommunity).await;
     alice.settle().await;
@@ -489,7 +489,7 @@ async fn key_requests_are_answered_only_for_the_roster() {
     alice.settle().await;
 
     let calls = alice.take_calls();
-    assert!(!calls.is_empty());
+    assert_ne!(calls, [] as [(std::string::String, u64); 0]);
     assert!(calls.iter().all(|(recipient, _)| *recipient == bob.id()));
     let ours = alice.sender_keys().send_key(Instant::now());
     assert_eq!(alice.held_by(&bob, ours.index), Some(*ours.secret));

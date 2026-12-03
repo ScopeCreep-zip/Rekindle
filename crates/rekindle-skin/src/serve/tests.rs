@@ -82,7 +82,7 @@ fn every_builtin_lists_each_image_its_stylesheet_draws_once() {
         let c = validate::run(pack.bytes).unwrap();
         let a = c.address();
         let applied = stylesheet(&c.bytes, &a).unwrap();
-        assert!(!applied.images.is_empty(), "{}", pack.id);
+        assert_ne!(applied.images.len(), 0, "{}", pack.id);
         let shared: BTreeSet<&str> = applied.images.iter().map(String::as_str).collect();
         assert_eq!(shared.len(), applied.images.len(), "{} twice", pack.id);
         let mut listed = shared.clone();
@@ -252,14 +252,14 @@ fn every_builtin_validates_and_serves_a_balanced_sheet() {
 fn a_served_shell_carries_the_registry_menus() {
     use rekindle_types::dto::skin_action::EngineMenu;
     let registry = MenuRegistry::rekindle();
-    assert!(!registry.menus.is_empty());
+    assert_ne!(registry.menus.len(), 0);
     let mut linked = Vec::new();
     for pack in &builtin::PACKS {
         let c = validate::run(pack.bytes).unwrap();
         let m = manifest::served(&package::read(&c.bytes).unwrap()).unwrap();
         let want = MenuRegistry::for_pack(&m.name, pack_link(&m).as_ref());
         let sheet = stylesheet(&c.bytes, &c.address()).unwrap();
-        assert!(!sheet.shells.is_empty(), "{}", pack.id);
+        assert_ne!(sheet.shells.len(), 0, "{}", pack.id);
         for shell in &sheet.shells {
             assert_eq!(shell.menus, want, "{} {:?}", pack.id, shell.window);
         }
@@ -509,7 +509,7 @@ fn alternate_files_share_one_projection() {
         assert_eq!(body(bytes, address, file).unwrap().unwrap().bytes, png);
     }
     assert!(body(bytes, address, File::Stylesheet).unwrap().is_some());
-    assert!(!super::frames(bytes, address).unwrap().is_empty());
+    assert_ne!(super::frames(bytes, address).unwrap().len(), 0);
     assert_eq!(
         super::projection::ALTERNATE_BUILDS.load(Ordering::Relaxed),
         1

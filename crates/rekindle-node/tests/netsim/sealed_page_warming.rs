@@ -23,7 +23,7 @@ use crate::watch_ring::creator_record;
 
 /// Two keepalive windows: 300 s plus up to 60 s of jitter each
 /// (`rekindle_record_pool::keepalive`).
-const TWO_WINDOWS: Duration = Duration::from_secs(2 * 360);
+const TWO_WINDOWS: Duration = Duration::from_mins(12);
 
 /// How long a restarted node's process is down.
 const RESTART_DOWN: Duration = Duration::from_secs(10);
@@ -40,7 +40,7 @@ async fn a_member_keeps_the_checkpoint_directory_alive_after_its_author_leaves()
         })
         .map(|(key, _)| key)
         .collect();
-    assert!(!pages.is_empty(), "the creator sealed the directory");
+    assert_ne!(pages.len(), 0, "the creator sealed the directory");
     // The member's keepalive reads each page once and holds it.
     tokio::time::sleep(TWO_WINDOWS).await;
 

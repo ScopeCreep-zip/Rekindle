@@ -85,7 +85,7 @@ fn the_skin_layer_sets_the_title_band_only_where_the_strip_fails() {
     ] {
         let (g, css) = builtin_title(b);
         assert_eq!(g, None, "{b}");
-        assert!(css.is_empty(), "{b} {css}");
+        assert_eq!(css.len(), 0, "{b} {css}");
     }
 }
 

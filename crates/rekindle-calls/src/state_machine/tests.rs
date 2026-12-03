@@ -117,7 +117,7 @@ fn local_unreachable_after_accept_is_noop() {
         call_id: "c1".into(),
         reason: "timeout".into(),
     });
-    assert!(effects.is_empty(), "unreachable post-accept must be noop");
+    assert_eq!(effects.len(), 0, "unreachable post-accept must be noop");
     assert!(sm.get("c1").is_some(), "call still alive after accept");
 }
 
@@ -126,7 +126,7 @@ fn duplicate_invite_for_same_call_id_dropped() {
     let mut sm = CallStateMachine::new();
     let _ = sm.apply(fresh_event_invite_received("c1", "alice", CallKind::Audio));
     let effects = sm.apply(fresh_event_invite_received("c1", "alice", CallKind::Audio));
-    assert!(effects.is_empty(), "duplicate invite produces no effects");
+    assert_eq!(effects.len(), 0, "duplicate invite produces no effects");
 }
 
 #[test]
@@ -182,7 +182,7 @@ fn incoming_timeout_after_accept_does_nothing() {
     let effects = sm.apply(CallInput::LocalIncomingTimeout {
         call_id: "c1".into(),
     });
-    assert!(effects.is_empty(), "timeout after accept is a no-op");
+    assert_eq!(effects.len(), 0, "timeout after accept is a no-op");
 }
 
 #[test]
@@ -265,7 +265,7 @@ fn ringing_received_only_during_outgoing() {
     let effects = sm.apply(CallInput::RingingReceived {
         call_id: "c1".into(),
     });
-    assert!(effects.is_empty());
+    assert_eq!(effects.len(), 0);
 
     // Outgoing — ringing emits notification.
     let _ = sm.apply(fresh_event_local_start("c1", "bob", CallKind::Audio));
@@ -295,7 +295,7 @@ fn accept_received_for_unknown_call_is_noop() {
         from: "bob".into(),
         peer_x25519_pub: peer_pub,
     });
-    assert!(effects.is_empty());
+    assert_eq!(effects.len(), 0);
 }
 
 #[test]
@@ -308,7 +308,7 @@ fn accept_received_validates_sender_matches_peer() {
         from: "carol".into(), // not bob — attacker
         peer_x25519_pub: attacker_pub,
     });
-    assert!(effects.is_empty(), "wrong sender rejected silently");
+    assert_eq!(effects.len(), 0, "wrong sender rejected silently");
 }
 
 #[test]
@@ -326,7 +326,7 @@ fn dialing_timeout_after_accept_is_noop() {
     let effects = sm.apply(CallInput::LocalDialingTimeout {
         call_id: "c1".into(),
     });
-    assert!(effects.is_empty());
+    assert_eq!(effects.len(), 0);
 }
 
 #[test]

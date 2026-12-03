@@ -286,7 +286,7 @@ fn view_header_titles_and_their_buttons_are_served_separately() {
                 view.title(),
                 "{pack_id} {stem}"
             );
-            assert!(title.triggers.is_empty(), "{pack_id} {stem}");
+            assert_eq!(title.triggers.len(), 0, "{pack_id} {stem}");
             assert!(title.disabled_by.is_none(), "{pack_id} {stem}");
             let button = title
                 .children
@@ -392,7 +392,7 @@ fn combat_serves_menu_words_and_paged_console_captions() {
         let label = title.label.as_ref().unwrap();
         assert_eq!(label.text, words);
         assert_eq!(label.cover, None);
-        assert!(title.triggers.is_empty());
+        assert_eq!(title.triggers.len(), 0);
         let part = title.children.iter().find(|part| part.id == id).unwrap();
         assert_eq!(part.role, NodeRole::Part);
         assert!(part
@@ -423,7 +423,7 @@ fn combat_serves_menu_words_and_paged_console_captions() {
         let caption = &console.children[page];
         assert_eq!(caption.id, id);
         assert_eq!(caption.role, NodeRole::ViewTitle(view));
-        assert!(caption.triggers.is_empty());
+        assert_eq!(caption.triggers.len(), 0);
         assert_eq!(caption.label.as_ref().unwrap().text, words);
         assert_eq!(
             flow.iter()
@@ -487,7 +487,7 @@ fn xslimfire_serves_both_authored_menu_text_layers() {
                 .find(|n| n.id == format!("{stem}TextT"))
                 .unwrap();
             assert_eq!(layer.role, NodeRole::Part);
-            assert!(layer.triggers.is_empty());
+            assert_eq!(layer.triggers.len(), 0);
             assert_eq!(layer.label.as_ref().unwrap().text, words);
         }
     }

@@ -30,7 +30,10 @@ fn release() -> serde_json::Value {
 
 #[test]
 fn the_configs_must_bundle_and_stage_the_helper() {
-    assert!(conf_problems(&base(), &release()).is_empty());
+    assert_eq!(
+        conf_problems(&base(), &release()),
+        [] as [std::string::String; 0]
+    );
     let mut none = release();
     none["bundle"] = json!({});
     assert_eq!(conf_problems(&base(), &none).len(), 1);
@@ -57,7 +60,10 @@ fn every_release_entry_point_passes_the_overlay() {
     );
     let pkg = json!({"scripts": {"bundle": format!("tauri build {CONFIG_FLAG}")}});
     let good = "pnpm bundle\n";
-    assert!(entry_problems(&yml, &pkg, good, good).is_empty());
+    assert_eq!(
+        entry_problems(&yml, &pkg, good, good),
+        [] as [std::string::String; 0]
+    );
     let bare_yml = yml.replace(CONFIG_FLAG, "");
     assert_eq!(entry_problems(&bare_yml, &pkg, good, good).len(), 1);
     let no_script = json!({"scripts": {}});

@@ -101,12 +101,14 @@ async fn a_kicked_member_sends_nothing_for_the_community() {
         &after_relogin[at_teardown..]
     );
     let missing = crate::logs::warned("overlay missing");
-    assert!(
-        missing.is_empty(),
+    assert_eq!(
+        missing.len(),
+        0,
         "no send looks for the removed community's overlay: {missing:#?}"
     );
-    assert!(
-        rotations().is_empty(),
+    assert_eq!(
+        rotations().len(),
+        0,
         "a removed member never evaluates the departure rotation: {:#?}",
         rotations()
     );

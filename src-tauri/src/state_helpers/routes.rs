@@ -73,8 +73,7 @@ pub fn on_dead_remote_routes(state: &AppState, dead: &[String]) -> Vec<String> {
         .transport
         .read()
         .as_ref()
-        .map(|node| node.on_dead_remote_routes(dead))
-        .unwrap_or_default()
+        .map_or_default(|node| node.on_dead_remote_routes(dead))
 }
 
 /// `app_call` a peer through its route blob: import (through the one

@@ -22,7 +22,7 @@ use libcrux_ml_kem::mlkem768::{
     portable::{decapsulate, encapsulate, generate_key_pair, validate_public_key},
     MlKem768Ciphertext, MlKem768KeyPair, MlKem768PrivateKey, MlKem768PublicKey,
 };
-use rand::RngCore;
+use rand::Rng;
 use zeroize::Zeroizing;
 
 /// Byte length of an ML-KEM-768 public key (also the on-wire size).
@@ -66,7 +66,7 @@ impl MlKemSecret {
     #[must_use]
     pub fn generate() -> (Self, MlKemPublic) {
         let mut seed = zeroize::Zeroizing::new([0u8; ML_KEM_KEYGEN_SEED_BYTES]);
-        rand::rngs::OsRng.fill_bytes(&mut *seed);
+        rand::rand_core::UnwrapErr(rand::rngs::SysRng).fill_bytes(&mut *seed);
         Self::from_seed(&seed)
     }
 
@@ -190,7 +190,7 @@ impl MlKemPublic {
         // The encapsulation seed `m` determines the shared secret (FIPS
         // 203 §6.2), so it is wiped like one.
         let mut rnd = Zeroizing::new([0u8; libcrux_ml_kem::ENCAPS_SEED_SIZE]);
-        rand::rngs::OsRng.fill_bytes(&mut *rnd);
+        rand::rand_core::UnwrapErr(rand::rngs::SysRng).fill_bytes(&mut *rnd);
         self.encapsulate_with_seed(&rnd)
     }
 

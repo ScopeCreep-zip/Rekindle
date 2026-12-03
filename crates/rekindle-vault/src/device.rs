@@ -45,7 +45,10 @@ pub fn open(identity: &VaultStore, path: &Path) -> Result<VaultStore, VaultError
         None if path.exists() => Err(VaultError::WrongPassphrase),
         Some(_) | None => {
             let mut key = Zeroizing::new([0u8; 32]);
-            rand::RngCore::fill_bytes(&mut rand::rngs::OsRng, key.as_mut_slice());
+            rand::Rng::fill_bytes(
+                &mut rand::rand_core::UnwrapErr(rand::rngs::SysRng),
+                key.as_mut_slice(),
+            );
             let created = VaultStore::open_raw(path, &key, true)?;
             identity.put(&VaultKey::DeviceVaultSecret, key.as_slice())?;
             Ok(created)

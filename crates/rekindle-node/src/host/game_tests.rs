@@ -86,7 +86,7 @@ async fn each_detected_session_is_recorded_when_it_ends_and_on_stop() {
     clock.0.store(1_060_000, Ordering::SeqCst);
     // The same session seen again ends nothing.
     sessions.observe(Some(&detected(4181, 1_000_000))).await;
-    assert!(totals(&db).await.is_empty());
+    assert_eq!(totals(&db).await.len(), 0);
     assert_eq!(changes.count(), 0, "nothing recorded, nothing to send");
 
     // Another game ends the first: recorded, and the totals go to friends
@@ -116,7 +116,7 @@ async fn a_game_with_no_database_id_is_not_recorded() {
     let (sessions, db, changes) = log(dir.path(), clock).await;
     sessions.observe(Some(&detected(0, 1_000))).await;
     sessions.finish().await;
-    assert!(totals(&db).await.is_empty());
+    assert_eq!(totals(&db).await.len(), 0);
     assert_eq!(changes.count(), 0);
 }
 

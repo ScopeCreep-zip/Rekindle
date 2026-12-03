@@ -161,7 +161,7 @@ async fn a_forced_death_storm_spends_the_budget_and_the_class_stays_down() {
         tokio::time::sleep(Duration::from_secs(5)).await;
     }
     tokio::time::sleep(Duration::from_secs(60)).await;
-    assert!(sim.route_blobs(0).is_empty(), "nothing drawn past the cap");
+    assert_eq!(sim.route_blobs(0).len(), 0, "nothing drawn past the cap");
     assert_eq!(
         *nodes[0].routes.own_state(RouteClass::General).borrow(),
         RouteState::Allocating

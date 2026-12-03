@@ -45,8 +45,9 @@ async fn a_record_made_before_a_restart_is_rehydrated_by_a_hold_open_after_it() 
         .get(&(key.clone(), 0))
         .map(|v| v.data.clone());
     assert_eq!(kept, Some(vec![7]), "the local store survives the restart");
-    assert!(
-        sim.net.inner.lock().nodes[0].opened.is_empty(),
+    assert_eq!(
+        sim.net.inner.lock().nodes[0].opened.len(),
+        0,
         "no record is open after a restart"
     );
     a.open(&key, None, OpenIntent::Hold).await.unwrap();

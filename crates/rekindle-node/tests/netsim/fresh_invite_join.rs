@@ -39,8 +39,9 @@ async fn a_fresh_invite_is_known_to_an_immediate_join() {
             refused.push((9_100 + seed, refusal.code, refusal.message, hash));
         }
     }
-    assert!(
-        refused.is_empty(),
+    assert_eq!(
+        refused.len(),
+        0,
         "joins refused through a fresh invite: {refused:?}"
     );
 }
@@ -75,8 +76,9 @@ async fn a_stale_frontier_read_does_not_refuse_a_fresh_invite() {
             refused.push((seed, refusal.code, refusal.message, hash));
         }
     }
-    assert!(
-        refused.is_empty(),
+    assert_eq!(
+        refused.len(),
+        0,
         "joins refused across a placement split: {refused:?}"
     );
 }

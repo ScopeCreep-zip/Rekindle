@@ -62,7 +62,10 @@ impl VaultStore {
 /// directory and on its filesystem.
 fn scratch_path(vault: &Path) -> PathBuf {
     let mut nonce = [0u8; 8];
-    rand::RngCore::fill_bytes(&mut rand::rngs::OsRng, &mut nonce);
+    rand::Rng::fill_bytes(
+        &mut rand::rand_core::UnwrapErr(rand::rngs::SysRng),
+        &mut nonce,
+    );
     let mut name = vault.as_os_str().to_owned();
     name.push(format!(".export-{}", hex::encode(nonce)));
     PathBuf::from(name)

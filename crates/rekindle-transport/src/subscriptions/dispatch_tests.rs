@@ -57,10 +57,16 @@ impl InboundHandler for Recorder {
         self.seen.lock().push(Seen::Direct(datagram.to_vec()));
     }
 
-    async fn on_direct_call(&self, datagram: &[u8], _route: Option<&str>) -> Option<Vec<u8>> {
-        self.seen.lock().push(Seen::DirectCall(datagram.to_vec()));
-        // `[DIRECT_TAG, 0]` stands for a call the Host left unanswered.
-        (datagram.get(1) != Some(&0)).then(|| b"reply".to_vec())
+    fn on_direct_call(
+        &self,
+        datagram: &[u8],
+        _route: Option<&str>,
+    ) -> impl std::future::Future<Output = Option<Vec<u8>>> {
+        std::future::ready({
+            self.seen.lock().push(Seen::DirectCall(datagram.to_vec()));
+            // `[DIRECT_TAG, 0]` stands for a call the Host left unanswered.
+            (datagram.get(1) != Some(&0)).then(|| b"reply".to_vec())
+        })
     }
 
     async fn on_gossip(
@@ -80,8 +86,13 @@ impl InboundHandler for Recorder {
         self.seen.lock().push(Seen::Forward { ttl: envelope.ttl });
     }
 
-    async fn on_head_advanced(&self, _community: &str, _sender: &str, _hint: &[u8]) -> bool {
-        false
+    fn on_head_advanced(
+        &self,
+        _community: &str,
+        _sender: &str,
+        _hint: &[u8],
+    ) -> impl std::future::Future<Output = bool> {
+        std::future::ready(false)
     }
 
     async fn on_call(&self, _sender: Option<&str>, _request: InboundCall) -> CallResponse {
@@ -264,7 +275,7 @@ async fn a_direct_call_left_unanswered_gets_no_reply() {
     let datagram = [DIRECT_TAG, 0];
     dispatch_app_call(&handler, &replies, AppCallId(1), &datagram, None).await;
     assert_eq!(handler.seen(), [Seen::DirectCall(datagram.to_vec())]);
-    assert!(replies.0.lock().is_empty());
+    assert_eq!(replies.0.lock().len(), 0);
 }
 
 /// Audit G10: a `'G'` call is refused by its tag, whatever follows it: one

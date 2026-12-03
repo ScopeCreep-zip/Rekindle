@@ -162,7 +162,7 @@ async fn a_builtin_frames_its_windows_without_a_helper() {
         .unwrap();
     let shown: SkinFrames = data(host.call(Caller::shell(), IpcRequest::SkinFrames).await);
     assert_eq!(shown.id, id);
-    assert!(!shown.windows.is_empty(), "Onyx frames its windows");
+    assert_ne!(shown.windows.len(), 0, "Onyx frames its windows");
     let canonical = validate::run(builtin::find(id).unwrap().1.bytes).unwrap();
     // Compared as the wire carries them: a node's served refusal copy
     // (`NodeArt::refused`, DIS3) is `#[serde(skip)]`, so the Host never sends
@@ -202,7 +202,7 @@ async fn a_shown_skin_without_layouts_has_no_frames() {
     .await;
     let shown: SkinFrames = data(host.call(Caller::shell(), IpcRequest::SkinFrames).await);
     assert_eq!(shown.id, entry.id);
-    assert!(shown.windows.is_empty(), "{:?}", shown.windows);
+    assert_eq!(shown.windows.len(), 0, "{:?}", shown.windows);
 }
 
 /// An imported dark skin whose role-tag grounds are #404040: no built-in

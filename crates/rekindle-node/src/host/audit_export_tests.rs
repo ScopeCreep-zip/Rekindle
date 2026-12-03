@@ -73,7 +73,7 @@ async fn audit_export_is_reviewed_then_writes_the_log_to_the_picked_path() {
     let db = host.ctx.require_db().expect("an open db");
     let owner = host.ctx.require_owner().expect("an unlocked owner");
     let stored = crate::host::audit::export(&db, &owner, 0).await.unwrap();
-    assert!(!stored.is_empty(), "creating Ann logs entries");
+    assert_ne!(stored.len(), 0, "creating Ann logs entries");
     assert_eq!(
         answered,
         AuditExported {

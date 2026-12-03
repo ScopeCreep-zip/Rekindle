@@ -95,8 +95,9 @@ fn every_builtin_serves_a_reachable_communities_view() {
     for b in &builtin::PACKS {
         let main = served_main(b.id);
         let open = openers(&main);
-        assert!(
-            !open.is_empty(),
+        assert_ne!(
+            open.len(),
+            0,
             "{}: nothing opens the Communities view",
             b.id
         );

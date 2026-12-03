@@ -132,7 +132,7 @@ fn held_detail(
     let gov = ctx.communities.governance_state(&membership.anchor);
     let meta = gov
         .as_ref()
-        .map(|gov| rekindle_transport::CommunityMetaSummary {
+        .map_or_default(|gov| rekindle_transport::CommunityMetaSummary {
             name: gov
                 .metadata
                 .as_ref()
@@ -144,8 +144,7 @@ fn held_detail(
                 .unwrap_or_default(),
             creator_pseudonyms: gov.creators.iter().map(|c| hex::encode(c.0)).collect(),
             created_at: 0,
-        })
-        .unwrap_or_default();
+        });
 
     let mut detail = rekindle_transport::community_detail(
         membership,

@@ -104,5 +104,5 @@ fn history_ranges_span_each_channels_stamped_messages() {
         history_ranges(&conn, OWNER, "c").unwrap(),
         vec![("ch".to_string(), 4, 9)]
     );
-    assert!(history_ranges(&conn, OWNER, "other").unwrap().is_empty());
+    assert_eq!(history_ranges(&conn, OWNER, "other").unwrap().len(), 0);
 }

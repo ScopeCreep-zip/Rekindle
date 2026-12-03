@@ -221,8 +221,5 @@ fn builtin_nodes_whose_disabled_art_is_not_visibly_distinct_are_dimmed_by_the_sh
         "total-chaos Main/InfoPopup InfoJoinButton",
     ];
     assert_eq!(moved, expected, "Pack -> Shell: {moved:#?}");
-    assert!(
-        combat_pack.is_empty(),
-        "combat Pack nodes: {combat_pack:#?}"
-    );
+    assert_eq!(combat_pack.len(), 0, "combat Pack nodes: {combat_pack:#?}");
 }

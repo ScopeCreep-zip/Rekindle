@@ -103,7 +103,7 @@ async fn a_failed_attachment_post_sends_on_retry() {
         .expect("ann attaches offline");
     tokio::time::sleep(Duration::from_secs(60)).await;
     let month =
-        i64::try_from((rekindle_outbox::OUTBOX_DEADLINE + Duration::from_secs(86_400)).as_millis())
+        i64::try_from((rekindle_outbox::OUTBOX_DEADLINE + Duration::from_hours(24)).as_millis())
             .expect("a month in ms");
     for node in 0..2 {
         sim.fault(Fault::ClockSkew { node, ms: month });

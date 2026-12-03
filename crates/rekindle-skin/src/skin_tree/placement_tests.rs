@@ -105,7 +105,7 @@ fn every_menu_title_is_as_wide_as_its_words_and_starts_in_its_press() {
         }
     }
     assert!(checked >= 20, "only {checked} menu presses checked");
-    assert!(found.is_empty(), "{found:#?}");
+    assert_eq!(found.len(), 0, "{found:#?}");
 }
 
 /// Linux dp48 (B8b): Onyx's `TabButtonArea` lost its tile's
@@ -154,5 +154,5 @@ fn no_button_runs_past_its_row_or_the_window() {
         }
     }
     assert!(checked >= 100, "only {checked} buttons checked");
-    assert!(found.is_empty(), "{found:#?}");
+    assert_eq!(found.len(), 0, "{found:#?}");
 }

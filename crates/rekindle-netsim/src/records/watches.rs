@@ -68,7 +68,7 @@ pub(crate) const PUBLIC_WATCH_LIMIT: usize = 32;
 /// `veilid_config.rs:1020`).
 pub(crate) const MEMBER_WATCH_LIMIT: usize = 8;
 /// `max_watch_expiration_ms` (`veilid_config.rs:1017`).
-pub(crate) const MAX_WATCH_EXPIRATION: Duration = Duration::from_millis(600_000);
+pub(crate) const MAX_WATCH_EXPIRATION: Duration = Duration::from_secs(600);
 /// `rpc.timeout_ms` (`veilid_config.rs:944`, `storage_manager/mod.rs:446-447`).
 pub(crate) const MIN_WATCH_EXPIRATION: Duration = Duration::from_millis(5_000);
 /// The send-changes and check-watches tick (`constants.rs:14,16`).

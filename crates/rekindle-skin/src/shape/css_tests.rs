@@ -54,7 +54,7 @@ fn slots(id: &str, window: SkinWindow) -> Vec<String> {
 #[test]
 fn xfire_classic_main_golden() {
     let got = slots("builtin:xfire-classic", SkinWindow::Main);
-    assert!(got.is_empty(), "{got:#?}");
+    assert_eq!(got.len(), 0, "{got:#?}");
 }
 
 /// Plan SK2 lead decision 27, the fix-1 rule for the row stack: Total
@@ -65,7 +65,7 @@ fn xfire_classic_main_golden() {
 #[test]
 fn total_chaos_main_golden() {
     let got = slots("builtin:total-chaos", SkinWindow::Main);
-    assert!(got.is_empty(), "{got:#?}");
+    assert_eq!(got.len(), 0, "{got:#?}");
 }
 
 #[test]
@@ -313,7 +313,7 @@ fn a_main_strip_never_lays_the_chat_window() {
         .map(str::trim)
         .filter(|l| l.contains(".xfire-titlebar") && (l.ends_with('{') || l.ends_with(',')))
         .collect();
-    assert!(!strips.is_empty(), "symbiosis lays no title strip");
+    assert_ne!(strips.len(), 0, "symbiosis lays no title strip");
     for sel in strips {
         assert!(
             sel.starts_with(".app-frame[data-skin-window=\"main\"]"),

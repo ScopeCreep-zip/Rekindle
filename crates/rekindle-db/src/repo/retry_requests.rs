@@ -26,7 +26,7 @@ pub const MAX_PER_MESSAGE: u32 = 5;
 /// Requests per peer within [`PEER_WINDOW`].
 pub const MAX_PER_PEER: u32 = 10;
 /// The per-peer window: 3 hours.
-pub const PEER_WINDOW: Duration = Duration::from_secs(3 * 60 * 60);
+pub const PEER_WINDOW: Duration = Duration::from_hours(3);
 
 /// A request to send now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

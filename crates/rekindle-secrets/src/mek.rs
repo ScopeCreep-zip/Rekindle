@@ -33,7 +33,7 @@ use aes_gcm::{
 };
 use ed25519_dalek::{SigningKey, VerifyingKey};
 use hkdf::Hkdf;
-use rand::RngCore;
+use rand::Rng;
 use rekindle_types::error::CryptoError;
 use sha2::Sha256;
 use x25519_dalek::PublicKey as X25519PublicKey;
@@ -80,7 +80,7 @@ pub fn wrap_mek(
         .map_err(|e| CryptoError::Encryption(format!("AES-GCM init: {e}")))?;
 
     let mut nonce_bytes = [0u8; 12];
-    rand::rngs::OsRng.fill_bytes(&mut nonce_bytes);
+    rand::rand_core::UnwrapErr(rand::rngs::SysRng).fill_bytes(&mut nonce_bytes);
     let nonce = Nonce::from(nonce_bytes);
 
     let ciphertext = cipher

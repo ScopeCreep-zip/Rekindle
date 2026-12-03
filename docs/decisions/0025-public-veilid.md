@@ -16,6 +16,20 @@ handled in `deny.toml` with reachability analysis. Run the dependency
 audit independently on both lockfiles.
 [Veilid release and lockfile reference](../../contract/veilid/upstream/README.md)
 
+Rekindle declares the newest stable registry releases for its Rust and
+JavaScript packages. Independent release lines can coexist with Veilid
+and Tauri. A hold requires an incompatible public API type, an exclusive
+native-library link, or Cargo unification that would displace a packaged
+Veilid version or violate Tauri 2.13's requirements. Tauri's Rust, API,
+and CLI releases use the same release line. The toolchain tracks stable
+Rust while the stock Veilid and Tauri gates pass.
+
+The [hold table](../contributor/dependency-audit.md#dependency-holds)
+records each retained version and the actual dependency edge. The
+offline freshness gate uses the local registry caches and a checked-in
+registry snapshot. Veilid parity checks the resolved Veilid edges in
+each workspace.
+
 The contract enables `mock-api` in its separate workspace. Production
 sets Veilid's default safety depth to its fixed cap of four. All ordinary
 safety selections have that depth. General, Media and relay-offer receive

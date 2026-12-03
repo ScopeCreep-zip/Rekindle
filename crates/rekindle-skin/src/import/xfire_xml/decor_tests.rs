@@ -167,7 +167,7 @@ fn a_frame_read_from_the_trees_rows_is_drawn_only_by_the_tree() {
     .unwrap();
     let (layout, files) = &windows[&SkinWindow::Main];
     let frame: Vec<&str> = layout.tiles.iter().map(|t| t.image.as_str()).collect();
-    assert!(frame.is_empty(), "the frame layer draws {frame:?}");
+    assert_eq!(frame.len(), 0, "the frame layer draws {frame:?}");
     let tree = layout.tree.as_ref().unwrap();
     let drawn = tree.root.iter().filter(|n| n.art.is_some()).count();
     assert_eq!(drawn, 3, "each row drawn once by its tree node");
@@ -228,7 +228,7 @@ fn a_row_stack_under_the_tree_is_drawn_only_by_the_tree() {
     .unwrap();
     let (layout, files) = &windows[&SkinWindow::Main];
     let frame: Vec<&str> = layout.tiles.iter().map(|t| t.image.as_str()).collect();
-    assert!(frame.is_empty(), "the frame layer draws {frame:?}");
+    assert_eq!(frame.len(), 0, "the frame layer draws {frame:?}");
     let rows = stack::row_paths(SkinWindow::Main, 3);
     assert!(
         files.keys().all(|k| !rows.contains(k)),

@@ -157,7 +157,7 @@ fn a_community_window_composed_from_a_buddy_list_draws_none_of_its_own_nodes() {
         .filter(|(n, _)| compose::buddy_list_only(n.role))
         .map(|(n, _)| (&n.id, n.role))
         .collect();
-    assert!(kept.is_empty(), "buddy-list-only nodes: {kept:?}");
+    assert_eq!(kept.len(), 0, "buddy-list-only nodes: {kept:?}");
     let only = |key: SlotKey| -> usize {
         let at: Vec<usize> = (0..all.len())
             .filter(|&i| all[i].0.role == NodeRole::Slot(key))

@@ -11,7 +11,6 @@ fn allocate_unique_role_id_returns_unused() {
 #[test]
 fn allocate_unique_role_id_never_hands_out_everyone() {
     struct Zeros;
-    impl rand::CryptoRng for Zeros {}
     impl rekindle_utils::RandomSource for Zeros {
         fn fill(&self, dest: &mut [u8]) {
             dest.fill(0);

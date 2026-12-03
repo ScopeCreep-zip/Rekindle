@@ -328,7 +328,7 @@ fn authored_region_keeps_hit_targets_with_root_offset_and_backing_scale() {
             .any(|&(rx, ry, rw, rh)| x >= rx && x < rx + rw && y >= ry && y < ry + rh)
     };
     let targets = rekindle_skin::shape::input_targets(layout, w, h, 2000);
-    assert!(!targets.is_empty());
+    assert_ne!(targets.len(), 0);
     let to_i32 = |n| i32::try_from(n).unwrap();
     for t in &targets {
         let x0 = (to_i32(t.x) / 2 + 7).max(0);

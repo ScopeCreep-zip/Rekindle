@@ -84,7 +84,7 @@ pub async fn try_handle_personal_sync_change(
             continue;
         }
         let blob = if subkeys.first() == Some(&subkey) && inline_value.is_some() {
-            inline_value.map(<[u8]>::to_vec).unwrap_or_default()
+            inline_value.map_or_default(<[u8]>::to_vec)
         } else {
             let Ok(record_pool) = state_helpers::record_pool(state) else {
                 return true;

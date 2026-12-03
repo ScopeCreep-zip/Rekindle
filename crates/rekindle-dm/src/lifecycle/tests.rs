@@ -268,7 +268,7 @@ async fn a_leaver_reads_nothing_after_the_rotation() {
     let (ann, bea, cy, gid) = three().await;
     let old_ann = seal_for_send(&ann, &gid, b"before").await.expect("seal");
     let left = leave(&cy, &gid).await.expect("leave");
-    assert!(cy.groups.lock().is_empty());
+    assert_eq!(cy.groups.lock().len(), 0);
     for h in [&ann, &bea] {
         let out = on_member_left(h, &cy.id(), &left.frame)
             .await
@@ -467,6 +467,6 @@ async fn an_invite_with_another_members_slot_is_refused_at_accept() {
         accept(&bea, &gid, &bea.chain()).await,
         Err(DmError::InvalidRoster(_))
     ));
-    assert!(bea.rendezvous.lock().is_empty());
-    assert!(bea.groups.lock().is_empty());
+    assert_eq!(bea.rendezvous.lock().len(), 0);
+    assert_eq!(bea.groups.lock().len(), 0);
 }

@@ -279,7 +279,7 @@ fn an_unsettled_refusal_is_a_draft_with_no_suggestion() {
             panic!("#ffffff on {bg:?} fails")
         };
         let u = d.unsettled.as_ref().expect("an unsettled failure");
-        assert!(!u.why.is_empty());
+        assert_ne!(u.why.len(), 0);
         assert!(d.suggested.is_none());
         assert!(validate::run(&d.package).is_err());
     }
@@ -306,7 +306,7 @@ fn a_wsz_with_data_descriptors_imports_and_an_rkskin_with_them_is_refused() {
         panic!()
     };
     let (tree, _) = archive::unpack(&plain).unwrap();
-    assert!(!tree.is_empty());
+    assert_ne!(tree.len(), 0);
     let entries: Vec<(String, Vec<u8>)> = rkskin_entries(&i.canonical.bytes);
     let refs: Vec<(&str, Vec<u8>, bool, Option<u32>)> = entries
         .iter()
@@ -341,10 +341,10 @@ fn pledit_font_is_checked_against_the_allow_list() {
         )])
     };
     let (_, unknown, font) = colour_rows(&tree("tahoma"), None);
-    assert!(unknown.is_empty());
+    assert_eq!(unknown.len(), 0);
     assert_eq!(font.and_then(|f| f.face).map(|f| f.name), Some("Tahoma"));
     let (_, unknown, font) = colour_rows(&tree("Arial"), None);
-    assert!(unknown.is_empty());
+    assert_eq!(unknown.len(), 0);
     assert_eq!(
         font.map(|f| (f.value, f.face)),
         Some(("Arial".to_owned(), None))

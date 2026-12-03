@@ -41,9 +41,10 @@ fn rekey_moves_the_identity_and_everything_it_owns() {
             .len(),
         1
     );
-    assert!(crate::repo::friends::load_all(&conn, OWNER)
-        .unwrap()
-        .is_empty());
+    assert_eq!(
+        crate::repo::friends::load_all(&conn, OWNER).unwrap().len(),
+        0
+    );
     let violations: i64 = conn
         .query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| {
             r.get(0)

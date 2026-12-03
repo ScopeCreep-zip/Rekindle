@@ -89,5 +89,5 @@ async fn an_exit_right_after_logout_awaits_the_allocations_in_flight() {
         .of(node.index)
         .filter(|e| e.starts_with(ALLOCATION_CUT))
         .collect();
-    assert!(cut.is_empty(), "an allocation was cut at the exit: {cut:?}");
+    assert_eq!(cut.len(), 0, "an allocation was cut at the exit: {cut:?}");
 }

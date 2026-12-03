@@ -84,7 +84,7 @@ async fn a_group_scoped_start_with_a_non_member_is_refused() {
     )
     .await;
     assert!(matches!(refused, Err(CallError::NotInGroup(ref why)) if why.contains(&c)));
-    assert!(offers(&alice).is_empty(), "a refused start sends nothing");
+    assert_eq!(offers(&alice).len(), 0, "a refused start sends nothing");
 
     // A buddy-list group call (no group) invites anyone, as before.
     start_group_call(&*alice, vec![b.clone(), c.clone()], CallKind::Audio, None)
@@ -257,11 +257,15 @@ async fn a_forged_group_id_from_a_non_member_is_refused() {
         .expect("carol's own check passes on her forged roster");
     let (_, offer) = offers(&carol).pop().expect("one offer");
     handle_group_call_payload(&*bob, &c, offer).await;
-    assert!(
-        incoming_group(&bob).is_empty(),
+    assert_eq!(
+        incoming_group(&bob).len(),
+        0,
         "a non-member's group call never rings"
     );
-    assert!(bob.group_registry.list_ids().is_empty());
+    assert_eq!(
+        bob.group_registry.list_ids(),
+        [] as [std::string::String; 0]
+    );
 }
 
 #[tokio::test]
@@ -296,7 +300,7 @@ async fn a_pending_invitee_is_refused_with_the_reason_its_view_serves() {
         served,
         "the refusal is the served reason"
     );
-    assert!(offers(&carol).is_empty(), "a refused start sends nothing");
+    assert_eq!(offers(&carol).len(), 0, "a refused start sends nothing");
 
     // Alice is on g1's roster with company: no reason, and the start goes.
     let roster = [a.as_str(), b.as_str(), c.as_str()];

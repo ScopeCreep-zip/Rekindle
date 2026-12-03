@@ -1260,7 +1260,8 @@
         "nixpkgs": [
           "konductor",
           "nixpkgs"
-        ]
+        ],
+        "rust-overlay": "rust-overlay_4"
       }
     },
     "rust-overlay": {
@@ -1324,6 +1325,26 @@
         "owner": "oxalica",
         "repo": "rust-overlay",
         "rev": "5aa410a1df0e4e9c25f3818320651c2bddf66aff",
+        "type": "github"
+      },
+      "original": {
+        "owner": "oxalica",
+        "repo": "rust-overlay",
+        "type": "github"
+      }
+    },
+    "rust-overlay_4": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1796256626,
+        "narHash": "sha256-/L4uvDrichl8boKZs0QaqdlSAeOezITK6Mhj8bAicAE=",
+        "owner": "oxalica",
+        "repo": "rust-overlay",
+        "rev": "65e6dc6424233dc80372f78d01e284978058c139",
         "type": "github"
       },
       "original": {

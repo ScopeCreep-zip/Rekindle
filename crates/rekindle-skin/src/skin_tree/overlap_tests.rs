@@ -187,10 +187,5 @@ fn all_overlaps() -> Vec<String> {
 #[test]
 fn no_served_press_or_text_box_overlaps_another() {
     let got = all_overlaps();
-    assert!(
-        got.is_empty(),
-        "{} overlaps:\n{}",
-        got.len(),
-        got.join("\n")
-    );
+    assert_eq!(got.len(), 0, "{} overlaps:\n{}", got.len(), got.join("\n"));
 }

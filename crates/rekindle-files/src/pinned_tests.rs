@@ -10,7 +10,7 @@ fn insert_remove_contains() {
     assert_eq!(set.len(), 1);
     set.remove(&id);
     assert!(!set.contains(&id));
-    assert!(set.is_empty());
+    assert_eq!(set.len(), 0);
 }
 
 #[test]

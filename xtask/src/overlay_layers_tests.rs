@@ -17,7 +17,10 @@ fn run(extra: &str, dialog: &str) -> Vec<String> {
 
 #[test]
 fn the_review_on_its_own_top_layer_passes() {
-    assert!(run(".toast { z-index: 80; }", DIALOG).is_empty());
+    assert_eq!(
+        run(".toast { z-index: 80; }", DIALOG),
+        [] as [std::string::String; 0]
+    );
 }
 
 #[test]

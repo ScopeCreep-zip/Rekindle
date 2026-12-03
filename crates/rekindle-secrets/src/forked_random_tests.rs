@@ -14,8 +14,6 @@ fn a_fork_follows_its_parent_only() {
 /// A parent that hands out the same bytes every time.
 struct Fixed(u8);
 
-impl rand::CryptoRng for Fixed {}
-
 impl RandomSource for Fixed {
     fn fill(&self, dest: &mut [u8]) {
         dest.fill(self.0);

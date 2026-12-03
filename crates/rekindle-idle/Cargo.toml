@@ -14,5 +14,5 @@ rekindle-utils = { path = "../rekindle-utils" }
 tracing = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-wayland-client = "0.31"
-wayland-protocols = { version = "0.32", features = [ "client", "staging" ] }
+wayland-client = "0.31.15"
+wayland-protocols = { version = "0.32.13", features = [ "client", "staging" ] }

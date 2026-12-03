@@ -485,7 +485,7 @@ fn imported_view_titles_follow_their_text_binding_and_own_events() {
 </Components>"#;
     let (_, tree) = imported_with(tiles, components).unwrap();
     assert_eq!(tree.root[0].role, NodeRole::ViewTitle(ViewKey::Friends));
-    assert!(tree.root[0].triggers.is_empty());
+    assert_eq!(tree.root[0].triggers.len(), 0);
     assert_eq!(tree.root[1].role, NodeRole::Tab(ViewKey::Servers));
     assert_eq!(
         tree.root[1].triggers,

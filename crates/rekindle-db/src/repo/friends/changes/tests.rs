@@ -371,18 +371,21 @@ fn a_continuing_friendship_keeps_its_rows() {
         let conn = conn();
         setup(&conn).unwrap();
         queue_both(&conn);
-        assert!(
+        assert_eq!(
             super::super::insert_pending_out(&conn, OWNER, BOB, "Bob", 2)
                 .unwrap()
-                .is_empty()
+                .len(),
+            0
         );
-        assert!(insert_accepted(&conn, OWNER, BOB, "Bob", 2)
-            .unwrap()
-            .is_empty());
-        assert!(
+        assert_eq!(
+            insert_accepted(&conn, OWNER, BOB, "Bob", 2).unwrap().len(),
+            0
+        );
+        assert_eq!(
             accept_request(&conn, OWNER, BOB, "Bob", 2, RecordKeys::default())
                 .unwrap()
-                .is_empty()
+                .len(),
+            0
         );
         assert_eq!(left(&conn), (1, 1));
     }

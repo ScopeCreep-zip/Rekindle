@@ -3,7 +3,7 @@
 
 use parking_lot::Mutex;
 use rand::rngs::StdRng;
-use rand::{RngCore, SeedableRng};
+use rand::{Rng, SeedableRng};
 use rekindle_secrets::pq_keys::MlKemSecret;
 use rekindle_utils::random::RandomSource;
 use x25519_dalek::{PublicKey as X25519Public, StaticSecret};
@@ -32,8 +32,6 @@ impl TestRandom {
         )))
     }
 }
-
-impl rand::CryptoRng for TestRandom {}
 
 impl RandomSource for TestRandom {
     fn fill(&self, dest: &mut [u8]) {

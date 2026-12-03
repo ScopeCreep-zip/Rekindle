@@ -90,7 +90,7 @@ fn the_table_names_exactly_the_ignored_perf_tests() {
         .map(|r| (r.krate.to_owned(), r.target.to_owned(), r.test.to_owned()))
         .collect();
     let tree = ignored_perf_tests(root);
-    assert!(!tree.is_empty(), "the scan found no ignored perf test");
+    assert_ne!(tree.len(), 0, "the scan found no ignored perf test");
     assert_eq!(
         table, tree,
         "REPORTS must name exactly the tree's ignored perf tests"

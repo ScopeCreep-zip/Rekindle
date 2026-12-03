@@ -25,7 +25,7 @@ pub struct GameDetector {
     database: GameDatabase,
     scan_interval: Duration,
     current_game: Option<DetectedGame>,
-    system: sysinfo::System,
+    system: Option<sysinfo::System>,
     /// The Host's clock port (plan C9.2): it stamps a game's start.
     clock: Arc<dyn Clock>,
 }
@@ -79,13 +79,16 @@ impl GameDetector {
     pub fn scan_once(&mut self) -> Option<DetectedGame> {
         // `remove_dead_processes: true`: `self.system` outlives the scan,
         // so without it an exited game stayed "running" all session.
-        self.system.refresh_processes_specifics(
+        if self.system.is_none() {
+            self.system = platform::process_table();
+        }
+        let system = self.system.as_mut()?;
+        system.refresh_processes_specifics(
             sysinfo::ProcessesToUpdate::All,
             true,
             sysinfo::ProcessRefreshKind::nothing().with_exe(sysinfo::UpdateKind::OnlyIfNotSet),
         );
-        let table: Vec<(sysinfo::Pid, String, Option<String>)> = self
-            .system
+        let table: Vec<(sysinfo::Pid, String, Option<String>)> = system
             .processes()
             .iter()
             .map(|(pid, p)| {
@@ -122,20 +125,20 @@ impl GameDetector {
 
     /// One candidate's command line: refreshed for that PID alone.
     fn command_line(&mut self, pid: sysinfo::Pid) -> Vec<String> {
-        self.system.refresh_processes_specifics(
+        let Some(system) = &mut self.system else {
+            return Vec::new();
+        };
+        system.refresh_processes_specifics(
             sysinfo::ProcessesToUpdate::Some(&[pid]),
             true,
             sysinfo::ProcessRefreshKind::nothing().with_cmd(sysinfo::UpdateKind::OnlyIfNotSet),
         );
-        self.system
-            .process(pid)
-            .map(|p| {
-                p.cmd()
-                    .iter()
-                    .map(|s| s.to_string_lossy().to_string())
-                    .collect()
-            })
-            .unwrap_or_default()
+        system.process(pid).map_or_default(|p| {
+            p.cmd()
+                .iter()
+                .map(|s| s.to_string_lossy().to_string())
+                .collect()
+        })
     }
 
     /// Scan in a task of `scope` until it shuts down, publishing every

@@ -18,13 +18,12 @@ async fn listed_roles(community: &Community, i: usize) -> Vec<String> {
         )))
         .await
         .as_array()
-        .map(|roles| {
+        .map_or_default(|roles| {
             roles
                 .iter()
                 .filter_map(|r| r["id"].as_str().map(str::to_owned))
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 /// The creator makes a role and grants it to a member: the member's store

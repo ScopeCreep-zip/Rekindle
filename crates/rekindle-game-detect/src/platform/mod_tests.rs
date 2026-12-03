@@ -8,7 +8,7 @@ fn plain_process_name_is_cheap() {
     #[cfg(target_os = "windows")]
     assert_eq!(alts, vec!["some-daemon.exe".to_string()]);
     #[cfg(not(target_os = "windows"))]
-    assert!(alts.is_empty(), "got {alts:?}");
+    assert_eq!(alts.len(), 0, "got {alts:?}");
 }
 
 #[cfg(target_os = "macos")]
@@ -27,7 +27,7 @@ fn app_bundle_yields_bundle_name() {
 #[cfg(target_os = "macos")]
 #[test]
 fn non_bundle_path_yields_nothing() {
-    assert!(alternate_lookup_names("ls", Some("/bin/ls"), &[]).is_empty());
+    assert_eq!(alternate_lookup_names("ls", Some("/bin/ls"), &[]).len(), 0);
 }
 
 #[cfg(target_os = "linux")]
@@ -77,9 +77,9 @@ fn a_scan_holds_no_proc_stat_files() {
             .unwrap_or(0)
     }
     let _scan = crate::test_support::process_scan();
-    let mut sys = super::process_table();
+    let mut sys = super::process_table().unwrap();
     sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
-    assert!(!sys.processes().is_empty(), "the scan found processes");
+    assert_ne!(sys.processes().len(), 0, "the scan found processes");
     assert_eq!(
         held_stat_files(),
         0,

@@ -288,9 +288,9 @@ impl SframeSender {
     /// A sender with a fresh random tag, counting from 0.
     #[must_use]
     pub fn fresh() -> Self {
-        use rand::RngCore as _;
+        use rand::Rng as _;
         Self {
-            tag: rand::rngs::OsRng.next_u64() & TAG_MASK,
+            tag: rand::rand_core::UnwrapErr(rand::rngs::SysRng).next_u64() & TAG_MASK,
             next_ctr: AtomicU64::new(0),
         }
     }

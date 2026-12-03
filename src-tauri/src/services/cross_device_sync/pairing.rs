@@ -80,9 +80,7 @@ pub async fn generate_pairing_session(
     })
     .await?;
 
-    let route_blob_hex = state_helpers::our_route_blob(state)
-        .map(hex::encode)
-        .unwrap_or_default();
+    let route_blob_hex = state_helpers::our_route_blob(state).map_or_default(hex::encode);
 
     Ok(PairingSession {
         pairing_code,

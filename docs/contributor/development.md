@@ -23,7 +23,7 @@ The `frontend` shell provides:
 
 | Tool | Purpose |
 | ------ | --------- |
-| Rust 1.94.1 | Backend compilation (cargo, clippy, rust-analyzer) |
+| Rust 1.100.1 | Backend compilation (cargo, clippy, rust-analyzer) |
 | Node.js 22 | Frontend tooling |
 | pnpm | Package management |
 | GTK 3.24+, WebKitGTK 4.1 (2.40+), JavaScriptCoreGTK 4.1, libsoup 3 | Tauri 2 Linux dependencies |
@@ -40,7 +40,7 @@ Use the `frontend` shell on Linux and manual setup on macOS and Windows.
 
 ```bash
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- --default-toolchain none
-# From the checkout, rustup selects Rust 1.94.1 via rust-toolchain.toml.
+# From the checkout, rustup selects Rust 1.100.1 via rust-toolchain.toml.
 rustup show
 ```
 

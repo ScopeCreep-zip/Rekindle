@@ -51,7 +51,7 @@ fn media_live_rostered_peer_is_not_reannounced_to() {
         &[row("bob", Some("ch1"), true)],
         &media(&["bob"]),
     );
-    assert!(out.is_empty());
+    assert_eq!(out, [] as [std::string::String; 0]);
 }
 
 #[test]
@@ -65,7 +65,7 @@ fn not_yet_rostered_peer_is_an_introduction_not_a_reannounce() {
         &[row("carol", Some("ch1"), true)],
         &no_media(),
     );
-    assert!(out.is_empty());
+    assert_eq!(out, [] as [std::string::String; 0]);
 }
 
 #[test]
@@ -81,7 +81,7 @@ fn reannounce_skips_other_channels_and_self() {
         ],
         &no_media(),
     );
-    assert!(out.is_empty());
+    assert_eq!(out, [] as [std::string::String; 0]);
 }
 
 #[test]
@@ -94,7 +94,7 @@ fn fresh_claim_for_our_channel_is_introduced() {
         &no_media(),
     );
     assert_eq!(plan.introduce, vec!["alice".to_string()]);
-    assert!(plan.remove.is_empty());
+    assert_eq!(plan.remove, [] as [std::string::String; 0]);
 }
 
 #[test]
@@ -111,8 +111,8 @@ fn self_other_channel_and_stale_rows_are_not_introduced() {
         ],
         &no_media(),
     );
-    assert!(plan.introduce.is_empty());
-    assert!(plan.remove.is_empty());
+    assert_eq!(plan.introduce, [] as [std::string::String; 0]);
+    assert_eq!(plan.remove, [] as [std::string::String; 0]);
 }
 
 #[test]
@@ -125,8 +125,8 @@ fn already_rostered_member_is_not_reintroduced() {
         &[row("alice", Some("ch1"), true)],
         &no_media(),
     );
-    assert!(plan.introduce.is_empty());
-    assert!(plan.remove.is_empty());
+    assert_eq!(plan.introduce, [] as [std::string::String; 0]);
+    assert_eq!(plan.remove, [] as [std::string::String; 0]);
 }
 
 #[test]
@@ -141,7 +141,7 @@ fn join_grace_protects_fresh_roster_entries() {
         &[row("alice", None, true)],
         &no_media(),
     );
-    assert!(plan.remove.is_empty());
+    assert_eq!(plan.remove, [] as [std::string::String; 0]);
 }
 
 #[test]
@@ -174,7 +174,7 @@ fn stale_heartbeat_expires_aged_entry() {
 fn missing_presence_row_never_expires_a_peer() {
     let roster = vec![("alice".to_string(), 10_000u64)];
     let plan = compute_roster_reconcile("ch1", "me", &roster, &[], &no_media());
-    assert!(plan.remove.is_empty());
+    assert_eq!(plan.remove, [] as [std::string::String; 0]);
 }
 
 #[test]
@@ -190,7 +190,7 @@ fn media_live_peer_with_stale_row_is_not_removed() {
         &[row("alice", Some("ch1"), false)],
         &media(&["alice"]),
     );
-    assert!(plan.remove.is_empty());
+    assert_eq!(plan.remove, [] as [std::string::String; 0]);
 }
 
 #[test]
@@ -205,7 +205,7 @@ fn media_live_peer_freshly_claiming_elsewhere_is_not_removed() {
         &[row("alice", Some("ch2"), true)],
         &media(&["alice"]),
     );
-    assert!(plan.remove.is_empty());
+    assert_eq!(plan.remove, [] as [std::string::String; 0]);
 }
 
 #[test]
@@ -222,7 +222,7 @@ fn media_live_stale_row_is_introduced() {
         &media(&["alice"]),
     );
     assert_eq!(plan.introduce, vec!["alice".to_string()]);
-    assert!(plan.remove.is_empty());
+    assert_eq!(plan.remove, [] as [std::string::String; 0]);
 }
 
 #[test]
@@ -241,6 +241,6 @@ fn non_media_live_stale_row_behaves_as_before() {
         ],
         &media(&["bob"]),
     );
-    assert!(plan.introduce.is_empty()); // dave's stale row: no introduction
+    assert_eq!(plan.introduce, [] as [std::string::String; 0]); // dave's stale row: no introduction
     assert_eq!(plan.remove, vec!["carol".to_string()]);
 }

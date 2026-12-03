@@ -22,14 +22,12 @@ fn resolves_lock_edges_across_versions_and_ignores_unreachable_copies() {
 }
 
 #[test]
-fn the_packaged_reference_rejects_project_lock_and_policy_drift() {
+fn the_packaged_reference_rejects_resolved_drift() {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
     for file in [
         REFERENCE,
-        EXCEPTIONS,
-        DEPENDABOT,
         LOCKS[0],
         LOCKS[1],
         "Cargo.toml",
@@ -53,17 +51,6 @@ fn the_packaged_reference_rejects_project_lock_and_policy_drift() {
             "name = \"veilid-core\"\nversion = \"0.5.8\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"",
             "name = \"veilid-core\"\nversion = \"0.5.8\"\nsource = \"git+https://example.invalid/veilid\"",
         ),
-        (DEPENDABOT, "      - dependency-name: \"capnp\"\n", ""),
-        (
-            "Cargo.toml",
-            "[workspace.package]",
-            "[patch.crates-io]\ncustom = { package = \"capnp\", path = \"fake\" }\n\n[workspace.package]",
-        ),
-        (
-            EXCEPTIONS,
-            "[[extra]]",
-            "[[extra]]\nlock = \"Cargo.lock\"\npackage = \"missing 1.0.0\"\nparents = []\nreason = \"fixture\"\nreview_by = \"2027-02-20\"\n\n[[extra]]",
-        ),
     ] {
         let original = read(root, file).unwrap();
         assert!(original.contains(from), "{file} fixture must contain {from}");
@@ -72,4 +59,38 @@ fn the_packaged_reference_rejects_project_lock_and_policy_drift() {
         std::fs::write(root.join(file), original).unwrap();
     }
     check(root, false).unwrap();
+}
+
+#[test]
+fn workspace_can_resolve_an_independent_copy() {
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let stock = reference(repo).unwrap();
+    let mut project: Lock = parse(&read(repo, LOCKS[0]).unwrap(), LOCKS[0]).unwrap();
+    let old = project.resolve("capnp 0.26.2").unwrap();
+    for dep in project
+        .package
+        .iter_mut()
+        .flat_map(|pkg| &mut pkg.dependencies)
+    {
+        if dep == "capnp" {
+            *dep = "capnp 0.26.2".into();
+        }
+    }
+    let copy = if let Ok(existing) = project.resolve("capnp 0.28.3") {
+        existing
+    } else {
+        project.package.push(Package {
+            name: "capnp".into(),
+            version: "0.28.3".into(),
+            source: Some(CRATES_IO.into()),
+            checksum: Some("test".into()),
+            dependencies: Vec::new(),
+        });
+        project.package.len() - 1
+    };
+    project.package[copy].checksum = Some("unrelated alternate copy".into());
+    compare_graph(LOCKS[0], &stock, &project, false).unwrap();
+
+    project.package[old].checksum = Some("wrong packaged checksum".into());
+    assert!(compare_graph(LOCKS[0], &stock, &project, false).is_err());
 }

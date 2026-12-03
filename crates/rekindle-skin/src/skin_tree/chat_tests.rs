@@ -85,8 +85,9 @@ fn chat_trees_match_their_goldens() {
             wrong.push(format!("=== chat-{id} begin\n{got}=== chat-{id} end"));
         }
     }
-    assert!(
-        wrong.is_empty(),
+    assert_eq!(
+        wrong.len(),
+        0,
         "chat trees differ from their goldens:\n{}",
         wrong.join("\n")
     );
@@ -95,7 +96,7 @@ fn chat_trees_match_their_goldens() {
 #[test]
 fn total_chaos_chat_uses_the_packs_stacked_frame_and_conversation_slots() {
     let layout = chat_layout("total-chaos");
-    assert!(layout.tiles.is_empty(), "the tree draws the frame rows");
+    assert_eq!(layout.tiles.len(), 0, "the tree draws the frame rows");
     let tree = layout.tree.as_ref().unwrap();
     let minimum = min_window(&layout);
     assert!(minimum.0 >= 470 && minimum.1 >= 380);
@@ -434,7 +435,7 @@ fn the_chat_title_is_the_packs_text_point_in_its_title_strip() {
             .copied()
             .unwrap();
         let held: Vec<_> = node.children.iter().map(|c| &c.id).collect();
-        assert!(held.is_empty(), "{id}: title {} holds {held:?}", node.id);
+        assert_eq!(held.len(), 0, "{id}: title {} holds {held:?}", node.id);
         let leaf = match id {
             "alloy" | "simple-x" | "xglow" => Some("UserNameText"),
             "xslimfire" => Some("ChatUserNameText"),

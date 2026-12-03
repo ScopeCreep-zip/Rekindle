@@ -20,7 +20,10 @@ fn authored_root_axes_use_tree_outsets_only_once() {
     assert_eq!(hints.default_height, None);
     assert_eq!(hints.max_width, None);
     assert_eq!(hints.max_height, Some(611));
-    assert!(root_size_hints(None, OUTSETS).unwrap().is_empty());
+    assert_eq!(
+        root_size_hints(None, OUTSETS).unwrap(),
+        rekindle_types::dto::skin::WindowSizeHints::default()
+    );
 }
 
 #[test]
