@@ -13,7 +13,9 @@ use tokio::time::Instant;
 
 use tracing::{debug, trace};
 
-use rekindle_types::subscription_events::{ChannelMessageEvent, SubscriptionEvent};
+use rekindle_types::subscription_events::{
+    ChannelMessageEvent, GovernanceEvent, SubscriptionEvent,
+};
 
 // Per-event-family Blake3 content hashers, split out by domain for
 // line-count. CRITICAL INVARIANT: these hashers are wire-visible dedup
@@ -73,8 +75,7 @@ impl EventDedup {
     /// Returns `false` if the event is a duplicate.
     pub fn check(&mut self, event: &SubscriptionEvent, now_ms: u64) -> bool {
         // UnreadChanged is always emitted — it's a computed aggregate, not a network event.
-        // Transfers and post admission changes come from local state.
-        // Each change may legitimately repeat the same event payload.
+        // Local invalidations can repeat the same payload as state changes.
         if matches!(
             event,
             SubscriptionEvent::UnreadChanged { .. }
@@ -82,6 +83,7 @@ impl EventDedup {
                 | SubscriptionEvent::ChannelMessage(
                     ChannelMessageEvent::PostAdmissionChanged { .. }
                 )
+                | SubscriptionEvent::Governance(GovernanceEvent::InviteJoinInboxChanged { .. })
         ) {
             return true;
         }

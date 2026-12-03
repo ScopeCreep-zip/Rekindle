@@ -57,9 +57,13 @@ struct Observations {
 
 impl Observations {
     fn unavailable(&self, slots: u8) -> bool {
-        self.values.values().any(|&(seq, _)| seq >= u32::MAX - 1)
-            || (self.values.len() == usize::from(slots)
-                && self.values.values().all(|&(_, invalid)| invalid))
+        // A bad or locked slot costs the invite one redemption. Report
+        // the inbox as blocked once every slot is occupied.
+        self.values.len() == usize::from(slots)
+            && self
+                .values
+                .values()
+                .any(|&(seq, invalid)| invalid || seq >= u32::MAX - 1)
     }
 }
 
