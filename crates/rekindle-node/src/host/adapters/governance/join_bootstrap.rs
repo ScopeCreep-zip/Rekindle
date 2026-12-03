@@ -119,7 +119,10 @@ impl HostGovernance {
         // outcome rule): the withdrawal's drop of the store entry publishes
         // `JoinWithdrawn` and nothing else (`HoldEnd::JoinWithdrawn`).
         if let Err(error) = self
-            .leave(&membership, super::HoldEnd::JoinWithdrawn(*refused))
+            .leave(
+                &membership,
+                super::HoldEnd::JoinWithdrawn(*refused, *refused_hash),
+            )
             .await
         {
             tracing::warn!(community, %error, "refused join not withdrawn");

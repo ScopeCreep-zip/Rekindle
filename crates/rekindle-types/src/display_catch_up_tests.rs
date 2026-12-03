@@ -39,6 +39,7 @@ fn the_catch_up_event_is_camel_case_on_the_wire() {
         "deviceReEnrol": {
             "label": "Re-enrol this device",
             "statusText": "This device can't post here until it is enrolled again.",
+            "postingDisabledReason": "Re-enrol this device to post here.",
             "disabledReason": DEVICE_RE_ENROL_HELD,
         },
         "pending": [{
@@ -65,6 +66,7 @@ fn the_catch_up_event_is_camel_case_on_the_wire() {
             "deviceReEnrol": {
                 "label": "Re-enrol this device",
                 "statusText": "This device can't post here until it is enrolled again.",
+            "postingDisabledReason": "Re-enrol this device to post here.",
                 "disabledReason": null,
             },
         }})

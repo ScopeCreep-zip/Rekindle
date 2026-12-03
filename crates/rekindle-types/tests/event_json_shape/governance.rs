@@ -228,6 +228,9 @@ fn invites_and_subkeys() -> Vec<Sample> {
                     have: Some(3),
                     need: Some(4),
                     since_ms: Some(1_760_000_000_000),
+                    posting_disabled_reason: Some(
+                        "Waiting for the community key before posting.".into(),
+                    ),
                 },
             },
         ),
