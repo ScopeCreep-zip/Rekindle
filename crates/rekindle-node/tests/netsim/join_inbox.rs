@@ -4,7 +4,8 @@ use std::time::Duration;
 
 use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, LifecycleRequest};
 use rekindle_netsim::{Fault, RELEASES_PEER_ROUTE};
-use rekindle_records::port::RouteClass;
+use rekindle_records::port::{OpenIntent, RouteClass};
+use rekindle_types::invite::JoinInboxCapability;
 
 use crate::harness::{eventually, Community};
 
@@ -133,7 +134,7 @@ async fn join_inbox_concurrent() {
     }
 }
 
-async fn inbox_key(community: &Community, url: &str) -> String {
+async fn inbox_capability(community: &Community, url: &str) -> JoinInboxCapability {
     use base64::Engine as _;
     use rekindle_types::invite::{InviteLink, InviteSecrets};
     let link = InviteLink::parse(url).expect("minted invite link");
@@ -154,14 +155,67 @@ async fn inbox_key(community: &Community, url: &str) -> String {
         .unwrap()
         .join_inbox
         .unwrap()
-        .record_key
+}
+
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn join_inbox_jammed_preserves_live_join() {
+    use rekindle_governance_runtime::GovernanceRuntimeDeps as _;
+
+    let mut community = Community::create(4, 7935).await;
+    let link = community.invite_for(2).await;
+    let capability = inbox_capability(&community, &link).await;
+    let minter = community.nodes[0].index;
+    let holder = &community.nodes[2];
+    let pool = holder.host.governance().record_port().unwrap();
+    let lease = pool
+        .acquire(
+            &capability.record_key,
+            Some(&capability.writer),
+            OpenIntent::Check,
+        )
+        .await
+        .unwrap();
+    community.sim.fault(Fault::MinSeqnum {
+        node: holder.index,
+        key: capability.record_key.clone(),
+        min_seqnum: Some(u32::MAX - 1),
+    });
+    for slot in rekindle_types::dht_layout::join_inbox::slots(capability.slots) {
+        pool.set(lease, slot, vec![0], None)
+            .await
+            .unwrap()
+            .require_stored(slot)
+            .unwrap();
+    }
+    pool.release(lease).await;
+
+    let list = || {
+        community.nodes[0].ok(IpcRequest::Community(CommunityRequest::Lifecycle(
+            LifecycleRequest::InviteList {
+                community: community.anchor.clone(),
+            },
+        )))
+    };
+    assert!(
+        eventually(&community.sim, LIMIT, || async {
+            list().await[0]["inboxJammed"] == true
+        })
+        .await
+    );
+    assert_eq!(list().await[0]["url"], link);
+    assert!(community
+        .sim
+        .watch_requested(minter, &capability.record_key));
+    join(&community, 1, link).await;
+    assert!(contains(&community, &community.pseudonym(1).await).await);
+    assert!(holds_key(&community, 1).await);
 }
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn join_inbox_arm_race_uses_the_bootstrap_row() {
     let mut community = Community::create(4, 7933).await;
     let link = community.invite().await;
-    let inbox = inbox_key(&community, &link).await;
+    let inbox = inbox_capability(&community, &link).await.record_key;
     community.nodes[0].ok(IpcRequest::Lock).await;
     community.sim.fault(Fault::WatchDeath {
         node: 0,
@@ -213,7 +267,7 @@ async fn join_inbox_retired_after_its_invite_is_revoked() {
         )))
         .await;
     let link = invite["url"].as_str().unwrap();
-    let inbox = inbox_key(&community, link).await;
+    let inbox = inbox_capability(&community, link).await.record_key;
     assert!(community.sim.watch_requested(0, &inbox));
     community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Lifecycle(
