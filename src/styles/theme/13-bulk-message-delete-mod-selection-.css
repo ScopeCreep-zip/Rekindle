@@ -483,8 +483,12 @@
     color: var(--color-xfire-text-dim);
   }
 
-  .governance-publication-failed,
   .community-device-notice {
+    color: var(--color-xfire-text);
+  }
+
+  .governance-publication-failed,
+  .community-device-notice.community-device-needs-reenrol {
     color: var(--color-xfire-danger-text);
   }
 

@@ -61,7 +61,15 @@ const CommunityDeviceStatus: Component<{ communityId: string; notice?: boolean }
               : statusId();
         return (
           <div class="community-device-status">
-            <span class="community-device-notice" role="status" id={statusId()}>
+            <span
+              class="community-device-notice"
+              classList={{
+                "community-device-needs-reenrol":
+                  communityState.communities[props.communityId]?.deviceStatus === "needsReenrol",
+              }}
+              role="status"
+              id={statusId()}
+            >
               {c().statusText}
             </span>
             <button
