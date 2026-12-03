@@ -68,7 +68,11 @@ impl HostGovernance {
         });
         let raised = raises_key_generation(prev.as_ref(), &state);
         let departed_outboxes = new_outbox_heads(prev.as_ref(), &state);
-        let channel_created = creates_channel(prev.as_ref(), &state);
+        let stream_created = creates_channel(prev.as_ref(), &state)
+            || state.threads.keys().any(|id| {
+                prev.as_ref()
+                    .is_none_or(|prev| !prev.threads.contains_key(id))
+            });
         let now_secs = self.ctx.clock.now_secs();
         let me_hex = (self.ctx.communities.map().read().get(community_id))
             .and_then(|c| c.my_pseudonym_key.clone())
@@ -78,10 +82,26 @@ impl HostGovernance {
             (prev.as_ref().zip(diff.as_ref())).map_or_else(Default::default, |(prev, diff)| {
                 super::permission_events::permission_transitions(prev, &state, diff, now_secs)
             });
+        let devices_changed = prev
+            .as_ref()
+            .is_some_and(|previous| previous.devices != state.devices);
+        let previous_device_record = self
+            .own_record_keys(community_id)
+            .ok()
+            .map(|keys| keys.record);
+        let previous_route = self
+            .own_route_keys(community_id)
+            .ok()
+            .map(|keys| keys.record);
         let (projected, held) =
             self.ctx
                 .communities
                 .project_governance(community_id, state, now_secs);
+        self.update_publication_binding(community_id, previous_device_record.as_deref());
+        self.update_route_publication(community_id, previous_route.as_deref());
+        if devices_changed {
+            crate::host::adapters::presence::view::retain_effective_beats(&self.ctx, community_id);
+        }
         self.store_held_threads(community_id, &held, now_secs);
         self.refresh_files(community_id);
         if let Some(shell) = &self.ctx.shell {
@@ -108,12 +128,42 @@ impl HostGovernance {
             self.repair_after_grace(community_id);
         }
         self.read_departed_outboxes(community_id, departed_outboxes);
-        if channel_created {
+        self.reread_pending_post_cuts(community_id);
+        if stream_created {
             self.spawn_outbox_reread_unmapped(community_id);
         }
         if view_gained {
             self.spawn_outbox_reread(community_id);
         }
+    }
+
+    fn reread_pending_post_cuts(&self, community_id: &str) {
+        let (Ok(owner), Ok(db)) = (self.ctx.require_owner(), self.ctx.db.current()) else {
+            return;
+        };
+        let host = self.clone();
+        let community = community_id.to_owned();
+        rekindle_governance_runtime::deps::GovernanceRuntimeDeps::scope(self).spawn_or_drop(
+            "pending post cuts",
+            async move {
+                let query = community.clone();
+                let records = db
+                    .call(move |conn| {
+                        rekindle_db::repo::messages::channel_admission::pending_records(
+                            conn, &owner, &query,
+                        )
+                    })
+                    .await;
+                match records {
+                    Ok(records) => {
+                        for record in records {
+                            host.read_channel_outbox(&community, &record).await;
+                        }
+                    }
+                    Err(error) => tracing::warn!(%error, community, "pending post cuts not read"),
+                }
+            },
+        );
     }
 
     /// A merged departure recorded a new head of the member's channel
@@ -244,6 +294,7 @@ impl HostGovernance {
             tracing::error!(error = %e, community = %community.id, "created community not recorded");
             return;
         }
+        self.begin_member_record(&community.id);
         self.open_gossip_mesh(&community.id);
         self.install_created(&super::state_builder::CreatedCommunity {
             id: &community.id,

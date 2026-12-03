@@ -299,6 +299,7 @@ impl Host {
             own_profile_lease: Arc::new(parking_lot::Mutex::new(None)),
             own_prekey_lease: Arc::new(parking_lot::Mutex::new(None)),
             own_prekey_writes: Arc::new(tokio::sync::Mutex::new(())),
+            device_re_enrol: tokio::sync::Mutex::new(()),
             game: crate::host::game_stage::GameControl::default(),
             network_strength: strength,
             infoview: crate::host::infoview::OpenViews::default(),
@@ -341,6 +342,7 @@ impl Host {
                 Arc::clone(&stores.attempts),
                 Arc::clone(&rng),
             )),
+            backend_hold_publication: parking_lot::Mutex::new(()),
             rng,
             idle,
             undo: super::undo::UndoCache::default(),
@@ -351,6 +353,7 @@ impl Host {
             unlock_scope: RwLock::new(None),
             community_scopes: parking_lot::Mutex::new(std::collections::HashMap::new()),
             presence_start_tx,
+            own_voice: super::own_voice::OwnVoice::default(),
             own_presence: super::own_presence::OwnPresence::new(
                 Arc::clone(&stores.session),
                 // Weak: the Host's slot is the node's one owner (R1-16).

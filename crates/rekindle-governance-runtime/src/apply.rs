@@ -3,21 +3,23 @@
 //! (`op_log`), the state re-merged, and the UI snapshot events emitted.
 //! All side effects flow through the `GovernanceRuntimeDeps` trait.
 
-use rekindle_governance::op::VerifiedOp;
 use rekindle_governance::state::GovernanceState;
 use rekindle_governance::{merge, validate};
-use rekindle_secrets::derive;
-use rekindle_types::governance::{GenesisCert, GovernanceEntry};
+use rekindle_types::governance::GovernanceEntry;
 use rekindle_types::id::PseudonymKey;
-use zeroize::Zeroizing;
 
 use crate::deps::{GovernanceRuntimeDeps, OpLanding, OpOutcome};
 use crate::device_signer;
 use crate::error::GovernanceRuntimeError;
 use crate::event::GovernanceRuntimeEvent;
 use crate::op_log;
+use crate::own_op;
 use crate::unlock_hold;
 use rekindle_types::display_catch_up::{PendingGovKind, PendingGovOp, PendingGovTarget};
+
+mod publication;
+use publication::{publish_signed, ForumCommit};
+pub use publication::{write_forum_thread, ForumCommitFuture};
 
 /// Apply a governance entry as our next signed op: validate it against the
 /// merged state, store it in `governance_ops`, gossip it, re-merge, emit
@@ -139,6 +141,7 @@ pub(crate) type Build<D> =
 pub(crate) enum WriteEntry<D> {
     Ready(Box<GovernanceEntry>),
     Built(Build<D>, PendingGovKind),
+    ForumThread(Box<GovernanceEntry>, ForumCommit),
 }
 
 /// Our op for the entry `build` returns under the rebuild lock, answered
@@ -245,35 +248,43 @@ async fn write_with<D: GovernanceRuntimeDeps>(
     op_deps: op_log::Deps,
     not_admitted: NotAdmitted,
 ) -> Result<Written, GovernanceRuntimeError> {
-    if let WriteEntry::Ready(ready) = &entry {
-        refuse_out_of_bounds(ready)?;
-    }
     // Validation and our endorsement (ADR 0022 rule 3) precede the barrier:
     // neither a malformed entry nor an unendorsed device's op is ever held.
     let (ready, enrols) = match &entry {
-        WriteEntry::Ready(ready) => (Some(&**ready), false),
-        WriteEntry::Built(_, kind) => (None, *kind == PendingGovKind::DeviceKey),
+        WriteEntry::Ready(ready) | WriteEntry::ForumThread(ready, _) => {
+            refuse_out_of_bounds(ready)?;
+            (Some(&**ready), false)
+        }
+        WriteEntry::Built(_, kind) => (
+            None,
+            matches!(
+                kind,
+                PendingGovKind::DeviceKey | PendingGovKind::DeviceReEnrol
+            ),
+        ),
     };
     refuse_now(deps, community_id, ready, enrols, landing, not_admitted).await?;
-    // The unlock barrier (plan E3.2 S7d-keys.8): nothing is signed before
-    // it passed, held writes sign in arrival order, each after our
-    // previous op's append landed; a restore signs nothing. A held write
-    // is answered at once and signed in the background, a leave too (it
-    // takes effect locally at once, lead ruling 2026-11-24); an invite
-    // link (handed out only once landed) waits in line instead, bounded.
+    // Held writes sign in arrival order after the unlock barrier and the
+    // previous op's landing. Forum posts need a durable answer immediately.
     let (kind, target) = match &entry {
-        WriteEntry::Ready(ready) => (PendingGovKind::of(ready), PendingGovTarget::of(ready)),
+        WriteEntry::Ready(ready) | WriteEntry::ForumThread(ready, _) => {
+            (PendingGovKind::of(ready), PendingGovTarget::of(ready))
+        }
         WriteEntry::Built(_, kind) => (*kind, PendingGovTarget::default()),
     };
-    let slot = unlock_hold::take_slot(deps, community_id, landing, |id| {
-        let name = deps.pending_target_name(community_id, &target);
-        let op = PendingGovOp::held_as(id, kind, target);
-        match name {
-            Some(name) => op.with_name(&name),
-            None => op,
-        }
-    })
-    .await?;
+    let slot = if matches!(entry, WriteEntry::ForumThread(..)) {
+        unlock_hold::BarrierSlot::Now(unlock_hold::take_immediate(deps, community_id)?)
+    } else {
+        unlock_hold::take_slot(deps, community_id, landing, |id| {
+            let name = deps.pending_target_name(community_id, &target);
+            let op = PendingGovOp::held_as(id, kind, target);
+            match name {
+                Some(name) => op.with_name(&name),
+                None => op,
+            }
+        })
+        .await?
+    };
     match slot {
         unlock_hold::BarrierSlot::Now(turn) => {
             let written = write_signed(
@@ -358,8 +369,9 @@ async fn write_signed<D: GovernanceRuntimeDeps>(
         }
     }
     let (pseudo, _) = op_log::own_pseudonym(deps, community_id)?;
-    let (mut entry, built_on) = match entry {
-        WriteEntry::Ready(ready) => (*ready, None),
+    let (mut entry, built_on, commit) = match entry {
+        WriteEntry::Ready(ready) => (*ready, None, None),
+        WriteEntry::ForumThread(ready, commit) => (*ready, None, Some(commit)),
         WriteEntry::Built(build, _) => {
             let held = deps.op_store().governance_ops(community_id).await?;
             let set = op_log::verify_held_with(deps, community_id, &held);
@@ -370,7 +382,7 @@ async fn write_signed<D: GovernanceRuntimeDeps>(
             };
             let built = build(deps, &on)?;
             refuse_out_of_bounds(&built)?;
-            (built, Some(set))
+            (built, Some(set), None)
         }
     };
     refuse_invalid(&pseudo, &entry, &gov_state)?;
@@ -391,30 +403,21 @@ async fn write_signed<D: GovernanceRuntimeDeps>(
             &deps.op_store().governance_ops(community_id).await?,
         ),
     };
-    let ours = Ours {
+    let ours = own_op::Ours {
         community_id,
         cert: &cert,
         state: &gov_state,
         set: &set,
         author: pseudo,
     };
-    let (op, encoded) = sign_ours(deps, ours, &mut entry, op_deps)?;
+    let (op, encoded) = own_op::sign_ours(deps, ours, &mut entry, op_deps)?;
     // The record this device's op chain lives on, resolved from the signed
     // op as the publish path resolves it (`device_signer::op_record_of`,
     // ADR 0022 rules 3 and 10): a `MemberJoined` under the endorsement it
     // carries, any later op under the state's.
     let record = device_signer::op_record_of(deps, community_id, &gov_state, op.op())?;
-    // The outbox row before our store, state or gossip (ruling 2026-11-26 item 2).
-    let publication = deps
-        .publish_governance_op(community_id, encoded.clone(), landing)
-        .await?;
-    deps.op_store()
-        .store_signed_governance_op(
-            community_id,
-            &op_log::held(&op, record, encoded.clone(), op_log::OpFate::Applied),
-        )
-        .await?;
-    turn.signed(&hex::encode(op.hash().0));
+    let held = op_log::held(&op, record, encoded.clone(), op_log::OpFate::Applied);
+    let publication = publish_signed(deps, community_id, held, landing, turn, commit).await?;
     // Gossip before the install, which prunes a removed member it removes.
     deps.gossip_governance_op(community_id, &encoded);
 
@@ -444,57 +447,10 @@ async fn write_signed<D: GovernanceRuntimeDeps>(
     publication.landed().await.map(Written::Op)
 }
 
-/// What our op is built on: the community, its pinned cert, the locked
-/// state and the verified op set, and our pseudonym `p` (its author).
-struct Ours<'a> {
-    community_id: &'a str,
-    cert: &'a GenesisCert,
-    state: &'a GovernanceState,
-    set: &'a op_log::VerifiedSet,
-    author: PseudonymKey,
-}
-
-/// Our op for `entry`, signed by this device's op key under `p` (ADR 0022
-/// rule 1); a `MemberJoined`, this device's first op here, gets `p`'s
-/// endorsement of the key written into `entry` (rule 3). Kept off
-/// the async path: the device key and `p`'s secret never live across an
-/// await, so `write_with`'s future holds neither.
-///
-/// # Errors
-/// No identity secret, no stored device key for a later op, or
-/// [`op_log::build_op`]'s.
-fn sign_ours<D: GovernanceRuntimeDeps>(
-    deps: &D,
-    ours: Ours<'_>,
-    entry: &mut GovernanceEntry,
-    op_deps: op_log::Deps,
-) -> Result<(VerifiedOp, Vec<u8>), GovernanceRuntimeError> {
-    let identity_secret = Zeroizing::new(
-        deps.identity_secret()
-            .ok_or(GovernanceRuntimeError::IdentitySecretUnavailable)?,
-    );
-    let key = derive::derive_community_pseudonym(&identity_secret, ours.community_id);
-    let first_op = matches!(entry, GovernanceEntry::MemberJoined { .. });
-    let device = device_signer::device_op_key(deps, ours.community_id, first_op)?;
-    device_signer::carry_first_device(entry, &key, ours.community_id, &device, ours.state);
-    let signer =
-        device_signer::OpSigner::checked(ours.community_id, ours.state, ours.author, &device)?;
-    op_log::build_op(
-        ours.community_id,
-        ours.cert,
-        ours.state,
-        ours.set,
-        signer,
-        entry.clone(),
-        op_deps,
-        deps.clock().now_secs(),
-    )
-}
-
 /// Every reader drops an entry outside its value bounds (plan E3.0), so the
 /// writer refuses it by name before validating permission, instead of
 /// writing what no peer applies or reporting `PermissionDenied`.
-fn refuse_out_of_bounds(entry: &GovernanceEntry) -> Result<(), GovernanceRuntimeError> {
+pub(crate) fn refuse_out_of_bounds(entry: &GovernanceEntry) -> Result<(), GovernanceRuntimeError> {
     match validate::bounds::out_of_bounds_field(entry) {
         Some(field) => Err(GovernanceRuntimeError::OutOfBounds { field }),
         None => Ok(()),
@@ -510,7 +466,8 @@ fn refuse_out_of_bounds(entry: &GovernanceEntry) -> Result<(), GovernanceRuntime
 /// the `DeviceKey` that enrols it) carries its endorsement and is resolved
 /// where it is signed. Permission is judged in the state the op is signed
 /// on, past the barrier. `ready` is the entry when it is known now, and
-/// `enrols` marks a built `DeviceKey` (our enrolment).
+/// `enrols` marks a built `DeviceKey` or `DeviceReEnrol` (our enrolment
+/// or re-enrolment, whose new key the set does not endorse yet).
 async fn refuse_now<D: GovernanceRuntimeDeps>(
     deps: &D,
     community_id: &str,
@@ -575,7 +532,7 @@ pub(crate) fn invite_timed_out() -> GovernanceRuntimeError {
 /// applies an entry, so the writer runs it before writing: a malformed
 /// entry is `Malformed` (400), a missing permission `PermissionDenied`
 /// (403), and neither is written or applied.
-fn refuse_invalid(
+pub(crate) fn refuse_invalid(
     writer: &PseudonymKey,
     entry: &GovernanceEntry,
     state: &rekindle_governance::state::GovernanceState,

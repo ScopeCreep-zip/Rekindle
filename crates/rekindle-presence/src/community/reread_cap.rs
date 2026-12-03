@@ -13,8 +13,9 @@
 //! for subkey 6, and a value above the capped seq (observed by any read)
 //! lifts the cap at once. A re-read found no usable route when it read
 //! nothing, read the blob that just failed, or read one the transport
-//! knows dead (plan RV1g B1: Veilid released it; only a strictly newer seq
-//! revives it, B3) — never cached, never sent to.
+//! knows dead (plan RV1g B1: Veilid released it). A verified held value
+//! can still be re-tested by the shared liveness probe without another
+//! DHT read.
 //!
 //! Time is `tokio::time`'s monotonic clock, so the netsim's paused clock
 //! drives it.

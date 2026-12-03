@@ -4,20 +4,31 @@
 //! with `K_M(p)`; the first device's stays `M(p)` with `K_M(p)`.
 
 use std::sync::Arc;
+use std::time::Duration;
 
-use rekindle_governance::device_writer::{endorse, DeviceRecord};
+use rekindle_events::EventStream;
+use rekindle_governance::device_writer::{endorse, retire, DeviceRecord};
 use rekindle_governance::merge;
 use rekindle_governance::state::GovernanceState;
 use rekindle_governance_runtime::deps::GovernanceRuntimeDeps as _;
 use rekindle_governance_runtime::device_signer::first_endorsement;
+use rekindle_governance_runtime::unlock_barrier::BarrierPhase;
+use rekindle_governance_runtime::GovernanceRuntimeError;
+use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, IpcResponse, LifecycleRequest};
+use rekindle_ipc::{Caller, ConnId, HostApi};
 use rekindle_secrets::derive;
 use rekindle_secrets::ed25519_dalek::SigningKey;
-use rekindle_types::dto::community::DeviceStatus;
+use rekindle_types::dto::community::{CommunityView, DeviceStatus};
+use rekindle_types::dto::community_capability::{DeviceReEnrolControl, DEVICE_RE_ENROL_HELD};
 use rekindle_types::governance::{GenesisCert, GovernanceEntry, GovernanceOp};
 use rekindle_types::id::PseudonymKey;
+use rekindle_types::intent::IntentProof;
+use rekindle_types::subscription_events::{GovernanceEvent, StreamFrame, SubscriptionEvent};
+use rekindle_vault::typed::device_keys::store_device_op_key;
 
-use super::{create_ann, offline_host, seed_registry_community};
+use super::{create_ann, offline_host, seed_registry_community, Host};
 use crate::host::adapters::governance::HostGovernance;
+use crate::host::community::CommunityState;
 
 const FRONTIER_COMMUNITY: &str = "c1";
 const PERSON_SECRET: [u8; 32] = [9; 32];
@@ -274,4 +285,207 @@ async fn an_endorsed_device_keeps_its_binding() {
     assert!(kept);
     assert_eq!(status, DeviceStatus::Enrolled);
     assert!(written.is_ok());
+}
+
+async fn device_re_enrol_view(host: &Host) -> CommunityView {
+    let response = host
+        .call(
+            Caller::shell(),
+            IpcRequest::Community(CommunityRequest::Lifecycle(
+                LifecycleRequest::CommunityViews,
+            )),
+        )
+        .await;
+    let IpcResponse::Ok { data, .. } = response else {
+        panic!("community views: {response:?}");
+    };
+    serde_json::from_value::<Vec<CommunityView>>(data)
+        .unwrap()
+        .into_iter()
+        .find(|view| view.id == FRONTIER_COMMUNITY)
+        .unwrap()
+}
+
+async fn next_re_enrol_control(
+    events: &mut EventStream,
+    expected_community: &str,
+) -> DeviceReEnrolControl {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while let Some(frame) = events.next().await {
+            let StreamFrame::Event(event) = frame else {
+                continue;
+            };
+            let SubscriptionEvent::Governance(GovernanceEvent::CatchUp {
+                community,
+                device_re_enrol,
+                ..
+            }) = event.event
+            else {
+                continue;
+            };
+            if community == expected_community {
+                return device_re_enrol;
+            }
+        }
+        panic!("event stream ended before the re-enrol control arrived");
+    })
+    .await
+    .expect("live re-enrol control")
+}
+
+async fn seed_retired_device(host: &Host) -> HostGovernance {
+    let owner = create_ann(host).await.public_key;
+    seed_registry_community(host, &owner).await;
+    let (me, cert, mut state) = two_device_state();
+    let person = derive::derive_community_pseudonym(&PERSON_SECRET, FRONTIER_COMMUNITY);
+    let laptop = SigningKey::from_bytes(&LAPTOP_KEY)
+        .verifying_key()
+        .to_bytes();
+    let retired = retire(
+        &person,
+        FRONTIER_COMMUNITY,
+        PERSON_RECORD,
+        state.devices.member(&me).unwrap(),
+        laptop,
+        0,
+    )
+    .unwrap();
+    state.devices.absorb(
+        FRONTIER_COMMUNITY,
+        &GovernanceOp {
+            author: me.clone(),
+            seq: 1,
+            prev: None,
+            deps: Vec::new(),
+            issued_at: 0,
+            body: GovernanceEntry::DeviceRetired(retired),
+            sig: [0; 64],
+            device_key: SigningKey::from_bytes(&PHONE_KEY)
+                .verifying_key()
+                .to_bytes(),
+        },
+    );
+    {
+        let mut communities = host.ctx.communities.map().write();
+        let community = communities.get_mut(FRONTIER_COMMUNITY).unwrap();
+        community.my_pseudonym_key = Some(me.to_hex());
+        community.genesis_cert = Some(cert);
+        // A window elsewhere on this same device also gets the hold reason.
+        communities.insert("c2".into(), CommunityState::new("c2"));
+    }
+    host.ctx
+        .communities
+        .set_my_member_record(FRONTIER_COMMUNITY, PERSON_RECORD);
+    store_device_op_key(
+        host.ctx.device_vault.lock().as_ref().unwrap(),
+        FRONTIER_COMMUNITY,
+        &LAPTOP_KEY,
+    )
+    .unwrap();
+    let governance = HostGovernance::new(Arc::clone(&host.ctx));
+    governance.set_governance_state(FRONTIER_COMMUNITY, state);
+    governance
+}
+
+#[tokio::test]
+async fn a_held_device_re_enrol_disables_the_control_and_refuses_a_second_commit() {
+    let dir = tempfile::tempdir().unwrap();
+    let host = offline_host(&dir).await;
+    let governance = seed_retired_device(&host).await;
+    let before = device_re_enrol_view(&host).await;
+    assert_eq!(before.device_status, DeviceStatus::NeedsReenrol);
+    assert_eq!(before.device_re_enrol.disabled_reason, None);
+
+    let shell = Caller::shell();
+    let stale_caller = Caller {
+        conn: ConnId::Bus(7),
+        ..Caller::shell()
+    };
+    let re_enrol = IpcRequest::Community(CommunityRequest::Lifecycle(
+        LifecycleRequest::CommunityDeviceReEnrol {},
+    ));
+    let selection = host.call(shell.clone(), re_enrol.clone()).await;
+    let IpcResponse::IntentRequired(first) = selection else {
+        panic!("first review: {selection:?}");
+    };
+    let selection = host.call(stale_caller.clone(), re_enrol).await;
+    let IpcResponse::IntentRequired(second) = selection else {
+        panic!("second review: {selection:?}");
+    };
+    let commit = |intent_id| IpcRequest::IntentCommit {
+        intent_id,
+        proof: IntentProof::Acknowledged,
+    };
+    let mut events = host.subscribe(None).await.unwrap();
+    let response = host.call(shell, commit(first.intent_id)).await;
+    let IpcResponse::Ok { data, .. } = response else {
+        panic!("first commit: {response:?}");
+    };
+    assert_eq!(data["reEnrolled"][0]["heldOpId"], "device-re-enrol");
+    let held = device_re_enrol_view(&host).await;
+    assert_eq!(
+        held.catch_up.unwrap().pending[0].label,
+        "Re-enrolling this device"
+    );
+    assert_eq!(
+        held.device_re_enrol.disabled_reason.as_deref(),
+        Some(DEVICE_RE_ENROL_HELD)
+    );
+    let other_held = next_re_enrol_control(&mut events, "c2").await;
+    assert_eq!(
+        other_held.disabled_reason.as_deref(),
+        Some(DEVICE_RE_ENROL_HELD)
+    );
+
+    let response = host.call(stale_caller, commit(second.intent_id)).await;
+    assert!(
+        matches!(response, IpcResponse::Error { code: 409, message, .. }
+        if message == DEVICE_RE_ENROL_HELD)
+    );
+    assert!(matches!(
+        Box::pin(governance.re_enrol_everywhere()).await,
+        Err(GovernanceRuntimeError::DeviceActRefused(
+            DEVICE_RE_ENROL_HELD
+        ))
+    ));
+    let enrol = governance.enrol_device(FRONTIER_COMMUNITY).await;
+    assert!(matches!(
+        enrol,
+        Err(GovernanceRuntimeError::DeviceActRefused(
+            DEVICE_RE_ENROL_HELD
+        ))
+    ));
+    for request in [
+        LifecycleRequest::CommunityDeviceReEnrol {},
+        LifecycleRequest::CommunityDeviceEnrol {
+            anchor: FRONTIER_COMMUNITY.into(),
+        },
+    ] {
+        let response = host
+            .call(
+                Caller::shell(),
+                IpcRequest::Community(CommunityRequest::Lifecycle(request)),
+            )
+            .await;
+        assert!(
+            matches!(response, IpcResponse::Error { code: 409, message, .. }
+            if message == DEVICE_RE_ENROL_HELD)
+        );
+    }
+
+    // The barrier passes, but an offline Host cannot write the re-enrolment.
+    // Releasing the refused write must restore the underlying device state.
+    governance
+        .unlock_barrier(FRONTIER_COMMUNITY)
+        .complete(Some(BarrierPhase::Passed));
+    let other_released = next_re_enrol_control(&mut events, "c2").await;
+    assert_eq!(
+        other_released.disabled_reason.as_deref(),
+        Some("This device is enrolled.")
+    );
+    let released = device_re_enrol_view(&host).await;
+    assert_eq!(released.device_status, before.device_status);
+    assert_eq!(released.device_re_enrol, before.device_re_enrol);
+    assert!(released.catch_up.is_none());
+    host.shutdown().await.unwrap();
 }

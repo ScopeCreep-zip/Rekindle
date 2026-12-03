@@ -139,7 +139,8 @@ impl SubscriptionEvent {
             // A transfer is the device's: its file is on this machine.
             Self::Notification(_)
             | Self::Network(_)
-            | Self::IntentPending(_)
+            | Self::IntentPending { .. }
+            | Self::HeldReviews(_)
             | Self::Transfer(_) => EventScope::Device,
             Self::System(e) => match e {
                 SystemEvent::RaidDetected { community, .. }
@@ -177,6 +178,7 @@ fn channel_message_scope(e: &ChannelMessageEvent) -> EventScope {
         | ChannelMessageEvent::Edited { community, .. }
         | ChannelMessageEvent::Deleted { community, .. }
         | ChannelMessageEvent::ChannelSendStatus { community, .. }
+        | ChannelMessageEvent::PostAdmissionChanged { community, .. }
         | ChannelMessageEvent::ChannelHistoryGap { community, .. }
         | ChannelMessageEvent::ChannelHistoryGapClosed { community, .. }
         | ChannelMessageEvent::AttachmentDownloaded { community, .. }

@@ -1,6 +1,9 @@
 use std::time::Duration;
 
-use super::*;
+use tokio::time::Instant;
+
+use super::{DeadRouteVerdict, DeadRoutes};
+use crate::liveness::{FAILURE_CACHE, REFETCH_GAP};
 
 #[test]
 fn a_dead_blob_stays_dead_until_the_failure_cache_expires() {
@@ -49,6 +52,24 @@ fn only_a_strictly_higher_seq_after_the_baseline_clears_a_dead_blob() {
         DeadRouteVerdict::NotDead,
         "never dead"
     );
+}
+
+#[test]
+fn a_republished_blob_clears_against_its_verified_record_sequence() {
+    let now = Instant::now();
+    let mut dead = DeadRoutes::default();
+    dead.declare(b"route", now);
+    assert_eq!(
+        dead.observe_at("profile", b"route", 81, None, now),
+        DeadRouteVerdict::Held,
+        "the same blob on another record has its own sequence"
+    );
+    assert_eq!(
+        dead.observe_at("member", b"route", 2, Some(1), now),
+        DeadRouteVerdict::Cleared,
+        "the first read after death is already a republish of the verified blob"
+    );
+    assert!(!dead.is_dead(b"route", now));
 }
 
 #[test]

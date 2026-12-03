@@ -9,7 +9,13 @@
 
 pub(crate) mod actions;
 #[cfg(test)]
+mod actions_routes_tests;
+#[cfg(test)]
+mod actions_test_support;
+#[cfg(test)]
 mod actions_tests;
+#[cfg(test)]
+mod call_fixtures;
 pub(crate) mod capability;
 #[cfg(test)]
 mod capability_tests;

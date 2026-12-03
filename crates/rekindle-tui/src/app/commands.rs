@@ -12,11 +12,42 @@ use rekindle_ipc::protocol::{CommunityRequest, IpcRequest};
 use rekindle_types::display as dt;
 use rekindle_types::dto::channel_message::ChannelMessageView;
 use rekindle_types::dto::community::CommunityMemberView;
+use rekindle_types::dto::permission_catalogue::PermissionCatalogue;
 
 use super::super::action::{Action, CommandResult, ToastLevel};
 use super::App;
 
 impl App {
+    pub(crate) fn load_held_reviews(&mut self) {
+        self.held_review_generation = self.held_review_generation.wrapping_add(1);
+        let generation = self.held_review_generation;
+        let tx = self.action_tx.clone();
+        let client = Arc::clone(&self.client);
+        tokio::spawn(async move {
+            if let Ok(value) = client.request_ok(IpcRequest::IntentListHeld).await {
+                match serde_json::from_value(value) {
+                    Ok(reviews) => {
+                        let _ = tx.send(Action::HeldReviewsLoaded {
+                            generation,
+                            reviews,
+                        });
+                    }
+                    Err(error) => tracing::warn!(%error, "held reviews could not be decoded"),
+                }
+            }
+        });
+    }
+
+    pub(crate) fn apply_held_reviews(
+        &mut self,
+        generation: u64,
+        reviews: Vec<rekindle_types::intent::HeldReview>,
+    ) {
+        if generation == self.held_review_generation {
+            self.intent.replace_held(reviews);
+        }
+    }
+
     pub(crate) fn load_dashboard_data(&self) {
         let tx = self.action_tx.clone();
         let client = Arc::clone(&self.client);
@@ -200,6 +231,9 @@ impl App {
     }
 
     pub(crate) fn load_community_info(&self, community: &str) {
+        self.load_community_members(community);
+        self.load_community_presence_policy(community);
+        self.load_permission_catalogue();
         let tx = self.action_tx.clone();
         let client = Arc::clone(&self.client);
         let community = community.to_string();
@@ -224,6 +258,60 @@ impl App {
                     }
                 },
                 Err(e) => report_failure(&tx, "community info", e),
+            }
+        });
+    }
+
+    fn load_community_presence_policy(&self, community: &str) {
+        use rekindle_ipc::protocol::SettingsRequest;
+
+        let tx = self.action_tx.clone();
+        let client = Arc::clone(&self.client);
+        let community = community.to_owned();
+        tokio::spawn(async move {
+            let request = IpcRequest::Community(CommunityRequest::Settings(
+                SettingsRequest::CommunityGetPresencePolicy {
+                    community: community.clone(),
+                },
+            ));
+            match client.request_ok(request).await {
+                Ok(value) => match serde_json::from_value(value) {
+                    Ok(policy) => {
+                        let _ = tx.send(Action::CommandComplete(Box::new(
+                            CommandResult::CommunityPresencePolicyLoaded { community, policy },
+                        )));
+                    }
+                    Err(error) => {
+                        let _ = tx.send(Action::CommandFailed {
+                            context: "community presence policy parse".into(),
+                            error: error.to_string(),
+                        });
+                    }
+                },
+                Err(error) => report_failure(&tx, "community presence policy", error),
+            }
+        });
+    }
+
+    fn load_permission_catalogue(&self) {
+        let tx = self.action_tx.clone();
+        let client = Arc::clone(&self.client);
+        tokio::spawn(async move {
+            match client.request_ok(IpcRequest::PermissionCatalogue).await {
+                Ok(value) => match serde_json::from_value::<PermissionCatalogue>(value) {
+                    Ok(catalogue) => {
+                        let _ = tx.send(Action::CommandComplete(Box::new(
+                            CommandResult::PermissionCatalogueLoaded(catalogue),
+                        )));
+                    }
+                    Err(e) => {
+                        let _ = tx.send(Action::CommandFailed {
+                            context: "permission catalogue parse".into(),
+                            error: e.to_string(),
+                        });
+                    }
+                },
+                Err(e) => report_failure(&tx, "permission catalogue", e),
             }
         });
     }
@@ -378,6 +466,7 @@ impl App {
         tokio::spawn(async move {
             match client.commit_intent(review.intent_id, proof).await {
                 Ok(ran) => {
+                    let _ = tx.send(Action::RefreshHeldReviews);
                     let _ = tx.send(Action::ShowToast {
                         message: format!(
                             "{:?} done ({:?})",
@@ -411,6 +500,7 @@ impl App {
             if let Err(e) = client.cancel_intent(intent_id).await {
                 report_failure(&tx, "cancel", e);
             }
+            let _ = tx.send(Action::RefreshHeldReviews);
         });
     }
 }
