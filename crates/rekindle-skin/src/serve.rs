@@ -203,6 +203,7 @@ pub fn stylesheet(bytes: &[u8], address: &str) -> Result<Stylesheet, SkinError> 
     css.push_str(&skin_css(m, &images, &base).ok_or_else(|| unreadable("regions"))?);
     css.push_str(&title_css(m, &images, &resolved));
     css.push_str(&label_css(m, &images, &resolved));
+    css.push_str(&crate::skin_tree::menu_art::root_css(m, &images, &base));
     let (frames, trees) =
         shape::frame_parts(m, &images, &base).ok_or_else(|| unreadable("frame"))?;
     let shared = sheet_images(&css, &base);

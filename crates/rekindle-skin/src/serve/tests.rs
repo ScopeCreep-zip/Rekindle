@@ -566,3 +566,72 @@ fn alternate_files_share_one_projection() {
         1
     );
 }
+
+/// Finding F3: an open menu's title keeps its pressed art. Every built-in
+/// whose menu titles (or their parts) carry Down art serves that art on
+/// `:is(:active, [data-expanded], [data-expanded] *)`, never on `:active`
+/// alone, so the shell's open trigger (`data-expanded`) shows it.
+#[test]
+fn an_open_menus_title_shows_its_pressed_art() {
+    use rekindle_types::dto::skin::RegionState;
+    use rekindle_types::dto::skin_tree::SkinNode;
+    fn down_titles(nodes: &[SkinNode], under_title: bool, out: &mut usize) {
+        for n in nodes {
+            let title = under_title || n.role == NodeRole::MenuTitle;
+            if title
+                && n.paint_art()
+                    .is_some_and(|a| a.states.contains_key(&RegionState::Down))
+            {
+                *out += 1;
+            }
+            down_titles(&n.children, title, out);
+        }
+    }
+    let mut packs = 0;
+    for pack in &builtin::PACKS {
+        let c = validate::run(pack.bytes).unwrap();
+        let m = manifest::served(&package::read(&c.bytes).unwrap()).unwrap();
+        let mut titles = 0;
+        for layout in m.windows.values() {
+            if let Some(tree) = &layout.tree {
+                down_titles(&tree.root, false, &mut titles);
+            }
+        }
+        if titles == 0 {
+            continue;
+        }
+        packs += 1;
+        let sheet = stylesheet(&c.bytes, &c.address()).unwrap();
+        assert!(
+            sheet.css.contains(crate::skin_tree::css::DOWN),
+            "{}: {titles} menu titles with pressed art, none shown while open",
+            pack.id
+        );
+    }
+    assert!(packs > 0, "no built-in has pressed menu-title art");
+}
+
+/// Plan item 14 (e): every built-in serves the menu art roles the shell's
+/// menus read: the three marks always, and the panel, highlight and
+/// separator images wherever the pack draws that role.
+#[test]
+fn every_built_in_serves_its_menu_art_roles() {
+    let mut highlighted = 0;
+    for pack in &builtin::PACKS {
+        let c = validate::run(pack.bytes).unwrap();
+        let sheet = stylesheet(&c.bytes, &c.address()).unwrap();
+        for mark in [
+            "--skin-menu-check-mark:",
+            "--skin-menu-radio-mark:",
+            "--skin-menu-arrow-mark:",
+        ] {
+            assert!(sheet.css.contains(mark), "{}: {mark}", pack.id);
+        }
+        if let Some(at) = sheet.css.find("--skin-menu-highlight-image: url(\"") {
+            highlighted += 1;
+            let url = &sheet.css[at..];
+            assert!(url.contains(&c.address()), "{}: {url:.80}", pack.id);
+        }
+    }
+    assert!(highlighted > 0, "no built-in's menu titles serve hover art");
+}

@@ -16,7 +16,7 @@ use super::roles::key;
 /// Whether `k` names a window's close box (`CloseBox`, Onyx's `Close`,
 /// `ButtonClose`): the chat table's own close names
 /// (`chat_roles::by_key`).
-fn close_box(k: &str) -> bool {
+pub(crate) fn close_box(k: &str) -> bool {
     matches!(
         k,
         "close" | "closebox" | "buttonclose" | "closebutton" | "chatclose" | "closechatbox"

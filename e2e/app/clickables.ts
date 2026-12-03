@@ -6,9 +6,9 @@
 // refusal's words recorded, and the window put back before the next press.
 //
 // The outcome oracle is the Host's action→outcome table (backend lane, plan
-// item 15). Until it is served, `oracle` answers undefined and the outcome is
-// read from the DOM: any observable outcome passes, none fails. Wiring the
-// table is a change to `oracle` alone.
+// item 15), read once per run from the WebDriver build's `/wdio/skin-outcomes`
+// route (`loadOracle`). A control with no row is read from the DOM: any
+// observable outcome passes, none fails.
 //
 // Guarded controls are listed and their names checked, never pressed: they
 // end the session (Exit, Quit, Log Off), take the window away (Minimize,
@@ -57,16 +57,47 @@ interface Expected {
   refusal?: string;
 }
 
+/** One row of the Host's outcome table (`/wdio/skin-outcomes`,
+ *  `rekindle_node::host::skin::outcome_table::OutcomeRow`). */
+interface OutcomeRow {
+  /** `SkinAction`'s wire kind, or `app.<control key>`. */
+  action: string;
+  outcome: { kind: string };
+  observed: Outcome[];
+  refusedWhen?: string;
+}
+
+/** The Host's table, by action, once loaded for this run. */
+let outcomeTable: Map<string, OutcomeRow> | undefined;
+
+/** Load the Host's action→outcome table from the WebDriver build's route
+ *  (the same port and bearer the session drives). */
+async function loadOracle(b: Browser): Promise<void> {
+  if (outcomeTable) return;
+  const { port, headers } = b.options;
+  if (!port) throw new Error("the WebDriver session has no port");
+  const response = await fetch(`http://127.0.0.1:${port}/wdio/skin-outcomes`, {
+    headers: new Headers(headers),
+  });
+  if (!response.ok) throw new Error(`skin-outcomes failed with HTTP ${response.status}`);
+  const rows = (await response.json()) as OutcomeRow[] | null;
+  if (!rows) throw new Error("skin-outcomes: the app Host is still starting");
+  outcomeTable = new Map(rows.map((r) => [r.action, r]));
+}
+
 /**
  * The Host's action→outcome table (backend lane, plan item 15), looked up
- * for one control. Until the table is served this answers undefined and the
- * walk reads the outcome from the DOM; the table's reader goes here.
+ * for one control: by its served press's kind (`data-skin-action`,
+ * `menu:file` → `menu`), else by an app control's key.
  */
 function oracle(
   _scope: Scope,
-  _control: { key: string; action?: string; name: string }
+  control: { key: string; action?: string; name: string }
 ): Expected | undefined {
-  return undefined;
+  const kind = control.action?.split(":")[0];
+  const row =
+    (kind ? outcomeTable?.get(kind) : undefined) ?? outcomeTable?.get(`app.${control.key}`);
+  return row ? { outcomes: row.observed } : undefined;
 }
 
 /** The tally one window kind prints (the lead's counts). */
@@ -388,6 +419,7 @@ export async function walkWindow(
   scope: Scope,
   tally: Tally = newTally()
 ): Promise<Tally> {
+  await loadOracle(b);
   const home = await b.getWindowHandle();
   const where = `${scope.pack}/${scope.window}/${scope.layout}`;
   const controls = (await b.execute(readClickables, "")) as Clickable[];
