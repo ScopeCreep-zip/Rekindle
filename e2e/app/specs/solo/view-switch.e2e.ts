@@ -1,7 +1,9 @@
 // Round 34 (lead): round 33's radio rule had dropped real page selections
 // (Onyx's Servers tab `GroupMessage(1)`, Combat's knob `GroupMessage(2)`)
-// once every pack was re-imported. For Onyx the Servers tab, and for Combat
-// the knob turned through Servers, Files and back to Friends: at each stop
+// once every pack was re-imported. For every pack that switches its views
+// with its own tabs or knob (Onyx's Servers tab, Combat's knob turned through
+// Servers, Files and back to Friends were the finding), each view in turn and
+// back to the first: at each stop
 // the view is drawn and visible and the other views are not, each logged as
 // `[view]` and shot.
 
@@ -10,13 +12,16 @@ import { switchTo } from "../../../walk/helpers.ts";
 import { BUDDY, openSettings } from "../../../walk/nav.ts";
 import { createIdentity, newUser, type User } from "../../journeys.ts";
 import { applySkin, showSkinView, skinShown } from "../../journeys_skins.ts";
+import { packsWhere, switchedViews } from "../../pack-roles.ts";
 import { shot } from "../../shots.ts";
 import { builtinPacks } from "../../skin-pack.ts";
 
-const CASES = [
-  { file: "onyx", stops: ["servers", "friends"] },
-  { file: "combat", stops: ["servers", "files", "friends"] },
-] as const;
+/** Every pack that switches two or more buddy-list views with its own tabs
+ *  or knob: each other view in turn, then back to the first. */
+const CASES = packsWhere((file) => switchedViews(file).length >= 2).map((p) => {
+  const [first, ...rest] = switchedViews(p.file);
+  return { file: p.file, stops: [...rest, first] };
+});
 
 /** Every view node in the window, and whether it is drawn and visible. */
 async function views(): Promise<Record<string, boolean>> {

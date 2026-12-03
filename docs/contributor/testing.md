@@ -213,6 +213,59 @@ The real-app suite needs a desktop session (a window server and a
 webview), so CI does not run it. The gate runs `pnpm test:app` on both
 target machines (macOS and Linux).
 
+### E2E parity (`cargo xtask check-e2e-parity`)
+
+The suite cannot run in CI, so CI keeps it at parity with the app instead.
+The specs derive what they cover from the app's sources of truth, and
+`check-e2e-parity` (part of `cargo xtask check`, so every PR and merge
+group) fails when the two drift (code in `xtask/src/e2e_parity*.rs`):
+
+- **(a) No hand-kept lists.** An e2e array naming two or more built-in pack
+  ids (the `.rkskin` stems in `crates/rekindle-skin/builtin/`) or window
+  kinds fails. Take packs from `shippedPacks()` / `builtinPacks()` and pick
+  them with a named role predicate in `e2e/app/pack-roles.ts` that reads
+  the shipped package ("lays a chat window", "its chat frame has a close
+  button", `defaultPack()`), with a doc comment saying why the spec needs
+  that role. A window table is typed `Record<WindowKind, …>` over
+  `src/utils/window_kind.ts`, so a new kind fails `pnpm typecheck` until it
+  is walked or skipped with a reason.
+- **(b) Every window is reached.** Each label in `window_labels.rs`
+  (`WindowKind::pattern`), each `data-window` kind in `window_kind.ts` and
+  each route in `src/main.tsx` must be reached by some e2e file (a string
+  that is the label, starts with its `prefix-`, or names the kind; an
+  object key does not count), or be listed in `EXEMPT` in
+  `xtask/src/e2e_parity_windows.rs`.
+- **(c) No dead selectors.** A class, `data-*` attribute or `data-testid`
+  value in an e2e selector literal (`$`, `$$`, `querySelector*`, `closest`,
+  `matches`, the walk's `shown`/`gone`/`present`/`byText`, or any string
+  with `[data-`) must exist under `src/` or in the Host's generators
+  (`crates/rekindle-skin/src`, `crates/rekindle-types/src/dto`). Attributes
+  a spec sets itself (`setAttribute`, `dataset.x =`) count as defined. The
+  reviewed `ALLOW` table in `xtask/src/e2e_parity_selectors.rs` holds names
+  a dependency writes (Kobalte's `data-popper-positioner`).
+- **(e) No spec drift.** Every `invoke("…")` names a command `invoke.rs`
+  registers (or a granted plugin command), every `"/wdio/…"` string a route
+  the WebDriver build serves, every `"…-event"` string a channel
+  `src/ipc/channels/subscriptions.ts` demultiplexes.
+
+Adding to the app without breaking it:
+
+- **A pack:** nothing to edit. Every spec that selects by role picks it up;
+  if one of its checks should not apply, the role predicate is wrong, not
+  a pack list.
+- **A window kind or route:** drive it from a spec (or the clickables walk's
+  `REACH` table), or add an `EXEMPT` entry.
+- **A Host action:** the clickables walk presses every control the live DOM
+  offers; give the action its outcome row.
+- **A renamed class, attribute, command or hook:** rename it in the specs in
+  the same PR; the gate names each file and line.
+
+The exemption tables (`EXEMPT`, `ALLOW`) are reviewed code. Each entry needs
+a reason a reviewer can check (what reaches or writes it, or why nothing
+can yet); an empty reason fails, and an entry that no longer applies (the
+window is reached, the app now defines the name, no spec uses it) fails as
+stale, so the tables only shrink.
+
 ### The row walk (`pnpm walk`)
 
 `e2e/walk/` is the older real-app walk: a list of rows driven against

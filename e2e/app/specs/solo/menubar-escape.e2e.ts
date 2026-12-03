@@ -12,10 +12,16 @@ import { gone, press, shown, switchTo, waitUntil } from "../../../walk/helpers.t
 import { BUDDY, closeSettings, openSettings, SETTINGS } from "../../../walk/nav.ts";
 import { createIdentity, newUser, type User } from "../../journeys.ts";
 import { applySkin, LINKED_SHEET, skinShown } from "../../journeys_skins.ts";
+import { hasRole, opensMenu, packsWhere } from "../../pack-roles.ts";
 import { shot } from "../../shots.ts";
 import { builtinPacks } from "../../skin-pack.ts";
 import { layAuthored } from "../../windows.ts";
 
+/** Packs whose buddy list lays a status list and a File menu title: the two
+ *  presses this measures (Combat was the finding, the default the control). */
+const ESCAPE_PACKS = packsWhere(
+  (file) => hasRole(file, "main", "statusList") && opensMenu(file, "main", "file")
+).map((p) => p.file);
 const STATUS = '.skin-tree [data-skin-role="statusList"]';
 const FILE_MENU = '[data-skin-action="menu:file"]';
 
@@ -55,7 +61,7 @@ describe("after Escape closes the status menu, the next menu title opens (lead)"
     await createIdentity(browser, me);
   });
 
-  for (const file of ["symbiosis", "combat"]) {
+  for (const file of ESCAPE_PACKS) {
     it(`${file}: Rekindle opens by press and by keyboard after the status menu's Escape`, async () => {
       const pack = builtinPacks().find((p) => p.file === file);
       if (!pack) throw new Error(`no built-in pack ${file}`);

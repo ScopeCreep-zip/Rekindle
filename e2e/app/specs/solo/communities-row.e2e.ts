@@ -18,20 +18,13 @@ import { BUDDY, closeModal, openSettings } from "../../../walk/nav.ts";
 import { disabledLook } from "../../disabled-look.ts";
 import { createCommunity, createIdentity, newUser, type User } from "../../journeys.ts";
 import { applySkin, showSkinView, skinShown } from "../../journeys_skins.ts";
+import { shippedPacks } from "../../pack-roles.ts";
 import { shot } from "../../shots.ts";
 import { builtinPacks } from "../../skin-pack.ts";
 import { layAuthored } from "../../windows.ts";
 
-const PACKS = [
-  "combat",
-  "alloy",
-  "onyx",
-  "xslimfire",
-  "simple-x",
-  "symbiosis",
-  "xfire-classic",
-  "total-chaos",
-];
+/** Every pack the app ships: the Host composes each one's Communities row (CB1). */
+const PACKS = shippedPacks().map((p) => p.file);
 const COMMUNITY = `Row Hall ${Date.now() % 100000}`;
 const NODES = {
   open: "CommunitiesOpen",

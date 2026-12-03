@@ -59,7 +59,7 @@ fn plugin_command(permission: &str) -> Result<Option<String>> {
 }
 
 /// Every command the isolation hook passes, sorted.
-fn commands(root: &Path) -> Result<BTreeSet<String>> {
+pub(crate) fn commands(root: &Path) -> Result<BTreeSet<String>> {
     let src =
         std::fs::read_to_string(root.join(INVOKE)).with_context(|| format!("reading {INVOKE}"))?;
     let mut out: BTreeSet<String> = invoke_commands::parse(&src)

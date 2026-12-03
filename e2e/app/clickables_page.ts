@@ -241,9 +241,10 @@ export function readState(): PageState {
       Array.from(document.querySelectorAll('[aria-selected="true"], [aria-current]'))
         .map((e) => e.getAttribute("data-skin-node") ?? e.textContent?.trim().slice(0, 20))
         .join("|"),
-      Array.from(document.querySelectorAll("[data-skin-view]"))
+      // The shown views, as the tree names them (`data-skin-role="view:<key>"`).
+      Array.from(document.querySelectorAll('[data-skin-role^="view:"]'))
         .filter(shown)
-        .map((e) => e.getAttribute("data-skin-view"))
+        .map((e) => e.getAttribute("data-skin-role"))
         .join("|"),
       location.pathname,
     ].join(" ; "),

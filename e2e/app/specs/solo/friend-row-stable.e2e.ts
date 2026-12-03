@@ -13,20 +13,13 @@ import { BUDDY, closeSettings, openSettings, SETTINGS } from "../../../walk/nav.
 import { type Peer, startFleet, stopFleet } from "../../fleet.ts";
 import { createIdentity, friendRow, newUser, openChat, type User } from "../../journeys.ts";
 import { applySkin, skinShown } from "../../journeys_skins.ts";
+import { shippedPacks } from "../../pack-roles.ts";
 import { shot } from "../../shots.ts";
 import { builtinPacks } from "../../skin-pack.ts";
 import { befriendFleet } from "../../social.ts";
 
-const PACKS = [
-  "symbiosis",
-  "combat",
-  "onyx",
-  "alloy",
-  "xslimfire",
-  "simple-x",
-  "total-chaos",
-  "xfire-classic",
-];
+/** Every pack the app ships: a double-click opens the chat in each. */
+const PACKS = shippedPacks().map((p) => p.file);
 
 describe("a friend row survives a signal push, and a double-click opens the chat (CR1 audit)", function () {
   this.timeout(2_400_000);

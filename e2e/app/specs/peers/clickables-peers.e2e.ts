@@ -9,10 +9,11 @@
 // community window, where the owner's moderation items must be refused in
 // the Host's words. Every press is logged and shot; each window prints its
 // `[clickables-count]` line. Slices: CLICKABLES_PACKS, CLICKABLES_WINDOWS
-// (buddy-list, chat, community) and CLICKABLES_LAYOUTS.
+// (the kinds `PEER_WINDOWS` walks) and CLICKABLES_LAYOUTS.
 
 import { expect, multiRemoteBrowser } from "@wdio/globals";
 import type { Browser } from "webdriverio";
+import type { WindowKind } from "../../../../src/utils/window_kind.ts";
 import { switchTo } from "../../../walk/helpers.ts";
 import { BUDDY, openSettings } from "../../../walk/nav.ts";
 import { slice, walkMatrix } from "../../clickables_matrix.ts";
@@ -35,7 +36,28 @@ import { builtinPacks } from "../../skin-pack.ts";
 
 const COMMUNITY = `Click Peers ${Date.now() % 100000}`;
 const packs = builtinPacks().filter((p) => slice("CLICKABLES_PACKS")(p.file));
-const KINDS = ["buddy-list", "chat", "community"].filter(slice("CLICKABLES_WINDOWS"));
+/**
+ * Whether each window kind the app names (`WindowKind`) is walked here,
+ * where a friend and a fellow member are on screen, or why not. Typed over
+ * the app's `WindowKind`: a kind the app adds fails `pnpm typecheck` here
+ * until it is placed (plan E7.14).
+ */
+const PEER_WINDOWS: Record<WindowKind, true | { skip: string }> = {
+  login: { skip: "the walk runs signed in" },
+  "buddy-list": true,
+  settings: { skip: "nothing in it needs another person: the solo walk's" },
+  "skin-editor": { skip: "nothing in it needs another person: skin-editor.e2e.ts's" },
+  chat: true,
+  "group-chat": { skip: "the solo walk opens a group with its fleet" },
+  community: true,
+  "community-browser": { skip: "no control opens it (xtask e2e_parity_windows EXEMPT)" },
+  call: { skip: "a call needs a camera and microphone: the devices suites drive it" },
+  profile: { skip: "the solo walk opens a friend's profile" },
+  popup: { skip: "each popup is walked from the window whose launcher opens it" },
+};
+const KINDS = (Object.keys(PEER_WINDOWS) as WindowKind[]).filter(
+  (k) => PEER_WINDOWS[k] === true && slice("CLICKABLES_WINDOWS")(k)
+);
 
 describe("presses that need a friend or a fellow member (item 15c, peers)", function () {
   this.timeout(24 * 3_600_000);

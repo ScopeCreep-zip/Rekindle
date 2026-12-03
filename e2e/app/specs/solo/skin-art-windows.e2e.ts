@@ -12,6 +12,7 @@ import { BUDDY, openSettings, underTree } from "../../../walk/nav.ts";
 import { type Peer, startFleet, stopFleet } from "../../fleet.ts";
 import { createIdentity, friendsView, newUser, type User } from "../../journeys.ts";
 import { applySkin, skinShown } from "../../journeys_skins.ts";
+import { laysWindow, shippedPacks } from "../../pack-roles.ts";
 import { shot } from "../../shots.ts";
 import { openSkinWindows } from "../../skin_windows.ts";
 import { artElements, frameNodeDetail, frameNodes, windowKind } from "../../skin-art.ts";
@@ -19,20 +20,13 @@ import { builtinPacks } from "../../skin-pack.ts";
 import { befriendFleet } from "../../social.ts";
 import { layAuthored } from "../../windows.ts";
 
-const PACKS = [
-  "combat",
-  "alloy",
-  "onyx",
-  "xslimfire",
-  "simple-x",
-  "symbiosis",
-  "total-chaos",
-  "xfire-classic",
-];
+/** Every pack the app ships. */
+const PACKS = shippedPacks().map((p) => p.file);
 /** The window whose frame a pack's community window wears (SKW1): its chat
- *  window's, or its buddy list's where the pack ships no chat window (Total
+ *  window's, or its buddy list's where the pack lays no chat window (Total
  *  Chaos, whose group chat has no pack frame either: a known finding). */
-const FRAME_SOURCE: Record<string, "chat" | "buddy-list"> = { "total-chaos": "buddy-list" };
+const frameSource = (file: string): "chat" | "buddy-list" =>
+  laysWindow(file, "chat") ? "chat" : "buddy-list";
 const GROUP = `Art Squad ${Date.now() % 100000}`;
 const COMMUNITY = `Art Hall ${Date.now() % 100000}`;
 
@@ -103,13 +97,15 @@ describe("skinned windows keep their pack art (SB1)", function () {
       // the pack's frame, the one its chat window draws (today the pack's
       // ChatWindow is every chat-like window's source): the same title strip,
       // window buttons and menus with the same art, and never a default title bar.
-      const from = FRAME_SOURCE[file] ?? "chat";
+      const from = frameSource(file);
       const source = frames[from];
       expect(source.nodes.length).toBeGreaterThan(0);
       expect(source.defaultTitlebar).toBe(false);
       // A pack with no chat window draws no chat frame for its group chat
       // (logged, not compared); its community window still wears its frame.
-      const compared = from === "chat" ? ["group-chat", "community"] : ["community"];
+      const compared = windows
+        .map((w) => w.label)
+        .filter((l) => l !== BUDDY && l !== from && (from === "chat" || !l.endsWith("chat")));
       if (from !== "chat")
         console.log(
           `[frame] ${file}: no pack chat window; the community window is compared to the buddy list's frame, the group chat not`
