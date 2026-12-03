@@ -135,7 +135,7 @@ const ChannelChat: Component<{ vm: CommunityVm }> = (props) => {
             vm.ownRemoval()
               ? removalText(vm.activeCommunity()?.name ?? "", vm.ownRemoval()!)
               : vm.joinWithdrawn()
-                ? vm.joinWithdrawn()!
+                ? "Posting is disabled because the join was refused."
                 : vm.channelLocked() !== null
                   ? vm.channelLocked()!
                   : vm.isAnnouncementChannel()
