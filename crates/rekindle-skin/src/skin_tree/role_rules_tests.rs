@@ -5,7 +5,8 @@
 //! siblings (T14, T20, T21, BL26, H09).
 
 use rekindle_types::dto::skin::{SkinWindow, WindowLayout};
-use rekindle_types::dto::skin_tree::{NodeRole, SkinNode, SkinTree};
+use rekindle_types::dto::skin_action::SkinAction;
+use rekindle_types::dto::skin_tree::{NodeRole, ShellNode, SkinNode, SkinTree, WindowButtonKind};
 
 use super::text_box::line_box;
 use super::titles::{laid_window, place, popup_window};
@@ -182,5 +183,142 @@ fn sibling_menu_titles_share_their_line() {
         }
     }
     assert!(rows > 10, "{rows} title pairs");
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+/// The first window action `n` or one of its parts runs on a press.
+fn window_press(n: &ShellNode) -> Option<WindowButtonKind> {
+    n.triggers
+        .iter()
+        .chain(
+            n.children
+                .iter()
+                .filter(|c| c.role == NodeRole::Part)
+                .flat_map(|c| c.triggers.iter()),
+        )
+        .filter(|t| t.on.pointer())
+        .find_map(|t| match t.run {
+            SkinAction::Close => Some(WindowButtonKind::Close),
+            SkinAction::Minimize => Some(WindowButtonKind::Minimize),
+            SkinAction::Maximize => Some(WindowButtonKind::Maximize),
+            _ => None,
+        })
+}
+
+/// T26, BL36: in every reflowed window of every built-in, each caption
+/// control (a `WindowButton`, or a button whose press minimizes, maximizes
+/// or closes) stands in the controls cluster as a complete icon, and the
+/// Host sign it draws is its caption's (its role, else its name), so a
+/// close that hides keeps the close sign; the cluster holds nothing else.
+#[test]
+fn every_caption_control_is_in_the_controls_cluster_with_its_caption_sign() {
+    use rekindle_types::dto::skin_reflow::{ReflowSection, ReflowShow};
+    use rekindle_types::dto::skin_tree::NodeGlyph as G;
+    let mut bad = Vec::new();
+    let mut seen = 0;
+    for pack in builtin::PACKS {
+        let canonical = validate::run(pack.bytes).unwrap();
+        let sheet = serve::stylesheet(&canonical.bytes, &canonical.address()).unwrap();
+        for shell in &sheet.shells {
+            let Some(flow) = &shell.reflow else { continue };
+            let mut all = Vec::new();
+            shell_nodes(&shell.root, &mut all);
+            for r in &flow.nodes {
+                let Some(n) = all.iter().find(|n| n.id == r.id) else {
+                    continue;
+                };
+                let at = format!("{} {:?} {}", pack.id, shell.window, r.id);
+                let caption = match n.role {
+                    NodeRole::WindowButton(k) => Some(k),
+                    NodeRole::Button => window_press(n).map(|pressed| {
+                        super::roles::caption(&n.id.to_ascii_lowercase()).unwrap_or(pressed)
+                    }),
+                    _ => None,
+                };
+                let Some(kind) = caption else {
+                    if r.section == ReflowSection::Controls {
+                        bad.push(format!("{at}: {:?} in the controls cluster", n.role));
+                    }
+                    continue;
+                };
+                seen += 1;
+                if r.section != ReflowSection::Controls || r.show != ReflowShow::Icon {
+                    bad.push(format!("{at}: {:?} {:?}", r.section, r.show));
+                }
+                let want = match kind {
+                    WindowButtonKind::Close => G::WindowClose,
+                    WindowButtonKind::Minimize => G::WindowMinimize,
+                    WindowButtonKind::Maximize => G::WindowMaximize,
+                };
+                if r.glyph.is_some_and(|g| g != want) {
+                    bad.push(format!(
+                        "{at}: draws {:?}, its caption is {kind:?}",
+                        r.glyph
+                    ));
+                }
+            }
+        }
+    }
+    assert!(seen > 40, "{seen} caption controls");
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// Every node of `nodes`, depth first.
+fn shell_nodes<'a>(nodes: &'a [ShellNode], out: &mut Vec<&'a ShellNode>) {
+    for n in nodes {
+        out.push(n);
+        shell_nodes(&n.children, out);
+    }
+}
+/// X03, T9, BL09, X04 (ADR 0024's sectioned frame): in every reflowed
+/// window of every built-in the header roles (the drag strip, title bar,
+/// logo, menu bar and titles, the user's name and status, the chat title)
+/// stand in the title section, the views and transcript in the content
+/// section, the composer's slots in the composer section; each drawn node
+/// keeps its section by role, whatever the pack nests it in.
+#[test]
+fn every_reflowed_role_keeps_its_section() {
+    use rekindle_types::dto::skin_reflow::{ReflowSection as S, ReflowShow};
+    use rekindle_types::dto::skin_tree::SlotKey;
+    let mut bad = Vec::new();
+    let mut seen = 0;
+    for pack in builtin::PACKS {
+        let canonical = validate::run(pack.bytes).unwrap();
+        let sheet = serve::stylesheet(&canonical.bytes, &canonical.address()).unwrap();
+        for shell in &sheet.shells {
+            let Some(flow) = &shell.reflow else { continue };
+            let mut all = Vec::new();
+            shell_nodes(&shell.root, &mut all);
+            for r in flow.nodes.iter().filter(|r| r.show != ReflowShow::None) {
+                let Some(n) = all.iter().find(|n| n.id == r.id) else {
+                    continue;
+                };
+                let want = match n.role {
+                    NodeRole::Drag
+                    | NodeRole::TitleBar
+                    | NodeRole::Logo
+                    | NodeRole::MenuBar
+                    | NodeRole::MenuTitle
+                    | NodeRole::NameField
+                    | NodeRole::ChatTitle
+                    | NodeRole::StatusText
+                    | NodeRole::StatusList => S::Title,
+                    NodeRole::WindowButton(_) => S::Controls,
+                    NodeRole::Views | NodeRole::View(_) | NodeRole::Slot(SlotKey::ChatArea) => {
+                        S::Content
+                    }
+                    NodeRole::Slot(_) => S::Composer,
+                    _ => continue,
+                };
+                seen += 1;
+                if r.section != want {
+                    bad.push(format!(
+                        "{} {:?} {} {:?}: {:?}, not {want:?}",
+                        pack.id, shell.window, r.id, n.role, r.section
+                    ));
+                }
+            }
+        }
+    }
+    assert!(seen > 200, "{seen} nodes");
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
