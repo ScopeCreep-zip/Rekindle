@@ -37,7 +37,7 @@ vite_up() {
     curl -s -o /dev/null --max-time 2 "http://localhost:1430/" 2>/dev/null
 }
 is_rekindle() {
-    curl -s --max-time 2 "http://localhost:1430/" 2>/dev/null | grep -q "<title>Rekindle</title>"
+    grep -q "<title>Rekindle</title>" <<<"$(curl -s --max-time 2 "http://localhost:1430/" 2>/dev/null)"
 }
 
 # 1. Frontend dev server (devUrl http://localhost:1430).
