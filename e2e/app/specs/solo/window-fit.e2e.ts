@@ -117,7 +117,9 @@ describe("a skin's window size (SK2-N4 fit)", function () {
     if (nativeWayland(browser)) {
       // Each switch is asked and read back; the layout is the one the
       // window's actual size asks for (laysPerLimits), whichever outcome.
-      for (const file of ["symbiosis", "total-chaos", "symbiosis"]) {
+      // The identity opens on Symbiosis, so the first switch is away from it
+      // (Linux skc41: applying the active skin is no switch, and logs none).
+      for (const file of ["total-chaos", "symbiosis", "total-chaos"]) {
         await switchPack(me, file);
         await laysPerLimits(`${file} after its switch`);
       }

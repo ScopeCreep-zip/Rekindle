@@ -94,10 +94,30 @@ export async function openPackPopup(b: Browser, holds?: string): Promise<boolean
   }
   if (!launcher) return false;
   await press(b, launcher);
-  await b.switchToWindow(
-    await waitForHandle(b, (h) => h.startsWith("popup-") && !before.includes(h), WAIT_MS)
+  const popup = await waitForHandle(
+    b,
+    (h) => h.startsWith("popup-") && !before.includes(h),
+    WAIT_MS
   );
-  return true;
+  await b.switchToWindow(popup);
+  if (holds === undefined || (await present(b, holds))) return true;
+  // The popup serves no such action (Linux skc41: Classic's info view, when
+  // its buddy list served no menu title): closed by the same launcher, and
+  // the step fails here, naming both windows.
+  await switchTo(b, BUDDY);
+  await press(b, launcher);
+  const closed = await waitUntil(
+    async () => !(await b.getWindowHandles()).includes(popup),
+    WAIT_MS,
+    "the popup stayed open"
+  ).then(
+    () => true,
+    () => false
+  );
+  const left = !closed;
+  throw new Error(
+    `neither ${BUDDY} nor its popup ${popup} serves ${holds}${left ? " (and the popup stayed open)" : ""}`
+  );
 }
 
 /** The engine menu a buddy-list menu title opens (design §2.2 `MenuRegistry`). */
