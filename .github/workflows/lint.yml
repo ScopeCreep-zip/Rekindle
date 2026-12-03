@@ -236,10 +236,30 @@ jobs:
           globs: "**/*.md"
 
       - name: lychee — link check
+        id: lychee
         uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2
+        continue-on-error: true
         with:
           args: --config lychee.toml '**/*.md'
           fail: true
+
+      - name: Enforce the link check and retry link failures
+        env:
+          FIRST_OUTCOME: ${{ steps.lychee.outcome }}
+          FIRST_EXIT: ${{ steps.lychee.outputs.exit_code }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          case "$FIRST_OUTCOME:$FIRST_EXIT" in
+            success:0) exit 0 ;;
+            failure:2)
+              # Lychee 0.24.2 skips retries for errors during connect (#2297).
+              # Retry the scan with the successful responses from the first pass.
+              sleep 10
+              lychee --config lychee.toml '**/*.md'
+              echo 'The link check passed on retry.' >> "$GITHUB_STEP_SUMMARY"
+              ;;
+            *) echo 'Lychee failed to run or found no links.' >&2; exit 1 ;;
+          esac
 
   # ──────────────────────────────────────────────────────────────────
   # SQL — sqlfluff against the SQLite schema (crates/rekindle-db/schema).
@@ -305,6 +325,11 @@ jobs:
         uses: ludeeus/action-shellcheck@00b27aa7cb85167568cb48a3838b75f4265f2bca # master
         with:
           scandir: scripts
+          # Pinned: the default "stable" follows each ShellCheck release, so a
+          # new rule (v0.12.0's SC2337, 2026-12-03) turned this job red on
+          # unchanged scripts. Moving the pin is a reviewed change after the
+          # release clears the 14-day cooldown (dependabot.yml).
+          version: v0.11.0
 
       - name: shfmt
         run: |
@@ -476,10 +501,32 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install capnp
+      - name: Cache the Cap’n Proto source archive
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/capnproto-c++-1.1.0.tar.gz
+          key: capnproto-source-1.1.0-07167580
+
+      - name: Build the pinned Cap’n Proto compiler
+        working-directory: ${{ runner.temp }}
         run: |
-          sudo apt-get update
-          sudo apt-get install -y capnproto
+          # Match CAPNP_VERSION in the pinned veilid-core/build.rs.
+          archive=capnproto-c++-1.1.0.tar.gz
+          if [[ ! -f "$archive" ]]; then
+            curl --fail --silent --show-error --location --proto '=https' \
+              --retry 3 --max-time 60 --output "$archive" "https://capnproto.org/$archive"
+          fi
+          echo "07167580e563f5e821e3b2af1c238c16ec7181612650c5901330fa9a0da50939  $archive" |
+            sha256sum -c -
+          tar -xzf "$archive"
+          cmake -S "${archive%.tar.gz}" -B capnp-build -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_TESTING=OFF -DWITH_OPENSSL=OFF -DWITH_ZLIB=OFF
+          cmake --build capnp-build --target capnp_tool --parallel 2
+          "$PWD/capnp-build/src/capnp/capnp" --version
+          echo "$PWD/capnp-build/src/capnp" >> "$GITHUB_PATH"
+
+      - name: Install the Rust schema plugin
+        run: |
           # `-orust` runs the capnpc-rust plugin; the version build.rs uses
           # (Cargo.lock: capnpc 0.26.0), so the check compiles what the build does.
           cargo install capnpc --locked --version 0.26.0
