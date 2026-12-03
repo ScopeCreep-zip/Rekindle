@@ -1716,6 +1716,2334 @@
       ],
       "type": "object"
     },
+    "mark": {
+      "additionalProperties": false,
+      "properties": {
+        "$description": {
+          "maxLength": 280,
+          "type": "string"
+        },
+        "$extensions": {
+          "additionalProperties": false,
+          "properties": {
+            "app.rekindle": {
+              "maxProperties": 0,
+              "type": "object"
+            }
+          },
+          "type": "object"
+        },
+        "$type": {
+          "enum": [
+            "color",
+            "dimension",
+            "number",
+            "fontFamily"
+          ]
+        },
+        "chat": {
+          "additionalProperties": false,
+          "properties": {
+            "$description": {
+              "maxLength": 280,
+              "type": "string"
+            },
+            "$extensions": {
+              "additionalProperties": false,
+              "properties": {
+                "app.rekindle": {
+                  "maxProperties": 0,
+                  "type": "object"
+                }
+              },
+              "type": "object"
+            },
+            "$type": {
+              "enum": [
+                "color",
+                "dimension",
+                "number",
+                "fontFamily"
+              ]
+            },
+            "end": {
+              "additionalProperties": false,
+              "properties": {
+                "$description": {
+                  "maxLength": 280,
+                  "type": "string"
+                },
+                "$extensions": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "app.rekindle": {
+                      "maxProperties": 0,
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                },
+                "$type": {
+                  "const": "color"
+                },
+                "$value": {
+                  "oneOf": [
+                    {
+                      "oneOf": [
+                        {
+                          "pattern": "^#[0-9a-fA-F]{6}$",
+                          "type": "string"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "alpha": {
+                              "const": 1
+                            },
+                            "colorSpace": {
+                              "const": "srgb"
+                            },
+                            "components": {
+                              "items": {
+                                "maximum": 1,
+                                "minimum": 0,
+                                "type": "number"
+                              },
+                              "maxItems": 3,
+                              "minItems": 3,
+                              "type": "array"
+                            },
+                            "hex": {
+                              "pattern": "^#[0-9a-fA-F]{6}$",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "colorSpace",
+                            "components"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    {
+                      "pattern": "^\\{[a-z0-9-]+(\\.[a-z0-9-]+)*\\}$",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "$value"
+              ],
+              "type": "object"
+            },
+            "highlight": {
+              "additionalProperties": false,
+              "properties": {
+                "$description": {
+                  "maxLength": 280,
+                  "type": "string"
+                },
+                "$extensions": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "app.rekindle": {
+                      "maxProperties": 0,
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                },
+                "$type": {
+                  "const": "color"
+                },
+                "$value": {
+                  "oneOf": [
+                    {
+                      "oneOf": [
+                        {
+                          "pattern": "^#[0-9a-fA-F]{6}$",
+                          "type": "string"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "alpha": {
+                              "const": 1
+                            },
+                            "colorSpace": {
+                              "const": "srgb"
+                            },
+                            "components": {
+                              "items": {
+                                "maximum": 1,
+                                "minimum": 0,
+                                "type": "number"
+                              },
+                              "maxItems": 3,
+                              "minItems": 3,
+                              "type": "array"
+                            },
+                            "hex": {
+                              "pattern": "^#[0-9a-fA-F]{6}$",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "colorSpace",
+                            "components"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    {
+                      "pattern": "^\\{[a-z0-9-]+(\\.[a-z0-9-]+)*\\}$",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "$value"
+              ],
+              "type": "object"
+            },
+            "mid": {
+              "additionalProperties": false,
+              "properties": {
+                "$description": {
+                  "maxLength": 280,
+                  "type": "string"
+                },
+                "$extensions": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "app.rekindle": {
+                      "maxProperties": 0,
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                },
+                "$type": {
+                  "const": "color"
+                },
+                "$value": {
+                  "oneOf": [
+                    {
+                      "oneOf": [
+                        {
+                          "pattern": "^#[0-9a-fA-F]{6}$",
+                          "type": "string"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "alpha": {
+                              "const": 1
+                            },
+                            "colorSpace": {
+                              "const": "srgb"
+                            },
+                            "components": {
+                              "items": {
+                                "maximum": 1,
+                                "minimum": 0,
+                                "type": "number"
+                              },
+                              "maxItems": 3,
+                              "minItems": 3,
+                              "type": "array"
+                            },
+                            "hex": {
+                              "pattern": "^#[0-9a-fA-F]{6}$",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "colorSpace",
+                            "components"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    {
+                      "pattern": "^\\{[a-z0-9-]+(\\.[a-z0-9-]+)*\\}$",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "$value"
+              ],
+              "type": "object"
+            },
+            "shadow": {
+              "additionalProperties": false,
+              "properties": {
+                "$description": {
+                  "maxLength": 280,
+                  "type": "string"
+                },
+                "$extensions": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "app.rekindle": {
+                      "maxProperties": 0,
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                },
+                "$type": {
+                  "const": "color"
+                },
+                "$value": {
+                  "oneOf": [
+                    {
+                      "oneOf": [
+                        {
+                          "pattern": "^#[0-9a-fA-F]{6}$",
+                          "type": "string"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "alpha": {
+                              "const": 1
+                            },
+                            "colorSpace": {
+                              "const": "srgb"
+                            },
+                            "components": {
+                              "items": {
+                                "maximum": 1,
+                                "minimum": 0,
+                                "type": "number"
+                              },
+                              "maxItems": 3,
+                              "minItems": 3,
+                              "type": "array"
+                            },
+                            "hex": {
+                              "pattern": "^#[0-9a-fA-F]{6}$",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "colorSpace",
+                            "components"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    {
+                      "pattern": "^\\{[a-z0-9-]+(\\.[a-z0-9-]+)*\\}$",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "$value"
+              ],
+              "type": "object"
+            },
+            "start": {
+              "additionalProperties": false,
+              "properties": {
+                "$description": {
+                  "maxLength": 280,
+                  "type": "string"
+                },
+                "$extensions": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "app.rekindle": {
+                      "maxProperties": 0,
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                },
+                "$type": {
+                  "const": "color"
+                },
+                "$value": {
+                  "oneOf": [
+                    {
+                      "oneOf": [
+                        {
+                          "pattern": "^#[0-9a-fA-F]{6}$",
+                          "type": "string"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "alpha": {
+                              "const": 1
+                            },
+                            "colorSpace": {
+                              "const": "srgb"
+                            },
+                            "components": {
+                              "items": {
+                                "maximum": 1,
+                                "minimum": 0,
+                                "type": "number"
+                              },
+                              "maxItems": 3,
+                              "minItems": 3,
+                              "type": "array"
+                            },
+                            "hex": {
+                              "pattern": "^#[0-9a-fA-F]{6}$",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "colorSpace",
+                            "components"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    {
+                      "pattern": "^\\{[a-z0-9-]+(\\.[a-z0-9-]+)*\\}$",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "$value"
+              ],
+              "type": "object"
+            },
+            "word": {
+              "additionalProperties": false,
+              "properties": {
+                "$description": {
+                  "maxLength": 280,
+                  "type": "string"
+                },
+                "$extensions": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "app.rekindle": {
+                      "maxProperties": 0,
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                },
+                "$type": {
+                  "const": "color"
+                },
+                "$value": {
+                  "oneOf": [
+                    {
+                      "oneOf": [
+                        {
+                          "pattern": "^#[0-9a-fA-F]{6}$",
+                          "type": "string"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "alpha": {
+                              "const": 1
+                            },
+                            "colorSpace": {
+                              "const": "srgb"
+                            },
+                            "components": {
+                              "items": {
+                                "maximum": 1,
+                                "minimum": 0,
+                                "type": "number"
+                              },
+                              "maxItems": 3,
+                              "minItems": 3,
+                              "type": "array"
+                            },
+                            "hex": {
+                              "pattern": "^#[0-9a-fA-F]{6}$",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "colorSpace",
+                            "components"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    {
+                      "pattern": "^\\{[a-z0-9-]+(\\.[a-z0-9-]+)*\\}$",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "$value"
+              ],
+              "type": "object"
+            }
+          },
+          "type": "object"
+        },
+        "main": {
+          "additionalProperties": false,
+          "properties": {
+            "$description": {
+              "maxLength": 280,
+              "type": "string"
+            },
+            "$extensions": {
+              "additionalProperties": false,
+              "properties": {
+                "app.rekindle": {
+                  "maxProperties": 0,
+                  "type": "object"
+                }
+              },
+              "type": "object"
+            },
+            "$type": {
+              "enum": [
+                "color",
+                "dimension",
+                "number",
+                "fontFamily"
+              ]
+            },
+            "end": {
+              "additionalProperties": false,
+              "properties": {
+                "$description": {
+                  "maxLength": 280,
+                  "type": "string"
+                },
+                "$extensions": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "app.rekindle": {
+                      "maxProperties": 0,
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                },
+                "$type": {
+                  "const": "color"
+                },
+                "$value": {
+                  "oneOf": [
+                    {
+                      "oneOf": [
+                        {
+                          "pattern": "^#[0-9a-fA-F]{6}$",
+                          "type": "string"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "alpha": {
+                              "const": 1
+                            },
+                            "colorSpace": {
+                              "const": "srgb"
+                            },
+                            "components": {
+                              "items": {
+                                "maximum": 1,
+                                "minimum": 0,
+                                "type": "number"
+                              },
+                              "maxItems": 3,
+                              "minItems": 3,
+                              "type": "array"
+                            },
+                            "hex": {
+                              "pattern": "^#[0-9a-fA-F]{6}$",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "colorSpace",
+                            "components"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    {
+                      "pattern": "^\\{[a-z0-9-]+(\\.[a-z0-9-]+)*\\}$",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "$value"
+              ],
+              "type": "object"
+            },
+            "highlight": {
+              "additionalProperties": false,
+              "properties": {
+                "$description": {
+                  "maxLength": 280,
+                  "type": "string"
+                },
+                "$extensions": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "app.rekindle": {
+                      "maxProperties": 0,
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                },
+                "$type": {
+                  "const": "color"
+                },
+                "$value": {
+                  "oneOf": [
+                    {
+                      "oneOf": [
+                        {
+                          "pattern": "^#[0-9a-fA-F]{6}$",
+                          "type": "string"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "alpha": {
+                              "const": 1
+                            },
+                            "colorSpace": {
+                              "const": "srgb"
+                            },
+                            "components": {
+                              "items": {
+                                "maximum": 1,
+                                "minimum": 0,
+                                "type": "number"
+                              },
+                              "maxItems": 3,
+                              "minItems": 3,
+                              "type": "array"
+                            },
+                            "hex": {
+                              "pattern": "^#[0-9a-fA-F]{6}$",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "colorSpace",
+                            "components"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    {
+                      "pattern": "^\\{[a-z0-9-]+(\\.[a-z0-9-]+)*\\}$",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "$value"
+              ],
+              "type": "object"
+            },
+            "mid": {
+              "additionalProperties": false,
+              "properties": {
+                "$description": {
+                  "maxLength": 280,
+                  "type": "string"
+                },
+                "$extensions": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "app.rekindle": {
+                      "maxProperties": 0,
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                },
+                "$type": {
+                  "const": "color"
+                },
+                "$value": {
+                  "oneOf": [
+                    {
+                      "oneOf": [
+                        {
+                          "pattern": "^#[0-9a-fA-F]{6}$",
+                          "type": "string"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "alpha": {
+                              "const": 1
+                            },
+                            "colorSpace": {
+                              "const": "srgb"
+                            },
+                            "components": {
+                              "items": {
+                                "maximum": 1,
+                                "minimum": 0,
+                                "type": "number"
+                              },
+                              "maxItems": 3,
+                              "minItems": 3,
+                              "type": "array"
+                            },
+                            "hex": {
+                              "pattern": "^#[0-9a-fA-F]{6}$",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "colorSpace",
+                            "components"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    {
+                      "pattern": "^\\{[a-z0-9-]+(\\.[a-z0-9-]+)*\\}$",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "$value"
+              ],
+              "type": "object"
+            },
+            "shadow": {
+              "additionalProperties": false,
+              "properties": {
+                "$description": {
+                  "maxLength": 280,
+                  "type": "string"
+                },
+                "$extensions": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "app.rekindle": {
+                      "maxProperties": 0,
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                },
+                "$type": {
+                  "const": "color"
+                },
+                "$value": {
+                  "oneOf": [
+                    {
+                      "oneOf": [
+                        {
+                          "pattern": "^#[0-9a-fA-F]{6}$",
+                          "type": "string"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "alpha": {
+                              "const": 1
+                            },
+                            "colorSpace": {
+                              "const": "srgb"
+                            },
+                            "components": {
+                              "items": {
+                                "maximum": 1,
+                                "minimum": 0,
+                                "type": "number"
+                              },
+                              "maxItems": 3,
+                              "minItems": 3,
+                              "type": "array"
+                            },
+                            "hex": {
+                              "pattern": "^#[0-9a-fA-F]{6}$",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "colorSpace",
+                            "components"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    {
+                      "pattern": "^\\{[a-z0-9-]+(\\.[a-z0-9-]+)*\\}$",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "$value"
+              ],
+              "type": "object"
+            },
+            "start": {
+              "additionalProperties": false,
+              "properties": {
+                "$description": {
+                  "maxLength": 280,
+                  "type": "string"
+                },
+                "$extensions": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "app.rekindle": {
+                      "maxProperties": 0,
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                },
+                "$type": {
+                  "const": "color"
+                },
+                "$value": {
+                  "oneOf": [
+                    {
+                      "oneOf": [
+                        {
+                          "pattern": "^#[0-9a-fA-F]{6}$",
+                          "type": "string"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "alpha": {
+                              "const": 1
+                            },
+                            "colorSpace": {
+                              "const": "srgb"
+                            },
+                            "components": {
+                              "items": {
+                                "maximum": 1,
+                                "minimum": 0,
+                                "type": "number"
+                              },
+                              "maxItems": 3,
+                              "minItems": 3,
+                              "type": "array"
+                            },
+                            "hex": {
+                              "pattern": "^#[0-9a-fA-F]{6}$",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "colorSpace",
+                            "components"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    {
+                      "pattern": "^\\{[a-z0-9-]+(\\.[a-z0-9-]+)*\\}$",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "$value"
+              ],
+              "type": "object"
+            },
+            "word": {
+              "additionalProperties": false,
+              "properties": {
+                "$description": {
+                  "maxLength": 280,
+                  "type": "string"
+                },
+                "$extensions": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "app.rekindle": {
+                      "maxProperties": 0,
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                },
+                "$type": {
+                  "const": "color"
+                },
+                "$value": {
+                  "oneOf": [
+                    {
+                      "oneOf": [
+                        {
+                          "pattern": "^#[0-9a-fA-F]{6}$",
+                          "type": "string"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "alpha": {
+                              "const": 1
+                            },
+                            "colorSpace": {
+                              "const": "srgb"
+                            },
+                            "components": {
+                              "items": {
+                                "maximum": 1,
+                                "minimum": 0,
+                                "type": "number"
+                              },
+                              "maxItems": 3,
+                              "minItems": 3,
+                              "type": "array"
+                            },
+                            "hex": {
+                              "pattern": "^#[0-9a-fA-F]{6}$",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "colorSpace",
+                            "components"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    {
+                      "pattern": "^\\{[a-z0-9-]+(\\.[a-z0-9-]+)*\\}$",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "$value"
+              ],
+              "type": "object"
+            }
+          },
+          "type": "object"
+        },
+        "menu": {
+          "additionalProperties": false,
+          "properties": {
+            "$description": {
+              "maxLength": 280,
+              "type": "string"
+            },
+            "$extensions": {
+              "additionalProperties": false,
+              "properties": {
+                "app.rekindle": {
+                  "maxProperties": 0,
+                  "type": "object"
+                }
+              },
+              "type": "object"
+            },
+            "$type": {
+              "enum": [
+                "color",
+                "dimension",
+                "number",
+                "fontFamily"
+              ]
+            },
+            "end": {
+              "additionalProperties": false,
+              "properties": {
+                "$description": {
+                  "maxLength": 280,
+                  "type": "string"
+                },
+                "$extensions": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "app.rekindle": {
+                      "maxProperties": 0,
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                },
+                "$type": {
+                  "const": "color"
+                },
+                "$value": {
+                  "oneOf": [
+                    {
+                      "oneOf": [
+                        {
+                          "pattern": "^#[0-9a-fA-F]{6}$",
+                          "type": "string"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "alpha": {
+                              "const": 1
+                            },
+                            "colorSpace": {
+                              "const": "srgb"
+                            },
+                            "components": {
+                              "items": {
+                                "maximum": 1,
+                                "minimum": 0,
+                                "type": "number"
+                              },
+                              "maxItems": 3,
+                              "minItems": 3,
+                              "type": "array"
+                            },
+                            "hex": {
+                              "pattern": "^#[0-9a-fA-F]{6}$",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "colorSpace",
+                            "components"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    {
+                      "pattern": "^\\{[a-z0-9-]+(\\.[a-z0-9-]+)*\\}$",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "$value"
+              ],
+              "type": "object"
+            },
+            "highlight": {
+              "additionalProperties": false,
+              "properties": {
+                "$description": {
+                  "maxLength": 280,
+                  "type": "string"
+                },
+                "$extensions": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "app.rekindle": {
+                      "maxProperties": 0,
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                },
+                "$type": {
+                  "const": "color"
+                },
+                "$value": {
+                  "oneOf": [
+                    {
+                      "oneOf": [
+                        {
+                          "pattern": "^#[0-9a-fA-F]{6}$",
+                          "type": "string"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "alpha": {
+                              "const": 1
+                            },
+                            "colorSpace": {
+                              "const": "srgb"
+                            },
+                            "components": {
+                              "items": {
+                                "maximum": 1,
+                                "minimum": 0,
+                                "type": "number"
+                              },
+                              "maxItems": 3,
+                              "minItems": 3,
+                              "type": "array"
+                            },
+                            "hex": {
+                              "pattern": "^#[0-9a-fA-F]{6}$",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "colorSpace",
+                            "components"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    {
+                      "pattern": "^\\{[a-z0-9-]+(\\.[a-z0-9-]+)*\\}$",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "$value"
+              ],
+              "type": "object"
+            },
+            "mid": {
+              "additionalProperties": false,
+              "properties": {
+                "$description": {
+                  "maxLength": 280,
+                  "type": "string"
+                },
+                "$extensions": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "app.rekindle": {
+                      "maxProperties": 0,
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                },
+                "$type": {
+                  "const": "color"
+                },
+                "$value": {
+                  "oneOf": [
+                    {
+                      "oneOf": [
+                        {
+                          "pattern": "^#[0-9a-fA-F]{6}$",
+                          "type": "string"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "alpha": {
+                              "const": 1
+                            },
+                            "colorSpace": {
+                              "const": "srgb"
+                            },
+                            "components": {
+                              "items": {
+                                "maximum": 1,
+                                "minimum": 0,
+                                "type": "number"
+                              },
+                              "maxItems": 3,
+                              "minItems": 3,
+                              "type": "array"
+                            },
+                            "hex": {
+                              "pattern": "^#[0-9a-fA-F]{6}$",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "colorSpace",
+                            "components"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    {
+                      "pattern": "^\\{[a-z0-9-]+(\\.[a-z0-9-]+)*\\}$",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "$value"
+              ],
+              "type": "object"
+            },
+            "shadow": {
+              "additionalProperties": false,
+              "properties": {
+                "$description": {
+                  "maxLength": 280,
+                  "type": "string"
+                },
+                "$extensions": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "app.rekindle": {
+                      "maxProperties": 0,
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                },
+                "$type": {
+                  "const": "color"
+                },
+                "$value": {
+                  "oneOf": [
+                    {
+                      "oneOf": [
+                        {
+                          "pattern": "^#[0-9a-fA-F]{6}$",
+                          "type": "string"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "alpha": {
+                              "const": 1
+                            },
+                            "colorSpace": {
+                              "const": "srgb"
+                            },
+                            "components": {
+                              "items": {
+                                "maximum": 1,
+                                "minimum": 0,
+                                "type": "number"
+                              },
+                              "maxItems": 3,
+                              "minItems": 3,
+                              "type": "array"
+                            },
+                            "hex": {
+                              "pattern": "^#[0-9a-fA-F]{6}$",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "colorSpace",
+                            "components"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    {
+                      "pattern": "^\\{[a-z0-9-]+(\\.[a-z0-9-]+)*\\}$",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "$value"
+              ],
+              "type": "object"
+            },
+            "start": {
+              "additionalProperties": false,
+              "properties": {
+                "$description": {
+                  "maxLength": 280,
+                  "type": "string"
+                },
+                "$extensions": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "app.rekindle": {
+                      "maxProperties": 0,
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                },
+                "$type": {
+                  "const": "color"
+                },
+                "$value": {
+                  "oneOf": [
+                    {
+                      "oneOf": [
+                        {
+                          "pattern": "^#[0-9a-fA-F]{6}$",
+                          "type": "string"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "alpha": {
+                              "const": 1
+                            },
+                            "colorSpace": {
+                              "const": "srgb"
+                            },
+                            "components": {
+                              "items": {
+                                "maximum": 1,
+                                "minimum": 0,
+                                "type": "number"
+                              },
+                              "maxItems": 3,
+                              "minItems": 3,
+                              "type": "array"
+                            },
+                            "hex": {
+                              "pattern": "^#[0-9a-fA-F]{6}$",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "colorSpace",
+                            "components"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    {
+                      "pattern": "^\\{[a-z0-9-]+(\\.[a-z0-9-]+)*\\}$",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "$value"
+              ],
+              "type": "object"
+            },
+            "word": {
+              "additionalProperties": false,
+              "properties": {
+                "$description": {
+                  "maxLength": 280,
+                  "type": "string"
+                },
+                "$extensions": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "app.rekindle": {
+                      "maxProperties": 0,
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                },
+                "$type": {
+                  "const": "color"
+                },
+                "$value": {
+                  "oneOf": [
+                    {
+                      "oneOf": [
+                        {
+                          "pattern": "^#[0-9a-fA-F]{6}$",
+                          "type": "string"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "alpha": {
+                              "const": 1
+                            },
+                            "colorSpace": {
+                              "const": "srgb"
+                            },
+                            "components": {
+                              "items": {
+                                "maximum": 1,
+                                "minimum": 0,
+                                "type": "number"
+                              },
+                              "maxItems": 3,
+                              "minItems": 3,
+                              "type": "array"
+                            },
+                            "hex": {
+                              "pattern": "^#[0-9a-fA-F]{6}$",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "colorSpace",
+                            "components"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    {
+                      "pattern": "^\\{[a-z0-9-]+(\\.[a-z0-9-]+)*\\}$",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "$value"
+              ],
+              "type": "object"
+            }
+          },
+          "type": "object"
+        },
+        "popup": {
+          "additionalProperties": false,
+          "properties": {
+            "$description": {
+              "maxLength": 280,
+              "type": "string"
+            },
+            "$extensions": {
+              "additionalProperties": false,
+              "properties": {
+                "app.rekindle": {
+                  "maxProperties": 0,
+                  "type": "object"
+                }
+              },
+              "type": "object"
+            },
+            "$type": {
+              "enum": [
+                "color",
+                "dimension",
+                "number",
+                "fontFamily"
+              ]
+            },
+            "end": {
+              "additionalProperties": false,
+              "properties": {
+                "$description": {
+                  "maxLength": 280,
+                  "type": "string"
+                },
+                "$extensions": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "app.rekindle": {
+                      "maxProperties": 0,
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                },
+                "$type": {
+                  "const": "color"
+                },
+                "$value": {
+                  "oneOf": [
+                    {
+                      "oneOf": [
+                        {
+                          "pattern": "^#[0-9a-fA-F]{6}$",
+                          "type": "string"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "alpha": {
+                              "const": 1
+                            },
+                            "colorSpace": {
+                              "const": "srgb"
+                            },
+                            "components": {
+                              "items": {
+                                "maximum": 1,
+                                "minimum": 0,
+                                "type": "number"
+                              },
+                              "maxItems": 3,
+                              "minItems": 3,
+                              "type": "array"
+                            },
+                            "hex": {
+                              "pattern": "^#[0-9a-fA-F]{6}$",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "colorSpace",
+                            "components"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    {
+                      "pattern": "^\\{[a-z0-9-]+(\\.[a-z0-9-]+)*\\}$",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "$value"
+              ],
+              "type": "object"
+            },
+            "highlight": {
+              "additionalProperties": false,
+              "properties": {
+                "$description": {
+                  "maxLength": 280,
+                  "type": "string"
+                },
+                "$extensions": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "app.rekindle": {
+                      "maxProperties": 0,
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                },
+                "$type": {
+                  "const": "color"
+                },
+                "$value": {
+                  "oneOf": [
+                    {
+                      "oneOf": [
+                        {
+                          "pattern": "^#[0-9a-fA-F]{6}$",
+                          "type": "string"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "alpha": {
+                              "const": 1
+                            },
+                            "colorSpace": {
+                              "const": "srgb"
+                            },
+                            "components": {
+                              "items": {
+                                "maximum": 1,
+                                "minimum": 0,
+                                "type": "number"
+                              },
+                              "maxItems": 3,
+                              "minItems": 3,
+                              "type": "array"
+                            },
+                            "hex": {
+                              "pattern": "^#[0-9a-fA-F]{6}$",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "colorSpace",
+                            "components"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    {
+                      "pattern": "^\\{[a-z0-9-]+(\\.[a-z0-9-]+)*\\}$",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "$value"
+              ],
+              "type": "object"
+            },
+            "mid": {
+              "additionalProperties": false,
+              "properties": {
+                "$description": {
+                  "maxLength": 280,
+                  "type": "string"
+                },
+                "$extensions": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "app.rekindle": {
+                      "maxProperties": 0,
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                },
+                "$type": {
+                  "const": "color"
+                },
+                "$value": {
+                  "oneOf": [
+                    {
+                      "oneOf": [
+                        {
+                          "pattern": "^#[0-9a-fA-F]{6}$",
+                          "type": "string"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "alpha": {
+                              "const": 1
+                            },
+                            "colorSpace": {
+                              "const": "srgb"
+                            },
+                            "components": {
+                              "items": {
+                                "maximum": 1,
+                                "minimum": 0,
+                                "type": "number"
+                              },
+                              "maxItems": 3,
+                              "minItems": 3,
+                              "type": "array"
+                            },
+                            "hex": {
+                              "pattern": "^#[0-9a-fA-F]{6}$",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "colorSpace",
+                            "components"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    {
+                      "pattern": "^\\{[a-z0-9-]+(\\.[a-z0-9-]+)*\\}$",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "$value"
+              ],
+              "type": "object"
+            },
+            "shadow": {
+              "additionalProperties": false,
+              "properties": {
+                "$description": {
+                  "maxLength": 280,
+                  "type": "string"
+                },
+                "$extensions": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "app.rekindle": {
+                      "maxProperties": 0,
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                },
+                "$type": {
+                  "const": "color"
+                },
+                "$value": {
+                  "oneOf": [
+                    {
+                      "oneOf": [
+                        {
+                          "pattern": "^#[0-9a-fA-F]{6}$",
+                          "type": "string"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "alpha": {
+                              "const": 1
+                            },
+                            "colorSpace": {
+                              "const": "srgb"
+                            },
+                            "components": {
+                              "items": {
+                                "maximum": 1,
+                                "minimum": 0,
+                                "type": "number"
+                              },
+                              "maxItems": 3,
+                              "minItems": 3,
+                              "type": "array"
+                            },
+                            "hex": {
+                              "pattern": "^#[0-9a-fA-F]{6}$",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "colorSpace",
+                            "components"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    {
+                      "pattern": "^\\{[a-z0-9-]+(\\.[a-z0-9-]+)*\\}$",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "$value"
+              ],
+              "type": "object"
+            },
+            "start": {
+              "additionalProperties": false,
+              "properties": {
+                "$description": {
+                  "maxLength": 280,
+                  "type": "string"
+                },
+                "$extensions": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "app.rekindle": {
+                      "maxProperties": 0,
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                },
+                "$type": {
+                  "const": "color"
+                },
+                "$value": {
+                  "oneOf": [
+                    {
+                      "oneOf": [
+                        {
+                          "pattern": "^#[0-9a-fA-F]{6}$",
+                          "type": "string"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "alpha": {
+                              "const": 1
+                            },
+                            "colorSpace": {
+                              "const": "srgb"
+                            },
+                            "components": {
+                              "items": {
+                                "maximum": 1,
+                                "minimum": 0,
+                                "type": "number"
+                              },
+                              "maxItems": 3,
+                              "minItems": 3,
+                              "type": "array"
+                            },
+                            "hex": {
+                              "pattern": "^#[0-9a-fA-F]{6}$",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "colorSpace",
+                            "components"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    {
+                      "pattern": "^\\{[a-z0-9-]+(\\.[a-z0-9-]+)*\\}$",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "$value"
+              ],
+              "type": "object"
+            },
+            "word": {
+              "additionalProperties": false,
+              "properties": {
+                "$description": {
+                  "maxLength": 280,
+                  "type": "string"
+                },
+                "$extensions": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "app.rekindle": {
+                      "maxProperties": 0,
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                },
+                "$type": {
+                  "const": "color"
+                },
+                "$value": {
+                  "oneOf": [
+                    {
+                      "oneOf": [
+                        {
+                          "pattern": "^#[0-9a-fA-F]{6}$",
+                          "type": "string"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "alpha": {
+                              "const": 1
+                            },
+                            "colorSpace": {
+                              "const": "srgb"
+                            },
+                            "components": {
+                              "items": {
+                                "maximum": 1,
+                                "minimum": 0,
+                                "type": "number"
+                              },
+                              "maxItems": 3,
+                              "minItems": 3,
+                              "type": "array"
+                            },
+                            "hex": {
+                              "pattern": "^#[0-9a-fA-F]{6}$",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "colorSpace",
+                            "components"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    {
+                      "pattern": "^\\{[a-z0-9-]+(\\.[a-z0-9-]+)*\\}$",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "$value"
+              ],
+              "type": "object"
+            }
+          },
+          "type": "object"
+        },
+        "title": {
+          "additionalProperties": false,
+          "properties": {
+            "$description": {
+              "maxLength": 280,
+              "type": "string"
+            },
+            "$extensions": {
+              "additionalProperties": false,
+              "properties": {
+                "app.rekindle": {
+                  "maxProperties": 0,
+                  "type": "object"
+                }
+              },
+              "type": "object"
+            },
+            "$type": {
+              "enum": [
+                "color",
+                "dimension",
+                "number",
+                "fontFamily"
+              ]
+            },
+            "end": {
+              "additionalProperties": false,
+              "properties": {
+                "$description": {
+                  "maxLength": 280,
+                  "type": "string"
+                },
+                "$extensions": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "app.rekindle": {
+                      "maxProperties": 0,
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                },
+                "$type": {
+                  "const": "color"
+                },
+                "$value": {
+                  "oneOf": [
+                    {
+                      "oneOf": [
+                        {
+                          "pattern": "^#[0-9a-fA-F]{6}$",
+                          "type": "string"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "alpha": {
+                              "const": 1
+                            },
+                            "colorSpace": {
+                              "const": "srgb"
+                            },
+                            "components": {
+                              "items": {
+                                "maximum": 1,
+                                "minimum": 0,
+                                "type": "number"
+                              },
+                              "maxItems": 3,
+                              "minItems": 3,
+                              "type": "array"
+                            },
+                            "hex": {
+                              "pattern": "^#[0-9a-fA-F]{6}$",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "colorSpace",
+                            "components"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    {
+                      "pattern": "^\\{[a-z0-9-]+(\\.[a-z0-9-]+)*\\}$",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "$value"
+              ],
+              "type": "object"
+            },
+            "highlight": {
+              "additionalProperties": false,
+              "properties": {
+                "$description": {
+                  "maxLength": 280,
+                  "type": "string"
+                },
+                "$extensions": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "app.rekindle": {
+                      "maxProperties": 0,
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                },
+                "$type": {
+                  "const": "color"
+                },
+                "$value": {
+                  "oneOf": [
+                    {
+                      "oneOf": [
+                        {
+                          "pattern": "^#[0-9a-fA-F]{6}$",
+                          "type": "string"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "alpha": {
+                              "const": 1
+                            },
+                            "colorSpace": {
+                              "const": "srgb"
+                            },
+                            "components": {
+                              "items": {
+                                "maximum": 1,
+                                "minimum": 0,
+                                "type": "number"
+                              },
+                              "maxItems": 3,
+                              "minItems": 3,
+                              "type": "array"
+                            },
+                            "hex": {
+                              "pattern": "^#[0-9a-fA-F]{6}$",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "colorSpace",
+                            "components"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    {
+                      "pattern": "^\\{[a-z0-9-]+(\\.[a-z0-9-]+)*\\}$",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "$value"
+              ],
+              "type": "object"
+            },
+            "mid": {
+              "additionalProperties": false,
+              "properties": {
+                "$description": {
+                  "maxLength": 280,
+                  "type": "string"
+                },
+                "$extensions": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "app.rekindle": {
+                      "maxProperties": 0,
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                },
+                "$type": {
+                  "const": "color"
+                },
+                "$value": {
+                  "oneOf": [
+                    {
+                      "oneOf": [
+                        {
+                          "pattern": "^#[0-9a-fA-F]{6}$",
+                          "type": "string"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "alpha": {
+                              "const": 1
+                            },
+                            "colorSpace": {
+                              "const": "srgb"
+                            },
+                            "components": {
+                              "items": {
+                                "maximum": 1,
+                                "minimum": 0,
+                                "type": "number"
+                              },
+                              "maxItems": 3,
+                              "minItems": 3,
+                              "type": "array"
+                            },
+                            "hex": {
+                              "pattern": "^#[0-9a-fA-F]{6}$",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "colorSpace",
+                            "components"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    {
+                      "pattern": "^\\{[a-z0-9-]+(\\.[a-z0-9-]+)*\\}$",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "$value"
+              ],
+              "type": "object"
+            },
+            "shadow": {
+              "additionalProperties": false,
+              "properties": {
+                "$description": {
+                  "maxLength": 280,
+                  "type": "string"
+                },
+                "$extensions": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "app.rekindle": {
+                      "maxProperties": 0,
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                },
+                "$type": {
+                  "const": "color"
+                },
+                "$value": {
+                  "oneOf": [
+                    {
+                      "oneOf": [
+                        {
+                          "pattern": "^#[0-9a-fA-F]{6}$",
+                          "type": "string"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "alpha": {
+                              "const": 1
+                            },
+                            "colorSpace": {
+                              "const": "srgb"
+                            },
+                            "components": {
+                              "items": {
+                                "maximum": 1,
+                                "minimum": 0,
+                                "type": "number"
+                              },
+                              "maxItems": 3,
+                              "minItems": 3,
+                              "type": "array"
+                            },
+                            "hex": {
+                              "pattern": "^#[0-9a-fA-F]{6}$",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "colorSpace",
+                            "components"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    {
+                      "pattern": "^\\{[a-z0-9-]+(\\.[a-z0-9-]+)*\\}$",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "$value"
+              ],
+              "type": "object"
+            },
+            "start": {
+              "additionalProperties": false,
+              "properties": {
+                "$description": {
+                  "maxLength": 280,
+                  "type": "string"
+                },
+                "$extensions": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "app.rekindle": {
+                      "maxProperties": 0,
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                },
+                "$type": {
+                  "const": "color"
+                },
+                "$value": {
+                  "oneOf": [
+                    {
+                      "oneOf": [
+                        {
+                          "pattern": "^#[0-9a-fA-F]{6}$",
+                          "type": "string"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "alpha": {
+                              "const": 1
+                            },
+                            "colorSpace": {
+                              "const": "srgb"
+                            },
+                            "components": {
+                              "items": {
+                                "maximum": 1,
+                                "minimum": 0,
+                                "type": "number"
+                              },
+                              "maxItems": 3,
+                              "minItems": 3,
+                              "type": "array"
+                            },
+                            "hex": {
+                              "pattern": "^#[0-9a-fA-F]{6}$",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "colorSpace",
+                            "components"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    {
+                      "pattern": "^\\{[a-z0-9-]+(\\.[a-z0-9-]+)*\\}$",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "$value"
+              ],
+              "type": "object"
+            },
+            "word": {
+              "additionalProperties": false,
+              "properties": {
+                "$description": {
+                  "maxLength": 280,
+                  "type": "string"
+                },
+                "$extensions": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "app.rekindle": {
+                      "maxProperties": 0,
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                },
+                "$type": {
+                  "const": "color"
+                },
+                "$value": {
+                  "oneOf": [
+                    {
+                      "oneOf": [
+                        {
+                          "pattern": "^#[0-9a-fA-F]{6}$",
+                          "type": "string"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "alpha": {
+                              "const": 1
+                            },
+                            "colorSpace": {
+                              "const": "srgb"
+                            },
+                            "components": {
+                              "items": {
+                                "maximum": 1,
+                                "minimum": 0,
+                                "type": "number"
+                              },
+                              "maxItems": 3,
+                              "minItems": 3,
+                              "type": "array"
+                            },
+                            "hex": {
+                              "pattern": "^#[0-9a-fA-F]{6}$",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "colorSpace",
+                            "components"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    {
+                      "pattern": "^\\{[a-z0-9-]+(\\.[a-z0-9-]+)*\\}$",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "$value"
+              ],
+              "type": "object"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "type": "object"
+    },
     "mention": {
       "additionalProperties": false,
       "properties": {

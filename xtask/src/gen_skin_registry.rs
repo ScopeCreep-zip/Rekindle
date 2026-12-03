@@ -14,7 +14,9 @@ use std::path::Path;
 use anyhow::{anyhow, Context, Result};
 use std::collections::BTreeMap;
 
-use rekindle_skin::generate::{json_schema, tokens_css, tokens_ts, tui_palette, HEADER};
+use rekindle_skin::generate::{
+    json_schema, mark_tokens_css, tokens_css, tokens_ts, tui_palette, HEADER,
+};
 use std::fmt::Write as _;
 
 use rekindle_skin::regions::css::{families, family_css, RegionMap};
@@ -124,6 +126,7 @@ fn community_icon_ts() -> String {
 fn artefacts() -> Result<Vec<(String, String)>> {
     let mut out: Vec<(String, String)> = [
         ("src/styles/generated/tokens.css", tokens_css()),
+        ("src/styles/generated/tokens-mark.css", mark_tokens_css()),
         ("src/styles/generated/tokens.ts", tokens_ts()),
         (
             "src/styles/generated/community_icon.ts",
