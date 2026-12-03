@@ -272,10 +272,10 @@ export interface KeyStatus {
   sinceMs: number | null;
 }
 
-/** The Host's re-enrol button. A non-null reason disables it. */
 /** How a Host notice reads: a plain status, or a failure to act on. */
 type NoticeTone = "status" | "danger";
 
+/** The Host's re-enrol button. A non-null reason disables it. */
 export interface DeviceReEnrolControl {
   label: string;
   statusText: string;

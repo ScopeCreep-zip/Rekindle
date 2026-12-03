@@ -226,7 +226,8 @@ pub fn settle(
         .map(|(id, v)| (id.clone(), v.clone()))
         .collect();
     tokens.retain(|id, _| !dialog::is_role(id));
-    let based = walk(tokens, base, &build, &mut changes, &lacking)?;
+    let guard = lacking.contains("accent.fill") || lacking.contains("danger.fill");
+    let based = walk(tokens, base, &build, &mut changes, &lacking, guard)?;
     if let Err(unsettled) = based {
         tokens.extend(held);
         return Ok((WalkResult::Unsettled(unsettled), changes));
@@ -236,7 +237,7 @@ pub fn settle(
     // a pair of theirs it cannot settle is left to the dialog walk, which
     // also moves through the other colour.
     pack_roles::derive(tokens, base);
-    let rederived = walk(tokens, base, &build, &mut changes, &BTreeSet::new())?;
+    let rederived = walk(tokens, base, &build, &mut changes, &BTreeSet::new(), guard)?;
     tokens.extend(held);
     if let Err(unsettled) = rederived {
         if !names_lacking(&unsettled.error.rule, &lacking) {
@@ -262,13 +263,17 @@ pub fn settle(
 /// The base walk over the base rows ([`BASE_TABLE`]) until the package
 /// passes them or a refusal cannot be settled, passing over every refusal
 /// that names a pack role the pack lacks ([`names_lacking`]): those roles
-/// are derived after it, from the settled colours.
+/// are derived after it, from the settled colours. With `guard`, a move
+/// must keep the danger fill apart from the accent (D1-D3) where it was:
+/// set when either is derived, since the derivation chose them apart; two
+/// colours the pack named are the pack's to keep apart.
 fn walk(
     tokens: &mut BTreeMap<String, TokenValue>,
     base: Base,
     build: &impl Fn(&BTreeMap<String, TokenValue>) -> Result<Vec<u8>, ImportError>,
     changes: &mut Vec<Change>,
     lacking: &BTreeSet<&'static str>,
+    guard: bool,
 ) -> Result<Result<(), Unsettled>, ImportError> {
     let skip = |r: &SkinRule| names_lacking(r, lacking);
     let check = |bytes: &[u8]| validate::check_trial(bytes, BASE_TABLE, &skip);
@@ -308,15 +313,22 @@ fn walk(
                     colour::luminance(original) >= colour::luminance(o)
                 });
             let mut trial = tokens.clone();
-            let apart = keeps_danger_apart(tokens, base);
+            let apart = guard && keeps_danger_apart(tokens, base);
             let walked = lightness_walk(original, up, |c| {
                 trial.insert(target.clone(), color(c));
                 Ok(match check(&build(&trial)?) {
-                    Ok(()) => !apart || keeps_danger_apart(&trial, base),
-                    Err(e) => !same(&e) && (!apart || keeps_danger_apart(&trial, base)),
+                    Ok(()) => true,
+                    Err(e) => !same(&e),
                 })
             })?;
+            // The guard is checked on the settled colour, not on the walk's
+            // way (its far end may sit on the danger fill while the nearest
+            // passing lightness stays apart).
             if let Some(new) = walked {
+                trial.insert(target.clone(), color(new));
+                if apart && !keeps_danger_apart(&trial, base) {
+                    continue;
+                }
                 found = Some((target, original, new));
                 break;
             }

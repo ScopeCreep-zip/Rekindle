@@ -38,8 +38,8 @@
 //!   selection text, text and ground (Xfire laid light text on its
 //!   selection; the app lays fills as tints over dark grounds and as
 //!   status fills, where only light text reads), taken to white or black
-//!   when only there does the danger fill carry it; `accent.fg` takes the
-//!   end that reads on a pack's own accent that cannot carry it.
+//!   when there the danger fill carries it better, or the pack's own
+//!   accent does not carry it.
 //!   The danger and success fills above prefer a candidate that carries
 //!   that text at 4.5:1 (danger also at every tint share over the window,
 //!   panel and status grounds, and 3:1 on the window and panel, D5).
@@ -236,6 +236,19 @@ fn mix(a: [u8; 3], b: [u8; 3], a_weight: u16) -> [u8; 3] {
     [r, g, bl]
 }
 
+/// `fill` moved away from `on` along the lightness axis until it carries
+/// `on` at 4.5:1 (unchanged when it already does): the accent the walks
+/// will settle under the text on fills.
+fn carrying(fill: [u8; 3], on: [u8; 3]) -> [u8; 3] {
+    let away = extreme(on).map(|v| 255 - v);
+    (0..=1000u16)
+        .rev()
+        .step_by(10)
+        .map(|w| mix(fill, away, w))
+        .find(|c| colour::contrast(on, *c) >= TEXT_FLOOR)
+        .unwrap_or(away)
+}
+
 /// A neutral fill raised from `ground` toward `text` (a quarter, then the
 /// nearest weights either side): the first that carries every colour of
 /// `carry` at 4.5:1, else the first that carries the first of them.
@@ -349,15 +362,21 @@ struct Grounds {
 /// at 4.5:1 solid and at every tint share over the grounds, and `c` at
 /// 3:1 on the window and panel (D5).
 fn danger_score(c: [u8; 3], on: [u8; 3], grounds: &Grounds, shares: &[u16]) -> f64 {
-    let under = [grounds.window, grounds.panel, grounds.status];
-    let text = shares
-        .iter()
-        .flat_map(|s| under.iter().map(move |g| mix(c, *g, *s)))
-        .map(|fill| colour::contrast(on, fill) / TEXT_FLOOR);
     let edge = [grounds.window, grounds.panel]
         .into_iter()
         .map(|g| colour::contrast(c, g) / GRAPHIC_FLOOR);
-    text.chain(edge).fold(f64::INFINITY, f64::min)
+    edge.fold(text_score(c, on, grounds, shares), f64::min)
+}
+
+/// [`danger_score`] without the edge: `on` on the fill, solid and at every
+/// tint share over the grounds.
+fn text_score(c: [u8; 3], on: [u8; 3], grounds: &Grounds, shares: &[u16]) -> f64 {
+    let under = [grounds.window, grounds.panel, grounds.status];
+    shares
+        .iter()
+        .flat_map(|s| under.iter().map(move |g| mix(c, *g, *s)))
+        .map(|fill| colour::contrast(on, fill) / TEXT_FLOOR)
+        .fold(f64::INFINITY, f64::min)
 }
 
 impl Grounds {
@@ -404,13 +423,23 @@ fn danger_of(
         }))
         .collect();
     let score = |c: [u8; 3], on: [u8; 3]| danger_score(c, on, grounds, shares);
-    first_of(
-        &candidates,
-        &danger_hues(),
-        on,
-        &|c| access::danger_failures(c, accent).is_empty(),
-        &score,
-    )
+    // Apart from the accent as it is and as the walk will take it to carry
+    // the text on fills (a pack's accent that cannot carry it moves).
+    let carrying = carrying(accent, on);
+    let holds = |c: [u8; 3]| {
+        [accent, carrying]
+            .iter()
+            .all(|a| access::danger_failures(c, *a).is_empty())
+    };
+    let best = first_of(&candidates, &danger_hues(), on, &holds, &score)?;
+    if score(best, on).max(score(best, extreme(on))) >= 1.0 {
+        return Some(best);
+    }
+    // No red both carries the text and stands 3:1 on the grounds: one that
+    // carries the text, whose edge the walk settles by moving the grounds
+    // (base rows it may move), never the text on it.
+    let text_only = |c: [u8; 3], on: [u8; 3]| text_score(c, on, grounds, shares);
+    first_of(&candidates, &danger_hues(), on, &holds, &text_only)
 }
 
 /// The pack's success fill: green, at least D2's distance from its danger;
@@ -482,16 +511,11 @@ pub fn derive(tokens: &mut BTreeMap<String, TokenValue>, base: Base) -> Vec<&'st
             .unwrap_or_else(|| neutral(text, ground, &carry))
     });
     put(tokens, "accent.fill", accent);
-    // The text on the accent: the text on the fills, unless the pack's own
-    // accent cannot carry it (Alloy's mid grey on its light base), then the
-    // end of the lightness axis that reads on it. The other fills sit as
-    // tints over the grounds and keep the light text.
-    let away = extreme(accent).map(|v| 255 - v);
-    let accent_fg = match named_accent {
-        Some(a) if colour::contrast(on, a) < TEXT_FLOOR => [extreme(on), away]
-            .into_iter()
-            .find(|c| colour::contrast(*c, a) >= TEXT_FLOOR)
-            .unwrap_or(on),
+    // A pack's own accent that cannot carry that text (Alloy's mid grey
+    // under its grey ground) takes it to its end of the lightness axis,
+    // which leaves the walk the most room to settle the accent under it.
+    let on = match named_accent {
+        Some(a) if colour::contrast(on, a) < TEXT_FLOOR => extreme(on),
         _ => on,
     };
     let accent_text = rgb(tokens, "accent.text")
@@ -520,12 +544,13 @@ pub fn derive(tokens: &mut BTreeMap<String, TokenValue>, base: Base) -> Vec<&'st
     if let Some(d) = danger {
         put(tokens, "danger.fill", d);
     }
-    // A danger fill that carries the text only once it is at its end of
+    // A danger fill that carries the text better once it is at its end of
     // the lightness axis takes the text there (the move the walk would make).
     let on = match danger {
         Some(d)
             if danger_score(d, on, &grounds, &shares) < 1.0
-                && danger_score(d, extreme(on), &grounds, &shares) >= 1.0 =>
+                && danger_score(d, extreme(on), &grounds, &shares)
+                    > danger_score(d, on, &grounds, &shares) =>
         {
             extreme(on)
         }
@@ -535,8 +560,7 @@ pub fn derive(tokens: &mut BTreeMap<String, TokenValue>, base: Base) -> Vec<&'st
     if let Some(s) = success {
         put(tokens, "success.fill", s);
     }
-    put(tokens, "accent.fg", accent_fg);
-    for id in ["text.on-fill", "danger.fg"] {
+    for id in ["accent.fg", "text.on-fill", "danger.fg"] {
         put(tokens, id, on);
     }
     set
