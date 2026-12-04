@@ -26,6 +26,8 @@ const CommunityDeviceStatus: Component<{ communityId: string; notice?: boolean }
   const statusId = (): string => `community-device-status-${place()}`;
   const reasonId = (): string => `community-device-reason-${place()}`;
   const control = () => communityState.communities[props.communityId]?.deviceReEnrol;
+  // The Host's status kind, which picks the notice's role (neutral when enrolled).
+  const standing = () => communityState.communities[props.communityId]?.deviceStatus;
 
   async function enrol(): Promise<void> {
     if (control()?.disabledReason !== null || busy()) return;
@@ -61,7 +63,12 @@ const CommunityDeviceStatus: Component<{ communityId: string; notice?: boolean }
               : statusId();
         return (
           <div class="community-device-status">
-            <span class="community-device-notice" role="status" id={statusId()}>
+            <span
+              class="community-device-notice"
+              role="status"
+              id={statusId()}
+              data-device-status={standing()}
+            >
               {c().statusText}
             </span>
             <button

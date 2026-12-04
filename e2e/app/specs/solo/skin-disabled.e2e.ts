@@ -81,6 +81,27 @@ function differing(a: Uint8Array, b: Uint8Array): number {
   return n;
 }
 
+/**
+ * The enrolled device's notice in the Settings row: the Host's status kind it
+ * carries, and whether it is drawn in the error role (its colour equal to
+ * danger.text, resolved on a probe in the same place).
+ */
+async function noticeTone(): Promise<{ status: string | null; colour: string; isDanger: boolean }> {
+  return (await browser.execute(() => {
+    const n = document.querySelector<HTMLElement>(
+      '.modal-container .community-device-notice[role="status"]'
+    );
+    if (!n) return { status: null, colour: "", isDanger: false };
+    const probe = document.createElement("span");
+    probe.style.color = "var(--color-xfire-danger-text)";
+    n.parentElement?.appendChild(probe);
+    const danger = getComputedStyle(probe).color;
+    probe.remove();
+    const colour = getComputedStyle(n).color;
+    return { status: n.dataset.deviceStatus ?? null, colour, isDanger: colour === danger };
+  })) as { status: string | null; colour: string; isDanger: boolean };
+}
+
 /** Lift or restore the Host's `disabled` on the button (for the enabled comparison only). */
 async function setDisabled(on: boolean): Promise<void> {
   await browser.execute(
@@ -127,6 +148,12 @@ describe("a disabled button is visibly disabled in every built-in pack (owner ru
           NET_WAIT_MS,
           `${pack.name}: the enrolled device's Re-enrol button is not disabled by the Host`
         );
+        // Linux #83 (states, finding 3): the healthy standing is no error.
+        const tone = await noticeTone();
+        if (tone.status !== "enrolled" || tone.isDanger)
+          faults.push(
+            `${pack.name}: the enrolled notice reads ${JSON.stringify(tone)}, want status enrolled in a non-error colour`
+          );
         // The pointer away from the button, then its look on screen.
         await browser.execute(() => (document.activeElement as HTMLElement | null)?.blur());
         const disabled = await look();
@@ -140,23 +167,31 @@ describe("a disabled button is visibly disabled in every built-in pack (owner ru
         // Hovered: the box again (a hover must not move it), and its pixels there.
         const atHover = await look();
         if (atHover && atHover.box.some((v, i) => Math.abs(v - disabled.box[i]) > 0.5))
-          faults.push(`${pack.name}: hovering moved the disabled button (${JSON.stringify(disabled.box)} to ${JSON.stringify(atHover.box)})`);
+          faults.push(
+            `${pack.name}: hovering moved the disabled button (${JSON.stringify(disabled.box)} to ${JSON.stringify(atHover.box)})`
+          );
         const hovered = await pixels(atHover?.box ?? disabled.box);
         const hoverChange = differing(still, hovered);
-        if (hoverChange !== 0) faults.push(`${pack.name}: hovering the disabled button changed ${hoverChange} px`);
+        if (hoverChange !== 0)
+          faults.push(`${pack.name}: hovering the disabled button changed ${hoverChange} px`);
         await shot(`${pack.file}-disabled`);
         await setDisabled(false);
         try {
           const enabled = await look();
           if (enabled && enabled.box.some((v, i) => Math.abs(v - disabled.box[i]) > 0.5))
-            faults.push(`${pack.name}: the box moves between enabled ${JSON.stringify(enabled.box)} and disabled ${JSON.stringify(disabled.box)}`);
+            faults.push(
+              `${pack.name}: the box moves between enabled ${JSON.stringify(enabled.box)} and disabled ${JSON.stringify(disabled.box)}`
+            );
           await browser.execute(() => (document.activeElement as HTMLElement | null)?.blur());
           // At rest: the pointer off the button, so the enabled look is its normal one.
           await (await browser.$("body")).moveTo({ xOffset: 1, yOffset: 1 });
           const normal = await pixels(enabled?.box ?? disabled.box);
           const unlike = differing(still, normal);
-          console.log(`[disabled] ${pack.name}: ${unlike} of ${still.length / 4} px differ from the enabled button; hover changed ${hoverChange}`);
-          if (unlike === 0) faults.push(`${pack.name}: the disabled button looks exactly like the enabled one`);
+          console.log(
+            `[disabled] ${pack.name}: ${unlike} of ${still.length / 4} px differ from the enabled button; hover changed ${hoverChange}`
+          );
+          if (unlike === 0)
+            faults.push(`${pack.name}: the disabled button looks exactly like the enabled one`);
         } finally {
           await setDisabled(true);
         }
