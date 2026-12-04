@@ -370,6 +370,24 @@
   initial-value: #fff;
 }
 
+@property --color-xfire-list-selection-bg {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #167bc0;
+}
+
+@property --color-xfire-list-selection-bg-inactive {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #167bc0;
+}
+
+@property --color-xfire-list-selection-text {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #fff;
+}
+
 @property --color-xfire-menubar-bg {
   syntax: "<color>";
   inherits: true;
@@ -494,6 +512,9 @@
   --color-xfire-input-selection-bg: #167bc0;
   --color-xfire-input-selection-bg-inactive: #3a3a3a;
   --color-xfire-selection-text: #fff;
+  --color-xfire-list-selection-bg: #167bc0;
+  --color-xfire-list-selection-bg-inactive: #167bc0;
+  --color-xfire-list-selection-text: #fff;
   --color-xfire-menubar-bg: #0a0a0a;
   --color-xfire-menubar-text: #8fb9d7;
   --color-xfire-progress-bg: #1e1e1e;

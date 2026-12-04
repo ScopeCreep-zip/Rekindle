@@ -5,6 +5,12 @@
  * `utilities` and below `sec` only. */
 @layer a11y {
   @media (prefers-reduced-motion: reduce) {
+    .buddy-group-header[aria-expanded="false"] > .buddy-group-disclosure {
+      border-image: var(--skin-region-buddylist-group-collapsed--still, var(--skin-region-buddylist-group-collapsed));
+    }
+    .buddy-group-header[aria-expanded="true"] > .buddy-group-disclosure {
+      border-image: var(--skin-region-buddylist-group-expanded--still, var(--skin-region-buddylist-group-expanded));
+    }
     .buddy-list-window .menu-bar {
       border-image: var(--skin-region-buddylist-menubar--still, var(--skin-region-buddylist-menubar));
     }
@@ -64,6 +70,10 @@
   }
   .skin-reflow,
   .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] {
+    --skin-region-buddylist-group-collapsed: none;
+    --skin-region-buddylist-group-collapsed--still: none;
+    --skin-region-buddylist-group-expanded: none;
+    --skin-region-buddylist-group-expanded--still: none;
     --skin-region-buddylist-tab: none;
     --skin-region-buddylist-tab--still: none;
     --skin-region-buddylist-tab--hover: none;
@@ -93,6 +103,8 @@
   }
 
   @media (forced-colors: active) {
+    .buddy-group-header[aria-expanded="false"] > .buddy-group-disclosure,
+    .buddy-group-header[aria-expanded="true"] > .buddy-group-disclosure,
     .buddy-list-window .menu-bar,
     .buddy-list-window .identity-bar,
     .buddy-tab,

@@ -71,12 +71,15 @@ Colours (57 defined)
   UserNameCG RGBA(121,121,121,0) -> not mapped: no registry role self.name yet
   VentCG RGBA(0,0,0,0) -> dropped: not an Xfire colour name
   VoiceTalkingShift RGBA(0,0,0,0) -> dropped: not an Xfire colour name
-Colour roles by reference (13)
+Colour roles by reference (16)
   [BuddyView] text.color_selectedtext=BuddyViewSelectedText -> token accent.fill
   [BuddyView] text.color_selectedtext=BuddyViewSelectedText -> token accent.text
   [StatusEdit] text.background=StatusBackgroundCG -> bg.status kept: its role-named colour wins
   [StatusEdit] text.color=StatusCG -> token text.status
   [BuddyView] color=BuddyViewBG -> token bg.primary
+  [BuddyView] text.color_nonfocus=BuddyViewNonFocus -> token list.selection.bg-inactive
+  [BuddyView] text.color_selected=BuddyViewSelected -> token list.selection.bg
+  [BuddyView] text.color_selectedtext=BuddyViewSelectedText -> token list.selection.text
   [ChatArea] color=ChatViewCG -> token bg.panel
   [ChatEdit] color=ChatViewCG -> token bg.input
   [GroupChatArea] color=ChatViewCG -> bg.panel kept: an earlier reference set it
@@ -94,6 +97,8 @@ Regions
   statusbar: the component StatusWrapper, 106x15 px, NineSlice(Insets { top: 0, right: 3, bottom: 0, left: 3 }); states normal
   statusbar.arrow: the component DownArrow, 44x17 px, Stretch; states normal, hover, down
   buddylist.action-button: the component AddButton, 48x27 px, NineSlice(Insets { top: 4, right: 4, bottom: 4, left: 4 }); states normal, hover, down, disabled
+  buddylist.group-collapsed: the component BuddyView, 10x16 px, Stretch; states normal
+  buddylist.group-expanded: the component BuddyView, 10x16 px, Stretch; states normal
   buddylist.group-header: the component BuddyView, 104x16 px, NineSlice(Insets { top: 0, right: 2, bottom: 0, left: 2 }); states normal
   community.category-header: the component BuddyView, 104x16 px, NineSlice(Insets { top: 0, right: 2, bottom: 0, left: 2 }); states normal
   community.member-group-header: the component BuddyView, 104x16 px, NineSlice(Insets { top: 0, right: 2, bottom: 0, left: 2 }); states normal
@@ -211,7 +216,7 @@ Dropped
   layout tiles: 0
   sounds, strings, popups, other bitmaps and the in-game overlay (XIG) are not read.
 
-Contrast changes (minimal Oklab-lightness walk) (9 made)
+Contrast changes (minimal Oklab-lightness walk) (10 made)
   accent.text: #0264b4 -> #2d80d2 (1.4.3 accent.text on bg.dark: 3.08:1 -> 4.53:1, required 4.50:1)
   text.status: #6a6a6a -> #7d7d7d (1.4.3 text.status on bg.dark: 3.43:1 -> 4.51:1, required 4.50:1)
   link: #0264b4 -> #2d80d2 (1.4.3 link on bg.dark: 3.08:1 -> 4.53:1, required 4.50:1)
@@ -220,6 +225,7 @@ Contrast changes (minimal Oklab-lightness walk) (9 made)
   accent.text: #3184d6 -> #388bdd (1.4.3 .announcement-icon accent.text on accent.fill 25% over bg.dark: 4.13:1 -> passes, required 4.50:1)
   bg.primary: #0d0d0d -> #0d0d0c (1.4.3 .channel-voice-join-btn text.on-fill on status.online tint.fill over bg.dark: 4.49:1 -> passes, required 4.50:1)
   danger.text: #ff5955 -> #ff5d58 (1.4.3 .removal-banner danger.text on status.busy 30% over bg.dark: 4.40:1 -> passes, required 4.50:1)
+  list.selection.text: #0264b4 -> #2b7ed0 (1.4.3 list.selection.text on list.selection.bg: 3.15:1 -> 4.52:1, required 4.50:1)
   menubar.text: #0264b4 -> #287cce (1.4.3 menubar.text on menubar.bg: 3.22:1 -> 4.50:1, required 4.50:1)
 
 Source corrections (our copy of the pack source differs from the author's)

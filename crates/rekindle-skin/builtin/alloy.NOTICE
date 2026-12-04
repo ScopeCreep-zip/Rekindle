@@ -68,10 +68,13 @@ Colour groups (55 defined)
   StatusArrowCG RGBA(0,0,0,0) -> dropped: not an Xfire colour name
   FriendsFavoritesText RGBA(0,0,0,0) -> dropped: server browser
   AllServersText RGBA(0,0,0,0) -> dropped: server browser
-Colour roles by reference (7)
+Colour roles by reference (10)
   [StatusEdit] text.color=StatusCG -> text.status kept: its role-named colour wins
   [StatusEdit] text.background=StatusBackgroundCG -> bg.status kept: its role-named colour wins
   [BuddyView] colorgroup=BuddyViewBG -> bg.primary kept: its role-named colour wins
+  [BuddyView] text.color_selected=BuddyViewSelected -> token list.selection.bg
+  [BuddyView] text.color_nonfocus=BuddyViewNonFocus -> token list.selection.bg-inactive
+  [BuddyView] text.color_selectedtext=BuddyViewSelectedText -> token list.selection.text
   [ChatArea] colorgroup=ChatViewCG -> bg.panel kept: its role-named colour wins
   [ChatEdit] colorgroup=ChatViewCG -> token bg.input
   [ChatArea] colorgroup=ChatViewCG -> bg.panel kept: its role-named colour wins
@@ -88,6 +91,8 @@ Regions
   titlebar.btn.close: [CloseBox], 24x24 px, Stretch; states normal, hover, down
   titlebar.btn.minimize: [MinimizeBox], 24x24 px, Stretch; states normal, hover, down
   titlebar.btn.maximize: [MaximizeBox], 24x24 px, Stretch; states normal, hover, down
+  buddylist.group-collapsed: [BuddyView], 13x18 px, Stretch; states normal
+  buddylist.group-expanded: [BuddyView], 13x18 px, Stretch; states normal
   buddylist.group-header: [BuddyView], 4x17 px, NineSlice(Insets { top: 0, right: 2, bottom: 0, left: 1 }); states normal
   community.category-header: [BuddyView], 4x17 px, NineSlice(Insets { top: 0, right: 2, bottom: 0, left: 1 }); states normal
   community.member-group-header: [BuddyView], 4x17 px, NineSlice(Insets { top: 0, right: 2, bottom: 0, left: 1 }); states normal
@@ -103,7 +108,7 @@ Regions
   scrollbar.corner: [DefaultScrollbar], 10x10 px, Stretch; states normal
 
 Dropped
-  images with no region slot: 139
+  images with no region slot: 135
   other keys (classes, sizes, cursors, sounds): 206
   other skin files (chat, group chat, in-game): 4
   text styles: 39
@@ -116,7 +121,7 @@ Dropped
   bitmaps named but not in the tree, each laying nothing (spec A8) (2):
     Graphics.HeaderColor
     Graphics.MICRING
-  files not read (62):
+  files not read (60):
     AlloyScroll/Thumbs.db
     AlloyScroll/scroll-gripper-grips-horz.gif
     AlloyScroll/scroll-gripper-grips-vert.gif
@@ -174,13 +179,11 @@ Dropped
     mainskin/Used/mainbg.gif
     mainskin/arrow_down.gif
     mainskin/arrow_right.gif
-    mainskin/listview-header-arrowdown.gif
-    mainskin/listview-header-arrowup.gif
     mainskin/mainbg2.gif
     mainskin/toolbar.gif
     strings.ini
 
-Contrast changes (minimal Oklab-lightness walk) (48 made)
+Contrast changes (minimal Oklab-lightness walk) (50 made)
   control-border: #767676 -> #4c4c4c (1.4.11 control-border on bg.dark: 1.59:1 -> 3.01:1, required 3.00:1)
   accent.text: #0a5a9c -> #002f6e (1.4.3 accent.text on bg.dark: 2.49:1 -> 4.51:1, required 4.50:1)
   accent.fill: #a4a4a4 -> #767676 (1.4.3 accent.fg on accent.fill: 2.49:1 -> 4.54:1, required 4.50:1)
@@ -225,6 +228,8 @@ Contrast changes (minimal Oklab-lightness walk) (48 made)
   text.dim: #001938 -> #001433 (1.4.3 .event-status-completed text.dim on text.dim 20% over bg.secondary: 4.37:1 -> passes, required 4.50:1)
   bg.secondary: #999999 -> #9f9f9f (1.4.3 .mention-popover-tag-special mention.everyone on mention.everyone 25% over bg.secondary: 4.23:1 -> passes, required 4.50:1)
   titlebar.text: #181818 -> #0c0c0c (1.4.3 .xfire-titlebar-btn titlebar.text on titlebar.end: 4.04:1 -> 9.43:1, required 4.50:1)
+  list.selection.bg: #a4a4a4 -> #767676 (1.4.3 list.selection.text on list.selection.bg: 2.49:1 -> 4.54:1, required 4.50:1)
+  list.selection.bg-inactive: #a4a4a4 -> #767676 (1.4.3 list.selection.text on list.selection.bg-inactive: 2.49:1 -> 4.54:1, required 4.50:1)
   progress.fill: #767676 -> #6f6f6f (1.4.11 progress.fill on progress.bg: 2.74:1 -> 3.03:1, required 3.00:1)
   scrollbar.thumb: #4d4d4d -> #4c4c4c (1.4.11 scrollbar.thumb on scrollbar.track: 2.96:1 -> 3.01:1, required 3.00:1)
   titlebar.end: #b4b4b4 -> #d4d4d4 (1.4.3 .xfire-titlebar-btn titlebar.text on titlebar.end: 3.93:1 -> 4.51:1, required 4.50:1)

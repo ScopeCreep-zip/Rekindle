@@ -85,12 +85,15 @@ Colours (68 defined)
   XIGFocusedRectColor RGBA(0,128,255,0) -> dropped: in-game overlay (E7.5 research)
   SpeakerOn RGBA(0,128,0,0) -> dropped: voice indicator: no region slot
   MicOn RGBA(128,0,0,0) -> dropped: voice indicator: no region slot
-Colour roles by reference (13)
+Colour roles by reference (16)
   [BuddyView] text.color_selected=BuddyViewSelected -> accent.fill kept: its role-named colour wins
   [BuddyView] text.color_selected=BuddyViewSelected -> token accent.text
   [StatusEdit] text.background=StatusBackgroundCG -> bg.status kept: its role-named colour wins
   [StatusEdit] text.color=StatusCG -> text.status kept: its role-named colour wins
   [BuddyView] color=BuddyViewBG -> bg.primary kept: its role-named colour wins
+  [BuddyView] text.color_nonfocus=BuddyViewNonFocus -> token list.selection.bg-inactive
+  [BuddyView] text.color_selected=BuddyViewSelected -> token list.selection.bg
+  [BuddyView] text.color_selectedtext=BuddyViewSelectedText -> token list.selection.text
   [ChatArea] color=ChatViewCG -> bg.panel kept: its role-named colour wins
   [GroupChatArea] color=ChatViewCG -> bg.panel kept: its role-named colour wins
   [ChatEdit] color=ChatViewCG -> token bg.input
@@ -113,6 +116,8 @@ Regions
   chat.toolbar: the component ChatBottomBar, 142x21 px, NineSlice(Insets { top: 0, right: 21, bottom: 0, left: 21 }); states normal
   community.channel-header: the component ChatBottomBar, 142x21 px, NineSlice(Insets { top: 0, right: 21, bottom: 0, left: 21 }); states normal
   buddylist.menubar: the component MenuBar, 166x19 px, NineSlice(Insets { top: 0, right: 33, bottom: 0, left: 33 }); states normal
+  buddylist.group-collapsed: the component BuddyView, 13x18 px, Stretch; states normal
+  buddylist.group-expanded: the component BuddyView, 13x18 px, Stretch; states normal
   buddylist.group-header: the component BuddyView, 102x16 px, NineSlice(Insets { top: 0, right: 1, bottom: 0, left: 1 }); states normal
   community.category-header: the component BuddyView, 102x16 px, NineSlice(Insets { top: 0, right: 1, bottom: 0, left: 1 }); states normal
   community.member-group-header: the component BuddyView, 102x16 px, NineSlice(Insets { top: 0, right: 1, bottom: 0, left: 1 }); states normal

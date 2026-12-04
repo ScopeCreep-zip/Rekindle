@@ -37,10 +37,12 @@ Colours (22 defined)
   ChatOtherTextCG RGBA(0,230,10,0) -> not mapped: no registry role chat.peer.text yet
   ChatPersonalTextCG RGBA(210,210,210,0) -> not mapped: no registry role chat.self.text yet
   TypingNotificationCG RGBA(200,200,200,0) -> dropped: not an Xfire colour name
-Colour roles by reference (11)
+Colour roles by reference (13)
   [BuddyView] text.color_selectedtext=BuddyViewSelectedText -> accent.fill kept: D1-D3: this hue as a fill would read as danger
   [BuddyView] text.color_selectedtext=BuddyViewSelectedText -> token accent.text
   [BuddyView] color=TitleBG -> token bg.primary
+  [BuddyView] text.color_selected=BuddyViewSelected -> token list.selection.bg
+  [BuddyView] text.color_selectedtext=BuddyViewSelectedText -> token list.selection.text
   [ChatArea] color=ChatViewCG -> token bg.panel
   [GroupChatArea] color=ChatViewCG -> bg.panel kept: an earlier reference set it
   [ChatEdit] color=ChatEditBG -> token bg.input
@@ -60,6 +62,8 @@ Regions
   scrollbar.track: the scrollbar DefaultScrollbar, 13x3 px, NineSlice(Insets { top: 1, right: 0, bottom: 1, left: 0 }); states normal
   scrollbar.track-horizontal: the scrollbar DefaultScrollbar, 3x13 px, NineSlice(Insets { top: 0, right: 1, bottom: 0, left: 1 }); states normal
   buddylist.menubar: the component MenuBar, 196x69 px, NineSlice(Insets { top: 0, right: 83, bottom: 0, left: 83 }); states normal
+  buddylist.group-collapsed: the component BuddyView, 13x18 px, Stretch; states normal
+  buddylist.group-expanded: the component BuddyView, 13x18 px, Stretch; states normal
   buddylist.group-header: the component BuddyView, 3x18 px, NineSlice(Insets { top: 0, right: 1, bottom: 0, left: 1 }); states normal
   community.category-header: the component BuddyView, 3x18 px, NineSlice(Insets { top: 0, right: 1, bottom: 0, left: 1 }); states normal
   community.member-group-header: the component BuddyView, 3x18 px, NineSlice(Insets { top: 0, right: 1, bottom: 0, left: 1 }); states normal

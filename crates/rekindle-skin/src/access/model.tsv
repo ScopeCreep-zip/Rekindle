@@ -125,7 +125,6 @@
 .buddy-search-input::placeholder	text	var(--color-xfire-text-dim)	--color-xfire-bg-input	1.0	false
 .buddy-status-message	text	var(--color-xfire-text-dim)	--color-xfire-accent 30% over --color-xfire-bg-dark	1.0	false
 .buddy-status-message	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
-.buddy-subgroup-header	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
 .buddy-tab	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
 .buddy-tab-active	text	var(--color-xfire-accent-text)	--color-xfire-bg-dark	1.0	false
 .buddy-tab:hover	text	var(--color-xfire-text)	--color-xfire-bg-dark	1.0	false
@@ -919,6 +918,8 @@
 :is(.form-btn-primary, .form-btn-secondary, .form-btn-danger, .skin-row-btn, .stage-panel-request-btn):is(:disabled, [aria-disabled="true"]):not(:focus-visible)	boundary	var(--color-xfire-text-disabled)	--color-xfire-bg-secondary	1.0	true
 :is(.form-btn-primary, .form-btn-secondary, .form-btn-danger, .skin-row-btn, .stage-panel-request-btn):is(:disabled, [aria-disabled="true"]):not(:focus-visible)	text	var(--color-xfire-text-disabled)	--color-xfire-accent 16% over --color-xfire-bg-tertiary	1.0	false
 :is(.form-btn-primary, .form-btn-secondary, .form-btn-danger, .skin-row-btn, .stage-panel-request-btn):is(:disabled, [aria-disabled="true"]):not(:focus-visible)	text	var(--color-xfire-text-disabled)	--color-xfire-bg-secondary	1.0	false
+:is(.skin-tree, .skin-reflow) :is(.buddy-group-header-selected, .buddy-item-selected) :is(.buddy-group-name, .buddy-group-count, .buddy-name, .buddy-nickname, .buddy-game-info, .buddy-status-message, .buddy-last-seen, .buddy-request-state, .buddy-handshake-retrying)	text	var(--color-xfire-list-selection-text)	--color-xfire-list-selection-bg	1.0	false
+:is(.skin-tree, .skin-reflow) :is(.buddy-group-header-selected, .buddy-item-selected) :is(.buddy-group-name, .buddy-group-count, .buddy-name, .buddy-nickname, .buddy-game-info, .buddy-status-message, .buddy-last-seen, .buddy-request-state, .buddy-handshake-retrying)	text	var(--color-xfire-list-selection-text)	--color-xfire-list-selection-bg-inactive	1.0	false
 :is(.skin-tree, .skin-reflow) [data-skin-node][aria-disabled="true"]:not(:focus-visible)	boundary	var(--color-xfire-text-disabled)	--color-xfire-bg-dark	1.0	true
 :is(.skin-tree, .skin-reflow) [data-skin-node][aria-disabled="true"]:not(:focus-visible)	boundary	var(--color-xfire-text-disabled)	--color-xfire-bg-panel	1.0	true
 :is(.skin-tree, .skin-reflow) [data-skin-node][aria-disabled="true"]:not(:focus-visible)	boundary	var(--color-xfire-text-disabled)	--color-xfire-bg-secondary	1.0	true

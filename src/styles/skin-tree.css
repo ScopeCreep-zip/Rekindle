@@ -188,6 +188,26 @@
     overflow: hidden;
   }
 
+  /* The authored list draws its selected rows with the pack's selection pair. */
+  :is(.skin-tree, .skin-reflow) :is(.buddy-group-header-selected, .buddy-item-selected) {
+    background: var(--color-xfire-list-selection-bg);
+  }
+
+  :is(.skin-tree, .skin-reflow) :is(.buddy-group-header-selected, .buddy-item-selected)
+    :is(.buddy-group-name, .buddy-group-count, .buddy-name, .buddy-nickname, .buddy-game-info, .buddy-status-message, .buddy-last-seen, .buddy-request-state, .buddy-handshake-retrying) {
+    color: var(--color-xfire-list-selection-text);
+  }
+
+  :root[data-window-inactive] :is(.skin-tree, .skin-reflow)
+    :is(.buddy-group-header-selected, .buddy-item-selected) {
+    background: var(--color-xfire-list-selection-bg-inactive);
+  }
+
+  .buddy-group-disclosure {
+    flex: none;
+    align-self: center;
+  }
+
   /* Words the Host draws on a node it placed (plan SK2-N4d, SkinTreeWindow
    * NodeLabelView): over the art; with a cover, that rectangle takes the
    * skin's ground so the copied art's own word (xslimfire's "Files") is
