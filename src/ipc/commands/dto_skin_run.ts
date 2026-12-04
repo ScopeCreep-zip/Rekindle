@@ -3,7 +3,7 @@
 // the operation it is handed.
 
 import type { LocalSearchScope } from "./dto_local_search";
-import type { Capability, EngineMenu, SkinAction } from "./dto_skin_tree";
+import type { Capability, EngineMenu, EngineView, SkinAction } from "./dto_skin_tree";
 import type { TransferTarget } from "./dto_transfer";
 
 type ArgOf<K extends SkinAction["kind"]> = Extract<SkinAction, { kind: K; arg: unknown }>["arg"];
@@ -22,6 +22,10 @@ export interface SkinSignalSet {
   /** The Host's reason for each cause that can disable a node now (plan E7.7 CR1): every
    *  capability in `cannot` and every active disabling signal. */
   disabledReasons: Partial<Record<DisableCause, string>>;
+  /** The view the window's launcher shows (a pack popup's, plan SK2-N4: the
+   *  last view its launcher reported, Friends until it reported one); null
+   *  for a window no other window launched. */
+  launcherView: EngineView | null;
 }
 
 /** `DisableSignal`: a Host-fired signal a pack trigger can pair with `SetState(Disabled)`. */
