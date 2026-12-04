@@ -480,3 +480,23 @@ fn the_small_art_arm_never_lowers_the_bar_for_large_art() {
     assert!(!check(18, 17), "18 painted, 17 changed");
     assert!(!check(0, 0), "nothing painted");
 }
+
+#[test]
+fn combat_bottom_buttons_keep_their_dark_plate_when_disabled() {
+    let (manifest, made) = served("combat");
+    let layout = &manifest.windows[&SkinWindow::Main];
+    let tree = layout.tree.as_ref().unwrap();
+    let package = pack("combat");
+    for id in ["ChatButton", "JoinButton@Friends", "ProfileButton@Friends"] {
+        let node = find(&tree.root, id).unwrap();
+        let own = &node.art.as_ref().unwrap().normal[&PieceSlot::Middle];
+        let disabled = &copy_of(node)[&PieceSlot::Middle];
+        let normal = frame(&own.image, &made, &package);
+        let refused = frame(&disabled.image, &made, &package);
+        assert_eq!(normal.get_pixel(0, 0), refused.get_pixel(0, 0), "{id}");
+        assert!(
+            visible_difference(&normal, &refused) >= VISIBLE_PIXELS,
+            "{id}"
+        );
+    }
+}
