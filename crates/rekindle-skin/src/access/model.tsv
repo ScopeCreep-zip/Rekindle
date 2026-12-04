@@ -173,7 +173,6 @@
 .channel-presence-badge	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
 .channel-presence-dot	text	var(--color-xfire-online)	--color-xfire-accent 25% over --color-xfire-bg-dark	1.0	true
 .channel-presence-dot	text	var(--color-xfire-online)	--color-xfire-bg-dark	1.0	true
-.channel-section-header	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
 .channel-slowmode-label	text	var(--color-xfire-text-dim)	--color-xfire-overlay 8% over --color-xfire-bg-panel	1.0	false
 .channel-topic	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
 .channel-topic-denied	text	var(--color-xfire-text-disabled)	--color-xfire-bg-dark	1.0	false

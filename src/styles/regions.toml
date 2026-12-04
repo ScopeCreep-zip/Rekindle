@@ -54,7 +54,6 @@
 '.profile-section-label' = { on = ["--color-xfire-bg-dark"] }
 '.profile-game-elapsed' = { on = ["--color-xfire-bg-dark"] }
 '.profile-game-server' = { on = ["--color-xfire-bg-dark"] }
-'.channel-section-header' = { on = ["--color-xfire-bg-dark"] }
 '.member-group-header' = { on = ["--color-xfire-bg-dark"] }
 '.channel-icon' = { on = ["--color-xfire-accent 25% over --color-xfire-bg-dark", "--color-xfire-bg-dark"] }
 '.channel-manage-icon' = { on = ["--color-xfire-bg-panel"] }
