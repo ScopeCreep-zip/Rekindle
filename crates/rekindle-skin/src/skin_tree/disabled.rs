@@ -100,7 +100,12 @@ fn mark(
         n.disabled_by = if n.role == NodeRole::Slot(SlotKey::ChatSend) {
             // The composer mounts a native button in this slot. Its disabled
             // state drives the art even though the slot has no press trigger.
-            Some(if pack_art(n, package, measured)? {
+            let has_disabled_set = n.art.as_ref().is_some_and(|art| {
+                art.states
+                    .get(&RegionState::Disabled)
+                    .is_some_and(|set| !set.is_empty() && set != &art.normal)
+            });
+            Some(if has_disabled_set {
                 DisabledBy::Pack
             } else {
                 DisabledBy::Shell
