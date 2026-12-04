@@ -34,3 +34,11 @@ test("Appearance gives the skin list its own bounded scroll area", () => {
   assert.match(list, /max-block-size\s*:/);
   assert.match(list, /overflow-y\s*:\s*auto/);
 });
+
+test("Settings and Profile mount the served companion frame", () => {
+  for (const name of ["Settings", "Profile"]) {
+    const window = src(`windows/${name}Window.tsx`);
+    assert.match(window, /data-skin-companion/);
+    assert.match(window, /<SkinFrame\s*\/>/);
+  }
+});

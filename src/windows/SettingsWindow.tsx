@@ -1,5 +1,6 @@
 import { type Component, createSignal, For, onCleanup, onMount, Show, Suspense } from "solid-js";
 import { handleLoadSettings } from "../actions/settings.actions";
+import SkinFrame from "../components/common/SkinFrame";
 import PushRelaySettingsSection from "../components/settings/PushRelaySettingsSection";
 import Titlebar from "../components/titlebar/Titlebar";
 import { startEventStream, subscribeSettingsTab, type UnlistenFn } from "../ipc/channels";
@@ -63,7 +64,8 @@ const SettingsWindow: Component = () => {
 
   setWindowKind("settings");
   return (
-    <div class="app-frame">
+    <div class="app-frame" data-skin-companion="settings">
+      <SkinFrame />
       {/* Architecture §32 a11y — keyboard skip link past tab rail. */}
       <a href="#main-content" class="skip-link">
         Skip to settings content
