@@ -77,11 +77,8 @@ pub async fn profile(state: &Arc<AppState>, pool: &Db, peer: &PublicKeyHex) -> S
 /// A group DM's window title (the roster that could name it is E2.6's).
 pub const GROUP: &str = "Group DM";
 
-/// `Community - <name>`, or `Communities` for the community browser.
-pub fn community(state: &Arc<AppState>, community: Option<&RecordKeyStr>) -> String {
-    let Some(id) = community else {
-        return "Communities".to_owned();
-    };
+/// `Community - <name>`, or `Community` before its name is known.
+pub fn community(state: &Arc<AppState>, id: &RecordKeyStr) -> String {
     let name = state
         .communities
         .read()

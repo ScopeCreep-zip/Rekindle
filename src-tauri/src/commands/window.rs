@@ -124,21 +124,16 @@ pub async fn open_skin_popup(
     windows::popup::open(&app, state.inner(), &window, &name, place)
 }
 
-/// Open a community window, or the community browser when `community_id`
-/// is absent.
+/// Open a community's window (every window is one community's: there is
+/// no all-communities window; browse, create and join live in the buddy list).
 #[tauri::command]
 pub async fn open_community_window(
-    community_id: Option<String>,
+    community_id: String,
     channel: Option<String>,
     app: tauri::AppHandle,
     state: State<'_, SharedState>,
 ) -> Result<(), String> {
-    windows::open_community_window(
-        &app,
-        state.inner(),
-        community_id.as_deref(),
-        channel.as_deref(),
-    )
+    windows::open_community_window(&app, state.inner(), &community_id, channel.as_deref())
 }
 
 /// Open a profile window for a friend or community member.

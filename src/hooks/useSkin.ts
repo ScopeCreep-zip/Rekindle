@@ -86,8 +86,7 @@ function boundShells(shells: SkinShell[]): SkinShell[] {
     const name = popupName();
     return shells.filter((s) => s.popup?.name === name);
   }
-  // A community window with a community (`/community?id=`, plan SKW1) wears
-  // the community frame; the community browser (no `id`) none.
+  // A community window (`/community?id=`, plan SKW1) wears the community frame.
   const kind = framedWindow();
   return kind ? shells.filter((s) => s.window === kind && s.popup === undefined) : [];
 }
@@ -190,9 +189,7 @@ function framedWindow(): SkinShell["window"] | undefined {
   const path = window.location.pathname;
   if (path === "/buddy-list") return "main";
   if (path.startsWith("/chat")) return "chat";
-  if (path.startsWith("/community") && new URLSearchParams(window.location.search).has("id")) {
-    return "community";
-  }
+  if (path.startsWith("/community")) return "community";
   return undefined;
 }
 

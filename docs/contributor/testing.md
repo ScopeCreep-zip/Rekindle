@@ -234,7 +234,7 @@ group) fails when the two drift (code in `xtask/src/e2e_parity*.rs`):
   each route in `src/main.tsx` must be reached by some e2e file (a string
   that is the label, starts with its `prefix-`, or names the kind; an
   object key does not count), or be listed in `EXEMPT` in
-  `xtask/src/e2e_parity_windows.rs`.
+  `xtask/src/e2e_parity_windows.rs` (empty today: every window is reached).
 - **(c) No dead selectors.** A class, `data-*` attribute or `data-testid`
   value in an e2e selector literal (`$`, `$$`, `querySelector*`, `closest`,
   `matches`, the walk's `shown`/`gone`/`present`/`byText`, or any string

@@ -23,8 +23,7 @@ pub type SkinFrameMap = BTreeMap<SkinWindow, (WindowLayout, Vec<Mask>)>;
 /// The skin frame a window kind wears: the buddy list the main frame, a
 /// conversation the chat frame, a community window the community frame
 /// (plan SKW1: composed from the pack's chat window); every other window
-/// keeps its rectangle. The community browser shares the Community kind but
-/// wears no frame: [`frame_of_label`] tells them apart.
+/// keeps its rectangle.
 #[must_use]
 pub const fn frame_of(kind: WindowKind) -> Option<SkinWindow> {
     match kind {
@@ -41,14 +40,9 @@ pub const fn frame_of(kind: WindowKind) -> Option<SkinWindow> {
 }
 
 /// The skin frame the window labelled `label` wears: its kind's
-/// ([`frame_of`]), except the community browser (`community-browser`, a
-/// community window opened with no community), which keeps its rectangle as
-/// its webview lays no community tree.
+/// ([`frame_of`]).
 #[must_use]
 pub fn frame_of_label(label: &str) -> Option<SkinWindow> {
-    if label == crate::window_labels::community_label(None) {
-        return None;
-    }
     WindowKind::of_label(label).and_then(frame_of)
 }
 
