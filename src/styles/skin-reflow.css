@@ -87,7 +87,13 @@
    * crit49 T38: wrapped boxed tabs at the buddy list's floor); a focused
    * tab scrolls into view (`scroll-margin`). The Host budgets the row as
    * one (`rekindle_skin::skin_tree::reflow_rows`). */
+  /* Never shorter than its tabs: a scroll container's automatic minimum
+   * block size is 0, so in the body's column the row shrank under its tabs
+   * and the view below lay over them (Linux #83 x11: Symbiosis's buddy list
+   * at its 240 x 382 floor, XfireView over ButtonFriendsTab). Only the
+   * content section gives up room; the body scrolls below that. */
   .skin-reflow-section[data-reflow-section="tabs"] {
+    flex: none;
     flex-wrap: nowrap;
     overflow-x: auto;
     overflow-y: hidden;
