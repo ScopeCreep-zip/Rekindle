@@ -20,7 +20,6 @@ import { selfMemberMenu, uncategorizedMenu } from "../../src/components/communit
 import type { Message } from "../../src/stores/chat.store.ts";
 import { Key } from "../walk/helpers.ts";
 import type { Scope, Tally } from "./clickables.ts";
-import { TARGET } from "./clickables_page.ts";
 
 type Nodes = ReturnType<typeof groupChatMenu>;
 
@@ -197,19 +196,12 @@ async function closeMenus(b: Browser): Promise<void> {
   }
 }
 
-/** Right-press the marked row: the driver's right button, else the
- *  contextmenu event inside it (WebKit drivers that fire none for a
- *  pointer press, as `pressKey` sends). Answers whether a menu opened. */
-async function rightPress(b: Browser, where: string): Promise<boolean> {
+/** Right-press the marked row; answers whether a menu opened. The
+ *  WebDriver plugin's right press fires no `contextmenu` event (its pointer
+ *  script sends only pointer and mouse events, `pointer_input.rs`; see
+ *  `pressKey`), so the press is that event at the row's centre. */
+async function rightPress(b: Browser): Promise<boolean> {
   const before = (await b.execute(openMenus)) as number;
-  await (await b.$(`[${TARGET}]`))
-    .click({ button: "right" })
-    .catch((e: Error) =>
-      console.log(`[context] ${where}: right press failed: ${e.message.split("\n")[0]}`)
-    );
-  await settle(b);
-  if (((await b.execute(openMenus)) as number) > before) return true;
-  console.log(`[context] ${where}: the right button fired no menu; sending contextmenu`);
   await b.execute(() => {
     const el = document.querySelector<HTMLElement>("[data-clk-target]");
     const r = el?.getBoundingClientRect();
@@ -219,8 +211,8 @@ async function rightPress(b: Browser, where: string): Promise<boolean> {
         bubbles: true,
         cancelable: true,
         button: 2,
-        clientX: r.x + Math.min(8, r.width / 2),
-        clientY: r.y + Math.min(8, r.height / 2),
+        clientX: r.x + r.width / 2,
+        clientY: r.y + r.height / 2,
       })
     );
   });
@@ -266,14 +258,13 @@ async function checkOpenMenu(b: Browser, t: RowTarget, items: MenuItem[]): Promi
 /** Walk one target's rows (the first, or every member row until our own). */
 async function walkTarget(
   b: Browser,
-  where: string,
   t: RowTarget,
   count: number
 ): Promise<{ ids: string[]; faults: string[] }> {
   for (let n = 0; n < (t.findOwn ? count : 1); n++) {
     await closeMenus(b);
     await b.execute(markRow, t.selector, n);
-    if (!(await rightPress(b, `${where} ${t.name}`))) {
+    if (!(await rightPress(b))) {
       if (t.findOwn) continue;
       return { ids: [], faults: ["a right press opened no menu"] };
     }
@@ -308,7 +299,7 @@ export async function walkRowMenus(
     const count = (await b.execute(markRow, t.selector, 0)) as number;
     if (count === 0) continue;
     tally.found++;
-    const { ids, faults } = await walkTarget(b, where, t, count);
+    const { ids, faults } = await walkTarget(b, t, count);
     console.log(
       `[context] ${where} ${t.name} (${t.selector}): items=${JSON.stringify(ids)} ${faults.length > 0 ? `FAIL: ${faults.join("; ")}` : "ok"}`
     );
