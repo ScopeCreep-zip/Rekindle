@@ -77,11 +77,13 @@
    * stays as the item's mark for tests. */
 
   /* A refused item stays listed (never-hide), in the menu's refused ink
-   * (4.5:1 on the menu ground, dimmer than its ink), with the Host's words
-   * after its label as the cue that is not colour (WCAG 1.4.1). */
+   * (4.5:1 on the menu ground, dimmer than its ink). Its cue that is not
+   * colour (WCAG 1.4.1) is the italic label, on every refused row, and the
+   * Host's words after it where the Host gives a reason. */
   .context-menu-item[data-disabled],
   .menu-dropdown-item[data-disabled] {
     color: var(--color-xfire-menu-text-disabled);
+    font-style: italic;
   }
 
   .menu-row-label {
