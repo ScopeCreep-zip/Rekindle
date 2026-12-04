@@ -23,6 +23,8 @@ const ProfileTab: Component = () => {
   // row ST3: the typed name was replaced by the old one before Enter).
   const name = useDraft(() => authState.displayName ?? "");
   const [statusMsgInput, setStatusMsgInput] = createSignal("");
+  // The status message has no stored copy to compare with: typed is changed.
+  const [statusEdited, setStatusEdited] = createSignal(false);
 
   // Our time in each detected game and when we last played it (plan E7.2),
   // from the Host's `game_sessions`.
@@ -66,9 +68,25 @@ const ProfileTab: Component = () => {
 
   function handleSaveStatusMessage(): void {
     const msg = statusMsgInput().trim();
+    setStatusEdited(false);
     commands.setStatusMessage(msg).catch((e) => {
       console.error("Failed to set status message:", e);
     });
+  }
+
+  // Which fields hold an edit the tab's one Save commits (Linux #83: a Save
+  // per field). Enter in a field still saves that field alone.
+  const nameEdited = (): boolean => {
+    const next = name.value().trim();
+    return next !== "" && next !== authState.displayName;
+  };
+  const bioEdited = (): boolean => bio.value() !== (storedBio() ?? "");
+  const anyEdited = (): boolean => nameEdited() || statusEdited() || bioEdited();
+
+  function handleSaveAll(): void {
+    if (nameEdited()) handleSaveName(name.value());
+    if (statusEdited()) handleSaveStatusMessage();
+    if (bioEdited()) void handleSaveBio();
   }
 
   async function handleAvatarUpload(): Promise<void> {
@@ -122,13 +140,6 @@ const ProfileTab: Component = () => {
               if (e.key === "Enter") handleSaveName((e.currentTarget as HTMLInputElement).value);
             }}
           />
-          <button
-            type="button"
-            class="form-btn-primary"
-            onClick={() => handleSaveName(name.value())}
-          >
-            Save
-          </button>
         </div>
       </FormField>
       <div class="settings-section-title">Status Message</div>
@@ -140,14 +151,14 @@ const ProfileTab: Component = () => {
             aria-label="Status message"
             placeholder="What's on your mind?"
             value={statusMsgInput()}
-            onInput={(e: InputEvent) => setStatusMsgInput((e.target as HTMLInputElement).value)}
+            onInput={(e: InputEvent) => {
+              setStatusMsgInput((e.target as HTMLInputElement).value);
+              setStatusEdited(true);
+            }}
             onKeyDown={(e: KeyboardEvent) => {
               if (e.key === "Enter") handleSaveStatusMessage();
             }}
           />
-          <button type="button" class="form-btn-primary" onClick={handleSaveStatusMessage}>
-            Save
-          </button>
         </div>
       </FormField>
       <div class="settings-section-title">Bio</div>
@@ -169,16 +180,19 @@ const ProfileTab: Component = () => {
           >
             {bioLength()} of {MAX_BIO_LEN} characters
           </span>
-          <button
-            type="button"
-            class="form-btn-primary"
-            disabled={bioLength() > MAX_BIO_LEN}
-            onClick={handleSaveBio}
-          >
-            Save
-          </button>
         </div>
       </FormField>
+      {/* One Save for the name, status message and bio edited above. */}
+      <div class="settings-button-row">
+        <button
+          type="button"
+          class="form-btn-primary"
+          disabled={!anyEdited() || bioLength() > MAX_BIO_LEN}
+          onClick={handleSaveAll}
+        >
+          Save
+        </button>
+      </div>
       <div class="settings-section-title">Game Time</div>
       <Show
         when={(gameTotals() ?? []).length > 0}

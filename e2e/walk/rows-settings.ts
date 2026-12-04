@@ -169,9 +169,8 @@ export const SETTINGS_ROWS: Row[] = [
       await input.click();
       await input.clearValue();
       await input.addValue(msg);
-      // The second Save on the tab (ProfileTab.tsx:94) is the status message's.
-      const saves = await b.$$(".settings-content .form-field-row button.form-btn-primary");
-      await saves[1].click();
+      // The tab's one Save commits the edited fields (Linux #83).
+      await (await byText(b, ".settings-content .settings-button-row .form-btn-primary", "Save")).click();
       await resolveIntent(b, { passphrase: s.passphrase, appearMs: 1500 });
       await shot();
       await closeSettings(b);

@@ -1,0 +1,29 @@
+// Run with node --experimental-transform-types --test scripts/tests/settings-rail.mjs.
+// Linux #83 (states, finding 5): at 500x550 Settings' ten tabs wrapped 6+4
+// in a top strip, and Profile drew a Save button per field. The tabs stand
+// in one vertical category rail beside the panel (Xfire's Options dialog),
+// every tab in view with no wrap and no sideways scroller, keyboard-roved
+// with the vertical keys (WAI-ARIA tabs, aria-orientation). Profile commits
+// its edited fields with one Save; Enter in a field still saves that field.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+
+const src = (p) => readFileSync(new URL(`../../src/${p}`, import.meta.url), "utf8");
+const css = (p) => src(`styles/${p}`).replace(/\/\*[\s\S]*?\*\//g, "");
+
+test("Settings' tab rail is vertical and never wraps", () => {
+  const win = src("windows/SettingsWindow.tsx");
+  assert.match(win, /class="form-tabs settings-rail"/);
+  assert.match(win, /aria-orientation="vertical"/);
+  assert.match(win, /rovingList\('\[role="tab"\]', \{ orientation: "vertical"/);
+  const sheet = css("theme/01-form-primitives.css");
+  const rail = /\.form-tabs\.settings-rail\s*\{([^}]*)\}/.exec(sheet)?.[1] ?? "";
+  assert.match(rail, /flex-direction\s*:\s*column/);
+  assert.match(rail, /flex-wrap\s*:\s*nowrap/);
+});
+
+test("Profile has one Save button", () => {
+  const tab = src("windows/settings/ProfileTab.tsx");
+  assert.equal([...tab.matchAll(/>\s*Save\s*</g)].length, 1);
+});

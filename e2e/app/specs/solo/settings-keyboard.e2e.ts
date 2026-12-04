@@ -25,17 +25,17 @@ async function expectTab(id: string): Promise<void> {
 describe("Settings keyboard tabs", function () {
   this.timeout(180_000);
 
-  it("selects tabs with horizontal keys and leaves the rail with Tab", async () => {
+  it("selects tabs with the vertical keys and leaves the rail with Tab", async () => {
     await createIdentity(browser, newUser("settings-keys"), { keepAutoAway: true });
     await openSettings(browser, "Profile");
     await browser.execute(() => document.getElementById("settings-tab-profile")?.focus());
     await expectTab("profile");
-    await browser.keys(Key.ArrowLeft);
+    await browser.keys(Key.ArrowUp);
     await expectTab("about");
     await expect(browser.$('[role="tabpanel"]')).toHaveText(expect.stringContaining("Check for Updates"));
-    await browser.keys(Key.ArrowRight);
+    await browser.keys(Key.ArrowDown);
     await expectTab("profile");
-    await browser.keys(Key.ArrowRight);
+    await browser.keys(Key.ArrowDown);
     await expectTab("application");
     await expect(browser.$('[role="tabpanel"]')).toHaveText(expect.stringContaining("Start with System"));
     await shot("application-selected-by-keyboard");
