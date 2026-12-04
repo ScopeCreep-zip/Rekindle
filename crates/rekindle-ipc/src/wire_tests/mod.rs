@@ -126,6 +126,8 @@ fn skin_reflow_presentation_crosses_the_bus() {
         "menus": { "menus": [] },
         "minWidth": 320,
         "minHeight": 500,
+        "floorWidth": 320,
+        "floorHeight": 500,
         "images": []
     }]);
     let event: SubscriptionEvent = serde_json::from_value(skin.clone()).unwrap();
