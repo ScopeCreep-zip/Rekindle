@@ -22,7 +22,7 @@ function compactFaults(): string[] {
     (element) => element.scrollWidth > element.clientWidth + 1
   );
   result.push(...overflow.map((element) => `Horizontal overflow in ${element.className}`));
-  const icons = Array.from(root.querySelectorAll("[data-reflow-art]"));
+  const icons = Array.from(root.querySelectorAll('[data-reflow-show="icon"][data-reflow-art]'));
   if (
     icons.some((icon) => {
       const style = getComputedStyle(icon);
@@ -61,7 +61,7 @@ function compactFaults(): string[] {
   }
 
   const send = root.querySelector(".message-input-send-label");
-  if (!send) return result;
+  if (!send || !seen(send)) return result;
   const text = document.createRange();
   text.selectNodeContents(send);
   if (text.getClientRects().length !== 1 || getComputedStyle(send).clipPath !== "none") {

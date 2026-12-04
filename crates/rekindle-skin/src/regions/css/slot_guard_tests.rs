@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use rekindle_types::dto::skin_reflow::ReflowShow;
-use rekindle_types::dto::skin_tree::{NodeRole, ShellNode};
+use rekindle_types::dto::skin_tree::{NodeRole, ShellNode, SlotKey};
 
 use super::{contexts, image_properties, role_attr, PACK_DRAWN_SLOTS};
 use crate::regions::css::{
@@ -296,7 +296,9 @@ fn no_slot_control_is_served_resliced_pack_art_in_either_layout() {
                 }
                 slots_reflowed += 1;
                 assert!(
-                    matches!(r.show, ReflowShow::Mount) && r.art.is_none(),
+                    matches!(r.show, ReflowShow::Mount)
+                        && (r.art.is_none()
+                            || by_id[r.id.as_str()].role == NodeRole::Slot(SlotKey::ChatSend)),
                     "{} {:?} {}: {:?} with art {}",
                     pack.id,
                     shell.window,

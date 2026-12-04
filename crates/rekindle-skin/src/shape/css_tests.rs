@@ -321,3 +321,24 @@ fn a_main_strip_never_lays_the_chat_window() {
         );
     }
 }
+
+#[test]
+fn every_builtin_tree_serves_its_chrome_in_reflow() {
+    for pack in builtin::PACKS {
+        let checked = crate::validate::run(pack.bytes).unwrap();
+        let sheet = crate::serve::stylesheet(&checked.bytes, &checked.address()).unwrap();
+        for shell in sheet.shells.iter().filter(|s| s.reflow.is_some()) {
+            let kind = window_attr(shell.window);
+            let selector =
+                format!("[data-skin-frame=\"{kind}\"] .skin-reflow > .skin-frame > :nth-child(");
+            assert!(
+                sheet
+                    .css
+                    .lines()
+                    .any(|line| line.contains(&selector) && line.contains("url(")),
+                "{} {kind} has no artwork behind the compact flow",
+                pack.id
+            );
+        }
+    }
+}

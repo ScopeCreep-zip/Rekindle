@@ -75,6 +75,16 @@ describe("compact skin layout", function () {
       height: Math.max(limits.floor.height, limits.min.height - 40),
     });
     await skinLayoutShown(browser, "reflowed", "community at 777 px, below its minimum height");
+    const drawsFrame = await browser.execute(() =>
+      Array.from(document.querySelectorAll(".skin-reflow > .skin-frame > i")).some(
+        (tile) =>
+          tile.checkVisibility() &&
+          [getComputedStyle(tile), getComputedStyle(tile, "::after")].some(
+            (style) => style.backgroundImage !== "none"
+          )
+      )
+    );
+    expect(drawsFrame).toBe(true);
     const panes = (await browser.execute(() => {
       // The first match that shows: a pane can also be laid, hidden, by
       // another part of the window.
