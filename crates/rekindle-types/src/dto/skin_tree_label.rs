@@ -1,5 +1,6 @@
 //! The served style of a worded tab clone's words (plan SK15,
-//! [`super::skin_tree::NodeLabel::style`]).
+//! [`super::skin_tree::NodeLabel::style`]) and the shell's built-in glyphs
+//! a label may name.
 
 use serde::{Deserialize, Serialize};
 
@@ -61,4 +62,35 @@ pub struct GlyphFace {
     pub ink: String,
     /// The icon's second tone (its edge and shading): the glyph's detail.
     pub shade: String,
+}
+
+/// The shell's built-in glyphs a [`super::skin_tree::NodeLabel`] may name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NodeGlyph {
+    Communities,
+    /// The app mark (plan SK5): a renamed menu title whose node is
+    /// icon-shaped (XGlow's 24 x 22 file title), where no legible
+    /// "Rekindle" fits; and the brand mark (flame) the Host serves over a
+    /// pack's logo in a box at most twice as wide as tall (design `br`).
+    Rekindle,
+    /// The brand wordmark (flame and word) the Host serves over a pack's
+    /// logo or Xfire decor in a box more than twice as wide as tall
+    /// (design `br`: Xfire Classic's 87 x 19 logo).
+    #[serde(rename = "rekindleWordmark")]
+    RekindleWordmark,
+    /// The small brand mark (flame drawn for small sizes) over a pack's
+    /// logo at most 16 px tall that takes no wordmark (Total Chaos's
+    /// 23 x 9, the 16 x 16 logos).
+    #[serde(rename = "rekindleMarkSmall")]
+    RekindleMarkSmall,
+    /// A window control's sign, drawn in compact layout where the pack's
+    /// art is no complete compact icon (XGlow's chat close, a 93 x 17
+    /// banner): the close cross, the minimize bar, the maximize box.
+    #[serde(rename = "windowClose")]
+    WindowClose,
+    #[serde(rename = "windowMinimize")]
+    WindowMinimize,
+    #[serde(rename = "windowMaximize")]
+    WindowMaximize,
 }

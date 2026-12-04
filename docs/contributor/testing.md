@@ -242,7 +242,7 @@ group) fails when the two drift (code in `xtask/src/e2e_parity*.rs`):
   (`crates/rekindle-skin/src`, `crates/rekindle-types/src/dto`). Attributes
   a spec sets itself (`setAttribute`, `dataset.x =`) count as defined. The
   reviewed `ALLOW` table in `xtask/src/e2e_parity_selectors.rs` holds names
-  a dependency writes (Kobalte's `data-popper-positioner`).
+  only a dependency writes that no app source names (none today).
 - **(d) Every Host action has an outcome row.** Each `SkinAction` variant
   (`crates/rekindle-types/src/dto/skin_action.rs`) needs an arm of its own
   in `fn outcome` of `crates/rekindle-node/src/host/skin/outcomes.rs` (no

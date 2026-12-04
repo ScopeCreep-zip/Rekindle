@@ -16,6 +16,7 @@ use rekindle_types::dto::skin::{RegionState, SkinManifest};
 use rekindle_types::dto::skin_tree::{NodePieces, NodeRole, PieceSlot, SkinNode};
 
 use crate::regions::css::href;
+use crate::regions::css::scope::skin_layer;
 
 /// The marks every skin serves.
 const MARKS: [(&str, &str); 3] = [
@@ -66,7 +67,9 @@ fn walk<'a>(nodes: &'a [SkinNode], in_bar: bool, in_title: bool, found: &mut Fou
     }
 }
 
-/// The `:root` rule of `m`'s menu art roles, its images under `base`.
+/// The rule of `m`'s menu art roles, its images under `base`, in the skin
+/// layer on the skinned windows' roots only ([`skin_layer`]): a pack's art
+/// never reaches Settings or another unskinned window (plan E7.7).
 #[must_use]
 pub fn root_css(m: &SkinManifest, images: &BTreeMap<String, Vec<u8>>, base: &str) -> String {
     let mut found = Found::default();
@@ -82,11 +85,11 @@ pub fn root_css(m: &SkinManifest, images: &BTreeMap<String, Vec<u8>>, base: &str
         ("--skin-menu-separator-image", found.separator),
     ] {
         if let Some(url) = image.and_then(|i| href(base, i, images)) {
-            let _ = write!(decls, " {name}: url(\"{url}\");");
+            let _ = writeln!(decls, "    {name}: url(\"{url}\");");
         }
     }
     for (name, mark) in MARKS {
-        let _ = write!(decls, " {name}: {mark};");
+        let _ = writeln!(decls, "    {name}: {mark};");
     }
-    format!(":root {{{decls} }}\n")
+    skin_layer(&decls)
 }

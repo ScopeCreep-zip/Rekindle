@@ -3,8 +3,8 @@
 // the operation it is handed.
 
 import type { LocalSearchScope } from "./dto_local_search";
-import type { Capability, EngineMenu, SkinAction } from "./dto_skin_tree";
 import type { MenuLive } from "./dto_skin_menu";
+import type { Capability, EngineMenu, SkinAction } from "./dto_skin_tree";
 import type { TransferTarget } from "./dto_transfer";
 
 type ArgOf<K extends SkinAction["kind"]> = Extract<SkinAction, { kind: K; arg: unknown }>["arg"];

@@ -22,11 +22,9 @@ use crate::e2e_parity_lex::{Token, HOLE};
 /// Names e2e selects that the app does not write itself, each with why.
 /// Keys are `class:<name>`, `attr:<data-name>` or `testid:<value>`; an
 /// entry the app now defines, or no e2e selector names, fails as stale.
-pub(crate) const ALLOW: &[(&str, &str)] = &[(
-    "attr:data-popper-positioner",
-    "Kobalte's Popper sets it on the wrapper of every positioned menu and popover \
-     (@kobalte/core, a dependency): the app renders those menus but never writes the attribute",
-)];
+/// Empty today: Kobalte's `data-popper-positioner` left it when the toast
+/// placement (`src/components/common/toast_dom.ts`) named it in the app.
+pub(crate) const ALLOW: &[(&str, &str)] = &[];
 
 const FIRST_ARG: [&str; 6] = [
     "$",

@@ -34,6 +34,9 @@ use rekindle_types::dto::skin_tree::{
 };
 use rekindle_types::dto::skin_tree_role::ViewKey;
 
+#[path = "place_knob.rs"]
+mod knob_stop;
+
 const C: ViewKey = ViewKey::Communities;
 const WORDS: &str = C.title();
 
@@ -400,68 +403,6 @@ fn fit(tree: &mut SkinTree, w: i32, h: i32, id: &str) -> i32 {
     across
 }
 
-/// A `Knob(Communities)` stop after the stop of the last view `knob`
-/// turns to: the last stop whose view no earlier stop shows. A later stop
-/// that shows an earlier view is the dial's return sweep (Combat's
-/// `Knob04`, back through Servers to Friends) and stays where the pack
-/// put it, so the clone turns on to it as the stop it follows did:
-/// Friends, Servers, Files, Communities, Servers, Friends.
-fn add_knob(knob: &mut Vec<SkinNode>, knob_group: Option<u16>, at: Target) {
-    let key = |c: &SkinNode| match c.role {
-        NodeRole::Knob(k) => Some(k),
-        _ => None,
-    };
-    let Some(last) = (0..knob.len())
-        .rev()
-        .find(|&i| key(&knob[i]).is_some_and(|k| !knob[..i].iter().any(|c| key(c) == Some(k))))
-    else {
-        return;
-    };
-    let Ok(stop) = u16::try_from(knob.len()) else {
-        return;
-    };
-    let mut new = knob[last].clone();
-    suffix_ids(&mut new);
-    new.role = NodeRole::Knob(C);
-    new.shows_with = Some(C);
-    // The copied face is the last view's (Combat's `c_knob_03`, its pointer
-    // at the Files dot): the Communities glyph covers the copied pointer,
-    // in the face's own colours ([`super::glyph_face`]), so this stop's
-    // face is its own.
-    new.label = Some(NodeLabel {
-        text: WORDS.to_owned(),
-        cover: None,
-        glyph: Some(NodeGlyph::Communities),
-        style: None,
-        faces: None,
-        words_span: None,
-    });
-    let views_group = at.group;
-    for t in &mut knob[last].triggers {
-        match &mut t.run {
-            SkinAction::GroupPage { group, page } if Some(*group) == knob_group => *page = stop,
-            SkinAction::GroupPage { group, page } if Some(*group) == views_group => *page = at.page,
-            SkinAction::ShowView(v) => *v = EngineView::Communities,
-            _ => {}
-        }
-    }
-    if views_group.is_none() {
-        let presses: Vec<SkinEvent> = knob[last]
-            .triggers
-            .iter()
-            .filter(|t| t.presses())
-            .map(|t| t.on)
-            .collect();
-        for on in presses {
-            knob[last].triggers.push(NodeTrigger {
-                on,
-                run: SkinAction::ShowView(EngineView::Communities),
-            });
-        }
-    }
-    knob.push(new);
-}
-
 /// A `Tab(Communities)` above `views`, for a pack with no tab or knob.
 fn host_tab(views: &SkinNode, at: Target) -> SkinNode {
     const H: u16 = 16;
@@ -561,7 +502,7 @@ pub fn communities(layout: &mut WindowLayout) {
     for root in &mut roots {
         if let Some(knob) = find_mut(root.as_mut_slice(), &|n| holds(n, &is_knob)) {
             let group = knob.control_group;
-            add_knob(&mut knob.children, group, at);
+            knob_stop::add_knob(&mut knob.children, group, at);
             return;
         }
     }
