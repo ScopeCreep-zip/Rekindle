@@ -9,6 +9,16 @@
 @layer components {
   /* The frame: the window's edge in the pack's tokens, its resize grips
    * and the scrolling body. */
+  /* The window under a reflowed frame draws no edge of its own and holds
+   * the frame: the frame is its whole box (wl skins-a11y crit49: laid from
+   * the viewport over the window's 1 px border, the frame was 2 px taller
+   * than the window's content box, fillsWindow false). The frame draws the
+   * one edge. */
+  .app-frame[data-skin-layout="reflowed"] {
+    position: relative;
+    border: 0;
+  }
+
   .skin-reflow {
     position: absolute;
     inset: 0;
@@ -55,9 +65,9 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.25rem;
+    gap: 4px;
     min-inline-size: 0;
-    padding: 0.25rem;
+    padding: 4px;
   }
 
   /* The title row: the titles take the room and wrap; the window's
@@ -169,7 +179,7 @@
   .skin-reflow [data-skin-node] {
     position: relative;
     max-inline-size: 100%;
-    scroll-margin: 0.25rem;
+    scroll-margin: 4px;
   }
 
   /* The community's sidebar, channel and members stand side by side while
@@ -274,7 +284,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.25rem;
+    gap: 4px;
     min-inline-size: 0;
   }
 
@@ -368,7 +378,7 @@
     display: inline-flex;
     align-items: center;
     min-block-size: 24px;
-    padding-inline: 0.25rem;
+    padding-inline: 4px;
     color: var(--color-xfire-text);
   }
 
