@@ -355,7 +355,7 @@ export function useCommunityWindow() {
   });
 
   function searchShortcutHandler(e: KeyboardEvent): void {
-    if (communityState.leftPostingReasons[getCommunityFromUrl()]) return;
+    if (s.leftReason()) return;
     // Architecture §23 — accept both Cmd/Ctrl-F (legacy chat-app
     // muscle memory) and Cmd/Ctrl-K (Slack/Linear-style command
     // palette key) so users land on the search overlay regardless of

@@ -5,7 +5,6 @@ import { SlotMount, SlotProvider } from "../components/skin-tree/slots";
 import Titlebar from "../components/titlebar/Titlebar";
 import CallPipelineHost from "../components/voice/call_stage/CallPipelineHost";
 import { skinShell } from "../hooks/useSkin";
-import { communityState } from "../stores/community.store";
 import { formatTimestamp } from "../utils/formatting";
 import { removalText } from "../utils/removal_text";
 import { setWindowKind } from "../utils/window_kind";
@@ -26,25 +25,24 @@ const CommunityWindow: Component = () => {
 
   setWindowKind(kind);
   const title = (): string => vm.activeCommunity()?.name ?? "Community";
-  const leftReason = () => communityState.leftPostingReasons[vm.getCommunityFromUrl()];
   return (
     <Show
-      when={!leftReason()}
+      when={!vm.leftReason()}
       fallback={
         <div class="app-frame">
           <Titlebar title="Community" />
           <main class="community-main">
             <div class="removal-banner" role="status">
-              {leftReason()}
+              {vm.leftReason()}
             </div>
             <MessageInput
               label="Message"
-              communityId={vm.getCommunityFromUrl()}
+              communityId={vm.selectedCommunityId()}
               peerId=""
               onSend={vm.handleChannelSend}
               sendButton
               disabled
-              disabledMessage={postingDisabledReason(undefined, undefined, leftReason())}
+              disabledMessage={postingDisabledReason(undefined, undefined, vm.leftReason())}
             />
           </main>
         </div>

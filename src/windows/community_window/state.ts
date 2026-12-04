@@ -189,6 +189,7 @@ export function createCommunityWindowState() {
   const ownRemoval = createMemo(() => activeCommunity()?.removed ?? null);
   /// A join the inviter refused after it returned (plan JW): the Host's words.
   const joinWithdrawn = createMemo(() => activeCommunity()?.withdrawn?.reasonText ?? null);
+  const leftReason = createMemo(() => communityState.leftPostingReasons[selectedCommunityId()]);
   /** The Host's labels for the governance writes it holds (S7d-keys.10). */
   const catchUpPending = createMemo(() => activeCommunity()?.catchUp?.pending ?? []);
   // FX3: waiting for the community's current key from a member.
@@ -325,6 +326,7 @@ export function createCommunityWindowState() {
     denied,
     ownRemoval,
     joinWithdrawn,
+    leftReason,
     keyPending,
     catchUpPending,
     activeVoiceChannelState,
