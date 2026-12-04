@@ -36,8 +36,8 @@ describe("compact skin layout", function () {
 
   // Linux skc37: the reflowed community window stacked its sidebar, channel
   // and members in one column at 777 x 689. Wide enough for the three, a
-  // reflowed community keeps them side by side; it stacks only when narrow
-  // (the first test's 220 px).
+  // reflowed community keeps them side by side, down to the window's own
+  // floor (750 px wide, `window_floor`).
   it("keeps the community's three panes side by side in a wide reflowed window", async () => {
     if (nativeWayland(browser)) {
       console.log("[reflow-fit] native Wayland: the spec cannot size the window; checked on X11");
@@ -49,8 +49,12 @@ describe("compact skin layout", function () {
     await shown(browser, ".community-list .community-item-selected");
     const limits = await treeLimits(browser);
     if (!limits) throw new Error("the community window has no skin tree");
-    // Wide, but below the pack's minimum height: reflowed.
-    await sizeWindow(browser, { width: 777, height: Math.max(320, limits.min.height - 40) });
+    // Wide, but below the pack's minimum height and at least the window's
+    // own floor: reflowed.
+    await sizeWindow(browser, {
+      width: Math.max(777, limits.floor.width),
+      height: Math.max(limits.floor.height, limits.min.height - 40),
+    });
     await skinLayoutShown(browser, "reflowed", "community at 777 px, below its minimum height");
     const panes = (await browser.execute(() => {
       // The first match that shows: a pane can also be laid, hidden, by
@@ -93,11 +97,10 @@ describe("compact skin layout", function () {
       }
       const limits = await treeLimits(browser);
       if (!limits) throw new Error(`${window.label} has no skin tree`);
-      // Squeezed below the pack's minimum where the spec can size the
-      // window; native Wayland keeps the size the window holds (xdg-shell).
-      if (!nativeWayland(browser)) {
-        await sizeWindow(browser, { width: Math.min(220, limits.min.width - 1), height: 320 });
-      }
+      // Squeezed to the window's own floor (T38: it holds that against any
+      // smaller size), below the pack's minimum, where the spec can size
+      // the window; native Wayland keeps the size the window holds (xdg-shell).
+      if (!nativeWayland(browser)) await sizeWindow(browser, limits.floor);
       // The layout the window's size asks for (ADR 0024), on every display.
       const size = (await browser.execute(() => ({
         width: globalThis.innerWidth,

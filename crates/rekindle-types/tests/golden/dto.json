@@ -2039,6 +2039,8 @@
     "kind": "transfer"
   },
   "skin.shell": {
+    "floorHeight": 400,
+    "floorWidth": 368,
     "images": [
       "skin://app/0123/abcd.png"
     ],

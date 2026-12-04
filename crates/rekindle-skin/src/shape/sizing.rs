@@ -29,6 +29,19 @@ pub const fn content_minimum(window: SkinWindow) -> (u16, u16) {
     }
 }
 
+/// The smallest window (logical px) the desktop lets a `window` take,
+/// whatever its skin: the native minimum it holds against any resize. A
+/// pack whose served minimum is above it lays reflowed between the two
+/// (ADR 0024). Served on each shell (`SkinShell::floor_width`).
+#[must_use]
+pub const fn window_floor(window: SkinWindow) -> (u16, u16) {
+    match window {
+        SkinWindow::Main => (300, 500),
+        SkinWindow::Chat => (380, 400),
+        SkinWindow::Community => (750, 500),
+    }
+}
+
 /// The frame's CSS content box and the tree mount both constrain the app.
 /// With no matching tree mount the app renders in the CSS content box.
 fn aperture(window: SkinWindow, layout: &WindowLayout, width: u16, height: u16) -> (i64, i64) {

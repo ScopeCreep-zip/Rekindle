@@ -24,6 +24,7 @@ import {
   servedMode,
   sizeWindow,
   skinLayoutShown,
+  treeLimits,
 } from "../../windows.ts";
 
 /** What the window draws of its titles: each drawn title's words, and each menu trigger's name. */
@@ -140,29 +141,41 @@ describe("a pack's menu and view titles draw the Host's words (s54combat)", func
   // Linux skc37: reflowed, menu titles were drawn twice (a title and its
   // text layer). In every pack's reflowed buddy list no words are drawn
   // twice for different actions (two controls for one action keep theirs,
-  // as the Host's rule says), and a pack's menus keep their triggers. On
-  // native Wayland the window keeps its size: where that lays reflowed it is
-  // checked so, and otherwise the size must ask for the authored layout it
-  // lays (ADR 0024), never a silent pass.
+  // as the Host's rule says), and a pack's menus keep their triggers. The
+  // window is squeezed to its own minimum (the floor the Host serves; T38:
+  // it holds that against any smaller size); on native Wayland it keeps its
+  // size. Either way the size must ask for the layout it lays (ADR 0024):
+  // a pack whose served minimum is at or under the window's floor (XGlow's
+  // buddy list) lays authored there, asserted so, never a silent pass.
   for (const pack of builtinPacks()) {
     it(`${pack.file}: reflowed, each menu title's words are drawn once, every menu kept`, async () => {
       await apply(me, pack.file);
       const size = await browser.getWindowSize();
-      if (nativeWayland(browser)) {
-        const view = (await browser.execute(() => ({
-          width: innerWidth,
-          height: innerHeight,
-        }))) as {
-          width: number;
-          height: number;
-        };
-        const served = await servedMode(browser, view);
-        if (!served) throw new Error(`${pack.file}: the buddy list lays no skin tree`);
-        await skinLayoutShown(browser, served.want, `${pack.file} kept (${served.why})`);
-        if (served.want === "authored") return;
-      } else {
-        await sizeWindow(browser, { width: 220, height: 320 });
-        await skinLayoutShown(browser, "reflowed", `${pack.file} squeezed`);
+      if (!nativeWayland(browser)) {
+        const limits = await treeLimits(browser);
+        if (!limits) throw new Error(`${pack.file}: the buddy list lays no skin tree`);
+        await sizeWindow(browser, limits.floor);
+      }
+      const view = (await browser.execute(() => ({
+        width: innerWidth,
+        height: innerHeight,
+      }))) as {
+        width: number;
+        height: number;
+      };
+      const served = await servedMode(browser, view);
+      if (!served) throw new Error(`${pack.file}: the buddy list lays no skin tree`);
+      await skinLayoutShown(
+        browser,
+        served.want,
+        `${pack.file} at ${view.width}x${view.height} (${served.why})`
+      );
+      if (served.want === "authored") {
+        console.log(
+          `[titles] ${pack.file}: ${view.width}x${view.height} lays authored (${served.why}); no reflowed titles to check`
+        );
+        if (!nativeWayland(browser)) await sizeWindow(browser, size);
+        return;
       }
       const got = (await browser.execute(() => {
         const shown = (e: Element): boolean =>

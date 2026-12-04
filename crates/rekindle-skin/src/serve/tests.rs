@@ -515,3 +515,20 @@ fn alternate_files_share_one_projection() {
         1
     );
 }
+
+/// T38: each window shell serves the window's own floor, the size the
+/// specs squeeze a window to; a popup's floor is its minimum.
+#[test]
+fn every_shell_serves_its_window_floor() {
+    for pack in builtin::PACKS {
+        let sheet = stylesheet(pack.bytes, H).unwrap();
+        for shell in &sheet.shells {
+            let floor = (shell.floor_width, shell.floor_height);
+            if shell.popup.is_some() {
+                assert_eq!(floor, (shell.min_width, shell.min_height), "{}", pack.id);
+            } else {
+                assert_eq!(floor, shape::window_floor(shell.window), "{}", pack.id);
+            }
+        }
+    }
+}

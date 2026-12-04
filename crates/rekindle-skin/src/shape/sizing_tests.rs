@@ -85,3 +85,28 @@ fn above_the_served_maximum_is_not_authored() {
     assert!(!fits(368, 901), "taller than the maximum");
     assert!(!fits(367, 555), "narrower than the minimum");
 }
+
+/// Each built-in window's served minimum against the window's own floor
+/// (`window_floor`): squeezed to the floor, a window lays reflowed only
+/// where the served minimum is above the floor on some axis. The e2e specs
+/// that squeeze to the floor (pack-titles, reflow-fit, skin-alert-strip)
+/// assert the layout the size asks for, so a pack listed here is checked
+/// authored at the floor: XGlow's buddy list (287 x 379) fits the
+/// buddy list's 300 x 500 floor.
+#[test]
+fn squeezed_to_the_window_floor_every_builtin_lays_reflowed_but_xglows_buddy_list() {
+    let mut authored_at_floor = Vec::new();
+    for pack in crate::builtin::PACKS {
+        let checked = crate::validate::run(pack.bytes).unwrap();
+        let package = crate::package::read(&checked.bytes).unwrap();
+        let m = crate::manifest::served(&package).unwrap();
+        for (&window, layout) in &m.windows {
+            let min = super::authored_minimum(window, layout).unwrap();
+            let floor = super::window_floor(window);
+            if floor.0 >= min.0 && floor.1 >= min.1 {
+                authored_at_floor.push(format!("{} {window:?} {}x{}", pack.id, min.0, min.1));
+            }
+        }
+    }
+    assert_eq!(authored_at_floor, ["xglow Main 287x379"]);
+}

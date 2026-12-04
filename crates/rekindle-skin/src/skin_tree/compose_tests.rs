@@ -107,6 +107,8 @@ fn every_builtin_serves_its_community_window_in_its_chat_windows_frame() {
         if want == SkinWindow::Chat {
             (source_shell.min_width, source_shell.min_height) = min;
             (source_shell.max_width, source_shell.max_height) = max;
+            (source_shell.floor_width, source_shell.floor_height) =
+                crate::shape::window_floor(SkinWindow::Community);
             assert_eq!(community, source, "{id}: shells");
         } else {
             assert_eq!(community.len(), source.len(), "{id}: shells");

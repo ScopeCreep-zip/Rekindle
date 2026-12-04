@@ -437,6 +437,10 @@ export interface SkinShell {
    *  which sets the lower bound for authored layout (ADR 0024). */
   minWidth: number;
   minHeight: number;
+  /** The smallest size the desktop lets the window take, whatever its skin
+   *  (`rekindle_skin::shape::window_floor`); a popup's is its minimum. */
+  floorWidth: number;
+  floorHeight: number;
   /** The window's served maximum, absent on an axis with no limit (`rekindle_skin::shape::max_size`). */
   maxWidth?: number;
   maxHeight?: number;

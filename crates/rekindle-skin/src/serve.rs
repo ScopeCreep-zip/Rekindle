@@ -268,6 +268,7 @@ fn shells(
                     shell.reflow = Some(reflow);
                     (shell.max_width, shell.max_height) =
                         shape::max_size(t.window, min, &layout.size_hints);
+                    (shell.floor_width, shell.floor_height) = shape::window_floor(t.window);
                     shell
                 }
                 Some(name) => {

@@ -22,7 +22,7 @@ import { painted } from "../../painted.ts";
 import { decodePng } from "../../png.ts";
 import { shot } from "../../shots.ts";
 import { befriendFleet } from "../../social.ts";
-import { nativeWayland, sizeWindow, skinLayoutShown } from "../../windows.ts";
+import { nativeWayland, sizeWindow, skinLayoutShown, treeLimits } from "../../windows.ts";
 
 interface Reach {
   /** The last control in the page, by tag and accessible name. */
@@ -130,9 +130,6 @@ function reachable(where: string, got: Reach | string): string[] {
   return out;
 }
 
-/** A size below every built-in pack's served minimum: native lays the skin reflowed there. */
-const SQUEEZED = { width: 220, height: 320 };
-
 /**
  * In the window `browser` is in: the strip's checks with the skin authored,
  * then reflowed below its minimum, the window's size restored after.
@@ -153,7 +150,12 @@ async function bothLayouts(where: string, shotName: string): Promise<string[]> {
     return faults;
   }
   const size = await browser.getWindowSize();
-  await sizeWindow(browser, SQUEEZED);
+  // The window's own floor, below the shown pack's served minimum: native
+  // lays the skin reflowed there (T38: the window holds the floor against
+  // any smaller size).
+  const limits = await treeLimits(browser);
+  if (!limits) throw new Error(`${where}: the window lays no skin tree`);
+  await sizeWindow(browser, limits.floor);
   try {
     await skinLayoutShown(browser, "reflowed", `${where} below its minimum`);
     const reflowed = await lastControlUnderStrip();

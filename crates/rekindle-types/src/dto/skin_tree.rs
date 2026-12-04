@@ -438,6 +438,12 @@ pub struct SkinShell {
     /// A popup's is its frame's at the launching window's minimum.
     pub min_width: u16,
     pub min_height: u16,
+    /// The smallest size the desktop lets the window take (logical px),
+    /// whatever its skin (`rekindle_skin::shape::window_floor`): below the
+    /// served minimum and down to this, the skin lays reflowed. A popup's
+    /// is its minimum.
+    pub floor_width: u16,
+    pub floor_height: u16,
     /// The window's served maximum (logical px), `None` on an axis with no
     /// limit: Rekindle's ceiling for its kind raised to the pack's minimum
     /// and default, lowered to the pack's maximum
@@ -562,6 +568,8 @@ impl SkinTree {
             menus: super::skin_action::MenuRegistry::rekindle(),
             min_width: min.0,
             min_height: min.1,
+            floor_width: min.0,
+            floor_height: min.1,
             max_width: None,
             max_height: None,
             images,
