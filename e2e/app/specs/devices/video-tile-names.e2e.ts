@@ -77,7 +77,7 @@ async function remoteLabels(b: Browser): Promise<string[]> {
 }
 
 /** Luma of a stage tile's picture (its decoder canvas, else its video),
- *  downsampled to 32x24. `mirror` picks our own
+ *  downsampled to 64x48. `mirror` picks our own
  *  camera's tile; otherwise the first remote tile. Null when no such tile. */
 async function tileLuma(b: Browser, mirror: boolean): Promise<number[] | null> {
   return (await b.execute((own: boolean) => {
@@ -95,12 +95,12 @@ async function tileLuma(b: Browser, mirror: boolean): Promise<number[] | null> {
       : [video?.videoWidth ?? 0, video?.videoHeight ?? 0];
     if (!src || w === 0 || h === 0) return null;
     const small = document.createElement("canvas");
-    small.width = 32;
-    small.height = 24;
+    small.width = 64;
+    small.height = 48;
     const ctx = small.getContext("2d");
     if (!ctx) return null;
-    ctx.drawImage(src, 0, 0, 32, 24);
-    const px = ctx.getImageData(0, 0, 32, 24).data;
+    ctx.drawImage(src, 0, 0, 64, 48);
+    const px = ctx.getImageData(0, 0, 64, 48).data;
     const out: number[] = [];
     for (let i = 0; i < px.length; i += 4)
       out.push(0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]);
@@ -108,24 +108,58 @@ async function tileLuma(b: Browser, mirror: boolean): Promise<number[] | null> {
   }, mirror)) as number[] | null;
 }
 
-/** Whether a tile shows live camera frames: two samples 1.5 s apart, each
- *  with detail (luma spread), and different from each other (a frozen
- *  decoder or a static placeholder repeats the same picture; a real sensor
- *  never does). Returns the numbers for the log. */
-async function liveFrames(
-  b: Browser,
-  mirror: boolean
-): Promise<{ spread: number[]; change: number }> {
+const W = 64;
+const H = 48;
+/** An edge: a luma step this large between neighbours (central difference)
+ *  after a 3x3 blur. Calibrated on Linux's covered camera (160x120 GRAY8:
+ *  luma 91-138 as a smooth vignette, sensor noise 2.4 mean |diff| per
+ *  frame): at 64x48 the vignette steps about 1.5 per pixel and the blurred
+ *  noise well under 1, so a covered lens has no edge at all. */
+const EDGE_STEP = 12;
+/** A scene has detail: at least this share of pixels on an edge. */
+const MIN_EDGES = 0.02;
+/** Frames differ: mean |luma change| between the samples. A frozen decoder
+ *  or a static placeholder repeats the picture exactly (0); a live camera
+ *  never does, even on a still scene (sensor noise survives the encoder).
+ *  This proves liveness, not motion; detail is EDGE_STEP's job. */
+const MIN_CHANGE = 0.2;
+
+function blur(l: number[]): number[] {
+  const at = (x: number, y: number) =>
+    l[Math.min(H - 1, Math.max(0, y)) * W + Math.min(W - 1, Math.max(0, x))];
+  return l.map((_, i) => {
+    const x = i % W;
+    const y = Math.floor(i / W);
+    let sum = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) sum += at(x + dx, y + dy);
+    return sum / 9;
+  });
+}
+
+/** Share of interior pixels whose blurred luma gradient is an edge. */
+function edgeShare(l: number[]): number {
+  const b = blur(l);
+  let edges = 0;
+  for (let y = 1; y < H - 1; y++)
+    for (let x = 1; x < W - 1; x++) {
+      const gx = (b[y * W + x + 1] - b[y * W + x - 1]) / 2;
+      const gy = (b[(y + 1) * W + x] - b[(y - 1) * W + x]) / 2;
+      if (Math.hypot(gx, gy) >= EDGE_STEP) edges += 1;
+    }
+  return edges / ((W - 2) * (H - 2));
+}
+
+type Frames = { edges: number[]; change: number };
+
+/** Two samples of a tile 1.5 s apart: each one's edge share, and the mean
+ *  luma change between them. */
+async function liveFrames(b: Browser, mirror: boolean): Promise<Frames> {
   const one = await tileLuma(b, mirror);
   await new Promise((r) => setTimeout(r, 1500));
   const two = await tileLuma(b, mirror);
-  if (!one || !two) return { spread: [], change: 0 };
-  const spread = [one, two].map((l) => {
-    const mean = l.reduce((x, y) => x + y, 0) / l.length;
-    return Math.sqrt(l.reduce((x, y) => x + (y - mean) ** 2, 0) / l.length);
-  });
+  if (!one || !two) return { edges: [], change: 0 };
   const change = one.reduce((x, y, i) => x + Math.abs(y - two[i]), 0) / one.length;
-  return { spread, change };
+  return { edges: [edgeShare(one), edgeShare(two)], change };
 }
 
 describe("a community call's video tiles carry the Host's names (VN2)", function () {
@@ -214,11 +248,11 @@ describe("a community call's video tiles carry the Host's names (VN2)", function
     const own = await liveFrames(b, true);
     const remote = await liveFrames(a, false);
     console.log(
-      `[video-live] Bob's preview spread ${JSON.stringify(own.spread)} change ${own.change}; Alice's tile spread ${JSON.stringify(remote.spread)} change ${remote.change}`
+      `[video-live] bounds: edge share >= ${MIN_EDGES} (step ${EDGE_STEP}), change > ${MIN_CHANGE}; Bob's preview edges ${JSON.stringify(own.edges)} change ${own.change}; Alice's tile edges ${JSON.stringify(remote.edges)} change ${remote.change}`
     );
     await shot("video-live");
-    const live = (f: { spread: number[]; change: number }) =>
-      f.spread.length === 2 && f.spread.every((x) => x > 4) && f.change > 0.5;
+    const live = (f: Frames) =>
+      f.edges.length === 2 && f.edges.every((e) => e >= MIN_EDGES) && f.change > MIN_CHANGE;
     expect({ bobPreview: live(own), aliceTile: live(remote) }).toEqual({
       bobPreview: true,
       aliceTile: true,
