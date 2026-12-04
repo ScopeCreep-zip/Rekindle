@@ -14,7 +14,6 @@ export type WindowKind =
   | "chat"
   | "group-chat"
   | "community"
-  | "community-browser"
   | "call"
   | "profile"
   | "popup";

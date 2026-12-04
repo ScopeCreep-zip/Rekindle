@@ -170,7 +170,6 @@ fn subscription_audience(event: &SubscriptionEvent) -> Audience {
                 WindowKind::SkinEditor,
                 WindowKind::SkinPopup,
             ])
-            .with_labels([labels::community_label(None)])
         }
         // "Keep this skin?" is asked where skins are chosen: Settings →
         // Appearance renders it from the payload (plan E7.7.2). The quick
@@ -256,7 +255,7 @@ fn subscription_audience(event: &SubscriptionEvent) -> Audience {
             community,
             ..
         }) => match record_key(community) {
-            Ok(community) => Audience::labels([labels::community_label(Some(&community))]),
+            Ok(community) => Audience::labels([labels::community_label(&community)]),
             Err(_) => Audience::default(),
         },
         _ => match event.scope() {

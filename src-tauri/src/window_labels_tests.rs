@@ -13,8 +13,7 @@ fn labels_match_their_patterns() {
     let cases = [
         (chat_label(&pk), WindowKind::Chat),
         (group_chat_label(&group), WindowKind::Chat),
-        (community_label(Some(&rk)), WindowKind::Community),
-        (community_label(None), WindowKind::Community),
+        (community_label(&rk), WindowKind::Community),
         (call_label(&call), WindowKind::Call),
         (profile_label(&pk), WindowKind::Profile),
         (
@@ -50,7 +49,7 @@ fn labels_map_back_to_their_kind() {
         Some(WindowKind::Chat)
     );
     assert_eq!(
-        WindowKind::of_label("community-browser"),
+        WindowKind::of_label("community-0123456789abcdef"),
         Some(WindowKind::Community)
     );
     assert_eq!(WindowKind::of_label("settingsx"), None);

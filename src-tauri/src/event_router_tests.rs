@@ -27,7 +27,7 @@ fn audience_matches_labels_and_kinds() {
         Audience::labels(["chat-0123456789abcdef".to_owned()]).with_kinds(&[WindowKind::Community]);
     assert!(audience.includes("chat-0123456789abcdef"));
     assert!(!audience.includes("chat-fedcba9876543210"));
-    assert!(audience.includes("community-browser"));
+    assert!(audience.includes("community-0123456789abcdef"));
     assert!(!audience.includes("login"));
     assert!(Audience::post_auth().includes("settings"));
     assert!(!Audience::post_auth().includes("login"));

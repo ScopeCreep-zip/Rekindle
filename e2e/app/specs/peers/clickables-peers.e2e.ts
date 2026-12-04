@@ -50,7 +50,6 @@ const PEER_WINDOWS: Record<WindowKind, true | { skip: string }> = {
   chat: true,
   "group-chat": { skip: "the solo walk opens a group with its fleet" },
   community: true,
-  "community-browser": { skip: "no control opens it (xtask e2e_parity_windows EXEMPT)" },
   call: { skip: "a call needs a camera and microphone: the devices suites drive it" },
   profile: { skip: "the solo walk opens a friend's profile" },
   popup: { skip: "each popup is walked from the window whose launcher opens it" },

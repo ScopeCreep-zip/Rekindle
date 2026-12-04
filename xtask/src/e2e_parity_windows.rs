@@ -6,8 +6,7 @@
 //! - the native labels: `src-tauri/src/window_labels.rs`
 //!   (`WindowKind::pattern`, a singleton label or a `prefix-*` pattern);
 //! - the document kinds: `src/utils/window_kind.ts` (`WindowKind`, what
-//!   `<html data-window>` names, finer than the labels: `group-chat`,
-//!   `community-browser`);
+//!   `<html data-window>` names, finer than the labels: `group-chat`);
 //! - the routes: `src/main.tsx` (`route() === "/x"`,
 //!   `route().startsWith("/x")`).
 //!
@@ -33,14 +32,9 @@ pub(crate) const ROUTER: &str = "src/main.tsx";
 /// Windows no e2e file reaches, each with why (reviewed: a new entry needs
 /// a reason a reviewer accepts, and an entry whose window is reached, or no
 /// longer exists, fails as stale). Keys are `label:<pattern>`,
-/// `kind:<data-window>` or `route:<path>`.
-pub(crate) const EXEMPT: &[(&str, &str)] = &[(
-    "kind:community-browser",
-    "No control opens it: every frontend call of `openCommunityWindow` passes a community \
-     (CommunityListCompact, LocalSearchPanel, Infoview, shell_runners), and only \
-     `open_community_window` with no id opens the browser (src-tauri/src/windows/mod.rs). \
-     A spec reaches it with the control that opens it.",
-)];
+/// `kind:<data-window>` or `route:<path>`. Empty: every window the app
+/// defines is reached (the mechanism stays for the next one that cannot be).
+pub(crate) const EXEMPT: &[(&str, &str)] = &[];
 
 /// The app's window inventory.
 #[derive(Debug, Default)]
