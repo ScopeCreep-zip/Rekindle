@@ -110,3 +110,32 @@ fn squeezed_to_the_window_floor_every_builtin_lays_reflowed_but_xglows_buddy_lis
     }
     assert_eq!(authored_at_floor, ["xglow Main 287x379"]);
 }
+
+/// Linux skc48t T3/T28: at its served 407 x 301 a Symbiosis chat's area
+/// held 100 px, which left the transcript 72 px under a direct chat's
+/// status row and 24 px under a group's header and lobby bar. At the
+/// smallest size each built-in chat window takes and lays authored (its
+/// served minimum, raised to the window's floor), the chat area holds the
+/// conversation's rows and the transcript's reserved height.
+#[test]
+fn every_builtin_chat_area_holds_the_transcript_minimum_at_its_smallest_authored_size() {
+    let mut short = Vec::new();
+    for pack in crate::builtin::PACKS {
+        let checked = crate::validate::run(pack.bytes).unwrap();
+        let package = crate::package::read(&checked.bytes).unwrap();
+        let m = crate::manifest::served(&package).unwrap();
+        let Some(layout) = m.windows.get(&SkinWindow::Chat) else {
+            continue;
+        };
+        let min = super::authored_minimum(SkinWindow::Chat, layout).unwrap();
+        let floor = super::window_floor(SkinWindow::Chat);
+        for (w, h) in [min, (min.0.max(floor.0), min.1.max(floor.1))] {
+            let (_, area) = super::aperture(SkinWindow::Chat, layout, w, h);
+            let transcript = area - i64::from(super::CONVERSATION_CHROME);
+            if transcript < i64::from(super::TRANSCRIPT_MINIMUM) {
+                short.push(format!("{} at {w}x{h}: transcript {transcript}", pack.id));
+            }
+        }
+    }
+    assert_eq!(short, Vec::<String>::new());
+}

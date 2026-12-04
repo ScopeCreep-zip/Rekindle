@@ -5,6 +5,20 @@ use rekindle_types::dto::skin_tree::{NodeRole, SlotKey};
 
 use super::{content_area, min_window, MAX_WINDOW_HEIGHT, MAX_WINDOW_WIDTH};
 
+/// The rows a conversation lays above its transcript in the chat area, at
+/// the conversation width (each keeps one line there, skin-tree.css): a
+/// group's header (members, timer, rename, call, invite, leave) and its
+/// lobby bar, 76 px (Linux skc48t: a Symbiosis group chat at its served
+/// 407 x 301 left the transcript 24 of the area's 100 px). A direct chat's
+/// status row is 28 px (`--chrome-height`); the two share one shell, so the
+/// group's rows decide.
+pub const CONVERSATION_CHROME: u16 = 76;
+
+/// The transcript's reserved height (`.chat-message-area`, 4rem in
+/// skin-tree.css and skin-reflow.css): two message lines and the log's
+/// padding, never cut by the rows above it or the composer below it.
+pub const TRANSCRIPT_MINIMUM: u16 = 64;
+
 /// CSS pixels required by the app's layout inside the pack's aperture.
 /// Direct and group chat share a shell and use the conversation floor.
 #[must_use]
@@ -17,8 +31,9 @@ pub const fn content_minimum(window: SkinWindow) -> (u16, u16) {
         SkinWindow::Main => (64 + 96 + 2 * 6 + 2 * 6 + 24, 96),
         // The conversation layout's existing 380 px width includes room
         // for the group member labels and actions in the single-line header.
-        // Allow the chrome row plus a message and its log padding.
-        SkinWindow::Chat => (CONVERSATION_WIDTH, 100),
+        // Height: the conversation's rows above the transcript and the
+        // transcript's reserved height.
+        SkinWindow::Chat => (CONVERSATION_WIDTH, CONVERSATION_CHROME + TRANSCRIPT_MINIMUM),
         // The two nonshrinking rails are 170 px (.community-sidebar,
         // 14-sidebar-sections-servers-events.css) and 200 px (.right-panel,
         // 12-channel-settings-inline-slowmode-t.css). The middle keeps the
@@ -44,7 +59,12 @@ pub const fn window_floor(window: SkinWindow) -> (u16, u16) {
 
 /// The frame's CSS content box and the tree mount both constrain the app.
 /// With no matching tree mount the app renders in the CSS content box.
-fn aperture(window: SkinWindow, layout: &WindowLayout, width: u16, height: u16) -> (i64, i64) {
+pub(crate) fn aperture(
+    window: SkinWindow,
+    layout: &WindowLayout,
+    width: u16,
+    height: u16,
+) -> (i64, i64) {
     let (_, _, mut w, mut h) = content_area(layout, u32::from(width), u32::from(height));
     let role = match window {
         SkinWindow::Main => NodeRole::Views,

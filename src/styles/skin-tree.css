@@ -351,6 +351,16 @@
     flex-wrap: nowrap;
     overflow-x: auto;
   }
+  /* The transcript keeps its reserved height under the conversation's
+   * rows (`rekindle_skin::shape::TRANSCRIPT_MINIMUM`, 64 px; the served
+   * minimum holds those rows and it, Linux skc48t T3/T28): the rows keep
+   * their line and the transcript never shrinks below its two lines. */
+  .skin-tree [data-skin-role="slot:chatArea"] :is(.group-chat-header, .chat-peer-status, .game-lobby) {
+    flex: none;
+  }
+  .skin-tree [data-skin-role="slot:chatArea"] .chat-message-area {
+    min-block-size: 4rem;
+  }
   /* The scrollable peer toolbar clips any part of a ring outside it. */
   .skin-tree [data-skin-role="slot:chatArea"] .chat-peer-status button:focus-visible {
     outline-offset: -3px;
