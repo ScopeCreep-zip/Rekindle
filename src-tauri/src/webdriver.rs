@@ -75,7 +75,7 @@ fn governance_routes<R: Runtime>(app: AppHandle<R>) -> Router {
             "/wdio/release-governance-ops",
             post(release_governance_ops::<R>),
         )
-        .route("/wdio/skin-outcomes", get(skin_outcomes::<R>))
+        .route("/wdio/skin-outcomes", get(skin_outcomes))
         .with_state(app)
 }
 
@@ -116,14 +116,8 @@ async fn governance_request<R: Runtime>(
 /// The Host's skin outcome table (plan item 15 (b),
 /// `rekindle_node::host::skin::outcome_table`): the real-app clickables
 /// oracle (`e2e/app/clickables.ts` `oracle`) reads it once per run.
-async fn skin_outcomes<R: Runtime>(State(app): State<AppHandle<R>>) -> Json<serde_json::Value> {
-    let state = app.state::<SharedState>();
-    Json(
-        state
-            .host
-            .current()
-            .map_or(serde_json::Value::Null, |host| host.skin_outcome_table()),
-    )
+async fn skin_outcomes() -> Json<serde_json::Value> {
+    Json(rekindle_node::host::Host::skin_outcome_table())
 }
 
 /// The variable fixing the idle time the Host reads, in seconds.

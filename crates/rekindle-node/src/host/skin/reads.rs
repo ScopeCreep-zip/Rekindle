@@ -228,7 +228,6 @@ pub(crate) async fn load(
         _ => false,
     };
     Ok(Reads {
-        on_top,
         rooms,
         friend_game,
         show_call,
@@ -236,5 +235,6 @@ pub(crate) async fn load(
         group_call,
         in_call,
         community,
+        on_top,
     })
 }

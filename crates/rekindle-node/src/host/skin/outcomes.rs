@@ -107,13 +107,14 @@ pub fn outcome(action: &A) -> ActionOutcome {
         A::ShowSafetyNumber => window("safetyNumber"),
         A::ShowGameInvite => dialog("gameInvite"),
         A::JoinFriend | A::JoinGameLobby | A::LaunchGameLobby => review("gameLaunch"),
-        A::VoiceChat | A::HostVoiceChat | A::VideoChat | A::GroupVoiceChat => window("call"),
+        A::VoiceChat | A::HostVoiceChat | A::VideoChat | A::GroupVoiceChat | A::ShowVoiceWindow => {
+            window("call")
+        }
         A::HostGroupVoiceChat => dialog("startGroupCall"),
         A::LeaveVoiceChat | A::LeaveGroupVoiceChat | A::CancelVoiceChat | A::EndVoiceChat => {
             toggles("inCall", "the call ends and its controls return to Call")
         }
         A::MuteSelf | A::UnmuteSelf => toggles("selfMuted", "the mute control's state art"),
-        A::ShowVoiceWindow => window("call"),
         A::HostGameLobby => sends("LobbyHost"),
         A::LeaveGameLobby => sends("LobbyLeave"),
         A::AddServer => sends("FavouriteAdd"),

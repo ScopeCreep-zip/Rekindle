@@ -128,7 +128,7 @@ pub fn table() -> Vec<OutcomeRow> {
 #[must_use]
 pub fn samples() -> Vec<A> {
     use rekindle_types::dto::skin_action::{
-        AnimateSpec, EngineMenu, NodeState, OverlayPart, PackUrl, PopupRef, SkinChoice,
+        AnimateSpec, ChosenSkin, EngineMenu, NodeState, OverlayPart, PackUrl, PopupRef,
         SkinSettingsTab, SoundRef, TileRef,
     };
     use rekindle_types::dto::skin_tree_role::Edge;
@@ -235,7 +235,7 @@ pub fn samples() -> Vec<A> {
         A::LeaveCommunity,
         A::StartCommunity,
         A::AlwaysOnTop,
-        A::UseSkin(SkinChoice {
+        A::UseSkin(ChosenSkin {
             id: "builtin:onyx".into(),
         }),
     ]

@@ -79,14 +79,8 @@ impl MenuTarget {
 }
 
 /// The live values a menu shows (ids are the constants in [`live`]).
-pub mod live {
-    /// The presence radio group (Status menu).
-    pub const STATUS: &str = "status";
-    /// The visual skin radio group (Tools → Skin).
-    pub const SKIN: &str = "skin";
-    /// The window's Always on Top check (each window's session menu).
-    pub const ALWAYS_ON_TOP: &str = "alwaysOnTop";
-}
+#[path = "skin_menu_node_live.rs"]
+pub mod live;
 
 /// Shared fields of every item but a separator (flattened into it, so no
 /// `deny_unknown_fields`: serde refuses it under `flatten`).

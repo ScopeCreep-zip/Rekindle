@@ -16,7 +16,7 @@ use super::skin_layout::SkinWindow;
 pub use super::skin_menu_node::{
     bind, live, MenuLive, MenuNode, MenuNodeBase, MenuRadioOption, MenuTarget, TargetKind,
 };
-use super::skin_menu_roles::{canonical, menu_for, Scope};
+use super::skin_menu_roles::{canonical, menu_for, MenuScope};
 
 /// One item of an engine menu, flat: the tree's commands in order
 /// ([`EngineMenuItems::nodes`] is the menu).
@@ -93,7 +93,7 @@ fn flat(nodes: &[MenuNode]) -> Vec<MenuItem> {
 /// Rekindle's items for each engine menu one served shell opens. A chat
 /// shell lays both conversation kinds: `group` holds the menus a group
 /// conversation shows in place of `menus`' (resource 420 vs 1233).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MenuRegistry {
     pub menus: Vec<EngineMenuItems>,
@@ -128,11 +128,11 @@ const PRIORITY: [EngineMenu; 10] = [
 ];
 
 /// The window scope each window kind serves (a chat shell serves both).
-fn scopes(window: SkinWindow) -> (Scope, Option<Scope>) {
+fn scopes(window: SkinWindow) -> (MenuScope, Option<MenuScope>) {
     match window {
-        SkinWindow::Main => (Scope::Main, None),
-        SkinWindow::Chat => (Scope::Chat, Some(Scope::GroupChat)),
-        SkinWindow::Community => (Scope::Community, None),
+        SkinWindow::Main => (MenuScope::Main, None),
+        SkinWindow::Chat => (MenuScope::Chat, Some(MenuScope::GroupChat)),
+        SkinWindow::Community => (MenuScope::Community, None),
     }
 }
 
@@ -150,7 +150,7 @@ impl MenuRegistry {
         site: Option<&PackUrl>,
         owns: &ShellOwns,
     ) -> Self {
-        let scoped = |scope: Scope| -> Vec<EngineMenuItems> {
+        let scoped = |scope: MenuScope| -> Vec<EngineMenuItems> {
             let mut taken: Vec<SkinAction> = owns.runs.clone();
             let mut trees: Vec<(EngineMenu, Vec<MenuNode>)> = Vec::new();
             for &menu in &PRIORITY {

@@ -17,7 +17,7 @@ use crate::presence::SessionStatus;
 
 /// The window a menu is scoped to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Scope {
+pub(crate) enum MenuScope {
     /// The buddy list (resource 111).
     Main,
     /// A direct conversation (resource 1233).
@@ -513,12 +513,12 @@ fn community_actions(prefix: &str) -> Vec<MenuNode> {
 /// menu (a group window's `GCSystem` is the window menu, `CWHelp` and
 /// `GCHelp` are Help, and a conversation's Tools and Actions titles are its
 /// Actions menu) serve one tree, never two halves of it.
-pub(crate) fn canonical(scope: Scope, menu: EngineMenu) -> EngineMenu {
+pub(crate) fn canonical(scope: MenuScope, menu: EngineMenu) -> EngineMenu {
     use EngineMenu as M;
     match (scope, menu) {
         (_, M::Sys | M::GcSystem) => M::Sys,
         (_, M::Help | M::CwHelp | M::GcHelp) => M::Help,
-        (Scope::Main, M::Tool | M::CwActions | M::GcActions) => M::Tool,
+        (MenuScope::Main, M::Tool | M::CwActions | M::GcActions) => M::Tool,
         (_, M::Tool | M::CwActions | M::GcActions) => M::CwActions,
         (_, other) => other,
     }
@@ -526,23 +526,22 @@ pub(crate) fn canonical(scope: Scope, menu: EngineMenu) -> EngineMenu {
 
 /// The tree of `menu` in a window of `scope` showing `pack` (link `site`).
 pub(crate) fn menu_for(
-    scope: Scope,
+    scope: MenuScope,
     menu: EngineMenu,
     pack: &str,
     site: Option<&PackUrl>,
 ) -> Vec<MenuNode> {
     use EngineMenu as M;
-    use Scope as S;
+    use MenuScope as S;
     match (scope, menu) {
         (_, M::Status) => status("status"),
         (_, M::Sys | M::GcSystem) => window("sys"),
         (S::Main, M::File) => main_file(),
-        (S::Main, M::Tool) => main_tools(),
-        (S::Main, M::Help | M::CwHelp | M::GcHelp) => help("help", pack, site),
         // The main window opens no conversation menu: a pack's Actions
         // title there is the Tools menu's place (Symbiosis's shared
         // `ActionsMenu` component runs `MenuTool`).
-        (S::Main, M::CwActions | M::GcActions) => main_tools(),
+        (S::Main, M::Tool | M::CwActions | M::GcActions) => main_tools(),
+        (S::Main, M::Help | M::CwHelp | M::GcHelp) => help("help", pack, site),
         (S::Chat | S::GroupChat, M::File) => chat_file("file"),
         (S::Community, M::File) => community_file("file"),
         (S::Chat | S::GroupChat | S::Community, M::Help | M::CwHelp | M::GcHelp) => {

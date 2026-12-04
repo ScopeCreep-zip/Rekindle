@@ -29,7 +29,7 @@ impl Host {
     /// item 15 (b), `skin::outcome_table`): every action kind's declared,
     /// observable outcome.
     #[must_use]
-    pub fn skin_outcome_table(&self) -> serde_json::Value {
+    pub fn skin_outcome_table() -> serde_json::Value {
         super::skin::outcome_table::table_json()
     }
 

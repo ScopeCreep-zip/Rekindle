@@ -38,7 +38,8 @@
    * inside it, not the 2px outset ring that read as an accent border. */
   .context-menu:focus-visible,
   .menu-dropdown:focus-visible {
-    outline: 1px solid var(--color-xfire-focus-outline);
+    /* The menu's own ink: the focus colour fails 3:1 on light menu grounds. */
+    outline: 1px solid var(--color-xfire-menubar-text);
     outline-offset: -1px;
   }
 
@@ -65,17 +66,12 @@
     color: var(--color-xfire-selection-text);
   }
 
-  /* Destructive: the Host's intent review is the cue; the ink is a second one. */
-  .context-menu-item-danger,
-  .menu-dropdown-item-danger {
-    color: var(--color-xfire-danger-text);
-  }
-
-  /* A refused item stays listed (never-hide), in the disabled ink, with the
-   * Host's words after its label. */
+  /* A refused item stays listed (never-hide), italic in the menu's own ink
+   * (a dimmed ink fails 4.5:1 on light menu grounds such as Classic's),
+   * with the Host's words after its label. */
   .context-menu-item[data-disabled],
   .menu-dropdown-item[data-disabled] {
-    color: var(--color-xfire-text-disabled);
+    font-style: italic;
   }
 
   .menu-row-label {

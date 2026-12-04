@@ -6,7 +6,7 @@
 use std::sync::OnceLock;
 
 use rekindle_skin::builtin;
-use rekindle_types::dto::skin_action::{SkinAction, SkinChoice};
+use rekindle_types::dto::skin_action::{ChosenSkin, SkinAction};
 use rekindle_types::dto::skin_menu::{live, MenuLive, MenuNodeBase, MenuRadioOption, MenuTarget};
 use rekindle_types::dto::skin_run::SkinSelection;
 use rekindle_types::presence::SessionStatus;
@@ -92,7 +92,7 @@ pub(crate) fn of(world: &SkinWorld, selection: Option<&SkinSelection>, on_top: b
                 needs: None,
             },
             value: id.clone(),
-            run: SkinAction::UseSkin(SkinChoice { id: id.clone() }),
+            run: SkinAction::UseSkin(ChosenSkin { id: id.clone() }),
         })
         .collect();
     menu.choices.insert(live::SKIN.to_owned(), skins);

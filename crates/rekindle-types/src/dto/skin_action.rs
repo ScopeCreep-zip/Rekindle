@@ -312,14 +312,14 @@ pub enum SkinAction {
     AlwaysOnTop,
     /// Show the skin `id` (Tools → Skin's radio group): the Settings
     /// skin choice's own request.
-    UseSkin(SkinChoice),
+    UseSkin(ChosenSkin),
 }
 
 /// A skin a menu chooses: a built-in's or a library package's id, as the
 /// skin library names it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct SkinChoice {
+pub struct ChosenSkin {
     pub id: String,
 }
 

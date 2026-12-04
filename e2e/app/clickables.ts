@@ -80,8 +80,7 @@ async function loadOracle(b: Browser): Promise<void> {
     headers: new Headers(headers),
   });
   if (!response.ok) throw new Error(`skin-outcomes failed with HTTP ${response.status}`);
-  const rows = (await response.json()) as OutcomeRow[] | null;
-  if (!rows) throw new Error("skin-outcomes: the app Host is still starting");
+  const rows = (await response.json()) as OutcomeRow[];
   outcomeTable = new Map(rows.map((r) => [r.action, r]));
 }
 

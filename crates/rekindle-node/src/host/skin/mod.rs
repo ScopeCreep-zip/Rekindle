@@ -14,6 +14,7 @@ mod actions_routes_tests;
 mod actions_test_support;
 #[cfg(test)]
 mod actions_tests;
+pub(crate) mod answer;
 #[cfg(test)]
 mod call_fixtures;
 pub(crate) mod capability;
@@ -86,7 +87,7 @@ pub(crate) struct SkinState {
     /// Each skin window's current view (SK2-G §8, `SearchFor`).
     pub(crate) views: actions::Views,
     /// Each skin window's Always on Top (plan item 14).
-    pub(crate) on_top: actions::OnTop,
+    pub(crate) on_top: answer::OnTop,
     /// Each skin window's state signals (plan SK2-A4 step 3).
     pub(crate) signals: signals::SignalState,
     /// The apply failures already told, so N windows failing one skin the
