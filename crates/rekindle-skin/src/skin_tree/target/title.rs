@@ -42,7 +42,7 @@ fn starts(buttons: &[(usize, [i32; 4])], width: i32, edge: i32) -> Option<Vec<i3
 /// Apportion a row horizontally. The artwork's centre must land on its
 /// own target or its boundary, even when glyphs are only half a target
 /// apart. Drawing and pointer placement remain independent.
-fn window_row((area, live): (&mut [[i32; 4]], &[(&SkinNode, [i32; 4])]), window: (i32, i32)) {
+fn window_row(area: &mut [[i32; 4]], live: &[(&SkinNode, [i32; 4])], window: (i32, i32)) {
     let mut buttons: Vec<_> = live
         .iter()
         .enumerate()
@@ -92,7 +92,8 @@ fn window_row((area, live): (&mut [[i32; 4]], &[(&SkinNode, [i32; 4])]), window:
 /// Menu triggers often share their location with a label. Find the closest
 /// 24 px box that keeps the label's centre clickable.
 fn menu_targets(
-    (area, live): (&mut [[i32; 4]], &[(&SkinNode, [i32; 4])]),
+    area: &mut [[i32; 4]],
+    live: &[(&SkinNode, [i32; 4])],
     window: (i32, i32),
     views: &[[i32; 4]],
 ) {
@@ -133,6 +134,11 @@ pub(super) fn distribute(
     window: (i32, i32),
     views: &[[i32; 4]],
 ) {
-    window_row((area, live), window);
-    menu_targets((area, live), window, views);
+    // A popup menu rail can carry the same actions as a titlebar menu but
+    // its controls belong to the rail's own stack and sizing.
+    if !live.iter().any(|(node, _)| window_control(node)) {
+        return;
+    }
+    window_row(area, live, window);
+    menu_targets(area, live, window, views);
 }
