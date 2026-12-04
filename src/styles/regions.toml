@@ -191,12 +191,13 @@
 # Host's flow label on it.
 '.skin-reflow' = { on = ["--color-xfire-bg-dark"] }
 '.skin-reflow-label' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-secondary"] }
+'.skin-tree :is([data-skin-role="menuTitle"], [data-skin-role^="viewTitle:"], [data-skin-role^="tab:"]) > .skin-node-label:not(.skin-node-glyph) > .skin-node-label-text' = { on = ["--color-xfire-menubar-bg"] }
 '.skin-node-label' = { on = ["--color-xfire-bg-secondary", "--color-xfire-bg-dark"] }
 '.skin-name-text' = { on = ["--color-xfire-titlebar-start", "--color-xfire-titlebar-end"] }
 # Cut-short words read in full on keyboard focus (plan SK14): on their own
 # ground, the cover's pair (accent.text on bg.secondary).
 '.skin-name:is(:focus-visible, :has(:focus-visible)) .skin-name-text' = { on = ["--color-xfire-bg-secondary"] }
-'.skin-tree [data-skin-node]:is(:focus-visible, :has(:focus-visible)) > .skin-node-label .skin-node-label-text' = { on = ["--color-xfire-bg-secondary"] }
+'.skin-tree [data-skin-node]:not([data-skin-role^="tab:"]):is(:focus-visible, :has(:focus-visible)) > .skin-node-label .skin-node-label-text' = { on = ["--color-xfire-bg-secondary"] }
 # The title strip's Rekindle mark (plan BR): its word in titlebar.text on the
 # strip, as `.xfire-titlebar-text`.
 '.xfire-titlebar-logo' = { on = ["--color-xfire-titlebar-start", "--color-xfire-titlebar-end"] }

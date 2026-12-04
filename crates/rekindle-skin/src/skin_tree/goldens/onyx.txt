@@ -41,7 +41,7 @@ MenuBar MenuBar
     TabServerButton Tab(Servers) target [0, -2, 48, 23] art [0, 2, 48, 19] Spacing
   TabDownloadText ViewTitle(Files) label "Downloads"
     TabDownloadButton Tab(Files) target [0, -2, 65, 23] art [0, 2, 65, 19] Spacing
-  TabDownloadText.Communities Tab(Communities) label "Communities" target [0, -4, 72, 23] art [0, 4, 72, 16] Spacing
+  TabDownloadText.Communities Tab(Communities) label "Communities" style 9px 400 var(--color-xfire-menubar-text) Centre box [6, 0, 56, 16] target [0, -4, 72, 23] art [0, 4, 72, 16] Spacing
     TabDownloadButton.Communities Part
   MenuDiv4 Decor
   MenuDiv5 Decor

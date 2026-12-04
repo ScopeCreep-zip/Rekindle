@@ -807,7 +807,8 @@
 .skin-status-paused-text	text	var(--color-xfire-danger-text)	--color-xfire-danger 30% over --color-xfire-bg-dark	1.0	false
 .skin-token-id	text	var(--color-xfire-text)	--color-xfire-bg-dark	1.0	false
 .skin-tree	text	var(--color-xfire-text)	--color-xfire-bg-dark	1.0	false
-.skin-tree [data-skin-node]:is(:focus-visible, :has(:focus-visible)) > .skin-node-label .skin-node-label-text	text	var(--color-xfire-accent-text)	--color-xfire-bg-secondary	1.0	false
+.skin-tree :is([data-skin-role="menuTitle"], [data-skin-role^="viewTitle:"], [data-skin-role^="tab:"]) > .skin-node-label:not(.skin-node-glyph) > .skin-node-label-text	text	var(--color-xfire-menubar-text)	--color-xfire-menubar-bg	1.0	false
+.skin-tree [data-skin-node]:not([data-skin-role^="tab:"]):is(:focus-visible, :has(:focus-visible)) > .skin-node-label .skin-node-label-text	text	var(--color-xfire-accent-text)	--color-xfire-bg-secondary	1.0	false
 .skin-tree-button:focus-visible	boundary	var(--color-xfire-focus-outline)	--color-xfire-bg-dark	1.0	true
 .skin-tree-button:focus-visible	boundary	var(--color-xfire-focus-outline)	--color-xfire-titlebar-end	1.0	true
 .skin-tree-button:focus-visible	boundary	var(--color-xfire-focus-outline)	--color-xfire-titlebar-start	1.0	true

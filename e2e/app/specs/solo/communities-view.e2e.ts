@@ -26,9 +26,14 @@ import { layAuthored } from "../../windows.ts";
 type View = "friends" | "communities";
 
 /** The control for `view`: its box inside its parent's, and its own words. */
-async function controlFacts(
-  view: View
-): Promise<{ inStrip: boolean; text: string; art: number[]; strip: number[] } | null> {
+async function controlFacts(view: View): Promise<{
+  inStrip: boolean;
+  text: string;
+  labelFits: boolean;
+  usesMenuText: boolean;
+  art: number[];
+  strip: number[];
+} | null> {
   return (await browser.execute(async (v: string) => {
     const n = Array.from(
       document.querySelectorAll<HTMLElement>(`[data-skin-role="tab:${v}"]`)
@@ -71,14 +76,37 @@ async function controlFacts(
       r.right <= p.right + 1 &&
       r.top >= p.top - 1 &&
       r.bottom <= p.bottom + 1;
+    const label = n.querySelector<HTMLElement>(":scope > .skin-node-label > .skin-node-label-text");
+    const menuText = document.createElement("span");
+    menuText.style.color = "var(--color-xfire-menubar-text)";
+    n.append(menuText);
+    const usesMenuText =
+      !label || getComputedStyle(label).color === getComputedStyle(menuText).color;
+    menuText.remove();
+    const word = label?.getBoundingClientRect();
+    const labelFits =
+      !label ||
+      (!!word &&
+        label.scrollWidth <= label.clientWidth + 1 &&
+        word.left >= r.left &&
+        word.right <= r.right);
     const round = (v: number): number => Math.round(v * 10) / 10;
     return {
       inStrip,
+      labelFits,
+      usesMenuText,
       text: (n.textContent ?? "").trim(),
       art: [r.left, r.top, r.right, r.bottom].map(round),
       strip: p ? [p.left, p.top, p.right, p.bottom].map(round) : [],
     };
-  }, view)) as { inStrip: boolean; text: string; art: number[]; strip: number[] } | null;
+  }, view)) as {
+    inStrip: boolean;
+    text: string;
+    labelFits: boolean;
+    usesMenuText: boolean;
+    art: number[];
+    strip: number[];
+  } | null;
 }
 
 /**
@@ -136,6 +164,8 @@ describe("every skin's Communities control (SK2-N4)", function () {
           throw new Error(
             `the cloned Communities tab lies outside its strip: art ${JSON.stringify(facts.art)}, strip ${JSON.stringify(facts.strip)}`
           );
+        expect(facts.labelFits).toBe(true);
+        expect(facts.usesMenuText).toBe(true);
         expect(facts.text).not.toMatch(/^(files|downloads)$/i);
       }
       // A user's click on the pack's Friends control reaches a node that

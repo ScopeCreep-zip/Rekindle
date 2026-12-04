@@ -247,8 +247,17 @@
   .skin-node-label[data-styled][data-align="start"] {
     justify-content: flex-start;
   }
+  .skin-tree :is([data-skin-role="menuTitle"], [data-skin-role^="viewTitle:"], [data-skin-role^="tab:"])
+    > .skin-node-label:not(.skin-node-glyph) > .skin-node-label-text {
+    color: var(--color-xfire-menubar-text);
+  }
+
   .skin-node-label[data-tight] {
     font-size: min(var(--label-fit, 10px), calc(var(--label-h, 12px) - 2px));
+  }
+
+  .skin-node-label[data-styled][data-tight] {
+    font-size: var(--label-fit);
   }
 
   /* A built-in glyph on an icon tab the Host placed (plan SK3): it takes the
@@ -293,7 +302,7 @@
   .skin-tree [data-skin-node]:is(:focus-visible, :has(:focus-visible)) > .skin-node-label {
     z-index: 2;
   }
-  .skin-tree [data-skin-node]:is(:focus-visible, :has(:focus-visible)) > .skin-node-label .skin-node-label-text,
+  .skin-tree [data-skin-node]:not([data-skin-role^="tab:"]):is(:focus-visible, :has(:focus-visible)) > .skin-node-label .skin-node-label-text,
   .skin-name:is(:focus-visible, :has(:focus-visible)) .skin-name-text {
     max-width: none;
     overflow: visible;

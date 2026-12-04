@@ -68,6 +68,14 @@ fn section(node: &SkinNode, inherited: ReflowSection) -> ReflowSection {
 
 fn label(node: &SkinNode) -> Option<String> {
     if let Some(label) = &node.label {
+        // A caption can match the case cut into its tab bitmap. In flow
+        // the same view uses its ordinary title.
+        if let NodeRole::Tab(view) = node.role {
+            let title = view.title();
+            if label.text.eq_ignore_ascii_case(title) {
+                return Some(title.to_owned());
+            }
+        }
         return Some(label.text.clone());
     }
     if let Some(popup) = node

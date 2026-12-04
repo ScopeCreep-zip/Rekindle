@@ -409,12 +409,7 @@ fn an_art_label_clone_carries_its_own_label() {
         );
         // A measured word (plan SK15: xslimfire's "Files") is covered to
         // its ink exactly; an unmeasured one by the word band.
-        if clone
-            .label
-            .as_ref()
-            .and_then(|l| l.style.as_ref())
-            .is_some()
-        {
+        if id == "xslimfire" {
             let ink = super::label_style_tests::source_ink(
                 id,
                 "assets/frame/main/node-tabdownloadbutton.png",
@@ -510,7 +505,13 @@ fn a_worded_tab_clone_keeps_its_words() {
             text: "Communities".to_owned(),
             cover: None,
             glyph: None,
-            style: None,
+            style: Some(LabelStyle {
+                size_px: 9,
+                weight: 400,
+                color: "var(--color-xfire-menubar-text)".to_owned(),
+                align: LabelAlign::Centre,
+                text_box: [6, 0, 56, 19],
+            }),
         })
     );
 }

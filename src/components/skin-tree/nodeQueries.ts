@@ -189,10 +189,9 @@ export function keyPressRuns(n: ShellNode, opensItself: (a: SkinAction) => boole
  */
 export function drawnLabel(
   label: NodeLabel | undefined,
-  show: ReflowNode["show"] | undefined
+  served: ReflowNode | undefined
 ): NodeLabel | undefined {
-  if (!label || (show !== undefined && show !== "text" && show !== "icon")) return undefined;
-  if (show !== "text" || label.glyph === undefined) return label;
-  const { glyph: _glyph, ...words } = label;
-  return words;
+  if (!label || (served && served.show !== "text" && served.show !== "icon")) return undefined;
+  if (served?.show === "text") return { text: served.label ?? label.text };
+  return label;
 }

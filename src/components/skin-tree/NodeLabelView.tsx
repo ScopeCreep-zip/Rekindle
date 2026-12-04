@@ -33,13 +33,14 @@ const NodeLabelView: Component<{ label: NodeLabel }> = (props) => {
   const [fit, setFit] = createSignal<number | undefined>(undefined);
   const fitText = (el: HTMLSpanElement): void => {
     const step = (size: number): void => {
-      if (el.scrollWidth <= el.clientWidth + 0.5 || size <= LABEL_FLOOR_PX) return;
+      const floor = props.label.style ? 1 : LABEL_FLOOR_PX;
+      if (!el.isConnected || el.scrollWidth <= el.clientWidth + 0.5 || size <= floor) return;
       setFit(size - 1);
       queueMicrotask(() => step(size - 1));
     };
     const measure = (): void => {
       setFit(undefined);
-      queueMicrotask(() => step(LABEL_PX));
+      queueMicrotask(() => step(props.label.style?.sizePx ?? LABEL_PX));
     };
     const ro = new ResizeObserver(measure);
     ro.observe(el.parentElement ?? el);
@@ -91,10 +92,16 @@ const NodeLabelView: Component<{ label: NodeLabel }> = (props) => {
                 class="skin-node-label"
                 data-styled=""
                 data-align={props.label.style?.align}
-                style={words()}
+                data-tight={fit() === undefined ? undefined : ""}
+                style={{
+                  ...words(),
+                  "--label-fit": fit() === undefined ? undefined : `${fit()}px`,
+                }}
                 aria-hidden="true"
               >
-                <span class="skin-node-label-text">{props.label.text}</span>
+                <span class="skin-node-label-text" ref={fitText}>
+                  {props.label.text}
+                </span>
               </span>
             </>
           )}

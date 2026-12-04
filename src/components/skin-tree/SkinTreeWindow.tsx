@@ -79,7 +79,15 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
   // Reflowed (ADR 0024): the Host's label and art for this node, drawn in flow.
   const served = () => tree.served()?.get(n().id);
   const art = () => artVars(served()?.art);
-  const label = () => drawnLabel(n().label, served()?.show);
+  const label = () => drawnLabel(n().label, served());
+  const visibleLabel = () => {
+    const words = label();
+    return words && !(served() && above.includes(words.text)) ? words : undefined;
+  };
+  const childLabels = () => {
+    const words = label();
+    return words ? [...above, words.text] : above;
+  };
   // An unfocused window can show Disabled art while controls remain usable.
   const disabled = (): boolean =>
     n().disabledReason !== undefined ||
@@ -242,7 +250,7 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
     // A refused button's tooltip is the Host's reason (plan CR1), as its
     // aria-description is; otherwise its label, read in full on hover.
     title: {
-      get: () => (disabled() ? disabledReason() : undefined) ?? n().label?.text,
+      get: () => (disabled() ? disabledReason() : undefined) ?? served()?.label ?? n().label?.text,
       enumerable: true,
     },
     class: { get: () => "skin-tree-button", enumerable: true },
@@ -260,12 +268,10 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
 
   const children = (): JSX.Element => (
     <>
-      <LabelsAbove.Provider value={label() ? [...above, label()!.text] : above}>
+      <LabelsAbove.Provider value={childLabels()}>
         <Children node={n()} />
       </LabelsAbove.Provider>
-      <Show when={label() && !(served() && above.includes(label()!.text)) ? label() : undefined}>
-        {(visible) => <NodeLabelView label={visible()} />}
-      </Show>
+      <Show when={visibleLabel()}>{(visible) => <NodeLabelView label={visible()} />}</Show>
       <Show when={!label() ? served() : undefined}>{(s) => <ServedLabel served={s()} />}</Show>
     </>
   );
