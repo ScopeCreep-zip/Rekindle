@@ -166,14 +166,16 @@ async function deviceView() {
         (item) => item.name === name
       );
       if (!community) return null;
+      const publishing =
+        (community.catchUp?.pending.length ?? 0) > 0 ||
+        Object.keys(community.opPublications ?? {}).length > 0;
       return {
         status: community.deviceStatus,
         held: community.catchUp?.pending.some((op) => op.kind === "deviceReEnrol") ?? false,
         disabledReason: community.deviceReEnrol.disabledReason,
+        publishing,
         publishedChannel:
-          community.channels.some((channel) => channel.name === publishedChannel) &&
-          !community.catchUp?.pending.some((op) => op.kind === "channelCreated") &&
-          Object.keys(community.opPublications ?? {}).length === 0,
+          !publishing && community.channels.some((channel) => channel.name === publishedChannel),
       };
     },
     COMMUNITY,
@@ -226,6 +228,11 @@ describe("a restored copy re-enrols the device: the original is told and offered
       async () => (await browser.$$(".member-item[data-pseudonym]")).length >= 2,
       NET_WAIT_MS * 2,
       "Dee's member row never showed in Ari's community"
+    );
+    await waitUntil(
+      async () => (await deviceView())?.publishing === false,
+      NET_WAIT_MS * 2,
+      "Ari's Host still had unpublished writes before taking the copy"
     );
     const dataRoot = (browser.requestedCapabilities as Record<string, unknown>)[
       "rekindle:dataRoot"
