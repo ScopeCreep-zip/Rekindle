@@ -159,6 +159,7 @@ fn every_builtin_chat_area_holds_the_transcript_minimum_at_its_smallest_authored
 fn no_host_minimum_raises_a_builtin_above_its_declared_size_beyond_its_content() {
     const CONVERSATION_ROW: i64 = 28;
     let mut raised = Vec::new();
+    let mut over_declared = Vec::new();
     for pack in crate::builtin::PACKS {
         let checked = crate::validate::run(pack.bytes).unwrap();
         let package = crate::package::read(&checked.bytes).unwrap();
@@ -182,6 +183,9 @@ fn no_host_minimum_raises_a_builtin_above_its_declared_size_beyond_its_content()
             let height = (declared.1..=u16::try_from(super::MAX_WINDOW_HEIGHT).unwrap())
                 .find(|&h| super::aperture(window, layout, width, h).1 >= need_h)
                 .unwrap();
+            if min.1 > declared.1 {
+                over_declared.push(format!("{} {window:?} {} > {}", pack.id, min.1, declared.1));
+            }
             if min.0 > width || min.1 > height {
                 raised.push(format!(
                     "{} {window:?} authored {}x{}, declared {}x{}, content fits at {width}x{height}",
@@ -191,4 +195,21 @@ fn no_host_minimum_raises_a_builtin_above_its_declared_size_beyond_its_content()
         }
     }
     assert_eq!(raised, Vec::<String>::new());
+    // Each built-in window authored taller than its pack declares, by name
+    // and reason, so a new one or a vanished one fails here:
+    // - Symbiosis's chat: its 89 px chat area at its declared 290 px can't
+    //   hold the row plus the transcript (28 + 64), so it is served 293;
+    // - Simple X's buddy list: its 86 px views area at its declared 260 px
+    //   can't hold the friends search, group heading and row (96), so it
+    //   is served 270.
+    // Community windows are Host-sized (no pack declares one: they borrow
+    // the chat frame and hold the community's 500 px content).
+    let over_declared: Vec<String> = over_declared
+        .into_iter()
+        .filter(|o| !o.contains("Community"))
+        .collect();
+    assert_eq!(
+        over_declared,
+        ["symbiosis Chat 293 > 290", "simple-x Main 270 > 260"]
+    );
 }
