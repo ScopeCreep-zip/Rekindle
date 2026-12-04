@@ -85,6 +85,8 @@ mod grip_tests;
 #[cfg(test)]
 mod hit_stack_tests;
 #[cfg(test)]
+mod inset_tests;
+#[cfg(test)]
 mod label_style_tests;
 #[cfg(test)]
 mod overlap_tests;

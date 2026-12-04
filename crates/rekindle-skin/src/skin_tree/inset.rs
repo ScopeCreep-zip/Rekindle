@@ -171,6 +171,13 @@ fn inset_of(
 /// `CloseInfoView` tab, its 24 px press area ending at y 45 over the top of
 /// its InfoPopup's Infoview at y 7, serves `top: 38`). Kin, other views' nodes and frame
 /// nodes are left out as for a field ([`press_reach`]).
+///
+/// Only a press area that enters through the top covers it: one whose
+/// reach down into the view is no more than its reach across. A side
+/// strip enters through a side (Symbiosis's chat `ChatInfoViewButton`, a
+/// 24 px target 115 tall beside `ChatInfoContent`, reaches 6 px across and
+/// 172 px down): it covers the view's edge, not its top, and read as a top
+/// it pushed the Infoview to y 185 of 247 and cut its links (Linux #83).
 fn view_top(
     n: &SkinNode,
     b: [i32; 4],
@@ -185,6 +192,7 @@ fn view_top(
             !(apart || kin)
                 && reach(b, p.area).is_some()
                 && 2 * p.area[1] + p.area[3] < 2 * b[1] + b[3]
+                && through_top(b, p.area)
         })
         .map(|p| (p.area[1] + p.area[3] - b[1]).clamp(0, b[3]))
         .max()?;
@@ -194,6 +202,15 @@ fn view_top(
         max_width: None,
         top: u16::try_from(top).unwrap_or(u16::MAX),
     })
+}
+
+/// Whether `by` (meeting `view`, both `[x, y, w, h]`) enters `view`
+/// through its top: its reach down from the top is no more than its reach
+/// across (the overlap's width).
+fn through_top(view: [i32; 4], by: [i32; 4]) -> bool {
+    let down = by[1] + by[3] - view[1];
+    let across = (view[0] + view[2]).min(by[0] + by[2]) - view[0].max(by[0]);
+    down <= across
 }
 
 /// Each text field's box and inset in a laid tree, by id.
