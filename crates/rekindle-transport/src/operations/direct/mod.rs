@@ -180,7 +180,28 @@ pub(crate) async fn on_first_contact_reply(
     let Some(bytes) = dm::unwire(reply) else {
         return Rejection::NotOurs;
     };
-    let opened = match frame::open(host, bytes).await {
+    apply_first_contact_reply(host, to, frame::open(host, bytes).await).await
+}
+
+/// A departed member holds no roster entry for the call recipient.
+pub(crate) async fn on_departure_reply(host: &dyn FriendHost, to: &str, reply: &[u8]) -> Rejection {
+    let Some(bytes) = dm::unwire(reply) else {
+        return Rejection::NotOurs;
+    };
+    apply_first_contact_reply(
+        host,
+        to,
+        frame::open_prekey_rejection(host, bytes, to).await,
+    )
+    .await
+}
+
+async fn apply_first_contact_reply(
+    host: &dyn FriendHost,
+    to: &str,
+    opened: Result<Opened, Dropped>,
+) -> Rejection {
+    let opened = match opened {
         Ok(opened) => opened,
         Err(Dropped::Failed | Dropped::InFlight) => return Rejection::Failed,
         Err(_) => return Rejection::NotOurs,

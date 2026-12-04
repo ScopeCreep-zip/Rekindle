@@ -2,13 +2,16 @@
 //! scoped to the admission they withdraw from.
 
 use rekindle_codec::capnp_codec::direct::{DirectBody, GroupDmDecline, GroupDmLeave};
+use rekindle_crypto::signal::prekey_record::{PrekeyAction, RETIRED_ARCHIVE_MS};
 use rekindle_ipc::protocol::{GroupDmRequest, IpcRequest};
 use rekindle_netsim::{Fault, Netsim};
 use rekindle_records::port::RouteClass;
 use rekindle_transport::operations::dm::{handshake, send_to_peer_call};
 use rekindle_transport::operations::group_dm::parse_group_id;
+use rekindle_types::dht_layout::prekeys::{slot_subkey, FIRST_SLOT, SLOT_COUNT};
 
 use crate::group_dm::{three_members, view};
+use crate::group_dm_first_contact::invited;
 use crate::harness::{eventually, start, SimNode};
 use crate::pair::{key, LIMIT};
 
@@ -215,6 +218,43 @@ async fn group_dm_leave_retries_after_route_death() {
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn group_dm_decline_retries_after_route_death() {
     retry_after_route_death(Departure::Decline).await;
+}
+
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn group_dm_decline_retries_a_rejected_first_contact() {
+    let (sim, mut nodes) = start(3, 281).await;
+    let gid = invited(&sim, &mut nodes).await;
+    let bea = &nodes[1];
+    let cat = &nodes[2];
+    let profile = bea.prekey_status().await.record_key.expect("prekey record");
+    let owner = sim.owner_keypair(&profile).expect("record owner");
+    for index in 1..SLOT_COUNT {
+        sim.forge_write(&profile, slot_subkey(index), Vec::new(), &owner)
+            .expect("leave one advertised slot");
+    }
+    // The only advertised slot has expired out of Bea's local archive.
+    // Cat's first init names it; the retry can use the last-resort key.
+    let host = bea.host.friend_host();
+    let db = host.db().expect("Bea's DB");
+    let local = host.local_party().expect("Bea's identity");
+    rekindle_db::prekeys::apply_maintenance(
+        &db,
+        &local,
+        vec![PrekeyAction::FillSlot { subkey: FIRST_SLOT }],
+    )
+    .await
+    .expect("replace the slot locally");
+    let swept =
+        rekindle_db::prekeys::sweep_archive(&db, &local.owner(), local.now_ms + RETIRED_ARCHIVE_MS)
+            .await
+            .expect("expire the retired slot");
+    assert!(swept.prekeys >= 2);
+
+    accept(bea, &gid).await;
+    cat.ok(IpcRequest::GroupDm(Departure::Decline.request(gid.clone())))
+        .await;
+    assert!(view(cat, &gid).await.is_none(), "Cat declines locally");
+    withdrawn(&sim, &nodes, &gid).await;
 }
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]

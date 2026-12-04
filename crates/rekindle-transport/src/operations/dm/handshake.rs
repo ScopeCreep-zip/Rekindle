@@ -322,10 +322,10 @@ async fn commit(
 }
 
 /// Whether a handshake row of `kind` goes by `app_call` and settles only
-/// on its receipt: a request, a first contact, a presence key, and the
-/// ack of a removal (the receiver answers once the frame's ratchet step and
-/// its unprocessed row are committed, `direct::receive_call`, and a
-/// duplicate with the same empty receipt). The remover keeps the session
+/// on its receipt. The receiver answers a sealed reset once its handler
+/// succeeds. For ratchet frames, the receiver answers once the ratchet
+/// step and the unprocessed row are committed (`direct::receive_call`).
+/// A duplicate gets the same empty receipt. The remover keeps the session
 /// while its removal waits (`removing`), so it opens our ack, settles its
 /// `Unfriended` row (`acknowledge_unfriended`, a no-op for a duplicate
 /// whose row already settled) and answers the receipt (finding 62). Every PreKeyInit on
@@ -334,12 +334,14 @@ async fn commit(
 /// (`direct::receive_call`: a duplicate init is `Dropped::Duplicate`).
 /// Departures by non-friends are receipted and retried on this stream.
 /// A group member's key (`GroupDmAccept`) and the creator's
-/// `GroupDmInvite` are receipted too (plan E2.6; Linux run 2: one lost
-/// left a member without the key and chain or the signed roster). A
+/// `GroupDmInvite` and `GroupDmRosterGrow` are receipted too (plan E2.6).
+/// A lost frame can leave a member without a key, chain or signed roster. A
 /// `FriendsKey` and these group kinds come here only to a peer not yet an
 /// accepted friend: to an accepted friend they are entries of our DM
 /// chain, settled by the friend's `DmAck` (plan RV2c, D22,
 /// [`super::friend_control`]), so a stalled call no longer holds them.
+/// Co-creator answers, withdrawals and join links are receipted (plan E3.2
+/// S7s.3). They apply only to a held creation or invite for that anchor.
 /// A call's `CallEnd` is receipted (plan CE4, lead decision 22): sent as
 /// an `app_message` it settled on leaving and was lost unseen by a frozen
 /// peer (Veilid 0.5.8 `rpc_app_message.rs:24`: a statement no one
@@ -352,11 +354,18 @@ pub fn receipted(kind: DmTypeId) -> bool {
         kind,
         DmTypeId::FriendRequest
             | DmTypeId::FriendAccept
+            | DmTypeId::SessionResetRequest
             | DmTypeId::SessionResetAccept
+            | DmTypeId::SessionResetDecline
             | DmTypeId::FriendsKey
             | DmTypeId::UnfriendedAck
             | DmTypeId::GroupDmInvite
             | DmTypeId::GroupDmAccept
+            | DmTypeId::GroupDmRosterGrow
+            | DmTypeId::CreatorAccept
+            | DmTypeId::CreatorDecline
+            | DmTypeId::CreatorWithdrawn
+            | DmTypeId::CreatorJoin
             | DmTypeId::GroupDmLeave
             | DmTypeId::GroupDmDecline
             | DmTypeId::CallEnd
@@ -471,8 +480,17 @@ pub async fn attempt(host: &dyn FriendHost, to: &str, payload: &[u8]) -> Attempt
             type_id,
             body,
             profile_record_key,
+            retried,
         } => {
-            return departure::frame_departure(host, to, *type_id, body, profile_record_key).await;
+            return departure::frame_departure(
+                host,
+                to,
+                *type_id,
+                body,
+                profile_record_key,
+                *retried,
+            )
+            .await;
         }
         Framed::Wire { .. } | Framed::Sealed { .. } | Framed::DepartureWire { .. } => {}
     }
@@ -518,17 +536,7 @@ pub(super) async fn attempt_call(
     datagram: Vec<u8>,
     kind: DmTypeId,
 ) -> Attempt {
-    attempt_call_using(host, to, datagram, kind, None).await
-}
-
-async fn attempt_call_using(
-    host: &dyn FriendHost,
-    to: &str,
-    datagram: Vec<u8>,
-    kind: DmTypeId,
-    profile: Option<&str>,
-) -> Attempt {
-    let answer = send::call_datagram_with_profile(host, to, datagram, profile).await;
+    let answer = send::call_datagram_answer(host, to, datagram).await;
     let applied = match &answer {
         Ok(send::CallAnswer::Reply(reply)) if kind != DmTypeId::FriendRequest => {
             crate::operations::direct::on_first_contact_reply(host, to, reply).await

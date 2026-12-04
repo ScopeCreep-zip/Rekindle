@@ -93,13 +93,17 @@ pub enum Framed {
         #[serde(with = "rekindle_types::base64_bytes")]
         body: Vec<u8>,
         profile_record_key: String,
+        retried: bool,
     },
     /// The same departure after framing. Retries reuse the ciphertext
     /// and resolve the route from the saved profile.
     DepartureWire {
         #[serde(with = "rekindle_types::base64_bytes")]
         datagram: Vec<u8>,
+        #[serde(with = "rekindle_types::base64_bytes")]
+        body: Vec<u8>,
         profile_record_key: String,
+        retried: bool,
     },
 }
 

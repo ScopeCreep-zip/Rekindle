@@ -3,8 +3,8 @@
 use rekindle_codec::capnp_codec::direct::{ContentHint, DirectBody, DmTypeId};
 use rekindle_types::group_dm::GroupDmRosterMember;
 
-use super::{attempt_call, attempt_call_using, client_id, commit, encode};
-use crate::operations::dm::{frame, friend_control, outbox::Attempt, Framed};
+use super::{answered, attempt_call, client_id, commit, encode, Answered, Rejection};
+use crate::operations::dm::{frame, friend_control, outbox::Attempt, send, Framed};
 use crate::operations::friend::{FriendError, FriendHost};
 
 pub(super) async fn attempt_receipted(
@@ -15,15 +15,45 @@ pub(super) async fn attempt_receipted(
     framed: &Framed,
 ) -> Attempt {
     let Framed::DepartureWire {
-        profile_record_key, ..
+        body,
+        profile_record_key,
+        retried,
+        ..
     } = framed
     else {
         return attempt_call(host, to, datagram, kind).await;
     };
-    let outcome = attempt_call_using(host, to, datagram, kind, Some(profile_record_key)).await;
-    if matches!(outcome, Attempt::Receipted | Attempt::Superseded(_)) {
-        crate::operations::group_dm::drop_sessions(host, &[to.to_owned()]).await;
-    }
+    let answer =
+        send::call_datagram_with_profile(host, to, datagram, Some(profile_record_key)).await;
+    let rejection = match &answer {
+        Ok(send::CallAnswer::Reply(reply)) => {
+            crate::operations::direct::on_departure_reply(host, to, reply).await
+        }
+        _ => Rejection::NotOurs,
+    };
+    let outcome = match answered(kind, &answer, rejection) {
+        Answered::Receipt => Attempt::Receipted,
+        Answered::Rejected if !retried => {
+            return match queue(
+                host,
+                to,
+                kind,
+                body.to_vec(),
+                profile_record_key.clone(),
+                true,
+            )
+            .await
+            {
+                Ok(_) => Attempt::Superseded(format!("{kind:?} will retry with fresh prekeys")),
+                Err(e) => Attempt::Wedged(format!("queue {kind:?} with fresh prekeys: {e}")),
+            };
+        }
+        Answered::Rejected | Answered::Refused => {
+            Attempt::Superseded(format!("{kind:?} refused by {to}"))
+        }
+        Answered::Again | Answered::Undelivered => return Attempt::Deferred,
+    };
+    crate::operations::group_dm::drop_sessions(host, &[to.to_owned()]).await;
     outcome
 }
 
@@ -38,12 +68,32 @@ pub(crate) async fn enqueue_departure(
         return Ok(id);
     }
     let kind = body.type_id();
+    queue(
+        host,
+        &member.identity,
+        kind,
+        body.encode()?,
+        member.profile_record_key,
+        false,
+    )
+    .await
+}
+
+async fn queue(
+    host: &dyn FriendHost,
+    to: &str,
+    kind: DmTypeId,
+    body: Vec<u8>,
+    profile_record_key: String,
+    retried: bool,
+) -> Result<String, FriendError> {
     let payload = encode(&Framed::Departure {
         type_id: kind.as_u16(),
-        body: body.encode()?,
-        profile_record_key: member.profile_record_key,
+        body,
+        profile_record_key,
+        retried,
     })?;
-    commit(host, &member.identity, client_id(host, kind), payload).await
+    commit(host, to, client_id(host, kind), payload).await
 }
 
 pub(super) async fn frame_departure(
@@ -52,16 +102,17 @@ pub(super) async fn frame_departure(
     type_id: u16,
     body: &[u8],
     profile: &str,
+    retried: bool,
 ) -> Attempt {
     let Some(kind) = DmTypeId::from_u16(type_id) else {
         return Attempt::Wedged(format!("typeId {type_id:#06x}"));
     };
     let framed = async {
-        let body = DirectBody::decode(kind, body)?;
+        let departure = DirectBody::decode(kind, body)?;
         let frame = frame::ratchet_frame_using(
             host,
             to,
-            &body,
+            &departure,
             ContentHint::Default,
             frame::Position::default(),
             host.clock().now_ms(),
@@ -70,7 +121,9 @@ pub(super) async fn frame_departure(
         .await?;
         let payload = encode(&Framed::DepartureWire {
             datagram: frame::wire(&frame)?,
+            body: body.to_vec(),
             profile_record_key: profile.to_owned(),
+            retried,
         })?;
         commit(host, to, client_id(host, kind), payload).await?;
         Ok::<_, FriendError>(())
