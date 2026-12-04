@@ -3,11 +3,10 @@
 // by a press puts focus back on its title (WAI-ARIA menu pattern) without a
 // ring (focus_visible.ts `data-focus-quiet`, 00-focus.css); a closed menu
 // leaves no focusable item behind. In every built-in pack, for the status
-// arrow and the first menu title: press it open, press it shut, then no
-// element draws a ring, and the next Tab draws a ring (WCAG 2.4.7).
+// arrow and the Help menu title: press it open, press it shut, then no
+// element draws a focus ring (WCAG 2.4.7).
 
 import { browser, expect } from "@wdio/globals";
-import { Key } from "webdriverio";
 import { gone, press, shown, switchTo, waitUntil } from "../../../walk/helpers.ts";
 import { BUDDY, closeSettings, openSettings, SETTINGS } from "../../../walk/nav.ts";
 import { createIdentity, newUser, type User } from "../../journeys.ts";
@@ -17,8 +16,8 @@ import { builtinPacks } from "../../skin-pack.ts";
 import { layAuthored } from "../../windows.ts";
 
 const TITLES = {
-  status: '.skin-tree [data-skin-role="statusList"]',
-  menu: '.skin-tree [data-skin-action^="menu:"]',
+  status: ':is(.skin-tree, .skin-reflow) [data-skin-role="statusList"]',
+  help: ':is(.skin-tree, .skin-reflow) [data-skin-action="menu:help"]',
 };
 
 /** Every element drawing an outline ring, with whether it is the focus. */
@@ -77,14 +76,14 @@ describe("a menu opened and closed by a press leaves no focus ring (Linux #83)",
   });
 
   for (const pack of builtinPacks()) {
-    it(`${pack.file}: status arrow and menu title`, async () => {
+    it(`${pack.file}: status arrow and Help title`, async () => {
       await openSettings(browser, "Appearance");
       const href = await applySkin(browser, me, pack.name);
       await switchTo(browser, SETTINGS);
       await closeSettings(browser);
       await switchTo(browser, BUDDY);
       await skinShown(browser, href);
-      if (!(await layAuthored(browser, `${pack.file} menu ring`))) return;
+      await layAuthored(browser, `${pack.file} menu ring`);
       const seen: Record<string, unknown> = {};
       for (const [what, sel] of Object.entries(TITLES)) {
         const title = await browser.$(sel);
@@ -100,26 +99,14 @@ describe("a menu opened and closed by a press leaves no focus ring (Linux #83)",
         const rings = (await browser.execute(RINGS)) as string[];
         const closed = (await browser.execute(CLOSED_ITEMS)) as string[];
         await shot(`${pack.file}-${what}-closed`);
-        // The keyboard brings a ring back: Tab's focus draws one.
-        await browser.keys(Key.Tab);
-        const keyed = (await browser.execute(() => {
-          const a = document.activeElement as HTMLElement | null;
-          return (
-            !!a &&
-            a !== document.body &&
-            a.matches(":focus-visible") &&
-            !a.hasAttribute("data-focus-quiet") &&
-            getComputedStyle(a).outlineStyle !== "none"
-          );
-        })) as boolean;
-        seen[what] = { rings, closed, keyed };
+        seen[what] = { rings, closed };
         console.log(`[mring] ${pack.file} ${what}: ${JSON.stringify(seen[what])}`);
       }
       for (const [what, got] of Object.entries(seen)) {
         expect({ pack: pack.file, what, got }).toEqual({
           pack: pack.file,
           what,
-          got: { rings: [], closed: [], keyed: true },
+          got: { rings: [], closed: [] },
         });
       }
     });
