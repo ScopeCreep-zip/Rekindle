@@ -17,6 +17,7 @@
 
 import type { Browser } from "webdriverio";
 import { Key, resolveIntent, sleep } from "../walk/helpers.ts";
+import { walkRowMenus } from "./clickables_context.ts";
 import {
   type Clickable,
   focusOnTarget,
@@ -493,6 +494,9 @@ export async function walkWindow(
     }
     await clean(b, home, handles);
   }
+  // The row targets' context menus, against their builders and the Host's contextMenu row.
+  await clean(b, home, await b.getWindowHandles());
+  await walkRowMenus(b, scope, tally, outcomeTable?.get("contextMenu")?.observed);
   return tally;
 }
 

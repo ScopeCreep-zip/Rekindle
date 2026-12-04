@@ -37,6 +37,7 @@ import StatusDot from "../status/StatusDot";
 import CommunityProfileEditor from "./CommunityProfileEditor";
 import MemberProfilePopup from "./MemberProfilePopup";
 import RoleTag from "./RoleTag";
+import { selfMemberMenu } from "./row_menus";
 
 interface MemberListProps {
   members: Member[];
@@ -274,24 +275,15 @@ const MemberList: Component<MemberListProps> = (props) => {
     ];
   }
 
-  /** Our own row's menu: our community profile, then the roles we may
-   *  assign ourselves (the Host's verdict, as for any member). */
+  /** Our own row's menu (plan item 14 (c), `row_menus.ts`). */
   function selfMenu(member: Member): MenuNode<Handler>[] {
+    const target = {
+      kind: "member" as const,
+      communityId: props.communityId,
+      pseudonymKey: member.pseudonymKey,
+    };
     const [roles] = memberMenu(member);
-    return [
-      {
-        kind: "action",
-        id: "member.editProfile",
-        label: "Edit Community Profile…",
-        target: {
-          kind: "member",
-          communityId: props.communityId,
-          pseudonymKey: member.pseudonymKey,
-        },
-        run: () => editOwnProfile(member.pseudonymKey),
-      },
-      ...(roles ? [{ kind: "separator" as const, id: "member.sep.roles" }, roles] : []),
-    ];
+    return selfMemberMenu(target, () => editOwnProfile(member.pseudonymKey), roles);
   }
 
   function renderMember(member: Member): JSX.Element {

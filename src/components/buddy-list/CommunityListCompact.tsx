@@ -8,6 +8,7 @@ import type { Community } from "../../stores/community.store";
 import { communityState } from "../../stores/community.store";
 import ScrollArea from "../common/ScrollArea";
 import { callHandler, type Handler, RowMenu } from "../menu/RowMenu";
+import { communityRowMenu } from "./row_menus";
 
 function communityUnreads(community: Community): number {
   let total = 0;
@@ -48,28 +49,13 @@ const CommunityListCompact: Component = () => {
     );
   });
 
-  /** A community row's menu (plan item 14 (c)): open its window, or leave
-   *  it (the Host reviews the leave). */
+  /** A community row's menu (plan item 14 (c), `row_menus.ts`). */
   function communityMenu(community: Community): MenuNode<Handler>[] {
-    const target = { kind: "community" as const, id: community.id };
-    return [
-      {
-        kind: "action",
-        id: "community.open",
-        label: "Open Community",
-        target,
-        run: () => handleDoubleClick(community),
-      },
-      { kind: "separator", id: "community.sep.leave" },
-      {
-        kind: "action",
-        id: "community.leave",
-        label: "Leave Community",
-        danger: true,
-        target,
-        run: () => void handleLeaveCommunity(community.id),
-      },
-    ];
+    return communityRowMenu(
+      community.id,
+      () => handleDoubleClick(community),
+      () => void handleLeaveCommunity(community.id)
+    );
   }
 
   return (

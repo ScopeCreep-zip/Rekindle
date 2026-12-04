@@ -4,6 +4,7 @@ import type { MenuNode } from "../../ipc/commands/dto_skin_menu";
 import type { Friend } from "../../stores/friends.store";
 import { callHandler, type Handler, RowMenu } from "../menu/RowMenu";
 import BuddyItem from "./BuddyItem";
+import { buddyGroupMenu } from "./row_menus";
 
 interface BuddyGroupProps {
   name: string;
@@ -59,34 +60,18 @@ const BuddyGroup: Component<BuddyGroupProps> = (props) => {
     }
   }
 
-  /** The header's menu (plan item 14 (c)): fold or unfold, and rename our
-   *  own group; the default group and the request list are not ours to
-   *  rename, said in the item's words. */
+  /** The header's menu (plan item 14 (c), `row_menus.ts`). */
   function groupMenu(): MenuNode<Handler>[] {
-    const target = { kind: "group" as const, id: String(props.groupId ?? props.name) };
-    return [
-      {
-        kind: "action",
-        id: "group.fold",
-        label: collapsed() ? "Expand Group" : "Collapse Group",
-        target,
-        run: handleToggle,
+    return buddyGroupMenu({
+      groupId: props.groupId,
+      name: props.name,
+      collapsed: collapsed(),
+      onToggle: handleToggle,
+      onRename: () => {
+        setRenameValue(props.name);
+        setRenaming(true);
       },
-      {
-        kind: "action",
-        id: "group.rename",
-        label: "Rename Group…",
-        refusal:
-          props.groupId === null
-            ? "This list is Rekindle's own; only your groups can be renamed."
-            : null,
-        target,
-        run: () => {
-          setRenameValue(props.name);
-          setRenaming(true);
-        },
-      },
-    ];
+    });
   }
 
   async function commitRename(): Promise<void> {
