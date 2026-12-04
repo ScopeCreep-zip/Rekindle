@@ -1,5 +1,5 @@
 import type { JSX } from "@solidjs/web";
-import { createContext } from "solid-js";
+import { type Accessor, createContext } from "solid-js";
 import type {
   EngineMenu,
   MenuItem,
@@ -76,4 +76,4 @@ export function buttonName(
  * word. Every served word label is `aria-hidden` (NodeLabelView), so the
  * accessible name stays the title's one served label.
  */
-export const LabelsAbove = createContext<readonly string[]>([]);
+export const LabelsAbove = createContext<Accessor<readonly string[]>>(() => []);

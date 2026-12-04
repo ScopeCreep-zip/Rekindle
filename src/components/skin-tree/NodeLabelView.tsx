@@ -22,36 +22,8 @@ const NodeLabelView: Component<{ label: NodeLabel }> = (props) => {
         }
       : undefined;
   };
-  // A word one size too wide for its box (SK5: "Rekindle" in Symbiosis's
-  // and Alloy's 44-45 px titles at 11 px) is drawn a size smaller; a box too
-  // narrow even then still ellipsizes. Measured at 11 px, again on resize.
-  const [tight, setTight] = createSignal(false);
-  const fitText = (el: HTMLSpanElement): void => {
-    const measure = (): void => {
-      setTight(false);
-      queueMicrotask(() => setTight(el.scrollWidth > el.clientWidth + 0.5));
-    };
-    const ro = new ResizeObserver(measure);
-    ro.observe(el.parentElement ?? el);
-    onCleanup(() => ro.disconnect());
-  };
   return (
-    <Show
-      when={props.label.glyph}
-      fallback={
-        <span
-          class="skin-node-label"
-          data-cover={props.label.cover ? "" : undefined}
-          data-tight={tight() ? "" : undefined}
-          style={box()}
-          aria-hidden="true"
-        >
-          <span class="skin-node-label-text" ref={fitText}>
-            {props.label.text}
-          </span>
-        </span>
-      }
-    >
+    <Show when={props.label.glyph} fallback={<FittedLabel label={props.label} style={box()} />}>
       {(glyph) => (
         <span
           class="skin-node-label skin-node-glyph"
@@ -64,6 +36,37 @@ const NodeLabelView: Component<{ label: NodeLabel }> = (props) => {
         </span>
       )}
     </Show>
+  );
+};
+
+// A word one size too wide for its box (SK5: "Rekindle" in Symbiosis's
+// and Alloy's 44-45 px titles at 11 px) is drawn a size smaller; a box too
+// narrow even then still ellipsizes. Measured at 11 px, again on resize.
+const FittedLabel: Component<{ label: NodeLabel; style?: JSX.CSSProperties }> = (props) => {
+  const [tight, setTight] = createSignal(false);
+  let observer: ResizeObserver | undefined;
+  onCleanup(() => observer?.disconnect());
+
+  const fitText = (el: HTMLSpanElement): void => {
+    observer = new ResizeObserver(() => {
+      setTight(false);
+      queueMicrotask(() => setTight(el.scrollWidth > el.clientWidth + 0.5));
+    });
+    observer.observe(el.parentElement ?? el);
+  };
+
+  return (
+    <span
+      class="skin-node-label"
+      data-cover={props.label.cover ? "" : undefined}
+      data-tight={tight() ? "" : undefined}
+      style={props.style}
+      aria-hidden="true"
+    >
+      <span class="skin-node-label-text" ref={fitText}>
+        {props.label.text}
+      </span>
+    </span>
   );
 };
 

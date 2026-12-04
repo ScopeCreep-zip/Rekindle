@@ -1,4 +1,4 @@
-import { type Component, createEffect, For, onCleanup, onSettled, Show } from "solid-js";
+import { type Component, createEffect, For, onSettled, Show } from "solid-js";
 import { handleStartDmCall } from "../../actions/calls.actions";
 import { ICON_CHECK, ICON_PHONE, ICON_SEND } from "../../icons";
 import { commands } from "../../ipc/commands";
@@ -62,10 +62,10 @@ const NotificationPanel: Component = () => {
       returnTo = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       document.addEventListener("mousedown", onPointer);
       document.addEventListener("keydown", onKey, true);
-      onCleanup(() => {
+      return () => {
         document.removeEventListener("mousedown", onPointer);
         document.removeEventListener("keydown", onKey, true);
-      });
+      };
     }
   );
 

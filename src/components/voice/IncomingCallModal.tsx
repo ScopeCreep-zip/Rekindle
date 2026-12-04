@@ -42,6 +42,8 @@ const IncomingCallModal: Component = () => {
     return Math.max(0, Math.ceil((entry.expiresAtMs - now()) / 1000));
   };
 
+  const { onOpenAutoFocus, onCloseAutoFocus } = returnFocusToOpener();
+
   return (
     <Show when={head()}>
       {(entry) => (
@@ -51,7 +53,8 @@ const IncomingCallModal: Component = () => {
             <div class="modal-overlay-positioner">
               <Dialog.Content
                 class="modal-container modal-container-sm incoming-call-modal"
-                {...returnFocusToOpener()}
+                onOpenAutoFocus={onOpenAutoFocus}
+                onCloseAutoFocus={onCloseAutoFocus}
               >
                 <div class="incoming-call-modal-header">
                   <Dialog.Title class="incoming-call-title">

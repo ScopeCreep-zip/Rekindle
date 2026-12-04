@@ -1,4 +1,4 @@
-import { type Component, createMemo, onCleanup, onSettled, Show } from "solid-js";
+import { type Component, createMemo, onCleanup, onSettled, Show, untrack } from "solid-js";
 import { voiceState } from "../../../stores/voice.store";
 import { useVideoCallPanel } from "../video_call/useVideoCallPanel";
 import { setActivePipeline } from "./pipeline_store";
@@ -8,12 +8,12 @@ import { setActivePipeline } from "./pipeline_store";
 /// keyed instance so switching voice channels tears down and re-creates the
 /// pipeline cleanly (registering/unregistering the per-stream IPC channels).
 const PipelineInstance: Component<{ communityId: string; channelId: string }> = (props) => {
-  const vm = useVideoCallPanel({
-    mode: "community",
+  // The keyed instance owns one channel's pipeline until it unmounts.
+  const { communityId, channelId } = untrack(() => ({
     communityId: props.communityId,
     channelId: props.channelId,
-    visible: true,
-  });
+  }));
+  const vm = useVideoCallPanel({ mode: "community", communityId, channelId, visible: true });
   onSettled(() => {
     void (() => setActivePipeline(vm))();
   });

@@ -29,10 +29,9 @@ const StartGroupCallModal: Component<StartGroupCallModalProps> = (props) => {
 
   // A group's Call opens with its members ticked (the user may untick).
   createEffect(
-    () => [props.isOpen, props.group] as const,
-    ([open, group]) => {
-      if (open && group)
-        setSelected(Object.fromEntries(group.members.map((m) => [m.pubkey, true])));
+    () => (props.isOpen && props.group ? props.group.members.map((m) => m.pubkey) : null),
+    (members) => {
+      if (members) setSelected(Object.fromEntries(members.map((key) => [key, true])));
     }
   );
 
@@ -68,6 +67,8 @@ const StartGroupCallModal: Component<StartGroupCallModalProps> = (props) => {
     return Object.values(friendsState.friends).filter((f) => f.friendshipState !== "pendingOut");
   };
 
+  const { onOpenAutoFocus, onCloseAutoFocus } = returnFocusToOpener();
+
   return (
     <Dialog
       open={props.isOpen}
@@ -82,7 +83,11 @@ const StartGroupCallModal: Component<StartGroupCallModalProps> = (props) => {
       <Dialog.Portal>
         <Dialog.Overlay class="modal-overlay" />
         <div class="modal-overlay-positioner">
-          <Dialog.Content class="modal-container modal-container-md" {...returnFocusToOpener()}>
+          <Dialog.Content
+            class="modal-container modal-container-md"
+            onOpenAutoFocus={onOpenAutoFocus}
+            onCloseAutoFocus={onCloseAutoFocus}
+          >
             <div class="modal-header">
               <Dialog.Title class="modal-title">
                 {props.group ? `Call ${props.group.groupName}` : "Start Group Call"}

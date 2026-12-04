@@ -1,4 +1,4 @@
-import { type Component, createEffect, createSignal, For, onCleanup, Show } from "solid-js";
+import { type Component, createEffect, createSignal, For, Show } from "solid-js";
 import { handleOpenGroupChat } from "../../actions/group-dm.actions";
 import { sendSkinSelection } from "../../actions/skin.actions";
 import { commands } from "../../ipc/commands";
@@ -122,8 +122,6 @@ const LocalSearchPanel: Component = () => {
   const [hits, setHits] = createSignal<LocalHit[]>([]);
   const [error, setError] = createSignal<string | null>(null);
   let generation = 0;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  onCleanup(() => clearTimeout(timer));
 
   // A new scope starts empty.
   createEffect(localSearchScope, () => {
@@ -133,27 +131,32 @@ const LocalSearchPanel: Component = () => {
   });
 
   // Search as the user types, after a short pause; only the latest answer shows.
-  createEffect(query, (q) => {
-    clearTimeout(timer);
-    const scope = localSearchScope();
-    if (!scope || !q.trim()) {
-      setHits([]);
-      return;
-    }
-    timer = setTimeout(() => {
+  createEffect(
+    () => [localSearchScope(), query().trim()] as const,
+    ([scope, q]) => {
+      if (!scope || !q) {
+        setHits([]);
+        return;
+      }
       const mine = ++generation;
-      localSearchCommands.search(scope, q.trim()).then(
-        (r) => {
-          if (mine !== generation) return;
-          setHits(r.hits);
-          setError(null);
-        },
-        (e) => {
-          if (mine === generation) setError(errorMessage(e));
-        }
-      );
-    }, 200);
-  });
+      const timer = setTimeout(() => {
+        localSearchCommands.search(scope, q).then(
+          (r) => {
+            if (mine !== generation) return;
+            setHits(r.hits);
+            setError(null);
+          },
+          (e) => {
+            if (mine === generation) setError(errorMessage(e));
+          }
+        );
+      }, 200);
+      return () => {
+        clearTimeout(timer);
+        generation++;
+      };
+    }
+  );
 
   const open = (hit: LocalHit): void => {
     setLocalSearchScope(null);

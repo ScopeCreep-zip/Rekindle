@@ -11,19 +11,11 @@ const AddFriendModal: Component = () => {
   const [tab, setTab] = createSignal<Tab>("invite");
 
   createEffect(
-    () => friendsState.showAddFriend,
-    (isOpen) => {
-      if (isOpen && tab() === "invite") {
-        handleLoadOutgoingInvites();
-      }
+    () => friendsState.showAddFriend && tab() === "invite",
+    (showInvites) => {
+      if (showInvites) handleLoadOutgoingInvites();
     }
   );
-
-  createEffect(tab, (currentTab) => {
-    if (friendsState.showAddFriend && currentTab === "invite") {
-      handleLoadOutgoingInvites();
-    }
-  });
 
   function handleClose(): void {
     setFriendsState((draft) => {

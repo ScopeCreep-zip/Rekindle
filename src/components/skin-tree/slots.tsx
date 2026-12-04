@@ -1,6 +1,14 @@
 import type { JSX } from "@solidjs/web";
 import { Portal } from "@solidjs/web";
-import { type Component, children, createContext, createSignal, Show, useContext } from "solid-js";
+import {
+  type Component,
+  children,
+  createContext,
+  createSignal,
+  onCleanup,
+  Show,
+  useContext,
+} from "solid-js";
 import type { SlotKey } from "../../ipc/commands/dto_skin_tree";
 
 /**
@@ -22,7 +30,7 @@ const SlotContext = createContext<SlotTargets | null>(null);
 
 /**
  * The slot elements of the tree inside it: the tree's slot nodes register
- * themselves (`useSlotRegister`), and every `SlotMount` below reads them.
+ * themselves, and every `SlotMount` below reads them.
  */
 export const SlotProvider: Component<{ children: JSX.Element }> = (props) => {
   const [targets, setTargets] = createSignal<Partial<Record<SlotKey, HTMLElement>>>({});
@@ -33,12 +41,21 @@ export const SlotProvider: Component<{ children: JSX.Element }> = (props) => {
   return <SlotContext value={value}>{props.children}</SlotContext>;
 };
 
-/** A slot node's ref: registers its element as the slot `key`'s target. */
-export function useSlotRegister():
-  | ((key: SlotKey, el: HTMLElement | undefined) => void)
-  | undefined {
-  return useContext(SlotContext)?.register;
-}
+/** A slot node's element is the target for the corresponding shell content. */
+export const SlotTarget: Component<{
+  slot: SlotKey;
+  attrs: Record<string, unknown>;
+  children: JSX.Element;
+}> = (props) => {
+  const register = useContext(SlotContext)?.register;
+  const key = props.slot;
+  onCleanup(() => register?.(key, undefined));
+  return (
+    <div {...props.attrs} ref={(el) => register?.(key, el)}>
+      {props.children}
+    </div>
+  );
+};
 
 /**
  * The shell's part for slot `key`: inside the tree's slot node when the
@@ -60,11 +77,8 @@ export const SlotMount: Component<{ slot: SlotKey; children: JSX.Element }> = (p
   return (
     <Show when={target()} fallback={part()}>
       {(el) => (
-        <Portal
-          mount={el()}
-          ref={(container: HTMLDivElement) => container.classList.add("skin-slot-mount")}
-        >
-          {part()}
+        <Portal mount={el()}>
+          <div class="skin-slot-mount">{part()}</div>
         </Portal>
       )}
     </Show>

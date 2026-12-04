@@ -47,6 +47,7 @@ const PanelBusy: Component<{ set: (busy: boolean) => void }> = (props) => {
 
 const SettingsWindow: Component = () => {
   const scrollFocus = createScrollFocus<HTMLDivElement>();
+  const tabsRef = rovingList('[role="tab"]', { orientation: "horizontal", preferSelected: true });
   const [activeTab, setActiveTab] = createSignal<SettingsTab>(getInitialTab());
   const [panelBusy, setPanelBusy] = createSignal(false);
 
@@ -79,12 +80,7 @@ const SettingsWindow: Component = () => {
           a WAI-ARIA tablist (WCAG 4.1.2) and the active look keys off
           `aria-selected`, so the painted tab, the read one and the content
           cannot disagree. */}
-      <div
-        ref={rovingList('[role="tab"]', { orientation: "horizontal", preferSelected: true })}
-        class="form-tabs"
-        role="tablist"
-        aria-label="Settings sections"
-      >
+      <div ref={tabsRef} class="form-tabs" role="tablist" aria-label="Settings sections">
         <For each={TAB_LABELS}>
           {(tab) => (
             <button

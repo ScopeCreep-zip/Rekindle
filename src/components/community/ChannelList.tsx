@@ -34,6 +34,7 @@ function membersHere(n: number): string {
 }
 
 const ChannelList: Component<ChannelListProps> = (props) => {
+  const listRef = rovingList(".channel-item");
   const [collapsedCategories, setCollapsedCategories] = createSignal<Set<string>>(new Set());
 
   function toggleCategory(catId: string): void {
@@ -211,7 +212,7 @@ const ChannelList: Component<ChannelListProps> = (props) => {
   }
 
   return (
-    <div class="channel-list" ref={rovingList(".channel-item")}>
+    <div class="channel-list" ref={listRef}>
       <For each={categorizedChannels()}>
         {(group) => {
           const isCollapsed = () =>

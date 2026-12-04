@@ -60,7 +60,7 @@ import {
   signalFlags,
   type TreeState,
 } from "./signalEffects";
-import { useSlotRegister } from "./slots";
+import { SlotTarget } from "./slots";
 import { buttonName, hostMenuName, LabelsAbove, TreeCtx } from "./tree_context";
 import { initialFire, keepPlace, placeKey, recordUi, restorePlace, restoreUi } from "./tree_memory";
 import type { TreePieces } from "./tree_pieces";
@@ -97,7 +97,6 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
     const r = role();
     return r.kind === "slot" ? r.key : undefined;
   };
-  const registerSlot = useSlotRegister();
   const viewKey = (): ViewKey | undefined => {
     const r = role();
     return r.kind === "view" || r.kind === "buttonRow" ? r.key : undefined;
@@ -269,12 +268,16 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
     },
   });
 
+  const labelsForChildren = createMemo(() => {
+    const text = label();
+    return text ? [...above(), text.text] : above();
+  });
   const children = (): JSX.Element => (
     <>
-      <LabelsAbove value={label() ? [...above, label()!.text] : above}>
+      <LabelsAbove value={labelsForChildren}>
         <Children node={n()} />
       </LabelsAbove>
-      <Show when={label() && !(served() && above.includes(label()!.text)) ? label() : undefined}>
+      <Show when={label() && !(served() && above().includes(label()!.text)) ? label() : undefined}>
         {(visible) => <NodeLabelView label={visible()} />}
       </Show>
       <Show when={!label() ? served() : undefined}>{(s) => <ServedLabel served={s()} />}</Show>
@@ -358,17 +361,11 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
       </Match>
       {/* A place the pack lays for the shell's own content (plan SK17-2): the
        *  node registers itself; the chat's part mounts into it (slots.tsx). */}
-      <Match when={slotKey()}>
+      <Match when={slotKey()} keyed>
         {(key) => (
-          <div
-            {...attrs}
-            ref={(el) => {
-              registerSlot?.(key(), el);
-              onCleanup(() => registerSlot?.(key(), undefined));
-            }}
-          >
+          <SlotTarget slot={key} attrs={attrs}>
             {children()}
-          </div>
+          </SlotTarget>
         )}
       </Match>
       {/* The chat window's title in the pack's font and colour: the
@@ -469,8 +466,11 @@ const SkinTreeWindow: Component<{
 }> = (props) => {
   // ADR 0024 §2: the view, pages, focus and scroll survive a new root (a
   // layout flip, or a mount for a re-served shell): tree_memory.ts.
-  const place = placeKey(shownSkin(), props.shell.window, props.shell.popup?.name);
-  const start = restorePlace(place, props.shell.root);
+  const { place, start } = untrack(() => {
+    const { window, popup, root } = props.shell;
+    const place = placeKey(shownSkin(), window, popup?.name);
+    return { place, start: restorePlace(place, root) };
+  });
   const [state, setState] = createStore<TreeState>(start.state);
   createTrackedEffect(() => {
     keepPlace(place, { nodes: {}, view: state.view, pages: { ...state.pages } });

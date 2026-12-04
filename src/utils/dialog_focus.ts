@@ -9,8 +9,8 @@
  * calls `onOpenAutoFocus` before it moves focus in) and put it back on
  * close, if that element is still in the document.
  *
- * Spread the result onto `Dialog.Content`. `onOpen` runs after the opener
- * is recorded, for a dialog that picks its own first focus.
+ * Pass both callbacks directly to `Dialog.Content`. `onOpen` runs after the
+ * opener is recorded, for a dialog that picks its own first focus.
  */
 export function returnFocusToOpener(onOpen?: (e: Event) => void): {
   onOpenAutoFocus: (e: Event) => void;

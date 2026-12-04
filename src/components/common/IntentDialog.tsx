@@ -115,6 +115,8 @@ const IntentDialog: Component = () => {
     }
   }
 
+  const { onOpenAutoFocus, onCloseAutoFocus } = returnFocusToOpener();
+
   return (
     <Dialog
       open={review() !== null}
@@ -130,7 +132,8 @@ const IntentDialog: Component = () => {
             {(r) => (
               <Dialog.Content
                 class="modal-container modal-container-sm intent-dialog"
-                {...returnFocusToOpener()}
+                onOpenAutoFocus={onOpenAutoFocus}
+                onCloseAutoFocus={onCloseAutoFocus}
                 onEscapeKeyDown={holdOpen}
                 onPointerDownOutside={holdOpen}
                 onInteractOutside={holdOpen}

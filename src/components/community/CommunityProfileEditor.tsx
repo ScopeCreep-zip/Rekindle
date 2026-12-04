@@ -60,12 +60,12 @@ const CommunityProfileEditor: Component<CommunityProfileEditorProps> = (props) =
       pronouns: c?.myPronouns ?? "",
       customStatus: c?.myCustomStatus ?? "",
       themeColor: c?.myThemeColor ?? null,
-      badges: c?.myBadges ?? [],
+      badges: [...(c?.myBadges ?? [])],
       avatarRef: c?.myAvatarRef ?? null,
       bannerRef: c?.myBannerRef ?? null,
     };
   };
-  let baseline = takeBaseline();
+  let baseline = untrack(takeBaseline);
   const initialBio = () => baseline.bio;
   const initialPronouns = () => baseline.pronouns;
   const initialCustomStatus = () => baseline.customStatus;

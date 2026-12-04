@@ -4,6 +4,12 @@ import Avatar from "../../common/Avatar";
 import SkinGlyph from "../../common/SkinGlyph";
 import type { CallTile } from "./useCallStage";
 
+const LocalPreview: Component<{ bind: NonNullable<CallTile["bindVideo"]> }> = (props) => {
+  const bind = props.bind;
+  onCleanup(() => bind(null));
+  return <video class="call-stage-tile-video" autoplay muted playsinline ref={bind} />;
+};
+
 /// One gallery cell: a live video surface (remote decoder canvas or local
 /// preview) when the participant is sending video, else an avatar. Speaking
 /// ring + muted badge are read reactively so the tile updates without the
@@ -46,6 +52,7 @@ const ParticipantTile: Component<{
         fallback={
           <Show
             when={props.tile.bindVideo}
+            keyed
             fallback={
               <div class="call-stage-tile-avatar">
                 <Avatar
@@ -56,16 +63,7 @@ const ParticipantTile: Component<{
               </div>
             }
           >
-            <video
-              class="call-stage-tile-video"
-              autoplay
-              muted
-              playsinline
-              ref={(el) => {
-                props.tile.bindVideo?.(el);
-                onCleanup(() => props.tile.bindVideo?.(null));
-              }}
-            />
+            {(bind) => <LocalPreview bind={bind} />}
           </Show>
         }
       >

@@ -1,5 +1,5 @@
 import { Dialog } from "@kobalte/core/dialog";
-import { type Component, createMemo, createSignal, For, Show } from "solid-js";
+import { type Component, createMemo, createSignal, For, Show, untrack } from "solid-js";
 import {
   commands,
   type HasFilter,
@@ -37,18 +37,26 @@ const HAS_OPTIONS: { value: HasFilter; label: string }[] = [
 
 const SearchPanel: Component<SearchPanelProps> = (props) => {
   let queryRef: HTMLInputElement | undefined;
+  const { onOpenAutoFocus, onCloseAutoFocus } = returnFocusToOpener((event) => {
+    event.preventDefault();
+    queryRef?.focus();
+  });
   const [query, setQuery] = createSignal("");
   const [from, setFrom] = createSignal("");
   // Architecture §32 Phase 7 W23 — three-tier scope: this channel /
   // this community / all communities. The active scope determines
   // which `inChannel` + `inCommunity` filters travel to the backend.
-  const initialScope: SearchScopeMode = props.channelId
+  const { channelId, communityId } = untrack(() => ({
+    channelId: props.channelId,
+    communityId: props.communityId,
+  }));
+  const initialScope: SearchScopeMode = channelId
     ? "channel"
-    : props.communityId
+    : communityId
       ? "community"
       : "global";
   const [scope, setScope] = createSignal<SearchScopeMode>(initialScope);
-  const [inChannel, setInChannel] = createSignal(props.channelId ?? "");
+  const [inChannel, setInChannel] = createSignal(channelId ?? "");
   const [hasFilters, setHasFilters] = createSignal<HasFilter[]>([]);
   const [before, setBefore] = createSignal("");
   const [after, setAfter] = createSignal("");
@@ -133,10 +141,8 @@ const SearchPanel: Component<SearchPanelProps> = (props) => {
         <div class="search-panel-overlay">
           <Dialog.Content
             class="search-panel"
-            {...returnFocusToOpener((e) => {
-              e.preventDefault();
-              queryRef?.focus();
-            })}
+            onOpenAutoFocus={onOpenAutoFocus}
+            onCloseAutoFocus={onCloseAutoFocus}
           >
             <div class="search-panel-header">
               <Dialog.Title as="h3">Search messages</Dialog.Title>

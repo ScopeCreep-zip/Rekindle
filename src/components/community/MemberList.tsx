@@ -80,6 +80,7 @@ const MemberList: Component<MemberListProps> = (props) => {
     setEditingProfile(true);
   }
   const [blocked, setBlocked] = createSignal<Set<string>>(new Set());
+  const listRef = rovingList(".member-item");
   const onScreen = useMembersOnScreen(() => props.communityId);
 
   createTrackedEffect(() => {
@@ -406,7 +407,7 @@ const MemberList: Component<MemberListProps> = (props) => {
       class="member-list"
       ref={(list) => {
         memberList = list;
-        rovingList(".member-item")(list);
+        listRef(list);
         onScreen(list);
       }}
     >

@@ -109,10 +109,15 @@ function attachRovingList(
   };
 }
 
-/** A `ref` callback that makes the element a roving list for its lifetime. */
+/** Create an owned ref for a roving list. Call this in the component body. */
 export function rovingList(
   itemSelector: string,
   options?: RovingListOptions
 ): (el: HTMLElement) => void {
-  return (el) => onCleanup(attachRovingList(el, itemSelector, options));
+  let detach: (() => void) | undefined;
+  onCleanup(() => detach?.());
+  return (el) => {
+    detach?.();
+    detach = attachRovingList(el, itemSelector, options);
+  };
 }

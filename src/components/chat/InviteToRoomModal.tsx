@@ -41,12 +41,18 @@ const InviteToRoomModal: Component<{ groupId: string | null; onClose: () => void
     else close();
   }
 
+  const { onOpenAutoFocus, onCloseAutoFocus } = returnFocusToOpener();
+
   return (
     <Dialog open={props.groupId !== null} onOpenChange={(o) => !o && close()} modal>
       <Dialog.Portal>
         <Dialog.Overlay class="modal-overlay" />
         <div class="modal-overlay-positioner">
-          <Dialog.Content class="modal-container modal-container-md" {...returnFocusToOpener()}>
+          <Dialog.Content
+            class="modal-container modal-container-md"
+            onOpenAutoFocus={onOpenAutoFocus}
+            onCloseAutoFocus={onCloseAutoFocus}
+          >
             <div class="modal-header">
               <Dialog.Title class="modal-title">Invite to {group()?.name ?? "room"}</Dialog.Title>
             </div>

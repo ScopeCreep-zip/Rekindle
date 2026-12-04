@@ -27,10 +27,9 @@ const NewGroupModal: Component = () => {
 
   // A skin's New Room opens the dialog with its selected friend picked.
   createEffect(
-    () => buddyListUI.showNewGroup,
-    (open) => {
-      const peer = buddyListUI.newGroupPeer;
-      if (open && peer) setPicked([peer]);
+    () => buddyListUI.showNewGroup && buddyListUI.newGroupPeer,
+    (peer) => {
+      if (peer) setPicked([peer]);
     }
   );
 
@@ -59,12 +58,18 @@ const NewGroupModal: Component = () => {
     else close();
   }
 
+  const { onOpenAutoFocus, onCloseAutoFocus } = returnFocusToOpener();
+
   return (
     <Dialog open={buddyListUI.showNewGroup} onOpenChange={(o) => !o && close()} modal>
       <Dialog.Portal>
         <Dialog.Overlay class="modal-overlay" />
         <div class="modal-overlay-positioner">
-          <Dialog.Content class="modal-container modal-container-md" {...returnFocusToOpener()}>
+          <Dialog.Content
+            class="modal-container modal-container-md"
+            onOpenAutoFocus={onOpenAutoFocus}
+            onCloseAutoFocus={onCloseAutoFocus}
+          >
             <div class="modal-header">
               <Dialog.Title class="modal-title">New Group</Dialog.Title>
             </div>

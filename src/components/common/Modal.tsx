@@ -38,6 +38,8 @@ const Modal: Component<ModalProps> = (props) => {
     if (!isDismissable()) event.preventDefault();
   }
 
+  const { onOpenAutoFocus, onCloseAutoFocus } = returnFocusToOpener();
+
   return (
     <Dialog open={props.isOpen} onOpenChange={handleOpenChange} modal={true}>
       <Dialog.Portal>
@@ -45,7 +47,8 @@ const Modal: Component<ModalProps> = (props) => {
         <div class="modal-overlay-positioner">
           <Dialog.Content
             class={`modal-container modal-container-${props.size ?? "md"}`}
-            {...returnFocusToOpener()}
+            onOpenAutoFocus={onOpenAutoFocus}
+            onCloseAutoFocus={onCloseAutoFocus}
             onEscapeKeyDown={suppressIfLocked}
             onPointerDownOutside={suppressIfLocked}
             onInteractOutside={suppressIfLocked}

@@ -1,5 +1,5 @@
 import type { JSX } from "@solidjs/web";
-import { type Component, createEffect, createSignal, Show } from "solid-js";
+import { type Component, createEffect, createSignal, Show, untrack } from "solid-js";
 import { handleSetDisplayName } from "../../actions/auth.actions";
 import { authState } from "../../stores/auth.store";
 
@@ -16,13 +16,13 @@ const NameField: Component<{
 }> = (props) => {
   const [editing, setEditing] = createSignal(false);
   const [value, setValue] = createSignal("");
-  function start(): void {
-    setValue(authState.displayName ?? "");
-    setEditing(true);
-  }
   createEffect(
     () => props.edit,
-    () => start(),
+    () => {
+      // Seed the draft once per edit request so a profile update keeps the draft.
+      setValue(untrack(() => authState.displayName) ?? "");
+      setEditing(true);
+    },
     { defer: true }
   );
   async function commit(): Promise<void> {

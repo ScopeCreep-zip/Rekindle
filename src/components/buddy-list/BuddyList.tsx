@@ -42,6 +42,7 @@ async function joinFriendGame(friend: Friend): Promise<void> {
 }
 
 const BuddyList: Component = () => {
+  const listRef = rovingList(".buddy-group-header, .buddy-item");
   const [selectedKey, setSelectedKey] = createSignal<string | null>(null);
   // A friend group's header selected instead (plan E7.15 IV5; null id = the default group).
   const [selectedGroup, setSelectedGroup] = createSignal<{ groupId: number | null } | null>(null);
@@ -291,7 +292,7 @@ const BuddyList: Component = () => {
   }
 
   return (
-    <ScrollArea class="buddy-list" ref={rovingList(".buddy-group-header, .buddy-item")}>
+    <ScrollArea class="buddy-list" ref={listRef}>
       <Show
         when={hasFriends()}
         fallback={
