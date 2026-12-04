@@ -310,6 +310,8 @@ fn every_reflowed_role_keeps_its_section() {
                     NodeRole::Views | NodeRole::View(_) | NodeRole::Slot(SlotKey::ChatArea) => {
                         S::Content
                     }
+                    // The authored toolbar mount stays out of the compact flow.
+                    NodeRole::Slot(SlotKey::DirectChatToolbar) => S::Frame,
                     NodeRole::Slot(_) => S::Composer,
                     _ => continue,
                 };

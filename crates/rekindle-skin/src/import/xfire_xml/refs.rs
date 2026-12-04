@@ -227,5 +227,8 @@ pub fn apply(
             kept,
         });
     }
+    if let Some(chat_ground) = tokens.get("bg.panel").cloned() {
+        tokens.insert("bg.chat".to_owned(), chat_ground);
+    }
     out
 }

@@ -111,3 +111,17 @@ fn every_pack_serves_its_popups() {
     assert!(stealth.contains_key("MainMenuPopup"));
     assert!(!top.iter().any(|n| n == "MainMenuPopup"), "{top:?}");
 }
+
+/// The author's ChatViewCG is the ground used by the transcript.
+#[test]
+fn alloy_serves_its_authored_chat_history_ground() {
+    let (_, pack) = find("builtin:alloy").unwrap();
+    let package = crate::package::read(pack.bytes).unwrap();
+    let manifest = crate::manifest::parse(&package).unwrap();
+    let (_, tokens) = crate::serve::active_resolved(&package, &manifest).unwrap();
+    let ground = tokens
+        .iter()
+        .find(|(entry, _)| entry.id == "bg.chat")
+        .unwrap();
+    assert_eq!(ground.1, crate::import::walk::color([153, 153, 153]));
+}

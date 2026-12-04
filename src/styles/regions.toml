@@ -30,14 +30,14 @@
 [selectors]
 'html' = { on = ["--color-xfire-bg-dark"] }
 'body' = { on = ["--color-xfire-bg-dark"] }
-'.attachment-card-filename' = { on = ["--color-xfire-bg 88% over --color-xfire-bg-dark", "--color-xfire-bg 88% over --color-xfire-bg-panel"] }
+'.attachment-card-filename' = { on = ["--color-xfire-bg 88% over --color-xfire-bg-dark", "--color-xfire-bg 88% over --color-xfire-bg-panel", "--color-xfire-bg 88% over --color-xfire-bg-chat"] }
 '.buddy-name' = { on = ["--color-xfire-accent 30% over --color-xfire-bg-dark", "--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-status"] }
 '.settings-list-name' = { on = ["--color-xfire-bg-panel"] }
-'.chat-message-sender-other' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
-'.reaction-chip-count' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
+'.chat-message-sender-other' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
+'.reaction-chip-count' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
 '.voice-panel-status-disconnected' = { on = ["--color-xfire-bg-status"] }
 '.settings-hint-inline' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
-'.chat-message-sender-self' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
+'.chat-message-sender-self' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
 '.xfire-titlebar-text' = { on = ["--color-xfire-titlebar-start", "--color-xfire-titlebar-end"] }
 '.form-input' = { on = ["--color-xfire-input-bg"] }
 '.form-select' = { on = ["--color-xfire-input-bg"] }
@@ -147,8 +147,8 @@
 '.status-dot-busy' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-primary", "--color-xfire-bg-panel", "--color-xfire-accent 30% over --color-xfire-bg-dark"], graphic = true }
 '.status-dot-ingame' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-primary", "--color-xfire-bg-panel", "--color-xfire-accent 30% over --color-xfire-bg-dark"], graphic = true }
 '.status-dot-offline' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-primary", "--color-xfire-bg-panel", "--color-xfire-accent 30% over --color-xfire-bg-dark"], graphic = true }
-'.chat-message-body' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
-'.chat-message-timestamp' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
+'.chat-message-body' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
+'.chat-message-timestamp' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
 '.message-input' = { on = ["--color-xfire-bg-input"] }
 '.message-input::placeholder' = { on = ["--color-xfire-bg-input"] }
 '.message-input:disabled' = { on = ["--color-xfire-bg-input"] }
@@ -378,22 +378,22 @@
 '.chat-peer-status' = { on = ["--color-xfire-bg-panel 80% over --color-xfire-bg-dark"] }
 '.chat-peer-status-label' = { on = ["--color-xfire-bg-panel 80% over --color-xfire-bg-dark", "--color-xfire-bg-panel"] }
 '.chat-awaiting-accept' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
-'.message-status-sending' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
-'.message-status-sent' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
-'.message-status-queued' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
-'.message-status-failed' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
-'.message-status-awaiting_key' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
-'.message-status-note' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
-'.message-status-note-failed' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
+'.message-status-sending' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
+'.message-status-sent' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
+'.message-status-queued' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
+'.message-status-failed' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
+'.message-status-awaiting_key' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
+'.message-status-note' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
+'.message-status-note-failed' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
 '.network-banner' = { on = ["--color-xfire-away 30% over --color-xfire-bg-dark"] }
 '.route-paused-status' = { on = ["--color-xfire-danger 30% over --color-xfire-bg-dark"] }
 '.action-bar-icon-btn' = { on = ["--color-xfire-bg-dark"], on_hover = ["--color-xfire-accent 15% over --color-xfire-bg-dark"] }
 '.chat-safety-btn' = { on = ["--color-xfire-bg-panel 80% over --color-xfire-bg-dark", "--color-xfire-bg-panel"], on_hover = ["--color-xfire-text-dim 15% over --color-xfire-bg-panel 80% over --color-xfire-bg-dark"] }
 '.chat-call-btn' = { on = ["--color-xfire-bg-panel 80% over --color-xfire-bg-dark", "--color-xfire-bg-panel"], on_hover = ["--color-xfire-online 20% over --color-xfire-bg-panel 80% over --color-xfire-bg-dark"] }
 '.chat-call-btn-active' = { on = ["--color-xfire-bg-panel 80% over --color-xfire-bg-dark", "--color-xfire-bg-panel"], on_hover = ["--color-xfire-busy 20% over --color-xfire-bg-panel 80% over --color-xfire-bg-dark"] }
-'.message-retry-btn' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
-'.message-retry-btn:hover' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
-'.message-discard-btn' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
+'.message-retry-btn' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
+'.message-retry-btn:hover' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
+'.message-discard-btn' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
 '.settings-value' = { on = ["--color-xfire-bg-panel"] }
 '.settings-value-mono' = { on = ["--color-xfire-bg-panel"] }
 '.settings-copy-btn' = { on = ["--color-xfire-overlay 8% over --color-xfire-bg-dark", "--color-xfire-overlay 8% over --color-xfire-bg-panel"], on_hover = ["--color-xfire-overlay 15% over --color-xfire-bg-dark", "--color-xfire-overlay 15% over --color-xfire-bg-panel"] }
@@ -452,7 +452,7 @@
 '.reply-preview-close:hover' = { on = ["--color-xfire-accent 10% over --color-xfire-bg-dark"] }
 '.reply-snippet' = { on = ["--color-xfire-overlay 4% over --color-xfire-bg-dark", "--color-xfire-overlay 4% over --color-xfire-bg-panel"], on_hover = ["--color-xfire-overlay 8% over --color-xfire-bg-dark", "--color-xfire-overlay 8% over --color-xfire-bg-panel"] }
 '.reply-snippet-sender' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
-'.reaction-chip-active .reaction-chip-count' = { on = ["--color-xfire-accent 9% over --color-xfire-bg-dark", "--color-xfire-accent 9% over --color-xfire-bg-panel"] }
+'.reaction-chip-active .reaction-chip-count' = { on = ["--color-xfire-accent 9% over --color-xfire-bg-dark", "--color-xfire-accent 9% over --color-xfire-bg-panel", "--color-xfire-accent 9% over --color-xfire-bg-chat"] }
 '.pin-panel-empty' = { on = ["--color-xfire-bg-dark"] }
 '.pin-panel-item-sender' = { on = ["--color-xfire-bg-dark"] }
 '.pin-panel-item-body' = { on = ["--color-xfire-bg-dark"] }
@@ -491,14 +491,14 @@
 '.thread-list-section' = { on = ["--color-xfire-bg-dark"] }
 '.thread-panel-archived' = { on = ["--color-xfire-bg-dark"] }
 '.thread-starter-badge' = { on = ["--color-xfire-accent 6% over --color-xfire-bg-dark", "--color-xfire-accent 6% over --color-xfire-bg-panel"], on_hover = ["--color-xfire-accent 9% over --color-xfire-bg-dark", "--color-xfire-accent 9% over --color-xfire-bg-panel"] }
-'.message-action-btn' = { on = ["--color-xfire-bg-panel"] }
-'.message-action-btn:hover' = { on = ["--color-xfire-overlay 10% over --color-xfire-bg-panel"] }
+'.message-action-btn' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
+'.message-action-btn:hover' = { on = ["--color-xfire-overlay 10% over --color-xfire-bg-panel", "--color-xfire-overlay 10% over --color-xfire-bg-chat"] }
 '.edit-indicator' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
 '.edit-mode-header' = { on = ["--color-xfire-accent 15% over --color-xfire-bg-dark"] }
 '.edit-mode-cancel' = { on = ["--color-xfire-accent 15% over --color-xfire-bg-dark"] }
 '.edit-mode-cancel:hover' = { on = ["--color-xfire-accent 15% over --color-xfire-bg-dark"] }
-'.messages-loading-spinner' = { on = ["--color-xfire-bg-panel"] }
-'.dm-history-gap' = { on = ["--color-xfire-bg-panel"] }
+'.messages-loading-spinner' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
+'.dm-history-gap' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
 '.stage-panel-request-btn:disabled' = { on = ["--color-xfire-accent 16% over --color-xfire-bg-tertiary"] }
 '.channel-topic' = { on = ["--color-xfire-bg-dark"] }
 '.channel-topic-denied' = { on = ["--color-xfire-bg-dark"] }
@@ -561,17 +561,17 @@
 '.profile-editor-label' = { on = ["--color-xfire-bg-panel"] }
 '.profile-editor-input' = { on = ["--color-xfire-bg 80% over --color-xfire-bg-panel"] }
 '.profile-editor-textarea' = { on = ["--color-xfire-bg 80% over --color-xfire-bg-panel"] }
-'.message-list-mod-btn' = { on = ["--color-xfire-bg-panel"] }
-'.message-list-mod-btn:hover' = { on = ["--color-xfire-bg-panel"] }
+'.message-list-mod-btn' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
+'.message-list-mod-btn:hover' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
 '.message-list-selection-count' = { on = ["--color-xfire-accent 15% over --color-xfire-bg"] }
 '.message-list-selection-btn' = { on = ["--color-xfire-accent 15% over --color-xfire-accent 15% over --color-xfire-bg"], on_hover = ["--color-xfire-accent 25% over --color-xfire-accent 15% over --color-xfire-bg"] }
-'.attachment-card-icon' = { on = ["--color-xfire-bg 88% over --color-xfire-bg-dark", "--color-xfire-bg 88% over --color-xfire-bg-panel"] }
-'.attachment-card-icon-ready' = { on = ["--color-xfire-bg 88% over --color-xfire-bg-dark", "--color-xfire-bg 88% over --color-xfire-bg-panel"] }
-'.attachment-card-info' = { on = ["--color-xfire-bg 88% over --color-xfire-bg-dark", "--color-xfire-bg 88% over --color-xfire-bg-panel"] }
-'.attachment-card-btn' = { on = ["--color-xfire-accent 18% over --color-xfire-bg 88% over --color-xfire-bg-dark", "--color-xfire-accent 18% over --color-xfire-bg 88% over --color-xfire-bg-panel"], on_hover = ["--color-xfire-accent 30% over --color-xfire-bg 88% over --color-xfire-bg-dark", "--color-xfire-accent 30% over --color-xfire-bg 88% over --color-xfire-bg-panel"] }
-'.attachment-card-pin-btn' = { on = ["--color-xfire-bg 88% over --color-xfire-bg-dark", "--color-xfire-bg 88% over --color-xfire-bg-panel"] }
-'.attachment-card-pin-btn:hover' = { on = ["--color-xfire-bg 88% over --color-xfire-bg-dark", "--color-xfire-bg 88% over --color-xfire-bg-panel"] }
-'.attachment-card-pin-btn-active' = { on = ["--color-xfire-bg 88% over --color-xfire-bg-dark", "--color-xfire-bg 88% over --color-xfire-bg-panel"] }
+'.attachment-card-icon' = { on = ["--color-xfire-bg 88% over --color-xfire-bg-dark", "--color-xfire-bg 88% over --color-xfire-bg-panel", "--color-xfire-bg 88% over --color-xfire-bg-chat"] }
+'.attachment-card-icon-ready' = { on = ["--color-xfire-bg 88% over --color-xfire-bg-dark", "--color-xfire-bg 88% over --color-xfire-bg-panel", "--color-xfire-bg 88% over --color-xfire-bg-chat"] }
+'.attachment-card-info' = { on = ["--color-xfire-bg 88% over --color-xfire-bg-dark", "--color-xfire-bg 88% over --color-xfire-bg-panel", "--color-xfire-bg 88% over --color-xfire-bg-chat"] }
+'.attachment-card-btn' = { on = ["--color-xfire-accent 18% over --color-xfire-bg 88% over --color-xfire-bg-dark", "--color-xfire-accent 18% over --color-xfire-bg 88% over --color-xfire-bg-panel", "--color-xfire-accent 18% over --color-xfire-bg 88% over --color-xfire-bg-chat"], on_hover = ["--color-xfire-accent 30% over --color-xfire-bg 88% over --color-xfire-bg-dark", "--color-xfire-accent 30% over --color-xfire-bg 88% over --color-xfire-bg-panel", "--color-xfire-accent 30% over --color-xfire-bg 88% over --color-xfire-bg-chat"] }
+'.attachment-card-pin-btn' = { on = ["--color-xfire-bg 88% over --color-xfire-bg-dark", "--color-xfire-bg 88% over --color-xfire-bg-panel", "--color-xfire-bg 88% over --color-xfire-bg-chat"] }
+'.attachment-card-pin-btn:hover' = { on = ["--color-xfire-bg 88% over --color-xfire-bg-dark", "--color-xfire-bg 88% over --color-xfire-bg-panel", "--color-xfire-bg 88% over --color-xfire-bg-chat"] }
+'.attachment-card-pin-btn-active' = { on = ["--color-xfire-bg 88% over --color-xfire-bg-dark", "--color-xfire-bg 88% over --color-xfire-bg-panel", "--color-xfire-bg 88% over --color-xfire-bg-chat"] }
 '.message-input-attach-btn' = { on = ["--color-xfire-bg-dark"] }
 '.message-input-mic-btn' = { on = ["--color-xfire-bg-dark"] }
 '.message-input-attach-btn:hover' = { on = ["--color-xfire-bg-dark"] }
@@ -583,7 +583,7 @@
 '.message-input-send-btn' = { on = ["--color-xfire-bg-dark"] }
 '.message-input-send-btn:disabled' = { on = ["--color-xfire-bg-dark"] }
 '.voice-message-play-btn' = { on = ["--color-xfire-accent"] }
-'.voice-message-duration' = { on = ["--color-xfire-bg 88% over --color-xfire-bg-dark", "--color-xfire-bg 88% over --color-xfire-bg-panel"] }
+'.voice-message-duration' = { on = ["--color-xfire-bg 88% over --color-xfire-bg-dark", "--color-xfire-bg 88% over --color-xfire-bg-panel", "--color-xfire-bg 88% over --color-xfire-bg-chat"] }
 '.removal-banner' = { on = ["--color-xfire-busy 30% over --color-xfire-bg-dark"] }
 '.plate-gate-banner-text' = { on = ["--color-xfire-bg-panel"] }
 '.plate-gate-banner-btn' = { on = ["--color-xfire-accent"] }
@@ -591,8 +591,8 @@
 '.governance-publication-pending' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg"] }
 '.governance-publication-failed' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg"] }
 '.community-device-notice' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg"] }
-'.message-forwarded-header' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
-'.message-forwarded-icon' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
+'.message-forwarded-header' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
+'.message-forwarded-icon' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
 '.forward-dialog-title' = { on = ["--color-xfire-bg"] }
 '.forward-dialog-close' = { on = ["--color-xfire-bg"] }
 '.forward-dialog-close:hover' = { on = ["--color-xfire-bg"] }
@@ -637,18 +637,18 @@
 '.welcome-channel-entry' = { on = ["--color-xfire-bg-secondary"], on_hover = ["--color-xfire-bg-tertiary"] }
 '.welcome-channel-name' = { on = ["--color-xfire-bg-secondary"] }
 '.welcome-channel-desc' = { on = ["--color-xfire-bg-secondary"] }
-'.message-removed' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
-'.message-decrypt-failed' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
-'.message-decrypt-failed-icon' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
-'.message-damaged' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
-'.message-held' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
-'.message-held[data-admission="refused"]' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
-'.message-damaged-icon' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"], graphic = true }
+'.message-removed' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
+'.message-decrypt-failed' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
+'.message-decrypt-failed-icon' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
+'.message-damaged' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
+'.message-held' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
+'.message-held[data-admission="refused"]' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
+'.message-damaged-icon' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-chat"], graphic = true }
 '.key-pending-notice' = { on = ["--color-xfire-accent 20% over --color-xfire-bg-dark"] }
 '.key-pending-since' = { on = ["--color-xfire-accent 20% over --color-xfire-bg-dark"] }
 '.channel-locked-icon' = { on = ["--color-xfire-accent 25% over --color-xfire-bg-dark", "--color-xfire-bg-dark"], graphic = true }
-'.message-automod-blur' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
-'.message-automod-reveal-btn' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
+'.message-automod-blur' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
+'.message-automod-reveal-btn' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
 '.poll-card-question' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg-panel 90% over --color-xfire-bg-dark"] }
 '.poll-card-status' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg-panel 90% over --color-xfire-bg-dark"] }
 '.poll-card-meta' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg-panel 90% over --color-xfire-bg-dark"] }
@@ -660,11 +660,12 @@
 '.relay-row-badge' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
 '.push-relay-platform' = { on = ["--color-xfire-bg-dark"] }
 '.push-relay-watch-count' = { on = ["--color-xfire-bg-dark"] }
-'.chat-mention' = { on = ["--color-xfire-accent 9% over --color-xfire-bg-dark", "--color-xfire-accent 9% over --color-xfire-bg-panel"] }
-'.chat-mention-everyone' = { on = ["--color-xfire-mention-everyone 22% over --color-xfire-bg-dark", "--color-xfire-mention-everyone 22% over --color-xfire-bg-panel"] }
-'.chat-mention-here' = { on = ["--color-xfire-mention-everyone 22% over --color-xfire-bg-dark", "--color-xfire-mention-everyone 22% over --color-xfire-bg-panel"] }
-'.chat-mention-role' = { on = ["--color-xfire-mention-role 20% over --color-xfire-bg-dark", "--color-xfire-mention-role 20% over --color-xfire-bg-panel"] }
+'.chat-mention' = { on = ["--color-xfire-accent 9% over --color-xfire-bg-dark", "--color-xfire-accent 9% over --color-xfire-bg-panel", "--color-xfire-accent 9% over --color-xfire-bg-chat"] }
+'.chat-mention-everyone' = { on = ["--color-xfire-mention-everyone 22% over --color-xfire-bg-dark", "--color-xfire-mention-everyone 22% over --color-xfire-bg-panel", "--color-xfire-mention-everyone 22% over --color-xfire-bg-chat"] }
+'.chat-mention-here' = { on = ["--color-xfire-mention-everyone 22% over --color-xfire-bg-dark", "--color-xfire-mention-everyone 22% over --color-xfire-bg-panel", "--color-xfire-mention-everyone 22% over --color-xfire-bg-chat"] }
+'.chat-mention-role' = { on = ["--color-xfire-mention-role 20% over --color-xfire-bg-dark", "--color-xfire-mention-role 20% over --color-xfire-bg-panel", "--color-xfire-mention-role 20% over --color-xfire-bg-chat"] }
 '.chat-mention-self' = { on = ["--color-xfire-mention-self 28% over --color-xfire-bg-dark", "--color-xfire-mention-self 28% over --color-xfire-bg-panel"] }
+'.chat-message-area .chat-mention-self' = { on = ["--color-xfire-mention-self 15% over --color-xfire-bg-chat"] }
 '.group-dm-count' = { on = ["--color-xfire-bg-dark"] }
 '.group-dm-picker-hint' = { on = ["--color-xfire-bg-panel"] }
 '.group-dm-picker-reason' = { on = ["--color-xfire-bg-panel"] }
@@ -687,8 +688,8 @@
 '.chat-disappearing-amount' = { on = ["--color-xfire-bg-input"] }
 '.chat-disappearing-unit' = { on = ["--color-xfire-bg-input"] }
 '.chat-disappearing-set' = { on = ["--color-xfire-accent"] }
-'.dm-timer-notice' = { on = ["--color-xfire-bg-panel"] }
-'.message-expiry' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
+'.dm-timer-notice' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
+'.message-expiry' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
 
 # `@layer sec` (plan E7.7.0b): the reserved `--sec-*` grounds, measured on
 # the dark, light and `prefers-contrast: more` values of `global.css`.

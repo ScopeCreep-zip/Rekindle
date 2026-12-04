@@ -4,6 +4,7 @@
 export type SkinTokenId =
   | "bg.dark"
   | "bg.panel"
+  | "bg.chat"
   | "bg.input"
   | "bg.status"
   | "bg.base"
@@ -79,6 +80,7 @@ export type SkinTokenId =
 const CSS_PROPERTY: Readonly<Record<SkinTokenId, string>> = {
   "bg.dark": "--color-xfire-bg-dark",
   "bg.panel": "--color-xfire-bg-panel",
+  "bg.chat": "--color-xfire-bg-chat",
   "bg.input": "--color-xfire-bg-input",
   "bg.status": "--color-xfire-bg-status",
   "bg.base": "--color-xfire-bg",

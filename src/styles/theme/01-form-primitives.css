@@ -19,6 +19,10 @@
     padding: 12px;
   }
 
+  .chat-window .chat-message-area {
+    background: var(--color-xfire-bg-chat);
+  }
+
   .chat-message {
     margin-bottom: 4px;
     position: relative;

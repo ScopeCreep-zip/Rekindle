@@ -57,22 +57,31 @@
 .analytics-sparkline-label	text	var(--color-xfire-text-dim)	--color-xfire-bg-panel	1.0	false
 .announcement-icon	text	var(--color-xfire-accent-text)	--color-xfire-accent 25% over --color-xfire-bg-dark	1.0	false
 .announcement-icon	text	var(--color-xfire-accent-text)	--color-xfire-bg-dark	1.0	false
+.attachment-card-btn	text	var(--color-xfire-text)	--color-xfire-accent 18% over --color-xfire-bg 88% over --color-xfire-bg-chat	1.0	false
 .attachment-card-btn	text	var(--color-xfire-text)	--color-xfire-accent 18% over --color-xfire-bg 88% over --color-xfire-bg-dark	1.0	false
 .attachment-card-btn	text	var(--color-xfire-text)	--color-xfire-accent 18% over --color-xfire-bg 88% over --color-xfire-bg-panel	1.0	false
+.attachment-card-btn	text hovered	var(--color-xfire-text)	--color-xfire-accent 30% over --color-xfire-bg 88% over --color-xfire-bg-chat	1.0	false
 .attachment-card-btn	text hovered	var(--color-xfire-text)	--color-xfire-accent 30% over --color-xfire-bg 88% over --color-xfire-bg-dark	1.0	false
 .attachment-card-btn	text hovered	var(--color-xfire-text)	--color-xfire-accent 30% over --color-xfire-bg 88% over --color-xfire-bg-panel	1.0	false
+.attachment-card-filename	text	var(--color-xfire-text)	--color-xfire-bg 88% over --color-xfire-bg-chat	1.0	false
 .attachment-card-filename	text	var(--color-xfire-text)	--color-xfire-bg 88% over --color-xfire-bg-dark	1.0	false
 .attachment-card-filename	text	var(--color-xfire-text)	--color-xfire-bg 88% over --color-xfire-bg-panel	1.0	false
+.attachment-card-icon	text	var(--color-xfire-text-dim)	--color-xfire-bg 88% over --color-xfire-bg-chat	1.0	false
 .attachment-card-icon	text	var(--color-xfire-text-dim)	--color-xfire-bg 88% over --color-xfire-bg-dark	1.0	false
 .attachment-card-icon	text	var(--color-xfire-text-dim)	--color-xfire-bg 88% over --color-xfire-bg-panel	1.0	false
+.attachment-card-icon-ready	text	var(--color-xfire-accent-text)	--color-xfire-bg 88% over --color-xfire-bg-chat	1.0	false
 .attachment-card-icon-ready	text	var(--color-xfire-accent-text)	--color-xfire-bg 88% over --color-xfire-bg-dark	1.0	false
 .attachment-card-icon-ready	text	var(--color-xfire-accent-text)	--color-xfire-bg 88% over --color-xfire-bg-panel	1.0	false
+.attachment-card-info	text	var(--color-xfire-text-dim)	--color-xfire-bg 88% over --color-xfire-bg-chat	1.0	false
 .attachment-card-info	text	var(--color-xfire-text-dim)	--color-xfire-bg 88% over --color-xfire-bg-dark	1.0	false
 .attachment-card-info	text	var(--color-xfire-text-dim)	--color-xfire-bg 88% over --color-xfire-bg-panel	1.0	false
+.attachment-card-pin-btn	text	var(--color-xfire-text-dim)	--color-xfire-bg 88% over --color-xfire-bg-chat	1.0	false
 .attachment-card-pin-btn	text	var(--color-xfire-text-dim)	--color-xfire-bg 88% over --color-xfire-bg-dark	1.0	false
 .attachment-card-pin-btn	text	var(--color-xfire-text-dim)	--color-xfire-bg 88% over --color-xfire-bg-panel	1.0	false
+.attachment-card-pin-btn-active	text	var(--color-xfire-accent-text)	--color-xfire-bg 88% over --color-xfire-bg-chat	1.0	false
 .attachment-card-pin-btn-active	text	var(--color-xfire-accent-text)	--color-xfire-bg 88% over --color-xfire-bg-dark	1.0	false
 .attachment-card-pin-btn-active	text	var(--color-xfire-accent-text)	--color-xfire-bg 88% over --color-xfire-bg-panel	1.0	false
+.attachment-card-pin-btn:hover	text	var(--color-xfire-text)	--color-xfire-bg 88% over --color-xfire-bg-chat	1.0	false
 .attachment-card-pin-btn:hover	text	var(--color-xfire-text)	--color-xfire-bg 88% over --color-xfire-bg-dark	1.0	false
 .attachment-card-pin-btn:hover	text	var(--color-xfire-text)	--color-xfire-bg 88% over --color-xfire-bg-panel	1.0	false
 .audit-log-action	text	var(--color-xfire-text-primary)	--color-xfire-bg-secondary	1.0	false
@@ -204,22 +213,31 @@
 .chat-disappearing-preset	text hovered	var(--color-xfire-text)	--color-xfire-overlay 5% over --color-xfire-bg-panel	1.0	false
 .chat-disappearing-set	text	var(--color-xfire-text-on-fill)	--color-xfire-accent	1.0	false
 .chat-disappearing-unit	text	var(--color-xfire-text)	--color-xfire-bg-input	1.0	false
+.chat-mention	text	var(--color-xfire-accent-text)	--color-xfire-accent 9% over --color-xfire-bg-chat	1.0	false
 .chat-mention	text	var(--color-xfire-accent-text)	--color-xfire-accent 9% over --color-xfire-bg-dark	1.0	false
 .chat-mention	text	var(--color-xfire-accent-text)	--color-xfire-accent 9% over --color-xfire-bg-panel	1.0	false
+.chat-mention-everyone	text	var(--color-xfire-mention-everyone)	--color-xfire-mention-everyone 22% over --color-xfire-bg-chat	1.0	false
 .chat-mention-everyone	text	var(--color-xfire-mention-everyone)	--color-xfire-mention-everyone 22% over --color-xfire-bg-dark	1.0	false
 .chat-mention-everyone	text	var(--color-xfire-mention-everyone)	--color-xfire-mention-everyone 22% over --color-xfire-bg-panel	1.0	false
+.chat-mention-here	text	var(--color-xfire-mention-everyone)	--color-xfire-mention-everyone 22% over --color-xfire-bg-chat	1.0	false
 .chat-mention-here	text	var(--color-xfire-mention-everyone)	--color-xfire-mention-everyone 22% over --color-xfire-bg-dark	1.0	false
 .chat-mention-here	text	var(--color-xfire-mention-everyone)	--color-xfire-mention-everyone 22% over --color-xfire-bg-panel	1.0	false
+.chat-mention-role	text	var(--color-xfire-mention-role)	--color-xfire-mention-role 20% over --color-xfire-bg-chat	1.0	false
 .chat-mention-role	text	var(--color-xfire-mention-role)	--color-xfire-mention-role 20% over --color-xfire-bg-dark	1.0	false
 .chat-mention-role	text	var(--color-xfire-mention-role)	--color-xfire-mention-role 20% over --color-xfire-bg-panel	1.0	false
 .chat-mention-self	text	var(--color-xfire-mention-self)	--color-xfire-mention-self 28% over --color-xfire-bg-dark	1.0	false
 .chat-mention-self	text	var(--color-xfire-mention-self)	--color-xfire-mention-self 28% over --color-xfire-bg-panel	1.0	false
+.chat-message-area .chat-mention-self	text	var(--color-xfire-mention-self)	--color-xfire-mention-self 15% over --color-xfire-bg-chat	1.0	false
+.chat-message-body	text	var(--color-xfire-text)	--color-xfire-bg-chat	1.0	false
 .chat-message-body	text	var(--color-xfire-text)	--color-xfire-bg-dark	1.0	false
 .chat-message-body	text	var(--color-xfire-text)	--color-xfire-bg-panel	1.0	false
+.chat-message-sender-other	text	var(--color-xfire-text-dim)	--color-xfire-bg-chat	1.0	false
 .chat-message-sender-other	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
 .chat-message-sender-other	text	var(--color-xfire-text-dim)	--color-xfire-bg-panel	1.0	false
+.chat-message-sender-self	text	var(--color-xfire-text)	--color-xfire-bg-chat	1.0	false
 .chat-message-sender-self	text	var(--color-xfire-text)	--color-xfire-bg-dark	1.0	false
 .chat-message-sender-self	text	var(--color-xfire-text)	--color-xfire-bg-panel	1.0	false
+.chat-message-timestamp	text	var(--color-xfire-text-timestamp)	--color-xfire-bg-chat	1.0	false
 .chat-message-timestamp	text	var(--color-xfire-text-timestamp)	--color-xfire-bg-dark	1.0	false
 .chat-message-timestamp	text	var(--color-xfire-text-timestamp)	--color-xfire-bg-panel	1.0	false
 .chat-peer-status	text	var(--color-xfire-text-dim)	--color-xfire-bg-panel 80% over --color-xfire-bg-dark	1.0	false
@@ -259,7 +277,9 @@
 .context-menu-item-danger	text hovered	var(--color-xfire-danger-text)	--color-xfire-busy 12% over --color-xfire-bg-panel	1.0	false
 .context-menu-item-reason	text	var(--color-xfire-text-disabled)	--color-xfire-bg-panel	1.0	false
 .context-menu-item[data-disabled]	text	var(--color-xfire-text-disabled)	--color-xfire-bg-panel	1.0	false
+.dm-history-gap	text	var(--color-xfire-text-dim)	--color-xfire-bg-chat	1.0	false
 .dm-history-gap	text	var(--color-xfire-text-dim)	--color-xfire-bg-panel	1.0	false
+.dm-timer-notice	text	var(--color-xfire-text-dim)	--color-xfire-bg-chat	1.0	false
 .dm-timer-notice	text	var(--color-xfire-text-dim)	--color-xfire-bg-panel	1.0	false
 .edit-indicator	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
 .edit-indicator	text	var(--color-xfire-text-dim)	--color-xfire-bg-panel	1.0	false
@@ -472,30 +492,44 @@
 .menu-dropdown-item-danger	text	var(--color-xfire-danger-text)	--color-xfire-bg-panel	1.0	false
 .menu-dropdown-item-danger	text hovered	var(--color-xfire-danger-text)	--color-xfire-busy 12% over --color-xfire-bg-panel	1.0	false
 .menu-dropdown-item-disabled	text	var(--color-xfire-text-dim)	--color-xfire-bg-panel	1.0	false
+.message-action-btn	text	var(--color-xfire-text-dim)	--color-xfire-bg-chat	1.0	false
 .message-action-btn	text	var(--color-xfire-text-dim)	--color-xfire-bg-panel	1.0	false
+.message-action-btn:hover	text	var(--color-xfire-text)	--color-xfire-overlay 10% over --color-xfire-bg-chat	1.0	false
 .message-action-btn:hover	text	var(--color-xfire-text)	--color-xfire-overlay 10% over --color-xfire-bg-panel	1.0	false
+.message-automod-blur	text	var(--color-xfire-text-secondary)	--color-xfire-bg-chat	1.0	false
 .message-automod-blur	text	var(--color-xfire-text-secondary)	--color-xfire-bg-dark	1.0	false
 .message-automod-blur	text	var(--color-xfire-text-secondary)	--color-xfire-bg-panel	1.0	false
+.message-automod-reveal-btn	text	var(--color-xfire-text)	--color-xfire-bg-chat	1.0	false
 .message-automod-reveal-btn	text	var(--color-xfire-text)	--color-xfire-bg-dark	1.0	false
 .message-automod-reveal-btn	text	var(--color-xfire-text)	--color-xfire-bg-panel	1.0	false
+.message-damaged	text	var(--color-xfire-danger-text)	--color-xfire-bg-chat	1.0	false
 .message-damaged	text	var(--color-xfire-danger-text)	--color-xfire-bg-dark	1.0	false
 .message-damaged	text	var(--color-xfire-danger-text)	--color-xfire-bg-panel	1.0	false
+.message-damaged-icon	text	var(--color-xfire-danger-text)	--color-xfire-bg-chat	1.0	true
 .message-damaged-icon	text	var(--color-xfire-danger-text)	--color-xfire-bg-dark	1.0	true
 .message-damaged-icon	text	var(--color-xfire-danger-text)	--color-xfire-bg-panel	1.0	true
+.message-decrypt-failed	text	var(--color-xfire-text-secondary)	--color-xfire-bg-chat	1.0	false
 .message-decrypt-failed	text	var(--color-xfire-text-secondary)	--color-xfire-bg-dark	1.0	false
 .message-decrypt-failed	text	var(--color-xfire-text-secondary)	--color-xfire-bg-panel	1.0	false
+.message-decrypt-failed-icon	text	var(--color-xfire-text-secondary)	--color-xfire-bg-chat	1.0	false
 .message-decrypt-failed-icon	text	var(--color-xfire-text-secondary)	--color-xfire-bg-dark	1.0	false
 .message-decrypt-failed-icon	text	var(--color-xfire-text-secondary)	--color-xfire-bg-panel	1.0	false
+.message-discard-btn	text	var(--color-xfire-danger-text)	--color-xfire-bg-chat	1.0	false
 .message-discard-btn	text	var(--color-xfire-danger-text)	--color-xfire-bg-dark	1.0	false
 .message-discard-btn	text	var(--color-xfire-danger-text)	--color-xfire-bg-panel	1.0	false
+.message-expiry	text	var(--color-xfire-text-timestamp)	--color-xfire-bg-chat	1.0	false
 .message-expiry	text	var(--color-xfire-text-timestamp)	--color-xfire-bg-dark	1.0	false
 .message-expiry	text	var(--color-xfire-text-timestamp)	--color-xfire-bg-panel	1.0	false
+.message-forwarded-header	text	var(--color-xfire-text-dim)	--color-xfire-bg-chat	1.0	false
 .message-forwarded-header	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
 .message-forwarded-header	text	var(--color-xfire-text-dim)	--color-xfire-bg-panel	1.0	false
+.message-forwarded-icon	text	var(--color-xfire-accent-text)	--color-xfire-bg-chat	1.0	false
 .message-forwarded-icon	text	var(--color-xfire-accent-text)	--color-xfire-bg-dark	1.0	false
 .message-forwarded-icon	text	var(--color-xfire-accent-text)	--color-xfire-bg-panel	1.0	false
+.message-held	text	var(--color-xfire-text-secondary)	--color-xfire-bg-chat	1.0	false
 .message-held	text	var(--color-xfire-text-secondary)	--color-xfire-bg-dark	1.0	false
 .message-held	text	var(--color-xfire-text-secondary)	--color-xfire-bg-panel	1.0	false
+.message-held[data-admission="refused"]	text	var(--color-xfire-danger-text)	--color-xfire-bg-chat	1.0	false
 .message-held[data-admission="refused"]	text	var(--color-xfire-danger-text)	--color-xfire-bg-dark	1.0	false
 .message-held[data-admission="refused"]	text	var(--color-xfire-danger-text)	--color-xfire-bg-panel	1.0	false
 .message-input	text	var(--color-xfire-text)	--color-xfire-bg-input	1.0	false
@@ -518,31 +552,44 @@
 .message-link-preview-description	text	var(--color-xfire-text-secondary)	--color-xfire-bg-secondary	1.0	false
 .message-link-preview-site	text	var(--color-xfire-text-dim)	--color-xfire-bg-secondary	1.0	false
 .message-link-preview-title	text	var(--color-xfire-text-primary)	--color-xfire-bg-secondary	1.0	false
+.message-list-mod-btn	text	var(--color-xfire-text-dim)	--color-xfire-bg-chat	1.0	false
 .message-list-mod-btn	text	var(--color-xfire-text-dim)	--color-xfire-bg-panel	1.0	false
+.message-list-mod-btn:hover	text	var(--color-xfire-text)	--color-xfire-bg-chat	1.0	false
 .message-list-mod-btn:hover	text	var(--color-xfire-text)	--color-xfire-bg-panel	1.0	false
 .message-list-selection-btn	text	var(--color-xfire-text)	--color-xfire-accent 15% over --color-xfire-accent 15% over --color-xfire-bg	1.0	false
 .message-list-selection-btn	text hovered	var(--color-xfire-text)	--color-xfire-accent 25% over --color-xfire-accent 15% over --color-xfire-bg	1.0	false
 .message-list-selection-count	text	var(--color-xfire-text)	--color-xfire-accent 15% over --color-xfire-bg	1.0	false
+.message-removed	text	var(--color-xfire-text-secondary)	--color-xfire-bg-chat	1.0	false
 .message-removed	text	var(--color-xfire-text-secondary)	--color-xfire-bg-dark	1.0	false
 .message-removed	text	var(--color-xfire-text-secondary)	--color-xfire-bg-panel	1.0	false
+.message-retry-btn	text	var(--color-xfire-danger-text)	--color-xfire-bg-chat	1.0	false
 .message-retry-btn	text	var(--color-xfire-danger-text)	--color-xfire-bg-dark	1.0	false
 .message-retry-btn	text	var(--color-xfire-danger-text)	--color-xfire-bg-panel	1.0	false
+.message-retry-btn:hover	text	var(--color-xfire-text)	--color-xfire-bg-chat	1.0	false
 .message-retry-btn:hover	text	var(--color-xfire-text)	--color-xfire-bg-dark	1.0	false
 .message-retry-btn:hover	text	var(--color-xfire-text)	--color-xfire-bg-panel	1.0	false
+.message-status-awaiting_key	text	var(--color-xfire-away-text)	--color-xfire-bg-chat	1.0	false
 .message-status-awaiting_key	text	var(--color-xfire-away-text)	--color-xfire-bg-dark	1.0	false
 .message-status-awaiting_key	text	var(--color-xfire-away-text)	--color-xfire-bg-panel	1.0	false
+.message-status-failed	text	var(--color-xfire-danger-text)	--color-xfire-bg-chat	1.0	false
 .message-status-failed	text	var(--color-xfire-danger-text)	--color-xfire-bg-dark	1.0	false
 .message-status-failed	text	var(--color-xfire-danger-text)	--color-xfire-bg-panel	1.0	false
+.message-status-note	text	var(--color-xfire-away-text)	--color-xfire-bg-chat	1.0	false
 .message-status-note	text	var(--color-xfire-away-text)	--color-xfire-bg-dark	1.0	false
 .message-status-note	text	var(--color-xfire-away-text)	--color-xfire-bg-panel	1.0	false
+.message-status-note-failed	text	var(--color-xfire-danger-text)	--color-xfire-bg-chat	1.0	false
 .message-status-note-failed	text	var(--color-xfire-danger-text)	--color-xfire-bg-dark	1.0	false
 .message-status-note-failed	text	var(--color-xfire-danger-text)	--color-xfire-bg-panel	1.0	false
+.message-status-queued	text	var(--color-xfire-away-text)	--color-xfire-bg-chat	1.0	false
 .message-status-queued	text	var(--color-xfire-away-text)	--color-xfire-bg-dark	1.0	false
 .message-status-queued	text	var(--color-xfire-away-text)	--color-xfire-bg-panel	1.0	false
+.message-status-sending	text	var(--color-xfire-text-dim)	--color-xfire-bg-chat	1.0	false
 .message-status-sending	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
 .message-status-sending	text	var(--color-xfire-text-dim)	--color-xfire-bg-panel	1.0	false
+.message-status-sent	text	var(--color-xfire-online-text)	--color-xfire-bg-chat	1.0	false
 .message-status-sent	text	var(--color-xfire-online-text)	--color-xfire-bg-dark	1.0	false
 .message-status-sent	text	var(--color-xfire-online-text)	--color-xfire-bg-panel	1.0	false
+.messages-loading-spinner	text	var(--color-xfire-text-dim)	--color-xfire-bg-chat	1.0	false
 .messages-loading-spinner	text	var(--color-xfire-text-dim)	--color-xfire-bg-panel	1.0	false
 .modal-close-btn	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
 .modal-close-btn	text	var(--color-xfire-text-dim)	--color-xfire-bg-panel	1.0	false
@@ -663,8 +710,10 @@
 .profile-status-message	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
 .push-relay-platform	text	var(--color-xfire-text-secondary)	--color-xfire-bg-dark	1.0	false
 .push-relay-watch-count	text	var(--color-xfire-text-secondary)	--color-xfire-bg-dark	1.0	false
+.reaction-chip-active .reaction-chip-count	text	var(--color-xfire-accent-text)	--color-xfire-accent 9% over --color-xfire-bg-chat	1.0	false
 .reaction-chip-active .reaction-chip-count	text	var(--color-xfire-accent-text)	--color-xfire-accent 9% over --color-xfire-bg-dark	1.0	false
 .reaction-chip-active .reaction-chip-count	text	var(--color-xfire-accent-text)	--color-xfire-accent 9% over --color-xfire-bg-panel	1.0	false
+.reaction-chip-count	text	var(--color-xfire-text-dim)	--color-xfire-bg-chat	1.0	false
 .reaction-chip-count	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
 .reaction-chip-count	text	var(--color-xfire-text-dim)	--color-xfire-bg-panel	1.0	false
 .relay-row-badge	text	var(--color-xfire-accent-text)	--color-xfire-bg-dark	1.0	false
@@ -890,6 +939,7 @@
 .voice-btn-active	text	var(--color-xfire-danger-fg)	--color-xfire-danger var(--tint-fill) over --color-xfire-bg-status	1.0	false
 .voice-btn-disconnect	text	var(--color-xfire-danger-fg)	--color-xfire-danger var(--tint-fill-soft) over --color-xfire-bg-dark	1.0	false
 .voice-btn-disconnect	text	var(--color-xfire-danger-fg)	--color-xfire-danger var(--tint-fill-soft) over --color-xfire-bg-status	1.0	false
+.voice-message-duration	text	var(--color-xfire-text-dim)	--color-xfire-bg 88% over --color-xfire-bg-chat	1.0	false
 .voice-message-duration	text	var(--color-xfire-text-dim)	--color-xfire-bg 88% over --color-xfire-bg-dark	1.0	false
 .voice-message-duration	text	var(--color-xfire-text-dim)	--color-xfire-bg 88% over --color-xfire-bg-panel	1.0	false
 .voice-message-play-btn	text	var(--color-xfire-accent-fg)	--color-xfire-accent	1.0	false
