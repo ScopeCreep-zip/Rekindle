@@ -105,6 +105,12 @@ fn every_builtin_serves_its_community_window_in_its_chat_windows_frame() {
         let mut source = of(want);
         let source_shell = source.iter_mut().find(|s| s.popup.is_none()).unwrap();
         if want == SkinWindow::Chat {
+            // The Community uses the same tree but has no chat call strip.
+            assert!(
+                shell.call_controls.is_empty(),
+                "{id}: community call controls"
+            );
+            source_shell.call_controls.clear();
             (source_shell.min_width, source_shell.min_height) = min;
             (source_shell.max_width, source_shell.max_height) = max;
             // The floor and the flow's budget are each window's own: the

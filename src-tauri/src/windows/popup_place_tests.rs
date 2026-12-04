@@ -134,6 +134,7 @@ fn a_skin_without_the_popup_closes_it() {
         max_width: None,
         max_height: None,
         images: Vec::new(),
+        call_controls: Vec::new(),
     };
     let info = popup(PopupEdge::Right, -13, STRETCH);
     let shells = vec![

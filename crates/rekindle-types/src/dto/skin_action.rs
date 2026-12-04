@@ -189,6 +189,20 @@ pub enum SkinSettingsTab {
     Appearance,
 }
 
+/// A conversation action assigned to a pressable control in a served skin.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CallControl {
+    Start,
+    Join,
+    Cancel,
+    End,
+    Video,
+    GroupStart,
+    GroupJoin,
+    GroupEnd,
+}
+
 /// Every engine action, closed (design §2.1 census + §2.2).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", tag = "kind", content = "arg")]

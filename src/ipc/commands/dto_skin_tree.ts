@@ -422,6 +422,16 @@ interface MenuRegistry {
   menus: EngineMenuItems[];
 }
 
+export type CallControl =
+  | "start"
+  | "join"
+  | "cancel"
+  | "end"
+  | "video"
+  | "groupStart"
+  | "groupJoin"
+  | "groupEnd";
+
 export interface SkinShell {
   /** The window this outline lays: the buddy list, a chat window, or a
    *  community window (plan SKW1: composed from the pack's chat window). */
@@ -448,6 +458,8 @@ export interface SkinShell {
   /** The `skin://` hrefs this tree's own rules draw beyond the shared sheet's
    *  (`SkinApplied.images`), decoded only by a window laying this tree. */
   images: string[];
+  /** Call actions in the tree and the popups it can open. */
+  callControls?: CallControl[];
 }
 
 /** `Anchor` (serde `tag = "kind"`, `content = "offset"`), as served: a stored pack's

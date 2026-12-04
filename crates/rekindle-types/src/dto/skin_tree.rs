@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use super::skin::{Insets, RegionState};
-use super::skin_action::NodeTrigger;
+use super::skin_action::{CallControl, NodeTrigger};
 use super::skin_layout::SkinWindow;
 pub use super::skin_title::{TitleSlices as NodeSlices, TitleText as NodeText};
 pub use super::skin_tree_label::{LabelAlign, LabelStyle};
@@ -459,6 +459,9 @@ pub struct SkinShell {
     /// window binding this shell decodes them before it shows the sheet
     /// (plan SK4).
     pub images: Vec<String>,
+    /// Call actions already present in this chat tree or its reachable popups.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub call_controls: Vec<CallControl>,
 }
 
 /// A popup outline's name (its key in the window's `popups`) and its
@@ -574,6 +577,7 @@ impl SkinTree {
             max_width: None,
             max_height: None,
             images,
+            call_controls: Vec::new(),
         }
     }
 }

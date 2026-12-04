@@ -34,7 +34,7 @@ import { subscribeCallEvents } from "../../handlers/calls.handlers";
 import { subscribeDmChatEvents } from "../../handlers/chat-events.handlers";
 import { subscribeBuddyListPresenceEvents } from "../../handlers/presence-events.handlers";
 import { useSafetyNumber } from "../../hooks/useSafetyNumber";
-import { skinShell } from "../../hooks/useSkin";
+import { skinAuthorsCall, skinShell } from "../../hooks/useSkin";
 import { ICON_GAMEPAD, ICON_HANGUP, ICON_PHONE, ICON_SHIELD, ICON_VIDEO } from "../../icons";
 import { startEventStream, type UnlistenFn } from "../../ipc/channels";
 import { authState } from "../../stores/auth.store";
@@ -245,41 +245,48 @@ const DirectChat: Component<{ peerId: string }> = (props) => {
             <Show
               when={!activeCallWithPeer() && !outgoingToThisPeer()}
               fallback={
-                <button
-                  type="button"
-                  class="chat-call-btn chat-call-btn-active"
-                  onClick={hangup}
-                  title="End call"
-                  aria-label={`End call with ${peerName()}`}
-                >
-                  <span class="nf-icon" aria-hidden="true">
-                    {ICON_HANGUP}
-                  </span>
-                </button>
+                <Show when={!skinAuthorsCall(outgoingToThisPeer() ? "cancel" : "end")}>
+                  <button
+                    type="button"
+                    class="chat-call-btn chat-call-btn-active"
+                    onClick={hangup}
+                    title="End call"
+                    aria-label={`End call with ${peerName()}`}
+                  >
+                    <span class="nf-icon" aria-hidden="true">
+                      {ICON_HANGUP}
+                    </span>
+                  </button>
+                </Show>
               }
             >
-              <button
-                type="button"
-                class="chat-call-btn"
-                onClick={() => startCall(false)}
-                title="Voice call"
-                aria-label={`Start voice call with ${peerName()}`}
-              >
-                <span class="nf-icon" aria-hidden="true">
-                  {ICON_PHONE}
-                </span>
-              </button>
-              <button
-                type="button"
-                class="chat-call-btn"
-                onClick={() => startCall(true)}
-                title="Video call"
-                aria-label={`Start video call with ${peerName()}`}
-              >
-                <span class="nf-icon" aria-hidden="true">
-                  {ICON_VIDEO}
-                </span>
-              </button>
+              <Show when={!skinAuthorsCall("start")}>
+                <button
+                  type="button"
+                  class="chat-call-btn"
+                  onClick={() => startCall(false)}
+                  title="Voice call"
+                  aria-label={`Start voice call with ${peerName()}`}
+                  data-chat-call="start"
+                >
+                  <span class="nf-icon" aria-hidden="true">
+                    {ICON_PHONE}
+                  </span>
+                </button>
+              </Show>
+              <Show when={!skinAuthorsCall("video")}>
+                <button
+                  type="button"
+                  class="chat-call-btn"
+                  onClick={() => startCall(true)}
+                  title="Video call"
+                  aria-label={`Start video call with ${peerName()}`}
+                >
+                  <span class="nf-icon" aria-hidden="true">
+                    {ICON_VIDEO}
+                  </span>
+                </button>
+              </Show>
             </Show>
           </div>
           <Show when={awaitingAccept()}>

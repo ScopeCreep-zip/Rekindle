@@ -6,9 +6,25 @@
 // it, the call never starts and the spec fails naming what the app said.
 
 import { browser, expect } from "@wdio/globals";
-import { NET_WAIT_MS, WAIT_MS, doubleClick, press, shown, waitForHandle, waitUntil } from "../../../walk/helpers.ts";
+import {
+  doubleClick,
+  NET_WAIT_MS,
+  press,
+  shown,
+  WAIT_MS,
+  waitForHandle,
+  waitUntil,
+} from "../../../walk/helpers.ts";
+import { START_VOICE } from "../../chat_call_controls.ts";
 import { type Peer, peerRequestFriend, startFleet, stopFleet } from "../../fleet.ts";
-import { acceptRequest, createIdentity, friendCode, friendRow, newUser, pendingRequest } from "../../journeys.ts";
+import {
+  acceptRequest,
+  createIdentity,
+  friendCode,
+  friendRow,
+  newUser,
+  pendingRequest,
+} from "../../journeys.ts";
 import { CALL } from "../../window_cases.ts";
 import { checkWindow } from "../../windows.ts";
 
@@ -30,8 +46,10 @@ describe("call window", () => {
 
     const before = await browser.getWindowHandles();
     await doubleClick(browser, await friendRow(browser, peers[0].displayName));
-    await browser.switchToWindow(await waitForHandle(browser, (h) => h.startsWith("chat-") && !before.includes(h)));
-    await press(browser, await shown(browser, `[aria-label="Start voice call with ${peers[0].displayName}"]`, NET_WAIT_MS));
+    await browser.switchToWindow(
+      await waitForHandle(browser, (h) => h.startsWith("chat-") && !before.includes(h))
+    );
+    await press(browser, await shown(browser, START_VOICE, NET_WAIT_MS));
     try {
       await shown(browser, ".active-call-panel-header", WAIT_MS * 3);
     } catch {
@@ -41,18 +59,24 @@ describe("call window", () => {
         Array.from(document.querySelectorAll("[role=alert], [role=status], .toast"))
           .map((el) => el.textContent?.trim() ?? "")
           .filter(Boolean)
-          .join(" | "),
+          .join(" | ")
       );
       throw new Error(`the call never started; the window says: ${said || "nothing"}`);
     }
 
     const open = await browser.getWindowHandles();
     await press(browser, await shown(browser, '[aria-label="Pop out call"]'));
-    await browser.switchToWindow(await waitForHandle(browser, (h) => h.startsWith("call-") && !open.includes(h)));
+    await browser.switchToWindow(
+      await waitForHandle(browser, (h) => h.startsWith("call-") && !open.includes(h))
+    );
     await shown(browser, ".active-call-controls");
     await expect(await checkWindow(browser, CALL, { withData: true })).toEqual({});
 
     await press(browser, await shown(browser, '[aria-label="Hang up"]'));
-    await waitUntil(async () => !(await browser.getWindowHandles()).some((h) => h.startsWith("call-")), NET_WAIT_MS, "the call window stayed open after Hang up");
+    await waitUntil(
+      async () => !(await browser.getWindowHandles()).some((h) => h.startsWith("call-")),
+      NET_WAIT_MS,
+      "the call window stayed open after Hang up"
+    );
   }).timeout(900_000);
 });

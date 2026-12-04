@@ -27,7 +27,7 @@ import SkinTreeWindow from "../../components/skin-tree/SkinTreeWindow";
 import { SlotMount } from "../../components/skin-tree/slots";
 import Titlebar from "../../components/titlebar/Titlebar";
 import { subscribeGroupChatEvents } from "../../handlers/group-dm.handlers";
-import { skinShell } from "../../hooks/useSkin";
+import { skinAuthorsGroupCall, skinShell } from "../../hooks/useSkin";
 import { startEventStream, type UnlistenFn } from "../../ipc/channels";
 import { authState } from "../../stores/auth.store";
 import { callsState } from "../../stores/calls.store";
@@ -128,6 +128,12 @@ const GroupChat: Component<{ groupId: string }> = (props) => {
   // Our own ring for this group (GV3): Cancel ends it.
   const ourRing = (): string | null =>
     callsState.outgoingGroupCall?.groupId === groupId ? callsState.outgoingGroupCall.callId : null;
+  const groupCallControl = (): "start" | "join" | "cancel" | "end" => {
+    if (activeCall()) return "end";
+    if (ourRing()) return "cancel";
+    if (ringingCall()) return "join";
+    return "start";
+  };
   function pressCall(): void {
     const active = activeCall();
     if (active) return void handleEndGroupCall(active);
@@ -225,41 +231,44 @@ const GroupChat: Component<{ groupId: string }> = (props) => {
                   />
                 </form>
               </Show>
-              <button
-                type="button"
-                class="form-btn-secondary group-chat-action group-chat-call"
-                aria-disabled={
-                  activeCall() === null &&
-                  ourRing() === null &&
-                  ringingCall() === null &&
-                  callRefused() !== null
-                    ? "true"
-                    : undefined
-                }
-                title={
-                  activeCall()
-                    ? "Leave the call"
+              <Show when={!skinAuthorsGroupCall(groupCallControl())}>
+                <button
+                  type="button"
+                  class="form-btn-secondary group-chat-action group-chat-call"
+                  aria-disabled={
+                    activeCall() === null &&
+                    ourRing() === null &&
+                    ringingCall() === null &&
+                    callRefused() !== null
+                      ? "true"
+                      : undefined
+                  }
+                  title={
+                    activeCall()
+                      ? "Leave the call"
+                      : ourRing()
+                        ? "Cancel the call"
+                        : ringingCall()
+                          ? "Join the call"
+                          : (callRefused() ?? `Call ${name()}`)
+                  }
+                  aria-description={
+                    activeCall() === null && ourRing() === null && ringingCall() === null
+                      ? (callRefused() ?? undefined)
+                      : undefined
+                  }
+                  onClick={pressCall}
+                  data-chat-call={groupCallControl()}
+                >
+                  {activeCall()
+                    ? "Leave call"
                     : ourRing()
-                      ? "Cancel the call"
+                      ? "Cancel call"
                       : ringingCall()
-                        ? "Join the call"
-                        : (callRefused() ?? `Call ${name()}`)
-                }
-                aria-description={
-                  activeCall() === null && ourRing() === null && ringingCall() === null
-                    ? (callRefused() ?? undefined)
-                    : undefined
-                }
-                onClick={pressCall}
-              >
-                {activeCall()
-                  ? "Leave call"
-                  : ourRing()
-                    ? "Cancel call"
-                    : ringingCall()
-                      ? "Join call"
-                      : "Call"}
-              </button>
+                        ? "Join call"
+                        : "Call"}
+                </button>
+              </Show>
               <button
                 type="button"
                 class="form-btn-secondary group-chat-action group-chat-invite"
