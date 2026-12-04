@@ -17,13 +17,10 @@ pub(in crate::skin_tree) fn window_control(node: &SkinNode) -> bool {
         })
 }
 
-pub(in crate::skin_tree) fn help_control(node: &SkinNode) -> bool {
+pub(in crate::skin_tree) fn menu_control(node: &SkinNode) -> bool {
     node.triggers.iter().any(|trigger| {
         trigger.presses()
-            && matches!(
-                trigger.run,
-                SkinAction::Menu(EngineMenu::Help | EngineMenu::CwHelp | EngineMenu::GcHelp)
-            )
+            && matches!(trigger.run, SkinAction::Menu(menu) if menu != EngineMenu::Status)
     })
 }
 
@@ -92,25 +89,40 @@ fn window_row((area, live): (&mut [[i32; 4]], &[(&SkinNode, [i32; 4])]), window:
     }
 }
 
-/// A short Help trigger often shares its art with a label; try the
-/// available vertical slack before taking space from another control.
-fn help_targets((area, live): (&mut [[i32; 4]], &[(&SkinNode, [i32; 4])]), window: (i32, i32)) {
+/// Menu triggers often share their location with a label. Find the closest
+/// 24 px box that keeps the label's centre clickable.
+fn menu_targets(
+    (area, live): (&mut [[i32; 4]], &[(&SkinNode, [i32; 4])]),
+    window: (i32, i32),
+    views: &[[i32; 4]],
+) {
     for (i, (node, art)) in live.iter().enumerate() {
-        if !help_control(node) || !small(area[i]) {
+        if !menu_control(node) || !small(area[i]) {
             continue;
         }
-        let [x, ideal_y, width, height] = hit_area(*art, window);
-        let y_min = (art[1] + art[3] - height).max(0);
-        let y_max = art[1].min(window.1 - height);
-        let best = (y_min..=y_max)
-            .filter(|&y| {
-                area.iter()
+        let [_, _, width, height] = hit_area(*art, window);
+        let [ideal_x, ideal_y, _, _] = area[i];
+        let positions = |centre: i32, length: i32, ideal: i32, available: i32| {
+            (centre - length + 1).max(0).max(ideal - HIT)
+                ..=centre.min(available - length).min(ideal + HIT)
+        };
+        let xs = positions(art[0] + art[2] / 2, width, ideal_x, window.0);
+        let ys = positions(art[1] + art[3] / 2, height, ideal_y, window.1);
+        let mut candidates: Vec<_> = xs
+            .flat_map(|x| ys.clone().map(move |y| [x, y, width, height]))
+            .collect();
+        candidates.sort_by_key(|rect| {
+            let dx = (rect[0] - ideal_x).abs();
+            (dx + (rect[1] - ideal_y).abs(), dx)
+        });
+        if let Some(target) = candidates.into_iter().find(|&target| {
+            views.iter().all(|view| !overlap(target, *view))
+                && area
+                    .iter()
                     .enumerate()
-                    .all(|(j, other)| i == j || !overlap([x, y, width, height], *other))
-            })
-            .min_by_key(|&y| (y - ideal_y).abs());
-        if let Some(y) = best {
-            area[i] = [x, y, width, height];
+                    .all(|(j, other)| i == j || !overlap(target, *other))
+        }) {
+            area[i] = target;
         }
     }
 }
@@ -119,7 +131,8 @@ pub(super) fn distribute(
     area: &mut [[i32; 4]],
     live: &[(&SkinNode, [i32; 4])],
     window: (i32, i32),
+    views: &[[i32; 4]],
 ) {
     window_row((area, live), window);
-    help_targets((area, live), window);
+    menu_targets((area, live), window, views);
 }

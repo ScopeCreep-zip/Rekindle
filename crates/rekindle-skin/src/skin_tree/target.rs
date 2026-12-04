@@ -266,7 +266,11 @@ pub fn targets(tree: &SkinTree, window: (i32, i32)) -> Vec<Laid> {
             under(&mut area[i], live[i].1, top);
         }
     }
-    title::distribute(&mut area, &live, window);
+    let views: Vec<_> = kept
+        .iter()
+        .filter_map(|(_, rect, views)| views.then_some(*rect))
+        .collect();
+    title::distribute(&mut area, &live, window, &views);
     // A box cut short of 24 px meets its neighbour's, so its circle never
     // clears it: the node then keeps its art box as its (undersized)
     // target when that clears every neighbour (the spacing exception on

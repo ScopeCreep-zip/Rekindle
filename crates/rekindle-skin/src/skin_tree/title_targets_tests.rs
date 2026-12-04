@@ -33,7 +33,7 @@ fn every_builtin_titlebar_has_disjoint_24_pixel_targets() {
                     .boxes(w, h)
                     .into_iter()
                     .filter(|(n, _)| {
-                        target::title::window_control(n) || target::title::help_control(n)
+                        target::title::window_control(n) || target::title::menu_control(n)
                     })
                     .map(|(n, art)| (&n.id, art, n.target.map_or(art, |t| target::outer(art, t))))
                     .collect();
