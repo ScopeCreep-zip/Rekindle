@@ -50,6 +50,11 @@
   .member-item:focus-visible,
   .group-dm-row:focus-visible,
   .sidebar-section-more:focus-visible,
+  /* These controls can sit flush with a clipping toolbar, composer slot,
+   * or community pane edge. Keep the full indicator within their boxes. */
+  :is(.chat-peer-status, .group-chat-header, .game-lobby, .message-input-shell,
+      .community-header-actions) :is(button, input, textarea, select, [role="button"]):focus-visible,
+  .member-list :is(input, button):focus-visible,
   /* "+ Category" sits at the foot of the channel list, which clips it. */
   .channel-create-category-btn:focus-visible,
   /* A message log is the scroller its pane clips (plan E7.3: focusable for
