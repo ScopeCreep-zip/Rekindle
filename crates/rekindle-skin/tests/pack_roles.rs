@@ -6,6 +6,7 @@
 //! D1-D3 danger apart from the accent).
 
 use std::collections::BTreeMap;
+use std::sync::OnceLock;
 
 use rekindle_skin::draft::{self, Assets};
 use rekindle_skin::import::{walk, ImportError};
@@ -122,6 +123,31 @@ fn imported(
 /// The import writes every pack role into the package.
 /// Fail-without: Space Cowboy, StealthX and Total Chaos lack `accent.fill`,
 /// and every pack lacks `success.fill` and `text.on-fill`.
+/// Every built-in's stripped source ([`stripped`]) settled by the import
+/// ([`imported`]), once per test process for every test that reads it, the
+/// packs settled side by side.
+fn settled_sources() -> &'static BTreeMap<&'static str, BTreeMap<String, TokenValue>> {
+    static SETTLED: OnceLock<BTreeMap<&'static str, BTreeMap<String, TokenValue>>> =
+        OnceLock::new();
+    SETTLED.get_or_init(|| {
+        std::thread::scope(|scope| {
+            let running: Vec<_> = builtin::PACKS
+                .iter()
+                .map(|pack| {
+                    scope.spawn(move || {
+                        let (committed, base) = variant_of(pack.id);
+                        (
+                            pack.id,
+                            imported(pack.id, base, &stripped(pack.id, &committed)),
+                        )
+                    })
+                })
+                .collect();
+            running.into_iter().map(|h| h.join().unwrap()).collect()
+        })
+    })
+}
+
 #[test]
 fn every_builtin_names_every_pack_role() {
     let mut missing = Vec::new();
@@ -150,10 +176,7 @@ fn no_pack_role_resolves_to_a_registry_default() {
         let (committed, base) = variant_of(pack.id);
         for (what, t) in [
             ("committed", committed.clone()),
-            (
-                "stripped",
-                imported(pack.id, base, &stripped(pack.id, &committed)),
-            ),
+            ("stripped", settled_sources()[pack.id].clone()),
         ] {
             let real = served(ENTRIES, base, &t);
             let probe = served(&sentinel, base, &t);
@@ -178,10 +201,7 @@ fn every_builtin_serves_pack_roles_whose_pairs_pass() {
         let (committed, base) = variant_of(pack.id);
         for (what, t) in [
             ("committed", committed.clone()),
-            (
-                "stripped",
-                imported(pack.id, base, &stripped(pack.id, &committed)),
-            ),
+            ("stripped", settled_sources()[pack.id].clone()),
         ] {
             for rule in access::failures(base, &resolve(ENTRIES, base, &t)) {
                 failing.push(format!("{} ({what}): {rule:?}", pack.id));
