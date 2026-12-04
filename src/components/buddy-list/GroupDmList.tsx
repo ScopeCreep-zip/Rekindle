@@ -2,9 +2,13 @@ import { type Component, createMemo, createSignal, For, Show } from "solid-js";
 import {
   handleAcceptGroupDm,
   handleDeclineGroupDm,
+  handleLeaveGroupDm,
   handleOpenGroupChat,
 } from "../../actions/group-dm.actions";
+import type { MenuNode } from "../../ipc/commands/dto_skin_menu";
 import { groupDmState } from "../../stores/group-dm.store";
+import { callHandler, type Handler, RowMenu } from "../menu/RowMenu";
+import { groupChatMenu } from "./row_menus";
 
 // The buddy list's group DMs (plan E2.6): invites we have not answered,
 // with Accept (reviewed by the Host, TrustChanging) and Decline, then the
@@ -23,6 +27,15 @@ const GroupDmList: Component = () => {
     setError(null);
     const err = await answer;
     if (err) setError(err);
+  }
+
+  /** A group row's menu (plan item 14 (c), `row_menus.ts`). */
+  function groupMenu(groupId: string): MenuNode<Handler>[] {
+    return groupChatMenu(
+      groupId,
+      () => handleOpenGroupChat(groupId),
+      () => void run(handleLeaveGroupDm(groupId))
+    );
   }
 
   return (
@@ -64,17 +77,19 @@ const GroupDmList: Component = () => {
         </For>
         <For each={groups()}>
           {(group) => (
-            <button
-              type="button"
-              class="group-dm-row"
-              onDblClick={() => handleOpenGroupChat(group.groupId)}
-              onKeyDown={(e) => e.key === "Enter" && handleOpenGroupChat(group.groupId)}
-            >
-              <span class="buddy-name">{group.name}</span>
-              <span class="group-dm-count">{group.members.length}</span>
-              {/* The name is the visible text (axe `label-content-name-mismatch`, SC 2.5.3). */}
-              <span class="sr-only"> members, group chat</span>
-            </button>
+            <RowMenu nodes={groupMenu(group.groupId)} run={callHandler} label={group.name}>
+              <button
+                type="button"
+                class="group-dm-row"
+                onDblClick={() => handleOpenGroupChat(group.groupId)}
+                onKeyDown={(e) => e.key === "Enter" && handleOpenGroupChat(group.groupId)}
+              >
+                <span class="buddy-name">{group.name}</span>
+                <span class="group-dm-count">{group.members.length}</span>
+                {/* The name is the visible text (axe `label-content-name-mismatch`, SC 2.5.3). */}
+                <span class="sr-only"> members, group chat</span>
+              </button>
+            </RowMenu>
           )}
         </For>
       </section>

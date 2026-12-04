@@ -456,6 +456,18 @@ pub(crate) fn changed(ctx: &DaemonContext, world: &SkinWorld) -> Vec<(String, Sk
             |k| session.as_ref().and_then(|s| s.friends.get(k).cloned()),
         )
     };
+    let sets: BTreeMap<String, SkinSignalSet> = sets
+        .into_iter()
+        .map(|(window, mut set)| {
+            let selection = ctx
+                .skin
+                .selection
+                .get(&ctx.skin.launchers.selection_window(&window));
+            set.menu =
+                super::menu_live::of(world, selection.as_ref(), ctx.skin.on_top.get(&window));
+            (window, set)
+        })
+        .collect();
     let mut last = ctx.skin.signals.last.lock();
     last.retain(|w, _| sets.contains_key(w));
     let mut out = Vec::new();
@@ -536,6 +548,7 @@ impl crate::host::Host {
         self.ctx.skin.signals.inputs.lock().close(window);
         self.ctx.skin.selection.set(window, None);
         self.ctx.skin.launchers.set(window, None);
+        self.ctx.skin.on_top.forget(window);
         self.ctx.infoview.close(window);
         self.ctx
             .journal

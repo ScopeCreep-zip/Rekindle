@@ -93,4 +93,8 @@ pub struct SkinSignalSet {
     /// E7.7 CR1): every capability in `cannot` and every active
     /// [`DisableSignal`], each with the reason the window shows.
     pub disabled_reasons: BTreeMap<DisableCause, String>,
+    /// The live values of the window's menus (plan item 14): the status
+    /// and skin chosen, the window's Always on Top, the skins to choose
+    /// from. A menu item's refusal is its `needs` capability's reason above.
+    pub menu: crate::dto::skin_menu_node::MenuLive,
 }

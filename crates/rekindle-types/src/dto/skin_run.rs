@@ -237,6 +237,12 @@ pub enum ShellOp {
     CopyKey,
     EditName,
     Quit,
+    /// Keep the window above others (`on`) or not: the Host's answer to
+    /// `AlwaysOnTop`, which flips the state it keeps for the window and
+    /// serves as the menu's check.
+    SetAlwaysOnTop {
+        on: bool,
+    },
 }
 
 /// The answer to `RunSkinAction` when the action is not a request (a

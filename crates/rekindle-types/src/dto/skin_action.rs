@@ -15,7 +15,7 @@
 
 use serde::{Deserialize, Serialize};
 
-pub use super::skin_menu::{EngineMenuItems, MenuItem, MenuRegistry};
+pub use super::skin_menu::{EngineMenuItems, MenuItem, MenuRegistry, ShellOwns};
 use super::skin_tree_role::Edge;
 use crate::presence::SessionStatus;
 
@@ -307,6 +307,20 @@ pub enum SkinAction {
     LeaveCommunity,
     /// The Create or Join chooser.
     StartCommunity,
+    /// Toggle the window's Always on Top (every Xfire session menu,
+    /// `RT_MENU` 111, 1233, 420); the Host keeps each window's state.
+    AlwaysOnTop,
+    /// Show the skin `id` (Tools → Skin's radio group): the Settings
+    /// skin choice's own request.
+    UseSkin(ChosenSkin),
+}
+
+/// A skin a menu chooses: a built-in's or a library package's id, as the
+/// skin library names it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChosenSkin {
+    pub id: String,
 }
 
 /// A capability of the selected item (`OnAppCan<X>` / `OnAppCannot<X>`).

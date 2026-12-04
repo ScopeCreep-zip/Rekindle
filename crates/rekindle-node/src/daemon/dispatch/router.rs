@@ -229,7 +229,7 @@ async fn route(
                 }
                 _ => None,
             };
-            let answer = crate::host::skin::actions::answer(&ctx.skin.selection, request);
+            let answer = crate::host::skin::answer::answer(&ctx.skin, request);
             ctx.skin.signals.poke();
             if let Some(window) = changed {
                 ctx.infoview.selection_changed(&window);

@@ -20,6 +20,7 @@ fn assert_served_control(
     authored: &SkinNode,
     served: &ShellNode,
     notification_page: bool,
+    main: bool,
     pack: &str,
 ) {
     let id = &authored.id;
@@ -41,6 +42,15 @@ fn assert_served_control(
         let action = match &original.run {
             SkinAction::ShowView(EngineView::Notifications) if original.on.pointer() => {
                 &SkinAction::OpenNotifications
+            }
+            // A buddy-list close box the pack wires to Minimize closes
+            // (owners.rs).
+            SkinAction::Minimize
+                if main
+                    && original.presses()
+                    && super::super::owners::close_box(&super::super::roles::key(id)) =>
+            {
+                &SkinAction::Close
             }
             action => action,
         };
@@ -219,6 +229,7 @@ fn every_served_flow_preserves_the_tree_controls_and_resource_inventory() {
                     authored,
                     matching,
                     notification_pages.contains(authored.id.as_str()),
+                    shell.window == SkinWindow::Main,
                     pack.id,
                 );
                 let reflow = flow

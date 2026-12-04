@@ -7,6 +7,7 @@ import type { GlyphName } from "../common/glyph_art";
 import SkinGlyph from "../common/SkinGlyph";
 import { callHandler, type Handler, RowMenu } from "../menu/RowMenu";
 import CategoryHeader from "./CategoryHeader";
+import { uncategorizedMenu } from "./row_menus";
 
 interface ChannelListProps {
   channels: Channel[];
@@ -252,7 +253,15 @@ const ChannelList: Component<ChannelListProps> = (props) => {
             <>
               <Show
                 when={group.category}
-                fallback={<div class="channel-section-header">Channels</div>}
+                fallback={
+                  <RowMenu
+                    nodes={uncategorizedMenu(props.onCreateCategory, props.manageDenied)}
+                    run={callHandler}
+                    label="Channels"
+                  >
+                    <div class="channel-section-header">Channels</div>
+                  </RowMenu>
+                }
               >
                 {(cat) => (
                   // Never-hide: the category's menu is always there; its items are

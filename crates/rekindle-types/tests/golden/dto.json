@@ -1671,148 +1671,350 @@
     }
   },
   "skin.menuRegistry": {
-    "menus": [
+    "group": [
       {
         "items": [
           {
-            "label": "Add Friend…",
+            "label": "View Chat Log…",
             "run": {
-              "kind": "addFriend"
-            }
-          },
-          {
-            "label": "New Chat…",
-            "run": {
-              "kind": "newChat"
-            }
-          },
-          {
-            "label": "New Group…",
-            "run": {
-              "kind": "newGroup"
-            }
-          },
-          {
-            "label": "Notifications",
-            "run": {
-              "kind": "openNotifications"
+              "kind": "searchFor"
             }
           },
           {
             "apart": true,
-            "label": "Create Community…",
+            "label": "Always on Top",
             "run": {
-              "kind": "createCommunity"
-            }
-          },
-          {
-            "label": "Join Community…",
-            "run": {
-              "kind": "joinCommunity"
+              "kind": "alwaysOnTop"
             }
           },
           {
             "apart": true,
-            "label": "Profile",
+            "label": "Minimize",
             "run": {
-              "arg": "profile",
-              "kind": "showSettings"
-            }
-          },
-          {
-            "label": "Privacy",
-            "run": {
-              "arg": "privacy",
-              "kind": "showSettings"
-            }
-          },
-          {
-            "label": "About",
-            "run": {
-              "arg": "about",
-              "kind": "showSettings"
+              "kind": "minimize"
             }
           },
           {
             "apart": true,
-            "label": "Log Off",
+            "label": "Close",
             "run": {
-              "kind": "logOff"
-            }
-          },
-          {
-            "danger": true,
-            "label": "Exit",
-            "run": {
-              "kind": "quit"
+              "kind": "close"
             }
           }
         ],
-        "menu": "file"
+        "menu": "file",
+        "nodes": [
+          {
+            "id": "file.log",
+            "kind": "action",
+            "label": "View Chat Log…",
+            "run": {
+              "kind": "searchFor"
+            }
+          },
+          {
+            "id": "file.sep.window",
+            "kind": "separator"
+          },
+          {
+            "actsOn": "window",
+            "checked": false,
+            "id": "file.alwaysOnTop",
+            "kind": "checkbox",
+            "label": "Always on Top",
+            "run": {
+              "kind": "alwaysOnTop"
+            }
+          },
+          {
+            "id": "file.sep.frame",
+            "kind": "separator"
+          },
+          {
+            "id": "file.minimize",
+            "kind": "action",
+            "label": "Minimize",
+            "run": {
+              "kind": "minimize"
+            }
+          },
+          {
+            "id": "file.sep.close",
+            "kind": "separator"
+          },
+          {
+            "id": "file.close",
+            "kind": "action",
+            "label": "Close",
+            "run": {
+              "kind": "close"
+            }
+          }
+        ]
       },
       {
         "items": [
           {
-            "label": "Options",
+            "label": "Invite Friends to Room…",
             "run": {
-              "arg": "application",
-              "kind": "showSettings"
-            }
-          },
-          {
-            "label": "Notifications",
-            "run": {
-              "arg": "notifications",
-              "kind": "showSettings"
-            }
-          },
-          {
-            "label": "Audio",
-            "run": {
-              "arg": "audio",
-              "kind": "showSettings"
-            }
-          },
-          {
-            "label": "Skins",
-            "run": {
-              "arg": "appearance",
-              "kind": "showSettings"
+              "kind": "inviteUsersToRoom"
             }
           },
           {
             "apart": true,
-            "label": "Start Group Call…",
+            "label": "Start Group Call",
             "run": {
               "kind": "hostGroupVoiceChat"
             }
           },
           {
-            "label": "Keyboard Shortcuts",
+            "label": "Join Group Call",
             "run": {
-              "kind": "showShortcuts"
+              "kind": "groupVoiceChat"
+            }
+          },
+          {
+            "label": "Leave Call",
+            "run": {
+              "kind": "leaveGroupVoiceChat"
+            }
+          },
+          {
+            "label": "Mute Microphone",
+            "run": {
+              "kind": "muteSelf"
+            }
+          },
+          {
+            "label": "Unmute Microphone",
+            "run": {
+              "kind": "unmuteSelf"
+            }
+          },
+          {
+            "apart": true,
+            "label": "Host Game Lobby…",
+            "run": {
+              "kind": "hostGameLobby"
+            }
+          },
+          {
+            "label": "Join Lobby",
+            "run": {
+              "kind": "joinGameLobby"
+            }
+          },
+          {
+            "label": "Launch Game",
+            "run": {
+              "kind": "launchGameLobby"
+            }
+          },
+          {
+            "label": "Leave Lobby",
+            "run": {
+              "kind": "leaveGameLobby"
+            }
+          },
+          {
+            "apart": true,
+            "danger": true,
+            "label": "Leave Group",
+            "run": {
+              "kind": "deleteSelected"
             }
           }
         ],
-        "menu": "tool"
+        "menu": "tool",
+        "nodes": [
+          {
+            "actsOn": "group",
+            "id": "actions.invite",
+            "kind": "action",
+            "label": "Invite Friends to Room…",
+            "run": {
+              "kind": "inviteUsersToRoom"
+            }
+          },
+          {
+            "id": "actions.sep.voice",
+            "kind": "separator"
+          },
+          {
+            "actsOn": "group",
+            "id": "actions.startCall",
+            "kind": "action",
+            "label": "Start Group Call",
+            "needs": "hostVoiceChat",
+            "run": {
+              "kind": "hostGroupVoiceChat"
+            }
+          },
+          {
+            "actsOn": "group",
+            "id": "actions.joinCall",
+            "kind": "action",
+            "label": "Join Group Call",
+            "needs": "voiceChat",
+            "run": {
+              "kind": "groupVoiceChat"
+            }
+          },
+          {
+            "actsOn": "group",
+            "id": "actions.leaveCall",
+            "kind": "action",
+            "label": "Leave Call",
+            "needs": "leaveVoiceChat",
+            "run": {
+              "kind": "leaveGroupVoiceChat"
+            }
+          },
+          {
+            "actsOn": "group",
+            "id": "actions.mute",
+            "kind": "action",
+            "label": "Mute Microphone",
+            "needs": "muteSelf",
+            "run": {
+              "kind": "muteSelf"
+            }
+          },
+          {
+            "actsOn": "group",
+            "id": "actions.unmute",
+            "kind": "action",
+            "label": "Unmute Microphone",
+            "needs": "unmuteSelf",
+            "run": {
+              "kind": "unmuteSelf"
+            }
+          },
+          {
+            "id": "actions.sep.lobby",
+            "kind": "separator"
+          },
+          {
+            "id": "actions.lobby",
+            "items": [
+              {
+                "actsOn": "group",
+                "id": "actions.lobby.host",
+                "kind": "action",
+                "label": "Host Game Lobby…",
+                "needs": "hostGameLobby",
+                "run": {
+                  "kind": "hostGameLobby"
+                }
+              },
+              {
+                "actsOn": "group",
+                "id": "actions.lobby.join",
+                "kind": "action",
+                "label": "Join Lobby",
+                "needs": "joinGameLobby",
+                "run": {
+                  "kind": "joinGameLobby"
+                }
+              },
+              {
+                "actsOn": "group",
+                "id": "actions.lobby.launch",
+                "kind": "action",
+                "label": "Launch Game",
+                "needs": "launchGameLobby",
+                "run": {
+                  "kind": "launchGameLobby"
+                }
+              },
+              {
+                "actsOn": "group",
+                "id": "actions.lobby.leave",
+                "kind": "action",
+                "label": "Leave Lobby",
+                "needs": "leaveGameLobby",
+                "run": {
+                  "kind": "leaveGameLobby"
+                }
+              }
+            ],
+            "kind": "submenu",
+            "label": "Game Lobby"
+          },
+          {
+            "id": "actions.sep.leave",
+            "kind": "separator"
+          },
+          {
+            "actsOn": "group",
+            "danger": true,
+            "id": "actions.leaveGroup",
+            "kind": "action",
+            "label": "Leave Group",
+            "needs": "deleteSelected",
+            "run": {
+              "kind": "deleteSelected"
+            }
+          }
+        ]
       },
       {
         "items": [
           {
-            "label": "Documentation",
+            "label": "Contents…",
             "run": {
               "arg": "help",
               "kind": "showView"
             }
           },
           {
-            "label": "Report Bug",
+            "label": "Report a Bug…",
             "run": {
               "kind": "reportBug"
             }
+          },
+          {
+            "apart": true,
+            "label": "About Rekindle",
+            "run": {
+              "arg": "about",
+              "kind": "showSettings"
+            }
           }
         ],
-        "menu": "help"
+        "menu": "help",
+        "nodes": [
+          {
+            "id": "help.contents",
+            "kind": "action",
+            "label": "Contents…",
+            "run": {
+              "arg": "help",
+              "kind": "showView"
+            }
+          },
+          {
+            "id": "help.reportBug",
+            "kind": "action",
+            "label": "Report a Bug…",
+            "run": {
+              "kind": "reportBug"
+            }
+          },
+          {
+            "id": "help.sep.about",
+            "kind": "separator"
+          },
+          {
+            "id": "help.about",
+            "kind": "action",
+            "label": "About Rekindle",
+            "run": {
+              "arg": "about",
+              "kind": "showSettings"
+            }
+          }
+        ]
       },
       {
         "items": [
@@ -1845,20 +2047,67 @@
             }
           }
         ],
-        "menu": "status"
+        "menu": "status",
+        "nodes": [
+          {
+            "id": "status",
+            "kind": "radioGroup",
+            "label": "Status",
+            "options": [
+              {
+                "id": "status.online",
+                "label": "Online",
+                "run": {
+                  "arg": "online",
+                  "kind": "setStatus"
+                },
+                "value": "online"
+              },
+              {
+                "id": "status.away",
+                "label": "Away",
+                "run": {
+                  "arg": "away",
+                  "kind": "setStatus"
+                },
+                "value": "away"
+              },
+              {
+                "id": "status.busy",
+                "label": "Busy",
+                "run": {
+                  "arg": "busy",
+                  "kind": "setStatus"
+                },
+                "value": "busy"
+              },
+              {
+                "id": "status.invisible",
+                "label": "Appear Offline",
+                "run": {
+                  "arg": "invisible",
+                  "kind": "setStatus"
+                },
+                "value": "invisible"
+              }
+            ],
+            "selected": null
+          }
+        ]
       },
       {
         "items": [
           {
-            "label": "Minimize",
+            "label": "Always on Top",
             "run": {
-              "kind": "minimize"
+              "kind": "alwaysOnTop"
             }
           },
           {
-            "label": "Maximize",
+            "apart": true,
+            "label": "Minimize",
             "run": {
-              "kind": "maximize"
+              "kind": "minimize"
             }
           },
           {
@@ -1869,27 +2118,1746 @@
             }
           }
         ],
-        "menu": "sys"
+        "menu": "sys",
+        "nodes": [
+          {
+            "actsOn": "window",
+            "checked": false,
+            "id": "sys.alwaysOnTop",
+            "kind": "checkbox",
+            "label": "Always on Top",
+            "run": {
+              "kind": "alwaysOnTop"
+            }
+          },
+          {
+            "id": "sys.sep.frame",
+            "kind": "separator"
+          },
+          {
+            "id": "sys.minimize",
+            "kind": "action",
+            "label": "Minimize",
+            "run": {
+              "kind": "minimize"
+            }
+          },
+          {
+            "id": "sys.sep.close",
+            "kind": "separator"
+          },
+          {
+            "id": "sys.close",
+            "kind": "action",
+            "label": "Close",
+            "run": {
+              "kind": "close"
+            }
+          }
+        ]
       },
       {
-        "items": [],
-        "menu": "cwActions"
+        "items": [
+          {
+            "label": "Invite Friends to Room…",
+            "run": {
+              "kind": "inviteUsersToRoom"
+            }
+          },
+          {
+            "apart": true,
+            "label": "Start Group Call",
+            "run": {
+              "kind": "hostGroupVoiceChat"
+            }
+          },
+          {
+            "label": "Join Group Call",
+            "run": {
+              "kind": "groupVoiceChat"
+            }
+          },
+          {
+            "label": "Leave Call",
+            "run": {
+              "kind": "leaveGroupVoiceChat"
+            }
+          },
+          {
+            "label": "Mute Microphone",
+            "run": {
+              "kind": "muteSelf"
+            }
+          },
+          {
+            "label": "Unmute Microphone",
+            "run": {
+              "kind": "unmuteSelf"
+            }
+          },
+          {
+            "apart": true,
+            "label": "Host Game Lobby…",
+            "run": {
+              "kind": "hostGameLobby"
+            }
+          },
+          {
+            "label": "Join Lobby",
+            "run": {
+              "kind": "joinGameLobby"
+            }
+          },
+          {
+            "label": "Launch Game",
+            "run": {
+              "kind": "launchGameLobby"
+            }
+          },
+          {
+            "label": "Leave Lobby",
+            "run": {
+              "kind": "leaveGameLobby"
+            }
+          },
+          {
+            "apart": true,
+            "danger": true,
+            "label": "Leave Group",
+            "run": {
+              "kind": "deleteSelected"
+            }
+          }
+        ],
+        "menu": "cwActions",
+        "nodes": [
+          {
+            "actsOn": "group",
+            "id": "actions.invite",
+            "kind": "action",
+            "label": "Invite Friends to Room…",
+            "run": {
+              "kind": "inviteUsersToRoom"
+            }
+          },
+          {
+            "id": "actions.sep.voice",
+            "kind": "separator"
+          },
+          {
+            "actsOn": "group",
+            "id": "actions.startCall",
+            "kind": "action",
+            "label": "Start Group Call",
+            "needs": "hostVoiceChat",
+            "run": {
+              "kind": "hostGroupVoiceChat"
+            }
+          },
+          {
+            "actsOn": "group",
+            "id": "actions.joinCall",
+            "kind": "action",
+            "label": "Join Group Call",
+            "needs": "voiceChat",
+            "run": {
+              "kind": "groupVoiceChat"
+            }
+          },
+          {
+            "actsOn": "group",
+            "id": "actions.leaveCall",
+            "kind": "action",
+            "label": "Leave Call",
+            "needs": "leaveVoiceChat",
+            "run": {
+              "kind": "leaveGroupVoiceChat"
+            }
+          },
+          {
+            "actsOn": "group",
+            "id": "actions.mute",
+            "kind": "action",
+            "label": "Mute Microphone",
+            "needs": "muteSelf",
+            "run": {
+              "kind": "muteSelf"
+            }
+          },
+          {
+            "actsOn": "group",
+            "id": "actions.unmute",
+            "kind": "action",
+            "label": "Unmute Microphone",
+            "needs": "unmuteSelf",
+            "run": {
+              "kind": "unmuteSelf"
+            }
+          },
+          {
+            "id": "actions.sep.lobby",
+            "kind": "separator"
+          },
+          {
+            "id": "actions.lobby",
+            "items": [
+              {
+                "actsOn": "group",
+                "id": "actions.lobby.host",
+                "kind": "action",
+                "label": "Host Game Lobby…",
+                "needs": "hostGameLobby",
+                "run": {
+                  "kind": "hostGameLobby"
+                }
+              },
+              {
+                "actsOn": "group",
+                "id": "actions.lobby.join",
+                "kind": "action",
+                "label": "Join Lobby",
+                "needs": "joinGameLobby",
+                "run": {
+                  "kind": "joinGameLobby"
+                }
+              },
+              {
+                "actsOn": "group",
+                "id": "actions.lobby.launch",
+                "kind": "action",
+                "label": "Launch Game",
+                "needs": "launchGameLobby",
+                "run": {
+                  "kind": "launchGameLobby"
+                }
+              },
+              {
+                "actsOn": "group",
+                "id": "actions.lobby.leave",
+                "kind": "action",
+                "label": "Leave Lobby",
+                "needs": "leaveGameLobby",
+                "run": {
+                  "kind": "leaveGameLobby"
+                }
+              }
+            ],
+            "kind": "submenu",
+            "label": "Game Lobby"
+          },
+          {
+            "id": "actions.sep.leave",
+            "kind": "separator"
+          },
+          {
+            "actsOn": "group",
+            "danger": true,
+            "id": "actions.leaveGroup",
+            "kind": "action",
+            "label": "Leave Group",
+            "needs": "deleteSelected",
+            "run": {
+              "kind": "deleteSelected"
+            }
+          }
+        ]
       },
       {
-        "items": [],
-        "menu": "cwHelp"
+        "items": [
+          {
+            "label": "Contents…",
+            "run": {
+              "arg": "help",
+              "kind": "showView"
+            }
+          },
+          {
+            "label": "Report a Bug…",
+            "run": {
+              "kind": "reportBug"
+            }
+          },
+          {
+            "apart": true,
+            "label": "About Rekindle",
+            "run": {
+              "arg": "about",
+              "kind": "showSettings"
+            }
+          }
+        ],
+        "menu": "cwHelp",
+        "nodes": [
+          {
+            "id": "help.contents",
+            "kind": "action",
+            "label": "Contents…",
+            "run": {
+              "arg": "help",
+              "kind": "showView"
+            }
+          },
+          {
+            "id": "help.reportBug",
+            "kind": "action",
+            "label": "Report a Bug…",
+            "run": {
+              "kind": "reportBug"
+            }
+          },
+          {
+            "id": "help.sep.about",
+            "kind": "separator"
+          },
+          {
+            "id": "help.about",
+            "kind": "action",
+            "label": "About Rekindle",
+            "run": {
+              "arg": "about",
+              "kind": "showSettings"
+            }
+          }
+        ]
       },
       {
-        "items": [],
-        "menu": "gcSystem"
+        "items": [
+          {
+            "label": "Always on Top",
+            "run": {
+              "kind": "alwaysOnTop"
+            }
+          },
+          {
+            "apart": true,
+            "label": "Minimize",
+            "run": {
+              "kind": "minimize"
+            }
+          },
+          {
+            "apart": true,
+            "label": "Close",
+            "run": {
+              "kind": "close"
+            }
+          }
+        ],
+        "menu": "gcSystem",
+        "nodes": [
+          {
+            "actsOn": "window",
+            "checked": false,
+            "id": "sys.alwaysOnTop",
+            "kind": "checkbox",
+            "label": "Always on Top",
+            "run": {
+              "kind": "alwaysOnTop"
+            }
+          },
+          {
+            "id": "sys.sep.frame",
+            "kind": "separator"
+          },
+          {
+            "id": "sys.minimize",
+            "kind": "action",
+            "label": "Minimize",
+            "run": {
+              "kind": "minimize"
+            }
+          },
+          {
+            "id": "sys.sep.close",
+            "kind": "separator"
+          },
+          {
+            "id": "sys.close",
+            "kind": "action",
+            "label": "Close",
+            "run": {
+              "kind": "close"
+            }
+          }
+        ]
       },
       {
-        "items": [],
-        "menu": "gcActions"
+        "items": [
+          {
+            "label": "Invite Friends to Room…",
+            "run": {
+              "kind": "inviteUsersToRoom"
+            }
+          },
+          {
+            "apart": true,
+            "label": "Start Group Call",
+            "run": {
+              "kind": "hostGroupVoiceChat"
+            }
+          },
+          {
+            "label": "Join Group Call",
+            "run": {
+              "kind": "groupVoiceChat"
+            }
+          },
+          {
+            "label": "Leave Call",
+            "run": {
+              "kind": "leaveGroupVoiceChat"
+            }
+          },
+          {
+            "label": "Mute Microphone",
+            "run": {
+              "kind": "muteSelf"
+            }
+          },
+          {
+            "label": "Unmute Microphone",
+            "run": {
+              "kind": "unmuteSelf"
+            }
+          },
+          {
+            "apart": true,
+            "label": "Host Game Lobby…",
+            "run": {
+              "kind": "hostGameLobby"
+            }
+          },
+          {
+            "label": "Join Lobby",
+            "run": {
+              "kind": "joinGameLobby"
+            }
+          },
+          {
+            "label": "Launch Game",
+            "run": {
+              "kind": "launchGameLobby"
+            }
+          },
+          {
+            "label": "Leave Lobby",
+            "run": {
+              "kind": "leaveGameLobby"
+            }
+          },
+          {
+            "apart": true,
+            "danger": true,
+            "label": "Leave Group",
+            "run": {
+              "kind": "deleteSelected"
+            }
+          }
+        ],
+        "menu": "gcActions",
+        "nodes": [
+          {
+            "actsOn": "group",
+            "id": "actions.invite",
+            "kind": "action",
+            "label": "Invite Friends to Room…",
+            "run": {
+              "kind": "inviteUsersToRoom"
+            }
+          },
+          {
+            "id": "actions.sep.voice",
+            "kind": "separator"
+          },
+          {
+            "actsOn": "group",
+            "id": "actions.startCall",
+            "kind": "action",
+            "label": "Start Group Call",
+            "needs": "hostVoiceChat",
+            "run": {
+              "kind": "hostGroupVoiceChat"
+            }
+          },
+          {
+            "actsOn": "group",
+            "id": "actions.joinCall",
+            "kind": "action",
+            "label": "Join Group Call",
+            "needs": "voiceChat",
+            "run": {
+              "kind": "groupVoiceChat"
+            }
+          },
+          {
+            "actsOn": "group",
+            "id": "actions.leaveCall",
+            "kind": "action",
+            "label": "Leave Call",
+            "needs": "leaveVoiceChat",
+            "run": {
+              "kind": "leaveGroupVoiceChat"
+            }
+          },
+          {
+            "actsOn": "group",
+            "id": "actions.mute",
+            "kind": "action",
+            "label": "Mute Microphone",
+            "needs": "muteSelf",
+            "run": {
+              "kind": "muteSelf"
+            }
+          },
+          {
+            "actsOn": "group",
+            "id": "actions.unmute",
+            "kind": "action",
+            "label": "Unmute Microphone",
+            "needs": "unmuteSelf",
+            "run": {
+              "kind": "unmuteSelf"
+            }
+          },
+          {
+            "id": "actions.sep.lobby",
+            "kind": "separator"
+          },
+          {
+            "id": "actions.lobby",
+            "items": [
+              {
+                "actsOn": "group",
+                "id": "actions.lobby.host",
+                "kind": "action",
+                "label": "Host Game Lobby…",
+                "needs": "hostGameLobby",
+                "run": {
+                  "kind": "hostGameLobby"
+                }
+              },
+              {
+                "actsOn": "group",
+                "id": "actions.lobby.join",
+                "kind": "action",
+                "label": "Join Lobby",
+                "needs": "joinGameLobby",
+                "run": {
+                  "kind": "joinGameLobby"
+                }
+              },
+              {
+                "actsOn": "group",
+                "id": "actions.lobby.launch",
+                "kind": "action",
+                "label": "Launch Game",
+                "needs": "launchGameLobby",
+                "run": {
+                  "kind": "launchGameLobby"
+                }
+              },
+              {
+                "actsOn": "group",
+                "id": "actions.lobby.leave",
+                "kind": "action",
+                "label": "Leave Lobby",
+                "needs": "leaveGameLobby",
+                "run": {
+                  "kind": "leaveGameLobby"
+                }
+              }
+            ],
+            "kind": "submenu",
+            "label": "Game Lobby"
+          },
+          {
+            "id": "actions.sep.leave",
+            "kind": "separator"
+          },
+          {
+            "actsOn": "group",
+            "danger": true,
+            "id": "actions.leaveGroup",
+            "kind": "action",
+            "label": "Leave Group",
+            "needs": "deleteSelected",
+            "run": {
+              "kind": "deleteSelected"
+            }
+          }
+        ]
       },
       {
-        "items": [],
-        "menu": "gcHelp"
+        "items": [
+          {
+            "label": "Contents…",
+            "run": {
+              "arg": "help",
+              "kind": "showView"
+            }
+          },
+          {
+            "label": "Report a Bug…",
+            "run": {
+              "kind": "reportBug"
+            }
+          },
+          {
+            "apart": true,
+            "label": "About Rekindle",
+            "run": {
+              "arg": "about",
+              "kind": "showSettings"
+            }
+          }
+        ],
+        "menu": "gcHelp",
+        "nodes": [
+          {
+            "id": "help.contents",
+            "kind": "action",
+            "label": "Contents…",
+            "run": {
+              "arg": "help",
+              "kind": "showView"
+            }
+          },
+          {
+            "id": "help.reportBug",
+            "kind": "action",
+            "label": "Report a Bug…",
+            "run": {
+              "kind": "reportBug"
+            }
+          },
+          {
+            "id": "help.sep.about",
+            "kind": "separator"
+          },
+          {
+            "id": "help.about",
+            "kind": "action",
+            "label": "About Rekindle",
+            "run": {
+              "arg": "about",
+              "kind": "showSettings"
+            }
+          }
+        ]
+      }
+    ],
+    "menus": [
+      {
+        "items": [
+          {
+            "label": "View Chat Log…",
+            "run": {
+              "kind": "searchFor"
+            }
+          },
+          {
+            "apart": true,
+            "label": "Always on Top",
+            "run": {
+              "kind": "alwaysOnTop"
+            }
+          },
+          {
+            "apart": true,
+            "label": "Minimize",
+            "run": {
+              "kind": "minimize"
+            }
+          },
+          {
+            "apart": true,
+            "label": "Close",
+            "run": {
+              "kind": "close"
+            }
+          }
+        ],
+        "menu": "file",
+        "nodes": [
+          {
+            "id": "file.log",
+            "kind": "action",
+            "label": "View Chat Log…",
+            "run": {
+              "kind": "searchFor"
+            }
+          },
+          {
+            "id": "file.sep.window",
+            "kind": "separator"
+          },
+          {
+            "actsOn": "window",
+            "checked": false,
+            "id": "file.alwaysOnTop",
+            "kind": "checkbox",
+            "label": "Always on Top",
+            "run": {
+              "kind": "alwaysOnTop"
+            }
+          },
+          {
+            "id": "file.sep.frame",
+            "kind": "separator"
+          },
+          {
+            "id": "file.minimize",
+            "kind": "action",
+            "label": "Minimize",
+            "run": {
+              "kind": "minimize"
+            }
+          },
+          {
+            "id": "file.sep.close",
+            "kind": "separator"
+          },
+          {
+            "id": "file.close",
+            "kind": "action",
+            "label": "Close",
+            "run": {
+              "kind": "close"
+            }
+          }
+        ]
+      },
+      {
+        "items": [
+          {
+            "label": "Call",
+            "run": {
+              "kind": "hostVoiceChat"
+            }
+          },
+          {
+            "label": "Video Call",
+            "run": {
+              "kind": "videoChat"
+            }
+          },
+          {
+            "label": "Answer Call",
+            "run": {
+              "kind": "voiceChat"
+            }
+          },
+          {
+            "label": "Cancel Call",
+            "run": {
+              "kind": "cancelVoiceChat"
+            }
+          },
+          {
+            "label": "End Call",
+            "run": {
+              "kind": "endVoiceChat"
+            }
+          },
+          {
+            "apart": true,
+            "label": "Mute Microphone",
+            "run": {
+              "kind": "muteSelf"
+            }
+          },
+          {
+            "label": "Unmute Microphone",
+            "run": {
+              "kind": "unmuteSelf"
+            }
+          },
+          {
+            "apart": true,
+            "label": "Join Game",
+            "run": {
+              "kind": "joinFriend"
+            }
+          },
+          {
+            "label": "Invite to Game…",
+            "run": {
+              "kind": "showGameInvite"
+            }
+          },
+          {
+            "label": "Invite More People…",
+            "run": {
+              "kind": "newRoom"
+            }
+          },
+          {
+            "apart": true,
+            "label": "View Profile",
+            "run": {
+              "kind": "profileFriend"
+            }
+          },
+          {
+            "label": "Safety Number…",
+            "run": {
+              "kind": "showSafetyNumber"
+            }
+          }
+        ],
+        "menu": "tool",
+        "nodes": [
+          {
+            "actsOn": "friend",
+            "id": "actions.call",
+            "kind": "action",
+            "label": "Call",
+            "needs": "hostVoiceChat",
+            "run": {
+              "kind": "hostVoiceChat"
+            }
+          },
+          {
+            "actsOn": "friend",
+            "id": "actions.videoCall",
+            "kind": "action",
+            "label": "Video Call",
+            "needs": "hostVoiceChat",
+            "run": {
+              "kind": "videoChat"
+            }
+          },
+          {
+            "id": "actions.voice",
+            "items": [
+              {
+                "actsOn": "friend",
+                "id": "actions.voice.answer",
+                "kind": "action",
+                "label": "Answer Call",
+                "needs": "voiceChat",
+                "run": {
+                  "kind": "voiceChat"
+                }
+              },
+              {
+                "actsOn": "friend",
+                "id": "actions.voice.cancel",
+                "kind": "action",
+                "label": "Cancel Call",
+                "needs": "cancelVoiceChat",
+                "run": {
+                  "kind": "cancelVoiceChat"
+                }
+              },
+              {
+                "actsOn": "friend",
+                "id": "actions.voice.end",
+                "kind": "action",
+                "label": "End Call",
+                "needs": "leaveVoiceChat",
+                "run": {
+                  "kind": "endVoiceChat"
+                }
+              },
+              {
+                "id": "actions.voice.sep.mute",
+                "kind": "separator"
+              },
+              {
+                "actsOn": "friend",
+                "id": "actions.voice.mute",
+                "kind": "action",
+                "label": "Mute Microphone",
+                "needs": "muteSelf",
+                "run": {
+                  "kind": "muteSelf"
+                }
+              },
+              {
+                "actsOn": "friend",
+                "id": "actions.voice.unmute",
+                "kind": "action",
+                "label": "Unmute Microphone",
+                "needs": "unmuteSelf",
+                "run": {
+                  "kind": "unmuteSelf"
+                }
+              }
+            ],
+            "kind": "submenu",
+            "label": "Voice"
+          },
+          {
+            "id": "actions.sep.game",
+            "kind": "separator"
+          },
+          {
+            "actsOn": "friend",
+            "id": "actions.joinGame",
+            "kind": "action",
+            "label": "Join Game",
+            "needs": "join",
+            "run": {
+              "kind": "joinFriend"
+            }
+          },
+          {
+            "actsOn": "friend",
+            "id": "actions.gameInvite",
+            "kind": "action",
+            "label": "Invite to Game…",
+            "run": {
+              "kind": "showGameInvite"
+            }
+          },
+          {
+            "actsOn": "friend",
+            "id": "actions.invite",
+            "kind": "action",
+            "label": "Invite More People…",
+            "needs": "createRoom",
+            "run": {
+              "kind": "newRoom"
+            }
+          },
+          {
+            "id": "actions.sep.peer",
+            "kind": "separator"
+          },
+          {
+            "actsOn": "friend",
+            "id": "actions.profile",
+            "kind": "action",
+            "label": "View Profile",
+            "needs": "profile",
+            "run": {
+              "kind": "profileFriend"
+            }
+          },
+          {
+            "actsOn": "friend",
+            "id": "actions.safety",
+            "kind": "action",
+            "label": "Safety Number…",
+            "run": {
+              "kind": "showSafetyNumber"
+            }
+          }
+        ]
+      },
+      {
+        "items": [
+          {
+            "label": "Contents…",
+            "run": {
+              "arg": "help",
+              "kind": "showView"
+            }
+          },
+          {
+            "label": "Report a Bug…",
+            "run": {
+              "kind": "reportBug"
+            }
+          },
+          {
+            "apart": true,
+            "label": "About Rekindle",
+            "run": {
+              "arg": "about",
+              "kind": "showSettings"
+            }
+          }
+        ],
+        "menu": "help",
+        "nodes": [
+          {
+            "id": "help.contents",
+            "kind": "action",
+            "label": "Contents…",
+            "run": {
+              "arg": "help",
+              "kind": "showView"
+            }
+          },
+          {
+            "id": "help.reportBug",
+            "kind": "action",
+            "label": "Report a Bug…",
+            "run": {
+              "kind": "reportBug"
+            }
+          },
+          {
+            "id": "help.sep.about",
+            "kind": "separator"
+          },
+          {
+            "id": "help.about",
+            "kind": "action",
+            "label": "About Rekindle",
+            "run": {
+              "arg": "about",
+              "kind": "showSettings"
+            }
+          }
+        ]
+      },
+      {
+        "items": [
+          {
+            "label": "Online",
+            "run": {
+              "arg": "online",
+              "kind": "setStatus"
+            }
+          },
+          {
+            "label": "Away",
+            "run": {
+              "arg": "away",
+              "kind": "setStatus"
+            }
+          },
+          {
+            "label": "Busy",
+            "run": {
+              "arg": "busy",
+              "kind": "setStatus"
+            }
+          },
+          {
+            "label": "Appear Offline",
+            "run": {
+              "arg": "invisible",
+              "kind": "setStatus"
+            }
+          }
+        ],
+        "menu": "status",
+        "nodes": [
+          {
+            "id": "status",
+            "kind": "radioGroup",
+            "label": "Status",
+            "options": [
+              {
+                "id": "status.online",
+                "label": "Online",
+                "run": {
+                  "arg": "online",
+                  "kind": "setStatus"
+                },
+                "value": "online"
+              },
+              {
+                "id": "status.away",
+                "label": "Away",
+                "run": {
+                  "arg": "away",
+                  "kind": "setStatus"
+                },
+                "value": "away"
+              },
+              {
+                "id": "status.busy",
+                "label": "Busy",
+                "run": {
+                  "arg": "busy",
+                  "kind": "setStatus"
+                },
+                "value": "busy"
+              },
+              {
+                "id": "status.invisible",
+                "label": "Appear Offline",
+                "run": {
+                  "arg": "invisible",
+                  "kind": "setStatus"
+                },
+                "value": "invisible"
+              }
+            ],
+            "selected": null
+          }
+        ]
+      },
+      {
+        "items": [
+          {
+            "label": "Always on Top",
+            "run": {
+              "kind": "alwaysOnTop"
+            }
+          },
+          {
+            "apart": true,
+            "label": "Minimize",
+            "run": {
+              "kind": "minimize"
+            }
+          },
+          {
+            "apart": true,
+            "label": "Close",
+            "run": {
+              "kind": "close"
+            }
+          }
+        ],
+        "menu": "sys",
+        "nodes": [
+          {
+            "actsOn": "window",
+            "checked": false,
+            "id": "sys.alwaysOnTop",
+            "kind": "checkbox",
+            "label": "Always on Top",
+            "run": {
+              "kind": "alwaysOnTop"
+            }
+          },
+          {
+            "id": "sys.sep.frame",
+            "kind": "separator"
+          },
+          {
+            "id": "sys.minimize",
+            "kind": "action",
+            "label": "Minimize",
+            "run": {
+              "kind": "minimize"
+            }
+          },
+          {
+            "id": "sys.sep.close",
+            "kind": "separator"
+          },
+          {
+            "id": "sys.close",
+            "kind": "action",
+            "label": "Close",
+            "run": {
+              "kind": "close"
+            }
+          }
+        ]
+      },
+      {
+        "items": [
+          {
+            "label": "Call",
+            "run": {
+              "kind": "hostVoiceChat"
+            }
+          },
+          {
+            "label": "Video Call",
+            "run": {
+              "kind": "videoChat"
+            }
+          },
+          {
+            "label": "Answer Call",
+            "run": {
+              "kind": "voiceChat"
+            }
+          },
+          {
+            "label": "Cancel Call",
+            "run": {
+              "kind": "cancelVoiceChat"
+            }
+          },
+          {
+            "label": "End Call",
+            "run": {
+              "kind": "endVoiceChat"
+            }
+          },
+          {
+            "apart": true,
+            "label": "Mute Microphone",
+            "run": {
+              "kind": "muteSelf"
+            }
+          },
+          {
+            "label": "Unmute Microphone",
+            "run": {
+              "kind": "unmuteSelf"
+            }
+          },
+          {
+            "apart": true,
+            "label": "Join Game",
+            "run": {
+              "kind": "joinFriend"
+            }
+          },
+          {
+            "label": "Invite to Game…",
+            "run": {
+              "kind": "showGameInvite"
+            }
+          },
+          {
+            "label": "Invite More People…",
+            "run": {
+              "kind": "newRoom"
+            }
+          },
+          {
+            "apart": true,
+            "label": "View Profile",
+            "run": {
+              "kind": "profileFriend"
+            }
+          },
+          {
+            "label": "Safety Number…",
+            "run": {
+              "kind": "showSafetyNumber"
+            }
+          }
+        ],
+        "menu": "cwActions",
+        "nodes": [
+          {
+            "actsOn": "friend",
+            "id": "actions.call",
+            "kind": "action",
+            "label": "Call",
+            "needs": "hostVoiceChat",
+            "run": {
+              "kind": "hostVoiceChat"
+            }
+          },
+          {
+            "actsOn": "friend",
+            "id": "actions.videoCall",
+            "kind": "action",
+            "label": "Video Call",
+            "needs": "hostVoiceChat",
+            "run": {
+              "kind": "videoChat"
+            }
+          },
+          {
+            "id": "actions.voice",
+            "items": [
+              {
+                "actsOn": "friend",
+                "id": "actions.voice.answer",
+                "kind": "action",
+                "label": "Answer Call",
+                "needs": "voiceChat",
+                "run": {
+                  "kind": "voiceChat"
+                }
+              },
+              {
+                "actsOn": "friend",
+                "id": "actions.voice.cancel",
+                "kind": "action",
+                "label": "Cancel Call",
+                "needs": "cancelVoiceChat",
+                "run": {
+                  "kind": "cancelVoiceChat"
+                }
+              },
+              {
+                "actsOn": "friend",
+                "id": "actions.voice.end",
+                "kind": "action",
+                "label": "End Call",
+                "needs": "leaveVoiceChat",
+                "run": {
+                  "kind": "endVoiceChat"
+                }
+              },
+              {
+                "id": "actions.voice.sep.mute",
+                "kind": "separator"
+              },
+              {
+                "actsOn": "friend",
+                "id": "actions.voice.mute",
+                "kind": "action",
+                "label": "Mute Microphone",
+                "needs": "muteSelf",
+                "run": {
+                  "kind": "muteSelf"
+                }
+              },
+              {
+                "actsOn": "friend",
+                "id": "actions.voice.unmute",
+                "kind": "action",
+                "label": "Unmute Microphone",
+                "needs": "unmuteSelf",
+                "run": {
+                  "kind": "unmuteSelf"
+                }
+              }
+            ],
+            "kind": "submenu",
+            "label": "Voice"
+          },
+          {
+            "id": "actions.sep.game",
+            "kind": "separator"
+          },
+          {
+            "actsOn": "friend",
+            "id": "actions.joinGame",
+            "kind": "action",
+            "label": "Join Game",
+            "needs": "join",
+            "run": {
+              "kind": "joinFriend"
+            }
+          },
+          {
+            "actsOn": "friend",
+            "id": "actions.gameInvite",
+            "kind": "action",
+            "label": "Invite to Game…",
+            "run": {
+              "kind": "showGameInvite"
+            }
+          },
+          {
+            "actsOn": "friend",
+            "id": "actions.invite",
+            "kind": "action",
+            "label": "Invite More People…",
+            "needs": "createRoom",
+            "run": {
+              "kind": "newRoom"
+            }
+          },
+          {
+            "id": "actions.sep.peer",
+            "kind": "separator"
+          },
+          {
+            "actsOn": "friend",
+            "id": "actions.profile",
+            "kind": "action",
+            "label": "View Profile",
+            "needs": "profile",
+            "run": {
+              "kind": "profileFriend"
+            }
+          },
+          {
+            "actsOn": "friend",
+            "id": "actions.safety",
+            "kind": "action",
+            "label": "Safety Number…",
+            "run": {
+              "kind": "showSafetyNumber"
+            }
+          }
+        ]
+      },
+      {
+        "items": [
+          {
+            "label": "Contents…",
+            "run": {
+              "arg": "help",
+              "kind": "showView"
+            }
+          },
+          {
+            "label": "Report a Bug…",
+            "run": {
+              "kind": "reportBug"
+            }
+          },
+          {
+            "apart": true,
+            "label": "About Rekindle",
+            "run": {
+              "arg": "about",
+              "kind": "showSettings"
+            }
+          }
+        ],
+        "menu": "cwHelp",
+        "nodes": [
+          {
+            "id": "help.contents",
+            "kind": "action",
+            "label": "Contents…",
+            "run": {
+              "arg": "help",
+              "kind": "showView"
+            }
+          },
+          {
+            "id": "help.reportBug",
+            "kind": "action",
+            "label": "Report a Bug…",
+            "run": {
+              "kind": "reportBug"
+            }
+          },
+          {
+            "id": "help.sep.about",
+            "kind": "separator"
+          },
+          {
+            "id": "help.about",
+            "kind": "action",
+            "label": "About Rekindle",
+            "run": {
+              "arg": "about",
+              "kind": "showSettings"
+            }
+          }
+        ]
+      },
+      {
+        "items": [
+          {
+            "label": "Always on Top",
+            "run": {
+              "kind": "alwaysOnTop"
+            }
+          },
+          {
+            "apart": true,
+            "label": "Minimize",
+            "run": {
+              "kind": "minimize"
+            }
+          },
+          {
+            "apart": true,
+            "label": "Close",
+            "run": {
+              "kind": "close"
+            }
+          }
+        ],
+        "menu": "gcSystem",
+        "nodes": [
+          {
+            "actsOn": "window",
+            "checked": false,
+            "id": "sys.alwaysOnTop",
+            "kind": "checkbox",
+            "label": "Always on Top",
+            "run": {
+              "kind": "alwaysOnTop"
+            }
+          },
+          {
+            "id": "sys.sep.frame",
+            "kind": "separator"
+          },
+          {
+            "id": "sys.minimize",
+            "kind": "action",
+            "label": "Minimize",
+            "run": {
+              "kind": "minimize"
+            }
+          },
+          {
+            "id": "sys.sep.close",
+            "kind": "separator"
+          },
+          {
+            "id": "sys.close",
+            "kind": "action",
+            "label": "Close",
+            "run": {
+              "kind": "close"
+            }
+          }
+        ]
+      },
+      {
+        "items": [
+          {
+            "label": "Call",
+            "run": {
+              "kind": "hostVoiceChat"
+            }
+          },
+          {
+            "label": "Video Call",
+            "run": {
+              "kind": "videoChat"
+            }
+          },
+          {
+            "label": "Answer Call",
+            "run": {
+              "kind": "voiceChat"
+            }
+          },
+          {
+            "label": "Cancel Call",
+            "run": {
+              "kind": "cancelVoiceChat"
+            }
+          },
+          {
+            "label": "End Call",
+            "run": {
+              "kind": "endVoiceChat"
+            }
+          },
+          {
+            "apart": true,
+            "label": "Mute Microphone",
+            "run": {
+              "kind": "muteSelf"
+            }
+          },
+          {
+            "label": "Unmute Microphone",
+            "run": {
+              "kind": "unmuteSelf"
+            }
+          },
+          {
+            "apart": true,
+            "label": "Join Game",
+            "run": {
+              "kind": "joinFriend"
+            }
+          },
+          {
+            "label": "Invite to Game…",
+            "run": {
+              "kind": "showGameInvite"
+            }
+          },
+          {
+            "label": "Invite More People…",
+            "run": {
+              "kind": "newRoom"
+            }
+          },
+          {
+            "apart": true,
+            "label": "View Profile",
+            "run": {
+              "kind": "profileFriend"
+            }
+          },
+          {
+            "label": "Safety Number…",
+            "run": {
+              "kind": "showSafetyNumber"
+            }
+          }
+        ],
+        "menu": "gcActions",
+        "nodes": [
+          {
+            "actsOn": "friend",
+            "id": "actions.call",
+            "kind": "action",
+            "label": "Call",
+            "needs": "hostVoiceChat",
+            "run": {
+              "kind": "hostVoiceChat"
+            }
+          },
+          {
+            "actsOn": "friend",
+            "id": "actions.videoCall",
+            "kind": "action",
+            "label": "Video Call",
+            "needs": "hostVoiceChat",
+            "run": {
+              "kind": "videoChat"
+            }
+          },
+          {
+            "id": "actions.voice",
+            "items": [
+              {
+                "actsOn": "friend",
+                "id": "actions.voice.answer",
+                "kind": "action",
+                "label": "Answer Call",
+                "needs": "voiceChat",
+                "run": {
+                  "kind": "voiceChat"
+                }
+              },
+              {
+                "actsOn": "friend",
+                "id": "actions.voice.cancel",
+                "kind": "action",
+                "label": "Cancel Call",
+                "needs": "cancelVoiceChat",
+                "run": {
+                  "kind": "cancelVoiceChat"
+                }
+              },
+              {
+                "actsOn": "friend",
+                "id": "actions.voice.end",
+                "kind": "action",
+                "label": "End Call",
+                "needs": "leaveVoiceChat",
+                "run": {
+                  "kind": "endVoiceChat"
+                }
+              },
+              {
+                "id": "actions.voice.sep.mute",
+                "kind": "separator"
+              },
+              {
+                "actsOn": "friend",
+                "id": "actions.voice.mute",
+                "kind": "action",
+                "label": "Mute Microphone",
+                "needs": "muteSelf",
+                "run": {
+                  "kind": "muteSelf"
+                }
+              },
+              {
+                "actsOn": "friend",
+                "id": "actions.voice.unmute",
+                "kind": "action",
+                "label": "Unmute Microphone",
+                "needs": "unmuteSelf",
+                "run": {
+                  "kind": "unmuteSelf"
+                }
+              }
+            ],
+            "kind": "submenu",
+            "label": "Voice"
+          },
+          {
+            "id": "actions.sep.game",
+            "kind": "separator"
+          },
+          {
+            "actsOn": "friend",
+            "id": "actions.joinGame",
+            "kind": "action",
+            "label": "Join Game",
+            "needs": "join",
+            "run": {
+              "kind": "joinFriend"
+            }
+          },
+          {
+            "actsOn": "friend",
+            "id": "actions.gameInvite",
+            "kind": "action",
+            "label": "Invite to Game…",
+            "run": {
+              "kind": "showGameInvite"
+            }
+          },
+          {
+            "actsOn": "friend",
+            "id": "actions.invite",
+            "kind": "action",
+            "label": "Invite More People…",
+            "needs": "createRoom",
+            "run": {
+              "kind": "newRoom"
+            }
+          },
+          {
+            "id": "actions.sep.peer",
+            "kind": "separator"
+          },
+          {
+            "actsOn": "friend",
+            "id": "actions.profile",
+            "kind": "action",
+            "label": "View Profile",
+            "needs": "profile",
+            "run": {
+              "kind": "profileFriend"
+            }
+          },
+          {
+            "actsOn": "friend",
+            "id": "actions.safety",
+            "kind": "action",
+            "label": "Safety Number…",
+            "run": {
+              "kind": "showSafetyNumber"
+            }
+          }
+        ]
+      },
+      {
+        "items": [
+          {
+            "label": "Contents…",
+            "run": {
+              "arg": "help",
+              "kind": "showView"
+            }
+          },
+          {
+            "label": "Report a Bug…",
+            "run": {
+              "kind": "reportBug"
+            }
+          },
+          {
+            "apart": true,
+            "label": "About Rekindle",
+            "run": {
+              "arg": "about",
+              "kind": "showSettings"
+            }
+          }
+        ],
+        "menu": "gcHelp",
+        "nodes": [
+          {
+            "id": "help.contents",
+            "kind": "action",
+            "label": "Contents…",
+            "run": {
+              "arg": "help",
+              "kind": "showView"
+            }
+          },
+          {
+            "id": "help.reportBug",
+            "kind": "action",
+            "label": "Report a Bug…",
+            "run": {
+              "kind": "reportBug"
+            }
+          },
+          {
+            "id": "help.sep.about",
+            "kind": "separator"
+          },
+          {
+            "id": "help.about",
+            "kind": "action",
+            "label": "About Rekindle",
+            "run": {
+              "arg": "about",
+              "kind": "showSettings"
+            }
+          }
+        ]
       }
     ]
   },
@@ -2047,6 +4015,81 @@
         {
           "items": [
             {
+              "label": "Notifications",
+              "run": {
+                "kind": "openNotifications"
+              }
+            },
+            {
+              "apart": true,
+              "label": "Log Off",
+              "run": {
+                "kind": "logOff"
+              }
+            },
+            {
+              "label": "Close",
+              "run": {
+                "kind": "close"
+              }
+            },
+            {
+              "apart": true,
+              "danger": true,
+              "label": "Exit",
+              "run": {
+                "kind": "quit"
+              }
+            }
+          ],
+          "menu": "file",
+          "nodes": [
+            {
+              "id": "file.notifications",
+              "kind": "action",
+              "label": "Notifications",
+              "run": {
+                "kind": "openNotifications"
+              }
+            },
+            {
+              "id": "file.sep.session",
+              "kind": "separator"
+            },
+            {
+              "id": "file.logOff",
+              "kind": "action",
+              "label": "Log Off",
+              "run": {
+                "kind": "logOff"
+              }
+            },
+            {
+              "id": "file.close",
+              "kind": "action",
+              "label": "Close",
+              "run": {
+                "kind": "close"
+              }
+            },
+            {
+              "id": "file.sep.exit",
+              "kind": "separator"
+            },
+            {
+              "danger": true,
+              "id": "file.exit",
+              "kind": "action",
+              "label": "Exit",
+              "run": {
+                "kind": "quit"
+              }
+            }
+          ]
+        },
+        {
+          "items": [
+            {
               "label": "Add Friend…",
               "run": {
                 "kind": "addFriend"
@@ -2065,13 +4108,6 @@
               }
             },
             {
-              "label": "Notifications",
-              "run": {
-                "kind": "openNotifications"
-              }
-            },
-            {
-              "apart": true,
               "label": "Create Community…",
               "run": {
                 "kind": "createCommunity"
@@ -2085,68 +4121,36 @@
             },
             {
               "apart": true,
-              "label": "Profile",
-              "run": {
-                "arg": "profile",
-                "kind": "showSettings"
-              }
-            },
-            {
-              "label": "Privacy",
-              "run": {
-                "arg": "privacy",
-                "kind": "showSettings"
-              }
-            },
-            {
-              "label": "About",
-              "run": {
-                "arg": "about",
-                "kind": "showSettings"
-              }
-            },
-            {
-              "apart": true,
-              "label": "Log Off",
-              "run": {
-                "kind": "logOff"
-              }
-            },
-            {
-              "danger": true,
-              "label": "Exit",
-              "run": {
-                "kind": "quit"
-              }
-            }
-          ],
-          "menu": "file"
-        },
-        {
-          "items": [
-            {
-              "label": "Options",
+              "label": "Options…",
               "run": {
                 "arg": "application",
                 "kind": "showSettings"
               }
             },
             {
-              "label": "Notifications",
+              "label": "Profile…",
               "run": {
-                "arg": "notifications",
+                "arg": "profile",
                 "kind": "showSettings"
               }
             },
             {
-              "label": "Audio",
+              "label": "Privacy…",
+              "run": {
+                "arg": "privacy",
+                "kind": "showSettings"
+              }
+            },
+            {
+              "label": "Audio…",
               "run": {
                 "arg": "audio",
                 "kind": "showSettings"
               }
             },
             {
-              "label": "Skins",
+              "apart": true,
+              "label": "Manage Skins…",
               "run": {
                 "arg": "appearance",
                 "kind": "showSettings"
@@ -2166,25 +4170,207 @@
               }
             }
           ],
-          "menu": "tool"
+          "menu": "tool",
+          "nodes": [
+            {
+              "actsOn": "window",
+              "id": "tools.addFriend",
+              "kind": "action",
+              "label": "Add Friend…",
+              "needs": "addFriend",
+              "run": {
+                "kind": "addFriend"
+              }
+            },
+            {
+              "id": "tools.newChat",
+              "kind": "action",
+              "label": "New Chat…",
+              "run": {
+                "kind": "newChat"
+              }
+            },
+            {
+              "id": "tools.newGroup",
+              "kind": "action",
+              "label": "New Group…",
+              "run": {
+                "kind": "newGroup"
+              }
+            },
+            {
+              "id": "tools.communities",
+              "items": [
+                {
+                  "id": "tools.communities.create",
+                  "kind": "action",
+                  "label": "Create Community…",
+                  "run": {
+                    "kind": "createCommunity"
+                  }
+                },
+                {
+                  "id": "tools.communities.join",
+                  "kind": "action",
+                  "label": "Join Community…",
+                  "run": {
+                    "kind": "joinCommunity"
+                  }
+                }
+              ],
+              "kind": "submenu",
+              "label": "Communities"
+            },
+            {
+              "id": "tools.sep.options",
+              "kind": "separator"
+            },
+            {
+              "id": "tools.options",
+              "kind": "action",
+              "label": "Options…",
+              "run": {
+                "arg": "application",
+                "kind": "showSettings"
+              }
+            },
+            {
+              "id": "tools.profile",
+              "kind": "action",
+              "label": "Profile…",
+              "run": {
+                "arg": "profile",
+                "kind": "showSettings"
+              }
+            },
+            {
+              "id": "tools.privacy",
+              "kind": "action",
+              "label": "Privacy…",
+              "run": {
+                "arg": "privacy",
+                "kind": "showSettings"
+              }
+            },
+            {
+              "id": "tools.audio",
+              "kind": "action",
+              "label": "Audio…",
+              "run": {
+                "arg": "audio",
+                "kind": "showSettings"
+              }
+            },
+            {
+              "id": "tools.sep.skin",
+              "kind": "separator"
+            },
+            {
+              "id": "tools.skin",
+              "items": [
+                {
+                  "id": "skin",
+                  "kind": "radioGroup",
+                  "label": "Skin",
+                  "options": [],
+                  "selected": null
+                },
+                {
+                  "id": "tools.skin.sep.manage",
+                  "kind": "separator"
+                },
+                {
+                  "id": "tools.skin.manage",
+                  "kind": "action",
+                  "label": "Manage Skins…",
+                  "run": {
+                    "arg": "appearance",
+                    "kind": "showSettings"
+                  }
+                }
+              ],
+              "kind": "submenu",
+              "label": "Skin"
+            },
+            {
+              "id": "tools.sep.calls",
+              "kind": "separator"
+            },
+            {
+              "id": "tools.groupCall",
+              "kind": "action",
+              "label": "Start Group Call…",
+              "run": {
+                "kind": "hostGroupVoiceChat"
+              }
+            },
+            {
+              "id": "tools.shortcuts",
+              "kind": "action",
+              "label": "Keyboard Shortcuts",
+              "run": {
+                "kind": "showShortcuts"
+              }
+            }
+          ]
         },
         {
           "items": [
             {
-              "label": "Documentation",
+              "label": "Contents…",
               "run": {
                 "arg": "help",
                 "kind": "showView"
               }
             },
             {
-              "label": "Report Bug",
+              "label": "Report a Bug…",
               "run": {
                 "kind": "reportBug"
               }
+            },
+            {
+              "apart": true,
+              "label": "About Rekindle",
+              "run": {
+                "arg": "about",
+                "kind": "showSettings"
+              }
             }
           ],
-          "menu": "help"
+          "menu": "help",
+          "nodes": [
+            {
+              "id": "help.contents",
+              "kind": "action",
+              "label": "Contents…",
+              "run": {
+                "arg": "help",
+                "kind": "showView"
+              }
+            },
+            {
+              "id": "help.reportBug",
+              "kind": "action",
+              "label": "Report a Bug…",
+              "run": {
+                "kind": "reportBug"
+              }
+            },
+            {
+              "id": "help.sep.about",
+              "kind": "separator"
+            },
+            {
+              "id": "help.about",
+              "kind": "action",
+              "label": "About Rekindle",
+              "run": {
+                "arg": "about",
+                "kind": "showSettings"
+              }
+            }
+          ]
         },
         {
           "items": [
@@ -2217,20 +4403,67 @@
               }
             }
           ],
-          "menu": "status"
+          "menu": "status",
+          "nodes": [
+            {
+              "id": "status",
+              "kind": "radioGroup",
+              "label": "Status",
+              "options": [
+                {
+                  "id": "status.online",
+                  "label": "Online",
+                  "run": {
+                    "arg": "online",
+                    "kind": "setStatus"
+                  },
+                  "value": "online"
+                },
+                {
+                  "id": "status.away",
+                  "label": "Away",
+                  "run": {
+                    "arg": "away",
+                    "kind": "setStatus"
+                  },
+                  "value": "away"
+                },
+                {
+                  "id": "status.busy",
+                  "label": "Busy",
+                  "run": {
+                    "arg": "busy",
+                    "kind": "setStatus"
+                  },
+                  "value": "busy"
+                },
+                {
+                  "id": "status.invisible",
+                  "label": "Appear Offline",
+                  "run": {
+                    "arg": "invisible",
+                    "kind": "setStatus"
+                  },
+                  "value": "invisible"
+                }
+              ],
+              "selected": null
+            }
+          ]
         },
         {
           "items": [
             {
-              "label": "Minimize",
+              "label": "Always on Top",
               "run": {
-                "kind": "minimize"
+                "kind": "alwaysOnTop"
               }
             },
             {
-              "label": "Maximize",
+              "apart": true,
+              "label": "Minimize",
               "run": {
-                "kind": "maximize"
+                "kind": "minimize"
               }
             },
             {
@@ -2241,27 +4474,674 @@
               }
             }
           ],
-          "menu": "sys"
+          "menu": "sys",
+          "nodes": [
+            {
+              "actsOn": "window",
+              "checked": false,
+              "id": "sys.alwaysOnTop",
+              "kind": "checkbox",
+              "label": "Always on Top",
+              "run": {
+                "kind": "alwaysOnTop"
+              }
+            },
+            {
+              "id": "sys.sep.frame",
+              "kind": "separator"
+            },
+            {
+              "id": "sys.minimize",
+              "kind": "action",
+              "label": "Minimize",
+              "run": {
+                "kind": "minimize"
+              }
+            },
+            {
+              "id": "sys.sep.close",
+              "kind": "separator"
+            },
+            {
+              "id": "sys.close",
+              "kind": "action",
+              "label": "Close",
+              "run": {
+                "kind": "close"
+              }
+            }
+          ]
         },
         {
-          "items": [],
-          "menu": "cwActions"
+          "items": [
+            {
+              "label": "Add Friend…",
+              "run": {
+                "kind": "addFriend"
+              }
+            },
+            {
+              "label": "New Chat…",
+              "run": {
+                "kind": "newChat"
+              }
+            },
+            {
+              "label": "New Group…",
+              "run": {
+                "kind": "newGroup"
+              }
+            },
+            {
+              "label": "Create Community…",
+              "run": {
+                "kind": "createCommunity"
+              }
+            },
+            {
+              "label": "Join Community…",
+              "run": {
+                "kind": "joinCommunity"
+              }
+            },
+            {
+              "apart": true,
+              "label": "Options…",
+              "run": {
+                "arg": "application",
+                "kind": "showSettings"
+              }
+            },
+            {
+              "label": "Profile…",
+              "run": {
+                "arg": "profile",
+                "kind": "showSettings"
+              }
+            },
+            {
+              "label": "Privacy…",
+              "run": {
+                "arg": "privacy",
+                "kind": "showSettings"
+              }
+            },
+            {
+              "label": "Audio…",
+              "run": {
+                "arg": "audio",
+                "kind": "showSettings"
+              }
+            },
+            {
+              "apart": true,
+              "label": "Manage Skins…",
+              "run": {
+                "arg": "appearance",
+                "kind": "showSettings"
+              }
+            },
+            {
+              "apart": true,
+              "label": "Start Group Call…",
+              "run": {
+                "kind": "hostGroupVoiceChat"
+              }
+            },
+            {
+              "label": "Keyboard Shortcuts",
+              "run": {
+                "kind": "showShortcuts"
+              }
+            }
+          ],
+          "menu": "cwActions",
+          "nodes": [
+            {
+              "actsOn": "window",
+              "id": "tools.addFriend",
+              "kind": "action",
+              "label": "Add Friend…",
+              "needs": "addFriend",
+              "run": {
+                "kind": "addFriend"
+              }
+            },
+            {
+              "id": "tools.newChat",
+              "kind": "action",
+              "label": "New Chat…",
+              "run": {
+                "kind": "newChat"
+              }
+            },
+            {
+              "id": "tools.newGroup",
+              "kind": "action",
+              "label": "New Group…",
+              "run": {
+                "kind": "newGroup"
+              }
+            },
+            {
+              "id": "tools.communities",
+              "items": [
+                {
+                  "id": "tools.communities.create",
+                  "kind": "action",
+                  "label": "Create Community…",
+                  "run": {
+                    "kind": "createCommunity"
+                  }
+                },
+                {
+                  "id": "tools.communities.join",
+                  "kind": "action",
+                  "label": "Join Community…",
+                  "run": {
+                    "kind": "joinCommunity"
+                  }
+                }
+              ],
+              "kind": "submenu",
+              "label": "Communities"
+            },
+            {
+              "id": "tools.sep.options",
+              "kind": "separator"
+            },
+            {
+              "id": "tools.options",
+              "kind": "action",
+              "label": "Options…",
+              "run": {
+                "arg": "application",
+                "kind": "showSettings"
+              }
+            },
+            {
+              "id": "tools.profile",
+              "kind": "action",
+              "label": "Profile…",
+              "run": {
+                "arg": "profile",
+                "kind": "showSettings"
+              }
+            },
+            {
+              "id": "tools.privacy",
+              "kind": "action",
+              "label": "Privacy…",
+              "run": {
+                "arg": "privacy",
+                "kind": "showSettings"
+              }
+            },
+            {
+              "id": "tools.audio",
+              "kind": "action",
+              "label": "Audio…",
+              "run": {
+                "arg": "audio",
+                "kind": "showSettings"
+              }
+            },
+            {
+              "id": "tools.sep.skin",
+              "kind": "separator"
+            },
+            {
+              "id": "tools.skin",
+              "items": [
+                {
+                  "id": "skin",
+                  "kind": "radioGroup",
+                  "label": "Skin",
+                  "options": [],
+                  "selected": null
+                },
+                {
+                  "id": "tools.skin.sep.manage",
+                  "kind": "separator"
+                },
+                {
+                  "id": "tools.skin.manage",
+                  "kind": "action",
+                  "label": "Manage Skins…",
+                  "run": {
+                    "arg": "appearance",
+                    "kind": "showSettings"
+                  }
+                }
+              ],
+              "kind": "submenu",
+              "label": "Skin"
+            },
+            {
+              "id": "tools.sep.calls",
+              "kind": "separator"
+            },
+            {
+              "id": "tools.groupCall",
+              "kind": "action",
+              "label": "Start Group Call…",
+              "run": {
+                "kind": "hostGroupVoiceChat"
+              }
+            },
+            {
+              "id": "tools.shortcuts",
+              "kind": "action",
+              "label": "Keyboard Shortcuts",
+              "run": {
+                "kind": "showShortcuts"
+              }
+            }
+          ]
         },
         {
-          "items": [],
-          "menu": "cwHelp"
+          "items": [
+            {
+              "label": "Contents…",
+              "run": {
+                "arg": "help",
+                "kind": "showView"
+              }
+            },
+            {
+              "label": "Report a Bug…",
+              "run": {
+                "kind": "reportBug"
+              }
+            },
+            {
+              "apart": true,
+              "label": "About Rekindle",
+              "run": {
+                "arg": "about",
+                "kind": "showSettings"
+              }
+            }
+          ],
+          "menu": "cwHelp",
+          "nodes": [
+            {
+              "id": "help.contents",
+              "kind": "action",
+              "label": "Contents…",
+              "run": {
+                "arg": "help",
+                "kind": "showView"
+              }
+            },
+            {
+              "id": "help.reportBug",
+              "kind": "action",
+              "label": "Report a Bug…",
+              "run": {
+                "kind": "reportBug"
+              }
+            },
+            {
+              "id": "help.sep.about",
+              "kind": "separator"
+            },
+            {
+              "id": "help.about",
+              "kind": "action",
+              "label": "About Rekindle",
+              "run": {
+                "arg": "about",
+                "kind": "showSettings"
+              }
+            }
+          ]
         },
         {
-          "items": [],
-          "menu": "gcSystem"
+          "items": [
+            {
+              "label": "Always on Top",
+              "run": {
+                "kind": "alwaysOnTop"
+              }
+            },
+            {
+              "apart": true,
+              "label": "Minimize",
+              "run": {
+                "kind": "minimize"
+              }
+            },
+            {
+              "apart": true,
+              "label": "Close",
+              "run": {
+                "kind": "close"
+              }
+            }
+          ],
+          "menu": "gcSystem",
+          "nodes": [
+            {
+              "actsOn": "window",
+              "checked": false,
+              "id": "sys.alwaysOnTop",
+              "kind": "checkbox",
+              "label": "Always on Top",
+              "run": {
+                "kind": "alwaysOnTop"
+              }
+            },
+            {
+              "id": "sys.sep.frame",
+              "kind": "separator"
+            },
+            {
+              "id": "sys.minimize",
+              "kind": "action",
+              "label": "Minimize",
+              "run": {
+                "kind": "minimize"
+              }
+            },
+            {
+              "id": "sys.sep.close",
+              "kind": "separator"
+            },
+            {
+              "id": "sys.close",
+              "kind": "action",
+              "label": "Close",
+              "run": {
+                "kind": "close"
+              }
+            }
+          ]
         },
         {
-          "items": [],
-          "menu": "gcActions"
+          "items": [
+            {
+              "label": "Add Friend…",
+              "run": {
+                "kind": "addFriend"
+              }
+            },
+            {
+              "label": "New Chat…",
+              "run": {
+                "kind": "newChat"
+              }
+            },
+            {
+              "label": "New Group…",
+              "run": {
+                "kind": "newGroup"
+              }
+            },
+            {
+              "label": "Create Community…",
+              "run": {
+                "kind": "createCommunity"
+              }
+            },
+            {
+              "label": "Join Community…",
+              "run": {
+                "kind": "joinCommunity"
+              }
+            },
+            {
+              "apart": true,
+              "label": "Options…",
+              "run": {
+                "arg": "application",
+                "kind": "showSettings"
+              }
+            },
+            {
+              "label": "Profile…",
+              "run": {
+                "arg": "profile",
+                "kind": "showSettings"
+              }
+            },
+            {
+              "label": "Privacy…",
+              "run": {
+                "arg": "privacy",
+                "kind": "showSettings"
+              }
+            },
+            {
+              "label": "Audio…",
+              "run": {
+                "arg": "audio",
+                "kind": "showSettings"
+              }
+            },
+            {
+              "apart": true,
+              "label": "Manage Skins…",
+              "run": {
+                "arg": "appearance",
+                "kind": "showSettings"
+              }
+            },
+            {
+              "apart": true,
+              "label": "Start Group Call…",
+              "run": {
+                "kind": "hostGroupVoiceChat"
+              }
+            },
+            {
+              "label": "Keyboard Shortcuts",
+              "run": {
+                "kind": "showShortcuts"
+              }
+            }
+          ],
+          "menu": "gcActions",
+          "nodes": [
+            {
+              "actsOn": "window",
+              "id": "tools.addFriend",
+              "kind": "action",
+              "label": "Add Friend…",
+              "needs": "addFriend",
+              "run": {
+                "kind": "addFriend"
+              }
+            },
+            {
+              "id": "tools.newChat",
+              "kind": "action",
+              "label": "New Chat…",
+              "run": {
+                "kind": "newChat"
+              }
+            },
+            {
+              "id": "tools.newGroup",
+              "kind": "action",
+              "label": "New Group…",
+              "run": {
+                "kind": "newGroup"
+              }
+            },
+            {
+              "id": "tools.communities",
+              "items": [
+                {
+                  "id": "tools.communities.create",
+                  "kind": "action",
+                  "label": "Create Community…",
+                  "run": {
+                    "kind": "createCommunity"
+                  }
+                },
+                {
+                  "id": "tools.communities.join",
+                  "kind": "action",
+                  "label": "Join Community…",
+                  "run": {
+                    "kind": "joinCommunity"
+                  }
+                }
+              ],
+              "kind": "submenu",
+              "label": "Communities"
+            },
+            {
+              "id": "tools.sep.options",
+              "kind": "separator"
+            },
+            {
+              "id": "tools.options",
+              "kind": "action",
+              "label": "Options…",
+              "run": {
+                "arg": "application",
+                "kind": "showSettings"
+              }
+            },
+            {
+              "id": "tools.profile",
+              "kind": "action",
+              "label": "Profile…",
+              "run": {
+                "arg": "profile",
+                "kind": "showSettings"
+              }
+            },
+            {
+              "id": "tools.privacy",
+              "kind": "action",
+              "label": "Privacy…",
+              "run": {
+                "arg": "privacy",
+                "kind": "showSettings"
+              }
+            },
+            {
+              "id": "tools.audio",
+              "kind": "action",
+              "label": "Audio…",
+              "run": {
+                "arg": "audio",
+                "kind": "showSettings"
+              }
+            },
+            {
+              "id": "tools.sep.skin",
+              "kind": "separator"
+            },
+            {
+              "id": "tools.skin",
+              "items": [
+                {
+                  "id": "skin",
+                  "kind": "radioGroup",
+                  "label": "Skin",
+                  "options": [],
+                  "selected": null
+                },
+                {
+                  "id": "tools.skin.sep.manage",
+                  "kind": "separator"
+                },
+                {
+                  "id": "tools.skin.manage",
+                  "kind": "action",
+                  "label": "Manage Skins…",
+                  "run": {
+                    "arg": "appearance",
+                    "kind": "showSettings"
+                  }
+                }
+              ],
+              "kind": "submenu",
+              "label": "Skin"
+            },
+            {
+              "id": "tools.sep.calls",
+              "kind": "separator"
+            },
+            {
+              "id": "tools.groupCall",
+              "kind": "action",
+              "label": "Start Group Call…",
+              "run": {
+                "kind": "hostGroupVoiceChat"
+              }
+            },
+            {
+              "id": "tools.shortcuts",
+              "kind": "action",
+              "label": "Keyboard Shortcuts",
+              "run": {
+                "kind": "showShortcuts"
+              }
+            }
+          ]
         },
         {
-          "items": [],
-          "menu": "gcHelp"
+          "items": [
+            {
+              "label": "Contents…",
+              "run": {
+                "arg": "help",
+                "kind": "showView"
+              }
+            },
+            {
+              "label": "Report a Bug…",
+              "run": {
+                "kind": "reportBug"
+              }
+            },
+            {
+              "apart": true,
+              "label": "About Rekindle",
+              "run": {
+                "arg": "about",
+                "kind": "showSettings"
+              }
+            }
+          ],
+          "menu": "gcHelp",
+          "nodes": [
+            {
+              "id": "help.contents",
+              "kind": "action",
+              "label": "Contents…",
+              "run": {
+                "arg": "help",
+                "kind": "showView"
+              }
+            },
+            {
+              "id": "help.reportBug",
+              "kind": "action",
+              "label": "Report a Bug…",
+              "run": {
+                "kind": "reportBug"
+              }
+            },
+            {
+              "id": "help.sep.about",
+              "kind": "separator"
+            },
+            {
+              "id": "help.about",
+              "kind": "action",
+              "label": "About Rekindle",
+              "run": {
+                "arg": "about",
+                "kind": "showSettings"
+              }
+            }
+          ]
         }
       ]
     },

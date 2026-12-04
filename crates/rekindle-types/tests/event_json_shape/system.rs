@@ -233,6 +233,13 @@ fn sync() -> Vec<Sample> {
                         "Your friend isn't in a game you can join from here.".to_owned(),
                     )]
                     .into(),
+                    menu: rekindle_types::dto::skin_menu_node::MenuLive {
+                        checked: [("alwaysOnTop".to_owned(), true)].into(),
+                        target: Some(rekindle_types::dto::skin_menu_node::MenuTarget::Friend {
+                            key: "bobkey".into(),
+                        }),
+                        ..Default::default()
+                    },
                 },
             },
         ),

@@ -1,5 +1,5 @@
 import { createContext, type JSX, useContext } from "solid-js";
-import { type MenuNode, menuNodes } from "../../ipc/commands/dto_skin_menu";
+import { bindMenu, type MenuNode, menuNodes } from "../../ipc/commands/dto_skin_menu";
 import type {
   EngineMenu,
   ReflowNode,
@@ -8,6 +8,7 @@ import type {
   SkinShell,
 } from "../../ipc/commands/dto_skin_tree";
 import { authState } from "../../stores/auth.store";
+import { skinSignals } from "../../stores/skin-signals.store";
 import type { TreeState } from "./signalEffects";
 import type { TreePieces } from "./tree_pieces";
 
@@ -41,13 +42,23 @@ export interface Tree {
 
 export const TreeCtx = createContext<Tree>();
 
-/** A shell's engine menus as trees: the Host's `nodes`, else built from its
- *  flat rows, the Status radio showing the status the Host answered. */
+/** A shell's engine menus as trees: the Host's `nodes` (a group
+ *  conversation's where the Host's live target is a group), bound to the
+ *  window's live values and refusals; else built from its flat rows, the
+ *  Status radio showing the status the Host answered. */
 export const shellMenus =
   (shell: () => SkinShell) =>
   (menu: EngineMenu): MenuNode[] => {
-    const served = shell().menus.menus.find((m) => m.menu === menu);
-    return served ? menuNodes(menu, served.items, served.nodes, { status: authState.status }) : [];
+    const signals = skinSignals();
+    const inGroup = signals?.menu?.target?.kind === "group";
+    const find = (list: SkinShell["menus"]["menus"] | undefined) =>
+      list?.find((m) => m.menu === menu);
+    const served = (inGroup ? find(shell().menus.group) : undefined) ?? find(shell().menus.menus);
+    if (!served) return [];
+    const nodes = menuNodes(menu, served.items, served.nodes, { status: authState.status });
+    return bindMenu(nodes, signals?.menu, (c) =>
+      signals?.cannot.includes(c) ? signals.disabledReasons[c] : undefined
+    );
   };
 
 export function useTree(): Tree {
@@ -76,6 +87,7 @@ export function buttonName(
   return (
     hostMenuName(node, press) ??
     node.label?.text ??
+    node.name ??
     tree.served()?.get(node.id)?.label ??
     (node.disabledReason !== undefined
       ? node.children?.find((child) => child.label)?.label?.text

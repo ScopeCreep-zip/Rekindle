@@ -25,12 +25,14 @@ export function RowMenu<Run>(props: {
   run: (run: Run) => void;
   /** The menu's own accessible name, where the trigger's names something else. */
   label?: string;
+  /** The trigger's element where the row is not a plain box (a message's `article`). */
+  as?: "div" | "article";
   children: JSX.Element;
 }): JSX.Element {
   const anchor = contextAnchorFor();
   return (
     <ContextMenu {...CONTEXT_FIT} {...anchor.root}>
-      <ContextMenu.Trigger as="div" ref={anchor.track} {...props.attrs}>
+      <ContextMenu.Trigger as={props.as ?? "div"} ref={anchor.track} {...props.attrs}>
         {props.children}
       </ContextMenu.Trigger>
       <ContextMenu.Portal>

@@ -1,7 +1,10 @@
 import { type Component, createSignal, createUniqueId, For, type JSX, Show } from "solid-js";
 import { handleRenameFriendGroup } from "../../actions/buddy.actions";
+import type { MenuNode } from "../../ipc/commands/dto_skin_menu";
 import type { Friend } from "../../stores/friends.store";
+import { callHandler, type Handler, RowMenu } from "../menu/RowMenu";
 import BuddyItem from "./BuddyItem";
+import { buddyGroupMenu } from "./row_menus";
 
 interface BuddyGroupProps {
   name: string;
@@ -57,11 +60,18 @@ const BuddyGroup: Component<BuddyGroupProps> = (props) => {
     }
   }
 
-  function handleGroupContextMenu(e: MouseEvent): void {
-    e.preventDefault();
-    if (props.groupId === null) return;
-    setRenameValue(props.name);
-    setRenaming(true);
+  /** The header's menu (plan item 14 (c), `row_menus.ts`). */
+  function groupMenu(): MenuNode<Handler>[] {
+    return buddyGroupMenu({
+      groupId: props.groupId,
+      name: props.name,
+      collapsed: collapsed(),
+      onToggle: handleToggle,
+      onRename: () => {
+        setRenameValue(props.name);
+        setRenaming(true);
+      },
+    });
   }
 
   async function commitRename(): Promise<void> {
@@ -154,22 +164,23 @@ const BuddyGroup: Component<BuddyGroupProps> = (props) => {
           </div>
         }
       >
-        <div
-          class="buddy-group-header"
-          classList={{ "buddy-group-header-selected": !!props.groupSelected }}
-          role="treeitem"
-          tabIndex={-1}
-          aria-level={1}
-          aria-expanded={!collapsed()}
-          aria-selected={!!props.groupSelected}
-          onClick={activateHeader}
-          onKeyDown={handleHeaderKeyDown}
-          onContextMenu={handleGroupContextMenu}
-        >
-          <span aria-hidden="true">{collapsed() ? "▶" : "▼"}</span>
-          <span class="buddy-group-name">{props.name}</span>
-          <span class="buddy-group-count">({props.friends.length})</span>
-        </div>
+        <RowMenu nodes={groupMenu()} run={callHandler} label={`${props.name} group`}>
+          <div
+            class="buddy-group-header"
+            classList={{ "buddy-group-header-selected": !!props.groupSelected }}
+            role="treeitem"
+            tabIndex={-1}
+            aria-level={1}
+            aria-expanded={!collapsed()}
+            aria-selected={!!props.groupSelected}
+            onClick={activateHeader}
+            onKeyDown={handleHeaderKeyDown}
+          >
+            <span aria-hidden="true">{collapsed() ? "▶" : "▼"}</span>
+            <span class="buddy-group-name">{props.name}</span>
+            <span class="buddy-group-count">({props.friends.length})</span>
+          </div>
+        </RowMenu>
       </Show>
       <Show when={!collapsed()}>
         <Show

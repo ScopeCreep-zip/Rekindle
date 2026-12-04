@@ -37,6 +37,7 @@ import StatusDot from "../status/StatusDot";
 import CommunityProfileEditor from "./CommunityProfileEditor";
 import MemberProfilePopup from "./MemberProfilePopup";
 import RoleTag from "./RoleTag";
+import { selfMemberMenu } from "./row_menus";
 
 interface MemberListProps {
   members: Member[];
@@ -274,6 +275,17 @@ const MemberList: Component<MemberListProps> = (props) => {
     ];
   }
 
+  /** Our own row's menu (plan item 14 (c), `row_menus.ts`). */
+  function selfMenu(member: Member): MenuNode<Handler>[] {
+    const target = {
+      kind: "member" as const,
+      communityId: props.communityId,
+      pseudonymKey: member.pseudonymKey,
+    };
+    const [roles] = memberMenu(member);
+    return selfMemberMenu(target, () => editOwnProfile(member.pseudonymKey), roles);
+  }
+
   function renderMember(member: Member): JSX.Element {
     const isSelf = () => member.pseudonymKey === props.myPseudonymKey;
     const roles = () => memberRoles(member);
@@ -340,12 +352,16 @@ const MemberList: Component<MemberListProps> = (props) => {
       </Popover>
     );
 
+    // Our own row's menu edits our profile and roles; another member's
+    // carries the moderation items (plan item 14 (c)).
     return (
-      <Show when={!isSelf()} fallback={popover()}>
-        <RowMenu nodes={memberMenu(member)} run={callHandler}>
-          {popover()}
-        </RowMenu>
-      </Show>
+      <RowMenu
+        nodes={isSelf() ? selfMenu(member) : memberMenu(member)}
+        run={callHandler}
+        label={member.displayName}
+      >
+        {popover()}
+      </RowMenu>
     );
   }
 

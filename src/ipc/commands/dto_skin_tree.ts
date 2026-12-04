@@ -139,6 +139,7 @@ export type SkinAction =
   | { kind: "enableOverlay" | "disableOverlay"; arg: OverlayPart }
   | { kind: "showSettings"; arg: SkinSettingsTab }
   | { kind: "setStatus"; arg: SessionStatus }
+  | { kind: "useSkin"; arg: { id: string } }
   | {
       kind:
         | "dragWindow"
@@ -210,7 +211,8 @@ export type SkinAction =
         | "openNotifications"
         | "openCommunity"
         | "leaveCommunity"
-        | "startCommunity";
+        | "startCommunity"
+        | "alwaysOnTop";
     };
 
 /** `Capability`: what the selection allows (`OnAppCan<X>`). */
@@ -319,6 +321,9 @@ export interface ShellNode {
   label?: NodeLabel;
   /** Host-supplied accessible names, keyed by the engine menu opened by this node. */
   menuNames?: Partial<Record<EngineMenu, string>>;
+  /** The Host's accessible name for an art-only control its action alone
+   *  would not tell apart (two popup launchers: "Show menus", "Show info"). */
+  name?: string;
   /** How far the pack's interactive siblings reach into this text field from each edge at
    *  the window's served minimum (plan SK5): its text keeps inside them. Absent: none do. */
   inset?: NodeInset;
@@ -448,6 +453,9 @@ interface EngineMenuItems {
 /** `MenuRegistry`: Rekindle's items for each engine menu a pack opens. */
 interface MenuRegistry {
   menus: EngineMenuItems[];
+  /** A chat shell's menus as a group conversation shows them (resource 420),
+   *  in place of `menus`' (resource 1233); absent elsewhere. */
+  group?: EngineMenuItems[];
 }
 
 export interface SkinShell {
