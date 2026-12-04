@@ -20,7 +20,12 @@ import type {
 import type { InfoviewRequest, InfoviewView } from "./dto_infoview";
 import type { RegionFit, SkinDraft, SkinDraftReport } from "./dto_skin_draft";
 import type { SkinSelection } from "./dto_skin_run";
-import type { SkinAction, SkinLayoutRequest, SkinLayoutSnapshot } from "./dto_skin_tree";
+import type {
+  EngineView,
+  SkinAction,
+  SkinLayoutRequest,
+  SkinLayoutSnapshot,
+} from "./dto_skin_tree";
 import type {
   ActivityListItem,
   FavouriteServerView,
@@ -189,6 +194,9 @@ export const systemCommands = {
   openSkinEditorWindow: () => invoke<void>("open_skin_editor_window"),
   /// Open, or close if open, the pack popup `popup` beside this skin window (plan SK2-A5).
   openSkinPopup: (popup: string) => invoke<void>("open_skin_popup", { popup }),
+  /// The view this skin window's tree shows now, for the Host to serve its
+  /// popups (`SkinSignalSet.launcherView`, plan SK2-N4).
+  skinViewShown: (view: EngineView) => invoke<void>("skin_view_shown", { view }),
   /// The community's own window (there is no all-communities window);
   /// `channel` shows that channel, in a new window or the open one (plan E7.2 A).
   openCommunityWindow: (communityId: string, channel?: string) =>

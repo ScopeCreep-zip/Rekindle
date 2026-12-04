@@ -24,6 +24,8 @@ interface PackWindow {
   tree?: unknown;
   minWidth?: number;
   sizeHints?: { defaultWidth?: number; defaultHeight?: number };
+  /** The window's pack popups, by name, each with its own tree. */
+  popups?: Record<string, PackWindow>;
 }
 
 /** A skinned window's name in a pack manifest (`windows.main` is the buddy list). */
@@ -178,6 +180,24 @@ export function switchedViews(file: string): string[] {
       !PANEL_VIEWS.has(v) &&
       (hasRole(file, "main", `tab:${v}`) || hasRole(file, "main", `knob:${v}`))
   );
+}
+
+/**
+ * The buddy-list views a pack's view-less popup pages, in tree order: the
+ * tabs (`tab:<view>`) of a `windows.main` popup that lays no view of its own
+ * (StealthX's MainMenuPopup rail), each a view the buddy list lays.
+ */
+export function popupRailViews(file: string): string[] {
+  const popups = manifestOf(sourceFile(file)).windows?.main?.popups;
+  const laid = buddyViews(file);
+  const out = new Set<string>();
+  for (const popup of Object.values(popups ?? {})) {
+    const nodes = nodesOf(popup.tree);
+    if (nodes.some((n) => n.role?.kind === "view" || n.role?.kind === "views")) continue;
+    for (const n of nodes)
+      if (n.role?.kind === "tab" && n.role.key && laid.includes(n.role.key)) out.add(n.role.key);
+  }
+  return [...out];
 }
 
 // Packs chosen by their served limits: a spec about a property walks the
