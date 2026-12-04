@@ -21,6 +21,7 @@ import { BUDDY, openSettings } from "../../../walk/nav.ts";
 import { applySkin, createIdentity, newUser, skinShown, type User } from "../../journeys.ts";
 import { compactFindings } from "../../reflow_faults.ts";
 import { builtinPacks, switchSize } from "../../skin-pack.ts";
+import { squeezedSize } from "../../squeeze.ts";
 import { switchMark, switchOutcome } from "../../switch_log.ts";
 import {
   BUDDY_LIST,
@@ -142,7 +143,7 @@ describe("a skin's window size (SK2-N4 fit)", function () {
     // its minimum, authored again.
     const limits = await treeLimits(browser);
     if (!limits) throw new Error("Total Chaos lays no tree in the buddy list");
-    await sizeWindow(browser, { width: limits.min.width - 80, height: limits.min.height });
+    await sizeWindow(browser, squeezedSize(limits));
     expect(await laysPerLimits("Total Chaos below its minimum")).toBe("reflowed");
     await sizeWindow(browser, limits.min);
     expect(await laysPerLimits("Total Chaos at its minimum")).toBe("authored");
