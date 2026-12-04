@@ -356,7 +356,10 @@ pub(crate) fn serve(
         let n = by_id.get(node.id.as_str()).copied();
         (node.section, rank(node.section, n))
     });
-    SkinReflow { nodes }
+    SkinReflow {
+        nodes,
+        budget: None,
+    }
 }
 
 /// A group draws nothing of its own, so one whose whole subtree draws

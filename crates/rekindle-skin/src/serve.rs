@@ -269,6 +269,14 @@ fn shells(
                     (shell.max_width, shell.max_height) =
                         shape::max_size(t.window, min, &layout.size_hints);
                     (shell.floor_width, shell.floor_height) = shape::window_floor(t.window);
+                    if let Some(reflow) = &shell.reflow {
+                        let flow = crate::skin_tree::reflow_rows::flow_of(reflow, &shell.root);
+                        let budget =
+                            crate::skin_tree::reflow_rows::served(&flow, shell.floor_width);
+                        if let Some(r) = shell.reflow.as_mut() {
+                            r.budget = Some(budget);
+                        }
+                    }
                     shell
                 }
                 Some(name) => {

@@ -50,18 +50,20 @@ pub const fn content_minimum(window: SkinWindow) -> (u16, u16) {
 /// pack whose served minimum is above it lays reflowed between the two
 /// (ADR 0024). Served on each shell (`SkinShell::floor_width`).
 ///
-/// Each axis is the smallest of the built-in packs' authored minima for the
-/// kind (`sizing_tests` pins it to them), so the floor never forces a
-/// built-in off its authored layout (Linux laid Symbiosis's chat authored at
-/// 407 x 301; a 400 px chat floor raised it): buddy list XGlow's 287 wide
-/// and Simple-X's 270 tall, chat Onyx's 396 wide and Simple-X's 260 tall, community
-/// Onyx's 766 wide and StealthX's 608 tall. Each is above the kind's
-/// [`content_minimum`].
+/// Each axis is the larger of the smallest built-in authored minimum for
+/// the kind and the smallest size every built-in's reflowed flow is usable
+/// in (`skin_tree::reflow_rows`, whose tests pin it): no outer scroll, no
+/// control cut at its row's edge, tabs on one row. A floor above a pack's
+/// authored minimum never forces it off its authored layout; it lays
+/// authored at the floor. Chat: Onyx's 396 wide, and 323 tall for
+/// Symbiosis's reflowed group conversation (Linux crit49: its body needed
+/// 307 px of a 285 px window body at 301 tall). Community: Onyx's 766 wide
+/// and StealthX's 608 tall. Each is above the kind's [`content_minimum`].
 #[must_use]
 pub const fn window_floor(window: SkinWindow) -> (u16, u16) {
     match window {
         SkinWindow::Main => (287, 270),
-        SkinWindow::Chat => (396, 260),
+        SkinWindow::Chat => (396, 323),
         SkinWindow::Community => (766, 608),
     }
 }

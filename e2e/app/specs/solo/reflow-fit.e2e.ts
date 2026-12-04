@@ -2,6 +2,7 @@ import { browser, expect } from "@wdio/globals";
 import { shown } from "../../../walk/helpers.ts";
 import { type Peer, startFleet, stopFleet } from "../../fleet.ts";
 import { createIdentity, newUser } from "../../journeys.ts";
+import { budgetDrift, budgetFaults } from "../../reflow_budget.ts";
 import { compactFindings } from "../../reflow_faults.ts";
 import { shot } from "../../shots.ts";
 import { openSkinWindows, type SkinWindow } from "../../skin_windows.ts";
@@ -120,6 +121,14 @@ describe("compact skin layout", function () {
       const faults = await compactFindings(browser);
       await shot(`${window.label}-compact`);
       expect(faults).toEqual([]);
+      // The Host decides the floor from its budget of the flow's rows
+      // (`reflow_rows`); the laid body matches it at the floor width.
+      const drift = await budgetDrift(browser);
+      if (!nativeWayland(browser)) {
+        if (!drift) throw new Error(`${window.label}: no Host budget at ${size.width}`);
+        console.log(`[reflow-fit] ${window.label} budget ${JSON.stringify(drift)}`);
+        expect(budgetFaults(drift, window.label === "group-chat")).toEqual([]);
+      }
     }
     // Every window laid as its size asks; where the spec sizes windows, each
     // was checked reflowed. Nothing passes unchecked.

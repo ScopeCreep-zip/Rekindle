@@ -35,6 +35,7 @@ pub mod place;
 mod place_order;
 pub mod popup;
 pub(crate) mod reflow;
+pub mod reflow_rows;
 pub mod roles;
 pub mod row_pages;
 mod settle;

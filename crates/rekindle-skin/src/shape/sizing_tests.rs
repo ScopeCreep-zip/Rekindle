@@ -1,5 +1,3 @@
-use std::collections::BTreeMap;
-
 use rekindle_types::dto::skin::{SkinWindow, WindowSizeHints};
 
 use super::{axis, max_size, MAIN_CEILING};
@@ -92,11 +90,11 @@ fn above_the_served_maximum_is_not_authored() {
 /// (`window_floor`): squeezed to the floor, a window lays reflowed only
 /// where the served minimum is above the floor on some axis. The e2e specs
 /// that squeeze to the floor (pack-titles, reflow-fit, skin-alert-strip)
-/// assert the layout the size asks for. Each floor takes each axis from
-/// the smallest built-in on that axis, and no built-in is the smallest on
-/// both, so every built-in lays reflowed at its window's floor.
+/// assert the layout the size asks for, so a pack listed here is checked
+/// authored at the floor: Onyx's chat, whose authored minimum (396 x 280)
+/// fits the chat floor (396 x 323, raised to Symbiosis's reflowed flow).
 #[test]
-fn squeezed_to_the_window_floor_every_builtin_lays_reflowed() {
+fn squeezed_to_the_window_floor_every_builtin_lays_reflowed_but_onyxs_chat() {
     let mut authored_at_floor = Vec::new();
     for pack in crate::builtin::PACKS {
         let checked = crate::validate::run(pack.bytes).unwrap();
@@ -110,7 +108,7 @@ fn squeezed_to_the_window_floor_every_builtin_lays_reflowed() {
             }
         }
     }
-    assert_eq!(authored_at_floor, Vec::<String>::new());
+    assert_eq!(authored_at_floor, ["onyx Chat 396x280"]);
 }
 
 /// Linux skc48t T3/T28: at its served 407 x 301 a Symbiosis chat's area
@@ -140,63 +138,6 @@ fn every_builtin_chat_area_holds_the_transcript_minimum_at_its_smallest_authored
         }
     }
     assert_eq!(short, Vec::<String>::new());
-}
-
-/// Linux dom48b: Onyx's group chat reflowed at 316 x 280 scrolled as a
-/// page: its title and menus (27 px), header (60 px, wrapped at 278 px),
-/// lobby bar (33 px), the transcript's floor and the composer (50 px) and
-/// the body's insets (8 px grip zone and 4 px padding each side) exceeded
-/// its 264 px body. ADR 0024 lays a window reflowed between its served
-/// minimum and its own floor, never below the floor: the chat window's
-/// floor (396 x 260, its real value, so no compaction is needed) holds
-/// every row of a reflowed conversation, the header counted wrapped at a
-/// narrower width than the floor's, with no outer scroll.
-#[test]
-fn a_reflowed_conversation_fits_the_chat_windows_floor() {
-    const TITLE_AND_MENUS: u16 = 27;
-    const HEADER_WRAPPED: u16 = 60;
-    const LOBBY: u16 = 33;
-    const COMPOSER: u16 = 50;
-    const BODY_INSETS: u16 = 2 * (8 + 4);
-    let rows = TITLE_AND_MENUS
-        + HEADER_WRAPPED
-        + LOBBY
-        + super::TRANSCRIPT_MINIMUM
-        + COMPOSER
-        + BODY_INSETS;
-    assert!(
-        rows <= super::window_floor(SkinWindow::Chat).1,
-        "{rows} px of rows"
-    );
-}
-
-/// The lead (ADR 0024): a window's floor never forces a built-in pack off
-/// its authored layout. Linux laid Symbiosis's chat authored at 407 x 301,
-/// and a 400 px tall chat floor raised it to 400. For every window kind the
-/// floor is, on each axis, the smallest of the built-ins' authored minima:
-/// at or below every one, with no pack excepted, and above the kind's
-/// content minimum.
-#[test]
-fn every_window_floor_is_the_smallest_builtin_authored_minimum() {
-    let mut smallest: BTreeMap<SkinWindow, (u16, u16)> = BTreeMap::new();
-    let mut table = Vec::new();
-    for pack in crate::builtin::PACKS {
-        let checked = crate::validate::run(pack.bytes).unwrap();
-        let package = crate::package::read(&checked.bytes).unwrap();
-        let m = crate::manifest::served(&package).unwrap();
-        for (&window, layout) in &m.windows {
-            let min = super::authored_minimum(window, layout).unwrap();
-            table.push(format!("{} {window:?} {}x{}", pack.id, min.0, min.1));
-            let s = smallest.entry(window).or_insert(min);
-            *s = (s.0.min(min.0), s.1.min(min.1));
-        }
-    }
-    for (window, s) in smallest {
-        let floor = super::window_floor(window);
-        assert_eq!(floor, s, "{window:?} floor; authored minima: {table:?}");
-        let content = super::content_minimum(window);
-        assert!(floor.0 >= content.0 && floor.1 >= content.1, "{window:?}");
-    }
 }
 
 /// The lead (ADR 0024, Linux crit49): a pack is laid as authored at its own

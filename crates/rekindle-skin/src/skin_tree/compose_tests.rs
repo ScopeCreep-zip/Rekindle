@@ -109,6 +109,16 @@ fn every_builtin_serves_its_community_window_in_its_chat_windows_frame() {
             (source_shell.max_width, source_shell.max_height) = max;
             (source_shell.floor_width, source_shell.floor_height) =
                 crate::shape::window_floor(SkinWindow::Community);
+            // The flow's budget is taken at each window's own floor width.
+            if let (Some(r), Some(c)) = (
+                source_shell.reflow.as_mut(),
+                community
+                    .iter()
+                    .find(|s| s.popup.is_none())
+                    .and_then(|s| s.reflow.as_ref()),
+            ) {
+                r.budget.clone_from(&c.budget);
+            }
             assert_eq!(community, source, "{id}: shells");
         } else {
             assert_eq!(community.len(), source.len(), "{id}: shells");

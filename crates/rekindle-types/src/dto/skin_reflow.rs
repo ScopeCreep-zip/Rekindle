@@ -73,6 +73,30 @@ pub struct ReflowNode {
 pub struct SkinReflow {
     /// Semantic order. Within each section, ties follow validated tree order.
     pub nodes: Vec<ReflowNode>,
+    /// The flow's block sizes at the window's floor width, as the Host
+    /// decides the floor from them (`rekindle_skin::skin_tree::reflow_rows`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub budget: Option<ReflowBudget>,
+}
+
+/// The reflowed body's block sizes at `width` (window CSS px): each drawn
+/// section's, in flow order, and the body's whole (its padding included),
+/// for the busiest state the window lays (a group conversation, a paged
+/// group's largest page).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ReflowBudget {
+    pub width: u16,
+    pub height: u16,
+    pub sections: Vec<ReflowRow>,
+}
+
+/// One drawn section's block size.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ReflowRow {
+    pub section: ReflowSection,
+    pub height: u16,
 }
 
 impl SkinReflow {

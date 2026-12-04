@@ -552,4 +552,12 @@ export interface ReflowNode {
 
 export interface SkinReflow {
   nodes: ReflowNode[];
+  /** The flow's block sizes at the window's floor width (`reflow_rows`). */
+  budget?: ReflowBudget;
+}
+
+export interface ReflowBudget {
+  width: number;
+  height: number;
+  sections: { section: ReflowSection; height: number }[];
 }
