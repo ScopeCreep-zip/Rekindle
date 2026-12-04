@@ -120,6 +120,12 @@ const MessageInput: Component<MessageInputProps> = (props) => {
   const blockedReason = (): string | undefined =>
     blocked() ? slowmode.effectiveDisabledMessage() : undefined;
 
+  createEffect(() => {
+    if (!blocked()) return;
+    setShowEmojiPicker(false);
+    if (recorder.recording()) void recorder.stopRecording(false);
+  });
+
   return (
     <div class="message-input-wrapper">
       <Show when={props.editMode}>
@@ -148,6 +154,7 @@ const MessageInput: Component<MessageInputProps> = (props) => {
             class="message-input-attach-btn"
             type="button"
             disabled={blocked()}
+            aria-disabled={blocked()}
             title={blockedReason() ?? "Attach file"}
             aria-label="Attach file"
             aria-description={blockedReason()}
@@ -161,9 +168,10 @@ const MessageInput: Component<MessageInputProps> = (props) => {
             class={`message-input-mic-btn ${recorder.recording() ? "message-input-mic-btn-active" : ""}`}
             type="button"
             title={
-              recorder.recording()
+              blockedReason() ??
+              (recorder.recording()
                 ? "Release to send (mousedown to record)"
-                : "Hold to record voice"
+                : "Hold to record voice")
             }
             aria-label={
               recorder.recording()
@@ -172,6 +180,7 @@ const MessageInput: Component<MessageInputProps> = (props) => {
             }
             aria-pressed={recorder.recording()}
             disabled={blocked()}
+            aria-disabled={blocked()}
             aria-description={blockedReason()}
             onMouseDown={() => void recorder.startRecording()}
             onMouseUp={() => void recorder.stopRecording(true)}
@@ -190,12 +199,13 @@ const MessageInput: Component<MessageInputProps> = (props) => {
         {/* Plan §Failure 3 — Kobalte Popover with Popover.Portal so the
          * picker isn't clipped by `.message-input-area`'s flex/overflow
          * box. Same pattern as MessageBubble's react picker. */}
-        <Popover open={showEmojiPicker()} onOpenChange={setShowEmojiPicker}>
+        <Popover open={!blocked() && showEmojiPicker()} onOpenChange={setShowEmojiPicker}>
           <Popover.Trigger
             as="button"
             class="message-input-emoji-btn"
             type="button"
             disabled={blocked()}
+            aria-disabled={blocked()}
             title={blockedReason() ?? "Insert emoji"}
             aria-label="Insert emoji"
             aria-description={blockedReason()}

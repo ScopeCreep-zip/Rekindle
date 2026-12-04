@@ -232,7 +232,7 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
       return disabled() ? disabledReason() : undefined;
     },
     get "data-disabled-by"() {
-      return disabled() ? n().disabledBy : undefined;
+      return disabled() || slotKey() === "chatSend" ? n().disabledBy : undefined;
     },
     // The same words as the pointer's tooltip.
     get title() {
