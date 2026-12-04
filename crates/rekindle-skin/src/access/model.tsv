@@ -767,7 +767,7 @@
 .sidebar-server-join-btn	text hovered	var(--color-xfire-accent-text)	--color-xfire-accent 15% over --color-xfire-bg-dark	1.0	false
 .sidebar-server-row	text	var(--color-xfire-text)	--color-xfire-bg-dark	1.0	false
 .skin-access	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
-.skin-ad-banner	text	var(--color-xfire-text-on-fill)	--color-xfire-accent	1.0	false
+.skin-ad-banner	text	var(--color-xfire-menubar-text)	--color-xfire-menubar-bg	1.0	false
 .skin-badge	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
 .skin-credits	text	var(--color-xfire-text)	--color-xfire-bg-dark	1.0	false
 .skin-credits-stated	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false

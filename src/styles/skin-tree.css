@@ -158,13 +158,23 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    background-color: var(--color-xfire-accent);
-    color: var(--color-xfire-text-on-fill);
-    font-size: 13px;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    background-color: var(--color-xfire-menubar-bg);
+    color: var(--color-xfire-menubar-text);
     overflow: hidden;
+  }
+
+  .skin-ad-banner > .skin-node-glyph-brand {
+    width: 84%;
+    height: 72%;
+    padding: 0;
+  }
+
+  .skin-ad-banner .skin-node-glyph-brand path {
+    fill: currentcolor;
+  }
+
+  .skin-ad-banner .skin-node-glyph-brand g > path:nth-child(2) {
+    fill: var(--color-xfire-menubar-bg);
   }
 
   /* The views node holds the buddy list as a flex column filling the

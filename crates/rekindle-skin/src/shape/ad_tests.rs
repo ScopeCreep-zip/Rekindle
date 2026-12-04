@@ -130,3 +130,40 @@ fn stealthx_ad_is_234x60_centred_in_its_container() {
         );
     }
 }
+
+#[test]
+fn bottom_ad_slot_fills_the_band_below_the_views() {
+    let package = package::read(builtin::find("builtin:xslimfire").unwrap().1.bytes).unwrap();
+    let layout = manifest::served(&package)
+        .unwrap()
+        .windows
+        .remove(&SkinWindow::Main)
+        .unwrap();
+    let tree = layout.tree.unwrap();
+    for height in [
+        i32::from(layout.min_height),
+        i32::from(layout.min_height) + 300,
+    ] {
+        let boxes = tree.boxes(i32::from(layout.min_width), height);
+        let (ad, [_, top, _, tall]) = boxes
+            .iter()
+            .find(|(n, _)| n.role == NodeRole::AdArea)
+            .unwrap();
+        let (_, [_, list_top, _, list_height]) = boxes
+            .iter()
+            .find(|(n, _)| n.role == NodeRole::Views)
+            .unwrap();
+        let (frame, [_, frame_top, _, frame_height]) =
+            boxes.iter().find(|(n, _)| n.id == "AdArea").unwrap();
+        assert!(
+            top >= &(list_top + list_height),
+            "ad overlaps the list at height {height}"
+        );
+        assert_eq!(
+            top + tall,
+            frame_top + frame_height,
+            "ad fills the bottom of its band"
+        );
+        assert!(ad.z > frame.z && frame.art.is_some());
+    }
+}
