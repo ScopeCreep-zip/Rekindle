@@ -341,9 +341,26 @@ fn regrow(span: NodeSpan, len: i32, start: i32, size: i32) -> NodeSpan {
 /// run past it across is returned for the window's minimum width.
 fn fit(tree: &mut SkinTree, w: i32, h: i32, id: &str) -> i32 {
     let boxes = tree.boxes(w, h);
-    let Some(tab) = boxes.iter().find(|(n, _)| n.id == id).map(|b| b.1) else {
+    let Some((node, mut tab)) = boxes.iter().find(|(n, _)| n.id == id).map(|b| (b.0, b.1)) else {
         return 0;
     };
+    // Its parts' art counts: the copied tab's parts outdent past its box
+    // (Onyx's and Space Cowboy's `TabDownloadButton` 4 px a side, Simple
+    // X's 2 px), which drew past the row and the frame (Linux crit49).
+    let mut ids = Vec::new();
+    let mut stack: Vec<&SkinNode> = node.children.iter().collect();
+    while let Some(c) = stack.pop() {
+        ids.push(c.id.as_str());
+        stack.extend(c.children.iter());
+    }
+    if let Some(right) = boxes
+        .iter()
+        .filter(|(c, _)| ids.contains(&c.id.as_str()))
+        .map(|(_, b)| b[0] + b[2])
+        .max()
+    {
+        tab[2] = tab[2].max(right - tab[0]);
+    }
     let Some((strip, sb)) = boxes
         .iter()
         .find(|(n, _)| n.children.iter().any(|c| c.id == id))

@@ -61,7 +61,7 @@ fn a_logo_beside_its_title_serves_a_24_px_target() {
 fn a_status_field_cut_above_takes_its_24_px_below() {
     let (tree, min) = main_of("simple-x");
     let l = laid(&tree, min, "StatusEdit");
-    assert_eq!(l.art, [30, 235, 292, 14]);
+    assert_eq!(l.art, [30, 235, 294, 14]);
     assert_eq!(l.rule, TargetRule::Size, "{l:?}");
     assert_eq!((l.area[1], l.area[3]), (231, 24), "{l:?}");
 }

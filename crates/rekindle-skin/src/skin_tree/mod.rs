@@ -60,6 +60,8 @@ mod anchor_tests;
 #[cfg(test)]
 mod chat_tests;
 #[cfg(test)]
+mod communities_tab_tests;
+#[cfg(test)]
 mod community_row_tests;
 #[cfg(test)]
 mod community_tests;
