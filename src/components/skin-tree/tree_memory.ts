@@ -9,6 +9,7 @@
 // each new root.
 
 import type { ShellNode, ViewKey } from "../../ipc/commands/dto_skin_tree";
+import { focusAs } from "../../utils/focus_visible";
 import { type Fired, initialTreeState, type TreeState } from "./signalEffects";
 
 /** Where a window's tree stood: its view and each control group's page. */
@@ -137,6 +138,8 @@ export function restorePlace(
 /** The window's focused skin node and each scroller's offset, by its nearest node. */
 interface KeptUi {
   focus?: string;
+  /** Whether that focus showed its ring (a keyboard focus), so it comes back as it was. */
+  focusVisible?: boolean;
   scroll: Map<string, number>;
 }
 
@@ -161,6 +164,7 @@ export function recordUi(key: string): () => void {
     const t = e.target instanceof Element ? e.target : null;
     if (!t?.closest(ROOT)) return;
     kept.focus = t.closest<HTMLElement>("[data-skin-node]")?.dataset.skinNode;
+    kept.focusVisible = t.matches(":focus-visible");
   };
   const scrolled = (e: Event): void => {
     const t = e.target instanceof Element ? e.target : null;
@@ -198,6 +202,9 @@ export function restoreUi(key: string): void {
   }
   const lost = document.activeElement === null || document.activeElement === document.body;
   if (kept.focus && lost) {
-    root.querySelector<HTMLElement>(`[data-skin-node="${CSS.escape(kept.focus)}"]`)?.focus();
+    const node = root.querySelector<HTMLElement>(`[data-skin-node="${CSS.escape(kept.focus)}"]`);
+    // A fresh root's focus is the app's, not the user's: its ring shows only
+    // if the focus it replaces showed one (critique T7, focus_visible.ts).
+    if (node) focusAs(node, kept.focusVisible === true);
   }
 }
