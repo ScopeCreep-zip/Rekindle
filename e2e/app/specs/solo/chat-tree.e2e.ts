@@ -230,6 +230,20 @@ async function chatFrameChecks(kind: "dm" | "group", message: string): Promise<s
         }
       }
       if (k === "dm") {
+        const holder = document.querySelector('[data-skin-node="IVButtonHolder"]');
+        if (drawn(holder) && getComputedStyle(holder).backgroundImage !== "none") {
+          const selector = '[data-skin-node="InfoViewButton"][data-skin-action="launchPopup"]';
+          const button = document.querySelector(selector);
+          if (!drawn(button) || !button.getAttribute("data-skin-popup-target")) {
+            out.push("InfoView holder has no authored launcher");
+          } else {
+            parts.push({
+              name: "InfoView button",
+              selector,
+              box: rect(button.getBoundingClientRect()),
+            });
+          }
+        }
         // Lead (CHT1): the presence row is the conversation header, under the
         // menu and above the first message, inside the chat area's top.
         const row = document.querySelector(".chat-peer-status");

@@ -591,6 +591,7 @@ pub fn add(
     for popup in built.0.popups.values_mut() {
         super::state_art::assign(&mut popup.tree.root, None);
     }
+    super::chat_roles::stack_info_buttons(window, &mut tree, &built.0);
     built.0.tree = Some(tree);
     if window == SkinWindow::Main {
         crate::shape::paint::deduplicate_legacy_frame(&mut built.0, &built.1);

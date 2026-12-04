@@ -182,3 +182,57 @@ pub fn role(
             .then_some(Role::Shows(R::Group))
     })
 }
+
+/// A chat's InfoView launcher paints on its holder. Legacy INI layouts
+/// may give the launcher and the art-only holder the same Z and enumerate
+/// the holder second. Resolve that tie without changing either box.
+pub(super) fn stack_info_buttons(
+    window: rekindle_types::dto::skin::SkinWindow,
+    tree: &mut rekindle_types::dto::skin_tree::SkinTree,
+    layout: &rekindle_types::dto::skin::WindowLayout,
+) {
+    use rekindle_types::dto::skin::SkinWindow;
+    use rekindle_types::dto::skin_tree::SkinNode;
+    use std::collections::BTreeMap;
+
+    fn stack(nodes: &mut [SkinNode], boxes: &BTreeMap<String, [i32; 4]>) {
+        let holders: Vec<_> = nodes
+            .iter()
+            .filter(|node| {
+                node.role == NodeRole::Decor
+                    && node.art.is_some()
+                    && node
+                        .id
+                        .rsplit('.')
+                        .next()
+                        .is_some_and(|name| key(name) == "ivbuttonholder")
+            })
+            .map(|node| (node.z, boxes[&node.id]))
+            .collect();
+        for node in nodes {
+            let opens_info = node.role == NodeRole::Button
+                && node.art.is_some()
+                && node
+                    .presses()
+                    .any(|t| matches!(t.run, SkinAction::LaunchPopup(_)));
+            if opens_info
+                && holders.iter().any(|(z, holder)| {
+                    node.z == *z && super::validate::overlap(boxes[&node.id], *holder)
+                })
+            {
+                node.z = node.z.saturating_add(1);
+            }
+            stack(&mut node.children, boxes);
+        }
+    }
+
+    if window == SkinWindow::Chat {
+        let (w, h) = super::target::window(layout);
+        let boxes = tree
+            .boxes(w, h)
+            .into_iter()
+            .map(|(node, b)| (node.id.clone(), b))
+            .collect();
+        stack(&mut tree.root, &boxes);
+    }
+}
