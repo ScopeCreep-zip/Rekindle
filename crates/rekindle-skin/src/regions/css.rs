@@ -337,7 +337,7 @@ fn rules(
             // A disabled control never falls back to its normal art (owner
             // ruling: visibly disabled): the pack's own disabled image, else
             // none, and the shell's disabled look (00-rules.css: its
-            // `text.disabled` label and dashed inset outline) shows instead.
+            // `text.disabled` label on the unfilled ground) shows instead.
             // Scrollbar chrome excepted ([`disabled_keeps_normal_art`]).
             let (fallback, fallback_still) =
                 if state == RegionState::Disabled && !disabled_keeps_normal_art(slot.id) {

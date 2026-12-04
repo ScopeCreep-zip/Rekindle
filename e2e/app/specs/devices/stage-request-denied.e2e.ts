@@ -234,7 +234,7 @@ describe("a stage's raise hand is shown, disabled with the Host's reason (PN1)",
       reason: state.reason.length > 0,
       dimmed: state.dimmed,
       outline: state.outline,
-    }).toEqual({ shown: true, disabled: true, reason: true, dimmed: true, outline: "dashed" });
+    }).toEqual({ shown: true, disabled: true, reason: true, dimmed: true, outline: "none" });
     if (reached)
       expect({ reflowedHeader: reached.header.inside, reflowedRow: reached.row.inside }).toEqual({
         reflowedHeader: true,

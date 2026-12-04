@@ -1,13 +1,14 @@
-// Visibly disabled (owner ruling), in every built-in pack: a disabled button
-// shows the pack's own disabled art or none, never its normal art, its label
-// in text.disabled, and one pack-independent cue, a 1 px dashed outline inset
-// on its box (00-rules.css, the region generator's disabled fallback). The
-// button is a real one the Host disables: an enrolled device's "Re-enrol this
-// device" in Community Settings (CommunityDeviceStatus). Per pack it checks:
-// the outline is dashed, 1 px and inset; the box does not move or resize for
-// it; the button's pixels differ from the same button enabled (`disabled`
-// lifted by the test for one screenshot, then restored); and hovering the
-// disabled button changes none of its pixels.
+// Visibly disabled (owner ruling), in every built-in pack, in the skin's own
+// disabled look: a disabled button shows the pack's own disabled art or none,
+// never its normal art, its label in text.disabled on the unfilled ground,
+// and no dashed outline (Linux #83: the dash read as a debug box over the
+// pack's art; 00-rules.css). The button is a real one the Host disables: an
+// enrolled device's "Re-enrol this device" in Community Settings
+// (CommunityDeviceStatus). Per pack it checks: no dashed or dotted outline;
+// the box does not move or resize between enabled and disabled; the
+// button's pixels differ from the same button enabled (`disabled` lifted by
+// the test for one screenshot, then restored); and hovering the disabled
+// button changes none of its pixels.
 
 import { browser, expect } from "@wdio/globals";
 import { NET_WAIT_MS, shown, waitUntil } from "../../../walk/helpers.ts";
@@ -102,6 +103,19 @@ async function noticeTone(): Promise<{ status: string | null; colour: string; is
   })) as { status: string | null; colour: string; isDanger: boolean };
 }
 
+/** Disabled skin nodes in this window drawn with a dashed or dotted outline (Linux #83). */
+async function dashedSkinNodes(): Promise<string[]> {
+  return (await browser.execute(() =>
+    Array.from(
+      document.querySelectorAll<HTMLElement>(
+        ':is(.skin-tree, .skin-reflow) [data-skin-node][aria-disabled="true"]'
+      )
+    )
+      .filter((e) => ["dashed", "dotted"].includes(getComputedStyle(e).outlineStyle))
+      .map((e) => `${e.dataset.skinNode} (${e.dataset.disabledBy ?? "?"})`)
+  )) as string[];
+}
+
 /** Lift or restore the Host's `disabled` on the button (for the enabled comparison only). */
 async function setDisabled(on: boolean): Promise<void> {
   await browser.execute(
@@ -121,7 +135,7 @@ describe("a disabled button is visibly disabled in every built-in pack (owner ru
   this.timeout(5_400_000);
   const me: User = { ...newUser("disabled"), displayName: "Ari" };
 
-  it("dashed inset outline, no layout shift, pixels unlike the enabled button, hover changes nothing", async () => {
+  it("the skin's disabled look with no dashed outline, no layout shift, pixels unlike the enabled button, hover changes nothing", async () => {
     await createIdentity(browser, me);
     await createCommunity(browser, me, COMMUNITY);
     const packs = builtinPacks();
@@ -148,6 +162,10 @@ describe("a disabled button is visibly disabled in every built-in pack (owner ru
           NET_WAIT_MS,
           `${pack.name}: the enrolled device's Re-enrol button is not disabled by the Host`
         );
+        // Linux #83 (states, finding 2): no disabled skin node draws a dash.
+        const dashed = await dashedSkinNodes();
+        if (dashed.length > 0)
+          faults.push(`${pack.name}: disabled skin nodes drawn dashed: ${dashed.join(", ")}`);
         // Linux #83 (states, finding 3): the healthy standing is no error.
         const tone = await noticeTone();
         if (tone.status !== "enrolled" || tone.isDanger)
@@ -158,9 +176,9 @@ describe("a disabled button is visibly disabled in every built-in pack (owner ru
         await browser.execute(() => (document.activeElement as HTMLElement | null)?.blur());
         const disabled = await look();
         if (!disabled) throw new Error("the Re-enrol button is gone");
-        if (disabled.outline !== "dashed" || disabled.width !== "1px" || disabled.offset !== "-1px")
+        if (disabled.outline === "dashed" || disabled.outline === "dotted")
           faults.push(
-            `${pack.name}: outline ${disabled.outline} ${disabled.width} offset ${disabled.offset}, want dashed 1px inset (-1px)`
+            `${pack.name}: outline ${disabled.outline} ${disabled.width} offset ${disabled.offset}, want the skin's disabled look with no dashed outline`
           );
         const still = await pixels(disabled.box);
         await (await browser.$(BUTTON)).moveTo();
