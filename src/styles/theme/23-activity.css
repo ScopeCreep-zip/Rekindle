@@ -61,6 +61,7 @@
     gap: 10px;
     min-height: 0;
     overflow-y: auto;
+    overflow-wrap: anywhere;
     font-family: var(--font-family-xfire);
   }
 
@@ -93,7 +94,6 @@
   .infoview-text {
     font-size: 11px;
     color: var(--color-xfire-text);
-    overflow-wrap: anywhere;
   }
 
   .infoview-row {
@@ -116,6 +116,7 @@
 
   .infoview-link {
     color: var(--color-xfire-link);
+    text-align: start;
   }
 
   /* A server row's action takes the row's own text colours, which hold on

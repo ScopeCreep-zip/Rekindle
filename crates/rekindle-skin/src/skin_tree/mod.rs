@@ -34,6 +34,7 @@ pub mod pieces;
 pub mod place;
 mod place_order;
 pub mod popup;
+pub(crate) mod popup_content;
 pub(crate) mod reflow;
 pub mod reflow_rows;
 pub mod roles;
@@ -94,6 +95,8 @@ mod overlap_tests;
 mod place_tests;
 #[cfg(test)]
 mod placement_tests;
+#[cfg(test)]
+mod popup_content_tests;
 #[cfg(test)]
 mod rail_tests;
 #[cfg(test)]
