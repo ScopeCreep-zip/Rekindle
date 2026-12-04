@@ -1,4 +1,4 @@
-import { type Component, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { type Component, createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { handleAcceptGroupCall, handleEndGroupCall } from "../../actions/calls.actions";
 import { handleLoadDisappearingTimer } from "../../actions/disappearing.actions";
 import {
@@ -46,6 +46,11 @@ const GroupChat: Component<{ groupId: string }> = (props) => {
   const group = createMemo(() => groupDmState.groups[groupId]);
   const name = createMemo(() => group()?.name ?? "Group DM");
   const members = createMemo(() => group()?.members ?? []);
+  const memberList = createMemo(() =>
+    members()
+      .map((m) => m.label)
+      .join(", ")
+  );
   const memberNames = createMemo(() => {
     const names: Record<string, string> = {};
     for (const m of members()) names[m.key] = m.label;
@@ -183,15 +188,9 @@ const GroupChat: Component<{ groupId: string }> = (props) => {
          *  above the controls. */}
         <SlotMount slot="chatArea">
           <div class="group-chat-header">
-            <ul
-              class="group-chat-members"
-              aria-label={`Members of ${name()}`}
-              title={members()
-                .map((m) => m.label)
-                .join(", ")}
-            >
-              <For each={members()}>{(m) => <li class="group-chat-member">{m.label}</li>}</For>
-            </ul>
+            <div class="group-chat-members" title={memberList()}>
+              <span class="group-chat-member">{memberList()}</span>
+            </div>
             <Show when={held()}>
               <DisappearingTimerControl conversation={groupId} label={name()} />
             </Show>

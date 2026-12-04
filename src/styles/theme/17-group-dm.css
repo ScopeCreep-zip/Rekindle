@@ -71,38 +71,21 @@
     background: var(--color-xfire-bg-dark);
   }
 
-  /* The names comma-separated (plan E2.6 GC1), each ellipsised as the
-     header narrows; a name that would shrink past its floor moves to the
-     next line rather than hiding a member. The full list is the title. */
+  /* The pack's member strip holds one line. The title exposes every name
+     when the row has to ellipsize. */
   .group-chat-members {
-    display: flex;
-    flex-wrap: wrap;
     overflow: hidden;
-    gap: 0 4px;
-    margin: 0;
-    padding: 0;
-    list-style: none;
     flex: 1 1 14em;
     min-width: 0;
   }
 
-  /* A name shrinks no further than four wide letters, the ellipsis and its
-     comma (5.5em: "WWWW…," at 11px; 5ch, the width of five digits, showed
-     three), so every member stays identifiable (r24 layout-friends, Linux,
-     group chat at 380x400). */
   .group-chat-member {
-    flex: 0 1 auto;
-    min-width: 5.5em;
+    display: block;
     font-size: 11px;
     color: var(--color-xfire-text-dim);
-    max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-
-  .group-chat-member:not(:last-child)::after {
-    content: ",";
   }
 
   /* The skin's secondary button (`.form-btn-secondary`, slot
