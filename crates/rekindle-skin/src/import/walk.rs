@@ -18,14 +18,16 @@ use std::collections::{BTreeMap, BTreeSet};
 use rekindle_types::dto::skin::{SkinError, SkinRule, TokenValue};
 
 use super::ImportError;
-use crate::access::{self, scaled};
+use crate::access::{self, scaled, semantic};
 use crate::colour;
+use crate::lightness;
 pub use crate::lightness::{color, walk as lightness_walk};
 use crate::output::Canonical;
 pub use crate::registry::dialog_walk::Change;
 use crate::registry::dialog_walk::{self, ground_parts};
 use crate::registry::{
-    dialog, entry_in, pack_roles, resolve_unwalked, Base, Class, TokenType, BASE_TABLE, ENTRIES,
+    body_roles, dialog, entry_in, pack_link, pack_roles, resolve_unwalked, Base, Class, TokenType,
+    BASE_TABLE, ENTRIES,
 };
 use crate::validate;
 
@@ -177,9 +179,18 @@ pub(crate) fn targets(
         }
     }
     // Text on a fill (a fixed role, or a pack role the fills were chosen
-    // to carry): the fill itself and its tints may move too.
-    if !settable(fg) || pack_roles::is_role(fg) {
-        for part in parts {
+    // to carry), or a semantic role, which moves only inside its hue's
+    // band: the fill itself and its tints may move too.
+    if !settable(fg) || pack_roles::is_role(fg) || semantic::sector(fg).is_some() {
+        let mut order = parts;
+        // A semantic text's own outer tint (the status colour under a hover)
+        // moves last: its grounds give way before a status colour that
+        // other pairs hold.
+        if semantic::sector(fg).is_some() && order.len() > 2 {
+            let outer = order.remove(1);
+            order.push(outer);
+        }
+        for part in order {
             push(owner(part, tokens), fg);
         }
     }
@@ -212,12 +223,17 @@ pub fn settle(
     build: impl Fn(&BTreeMap<String, TokenValue>) -> Result<Vec<u8>, ImportError>,
 ) -> Result<(WalkResult, Vec<Change>), ImportError> {
     let mut changes = Vec::new();
+    // The grounds and body text the pack lacks are its own (roles slice 2
+    // item 6), walked with it; its presence and mention tones are read from
+    // the pack roles, so they are lacking with them until then.
+    body_roles::grounds(tokens);
     // The pack roles the pack does not name are derived after the base
     // walk, from its settled colours, and settled with the dialog roles
     // (PR #54 item 12b): the base walk passes over their pairs, so no
     // registry default is walked into the package.
     let lacking: BTreeSet<&'static str> = pack_roles::PACK_ROLES
         .into_iter()
+        .chain(body_roles::TONES)
         .filter(|r| !tokens.contains_key(*r))
         .collect();
     let held: BTreeMap<String, TokenValue> = tokens
@@ -237,6 +253,18 @@ pub fn settle(
     // a pair of theirs it cannot settle is left to the dialog walk, which
     // also moves through the other colour.
     pack_roles::derive(tokens, base);
+    body_roles::tones(tokens);
+    // A derived semantic colour starts as its hue (roles slice 2 item 6:
+    // Combat's success fill took its dark-green text, #002e00, which reads
+    // as black); the walks then keep it in its band.
+    for (id, _) in semantic::SEMANTIC_ROLES {
+        if let (true, Some(TokenValue::Color { r, g, b, .. })) =
+            (lacking.contains(id), tokens.get(id))
+        {
+            let c = semantic::clamp(id, [*r, *g, *b]);
+            tokens.insert(id.to_owned(), color(c));
+        }
+    }
     let rederived = walk(tokens, base, &build, &mut changes, &BTreeSet::new(), guard)?;
     tokens.extend(held);
     if let Err(unsettled) = rederived {
@@ -314,19 +342,48 @@ fn walk(
                 });
             let mut trial = tokens.clone();
             let apart = guard && keeps_danger_apart(tokens, base);
-            let walked = lightness_walk(original, up, |c| {
+            let partner = pack_link::partner(&target).and_then(|p| colour_of(tokens, base, p));
+            let mut passes = |c: [u8; 3]| {
+                if !semantic::holds(&target, c)
+                    || partner.is_some_and(|o| !pack_link::step_keeps_apart(original, c, o))
+                {
+                    return Ok(false);
+                }
                 trial.insert(target.clone(), color(c));
                 Ok(match check(&build(&trial)?) {
                     Ok(()) => true,
                     Err(e) => !same(&e),
                 })
-            })?;
+            };
+            // A semantic role walks only inside the band where it reads as
+            // its hue (`access::semantic`), then gives way to its ground.
+            let walked = match semantic::bound(&target, original, up) {
+                // The link and the body text end where they would come
+                // within D2's distance of each other.
+                semantic::HueBound::Free => {
+                    match partner.and_then(|o| pack_link::apart_end(original, o, up)) {
+                        Some(end) => lightness::walk_to(original, end, &mut passes)?,
+                        None => lightness_walk(original, up, &mut passes)?,
+                    }
+                }
+                semantic::HueBound::To(end) => lightness::walk_to(original, end, &mut passes)?,
+                semantic::HueBound::Stuck => None,
+            };
             // The guard is checked on the settled colour, not on the walk's
             // way (its far end may sit on the danger fill while the nearest
             // passing lightness stays apart).
             if let Some(new) = walked {
                 trial.insert(target.clone(), color(new));
                 if apart && !keeps_danger_apart(&trial, base) {
+                    continue;
+                }
+                // A move back to a colour this walk already moved the token
+                // from is a cycle (two pairs pulling one tint apart), never
+                // progress: the next target settles the pair instead.
+                let cycles = changes
+                    .iter()
+                    .any(|c| c.token == target && c.original == new);
+                if cycles {
                     continue;
                 }
                 found = Some((target, original, new));

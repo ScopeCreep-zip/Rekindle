@@ -57,12 +57,18 @@ const LISTS: &[&str] = &["BuddyView", "XfireView"];
 pub const COMPONENT_ROLES: &[(&[&str], &str, &str)] = &[
     (LISTS, "colorgroup", "bg.primary"),
     (LISTS, "color", "bg.primary"),
-    (&["ChatArea", "GroupChatArea"], "colorgroup", "bg.panel"),
-    (&["ChatArea", "GroupChatArea"], "color", "bg.panel"),
+    (&["ChatArea", "GroupChatArea"], "colorgroup", "chat.bg"),
+    (&["ChatArea", "GroupChatArea"], "color", "chat.bg"),
     (&["ChatEdit", "GroupChatEdit"], "colorgroup", "bg.input"),
     (&["ChatEdit", "GroupChatEdit"], "color", "bg.input"),
-    (INFO, "colorgroup", "bg.secondary"),
-    (INFO, "color", "bg.secondary"),
+    (INFO, "colorgroup", "profile.bg"),
+    (INFO, "color", "profile.bg"),
+    (INFO, "text.color", "profile.text"),
+    (INFO, "text.color_friend", "profile.friend-text"),
+    (INFO, "text.color_offline", "profile.offline-text"),
+    (INFO, "text.color_hyperlink", "profile.link"),
+    // Xfire draws its links in the InfoView's hyperlink colour: a pack that
+    // names no link colour of its own links in that one everywhere.
     (INFO, "text.color_hyperlink", "link"),
     (&["StatusEdit", "Status"], "text.background", "bg.status"),
     (&["StatusEdit", "Status"], "text.color", "text.status"),
@@ -145,10 +151,11 @@ fn is(list: &[&str], name: &str) -> bool {
     list.iter().any(|n| n.eq_ignore_ascii_case(name))
 }
 
-fn role(r: &Ref) -> Option<&'static str> {
+/// Every role `r` sets (an InfoView hyperlink sets two).
+fn roles(r: &Ref) -> impl Iterator<Item = &'static str> + '_ {
     COMPONENT_ROLES
         .iter()
-        .find(|(cs, a, _)| is(cs, &r.component) && r.attr.eq_ignore_ascii_case(a))
+        .filter(|(cs, a, _)| is(cs, &r.component) && r.attr.eq_ignore_ascii_case(a))
         .map(|(_, _, t)| *t)
 }
 
@@ -208,9 +215,10 @@ pub fn apply(
 ) -> Vec<RefsApplied> {
     let named: Vec<String> = tokens.keys().cloned().collect();
     let mut out = Vec::new();
-    let found = accent(refs, rows)
-        .into_iter()
-        .chain(refs.iter().filter_map(|r| role(r).map(|t| (t, r, false))));
+    let found = accent(refs, rows).into_iter().chain(
+        refs.iter()
+            .flat_map(|r| roles(r).map(move |t| (t, r, false))),
+    );
     for (token, r, fallback) in found {
         let Some(row) = rows.iter().find(|c| c.name == r.colour) else {
             continue;

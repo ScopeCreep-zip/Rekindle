@@ -544,6 +544,7 @@ pub fn import(
         zip(&files).map_err(ImportError::Refused)
     };
     let mut tokens = super::dialog_roles::with_art(read.tokens.clone(), &read.controls, None);
+    let named: std::collections::BTreeSet<String> = tokens.keys().cloned().collect();
     let (settled, changes) = settle(&mut tokens, base, build)?;
     let canonical = match settled {
         walk::WalkResult::Passed(c) => c,
@@ -554,7 +555,8 @@ pub fn import(
             })
         }
     };
-    let notice = notice::render(id, &read, &source, authorship, &changes);
+    let mut notice = notice::render(id, &read, &source, authorship, &changes);
+    super::notice::derived(&mut notice, &named, &tokens);
     Ok(Imported {
         canonical,
         notice,

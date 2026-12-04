@@ -11,7 +11,7 @@ use serde_json::{json, Map, Value};
 
 use rekindle_types::dto::skin_library::SkinPaletteColour;
 
-use crate::registry::{mark, resolve, Base, Class, TokenEntry, TokenType, ENTRIES, FONTS};
+use crate::registry::{mark, resolve, Base, Class, TokenEntry, TokenType, DIALOG, ENTRIES, FONTS};
 use crate::tokens::emit::{css_value, declarations_with};
 use crate::tokens::EXTENSIONS_NAMESPACE;
 
@@ -55,7 +55,8 @@ fn sheet_value(e: &TokenEntry, value: &rekindle_types::dto::skin::TokenValue) ->
 /// `src/styles/generated/tokens.css`: `@property` registrations of the
 /// typed tokens, the dark defaults as Tailwind 4 `@theme`, and the light
 /// values that differ, in `@layer xfire-defaults`; every row but the
-/// mark's ([`mark_tokens_css`]).
+/// dialog roles' ([`dialog_tokens_css`]) and the mark's
+/// ([`mark_tokens_css`]).
 ///
 /// # Panics
 /// Never for the shipped registry (its defaults fit their types, which
@@ -63,9 +64,27 @@ fn sheet_value(e: &TokenEntry, value: &rekindle_types::dto::skin::TokenValue) ->
 #[must_use]
 pub fn tokens_css() -> String {
     sheet(
-        |e| !mark::is_mark(e.id),
+        |e| !mark::is_mark(e.id) && !is_dialog(e.id),
         "The dark defaults are `@theme`; the light base revalues\n * what differs under `:root[data-skin-base=\"light\"]` (E7.7.2's apply\n * step sets the attribute).",
     )
+}
+
+/// `src/styles/generated/tokens-dialog.css`: the dialog roles
+/// ([`crate::registry::dialog`]: menus, title bars, controls, selection),
+/// as [`tokens_css`] emits the rest.
+///
+/// # Panics
+/// As [`tokens_css`].
+#[must_use]
+pub fn dialog_tokens_css() -> String {
+    sheet(
+        |e| !mark::is_mark(e.id) && is_dialog(e.id),
+        "The dialog roles (`registry/dialog.rs`), as `tokens.css` the\n * rest: dark defaults in `@theme`, the light base's differences under\n * `:root[data-skin-base=\"light\"]`.",
+    )
+}
+
+fn is_dialog(id: &str) -> bool {
+    DIALOG.iter().any(|e| e.id == id)
 }
 
 /// `src/styles/generated/tokens-mark.css`: the Rekindle mark's rows

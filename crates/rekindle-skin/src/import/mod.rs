@@ -56,7 +56,7 @@ use rekindle_types::dto::skin::{
 
 use crate::colour;
 use crate::output::Canonical;
-use crate::registry::{dialog, pack_roles, Base};
+use crate::registry::{body_roles, dialog, pack_roles, Base};
 
 /// A legacy tree: relative `/`-separated paths to file bytes.
 pub type Tree = BTreeMap<String, Vec<u8>>;
@@ -205,10 +205,12 @@ impl Control {
     }
 }
 
-/// The base an imported palette is validated on: light when `bg.panel` is
-/// light (relative luminance above 0.179), else dark.
+/// The base an imported palette is validated on: light when `bg.panel`
+/// (else the chat view's ground, `chat.bg`, which seeds it) is light
+/// (relative luminance above 0.179), else dark.
 pub(crate) fn base_of(tokens: &BTreeMap<String, TokenValue>) -> (SkinBase, Base) {
-    let ground = tokens.get("bg.panel").and_then(|v| match v {
+    let panel = tokens.get("bg.panel").or_else(|| tokens.get("chat.bg"));
+    let ground = panel.and_then(|v| match v {
         TokenValue::Color { r, g, b, .. } => Some([*r, *g, *b]),
         _ => None,
     });
@@ -241,7 +243,9 @@ pub(crate) fn conclude(
         .iter()
         .filter(|c| {
             named.contains(&c.token)
-                || !(dialog::is_role(&c.token) || pack_roles::is_role(&c.token))
+                || !(dialog::is_role(&c.token)
+                    || pack_roles::is_role(&c.token)
+                    || body_roles::is_role(&c.token))
         })
         .cloned()
         .collect();
@@ -256,8 +260,10 @@ pub(crate) fn conclude(
             })));
         }
     };
+    let mut text = notice(&changes);
+    self::notice::derived(&mut text, &named, &tokens);
     let imported = Imported {
-        notice: notice(&changes),
+        notice: text,
         canonical,
         changes,
     };

@@ -18,7 +18,7 @@ const XIG: Target = Target::Dropped("in-game overlay (E7.5 research)");
 pub const NAMES: &[(&str, Target)] = &[
     ("AdAreaCG", Target::Dropped("the AdView class is dropped")),
     // Combat: the chat area's other-party name and text (`CombatChatSkin.ini:321-322`).
-    ("AllServers", Target::NoRole("chat.peer.text")),
+    ("AllServers", Target::Token("chat.peer.text")),
     ("AllServersText", SERVERS),
     ("BevelCG", Target::Shift),
     ("BottomBarCG", Target::Shift),
@@ -35,14 +35,14 @@ pub const NAMES: &[(&str, Target)] = &[
     ("ButtonCG", Target::Shift),
     // Combat: `ColorGroup=` of the chat area and edit box, as DoiDD's
     // `ColorGroup=InfoViewBG` grounds its view (`ChatViewCG`'s role).
-    ("ChatBGCG", Target::Token("bg.panel")),
+    ("ChatBGCG", Target::Token("chat.bg")),
     ("ChatMainCG", Target::Shift),
     ("ChatMainDeactivatedCG", Target::Shift),
-    ("ChatOtherCG", Target::NoRole("chat.peer.name")),
-    ("ChatOtherTextCG", Target::NoRole("chat.peer.text")),
-    ("ChatPersonalCG", Target::NoRole("chat.self.name")),
-    ("ChatPersonalTextCG", Target::NoRole("chat.self.text")),
-    ("ChatViewCG", Target::Token("bg.panel")),
+    ("ChatOtherCG", Target::Token("chat.peer.name")),
+    ("ChatOtherTextCG", Target::Token("chat.peer.text")),
+    ("ChatPersonalCG", Target::Token("chat.self.name")),
+    ("ChatPersonalTextCG", Target::Token("chat.self.text")),
+    ("ChatViewCG", Target::Token("chat.bg")),
     (
         "DownloadText",
         Target::Dropped("the download manager's tab label"),
@@ -59,15 +59,12 @@ pub const NAMES: &[(&str, Target)] = &[
     ("InGameChatTextColor", XIG),
     ("InfoBackDropCG", Target::Shift),
     ("InfoOuterCG", Target::Shift),
-    ("InfoViewBG", Target::Token("bg.secondary")),
+    ("InfoViewBG", Target::Token("profile.bg")),
     ("InfoViewFofText", FOF),
-    ("InfoViewFriendText", Target::NoRole("profile.friend-text")),
-    ("InfoViewHyperlink", Target::NoRole("profile.link")),
-    (
-        "InfoViewOfflineText",
-        Target::NoRole("profile.offline-text"),
-    ),
-    ("InfoViewText", Target::NoRole("profile.text")),
+    ("InfoViewFriendText", Target::Token("profile.friend-text")),
+    ("InfoViewHyperlink", Target::Token("profile.link")),
+    ("InfoViewOfflineText", Target::Token("profile.offline-text")),
+    ("InfoViewText", Target::Token("profile.text")),
     ("InnerBevelBkCg", Target::Shift),
     // Combat: `Text.color_selectedtext` (`combat.ini:496`).
     ("Label", Target::Token("selection.text")),
@@ -93,7 +90,7 @@ pub const NAMES: &[(&str, Target)] = &[
     ("TooltipTextCG", Target::Token("tooltip.text")),
     ("TypingNotificationCG", Target::NoRole("chat.typing.text")),
     ("UserNameBkCG", Target::Shift),
-    ("UserNameCG", Target::NoRole("self.name")),
+    ("UserNameCG", Target::Token("self.name")),
     ("VentCG", Target::Dropped("a Ventrilo panel")),
 ];
 

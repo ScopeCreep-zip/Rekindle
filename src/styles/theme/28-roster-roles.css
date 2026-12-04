@@ -1,0 +1,33 @@
+@layer components {
+  /* A roster draws as Xfire's group-chat user list (`GroupChatUserList`,
+   * Symbiosis `GroupChatWindow.xml:40-41`) does: on the InfoView ground
+   * (`InfoViewBGCG`) in the InfoView ink (`InfoViewTextCG`), its headings in
+   * the column heading ink (`HeaderTextCG`), a selected member in the list's
+   * selected ground and ink. A member's role tags keep the Host's colours. */
+  .member-list,
+  .group-chat-members {
+    background: var(--color-xfire-profile-bg);
+  }
+
+  .member-name,
+  .member-custom-status,
+  .group-chat-member {
+    color: var(--color-xfire-profile-text);
+  }
+
+  .member-group-header,
+  .member-list-header {
+    color: var(--color-xfire-text-secondary);
+  }
+
+  .member-item[data-expanded] {
+    background: var(--color-xfire-accent);
+  }
+
+  .member-item[data-expanded] .member-name,
+  .member-item[data-expanded] .member-custom-status,
+  .member-item[data-expanded] .member-game-info,
+  .member-item[data-expanded] .member-game-server {
+    color: var(--color-xfire-selection-text);
+  }
+}

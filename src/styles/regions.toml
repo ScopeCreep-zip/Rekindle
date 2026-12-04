@@ -31,13 +31,13 @@
 'html' = { on = ["--color-xfire-bg-dark"] }
 'body' = { on = ["--color-xfire-bg-dark"] }
 '.attachment-card-filename' = { on = ["--color-xfire-bg 88% over --color-xfire-bg-dark", "--color-xfire-bg 88% over --color-xfire-bg-panel"] }
-'.buddy-name' = { on = ["--color-xfire-accent 30% over --color-xfire-bg-dark", "--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-status"] }
+'.buddy-name' = { on = ["--color-xfire-bg-primary", "--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-status"] }
 '.settings-list-name' = { on = ["--color-xfire-bg-panel"] }
-'.chat-message-sender-other' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
+'.chat-message-sender-other' = { on = ["--color-xfire-bg-dark", "--color-xfire-chat-bg"] }
 '.reaction-chip-count' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
 '.voice-panel-status-disconnected' = { on = ["--color-xfire-bg-status"] }
 '.settings-hint-inline' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
-'.chat-message-sender-self' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
+'.chat-message-sender-self' = { on = ["--color-xfire-bg-dark", "--color-xfire-chat-bg"] }
 '.xfire-titlebar-text' = { on = ["--color-xfire-titlebar-start", "--color-xfire-titlebar-end"] }
 '.form-input' = { on = ["--color-xfire-input-bg"] }
 '.form-select' = { on = ["--color-xfire-input-bg"] }
@@ -55,7 +55,7 @@
 '.profile-game-elapsed' = { on = ["--color-xfire-bg-dark"] }
 '.profile-game-server' = { on = ["--color-xfire-bg-dark"] }
 '.channel-section-header' = { on = ["--color-xfire-bg-dark"] }
-'.member-group-header' = { on = ["--color-xfire-bg-dark"] }
+'.member-group-header' = { on = ["--color-xfire-profile-bg"] }
 '.channel-icon' = { on = ["--color-xfire-accent 25% over --color-xfire-bg-dark", "--color-xfire-bg-dark"] }
 '.channel-manage-icon' = { on = ["--color-xfire-bg-panel"] }
 '.event-card-title' = { on = ["--color-xfire-bg-secondary"] }
@@ -119,35 +119,39 @@
 '.form-tab-active' = { on = ["--color-xfire-accent 100% over --color-xfire-menubar-bg"] }
 '.form-tab[aria-selected="true"]' = { on = ["--color-xfire-accent 100% over --color-xfire-menubar-bg"] }
 '.form-tab.active' = { on = ["--color-xfire-accent 100% over --color-xfire-menubar-bg"] }
-'.buddy-group-header' = { on = ["--color-xfire-bg-dark"], on_selected = ["--color-xfire-accent 30% over --color-xfire-bg-dark"] }
-'.buddy-subgroup-header' = { on = ["--color-xfire-bg-dark"] }
-'.buddy-name-offline' = { on = ["--color-xfire-accent 30% over --color-xfire-bg-dark", "--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-status"] }
-'.buddy-game-info' = { on = ["--color-xfire-accent 30% over --color-xfire-bg-dark", "--color-xfire-bg-dark"] }
-'.buddy-request-state' = { on = ["--color-xfire-accent 30% over --color-xfire-bg-dark", "--color-xfire-bg-dark"] }
-'.buddy-status-message' = { on = ["--color-xfire-accent 30% over --color-xfire-bg-dark", "--color-xfire-bg-dark"] }
-'.buddy-last-seen' = { on = ["--color-xfire-accent 30% over --color-xfire-bg-dark", "--color-xfire-bg-dark"] }
-'.buddy-handshake-error' = { on = ["--color-xfire-accent 30% over --color-xfire-bg-dark", "--color-xfire-bg-dark"] }
-'.buddy-identity-mismatch' = { on = ["--color-xfire-accent 30% over --color-xfire-bg-dark", "--color-xfire-bg-dark"] }
-'.activity-feed-title' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg-secondary"] }
-'.activity-feed-empty' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg-secondary"] }
-'.activity-feed-text' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg-secondary"] }
-'.activity-feed-time' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg-secondary"] }
-'.activity-feed-mismatch' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg-secondary"] }
-'.infoview-section-title' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg-secondary"] }
-'.infoview-empty' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg-secondary"] }
-'.infoview-meta' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg-secondary"] }
-'.infoview-text' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg-secondary"] }
-'.infoview-link' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg-secondary"] }
-'.infoview-link[aria-disabled="true"]' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg-secondary"] }
-'.buddy-handshake-retrying' = { on = ["--color-xfire-accent 30% over --color-xfire-bg-dark", "--color-xfire-bg-dark"] }
-'.buddy-group-pending .buddy-name' = { on = ["--color-xfire-accent 30% over --color-xfire-bg-dark", "--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-status"] }
-'.buddy-group-pending .buddy-group-header' = { on = ["--color-xfire-bg-dark"] }
+'.buddy-group-header' = { on = ["--color-xfire-bg-primary"] }
+'.buddy-group-header-selected' = { on = ["--color-xfire-accent"] }
+'.buddy-subgroup-header' = { on = ["--color-xfire-bg-primary"] }
+'.buddy-name-offline' = { on = ["--color-xfire-bg-primary", "--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-status"] }
+'.buddy-game-info' = { on = ["--color-xfire-bg-primary"] }
+'.buddy-request-state' = { on = ["--color-xfire-bg-primary"] }
+'.buddy-status-message' = { on = ["--color-xfire-bg-primary"] }
+'.buddy-last-seen' = { on = ["--color-xfire-bg-primary"] }
+'.buddy-handshake-error' = { on = ["--color-xfire-bg-primary"] }
+'.buddy-identity-mismatch' = { on = ["--color-xfire-bg-primary"] }
+'.activity-feed-title' = { on = ["--color-xfire-bg-panel", "--color-xfire-profile-bg"] }
+'.activity-feed-empty' = { on = ["--color-xfire-bg-panel", "--color-xfire-profile-bg"] }
+'.activity-feed-text' = { on = ["--color-xfire-bg-panel", "--color-xfire-profile-bg"] }
+'.activity-feed-time' = { on = ["--color-xfire-bg-panel", "--color-xfire-profile-bg"] }
+'.activity-feed-mismatch' = { on = ["--color-xfire-bg-panel", "--color-xfire-profile-bg"] }
+'.infoview-section-title' = { on = ["--color-xfire-bg-panel", "--color-xfire-profile-bg"] }
+'.infoview-empty' = { on = ["--color-xfire-bg-panel", "--color-xfire-profile-bg"] }
+'.infoview-meta' = { on = ["--color-xfire-bg-panel", "--color-xfire-profile-bg"] }
+'.infoview-text' = { on = ["--color-xfire-bg-panel", "--color-xfire-profile-bg"] }
+'.infoview-friend' = { on = ["--color-xfire-bg-panel", "--color-xfire-profile-bg"] }
+'.infoview-offline' = { on = ["--color-xfire-bg-panel", "--color-xfire-profile-bg"] }
+'.infoview-link' = { on = ["--color-xfire-bg-panel", "--color-xfire-profile-bg"] }
+'.infoview-link[aria-disabled="true"]' = { on = ["--color-xfire-bg-panel", "--color-xfire-profile-bg"] }
+'.buddy-handshake-retrying' = { on = ["--color-xfire-bg-primary"] }
+'.buddy-group-pending .buddy-name' = { on = ["--color-xfire-bg-primary", "--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-status"] }
+'.buddy-group-pending .buddy-group-header' = { on = ["--color-xfire-bg-primary"] }
 '.status-dot-online' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-primary", "--color-xfire-bg-panel", "--color-xfire-accent 30% over --color-xfire-bg-dark"], graphic = true }
 '.status-dot-away' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-primary", "--color-xfire-bg-panel", "--color-xfire-accent 30% over --color-xfire-bg-dark"], graphic = true }
 '.status-dot-busy' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-primary", "--color-xfire-bg-panel", "--color-xfire-accent 30% over --color-xfire-bg-dark"], graphic = true }
 '.status-dot-ingame' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-primary", "--color-xfire-bg-panel", "--color-xfire-accent 30% over --color-xfire-bg-dark"], graphic = true }
 '.status-dot-offline' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-primary", "--color-xfire-bg-panel", "--color-xfire-accent 30% over --color-xfire-bg-dark"], graphic = true }
-'.chat-message-body' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
+'.chat-message-body' = { on = ["--color-xfire-bg-dark", "--color-xfire-chat-bg"] }
+'.chat-message-own .chat-message-body' = { on = ["--color-xfire-bg-dark", "--color-xfire-chat-bg"] }
 '.chat-message-timestamp' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
 '.message-input' = { on = ["--color-xfire-bg-input"] }
 '.message-input::placeholder' = { on = ["--color-xfire-bg-input"] }
@@ -155,8 +159,8 @@
 '.message-input:disabled::placeholder' = { on = ["--color-xfire-bg-input"] }
 '.message-input-emoji-btn:disabled' = { on = ["--color-xfire-bg-input"] }
 '.status-bar' = { on = ["--color-xfire-bg-status"] }
-'.context-menu-item' = { on = ["--color-xfire-menubar-bg"] }
-'.context-menu-item[data-disabled]' = { on = ["--color-xfire-menubar-bg"] }
+'.context-menu-item' = { on = ["--color-xfire-menu-bg"] }
+'.context-menu-item[data-disabled]' = { on = ["--color-xfire-menu-bg"] }
 '.context-menu-item[data-highlighted]' = { on = ["--color-xfire-accent"] }
 '.login-title' = { on = ["--color-xfire-bg-dark"] }
 '.login-subtitle' = { on = ["--color-xfire-bg-dark"] }
@@ -250,8 +254,8 @@
 '.channel-unread-badge' = { on = ["--color-xfire-accent"] }
 '.channel-presence-badge' = { on = ["--color-xfire-accent 25% over --color-xfire-bg-dark", "--color-xfire-bg-dark"] }
 '.channel-presence-dot' = { on = ["--color-xfire-accent 25% over --color-xfire-bg-dark", "--color-xfire-bg-dark"], graphic = true }
-'.member-list-header' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
-'.member-list-loading' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
+'.member-list-header' = { on = ["--color-xfire-profile-bg"] }
+'.member-list-loading' = { on = ["--color-xfire-profile-bg"] }
 '.role-tag-default' = { on = ["--color-xfire-accent 25% over --color-xfire-bg-dark", "--color-xfire-accent 25% over --color-xfire-bg-panel", "--color-xfire-accent 25% over --color-xfire-bg-primary"] }
 '.profile-popup-status' = { on = ["--color-xfire-bg-primary"] }
 '.profile-popup-lastseen' = { on = ["--color-xfire-bg-primary"] }
@@ -263,9 +267,14 @@
 '.profile-popup-join-reason' = { on = ["--color-xfire-bg-primary"] }
 '.profile-popup-join-btn' = { on = ["--color-xfire-ingame"], on_hover = ["--color-xfire-ingame 85% over --color-xfire-overlay"] }
 '.profile-popup-join-btn:disabled' = { on = ["--color-xfire-bg-primary"] }
-'.member-game-info' = { on = ["--color-xfire-bg-dark"] }
-'.member-custom-status' = { on = ["--color-xfire-bg-dark"] }
-'.member-game-server' = { on = ["--color-xfire-bg-dark"] }
+'.member-game-info' = { on = ["--color-xfire-profile-bg"] }
+'.member-custom-status' = { on = ["--color-xfire-profile-bg"] }
+'.member-game-server' = { on = ["--color-xfire-profile-bg"] }
+'.member-name' = { on = ["--color-xfire-profile-bg"] }
+'.member-item[data-expanded] .member-name' = { on = ["--color-xfire-accent"] }
+'.member-item[data-expanded] .member-custom-status' = { on = ["--color-xfire-accent"] }
+'.member-item[data-expanded] .member-game-info' = { on = ["--color-xfire-accent"] }
+'.member-item[data-expanded] .member-game-server' = { on = ["--color-xfire-accent"] }
 '.avatar' = { on = ["--color-xfire-accent"] }
 '.community-channel-header' = { on = ["--color-xfire-bg-dark"] }
 '.community-channel-header-icon' = { on = ["--color-xfire-bg-dark"] }
@@ -370,6 +379,17 @@
 '.timeout-indicator' = { on = ["--color-xfire-away 34% over --color-xfire-bg-dark", "--color-xfire-away 34% over --color-xfire-bg-panel"] }
 '.settings-role-position' = { on = ["--color-xfire-bg-panel"] }
 '.empty-placeholder' = { on = ["--color-xfire-bg-dark"] }
+'.buddy-item-selected .buddy-name' = { on = ["--color-xfire-accent"] }
+'.buddy-item-selected .buddy-nickname' = { on = ["--color-xfire-accent"] }
+'.buddy-item-selected .buddy-game-info' = { on = ["--color-xfire-accent"] }
+'.buddy-item-selected .buddy-request-state' = { on = ["--color-xfire-accent"] }
+'.buddy-item-selected .buddy-status-message' = { on = ["--color-xfire-accent"] }
+'.buddy-item-selected .buddy-last-seen' = { on = ["--color-xfire-accent"] }
+'.buddy-item-selected .buddy-handshake-retrying' = { on = ["--color-xfire-accent"] }
+'.buddy-item-selected .buddy-handshake-error' = { on = ["--color-xfire-accent"] }
+'.buddy-item-selected .buddy-identity-mismatch' = { on = ["--color-xfire-accent"] }
+'.buddy-list .empty-placeholder-title' = { on = ["--color-xfire-bg-primary"] }
+'.buddy-list .empty-placeholder-subtitle' = { on = ["--color-xfire-bg-primary"] }
 '.buddy-unread-badge' = { on = ["--color-xfire-danger"] }
 '.chat-peer-status' = { on = ["--color-xfire-bg-panel 80% over --color-xfire-bg-dark"] }
 '.chat-peer-status-label' = { on = ["--color-xfire-bg-panel 80% over --color-xfire-bg-dark", "--color-xfire-bg-panel"] }
@@ -435,13 +455,13 @@
 '.menu-bar-item:hover' = { on = ["--color-xfire-overlay 8% over --color-xfire-overlay 10% over --color-xfire-bg-dark"] }
 '.menu-bar-item:focus-visible' = { on = ["--color-xfire-overlay 8% over --color-xfire-overlay 10% over --color-xfire-bg-dark"] }
 '.menu-bar-item[data-expanded]' = { on = ["--color-xfire-overlay 12% over --color-xfire-overlay 10% over --color-xfire-bg-dark"] }
-'.menu-dropdown-item' = { on = ["--color-xfire-menubar-bg"] }
-'.menu-dropdown-item[data-disabled]' = { on = ["--color-xfire-menubar-bg"] }
+'.menu-dropdown-item' = { on = ["--color-xfire-menu-bg"] }
+'.menu-dropdown-item[data-disabled]' = { on = ["--color-xfire-menu-bg"] }
 '.menu-dropdown-item[data-highlighted]' = { on = ["--color-xfire-accent"] }
 '.identity-bar-status-msg' = { on = ["--color-xfire-bg-dark"] }
 '.identity-bar-status-msg:hover' = { on = ["--color-xfire-bg-dark"] }
 '.identity-bar-status-msg-edit' = { on = ["--color-xfire-bg-input"] }
-'.buddy-nickname' = { on = ["--color-xfire-accent 30% over --color-xfire-bg-dark", "--color-xfire-bg-dark"] }
+'.buddy-nickname' = { on = ["--color-xfire-bg-primary"] }
 '.reply-preview-icon' = { on = ["--color-xfire-accent 10% over --color-xfire-bg-dark"] }
 '.reply-preview-sender' = { on = ["--color-xfire-accent 10% over --color-xfire-bg-dark"] }
 '.reply-preview-close' = { on = ["--color-xfire-accent 10% over --color-xfire-bg-dark"] }
@@ -538,6 +558,7 @@
 '.search-panel-hit-match' = { on = ["--color-xfire-bg-primary"] }
 '.search-panel-footer' = { on = ["--color-xfire-bg-primary"] }
 '.message-link-preview-title' = { on = ["--color-xfire-bg-secondary"] }
+'.chat-message-own .message-link-preview-title' = { on = ["--color-xfire-bg-secondary"] }
 '.message-link-preview-description' = { on = ["--color-xfire-bg-secondary"] }
 '.mention-popover-row' = { on = ["--color-xfire-bg-secondary"] }
 '.mention-popover-row-denied' = { on = ["--color-xfire-bg-secondary", "--color-xfire-accent 25% over --color-xfire-bg-secondary"] }
@@ -665,7 +686,7 @@
 '.group-dm-count' = { on = ["--color-xfire-bg-dark"] }
 '.group-dm-picker-hint' = { on = ["--color-xfire-bg-panel"] }
 '.group-dm-picker-reason' = { on = ["--color-xfire-bg-panel"] }
-'.group-chat-member' = { on = ["--color-xfire-bg-dark"] }
+'.group-chat-member' = { on = ["--color-xfire-profile-bg"] }
 # A group's game lobby card (plan E7.2 G6) sits on the group header's ground.
 '.game-lobby-title' = { on = ["--color-xfire-bg-dark"] }
 '.game-lobby-launched' = { on = ["--color-xfire-bg-dark"] }
@@ -717,9 +738,9 @@
 '.skip-link:focus' = { on = ["--color-xfire-bg-dark"] }
 # The tree-laid buddy list's controls (plan SK2-S2): title-strip menus,
 # buttons and the status list beside the strip and the views' bg-dark.
-# The menu panels' inset ring (theme/26-menus.css) sits on the panel's own ground.
-'.context-menu:focus-visible' = { on = ["--color-xfire-menubar-bg"] }
-'.menu-dropdown:focus-visible' = { on = ["--color-xfire-menubar-bg"] }
+# The menu panels' inset ring (theme/26-menus.css), in the menu ink, sits on the panel's own ground.
+'.context-menu:focus-visible' = { on = ["--color-xfire-menu-bg"] }
+'.menu-dropdown:focus-visible' = { on = ["--color-xfire-menu-bg"] }
 '.skin-tree-button:focus-visible' = { on = ["--color-xfire-titlebar-start", "--color-xfire-titlebar-end", "--color-xfire-bg-dark"] }
 # Visibly disabled (owner ruling): the 1 px dashed inset outline in text.disabled
 # on a disabled app button (its bg.secondary ground) and on a disabled skin

@@ -32,16 +32,16 @@
 .active-call-status-busy	text	var(--color-xfire-danger-text)	--color-xfire-bg-secondary 92% over --color-xfire-bg-dark	1.0	false
 .active-call-status-offline	text	var(--color-xfire-offline-text)	--color-xfire-bg-secondary 92% over --color-xfire-bg-dark	1.0	false
 .active-call-status-online	text	var(--color-xfire-online-text)	--color-xfire-bg-secondary 92% over --color-xfire-bg-dark	1.0	false
-.activity-feed-empty	text	var(--color-xfire-text-dim)	--color-xfire-bg-panel	1.0	false
-.activity-feed-empty	text	var(--color-xfire-text-dim)	--color-xfire-bg-secondary	1.0	false
+.activity-feed-empty	text	var(--color-xfire-profile-text)	--color-xfire-bg-panel	1.0	false
+.activity-feed-empty	text	var(--color-xfire-profile-text)	--color-xfire-profile-bg	1.0	false
 .activity-feed-mismatch	text	var(--color-xfire-danger-text)	--color-xfire-bg-panel	1.0	false
-.activity-feed-mismatch	text	var(--color-xfire-danger-text)	--color-xfire-bg-secondary	1.0	false
-.activity-feed-text	text	var(--color-xfire-text)	--color-xfire-bg-panel	1.0	false
-.activity-feed-text	text	var(--color-xfire-text)	--color-xfire-bg-secondary	1.0	false
-.activity-feed-time	text	var(--color-xfire-text-dim)	--color-xfire-bg-panel	1.0	false
-.activity-feed-time	text	var(--color-xfire-text-dim)	--color-xfire-bg-secondary	1.0	false
-.activity-feed-title	text	var(--color-xfire-text-dim)	--color-xfire-bg-panel	1.0	false
-.activity-feed-title	text	var(--color-xfire-text-dim)	--color-xfire-bg-secondary	1.0	false
+.activity-feed-mismatch	text	var(--color-xfire-danger-text)	--color-xfire-profile-bg	1.0	false
+.activity-feed-text	text	var(--color-xfire-profile-text)	--color-xfire-bg-panel	1.0	false
+.activity-feed-text	text	var(--color-xfire-profile-text)	--color-xfire-profile-bg	1.0	false
+.activity-feed-time	text	var(--color-xfire-profile-text)	--color-xfire-bg-panel	1.0	false
+.activity-feed-time	text	var(--color-xfire-profile-text)	--color-xfire-profile-bg	1.0	false
+.activity-feed-title	text	var(--color-xfire-profile-text)	--color-xfire-bg-panel	1.0	false
+.activity-feed-title	text	var(--color-xfire-profile-text)	--color-xfire-profile-bg	1.0	false
 .add-friend-cancel-btn	text	var(--color-xfire-danger-fg)	--color-xfire-danger var(--tint-fill-soft) over --color-xfire-bg-panel	1.0	false
 .add-friend-cancel-btn	text hovered	var(--color-xfire-danger-fg)	--color-xfire-danger	1.0	false
 .add-friend-copy-btn	text	var(--color-xfire-accent-fg)	--color-xfire-accent	1.0	false
@@ -92,40 +92,43 @@
 .bio-count	text	var(--color-xfire-text-dim)	--color-xfire-bg-panel	1.0	false
 .bio-count-over	text	var(--color-xfire-danger-text)	--color-xfire-bg-dark	1.0	false
 .bio-count-over	text	var(--color-xfire-danger-text)	--color-xfire-bg-panel	1.0	false
-.buddy-game-info	text	var(--color-xfire-ingame-text)	--color-xfire-accent 30% over --color-xfire-bg-dark	1.0	false
-.buddy-game-info	text	var(--color-xfire-ingame-text)	--color-xfire-bg-dark	1.0	false
-.buddy-group-header	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
-.buddy-group-header	text selected	var(--color-xfire-text-dim)	--color-xfire-accent 30% over --color-xfire-bg-dark	1.0	false
-.buddy-group-pending .buddy-group-header	text	var(--color-xfire-away-text)	--color-xfire-bg-dark	1.0	false
-.buddy-group-pending .buddy-name	text	var(--color-xfire-text-dim)	--color-xfire-accent 30% over --color-xfire-bg-dark	1.0	false
+.buddy-game-info	text	var(--color-xfire-ingame-text)	--color-xfire-bg-primary	1.0	false
+.buddy-group-header	text	var(--color-xfire-text-secondary)	--color-xfire-bg-primary	1.0	false
+.buddy-group-header-selected	text	var(--color-xfire-selection-text)	--color-xfire-accent	1.0	false
+.buddy-group-pending .buddy-group-header	text	var(--color-xfire-away-text)	--color-xfire-bg-primary	1.0	false
 .buddy-group-pending .buddy-name	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
 .buddy-group-pending .buddy-name	text	var(--color-xfire-text-dim)	--color-xfire-bg-panel	1.0	false
+.buddy-group-pending .buddy-name	text	var(--color-xfire-text-dim)	--color-xfire-bg-primary	1.0	false
 .buddy-group-pending .buddy-name	text	var(--color-xfire-text-dim)	--color-xfire-bg-status	1.0	false
-.buddy-handshake-error	text	var(--color-xfire-danger-text)	--color-xfire-accent 30% over --color-xfire-bg-dark	1.0	false
-.buddy-handshake-error	text	var(--color-xfire-danger-text)	--color-xfire-bg-dark	1.0	false
-.buddy-handshake-retrying	text	var(--color-xfire-offline-text)	--color-xfire-accent 30% over --color-xfire-bg-dark	1.0	false
-.buddy-handshake-retrying	text	var(--color-xfire-offline-text)	--color-xfire-bg-dark	1.0	false
-.buddy-identity-mismatch	text	var(--color-xfire-danger-text)	--color-xfire-accent 30% over --color-xfire-bg-dark	1.0	false
-.buddy-identity-mismatch	text	var(--color-xfire-danger-text)	--color-xfire-bg-dark	1.0	false
-.buddy-last-seen	text	var(--color-xfire-offline-text)	--color-xfire-accent 30% over --color-xfire-bg-dark	1.0	false
-.buddy-last-seen	text	var(--color-xfire-offline-text)	--color-xfire-bg-dark	1.0	false
-.buddy-name	text	var(--color-xfire-text)	--color-xfire-accent 30% over --color-xfire-bg-dark	1.0	false
+.buddy-handshake-error	text	var(--color-xfire-danger-text)	--color-xfire-bg-primary	1.0	false
+.buddy-handshake-retrying	text	var(--color-xfire-offline-text)	--color-xfire-bg-primary	1.0	false
+.buddy-identity-mismatch	text	var(--color-xfire-danger-text)	--color-xfire-bg-primary	1.0	false
+.buddy-item-selected .buddy-game-info	text	var(--color-xfire-selection-text)	--color-xfire-accent	1.0	false
+.buddy-item-selected .buddy-handshake-error	text	var(--color-xfire-selection-text)	--color-xfire-accent	1.0	false
+.buddy-item-selected .buddy-handshake-retrying	text	var(--color-xfire-selection-text)	--color-xfire-accent	1.0	false
+.buddy-item-selected .buddy-identity-mismatch	text	var(--color-xfire-selection-text)	--color-xfire-accent	1.0	false
+.buddy-item-selected .buddy-last-seen	text	var(--color-xfire-selection-text)	--color-xfire-accent	1.0	false
+.buddy-item-selected .buddy-name	text	var(--color-xfire-selection-text)	--color-xfire-accent	1.0	false
+.buddy-item-selected .buddy-nickname	text	var(--color-xfire-selection-text)	--color-xfire-accent	1.0	false
+.buddy-item-selected .buddy-request-state	text	var(--color-xfire-selection-text)	--color-xfire-accent	1.0	false
+.buddy-item-selected .buddy-status-message	text	var(--color-xfire-selection-text)	--color-xfire-accent	1.0	false
+.buddy-last-seen	text	var(--color-xfire-offline-text)	--color-xfire-bg-primary	1.0	false
+.buddy-list .empty-placeholder-subtitle	text	var(--color-xfire-text)	--color-xfire-bg-primary	1.0	false
+.buddy-list .empty-placeholder-title	text	var(--color-xfire-text-secondary)	--color-xfire-bg-primary	1.0	false
 .buddy-name	text	var(--color-xfire-text)	--color-xfire-bg-dark	1.0	false
 .buddy-name	text	var(--color-xfire-text)	--color-xfire-bg-panel	1.0	false
+.buddy-name	text	var(--color-xfire-text)	--color-xfire-bg-primary	1.0	false
 .buddy-name	text	var(--color-xfire-text)	--color-xfire-bg-status	1.0	false
-.buddy-name-offline	text	var(--color-xfire-offline-text)	--color-xfire-accent 30% over --color-xfire-bg-dark	1.0	false
 .buddy-name-offline	text	var(--color-xfire-offline-text)	--color-xfire-bg-dark	1.0	false
 .buddy-name-offline	text	var(--color-xfire-offline-text)	--color-xfire-bg-panel	1.0	false
+.buddy-name-offline	text	var(--color-xfire-offline-text)	--color-xfire-bg-primary	1.0	false
 .buddy-name-offline	text	var(--color-xfire-offline-text)	--color-xfire-bg-status	1.0	false
-.buddy-nickname	text	var(--color-xfire-text-dim)	--color-xfire-accent 30% over --color-xfire-bg-dark	1.0	false
-.buddy-nickname	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
-.buddy-request-state	text	var(--color-xfire-ingame-text)	--color-xfire-accent 30% over --color-xfire-bg-dark	1.0	false
-.buddy-request-state	text	var(--color-xfire-ingame-text)	--color-xfire-bg-dark	1.0	false
+.buddy-nickname	text	var(--color-xfire-text)	--color-xfire-bg-primary	1.0	false
+.buddy-request-state	text	var(--color-xfire-ingame-text)	--color-xfire-bg-primary	1.0	false
 .buddy-search-input	text	var(--color-xfire-text)	--color-xfire-bg-input	1.0	false
 .buddy-search-input::placeholder	text	var(--color-xfire-text-dim)	--color-xfire-bg-input	1.0	false
-.buddy-status-message	text	var(--color-xfire-text-dim)	--color-xfire-accent 30% over --color-xfire-bg-dark	1.0	false
-.buddy-status-message	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
-.buddy-subgroup-header	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
+.buddy-status-message	text	var(--color-xfire-text)	--color-xfire-bg-primary	1.0	false
+.buddy-subgroup-header	text	var(--color-xfire-text-secondary)	--color-xfire-bg-primary	1.0	false
 .buddy-tab	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
 .buddy-tab-active	text	var(--color-xfire-accent-text)	--color-xfire-bg-dark	1.0	false
 .buddy-tab:hover	text	var(--color-xfire-text)	--color-xfire-bg-dark	1.0	false
@@ -214,12 +217,15 @@
 .chat-mention-role	text	var(--color-xfire-mention-role)	--color-xfire-mention-role 20% over --color-xfire-bg-panel	1.0	false
 .chat-mention-self	text	var(--color-xfire-mention-self)	--color-xfire-mention-self 28% over --color-xfire-bg-dark	1.0	false
 .chat-mention-self	text	var(--color-xfire-mention-self)	--color-xfire-mention-self 28% over --color-xfire-bg-panel	1.0	false
-.chat-message-body	text	var(--color-xfire-text)	--color-xfire-bg-dark	1.0	false
-.chat-message-body	text	var(--color-xfire-text)	--color-xfire-bg-panel	1.0	false
-.chat-message-sender-other	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
-.chat-message-sender-other	text	var(--color-xfire-text-dim)	--color-xfire-bg-panel	1.0	false
-.chat-message-sender-self	text	var(--color-xfire-text)	--color-xfire-bg-dark	1.0	false
-.chat-message-sender-self	text	var(--color-xfire-text)	--color-xfire-bg-panel	1.0	false
+.chat-message-body	text	var(--color-xfire-chat-peer-text)	--color-xfire-bg-dark	1.0	false
+.chat-message-body	text	var(--color-xfire-chat-peer-text)	--color-xfire-chat-bg	1.0	false
+.chat-message-own .chat-message-body	text	var(--color-xfire-chat-self-text)	--color-xfire-bg-dark	1.0	false
+.chat-message-own .chat-message-body	text	var(--color-xfire-chat-self-text)	--color-xfire-chat-bg	1.0	false
+.chat-message-own .message-link-preview-title	text	var(--color-xfire-chat-self-link)	--color-xfire-bg-secondary	1.0	false
+.chat-message-sender-other	text	var(--color-xfire-chat-peer-name)	--color-xfire-bg-dark	1.0	false
+.chat-message-sender-other	text	var(--color-xfire-chat-peer-name)	--color-xfire-chat-bg	1.0	false
+.chat-message-sender-self	text	var(--color-xfire-chat-self-name)	--color-xfire-bg-dark	1.0	false
+.chat-message-sender-self	text	var(--color-xfire-chat-self-name)	--color-xfire-chat-bg	1.0	false
 .chat-message-timestamp	text	var(--color-xfire-text-timestamp)	--color-xfire-bg-dark	1.0	false
 .chat-message-timestamp	text	var(--color-xfire-text-timestamp)	--color-xfire-bg-panel	1.0	false
 .chat-peer-status	text	var(--color-xfire-text-dim)	--color-xfire-bg-panel 80% over --color-xfire-bg-dark	1.0	false
@@ -251,10 +257,10 @@
 .confirm-dialog-body	text	var(--color-xfire-text)	--color-xfire-bg-panel	1.0	false
 .consent-dialog-error	text	var(--color-xfire-danger-text)	--color-xfire-bg-panel	1.0	false
 .context-menu-header	text	var(--color-xfire-text-dim)	--color-xfire-bg-panel	1.0	false
-.context-menu-item	text	var(--color-xfire-menubar-text)	--color-xfire-menubar-bg	1.0	false
-.context-menu-item[data-disabled]	text	var(--color-xfire-text-disabled)	--color-xfire-menubar-bg	1.0	false
+.context-menu-item	text	var(--color-xfire-menu-text)	--color-xfire-menu-bg	1.0	false
+.context-menu-item[data-disabled]	text	var(--color-xfire-menu-text-disabled)	--color-xfire-menu-bg	1.0	false
 .context-menu-item[data-highlighted]	text	var(--color-xfire-selection-text)	--color-xfire-accent	1.0	false
-.context-menu:focus-visible	boundary	var(--color-xfire-focus-outline)	--color-xfire-menubar-bg	1.0	true
+.context-menu:focus-visible	boundary	var(--color-xfire-menu-text)	--color-xfire-menu-bg	1.0	true
 .dm-history-gap	text	var(--color-xfire-text-dim)	--color-xfire-bg-panel	1.0	false
 .dm-timer-notice	text	var(--color-xfire-text-dim)	--color-xfire-bg-panel	1.0	false
 .edit-indicator	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
@@ -391,7 +397,7 @@
 .group-call-tile-avatar	text	var(--color-xfire-accent-fg)	--color-xfire-accent	1.0	false
 .group-call-tile-name	text	var(--color-xfire-text-primary)	--color-xfire-bg-tertiary	1.0	false
 .group-call-tile-status	text	var(--color-xfire-text-secondary)	--color-xfire-bg-tertiary	1.0	false
-.group-chat-member	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
+.group-chat-member	text	var(--color-xfire-profile-text)	--color-xfire-profile-bg	1.0	false
 .group-create-input	text	var(--color-xfire-text)	--color-xfire-bg-input	1.0	false
 .group-dm-count	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
 .group-dm-picker-hint	text	var(--color-xfire-text-dim)	--color-xfire-bg-panel	1.0	false
@@ -400,25 +406,29 @@
 .identity-bar-game	text	var(--color-xfire-accent-text)	--color-xfire-bg-dark	1.0	false
 .identity-bar-key	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
 .identity-bar-key:hover	text	var(--color-xfire-link, var(--color-xfire-accent-text))	--color-xfire-bg-dark	1.0	false
-.identity-bar-name	text	var(--color-xfire-text)	--color-xfire-bg-dark	1.0	false
+.identity-bar-name	text	var(--color-xfire-self-name)	--color-xfire-bg-dark	1.0	false
 .identity-bar-status-msg	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
 .identity-bar-status-msg-edit	text	var(--color-xfire-text)	--color-xfire-bg-input	1.0	false
 .identity-bar-status-msg:hover	text	var(--color-xfire-text)	--color-xfire-bg-dark	1.0	false
 .incoming-call-display-name	text	var(--color-xfire-text-primary)	--color-xfire-bg-panel	1.0	false
 .incoming-call-timer	text	var(--color-xfire-text-secondary)	--color-xfire-bg-panel	1.0	false
 .incoming-call-title	text	var(--color-xfire-text-secondary)	--color-xfire-bg-panel	1.0	false
-.infoview-empty	text	var(--color-xfire-text-dim)	--color-xfire-bg-panel	1.0	false
-.infoview-empty	text	var(--color-xfire-text-dim)	--color-xfire-bg-secondary	1.0	false
-.infoview-link	text	var(--color-xfire-link)	--color-xfire-bg-panel	1.0	false
-.infoview-link	text	var(--color-xfire-link)	--color-xfire-bg-secondary	1.0	false
+.infoview-empty	text	var(--color-xfire-profile-text)	--color-xfire-bg-panel	1.0	false
+.infoview-empty	text	var(--color-xfire-profile-text)	--color-xfire-profile-bg	1.0	false
+.infoview-friend	text	var(--color-xfire-profile-friend-text)	--color-xfire-bg-panel	1.0	false
+.infoview-friend	text	var(--color-xfire-profile-friend-text)	--color-xfire-profile-bg	1.0	false
+.infoview-link	text	var(--color-xfire-profile-link)	--color-xfire-bg-panel	1.0	false
+.infoview-link	text	var(--color-xfire-profile-link)	--color-xfire-profile-bg	1.0	false
 .infoview-link[aria-disabled="true"]	text	var(--color-xfire-text-disabled)	--color-xfire-bg-panel	1.0	false
-.infoview-link[aria-disabled="true"]	text	var(--color-xfire-text-disabled)	--color-xfire-bg-secondary	1.0	false
-.infoview-meta	text	var(--color-xfire-text-dim)	--color-xfire-bg-panel	1.0	false
-.infoview-meta	text	var(--color-xfire-text-dim)	--color-xfire-bg-secondary	1.0	false
-.infoview-section-title	text	var(--color-xfire-text)	--color-xfire-bg-panel	1.0	false
-.infoview-section-title	text	var(--color-xfire-text)	--color-xfire-bg-secondary	1.0	false
-.infoview-text	text	var(--color-xfire-text)	--color-xfire-bg-panel	1.0	false
-.infoview-text	text	var(--color-xfire-text)	--color-xfire-bg-secondary	1.0	false
+.infoview-link[aria-disabled="true"]	text	var(--color-xfire-text-disabled)	--color-xfire-profile-bg	1.0	false
+.infoview-meta	text	var(--color-xfire-profile-text)	--color-xfire-bg-panel	1.0	false
+.infoview-meta	text	var(--color-xfire-profile-text)	--color-xfire-profile-bg	1.0	false
+.infoview-offline	text	var(--color-xfire-profile-offline-text)	--color-xfire-bg-panel	1.0	false
+.infoview-offline	text	var(--color-xfire-profile-offline-text)	--color-xfire-profile-bg	1.0	false
+.infoview-section-title	text	var(--color-xfire-profile-text)	--color-xfire-bg-panel	1.0	false
+.infoview-section-title	text	var(--color-xfire-profile-text)	--color-xfire-profile-bg	1.0	false
+.infoview-text	text	var(--color-xfire-profile-text)	--color-xfire-bg-panel	1.0	false
+.infoview-text	text	var(--color-xfire-profile-text)	--color-xfire-profile-bg	1.0	false
 .invite-cancel-btn	text	var(--color-xfire-danger-fg)	--color-xfire-danger var(--tint-fill-soft) over --color-xfire-bg-panel	1.0	false
 .invite-cancel-btn	text hovered	var(--color-xfire-danger-fg)	--color-xfire-danger	1.0	false
 .invite-copy-btn	text	var(--color-xfire-accent-fg)	--color-xfire-accent	1.0	false
@@ -442,14 +452,17 @@
 .login-title	text	var(--color-xfire-accent-text)	--color-xfire-bg-dark	1.0	false
 .logout-icon-btn	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
 .logout-icon-btn:hover	text	var(--color-xfire-danger-text)	--color-xfire-busy 25% over --color-xfire-bg-dark	1.0	false
-.member-custom-status	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
-.member-game-info	text	var(--color-xfire-ingame-text)	--color-xfire-bg-dark	1.0	false
-.member-game-server	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
-.member-group-header	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
-.member-list-header	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
-.member-list-header	text	var(--color-xfire-text-dim)	--color-xfire-bg-panel	1.0	false
-.member-list-loading	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
-.member-list-loading	text	var(--color-xfire-text-dim)	--color-xfire-bg-panel	1.0	false
+.member-custom-status	text	var(--color-xfire-profile-text)	--color-xfire-profile-bg	1.0	false
+.member-game-info	text	var(--color-xfire-ingame-text)	--color-xfire-profile-bg	1.0	false
+.member-game-server	text	var(--color-xfire-text-dim)	--color-xfire-profile-bg	1.0	false
+.member-group-header	text	var(--color-xfire-text-secondary)	--color-xfire-profile-bg	1.0	false
+.member-item[data-expanded] .member-custom-status	text	var(--color-xfire-selection-text)	--color-xfire-accent	1.0	false
+.member-item[data-expanded] .member-game-info	text	var(--color-xfire-selection-text)	--color-xfire-accent	1.0	false
+.member-item[data-expanded] .member-game-server	text	var(--color-xfire-selection-text)	--color-xfire-accent	1.0	false
+.member-item[data-expanded] .member-name	text	var(--color-xfire-selection-text)	--color-xfire-accent	1.0	false
+.member-list-header	text	var(--color-xfire-text-secondary)	--color-xfire-profile-bg	1.0	false
+.member-list-loading	text	var(--color-xfire-text-dim)	--color-xfire-profile-bg	1.0	false
+.member-name	text	var(--color-xfire-profile-text)	--color-xfire-profile-bg	1.0	false
 .member-search-input	text	var(--color-xfire-text)	--color-xfire-bg-input	1.0	false
 .mention-popover-reason	text	var(--color-xfire-text-secondary)	--color-xfire-accent 25% over --color-xfire-bg-secondary	1.0	false
 .mention-popover-reason	text	var(--color-xfire-text-secondary)	--color-xfire-bg-secondary	1.0	false
@@ -463,10 +476,10 @@
 .menu-bar-item:focus-visible	text	var(--color-xfire-text)	--color-xfire-overlay 8% over --color-xfire-overlay 10% over --color-xfire-bg-dark	1.0	false
 .menu-bar-item:hover	text	var(--color-xfire-text)	--color-xfire-overlay 8% over --color-xfire-overlay 10% over --color-xfire-bg-dark	1.0	false
 .menu-bar-item[data-expanded]	text	var(--color-xfire-text)	--color-xfire-overlay 12% over --color-xfire-overlay 10% over --color-xfire-bg-dark	1.0	false
-.menu-dropdown-item	text	var(--color-xfire-menubar-text)	--color-xfire-menubar-bg	1.0	false
-.menu-dropdown-item[data-disabled]	text	var(--color-xfire-text-disabled)	--color-xfire-menubar-bg	1.0	false
+.menu-dropdown-item	text	var(--color-xfire-menu-text)	--color-xfire-menu-bg	1.0	false
+.menu-dropdown-item[data-disabled]	text	var(--color-xfire-menu-text-disabled)	--color-xfire-menu-bg	1.0	false
 .menu-dropdown-item[data-highlighted]	text	var(--color-xfire-selection-text)	--color-xfire-accent	1.0	false
-.menu-dropdown:focus-visible	boundary	var(--color-xfire-focus-outline)	--color-xfire-menubar-bg	1.0	true
+.menu-dropdown:focus-visible	boundary	var(--color-xfire-menu-text)	--color-xfire-menu-bg	1.0	true
 .message-action-btn	text	var(--color-xfire-text-dim)	--color-xfire-bg-panel	1.0	false
 .message-action-btn:hover	text	var(--color-xfire-text)	--color-xfire-overlay 10% over --color-xfire-bg-panel	1.0	false
 .message-automod-blur	text	var(--color-xfire-text-secondary)	--color-xfire-bg-dark	1.0	false
@@ -512,7 +525,7 @@
 .message-input:disabled::placeholder	text	var(--color-xfire-text-disabled)	--color-xfire-bg-input	1.0	false
 .message-link-preview-description	text	var(--color-xfire-text-secondary)	--color-xfire-bg-secondary	1.0	false
 .message-link-preview-site	text	var(--color-xfire-text-dim)	--color-xfire-bg-secondary	1.0	false
-.message-link-preview-title	text	var(--color-xfire-text-primary)	--color-xfire-bg-secondary	1.0	false
+.message-link-preview-title	text	var(--color-xfire-chat-peer-link)	--color-xfire-bg-secondary	1.0	false
 .message-list-mod-btn	text	var(--color-xfire-text-dim)	--color-xfire-bg-panel	1.0	false
 .message-list-mod-btn:hover	text	var(--color-xfire-text)	--color-xfire-bg-panel	1.0	false
 .message-list-selection-btn	text	var(--color-xfire-text)	--color-xfire-accent 15% over --color-xfire-accent 15% over --color-xfire-bg	1.0	false

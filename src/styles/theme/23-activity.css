@@ -13,7 +13,7 @@
   .activity-feed-title,
   .activity-feed-empty {
     font-size: 11px;
-    color: var(--color-xfire-text-dim);
+    color: var(--color-xfire-profile-text);
   }
 
   .activity-feed-list {
@@ -35,12 +35,12 @@
   }
 
   .activity-feed-text {
-    color: var(--color-xfire-text);
+    color: var(--color-xfire-profile-text);
     overflow-wrap: anywhere;
   }
 
   .activity-feed-time {
-    color: var(--color-xfire-text-dim);
+    color: var(--color-xfire-profile-text);
     font-size: 10px;
   }
 
@@ -81,19 +81,30 @@
   .infoview-section-title {
     font-size: 12px;
     font-weight: 700;
-    color: var(--color-xfire-text);
+    color: var(--color-xfire-profile-text);
   }
 
   .infoview-empty,
   .infoview-meta {
     font-size: 10px;
-    color: var(--color-xfire-text-dim);
+    color: var(--color-xfire-profile-text);
   }
 
   .infoview-text {
     font-size: 11px;
-    color: var(--color-xfire-text);
+    color: var(--color-xfire-profile-text);
     overflow-wrap: anywhere;
+  }
+
+  /* A friend the InfoView names, in the pack's InfoView friend ink, and an
+   * offline one in its offline ink (`InfoViewFriendText`,
+   * `InfoViewOfflineText`). */
+  .infoview-friend {
+    color: var(--color-xfire-profile-friend-text);
+  }
+
+  .infoview-offline {
+    color: var(--color-xfire-profile-offline-text);
   }
 
   .infoview-row {
@@ -115,7 +126,7 @@
   }
 
   .infoview-link {
-    color: var(--color-xfire-link);
+    color: var(--color-xfire-profile-link);
   }
 
   /* A server row's action takes the row's own text colours, which hold on

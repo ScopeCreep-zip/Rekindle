@@ -434,15 +434,26 @@ pub(super) fn faces(
     let Some((ink, shade)) = measured.first().and_then(|m| m.tones) else {
         return Ok(None);
     };
-    let face = |m: &Measured| {
+    // The Host draws its words and glyph in the ink, so it keeps WCAG's
+    // floor on every ground row of each state (`super::glyph_ink`).
+    let floor = super::glyph_ink::floor(matches!(icon, Icon::Word), cover[3]);
+    let face = |m: &Measured, state: RegionState| {
         let (i, s) = m.tones.unwrap_or((ink, shade));
+        let rgb = |p: [u8; 4]| [p[0], p[1], p[2]];
+        let grounds: Vec<[u8; 3]> = m.ground.iter().map(|&g| rgb(g)).collect();
+        let read = if super::glyph_ink::held(state) {
+            super::glyph_ink::readable(rgb(i), &grounds, floor)
+        } else {
+            rgb(i)
+        };
         GlyphFace {
             ground: m.ground.iter().map(|&g| hex(g)).collect(),
-            ink: hex(i),
+            ink: hex([read[0], read[1], read[2], i[3]]),
             shade: hex(s),
         }
     };
-    let [normal, hover, down, disabled, selected] = [0, 1, 2, 3, 4].map(|i| face(&measured[i]));
+    let [normal, hover, down, disabled, selected] =
+        [0, 1, 2, 3, 4].map(|i| face(&measured[i], STATES[i]));
     Ok(Some(GlyphFaces {
         normal,
         hover,

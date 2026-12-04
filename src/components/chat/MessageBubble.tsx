@@ -163,7 +163,7 @@ const MessageBubble: Component<MessageBubbleProps> = (props) => {
 
   return (
     <article
-      class={`chat-message message-enter ${props.selectable ? "chat-message-selectable" : ""} ${props.selected ? "chat-message-selected" : ""}`}
+      class={`chat-message message-enter ${props.message.isOwn ? "chat-message-own" : ""} ${props.selectable ? "chat-message-selectable" : ""} ${props.selected ? "chat-message-selected" : ""}`}
       data-message-id={props.message.serverMessageId ?? undefined}
       aria-label={ariaAnnouncement()}
     >

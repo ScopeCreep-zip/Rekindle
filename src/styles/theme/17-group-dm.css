@@ -94,7 +94,6 @@
     flex: 0 1 auto;
     min-width: 5.5em;
     font-size: 11px;
-    color: var(--color-xfire-text-dim);
     max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;

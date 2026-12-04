@@ -17,10 +17,12 @@
 //! Security-surface tokens (`--sec-*`) are absent: they live only in
 //! `@layer sec` of `global.css` and no skin reaches them (plan E7.7.0).
 
+pub mod body_roles;
 pub mod dialog;
 pub mod dialog_walk;
 mod fonts;
 pub mod mark;
+pub mod pack_link;
 pub mod pack_roles;
 mod slots;
 mod table;
@@ -41,9 +43,9 @@ const BASE_AND_TITLE: [TokenEntry; table::BASE.len() + 2] =
 /// Every row: the base table, then the dialog roles, then the mark's
 /// colours ([`mark::MARK`]).
 pub const ENTRIES: &[TokenEntry] = &EVERY_ROW;
-const BASE_THEN_DIALOG: [TokenEntry; table::BASE.len() + DIALOG.len()] =
+static BASE_THEN_DIALOG: [TokenEntry; table::BASE.len() + DIALOG.len()] =
     concat(table::BASE, DIALOG);
-static EVERY_ROW: [TokenEntry; BASE_THEN_DIALOG.len() + mark::MARK.len()] =
+static EVERY_ROW: [TokenEntry; table::BASE.len() + DIALOG.len() + mark::MARK.len()] =
     concat(&BASE_THEN_DIALOG, &mark::MARK);
 
 const fn concat<const N: usize>(a: &[TokenEntry], b: &[TokenEntry]) -> [TokenEntry; N] {
@@ -332,6 +334,8 @@ pub fn resolve<'a>(
         .iter()
         .all(|r| entry_in(table, r).is_some());
     let derived: BTreeSet<&str> = if packed {
+        // The body roles (`body_roles`) are derived at import only: the
+        // package carries them, so the validator measures what it serves.
         pack_roles::derive(&mut tokens, base).into_iter().collect()
     } else {
         BTreeSet::new()

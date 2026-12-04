@@ -212,11 +212,12 @@ fn the_components_naming_a_colour_give_its_role_and_the_accent() {
     let r = read(&t).unwrap();
     for (token, rgb) in [
         ("bg.primary", [1, 2, 3]),
-        ("bg.panel", [4, 5, 6]),
+        ("chat.bg", [4, 5, 6]),
         ("bg.input", [7, 8, 9]),
-        ("bg.secondary", [10, 11, 12]),
+        ("profile.bg", [10, 11, 12]),
         ("accent.fill", [114, 255, 0]),
         ("accent.text", [114, 255, 0]),
+        ("profile.link", [2, 100, 180]),
         ("link", [2, 100, 180]),
         ("bg.status", [13, 14, 15]),
         ("text.status", [204, 204, 204]),

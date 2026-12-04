@@ -66,8 +66,24 @@ export type SkinTokenId =
   | "input.selection.bg"
   | "input.selection.bg-inactive"
   | "selection.text"
+  | "self.name"
+  | "profile.bg"
+  | "profile.text"
+  | "profile.friend-text"
+  | "profile.offline-text"
+  | "profile.link"
+  | "chat.bg"
+  | "chat.self.name"
+  | "chat.self.text"
+  | "chat.self.link"
+  | "chat.peer.name"
+  | "chat.peer.text"
+  | "chat.peer.link"
   | "menubar.bg"
   | "menubar.text"
+  | "menu.bg"
+  | "menu.text"
+  | "menu.text-disabled"
   | "progress.bg"
   | "progress.fill"
   | "progress.outline"
@@ -172,8 +188,24 @@ const CSS_PROPERTY: Readonly<Record<SkinTokenId, string>> = {
   "input.selection.bg": "--color-xfire-input-selection-bg",
   "input.selection.bg-inactive": "--color-xfire-input-selection-bg-inactive",
   "selection.text": "--color-xfire-selection-text",
+  "self.name": "--color-xfire-self-name",
+  "profile.bg": "--color-xfire-profile-bg",
+  "profile.text": "--color-xfire-profile-text",
+  "profile.friend-text": "--color-xfire-profile-friend-text",
+  "profile.offline-text": "--color-xfire-profile-offline-text",
+  "profile.link": "--color-xfire-profile-link",
+  "chat.bg": "--color-xfire-chat-bg",
+  "chat.self.name": "--color-xfire-chat-self-name",
+  "chat.self.text": "--color-xfire-chat-self-text",
+  "chat.self.link": "--color-xfire-chat-self-link",
+  "chat.peer.name": "--color-xfire-chat-peer-name",
+  "chat.peer.text": "--color-xfire-chat-peer-text",
+  "chat.peer.link": "--color-xfire-chat-peer-link",
   "menubar.bg": "--color-xfire-menubar-bg",
   "menubar.text": "--color-xfire-menubar-text",
+  "menu.bg": "--color-xfire-menu-bg",
+  "menu.text": "--color-xfire-menu-text",
+  "menu.text-disabled": "--color-xfire-menu-text-disabled",
   "progress.bg": "--color-xfire-progress-bg",
   "progress.fill": "--color-xfire-progress-fill",
   "progress.outline": "--color-xfire-progress-outline",

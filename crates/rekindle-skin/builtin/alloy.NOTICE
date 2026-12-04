@@ -35,16 +35,16 @@ Colour groups (55 defined)
   HilightDown RGBA(0,0,0,0) -> image shift (baked)
   HilightHover RGBA(0,0,0,0) -> image shift (baked)
   UserNameBkCG RGBA(0,0,0,0) -> image shift (baked)
-  UserNameCG RGBA(0,0,0,0) -> not mapped: no registry role self.name yet
+  UserNameCG RGBA(0,0,0,0) -> token self.name
   MenuBarCG RGBA(0,0,0,0) -> image shift (baked)
   MenuHoverCG RGBA(-30,-30,-30,0) -> image shift (baked)
   MenuDownCG RGBA(30,30,30,0) -> image shift (baked)
   MenuTextCG RGBA(0,0,0,0) -> token menubar.text
-  ChatViewCG RGBA(153,153,153,0) -> token bg.panel
-  ChatOtherCG RGBA(0,0,0,0) -> not mapped: no registry role chat.peer.name yet
-  ChatOtherTextCG RGBA(0,0,0,0) -> not mapped: no registry role chat.peer.text yet
-  ChatPersonalCG RGBA(0,0,0,0) -> not mapped: no registry role chat.self.name yet
-  ChatPersonalTextCG RGBA(0,0,0,0) -> not mapped: no registry role chat.self.text yet
+  ChatViewCG RGBA(153,153,153,0) -> token chat.bg
+  ChatOtherCG RGBA(0,0,0,0) -> token chat.peer.name
+  ChatOtherTextCG RGBA(0,0,0,0) -> token chat.peer.text
+  ChatPersonalCG RGBA(0,0,0,0) -> token chat.self.name
+  ChatPersonalTextCG RGBA(0,0,0,0) -> token chat.self.text
   TypingNotificationCG RGBA(0,0,0,0) -> not mapped: no registry role chat.typing.text yet
   HeaderText RGBA(0,0,0,0) -> token text.secondary
   HeaderColor RGBA(0,0,0,0) -> image shift (baked)
@@ -57,12 +57,12 @@ Colour groups (55 defined)
   BuddyViewSelectedText RGBA(255,255,255,0) -> token selection.text
   InfoBackDropCG RGBA(0,0,0,0) -> image shift (baked)
   InfoOuterCG RGBA(0,0,0,0) -> image shift (baked)
-  InfoViewBG RGBA(153,153,153,0) -> token bg.secondary
-  InfoViewText RGBA(0,0,0,0) -> not mapped: no registry role profile.text yet
-  InfoViewFriendText RGBA(0,0,0,0) -> not mapped: no registry role profile.friend-text yet
+  InfoViewBG RGBA(153,153,153,0) -> token profile.bg
+  InfoViewText RGBA(0,0,0,0) -> token profile.text
+  InfoViewFriendText RGBA(0,0,0,0) -> token profile.friend-text
   InfoViewFofText RGBA(0,0,0,0) -> dropped: friends of friends (E7.8 research)
-  InfoViewOfflineText RGBA(0,0,0,0) -> not mapped: no registry role profile.offline-text yet
-  InfoViewHyperlink RGBA(0,0,0,0) -> not mapped: no registry role profile.link yet
+  InfoViewOfflineText RGBA(0,0,0,0) -> token profile.offline-text
+  InfoViewHyperlink RGBA(0,0,0,0) -> token profile.link
   StatusBackgroundCG RGBA(153,153,153,0) -> token bg.status
   StatusCG RGBA(0,0,0,0) -> token text.status
   StatusArrowCG RGBA(0,0,0,0) -> dropped: not an Xfire colour name
@@ -73,9 +73,9 @@ Colour roles by reference (8)
   [StatusEdit] text.color=StatusCG -> text.status kept: its role-named colour wins
   [StatusEdit] text.background=StatusBackgroundCG -> bg.status kept: its role-named colour wins
   [BuddyView] colorgroup=BuddyViewBG -> bg.primary kept: its role-named colour wins
-  [ChatArea] colorgroup=ChatViewCG -> bg.panel kept: its role-named colour wins
+  [ChatArea] colorgroup=ChatViewCG -> chat.bg kept: its role-named colour wins
   [ChatEdit] colorgroup=ChatViewCG -> token bg.input
-  [ChatArea] colorgroup=ChatViewCG -> bg.panel kept: its role-named colour wins
+  [ChatArea] colorgroup=ChatViewCG -> chat.bg kept: its role-named colour wins
   [ChatEdit] colorgroup=ChatViewCG -> bg.input kept: an earlier reference set it
 
 Regions
@@ -181,41 +181,84 @@ Dropped
     mainskin/toolbar.gif
     strings.ini
 
-Contrast changes (minimal Oklab-lightness walk) (37 made)
+Contrast changes (minimal Oklab-lightness walk) (33 made)
   control-border: #767676 -> #4c4c4c (1.4.11 control-border on bg.dark: 1.59:1 -> 3.01:1, required 3.00:1)
-  danger.text: #b00019 -> #6c0000 (1.4.3 danger.text on bg.dark: 2.57:1 -> 4.50:1, required 4.50:1)
   text.clan: #0a5a9c -> #002f6e (1.4.3 text.clan on bg.dark: 2.49:1 -> 4.51:1, required 4.50:1)
-  status.online: #00872c -> #005900 (1.4.11 status.online on bg.dark: 1.63:1 -> 3.03:1, required 3.00:1)
-  status.away: #8f7000 -> #654700 (1.4.11 status.away on bg.dark: 1.64:1 -> 3.00:1, required 3.00:1)
-  status.ingame: #0078b4 -> #004e88 (1.4.11 status.ingame on bg.dark: 1.69:1 -> 3.01:1, required 3.00:1)
-  status.online-text: #007427 -> #003b00 (1.4.3 status.online-text on bg.dark: 2.08:1 -> 4.53:1, required 4.50:1)
-  status.away-text: #6a5300 -> #442e00 (1.4.3 status.away-text on bg.dark: 2.58:1 -> 4.50:1, required 4.50:1)
-  status.ingame-text: #006285 -> #003455 (1.4.3 status.ingame-text on bg.dark: 2.38:1 -> 4.54:1, required 4.50:1)
-  status.busy: #da3034 -> #9e0000 (1.4.11 status.busy on bg.dark: 1.65:1 -> 3.00:1, required 3.00:1)
-  status.offline: #737373 -> #4c4c4c (1.4.11 status.offline on bg.dark: 1.66:1 -> 3.01:1, required 3.00:1)
-  success.text: #00631d -> #003b00 (1.4.3 success.text on bg.dark: 2.63:1 -> 4.53:1, required 4.50:1)
+  success.text: #00631d -> #003b0e (1.4.3 success.text on bg.dark: 2.63:1 -> 4.51:1, required 4.50:1)
   thread-tag: #7a5500 -> #4c2900 (1.4.3 thread-tag on bg.dark: 2.35:1 -> 4.53:1, required 4.50:1)
-  mention.everyone: #9a3a00 -> #6a0500 (1.4.3 mention.everyone on bg.dark: 2.47:1 -> 4.50:1, required 4.50:1)
-  mention.role: #5a32b8 -> #3f0093 (1.4.3 mention.role on bg.dark: 2.85:1 -> 4.51:1, required 4.50:1)
-  mention.self: #a3261b -> #6c0000 (1.4.3 mention.self on bg.dark: 2.58:1 -> 4.50:1, required 4.50:1)
-  danger.text: #6c0000 -> #4c0000 (1.4.3 .account-bubble-delete:hover danger.text on status.busy 15% over bg.dark: 3.59:1 -> passes, required 4.50:1)
-  status.online-text: #003b00 -> #002800 (1.4.3 .chat-call-btn hovered status.online-text on status.online 20% over bg.panel 80% over bg.dark: 3.61:1 -> passes, required 4.50:1)
-  danger.text: #4c0000 -> #3f0000 (1.4.3 .chat-call-btn-active hovered danger.text on status.busy 20% over bg.panel 80% over bg.dark: 4.17:1 -> passes, required 4.50:1)
-  mention.everyone: #6a0500 -> #230000 (1.4.3 .chat-mention-everyone mention.everyone on mention.everyone 22% over bg.dark: 3.14:1 -> passes, required 4.50:1)
-  mention.role: #3f0093 -> #150047 (1.4.3 .chat-mention-role mention.role on mention.role 20% over bg.dark: 3.23:1 -> passes, required 4.50:1)
-  bg.primary: #999999 -> #c9c9c9 (1.4.3 .chat-mention-self mention.self on mention.self 28% over bg.dark: 2.79:1 -> passes, required 4.50:1)
-  text.disabled: #333333 -> #323232 (1.4.3 text.disabled on bg.secondary: 4.43:1 -> 4.50:1, required 4.50:1)
-  mention.self: #6c0000 -> #690000 (1.4.3 .chat-mention-self mention.self on mention.self 28% over bg.dark: 4.43:1 -> passes, required 4.50:1)
-  bg.panel: #999999 -> #c9c9c9 (1.4.3 .chat-mention-self mention.self on mention.self 28% over bg.panel: 2.85:1 -> passes, required 4.50:1)
-  text.primary: #1a1a1a -> #181818 (1.4.3 .event-card-title text.primary on bg.secondary: 4.40:1 -> 6.23:1, required 4.50:1)
-  success.text: #003b00 -> #001a00 (1.4.3 .event-status-active success.text on success.text 20% over bg.secondary: 3.40:1 -> passes, required 4.50:1)
-  bg.secondary: #999999 -> #9f9f9f (1.4.3 .mention-popover-tag-special mention.everyone on mention.everyone 25% over bg.secondary: 4.23:1 -> passes, required 4.50:1)
-  titlebar.text: #181818 -> #0c0c0c (1.4.3 .xfire-titlebar-btn titlebar.text on titlebar.end: 4.04:1 -> 10.75:1, required 4.50:1)
+  bg.panel: #999999 -> #c8c8c8 (1.4.3 .co-create-status-badge.co-create-status-accepted success.text on success.text 30% over bg.panel: 2.92:1 -> passes, required 4.50:1)
+  bg.secondary: #999999 -> #b4b4b4 (1.4.3 .event-status-active success.text on success.text 20% over bg.secondary: 3.40:1 -> passes, required 4.50:1)
+  bg.primary: #999999 -> #bcbcbc (1.4.3 .search-panel-hit-scope-thread thread-tag on thread-tag 25% over bg.primary: 3.19:1 -> passes, required 4.50:1)
   accent.fill: #a4a4a4 -> #767676 (1.4.3 accent.fg on accent.fill: 2.49:1 -> 4.54:1, required 4.50:1)
-  text.dim: #3c3c3c -> #363636 (1.4.3 text.dim on bg.secondary: 4.16:1 -> 4.56:1, required 4.50:1)
-  text.dim: #363636 -> #323232 (1.4.3 text.dim on bg.input: 4.24:1 -> 4.50:1, required 4.50:1)
-  text.dim: #323232 -> #1c1c1c (1.4.3 .event-card-meta text.dim on bg.secondary: 3.46:1 -> 6.43:1, required 4.50:1)
-  progress.fill: #767676 -> #6f6f6f (1.4.11 progress.fill on progress.bg: 2.74:1 -> 3.03:1, required 3.00:1)
+  danger.text: #b23638 -> #961822 (1.4.3 danger.text on bg.dark: 3.17:1 -> 4.51:1, required 4.50:1)
+  danger.text: #961822 -> #8f0e1d (1.4.3 danger.text on bg.secondary: 4.13:1 -> 4.50:1, required 4.50:1)
+  danger.text: #8f0e1d -> #6b0010 (1.4.3 danger.text on bg.input: 3.27:1 -> 4.51:1, required 4.50:1)
+  text.dim: #383838 -> #323232 (1.4.3 text.dim on bg.input: 4.11:1 -> 4.50:1, required 4.50:1)
+  status.online-text: #043c10 -> #033b0f (1.4.3 status.online-text on bg.input: 4.44:1 -> 4.50:1, required 4.50:1)
+  status.away-text: #5e4500 -> #5b4300 (1.4.3 status.away-text on bg.secondary: 4.35:1 -> 4.50:1, required 4.50:1)
+  status.away-text: #5b4300 -> #452d00 (1.4.3 status.away-text on bg.input: 3.27:1 -> 4.52:1, required 4.50:1)
+  status.offline: #787878 -> #666666 (1.4.11 status.offline on bg.dark: 2.32:1 -> 3.02:1, required 3.00:1)
+  mention.everyone: #5e4500 -> #5b4300 (1.4.3 mention.everyone on bg.secondary: 4.35:1 -> 4.50:1, required 4.50:1)
+  mention.everyone: #5b4300 -> #452d00 (1.4.3 mention.everyone on bg.input: 3.27:1 -> 4.52:1, required 4.50:1)
+  mention.self: #b23638 -> #961822 (1.4.3 mention.self on bg.dark: 3.17:1 -> 4.51:1, required 4.50:1)
+  mention.self: #961822 -> #8f0e1d (1.4.3 mention.self on bg.secondary: 4.13:1 -> 4.50:1, required 4.50:1)
+  mention.self: #8f0e1d -> #6c0000 (1.4.3 mention.self on bg.input: 3.27:1 -> 4.50:1, required 4.50:1)
+  mention.self: #6c0000 -> #570000 (1.4.3 .chat-mention-self mention.self on mention.self 28% over bg.dark: 3.93:1 -> passes, required 4.50:1)
+  bg.primary: #bcbcbc -> #c8c8c8 (1.4.3 .community-leave-btn:hover danger.text on status.busy 25% over bg.dark: 4.02:1 -> passes, required 4.50:1)
+  text.dim: #323232 -> #2b2b2b (1.4.3 .event-card-meta text.dim on bg.secondary: 4.14:1 -> 6.82:1, required 4.50:1)
+  danger.text: #6b0010 -> #60000d (1.4.3 .event-status-cancelled danger.text on status.busy 20% over bg.secondary: 4.15:1 -> passes, required 4.50:1)
+  mention.everyone: #452d00 -> #3e2600 (1.4.3 .mention-popover-tag-special mention.everyone on mention.everyone 25% over bg.secondary: 4.18:1 -> passes, required 4.50:1)
+  bg.primary: #c8c8c8 -> #cccccb (1.4.3 .removal-banner danger.text on status.busy 30% over bg.dark: 4.35:1 -> passes, required 4.50:1)
+  status.offline: #666666 -> #5f5f5f (1.4.11 .status-dot-offline status.offline on accent.fill 30% over bg.dark: 2.71:1 -> passes, required 3.00:1)
+  text.dim: #2b2b2b -> #242424 (1.4.3 .thread-list-item-meta text.dim on bg.dark: 4.20:1 -> 9.65:1, required 4.50:1)
+  progress.fill: #767676 -> #6f6f6f (1.4.11 progress.fill on progress.bg: 2.71:1 -> 3.00:1, required 3.00:1)
   scrollbar.thumb: #4d4d4d -> #4c4c4c (1.4.11 scrollbar.thumb on scrollbar.track: 2.96:1 -> 3.01:1, required 3.00:1)
-  titlebar.end: #b4b4b4 -> #d4d4d4 (1.4.3 .xfire-titlebar-btn titlebar.text on titlebar.end: 3.93:1 -> 4.51:1, required 4.50:1)
-  titlebar.start: #a0a0a0 -> #d4d4d4 (1.4.3 .xfire-titlebar-btn titlebar.text on titlebar.start: 3.54:1 -> 4.51:1, required 4.50:1)
+  titlebar.end: #b7b7b6 -> #b9b9b7 (1.4.3 .xfire-titlebar-btn titlebar.text on titlebar.end: 4.47:1 -> 4.51:1, required 4.50:1)
+  titlebar.start: #a1a1a1 -> #b9b9b9 (1.4.3 .xfire-titlebar-btn titlebar.text on titlebar.start: 3.98:1 -> 4.51:1, required 4.50:1)
+
+Derived roles (the source names none; derived from its colours) (45)
+  accent.fg: #ffffff
+  accent.text: #000000
+  bg.panel: #c8c8c8
+  bg.secondary: #b4b4b4
+  chat.peer.link: #002f6e
+  chat.self.link: #002f6e
+  control-border: #4c4c4c
+  danger.fg: #ffffff
+  danger.fill: #b23638
+  danger.text: #60000d
+  input.bg: #c8c8c8
+  input.selection.bg: #767676
+  input.selection.bg-inactive: #a7a7a7
+  input.text: #000000
+  link: #002f6e
+  mention.everyone: #3e2600
+  mention.role: #002f6e
+  mention.self: #570000
+  menu.bg: #cccccb
+  menu.text: #000000
+  menu.text-disabled: #525251
+  menubar.bg: #cccccb
+  progress.bg: #c8c8c8
+  progress.fill: #6f6f6f
+  progress.outline: #646464
+  progress.text: #000000
+  scrollbar.thumb: #4c4c4c
+  status.away: #5e4500
+  status.away-text: #452d00
+  status.busy: #340004
+  status.ingame: #002f6e
+  status.ingame-text: #002f6e
+  status.offline: #5f5f5f
+  status.online: #002907
+  status.online-text: #033b0f
+  success.fill: #003b0e
+  success.text: #003b0e
+  text.clan: #002f6e
+  text.dim: #242424
+  text.disabled: #1d1d1c
+  text.on-fill: #ffffff
+  text.primary: #000000
+  thread-tag: #4c2900
+  titlebar.end: #b9b9b7
+  titlebar.start: #b9b9b9

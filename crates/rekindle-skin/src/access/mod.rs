@@ -24,6 +24,7 @@ pub mod icons;
 pub mod model;
 pub mod pairs;
 pub mod science;
+pub mod semantic;
 mod skin_model;
 
 use std::collections::BTreeMap;
@@ -245,7 +246,9 @@ fn contrast_rule(
 }
 
 fn constraint_rule(min_ratio_x100: u16) -> &'static str {
-    if min_ratio_x100 >= 450 {
+    if min_ratio_x100 >= 700 {
+        "1.4.6"
+    } else if min_ratio_x100 >= 450 {
         "1.4.3"
     } else {
         "1.4.11"

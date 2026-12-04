@@ -35,6 +35,12 @@ const INPUT_TEXT: &[Constraint] = &on(&["input.bg", "input.selection.bg-inactive
 const SELECTED_TEXT: &[Constraint] = &on(&["accent.fill", "input.selection.bg"], 450);
 /// WCAG 1.4.3: Xfire draws `MenuTextCG` only on its menu bar (ST1 ruling 3).
 const MENU_TEXT: &[Constraint] = &on(&["menubar.bg"], 450);
+/// WCAG 1.4.6 (enhanced, 7:1): a popup menu's ink carries a second, dimmer
+/// ink for refused items, which keeps 1.4.3's 4.5:1; the ink takes the
+/// enhanced floor so the refused ink has room between it and the ground.
+const MENU_INK: &[Constraint] = &on(&["menu.bg"], 700);
+/// WCAG 1.4.3: a refused menu item and its reason, on the menu's ground.
+const MENU_DISABLED: &[Constraint] = &on(&["menu.bg"], 450);
 /// WCAG 1.4.11: a slider's fill against its track.
 const FILL: &[Constraint] = &on(&["progress.bg"], 300);
 /// WCAG 1.4.11: a track's outline against the window ground.
@@ -45,6 +51,17 @@ const PROGRESS_TEXT: &[Constraint] = &on(&["progress.bg"], 450);
 /// WCAG 1.4.11: the thumb against its track.
 const THUMB: &[Constraint] = &on(&["scrollbar.track"], 300);
 const TOOLTIP_TEXT: &[Constraint] = &on(&["tooltip.bg"], 450);
+/// WCAG 1.4.3: the user's own name on the window ground the identity bar
+/// sits on.
+const SELF_NAME: &[Constraint] = &on(&["bg.dark"], 450);
+/// WCAG 1.4.3: InfoView text on the pack's InfoView ground, and on the
+/// panel where no pack mounts the Infoview.
+const PROFILE_TEXT: &[Constraint] = &on(&["profile.bg", "bg.panel"], 450);
+/// WCAG 1.4.3: a transcript's names and words on the chat's ground, and on
+/// the window ground a community's transcript sits on.
+const CHAT_TEXT: &[Constraint] = &on(&["chat.bg", "bg.dark"], 450);
+/// WCAG 1.4.3: a transcript link's title on its preview card.
+const CHAT_LINK: &[Constraint] = &on(&["bg.secondary"], 450);
 
 /// The title-bar ground of a window that draws no pack art (Settings,
 /// plan SB1). An Xfire import writes the mean colours of the pack's own
@@ -143,6 +160,141 @@ pub const DIALOG: &[TokenEntry] = &[
         ),
         "text.base",
     ),
+    // Xfire's `UserNameCG`: the user's own name over the list (its
+    // `MainWindow.xml` `UserNameText`), apart from the friends' ink; a skin
+    // that omits it names its own in the friends' ink.
+    same_as(
+        row(
+            "self.name",
+            "--color-xfire-self-name",
+            c4("#e7e7e7", "#1a1a1a", "#ffffff", "#000000"),
+            SELF_NAME,
+        ),
+        "text.base",
+    ),
+    // Xfire's InfoView (`InfoViewBG` / `InfoViewBGCG`): the info pane's own
+    // ground, apart from the other panels a pack grounds in `bg.secondary`.
+    same_as(
+        row(
+            "profile.bg",
+            "--color-xfire-profile-bg",
+            c4("#1a1a1a", "#ffffff", "#000000", "#ffffff"),
+            NONE,
+        ),
+        "bg.secondary",
+    ),
+    // The InfoView's ink (`InfoViewText` / `InfoViewTextCG`): its headings,
+    // words and details.
+    same_as(
+        row(
+            "profile.text",
+            "--color-xfire-profile-text",
+            c4("#e7e7e7", "#1a1a1a", "#ffffff", "#000000"),
+            PROFILE_TEXT,
+        ),
+        "text.base",
+    ),
+    // A friend named in the InfoView (`InfoViewFriendText`).
+    same_as(
+        row(
+            "profile.friend-text",
+            "--color-xfire-profile-friend-text",
+            c4("#e7e7e7", "#1a1a1a", "#ffffff", "#000000"),
+            PROFILE_TEXT,
+        ),
+        "profile.text",
+    ),
+    // An offline friend named in the InfoView (`InfoViewOfflineText`).
+    same_as(
+        row(
+            "profile.offline-text",
+            "--color-xfire-profile-offline-text",
+            c4("#909090", "#5b5b5b", "#909090", "#5b5b5b"),
+            PROFILE_TEXT,
+        ),
+        "status.offline-text",
+    ),
+    // The InfoView's links (`InfoViewHyperlink`).
+    same_as(
+        row(
+            "profile.link",
+            "--color-xfire-profile-link",
+            c4("#5fa8d3", "#0a5a9c", "#8cc4ff", "#0b4f8a"),
+            PROFILE_TEXT,
+        ),
+        "link",
+    ),
+    // Xfire's chat view ground (`ChatViewBGCG`, `ChatViewCG`, `ChatBGCG`, the
+    // `[ChatArea]` colour group), apart from its toolbar and other panels.
+    same_as(
+        row(
+            "chat.bg",
+            "--color-xfire-chat-bg",
+            c4("#1e1e1e", "#ffffff", "#000000", "#ffffff"),
+            NONE,
+        ),
+        "bg.panel",
+    ),
+    // The user's own name in a transcript (`ChatPersonalNameCG`, `ChatPersonalCG`).
+    same_as(
+        row(
+            "chat.self.name",
+            "--color-xfire-chat-self-name",
+            c4("#e7e7e7", "#1a1a1a", "#ffffff", "#000000"),
+            CHAT_TEXT,
+        ),
+        "text.base",
+    ),
+    // The user's own words (`ChatPersonalTextCG`).
+    same_as(
+        row(
+            "chat.self.text",
+            "--color-xfire-chat-self-text",
+            c4("#e7e7e7", "#1a1a1a", "#ffffff", "#000000"),
+            CHAT_TEXT,
+        ),
+        "text.base",
+    ),
+    // A link the user sent (`ChatPersonalHyperLinkCG`).
+    same_as(
+        row(
+            "chat.self.link",
+            "--color-xfire-chat-self-link",
+            c4("#5fa8d3", "#0a5a9c", "#8cc4ff", "#0b4f8a"),
+            CHAT_LINK,
+        ),
+        "link",
+    ),
+    // The other party's name (`ChatOtherNameCG`, `ChatOtherCG`).
+    same_as(
+        row(
+            "chat.peer.name",
+            "--color-xfire-chat-peer-name",
+            c4("#8fb9d7", "#0d4363", "#ffffff", "#000000"),
+            CHAT_TEXT,
+        ),
+        "text.dim",
+    ),
+    // The other party's words (`ChatOtherTextCG`).
+    same_as(
+        row(
+            "chat.peer.text",
+            "--color-xfire-chat-peer-text",
+            c4("#e7e7e7", "#1a1a1a", "#ffffff", "#000000"),
+            CHAT_TEXT,
+        ),
+        "text.base",
+    ),
+    // A link the other party sent (`ChatOtherHyperLinkCG`).
+    same_as(
+        row(
+            "chat.peer.link",
+            "--color-xfire-chat-peer-link",
+            c4("#5fa8d3", "#0a5a9c", "#8cc4ff", "#0b4f8a"),
+            CHAT_LINK,
+        ),
+        "link",
+    ),
     // The menu bar's ground: an Xfire import writes the alpha-weighted
     // mean of the pack's own menu-bar art (`import::dialog_roles`), as it
     // does the title strip; a skin with neither art nor the colour follows
@@ -164,6 +316,52 @@ pub const DIALOG: &[TokenEntry] = &[
             MENU_TEXT,
         ),
         "text.base",
+    ),
+    // The popup menus' ground (menu sweep F1/F2): the menu bar's own colour,
+    // so a menu meshes with the pack, but a role of its own, derived and
+    // movable: the walk moves this ground (first, [`YIELDING_GROUNDS`]) until
+    // the menu ink and a second, dimmer ink for refused items both read on
+    // it. The menu bar's titles keep the pack's exact `menubar.bg`
+    // (Classic's `#aeaeae` carries its black `MenuTextCG` at 9:1 but leaves
+    // no lightness for a grey disabled ink at 4.5:1 that also reads on the
+    // dark window grounds `text.disabled` serves).
+    same_as(
+        row(
+            "menu.bg",
+            "--color-xfire-menu-bg",
+            c4("#0a0a0a", "#ffffff", "#000000", "#ffffff"),
+            NONE,
+        ),
+        "menubar.bg",
+    ),
+    // The popup menus' ink: the pack's `MenuTextCG`, as a role of its own
+    // so the menu bar's titles keep it exact where the menu's ink needs room
+    // (Space Cowboy's grey `#767676` reads 4.7:1 on its black, no room for a
+    // dimmer ink at 4.5:1).
+    same_as(
+        row(
+            "menu.text",
+            "--color-xfire-menu-text",
+            c4("#8fb9d7", "#0d4363", "#ffffff", "#000000"),
+            MENU_INK,
+        ),
+        "menubar.text",
+    ),
+    // A refused menu item's ink and its reason (the menu's `text.disabled`):
+    // the menu ink toward the menu ground, readable (4.5:1) and dimmer than
+    // the ink, with the reason's words as its non-colour cue (WCAG 1.4.1).
+    derived(
+        row(
+            "menu.text-disabled",
+            "--color-xfire-menu-text-disabled",
+            c4("#9a9a9a", "#5b5b5b", "#a0a0a0", "#5b5b5b"),
+            MENU_DISABLED,
+        ),
+        Derivation::Mix {
+            a: "menu.text",
+            b: "menu.bg",
+            a_weight: 600,
+        },
     ),
     same_as(
         row(
@@ -247,6 +445,11 @@ pub const DIALOG: &[TokenEntry] = &[
         "text.base",
     ),
 ];
+
+/// The derived grounds the dialog walk moves before the text on them: a
+/// ground that is ours gives way before a pack's ink (the popup menu's
+/// ground before the menu's ink), so the pack's colours move least.
+pub const YIELDING_GROUNDS: [&str; 1] = ["menu.bg"];
 
 /// The base row Settings also paints with, which every Xfire import writes
 /// too (a contract role; its derivation stays the base table's): the

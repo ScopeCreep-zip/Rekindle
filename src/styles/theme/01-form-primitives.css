@@ -15,7 +15,7 @@
   .chat-message-area {
     flex: 1;
     overflow-y: auto;
-    background: var(--color-xfire-bg-panel);
+    background: var(--color-xfire-chat-bg);
     padding: 12px;
   }
 
@@ -26,11 +26,17 @@
 
 
 
-  /* A long word or URL breaks anywhere rather than widening the list. */
+  /* A long word or URL breaks anywhere rather than widening the list.
+   * Each side's words in its own pack colour (`ChatOtherTextCG`,
+   * `ChatPersonalTextCG`). */
   .chat-message-body {
     font-size: 12px;
-    color: var(--color-xfire-text);
+    color: var(--color-xfire-chat-peer-text);
     overflow-wrap: anywhere;
+  }
+
+  .chat-message-own .chat-message-body {
+    color: var(--color-xfire-chat-self-text);
   }
 
   /* One line: the sender's name gives way (ellipsis), the timestamp and

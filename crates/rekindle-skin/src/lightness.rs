@@ -92,12 +92,63 @@ pub fn walk<E>(
 /// # Errors
 /// What `passes` returns.
 pub fn walk_lab<E>(
-    [l, a, b]: [f64; 3],
+    lab: [f64; 3],
     up: bool,
+    passes: impl FnMut([u8; 3]) -> Result<bool, E>,
+) -> Result<Option<[u8; 3]>, E> {
+    walk_lab_to(lab, if up { 1.0 } else { 0.0 }, passes)
+}
+
+/// [`walk`] that ends at lightness `end` instead of black or white: a
+/// semantic role's walk stops at the edge of the band where it still reads
+/// as its hue (`access::semantic`).
+///
+/// # Errors
+/// What `passes` returns.
+/// Each lightness keeps the hue and the most of the chroma the gamut holds
+/// there (CSS Color 4's gamut mapping in OKLCh), so a deep red walked darker
+/// stays a red rather than clipping per channel.
+pub fn walk_to<E>(
+    original: [u8; 3],
+    end: f64,
+    passes: impl FnMut([u8; 3]) -> Result<bool, E>,
+) -> Result<Option<[u8; 3]>, E> {
+    walk_between(oklab(original), end, mapped, passes)
+}
+
+/// `lab` in the gamut: its own colour when inside, else its chroma scaled
+/// down at its hue and lightness until it is.
+pub(crate) fn mapped([l, a, b]: [f64; 3]) -> [u8; 3] {
+    if in_gamut([l, a, b]) {
+        return from_oklab([l, a, b]);
+    }
+    let (mut lo, mut hi) = (0.0_f64, 1.0_f64);
+    for _ in 0..STEPS {
+        let mid = f64::midpoint(lo, hi);
+        if in_gamut([l, a * mid, b * mid]) {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    from_oklab([l, a * lo, b * lo])
+}
+
+fn walk_lab_to<E>(
+    lab: [f64; 3],
+    end: f64,
+    passes: impl FnMut([u8; 3]) -> Result<bool, E>,
+) -> Result<Option<[u8; 3]>, E> {
+    walk_between(lab, end, from_oklab, passes)
+}
+
+fn walk_between<E>(
+    [l, a, b]: [f64; 3],
+    end: f64,
+    to_rgb: fn([f64; 3]) -> [u8; 3],
     mut passes: impl FnMut([u8; 3]) -> Result<bool, E>,
 ) -> Result<Option<[u8; 3]>, E> {
-    let end = if up { 1.0 } else { 0.0 };
-    let at = |t: f64| from_oklab([l + (end - l) * t, a, b]);
+    let at = |t: f64| to_rgb([l + (end - l) * t, a, b]);
     if !passes(at(1.0))? {
         return Ok(None);
     }

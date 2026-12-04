@@ -35,16 +35,16 @@ Colour groups (55 defined)
   HilightDown RGBA(0,0,0,0) -> image shift (baked)
   HilightHover RGBA(0,0,0,0) -> image shift (baked)
   UserNameBkCG RGBA(0,0,0,0) -> image shift (baked)
-  UserNameCG RGBA(255,255,255,0) -> not mapped: no registry role self.name yet
+  UserNameCG RGBA(255,255,255,0) -> token self.name
   MenuBarCG RGBA(0,0,0,0) -> image shift (baked)
   MenuHoverCG RGBA(0,0,0,0) -> image shift (baked)
   MenuDownCG RGBA(0,0,0,0) -> image shift (baked)
   MenuTextCG RGBA(255,255,255,0) -> token menubar.text
-  ChatViewCG RGBA(0,0,0,0) -> token bg.panel
-  ChatOtherCG RGBA(255,255,255,0) -> not mapped: no registry role chat.peer.name yet
-  ChatOtherTextCG RGBA(255,255,255,0) -> not mapped: no registry role chat.peer.text yet
-  ChatPersonalCG RGBA(255,255,255,0) -> not mapped: no registry role chat.self.name yet
-  ChatPersonalTextCG RGBA(255,255,255,0) -> not mapped: no registry role chat.self.text yet
+  ChatViewCG RGBA(0,0,0,0) -> token chat.bg
+  ChatOtherCG RGBA(255,255,255,0) -> token chat.peer.name
+  ChatOtherTextCG RGBA(255,255,255,0) -> token chat.peer.text
+  ChatPersonalCG RGBA(255,255,255,0) -> token chat.self.name
+  ChatPersonalTextCG RGBA(255,255,255,0) -> token chat.self.text
   TypingNotificationCG RGBA(0,0,0,0) -> not mapped: no registry role chat.typing.text yet
   HeaderText RGBA(255,255,255,0) -> token text.secondary
   HeaderColor RGBA(0,0,0,0) -> image shift (baked)
@@ -57,12 +57,12 @@ Colour groups (55 defined)
   BuddyViewSelectedText RGBA(0,0,0,0) -> token selection.text
   InfoBackDropCG RGBA(0,0,0,0) -> image shift (baked)
   InfoOuterCG RGBA(0,0,0,0) -> image shift (baked)
-  InfoViewBG RGBA(0,0,0,0) -> token bg.secondary
-  InfoViewText RGBA(255,255,255,0) -> not mapped: no registry role profile.text yet
-  InfoViewFriendText RGBA(255,255,255,0) -> not mapped: no registry role profile.friend-text yet
+  InfoViewBG RGBA(0,0,0,0) -> token profile.bg
+  InfoViewText RGBA(255,255,255,0) -> token profile.text
+  InfoViewFriendText RGBA(255,255,255,0) -> token profile.friend-text
   InfoViewFofText RGBA(255,255,255,0) -> dropped: friends of friends (E7.8 research)
-  InfoViewOfflineText RGBA(255,255,255,0) -> not mapped: no registry role profile.offline-text yet
-  InfoViewHyperlink RGBA(164,164,164,0) -> not mapped: no registry role profile.link yet
+  InfoViewOfflineText RGBA(255,255,255,0) -> token profile.offline-text
+  InfoViewHyperlink RGBA(164,164,164,0) -> token profile.link
   StatusBackgroundCG RGBA(0,0,0,0) -> token bg.status
   StatusCG RGBA(255,255,255,0) -> token text.status
   StatusArrowCG RGBA(0,0,0,0) -> dropped: not an Xfire colour name
@@ -73,9 +73,9 @@ Colour roles by reference (8)
   [StatusEdit] text.color=StatusCG -> text.status kept: its role-named colour wins
   [StatusEdit] text.background=StatusBackgroundCG -> bg.status kept: its role-named colour wins
   [BuddyView] colorgroup=BuddyViewBG -> bg.primary kept: its role-named colour wins
-  [ChatArea] colorgroup=ChatViewCG -> bg.panel kept: its role-named colour wins
+  [ChatArea] colorgroup=ChatViewCG -> chat.bg kept: its role-named colour wins
   [ChatEdit] colorgroup=ChatViewCG -> token bg.input
-  [ChatArea] colorgroup=ChatViewCG -> bg.panel kept: its role-named colour wins
+  [ChatArea] colorgroup=ChatViewCG -> chat.bg kept: its role-named colour wins
   [ChatEdit] colorgroup=ChatViewCG -> bg.input kept: an earlier reference set it
 
 Regions
@@ -183,5 +183,63 @@ Dropped
     mainskin/toolbar.gif
     strings.ini
 
-Contrast changes (minimal Oklab-lightness walk) (1 made)
+Contrast changes (minimal Oklab-lightness walk) (15 made)
+  focus-outline: #5fa8d3 -> #5fa8d3 (1.4.11 .skin-menu:focus-visible boundary focus-outline on titlebar.end: 2.96:1 -> 6.65:1, required 3.00:1)
+  danger.text: #af3436 -> #c74a49 (1.4.3 danger.text on bg.dark: 3.36:1 -> 4.50:1, required 4.50:1)
+  danger.text: #c74a49 -> #ce504e (1.4.3 danger.text on bg.tertiary: 4.16:1 -> 4.51:1, required 4.50:1)
+  link: #757575 -> #7a7a79 (1.4.3 link on bg.tertiary: 4.21:1 -> 4.52:1, required 4.50:1)
+  mention.role: #757575 -> #7a7a7a (1.4.3 mention.role on bg.tertiary: 4.21:1 -> 4.52:1, required 4.50:1)
+  mention.self: #af3436 -> #c74a49 (1.4.3 mention.self on bg.dark: 3.36:1 -> 4.50:1, required 4.50:1)
+  mention.self: #c74a49 -> #ce504e (1.4.3 mention.self on bg.tertiary: 4.16:1 -> 4.51:1, required 4.50:1)
+  danger.text: #ce504e -> #d65855 (1.4.3 .account-bubble-delete:hover danger.text on status.busy 15% over bg.dark: 4.08:1 -> passes, required 4.50:1)
+  danger.text: #d65855 -> #de605c (1.4.3 .chat-call-btn-active hovered danger.text on status.busy 20% over bg.panel 80% over bg.dark: 4.10:1 -> passes, required 4.50:1)
+  mention.role: #7a7a7a -> #828282 (1.4.3 .chat-mention-role mention.role on mention.role 20% over bg.dark: 4.12:1 -> passes, required 4.50:1)
+  mention.self: #ce504e -> #e56461 (1.4.3 .chat-mention-self mention.self on mention.self 28% over bg.dark: 3.73:1 -> passes, required 4.50:1)
+  danger.text: #de605c -> #e76964 (1.4.3 .community-leave-btn:hover danger.text on status.busy 25% over bg.dark: 4.05:1 -> passes, required 4.50:1)
+  danger.text: #e76964 -> #f2736d (1.4.3 .removal-banner danger.text on status.busy 30% over bg.dark: 3.99:1 -> passes, required 4.50:1)
+  status.offline: #666666 -> #696969 (1.4.11 .status-dot-offline status.offline on accent.fill 30% over bg.dark: 2.88:1 -> passes, required 3.00:1)
   selection.text: #000000 -> #e4e4e4 (1.4.3 selection.text on accent.fill: 3.65:1 -> 4.51:1, required 4.50:1)
+
+Derived roles (the source names none; derived from its colours) (42)
+  accent.fg: #ffffff
+  accent.text: #ffffff
+  bg.panel: #000000
+  bg.secondary: #000000
+  chat.peer.link: #7a7a79
+  chat.self.link: #7a7a79
+  danger.fg: #ffffff
+  danger.fill: #af3436
+  danger.text: #f2736d
+  focus-outline: #5fa8d3
+  input.bg: #000000
+  input.selection.bg: #666666
+  input.selection.bg-inactive: #292929
+  input.text: #ffffff
+  link: #7a7a79
+  mention.everyone: #dca600
+  mention.role: #828282
+  mention.self: #e56461
+  menu.bg: #000000
+  menu.text: #ffffff
+  menu.text-disabled: #999999
+  menubar.bg: #000000
+  progress.bg: #000000
+  progress.fill: #666666
+  progress.outline: #808080
+  progress.text: #ffffff
+  scrollbar.thumb: #808080
+  status.away: #dca600
+  status.away-text: #dca600
+  status.busy: #ff8781
+  status.ingame: #5fa8d3
+  status.ingame-text: #5fa8d3
+  status.offline: #696969
+  status.online: #74c761
+  status.online-text: #74c761
+  success.fill: #267a08
+  text.dim: #b3b3b3
+  text.disabled: #dbdbdb
+  text.on-fill: #ffffff
+  text.primary: #ffffff
+  titlebar.end: #1a1a1a
+  titlebar.start: #333333

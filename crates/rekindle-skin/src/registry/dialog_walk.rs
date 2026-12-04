@@ -37,8 +37,8 @@ use std::convert::Infallible;
 
 use rekindle_types::dto::skin::TokenValue;
 
-use super::{resolve_unwalked, Base, ENTRIES};
-use crate::access::{self, scaled, Measured};
+use super::{dialog, resolve_unwalked, Base, ENTRIES};
+use crate::access::{self, scaled, semantic, Measured};
 use crate::colour;
 use crate::lightness;
 
@@ -118,16 +118,29 @@ fn danger_apart(tokens: &BTreeMap<String, TokenValue>, base: Base) -> bool {
     }
 }
 
-/// The movable sides of `m`, each with the colour it moves away from: the
-/// text, then the parts of its ground.
+/// The movable sides of `m`, each with the colour it moves away from: a
+/// yielding ground ([`dialog::YIELDING_GROUNDS`]) first, then the text, then
+/// the other parts of its ground.
 fn sides(m: &Measured, movable: &dyn Fn(&str) -> bool) -> Vec<(String, [u8; 3])> {
     let mut out: Vec<(String, [u8; 3])> = Vec::new();
-    if movable(&m.fg) {
-        out.push((m.fg.clone(), m.ground_rgb));
+    let parts = ground_parts(&m.ground);
+    let mut push = |token: &str, other: [u8; 3]| {
+        if movable(token) && !out.iter().any(|(t, _)| t == token) {
+            out.push((token.to_owned(), other));
+        }
+    };
+    for part in parts
+        .iter()
+        .filter(|p| dialog::YIELDING_GROUNDS.contains(p))
+    {
+        if *part != m.fg {
+            push(part, m.fg_rgb);
+        }
     }
-    for part in ground_parts(&m.ground) {
-        if part != m.fg && movable(part) && !out.iter().any(|(t, _)| t == part) {
-            out.push((part.to_owned(), m.fg_rgb));
+    push(&m.fg, m.ground_rgb);
+    for part in parts {
+        if part != m.fg {
+            push(part, m.fg_rgb);
         }
     }
     out
@@ -183,7 +196,13 @@ fn first_move(
             let away = colour::luminance(original) >= colour::luminance(*other);
             let mut trial = tokens.clone();
             let apart = danger_apart(tokens, base);
+            let partner = super::pack_link::partner(token).and_then(|p| rgb_of(tokens, base, p));
             let mut passes = |c: [u8; 3]| {
+                if !semantic::holds(token, c)
+                    || partner.is_some_and(|o| !super::pack_link::step_keeps_apart(original, c, o))
+                {
+                    return false;
+                }
                 trial.insert(token.clone(), lightness::color(c));
                 let after = pairs(&trial, base);
                 after.iter().any(|p| same(p, m) && p.passes())
@@ -192,12 +211,28 @@ fn first_move(
                         .all(|p| p.passes() || !passing.contains(&key(p)))
                     && (!apart || danger_apart(&trial, base))
             };
-            let walked = if reduce {
-                reduced(original, away != cross, passes)
-            } else {
-                lightness::walk(original, away != cross, |c| Ok::<_, Infallible>(passes(c)))
-                    .ok()
-                    .flatten()
+            let up = away != cross;
+            let walked = match (reduce, semantic::bound(token, original, up)) {
+                // A semantic role keeps its chroma and stays in its band.
+                (true, semantic::HueBound::To(_)) | (_, semantic::HueBound::Stuck) => None,
+                (true, semantic::HueBound::Free) => reduced(original, up, passes),
+                (false, semantic::HueBound::Free) => {
+                    match partner.and_then(|o| super::pack_link::apart_end(original, o, up)) {
+                        Some(end) => {
+                            lightness::walk_to(original, end, |c| Ok::<_, Infallible>(passes(c)))
+                                .ok()
+                                .flatten()
+                        }
+                        None => lightness::walk(original, up, |c| Ok::<_, Infallible>(passes(c)))
+                            .ok()
+                            .flatten(),
+                    }
+                }
+                (false, semantic::HueBound::To(end)) => {
+                    lightness::walk_to(original, end, |c| Ok::<_, Infallible>(passes(c)))
+                        .ok()
+                        .flatten()
+                }
             };
             if let Some(new) = walked {
                 return Some((token.clone(), original, new));
