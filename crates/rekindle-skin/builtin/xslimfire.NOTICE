@@ -212,7 +212,7 @@ Dropped
   layout tiles: 0
   sounds, strings, popups, other bitmaps and the in-game overlay (XIG) are not read.
 
-Contrast changes (minimal Oklab-lightness walk) (16 made)
+Contrast changes (minimal Oklab-lightness walk) (18 made)
   accent.text: #0264b4 -> #2d80d2 (1.4.3 accent.text on bg.dark: 3.08:1 -> 4.53:1, required 4.50:1)
   text.status: #6a6a6a -> #7d7d7d (1.4.3 text.status on bg.dark: 3.43:1 -> 4.51:1, required 4.50:1)
   link: #0264b4 -> #2d80d2 (1.4.3 link on bg.dark: 3.08:1 -> 4.53:1, required 4.50:1)
@@ -229,6 +229,8 @@ Contrast changes (minimal Oklab-lightness walk) (16 made)
   text.dim: #719cc7 -> #81add8 (1.4.3 .thread-list-item-meta text.dim on bg.dark: 3.82:1 -> 8.24:1, required 4.50:1)
   selection.text: #0264b4 -> #99ebff (1.4.3 selection.text on accent.fill: 1.00:1 -> 4.50:1, required 4.50:1)
   menubar.text: #0264b4 -> #287cce (1.4.3 menubar.text on menubar.bg: 3.22:1 -> 4.50:1, required 4.50:1)
+  menu.text: #0264b4 -> #4e9ff3 (1.4.6 menu.text on menu.bg: 3.22:1 -> 7.01:1, required 7.00:1)
+  menu.text-disabled: #064171 -> #497eb2 (1.4.3 menu.text-disabled on menu.bg: 1.85:1 -> 4.54:1, required 4.50:1)
 
 Source corrections (our copy of the pack source differs from the author's)
   xSLIMFIREpopups.xml:5 MainInfoViewPopup X: "MainRightOuterEdge.RIGHT-15" -> "ResizeRight.RIGHT-15". xSLIMFIRE's main window has no MainRightOuterEdge tile (Xfire's own loader refuses a missing anchor tile: "XML Skin matching component (%ws) not found"); its right outer edge tile is ResizeRight (xSLIMFIREmainwindow.xml:38, JustX=RIGHT ResizeY=100). Plan SK2 lead decision 54.

@@ -453,7 +453,7 @@ Dropped
   layout tiles: 0
   sounds, strings, popups, other bitmaps and the in-game overlay (XIG) are not read.
 
-Contrast changes (minimal Oklab-lightness walk) (19 made)
+Contrast changes (minimal Oklab-lightness walk) (20 made)
   accent.text: #177cc1 -> #1a7ec3 (1.4.3 accent.text on bg.dark: 4.42:1 -> 4.54:1, required 4.50:1)
   accent.text: #1a7ec3 -> #2183c8 (1.4.3 accent.text on bg.secondary: 4.22:1 -> 4.51:1, required 4.50:1)
   accent.text: #2183c8 -> #2b8bd0 (1.4.3 accent.text on bg.panel: 4.08:1 -> 4.53:1, required 4.50:1)
@@ -469,6 +469,7 @@ Contrast changes (minimal Oklab-lightness walk) (19 made)
   status.offline-text: #878787 -> #909090 (1.4.3 .buddy-handshake-retrying status.offline-text on accent.fill 30% over bg.dark: 4.00:1 -> passes, required 4.50:1)
   accent.text: #3191d6 -> #3292d7 (1.4.3 .chat-mention accent.text on accent.fill 9% over bg.panel: 4.47:1 -> passes, required 4.50:1)
   accent.fill: #177cc1 -> #167bc0 (1.4.3 accent.fg on accent.fill: 4.47:1 -> 4.53:1, required 4.50:1)
+  menu.bg: #1a1a1a -> #030303 (1.4.3 menu.text-disabled on menu.bg: 3.81:1 -> 4.52:1, required 4.50:1)
   progress.fill: #8fb9d7 -> #b6e2ff (1.4.11 progress.fill on progress.bg: 1.97:1 -> 3.00:1, required 3.00:1)
   progress.bg: #7d7d7d -> #686868 (1.4.3 progress.text on progress.bg: 3.32:1 -> 4.50:1, required 4.50:1)
   titlebar.end: #4c4c4c -> #3d3d3d (1.4.11 .skin-menu:focus-visible boundary focus-outline on titlebar.end: 2.37:1 -> 3.00:1, required 3.00:1)

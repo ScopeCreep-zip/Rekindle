@@ -35,6 +35,12 @@ const INPUT_TEXT: &[Constraint] = &on(&["input.bg", "input.selection.bg-inactive
 const SELECTED_TEXT: &[Constraint] = &on(&["accent.fill", "input.selection.bg"], 450);
 /// WCAG 1.4.3: Xfire draws `MenuTextCG` only on its menu bar (ST1 ruling 3).
 const MENU_TEXT: &[Constraint] = &on(&["menubar.bg"], 450);
+/// WCAG 1.4.6 (enhanced, 7:1): a popup menu's ink carries a second, dimmer
+/// ink for refused items, which keeps 1.4.3's 4.5:1; the ink takes the
+/// enhanced floor so the refused ink has room between it and the ground.
+const MENU_INK: &[Constraint] = &on(&["menu.bg"], 700);
+/// WCAG 1.4.3: a refused menu item and its reason, on the menu's ground.
+const MENU_DISABLED: &[Constraint] = &on(&["menu.bg"], 450);
 /// WCAG 1.4.11: a slider's fill against its track.
 const FILL: &[Constraint] = &on(&["progress.bg"], 300);
 /// WCAG 1.4.11: a track's outline against the window ground.
@@ -165,6 +171,52 @@ pub const DIALOG: &[TokenEntry] = &[
         ),
         "text.base",
     ),
+    // The popup menus' ground (menu sweep F1/F2): the menu bar's own colour,
+    // so a menu meshes with the pack, but a role of its own, derived and
+    // movable: the walk moves this ground (first, [`YIELDING_GROUNDS`]) until
+    // the menu ink and a second, dimmer ink for refused items both read on
+    // it. The menu bar's titles keep the pack's exact `menubar.bg`
+    // (Classic's `#aeaeae` carries its black `MenuTextCG` at 9:1 but leaves
+    // no lightness for a grey disabled ink at 4.5:1 that also reads on the
+    // dark window grounds `text.disabled` serves).
+    same_as(
+        row(
+            "menu.bg",
+            "--color-xfire-menu-bg",
+            c4("#0a0a0a", "#ffffff", "#000000", "#ffffff"),
+            NONE,
+        ),
+        "menubar.bg",
+    ),
+    // The popup menus' ink: the pack's `MenuTextCG`, as a role of its own
+    // so the menu bar's titles keep it exact where the menu's ink needs room
+    // (Space Cowboy's grey `#767676` reads 4.7:1 on its black, no room for a
+    // dimmer ink at 4.5:1).
+    same_as(
+        row(
+            "menu.text",
+            "--color-xfire-menu-text",
+            c4("#8fb9d7", "#0d4363", "#ffffff", "#000000"),
+            MENU_INK,
+        ),
+        "menubar.text",
+    ),
+    // A refused menu item's ink and its reason (the menu's `text.disabled`):
+    // the menu ink toward the menu ground, readable (4.5:1) and dimmer than
+    // the ink, with the reason's words as its non-colour cue (WCAG 1.4.1).
+    derived(
+        row(
+            "menu.text-disabled",
+            "--color-xfire-menu-text-disabled",
+            c4("#9a9a9a", "#5b5b5b", "#a0a0a0", "#5b5b5b"),
+            MENU_DISABLED,
+        ),
+        Derivation::Mix {
+            a: "menu.text",
+            b: "menu.bg",
+            a_weight: 600,
+        },
+    ),
     same_as(
         row(
             "progress.bg",
@@ -247,6 +299,11 @@ pub const DIALOG: &[TokenEntry] = &[
         "text.base",
     ),
 ];
+
+/// The derived grounds the dialog walk moves before the text on them: a
+/// ground that is ours gives way before a pack's ink (the popup menu's
+/// ground before the menu's ink), so the pack's colours move least.
+pub const YIELDING_GROUNDS: [&str; 1] = ["menu.bg"];
 
 /// The base row Settings also paints with, which every Xfire import writes
 /// too (a contract role; its derivation stays the base table's): the

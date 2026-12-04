@@ -388,6 +388,24 @@
   initial-value: #8fb9d7;
 }
 
+@property --color-xfire-menu-bg {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #0a0a0a;
+}
+
+@property --color-xfire-menu-text {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #8fb9d7;
+}
+
+@property --color-xfire-menu-text-disabled {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #9a9a9a;
+}
+
 @property --color-xfire-progress-bg {
   syntax: "<color>";
   inherits: true;
@@ -503,6 +521,9 @@
   --color-xfire-selection-text: #fff;
   --color-xfire-menubar-bg: #0a0a0a;
   --color-xfire-menubar-text: #8fb9d7;
+  --color-xfire-menu-bg: #0a0a0a;
+  --color-xfire-menu-text: #8fb9d7;
+  --color-xfire-menu-text-disabled: #9a9a9a;
   --color-xfire-progress-bg: #1e1e1e;
   --color-xfire-progress-fill: #167bc0;
   --color-xfire-progress-outline: #6b6b6b;
@@ -564,6 +585,9 @@
     --color-xfire-input-selection-bg-inactive: #d4d4d4;
     --color-xfire-menubar-bg: #fff;
     --color-xfire-menubar-text: #0d4363;
+    --color-xfire-menu-bg: #fff;
+    --color-xfire-menu-text: #0d4363;
+    --color-xfire-menu-text-disabled: #5b5b5b;
     --color-xfire-progress-bg: #fff;
     --color-xfire-progress-outline: #767676;
     --color-xfire-progress-text: #1a1a1a;

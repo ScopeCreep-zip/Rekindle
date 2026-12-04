@@ -37,7 +37,7 @@ use std::convert::Infallible;
 
 use rekindle_types::dto::skin::TokenValue;
 
-use super::{resolve_unwalked, Base, ENTRIES};
+use super::{dialog, resolve_unwalked, Base, ENTRIES};
 use crate::access::{self, scaled, Measured};
 use crate::colour;
 use crate::lightness;
@@ -118,16 +118,29 @@ fn danger_apart(tokens: &BTreeMap<String, TokenValue>, base: Base) -> bool {
     }
 }
 
-/// The movable sides of `m`, each with the colour it moves away from: the
-/// text, then the parts of its ground.
+/// The movable sides of `m`, each with the colour it moves away from: a
+/// yielding ground ([`dialog::YIELDING_GROUNDS`]) first, then the text, then
+/// the other parts of its ground.
 fn sides(m: &Measured, movable: &dyn Fn(&str) -> bool) -> Vec<(String, [u8; 3])> {
     let mut out: Vec<(String, [u8; 3])> = Vec::new();
-    if movable(&m.fg) {
-        out.push((m.fg.clone(), m.ground_rgb));
+    let parts = ground_parts(&m.ground);
+    let mut push = |token: &str, other: [u8; 3]| {
+        if movable(token) && !out.iter().any(|(t, _)| t == token) {
+            out.push((token.to_owned(), other));
+        }
+    };
+    for part in parts
+        .iter()
+        .filter(|p| dialog::YIELDING_GROUNDS.contains(p))
+    {
+        if *part != m.fg {
+            push(part, m.fg_rgb);
+        }
     }
-    for part in ground_parts(&m.ground) {
-        if part != m.fg && movable(part) && !out.iter().any(|(t, _)| t == part) {
-            out.push((part.to_owned(), m.fg_rgb));
+    push(&m.fg, m.ground_rgb);
+    for part in parts {
+        if part != m.fg {
+            push(part, m.fg_rgb);
         }
     }
     out

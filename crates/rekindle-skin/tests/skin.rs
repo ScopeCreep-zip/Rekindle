@@ -8,6 +8,7 @@ mod flash;
 mod helper;
 mod images;
 mod manifest;
+mod menu_roles;
 mod output;
 mod pack_roles;
 mod package;
