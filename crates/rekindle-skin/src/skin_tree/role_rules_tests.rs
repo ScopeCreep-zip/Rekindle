@@ -168,7 +168,11 @@ fn sibling_menu_titles_share_their_line() {
         for b in &titles[i + 1..] {
             let same = a.pack == b.pack
                 && a.window == b.window
-                && a.parent.map(|p| p as *const SkinNode) == b.parent.map(|p| p as *const SkinNode);
+                && match (a.parent, b.parent) {
+                    (Some(x), Some(y)) => std::ptr::eq(x, y),
+                    (None, None) => true,
+                    _ => false,
+                };
             let overlap = a.b[1] < b.b[1] + b.b[3] && b.b[1] < a.b[1] + a.b[3];
             if !same || !overlap {
                 continue;
