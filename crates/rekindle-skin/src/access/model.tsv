@@ -397,7 +397,7 @@
 .group-call-tile-avatar	text	var(--color-xfire-accent-fg)	--color-xfire-accent	1.0	false
 .group-call-tile-name	text	var(--color-xfire-text-primary)	--color-xfire-bg-tertiary	1.0	false
 .group-call-tile-status	text	var(--color-xfire-text-secondary)	--color-xfire-bg-tertiary	1.0	false
-.group-chat-member	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
+.group-chat-member	text	var(--color-xfire-profile-text)	--color-xfire-profile-bg	1.0	false
 .group-create-input	text	var(--color-xfire-text)	--color-xfire-bg-input	1.0	false
 .group-dm-count	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
 .group-dm-picker-hint	text	var(--color-xfire-text-dim)	--color-xfire-bg-panel	1.0	false
@@ -452,14 +452,17 @@
 .login-title	text	var(--color-xfire-accent-text)	--color-xfire-bg-dark	1.0	false
 .logout-icon-btn	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
 .logout-icon-btn:hover	text	var(--color-xfire-danger-text)	--color-xfire-busy 25% over --color-xfire-bg-dark	1.0	false
-.member-custom-status	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
-.member-game-info	text	var(--color-xfire-ingame-text)	--color-xfire-bg-dark	1.0	false
-.member-game-server	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
-.member-group-header	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
-.member-list-header	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
-.member-list-header	text	var(--color-xfire-text-dim)	--color-xfire-bg-panel	1.0	false
-.member-list-loading	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
-.member-list-loading	text	var(--color-xfire-text-dim)	--color-xfire-bg-panel	1.0	false
+.member-custom-status	text	var(--color-xfire-profile-text)	--color-xfire-profile-bg	1.0	false
+.member-game-info	text	var(--color-xfire-ingame-text)	--color-xfire-profile-bg	1.0	false
+.member-game-server	text	var(--color-xfire-text-dim)	--color-xfire-profile-bg	1.0	false
+.member-group-header	text	var(--color-xfire-text-secondary)	--color-xfire-profile-bg	1.0	false
+.member-item[data-expanded] .member-custom-status	text	var(--color-xfire-selection-text)	--color-xfire-accent	1.0	false
+.member-item[data-expanded] .member-game-info	text	var(--color-xfire-selection-text)	--color-xfire-accent	1.0	false
+.member-item[data-expanded] .member-game-server	text	var(--color-xfire-selection-text)	--color-xfire-accent	1.0	false
+.member-item[data-expanded] .member-name	text	var(--color-xfire-selection-text)	--color-xfire-accent	1.0	false
+.member-list-header	text	var(--color-xfire-text-secondary)	--color-xfire-profile-bg	1.0	false
+.member-list-loading	text	var(--color-xfire-text-dim)	--color-xfire-profile-bg	1.0	false
+.member-name	text	var(--color-xfire-profile-text)	--color-xfire-profile-bg	1.0	false
 .member-search-input	text	var(--color-xfire-text)	--color-xfire-bg-input	1.0	false
 .mention-popover-reason	text	var(--color-xfire-text-secondary)	--color-xfire-accent 25% over --color-xfire-bg-secondary	1.0	false
 .mention-popover-reason	text	var(--color-xfire-text-secondary)	--color-xfire-bg-secondary	1.0	false

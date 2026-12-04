@@ -1,9 +1,11 @@
-//! The friends list's, the InfoView's and the transcript's roles (critique
-//! B12: BL01, BL02, BL03, BL38; IV01, IV09, IV10; H03, H07): the list draws as Xfire's `XfireView`
+//! The friends list's, the InfoView's, the transcript's and the rosters'
+//! roles (critique B12: BL01, BL02, BL03, BL38; IV01, IV09, IV10; H03, H07;
+//! G03, CO02): the list draws as Xfire's `XfireView`
 //! (Symbiosis `MainWindow.xml:132-133`) does and the Infoview as its
 //! `InfoView` (`InfoViewBG`, `InfoViewText`, `InfoViewFriendText`,
 //! `InfoViewOfflineText`, `InfoViewHyperlink`) and the transcript as its
-//! chat view (its ground and each side's name, words and links), each part in the pack colour
+//! chat view (its ground and each side's name, words and links), and a
+//! roster as its group-chat user list (`GroupChatWindow.xml:40-41`), each part in the pack colour
 //! that names it, and every pair they draw reads (WCAG 1.4.3) on every
 //! built-in.
 
@@ -110,6 +112,28 @@ const CHAT_VIEW: &[(&str, &str, &str)] = &[
     ),
 ];
 
+/// Each colour of Xfire's group-chat user list, the rule of a roster (a
+/// community's members, a group chat's) that draws it and the property.
+const USER_LIST: &[(&str, &str, &str)] = &[
+    ("InfoViewBGCG", ".member-list", "background"),
+    ("InfoViewBGCG", ".group-chat-members", "background"),
+    ("InfoViewTextCG", ".member-name", "color"),
+    ("InfoViewTextCG", ".member-custom-status", "color"),
+    ("InfoViewTextCG", ".group-chat-member", "color"),
+    ("HeaderTextCG", ".member-group-header", "color"),
+    ("HeaderTextCG", ".member-list-header", "color"),
+    (
+        "ListColorSelectedCG",
+        ".member-item[data-expanded]",
+        "background",
+    ),
+    (
+        "ListColorSelectedTextCG",
+        ".member-item[data-expanded] .member-name",
+        "color",
+    ),
+];
+
 /// The colour tables of the three Xfire importers.
 const TABLES: [&[(&str, Target)]; 3] = [
     xfire_xml::colours::NAMES,
@@ -207,6 +231,15 @@ fn the_transcript_paints_each_side_in_its_xfire_role() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
+/// Fail-without: a community's member list sat on the window ground in
+/// the inherited and dimmed inks with no selected ground, and a group
+/// chat's roster drew in the dimmed ink on its header's backing.
+#[test]
+fn the_rosters_paint_each_part_in_the_user_lists_role() {
+    let wrong = unpainted(USER_LIST);
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
 /// Each row of `table` whose colour no importer maps to a token, or whose
 /// rule does not paint that token.
 fn unpainted(table: &[(&str, &str, &str)]) -> Vec<String> {
@@ -262,6 +295,8 @@ fn every_list_infoview_and_transcript_pair_passes_on_every_builtin() {
                 ".activity-feed",
                 ".chat-message",
                 ".message-link-preview-title",
+                ".member-",
+                ".group-chat-member",
             ]
             .iter()
             .any(|r| m.rule.contains(r));
