@@ -162,6 +162,8 @@ const hostReplies = {
   set_skin_selection: null,
   get_infoview: { sections: [] },
   get_favourite_servers: [],
+  servers_view: { categories: [], refresh: { allowed: true } },
+  transfer_list: [],
   get_message_history: [],
   get_unread_counts: [],
   get_events: [],
@@ -243,7 +245,24 @@ function installNativeMock(window, path, unexpected, initialSkin, finish) {
   let historyReads = 0;
   let skinHref = href;
   let layoutRevision = 1;
+  const friendSelection = Promise.withResolvers();
+  let friendSelected = false;
   const ok = (value) => ({ value, undo: null });
+  const openSearch = (scope) => ok({ kind: "shell", arg: { kind: "openSearch", arg: { scope } } });
+  function runSkinAction(args) {
+    if (args.node === "ChatSearch") {
+      if (!friendSelected) return ok(null);
+      return openSearch({ kind: "conversation", arg: { conversationId: peerKey } });
+    }
+    if (args.action.kind === "downloadInfo") {
+      return args.view === "files" ? openSearch({ kind: "files" }) : ok([]);
+    }
+    if (args.action.kind === "searchFor") {
+      return openSearch({ kind: args.view === "servers" ? "servers" : "friends" });
+    }
+    unexpected.add(args.action.kind);
+    throw new Error(`Unexpected skin action ${args.action.kind}`);
+  }
   const label = path.split(/[/?]/)[1];
   window.__TAURI_INTERNALS__ = {
     metadata: { currentWindow: { label }, currentWebview: { label } },
@@ -259,6 +278,11 @@ function installNativeMock(window, path, unexpected, initialSkin, finish) {
         historyReads++;
         return ok(history);
       }
+      if (command === "set_skin_selection" && path.startsWith("/chat?peer")) {
+        await friendSelection.promise;
+        friendSelected = args.selection?.arg.publicKey === peerKey;
+        return ok(null);
+      }
       if (Object.hasOwn(hostReplies, command)) return { value: hostReplies[command], undo: null };
       if (Object.hasOwn(directReplies, command)) return directReplies[command];
       switch (command) {
@@ -270,13 +294,7 @@ function installNativeMock(window, path, unexpected, initialSkin, finish) {
           stream = callbacks.get(args.channel.id);
           return;
         case "run_skin_action":
-          return ok({
-            kind: "shell",
-            arg: {
-              kind: "openSearch",
-              arg: { scope: { kind: "conversation", arg: { conversationId: peerKey } } },
-            },
-          });
+          return runSkinAction(args);
         case "send_typing":
           return ok(null);
         case "local_search":
@@ -332,6 +350,7 @@ function installNativeMock(window, path, unexpected, initialSkin, finish) {
   return {
     emit,
     historyReads: () => historyReads,
+    acknowledgeFriendSelection: friendSelection.resolve,
     setHistory(rows) {
       history = rows;
     },
@@ -535,7 +554,30 @@ ${diagnostics.join("\n\n")}`
                   { on: { kind: "rightClick" }, run: { kind: "contextMenu", arg: "tool" } },
                 ],
               },
-              { id: "friends", role: { kind: "view", key: "friends" }, label: { text: "Friends" } },
+              {
+                id: "views",
+                role: { kind: "views" },
+                children: ["friends", "servers", "files"].map((key) => ({
+                  id: key,
+                  role: { kind: "view", key },
+                  label: { text: key === "friends" ? "Friends" : key },
+                })),
+              },
+              ...["servers", "files"].map((view) => ({
+                id: `show-${view}`,
+                role: { kind: "button" },
+                triggers: [{ on: { kind: "click" }, run: { kind: "showView", arg: view } }],
+              })),
+              {
+                id: "search-servers",
+                role: { kind: "button" },
+                triggers: [{ on: { kind: "click" }, run: { kind: "searchFor" } }],
+              },
+              {
+                id: "search-files",
+                role: { kind: "button" },
+                triggers: [{ on: { kind: "click" }, run: { kind: "downloadInfo" } }],
+              },
             ],
           },
         ],
@@ -558,6 +600,13 @@ ${diagnostics.join("\n\n")}`
         '[role="menu"][aria-label="Pack context menu"] [role="menuitem"]',
         "Pack Context Item"
       );
+      for (const view of ["servers", "files"]) {
+        (await waitFor(`[data-skin-node='show-${view}']`)).click();
+        await waitFor(`[data-skin-node='${view}']:not([hidden])`);
+        (await waitFor(`[data-skin-node='search-${view}']`)).click();
+        await waitFor(`.local-search-input[aria-label='Search ${view}']`);
+        (await waitFor('[aria-label="Close dialog"]')).click();
+      }
     }
     if (directChat) {
       initialSkin.resolve({
@@ -646,6 +695,9 @@ ${diagnostics.join("\n\n")}`
       await waitFor("[data-message-id='timed-message'] .message-status-delivered");
 
       window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "f", ctrlKey: true }));
+      // The first chord can arrive before the Host has recorded the peer.
+      await new Promise(setImmediate);
+      native.acknowledgeFriendSelection();
       const search = await waitFor(".local-search-input");
       search.value = "matching text";
       search.dispatchEvent(new window.Event("input", { bubbles: true }));
