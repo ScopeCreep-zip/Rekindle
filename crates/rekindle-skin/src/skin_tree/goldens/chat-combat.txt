@@ -33,3 +33,4 @@ GCMenuBar MenuBar
     GCActionsMenu Part target [0, -2, 44, 24] art [0, 2, 44, 20] Size
   GCHelpMenuText MenuTitle label "Help"
     GCHelpMenu Part target [0, -2, 28, 24] art [0, 2, 28, 20] Size
+rekindle-direct-chat-toolbar Slot(DirectChatToolbar)

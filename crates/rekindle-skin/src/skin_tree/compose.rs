@@ -191,7 +191,7 @@ fn compact_ad_band(tree: &mut SkinTree) -> u16 {
     size
 }
 
-fn slot(id: String, key: SlotKey, y: NodeSpan, z: i16) -> SkinNode {
+pub(super) fn slot(id: String, key: SlotKey, y: NodeSpan, z: i16) -> SkinNode {
     SkinNode {
         id,
         role: NodeRole::Slot(key),

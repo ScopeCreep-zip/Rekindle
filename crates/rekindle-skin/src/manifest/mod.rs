@@ -189,6 +189,12 @@ pub fn place(manifest: &mut SkinManifest, package: &Package<'_>) -> Result<Made,
     // Plan SK17-6: the Community window wears the pack's own frame, the
     // served layout of its room window, else its chat, else its buddy list.
     crate::skin_tree::compose::community(manifest);
+    if let Some(chat) = manifest
+        .windows
+        .get_mut(&rekindle_types::dto::skin::SkinWindow::Chat)
+    {
+        crate::skin_tree::direct_chat_toolbar::place(chat);
+    }
     for (&window, layout) in &manifest.windows {
         let window = crate::shape::css::window_attr(window);
         if let Some(tree) = &layout.tree {

@@ -29,6 +29,7 @@ pub fn input_targets(layout: &WindowLayout, width: u32, height: u32, scale: u32)
                     NodeRole::WindowButton(_)
                         | NodeRole::Slot(
                             SlotKey::ChatArea
+                                | SlotKey::DirectChatToolbar
                                 | SlotKey::ChatEdit
                                 | SlotKey::ChatSend
                                 | SlotKey::InfoviewButton

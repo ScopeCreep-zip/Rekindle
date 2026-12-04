@@ -12,7 +12,6 @@ import {
   doubleClick,
   NET_WAIT_MS,
   press,
-  shown,
   switchTo,
   waitForHandle,
   waitUntil,
@@ -483,6 +482,15 @@ describe("a pack's chat tree draws the chat window, the chat in its slots", func
         // The least size the pack lays authored: the app's minimum, or the pack's if larger.
         const min = await sizeTo(CHAT_DM.min);
         await treeLaid(handle, title, text);
+        if (kind === "dm" && file === "symbiosis") {
+          const unused = await browser.execute(() => {
+            const history = document.querySelector(".chat-message-area");
+            const slot = history?.closest('[data-skin-role="slot:chatArea"]');
+            if (!history || !slot) throw new Error("No authored transcript");
+            return slot.getBoundingClientRect().height - history.getBoundingClientRect().height;
+          });
+          expect(unused).toBeLessThanOrEqual(1);
+        }
         await shot(`${kind}-min-${min}`);
         expect(min).not.toBe("");
       }

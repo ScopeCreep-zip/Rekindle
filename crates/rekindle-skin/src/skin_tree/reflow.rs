@@ -189,6 +189,9 @@ fn show(
 ) -> (ReflowShow, Option<String>, Option<ReflowArt>) {
     use NodeRole as R;
     use ReflowShow as S;
+    if node.role == R::Slot(SlotKey::DirectChatToolbar) {
+        return (S::None, None, None);
+    }
     let mount = matches!(
         node.role,
         R::Slot(_)
