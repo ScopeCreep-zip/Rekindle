@@ -63,8 +63,8 @@ jobs:
         with:
           command: check
           manifest-path: contract/veilid/Cargo.toml
-          arguments: --locked --workspace --all-features
-          command-arguments: --config deny.toml
+          # cargo-deny 0.22 takes --config before the check subcommand.
+          arguments: --locked --workspace --all-features --config deny.toml
 
   pnpm-audit:
     name: pnpm audit
