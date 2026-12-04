@@ -61,6 +61,7 @@ pub async fn apply(host: &dyn FriendHost, sender: &str, body: &DirectBody) -> bo
             DirectBody::GroupDmLeave(_) | DirectBody::GroupDmDecline(_)
         )
     {
+        tracing::info!(kind = ?body.type_id(), "group DM member removed from roster");
         // The leaver is off the roster: their session ends unless they
         // are our friend or share another group with us.
         super::pairwise::drop_sessions(host, &[sender.to_string()]).await;

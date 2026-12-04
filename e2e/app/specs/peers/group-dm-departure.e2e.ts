@@ -180,6 +180,11 @@ describe("a group DM survives a departure while a non-friend is offline", functi
         await resolveIntent(caraApp, { passphrase: cara.passphrase, appearMs: NET_WAIT_MS })
       ).toBe("committed");
       if (action === "leave") {
+        await waitUntil(
+          async () => !(await caraApp.getWindowHandles()).includes(`chat-g${groupId}`),
+          NET_WAIT_MS,
+          "Cara's group chat stayed open after leaving"
+        );
         await inBuddy(caraApp);
       }
       await gone(caraApp, inviteCard(group), NET_WAIT_MS);
@@ -199,7 +204,14 @@ describe("a group DM survives a departure while a non-friend is offline", functi
       await gone(caraApp, inviteCard(group));
       await shot("02-remaining-members-exchange-messages");
 
-      await (await shown(aliceApp, '//button[normalize-space(.)="Invite…"]')).click();
+      const invite = await shown(aliceApp, '//button[normalize-space(.)="Invite…"]');
+      expect(await invite.getAttribute("aria-disabled")).toBeNull();
+      expect(
+        await (await shown(aliceApp, '//button[normalize-space(.)="Rename"]')).getAttribute(
+          "aria-disabled"
+        )
+      ).toBeNull();
+      await invite.click();
       const picker = `[role="dialog"] fieldset[aria-label="Friends to invite"]`;
       const checkbox = await shown(
         aliceApp,

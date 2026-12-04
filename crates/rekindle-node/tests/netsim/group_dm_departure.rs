@@ -136,8 +136,9 @@ async fn retry_after_route_death(kind: Departure) {
         class: RouteClass::General,
     });
     nodes[2]
-        .ok(IpcRequest::GroupDm(kind.request(gid.clone())))
-        .await;
+        .call_held(IpcRequest::GroupDm(kind.request(gid.clone())))
+        .await
+        .expect("the departure review commits while Bea's route is dead");
     assert!(view(&nodes[2], &gid).await.is_none(), "Cat leaves locally");
     let retried = eventually(&sim, LIMIT, || async {
         handshake_attempts(&nodes[2], &bea, &prefix).await >= 2
@@ -175,6 +176,17 @@ async fn ignores_previous_admission(kind: Departure) {
         .ok(IpcRequest::GroupDm(kind.request(gid.clone())))
         .await;
     withdrawn(&sim, &nodes, &gid).await;
+    let creator = view(&nodes[0], &gid).await.expect("the creator's room");
+    assert_eq!(
+        creator.members.len(),
+        2,
+        "one slot reopened after departure"
+    );
+    assert_eq!(
+        creator.invite_refused, None,
+        "the creator may re-invite Cat"
+    );
+    assert_eq!(creator.rename_refused, None, "the creator may still rename");
     nodes[0]
         .ok(IpcRequest::GroupDm(GroupDmRequest::Invite {
             group_id: gid.clone(),

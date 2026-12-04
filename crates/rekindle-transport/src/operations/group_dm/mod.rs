@@ -325,6 +325,10 @@ pub async fn decline(host: &dyn FriendHost, group_id: &str) -> Result<(), Friend
     let out = rekindle_dm::decline(deps.as_ref(), &parse_group_id(group_id)?)
         .await
         .map_err(|e| friend_error(&e))?;
+    tracing::info!(
+        recipients = out.to.len(),
+        "group DM invite declined locally"
+    );
     send_departure(host, out.to, &DirectBody::GroupDmDecline(out.frame)).await
 }
 
@@ -339,6 +343,7 @@ pub async fn leave(host: &dyn FriendHost, group_id: &str) -> Result<(), FriendEr
     let out = rekindle_dm::leave(deps.as_ref(), &parse_group_id(group_id)?)
         .await
         .map_err(|e| friend_error(&e))?;
+    tracing::info!(recipients = out.to.len(), "group DM left locally");
     // The group is gone: our column's watch goes with its row, and, as its
     // creator, the writers we minted (plan decision 67 item 3).
     let sent = send_departure(host, out.to, &DirectBody::GroupDmLeave(out.frame)).await;
@@ -348,7 +353,11 @@ pub async fn leave(host: &dyn FriendHost, group_id: &str) -> Result<(), FriendEr
         .spawn_or_drop("release departed group rendezvous", async move {
             owned.sync_group_rendezvous().await;
         });
-    sent.and(forgot)
+    let result = sent.and(forgot);
+    if result.is_ok() {
+        tracing::info!("group DM leave committed and notices queued");
+    }
+    result
 }
 
 /// We blocked `peer` (`friend::block`, whose transaction dropped our
