@@ -16,21 +16,67 @@ import path from "node:path";
 import { browser, expect } from "@wdio/globals";
 import type { Browser } from "webdriverio";
 import { type SkinTokenId, tokenVar } from "../../../../src/styles/generated/tokens.ts";
-import { NET_WAIT_MS, WAIT_MS, byText, press, resolveIntent, shown, skinPipeline, switchTo, typeAndSend, waitForHandle, waitUntil } from "../../../walk/helpers.ts";
-import { BUDDY, SETTINGS, openSettings } from "../../../walk/nav.ts";
-import { type Peer, peerAcceptGroup, peerSendDm, peerSendGroup, startFleet, stopFleet } from "../../fleet.ts";
-import { communitiesView, createCommunity, createGroup, createIdentity, createTextChannel, friendRow, friendsView, newUser, openChat, openCommunity, openGroup, postMessage, seesMessage, selectChannel, type User } from "../../journeys.ts";
-import { type SkinPack, baseDefaults, builtinPacks } from "../../skin-pack.ts";
+import {
+  byText,
+  NET_WAIT_MS,
+  press,
+  resolveIntent,
+  shown,
+  skinPipeline,
+  switchTo,
+  typeAndSend,
+  WAIT_MS,
+  waitForHandle,
+  waitUntil,
+} from "../../../walk/helpers.ts";
+import { BUDDY, openSettings, SETTINGS } from "../../../walk/nav.ts";
+import {
+  type Peer,
+  peerAcceptGroup,
+  peerSendDm,
+  peerSendGroup,
+  startFleet,
+  stopFleet,
+} from "../../fleet.ts";
+import {
+  communitiesView,
+  createCommunity,
+  createGroup,
+  createIdentity,
+  createTextChannel,
+  friendRow,
+  friendsView,
+  newUser,
+  openChat,
+  openCommunity,
+  openGroup,
+  postMessage,
+  seesMessage,
+  selectChannel,
+  type User,
+} from "../../journeys.ts";
+import { baseDefaults, builtinPacks, type SkinPack } from "../../skin-pack.ts";
 import { befriendFleet } from "../../social.ts";
-import { BUDDY_LIST, CHAT_DM, CHAT_GROUP, COMMUNITY, PROFILE, SETTINGS_APPEARANCE, SETTINGS_PROFILE, type WindowCase } from "../../window_cases.ts";
-import { nativeWayland, sizeWindowServed } from "../../windows.ts";
+import {
+  BUDDY_LIST,
+  CHAT_DM,
+  CHAT_GROUP,
+  COMMUNITY,
+  PROFILE,
+  SETTINGS_APPEARANCE,
+  SETTINGS_PROFILE,
+  type WindowCase,
+} from "../../window_cases.ts";
+import { nativeWayland, sizeWindow, sizeWindowServed, treeLimits } from "../../windows.ts";
 
 const OUT = path.join(import.meta.dirname, "..", "..", "out", "skins");
 const PACKS = builtinPacks();
 
-
 function slug(s: string): string {
-  return s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  return s
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
 }
 
 /** The custom property behind a DTCG token id, or `null` for an id outside the registry. */
@@ -91,7 +137,12 @@ describe("every built-in skin, applied for real", function () {
     handles.dm = await browser.getWindowHandle();
 
     const group = "Tonight's squad";
-    await createGroup(browser, me, group, peers.map((p) => p.displayName));
+    await createGroup(
+      browser,
+      me,
+      group,
+      peers.map((p) => p.displayName)
+    );
     const id = await peerAcceptGroup(peers[0], group);
     await peerAcceptGroup(peers[1], group);
     await peerSendGroup(peers[0], id, "Who's bringing the map pack?");
@@ -104,14 +155,30 @@ describe("every built-in skin, applied for real", function () {
     await openCommunity(browser, "Skins Test Community");
     await createTextChannel(browser, me, "general-chat");
     await selectChannel(browser, "general-chat");
-    for (const m of ["Welcome to the community.", "Server is up on the usual port.", "Patch notes are pinned."]) await postMessage(browser, me, m);
+    for (const m of [
+      "Welcome to the community.",
+      "Server is up on the usual port.",
+      "Patch notes are pinned.",
+    ])
+      await postMessage(browser, me, m);
     handles.community = await browser.getWindowHandle();
 
     const row = await friendRow(browser, peers[1].displayName);
-    await browser.execute((node: HTMLElement) => {
-      const r = node.getBoundingClientRect();
-      node.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: r.x + 5, clientY: r.y + 5 }));
-    }, row as unknown as HTMLElement);
+    await browser.execute(
+      (node: HTMLElement) => {
+        const r = node.getBoundingClientRect();
+        node.dispatchEvent(
+          new MouseEvent("contextmenu", {
+            bubbles: true,
+            cancelable: true,
+            button: 2,
+            clientX: r.x + 5,
+            clientY: r.y + 5,
+          })
+        );
+      },
+      row as unknown as HTMLElement
+    );
     await press(browser, await byText(browser, ".context-menu-item", "View Profile"));
     handles.profile = await waitForHandle(browser, (h) => h.startsWith("profile-"));
     await browser.switchToWindow(handles.profile);
@@ -130,7 +197,8 @@ describe("every built-in skin, applied for real", function () {
   it("Settings → Appearance lists the shipped built-in skins, in order", async () => {
     await switchTo(browser, SETTINGS);
     const listed: string[] = [];
-    for (const r of await browser.$$(".skin-row")) listed.push((await (await r.$(".skin-name")).getText()).trim());
+    for (const r of await browser.$$(".skin-row"))
+      listed.push((await (await r.$(".skin-name")).getText()).trim());
     report.push(`listed: ${listed.join(", ")}`);
     expect(listed).toEqual(PACKS.map((p) => p.name));
   });
@@ -153,7 +221,8 @@ describe("every built-in skin, applied for real", function () {
     // Coming back from the Profile tab mounts Appearance afresh, and its skin
     // list renders once the list loads: wait for the row in use.
     await shown(browser, ".skin-row-shown .skin-name", NET_WAIT_MS);
-    const inUse = async (): Promise<string> => (await (await browser.$(".skin-row-shown .skin-name")).getText()).trim();
+    const inUse = async (): Promise<string> =>
+      (await (await browser.$(".skin-row-shown .skin-name")).getText()).trim();
     // The sheet shown before a change: the chosen one links only once its
     // images decode, after the row says "in use" (journeys applySkin).
     let before = "";
@@ -165,7 +234,11 @@ describe("every built-in skin, applied for real", function () {
         await resolveIntent(browser, { passphrase: me.passphrase, appearMs: 1500 });
         break;
       }
-      await waitUntil(async () => (await inUse()) === pack.name, NET_WAIT_MS, `${pack.name} never shown as the skin in use`);
+      await waitUntil(
+        async () => (await inUse()) === pack.name,
+        NET_WAIT_MS,
+        `${pack.name} never shown as the skin in use`
+      );
     }
 
     // The skin already in use is not clicked, so nothing above waited for
@@ -175,16 +248,25 @@ describe("every built-in skin, applied for real", function () {
     await waitUntil(
       async () => {
         settingsNow = await windowShows(browser, []);
-        return settingsNow.href.startsWith("skin://") && settingsNow.href !== before && settingsNow.loaded;
+        return (
+          settingsNow.href.startsWith("skin://") &&
+          settingsNow.href !== before &&
+          settingsNow.loaded
+        );
       },
       NET_WAIT_MS,
-      "",
+      ""
     ).catch(async () => {
       // Which side stopped, against the sheet linked before the pick.
-      throw new Error(`Settings never linked a skin sheet for ${pack.name} (before the pick ${before || "none"}): ${await skinPipeline(browser)}`);
+      throw new Error(
+        `Settings never linked a skin sheet for ${pack.name} (before the pick ${before || "none"}): ${await skinPipeline(browser)}`
+      );
     });
     const variant = pack.variants.find((v) => v.base === settingsNow.base);
-    if (!variant) return { variant: `no ${settingsNow.base} variant, but the window's base is ${settingsNow.base}` };
+    if (!variant)
+      return {
+        variant: `no ${settingsNow.base} variant, but the window's base is ${settingsNow.base}`,
+      };
     const colours: [string, string, string][] = [];
     for (const [id, value] of Object.entries(variant.colours)) {
       const property = cssProperty(id);
@@ -192,11 +274,15 @@ describe("every built-in skin, applied for real", function () {
       else colours.push([id, property, value]);
     }
     const defaults = baseDefaults(variant.base);
-    const changed = colours.filter(([, property, value]) => defaults[property] !== value).map(([id]) => id);
+    const changed = colours
+      .filter(([, property, value]) => defaults[property] !== value)
+      .map(([id]) => id);
     if (changed.length === 0) {
       found.changes = `declares ${colours.length} colour(s), none different from the ${variant.base} defaults: the skin looks like the default theme`;
     }
-    report.push(`== ${pack.name} (${pack.file}.rkskin, ${variant.base}): ${colours.length} colours declared, ${changed.length} change the base [${changed.join(" ")}]; sheet ${settingsNow.href}`);
+    report.push(
+      `== ${pack.name} (${pack.file}.rkskin, ${variant.base}): ${colours.length} colours declared, ${changed.length} change the base [${changed.join(" ")}]; sheet ${settingsNow.href}`
+    );
 
     const check = async (file: string, w: WindowCase): Promise<void> => {
       let now = await windowShows(browser, colours);
@@ -204,10 +290,12 @@ describe("every built-in skin, applied for real", function () {
       await waitUntil(
         async () => {
           now = await windowShows(browser, colours);
-          return now.href === settingsNow.href && now.loaded && Object.keys(now.mismatches).length === 0;
+          return (
+            now.href === settingsNow.href && now.loaded && Object.keys(now.mismatches).length === 0
+          );
         },
         WAIT_MS,
-        "",
+        ""
       ).catch(() => undefined);
       // Sized once the window shows the chosen skin, to the app default or
       // the minimum that skin serves where it is wider (a window never goes
@@ -217,8 +305,11 @@ describe("every built-in skin, applied for real", function () {
       await browser.saveScreenshot(path.join(dir, `${file}.png`));
       const applied = now.href === settingsNow.href && now.loaded;
       const wrong = Object.keys(now.mismatches).length;
-      report.push(`${slug(pack.name)}/${file}.png  ${applied ? "APPLIED" : "NOT APPLIED"}  ${wrong === 0 ? "colours ok" : `${wrong} colour(s) wrong`}  base=${now.base} href=${now.href}`);
-      if (!applied) found[`${file}: sheet`] = { want: settingsNow.href, shown: now.href, loaded: now.loaded };
+      report.push(
+        `${slug(pack.name)}/${file}.png  ${applied ? "APPLIED" : "NOT APPLIED"}  ${wrong === 0 ? "colours ok" : `${wrong} colour(s) wrong`}  base=${now.base} href=${now.href}`
+      );
+      if (!applied)
+        found[`${file}: sheet`] = { want: settingsNow.href, shown: now.href, loaded: now.loaded };
       if (wrong > 0) found[`${file}: declared colours not shown`] = now.mismatches;
     };
 
@@ -229,6 +320,15 @@ describe("every built-in skin, applied for real", function () {
     await switchTo(browser, BUDDY);
     await (await friendRow(browser, peers[0].displayName)).click();
     await check("buddy-list-friends", BUDDY_LIST);
+    if (!nativeWayland(browser)) {
+      const limits = await treeLimits(browser);
+      if (!limits) throw new Error(`${pack.name}: buddy list did not serve its resize floor`);
+      const { floor } = limits;
+      const size = { width: floor.width, height: Math.max(BUDDY_LIST.def.height, floor.height) };
+      // Start wider so an ignored resize cannot masquerade as a clamp.
+      await sizeWindow(browser, { ...size, width: floor.width + 8 });
+      await sizeWindow(browser, size, { ...size, width: floor.width - 8 });
+    }
     await communitiesView(browser);
     await check("buddy-list-communities", BUDDY_LIST);
     await friendsView(browser);
