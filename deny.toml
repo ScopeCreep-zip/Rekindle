@@ -177,6 +177,7 @@ allow = [
     "OpenSSL",
     "BSL-1.0",
     "Unlicense",
+    "BlueOak-1.0.0",
 ]
 exceptions = [
     # Per-crate license overrides go here when a crate is dual-licensed
