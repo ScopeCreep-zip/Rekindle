@@ -18,13 +18,26 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use crate::e2e_parity::E2eFile;
 use crate::e2e_parity_lex::{Token, HOLE};
+use crate::e2e_parity_written::Written;
 
 /// Names e2e selects that the app does not write itself, each with why.
 /// Keys are `class:<name>`, `attr:<data-name>` or `testid:<value>`; an
 /// entry the app now defines, or no e2e selector names, fails as stale.
-/// Empty today: Kobalte's `data-popper-positioner` left it when the toast
-/// placement (`src/components/common/toast_dom.ts`) named it in the app.
-pub(crate) const ALLOW: &[(&str, &str)] = &[];
+/// An app selector naming an attribute does not define it (rule (c) counts
+/// writes only, [`crate::e2e_parity_written`]), so attributes a library
+/// writes are listed here.
+pub(crate) const ALLOW: &[(&str, &str)] = &[
+    (
+        "attr:data-highlighted",
+        "Kobalte (@kobalte/core 0.13) writes it on the highlighted Select item; \
+         settings-theme selects the items that are neither selected nor highlighted",
+    ),
+    (
+        "attr:data-popper-positioner",
+        "Kobalte (@kobalte/core 0.13) writes it on every Popper positioner; \
+         toast_dom.ts treats an open popover as transient by it",
+    ),
+];
 
 const FIRST_ARG: [&str; 6] = [
     "$",
@@ -169,19 +182,19 @@ pub(crate) fn selectors(toks: &[Token]) -> Vec<(usize, String)> {
     out
 }
 
-/// What the app's text defines: its identifier-like runs, the prefixes it
-/// builds names from, and the `dataset.<name>` properties it sets.
+/// What the app's text defines: its identifier-like runs and the prefixes it
+/// builds class names from (classes, test ids), and the `data-*` attributes
+/// it writes ([`Written`]: a selector naming one is a use, not a definition).
 pub(crate) struct Corpus {
     words: HashSet<String>,
     prefixes: HashSet<String>,
-    dataset: HashSet<String>,
+    written: Written,
 }
 
 impl Corpus {
     pub(crate) fn new(text: &str) -> Self {
         let mut words = HashSet::new();
         let mut prefixes = HashSet::new();
-        let mut dataset = HashSet::new();
         let c: Vec<char> = text.chars().collect();
         let mut i = 0;
         while i < c.len() {
@@ -200,15 +213,12 @@ impl Corpus {
             if builds {
                 prefixes.insert(word.clone());
             }
-            if start >= 8 && c[start - 8..start].iter().collect::<String>() == "dataset." {
-                dataset.insert(word.clone());
-            }
             words.insert(word);
         }
         Self {
             words,
             prefixes,
-            dataset,
+            written: Written::scan(text),
         }
     }
 
@@ -223,22 +233,7 @@ impl Corpus {
     }
 
     fn has_attr(&self, name: &str) -> bool {
-        let camel: String = {
-            let mut out = String::new();
-            let mut up = false;
-            for ch in name.trim_start_matches("data-").chars() {
-                if ch == '-' {
-                    up = true;
-                } else if up {
-                    out.push(ch.to_ascii_uppercase());
-                    up = false;
-                } else {
-                    out.push(ch);
-                }
-            }
-            out
-        };
-        self.words.contains(name) || self.dataset.contains(&camel) || self.built(name)
+        self.written.has(name)
     }
 }
 

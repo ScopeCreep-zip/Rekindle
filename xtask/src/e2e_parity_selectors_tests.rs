@@ -79,3 +79,18 @@ fn the_allowlist_needs_a_reason_and_goes_stale() {
         "{h:?}"
     );
 }
+
+/// An app selector is a use, not a definition: when the app only queries
+/// `[data-popper-positioner]` (a library writes it), an e2e selector of it is
+/// still a hit, and only an ALLOW entry with its reason clears it.
+#[test]
+fn an_attribute_the_app_only_selects_is_not_defined() {
+    let app = Corpus::new(r#"const TRANSIENT = '[role="menu"], [data-popper-positioner]';"#);
+    let e2e = [E2eFile::new(
+        "e2e/app/x.ts",
+        "document.querySelector('[data-popper-positioner]');",
+    )];
+    let h = dead_with(&e2e, &app, &[]);
+    assert_eq!(h.len(), 1, "{h:?}");
+    assert!(h[0].contains("attr:data-popper-positioner"), "{h:?}");
+}
