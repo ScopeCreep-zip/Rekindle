@@ -96,8 +96,8 @@
   }
 
   /* Send lays as every reflowed control does (the Host's words over the
-   * theme, ADR 0024); no control in a slot draws pack art (the `a11y`
-   * block at the end of this file). */
+   * theme, ADR 0024); no control in a slot draws pack art (the
+   * generated slot guard, the note at the end of this file). */
   .skin-reflow [data-skin-role^="slot:"] .message-input-send-btn {
     border: 1px solid var(--color-xfire-border);
     background: var(--color-xfire-bg-secondary);
@@ -456,21 +456,10 @@
 
 /* No control in a reflowed slot draws pack art: the app's own controls the
  * slots hold (Send, Call, a form's buttons) lay as every reflowed control
- * does, the Host's words over the theme (ADR 0024), never the pack's bitmap
- * re-sliced to their words under a legibility plate (Linux dp48: Combat's
- * Send). In `@layer a11y` with the region rules' variants under the user's
- * settings, and more specific than any region selector (at most 0,4,0:
- * `.chat-window .chat-call-btn.chat-call-btn-active:disabled`), so no state
- * or setting brings the art back: in `components` the region's own
- * `:disabled` rule came later at equal weight and painted it on the empty
- * composer's disabled Send (Linux skc46t: "message-input-send-btn paints a
- * border image" in five packs, "chat-call-btn", "form-btn-secondary"). */
-@layer a11y {
-  :root .skin-reflow [data-skin-node][data-skin-role^="slot:"] :is(button, [role="button"]) {
-    border-image: none;
-  }
-
-  :root .skin-reflow [data-skin-node][data-skin-role^="slot:"] :is(button, [role="button"])::before {
-    content: none;
-  }
-}
+ * does, the Host's words over the theme (ADR 0024). That guard is generated
+ * with every control region's rules, every state, at each rule's own
+ * weight plus the slot's, in `@layer a11y` (`rekindle-skin`
+ * `regions::css::slot_guard`, `generated/regions/<family>-a11y.css`): a guard
+ * written here at a region's weight lost to its later `:disabled` rule
+ * (Linux skc46t, B6: "message-input-send-btn paints a border image",
+ * "form-btn-secondary community-device-enrol"). */

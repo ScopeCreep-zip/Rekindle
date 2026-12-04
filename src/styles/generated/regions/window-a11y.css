@@ -18,6 +18,12 @@
       border-image: var(--skin-region-window-frame--down--still, var(--skin-region-window-frame--down, var(--skin-region-window-frame--still, var(--skin-region-window-frame))));
     }
   }
+  .app-frame:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
+  :where(:root[data-window-inactive]) .app-frame:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
+  .app-frame:hover:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
+  .app-frame:active:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *) {
+    border-image: none;
+  }
 
   @media (forced-colors: active) {
     .app-frame,

@@ -281,12 +281,108 @@ function drawFaults(): string[] {
   return result;
 }
 
-/** Every compact-layout fault of the window `b` is in (`compactFaults`, `placeFaults`, `keepFaults`, `drawFaults`). */
+/**
+ * The conversation mount (critique T3, T28, G06, G08, G09): in the chat
+ * area's slot the header, the lobby and the transcript stand in that order,
+ * none over the next; the transcript keeps two lines (4rem, skin-reflow.css)
+ * and is its own scroller, its thumb beside its messages, never the body's
+ * or the header's. Each fault names the measured boxes.
+ */
+function conversationFaults(): string[] {
+  const root = document.querySelector<HTMLElement>(".skin-reflow");
+  const slot = root?.querySelector<HTMLElement>('[data-skin-role="slot:chatArea"]');
+  const transcript = slot?.querySelector<HTMLElement>(".chat-message-area");
+  if (!slot || !transcript) return [];
+  const result: string[] = [];
+  const box = (el: Element): string => {
+    const r = el.getBoundingClientRect();
+    return `${el.className.split(" ")[0]} y ${Math.round(r.top)}-${Math.round(r.bottom)}`;
+  };
+  const order = [".group-chat-header, .chat-peer-status", ".game-lobby", ".chat-message-area"]
+    .map((q) => slot.querySelector<HTMLElement>(q))
+    .filter((el): el is HTMLElement => el?.checkVisibility({ checkVisibilityCSS: true }) ?? false);
+  for (let i = 1; i < order.length; i++) {
+    const above = order[i - 1].getBoundingClientRect();
+    const below = order[i].getBoundingClientRect();
+    if (below.top < above.bottom - 0.5)
+      result.push(`Conversation ${box(order[i])} lies over ${box(order[i - 1])}`);
+  }
+  const line = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) * 4;
+  const t = transcript.getBoundingClientRect();
+  if (t.height < line - 0.5)
+    result.push(
+      `Transcript ${Math.round(t.height)} px tall, under ${Math.round(line)} px (${box(transcript)})`
+    );
+  const scrolls = (el: Element): boolean =>
+    el.scrollHeight > el.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(el).overflowY);
+  if (transcript.scrollHeight > transcript.clientHeight + 1 && !scrolls(transcript))
+    result.push(
+      `Transcript overflows ${transcript.scrollHeight - transcript.clientHeight} px without its own scroller`
+    );
+  for (const header of Array.from(slot.querySelectorAll(".group-chat-header, .chat-peer-status"))) {
+    if (header.contains(transcript)) continue;
+    if (scrolls(header) && header.scrollHeight - header.clientHeight > 1)
+      result.push(`Header ${box(header)} scrolls vertically beside the transcript`);
+  }
+  return result;
+}
+
+/**
+ * The reflowed panes and composer (critique CO12, T25): a member group's
+ * header lies inside its member list and the list inside the body; an
+ * enabled Send centres on its composer's row and draws in enabled ink, not
+ * the disabled token. Each fault names the measured boxes.
+ */
+function paneFaults(): string[] {
+  const root = document.querySelector<HTMLElement>(".skin-reflow");
+  const body = root?.querySelector<HTMLElement>(".skin-reflow-body");
+  if (!root || !body) return [];
+  const result: string[] = [];
+  const seen = (el: Element): boolean => el.checkVisibility({ checkVisibilityCSS: true });
+  const span = (r: DOMRect): string =>
+    `x ${Math.round(r.left)}-${Math.round(r.right)} y ${Math.round(r.top)}-${Math.round(r.bottom)}`;
+  const inside = (a: DOMRect, b: DOMRect): boolean =>
+    a.left >= b.left - 0.5 && a.right <= b.right + 0.5;
+  const b = body.getBoundingClientRect();
+  for (const list of Array.from(root.querySelectorAll<HTMLElement>(".member-list")).filter(seen)) {
+    const l = list.getBoundingClientRect();
+    if (!inside(l, b)) result.push(`Member list ${span(l)} crosses the body ${span(b)}`);
+    for (const header of Array.from(list.querySelectorAll(".member-group-header")).filter(seen)) {
+      const h = header.getBoundingClientRect();
+      if (!inside(h, l)) result.push(`Member group header ${span(h)} crosses its list ${span(l)}`);
+    }
+  }
+  const probe = document.createElement("span");
+  probe.style.color = "var(--color-xfire-text-disabled)";
+  root.append(probe);
+  const disabledInk = getComputedStyle(probe).color;
+  probe.remove();
+  for (const send of Array.from(
+    root.querySelectorAll<HTMLButtonElement>('[data-skin-role^="slot:"] .message-input-send-btn')
+  ).filter(seen)) {
+    if (send.disabled || send.getAttribute("aria-disabled") === "true") continue;
+    const shell = send.closest(".message-input-wrapper")?.querySelector(".message-input-shell");
+    const s = send.getBoundingClientRect();
+    if (shell && seen(shell)) {
+      const r = shell.getBoundingClientRect();
+      const mid = (s.top + s.bottom) / 2;
+      if (mid < r.top - 0.5 || mid > r.bottom + 0.5)
+        result.push(`Send ${span(s)} off its composer row ${span(r)}`);
+    }
+    if (getComputedStyle(send).color === disabledInk)
+      result.push(`Enabled Send ${span(s)} draws the disabled ink ${disabledInk}`);
+  }
+  return result;
+}
+
+/** Every compact-layout fault of the window `b` is in (`compactFaults`, `placeFaults`, `keepFaults`, `drawFaults`, `conversationFaults`, `paneFaults`). */
 export async function compactFindings(b: WebdriverIO.Browser): Promise<string[]> {
   return [
     ...((await b.execute(compactFaults)) as string[]),
     ...((await b.execute(placeFaults)) as string[]),
     ...((await b.execute(keepFaults)) as string[]),
     ...((await b.execute(drawFaults)) as string[]),
+    ...((await b.execute(conversationFaults)) as string[]),
+    ...((await b.execute(paneFaults)) as string[]),
   ];
 }
