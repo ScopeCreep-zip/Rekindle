@@ -111,21 +111,24 @@ fn pack_of(bytes: &[u8]) -> Pack {
 // Simple X +6, XGlow +4 (Combat ships none; Total Chaos's was imported).
 // Symbiosis -9 (130 to 121): its info popup's `ChatInfoContent` is the pane
 // (`InfoView` by class, skc46t), no button whose art is decoded for those measures.
+// Checking the art under a branded box adds at most 13 image decodes
+// (Alloy) at these built-in sizes. It shares the decoded images with the
+// refusal pass, and still has no per-window-size measurements.
 const PINNED: [(&str, [u64; 8]); 11] = [
-    ("symbiosis", [39220, 5817, 19277, 26, 0, 245_125, 121, 121]),
+    ("symbiosis", [39220, 5817, 19277, 26, 0, 245_125, 124, 124]),
     (
         "xfire-classic",
-        [705_960, 40618, 79010, 24, 0, 215_710, 103, 103],
+        [705_960, 40618, 79010, 24, 0, 215_710, 105, 105],
     ),
-    ("combat", [0, 66146, 86310, 15, 0, 147_075, 38, 38]),
-    ("onyx", [0, 660, 2496, 10, 0, 98050, 62, 62]),
-    ("spacecowboy", [0, 3336, 6966, 6, 0, 58830, 65, 65]),
-    ("stealthx", [0, 3522, 5040, 6, 0, 58830, 94, 94]),
-    ("total-chaos", [0, 715_159, 1_117_134, 51, 0, 68635, 58, 58]),
-    ("xslimfire", [1_823_730, 10382, 31110, 9, 0, 68635, 60, 60]),
-    ("alloy", [0, 526, 1734, 12, 0, 117_660, 49, 49]),
-    ("simple-x", [0, 4000, 8514, 12, 0, 117_660, 42, 42]),
-    ("xglow", [0, 32, 126, 3, 0, 29415, 36, 36]),
+    ("combat", [0, 66146, 86310, 15, 0, 147_075, 42, 42]),
+    ("onyx", [0, 660, 2496, 10, 0, 98050, 69, 69]),
+    ("spacecowboy", [0, 3336, 6966, 6, 0, 58830, 68, 68]),
+    ("stealthx", [0, 3522, 5040, 6, 0, 58830, 95, 95]),
+    ("total-chaos", [0, 715_159, 1_117_134, 51, 0, 68635, 60, 60]),
+    ("xslimfire", [1_823_730, 10382, 31110, 9, 0, 68635, 64, 64]),
+    ("alloy", [0, 526, 1734, 12, 0, 117_660, 62, 62]),
+    ("simple-x", [0, 4000, 8514, 12, 0, 117_660, 46, 46]),
+    ("xglow", [0, 32, 126, 3, 0, 29415, 38, 38]),
 ];
 
 fn row(w: Work) -> [u64; 8] {

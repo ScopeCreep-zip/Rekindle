@@ -174,6 +174,9 @@ pub fn place(manifest: &mut SkinManifest, package: &Package<'_>) -> Result<Made,
     let marks = crate::skin_tree::brand::Marks::of(manifest.windows.values(), package);
     for layout in manifest.windows.values_mut() {
         crate::skin_tree::titles::menus(layout, package)?;
+        // The mark baked into the art under a branded box, filled before
+        // the brand pass drops the logo's own art over it.
+        crate::skin_tree::brand_baked::erase(layout, &marks, package, &mut measured)?;
         crate::skin_tree::brand::nodes(layout, &marks);
         // Plan SK17: the chat title on its text point and the native
         // controls above the art, before the text boxes are laid.

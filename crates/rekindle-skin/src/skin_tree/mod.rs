@@ -9,6 +9,7 @@ mod anchor;
 mod anchor_client;
 mod anchor_share;
 pub mod brand;
+pub(crate) mod brand_baked;
 pub mod chat_roles;
 pub mod chat_slots;
 mod clip;
