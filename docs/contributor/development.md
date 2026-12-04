@@ -22,6 +22,10 @@ GitHub no-reply address, never a personal, work or machine address. The Lint job
    `GIT_AUTHOR_EMAIL` / `GIT_COMMITTER_EMAIL` variables. A tool or script that commits for you
    reads the repository's own `git config user.*`.
 
+4. Turn on the pre-push hook once per clone: `git config core.hooksPath scripts/git-hooks`.
+   It refuses a push whose new commits carry any other address, or add a line holding your
+   global git address or your machine's hostname (a config file, a pasted log, a path).
+
 If a commit already carries another address, re-author it before you push, for example
 `git commit --amend --reset-author --no-edit` for the last commit, or `git rebase -r <base>
 --exec 'git commit --amend --reset-author --no-edit'` for a branch that is not yet shared.
