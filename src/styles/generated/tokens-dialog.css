@@ -52,6 +52,36 @@
   initial-value: #e7e7e7;
 }
 
+@property --color-xfire-profile-bg {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #1a1a1a;
+}
+
+@property --color-xfire-profile-text {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #e7e7e7;
+}
+
+@property --color-xfire-profile-friend-text {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #e7e7e7;
+}
+
+@property --color-xfire-profile-offline-text {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #909090;
+}
+
+@property --color-xfire-profile-link {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #5fa8d3;
+}
+
 @property --color-xfire-menubar-bg {
   syntax: "<color>";
   inherits: true;
@@ -139,6 +169,11 @@
   --color-xfire-input-selection-bg-inactive: #3a3a3a;
   --color-xfire-selection-text: #fff;
   --color-xfire-self-name: #e7e7e7;
+  --color-xfire-profile-bg: #1a1a1a;
+  --color-xfire-profile-text: #e7e7e7;
+  --color-xfire-profile-friend-text: #e7e7e7;
+  --color-xfire-profile-offline-text: #909090;
+  --color-xfire-profile-link: #5fa8d3;
   --color-xfire-menubar-bg: #0a0a0a;
   --color-xfire-menubar-text: #8fb9d7;
   --color-xfire-menu-bg: #0a0a0a;
@@ -162,6 +197,11 @@
     --color-xfire-input-text: #1a1a1a;
     --color-xfire-input-selection-bg-inactive: #d4d4d4;
     --color-xfire-self-name: #1a1a1a;
+    --color-xfire-profile-bg: #fff;
+    --color-xfire-profile-text: #1a1a1a;
+    --color-xfire-profile-friend-text: #1a1a1a;
+    --color-xfire-profile-offline-text: #5b5b5b;
+    --color-xfire-profile-link: #0a5a9c;
     --color-xfire-menubar-bg: #fff;
     --color-xfire-menubar-text: #0d4363;
     --color-xfire-menu-bg: #fff;

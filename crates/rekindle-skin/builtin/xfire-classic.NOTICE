@@ -45,12 +45,12 @@ Colours (68 defined)
   HilightHover RGBA(-34,-11,127,0) -> image shift (baked)
   InfoBackDropCG RGBA(8,16,32,0) -> dropped: defined, never referenced
   InfoOuterCG RGBA(8,16,32,0) -> image shift (baked)
-  InfoViewBG RGBA(8,16,32,0) -> token bg.secondary
+  InfoViewBG RGBA(8,16,32,0) -> token profile.bg
   InfoViewFofText RGBA(0,180,255,0) -> dropped: friends of friends (E7.8 research)
-  InfoViewFriendText RGBA(232,232,232,0) -> not mapped: no registry role profile.text yet
-  InfoViewHyperlink RGBA(32,155,255,0) -> token link
-  InfoViewOfflineText RGBA(164,164,164,0) -> not mapped: no registry role profile.text yet
-  InfoViewText RGBA(232,232,232,0) -> not mapped: no registry role profile.text yet
+  InfoViewFriendText RGBA(232,232,232,0) -> token profile.friend-text
+  InfoViewHyperlink RGBA(32,155,255,0) -> token profile.link
+  InfoViewOfflineText RGBA(164,164,164,0) -> token profile.offline-text
+  InfoViewText RGBA(232,232,232,0) -> token profile.text
   InnerBevelBkCg RGBA(8,16,32,0) -> image shift (baked)
   LogoCG RGBA(-34,-11,57,0) -> image shift (baked)
   LogoCoverCG RGBA(0,0,0,0) -> image shift (baked)
@@ -85,7 +85,7 @@ Colours (68 defined)
   XIGFocusedRectColor RGBA(0,128,255,0) -> dropped: in-game overlay (E7.5 research)
   SpeakerOn RGBA(0,128,0,0) -> dropped: voice indicator: no region slot
   MicOn RGBA(128,0,0,0) -> dropped: voice indicator: no region slot
-Colour roles by reference (14)
+Colour roles by reference (22)
   [BuddyView] text.color_selected=BuddyViewSelected -> accent.fill kept: its role-named colour wins
   [BuddyView] text.color_selected=BuddyViewSelected -> token accent.text
   [BuddyView] text.color_selectedtext=BuddyViewSelectedText -> selection.text kept: its role-named colour wins
@@ -96,10 +96,18 @@ Colour roles by reference (14)
   [GroupChatArea] color=ChatViewCG -> bg.panel kept: its role-named colour wins
   [ChatEdit] color=ChatViewCG -> token bg.input
   [GroupChatEdit] color=ChatViewCG -> bg.input kept: an earlier reference set it
-  [InfoInfoView] color=InfoViewBG -> bg.secondary kept: its role-named colour wins
-  [InfoInfoView] text.color_hyperlink=InfoViewHyperlink -> link kept: its role-named colour wins
-  [GroupChatInfoView] color=InfoViewBG -> bg.secondary kept: its role-named colour wins
-  [GroupChatInfoView] text.color_hyperlink=InfoViewHyperlink -> link kept: its role-named colour wins
+  [InfoInfoView] color=InfoViewBG -> profile.bg kept: its role-named colour wins
+  [InfoInfoView] text.color=InfoViewText -> profile.text kept: its role-named colour wins
+  [InfoInfoView] text.color_friend=InfoViewFriendText -> profile.friend-text kept: its role-named colour wins
+  [InfoInfoView] text.color_hyperlink=InfoViewHyperlink -> profile.link kept: its role-named colour wins
+  [InfoInfoView] text.color_hyperlink=InfoViewHyperlink -> token link
+  [InfoInfoView] text.color_offline=InfoViewOfflineText -> profile.offline-text kept: its role-named colour wins
+  [GroupChatInfoView] color=InfoViewBG -> profile.bg kept: its role-named colour wins
+  [GroupChatInfoView] text.color=InfoViewText -> profile.text kept: its role-named colour wins
+  [GroupChatInfoView] text.color_friend=InfoViewFriendText -> profile.friend-text kept: its role-named colour wins
+  [GroupChatInfoView] text.color_hyperlink=InfoViewHyperlink -> profile.link kept: its role-named colour wins
+  [GroupChatInfoView] text.color_hyperlink=InfoViewHyperlink -> link kept: an earlier reference set it
+  [GroupChatInfoView] text.color_offline=InfoViewOfflineText -> profile.offline-text kept: its role-named colour wins
 
 Regions
   window.frame: the nine-piece frame of xfirecomponents.xml (the chat window's outer edges' middles, 9 px rails; no top or bottom row; transparent middle), 19x100 px, nine-slice 0/9/0/9
@@ -362,8 +370,9 @@ Contrast changes (minimal Oklab-lightness walk) (26 made)
   titlebar.end: #4a4a4a -> #484848 (1.4.3 .xfire-titlebar-btn titlebar.text on titlebar.end: 4.39:1 -> 4.50:1, required 4.50:1)
   titlebar.start: #4a4a4a -> #484848 (1.4.3 .xfire-titlebar-btn titlebar.text on titlebar.start: 4.39:1 -> 4.50:1, required 4.50:1)
 
-Derived roles (the source names none; derived from its colours) (32)
+Derived roles (the source names none; derived from its colours) (33)
   accent.fg: #ffffff
+  bg.secondary: #081020
   danger.fg: #ffffff
   danger.fill: #b13537
   danger.text: #ff817a

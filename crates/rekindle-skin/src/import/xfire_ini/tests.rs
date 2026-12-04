@@ -480,9 +480,12 @@ fn the_sections_naming_a_colour_give_its_role_and_the_accent() {
     let glow = walk::color([116, 226, 248]);
     assert_eq!(r.tokens["accent.fill"], glow);
     assert_eq!(r.tokens["accent.text"], glow);
+    // `[InfoView]`'s colours are the InfoView's own roles; its hyperlink
+    // is the pack's link too, which names no other.
+    assert_eq!(r.tokens["profile.link"], glow);
     assert_eq!(r.tokens["link"], glow);
     assert_eq!(r.tokens["bg.panel"], walk::color([37, 37, 37]));
-    assert_eq!(r.tokens["bg.secondary"], walk::color([0, 0, 0]));
+    assert_eq!(r.tokens["profile.bg"], walk::color([0, 0, 0]));
     // `BuddyViewBG` names the list ground's role itself: it wins over `Base`.
     assert_eq!(r.tokens["bg.primary"], walk::color([16, 16, 16]));
     assert!(r

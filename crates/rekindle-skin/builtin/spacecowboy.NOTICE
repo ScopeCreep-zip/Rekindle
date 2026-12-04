@@ -63,7 +63,7 @@ Colours (49 defined)
   ButtonHoverCG RGBA(32,32,32,0) -> dropped: not an Xfire colour name
   ButtonDownCG RGBA(42,42,42,0) -> dropped: not an Xfire colour name
   ButtonCG RGBA(0,0,0,0) -> dropped: not an Xfire colour name
-Colour roles by reference (15)
+Colour roles by reference (23)
   [BuddyView] text.color_selectedtext=SelectedText -> accent.fill kept: D1-D3: this hue as a fill would read as danger
   [BuddyView] text.color_selected=Selected -> token accent.fill
   [BuddyView] text.color_selectedtext=SelectedText -> token accent.text
@@ -71,14 +71,22 @@ Colour roles by reference (15)
   [BuddyView] colorgroup=ListviewCG -> token bg.primary
   [StatusEdit] text.background=StatusBG -> token bg.status
   [StatusEdit] text.color=StatusText -> token text.status
-  [InfoView] color=InfoviewCG -> token bg.secondary
+  [InfoView] color=InfoviewCG -> token profile.bg
+  [InfoView] text.color=InfoViewText -> token profile.text
+  [InfoView] text.color_friend=InfoViewFriendText -> token profile.friend-text
+  [InfoView] text.color_hyperlink=InfoViewHyperlink -> token profile.link
   [InfoView] text.color_hyperlink=InfoViewHyperlink -> token link
+  [InfoView] text.color_offline=InfoViewOfflineText -> token profile.offline-text
   [ChatArea] color=ChatBGCG -> token bg.panel
   [ChatEdit] color=ChatBGCG -> token bg.input
   [GroupChatArea] colorgroup=ChatBGCG -> bg.panel kept: an earlier reference set it
   [GroupChatEdit] color=ChatBGCG -> bg.input kept: an earlier reference set it
-  [GroupInfoView] color=InfoviewCG -> bg.secondary kept: an earlier reference set it
+  [GroupInfoView] color=InfoviewCG -> profile.bg kept: an earlier reference set it
+  [GroupInfoView] text.color=InfoViewText -> profile.text kept: an earlier reference set it
+  [GroupInfoView] text.color_friend=InfoViewFriendText -> profile.friend-text kept: an earlier reference set it
+  [GroupInfoView] text.color_hyperlink=InfoViewHyperlink -> profile.link kept: an earlier reference set it
   [GroupInfoView] text.color_hyperlink=InfoViewHyperlink -> link kept: an earlier reference set it
+  [GroupInfoView] text.color_offline=InfoViewOfflineText -> profile.offline-text kept: an earlier reference set it
 
 Regions
   window.frame: the nine-piece frame of the chat window layout chatwindow.xml: the tiles named TopLeft … BottomRight, one piece each, 304x235 px, nine-slice 2/2/2/2
@@ -210,7 +218,7 @@ Dropped
   layout tiles: 0
   sounds, strings, popups, other bitmaps and the in-game overlay (XIG) are not read.
 
-Contrast changes (minimal Oklab-lightness walk) (39 made)
+Contrast changes (minimal Oklab-lightness walk) (42 made)
   text.primary: #767676 -> #7a7a7a (1.4.3 text.primary on bg.tertiary: 4.27:1 -> 4.52:1, required 4.50:1)
   accent.text: #b90000 -> #da3529 (1.4.3 accent.text on bg.dark: 3.06:1 -> 4.52:1, required 4.50:1)
   accent.text: #da3529 -> #e13c2f (1.4.3 accent.text on bg.tertiary: 4.18:1 -> 4.52:1, required 4.50:1)
@@ -246,13 +254,17 @@ Contrast changes (minimal Oklab-lightness walk) (39 made)
   text.dim: #929291 -> #a6a6a5 (1.4.3 .thread-list-item-meta text.dim on bg.dark: 3.66:1 -> 8.61:1, required 4.50:1)
   status.away-text: #b5890e -> #bb8f1a (1.4.3 .timeout-indicator status.away-text on status.away 34% over bg.dark: 4.18:1 -> passes, required 4.50:1)
   selection.text: #b90000 -> #e54133 (1.4.3 selection.text on accent.fill: 2.68:1 -> 4.50:1, required 4.50:1)
+  profile.text: #b90000 -> #da3529 (1.4.3 profile.text on profile.bg: 3.06:1 -> 4.52:1, required 4.50:1)
+  profile.friend-text: #b90000 -> #da3529 (1.4.3 profile.friend-text on profile.bg: 3.06:1 -> 4.52:1, required 4.50:1)
+  profile.offline-text: #666666 -> #757575 (1.4.3 profile.offline-text on profile.bg: 3.65:1 -> 4.55:1, required 4.50:1)
   menu.text: #767676 -> #959595 (1.4.6 menu.text on menu.bg: 4.62:1 -> 7.01:1, required 7.00:1)
   menu.text-disabled: #474747 -> #757575 (1.4.3 menu.text-disabled on menu.bg: 2.26:1 -> 4.55:1, required 4.50:1)
   progress.fill: #141414 -> #5a5a5a (1.4.11 progress.fill on progress.bg: 1.13:1 -> 3.04:1, required 3.00:1)
   selection.text: #e54133 -> #ee4b3b (1.4.11 .form-btn-primary icon selection.text on accent.fill 100% over bg.dark: 2.75:1 -> 3.00:1, required 3.00:1)
 
-Derived roles (the source names none; derived from its colours) (41)
+Derived roles (the source names none; derived from its colours) (42)
   accent.fg: #ffffff
+  bg.secondary: #000000
   danger.fg: #ffffff
   danger.fill: #a82d30
   danger.text: #e46660

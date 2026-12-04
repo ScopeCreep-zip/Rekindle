@@ -129,17 +129,19 @@
 '.buddy-last-seen' = { on = ["--color-xfire-bg-primary"] }
 '.buddy-handshake-error' = { on = ["--color-xfire-bg-primary"] }
 '.buddy-identity-mismatch' = { on = ["--color-xfire-bg-primary"] }
-'.activity-feed-title' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg-secondary"] }
-'.activity-feed-empty' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg-secondary"] }
-'.activity-feed-text' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg-secondary"] }
-'.activity-feed-time' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg-secondary"] }
-'.activity-feed-mismatch' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg-secondary"] }
-'.infoview-section-title' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg-secondary"] }
-'.infoview-empty' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg-secondary"] }
-'.infoview-meta' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg-secondary"] }
-'.infoview-text' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg-secondary"] }
-'.infoview-link' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg-secondary"] }
-'.infoview-link[aria-disabled="true"]' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg-secondary"] }
+'.activity-feed-title' = { on = ["--color-xfire-bg-panel", "--color-xfire-profile-bg"] }
+'.activity-feed-empty' = { on = ["--color-xfire-bg-panel", "--color-xfire-profile-bg"] }
+'.activity-feed-text' = { on = ["--color-xfire-bg-panel", "--color-xfire-profile-bg"] }
+'.activity-feed-time' = { on = ["--color-xfire-bg-panel", "--color-xfire-profile-bg"] }
+'.activity-feed-mismatch' = { on = ["--color-xfire-bg-panel", "--color-xfire-profile-bg"] }
+'.infoview-section-title' = { on = ["--color-xfire-bg-panel", "--color-xfire-profile-bg"] }
+'.infoview-empty' = { on = ["--color-xfire-bg-panel", "--color-xfire-profile-bg"] }
+'.infoview-meta' = { on = ["--color-xfire-bg-panel", "--color-xfire-profile-bg"] }
+'.infoview-text' = { on = ["--color-xfire-bg-panel", "--color-xfire-profile-bg"] }
+'.infoview-friend' = { on = ["--color-xfire-bg-panel", "--color-xfire-profile-bg"] }
+'.infoview-offline' = { on = ["--color-xfire-bg-panel", "--color-xfire-profile-bg"] }
+'.infoview-link' = { on = ["--color-xfire-bg-panel", "--color-xfire-profile-bg"] }
+'.infoview-link[aria-disabled="true"]' = { on = ["--color-xfire-bg-panel", "--color-xfire-profile-bg"] }
 '.buddy-handshake-retrying' = { on = ["--color-xfire-bg-primary"] }
 '.buddy-group-pending .buddy-name' = { on = ["--color-xfire-bg-primary", "--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-status"] }
 '.buddy-group-pending .buddy-group-header' = { on = ["--color-xfire-bg-primary"] }

@@ -102,3 +102,18 @@ fn a_pack_colour_in_a_tones_hue_is_that_tone() {
     tones(&mut t);
     assert_eq!(rgb_at(&t, "status.ingame"), blue);
 }
+
+/// Fail-without: the InfoView colour moved to `profile.bg` and the
+/// secondary panels' ground fell to the pack's list ground, which XSlimFire
+/// could not settle (its stage buttons' text on `bg.tertiary`).
+#[test]
+fn the_secondary_ground_starts_at_the_packs_infoview_ground() {
+    let mut t = BTreeMap::from([
+        ("bg.primary".to_owned(), colour([0x10, 0x10, 0x10])),
+        ("profile.bg".to_owned(), colour([0x30, 0x40, 0x50])),
+        ("text.base".to_owned(), colour([0xe0, 0xe0, 0xe0])),
+    ]);
+    let set = grounds(&mut t);
+    assert_eq!(rgb_at(&t, "bg.secondary"), [0x30, 0x40, 0x50]);
+    assert!(set.contains(&"bg.secondary"));
+}

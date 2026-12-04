@@ -71,7 +71,7 @@ Colours (57 defined)
   UserNameCG RGBA(121,121,121,0) -> token self.name
   VentCG RGBA(0,0,0,0) -> dropped: not an Xfire colour name
   VoiceTalkingShift RGBA(0,0,0,0) -> dropped: not an Xfire colour name
-Colour roles by reference (14)
+Colour roles by reference (22)
   [BuddyView] text.color_selectedtext=BuddyViewSelectedText -> token accent.fill
   [BuddyView] text.color_selectedtext=BuddyViewSelectedText -> token accent.text
   [BuddyView] text.color_selectedtext=BuddyViewSelectedText -> token selection.text
@@ -82,10 +82,18 @@ Colour roles by reference (14)
   [ChatEdit] color=ChatViewCG -> token bg.input
   [GroupChatArea] color=ChatViewCG -> bg.panel kept: an earlier reference set it
   [GroupChatEdit] color=ChatViewCG -> bg.input kept: an earlier reference set it
-  [InfoInfoView] color=InfoViewBG -> token bg.secondary
+  [InfoInfoView] color=InfoViewBG -> token profile.bg
+  [InfoInfoView] text.color=InfoViewText -> token profile.text
+  [InfoInfoView] text.color_friend=InfoViewFriendText -> token profile.friend-text
+  [InfoInfoView] text.color_hyperlink=InfoViewHyperlink -> token profile.link
   [InfoInfoView] text.color_hyperlink=InfoViewHyperlink -> token link
-  [GroupChatInfoView] color=InfoViewBG -> bg.secondary kept: an earlier reference set it
+  [InfoInfoView] text.color_offline=InfoViewOfflineText -> token profile.offline-text
+  [GroupChatInfoView] color=InfoViewBG -> profile.bg kept: an earlier reference set it
+  [GroupChatInfoView] text.color=InfoViewText -> profile.text kept: an earlier reference set it
+  [GroupChatInfoView] text.color_friend=InfoViewFriendText -> profile.friend-text kept: an earlier reference set it
+  [GroupChatInfoView] text.color_hyperlink=InfoViewHyperlink -> profile.link kept: an earlier reference set it
   [GroupChatInfoView] text.color_hyperlink=InfoViewHyperlink -> link kept: an earlier reference set it
+  [GroupChatInfoView] text.color_offline=InfoViewOfflineText -> profile.offline-text kept: an earlier reference set it
 
 Regions
   window.frame: the nine-piece frame of the chat window layout xSLIMFIREchatwindow.xml: the top and bottom rows' typed pieces and a vertically resizing tile's sides, 252x256 px, nine-slice 54/125/37/125
@@ -212,7 +220,7 @@ Dropped
   layout tiles: 0
   sounds, strings, popups, other bitmaps and the in-game overlay (XIG) are not read.
 
-Contrast changes (minimal Oklab-lightness walk) (39 made)
+Contrast changes (minimal Oklab-lightness walk) (44 made)
   text.primary: #6a6a6a -> #7d7d7d (1.4.3 text.primary on bg.dark: 3.43:1 -> 4.51:1, required 4.50:1)
   accent.text: #0264b4 -> #2d80d2 (1.4.3 accent.text on bg.dark: 3.08:1 -> 4.53:1, required 4.50:1)
   text.disabled: #6e6e6e -> #7d7d7d (1.4.3 text.disabled on bg.dark: 3.64:1 -> 4.51:1, required 4.50:1)
@@ -242,6 +250,11 @@ Contrast changes (minimal Oklab-lightness walk) (39 made)
   danger.text: #e76762 -> #ee6e68 (1.4.3 .community-leave-btn:hover danger.text on status.busy 25% over bg.dark: 4.15:1 -> passes, required 4.50:1)
   selection.text: #0264b4 -> #99ebff (1.4.3 selection.text on accent.fill: 1.00:1 -> 4.50:1, required 4.50:1)
   self.name: #797979 -> #7d7d7d (1.4.3 self.name on bg.dark: 4.26:1 -> 4.51:1, required 4.50:1)
+  profile.text: #797979 -> #7d7d7d (1.4.3 profile.text on bg.panel: 4.26:1 -> 4.51:1, required 4.50:1)
+  profile.friend-text: #797979 -> #7d7d7d (1.4.3 profile.friend-text on bg.panel: 4.26:1 -> 4.51:1, required 4.50:1)
+  profile.offline-text: #797979 -> #7d7d7d (1.4.3 profile.offline-text on bg.panel: 4.26:1 -> 4.51:1, required 4.50:1)
+  profile.link: #0264b4 -> #2277c8 (1.4.3 profile.link on profile.bg: 3.48:1 -> 4.54:1, required 4.50:1)
+  profile.link: #2277c8 -> #2c80d1 (1.4.3 profile.link on bg.panel: 4.01:1 -> 4.52:1, required 4.50:1)
   menubar.text: #0264b4 -> #2d80d2 (1.4.3 menubar.text on menubar.bg: 3.08:1 -> 4.53:1, required 4.50:1)
   menu.text: #0264b4 -> #52a3f8 (1.4.6 menu.text on menu.bg: 3.08:1 -> 7.03:1, required 7.00:1)
   menu.text-disabled: #094474 -> #4b81b5 (1.4.3 menu.text-disabled on menu.bg: 1.84:1 -> 4.51:1, required 4.50:1)
@@ -253,8 +266,9 @@ Contrast changes (minimal Oklab-lightness walk) (39 made)
   status.away-text: #c69927 -> #cd9f30 (1.4.3 .timeout-indicator status.away-text on status.away 34% over bg.dark: 4.18:1 -> 4.50:1, required 4.50:1)
   titlebar.end: #26313a -> #263039 (1.4.3 .xfire-titlebar-btn titlebar.text on titlebar.end: 4.47:1 -> 4.50:1, required 4.50:1)
 
-Derived roles (the source names none; derived from its colours) (39)
+Derived roles (the source names none; derived from its colours) (40)
   accent.fg: #ffffff
+  bg.secondary: #000000
   danger.fg: #ffffff
   danger.fill: #b33738
   danger.text: #f6756e

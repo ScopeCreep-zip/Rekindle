@@ -31,7 +31,7 @@ Colour groups (15 defined)
   AllServers RGBA(169,108,30,0) -> not mapped: no registry role chat.peer.text yet
   Select RGBA(0,0,0,0) -> token accent.fill
   Label RGBA(255,255,255,0) -> token selection.text
-  InfoViewHyperlink RGBA(0,84,12,0) -> not mapped: no registry role profile.link yet
+  InfoViewHyperlink RGBA(0,84,12,0) -> token profile.link
   ProgressFill RGBA(128,128,128,0) -> token progress.fill
 Colour roles by reference (5)
   [BuddyView] text.color_selectedtext=Label -> selection.text kept: its role-named colour wins
@@ -182,7 +182,7 @@ Contrast changes (minimal Oklab-lightness walk) (38 made)
   titlebar.end: #bfbfbf -> #d3d3d3 (1.4.3 .xfire-titlebar-btn titlebar.text on titlebar.end: 4.15:1 -> 4.50:1, required 4.50:1)
   titlebar.start: #aeaeae -> #d3d3d2 (1.4.3 .xfire-titlebar-btn titlebar.text on titlebar.start: 3.83:1 -> 4.50:1, required 4.50:1)
 
-Derived roles (the source names none; derived from its colours) (45)
+Derived roles (the source names none; derived from its colours) (49)
   accent.fg: #ffffff
   accent.text: #002e00
   bg.primary: #ffffff
@@ -203,6 +203,10 @@ Derived roles (the source names none; derived from its colours) (45)
   menu.bg: #555555
   menu.text: #ffffff
   menu.text-disabled: #cacaca
+  profile.bg: #ffffff
+  profile.friend-text: #002e00
+  profile.offline-text: #686868
+  profile.text: #002e00
   progress.bg: #ffffff
   progress.outline: #809780
   progress.text: #002e00

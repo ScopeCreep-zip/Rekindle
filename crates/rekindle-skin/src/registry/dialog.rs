@@ -54,6 +54,9 @@ const TOOLTIP_TEXT: &[Constraint] = &on(&["tooltip.bg"], 450);
 /// WCAG 1.4.3: the user's own name on the window ground the identity bar
 /// sits on.
 const SELF_NAME: &[Constraint] = &on(&["bg.dark"], 450);
+/// WCAG 1.4.3: InfoView text on the pack's InfoView ground, and on the
+/// panel where no pack mounts the Infoview.
+const PROFILE_TEXT: &[Constraint] = &on(&["profile.bg", "bg.panel"], 450);
 
 /// The title-bar ground of a window that draws no pack art (Settings,
 /// plan SB1). An Xfire import writes the mean colours of the pack's own
@@ -163,6 +166,58 @@ pub const DIALOG: &[TokenEntry] = &[
             SELF_NAME,
         ),
         "text.base",
+    ),
+    // Xfire's InfoView (`InfoViewBG` / `InfoViewBGCG`): the info pane's own
+    // ground, apart from the other panels a pack grounds in `bg.secondary`.
+    same_as(
+        row(
+            "profile.bg",
+            "--color-xfire-profile-bg",
+            c4("#1a1a1a", "#ffffff", "#000000", "#ffffff"),
+            NONE,
+        ),
+        "bg.secondary",
+    ),
+    // The InfoView's ink (`InfoViewText` / `InfoViewTextCG`): its headings,
+    // words and details.
+    same_as(
+        row(
+            "profile.text",
+            "--color-xfire-profile-text",
+            c4("#e7e7e7", "#1a1a1a", "#ffffff", "#000000"),
+            PROFILE_TEXT,
+        ),
+        "text.base",
+    ),
+    // A friend named in the InfoView (`InfoViewFriendText`).
+    same_as(
+        row(
+            "profile.friend-text",
+            "--color-xfire-profile-friend-text",
+            c4("#e7e7e7", "#1a1a1a", "#ffffff", "#000000"),
+            PROFILE_TEXT,
+        ),
+        "profile.text",
+    ),
+    // An offline friend named in the InfoView (`InfoViewOfflineText`).
+    same_as(
+        row(
+            "profile.offline-text",
+            "--color-xfire-profile-offline-text",
+            c4("#909090", "#5b5b5b", "#909090", "#5b5b5b"),
+            PROFILE_TEXT,
+        ),
+        "status.offline-text",
+    ),
+    // The InfoView's links (`InfoViewHyperlink`).
+    same_as(
+        row(
+            "profile.link",
+            "--color-xfire-profile-link",
+            c4("#5fa8d3", "#0a5a9c", "#8cc4ff", "#0b4f8a"),
+            PROFILE_TEXT,
+        ),
+        "link",
     ),
     // The menu bar's ground: an Xfire import writes the alpha-weighted
     // mean of the pack's own menu-bar art (`import::dialog_roles`), as it

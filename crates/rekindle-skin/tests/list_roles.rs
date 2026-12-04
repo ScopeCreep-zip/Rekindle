@@ -1,7 +1,10 @@
-//! The friends list's roles (critique B12: BL01, BL02, BL03, BL38): the list
-//! draws as Xfire's `XfireView` (Symbiosis `MainWindow.xml:132-133`) does,
-//! each part in the pack colour that names it, and every pair it draws reads
-//! (WCAG 1.4.3) on every built-in.
+//! The friends list's and the InfoView's roles (critique B12: BL01, BL02,
+//! BL03, BL38; IV01, IV09, IV10): the list draws as Xfire's `XfireView`
+//! (Symbiosis `MainWindow.xml:132-133`) does and the Infoview as its
+//! `InfoView` (`InfoViewBG`, `InfoViewText`, `InfoViewFriendText`,
+//! `InfoViewOfflineText`, `InfoViewHyperlink`), each part in the pack colour
+//! that names it, and every pair they draw reads (WCAG 1.4.3) on every
+//! built-in.
 
 use std::collections::BTreeMap;
 
@@ -55,6 +58,36 @@ const XFIRE_VIEW: &[(&str, &str, &str)] = &[
     ("UserNameCG", ".identity-bar-name", "color"),
 ];
 
+/// Each Xfire InfoView colour (the XML packs' `CG` spelling and the INI
+/// and v3 packs' bare one), the rule that draws it and the property.
+const INFO_VIEW: &[(&str, &str, &str)] = &[
+    (
+        "InfoViewBGCG",
+        "[data-skin-role=\"infoView\"] > .skin-tree-view-content",
+        "background-color",
+    ),
+    (
+        "InfoViewBG",
+        "[data-skin-role=\"infoView\"] > .skin-tree-view-content",
+        "background-color",
+    ),
+    ("InfoViewTextCG", ".infoview-section-title", "color"),
+    ("InfoViewText", ".infoview-section-title", "color"),
+    ("InfoViewText", ".infoview-text", "color"),
+    ("InfoViewText", ".infoview-meta", "color"),
+    ("InfoViewText", ".activity-feed-text", "color"),
+    ("InfoViewFriendText", ".infoview-friend", "color"),
+    ("InfoViewOfflineText", ".infoview-offline", "color"),
+    ("InfoViewHyperlink", ".infoview-link", "color"),
+];
+
+/// The colour tables of the three Xfire importers.
+const TABLES: [&[(&str, Target)]; 3] = [
+    xfire_xml::colours::NAMES,
+    xfire_ini::colours::NAMES,
+    xfire_xml::v3::NAMES,
+];
+
 fn token_of(names: &[(&str, Target)], key: &str) -> Option<&'static str> {
     match names.iter().find(|(n, _)| *n == key).map(|(_, t)| t) {
         Some(Target::Token(id)) => Some(id),
@@ -62,14 +95,16 @@ fn token_of(names: &[(&str, Target)], key: &str) -> Option<&'static str> {
     }
 }
 
-/// Every theme sheet, in cascade (file) order.
+/// Every theme sheet, in cascade (file) order, then the skin tree's.
 fn theme() -> String {
-    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../src/styles/theme");
+    let styles = concat!(env!("CARGO_MANIFEST_DIR"), "/../../src/styles");
+    let dir = format!("{styles}/theme");
     let mut files: Vec<_> = std::fs::read_dir(dir)
         .unwrap()
         .map(|e| e.unwrap().path())
         .collect();
     files.sort();
+    files.push(format!("{styles}/skin-tree.css").into());
     files
         .iter()
         .map(|p| std::fs::read_to_string(p).unwrap())
@@ -118,15 +153,39 @@ fn declared(sheet: &str, selector: &str, prop: &str) -> Vec<String> {
 /// and the user's own name the friends' ink (`UserNameCG` unmapped).
 #[test]
 fn the_friends_list_paints_each_part_in_its_xfire_role() {
+    let wrong = unpainted(XFIRE_VIEW);
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// Fail-without: the Infoview took the ground every other panel shares
+/// (`bg.secondary`), the window's text and dimmed inks and the global link,
+/// and named friends in its body ink; the importers left the InfoView's
+/// text, friend, offline and link colours unmapped (v3 sent its hyperlink
+/// to the global link).
+#[test]
+fn the_infoview_paints_each_part_in_its_xfire_role() {
+    let wrong = unpainted(INFO_VIEW);
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// Each row of `table` whose colour no importer maps to a token, or whose
+/// rule does not paint that token.
+fn unpainted(table: &[(&str, &str, &str)]) -> Vec<String> {
     let sheet = theme();
     let mut wrong = Vec::new();
-    for &(key, selector, prop) in XFIRE_VIEW {
-        let Some(id) = token_of(xfire_xml::colours::NAMES, key) else {
+    for &(key, selector, prop) in table {
+        let ids: Vec<_> = TABLES
+            .iter()
+            .filter(|t| t.iter().any(|(n, _)| *n == key))
+            .map(|t| token_of(t, key))
+            .collect();
+        let Some(Some(id)) = ids.first().copied() else {
             wrong.push(format!("{key} maps to no token"));
             continue;
         };
-        if xfire_ini::colours::NAMES.iter().any(|(n, _)| *n == key) {
-            assert_eq!(Some(id), token_of(xfire_ini::colours::NAMES, key), "{key}");
+        if ids.iter().any(|i| *i != Some(id)) {
+            wrong.push(format!("{key}: the importers disagree: {ids:?}"));
+            continue;
         }
         let css = ENTRIES.iter().find(|e| e.id == id).unwrap().css;
         let want = format!("var({css})");
@@ -137,7 +196,7 @@ fn the_friends_list_paints_each_part_in_its_xfire_role() {
             wrong.push(format!("{selector} {prop}: {got:?}, want {want} ({key})"));
         }
     }
-    assert!(wrong.is_empty(), "{wrong:#?}");
+    wrong
 }
 
 fn variant_of(id: &str) -> (BTreeMap<String, TokenValue>, Base) {
@@ -149,14 +208,22 @@ fn variant_of(id: &str) -> (BTreeMap<String, TokenValue>, Base) {
     (t, Base::of(v.base, v.contrast))
 }
 
-/// Every pair the friends list draws passes on every built-in.
+/// Every pair the friends list and the Infoview draw passes on every
+/// built-in.
 #[test]
-fn every_friends_list_pair_passes_on_every_builtin() {
+fn every_friends_list_and_infoview_pair_passes_on_every_builtin() {
     let mut failing = Vec::new();
     for pack in &builtin::PACKS {
         let (t, base) = variant_of(pack.id);
         for m in access::measured(base, &resolve(ENTRIES, base, &t)) {
-            let list = m.rule.contains(".buddy-") || m.rule.contains(".identity-bar-name");
+            let list = [
+                ".buddy-",
+                ".identity-bar-name",
+                ".infoview",
+                ".activity-feed",
+            ]
+            .iter()
+            .any(|r| m.rule.contains(r));
             if list && !m.passes() {
                 failing.push(format!(
                     "{}: {} {} on {}: {:.2}",

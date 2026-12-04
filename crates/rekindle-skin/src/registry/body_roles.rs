@@ -108,12 +108,19 @@ fn put(
 
 /// Sets the grounds and body text `tokens` lacks (see the module doc); a
 /// skin with no ground is left as it is. Returns the roles it set.
+///
+/// The secondary panels' ground starts at the pack's InfoView ground
+/// (`profile.bg`) where the pack names one: Xfire skins author their
+/// raised panes in that colour, and the InfoView keeps it as its own role
+/// however far the walk then moves `bg.secondary`.
 pub fn grounds(tokens: &mut BTreeMap<String, TokenValue>) -> Vec<&'static str> {
     let Some((ground, text)) = pack_roles::seeds(tokens) else {
         return Vec::new();
     };
     let primary = rgb(tokens, "bg.primary").unwrap_or(ground);
     let mut set = Vec::new();
+    let info = rgb(tokens, "profile.bg");
+    put(tokens, &mut set, "bg.secondary", info);
     for id in GROUNDS.into_iter().chain(BODY_GROUNDS) {
         put(tokens, &mut set, id, Some(primary));
     }

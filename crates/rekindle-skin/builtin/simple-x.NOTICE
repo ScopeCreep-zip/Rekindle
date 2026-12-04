@@ -57,12 +57,12 @@ Colour groups (55 defined)
   BuddyViewSelectedText RGBA(0,0,0,0) -> token selection.text
   InfoBackDropCG RGBA(0,0,0,0) -> image shift (baked)
   InfoOuterCG RGBA(0,0,0,0) -> image shift (baked)
-  InfoViewBG RGBA(0,0,0,0) -> token bg.secondary
-  InfoViewText RGBA(255,255,255,0) -> not mapped: no registry role profile.text yet
-  InfoViewFriendText RGBA(255,255,255,0) -> not mapped: no registry role profile.friend-text yet
+  InfoViewBG RGBA(0,0,0,0) -> token profile.bg
+  InfoViewText RGBA(255,255,255,0) -> token profile.text
+  InfoViewFriendText RGBA(255,255,255,0) -> token profile.friend-text
   InfoViewFofText RGBA(255,255,255,0) -> dropped: friends of friends (E7.8 research)
-  InfoViewOfflineText RGBA(255,255,255,0) -> not mapped: no registry role profile.offline-text yet
-  InfoViewHyperlink RGBA(164,164,164,0) -> not mapped: no registry role profile.link yet
+  InfoViewOfflineText RGBA(255,255,255,0) -> token profile.offline-text
+  InfoViewHyperlink RGBA(164,164,164,0) -> token profile.link
   StatusBackgroundCG RGBA(0,0,0,0) -> token bg.status
   StatusCG RGBA(255,255,255,0) -> token text.status
   StatusArrowCG RGBA(0,0,0,0) -> dropped: not an Xfire colour name
@@ -200,9 +200,10 @@ Contrast changes (minimal Oklab-lightness walk) (15 made)
   status.offline: #666666 -> #696969 (1.4.11 .status-dot-offline status.offline on accent.fill 30% over bg.dark: 2.88:1 -> passes, required 3.00:1)
   selection.text: #000000 -> #e4e4e4 (1.4.3 selection.text on accent.fill: 3.65:1 -> 4.51:1, required 4.50:1)
 
-Derived roles (the source names none; derived from its colours) (38)
+Derived roles (the source names none; derived from its colours) (39)
   accent.fg: #ffffff
   accent.text: #ffffff
+  bg.secondary: #000000
   danger.fg: #ffffff
   danger.fill: #af3436
   danger.text: #f2736d
