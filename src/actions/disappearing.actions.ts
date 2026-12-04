@@ -5,6 +5,7 @@ import { isCancelled } from "../ipc/commands/dto";
 import type { DisappearingTimerView } from "../ipc/commands/dto_dm";
 import type { Message } from "../stores/chat.store";
 import { disappearingState, setDisappearingState } from "../stores/disappearing.store";
+import { getRecordEntry, setRecordEntry } from "../stores/record-entry";
 import { errorMessage } from "../utils/error";
 
 // Disappearing messages (plan E7.1). The Host holds the timer, its presets,
@@ -17,7 +18,7 @@ export async function handleLoadDisappearingTimer(conversation: string): Promise
   try {
     const view = await commands.disappearingGet(conversation);
     setDisappearingState((draft) => {
-      draft.timers[conversation] = view;
+      setRecordEntry(draft.timers, conversation, view);
     });
   } catch (e) {
     console.error("disappearing_get failed", e);
@@ -49,7 +50,7 @@ export function applyTimerChanged(change: DisappearingTimerChanged, ownKey: stri
   const held = disappearingState.timers[id];
   if (held)
     setDisappearingState((draft) => {
-      draft.timers[id].seconds = change.seconds;
+      getRecordEntry(draft.timers, id).seconds = change.seconds;
     });
   noticeRows += 1;
   return {

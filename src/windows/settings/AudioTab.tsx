@@ -3,6 +3,7 @@ import FormField from "../../components/common/FormField";
 import SettingsSelect, { type SettingsSelectOption } from "../../components/common/SettingsSelect";
 import type { AudioDeviceInfo } from "../../ipc/commands";
 import { commands } from "../../ipc/commands";
+import { setRecordEntry } from "../../stores/record-entry";
 import { setSettingsState, settingsState } from "../../stores/settings.store";
 
 /** A device list's choices: "" is the system default, then each device,
@@ -75,7 +76,7 @@ const AudioTab: Component = () => {
     try {
       await commands.setInputChannels(device, saved);
       setSettingsState((draft) => {
-        draft.inputChannels[device] = saved.length ? saved : undefined;
+        setRecordEntry(draft.inputChannels, device, saved.length ? saved : undefined);
       });
     } catch (e) {
       console.error("Failed to save input channels:", e);

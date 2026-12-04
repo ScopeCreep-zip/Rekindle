@@ -16,6 +16,7 @@ import type {
   RouteAvailability,
   RoutePauseCause,
 } from "../ipc/channels/notification_events";
+import { setRecordEntry } from "./record-entry";
 import { addToast } from "./toast.store";
 
 /**
@@ -297,7 +298,7 @@ function start(): void {
     subscribeOwnRouteDown((cls, down) => {
       applied.ownRouteDown += 1;
       setNetworkState((draft) => {
-        draft.ownRouteDown[cls] = down;
+        setRecordEntry(draft.ownRouteDown, cls, down);
       });
     })
   );

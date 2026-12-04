@@ -19,6 +19,7 @@ import type {
   SkinEvent,
   ViewKey,
 } from "../../ipc/commands/dto_skin_tree";
+import { getRecordEntry, setRecordEntry } from "../../stores/record-entry.ts";
 
 type NodeStateName = "normal" | "disabled" | "down";
 
@@ -188,16 +189,19 @@ export function applyTreeOp(
 ): boolean {
   switch (run.kind) {
     case "setState":
-      state.nodes[node] = {
-        ...state.nodes[node],
+      setRecordEntry(state.nodes, node, {
+        ...getRecordEntry(state.nodes, node),
         state: run.arg,
         cause: run.arg === "disabled" ? cause : undefined,
-      };
+      });
       return true;
     case "showTile":
     case "hideTile": {
       const target = run.arg.kind === "this" ? node : run.arg.name;
-      state.nodes[target] = { ...state.nodes[target], hidden: run.kind === "hideTile" };
+      setRecordEntry(state.nodes, target, {
+        ...getRecordEntry(state.nodes, target),
+        hidden: run.kind === "hideTile",
+      });
       return true;
     }
     case "groupPage": {

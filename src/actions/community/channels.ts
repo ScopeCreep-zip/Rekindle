@@ -1,6 +1,7 @@
 import { commands } from "../../ipc/commands";
 import type { Channel } from "../../stores/community.store";
 import { communityState, setCommunityState } from "../../stores/community.store";
+import { getRecordEntry } from "../../stores/record-entry";
 import { addToast } from "../../stores/toast.store";
 import { refreshStageHandRaises } from "./shared";
 
@@ -23,8 +24,10 @@ export async function handleCreateChannel(
     // (the new channel in it) before this call answers (walk 18 (d): the
     // channel was listed twice); add it only when not yet listed.
     setCommunityState((draft) => {
-      const chs = draft.communities[communityId].channels;
-      draft.communities[communityId].channels = chs.some((ch) => ch.id === channelId)
+      const chs = getRecordEntry(draft.communities, communityId).channels;
+      getRecordEntry(draft.communities, communityId).channels = chs.some(
+        (ch) => ch.id === channelId
+      )
         ? chs
         : [
             ...chs,
@@ -116,7 +119,8 @@ export async function handleLoadUnreadCounts(communityId: string): Promise<void>
         const chIdx = community.channels.findIndex((ch) => ch.id === channelId);
         if (chIdx >= 0) {
           setCommunityState((draft) => {
-            draft.communities[communityId].channels[chIdx].unreadCount = unreadCount;
+            getRecordEntry(draft.communities, communityId).channels[chIdx].unreadCount =
+              unreadCount;
           });
         }
       }
@@ -130,8 +134,10 @@ export async function handleDeleteChannel(communityId: string, channelId: string
   try {
     await commands.deleteChannel(communityId, channelId);
     setCommunityState((draft) => {
-      const chs = draft.communities[communityId].channels;
-      draft.communities[communityId].channels = chs.filter((ch) => ch.id !== channelId);
+      const chs = getRecordEntry(draft.communities, communityId).channels;
+      getRecordEntry(draft.communities, communityId).channels = chs.filter(
+        (ch) => ch.id !== channelId
+      );
     });
     // If the deleted channel was selected, clear selection
     if (communityState.activeChannel === channelId) {
@@ -153,7 +159,7 @@ export async function handleRenameChannel(
   try {
     await commands.renameChannel(communityId, channelId, newName);
     setCommunityState((draft) => {
-      for (const row of draft["communities"][communityId]["channels"].filter(
+      for (const row of getRecordEntry(draft["communities"], communityId)["channels"].filter(
         (ch) => ch.id === channelId
       )) {
         row["name"] = newName;
@@ -175,8 +181,8 @@ export async function handleCreateCategory(communityId: string, name: string): P
         -1
       );
       setCommunityState((draft) => {
-        const cats = draft.communities[communityId].categories;
-        draft.communities[communityId].categories = [
+        const cats = getRecordEntry(draft.communities, communityId).categories;
+        getRecordEntry(draft.communities, communityId).categories = [
           ...cats,
           { id: categoryId, name, sortOrder: maxSortOrder + 1 },
         ];
@@ -192,13 +198,15 @@ export async function handleDeleteCategory(communityId: string, categoryId: stri
   try {
     await commands.deleteCategory(communityId, categoryId);
     setCommunityState((draft) => {
-      const cats = draft.communities[communityId].categories;
-      draft.communities[communityId].categories = cats.filter((cat) => cat.id !== categoryId);
+      const cats = getRecordEntry(draft.communities, communityId).categories;
+      getRecordEntry(draft.communities, communityId).categories = cats.filter(
+        (cat) => cat.id !== categoryId
+      );
     });
     // Unset categoryId on channels that belonged to this category
     setCommunityState((draft) => {
-      const chs = draft.communities[communityId].channels;
-      draft.communities[communityId].channels = chs.map((ch) =>
+      const chs = getRecordEntry(draft.communities, communityId).channels;
+      getRecordEntry(draft.communities, communityId).channels = chs.map((ch) =>
         ch.categoryId === categoryId ? { ...ch, categoryId: undefined } : ch
       );
     });
@@ -216,7 +224,7 @@ export async function handleRenameCategory(
   try {
     await commands.renameCategory(communityId, categoryId, newName);
     setCommunityState((draft) => {
-      for (const row of draft["communities"][communityId]["categories"].filter(
+      for (const row of getRecordEntry(draft["communities"], communityId)["categories"].filter(
         (cat) => cat.id === categoryId
       )) {
         row["name"] = newName;
@@ -236,7 +244,7 @@ export async function handleMoveChannel(
   try {
     await commands.moveChannel(communityId, channelId, categoryId);
     setCommunityState((draft) => {
-      for (const row of draft["communities"][communityId]["channels"].filter(
+      for (const row of getRecordEntry(draft["communities"], communityId)["channels"].filter(
         (ch) => ch.id === channelId
       )) {
         row["categoryId"] = categoryId ?? undefined;
@@ -256,7 +264,7 @@ export async function handleSetChannelTopic(
   try {
     await commands.setChannelTopic(communityId, channelId, topic);
     setCommunityState((draft) => {
-      for (const row of draft["communities"][communityId]["channels"].filter(
+      for (const row of getRecordEntry(draft["communities"], communityId)["channels"].filter(
         (ch) => ch.id === channelId
       )) {
         row["topic"] = topic;
@@ -276,7 +284,7 @@ export async function handleSetChannelForumTags(
   try {
     await commands.setChannelForumTags(communityId, channelId, forumTags);
     setCommunityState((draft) => {
-      for (const row of draft["communities"][communityId]["channels"].filter(
+      for (const row of getRecordEntry(draft["communities"], communityId)["channels"].filter(
         (ch) => ch.id === channelId
       )) {
         row["forumTags"] = forumTags.length > 0 ? forumTags : undefined;
@@ -296,8 +304,8 @@ export async function handleReorderChannels(
     await commands.reorderChannels(communityId, channelIds);
     // Optimistic update — reorder channels to match the specified order
     setCommunityState((draft) => {
-      const chs = draft.communities[communityId].channels;
-      draft.communities[communityId].channels = (() => {
+      const chs = getRecordEntry(draft.communities, communityId).channels;
+      getRecordEntry(draft.communities, communityId).channels = (() => {
         const ordered: typeof chs = [];
         for (const id of channelIds) {
           const ch = chs.find((c) => c.id === id);
@@ -324,8 +332,8 @@ export async function handleReorderCategories(
     await commands.reorderCategories(communityId, categoryIds);
     // Optimistic update — reassign sortOrder based on new ordering
     setCommunityState((draft) => {
-      const cats = draft.communities[communityId].categories;
-      draft.communities[communityId].categories = cats
+      const cats = getRecordEntry(draft.communities, communityId).categories;
+      getRecordEntry(draft.communities, communityId).categories = cats
         .map((cat) => {
           const newOrder = categoryIds.indexOf(cat.id);
           return newOrder >= 0 ? { ...cat, sortOrder: newOrder } : cat;
@@ -351,7 +359,8 @@ export async function handleSetSlowmode(
       const idx = community.channels.findIndex((ch) => ch.id === channelId);
       if (idx >= 0) {
         setCommunityState((draft) => {
-          draft.communities[communityId].channels[idx].slowmodeSeconds = seconds || undefined;
+          getRecordEntry(draft.communities, communityId).channels[idx].slowmodeSeconds =
+            seconds || undefined;
         });
       }
     }

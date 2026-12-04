@@ -5,6 +5,7 @@ import type { VoiceParticipant, VoiceSubscriptionEvent } from "../../ipc/channel
 import { commands } from "../../ipc/commands";
 import { announce } from "../../stores/announce.store";
 import { communityState, setCommunityState } from "../../stores/community.store";
+import { getRecordEntry, setRecordEntry } from "../../stores/record-entry";
 import { settingsState } from "../../stores/settings.store";
 import { addToast } from "../../stores/toast.store";
 import { setVideoSessionConfig } from "../../stores/video.store";
@@ -97,7 +98,7 @@ export function reduceSubscriptionCrypto(event: CommunitySubscriptionEvent): voi
 
   if (channel === null) {
     setCommunityState((draft) => {
-      draft.communities[community].mekGeneration = generation;
+      getRecordEntry(draft.communities, community).mekGeneration = generation;
     });
     return;
   }
@@ -105,7 +106,7 @@ export function reduceSubscriptionCrypto(event: CommunitySubscriptionEvent): voi
   const idx = communityState.communities[community].channels.findIndex((ch) => ch.id === channel);
   if (idx >= 0) {
     setCommunityState((draft) => {
-      draft.communities[community].channels[idx].mekGeneration = generation;
+      getRecordEntry(draft.communities, community).channels[idx].mekGeneration = generation;
     });
   }
 }
@@ -159,12 +160,16 @@ export function reduceSubscriptionVoice(event: VoiceSubscriptionEvent): void {
     if (!("community" in scope)) return;
     const { community, channel } = scope.community;
     setCommunityState((draft) => {
-      const prev = draft.voiceChannels[channel];
-      draft.voiceChannels[channel] = (() => {
-        const state = prev ?? { participants: [], mode: "mesh" as const, hostPseudonym: null };
-        if (state.participants.includes(pseudonym)) return state;
-        return { ...state, participants: [...state.participants, pseudonym] };
-      })();
+      const prev = getRecordEntry(draft.voiceChannels, channel);
+      setRecordEntry(
+        draft.voiceChannels,
+        channel,
+        (() => {
+          const state = prev ?? { participants: [], mode: "mesh" as const, hostPseudonym: null };
+          if (state.participants.includes(pseudonym)) return state;
+          return { ...state, participants: [...state.participants, pseudonym] };
+        })()
+      );
     });
     mirrorRosterAdd(community, channel, [{ pseudonymKey: pseudonym, displayName }]);
     return;
@@ -178,14 +183,18 @@ export function reduceSubscriptionVoice(event: VoiceSubscriptionEvent): void {
     if (!("community" in scope)) return;
     const { community, channel } = scope.community;
     setCommunityState((draft) => {
-      const prev = draft.voiceChannels[channel];
-      draft.voiceChannels[channel] = (() => {
-        const state = prev ?? { participants: [], mode: "mesh" as const, hostPseudonym: null };
-        const merged = Array.from(
-          new Set([...state.participants, ...participants.map((p) => p.pseudonymKey)])
-        );
-        return { ...state, participants: merged };
-      })();
+      const prev = getRecordEntry(draft.voiceChannels, channel);
+      setRecordEntry(
+        draft.voiceChannels,
+        channel,
+        (() => {
+          const state = prev ?? { participants: [], mode: "mesh" as const, hostPseudonym: null };
+          const merged = Array.from(
+            new Set([...state.participants, ...participants.map((p) => p.pseudonymKey)])
+          );
+          return { ...state, participants: merged };
+        })()
+      );
     });
     mirrorRosterAdd(
       community,
@@ -251,11 +260,15 @@ export function reduceSubscriptionVoice(event: VoiceSubscriptionEvent): void {
     if (!("community" in scope)) return;
     const channel = scope.community.channel;
     setCommunityState((draft) => {
-      const prev = draft.voiceChannels[channel];
-      draft.voiceChannels[channel] = (() => {
-        if (!prev) return prev;
-        return { ...prev, participants: prev.participants.filter((p) => p !== pseudonym) };
-      })();
+      const prev = getRecordEntry(draft.voiceChannels, channel);
+      setRecordEntry(
+        draft.voiceChannels,
+        channel,
+        (() => {
+          if (!prev) return prev;
+          return { ...prev, participants: prev.participants.filter((p) => p !== pseudonym) };
+        })()
+      );
     });
     if (voiceState.activeCallType === "community" && voiceState.channelId === channel) {
       setVoiceState((draft) => {
@@ -272,11 +285,15 @@ export function reduceSubscriptionVoice(event: VoiceSubscriptionEvent): void {
     const channel = scope.community.channel;
     // Update voice channel state
     setCommunityState((draft) => {
-      const prev = draft.voiceChannels[channel];
-      draft.voiceChannels[channel] = (() => {
-        const state = prev ?? { participants: [], mode: "mesh" as const, hostPseudonym: null };
-        return { ...state, mode: mode as "mesh" | "mcu", hostPseudonym };
-      })();
+      const prev = getRecordEntry(draft.voiceChannels, channel);
+      setRecordEntry(
+        draft.voiceChannels,
+        channel,
+        (() => {
+          const state = prev ?? { participants: [], mode: "mesh" as const, hostPseudonym: null };
+          return { ...state, mode: mode as "mesh" | "mcu", hostPseudonym };
+        })()
+      );
     });
     // Trigger the Rust set_voice_mode command so our local transport/MCU loop updates
     commands.setVoiceMode(mode, hostPseudonym ?? undefined).catch((e) => {
@@ -293,7 +310,7 @@ export function reduceSubscriptionVoice(event: VoiceSubscriptionEvent): void {
     // does not hold yet rather than write under a missing row.
     withCommunity(community, () =>
       setCommunityState((draft) => {
-        for (const row of draft["communities"][community]["channels"].filter(
+        for (const row of getRecordEntry(draft["communities"], community)["channels"].filter(
           (ch) => ch.id === channel
         )) {
           const ch = row;
@@ -307,17 +324,14 @@ export function reduceSubscriptionVoice(event: VoiceSubscriptionEvent): void {
       })
     );
     setCommunityState((draft) => {
-      const prev = draft.voiceChannels[channel];
-      draft.voiceChannels[channel] = (() => {
-        const state = prev ?? { participants: [], mode: "mcu" as const, hostPseudonym: null };
-        return {
-          ...state,
-          mode: "mcu",
-          speakers,
-          moderatorPseudonym,
-          topic: topic ?? state.topic ?? null,
-        };
-      })();
+      const state = getRecordEntry(draft.voiceChannels, channel);
+      setRecordEntry(draft.voiceChannels, channel, {
+        ...(state ?? { participants: [], hostPseudonym: null }),
+        mode: "mcu",
+        speakers,
+        moderatorPseudonym,
+        topic: topic ?? state?.topic ?? null,
+      });
     });
     void refreshStageHandRaises(community, channel);
     return;
@@ -328,13 +342,17 @@ export function reduceSubscriptionVoice(event: VoiceSubscriptionEvent): void {
     if (!("community" in scope)) return;
     const channel = scope.community.channel;
     setCommunityState((draft) => {
-      const prev = draft.voiceChannels[channel];
-      draft.voiceChannels[channel] = (() => {
-        const state = prev ?? { participants: [], mode: "mcu" as const, hostPseudonym: null };
-        const pendingRequests = state.pendingRequests ?? [];
-        if (pendingRequests.includes(requesterPseudonym)) return state;
-        return { ...state, pendingRequests: [...pendingRequests, requesterPseudonym] };
-      })();
+      const prev = getRecordEntry(draft.voiceChannels, channel);
+      setRecordEntry(
+        draft.voiceChannels,
+        channel,
+        (() => {
+          const state = prev ?? { participants: [], mode: "mcu" as const, hostPseudonym: null };
+          const pendingRequests = state.pendingRequests ?? [];
+          if (pendingRequests.includes(requesterPseudonym)) return state;
+          return { ...state, pendingRequests: [...pendingRequests, requesterPseudonym] };
+        })()
+      );
     });
     const requester = communityState.communities[scope.community.community]?.members.find(
       (member) => member.pseudonymKey === requesterPseudonym
@@ -351,16 +369,20 @@ export function reduceSubscriptionVoice(event: VoiceSubscriptionEvent): void {
     if (!("community" in scope)) return;
     const { community, channel } = scope.community;
     setCommunityState((draft) => {
-      const prev = draft.voiceChannels[channel];
-      draft.voiceChannels[channel] = (() => {
-        if (!prev) return prev;
-        return {
-          ...prev,
-          pendingRequests: (prev.pendingRequests ?? []).filter(
-            (value) => value !== requesterPseudonym
-          ),
-        };
-      })();
+      const prev = getRecordEntry(draft.voiceChannels, channel);
+      setRecordEntry(
+        draft.voiceChannels,
+        channel,
+        (() => {
+          if (!prev) return prev;
+          return {
+            ...prev,
+            pendingRequests: (prev.pendingRequests ?? []).filter(
+              (value) => value !== requesterPseudonym
+            ),
+          };
+        })()
+      );
     });
     void refreshStageHandRaises(community, channel);
     addToast(

@@ -3,6 +3,7 @@ import { isCommandError } from "../../ipc/commands/dto";
 import { eventAfter, readMark } from "../../stores/admission_events.store";
 import { clearBulkSelection } from "../../stores/chat.store";
 import { communityState, setCommunityState } from "../../stores/community.store";
+import { getRecordEntry, setRecordEntry } from "../../stores/record-entry";
 import { addToast } from "../../stores/toast.store";
 import { afterDraftReports, sendDraftReport } from "../../utils/draft_reports";
 import { errorMessage } from "../../utils/error";
@@ -25,9 +26,11 @@ export async function handleSendChannelMessage(
     );
     const status = result.status;
     setCommunityState((draft) => {
-      const msgs = draft.channelMessages[channelId];
-      draft.channelMessages[channelId] = (msgs ?? []).map((m) =>
-        m.serverMessageId === result.messageId ? { ...m, status } : m
+      const msgs = getRecordEntry(draft.channelMessages, channelId);
+      setRecordEntry(
+        draft.channelMessages,
+        channelId,
+        (msgs ?? []).map((m) => (m.serverMessageId === result.messageId ? { ...m, status } : m))
       );
     });
     if (result.status === "queued") {
@@ -90,25 +93,35 @@ export async function handleRetryChannelMessage(
   if (message?.status !== "failed") return;
 
   setCommunityState((draft) => {
-    const msgs = draft.channelMessages[channelId];
-    draft.channelMessages[channelId] = msgs.map((m) =>
-      m.id === messageId ? { ...m, status: "sending" as const } : m
+    const msgs = getRecordEntry(draft.channelMessages, channelId);
+    setRecordEntry(
+      draft.channelMessages,
+      channelId,
+      msgs.map((m) => (m.id === messageId ? { ...m, status: "sending" as const } : m))
     );
   });
 
   try {
     const result = await commands.sendChannelMessage(channelId, message.body);
     setCommunityState((draft) => {
-      const msgs = draft.channelMessages[channelId];
-      draft.channelMessages[channelId] = msgs.map((m) =>
-        m.id === messageId ? { ...m, status: result.status, serverMessageId: result.messageId } : m
+      const msgs = getRecordEntry(draft.channelMessages, channelId);
+      setRecordEntry(
+        draft.channelMessages,
+        channelId,
+        msgs.map((m) =>
+          m.id === messageId
+            ? { ...m, status: result.status, serverMessageId: result.messageId }
+            : m
+        )
       );
     });
   } catch {
     setCommunityState((draft) => {
-      const msgs = draft.channelMessages[channelId];
-      draft.channelMessages[channelId] = msgs.map((m) =>
-        m.id === messageId ? { ...m, status: "failed" as const } : m
+      const msgs = getRecordEntry(draft.channelMessages, channelId);
+      setRecordEntry(
+        draft.channelMessages,
+        channelId,
+        msgs.map((m) => (m.id === messageId ? { ...m, status: "failed" as const } : m))
       );
     });
   }
@@ -130,8 +143,8 @@ export async function handleLoadOlderMessages(
     if (messages.length === 0) return false;
     const mapped = transformMessages(messages);
     setCommunityState((draft) => {
-      const prev = draft.channelMessages[channelId];
-      draft.channelMessages[channelId] = [...mapped, ...(prev ?? [])];
+      const prev = getRecordEntry(draft.channelMessages, channelId);
+      setRecordEntry(draft.channelMessages, channelId, [...mapped, ...(prev ?? [])]);
     });
     return messages.length >= limit;
   } catch (e) {
@@ -144,15 +157,17 @@ export async function handleLoadChannelMessages(channelId: string, limit: number
   try {
     const mark = readMark();
     setCommunityState((draft) => {
-      const rows = draft.channelMessages[channelId];
-      draft.channelMessages[channelId] = rows ?? [];
+      const rows = getRecordEntry(draft.channelMessages, channelId);
+      setRecordEntry(draft.channelMessages, channelId, rows ?? []);
     });
     const messages = await commands.getChannelMessages(channelId, limit);
     const mapped = transformMessages(messages);
     setCommunityState((draft) => {
-      const existing = draft.channelMessages[channelId];
-      draft.channelMessages[channelId] = mergeRead(existing ?? [], mapped, (m) =>
-        eventAfter(m.serverMessageId, mark)
+      const existing = getRecordEntry(draft.channelMessages, channelId);
+      setRecordEntry(
+        draft.channelMessages,
+        channelId,
+        mergeRead(existing ?? [], mapped, (m) => eventAfter(m.serverMessageId, mark))
       );
     });
   } catch (e) {

@@ -1,6 +1,7 @@
 import { commands } from "../../ipc/commands";
 import type { CommunityAuditEntry, CommunityBanView } from "../../ipc/commands/dto";
 import { communityState, setCommunityState } from "../../stores/community.store";
+import { getRecordEntry } from "../../stores/record-entry";
 import { addToast } from "../../stores/toast.store";
 import { errorMessage } from "../../utils/error";
 
@@ -11,8 +12,8 @@ export async function handleRemoveCommunityMember(
   try {
     await commands.removeCommunityMember(communityId, pseudonymKey);
     setCommunityState((draft) => {
-      const members = draft.communities[communityId].members;
-      draft.communities[communityId].members = members.filter(
+      const members = getRecordEntry(draft.communities, communityId).members;
+      getRecordEntry(draft.communities, communityId).members = members.filter(
         (m) => m.pseudonymKey !== pseudonymKey
       );
     });
@@ -31,12 +32,12 @@ export async function handleUpdateCommunityInfo(
     await commands.updateCommunityInfo(communityId, name, description);
     if (name !== null) {
       setCommunityState((draft) => {
-        draft.communities[communityId].name = name;
+        getRecordEntry(draft.communities, communityId).name = name;
       });
     }
     if (description !== null) {
       setCommunityState((draft) => {
-        draft.communities[communityId].description = description;
+        getRecordEntry(draft.communities, communityId).description = description;
       });
     }
   } catch (e) {
@@ -49,8 +50,8 @@ export async function handleBanMember(communityId: string, pseudonymKey: string)
   try {
     await commands.banMember(communityId, pseudonymKey);
     setCommunityState((draft) => {
-      const members = draft.communities[communityId].members;
-      draft.communities[communityId].members = members.filter(
+      const members = getRecordEntry(draft.communities, communityId).members;
+      getRecordEntry(draft.communities, communityId).members = members.filter(
         (m) => m.pseudonymKey !== pseudonymKey
       );
     });
@@ -155,7 +156,7 @@ export async function handleTimeoutMember(
       const idx = community.members.findIndex((m) => m.pseudonymKey === pseudonymKey);
       if (idx >= 0) {
         setCommunityState((draft) => {
-          draft.communities[communityId].members[idx].timeoutUntil = timeoutUntil;
+          getRecordEntry(draft.communities, communityId).members[idx].timeoutUntil = timeoutUntil;
         });
       }
     }
@@ -177,7 +178,7 @@ export async function handleRemoveTimeout(
       const idx = community.members.findIndex((m) => m.pseudonymKey === pseudonymKey);
       if (idx >= 0) {
         setCommunityState((draft) => {
-          draft.communities[communityId].members[idx].timeoutUntil = null;
+          getRecordEntry(draft.communities, communityId).members[idx].timeoutUntil = null;
         });
       }
     }

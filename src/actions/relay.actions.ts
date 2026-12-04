@@ -1,4 +1,5 @@
 import { commands } from "../ipc/commands";
+import { setRecordEntry } from "../stores/record-entry";
 import { relayState, setRelayState } from "../stores/relay.store";
 
 /// Hydrate the relay store from SQLite — both the friends we relay for
@@ -24,14 +25,14 @@ export async function handleHydrateRelayState(): Promise<void> {
 export async function handleVolunteerRelay(friendPublicKey: string): Promise<void> {
   await commands.volunteerRelay(friendPublicKey);
   setRelayState((draft) => {
-    draft.volunteeredFor[friendPublicKey] = true;
+    setRecordEntry(draft.volunteeredFor, friendPublicKey, true);
   });
 }
 
 export async function handleRevokeRelay(friendPublicKey: string): Promise<void> {
   await commands.revokeRelay(friendPublicKey);
   setRelayState((draft) => {
-    draft.volunteeredFor[friendPublicKey] = undefined!;
+    setRecordEntry(draft.volunteeredFor, friendPublicKey, undefined!);
   });
 }
 

@@ -1,6 +1,7 @@
 import { loadTransfers } from "../actions/transfer.actions";
 import { subscribeTransfers, type UnlistenFn } from "../ipc/channels";
 import type { TransferEvent } from "../ipc/commands/dto_transfer";
+import { deleteRecordEntry, getRecordEntry } from "../stores/record-entry";
 import { setTransfersState, transfersState } from "../stores/transfers.store";
 
 // File transfers (plan E7.2 G12): the Host's list, kept by its events. An
@@ -12,12 +13,8 @@ function applyTransferEvent(event: TransferEvent): void {
   if ("removed" in event) {
     const id = event.removed.attachmentId;
     setTransfersState((draft) => {
-      const order = draft.order;
-      draft.order = order.filter((o) => o !== id);
-    });
-    setTransfersState((draft) => {
-      const rows = draft.rows;
-      delete rows[id];
+      deleteRecordEntry(draft.rows, id);
+      draft.order = draft.order.filter((o) => o !== id);
     });
     return;
   }
@@ -33,12 +30,12 @@ function applyTransferEvent(event: TransferEvent): void {
   }
   if ("stateChanged" in event) {
     setTransfersState((draft) => {
-      draft.rows[id].state = event.stateChanged.state;
+      getRecordEntry(draft.rows, id).state = event.stateChanged.state;
     });
   } else if ("progress" in event) {
     const { chunksDone, chunkCount, bytesDone, total } = event.progress;
     setTransfersState((draft) => {
-      Object.assign(draft.rows[id], { chunksDone, chunkCount, bytesDone, total });
+      Object.assign(getRecordEntry(draft.rows, id), { chunksDone, chunkCount, bytesDone, total });
     });
   } else {
     // The finished row's time and path are the Host's: read them back.

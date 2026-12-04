@@ -6,6 +6,7 @@ import { eventAfter, readMark } from "../../stores/admission_events.store";
 import type { Message } from "../../stores/chat.store";
 import { communityState, setCommunityState } from "../../stores/community.store";
 import { takeEarlySendState } from "../../stores/early_send.store";
+import { getRecordEntry, setRecordEntry } from "../../stores/record-entry";
 import { addToast } from "../../stores/toast.store";
 import { errorMessage } from "../../utils/error";
 import { mergeRead } from "../../utils/message_merge";
@@ -41,7 +42,7 @@ export async function handleLoadEvents(communityId: string): Promise<void> {
   try {
     const events = await commands.getEvents(communityId);
     setCommunityState((draft) => {
-      draft.communities[communityId].events = events.map(transformEvent);
+      getRecordEntry(draft.communities, communityId).events = events.map(transformEvent);
     });
   } catch (e) {
     console.error("Failed to load events:", e);
@@ -158,7 +159,7 @@ export async function handleLoadChannelThreads(
     // an archived one can be opened and reopened (walk 18 (b)).
     const threads = await commands.getChannelThreads(communityId, channelId);
     setCommunityState((draft) => {
-      draft.channelThreads[channelId] = threads;
+      setRecordEntry(draft.channelThreads, channelId, threads);
     });
   } catch (e) {
     // The Host refuses the list when we may no longer view the channel (a
@@ -169,7 +170,7 @@ export async function handleLoadChannelThreads(
       // already empty (another permission event) stays quiet.
       const shown = (communityState.channelThreads[channelId]?.length ?? 0) > 0;
       setCommunityState((draft) => {
-        draft.channelThreads[channelId] = [];
+        setRecordEntry(draft.channelThreads, channelId, []);
       });
       if (shown) addToast(e.data.message, "info");
       return;
@@ -215,12 +216,16 @@ export async function handleCreateForumPost(
     };
     // Our own event may have shown the starter first: merged by its id.
     setCommunityState((draft) => {
-      const prev = draft.threadMessages[created.threadId];
-      draft.threadMessages[created.threadId] = prior
-        ? (prev ?? []).map((m) =>
-            m.serverMessageId === created.starterMessageId ? { ...m, ...state } : m
-          )
-        : [...(prev ?? []), starter];
+      const prev = getRecordEntry(draft.threadMessages, created.threadId);
+      setRecordEntry(
+        draft.threadMessages,
+        created.threadId,
+        prior
+          ? (prev ?? []).map((m) =>
+              m.serverMessageId === created.starterMessageId ? { ...m, ...state } : m
+            )
+          : [...(prev ?? []), starter]
+      );
     });
     await handleLoadChannelThreads(communityId, channelId);
     return created.threadId;
@@ -250,8 +255,8 @@ export async function handleSendThreadMessage(
     status: "sending",
   };
   setCommunityState((draft) => {
-    const prev = draft.threadMessages[threadId];
-    draft.threadMessages[threadId] = [...(prev ?? []), message];
+    const prev = getRecordEntry(draft.threadMessages, threadId);
+    setRecordEntry(draft.threadMessages, threadId, [...(prev ?? []), message]);
   });
 
   const archivedIn = Object.values(communityState.channelThreads)
@@ -265,9 +270,11 @@ export async function handleSendThreadMessage(
     const row = (communityState.threadMessages[threadId] ?? []).find((m) => m.id === tempId);
     const state = ownPostState(row, sent.messageId, sent.sendState);
     setCommunityState((draft) => {
-      const msgs = draft.threadMessages[threadId];
-      draft.threadMessages[threadId] = msgs.map((m) =>
-        m.id === tempId ? { ...m, serverMessageId: sent.messageId, ...state } : m
+      const msgs = getRecordEntry(draft.threadMessages, threadId);
+      setRecordEntry(
+        draft.threadMessages,
+        threadId,
+        msgs.map((m) => (m.id === tempId ? { ...m, serverMessageId: sent.messageId, ...state } : m))
       );
     });
     // A reply after the archive revives the thread (the Host's listing,
@@ -277,9 +284,11 @@ export async function handleSendThreadMessage(
     console.error("Thread message refused:", e);
     addToast(errorMessage(e), "error");
     setCommunityState((draft) => {
-      const msgs = draft.threadMessages[threadId];
-      draft.threadMessages[threadId] = msgs.map((m) =>
-        m.id === tempId ? { ...m, status: "failed" as const } : m
+      const msgs = getRecordEntry(draft.threadMessages, threadId);
+      setRecordEntry(
+        draft.threadMessages,
+        threadId,
+        msgs.map((m) => (m.id === tempId ? { ...m, status: "failed" as const } : m))
       );
     });
   }
@@ -293,8 +302,8 @@ export async function handleLoadThreadMessages(
   try {
     const mark = readMark();
     setCommunityState((draft) => {
-      const rows = draft.threadMessages[threadId];
-      draft.threadMessages[threadId] = rows ?? [];
+      const rows = getRecordEntry(draft.threadMessages, threadId);
+      setRecordEntry(draft.threadMessages, threadId, rows ?? []);
     });
     const messages = await commands.getThreadMessages(communityId, threadId, limit);
     const mapped = transformMessages(messages);
@@ -303,9 +312,11 @@ export async function handleLoadThreadMessages(
     // replies may be loaded beyond it: the channel's read merge keeps both,
     // and refreshes every row the page holds (CP1: a held reply judged).
     setCommunityState((draft) => {
-      const prev = draft.threadMessages[threadId];
-      draft.threadMessages[threadId] = mergeRead(prev ?? [], mapped, (m) =>
-        eventAfter(m.serverMessageId, mark)
+      const prev = getRecordEntry(draft.threadMessages, threadId);
+      setRecordEntry(
+        draft.threadMessages,
+        threadId,
+        mergeRead(prev ?? [], mapped, (m) => eventAfter(m.serverMessageId, mark))
       );
     });
   } catch (e) {
@@ -342,11 +353,11 @@ export async function handleAddGameServer(
     const serverId = await commands.addGameServer(communityId, gameId, label, address);
     // Optimistically add to store
     setCommunityState((draft) => {
-      const prev = draft.gameServers[communityId];
-      draft.gameServers[communityId] = [
+      const prev = getRecordEntry(draft.gameServers, communityId);
+      setRecordEntry(draft.gameServers, communityId, [
         ...(prev ?? []),
         { id: serverId, gameId, label, address, addedBy: "", createdAt: Date.now() },
-      ];
+      ]);
     });
     return serverId;
   } catch (e) {
@@ -360,8 +371,12 @@ export async function handleRemoveGameServer(communityId: string, serverId: stri
   try {
     await commands.removeGameServer(communityId, serverId);
     setCommunityState((draft) => {
-      const prev = draft.gameServers[communityId];
-      draft.gameServers[communityId] = (prev ?? []).filter((s) => s.id !== serverId);
+      const prev = getRecordEntry(draft.gameServers, communityId);
+      setRecordEntry(
+        draft.gameServers,
+        communityId,
+        (prev ?? []).filter((s) => s.id !== serverId)
+      );
     });
   } catch (e) {
     console.error("Failed to remove game server:", e);
@@ -373,7 +388,7 @@ export async function handleLoadGameServers(communityId: string): Promise<void> 
   try {
     const servers = await commands.getGameServers(communityId);
     setCommunityState((draft) => {
-      draft.gameServers[communityId] = servers;
+      setRecordEntry(draft.gameServers, communityId, servers);
     });
   } catch (e) {
     console.error("Failed to load game servers:", e);

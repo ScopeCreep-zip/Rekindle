@@ -9,6 +9,7 @@ import {
 } from "../ipc/channels/chat_events";
 import type { SendState } from "../ipc/commands";
 import { groupDmState, setGroupDmState } from "../stores/group-dm.store";
+import { getRecordEntry, setRecordEntry } from "../stores/record-entry";
 import { withOwnRow } from "../utils/own_rows";
 import { transformDmMessage, transformHistoryGap } from "../utils/transformers";
 
@@ -28,7 +29,7 @@ function applyListEvent(event: GroupDmEvent): void {
     const { groupId, name } = event.renamed;
     if (groupDmState.groups[groupId])
       setGroupDmState((draft) => {
-        draft.groups[groupId].name = name;
+        getRecordEntry(draft.groups, groupId).name = name;
       });
   }
 }
@@ -49,10 +50,10 @@ function applySendStatus(
   const idx = convo.messages.findIndex((m) => m.serverMessageId === clientId);
   if (idx < 0) return;
   setGroupDmState((draft) => {
-    draft.conversations[groupId].messages[idx].status = state;
+    getRecordEntry(draft.conversations, groupId).messages[idx].status = state;
   });
   setGroupDmState((draft) => {
-    draft.conversations[groupId].messages[idx].retry = retry;
+    getRecordEntry(draft.conversations, groupId).messages[idx].retry = retry;
   });
 }
 
@@ -66,13 +67,13 @@ function upsertOwnRow(groupId: string, row: ReturnType<typeof transformDmMessage
   const convo = groupDmState.conversations[groupId];
   if (!convo) {
     setGroupDmState((draft) => {
-      draft.conversations[groupId] = { messages: [row], typing: {} };
+      setRecordEntry(draft.conversations, groupId, { messages: [row], typing: {} });
     });
     return;
   }
   setGroupDmState((draft) => {
-    const msgs = draft.conversations[groupId].messages;
-    draft.conversations[groupId].messages = withOwnRow(msgs, row);
+    const msgs = getRecordEntry(draft.conversations, groupId).messages;
+    getRecordEntry(draft.conversations, groupId).messages = withOwnRow(msgs, row);
   });
 }
 
@@ -83,7 +84,7 @@ function appendMessage(
   const convo = groupDmState.conversations[groupId];
   if (!convo) {
     setGroupDmState((draft) => {
-      draft.conversations[groupId] = { messages: [], typing: {} };
+      setRecordEntry(draft.conversations, groupId, { messages: [], typing: {} });
     });
   } else if (convo.messages.some((x) => x.serverMessageId === m.messageId)) {
     return;
@@ -108,11 +109,11 @@ function appendMessage(
   row.expireSeconds = undefined;
   row.expireAt = undefined;
   setGroupDmState((draft) => {
-    const rows = draft.conversations[groupId].messages;
-    draft.conversations[groupId].messages = [...rows, row];
+    const rows = getRecordEntry(draft.conversations, groupId).messages;
+    getRecordEntry(draft.conversations, groupId).messages = [...rows, row];
   });
   setGroupDmState((draft) => {
-    draft.conversations[groupId].typing[m.sender.publicKey] = null;
+    setRecordEntry(getRecordEntry(draft.conversations, groupId).typing, m.sender.publicKey, null);
   });
 }
 
@@ -124,7 +125,7 @@ function applyHistoryGap(groupId: string, member: string, throughSeq: number): v
   const convo = groupDmState.conversations[groupId];
   if (!convo) {
     setGroupDmState((draft) => {
-      draft.conversations[groupId] = { messages: [marker], typing: {} };
+      setRecordEntry(draft.conversations, groupId, { messages: [marker], typing: {} });
     });
     return;
   }
@@ -133,19 +134,19 @@ function applyHistoryGap(groupId: string, member: string, throughSeq: number): v
   );
   if (held) return;
   setGroupDmState((draft) => {
-    const msgs = draft.conversations[groupId].messages;
-    draft.conversations[groupId].messages = [...msgs, marker];
+    const msgs = getRecordEntry(draft.conversations, groupId).messages;
+    getRecordEntry(draft.conversations, groupId).messages = [...msgs, marker];
   });
 }
 
 function setTyping(groupId: string, who: string, name: string | null): void {
   if (!groupDmState.conversations[groupId]) {
     setGroupDmState((draft) => {
-      draft.conversations[groupId] = { messages: [], typing: {} };
+      setRecordEntry(draft.conversations, groupId, { messages: [], typing: {} });
     });
   }
   setGroupDmState((draft) => {
-    draft.conversations[groupId].typing[who] = name;
+    setRecordEntry(getRecordEntry(draft.conversations, groupId).typing, who, name);
   });
 }
 
@@ -162,12 +163,12 @@ function applyDisappearing(
     const notice = applyTimerChanged(change, ownKey());
     if (!groupDmState.conversations[groupId]) {
       setGroupDmState((draft) => {
-        draft.conversations[groupId] = { messages: [], typing: {} };
+        setRecordEntry(draft.conversations, groupId, { messages: [], typing: {} });
       });
     }
     setGroupDmState((draft) => {
-      const rows = draft.conversations[groupId].messages;
-      draft.conversations[groupId].messages = [...rows, notice];
+      const rows = getRecordEntry(draft.conversations, groupId).messages;
+      getRecordEntry(draft.conversations, groupId).messages = [...rows, notice];
     });
     return;
   }
@@ -175,8 +176,8 @@ function applyDisappearing(
     const gone = event.messagesExpired;
     if (conversationId(gone.context) !== groupId || !groupDmState.conversations[groupId]) return;
     setGroupDmState((draft) => {
-      const rows = draft.conversations[groupId].messages;
-      draft.conversations[groupId].messages = withoutExpired(rows, gone.clientIds);
+      const rows = getRecordEntry(draft.conversations, groupId).messages;
+      getRecordEntry(draft.conversations, groupId).messages = withoutExpired(rows, gone.clientIds);
     });
   }
 }

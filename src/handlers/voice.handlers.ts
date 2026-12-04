@@ -8,6 +8,7 @@
 
 import { subscribeVoiceEvents, type UnlistenFn } from "../ipc/channels";
 import { friendsState, setFriendsState } from "../stores/friends.store";
+import { getRecordEntry } from "../stores/record-entry";
 
 export function subscribeBuddyListVoiceEvents(): Promise<UnlistenFn> {
   return subscribeVoiceEvents((event) => {
@@ -15,14 +16,14 @@ export function subscribeBuddyListVoiceEvents(): Promise<UnlistenFn> {
       const { pseudonym } = event.joined;
       if (friendsState.friends[pseudonym]) {
         setFriendsState((draft) => {
-          draft.friends[pseudonym].voiceChannel = "active";
+          getRecordEntry(draft.friends, pseudonym).voiceChannel = "active";
         });
       }
     } else if ("left" in event) {
       const { pseudonym } = event.left;
       if (friendsState.friends[pseudonym]) {
         setFriendsState((draft) => {
-          draft.friends[pseudonym].voiceChannel = null;
+          getRecordEntry(draft.friends, pseudonym).voiceChannel = null;
         });
       }
     }

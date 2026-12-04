@@ -9,6 +9,7 @@ import {
   setCommunityMembers,
   setCommunityState,
 } from "../../stores/community.store";
+import { setRecordEntry } from "../../stores/record-entry";
 import { transformCommunityDetail, transformMember } from "../../utils/transformers";
 
 // An event can name a community this window does not hold yet (one just
@@ -30,7 +31,7 @@ function rereadCommunity(community: string): Promise<boolean> {
       // Not one of ours: the event is not this window's to apply.
       if (!detail) return false;
       setCommunityState((draft) => {
-        draft.communities[community] = transformCommunityDetail(detail);
+        setRecordEntry(draft.communities, community, transformCommunityDetail(detail));
       });
       const members = await commands.getCommunityMembers(community);
       setCommunityMembers(community, members.map(transformMember));

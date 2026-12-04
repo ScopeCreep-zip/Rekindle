@@ -1,5 +1,6 @@
 import { createStore } from "solid-js";
 import type { SessionVideoConfig } from "../ipc/commands";
+import { setRecordEntry } from "./record-entry";
 
 /**
  * Phase B / C — per-(community, channel) `SessionVideoConfig` cache.
@@ -52,7 +53,7 @@ export function setVideoSessionConfig(
   config: SessionVideoConfig
 ): void {
   setVideoState((draft) => {
-    draft.configs[configKey(communityId, channelId)] = config;
+    setRecordEntry(draft.configs, configKey(communityId, channelId), config);
   });
 }
 
@@ -69,7 +70,7 @@ export function videoSessionConfigFor(
 
 export function setDmPeerDecodeCodecs(peerPubkey: string, codecs: string[]): void {
   setVideoState((draft) => {
-    draft.dmPeerDecodeCodecs[peerPubkey] = codecs;
+    setRecordEntry(draft.dmPeerDecodeCodecs, peerPubkey, codecs);
   });
 }
 

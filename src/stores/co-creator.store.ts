@@ -13,6 +13,7 @@
 import { createStore } from "solid-js";
 import type { FriendEvent } from "../ipc/channels/chat_events";
 import type { CoCreationSnapshot } from "../ipc/commands/community";
+import { deleteRecordEntry, getRecordEntry, setRecordEntry } from "./record-entry";
 
 /** A friend's invite to co-create `communityName`, held until answered. */
 interface CreatorInvite {
@@ -62,7 +63,7 @@ export function applyCoCreatorEvent(friend: FriendEvent): boolean {
     const { peerKey, anchor, communityName } = friend.creatorInvited;
     touch(`i:${anchor}`);
     setCoCreatorState((draft) => {
-      draft.invites[anchor] = { anchor, peerKey, communityName };
+      setRecordEntry(draft.invites, anchor, { anchor, peerKey, communityName });
     });
     return true;
   }
@@ -76,8 +77,9 @@ export function applyCoCreatorEvent(friend: FriendEvent): boolean {
     const { peerKey, anchor, status } = friend.coCreatorStatus;
     touch(`s:${anchor}:${peerKey}`);
     setCoCreatorState((draft) => {
-      const all = draft.statuses;
-      all[anchor] = { ...(all[anchor] ?? {}), [peerKey]: status };
+      const known = { ...getRecordEntry(draft.statuses, anchor) };
+      setRecordEntry(known, peerKey, status);
+      setRecordEntry(draft.statuses, anchor, known);
     });
     return true;
   }
@@ -85,7 +87,7 @@ export function applyCoCreatorEvent(friend: FriendEvent): boolean {
     const { anchor, created } = friend.coCreationFinished;
     touch(`f:${anchor}`);
     setCoCreatorState((draft) => {
-      draft.finished[anchor] = created;
+      setRecordEntry(draft.finished, anchor, created);
     });
     return true;
   }
@@ -104,15 +106,16 @@ export function applyCoCreationSnapshot(snapshot: CoCreationSnapshot, before: nu
   const fresh = (key: string): boolean => (setBy.get(key) ?? 0) <= before;
   setCoCreatorState((s) => {
     for (const { anchor, peerKey, communityName } of snapshot.invites) {
-      if (fresh(`i:${anchor}`)) s.invites[anchor] = { anchor, peerKey, communityName };
+      if (fresh(`i:${anchor}`))
+        setRecordEntry(s.invites, anchor, { anchor, peerKey, communityName });
     }
     for (const creation of snapshot.creations) {
       if (!fresh(`f:${creation.anchor}`)) continue;
-      const known = s.statuses[creation.anchor] ?? {};
+      const known = getRecordEntry(s.statuses, creation.anchor) ?? {};
       for (const { peerKey, status } of creation.coCreators) {
-        if (fresh(`s:${creation.anchor}:${peerKey}`)) known[peerKey] = status;
+        if (fresh(`s:${creation.anchor}:${peerKey}`)) setRecordEntry(known, peerKey, status);
       }
-      s.statuses[creation.anchor] = known;
+      setRecordEntry(s.statuses, creation.anchor, known);
       s.watching ??= { anchor: creation.anchor, name: creation.name };
     }
   });
@@ -121,8 +124,7 @@ export function applyCoCreationSnapshot(snapshot: CoCreationSnapshot, before: nu
 /** Forget a held invite: answered, or withdrawn by its inviter. */
 export function dropCreatorInvite(anchor: string): void {
   setCoCreatorState((draft) => {
-    const all = draft.invites;
-    delete all[anchor];
+    deleteRecordEntry(draft.invites, anchor);
   });
 }
 
@@ -130,9 +132,11 @@ export function dropCreatorInvite(anchor: string): void {
  *  the Host listed as pending that no event has stated yet. */
 export function watchCreation(anchor: string, name: string, pending: string[]): void {
   setCoCreatorState((s) => {
-    const known = s.statuses[anchor] ?? {};
-    for (const peer of pending) known[peer] ??= "pending";
-    s.statuses[anchor] = known;
+    const known = getRecordEntry(s.statuses, anchor) ?? {};
+    for (const peer of pending) {
+      if (getRecordEntry(known, peer) == null) setRecordEntry(known, peer, "pending");
+    }
+    setRecordEntry(s.statuses, anchor, known);
     s.watching = { anchor, name };
   });
 }
@@ -141,8 +145,8 @@ export function watchCreation(anchor: string, name: string, pending: string[]): 
 export function stopWatchingCreation(): void {
   setCoCreatorState((s) => {
     if (s.watching) {
-      delete s.statuses[s.watching.anchor];
-      delete s.finished[s.watching.anchor];
+      deleteRecordEntry(s.statuses, s.watching.anchor);
+      deleteRecordEntry(s.finished, s.watching.anchor);
     }
     s.watching = null;
   });

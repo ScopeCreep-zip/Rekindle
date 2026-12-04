@@ -3,6 +3,7 @@ import { commands } from "../../ipc/commands";
 import type { CommunityProfilePatch, WelcomeScreen } from "../../ipc/commands/dto";
 import { isCommandError } from "../../ipc/commands/dto";
 import { communityState, setCommunityState } from "../../stores/community.store";
+import { getRecordEntry } from "../../stores/record-entry";
 import { addToast } from "../../stores/toast.store";
 import { decodeBase64ToBytes } from "../../utils/base64";
 import { errorMessage } from "../../utils/error";
@@ -21,7 +22,7 @@ export async function handleUpdateCommunityProfile(
     const detail = (await commands.getCommunityDetails()).find((d) => d.id === communityId);
     if (detail) {
       setCommunityState((draft) => {
-        Object.assign(draft.communities[communityId], {
+        Object.assign(getRecordEntry(draft.communities, communityId), {
           myBio: detail.myBio ?? null,
           myPronouns: detail.myPronouns ?? null,
           myThemeColor: detail.myThemeColor ?? null,
@@ -162,7 +163,7 @@ export async function handleSetNotificationOverride(
     const index = community.channels.findIndex((channel) => channel.id === channelId);
     if (index >= 0) {
       setCommunityState((draft) => {
-        draft.communities[communityId].channels[index].notificationLevel = level;
+        getRecordEntry(draft.communities, communityId).channels[index].notificationLevel = level;
       });
     }
   } catch (e) {
@@ -188,7 +189,8 @@ export async function handleSetChannelNotificationSound(
     const index = community.channels.findIndex((channel) => channel.id === channelId);
     if (index >= 0) {
       setCommunityState((draft) => {
-        draft.communities[communityId].channels[index].notificationSoundRef = soundRef;
+        getRecordEntry(draft.communities, communityId).channels[index].notificationSoundRef =
+          soundRef;
       });
     }
     addToast("Notification sound updated", "success");
@@ -204,7 +206,7 @@ export async function handleLoadOnboardingConfig(communityId: string): Promise<v
   try {
     const config = await commands.getOnboardingConfig(communityId);
     setCommunityState((draft) => {
-      draft.communities[communityId].onboardingConfig = config;
+      getRecordEntry(draft.communities, communityId).onboardingConfig = config;
     });
   } catch (e) {
     console.error("Failed to load onboarding config:", e);
@@ -239,7 +241,7 @@ export async function handleLoadWelcomeScreen(communityId: string): Promise<void
       // dropped the rest of that update (walk W6b, a mock's `[]`).
       console.error("Malformed welcome screen answer:", answer);
       setCommunityState((draft) => {
-        draft.communities[communityId].welcomeScreen = undefined;
+        getRecordEntry(draft.communities, communityId).welcomeScreen = undefined;
       });
       return;
     }
@@ -248,7 +250,7 @@ export async function handleLoadWelcomeScreen(communityId: string): Promise<void
     // page shown on every open.
     const isSet = answer.description !== "" || answer.channels.length > 0;
     setCommunityState((draft) => {
-      draft.communities[communityId].welcomeScreen = isSet ? answer : undefined;
+      getRecordEntry(draft.communities, communityId).welcomeScreen = isSet ? answer : undefined;
     });
   } catch (e) {
     console.error("Failed to load welcome screen:", e);
@@ -268,7 +270,7 @@ export async function handleSubmitOnboarding(
     // covers the local device (send_to_mesh excludes loopback).
     await commands.markOnboardingComplete(communityId);
     setCommunityState((draft) => {
-      draft.communities[communityId].onboardingComplete = true;
+      getRecordEntry(draft.communities, communityId).onboardingComplete = true;
     });
     return true;
   } catch (e) {

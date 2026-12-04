@@ -1,5 +1,6 @@
 import { commands } from "../../ipc/commands";
 import { communityState, setCommunityState } from "../../stores/community.store";
+import { getRecordEntry } from "../../stores/record-entry";
 import { addToast } from "../../stores/toast.store";
 import { computeDisplayRoleName } from "./shared";
 
@@ -19,13 +20,11 @@ export async function handleAssignRole(
         ? community.members[memberIdx].roleIds
         : [...community.members[memberIdx].roleIds, roleId];
       setCommunityState((draft) => {
-        draft.communities[communityId].members[memberIdx].roleIds = nextRoleIds;
+        getRecordEntry(draft.communities, communityId).members[memberIdx].roleIds = nextRoleIds;
       });
       setCommunityState((draft) => {
-        draft.communities[communityId].members[memberIdx].displayRole = computeDisplayRoleName(
-          nextRoleIds,
-          community.roles
-        );
+        getRecordEntry(draft.communities, communityId).members[memberIdx].displayRole =
+          computeDisplayRoleName(nextRoleIds, community.roles);
       });
     }
   } catch (e) {
@@ -48,13 +47,11 @@ export async function handleUnassignRole(
     if (community && memberIdx >= 0) {
       const nextRoleIds = community.members[memberIdx].roleIds.filter((id) => id !== roleId);
       setCommunityState((draft) => {
-        draft.communities[communityId].members[memberIdx].roleIds = nextRoleIds;
+        getRecordEntry(draft.communities, communityId).members[memberIdx].roleIds = nextRoleIds;
       });
       setCommunityState((draft) => {
-        draft.communities[communityId].members[memberIdx].displayRole = computeDisplayRoleName(
-          nextRoleIds,
-          community.roles
-        );
+        getRecordEntry(draft.communities, communityId).members[memberIdx].displayRole =
+          computeDisplayRoleName(nextRoleIds, community.roles);
       });
     }
   } catch (e) {
@@ -128,7 +125,7 @@ export async function handleEditRole(
         if (mentionable !== null) updated.mentionable = mentionable;
         if (selfAssignable !== null) updated.selfAssignable = selfAssignable;
         setCommunityState((draft) => {
-          draft.communities[communityId].roles[idx] = updated;
+          getRecordEntry(draft.communities, communityId).roles[idx] = updated;
         });
       }
     }
@@ -145,22 +142,23 @@ export async function handleDeleteRole(communityId: string, roleId: string): Pro
     const community = communityState.communities[communityId];
     if (community) {
       setCommunityState((draft) => {
-        draft.communities[communityId].roles = community.roles.filter((r) => r.id !== roleId);
+        getRecordEntry(draft.communities, communityId).roles = community.roles.filter(
+          (r) => r.id !== roleId
+        );
       });
       // Scrub the deleted roleId from all members
       community.members.forEach((member, idx) => {
         if (member.roleIds.includes(roleId)) {
           setCommunityState((draft) => {
-            draft.communities[communityId].members[idx].roleIds = member.roleIds.filter(
-              (id) => id !== roleId
-            );
+            getRecordEntry(draft.communities, communityId).members[idx].roleIds =
+              member.roleIds.filter((id) => id !== roleId);
           });
         }
       });
       // Scrub from myRoleIds
       if (community.myRoleIds.includes(roleId)) {
         setCommunityState((draft) => {
-          draft.communities[communityId].myRoleIds = community.myRoleIds.filter(
+          getRecordEntry(draft.communities, communityId).myRoleIds = community.myRoleIds.filter(
             (id) => id !== roleId
           );
         });
@@ -180,7 +178,7 @@ export async function handleSelfAssignRole(communityId: string, roleId: string):
     if (!community || !myPseudonymKey) return;
     if (!community.myRoleIds.includes(roleId)) {
       setCommunityState((draft) => {
-        draft.communities[communityId].myRoleIds = [...community.myRoleIds, roleId];
+        getRecordEntry(draft.communities, communityId).myRoleIds = [...community.myRoleIds, roleId];
       });
     }
     const memberIdx = community.members.findIndex(
@@ -189,13 +187,11 @@ export async function handleSelfAssignRole(communityId: string, roleId: string):
     if (memberIdx >= 0 && !community.members[memberIdx].roleIds.includes(roleId)) {
       const nextRoleIds = [...community.members[memberIdx].roleIds, roleId];
       setCommunityState((draft) => {
-        draft.communities[communityId].members[memberIdx].roleIds = nextRoleIds;
+        getRecordEntry(draft.communities, communityId).members[memberIdx].roleIds = nextRoleIds;
       });
       setCommunityState((draft) => {
-        draft.communities[communityId].members[memberIdx].displayRole = computeDisplayRoleName(
-          nextRoleIds,
-          community.roles
-        );
+        getRecordEntry(draft.communities, communityId).members[memberIdx].displayRole =
+          computeDisplayRoleName(nextRoleIds, community.roles);
       });
     }
   } catch (e) {
@@ -211,7 +207,9 @@ export async function handleSelfUnassignRole(communityId: string, roleId: string
     const myPseudonymKey = community?.myPseudonymKey;
     if (!community || !myPseudonymKey) return;
     setCommunityState((draft) => {
-      draft.communities[communityId].myRoleIds = community.myRoleIds.filter((id) => id !== roleId);
+      getRecordEntry(draft.communities, communityId).myRoleIds = community.myRoleIds.filter(
+        (id) => id !== roleId
+      );
     });
     const memberIdx = community.members.findIndex(
       (member) => member.pseudonymKey === myPseudonymKey
@@ -219,13 +217,11 @@ export async function handleSelfUnassignRole(communityId: string, roleId: string
     if (memberIdx >= 0) {
       const nextRoleIds = community.members[memberIdx].roleIds.filter((id) => id !== roleId);
       setCommunityState((draft) => {
-        draft.communities[communityId].members[memberIdx].roleIds = nextRoleIds;
+        getRecordEntry(draft.communities, communityId).members[memberIdx].roleIds = nextRoleIds;
       });
       setCommunityState((draft) => {
-        draft.communities[communityId].members[memberIdx].displayRole = computeDisplayRoleName(
-          nextRoleIds,
-          community.roles
-        );
+        getRecordEntry(draft.communities, communityId).members[memberIdx].displayRole =
+          computeDisplayRoleName(nextRoleIds, community.roles);
       });
     }
   } catch (e) {

@@ -14,6 +14,7 @@ import OnboardingWizard from "../../components/community/OnboardingWizard";
 import RenameCategoryModal from "../../components/community/RenameCategoryModal";
 import RenameChannelModal from "../../components/community/RenameChannelModal";
 import { setCommunityState } from "../../stores/community.store";
+import { getRecordEntry } from "../../stores/record-entry";
 import type { CommunityVm } from "./useCommunityWindow";
 
 /// All modal / overlay dialogs for `CommunityWindow`, rendered as a flat
@@ -127,7 +128,7 @@ const CommunityModals: Component<{ vm: CommunityVm }> = (props) => {
           config={vm.activeCommunity()!.onboardingConfig!}
           onComplete={() => {
             setCommunityState((draft) => {
-              draft.communities[vm.selectedCommunityId()].onboardingComplete = true;
+              getRecordEntry(draft.communities, vm.selectedCommunityId()).onboardingComplete = true;
             });
             if (vm.activeCommunity()?.welcomeScreen) {
               vm.setShowWelcomeForCommunity(vm.selectedCommunityId());

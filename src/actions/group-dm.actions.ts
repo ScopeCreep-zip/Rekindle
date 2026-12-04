@@ -2,6 +2,7 @@ import { reconcile } from "solid-js";
 import { commands, type GroupDmView } from "../ipc/commands";
 import { disappearingState } from "../stores/disappearing.store";
 import { groupDmState, setGroupDmState } from "../stores/group-dm.store";
+import { setRecordEntry } from "../stores/record-entry";
 import { afterDraftReports, sendDraftReport } from "../utils/draft_reports";
 import { errorMessage } from "../utils/error";
 import { transformDmMessage } from "../utils/transformers";
@@ -81,10 +82,10 @@ async function loadGroupRows(groupId: string, limit: number): Promise<boolean> {
       (m) => m.serverMessageId && !stored.has(m.serverMessageId) && m.timestamp > newest
     );
     setGroupDmState((draft) => {
-      draft.conversations[groupId] = {
+      setRecordEntry(draft.conversations, groupId, {
         messages: [...mapped, ...live],
         typing: held?.typing ?? {},
-      };
+      });
     });
     return true;
   } catch (e) {

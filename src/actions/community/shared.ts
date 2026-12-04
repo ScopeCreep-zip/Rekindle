@@ -3,6 +3,7 @@ import type { EventInfo } from "../../ipc/commands";
 import { commands } from "../../ipc/commands";
 import type { Role, ScheduledEvent } from "../../stores/community.store";
 import { communityState, setCommunityState } from "../../stores/community.store";
+import { getRecordEntry, setRecordEntry } from "../../stores/record-entry";
 
 // Typing indicator state
 interface TypingUser {
@@ -57,11 +58,15 @@ export async function refreshStageHandRaises(
   try {
     const pendingRequests = await commands.getStageHandRaises(communityId, channelId);
     setCommunityState((draft) => {
-      const prev = draft.voiceChannels[channelId];
-      draft.voiceChannels[channelId] = (() => {
-        const state = prev ?? { participants: [], mode: "mcu" as const, hostPseudonym: null };
-        return { ...state, pendingRequests };
-      })();
+      const prev = getRecordEntry(draft.voiceChannels, channelId);
+      setRecordEntry(
+        draft.voiceChannels,
+        channelId,
+        (() => {
+          const state = prev ?? { participants: [], mode: "mcu" as const, hostPseudonym: null };
+          return { ...state, pendingRequests };
+        })()
+      );
     });
   } catch (e) {
     console.error("Failed to load stage hand raises:", e);

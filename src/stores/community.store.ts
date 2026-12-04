@@ -16,6 +16,7 @@ import type {
   MemberModeration,
 } from "../ipc/commands/dto_capabilities";
 import type { Message } from "./chat.store";
+import { deleteRecordEntry, getRecordEntry } from "./record-entry";
 
 export interface Channel {
   id: string;
@@ -395,10 +396,10 @@ export { communityState, setCommunityState };
  */
 export function setCommunityMembers(community: string, members: Member[]): void {
   setCommunityState((draft) => {
-    reconcile(members, "pseudonymKey")(draft.communities[community].members);
+    reconcile(members, "pseudonymKey")(getRecordEntry(draft.communities, community).members);
   });
   setCommunityState((draft) => {
-    draft.communities[community].membersState = "known";
+    getRecordEntry(draft.communities, community).membersState = "known";
   });
 }
 
@@ -414,7 +415,7 @@ export function markMembersFailed(community: string, reason: string): void {
   const c = communityState.communities[community];
   if (!c || c.membersState === "known") return;
   setCommunityState((draft) => {
-    draft.communities[community].membersState = { failed: reason };
+    getRecordEntry(draft.communities, community).membersState = { failed: reason };
   });
 }
 
@@ -425,8 +426,7 @@ export function markMembersFailed(community: string, reason: string): void {
  */
 export function dropCommunity(id: string): void {
   setCommunityState((draft) => {
-    const communities = draft.communities;
-    delete communities[id];
+    deleteRecordEntry(draft.communities, id);
   });
   if (communityState.activeCommunity === id) {
     setCommunityState((draft) => {

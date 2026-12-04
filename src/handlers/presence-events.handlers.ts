@@ -5,6 +5,7 @@ import type { UserStatus } from "../stores/auth.store";
 import { authState, setAuthState } from "../stores/auth.store";
 import { communityState, setCommunityState } from "../stores/community.store";
 import { friendsState, setFriendsState } from "../stores/friends.store";
+import { getRecordEntry } from "../stores/record-entry";
 import { transformGameInfo } from "../utils/transformers";
 import { refreshCommunityMembers, refreshForUnlistedMember } from "./community/members_refresh";
 
@@ -56,29 +57,29 @@ function applyToFriend(publicKey: string, snapshot: PresenceSnapshot): void {
 
   if (snapshot.status !== null) {
     setFriendsState((draft) => {
-      draft.friends[publicKey].status = snapshot.status as UserStatus;
+      getRecordEntry(draft.friends, publicKey).status = snapshot.status as UserStatus;
     });
     if (snapshot.status === "offline") {
       setFriendsState((draft) => {
-        draft.friends[publicKey].lastSeenAt = Date.now();
+        getRecordEntry(draft.friends, publicKey).lastSeenAt = Date.now();
       });
     }
   }
   if (snapshot.statusMessage !== null) {
     setFriendsState((draft) => {
-      draft.friends[publicKey].statusMessage = snapshot.statusMessage;
+      getRecordEntry(draft.friends, publicKey).statusMessage = snapshot.statusMessage;
     });
   }
   if (snapshot.game !== null) {
     const name = gameName(snapshot);
     if (name === null) {
       setFriendsState((draft) => {
-        draft.friends[publicKey].gameInfo = null;
+        getRecordEntry(draft.friends, publicKey).gameInfo = null;
       });
     } else {
       const playing = snapshot.game === "idle" ? null : snapshot.game.playing;
       setFriendsState((draft) => {
-        draft.friends[publicKey].gameInfo = transformGameInfo({
+        getRecordEntry(draft.friends, publicKey).gameInfo = transformGameInfo({
           gameName: name,
           gameId: playing?.gameId ?? null,
           elapsedSeconds: playing?.elapsedSeconds ?? null,
@@ -144,7 +145,7 @@ function applyCommunityPresence(
   const { status } = snapshot;
   if (status !== null) {
     setCommunityState((draft) => {
-      draft.communities[communityId].members[memberIdx].status = status;
+      getRecordEntry(draft.communities, communityId).members[memberIdx].status = status;
     });
     refreshCommunityMembers(communityId);
   }
@@ -152,7 +153,7 @@ function applyCommunityPresence(
   const name = gameName(snapshot);
   const playing = snapshot.game === "idle" ? null : snapshot.game.playing;
   setCommunityState((draft) => {
-    draft.communities[communityId].members[memberIdx].gameInfo =
+    getRecordEntry(draft.communities, communityId).members[memberIdx].gameInfo =
       name === null
         ? null
         : {

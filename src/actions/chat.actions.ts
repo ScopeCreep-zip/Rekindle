@@ -2,6 +2,7 @@ import { commands } from "../ipc/commands";
 import type { Message } from "../stores/chat.store";
 import { chatState, setChatState } from "../stores/chat.store";
 import { disappearingState } from "../stores/disappearing.store";
+import { getRecordEntry, setRecordEntry } from "../stores/record-entry";
 import { afterDraftReports, sendDraftReport } from "../utils/draft_reports";
 import { withOwnRow } from "../utils/own_rows";
 import { transformDmMessage } from "../utils/transformers";
@@ -40,18 +41,18 @@ export function upsertOwnMessage(to: string, message: Message): void {
   const existing = chatState.conversations[to];
   if (!existing) {
     setChatState((draft) => {
-      draft.conversations[to] = {
+      setRecordEntry(draft.conversations, to, {
         peerId: to,
         messages: [message],
         isTyping: false,
         lastRead: 0,
-      };
+      });
     });
     return;
   }
   setChatState((draft) => {
-    const msgs = draft.conversations[to].messages;
-    draft.conversations[to].messages = withOwnRow(msgs, message);
+    const msgs = getRecordEntry(draft.conversations, to).messages;
+    getRecordEntry(draft.conversations, to).messages = withOwnRow(msgs, message);
   });
 }
 
@@ -81,8 +82,8 @@ export function handleIncomingMessage(peerId: string, message: Message): void {
       : -1;
     if (idx >= 0) {
       setChatState((draft) => {
-        const m = draft.conversations[peerId].messages[idx];
-        Object.assign(draft.conversations[peerId].messages[idx], {
+        const m = getRecordEntry(draft.conversations, peerId).messages[idx];
+        Object.assign(getRecordEntry(draft.conversations, peerId).messages[idx], {
           ...m,
           ...message,
           id: m.id,
@@ -91,19 +92,19 @@ export function handleIncomingMessage(peerId: string, message: Message): void {
       return;
     }
     setChatState((draft) => {
-      draft.conversations[peerId] = {
+      setRecordEntry(draft.conversations, peerId, {
         ...existing,
         messages: [...existing.messages, message],
-      };
+      });
     });
   } else {
     setChatState((draft) => {
-      draft.conversations[peerId] = {
+      setRecordEntry(draft.conversations, peerId, {
         peerId,
         messages: [message],
         isTyping: false,
         lastRead: 0,
-      };
+      });
     });
   }
 }
@@ -114,10 +115,10 @@ export function handleTypingIndicator(peerId: string, isTyping: boolean): void {
   const existing = chatState.conversations[peerId];
   if (existing) {
     setChatState((draft) => {
-      draft.conversations[peerId] = {
+      setRecordEntry(draft.conversations, peerId, {
         ...existing,
         isTyping,
-      };
+      });
     });
   }
 }
@@ -139,12 +140,12 @@ export async function handleLoadHistory(peerId: string, limit: number): Promise<
     );
     if (mapped.length > 0 || live.length > 0 || !existing || existing.messages.length === 0) {
       setChatState((draft) => {
-        draft.conversations[peerId] = {
+        setRecordEntry(draft.conversations, peerId, {
           peerId,
           messages: [...mapped, ...live],
           isTyping: existing?.isTyping ?? false,
           lastRead: existing?.lastRead ?? 0,
-        };
+        });
       });
     }
   } catch (e) {

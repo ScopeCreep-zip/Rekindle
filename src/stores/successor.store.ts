@@ -15,6 +15,7 @@
 import { createStore } from "solid-js";
 import type { GovernanceEvent } from "../ipc/channels/community_governance_events";
 import type { SuccessorOffer } from "../ipc/commands/community";
+import { getRecordEntry, setRecordEntry } from "./record-entry";
 
 interface SuccessorState {
   /** Per community, its offered successors by new anchor. */
@@ -40,8 +41,9 @@ const offerKey = (community: string, newAnchor: string): string => `${community}
 
 function putOffer(offer: SuccessorOffer): void {
   setSuccessorState((draft) => {
-    const all = draft.offers;
-    all[offer.community] = { ...(all[offer.community] ?? {}), [offer.newAnchor]: offer };
+    const offers = { ...getRecordEntry(draft.offers, offer.community) };
+    setRecordEntry(offers, offer.newAnchor, offer);
+    setRecordEntry(draft.offers, offer.community, offers);
   });
 }
 
@@ -72,7 +74,7 @@ export function applySuccessorSnapshot(snapshot: SuccessorOffer[], before: numbe
 /** Mark a successor this window followed; its row leaves. */
 export function markSuccessorFollowed(newAnchor: string): void {
   setSuccessorState((draft) => {
-    draft.followed[newAnchor] = true;
+    setRecordEntry(draft.followed, newAnchor, true);
   });
 }
 

@@ -3,6 +3,7 @@ import { commands } from "../../ipc/commands";
 import { isCommandError } from "../../ipc/commands/dto";
 import { communityState, setCommunityState } from "../../stores/community.store";
 import { applyDeviceReEnrolRead, deviceReEnrolMark } from "../../stores/device_reenrol.store";
+import { getRecordEntry } from "../../stores/record-entry";
 import { errorMessage } from "../../utils/error";
 
 /**
@@ -37,7 +38,7 @@ const CommunityDeviceStatus: Component<{ communityId: string; notice?: boolean }
       const detail = (await commands.getCommunityDetails()).find((d) => d.id === props.communityId);
       if (detail) {
         setCommunityState((draft) => {
-          draft.communities[props.communityId].deviceStatus = detail.deviceStatus;
+          getRecordEntry(draft.communities, props.communityId).deviceStatus = detail.deviceStatus;
         });
         applyDeviceReEnrolRead(props.communityId, mark, detail.deviceReEnrol);
       }

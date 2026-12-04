@@ -1,6 +1,7 @@
 import { commands } from "../../ipc/commands";
 import type { InviteCreated, InviteDto } from "../../ipc/commands/dto";
 import { setCommunityState } from "../../stores/community.store";
+import { getRecordEntry, setRecordEntry } from "../../stores/record-entry";
 import { addToast } from "../../stores/toast.store";
 
 export async function handleCreateCommunityInvite(
@@ -29,8 +30,12 @@ export async function handleRevokeCommunityInvite(
     await commands.revokeCommunityInvite(communityId, inviteId);
     // Optimistic store removal
     setCommunityState((draft) => {
-      const prev = draft.communityInvites[communityId];
-      draft.communityInvites[communityId] = (prev ?? []).filter((inv) => inv.inviteId !== inviteId);
+      const prev = getRecordEntry(draft.communityInvites, communityId);
+      setRecordEntry(
+        draft.communityInvites,
+        communityId,
+        (prev ?? []).filter((inv) => inv.inviteId !== inviteId)
+      );
     });
     return true;
   } catch (err) {
@@ -44,7 +49,7 @@ export async function handleListCommunityInvites(communityId: string): Promise<I
   try {
     const invites = await commands.listCommunityInvites(communityId);
     setCommunityState((draft) => {
-      draft.communityInvites[communityId] = invites;
+      setRecordEntry(draft.communityInvites, communityId, invites);
     });
     return invites;
   } catch (err) {

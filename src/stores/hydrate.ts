@@ -16,6 +16,7 @@ import type { UserStatus } from "./auth.store";
 import { setAuthState } from "./auth.store";
 import { markMembersFailed, setCommunityMembers, setCommunityState } from "./community.store";
 import { friendsState, setFriendsState } from "./friends.store";
+import { getRecordEntry } from "./record-entry";
 
 /**
  * Hydrate frontend stores from the Rust backend.
@@ -91,7 +92,8 @@ export async function hydrateState(): Promise<void> {
         .listExpressions(c.id)
         .then((expressions) => {
           setCommunityState((draft) => {
-            draft.communities[c.id].expressions = expressions.map(transformExpression);
+            getRecordEntry(draft.communities, c.id).expressions =
+              expressions.map(transformExpression);
           });
         })
         .catch((e) => {

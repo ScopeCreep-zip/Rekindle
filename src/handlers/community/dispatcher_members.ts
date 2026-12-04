@@ -13,6 +13,7 @@ import {
   type JoinStageStatus,
   resetJoinProgress,
 } from "../../stores/join.store";
+import { getRecordEntry } from "../../stores/record-entry";
 import { addToast } from "../../stores/toast.store";
 import { removalText } from "../../utils/removal_text";
 import { transformMember } from "../../utils/transformers";
@@ -95,7 +96,7 @@ function applyMembershipRow(m: MembershipEvent, notices: boolean): void {
     const c = communityState.communities[community];
     if (c?.myPseudonymKey && c.myPseudonymKey.toLowerCase() === pseudonym.toLowerCase()) {
       setCommunityState((draft) => {
-        Object.assign(draft.communities[community], {
+        Object.assign(getRecordEntry(draft.communities, community), {
           myDisplayName: displayName,
           myCustomStatus: customStatus ?? null,
         });
@@ -108,7 +109,7 @@ function applyMembershipRow(m: MembershipEvent, notices: boolean): void {
           const d = details.find((x) => x.id === community);
           if (d)
             setCommunityState((draft) => {
-              draft.communities[community].myCardName = d.myCardName ?? null;
+              getRecordEntry(draft.communities, community).myCardName = d.myCardName ?? null;
             });
         })
         .catch(() => {});
@@ -116,7 +117,7 @@ function applyMembershipRow(m: MembershipEvent, notices: boolean): void {
     const idx = (c?.members ?? []).findIndex((x) => x.pseudonymKey === pseudonym);
     if (idx >= 0) {
       setCommunityState((draft) => {
-        Object.assign(draft.communities[community].members[idx], {
+        Object.assign(getRecordEntry(draft.communities, community).members[idx], {
           displayName,
           customStatus: customStatus ?? null,
         });
@@ -137,14 +138,14 @@ function applyMembershipRow(m: MembershipEvent, notices: boolean): void {
       // the community stays as read-only history.
       const removed = { banned, by: r.removedBy, byName: r.removedByName, reason: r.reason };
       setCommunityState((draft) => {
-        draft.communities[r.community].removed = removed;
+        getRecordEntry(draft.communities, r.community).removed = removed;
       });
       if (notices) addToast(removalText(c.name, removed), "error");
       return;
     }
     setCommunityState((draft) => {
-      const prev = draft.communities[r.community].members;
-      draft.communities[r.community].members = prev.filter(
+      const prev = getRecordEntry(draft.communities, r.community).members;
+      getRecordEntry(draft.communities, r.community).members = prev.filter(
         (x) => x.pseudonymKey !== r.targetPseudonym
       );
     });
@@ -156,8 +157,10 @@ function applyMembershipRow(m: MembershipEvent, notices: boolean): void {
   if ("removed" in m || "left" in m) {
     const { community, pseudonym } = "left" in m ? m.left : m.removed;
     setCommunityState((draft) => {
-      const prev = draft.communities[community].members;
-      draft.communities[community].members = prev.filter((x) => x.pseudonymKey !== pseudonym);
+      const prev = getRecordEntry(draft.communities, community).members;
+      getRecordEntry(draft.communities, community).members = prev.filter(
+        (x) => x.pseudonymKey !== pseudonym
+      );
     });
     return;
   }
@@ -169,12 +172,12 @@ function applyMembershipRow(m: MembershipEvent, notices: boolean): void {
       const idx = c.members.findIndex((x) => x.pseudonymKey === pseudonym);
       if (idx >= 0) {
         setCommunityState((draft) => {
-          draft.communities[community].members[idx].roleIds = roleIds;
+          getRecordEntry(draft.communities, community).members[idx].roleIds = roleIds;
         });
       }
       if (pseudonym === c.myPseudonymKey) {
         setCommunityState((draft) => {
-          draft.communities[community].myRoleIds = roleIds;
+          getRecordEntry(draft.communities, community).myRoleIds = roleIds;
         });
       }
       refreshCommunityMembers(community);
@@ -189,7 +192,7 @@ function applyMembershipRow(m: MembershipEvent, notices: boolean): void {
       const idx = c.members.findIndex((x) => x.pseudonymKey === pseudonym);
       if (idx >= 0) {
         setCommunityState((draft) => {
-          draft.communities[community].members[idx].timeoutUntil = timeoutUntil;
+          getRecordEntry(draft.communities, community).members[idx].timeoutUntil = timeoutUntil;
         });
       }
     }
@@ -218,13 +221,13 @@ function applyMembershipRow(m: MembershipEvent, notices: boolean): void {
     const idx = (c?.members ?? []).findIndex((x) => x.pseudonymKey === pseudonym);
     if (idx >= 0) {
       setCommunityState((draft) => {
-        draft.communities[community].members[idx].roleIds = roleIds;
+        getRecordEntry(draft.communities, community).members[idx].roleIds = roleIds;
       });
       refreshCommunityMembers(community);
     }
     if (c?.myPseudonymKey === pseudonym) {
       setCommunityState((draft) => {
-        draft.communities[community].onboardingComplete = true;
+        getRecordEntry(draft.communities, community).onboardingComplete = true;
       });
     }
   }
@@ -252,7 +255,7 @@ function applyMembershipNotice(m: MembershipEvent, notices: boolean): void {
       addToast(reasonText, "error");
     } else if (communityState.communities[community]) {
       setCommunityState((draft) => {
-        draft.communities[community].withdrawn = { reasonText };
+        getRecordEntry(draft.communities, community).withdrawn = { reasonText };
       });
     }
     return;
