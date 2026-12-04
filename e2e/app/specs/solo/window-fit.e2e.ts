@@ -23,10 +23,7 @@ import { compactFindings } from "../../reflow_faults.ts";
 import { builtinPacks, switchSize } from "../../skin-pack.ts";
 import { squeezedSize } from "../../squeeze.ts";
 import { switchMark, switchOutcome } from "../../switch_log.ts";
-import {
-  BUDDY_LIST,
-  type Size,
-} from "../../window_cases.ts";
+import { BUDDY_LIST, type Size } from "../../window_cases.ts";
 import {
   nativeWayland,
   servedMode,
@@ -126,6 +123,18 @@ describe("a skin's window size (SK2-N4 fit)", function () {
         await switchPack(me, file);
         await laysPerLimits(`${file} after its switch`);
       }
+      const statusFit = await browser.execute(() => {
+        const field = document.querySelector<HTMLInputElement>(".skin-reflow .skin-status-edit");
+        if (
+          !field ||
+          field.value ||
+          field === document.activeElement ||
+          field.closest(".skin-status")?.querySelector('[role="alert"]')
+        )
+          return true;
+        return field.size === Math.max(1, field.placeholder.length);
+      });
+      expect(statusFit).toBe(true);
       console.log("[fit] native Wayland: the user-resize steps need a size only the spec can set");
       return;
     }
