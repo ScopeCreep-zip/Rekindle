@@ -26,7 +26,9 @@ import {
   readClickables,
   readMenu,
   readState,
+  readToastFit,
   TARGET,
+  type ToastFit,
 } from "./clickables_page.ts";
 import { shot } from "./shots.ts";
 
@@ -196,6 +198,24 @@ function judge(
   else tally.passed++;
 }
 
+/** A press that showed a toast: each toast lies inside the skin body and
+ *  crosses no clickable (Linux critique: toasts covered the buddy list's
+ *  Enter/Delete bar and Create Room). Its rects are logged on a failure. */
+async function checkToasts(b: Browser, scope: Scope, tally: Tally, what: string): Promise<void> {
+  const where = `${scope.pack}/${scope.window}/${scope.layout}`;
+  const fits = (await b.execute(readToastFit)) as ToastFit[];
+  for (const f of fits) {
+    const faults: string[] = [];
+    if (!f.body) faults.push("no skin body region holds it");
+    if (f.crosses.length > 0) faults.push(`it crosses ${f.crosses.length} clickable(s)`);
+    const rects =
+      `toast "${f.text}" ${f.rect.join(",")} body ${f.body ? `${f.body.role} ${f.body.rect.join(",")}` : "none"}` +
+      ` crosses ${JSON.stringify(f.crosses)}`;
+    console.log(`[toast-fit] ${where} ${what}: ${rects} ${faults.length > 0 ? "FAIL" : "ok"}`);
+    if (faults.length > 0) tally.failed.push(`${where} ${what}: ${faults.join("; ")}: ${rects}`);
+  }
+}
+
 /** Log an open menu's shape and check it fits the window and draws its marks. */
 function checkMenu(
   scope: Scope,
@@ -330,6 +350,7 @@ async function walkMenu(
       );
     // The menu closing is no outcome: what the item did is.
     const { outcomes, after } = await observe(b, before, handles);
+    if (outcomes.includes("toastShown")) await checkToasts(b, scope, tally, `menu ${here}`);
     await shot(`${scope.pack}-${scope.window}-${scope.layout}-${here}`);
     const refused = entry.disabled ? "disabled in the menu" : undefined;
     judge(
@@ -423,6 +444,7 @@ export async function walkWindow(
     const before = (await b.execute(readState)) as PageState;
     await pressKey(b, c.key);
     const { outcomes, after } = await observe(b, before, handles);
+    if (outcomes.includes("toastShown")) await checkToasts(b, scope, tally, `${c.kind} ${c.key}`);
     await shot(`${scope.pack}-${scope.window}-${scope.layout}-${i}-${c.key}`);
     judge(scope, tally, c.kind, c, outcomes, after);
     if (outcomes.includes("menuOpened")) {
