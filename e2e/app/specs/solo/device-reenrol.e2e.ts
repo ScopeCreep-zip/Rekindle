@@ -60,7 +60,13 @@ import {
   pendingRequest,
   type User,
 } from "../../journeys.ts";
-import { applySkin, pressSkinControl, skinShown } from "../../journeys_skins.ts";
+import {
+  applySkin,
+  LINKED_SHEET,
+  pressSkinControl,
+  servedSkinShown,
+  skinShown,
+} from "../../journeys_skins.ts";
 import { painted } from "../../painted.ts";
 import { expectPostingDisabled } from "../../posting.ts";
 import { shot } from "../../shots.ts";
@@ -294,6 +300,10 @@ describe("a restored copy re-enrols the device: the original is told and offered
     await inBuddy(browser);
     const said = await reviewSays(browser);
     console.log(`[reenrol] review: ${said.slice(0, 400)}`);
+    const buddyTree = '[data-skin-window="main"] .skin-tree';
+    await servedSkinShown(browser);
+    await shown(browser, buddyTree, NET_WAIT_MS);
+    const skinBeforeReload = (await browser.execute(LINKED_SHEET)) as string;
     await shot("reenrol-review");
     expect(said).toContain("this device's key in every community");
     expect(said).toContain("this device's key is retired at seq");
@@ -304,6 +314,8 @@ describe("a restored copy re-enrols the device: the original is told and offered
     // buddy list's alone, so a window opened now shows no copy of it, and the
     // buddy list still does.
     await browser.refresh();
+    await skinShown(browser, skinBeforeReload);
+    await shown(browser, buddyTree, NET_WAIT_MS);
     expect(await reviewSays(browser)).toContain("this device's key in every community");
     await shot("reenrol-review-after-reload");
     await browser.execute(async () => {
