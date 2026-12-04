@@ -196,8 +196,11 @@ fn first_move(
             let away = colour::luminance(original) >= colour::luminance(*other);
             let mut trial = tokens.clone();
             let apart = danger_apart(tokens, base);
+            let partner = super::pack_link::partner(token).and_then(|p| rgb_of(tokens, base, p));
             let mut passes = |c: [u8; 3]| {
-                if !semantic::holds(token, c) {
+                if !semantic::holds(token, c)
+                    || partner.is_some_and(|o| !super::pack_link::step_keeps_apart(original, c, o))
+                {
                     return false;
                 }
                 trial.insert(token.clone(), lightness::color(c));
@@ -214,9 +217,16 @@ fn first_move(
                 (true, semantic::HueBound::To(_)) | (_, semantic::HueBound::Stuck) => None,
                 (true, semantic::HueBound::Free) => reduced(original, up, passes),
                 (false, semantic::HueBound::Free) => {
-                    lightness::walk(original, up, |c| Ok::<_, Infallible>(passes(c)))
-                        .ok()
-                        .flatten()
+                    match partner.and_then(|o| super::pack_link::apart_end(original, o, up)) {
+                        Some(end) => {
+                            lightness::walk_to(original, end, |c| Ok::<_, Infallible>(passes(c)))
+                                .ok()
+                                .flatten()
+                        }
+                        None => lightness::walk(original, up, |c| Ok::<_, Infallible>(passes(c)))
+                            .ok()
+                            .flatten(),
+                    }
                 }
                 (false, semantic::HueBound::To(end)) => {
                     lightness::walk_to(original, end, |c| Ok::<_, Infallible>(passes(c)))

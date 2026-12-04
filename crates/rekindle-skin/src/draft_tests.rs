@@ -282,6 +282,9 @@ fn the_walk_repairs_a_pair_over_a_derived_ground_through_the_skins_colour() {
     .collect();
     tokens.insert("accent.fill".to_owned(), color([0x1e, 0x49, 0x8c]));
     tokens.insert("accent.text".to_owned(), color([0x5c, 0x8c, 0xd5]));
+    // The pack names its online green (the registry's, which every pack
+    // served before roles slice 2 item 6 derived presence tones).
+    tokens.insert("status.online".to_owned(), color([0x53, 0xd7, 0x69]));
     let build = |t: &BTreeMap<String, TokenValue>| {
         package(&draft(t.clone()), &no_assets())
             .map(|c| c.bytes)

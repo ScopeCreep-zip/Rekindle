@@ -63,6 +63,56 @@ pub fn apart(link: [u8; 3], text: [u8; 3]) -> bool {
     distance(link, text, Vision::Normal) >= MIN_DISTANCE
 }
 
+/// The role a walk must keep `id` apart from (D2's distance): the link and
+/// the body text.
+#[must_use]
+pub fn partner(id: &str) -> Option<&'static str> {
+    match id {
+        "link" => Some("text.base"),
+        "text.base" => Some("link"),
+        _ => None,
+    }
+}
+
+/// Whether a walk's step of the link or the body text from `original` to
+/// `new` keeps it apart from `other`, its [`partner`]'s colour: a step may
+/// not bring the two within D2's distance (roles slice 2 item 6), though a
+/// pair the pack authored that close (StealthX links in its text colour)
+/// may move without closing further. The walk moves the ground or the other
+/// role instead.
+#[must_use]
+pub fn step_keeps_apart(original: [u8; 3], new: [u8; 3], other: [u8; 3]) -> bool {
+    let after = distance(new, other, Vision::Normal);
+    after >= MIN_DISTANCE || after >= distance(original, other, Vision::Normal)
+}
+
+/// The farthest Oklab lightness a walk of the link or the body text from
+/// `original` (towards white when `up`) may reach and still keep apart
+/// from `other` ([`step_keeps_apart`]), its chroma gamut-mapped at its hue;
+/// `None` when the whole way to black or white keeps apart. The walks end
+/// there, as a semantic role's walk ends at its band
+/// (`access::semantic::bound`), because the distance is not monotonic in
+/// lightness and a walk first tries its end.
+#[must_use]
+pub fn apart_end(original: [u8; 3], other: [u8; 3], up: bool) -> Option<f64> {
+    let [l, a, b] = lightness::oklab(original);
+    let at = |x: f64| lightness::mapped([x, a, b]);
+    let end = if up { 1.0 } else { 0.0 };
+    if step_keeps_apart(original, at(end), other) {
+        return None;
+    }
+    let (mut lo, mut hi) = (l, end);
+    for _ in 0..24 {
+        let mid = f64::midpoint(lo, hi);
+        if step_keeps_apart(original, at(mid), other) {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    Some(lo)
+}
+
 /// `text` moved in Oklab lightness toward `ground`, its a and b kept, as
 /// far as it still reads [`TEXT_FLOOR`] on `ground`; `text` when it does
 /// not read there at all.

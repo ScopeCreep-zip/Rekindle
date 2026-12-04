@@ -23,3 +23,20 @@ fn a_walk_of_a_semantic_role_ends_at_the_band() {
     );
     assert_eq!(bound("danger.text", [0x3f, 0, 0], false), HueBound::Stuck);
 }
+
+#[test]
+fn a_derived_colour_outside_its_band_is_clamped_into_it() {
+    // Combat's dark-green text as a success fill, and a grey as danger.
+    for (id, c) in [
+        ("success.fill", [0x00, 0x2e, 0x00]),
+        ("danger.text", [0x40, 0x40, 0x40]),
+    ] {
+        let clamped = clamp(id, c);
+        assert!(holds(id, clamped), "{id} {c:?} -> {clamped:?}");
+    }
+    assert_eq!(
+        clamp("success.fill", [0x1f, 0x7a, 0x00]),
+        [0x1f, 0x7a, 0x00]
+    );
+    assert_eq!(clamp("text.base", [0, 0, 0]), [0, 0, 0]);
+}

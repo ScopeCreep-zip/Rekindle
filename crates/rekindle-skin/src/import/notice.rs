@@ -1,8 +1,12 @@
 //! What every importer's `NOTICE` shares: colours as hex, ratios as
-//! `n.nn:1`, and the walk's changes, each with its original and new colour
-//! and measured ratios.
+//! `n.nn:1`, the walk's changes, each with its original and new colour
+//! and measured ratios, and the roles the import derived because the source
+//! names none.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
+
+use rekindle_types::dto::skin::TokenValue;
 
 use super::walk::Change;
 
@@ -34,5 +38,27 @@ pub fn changes(s: &mut String, heading: &str, changes: &[Change]) {
             after,
             ratio(c.required_x100)
         );
+    }
+}
+
+/// One line per role the import derived (`registry::pack_roles::derive`,
+/// `registry::dialog::fill`): every token of `settled` the source did not
+/// name, with the colour it was served after the walk.
+pub fn derived(s: &mut String, named: &BTreeSet<String>, settled: &BTreeMap<String, TokenValue>) {
+    let derived: Vec<(&String, &TokenValue)> = settled
+        .iter()
+        .filter(|(id, _)| !named.contains(*id))
+        .collect();
+    let _ = writeln!(
+        s,
+        "\nDerived roles (the source names none; derived from its colours) ({})",
+        derived.len()
+    );
+    for (id, v) in derived {
+        let value = match v {
+            TokenValue::Color { r, g, b, .. } => hex([*r, *g, *b]),
+            other => format!("{other:?}"),
+        };
+        let _ = writeln!(s, "  {id}: {value}");
     }
 }

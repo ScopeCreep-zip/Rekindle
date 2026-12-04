@@ -17,11 +17,12 @@
 //! Security-surface tokens (`--sec-*`) are absent: they live only in
 //! `@layer sec` of `global.css` and no skin reaches them (plan E7.7.0).
 
+pub mod body_roles;
 pub mod dialog;
 pub mod dialog_walk;
 mod fonts;
 pub mod mark;
-mod pack_link;
+pub mod pack_link;
 pub mod pack_roles;
 mod slots;
 mod table;
@@ -333,6 +334,8 @@ pub fn resolve<'a>(
         .iter()
         .all(|r| entry_in(table, r).is_some());
     let derived: BTreeSet<&str> = if packed {
+        // The body roles (`body_roles`) are derived at import only: the
+        // package carries them, so the validator measures what it serves.
         pack_roles::derive(&mut tokens, base).into_iter().collect()
     } else {
         BTreeSet::new()

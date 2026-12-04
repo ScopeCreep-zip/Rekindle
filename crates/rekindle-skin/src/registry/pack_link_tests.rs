@@ -24,3 +24,21 @@ fn a_pack_links_in_its_own_hue_apart_from_its_text() {
     let link = derive(&t, [0x0a, 0x0a, 0x0a], [0xfa, 0xfa, 0xf9], |_| true);
     assert_eq!(link, [0x74, 0xe2, 0xf8]);
 }
+
+#[test]
+fn a_walk_step_may_not_bring_the_link_within_reach_of_the_text() {
+    let text = [0x89, 0xf7, 0xff];
+    // XGlow's derived link walked toward its cyan text.
+    assert!(!step_keeps_apart(
+        [0x2c, 0x98, 0xac],
+        [0x4d, 0xc0, 0xc6],
+        text
+    ));
+    assert!(step_keeps_apart(
+        [0x2c, 0x98, 0xac],
+        [0x26, 0x8c, 0x9f],
+        text
+    ));
+    // An authored pair already that close may move without closing further.
+    assert!(step_keeps_apart(text, text, text));
+}

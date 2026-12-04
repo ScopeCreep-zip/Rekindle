@@ -26,7 +26,8 @@ use crate::output::Canonical;
 pub use crate::registry::dialog_walk::Change;
 use crate::registry::dialog_walk::{self, ground_parts};
 use crate::registry::{
-    dialog, entry_in, pack_roles, resolve_unwalked, Base, Class, TokenType, BASE_TABLE, ENTRIES,
+    body_roles, dialog, entry_in, pack_link, pack_roles, resolve_unwalked, Base, Class, TokenType,
+    BASE_TABLE, ENTRIES,
 };
 use crate::validate;
 
@@ -222,12 +223,17 @@ pub fn settle(
     build: impl Fn(&BTreeMap<String, TokenValue>) -> Result<Vec<u8>, ImportError>,
 ) -> Result<(WalkResult, Vec<Change>), ImportError> {
     let mut changes = Vec::new();
+    // The grounds and body text the pack lacks are its own (roles slice 2
+    // item 6), walked with it; its presence and mention tones are read from
+    // the pack roles, so they are lacking with them until then.
+    body_roles::grounds(tokens);
     // The pack roles the pack does not name are derived after the base
     // walk, from its settled colours, and settled with the dialog roles
     // (PR #54 item 12b): the base walk passes over their pairs, so no
     // registry default is walked into the package.
     let lacking: BTreeSet<&'static str> = pack_roles::PACK_ROLES
         .into_iter()
+        .chain(body_roles::TONES)
         .filter(|r| !tokens.contains_key(*r))
         .collect();
     let held: BTreeMap<String, TokenValue> = tokens
@@ -247,6 +253,18 @@ pub fn settle(
     // a pair of theirs it cannot settle is left to the dialog walk, which
     // also moves through the other colour.
     pack_roles::derive(tokens, base);
+    body_roles::tones(tokens);
+    // A derived semantic colour starts as its hue (roles slice 2 item 6:
+    // Combat's success fill took its dark-green text, #002e00, which reads
+    // as black); the walks then keep it in its band.
+    for (id, _) in semantic::SEMANTIC_ROLES {
+        if let (true, Some(TokenValue::Color { r, g, b, .. })) =
+            (lacking.contains(id), tokens.get(id))
+        {
+            let c = semantic::clamp(id, [*r, *g, *b]);
+            tokens.insert(id.to_owned(), color(c));
+        }
+    }
     let rederived = walk(tokens, base, &build, &mut changes, &BTreeSet::new(), guard)?;
     tokens.extend(held);
     if let Err(unsettled) = rederived {
@@ -324,8 +342,11 @@ fn walk(
                 });
             let mut trial = tokens.clone();
             let apart = guard && keeps_danger_apart(tokens, base);
+            let partner = pack_link::partner(&target).and_then(|p| colour_of(tokens, base, p));
             let mut passes = |c: [u8; 3]| {
-                if !semantic::holds(&target, c) {
+                if !semantic::holds(&target, c)
+                    || partner.is_some_and(|o| !pack_link::step_keeps_apart(original, c, o))
+                {
                     return Ok(false);
                 }
                 trial.insert(target.clone(), color(c));
@@ -337,7 +358,14 @@ fn walk(
             // A semantic role walks only inside the band where it reads as
             // its hue (`access::semantic`), then gives way to its ground.
             let walked = match semantic::bound(&target, original, up) {
-                semantic::HueBound::Free => lightness_walk(original, up, &mut passes)?,
+                // The link and the body text end where they would come
+                // within D2's distance of each other.
+                semantic::HueBound::Free => {
+                    match partner.and_then(|o| pack_link::apart_end(original, o, up)) {
+                        Some(end) => lightness::walk_to(original, end, &mut passes)?,
+                        None => lightness_walk(original, up, &mut passes)?,
+                    }
+                }
                 semantic::HueBound::To(end) => lightness::walk_to(original, end, &mut passes)?,
                 semantic::HueBound::Stuck => None,
             };

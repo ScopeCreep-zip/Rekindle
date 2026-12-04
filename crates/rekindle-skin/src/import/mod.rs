@@ -56,7 +56,7 @@ use rekindle_types::dto::skin::{
 
 use crate::colour;
 use crate::output::Canonical;
-use crate::registry::{dialog, pack_roles, Base};
+use crate::registry::{body_roles, dialog, pack_roles, Base};
 
 /// A legacy tree: relative `/`-separated paths to file bytes.
 pub type Tree = BTreeMap<String, Vec<u8>>;
@@ -241,7 +241,9 @@ pub(crate) fn conclude(
         .iter()
         .filter(|c| {
             named.contains(&c.token)
-                || !(dialog::is_role(&c.token) || pack_roles::is_role(&c.token))
+                || !(dialog::is_role(&c.token)
+                    || pack_roles::is_role(&c.token)
+                    || body_roles::is_role(&c.token))
         })
         .cloned()
         .collect();
@@ -256,8 +258,10 @@ pub(crate) fn conclude(
             })));
         }
     };
+    let mut text = notice(&changes);
+    self::notice::derived(&mut text, &named, &tokens);
     let imported = Imported {
-        notice: notice(&changes),
+        notice: text,
         canonical,
         changes,
     };

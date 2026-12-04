@@ -136,7 +136,7 @@ pub fn is_role(id: &str) -> bool {
     PACK_ROLES.contains(&id)
 }
 
-fn rgb(tokens: &BTreeMap<String, TokenValue>, id: &str) -> Option<[u8; 3]> {
+pub(super) fn rgb(tokens: &BTreeMap<String, TokenValue>, id: &str) -> Option<[u8; 3]> {
     match tokens.get(id) {
         Some(TokenValue::Color { r, g, b, .. }) => Some([*r, *g, *b]),
         _ => None,
@@ -163,7 +163,7 @@ fn lightness_of(c: [u8; 3]) -> f64 {
 /// The colour at Oklab lightness `l` and OKLCH hue `hue` with the most
 /// chroma up to [`MAX_CHROMA`] the gamut holds; `None` below D1's chroma
 /// floor (no red or green that reads as one at that lightness).
-fn synthesised(hue: f64, l: f64) -> Option<[u8; 3]> {
+pub(super) fn synthesised(hue: f64, l: f64) -> Option<[u8; 3]> {
     let (sin, cos) = hue.to_radians().sin_cos();
     let at = |c: f64| [l, c * cos, c * sin];
     let (mut lo, mut hi) = (0.0_f64, MAX_CHROMA);

@@ -66,6 +66,57 @@ pub fn holds(id: &str, rgb: [u8; 3]) -> bool {
     sector(id).is_none_or(|s| reads_as(rgb, s))
 }
 
+/// `rgb` moved into `id`'s band (see the module doc) before any walk runs:
+/// a derived semantic colour starts as its hue, so the walks, which never
+/// step it out of the band ([`holds`]), have one to keep. Its lightness is
+/// clamped into [`LIGHTNESS`], its hue into its sector (an achromatic
+/// colour takes the sector's middle) and its chroma raised to
+/// [`MIN_CHROMA`] and a hair, the lightness stepping toward the band's
+/// middle until the gamut holds that chroma. A colour already reading as
+/// its hue, or a role that is not semantic, is returned as it is.
+#[must_use]
+pub fn clamp(id: &str, rgb: [u8; 3]) -> [u8; 3] {
+    let Some(sector) = sector(id) else {
+        return rgb;
+    };
+    if reads_as(rgb, sector) {
+        return rgb;
+    }
+    let (chroma, hue) = oklch(linear(rgb));
+    let hue = if chroma < MIN_CHROMA / 2.0 {
+        f64::midpoint(sector.0, sector.1)
+    } else {
+        hue.clamp(sector.0, sector.1)
+    };
+    let want = chroma.max(MIN_CHROMA + 2.0 * EDGE);
+    let middle = f64::midpoint(LIGHTNESS.0, LIGHTNESS.1);
+    let mut l = lightness::oklab(rgb)[0].clamp(LIGHTNESS.0 + 2.0 * EDGE, LIGHTNESS.1 - 2.0 * EDGE);
+    let (sin, cos) = hue.to_radians().sin_cos();
+    for _ in 0..64 {
+        // The most chroma up to `want` the gamut holds at `l`.
+        let at = |c: f64| [l, c * cos, c * sin];
+        let (mut lo, mut hi) = (0.0_f64, want);
+        if lightness::in_gamut(at(hi)) {
+            lo = hi;
+        } else {
+            for _ in 0..24 {
+                let mid = f64::midpoint(lo, hi);
+                if lightness::in_gamut(at(mid)) {
+                    lo = mid;
+                } else {
+                    hi = mid;
+                }
+            }
+        }
+        let c = lightness::from_oklab(at(lo));
+        if reads_as(c, sector) {
+            return c;
+        }
+        l += (middle - l).signum() * EDGE;
+    }
+    rgb
+}
+
 /// Where a walk of a role may take its lightness ([`bound`]).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum HueBound {
