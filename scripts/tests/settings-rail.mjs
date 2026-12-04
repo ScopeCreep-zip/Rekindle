@@ -42,3 +42,9 @@ test("Settings and Profile mount the served companion frame", () => {
     assert.match(window, /<SkinFrame\s*\/>/);
   }
 });
+
+test("the compact login-skin action keeps its accessible name", () => {
+  const appearance = src("windows/settings/AppearanceTab.tsx");
+  assert.match(appearance, /class="[^"]*skin-login-action"\s+aria-label="Use as login skin"/);
+  assert.doesNotMatch(appearance, />\s*Use as login skin\s*</);
+});

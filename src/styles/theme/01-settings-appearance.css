@@ -66,7 +66,7 @@
     margin-left: auto;
   }
 
-  .skin-actions .skin-info {
+  .skin-actions :is(.skin-info, .skin-login-action) {
     min-inline-size: 24px;
     min-block-size: 24px;
   }
