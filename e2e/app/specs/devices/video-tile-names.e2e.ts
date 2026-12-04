@@ -76,16 +76,24 @@ async function remoteLabels(b: Browser): Promise<string[]> {
   )) as string[];
 }
 
-/** Luma of a stage tile's canvas, downsampled to 32x24 (the decoder and
- *  the local preview both draw with a 2D context). `mirror` picks our own
+/** Luma of a stage tile's picture (its decoder canvas, else its video),
+ *  downsampled to 32x24. `mirror` picks our own
  *  camera's tile; otherwise the first remote tile. Null when no such tile. */
 async function tileLuma(b: Browser, mirror: boolean): Promise<number[] | null> {
   return (await b.execute((own: boolean) => {
     const tile = Array.from(document.querySelectorAll(".call-stage-tile")).find(
       (t) => t.classList.contains("call-stage-tile-mirror") === own
     );
-    const src = tile?.querySelector<HTMLCanvasElement>(".call-stage-tile-canvas");
-    if (!src || src.width === 0 || src.height === 0) return null;
+    // ParticipantTile: the decoder's canvas is appended inside the
+    // `.call-stage-tile-canvas` wrapper; a tile without one shows its
+    // `<video>` instead.
+    const canvas = tile?.querySelector<HTMLCanvasElement>(".call-stage-tile-canvas canvas");
+    const video = tile?.querySelector<HTMLVideoElement>("video.call-stage-tile-video");
+    const src = canvas ?? video;
+    const [w, h] = canvas
+      ? [canvas.width, canvas.height]
+      : [video?.videoWidth ?? 0, video?.videoHeight ?? 0];
+    if (!src || w === 0 || h === 0) return null;
     const small = document.createElement("canvas");
     small.width = 32;
     small.height = 24;
