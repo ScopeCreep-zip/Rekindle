@@ -33,10 +33,11 @@ fn draws(n: &ShellNode, shows: &BTreeMap<&str, ReflowShow>) -> bool {
 /// Simple X's `XfireMenuText` drew the Rekindle mark beside its `Logo`'s,
 /// one doubled mark in flow; and Total Chaos's community `TabButtonArea`,
 /// every row of it empty there, laid as a 0 x 0 box. A menu title is drawn
-/// as the menu's words, and no group is served whose subtree draws nothing.
+/// as the menu's words ("Rekindle" where Xfire's read "Xfire", with no
+/// second mark), and no group is served whose subtree draws nothing.
 #[test]
 fn menu_titles_draw_words_and_no_group_draws_nothing() {
-    let (mut titles, mut omitted) = (0, 0);
+    let (mut titles, mut omitted, mut marked) = (0, 0, 0);
     for (pack, shell) in shells() {
         let Some(flow) = &shell.reflow else { continue };
         let shows: BTreeMap<&str, ReflowShow> =
@@ -55,6 +56,20 @@ fn menu_titles_draw_words_and_no_group_draws_nothing() {
                     r.id
                 );
                 assert!(r.glyph.is_none(), "{pack} {:?} {}", shell.window, r.id);
+                // It is served words: the label's, whatever glyph the label
+                // carries for the authored layout (Linux crit49: Simple X's
+                // `XfireMenuText`, "Rekindle", drew its mark in flow); the
+                // shell draws a Text node's words alone (`drawnLabel`).
+                let words = n.label.as_ref().map(|l| l.text.as_str());
+                assert!(
+                    r.label.as_deref().is_some_and(|w| !w.trim().is_empty())
+                        && words.is_none_or(|w| r.label.as_deref() == Some(w)),
+                    "{pack} {:?} {}: served {:?}, label {words:?}",
+                    shell.window,
+                    r.id,
+                    r.label
+                );
+                marked += usize::from(n.label.as_ref().is_some_and(|l| l.glyph.is_some()));
             }
             if r.show == ReflowShow::Group {
                 assert!(
@@ -68,6 +83,7 @@ fn menu_titles_draw_words_and_no_group_draws_nothing() {
         }
     }
     assert!(titles >= 20, "{titles} menu titles");
+    assert!(marked > 0, "no menu title is served with the Rekindle mark");
     assert!(omitted > 0, "no group drawing nothing is omitted");
 }
 

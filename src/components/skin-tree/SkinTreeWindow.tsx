@@ -35,6 +35,7 @@ import AdArea from "./AdArea";
 import NodeLabelView, { ServedLabel } from "./NodeLabelView";
 import {
   actionAttr,
+  drawnLabel,
   hasFriendsView,
   holdsControls,
   holdsNonMenuControls,
@@ -78,10 +79,7 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
   // Reflowed (ADR 0024): the Host's label and art for this node, drawn in flow.
   const served = () => tree.served()?.get(n().id);
   const art = () => artVars(served()?.art);
-  const label = () => {
-    const show = served()?.show;
-    return !show || show === "text" || show === "icon" ? n().label : undefined;
-  };
+  const label = () => drawnLabel(n().label, served()?.show);
   // An unfocused window can show Disabled art while controls remain usable.
   const disabled = (): boolean =>
     n().disabledReason !== undefined ||

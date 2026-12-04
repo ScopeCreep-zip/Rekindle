@@ -5,7 +5,9 @@
 
 import type {
   EngineMenu,
+  NodeLabel,
   NodeTrigger,
+  ReflowNode,
   ShellNode,
   SkinAction,
   SkinEvent,
@@ -176,4 +178,21 @@ export function keyPressRuns(n: ShellNode, opensItself: (a: SkinAction) => boole
   const click = [...runsOf(n, "leftDown", opensItself), ...runsOf(n, "click", opensItself)];
   const runs = click.length > 0 ? click : runsOf(n, "doubleClick", opensItself);
   return runs.filter((a) => a.kind !== "dragWindow" && a.kind !== "resize");
+}
+
+/**
+ * The label a node draws when the Host serves it as `show` (ADR 0024):
+ * laid authored (`undefined`) or as an Icon, its own label with its glyph;
+ * as Text, its words alone (Linux crit49: Simple X's reflowed
+ * `XfireMenuText` drew its authored Rekindle mark beside the Logo's and left
+ * the first menu unlabelled); in any other show, none.
+ */
+export function drawnLabel(
+  label: NodeLabel | undefined,
+  show: ReflowNode["show"] | undefined
+): NodeLabel | undefined {
+  if (!label || (show !== undefined && show !== "text" && show !== "icon")) return undefined;
+  if (show !== "text" || label.glyph === undefined) return label;
+  const { glyph: _glyph, ...words } = label;
+  return words;
 }
