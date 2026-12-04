@@ -2,9 +2,9 @@
 //! nodes stand in the flow, in which section (the shell's `flowOf`,
 //! `components/skin-tree/reflow.ts`, lays exactly these), and the block
 //! size the flow needs at a width, from the compact layout's constants
-//! (`skin-reflow.css`). The window floor (`shape::window_floor`) is the
-//! smallest size whose flow is usable, so the floor is decided here, not
-//! by what a window happens to show.
+//! (`skin-reflow.css`). A pack's window floor ([`pack_floor`]) comes down
+//! from its authored minimum only to a size whose flow is usable, so the
+//! floor is decided here, not by what a window happens to show.
 
 use std::collections::BTreeMap;
 
@@ -430,6 +430,58 @@ pub fn served(flow: &Flow<'_>, width: u16) -> ReflowBudget {
 #[must_use]
 pub fn tabs_on_one_row(b: &Budget) -> bool {
     !b.wrapped.contains(&ReflowSection::Tabs)
+}
+
+/// Whether the flow of `window` is usable at `width`: no control cut at
+/// its row's edge, the tabs on one row, and the content section holding
+/// the Host's [`content_minimum`](crate::shape::content_minimum) across
+/// (the app's aperture in the reflowed body). `Some` window height it then
+/// needs: the body, its content section raised to the content minimum's
+/// height, and the window's inset on each side; else `None`.
+#[must_use]
+pub fn usable_height(
+    flow: &Flow<'_>,
+    window: rekindle_types::dto::skin::SkinWindow,
+    width: u16,
+) -> Option<u16> {
+    let (content_w, content_h) = crate::shape::content_minimum(window);
+    let room = 2 * (flow.inset() + size::BODY_PAD + size::SECTION_PAD);
+    if i32::from(width) - room < i32::from(content_w) {
+        return None;
+    }
+    let b = flow.budget(i32::from(width));
+    if !b.cut.is_empty() || !tabs_on_one_row(&b) {
+        return None;
+    }
+    let content = b
+        .sections
+        .iter()
+        .find(|s| s.0 == ReflowSection::Content)
+        .map_or(0, |s| s.1);
+    let short = (i32::from(content_h) + 2 * size::SECTION_PAD - content).max(0);
+    u16::try_from(b.height + short + 2 * flow.inset()).ok()
+}
+
+/// One pack's window floor (lead ruling on PR 54 item 2): the smallest
+/// size the desktop lets `window` take while it wears the pack whose
+/// authored minimum is `authored` and whose reflowed flow is `flow`. The
+/// floor exists only for reflow below the authored minimum (ADR 0024), so
+/// it is the authored minimum unless the flow is usable smaller
+/// ([`usable_height`], which keeps the Host's content minimum): then the
+/// narrowest width at which the flow is usable at a height within the
+/// authored minimum's, with that height.
+#[must_use]
+pub fn pack_floor(
+    window: rekindle_types::dto::skin::SkinWindow,
+    authored: (u16, u16),
+    flow: &Flow<'_>,
+) -> (u16, u16) {
+    (0..authored.0)
+        .find_map(|w| {
+            let h = usable_height(flow, window, w)?;
+            (h <= authored.1).then_some((w, h))
+        })
+        .unwrap_or(authored)
 }
 
 #[cfg(test)]

@@ -516,18 +516,27 @@ fn alternate_files_share_one_projection() {
     );
 }
 
-/// T38: each window shell serves the window's own floor, the size the
-/// specs squeeze a window to; a popup's floor is its minimum.
+/// T38 and PR 54 item 2: each window shell serves the floor the desktop
+/// holds the window to (the frames' floor, the size the specs squeeze a
+/// window to); a popup's floor is its minimum.
 #[test]
-fn every_shell_serves_its_window_floor() {
+fn every_shell_serves_the_floor_its_frame_holds() {
     for pack in builtin::PACKS {
         let sheet = stylesheet(pack.bytes, H).unwrap();
+        let frames = super::frames(pack.bytes, H).unwrap();
         for shell in &sheet.shells {
             let floor = (shell.floor_width, shell.floor_height);
             if shell.popup.is_some() {
                 assert_eq!(floor, (shell.min_width, shell.min_height), "{}", pack.id);
             } else {
-                assert_eq!(floor, shape::window_floor(shell.window), "{}", pack.id);
+                let frame = frames.iter().find(|f| f.window == shell.window).unwrap();
+                assert_eq!(
+                    floor,
+                    (frame.floor_width, frame.floor_height),
+                    "{} {:?}",
+                    pack.id,
+                    shell.window
+                );
             }
         }
     }

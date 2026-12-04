@@ -188,6 +188,13 @@ pub struct SkinWindowFrame {
     pub window: crate::dto::skin::SkinWindow,
     pub layout: crate::dto::skin::WindowLayout,
     pub masks: Vec<SkinTileMask>,
+    /// The smallest size (logical px) the desktop lets the window take
+    /// while it wears this skin, the same as its shell's
+    /// (`SkinShell::floor_width`): the pack's authored minimum, or lower
+    /// where its reflowed flow is usable smaller
+    /// (`rekindle_skin::skin_tree::reflow_rows::pack_floor`).
+    pub floor_width: u16,
+    pub floor_height: u16,
 }
 
 /// `SkinFrames`' answer: the shown skin's window frames; a window kind

@@ -150,11 +150,16 @@ async function bothLayouts(where: string, shotName: string): Promise<string[]> {
     return faults;
   }
   const size = await browser.getWindowSize();
-  // The window's own floor, below the shown pack's served minimum: native
-  // lays the skin reflowed there (T38: the window holds the floor against
-  // any smaller size).
+  // The window's own floor (T38: the window holds it against any smaller
+  // size): below the shown pack's served minimum where its reflow is usable
+  // smaller, and native lays the skin reflowed there; else the pack's
+  // minimum (`pack_floor`), where it lays authored, asserted so.
   const limits = await treeLimits(browser);
   if (!limits) throw new Error(`${where}: the window lays no skin tree`);
+  if (limits.floor.width >= limits.min.width && limits.floor.height >= limits.min.height) {
+    console.log(`[strip] ${where}: its floor is the pack's minimum; no reflowed layout to check`);
+    return faults;
+  }
   await sizeWindow(browser, limits.floor);
   try {
     await skinLayoutShown(browser, "reflowed", `${where} below its minimum`);

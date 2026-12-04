@@ -17,8 +17,10 @@ use super::{ShapeRect, Silhouette};
 use crate::state::SharedState;
 use crate::window_labels::WindowKind;
 
-/// The shown skin's frames, decoded: each window kind's layout and masks.
-pub type SkinFrameMap = BTreeMap<SkinWindow, (WindowLayout, Vec<Mask>)>;
+/// The shown skin's frames, decoded: each window kind's layout, masks and
+/// floor (`SkinWindowFrame::floor_width`, the size the window is held to
+/// while it wears the skin, [`crate::windows::floor`]).
+pub type SkinFrameMap = BTreeMap<SkinWindow, (WindowLayout, Vec<Mask>, (u16, u16))>;
 
 /// The skin frame a window kind wears: the buddy list the main frame, a
 /// conversation the chat frame, a community window the community frame
@@ -69,7 +71,7 @@ pub const fn kind_of(frame: SkinWindow) -> WindowKind {
 #[must_use]
 #[cfg(test)]
 pub fn min_window(frames: &SkinFrameMap, frame: Option<SkinWindow>) -> Option<(f64, f64)> {
-    let (layout, _) = frame.and_then(|f| frames.get(&f))?;
+    let (layout, _, _) = frame.and_then(|f| frames.get(&f))?;
     let (w, h) = rekindle_skin::shape::min_window(layout)?;
     Some((f64::from(w), f64::from(h)))
 }
@@ -93,7 +95,7 @@ pub fn decode(frames: SkinFrames) -> Result<SkinFrameMap, String> {
                 .ok_or_else(|| format!("malformed mask in {:?}", w.window))?;
             rekindle_skin::shape::check_masks(&w.layout, &masks)
                 .map_err(|error| format!("mask and layout differ in {:?}: {error:?}", w.window))?;
-            Ok((w.window, (w.layout, masks)))
+            Ok((w.window, (w.layout, masks, (w.floor_width, w.floor_height))))
         })
         .collect()
 }
@@ -119,7 +121,7 @@ pub(super) fn authored_region(
     frame: SkinWindow,
     allocation: super::WebviewAllocation,
 ) -> Option<Silhouette> {
-    let (layout, _) = frames.get(&frame)?;
+    let (layout, _, _) = frames.get(&frame)?;
     let (width, height) = allocation.css;
     if !rekindle_skin::shape::authored_extent(frame, layout, width, height) {
         return None;
@@ -144,7 +146,7 @@ fn compute_region(
     scale: f64,
     input: bool,
 ) -> Result<Silhouette, String> {
-    let Some((layout, masks)) = frame.and_then(|f| frames.get(&f)) else {
+    let Some((layout, masks, _)) = frame.and_then(|f| frames.get(&f)) else {
         return Silhouette::full(size.width, size.height);
     };
     let per_mille = per_mille(scale).ok_or_else(|| format!("scale {scale} is out of range"))?;

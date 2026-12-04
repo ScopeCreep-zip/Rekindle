@@ -107,9 +107,10 @@ fn every_builtin_serves_its_community_window_in_its_chat_windows_frame() {
         if want == SkinWindow::Chat {
             (source_shell.min_width, source_shell.min_height) = min;
             (source_shell.max_width, source_shell.max_height) = max;
+            // The floor and the flow's budget are each window's own: the
+            // Community floor never goes below its content minimum.
             (source_shell.floor_width, source_shell.floor_height) =
-                crate::shape::window_floor(SkinWindow::Community);
-            // The flow's budget is taken at each window's own floor width.
+                (shell.floor_width, shell.floor_height);
             if let (Some(r), Some(c)) = (
                 source_shell.reflow.as_mut(),
                 community

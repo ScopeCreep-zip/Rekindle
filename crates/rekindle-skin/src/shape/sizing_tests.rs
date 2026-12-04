@@ -86,41 +86,13 @@ fn above_the_served_maximum_is_not_authored() {
     assert!(!fits(367, 555), "narrower than the minimum");
 }
 
-/// Each built-in window's served minimum against the window's own floor
-/// (`window_floor`): squeezed to the floor, a window lays reflowed only
-/// where the served minimum is above the floor on some axis. The e2e specs
-/// that squeeze to the floor (pack-titles, reflow-fit, skin-alert-strip)
-/// assert the layout the size asks for, so a pack listed here is checked
-/// authored at the floor: Onyx's chat (396 x 280) in the chat floor
-/// (396 x 323, raised to Symbiosis's reflowed flow) and XGlow's buddy list
-/// (287 x 379) in the buddy list's (287 x 472, raised to Total Chaos's).
-#[test]
-fn squeezed_to_the_window_floor_every_builtin_lays_reflowed_but_two() {
-    let mut authored_at_floor = Vec::new();
-    for pack in crate::builtin::PACKS {
-        let checked = crate::validate::run(pack.bytes).unwrap();
-        let package = crate::package::read(&checked.bytes).unwrap();
-        let m = crate::manifest::served(&package).unwrap();
-        for (&window, layout) in &m.windows {
-            let min = super::authored_minimum(window, layout).unwrap();
-            let floor = super::window_floor(window);
-            if floor.0 >= min.0 && floor.1 >= min.1 {
-                authored_at_floor.push(format!("{} {window:?} {}x{}", pack.id, min.0, min.1));
-            }
-        }
-    }
-    assert_eq!(
-        authored_at_floor,
-        ["onyx Chat 396x280", "xglow Main 287x379"]
-    );
-}
-
 /// Linux skc48t T3/T28: at its served 407 x 301 a Symbiosis chat's area
 /// held 100 px, which left the transcript 72 px under a direct chat's
 /// status row and 24 px under a group's header and lobby bar. At the
 /// smallest size each built-in chat window takes and lays authored (its
-/// served minimum, raised to the window's floor), the chat area holds the
-/// conversation's rows and the transcript's reserved height.
+/// served minimum; a pack's floor is never above it, `pack_floor`), the
+/// chat area holds the conversation's rows and the transcript's reserved
+/// height.
 #[test]
 fn every_builtin_chat_area_holds_the_transcript_minimum_at_its_smallest_authored_size() {
     let mut short = Vec::new();
@@ -132,13 +104,11 @@ fn every_builtin_chat_area_holds_the_transcript_minimum_at_its_smallest_authored
             continue;
         };
         let min = super::authored_minimum(SkinWindow::Chat, layout).unwrap();
-        let floor = super::window_floor(SkinWindow::Chat);
-        for (w, h) in [min, (min.0.max(floor.0), min.1.max(floor.1))] {
-            let (_, area) = super::aperture(SkinWindow::Chat, layout, w, h);
-            let transcript = area - i64::from(super::CONVERSATION_CHROME);
-            if transcript < i64::from(super::TRANSCRIPT_MINIMUM) {
-                short.push(format!("{} at {w}x{h}: transcript {transcript}", pack.id));
-            }
+        let (w, h) = min;
+        let (_, area) = super::aperture(SkinWindow::Chat, layout, w, h);
+        let transcript = area - i64::from(super::CONVERSATION_CHROME);
+        if transcript < i64::from(super::TRANSCRIPT_MINIMUM) {
+            short.push(format!("{} at {w}x{h}: transcript {transcript}", pack.id));
         }
     }
     assert_eq!(short, Vec::<String>::new());

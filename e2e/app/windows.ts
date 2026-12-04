@@ -48,8 +48,8 @@ async function treeMinimum(b: Browser): Promise<Size | undefined> {
 export interface TreeLimits {
   min: Size;
   max: { width?: number; height?: number };
-  /** The smallest size the desktop lets the window take, whatever its skin
-   *  (`rekindle_skin::shape::window_floor`, `SkinShell.floorWidth/floorHeight`):
+  /** The smallest size the desktop lets the window take while it wears its skin
+   *  (`rekindle_skin::skin_tree::reflow_rows::pack_floor`, `SkinShell.floorWidth/floorHeight`):
    *  the size a spec squeezes a window to, never a literal. */
   floor: Size;
 }

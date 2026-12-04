@@ -1,14 +1,18 @@
-//! Every window kind's minimum, held natively against any resize.
+//! Every window's minimum, held natively against any resize.
 //!
-//! The builder sets each kind's minimum as the window's min-size hint, which
-//! GTK applies to a programmatic resize as well as a user's. AppKit's
-//! `contentMinSize` stops only a user's drag (`setContentSize:` and
-//! `setFrame:` go below it), and on X11 the Linux skc48t run laid a buddy
-//! list 233 x 320 under WebDriver's Set Window Rect (T38). So a window that
-//! reports a size below its kind's minimum is sized back up to it here,
-//! whoever asked for the smaller size.
+//! A framed window's minimum is its skin's floor (`SkinWindowFrame::
+//! floor_width`, `rekindle_skin::skin_tree::reflow_rows::pack_floor`): the
+//! pack's authored minimum, or lower where its reflow is usable smaller.
+//! It is set as the window's min-size hint when the window is built and
+//! again on every skin delivery ([`hold`]); any other window keeps its
+//! kind's. GTK applies the hint to a programmatic resize as well as a
+//! user's. AppKit's `contentMinSize` stops only a user's drag
+//! (`setContentSize:` and `setFrame:` go below it), and on X11 the Linux
+//! skc48t run laid a buddy list 233 x 320 under WebDriver's Set Window
+//! Rect (T38). So a window that reports a size below its minimum is sized
+//! back up to it here, whoever asked for the smaller size.
 
-use tauri::{LogicalSize, Manager, Runtime, Window, WindowEvent};
+use tauri::{AppHandle, LogicalSize, Manager, WebviewWindow, Window, WindowEvent};
 
 use crate::window_labels::WindowKind;
 
@@ -33,18 +37,46 @@ pub(crate) fn clamped(floor: (u16, u16), reported: (f64, f64)) -> Option<(f64, f
     })
 }
 
-/// The minimum of the window labelled `label`, by its kind.
-fn floor_of(label: &str) -> Option<(u16, u16)> {
-    WindowKind::of_label(label).map(|kind| super::size(kind).min)
+/// The minimum of the window labelled `label`: its skin's floor while it
+/// wears a frame, else its kind's.
+fn floor_of(app: &AppHandle, label: &str) -> Option<(u16, u16)> {
+    let kind = WindowKind::of_label(label)?;
+    Some(super::shape::floor(app, label).unwrap_or(super::size(kind).min))
 }
 
-/// The Tauri window event hook: a window resized below its kind's minimum
-/// is sized back up to it.
-pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
+/// Hold `window` to `floor`, its skin's: the native min-size hint, and a
+/// window that already holds less is sized up to it (a skin switch to a
+/// pack with a larger floor).
+pub(super) fn hold(window: &WebviewWindow, floor: (u16, u16)) {
+    let min = LogicalSize::new(f64::from(floor.0), f64::from(floor.1));
+    if let Err(error) = window.set_min_size(Some(min)) {
+        tracing::warn!(window = window.label(), %error, ?floor, "window minimum not set to its skin's floor");
+    }
+    let Some(reported) = super::shape::logical_size(window) else {
+        return;
+    };
+    let Some((width, height)) = clamped(floor, reported) else {
+        return;
+    };
+    tracing::info!(
+        window = window.label(),
+        ?reported,
+        width,
+        height,
+        "window below its skin's floor; sized up to it"
+    );
+    if let Err(error) = window.set_size(LogicalSize::new(width, height)) {
+        tracing::warn!(window = window.label(), %error, "window not sized up to its skin's floor");
+    }
+}
+
+/// The Tauri window event hook: a window resized below its minimum is
+/// sized back up to it.
+pub fn on_window_event(window: &Window, event: &WindowEvent) {
     let WindowEvent::Resized(physical) = event else {
         return;
     };
-    let Some(floor) = floor_of(window.label()) else {
+    let Some(floor) = floor_of(window.app_handle(), window.label()) else {
         return;
     };
     if matches!(window.is_minimized(), Ok(true)) {

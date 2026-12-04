@@ -18,6 +18,7 @@ use std::collections::BTreeMap;
 
 use rekindle_types::dto::skin::{
     SkinBase, SkinContrast, SkinError, SkinManifest, SkinRule, SkinVariant, SkinWindow, TokenValue,
+    WindowLayout,
 };
 use rekindle_types::dto::skin_action::{
     AppSignal, EngineView, MenuRegistry, PackUrl, SkinAction, SkinEvent,
@@ -268,11 +269,11 @@ fn shells(
                     shell.reflow = Some(reflow);
                     (shell.max_width, shell.max_height) =
                         shape::max_size(t.window, min, &layout.size_hints);
-                    (shell.floor_width, shell.floor_height) = shape::window_floor(t.window);
                     if let Some(reflow) = &shell.reflow {
                         let flow = crate::skin_tree::reflow_rows::flow_of(reflow, &shell.root);
-                        let budget =
-                            crate::skin_tree::reflow_rows::served(&flow, shell.floor_width);
+                        let floor = crate::skin_tree::reflow_rows::pack_floor(t.window, min, &flow);
+                        let budget = crate::skin_tree::reflow_rows::served(&flow, floor.0);
+                        (shell.floor_width, shell.floor_height) = floor;
                         if let Some(r) = shell.reflow.as_mut() {
                             r.budget = Some(budget);
                         }
@@ -396,9 +397,11 @@ pub fn frames(bytes: &[u8], address: &str) -> Result<Vec<SkinWindowFrame>, SkinE
     let (m, made) = projection.as_ref();
     let mut images = files(&p);
     images.extend(made.iter().map(|(name, png)| (name.clone(), png.clone())));
+    let base = format!("{}/{address}", origin());
     m.windows
         .iter()
         .map(|(window, layout)| {
+            let (floor_width, floor_height) = window_floor(*window, layout, &base, &images)?;
             let masks = shape::of_layout("windows", layout, &images)?
                 .into_iter()
                 .map(|mask| SkinTileMask {
@@ -412,9 +415,36 @@ pub fn frames(bytes: &[u8], address: &str) -> Result<Vec<SkinWindowFrame>, SkinE
                 window: *window,
                 layout: layout.clone(),
                 masks,
+                floor_width,
+                floor_height,
             })
         })
         .collect()
+}
+
+/// The floor of `window` laid by `layout` ([`reflow_rows::pack_floor`]),
+/// from the same served rows its shell's reflow is laid from
+/// ([`shells`]); a window with no tree has no reflow, so its floor is its
+/// authored minimum.
+///
+/// [`reflow_rows::pack_floor`]: crate::skin_tree::reflow_rows::pack_floor
+fn window_floor(
+    window: SkinWindow,
+    layout: &WindowLayout,
+    base: &str,
+    images: &BTreeMap<String, Vec<u8>>,
+) -> Result<(u16, u16), SkinError> {
+    let min = shape::authored_minimum(window, layout)
+        .ok_or_else(|| unreadable("no extent fits the authored content"))?;
+    let Some(tree) = &layout.tree else {
+        return Ok(min);
+    };
+    let shell = tree.shell(window, min, Vec::new());
+    let reflow = crate::skin_tree::reflow::serve(tree, &layout.popups, base, images);
+    let flow = crate::skin_tree::reflow_rows::flow_of(&reflow, &shell.root);
+    Ok(crate::skin_tree::reflow_rows::pack_floor(
+        window, min, &flow,
+    ))
 }
 
 /// `file` of the canonical package `bytes` at `address`; `Ok(None)` for
