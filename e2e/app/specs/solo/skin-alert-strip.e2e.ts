@@ -6,8 +6,9 @@
 // reachable: focused, it scrolls fully into view below the strip, and it is
 // seen by the owner's rule: hiding it alone changes the pixels in its box
 // (painted.ts), and showing it again brings the same pixels back. Both
-// layouts (ADR 0024): the skin authored at the window's size, and the same
-// skin reflowed once the window is squeezed below the pack's minimum.
+// layouts (ADR 0024): the skin authored at the window's size, and reflowed
+// once the window is squeezed below a pack's minimum, the pack picked by role
+// (pack-roles.ts `wearFirstBuiltin`), never by name.
 //
 // The strip is placed here by the test, with the class and role the shell
 // gives it: what is checked is the layout under it, not how a switch fails
@@ -18,6 +19,7 @@ import { switchTo } from "../../../walk/helpers.ts";
 import { BUDDY } from "../../../walk/nav.ts";
 import { type Peer, startFleet, stopFleet } from "../../fleet.ts";
 import { createIdentity, newUser, openChat, type User } from "../../journeys.ts";
+import { floorBelowMin, wearFirstBuiltin } from "../../pack-roles.ts";
 import { painted } from "../../painted.ts";
 import { decodePng } from "../../png.ts";
 import { shot } from "../../shots.ts";
@@ -60,7 +62,10 @@ async function lastControlUnderStrip(): Promise<Reach | string> {
     // animation frames for a resized window. The screenshot checks paint below.
     last.scrollIntoView({ block: "nearest", behavior: "instant" });
     const box = last.getBoundingClientRect();
-    const name = last.getAttribute("aria-label") ?? last.getAttribute("title") ?? (last.textContent ?? "").trim().slice(0, 40);
+    const name =
+      last.getAttribute("aria-label") ??
+      last.getAttribute("title") ??
+      (last.textContent ?? "").trim().slice(0, 40);
     return {
       control: `${last.tagName.toLowerCase()} "${name}"`,
       top: box.top,
@@ -105,18 +110,26 @@ async function seenAndBack(where: string): Promise<string[]> {
       }
     }
   }
-  console.log(`[strip] ${where}: hidden, ${paint.changed} of ${paint.total} px changed; shown again, ${back} px differ from before`);
+  console.log(
+    `[strip] ${where}: hidden, ${paint.changed} of ${paint.total} px changed; shown again, ${back} px differ from before`
+  );
   const out: string[] = [];
-  if (paint.total === 0 || paint.changed === 0) out.push(`${where}: hiding the last control changed no pixel in its box ${JSON.stringify(paint.box)}`);
-  if (back !== 0) out.push(`${where}: shown again, ${back} of ${paint.total} px in its box differ from before`);
+  if (paint.total === 0 || paint.changed === 0)
+    out.push(
+      `${where}: hiding the last control changed no pixel in its box ${JSON.stringify(paint.box)}`
+    );
+  if (back !== 0)
+    out.push(`${where}: shown again, ${back} of ${paint.total} px in its box differ from before`);
   return out;
 }
 
 /** Take the strip down again, and the mark. */
 async function removeStrip(): Promise<void> {
   await browser.execute(() => {
-    for (const strip of Array.from(document.querySelectorAll("body > .skin-load-error"))) strip.remove();
-    for (const el of Array.from(document.querySelectorAll("[data-strip-last]"))) el.removeAttribute("data-strip-last");
+    for (const strip of Array.from(document.querySelectorAll("body > .skin-load-error")))
+      strip.remove();
+    for (const el of Array.from(document.querySelectorAll("[data-strip-last]")))
+      el.removeAttribute("data-strip-last");
   });
 }
 
@@ -125,50 +138,68 @@ function reachable(where: string, got: Reach | string): string[] {
   if (typeof got === "string") return [`${where}: ${got}`];
   const out: string[] = [];
   if (!got.focused) out.push(`${where}: ${got.control} did not take focus`);
-  if (got.top < got.stripBottom - 1) out.push(`${where}: ${got.control} starts at ${got.top}, under the strip (foot ${got.stripBottom})`);
-  if (got.bottom > got.viewport + 1) out.push(`${where}: ${got.control} ends at ${got.bottom}, past the window (${got.viewport})`);
+  if (got.top < got.stripBottom - 1)
+    out.push(
+      `${where}: ${got.control} starts at ${got.top}, under the strip (foot ${got.stripBottom})`
+    );
+  if (got.bottom > got.viewport + 1)
+    out.push(`${where}: ${got.control} ends at ${got.bottom}, past the window (${got.viewport})`);
   return out;
+}
+
+/** The strip's checks in the layout the window lays now, named `where`. */
+async function stripChecks(where: string, shotName: string): Promise<string[]> {
+  const got = await lastControlUnderStrip();
+  console.log(`[strip] ${where}: ${JSON.stringify(got)}`);
+  await shot(shotName);
+  const faults = reachable(where, got);
+  if (typeof got !== "string") faults.push(...(await seenAndBack(where)));
+  await removeStrip();
+  return faults;
 }
 
 /**
  * In the window `browser` is in: the strip's checks with the skin authored,
- * then reflowed below its minimum, the window's size restored after.
+ * then reflowed below a pack's minimum, the window's size restored after.
+ * Where the worn pack's floor is its minimum (`pack_floor`: its reflow is
+ * not usable smaller), the window lays authored at that floor, asserted so;
+ * the reflowed pass then wears the first built-in whose served floor for
+ * this window is below its served minimum (`wearFirstBuiltin`), and fails
+ * by name when none is.
  */
-async function bothLayouts(where: string, shotName: string): Promise<string[]> {
+async function bothLayouts(user: User, where: string, shotName: string): Promise<string[]> {
   const faults: string[] = [];
   await skinLayoutShown(browser, "authored", `${where} at its size`);
-  const authored = await lastControlUnderStrip();
-  console.log(`[strip] ${where} authored: ${JSON.stringify(authored)}`);
-  await shot(`${shotName}-strip`);
-  faults.push(...reachable(`${where} authored`, authored));
-  if (typeof authored !== "string") faults.push(...(await seenAndBack(`${where} authored`)));
-  await removeStrip();
+  faults.push(...(await stripChecks(`${where} authored`, `${shotName}-strip`)));
 
   // A native Wayland client cannot resize itself (xdg-shell): no reflowed pass there.
   if (nativeWayland(browser)) {
-    console.log(`[strip] ${where}: native Wayland, the window keeps its size; reflowed pass skipped`);
+    console.log(
+      `[strip] ${where}: native Wayland, the window keeps its size; reflowed pass skipped`
+    );
     return faults;
   }
-  const size = await browser.getWindowSize();
+  const handle = await browser.getWindowHandle();
   // The window's own floor (T38: the window holds it against any smaller
-  // size): below the shown pack's served minimum where its reflow is usable
-  // smaller, and native lays the skin reflowed there; else the pack's
-  // minimum (`pack_floor`), where it lays authored, asserted so.
-  const limits = await treeLimits(browser);
-  if (!limits) throw new Error(`${where}: the window lays no skin tree`);
-  if (limits.floor.width >= limits.min.width && limits.floor.height >= limits.min.height) {
-    console.log(`[strip] ${where}: its floor is the pack's minimum; no reflowed layout to check`);
-    return faults;
+  // size): below the worn pack's served minimum it lays reflowed there,
+  // else authored.
+  const worn = await treeLimits(browser);
+  if (!worn) throw new Error(`${where}: the window lays no skin tree`);
+  if (!floorBelowMin(worn)) {
+    const size = await browser.getWindowSize();
+    await sizeWindow(browser, worn.floor);
+    try {
+      await skinLayoutShown(browser, "authored", `${where} at its floor, the pack's minimum`);
+    } finally {
+      await browser.setWindowSize(size.width, size.height);
+    }
   }
+  const { limits } = await wearFirstBuiltin(browser, user, handle, where);
+  const size = await browser.getWindowSize();
   await sizeWindow(browser, limits.floor);
   try {
     await skinLayoutShown(browser, "reflowed", `${where} below its minimum`);
-    const reflowed = await lastControlUnderStrip();
-    console.log(`[strip] ${where} reflowed: ${JSON.stringify(reflowed)}`);
-    await shot(`${shotName}-strip-reflowed`);
-    faults.push(...reachable(`${where} reflowed`, reflowed));
-    if (typeof reflowed !== "string") faults.push(...(await seenAndBack(`${where} reflowed`)));
-    await removeStrip();
+    faults.push(...(await stripChecks(`${where} reflowed`, `${shotName}-strip-reflowed`)));
   } finally {
     await browser.setWindowSize(size.width, size.height);
   }
@@ -191,10 +222,10 @@ describe("the skin alert strip covers no control (SKC4c)", function () {
     const faults: string[] = [];
 
     await switchTo(browser, BUDDY);
-    faults.push(...(await bothLayouts("buddy list", "buddy-list")));
+    faults.push(...(await bothLayouts(me, "buddy list", "buddy-list")));
 
     await openChat(browser, "Bea");
-    faults.push(...(await bothLayouts("chat", "chat")));
+    faults.push(...(await bothLayouts(me, "chat", "chat")));
 
     expect(faults).toEqual([]);
   });
