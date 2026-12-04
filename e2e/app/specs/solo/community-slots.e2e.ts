@@ -118,16 +118,14 @@ async function slotEvidence(): Promise<string> {
     const chain: string[] = [];
     for (let e: Element | null = layout; e && !e.matches(".skin-tree"); e = e.parentElement)
       chain.push(desc(e));
+    const tree = document.querySelector(".skin-tree");
+    const composer = document.querySelector(".message-input-field");
     return JSON.stringify({
       window: [innerWidth, innerHeight],
-      tree: document.querySelector(".skin-tree")
-        ? box(document.querySelector(".skin-tree")!)
-        : "none",
+      tree: tree ? box(tree) : "none",
       slots,
       layoutChain: chain,
-      composer: document.querySelector(".message-input-field")
-        ? box(document.querySelector(".message-input-field")!)
-        : "none",
+      composer: composer ? box(composer) : "none",
     });
   })) as string;
 }
@@ -162,6 +160,18 @@ describe("a skinned community window's slots and the content mounted in them (SK
       await closeSettings(browser);
       await browser.switchToWindow(community);
       await skinShown(browser, href);
+      const history = await browser.$('.chat-message-area[aria-label="Channel messages"]');
+      await expect(history).toHaveText(expect.stringContaining("No messages yet"));
+      const select = await history.$(".message-list-mod-btn");
+      await expect(select).toBeDisabled();
+      await expect(select).toHaveAttribute("aria-disabled", "true");
+      const category = await browser.$(".channel-create-category-btn");
+      const servers = await browser.$(".sidebar-servers-section");
+      const categoryBottom = (await category.getLocation("y")) + (await category.getSize("height"));
+      expect((await servers.getLocation("y")) - categoryBottom).toBeLessThanOrEqual(8);
+      expect((await (await browser.$(".community-name")).getCSSProperty("white-space")).value).toBe(
+        "normal"
+      );
       // The pack's authored slot boxes (ADR 0024): reflowed, no slot box is
       // read, and the "no chat frame" branch below would pass for the wrong reason.
       if (!(await layAuthored(browser, `${file} community slots`))) return;
