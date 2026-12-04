@@ -8,6 +8,7 @@ import {
   routeStatus,
   trackNetworkStatus,
 } from "../../stores/network.store";
+import { returnFocusToTrigger } from "../../utils/dialog_focus";
 import StatusDot from "../status/StatusDot";
 import { handleSelectStatus, statusOptions } from "../status/StatusPicker";
 
@@ -70,24 +71,40 @@ export const StatusText: Component<{ attrs: Record<string, unknown> }> = (props)
 /** N3's `DownArrow`: opens Online/Away/Busy/Appear Offline. */
 export const StatusList: Component<{ attrs: Record<string, unknown>; children: JSX.Element }> = (
   props
-) => (
-  <DropdownMenu placement="bottom-end">
-    <DropdownMenu.Trigger class="skin-status-list" {...props.attrs} aria-label="Status">
-      {props.children}
-    </DropdownMenu.Trigger>
-    <DropdownMenu.Portal>
-      <DropdownMenu.Content class="context-menu status-picker-dropdown">
-        <DropdownMenu.RadioGroup value={authState.status} onChange={handleSelectStatus}>
-          <For each={statusOptions}>
-            {(option) => (
-              <DropdownMenu.RadioItem class="context-menu-item" value={option.value} closeOnSelect>
-                <StatusDot status={option.value} />
-                <span class="status-picker-label">{option.label}</span>
-              </DropdownMenu.RadioItem>
-            )}
-          </For>
-        </DropdownMenu.RadioGroup>
-      </DropdownMenu.Content>
-    </DropdownMenu.Portal>
-  </DropdownMenu>
-);
+) => {
+  // Closing the list puts focus back on the arrow, its ring a keyboard user's only.
+  const back = returnFocusToTrigger();
+  return (
+    <DropdownMenu placement="bottom-end">
+      <DropdownMenu.Trigger
+        ref={back.trigger}
+        class="skin-status-list"
+        {...props.attrs}
+        aria-label="Status"
+      >
+        {props.children}
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content
+          class="context-menu status-picker-dropdown"
+          onCloseAutoFocus={back.onCloseAutoFocus}
+        >
+          <DropdownMenu.RadioGroup value={authState.status} onChange={handleSelectStatus}>
+            <For each={statusOptions}>
+              {(option) => (
+                <DropdownMenu.RadioItem
+                  class="context-menu-item"
+                  value={option.value}
+                  closeOnSelect
+                >
+                  <StatusDot status={option.value} />
+                  <span class="status-picker-label">{option.label}</span>
+                </DropdownMenu.RadioItem>
+              )}
+            </For>
+          </DropdownMenu.RadioGroup>
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu>
+  );
+};
