@@ -93,6 +93,49 @@ fn the_safety_selection_uses_the_four_hop_pool() {
     assert!(spec.preferred_route.is_none());
 }
 
+#[tokio::test]
+async fn app_contexts_use_explicit_safety_above_the_pool_default() {
+    use rekindle_types::config::{VeilidStartupOptions, ANONYMITY_HOP_FLOOR};
+
+    let dir = std::env::temp_dir().join(format!("rekindle-safety-{}", std::process::id()));
+    let config = crate::veilid_config::build_veilid_config(
+        "rekindle",
+        "safety-test",
+        dir.to_str().unwrap(),
+        &VeilidStartupOptions::default(),
+    );
+    let pool_depth = usize::from(config.network.rpc.default_route_hop_count);
+    let api = veilid_core::api_startup(std::sync::Arc::new(|_| {}), config)
+        .await
+        .unwrap();
+    let profiles = [
+        SafetyProfile::default_text(),
+        SafetyProfile::default_voice(),
+        SafetyProfile::default_rpc(),
+        SafetyProfile::default_dht(),
+    ];
+    let selections = profiles
+        .each_ref()
+        .map(|profile| super::app_routing_context(&api, profile).unwrap().safety());
+    let dht_selection = super::VeilidDht::new(&api, &profiles[3])
+        .unwrap()
+        .rc
+        .safety();
+    api.shutdown().await;
+    std::fs::remove_dir_all(dir).unwrap();
+
+    assert_eq!(dht_selection, selections[3]);
+    for (profile, selection) in profiles.iter().zip(selections) {
+        assert_eq!(selection, safety_selection(profile));
+        let SafetySelection::Safe(spec) = selection else {
+            panic!("app context must select a safety route");
+        };
+        assert!(spec.hop_count >= usize::from(ANONYMITY_HOP_FLOOR));
+        assert_eq!(spec.hop_count, 4);
+        assert_ne!(spec.hop_count, pool_depth);
+    }
+}
+
 /// Every Veilid error kind, once.
 fn every_kind() -> Vec<VeilidAPIError> {
     use base64::Engine;

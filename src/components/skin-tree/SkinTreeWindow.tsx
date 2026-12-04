@@ -41,15 +41,15 @@ import {
   insetStyle,
   isPointer,
   keyPressRuns,
-  type PointerEvent,
   parents,
   popupTargets,
   pressAction,
   rightMenu,
   roleAttr,
   runsOf,
+  type PointerEvent as SkinPointerEvent,
 } from "./nodeQueries";
-import { InBar, PackContextMenu, PackMenu, PackMenuBar } from "./PackMenus";
+import { InBar, PackContextMenu, PackMenu, PackMenuBar, type SkinMenuAttrs } from "./PackMenus";
 import ReflowLayout from "./ReflowLayout";
 import { artVars, flowOf } from "./reflow";
 import {
@@ -144,7 +144,7 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
   // event undisturbed); only a menu with no items yet goes to the Host.
   const opensItself = (a: SkinAction): boolean =>
     (a.kind === "menu" || a.kind === "contextMenu") && tree.menus(a.arg).length > 0;
-  const fire = (on: PointerEvent, e: Event): void => {
+  const fire = (on: SkinPointerEvent, e: Event): void => {
     if (!mine(e) || disabled()) return;
     const runs = runsOf(n(), on, opensItself);
     if (runs.length === 0) return;
@@ -174,7 +174,7 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
   // (ARIA menubar's required owned elements).
   const inBar = useContext(InBar);
 
-  const attrs: Record<string, unknown> = {
+  const attrs: SkinMenuAttrs = {
     get "data-skin-node"() {
       return n().id;
     },
@@ -227,15 +227,14 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
     get hidden() {
       return hidden() || undefined;
     },
-    onPointerDown: (e: PointerEvent & globalThis.PointerEvent) =>
-      fire(e.button === 2 ? "rightDown" : "leftDown", e),
+    onPointerDown: (e: PointerEvent) => fire(e.button === 2 ? "rightDown" : "leftDown", e),
     onClick: (e: MouseEvent) => fire("click", e),
     onDblClick: (e: MouseEvent) => fire("doubleClick", e),
     onContextMenu: (e: MouseEvent) => fire("rightClick", e),
   };
   // The same attributes (getters kept, so they stay reactive) plus a
   // button's role, focus, name and keyboard press.
-  const buttonAttrs: Record<string, unknown> = Object.defineProperties(
+  const buttonAttrs: SkinMenuAttrs = Object.defineProperties(
     {},
     Object.getOwnPropertyDescriptors(attrs)
   );
@@ -307,7 +306,6 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
         {(menu) => (
           <PackMenu
             attrs={attrs}
-            menu={menu()}
             name={hostMenuName(n(), press())}
             items={tree.menus(menu())}
             run={runItem}

@@ -17,10 +17,8 @@ use veilid_core::{
     AllowOffline, BareMemberId, DHTRecordDescriptor, DHTRecordReport, DHTReportScope, DHTSchema,
     DHTSchemaSMPLMember, KeyPair, OpenDHTRecordOptions, RecordKey, RoutingContext, SafetySelection,
     SafetySpec, Sequencing, SetDHTValueOptions, Stability, Timestamp, ValueData, ValueSeqNum,
-    ValueSubkeyRangeSet, VeilidAPIError, VeilidValueChange, CRYPTO_KIND_VLD0,
+    ValueSubkeyRangeSet, VeilidAPI, VeilidAPIError, VeilidValueChange, CRYPTO_KIND_VLD0,
 };
-
-use crate::ProtocolError;
 
 /// The one mapping from a data class's profile to a Veilid safety
 /// selection (V19). Always Safe, with the app’s effective pool depth.
@@ -38,6 +36,20 @@ pub fn safety_selection(profile: &SafetyProfile) -> SafetySelection {
             SequencingPreference::EnsureOrdered => Sequencing::EnsureOrdered,
         },
     })
+}
+
+/// Construct a routing context for app traffic with explicit safety.
+///
+/// # Errors
+/// The node is unavailable or refuses the safety selection.
+pub fn app_routing_context(
+    api: &VeilidAPI,
+    profile: &SafetyProfile,
+) -> Result<RoutingContext, PortError> {
+    api.routing_context()
+        .map_err(|e| PortError::Node(format!("routing context: {e}")))?
+        .with_safety(safety_selection(profile))
+        .map_err(|e| PortError::Routing(format!("safety: {e}")))
 }
 
 /// A Veilid error as the backend reports it: the same kind, Veilid's text.
@@ -211,16 +223,13 @@ pub struct VeilidDht {
 }
 
 impl VeilidDht {
-    /// A backend over `rc` with the safety selection pinned from `profile`,
-    /// so no record is ever re-opened at Veilid's 1-hop default (V19).
+    /// A backend with the app safety selection pinned from `profile`,
+    /// including for Veilid's record rehydration and background writes.
     ///
     /// # Errors
     /// The routing context cannot take the safety selection.
-    pub fn new(rc: &RoutingContext, profile: &SafetyProfile) -> Result<Self, ProtocolError> {
-        let rc = rc
-            .clone()
-            .with_safety(safety_selection(profile))
-            .map_err(|e| ProtocolError::RoutingError(format!("pool safety selection: {e}")))?;
+    pub fn new(api: &VeilidAPI, profile: &SafetyProfile) -> Result<Self, PortError> {
+        let rc = app_routing_context(api, profile)?;
         Ok(Self { rc })
     }
 }

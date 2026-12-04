@@ -1,5 +1,5 @@
 //! Plan RV1 (owner decision 2026-11-22; threat model L2 bounded exposure):
-//! a send's safety route is Veilid's pool route of the default hop count,
+//! a send's safety route is Veilid's pool route of the explicit app safety depth,
 //! never one of ours, and every new route of ours spends from the
 //! identity's persisted budget, so a storm of route deaths, forced or
 //! forged, stops at the cap with the class down and the pause shown.
@@ -72,7 +72,7 @@ fn told_exhausted(e: &SubscriptionEvent) -> bool {
 /// Ada's sends ride Veilid's pool routes: sends 45 s apart (past the 30 s a
 /// pool route of another hop count lives untested, the netsim's
 /// `ROUTE_MIN_IDLE`, Veilid 0.5.8 `route_stats.rs:144-158`) are all
-/// delivered, so the routes are of the default hop count, kept by the
+/// delivered, so the routes are of the app safety depth, kept by the
 /// keepalive; when her pool routes fail and her own routes are healthy, her
 /// send is not delivered (neither a route nor her DM chain write carries it),
 /// no app message or call of hers reaches Bo over a route, and her own

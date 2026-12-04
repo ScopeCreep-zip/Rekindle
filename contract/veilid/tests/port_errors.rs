@@ -6,9 +6,11 @@ use std::sync::Arc;
 
 use rekindle_protocol::dht::backend::VeilidDht;
 use rekindle_protocol::dht::pool::{set_failed, to_port};
+use rekindle_protocol::own_routes::private_route_spec;
 use rekindle_protocol::ports::{peer_route_unusable, VeilidPorts};
 use rekindle_records::port::{
-    DhtBackend, DhtErrorKind, OpenIntent, PeerTarget, PortError, RecordSchema, SetOutcome,
+    DhtBackend, DhtErrorKind, OpenIntent, PeerTarget, PortError, RecordSchema, RouteClass,
+    SetOutcome,
 };
 use rekindle_route::ordered_watch::Follow;
 use rekindle_veilid_contract::{node_config, profile, start_node, MockNode};
@@ -22,8 +24,7 @@ const UNKNOWN_KEY: &str = "VLD0:AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA";
 const UNKNOWN_ROUTE: &str = "VLD0:AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA";
 
 fn backend(node: &MockNode) -> VeilidDht {
-    let rc = node.api.routing_context().expect("routing context");
-    VeilidDht::new(&rc, &profile()).expect("backend")
+    VeilidDht::new(&node.api, &profile()).expect("backend")
 }
 
 /// Each mock refusal reaches the pool as the kind Veilid named, with
@@ -116,7 +117,12 @@ async fn sends_and_detach_through_the_ports() {
     .await
     .expect("ports");
     let mut peer = start_node("errors-ports-peer").await;
-    let blob = peer.api.new_private_route().await.expect("route").blob;
+    let blob = peer
+        .api
+        .new_custom_private_route(private_route_spec(RouteClass::General))
+        .await
+        .expect("route")
+        .blob;
 
     let target = ports.routes.import(&blob).expect("import");
     ports

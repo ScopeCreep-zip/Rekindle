@@ -138,6 +138,10 @@ const hostReplies = {
   get_events: [],
   get_channel_messages: [],
   get_welcome_screen: { description: "", channels: [] },
+  get_co_creation: {
+    invites: [{ anchor: communityId, peerKey, communityName: "Dev Probe Co-creation" }],
+    creations: [],
+  },
   get_community_successors: { offers: [] },
   list_automod_rules: [],
   list_expressions: [],
@@ -176,7 +180,6 @@ const hostReplies = {
 const directReplies = {
   get_network_status: { isAttached: true },
   get_missed_calls: [],
-  get_co_creation: { invites: [], creations: [] },
   list_volunteered_relay_friends: [],
   list_received_relay_offers: [],
   get_preferences: {
@@ -279,6 +282,9 @@ export async function exerciseRoute(entry, path) {
     diagnostics.push(error?.stack ?? String(message));
     return true;
   };
+  window.addEventListener("unhandledrejection", (event) => {
+    diagnostics.push(event.reason?.stack ?? String(event.reason));
+  });
   // Each route has its own worker, matching the app's separate webview globals.
   for (const key of [
     "Node",
@@ -369,6 +375,7 @@ export async function exerciseRoute(entry, path) {
     if (buddy) {
       await waitFor(".buddy-group-header", friend.groupLabel);
       await waitFor(".group-dm-row", group.name);
+      await waitFor(".pending-message", "Co-create Dev Probe Co-creation");
       (await waitFor('[aria-label="Add Friend"]')).click();
       await waitFor('[role="dialog"]', "Add Friend");
       (await waitFor('[aria-label="Close dialog"]')).click();
@@ -383,8 +390,43 @@ export async function exerciseRoute(entry, path) {
           {
             window: "main",
             images: [],
-            menus: { menus: [] },
+            menus: {
+              menus: [
+                {
+                  menu: "file",
+                  items: [{ label: "Pack File Item", run: { kind: "openSettings" } }],
+                },
+                {
+                  menu: "help",
+                  items: [{ label: "Pack Help Item", run: { kind: "openSettings" } }],
+                },
+                {
+                  menu: "tool",
+                  items: [{ label: "Pack Context Item", run: { kind: "openSettings" } }],
+                },
+              ],
+            },
             root: [
+              {
+                id: "menu-bar",
+                role: { kind: "menuBar" },
+                children: ["file", "help"].map((menu) => ({
+                  id: `menu-${menu}`,
+                  role: { kind: "menuTitle" },
+                  label: { text: menu },
+                  menuNames: { [menu]: `Pack ${menu} menu` },
+                  triggers: [{ on: { kind: "leftDown" }, run: { kind: "menu", arg: menu } }],
+                })),
+              },
+              {
+                id: "context-trigger",
+                role: { kind: "decor" },
+                label: { text: "Context target" },
+                menuNames: { tool: "Pack context menu" },
+                triggers: [
+                  { on: { kind: "rightClick" }, run: { kind: "contextMenu", arg: "tool" } },
+                ],
+              },
               { id: "friends", role: { kind: "view", key: "friends" }, label: { text: "Friends" } },
             ],
           },
@@ -392,6 +434,22 @@ export async function exerciseRoute(entry, path) {
       });
       await waitFor(".skin-tree .buddy-item", friend.displayName);
       await waitFor(".skin-node-label-text", "Friends");
+      await waitFor(".skin-tree .pending-message", "Co-create Dev Probe Co-creation");
+      const menuTrigger = await waitFor('[role="menubar"] [aria-label="Pack file menu"]');
+      menuTrigger.dispatchEvent(
+        new window.MouseEvent("pointerdown", { bubbles: true, cancelable: true, button: 0 })
+      );
+      const menuItem = await waitFor('.menu-dropdown [role="menuitem"]', "Pack File Item");
+      menuItem.dispatchEvent(
+        new window.KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Escape" })
+      );
+      (await waitFor("[data-skin-node='context-trigger']")).dispatchEvent(
+        new window.MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 })
+      );
+      await waitFor(
+        '[role="menu"][aria-label="Pack context menu"] [role="menuitem"]',
+        "Pack Context Item"
+      );
     }
     if (directChat) {
       initialSkin.resolve({

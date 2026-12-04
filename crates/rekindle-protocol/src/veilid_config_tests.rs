@@ -45,9 +45,8 @@ fn defaults_preserve_pre_upgrade_behavior() {
     assert!(vc.protected_store.always_use_insecure_storage);
     assert!(!vc.protected_store.allow_insecure_fallback);
     assert_eq!(
-        vc.network.rpc.default_route_hop_count,
-        rekindle_types::config::SAFETY_ROUTE_HOP_COUNT,
-        "Veilid maintains the four-hop safety cell"
+        vc.network.rpc.default_route_hop_count, 2,
+        "stock Veilid maintains separate two- and four-hop safety cells"
     );
     assert_eq!(vc.internal().network.rpc.max_route_hop_count, 4);
     assert_eq!(vc.network.dht.max_concurrent_operations, 16);
@@ -74,7 +73,7 @@ fn options_flow_through() {
     assert!(!vc.protected_store.always_use_insecure_storage);
     assert!(vc.protected_store.allow_insecure_fallback);
     assert_eq!(
-        vc.network.rpc.default_route_hop_count, 4,
+        vc.network.rpc.default_route_hop_count, 2,
         "startup options cannot change pool depth"
     );
     assert_eq!(vc.network.dht.max_concurrent_operations, 32);

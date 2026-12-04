@@ -18,8 +18,8 @@ use veilid_core::{
     OperationId, RouteId, RoutingContext, Target, VeilidAPI, VeilidAPIError, VeilidUpdate,
 };
 
-use crate::dht::backend::VeilidDht;
-use crate::dht::pool::{safety_selection, value_change, ChangeSink, RecordCloser, RecordPool};
+use crate::dht::backend::{app_routing_context, VeilidDht};
+use crate::dht::pool::{value_change, ChangeSink, RecordCloser, RecordPool};
 use crate::dht::route_imports::RouteImports;
 use crate::error::ProtocolError;
 use crate::node::{log_dropped, startup, veilid_update_name, NodeConfig, UPDATE_QUEUE};
@@ -71,17 +71,13 @@ pub fn update_queue_sink(events: mpsc::Sender<PortEvent>) -> ChangeSink {
 
 impl RecordStore for VeilidRecords {
     fn start_session(&self) -> Result<Arc<dyn RecordPort>, PortError> {
-        let rc = self
-            .api
-            .routing_context()
-            .map_err(|e| PortError::Node(format!("routing context: {e}")))?;
         // The pool's calls run on its own scope, which outlives the unlock
         // scope's shutdown so the pool can still close its records (C7.3).
         let scope = rekindle_lifecycle::SessionScope::new(
             "record pool",
             Arc::new(|task| tracing::error!(task, "record pool task panicked")),
         );
-        let backend = VeilidDht::new(&rc, &self.profile)?;
+        let backend = VeilidDht::new(&self.api, &self.profile)?;
         Ok(RecordPool::new(
             Arc::new(backend),
             scope,
@@ -245,11 +241,7 @@ impl VeilidMessages {
 
     /// The context of a send or call under `profile`.
     fn context(&self, profile: &SafetyProfile) -> Result<RoutingContext, PortError> {
-        self.api
-            .routing_context()
-            .map_err(|e| PortError::Node(format!("routing context: {e}")))?
-            .with_safety(safety_selection(profile))
-            .map_err(|e| PortError::Routing(format!("safety: {e}")))
+        app_routing_context(&self.api, profile)
     }
 }
 

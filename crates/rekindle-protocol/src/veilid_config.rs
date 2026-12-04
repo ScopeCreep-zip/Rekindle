@@ -21,6 +21,10 @@ use veilid_core::VeilidConfig;
 /// and record-lock waits. There is no cancellation API (veilid issue #516).
 pub const LONGEST_VEILID_CALL: Duration = Duration::from_secs(10);
 
+// Stock 0.5.8 counts readiness in separate safe/unsafe depth buckets.
+// Two produces depths 2 and 4; four collapses both and starves the unsafe bucket.
+const POOL_DEFAULT_HOP_COUNT: u8 = 2;
+
 /// Build the Veilid startup config from plain-data options.
 ///
 /// - `program_name`: application namespace on the Veilid network.
@@ -68,7 +72,7 @@ pub fn build_veilid_config(
     // `network_manager/network/native/mod.rs:1367-1370`).
     vc.network.upnp = opts.upnp;
 
-    vc.network.rpc.default_route_hop_count = rekindle_types::config::SAFETY_ROUTE_HOP_COUNT;
+    vc.network.rpc.default_route_hop_count = POOL_DEFAULT_HOP_COUNT;
 
     // Global DHT concurrency ceiling (0.5.4+). Upstream default is 16;
     // the per-subsystem semaphores stay as fairness limits beneath it.

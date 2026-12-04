@@ -2,17 +2,58 @@ import { ContextMenu } from "@kobalte/core/context-menu";
 import { Menubar } from "@kobalte/core/menubar";
 import type { JSX } from "@solidjs/web";
 import { type Component, createContext, For, Show, useContext } from "solid-js";
-import type { EngineMenu, MenuItem } from "../../ipc/commands/dto_skin_tree";
+import type { MenuItem } from "../../ipc/commands/dto_skin_tree";
+
+export type SkinMenuAttrs = Record<string, unknown> &
+  Pick<
+    JSX.HTMLAttributes<HTMLElement>,
+    | "hidden"
+    | "title"
+    | "role"
+    | "tabindex"
+    | "aria-disabled"
+    | "aria-description"
+    | "aria-label"
+    | "class"
+    | "onPointerDown"
+    | "onClick"
+    | "onDblClick"
+    | "onKeyDown"
+  > & {
+    style?: JSX.CSSProperties;
+    onContextMenu?: (event: MouseEvent) => void;
+  };
 
 /** Whether a menu sits inside the pack's menu bar (one Kobalte `Menubar`,
  *  so hover moves between open menus). */
 export const InBar = createContext(false);
 
+// Bind skin attributes explicitly at the Kobalte boundary. A reactive JSX
+// spread creates a merge source that Kobalte also reads during setup.
 /** The pack's `MenuBar` node: the menus' container. */
-export const PackMenuBar: Component<{ attrs: Record<string, unknown>; children: JSX.Element }> = (
-  props
-) => (
-  <Menubar class="skin-menubar" {...props.attrs}>
+export const PackMenuBar: Component<{ attrs: SkinMenuAttrs; children: JSX.Element }> = (props) => (
+  <Menubar
+    class="skin-menubar"
+    data-skin-node={props.attrs["data-skin-node"]}
+    data-skin-role={props.attrs["data-skin-role"]}
+    data-skin-action={props.attrs["data-skin-action"]}
+    data-skin-popup-target={props.attrs["data-skin-popup-target"]}
+    data-skin-on={props.attrs["data-skin-on"]}
+    data-state={props.attrs["data-state"]}
+    data-state-cause={props.attrs["data-state-cause"]}
+    data-reflow-show={props.attrs["data-reflow-show"]}
+    data-reflow-art={props.attrs["data-reflow-art"]}
+    data-disabled-by={props.attrs["data-disabled-by"]}
+    aria-disabled={props.attrs["aria-disabled"]}
+    aria-description={props.attrs["aria-description"]}
+    style={props.attrs.style}
+    title={props.attrs.title}
+    hidden={props.attrs.hidden}
+    onPointerDown={props.attrs.onPointerDown}
+    onClick={props.attrs.onClick}
+    onDblClick={props.attrs.onDblClick}
+    onContextMenu={props.attrs.onContextMenu}
+  >
     <InBar value={true}>{props.children}</InBar>
   </Menubar>
 );
@@ -44,8 +85,7 @@ const BarItems: Component<{ items: MenuItem[]; run: (item: MenuItem) => void }> 
 );
 
 interface MenuProps {
-  attrs: Record<string, unknown>;
-  menu: EngineMenu;
+  attrs: SkinMenuAttrs;
   /**
    * The Host's accessible name for this menu (s54combat
    * `ShellNode.menuNames`); the words drawn, if any, are the node's own
@@ -59,7 +99,29 @@ interface MenuProps {
 
 const Menu: Component<MenuProps> = (props) => (
   <Menubar.Menu>
-    <Menubar.Trigger class="skin-menu" {...props.attrs} aria-label={props.name}>
+    <Menubar.Trigger
+      class="skin-menu"
+      data-skin-node={props.attrs["data-skin-node"]}
+      data-skin-role={props.attrs["data-skin-role"]}
+      data-skin-action={props.attrs["data-skin-action"]}
+      data-skin-popup-target={props.attrs["data-skin-popup-target"]}
+      data-skin-on={props.attrs["data-skin-on"]}
+      data-state={props.attrs["data-state"]}
+      data-state-cause={props.attrs["data-state-cause"]}
+      data-reflow-show={props.attrs["data-reflow-show"]}
+      data-reflow-art={props.attrs["data-reflow-art"]}
+      data-disabled-by={props.attrs["data-disabled-by"]}
+      aria-disabled={props.attrs["aria-disabled"]}
+      aria-description={props.attrs["aria-description"]}
+      style={props.attrs.style}
+      title={props.attrs.title}
+      hidden={props.attrs.hidden}
+      onPointerDown={props.attrs.onPointerDown}
+      onClick={props.attrs.onClick}
+      onDblClick={props.attrs.onDblClick}
+      onContextMenu={props.attrs.onContextMenu}
+      aria-label={props.name}
+    >
       {props.children}
     </Menubar.Trigger>
     <BarItems items={props.items} run={props.run} />
@@ -73,19 +135,48 @@ export const PackMenu: Component<MenuProps> = (props) => (
     when={useContext(InBar)}
     fallback={
       <Menubar class="skin-menubar skin-menubar-lone">
-        <Menu {...props} />
+        <Menu attrs={props.attrs} name={props.name} items={props.items} run={props.run}>
+          {props.children}
+        </Menu>
       </Menubar>
     }
   >
-    <Menu {...props} />
+    <Menu attrs={props.attrs} name={props.name} items={props.items} run={props.run}>
+      {props.children}
+    </Menu>
   </Show>
 );
 
 /** A node the pack opens a menu on with a right-click (`ContextMenu<Name>`,
  *  XGlow's right-click `MenuTool`): the node itself is the trigger. */
-export const PackContextMenu: Component<Omit<MenuProps, "menu">> = (props) => (
+export const PackContextMenu: Component<MenuProps> = (props) => (
   <ContextMenu>
-    <ContextMenu.Trigger as="div" {...props.attrs}>
+    <ContextMenu.Trigger
+      data-skin-node={props.attrs["data-skin-node"]}
+      data-skin-role={props.attrs["data-skin-role"]}
+      data-skin-action={props.attrs["data-skin-action"]}
+      data-skin-popup-target={props.attrs["data-skin-popup-target"]}
+      data-skin-on={props.attrs["data-skin-on"]}
+      data-state={props.attrs["data-state"]}
+      data-state-cause={props.attrs["data-state-cause"]}
+      data-reflow-show={props.attrs["data-reflow-show"]}
+      data-reflow-art={props.attrs["data-reflow-art"]}
+      data-disabled-by={props.attrs["data-disabled-by"]}
+      aria-disabled={props.attrs["aria-disabled"]}
+      aria-description={props.attrs["aria-description"]}
+      style={props.attrs.style}
+      title={props.attrs.title}
+      hidden={props.attrs.hidden}
+      onPointerDown={props.attrs.onPointerDown}
+      onClick={props.attrs.onClick}
+      onDblClick={props.attrs.onDblClick}
+      onContextMenu={props.attrs.onContextMenu}
+      role={props.attrs.role}
+      tabindex={props.attrs.tabindex}
+      class={props.attrs.class}
+      onKeyDown={props.attrs.onKeyDown}
+      aria-label={props.attrs["aria-label"]}
+    >
       {props.children}
     </ContextMenu.Trigger>
     <ContextMenu.Portal>
