@@ -69,7 +69,8 @@ globalThis.document = {
     return { selectNodeContents: (t) => (n = t), getClientRects: () => n.rects };
   },
 };
-const { geometryLib, textOverflows } = await import("../../e2e/app/geometry-page.ts");
+const { geometryLib } = await import("../../e2e/app/geometry-page.ts");
+const { textOverflows } = await import("../../e2e/app/geometry-page-text.ts");
 geometryLib();
 
 /** textOverflows over exactly `el` as its one candidate. */

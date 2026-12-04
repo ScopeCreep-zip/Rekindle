@@ -1,6 +1,6 @@
 // Plan E7.14 S4 (moved from E7.12's e2e/fixtures/layout.ts): the box,
 // overflow, flex, focus and spacing checks, as page-side functions (the
-// text, row and target checks are in geometry-page-text.ts). Each runs
+// text, row, target and text-overflow checks are in geometry-page-text.ts). Each runs
 // inside the window under test with its root element and one argument, and
 // returns what it found wrong (an empty list or the expected object when
 // nothing is). They cross into the page as source text (geometry.ts), so
@@ -272,32 +272,6 @@ export function horizontalOverflow(rootEl: Element): { document: number; root: n
     document: doc.scrollWidth - doc.clientWidth,
     root: rootEl.scrollWidth - rootEl.clientWidth,
   };
-}
-
-/**
- * Every visible block-level text element fits its box or shows the declared
- * ellipsis. Form fields and declared scrollers (`overflow-x: auto|scroll`)
- * scroll by design.
- */
-export function textOverflows(rootEl: Element, skip: string[]): { el: string; scrollWidth: number; clientWidth: number }[] {
-  const g = (window as any).__geo;
-  const out: { el: string; scrollWidth: number; clientWidth: number }[] = [];
-  for (const { el } of g.candidates(rootEl, skip) as { el: HTMLElement }[]) {
-    if (el.matches("input, textarea, select")) continue;
-    // Text that does not fit needs text: a box holding none overflows only
-    // by what the skin draws past it on purpose (a served ::before hit area
-    // growing an 18 px button to 24 px, WCAG 2.5.8; a frame's ::after art).
-    if ((el.textContent ?? "").trim() === "") continue;
-    const s = getComputedStyle(el);
-    if (s.display.startsWith("inline") && s.display !== "inline-block" && s.display !== "inline-flex") continue;
-    if (s.overflowX === "auto" || s.overflowX === "scroll") continue;
-    if (el.scrollWidth <= el.clientWidth + 1) continue;
-    // What scrolls is a child's art, not words (textSpill).
-    if (g.textSpill(el) <= 1) continue;
-    if (s.textOverflow === "ellipsis" && s.overflowX !== "visible") continue;
-    out.push({ el: g.describe(el), scrollWidth: el.scrollWidth, clientWidth: el.clientWidth });
-  }
-  return out.slice(0, 12);
 }
 
 export interface FlexContract {

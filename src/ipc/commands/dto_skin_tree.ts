@@ -557,7 +557,7 @@ export interface SkinReflow {
   budget?: ReflowBudget;
 }
 
-export interface ReflowBudget {
+interface ReflowBudget {
   width: number;
   height: number;
   sections: { section: ReflowSection; height: number }[];

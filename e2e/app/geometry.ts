@@ -19,6 +19,7 @@ import {
   panesScrollingSideways,
   placeholderText,
   textClipped,
+  textOverflows,
   timestampsOffLine,
   titlebarTargetsSmall,
   titlebarTitleUnbounded,
@@ -34,7 +35,6 @@ import {
   overlaps,
   spacingOffScale,
   targetsMet,
-  textOverflows,
   type TreeFit,
   treeFit,
 } from "./geometry-page.ts";
