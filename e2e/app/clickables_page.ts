@@ -262,3 +262,103 @@ export function focusOnTarget(): boolean {
   const active = document.activeElement;
   return !!target && !!active && (target === active || target.contains(active));
 }
+
+/** One shown toast's fit (Linux critique: toasts covered the buddy list's action bar). */
+export interface ToastFit {
+  text: string;
+  rect: [number, number, number, number];
+  /** The served body region holding it (`role` and box), null when none does. */
+  body: { role: string; rect: [number, number, number, number] } | null;
+  /** The clickables its box crosses, by name and box. */
+  crosses: string[];
+}
+
+/**
+ * Every shown toast's box, the skin body region that holds it and the
+ * clickables it crosses. The body is the smallest served content region
+ * containing the toast: a reflowed window's body (inside `.skin-reflow`), an
+ * authored tree's shown `views`, `slot:chatArea` or `infoView` (inside the
+ * frame), or a window no skin lays, its `.app-frame`. The clickables are
+ * `readClickables`' own set, less the toasts themselves, the window's grips
+ * (guarded, never pressed) and a node holding the body (a frame's or view's
+ * own ground press).
+ */
+export function readToastFit(): ToastFit[] {
+  const ROWS = ".buddy-item, .channel-item, .member-item, .community-item, .category-header";
+  const SELECTOR = [
+    ROWS,
+    "button",
+    "a[href]",
+    '[role="button"]',
+    '[role="tab"]',
+    '[role="menuitem"]',
+    "[aria-haspopup]",
+    '[data-skin-on]:not([data-skin-on="input"])',
+  ].join(",");
+  const GRIPS =
+    '[data-skin-role="drag"], [data-skin-action^="dragWindow"], [data-skin-action^="resize"]';
+  const skinned = document.querySelector(".skin-tree, .skin-reflow") !== null;
+  const BODIES = skinned
+    ? [
+        ".skin-reflow .skin-reflow-body",
+        '.skin-tree [data-skin-role="views"]',
+        '.skin-tree [data-skin-role="slot:chatArea"]',
+        '.skin-tree [data-skin-role="infoView"]',
+      ]
+    : [".app-frame"];
+  const rectOf = (r: DOMRect): [number, number, number, number] =>
+    [r.left, r.top, r.width, r.height].map(Math.round) as [number, number, number, number];
+  const shown = (el: Element): boolean => {
+    if (el.closest("[hidden], [aria-hidden='true']")) return false;
+    const r = el.getBoundingClientRect();
+    const cs = getComputedStyle(el);
+    return r.width >= 2 && r.height >= 2 && cs.display !== "none" && cs.visibility !== "hidden";
+  };
+  const inside = (o: DOMRect, i: DOMRect): boolean =>
+    i.left >= o.left - 0.5 &&
+    i.top >= o.top - 0.5 &&
+    i.right <= o.right + 0.5 &&
+    i.bottom <= o.bottom + 0.5;
+  const cross = (a: DOMRect, b: DOMRect): boolean =>
+    a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+  const bodies = BODIES.flatMap((sel) => Array.from(document.querySelectorAll(sel))).filter(shown);
+  const controls = Array.from(document.querySelectorAll<HTMLElement>(SELECTOR)).filter(
+    (el) =>
+      shown(el) &&
+      !el.closest('.toast-container, [role="menu"], .intent-dialog, [data-popper-positioner]') &&
+      !el.matches(GRIPS) &&
+      getComputedStyle(el).pointerEvents !== "none"
+  );
+  return Array.from(document.querySelectorAll<HTMLElement>(".toast-item"))
+    .filter(shown)
+    .map((t) => {
+      const r = t.getBoundingClientRect();
+      const holders = bodies
+        .filter((b) => inside(b.getBoundingClientRect(), r))
+        .sort(
+          (a, b) =>
+            a.getBoundingClientRect().width * a.getBoundingClientRect().height -
+            b.getBoundingClientRect().width * b.getBoundingClientRect().height
+        );
+      const body = holders[0];
+      return {
+        text: (t.textContent ?? "").trim().slice(0, 80),
+        rect: rectOf(r),
+        body: body
+          ? {
+              role:
+                body.getAttribute("data-skin-role") ??
+                (body.classList.contains("skin-reflow-body") ? "reflow-body" : "app-frame"),
+              rect: rectOf(body.getBoundingClientRect()),
+            }
+          : null,
+        crosses: controls
+          .filter((c) => !(body && c.contains(body)) && cross(r, c.getBoundingClientRect()))
+          .map(
+            (c) =>
+              `"${(c.getAttribute("aria-label") ?? c.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 40)}"` +
+              ` (${c.getAttribute("data-skin-node") ?? c.tagName.toLowerCase()}) ${rectOf(c.getBoundingClientRect()).join(",")}`
+          ),
+      };
+    });
+}
