@@ -4,11 +4,13 @@
 // so a 1:1 chat (Cara) and a group of three can open, and creates a community. For
 // every pack, the buddy list, the 1:1 chat, the group chat and the community
 // window each name their kind and paint pack art (`[art]` counts), each a
-// shot.
+// shot, and none shows a flat bar of the shell's colour between rows the
+// pack draws (Linux H09, flat_bands.ts).
 
 import { browser, expect } from "@wdio/globals";
 import { byText, NET_WAIT_MS, press, shown, switchTo, waitUntil } from "../../../walk/helpers.ts";
 import { BUDDY, openSettings, underTree } from "../../../walk/nav.ts";
+import { shellBands } from "../../flat_bands.ts";
 import { type Peer, startFleet, stopFleet } from "../../fleet.ts";
 import { createIdentity, friendsView, newUser, type User } from "../../journeys.ts";
 import { applySkin, skinShown } from "../../journeys_skins.ts";
@@ -57,6 +59,7 @@ describe("skinned windows keep their pack art (SB1)", function () {
       const href = await applySkin(browser, me, pack.name);
       const counts: Record<string, number> = {};
       const frames: Record<string, { nodes: string[]; defaultTitlebar: boolean }> = {};
+      const bands: string[] = [];
       for (const [i, w] of windows.entries()) {
         await browser.switchToWindow(w.handle);
         await skinShown(browser, href);
@@ -88,11 +91,16 @@ describe("skinned windows keep their pack art (SB1)", function () {
           )) as string[];
           console.log(`[frame] ${file} chat top-left: ${JSON.stringify(at)}`);
         }
+        // Linux H09: no flat bar of the shell's colour between rows the pack draws.
+        const flat = await shellBands(browser);
+        console.log(`[bands] ${file} ${w.label}: ${JSON.stringify(flat)}`);
+        bands.push(...flat.map((f) => `${w.label}: ${f}`));
         // Named so a pack's windows sort side by side (chat, group chat, community).
         await shot(`${file}-${i}-${w.label}`);
         expect(kind).toBe(w.kind);
       }
       for (const w of windows) expect(counts[w.label]).toBeGreaterThan(0);
+      expect(bands).toEqual([]);
       // Frame parity (lead, SKW1): the group-chat and community windows wear
       // the pack's frame, the one its chat window draws (today the pack's
       // ChatWindow is every chat-like window's source): the same title strip,

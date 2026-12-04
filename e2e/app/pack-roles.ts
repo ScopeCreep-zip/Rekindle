@@ -96,6 +96,27 @@ export function hasRole(file: string, window: PackWindowName, role: string): boo
   return windowNodes(sourceFile(file), window).some((n) => roleOf(n) === role);
 }
 
+/** The ids of the pack's `window` nodes serving `role` (`menuBar`), in tree order. */
+export function roleNodes(file: string, window: PackWindowName, role: string): string[] {
+  return windowNodes(sourceFile(file), window)
+    .filter((n) => roleOf(n) === role)
+    .map((n) => n.id ?? "");
+}
+
+/** The ids of the nodes serving `role` inside the pack's `window` nodes serving `inside` (`menuTitle` in `menuBar`). */
+export function roleNodesWithin(
+  file: string,
+  window: PackWindowName,
+  role: string,
+  inside: string
+): string[] {
+  return windowNodes(sourceFile(file), window)
+    .filter((n) => roleOf(n) === inside)
+    .flatMap((bar) => nodesOf(bar.children))
+    .filter((n) => roleOf(n) === role)
+    .map((n) => n.id ?? "");
+}
+
 /** Whether a press in the pack's `window` opens the engine menu `menu` (`file`, `status`). */
 export function opensMenu(file: string, window: PackWindowName, menu: string): boolean {
   return windowNodes(sourceFile(file), window).some((n) =>
@@ -145,7 +166,6 @@ export function widestBuddyList(): SkinPack {
   if (!widest) throw new Error("no shipped pack lays a buddy list");
   return widest;
 }
-
 
 /** The buddy-list views the pack switches with its own tab or knob, in tree order (panel views aside). */
 export function switchedViews(file: string): string[] {
