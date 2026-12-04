@@ -14,8 +14,9 @@ use std::time::Duration;
 
 use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, LifecycleRequest};
 use rekindle_netsim::{Fault, Writes};
+use rekindle_types::display_catch_up::PendingGovKind;
 use rekindle_types::join_refusal::JoinRefusal;
-use rekindle_types::subscription_events::{MembershipEvent, SubscriptionEvent};
+use rekindle_types::subscription_events::{GovernanceEvent, MembershipEvent, SubscriptionEvent};
 
 use crate::harness::{eventually, Community, Events};
 
@@ -135,6 +136,13 @@ async fn withdrawn_once(
                 community, reason: r, reason_text, op, ..
             }) if *community == anchor && *r == reason && *reason_text == reason.withdrawn_text() && op == joined)),
         "the JoinWithdrawn identifies the retried MemberJoined and carries the Host's words"
+    );
+    assert!(
+        !second_seen.any(|event| matches!(event,
+            SubscriptionEvent::Governance(GovernanceEvent::CatchUp { community, pending, .. })
+                if *community == anchor && pending.iter().any(|op| op.kind == PendingGovKind::Leave)
+        )),
+        "a refused join never queues a voluntary leave"
     );
     assert_eq!(
         withdrawn(first_seen, &anchor),

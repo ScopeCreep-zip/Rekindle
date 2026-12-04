@@ -119,8 +119,8 @@ async fn a_leave_is_one_left_on_the_leaver_and_every_member() {
     );
     let forgotten = |events: &Events| {
         events.matching(|e| {
-            matches!(e, SubscriptionEvent::Membership(MembershipEvent::Forgotten { community: c })
-                if *c == community.anchor)
+            matches!(e, SubscriptionEvent::Membership(MembershipEvent::Forgotten { community: c, posting_disabled_reason: Some(reason) })
+                if *c == community.anchor && reason == "You left this community.")
         })
     };
     assert_eq!(

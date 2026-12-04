@@ -14,7 +14,13 @@ import {
 } from "../utils/transformers";
 import type { UserStatus } from "./auth.store";
 import { setAuthState } from "./auth.store";
-import { markMembersFailed, setCommunityMembers, setCommunityState } from "./community.store";
+import {
+  communityState,
+  markMembersFailed,
+  setCommunityMembers,
+  setCommunityState,
+} from "./community.store";
+import { deviceReEnrolMark, deviceReEnrolMarks } from "./device_reenrol.store";
 import { friendsState, setFriendsState } from "./friends.store";
 
 /**
@@ -61,8 +67,19 @@ export async function hydrateState(): Promise<void> {
   }
 
   try {
+    const marks = deviceReEnrolMarks();
     const details = await commands.getCommunityDetails();
-    setCommunityState("communities", transformCommunityMap(details));
+    const snapshot = transformCommunityMap(details);
+    for (const [id, row] of Object.entries(snapshot)) {
+      const current = communityState.communities[id];
+      if (current?.withdrawn || communityState.leftPostingReasons[id]) {
+        delete snapshot[id];
+      } else if (current && deviceReEnrolMark(id) !== (marks.get(id) ?? 0)) {
+        row.catchUp = current.catchUp;
+        row.deviceReEnrol = current.deviceReEnrol;
+      }
+    }
+    setCommunityState("communities", snapshot);
     // Our ops not yet landed, from the Host (ADR 0013: a new window gets no
     // replay, so one opened after an op's `Pending` reads it here).
     setCommunityState(

@@ -163,6 +163,10 @@ describe("a join the inviter refuses after it returned is withdrawn, in the Host
     expect(kept.refusalCount).toBe(1);
     expect(kept.keyPending).toBe(false);
     expect(kept.redundantVerdict).toBe(false);
+    await expect(await browser.$(".community-device-status")).not.toExist();
+    await expect(await browser.$(".catch-up-op=Leave")).not.toExist();
+    expect(await browser.$$("button.community-leave-btn=Leave")).toHaveLength(1);
+    await expect(await browser.$("button.community-leave-btn=Leave")).toBeDisabled();
     await expectPostingDisabled("Posting is disabled because the join was refused.");
     expect(kept.held).toBe(true);
     await browser.switchToWindow(buddy);

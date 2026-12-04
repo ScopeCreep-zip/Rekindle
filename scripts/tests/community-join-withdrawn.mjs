@@ -70,17 +70,33 @@ const { postingDisabledReason } = await import(
 );
 let vite;
 let MessageInput;
+let CommunityDeviceStatus;
 let GovernancePublicationStatus;
 let viewStore;
 
 before(async () => {
   vite = await createServer({
     configFile: false,
-    plugins: [solid({ ssr: true })],
+    plugins: [
+      {
+        name: "test-skin-glyph",
+        enforce: "pre",
+        resolveId(source) {
+          if (source.endsWith("/common/SkinGlyph")) return "\0test-skin-glyph";
+        },
+        load(id) {
+          if (id === "\0test-skin-glyph") return "export default () => null";
+        },
+      },
+      solid({ ssr: true }),
+    ],
     optimizeDeps: { noDiscovery: true, include: [] },
     server: { middlewareMode: true, watch: null, ws: false },
   });
   ({ default: MessageInput } = await vite.ssrLoadModule("/src/components/chat/MessageInput.tsx"));
+  ({ default: CommunityDeviceStatus } = await vite.ssrLoadModule(
+    "/src/components/community/CommunityDeviceStatus.tsx"
+  ));
   ({ default: GovernancePublicationStatus } = await vite.ssrLoadModule(
     "/src/components/community/GovernancePublicationStatus.tsx"
   ));
@@ -91,12 +107,13 @@ after(async () => {
   await vite?.close();
 });
 
-function assertComposerBlocked(community, channel, reason) {
-  const disabledMessage = postingDisabledReason(community, channel);
+function assertComposerBlocked(community, channel, reason, leftReason) {
+  const disabledMessage = postingDisabledReason(community, channel, leftReason);
   assert.equal(disabledMessage, reason);
   const html = renderToString(() =>
     MessageInput({
       label: "Message #general",
+      communityId: "community",
       peerId: "general",
       sendButton: true,
       disabled: disabledMessage !== undefined,
@@ -105,8 +122,11 @@ function assertComposerBlocked(community, channel, reason) {
     })
   );
   const composer = html.match(/<textarea\b[^>]*>/)?.[0];
-  const send = html.match(/<button\b[^>]*class="message-input-send-btn"[^>]*>/)?.[0];
-  for (const control of [composer, send]) {
+  const buttons = html.match(
+    /<button\b[^>]*class="message-input-(send|attach|mic|emoji)-btn[^"]*"[^>]*>/g
+  );
+  assert.equal(buttons?.length, 4);
+  for (const control of [composer, ...buttons]) {
     assert.match(control, / disabled(?: |>)/);
     assert.ok(control.includes('aria-disabled="true"'));
     assert.ok(control.includes(`aria-description="${reason}"`));
@@ -174,6 +194,36 @@ test("the Host withdrawal ends the open window's key wait even if another key st
 
   reduceSubscriptionMembership(keyEvent);
   assert.equal(communityState.communities[community].keyStatus, null);
+  reduceSubscriptionMembership({
+    governance: {
+      catchUp: {
+        community,
+        catchingUp: true,
+        pending: [{ kind: "leave", label: "Leave" }],
+        deviceReEnrol: { statusText: "This device is enrolled." },
+      },
+    },
+  });
+  assert.equal(row.catchUp, null);
+  assert.equal(row.deviceReEnrol, null);
+  viewStore.setCommunityState("communities", community, row);
+  assert.doesNotMatch(
+    renderToString(() => CommunityDeviceStatus({ communityId: community, notice: true })),
+    /community-device-enrol|This device is enrolled/
+  );
+});
+
+test("a voluntary departure drops the row and publishes a terminal posting reason", () => {
+  const community = "left-hall";
+  const reason = "You left this community.";
+  setCommunityState("communities", community, { id: community });
+  reduceSubscriptionMembership({
+    membership: { forgotten: { community, postingDisabledReason: reason } },
+  });
+  assert.equal(communityState.communities[community], undefined);
+  assertComposerBlocked(undefined, undefined, reason, communityState.leftPostingReasons[community]);
+  reduceSubscriptionMembership({ membership: { selfJoined: { community, name: "Left Hall" } } });
+  assert.equal(communityState.leftPostingReasons[community], undefined);
 });
 
 test("the composer and Send share the Host's posting reason through device catch-up", () => {
@@ -197,6 +247,13 @@ test("the composer and Send share the Host's posting reason through device catch
   assertComposerBlocked(communityState.communities[community], undefined, reason);
   catchUp({ ...enrolled, disabledReason: "Re-enrolment is held.", postingDisabledReason: reason });
   assertComposerBlocked(communityState.communities[community], undefined, reason);
+  viewStore.setCommunityState("communities", community, communityState.communities[community]);
+  const status = renderToString(() =>
+    CommunityDeviceStatus({ communityId: community, notice: true })
+  );
+  assert.match(status, /class="form-btn-secondary community-device-enrol" disabled /);
+  assert.match(status, /aria-describedby="[^"]*community-device-reason-notice"/);
+  assert.match(status, /id="community-device-reason-notice"[^>]*>Re-enrolment is held\./);
   catchUp(enrolled);
   assert.equal(blocked(), undefined);
 });

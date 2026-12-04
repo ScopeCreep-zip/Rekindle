@@ -65,8 +65,9 @@ type MembershipEvent =
       };
     }
   | { left: { community: string; pseudonym: string } }
-  /** We no longer hold the community: our leave, withdrawn join or Forget (plan E3.2). Device-scoped; a repeat is a no-op. */
-  | { forgotten: { community: string } }
+  | { selfJoined: { community: string; name: string } }
+  /** We no longer hold the community. A voluntary leave has a posting denial. */
+  | { forgotten: { community: string; postingDisabledReason?: string } }
   | { removed: { community: string; pseudonym: string } }
   | {
       kicked: {

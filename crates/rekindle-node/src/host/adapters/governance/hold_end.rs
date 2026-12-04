@@ -28,7 +28,11 @@ impl HoldEnd {
         let community = community.to_owned();
         SubscriptionEvent::Membership(match self {
             Self::Left | Self::JoinRefusedAtOnce | Self::ForgetAfterRemoval => {
-                MembershipEvent::Forgotten { community }
+                MembershipEvent::Forgotten {
+                    community,
+                    posting_disabled_reason: (self == Self::Left)
+                        .then(|| "You left this community.".into()),
+                }
             }
             Self::JoinWithdrawn(reason, op) => MembershipEvent::JoinWithdrawn {
                 community,

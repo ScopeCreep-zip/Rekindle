@@ -128,10 +128,12 @@ function applyGovernance(g: GovernanceEvent): void {
   // S7d-keys.10: the writes the unlock barrier holds, as the Host labels them.
   if ("catchUp" in g) {
     const { community, catchingUp, pending, deviceReEnrol } = g.catchUp;
-    if (communityState.communities[community])
+    if (communityState.communities[community]?.withdrawn) return;
+    batch(() => {
       setCommunityState("communities", community, "catchUp", { catchingUp, pending });
-    // Sent on hold and release, with `pending` empty too.
-    applyDeviceReEnrolEvent(community, deviceReEnrol);
+      // Sent on hold and release, with `pending` empty too.
+      applyDeviceReEnrolEvent(community, deviceReEnrol);
+    });
     return;
   }
   // FX3: the community key we hold, current or waiting on a key holder.

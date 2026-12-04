@@ -152,6 +152,9 @@ impl HostGovernance {
     ) -> Result<(), String> {
         let id = membership.anchor.clone();
         let transport = self.transport().map_err(|e| e.to_string())?;
+        if matches!(end, HoldEnd::JoinWithdrawn(..) | HoldEnd::JoinRefusedAtOnce) {
+            return self.withdraw_locally(&transport, &id, end).await;
+        }
         // The `MemberLeft` op goes on our member record first, while the
         // community's state and our pseudonym are still here (plan E3.2),
         // unless our merged state never admitted our join (decided in the
@@ -167,17 +170,6 @@ impl HostGovernance {
                     community = %id,
                     "our join is not admitted by our merged state: withdrawn locally, nothing authored"
                 );
-                return self.withdraw_locally(&transport, &id, end).await;
-            }
-            // A refused join withdrawn while catching up: our held
-            // `MemberLeft` meets the refusal past the barrier and is never
-            // authored (`NotAdmitted::Withdraw`), so this is the withdrawal
-            // (plan SU1): no `Departed` beat, no departure notice, and the
-            // frontends hear `end`'s event once.
-            LeaveOutcome::Held { .. }
-                if matches!(end, HoldEnd::JoinWithdrawn(..) | HoldEnd::JoinRefusedAtOnce) =>
-            {
-                tracing::warn!(community = %id, "refused join withdrawn while catching up");
                 return self.withdraw_locally(&transport, &id, end).await;
             }
             // Catching up (plan E3.2 S7d-keys.8; lead rulings 2026-11-24: a

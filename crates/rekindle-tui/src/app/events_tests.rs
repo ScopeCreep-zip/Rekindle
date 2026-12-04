@@ -61,6 +61,7 @@ async fn our_forget_drops_the_community_from_the_dashboard() {
         let action = app.subscription_event_to_action(SubscriptionEvent::Membership(
             MembershipEvent::Forgotten {
                 community: "a".into(),
+                posting_disabled_reason: None,
             },
         ));
         assert!(matches!(action, Some(Action::Render)));

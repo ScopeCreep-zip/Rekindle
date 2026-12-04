@@ -136,6 +136,7 @@ fn joining() -> Vec<Sample> {
             "forgotten",
             MembershipEvent::Forgotten {
                 community: community(),
+                posting_disabled_reason: Some(text("You left this community.")),
             },
         ),
     ]

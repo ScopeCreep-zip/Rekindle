@@ -156,7 +156,7 @@ fn membership(event: &MembershipEvent) -> (&str, String) {
             community,
             pseudonym,
         } => (community, format!("{} left", abbreviate_key(pseudonym))),
-        MembershipEvent::Forgotten { community } => {
+        MembershipEvent::Forgotten { community, .. } => {
             (community, "we no longer belong to it".to_owned())
         }
         MembershipEvent::Removed {

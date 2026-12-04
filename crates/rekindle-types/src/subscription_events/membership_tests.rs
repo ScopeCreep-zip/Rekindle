@@ -20,6 +20,7 @@ fn a_forget_reaches_every_community_filter() {
     use crate::subscription_events::{EventScope, SubscriptionEvent, SubscriptionFilter};
     let event = SubscriptionEvent::Membership(MembershipEvent::Forgotten {
         community: "c".into(),
+        posting_disabled_reason: None,
     });
     assert_eq!(event.scope(), EventScope::Device);
     assert_eq!(event.community(), None);

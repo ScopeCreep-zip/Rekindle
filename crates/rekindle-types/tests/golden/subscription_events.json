@@ -1426,7 +1426,8 @@
   "membership.forgotten": {
     "membership": {
       "forgotten": {
-        "community": "VLD0:ggggggggggggggggggggggggggggggggggggggggggg"
+        "community": "VLD0:ggggggggggggggggggggggggggggggggggggggggggg",
+        "postingDisabledReason": "You left this community."
       }
     }
   },

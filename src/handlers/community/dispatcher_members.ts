@@ -1,3 +1,4 @@
+import { batch } from "solid-js";
 import { handleLoadExpressions } from "../../actions/community/lifecycle";
 import type { CommunityEvent } from "../../ipc/channels";
 import type { CommunitySubscriptionEvent } from "../../ipc/channels/community_subscription_events";
@@ -216,9 +217,18 @@ function applyMembershipRow(m: MembershipEvent, notices: boolean): void {
 /** Membership events that can be applied without reading a community row. */
 function applyMembershipNotice(m: MembershipEvent, notices: boolean): void {
   if ("forgotten" in m) {
-    // The Host forgot the community (LF1): drop its row and, when it was the
-    // shown one, the selection. Idempotent with the leave's own drop.
-    dropCommunity(m.forgotten.community);
+    // The Host forgot the community (LF1): drop its row and selection.
+    // A voluntary leave also tells the dedicated window what to show.
+    const { community, postingDisabledReason } = m.forgotten;
+    batch(() => {
+      if (postingDisabledReason)
+        setCommunityState("leftPostingReasons", community, postingDisabledReason);
+      dropCommunity(community);
+    });
+    return;
+  }
+  if ("selfJoined" in m) {
+    setCommunityState("leftPostingReasons", m.selfJoined.community, undefined);
     return;
   }
   // A join the inviter refused after it returned (plan JW, lead ruling):
@@ -237,6 +247,8 @@ function applyMembershipNotice(m: MembershipEvent, notices: boolean): void {
       // withdrawal event.
       setCommunityState("communities", community, {
         withdrawn: { reasonText, op, postingDisabledReason },
+        catchUp: null,
+        deviceReEnrol: null,
         keyStatus: null,
       });
     }

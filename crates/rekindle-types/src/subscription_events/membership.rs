@@ -128,7 +128,12 @@ pub enum MembershipEvent {
     /// reaches every frontend holding the community list after the
     /// community's own subscription state is torn down. A frontend drops
     /// the community; one it does not list is a no-op.
-    Forgotten { community: String },
+    Forgotten {
+        community: String,
+        /// A voluntary departure's terminal posting denial, in the Host's words.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        posting_disabled_reason: Option<String>,
+    },
     /// A member was removed by an operator.
     /// Triggered by: the desktop's gossip `Kick` notice
     /// (`control_moderation.rs`), until the merged `MemberRemoved` is the

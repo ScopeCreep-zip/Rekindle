@@ -445,7 +445,7 @@ fn membership_events_about_c1(
             _ => None,
         })
         .filter(|m| match m {
-            MembershipEvent::Forgotten { community }
+            MembershipEvent::Forgotten { community, .. }
             | MembershipEvent::JoinWithdrawn { community, .. } => community == "c1",
             _ => false,
         })

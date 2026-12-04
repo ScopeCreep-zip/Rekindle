@@ -25,7 +25,10 @@ const CommunityDeviceStatus: Component<{ communityId: string; notice?: boolean }
   const place = (): string => (props.notice ? "notice" : "settings");
   const statusId = (): string => `community-device-status-${place()}`;
   const reasonId = (): string => `community-device-reason-${place()}`;
-  const control = () => communityState.communities[props.communityId]?.deviceReEnrol;
+  const control = () => {
+    const row = communityState.communities[props.communityId];
+    return row?.withdrawn ? null : row?.deviceReEnrol;
+  };
 
   async function enrol(): Promise<void> {
     if (control()?.disabledReason !== null || busy()) return;
@@ -75,9 +78,11 @@ const CommunityDeviceStatus: Component<{ communityId: string; notice?: boolean }
             <button
               type="button"
               class="form-btn-secondary community-device-enrol"
-              disabled={c().disabledReason !== null}
+              disabled={busy() || c().disabledReason !== null}
+              aria-disabled={busy() || c().disabledReason !== null}
               aria-busy={busy()}
               aria-describedby={describedBy()}
+              title={c().disabledReason ?? undefined}
               onClick={() => void enrol()}
             >
               {c().label}

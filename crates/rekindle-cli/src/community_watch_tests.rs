@@ -31,6 +31,7 @@ fn a_kick_streams_its_remover_and_reason() {
 fn our_forget_streams_a_line() {
     let event = SubscriptionEvent::Membership(MembershipEvent::Forgotten {
         community: "c".repeat(64),
+        posting_disabled_reason: None,
     });
     let line = render(&event).expect("a forget is a community event");
     assert!(line.ends_with(": we no longer belong to it"), "{line}");
