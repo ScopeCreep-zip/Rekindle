@@ -250,7 +250,7 @@ fn every_builtin_validates_and_serves_a_balanced_sheet() {
 /// unchanged otherwise).
 #[test]
 fn a_served_shell_carries_the_registry_menus() {
-    use rekindle_types::dto::skin_action::EngineMenu;
+    use rekindle_types::dto::skin_action::{EngineMenu, MenuEntry};
     let registry = MenuRegistry::rekindle();
     assert!(!registry.menus.is_empty());
     let mut linked = Vec::new();
@@ -264,7 +264,10 @@ fn a_served_shell_carries_the_registry_menus() {
             assert_eq!(shell.menus, want, "{} {:?}", pack.id, shell.window);
         }
         let help = want.items(EngineMenu::Help);
-        let site = help.iter().find(|i| i.label.ends_with("'s website"));
+        let site = help.iter().find_map(|entry| match entry {
+            MenuEntry::Action(item) if item.label.ends_with("'s website") => Some(item),
+            _ => None,
+        });
         if let Some(site) = site {
             linked.push((pack.id, site.label.clone(), site.run.clone()));
         } else {

@@ -1,7 +1,7 @@
 import { ContextMenu } from "@kobalte/core/context-menu";
 import { Menubar } from "@kobalte/core/menubar";
 import { type Component, createContext, For, type JSX, Show, useContext } from "solid-js";
-import type { EngineMenu, MenuItem } from "../../ipc/commands/dto_skin_tree";
+import type { EngineMenu, MenuEntry, MenuItem } from "../../ipc/commands/dto_skin_tree";
 import { returnFocusToTrigger } from "../../utils/dialog_focus";
 
 /** Whether a menu sits inside the pack's menu bar (one Kobalte `Menubar`,
@@ -17,35 +17,54 @@ export const PackMenuBar: Component<{ attrs: Record<string, unknown>; children: 
   </Menubar>
 );
 
-/** The served items of one engine menu (the Host's `MenuRegistry`), each
- *  run through the window's dispatcher. */
-const BarItems: Component<{
-  items: MenuItem[];
+interface MenuEntriesProps {
+  parts: Pick<
+    typeof Menubar,
+    "Item" | "Portal" | "Separator" | "Sub" | "SubContent" | "SubTrigger"
+  >;
+  panelClass: string;
+  itemClass: string;
+  items: MenuEntry[];
   run: (item: MenuItem) => void;
-  onCloseAutoFocus: (e: Event) => void;
-}> = (props) => (
-  <Menubar.Portal>
-    <Menubar.Content class="menu-dropdown" onCloseAutoFocus={props.onCloseAutoFocus}>
-      <For each={props.items}>
-        {(item) => (
-          <>
-            <Show when={item.apart}>
-              <Menubar.Separator class="menu-dropdown-separator" />
-            </Show>
-            <Menubar.Item
-              class={
-                item.danger ? "menu-dropdown-item menu-dropdown-item-danger" : "menu-dropdown-item"
-              }
-              onSelect={() => props.run(item)}
+}
+
+/** Render the Host's tree using the primitives of the menu that owns it. */
+const MenuEntries: Component<MenuEntriesProps> = (props) => {
+  const { Item, Portal, Separator, Sub, SubContent, SubTrigger } = props.parts;
+  return (
+    <For each={props.items}>
+      {(entry) => (
+        <>
+          <Show when={entry.apart}>
+            <Separator class="menu-dropdown-separator" />
+          </Show>
+          {"items" in entry ? (
+            <Sub>
+              <SubTrigger class={`${props.itemClass} menu-submenu-trigger`}>
+                {entry.label}
+              </SubTrigger>
+              <Portal>
+                <SubContent class={props.panelClass}>
+                  <MenuEntries {...props} items={entry.items} />
+                </SubContent>
+              </Portal>
+            </Sub>
+          ) : (
+            <Item
+              classList={{
+                [props.itemClass]: true,
+                "menu-dropdown-item-danger": entry.danger,
+              }}
+              onSelect={() => props.run(entry)}
             >
-              {item.label}
-            </Menubar.Item>
-          </>
-        )}
-      </For>
-    </Menubar.Content>
-  </Menubar.Portal>
-);
+              {entry.label}
+            </Item>
+          )}
+        </>
+      )}
+    </For>
+  );
+};
 
 interface MenuProps {
   attrs: Record<string, unknown>;
@@ -56,7 +75,7 @@ interface MenuProps {
    * label (NodeLabelView), served separately.
    */
   name: string | undefined;
-  items: MenuItem[];
+  items: MenuEntry[];
   run: (item: MenuItem) => void;
   children: JSX.Element;
 }
@@ -74,7 +93,17 @@ const Menu: Component<MenuProps> = (props) => {
       >
         {props.children}
       </Menubar.Trigger>
-      <BarItems items={props.items} run={props.run} onCloseAutoFocus={back.onCloseAutoFocus} />
+      <Menubar.Portal>
+        <Menubar.Content class="menu-dropdown" onCloseAutoFocus={back.onCloseAutoFocus}>
+          <MenuEntries
+            parts={Menubar}
+            panelClass="menu-dropdown"
+            itemClass="menu-dropdown-item"
+            items={props.items}
+            run={props.run}
+          />
+        </Menubar.Content>
+      </Menubar.Portal>
     </Menubar.Menu>
   );
 };
@@ -110,25 +139,13 @@ export const PackContextMenu: Component<Omit<MenuProps, "menu">> = (props) => {
           aria-label={props.name}
           onCloseAutoFocus={back.onCloseAutoFocus}
         >
-          <For each={props.items}>
-            {(item) => (
-              <>
-                <Show when={item.apart}>
-                  <ContextMenu.Separator class="menu-dropdown-separator" />
-                </Show>
-                <ContextMenu.Item
-                  class={
-                    item.danger
-                      ? "context-menu-item menu-dropdown-item-danger"
-                      : "context-menu-item"
-                  }
-                  onSelect={() => props.run(item)}
-                >
-                  {item.label}
-                </ContextMenu.Item>
-              </>
-            )}
-          </For>
+          <MenuEntries
+            parts={ContextMenu}
+            panelClass="context-menu"
+            itemClass="context-menu-item"
+            items={props.items}
+            run={props.run}
+          />
         </ContextMenu.Content>
       </ContextMenu.Portal>
     </ContextMenu>

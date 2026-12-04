@@ -1,7 +1,7 @@
 import { createContext, type JSX, useContext } from "solid-js";
 import type {
   EngineMenu,
-  MenuItem,
+  MenuEntry,
   ReflowNode,
   ShellNode,
   SkinAction,
@@ -22,7 +22,7 @@ export interface Tree {
   state: TreeState;
   /** Each node's parent, for a control group's pages. */
   parent: Map<string, ShellNode>;
-  menus: (menu: EngineMenu) => MenuItem[];
+  menus: (menu: EngineMenu) => MenuEntry[];
   /** Run one trigger's action for a node: a tree operation here, anything
    *  else through the dispatcher. */
   run: (node: string, action: SkinAction) => void;

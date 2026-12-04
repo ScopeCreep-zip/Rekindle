@@ -22,6 +22,7 @@ import { shownSkin } from "../../hooks/useSkin";
 import type { SkinSignalSet } from "../../ipc/commands/dto_skin_run";
 import type {
   EngineMenu,
+  MenuEntry,
   MenuItem,
   ShellNode,
   SkinAction,
@@ -258,14 +259,20 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
     },
   });
 
+  const labelsAbove = (): readonly string[] => {
+    const own = label();
+    return own ? [...above, own.text] : above;
+  };
+  const visibleLabel = (): ReturnType<typeof label> => {
+    const own = label();
+    return own && served() && above.includes(own.text) ? undefined : own;
+  };
   const children = (): JSX.Element => (
     <>
-      <LabelsAbove.Provider value={label() ? [...above, label()!.text] : above}>
+      <LabelsAbove.Provider value={labelsAbove()}>
         <Children node={n()} />
       </LabelsAbove.Provider>
-      <Show when={label() && !(served() && above.includes(label()!.text)) ? label() : undefined}>
-        {(visible) => <NodeLabelView label={visible()} />}
-      </Show>
+      <Show when={visibleLabel()}>{(visible) => <NodeLabelView label={visible()} />}</Show>
       <Show when={!label() ? served() : undefined}>{(s) => <ServedLabel served={s()} />}</Show>
     </>
   );
@@ -519,7 +526,7 @@ const SkinTreeWindow: Component<{
     })
   );
 
-  const menus = (menu: EngineMenu): MenuItem[] =>
+  const menus = (menu: EngineMenu): MenuEntry[] =>
     props.shell.menus.menus.find((m) => m.menu === menu)?.items ?? [];
   const parent = createMemo(() => parents(props.shell.root));
   const flow = createMemo(() => {

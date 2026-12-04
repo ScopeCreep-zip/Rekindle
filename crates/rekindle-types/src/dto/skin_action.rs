@@ -15,7 +15,7 @@
 
 use serde::{Deserialize, Serialize};
 
-pub use super::skin_menu::{EngineMenuItems, MenuItem, MenuRegistry};
+pub use super::skin_menu::{EngineMenuItems, MenuEntry, MenuItem, MenuRegistry, MenuSubmenu};
 use super::skin_tree_role::Edge;
 use crate::presence::SessionStatus;
 
