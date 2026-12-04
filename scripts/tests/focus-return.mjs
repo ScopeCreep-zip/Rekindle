@@ -24,7 +24,9 @@ globalThis.document = {
   },
   removeEventListener() {},
   querySelector: () => root,
+  querySelectorAll: (sel) => (sel === "[data-focus-quiet]" ? [...made].filter((e) => e.quiet) : []),
 };
+const made = new Set();
 const fire = (type, init = {}) => {
   for (const fn of listeners[type] ?? []) fn({ type, ...init });
 };
@@ -42,6 +44,20 @@ function control(id) {
   };
   el.closest = (sel) => (sel.includes("data-skin-node") || sel.includes("skin-tree") ? el : null);
   el.matches = () => el.visible === true;
+  el.blurs = [];
+  el.setAttribute = (name) => {
+    if (name === "data-focus-quiet") el.quiet = true;
+  };
+  el.removeAttribute = (name) => {
+    if (name === "data-focus-quiet") el.quiet = false;
+  };
+  el.addEventListener = (type, fn) => {
+    if (type === "blur") el.blurs.push(fn);
+  };
+  el.blur = () => {
+    for (const fn of el.blurs.splice(0)) fn({ type: "blur" });
+  };
+  made.add(el);
   return el;
 }
 const nodes = new Map();
@@ -130,4 +146,41 @@ test("a rebuilt skin root's focus comes back as it was recorded", () => {
     assert.deepEqual(after.calls.at(-1), { preventScroll: true, focusVisible: visible });
   }
   stop();
+});
+
+// Linux (#83): rings at rest on Help and the status arrow of six packs after
+// their menus closed. FocusOptions.focusVisible is not honoured by every
+// WebKit the app runs on (WebKit bug 242456 landed in 2023, after the
+// WebKitGTK 2.40 floor), so focus put back for a pointer user is also marked
+// quiet, a mark the a11y layer draws no ring under (00-focus.css), until the
+// user's next key or the element's blur.
+test("focus put back after a pointer press is quiet until the next key", () => {
+  fire("pointerdown");
+  const trigger = control("help");
+  const back = returnFocusToTrigger();
+  back.trigger(trigger);
+  back.onCloseAutoFocus(event());
+  assert.equal(trigger.quiet, true, "no quiet mark after a pointer close");
+  fire("keydown", { key: "ArrowDown" });
+  assert.equal(trigger.quiet, false, "a key press left the mark on");
+});
+
+test("a quiet mark goes with the focus", () => {
+  fire("pointerdown");
+  const trigger = control("arrow");
+  const back = returnFocusToTrigger();
+  back.trigger(trigger);
+  back.onCloseAutoFocus(event());
+  trigger.blur();
+  assert.equal(trigger.quiet, false);
+});
+
+test("focus put back for a keyboard user carries no quiet mark", () => {
+  fire("keydown", { key: "Escape" });
+  const trigger = control("menu");
+  trigger.quiet = true;
+  const back = returnFocusToTrigger();
+  back.trigger(trigger);
+  back.onCloseAutoFocus(event());
+  assert.equal(trigger.quiet, false);
 });

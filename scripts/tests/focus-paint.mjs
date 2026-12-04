@@ -65,3 +65,16 @@ test("no selected, active or current state draws a ring", () => {
     []
   );
 });
+
+test("a quiet focus (put back for a pointer user) draws no ring in the a11y layer", () => {
+  const css = readFileSync(join(root, "theme/00-focus.css"), "utf8").replace(
+    /\/\*[\s\S]*?\*\//g,
+    ""
+  );
+  const layer = /@layer a11y\s*\{([\s\S]*)\}\s*$/.exec(css)?.[1] ?? "";
+  assert.match(
+    layer,
+    /\[data-focus-quiet\]:focus-visible\s*\{[^}]*outline\s*:\s*none\s*!important/,
+    "00-focus.css has no a11y-layer rule hiding the ring of a quiet focus"
+  );
+});

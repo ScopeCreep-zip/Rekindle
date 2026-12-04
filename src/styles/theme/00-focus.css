@@ -61,3 +61,14 @@
     outline-offset: -3px;
   }
 }
+
+/* Focus the app put back for a pointer user (focus_visible.ts, a menu or
+ * dialog closed by a press): no ring, whichever rule draws one, until the
+ * user's next key clears the mark. WebKit's script-focus heuristic paints it
+ * otherwise where `focus({ focusVisible: false })` is not honoured (Linux #83:
+ * rings at rest on Help and the status arrow). */
+@layer a11y {
+  [data-focus-quiet]:focus-visible {
+    outline: none !important;
+  }
+}
