@@ -11,6 +11,30 @@ import type {
   SkinEvent,
 } from "../../ipc/commands/dto_skin_tree";
 
+/**
+ * Whether a node of `role` takes pointer input of its own: the shell's
+ * fields, views and menu bar, and every slot the shell mounts a part into
+ * (its controls inherit the node's `pointer-events`). Any other node takes
+ * a press only through its triggers; one with none passes it through
+ * (skin-tree.css). Linux dom48b: Symbiosis's group chat ChatArea took
+ * none, and Call and Leave's presses fell to WindowDraggerTop below it.
+ */
+export function takesInput(role: ShellNode["role"]): boolean {
+  return (
+    role.kind === "slot" ||
+    [
+      "nameField",
+      "statusText",
+      "statusList",
+      "menuBar",
+      "views",
+      "view",
+      "adArea",
+      "infoView",
+    ].includes(role.kind)
+  );
+}
+
 export function hasFriendsView(nodes: ShellNode[]): boolean {
   return nodes.some(
     (n) => (n.role.kind === "view" && n.role.key === "friends") || hasFriendsView(n.children ?? [])

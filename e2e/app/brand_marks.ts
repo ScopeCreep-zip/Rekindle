@@ -223,6 +223,49 @@ async function infoviewOverlaps(): Promise<string[]> {
 }
 
 /**
+ * Every control in the window `browser` is in that a press at its centre
+ * does not reach: the topmost element there is neither it nor inside it
+ * (Linux dom48b: Symbiosis's authored group chat, where the hit stack at
+ * the header's Call and Leave was WindowDraggerTop). A control clipped to
+ * nothing by an ancestor (a message's hover actions) or centred off the
+ * window is passed over; an open menu, dialog or toast over it is not a
+ * fault.
+ */
+export async function controlsOutOfReach(): Promise<string[]> {
+  return (await browser.execute(() => {
+    const out: string[] = [];
+    const clippedAway = (c: Element): boolean => {
+      for (let a = c.parentElement; a; a = a.parentElement) {
+        const s = getComputedStyle(a);
+        const r = a.getBoundingClientRect();
+        const clips = s.overflowX !== "visible" || s.overflowY !== "visible";
+        if (clips && (r.width === 0 || r.height === 0)) return true;
+      }
+      return false;
+    };
+    const name = (el: Element): string =>
+      (el as HTMLElement).dataset.skinNode ?? (el.getAttribute("aria-label") || el.className);
+    const controls = document.querySelectorAll<HTMLElement>(
+      '.app-frame :is(button, input, textarea, select, [role="button"])'
+    );
+    for (const c of Array.from(controls)) {
+      if (!c.checkVisibility({ checkVisibilityCSS: true }) || clippedAway(c)) continue;
+      const r = c.getBoundingClientRect();
+      const [x, y] = [r.left + r.width / 2, r.top + r.height / 2];
+      if (r.width === 0 || r.height === 0) continue;
+      if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) continue;
+      const top = document.elementFromPoint(x, y);
+      if (!top || top === c || c.contains(top)) continue;
+      if (top.closest('[role="dialog"], [role="menu"], .toast-item')) continue;
+      out.push(
+        `a press at ${name(c)}'s centre (${Math.round(x)}, ${Math.round(y)}) reaches ${name(top)}`
+      );
+    }
+    return out;
+  })) as string[];
+}
+
+/**
  * Fails when the window `owner` shows an operation no runner of it takes
  * (skin.actions `runShellOp`'s "has no handler in this window" toast):
  * Combat's info switch in a chat once raised one for its `groupPage`.

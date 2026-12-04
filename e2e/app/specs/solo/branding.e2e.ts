@@ -21,6 +21,7 @@ import {
 } from "../../../walk/helpers.ts";
 import { BUDDY, openSettings, SETTINGS } from "../../../walk/nav.ts";
 import {
+  controlsOutOfReach,
   markNodes,
   marksUnbranded,
   packPopupNames,
@@ -113,6 +114,7 @@ async function markFindings(w: SkinWindow, file: string, marks: string[]): Promi
     await sleep(500);
     await shot(`${file}-${w.label}-marks-${mode}`);
     for (const f of await marksUnbranded(marks)) found.push(`${w.label} ${mode}: ${f}`);
+    for (const f of await controlsOutOfReach()) found.push(`${w.label} ${mode}: ${f}`);
   };
   if (nativeWayland(browser)) {
     await waitUntil(

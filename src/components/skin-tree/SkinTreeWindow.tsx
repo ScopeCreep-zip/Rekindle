@@ -48,6 +48,7 @@ import {
   rightMenu,
   roleAttr,
   runsOf,
+  takesInput,
 } from "./nodeQueries";
 import { InBar, PackContextMenu, PackMenu, PackMenuBar } from "./PackMenus";
 import ReflowLayout from "./ReflowLayout";
@@ -125,17 +126,7 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
       .filter(isPointer)
       .map((on) => on.kind)
       .join(" ");
-  const inputRole = (): boolean =>
-    [
-      "nameField",
-      "statusText",
-      "statusList",
-      "menuBar",
-      "views",
-      "view",
-      "adArea",
-      "infoView",
-    ].includes(role().kind);
+  const inputRole = (): boolean => takesInput(role());
 
   /** This node takes a pointer event only when it is the nearest node
    *  that listens (a press on a button is never its frame's window drag). */
