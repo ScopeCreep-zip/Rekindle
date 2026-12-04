@@ -18,10 +18,14 @@
       border-image: var(--skin-region-statusbar-arrow--down--still, var(--skin-region-statusbar-arrow--down, var(--skin-region-statusbar-arrow--still, var(--skin-region-statusbar-arrow))));
     }
   }
-  .status-picker-arrow:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  .status-picker-arrow:hover:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  .status-picker-arrow:active:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *) {
-    border-image: none;
+  .skin-reflow,
+  .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] {
+    --skin-region-statusbar-arrow: none;
+    --skin-region-statusbar-arrow--still: none;
+    --skin-region-statusbar-arrow--hover: none;
+    --skin-region-statusbar-arrow--hover--still: none;
+    --skin-region-statusbar-arrow--down: none;
+    --skin-region-statusbar-arrow--down--still: none;
   }
 
   @media (forced-colors: active) {

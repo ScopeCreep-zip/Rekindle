@@ -236,6 +236,18 @@ function drawFaults(): string[] {
     right: p.left + port.clientLeft + port.clientWidth,
   };
   const focusable = 'button, input, textarea, select, a[href], [tabindex]:not([tabindex="-1"])';
+  // A control an ancestor clips to nothing draws no ring to cut: a message's
+  // hover actions (.message-actions, 0 px wide and overflow hidden, Linux
+  // dom48b: the Reply button at x 380-404 drew nothing past the body).
+  const clippedAway = (c: Element): boolean => {
+    for (let a = c.parentElement; a && a !== port; a = a.parentElement) {
+      const s = getComputedStyle(a);
+      const r = a.getBoundingClientRect();
+      const clips = s.overflowX !== "visible" || s.overflowY !== "visible";
+      if (clips && (r.width === 0 || r.height === 0)) return true;
+    }
+    return false;
+  };
   const was = document.activeElement as HTMLElement | null;
   // Focus selects nothing: an unselected tab keeps its panel.
   const keepTab = (event: Event): void => {
@@ -259,6 +271,7 @@ function drawFaults(): string[] {
           : Math.max(0, parseFloat(s.outlineWidth) + (parseFloat(s.outlineOffset) || 0));
       const r = c.getBoundingClientRect();
       if (r.width === 0 || r.right < inner.left || r.left > inner.right) continue;
+      if (clippedAway(c)) continue;
       if (r.left - ring < inner.left - 0.5 || r.right + ring > inner.right + 0.5)
         result.push(
           `Control ${id(c)} leaves its ${ring} px focus ring no room at the body's edge (x ${Math.round(r.left)}-${Math.round(r.right)}, body ${Math.round(inner.left)}-${Math.round(inner.right)})`
@@ -270,13 +283,17 @@ function drawFaults(): string[] {
     (document.activeElement as HTMLElement | null)?.blur();
     was?.focus({ preventScroll: true });
   }
-  // A slot's shell control lays as every reflowed control does: no pack
-  // bitmap re-sliced under it (Linux dp48: Combat's Send).
-  for (const b of Array.from(root.querySelectorAll('[data-skin-role^="slot:"] button')).filter(
-    seen
-  )) {
+  // An app control lays as every reflowed control does: no pack bitmap
+  // re-sliced under it and no backing behind its words, read from the
+  // computed style (Linux dp48: Combat's Send; dom48b: the reflowed
+  // Symbiosis community's "Re-enrol this device", "Call" and "Leave" drawn
+  // twice by their "4 fill" border image and ::before backing).
+  for (const b of Array.from(root.querySelectorAll("button")).filter(seen)) {
+    if (b.closest("[data-reflow-art]")) continue;
     if (getComputedStyle(b).borderImageSource !== "none")
-      result.push(`Slot control ${id(b)} paints a border image`);
+      result.push(`Control ${id(b)} paints a border image`);
+    if (/rgb\(/.test(getComputedStyle(b, "::before").backgroundImage))
+      result.push(`Control ${id(b)} paints a region backing behind its words`);
   }
   return result;
 }

@@ -18,11 +18,16 @@
       border-image: var(--skin-region-window-frame--down--still, var(--skin-region-window-frame--down, var(--skin-region-window-frame--still, var(--skin-region-window-frame))));
     }
   }
-  .app-frame:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  :where(:root[data-window-inactive]) .app-frame:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  .app-frame:hover:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  .app-frame:active:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *) {
-    border-image: none;
+  .skin-reflow,
+  .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] {
+    --skin-region-window-frame: none;
+    --skin-region-window-frame--still: none;
+    --skin-region-window-frame--hover: none;
+    --skin-region-window-frame--hover--still: none;
+    --skin-region-window-frame--down: none;
+    --skin-region-window-frame--down--still: none;
+    --skin-region-window-frame--windowinactive: none;
+    --skin-region-window-frame--windowinactive--still: none;
   }
 
   @media (forced-colors: active) {

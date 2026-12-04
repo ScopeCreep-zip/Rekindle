@@ -42,25 +42,34 @@
       border-image: var(--skin-region-button-primary--disabled--still, var(--skin-region-button-primary--disabled, none));
     }
   }
-  .form-btn-secondary:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  :where(:root[data-window-inactive]) .form-btn-secondary:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  .form-btn-secondary:hover:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  .form-btn-secondary:focus-visible:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  .form-btn-secondary:active:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  .form-btn-secondary:disabled:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  .form-btn-secondary[aria-disabled="true"]:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  .form-btn-primary:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  :where(:root[data-window-inactive]) .form-btn-primary:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  .form-btn-primary:hover:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  .form-btn-primary:focus-visible:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  .form-btn-primary:active:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  .form-btn-primary:disabled:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  .form-btn-primary[aria-disabled="true"]:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *) {
-    border-image: none;
-  }
-  .form-btn-secondary:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *)::before,
-  .form-btn-primary:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *)::before {
-    content: none;
+  .skin-reflow,
+  .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] {
+    --skin-region-button-secondary: none;
+    --skin-region-button-secondary--still: none;
+    --skin-region-button-secondary--hover: none;
+    --skin-region-button-secondary--hover--still: none;
+    --skin-region-button-secondary--down: none;
+    --skin-region-button-secondary--down--still: none;
+    --skin-region-button-secondary--disabled: none;
+    --skin-region-button-secondary--disabled--still: none;
+    --skin-region-button-secondary--focused: none;
+    --skin-region-button-secondary--focused--still: none;
+    --skin-region-button-secondary--windowinactive: none;
+    --skin-region-button-secondary--windowinactive--still: none;
+    --skin-region-button-secondary-backing: transparent;
+    --skin-region-button-primary: none;
+    --skin-region-button-primary--still: none;
+    --skin-region-button-primary--hover: none;
+    --skin-region-button-primary--hover--still: none;
+    --skin-region-button-primary--down: none;
+    --skin-region-button-primary--down--still: none;
+    --skin-region-button-primary--disabled: none;
+    --skin-region-button-primary--disabled--still: none;
+    --skin-region-button-primary--focused: none;
+    --skin-region-button-primary--focused--still: none;
+    --skin-region-button-primary--windowinactive: none;
+    --skin-region-button-primary--windowinactive--still: none;
+    --skin-region-button-primary-backing: transparent;
   }
 
   @media (forced-colors: active) {

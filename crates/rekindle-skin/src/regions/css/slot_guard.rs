@@ -1,12 +1,12 @@
-//! The slot guard (ADR 0024, plan SK17-2): an app control the shell mounts
-//! in a tree node's slot draws no region art where the slot is not the
-//! control's own surface.
+//! The slot guard (ADR 0024, plan SK17-2): an app control the shell lays
+//! where it is not the control's own surface draws no region art.
 //!
-//! * Reflowed, every slot: the app's controls the slots hold (Send, Call, a
-//!   form's buttons) lay as every reflowed control does, the Host's words
-//!   over the theme, never a pack bitmap re-sliced to their box (Linux dp48:
-//!   Combat's Send; skc46t and B6: the reflowed Symbiosis community's
-//!   `community-device-enrol` and `message-input-send-btn`).
+//! * Reflowed, every control: the app's controls (Send, Call, a form's
+//!   buttons) lay as every reflowed control does, the Host's words over the
+//!   theme, never a pack bitmap re-sliced to their box (Linux dp48:
+//!   Combat's Send; skc46t, B6 and dom48b: the reflowed Symbiosis
+//!   community's `community-device-enrol`, whose "4 fill" border image and
+//!   backing drew its label twice, and `message-input-send-btn`).
 //! * Authored, the slot whose pack node is the control's art
 //!   ([`SlotKey::ChatSend`]): the pack's own Send is the control and the
 //!   shell's button lies transparent over it, so no region image may draw
@@ -14,17 +14,21 @@
 //!
 //! A control region is an unlabelled slot whose elements are elements (a
 //! labelled slot is a container whose text sits on its children, a
-//! pseudo-element slot is scrollbar chrome). Each of its rules, every
-//! state, is repeated with the guard context appended to its subject as
-//! `:is(<contexts>)`, so the guard matches the same element at the rule's
-//! own specificity plus the context's, in `@layer a11y` above the
-//! `components` rule: no state, setting or later rule brings the art back
-//! (at `cf3061b1d` a hand-written guard at the region's own weight lost to
-//! the generated `:disabled` rule that came later).
+//! pseudo-element slot is scrollbar chrome). The guard does not repeat the
+//! control rules (at `8a2427789` a selector copy per rule matched none of
+//! the flagged elements on Linux, dom48b): it sets every image property a
+//! control region's rules read, each state and its reduced-motion still, to
+//! `none`, and its text backing to `transparent`, on the guard's context
+//! elements. The pack's values are set on the window's root (`scope`), so
+//! inside a context every `var()` of those rules resolves to nothing,
+//! whatever rule, state or specificity reads it.
 
 use std::fmt::Write as _;
 
 use rekindle_types::dto::skin_tree::{NodeRole, SlotKey};
+
+use super::{backing_property, property, still_property};
+use crate::regions::slots::RegionSlot;
 
 /// The `data-skin-role` the shell writes for `role` (`roleAttr`,
 /// `src/components/skin-tree/nodeQueries.ts`): `kind:key`.
@@ -41,58 +45,46 @@ fn role_attr(role: NodeRole) -> String {
 /// the pack's art is drawn and the shell's control draws none of its own.
 pub const PACK_DRAWN_SLOTS: [SlotKey; 1] = [SlotKey::ChatSend];
 
-/// The guard's contexts: an element inside one of them takes no region art.
+/// The guard's contexts: inside one of them, a control region's image
+/// properties are `none`.
 #[must_use]
 pub fn contexts() -> Vec<String> {
-    // Every slot role's `kind`, whatever its key.
-    let slot = role_attr(NodeRole::Slot(SlotKey::ChatArea));
-    let prefix = slot.split(':').next().unwrap_or_default();
-    let mut out = vec![format!(
-        ".skin-reflow [data-skin-node][data-skin-role^=\"{prefix}:\"] *"
-    )];
+    let mut out = vec![".skin-reflow".to_owned()];
     out.extend(PACK_DRAWN_SLOTS.iter().map(|key| {
         format!(
-            ".skin-tree [data-skin-node][data-skin-role=\"{}\"] *",
+            ".skin-tree [data-skin-node][data-skin-role=\"{}\"]",
             role_attr(NodeRole::Slot(*key))
         )
     }));
     out
 }
 
-/// `selector` (one complex selector, no pseudo-element) matched only inside
-/// a guard context.
+/// Every image property `slot`'s rules read: its normal image, each state's,
+/// and each one's reduced-motion still.
 #[must_use]
-pub fn guarded(selector: &str) -> String {
-    format!("{selector}:is({})", contexts().join(", "))
+pub fn image_properties(slot: &RegionSlot) -> Vec<String> {
+    std::iter::once(None)
+        .chain(slot.states.iter().copied().map(Some))
+        .flat_map(|state| [property(slot.id, state), still_property(slot.id, state)])
+        .collect()
 }
 
-/// The guard rules for the control selectors `painted` (each one complex
-/// selector) and the backing `::before`s of their text slots `backed` (each
-/// `<element>::before`).
-pub fn rules(painted: &[String], backed: &[String]) -> String {
-    let mut out = String::new();
-    if painted.is_empty() {
-        return out;
+/// The guard rule for the control regions `controls`: their image
+/// properties `none` and their text backings `transparent` on every context.
+pub fn rules(controls: &[&RegionSlot]) -> String {
+    let mut decls = String::new();
+    for slot in controls {
+        for p in image_properties(slot) {
+            let _ = writeln!(decls, "    {p}: none;");
+        }
+        if !slot.text.is_empty() {
+            let _ = writeln!(decls, "    {}: transparent;", backing_property(slot.id));
+        }
     }
-    let list: Vec<String> = painted.iter().map(|s| guarded(s)).collect();
-    let _ = write!(
-        out,
-        "  {} {{\n    border-image: none;\n  }}\n",
-        list.join(",\n  ")
-    );
-    let before: Vec<String> = backed
-        .iter()
-        .filter_map(|b| b.strip_suffix("::before"))
-        .map(|e| format!("{}::before", guarded(e)))
-        .collect();
-    if !before.is_empty() {
-        let _ = write!(
-            out,
-            "  {} {{\n    content: none;\n  }}\n",
-            before.join(",\n  ")
-        );
+    if decls.is_empty() {
+        return String::new();
     }
-    out
+    format!("  {} {{\n{decls}  }}\n", contexts().join(",\n  "))
 }
 
 #[cfg(test)]

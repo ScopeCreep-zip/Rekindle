@@ -454,12 +454,11 @@
   }
 }
 
-/* No control in a reflowed slot draws pack art: the app's own controls the
- * slots hold (Send, Call, a form's buttons) lay as every reflowed control
- * does, the Host's words over the theme (ADR 0024). That guard is generated
- * with every control region's rules, every state, at each rule's own
- * weight plus the slot's, in `@layer a11y` (`rekindle-skin`
- * `regions::css::slot_guard`, `generated/regions/<family>-a11y.css`): a guard
- * written here at a region's weight lost to its later `:disabled` rule
- * (Linux skc46t, B6: "message-input-send-btn paints a border image",
- * "form-btn-secondary community-device-enrol"). */
+/* No app control in a reflowed window draws pack art: the controls (Send,
+ * Call, a form's buttons) lay as every reflowed control does, the Host's
+ * words over the theme (ADR 0024). The guard is generated (`rekindle-skin`
+ * `regions::css::slot_guard`, `generated/regions/<family>-a11y.css`): on
+ * `.skin-reflow` every control region's image properties are `none` and its
+ * text backing `transparent`, so every rule, state and weight that reads
+ * them draws nothing (Linux dom48b: the selector copies matched none of
+ * "message-input-send-btn", "form-btn-secondary community-device-enrol"). */

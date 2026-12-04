@@ -66,28 +66,44 @@
       border-image: var(--skin-region-titlebar-btn-close--disabled--still, var(--skin-region-titlebar-btn-close--disabled, none));
     }
   }
-  .xfire-titlebar-btn-minimize:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  :where(:root[data-window-inactive]) .xfire-titlebar-btn-minimize:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  .xfire-titlebar-btn-minimize:hover:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  .xfire-titlebar-btn-minimize:focus-visible:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  .xfire-titlebar-btn-minimize:active:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  .xfire-titlebar-btn-minimize:disabled:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  .xfire-titlebar-btn-minimize[aria-disabled="true"]:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  .xfire-titlebar-btn-maximize:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  :where(:root[data-window-inactive]) .xfire-titlebar-btn-maximize:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  .xfire-titlebar-btn-maximize:hover:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  .xfire-titlebar-btn-maximize:focus-visible:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  .xfire-titlebar-btn-maximize:active:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  .xfire-titlebar-btn-maximize:disabled:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  .xfire-titlebar-btn-maximize[aria-disabled="true"]:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  .xfire-titlebar-btn-close:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  :where(:root[data-window-inactive]) .xfire-titlebar-btn-close:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  .xfire-titlebar-btn-close:hover:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  .xfire-titlebar-btn-close:focus-visible:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  .xfire-titlebar-btn-close:active:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  .xfire-titlebar-btn-close:disabled:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  .xfire-titlebar-btn-close[aria-disabled="true"]:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *) {
-    border-image: none;
+  .skin-reflow,
+  .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] {
+    --skin-region-titlebar-btn-minimize: none;
+    --skin-region-titlebar-btn-minimize--still: none;
+    --skin-region-titlebar-btn-minimize--hover: none;
+    --skin-region-titlebar-btn-minimize--hover--still: none;
+    --skin-region-titlebar-btn-minimize--down: none;
+    --skin-region-titlebar-btn-minimize--down--still: none;
+    --skin-region-titlebar-btn-minimize--disabled: none;
+    --skin-region-titlebar-btn-minimize--disabled--still: none;
+    --skin-region-titlebar-btn-minimize--focused: none;
+    --skin-region-titlebar-btn-minimize--focused--still: none;
+    --skin-region-titlebar-btn-minimize--windowinactive: none;
+    --skin-region-titlebar-btn-minimize--windowinactive--still: none;
+    --skin-region-titlebar-btn-maximize: none;
+    --skin-region-titlebar-btn-maximize--still: none;
+    --skin-region-titlebar-btn-maximize--hover: none;
+    --skin-region-titlebar-btn-maximize--hover--still: none;
+    --skin-region-titlebar-btn-maximize--down: none;
+    --skin-region-titlebar-btn-maximize--down--still: none;
+    --skin-region-titlebar-btn-maximize--disabled: none;
+    --skin-region-titlebar-btn-maximize--disabled--still: none;
+    --skin-region-titlebar-btn-maximize--focused: none;
+    --skin-region-titlebar-btn-maximize--focused--still: none;
+    --skin-region-titlebar-btn-maximize--windowinactive: none;
+    --skin-region-titlebar-btn-maximize--windowinactive--still: none;
+    --skin-region-titlebar-btn-close: none;
+    --skin-region-titlebar-btn-close--still: none;
+    --skin-region-titlebar-btn-close--hover: none;
+    --skin-region-titlebar-btn-close--hover--still: none;
+    --skin-region-titlebar-btn-close--down: none;
+    --skin-region-titlebar-btn-close--down--still: none;
+    --skin-region-titlebar-btn-close--disabled: none;
+    --skin-region-titlebar-btn-close--disabled--still: none;
+    --skin-region-titlebar-btn-close--focused: none;
+    --skin-region-titlebar-btn-close--focused--still: none;
+    --skin-region-titlebar-btn-close--windowinactive: none;
+    --skin-region-titlebar-btn-close--windowinactive--still: none;
   }
 
   @media (forced-colors: active) {

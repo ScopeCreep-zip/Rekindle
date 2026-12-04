@@ -6,8 +6,10 @@ use std::collections::BTreeMap;
 use rekindle_types::dto::skin_reflow::ReflowShow;
 use rekindle_types::dto::skin_tree::{NodeRole, ShellNode};
 
-use super::{contexts, guarded, role_attr, PACK_DRAWN_SLOTS};
-use crate::regions::css::{app_a11y_css, app_css, families, family, property, RegionMap};
+use super::{contexts, image_properties, role_attr, PACK_DRAWN_SLOTS};
+use crate::regions::css::{
+    app_a11y_css, app_css, backing_property, families, family, property, RegionMap,
+};
 use crate::regions::slots::{slot_of, SLOTS};
 use crate::{builtin, serve, validate};
 
@@ -94,12 +96,26 @@ fn border_rules(css: &str) -> Vec<(Vec<String>, String)> {
         .collect()
 }
 
-/// The single selectors `a11y` resets to `border-image: none`.
-fn reset(a11y: &str) -> Vec<String> {
-    border_rules(a11y)
-        .into_iter()
-        .filter(|(_, body)| body.contains("border-image: none"))
-        .flat_map(|(sels, _)| sels)
+/// Every custom property `body` reads (`var(--name`), in order.
+fn vars(body: &str) -> Vec<&str> {
+    body.match_indices("var(")
+        .filter_map(|(i, _)| {
+            let rest = &body[i + 4..];
+            let end = rest.find([',', ')'])?;
+            Some(rest[..end].trim())
+        })
+        .collect()
+}
+
+/// The guard block of `a11y`: each property it sets and the value.
+fn guard_decls(a11y: &str) -> BTreeMap<String, String> {
+    let head = format!("{} {{", contexts().join(",\n  "));
+    let at = a11y.find(&head).expect("the a11y sheet holds the guard");
+    let body = &a11y[at + head.len()..];
+    let body = &body[..body.find('}').unwrap()];
+    body.lines()
+        .filter_map(|l| l.trim().strip_suffix(';')?.split_once(": "))
+        .map(|(k, v)| (k.to_owned(), v.to_owned()))
         .collect()
 }
 
@@ -116,11 +132,14 @@ fn control(id: &str, elements: &[String]) -> bool {
     slot_of(id).is_some_and(|s| s.css && !s.labelled) && elements.iter().all(|e| !e.contains("::"))
 }
 
-/// Every control region's every rule, each state, is repeated inside the
-/// guard at border-image `none`, after the reduced-motion swap; a labelled
-/// container or a scrollbar part is never guarded (its art stays).
+/// What a control region's rules draw inside the guard, resolved from the
+/// guard's declarations: every image property a `border-image` reads is
+/// `none` (each state, each still, so every fallback chain ends there), and
+/// every text backing a `::before` reads is `transparent`. A labelled
+/// container or a scrollbar part keeps its art: none of its properties is
+/// in the guard.
 #[test]
-fn every_control_rule_is_guarded_after_the_reduced_motion_swap() {
+fn every_control_region_resolves_to_no_art_inside_the_guard() {
     let map: BTreeMap<String, RegionMap> = SLOTS
         .iter()
         .filter(|s| s.css)
@@ -140,28 +159,55 @@ fn every_control_rule_is_guarded_after_the_reduced_motion_swap() {
         app_css("t", &map).unwrap(),
         app_a11y_css("t", &map).unwrap(),
     );
-    let guards = reset(&a11y);
-    let mut checked = 0;
+    let guard = guard_decls(&a11y);
+    let (mut art, mut backing) = (0, 0);
     for (id, entry) in &map {
-        for (sels, body) in border_rules(&components) {
+        let own = property(id, None);
+        let is_control = control(id, &entry.elements);
+        if !is_control {
+            assert!(
+                !guard.keys().any(|k| k == &own
+                    || k.starts_with(&format!("{own}--"))
+                    || *k == backing_property(id)),
+                "`{id}` keeps its art"
+            );
+            continue;
+        }
+        for (_, body) in border_rules(&components)
+            .into_iter()
+            .chain(border_rules(&a11y))
+        {
             if !reads(&body, id) {
                 continue;
             }
-            for s in sels {
-                let want = guarded(&s);
+            for v in vars(&body)
+                .into_iter()
+                .filter(|v| *v == own || v.starts_with(&format!("{own}--")))
+            {
                 assert_eq!(
-                    guards.contains(&want),
-                    control(id, &entry.elements),
-                    "`{id}`: {want}"
+                    guard.get(v).map(String::as_str),
+                    Some("none"),
+                    "`{id}`: {v}"
                 );
-                checked += 1;
+                art += 1;
             }
         }
+        for v in vars(&components)
+            .into_iter()
+            .filter(|v| *v == backing_property(id))
+        {
+            assert_eq!(
+                guard.get(v).map(String::as_str),
+                Some("transparent"),
+                "`{id}`: {v}"
+            );
+            backing += 1;
+        }
     }
-    assert!(checked > 20, "{checked} rules");
+    assert!(art > 20 && backing > 0, "{art} {backing}");
     let motion = a11y.find("prefers-reduced-motion").unwrap();
-    let guard = a11y.find(&contexts()[0]).unwrap();
-    assert!(guard > motion, "the guard follows the reduced-motion swap");
+    let at = a11y.find(&contexts()[0]).unwrap();
+    assert!(at > motion, "the guard follows the reduced-motion swap");
 }
 
 /// Every node `nodes` holds, depth first.
@@ -188,33 +234,30 @@ fn no_slot_control_is_served_resliced_pack_art_in_either_layout() {
     have.sort_unstable();
     assert_eq!(fams, have, "a new region family needs its sheets here");
     let ctx = contexts();
-    let reflow_prefix = ctx[0]
-        .split("data-skin-role^=\"")
-        .nth(1)
-        .and_then(|s| s.split('"').next())
-        .unwrap();
     let (mut painted, mut slots_reflowed, mut drawn) = (0, 0, 0);
     for pack in builtin::PACKS {
         let canonical = validate::run(pack.bytes).unwrap();
         let sheet = serve::stylesheet(&canonical.bytes, &canonical.address()).unwrap();
         for slot in SLOTS.iter().filter(|s| s.css && !s.labelled) {
-            let normal = property(slot.id, None);
-            if !sheet.css.contains(&format!("{normal}:")) {
-                continue;
-            }
             let (_, components, a11y) = SHEETS
                 .iter()
                 .find(|(f, _, _)| *f == family(slot.id))
                 .unwrap();
-            let guards = reset(a11y);
-            for (sels, body) in border_rules(components) {
-                if !reads(&body, slot.id) {
-                    continue;
-                }
-                for s in sels.iter().filter(|s| !s.contains("::")) {
-                    assert!(
-                        guards.contains(&guarded(s)),
-                        "{}: `{}` paints {s} inside a slot",
+            let elements: Vec<String> = border_rules(components)
+                .into_iter()
+                .filter(|(_, body)| reads(body, slot.id))
+                .flat_map(|(sels, _)| sels)
+                .collect();
+            if !control(slot.id, &elements) {
+                continue;
+            }
+            let guard = guard_decls(a11y);
+            for p in image_properties(slot) {
+                if sheet.css.contains(&format!("{p}:")) {
+                    assert_eq!(
+                        guard.get(&p).map(String::as_str),
+                        Some("none"),
+                        "{}: `{}` serves {p}, which the guard leaves drawn",
                         pack.id,
                         slot.id
                     );
@@ -231,7 +274,6 @@ fn no_slot_control_is_served_resliced_pack_art_in_either_layout() {
                 let NodeRole::Slot(key) = n.role else {
                     continue;
                 };
-                assert!(role_attr(n.role).starts_with(reflow_prefix));
                 if PACK_DRAWN_SLOTS.contains(&key) {
                     drawn += 1;
                     assert!(

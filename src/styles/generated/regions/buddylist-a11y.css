@@ -62,24 +62,34 @@
       border-image: var(--skin-region-buddylist-action-button--disabled--still, var(--skin-region-buddylist-action-button--disabled, none));
     }
   }
-  .buddy-tab:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  :where(:root[data-window-inactive]) .buddy-tab:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  .buddy-tab:hover:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  .buddy-tab:focus-visible:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  .buddy-tab[aria-selected="true"]:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  .buddy-tab:active:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  .buddy-list-window .action-bar-icon-btn:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  :where(:root[data-window-inactive]) .buddy-list-window .action-bar-icon-btn:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  .buddy-list-window .action-bar-icon-btn:hover:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  .buddy-list-window .action-bar-icon-btn:focus-visible:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  .buddy-list-window .action-bar-icon-btn:active:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  .buddy-list-window .action-bar-icon-btn:disabled:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *),
-  .buddy-list-window .action-bar-icon-btn[aria-disabled="true"]:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *) {
-    border-image: none;
-  }
-  .buddy-tab:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *)::before,
-  .buddy-list-window .action-bar-icon-btn:is(.skin-reflow [data-skin-node][data-skin-role^="slot:"] *, .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] *)::before {
-    content: none;
+  .skin-reflow,
+  .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] {
+    --skin-region-buddylist-tab: none;
+    --skin-region-buddylist-tab--still: none;
+    --skin-region-buddylist-tab--hover: none;
+    --skin-region-buddylist-tab--hover--still: none;
+    --skin-region-buddylist-tab--down: none;
+    --skin-region-buddylist-tab--down--still: none;
+    --skin-region-buddylist-tab--selected: none;
+    --skin-region-buddylist-tab--selected--still: none;
+    --skin-region-buddylist-tab--focused: none;
+    --skin-region-buddylist-tab--focused--still: none;
+    --skin-region-buddylist-tab--windowinactive: none;
+    --skin-region-buddylist-tab--windowinactive--still: none;
+    --skin-region-buddylist-tab-backing: transparent;
+    --skin-region-buddylist-action-button: none;
+    --skin-region-buddylist-action-button--still: none;
+    --skin-region-buddylist-action-button--hover: none;
+    --skin-region-buddylist-action-button--hover--still: none;
+    --skin-region-buddylist-action-button--down: none;
+    --skin-region-buddylist-action-button--down--still: none;
+    --skin-region-buddylist-action-button--disabled: none;
+    --skin-region-buddylist-action-button--disabled--still: none;
+    --skin-region-buddylist-action-button--focused: none;
+    --skin-region-buddylist-action-button--focused--still: none;
+    --skin-region-buddylist-action-button--windowinactive: none;
+    --skin-region-buddylist-action-button--windowinactive--still: none;
+    --skin-region-buddylist-action-button-backing: transparent;
   }
 
   @media (forced-colors: active) {
