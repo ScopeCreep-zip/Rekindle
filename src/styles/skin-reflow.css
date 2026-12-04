@@ -9,6 +9,16 @@
 @layer components {
   /* The frame: the window's edge in the pack's tokens, its resize grips
    * and the scrolling body. */
+  /* The window under a reflowed frame draws no edge of its own and holds
+   * the frame: the frame is its whole box (wl skins-a11y crit49: laid from
+   * the viewport over the window's 1 px border, the frame was 2 px taller
+   * than the window's content box, fillsWindow false). The frame draws the
+   * one edge. */
+  .app-frame[data-skin-layout="reflowed"] {
+    position: relative;
+    border: 0;
+  }
+
   .skin-reflow {
     position: absolute;
     inset: 0;
@@ -55,9 +65,9 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.25rem;
+    gap: 4px;
     min-inline-size: 0;
-    padding: 0.25rem;
+    padding: 4px;
   }
 
   /* The title row: the titles take the room and wrap; the window's
@@ -71,6 +81,21 @@
 
   .skin-reflow-section[data-reflow-section="title"] {
     flex: 1 1 0;
+  }
+
+  /* The tabs stand on one row that scrolls across, never wrapping (Linux
+   * crit49 T38: wrapped boxed tabs at the buddy list's floor); a focused
+   * tab scrolls into view (`scroll-margin`). The Host budgets the row as
+   * one (`rekindle_skin::skin_tree::reflow_rows`). */
+  .skin-reflow-section[data-reflow-section="tabs"] {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+  }
+
+  .skin-reflow-section[data-reflow-section="tabs"] > * {
+    flex: none;
   }
 
   .skin-reflow-section[data-reflow-section="controls"] {
@@ -96,8 +121,8 @@
   }
 
   /* Send lays as every reflowed control does (the Host's words over the
-   * theme, ADR 0024); no control in a slot draws pack art (the `a11y`
-   * block at the end of this file). */
+   * theme, ADR 0024); no control in a slot draws pack art (the
+   * generated slot guard, the note at the end of this file). */
   .skin-reflow [data-skin-role^="slot:"] .message-input-send-btn {
     border: 1px solid var(--color-xfire-border);
     background: var(--color-xfire-bg-secondary);
@@ -169,7 +194,7 @@
   .skin-reflow [data-skin-node] {
     position: relative;
     max-inline-size: 100%;
-    scroll-margin: 0.25rem;
+    scroll-margin: 4px;
   }
 
   /* The community's sidebar, channel and members stand side by side while
@@ -274,7 +299,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.25rem;
+    gap: 4px;
     min-inline-size: 0;
   }
 
@@ -368,7 +393,7 @@
     display: inline-flex;
     align-items: center;
     min-block-size: 24px;
-    padding-inline: 0.25rem;
+    padding-inline: 4px;
     color: var(--color-xfire-text);
   }
 
@@ -454,23 +479,11 @@
   }
 }
 
-/* No control in a reflowed slot draws pack art: the app's own controls the
- * slots hold (Send, Call, a form's buttons) lay as every reflowed control
- * does, the Host's words over the theme (ADR 0024), never the pack's bitmap
- * re-sliced to their words under a legibility plate (Linux dp48: Combat's
- * Send). In `@layer a11y` with the region rules' variants under the user's
- * settings, and more specific than any region selector (at most 0,4,0:
- * `.chat-window .chat-call-btn.chat-call-btn-active:disabled`), so no state
- * or setting brings the art back: in `components` the region's own
- * `:disabled` rule came later at equal weight and painted it on the empty
- * composer's disabled Send (Linux skc46t: "message-input-send-btn paints a
- * border image" in five packs, "chat-call-btn", "form-btn-secondary"). */
-@layer a11y {
-  :root .skin-reflow [data-skin-node][data-skin-role^="slot:"] :is(button, [role="button"]) {
-    border-image: none;
-  }
-
-  :root .skin-reflow [data-skin-node][data-skin-role^="slot:"] :is(button, [role="button"])::before {
-    content: none;
-  }
-}
+/* No app control in a reflowed window draws pack art: the controls (Send,
+ * Call, a form's buttons) lay as every reflowed control does, the Host's
+ * words over the theme (ADR 0024). The guard is generated (`rekindle-skin`
+ * `regions::css::slot_guard`, `generated/regions/<family>-a11y.css`): on
+ * `.skin-reflow` every control region's image properties are `none` and its
+ * text backing `transparent`, so every rule, state and weight that reads
+ * them draws nothing (Linux dom48b: the selector copies matched none of
+ * "message-input-send-btn", "form-btn-secondary community-device-enrol"). */

@@ -7,16 +7,16 @@ MenuBar MenuBar
     ToolsMenu Part target [0, 0, 34, 23] art [0, 0, 34, 23] Spacing
   HelpMenuText MenuTitle label "Help"
     HelpMenu Part target [0, 0, 28, 23] art [0, 0, 28, 23] Spacing
-UserNameField NameField inset [0, 20] target [0, -1, 197, 24] art [0, 1, 217, 22] Size
+UserNameField NameField inset [0, 20] target [0, -1, 199, 24] art [0, 1, 219, 22] Size
   UserNameText Part
 StatusWrapper Group
-StatusEdit StatusText inset [0, 10] target [0, -4, 282, 24] art [0, 4, 292, 14] Size
+StatusEdit StatusText inset [0, 10] target [0, -4, 284, 24] art [0, 4, 294, 14] Size
 DownArrow StatusList target [-1, -1, 24, 24] art [1, 1, 22, 22] Size
 TopButtonBar Group
   MinimizeBox Button target [-8, -4, 24, 24] art [8, 4, 16, 16] Size
   MaximizeBox Button target [0, -4, 16, 24] art [0, 4, 16, 16] Short
   CloseBox Button target [0, -4, 24, 24] art [0, 4, 16, 16] Size
-Middle Decor target [0, 0, 359, 8] art [0, 0, 359, 8] Frame
+Middle Decor target [0, 0, 361, 8] art [0, 0, 361, 8] Frame
 InfoViewButton Button target [0, 0, 13, 60] art [0, 0, 13, 60] Spacing
 TabbedControl Views
   BuddyView View(Friends)
@@ -33,9 +33,9 @@ TabHeader TabStrip
     TabServerButton Tab(Servers) target [0, -2, 44, 22] art [0, 2, 44, 20] Spacing
   TabDownloadText ViewTitle(Files) label "Downloads"
     TabDownloadButton Tab(Files) target [0, -2, 61, 22] art [0, 2, 61, 20] Spacing
-  TabDownloadText.Communities Tab(Communities) label "Communities" target [0, -4, 68, 19] art [0, 4, 68, 15] Spacing
+  TabDownloadText.Communities Tab(Communities) label "Communities" target [0, -4, 70, 19] art [0, 4, 70, 15] Spacing
     TabDownloadButton.Communities Part
-Bottom Decor target [0, 0, 359, 170] art [0, 0, 359, 170] Frame
+Bottom Decor target [0, 0, 361, 170] art [0, 0, 361, 170] Frame
 AdArea Decor
   AdView AdArea
 ButtonHolder ButtonBar
@@ -69,10 +69,10 @@ ButtonHolder ButtonBar
         CommunitiesLeaveText.Communities Part label "Leave"
     FriendsButtons.TabGameDownloadButton.Communities Group
       CommunitiesNew Button target [0, -1, 59, 24] art [0, 1, 59, 22] Size
-ResizeUp Button target [0, 0, 372, 24] art [0, 0, 372, 10] Size
+ResizeUp Button target [0, 0, 374, 24] art [0, 0, 374, 10] Size
 ResizeLeft Button target [0, 0, 24, 260] art [0, 0, 10, 260] Size
 ResizeRight Button target [-14, 0, 24, 260] art [14, 0, 10, 260] Size
-ResizeDown Button target [0, -14, 372, 24] art [0, 14, 372, 10] Size
+ResizeDown Button target [0, -14, 374, 24] art [0, 14, 374, 10] Size
 GripperBR Button target [1, 1, 24, 24] art [-1, -1, 25, 25] Short
 popup Infoskin
   XfireTopRow Decor target [0, 0, 137, 126] art [0, 0, 137, 126] Frame

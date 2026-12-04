@@ -26,9 +26,6 @@ const config: KnipConfig = {
     "src/**/*.{ts,tsx,css}",
     "e2e/**/*.ts",
   ],
-  // X11's xprop, an OS tool the native window-geometry spec reads
-  // _GTK_FRAME_EXTENTS with (cosmicedge); never an npm package.
-  ignoreBinaries: ["xprop"],
   ignoreDependencies: [
     // WebdriverIO loads `runner: "local"` as @wdio/local-runner by name;
     // knip's webdriver-io plugin maps every runner but "local".

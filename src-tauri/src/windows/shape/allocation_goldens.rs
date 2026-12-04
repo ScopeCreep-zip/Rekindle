@@ -89,7 +89,7 @@ fn raster(rects: &[ShapeRect], canvas: (i32, i32), scale: i32) -> Vec<bool> {
 fn all_builtin_frames_keep_their_masks_at_minimum_preferred_and_larger_allocations() {
     for id in builtin_ids() {
         let frames = frames(&id);
-        for (&frame, (layout, _)) in &frames {
+        for (&frame, (layout, _, _)) in &frames {
             let min = rekindle_skin::shape::min_window(layout).unwrap();
             let min = LogicalSize::new(i32::from(min.0), i32::from(min.1));
             let (w, h) = sizing::preferred(frame, Some(layout)).unwrap();
@@ -126,7 +126,7 @@ fn all_builtin_frames_choose_mode_at_actual_extent_boundaries() {
 
     for id in builtin_ids() {
         let frames = frames(&id);
-        for (&frame, (layout, _)) in &frames {
+        for (&frame, (layout, _, _)) in &frames {
             let (w, h) = rekindle_skin::shape::authored_minimum(frame, layout).unwrap();
             let (w, h) = (u32::from(w), u32::from(h));
             // Above the served maximum the skin lays reflowed, as below its
@@ -187,7 +187,7 @@ fn community_reflows_at_332_by_290_even_when_the_pack_design_fits() {
         let id = format!("builtin:{pack}");
         let frames = frames(&id);
         let frame = SkinWindow::Community;
-        let (layout, _) = &frames[&frame];
+        let (layout, _, _) = &frames[&frame];
         let (w, h) = rekindle_skin::shape::min_window(layout).unwrap();
         assert!(
             w <= 332 && h <= 290,
@@ -244,7 +244,7 @@ fn builtins_fit_app_content_at_their_served_minima_and_choose_modes_in_both_tile
                 continue;
             }
             let frame = frame.unwrap();
-            let Some((layout, _)) = frames.get(&frame) else {
+            let Some((layout, _, _)) = frames.get(&frame) else {
                 assert_eq!(
                     (id.as_str(), frame),
                     ("builtin:total-chaos", SkinWindow::Chat)
@@ -308,7 +308,7 @@ fn authored_region_keeps_hit_targets_with_root_offset_and_backing_scale() {
 
     let frames = frames("builtin:symbiosis");
     let frame = SkinWindow::Main;
-    let (layout, _) = &frames[&frame];
+    let (layout, _, _) = &frames[&frame];
     let (w, h) = (400, 651);
     let allocation = WebviewAllocation {
         css: (w, h),
@@ -342,65 +342,4 @@ fn authored_region_keeps_hit_targets_with_root_offset_and_backing_scale() {
         .iter()
         .all(|&(x, y, w, h)| x >= 0 && y >= 0 && x + w <= root.0 && y + h <= root.1));
     assert!(!inside(0, 0));
-}
-
-/// Cosmicedge (skc46t): the window geometry announced to the compositor is the skin's body, so
-/// its outline wraps the body and a side tab sits outside it. Over every frame of every
-/// built-in, at a size each mode lays, behind a nonzero webview origin at scales 1 and 2, the
-/// margins equal the root less the body: the layout's outsets around the canvas laid
-/// authored, the bare canvas laid reflowed.
-#[test]
-fn announced_margins_are_the_root_less_the_skin_body() {
-    use super::presentation::{LayoutMode, Presentation};
-    use super::WebviewAllocation;
-    use tauri::PhysicalSize;
-
-    let mut modes = [0usize; 2];
-    for id in builtin_ids() {
-        let frames = frames(&id);
-        for (&frame, (layout, _)) in &frames {
-            let Some((min_w, min_h)) = rekindle_skin::shape::min_window(layout) else {
-                continue;
-            };
-            let sizes = [
-                (u32::from(min_w) + 40, u32::from(min_h) + 60),
-                (u32::from(min_w) / 2, u32::from(min_h) / 2),
-            ];
-            for (css, scale) in sizes.into_iter().flat_map(|c| [(c, 1u32), (c, 2)]) {
-                let allocation = WebviewAllocation {
-                    css,
-                    physical: PhysicalSize::new(css.0 * scale, css.1 * scale),
-                    origin: (5, 7),
-                    root: (css.0 + 9, css.1 + 11),
-                    scale: f64::from(scale),
-                    state: 0,
-                };
-                let mut state = Presentation::default();
-                state.select(1);
-                state.allocation(Some(allocation));
-                assert!(state.reconcile(1, "k", |a| skin::authored_region(&frames, frame, a)));
-                state.frame(|a, mode| skin::body(&frames, frame, a.css, mode));
-                let authored = skin::authored_region(&frames, frame, allocation).is_some();
-                let mode = if authored {
-                    LayoutMode::Authored
-                } else {
-                    LayoutMode::Reflowed
-                };
-                modes[usize::from(authored)] += 1;
-                let out = &layout.outsets;
-                let outsets = if authored {
-                    [out.left, out.right, out.top, out.bottom].map(i32::from)
-                } else {
-                    [0; 4]
-                };
-                let around = [5, 4, 7, 4];
-                assert_eq!(
-                    state.margins(),
-                    Some([0, 1, 2, 3].map(|i| around[i] + outsets[i])),
-                    "{id} {frame:?} {css:?} x{scale} {mode:?}"
-                );
-            }
-        }
-    }
-    assert!(modes[0] > 0 && modes[1] > 0, "both modes laid: {modes:?}");
 }

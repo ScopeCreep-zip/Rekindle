@@ -1,12 +1,12 @@
 TopLeft Decor target [0, 0, 16, 34] art [0, 0, 16, 34] Frame
-Top Decor target [0, 0, 305, 34] art [0, 0, 305, 34] Frame
+Top Decor target [0, 0, 309, 34] art [0, 0, 309, 34] Frame
 TopRight Decor target [0, 0, 20, 34] art [0, 0, 20, 34] Frame
 SCLogo Decor target [0, 0, 174, 44] art [0, 0, 174, 59] Size
 LeftEdge Decor target [0, 0, 16, 468] art [0, 0, 16, 468] Frame
 RightEdge Decor target [0, 0, 20, 468] art [0, 0, 20, 468] Frame
-Middle Decor target [0, 0, 305, 468] art [0, 0, 305, 468] Frame
+Middle Decor target [0, 0, 309, 468] art [0, 0, 309, 468] Frame
 BottomLeft Decor target [0, 0, 16, 53] art [0, 0, 16, 53] Frame
-Bottom Decor target [0, 0, 305, 53] art [0, 0, 305, 53] Frame
+Bottom Decor target [0, 0, 309, 53] art [0, 0, 309, 53] Frame
 BottomRight Decor target [0, 0, 20, 53] art [0, 0, 20, 53] Frame
 AdAreaBG Decor
   AdArea AdArea
@@ -26,7 +26,7 @@ TabHeader TabStrip
     TabServerButton Tab(Servers) target [0, -2, 70, 22] art [0, 2, 70, 20] Spacing
   TabDownloadText ViewTitle(Files) label "Downloads"
     TabDownloadButton Tab(Files) target [0, -2, 70, 22] art [0, 2, 70, 20] Spacing
-  TabDownloadText.Communities Tab(Communities) label "Communities" target [0, -4, 68, 20] art [0, 4, 68, 16] Spacing
+  TabDownloadText.Communities Tab(Communities) label "Communities" target [0, -4, 72, 20] art [0, 4, 72, 16] Spacing
     TabDownloadButton.Communities Part
 TopButtonBar Group
   Minimize Button target [-9, -5, 24, 24] art [9, 5, 14, 14] Size
@@ -71,8 +71,8 @@ TabButtonArea ButtonBar
     CommunitiesNew Button target [0, -3, 54, 23] art [0, 3, 54, 18] Spacing
 ResizeLeft Button target [0, 0, 24, 555] art [0, 0, 5, 555] Size
 ResizeRight Button target [-19, 0, 24, 555] art [19, 0, 5, 555] Size
-ResizeUp Button target [0, 0, 341, 24] art [0, 0, 341, 5] Size
-ResizeDown Button target [0, -19, 341, 24] art [0, 19, 341, 5] Size
+ResizeUp Button target [0, 0, 345, 24] art [0, 0, 345, 5] Size
+ResizeDown Button target [0, -19, 345, 24] art [0, 19, 345, 5] Size
 BRGripper Button target [14, 14, 24, 24] art [-14, -14, 38, 38] Size
 popup InfoPopup
   InfoViewBG Decor target [0, 0, 240, 470] art [0, 0, 240, 470] Frame

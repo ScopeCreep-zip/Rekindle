@@ -36,19 +36,22 @@ export function sizes(w: WindowCase): [string, Size][] {
 /**
  * The minimum the Host serves the window's skin tree (plan SK4
  * `SkinShell.minWidth/minHeight`, the frame's outsets included), or
- * undefined when the window lays no tree. The desktop holds the window to
- * it (`set_min_size`), but WebDriver's Set Window Rect goes below a
- * window's minimum on macOS, so a spec asks for it rather than trusting the
- * OS to refuse a smaller size.
+ * undefined when the window lays no tree. The window holds only its own
+ * floor (`TreeLimits.floor`); below this minimum it lays the skin reflowed
+ * (ADR 0024), so a spec that wants the authored layout asks for this size.
  */
 async function treeMinimum(b: Browser): Promise<Size | undefined> {
   return (await treeLimits(b))?.min;
 }
 
-/** A tree-laid window's served limits: its minimum, and its maximum on each axis that has one. */
+/** A tree-laid window's served limits: its minimum, its maximum on each axis that has one, and the window's own floor. */
 export interface TreeLimits {
   min: Size;
   max: { width?: number; height?: number };
+  /** The smallest size the desktop lets the window take while it wears its skin
+   *  (`rekindle_skin::skin_tree::reflow_rows::pack_floor`, `SkinShell.floorWidth/floorHeight`):
+   *  the size a spec squeezes a window to, never a literal. */
+  floor: Size;
 }
 
 /**
@@ -80,6 +83,8 @@ export async function treeLimits(b: Browser): Promise<TreeLimits | undefined> {
           popup?: { name: string };
           minWidth: number;
           minHeight: number;
+          floorWidth: number;
+          floorHeight: number;
           maxWidth?: number;
           maxHeight?: number;
         };
@@ -90,6 +95,7 @@ export async function treeLimits(b: Browser): Promise<TreeLimits | undefined> {
           ? {
               min: { width: shell.minWidth, height: shell.minHeight },
               max: { width: shell.maxWidth, height: shell.maxHeight },
+              floor: { width: shell.floorWidth, height: shell.floorHeight },
             }
           : { error: `no served shell for ${popup ?? kind ?? "this window"}` };
       },

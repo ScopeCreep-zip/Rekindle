@@ -1,7 +1,9 @@
 import { browser, expect } from "@wdio/globals";
 import { shown } from "../../../walk/helpers.ts";
 import { type Peer, startFleet, stopFleet } from "../../fleet.ts";
-import { createIdentity, newUser } from "../../journeys.ts";
+import { createIdentity, newUser, type User } from "../../journeys.ts";
+import { floorBelowMin, wearFirstBuiltin } from "../../pack-roles.ts";
+import { budgetDrift, budgetFaults } from "../../reflow_budget.ts";
 import { compactFindings } from "../../reflow_faults.ts";
 import { shot } from "../../shots.ts";
 import { openSkinWindows, type SkinWindow } from "../../skin_windows.ts";
@@ -18,9 +20,9 @@ describe("compact skin layout", function () {
   this.timeout(600_000);
   let peers: Peer[] = [];
   let windows: SkinWindow[] = [];
+  const user: User = { ...newUser("reflow-fit"), displayName: "Ari" };
 
   before(async () => {
-    const user = { ...newUser("reflow-fit"), displayName: "Ari" };
     await createIdentity(browser, user);
     peers = await startFleet(["Cara", "Dan"]);
     await befriendFleet(browser, user, peers);
@@ -36,8 +38,8 @@ describe("compact skin layout", function () {
 
   // Linux skc37: the reflowed community window stacked its sidebar, channel
   // and members in one column at 777 x 689. Wide enough for the three, a
-  // reflowed community keeps them side by side; it stacks only when narrow
-  // (the first test's 220 px).
+  // reflowed community keeps them side by side, down to the window's own
+  // floor (`pack_floor`, served as the tree's `floor`).
   it("keeps the community's three panes side by side in a wide reflowed window", async () => {
     if (nativeWayland(browser)) {
       console.log("[reflow-fit] native Wayland: the spec cannot size the window; checked on X11");
@@ -47,10 +49,31 @@ describe("compact skin layout", function () {
     if (!community) throw new Error("no community window");
     await browser.switchToWindow(community.handle);
     await shown(browser, ".community-list .community-item-selected");
-    const limits = await treeLimits(browser);
-    if (!limits) throw new Error("the community window has no skin tree");
-    // Wide, but below the pack's minimum height: reflowed.
-    await sizeWindow(browser, { width: 777, height: Math.max(320, limits.min.height - 40) });
+    const worn = await treeLimits(browser);
+    if (!worn) throw new Error("the community window has no skin tree");
+    // Where the worn pack's floor height is its authored minimum (its reflow
+    // is not usable shorter, `pack_floor`), the window lays authored at that
+    // floor, asserted so; the panes are then checked under the first
+    // built-in whose served floor height is below its served minimum.
+    if (worn.floor.height >= worn.min.height) {
+      await sizeWindow(browser, worn.floor);
+      await skinLayoutShown(browser, "authored", "community at its floor, its authored minimum");
+    }
+    const { limits } = await wearFirstBuiltin(
+      browser,
+      user,
+      community.handle,
+      "community",
+      (l) => l.floor.height < l.min.height,
+      "a served floor height below its served minimum height"
+    );
+    await shown(browser, ".community-list .community-item-selected");
+    // Wide, but below the pack's minimum height and at least the window's
+    // own floor: reflowed.
+    await sizeWindow(browser, {
+      width: Math.max(777, limits.floor.width),
+      height: Math.max(limits.floor.height, limits.min.height - 40),
+    });
     await skinLayoutShown(browser, "reflowed", "community at 777 px, below its minimum height");
     const panes = (await browser.execute(() => {
       // The first match that shows: a pane can also be laid, hidden, by
@@ -83,9 +106,33 @@ describe("compact skin layout", function () {
     expect(Math.abs(members.top - main.top)).toBeLessThanOrEqual(1);
   });
 
+  /** The reflowed checks in the window `browser` is in, laid reflowed at viewport `size`. */
+  async function reflowedChecks(window: SkinWindow, size: { width: number; height: number }) {
+    const faults = await compactFindings(browser);
+    await shot(`${window.label}-compact`);
+    expect(faults).toEqual([]);
+    // The Host decides the floor from its budget of the flow's rows
+    // (`reflow_rows`); the laid body matches it at the floor width.
+    const drift = await budgetDrift(browser);
+    if (!nativeWayland(browser)) {
+      if (!drift) throw new Error(`${window.label}: no Host budget at ${size.width}`);
+      console.log(`[reflow-fit] ${window.label} budget ${JSON.stringify(drift)}`);
+      expect(budgetFaults(drift, window.label === "group-chat")).toEqual([]);
+    }
+  }
+
+  /** The window's viewport now. */
+  async function viewport(): Promise<{ width: number; height: number }> {
+    return (await browser.execute(() => ({
+      width: globalThis.innerWidth,
+      height: globalThis.innerHeight,
+    }))) as { width: number; height: number };
+  }
+
   it("lays each window as its size asks, and a reflowed window's controls fit", async () => {
     let laid = 0;
-    let reflowed = 0;
+    const reflowed = new Set<string>();
+    const authoredAtFloor: SkinWindow[] = [];
     for (const window of windows) {
       await browser.switchToWindow(window.handle);
       if (window.label === "community") {
@@ -93,34 +140,45 @@ describe("compact skin layout", function () {
       }
       const limits = await treeLimits(browser);
       if (!limits) throw new Error(`${window.label} has no skin tree`);
-      // Squeezed below the pack's minimum where the spec can size the
-      // window; native Wayland keeps the size the window holds (xdg-shell).
-      if (!nativeWayland(browser)) {
-        await sizeWindow(browser, { width: Math.min(220, limits.min.width - 1), height: 320 });
-      }
+      // Squeezed to the window's own floor (T38: it holds that against any
+      // smaller size), where the spec can size the window; native Wayland
+      // keeps the size the window holds (xdg-shell). The floor is below the
+      // pack's minimum only where its reflow is usable smaller (`pack_floor`);
+      // else the window lays authored there, asserted so.
+      if (!nativeWayland(browser)) await sizeWindow(browser, limits.floor);
       // The layout the window's size asks for (ADR 0024), on every display.
-      const size = (await browser.execute(() => ({
-        width: globalThis.innerWidth,
-        height: globalThis.innerHeight,
-      }))) as { width: number; height: number };
+      const size = await viewport();
       const mode = await servedMode(browser, size);
       if (!mode) throw new Error(`${window.label} serves no skin tree`);
       await skinLayoutShown(browser, mode.want, `${window.label}: ${mode.why}`);
       laid++;
       if (mode.want !== "reflowed") {
         console.log(
-          `[reflow-fit] ${window.label}: ${size.width}x${size.height} lays authored (${mode.why}); the reflow checks need a size below the minimum`
+          `[reflow-fit] ${window.label}: ${size.width}x${size.height} lays authored (${mode.why})`
         );
+        if (!floorBelowMin(limits)) authoredAtFloor.push(window);
         continue;
       }
-      reflowed++;
-      const faults = await compactFindings(browser);
-      await shot(`${window.label}-compact`);
-      expect(faults).toEqual([]);
+      reflowed.add(window.label);
+      await reflowedChecks(window, size);
     }
-    // Every window laid as its size asks; where the spec sizes windows, each
-    // was checked reflowed. Nothing passes unchecked.
     expect(laid).toBe(windows.length);
-    if (!nativeWayland(browser)) expect(reflowed).toBe(windows.length);
+    if (nativeWayland(browser)) return;
+    // Each window whose worn pack holds it authored at its floor is checked
+    // reflowed under the first built-in whose served floor for it is below
+    // its served minimum; none is a named failure.
+    for (const window of authoredAtFloor) {
+      const { limits } = await wearFirstBuiltin(browser, user, window.handle, window.label);
+      if (window.label === "community") {
+        await shown(browser, ".community-list .community-item-selected");
+      }
+      await sizeWindow(browser, limits.floor);
+      await skinLayoutShown(browser, "reflowed", `${window.label} at its floor, below its minimum`);
+      reflowed.add(window.label);
+      await reflowedChecks(window, await viewport());
+    }
+    // Where the spec sizes windows, every window was checked reflowed.
+    // Nothing passes unchecked.
+    expect([...reflowed].sort()).toEqual(windows.map((w) => w.label).sort());
   });
 });

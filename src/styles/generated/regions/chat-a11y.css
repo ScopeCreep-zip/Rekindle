@@ -76,6 +76,48 @@
       border-image: var(--skin-region-chat-group-header--still, var(--skin-region-chat-group-header));
     }
   }
+  .skin-reflow,
+  .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] {
+    --skin-region-chat-call-button: none;
+    --skin-region-chat-call-button--still: none;
+    --skin-region-chat-call-button--hover: none;
+    --skin-region-chat-call-button--hover--still: none;
+    --skin-region-chat-call-button--down: none;
+    --skin-region-chat-call-button--down--still: none;
+    --skin-region-chat-call-button--disabled: none;
+    --skin-region-chat-call-button--disabled--still: none;
+    --skin-region-chat-call-button--focused: none;
+    --skin-region-chat-call-button--focused--still: none;
+    --skin-region-chat-call-button--windowinactive: none;
+    --skin-region-chat-call-button--windowinactive--still: none;
+    --skin-region-chat-call-button-backing: transparent;
+    --skin-region-chat-call-button-active: none;
+    --skin-region-chat-call-button-active--still: none;
+    --skin-region-chat-call-button-active--hover: none;
+    --skin-region-chat-call-button-active--hover--still: none;
+    --skin-region-chat-call-button-active--down: none;
+    --skin-region-chat-call-button-active--down--still: none;
+    --skin-region-chat-call-button-active--disabled: none;
+    --skin-region-chat-call-button-active--disabled--still: none;
+    --skin-region-chat-call-button-active--focused: none;
+    --skin-region-chat-call-button-active--focused--still: none;
+    --skin-region-chat-call-button-active--windowinactive: none;
+    --skin-region-chat-call-button-active--windowinactive--still: none;
+    --skin-region-chat-call-button-active-backing: transparent;
+    --skin-region-chat-send-button: none;
+    --skin-region-chat-send-button--still: none;
+    --skin-region-chat-send-button--hover: none;
+    --skin-region-chat-send-button--hover--still: none;
+    --skin-region-chat-send-button--down: none;
+    --skin-region-chat-send-button--down--still: none;
+    --skin-region-chat-send-button--disabled: none;
+    --skin-region-chat-send-button--disabled--still: none;
+    --skin-region-chat-send-button--focused: none;
+    --skin-region-chat-send-button--focused--still: none;
+    --skin-region-chat-send-button--windowinactive: none;
+    --skin-region-chat-send-button--windowinactive--still: none;
+    --skin-region-chat-send-button-backing: transparent;
+  }
 
   @media (forced-colors: active) {
     .chat-window .chat-peer-status,

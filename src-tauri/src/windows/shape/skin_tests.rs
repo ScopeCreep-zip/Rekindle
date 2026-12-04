@@ -57,6 +57,8 @@ fn frames(bits: Vec<u8>) -> SkinFrames {
                 bits,
                 faint: Vec::new(),
             }],
+            floor_width: 4,
+            floor_height: 1,
         }],
     }
 }
@@ -191,7 +193,7 @@ fn symbiosis_info_view_tab_protrudes_and_the_column_around_it_is_click_through()
         windows,
     })
     .unwrap();
-    let (layout, _) = &decoded[&SkinWindow::Main];
+    let (layout, _, _) = &decoded[&SkinWindow::Main];
     assert_eq!(layout.outsets.right, 13, "{:?}", layout.outsets);
     // The reference screenshot's main window (`shape/tests.rs` goldens).
     let (w, h) = (399_i32, 555_i32);
@@ -305,7 +307,7 @@ fn transparent_pixels_in_a_served_hit_target_take_input_and_other_holes_stay_ope
         }],
     });
     let frames = decode(served).unwrap();
-    let (layout, _) = &frames[&SkinWindow::Main];
+    let (layout, _, _) = &frames[&SkinWindow::Main];
     let (width, height) = rekindle_skin::shape::authored_minimum(SkinWindow::Main, layout).unwrap();
     let canvas = (u32::from(width), u32::from(height));
     let physical = PhysicalSize::new(canvas.0 * 2, canvas.1 * 2);

@@ -37,6 +37,8 @@ use rekindle_types::subscription_events::{SubscriptionEvent, SystemEvent};
 
 pub use geometry::{ShapeRect, Silhouette};
 pub(super) use skin::prepare;
+#[cfg(test)]
+pub(super) use skin::{decode, SkinFrameMap};
 pub use skin::{frame_of_label, refresh};
 
 /// The frames and the stylesheet obtained from the same Host content key.
@@ -119,8 +121,37 @@ pub(super) fn initial_size(app: &AppHandle, label: &str) -> Option<(f64, f64)> {
     let layout = is_latest(app, &generation)
         .then(|| generation.frames.get(&frame))
         .flatten()
-        .map(|(layout, _)| layout);
+        .map(|(layout, _, _)| layout);
     sizing::preferred(frame, layout)
+}
+
+/// The floor a window labelled `label` takes when it is built: its frame's
+/// floor in the latest presentation (`SkinWindowFrame::floor_width`),
+/// `None` before a skin is staged or for a window that wears no frame.
+pub(super) fn initial_floor(app: &AppHandle, label: &str) -> Option<(u16, u16)> {
+    let frame = frame_of_label(label)?;
+    let generation = desired(app);
+    is_latest(app, &generation)
+        .then(|| generation.frames.get(&frame))
+        .flatten()
+        .map(|&(_, _, floor)| floor)
+}
+
+/// The floor of the framed window labelled `label` in the presentation it
+/// wears: its skin's served floor for its frame, `None` for a window that
+/// wears no frame or whose skin lays none for it.
+pub(super) fn floor(app: &AppHandle, label: &str) -> Option<(u16, u16)> {
+    let shaped = registry(app).windows.lock().get(label).cloned()?;
+    let generation = shaped.validated.borrow();
+    generation
+        .frames
+        .get(&shaped.frame)
+        .map(|&(_, _, floor)| floor)
+}
+
+/// The window's inner size in logical px, `None` when it cannot be read.
+pub(super) fn logical_size(window: &WebviewWindow) -> Option<(f64, f64)> {
+    sizing::logical(window)
 }
 
 pub async fn validated_skin(window: &WebviewWindow) -> Result<SkinApplied, CommandError> {
@@ -198,17 +229,6 @@ fn region(
     }
 }
 
-/// Publishes the skin's body as the window geometry (ADR 0024): the compositor's outline and
-/// shadow wrap the body, and art painted past it (a side tab) sits outside them as a shadow
-/// does. Input stays the painted shape ([`region`]). Linux only: GDK's shadow width is the
-/// `xdg_surface` geometry on Wayland and `_GTK_FRAME_EXTENTS` on X11.
-fn geometry(window: &WebviewWindow, shaped: &Shaped, margins: Option<[i32; 4]>) {
-    #[cfg(target_os = "linux")]
-    linux::apply_geometry(window.label(), shaped, margins);
-    #[cfg(not(target_os = "linux"))]
-    let _ = (window, shaped, margins);
-}
-
 fn reconcile(
     window: &WebviewWindow,
     shaped: &Shaped,
@@ -219,11 +239,7 @@ fn reconcile(
     if state.reconcile(generation.serial, &skin.tokens_href, |allocation| {
         skin::authored_region(&generation.frames, shaped.frame, allocation)
     }) {
-        state.frame(|allocation, mode| {
-            skin::body(&generation.frames, shaped.frame, allocation.css, mode)
-        });
         region(window, shaped, None);
-        geometry(window, shaped, state.margins());
         if let Some(layout) = state.snapshot() {
             send(
                 window,
@@ -440,8 +456,11 @@ async fn set_frames(
                 continue;
             }
             region(&window, shaped, None);
-            if switched {
-                if let Some((layout, _)) = generation.frames.get(&shaped.frame) {
+            if let Some((layout, _, floor)) = generation.frames.get(&shaped.frame) {
+                // The skin's floor first, so a switch's size request is
+                // never held to the previous skin's.
+                super::floor::hold(&window, *floor);
+                if switched {
                     if let Some(size) = sizing::preferred(shaped.frame, Some(layout)) {
                         sizing::apply_switch(&window, shaped, size);
                     }

@@ -17,8 +17,10 @@ use super::{ShapeRect, Silhouette};
 use crate::state::SharedState;
 use crate::window_labels::WindowKind;
 
-/// The shown skin's frames, decoded: each window kind's layout and masks.
-pub type SkinFrameMap = BTreeMap<SkinWindow, (WindowLayout, Vec<Mask>)>;
+/// The shown skin's frames, decoded: each window kind's layout, masks and
+/// floor (`SkinWindowFrame::floor_width`, the size the window is held to
+/// while it wears the skin, [`crate::windows::floor`]).
+pub type SkinFrameMap = BTreeMap<SkinWindow, (WindowLayout, Vec<Mask>, (u16, u16))>;
 
 /// The skin frame a window kind wears: the buddy list the main frame, a
 /// conversation the chat frame, a community window the community frame
@@ -63,7 +65,7 @@ pub const fn kind_of(frame: SkinWindow) -> WindowKind {
 #[must_use]
 #[cfg(test)]
 pub fn min_window(frames: &SkinFrameMap, frame: Option<SkinWindow>) -> Option<(f64, f64)> {
-    let (layout, _) = frame.and_then(|f| frames.get(&f))?;
+    let (layout, _, _) = frame.and_then(|f| frames.get(&f))?;
     let (w, h) = rekindle_skin::shape::min_window(layout)?;
     Some((f64::from(w), f64::from(h)))
 }
@@ -87,7 +89,7 @@ pub fn decode(frames: SkinFrames) -> Result<SkinFrameMap, String> {
                 .ok_or_else(|| format!("malformed mask in {:?}", w.window))?;
             rekindle_skin::shape::check_masks(&w.layout, &masks)
                 .map_err(|error| format!("mask and layout differ in {:?}: {error:?}", w.window))?;
-            Ok((w.window, (w.layout, masks)))
+            Ok((w.window, (w.layout, masks, (w.floor_width, w.floor_height))))
         })
         .collect()
 }
@@ -113,7 +115,7 @@ pub(super) fn authored_region(
     frame: SkinWindow,
     allocation: super::WebviewAllocation,
 ) -> Option<Silhouette> {
-    let (layout, _) = frames.get(&frame)?;
+    let (layout, _, _) = frames.get(&frame)?;
     let (width, height) = allocation.css;
     if !rekindle_skin::shape::authored_extent(frame, layout, width, height) {
         return None;
@@ -131,33 +133,6 @@ pub(super) fn authored_region(
     Some(region)
 }
 
-/// The skin's body in a `css` canvas laid `mode` (ADR 0024): authored, the frame rectangle,
-/// the canvas less the layout's `outsets` (the room overhang art such as Symbiosis's side
-/// tab paints in); reflowed, the whole canvas, which `.skin-reflow` fills opaque at inset 0.
-/// `None` for a kind the skin lays no frame for, or a canvas no larger than its outsets.
-pub(super) fn body(
-    frames: &SkinFrameMap,
-    frame: SkinWindow,
-    css: (u32, u32),
-    mode: super::presentation::LayoutMode,
-) -> Option<super::presentation::SkinBody> {
-    let (layout, _) = frames.get(&frame)?;
-    if mode == super::presentation::LayoutMode::Reflowed {
-        return Some((0, 0, css.0, css.1));
-    }
-    let o = &layout.outsets;
-    let (left, top) = (u32::from(o.left), u32::from(o.top));
-    let w = css
-        .0
-        .checked_sub(left + u32::from(o.right))
-        .filter(|&w| w > 0)?;
-    let h = css
-        .1
-        .checked_sub(top + u32::from(o.bottom))
-        .filter(|&h| h > 0)?;
-    Some((left, top, w, h))
-}
-
 fn compute_region(
     frames: &SkinFrameMap,
     frame: Option<SkinWindow>,
@@ -165,7 +140,7 @@ fn compute_region(
     scale: f64,
     input: bool,
 ) -> Result<Silhouette, String> {
-    let Some((layout, masks)) = frame.and_then(|f| frames.get(&f)) else {
+    let Some((layout, masks, _)) = frame.and_then(|f| frames.get(&f)) else {
         return Silhouette::full(size.width, size.height);
     };
     let per_mille = per_mille(scale).ok_or_else(|| format!("scale {scale} is out of range"))?;

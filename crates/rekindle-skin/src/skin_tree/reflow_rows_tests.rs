@@ -1,0 +1,191 @@
+//! The reflowed flow's rows (ADR 0024), checked over every built-in.
+
+use rekindle_types::dto::skin::SkinWindow;
+
+use crate::{builtin, serve, shape, validate};
+
+/// Every built-in's served window shells (no popups), with its pack's id.
+fn shells() -> Vec<(&'static str, rekindle_types::dto::skin_tree::SkinShell)> {
+    builtin::PACKS
+        .iter()
+        .flat_map(|pack| {
+            let canonical = validate::run(pack.bytes).unwrap();
+            let sheet = serve::stylesheet(&canonical.bytes, &canonical.address()).unwrap();
+            sheet
+                .shells
+                .into_iter()
+                .filter(|s| s.popup.is_none())
+                .map(move |s| (pack.id, s))
+        })
+        .collect()
+}
+
+fn flow_at(shell: &rekindle_types::dto::skin_tree::SkinShell) -> super::Flow<'_> {
+    super::flow_of(shell.reflow.as_ref().unwrap(), &shell.root)
+}
+
+/// Linux crit49 (item 3): Symbiosis's reflowed group chat at 407 x 301
+/// scrolled its body 22 px (307 in 285), and at the chat floor the bottom
+/// row was cut, while a constant budget test passed. Every built-in's
+/// shell serves its budget at its floor width; where the floor is below
+/// the pack's authored minimum, the reflowed flow, measured from its
+/// served rows, fits the floor with no outer scroll, no control cut and
+/// the tabs on one row, and stays usable at every width from the floor's
+/// up to the authored minimum's at the floor's height.
+#[test]
+fn every_builtin_flow_is_usable_at_its_floor_below_its_authored_minimum() {
+    let mut short = Vec::new();
+    for (pack, shell) in shells() {
+        let reflow = shell.reflow.as_ref().unwrap();
+        assert_eq!(
+            reflow.budget,
+            Some(super::served(&flow_at(&shell), shell.floor_width))
+        );
+        let (fw, fh) = (shell.floor_width, shell.floor_height);
+        if (fw, fh) == (shell.min_width, shell.min_height) {
+            continue;
+        }
+        let flow = flow_at(&shell);
+        for w in fw..=shell.min_width {
+            if super::usable_height(&flow, shell.window, w).is_none_or(|need| need > fh) {
+                short.push(format!("{pack} {:?} at {w}x{fh}", shell.window));
+            }
+        }
+    }
+    assert_eq!(short, Vec::<String>::new());
+}
+
+/// The model reproduces the one reflowed body Linux measured (crit49:
+/// Symbiosis's group chat at 407 x 301, body 307 px).
+#[test]
+fn the_budget_matches_symbiosis_reflowed_group_chat() {
+    let (_, shell) = shells()
+        .into_iter()
+        .find(|(p, s)| *p == "symbiosis" && s.window == SkinWindow::Chat)
+        .unwrap();
+    let flow = super::flow_of(shell.reflow.as_ref().unwrap(), &shell.root);
+    assert_eq!(flow.budget(407).height, 307);
+}
+
+/// The lead (PR 54 item 2): the floor exists only for reflow below a
+/// pack's authored minimum, and never below the Host's content minimum.
+/// Every built-in window's floor is at most its authored minimum, and at
+/// least the content minimum on each axis (in the reflowed body, its
+/// content section holds it: `usable_height`).
+#[test]
+fn every_floor_is_within_its_authored_minimum_and_above_the_content_minimum() {
+    let mut wrong = Vec::new();
+    for (pack, shell) in shells() {
+        let (fw, fh) = (shell.floor_width, shell.floor_height);
+        let (cw, ch) = shape::content_minimum(shell.window);
+        if fw > shell.min_width || fh > shell.min_height || fw < cw || fh < ch {
+            wrong.push(format!(
+                "{pack} {:?}: floor {fw}x{fh}, authored {}x{}",
+                shell.window, shell.min_width, shell.min_height
+            ));
+        }
+    }
+    assert_eq!(wrong, Vec::<String>::new());
+}
+
+/// The lead (PR 54 item 2): XGlow's buddy list lays authored at 287 x 379,
+/// and a per-kind floor of 287 x 472 kept it from being sized down to it.
+/// Each built-in window's floor, pinned: the packs whose reflow is usable
+/// below their authored minimum come down to that size (Total Chaos's
+/// buddy list to 435 x 354, the narrowest width its title row and actions
+/// hold within its 380 px; Symbiosis's buddy list to 240 x 382), and the
+/// others stop at their authored minimum (XGlow's buddy list at 287 x 379;
+/// Symbiosis's chat at its 407 x 293: narrower, its reflowed body would
+/// not hold the conversation's 380 px content minimum).
+#[test]
+fn every_builtin_floor_is_pinned() {
+    let floors: Vec<String> = shells()
+        .iter()
+        .map(|(pack, s)| {
+            format!(
+                "{pack} {:?} {}x{} of {}x{}",
+                s.window, s.floor_width, s.floor_height, s.min_width, s.min_height
+            )
+        })
+        .collect();
+    assert_eq!(floors, PINNED);
+}
+
+/// Each built-in window's floor of its authored minimum, in pack order.
+const PINNED: [&str; 32] = [
+    "symbiosis Main 240x382 of 368x555",
+    "symbiosis Chat 407x293 of 407x293",
+    "symbiosis Community 777x701 of 777x701",
+    "xfire-classic Main 268x414 of 371x430",
+    "xfire-classic Chat 435x270 of 435x270",
+    "xfire-classic Community 782x660 of 805x771",
+    "combat Main 240x442 of 340x490",
+    "combat Chat 412x293 of 605x304",
+    "combat Community 782x660 of 975x758",
+    "onyx Main 388x320 of 388x320",
+    "onyx Chat 396x280 of 396x280",
+    "onyx Community 766x642 of 766x642",
+    "spacecowboy Main 240x532 of 345x555",
+    "spacecowboy Chat 412x293 of 438x350",
+    "spacecowboy Community 782x660 of 808x714",
+    "stealthx Main 240x260 of 400x400",
+    "stealthx Chat 412x293 of 543x300",
+    "stealthx Community 913x608 of 913x608",
+    "total-chaos Main 435x354 of 470x380",
+    "total-chaos Community 782x656 of 849x774",
+    "xslimfire Main 243x472 of 342x492",
+    "xslimfire Chat 412x293 of 416x330",
+    "xslimfire Community 786x659 of 786x659",
+    "alloy Main 299x414 of 376x430",
+    "alloy Chat 418x285 of 418x285",
+    "alloy Community 788x658 of 788x658",
+    "simple-x Main 374x270 of 374x270",
+    "simple-x Chat 419x260 of 419x260",
+    "simple-x Community 789x648 of 789x648",
+    "xglow Main 287x379 of 287x379",
+    "xglow Chat 407x348 of 407x348",
+    "xglow Community 777x675 of 777x675",
+];
+
+/// Linux crit49 T38: at the buddy list's floor the Communities tab stood
+/// as a bare glyph among worded tabs. Every built-in's reflowed tab shows
+/// its words, the Communities tab "Communities".
+#[test]
+fn every_reflowed_tab_shows_its_words() {
+    use rekindle_types::dto::skin_reflow::ReflowShow;
+    use rekindle_types::dto::skin_tree::NodeRole;
+    let mut bare = Vec::new();
+    let mut communities = 0;
+    for (pack, shell) in shells() {
+        let flow = flow_at(&shell);
+        let mut all = Vec::new();
+        let mut stack: Vec<&rekindle_types::dto::skin_tree::ShellNode> =
+            shell.root.iter().collect();
+        while let Some(n) = stack.pop() {
+            all.push(n);
+            stack.extend(n.children.iter());
+        }
+        {
+            for n in all {
+                let NodeRole::Tab(view) = n.role else {
+                    continue;
+                };
+                let Some(&r) = flow.served.get(n.id.as_str()) else {
+                    continue;
+                };
+                if r.show == ReflowShow::None {
+                    continue;
+                }
+                if r.show != ReflowShow::Text || r.label.as_deref().is_none_or(str::is_empty) {
+                    bare.push(format!("{pack} {} {:?} {:?}", n.id, r.show, r.label));
+                }
+                if view == rekindle_types::dto::skin_tree_role::ViewKey::Communities {
+                    communities += 1;
+                    assert_eq!(r.label.as_deref(), Some("Communities"), "{pack}");
+                }
+            }
+        }
+    }
+    assert!(communities >= 8, "{communities} Communities tabs in flow");
+    assert_eq!(bare, Vec::<String>::new());
+}

@@ -5,12 +5,38 @@
 
 import type {
   EngineMenu,
+  NodeLabel,
   NodeTrigger,
+  ReflowNode,
   ShellNode,
   SkinAction,
   SkinEvent,
   ViewKey,
 } from "../../ipc/commands/dto_skin_tree";
+
+/**
+ * Whether a node of `role` takes pointer input of its own: the shell's
+ * fields, views and menu bar (Rust's `NodeRole::takes_input`, which a
+ * rekindle-skin test checks against this list). Any other node takes a
+ * press only through its triggers; one with none passes it through
+ * (skin-tree.css). A slot's box passes it too, and the part the shell
+ * mounts in it takes its own, so a slot never covers the pack's controls
+ * (Space Cowboy's typing notice over its logo) and its part's controls are
+ * reached (Linux dom48b: Symbiosis's group chat Call and Leave fell to
+ * WindowDraggerTop).
+ */
+export function takesInput(role: ShellNode["role"]): boolean {
+  return [
+    "nameField",
+    "statusText",
+    "statusList",
+    "menuBar",
+    "views",
+    "view",
+    "adArea",
+    "infoView",
+  ].includes(role.kind);
+}
 
 export function hasFriendsView(nodes: ShellNode[]): boolean {
   return nodes.some(
@@ -162,4 +188,21 @@ export function keyPressRuns(n: ShellNode, opensItself: (a: SkinAction) => boole
  */
 export function selectedTab(n: ShellNode, view: ViewKey): boolean {
   return n.role.kind === "tab" && n.role.key === view;
+}
+
+/**
+ * The label a node draws when the Host serves it as `show` (ADR 0024):
+ * laid authored (`undefined`) or as an Icon, its own label with its glyph;
+ * as Text, its words alone (Linux crit49: Simple X's reflowed
+ * `XfireMenuText` drew its authored Rekindle mark beside the Logo's and left
+ * the first menu unlabelled); in any other show, none.
+ */
+export function drawnLabel(
+  label: NodeLabel | undefined,
+  show: ReflowNode["show"] | undefined
+): NodeLabel | undefined {
+  if (!label || (show !== undefined && show !== "text" && show !== "icon")) return undefined;
+  if (show !== "text" || label.glyph === undefined) return label;
+  const { glyph: _glyph, ...words } = label;
+  return words;
 }

@@ -240,6 +240,8 @@ fn rules(
     // backing `::before`.
     let mut painted: Vec<String> = Vec::new();
     let mut backed: Vec<String> = Vec::new();
+    // The control slots, for the slot guard ([`slot_guard`]).
+    let mut controls = Vec::new();
     // Every rule again, reading the still under reduced motion.
     let mut motion = String::new();
     let mut out = String::new();
@@ -288,6 +290,10 @@ fn rules(
         };
         let frame = frame::rule(slot);
         let text = !slot.text.is_empty() && !slot.labelled;
+        let control = !slot.labelled && elements.iter().all(|e| !e.contains("::"));
+        if control {
+            controls.push(slot);
+        }
         let stack = if text {
             "    position: relative;\n    isolation: isolate;\n"
         } else {
@@ -356,6 +362,9 @@ fn rules(
         }
     }
     let mut a11y = format!("  @media (prefers-reduced-motion: reduce) {{\n{motion}  }}\n");
+    // The slot guard after the reduced-motion swap, before the forced
+    // palette's reset (both `none`).
+    a11y.push_str(&slot_guard::rules(&controls));
     // Last, at each rule's own specificity, so every state is reset too:
     // a selector list matches at the specificity of the selector that
     // matches (Selectors 4 §17), so the element rules share one list. A
@@ -535,6 +544,7 @@ mod family;
 mod frame;
 mod props;
 pub mod scope;
+pub mod slot_guard;
 mod strip;
 pub use band::band_property;
 use band::band_rule;

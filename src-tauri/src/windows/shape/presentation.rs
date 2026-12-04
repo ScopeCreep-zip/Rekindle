@@ -80,9 +80,6 @@ pub(super) struct Presentation {
     observed_match: Option<bool>,
     snapshot: Option<LayoutSnapshot>,
     region: Option<Silhouette>,
-    /// The window geometry's margins in the root (left, right, top, bottom, logical px): the
-    /// canvas around the skin's body (ADR 0024), for the current snapshot only.
-    margins: Option<[i32; 4]>,
 }
 
 impl Default for Presentation {
@@ -95,7 +92,6 @@ impl Default for Presentation {
             observed_match: None,
             snapshot: None,
             region: None,
-            margins: None,
         }
     }
 }
@@ -122,7 +118,6 @@ impl Presentation {
         self.observed_match = None;
         self.snapshot = None;
         self.region = None;
-        self.margins = None;
     }
 
     pub fn snapshot(&self) -> Option<&LayoutSnapshot> {
@@ -138,7 +133,6 @@ impl Presentation {
         self.selected = serial;
         self.snapshot = None;
         self.region = None;
-        self.margins = None;
         true
     }
 
@@ -177,23 +171,6 @@ impl Presentation {
         true
     }
 
-    /// Sets the current snapshot's window geometry from `body` (the skin's body in the
-    /// webview's CSS px for the snapshot's mode), as margins in the root; none without a
-    /// snapshot or where the body does not project into the root.
-    pub fn frame(&mut self, body: impl FnOnce(WebviewAllocation, LayoutMode) -> Option<SkinBody>) {
-        self.margins = match (self.allocation, &self.snapshot) {
-            (Some(allocation), Some(snapshot)) => {
-                body(allocation, snapshot.mode).and_then(|b| margins(b, allocation))
-            }
-            _ => None,
-        };
-    }
-
-    /// The window geometry's margins for the current snapshot (see [`Self::frame`]).
-    pub fn margins(&self) -> Option<[i32; 4]> {
-        self.margins
-    }
-
     pub fn observe(&mut self, key: &LayoutKey, viewport: Viewport) -> bool {
         let Some(allocation) = self.allocation else {
             return false;
@@ -207,7 +184,6 @@ impl Presentation {
         if changed {
             self.snapshot = None;
             self.region = None;
-            self.margins = None;
         }
         changed
     }
@@ -231,26 +207,6 @@ impl Presentation {
         }
         None
     }
-}
-
-/// A body rectangle `(x, y, width, height)` in the webview's CSS px.
-pub(super) type SkinBody = (u32, u32, u32, u32);
-
-/// `body` as margins (left, right, top, bottom) of the GTK root, through the webview's
-/// origin in it; `None` where the body leaves the root.
-pub(super) fn margins(body: SkinBody, allocation: WebviewAllocation) -> Option<[i32; 4]> {
-    let int = |n: u32| i32::try_from(n).ok();
-    let x0 = allocation.origin.0.checked_add(int(body.0)?)?;
-    let y0 = allocation.origin.1.checked_add(int(body.1)?)?;
-    let x1 = x0.checked_add(int(body.2)?)?;
-    let y1 = y0.checked_add(int(body.3)?)?;
-    let (w, h) = (int(allocation.root.0)?, int(allocation.root.1)?);
-    (x0 >= 0 && y0 >= 0 && x1 <= w && y1 <= h && x0 < x1 && y0 < y1).then_some([
-        x0,
-        w - x1,
-        y0,
-        h - y1,
-    ])
 }
 
 #[cfg(test)]

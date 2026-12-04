@@ -9,6 +9,7 @@
 import { ContextMenu } from "@kobalte/core/context-menu";
 import type { JSX } from "solid-js";
 import type { MenuNode } from "../../ipc/commands/dto_skin_menu";
+import { returnFocusToTrigger } from "../../utils/dialog_focus";
 import { CONTEXT_LOOK, MenuEntries } from "./MenuEntries";
 import { CONTEXT_FIT, contextAnchorFor } from "./menu_place";
 
@@ -30,13 +31,23 @@ export function RowMenu<Run>(props: {
   children: JSX.Element;
 }): JSX.Element {
   const anchor = contextAnchorFor();
+  // Closing the menu puts focus back on its row, its ring a keyboard user's only.
+  const back = returnFocusToTrigger();
+  const track = (el: HTMLElement): void => {
+    anchor.track(el);
+    back.trigger(el);
+  };
   return (
     <ContextMenu {...CONTEXT_FIT} {...anchor.root}>
-      <ContextMenu.Trigger as={props.as ?? "div"} ref={anchor.track} {...props.attrs}>
+      <ContextMenu.Trigger as={props.as ?? "div"} ref={track} {...props.attrs}>
         {props.children}
       </ContextMenu.Trigger>
       <ContextMenu.Portal>
-        <ContextMenu.Content class="context-menu menu-panel" aria-label={props.label}>
+        <ContextMenu.Content
+          class="context-menu menu-panel"
+          aria-label={props.label}
+          onCloseAutoFocus={back.onCloseAutoFocus}
+        >
           <MenuEntries nodes={props.nodes} run={props.run} look={CONTEXT_LOOK} />
         </ContextMenu.Content>
       </ContextMenu.Portal>

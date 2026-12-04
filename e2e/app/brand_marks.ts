@@ -181,23 +181,85 @@ async function infoviewFindings(why: string): Promise<string[]> {
  * Where the open Infoview's blocks (its sections and Activity feed) draw
  * over one another: each keeps its height and the Infoview scrolls (Linux
  * skc37: Combat's 173 x 184 info skin drew Activity over "Your
- * Communities").
+ * Communities"). Its first block starts at the panel's content top (Linux
+ * skc48t: Symbiosis's info popups drew their content at the panel's foot,
+ * 90-185 px below its top), and a section's heading never stands alone: it
+ * carries its rows or the empty-state words (skc48t: the community popup's
+ * bare "Game Servers").
  */
 async function infoviewOverlaps(): Promise<string[]> {
   return (await browser.execute(() => {
     const view = document.querySelector("[data-skin-role=infoView] .infoview");
-    if (!view) return [];
+    const pane = document.querySelector("[data-skin-role=infoView] > .skin-tree-view-content");
+    if (!view || !pane) return [];
     const blocks = Array.from(view.children).map((el) => ({
       name: (el as HTMLElement).getAttribute("aria-label") ?? el.className,
       r: el.getBoundingClientRect(),
       over: el.scrollHeight > el.clientHeight + 1,
     }));
     const out: string[] = [];
+    const first = blocks[0];
+    const top =
+      pane.getBoundingClientRect().top + Number.parseFloat(getComputedStyle(pane).paddingTop);
+    if (first && first.r.top > top + 1)
+      out.push(
+        `the Infoview's first block (${first.name}) starts ${Math.round(first.r.top - top)} px below the panel's content top`
+      );
+    for (const s of Array.from(view.querySelectorAll(".infoview-section"))) {
+      const title = s.querySelector(":scope > .infoview-section-title");
+      if (title && s.children.length < 2)
+        out.push(
+          `the Infoview's "${title.textContent ?? ""}" heading has no rows and no empty-state words`
+        );
+    }
     for (const [i, b] of blocks.entries()) {
       if (b.over) out.push(`the Infoview's ${b.name} is shorter than its content`);
       const next = blocks[i + 1];
       if (next && next.r.top < b.r.bottom - 1)
         out.push(`the Infoview's ${b.name} overlaps ${next.name}`);
+    }
+    return out;
+  })) as string[];
+}
+
+/**
+ * Every control in the window `browser` is in that a press at its centre
+ * does not reach: the topmost element there is neither it nor inside it
+ * (Linux dom48b: Symbiosis's authored group chat, where the hit stack at
+ * the header's Call and Leave was WindowDraggerTop). A control clipped to
+ * nothing by an ancestor (a message's hover actions) or centred off the
+ * window is passed over; an open menu, dialog or toast over it is not a
+ * fault.
+ */
+export async function controlsOutOfReach(): Promise<string[]> {
+  return (await browser.execute(() => {
+    const out: string[] = [];
+    const clippedAway = (c: Element): boolean => {
+      for (let a = c.parentElement; a; a = a.parentElement) {
+        const s = getComputedStyle(a);
+        const r = a.getBoundingClientRect();
+        const clips = s.overflowX !== "visible" || s.overflowY !== "visible";
+        if (clips && (r.width === 0 || r.height === 0)) return true;
+      }
+      return false;
+    };
+    const name = (el: Element): string =>
+      (el as HTMLElement).dataset.skinNode ?? (el.getAttribute("aria-label") || el.className);
+    const controls = document.querySelectorAll<HTMLElement>(
+      '.app-frame :is(button, input, textarea, select, [role="button"])'
+    );
+    for (const c of Array.from(controls)) {
+      if (!c.checkVisibility({ checkVisibilityCSS: true }) || clippedAway(c)) continue;
+      const r = c.getBoundingClientRect();
+      const [x, y] = [r.left + r.width / 2, r.top + r.height / 2];
+      if (r.width === 0 || r.height === 0) continue;
+      if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) continue;
+      const top = document.elementFromPoint(x, y);
+      if (!top || top === c || c.contains(top)) continue;
+      if (top.closest('[role="dialog"], [role="menu"], .toast-item')) continue;
+      out.push(
+        `a press at ${name(c)}'s centre (${Math.round(x)}, ${Math.round(y)}) reaches ${name(top)}`
+      );
     }
     return out;
   })) as string[];

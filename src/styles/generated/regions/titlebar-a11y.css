@@ -66,6 +66,45 @@
       border-image: var(--skin-region-titlebar-btn-close--disabled--still, var(--skin-region-titlebar-btn-close--disabled, none));
     }
   }
+  .skin-reflow,
+  .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] {
+    --skin-region-titlebar-btn-minimize: none;
+    --skin-region-titlebar-btn-minimize--still: none;
+    --skin-region-titlebar-btn-minimize--hover: none;
+    --skin-region-titlebar-btn-minimize--hover--still: none;
+    --skin-region-titlebar-btn-minimize--down: none;
+    --skin-region-titlebar-btn-minimize--down--still: none;
+    --skin-region-titlebar-btn-minimize--disabled: none;
+    --skin-region-titlebar-btn-minimize--disabled--still: none;
+    --skin-region-titlebar-btn-minimize--focused: none;
+    --skin-region-titlebar-btn-minimize--focused--still: none;
+    --skin-region-titlebar-btn-minimize--windowinactive: none;
+    --skin-region-titlebar-btn-minimize--windowinactive--still: none;
+    --skin-region-titlebar-btn-maximize: none;
+    --skin-region-titlebar-btn-maximize--still: none;
+    --skin-region-titlebar-btn-maximize--hover: none;
+    --skin-region-titlebar-btn-maximize--hover--still: none;
+    --skin-region-titlebar-btn-maximize--down: none;
+    --skin-region-titlebar-btn-maximize--down--still: none;
+    --skin-region-titlebar-btn-maximize--disabled: none;
+    --skin-region-titlebar-btn-maximize--disabled--still: none;
+    --skin-region-titlebar-btn-maximize--focused: none;
+    --skin-region-titlebar-btn-maximize--focused--still: none;
+    --skin-region-titlebar-btn-maximize--windowinactive: none;
+    --skin-region-titlebar-btn-maximize--windowinactive--still: none;
+    --skin-region-titlebar-btn-close: none;
+    --skin-region-titlebar-btn-close--still: none;
+    --skin-region-titlebar-btn-close--hover: none;
+    --skin-region-titlebar-btn-close--hover--still: none;
+    --skin-region-titlebar-btn-close--down: none;
+    --skin-region-titlebar-btn-close--down--still: none;
+    --skin-region-titlebar-btn-close--disabled: none;
+    --skin-region-titlebar-btn-close--disabled--still: none;
+    --skin-region-titlebar-btn-close--focused: none;
+    --skin-region-titlebar-btn-close--focused--still: none;
+    --skin-region-titlebar-btn-close--windowinactive: none;
+    --skin-region-titlebar-btn-close--windowinactive--still: none;
+  }
 
   @media (forced-colors: active) {
     .xfire-titlebar,

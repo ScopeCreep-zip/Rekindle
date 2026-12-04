@@ -21,6 +21,7 @@ import {
 } from "../../../walk/helpers.ts";
 import { BUDDY, openSettings, SETTINGS } from "../../../walk/nav.ts";
 import {
+  controlsOutOfReach,
   markNodes,
   marksUnbranded,
   packPopupNames,
@@ -34,6 +35,7 @@ import { shot } from "../../shots.ts";
 import { openSkinWindows, type SkinWindow } from "../../skin_windows.ts";
 import { builtinPacks } from "../../skin-pack.ts";
 import { befriendFleet } from "../../social.ts";
+import { squeezedSize } from "../../squeeze.ts";
 import { switchMark, switchOutcome } from "../../switch_log.ts";
 import {
   layAuthored,
@@ -113,6 +115,7 @@ async function markFindings(w: SkinWindow, file: string, marks: string[]): Promi
     await sleep(500);
     await shot(`${file}-${w.label}-marks-${mode}`);
     for (const f of await marksUnbranded(marks)) found.push(`${w.label} ${mode}: ${f}`);
+    for (const f of await controlsOutOfReach()) found.push(`${w.label} ${mode}: ${f}`);
   };
   if (nativeWayland(browser)) {
     await waitUntil(
@@ -127,10 +130,7 @@ async function markFindings(w: SkinWindow, file: string, marks: string[]): Promi
   await check("authored");
   const limits = await treeLimits(browser);
   if (!limits) return found;
-  await sizeWindow(browser, {
-    width: Math.max(200, limits.min.width - 80),
-    height: limits.min.height,
-  });
+  await sizeWindow(browser, squeezedSize(limits));
   await skinLayoutShown(browser, "reflowed", `${file} ${w.label} squeezed`);
   await check("reflowed");
   await layAuthored(browser, `${file} ${w.label} marks, restored`);

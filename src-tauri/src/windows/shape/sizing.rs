@@ -17,9 +17,11 @@ pub(super) fn preferred(frame: SkinWindow, layout: Option<&WindowLayout>) -> Opt
     let minimum = rekindle_skin::shape::authored_minimum(frame, layout)?;
     let hints = layout.size_hints;
     let (max_w, max_h) = rekindle_skin::shape::max_size(frame, minimum, &hints);
+    // Never below the window's own minimum, which the window holds to
+    // (`windows::floor`).
     Some((
-        wanted(base.inner.0, minimum.0, hints.default_width, max_w),
-        wanted(base.inner.1, minimum.1, hints.default_height, max_h),
+        wanted(base.inner.0, minimum.0, hints.default_width, max_w).max(f64::from(base.min.0)),
+        wanted(base.inner.1, minimum.1, hints.default_height, max_h).max(f64::from(base.min.1)),
     ))
 }
 

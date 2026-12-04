@@ -1,6 +1,6 @@
 // Plan E7.14 S4 (moved from E7.12's e2e/fixtures/layout.ts): the box,
 // overflow, flex, focus and spacing checks, as page-side functions (the
-// text, row and target checks are in geometry-page-text.ts). Each runs
+// text, row, target and text-overflow checks are in geometry-page-text.ts). Each runs
 // inside the window under test with its root element and one argument, and
 // returns what it found wrong (an empty list or the expected object when
 // nothing is). They cross into the page as source text (geometry.ts), so
@@ -119,11 +119,42 @@ export function geometryLib(): void {
       h: parseFloat(b.height),
     };
   };
+  /**
+   * How far the text `el` shows runs past its padding box sideways: each text
+   * node's glyphs, cut by every clipping box between it and `el` (a Host
+   * label's text span clips and ellipsizes on its own). A child's art drawn
+   * past `el` is no text (a pack tab's button art, outdented 4 px around its
+   * text node: a 68 px Communities tab scrolled to 72, crit49).
+   */
+  const textSpill = (el: Element): number => {
+    const r = el.getBoundingClientRect();
+    const s = getComputedStyle(el);
+    const left = r.left + parseFloat(s.borderLeftWidth);
+    const right = r.right - parseFloat(s.borderRightWidth);
+    let spill = 0;
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      if (!(n.textContent ?? "").trim()) continue;
+      const range = document.createRange();
+      range.selectNodeContents(n);
+      for (const g of Array.from(range.getClientRects())) {
+        let x0 = g.left, x1 = g.right;
+        for (let a = n.parentElement; a && a !== el; a = a.parentElement) {
+          if (!clips(getComputedStyle(a))) continue;
+          const c = a.getBoundingClientRect();
+          x0 = Math.max(x0, c.left); x1 = Math.min(x1, c.right);
+        }
+        if (x1 - x0 >= 0.5) spill = Math.max(spill, left - x0, x1 - right);
+      }
+    }
+    return spill;
+  };
   w.__geo = {
     describe,
     shown,
     visibleRect,
     pressBox,
+    textSpill,
     /** Visible interactive and text elements under `root`, outside the overlays. */
     candidates(root: Element, skip: string[]): { el: Element; box: Box }[] {
       const out: { el: Element; box: Box }[] = [];
@@ -241,30 +272,6 @@ export function horizontalOverflow(rootEl: Element): { document: number; root: n
     document: doc.scrollWidth - doc.clientWidth,
     root: rootEl.scrollWidth - rootEl.clientWidth,
   };
-}
-
-/**
- * Every visible block-level text element fits its box or shows the declared
- * ellipsis. Form fields and declared scrollers (`overflow-x: auto|scroll`)
- * scroll by design.
- */
-export function textOverflows(rootEl: Element, skip: string[]): { el: string; scrollWidth: number; clientWidth: number }[] {
-  const g = (window as any).__geo;
-  const out: { el: string; scrollWidth: number; clientWidth: number }[] = [];
-  for (const { el } of g.candidates(rootEl, skip) as { el: HTMLElement }[]) {
-    if (el.matches("input, textarea, select")) continue;
-    // Text that does not fit needs text: a box holding none overflows only
-    // by what the skin draws past it on purpose (a served ::before hit area
-    // growing an 18 px button to 24 px, WCAG 2.5.8; a frame's ::after art).
-    if ((el.textContent ?? "").trim() === "") continue;
-    const s = getComputedStyle(el);
-    if (s.display.startsWith("inline") && s.display !== "inline-block" && s.display !== "inline-flex") continue;
-    if (s.overflowX === "auto" || s.overflowX === "scroll") continue;
-    if (el.scrollWidth <= el.clientWidth + 1) continue;
-    if (s.textOverflow === "ellipsis" && s.overflowX !== "visible") continue;
-    out.push({ el: g.describe(el), scrollWidth: el.scrollWidth, clientWidth: el.clientWidth });
-  }
-  return out.slice(0, 12);
 }
 
 export interface FlexContract {

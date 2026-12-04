@@ -33,6 +33,7 @@ import AdArea from "./AdArea";
 import NodeLabelView, { ServedLabel } from "./NodeLabelView";
 import {
   actionAttr,
+  drawnLabel,
   hasFriendsView,
   holdsControls,
   holdsNonMenuControls,
@@ -47,6 +48,7 @@ import {
   roleAttr,
   runsOf,
   selectedTab,
+  takesInput,
 } from "./nodeQueries";
 import { InBar, PackContextMenu, PackMenu, PackMenuBar } from "./PackMenus";
 import ReflowLayout from "./ReflowLayout";
@@ -84,10 +86,7 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
   // Reflowed (ADR 0024): the Host's label and art for this node, drawn in flow.
   const served = () => tree.served()?.get(n().id);
   const art = () => artVars(served()?.art);
-  const label = () => {
-    const show = served()?.show;
-    return !show || show === "text" || show === "icon" ? n().label : undefined;
-  };
+  const label = () => drawnLabel(n().label, served()?.show);
   // An unfocused window can show Disabled art while controls remain usable.
   const disabled = (): boolean =>
     n().disabledReason !== undefined ||
@@ -132,17 +131,7 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
       .filter(isPointer)
       .map((on) => on.kind)
       .join(" ");
-  const inputRole = (): boolean =>
-    [
-      "nameField",
-      "statusText",
-      "statusList",
-      "menuBar",
-      "views",
-      "view",
-      "adArea",
-      "infoView",
-    ].includes(role().kind);
+  const inputRole = (): boolean => takesInput(role());
 
   /** This node takes a pointer event only when it is the nearest node
    *  that listens (a press on a button is never its frame's window drag). */

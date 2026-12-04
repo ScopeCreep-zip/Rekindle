@@ -39,6 +39,7 @@ pub mod place;
 mod place_order;
 pub mod popup;
 pub(crate) mod reflow;
+pub mod reflow_rows;
 pub mod roles;
 pub mod row_pages;
 mod settle;
@@ -65,6 +66,8 @@ mod anchor_tests;
 #[cfg(test)]
 mod chat_tests;
 #[cfg(test)]
+mod communities_tab_tests;
+#[cfg(test)]
 mod community_row_tests;
 #[cfg(test)]
 mod community_tests;
@@ -85,6 +88,8 @@ mod grip_menu_tests;
 #[cfg(test)]
 mod grip_tests;
 #[cfg(test)]
+mod hit_stack_tests;
+#[cfg(test)]
 mod label_style_tests;
 #[cfg(test)]
 mod overlap_tests;
@@ -94,6 +99,8 @@ mod place_tests;
 mod placement_tests;
 #[cfg(test)]
 mod rail_tests;
+#[cfg(test)]
+mod role_rules_tests;
 #[cfg(test)]
 mod row_pages_tests;
 #[cfg(test)]

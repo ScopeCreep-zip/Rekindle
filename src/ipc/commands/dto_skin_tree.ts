@@ -473,6 +473,11 @@ export interface SkinShell {
    *  which sets the lower bound for authored layout (ADR 0024). */
   minWidth: number;
   minHeight: number;
+  /** The smallest size the desktop lets the window take while it wears this skin
+   *  (`rekindle_skin::skin_tree::reflow_rows::pack_floor`): the served minimum, or
+   *  lower where the pack's reflow is usable smaller; a popup's is its minimum. */
+  floorWidth: number;
+  floorHeight: number;
   /** The window's served maximum, absent on an axis with no limit (`rekindle_skin::shape::max_size`). */
   maxWidth?: number;
   maxHeight?: number;
@@ -584,4 +589,12 @@ export interface ReflowNode {
 
 export interface SkinReflow {
   nodes: ReflowNode[];
+  /** The flow's block sizes at the window's floor width (`reflow_rows`). */
+  budget?: ReflowBudget;
+}
+
+interface ReflowBudget {
+  width: number;
+  height: number;
+  sections: { section: ReflowSection; height: number }[];
 }

@@ -298,17 +298,22 @@ const Section: Component<{ section: InfoviewSection }> = (props) => (
       {(s) => (
         <section class="infoview-section" aria-label="Game servers">
           <div class="infoview-section-title">Game Servers</div>
-          <ul class="infoview-list">
-            <For each={s().servers}>
-              {(srv) => (
-                <li class="infoview-row">
-                  <span class="infoview-text">{srv.label || srv.address}</span>
-                  <span class="infoview-meta">{srv.address}</span>
-                  <JoinLink action={srv.join} />
-                </li>
-              )}
-            </For>
-          </ul>
+          <Show
+            when={s().servers.length > 0}
+            fallback={<div class="infoview-empty">No game servers.</div>}
+          >
+            <ul class="infoview-list">
+              <For each={s().servers}>
+                {(srv) => (
+                  <li class="infoview-row">
+                    <span class="infoview-text">{srv.label || srv.address}</span>
+                    <span class="infoview-meta">{srv.address}</span>
+                    <JoinLink action={srv.join} />
+                  </li>
+                )}
+              </For>
+            </ul>
+          </Show>
         </section>
       )}
     </Match>

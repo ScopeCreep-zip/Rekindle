@@ -7,8 +7,8 @@ MainTitleBar Drag
     UserNameText Part
   CloseBox Button target [0, -3, 24, 24] art [0, 3, 18, 17] Size
   ResizeUp Button target [0, 0, 330, 24] art [0, 0, 330, 5] Size
-GripperTopLeft Button target [0, 0, 24, 24] art [0, 0, 25, 44] Size
-GripperTopRight Button target [1, 0, 24, 24] art [-1, 0, 25, 44] Size
+GripperTopLeft Button target [0, 0, 24, 24] art [0, 0, 25, 44] Short
+GripperTopRight Button target [1, 0, 24, 24] art [-1, 0, 25, 44] Short
 BaseBoard Group
   ButtonArea ButtonBar
     FriendsButtons ButtonRow(Friends)

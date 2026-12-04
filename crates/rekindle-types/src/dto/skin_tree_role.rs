@@ -212,6 +212,29 @@ impl NodeRole {
         )
     }
 
+    /// Whether the shell gives a node of this role pointer input of its own
+    /// (`data-skin-on`), whatever its triggers: its own fields, views and
+    /// menu bar. A slot's box passes presses through, and the part the shell
+    /// mounts in it takes its own (`skin-tree.css`). The shell's
+    /// `takesInput` (`src/components/skin-tree/nodeQueries.ts`) is this
+    /// list; a `rekindle-skin` test checks the two agree. Any other node
+    /// takes a press only through its pointer triggers and otherwise lets
+    /// it through (`pointer-events: none`).
+    #[must_use]
+    pub const fn takes_input(self) -> bool {
+        matches!(
+            self,
+            Self::NameField
+                | Self::StatusText
+                | Self::StatusList
+                | Self::MenuBar
+                | Self::Views
+                | Self::View(_)
+                | Self::AdArea
+                | Self::InfoView
+        )
+    }
+
     /// Whether a node of this role with `triggers` takes input
     /// (validation rules 4 and 5; design §2.4): it is an input role or a
     /// trigger presses it ([`NodeTrigger::presses`]). A part never does: it

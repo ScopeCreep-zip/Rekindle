@@ -22,6 +22,7 @@ import { applySkin, createIdentity, newUser, skinShown, type User } from "../../
 import { defaultPack, widestBuddyList } from "../../pack-roles.ts";
 import { compactFindings } from "../../reflow_faults.ts";
 import { builtinPacks, switchSize } from "../../skin-pack.ts";
+import { squeezedSize } from "../../squeeze.ts";
 import { switchMark, switchOutcome } from "../../switch_log.ts";
 import {
   BUDDY_LIST,
@@ -150,7 +151,7 @@ describe("a skin's window size (SK2-N4 fit)", function () {
     // its minimum, authored again.
     const limits = await treeLimits(browser);
     if (!limits) throw new Error(`${WIDE} lays no tree in the buddy list`);
-    await sizeWindow(browser, { width: limits.min.width - 80, height: limits.min.height });
+    await sizeWindow(browser, squeezedSize(limits));
     expect(await laysPerLimits(`${WIDE} below its minimum`)).toBe("reflowed");
     await sizeWindow(browser, limits.min);
     expect(await laysPerLimits(`${WIDE} at its minimum`)).toBe("authored");

@@ -12,13 +12,15 @@ const module = new URL("../../src/components/skin-tree/tree_memory.ts", import.m
 // The app's bundler resolves extensionless imports; node needs the file.
 registerHooks({
   resolve(specifier, context, next) {
-    if (context.parentURL?.split("?")[0] === module.href && specifier === "./signalEffects") {
-      return { url: new URL("./signalEffects.ts", module).href, shortCircuit: true };
+    if (context.parentURL?.split("?")[0] === module.href && /^\.\.?\//.test(specifier)) {
+      return { url: new URL(`${specifier}.ts`, module).href, shortCircuit: true };
     }
     return next(specifier, context);
   },
 });
-const { initialFire, keepPlace, keptPlace, placeKey, restoredTreeState } = await import(module.href);
+const { initialFire, keepPlace, keptPlace, placeKey, restoredTreeState } = await import(
+  module.href
+);
 const { applyTreeOp, initialTreeState } = await import(new URL("./signalEffects.ts", module).href);
 
 const view = (id, key) => ({ id, role: { kind: "view", key }, triggers: [] });
@@ -40,7 +42,11 @@ const alloy = [
 
 test("a flip mid-view keeps the shown view and its page", () => {
   // The authored root showed Communities (page 3 of group 1).
-  keepPlace("alloy:main:", { nodes: { Tab: { state: "selected" } }, view: "communities", pages: { 1: 3 } });
+  keepPlace("alloy:main:", {
+    nodes: { Tab: { state: "selected" } },
+    view: "communities",
+    pages: { 1: 3 },
+  });
   // The reflowed root mounts: it starts where the authored one stood.
   const reflowed = restoredTreeState(keptPlace("alloy:main:"), alloy);
   assert.equal(reflowed.view, "communities");
@@ -63,7 +69,11 @@ test("a tree without the kept view or page starts on its defaults for them", () 
 });
 
 test("a window with nothing kept starts on Friends, on Friends' page", () => {
-  assert.deepEqual(restoredTreeState(undefined, alloy), { nodes: {}, pages: { 1: 0 }, view: "friends" });
+  assert.deepEqual(restoredTreeState(undefined, alloy), {
+    nodes: {},
+    pages: { 1: 0 },
+    view: "friends",
+  });
   assert.equal(keptPlace("combat:main:"), undefined);
 });
 
@@ -87,7 +97,11 @@ const combat = [
     role: { kind: "buttonBar" },
     controlGroup: 1,
     triggers: [],
-    children: ["F", "S", "D", "C", "X"].map((id) => ({ id, role: { kind: "button" }, triggers: [] })),
+    children: ["F", "S", "D", "C", "X"].map((id) => ({
+      id,
+      role: { kind: "button" },
+      triggers: [],
+    })),
   },
 ];
 
@@ -116,7 +130,11 @@ test("switching packs restores nothing of the previous pack", () => {
 
 test("every pack opens with its shown view on a valid page", () => {
   for (const tree of [alloy, combat]) {
-    for (const kept of [undefined, { view: "communities", pages: { 1: 9 } }, { view: "videos", pages: {} }]) {
+    for (const kept of [
+      undefined,
+      { view: "communities", pages: { 1: 9 } },
+      { view: "videos", pages: {} },
+    ]) {
       const state = restoredTreeState(kept, tree);
       const views = tree[0].children;
       const page = state.pages[1] ?? 0;
@@ -134,7 +152,10 @@ test("a resumed root's first fire never moves its view, a fresh root's does", ()
     { node: "Tab", run: { kind: "showView", arg: "friends" } },
     { node: "Lamp", run: { kind: "setState", arg: "on" } },
   ];
-  assert.deepEqual(initialFire(fired, true).map((f) => f.node), ["Lamp"]);
+  assert.deepEqual(
+    initialFire(fired, true).map((f) => f.node),
+    ["Lamp"]
+  );
   assert.deepEqual(initialFire(fired, false), fired);
 });
 
@@ -142,7 +163,14 @@ test("a view switched by a skin action is kept and restored on a remount", () =>
   // Alloy's Communities tab pages group 1 to its Communities view; the tree
   // keeps that place on every change, and a remount starts there.
   const state = initialTreeState();
-  assert.ok(applyTreeOp(state, "TabDownloadButton.Communities", { kind: "groupPage", arg: { group: 1, page: 3 } }, alloy));
+  assert.ok(
+    applyTreeOp(
+      state,
+      "TabDownloadButton.Communities",
+      { kind: "groupPage", arg: { group: 1, page: 3 } },
+      alloy
+    )
+  );
   assert.equal(state.view, "communities");
   keepPlace("alloy:main:", state);
   const remounted = restoredTreeState(keptPlace("alloy:main:"), alloy);
@@ -165,11 +193,18 @@ test("Alloy's served Communities tab shows Communities through the store, kept a
     { kind: "groupPage", arg: { group: 1, page: 3 } },
   ];
   const state = initialTreeState();
-  for (const run of served) assert.ok(applyTreeOp(state, "TabDownloadButton.Communities", run, alloy));
-  assert.deepEqual({ view: state.view, pages: state.pages }, { view: "communities", pages: { 1: 3 } });
+  for (const run of served)
+    assert.ok(applyTreeOp(state, "TabDownloadButton.Communities", run, alloy));
+  assert.deepEqual(
+    { view: state.view, pages: state.pages },
+    { view: "communities", pages: { 1: 3 } }
+  );
   keepPlace("builtin:alloy:main:", state);
   const remounted = restoredTreeState(keptPlace("builtin:alloy:main:"), alloy);
-  assert.deepEqual({ view: remounted.view, pages: remounted.pages }, { view: "communities", pages: { 1: 3 } });
+  assert.deepEqual(
+    { view: remounted.view, pages: remounted.pages },
+    { view: "communities", pages: { 1: 3 } }
+  );
 });
 
 test("a pack switch while a non-default view shows starts the new pack from its own default", () => {
@@ -180,11 +215,17 @@ test("a pack switch while a non-default view shows starts the new pack from its 
   const alloyKey = placeKey("builtin:alloy", "main", undefined);
   keepPlace(symbiosis, { nodes: {}, view: "communities", pages: { 1: 3 } });
   const opened = restoredTreeState(keptPlace(alloyKey), alloy);
-  assert.deepEqual({ view: opened.view, pages: opened.pages }, { view: "friends", pages: { 1: 0 } });
+  assert.deepEqual(
+    { view: opened.view, pages: opened.pages },
+    { view: "friends", pages: { 1: 0 } }
+  );
   keepPlace(alloyKey, opened);
   assert.equal(keptPlace(symbiosis), undefined);
   // A remount of Alloy keeps where Alloy stood, store and view agreeing.
   keepPlace(alloyKey, { nodes: {}, view: "servers", pages: { 1: 1 } });
   const remounted = restoredTreeState(keptPlace(alloyKey), alloy);
-  assert.deepEqual({ view: remounted.view, pages: remounted.pages }, { view: "servers", pages: { 1: 1 } });
+  assert.deepEqual(
+    { view: remounted.view, pages: remounted.pages },
+    { view: "servers", pages: { 1: 1 } }
+  );
 });

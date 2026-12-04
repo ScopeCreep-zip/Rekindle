@@ -44,7 +44,8 @@ pub use nodes::outline_nodes;
 pub use presentation::input_targets;
 pub use silhouette::{check_masks, content_area, silhouette, Area, Rect, SCALE_ONE};
 pub use sizing::{
-    authored_extent, authored_minimum, content_minimum, max_size, max_window, MAIN_CEILING,
+    authored_extent, authored_minimum, content_minimum, max_size, max_window, CONVERSATION_CHROME,
+    MAIN_CEILING, TRANSCRIPT_MINIMUM,
 };
 
 /// A layout that does not compose (a mask that does not decode, or a

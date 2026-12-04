@@ -7,6 +7,7 @@
 //! Nothing the webview passes in reaches a label, URL or title unchecked.
 
 mod first_show;
+pub mod floor;
 mod navigation;
 pub mod popup;
 pub mod popup_place;
@@ -25,6 +26,8 @@ use std::future::Future;
 use std::sync::Arc;
 
 use rekindle_lifecycle::SessionScope;
+use rekindle_skin::shape::content_minimum;
+use rekindle_types::dto::skin::SkinWindow;
 use rekindle_types::id::ChannelId;
 use rekindle_types::key_format::{self, PublicKeyHex};
 use serde::{Deserialize, Serialize};
@@ -78,10 +81,13 @@ struct Size {
 const fn size(kind: WindowKind) -> Size {
     let (inner, min) = match kind {
         WindowKind::Login => ((380.0, 480.0), (340, 440)),
-        WindowKind::BuddyList => ((320.0, 650.0), (300, 500)),
+        // A framed window's minimum is its skin's floor (`floor::hold`,
+        // served on the frames and the shells); before a skin is staged it
+        // is the Host's content minimum, which no floor goes below.
+        WindowKind::BuddyList => ((320.0, 650.0), content_minimum(SkinWindow::Main)),
         WindowKind::Settings => ((500.0, 550.0), (420, 450)),
-        WindowKind::Chat => ((480.0, 550.0), (380, 400)),
-        WindowKind::Community => ((900.0, 650.0), (750, 500)),
+        WindowKind::Chat => ((480.0, 550.0), content_minimum(SkinWindow::Chat)),
+        WindowKind::Community => ((900.0, 650.0), content_minimum(SkinWindow::Community)),
         WindowKind::Call => ((420.0, 540.0), (360, 420)),
         WindowKind::Profile => ((380.0, 500.0), (340, 420)),
         WindowKind::SkinEditor => ((640.0, 620.0), (480, 480)),
@@ -146,14 +152,17 @@ fn base_builder<'a>(
     };
     let captures_media = kind.captures_media();
     let builder = WebviewWindowBuilder::new(app, label, WebviewUrl::App(path.into()));
-    let builder = if let Some((width, height)) = shape::initial_size(app, label) {
-        builder.inner_size(width, height)
-    } else {
-        let Size { inner, min } = size(kind);
-        builder
-            .inner_size(inner.0, inner.1)
-            .min_inner_size(f64::from(min.0), f64::from(min.1))
-    };
+    // Every window keeps its minimum (the native min-size hint, held
+    // against any resize by [`floor`]): a framed window its skin's floor,
+    // below which its skin's reflow is not usable; the skin's served
+    // minimum decides where its authored layout gives way to the reflowed
+    // one (ADR 0024).
+    let Size { inner, min } = size(kind);
+    let min = shape::initial_floor(app, label).unwrap_or(min);
+    let (width, height) = shape::initial_size(app, label).unwrap_or(inner);
+    let builder = builder
+        .inner_size(width.max(f64::from(min.0)), height.max(f64::from(min.1)))
+        .min_inner_size(f64::from(min.0), f64::from(min.1));
     let builder = builder
         .decorations(false)
         .transparent(true)
