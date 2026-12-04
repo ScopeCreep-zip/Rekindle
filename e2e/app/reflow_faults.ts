@@ -60,13 +60,35 @@ function compactFaults(): string[] {
     if ((!art || art === "none") && !el.querySelector("svg")) result.push(`Empty icon ${id(el)}`);
   }
 
-  const send = root.querySelector(".message-input-send-label");
-  if (!send || !seen(send)) return result;
-  const text = document.createRange();
-  text.selectNodeContents(send);
-  if (text.getClientRects().length !== 1 || getComputedStyle(send).clipPath !== "none") {
-    result.push("Send label is clipped or wraps");
-  }
+  const findSendFaults = (): string[] => {
+    const sendFaults: string[] = [];
+    const artSend = root.querySelector('[data-skin-role="slot:chatSend"][data-reflow-art]');
+    const target = artSend?.querySelector(".message-input-send-btn");
+    if (artSend && target && seen(artSend)) {
+      const art = artSend.getBoundingClientRect();
+      const press = target.getBoundingClientRect();
+      if (
+        [
+          art.left - press.left,
+          art.right - press.right,
+          art.top - press.top,
+          art.bottom - press.bottom,
+        ].some((delta) => Math.abs(delta) > 0.5)
+      ) {
+        sendFaults.push("Send target does not fill its artwork");
+      }
+    }
+
+    const send = root.querySelector(".message-input-send-label");
+    if (!send || !seen(send)) return sendFaults;
+    const text = document.createRange();
+    text.selectNodeContents(send);
+    if (text.getClientRects().length !== 1 || getComputedStyle(send).clipPath !== "none") {
+      sendFaults.push("Send label is clipped or wraps");
+    }
+    return sendFaults;
+  };
+  result.push(...findSendFaults());
   return result;
 }
 

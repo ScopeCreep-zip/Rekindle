@@ -140,12 +140,18 @@
   }
 
   .skin-reflow [data-skin-role="slot:chatSend"][data-reflow-art] .message-input-send-btn {
-    align-self: stretch;
-    flex: 1;
+    position: absolute;
+    inset: 0;
+    inline-size: 100%;
+    block-size: 100%;
     margin: 0;
     padding: 0;
     border: 0;
     background: none;
+  }
+
+  .skin-reflow [data-skin-role="slot:chatSend"][data-reflow-art]:not(:has(.message-input-send-btn)) {
+    display: none;
   }
 
   .skin-reflow [data-skin-role="slot:chatSend"][data-reflow-art] .message-input-send-label {
