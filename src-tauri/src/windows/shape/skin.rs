@@ -146,7 +146,7 @@ pub(super) fn body(
     frame: SkinWindow,
     css: (u32, u32),
     mode: super::presentation::LayoutMode,
-) -> Option<super::presentation::SkinBody> {
+) -> Option<super::presentation::Body> {
     let (layout, _) = frames.get(&frame)?;
     if mode == super::presentation::LayoutMode::Reflowed {
         return Some((0, 0, css.0, css.1));

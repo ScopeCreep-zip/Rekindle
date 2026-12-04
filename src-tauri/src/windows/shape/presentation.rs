@@ -180,7 +180,7 @@ impl Presentation {
     /// Sets the current snapshot's window geometry from `body` (the skin's body in the
     /// webview's CSS px for the snapshot's mode), as margins in the root; none without a
     /// snapshot or where the body does not project into the root.
-    pub fn frame(&mut self, body: impl FnOnce(WebviewAllocation, LayoutMode) -> Option<SkinBody>) {
+    pub fn frame(&mut self, body: impl FnOnce(WebviewAllocation, LayoutMode) -> Option<Body>) {
         self.margins = match (self.allocation, &self.snapshot) {
             (Some(allocation), Some(snapshot)) => {
                 body(allocation, snapshot.mode).and_then(|b| margins(b, allocation))
@@ -234,11 +234,11 @@ impl Presentation {
 }
 
 /// A body rectangle `(x, y, width, height)` in the webview's CSS px.
-pub(super) type SkinBody = (u32, u32, u32, u32);
+pub(super) type Body = (u32, u32, u32, u32);
 
 /// `body` as margins (left, right, top, bottom) of the GTK root, through the webview's
 /// origin in it; `None` where the body leaves the root.
-pub(super) fn margins(body: SkinBody, allocation: WebviewAllocation) -> Option<[i32; 4]> {
+pub(super) fn margins(body: Body, allocation: WebviewAllocation) -> Option<[i32; 4]> {
     let int = |n: u32| i32::try_from(n).ok();
     let x0 = allocation.origin.0.checked_add(int(body.0)?)?;
     let y0 = allocation.origin.1.checked_add(int(body.1)?)?;
