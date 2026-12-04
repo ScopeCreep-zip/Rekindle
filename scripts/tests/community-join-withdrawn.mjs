@@ -243,17 +243,25 @@ test("the composer and Send share the Host's posting reason through device catch
     reduceSubscriptionMembership({
       governance: { catchUp: { community, catchingUp: true, pending: [], deviceReEnrol } },
     });
-  catchUp({ ...enrolled, disabledReason: null, postingDisabledReason: reason });
+  const needsReenrol = {
+    ...enrolled,
+    statusText: "This device can't post here until it is enrolled again.",
+    disabledReason: null,
+    postingDisabledReason: reason,
+  };
+  catchUp(needsReenrol);
   assertComposerBlocked(communityState.communities[community], undefined, reason);
-  catchUp({ ...enrolled, disabledReason: "Re-enrolment is held.", postingDisabledReason: reason });
+  catchUp({ ...needsReenrol, disabledReason: "Re-enrolment is held." });
   assertComposerBlocked(communityState.communities[community], undefined, reason);
   viewStore.setCommunityState("communities", community, communityState.communities[community]);
   const status = renderToString(() =>
     CommunityDeviceStatus({ communityId: community, notice: true })
   );
   assert.match(status, /class="form-btn-secondary community-device-enrol" disabled /);
-  assert.match(status, /aria-describedby="[^"]*community-device-reason-notice"/);
-  assert.match(status, /id="community-device-reason-notice"[^>]*>Re-enrolment is held\./);
+  assert.match(status, /aria-disabled="true"/);
+  assert.match(status, /aria-describedby="community-device-status-notice"/);
+  assert.match(status, /id="community-device-status-notice"[^>]*>Re-enrolment is held\./);
+  assert.ok(!status.includes(needsReenrol.statusText));
   catchUp(enrolled);
   assert.equal(blocked(), undefined);
 });

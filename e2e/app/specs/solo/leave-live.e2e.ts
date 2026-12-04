@@ -63,7 +63,20 @@ describe("leaving a community removes its row live", function () {
     await resolveIntent(browser, { passphrase: me.passphrase, appearMs: 1500 }).catch(
       () => undefined
     );
-    await expect(await browser.$(".removal-banner")).toHaveText("You left this community.");
+    const frame = '[data-skin-window="community"] .skin-tree';
+    const notice = `${frame} [data-skin-role="slot:chatArea"] .removal-banner`;
+    await expect(await browser.$(notice)).toHaveText("You left this community.");
+    await expect(await browser.$(`${frame} .skin-chat-title`)).toHaveText(COMMUNITY);
+    await expect(await browser.$(`${frame} [data-skin-role="menuBar"]`)).toBeDisplayed();
+    await expect(await browser.$(`${frame} [data-skin-action="close"]`)).toBeDisplayed();
+    const profile = await browser.$(`${frame} [data-skin-action="profileFriend"]`);
+    await expect(profile).toHaveAttribute("aria-disabled", "true");
+    await expect(
+      await browser.$(`${frame} [data-skin-role="slot:chatEdit"] .message-input-field`)
+    ).toBeDisplayed();
+    await expect(
+      await browser.$(`${frame} [data-skin-role="slot:chatSend"] .message-input-send-btn`)
+    ).toBeDisplayed();
     await expectPostingDisabled("You left this community.");
     const enabled = await browser.execute(
       () =>
@@ -72,7 +85,7 @@ describe("leaving a community removes its row live", function () {
         ).length
     );
     expect(enabled).toBe(0);
-    await expect(await browser.$(".skin-tree")).not.toExist();
+    await expect(await browser.$(".community-layout")).not.toExist();
     await shot("left-window");
     await switchTo(browser, BUDDY);
     await communitiesTab(browser);

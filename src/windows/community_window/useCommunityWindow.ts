@@ -380,7 +380,13 @@ export function useCommunityWindow() {
     if (!community) return;
     void sendSkinSelection({
       kind: "community",
-      arg: { community, channel: selectedChannelId() || null, server: null },
+      // Leaving drops the Host's community view. Refresh the pack's
+      // capability signals and clear the now-stale channel selection.
+      arg: {
+        community,
+        channel: s.leftReason() ? null : selectedChannelId() || null,
+        server: null,
+      },
     });
   });
 

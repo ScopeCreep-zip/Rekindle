@@ -1,4 +1,4 @@
-import { type Component, For, Show } from "solid-js";
+import { type Component, createMemo, For, Show } from "solid-js";
 import MessageInput from "../components/chat/MessageInput";
 import SkinTreeWindow from "../components/skin-tree/SkinTreeWindow";
 import { SlotMount, SlotProvider } from "../components/skin-tree/slots";
@@ -24,65 +24,75 @@ const CommunityWindow: Component = () => {
     : "community-browser";
 
   setWindowKind(kind);
-  const title = (): string => vm.activeCommunity()?.name ?? "Community";
+  // The Host drops the community row on leave. Keep its last title in this window.
+  const title = createMemo(
+    (previous: string) => vm.activeCommunity()?.name ?? (vm.leftReason() ? previous : "Community"),
+    "Community"
+  );
+  // The device control owns the explanation for its held operation.
+  const catchUpNotices = createMemo(() =>
+    vm.catchUpPending().filter((op) => op.kind !== "deviceReEnrol")
+  );
+
   return (
-    <Show
-      when={!vm.leftReason()}
-      fallback={
-        <div class="app-frame">
-          <Titlebar title="Community" />
-          <main class="community-main">
-            <div class="removal-banner" role="status">
-              {vm.leftReason()}
-            </div>
-            <MessageInput
-              label="Message"
-              communityId={vm.selectedCommunityId()}
-              peerId=""
-              onSend={vm.handleChannelSend}
-              sendButton
-              disabled
-              disabledMessage={postingDisabledReason(undefined, undefined, vm.leftReason())}
-            />
-          </main>
-        </div>
-      }
-    >
-      <SlotProvider>
-        {/* `data-skin-window` names the pack frame the Host composes for a
-        community window (plan SKW1: the pack's chat window). */}
-        <div
-          class="app-frame community-window"
-          data-skin-window={kind === "community" ? "community" : undefined}
-        >
-          {/* Headless: keeps the community voice/video WebCodecs pipeline alive
-          across channel navigation, publishing it to the main-pane CallStage. */}
+    <SlotProvider>
+      {/* `data-skin-window` names the pack frame the Host composes for a
+      community window (plan SKW1: the pack's chat window). */}
+      <div
+        class="app-frame community-window"
+        data-skin-window={kind === "community" ? "community" : undefined}
+      >
+        {/* Headless: keeps the community voice/video WebCodecs pipeline alive
+        across channel navigation, publishing it to the main-pane CallStage. */}
+        <Show when={!vm.leftReason()}>
           <CallPipelineHost communityId={vm.selectedCommunityId()} />
-          {/* Architecture §32 a11y — keyboard skip link past the navigation
-          rails; MessageList's container carries id="main-content". */}
-          <a href="#main-content" class="skip-link">
-            Skip to messages
-          </a>
-          {/* A community window wears the pack's frame (plan SKW1): its title
-          bar, window buttons, menus and borders, the community's name in its
-          chatTitle node; the rails and messages mount into its chat area and
-          the composer into its edit slot. The browser, and a pack serving
-          none, keep the app's own titlebar. */}
+        </Show>
+        {/* Architecture §32 a11y — keyboard skip link past the navigation
+        rails; MessageList's container carries id="main-content". */}
+        <a href="#main-content" class="skip-link">
+          Skip to messages
+        </a>
+        {/* A community window wears the pack's frame (plan SKW1): its title
+        bar, window buttons, menus and borders, the community's name in its
+        chatTitle node; the rails and messages mount into its chat area and
+        the composer into its edit slot. The browser, and a pack serving
+        none, keep the app's own titlebar. */}
+        <Show
+          when={kind === "community" ? skinShell("community") : undefined}
+          keyed
+          fallback={<Titlebar title={title()} showMaximize />}
+        >
+          {(shell) => (
+            <SkinTreeWindow
+              shell={shell}
+              views={() => null}
+              communities={() => null}
+              chatTitle={title}
+            />
+          )}
+        </Show>
+        <SlotMount slot="chatArea">
           <Show
-            when={kind === "community" ? skinShell("community") : undefined}
-            keyed
-            fallback={<Titlebar title={title()} showMaximize />}
+            when={!vm.leftReason()}
+            fallback={
+              <main class="community-main community-left" id="main-content" tabindex="-1">
+                <div class="removal-banner" role="status">
+                  {vm.leftReason()}
+                </div>
+                <SlotMount slot="chatEdit">
+                  <MessageInput
+                    label="Message"
+                    communityId={vm.selectedCommunityId()}
+                    peerId=""
+                    onSend={vm.handleChannelSend}
+                    sendButton
+                    disabled
+                    disabledMessage={postingDisabledReason(undefined, undefined, vm.leftReason())}
+                  />
+                </SlotMount>
+              </main>
+            }
           >
-            {(shell) => (
-              <SkinTreeWindow
-                shell={shell}
-                views={() => null}
-                communities={() => null}
-                chatTitle={title}
-              />
-            )}
-          </Show>
-          <SlotMount slot="chatArea">
             {/* Plan E3.2 S9 (A/B R5-2): our own removal, from the live event or
           the community's stored `removed` state, so it survives a restart. */}
             <Show when={vm.ownRemoval()}>
@@ -119,12 +129,10 @@ const CommunityWindow: Component = () => {
                 </div>
               )}
             </Show>
-            {/* S7d-keys.10: the governance writes the Host holds until they are
-          signed, each in the Host's words ("Re-enrolling this device"); shown
-          while any is pending, gone when none is. */}
-            <Show when={vm.catchUpPending().length > 0}>
+            {/* S7d-keys.10: other governance writes the Host holds until signed. */}
+            <Show when={catchUpNotices().length > 0}>
               <div class="key-pending-notice catch-up-notice" role="status">
-                <For each={vm.catchUpPending()}>
+                <For each={catchUpNotices()}>
                   {(op, i) => (
                     <>
                       {i() > 0 ? " · " : ""}
@@ -139,12 +147,14 @@ const CommunityWindow: Component = () => {
               <CommunityMainPane vm={vm} />
               <CommunityRightPanel vm={vm} />
             </div>
-          </SlotMount>
+          </Show>
+        </SlotMount>
 
+        <Show when={!vm.leftReason()}>
           <CommunityModals vm={vm} />
-        </div>
-      </SlotProvider>
-    </Show>
+        </Show>
+      </div>
+    </SlotProvider>
   );
 };
 

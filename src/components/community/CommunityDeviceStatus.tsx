@@ -8,8 +8,8 @@ import { errorMessage } from "../../utils/error";
 /**
  * This device's standing in the community (plan E3.2, ADR 0022 rule 4,
  * S7d-keys.10): the Host's re-enrol control (`deviceReEnrol`), shown in the
- * community's main pane and in Community Settings. Every word is the
- * Host's: its label, its status text and, when it cannot be pressed, why.
+ * community's main pane and in Community Settings. The Host supplies
+ * its label and the explanation, with a disabled reason taking precedence.
  * The button is never hidden: it is disabled whenever the Host gives a
  * reason (an enrolled device; a re-enrolment already waiting for catch-up),
  * and the reason is shown beside it. A press enrols through the Host's
@@ -24,7 +24,6 @@ const CommunityDeviceStatus: Component<{ communityId: string; notice?: boolean }
   // Both places can be open in one window: each names its own elements.
   const place = (): string => (props.notice ? "notice" : "settings");
   const statusId = (): string => `community-device-status-${place()}`;
-  const reasonId = (): string => `community-device-reason-${place()}`;
   const control = () => {
     const row = communityState.communities[props.communityId];
     return row?.withdrawn ? null : row?.deviceReEnrol;
@@ -53,45 +52,33 @@ const CommunityDeviceStatus: Component<{ communityId: string; notice?: boolean }
   return (
     <Show when={control()}>
       {(c) => {
-        // A reason that is the status text itself is described by that one element.
-        const separateReason = (): boolean =>
-          c().disabledReason !== null && c().disabledReason !== c().statusText;
-        const describedBy = (): string | undefined =>
-          c().disabledReason === null
-            ? undefined
-            : separateReason()
-              ? `${statusId()} ${reasonId()}`
-              : statusId();
+        const disabled = (): boolean => busy() || c().disabledReason !== null;
         return (
           <div class="community-device-status">
             <span
               class="community-device-notice"
               classList={{
                 "community-device-needs-reenrol":
+                  c().disabledReason === null &&
                   communityState.communities[props.communityId]?.deviceStatus === "needsReenrol",
               }}
               role="status"
               id={statusId()}
             >
-              {c().statusText}
+              {c().disabledReason ?? c().statusText}
             </span>
             <button
               type="button"
               class="form-btn-secondary community-device-enrol"
-              disabled={busy() || c().disabledReason !== null}
-              aria-disabled={busy() || c().disabledReason !== null}
+              disabled={disabled()}
+              aria-disabled={disabled()}
               aria-busy={busy()}
-              aria-describedby={describedBy()}
+              aria-describedby={c().disabledReason === null ? undefined : statusId()}
               title={c().disabledReason ?? undefined}
               onClick={() => void enrol()}
             >
               {c().label}
             </button>
-            <Show when={separateReason()}>
-              <span class="community-device-notice" id={reasonId()}>
-                {c().disabledReason}
-              </span>
-            </Show>
             <Show when={error()}>
               {(message) => (
                 <span class="form-error" role="alert">

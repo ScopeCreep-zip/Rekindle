@@ -5,7 +5,8 @@
 // rule 4). The app, the original, sees its own key retired through its
 // own-record watch (.9): the Host's "Signing stopped" alert, then the Host's
 // ReEnrolDevice review at the next unlock (TrustChanging, every word the
-// Host's), and a held deviceReEnrol op shows the Host's label in catch-up.
+// Host's), and a held deviceReEnrol op shows the Host's reason beside the
+// disabled enrolment control.
 //
 // Also the held review's standing (part 2b): it survives a reload; it is the
 // buddy list's (the Host addresses backend reviews to the buddy list alone,
@@ -460,6 +461,16 @@ describe("a restored copy re-enrols the device: the original is told and offered
     await gone(browser, ".intent-dialog", NET_WAIT_MS);
     await shot("reenrol-review-done");
 
+    await openCommunity(browser, COMMUNITY);
+    const enrolSelector = "button.community-device-enrol";
+    const noticeSelector = "#community-device-status-notice";
+    const availableNotice = "This device can't post here until it is enrolled again.";
+    await expect(await browser.$(noticeSelector)).toHaveText(availableNotice);
+    const availableEnrol = await browser.$(enrolSelector);
+    await expect(availableEnrol).toBeEnabled();
+    await expect(availableEnrol).toHaveAttribute("aria-disabled", "false");
+    const availableOpacity = Number((await availableEnrol.getCSSProperty("opacity")).value);
+
     // The re-enrolment is committed while the unlock barrier cannot pass:
     // it passes only on a frontier answer from a known ring peer and retries
     // with no time limit while none answers (rekindle-node
@@ -476,21 +487,25 @@ describe("a restored copy re-enrols the device: the original is told and offered
       "committed"
     );
     await openCommunity(browser, COMMUNITY);
-    const LABEL = "Re-enrolling this device";
     await waitUntil(async () => (await deviceView())?.held === true, NET_WAIT_MS, "").catch(() => {
       throw new Error("the committed re-enrolment was never held while every ring peer was paused");
     });
-    const heldLine = await byText(browser, ".catch-up-notice", LABEL, NET_WAIT_MS);
-    expect(await heldLine.getAttribute("role")).toBe("status");
-    expect((await deviceView())?.status).toBe("needsReenrol");
-    console.log(`[reenrol] held: catch-up line "${(await heldLine.getText()).trim()}"`);
     const heldReason = "A re-enrolment for this device is already waiting for catch-up.";
+    expect((await deviceView())?.status).toBe("needsReenrol");
     expect((await deviceView())?.disabledReason).toBe(heldReason);
-    const enrol = await browser.$("button.community-device-enrol");
+    const heldLine = await byText(browser, noticeSelector, heldReason, NET_WAIT_MS);
+    await expect(heldLine).toHaveAttribute("role", "status");
+    const enrol = await browser.$(enrolSelector);
     await expect(enrol).toBeDisabled();
+    await expect(enrol).toHaveAttribute("disabled");
     await expect(enrol).toHaveAttribute("aria-disabled", "true");
+    await expect(enrol).toHaveAttribute("aria-describedby", "community-device-status-notice");
     await expect(enrol).toHaveAttribute("title", heldReason);
-    await expect(await browser.$("#community-device-reason-notice")).toHaveText(heldReason);
+    expect(Number((await enrol.getCSSProperty("opacity")).value)).toBeLessThan(availableOpacity);
+    const visibleText = await browser.execute(() => document.body.innerText);
+    expect(visibleText.split(heldReason)).toHaveLength(2);
+    expect(visibleText).not.toContain(availableNotice);
+    expect(visibleText).not.toContain("Re-enrolling this device");
     await expectPostingDisabled("Re-enrol this device to post here.");
     await shot("catch-up-reenrolling");
 
@@ -536,46 +551,33 @@ describe("a restored copy re-enrols the device: the original is told and offered
     });
 
     // Read the normal Host view from the real app: the device is enrolled
-    // again and the unlock barrier no longer holds its op; the line, which
-    // showed the label while it was held, is gone. The two reads cannot be
-    // one instant, so each sample reads the line FIRST and the Host's view
-    // after it: the line may only clear in answer to the Host clearing, so
-    // a line already gone while the Host, read later, still holds the op is
-    // the shell running ahead of the Host. A line still shown while the Host
-    // has just cleared is the event in flight, and the final read below
-    // must find it gone.
+    // again and the unlock barrier no longer holds its op; the reason for
+    // the hold is replaced by the enrolled status. Read the notice before
+    // the Host's view to detect a premature change. The final assertion
+    // allows time for the Host's event to reach the window.
     await openCommunity(browser, COMMUNITY);
     const disagreements: string[] = [];
     await waitUntil(
       async () => {
         const line = (
           (await browser.execute(
-            () => document.querySelector(".catch-up-notice")?.textContent ?? ""
+            (selector: string) => document.querySelector(selector)?.textContent ?? "",
+            noticeSelector
           )) as string
         ).trim();
         const view = await deviceView();
-        if (view?.held === true && !line.includes(LABEL))
+        if (view?.held === true && line !== heldReason)
           disagreements.push(`line "${line}" gone while the Host still held the op`);
         return view?.status === "enrolled" && !view.held;
       },
       NET_WAIT_MS * 2,
       "the Host did not restore the device to enrolled and clear its held re-enrolment"
     );
-    const lineAfter = (
-      (await browser.execute(
-        () => document.querySelector(".catch-up-notice")?.textContent ?? ""
-      )) as string
-    ).trim();
-    console.log(
-      `[reenrol] catch-up after the peers returned: disagreements ${JSON.stringify(disagreements)}; line "${lineAfter}"`
-    );
+    await expect(await browser.$(noticeSelector)).toHaveText("This device is enrolled.");
     const composer = await browser.$("textarea.message-input-field");
     await expect(composer).toBeEnabled();
     await expect(composer).toHaveAttribute("aria-disabled", "false");
     await shot("catch-up-cleared");
-    expect({ disagreements, clearedAfter: !lineAfter.includes(LABEL) }).toEqual({
-      disagreements: [],
-      clearedAfter: true,
-    });
+    expect(disagreements).toEqual([]);
   });
 });
