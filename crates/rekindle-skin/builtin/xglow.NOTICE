@@ -30,7 +30,7 @@ Colour roles by reference (8)
   [BuddyView] colorgroup=Base -> token bg.primary
   [Status] text.color=SkinText -> token text.status
   [Status] text.background=Black -> token bg.status
-  [ChatArea] colorgroup=ChatBack -> token bg.panel
+  [ChatArea] colorgroup=ChatBack -> token chat.bg
   [ChatEdit] colorgroup=Black -> token bg.input
 
 Regions
@@ -187,9 +187,16 @@ Contrast changes (minimal Oklab-lightness walk) (43 made)
   titlebar.start: #3e4c4f -> #233033 (1.4.3 .xfire-titlebar-btn titlebar.text on titlebar.start: 3.39:1 -> 4.52:1, required 4.50:1)
   selection.text: #000417 -> #000416 (1.4.3 ::selection selection.text on input.selection.bg 99.9% over input.bg: 4.49:1 -> 4.50:1, required 4.50:1)
 
-Derived roles (the source names none; derived from its colours) (54)
+Derived roles (the source names none; derived from its colours) (61)
   accent.fg: #ffffff
+  bg.panel: #1d1d1d
   bg.secondary: #121112
+  chat.peer.link: #04939b
+  chat.peer.name: #adf4fb
+  chat.peer.text: #89f7ff
+  chat.self.link: #04939b
+  chat.self.name: #89f7ff
+  chat.self.text: #89f7ff
   control-border: #959595
   danger.fg: #ffffff
   danger.fill: #c44747

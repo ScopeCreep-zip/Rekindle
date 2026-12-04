@@ -34,8 +34,8 @@ Colours (22 defined)
   ChatEditBG RGBA(33,33,33,0) -> dropped: not an Xfire colour name
   ChatPersonalCG RGBA(160,160,160,0) -> dropped: not an Xfire colour name
   ChatOtherCG RGBA(0,150,10,0) -> dropped: not an Xfire colour name
-  ChatOtherTextCG RGBA(0,230,10,0) -> not mapped: no registry role chat.peer.text yet
-  ChatPersonalTextCG RGBA(210,210,210,0) -> not mapped: no registry role chat.self.text yet
+  ChatOtherTextCG RGBA(0,230,10,0) -> token chat.peer.text
+  ChatPersonalTextCG RGBA(210,210,210,0) -> token chat.self.text
   TypingNotificationCG RGBA(200,200,200,0) -> dropped: not an Xfire colour name
 Colour roles by reference (21)
   [BuddyView] text.color_selectedtext=BuddyViewSelectedText -> accent.fill kept: D1-D3: this hue as a fill would read as danger
@@ -43,8 +43,8 @@ Colour roles by reference (21)
   [BuddyView] text.color_selectedtext=BuddyViewSelectedText -> token accent.text
   [BuddyView] text.color_selectedtext=BuddyViewSelectedText -> token selection.text
   [BuddyView] color=TitleBG -> token bg.primary
-  [ChatArea] color=ChatViewCG -> token bg.panel
-  [GroupChatArea] color=ChatViewCG -> bg.panel kept: an earlier reference set it
+  [ChatArea] color=ChatViewCG -> token chat.bg
+  [GroupChatArea] color=ChatViewCG -> chat.bg kept: an earlier reference set it
   [ChatEdit] color=ChatEditBG -> token bg.input
   [GroupChatEdit] color=ChatEditBG -> bg.input kept: an earlier reference set it
   [InfoView] color=TitleBG -> token profile.bg
@@ -219,10 +219,15 @@ Contrast changes (minimal Oklab-lightness walk) (23 made)
   profile.offline-text: #787878 -> #949494 (1.4.3 profile.offline-text on profile.bg: 3.11:1 -> 4.54:1, required 4.50:1)
   progress.fill: #141414 -> #767676 (1.4.11 progress.fill on progress.bg: 1.33:1 -> 3.03:1, required 3.00:1)
 
-Derived roles (the source names none; derived from its colours) (47)
+Derived roles (the source names none; derived from its colours) (52)
   accent.fg: #ffffff
+  bg.panel: #2d2d2d
   bg.secondary: #2d2d2d
   bg.status: #2d2d2d
+  chat.peer.link: #3cc800
+  chat.peer.name: #c0c0c0
+  chat.self.link: #3cc800
+  chat.self.name: #ffffff
   control-border: #767676
   danger.fg: #ffffff
   danger.fill: #c84f32

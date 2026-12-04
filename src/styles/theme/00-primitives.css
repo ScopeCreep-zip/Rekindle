@@ -98,7 +98,6 @@
     white-space: nowrap;
   }
 
-  .chat-message-sender-other,
   .reaction-chip-count,
   .voice-panel-status-disconnected,
   .settings-hint-inline {
@@ -107,8 +106,16 @@
     font-weight: 600;
   }
 
+  /* A transcript's names, each side in its own pack colour
+   * (`ChatOtherNameCG`, `ChatPersonalNameCG`). */
+  .chat-message-sender-other {
+    color: var(--color-xfire-chat-peer-name);
+    font-size: 11px;
+    font-weight: 600;
+  }
+
   .chat-message-sender-self {
-    color: var(--color-xfire-text);
+    color: var(--color-xfire-chat-self-name);
     font-size: 11px;
     font-weight: 600;
   }

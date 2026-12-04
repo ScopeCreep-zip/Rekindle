@@ -484,7 +484,7 @@ fn the_sections_naming_a_colour_give_its_role_and_the_accent() {
     // is the pack's link too, which names no other.
     assert_eq!(r.tokens["profile.link"], glow);
     assert_eq!(r.tokens["link"], glow);
-    assert_eq!(r.tokens["bg.panel"], walk::color([37, 37, 37]));
+    assert_eq!(r.tokens["chat.bg"], walk::color([37, 37, 37]));
     assert_eq!(r.tokens["profile.bg"], walk::color([0, 0, 0]));
     // `BuddyViewBG` names the list ground's role itself: it wins over `Base`.
     assert_eq!(r.tokens["bg.primary"], walk::color([16, 16, 16]));
@@ -573,4 +573,13 @@ fn rgba_forms_with_one_reading_are_normalised_and_recorded() {
         import(&t, FOLDER, "fixture", None),
         Err(ImportError::BadColour { .. })
     ));
+}
+
+/// Fail-without: the chat view's colour moved to `chat.bg`, `bg.panel` was
+/// unset when the base was chosen, and Alloy's light grey panes were
+/// validated on the dark base (its import refused at `bg.dark`).
+#[test]
+fn the_base_follows_the_chat_view_ground_when_no_panel_is_named() {
+    let t = BTreeMap::from([("chat.bg".to_owned(), walk::color([153, 153, 153]))]);
+    assert_eq!(crate::import::base_of(&t).1, crate::registry::Base::Light);
 }

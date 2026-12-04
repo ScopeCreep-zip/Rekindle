@@ -1,8 +1,9 @@
-//! The friends list's and the InfoView's roles (critique B12: BL01, BL02,
-//! BL03, BL38; IV01, IV09, IV10): the list draws as Xfire's `XfireView`
+//! The friends list's, the InfoView's and the transcript's roles (critique
+//! B12: BL01, BL02, BL03, BL38; IV01, IV09, IV10; H03, H07): the list draws as Xfire's `XfireView`
 //! (Symbiosis `MainWindow.xml:132-133`) does and the Infoview as its
 //! `InfoView` (`InfoViewBG`, `InfoViewText`, `InfoViewFriendText`,
-//! `InfoViewOfflineText`, `InfoViewHyperlink`), each part in the pack colour
+//! `InfoViewOfflineText`, `InfoViewHyperlink`) and the transcript as its
+//! chat view (its ground and each side's name, words and links), each part in the pack colour
 //! that names it, and every pair they draw reads (WCAG 1.4.3) on every
 //! built-in.
 
@@ -79,6 +80,34 @@ const INFO_VIEW: &[(&str, &str, &str)] = &[
     ("InfoViewFriendText", ".infoview-friend", "color"),
     ("InfoViewOfflineText", ".infoview-offline", "color"),
     ("InfoViewHyperlink", ".infoview-link", "color"),
+];
+
+/// Each Xfire chat view colour (the XML, INI and v3 spellings), the rule
+/// that draws it and the property.
+const CHAT_VIEW: &[(&str, &str, &str)] = &[
+    ("ChatViewBGCG", ".chat-message-area", "background"),
+    ("ChatViewCG", ".chat-message-area", "background"),
+    ("ChatBGCG", ".chat-message-area", "background"),
+    ("ChatPersonalNameCG", ".chat-message-sender-self", "color"),
+    ("ChatPersonalCG", ".chat-message-sender-self", "color"),
+    ("ChatOtherNameCG", ".chat-message-sender-other", "color"),
+    ("ChatOtherCG", ".chat-message-sender-other", "color"),
+    (
+        "ChatPersonalTextCG",
+        ".chat-message-own .chat-message-body",
+        "color",
+    ),
+    ("ChatOtherTextCG", ".chat-message-body", "color"),
+    (
+        "ChatPersonalHyperLinkCG",
+        ".chat-message-own .message-link-preview-title",
+        "color",
+    ),
+    (
+        "ChatOtherHyperLinkCG",
+        ".message-link-preview-title",
+        "color",
+    ),
 ];
 
 /// The colour tables of the three Xfire importers.
@@ -168,6 +197,16 @@ fn the_infoview_paints_each_part_in_its_xfire_role() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
+/// Fail-without: every importer left each side's name, words and links
+/// unmapped (`NoRole`), both sides drew in the window's text and dimmed
+/// inks, and the transcript took the ground its toolbar and every other
+/// panel share (`bg.panel`).
+#[test]
+fn the_transcript_paints_each_side_in_its_xfire_role() {
+    let wrong = unpainted(CHAT_VIEW);
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
 /// Each row of `table` whose colour no importer maps to a token, or whose
 /// rule does not paint that token.
 fn unpainted(table: &[(&str, &str, &str)]) -> Vec<String> {
@@ -208,10 +247,10 @@ fn variant_of(id: &str) -> (BTreeMap<String, TokenValue>, Base) {
     (t, Base::of(v.base, v.contrast))
 }
 
-/// Every pair the friends list and the Infoview draw passes on every
-/// built-in.
+/// Every pair the friends list, the Infoview and the transcript draw passes
+/// on every built-in.
 #[test]
-fn every_friends_list_and_infoview_pair_passes_on_every_builtin() {
+fn every_list_infoview_and_transcript_pair_passes_on_every_builtin() {
     let mut failing = Vec::new();
     for pack in &builtin::PACKS {
         let (t, base) = variant_of(pack.id);
@@ -221,6 +260,8 @@ fn every_friends_list_and_infoview_pair_passes_on_every_builtin() {
                 ".identity-bar-name",
                 ".infoview",
                 ".activity-feed",
+                ".chat-message",
+                ".message-link-preview-title",
             ]
             .iter()
             .any(|r| m.rule.contains(r));

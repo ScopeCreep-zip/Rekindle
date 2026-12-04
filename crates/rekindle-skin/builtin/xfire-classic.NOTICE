@@ -32,11 +32,11 @@ Colours (68 defined)
   ButtonCG RGBA(0,0,0,0) -> image shift (baked)
   ChatMainCG RGBA(0,0,0,0) -> image shift (baked)
   ChatMainDeactivatedCG RGBA(-30,-30,-30,0) -> image shift (baked)
-  ChatOtherCG RGBA(0,200,255,0) -> not mapped: no registry role chat.peer.name yet
-  ChatOtherTextCG RGBA(232,232,232,0) -> not mapped: no registry role chat.peer.text yet
-  ChatPersonalCG RGBA(232,232,232,0) -> not mapped: no registry role chat.self.name yet
-  ChatPersonalTextCG RGBA(232,232,232,0) -> not mapped: no registry role chat.self.text yet
-  ChatViewCG RGBA(8,16,32,0) -> token bg.panel
+  ChatOtherCG RGBA(0,200,255,0) -> token chat.peer.name
+  ChatOtherTextCG RGBA(232,232,232,0) -> token chat.peer.text
+  ChatPersonalCG RGBA(232,232,232,0) -> token chat.self.name
+  ChatPersonalTextCG RGBA(232,232,232,0) -> token chat.self.text
+  ChatViewCG RGBA(8,16,32,0) -> token chat.bg
   FriendsFavoritesText RGBA(70,120,225,0) -> dropped: server browser colours
   HeaderColor RGBA(-34,-8,40,0) -> image shift (baked)
   HeaderText RGBA(255,255,255,0) -> token text.secondary
@@ -92,8 +92,8 @@ Colour roles by reference (22)
   [StatusEdit] text.background=StatusBackgroundCG -> bg.status kept: its role-named colour wins
   [StatusEdit] text.color=StatusCG -> text.status kept: its role-named colour wins
   [BuddyView] color=BuddyViewBG -> bg.primary kept: its role-named colour wins
-  [ChatArea] color=ChatViewCG -> bg.panel kept: its role-named colour wins
-  [GroupChatArea] color=ChatViewCG -> bg.panel kept: its role-named colour wins
+  [ChatArea] color=ChatViewCG -> chat.bg kept: its role-named colour wins
+  [GroupChatArea] color=ChatViewCG -> chat.bg kept: its role-named colour wins
   [ChatEdit] color=ChatViewCG -> token bg.input
   [GroupChatEdit] color=ChatViewCG -> bg.input kept: an earlier reference set it
   [InfoInfoView] color=InfoViewBG -> profile.bg kept: its role-named colour wins
@@ -370,9 +370,12 @@ Contrast changes (minimal Oklab-lightness walk) (26 made)
   titlebar.end: #4a4a4a -> #484848 (1.4.3 .xfire-titlebar-btn titlebar.text on titlebar.end: 4.39:1 -> 4.50:1, required 4.50:1)
   titlebar.start: #4a4a4a -> #484848 (1.4.3 .xfire-titlebar-btn titlebar.text on titlebar.start: 4.39:1 -> 4.50:1, required 4.50:1)
 
-Derived roles (the source names none; derived from its colours) (33)
+Derived roles (the source names none; derived from its colours) (36)
   accent.fg: #ffffff
+  bg.panel: #081020
   bg.secondary: #081020
+  chat.peer.link: #209bff
+  chat.self.link: #209bff
   danger.fg: #ffffff
   danger.fill: #b13537
   danger.text: #ff817a

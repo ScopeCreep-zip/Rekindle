@@ -18,14 +18,14 @@ Licence
 
 Colours (63 defined)
   ChatEditBGCG RGBA(20,20,20,0) -> token bg.input
-  ChatOtherHyperLinkCG RGBA(15,104,150,0) -> not mapped: no registry role chat.peer.link yet
-  ChatOtherNameCG RGBA(143,185,215,0) -> not mapped: no registry role chat.peer.name yet
-  ChatOtherTextCG RGBA(143,185,215,0) -> not mapped: no registry role chat.peer.text yet
-  ChatPersonalHyperLinkCG RGBA(15,104,150,0) -> not mapped: no registry role chat.self.link yet
-  ChatPersonalNameCG RGBA(231,231,231,0) -> not mapped: no registry role chat.self.name yet
-  ChatPersonalTextCG RGBA(231,231,231,0) -> not mapped: no registry role chat.self.text yet
+  ChatOtherHyperLinkCG RGBA(15,104,150,0) -> token chat.peer.link
+  ChatOtherNameCG RGBA(143,185,215,0) -> token chat.peer.name
+  ChatOtherTextCG RGBA(143,185,215,0) -> token chat.peer.text
+  ChatPersonalHyperLinkCG RGBA(15,104,150,0) -> token chat.self.link
+  ChatPersonalNameCG RGBA(231,231,231,0) -> token chat.self.name
+  ChatPersonalTextCG RGBA(231,231,231,0) -> token chat.self.text
   ChatTitleCG RGBA(255,255,255,0) -> token titlebar.text
-  ChatViewBGCG RGBA(30,30,30,0) -> token bg.panel
+  ChatViewBGCG RGBA(30,30,30,0) -> token chat.bg
   DisabledTextCG RGBA(180,180,180,0) -> token text.disabled
   HeaderTextCG RGBA(255,255,255,0) -> token text.secondary
   InfoViewBGCG RGBA(20,20,20,0) -> token profile.bg
@@ -87,9 +87,9 @@ Colour roles by reference (22)
   [XfireView] color=ListBGCG -> bg.primary kept: its role-named colour wins
   [Status] text.background=StatusBackgroundCG -> bg.status kept: its role-named colour wins
   [Status] text.color=StatusTextCG -> text.status kept: its role-named colour wins
-  [ChatArea] color=ChatViewBGCG -> bg.panel kept: its role-named colour wins
+  [ChatArea] color=ChatViewBGCG -> chat.bg kept: its role-named colour wins
   [ChatEdit] color=ChatEditBGCG -> bg.input kept: its role-named colour wins
-  [GroupChatArea] color=ChatViewBGCG -> bg.panel kept: its role-named colour wins
+  [GroupChatArea] color=ChatViewBGCG -> chat.bg kept: its role-named colour wins
   [GroupChatEdit] color=ChatEditBGCG -> bg.input kept: its role-named colour wins
   [MainInfoViewContent] color=InfoViewBGCG -> profile.bg kept: its role-named colour wins
   [MainInfoViewContent] text.color=InfoViewTextCG -> profile.text kept: its role-named colour wins
@@ -461,7 +461,7 @@ Dropped
   layout tiles: 0
   sounds, strings, popups, other bitmaps and the in-game overlay (XIG) are not read.
 
-Contrast changes (minimal Oklab-lightness walk) (52 made)
+Contrast changes (minimal Oklab-lightness walk) (54 made)
   accent.text: #177cc1 -> #1a7ec3 (1.4.3 accent.text on bg.dark: 4.42:1 -> 4.54:1, required 4.50:1)
   accent.text: #1a7ec3 -> #2183c8 (1.4.3 accent.text on bg.secondary: 4.22:1 -> 4.51:1, required 4.50:1)
   accent.text: #2183c8 -> #2b8bd0 (1.4.3 accent.text on bg.panel: 4.08:1 -> 4.53:1, required 4.50:1)
@@ -509,15 +509,18 @@ Contrast changes (minimal Oklab-lightness walk) (52 made)
   profile.offline-text: #7e7e7e -> #858585 (1.4.3 profile.offline-text on bg.panel: 4.10:1 -> 4.51:1, required 4.50:1)
   profile.link: #0f6896 -> #3685b4 (1.4.3 profile.link on profile.bg: 3.01:1 -> 4.53:1, required 4.50:1)
   profile.link: #3685b4 -> #3e8cbb (1.4.3 profile.link on bg.panel: 4.10:1 -> 4.50:1, required 4.50:1)
+  chat.self.link: #0f6896 -> #3685b4 (1.4.3 chat.self.link on bg.secondary: 3.01:1 -> 4.53:1, required 4.50:1)
+  chat.peer.link: #0f6896 -> #3685b4 (1.4.3 chat.peer.link on bg.secondary: 3.01:1 -> 4.53:1, required 4.50:1)
   menu.bg: #1a1a1a -> #030303 (1.4.3 menu.text-disabled on menu.bg: 3.81:1 -> 4.52:1, required 4.50:1)
   progress.fill: #8fb9d7 -> #b6e2ff (1.4.11 progress.fill on progress.bg: 1.97:1 -> 3.00:1, required 3.00:1)
   progress.bg: #7d7d7d -> #686868 (1.4.3 progress.text on progress.bg: 3.32:1 -> 4.50:1, required 4.50:1)
   titlebar.end: #4c4c4c -> #3d3d3d (1.4.11 .skin-menu:focus-visible boundary focus-outline on titlebar.end: 2.37:1 -> 3.00:1, required 3.00:1)
   titlebar.start: #4c4c4c -> #3d3d3d (1.4.11 .skin-menu:focus-visible boundary focus-outline on titlebar.start: 2.37:1 -> 3.00:1, required 3.00:1)
 
-Derived roles (the source names none; derived from its colours) (24)
+Derived roles (the source names none; derived from its colours) (25)
   accent.fg: #ffffff
   bg.base: #060606
+  bg.panel: #1e1e1e
   bg.secondary: #141414
   danger.fg: #ffffff
   danger.fill: #c34646

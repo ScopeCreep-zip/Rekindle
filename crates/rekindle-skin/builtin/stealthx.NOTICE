@@ -34,9 +34,9 @@ Colour roles by reference (21)
   [InfoViewTile] text.color_hyperlink=MainTextColor -> token profile.link
   [InfoViewTile] text.color_hyperlink=MainTextColor -> token link
   [InfoViewTile] text.color_offline=FriendsOfflineTextColor -> token profile.offline-text
-  [ChatArea] color=MainStatusBackColor -> token bg.panel
+  [ChatArea] color=MainStatusBackColor -> token chat.bg
   [ChatEdit] color=MainStatusBackColor -> token bg.input
-  [GroupChatArea] color=MainStatusBackColor -> bg.panel kept: an earlier reference set it
+  [GroupChatArea] color=MainStatusBackColor -> chat.bg kept: an earlier reference set it
   [GroupChatEdit] color=MainStatusBackColor -> bg.input kept: an earlier reference set it
   [GroupChatInfoView] color=MainListBackColor -> profile.bg kept: an earlier reference set it
   [GroupChatInfoView] text.color=MainTextColor -> profile.text kept: an earlier reference set it
@@ -214,10 +214,17 @@ Contrast changes (minimal Oklab-lightness walk) (41 made)
   progress.fill: #252b2f -> #686f73 (1.4.11 progress.fill on progress.bg: 1.07:1 -> 3.01:1, required 3.00:1)
   selection.text: #8d9192 -> #8e9394 (1.4.11 .form-btn-primary icon selection.text on accent.fill 100% over bg.dark: 2.96:1 -> 3.01:1, required 3.00:1)
 
-Derived roles (the source names none; derived from its colours) (46)
+Derived roles (the source names none; derived from its colours) (53)
   accent.fg: #ffffff
   accent.text: #8a8d8e
+  bg.panel: #20252b
   bg.secondary: #151a1e
+  chat.peer.link: #8a8d8e
+  chat.peer.name: #aaafb0
+  chat.peer.text: #b3b9ba
+  chat.self.link: #8a8d8e
+  chat.self.name: #b3b9ba
+  chat.self.text: #b3b9ba
   control-border: #6e6e6e
   danger.fg: #ffffff
   danger.fill: #c24645

@@ -112,15 +112,19 @@ fn put(
 /// The secondary panels' ground starts at the pack's InfoView ground
 /// (`profile.bg`) where the pack names one: Xfire skins author their
 /// raised panes in that colour, and the InfoView keeps it as its own role
-/// however far the walk then moves `bg.secondary`.
+/// however far the walk then moves `bg.secondary`; the panels' ground
+/// starts at its chat view ground (`chat.bg`) the same way.
 pub fn grounds(tokens: &mut BTreeMap<String, TokenValue>) -> Vec<&'static str> {
-    let Some((ground, text)) = pack_roles::seeds(tokens) else {
-        return Vec::new();
-    };
-    let primary = rgb(tokens, "bg.primary").unwrap_or(ground);
+    // Before the seeds: a pack's view grounds are its grounds.
     let mut set = Vec::new();
     let info = rgb(tokens, "profile.bg");
     put(tokens, &mut set, "bg.secondary", info);
+    let chat = rgb(tokens, "chat.bg");
+    put(tokens, &mut set, "bg.panel", chat);
+    let Some((ground, text)) = pack_roles::seeds(tokens) else {
+        return set;
+    };
+    let primary = rgb(tokens, "bg.primary").unwrap_or(ground);
     for id in GROUNDS.into_iter().chain(BODY_GROUNDS) {
         put(tokens, &mut set, id, Some(primary));
     }

@@ -21,23 +21,23 @@ Colour groups (15 defined)
   MenuTextCG RGBA(255,255,255,0) -> token menubar.text
   UserNameCG RGBA(255,255,255,0) -> token self.name
   HeaderColor RGBA(0,0,0,0) -> image shift (baked)
-  ChatBGCG RGBA(255,255,255,0) -> token bg.panel
+  ChatBGCG RGBA(255,255,255,0) -> token chat.bg
   InGameChatTextColor RGBA(255,255,255,0) -> dropped: in-game overlay (E7.5 research)
   FriendsFavoritesText RGBA(0,0,255,0) -> dropped: server browser
   AllServersText RGBA(255,255,0,0) -> dropped: server browser
   DownloadText RGBA(0,255,0,0) -> dropped: the download manager's tab label
   Friend RGBA(0,84,12,0) -> token text.base
   FriendofFriend RGBA(84,65,0,0) -> dropped: friends of friends (E7.8 research)
-  AllServers RGBA(169,108,30,0) -> not mapped: no registry role chat.peer.text yet
+  AllServers RGBA(169,108,30,0) -> token chat.peer.text
   Select RGBA(0,0,0,0) -> token accent.fill
   Label RGBA(255,255,255,0) -> token selection.text
   InfoViewHyperlink RGBA(0,84,12,0) -> token profile.link
   ProgressFill RGBA(128,128,128,0) -> token progress.fill
 Colour roles by reference (5)
   [BuddyView] text.color_selectedtext=Label -> selection.text kept: its role-named colour wins
-  [ChatArea] colorgroup=ChatBGCG -> bg.panel kept: its role-named colour wins
+  [ChatArea] colorgroup=ChatBGCG -> chat.bg kept: its role-named colour wins
   [ChatEdit] colorgroup=ChatBGCG -> token bg.input
-  [ChatArea] colorgroup=ChatBGCG -> bg.panel kept: its role-named colour wins
+  [ChatArea] colorgroup=ChatBGCG -> chat.bg kept: its role-named colour wins
   [ChatEdit] colorgroup=ChatBGCG -> bg.input kept: an earlier reference set it
 
 Regions
@@ -142,7 +142,7 @@ Dropped
     ingame/c_ingame_x.gif
     strings.ini
 
-Contrast changes (minimal Oklab-lightness walk) (38 made)
+Contrast changes (minimal Oklab-lightness walk) (39 made)
   text.base: #00540c -> #00520a (1.4.3 text.base on accent.fill 30.0% over bg.dark: 4.40:1 -> passes, required 4.50:1)
   focus-outline: #0b5cad -> #0b5cad (1.4.11 *:focus-visible boundary focus-outline on accent.fill 25% over bg.dark: 2.46:1 -> passes, required 3.00:1)
   text.base: #00520a -> #004a00 (1.4.3 .community-item hovered text.base on overlay 5% over accent.fill 30% over bg.dark: 4.06:1 -> passes, required 4.50:1)
@@ -175,6 +175,7 @@ Contrast changes (minimal Oklab-lightness walk) (38 made)
   status.offline: #434343 -> #363636 (1.4.3 .pending-btn-block text.on-fill on status.offline tint.fill over bg.dark: 3.69:1 -> passes, required 4.50:1)
   text.dim: #454545 -> #3d3c3c (1.4.3 .thread-list-item-meta text.dim on bg.dark: 4.12:1 -> 10.99:1, required 4.50:1)
   self.name: #ffffff -> #767676 (1.4.3 self.name on bg.dark: 1.00:1 -> 4.54:1, required 4.50:1)
+  chat.peer.text: #a96c1e -> #a6691a (1.4.3 chat.peer.text on chat.bg: 4.32:1 -> 4.50:1, required 4.50:1)
   menubar.bg: #7b7b7b -> #767676 (1.4.3 menubar.text on menubar.bg: 4.23:1 -> 4.54:1, required 4.50:1)
   menu.bg: #7b7b7b -> #595959 (1.4.6 menu.text on menu.bg: 4.23:1 -> 7.00:1, required 7.00:1)
   menu.bg: #595959 -> #555555 (1.4.3 menu.text-disabled on menu.bg: 4.27:1 -> 4.54:1, required 4.50:1)
@@ -182,12 +183,18 @@ Contrast changes (minimal Oklab-lightness walk) (38 made)
   titlebar.end: #bfbfbf -> #d3d3d3 (1.4.3 .xfire-titlebar-btn titlebar.text on titlebar.end: 4.15:1 -> 4.50:1, required 4.50:1)
   titlebar.start: #aeaeae -> #d3d3d2 (1.4.3 .xfire-titlebar-btn titlebar.text on titlebar.start: 3.83:1 -> 4.50:1, required 4.50:1)
 
-Derived roles (the source names none; derived from its colours) (49)
+Derived roles (the source names none; derived from its colours) (55)
   accent.fg: #ffffff
   accent.text: #002e00
+  bg.panel: #ffffff
   bg.primary: #ffffff
   bg.secondary: #ffffff
   bg.status: #ffffff
+  chat.peer.link: #548151
+  chat.peer.name: #3d3c3c
+  chat.self.link: #548151
+  chat.self.name: #002e00
+  chat.self.text: #002e00
   danger.fg: #ffffff
   danger.fill: #730010
   danger.text: #730010

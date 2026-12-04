@@ -57,6 +57,11 @@ const SELF_NAME: &[Constraint] = &on(&["bg.dark"], 450);
 /// WCAG 1.4.3: InfoView text on the pack's InfoView ground, and on the
 /// panel where no pack mounts the Infoview.
 const PROFILE_TEXT: &[Constraint] = &on(&["profile.bg", "bg.panel"], 450);
+/// WCAG 1.4.3: a transcript's names and words on the chat's ground, and on
+/// the window ground a community's transcript sits on.
+const CHAT_TEXT: &[Constraint] = &on(&["chat.bg", "bg.dark"], 450);
+/// WCAG 1.4.3: a transcript link's title on its preview card.
+const CHAT_LINK: &[Constraint] = &on(&["bg.secondary"], 450);
 
 /// The title-bar ground of a window that draws no pack art (Settings,
 /// plan SB1). An Xfire import writes the mean colours of the pack's own
@@ -216,6 +221,77 @@ pub const DIALOG: &[TokenEntry] = &[
             "--color-xfire-profile-link",
             c4("#5fa8d3", "#0a5a9c", "#8cc4ff", "#0b4f8a"),
             PROFILE_TEXT,
+        ),
+        "link",
+    ),
+    // Xfire's chat view ground (`ChatViewBGCG`, `ChatViewCG`, `ChatBGCG`, the
+    // `[ChatArea]` colour group), apart from its toolbar and other panels.
+    same_as(
+        row(
+            "chat.bg",
+            "--color-xfire-chat-bg",
+            c4("#1e1e1e", "#ffffff", "#000000", "#ffffff"),
+            NONE,
+        ),
+        "bg.panel",
+    ),
+    // The user's own name in a transcript (`ChatPersonalNameCG`, `ChatPersonalCG`).
+    same_as(
+        row(
+            "chat.self.name",
+            "--color-xfire-chat-self-name",
+            c4("#e7e7e7", "#1a1a1a", "#ffffff", "#000000"),
+            CHAT_TEXT,
+        ),
+        "text.base",
+    ),
+    // The user's own words (`ChatPersonalTextCG`).
+    same_as(
+        row(
+            "chat.self.text",
+            "--color-xfire-chat-self-text",
+            c4("#e7e7e7", "#1a1a1a", "#ffffff", "#000000"),
+            CHAT_TEXT,
+        ),
+        "text.base",
+    ),
+    // A link the user sent (`ChatPersonalHyperLinkCG`).
+    same_as(
+        row(
+            "chat.self.link",
+            "--color-xfire-chat-self-link",
+            c4("#5fa8d3", "#0a5a9c", "#8cc4ff", "#0b4f8a"),
+            CHAT_LINK,
+        ),
+        "link",
+    ),
+    // The other party's name (`ChatOtherNameCG`, `ChatOtherCG`).
+    same_as(
+        row(
+            "chat.peer.name",
+            "--color-xfire-chat-peer-name",
+            c4("#8fb9d7", "#0d4363", "#ffffff", "#000000"),
+            CHAT_TEXT,
+        ),
+        "text.dim",
+    ),
+    // The other party's words (`ChatOtherTextCG`).
+    same_as(
+        row(
+            "chat.peer.text",
+            "--color-xfire-chat-peer-text",
+            c4("#e7e7e7", "#1a1a1a", "#ffffff", "#000000"),
+            CHAT_TEXT,
+        ),
+        "text.base",
+    ),
+    // A link the other party sent (`ChatOtherHyperLinkCG`).
+    same_as(
+        row(
+            "chat.peer.link",
+            "--color-xfire-chat-peer-link",
+            c4("#5fa8d3", "#0a5a9c", "#8cc4ff", "#0b4f8a"),
+            CHAT_LINK,
         ),
         "link",
     ),

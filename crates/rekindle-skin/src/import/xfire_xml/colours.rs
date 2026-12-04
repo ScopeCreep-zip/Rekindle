@@ -34,14 +34,14 @@ const SERVERS: Target = Target::Dropped("server browser and file depth colours")
 pub const NAMES: &[(&str, Target)] = &[
     ("BlackCG", Target::Dropped("XIG only")),
     ("ChatEditBGCG", Target::Token("bg.input")),
-    ("ChatOtherHyperLinkCG", Target::NoRole("chat.peer.link")),
-    ("ChatOtherNameCG", Target::NoRole("chat.peer.name")),
-    ("ChatOtherTextCG", Target::NoRole("chat.peer.text")),
-    ("ChatPersonalHyperLinkCG", Target::NoRole("chat.self.link")),
-    ("ChatPersonalNameCG", Target::NoRole("chat.self.name")),
-    ("ChatPersonalTextCG", Target::NoRole("chat.self.text")),
+    ("ChatOtherHyperLinkCG", Target::Token("chat.peer.link")),
+    ("ChatOtherNameCG", Target::Token("chat.peer.name")),
+    ("ChatOtherTextCG", Target::Token("chat.peer.text")),
+    ("ChatPersonalHyperLinkCG", Target::Token("chat.self.link")),
+    ("ChatPersonalNameCG", Target::Token("chat.self.name")),
+    ("ChatPersonalTextCG", Target::Token("chat.self.text")),
     ("ChatTitleCG", Target::Token("titlebar.text")),
-    ("ChatViewBGCG", Target::Token("bg.panel")),
+    ("ChatViewBGCG", Target::Token("chat.bg")),
     ("DisabledText", Target::Token("text.disabled")),
     // Symbiosis's spelling of the same role (its components' `Disabled`
     // text states name it).

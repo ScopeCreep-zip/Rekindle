@@ -57,8 +57,8 @@ const LISTS: &[&str] = &["BuddyView", "XfireView"];
 pub const COMPONENT_ROLES: &[(&[&str], &str, &str)] = &[
     (LISTS, "colorgroup", "bg.primary"),
     (LISTS, "color", "bg.primary"),
-    (&["ChatArea", "GroupChatArea"], "colorgroup", "bg.panel"),
-    (&["ChatArea", "GroupChatArea"], "color", "bg.panel"),
+    (&["ChatArea", "GroupChatArea"], "colorgroup", "chat.bg"),
+    (&["ChatArea", "GroupChatArea"], "color", "chat.bg"),
     (&["ChatEdit", "GroupChatEdit"], "colorgroup", "bg.input"),
     (&["ChatEdit", "GroupChatEdit"], "color", "bg.input"),
     (INFO, "colorgroup", "profile.bg"),

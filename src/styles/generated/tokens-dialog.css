@@ -82,6 +82,48 @@
   initial-value: #5fa8d3;
 }
 
+@property --color-xfire-chat-bg {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #1e1e1e;
+}
+
+@property --color-xfire-chat-self-name {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #e7e7e7;
+}
+
+@property --color-xfire-chat-self-text {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #e7e7e7;
+}
+
+@property --color-xfire-chat-self-link {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #5fa8d3;
+}
+
+@property --color-xfire-chat-peer-name {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #8fb9d7;
+}
+
+@property --color-xfire-chat-peer-text {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #e7e7e7;
+}
+
+@property --color-xfire-chat-peer-link {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #5fa8d3;
+}
+
 @property --color-xfire-menubar-bg {
   syntax: "<color>";
   inherits: true;
@@ -174,6 +216,13 @@
   --color-xfire-profile-friend-text: #e7e7e7;
   --color-xfire-profile-offline-text: #909090;
   --color-xfire-profile-link: #5fa8d3;
+  --color-xfire-chat-bg: #1e1e1e;
+  --color-xfire-chat-self-name: #e7e7e7;
+  --color-xfire-chat-self-text: #e7e7e7;
+  --color-xfire-chat-self-link: #5fa8d3;
+  --color-xfire-chat-peer-name: #8fb9d7;
+  --color-xfire-chat-peer-text: #e7e7e7;
+  --color-xfire-chat-peer-link: #5fa8d3;
   --color-xfire-menubar-bg: #0a0a0a;
   --color-xfire-menubar-text: #8fb9d7;
   --color-xfire-menu-bg: #0a0a0a;
@@ -202,6 +251,13 @@
     --color-xfire-profile-friend-text: #1a1a1a;
     --color-xfire-profile-offline-text: #5b5b5b;
     --color-xfire-profile-link: #0a5a9c;
+    --color-xfire-chat-bg: #fff;
+    --color-xfire-chat-self-name: #1a1a1a;
+    --color-xfire-chat-self-text: #1a1a1a;
+    --color-xfire-chat-self-link: #0a5a9c;
+    --color-xfire-chat-peer-name: #0d4363;
+    --color-xfire-chat-peer-text: #1a1a1a;
+    --color-xfire-chat-peer-link: #0a5a9c;
     --color-xfire-menubar-bg: #fff;
     --color-xfire-menubar-text: #0d4363;
     --color-xfire-menu-bg: #fff;

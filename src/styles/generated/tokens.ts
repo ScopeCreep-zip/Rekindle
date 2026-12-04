@@ -72,6 +72,13 @@ export type SkinTokenId =
   | "profile.friend-text"
   | "profile.offline-text"
   | "profile.link"
+  | "chat.bg"
+  | "chat.self.name"
+  | "chat.self.text"
+  | "chat.self.link"
+  | "chat.peer.name"
+  | "chat.peer.text"
+  | "chat.peer.link"
   | "menubar.bg"
   | "menubar.text"
   | "menu.bg"
@@ -187,6 +194,13 @@ const CSS_PROPERTY: Readonly<Record<SkinTokenId, string>> = {
   "profile.friend-text": "--color-xfire-profile-friend-text",
   "profile.offline-text": "--color-xfire-profile-offline-text",
   "profile.link": "--color-xfire-profile-link",
+  "chat.bg": "--color-xfire-chat-bg",
+  "chat.self.name": "--color-xfire-chat-self-name",
+  "chat.self.text": "--color-xfire-chat-self-text",
+  "chat.self.link": "--color-xfire-chat-self-link",
+  "chat.peer.name": "--color-xfire-chat-peer-name",
+  "chat.peer.text": "--color-xfire-chat-peer-text",
+  "chat.peer.link": "--color-xfire-chat-peer-link",
   "menubar.bg": "--color-xfire-menubar-bg",
   "menubar.text": "--color-xfire-menubar-text",
   "menu.bg": "--color-xfire-menu-bg",

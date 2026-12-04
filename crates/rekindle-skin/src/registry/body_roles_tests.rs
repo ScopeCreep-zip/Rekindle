@@ -117,3 +117,17 @@ fn the_secondary_ground_starts_at_the_packs_infoview_ground() {
     assert_eq!(rgb_at(&t, "bg.secondary"), [0x30, 0x40, 0x50]);
     assert!(set.contains(&"bg.secondary"));
 }
+
+/// Fail-without: the chat view ground moved to `chat.bg` and the panels'
+/// ground fell to the pack's list ground.
+#[test]
+fn the_panel_ground_starts_at_the_packs_chat_view_ground() {
+    let mut t = BTreeMap::from([
+        ("bg.primary".to_owned(), colour([0x10, 0x10, 0x10])),
+        ("chat.bg".to_owned(), colour([0x24, 0x28, 0x30])),
+        ("text.base".to_owned(), colour([0xe0, 0xe0, 0xe0])),
+    ]);
+    let set = grounds(&mut t);
+    assert_eq!(rgb_at(&t, "bg.panel"), [0x24, 0x28, 0x30]);
+    assert!(set.contains(&"bg.panel"));
+}

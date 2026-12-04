@@ -76,9 +76,9 @@ Colour roles by reference (18)
   [InfoView] text.color_hyperlink=InfoViewHyperlink -> token profile.link
   [InfoView] text.color_hyperlink=InfoViewHyperlink -> token link
   [InfoView] text.color_offline=InfoViewOfflineText -> token profile.offline-text
-  [ChatArea] color=ChatBGCG -> token bg.panel
+  [ChatArea] color=ChatBGCG -> token chat.bg
   [ChatEdit] color=ChatBGCG -> token bg.input
-  [GroupChatArea] colorgroup=ChatBGCG -> bg.panel kept: an earlier reference set it
+  [GroupChatArea] colorgroup=ChatBGCG -> chat.bg kept: an earlier reference set it
   [GroupChatEdit] color=ChatBGCG -> bg.input kept: an earlier reference set it
   [GroupInfoView] color=DialogCG -> profile.bg kept: an earlier reference set it
   [GroupInfoView] text.color=InfoViewText -> profile.text kept: an earlier reference set it
@@ -249,10 +249,17 @@ Contrast changes (minimal Oklab-lightness walk) (30 made)
   status.away-text: #bd8e00 -> #c2920f (1.4.3 .timeout-indicator status.away-text on status.away 34% over bg.dark: 4.26:1 -> 4.50:1, required 4.50:1)
   titlebar.start: #01325a -> #002d55 (1.4.3 .xfire-titlebar-btn titlebar.text on titlebar.start: 4.32:1 -> 4.50:1, required 4.50:1)
 
-Derived roles (the source names none; derived from its colours) (41)
+Derived roles (the source names none; derived from its colours) (48)
   accent.fg: #ffffff
+  bg.panel: #000000
   bg.primary: #000000
   bg.secondary: #000000
+  chat.peer.link: #287cce
+  chat.peer.name: #7ea8d1
+  chat.peer.text: #cccccc
+  chat.self.link: #287cce
+  chat.self.name: #cccccc
+  chat.self.text: #cccccc
   danger.fg: #ffffff
   danger.fill: #ac3033
   danger.text: #e86964

@@ -217,12 +217,15 @@
 .chat-mention-role	text	var(--color-xfire-mention-role)	--color-xfire-mention-role 20% over --color-xfire-bg-panel	1.0	false
 .chat-mention-self	text	var(--color-xfire-mention-self)	--color-xfire-mention-self 28% over --color-xfire-bg-dark	1.0	false
 .chat-mention-self	text	var(--color-xfire-mention-self)	--color-xfire-mention-self 28% over --color-xfire-bg-panel	1.0	false
-.chat-message-body	text	var(--color-xfire-text)	--color-xfire-bg-dark	1.0	false
-.chat-message-body	text	var(--color-xfire-text)	--color-xfire-bg-panel	1.0	false
-.chat-message-sender-other	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
-.chat-message-sender-other	text	var(--color-xfire-text-dim)	--color-xfire-bg-panel	1.0	false
-.chat-message-sender-self	text	var(--color-xfire-text)	--color-xfire-bg-dark	1.0	false
-.chat-message-sender-self	text	var(--color-xfire-text)	--color-xfire-bg-panel	1.0	false
+.chat-message-body	text	var(--color-xfire-chat-peer-text)	--color-xfire-bg-dark	1.0	false
+.chat-message-body	text	var(--color-xfire-chat-peer-text)	--color-xfire-chat-bg	1.0	false
+.chat-message-own .chat-message-body	text	var(--color-xfire-chat-self-text)	--color-xfire-bg-dark	1.0	false
+.chat-message-own .chat-message-body	text	var(--color-xfire-chat-self-text)	--color-xfire-chat-bg	1.0	false
+.chat-message-own .message-link-preview-title	text	var(--color-xfire-chat-self-link)	--color-xfire-bg-secondary	1.0	false
+.chat-message-sender-other	text	var(--color-xfire-chat-peer-name)	--color-xfire-bg-dark	1.0	false
+.chat-message-sender-other	text	var(--color-xfire-chat-peer-name)	--color-xfire-chat-bg	1.0	false
+.chat-message-sender-self	text	var(--color-xfire-chat-self-name)	--color-xfire-bg-dark	1.0	false
+.chat-message-sender-self	text	var(--color-xfire-chat-self-name)	--color-xfire-chat-bg	1.0	false
 .chat-message-timestamp	text	var(--color-xfire-text-timestamp)	--color-xfire-bg-dark	1.0	false
 .chat-message-timestamp	text	var(--color-xfire-text-timestamp)	--color-xfire-bg-panel	1.0	false
 .chat-peer-status	text	var(--color-xfire-text-dim)	--color-xfire-bg-panel 80% over --color-xfire-bg-dark	1.0	false
@@ -519,7 +522,7 @@
 .message-input:disabled::placeholder	text	var(--color-xfire-text-disabled)	--color-xfire-bg-input	1.0	false
 .message-link-preview-description	text	var(--color-xfire-text-secondary)	--color-xfire-bg-secondary	1.0	false
 .message-link-preview-site	text	var(--color-xfire-text-dim)	--color-xfire-bg-secondary	1.0	false
-.message-link-preview-title	text	var(--color-xfire-text-primary)	--color-xfire-bg-secondary	1.0	false
+.message-link-preview-title	text	var(--color-xfire-chat-peer-link)	--color-xfire-bg-secondary	1.0	false
 .message-list-mod-btn	text	var(--color-xfire-text-dim)	--color-xfire-bg-panel	1.0	false
 .message-list-mod-btn:hover	text	var(--color-xfire-text)	--color-xfire-bg-panel	1.0	false
 .message-list-selection-btn	text	var(--color-xfire-text)	--color-xfire-accent 15% over --color-xfire-accent 15% over --color-xfire-bg	1.0	false

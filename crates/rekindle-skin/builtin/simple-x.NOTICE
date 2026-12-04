@@ -40,11 +40,11 @@ Colour groups (55 defined)
   MenuHoverCG RGBA(0,0,0,0) -> image shift (baked)
   MenuDownCG RGBA(0,0,0,0) -> image shift (baked)
   MenuTextCG RGBA(255,255,255,0) -> token menubar.text
-  ChatViewCG RGBA(0,0,0,0) -> token bg.panel
-  ChatOtherCG RGBA(255,255,255,0) -> not mapped: no registry role chat.peer.name yet
-  ChatOtherTextCG RGBA(255,255,255,0) -> not mapped: no registry role chat.peer.text yet
-  ChatPersonalCG RGBA(255,255,255,0) -> not mapped: no registry role chat.self.name yet
-  ChatPersonalTextCG RGBA(255,255,255,0) -> not mapped: no registry role chat.self.text yet
+  ChatViewCG RGBA(0,0,0,0) -> token chat.bg
+  ChatOtherCG RGBA(255,255,255,0) -> token chat.peer.name
+  ChatOtherTextCG RGBA(255,255,255,0) -> token chat.peer.text
+  ChatPersonalCG RGBA(255,255,255,0) -> token chat.self.name
+  ChatPersonalTextCG RGBA(255,255,255,0) -> token chat.self.text
   TypingNotificationCG RGBA(0,0,0,0) -> not mapped: no registry role chat.typing.text yet
   HeaderText RGBA(255,255,255,0) -> token text.secondary
   HeaderColor RGBA(0,0,0,0) -> image shift (baked)
@@ -73,9 +73,9 @@ Colour roles by reference (8)
   [StatusEdit] text.color=StatusCG -> text.status kept: its role-named colour wins
   [StatusEdit] text.background=StatusBackgroundCG -> bg.status kept: its role-named colour wins
   [BuddyView] colorgroup=BuddyViewBG -> bg.primary kept: its role-named colour wins
-  [ChatArea] colorgroup=ChatViewCG -> bg.panel kept: its role-named colour wins
+  [ChatArea] colorgroup=ChatViewCG -> chat.bg kept: its role-named colour wins
   [ChatEdit] colorgroup=ChatViewCG -> token bg.input
-  [ChatArea] colorgroup=ChatViewCG -> bg.panel kept: its role-named colour wins
+  [ChatArea] colorgroup=ChatViewCG -> chat.bg kept: its role-named colour wins
   [ChatEdit] colorgroup=ChatViewCG -> bg.input kept: an earlier reference set it
 
 Regions
@@ -200,10 +200,13 @@ Contrast changes (minimal Oklab-lightness walk) (15 made)
   status.offline: #666666 -> #696969 (1.4.11 .status-dot-offline status.offline on accent.fill 30% over bg.dark: 2.88:1 -> passes, required 3.00:1)
   selection.text: #000000 -> #e4e4e4 (1.4.3 selection.text on accent.fill: 3.65:1 -> 4.51:1, required 4.50:1)
 
-Derived roles (the source names none; derived from its colours) (39)
+Derived roles (the source names none; derived from its colours) (42)
   accent.fg: #ffffff
   accent.text: #ffffff
+  bg.panel: #000000
   bg.secondary: #000000
+  chat.peer.link: #7a7a79
+  chat.self.link: #7a7a79
   danger.fg: #ffffff
   danger.fill: #af3436
   danger.text: #f2736d

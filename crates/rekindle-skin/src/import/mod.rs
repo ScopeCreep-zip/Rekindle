@@ -205,10 +205,12 @@ impl Control {
     }
 }
 
-/// The base an imported palette is validated on: light when `bg.panel` is
-/// light (relative luminance above 0.179), else dark.
+/// The base an imported palette is validated on: light when `bg.panel`
+/// (else the chat view's ground, `chat.bg`, which seeds it) is light
+/// (relative luminance above 0.179), else dark.
 pub(crate) fn base_of(tokens: &BTreeMap<String, TokenValue>) -> (SkinBase, Base) {
-    let ground = tokens.get("bg.panel").and_then(|v| match v {
+    let panel = tokens.get("bg.panel").or_else(|| tokens.get("chat.bg"));
+    let ground = panel.and_then(|v| match v {
         TokenValue::Color { r, g, b, .. } => Some([*r, *g, *b]),
         _ => None,
     });
