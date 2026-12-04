@@ -10,7 +10,6 @@ dep we should be replacing for principled reasons.
 The cadence is **quarterly**, run by the project maintainer (or
 delegated) on the first Monday of the quarter.
 
-
 ## Declared dependency freshness
 
 Use the newest stable, non-yanked crates.io release for each dependency
