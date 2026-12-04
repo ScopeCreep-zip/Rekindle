@@ -219,6 +219,7 @@ pub fn stylesheet(bytes: &[u8], address: &str) -> Result<Stylesheet, SkinError> 
         })
         .collect();
     css.push_str(&shape::layered(&frames, &trees));
+    shape::chat_strip::css(&mut css);
     Ok(Stylesheet {
         base: v.base,
         shells: shells(m, &trees, &shared, &base, &images)?,

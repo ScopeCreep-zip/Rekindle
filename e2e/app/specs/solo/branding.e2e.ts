@@ -115,6 +115,7 @@ async function groupHeaderFindings(): Promise<string[]> {
     if (header.scrollWidth > header.clientWidth || header.scrollHeight > header.clientHeight) {
       faults.push("group chat header has scroll overflow");
     }
+    const controls: { name: string; rect: DOMRect }[] = [];
     for (const el of header.querySelectorAll("button, input, .group-chat-member")) {
       if (!el.checkVisibility()) continue;
       const rect = el.getBoundingClientRect();
@@ -127,6 +128,15 @@ async function groupHeaderFindings(): Promise<string[]> {
       ) {
         faults.push(`${name} extends outside the group header`);
       }
+      const overlap = controls.find(
+        ({ rect: other }) =>
+          rect.left < other.right &&
+          rect.right > other.left &&
+          rect.top < other.bottom &&
+          rect.bottom > other.top
+      );
+      if (overlap) faults.push(`${name} overlaps ${overlap.name}`);
+      controls.push({ name, rect });
       if (!el.matches("button, input")) continue;
       const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
       if (!el.contains(hit)) faults.push(`${name}'s centre misses its control`);

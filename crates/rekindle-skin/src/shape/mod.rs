@@ -15,6 +15,7 @@
 //! shape.
 
 mod build;
+pub(crate) mod chat_strip;
 mod check;
 mod composite;
 pub mod css;

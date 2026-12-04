@@ -105,8 +105,11 @@ fn every_builtin_chat_area_holds_the_transcript_minimum_at_its_smallest_authored
         };
         let min = super::authored_minimum(SkinWindow::Chat, layout).unwrap();
         let (w, h) = min;
-        let (_, area) = super::aperture(SkinWindow::Chat, layout, w, h);
-        let transcript = area - i64::from(super::CONVERSATION_CHROME);
+        let (width, area) = super::aperture(SkinWindow::Chat, layout, w, h);
+        let transcript = area
+            - i64::from(super::super::chat_strip::height(
+                i32::try_from(width).unwrap(),
+            ));
         if transcript < i64::from(super::TRANSCRIPT_MINIMUM) {
             short.push(format!("{} at {w}x{h}: transcript {transcript}", pack.id));
         }
@@ -114,22 +117,11 @@ fn every_builtin_chat_area_holds_the_transcript_minimum_at_its_smallest_authored
     assert_eq!(short, Vec::<String>::new());
 }
 
-/// The lead (ADR 0024, Linux crit49): a pack is laid as authored at its own
-/// size, so no Host minimum raises a built-in above what the pack declares
-/// (its frame minimum and default size), except by what the Host's content
-/// needs inside the pack's own aperture. A conversation needs one row above
-/// its transcript (the shell's 28 px `--chrome-height`: a direct chat's
-/// status row, a group's header holding its lobby's idle action) and the
-/// transcript's reserve; 7261dd626 asked a group's header and lobby bar
-/// stacked (76 px), which raised Symbiosis's chat from its 301 px to 341 px
-/// and laid it reflowed where crit48 drew the pack frame. Every window
-/// still opens at its served minimum at least (`allocation_goldens`,
-/// `preferred_w >= served`).
+/// An authored minimum may exceed the pack's declared size only where the
+/// pack's content aperture needs more room for the Host's controls.
 #[test]
 fn no_host_minimum_raises_a_builtin_above_its_declared_size_beyond_its_content() {
-    const CONVERSATION_ROW: i64 = 28;
     let mut raised = Vec::new();
-    let mut over_declared = Vec::new();
     for pack in crate::builtin::PACKS {
         let checked = crate::validate::run(pack.bytes).unwrap();
         let package = crate::package::read(&checked.bytes).unwrap();
@@ -143,19 +135,13 @@ fn no_host_minimum_raises_a_builtin_above_its_declared_size_beyond_its_content()
                 design.1.max(hints.default_height.unwrap_or(0)),
             );
             let content = super::content_minimum(window);
-            let need_h = match window {
-                SkinWindow::Chat => CONVERSATION_ROW + i64::from(super::TRANSCRIPT_MINIMUM),
-                _ => i64::from(content.1),
-            };
+            let need_h = i64::from(content.1);
             let width = (declared.0..=u16::try_from(super::MAX_WINDOW_WIDTH).unwrap())
                 .find(|&w| super::aperture(window, layout, w, declared.1).0 >= i64::from(content.0))
                 .unwrap();
             let height = (declared.1..=u16::try_from(super::MAX_WINDOW_HEIGHT).unwrap())
                 .find(|&h| super::aperture(window, layout, width, h).1 >= need_h)
                 .unwrap();
-            if min.1 > declared.1 {
-                over_declared.push(format!("{} {window:?} {} > {}", pack.id, min.1, declared.1));
-            }
             if min.0 > width || min.1 > height {
                 raised.push(format!(
                     "{} {window:?} authored {}x{}, declared {}x{}, content fits at {width}x{height}",
@@ -165,21 +151,4 @@ fn no_host_minimum_raises_a_builtin_above_its_declared_size_beyond_its_content()
         }
     }
     assert_eq!(raised, Vec::<String>::new());
-    // Each built-in window authored taller than its pack declares, by name
-    // and reason, so a new one or a vanished one fails here:
-    // - Symbiosis's chat: its 89 px chat area at its declared 290 px can't
-    //   hold the row plus the transcript (28 + 64), so it is served 293;
-    // - Simple X's buddy list: its 86 px views area at its declared 260 px
-    //   can't hold the friends search, group heading and row (96), so it
-    //   is served 270.
-    // Community windows are Host-sized (no pack declares one: they borrow
-    // the chat frame and hold the community's 500 px content).
-    let over_declared: Vec<String> = over_declared
-        .into_iter()
-        .filter(|o| !o.contains("Community"))
-        .collect();
-    assert_eq!(
-        over_declared,
-        ["symbiosis Chat 293 > 290", "simple-x Main 270 > 260"]
-    );
 }

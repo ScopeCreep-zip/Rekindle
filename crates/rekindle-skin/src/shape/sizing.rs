@@ -5,14 +5,7 @@ use rekindle_types::dto::skin_tree::{NodeRole, SlotKey};
 
 use super::{content_area, min_window, MAX_WINDOW_HEIGHT, MAX_WINDOW_WIDTH};
 
-/// The row a conversation lays above its transcript in the chat area: one
-/// line of the shell's `--chrome-height` (28 px), a direct chat's status row
-/// or a group's header, which holds its lobby's idle action on the same
-/// line (skin-tree.css). The lead (ADR 0024, Linux crit49): a Host minimum
-/// never raises a pack above its declared size, so the authored chat area
-/// gives the transcript its room from the Host's rows, not by growing the
-/// window (7261dd626 asked a group's header and lobby bar stacked, 76 px,
-/// and raised Symbiosis's chat from 301 px to 341 px).
+/// The direct conversation's status row at the authored width.
 pub const CONVERSATION_CHROME: u16 = 28;
 
 /// The transcript's reserved height (`.chat-message-area`, 4rem in
@@ -23,18 +16,23 @@ pub const TRANSCRIPT_MINIMUM: u16 = 64;
 /// CSS pixels required by the app's layout inside the pack's aperture.
 /// Direct and group chat share a shell and use the conversation floor.
 #[must_use]
-pub const fn content_minimum(window: SkinWindow) -> (u16, u16) {
+pub fn content_minimum(window: SkinWindow) -> (u16, u16) {
     const CONVERSATION_WIDTH: u16 = 380;
     match window {
         // The Files view has 64 px and 96 px fixed columns, two 6 px
         // gaps and two 6 px insets. Leave at least 24 px for the name.
         // Height leaves room for the friends search, group heading and row.
         SkinWindow::Main => (64 + 96 + 2 * 6 + 2 * 6 + 24, 96),
-        // The conversation layout's existing 380 px width includes room
-        // for the group member labels and actions in the single-line header.
-        // Height: the conversation's rows above the transcript and the
-        // transcript's reserved height.
-        SkinWindow::Chat => (CONVERSATION_WIDTH, CONVERSATION_CHROME + TRANSCRIPT_MINIMUM),
+        // Both conversation kinds share this frame. Budget for the larger
+        // header, with a full group roster and all of the Host's actions.
+        SkinWindow::Chat => {
+            let group_strip = u16::try_from(super::chat_strip::height(CONVERSATION_WIDTH.into()))
+                .expect("group strip height fits in u16");
+            (
+                CONVERSATION_WIDTH,
+                group_strip.max(CONVERSATION_CHROME) + TRANSCRIPT_MINIMUM,
+            )
+        }
         // The two nonshrinking rails are 170 px (.community-sidebar,
         // 14-sidebar-sections-servers-events.css) and 200 px (.right-panel,
         // 12-channel-settings-inline-slowmode-t.css). The middle keeps the

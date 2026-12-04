@@ -192,97 +192,102 @@ const GroupChat: Component<{ groupId: string }> = (props) => {
             >
               <For each={members()}>{(m) => <li class="group-chat-member">{m.label}</li>}</For>
             </ul>
-            <Show when={held()}>
-              <DisappearingTimerControl conversation={groupId} label={name()} />
-            </Show>
-            <Show
-              when={renaming() !== null}
-              fallback={
-                <button
-                  type="button"
-                  class="form-btn-secondary group-chat-action"
-                  aria-disabled={renameRefused() !== null ? "true" : undefined}
-                  aria-describedby={renameRefused() !== null ? "group-rename-reason" : undefined}
-                  title={renameRefused() ?? `Rename ${name()}`}
-                  onClick={() => renameRefused() === null && setRenaming(name())}
+            <div class="group-chat-actions">
+              <Show when={held()}>
+                <DisappearingTimerControl conversation={groupId} label={name()} compact />
+              </Show>
+              <Show
+                when={renaming() !== null}
+                fallback={
+                  <button
+                    type="button"
+                    class="form-btn-secondary group-chat-action group-chat-rename-control"
+                    aria-disabled={renameRefused() !== null ? "true" : undefined}
+                    aria-describedby={renameRefused() !== null ? "group-rename-reason" : undefined}
+                    title={renameRefused() ?? `Rename ${name()}`}
+                    onClick={() => renameRefused() === null && setRenaming(name())}
+                  >
+                    Rename
+                  </button>
+                }
+              >
+                <form
+                  class="group-chat-rename group-chat-rename-control"
+                  onSubmit={(e) => void rename(e)}
                 >
-                  Rename
-                </button>
-              }
-            >
-              <form class="group-chat-rename" onSubmit={(e) => void rename(e)}>
-                <input
-                  class="form-input group-chat-rename-input"
-                  aria-label={`New name for ${name()}`}
-                  value={renaming() ?? ""}
-                  onInput={(e) => setRenaming(e.currentTarget.value)}
-                  onKeyDown={(e) => e.key === "Escape" && setRenaming(null)}
-                  ref={(el) => queueMicrotask(() => el.select())}
-                />
-              </form>
-            </Show>
-            <button
-              type="button"
-              class="form-btn-secondary group-chat-action"
-              aria-disabled={
-                activeCall() === null &&
-                ourRing() === null &&
-                ringingCall() === null &&
-                callRefused() !== null
-                  ? "true"
-                  : undefined
-              }
-              title={
-                activeCall()
-                  ? "Leave the call"
+                  <input
+                    class="form-input group-chat-rename-input"
+                    aria-label={`New name for ${name()}`}
+                    value={renaming() ?? ""}
+                    onInput={(e) => setRenaming(e.currentTarget.value)}
+                    onKeyDown={(e) => e.key === "Escape" && setRenaming(null)}
+                    ref={(el) => queueMicrotask(() => el.select())}
+                  />
+                </form>
+              </Show>
+              <button
+                type="button"
+                class="form-btn-secondary group-chat-action group-chat-call"
+                aria-disabled={
+                  activeCall() === null &&
+                  ourRing() === null &&
+                  ringingCall() === null &&
+                  callRefused() !== null
+                    ? "true"
+                    : undefined
+                }
+                title={
+                  activeCall()
+                    ? "Leave the call"
+                    : ourRing()
+                      ? "Cancel the call"
+                      : ringingCall()
+                        ? "Join the call"
+                        : (callRefused() ?? `Call ${name()}`)
+                }
+                aria-description={
+                  activeCall() === null && ourRing() === null && ringingCall() === null
+                    ? (callRefused() ?? undefined)
+                    : undefined
+                }
+                onClick={pressCall}
+              >
+                {activeCall()
+                  ? "Leave call"
                   : ourRing()
-                    ? "Cancel the call"
+                    ? "Cancel call"
                     : ringingCall()
-                      ? "Join the call"
-                      : (callRefused() ?? `Call ${name()}`)
-              }
-              aria-description={
-                activeCall() === null && ourRing() === null && ringingCall() === null
-                  ? (callRefused() ?? undefined)
-                  : undefined
-              }
-              onClick={pressCall}
-            >
-              {activeCall()
-                ? "Leave call"
-                : ourRing()
-                  ? "Cancel call"
-                  : ringingCall()
-                    ? "Join call"
-                    : "Call"}
-            </button>
-            <button
-              type="button"
-              class="form-btn-secondary group-chat-action"
-              aria-disabled={inviteRefused() !== null ? "true" : undefined}
-              aria-describedby={inviteRefused() !== null ? "group-invite-reason" : undefined}
-              title={inviteRefused() ?? `Invite friends to ${name()}`}
-              onClick={() => inviteRefused() === null && setInviting(true)}
-            >
-              Invite…
-            </button>
-            <span class="sr-only" id="group-rename-reason">
-              {renameRefused()}
-            </span>
-            <span class="sr-only" id="group-invite-reason">
-              {inviteRefused()}
-            </span>
-            <button
-              type="button"
-              class="form-btn-secondary group-chat-leave"
-              aria-label={`Leave ${name()}`}
-              onClick={() => void leave()}
-            >
-              Leave
-            </button>
-            <Show when={held()}>
-              <GameLobbyCard groupId={groupId} memberNames={memberNames()} />
-            </Show>
+                      ? "Join call"
+                      : "Call"}
+              </button>
+              <button
+                type="button"
+                class="form-btn-secondary group-chat-action group-chat-invite"
+                aria-disabled={inviteRefused() !== null ? "true" : undefined}
+                aria-describedby={inviteRefused() !== null ? "group-invite-reason" : undefined}
+                title={inviteRefused() ?? `Invite friends to ${name()}`}
+                onClick={() => inviteRefused() === null && setInviting(true)}
+              >
+                Invite…
+              </button>
+              <span class="sr-only" id="group-rename-reason">
+                {renameRefused()}
+              </span>
+              <span class="sr-only" id="group-invite-reason">
+                {inviteRefused()}
+              </span>
+              <button
+                type="button"
+                class="form-btn-secondary group-chat-leave"
+                aria-label={`Leave ${name()}`}
+                onClick={() => void leave()}
+              >
+                Leave
+              </button>
+              <Show when={held()}>
+                <GameLobbyCard groupId={groupId} memberNames={memberNames()} />
+              </Show>
+            </div>
           </div>
           <Show when={roomError()}>
             {(message) => (

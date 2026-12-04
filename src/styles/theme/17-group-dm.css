@@ -60,15 +60,21 @@
     gap: 8px;
   }
 
-  /* The member list wraps onto its own line, the window's width, when the
-     controls beside it would leave it less than 14em (a narrow window). */
+  /* The Host budgets the roster and actions as separate rows. */
   .group-chat-header {
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
+    flex: none;
+    flex-direction: column;
     gap: 4px 8px;
     padding: 4px 8px;
     background: var(--color-xfire-bg-dark);
+  }
+
+  .group-chat-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: inherit;
   }
 
   .group-chat-header button {
@@ -76,28 +82,26 @@
     min-block-size: 24px;
   }
 
-  /* The names comma-separated (plan E2.6 GC1), each ellipsised as the
-     header narrows; a name that would shrink past its floor moves to the
-     next line rather than hiding a member. The full list is the title. */
+  .group-chat-actions > * {
+    flex: none;
+    max-inline-size: 100%;
+  }
+
+  .group-chat-actions > .chat-disappearing .chat-disappearing-panel {
+    inset-inline: 0 auto;
+  }
+
   .group-chat-members {
-    display: flex;
-    flex-wrap: wrap;
-    overflow: hidden;
-    gap: 0 4px;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 62px), 1fr));
+    column-gap: 4px;
     margin: 0;
     padding: 0;
     list-style: none;
-    flex: 1 1 14em;
-    min-width: 0;
   }
 
-  /* A name shrinks no further than four wide letters, the ellipsis and its
-     comma (5.5em: "WWWW…," at 11px; 5ch, the width of five digits, showed
-     three), so every member stays identifiable (r24 layout-friends, Linux,
-     group chat at 380x400). */
+  /* Each name has its own cell. The roster title has the full names. */
   .group-chat-member {
-    flex: 0 1 auto;
-    min-width: 5.5em;
     font-size: 11px;
     color: var(--color-xfire-text-dim);
     max-width: 100%;
@@ -114,7 +118,6 @@
      `button.secondary`: its colours, edge and button art), compact to the
      header (plan E7.7.7 e777n). */
   .group-chat-leave {
-    margin-left: auto;
     padding: 2px 8px;
     font-size: 10px;
   }
@@ -144,7 +147,7 @@
   }
 
   .group-chat-rename-input {
-    width: 14ch;
+    inline-size: 100%;
     padding: 1px 4px;
     font-size: 11px;
   }
@@ -169,14 +172,15 @@
 
   /* The idle lobby shares the header's flex line. A running lobby and
      its controls get the full width on the next line. */
-  .group-chat-header > .game-lobby {
+  .group-chat-actions > .game-lobby {
     padding: 0;
     border: 0;
   }
 
-  .group-chat-header > .game-lobby:has(.game-lobby-title, .game-lobby-error) {
+  .group-chat-actions > .game-lobby:has(.game-lobby-title, .game-lobby-error) {
     flex-basis: 100%;
     min-inline-size: 0;
+    overflow-wrap: anywhere;
   }
 
   .game-lobby-title,
