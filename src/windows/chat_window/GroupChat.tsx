@@ -178,7 +178,7 @@ const GroupChat: Component<{ groupId: string }> = (props) => {
       <div id="main-content" tabindex="-1" class="window-main">
         {/* The chat area is one mount (one Portal, one container) holding, in
          *  this order, the group's own controls (members, timer, rename,
-         *  invite, leave, its lobby) and then the messages: two mounts append
+         *  invite, leave and its lobby) and then the messages: two mounts append
          *  in effect order, and a skin re-applied could draw the messages
          *  above the controls. */}
         <SlotMount slot="chatArea">
@@ -280,6 +280,9 @@ const GroupChat: Component<{ groupId: string }> = (props) => {
             >
               Leave
             </button>
+            <Show when={held()}>
+              <GameLobbyCard groupId={groupId} memberNames={memberNames()} />
+            </Show>
           </div>
           <Show when={roomError()}>
             {(message) => (
@@ -292,9 +295,6 @@ const GroupChat: Component<{ groupId: string }> = (props) => {
             groupId={inviting() ? groupId : null}
             onClose={() => setInviting(false)}
           />
-          <Show when={held()}>
-            <GameLobbyCard groupId={groupId} memberNames={memberNames()} />
-          </Show>
           <MessageList
             messages={messages()}
             ownName={authState.displayName ?? "You"}

@@ -162,6 +162,18 @@
     border-top: 1px solid var(--color-xfire-border);
   }
 
+  /* The idle lobby shares the header's flex line. A running lobby and
+     its controls get the full width on the next line. */
+  .group-chat-header > .game-lobby {
+    padding: 0;
+    border: 0;
+  }
+
+  .group-chat-header > .game-lobby:has(.game-lobby-title, .game-lobby-error) {
+    flex-basis: 100%;
+    min-inline-size: 0;
+  }
+
   .game-lobby-title,
   .game-lobby-launched {
     display: flex;

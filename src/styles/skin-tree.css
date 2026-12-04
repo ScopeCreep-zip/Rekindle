@@ -317,10 +317,6 @@
   .skin-tree [data-skin-role="slot:chatSend"] .message-input-send-label {
     display: none;
   }
-  /* The app's own control row in the chat area (the 1:1 status, calls and
-   * safety number; the group's members, rename, invite, leave) keeps one line
-   * and scrolls sideways where the pack's box is narrow: no control is
-   * hidden, none wraps over the messages (Linux SK17-2 at min size). */
   /* A slot's shell part (components/skin-tree/slots.tsx): the portal's
    * container takes the slot's whole box as a flex column, so the part
    * fills it (a community layout, a message list) and never spills out
@@ -352,7 +348,7 @@
     height: auto;
     min-height: 0;
   }
-  .skin-tree [data-skin-role="slot:chatArea"] :is(.group-chat-header, .chat-peer-status) {
+  .skin-tree [data-skin-role="slot:chatArea"] .chat-peer-status {
     flex-wrap: nowrap;
     overflow-x: auto;
   }
@@ -366,32 +362,6 @@
   }
   .skin-tree [data-skin-role="slot:chatArea"] .chat-message-area {
     min-block-size: 4rem;
-  }
-  /* A group's idle lobby (only its "Host a game lobby" action) stands on
-   * the header's row, so the conversation keeps one row above its
-   * transcript (`CONVERSATION_CHROME`); a hosted lobby takes its own row
-   * under the header. */
-  .skin-tree [data-skin-role="slot:chatArea"] > .skin-slot-mount:has(> .group-chat-header) {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-rows: auto auto auto minmax(0, 1fr);
-  }
-  .skin-tree [data-skin-role="slot:chatArea"] > .skin-slot-mount > .group-chat-header {
-    grid-area: 1 / 1;
-  }
-  .skin-tree [data-skin-role="slot:chatArea"] > .skin-slot-mount > .game-lobby:not(:has(.game-lobby-title, .game-lobby-launched)) {
-    grid-area: 1 / 2;
-    justify-content: center;
-    border-top: none;
-  }
-  .skin-tree [data-skin-role="slot:chatArea"] > .skin-slot-mount > :is(.group-chat-error, .game-lobby:has(.game-lobby-title, .game-lobby-launched)) {
-    grid-column: 1 / -1;
-  }
-  .skin-tree [data-skin-role="slot:chatArea"] > .skin-slot-mount > .game-lobby:has(.game-lobby-title, .game-lobby-launched) {
-    grid-row: 3;
-  }
-  .skin-tree [data-skin-role="slot:chatArea"] > .skin-slot-mount:has(> .group-chat-header) > .chat-message-area {
-    grid-area: 4 / 1 / 5 / -1;
   }
   /* The scrollable peer toolbar clips any part of a ring outside it. */
   .skin-tree [data-skin-role="slot:chatArea"] .chat-peer-status button:focus-visible {
