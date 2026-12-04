@@ -50,7 +50,7 @@ ignore = [
     # kinds of invalid pin_project! input and every release to 0.2.18 was yanked; valid input expands
     # identically. No Rekindle crate uses pin_project!; async-lock rwlock/raw.rs, the one dependency
     # using project_replace with PinnedDrop, puts them on separate types.
-    { crate = "pin-project-lite@0.2.17", reason = "Veilid's locked version (veilid-core 0.5.8 and fork e1158844 pin 0.2.17; kept as Veilid ships it). Yanked 2026-12-02 with every release to 0.2.18 when 0.2.19's macro began rejecting invalid pin_project! input; no advisory; valid input expands identically. No Rekindle crate uses pin_project!, and the one dependency using project_replace with PinnedDrop (async-lock rwlock/raw.rs) puts them on separate types. Review by 2027-03-01" },
+    { crate = "pin-project-lite@0.2.17", reason = "Stock veilid-core 0.5.8 packages 0.2.17 in Cargo.lock. Yanked 2026-12-02 with every release to 0.2.18 when 0.2.19's macro began rejecting invalid pin_project! input; no advisory; valid input expands identically. No Rekindle crate uses pin_project!, and the one dependency using project_replace with PinnedDrop (async-lock rwlock/raw.rs) puts them on separate types. (review by 2027-03-01)" },
     # lru 0.7.8 (via reed-solomon-erasure 6.0.0, the latest release, which
     # pins lru ^0.7.8 <- rekindle-video FEC, in the desktop app). Advisory:
     # `LruCache::pop()` is not panic-safe; UB needs a key whose `Drop`
@@ -265,7 +265,7 @@ skip-tree = [
 unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = [ "https://github.com/rust-lang/crates.io-index" ]
-allow-git = []
+allow-git = [  ]
 
 [sources.allow-org]
 # No org-level allowlists. Per-repo allowance is more auditable.

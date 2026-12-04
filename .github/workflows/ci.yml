@@ -79,7 +79,7 @@ jobs:
 
       - &linux-deps
         name: Install system deps
-        uses: ScopeCreep-zip/Rekindle/.github/actions/setup-linux-deps@c7de9e17577018681dbaeff25f6539369187ece3 # setup-linux-deps
+        uses: ScopeCreep-zip/Rekindle/.github/actions/setup-linux-deps@c7de9e17577018681dbaeff25f6539369187ece3 # action content as of c7de9e175
 
       - &rust-toolchain
         name: Install Rust toolchain
@@ -145,7 +145,7 @@ jobs:
 
       - name: Install system deps (Linux)
         if: runner.os == 'Linux'
-        uses: ScopeCreep-zip/Rekindle/.github/actions/setup-linux-deps@c7de9e17577018681dbaeff25f6539369187ece3 # setup-linux-deps
+        uses: ScopeCreep-zip/Rekindle/.github/actions/setup-linux-deps@c7de9e17577018681dbaeff25f6539369187ece3 # action content as of c7de9e175
 
       # rekindle-protocol's build.rs shells out to `capnp` for schema
       # codegen on every build — not just Linux. Matches release.yml's
