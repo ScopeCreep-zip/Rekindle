@@ -18,15 +18,27 @@ use crate::daemon::dispatch::{adapter, runtime_refused, DaemonContext};
 /// Feed entries on our own page; "View More" pages the rest.
 const FEED: u16 = 10;
 
-/// `subject`'s view; `subject` is resolved (`super::resolved`).
+/// Where a view is shown: in the conversation it would open, or not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Shown {
+    /// Separate from that conversation.
+    Apart,
+    /// In (or popped from) the chat window with the friend the page is
+    /// about: its "Send Message" would open the window it is shown in.
+    InTheirChat,
+}
+
+/// `subject`'s view, shown `shown`; `subject` is resolved
+/// (`super::resolved`).
 pub(super) async fn view(
     ctx: &DaemonContext,
     subject: &InfoviewSubject,
+    shown: Shown,
 ) -> Result<InfoviewView, IpcResponse> {
     let sections = match subject {
         // `super::resolved` never yields `Selection`.
         InfoviewSubject::Own | InfoviewSubject::Selection => own(ctx).await?,
-        InfoviewSubject::Friend { public_key } => friend(ctx, public_key).await?,
+        InfoviewSubject::Friend { public_key } => friend(ctx, public_key, shown).await?,
         InfoviewSubject::FriendGroup { group_id } => vec![group(ctx, *group_id)?],
         InfoviewSubject::Community { community } => community_page(ctx, community).await?,
         InfoviewSubject::GroupDm { group_id } => vec![group_dm(ctx, group_id).await?],
@@ -167,7 +179,14 @@ fn playing(
 /// their recent media (no direct message row carries an attachment record;
 /// `rekindle_db::repo::messages::attachments` reads channel rows only).
 /// Each joins this page at the step that gives the Host its source.
-async fn friend(ctx: &DaemonContext, key: &str) -> Result<Vec<InfoviewSection>, IpcResponse> {
+///
+/// Shown in their own chat (`Shown::InTheirChat`), the header carries no
+/// "Send Message": that chat is the window it is shown in (Linux #83).
+async fn friend(
+    ctx: &DaemonContext,
+    key: &str,
+    shown: Shown,
+) -> Result<Vec<InfoviewSection>, IpcResponse> {
     let state = ctx
         .require_session(|s| s.friends.get(key).cloned())?
         .ok_or_else(|| IpcResponse::error(404, "not a friend"))?;
@@ -182,17 +201,16 @@ async fn friend(ctx: &DaemonContext, key: &str) -> Result<Vec<InfoviewSection>, 
         })
         .await
         .map_err(|e| IpcResponse::error(500, format!("friend not read: {e}")))?;
+    let chat = (shown == Shown::Apart).then(|| InfoviewAction::OpenChat {
+        public_key: key.to_owned(),
+    });
+    let profile = InfoviewAction::OpenProfile {
+        public_key: key.to_owned(),
+    };
     let mut sections = vec![InfoviewSection::FriendHeader {
         friend: Box::new(Friend::of(&state)),
         blocked,
-        actions: vec![
-            InfoviewAction::OpenChat {
-                public_key: key.to_owned(),
-            },
-            InfoviewAction::OpenProfile {
-                public_key: key.to_owned(),
-            },
-        ],
+        actions: chat.into_iter().chain([profile]).collect(),
     }];
     if let Some(text) = bio.filter(|b| !b.is_empty()) {
         sections.push(InfoviewSection::Bio { text });

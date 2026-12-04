@@ -120,6 +120,18 @@ fn every_builtin_serves_its_community_window_in_its_chat_windows_frame() {
             ) {
                 r.budget.clone_from(&c.budget);
             }
+            // The community InfoView needs room for more sections than a
+            // chat InfoView. Its popup keeps the source's tree and placement.
+            for (chat, community) in source.iter_mut().zip(&community) {
+                if let (Some(chat_popup), Some(community_popup)) =
+                    (&mut chat.popup, &community.popup)
+                {
+                    assert!(community_popup.min_height >= chat_popup.min_height, "{id}");
+                    chat_popup.min_height = community_popup.min_height;
+                    chat.min_height = community.min_height;
+                    chat.floor_height = community.floor_height;
+                }
+            }
             assert_eq!(community, source, "{id}: shells");
         } else {
             assert_eq!(community.len(), source.len(), "{id}: shells");

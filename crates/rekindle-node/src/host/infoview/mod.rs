@@ -104,6 +104,28 @@ fn resolved(ctx: &DaemonContext, window: &str, asked: &InfoviewSubject) -> Infov
     }
 }
 
+/// Where `window` shows `subject`: in the chat with the friend it is about
+/// when `window` is that chat window or a popup it launched (a 1:1 chat's
+/// label is `chat-<…>` and its selection its own peer, lead decision 48).
+fn shown(ctx: &DaemonContext, window: &str, subject: &InfoviewSubject) -> compose::Shown {
+    let at = launcher(ctx, window);
+    let in_chat = matches!(
+        (subject, ctx.skin.selection.get(&at)),
+        (
+            InfoviewSubject::Friend { public_key },
+            Some(SkinSelection::Friend { public_key: peer }),
+        ) if *public_key == peer
+            && at.strip_prefix("chat-").is_some_and(|prefix| {
+                prefix.len() == 16 && peer.starts_with(prefix)
+            })
+    );
+    if in_chat {
+        compose::Shown::InTheirChat
+    } else {
+        compose::Shown::Apart
+    }
+}
+
 /// The longest window label `InfoviewGet` takes (a shell's labels are
 /// short: `buddy-list`, `chat-<16 hex>`, `cli`).
 pub(crate) const MAX_WINDOW_LABEL: usize = 128;
@@ -114,7 +136,8 @@ pub(crate) async fn get(
     subject: InfoviewSubject,
     window: String,
 ) -> IpcResponse {
-    match compose::view(ctx, &resolved(ctx, &window, &subject)).await {
+    let at = resolved(ctx, &window, &subject);
+    match compose::view(ctx, &at, shown(ctx, &window, &at)).await {
         Ok(view) => {
             ctx.infoview.show(window, subject);
             IpcResponse::ok(&view)

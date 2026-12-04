@@ -7,6 +7,11 @@ fn popup_info_slot_keeps_room_for_the_profile_action() {
     assert_popup_info_height(SkinWindow::Chat, 96);
 }
 
+#[test]
+fn popup_community_info_slot_keeps_room_for_the_default_sections() {
+    assert_popup_info_height(SkinWindow::Community, 176);
+}
+
 fn assert_popup_info_height(window: SkinWindow, usable_height: i32) {
     let mut checked = 0;
     let mut short = Vec::new();

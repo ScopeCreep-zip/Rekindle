@@ -88,7 +88,8 @@ async fn push(ctx: &DaemonContext, all: bool) {
             continue;
         }
         let subject = super::resolved(ctx, &window, &asked);
-        match super::compose::view(ctx, &subject).await {
+        let shown = super::shown(ctx, &window, &subject);
+        match super::compose::view(ctx, &subject, shown).await {
             Ok(view) => ctx.publish_event(SubscriptionEvent::System(SystemEvent::Infoview(
                 InfoviewEvent::Updated { window, view },
             ))),

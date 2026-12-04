@@ -1,6 +1,8 @@
-//! The InfoView in a group conversation.
+//! What a chat window's Info popup shows (Linux #83): a group chat's popup
+//! the group, never our own page; a 1:1 chat's popup its friend without the
+//! "Send Message" that would open the chat it is shown in.
 
-use rekindle_types::dto::infoview::{InfoviewSection, InfoviewSubject};
+use rekindle_types::dto::infoview::{InfoviewAction, InfoviewSection, InfoviewSubject};
 use rekindle_types::dto::skin_run::SkinSelection;
 use rekindle_types::group_dm::GroupDmRosterMember;
 
@@ -55,4 +57,40 @@ async fn a_group_chats_popup_shows_the_group_not_our_own_page() {
         [&owner, &bob, &cara]
     );
     assert_eq!(members[0].label, "You");
+}
+
+/// Bob's chat's popup shows Bob with "View Profile" only; the buddy list's
+/// popup on Bob keeps "Send Message".
+#[tokio::test]
+async fn a_one_to_one_chats_popup_has_no_send_message() {
+    let (_dirs, host, _owner, bob) = ann_and_bob().await;
+    let friend = || SkinSelection::Friend {
+        public_key: bob.clone(),
+    };
+    let actions = |view: &rekindle_types::dto::infoview::InfoviewView| match &view.sections[0] {
+        InfoviewSection::FriendHeader { actions, .. } => actions.clone(),
+        other => panic!("{other:?}"),
+    };
+    let chat = format!("chat-{}", rekindle_utils::text::prefix(&bob, 16));
+    host.skin_window_opened(&chat, None, Some(friend()));
+    host.skin_window_opened("popup-chat-info", Some(&chat), None);
+    let in_chat = get_selection(&host, "popup-chat-info").await;
+    assert_eq!(
+        actions(&in_chat),
+        [InfoviewAction::OpenProfile {
+            public_key: bob.clone()
+        }]
+    );
+    host.skin_window_opened("buddy-list", None, Some(friend()));
+    host.skin_window_opened("popup-info", Some("buddy-list"), None);
+    let apart = get_selection(&host, "popup-info").await;
+    assert_eq!(
+        actions(&apart),
+        [
+            InfoviewAction::OpenChat {
+                public_key: bob.clone()
+            },
+            InfoviewAction::OpenProfile { public_key: bob }
+        ]
+    );
 }
