@@ -284,6 +284,7 @@
     border-image: none;
     background: none;
     box-shadow: none;
+    pointer-events: auto;
   }
   [data-skin-node][data-skin-role="slot:chatSend"] > .skin-slot-mount > .message-input-send-btn::before {
     content: none;
