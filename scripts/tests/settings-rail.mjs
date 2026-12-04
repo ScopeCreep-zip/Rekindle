@@ -48,3 +48,12 @@ test("the compact login-skin action keeps its accessible name", () => {
   assert.match(appearance, /class="[^"]*skin-login-action"\s+aria-label="Use as login skin"/);
   assert.doesNotMatch(appearance, />\s*Use as login skin\s*</);
 });
+
+test("Save completes each Host review before submitting the next field", () => {
+  const tab = src("windows/settings/ProfileTab.tsx");
+  const save =
+    /async function handleSaveAll\(\)[\s\S]+?(?=\n {2}async function)/.exec(tab)?.[0] ?? "";
+  assert.match(save, /await handleSaveName\(/);
+  assert.match(save, /await handleSaveStatusMessage\(/);
+  assert.match(save, /await handleSaveBio\(/);
+});
