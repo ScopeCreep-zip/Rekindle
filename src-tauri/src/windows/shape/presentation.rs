@@ -178,16 +178,13 @@ impl Presentation {
     }
 
     /// Sets the current snapshot's window geometry from `body` (the skin's body in the
-    /// webview's CSS px for the snapshot's mode), as margins in the root: zero where the skin
-    /// lays no body, none (nothing to publish) without a snapshot or before GTK has settled
-    /// the webview over the whole root (see [`margins`]).
+    /// webview's CSS px for the snapshot's mode), as margins in the root; none without a
+    /// snapshot or where the body does not project into the root.
     pub fn frame(&mut self, body: impl FnOnce(WebviewAllocation, LayoutMode) -> Option<SkinBody>) {
         self.margins = match (self.allocation, &self.snapshot) {
-            (Some(allocation), Some(snapshot)) if settled(allocation) => Some(
-                body(allocation, snapshot.mode)
-                    .and_then(|b| margins(b, allocation))
-                    .unwrap_or([0; 4]),
-            ),
+            (Some(allocation), Some(snapshot)) => {
+                body(allocation, snapshot.mode).and_then(|b| margins(b, allocation))
+            }
             _ => None,
         };
     }
@@ -239,26 +236,15 @@ impl Presentation {
 /// A body rectangle `(x, y, width, height)` in the webview's CSS px.
 pub(super) type SkinBody = (u32, u32, u32, u32);
 
-/// Whether GTK has laid the webview over the whole root: origin 0 and the same size. Only
-/// then is any room round the body the skin's own (its outsets); a root wider than its
-/// webview is GTK's slack mid-resize (the X window configured, the webview not yet
-/// allocated), and announcing it as frame extents fed back into the window manager's sizing:
-/// the requested 220 px laid a 207 px canvas and a resize stepped the right extent 13, 39,
-/// 65, 91, 117 (Linux skc47t, X11). The margins never read the root's slack, so publishing
-/// them cannot move the allocation they come from.
-pub(super) fn settled(allocation: WebviewAllocation) -> bool {
-    allocation.origin == (0, 0) && allocation.root == allocation.css
-}
-
-/// `body` as margins (left, right, top, bottom) of a settled webview (see [`settled`]);
-/// `None` where the body leaves the canvas.
+/// `body` as margins (left, right, top, bottom) of the GTK root, through the webview's
+/// origin in it; `None` where the body leaves the root.
 pub(super) fn margins(body: SkinBody, allocation: WebviewAllocation) -> Option<[i32; 4]> {
     let int = |n: u32| i32::try_from(n).ok();
-    let x0 = int(body.0)?;
-    let y0 = int(body.1)?;
+    let x0 = allocation.origin.0.checked_add(int(body.0)?)?;
+    let y0 = allocation.origin.1.checked_add(int(body.1)?)?;
     let x1 = x0.checked_add(int(body.2)?)?;
     let y1 = y0.checked_add(int(body.3)?)?;
-    let (w, h) = (int(allocation.css.0)?, int(allocation.css.1)?);
+    let (w, h) = (int(allocation.root.0)?, int(allocation.root.1)?);
     (x0 >= 0 && y0 >= 0 && x1 <= w && y1 <= h && x0 < x1 && y0 < y1).then_some([
         x0,
         w - x1,
