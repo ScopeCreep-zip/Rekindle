@@ -302,7 +302,7 @@ pub(super) fn apply_geometry(label: &str, shaped: &Shaped, margins: Option<[i32;
     let Some(root) = state
         .widget
         .upgrade()
-        .filter(WidgetExt::is_mapped)
+        .filter(|w| w.is_mapped())
         .and_then(|w| w.window())
     else {
         return;
