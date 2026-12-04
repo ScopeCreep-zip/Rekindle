@@ -68,6 +68,7 @@ const CommunityWindow: Component = () => {
               views={() => null}
               communities={() => null}
               chatTitle={title}
+              leftReason={vm.leftReason}
             />
           )}
         </Show>

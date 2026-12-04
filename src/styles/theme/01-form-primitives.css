@@ -93,6 +93,10 @@
   .message-input:disabled::placeholder {
     color: var(--color-xfire-text-disabled);
   }
+  /* The departure banner already shows the Host's reason in this window. */
+  .community-window:has(.community-left) .message-input:disabled::placeholder {
+    opacity: 0;
+  }
   .message-input-attach-btn:disabled,
   .message-input-mic-btn:disabled,
   .message-input-emoji-btn:disabled {
