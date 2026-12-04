@@ -3,7 +3,6 @@
 		<Tile Name="XfireLogo" X="20" Y="38" Component="XfireLogo"></Tile>
 		<Tile Name="CloseBox" Z="3" JustX="RIGHT" X="19" Y="0" Component="CloseBox" />
 		<Tile Name="MinimizeBox" Z="3" JustX="RIGHT" X="30" Y="0" Component="MinimizeBox" />
-		<Tile Name="MenuButton" Z="3" JustX="RIGHT" X="53" Y="7" Component="SkinBadgeMenu" />
 	</Tile>
 	
 	<Tile Name="BaseBoard" Z="1" X="0" Y="0" JustY="BOTTOM" ResizeX="100" ResizeY="0" Component="BaseBoard">
@@ -45,7 +44,7 @@
 		<Tile Name="StatusEdit" X="96" ResizeX="100" Y="45" Z="3" IndentRight="66" Component="StatusEdit" />
 		<Tile Name="DownArrow" X="21" JustX="RIGHT" Y="37" Z="4" Component="DownArrow"></Tile>
 
-		<Tile Name="MenuBar" Z="2" ResizeX="100" X="38" IndentRight="75" Y="23" Component="MenuBar">
+		<Tile Name="MenuBar" ResizeX="100" X="38" IndentRight="75" Y="23" Component="MenuBar">
 			<Tile Name="XfireMenuText" X="0" Y="-2" Z="3" Component="XfireMenuText">
 			<Tile Name="XfireMenuTextT" X="0" Y="0" Z="4" IndentBottom="6" Component="XfireMenuTextT" />
 				<Tile Name="FileMenu" X="0" Y="0" Z="-2" ResizeX="100" ResizeY="100" OutdentLeft="2" OutdentRight="2" IndentTop="2" OutdentBottom="2" Component="FileMenu" />

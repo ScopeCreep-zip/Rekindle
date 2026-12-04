@@ -45,7 +45,6 @@ pub const SOURCES: &[Source] = &[
         from: "legacy/skins/xslimfire/xSLIMFIRE",
         credit: None,
         corrections: &[
-            "xSLIMFIREmainwindow.xml: the MenuBar stacks above the draggable MainTitleBar, and the badge in main/top-right.gif opens MenuFile from its left edge, clear of the caption buttons.",
             "xSLIMFIREpopups.xml:5 MainInfoViewPopup X: \"MainRightOuterEdge.RIGHT-15\" -> \"ResizeRight.RIGHT-15\". xSLIMFIRE's main window has no MainRightOuterEdge tile (Xfire's own loader refuses a missing anchor tile: \"XML Skin matching component (%ws) not found\"); its right outer edge tile is ResizeRight (xSLIMFIREmainwindow.xml:38, JustX=RIGHT ResizeY=100). Plan SK2 lead decision 54.",
             "xSLIMFIREpopups.xml:29,53 ChatInfoViewPopup and GroupChatInfoViewPopup X: \"ChatRightOuterEdge.RIGHT-17\" -> \"ResizeChatRight.RIGHT-17\". xSLIMFIRE's chat windows have no ChatRightOuterEdge tile (the same refused anchor as the main window's above); their right outer edge tile is ResizeChatRight (xSLIMFIREchatwindow.xml:45, xSLIMFIREgroupchatwindow.xml:45, JustX=RIGHT ResizeY=100).",
         ],

@@ -68,20 +68,16 @@ describe("classic menu cascades in pack chrome", function () {
     });
   }
 
-  it("xSLIMFIRE: all three menu titles and the lit badge can be pressed", async () => {
+  it("xSLIMFIRE: all three menu titles can be pressed", async () => {
     await showPack("xslimfire");
     for (const [menu, node, label] of [
       ["file", "FileMenu", "Profile"],
       ["tool", "ToolsMenu", "Options"],
       ["help", "HelpMenu", "Documentation"],
-      ["file", "MenuButton", "Profile"],
     ] as const) {
       await openPackMenu(menu, node);
       await byText(browser, ".menu-dropdown-item", label);
       await closeMenu();
     }
-    await openPackMenu("file", "MenuButton");
-    await shot("xslimfire-badge-menu");
-    await closeMenu();
   });
 });

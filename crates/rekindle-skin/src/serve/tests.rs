@@ -302,7 +302,7 @@ fn only_built_ins_are_immutable() {
     assert_eq!(Cache::NoStore.header(), "no-store");
 }
 
-pub(super) fn shell_node<'a>(nodes: &'a [ShellNode], id: &str) -> Option<&'a ShellNode> {
+fn shell_node<'a>(nodes: &'a [ShellNode], id: &str) -> Option<&'a ShellNode> {
     nodes.iter().find_map(|n| {
         (n.id == id)
             .then_some(n)
