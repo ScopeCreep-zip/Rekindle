@@ -8,8 +8,8 @@ ChatTitleBar TitleBar target [0, 0, 330, 51] art [0, 0, 330, 51] Frame
   MinimizeChatBox WindowButton(Minimize) target [-6, -3, 24, 24] art [6, 3, 18, 17] Size
   CloseChatBox WindowButton(Close) target [0, -3, 24, 24] art [0, 3, 18, 17] Size
   ResizeChatUp Button target [0, 0, 330, 24] art [0, 0, 330, 5] Size
-ChatGripperTopLeft Button target [0, 0, 24, 24] art [0, 0, 25, 44] Size
-ChatGripperTopRight Button target [1, 0, 24, 24] art [-1, 0, 25, 44] Size
+ChatGripperTopLeft Button target [0, 0, 24, 24] art [0, 0, 25, 44] Short
+ChatGripperTopRight Button target [1, 0, 24, 24] art [-1, 0, 25, 44] Short
 ChatBaseBoard Group
   SendChatButton Slot(ChatSend)
   ResizeChatDown Button target [0, -19, 332, 24] art [0, 19, 332, 5] Size

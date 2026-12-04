@@ -23,9 +23,9 @@ ChatArea Slot(ChatArea)
 ChatEdit Slot(ChatEdit)
 ResizeTopLeft Button target [0, 0, 24, 24] art [0, 0, 8, 8] Size
 ResizeTopRight Button target [-16, 0, 24, 24] art [16, 0, 8, 8] Short
-ResizeBottomLeft Button target [0, -14, 24, 24] art [0, 14, 10, 10] Size
-ResizeBottomRight Button target [-14, -14, 24, 24] art [14, 14, 10, 10] Size
+ResizeBottomLeft Button target [0, -14, 24, 24] art [0, 14, 10, 10] Short
+ResizeBottomRight Button target [-14, -14, 24, 24] art [14, 14, 10, 10] Short
 ResizeChatUp Button target [0, 0, 255, 24] art [0, 0, 255, 5] Size
-ResizeChatDown Button target [0, -19, 255, 24] art [0, 19, 255, 5] Size
+ResizeChatDown Button target [0, -19, 255, 24] art [0, 19, 255, 5] Short
 ResizeChatLeft Button target [0, 0, 24, 330] art [0, 0, 5, 330] Size
 ResizeChatRight Button target [-19, 0, 24, 330] art [19, 0, 5, 330] Size

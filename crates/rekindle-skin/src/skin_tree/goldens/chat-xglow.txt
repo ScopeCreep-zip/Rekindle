@@ -5,9 +5,9 @@ UserNameField Group
 CloseBox WindowButton(Close) target [0, -3, 93, 24] art [0, 3, 93, 17] Size
 MinimizeBox WindowButton(Minimize) target [-5, -5, 24, 24] art [5, 5, 14, 14] Size
 TopBump Decor
-Left Decor
-Middle Decor
-Right Decor
+Left Decor target [0, 0, 133, 142] art [0, 0, 133, 142] Frame
+Middle Decor target [0, 0, 1, 142] art [0, 0, 1, 142] Frame
+Right Decor target [0, 0, 130, 142] art [0, 0, 130, 142] Frame
 ChatArea Slot(ChatArea)
 ViewInfoButton Button target [-2, -3, 24, 24] art [2, 3, 17, 17] Size
 MiddleBump Decor

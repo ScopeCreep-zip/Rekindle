@@ -1,19 +1,26 @@
 // Run with node --experimental-transform-types --test scripts/tests/skin-input-roles.mjs.
 // Which skin nodes take pointer input themselves (`data-skin-on`): a node
 // that does not is `pointer-events: none` (skin-tree.css), and so is all it
-// holds. Linux dom48b: Symbiosis's authored group chat drew Call and Leave
-// in its ChatArea slot, the slot took no input, and the press fell through
-// to WindowDraggerTop under it.
+// holds unless a rule gives it back. Linux dom48b: Symbiosis's authored
+// group chat drew Call and Leave in its ChatArea slot, the slot's part took
+// no input, and the press fell through to WindowDraggerTop under it.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 const { takesInput } = await import(
   new URL("../../src/components/skin-tree/nodeQueries.ts", import.meta.url).href
 );
 
-test("every slot the shell mounts a part into takes input", () => {
+test("the part the shell mounts in a slot takes input; the slot's box passes presses", () => {
+  const css = readFileSync(new URL("../../src/styles/skin-tree.css", import.meta.url), "utf8");
+  const rule = css.match(
+    /\.skin-tree \[data-skin-role\^="slot:"\] > :not\(\[data-skin-node\]\) \{([^}]*)\}/
+  );
+  assert.ok(rule, "skin-tree.css gives a slot's part pointer input");
+  assert.match(rule[1], /pointer-events: auto/);
   for (const key of ["chatArea", "chatEdit", "chatSend", "typingNotice"])
-    assert.equal(takesInput({ kind: "slot", key }), true, key);
+    assert.equal(takesInput({ kind: "slot", key }), false, key);
 });
 
 test("the shell's own views and fields take input; art does not", () => {

@@ -49,7 +49,7 @@ use rekindle_types::dto::skin_tree::{NodeRole, NodeTarget, SkinNode, SkinTree, T
 
 use super::{keep, settle};
 
-mod grip;
+pub(crate) mod grip;
 
 use super::validate::{hit_area, overlap, text_sized, Apart, Stack, HIT};
 #[cfg(test)]

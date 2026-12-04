@@ -13,26 +13,26 @@ import type {
 
 /**
  * Whether a node of `role` takes pointer input of its own: the shell's
- * fields, views and menu bar, and every slot the shell mounts a part into
- * (its controls inherit the node's `pointer-events`). Any other node takes
- * a press only through its triggers; one with none passes it through
- * (skin-tree.css). Linux dom48b: Symbiosis's group chat ChatArea took
- * none, and Call and Leave's presses fell to WindowDraggerTop below it.
+ * fields, views and menu bar (Rust's `NodeRole::takes_input`, which a
+ * rekindle-skin test checks against this list). Any other node takes a
+ * press only through its triggers; one with none passes it through
+ * (skin-tree.css). A slot's box passes it too, and the part the shell
+ * mounts in it takes its own, so a slot never covers the pack's controls
+ * (Space Cowboy's typing notice over its logo) and its part's controls are
+ * reached (Linux dom48b: Symbiosis's group chat Call and Leave fell to
+ * WindowDraggerTop).
  */
 export function takesInput(role: ShellNode["role"]): boolean {
-  return (
-    role.kind === "slot" ||
-    [
-      "nameField",
-      "statusText",
-      "statusList",
-      "menuBar",
-      "views",
-      "view",
-      "adArea",
-      "infoView",
-    ].includes(role.kind)
-  );
+  return [
+    "nameField",
+    "statusText",
+    "statusList",
+    "menuBar",
+    "views",
+    "view",
+    "adArea",
+    "infoView",
+  ].includes(role.kind);
 }
 
 export function hasFriendsView(nodes: ShellNode[]): boolean {
