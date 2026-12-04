@@ -97,4 +97,10 @@ pub struct SkinSignalSet {
     /// and skin chosen, the window's Always on Top, the skins to choose
     /// from. A menu item's refusal is its `needs` capability's reason above.
     pub menu: crate::dto::skin_menu_node::MenuLive,
+    /// The view the window's launcher shows, for a pack popup (plan
+    /// SK2-N4): the last view its launcher reported, Friends until it
+    /// reported one. A popup with no views of its own (StealthX's
+    /// MainMenuPopup rail) shows it. `None` for a window no other window
+    /// launched.
+    pub launcher_view: Option<crate::dto::skin_action::EngineView>,
 }

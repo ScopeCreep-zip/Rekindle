@@ -315,6 +315,7 @@ pub(crate) async fn select(
         | IpcRequest::SkinExportSchema { .. }
         | IpcRequest::RunSkinAction { .. }
         | IpcRequest::SkinSelectionSet { .. }
+        | IpcRequest::SkinViewShown { .. }
         | IpcRequest::SkinApplyFailed { .. }
         | IpcRequest::AuditVerify
         | IpcRequest::FriendList

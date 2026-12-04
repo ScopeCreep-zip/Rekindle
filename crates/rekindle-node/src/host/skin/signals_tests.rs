@@ -275,6 +275,7 @@ fn two_chat_windows_with_different_peers_get_different_sets() {
         &Inputs::default(),
         &selections,
         &Launchers::default(),
+        &super::actions::Views::default(),
         &SkinWorld::default(),
         |k| {
             let status = if k == "onlinekey" {

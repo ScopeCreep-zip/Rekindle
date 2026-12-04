@@ -282,6 +282,8 @@ pub(crate) const DAEMON_ROWS: &[(&str, Option<IntentKind>)] = &[
     // rest are window operations, and a selection is view state.
     ("RunSkinAction", None),
     ("SkinSelectionSet", None),
+    // The view a window shows is view state too (plan SK2-N4).
+    ("SkinViewShown", None),
     // A window reporting a skin it could not apply: the Host's revert of
     // a trial is the trial's own end, not a user action.
     ("SkinApplyFailed", None),

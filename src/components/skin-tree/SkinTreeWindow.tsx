@@ -501,6 +501,7 @@ const SkinTreeWindow: Component<{
   });
 
   followShownView(
+    props.shell.popup === undefined,
     root,
     () => state.view,
     (v) => setState("view", v),

@@ -183,6 +183,7 @@ impl IpcRequest {
             Self::SkinExportSchema { .. } => ("SkinExportSchema", Write, Authenticated),
             Self::RunSkinAction { .. } => ("RunSkinAction", Write, Authenticated),
             Self::SkinSelectionSet { .. } => ("SkinSelectionSet", Write, Authenticated),
+            Self::SkinViewShown { .. } => ("SkinViewShown", Write, Authenticated),
             // The login window reports its device skin before unlock.
             Self::SkinApplyFailed { .. } => ("SkinApplyFailed", Write, Open),
             Self::GamePresenceSet { .. } => ("GamePresenceSet", Write, Authenticated),

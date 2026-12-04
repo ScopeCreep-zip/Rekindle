@@ -196,7 +196,7 @@ export const systemCommands = {
   openSkinPopup: (popup: string) => invoke<void>("open_skin_popup", { popup }),
   /// The view this skin window's tree shows now, for the Host to serve its
   /// popups (`SkinSignalSet.launcherView`, plan SK2-N4).
-  skinViewShown: (view: EngineView) => invoke<void>("skin_view_shown", { view }),
+  skinViewShown: (view: EngineView) => hostInvoke<void>("skin_view_shown", { view }),
   /// The community's own window (there is no all-communities window);
   /// `channel` shows that channel, in a new window or the open one (plan E7.2 A).
   openCommunityWindow: (communityId: string, channel?: string) =>

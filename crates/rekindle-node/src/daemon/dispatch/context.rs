@@ -357,6 +357,10 @@ impl DaemonContext {
                 let (run, elsewhere) =
                     crate::host::skin::actions::addressed(&self.skin.launchers, &window, run);
                 self.skin.views.record(&window, &run, elsewhere.as_ref());
+                // The router poked the signals before this record; poke
+                // again so the launched popups show the view just recorded
+                // (plan SK2-N4).
+                self.skin.signals.poke();
                 if let Some((window, op)) = elsewhere {
                     self.publish_event(SubscriptionEvent::System(SystemEvent::SkinShell {
                         window,

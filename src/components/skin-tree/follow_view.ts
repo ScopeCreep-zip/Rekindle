@@ -7,10 +7,15 @@ import { createEffect, on, untrack } from "solid-js";
 import { commands } from "../../ipc/commands";
 import type { ShellNode, SkinAction, ViewKey } from "../../ipc/commands/dto_skin_tree";
 import { skinSignals } from "../../stores/skin-signals.store";
+import { addToast } from "../../stores/toast.store";
+import { errorMessage } from "../../utils/error";
 import { engineViewOf, shownView, tabPaging } from "./shown_view";
 import { holdsViews } from "./signalEffects";
 
+/** `launches`: whether the tree's window launches popups (a pack popup
+ *  launches none, so it reports no view). */
 export function followShownView(
+  launches: boolean,
   root: () => ShellNode[],
   view: () => ViewKey,
   setView: (v: ViewKey) => void,
@@ -19,16 +24,19 @@ export function followShownView(
   // The view this tree shows, for the popups it launches.
   createEffect(
     on(view, (v) => {
-      if (!holdsViews(root())) return;
-      commands.skinViewShown(engineViewOf(v)).catch((e) => console.warn("skin_view_shown:", e));
+      if (!launches || !holdsViews(root())) return;
+      commands.skinViewShown(engineViewOf(v)).catch((e) => addToast(errorMessage(e), "error"));
     })
   );
-  // The launcher's view, when the Host serves one: on the popup's first
-  // signals and whenever its launcher shows another view.
+  // A launched popup's launcher's view, as the Host serves it: on the
+  // popup's first signals and whenever its launcher shows another view.
+  // The Host sends null for a window no other window launched, which
+  // follows no launcher.
   createEffect(
     on(
       () => skinSignals()?.launcherView,
       (launcher) => {
+        if (launcher === undefined || launcher === null) return;
         const own = untrack(view);
         const next = shownView(root(), own, launcher);
         if (next === own) return;

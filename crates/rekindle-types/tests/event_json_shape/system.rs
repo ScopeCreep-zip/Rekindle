@@ -240,6 +240,7 @@ fn sync() -> Vec<Sample> {
                         }),
                         ..Default::default()
                     },
+                    launcher_view: Some(rekindle_types::dto::skin_action::EngineView::Servers),
                 },
             },
         ),

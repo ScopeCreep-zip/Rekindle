@@ -67,10 +67,12 @@ test("a launcher view no tree shows falls back to the first served view", () => 
   assert.equal(shownView(rail, "files", "options"), "friends");
 });
 
-test("with no launcher view the tree keeps its own", () => {
-  // No launcher (a buddy list), or the Host's first signals not yet in.
-  assert.equal(shownView(rail, "servers", null), "servers");
-  assert.equal(shownView(rail, "files", undefined), "files");
+test("a launched popup always shows a launcher's view, never its own", () => {
+  // The Host serves a launched popup its launcher's view from its first
+  // signals (Friends until the launcher reports one): the rail drops the
+  // view it opened on for it.
+  assert.equal(shownView(rail, "servers", "friends"), "friends");
+  assert.equal(shownView(rail, "files", "servers"), "servers");
 });
 
 test("a followed view shows its tab's page, as a press on the tab would", () => {

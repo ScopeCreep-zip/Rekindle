@@ -488,6 +488,14 @@ pub enum IpcRequest {
         #[serde(with = "rekindle_types::wire_json")]
         selection: Option<rekindle_types::dto::skin_run::SkinSelection>,
     },
+    /// The window labelled `window` shows `view` now (its own tree's tab
+    /// switch, plan SK2-N4): the pack popups it launched show that view
+    /// (`SkinSignalSet::launcher_view`), and its `SearchFor` searches it.
+    SkinViewShown {
+        window: String,
+        #[serde(with = "rekindle_types::wire_json")]
+        view: rekindle_types::dto::skin_action::EngineView,
+    },
     /// The window labelled `window` could not apply `skin` and kept the
     /// one it shows; the Host logs it, tells the window and Settings, and
     /// reverts `skin` if it is on trial. Sent before unlock too.

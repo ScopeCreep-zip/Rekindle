@@ -2461,6 +2461,7 @@
           },
           "disconnected": false,
           "focused": true,
+          "launcherView": "servers",
           "menu": {
             "checked": {
               "alwaysOnTop": true

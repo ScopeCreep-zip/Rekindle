@@ -211,6 +211,7 @@ impl std::fmt::Debug for IpcRequest {
             | Self::SkinExportSchema { .. }
             | Self::RunSkinAction { .. }
             | Self::SkinSelectionSet { .. }
+            | Self::SkinViewShown { .. }
             | Self::SkinApplyFailed { .. }
             | Self::LinkOpen { .. } => self.fmt_own(f),
             Self::PresenceSet { .. }
@@ -384,6 +385,11 @@ impl IpcRequest {
                 .debug_struct("SkinSelectionSet")
                 .field("window", window)
                 .field("selected", &selection.is_some())
+                .finish(),
+            Self::SkinViewShown { window, view } => f
+                .debug_struct("SkinViewShown")
+                .field("window", window)
+                .field("view", view)
                 .finish(),
             Self::SkinApplyFailed {
                 window,

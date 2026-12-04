@@ -220,9 +220,12 @@ async fn route(
         | IpcRequest::GameLaunch { .. }) => own::route(ctx, state, request).await,
 
         // ── Skins (plan E7.7.2) ──────────────────────────────────
-        request @ (IpcRequest::RunSkinAction { .. } | IpcRequest::SkinSelectionSet { .. }) => {
+        request @ (IpcRequest::RunSkinAction { .. }
+        | IpcRequest::SkinSelectionSet { .. }
+        | IpcRequest::SkinViewShown { .. }) => {
             // A changed selection recomposes the Infoviews that follow it
-            // (plan E7.15, IV5).
+            // (plan E7.15, IV5); the poke serves a shown view to the popups
+            // its window launched (plan SK2-N4).
             let changed = match &request {
                 IpcRequest::SkinSelectionSet { window, selection } => {
                     (ctx.skin.selection.get(window) != *selection).then(|| window.clone())

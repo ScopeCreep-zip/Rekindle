@@ -24,21 +24,16 @@ function servedViews(root: ShellNode[]): ViewKey[] {
 }
 
 /**
- * The view `root` shows, from the view it shows now (`own`) and its
- * launcher's (`launcher`, from the Host; null for a window with no
- * launcher, undefined before the Host's first signals). A tree that lays
- * its own views keeps its own. A tree with none takes its launcher's view,
- * even one its tabs do not page (no tab is then selected, as none matches
- * what the launcher shows); a launcher view no tree can show (Home,
- * Options) falls back to the tree's first served view. With no launcher
- * view the tree keeps its own.
+ * The view a launched popup's `root` shows, from the view it shows now
+ * (`own`) and its launcher's (`launcher`, the Host's
+ * `SkinSignalSet.launcherView`). A tree that lays its own views keeps its
+ * own. A tree with none takes its launcher's view, even one its tabs do
+ * not page (no tab is then selected, as none matches what the launcher
+ * shows); a launcher view no tree can show (Home, Options) is the tree's
+ * first served view.
  */
-export function shownView(
-  root: ShellNode[],
-  own: ViewKey,
-  launcher: EngineView | null | undefined
-): ViewKey {
-  if (holdsViews(root) || launcher === null || launcher === undefined) return own;
+export function shownView(root: ShellNode[], own: ViewKey, launcher: EngineView): ViewKey {
+  if (holdsViews(root)) return own;
   return viewOf(launcher) ?? servedViews(root)[0] ?? own;
 }
 
