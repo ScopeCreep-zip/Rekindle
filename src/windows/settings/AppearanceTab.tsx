@@ -205,22 +205,23 @@ const AppearanceTab: Component = () => {
       </Show>
       <div class="settings-section-title">Skin</div>
       {/* A skin whose controls are smaller than 24 px points to the skin that
-          meets the size (plan SK14, WCAG 2.2 5.2.1), one action away. */}
+          meets the size (plan SK14, WCAG 2.2 5.2.1), one action away: that
+          skin's radio below. The radio group is the one control that picks a
+          skin (crit49: a "Use …" button here was a second control for the
+          same select_skin action); the pointer describes the group. */}
       <Show when={alternateHint()}>
         {(hint) => (
-          <div class="settings-hint skin-alternate">
-            {`${hint().current.name} has ${hint().current.shortTargets} control${hint().current.shortTargets === 1 ? "" : "s"} under 24 px. ${hint().alternate.name} meets target sizes.`}{" "}
-            <button
-              type="button"
-              class="skin-row-btn skin-action"
-              onClick={() => void run(() => commands.selectSkin(hint().alternate.id))}
-            >
-              Use {hint().alternate.name}
-            </button>
+          <div id="skin-alternate-hint" class="settings-hint skin-alternate">
+            {`${hint().current.name} has ${hint().current.shortTargets} control${hint().current.shortTargets === 1 ? "" : "s"} under 24 px. ${hint().alternate.name}, in the list below, meets target sizes.`}
           </div>
         )}
       </Show>
-      <div class="skin-list" role="radiogroup" aria-label="Skin">
+      <div
+        class="skin-list"
+        role="radiogroup"
+        aria-label="Skin"
+        aria-describedby={alternateHint() ? "skin-alternate-hint" : undefined}
+      >
         <For each={library()?.skins ?? []}>{row}</For>
       </div>
       <div class="skin-import">

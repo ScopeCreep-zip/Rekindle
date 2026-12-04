@@ -16,7 +16,6 @@ import {
   byText,
   MOD_KEY,
   NET_WAIT_MS,
-  press,
   resolveIntent,
   shown,
   switchTo,
@@ -371,16 +370,36 @@ describe("every built-in skin keeps the app accessible and laid out", function (
     return found;
   }
 
-  it("a faithful skin's pointer selects the accessible skin in one action (plan SK14)", async () => {
+  it("a faithful skin's pointer names the accessible skin's radio, one action away (plan SK14)", async () => {
     // A skin the Host serves controls under 24 px, which the pointer is for.
     const faithful = PACKS.find((p) => !conforming(p.file));
     if (!faithful) throw new Error("no skin serves a control under 24 px");
     await applySkin(browser, me, faithful.name);
-    await shown(browser, ".skin-alternate button");
+    await shown(browser, ".skin-alternate");
     // Appearance with a faithful skin in use: its "N controls under 24 px"
     // rows and the notice pointing at the accessible skin.
     await shot("picker-faithful");
-    await press(browser, await shown(browser, ".skin-alternate button"));
+    // One control per action (crit49: a "Use …" button beside the radio):
+    // the pointer holds no control and describes the radio group, whose
+    // accessible skin's radio picks it.
+    const pointer = (await browser.execute(() => {
+      const hint = document.querySelector(".skin-alternate");
+      const group = document.querySelector(".skin-list[role=radiogroup]");
+      return {
+        controls: hint ? hint.querySelectorAll("button, a[href], input, [role=button]").length : -1,
+        describes:
+          !!hint?.id &&
+          (group?.getAttribute("aria-describedby") ?? "").split(/\s+/).includes(hint.id),
+      };
+    })) as { controls: number; describes: boolean };
+    expect(pointer).toEqual({ controls: 0, describes: true });
+    let radio: WebdriverIO.Element | undefined;
+    for (const r of await browser.$$(".skin-row")) {
+      if ((await (await r.$(".skin-name")).getText()).trim() === ACCESSIBLE_VARIANT.name)
+        radio = await r.$("input[type=radio]");
+    }
+    if (!radio) throw new Error(`no radio for ${ACCESSIBLE_VARIANT.name}`);
+    await radio.click();
     await resolveIntent(browser, { passphrase: me.passphrase, appearMs: 1500 });
     await waitUntil(
       async () =>
