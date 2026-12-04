@@ -106,7 +106,7 @@ function keysOf(found: Record<string, unknown>): string[] {
  * - `ellipsized text …`: SpaceCowboy at min size (macOS).
  * - `axe color-contrast`: Combat and Alloy (the light bases), buddy list
  *   and community window, on macOS only.
- * - `target-size HelpMenu`: SpaceCowboy's buddy list on Wayland.
+ * - `target-size HelpMenu`: SpaceCowboy's buddy list on Wayland (the pack's authored Help title box; pack geometry, not Host-placed).
  * The holds are per platform (the lead's ruling, 2026-11-21), each exact.
  *
  * Why the contrast keys differ (probe 2026-11-21, macOS): axe flags the
@@ -156,9 +156,12 @@ const KNOWN_ON: Record<Run, Record<string, string[]>> = {
   // X's flex-contract holds no longer fire; the Communities tab's text-fit
   // keys (above trunk) are fixed, not held.
   "linux-x11": {},
-  // crit49 (Linux wl, at or below trunk d27f037a0): SpaceCowboy's Help menu
-  // title is under 24 px at the opened size. The spacing, flex-contract and
-  // Communities text-fit keys there are above trunk: fixed, not held.
+  // crit49 (Linux wl; trunk has no wl measurements to compare against):
+  // SpaceCowboy's Help menu title is under 24 px at the opened size. It is
+  // the pack's authored Help title box, held under the same pack-geometry
+  // rule as the title-bar buttons (lead, 2026-12-03). Anything Host-placed
+  // that comes up short is fixed, never held. The spacing, flex-contract and
+  // Communities text-fit keys there are Host-owned: fixed, not held.
   "linux-wl": {
     spacecowboy: ["buddy-list opened: target-size HelpMenu"],
   },
