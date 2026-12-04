@@ -418,17 +418,6 @@ fn answered(
     }
 }
 
-/// What a failed attempt's answer was, without the peer or the error text
-/// (which may name a route): for the INFO line.
-fn answer_outcome(answer: &Result<send::CallAnswer, FriendError>) -> &'static str {
-    match answer {
-        Ok(send::CallAnswer::RetryLater) => "retry later",
-        Ok(_) => "reply",
-        Err(FriendError::NotReady(_)) => "no usable route",
-        Err(_) => "call failed",
-    }
-}
-
 /// One attempt of a handshake row to `to`: a request or a first contact ([`receipted`]) goes by
 /// `app_call` (also by its write into the requester's reply inbox or the code's slot: RV2, RV2e),
 /// over the cached route or one refreshed from their profile, again until its receipt comes back,
@@ -571,10 +560,13 @@ pub(super) async fn attempt_call(
             if kind == DmTypeId::FriendRequest {
                 // Identifier-free at INFO (live finding LF5): a request
                 // that does not land is seen retrying, never silent.
-                tracing::info!(
-                    outcome = answer_outcome(&answer),
-                    "friend request attempt failed — attempted again"
-                );
+                let outcome = match &answer {
+                    Ok(send::CallAnswer::RetryLater) => "retry later",
+                    Ok(_) => "reply",
+                    Err(FriendError::NotReady(_)) => "no usable route",
+                    Err(_) => "call failed",
+                };
+                tracing::info!(outcome, "friend request attempt failed — attempted again");
             }
             if let Err(e) = &answer {
                 tracing::debug!(to = %to, ?kind, error = %e,

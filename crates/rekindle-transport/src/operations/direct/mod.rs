@@ -13,7 +13,7 @@ pub mod retry_requests;
 mod sealed_open;
 
 pub use frame::{Dropped, Opened};
-use rekindle_codec::capnp_codec::direct::DirectBody;
+use rekindle_codec::capnp_codec::direct::{DirectBody, DmFrame, DmTypeId, FrameBody};
 
 use crate::operations::dm;
 use crate::operations::friend::FriendHost;
@@ -188,12 +188,30 @@ pub(crate) async fn on_departure_reply(host: &dyn FriendHost, to: &str, reply: &
     let Some(bytes) = dm::unwire(reply) else {
         return Rejection::NotOurs;
     };
-    apply_first_contact_reply(
-        host,
-        to,
-        frame::open_prekey_rejection(host, bytes, to).await,
-    )
-    .await
+    apply_first_contact_reply(host, to, open_prekey_rejection(host, bytes, to).await).await
+}
+
+/// Only the expected recipient's signed rejection can answer a departure call.
+async fn open_prekey_rejection(
+    host: &dyn FriendHost,
+    bytes: &[u8],
+    recipient: &str,
+) -> Result<Opened, Dropped> {
+    let frame = DmFrame::decode(bytes).map_err(|_| Dropped::Refused)?;
+    let sender = hex::encode(frame.sender);
+    let FrameBody::Sealed(sealed) = frame.body else {
+        return Err(Dropped::Refused);
+    };
+    if sender != recipient || frame.type_id != DmTypeId::PreKeyRejected {
+        return Err(Dropped::Refused);
+    }
+    admission::unblocked(host, &sender)
+        .await
+        .map_err(|reason| match reason {
+            admission::Barred::Blocked => Dropped::Blocked,
+            admission::Barred::Unreadable => Dropped::Failed,
+        })?;
+    frame::open_sealed(host, frame.sender, sender, frame.type_id, &sealed)
 }
 
 async fn apply_first_contact_reply(
