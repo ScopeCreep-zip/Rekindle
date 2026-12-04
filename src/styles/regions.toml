@@ -723,9 +723,9 @@
 '.skin-tree-button:focus-visible' = { on = ["--color-xfire-titlebar-start", "--color-xfire-titlebar-end", "--color-xfire-bg-dark"] }
 # Visibly disabled (owner ruling): the 1 px dashed inset outline in text.disabled
 # on a disabled app button (its bg.secondary ground) and on a disabled skin
-# control, authored or reflowed (the window's grounds).
+# control, authored or reflowed, that has no pack disabled art (the window's grounds).
 ':is(.form-btn-primary, .form-btn-secondary, .form-btn-danger, .skin-row-btn, .stage-panel-request-btn):is(:disabled, [aria-disabled="true"]):not(:focus-visible)' = { on = ["--color-xfire-bg-secondary", "--color-xfire-accent 16% over --color-xfire-bg-tertiary"] }
-':is(.skin-tree, .skin-reflow) [data-skin-node][aria-disabled="true"]:not(:focus-visible)' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-secondary"] }
+':is(.skin-tree, .skin-reflow) [data-skin-node][aria-disabled="true"]:not([data-disabled-by="pack"], :focus-visible)' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-secondary"] }
 # The reflowed window's controls (ADR 0024): on the pack's ground.
 '.skin-reflow [data-skin-node]:focus-visible' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-secondary"] }
 '.skin-menu:focus-visible' = { on = ["--color-xfire-titlebar-start", "--color-xfire-titlebar-end", "--color-xfire-bg-dark"] }
