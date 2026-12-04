@@ -100,12 +100,14 @@ function keysOf(found: Record<string, unknown>): string[] {
  * fails and so does a fixed one (drop its key in the fix's merge). Taken
  * from a run, never widened silently; re-baselined against the SK0 round.
  * Taken from round 10 + S5 on macOS (four runs, the same keys apart from
- * UNSETTLED), and from round 12 on Linux (x11):
- * - `window flex contract`: Simple X's buddy list (both).
- * - `ellipsized text …`: SpaceCowboy at min size (both).
+ * UNSETTLED); Linux's from crit49 (#54 125bc59a1), per display, holding
+ * only keys at or below trunk (a key above trunk is fixed, never held):
+ * - `window flex contract`: Simple X's buddy list (macOS).
+ * - `ellipsized text …`: SpaceCowboy at min size (macOS).
  * - `axe color-contrast`: Combat and Alloy (the light bases), buddy list
- *   and community window, on macOS only. The holds are per platform
- *   (the lead's ruling, 2026-11-21), each exact.
+ *   and community window, on macOS only.
+ * - `target-size HelpMenu`: SpaceCowboy's buddy list on Wayland.
+ * The holds are per platform (the lead's ruling, 2026-11-21), each exact.
  *
  * Why the contrast keys differ (probe 2026-11-21, macOS): axe flags the
  * menubar's "Calls" and "Help" (#8fb9d7 on #e6e6e6, 1.66:1) and the buddy
@@ -119,34 +121,47 @@ function keysOf(found: Record<string, unknown>): string[] {
  * files them "incomplete", as macOS does for the titlebar and identity
  * bar (`bgGradient`). Linux's incomplete list would confirm it.
  */
-const KNOWN_ON: Record<"darwin" | "linux", Record<string, string[]>> = { darwin: {}, linux: {} };
-const KNOWN_BOTH: Record<string, string[]> = {
-  spacecowboy: [
-    "buddy-list min: ellipsized text showing fewer than 4 letters or digits",
-    "community min: ellipsized text showing fewer than 4 letters or digits",
-  ],
-  "simple-x": [
-    "buddy-list default: window flex contract",
-    "buddy-list large: window flex contract",
-  ],
-};
-const KNOWN_DARWIN_ONLY: Record<string, string[]> = {
-  combat: [
-    "buddy-list default: axe color-contrast",
-    "buddy-list large: axe color-contrast",
-    "buddy-list min: axe color-contrast",
-    "community default: axe color-contrast",
-    "community large: axe color-contrast",
-    "community min: axe color-contrast",
-  ],
-  alloy: [
-    "buddy-list default: axe color-contrast",
-    "buddy-list large: axe color-contrast",
-    "buddy-list min: axe color-contrast",
-    "community default: axe color-contrast",
-    "community large: axe color-contrast",
-    "community min: axe color-contrast",
-  ],
+/** A run's holds are its platform's, and on Linux its display's: a native
+ *  Wayland window is audited once at the size it opened at (`opened`), an
+ *  x11 one at each of its sizes, so the two never share a key. */
+type Run = "darwin" | "linux-x11" | "linux-wl";
+const KNOWN_ON: Record<Run, Record<string, string[]>> = {
+  darwin: {
+    spacecowboy: [
+      "buddy-list min: ellipsized text showing fewer than 4 letters or digits",
+      "community min: ellipsized text showing fewer than 4 letters or digits",
+    ],
+    "simple-x": [
+      "buddy-list default: window flex contract",
+      "buddy-list large: window flex contract",
+    ],
+    combat: [
+      "buddy-list default: axe color-contrast",
+      "buddy-list large: axe color-contrast",
+      "buddy-list min: axe color-contrast",
+      "community default: axe color-contrast",
+      "community large: axe color-contrast",
+      "community min: axe color-contrast",
+    ],
+    alloy: [
+      "buddy-list default: axe color-contrast",
+      "buddy-list large: axe color-contrast",
+      "buddy-list min: axe color-contrast",
+      "community default: axe color-contrast",
+      "community large: axe color-contrast",
+      "community min: axe color-contrast",
+    ],
+  },
+  // crit49 (125bc59a1, Linux x11): SpaceCowboy's ellipsized-text and Simple
+  // X's flex-contract holds no longer fire; the Communities tab's text-fit
+  // keys (above trunk) are fixed, not held.
+  "linux-x11": {},
+  // crit49 (Linux wl, at or below trunk d27f037a0): SpaceCowboy's Help menu
+  // title is under 24 px at the opened size. The spacing, flex-contract and
+  // Communities text-fit keys there are above trunk: fixed, not held.
+  "linux-wl": {
+    spacecowboy: ["buddy-list opened: target-size HelpMenu"],
+  },
 };
 /**
  * Faithful skin; conforming alternate = builtin:symbiosis-access (plan SK14,
@@ -162,16 +177,13 @@ function heldByGeometry(file: string, key: string): boolean {
   const m = /^(buddy-list|community) [^:]+: target-size short (\S+)$/.exec(key);
   return m !== null && servedShort(file).has(`${m[1]}: ${m[2]}`);
 }
-for (const [file, keys] of Object.entries(KNOWN_BOTH)) {
-  KNOWN_ON.darwin[file] = [...keys];
-  KNOWN_ON.linux[file] = [...keys];
-}
-for (const [file, keys] of Object.entries(KNOWN_DARWIN_ONLY))
-  KNOWN_ON.darwin[file] = [...(KNOWN_ON.darwin[file] ?? []), ...keys].sort();
-
-/** This platform's holds; a platform without a list of its own holds nothing. */
+/** This run's holds; a platform without a list of its own holds nothing. */
 const KNOWN: Record<string, string[]> =
-  process.platform === "darwin" || process.platform === "linux" ? KNOWN_ON[process.platform] : {};
+  process.platform === "darwin"
+    ? KNOWN_ON.darwin
+    : process.platform === "linux"
+      ? KNOWN_ON[nativeWayland(browser) ? "linux-wl" : "linux-x11"]
+      : {};
 
 /**
  * Findings that come and go between runs of one build, so neither a pass
