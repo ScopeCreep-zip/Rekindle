@@ -19,7 +19,7 @@ Colours (49 defined)
   MenuHoverCG RGBA(254,254,254,0) -> dropped: not an Xfire colour name
   MenuDownCG RGBA(174,174,174,0) -> dropped: not an Xfire colour name
   MenuTextCG RGBA(118,118,118,0) -> token menubar.text
-  UserNameCG RGBA(118,118,118,0) -> not mapped: no registry role self.name yet
+  UserNameCG RGBA(118,118,118,0) -> token self.name
   DialogCG RGBA(0,0,0,0) -> dropped: not an Xfire colour name
   ListviewCG RGBA(0,0,0,0) -> dropped: not an Xfire colour name
   TabText RGBA(204,204,204,0) -> dropped: not an Xfire colour name

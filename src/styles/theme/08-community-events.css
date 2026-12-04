@@ -280,7 +280,7 @@
   /* Buddy nickname */
   .buddy-nickname {
     font-size: 10px;
-    color: var(--color-xfire-text-dim);
+    color: var(--color-xfire-text);
     font-weight: 400;
   }
 

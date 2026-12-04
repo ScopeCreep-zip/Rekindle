@@ -204,7 +204,7 @@ Contrast changes (minimal Oklab-lightness walk) (39 made)
   progress.fill: #252b2f -> #686f73 (1.4.11 progress.fill on progress.bg: 1.07:1 -> 3.01:1, required 3.00:1)
   selection.text: #8d9192 -> #8e9394 (1.4.11 .form-btn-primary icon selection.text on accent.fill 100% over bg.dark: 2.96:1 -> 3.01:1, required 3.00:1)
 
-Derived roles (the source names none; derived from its colours) (44)
+Derived roles (the source names none; derived from its colours) (45)
   accent.fg: #ffffff
   accent.text: #8a8d8e
   control-border: #6e6e6e
@@ -228,6 +228,7 @@ Derived roles (the source names none; derived from its colours) (44)
   progress.text: #b3b9ba
   scrollbar.thumb: #646a6c
   scrollbar.track: #151a1e
+  self.name: #b3b9ba
   status.away: #bb8d00
   status.away-text: #e0b13f
   status.busy: #e66763

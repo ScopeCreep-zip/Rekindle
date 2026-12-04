@@ -134,7 +134,7 @@ pub const NAMES: &[(&str, Target)] = &[
     ("TooltipTextCG", Target::Token("tooltip.text")),
     ("TypingNotificationCG", Target::Shift),
     ("UserNameBkCG", Target::Shift),
-    ("UserNameCG", Target::NoRole("self.name")),
+    ("UserNameCG", Target::Token("self.name")),
     ("VentCG", Target::Shift),
     ("VoiceTalkingShift", VOICE),
     ("XIGAlertListCG", XIG),

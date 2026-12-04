@@ -7,6 +7,7 @@ mod dialog_roles;
 mod flash;
 mod helper;
 mod images;
+mod list_roles;
 mod manifest;
 mod menu_roles;
 mod output;

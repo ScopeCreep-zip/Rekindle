@@ -187,7 +187,7 @@ Contrast changes (minimal Oklab-lightness walk) (43 made)
   titlebar.start: #3e4c4f -> #233033 (1.4.3 .xfire-titlebar-btn titlebar.text on titlebar.start: 3.39:1 -> 4.52:1, required 4.50:1)
   selection.text: #000417 -> #000416 (1.4.3 ::selection selection.text on input.selection.bg 99.9% over input.bg: 4.49:1 -> 4.50:1, required 4.50:1)
 
-Derived roles (the source names none; derived from its colours) (48)
+Derived roles (the source names none; derived from its colours) (49)
   accent.fg: #ffffff
   bg.secondary: #121112
   control-border: #959595
@@ -214,6 +214,7 @@ Derived roles (the source names none; derived from its colours) (48)
   progress.text: #89f7ff
   scrollbar.thumb: #538a8e
   scrollbar.track: #1d1d1d
+  self.name: #89f7ff
   status.away: #d5a100
   status.away-text: #e8b42c
   status.busy: #ff7c78

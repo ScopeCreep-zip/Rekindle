@@ -210,7 +210,7 @@ Contrast changes (minimal Oklab-lightness walk) (22 made)
   status.away-text: #e7ae02 -> #ffcc40 (1.4.3 .timeout-indicator status.away-text on status.away 34% over bg.panel: 3.38:1 -> passes, required 4.50:1)
   progress.fill: #141414 -> #767676 (1.4.11 progress.fill on progress.bg: 1.33:1 -> 3.03:1, required 3.00:1)
 
-Derived roles (the source names none; derived from its colours) (45)
+Derived roles (the source names none; derived from its colours) (46)
   accent.fg: #ffffff
   bg.status: #2d2d2d
   control-border: #767676
@@ -234,6 +234,7 @@ Derived roles (the source names none; derived from its colours) (45)
   progress.text: #ffffff
   scrollbar.thumb: #878787
   scrollbar.track: #0e0e0e
+  self.name: #ffffff
   status.away: #e7ae02
   status.away-text: #ffcc40
   status.busy: #ff987f

@@ -35,7 +35,7 @@ Colour groups (55 defined)
   HilightDown RGBA(0,0,0,0) -> image shift (baked)
   HilightHover RGBA(0,0,0,0) -> image shift (baked)
   UserNameBkCG RGBA(0,0,0,0) -> image shift (baked)
-  UserNameCG RGBA(255,255,255,0) -> not mapped: no registry role self.name yet
+  UserNameCG RGBA(255,255,255,0) -> token self.name
   MenuBarCG RGBA(0,0,0,0) -> image shift (baked)
   MenuHoverCG RGBA(0,0,0,0) -> image shift (baked)
   MenuDownCG RGBA(0,0,0,0) -> image shift (baked)
@@ -183,7 +183,7 @@ Dropped
     mainskin/toolbar.gif
     strings.ini
 
-Contrast changes (minimal Oklab-lightness walk) (16 made)
+Contrast changes (minimal Oklab-lightness walk) (15 made)
   focus-outline: #5fa8d3 -> #5fa8d3 (1.4.11 .skin-menu:focus-visible boundary focus-outline on titlebar.end: 2.96:1 -> 6.65:1, required 3.00:1)
   danger.text: #af3436 -> #c74a49 (1.4.3 danger.text on bg.dark: 3.36:1 -> 4.50:1, required 4.50:1)
   danger.text: #c74a49 -> #ce504e (1.4.3 danger.text on bg.tertiary: 4.16:1 -> 4.51:1, required 4.50:1)
@@ -192,12 +192,11 @@ Contrast changes (minimal Oklab-lightness walk) (16 made)
   mention.self: #af3436 -> #c74a49 (1.4.3 mention.self on bg.dark: 3.36:1 -> 4.50:1, required 4.50:1)
   mention.self: #c74a49 -> #ce504e (1.4.3 mention.self on bg.tertiary: 4.16:1 -> 4.51:1, required 4.50:1)
   danger.text: #ce504e -> #d65855 (1.4.3 .account-bubble-delete:hover danger.text on status.busy 15% over bg.dark: 4.08:1 -> passes, required 4.50:1)
-  danger.text: #d65855 -> #db5d59 (1.4.3 .buddy-handshake-error danger.text on accent.fill 30% over bg.dark: 4.24:1 -> passes, required 4.50:1)
-  danger.text: #db5d59 -> #de605b (1.4.3 .chat-call-btn-active hovered danger.text on status.busy 20% over bg.panel 80% over bg.dark: 4.36:1 -> passes, required 4.50:1)
+  danger.text: #d65855 -> #de605c (1.4.3 .chat-call-btn-active hovered danger.text on status.busy 20% over bg.panel 80% over bg.dark: 4.10:1 -> passes, required 4.50:1)
   mention.role: #7a7a7a -> #828282 (1.4.3 .chat-mention-role mention.role on mention.role 20% over bg.dark: 4.12:1 -> passes, required 4.50:1)
   mention.self: #ce504e -> #e56461 (1.4.3 .chat-mention-self mention.self on mention.self 28% over bg.dark: 3.73:1 -> passes, required 4.50:1)
-  danger.text: #de605b -> #e76963 (1.4.3 .community-leave-btn:hover danger.text on status.busy 25% over bg.dark: 4.05:1 -> passes, required 4.50:1)
-  danger.text: #e76963 -> #f2736c (1.4.3 .removal-banner danger.text on status.busy 30% over bg.dark: 3.99:1 -> passes, required 4.50:1)
+  danger.text: #de605c -> #e76964 (1.4.3 .community-leave-btn:hover danger.text on status.busy 25% over bg.dark: 4.05:1 -> passes, required 4.50:1)
+  danger.text: #e76964 -> #f2736d (1.4.3 .removal-banner danger.text on status.busy 30% over bg.dark: 3.99:1 -> passes, required 4.50:1)
   status.offline: #666666 -> #696969 (1.4.11 .status-dot-offline status.offline on accent.fill 30% over bg.dark: 2.88:1 -> passes, required 3.00:1)
   selection.text: #000000 -> #e4e4e4 (1.4.3 selection.text on accent.fill: 3.65:1 -> 4.51:1, required 4.50:1)
 
@@ -206,7 +205,7 @@ Derived roles (the source names none; derived from its colours) (38)
   accent.text: #ffffff
   danger.fg: #ffffff
   danger.fill: #af3436
-  danger.text: #f2736c
+  danger.text: #f2736d
   focus-outline: #5fa8d3
   input.bg: #000000
   input.selection.bg: #666666

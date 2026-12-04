@@ -19,7 +19,7 @@ Licence
 
 Colour groups (15 defined)
   MenuTextCG RGBA(255,255,255,0) -> token menubar.text
-  UserNameCG RGBA(255,255,255,0) -> not mapped: no registry role self.name yet
+  UserNameCG RGBA(255,255,255,0) -> token self.name
   HeaderColor RGBA(0,0,0,0) -> image shift (baked)
   ChatBGCG RGBA(255,255,255,0) -> token bg.panel
   InGameChatTextColor RGBA(255,255,255,0) -> dropped: in-game overlay (E7.5 research)
@@ -142,7 +142,7 @@ Dropped
     ingame/c_ingame_x.gif
     strings.ini
 
-Contrast changes (minimal Oklab-lightness walk) (23 made)
+Contrast changes (minimal Oklab-lightness walk) (38 made)
   text.base: #00540c -> #00520a (1.4.3 text.base on accent.fill 30.0% over bg.dark: 4.40:1 -> passes, required 4.50:1)
   focus-outline: #0b5cad -> #0b5cad (1.4.11 *:focus-visible boundary focus-outline on accent.fill 25% over bg.dark: 2.46:1 -> passes, required 3.00:1)
   text.base: #00520a -> #004a00 (1.4.3 .community-item hovered text.base on overlay 5% over accent.fill 30% over bg.dark: 4.06:1 -> passes, required 4.50:1)
@@ -152,14 +152,29 @@ Contrast changes (minimal Oklab-lightness walk) (23 made)
   titlebar.text: #00540c -> #001000 (1.4.3 .xfire-titlebar-btn titlebar.text on titlebar.end: 2.81:1 -> 10.63:1, required 4.50:1)
   text.base: #004400 -> #002e00 (1.4.11 body icon text.base on bg.dark: 2.71:1 -> 15.09:1, required 3.00:1)
   status.offline-text: #7c7c7c -> #767676 (1.4.3 status.offline-text on bg.dark: 4.17:1 -> 4.54:1, required 4.50:1)
-  status.ingame-text: #0b5cad -> #004391 (1.4.3 .buddy-game-info status.ingame-text on accent.fill 30% over bg.dark: 3.16:1 -> passes, required 4.50:1)
-  text.dim: #666666 -> #454545 (1.4.3 .buddy-group-header selected text.dim on accent.fill 30% over bg.dark: 2.72:1 -> passes, required 4.50:1)
-  status.offline-text: #767676 -> #454545 (1.4.3 .buddy-handshake-retrying status.offline-text on accent.fill 30% over bg.dark: 2.15:1 -> passes, required 4.50:1)
+  text.dim: #666666 -> #4e4e4e (1.4.3 .channel-icon text.dim on accent.fill 25% over bg.dark: 3.13:1 -> passes, required 4.50:1)
   mention.role: #548151 -> #416d3f (1.4.3 .chat-mention-role mention.role on mention.role 20% over bg.dark: 3.53:1 -> passes, required 4.50:1)
+  text.dim: #4e4e4e -> #454545 (1.4.3 .files-view-size selected text.dim on accent.fill 30% over bg.dark: 3.94:1 -> passes, required 4.50:1)
+  status.offline-text: #767676 -> #6d6d6d (1.4.3 .invite-status-badge status.offline-text on status.offline 12% over bg.panel: 3.96:1 -> passes, required 4.50:1)
   text.on-fill: #ffffff -> #9d9d9d (1.4.3 .pending-btn-block text.on-fill on status.offline tint.fill over bg.dark: 4.17:1 -> passes, required 4.50:1)
   text.on-fill: #9d9d9d -> #9e9e9e (1.4.3 text.on-fill on danger.fill: 4.45:1 -> 4.51:1, required 4.50:1)
-  status.offline: #7c7c7c -> #363636 (1.4.3 .pending-btn-block text.on-fill on status.offline tint.fill over bg.dark: 1.55:1 -> passes, required 4.50:1)
+  status.offline: #7c7c7c -> #797979 (1.4.3 .pending-btn-block text.on-fill on status.offline tint.fill over bg.dark: 1.55:1 -> passes, required 4.50:1)
+  status.offline-text: #6d6d6d -> #6c6c6c (1.4.3 .invite-status-badge status.offline-text on status.offline 12% over bg.panel: 4.49:1 -> passes, required 4.50:1)
+  status.offline: #797979 -> #6c6c6c (1.4.3 .pending-btn-block text.on-fill on status.offline tint.fill over bg.dark: 1.62:1 -> passes, required 4.50:1)
+  status.offline-text: #6c6c6c -> #6b6b6b (1.4.3 .invite-status-badge status.offline-text on status.offline 12% over bg.panel: 4.49:1 -> passes, required 4.50:1)
+  status.offline: #6c6c6c -> #5e5e5e (1.4.3 .pending-btn-block text.on-fill on status.offline tint.fill over bg.dark: 1.95:1 -> passes, required 4.50:1)
+  status.offline-text: #6b6b6b -> #6b6b6a (1.4.3 .invite-status-badge status.offline-text on status.offline 12% over bg.panel: 4.49:1 -> passes, required 4.50:1)
+  status.offline: #5e5e5e -> #5d5d5d (1.4.3 .pending-btn-block text.on-fill on status.offline tint.fill over bg.dark: 2.42:1 -> passes, required 4.50:1)
+  status.offline-text: #6b6b6a -> #6a6a6a (1.4.3 .invite-status-badge status.offline-text on status.offline 12% over bg.panel: 4.49:1 -> passes, required 4.50:1)
+  status.offline: #5d5d5d -> #505050 (1.4.3 .pending-btn-block text.on-fill on status.offline tint.fill over bg.dark: 2.45:1 -> passes, required 4.50:1)
+  status.offline-text: #6a6a6a -> #6a6969 (1.4.3 .invite-status-badge status.offline-text on status.offline 12% over bg.panel: 4.49:1 -> passes, required 4.50:1)
+  status.offline: #505050 -> #464646 (1.4.3 .pending-btn-block text.on-fill on status.offline tint.fill over bg.dark: 3.00:1 -> passes, required 4.50:1)
+  status.offline-text: #6a6969 -> #696969 (1.4.3 .invite-status-badge status.offline-text on status.offline 12% over bg.panel: 4.49:1 -> passes, required 4.50:1)
+  status.offline: #464646 -> #434343 (1.4.3 .pending-btn-block text.on-fill on status.offline tint.fill over bg.dark: 3.52:1 -> passes, required 4.50:1)
+  status.offline-text: #696969 -> #686868 (1.4.3 .invite-status-badge status.offline-text on status.offline 12% over bg.panel: 4.49:1 -> passes, required 4.50:1)
+  status.offline: #434343 -> #363636 (1.4.3 .pending-btn-block text.on-fill on status.offline tint.fill over bg.dark: 3.69:1 -> passes, required 4.50:1)
   text.dim: #454545 -> #3d3c3c (1.4.3 .thread-list-item-meta text.dim on bg.dark: 4.12:1 -> 10.99:1, required 4.50:1)
+  self.name: #ffffff -> #767676 (1.4.3 self.name on bg.dark: 1.00:1 -> 4.54:1, required 4.50:1)
   menubar.bg: #7b7b7b -> #767676 (1.4.3 menubar.text on menubar.bg: 4.23:1 -> 4.54:1, required 4.50:1)
   menu.bg: #7b7b7b -> #595959 (1.4.6 menu.text on menu.bg: 4.23:1 -> 7.00:1, required 7.00:1)
   menu.bg: #595959 -> #555555 (1.4.3 menu.text-disabled on menu.bg: 4.27:1 -> 4.54:1, required 4.50:1)
@@ -197,9 +212,9 @@ Derived roles (the source names none; derived from its colours) (45)
   status.away-text: #5d4400
   status.busy: #550009
   status.ingame: #0b5cad
-  status.ingame-text: #004391
+  status.ingame-text: #0b5cad
   status.offline: #363636
-  status.offline-text: #454545
+  status.offline-text: #686868
   status.online: #003400
   status.online-text: #083c07
   success.fill: #0d3b0b

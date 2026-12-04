@@ -51,6 +51,9 @@ const PROGRESS_TEXT: &[Constraint] = &on(&["progress.bg"], 450);
 /// WCAG 1.4.11: the thumb against its track.
 const THUMB: &[Constraint] = &on(&["scrollbar.track"], 300);
 const TOOLTIP_TEXT: &[Constraint] = &on(&["tooltip.bg"], 450);
+/// WCAG 1.4.3: the user's own name on the window ground the identity bar
+/// sits on.
+const SELF_NAME: &[Constraint] = &on(&["bg.dark"], 450);
 
 /// The title-bar ground of a window that draws no pack art (Settings,
 /// plan SB1). An Xfire import writes the mean colours of the pack's own
@@ -146,6 +149,18 @@ pub const DIALOG: &[TokenEntry] = &[
             "--color-xfire-selection-text",
             c1("#ffffff"),
             SELECTED_TEXT,
+        ),
+        "text.base",
+    ),
+    // Xfire's `UserNameCG`: the user's own name over the list (its
+    // `MainWindow.xml` `UserNameText`), apart from the friends' ink; a skin
+    // that omits it names its own in the friends' ink.
+    same_as(
+        row(
+            "self.name",
+            "--color-xfire-self-name",
+            c4("#e7e7e7", "#1a1a1a", "#ffffff", "#000000"),
+            SELF_NAME,
         ),
         "text.base",
     ),

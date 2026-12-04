@@ -300,7 +300,7 @@
   .identity-bar-name {
     font-size: 12px;
     font-weight: 700;
-    color: var(--color-xfire-text);
+    color: var(--color-xfire-self-name);
     cursor: pointer;
     min-width: 0;
     overflow: hidden;

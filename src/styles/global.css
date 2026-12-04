@@ -27,6 +27,7 @@
  * generated from `rekindle-skin::registry` (`cargo xtask
  * gen-skin-registry`, plan E7.7.1). */
 @import "./generated/tokens.css";
+@import "./generated/tokens-dialog.css";
 @import "./generated/tokens-mark.css";
 /* The Xfire skin, split into ordered parts. It was one 7,926-line file,
  * which the 600-line ceiling could not cover. Import order IS cascade
@@ -77,6 +78,7 @@
 @import "./theme/24-files-view.css";
 @import "./theme/25-settings-select.css";
 @import "./theme/26-menus.css";
+@import "./theme/27-buddy-list-roles.css";
 @import "./skin-tree.css";
 @import "./skin-reflow.css";
 @import "./theme/90-top-level.css";

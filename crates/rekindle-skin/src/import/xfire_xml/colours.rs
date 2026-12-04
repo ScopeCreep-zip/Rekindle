@@ -110,7 +110,7 @@ pub const NAMES: &[(&str, Target)] = &[
     ),
     ("ToolTipBGCG", Target::Token("tooltip.bg")),
     ("ToolTipTextCG", Target::Token("tooltip.text")),
-    ("UserNameCG", Target::NoRole("self.name")),
+    ("UserNameCG", Target::Token("self.name")),
     ("UserTypingMessageCG", Target::NoRole("chat.typing.text")),
     ("XIGActiveWindowTitleCG", XIG),
     ("XIGBarTextCG", XIG),

@@ -1,0 +1,35 @@
+@layer components {
+  /* The list draws as Xfire's `XfireView` does: its own ground
+   * (`ListBGCG`), apart from the window frame, and a selected row in the
+   * pack's selected ground and ink (`ListColorSelectedCG`,
+   * `ListColorSelectedTextCG`), every line of the row in that ink. */
+  .buddy-list {
+    background: var(--color-xfire-bg-primary);
+  }
+
+  .buddy-item-selected {
+    background: var(--color-xfire-accent);
+  }
+
+  .buddy-item-selected .buddy-name,
+  .buddy-item-selected .buddy-nickname,
+  .buddy-item-selected .buddy-game-info,
+  .buddy-item-selected .buddy-request-state,
+  .buddy-item-selected .buddy-status-message,
+  .buddy-item-selected .buddy-last-seen,
+  .buddy-item-selected .buddy-handshake-retrying,
+  .buddy-item-selected .buddy-handshake-error,
+  .buddy-item-selected .buddy-identity-mismatch {
+    color: var(--color-xfire-selection-text);
+  }
+
+  /* An empty list's words in the list's inks: the heading in the column
+   * heading ink (`HeaderTextCG`), the line under it in the friend ink. */
+  .buddy-list .empty-placeholder-title {
+    color: var(--color-xfire-text-secondary);
+  }
+
+  .buddy-list .empty-placeholder-subtitle {
+    color: var(--color-xfire-text);
+  }
+}

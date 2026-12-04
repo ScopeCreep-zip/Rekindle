@@ -35,7 +35,7 @@ Colour groups (55 defined)
   HilightDown RGBA(0,0,0,0) -> image shift (baked)
   HilightHover RGBA(0,0,0,0) -> image shift (baked)
   UserNameBkCG RGBA(0,0,0,0) -> image shift (baked)
-  UserNameCG RGBA(0,0,0,0) -> not mapped: no registry role self.name yet
+  UserNameCG RGBA(0,0,0,0) -> token self.name
   MenuBarCG RGBA(0,0,0,0) -> image shift (baked)
   MenuHoverCG RGBA(-30,-30,-30,0) -> image shift (baked)
   MenuDownCG RGBA(30,30,30,0) -> image shift (baked)

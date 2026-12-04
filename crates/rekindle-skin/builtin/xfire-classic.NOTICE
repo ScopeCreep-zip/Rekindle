@@ -73,7 +73,7 @@ Colours (68 defined)
   TooltipTextCG RGBA(30,73,140,0) -> token tooltip.text
   TypingNotificationCG RGBA(8,16,32,0) -> image shift (baked)
   UserNameBkCG RGBA(0,0,0,0) -> image shift (baked)
-  UserNameCG RGBA(255,255,255,0) -> not mapped: no registry role self.name yet
+  UserNameCG RGBA(255,255,255,0) -> token self.name
   VentCG RGBA(0,0,0,0) -> image shift (baked)
   VoiceTalkingShift RGBA(0,50,0,0) -> dropped: voice indicator: no region slot
   XIGMenuBarCG RGBA(-146,-136,-121,0) -> dropped: in-game overlay (E7.5 research)
@@ -334,7 +334,7 @@ Dropped
   layout tiles: 0
   sounds, strings, popups, other bitmaps and the in-game overlay (XIG) are not read.
 
-Contrast changes (minimal Oklab-lightness walk) (27 made)
+Contrast changes (minimal Oklab-lightness walk) (26 made)
   accent.text: #1e498c -> #4e7cc3 (1.4.3 accent.text on bg.dark: 2.15:1 -> 4.51:1, required 4.50:1)
   accent.text: #4e7cc3 -> #5584cb (1.4.3 accent.text on bg.tertiary: 4.05:1 -> 4.50:1, required 4.50:1)
   text.clan: #4678e1 -> #4d80e9 (1.4.3 text.clan on bg.tertiary: 4.09:1 -> 4.53:1, required 4.50:1)
@@ -347,7 +347,6 @@ Contrast changes (minimal Oklab-lightness walk) (27 made)
   mention.self: #b13537 -> #cf5250 (1.4.3 mention.self on bg.dark: 3.10:1 -> 4.50:1, required 4.50:1)
   mention.self: #cf5250 -> #d85b58 (1.4.3 mention.self on bg.tertiary: 4.04:1 -> 4.51:1, required 4.50:1)
   danger.text: #d85b58 -> #e26460 (1.4.3 .account-bubble-delete:hover danger.text on status.busy 15% over bg.dark: 4.02:1 -> passes, required 4.50:1)
-  status.ingame-text: #5584cb -> #5989d0 (1.4.3 .buddy-game-info status.ingame-text on accent.fill 30% over bg.dark: 4.22:1 -> passes, required 4.50:1)
   danger.text: #e26460 -> #eb6d68 (1.4.3 .chat-call-btn-active hovered danger.text on status.busy 20% over bg.panel 80% over bg.dark: 4.07:1 -> passes, required 4.50:1)
   mention.self: #d85b58 -> #f67671 (1.4.3 .chat-mention-self mention.self on mention.self 28% over bg.dark: 3.60:1 -> passes, required 4.50:1)
   danger.text: #eb6d68 -> #f57670 (1.4.3 .community-leave-btn:hover danger.text on status.busy 25% over bg.dark: 4.05:1 -> passes, required 4.50:1)
@@ -387,7 +386,7 @@ Derived roles (the source names none; derived from its colours) (32)
   status.away-text: #dfa906
   status.busy: #ff8883
   status.ingame: #4f7cc3
-  status.ingame-text: #5989d0
+  status.ingame-text: #5584cb
   status.offline: #737373
   status.online: #75c862
   status.online-text: #75c862

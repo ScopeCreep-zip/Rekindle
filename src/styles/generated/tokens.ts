@@ -66,6 +66,7 @@ export type SkinTokenId =
   | "input.selection.bg"
   | "input.selection.bg-inactive"
   | "selection.text"
+  | "self.name"
   | "menubar.bg"
   | "menubar.text"
   | "menu.bg"
@@ -175,6 +176,7 @@ const CSS_PROPERTY: Readonly<Record<SkinTokenId, string>> = {
   "input.selection.bg": "--color-xfire-input-selection-bg",
   "input.selection.bg-inactive": "--color-xfire-input-selection-bg-inactive",
   "selection.text": "--color-xfire-selection-text",
+  "self.name": "--color-xfire-self-name",
   "menubar.bg": "--color-xfire-menubar-bg",
   "menubar.text": "--color-xfire-menubar-text",
   "menu.bg": "--color-xfire-menu-bg",
