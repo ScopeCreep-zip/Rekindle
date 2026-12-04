@@ -251,8 +251,8 @@
 
   /* Refused (the Host's reason is its description): the pack's refused art,
    * else its disabled art, else its own art. Never blank: a disabled icon
-   * stays visible, and the dashed outline every disabled skin node carries
-   * (skin-tree.css, authored or reflowed) marks it visibly disabled. */
+   * stays visible. The pack's own disabled art is its refusal cue; without
+   * it, the dashed outline (skin-tree.css, authored or reflowed) marks it. */
   .skin-reflow [data-reflow-art][aria-disabled="true"] {
     background-image: var(--reflow-art-refused, var(--reflow-art-disabled, var(--reflow-art)));
   }

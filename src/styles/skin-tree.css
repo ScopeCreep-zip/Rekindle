@@ -471,15 +471,21 @@
     opacity: 0.5;
   }
 
-  /* Visibly disabled (owner ruling): every disabled skin control, authored
-   * or reflowed, whatever art it draws (the pack's own disabled art wins as
-   * its image), carries the 1 px dashed outline inset on its box that the
-   * app's own buttons carry (00-rules.css): no layout shift, the hit box
-   * unmoved, the cue never colour or art alone. A focused one keeps its
-   * focus ring instead. */
-  :is(.skin-tree, .skin-reflow) [data-skin-node][aria-disabled="true"]:not(:focus-visible) {
+  /* Visibly disabled (owner ruling): a disabled skin control, authored or
+   * reflowed, never reads as pressable. */
+  :is(.skin-tree, .skin-reflow) [data-skin-node][aria-disabled="true"] {
+    cursor: not-allowed;
+  }
+
+  /* Where the pack ships disabled art for the control
+   * (`data-disabled-by="pack"`), that art is the non-colour refusal cue and
+   * no outline is drawn over it. Every other
+   * disabled control (`shell`: no art; `served`: the Host's dimmed copy)
+   * carries the 1 px dashed outline inset on its box that the app's own
+   * buttons carry (00-rules.css): no layout shift, the hit box unmoved, the
+   * cue never colour alone. A focused one keeps its focus ring instead. */
+  :is(.skin-tree, .skin-reflow) [data-skin-node][aria-disabled="true"]:not([data-disabled-by="pack"], :focus-visible) {
     outline: 1px dashed var(--color-xfire-text-disabled);
     outline-offset: -1px;
-    cursor: not-allowed;
   }
 }
