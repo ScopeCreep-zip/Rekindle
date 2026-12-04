@@ -89,6 +89,17 @@ fn popup_chat_infoview_preserves_its_authored_top() {
     }
 }
 
+#[test]
+fn popup_community_infoview_preserves_its_authored_top() {
+    let all = every_infoview();
+    assert_top(
+        &all,
+        "symbiosis Community popup ChatInfoViewPopup",
+        "ChatInfoContent",
+        0,
+    );
+}
+
 fn assert_top(all: &[Laid], popup: &str, node: &str, expected: u16) {
     let pane = all
         .iter()
