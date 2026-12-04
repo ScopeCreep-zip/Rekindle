@@ -45,7 +45,7 @@ fn a_fixed_chat_mount_below_the_floor_has_no_authored_minimum() {
                 "id": "ChatArea",
                 "role": { "kind": "slot", "key": "chatArea" },
                 "x": { "kind": "stretch", "start": 0, "end": 0 },
-                "y": { "kind": "fixed", "at": { "kind": "start", "offset": 0 }, "size": 99 }
+                "y": { "kind": "fixed", "at": { "kind": "start", "offset": 0 }, "size": 91 }
             }]
         }
     }))
@@ -92,11 +92,11 @@ fn above_the_served_maximum_is_not_authored() {
 /// (`window_floor`): squeezed to the floor, a window lays reflowed only
 /// where the served minimum is above the floor on some axis. The e2e specs
 /// that squeeze to the floor (pack-titles, reflow-fit, skin-alert-strip)
-/// assert the layout the size asks for, so a pack listed here is checked
-/// authored at the floor: Onyx's chat, whose authored minimum (396 x 282)
-/// is the chat floor on both axes.
+/// assert the layout the size asks for. Each floor takes each axis from
+/// the smallest built-in on that axis, and no built-in is the smallest on
+/// both, so every built-in lays reflowed at its window's floor.
 #[test]
-fn squeezed_to_the_window_floor_every_builtin_lays_reflowed_but_onyxs_chat() {
+fn squeezed_to_the_window_floor_every_builtin_lays_reflowed() {
     let mut authored_at_floor = Vec::new();
     for pack in crate::builtin::PACKS {
         let checked = crate::validate::run(pack.bytes).unwrap();
@@ -110,7 +110,7 @@ fn squeezed_to_the_window_floor_every_builtin_lays_reflowed_but_onyxs_chat() {
             }
         }
     }
-    assert_eq!(authored_at_floor, ["onyx Chat 396x282"]);
+    assert_eq!(authored_at_floor, Vec::<String>::new());
 }
 
 /// Linux skc48t T3/T28: at its served 407 x 301 a Symbiosis chat's area
@@ -148,7 +148,7 @@ fn every_builtin_chat_area_holds_the_transcript_minimum_at_its_smallest_authored
 /// the body's insets (8 px grip zone and 4 px padding each side) exceeded
 /// its 264 px body. ADR 0024 lays a window reflowed between its served
 /// minimum and its own floor, never below the floor: the chat window's
-/// floor (396 x 282, its real value, so no compaction is needed) holds
+/// floor (396 x 260, its real value, so no compaction is needed) holds
 /// every row of a reflowed conversation, the header counted wrapped at a
 /// narrower width than the floor's, with no outer scroll.
 #[test]
@@ -197,4 +197,53 @@ fn every_window_floor_is_the_smallest_builtin_authored_minimum() {
         let content = super::content_minimum(window);
         assert!(floor.0 >= content.0 && floor.1 >= content.1, "{window:?}");
     }
+}
+
+/// The lead (ADR 0024, Linux crit49): a pack is laid as authored at its own
+/// size, so no Host minimum raises a built-in above what the pack declares
+/// (its frame minimum and default size), except by what the Host's content
+/// needs inside the pack's own aperture. A conversation needs one row above
+/// its transcript (the shell's 28 px `--chrome-height`: a direct chat's
+/// status row, a group's header holding its lobby's idle action) and the
+/// transcript's reserve; 7261dd626 asked a group's header and lobby bar
+/// stacked (76 px), which raised Symbiosis's chat from its 301 px to 341 px
+/// and laid it reflowed where crit48 drew the pack frame. Every window
+/// still opens at its served minimum at least (`allocation_goldens`,
+/// `preferred_w >= served`).
+#[test]
+fn no_host_minimum_raises_a_builtin_above_its_declared_size_beyond_its_content() {
+    const CONVERSATION_ROW: i64 = 28;
+    let mut raised = Vec::new();
+    for pack in crate::builtin::PACKS {
+        let checked = crate::validate::run(pack.bytes).unwrap();
+        let package = crate::package::read(&checked.bytes).unwrap();
+        let m = crate::manifest::served(&package).unwrap();
+        for (&window, layout) in &m.windows {
+            let min = super::authored_minimum(window, layout).unwrap();
+            let design = super::min_window(layout).unwrap();
+            let hints = layout.size_hints;
+            let declared = (
+                design.0.max(hints.default_width.unwrap_or(0)),
+                design.1.max(hints.default_height.unwrap_or(0)),
+            );
+            let content = super::content_minimum(window);
+            let need_h = match window {
+                SkinWindow::Chat => CONVERSATION_ROW + i64::from(super::TRANSCRIPT_MINIMUM),
+                _ => i64::from(content.1),
+            };
+            let width = (declared.0..=u16::try_from(super::MAX_WINDOW_WIDTH).unwrap())
+                .find(|&w| super::aperture(window, layout, w, declared.1).0 >= i64::from(content.0))
+                .unwrap();
+            let height = (declared.1..=u16::try_from(super::MAX_WINDOW_HEIGHT).unwrap())
+                .find(|&h| super::aperture(window, layout, width, h).1 >= need_h)
+                .unwrap();
+            if min.0 > width || min.1 > height {
+                raised.push(format!(
+                    "{} {window:?} authored {}x{}, declared {}x{}, content fits at {width}x{height}",
+                    pack.id, min.0, min.1, declared.0, declared.1
+                ));
+            }
+        }
+    }
+    assert_eq!(raised, Vec::<String>::new());
 }

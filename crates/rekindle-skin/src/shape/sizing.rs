@@ -5,14 +5,15 @@ use rekindle_types::dto::skin_tree::{NodeRole, SlotKey};
 
 use super::{content_area, min_window, MAX_WINDOW_HEIGHT, MAX_WINDOW_WIDTH};
 
-/// The rows a conversation lays above its transcript in the chat area, at
-/// the conversation width (each keeps one line there, skin-tree.css): a
-/// group's header (members, timer, rename, call, invite, leave) and its
-/// lobby bar, 76 px (Linux skc48t: a Symbiosis group chat at its served
-/// 407 x 301 left the transcript 24 of the area's 100 px). A direct chat's
-/// status row is 28 px (`--chrome-height`); the two share one shell, so the
-/// group's rows decide.
-pub const CONVERSATION_CHROME: u16 = 76;
+/// The row a conversation lays above its transcript in the chat area: one
+/// line of the shell's `--chrome-height` (28 px), a direct chat's status row
+/// or a group's header, which holds its lobby's idle action on the same
+/// line (skin-tree.css). The lead (ADR 0024, Linux crit49): a Host minimum
+/// never raises a pack above its declared size, so the authored chat area
+/// gives the transcript its room from the Host's rows, not by growing the
+/// window (7261dd626 asked a group's header and lobby bar stacked, 76 px,
+/// and raised Symbiosis's chat from 301 px to 341 px).
+pub const CONVERSATION_CHROME: u16 = 28;
 
 /// The transcript's reserved height (`.chat-message-area`, 4rem in
 /// skin-tree.css and skin-reflow.css): two message lines and the log's
@@ -53,14 +54,14 @@ pub const fn content_minimum(window: SkinWindow) -> (u16, u16) {
 /// kind (`sizing_tests` pins it to them), so the floor never forces a
 /// built-in off its authored layout (Linux laid Symbiosis's chat authored at
 /// 407 x 301; a 400 px chat floor raised it): buddy list XGlow's 287 wide
-/// and Simple-X's 270 tall, chat Onyx's 396 x 282, community
+/// and Simple-X's 270 tall, chat Onyx's 396 wide and Simple-X's 260 tall, community
 /// Onyx's 766 wide and StealthX's 608 tall. Each is above the kind's
 /// [`content_minimum`].
 #[must_use]
 pub const fn window_floor(window: SkinWindow) -> (u16, u16) {
     match window {
         SkinWindow::Main => (287, 270),
-        SkinWindow::Chat => (396, 282),
+        SkinWindow::Chat => (396, 260),
         SkinWindow::Community => (766, 608),
     }
 }
