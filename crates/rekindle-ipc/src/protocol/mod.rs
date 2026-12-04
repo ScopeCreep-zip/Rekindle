@@ -6,10 +6,6 @@
 //! Every `IpcRequest` variant maps 1:1 to a `rekindle_transport::operations::*`
 //! function or a `QueryEngine` method. There are no catch-all variants — the
 //! match in `daemon::dispatch` is exhaustive without a wildcard arm.
-//!
-//! [RC-16] `Unlock`, `IdentityCreate`, `IdentityExport`, `IdentityImport` and
-//! `IdentityRotate` contain secrets — their
-//! `Debug` impls redact sensitive fields.
 
 use serde::{Deserialize, Serialize};
 
@@ -31,8 +27,8 @@ pub use rekindle_types::subscription_events::{
 /// Variant naming: `{Domain}{Verb}` — e.g., `ChannelCreate`, `FriendRemove`.
 /// This convention makes the exhaustive match self-documenting.
 ///
-/// [RC-16] Variants containing secrets (`Unlock`, `IdentityCreate`) have
-/// custom `Debug` impls that redact sensitive fields.
+/// [RC-16] The secret-carrying variants (`Unlock`, `IdentityCreate`, `IdentityExport`,
+/// `IdentityImport`, `IdentityRotate`) redact them in their custom `Debug` impls.
 #[derive(Clone, Serialize, Deserialize)]
 pub enum IpcRequest {
     // ── Lifecycle ──────────────────────────────────────────────────
@@ -488,9 +484,7 @@ pub enum IpcRequest {
         #[serde(with = "rekindle_types::wire_json")]
         selection: Option<rekindle_types::dto::skin_run::SkinSelection>,
     },
-    /// The window labelled `window` shows `view` now (its own tree's tab
-    /// switch, plan SK2-N4): the pack popups it launched show that view
-    /// (`SkinSignalSet::launcher_view`), and its `SearchFor` searches it.
+    /// The window labelled `window` shows `view`, which its launched popups show (SK2-N4).
     SkinViewShown {
         window: String,
         #[serde(with = "rekindle_types::wire_json")]
