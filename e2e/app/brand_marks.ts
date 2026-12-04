@@ -181,18 +181,37 @@ async function infoviewFindings(why: string): Promise<string[]> {
  * Where the open Infoview's blocks (its sections and Activity feed) draw
  * over one another: each keeps its height and the Infoview scrolls (Linux
  * skc37: Combat's 173 x 184 info skin drew Activity over "Your
- * Communities").
+ * Communities"). Its first block starts at the panel's content top (Linux
+ * skc48t: Symbiosis's info popups drew their content at the panel's foot,
+ * 90-185 px below its top), and a section's heading never stands alone: it
+ * carries its rows or the empty-state words (skc48t: the community popup's
+ * bare "Game Servers").
  */
 async function infoviewOverlaps(): Promise<string[]> {
   return (await browser.execute(() => {
     const view = document.querySelector("[data-skin-role=infoView] .infoview");
-    if (!view) return [];
+    const pane = document.querySelector("[data-skin-role=infoView] > .skin-tree-view-content");
+    if (!view || !pane) return [];
     const blocks = Array.from(view.children).map((el) => ({
       name: (el as HTMLElement).getAttribute("aria-label") ?? el.className,
       r: el.getBoundingClientRect(),
       over: el.scrollHeight > el.clientHeight + 1,
     }));
     const out: string[] = [];
+    const first = blocks[0];
+    const top =
+      pane.getBoundingClientRect().top + Number.parseFloat(getComputedStyle(pane).paddingTop);
+    if (first && first.r.top > top + 1)
+      out.push(
+        `the Infoview's first block (${first.name}) starts ${Math.round(first.r.top - top)} px below the panel's content top`
+      );
+    for (const s of Array.from(view.querySelectorAll(".infoview-section"))) {
+      const title = s.querySelector(":scope > .infoview-section-title");
+      if (title && s.children.length < 2)
+        out.push(
+          `the Infoview's "${title.textContent ?? ""}" heading has no rows and no empty-state words`
+        );
+    }
     for (const [i, b] of blocks.entries()) {
       if (b.over) out.push(`the Infoview's ${b.name} is shorter than its content`);
       const next = blocks[i + 1];
