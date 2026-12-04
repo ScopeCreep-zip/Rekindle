@@ -35,13 +35,14 @@
 //! - The Host fits the words at the measured weight with Tahoma's exact
 //!   advances ([`REGULAR`], [`BOLD_ADVANCES`], font units of its 2048 em;
 //!   the shell lays text unhinted), summed and scaled once per size,
-//!   against the text box with no margin: the size steps down until
+//!   against the source text box: the size steps down until
 //!   "Communities" fits. XGlow's Regular 10 px (11679 units) is 57.0 px of
 //!   its 63 px from x 2; xslimfire's Bold 8 px (13516 units) is 52.8 px of
 //!   its 53 px box (9 px, 59.4, does not). [`super::content::word_width`]'s per-letter
 //!   round-up at 10 px (67 px for the word, 53.6 px scaled to 8) is a
 //!   box that never cuts a label, and fitting with it stepped a size too
-//!   small.
+//!   small. Tight centred labels gain up to 4 px of room on either side
+//!   for the shell's other fonts.
 
 use std::collections::HashMap;
 
@@ -257,7 +258,7 @@ pub(crate) fn fits(word: &str, weight: u16, size: u16, room: u16) -> bool {
 /// ink, in the node's box, is `ink` at `[x, y, iw, ih]`.
 fn style(label: &NodeLabel, width: u16, height: u16, ink: Ink, at: [u16; 4]) -> LabelStyle {
     let [ink_x, ink_y, _, ink_h] = at;
-    let (bx, bw, align) = if ink.centred {
+    let (mut bx, mut bw, align) = if ink.centred {
         let frame = (width / 10).max(3);
         (frame, width.saturating_sub(2 * frame), LabelAlign::Centre)
     } else {
@@ -269,6 +270,14 @@ fn style(label: &NodeLabel, width: u16, height: u16, ink: Ink, at: [u16; 4]) -> 
         .rev()
         .find(|&px| fits(&label.text, weight, px, bw))
         .unwrap_or(measured);
+    // The shell's font stack can have wider advances than Tahoma. Give
+    // centred words up to 4 px more room on each side without moving
+    // their centre or changing the size inherited from the source art.
+    if ink.centred && !fits(&label.text, weight, size, bw.saturating_sub(8)) {
+        let extra = bx.min(4);
+        bx -= extra;
+        bw += 2 * extra;
+    }
     let line = (size + 4).min(height);
     let middle = ink_y + ink_h / 2;
     let top = middle.saturating_sub(line / 2).min(height - line);

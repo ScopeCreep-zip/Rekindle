@@ -110,6 +110,19 @@ describe("the Communities view's row: Open / Leave / New in every pack (CB1)", f
       await skinShown(browser, href);
       // The pack's rows and their state art as authored (ADR 0024).
       if (!(await layAuthored(browser, `${file} Communities row`))) return;
+      const clippedTabs = await browser.execute(() =>
+        Array.from(
+          document.querySelectorAll('[data-skin-role="tab:communities"] .skin-node-label-text')
+        )
+          .filter((label) => label.checkVisibility())
+          .filter((label) => {
+            const text = document.createRange();
+            text.selectNodeContents(label);
+            return text.getBoundingClientRect().width > label.getBoundingClientRect().width + 0.5;
+          })
+          .map((label) => label.textContent)
+      );
+      expect(clippedTabs).toEqual([]);
       // Lead (CB2): does the Servers view's own row show on its page (the
       // same slot-wrapper shape hid the Communities row)? Logged and shot.
       await showSkinView(browser, "servers");
