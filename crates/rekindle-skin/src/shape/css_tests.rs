@@ -342,3 +342,30 @@ fn every_builtin_tree_serves_its_chrome_in_reflow() {
         }
     }
 }
+
+#[test]
+fn stacked_frame_keeps_its_rows_and_ornaments_in_reflow() {
+    let (manifest, files) = pack("builtin:total-chaos");
+    let css = frame_css(&manifest, &files, BASE).unwrap();
+    let compact: Vec<_> = css
+        .lines()
+        .filter(|line| line.contains("[data-skin-frame=\"main\"] .skin-reflow > .skin-frame >"))
+        .collect();
+    for id in ["Title", "AdBar", "MenuBar", "BottomCenter"] {
+        let selector = format!("[data-skin-window=\"main\"] [data-skin-node=\"{id}\"] {{");
+        let (_, rule) = css.split_once(&selector).unwrap();
+        let (rule, _) = rule.split_once('}').unwrap();
+        let images: Vec<_> = rule
+            .split("url(\"")
+            .skip(1)
+            .map(|image| image.split_once('"').unwrap().0)
+            .collect();
+        assert!(!images.is_empty(), "{id} authors no art");
+        assert!(
+            images
+                .iter()
+                .all(|url| compact.iter().any(|rule| rule.contains(url))),
+            "{id} is missing from the compact frame"
+        );
+    }
+}
