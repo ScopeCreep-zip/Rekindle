@@ -55,6 +55,13 @@
 		</Images>
 	</Component>
 
+	<!-- The lit badge in MAINRIGHT doubles as a Rekindle menu button. -->
+	<Component Name="SkinBadgeMenu" Class="Menu" MinWidth="24" MinHeight="26" Cursor="Hand">
+		<Triggers>
+			<Trigger Type="OnLeftButtonDown">MenuFile</Trigger>
+		</Triggers>
+	</Component>
+
 	<Component Name="XfireLogo"
 		Class="PushButton"
 		Stretch="ToContent"

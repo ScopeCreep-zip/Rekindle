@@ -30,7 +30,7 @@ cover them (see each pack's NOTICE for its licence note).
 | xglow | `Xglow` | xfire-ini | 183 | LongName XGlow | `306c159a698c8fa48188ff659b9b5e45571c2bc1fb1f03adaa72d15ea745924a` |
 | symbiosis | `Symbiosis` | xfire-xml | 529 | Xfire, Inc., version 1.0; website http://www.xfire.com/; holds the source correction the NOTICE records (`Popups.xml:71`) | `4ca2a3be0211cb589b6c91f325b75a41d14aa7f6d1aae45f41202eaf421d00f9` |
 | onyx | `Onyx` | xfire-xml | 284 | Gunowar, version 2; website http://www.gunsammocrate.com/ | `788fdbce14c0161fc1bf16abde7d185d5fb09fc2c52f2fd824c963e04bec7f32` |
-| xslimfire | `xSLIMFIRE` | xfire-xml | 205 | Grasman, version 1; holds the source corrections the NOTICE records (`xSLIMFIREpopups.xml:5,29,53`) | `84f5615270d6b7d1859966c795dd156f7555685f147aef68f0b5c6e665379357` |
+| xslimfire | `xSLIMFIRE` | xfire-xml | 205 | Grasman, version 1; holds the source corrections the NOTICE records (`xSLIMFIREmainwindow.xml`, `xSLIMFIREpopups.xml:5,29,53`) | `ba55711d44f589c584b475c9dc162719e80cc12d85842ad5abd2eb28b709e935` |
 | stealthx | `StealthX` | xfire-xml | 108 | MrCPU, René Schädlich, version 1; website http://www.xfire.com/ | `9361c4881e29f78713d2e78a40b890ccaf480613a8d5e1987999dbb3d9486603` |
 | spacecowboy | `Space_Cowboy` | xfire-xml | 236 | Peanut, Gunowar, version 1 | `1dc982e57376b9f02ad1359471978fa02d4ec45d5a2c25d375b86fa3add663e3` |
 | total-chaos | `Total_Chaos` | xfire-xml | 188 | Ryan Dunn, version 0; website http://www.totalchaos.org.uk/ | `eac16e3d4af4bd70a94cbc4ce908d7c3d9658a3d33ce49d1da738478a232a896` |

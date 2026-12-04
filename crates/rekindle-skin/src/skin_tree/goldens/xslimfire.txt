@@ -2,6 +2,7 @@ MainTitleBar Drag
   XfireLogo Logo label "Rekindle" cover [0, 0, 67, 19] glyph RekindleWordmark
   CloseBox Button target [-1, 0, 24, 24] art [1, 0, 9, 5] Size
   MinimizeBox Button target [-14, 0, 24, 24] art [14, 0, 9, 5] Size
+  MenuButton Button
 BaseBoard Group
   ButtonArea ButtonBar
     FriendsButtons ButtonRow(Friends)

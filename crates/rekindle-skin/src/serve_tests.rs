@@ -111,6 +111,8 @@ fn pack_of(bytes: &[u8]) -> Pack {
 // Simple X +6, XGlow +4 (Combat ships none; Total Chaos's was imported).
 // Symbiosis -9 (130 to 121): its info popup's `ChatInfoContent` is the pane
 // (`InfoView` by class, skc46t), no button whose art is decoded for those measures.
+// xSLIMFIRE +3: the badge's disabled art uses the Normal pieces of
+// MainTitleBar, which paints the badge beneath the artless menu button.
 const PINNED: [(&str, [u64; 8]); 11] = [
     ("symbiosis", [39220, 5817, 19277, 26, 0, 245_125, 121, 121]),
     (
@@ -122,7 +124,7 @@ const PINNED: [(&str, [u64; 8]); 11] = [
     ("spacecowboy", [0, 3336, 6966, 6, 0, 58830, 65, 65]),
     ("stealthx", [0, 3522, 5040, 6, 0, 58830, 94, 94]),
     ("total-chaos", [0, 715_159, 1_117_134, 51, 0, 68635, 58, 58]),
-    ("xslimfire", [1_823_730, 10382, 31110, 9, 0, 68635, 60, 60]),
+    ("xslimfire", [1_823_730, 10382, 31110, 9, 0, 68635, 63, 63]),
     ("alloy", [0, 526, 1734, 12, 0, 117_660, 49, 49]),
     ("simple-x", [0, 4000, 8514, 12, 0, 117_660, 42, 42]),
     ("xglow", [0, 32, 126, 3, 0, 29415, 36, 36]),

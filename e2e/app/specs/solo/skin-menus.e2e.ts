@@ -7,8 +7,9 @@ import { shot } from "../../shots.ts";
 import { builtinPacks } from "../../skin-pack.ts";
 import { layAuthored } from "../../windows.ts";
 
-async function openPackMenu(menu: "file" | "tool"): Promise<void> {
-  const selector = `[data-skin-action="menu:${menu}"]`;
+async function openPackMenu(menu: "file" | "tool" | "help", node?: string): Promise<void> {
+  const action = `[data-skin-action="menu:${menu}"]`;
+  const selector = node ? `${action}[data-skin-node="${node}"]` : action;
   if (!(await present(browser, selector))) await openPackPopup(browser, selector);
   const target = await shown(browser, selector);
   const hit = await browser.execute((selector) => {
@@ -66,4 +67,21 @@ describe("classic menu cascades in pack chrome", function () {
       await closeMenu();
     });
   }
+
+  it("xSLIMFIRE: all three menu titles and the lit badge can be pressed", async () => {
+    await showPack("xslimfire");
+    for (const [menu, node, label] of [
+      ["file", "FileMenu", "Profile"],
+      ["tool", "ToolsMenu", "Options"],
+      ["help", "HelpMenu", "Documentation"],
+      ["file", "MenuButton", "Profile"],
+    ] as const) {
+      await openPackMenu(menu, node);
+      await byText(browser, ".menu-dropdown-item", label);
+      await closeMenu();
+    }
+    await openPackMenu("file", "MenuButton");
+    await shot("xslimfire-badge-menu");
+    await closeMenu();
+  });
 });
