@@ -137,33 +137,6 @@ pub(super) fn authored_region(
     Some(region)
 }
 
-/// The skin's body in a `css` canvas laid `mode` (ADR 0024): authored, the frame rectangle,
-/// the canvas less the layout's `outsets` (the room overhang art such as Symbiosis's side
-/// tab paints in); reflowed, the whole canvas, which `.skin-reflow` fills opaque at inset 0.
-/// `None` for a kind the skin lays no frame for, or a canvas no larger than its outsets.
-pub(super) fn body(
-    frames: &SkinFrameMap,
-    frame: SkinWindow,
-    css: (u32, u32),
-    mode: super::presentation::LayoutMode,
-) -> Option<super::presentation::Body> {
-    let (layout, _) = frames.get(&frame)?;
-    if mode == super::presentation::LayoutMode::Reflowed {
-        return Some((0, 0, css.0, css.1));
-    }
-    let o = &layout.outsets;
-    let (left, top) = (u32::from(o.left), u32::from(o.top));
-    let w = css
-        .0
-        .checked_sub(left + u32::from(o.right))
-        .filter(|&w| w > 0)?;
-    let h = css
-        .1
-        .checked_sub(top + u32::from(o.bottom))
-        .filter(|&h| h > 0)?;
-    Some((left, top, w, h))
-}
-
 fn compute_region(
     frames: &SkinFrameMap,
     frame: Option<SkinWindow>,

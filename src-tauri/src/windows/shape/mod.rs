@@ -198,17 +198,6 @@ fn region(
     }
 }
 
-/// Publishes the skin's body as the window geometry (ADR 0024): the compositor's outline and
-/// shadow wrap the body, and art painted past it (a side tab) sits outside them as a shadow
-/// does. Input stays the painted shape ([`region`]). Linux only: GDK's shadow width is the
-/// `xdg_surface` geometry on Wayland and `_GTK_FRAME_EXTENTS` on X11.
-fn geometry(window: &WebviewWindow, shaped: &Shaped, margins: Option<[i32; 4]>) {
-    #[cfg(target_os = "linux")]
-    linux::apply_geometry(window.label(), shaped, margins);
-    #[cfg(not(target_os = "linux"))]
-    let _ = (window, shaped, margins);
-}
-
 fn reconcile(
     window: &WebviewWindow,
     shaped: &Shaped,
@@ -219,11 +208,7 @@ fn reconcile(
     if state.reconcile(generation.serial, &skin.tokens_href, |allocation| {
         skin::authored_region(&generation.frames, shaped.frame, allocation)
     }) {
-        state.frame(|allocation, mode| {
-            skin::body(&generation.frames, shaped.frame, allocation.css, mode)
-        });
         region(window, shaped, None);
-        geometry(window, shaped, state.margins());
         if let Some(layout) = state.snapshot() {
             send(
                 window,

@@ -27,9 +27,6 @@ struct Controller {
     webview: WeakRef<gtk::Widget>,
     queued: Cell<bool>,
     suspended: Cell<bool>,
-    /// The shadow width last set on the realized root: cleared when it unmaps, so a remap
-    /// publishes again.
-    published: Cell<Option<[i32; 4]>>,
 }
 
 thread_local! {
@@ -97,7 +94,6 @@ fn queue(pending: &Weak<Controller>) {
 fn suspend(pending: &Weak<Controller>) {
     if let Some(state) = pending.upgrade() {
         state.suspended.set(true);
-        state.published.set(None);
     }
 }
 
@@ -131,7 +127,6 @@ pub(super) fn attach(window: &WebviewWindow, shaped: &Arc<Shaped>) {
             webview: webview.downgrade(),
             queued: Cell::default(),
             suspended: Cell::default(),
-            published: Cell::default(),
         });
         CONTROLLERS.with(|controllers| {
             controllers
@@ -275,59 +270,4 @@ pub(super) fn apply(
     };
     widget.input_shape_combine_region(region.as_ref());
     Ok(())
-}
-
-/// The margins the root publishes for `body` margins in a window of GDK `state`: the body's,
-/// unless the compositor clips the surface to its geometry, which would cut off art painted
-/// past the body (Symbiosis's side tab). GDK reports that case as TILED (cosmic-comp sets the
-/// tiled edges on every floating window it clips, its default `clip_floating_windows`,
-/// pop-os/cosmic-comp#3029; a COSMIC or Sway tile clips to its geometry, `xdg-shell.xml`
-/// `set_window_geometry`), MAXIMIZED or FULLSCREEN; there the whole surface stays the geometry.
-pub(super) fn published(body: Option<[i32; 4]>, state: gtk::gdk::WindowState) -> [i32; 4] {
-    use gtk::gdk::WindowState as S;
-    if state.intersects(S::TILED | S::MAXIMIZED | S::FULLSCREEN) {
-        return [0; 4];
-    }
-    body.unwrap_or([0; 4])
-}
-
-/// Sets the root's shadow width (GDK: `xdg_surface.set_window_geometry` on Wayland,
-/// `_GTK_FRAME_EXTENTS` on X11) to the skin body's `margins`, see [`published`]. Only a
-/// changed tuple is sent: on Wayland the setter also reconfigures the surface, and the
-/// next allocation's identical margins end there.
-pub(super) fn apply_geometry(label: &str, shaped: &Shaped, margins: Option<[i32; 4]>) {
-    let Some(state) = controller(label, shaped) else {
-        return;
-    };
-    let Some(root) = state
-        .widget
-        .upgrade()
-        .filter(|w| w.is_mapped())
-        .and_then(|w| w.window())
-    else {
-        return;
-    };
-    if state.suspended.get() {
-        return;
-    }
-    let want = published(margins, root.state());
-    if state.published.get() == Some(want) {
-        return;
-    }
-    let [left, right, top, bottom] = want;
-    root.set_shadow_width(left, right, top, bottom);
-    state.published.set(Some(want));
-    // Read back by the native window-geometry spec against the protocol (window label and
-    // numbers only).
-    tracing::info!(
-        label,
-        left,
-        right,
-        top,
-        bottom,
-        root_width = root.width(),
-        root_height = root.height(),
-        scale = root.scale_factor(),
-        "window geometry published"
-    );
 }
