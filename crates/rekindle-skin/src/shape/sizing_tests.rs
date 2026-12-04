@@ -139,3 +139,29 @@ fn every_builtin_chat_area_holds_the_transcript_minimum_at_its_smallest_authored
     }
     assert_eq!(short, Vec::<String>::new());
 }
+
+/// Linux dom48b: Onyx's group chat reflowed at 316 x 280 scrolled as a
+/// page: its title and menus (27 px), header (60 px, wrapped at 278 px),
+/// lobby bar (33 px), the transcript's floor and the composer (50 px) and
+/// the body's insets (8 px grip zone and 4 px padding each side) exceeded
+/// its 264 px body. ADR 0024 lays a window reflowed between its served
+/// minimum and its own floor, never below the floor: the chat window's
+/// floor holds every row of a reflowed conversation with no outer scroll.
+#[test]
+fn a_reflowed_conversation_fits_the_chat_windows_floor() {
+    const TITLE_AND_MENUS: u16 = 27;
+    const HEADER_WRAPPED: u16 = 60;
+    const LOBBY: u16 = 33;
+    const COMPOSER: u16 = 50;
+    const BODY_INSETS: u16 = 2 * (8 + 4);
+    let rows = TITLE_AND_MENUS
+        + HEADER_WRAPPED
+        + LOBBY
+        + super::TRANSCRIPT_MINIMUM
+        + COMPOSER
+        + BODY_INSETS;
+    assert!(
+        rows <= super::window_floor(SkinWindow::Chat).1,
+        "{rows} px of rows"
+    );
+}
