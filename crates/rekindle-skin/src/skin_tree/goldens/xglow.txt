@@ -52,7 +52,7 @@ ButtonDivider Decor
 Friends Tab(Friends) target [0, -3, 63, 21] art [0, 3, 65, 18] Spacing
 Servers Tab(Servers) target [0, -3, 65, 21] art [0, 3, 65, 18] Spacing
 Downloads Tab(Files) target [0, -3, 65, 21] art [0, 3, 65, 18] Spacing
-Downloads.Communities Tab(Communities) label "Communities" cover [2, 5, 50, 7] normal #3D6F87 #51839B on #373737..#0F0F0F hover #3D6F87 #51839B on #373737..#0F0F0F down #6ACEFF #6ACEFF on #373737..#0F0F0F disabled #3D6F87 #51839B on #373737..#0F0F0F selected #6ACEFF #6ACEFF on #373737..#0F0F0F style 10px 400 #5E90A8 Start box [2, 1, 63, 14] target [0, -3, 65, 21] art [0, 3, 65, 18] Spacing
+Downloads.Communities Tab(Communities) label "Communities" cover [2, 5, 50, 7] normal #73A6C0 #51839B on #373737..#0F0F0F hover #73A6C0 #51839B on #373737..#0F0F0F down #6ACEFF #6ACEFF on #373737..#0F0F0F disabled #3D6F87 #51839B on #373737..#0F0F0F selected #6ACEFF #6ACEFF on #373737..#0F0F0F style 10px 400 #5E90A8 Start box [2, 1, 63, 14] target [0, -3, 65, 21] art [0, 3, 65, 18] Spacing
 AdArea AdArea
 UserName NameField target [0, -8, 228, 24] art [0, 8, 228, 15] Size
 DownArrow StatusList target [-4, -1, 24, 24] art [4, 1, 17, 17] Size

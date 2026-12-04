@@ -304,11 +304,14 @@ fn the_walk_repairs_a_pair_over_a_derived_ground_through_the_skins_colour() {
 }
 
 /// Lead round 5 e: only the dialog walk may give up chroma. `#ff0000`
-/// `danger.text` on a `#616161` window passes at no lighter lightness of its own chroma
-/// (the end clamps to #ffad92, 3.4:1; white would pass, 6.2:1), so the base
-/// walk stops unsettled with the pack's red intact rather than greying it.
+/// `danger.text` on a `#616161` window passes at no lighter lightness of its
+/// own chroma (the end clamps to #ffad92, 3.4:1; white would pass, 6.2:1).
+/// The base walk never greys the red: since roles slice 2 item 1 a semantic
+/// colour that cannot settle inside its hue's band gives way to its ground,
+/// so the grounds move and the red still reads as red.
 #[test]
 fn the_base_walk_never_reduces_chroma() {
+    use crate::access::semantic;
     use crate::import::walk::{settle, WalkResult};
     let red = color([0xff, 0x00, 0x00]);
     let mut tokens: BTreeMap<String, TokenValue> = [
@@ -321,19 +324,20 @@ fn the_base_walk_never_reduces_chroma() {
     .into_iter()
     .map(|id| (id.to_owned(), color([0x61, 0x61, 0x61])))
     .collect();
-    tokens.insert("danger.text".to_owned(), red.clone());
+    tokens.insert("danger.text".to_owned(), red);
     let build = |t: &BTreeMap<String, TokenValue>| {
         package(&draft(t.clone()), &no_assets())
             .map(|c| c.bytes)
             .map_err(crate::import::ImportError::Refused)
     };
     let (result, changes) = settle(&mut tokens, Base::Dark, build).unwrap();
-    let WalkResult::Unsettled(u) = result else {
-        panic!("red on #616161 settled: {changes:?}")
-    };
+    assert!(matches!(result, WalkResult::Passed(_)), "{changes:?}");
     assert!(
-        u.why.starts_with("no lightness of danger.text"),
-        "{u:?} after {changes:?}"
+        changes.iter().any(|c| c.token == "bg.primary"),
+        "{changes:?}"
     );
-    assert_eq!(tokens.get("danger.text"), Some(&red), "{changes:?}");
+    let Some(TokenValue::Color { r, g, b, .. }) = tokens.get("danger.text") else {
+        panic!("no danger.text")
+    };
+    assert!(semantic::holds("danger.text", [*r, *g, *b]), "{changes:?}");
 }

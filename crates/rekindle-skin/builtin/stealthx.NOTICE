@@ -165,10 +165,10 @@ Dropped
 
 Contrast changes (minimal Oklab-lightness walk) (17 made)
   control-border: #6b6b6b -> #6e6e6e (1.4.11 control-border on bg.panel: 2.89:1 -> 3.02:1, required 3.00:1)
-  danger.text: #ff5955 -> #ff6761 (1.4.3 .chat-call-btn-active hovered danger.text on status.busy 20% over bg.panel 80% over bg.dark: 4.16:1 -> passes, required 4.50:1)
+  danger.text: #ff5955 -> #ff6760 (1.4.3 .chat-call-btn-active hovered danger.text on status.busy 20% over bg.panel 80% over bg.dark: 4.16:1 -> passes, required 4.50:1)
   status.offline-text: #909090 -> #969696 (1.4.3 .invite-status-badge status.offline-text on status.offline 12% over bg.panel: 4.18:1 -> passes, required 4.50:1)
   text.timestamp: #a0a0a0 -> #a5a5a5 (1.4.3 .notification-time text.timestamp on bg.panel: 4.31:1 -> 6.26:1, required 4.50:1)
-  danger.text: #ff6761 -> #ff6f69 (1.4.3 .removal-banner danger.text on status.busy 30% over bg.dark: 4.28:1 -> passes, required 4.50:1)
+  danger.text: #ff6760 -> #ff7068 (1.4.3 .removal-banner danger.text on status.busy 30% over bg.dark: 4.28:1 -> passes, required 4.50:1)
   status.away-text: #ffcc00 -> #ffd41e (1.4.3 .timeout-indicator status.away-text on status.away 34% over bg.panel: 4.27:1 -> passes, required 4.50:1)
   text.dim: #686a6b -> #7f8283 (1.4.3 text.dim on bg.dark: 3.22:1 -> 4.52:1, required 4.50:1)
   text.dim: #7f8283 -> #888b8d (1.4.3 text.dim on bg.panel: 3.98:1 -> 4.50:1, required 4.50:1)

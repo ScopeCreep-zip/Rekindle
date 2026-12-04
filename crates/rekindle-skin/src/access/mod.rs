@@ -24,6 +24,7 @@ pub mod icons;
 pub mod model;
 pub mod pairs;
 pub mod science;
+pub mod semantic;
 mod skin_model;
 
 use std::collections::BTreeMap;

@@ -24,7 +24,8 @@
 //!   of its text into its ground that carries its selection text. (The Xfire importer first tries the
 //!   list's selection colours, `import::xfire_xml::refs`.)
 //! * `accent.text`: its link, else its accent fill when that has a hue,
-//!   else its text. `link`: its accent text.
+//!   else its text. `link`: its own hue apart from its text, else its text
+//!   toward its ground ([`super::pack_link`]).
 //! * `text.dim` (the muted text Host status notices take): its accent text
 //!   halfway to its text (Symbiosis's own dim blue between its blue and its
 //!   white), unless that reads as danger at any lightness the walks can
@@ -57,6 +58,7 @@ use std::collections::BTreeMap;
 use rekindle_types::dto::skin::TokenValue;
 
 use crate::access::science::{distance, linear, oklch, Vision};
+use crate::access::semantic::GREEN_HUE;
 use crate::access::{self, DANGER_HUE, DANGER_MIN_CHROMA, MIN_DISTANCE};
 use crate::colour;
 use crate::lightness;
@@ -115,9 +117,6 @@ const GREEN_SEEDS: [&str; 10] = [
     "text.status",
 ];
 
-/// OKLCH hue sector read as green (the registry's success colours sit at
-/// 142°-150°).
-const GREEN_HUE: (f64, f64) = (110.0, 170.0);
 /// The hue a derived success fill takes: the green sector's middle.
 const SUCCESS_HUE: f64 = 140.0;
 /// The most chroma a derived red or green takes, inside the gamut.
@@ -537,7 +536,8 @@ pub fn derive(tokens: &mut BTreeMap<String, TokenValue>, base: Base) -> Vec<&'st
         .or_else(|| chromatic(accent).then_some(accent))
         .unwrap_or(text);
     put(tokens, "accent.text", accent_text);
-    put(tokens, "link", accent_text);
+    let link = super::pack_link::derive(tokens, ground, text, chromatic);
+    put(tokens, "link", link);
     // The muted text Host status notices take: its accent halfway to its
     // text, unless that reads as danger (Space Cowboy's red accent text) or
     // the pack has no accent apart from its text, then its text toward its

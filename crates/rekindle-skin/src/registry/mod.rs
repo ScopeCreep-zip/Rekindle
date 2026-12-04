@@ -21,6 +21,7 @@ pub mod dialog;
 pub mod dialog_walk;
 mod fonts;
 pub mod mark;
+mod pack_link;
 pub mod pack_roles;
 mod slots;
 mod table;

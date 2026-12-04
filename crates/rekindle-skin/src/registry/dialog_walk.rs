@@ -38,7 +38,7 @@ use std::convert::Infallible;
 use rekindle_types::dto::skin::TokenValue;
 
 use super::{dialog, resolve_unwalked, Base, ENTRIES};
-use crate::access::{self, scaled, Measured};
+use crate::access::{self, scaled, semantic, Measured};
 use crate::colour;
 use crate::lightness;
 
@@ -197,6 +197,9 @@ fn first_move(
             let mut trial = tokens.clone();
             let apart = danger_apart(tokens, base);
             let mut passes = |c: [u8; 3]| {
+                if !semantic::holds(token, c) {
+                    return false;
+                }
                 trial.insert(token.clone(), lightness::color(c));
                 let after = pairs(&trial, base);
                 after.iter().any(|p| same(p, m) && p.passes())
@@ -205,12 +208,21 @@ fn first_move(
                         .all(|p| p.passes() || !passing.contains(&key(p)))
                     && (!apart || danger_apart(&trial, base))
             };
-            let walked = if reduce {
-                reduced(original, away != cross, passes)
-            } else {
-                lightness::walk(original, away != cross, |c| Ok::<_, Infallible>(passes(c)))
-                    .ok()
-                    .flatten()
+            let up = away != cross;
+            let walked = match (reduce, semantic::bound(token, original, up)) {
+                // A semantic role keeps its chroma and stays in its band.
+                (true, semantic::HueBound::To(_)) | (_, semantic::HueBound::Stuck) => None,
+                (true, semantic::HueBound::Free) => reduced(original, up, passes),
+                (false, semantic::HueBound::Free) => {
+                    lightness::walk(original, up, |c| Ok::<_, Infallible>(passes(c)))
+                        .ok()
+                        .flatten()
+                }
+                (false, semantic::HueBound::To(end)) => {
+                    lightness::walk_to(original, end, |c| Ok::<_, Infallible>(passes(c)))
+                        .ok()
+                        .flatten()
+                }
             };
             if let Some(new) = walked {
                 return Some((token.clone(), original, new));

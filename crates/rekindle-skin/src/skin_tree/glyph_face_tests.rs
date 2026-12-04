@@ -67,6 +67,47 @@ fn hex(p: [u8; 4]) -> String {
     format!("#{:02X}{:02X}{:02X}", p[0], p[1], p[2])
 }
 
+fn rgb(h: &str) -> [u8; 3] {
+    let bytes = u32::from_str_radix(h.trim_start_matches('#'), 16)
+        .unwrap()
+        .to_be_bytes();
+    [bytes[1], bytes[2], bytes[3]]
+}
+
+/// Whether a face's ink keeps WCAG's floor on every ground row: a word's
+/// (text, 4.5:1 below 24 px) or a glyph's (3:1).
+fn reads(f: &GlyphFace, n: &SkinNode) -> bool {
+    let label = n.label.as_ref().unwrap();
+    let worded = label.glyph.is_none();
+    let floor = super::super::glyph_ink::floor(worded, label.cover.unwrap()[3]);
+    f.ground
+        .iter()
+        .all(|g| crate::colour::contrast(rgb(&f.ink), rgb(g)) >= floor)
+}
+
+/// Roles slice 2 item 3: every covered clone's ink reads on its ground in
+/// every state, a word at 4.5:1 and a glyph at 3:1.
+/// Fail-without: Total Chaos's Communities word took its Files art's ink,
+/// about 1.3:1 on that art's ground in the Normal state.
+#[test]
+fn every_covered_clone_ink_reads_on_its_ground() {
+    let all = layouts();
+    let mut wrong = Vec::new();
+    for (id, n) in every_covered(&all) {
+        let faces = n.label.as_ref().unwrap().faces.as_ref().unwrap();
+        for s in STATES
+            .into_iter()
+            .filter(|s| super::super::glyph_ink::held(*s))
+        {
+            let f = face(faces, s);
+            if !reads(f, &n) {
+                wrong.push(format!("{id} {s:?}: ink {} on {:?}", f.ink, f.ground));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
 /// The glyph clones of every built-in: `(pack, node, siblings)`.
 pub(super) fn every_clone(
     layouts: &[(&'static str, WindowLayout)],
@@ -183,7 +224,19 @@ fn glyph_faces_are_the_donor_state_pixels() {
                 .flat_map(|y| (l..l + cw).map(move |x| (x, y)))
                 .map(|(x, y)| px(x, y))
                 .collect();
-            assert!(inside.contains(&f.ink), "{id} {s:?}: ink {}", f.ink);
+            // The art's ink, or (under WCAG's floor) that ink at another
+            // lightness, its hue kept (`glyph_ink`).
+            let lab = |h: &str| crate::lightness::oklab(rgb(h));
+            let ink_lab = lab(&f.ink);
+            let kin = inside.iter().any(|p| {
+                let art = lab(p);
+                (art[1] - ink_lab[1]).abs() < 0.02 && (art[2] - ink_lab[2]).abs() < 0.02
+            });
+            assert!(
+                inside.contains(&f.ink) || (kin && reads(f, &n)),
+                "{id} {s:?}: ink {}",
+                f.ink
+            );
             assert!(inside.contains(&f.shade), "{id} {s:?}: shade {}", f.shade);
         }
         if id == "symbiosis" {
@@ -309,6 +362,6 @@ fn every_covered_clone_wears_its_donors_faces() {
     let faces = xslimfire.label.as_ref().unwrap().faces.as_ref().unwrap();
     assert_eq!(
         (faces.normal.ink.as_str(), faces.down.ink.as_str()),
-        ("#0264B4", "#FF0000")
+        ("#3587D9", "#FF0000")
     );
 }

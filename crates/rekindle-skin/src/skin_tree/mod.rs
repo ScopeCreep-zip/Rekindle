@@ -21,6 +21,7 @@ pub mod dim;
 pub mod disabled;
 mod fit;
 pub mod glyph_face;
+mod glyph_ink;
 pub(crate) mod grip_names;
 pub mod import;
 mod import_sizing;
