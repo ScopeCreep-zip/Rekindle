@@ -136,7 +136,11 @@ const AppearanceTab: Component = () => {
       {/* How the skin sizes its controls (plan SK14): a faithful skin keeps
           its art's small controls; a conforming one serves none under 24 px.
           An imported pack is the author's, unchecked by us. */}
-      <span class="skin-access" id={`skin-access-${index()}`}>
+      <span
+        class="skin-access"
+        classList={{ "sr-only": shown() !== skin.id }}
+        id={`skin-access-${index()}`}
+      >
         {skin.conforming
           ? "Meets target sizes"
           : `${skin.shortTargets} control${skin.shortTargets === 1 ? "" : "s"} under 24 px`}

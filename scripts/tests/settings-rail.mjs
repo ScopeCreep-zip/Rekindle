@@ -27,3 +27,10 @@ test("Profile has one Save button", () => {
   const tab = src("windows/settings/ProfileTab.tsx");
   assert.equal([...tab.matchAll(/>\s*Save\s*</g)].length, 1);
 });
+
+test("Appearance gives the skin list its own bounded scroll area", () => {
+  const rules = css("theme/01-settings-appearance.css");
+  const list = /\.skin-list\s*\{([^}]*)\}/.exec(rules)?.[1] ?? "";
+  assert.match(list, /max-block-size\s*:/);
+  assert.match(list, /overflow-y\s*:\s*auto/);
+});
