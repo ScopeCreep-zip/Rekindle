@@ -37,7 +37,7 @@ describe("compact skin layout", function () {
   // Linux skc37: the reflowed community window stacked its sidebar, channel
   // and members in one column at 777 x 689. Wide enough for the three, a
   // reflowed community keeps them side by side, down to the window's own
-  // floor (750 px wide, `window_floor`).
+  // floor (`window_floor`, served as the tree's `floor`).
   it("keeps the community's three panes side by side in a wide reflowed window", async () => {
     if (nativeWayland(browser)) {
       console.log("[reflow-fit] native Wayland: the spec cannot size the window; checked on X11");
