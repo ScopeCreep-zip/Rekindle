@@ -37,6 +37,7 @@ import {
   skinShown,
   type User,
 } from "../../journeys.ts";
+import { labelNames } from "../../label_in_name.ts";
 import { shot } from "../../shots.ts";
 import {
   ACCESSIBLE_VARIANT,
@@ -45,22 +46,16 @@ import {
   type SkinPack,
   servedShort,
 } from "../../skin-pack.ts";
-import {
-  BUDDY_LIST,
-  COMMUNITY,
-  SETTINGS_APPEARANCE,
-  type WindowCase,
-} from "../../window_cases.ts";
+import { BUDDY_LIST, COMMUNITY, SETTINGS_APPEARANCE, type WindowCase } from "../../window_cases.ts";
 import {
   nativeWayland,
+  servedMode,
   sizesIn,
   sizeWindow,
   skinLayoutOf,
   spacingOf,
-  servedMode,
   treeGrowth,
 } from "../../windows.ts";
-import { labelNames } from "../../label_in_name.ts";
 
 const OUT = path.join(import.meta.dirname, "..", "..", "out", "skins-a11y");
 const PACKS = builtinPacks();
@@ -106,7 +101,6 @@ function keysOf(found: Record<string, unknown>): string[] {
  * - `ellipsized text …`: SpaceCowboy at min size (macOS).
  * - `axe color-contrast`: Combat and Alloy (the light bases), buddy list
  *   and community window, on macOS only.
- * - `target-size HelpMenu`: SpaceCowboy's buddy list on Wayland (the pack's authored Help title box; pack geometry, not Host-placed).
  * The holds are per platform (the lead's ruling, 2026-11-21), each exact.
  *
  * Why the contrast keys differ (probe 2026-11-21, macOS): axe flags the
@@ -156,15 +150,7 @@ const KNOWN_ON: Record<Run, Record<string, string[]>> = {
   // X's flex-contract holds no longer fire; the Communities tab's text-fit
   // keys (above trunk) are fixed, not held.
   "linux-x11": {},
-  // crit49 (Linux wl; trunk has no wl measurements to compare against):
-  // SpaceCowboy's Help menu title is under 24 px at the opened size. It is
-  // the pack's authored Help title box, held under the same pack-geometry
-  // rule as the title-bar buttons (lead, 2026-12-03). Anything Host-placed
-  // that comes up short is fixed, never held. The spacing, flex-contract and
-  // Communities text-fit keys there are Host-owned: fixed, not held.
-  "linux-wl": {
-    spacecowboy: ["buddy-list opened: target-size HelpMenu"],
-  },
+  "linux-wl": {},
 };
 /**
  * Faithful skin; conforming alternate = builtin:symbiosis-access (plan SK14,
@@ -322,6 +308,49 @@ describe("every built-in skin keeps the app accessible and laid out", function (
     }
   }
 
+  async function auditSize(
+    size: { width: number; height: number },
+    w: WindowCase,
+    withData: boolean,
+    pack: SkinPack,
+    where: string,
+    found: Record<string, unknown>
+  ): Promise<TreeFit | null> {
+    const mode = await skinLayoutOf(browser);
+    console.log(
+      `[a11y] ${pack.file} ${where}: the window lays its skin ${mode ?? "with no frame"}`
+    );
+    // ADR 0024: a mode other than the one the served limits call for.
+    const served = mode ? await servedMode(browser, size) : undefined;
+    if (served) {
+      console.log(`[a11y] ${pack.file} ${where}: ${served.why}`);
+      if (mode !== served.want) found[`${where}: layout`] = `lays ${mode}; ${served.why}`;
+    }
+    const all = await violations(browser);
+    // Target size per node (plan SK7): a node the Host serves `short` (its
+    // 24 px target would cross a neighbour's, pinned in targets-short.txt)
+    // is named as such; any other undersized node is a regression.
+    const axe = all.filter((v) => v.rule !== "target-size");
+    if (axe.length > 0) found[`${where}: axe`] = axe;
+    const small = all.find((v) => v.rule === "target-size");
+    if (small) {
+      const { short, other } = await targetNodes(
+        small.nodes,
+        await targetsMetIn(browser, ".app-frame", small.nodes)
+      );
+      if (short.length > 0) found[`${where}: target-size short`] = short;
+      if (other.length > 0) found[`${where}: target-size`] = other;
+    }
+    const fit = await treeFitIn(browser, ".app-frame");
+    const geometry = await checkGeometry(browser, ".app-frame", {
+      spacing: spacingOf(w, fit ? "authored" : mode, withData),
+      panes: withData ? (w.panes ?? []) : [],
+      overlapAllow: w.overlapAllow,
+    });
+    for (const [check, value] of Object.entries(geometry)) found[`${where}: ${check}`] = value;
+    return fit;
+  }
+
   /** Axe and geometry findings in the window `browser` is in, at each of `w`'s sizes, keyed by window and size. */
   async function audit(
     pack: SkinPack,
@@ -346,39 +375,8 @@ describe("every built-in skin keeps the app accessible and laid out", function (
       if (!wayland) await sizeWindow(browser, size);
       await browser.saveScreenshot(path.join(dir, `${w.name}-${sizeName}.png`));
       const where = `${w.name} ${sizeName} ${size.width}x${size.height}`;
-      const mode = await skinLayoutOf(browser);
-      console.log(
-        `[a11y] ${pack.file} ${where}: the window lays its skin ${mode ?? "with no frame"}`
-      );
-      // ADR 0024: a mode other than the one the served limits call for.
-      const served = mode ? await servedMode(browser, size) : undefined;
-      if (served) {
-        console.log(`[a11y] ${pack.file} ${where}: ${served.why}`);
-        if (mode !== served.want) found[`${where}: layout`] = `lays ${mode}; ${served.why}`;
-      }
-      const all = await violations(browser);
-      // Target size per node (plan SK7): a node the Host serves `short` (its
-      // 24 px target would cross a neighbour's, pinned in targets-short.txt)
-      // is named as such; any other undersized node is a regression.
-      const axe = all.filter((v) => v.rule !== "target-size");
-      if (axe.length > 0) found[`${where}: axe`] = axe;
-      const small = all.find((v) => v.rule === "target-size");
-      if (small) {
-        const { short, other } = await targetNodes(
-          small.nodes,
-          await targetsMetIn(browser, ".app-frame", small.nodes)
-        );
-        if (short.length > 0) found[`${where}: target-size short`] = short;
-        if (other.length > 0) found[`${where}: target-size`] = other;
-      }
-      const fit = await treeFitIn(browser, ".app-frame");
+      const fit = await auditSize(size, w, withData, pack, where, found);
       if (fit) fits.push([where, fit]);
-      const geometry = await checkGeometry(browser, ".app-frame", {
-        spacing: spacingOf(w, fit ? "authored" : mode, withData),
-        panes: withData ? (w.panes ?? []) : [],
-        overlapAllow: w.overlapAllow,
-      });
-      for (const [check, value] of Object.entries(geometry)) found[`${where}: ${check}`] = value;
     }
     const growth = treeGrowth(fits);
     if (growth.length > 0) found[`${w.name}: tree does not grow with the window`] = growth;
