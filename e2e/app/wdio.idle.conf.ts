@@ -17,7 +17,11 @@ export const config: WebdriverIO.Config = {
   specs: ["./specs/idle/**/*.e2e.ts"],
   capabilities: [
     {
-      [APP_CAPABILITY]: { window: "login", display: "native", env: { REKINDLE_WDIO_IDLE_SECONDS: String(IDLE_SECONDS) } } satisfies AppCapability,
+      [APP_CAPABILITY]: {
+        window: "login",
+        display: "native",
+        env: { REKINDLE_WDIO_IDLE_SECONDS: String(IDLE_SECONDS) },
+      } satisfies AppCapability,
     } as WebdriverIO.Capabilities,
   ],
 };

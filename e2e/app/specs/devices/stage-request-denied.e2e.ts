@@ -12,14 +12,8 @@
 import { browser, expect } from "@wdio/globals";
 import { byText, NET_WAIT_MS, press, shown } from "../../../walk/helpers.ts";
 import { openSettings } from "../../../walk/nav.ts";
-import {
-  type Peer,
-  peerCreateCommunity,
-  peerInvite,
-  peerReviewed,
-  startFleet,
-  stopFleet,
-} from "../../fleet.ts";
+import { type Peer, peerReviewed, startFleet, stopFleet } from "../../fleet.ts";
+import { peerCreateCommunity, peerInvite } from "../../fleet_community.ts";
 import {
   createIdentity,
   joinCommunity,

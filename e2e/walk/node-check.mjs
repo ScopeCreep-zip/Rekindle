@@ -9,7 +9,7 @@ const ok = major > 23 || (major === 23 && minor >= 6) || (major === 22 && minor 
 if (!ok) {
   console.error(
     `[walk] Node ${process.versions.node} cannot run the walk: it needs Node 22.18+ or 23.6+ ` +
-      "(TypeScript type stripping on by default, and import.meta.dirname). Install a newer Node and rerun pnpm walk.",
+      "(TypeScript type stripping on by default, and import.meta.dirname). Install a newer Node and rerun pnpm walk."
   );
   process.exit(1);
 }

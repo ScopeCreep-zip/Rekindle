@@ -22,14 +22,41 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { browser, expect } from "@wdio/globals";
-import { NET_WAIT_MS, byText, press, shown, switchTo, waitForHandle, waitUntil } from "../../../walk/helpers.ts";
-import { BUDDY, LOGIN as LOGIN_LABEL, SETTINGS, openSettings } from "../../../walk/nav.ts";
+import {
+  byText,
+  NET_WAIT_MS,
+  press,
+  shown,
+  switchTo,
+  waitForHandle,
+  waitUntil,
+} from "../../../walk/helpers.ts";
+import { BUDDY, LOGIN as LOGIN_LABEL, openSettings, SETTINGS } from "../../../walk/nav.ts";
 import { type Peer, startFleet, stopFleet } from "../../fleet.ts";
 import { checkGeometry } from "../../geometry.ts";
-import { createCommunity, createIdentity, friendRow, friendsView, newUser, openChat, openCommunity, type User } from "../../journeys.ts";
+import {
+  createCommunity,
+  createIdentity,
+  friendRow,
+  friendsView,
+  newUser,
+  openChat,
+  openCommunity,
+  type User,
+} from "../../journeys.ts";
 import { BUILTIN_DIR, members } from "../../skin-pack.ts";
 import { befriendFleet } from "../../social.ts";
-import { BUDDY_LIST, CHAT_DM, COMMUNITY, LOGIN, PROFILE, SETTINGS_PROFILE, SKIN_EDITOR, type Size, type WindowCase } from "../../window_cases.ts";
+import {
+  BUDDY_LIST,
+  CHAT_DM,
+  COMMUNITY,
+  LOGIN,
+  PROFILE,
+  SETTINGS_PROFILE,
+  type Size,
+  SKIN_EDITOR,
+  type WindowCase,
+} from "../../window_cases.ts";
 import { nativeWayland, treeLimits } from "../../windows.ts";
 
 type Frame = "main" | "chat";
@@ -37,34 +64,51 @@ type Frame = "main" | "chat";
 const pack = path.join(BUILTIN_DIR, "symbiosis.rkskin");
 const manifest = members(readFileSync(pack), pack).get("manifest.json");
 if (!manifest) throw new Error(`${pack}: missing manifest.json`);
-const defaults = (JSON.parse(manifest.toString("utf8")) as {
-  windows: Record<Frame, { sizeHints?: { defaultWidth?: number; defaultHeight?: number } }>;
-}).windows;
+const defaults = (
+  JSON.parse(manifest.toString("utf8")) as {
+    windows: Record<Frame, { sizeHints?: { defaultWidth?: number; defaultHeight?: number } }>;
+  }
+).windows;
 
 /** The community frame is composed from the pack's chat frame. */
 async function openingSize(w: WindowCase, frame: Frame): Promise<Size> {
   let limits: Awaited<ReturnType<typeof treeLimits>>;
-  await waitUntil(async () => {
-    limits = await treeLimits(browser);
-    return limits !== undefined;
-  }, NET_WAIT_MS, `${w.name}: the default skin did not serve its frame`);
+  await waitUntil(
+    async () => {
+      limits = await treeLimits(browser);
+      return limits !== undefined;
+    },
+    NET_WAIT_MS,
+    `${w.name}: the default skin did not serve its frame`
+  );
   if (!limits) throw new Error(`${w.name}: missing frame dimensions`);
   const { min, max } = limits;
   const hints = defaults[frame].sizeHints;
   return {
     width: Math.min(Math.max(hints?.defaultWidth ?? w.def.width, min.width), max.width ?? Infinity),
-    height: Math.min(Math.max(hints?.defaultHeight ?? w.def.height, min.height), max.height ?? Infinity),
+    height: Math.min(
+      Math.max(hints?.defaultHeight ?? w.def.height, min.height),
+      max.height ?? Infinity
+    ),
   };
 }
 
 /** The window `browser` is in opened at `w`'s built size; on native Wayland, maximized, it passes the structure checks. */
 async function opensAsBuilt(w: WindowCase, frame?: Frame): Promise<void> {
   const wanted = frame ? await openingSize(w, frame) : w.def;
-  const viewport = (await browser.execute(() => ({ width: window.innerWidth, height: window.innerHeight }))) as Size;
+  const viewport = (await browser.execute(() => ({
+    width: window.innerWidth,
+    height: window.innerHeight,
+  }))) as Size;
   expect(viewport).toEqual(wanted);
   if (nativeWayland(browser)) {
     await browser.maximizeWindow();
-    const found = await checkGeometry(browser, ".app-frame", { spacing: w.spacing, panes: w.panes ?? [], overlapAllow: w.overlapAllow, onScreen: true });
+    const found = await checkGeometry(browser, ".app-frame", {
+      spacing: w.spacing,
+      panes: w.panes ?? [],
+      overlapAllow: w.overlapAllow,
+      onScreen: true,
+    });
     expect(found).toEqual({});
   }
 }
@@ -99,7 +143,9 @@ describe("every window opens at the size the shell builds it at", function () {
     await (await byText(browser, ".form-tab", "Appearance")).click();
     const before = await browser.getWindowHandles();
     await (await byText(browser, "button.form-btn-secondary", "Edit a skin")).click();
-    await browser.switchToWindow(await waitForHandle(browser, (h) => h === "skin-editor" && !before.includes(h), NET_WAIT_MS));
+    await browser.switchToWindow(
+      await waitForHandle(browser, (h) => h === "skin-editor" && !before.includes(h), NET_WAIT_MS)
+    );
     await shown(browser, ".skin-pair", NET_WAIT_MS);
     await opensAsBuilt(SKIN_EDITOR);
   });
@@ -121,10 +167,21 @@ describe("every window opens at the size the shell builds it at", function () {
 
   it("a friend's profile window", async () => {
     const row = await friendRow(browser, peers[0].displayName);
-    await browser.execute((node: HTMLElement) => {
-      const r = node.getBoundingClientRect();
-      node.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: r.x + 5, clientY: r.y + 5 }));
-    }, row as unknown as HTMLElement);
+    await browser.execute(
+      (node: HTMLElement) => {
+        const r = node.getBoundingClientRect();
+        node.dispatchEvent(
+          new MouseEvent("contextmenu", {
+            bubbles: true,
+            cancelable: true,
+            button: 2,
+            clientX: r.x + 5,
+            clientY: r.y + 5,
+          })
+        );
+      },
+      row as unknown as HTMLElement
+    );
     await press(browser, await byText(browser, ".context-menu-item", "View Profile"));
     await browser.switchToWindow(await waitForHandle(browser, (h) => h.startsWith("profile-")));
     await shown(browser, ".profile-actions");

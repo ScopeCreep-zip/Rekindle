@@ -7,8 +7,23 @@
 // Each state a shot.
 
 import { browser, expect } from "@wdio/globals";
-import { NET_WAIT_MS, byText, press, resolveIntent, shown, typeAndSend, waitUntil } from "../../../walk/helpers.ts";
-import { type Peer, peerAcceptGroup, peerReplyGroup, peerSendGroup, startFleet, stopFleet } from "../../fleet.ts";
+import {
+  byText,
+  NET_WAIT_MS,
+  press,
+  resolveIntent,
+  shown,
+  typeAndSend,
+  waitUntil,
+} from "../../../walk/helpers.ts";
+import {
+  type Peer,
+  peerAcceptGroup,
+  peerReplyGroup,
+  peerSendGroup,
+  startFleet,
+  stopFleet,
+} from "../../fleet.ts";
 import { createGroup, createIdentity, newUser, openGroup, type User } from "../../journeys.ts";
 import { shot } from "../../shots.ts";
 import { befriendFleet } from "../../social.ts";
@@ -20,7 +35,9 @@ const UNSEEN = "019a0000-0000-7000-8000-00000000beef";
 /** The quoted parent (or the unavailable note) on the bubble whose body includes `text`. */
 async function quoteOn(text: string): Promise<string> {
   return (await browser.execute((t: string) => {
-    const bubble = Array.from(document.querySelectorAll(".chat-message")).find((m) => (m.textContent ?? "").includes(t));
+    const bubble = Array.from(document.querySelectorAll(".chat-message")).find((m) =>
+      (m.textContent ?? "").includes(t)
+    );
     return bubble?.querySelector(".reply-snippet")?.textContent?.trim() ?? "";
   }, text)) as string;
 }
@@ -32,13 +49,17 @@ async function quoteOn(text: string): Promise<string> {
  */
 async function quoteOwned(text: string): Promise<string> {
   return (await browser.execute((t: string) => {
-    const bubble = Array.from(document.querySelectorAll(".chat-message")).find((m) => (m.textContent ?? "").includes(t));
+    const bubble = Array.from(document.querySelectorAll(".chat-message")).find((m) =>
+      (m.textContent ?? "").includes(t)
+    );
     if (!bubble) return "no message";
     const quote = bubble.querySelector(".reply-snippet");
     const header = bubble.querySelector(".chat-message-header");
     if (!quote) return "no quote inside the reply's message";
     if (!header) return "no header";
-    return header.compareDocumentPosition(quote) & Node.DOCUMENT_POSITION_FOLLOWING ? "" : "the quote comes before the reply's header";
+    return header.compareDocumentPosition(quote) & Node.DOCUMENT_POSITION_FOLLOWING
+      ? ""
+      : "the quote comes before the reply's header";
   }, text)) as string;
 }
 
@@ -80,7 +101,7 @@ describe("replies in a group chat: quoted under the sender's name, or said unava
         return quote.startsWith("Bea") && quote.includes(hers.slice(0, 20));
       },
       NET_WAIT_MS,
-      `Ari's reply never quoted Bea's message (quote: "${quote}")`,
+      `Ari's reply never quoted Bea's message (quote: "${quote}")`
     );
     expect(await quoteOwned(mine)).toBe("");
     await shot("reply-quoted");
@@ -97,7 +118,7 @@ describe("replies in a group chat: quoted under the sender's name, or said unava
         return quote === "Message unavailable";
       },
       NET_WAIT_MS,
-      `the reply to an unseen message never said it was unavailable (quote: "${quote}")`,
+      `the reply to an unseen message never said it was unavailable (quote: "${quote}")`
     );
     expect(quote).toBe("Message unavailable");
     expect(await quoteOwned(reply)).toBe("");

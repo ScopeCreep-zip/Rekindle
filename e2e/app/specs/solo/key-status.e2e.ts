@@ -12,10 +12,28 @@
 // key_status_after_unlock's.
 
 import { browser } from "@wdio/globals";
-import { NET_WAIT_MS, byText, doubleClick, switchTo, waitUntil } from "../../../walk/helpers.ts";
+import { byText, doubleClick, NET_WAIT_MS, switchTo, waitUntil } from "../../../walk/helpers.ts";
 import { BUDDY } from "../../../walk/nav.ts";
-import { type Peer, peerCreateCommunity, peerInvite, peerJoinCommunity, peerKick, peerMemberCount, peerOwnPseudonym, startFleet, stopFleet } from "../../fleet.ts";
-import { communitiesTab, createIdentity, joinCommunity, logOut, newUser, openCommunity, selectChannel, unlock, type User } from "../../journeys.ts";
+import { type Peer, startFleet, stopFleet } from "../../fleet.ts";
+import {
+  peerCreateCommunity,
+  peerInvite,
+  peerJoinCommunity,
+  peerKick,
+  peerMemberCount,
+  peerOwnPseudonym,
+} from "../../fleet_community.ts";
+import {
+  communitiesTab,
+  createIdentity,
+  joinCommunity,
+  logOut,
+  newUser,
+  openCommunity,
+  selectChannel,
+  type User,
+  unlock,
+} from "../../journeys.ts";
 import { machineState } from "../../machine.ts";
 import { shot } from "../../shots.ts";
 
@@ -42,7 +60,11 @@ describe("a rotated key we lack: pending until a holder answers, then current", 
     anchor = await peerCreateCommunity(cara, COMMUNITY);
     await joinCommunity(browser, me, await peerInvite(cara, anchor, 1), COMMUNITY);
     for (const peer of others) await peerJoinCommunity(peer, await peerInvite(cara, anchor, 1));
-    await waitUntil(async () => (await peerMemberCount(cara, anchor)) >= 5, NET_WAIT_MS * 3, "Cara never counted five members");
+    await waitUntil(
+      async () => (await peerMemberCount(cara, anchor)) >= 5,
+      NET_WAIT_MS * 3,
+      "Cara never counted five members"
+    );
   });
 
   after(async () => {
@@ -62,18 +84,29 @@ describe("a rotated key we lack: pending until a holder answers, then current", 
     let last = "";
     await waitUntil(
       async () => {
-        const info = ((await cara.cli(["community", "info", "--community", anchor])) ?? {}) as Record<string, unknown>;
+        const info = ((await cara.cli(["community", "info", "--community", anchor])) ??
+          {}) as Record<string, unknown>;
         const members = (info.memberCount ?? info.member_count) as number | undefined;
-        const publishing = (info.opPublications ?? info.op_publications ?? {}) as Record<string, unknown>;
+        const publishing = (info.opPublications ?? info.op_publications ?? {}) as Record<
+          string,
+          unknown
+        >;
         const catchUp = info.catchUp ?? info.catch_up;
         const generation = (info.mekGeneration ?? info.mek_generation) as number | undefined;
         last = JSON.stringify({ members, generation, publishing, catchUp });
-        return members === 4 && generation === 2 && Object.keys(publishing).length === 0 && catchUp == null;
+        return (
+          members === 4 &&
+          generation === 2 &&
+          Object.keys(publishing).length === 0 &&
+          catchUp == null
+        );
       },
       NET_WAIT_MS * 2,
-      "",
+      ""
     ).catch(() => {
-      throw new Error(`generation 2 never reached Cara and landed (Cara's community info: ${last})`);
+      throw new Error(
+        `generation 2 never reached Cara and landed (Cara's community info: ${last})`
+      );
     });
     console.log(`[key] Cara at generation 2, ops landed: ${last}`);
     // Every member that holds generation 2 goes offline: no holder can answer Ari.
@@ -85,11 +118,19 @@ describe("a rotated key we lack: pending until a holder answers, then current", 
     await openCommunity(browser, COMMUNITY);
     await selectChannel(browser, "general");
     let notice = "";
-    await waitUntil(async () => (notice = await keyNotice()).length > 0, NET_WAIT_MS * 2, "").catch(() => {
+    await waitUntil(
+      async () => {
+        notice = await keyNotice();
+        return notice.length > 0;
+      },
+      NET_WAIT_MS * 2,
+      ""
+    ).catch(() => {
       throw new Error("no key-pending notice after unlock with no holder online");
     });
     console.log(`[key] pending: "${notice}"`);
-    if (!notice.startsWith("Waiting for the community key from a member")) throw new Error(`unexpected notice: ${notice}`);
+    if (!notice.startsWith("Waiting for the community key from a member"))
+      throw new Error(`unexpected notice: ${notice}`);
     await shot("key-pending");
   });
 
@@ -107,7 +148,10 @@ describe("a rotated key we lack: pending until a holder answers, then current", 
       w.__hb = hb;
       const beat = (src: string) => {
         const now = performance.now();
-        if (now - hb.last > 500) hb.gaps.push(`${src} gap ${Math.round(now - hb.last)} ms ending ${new Date().toISOString()} visibility=${document.visibilityState} focus=${document.hasFocus()} mutations=${hb.mutations}`);
+        if (now - hb.last > 500)
+          hb.gaps.push(
+            `${src} gap ${Math.round(now - hb.last)} ms ending ${new Date().toISOString()} visibility=${document.visibilityState} focus=${document.hasFocus()} mutations=${hb.mutations}`
+          );
         hb.last = now;
       };
       const frame = () => {
@@ -118,7 +162,12 @@ describe("a rotated key we lack: pending until a holder answers, then current", 
       setInterval(() => beat("timer"), 250);
       new MutationObserver((records) => {
         hb.mutations += records.length;
-      }).observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+      }).observe(document.body, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        characterData: true,
+      });
     });
     const handle = await browser.getWindowHandle();
     // The asserted window comes to the front first (lead): a background,
@@ -127,15 +176,23 @@ describe("a rotated key we lack: pending until a holder answers, then current", 
     // community's row asks the app to raise its existing window.
     await switchTo(browser, BUDDY);
     await communitiesTab(browser);
-    await doubleClick(browser, await byText(browser, ".community-item", COMMUNITY.slice(0, 24), NET_WAIT_MS));
+    await doubleClick(
+      browser,
+      await byText(browser, ".community-item", COMMUNITY.slice(0, 24), NET_WAIT_MS)
+    );
     await browser.switchToWindow(handle);
-    const front = (await browser.execute(() => ({ visibility: document.visibilityState, focus: document.hasFocus() }))) as { visibility: string; focus: boolean };
+    const front = (await browser.execute(() => ({
+      visibility: document.visibilityState,
+      focus: document.hasFocus(),
+    }))) as { visibility: string; focus: boolean };
     console.log(`[key-hb] polling window ${handle}, raised: ${JSON.stringify(front)}`);
     console.log(`[key-hb] machine at step 3: ${machineState()}`);
     // Lead: a hidden page fails loudly, never slowly. A locked screen hides
     // every window, and no app can then be brought to the front.
     if (front.visibility !== "visible" || !front.focus) {
-      throw new Error(`the asserted window is not shown (${JSON.stringify(front)}; ${machineState()}): its page's timers are clamped while hidden, so step 3 cannot be timed`);
+      throw new Error(
+        `the asserted window is not shown (${JSON.stringify(front)}; ${machineState()}): its page's timers are clamped while hidden, so step 3 cannot be timed`
+      );
     }
     await peers[0].resume();
     const polls: string[] = [];
@@ -148,11 +205,15 @@ describe("a rotated key we lack: pending until a holder answers, then current", 
         return notice === "";
       },
       NET_WAIT_MS * 3,
-      "the key never became current after Cara came back",
+      "the key never became current after Cara came back"
     );
-    const hb = (await browser.execute(() => (window as unknown as { __hb?: { gaps: string[]; mutations: number } }).__hb ?? null)) as { gaps: string[]; mutations: number } | null;
+    const hb = (await browser.execute(
+      () => (window as unknown as { __hb?: { gaps: string[]; mutations: number } }).__hb ?? null
+    )) as { gaps: string[]; mutations: number } | null;
     console.log(`[key-hb] slow polls: ${JSON.stringify(polls)}`);
-    console.log(`[key-hb] page gaps: ${JSON.stringify(hb?.gaps ?? [])}; mutations in all: ${hb?.mutations ?? "none"}`);
+    console.log(
+      `[key-hb] page gaps: ${JSON.stringify(hb?.gaps ?? [])}; mutations in all: ${hb?.mutations ?? "none"}`
+    );
     console.log("[key] current");
     await shot("key-current");
   });

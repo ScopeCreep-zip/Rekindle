@@ -1,12 +1,27 @@
 // PF2 uses the real community window and Host. The native file dialog is
 // supplied by pickNextFile so the uploaded images are reproducible.
 import { browser, expect } from "@wdio/globals";
-import { NET_WAIT_MS, byText, gone, press, resolveIntent, shown, typeInto, waitUntil } from "../../../walk/helpers.ts";
+import type { CommunityProfilePatch } from "../../../../src/ipc/commands/dto.ts";
+import {
+  byText,
+  gone,
+  NET_WAIT_MS,
+  press,
+  resolveIntent,
+  shown,
+  typeInto,
+  waitUntil,
+} from "../../../walk/helpers.ts";
 import { pickNextFile } from "../../../walk/nav.ts";
-import { createCommunity, createIdentity, newUser, openCommunity, selectChannel } from "../../journeys.ts";
+import {
+  createCommunity,
+  createIdentity,
+  newUser,
+  openCommunity,
+  selectChannel,
+} from "../../journeys.ts";
 import { decodePng, encodePng } from "../../png.ts";
 import { saveImage, shot } from "../../shots.ts";
-import type { CommunityProfilePatch } from "../../../../src/ipc/commands/dto.ts";
 
 type Colour = readonly [number, number, number];
 const RED = [215, 48, 67] as const;
@@ -30,7 +45,12 @@ async function choose(button: string, name: string, colour: Colour): Promise<voi
   await control.waitForEnabled({ timeout: NET_WAIT_MS });
   const data = new Uint8Array(12 * 12 * 4);
   for (let i = 0; i < data.length; i += 4) data.set([...colour, 255], i);
-  await pickNextFile(browser, name, "image/png", encodePng({ width: 12, height: 12, data }).toString("base64"));
+  await pickNextFile(
+    browser,
+    name,
+    "image/png",
+    encodePng({ width: 12, height: 12, data }).toString("base64")
+  );
   await press(browser, control);
 }
 
@@ -41,74 +61,98 @@ async function painted(selector: string, colour: Colour, name: string): Promise<
   const expected = [...colour, 255];
   let sampled = "no loaded image in the viewport";
   try {
-    await waitUntil(async () => {
-      const point = await browser.execute((s: string) => {
-        const img = document.querySelector<HTMLImageElement>(s);
-        if (!img?.complete || !img.naturalWidth) return null;
-        img.scrollIntoView({ block: "nearest", inline: "nearest" });
-        const r = img.getBoundingClientRect();
-        const x = r.left + r.width / 2;
-        const y = r.top + r.height / 2;
-        if (x <= 2 || y <= 2 || x >= innerWidth - 2 || y >= innerHeight - 2) return null;
-        return { x, y, width: innerWidth };
-      }, selector);
-      if (!point) return false;
-      const image = decodePng(Buffer.from(await browser.takeScreenshot(), "base64"));
-      const scale = image.width / point.width;
-      const x = Math.floor(point.x * scale);
-      const y = Math.floor(point.y * scale);
-      const data = new Uint8Array(3 * 3 * 4);
-      for (let row = 0; row < 3; row++) {
-        const first = ((y - 1 + row) * image.width + x - 1) * 4;
-        data.set(image.data.subarray(first, first + 12), row * 12);
-      }
-      sampled = Array.from(data.subarray(16, 20)).join(", ");
-      // The Host can re-encode as WebP, and the driver can colour-convert.
-      const opaqueFixture = data.every((value, i) => Math.abs(value - expected[i % 4]) <= 12);
-      if (!opaqueFixture) return false;
-      saveImage(`${name}-pixels`, { width: 3, height: 3, data });
-      return true;
-    }, NET_WAIT_MS, `${name} never painted the fixture`);
+    await waitUntil(
+      async () => {
+        const point = await browser.execute((s: string) => {
+          const img = document.querySelector<HTMLImageElement>(s);
+          if (!img?.complete || !img.naturalWidth) return null;
+          img.scrollIntoView({ block: "nearest", inline: "nearest" });
+          const r = img.getBoundingClientRect();
+          const x = r.left + r.width / 2;
+          const y = r.top + r.height / 2;
+          if (x <= 2 || y <= 2 || x >= innerWidth - 2 || y >= innerHeight - 2) return null;
+          return { x, y, width: innerWidth };
+        }, selector);
+        if (!point) return false;
+        const image = decodePng(Buffer.from(await browser.takeScreenshot(), "base64"));
+        const scale = image.width / point.width;
+        const x = Math.floor(point.x * scale);
+        const y = Math.floor(point.y * scale);
+        const data = new Uint8Array(3 * 3 * 4);
+        for (let row = 0; row < 3; row++) {
+          const first = ((y - 1 + row) * image.width + x - 1) * 4;
+          data.set(image.data.subarray(first, first + 12), row * 12);
+        }
+        sampled = Array.from(data.subarray(16, 20)).join(", ");
+        // The Host can re-encode as WebP, and the driver can colour-convert.
+        const opaqueFixture = data.every((value, i) => Math.abs(value - expected[i % 4]) <= 12);
+        if (!opaqueFixture) return false;
+        saveImage(`${name}-pixels`, { width: 3, height: 3, data });
+        return true;
+      },
+      NET_WAIT_MS,
+      `${name} never painted the fixture`
+    );
   } catch {
     throw new Error(`${name} expected RGB ${colour.join(", ")}, sampled ${sampled}`);
   }
   await shot(name);
 }
 
-async function readOwnProfile(communityId: string, pseudonym: string): Promise<OwnProfile | undefined> {
-  return browser.execute(async (id: string, me: string) => {
-    const { invoke } = (window as unknown as {
-      __TAURI_INTERNALS__: { invoke(cmd: string, args: object): Promise<{ value: OwnProfile[] }> };
-    }).__TAURI_INTERNALS__;
-    const { value } = await invoke("get_community_members", { communityId: id });
-    return value.find((row) => row.pseudonymKey === me);
-  }, communityId, pseudonym);
+async function readOwnProfile(
+  communityId: string,
+  pseudonym: string
+): Promise<OwnProfile | undefined> {
+  return browser.execute(
+    async (id: string, me: string) => {
+      const { invoke } = (
+        window as unknown as {
+          __TAURI_INTERNALS__: {
+            invoke(cmd: string, args: object): Promise<{ value: OwnProfile[] }>;
+          };
+        }
+      ).__TAURI_INTERNALS__;
+      const { value } = await invoke("get_community_members", { communityId: id });
+      return value.find((row) => row.pseudonymKey === me);
+    },
+    communityId,
+    pseudonym
+  );
 }
 
 async function publishStatus(communityId: string, status: string): Promise<void> {
   // Submit an independent write through the real Host command. It emits
   // memberCardChanged, which updates the card shown behind our open form.
-  await browser.execute(async (id: string, status: string) => {
-    const { invoke } = (window as unknown as {
-      __TAURI_INTERNALS__: { invoke(cmd: string, args: object): Promise<unknown> };
-    }).__TAURI_INTERNALS__;
-    const unchanged = { op: "unchanged" } as const;
-    const patch: CommunityProfilePatch = {
-      bio: unchanged,
-      pronouns: unchanged,
-      themeColor: unchanged,
-      badges: unchanged,
-      avatarRef: unchanged,
-      bannerRef: unchanged,
-      customStatus: { op: "set", value: status },
-      displayName: unchanged,
-    };
-    await invoke("update_community_profile", { communityId: id, patch });
-  }, communityId, status);
+  await browser.execute(
+    async (id: string, status: string) => {
+      const { invoke } = (
+        window as unknown as {
+          __TAURI_INTERNALS__: { invoke(cmd: string, args: object): Promise<unknown> };
+        }
+      ).__TAURI_INTERNALS__;
+      const unchanged = { op: "unchanged" } as const;
+      const patch: CommunityProfilePatch = {
+        bio: unchanged,
+        pronouns: unchanged,
+        themeColor: unchanged,
+        badges: unchanged,
+        avatarRef: unchanged,
+        bannerRef: unchanged,
+        customStatus: { op: "set", value: status },
+        displayName: unchanged,
+      };
+      await invoke("update_community_profile", { communityId: id, patch });
+    },
+    communityId,
+    status
+  );
 }
 
 async function openEdit(pseudonym: string): Promise<void> {
-  await press(browser, await shown(browser, `.member-item[data-pseudonym="${pseudonym}"]`, NET_WAIT_MS));
+  await press(
+    browser,
+    await shown(browser, `.member-item[data-pseudonym="${pseudonym}"]`, NET_WAIT_MS)
+  );
   await press(browser, await byText(browser, ".profile-popup-action-btn", "Edit profile"));
   await shown(browser, FORM);
 }
@@ -141,18 +185,29 @@ describe("per-community profile survives a reopened window (PF2)", function () {
     await openCommunity(browser, community);
     await selectChannel(browser, "general");
     const communityId = await browser.execute(async (name: string) => {
-      const { invoke } = (window as unknown as {
-        __TAURI_INTERNALS__: { invoke(cmd: string): Promise<{ value: { anchor: string; name: string }[] }> };
-      }).__TAURI_INTERNALS__;
+      const { invoke } = (
+        window as unknown as {
+          __TAURI_INTERNALS__: {
+            invoke(cmd: string): Promise<{ value: { anchor: string; name: string }[] }>;
+          };
+        }
+      ).__TAURI_INTERNALS__;
       return (await invoke("get_communities")).value.find((row) => row.name === name)?.anchor;
     }, community);
     if (!communityId) throw new Error("the Host never listed the community");
 
     const pseudonym = await browser.execute(async (id: string) => {
-      const { invoke } = (window as unknown as {
-        __TAURI_INTERNALS__: { invoke(cmd: string): Promise<{ value: { id: string; myPseudonymKey: string | null }[] }> };
-      }).__TAURI_INTERNALS__;
-      return (await invoke("get_community_details")).value.find((row) => row.id === id)?.myPseudonymKey;
+      const { invoke } = (
+        window as unknown as {
+          __TAURI_INTERNALS__: {
+            invoke(
+              cmd: string
+            ): Promise<{ value: { id: string; myPseudonymKey: string | null }[] }>;
+          };
+        }
+      ).__TAURI_INTERNALS__;
+      return (await invoke("get_community_details")).value.find((row) => row.id === id)
+        ?.myPseudonymKey;
     }, communityId);
     if (!pseudonym) throw new Error("the Host did not return our community pseudonym");
     await openEdit(pseudonym);

@@ -7,8 +7,24 @@
 // each size.
 
 import { browser, expect } from "@wdio/globals";
-import { NET_WAIT_MS, byText, doubleClick, press, shown, waitForHandle, waitUntil } from "../../../walk/helpers.ts";
-import { type Peer, peerAcceptGroup, peerJoinCommunity, peerSendDm, peerSendGroup, startFleet, stopFleet } from "../../fleet.ts";
+import {
+  byText,
+  doubleClick,
+  NET_WAIT_MS,
+  press,
+  shown,
+  waitForHandle,
+  waitUntil,
+} from "../../../walk/helpers.ts";
+import {
+  type Peer,
+  peerAcceptGroup,
+  peerSendDm,
+  peerSendGroup,
+  startFleet,
+  stopFleet,
+} from "../../fleet.ts";
+import { peerJoinCommunity } from "../../fleet_community.ts";
 import {
   createCommunity,
   createGroup,
@@ -57,7 +73,9 @@ describe("layout of the windows about other people", () => {
   it("DM window with a long unbroken URL from the peer", async () => {
     const before = await browser.getWindowHandles();
     await doubleClick(browser, await friendRow(browser, peers[0].displayName.slice(0, 24)));
-    await browser.switchToWindow(await waitForHandle(browser, (h) => h.startsWith("chat-") && !before.includes(h)));
+    await browser.switchToWindow(
+      await waitForHandle(browser, (h) => h.startsWith("chat-") && !before.includes(h))
+    );
     await shown(browser, ".message-input-field");
     await seesMessage(browser, me, LONG_URL.slice(0, 40));
     await expect(await checkWindow(browser, CHAT_DM, { withData: true })).toEqual({});
@@ -66,10 +84,21 @@ describe("layout of the windows about other people", () => {
 
   it("friend's profile window", async () => {
     const row = await friendRow(browser, peers[1].displayName.slice(0, 24));
-    await browser.execute((node: HTMLElement) => {
-      const r = node.getBoundingClientRect();
-      node.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: r.x + 5, clientY: r.y + 5 }));
-    }, row as unknown as HTMLElement);
+    await browser.execute(
+      (node: HTMLElement) => {
+        const r = node.getBoundingClientRect();
+        node.dispatchEvent(
+          new MouseEvent("contextmenu", {
+            bubbles: true,
+            cancelable: true,
+            button: 2,
+            clientX: r.x + 5,
+            clientY: r.y + 5,
+          })
+        );
+      },
+      row as unknown as HTMLElement
+    );
     await press(browser, await byText(browser, ".context-menu-item", "View Profile"));
     await browser.switchToWindow(await waitForHandle(browser, (h) => h.startsWith("profile-")));
     await shown(browser, ".profile-actions");
@@ -79,7 +108,12 @@ describe("layout of the windows about other people", () => {
 
   it("group chat of the user and both peers", async () => {
     const group = longName("Group_");
-    await createGroup(browser, me, group, peers.map((p) => p.displayName));
+    await createGroup(
+      browser,
+      me,
+      group,
+      peers.map((p) => p.displayName)
+    );
     const id = await peerAcceptGroup(peers[0], group);
     await peerAcceptGroup(peers[1], group);
     await peerSendGroup(peers[0], id, LONG_URL);
@@ -90,13 +124,17 @@ describe("layout of the windows about other people", () => {
   }).timeout(900_000);
 
   it("community window whose member list holds the peers", async () => {
-    const community = (`Community_${"W".repeat(100)}`).slice(0, 100);
+    const community = `Community_${"W".repeat(100)}`.slice(0, 100);
     await createCommunity(browser, me, community);
     await openCommunity(browser, community);
     const invite = await createInvite(browser, me, peers.length);
     for (const p of peers) await peerJoinCommunity(p, invite);
     // The owner plus each peer, once the joins have merged into the owner's roster.
-    await waitUntil(async () => (await browser.$$(".member-item")).length >= 1 + peers.length, NET_WAIT_MS, "the member list never held the peers");
+    await waitUntil(
+      async () => (await browser.$$(".member-item")).length >= 1 + peers.length,
+      NET_WAIT_MS,
+      "the member list never held the peers"
+    );
     await expect(await checkWindow(browser, COMMUNITY, { withData: true })).toEqual({});
   }).timeout(900_000);
 });

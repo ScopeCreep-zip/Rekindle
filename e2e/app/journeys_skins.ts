@@ -4,8 +4,20 @@
 // which re-exports them.
 
 import type { Browser } from "webdriverio";
-import { NET_WAIT_MS, byText, gone, press, resolveIntent, shown, skinPipeline, sleep, switchTo, waitUntil, xpathString } from "../walk/helpers.ts";
-import { BUDDY, SETTINGS, openPackPopup, pickNextFile } from "../walk/nav.ts";
+import {
+  byText,
+  gone,
+  NET_WAIT_MS,
+  press,
+  resolveIntent,
+  shown,
+  skinPipeline,
+  sleep,
+  switchTo,
+  waitUntil,
+  xpathString,
+} from "../walk/helpers.ts";
+import { BUDDY, openPackPopup, pickNextFile, SETTINGS } from "../walk/nav.ts";
 import type { User } from "./user.ts";
 
 /**
@@ -33,7 +45,7 @@ export async function applySkin(b: Browser, user: User, name: string): Promise<s
       return (await b.$(".skin-row-shown .skin-name")).isDisplayed().catch(() => false);
     },
     NET_WAIT_MS,
-    "Settings never showed Appearance's skin in use",
+    "Settings never showed Appearance's skin in use"
   );
   const inUse = async (): Promise<string> => {
     await onAppearance();
@@ -49,7 +61,14 @@ export async function applySkin(b: Browser, user: User, name: string): Promise<s
     // decode, so wait for it: read early, `before` was "" and the old skin's
     // sheet, linking late, passed as the new one (skin-login on c5802aa26,
     // both tests one skin behind after a fresh Settings window).
-    await waitUntil(async () => (before = await linked()).startsWith("skin://"), NET_WAIT_MS, "Settings never linked its current skin's sheet");
+    await waitUntil(
+      async () => {
+        before = await linked();
+        return before.startsWith("skin://");
+      },
+      NET_WAIT_MS,
+      "Settings never linked its current skin's sheet"
+    );
     // One fresh query per attempt for the row naming `name`: the list
     // re-renders (its library refreshes after an apply), and a row held
     // across that went stale ("element wasn't found" on Simple X).
@@ -72,7 +91,7 @@ export async function applySkin(b: Browser, user: User, name: string): Promise<s
         }
       },
       NET_WAIT_MS,
-      "",
+      ""
     ).catch(() => {
       throw new Error(`could not choose ${name} in Settings: ${lastError}`);
     });
@@ -88,7 +107,7 @@ export async function applySkin(b: Browser, user: User, name: string): Promise<s
         return (await inUse()) === name;
       },
       NET_WAIT_MS,
-      `${name} never shown as the skin in use`,
+      `${name} never shown as the skin in use`
     );
   }
   let href = "";
@@ -98,10 +117,12 @@ export async function applySkin(b: Browser, user: User, name: string): Promise<s
       return href.startsWith("skin://") && href !== before;
     },
     NET_WAIT_MS,
-    "",
+    ""
   ).catch(async () => {
     // Which side stopped, against the sheet linked before the pick.
-    throw new Error(`Settings never linked ${name}'s sheet (before the pick ${before || "none"}): ${await skinPipeline(b)}`);
+    throw new Error(
+      `Settings never linked ${name}'s sheet (before the pick ${before || "none"}): ${await skinPipeline(b)}`
+    );
   });
   // Every window applies a new skin itself, after decoding its own art, and
   // a journey's next step acts in the buddy list: it shows the applied skin
@@ -120,22 +141,34 @@ export async function applySkin(b: Browser, user: User, name: string): Promise<s
  * through Settings → Appearance → Import skin, choose it (its trial) and keep
  * it; the href of its sheet, as `applySkin` answers it.
  */
-export async function importAndKeepSkin(b: Browser, user: User, bytes: Buffer, name: string): Promise<string> {
+export async function importAndKeepSkin(
+  b: Browser,
+  user: User,
+  bytes: Buffer,
+  name: string
+): Promise<string> {
   await switchTo(b, SETTINGS);
   await (await byText(b, ".form-tab", "Appearance")).click();
   await pickNextFile(b, `${name}.rkskin`, "application/octet-stream", bytes.toString("base64"));
   await (await byText(b, "button.form-btn-secondary", "Import skin")).click();
   await resolveIntent(b, { passphrase: user.passphrase, appearMs: 3000 });
   const listed = async (): Promise<boolean> =>
-    (await b.execute((n: string) => Array.from(document.querySelectorAll(".skin-row .skin-name")).some((e) => e.textContent?.trim() === n), name)) as boolean;
+    (await b.execute(
+      (n: string) =>
+        Array.from(document.querySelectorAll(".skin-row .skin-name")).some(
+          (e) => e.textContent?.trim() === n
+        ),
+      name
+    )) as boolean;
   await waitUntil(
     async () => {
       const error = await b.$(".skin-error");
-      if ((await error.isExisting()) && (await error.isDisplayed())) throw new Error(`the import was refused: ${await error.getText()}`);
+      if ((await error.isExisting()) && (await error.isDisplayed()))
+        throw new Error(`the import was refused: ${await error.getText()}`);
       return listed();
     },
     NET_WAIT_MS,
-    `${name} was never listed`,
+    `${name} was never listed`
   );
   const href = await applySkin(b, user, name);
   // A library skin is on trial until kept (SkinTrialPrompt).
@@ -146,7 +179,8 @@ export async function importAndKeepSkin(b: Browser, user: User, bytes: Buffer, n
 }
 
 /** The href of the window's linked, loaded skin sheet (useSkin.ts LINK_ID), or "". */
-export const LINKED_SHEET = 'var l = document.getElementById("rekindle-skin"); return l && l.sheet ? l.getAttribute("href") : "";';
+export const LINKED_SHEET =
+  'var l = document.getElementById("rekindle-skin"); return l && l.sheet ? l.getAttribute("href") : "";';
 
 // On a framed first show or reload, the linked sheet can precede the
 // rendered skin tree: the window stays hidden behind `data-skin-opening`
@@ -167,14 +201,14 @@ export async function skinShown(b: Browser, href: string): Promise<void> {
       return !now.opening && now.href === href;
     },
     NET_WAIT_MS,
-    "",
+    ""
   ).catch(async () => {
     // Where this window's apply stopped, and what the Host serves it now.
     const pipeline = await skinPipeline(b, href);
     throw new Error(
       now.opening
         ? `the window never showed the applied skin: still hidden behind data-skin-opening (sheet ${now.href || "none"}); ${pipeline}`
-        : `the window never showed the applied skin (shows ${now.href || "no sheet"}); ${pipeline}`,
+        : `the window never showed the applied skin (shows ${now.href || "no sheet"}); ${pipeline}`
     );
   });
 }
@@ -190,7 +224,9 @@ export async function skinShown(b: Browser, href: string): Promise<void> {
 export async function servedSkinShown(b: Browser): Promise<void> {
   const href = (await b.execute(async () => {
     const w = window as unknown as {
-      __TAURI_INTERNALS__: { invoke(cmd: string, args: unknown): Promise<{ value: { tokensHref: string } }> };
+      __TAURI_INTERNALS__: {
+        invoke(cmd: string, args: unknown): Promise<{ value: { tokensHref: string } }>;
+      };
     };
     return (await w.__TAURI_INTERNALS__.invoke("get_skin", { id: null })).value.tokensHref;
   })) as string;
@@ -205,7 +241,11 @@ export async function setLoginSkin(b: Browser, user: User, name: string): Promis
       await press(b, await row.$(".skin-action"));
       await resolveIntent(b, { passphrase: user.passphrase, appearMs: 1500 });
     }
-    await waitUntil(async () => (await (await row.$(".skin-badge")).isExisting()), NET_WAIT_MS, `${name} never marked as the login skin`);
+    await waitUntil(
+      async () => await (await row.$(".skin-badge")).isExisting(),
+      NET_WAIT_MS,
+      `${name} never marked as the login skin`
+    );
     return;
   }
   throw new Error(`Settings lists no skin named ${name}`);
@@ -223,8 +263,10 @@ export async function skinViewShown(b: Browser, view: string): Promise<boolean> 
 async function visibleSkinNode(b: Browser, selector: string): Promise<string> {
   return (await b.execute(
     (sel: string) =>
-      Array.from(document.querySelectorAll<HTMLElement>(sel)).find((n) => n.getBoundingClientRect().width > 0)?.dataset.skinNode ?? "",
-    selector,
+      Array.from(document.querySelectorAll<HTMLElement>(sel)).find(
+        (n) => n.getBoundingClientRect().width > 0
+      )?.dataset.skinNode ?? "",
+    selector
   )) as string;
 }
 
@@ -236,11 +278,12 @@ async function visibleSkinNode(b: Browser, selector: string): Promise<string> {
  */
 async function pressNode(b: Browser, id: string): Promise<string> {
   return (await b.execute((control: string) => {
-    const pressable = (n: Element): boolean => /\b(leftDown|click)\b/.test(n.getAttribute("data-skin-on") ?? "");
+    const pressable = (n: Element): boolean =>
+      /\b(leftDown|click)\b/.test(n.getAttribute("data-skin-on") ?? "");
     const root = document.querySelector(`[data-skin-node="${control}"]`);
     if (!root || pressable(root)) return control;
     const inner = Array.from(root.querySelectorAll<HTMLElement>("[data-skin-on]")).find(
-      (n) => pressable(n) && n.getBoundingClientRect().width > 0,
+      (n) => pressable(n) && n.getBoundingClientRect().width > 0
     );
     return inner?.dataset.skinNode ?? control;
   }, id)) as string;
@@ -258,18 +301,25 @@ export async function pressSkinControl(b: Browser, view: string): Promise<void> 
   // too): wait for the served skin before looking for its controls (plan
   // E7.14 (b)); a skin that never shows fails as such, not as "no control".
   await servedSkinShown(b);
-  const control = await visibleSkinNode(b, `[data-skin-role="tab:${view}"], [data-skin-role="knob:${view}"]`);
+  const control = await visibleSkinNode(
+    b,
+    `[data-skin-role="tab:${view}"], [data-skin-role="knob:${view}"]`
+  );
   if (control) {
     await press(b, await b.$(`[data-skin-node="${await pressNode(b, control)}"]`));
   } else if (await visibleSkinNode(b, '[data-skin-role^="knob:"]')) {
     for (let i = 0; i < 4 && !(await skinViewShown(b, view)); i++) {
-      await press(b, await b.$(`[data-skin-node="${await visibleSkinNode(b, '[data-skin-role^="knob:"]')}"]`));
+      await press(
+        b,
+        await b.$(`[data-skin-node="${await visibleSkinNode(b, '[data-skin-role^="knob:"]')}"]`)
+      );
       await sleep(600);
     }
   } else {
     // A choice in the rail leaves the popup open: openPackPopup uses the
     // open one, else presses the launcher.
-    if (!(await openPackPopup(b))) throw new Error(`no control for ${view} in the main window, a knob or a popup`);
+    if (!(await openPackPopup(b)))
+      throw new Error(`no control for ${view} in the main window, a knob or a popup`);
     // The rail's control, by the node that listens for its press (as in the
     // main window: a control may carry its press on a child Part).
     const item = await shown(b, `[data-skin-role="tab:${view}"], [data-skin-role="knob:${view}"]`);

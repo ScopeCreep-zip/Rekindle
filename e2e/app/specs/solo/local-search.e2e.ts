@@ -9,10 +9,27 @@
 // state is a shot.
 
 import { browser, expect } from "@wdio/globals";
-import { MOD_KEY, NET_WAIT_MS, press, shown, switchTo, typeInto, waitForHandle, waitUntil } from "../../../walk/helpers.ts";
+import {
+  MOD_KEY,
+  NET_WAIT_MS,
+  press,
+  shown,
+  switchTo,
+  typeInto,
+  waitForHandle,
+  waitUntil,
+} from "../../../walk/helpers.ts";
 import { BUDDY, openSettings } from "../../../walk/nav.ts";
 import { type Peer, peerSendDm, startFleet, stopFleet } from "../../fleet.ts";
-import { createIdentity, friendsView, importAndKeepSkin, newUser, showSkinView, skinShown, type User } from "../../journeys.ts";
+import {
+  createIdentity,
+  friendsView,
+  importAndKeepSkin,
+  newUser,
+  showSkinView,
+  skinShown,
+  type User,
+} from "../../journeys.ts";
 import { shot } from "../../shots.ts";
 import { SEARCH_PACK, searchPack } from "../../skin-pack.ts";
 import { befriendFleet } from "../../social.ts";
@@ -27,7 +44,11 @@ async function searchOpens(id: string, title: string): Promise<void> {
 /** Close the open local search (Escape). */
 async function closeSearch(): Promise<void> {
   await browser.keys("Escape");
-  await waitUntil(async () => !(await (await browser.$(".local-search-input")).isExisting()), NET_WAIT_MS, "the local search did not close");
+  await waitUntil(
+    async () => !(await (await browser.$(".local-search-input")).isExisting()),
+    NET_WAIT_MS,
+    "the local search did not close"
+  );
 }
 
 describe("the skin's Search opens a local search in the view's scope", function () {
@@ -55,11 +76,17 @@ describe("the skin's Search opens a local search in the view's scope", function 
     await searchOpens(SEARCH_PACK.friends, "Search friends");
     await typeInto(await shown(browser, ".local-search-input"), "Bea");
     const hit = await shown(browser, ".local-search-hit", NET_WAIT_MS);
-    await waitUntil(async () => (await hit.getText()).includes("Bea") && (await hit.getText()).includes("Friend"), NET_WAIT_MS, "no friend hit for Bea");
+    await waitUntil(
+      async () => (await hit.getText()).includes("Bea") && (await hit.getText()).includes("Friend"),
+      NET_WAIT_MS,
+      "no friend hit for Bea"
+    );
     await shot("friends-search");
     const before = await browser.getWindowHandles();
     await press(browser, hit);
-    await browser.switchToWindow(await waitForHandle(browser, (h) => h.startsWith("chat-") && !before.includes(h), NET_WAIT_MS));
+    await browser.switchToWindow(
+      await waitForHandle(browser, (h) => h.startsWith("chat-") && !before.includes(h), NET_WAIT_MS)
+    );
     await shown(browser, ".message-input-field", NET_WAIT_MS);
     await shot("friend-chat-opened");
   });
@@ -69,10 +96,16 @@ describe("the skin's Search opens a local search in the view's scope", function 
     // through the Host, which scopes it to this conversation.
     await browser.keys([MOD_KEY, "f"]);
     await shown(browser, ".local-search-input", NET_WAIT_MS);
-    expect((await (await browser.$(".modal-title")).getText()).trim()).toBe("Search this conversation");
+    expect((await (await browser.$(".modal-title")).getText()).trim()).toBe(
+      "Search this conversation"
+    );
     await typeInto(await shown(browser, ".local-search-input"), "raid");
     const message = await shown(browser, ".local-search-hit", NET_WAIT_MS);
-    await waitUntil(async () => (await message.getText()).includes("raid at nine"), NET_WAIT_MS, "the conversation search did not find Bea's message");
+    await waitUntil(
+      async () => (await message.getText()).includes("raid at nine"),
+      NET_WAIT_MS,
+      "the conversation search did not find Bea's message"
+    );
     await shot("chat-search");
     await closeSearch();
     await browser.closeWindow();

@@ -10,8 +10,23 @@
 
 import { browser, expect } from "@wdio/globals";
 import { NET_WAIT_MS, waitUntil } from "../../../walk/helpers.ts";
-import { type Peer, peerCreateCommunity, peerInvite, peerJoinCommunity, peerMemberCount, peerOwnPseudonym, peerPostChannel, peerReviewed, startFleet, stopFleet } from "../../fleet.ts";
-import { createIdentity, joinCommunity, newUser, openCommunity, selectChannel, type User } from "../../journeys.ts";
+import { type Peer, peerReviewed, startFleet, stopFleet } from "../../fleet.ts";
+import {
+  peerCreateCommunity,
+  peerInvite,
+  peerJoinCommunity,
+  peerMemberCount,
+  peerOwnPseudonym,
+  peerPostChannel,
+} from "../../fleet_community.ts";
+import {
+  createIdentity,
+  joinCommunity,
+  newUser,
+  openCommunity,
+  selectChannel,
+  type User,
+} from "../../journeys.ts";
 import { shot } from "../../shots.ts";
 
 const COMMUNITY = `Roster Hall ${Date.now() % 100000}`;
@@ -26,14 +41,18 @@ async function ourPseudonym(anchor: string): Promise<string> {
   await waitUntil(
     async () => {
       key = (await browser.execute(async (a: string) => {
-        const w = window as unknown as { __TAURI_INTERNALS__?: { invoke: (cmd: string) => Promise<unknown> } };
-        const done = (await w.__TAURI_INTERNALS__!.invoke("get_communities")) as { value?: { anchor: string; ourPseudonym: string }[] };
+        const w = window as unknown as {
+          __TAURI_INTERNALS__?: { invoke: (cmd: string) => Promise<unknown> };
+        };
+        const done = (await w.__TAURI_INTERNALS__!.invoke("get_communities")) as {
+          value?: { anchor: string; ourPseudonym: string }[];
+        };
         return done.value?.find((c) => c.anchor === a)?.ourPseudonym ?? "";
       }, anchor)) as string;
       return /^[0-9a-f]{64}$/i.test(key);
     },
     NET_WAIT_MS,
-    "Ari's pseudonym was never served",
+    "Ari's pseudonym was never served"
   );
   return key;
 }
@@ -55,28 +74,65 @@ async function channelId(peer: Peer, anchor: string, name: string): Promise<stri
       return found.length > 0;
     },
     NET_WAIT_MS,
-    `${peer.displayName} never listed channel ${name}`,
+    `${peer.displayName} never listed channel ${name}`
   );
   return found[0];
 }
 
 /** Cara restricts `channel` to `member` (VIEW denied to @everyone, allowed to the member). */
-async function restrict(cara: Peer, anchor: string, channel: string, member: string): Promise<void> {
-  await peerReviewed(cara, ["community", "channel", "overwrite", "set", "-c", anchor, "-C", channel, "--target", "everyone", "--deny", VIEW]);
-  await peerReviewed(cara, ["community", "channel", "overwrite", "set", "-c", anchor, "-C", channel, "--target", `member:${member}`, "--allow", VIEW]);
+async function restrict(
+  cara: Peer,
+  anchor: string,
+  channel: string,
+  member: string
+): Promise<void> {
+  await peerReviewed(cara, [
+    "community",
+    "channel",
+    "overwrite",
+    "set",
+    "-c",
+    anchor,
+    "-C",
+    channel,
+    "--target",
+    "everyone",
+    "--deny",
+    VIEW,
+  ]);
+  await peerReviewed(cara, [
+    "community",
+    "channel",
+    "overwrite",
+    "set",
+    "-c",
+    anchor,
+    "-C",
+    channel,
+    "--target",
+    `member:${member}`,
+    "--allow",
+    VIEW,
+  ]);
 }
 
 /** The open community window's channel row `name`: listed, locked (with its words), and what the open channel shows. */
-async function channelState(name: string): Promise<{ listed: boolean; locked: string | null; composer: string; text: string }> {
+async function channelState(
+  name: string
+): Promise<{ listed: boolean; locked: string | null; composer: string; text: string }> {
   return (await browser.execute((n: string) => {
-    const row = Array.from(document.querySelectorAll(".channel-item")).find((r) => (r.querySelector(".channel-name")?.textContent ?? "").trim() === n);
+    const row = Array.from(document.querySelectorAll(".channel-item")).find(
+      (r) => (r.querySelector(".channel-name")?.textContent ?? "").trim() === n
+    );
     const lock = row?.querySelector<HTMLElement>(".channel-locked");
     return {
       listed: !!row,
       locked: lock ? (lock.getAttribute("title") ?? "") : null,
       // The composer stays, disabled, with the reason as its placeholder (never-hide).
       composer: (() => {
-        const box = document.querySelector<HTMLTextAreaElement>(".message-input-wrapper textarea.message-input-field");
+        const box = document.querySelector<HTMLTextAreaElement>(
+          ".message-input-wrapper textarea.message-input-field"
+        );
         return box?.disabled ? (box.getAttribute("placeholder") ?? "").trim() : "";
       })(),
       text: (document.querySelector("#main-content")?.textContent ?? "").replace(/\s+/g, " "),
@@ -97,7 +153,11 @@ describe("a restricted channel's key goes only to its roster (FX3)", function ()
     anchor = await peerCreateCommunity(cara, COMMUNITY);
     await joinCommunity(browser, me, await peerInvite(cara, anchor, 1), COMMUNITY);
     await peerJoinCommunity(bea, await peerInvite(cara, anchor, 1));
-    await waitUntil(async () => (await peerMemberCount(cara, anchor)) >= 3, NET_WAIT_MS * 2, "Cara never counted three members");
+    await waitUntil(
+      async () => (await peerMemberCount(cara, anchor)) >= 3,
+      NET_WAIT_MS * 2,
+      "Cara never counted three members"
+    );
     await peerReviewed(cara, ["channel", "create", "-c", anchor, "-n", "den"]);
     await peerReviewed(cara, ["channel", "create", "-c", anchor, "-n", "vault"]);
     const den = await channelId(cara, anchor, "den");
@@ -116,7 +176,14 @@ describe("a restricted channel's key goes only to its roster (FX3)", function ()
     await openCommunity(browser, COMMUNITY);
     await selectChannel(browser, "den");
     let s = await channelState("den");
-    await waitUntil(async () => (s = await channelState("den")).text.includes(DEN_POST), NET_WAIT_MS * 2, "").catch(() => undefined);
+    await waitUntil(
+      async () => {
+        s = await channelState("den");
+        return s.text.includes(DEN_POST);
+      },
+      NET_WAIT_MS * 2,
+      ""
+    ).catch(() => undefined);
     console.log(`[fx3] den: ${JSON.stringify({ ...s, text: s.text.slice(0, 200) })}`);
     await shot("den-readable");
     expect(s.locked).toBeNull();
@@ -125,7 +192,14 @@ describe("a restricted channel's key goes only to its roster (FX3)", function ()
 
   it("off vault's roster, Ari gets no key: vault is listed with the Host's lock and its composer closed", async () => {
     let s = await channelState("vault");
-    await waitUntil(async () => (s = await channelState("vault")).locked !== null, NET_WAIT_MS * 2, "").catch(() => undefined);
+    await waitUntil(
+      async () => {
+        s = await channelState("vault");
+        return s.locked !== null;
+      },
+      NET_WAIT_MS * 2,
+      ""
+    ).catch(() => undefined);
     console.log(`[fx3] vault row: ${JSON.stringify({ ...s, text: "" })}`);
     expect(s.listed).toBe(true);
     expect(s.locked).not.toBeNull();

@@ -82,8 +82,11 @@ describe("Host surfaces paint above a skin tree (layer contract)", function () {
       const inFlow = await b.execute(() => {
         const toast = document.querySelector(".toast-container");
         const frame = document.querySelector(".app-frame");
-        return !!toast && !!frame &&
-          toast.getBoundingClientRect().bottom <= frame.getBoundingClientRect().top + 0.5;
+        return (
+          !!toast &&
+          !!frame &&
+          toast.getBoundingClientRect().bottom <= frame.getBoundingClientRect().top + 0.5
+        );
       });
       if (!inFlow) unseen.push(`${pack} toast overlaps the window content`);
       const row = await byText(b, ".settings-role-row", renamed, NET_WAIT_MS);

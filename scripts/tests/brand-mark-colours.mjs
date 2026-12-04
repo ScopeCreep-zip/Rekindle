@@ -33,14 +33,21 @@ test("every stop and the word take a --mark-* tone", () => {
     const stops = text.match(/<stop\b[^>]*>/g) ?? [];
     assert.ok(stops.length > 0, path);
     for (const stop of stops) {
-      assert.match(stop, /style="stop-color: var\(--mark-(start|mid|end|highlight|shadow)\)"/, stop);
+      assert.match(
+        stop,
+        /style="stop-color: var\(--mark-(start|mid|end|highlight|shadow)\)"/,
+        stop
+      );
     }
   }
   assert.match(sources[2][1], /id="rk-word" style="fill: var\(--mark-word\)"/);
   assert.match(glyphs, /class=\{`rk-tone-\$\{tone\}`\}/);
   assert.match(glyphs, /class="rk-word"/);
   for (const tone of TONES.slice(0, 5)) {
-    assert.match(sheet, new RegExp(`\\.rk-tone-${tone} \\{\\s*stop-color: var\\(--mark-${tone}\\);`));
+    assert.match(
+      sheet,
+      new RegExp(`\\.rk-tone-${tone} \\{\\s*stop-color: var\\(--mark-${tone}\\);`)
+    );
   }
   assert.match(sheet, /\.rk-word \{\s*fill: var\(--mark-word\);/);
 });
@@ -51,7 +58,7 @@ test("every placement sets every tone from its own mark tokens", () => {
       assert.match(
         sheet,
         new RegExp(`--mark-${tone}: var\\(--color-xfire-mark-${placement}-${tone}\\);`),
-        `${placement}.${tone}`,
+        `${placement}.${tone}`
       );
     }
   }

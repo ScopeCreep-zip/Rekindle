@@ -8,8 +8,15 @@
 // reachable inside it, focus moves in, and closing returns focus to our row.
 
 import { browser, expect } from "@wdio/globals";
-import { NET_WAIT_MS, byText, gone, press, shown } from "../../../walk/helpers.ts";
-import { createCommunity, createIdentity, newUser, openCommunity, selectChannel, type User } from "../../journeys.ts";
+import { byText, gone, NET_WAIT_MS, press, shown } from "../../../walk/helpers.ts";
+import {
+  createCommunity,
+  createIdentity,
+  newUser,
+  openCommunity,
+  selectChannel,
+  type User,
+} from "../../journeys.ts";
 import { shot } from "../../shots.ts";
 
 interface Fit {
@@ -22,7 +29,12 @@ async function fit(): Promise<Fit> {
   return (await browser.execute(() => {
     const r = document.querySelector(".profile-popup")?.getBoundingClientRect();
     return {
-      box: { left: Math.round(r?.left ?? -1), top: Math.round(r?.top ?? -1), right: Math.round(r?.right ?? -1), bottom: Math.round(r?.bottom ?? -1) },
+      box: {
+        left: Math.round(r?.left ?? -1),
+        top: Math.round(r?.top ?? -1),
+        right: Math.round(r?.right ?? -1),
+        bottom: Math.round(r?.bottom ?? -1),
+      },
       viewport: { width: window.innerWidth, height: window.innerHeight },
       scroll: {
         page: document.scrollingElement?.scrollLeft ?? 0,
@@ -36,7 +48,8 @@ async function fit(): Promise<Fit> {
 function inside(f: Fit): { inside: boolean; noScroll: boolean } {
   const { box, viewport, scroll } = f;
   return {
-    inside: box.left >= 0 && box.top >= 0 && box.right <= viewport.width && box.bottom <= viewport.height,
+    inside:
+      box.left >= 0 && box.top >= 0 && box.right <= viewport.width && box.bottom <= viewport.height,
     noScroll: scroll.page === 0 && scroll.body === 0 && scroll.root === 0,
   };
 }
@@ -50,17 +63,25 @@ async function dialog(): Promise<{
 }> {
   return (await browser.execute(() => {
     const round = (r: DOMRect | undefined) => ({
-      left: Math.round(r?.left ?? -1), top: Math.round(r?.top ?? -1), right: Math.round(r?.right ?? -1), bottom: Math.round(r?.bottom ?? -1),
+      left: Math.round(r?.left ?? -1),
+      top: Math.round(r?.top ?? -1),
+      right: Math.round(r?.right ?? -1),
+      bottom: Math.round(r?.bottom ?? -1),
     });
     const container = document.querySelector(".modal-container");
     const body = container?.querySelector(".modal-body");
-    const save = container?.querySelector<HTMLElement>('.profile-editor-actions button[type="submit"]');
+    const save = container?.querySelector<HTMLElement>(
+      '.profile-editor-actions button[type="submit"]'
+    );
     save?.scrollIntoView({ block: "nearest" });
     const s = round(save?.getBoundingClientRect());
     return {
       box: round(container?.getBoundingClientRect()),
       viewport: { width: window.innerWidth, height: window.innerHeight },
-      bodyScrolls: !!body && body.scrollHeight > body.clientHeight && getComputedStyle(body).overflowY === "auto",
+      bodyScrolls:
+        !!body &&
+        body.scrollHeight > body.clientHeight &&
+        getComputedStyle(body).overflowY === "auto",
       save: { top: s.top, bottom: s.bottom },
     };
   })) as never;
@@ -88,7 +109,9 @@ describe("the member profile popup stays inside the community window", function 
     await press(browser, await byText(browser, ".profile-popup-action-btn", "Edit profile"));
     await shown(browser, ".modal-container .profile-editor-form", NET_WAIT_MS);
     await gone(browser, ".profile-popup", NET_WAIT_MS);
-    const focusInside = await browser.execute(() => !!document.activeElement?.closest(".modal-container"));
+    const focusInside = await browser.execute(
+      () => !!document.activeElement?.closest(".modal-container")
+    );
     const editor = await dialog();
     console.log(`[popfit] editor dialog: ${JSON.stringify(editor)} focus inside: ${focusInside}`);
     await shot("editor-dialog");
@@ -96,13 +119,22 @@ describe("the member profile popup stays inside the community window", function 
     // Closing it gives focus back to our row, the popout's trigger (WCAG 2.4.3).
     await browser.keys("Escape");
     await gone(browser, ".modal-container", NET_WAIT_MS);
-    const focusBack = await browser.execute(() => document.activeElement?.getAttribute("data-pseudonym") ?? document.activeElement?.className ?? "");
+    const focusBack = await browser.execute(
+      () =>
+        document.activeElement?.getAttribute("data-pseudonym") ??
+        document.activeElement?.className ??
+        ""
+    );
     console.log(`[popfit] focus after closing: ${focusBack}`);
 
     const { box, viewport } = editor;
     expect({
       popup: inside(opened),
-      dialogInside: box.left >= 0 && box.top >= 0 && box.right <= viewport.width && box.bottom <= viewport.height,
+      dialogInside:
+        box.left >= 0 &&
+        box.top >= 0 &&
+        box.right <= viewport.width &&
+        box.bottom <= viewport.height,
       saveReachable: editor.save.top >= box.top && editor.save.bottom <= box.bottom,
       focusInside,
       focusBack,
@@ -113,6 +145,8 @@ describe("the member profile popup stays inside the community window", function 
       focusInside: true,
       focusBack: pseudonym,
     });
-    console.log(`[popfit] the editor's body ${editor.bodyScrolls ? "scrolls" : "fits without scrolling"} at ${viewport.height} px`);
+    console.log(
+      `[popfit] the editor's body ${editor.bodyScrolls ? "scrolls" : "fits without scrolling"} at ${viewport.height} px`
+    );
   });
 });

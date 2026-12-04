@@ -9,10 +9,33 @@
 // Settings → Import.
 
 import { browser, expect } from "@wdio/globals";
-import { NET_WAIT_MS, WAIT_MS, byText, doubleClick, gone, press, resolveIntent, shown, switchTo, typeInto, waitForHandle, waitUntil } from "../../../walk/helpers.ts";
+import {
+  byText,
+  doubleClick,
+  gone,
+  NET_WAIT_MS,
+  press,
+  resolveIntent,
+  shown,
+  switchTo,
+  typeInto,
+  WAIT_MS,
+  waitForHandle,
+  waitUntil,
+} from "../../../walk/helpers.ts";
 import { BUDDY, openSettings, setValue } from "../../../walk/nav.ts";
 import { type Peer, startFleet, stopFleet } from "../../fleet.ts";
-import { createCommunity, createIdentity, friendRow, friendsView, importAndKeepSkin, newUser, openCommunity, skinShown, type User } from "../../journeys.ts";
+import {
+  createCommunity,
+  createIdentity,
+  friendRow,
+  friendsView,
+  importAndKeepSkin,
+  newUser,
+  openCommunity,
+  skinShown,
+  type User,
+} from "../../journeys.ts";
 import { SHOW_VOICE_PACK, showVoicePack } from "../../skin-pack.ts";
 import { befriendFleet } from "../../social.ts";
 
@@ -22,12 +45,17 @@ const VOICE = "Lounge";
 async function pressShowVoice(): Promise<void> {
   await switchTo(browser, BUDDY);
   await friendsView(browser);
-  await press(browser, await shown(browser, `[data-skin-node="${SHOW_VOICE_PACK.node}"]`, NET_WAIT_MS));
+  await press(
+    browser,
+    await shown(browser, `[data-skin-node="${SHOW_VOICE_PACK.node}"]`, NET_WAIT_MS)
+  );
 }
 
 /** The selected channel's name in the community window `browser` is in. */
 async function selectedChannel(): Promise<string> {
-  return (await browser.execute(() => document.querySelector(".channel-item.channel-item-selected")?.textContent?.trim() ?? "")) as string;
+  return (await browser.execute(
+    () => document.querySelector(".channel-item.channel-item-selected")?.textContent?.trim() ?? ""
+  )) as string;
 }
 
 describe("Show Voice in a call and in a voice channel", function () {
@@ -36,7 +64,10 @@ describe("Show Voice in a call and in a voice channel", function () {
   let peers: Peer[] = [];
 
   before(async () => {
-    if (process.platform === "darwin") throw new Error("macOS: a call or voice channel opens the microphone (a TCC check); run this on Linux");
+    if (process.platform === "darwin")
+      throw new Error(
+        "macOS: a call or voice channel opens the microphone (a TCC check); run this on Linux"
+      );
     await createIdentity(browser, me);
     peers = await startFleet(["Bea"]);
     await befriendFleet(browser, me, peers);
@@ -53,16 +84,29 @@ describe("Show Voice in a call and in a voice channel", function () {
   it("in a 1:1 call, Show Voice brings the call window forward", async () => {
     const before = await browser.getWindowHandles();
     await doubleClick(browser, await friendRow(browser, "Bea"));
-    await browser.switchToWindow(await waitForHandle(browser, (h) => h.startsWith("chat-") && !before.includes(h)));
-    await press(browser, await shown(browser, '[aria-label="Start voice call with Bea"]', NET_WAIT_MS));
+    await browser.switchToWindow(
+      await waitForHandle(browser, (h) => h.startsWith("chat-") && !before.includes(h))
+    );
+    await press(
+      browser,
+      await shown(browser, '[aria-label="Start voice call with Bea"]', NET_WAIT_MS)
+    );
     await shown(browser, ".active-call-panel-header", WAIT_MS * 3);
     const open = await browser.getWindowHandles();
     await pressShowVoice();
-    const call = await waitForHandle(browser, (h) => h.startsWith("call-") && !open.includes(h), NET_WAIT_MS);
+    const call = await waitForHandle(
+      browser,
+      (h) => h.startsWith("call-") && !open.includes(h),
+      NET_WAIT_MS
+    );
     await browser.switchToWindow(call);
     await shown(browser, ".active-call-controls");
     await press(browser, await shown(browser, '[aria-label="Hang up"]'));
-    await waitUntil(async () => !(await browser.getWindowHandles()).some((h) => h.startsWith("call-")), NET_WAIT_MS, "the call window stayed open after Hang up");
+    await waitUntil(
+      async () => !(await browser.getWindowHandles()).some((h) => h.startsWith("call-")),
+      NET_WAIT_MS,
+      "the call window stayed open after Hang up"
+    );
   });
 
   it("in a voice channel, Show Voice shows it: in the open community window, then in a closed one", async () => {
@@ -89,10 +133,18 @@ describe("Show Voice in a call and in a voice channel", function () {
       await c.click();
       break;
     }
-    await waitUntil(async () => (await selectedChannel()) !== VOICE, WAIT_MS, "the text channel never became selected");
+    await waitUntil(
+      async () => (await selectedChannel()) !== VOICE,
+      WAIT_MS,
+      "the text channel never became selected"
+    );
     await pressShowVoice();
     await browser.switchToWindow(community);
-    await waitUntil(async () => (await selectedChannel()) === VOICE, NET_WAIT_MS, `the open window never showed ${VOICE}`);
+    await waitUntil(
+      async () => (await selectedChannel()) === VOICE,
+      NET_WAIT_MS,
+      `the open window never showed ${VOICE}`
+    );
 
     // A closed window: Show Voice opens it on the voice channel (?channel=).
     await browser.closeWindow();
@@ -100,7 +152,11 @@ describe("Show Voice in a call and in a voice channel", function () {
     await pressShowVoice();
     // The window re-opens under its label (it keeps it across a close).
     await switchTo(browser, community, NET_WAIT_MS);
-    await waitUntil(async () => (await selectedChannel()) === VOICE, NET_WAIT_MS, `the new window never opened on ${VOICE}`);
+    await waitUntil(
+      async () => (await selectedChannel()) === VOICE,
+      NET_WAIT_MS,
+      `the new window never opened on ${VOICE}`
+    );
     expect(await selectedChannel()).toBe(VOICE);
   });
 });

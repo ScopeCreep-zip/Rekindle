@@ -11,9 +11,23 @@
 // nobody, the cause is on the Host's side.
 
 import { browser } from "@wdio/globals";
-import { NET_WAIT_MS, byText, communityWindowLabel, doubleClick, shown, switchTo } from "../../../walk/helpers.ts";
+import {
+  byText,
+  communityWindowLabel,
+  doubleClick,
+  NET_WAIT_MS,
+  shown,
+  switchTo,
+} from "../../../walk/helpers.ts";
 import { inBuddy } from "../../../walk/nav.ts";
-import { communitiesTab, createCommunity, createIdentity, newUser, selectChannel, type User } from "../../journeys.ts";
+import {
+  communitiesTab,
+  createCommunity,
+  createIdentity,
+  newUser,
+  selectChannel,
+  type User,
+} from "../../journeys.ts";
 import { shot } from "../../shots.ts";
 
 const COMMUNITY = `Members Probe ${Date.now() % 100000}`;
@@ -29,25 +43,60 @@ interface Served {
 
 async function served(name: string): Promise<Served> {
   return (await browser.execute(async (communityName: string): Promise<Served> => {
-    const call = (window as unknown as { __TAURI_INTERNALS__: { invoke: (cmd: string, args?: unknown) => Promise<{ value: unknown }> } }).__TAURI_INTERNALS__.invoke;
-    const header = document.querySelector(".member-list-header")?.textContent?.trim() ?? "(no header)";
+    const call = (
+      window as unknown as {
+        __TAURI_INTERNALS__: {
+          invoke: (cmd: string, args?: unknown) => Promise<{ value: unknown }>;
+        };
+      }
+    ).__TAURI_INTERNALS__.invoke;
+    const header =
+      document.querySelector(".member-list-header")?.textContent?.trim() ?? "(no header)";
     try {
-      const details = (await call("get_community_details")).value as { id: string; name: string; myPseudonymKey: string | null }[];
+      const details = (await call("get_community_details")).value as {
+        id: string;
+        name: string;
+        myPseudonymKey: string | null;
+      }[];
       const c = details.find((d) => d.name === communityName);
-      if (!c) return { header, community: null, me: null, governanceCount: null, members: "community not in get_community_details" };
+      if (!c)
+        return {
+          header,
+          community: null,
+          me: null,
+          governanceCount: null,
+          members: "community not in get_community_details",
+        };
       // get_communities keys each community by its anchor (the id details use).
-      const list = (await call("get_communities")).value as { anchor: string; memberCount: number }[];
+      const list = (await call("get_communities")).value as {
+        anchor: string;
+        memberCount: number;
+      }[];
       const governanceCount = list.find((x) => x.anchor === c.id)?.memberCount ?? null;
-      const members = (await call("get_community_members", { communityId: c.id })).value as { pseudonymKey: string; displayName: string; status: string }[];
+      const members = (await call("get_community_members", { communityId: c.id })).value as {
+        pseudonymKey: string;
+        displayName: string;
+        status: string;
+      }[];
       return {
         header,
         community: c.id,
         me: c.myPseudonymKey,
         governanceCount,
-        members: members.map((m) => ({ key: m.pseudonymKey.slice(0, 12), name: m.displayName, status: m.status })),
+        members: members.map((m) => ({
+          key: m.pseudonymKey.slice(0, 12),
+          name: m.displayName,
+          status: m.status,
+        })),
       };
     } catch (e) {
-      return { header, community: null, me: null, governanceCount: null, members: `error: ${e instanceof Error ? e.message : JSON.stringify(e)}` };
+      return {
+        header,
+        community: null,
+        me: null,
+        governanceCount: null,
+        members: `error: ${e instanceof Error ? e.message : JSON.stringify(e)}`,
+      };
     }
   }, name)) as Served;
 }
@@ -65,13 +114,17 @@ describe("MEMBERS — 0 probe: what the Host serves for a new community's creato
     await inBuddy(browser);
     const label = await communityWindowLabel(browser, COMMUNITY);
     await communitiesTab(browser);
-    await doubleClick(browser, await byText(browser, ".community-item", COMMUNITY.slice(0, 24), NET_WAIT_MS));
+    await doubleClick(
+      browser,
+      await byText(browser, ".community-item", COMMUNITY.slice(0, 24), NET_WAIT_MS)
+    );
     await switchTo(browser, label, NET_WAIT_MS);
     await browser.execute(() => {
       const log: string[] = [];
       (window as unknown as { __panel: string[] }).__panel = log;
       const read = (): string => {
-        const header = document.querySelector(".member-list-header")?.textContent?.trim() ?? "(no header)";
+        const header =
+          document.querySelector(".member-list-header")?.textContent?.trim() ?? "(no header)";
         const rows = document.querySelectorAll(".member-item[data-pseudonym]").length;
         return `${header}, ${rows} rows`;
       };
@@ -95,7 +148,9 @@ describe("MEMBERS — 0 probe: what the Host serves for a new community's creato
       await browser.pause(2000);
     }
     await shot("members-panel");
-    const timeline = (await browser.execute(() => (window as unknown as { __panel?: string[] }).__panel ?? [])) as string[];
+    const timeline = (await browser.execute(
+      () => (window as unknown as { __panel?: string[] }).__panel ?? []
+    )) as string[];
     for (const line of timeline) console.log(`[members] panel ${line}`);
   });
 });

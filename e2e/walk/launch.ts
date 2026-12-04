@@ -4,13 +4,13 @@
 // no `Origin`, and `Authorization: Bearer <token>`
 // (crates/vendor/tauri-plugin-wdio-webdriver/src/server/auth.rs).
 
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { cpSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { remote, type Browser } from "webdriverio";
+import { type Browser, remote } from "webdriverio";
 
 export const REPO_ROOT = path.resolve(import.meta.dirname, "..", "..");
 export const OUT_DIR = path.join(REPO_ROOT, "e2e", "walk", "out");
@@ -45,14 +45,19 @@ export function cargoTargetDir(): string {
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
   });
-  if (meta.status !== 0) throw new Error(`cargo metadata failed (exit ${meta.status ?? meta.signal}): ${meta.stderr}`);
+  if (meta.status !== 0)
+    throw new Error(`cargo metadata failed (exit ${meta.status ?? meta.signal}): ${meta.stderr}`);
   targetDirectory = (JSON.parse(meta.stdout) as { target_directory: string }).target_directory;
   return targetDirectory;
 }
 
 /** The debug app in cargo's target directory. */
 function appBinary(): string {
-  binary ??= path.join(cargoTargetDir(), "debug", process.platform === "win32" ? "rekindle-desktop.exe" : "rekindle-desktop");
+  binary ??= path.join(
+    cargoTargetDir(),
+    "debug",
+    process.platform === "win32" ? "rekindle-desktop.exe" : "rekindle-desktop"
+  );
   return binary;
 }
 
@@ -109,40 +114,60 @@ function freePort(): Promise<number> {
 
 export function build(): void {
   console.log("[walk] building: pnpm tauri build --debug --no-bundle --features webdriver-test");
-  const result = spawnSync("pnpm", ["tauri", "build", "--debug", "--no-bundle", "--features", "webdriver-test"], {
-    cwd: REPO_ROOT,
-    stdio: "inherit",
-  });
+  const result = spawnSync(
+    "pnpm",
+    ["tauri", "build", "--debug", "--no-bundle", "--features", "webdriver-test"],
+    {
+      cwd: REPO_ROOT,
+      stdio: "inherit",
+    }
+  );
   if (result.status !== 0) throw new Error(`build failed (exit ${result.status ?? result.signal})`);
   // The Host runs every skin package through rekindle-skin-helper beside its
   // own executable (rekindle-skin helper/mod.rs:98 beside_current_exe);
   // without it ST12's import was refused as "helper not found", not by the
   // helper's check of the package.
   console.log("[walk] building: cargo build -p rekindle-skin --bin rekindle-skin-helper");
-  const helper = spawnSync("cargo", ["build", "-p", "rekindle-skin", "--bin", "rekindle-skin-helper"], {
-    cwd: REPO_ROOT,
-    stdio: "inherit",
-  });
-  if (helper.status !== 0) throw new Error(`helper build failed (exit ${helper.status ?? helper.signal})`);
+  const helper = spawnSync(
+    "cargo",
+    ["build", "-p", "rekindle-skin", "--bin", "rekindle-skin-helper"],
+    {
+      cwd: REPO_ROOT,
+      stdio: "inherit",
+    }
+  );
+  if (helper.status !== 0)
+    throw new Error(`helper build failed (exit ${helper.status ?? helper.signal})`);
   // Plan E7.14's peer fleet (e2e/app/fleet.ts): headless peers are
   // `rekindled` driven by the `rekindle` CLI.
   const fleetArgs = [
-    "build", "-p", "rekindle-node", "--bin", "rekindled", "-p", "rekindle-cli", "--bin", "rekindle",
-    "--features", "rekindle-node/webdriver-test,rekindle-cli/webdriver-test",
+    "build",
+    "-p",
+    "rekindle-node",
+    "--bin",
+    "rekindled",
+    "-p",
+    "rekindle-cli",
+    "--bin",
+    "rekindle",
+    "--features",
+    "rekindle-node/webdriver-test,rekindle-cli/webdriver-test",
   ];
   console.log(`[walk] building: cargo ${fleetArgs.join(" ")}`);
   const fleet = spawnSync("cargo", fleetArgs, {
     cwd: REPO_ROOT,
     stdio: "inherit",
   });
-  if (fleet.status !== 0) throw new Error(`fleet build failed (exit ${fleet.status ?? fleet.signal})`);
+  if (fleet.status !== 0)
+    throw new Error(`fleet build failed (exit ${fleet.status ?? fleet.signal})`);
 }
 
 async function waitForStatus(app: App, logName: string): Promise<void> {
   const deadline = Date.now() + STATUS_TIMEOUT_MS;
   let last = "no answer";
   while (Date.now() < deadline) {
-    if (!app.alive()) throw new Error(`app exited before /status answered (see ${path.join(OUT_DIR, logName)})`);
+    if (!app.alive())
+      throw new Error(`app exited before /status answered (see ${path.join(OUT_DIR, logName)})`);
     try {
       const res = await fetch(`http://127.0.0.1:${app.port}/status`, {
         headers: { Authorization: `Bearer ${app.token}` },
@@ -174,7 +199,10 @@ let signalsHooked = false;
  */
 export async function launch(name = "app", env: Record<string, string> = {}): Promise<App> {
   const exe = appBinary();
-  if (!existsSync(exe)) throw new Error(`${exe} is missing; build it first (pnpm walk without --no-build, or pnpm test:app without REKINDLE_APP_NO_BUILD)`);
+  if (!existsSync(exe))
+    throw new Error(
+      `${exe} is missing; build it first (pnpm walk without --no-build, or pnpm test:app without REKINDLE_APP_NO_BUILD)`
+    );
   mkdirSync(OUT_DIR, { recursive: true });
   const dataRoot = mkdtempSync(path.join(tmpdir(), "rekindle-walk-"));
   console.log(`[walk] ${name} data root: ${dataRoot}`);
@@ -209,7 +237,10 @@ export async function launch(name = "app", env: Record<string, string> = {}): Pr
   // mid-test was undiagnosable once the root was gone).
   const closed = new Promise<void>((resolve) => {
     child.once("close", (code, signal) => {
-      if (!stopped) log.write(`\n[walk] the app exited by itself: code ${code ?? "none"}, signal ${signal ?? "none"}\n`);
+      if (!stopped)
+        log.write(
+          `\n[walk] the app exited by itself: code ${code ?? "none"}, signal ${signal ?? "none"}\n`
+        );
       resolve();
     });
   });
@@ -308,6 +339,7 @@ export function openSession(app: App, windowLabel: string): Promise<Browser> {
 export async function renewSession(app: App, old: Browser): Promise<Browser> {
   const handles = await old.getWindowHandles().catch(() => [] as string[]);
   await old.deleteSession().catch(() => undefined);
-  const label = handles.find((h) => h === "buddy-list") ?? handles.find((h) => h === "login") ?? handles[0];
+  const label =
+    handles.find((h) => h === "buddy-list") ?? handles.find((h) => h === "login") ?? handles[0];
   return openSession(app, label ?? "login");
 }

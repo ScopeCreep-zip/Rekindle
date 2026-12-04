@@ -10,5 +10,8 @@ export interface User {
 }
 
 export function newUser(prefix: string): User {
-  return { displayName: `${prefix}-${randomBytes(3).toString("hex")}`, passphrase: randomBytes(18).toString("base64url") };
+  return {
+    displayName: `${prefix}-${randomBytes(3).toString("hex")}`,
+    passphrase: randomBytes(18).toString("base64url"),
+  };
 }

@@ -7,17 +7,31 @@ import { browser } from "@wdio/globals";
 /** Every element in the current window drawn with skin:// art, one line each. */
 export async function artElements(): Promise<string[]> {
   return (await browser.execute(() => {
-    const name = (el: Element): string => `${el.tagName.toLowerCase()}${el.id ? "#" + el.id : ""}${el.classList.length ? "." + Array.from(el.classList).join(".") : ""}`;
+    const name = (el: Element): string =>
+      `${el.tagName.toLowerCase()}${el.id ? "#" + el.id : ""}${el.classList.length ? "." + Array.from(el.classList).join(".") : ""}`;
     const out: string[] = [];
     for (const el of Array.from(document.querySelectorAll<HTMLElement>("body *"))) {
       const cs = getComputedStyle(el);
-      const art = [cs.backgroundImage, cs.borderImageSource].filter((v) => v && v.includes("skin://"));
+      const art = [cs.backgroundImage, cs.borderImageSource].filter(
+        (v) => v && v.includes("skin://")
+      );
       if (art.length === 0) continue;
       const path: string[] = [];
-      for (let p = el.parentElement; p && p !== document.body && path.length < 5; p = p.parentElement) path.push(name(p));
+      for (
+        let p = el.parentElement;
+        p && p !== document.body && path.length < 5;
+        p = p.parentElement
+      )
+        path.push(name(p));
       const r = el.getBoundingClientRect();
-      const file = art.map((a) => (a.match(/skin:\/\/[^)"]+/g) ?? []).map((u) => u.split("/").slice(-2).join("/")).join(",")).join(" ");
-      out.push(`${name(el)} [${Math.round(r.left)},${Math.round(r.top)} ${Math.round(r.width)}x${Math.round(r.height)}] art=${file.slice(0, 120)} in ${path.reverse().join(" > ")}`);
+      const file = art
+        .map((a) =>
+          (a.match(/skin:\/\/[^)"]+/g) ?? []).map((u) => u.split("/").slice(-2).join("/")).join(",")
+        )
+        .join(" ");
+      out.push(
+        `${name(el)} [${Math.round(r.left)},${Math.round(r.top)} ${Math.round(r.width)}x${Math.round(r.height)}] art=${file.slice(0, 120)} in ${path.reverse().join(" > ")}`
+      );
     }
     return out;
   })) as string[];
@@ -36,7 +50,8 @@ export async function windowKind(): Promise<string> {
  */
 export async function frameNodes(): Promise<{ nodes: string[]; defaultTitlebar: boolean }> {
   return (await browser.execute(() => {
-    const drawn = (e: Element): boolean => !e.closest("[hidden]") && e.getBoundingClientRect().width > 0;
+    const drawn = (e: Element): boolean =>
+      !e.closest("[hidden]") && e.getBoundingClientRect().width > 0;
     const frameRole = /^(titleBar|windowButton|menuBar|menuTitle|chatTitle)(:|$)/;
     const nodes = Array.from(document.querySelectorAll<HTMLElement>(".skin-tree [data-skin-node]"))
       .filter((n) => frameRole.test(n.dataset.skinRole ?? "") && drawn(n))
@@ -61,18 +76,28 @@ export async function frameNodes(): Promise<{ nodes: string[]; defaultTitlebar: 
  * "absent" when the window draws no such node.
  */
 export async function frameNodeDetail(ids: string[]): Promise<string[]> {
-  return (await browser.execute((want: string[]) =>
-    want.map((id) => {
-      const n = document.querySelector<HTMLElement>(`.skin-tree [data-skin-node="${id}"]`);
-      if (!n) return `${id}: absent`;
-      const attrs = Array.from(n.attributes)
-        .filter((a) => a.name.startsWith("data-") || a.name.startsWith("aria-") || a.name === "class" || a.name === "title")
-        .map((a) => `${a.name}=${JSON.stringify(a.value)}`)
-        .join(" ");
-      const r = n.getBoundingClientRect();
-      const cs = getComputedStyle(n);
-      const art = [cs.backgroundImage, cs.borderImageSource].flatMap((v) => v.match(/skin:\/\/[^)"]+/g) ?? []).join(" , ");
-      return `${id}: ${attrs} box=${[r.x, r.y, r.width, r.height].map(Math.round).join(",")} art=${art || "-"}`;
-    }),
-  ids)) as string[];
+  return (await browser.execute(
+    (want: string[]) =>
+      want.map((id) => {
+        const n = document.querySelector<HTMLElement>(`.skin-tree [data-skin-node="${id}"]`);
+        if (!n) return `${id}: absent`;
+        const attrs = Array.from(n.attributes)
+          .filter(
+            (a) =>
+              a.name.startsWith("data-") ||
+              a.name.startsWith("aria-") ||
+              a.name === "class" ||
+              a.name === "title"
+          )
+          .map((a) => `${a.name}=${JSON.stringify(a.value)}`)
+          .join(" ");
+        const r = n.getBoundingClientRect();
+        const cs = getComputedStyle(n);
+        const art = [cs.backgroundImage, cs.borderImageSource]
+          .flatMap((v) => v.match(/skin:\/\/[^)"]+/g) ?? [])
+          .join(" , ");
+        return `${id}: ${attrs} box=${[r.x, r.y, r.width, r.height].map(Math.round).join(",")} art=${art || "-"}`;
+      }),
+    ids
+  )) as string[];
 }

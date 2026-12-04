@@ -24,10 +24,7 @@ import { compactFindings } from "../../reflow_faults.ts";
 import { builtinPacks, switchSize } from "../../skin-pack.ts";
 import { squeezedSize } from "../../squeeze.ts";
 import { switchMark, switchOutcome } from "../../switch_log.ts";
-import {
-  BUDDY_LIST,
-  type Size,
-} from "../../window_cases.ts";
+import { BUDDY_LIST, type Size } from "../../window_cases.ts";
 import {
   nativeWayland,
   servedMode,

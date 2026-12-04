@@ -39,14 +39,13 @@ import { BUDDY, inBuddy, LOGIN, menu, openSettings, SETTINGS } from "../../../wa
 import { pageLog, recordPage } from "../../../walk/probe.ts";
 import {
   type Peer,
-  peerChannelId,
-  peerJoinCommunity,
   peerRequestFriend,
   peerReviewed,
   startClone,
   startFleet,
   stopFleet,
 } from "../../fleet.ts";
+import { peerChannelId, peerJoinCommunity } from "../../fleet_community.ts";
 import {
   acceptRequest,
   createCommunity,

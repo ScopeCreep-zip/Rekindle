@@ -14,10 +14,29 @@
 
 import { expect, multiRemoteBrowser } from "@wdio/globals";
 import type { Browser } from "webdriverio";
-import { NET_WAIT_MS, byText, press, resolveIntent, shown, switchTo, waitUntil } from "../../../walk/helpers.ts";
+import {
+  byText,
+  NET_WAIT_MS,
+  press,
+  resolveIntent,
+  shown,
+  switchTo,
+  waitUntil,
+} from "../../../walk/helpers.ts";
 import { BUDDY, openSettings } from "../../../walk/nav.ts";
 import { type Peer, peerAcceptGroup, startFleet, stopFleet } from "../../fleet.ts";
-import { acceptRequest, createGroup, createIdentity, friendCode, friendRow, newUser, openGroup, pendingRequest, requestFriend, type User } from "../../journeys.ts";
+import {
+  acceptRequest,
+  createGroup,
+  createIdentity,
+  friendCode,
+  friendRow,
+  newUser,
+  openGroup,
+  pendingRequest,
+  requestFriend,
+  type User,
+} from "../../journeys.ts";
 import { applySkin, skinShown } from "../../journeys_skins.ts";
 import { shot } from "../../shots.ts";
 import { builtinPacks } from "../../skin-pack.ts";
@@ -70,7 +89,14 @@ async function voiceNode(b: Browser, state: VoiceState): Promise<Tab | null> {
 /** Wait until `b`'s window draws the voice control for `state`; logs it as `[gv]`. */
 async function voiceTab(b: Browser, who: string, state: VoiceState): Promise<Tab> {
   let tab: Tab | null = null;
-  await waitUntil(async () => (tab = await voiceNode(b, state)) !== null, NET_WAIT_MS, `${who}'s group window never drew ${state} (${VOICE_NODE[state]})`);
+  await waitUntil(
+    async () => {
+      tab = await voiceNode(b, state);
+      return tab !== null;
+    },
+    NET_WAIT_MS,
+    `${who}'s group window never drew ${state} (${VOICE_NODE[state]})`
+  );
   console.log(`[gv] ${who} ${state}: ${JSON.stringify(tab)}`);
   return tab!;
 }
@@ -87,9 +113,12 @@ async function voiceState(b: Browser): Promise<VoiceState | null> {
 async function voiceTabOneOf(b: Browser, who: string, states: VoiceState[]): Promise<VoiceState> {
   let now: VoiceState | null = null;
   await waitUntil(
-    async () => (now = await voiceState(b)) !== null && states.includes(now),
+    async () => {
+      now = await voiceState(b);
+      return now !== null && states.includes(now);
+    },
     NET_WAIT_MS,
-    `${who}'s group window never drew ${states.join(" or ")} (last: ${now ?? "none"})`,
+    `${who}'s group window never drew ${states.join(" or ")} (last: ${now ?? "none"})`
   );
   console.log(`[gv] ${who}: ${now}`);
   return now!;
@@ -105,17 +134,22 @@ async function voiceTabOneOf(b: Browser, who: string, states: VoiceState[]): Pro
 async function pressPanelCall(b: Browser, who: string): Promise<void> {
   const read = async () =>
     (await b.execute(() => {
-      const btn = document.querySelector<HTMLButtonElement>(".modal-container .modal-footer button.form-btn-primary");
+      const btn = document.querySelector<HTMLButtonElement>(
+        ".modal-container .modal-footer button.form-btn-primary"
+      );
       return {
         open: !!document.querySelector(".modal-container"),
         button: btn ? { text: (btn.textContent ?? "").trim(), disabled: btn.disabled } : null,
-        toasts: Array.from(document.querySelectorAll(".toast-item")).map((t) => (t.textContent ?? "").trim()),
+        toasts: Array.from(document.querySelectorAll(".toast-item")).map((t) =>
+          (t.textContent ?? "").trim()
+        ),
       };
     })) as { open: boolean; button: { text: string; disabled: boolean } | null; toasts: string[] };
   const before = await read();
   console.log(`[gv] ${who} panel Call before: ${JSON.stringify(before)}`);
   if (!before.button) throw new Error(`${who}: the Start Group Call panel has no Call button`);
-  if (before.button.disabled) throw new Error(`${who}: the panel's Call is disabled (${JSON.stringify(before)})`);
+  if (before.button.disabled)
+    throw new Error(`${who}: the panel's Call is disabled (${JSON.stringify(before)})`);
   await press(b, await b.$(".modal-container .modal-footer button.form-btn-primary"));
   const seen: string[] = [];
   let last = before;
@@ -183,7 +217,12 @@ async function ipcSeen(b: Browser): Promise<{ calls: string[]; toasts: string[] 
   return (await b.execute(() => {
     const w = window as unknown as { __gvCalls?: string[] };
     const calls = w.__gvCalls ? w.__gvCalls.splice(0) : [];
-    return { calls, toasts: Array.from(document.querySelectorAll(".toast-item")).map((t) => (t.textContent ?? "").trim()) };
+    return {
+      calls,
+      toasts: Array.from(document.querySelectorAll(".toast-item")).map((t) =>
+        (t.textContent ?? "").trim()
+      ),
+    };
   })) as { calls: string[]; toasts: string[] };
 }
 
@@ -242,7 +281,10 @@ describe("a group's voice tab: Call, Join while its call rings, Leave once joine
     const b = multiRemoteBrowser.getInstance("bob");
     const call = await voiceTab(b, "Bob", "Call");
     // A disabled Call ignores the press (no IPC, no toast): say so, with the Host's reason.
-    if (call.disabled) throw new Error(`Bob's Call (${call.id}) is drawn disabled: ${call.reason || "no reason given"}`);
+    if (call.disabled)
+      throw new Error(
+        `Bob's Call (${call.id}) is drawn disabled: ${call.reason || "no reason given"}`
+      );
     await pressNode(b, call.id);
     // GV2: the group's Call opens Start Group Call for this group, in this
     // window, titled with its name and its other members ticked; only they
@@ -250,13 +292,15 @@ describe("a group's voice tab: Call, Join while its call rings, Leave once joine
     await waitUntil(
       async () => (await (await b.$(".modal-title")).getText().catch(() => "")) === `Call ${GROUP}`,
       NET_WAIT_MS,
-      `Bob's Call tab opened no "Call ${GROUP}" panel`,
+      `Bob's Call tab opened no "Call ${GROUP}" panel`
     );
     const listed = (await b.execute(() =>
-      Array.from(document.querySelectorAll(".start-group-call-list label.settings-option")).map((l) => ({
-        name: (l.querySelector(".buddy-name")?.textContent ?? "").trim(),
-        ticked: (l.querySelector<HTMLInputElement>("input[type=checkbox]")?.checked ?? false),
-      })),
+      Array.from(document.querySelectorAll(".start-group-call-list label.settings-option")).map(
+        (l) => ({
+          name: (l.querySelector(".buddy-name")?.textContent ?? "").trim(),
+          ticked: l.querySelector<HTMLInputElement>("input[type=checkbox]")?.checked ?? false,
+        })
+      )
     )) as { name: string; ticked: boolean }[];
     console.log(`[gv] Bob's panel: ${JSON.stringify(listed)}`);
     expect(listed.map((x) => x.name).sort()).toEqual([alice.displayName, "Cara"].sort());
@@ -313,12 +357,15 @@ describe("a group's voice tab: Call, Join while its call rings, Leave once joine
     const b = multiRemoteBrowser.getInstance("bob");
     const call = await voiceTab(b, "Bob", "Call");
     // A disabled Call ignores the press (no IPC, no toast): say so, with the Host's reason.
-    if (call.disabled) throw new Error(`Bob's Call (${call.id}) is drawn disabled: ${call.reason || "no reason given"}`);
+    if (call.disabled)
+      throw new Error(
+        `Bob's Call (${call.id}) is drawn disabled: ${call.reason || "no reason given"}`
+      );
     await pressNode(b, call.id);
     await waitUntil(
       async () => (await (await b.$(".modal-title")).getText().catch(() => "")) === `Call ${GROUP}`,
       NET_WAIT_MS,
-      `Bob's Call tab opened no "Call ${GROUP}" panel`,
+      `Bob's Call tab opened no "Call ${GROUP}" panel`
     );
     await pressPanelCall(b, "Bob");
     await voiceTab(a, "Alice", "Join");
@@ -338,7 +385,10 @@ describe("a group's voice tab: Call, Join while its call rings, Leave once joine
       const n = document.querySelector<HTMLElement>(`[data-skin-node="${id}"]`);
       if (!n) return "no node";
       const r = n.getBoundingClientRect();
-      const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) as HTMLElement | null;
+      const top = document.elementFromPoint(
+        r.x + r.width / 2,
+        r.y + r.height / 2
+      ) as HTMLElement | null;
       const listener = top?.closest<HTMLElement>("[data-skin-on]");
       (window as unknown as { __gvPress?: string[] }).__gvPress = [];
       for (const kind of ["pointerdown", "click"]) {
@@ -348,10 +398,10 @@ describe("a group's voice tab: Call, Join while its call rings, Leave once joine
             const t = e.target as HTMLElement | null;
             const l = t?.closest<HTMLElement>("[data-skin-on]");
             (window as unknown as { __gvPress: string[] }).__gvPress.push(
-              `${kind}: target ${t?.tagName}.${t?.className} in ${t?.closest<HTMLElement>("[data-skin-node]")?.dataset.skinNode}; listener ${l?.dataset.skinNode} (${l === n ? "Cancel" : "not Cancel"})`,
+              `${kind}: target ${t?.tagName}.${t?.className} in ${t?.closest<HTMLElement>("[data-skin-node]")?.dataset.skinNode}; listener ${l?.dataset.skinNode} (${l === n ? "Cancel" : "not Cancel"})`
             );
           },
-          { capture: true, once: true },
+          { capture: true, once: true }
         );
       }
       return `box ${[r.x, r.y, r.width, r.height].map(Math.round)}; top ${top?.tagName}.${top?.className} in ${top?.closest<HTMLElement>("[data-skin-node]")?.dataset.skinNode}; its listener ${listener?.dataset.skinNode}; Cancel data-state ${n.dataset.state}, aria-disabled ${n.getAttribute("aria-disabled")}, data-skin-on ${n.dataset.skinOn}`;
@@ -359,7 +409,9 @@ describe("a group's voice tab: Call, Join while its call rings, Leave once joine
     console.log(`[gv] Cancel before press: ${atCentre}`);
     await pressNode(b, cancel.id);
     await b.pause(3000);
-    console.log(`[gv] Cancel press events: ${JSON.stringify(await b.execute(() => (window as unknown as { __gvPress?: string[] }).__gvPress ?? []))}`);
+    console.log(
+      `[gv] Cancel press events: ${JSON.stringify(await b.execute(() => (window as unknown as { __gvPress?: string[] }).__gvPress ?? []))}`
+    );
     console.log(`[gv] Bob after Cancel: ${JSON.stringify(await ipcSeen(b))}`);
     await voiceTab(a, "Alice (ring cancelled)", "Call");
     await voiceTab(b, "Bob (ring cancelled)", "Call");

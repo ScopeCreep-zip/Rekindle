@@ -27,7 +27,8 @@ export function pruneRuns(dir: string, keep: number): void {
   const runs = readdirSync(dir)
     .filter((name) => RUN_NAME.test(name) && statSync(path.join(dir, name)).isDirectory())
     .sort();
-  for (const name of runs.slice(0, Math.max(0, runs.length - keep))) rmSync(path.join(dir, name), { recursive: true, force: true });
+  for (const name of runs.slice(0, Math.max(0, runs.length - keep)))
+    rmSync(path.join(dir, name), { recursive: true, force: true });
 }
 
 /**
@@ -40,5 +41,6 @@ export function pruneKept(): void {
   pruneRuns(path.join(OUT, "keep"), KEEP_RUNS);
   pruneRuns(path.join(OUT, "keep", "fleet"), KEEP_RUNS);
   const failed = path.join(OUT, "failed");
-  if (existsSync(failed)) for (const spec of readdirSync(failed)) pruneRuns(path.join(failed, spec), KEEP_RUNS);
+  if (existsSync(failed))
+    for (const spec of readdirSync(failed)) pruneRuns(path.join(failed, spec), KEEP_RUNS);
 }

@@ -66,7 +66,7 @@ cargo deny check
 cargo vet check
 
 # Frontend (after pending devDependencies are installed)
-pnpm exec biome check src/
+pnpm exec biome check src/ e2e/ scripts/
 pnpm exec stylelint 'src/styles/**/*.css'
 pnpm exec knip
 
@@ -217,11 +217,11 @@ that's better coordinated with other parallel work:
     "markdownlint-cli2": "^0.14.0"
   },
   "scripts": {
-    "lint": "biome check src/",
+    "lint": "biome check src/ e2e/ scripts/",
     "lint:styles": "stylelint 'src/styles/**/*.css'",
     "lint:unused": "knip",
     "lint:md": "markdownlint-cli2 '**/*.md'",
-    "format": "biome format src/ --write"
+    "format": "biome format src/ e2e/ scripts/ --write"
   }
 }
 ```

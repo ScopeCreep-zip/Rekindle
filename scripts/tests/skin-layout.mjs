@@ -76,7 +76,10 @@ test("a viewport that disagrees with the served snapshot shows the same skin ref
   assert.equal(layout.layoutModeFor(snapshot(1), viewport), "authored");
   assert.equal(layout.layoutModeFor(snapshot(1), { ...viewport, width: 368.4 }), "authored");
   assert.equal(layout.layoutModeFor(snapshot(1), { ...viewport, width: 369 }), "reflowed");
-  assert.equal(layout.layoutModeFor(snapshot(1), { ...viewport, devicePixelRatio: 1.25 }), "reflowed");
+  assert.equal(
+    layout.layoutModeFor(snapshot(1), { ...viewport, devicePixelRatio: 1.25 }),
+    "reflowed"
+  );
   assert.equal(layout.layoutModeFor(snapshot(1, "reflowed"), viewport), "reflowed");
 });
 

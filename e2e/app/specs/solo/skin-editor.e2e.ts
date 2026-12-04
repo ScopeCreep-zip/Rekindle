@@ -14,8 +14,16 @@
 // import, the region refused by its nine-slice, the schema export).
 
 import { browser, expect } from "@wdio/globals";
-import { NET_WAIT_MS, byText, press, shown, switchTo, waitForHandle, waitUntil } from "../../../walk/helpers.ts";
-import { BUDDY, SETTINGS, openSettings, setValue } from "../../../walk/nav.ts";
+import {
+  byText,
+  NET_WAIT_MS,
+  press,
+  shown,
+  switchTo,
+  waitForHandle,
+  waitUntil,
+} from "../../../walk/helpers.ts";
+import { BUDDY, openSettings, SETTINGS, setValue } from "../../../walk/nav.ts";
 import { createIdentity, newUser, type User } from "../../journeys.ts";
 
 /** rekindle_skin::draft::NO_AUTHOR. */
@@ -36,25 +44,33 @@ async function statusIs(want: string | RegExp): Promise<void> {
     await waitUntil(
       async () => {
         // A failed read is kept too: run 4 failed with every read throwing and no reason shown.
-        last = await status().catch((err: unknown) => `read failed: ${err instanceof Error ? err.message : String(err)}`);
+        last = await status().catch(
+          (err: unknown) => `read failed: ${err instanceof Error ? err.message : String(err)}`
+        );
         return typeof want === "string" ? last === want : want.test(last);
       },
       NET_WAIT_MS,
-      "",
+      ""
     );
   } catch {
     // The status read last, once the wait is over (a message built before
     // the wait always said "(never read)", r24 on Linux and Mac), and the
     // editor's error when a check threw (the report then stays the last one).
-    const shown = (await browser.execute(() => document.querySelector(".skin-editor .skin-error")?.textContent?.trim() ?? "")) as string;
-    throw new Error(`the status never read ${String(want)} (last: ${JSON.stringify(last)}${shown ? `; editor error: ${JSON.stringify(shown)}` : ""})`);
+    const shown = (await browser.execute(
+      () => document.querySelector(".skin-editor .skin-error")?.textContent?.trim() ?? ""
+    )) as string;
+    throw new Error(
+      `the status never read ${String(want)} (last: ${JSON.stringify(last)}${shown ? `; editor error: ${JSON.stringify(shown)}` : ""})`
+    );
   }
 }
 
 /** Whether the bar's Export… button (not Export JSON Schema…) is enabled. */
 async function exportEnabled(): Promise<boolean> {
   return (await browser.execute(() => {
-    const b = Array.from(document.querySelectorAll<HTMLButtonElement>(".skin-editor-bar button")).find((x) => (x.textContent ?? "").trim() === "Export…");
+    const b = Array.from(
+      document.querySelectorAll<HTMLButtonElement>(".skin-editor-bar button")
+    ).find((x) => (x.textContent ?? "").trim() === "Export…");
     if (!b) throw new Error("no Export… button");
     return !b.disabled;
   })) as boolean;
@@ -63,7 +79,9 @@ async function exportEnabled(): Promise<boolean> {
 /** The names the credits list shows, in order. */
 async function credits(): Promise<string[]> {
   return (await browser.execute(() =>
-    Array.from(document.querySelectorAll(".skin-editor-credits li")).map((li) => (li.textContent ?? "").trim()),
+    Array.from(document.querySelectorAll(".skin-editor-credits li")).map((li) =>
+      (li.textContent ?? "").trim()
+    )
   )) as string[];
 }
 
@@ -96,9 +114,16 @@ async function restart(): Promise<void> {
   // Any report but the authorless one (a draft left failing reads its count).
   await setValue(browser, AUTHOR, "restart");
   await statusIs(/^(?!Every check passes; add your name)/);
-  await press(browser, await byText(browser, ".skin-editor-bar button", "Start from the current skin"));
+  await press(
+    browser,
+    await byText(browser, ".skin-editor-bar button", "Start from the current skin")
+  );
   await statusIs("Every check passes; add your name as the author to export.");
-  await waitUntil(async () => (await (await browser.$(AUTHOR)).getValue()) === "", NET_WAIT_MS, "the fresh draft kept the last author");
+  await waitUntil(
+    async () => (await (await browser.$(AUTHOR)).getValue()) === "",
+    NET_WAIT_MS,
+    "the fresh draft kept the last author"
+  );
 }
 
 describe("the skin editor, on the Host's own report", function () {
@@ -115,8 +140,16 @@ describe("the skin editor, on the Host's own report", function () {
     const settings = await browser.getWindowHandle();
     const before = await browser.getWindowHandles();
     await press(browser, await byText(browser, "button", "Edit a skin…"));
-    editor = await waitForHandle(browser, (h) => h === "skin-editor" && !before.includes(h), NET_WAIT_MS);
-    expect(await browser.execute(() => document.querySelectorAll(".skin-editor, #skin-draft-tokens").length)).toBe(0);
+    editor = await waitForHandle(
+      browser,
+      (h) => h === "skin-editor" && !before.includes(h),
+      NET_WAIT_MS
+    );
+    expect(
+      await browser.execute(
+        () => document.querySelectorAll(".skin-editor, #skin-draft-tokens").length
+      )
+    ).toBe(0);
     expect(settings).not.toBe(editor);
     await browser.switchToWindow(editor);
     await shown(browser, ".skin-editor", NET_WAIT_MS);
@@ -143,11 +176,20 @@ describe("the skin editor, on the Host's own report", function () {
 
   it("the licence reads as an SPDX expression or as a licence text", async () => {
     await browser.switchToWindow(editor);
-    const kind = async () => (await (await browser.$("#skin-editor-licence-kind")).getText()).trim();
+    const kind = async () =>
+      (await (await browser.$("#skin-editor-licence-kind")).getText()).trim();
     await setValue(browser, LICENCE, "MIT");
-    await waitUntil(async () => (await kind()) === "Read as an SPDX expression.", NET_WAIT_MS, `MIT did not read as SPDX (${await kind()})`);
+    await waitUntil(
+      async () => (await kind()) === "Read as an SPDX expression.",
+      NET_WAIT_MS,
+      `MIT did not read as SPDX (${await kind()})`
+    );
     await setValue(browser, LICENCE, "Free for any use, with credit.");
-    await waitUntil(async () => (await kind()) === "Read as a licence text.", NET_WAIT_MS, `the text did not read as a licence text (${await kind()})`);
+    await waitUntil(
+      async () => (await kind()) === "Read as a licence text.",
+      NET_WAIT_MS,
+      `the text did not read as a licence text (${await kind()})`
+    );
   });
 
   it("a failing pair disables Export and names its ratio; the Host's suggestions, clicked, fix it", async () => {
@@ -170,7 +212,9 @@ describe("the skin editor, on the Host's own report", function () {
     await statusIs(/^\d+ checks? fails?; export is disabled\.$/);
     expect(await exportEnabled()).toBe(false);
     const failing = (await browser.execute(() =>
-      Array.from(document.querySelectorAll(".skin-pair-fail")).map((li) => (li.textContent ?? "").replace(/\s+/g, " ").trim()),
+      Array.from(document.querySelectorAll(".skin-pair-fail")).map((li) =>
+        (li.textContent ?? "").replace(/\s+/g, " ").trim()
+      )
     )) as string[];
     const named = failing.find((t) => t.startsWith(`${pair.fg} on ${pair.ground} `));
     expect(named).toMatch(/1\.00:1 \/ \d\.\d\d:1 Fail/);
@@ -181,7 +225,12 @@ describe("the skin editor, on the Host's own report", function () {
       const before = await status();
       // The first failing pair's suggestion (one per failing pair; webdriverio's `$` refuses several).
       await press(browser, (await browser.$$(".skin-pair-fail .skin-suggest"))[0]);
-      await waitUntil(async () => (await status()) !== before || (await browser.$$(".skin-pair-fail")).length === 0, NET_WAIT_MS, "a suggestion changed nothing");
+      await waitUntil(
+        async () =>
+          (await status()) !== before || (await browser.$$(".skin-pair-fail")).length === 0,
+        NET_WAIT_MS,
+        "a suggestion changed nothing"
+      );
     }
     expect((await browser.$$(".skin-pair-fail")).length).toBe(0);
     await statusIs("Every check passes.");
@@ -198,7 +247,11 @@ describe("the skin editor, on the Host's own report", function () {
     await browser.switchToWindow(editor);
     await restart();
     await setValue(browser, picker("accent.text"), "#ff8800");
-    await waitUntil(async () => (await tokenColour(css)) === orange, NET_WAIT_MS, `the editor's ${css} never became ${orange}`);
+    await waitUntil(
+      async () => (await tokenColour(css)) === orange,
+      NET_WAIT_MS,
+      `the editor's ${css} never became ${orange}`
+    );
     await switchTo(browser, BUDDY);
     expect(await tokenColour(css)).toBe(buddyBefore);
     await switchTo(browser, SETTINGS);

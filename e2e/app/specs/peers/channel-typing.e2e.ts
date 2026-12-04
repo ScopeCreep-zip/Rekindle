@@ -6,7 +6,16 @@
 // the send), so a clear that fast is the Host's stop, not a timer.
 
 import { multiRemoteBrowser } from "@wdio/globals";
-import { CHANNEL_COMPOSER, NET_WAIT_MS, present, resolveIntent, shown, typeAndSend, typeInto, waitUntil } from "../../../walk/helpers.ts";
+import {
+  CHANNEL_COMPOSER,
+  NET_WAIT_MS,
+  present,
+  resolveIntent,
+  shown,
+  typeAndSend,
+  typeInto,
+  waitUntil,
+} from "../../../walk/helpers.ts";
 import {
   createCommunity,
   createIdentity,
@@ -55,16 +64,20 @@ describe("channel typing from the Host (E3.4 S9)", function () {
     await waitUntil(
       async () => !(await present(a, ".community-main .typing-indicator")),
       Math.max(500, 3_500 - (Date.now() - sent)),
-      "Alice still saw Bob typing 3.5 s after his message",
+      "Alice still saw Bob typing 3.5 s after his message"
     );
     // Alice has the message itself.
     await waitUntil(
       async () =>
-        ((await a.execute(() => Array.from(document.querySelectorAll(".community-main .chat-message")).map((m) => m.textContent ?? ""))) as string[]).some(
-          (t) => t.includes("two minutes"),
-        ),
+        (
+          (await a.execute(() =>
+            Array.from(document.querySelectorAll(".community-main .chat-message")).map(
+              (m) => m.textContent ?? ""
+            )
+          )) as string[]
+        ).some((t) => t.includes("two minutes")),
       NET_WAIT_MS,
-      "Alice did not receive Bob's message",
+      "Alice did not receive Bob's message"
     );
     console.log(`[typing] cleared within ${Date.now() - sent} ms of the send`);
   });

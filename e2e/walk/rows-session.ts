@@ -5,9 +5,21 @@
 // the picker and lock screen back in, delete the identity, and Quit last.
 
 import type { Browser } from "webdriverio";
-import { NET_WAIT_MS, WAIT_MS, byText, present, press, resolveIntent, shown, sleep, switchTo, typeInto, waitUntil } from "./helpers.ts";
-import { BUDDY, LOGIN, inBuddy, menu } from "./nav.ts";
-import { type Row, createIdentity } from "./rows.ts";
+import {
+  byText,
+  NET_WAIT_MS,
+  present,
+  press,
+  resolveIntent,
+  shown,
+  sleep,
+  switchTo,
+  typeInto,
+  WAIT_MS,
+  waitUntil,
+} from "./helpers.ts";
+import { BUDDY, inBuddy, LOGIN, menu } from "./nav.ts";
+import { createIdentity, type Row } from "./rows.ts";
 
 /**
  * After logout the login window opens on the last account's unlock screen
@@ -19,7 +31,7 @@ async function toPicker(b: Browser): Promise<void> {
   await waitUntil(
     async () => (await present(b, ".account-bubble")) || (await present(b, ".lock-name")),
     NET_WAIT_MS,
-    "login window showed neither the picker nor the unlock screen",
+    "login window showed neither the picker nor the unlock screen"
   );
   if (!(await present(b, ".account-bubble"))) {
     await (await byText(b, "button.form-btn-secondary", "Switch Account")).click();
@@ -46,7 +58,9 @@ export const SESSION_ROWS: Row[] = [
       const stillListed = (await b.getWindowHandles()).includes(BUDDY);
       // Recovery: the same command the login window calls to show the list.
       await b.execute(() => {
-        const internals = (window as unknown as { __TAURI_INTERNALS__?: { invoke(cmd: string): Promise<unknown> } }).__TAURI_INTERNALS__;
+        const internals = (
+          window as unknown as { __TAURI_INTERNALS__?: { invoke(cmd: string): Promise<unknown> } }
+        ).__TAURI_INTERNALS__;
         void internals?.invoke("show_buddy_list");
       });
       await sleep(1000);
@@ -62,8 +76,12 @@ export const SESSION_ROWS: Row[] = [
       // A runner GDK_BACKEND=x11 makes the app an X11 client (walk/launch.ts
       // spawns it with the runner's environment), which reports the state.
       const waylandMinimize =
-        process.platform === "linux" && Boolean(process.env.WAYLAND_DISPLAY) && process.env.GDK_BACKEND !== "x11";
-      const minimizeShown = waylandMinimize ? keptMinimized : minimized === "hidden" && keptMinimized;
+        process.platform === "linux" &&
+        Boolean(process.env.WAYLAND_DISPLAY) &&
+        process.env.GDK_BACKEND !== "x11";
+      const minimizeShown = waylandMinimize
+        ? keptMinimized
+        : minimized === "hidden" && keptMinimized;
       const note =
         `after minimize visibilityState=${minimized}${waylandMinimize ? " (Wayland: no minimized state reported)" : ""}, handle kept=${keptMinimized}; ` +
         `after hide visibilityState=${hidden}, handle kept=${stillListed}; restored via setWindowRect and show_buddy_list`;
@@ -118,7 +136,10 @@ export const SESSION_ROWS: Row[] = [
     async run({ b, s }) {
       await typeInto(await shown(b, 'form.login-container input[type="password"]'), s.passphrase);
       const submit = await b.$('form.login-container button[type="submit"]');
-      await submit.waitForEnabled({ timeout: NET_WAIT_MS, timeoutMsg: "Unlock stayed disabled (Connecting…)" });
+      await submit.waitForEnabled({
+        timeout: NET_WAIT_MS,
+        timeoutMsg: "Unlock stayed disabled (Connecting…)",
+      });
       await submit.click();
       await resolveIntent(b, { passphrase: s.passphrase, appearMs: 1500 });
       await inBuddy(b);
@@ -129,10 +150,13 @@ export const SESSION_ROWS: Row[] = [
     title: "Delete account",
     async run({ b, s }) {
       const handles = await b.getWindowHandles();
-      if (handles.includes(BUDDY) && !(await (async () => {
-        await b.switchToWindow(LOGIN).catch(() => undefined);
-        return present(b, ".account-bubble");
-      })())) {
+      if (
+        handles.includes(BUDDY) &&
+        !(await (async () => {
+          await b.switchToWindow(LOGIN).catch(() => undefined);
+          return present(b, ".account-bubble");
+        })())
+      ) {
         await b.switchToWindow(BUDDY);
         await (await b.$('[aria-label="Logout"]')).click();
         await resolveIntent(b, { passphrase: s.passphrase });
@@ -146,7 +170,11 @@ export const SESSION_ROWS: Row[] = [
       await del.waitForExist({ timeout: NET_WAIT_MS });
       await press(b, del);
       const outcome = await resolveIntent(b, { passphrase: s.passphrase, appearMs: WAIT_MS });
-      await waitUntil(async () => !(await present(b, `[aria-label="Delete ${s.displayName}"]`)), NET_WAIT_MS, "account bubble still shown");
+      await waitUntil(
+        async () => !(await present(b, `[aria-label="Delete ${s.displayName}"]`)),
+        NET_WAIT_MS,
+        "account bubble still shown"
+      );
       return `review ${outcome}`;
     },
   },
@@ -164,7 +192,7 @@ export const SESSION_ROWS: Row[] = [
       // row asserts, not a failure. Any error while the process lives is.
       const clicked = await menu(b, "Rekindle", "Quit").then(
         () => null,
-        (e: unknown) => e,
+        (e: unknown) => e
       );
       // The process exits (`quit_app`, the tray's Quit), after the graceful
       // shutdown; closing the window alone would leave it in the tray.

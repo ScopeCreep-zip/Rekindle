@@ -9,12 +9,21 @@
 import { browser, expect } from "@wdio/globals";
 import { NET_WAIT_MS, switchTo, waitUntil } from "../../../walk/helpers.ts";
 import { LOGIN, openSettings } from "../../../walk/nav.ts";
-import { applySkin, createIdentity, logOut, newUser, setLoginSkin, unlock, type User } from "../../journeys.ts";
-import { builtinPacks } from "../../skin-pack.ts";
+import {
+  applySkin,
+  createIdentity,
+  logOut,
+  newUser,
+  setLoginSkin,
+  type User,
+  unlock,
+} from "../../journeys.ts";
 import { shot } from "../../shots.ts";
+import { builtinPacks } from "../../skin-pack.ts";
 
 /** What the window `browser` is in applied: its base and its sheet, once loaded. */
-const APPLIED = 'var l = document.getElementById("rekindle-skin"); return { base: document.documentElement.dataset.skinBase || "", href: l && l.sheet ? l.getAttribute("href") : "" };';
+const APPLIED =
+  'var l = document.getElementById("rekindle-skin"); return { base: document.documentElement.dataset.skinBase || "", href: l && l.sheet ? l.getAttribute("href") : "" };';
 
 /** The login window shows `base` and `href`. */
 async function loginShows(base: string, href: string): Promise<void> {
@@ -26,7 +35,7 @@ async function loginShows(base: string, href: string): Promise<void> {
       return now.base === base && now.href === href;
     },
     NET_WAIT_MS,
-    "",
+    ""
   ).catch(() => undefined);
   expect(now).toEqual({ base, href });
 }
@@ -36,10 +45,13 @@ describe("the login window wears the login skin and follows a change", function 
   const me: User = newUser("loginskin");
   // A light skin, then a dark one, so the base must change with the sheet.
   const light = builtinPacks().find((p) => p.variants.some((v) => v.base === "light"));
-  const dark = builtinPacks().find((p) => p.file !== "symbiosis" && p.variants.every((v) => v.base === "dark"));
+  const dark = builtinPacks().find(
+    (p) => p.file !== "symbiosis" && p.variants.every((v) => v.base === "dark")
+  );
 
   before(async () => {
-    if (!light || !dark) throw new Error("the built-in skins hold no light skin or no dark skin other than Symbiosis");
+    if (!light || !dark)
+      throw new Error("the built-in skins hold no light skin or no dark skin other than Symbiosis");
     await createIdentity(browser, me);
     await openSettings(browser, "Appearance");
   });

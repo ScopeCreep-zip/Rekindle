@@ -37,6 +37,7 @@ import {
   skinShown,
   type User,
 } from "../../journeys.ts";
+import { labelNames } from "../../label_in_name.ts";
 import { shot } from "../../shots.ts";
 import {
   ACCESSIBLE_VARIANT,
@@ -45,22 +46,16 @@ import {
   type SkinPack,
   servedShort,
 } from "../../skin-pack.ts";
-import {
-  BUDDY_LIST,
-  COMMUNITY,
-  SETTINGS_APPEARANCE,
-  type WindowCase,
-} from "../../window_cases.ts";
+import { BUDDY_LIST, COMMUNITY, SETTINGS_APPEARANCE, type WindowCase } from "../../window_cases.ts";
 import {
   nativeWayland,
+  servedMode,
   sizesIn,
   sizeWindow,
   skinLayoutOf,
   spacingOf,
-  servedMode,
   treeGrowth,
 } from "../../windows.ts";
-import { labelNames } from "../../label_in_name.ts";
 
 const OUT = path.join(import.meta.dirname, "..", "..", "out", "skins-a11y");
 const PACKS = builtinPacks();

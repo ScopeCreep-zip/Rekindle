@@ -6,10 +6,25 @@
 // Before and after shots.
 
 import { browser } from "@wdio/globals";
-import { NET_WAIT_MS, press, resolveIntent, shown, switchTo, waitUntil } from "../../../walk/helpers.ts";
+import {
+  NET_WAIT_MS,
+  press,
+  resolveIntent,
+  shown,
+  switchTo,
+  waitUntil,
+} from "../../../walk/helpers.ts";
 import { BUDDY } from "../../../walk/nav.ts";
-import { type Peer, peerCreateCommunity, peerInvite, startFleet, stopFleet } from "../../fleet.ts";
-import { communitiesTab, createIdentity, joinCommunity, newUser, openCommunity, type User } from "../../journeys.ts";
+import { type Peer, startFleet, stopFleet } from "../../fleet.ts";
+import { peerCreateCommunity, peerInvite } from "../../fleet_community.ts";
+import {
+  communitiesTab,
+  createIdentity,
+  joinCommunity,
+  newUser,
+  openCommunity,
+  type User,
+} from "../../journeys.ts";
 import { shot } from "../../shots.ts";
 
 const COMMUNITY = `Leave Hall ${Date.now() % 100000}`;
@@ -17,8 +32,11 @@ const COMMUNITY = `Leave Hall ${Date.now() % 100000}`;
 /** Whether the buddy list's Communities list shows the community. */
 async function listed(): Promise<boolean> {
   return (await browser.execute(
-    (n: string) => Array.from(document.querySelectorAll(".community-item")).some((r) => (r.textContent ?? "").includes(n)),
-    COMMUNITY.slice(0, 24),
+    (n: string) =>
+      Array.from(document.querySelectorAll(".community-item")).some((r) =>
+        (r.textContent ?? "").includes(n)
+      ),
+    COMMUNITY.slice(0, 24)
   )) as boolean;
 }
 
@@ -42,10 +60,16 @@ describe("leaving a community removes its row live", function () {
     await openCommunity(browser, COMMUNITY);
     // The sidebar's Search shares Leave's class (its styling): the Leave button by its word.
     await press(browser, await shown(browser, "button.community-leave-btn*=Leave", NET_WAIT_MS));
-    await resolveIntent(browser, { passphrase: me.passphrase, appearMs: 1500 }).catch(() => undefined);
+    await resolveIntent(browser, { passphrase: me.passphrase, appearMs: 1500 }).catch(
+      () => undefined
+    );
     await switchTo(browser, BUDDY);
     await communitiesTab(browser);
-    await waitUntil(async () => !(await listed()), NET_WAIT_MS, `${COMMUNITY} stayed in the buddy list after leaving`);
+    await waitUntil(
+      async () => !(await listed()),
+      NET_WAIT_MS,
+      `${COMMUNITY} stayed in the buddy list after leaving`
+    );
     await shot("after-leave");
   });
 });

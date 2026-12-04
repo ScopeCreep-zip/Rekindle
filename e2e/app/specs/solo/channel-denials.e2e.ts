@@ -8,9 +8,17 @@
 //     the Host's mentionEveryone reason, and picking it inserts nothing.
 
 import { browser, expect } from "@wdio/globals";
-import { NET_WAIT_MS, byText, shown } from "../../../walk/helpers.ts";
-import { type Peer, peerCreateCommunity, peerInvite, peerReviewed, startFleet, stopFleet } from "../../fleet.ts";
-import { createIdentity, joinCommunity, newUser, openCommunity, selectChannel, type User } from "../../journeys.ts";
+import { byText, NET_WAIT_MS, shown } from "../../../walk/helpers.ts";
+import { type Peer, peerReviewed, startFleet, stopFleet } from "../../fleet.ts";
+import { peerCreateCommunity, peerInvite } from "../../fleet_community.ts";
+import {
+  createIdentity,
+  joinCommunity,
+  newUser,
+  openCommunity,
+  selectChannel,
+  type User,
+} from "../../journeys.ts";
 import { shot } from "../../shots.ts";
 
 const COMMUNITY = `Denial Hall ${Date.now() % 100000}`;
@@ -29,9 +37,19 @@ function mask(catalogue: Catalogue, key: string): string {
 }
 
 async function createChannel(owner: Peer, anchor: string, name: string): Promise<string> {
-  const result = await peerReviewed(owner, ["channel", "create", "-c", anchor, "-n", name, "--kind", "text"]);
+  const result = await peerReviewed(owner, [
+    "channel",
+    "create",
+    "-c",
+    anchor,
+    "-n",
+    name,
+    "--kind",
+    "text",
+  ]);
   const id = (result as { id?: string } | null)?.id;
-  if (!id || !/^[0-9a-f]{32}$/i.test(id)) throw new Error(`The Host did not return an id for ${name}`);
+  if (!id || !/^[0-9a-f]{32}$/i.test(id))
+    throw new Error(`The Host did not return an id for ${name}`);
   return id;
 }
 
@@ -48,10 +66,23 @@ describe("a channel's denials are the Host's (PN1)", function () {
     const catalogue = (await cara!.cli(["community", "permissions"])) as Catalogue;
     const quiet = await createChannel(cara!, anchor, QUIET);
     const noPings = await createChannel(cara!, anchor, NO_PINGS);
-    for (const [channel, key] of [[quiet, "SEND_MESSAGES"], [noPings, "MENTION_EVERYONE"]] as const) {
+    for (const [channel, key] of [
+      [quiet, "SEND_MESSAGES"],
+      [noPings, "MENTION_EVERYONE"],
+    ] as const) {
       await peerReviewed(cara!, [
-        "community", "channel", "overwrite", "set", "-c", anchor, "-C", channel,
-        "--target", "everyone", "--deny", mask(catalogue, key),
+        "community",
+        "channel",
+        "overwrite",
+        "set",
+        "-c",
+        anchor,
+        "-C",
+        channel,
+        "--target",
+        "everyone",
+        "--deny",
+        mask(catalogue, key),
       ]);
     }
     // Join after the overwrites, so Ari's first view of each channel carries them.
@@ -65,17 +96,25 @@ describe("a channel's denials are the Host's (PN1)", function () {
 
   it("keeps the composer shown, disabled with the Host's reason, where we may not post", async () => {
     await selectChannel(browser, QUIET);
-    const box = await shown(browser, ".message-input-wrapper textarea.message-input-field", NET_WAIT_MS);
+    const box = await shown(
+      browser,
+      ".message-input-wrapper textarea.message-input-field",
+      NET_WAIT_MS
+    );
     const state = (await browser.execute(() => {
       const probe = document.createElement("span");
       probe.style.color = "var(--color-xfire-text-disabled)";
       document.body.appendChild(probe);
       const disabledColour = getComputedStyle(probe).color;
       probe.remove();
-      const text = document.querySelector<HTMLTextAreaElement>(".message-input-wrapper textarea.message-input-field");
-      const controls = Array.from(document.querySelectorAll<HTMLButtonElement>(
-        ".message-input-wrapper .message-input-attach-btn, .message-input-wrapper .message-input-mic-btn, .message-input-wrapper .message-input-emoji-btn, .message-input-wrapper .message-input-send-btn",
-      ));
+      const text = document.querySelector<HTMLTextAreaElement>(
+        ".message-input-wrapper textarea.message-input-field"
+      );
+      const controls = Array.from(
+        document.querySelectorAll<HTMLButtonElement>(
+          ".message-input-wrapper .message-input-attach-btn, .message-input-wrapper .message-input-mic-btn, .message-input-wrapper .message-input-emoji-btn, .message-input-wrapper .message-input-send-btn"
+        )
+      );
       return {
         reason: text?.getAttribute("placeholder") ?? "",
         described: text?.getAttribute("aria-description") ?? "",
@@ -83,7 +122,13 @@ describe("a channel's denials are the Host's (PN1)", function () {
         controls: controls.map((b) => ({ cls: b.className.split(" ")[0], disabled: b.disabled })),
         dimmed: !!text && getComputedStyle(text).color === disabledColour,
       };
-    })) as { reason: string; described: string; disabled: boolean; controls: { cls: string; disabled: boolean }[]; dimmed: boolean };
+    })) as {
+      reason: string;
+      described: string;
+      disabled: boolean;
+      controls: { cls: string; disabled: boolean }[];
+      dimmed: boolean;
+    };
     console.log(`[denials] composer in ${QUIET}: ${JSON.stringify(state)}`);
     // Typing into the disabled box changes nothing.
     await box.click().catch(() => undefined);
@@ -91,7 +136,10 @@ describe("a channel's denials are the Host's (PN1)", function () {
     const typed = await box.getValue();
     await shot("composer-denied");
     expect({
-      reason: state.reason.length > 0 && state.reason !== "Type a message..." && state.described === state.reason,
+      reason:
+        state.reason.length > 0 &&
+        state.reason !== "Type a message..." &&
+        state.described === state.reason,
       disabled: state.disabled,
       controlsDisabled: state.controls.length > 0 && state.controls.every((c) => c.disabled),
       dimmed: state.dimmed,
@@ -101,7 +149,11 @@ describe("a channel's denials are the Host's (PN1)", function () {
 
   it("keeps @everyone listed with the Host's reason where we may not ping, and never inserts it", async () => {
     await selectChannel(browser, NO_PINGS);
-    const box = await shown(browser, ".message-input-wrapper textarea.message-input-field", NET_WAIT_MS);
+    const box = await shown(
+      browser,
+      ".message-input-wrapper textarea.message-input-field",
+      NET_WAIT_MS
+    );
     await box.click();
     await browser.keys("@ev".split(""));
     const row = await byText(browser, ".mention-popover-row", "@everyone", NET_WAIT_MS);
@@ -112,7 +164,11 @@ describe("a channel's denials are the Host's (PN1)", function () {
     // Enter on the disabled row: nothing is inserted (given a moment to land if it were).
     await browser.keys("Enter");
     await browser.pause(500);
-    const value = await (await browser.$(".message-input-wrapper textarea.message-input-field")).getValue();
-    expect({ disabled, reason: reason.length > 0, inserted: value.includes("@everyone ") }).toEqual({ disabled: "true", reason: true, inserted: false });
+    const value = await (
+      await browser.$(".message-input-wrapper textarea.message-input-field")
+    ).getValue();
+    expect({ disabled, reason: reason.length > 0, inserted: value.includes("@everyone ") }).toEqual(
+      { disabled: "true", reason: true, inserted: false }
+    );
   });
 });

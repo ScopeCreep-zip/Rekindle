@@ -12,5 +12,9 @@ import { APP_CAPABILITY, type AppCapability } from "./launcher.ts";
 export const config: WebdriverIO.Config = {
   ...base,
   specs: ["./specs/native/**/*.e2e.ts"],
-  capabilities: [{ [APP_CAPABILITY]: { window: "login", display: "native" } satisfies AppCapability } as WebdriverIO.Capabilities],
+  capabilities: [
+    {
+      [APP_CAPABILITY]: { window: "login", display: "native" } satisfies AppCapability,
+    } as WebdriverIO.Capabilities,
+  ],
 };

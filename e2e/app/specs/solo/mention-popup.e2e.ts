@@ -7,7 +7,14 @@
 import { browser, expect } from "@wdio/globals";
 import { Key } from "webdriverio";
 import { gone, shown, waitUntil } from "../../../walk/helpers.ts";
-import { createCommunity, createIdentity, newUser, openCommunity, selectChannel, type User } from "../../journeys.ts";
+import {
+  createCommunity,
+  createIdentity,
+  newUser,
+  openCommunity,
+  selectChannel,
+  type User,
+} from "../../journeys.ts";
 import { shot } from "../../shots.ts";
 
 const COMPOSER = ".message-input-shell textarea";
@@ -36,8 +43,11 @@ async function state(): Promise<MentionState> {
       listId: list?.id ?? null,
       role: list?.getAttribute("role") ?? null,
       active,
-      activeExists: active !== null && document.getElementById(active)?.getAttribute("role") === "option",
-      options: Array.from(list?.querySelectorAll('[role="option"]') ?? []).map((o) => o.textContent?.trim() ?? ""),
+      activeExists:
+        active !== null && document.getElementById(active)?.getAttribute("role") === "option",
+      options: Array.from(list?.querySelectorAll('[role="option"]') ?? []).map(
+        (o) => o.textContent?.trim() ?? ""
+      ),
       value: t?.value ?? "",
     };
   }, COMPOSER)) as MentionState;
@@ -59,21 +69,42 @@ describe("the mention list is a listbox the composer controls (FE-LINT 016)", fu
     const open = await state();
     console.log(`[mention] open: ${JSON.stringify(open)}`);
     await shot("mention-open");
-    expect({ focused: open.focused, expanded: open.expanded, role: open.role, controlsList: open.controls === open.listId && open.listId !== null, activeExists: open.activeExists }).toEqual({
-      focused: true, expanded: "true", role: "listbox", controlsList: true, activeExists: true,
+    expect({
+      focused: open.focused,
+      expanded: open.expanded,
+      role: open.role,
+      controlsList: open.controls === open.listId && open.listId !== null,
+      activeExists: open.activeExists,
+    }).toEqual({
+      focused: true,
+      expanded: "true",
+      role: "listbox",
+      controlsList: true,
+      activeExists: true,
     });
     if (open.options.length > 1) {
       await browser.keys(Key.ArrowDown);
-      await waitUntil(async () => (await state()).active !== open.active, 5_000, "ArrowDown did not move the active option");
+      await waitUntil(
+        async () => (await state()).active !== open.active,
+        5_000,
+        "ArrowDown did not move the active option"
+      );
       const moved = await state();
       console.log(`[mention] after ArrowDown: ${JSON.stringify(moved)}`);
-      expect({ focused: moved.focused, activeExists: moved.activeExists }).toEqual({ focused: true, activeExists: true });
+      expect({ focused: moved.focused, activeExists: moved.activeExists }).toEqual({
+        focused: true,
+        activeExists: true,
+      });
     }
     await browser.keys(Key.Enter);
     await gone(browser, ".mention-popover");
     const done = await state();
     console.log(`[mention] after Enter: ${JSON.stringify(done)}`);
     await shot("mention-inserted");
-    expect({ inserted: done.value.startsWith("@") && done.value.trim().length > 1, expanded: done.expanded, controls: done.controls }).toEqual({ inserted: true, expanded: "false", controls: null });
+    expect({
+      inserted: done.value.startsWith("@") && done.value.trim().length > 1,
+      expanded: done.expanded,
+      controls: done.controls,
+    }).toEqual({ inserted: true, expanded: "false", controls: null });
   });
 });

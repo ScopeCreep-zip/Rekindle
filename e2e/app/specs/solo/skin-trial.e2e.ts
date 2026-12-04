@@ -14,23 +14,43 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { browser, expect } from "@wdio/globals";
-import { NET_WAIT_MS, byText, present, resolveIntent, shown, switchTo, waitUntil } from "../../../walk/helpers.ts";
-import { SETTINGS, openSettings, pickNextFile } from "../../../walk/nav.ts";
+import {
+  byText,
+  NET_WAIT_MS,
+  present,
+  resolveIntent,
+  shown,
+  switchTo,
+  waitUntil,
+} from "../../../walk/helpers.ts";
+import { openSettings, pickNextFile, SETTINGS } from "../../../walk/nav.ts";
 import { createIdentity, newUser, type User } from "../../journeys.ts";
 import { shot } from "../../shots.ts";
 
-const PACKAGE = path.join(import.meta.dirname, "..", "..", "..", "..", "crates", "rekindle-skin", "builtin", "onyx.rkskin");
+const PACKAGE = path.join(
+  import.meta.dirname,
+  "..",
+  "..",
+  "..",
+  "..",
+  "crates",
+  "rekindle-skin",
+  "builtin",
+  "onyx.rkskin"
+);
 /** The trial's length (rekindle_types SKIN_TRIAL_MS); the deadline itself is read from the prompt. */
 const TRIAL_MS = 15_000;
 /** Slack past the deadline for the revert to reach the window. */
 const MARGIN_MS = 5_000;
 
-const SHEET = 'var l = document.getElementById("rekindle-skin"); return l && l.sheet ? l.getAttribute("href") : "";';
+const SHEET =
+  'var l = document.getElementById("rekindle-skin"); return l && l.sheet ? l.getAttribute("href") : "";';
 
 /** The library row (the one offering Remove) of the open Appearance tab. */
 async function libraryRow(): Promise<Awaited<ReturnType<typeof browser.$>>> {
   for (const row of await browser.$$(".skin-row")) {
-    for (const action of await row.$$(".skin-action")) if ((await action.getText()).trim() === "Remove") return row;
+    for (const action of await row.$$(".skin-action"))
+      if ((await action.getText()).trim() === "Remove") return row;
   }
   throw new Error("no imported skin is listed");
 }
@@ -68,22 +88,28 @@ describe("a chosen imported skin is on trial until kept, and reverts when the tr
         return stored.startsWith("skin://");
       },
       NET_WAIT_MS,
-      "Settings never linked the stored skin's sheet",
+      "Settings never linked the stored skin's sheet"
     );
-    await pickNextFile(browser, "onyx.rkskin", "application/octet-stream", readFileSync(PACKAGE).toString("base64"));
+    await pickNextFile(
+      browser,
+      "onyx.rkskin",
+      "application/octet-stream",
+      readFileSync(PACKAGE).toString("base64")
+    );
     await (await byText(browser, "button.form-btn-secondary", "Import skin")).click();
     await resolveIntent(browser, { passphrase: me.passphrase, appearMs: 3000 });
     await waitUntil(
       async () => {
         const error = await browser.$(".skin-error");
-        if ((await error.isExisting()) && (await error.isDisplayed())) throw new Error(`the import was refused: ${await error.getText()}`);
+        if ((await error.isExisting()) && (await error.isDisplayed()))
+          throw new Error(`the import was refused: ${await error.getText()}`);
         return libraryRow().then(
           () => true,
-          () => false,
+          () => false
         );
       },
       NET_WAIT_MS,
-      "the imported skin was never listed",
+      "the imported skin was never listed"
     );
   });
 
@@ -100,12 +126,16 @@ describe("a chosen imported skin is on trial until kept, and reverts when the tr
         return trialSheet.startsWith("skin://") && trialSheet !== stored;
       },
       NET_WAIT_MS,
-      "the trial's sheet was never applied",
+      "the trial's sheet was never applied"
     );
     await promptInView();
     await shot("on-trial");
     // Not answered: the Host reverts at its deadline.
-    await waitUntil(async () => (await browser.execute(SHEET)) === stored, TRIAL_MS + MARGIN_MS, "the skin did not revert when the trial ran out");
+    await waitUntil(
+      async () => (await browser.execute(SHEET)) === stored,
+      TRIAL_MS + MARGIN_MS,
+      "the skin did not revert when the trial ran out"
+    );
     expect(Date.now() - chosenAt).toBeGreaterThanOrEqual(TRIAL_MS - 1_000);
     expect(await present(browser, ".skin-trial")).toBe(false);
     await shot("reverted");
@@ -120,7 +150,11 @@ describe("a chosen imported skin is on trial until kept, and reverts when the tr
     await shot("on-trial-to-keep");
     await (await byText(browser, ".skin-trial button", "Keep this skin")).click();
     await resolveIntent(browser, { passphrase: me.passphrase, appearMs: 1500 });
-    await waitUntil(async () => !(await present(browser, ".skin-trial")), NET_WAIT_MS, "the trial prompt stayed after Keep");
+    await waitUntil(
+      async () => !(await present(browser, ".skin-trial")),
+      NET_WAIT_MS,
+      "the trial prompt stayed after Keep"
+    );
     const kept = (await browser.execute(SHEET)) as string;
     expect(kept).not.toBe(stored);
     await new Promise((r) => setTimeout(r, TRIAL_MS + MARGIN_MS));

@@ -14,12 +14,14 @@ import { befriendFleet } from "../../social.ts";
 const SERVER = "192.0.2.10:27015";
 
 /** The address's row in the Servers view section titled `section`, as text and its buttons' states. */
-async function row(section: string): Promise<{ text: string; buttons: Record<string, boolean> } | null> {
+async function row(
+  section: string
+): Promise<{ text: string; buttons: Record<string, boolean> } | null> {
   return (await browser.execute(
     (title: string, address: string) => {
       const group = document.querySelector(`.servers-view-section[aria-label="${title}"]`);
-      const r = Array.from(group?.querySelectorAll<HTMLElement>(".servers-view-row") ?? []).find((e) =>
-        (e.textContent ?? "").includes(address),
+      const r = Array.from(group?.querySelectorAll<HTMLElement>(".servers-view-row") ?? []).find(
+        (e) => (e.textContent ?? "").includes(address)
       );
       if (!r) return null;
       const buttons: Record<string, boolean> = {};
@@ -29,7 +31,7 @@ async function row(section: string): Promise<{ text: string; buttons: Record<str
       return { text: (r.textContent ?? "").trim(), buttons };
     },
     section,
-    SERVER,
+    SERVER
   )) as { text: string; buttons: Record<string, boolean> } | null;
 }
 
@@ -37,8 +39,8 @@ async function pressIn(section: string, label: string): Promise<void> {
   await browser.execute(
     (title: string, address: string, button: string) => {
       const group = document.querySelector(`.servers-view-section[aria-label="${title}"]`);
-      const r = Array.from(group?.querySelectorAll<HTMLElement>(".servers-view-row") ?? []).find((e) =>
-        (e.textContent ?? "").includes(address),
+      const r = Array.from(group?.querySelectorAll<HTMLElement>(".servers-view-row") ?? []).find(
+        (e) => (e.textContent ?? "").includes(address)
       );
       Array.from(r?.querySelectorAll<HTMLElement>(".servers-view-action") ?? [])
         .find((b) => (b.textContent ?? "").trim() === button)
@@ -46,7 +48,7 @@ async function pressIn(section: string, label: string): Promise<void> {
     },
     section,
     SERVER,
-    label,
+    label
   );
 }
 
@@ -68,23 +70,35 @@ describe("the Servers view (E7.2 G3)", function () {
     await peers[0]!.cli(["game", "set", "Team Fortress 2", "--id", "4100", "--server", SERVER]);
     await showSkinView(browser, "servers");
 
-    await waitUntil(async () => (await row("Friends' servers")) !== null, NET_WAIT_MS, "the friend's server is not listed");
+    await waitUntil(
+      async () => (await row("Friends' servers")) !== null,
+      NET_WAIT_MS,
+      "the friend's server is not listed"
+    );
     expect((await row("Friends' servers"))!.buttons["Add to Favorites"]).toBe(true);
 
     await pressIn("Friends' servers", "Add to Favorites");
     await resolveIntent(browser, { passphrase: me.passphrase, appearMs: 1500 });
-    await waitUntil(async () => (await row("Favorites")) !== null, NET_WAIT_MS, "the server did not join Favorites");
+    await waitUntil(
+      async () => (await row("Favorites")) !== null,
+      NET_WAIT_MS,
+      "the server did not join Favorites"
+    );
     // Now a favourite: the Host refuses adding it again, and Remove is allowed.
     await waitUntil(
       async () => (await row("Friends' servers"))?.buttons["Add to Favorites"] === false,
       NET_WAIT_MS,
-      "Add to Favorites was not refused for a favourite",
+      "Add to Favorites was not refused for a favourite"
     );
     expect((await row("Favorites"))!.buttons.Remove).toBe(true);
 
     await pressIn("Favorites", "Remove");
     await resolveIntent(browser, { passphrase: me.passphrase, appearMs: 1500 });
-    await waitUntil(async () => (await row("Favorites")) === null, NET_WAIT_MS, "the server stayed in Favorites");
+    await waitUntil(
+      async () => (await row("Favorites")) === null,
+      NET_WAIT_MS,
+      "the server stayed in Favorites"
+    );
   });
 
   // E7.2 G4: Refresh is the user's act (a query shows our IP to the server).
@@ -93,21 +107,27 @@ describe("the Servers view (E7.2 G3)", function () {
   // again once the run is over.
   it("refreshes on request and shows a server's lack of answer", async () => {
     await showSkinView(browser, "servers");
-    await waitUntil(async () => (await row("Friends' servers")) !== null, NET_WAIT_MS, "the friend's server is not listed");
+    await waitUntil(
+      async () => (await row("Friends' servers")) !== null,
+      NET_WAIT_MS,
+      "the friend's server is not listed"
+    );
     const info = async (): Promise<{ kind: string; text: string } | null> =>
       (await browser.execute((address: string) => {
-        const group = document.querySelector('.servers-view-section[aria-label="Friends\' servers"]');
-        const r = Array.from(group?.querySelectorAll<HTMLElement>(".servers-view-row") ?? []).find((e) =>
-          (e.textContent ?? "").includes(address),
+        const group = document.querySelector(
+          '.servers-view-section[aria-label="Friends\' servers"]'
+        );
+        const r = Array.from(group?.querySelectorAll<HTMLElement>(".servers-view-row") ?? []).find(
+          (e) => (e.textContent ?? "").includes(address)
         );
         const i = r?.querySelector<HTMLElement>(".servers-view-info");
         return i ? { kind: i.dataset.info ?? "", text: (i.textContent ?? "").trim() } : null;
       }, SERVER)) as { kind: string; text: string } | null;
     const refreshAllowed = async (): Promise<boolean> =>
       (await browser.execute(() => {
-        const b = Array.from(document.querySelectorAll<HTMLElement>(".servers-view-toolbar .servers-view-action")).find(
-          (e) => (e.textContent ?? "").trim() === "Refresh",
-        );
+        const b = Array.from(
+          document.querySelectorAll<HTMLElement>(".servers-view-toolbar .servers-view-action")
+        ).find((e) => (e.textContent ?? "").trim() === "Refresh");
         return !!b && b.getAttribute("aria-disabled") !== "true";
       })) as boolean;
 
@@ -115,12 +135,18 @@ describe("the Servers view (E7.2 G3)", function () {
     expect(await info()).toBe(null);
     await waitUntil(refreshAllowed, NET_WAIT_MS, "Refresh was not allowed");
     await browser.execute(() =>
-      Array.from(document.querySelectorAll<HTMLElement>(".servers-view-toolbar .servers-view-action"))
+      Array.from(
+        document.querySelectorAll<HTMLElement>(".servers-view-toolbar .servers-view-action")
+      )
         .find((e) => (e.textContent ?? "").trim() === "Refresh")
-        ?.click(),
+        ?.click()
     );
     await resolveIntent(browser, { passphrase: me.passphrase, appearMs: 1500 });
-    await waitUntil(async () => (await info())?.kind === "unanswered", NET_WAIT_MS, "the server never reached unanswered");
+    await waitUntil(
+      async () => (await info())?.kind === "unanswered",
+      NET_WAIT_MS,
+      "the server never reached unanswered"
+    );
     expect((await info())!.text.length).toBeGreaterThan(0);
     await waitUntil(refreshAllowed, NET_WAIT_MS, "Refresh stayed refused after the run");
   });

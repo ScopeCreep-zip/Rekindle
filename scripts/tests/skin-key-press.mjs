@@ -27,7 +27,7 @@ test("Combat's Info switch: a key runs groupPage then launchPopup, as a click do
   assert.deepEqual(keyPressRuns(info, none), clickRuns(info));
   assert.deepEqual(
     keyPressRuns(info, none).map((a) => a.kind),
-    ["groupPage", "launchPopup"],
+    ["groupPage", "launchPopup"]
   );
 });
 
@@ -39,7 +39,7 @@ test("a control on both press down and click: a key runs both, down first", () =
   assert.deepEqual(keyPressRuns(n, none), clickRuns(n));
   assert.deepEqual(
     keyPressRuns(n, none).map((a) => a.kind),
-    ["groupPage", "showView"],
+    ["groupPage", "showView"]
   );
 });
 
@@ -50,7 +50,7 @@ test("a control pressed only by a double-click: a key runs its double-click acti
   ]);
   assert.deepEqual(
     keyPressRuns(n, none).map((a) => a.kind),
-    ["showView", "launchPopup"],
+    ["showView", "launchPopup"]
   );
 });
 
@@ -63,10 +63,10 @@ test("a key never drags or resizes the window, and leaves a self-opening menu to
   const served = (a) => a.kind === "menu";
   assert.deepEqual(
     keyPressRuns(n, served).map((a) => a.kind),
-    ["launchPopup"],
+    ["launchPopup"]
   );
   assert.deepEqual(
     clickRuns(n, served).map((a) => a.kind),
-    ["dragWindow", "launchPopup"],
+    ["dragWindow", "launchPopup"]
   );
 });

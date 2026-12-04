@@ -172,7 +172,11 @@ describe("a friend row survives a signal push, and a double-click opens the chat
         ""
       ).catch(() => undefined);
       console.log(`[row] ${file}: Cara's section label: ${JSON.stringify(named)}`);
-      expect({ pack: file, described: named.described, names: named.text.startsWith("Online") }).toEqual({
+      expect({
+        pack: file,
+        described: named.described,
+        names: named.text.startsWith("Online"),
+      }).toEqual({
         pack: file,
         described: true,
         names: true,

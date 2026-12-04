@@ -12,9 +12,9 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Browser } from "webdriverio";
 import { Skip, settleAnimations } from "./helpers.ts";
-import { OUT_DIR, build, launch, openSession, renewSession, type App } from "./launch.ts";
-import { allRows, type RowContext, type WalkState } from "./rows.ts";
 import { keepIfFailed, keptRun, markRowFailed, pruneFailedRuns } from "./kept.ts";
+import { type App, build, launch, OUT_DIR, openSession, renewSession } from "./launch.ts";
+import { allRows, type RowContext, type WalkState } from "./rows.ts";
 import { renewPeerSession, stopPeer } from "./rows-peer.ts";
 
 type Status = "pass" | "fail" | "skip";
@@ -62,10 +62,14 @@ async function walk(app: App): Promise<Result[]> {
     // `--rows=L3,L5,M45` walks only those rows, in walk order, with the
     // rows each declares it `needs` (rows.ts `Row.needs`); other
     // prerequisites are the caller's to list.
-    const only = process.argv.find((a) => a.startsWith("--rows="))?.slice("--rows=".length).split(",");
+    const only = process.argv
+      .find((a) => a.startsWith("--rows="))
+      ?.slice("--rows=".length)
+      .split(",");
     const all = await allRows();
     const wanted = new Set(only ?? all.map((r) => r.id));
-    for (const r of [...all].reverse()) if (wanted.has(r.id)) for (const n of r.needs ?? []) wanted.add(n);
+    for (const r of [...all].reverse())
+      if (wanted.has(r.id)) for (const n of r.needs ?? []) wanted.add(n);
     const rows = all.filter((r) => wanted.has(r.id));
     for (const row of rows) {
       const started = Date.now();
@@ -84,7 +88,12 @@ async function walk(app: App): Promise<Result[]> {
       let status: Status = "pass";
       let note = "";
       try {
-        note = (await withDeadline(row.run(ctx), ROW_TIMEOUT_MS, new RowTimeout(`row timed out after ${ROW_TIMEOUT_MS} ms`))) ?? "";
+        note =
+          (await withDeadline(
+            row.run(ctx),
+            ROW_TIMEOUT_MS,
+            new RowTimeout(`row timed out after ${ROW_TIMEOUT_MS} ms`)
+          )) ?? "";
       } catch (err) {
         status = err instanceof Skip ? "skip" : "fail";
         if (status === "fail") markRowFailed();
@@ -102,9 +111,20 @@ async function walk(app: App): Promise<Result[]> {
       // window could be found": point the session at a live window first.
       if (app.alive()) await reattach(b);
       if (!taken && app.alive()) {
-        shotPath = await withDeadline(screenshot(b, row.id), SHOT_TIMEOUT_MS, new Error("screenshot timed out")).catch(() => null);
+        shotPath = await withDeadline(
+          screenshot(b, row.id),
+          SHOT_TIMEOUT_MS,
+          new Error("screenshot timed out")
+        ).catch(() => null);
       }
-      results.push({ row: row.id, title: row.title, status, note, screenshot: shotPath, ms: Date.now() - started });
+      results.push({
+        row: row.id,
+        title: row.title,
+        status,
+        note,
+        screenshot: shotPath,
+        ms: Date.now() - started,
+      });
       console.log(`[walk] ${row.id} ${status}${note ? `: ${note}` : ""}`);
     }
   } finally {
@@ -118,9 +138,12 @@ function printTable(results: Result[]): void {
   const w = Math.max(3, ...results.map((r) => r.row.length));
   console.log(`\n${"row".padEnd(w)} | pass/fail | note`);
   console.log(`${"-".repeat(w)}-|-----------|-----`);
-  for (const r of results) console.log(`${r.row.padEnd(w)} | ${r.status.padEnd(9)} | ${r.note || r.title}`);
+  for (const r of results)
+    console.log(`${r.row.padEnd(w)} | ${r.status.padEnd(9)} | ${r.note || r.title}`);
   const count = (st: Status): number => results.filter((r) => r.status === st).length;
-  console.log(`\n${count("pass")} pass, ${count("fail")} fail, ${count("skip")} skip of ${results.length}`);
+  console.log(
+    `\n${count("pass")} pass, ${count("fail")} fail, ${count("skip")} skip of ${results.length}`
+  );
 }
 
 async function main(): Promise<number> {
@@ -139,7 +162,7 @@ async function main(): Promise<number> {
   if (kept) console.log(`[walk] a row failed: each app's data root and log are kept in ${kept}`);
   writeFileSync(
     path.join(OUT_DIR, "report.json"),
-    JSON.stringify({ date: new Date().toISOString(), platform: process.platform, results }, null, 2),
+    JSON.stringify({ date: new Date().toISOString(), platform: process.platform, results }, null, 2)
   );
   printTable(results);
   return results.some((r) => r.status === "fail") ? 1 : 0;
@@ -150,7 +173,7 @@ main().then(
   (err: unknown) => {
     console.error(`[walk] aborted: ${message(err)}`);
     process.exit(2);
-  },
+  }
 );
 
 /** `work`, or a rejection with `err` after `ms`: a stuck row fails instead of hanging the walk. */
@@ -167,6 +190,7 @@ async function reattach(b: Browser): Promise<void> {
   const handles = await b.getWindowHandles().catch(() => [] as string[]);
   const current = await b.getWindowHandle().catch(() => "");
   if (handles.includes(current)) return;
-  const next = handles.find((h) => h === "buddy-list") ?? handles.find((h) => h === "login") ?? handles[0];
+  const next =
+    handles.find((h) => h === "buddy-list") ?? handles.find((h) => h === "login") ?? handles[0];
   if (next) await b.switchToWindow(next).catch(() => undefined);
 }

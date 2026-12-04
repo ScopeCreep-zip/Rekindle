@@ -56,9 +56,14 @@ export function timingAfter(command: string, error: unknown): void {
   const ms = Date.now() - at;
   const timedOut = error instanceof Error && /timed out/i.test(error.message);
   if (ms < SLOW_MS && !timedOut) return;
-  const load = os.loadavg().map((n) => n.toFixed(1)).join(" ");
+  const load = os
+    .loadavg()
+    .map((n) => n.toFixed(1))
+    .join(" ");
   const stalled = ms >= STALL_MS;
-  console.log(`[timing] ${test} | ${command} ${ms} ms | load ${load}${timedOut ? " | TIMED OUT" : stalled ? " | PAST 30 s" : ""}`);
+  console.log(
+    `[timing] ${test} | ${command} ${ms} ms | load ${load}${timedOut ? " | TIMED OUT" : stalled ? " | PAST 30 s" : ""}`
+  );
   if (timedOut || stalled) console.log(`[timing] processes: ${processes()}`);
 }
 
@@ -67,7 +72,10 @@ function processes(): string {
   const sort = process.platform === "darwin" ? ["-r"] : ["--sort=-pcpu"];
   let out: string;
   try {
-    out = execFileSync("ps", ["-Ao", "pcpu=,state=,comm=", ...sort], { encoding: "utf8", timeout: 5_000 });
+    out = execFileSync("ps", ["-Ao", "pcpu=,state=,comm=", ...sort], {
+      encoding: "utf8",
+      timeout: 5_000,
+    });
   } catch (err) {
     return `ps failed: ${err instanceof Error ? err.message : String(err)}`;
   }

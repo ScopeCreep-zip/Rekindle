@@ -7,8 +7,26 @@
 
 import { expect, multiRemoteBrowser } from "@wdio/globals";
 import type { Browser } from "webdriverio";
-import { DOT_STATUS, acceptRequest, createIdentity, friendCode, friendRow, newUser, openChat, ownStatusValue, pendingRequest, requestFriend, seesMessage } from "../../journeys.ts";
-import { NET_WAIT_MS, resolveIntent, shown, typeAndSend, waitUntil } from "../../../walk/helpers.ts";
+import {
+  NET_WAIT_MS,
+  resolveIntent,
+  shown,
+  typeAndSend,
+  waitUntil,
+} from "../../../walk/helpers.ts";
+import {
+  acceptRequest,
+  createIdentity,
+  DOT_STATUS,
+  friendCode,
+  friendRow,
+  newUser,
+  openChat,
+  ownStatusValue,
+  pendingRequest,
+  requestFriend,
+  seesMessage,
+} from "../../journeys.ts";
 import { shot } from "../../shots.ts";
 
 /**
@@ -29,39 +47,55 @@ async function ownRowDelivered(b: Browser, text: string): Promise<void> {
     const log: string[] = [];
     w.__ownStates[t] = log;
     const note = (): void => {
-      const row = Array.from(document.querySelectorAll(".chat-message")).find((m) => (m.textContent ?? "").includes(t));
+      const row = Array.from(document.querySelectorAll(".chat-message")).find((m) =>
+        (m.textContent ?? "").includes(t)
+      );
       const cls = row?.querySelector(".message-status")?.getAttribute("class") ?? "";
       const state = row ? (/message-status-([a-z_]+)/.exec(cls)?.[1] ?? "no status") : "absent";
       if (log[log.length - 1] !== state) log.push(state);
     };
     note();
-    new MutationObserver(note).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["class"] });
+    new MutationObserver(note).observe(document.body, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ["class"],
+    });
   }, key);
   await waitUntil(
     async () => {
-      seen = (await b.execute((t: string) => {
-        const rows = Array.from(document.querySelectorAll(".chat-message")).filter((m) => (m.textContent ?? "").includes(t));
-        if (rows.length !== 1) return `${rows.length} rows`;
-        // Seen, not only in the DOM: opaque and with a box.
-        const r = rows[0].getBoundingClientRect();
-        if (getComputedStyle(rows[0]).opacity !== "1" || r.width === 0 || r.height === 0) return "invisible";
-        return rows[0].querySelector(".message-status")?.getAttribute("class") ?? "no status";
-      }, text.slice(0, 40))) as string;
+      seen = (await b.execute(
+        (t: string) => {
+          const rows = Array.from(document.querySelectorAll(".chat-message")).filter((m) =>
+            (m.textContent ?? "").includes(t)
+          );
+          if (rows.length !== 1) return `${rows.length} rows`;
+          // Seen, not only in the DOM: opaque and with a box.
+          const r = rows[0].getBoundingClientRect();
+          if (getComputedStyle(rows[0]).opacity !== "1" || r.width === 0 || r.height === 0)
+            return "invisible";
+          return rows[0].querySelector(".message-status")?.getAttribute("class") ?? "no status";
+        },
+        text.slice(0, 40)
+      )) as string;
       return /message-status-(delivered|read)\b/.test(seen);
     },
     NET_WAIT_MS,
-    "",
+    ""
   ).catch(async () => {
     const states = (await b.execute(
-      (t: string) => (window as unknown as { __ownStates?: Record<string, string[]> }).__ownStates?.[t] ?? [],
-      key,
+      (t: string) =>
+        (window as unknown as { __ownStates?: Record<string, string[]> }).__ownStates?.[t] ?? [],
+      key
     )) as string[];
     const reached = states.findIndex((x) => x === "delivered" || x === "read");
     const what =
       reached >= 0
         ? `reached ${states[reached]}, then reverted to ${states[states.length - 1]}`
         : `never reached delivered (last: ${states[states.length - 1] ?? "absent"})`;
-    throw new Error(`the sender's own "${text.slice(0, 24)}" ${what}; states in order: ${states.join(" → ")}`);
+    throw new Error(
+      `the sender's own "${text.slice(0, 24)}" ${what}; states in order: ${states.join(" → ")}`
+    );
   });
   expect(seen).toMatch(/message-status-(delivered|read)/);
 }
@@ -83,14 +117,14 @@ async function friendStatusAgrees(b: Browser, name: string, them: Browser): Prom
             .find((r) => (r.querySelector(".buddy-name")?.textContent ?? "").includes(n))
             ?.querySelector('[role="img"]')
             ?.getAttribute("aria-label") ?? "no row",
-        name,
+        name
       )) as string;
       const seen = DOT_STATUS[dot] ?? dot;
       last = `${name} shows ${seen}, their own line ${theirs}`;
       return seen === theirs && seen !== "offline";
     },
     NET_WAIT_MS,
-    `${name}'s status`,
+    `${name}'s status`
   ).catch(() => {
     throw new Error(`friend status disagrees: ${last}`);
   });
@@ -178,7 +212,7 @@ describe("friend request, then a DM each way", () => {
     await waitUntil(
       async () => (await (await a.$(".chat-disappearing-value")).getText()).trim() !== "Off",
       NET_WAIT_MS,
-      "the disappearing timer never turned on",
+      "the disappearing timer never turned on"
     );
     await a.keys("Escape");
     const mine = `timer a→b ${Date.now()}`;

@@ -4,7 +4,7 @@
 // on pointerdown/pointerup) are pressed through W3C pointer actions
 // instead (platform/pointer_input.rs synthesises the full sequence).
 
-import { Key, type Browser } from "webdriverio";
+import { type Browser, Key } from "webdriverio";
 import { errorMessage } from "../../src/utils/error.ts";
 
 type El = Awaited<ReturnType<Browser["$"]>>;

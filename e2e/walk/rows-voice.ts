@@ -14,19 +14,31 @@
 // default input device, or joins listen-only when the open fails.
 
 import type { Browser } from "webdriverio";
-import { NET_WAIT_MS, Skip, WAIT_MS, byText, gone, present, press, resolveIntent, shown, typeInto, waitUntil } from "./helpers.ts";
+import {
+  byText,
+  gone,
+  NET_WAIT_MS,
+  present,
+  press,
+  resolveIntent,
+  Skip,
+  shown,
+  typeInto,
+  WAIT_MS,
+  waitUntil,
+} from "./helpers.ts";
 import { setValue } from "./nav.ts";
-import { contextMenu, inCommunity } from "./rows-community.ts";
-import { peerMember } from "./rows-peer-community.ts";
-import { needPeer } from "./rows-peer.ts";
 import type { Row } from "./rows.ts";
+import { contextMenu, inCommunity } from "./rows-community.ts";
+import { needPeer } from "./rows-peer.ts";
+import { peerMember } from "./rows-peer-community.ts";
 
 const VOICE_CH = "walk-call";
 
 function needCapture(): void {
   if (process.platform === "darwin") {
     throw new Skip(
-      "[MIC] macOS: joining opens the microphone (session_setup.rs:96 start_capture → capture.rs:147 build_input_stream), a TCC check the walk must not trigger",
+      "[MIC] macOS: joining opens the microphone (session_setup.rs:96 start_capture → capture.rs:147 build_input_stream), a TCC check the walk must not trigger"
     );
   }
 }
@@ -52,14 +64,19 @@ async function rowJoinButton(b: Browser): Promise<Awaited<ReturnType<Browser["$"
 /** The text of every toast matching `selector`, read in one script: a toast that dismisses itself mid-read cannot go stale. */
 async function toastTexts(b: Browser, selector: string): Promise<string[]> {
   return (await b.execute(
-    (sel: string) => Array.from(document.querySelectorAll(sel)).map((t) => (t.textContent ?? "").trim()),
-    selector,
+    (sel: string) =>
+      Array.from(document.querySelectorAll(sel)).map((t) => (t.textContent ?? "").trim()),
+    selector
   )) as string[];
 }
 
 /** Fail with the toast handleJoinVoice shows when the Host refuses (voice.actions.ts:140-144). */
 async function joinRefusal(b: Browser): Promise<string> {
-  return (await toastTexts(b, ".toast-item.toast-error")).find((text) => text.includes("Couldn't join voice")) ?? "";
+  return (
+    (await toastTexts(b, ".toast-item.toast-error")).find((text) =>
+      text.includes("Couldn't join voice")
+    ) ?? ""
+  );
 }
 
 /**
@@ -72,7 +89,7 @@ export async function voiceNames(b: Browser): Promise<string> {
   return (await b.execute(() =>
     Array.from(document.querySelectorAll(".voice-panel .voice-participant-name"))
       .map((n) => (n.textContent ?? "").trim())
-      .join(" | "),
+      .join(" | ")
   )) as string;
 }
 
@@ -80,7 +97,7 @@ async function waitListed(b: Browser, name: string, listed: boolean, who: string
   await waitUntil(
     async () => (await voiceNames(b)).includes(name) === listed,
     NET_WAIT_MS,
-    `${who}'s voice panel ${listed ? "never listed" : "still lists"} ${name} (lists: ${await voiceNames(b)})`,
+    `${who}'s voice panel ${listed ? "never listed" : "still lists"} ${name} (lists: ${await voiceNames(b)})`
   );
 }
 
@@ -94,7 +111,7 @@ export async function joinFromStage(b: Browser): Promise<void> {
       return refused !== "" || (await present(b, ".call-stage-body"));
     },
     NET_WAIT_MS,
-    "the call stage never connected and no refusal toast showed",
+    "the call stage never connected and no refusal toast showed"
   );
   if (refused) throw new Error(refused);
   await shown(b, ".voice-panel", WAIT_MS);
@@ -105,7 +122,12 @@ async function pressedState(b: Browser, selector: string): Promise<string> {
 }
 
 /** Server Mute / Server Deafen from the peer's member menu (MemberList.tsx:238-270). */
-async function serverAction(b: Browser, community: string, item: string, passphrase: string): Promise<string> {
+async function serverAction(
+  b: Browser,
+  community: string,
+  item: string,
+  passphrase: string
+): Promise<string> {
   await inCommunity(b, community);
   await contextMenu(b, await peerMember(b), item);
   await resolveIntent(b, { passphrase, appearMs: 1500 });
@@ -114,11 +136,14 @@ async function serverAction(b: Browser, community: string, item: string, passphr
   let toast = "";
   await waitUntil(
     async () => {
-      toast = (await toastTexts(b, ".toast-item")).find((text) => /server-(muted|deafened)|Failed to update server-/i.test(text)) ?? toast;
+      toast =
+        (await toastTexts(b, ".toast-item")).find((text) =>
+          /server-(muted|deafened)|Failed to update server-/i.test(text)
+        ) ?? toast;
       return toast !== "";
     },
     WAIT_MS,
-    `no outcome toast after ${item}`,
+    `no outcome toast after ${item}`
   );
   if (toast.startsWith("Failed")) throw new Error(toast);
   return toast;
@@ -137,11 +162,14 @@ export const VOICE_ROWS: Row[] = [
       await resolveIntent(b, { passphrase: s.passphrase, appearMs: 3000 });
       await gone(b, 'input[placeholder="Channel name..."]', NET_WAIT_MS);
       await selectVoice(b, s.communityName);
-      const title = await (await shown(b, ".call-stage-hero .call-stage-hero-title", WAIT_MS)).getText();
+      const title = await (
+        await shown(b, ".call-stage-hero .call-stage-hero-title", WAIT_MS)
+      ).getText();
       if (title !== VOICE_CH) throw new Error(`the Join hero names "${title}", not ${VOICE_CH}`);
       await shown(b, ".call-stage-join-btn");
       await rowJoinButton(b);
-      if (await present(b, ".voice-panel")) throw new Error("the voice panel shows before any join");
+      if (await present(b, ".voice-panel"))
+        throw new Error("the voice panel shows before any join");
       await shot();
       return "Join hero shown, the row holds its hover-revealed Join Voice button, no voice panel";
     },
@@ -159,7 +187,8 @@ export const VOICE_ROWS: Row[] = [
       await shown(b, ".call-stage-gallery .call-stage-tile .call-stage-tile-avatar");
       const cam = await pressedState(b, '.call-stage [aria-label="Start camera"]');
       const screen = await pressedState(b, '.call-stage [aria-label="Share screen"]');
-      if (cam !== "false" || screen !== "false") throw new Error(`capture buttons pressed: camera=${cam} screen=${screen}`);
+      if (cam !== "false" || screen !== "false")
+        throw new Error(`capture buttons pressed: camera=${cam} screen=${screen}`);
       await shot();
       return "connected stage, own avatar tile, the walk listed in the voice panel";
     },
@@ -179,7 +208,7 @@ export const VOICE_ROWS: Row[] = [
           return refused !== "" || (await present(p.b, ".voice-panel"));
         },
         NET_WAIT_MS,
-        "the peer's voice panel never showed and no refusal toast",
+        "the peer's voice panel never showed and no refusal toast"
       );
       if (refused) throw new Error(`peer: ${refused}`);
       await waitListed(p.b, s.displayName, true, "the peer");
@@ -187,7 +216,7 @@ export const VOICE_ROWS: Row[] = [
       await waitUntil(
         async () => (await (await b.$(".call-stage-gallery")).getText()).includes(p.s.displayName),
         NET_WAIT_MS,
-        "the walk's call stage shows no tile for the peer",
+        "the walk's call stage shows no tile for the peer"
       );
       await shot();
       await p.b.saveScreenshot("e2e/walk/out/M12-peer.png");
@@ -201,11 +230,21 @@ export const VOICE_ROWS: Row[] = [
       needCapture();
       await selectVoice(b, s.communityName);
       await (await shown(b, '.call-stage [aria-label="Mute microphone"]')).click();
-      await waitUntil(async () => (await pressedState(b, '.call-stage [aria-label="Unmute microphone"]')) === "true", WAIT_MS, "the mute button never showed pressed");
+      await waitUntil(
+        async () =>
+          (await pressedState(b, '.call-stage [aria-label="Unmute microphone"]')) === "true",
+        WAIT_MS,
+        "the mute button never showed pressed"
+      );
       await shown(b, '.voice-panel [aria-label="Unmute microphone"]');
       await shot();
       await (await shown(b, '.call-stage [aria-label="Unmute microphone"]')).click();
-      await waitUntil(async () => (await pressedState(b, '.call-stage [aria-label="Mute microphone"]')) === "false", WAIT_MS, "the mute button never released");
+      await waitUntil(
+        async () =>
+          (await pressedState(b, '.call-stage [aria-label="Mute microphone"]')) === "false",
+        WAIT_MS,
+        "the mute button never released"
+      );
       return "control bar and voice panel agree: muted, then unmuted";
     },
   },
@@ -216,11 +255,20 @@ export const VOICE_ROWS: Row[] = [
       needCapture();
       await selectVoice(b, s.communityName);
       await (await shown(b, '.call-stage [aria-label="Deafen output"]')).click();
-      await waitUntil(async () => (await pressedState(b, '.call-stage [aria-label="Undeafen output"]')) === "true", WAIT_MS, "the deafen button never showed pressed");
+      await waitUntil(
+        async () =>
+          (await pressedState(b, '.call-stage [aria-label="Undeafen output"]')) === "true",
+        WAIT_MS,
+        "the deafen button never showed pressed"
+      );
       await shown(b, '.voice-panel [aria-label="Undeafen output"]');
       await shot();
       await (await shown(b, '.call-stage [aria-label="Undeafen output"]')).click();
-      await waitUntil(async () => (await pressedState(b, '.call-stage [aria-label="Deafen output"]')) === "false", WAIT_MS, "the deafen button never released");
+      await waitUntil(
+        async () => (await pressedState(b, '.call-stage [aria-label="Deafen output"]')) === "false",
+        WAIT_MS,
+        "the deafen button never released"
+      );
       return "control bar and voice panel agree: deafened, then undeafened";
     },
   },

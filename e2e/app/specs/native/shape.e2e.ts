@@ -39,9 +39,16 @@ import { createReadStream, mkdirSync, readFileSync, writeFileSync } from "node:f
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { browser, expect } from "@wdio/globals";
-import { NET_WAIT_MS, byText, resolveIntent, shown, switchTo, waitUntil } from "../../../walk/helpers.ts";
+import {
+  byText,
+  NET_WAIT_MS,
+  resolveIntent,
+  shown,
+  switchTo,
+  waitUntil,
+} from "../../../walk/helpers.ts";
 import { OUT_DIR as WALK_LOGS } from "../../../walk/launch.ts";
-import { BUDDY, SETTINGS, openSettings } from "../../../walk/nav.ts";
+import { BUDDY, openSettings, SETTINGS } from "../../../walk/nav.ts";
 import { type Peer, startFleet, stopFleet } from "../../fleet.ts";
 import { createIdentity, newUser, openChat, type User } from "../../journeys.ts";
 import { decodePng, encodePng, over, type Rgba } from "../../png.ts";
@@ -49,18 +56,27 @@ import { type Box, type Cut, disagreements, silhouette } from "../../silhouette.
 import { ACCESSIBLE_VARIANT, builtinPacks, type SkinPack } from "../../skin-pack.ts";
 import { befriendFleet } from "../../social.ts";
 import { BUDDY_LIST } from "../../window_cases.ts";
-import { nativeWayland, servedSize, sizeWindow, sizeWindowServed, treeLimits } from "../../windows.ts";
+import {
+  nativeWayland,
+  servedSize,
+  sizeWindow,
+  sizeWindowServed,
+  treeLimits,
+} from "../../windows.ts";
 
 const OUT = path.join(import.meta.dirname, "..", "..", "out", "shape");
 // The accessible variant (plan SK14) re-lays only Symbiosis's controls: its
 // window shape is Symbiosis's, and xtask's silhouette reads pack files only.
 const PACKS = builtinPacks().filter((p) => p.file !== ACCESSIBLE_VARIANT.file);
 
-
-
 /** Where `a` and `b` differ by more than 1 px on any edge, as text; empty when they agree. */
 function offBy(a: Box, b: Box): string {
-  const far = Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y), Math.abs(a.width - b.width), Math.abs(a.height - b.height));
+  const far = Math.max(
+    Math.abs(a.x - b.x),
+    Math.abs(a.y - b.y),
+    Math.abs(a.width - b.width),
+    Math.abs(a.height - b.height)
+  );
   return far <= 1 ? "" : `${JSON.stringify(a)} is not ${JSON.stringify(b)}`;
 }
 
@@ -85,7 +101,11 @@ async function pageBoxes(): Promise<{ content: Box; rows: number }> {
       const b = row.getBoundingClientRect();
       const cx = b.left + b.width / 2;
       const cy = b.top + b.height / 2;
-      const inside = cx >= content.x && cx <= content.x + content.width && cy >= content.y && cy <= content.y + content.height;
+      const inside =
+        cx >= content.x &&
+        cx <= content.x + content.width &&
+        cy >= content.y &&
+        cy <= content.y + content.height;
       const hit = document.elementFromPoint(cx, cy);
       return b.width > 0 && b.height > 0 && inside && hit !== null && row.contains(hit);
     }).length;
@@ -112,7 +132,8 @@ describe("a skinned window is the skin's shape", function () {
   after(async () => {
     await stopFleet(peers);
     const worker = process.env.WDIO_WORKER_ID;
-    if (!worker || !/^\d+-\d+$/.test(worker)) throw new Error("The native run did not name its app log");
+    if (!worker || !/^\d+-\d+$/.test(worker))
+      throw new Error("The native run did not name its app log");
     const input = createReadStream(path.join(WALK_LOGS, `wdio-${worker}.log`));
     const lines = createInterface({ input, crlfDelay: Infinity });
     try {
@@ -132,9 +153,12 @@ describe("a skinned window is the skin's shape", function () {
     await switchTo(browser, SETTINGS);
     await (await byText(browser, ".form-tab", "Appearance")).click();
     await shown(browser, ".skin-row-shown .skin-name", NET_WAIT_MS);
-    const inUse = async (): Promise<string> => (await (await browser.$(".skin-row-shown .skin-name")).getText()).trim();
+    const inUse = async (): Promise<string> =>
+      (await (await browser.$(".skin-row-shown .skin-name")).getText()).trim();
     const shownHref = (): Promise<string> =>
-      browser.execute('var l = document.getElementById("rekindle-skin"); return l && l.sheet ? l.getAttribute("href") : "";') as Promise<string>;
+      browser.execute(
+        'var l = document.getElementById("rekindle-skin"); return l && l.sheet ? l.getAttribute("href") : "";'
+      ) as Promise<string>;
     // A changed skin must be a different sheet than the one shown before
     // the change: the previous skin's loaded sheet never passes for it.
     let before = "";
@@ -146,7 +170,11 @@ describe("a skinned window is the skin's shape", function () {
         await resolveIntent(browser, { passphrase: me.passphrase, appearMs: 1500 });
         break;
       }
-      await waitUntil(async () => (await inUse()) === pack.name, NET_WAIT_MS, `${pack.name} never shown as the skin in use`);
+      await waitUntil(
+        async () => (await inUse()) === pack.name,
+        NET_WAIT_MS,
+        `${pack.name} never shown as the skin in use`
+      );
     }
     let href = "";
     await waitUntil(
@@ -155,19 +183,30 @@ describe("a skinned window is the skin's shape", function () {
         return href.startsWith("skin://") && href !== before;
       },
       NET_WAIT_MS,
-      "Settings never linked the skin's sheet",
+      "Settings never linked the skin's sheet"
     );
     return href;
   }
 
   /** The window `browser` is in, shot and saved as `<file>-*.png`; its drawing measured against `pack`'s `frame` cut. */
-  async function measure(pack: SkinPack, frame: "main" | "chat", file: string, href: string): Promise<Record<string, unknown>> {
+  async function measure(
+    pack: SkinPack,
+    frame: "main" | "chat",
+    file: string,
+    href: string
+  ): Promise<Record<string, unknown>> {
     await waitUntil(
-      async () => (await browser.execute('var l = document.getElementById("rekindle-skin"); return l && l.sheet ? l.getAttribute("href") : "";')) === href,
+      async () =>
+        (await browser.execute(
+          'var l = document.getElementById("rekindle-skin"); return l && l.sheet ? l.getAttribute("href") : "";'
+        )) === href,
       NET_WAIT_MS,
-      `${file} never applied ${pack.name}'s sheet`,
+      `${file} never applied ${pack.name}'s sheet`
     );
-    const viewport = (await browser.execute(() => ({ width: window.innerWidth, height: window.innerHeight }))) as { width: number; height: number };
+    const viewport = (await browser.execute(() => ({
+      width: window.innerWidth,
+      height: window.innerHeight,
+    }))) as { width: number; height: number };
     const dir = path.join(OUT, pack.file);
     mkdirSync(dir, { recursive: true });
     await browser.saveScreenshot(path.join(dir, `${file}-raw.png`));
@@ -181,13 +220,17 @@ describe("a skinned window is the skin's shape", function () {
     // rectangular window: no authored cut is measured there, and the window
     // must draw every pixel (none clear).
     const mode = (await browser.execute(
-      () => document.querySelector(".app-frame[data-skin-frame]")?.getAttribute("data-skin-layout") ?? "none"
+      () =>
+        document.querySelector(".app-frame[data-skin-frame]")?.getAttribute("data-skin-layout") ??
+        "none"
     )) as string;
     console.log(`[shape] ${pack.name} ${where}: the window lays the skin ${mode}`);
     if (mode === "reflowed") {
       let clear = 0;
       for (let i = 3; i < img.data.length; i += 4) if (img.data[i] < 255) clear += 1;
-      if (clear !== 0) found[`${where} reflowed`] = `${clear} px not opaque: a reflowed window is a full rectangle`;
+      if (clear !== 0)
+        found[`${where} reflowed`] =
+          `${clear} px not opaque: a reflowed window is a full rectangle`;
       return found;
     }
     const cut = silhouette(pack.file, frame, viewport.width, viewport.height, scale);
@@ -203,7 +246,8 @@ describe("a skinned window is the skin's shape", function () {
       if (content) found[`${where} content box`] = content;
       if (frame === "main") {
         // The friends list shows: a collapsed content box hides every row (SK0, Alloy and XGlow 2026-11-20).
-        if (page.rows < 1) found[`${where} friends list`] = "no .buddy-item row shows inside the content box";
+        if (page.rows < 1)
+          found[`${where} friends list`] = "no .buddy-item row shows inside the content box";
       }
     }
     return found;
@@ -216,14 +260,22 @@ describe("a skinned window is the skin's shape", function () {
       const logo = document.querySelector(".xfire-titlebar-logo");
       if (!logo || getComputedStyle(logo).display === "none") return { laid: false, bad };
       const text = document.querySelector(".xfire-titlebar-text");
-      if (text && getComputedStyle(text).display !== "none" && (text.textContent ?? "").trim() === "Rekindle") bad.push("the Rekindle label is painted");
+      if (
+        text &&
+        getComputedStyle(text).display !== "none" &&
+        (text.textContent ?? "").trim() === "Rekindle"
+      )
+        bad.push("the Rekindle label is painted");
       for (const b of Array.from(document.querySelectorAll<HTMLElement>(".xfire-titlebar-btn"))) {
         const s = getComputedStyle(b);
         if (s.display === "none") continue;
         const glyph = b.querySelector(".xfire-titlebar-glyph");
-        if (!s.backgroundImage.startsWith('url("skin://')) bad.push(`${b.className}: background ${s.backgroundImage}`);
-        if (s.backgroundSize !== `${s.width} ${s.height}`) bad.push(`${b.className}: art ${s.backgroundSize} in a ${s.width} x ${s.height} box`);
-        if (glyph && getComputedStyle(glyph).display !== "none") bad.push(`${b.className}: glyph shown`);
+        if (!s.backgroundImage.startsWith('url("skin://'))
+          bad.push(`${b.className}: background ${s.backgroundImage}`);
+        if (s.backgroundSize !== `${s.width} ${s.height}`)
+          bad.push(`${b.className}: art ${s.backgroundSize} in a ${s.width} x ${s.height} box`);
+        if (glyph && getComputedStyle(glyph).display !== "none")
+          bad.push(`${b.className}: glyph shown`);
         if (b.innerText.trim() !== "") bad.push(`${b.className}: text "${b.innerText.trim()}"`);
         if (!b.getAttribute("aria-label")) bad.push(`${b.className}: no accessible name`);
       }
@@ -239,7 +291,11 @@ describe("a skinned window is the skin's shape", function () {
       await switchTo(browser, BUDDY);
       Object.assign(found, await measure(pack, "main", "buddy-list", href));
       // The authored title strip: only where the window lays the skin authored.
-      if ((await browser.execute(() => document.querySelector(".app-frame[data-skin-frame]")?.getAttribute("data-skin-layout"))) !== "reflowed")
+      if (
+        (await browser.execute(() =>
+          document.querySelector(".app-frame[data-skin-frame]")?.getAttribute("data-skin-layout")
+        )) !== "reflowed"
+      )
         Object.assign(found, await titleStrip("buddy-list"));
       if (!nativeWayland(browser)) {
         // A resize queues a fresh native allocation pass for the cut: grown
@@ -254,7 +310,9 @@ describe("a skinned window is the skin's shape", function () {
           height: Math.min(base.height + 80, limits?.max.height ?? Number.POSITIVE_INFINITY),
         };
         if (grown.width === base.width && grown.height === base.height) {
-          console.log(`[shape] ${pack.name}: the buddy list cannot grow (served ${base.width}x${base.height} to ${limits?.max.width}x${limits?.max.height}), not resized`);
+          console.log(
+            `[shape] ${pack.name}: the buddy list cannot grow (served ${base.width}x${base.height} to ${limits?.max.width}x${limits?.max.height}), not resized`
+          );
         } else {
           await sizeWindow(browser, grown);
           Object.assign(found, await measure(pack, "main", "buddy-list-resized", href));
@@ -272,7 +330,9 @@ describe("a skinned window is the skin's shape", function () {
     if (process.platform !== "linux") this.skip();
     // Owner's direction: only in a nested X server, never the session's
     // display; the tools are not on the Linux laptop yet.
-    console.log("[skip] needs Xvfb and an XTEST client (xdotool) with xcb for the nested display: not installed on this machine");
+    console.log(
+      "[skip] needs Xvfb and an XTEST client (xdotool) with xcb for the nested display: not installed on this machine"
+    );
     this.skip();
   });
 });

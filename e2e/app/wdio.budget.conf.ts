@@ -14,7 +14,11 @@ export const config: WebdriverIO.Config = {
   specs: ["./specs/budget/**/*.e2e.ts"],
   capabilities: [
     {
-      [APP_CAPABILITY]: { window: "login", display: "x11", env: { REKINDLE_ROUTE_BUDGET_CAPACITY: "0" } } satisfies AppCapability,
+      [APP_CAPABILITY]: {
+        window: "login",
+        display: "x11",
+        env: { REKINDLE_ROUTE_BUDGET_CAPACITY: "0" },
+      } satisfies AppCapability,
     } as WebdriverIO.Capabilities,
   ],
 };

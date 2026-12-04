@@ -4,8 +4,15 @@
 import { browser, expect } from "@wdio/globals";
 import { byText, gone, NET_WAIT_MS, shown, waitUntil } from "../../../walk/helpers.ts";
 import { setValue } from "../../../walk/nav.ts";
-import { type Peer, peerCreateCommunity, peerInvite, peerReviewed, startFleet, stopFleet } from "../../fleet.ts";
-import { createIdentity, joinCommunity, newUser, openCommunity, type User } from "../../journeys.ts";
+import { type Peer, peerReviewed, startFleet, stopFleet } from "../../fleet.ts";
+import { peerCreateCommunity, peerInvite } from "../../fleet_community.ts";
+import {
+  createIdentity,
+  joinCommunity,
+  newUser,
+  openCommunity,
+  type User,
+} from "../../journeys.ts";
 import { shot } from "../../shots.ts";
 
 const COMMUNITY = `Forum Hall ${Date.now() % 100000}`;
@@ -28,9 +35,19 @@ const CREATE_PUBLIC_THREADS = "0x200000000000";
 const VIEW_CHANNELS = "0x1";
 
 async function createForum(owner: Peer, anchor: string, name: string): Promise<string> {
-  const result = await peerReviewed(owner, ["channel", "create", "-c", anchor, "-n", name, "--kind", "forum"]);
+  const result = await peerReviewed(owner, [
+    "channel",
+    "create",
+    "-c",
+    anchor,
+    "-n",
+    name,
+    "--kind",
+    "forum",
+  ]);
   const id = (result as { id?: string } | null)?.id;
-  if (!id || !/^[0-9a-f]{32}$/i.test(id)) throw new Error(`The Host did not return an id for ${name}`);
+  if (!id || !/^[0-9a-f]{32}$/i.test(id))
+    throw new Error(`The Host did not return an id for ${name}`);
   return id;
 }
 
@@ -47,11 +64,14 @@ async function composePost(): Promise<void> {
 }
 
 async function starterRows(): Promise<string[]> {
-  return (await browser.execute((selector: string, body: string) => (
-    Array.from(document.querySelectorAll(selector))
-      .filter((row) => (row.textContent ?? "").includes(body))
-      .map((row) => row.getAttribute("data-message-id") ?? "")
-  ), THREAD_MESSAGE, BODY)) as string[];
+  return (await browser.execute(
+    (selector: string, body: string) =>
+      Array.from(document.querySelectorAll(selector))
+        .filter((row) => (row.textContent ?? "").includes(body))
+        .map((row) => row.getAttribute("data-message-id") ?? ""),
+    THREAD_MESSAGE,
+    BODY
+  )) as string[];
 }
 
 describe("forum post accepted as one request (FT1)", function () {
@@ -72,8 +92,18 @@ describe("forum post accepted as one request (FT1)", function () {
     deniedId = denied;
     writable = await createForum(cara, anchor, WRITABLE);
     await peerReviewed(cara, [
-      "community", "channel", "overwrite", "set", "-c", anchor, "-C", denied,
-      "--target", "everyone", "--deny", CREATE_PUBLIC_THREADS,
+      "community",
+      "channel",
+      "overwrite",
+      "set",
+      "-c",
+      anchor,
+      "-C",
+      denied,
+      "--target",
+      "everyone",
+      "--deny",
+      CREATE_PUBLIC_THREADS,
     ]);
     // Join after Cara has written the channels and overwrite, so the member's
     // first governance view includes the refusal without a grant/revoke race.
@@ -89,7 +119,11 @@ describe("forum post accepted as one request (FT1)", function () {
     await openForum(DENIED);
     // Never hidden: the control stays, disabled, with the Host's reason (FT1d).
     const newPost = await shown(browser, ".forum-channel-new-post-btn", NET_WAIT_MS);
-    await waitUntil(async () => !(await newPost.isEnabled()), NET_WAIT_MS, "New post stayed enabled in the forum where posting is denied");
+    await waitUntil(
+      async () => !(await newPost.isEnabled()),
+      NET_WAIT_MS,
+      "New post stayed enabled in the forum where posting is denied"
+    );
     const reason = (await newPost.getAttribute("title")) ?? "";
     const described = (await newPost.getAttribute("aria-description")) ?? "";
     console.log(`[forum] New post's reason: ${reason}`);
@@ -121,30 +155,55 @@ describe("forum post accepted as one request (FT1)", function () {
     await shot("new-post-disabled");
     // The Host's own refusal, asked directly as the button would: its reason
     // is in words, never a permission bitmask or a channel id (FT1d).
-    const refusal = (await browser.execute(async (community: string, channel: string) => {
-      const { invoke } = (window as unknown as {
-        __TAURI_INTERNALS__: { invoke(cmd: string, args: unknown): Promise<unknown> };
-      }).__TAURI_INTERNALS__;
-      try {
-        await invoke("create_forum_post", { communityId: community, channelId: channel, title: "Refused", forumTag: null, body: "Refused" });
-        return { code: 0, message: "" };
-      } catch (e) {
-        const failed = e as { type?: string; data?: { code?: number; message?: string } };
-        return { code: failed.data?.code ?? -1, message: failed.data?.message ?? JSON.stringify(e) };
-      }
-    }, anchor, deniedId)) as { code: number; message: string };
+    const refusal = (await browser.execute(
+      async (community: string, channel: string) => {
+        const { invoke } = (
+          window as unknown as {
+            __TAURI_INTERNALS__: { invoke(cmd: string, args: unknown): Promise<unknown> };
+          }
+        ).__TAURI_INTERNALS__;
+        try {
+          await invoke("create_forum_post", {
+            communityId: community,
+            channelId: channel,
+            title: "Refused",
+            forumTag: null,
+            body: "Refused",
+          });
+          return { code: 0, message: "" };
+        } catch (e) {
+          const failed = e as { type?: string; data?: { code?: number; message?: string } };
+          return {
+            code: failed.data?.code ?? -1,
+            message: failed.data?.message ?? JSON.stringify(e),
+          };
+        }
+      },
+      anchor,
+      deniedId
+    )) as { code: number; message: string };
     console.log(`[forum] the Host's refusal: ${JSON.stringify(refusal)}`);
     expect({
       disabledWithReason: reason.length > 0 && described === reason,
       dimmed,
       topic,
       // The empty forum states the Host's reason, never the invitation to post.
-      emptyState: (await (await shown(browser, ".forum-channel-empty-subtitle")).getText()).trim() === reason,
+      emptyState:
+        (await (await shown(browser, ".forum-channel-empty-subtitle")).getText()).trim() === reason,
       refused: refusal.code,
       bitmask: /0x[0-9a-f]{4,}/i.test(refusal.message) || /0x[0-9a-f]{4,}/i.test(reason),
       channelId: refusal.message.includes(deniedId) || reason.includes(deniedId),
       cards: (await browser.$$(".forum-channel-thread-card")).length,
-    }).toEqual({ disabledWithReason: true, dimmed: true, topic: { disabled: true, reason: true, dimmed: true }, emptyState: true, refused: 403, bitmask: false, channelId: false, cards: 0 });
+    }).toEqual({
+      disabledWithReason: true,
+      dimmed: true,
+      topic: { disabled: true, reason: true, dimmed: true },
+      emptyState: true,
+      refused: 403,
+      bitmask: false,
+      channelId: false,
+      cards: 0,
+    });
   });
 
   it("shows the accepted starter once, including after opening the thread again", async () => {
@@ -161,14 +220,17 @@ describe("forum post accepted as one request (FT1)", function () {
     // The Host counts our own queued starter (FT1d): the card and the open
     // thread read "1 message" before it is sent.
     await waitUntil(
-      async () => / · 1 message · /.test(await (await byText(browser, ".forum-channel-thread-card", TITLE)).getText()),
+      async () =>
+        / · 1 message · /.test(
+          await (await byText(browser, ".forum-channel-thread-card", TITLE)).getText()
+        ),
       NET_WAIT_MS,
-      "the post's card did not read 1 message before the starter was sent",
+      "the post's card did not read 1 message before the starter was sent"
     );
     await waitUntil(
       async () => / · 1 message\b/.test(await (await browser.$(".thread-panel-meta")).getText()),
       NET_WAIT_MS,
-      "the open thread's header did not read 1 message before the starter was sent",
+      "the open thread's header did not read 1 message before the starter was sent"
     );
     await shot("accepted-starter");
 
@@ -185,28 +247,42 @@ describe("forum post accepted as one request (FT1)", function () {
     // sent (FT1: ChannelSendStatus on the thread's own id). A banner that
     // never clears within this bound is a key-delivery finding.
     const keyFrom = Date.now();
-    await waitUntil(async () => !(await browser.$(".key-pending-notice").isExisting()), KEY_WAIT_MS, "").catch(() => {
-      throw new Error(`the community key never arrived: the key-pending banner still shows after ${KEY_WAIT_MS / 1000} s (a key-delivery finding)`);
+    await waitUntil(
+      async () => !(await browser.$(".key-pending-notice").isExisting()),
+      KEY_WAIT_MS,
+      ""
+    ).catch(() => {
+      throw new Error(
+        `the community key never arrived: the key-pending banner still shows after ${KEY_WAIT_MS / 1000} s (a key-delivery finding)`
+      );
     });
-    console.log(`[forum] community key arrived after ${Math.round((Date.now() - keyFrom) / 1000)} s`);
+    console.log(
+      `[forum] community key arrived after ${Math.round((Date.now() - keyFrom) / 1000)} s`
+    );
     const sentFrom = Date.now();
     await waitUntil(
-      async () => browser.$(`${THREAD_MESSAGE}[data-message-id="${id}"] .message-status-sent`).isExisting(),
+      async () =>
+        browser.$(`${THREAD_MESSAGE}[data-message-id="${id}"] .message-status-sent`).isExisting(),
       KEY_WAIT_MS,
-      `the starter ${id} never turned sent after the key arrived`,
+      `the starter ${id} never turned sent after the key arrived`
     );
-    console.log(`[forum] starter sent ${Math.round((Date.now() - sentFrom) / 1000)} s after the key`);
+    console.log(
+      `[forum] starter sent ${Math.round((Date.now() - sentFrom) / 1000)} s after the key`
+    );
     // The sent starter is the thread's one message, so its card counts it in words.
     await waitUntil(
-      async () => / · 1 message · /.test(await (await byText(browser, ".forum-channel-thread-card", TITLE)).getText()),
+      async () =>
+        / · 1 message · /.test(
+          await (await byText(browser, ".forum-channel-thread-card", TITLE)).getText()
+        ),
       NET_WAIT_MS,
-      "the post's card never read 1 message",
+      "the post's card never read 1 message"
     );
     // The open thread's header follows the same served row (it kept "0 messages").
     await waitUntil(
       async () => / · 1 message\b/.test(await (await browser.$(".thread-panel-meta")).getText()),
       NET_WAIT_MS,
-      "the open thread's header never read 1 message",
+      "the open thread's header never read 1 message"
     );
     await shot("starter-sent");
     // Ari is the only one in the forum: the channel's presence badge counts the
@@ -231,21 +307,41 @@ describe("forum post accepted as one request (FT1)", function () {
     });
     const [cara] = peers;
     await peerReviewed(cara!, [
-      "community", "channel", "overwrite", "set", "-c", anchor, "-C", writable,
-      "--target", "everyone", "--deny", VIEW_CHANNELS,
+      "community",
+      "channel",
+      "overwrite",
+      "set",
+      "-c",
+      anchor,
+      "-C",
+      writable,
+      "--target",
+      "everyone",
+      "--deny",
+      VIEW_CHANNELS,
     ]);
     const from = Date.now();
-    await waitUntil(async () => !(await browser.$(".thread-panel").isExisting()), KEY_WAIT_MS, "").catch(() => {
-      throw new Error(`the open thread still shows ${KEY_WAIT_MS / 1000} s after Cara denied everyone the forum's view`);
+    await waitUntil(
+      async () => !(await browser.$(".thread-panel").isExisting()),
+      KEY_WAIT_MS,
+      ""
+    ).catch(() => {
+      throw new Error(
+        `the open thread still shows ${KEY_WAIT_MS / 1000} s after Cara denied everyone the forum's view`
+      );
     });
-    console.log(`[forum] the thread closed ${Math.round((Date.now() - from) / 1000)} s after the view deny`);
+    console.log(
+      `[forum] the thread closed ${Math.round((Date.now() - from) / 1000)} s after the view deny`
+    );
     // The forum stays listed, shown locked with the Host's reason (its served
     // lock), never as an empty forum; New post is disabled with that reason.
     const locked = await shown(browser, ".forum-channel-locked", NET_WAIT_MS);
     const lockText = (await locked.getText()).trim();
     const newPostAfter = await shown(browser, ".forum-channel-new-post-btn");
     console.log(`[forum] locked forum reads: ${JSON.stringify(lockText)}`);
-    const toasts = (await browser.execute(() => (window as unknown as { __toasts?: string[] }).__toasts ?? [])) as string[];
+    const toasts = (await browser.execute(
+      () => (window as unknown as { __toasts?: string[] }).__toasts ?? []
+    )) as string[];
     console.log(`[forum] toasts: ${JSON.stringify(toasts)}`);
     await shot("view-revoked");
     expect({
@@ -257,6 +353,13 @@ describe("forum post accepted as one request (FT1)", function () {
       cards: (await browser.$$(".forum-channel-thread-card")).length,
       lockedWithReason: lockText.replace("This forum is locked", "").trim().length > 0,
       newPostDisabled: !(await newPostAfter.isEnabled()),
-    }).toEqual({ closedWithReason: true, refusalToasts: true, rawRefusal: [], cards: 0, lockedWithReason: true, newPostDisabled: true });
+    }).toEqual({
+      closedWithReason: true,
+      refusalToasts: true,
+      rawRefusal: [],
+      cards: 0,
+      lockedWithReason: true,
+      newPostDisabled: true,
+    });
   });
 });

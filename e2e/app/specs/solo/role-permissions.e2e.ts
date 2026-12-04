@@ -5,9 +5,24 @@
 // the Host's role carries exactly that bit.
 
 import { browser, expect } from "@wdio/globals";
-import { NET_WAIT_MS, byText, gone, press, resolveIntent, shown, typeInto, waitUntil } from "../../../walk/helpers.ts";
+import {
+  byText,
+  gone,
+  NET_WAIT_MS,
+  press,
+  resolveIntent,
+  shown,
+  typeInto,
+  waitUntil,
+} from "../../../walk/helpers.ts";
 import { openCommunitySettings } from "../../../walk/rows-community.ts";
-import { createCommunity, createIdentity, newUser, openCommunity, type User } from "../../journeys.ts";
+import {
+  createCommunity,
+  createIdentity,
+  newUser,
+  openCommunity,
+  type User,
+} from "../../journeys.ts";
 import { shot } from "../../shots.ts";
 
 const COMMUNITY = `Role Hall ${Date.now() % 100000}`;
@@ -25,10 +40,18 @@ interface Catalogue {
  *  refuses a payload that is not a plain object by throwing, which leaves the
  *  invoke unanswered (dist-isolation/index.js). */
 async function hostCall<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
-  return (await browser.execute(async (c: string, a: Record<string, unknown> | undefined) => {
-    const { invoke } = (window as unknown as { __TAURI_INTERNALS__: { invoke(cmd: string, args?: unknown): Promise<{ value: unknown }> } }).__TAURI_INTERNALS__;
-    return (await invoke(c, a)).value;
-  }, cmd, args)) as T;
+  return (await browser.execute(
+    async (c: string, a: Record<string, unknown> | undefined) => {
+      const { invoke } = (
+        window as unknown as {
+          __TAURI_INTERNALS__: { invoke(cmd: string, args?: unknown): Promise<{ value: unknown }> };
+        }
+      ).__TAURI_INTERNALS__;
+      return (await invoke(c, a)).value;
+    },
+    cmd,
+    args
+  )) as T;
 }
 
 describe("the role editor lists the Host's permission catalogue (PN1)", function () {
@@ -41,26 +64,41 @@ describe("the role editor lists the Host's permission catalogue (PN1)", function
     await openCommunity(browser, COMMUNITY);
     const catalogue = await hostCall<Catalogue>("get_permission_catalogue");
     await openCommunitySettings(browser, "Roles");
-    await press(browser, await byText(browser, ".modal-container .form-btn-secondary", "Create Role"));
+    await press(
+      browser,
+      await byText(browser, ".modal-container .form-btn-secondary", "Create Role")
+    );
     await typeInto(await shown(browser, ROLE_NAME_INPUT), ROLE);
     await shown(browser, `label.settings-option[data-permission="${TICKED}"]`, NET_WAIT_MS);
 
     // What the editor shows, in order: each group's name and its labels by key.
     const shownGroups = (await browser.execute(() =>
-      Array.from(document.querySelectorAll(".modal-container .settings-category-label")).map((g) => ({
-        name: (g.textContent ?? "").trim(),
-        permissions: Array.from(g.parentElement?.querySelectorAll("label.settings-option[data-permission]") ?? []).map((l) => ({
-          key: l.getAttribute("data-permission") ?? "",
-          label: (l.textContent ?? "").trim(),
-        })),
-      })),
+      Array.from(document.querySelectorAll(".modal-container .settings-category-label")).map(
+        (g) => ({
+          name: (g.textContent ?? "").trim(),
+          permissions: Array.from(
+            g.parentElement?.querySelectorAll("label.settings-option[data-permission]") ?? []
+          ).map((l) => ({
+            key: l.getAttribute("data-permission") ?? "",
+            label: (l.textContent ?? "").trim(),
+          })),
+        })
+      )
     )) as { name: string; permissions: { key: string; label: string }[] }[];
-    const served = catalogue.groups.map((g) => ({ name: g.name, permissions: g.permissions.map((p) => ({ key: p.key, label: p.label })) }));
-    console.log(`[roles] the Host serves ${served.length} groups, ${served.reduce((n, g) => n + g.permissions.length, 0)} permissions`);
+    const served = catalogue.groups.map((g) => ({
+      name: g.name,
+      permissions: g.permissions.map((p) => ({ key: p.key, label: p.label })),
+    }));
+    console.log(
+      `[roles] the Host serves ${served.length} groups, ${served.reduce((n, g) => n + g.permissions.length, 0)} permissions`
+    );
     await shot("role-editor-catalogue");
 
     // Tick one and create the role.
-    await press(browser, await shown(browser, `label.settings-option[data-permission="${TICKED}"] input`));
+    await press(
+      browser,
+      await shown(browser, `label.settings-option[data-permission="${TICKED}"] input`)
+    );
     // Every error toast and console error from here on is recorded: a
     // failure message for a role the Host saved is a defect (the Mac run on
     // 2e96ce70d showed "Failed to create role" over a saved role), and the
@@ -71,7 +109,12 @@ describe("the role editor lists the Host's permission catalogue (PN1)", function
       w.__roleToasts = [];
       const original = console.error.bind(console);
       console.error = (...args: unknown[]) => {
-        w.__roleErrors!.push(args.map((a) => (typeof a === "string" ? a : JSON.stringify(a) ?? String(a))).join(" ").slice(0, 600));
+        w.__roleErrors!.push(
+          args
+            .map((a) => (typeof a === "string" ? a : (JSON.stringify(a) ?? String(a))))
+            .join(" ")
+            .slice(0, 600)
+        );
         original(...args);
       };
       new MutationObserver(() => {
@@ -87,25 +130,40 @@ describe("the role editor lists the Host's permission catalogue (PN1)", function
     await byText(browser, ".settings-role-row", ROLE, NET_WAIT_MS);
 
     // The Host's role carries exactly the ticked bit.
-    const bit = BigInt(catalogue.groups.flatMap((g) => g.permissions).find((p) => p.key === TICKED)!.bit);
+    const bit = BigInt(
+      catalogue.groups.flatMap((g) => g.permissions).find((p) => p.key === TICKED)!.bit
+    );
     let saved: bigint | null = null;
     await waitUntil(
       async () => {
-        const details = await hostCall<{ name: string; roles: { name: string; permissions: string | number }[] }[]>("get_community_details");
+        const details =
+          await hostCall<
+            { name: string; roles: { name: string; permissions: string | number }[] }[]
+          >("get_community_details");
         const role = details.find((d) => d.name === COMMUNITY)?.roles.find((r) => r.name === ROLE);
         saved = role ? BigInt(role.permissions) : null;
         return saved !== null;
       },
       NET_WAIT_MS,
-      `the Host never listed the role ${ROLE}`,
+      `the Host never listed the role ${ROLE}`
     );
     console.log(`[roles] saved permissions ${String(saved)} (ticked bit ${String(bit)})`);
 
     // The saved role, reopened from its row: the ticked permission reads checked.
     await gone(browser, ROLE_NAME_INPUT, NET_WAIT_MS);
-    await press(browser, await byText(browser, ".settings-role-row .settings-role-summary", ROLE, NET_WAIT_MS));
-    const ticked = await shown(browser, `label.settings-option[data-permission="${TICKED}"] input`, NET_WAIT_MS);
-    await browser.execute((node: HTMLElement) => node.scrollIntoView({ block: "center" }), ticked as unknown as HTMLElement);
+    await press(
+      browser,
+      await byText(browser, ".settings-role-row .settings-role-summary", ROLE, NET_WAIT_MS)
+    );
+    const ticked = await shown(
+      browser,
+      `label.settings-option[data-permission="${TICKED}"] input`,
+      NET_WAIT_MS
+    );
+    await browser.execute(
+      (node: HTMLElement) => node.scrollIntoView({ block: "center" }),
+      ticked as unknown as HTMLElement
+    );
     const checked = (await ticked.isSelected()) as boolean;
     console.log(`[roles] reopened ${ROLE}: ${TICKED} checked=${checked}`);
     await shot("role-saved-ticked");
@@ -113,9 +171,15 @@ describe("the role editor lists the Host's permission catalogue (PN1)", function
       const w = window as unknown as { __roleErrors?: string[]; __roleToasts?: string[] };
       return { errors: w.__roleErrors ?? [], toasts: w.__roleToasts ?? [] };
     })) as { errors: string[]; toasts: string[] };
-    console.log(`[roles] error toasts ${JSON.stringify(failures.toasts)}; console errors ${JSON.stringify(failures.errors)}`);
+    console.log(
+      `[roles] error toasts ${JSON.stringify(failures.toasts)}; console errors ${JSON.stringify(failures.errors)}`
+    );
     expect(failures.toasts).toEqual([]);
 
-    expect({ editor: shownGroups, saved: saved === bit, checked }).toEqual({ editor: served, saved: true, checked: true });
+    expect({ editor: shownGroups, saved: saved === bit, checked }).toEqual({
+      editor: served,
+      saved: true,
+      checked: true,
+    });
   });
 });

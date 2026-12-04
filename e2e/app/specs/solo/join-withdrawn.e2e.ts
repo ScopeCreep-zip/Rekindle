@@ -12,8 +12,23 @@
 
 import { browser, expect } from "@wdio/globals";
 import { NET_WAIT_MS, waitUntil } from "../../../walk/helpers.ts";
-import { type Peer, peerCreateCommunity, peerInvite, peerJoinCommunity, peerMemberCount, startFleet, stopFleet } from "../../fleet.ts";
-import { communitiesTab, createIdentity, joinCommunity, logOut, newUser, openCommunity, unlock, type User } from "../../journeys.ts";
+import { type Peer, startFleet, stopFleet } from "../../fleet.ts";
+import {
+  peerCreateCommunity,
+  peerInvite,
+  peerJoinCommunity,
+  peerMemberCount,
+} from "../../fleet_community.ts";
+import {
+  communitiesTab,
+  createIdentity,
+  joinCommunity,
+  logOut,
+  newUser,
+  openCommunity,
+  type User,
+  unlock,
+} from "../../journeys.ts";
 import { shot } from "../../shots.ts";
 
 const COMMUNITY = `Refusal Hall ${Date.now() % 100000}`;
@@ -40,7 +55,9 @@ async function recordToasts(): Promise<void> {
 
 /** Every toast added since `recordToasts`, by text. */
 async function toasts(): Promise<string[]> {
-  return (await browser.execute(() => (window as unknown as { __toasts?: string[] }).__toasts ?? [])) as string[];
+  return (await browser.execute(
+    () => (window as unknown as { __toasts?: string[] }).__toasts ?? []
+  )) as string[];
 }
 
 describe("a join the inviter refuses after it returned is withdrawn, in the Host's words", function () {
@@ -72,7 +89,11 @@ describe("a join the inviter refuses after it returned is withdrawn, in the Host
     const [cara] = peers;
     await logOut(browser, me);
     await cara.resume();
-    await waitUntil(async () => (await peerMemberCount(cara, anchor)) >= 2, NET_WAIT_MS * 2, "Cara never admitted Bea");
+    await waitUntil(
+      async () => (await peerMemberCount(cara, anchor)) >= 2,
+      NET_WAIT_MS * 2,
+      "Cara never admitted Bea"
+    );
   });
 
   it("Ari unlocks: his retried join is refused, the community leaves his list and the Host's words show once", async () => {
@@ -86,18 +107,24 @@ describe("a join the inviter refuses after it returned is withdrawn, in the Host
     await openCommunity(browser, COMMUNITY);
     await waitUntil(
       async () =>
-        ((await browser.execute(() => document.querySelector(".removal-banner-text")?.textContent ?? "")) as string).includes(USED_UP),
+        (
+          (await browser.execute(
+            () => document.querySelector(".removal-banner-text")?.textContent ?? ""
+          )) as string
+        ).includes(USED_UP),
       NET_WAIT_MS * 2,
-      "the community window never showed the withdrawal in place",
+      "the community window never showed the withdrawal in place"
     );
     await shot("withdrawn-in-place");
     await browser.pause(5000);
     const kept = (await browser.execute(
       (n: string) => ({
         banner: document.querySelector(".removal-banner-text")?.textContent ?? "",
-        held: Array.from(document.querySelectorAll(".community-sidebar .community-item")).some((r) => (r.textContent ?? "").includes(n)),
+        held: Array.from(document.querySelectorAll(".community-sidebar .community-item")).some(
+          (r) => (r.textContent ?? "").includes(n)
+        ),
       }),
-      COMMUNITY.slice(0, 24),
+      COMMUNITY.slice(0, 24)
     )) as { banner: string; held: boolean };
     await shot("withdrawn-in-place-later");
     expect(kept.banner).toContain(USED_UP);
@@ -111,7 +138,7 @@ describe("a join the inviter refuses after it returned is withdrawn, in the Host
         return seen.some((t) => t.includes(USED_UP));
       },
       NET_WAIT_MS * 2,
-      "",
+      ""
     ).catch(() => {
       throw new Error(`no withdrawal notice (toasts: ${JSON.stringify(seen)})`);
     });
@@ -119,11 +146,14 @@ describe("a join the inviter refuses after it returned is withdrawn, in the Host
     await waitUntil(
       async () =>
         !((await browser.execute(
-          (n: string) => Array.from(document.querySelectorAll(".community-item")).some((r) => (r.textContent ?? "").includes(n)),
-          COMMUNITY.slice(0, 24),
+          (n: string) =>
+            Array.from(document.querySelectorAll(".community-item")).some((r) =>
+              (r.textContent ?? "").includes(n)
+            ),
+          COMMUNITY.slice(0, 24)
         )) as boolean),
       NET_WAIT_MS,
-      `${COMMUNITY} stayed in Ari's list`,
+      `${COMMUNITY} stayed in Ari's list`
     );
     await shot("withdrawn-notice");
     // Never a second notice for the same withdrawal.

@@ -17,10 +17,27 @@
 //    offered it (`community successors`), and the section shows it.
 
 import { browser, expect } from "@wdio/globals";
-import { NET_WAIT_MS, byText, resolveIntent, shown, sleep, waitUntil } from "../../../walk/helpers.ts";
-import { type Peer, peerCreateCommunity, peerInvite, peerJoinCommunity, peerReviewed, startFleet, stopFleet } from "../../fleet.ts";
-import { communitySettings, createCommunity, createIdentity, createInvite, joinCommunity, newUser, openCommunity, type User } from "../../journeys.ts";
+import {
+  byText,
+  NET_WAIT_MS,
+  resolveIntent,
+  shown,
+  sleep,
+  waitUntil,
+} from "../../../walk/helpers.ts";
 import { inBuddy } from "../../../walk/nav.ts";
+import { type Peer, peerReviewed, startFleet, stopFleet } from "../../fleet.ts";
+import { peerCreateCommunity, peerInvite, peerJoinCommunity } from "../../fleet_community.ts";
+import {
+  communitySettings,
+  createCommunity,
+  createIdentity,
+  createInvite,
+  joinCommunity,
+  newUser,
+  openCommunity,
+  type User,
+} from "../../journeys.ts";
 import { showSkinView } from "../../journeys_skins.ts";
 import { shot } from "../../shots.ts";
 
@@ -39,7 +56,9 @@ async function appHolds(name: string): Promise<number> {
   await inBuddy(browser);
   await showSkinView(browser, "communities");
   const names = (await browser.execute(() =>
-    Array.from(document.querySelectorAll(".community-item")).map((e) => (e.textContent ?? "").trim()),
+    Array.from(document.querySelectorAll(".community-item")).map((e) =>
+      (e.textContent ?? "").trim()
+    )
   )) as string[];
   return names.filter((n) => n.includes(name)).length;
 }
@@ -80,13 +99,20 @@ describe("a re-created community is offered to its members", function () {
     expect(await row.getText()).toContain(PEERS_TOWN);
     await shot("follow-offered");
     await (await row.$("button=Follow")).click();
-    expect(await resolveIntent(browser, { passphrase: me.passphrase, appearMs: 5000 })).toBe("committed");
-    await waitUntil(
-      async () => !(await (await browser.$(".pending-item*=moved to a new community")).isExisting()),
-      NET_WAIT_MS,
-      "the Follow row stayed after following",
+    expect(await resolveIntent(browser, { passphrase: me.passphrase, appearMs: 5000 })).toBe(
+      "committed"
     );
-    await waitUntil(async () => (await appHolds(PEERS_TOWN)) >= 2, NET_WAIT_MS, "the app never held the successor beside the old community");
+    await waitUntil(
+      async () =>
+        !(await (await browser.$(".pending-item*=moved to a new community")).isExisting()),
+      NET_WAIT_MS,
+      "the Follow row stayed after following"
+    );
+    await waitUntil(
+      async () => (await appHolds(PEERS_TOWN)) >= 2,
+      NET_WAIT_MS,
+      "the app never held the successor beside the old community"
+    );
     await shot("successor-held");
   });
 
@@ -95,14 +121,20 @@ describe("a re-created community is offered to its members", function () {
     await openCommunity(browser, OUR_TOWN);
     const link = await createInvite(browser, me, 1);
     await peerJoinCommunity(founder, link);
-    await waitUntil(async () => (await peerHolds(founder, OUR_TOWN)) === 1, NET_WAIT_MS, "the peer never held the app's community");
+    await waitUntil(
+      async () => (await peerHolds(founder, OUR_TOWN)) === 1,
+      NET_WAIT_MS,
+      "the peer never held the app's community"
+    );
     // The peer counts as a current member once its join reached our merge:
     // the successor continues exactly the members it holds (decision (34)).
     await sleep(5000);
 
     await communitySettings(browser, "Overview");
     await (await byText(browser, ".modal-container button", "Re-create community")).click();
-    expect(await resolveIntent(browser, { passphrase: me.passphrase, appearMs: 5000 })).toBe("committed");
+    expect(await resolveIntent(browser, { passphrase: me.passphrase, appearMs: 5000 })).toBe(
+      "committed"
+    );
     await byText(browser, ".modal-container .settings-value", "Re-created:", NET_WAIT_MS);
     await shot("recreated-in-settings");
 
@@ -111,12 +143,14 @@ describe("a re-created community is offered to its members", function () {
       async () => {
         // The snapshot is `{ offers, link_requests }` (successor.rs
         // successor_snapshot), not a list.
-        const snap = (await founder.cli(["community", "successors", "-c", OUR_TOWN])) as { offers?: unknown[] } | null;
+        const snap = (await founder.cli(["community", "successors", "-c", OUR_TOWN])) as {
+          offers?: unknown[];
+        } | null;
         offered = JSON.stringify(snap).slice(0, 300);
         return (snap?.offers ?? []).length === 1;
       },
       NET_WAIT_MS,
-      "the peer was never offered the re-created community",
+      "the peer was never offered the re-created community"
     ).catch((e: unknown) => {
       throw new Error(`${(e as Error).message}; its last snapshot: ${offered}`);
     });
