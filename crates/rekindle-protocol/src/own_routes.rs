@@ -9,8 +9,8 @@
 //!   logged at ERROR (`veilid_api/api.rs:894-920`).
 //! - Allocation returns `TryAgain` until PublicInternet peer info is
 //!   published, with too few nodes, or when the new route fails its test
-//!   (`route_allocate.rs:170-176,212`, `api.rs:831-839`). Only `TryAgain` is
-//!   retried; any other error is a visible failure.
+//!   (`route_allocate.rs:170-176,212`, `api.rs:831-839`). A route that
+//!   disappears before publication also needs a fresh allocation.
 //! - A manual route has no lifetime: Veilid tests it and kills it on a
 //!   failed test, and persists it across restarts. So a route that is
 //!   replaced while live is released here, or it would live on unused.
@@ -26,6 +26,7 @@ use async_trait::async_trait;
 use rekindle_records::port::RouteClass;
 use rekindle_route::own_routes::{AllocError, RouteAllocator};
 use rekindle_types::config::RECEIVE_ROUTE_HOP_COUNT;
+use veilid_core::VeilidAPIError;
 
 /// Keep app-owned receive routes outside the automatic pool's depths.
 /// General and relay offers use Veilid's default ordering and stability.
@@ -52,22 +53,34 @@ impl VeilidRouteAllocator {
     }
 }
 
+fn allocation_error(error: VeilidAPIError) -> AllocError {
+    match error {
+        VeilidAPIError::TryAgain { message } => AllocError::TryAgain(message),
+        // Stock Veilid can drop a route between testing it and returning a
+        // published blob. These errors come from assemble_private_route_set
+        // and mark_route_published. There is no live allocation to keep.
+        VeilidAPIError::InvalidTarget { message }
+            if matches!(
+                message.as_str(),
+                "route id does not exist" | "route does not exist"
+            ) =>
+        {
+            AllocError::TryAgain(message)
+        }
+        error => AllocError::Fatal(error.to_string()),
+    }
+}
+
 #[async_trait]
 impl RouteAllocator for VeilidRouteAllocator {
     type Id = veilid_core::RouteId;
 
     async fn allocate(&self, class: RouteClass) -> Result<(Self::Id, Vec<u8>), AllocError> {
-        let result = self
-            .api
+        self.api
             .new_custom_private_route(private_route_spec(class))
-            .await;
-        match result {
-            Ok(route) => Ok((route.route_id, route.blob)),
-            Err(veilid_core::VeilidAPIError::TryAgain { message }) => {
-                Err(AllocError::TryAgain(message))
-            }
-            Err(e) => Err(AllocError::Fatal(e.to_string())),
-        }
+            .await
+            .map(|route| (route.route_id, route.blob))
+            .map_err(allocation_error)
     }
 
     fn hop_count(&self, _class: RouteClass) -> Option<usize> {

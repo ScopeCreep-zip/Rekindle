@@ -1,4 +1,4 @@
-import { type Component, createMemo, createSignal, onCleanup, Show } from "solid-js";
+import { type Component, createMemo, createSignal, onSettled, Show } from "solid-js";
 import { remainingShort, remainingText } from "../../utils/disappearing";
 import SkinGlyph from "../common/SkinGlyph";
 
@@ -29,8 +29,10 @@ function unwatchClock(): void {
  *  Host's `expireAt`, or a still glyph while a received message's timer
  *  waits for it to be displayed. */
 const ExpiryIndicator: Component<{ expireAt?: number; expireSeconds?: number }> = (props) => {
-  watchClock();
-  onCleanup(unwatchClock);
+  onSettled(() => {
+    watchClock();
+    return unwatchClock;
+  });
   const countdown = createMemo(() => {
     const expireAt = props.expireAt;
     return expireAt === undefined ? undefined : { ms: expireAt - now() };

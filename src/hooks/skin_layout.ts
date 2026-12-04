@@ -101,6 +101,12 @@ export async function snapshotFor(
   href: string,
   signal: AbortSignal
 ): Promise<SkinLayoutSnapshot | null> {
+  // The startup layout read can race the skin switch and the window's event
+  // subscription. Read the current snapshot before waiting for another push.
+  if (!signal.aborted && latest?.key.skinContentKey !== href) {
+    const snapshot = await commands.skinLayout({ type: "query" });
+    if (!signal.aborted) offer(snapshot);
+  }
   for (;;) {
     while (latest?.key.skinContentKey !== href) {
       if (signal.aborted) return null;

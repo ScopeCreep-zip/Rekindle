@@ -3,9 +3,11 @@ import {
   createMemo,
   createTrackedEffect,
   For,
+  Match,
   onCleanup,
   onSettled,
   Show,
+  Switch,
 } from "solid-js";
 import type { Message } from "../../stores/chat.store";
 import {
@@ -200,22 +202,6 @@ const MessageList: Component<MessageListProps> = (props) => {
         </Show>
         <For each={props.messages}>
           {(msg) => {
-            // A DM history-gap row (plan E2.5, D23) is a gap line, not a bubble.
-            if (msg.historyGapThrough !== undefined) {
-              return (
-                <div class="dm-history-gap" role="note">
-                  Some earlier messages could not be delivered
-                </div>
-              );
-            }
-            // A disappearing-timer change (plan E7.1) is a notice line.
-            if (msg.timerNotice !== undefined) {
-              return (
-                <div class="dm-timer-notice" role="note">
-                  {timerNoticeText(senderNameOf(msg), msg.isOwn, msg.timerNotice.seconds)}
-                </div>
-              );
-            }
             const thread = () =>
               msg.serverMessageId ? threadByStarterMessage().get(msg.serverMessageId) : undefined;
             const isSelectable = () => selectionActive() && Boolean(msg.serverMessageId);
@@ -225,7 +211,7 @@ const MessageList: Component<MessageListProps> = (props) => {
                 sel && msg.serverMessageId && sel.selectedIds.has(msg.serverMessageId)
               );
             };
-            return (
+            const bubble = () => (
               <MessageBubble
                 communityId={props.communityId}
                 channelId={props.channelId}
@@ -283,6 +269,22 @@ const MessageList: Component<MessageListProps> = (props) => {
                     : undefined
                 }
               />
+            );
+            return (
+              <Switch fallback={bubble()}>
+                <Match when={msg.historyGapThrough !== undefined}>
+                  <div class="dm-history-gap" role="note">
+                    Some earlier messages could not be delivered
+                  </div>
+                </Match>
+                <Match when={msg.timerNotice}>
+                  {(notice) => (
+                    <div class="dm-timer-notice" role="note">
+                      {timerNoticeText(senderNameOf(msg), msg.isOwn, notice().seconds)}
+                    </div>
+                  )}
+                </Match>
+              </Switch>
             );
           }}
         </For>

@@ -34,6 +34,7 @@ const skin = {
   ],
 };
 const nextTurn = () => new Promise(setImmediate);
+const switchedHref = "skin://localhost/switched/tokens.css";
 
 test("a served buddy skin stages its sheet and finishes after its tree mounts", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "rekindle-skin-test-"));
@@ -72,18 +73,32 @@ test("a served buddy skin stages its sheet and finishes after its tree mounts", 
       removeAttribute() {}
     },
   });
+  const callbacks = new Map();
+  let callbackId = 0;
+  let push;
+  let currentLayout = layout.promise;
+  let currentHref = href;
   window.__TAURI_INTERNALS__ = {
-    transformCallback: () => 1,
+    transformCallback(callback) {
+      callbacks.set(++callbackId, callback);
+      return callbackId;
+    },
+    unregisterCallback(id) {
+      callbacks.delete(id);
+    },
     async invoke(command, args) {
       switch (command) {
         case "wait_skin_open":
           return new Promise(() => {});
         case "skin_layout":
-          return args.request.type === "query" ? layout.promise : snapshot;
+          return currentLayout;
+        case "subscribe_events":
+          push = callbacks.get(args.channel.id);
+          return;
         case "get_skin":
           return { value: skin, undo: null };
         case "start_skin_apply":
-          assert.equal(args.href, href);
+          assert.equal(args.href, currentHref);
           return "attempt-1";
         case "finish_skin_apply":
           finishes.push({ ...args, treeMounted: document.querySelector(node) !== null });
@@ -121,6 +136,34 @@ test("a served buddy skin stages its sheet and finishes after its tree mounts", 
     assert.equal(document.getElementById("rekindle-skin"), staged);
     assert.deepEqual(finishes, [{ attemptId: "attempt-1", href, treeMounted: true }]);
     assert.equal(document.documentElement.dataset.skinOpening, undefined);
+
+    await t.test("a skin change reads the layout if its push was missed", async () => {
+      currentHref = switchedHref;
+      currentLayout = {
+        ...snapshot,
+        key: { ...key, skinContentKey: switchedHref, geometryRevision: "2" },
+      };
+      assert.ok(push);
+      // Native has a matching allocation even though this webview received
+      // the skin event without the corresponding layout event.
+      push({
+        index: 0,
+        message: {
+          channel: "skin-event",
+          cursor: null,
+          payload: {
+            system: { skinChanged: { skin: { ...skin, tokensHref: switchedHref } } },
+          },
+        },
+      });
+      await nextTurn();
+      const switched = document.querySelector('link[media="not all"]');
+      assert.equal(switched?.getAttribute("href"), switchedHref);
+      switched.dispatchEvent(new window.Event("load"));
+      await nextTurn();
+      assert.equal(document.getElementById("rekindle-skin"), switched);
+      assert.equal(finishes.at(-1)?.href, switchedHref);
+    });
 
     await t.test(
       "the first empty snapshots preserve the buddy window's reactive maps",

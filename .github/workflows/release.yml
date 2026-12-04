@@ -33,7 +33,7 @@ jobs:
 
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
-        uses: ScopeCreep-zip/Rekindle/.github/actions/setup-linux-deps@c7de9e17577018681dbaeff25f6539369187ece3 # action content as of c7de9e175
+        uses: ScopeCreep-zip/Rekindle/.github/actions/setup-linux-deps@d7811bff5e66f382d248d4d45717064a2019d4cd # action content as of d7811bff5
 
       - name: Install AppImage packaging tools
         if: runner.os == 'Linux'

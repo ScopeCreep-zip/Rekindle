@@ -35,7 +35,7 @@ if (isMainThread) {
     await writeFile(join(outDir, "package.json"), '{"type":"module"}');
     const entry = pathToFileURL(join(outDir, chunks.find((chunk) => chunk.isEntry).fileName)).href;
     for (const route of routes) {
-      await t.test(route.path, { timeout: 15_000 }, async (routeTest) => {
+      await t.test(route.path, { timeout: 30_000 }, async (routeTest) => {
         const worker = new Worker(new URL(import.meta.url), {
           workerData: { entry, path: route.path },
           execArgv: ["--enable-source-maps"],

@@ -22,7 +22,7 @@ export type { SlotKey };
 
 interface SlotTargets {
   target: (key: SlotKey) => HTMLElement | undefined;
-  register: (key: SlotKey, el: HTMLElement | undefined) => void;
+  register: (key: SlotKey, el: HTMLElement) => () => void;
 }
 
 // Trees outside chat and community windows can render without a slot provider.
@@ -36,7 +36,13 @@ export const SlotProvider: Component<{ children: JSX.Element }> = (props) => {
   const [targets, setTargets] = createSignal<Partial<Record<SlotKey, HTMLElement>>>({});
   const value: SlotTargets = {
     target: (key) => targets()[key],
-    register: (key, el) => setTargets((t) => ({ ...t, [key]: el })),
+    register(key, el) {
+      setTargets((targets) => ({ ...targets, [key]: el }));
+      // A replacement tree can register its element before the old tree's
+      // cleanup runs. Only the registration that owns the slot can clear it.
+      return () =>
+        setTargets((targets) => (targets[key] === el ? { ...targets, [key]: undefined } : targets));
+    },
   };
   return <SlotContext value={value}>{props.children}</SlotContext>;
 };
@@ -49,9 +55,15 @@ export const SlotTarget: Component<{
 }> = (props) => {
   const register = useContext(SlotContext)?.register;
   const key = props.slot;
-  onCleanup(() => register?.(key, undefined));
+  let unregister: (() => void) | undefined;
+  onCleanup(() => unregister?.());
   return (
-    <div {...props.attrs} ref={(el) => register?.(key, el)}>
+    <div
+      {...props.attrs}
+      ref={(el) => {
+        unregister = register?.(key, el);
+      }}
+    >
       {props.children}
     </div>
   );

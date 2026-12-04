@@ -61,6 +61,35 @@ const skin = {
   })),
 };
 
+const callCaps = [
+  ["call", "Call", "hostVoiceChat"],
+  ["join", "Join", "voiceChat"],
+  ["leave", "Leave", "leaveVoiceChat"],
+];
+const groupShell = {
+  window: "chat",
+  images: [],
+  menus: { menus: [] },
+  root: [
+    { id: "group-title", role: { kind: "chatTitle" } },
+    ...callCaps.map(([id, text, capability]) => ({
+      id,
+      role: { kind: "decor" },
+      label: { text },
+      triggers: [
+        {
+          on: { kind: "app", arg: { kind: "can", arg: capability } },
+          run: { kind: "showTile", arg: { kind: "this" } },
+        },
+        {
+          on: { kind: "app", arg: { kind: "cannot", arg: capability } },
+          run: { kind: "hideTile", arg: { kind: "this" } },
+        },
+      ],
+    })),
+  ],
+};
+
 const skinCredits = { authors: [], contributors: [], url: null, licence: "noneStated" };
 const settings = {
   profile: "Avatar",
@@ -207,20 +236,53 @@ const directReplies = {
 
 function installNativeMock(window, path, unexpected, initialSkin, finish) {
   let callbackId = 0;
+  const callbacks = new Map();
+  let stream;
+  let index = 0;
+  let history = [];
+  let historyReads = 0;
+  let skinHref = href;
+  let layoutRevision = 1;
+  const ok = (value) => ({ value, undo: null });
   const label = path.split(/[/?]/)[1];
   window.__TAURI_INTERNALS__ = {
     metadata: { currentWindow: { label }, currentWebview: { label } },
-    transformCallback: () => ++callbackId,
-    unregisterCallback() {},
+    transformCallback(callback) {
+      callbacks.set(++callbackId, callback);
+      return callbackId;
+    },
+    unregisterCallback(id) {
+      callbacks.delete(id);
+    },
     async invoke(command, args) {
+      if (command === "get_message_history") {
+        historyReads++;
+        return ok(history);
+      }
       if (Object.hasOwn(hostReplies, command)) return { value: hostReplies[command], undo: null };
       if (Object.hasOwn(directReplies, command)) return directReplies[command];
       switch (command) {
         case "plugin:event|listen":
           return ++callbackId;
         case "plugin:event|unlisten":
-        case "subscribe_events":
           return;
+        case "subscribe_events":
+          stream = callbacks.get(args.channel.id);
+          return;
+        case "run_skin_action":
+          return ok({
+            kind: "shell",
+            arg: {
+              kind: "openSearch",
+              arg: { scope: { kind: "conversation", arg: { conversationId: peerKey } } },
+            },
+          });
+        case "send_typing":
+          return ok(null);
+        case "local_search":
+          return ok({
+            hits: [{ kind: "message", arg: { body: args.query, timestamp: Date.now() } }],
+          });
         case "get_skin":
           return { value: await initialSkin, undo: null };
         case "finish_skin_apply":
@@ -248,12 +310,12 @@ function installNativeMock(window, path, unexpected, initialSkin, finish) {
         case "skin_layout":
           return {
             mode: "authored",
-            viewport: [800, 600],
+            viewport: [0, 0],
             key: {
-              skinContentKey: href,
+              skinContentKey: skinHref,
               surfaceIncarnation: "1",
               documentEpoch: "1",
-              geometryRevision: "1",
+              geometryRevision: String(layoutRevision),
               scale: 1,
             },
           };
@@ -261,6 +323,33 @@ function installNativeMock(window, path, unexpected, initialSkin, finish) {
           unexpected.add(command);
           throw new Error(`Unexpected native call ${command}`);
       }
+    },
+  };
+  const emit = (channel, payload) => {
+    assert.ok(stream, "the webview opens its event stream");
+    stream({ index: index++, message: { channel, payload, cursor: null } });
+  };
+  return {
+    emit,
+    historyReads: () => historyReads,
+    setHistory(rows) {
+      history = rows;
+    },
+    switchSkin(next) {
+      skinHref = next.tokensHref;
+      layoutRevision++;
+      emit("skin-event", { system: { skinChanged: { skin: next } } });
+      emit("skin-layout-event", {
+        mode: "authored",
+        viewport: [0, 0],
+        key: {
+          skinContentKey: skinHref,
+          surfaceIncarnation: "1",
+          documentEpoch: "1",
+          geometryRevision: String(layoutRevision),
+          scale: 1,
+        },
+      });
     },
   };
 }
@@ -335,8 +424,27 @@ export async function exerciseRoute(entry, path) {
   const finished = Promise.withResolvers();
   const buddy = path === "/buddy-list";
   const directChat = path.startsWith("/chat?peer");
-  if (!buddy && !directChat) initialSkin.resolve(skin);
-  installNativeMock(window, path, unexpected, initialSkin.promise, finished.resolve);
+  const groupChat = path.startsWith("/chat?group");
+  if (!buddy && !directChat) {
+    initialSkin.resolve(groupChat ? { ...skin, shells: [groupShell] } : skin);
+  }
+  const native = installNativeMock(window, path, unexpected, initialSkin.promise, finished.resolve);
+  window.HTMLElement.prototype.scrollTo = () => {};
+  const beforeTimer = {
+    id: 1,
+    messageId: "before-timer",
+    senderId: ownKey,
+    body: "An earlier message",
+    timestamp: Date.now(),
+    isOwn: true,
+    sendState: "delivered",
+    historyGapThrough: null,
+    expireSeconds: 0,
+    expireAt: null,
+    timerNoticeSeconds: null,
+    replyToId: null,
+  };
+  if (directChat) native.setHistory([beforeTimer]);
   const appendToHead = document.head.appendChild.bind(document.head);
   document.head.appendChild = (element) => {
     const result = appendToHead(element);
@@ -362,9 +470,9 @@ export async function exerciseRoute(entry, path) {
       if (match) return match;
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
-    checkDiagnostics();
     assert.fail(
-      `Missing ${selector} ${text ?? ""}. Native calls without fixtures: ${[...unexpected]}`
+      `Missing ${selector} ${text ?? ""}. Native calls without fixtures: ${[...unexpected]}
+${diagnostics.join("\n\n")}`
     );
   }
 
@@ -463,13 +571,168 @@ export async function exerciseRoute(entry, path) {
           },
         ],
       });
-      await waitFor("[data-skin-node='composer'] .skin-slot-mount textarea");
+      const composer = await waitFor("[data-skin-node='composer'] .skin-slot-mount textarea");
+      composer.value = "Keep my draft";
+      composer.dispatchEvent(new window.Event("input", { bubbles: true }));
+      await waitFor("[data-message-id='before-timer']", beforeTimer.body);
+      const timed = {
+        ...beforeTimer,
+        id: 3,
+        messageId: "timed-message",
+        body: "A timed message",
+        timestamp: beforeTimer.timestamp + 2,
+        expireSeconds: 300,
+        sendState: "queued",
+      };
+      const dmEvent = (event) => native.emit("chat-event", { channelMessage: event });
+      dmEvent({
+        disappearingTimerChanged: {
+          context: { dm: { peerKey } },
+          seconds: 300,
+          setBy: ownKey,
+          clientId: "timer-change",
+          timestamp: beforeTimer.timestamp + 1,
+        },
+      });
+      await waitFor(".dm-timer-notice");
+      await waitFor("[data-message-id='before-timer']", beforeTimer.body);
+      dmEvent({ directMessageSent: { conversationId: peerKey, message: timed } });
+      await waitFor("[data-message-id='timed-message']", timed.body);
+      dmEvent({
+        dmSendStatus: {
+          conversationId: peerKey,
+          clientId: timed.messageId,
+          state: "delivered",
+          retry: null,
+        },
+      });
+      await waitFor("[data-message-id='timed-message'] .message-status-delivered");
+      const notice = {
+        ...beforeTimer,
+        id: 2,
+        messageId: "timer-change",
+        body: "",
+        timestamp: beforeTimer.timestamp + 1,
+        expireSeconds: 300,
+        timerNoticeSeconds: 300,
+      };
+      const reply = {
+        ...beforeTimer,
+        id: 4,
+        messageId: "reply",
+        senderId: peerKey,
+        body: "A reply",
+        timestamp: beforeTimer.timestamp + 3,
+        isOwn: false,
+        expireSeconds: 300,
+        expireAt: Date.now() + 300_000,
+      };
+      const priorReads = native.historyReads();
+      native.setHistory([beforeTimer, notice, { ...timed, sendState: "delivered" }, reply]);
+      dmEvent({
+        directMessageReceived: {
+          conversationId: peerKey,
+          peerKey,
+          body: reply.body,
+          timestamp: reply.timestamp,
+          isOwn: false,
+          serverMessageId: reply.messageId,
+        },
+      });
+      // When history is re-read, the peer's live row gains its stored expiry.
+      await waitFor("[data-message-id='reply'] .message-expiry");
+      assert.ok(native.historyReads() > priorReads);
+      await waitFor("[data-message-id='before-timer']", beforeTimer.body);
+      await waitFor("[data-message-id='timed-message'] .message-status-delivered");
+
+      window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "f", ctrlKey: true }));
+      const search = await waitFor(".local-search-input");
+      search.value = "matching text";
+      search.dispatchEvent(new window.Event("input", { bubbles: true }));
+      await waitFor(".local-search-hit", search.value);
+      (await waitFor('[aria-label="Close dialog"]')).click();
+
+      const nextHref = "skin://localhost/other-test/tokens.css";
+      native.switchSkin({
+        ...skin,
+        id: "builtin:other-test",
+        tokensHref: nextHref,
+        shells: [
+          {
+            window: "chat",
+            images: [],
+            menus: { menus: [] },
+            root: [{ id: "new-composer", role: { kind: "slot", key: "chatEdit" } }],
+          },
+        ],
+      });
+      const moved = await waitFor("[data-skin-node='new-composer'] .skin-slot-mount textarea");
+      assert.equal(moved, composer);
+      assert.equal(moved.value, "Keep my draft");
+      assert.equal(document.getElementById("rekindle-skin")?.getAttribute("href"), nextHref);
+    }
+    if (groupChat) {
+      await waitFor(".skin-tree");
+      for (const [id, , capability] of callCaps) {
+        native.emit("skin-signals-event", {
+          system: {
+            skinSignals: {
+              window: "chat",
+              set: {
+                focused: true,
+                can: [capability],
+                cannot: callCaps.map(([, , cap]) => cap).filter((cap) => cap !== capability),
+                userTyping: false,
+                voiceRinging: id === "join",
+                talking: false,
+                disconnected: false,
+                newNotification: false,
+                disabledReasons: {},
+              },
+            },
+          },
+        });
+        await waitFor(
+          `.skin-tree[data-skin-signals="live"] [data-skin-node='${id}']:not([hidden])`
+        );
+        assert.deepEqual(
+          [...document.querySelectorAll(".skin-tree [data-skin-role='decor']:not([hidden])")].map(
+            (node) => node.dataset.skinNode
+          ),
+          [id]
+        );
+      }
     }
     if (path.startsWith("/community?")) {
       await waitFor(".member-item", member.displayName);
       (await waitFor('[aria-label="Search community"]')).click();
       await waitFor('[role="dialog"]', "Search messages");
       (await waitFor('[aria-label="Close search panel"]')).click();
+      await waitFor(".community-main textarea");
+      native.emit("community-event", {
+        channelMessage: {
+          new: {
+            community: communityId,
+            channel: channelId,
+            messageId: "live-post",
+            senderPseudonym: peerKey,
+            sequence: 1,
+            timestamp: Date.now(),
+            body: "A live community post",
+            replyToMessageId: null,
+            forwardedFromAuthor: null,
+            forwardedFromName: null,
+            automodBlurred: false,
+          },
+        },
+      });
+      await waitFor("[data-message-id='live-post']", "A live community post");
+      native.emit("community-event", {
+        membership: {
+          joinWithdrawn: { community: communityId, reasonText: "The inviter withdrew this join" },
+        },
+      });
+      await waitFor(".removal-banner", "The inviter withdrew this join");
     }
     if (path === "/settings") {
       assert.deepEqual(

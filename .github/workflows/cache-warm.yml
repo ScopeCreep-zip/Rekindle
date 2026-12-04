@@ -45,7 +45,7 @@ jobs:
           persist-credentials: false
 
       - name: Install system deps
-        uses: ScopeCreep-zip/Rekindle/.github/actions/setup-linux-deps@c7de9e17577018681dbaeff25f6539369187ece3 # action content as of c7de9e175
+        uses: ScopeCreep-zip/Rekindle/.github/actions/setup-linux-deps@d7811bff5e66f382d248d4d45717064a2019d4cd # action content as of d7811bff5
 
       - name: Install Rust toolchain
         # rust-toolchain.toml pins the version; this just makes sure
@@ -78,7 +78,7 @@ jobs:
         run: rustup show
 
       - name: Install system deps
-        uses: ScopeCreep-zip/Rekindle/.github/actions/setup-linux-deps@c7de9e17577018681dbaeff25f6539369187ece3 # action content as of c7de9e175
+        uses: ScopeCreep-zip/Rekindle/.github/actions/setup-linux-deps@d7811bff5e66f382d248d4d45717064a2019d4cd # action content as of d7811bff5
 
       - id: cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
@@ -113,7 +113,7 @@ jobs:
 
       - name: Install system deps (Linux)
         if: matrix.os == 'ubuntu-24.04'
-        uses: ScopeCreep-zip/Rekindle/.github/actions/setup-linux-deps@c7de9e17577018681dbaeff25f6539369187ece3 # action content as of c7de9e175
+        uses: ScopeCreep-zip/Rekindle/.github/actions/setup-linux-deps@d7811bff5e66f382d248d4d45717064a2019d4cd # action content as of d7811bff5
 
       # rekindle-protocol's build.rs shells out to `capnp` for schema
       # codegen on every build — not just Linux. Matches release.yml's
@@ -159,7 +159,7 @@ jobs:
           GST_VERSION: "1.26.8"
         run: ./scripts/ci/install-gstreamer-windows.ps1
 
-      - uses: ScopeCreep-zip/Rekindle/.github/actions/setup-pnpm@7cf987f7e8b2f5b396fa467a3831db5c1055535b # action content as of 7cf987f7e
+      - uses: ScopeCreep-zip/Rekindle/.github/actions/setup-pnpm@a71259aefde9553bddcb7447e67ed7538bb3e821 # action content as of a71259aef
 
       - name: Cache cargo
         id: cache
