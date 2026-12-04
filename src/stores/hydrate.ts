@@ -58,7 +58,7 @@ export async function hydrateState(): Promise<void> {
   try {
     const friends = await commands.getFriends();
     setFriendsState((draft) => {
-      draft.friends = reconcile(foldFriendSnapshot(friends, friendsState.friends))(draft.friends);
+      reconcile(foldFriendSnapshot(friends, friendsState.friends))(draft.friends);
     });
   } catch (e) {
     console.error("Failed to hydrate friends:", e);
@@ -72,9 +72,9 @@ export async function hydrateState(): Promise<void> {
     // Our ops not yet landed, from the Host (ADR 0013: a new window gets no
     // replay, so one opened after an op's `Pending` reads it here).
     setCommunityState((draft) => {
-      draft.opPublications = reconcile(
-        Object.fromEntries(details.map((c) => [c.id, c.opPublications ?? {}]))
-      )(draft.opPublications);
+      reconcile(Object.fromEntries(details.map((c) => [c.id, c.opPublications ?? {}])))(
+        draft.opPublications
+      );
     });
     // Hydrate members for each community (fire-and-forget, parallel)
     for (const c of details) {

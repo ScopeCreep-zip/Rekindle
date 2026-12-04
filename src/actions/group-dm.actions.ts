@@ -17,7 +17,7 @@ export async function handleLoadGroupDms(): Promise<void> {
     const byId: Record<string, GroupDmView> = {};
     for (const g of list) byId[g.groupId] = g;
     setGroupDmState((draft) => {
-      draft.groups = reconcile(byId)(draft.groups);
+      reconcile(byId)(draft.groups);
     });
   } catch (e) {
     console.error("group_dm_list failed", e);

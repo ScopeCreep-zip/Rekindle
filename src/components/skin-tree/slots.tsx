@@ -17,7 +17,8 @@ interface SlotTargets {
   register: (key: SlotKey, el: HTMLElement | undefined) => void;
 }
 
-const SlotContext = createContext<SlotTargets>();
+// Trees outside chat and community windows can render without a slot provider.
+const SlotContext = createContext<SlotTargets | null>(null);
 
 /**
  * The slot elements of the tree inside it: the tree's slot nodes register

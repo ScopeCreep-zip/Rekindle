@@ -61,14 +61,14 @@ import {
   type TreeState,
 } from "./signalEffects";
 import { useSlotRegister } from "./slots";
-import { buttonName, hostMenuName, LabelsAbove, TreeCtx, useTree } from "./tree_context";
+import { buttonName, hostMenuName, LabelsAbove, TreeCtx } from "./tree_context";
 import { initialFire, keepPlace, placeKey, recordUi, restorePlace, restoreUi } from "./tree_memory";
 import type { TreePieces } from "./tree_pieces";
 
 /** One node, as the served role draws it and its triggers drive it
  *  (design §2.4, §2.6). */
 const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
-  const tree = useTree();
+  const tree = useContext(TreeCtx);
   const n = (): ShellNode => props.node;
   const role = (): ShellNode["role"] => props.node.role;
   const press = (): SkinAction | undefined => pressAction(n());
@@ -439,7 +439,7 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
 };
 
 const Children: Component<{ node: ShellNode }> = (props) => {
-  const tree = useTree();
+  const tree = useContext(TreeCtx);
   // Grips have their own place in compact layout. Decorative leaves are omitted.
   return (
     <For

@@ -395,10 +395,7 @@ export { communityState, setCommunityState };
  */
 export function setCommunityMembers(community: string, members: Member[]): void {
   setCommunityState((draft) => {
-    draft.communities[community].members = reconcile(
-      members,
-      "pseudonymKey"
-    )(draft.communities[community].members);
+    reconcile(members, "pseudonymKey")(draft.communities[community].members);
   });
   setCommunityState((draft) => {
     draft.communities[community].membersState = "known";

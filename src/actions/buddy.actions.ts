@@ -176,7 +176,7 @@ export async function handleBlockUser(publicKey: string): Promise<string | null>
     const next = { ...friendsState.friends };
     delete next[publicKey];
     setFriendsState((draft) => {
-      draft.friends = reconcile(next)(draft.friends);
+      reconcile(next)(draft.friends);
     });
     // Remove from pending requests store
     setFriendsState((draft) => {
@@ -268,7 +268,7 @@ export async function handleCancelRequest(publicKey: string): Promise<string | n
     const next = { ...friendsState.friends };
     delete next[publicKey];
     setFriendsState((draft) => {
-      draft.friends = reconcile(next)(draft.friends);
+      reconcile(next)(draft.friends);
     });
     return null;
   } catch (e) {
@@ -286,7 +286,7 @@ export async function handleRefreshFriends(): Promise<void> {
     const friends = await commands.getFriends();
     if (seq !== refreshSeq) return;
     setFriendsState((draft) => {
-      draft.friends = reconcile(foldFriendSnapshot(friends, friendsState.friends))(draft.friends);
+      reconcile(foldFriendSnapshot(friends, friendsState.friends))(draft.friends);
     });
   } catch (e) {
     console.error("Failed to refresh friends:", e);

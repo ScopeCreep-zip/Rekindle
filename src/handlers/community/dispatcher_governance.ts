@@ -53,9 +53,7 @@ function readCommunityPermissions(community: string, rebuild: boolean): void {
         draft.communities[community].myPermissions = detail.myPermissions;
       });
       setCommunityState((draft) => {
-        draft.communities[community].denied = reconcile(detail.denied ?? {})(
-          draft.communities[community].denied
-        );
+        reconcile(detail.denied ?? {})(draft.communities[community].denied);
       });
       setCommunityState((draft) => {
         draft.communities[community].myChannelPermissions = detail.myChannelPermissions;
@@ -88,7 +86,7 @@ function readCommunityPermissions(community: string, rebuild: boolean): void {
           for (const row of draft["communities"][community]["channels"].filter(
             (c) => c.id === ch.id
           )) {
-            row["denied"] = reconcile(ch.denied ?? {})(row["denied"]);
+            reconcile(ch.denied ?? {})(row["denied"]);
           }
         });
       }
@@ -361,9 +359,7 @@ function applyGovernance(g: GovernanceEvent): void {
           if (served && idx >= 0) {
             const view = transformChannel(served);
             setCommunityState((draft) => {
-              draft.communities[community].channels[idx].denied = reconcile(view.denied)(
-                draft.communities[community].channels[idx].denied
-              );
+              reconcile(view.denied)(draft.communities[community].channels[idx].denied);
             });
             setCommunityState((draft) => {
               draft.communities[community].channels[idx].locked = view.locked;
@@ -390,9 +386,7 @@ function applyGovernance(g: GovernanceEvent): void {
     // plain object set at a path, which would keep a reason the Host dropped.
     if (denied)
       setCommunityState((draft) => {
-        draft.communities[community].denied = reconcile(denied)(
-          draft.communities[community].denied
-        );
+        reconcile(denied)(draft.communities[community].denied);
       });
     // Our rank may have moved, so the per-member moderation verdicts too.
     refreshCommunityMembers(community);

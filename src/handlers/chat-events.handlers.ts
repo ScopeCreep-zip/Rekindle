@@ -157,7 +157,7 @@ function applyFriendEvent(friend: FriendEvent): void {
     const existing = friendsState.friends[peerKey];
     if (existing) {
       setFriendsState((draft) => {
-        draft.friends[peerKey] = reconcile({
+        reconcile({
           ...existing,
           friendshipState: "accepted" as const,
           displayName: displayName || existing.displayName,
@@ -193,7 +193,7 @@ function applyFriendEvent(friend: FriendEvent): void {
       const next = { ...friendsState.friends };
       delete next[peerKey];
       setFriendsState((draft) => {
-        draft.friends = reconcile(next)(draft.friends);
+        reconcile(next)(draft.friends);
       });
     }
     // Its inbox row is the backend's systemAlert.
@@ -204,7 +204,7 @@ function applyFriendEvent(friend: FriendEvent): void {
     const next = { ...friendsState.friends };
     delete next[friend.removed.peerKey];
     setFriendsState((draft) => {
-      draft.friends = reconcile(next)(draft.friends);
+      reconcile(next)(draft.friends);
     });
     return;
   }
@@ -305,7 +305,7 @@ function applyFriendEvent(friend: FriendEvent): void {
       const next = { ...friendsState.friends, [newKey]: { ...moved, publicKey: newKey } };
       delete next[peerKey];
       setFriendsState((draft) => {
-        draft.friends = reconcile(next)(draft.friends);
+        reconcile(next)(draft.friends);
       });
     }
     // Their conversation follows them; the shell reopens their windows
@@ -315,7 +315,7 @@ function applyFriendEvent(friend: FriendEvent): void {
       const next = { ...chatState.conversations, [newKey]: { ...conversation, peerId: newKey } };
       delete next[peerKey];
       setChatState((draft) => {
-        draft.conversations = reconcile(next)(draft.conversations);
+        reconcile(next)(draft.conversations);
       });
     }
     return;

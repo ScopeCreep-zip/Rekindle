@@ -1,5 +1,5 @@
 import type { JSX } from "@solidjs/web";
-import { createContext, useContext } from "solid-js";
+import { createContext } from "solid-js";
 import type {
   EngineMenu,
   MenuItem,
@@ -38,12 +38,6 @@ export interface Tree {
 }
 
 export const TreeCtx = createContext<Tree>();
-
-export function useTree(): Tree {
-  const ctx = useContext(TreeCtx);
-  if (!ctx) throw new Error("a skin node outside SkinTreeWindow");
-  return ctx;
-}
 
 /**
  * The Host's accessible name for the engine menu a press opens (s54combat

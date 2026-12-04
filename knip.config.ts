@@ -21,11 +21,11 @@ const config: KnipConfig = {
     "src/main.tsx",
     // Plan E7.14: WebdriverIO loads the real-app specs by the config's glob.
     "e2e/app/specs/**/*.e2e.ts",
+    // The Node harness loads the fixture through Vite's library entry option.
+    "scripts/tests/skin-apply.mjs",
+    "scripts/tests/fixtures/skin-apply.tsx",
   ],
-  project: [
-    "src/**/*.{ts,tsx,css}",
-    "e2e/**/*.ts",
-  ],
+  project: ["src/**/*.{ts,tsx,css}", "e2e/**/*.ts"],
   // Vite loads the default export when package.json runs `vite build`.
   vite: { config: "vite.config.ts" },
   // WDIO loads the named config from the test:app scripts and the per-spec
