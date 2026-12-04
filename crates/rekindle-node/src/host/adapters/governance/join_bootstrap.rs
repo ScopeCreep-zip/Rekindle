@@ -52,8 +52,12 @@ impl HostGovernance {
     /// Do we hold `community`, not removed from it (plan E3.2 S9: a removed
     /// member announces nothing)?
     pub(crate) fn holds_community(&self, community: &str) -> bool {
-        self.ctx.communities.map().read().contains_key(community)
-            && self.ctx.communities.own_removal(community).is_none()
+        self.ctx
+            .communities
+            .map()
+            .read()
+            .get(community)
+            .is_some_and(|c| !c.departing && c.own_removal.is_none())
     }
 
     /// Every community we hold and were not removed from: those whose
@@ -61,15 +65,15 @@ impl HostGovernance {
     pub(crate) fn held_communities(&self) -> Vec<String> {
         (self.ctx.communities.map().read())
             .iter()
-            .filter(|(_, c)| c.own_removal.is_none())
+            .filter(|(_, c)| !c.departing && c.own_removal.is_none())
             .map(|(id, _)| id.clone())
             .collect()
     }
 
     /// The inviter answered a retried exchange and refused our
     /// `MemberJoined` `refused_hash`: withdraw the join as the join itself
-    /// does when it is refused at once (our `MemberLeft`, the community
-    /// forgotten), never a membership no member admits.
+    /// does when it is refused at once. An ended membership has no join
+    /// left to withdraw.
     ///
     /// Under the community's join lock, as a join runs: a re-join waits for
     /// the withdrawal, and a withdrawal after a re-join finds its
@@ -110,11 +114,11 @@ impl HostGovernance {
         }
         let membership = (self.ctx.communities.map().read())
             .get(community)
+            .filter(|c| !c.departing && c.own_removal.is_none())
             .map(super::loader::membership);
         let Some(membership) = membership else {
             return;
         };
-        tracing::warn!(community, error = %refused, "join refused by the inviter, withdrawn");
         // Every frontend hears why the community it held is gone (ADR 0019's
         // outcome rule): the withdrawal's drop of the store entry publishes
         // `JoinWithdrawn` and nothing else (`HoldEnd::JoinWithdrawn`).
@@ -126,6 +130,8 @@ impl HostGovernance {
             .await
         {
             tracing::warn!(community, %error, "refused join not withdrawn");
+        } else {
+            tracing::info!(community, reason = %refused, "refused join withdrawn");
         }
     }
 
@@ -187,7 +193,7 @@ impl HostGovernance {
         {
             Ok(walked) => walked,
             Err(GovernanceRuntimeError::BootstrapRefused(reason)) => {
-                tracing::info!(
+                tracing::debug!(
                     community,
                     source = "BootstrapRefused",
                     ?reason,
@@ -235,20 +241,5 @@ impl HostGovernance {
         {
             tracing::warn!(community, %error, "bootstrap exchange not queued");
         }
-    }
-
-    /// The `bootstrap` row of `community`, discarded: we left it.
-    pub(crate) fn discard_bootstrap(&self, community: &str) {
-        use rekindle_governance_runtime::deps::GovernanceRuntimeDeps as _;
-        let Some(bootstraps) = self.ctx.outbox.bootstraps() else {
-            return;
-        };
-        let community = community.to_owned();
-        self.scope()
-            .spawn_or_drop("bootstrap exchange discarded", async move {
-                if let Err(error) = bootstraps.discard(&community).await {
-                    tracing::warn!(community = %community, %error, "bootstrap exchange not discarded");
-                }
-            });
     }
 }

@@ -14,6 +14,7 @@ use rekindle_types::governance::{AdmissionMode, GovernanceEntry};
 use rekindle_types::id::ChannelId;
 
 use super::{HoldEnd, HostGovernance};
+use crate::host::adapters::outbox::MEMBERSHIP_ENDED;
 
 /// Why a create is refused before it starts: Veilid's DHT is online only
 /// while the public internet is ready (0.5.8 `storage_manager/mod.rs:1096-1104`),
@@ -23,6 +24,7 @@ pub(crate) const NOT_CONNECTED: &str = "Not connected to the network yet; try ag
 
 /// How long a left community's tasks get to stop.
 const COMMUNITY_STOP_DEADLINE: std::time::Duration = rekindle_types::config::SESSION_STOP_DEADLINE;
+const LEFT: &str = "You left this community.";
 
 impl HostGovernance {
     /// Create `name` with the genesis `admission`; `description` is written
@@ -155,6 +157,13 @@ impl HostGovernance {
         if matches!(end, HoldEnd::JoinWithdrawn(..) | HoldEnd::JoinRefusedAtOnce) {
             return self.withdraw_locally(&transport, &id, end).await;
         }
+        // Join, voluntary leave and a retried refusal can all target the
+        // same membership. Serialize their decisions through teardown.
+        let lock = self.ctx.community_joins.of(&id);
+        let _joining = lock.lock().await;
+        if !self.ctx.communities.map().read().contains_key(&id) {
+            return Ok(());
+        }
         // The `MemberLeft` op goes on our member record first, while the
         // community's state and our pseudonym are still here (plan E3.2),
         // unless our merged state never admitted our join (decided in the
@@ -193,13 +202,19 @@ impl HostGovernance {
                             "leave: a restore was detected, our MemberLeft is never signed"
                         );
                     }
+                    let lock = governance.ctx.community_joins.of(&membership.anchor);
+                    let _joining = lock.lock().await;
                     if let Err(error) = governance.depart_and_forget(&membership, end).await {
                         tracing::warn!(community = %membership.anchor, %error, "leave not completed");
                     }
                 });
                 return Ok(());
             }
-            LeaveOutcome::Left => {}
+            LeaveOutcome::Left => {
+                if !self.record_departure(&id, false).await? {
+                    self.ctx.publish_event(end.event(&id));
+                }
+            }
         }
         self.depart_and_forget(membership, end).await
     }
@@ -215,7 +230,6 @@ impl HostGovernance {
     ) -> Result<(), String> {
         self.stop_community_tasks(id).await;
         self.ctx.mek_cache.write().remove_community(id);
-        self.discard_governance_ops(id);
         self.forget_community(transport, id, end).await
     }
 
@@ -231,36 +245,53 @@ impl HostGovernance {
     /// # Errors
     /// No identity is unlocked, or the row could not be written.
     async fn leave_locally(&self, id: &str, end: HoldEnd) -> Result<(), String> {
-        if let Some(state) = self.ctx.communities.map().write().get_mut(id) {
-            state.departing = true;
-            state.departure_running = true;
+        let already_departing = self.record_departure(id, true).await?;
+        if !already_departing {
+            self.ctx.publish_event(end.event(id));
         }
+        self.forget_content_keys(id);
+        self.ctx.mek_cache.write().remove_community(id);
+        tracing::info!(community = %id, "left locally; our MemberLeft is held");
+        Ok(())
+    }
+
+    /// Record departure and cancel the outbox together before tearing down
+    /// the transport. Return whether a held leave already told the frontends.
+    async fn record_departure(&self, id: &str, held: bool) -> Result<bool, String> {
         let owner = self
             .ctx
             .require_owner()
             .map_err(|_| "no identity is unlocked")?;
         let db = self.ctx.db.current().map_err(|e| e.to_string())?;
         let cid = id.to_owned();
-        db.call(move |conn| {
-            use rekindle_db::repo::communities::{set, Column};
-            set(conn, &owner, &cid, Column::Departing, 1_i64)
-        })
-        .await
-        .map_err(|e| format!("the leave was not stored: {e}"))?;
+        let cancelled = db
+            .call(move |conn| {
+                use rekindle_db::repo::communities::{set, Column};
+                let tx = conn.transaction()?;
+                set(&tx, &owner, &cid, Column::Departing, 1_i64)?;
+                let cancelled = crate::host::adapters::outbox::cancel_community_work(
+                    &tx, &owner, &cid, held, LEFT,
+                )?;
+                tx.commit()?;
+                Ok(cancelled)
+            })
+            .await
+            .map_err(|e| format!("the leave was not stored: {e}"))?;
+        let already_departing =
+            self.ctx
+                .communities
+                .map()
+                .write()
+                .get_mut(id)
+                .is_some_and(|state| {
+                    state.departure_running = true;
+                    std::mem::replace(&mut state.departing, true)
+                });
         if let Some(session) = self.ctx.session.write().as_mut() {
             session.leave_community(id);
         }
-        // The frontends hear `end`'s event at once (our leave: `Forgotten`;
-        // a refused join: `JoinWithdrawn`); the completed leave's repeat of
-        // it later is a no-op on every frontend.
-        self.ctx.publish_event(end.event(id));
-        self.forget_content_keys(id);
-        self.ctx.mek_cache.write().remove_community(id);
-        self.discard_key_transfers(id, None).await;
-        self.discard_bootstrap(id);
-        crate::host::adapters::channel::discard_waiting_posts(self, id);
-        tracing::info!(community = %id, "left locally; our MemberLeft is held");
-        Ok(())
+        self.finish_cancelled_work(id, cancelled, LEFT);
+        Ok(already_departing)
     }
 
     /// Resume a leave that took effect locally before this unlock (plan
@@ -342,21 +373,6 @@ impl HostGovernance {
         }
     }
 
-    /// Our withdrawn join's queued ops (its `MemberJoined`) go with it.
-    fn discard_governance_ops(&self, community: &str) {
-        use rekindle_governance_runtime::deps::GovernanceRuntimeDeps as _;
-        let Some(ops) = self.ctx.outbox.governance_ops() else {
-            return;
-        };
-        let community = community.to_owned();
-        self.scope()
-            .spawn_or_drop("governance ops discarded", async move {
-                if let Err(error) = ops.discard_community(&community).await {
-                    tracing::warn!(community = %community, %error, "governance ops not discarded");
-                }
-            });
-    }
-
     /// Forget the community locally: its watch ring, leases, keys, queued
     /// rows, store entry and stored membership.
     async fn forget_community(
@@ -390,12 +406,7 @@ impl HostGovernance {
     /// stored membership; `end` names the event its frontends hear.
     pub(crate) async fn forget_left_community(&self, id: &str, end: HoldEnd) -> Result<(), String> {
         self.forget_join_inbox_owners(id).await;
-        self.forget_keys(id);
-        self.discard_key_transfers(id, None).await;
-        self.discard_bootstrap(id);
-        crate::host::adapters::channel::discard_waiting_posts(self, id);
-        self.drop_community_entry(id, end);
-        crate::host::session::forget_membership(
+        let cancelled = crate::host::session::forget_membership(
             &self.ctx.session,
             &self.ctx.db,
             &self.ctx.vault,
@@ -403,6 +414,9 @@ impl HostGovernance {
         )
         .await
         .map_err(|e| format!("community left but not forgotten: {e}"))?;
+        self.finish_cancelled_work(id, cancelled, MEMBERSHIP_ENDED);
+        self.forget_keys(id);
+        self.drop_community_entry(id, end);
         self.audit_left(id);
         tracing::info!(community = %id, "left community");
         Ok(())
@@ -419,8 +433,18 @@ impl HostGovernance {
     /// a community window holding it keeps it and shows the withdrawal. A
     /// repeat for a community already gone is a no-op on every frontend.
     fn drop_community_entry(&self, id: &str, end: HoldEnd) {
+        let announced = end == HoldEnd::Left
+            && self
+                .ctx
+                .communities
+                .map()
+                .read()
+                .get(id)
+                .is_some_and(|state| state.departing);
         self.ctx.communities.remove(id);
-        self.ctx.publish_event(end.event(id));
+        if !announced {
+            self.ctx.publish_event(end.event(id));
+        }
     }
 
     /// Gossip our departure (or our quit's hint) to the mesh before the
@@ -492,6 +516,10 @@ impl HostGovernance {
     }
 }
 
+#[cfg(test)]
+#[path = "leave_tests.rs"]
+mod tests;
+
 /// Why a Forget was refused or failed.
 #[derive(Debug)]
 pub(crate) enum ForgetError {
@@ -511,6 +539,8 @@ impl HostGovernance {
     /// [`ForgetError::NotRemoved`] for a community we still belong to;
     /// otherwise forgetting its rows failed.
     pub(crate) async fn forget(&self, community: &str) -> Result<(), ForgetError> {
+        let lock = self.ctx.community_joins.of(community);
+        let _joining = lock.lock().await;
         let gate = self
             .ctx
             .communities
@@ -520,20 +550,10 @@ impl HostGovernance {
         if self.ctx.communities.own_removal(community).is_none() {
             return Err(ForgetError::NotRemoved);
         }
-        self.forget_keys(community);
         self.ctx.mek_cache.write().remove_community(community);
-        self.drop_community_entry(community, HoldEnd::ForgetAfterRemoval);
-        crate::host::session::forget_membership(
-            &self.ctx.session,
-            &self.ctx.db,
-            &self.ctx.vault,
-            community,
-        )
-        .await
-        .map_err(|e| ForgetError::Failed(format!("community not forgotten: {e}")))?;
-        self.audit_left(community);
-        tracing::info!(community = %community, "removed community forgotten");
-        Ok(())
+        self.forget_left_community(community, HoldEnd::ForgetAfterRemoval)
+            .await
+            .map_err(ForgetError::Failed)
     }
 
     /// Undo a create that failed after origin installed the community

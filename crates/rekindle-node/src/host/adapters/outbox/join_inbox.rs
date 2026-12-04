@@ -23,6 +23,10 @@ struct Submission {
     sealed: Vec<u8>,
 }
 
+pub(super) fn belongs_to(payload: &[u8], community: &str) -> bool {
+    serde_json::from_slice::<Submission>(payload).is_ok_and(|row| row.community == community)
+}
+
 impl OutboxSlot {
     pub(crate) async fn queue_join_inbox(
         &self,

@@ -100,6 +100,9 @@ impl StreamSender for BootstrapSender {
                 return outcome;
             }
         };
+        if !governance.holds_community(community) {
+            return AttemptOutcome::Superseded(LEFT.to_owned());
+        }
         use crate::host::adapters::governance::Exchange;
         match (governance)
             .bootstrap_exchange(community, &route, inviter_record, &joined)
@@ -110,12 +113,6 @@ impl StreamSender for BootstrapSender {
                 AttemptOutcome::Receipted
             }
             Exchange::Refused(refused) => {
-                tracing::info!(
-                    community,
-                    attempt = row.attempts.saturating_add(1),
-                    %refused,
-                    "bootstrap exchange refused: the join is withdrawn"
-                );
                 governance
                     .withdraw_refused_join(community, &hash, &refused)
                     .await;
@@ -152,16 +149,6 @@ impl Bootstraps {
             deadline: Deadline::Horizon,
         };
         self.0.enqueue(entry, None).await.map(drop)
-    }
-
-    /// We left `community`: discard its row; how many.
-    ///
-    /// # Errors
-    /// The storage failed.
-    pub async fn discard(&self, community: &str) -> Result<usize, OutboxError> {
-        (self.0)
-            .discard_streams(StreamKind::Bootstrap, community, LEFT)
-            .await
     }
 }
 

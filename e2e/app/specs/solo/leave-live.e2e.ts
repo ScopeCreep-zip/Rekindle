@@ -26,6 +26,7 @@ import {
 } from "../../journeys.ts";
 import { expectPostingDisabled } from "../../posting.ts";
 import { shot } from "../../shots.ts";
+import { recordToasts, toasts } from "../../toasts.ts";
 
 const COMMUNITY = `Leave Hall ${Date.now() % 100000}`;
 
@@ -56,6 +57,7 @@ describe("leaving a community removes its row live", function () {
     await joinCommunity(browser, me, await peerInvite(peers[0], anchor, 1), COMMUNITY);
     await communitiesTab(browser);
     if (!(await listed())) throw new Error(`${COMMUNITY} was never listed after joining`);
+    await recordToasts(browser);
     await shot("before-leave");
     await openCommunity(browser, COMMUNITY);
     // The sidebar's Search shares Leave's class (its styling): the Leave button by its word.
@@ -94,6 +96,11 @@ describe("leaving a community removes its row live", function () {
       NET_WAIT_MS,
       `${COMMUNITY} stayed in the buddy list after leaving`
     );
+    expect(
+      (await toasts(browser)).filter((toast) =>
+        /refused this join|ask for a new invite|ask a member of the community/i.test(toast)
+      )
+    ).toEqual([]);
     await shot("after-leave");
   });
 });

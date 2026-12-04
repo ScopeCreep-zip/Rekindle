@@ -163,6 +163,51 @@ async fn a_join_refused_after_it_returned_is_withdrawn_with_its_reason() {
     withdrawn_once(&community, &first_seen, &second_seen, &joined).await;
 }
 
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_voluntary_leave_cancels_the_queued_retry_before_the_inviter_answers() {
+    let (community, _, seen, _) = second_join_queued(4416).await;
+    let joiner = &community.nodes[2];
+    joiner
+        .call_held(IpcRequest::Community(CommunityRequest::Lifecycle(
+            LifecycleRequest::CommunityLeave {
+                anchor: community.anchor.clone(),
+            },
+        )))
+        .await
+        .expect("voluntary leave commits while the inviter is unavailable");
+
+    let owner = joiner.public_key.clone().expect("unlocked identity");
+    let stream = format!("bootstrap:{}", community.anchor);
+    let remaining = joiner
+        .db
+        .current()
+        .unwrap()
+        .call(move |conn| rekindle_db::repo::outbox::prefix_rows(conn, &owner, &stream))
+        .await
+        .unwrap();
+    assert!(
+        remaining.is_empty(),
+        "the committed leave cancels its retry"
+    );
+
+    community.sim.fault(Fault::Unanswered {
+        node: 0,
+        unanswered: false,
+    });
+    tokio::time::sleep(rekindle_governance_runtime::anti_entropy::SWEEP_PERIOD * 2).await;
+    community.sim.quiesce().await;
+    assert!(!holds(&community, 2).await);
+    assert_eq!(withdrawn(&seen, &community.anchor), 0);
+    assert_eq!(
+        seen.matching(|event| {
+            matches!(event, SubscriptionEvent::Membership(MembershipEvent::Forgotten {
+            community: anchor, posting_disabled_reason: Some(reason),
+        }) if *anchor == community.anchor && reason == "You left this community.")
+        }),
+        1
+    );
+}
+
 /// Finding JW2 (real app): the joiner locked while its exchange was
 /// queued, the inviter came back, and the joiner unlocked. Its outbox
 /// runs from the unlock's first step, before the communities are restored:

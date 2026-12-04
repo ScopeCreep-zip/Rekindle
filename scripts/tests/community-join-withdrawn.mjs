@@ -25,7 +25,10 @@ const stubs = {
     export const commands = { getCommunityDetails: async () => details };
     export function setDetails(value) { details = value; }
   `,
-  "../../stores/toast.store": "export function addToast() {}",
+  "../../stores/toast.store": `
+    export const toasts = [];
+    export function addToast(message, type) { toasts.push({ message, type }); }
+  `,
   "../../utils/transformers": `
     export function transformChannel(channel) { return { ...channel, type: channel.channelType }; }
     export function transformMember() {}
@@ -62,6 +65,9 @@ const resolver = registerHooks({
 const { reduceSubscriptionMembership } = await import(members.href);
 const { setDetails } = await import(
   `data:text/javascript,${encodeURIComponent(stubs["../../ipc/commands"])}`
+);
+const { toasts } = await import(
+  `data:text/javascript,${encodeURIComponent(stubs["../../stores/toast.store"])}`
 );
 const { communityState, setCommunityState } = await import(communityStore.href);
 resolver.deregister();
@@ -138,8 +144,7 @@ test("the Host withdrawal ends the open window's key wait even if another key st
   const community = "community-anchor";
   const status = { state: "pending", have: null, need: 1, sinceMs: 1000 };
   const keyEvent = { governance: { keyStatus: { community, status } } };
-  const reasonText =
-    "The inviter refused this join. This invite has already been used. Ask for a new invite.";
+  const reasonText = "This invite has already been used. Ask for a new invite.";
 
   setCommunityState("communities", community, { id: community });
   reduceSubscriptionMembership(keyEvent);
@@ -216,11 +221,13 @@ test("the Host withdrawal ends the open window's key wait even if another key st
 test("a voluntary departure drops the row and publishes a terminal posting reason", () => {
   const community = "left-hall";
   const reason = "You left this community.";
+  const beforeLeave = toasts.length;
   setCommunityState("communities", community, { id: community });
   reduceSubscriptionMembership({
     membership: { forgotten: { community, postingDisabledReason: reason } },
   });
   assert.equal(communityState.communities[community], undefined);
+  assert.equal(toasts.length, beforeLeave);
   assertComposerBlocked(undefined, undefined, reason, communityState.leftPostingReasons[community]);
   reduceSubscriptionMembership({ membership: { selfJoined: { community, name: "Left Hall" } } });
   assert.equal(communityState.leftPostingReasons[community], undefined);

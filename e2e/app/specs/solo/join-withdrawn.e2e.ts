@@ -33,37 +33,12 @@ import {
 } from "../../journeys.ts";
 import { expectPostingDisabled } from "../../posting.ts";
 import { shot } from "../../shots.ts";
+import { recordToasts, toasts } from "../../toasts.ts";
 
 const COMMUNITY = `Refusal Hall ${Date.now() % 100000}`;
 /** The Host's words for an invite whose one use is taken. */
 const USED_UP = "This invite has already been used";
-const WITHDRAWAL = `The inviter refused this join. ${USED_UP}. Ask for a new invite.`;
-
-/** From now on, record in the page the text of every toast added (a toast dismisses itself, so it is counted as it appears). */
-async function recordToasts(): Promise<void> {
-  await browser.execute(() => {
-    const w = window as unknown as { __toasts?: string[] };
-    const toasts: string[] = [];
-    w.__toasts = toasts;
-    const seen = new WeakSet<Element>();
-    const note = (): void => {
-      for (const t of Array.from(document.querySelectorAll(".toast-item"))) {
-        if (seen.has(t)) continue;
-        seen.add(t);
-        toasts.push((t.textContent ?? "").trim());
-      }
-    };
-    note();
-    new MutationObserver(note).observe(document.body, { subtree: true, childList: true });
-  });
-}
-
-/** Every toast added since `recordToasts`, by text. */
-async function toasts(): Promise<string[]> {
-  return (await browser.execute(
-    () => (window as unknown as { __toasts?: string[] }).__toasts ?? []
-  )) as string[];
-}
+const WITHDRAWAL = `${USED_UP}. Ask for a new invite.`;
 
 describe("a join the inviter refuses after it returned is withdrawn, in the Host's words", function () {
   this.timeout(2_400_000);
@@ -103,7 +78,7 @@ describe("a join the inviter refuses after it returned is withdrawn, in the Host
 
   it("Ari unlocks: his retried join is refused, the community leaves his list and the Host's words show once", async () => {
     await unlock(browser, me);
-    await recordToasts();
+    await recordToasts(browser);
     // The community window open before the retried join is refused (a round
     // trip to Cara): it keeps the community and shows the withdrawal in place,
     // in the Host's words, and the banner stays (JW ruling; LF2: no Forgotten
@@ -174,7 +149,7 @@ describe("a join the inviter refuses after it returned is withdrawn, in the Host
     let seen: string[] = [];
     await waitUntil(
       async () => {
-        seen = await toasts();
+        seen = await toasts(browser);
         return seen.some((t) => t.includes(USED_UP));
       },
       NET_WAIT_MS * 2,
@@ -198,6 +173,6 @@ describe("a join the inviter refuses after it returned is withdrawn, in the Host
     await shot("withdrawn-list");
     // Never a second notice for the same withdrawal.
     await browser.pause(5000);
-    expect((await toasts()).filter((t) => t.includes(USED_UP))).toHaveLength(1);
+    expect((await toasts(browser)).filter((t) => t.includes(USED_UP))).toHaveLength(1);
   });
 });

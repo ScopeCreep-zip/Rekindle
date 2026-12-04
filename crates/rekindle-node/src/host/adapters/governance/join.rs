@@ -45,6 +45,16 @@ impl HostGovernance {
         // banned is no current member, so it joins again.
         let lock = self.ctx.community_joins.of(&id);
         let _joining = lock.lock().await;
+        if self
+            .ctx
+            .communities
+            .map()
+            .read()
+            .get(&id)
+            .is_some_and(|state| state.departing)
+        {
+            return Err("The previous leave is still completing.".to_owned().into());
+        }
         if let Some(joined) = self.already_joined(&id).await {
             return Ok(joined);
         }

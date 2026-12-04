@@ -9,6 +9,7 @@ mod bootstrap;
 #[cfg(test)]
 mod bootstrap_tests;
 mod channel_post;
+mod community_end;
 pub(crate) mod dht_write;
 mod dm;
 mod forum_starters;
@@ -41,6 +42,7 @@ use stored::stored_of;
 
 pub(super) use channel_post::pending_thread_replies;
 pub use channel_post::{post_of_row, ChannelPosts};
+pub(crate) use community_end::{cancel_community_work, MEMBERSHIP_ENDED};
 pub use dht_write::save_unsent;
 pub use dm::OutboxSlot;
 pub use governance_op::{GovernanceOps, Published};

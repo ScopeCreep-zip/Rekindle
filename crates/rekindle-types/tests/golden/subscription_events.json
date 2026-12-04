@@ -1457,7 +1457,7 @@
         "op": "1111111111111111111111111111111111111111111111111111111111111111",
         "postingDisabledReason": "Posting is disabled because the join was refused.",
         "reason": "INVITE_USED_UP",
-        "reasonText": "The inviter refused this join. This invite has already been used. Ask for a new invite."
+        "reasonText": "This invite has already been used. Ask for a new invite."
       }
     }
   },
