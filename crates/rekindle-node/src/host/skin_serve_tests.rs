@@ -1,7 +1,7 @@
 //! `SkinGet`, `SkinFile` and `SkinChanged` through `HostApi::call` on an
 //! offline host (plan E7.7.2 "`skin://` scheme", "Apply"): before unlock
 //! the login skin applies and only its files are served; a library
-//! package is served `no-store`, a built-in `immutable`; an unknown
+//! stylesheet is served `no-store`, a built-in image `immutable`. An unknown
 //! address or a path outside the scheme's shape is refused; choosing a
 //! skin announces it to every window; role tag colours follow the shown
 //! skin, an imported one too (plan E7.2 slice 4); `SkinFrames` answers the
@@ -34,7 +34,7 @@ fn file(path: String) -> IpcRequest {
 }
 
 #[tokio::test]
-async fn the_login_skin_applies_before_unlock_and_is_served_immutable() {
+async fn the_login_skin_serves_fresh_css_and_immutable_images() {
     let dir = tempfile::tempdir().unwrap();
     let host = offline_host(&dir).await;
     let canonical = validate::run(builtin::PACKS[0].bytes).unwrap();
@@ -51,6 +51,17 @@ async fn the_login_skin_applies_before_unlock_and_is_served_immutable() {
     assert_eq!(applied.id, builtin::DEFAULT);
     assert_eq!(applied.tokens_href, serve::tokens_href(&a));
     assert_eq!(applied.base, SkinBase::Dark);
+    assert!(applied.tokens_href.ends_with("/tokens.css?generated"));
+    let image_href = applied
+        .images
+        .first()
+        .expect("the built-in serves shared art");
+    let image_path = image_href.strip_prefix(serve::origin()).unwrap();
+    let image: SkinServed = data(
+        host.call(Caller::shell(), file(image_path.to_owned()))
+            .await,
+    );
+    assert_eq!(image.cache_control, serve::Cache::Immutable.header());
     // The TUI's palette subset rides the same answer (plan E7.7.2).
     let resolved = serve::stylesheet(&canonical.bytes, &a).unwrap();
     assert_eq!(applied.palette, resolved.palette);
@@ -60,7 +71,7 @@ async fn the_login_skin_applies_before_unlock_and_is_served_immutable() {
             .await,
     );
     assert!(css.content_type.starts_with("text/css"));
-    assert_eq!(css.cache_control, serve::Cache::Immutable.header());
+    assert_eq!(css.cache_control, serve::Cache::NoStore.header());
     assert!(String::from_utf8(css.bytes)
         .unwrap()
         .starts_with("@layer skin {"));
@@ -190,7 +201,7 @@ async fn one_hosts_helper_cannot_change_the_builtins_another_host_serves() {
             .call(Caller::shell(), file(format!("/{a}/tokens.css")))
             .await,
     );
-    assert_eq!(css.cache_control, serve::Cache::Immutable.header());
+    assert_eq!(css.cache_control, serve::Cache::NoStore.header());
     // What the process keeps is the committed pack, so the lying host now
     // serves XGlow's own bytes too, never its helper's answer.
     let again: SkinApplied = data(lying.call(Caller::shell(), get(&xglow)).await);
