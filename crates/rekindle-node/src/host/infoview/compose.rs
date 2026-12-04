@@ -29,6 +29,7 @@ pub(super) async fn view(
         InfoviewSubject::Friend { public_key } => friend(ctx, public_key).await?,
         InfoviewSubject::FriendGroup { group_id } => vec![group(ctx, *group_id)?],
         InfoviewSubject::Community { community } => community_page(ctx, community).await?,
+        InfoviewSubject::GroupDm { group_id } => vec![group_dm(ctx, group_id).await?],
     };
     Ok(InfoviewView {
         subject: subject.clone(),
@@ -220,6 +221,23 @@ fn group(ctx: &DaemonContext, group_id: Option<i64>) -> Result<InfoviewSection, 
             online: online.into_iter().map(Friend::of).collect(),
             offline: offline.into_iter().map(Friend::of).collect(),
         }
+    })
+}
+
+/// A group DM's name and roster, using the same labels as the group chat.
+async fn group_dm(ctx: &DaemonContext, group_id: &str) -> Result<InfoviewSection, IpcResponse> {
+    if group_id.len() != 32 || !group_id.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(IpcResponse::error(400, "invalid group id"));
+    }
+    ctx.require_owner()?;
+    let host = crate::host::adapters::friends::HostFriends::of(ctx);
+    let group = rekindle_transport::operations::group_dm::find(&host, group_id)
+        .await
+        .map_err(|e| IpcResponse::error(500, format!("group not read: {e}")))?
+        .ok_or_else(|| IpcResponse::error(404, "not in that group"))?;
+    Ok(InfoviewSection::GroupDmMembers {
+        name: group.name,
+        members: group.members,
     })
 }
 

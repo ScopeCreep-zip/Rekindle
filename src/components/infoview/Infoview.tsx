@@ -233,6 +233,25 @@ const Section: Component<{ section: InfoviewSection }> = (props) => (
         </section>
       )}
     </Match>
+    <Match when={props.section.type === "groupDmMembers" && props.section}>
+      {(s) => (
+        <section
+          class="infoview-section"
+          aria-label={s().name}
+          data-infoview-section="groupDmMembers"
+        >
+          <div class="infoview-section-title">{s().name}</div>
+          <div class="infoview-meta">
+            {s().members.length} {s().members.length === 1 ? "member" : "members"}
+          </div>
+          <ul class="infoview-list">
+            <For each={s().members}>
+              {(m) => <li class="infoview-row infoview-text">{m.label}</li>}
+            </For>
+          </ul>
+        </section>
+      )}
+    </Match>
     <Match when={props.section.type === "communityHeader" && props.section}>
       {(s) => (
         <section class="infoview-section" aria-label={s().name}>

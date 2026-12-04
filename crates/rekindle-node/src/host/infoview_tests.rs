@@ -438,7 +438,7 @@ async fn a_community_page_counts_us_and_the_members_its_beats_show_present() {
 
 /// `InfoviewGet { Selection }` for `window`, answered as JSON: its
 /// `subject` is never `selection` (plan E7.15, IV5).
-async fn get_selection(host: &Host, window: &str) -> InfoviewView {
+pub(super) async fn get_selection(host: &Host, window: &str) -> InfoviewView {
     let request = IpcRequest::InfoviewGet {
         subject: InfoviewSubject::Selection,
         window: window.to_owned(),

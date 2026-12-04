@@ -578,5 +578,11 @@ fn infoview_subject_samples(add: &mut impl FnMut(&str, Value)) {
             community: "VLD0:community".into(),
         }),
     );
+    add(
+        "infoview.subject.groupDm",
+        to(S::GroupDm {
+            group_id: "g1".into(),
+        }),
+    );
     add("infoview.subject.selection", to(S::Selection));
 }

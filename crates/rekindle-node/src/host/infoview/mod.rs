@@ -90,15 +90,16 @@ fn resolved(ctx: &DaemonContext, window: &str, asked: &InfoviewSubject) -> Infov
         Some(SkinSelection::Community { community, .. }) => {
             InfoviewSubject::Community { community }
         }
-        // The subject set has no page for a server, a transfer, a media
-        // file or a room (design §2.2): with none of its subjects selected
-        // the page is our own, as with nothing selected.
+        // A group conversation has its own roster page.
+        Some(SkinSelection::Group { group_id }) => InfoviewSubject::GroupDm { group_id },
+        // The subject set has no page for a server, a transfer or a media
+        // file (design §2.2): with none of its subjects selected the page is
+        // our own, as with nothing selected.
         None
         | Some(
             SkinSelection::Server { .. }
             | SkinSelection::Transfer { .. }
-            | SkinSelection::Media { .. }
-            | SkinSelection::Group { .. },
+            | SkinSelection::Media { .. },
         ) => InfoviewSubject::Own,
     }
 }
