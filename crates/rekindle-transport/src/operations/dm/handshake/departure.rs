@@ -1,6 +1,6 @@
 //! Group departures retain the signed route profile after local deletion.
 
-use rekindle_codec::capnp_codec::direct::{ContentHint, DirectBody, DmTypeId};
+use rekindle_codec::capnp_codec::direct::{ContentHint, DirectBody, DmFrame, DmTypeId, FrameBody};
 use rekindle_types::group_dm::GroupDmRosterMember;
 
 use super::{answered, attempt_call, client_id, commit, encode, Answered, Rejection};
@@ -38,7 +38,7 @@ pub(super) async fn attempt_receipted(
                 host,
                 to,
                 kind,
-                body.to_vec(),
+                body.clone(),
                 profile_record_key.clone(),
                 true,
             )
@@ -57,8 +57,8 @@ pub(super) async fn attempt_receipted(
     outcome
 }
 
-/// Queue a departure locally. The outbox opens or uses the pairwise
-/// session after the group or invite has been removed.
+/// Queue the departure after local removal. An established session can
+/// end as soon as the queued ciphertext no longer needs it.
 pub(crate) async fn enqueue_departure(
     host: &dyn FriendHost,
     member: GroupDmRosterMember,
@@ -67,16 +67,46 @@ pub(crate) async fn enqueue_departure(
     if let Some(id) = friend_control::to_chain(host, &member.identity, body).await? {
         return Ok(id);
     }
-    let kind = body.type_id();
-    queue(
-        host,
-        &member.identity,
-        kind,
-        body.encode()?,
-        member.profile_record_key,
-        false,
-    )
-    .await
+    let to = &member.identity;
+    let encoded = body.encode()?;
+    let Some(frame) = frame::departure_frame(host, to, body).await? else {
+        return queue(
+            host,
+            to,
+            body.type_id(),
+            encoded,
+            member.profile_record_key,
+            false,
+        )
+        .await;
+    };
+    let established = matches!(&frame.body, FrameBody::Ratchet(_));
+    let id = queue_wire(host, to, &frame, encoded, member.profile_record_key, false).await?;
+    if established {
+        crate::operations::group_dm::drop_sessions(host, &[member.identity]).await;
+    }
+    Ok(id)
+}
+
+async fn queue_wire(
+    host: &dyn FriendHost,
+    to: &str,
+    frame: &DmFrame,
+    body: Vec<u8>,
+    profile_record_key: String,
+    retried: bool,
+) -> Result<String, FriendError> {
+    let kind = match &frame.body {
+        FrameBody::PreKeyInit(init) => init.first_type_id,
+        FrameBody::Ratchet(_) | FrameBody::Sealed(_) => frame.type_id,
+    };
+    let payload = encode(&Framed::DepartureWire {
+        datagram: frame::wire(frame)?,
+        body,
+        profile_record_key,
+        retried,
+    })?;
+    commit(host, to, client_id(host, kind), payload).await
 }
 
 async fn queue(
@@ -119,13 +149,7 @@ pub(super) async fn frame_departure(
             Some(profile),
         )
         .await?;
-        let payload = encode(&Framed::DepartureWire {
-            datagram: frame::wire(&frame)?,
-            body: body.to_vec(),
-            profile_record_key: profile.to_owned(),
-            retried,
-        })?;
-        commit(host, to, client_id(host, kind), payload).await?;
+        queue_wire(host, to, &frame, body.to_vec(), profile.to_owned(), retried).await?;
         Ok::<_, FriendError>(())
     };
     match framed.await {

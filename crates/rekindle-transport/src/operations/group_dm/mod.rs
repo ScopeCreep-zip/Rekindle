@@ -329,7 +329,7 @@ pub async fn decline(host: &dyn FriendHost, group_id: &str) -> Result<(), Friend
 }
 
 /// Leave `group_id`: our state of it is deleted and the leave goes to
-/// every other member, who each rotate their own key. The outbox frames
+/// every other member, who each rotate their own key. The outbox sends
 /// each departure independently of the local deletion.
 ///
 /// # Errors

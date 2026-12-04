@@ -188,6 +188,31 @@ pub async fn ratchet_frame_at(
     ratchet_frame_using(host, to, body, hint, at, sent_at_ms, None).await
 }
 
+/// Frame a departure using only local state, leaving first contact to the outbox.
+pub(super) async fn departure_frame(
+    host: &dyn FriendHost,
+    to: &str,
+    body: &DirectBody,
+) -> Result<Option<DmFrame>, FriendError> {
+    let local = host.local_party()?;
+    let peer = peer_address(to)?;
+    let db = host.db()?;
+    let plaintext = content(
+        body,
+        ContentHint::Default,
+        Position::default(),
+        host.clock().now_ms(),
+    )?;
+    let kind = body.type_id();
+    match ratchet::encrypt_and_record_outbound(&db, &local, &peer, &plaintext, &ad_extra(kind))
+        .await
+    {
+        Ok(outgoing) => Ok(Some(outgoing_frame(local.owner(), kind, outgoing))),
+        Err(RatchetError::Crypto(CryptoError::NoSession(_))) => Ok(None),
+        Err(error) => Err(ratchet_error(to, error)),
+    }
+}
+
 pub(super) async fn ratchet_frame_using(
     host: &dyn FriendHost,
     to: &str,
