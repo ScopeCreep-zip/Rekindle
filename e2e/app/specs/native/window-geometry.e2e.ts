@@ -34,8 +34,7 @@ interface Published {
 
 const PUBLISHED =
   /window geometry published label="?([^"\s]+)"? left=(\d+) right=(\d+) top=(\d+) bottom=(\d+) root_width=(\d+) root_height=(\d+) scale=(\d+)/;
-// libwayland names an object `xdg_surface@N` (to 1.22) or `xdg_surface#N` (1.26, skc47t).
-const WL_GEOMETRY = /xdg_surface[@#]\d+\.set_window_geometry\((-?\d+), (-?\d+), (\d+), (\d+)\)/g;
+const WL_GEOMETRY = /xdg_surface@\d+\.set_window_geometry\((-?\d+), (-?\d+), (\d+), (\d+)\)/g;
 
 /** This worker's app log. */
 function appLog(): string {
