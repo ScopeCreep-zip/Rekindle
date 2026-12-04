@@ -71,6 +71,11 @@
     background: var(--color-xfire-bg-dark);
   }
 
+  .group-chat-header button {
+    flex: none;
+    min-block-size: 24px;
+  }
+
   /* The names comma-separated (plan E2.6 GC1), each ellipsised as the
      header narrows; a name that would shrink past its floor moves to the
      next line rather than hiding a member. The full list is the title. */

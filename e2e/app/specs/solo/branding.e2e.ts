@@ -102,6 +102,39 @@ async function menusShowXfire(): Promise<string[]> {
 const GROUP = `Brand Squad ${Date.now() % 100000}`;
 const COMMUNITY = `Brand Hall ${Date.now() % 100000}`;
 
+/** The group header's controls fit and receive their own pointer presses. */
+async function groupHeaderFindings(): Promise<string[]> {
+  return browser.execute(() => {
+    const header = document.querySelector<HTMLElement>(".group-chat-header");
+    if (!header) return ["missing group chat header"];
+    const leave = header.querySelector(".group-chat-leave");
+    if (!leave) return ["missing group Leave button"];
+
+    const box = header.getBoundingClientRect();
+    const faults: string[] = [];
+    if (header.scrollWidth > header.clientWidth || header.scrollHeight > header.clientHeight) {
+      faults.push("group chat header has scroll overflow");
+    }
+    for (const el of header.querySelectorAll("button, input, .group-chat-member")) {
+      if (!el.checkVisibility()) continue;
+      const rect = el.getBoundingClientRect();
+      const name = el.getAttribute("aria-label") || el.textContent?.trim() || el.tagName;
+      if (
+        rect.left < box.left - 1 ||
+        rect.right > box.right + 1 ||
+        rect.top < box.top - 1 ||
+        rect.bottom > box.bottom + 1
+      ) {
+        faults.push(`${name} extends outside the group header`);
+      }
+      if (!el.matches("button, input")) continue;
+      const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      if (!el.contains(hit)) faults.push(`${name}'s centre misses its control`);
+    }
+    return faults;
+  });
+}
+
 /**
  * Where the window `browser` is in fails to draw the Rekindle mark on the
  * nodes `marks`, in each layout it can lay (ADR 0024): authored, then
@@ -116,6 +149,9 @@ async function markFindings(w: SkinWindow, file: string, marks: string[]): Promi
     await shot(`${file}-${w.label}-marks-${mode}`);
     for (const f of await marksUnbranded(marks)) found.push(`${w.label} ${mode}: ${f}`);
     for (const f of await controlsOutOfReach()) found.push(`${w.label} ${mode}: ${f}`);
+    if (w.label === "group-chat") {
+      for (const f of await groupHeaderFindings()) found.push(`${w.label} ${mode}: ${f}`);
+    }
   };
   if (nativeWayland(browser)) {
     await waitUntil(
