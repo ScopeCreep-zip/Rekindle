@@ -562,7 +562,7 @@
 '.profile-editor-input' = { on = ["--color-xfire-bg 80% over --color-xfire-bg-panel"] }
 '.profile-editor-textarea' = { on = ["--color-xfire-bg 80% over --color-xfire-bg-panel"] }
 '.message-list-mod-btn' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
-'.message-list-mod-btn:hover' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
+'.message-list-mod-btn:hover:not(:disabled)' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
 '.message-list-selection-count' = { on = ["--color-xfire-accent 15% over --color-xfire-bg"] }
 '.message-list-selection-btn' = { on = ["--color-xfire-accent 15% over --color-xfire-accent 15% over --color-xfire-bg"], on_hover = ["--color-xfire-accent 25% over --color-xfire-accent 15% over --color-xfire-bg"] }
 '.attachment-card-icon' = { on = ["--color-xfire-bg 88% over --color-xfire-bg-dark", "--color-xfire-bg 88% over --color-xfire-bg-panel", "--color-xfire-bg 88% over --color-xfire-bg-chat"] }

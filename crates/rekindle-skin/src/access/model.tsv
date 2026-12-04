@@ -554,8 +554,8 @@
 .message-link-preview-title	text	var(--color-xfire-text-primary)	--color-xfire-bg-secondary	1.0	false
 .message-list-mod-btn	text	var(--color-xfire-text-dim)	--color-xfire-bg-chat	1.0	false
 .message-list-mod-btn	text	var(--color-xfire-text-dim)	--color-xfire-bg-panel	1.0	false
-.message-list-mod-btn:hover	text	var(--color-xfire-text)	--color-xfire-bg-chat	1.0	false
-.message-list-mod-btn:hover	text	var(--color-xfire-text)	--color-xfire-bg-panel	1.0	false
+.message-list-mod-btn:hover:not(:disabled)	text	var(--color-xfire-text)	--color-xfire-bg-chat	1.0	false
+.message-list-mod-btn:hover:not(:disabled)	text	var(--color-xfire-text)	--color-xfire-bg-panel	1.0	false
 .message-list-selection-btn	text	var(--color-xfire-text)	--color-xfire-accent 15% over --color-xfire-accent 15% over --color-xfire-bg	1.0	false
 .message-list-selection-btn	text hovered	var(--color-xfire-text)	--color-xfire-accent 25% over --color-xfire-accent 15% over --color-xfire-bg	1.0	false
 .message-list-selection-count	text	var(--color-xfire-text)	--color-xfire-accent 15% over --color-xfire-bg	1.0	false
