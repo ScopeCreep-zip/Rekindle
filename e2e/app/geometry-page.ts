@@ -119,11 +119,42 @@ export function geometryLib(): void {
       h: parseFloat(b.height),
     };
   };
+  /**
+   * How far the text `el` shows runs past its padding box sideways: each text
+   * node's glyphs, cut by every clipping box between it and `el` (a Host
+   * label's text span clips and ellipsizes on its own). A child's art drawn
+   * past `el` is no text (a pack tab's button art, outdented 4 px around its
+   * text node: a 68 px Communities tab scrolled to 72, crit49).
+   */
+  const textSpill = (el: Element): number => {
+    const r = el.getBoundingClientRect();
+    const s = getComputedStyle(el);
+    const left = r.left + parseFloat(s.borderLeftWidth);
+    const right = r.right - parseFloat(s.borderRightWidth);
+    let spill = 0;
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      if (!(n.textContent ?? "").trim()) continue;
+      const range = document.createRange();
+      range.selectNodeContents(n);
+      for (const g of Array.from(range.getClientRects())) {
+        let x0 = g.left, x1 = g.right;
+        for (let a = n.parentElement; a && a !== el; a = a.parentElement) {
+          if (!clips(getComputedStyle(a))) continue;
+          const c = a.getBoundingClientRect();
+          x0 = Math.max(x0, c.left); x1 = Math.min(x1, c.right);
+        }
+        if (x1 - x0 >= 0.5) spill = Math.max(spill, left - x0, x1 - right);
+      }
+    }
+    return spill;
+  };
   w.__geo = {
     describe,
     shown,
     visibleRect,
     pressBox,
+    textSpill,
     /** Visible interactive and text elements under `root`, outside the overlays. */
     candidates(root: Element, skip: string[]): { el: Element; box: Box }[] {
       const out: { el: Element; box: Box }[] = [];
@@ -261,6 +292,8 @@ export function textOverflows(rootEl: Element, skip: string[]): { el: string; sc
     if (s.display.startsWith("inline") && s.display !== "inline-block" && s.display !== "inline-flex") continue;
     if (s.overflowX === "auto" || s.overflowX === "scroll") continue;
     if (el.scrollWidth <= el.clientWidth + 1) continue;
+    // What scrolls is a child's art, not words (textSpill).
+    if (g.textSpill(el) <= 1) continue;
     if (s.textOverflow === "ellipsis" && s.overflowX !== "visible") continue;
     out.push({ el: g.describe(el), scrollWidth: el.scrollWidth, clientWidth: el.clientWidth });
   }
