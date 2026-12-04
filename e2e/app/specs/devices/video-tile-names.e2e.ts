@@ -14,6 +14,13 @@
 // remote tile must read "Bob" at every sample. A voice channel opens the
 // microphone and a camera opens video capture: Linux only (no TCC prompt on
 // the Mac).
+//
+// The second case proves the webcam itself works end to end: Bob's own
+// preview and Alice's tile for him both show live camera frames (a picture
+// with detail that keeps changing), not a blank or frozen canvas. Only Bob
+// opens the camera: Rekindle is the sole opener of the device (`v4l2src`
+// on `/dev/videoN`, rekindle-video-capture/src/device.rs), so a second app
+// on the same machine could not stream it at the same time.
 
 import { expect, multiRemoteBrowser } from "@wdio/globals";
 import type { Browser } from "webdriverio";
@@ -67,6 +74,50 @@ async function remoteLabels(b: Browser): Promise<string[]> {
         (t.querySelector(".call-stage-tile-name")?.textContent ?? "").replace(/\s+/g, " ").trim()
       )
   )) as string[];
+}
+
+/** Luma of a stage tile's canvas, downsampled to 32x24 (the decoder and
+ *  the local preview both draw with a 2D context). `mirror` picks our own
+ *  camera's tile; otherwise the first remote tile. Null when no such tile. */
+async function tileLuma(b: Browser, mirror: boolean): Promise<number[] | null> {
+  return (await b.execute((own: boolean) => {
+    const tile = Array.from(document.querySelectorAll(".call-stage-tile")).find(
+      (t) => t.classList.contains("call-stage-tile-mirror") === own
+    );
+    const src = tile?.querySelector<HTMLCanvasElement>(".call-stage-tile-canvas");
+    if (!src || src.width === 0 || src.height === 0) return null;
+    const small = document.createElement("canvas");
+    small.width = 32;
+    small.height = 24;
+    const ctx = small.getContext("2d");
+    if (!ctx) return null;
+    ctx.drawImage(src, 0, 0, 32, 24);
+    const px = ctx.getImageData(0, 0, 32, 24).data;
+    const out: number[] = [];
+    for (let i = 0; i < px.length; i += 4)
+      out.push(0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]);
+    return out;
+  }, mirror)) as number[] | null;
+}
+
+/** Whether a tile shows live camera frames: two samples 1.5 s apart, each
+ *  with detail (luma spread), and different from each other (a frozen
+ *  decoder or a static placeholder repeats the same picture; a real sensor
+ *  never does). Returns the numbers for the log. */
+async function liveFrames(
+  b: Browser,
+  mirror: boolean
+): Promise<{ spread: number[]; change: number }> {
+  const one = await tileLuma(b, mirror);
+  await new Promise((r) => setTimeout(r, 1500));
+  const two = await tileLuma(b, mirror);
+  if (!one || !two) return { spread: [], change: 0 };
+  const spread = [one, two].map((l) => {
+    const mean = l.reduce((x, y) => x + y, 0) / l.length;
+    return Math.sqrt(l.reduce((x, y) => x + (y - mean) ** 2, 0) / l.length);
+  });
+  const change = one.reduce((x, y, i) => x + Math.abs(y - two[i]), 0) / one.length;
+  return { spread, change };
 }
 
 describe("a community call's video tiles carry the Host's names (VN2)", function () {
@@ -145,6 +196,24 @@ describe("a community call's video tiles carry the Host's names (VN2)", function
       off: [],
       last: [bob.displayName],
       hexRuns: [],
+    });
+  });
+
+  // Runs on the call the first case left up: Bob's camera is still on.
+  it("Bob's webcam shows live frames in his preview and on Alice's tile", async () => {
+    const a = app("alice");
+    const b = app("bob");
+    const own = await liveFrames(b, true);
+    const remote = await liveFrames(a, false);
+    console.log(
+      `[video-live] Bob's preview spread ${JSON.stringify(own.spread)} change ${own.change}; Alice's tile spread ${JSON.stringify(remote.spread)} change ${remote.change}`
+    );
+    await shot("video-live");
+    const live = (f: { spread: number[]; change: number }) =>
+      f.spread.length === 2 && f.spread.every((x) => x > 4) && f.change > 0.5;
+    expect({ bobPreview: live(own), aliceTile: live(remote) }).toEqual({
+      bobPreview: true,
+      aliceTile: true,
     });
   });
 });
