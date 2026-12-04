@@ -125,21 +125,21 @@ const ChannelList: Component<ChannelListProps> = (props) => {
           <Show when={props.onSetNotification}>
             <ContextMenu.Item
               class="context-menu-item"
-              onSelect={() => props.onSetNotification!(channel.id, "all")}
+              onSelect={() => props.onSetNotification?.(channel.id, "all")}
             >
               <SkinGlyph name="bell" class="context-menu-icon" />
               Notify: All
             </ContextMenu.Item>
             <ContextMenu.Item
               class="context-menu-item"
-              onSelect={() => props.onSetNotification!(channel.id, "mentions")}
+              onSelect={() => props.onSetNotification?.(channel.id, "mentions")}
             >
               <SkinGlyph name="bell" class="context-menu-icon" />
               Notify: Mentions
             </ContextMenu.Item>
             <ContextMenu.Item
               class="context-menu-item"
-              onSelect={() => props.onSetNotification!(channel.id, "nothing")}
+              onSelect={() => props.onSetNotification?.(channel.id, "nothing")}
             >
               <SkinGlyph name="bell" class="context-menu-icon" />
               Notify: Nothing

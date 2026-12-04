@@ -55,13 +55,14 @@ describe("a stage's raise hand is shown, disabled with the Host's reason (PN1)",
     const symbiosis = await applySkin(browser, me, "Symbiosis");
     peers = await startFleet(["Cara"]);
     const [cara] = peers;
-    const anchor = await peerCreateCommunity(cara!, COMMUNITY);
-    const catalogue = (await cara!.cli(["community", "permissions"])) as Catalogue;
+    if (!cara) throw new Error("the fleet did not start the stage owner");
+    const anchor = await peerCreateCommunity(cara, COMMUNITY);
+    const catalogue = (await cara.cli(["community", "permissions"])) as Catalogue;
     const bit = catalogue.groups
       .flatMap((g) => g.permissions)
       .find((p) => p.key === "REQUEST_TO_SPEAK")?.bit;
     if (!bit) throw new Error("the catalogue names no REQUEST_TO_SPEAK");
-    const made = (await peerReviewed(cara!, [
+    const made = (await peerReviewed(cara, [
       "channel",
       "create",
       "-c",
@@ -72,7 +73,7 @@ describe("a stage's raise hand is shown, disabled with the Host's reason (PN1)",
       "stage",
     ])) as { id?: string } | null;
     if (!made?.id) throw new Error("the Host did not return the stage's id");
-    await peerReviewed(cara!, [
+    await peerReviewed(cara, [
       "community",
       "channel",
       "overwrite",
@@ -86,7 +87,7 @@ describe("a stage's raise hand is shown, disabled with the Host's reason (PN1)",
       "--deny",
       `0x${BigInt(bit).toString(16)}`,
     ]);
-    await joinCommunity(browser, me, await peerInvite(cara!, anchor), COMMUNITY);
+    await joinCommunity(browser, me, await peerInvite(cara, anchor), COMMUNITY);
     await openCommunity(browser, COMMUNITY);
     await skinShown(browser, symbiosis);
     // Its tree in either layout (ADR 0024): the stage panel is a slot both lay.
