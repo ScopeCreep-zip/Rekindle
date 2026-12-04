@@ -405,11 +405,16 @@ pub(crate) struct SignalState {
     inputs: parking_lot::Mutex<Inputs>,
     last: parking_lot::Mutex<BTreeMap<String, SkinSignalSet>>,
     poke: tokio::sync::Notify,
+    /// What a test reads at each poke (`signals_probe`).
+    #[cfg(test)]
+    pub(crate) probe: super::signals_probe::PokeProbe,
 }
 
 impl SignalState {
     /// A selection or the focus changed: recompute.
     pub(crate) fn poke(&self) {
+        #[cfg(test)]
+        self.probe.run();
         self.poke.notify_one();
     }
 

@@ -51,6 +51,8 @@ pub(crate) mod serve;
 mod shown;
 pub(crate) mod signals;
 #[cfg(test)]
+mod signals_probe;
+#[cfg(test)]
 mod signals_tests;
 mod trial;
 mod world;

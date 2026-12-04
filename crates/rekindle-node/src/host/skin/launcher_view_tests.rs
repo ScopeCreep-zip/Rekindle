@@ -136,7 +136,18 @@ async fn a_view_switch_pressed_in_the_popup_reaches_its_signals() {
         node: "TabServerButton".into(),
         action: SkinAction::ShowView(EngineView::Servers),
     };
+    // The view the launcher holds at each poke: one poke, after the
+    // record, so the popup's next set carries the view pressed.
+    let seen = std::sync::Arc::new(parking_lot::Mutex::new(Vec::new()));
+    let ctx = std::sync::Arc::downgrade(&host.ctx);
+    let at_poke = std::sync::Arc::clone(&seen);
+    host.ctx.skin.signals.probe.set(move || {
+        if let Some(ctx) = ctx.upgrade() {
+            at_poke.lock().push(ctx.skin.views.get(LAUNCHER));
+        }
+    });
     let response = host.call(Caller::shell(), pressed).await;
+    assert_eq!(*seen.lock(), [EngineView::Servers]);
     let IpcResponse::Ok { data, .. } = response else {
         panic!("pressing the rail's Servers tab: {response:?}");
     };
