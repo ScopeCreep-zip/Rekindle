@@ -133,16 +133,11 @@ impl HostGovernance {
         }
     }
 
-    /// Leave `membership`'s community; `end` names why (our leave, or a
-    /// refused join withdrawn) and so the event its frontends hear.
+    /// Leave `membership`'s community once, serialized with joins and
+    /// withdrawals. A held departure is resumed by the unlock stage.
     ///
-    /// A joiner whose own `MemberJoined` our merged state never admitted
-    /// (it lost a single-use race, or the inviter refused it) withdraws
-    /// locally only (plan SU1, the withdrawal decision): there is nothing
-    /// on the DAG to undo and the join can never become valid (ADR 0011:
-    /// membership is the merged state's alone), so it authors no
-    /// `MemberLeft`, no `Departed` beat and no departure notice, and drops
-    /// the community's tasks, keys, leases, rows and queued ops.
+    /// An unadmitted join withdraws locally (plan SU1). It authors no
+    /// `MemberLeft`, `Departed` beat or departure notice.
     ///
     /// # Errors
     /// The transport is down, no identity is unlocked, or forgetting the
@@ -150,20 +145,26 @@ impl HostGovernance {
     pub(crate) async fn leave(
         &self,
         membership: &rekindle_transport::CommunityMembership,
-        end: HoldEnd,
     ) -> Result<(), String> {
-        let id = membership.anchor.clone();
-        let transport = self.transport().map_err(|e| e.to_string())?;
-        if matches!(end, HoldEnd::JoinWithdrawn(..) | HoldEnd::JoinRefusedAtOnce) {
-            return self.withdraw_locally(&transport, &id, end).await;
-        }
         // Join, voluntary leave and a retried refusal can all target the
         // same membership. Serialize their decisions through teardown.
-        let lock = self.ctx.community_joins.of(&id);
+        let lock = self.ctx.community_joins.of(&membership.anchor);
         let _joining = lock.lock().await;
-        if !self.ctx.communities.map().read().contains_key(&id) {
+        if !self.holds_community(&membership.anchor) {
             return Ok(());
         }
+        self.start_departure(membership).await
+    }
+
+    /// Start a new voluntary departure or resume one saved before unlock.
+    /// The caller holds the join lock.
+    async fn start_departure(
+        &self,
+        membership: &rekindle_transport::CommunityMembership,
+    ) -> Result<(), String> {
+        let id = membership.anchor.clone();
+        let end = HoldEnd::Left;
+        self.transport().map_err(|e| e.to_string())?;
         // The `MemberLeft` op goes on our member record first, while the
         // community's state and our pseudonym are still here (plan E3.2),
         // unless our merged state never admitted our join (decided in the
@@ -179,7 +180,7 @@ impl HostGovernance {
                     community = %id,
                     "our join is not admitted by our merged state: withdrawn locally, nothing authored"
                 );
-                return self.withdraw_locally(&transport, &id, end).await;
+                return self.withdraw_locally(&id, end).await;
             }
             // Catching up (plan E3.2 S7d-keys.8; lead rulings 2026-11-24: a
             // leave is never refused while catching up, and it takes effect
@@ -221,16 +222,30 @@ impl HostGovernance {
 
     /// Withdraw a join our merged state never admitted (plan SU1): its
     /// tasks, keys and queued ops go, then the community is forgotten;
-    /// nothing is authored.
-    async fn withdraw_locally(
-        &self,
-        transport: &rekindle_transport::TransportNode,
-        id: &str,
-        end: HoldEnd,
-    ) -> Result<(), String> {
+    /// nothing is authored. The caller holds the join lock.
+    pub(super) async fn withdraw_locally(&self, id: &str, end: HoldEnd) -> Result<(), String> {
+        // On unlock a recorded departure may resolve to Withdrawn.
+        // It still needs its final teardown.
+        let held = self
+            .ctx
+            .communities
+            .map()
+            .read()
+            .get(id)
+            .is_some_and(|state| {
+                if state.departing {
+                    end == HoldEnd::Left
+                } else {
+                    state.own_removal.is_none()
+                }
+            });
+        if !held {
+            return Ok(());
+        }
+        let transport = self.transport().map_err(|e| e.to_string())?;
         self.stop_community_tasks(id).await;
         self.ctx.mek_cache.write().remove_community(id);
-        self.forget_community(transport, id, end).await
+        self.forget_community(&transport, id, end).await
     }
 
     /// The leave's local half, at once and durably (plan E3.2 S7d-keys.8,
@@ -312,7 +327,9 @@ impl HostGovernance {
         };
         let governance = self.clone();
         self.scope().spawn_or_drop("resumed leave", async move {
-            if let Err(error) = governance.leave(&membership, HoldEnd::Left).await {
+            let lock = governance.ctx.community_joins.of(&membership.anchor);
+            let _joining = lock.lock().await;
+            if let Err(error) = governance.start_departure(&membership).await {
                 tracing::warn!(community = %membership.anchor, %error, "resumed leave not completed");
             }
         });
@@ -405,6 +422,9 @@ impl HostGovernance {
     /// after the leave), bootstrap answers, waiting posts, store entry and
     /// stored membership; `end` names the event its frontends hear.
     pub(crate) async fn forget_left_community(&self, id: &str, end: HoldEnd) -> Result<(), String> {
+        if !self.ctx.communities.map().read().contains_key(id) {
+            return Ok(());
+        }
         self.forget_join_inbox_owners(id).await;
         let cancelled = crate::host::session::forget_membership(
             &self.ctx.session,

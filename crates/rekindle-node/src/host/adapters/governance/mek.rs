@@ -81,6 +81,9 @@ impl HostGovernance {
             if !rekindle_mek_rotation::ChannelMekCache::insert(&cache, &community, scope, mek) {
                 continue;
             }
+            if scope == KeyScope::Community {
+                self.confirm_join_with_key(&community);
+            }
             restored += 1;
             if let Some(shell) = &self.ctx.shell {
                 shell.on_mek_installed(&community, scope, key_bytes, generation);
@@ -120,16 +123,21 @@ impl HostGovernance {
         if let Some(shell) = &self.ctx.shell {
             shell.on_mek_installed(community_id, scope, mek.key_bytes, mek.generation);
         }
-        {
+        let stored = {
             let guard = self.ctx.vault.lock();
             let Some(vault) = guard.as_ref() else {
                 return true;
             };
-            if let Err(e) =
-                rekindle_vault::typed::mek::persist_mek(vault, community_id, scope, &key)
-            {
-                tracing::error!(community = %community_id, %scope, error = %e, "MEK not stored");
+            match rekindle_vault::typed::mek::persist_mek(vault, community_id, scope, &key) {
+                Ok(()) => true,
+                Err(e) => {
+                    tracing::error!(community = %community_id, %scope, error = %e, "MEK not stored");
+                    false
+                }
             }
+        };
+        if stored && scope == KeyScope::Community {
+            self.confirm_join_with_key(community_id);
         }
         self.refresh_key_status(community_id);
         // The posts composed before this key are released to their writes

@@ -50,6 +50,26 @@ async fn holds_key(community: &Community, node: usize) -> bool {
     .await
 }
 
+async fn bootstrap_rows(community: &Community, node: usize) -> usize {
+    let joiner = &community.nodes[node];
+    let owner = joiner.public_key.clone().unwrap();
+    let stream = format!("bootstrap:{}", community.anchor);
+    joiner
+        .db
+        .current()
+        .unwrap()
+        .call(move |conn| {
+            Ok(
+                rekindle_db::repo::outbox::prefix_rows(conn, &owner, &stream)?
+                    .iter()
+                    .filter(|row| row.stream == stream)
+                    .count(),
+            )
+        })
+        .await
+        .unwrap()
+}
+
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn join_inbox_nobody_online() {
     let mut community = Community::create(4, 7930).await;
@@ -60,6 +80,11 @@ async fn join_inbox_nobody_online() {
         per_mille: 1000,
     });
     join(&community, 1, link).await;
+    assert_eq!(
+        bootstrap_rows(&community, 1).await,
+        1,
+        "bootstrap is queued"
+    );
     let joiner = community.pseudonym(1).await;
     // The DHT row needs a delivery attempt while its writer is unlocked.
     tokio::time::sleep(Duration::from_secs(180)).await;
@@ -76,6 +101,11 @@ async fn join_inbox_nobody_online() {
     assert!(
         holds_key(&community, 1).await,
         "the key drop reaches the joiner with the inviter still locked"
+    );
+    assert_eq!(
+        bootstrap_rows(&community, 1).await,
+        0,
+        "catch-up completes the join and removes its bootstrap retry"
     );
 }
 

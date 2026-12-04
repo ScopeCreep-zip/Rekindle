@@ -7,7 +7,7 @@
 //! already knows (`rekindle_governance_runtime::anti_entropy`,
 //! `watch_ring`), and no record a member reads names a joiner it has not
 //! merged. So an exchange the inviter did not answer is a `bootstrap`
-//! outbox row (D22), tried again until it answers
+//! outbox row (D22), tried again until a peer confirms the join
 //! (`crate::host::adapters::outbox::bootstrap`); once one member merged
 //! the op, its frontier cites it and every other member's sweep finds it.
 
@@ -49,6 +49,39 @@ pub(crate) enum Exchange {
 }
 
 impl HostGovernance {
+    /// A delivered community key is evidence that a peer admitted our
+    /// membership, including when the key arrived by catch-up.
+    pub(super) fn confirm_join_with_key(&self, community: &str) {
+        let record = (self.ctx.communities.map().read().get(community))
+            .filter(|state| !state.departing && state.own_removal.is_none())
+            .and_then(|state| state.my_member_record.clone());
+        let (Some(record), Some((owner, db))) = (record, self.owner_and_db()) else {
+            return;
+        };
+        let id = community.to_owned();
+        db.fire("confirm join with community key", move |conn| {
+            rekindle_db::repo::communities::join::confirm(conn, &owner, &id, &record)
+        });
+    }
+
+    /// A bootstrap reply can arrive after catch-up confirmed the join.
+    pub(crate) async fn join_confirmed(&self, community: &str) -> bool {
+        let Some((owner, db)) = self.owner_and_db() else {
+            return false;
+        };
+        let id = community.to_owned();
+        match db
+            .call(move |conn| rekindle_db::repo::communities::join::confirmed(conn, &owner, &id))
+            .await
+        {
+            Ok(confirmed) => confirmed,
+            Err(error) => {
+                tracing::warn!(community, %error, "join confirmation not read");
+                false
+            }
+        }
+    }
+
     /// Do we hold `community`, not removed from it (plan E3.2 S9: a removed
     /// member announces nothing)?
     pub(crate) fn holds_community(&self, community: &str) -> bool {
@@ -112,19 +145,15 @@ impl HostGovernance {
             );
             return;
         }
-        let membership = (self.ctx.communities.map().read())
-            .get(community)
-            .filter(|c| !c.departing && c.own_removal.is_none())
-            .map(super::loader::membership);
-        let Some(membership) = membership else {
+        if self.join_confirmed(community).await {
             return;
-        };
+        }
         // Every frontend hears why the community it held is gone (ADR 0019's
         // outcome rule): the withdrawal's drop of the store entry publishes
         // `JoinWithdrawn` and nothing else (`HoldEnd::JoinWithdrawn`).
         if let Err(error) = self
-            .leave(
-                &membership,
+            .withdraw_locally(
+                community,
                 super::HoldEnd::JoinWithdrawn(*refused, *refused_hash),
             )
             .await
@@ -203,6 +232,19 @@ impl HostGovernance {
             }
             Err(e) => return Exchange::Unanswered(e.to_string()),
         };
+        let Some((owner, db)) = self.owner_and_db() else {
+            return Exchange::Unanswered("the identity is locked".into());
+        };
+        let id = community.to_owned();
+        let record = joined.author_record.clone();
+        if let Err(error) = db
+            .call(move |conn| {
+                rekindle_db::repo::communities::join::confirm(conn, &owner, &id, &record)
+            })
+            .await
+        {
+            return Exchange::Unanswered(format!("join confirmation not stored: {error}"));
+        }
         for op in &walked {
             if let Err(e) = self.store_governance_op(community, op).await {
                 tracing::warn!(community, error = %e, "bootstrap op not stored");

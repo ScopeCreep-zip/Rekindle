@@ -88,7 +88,6 @@ impl HostGovernance {
             mek_generation: 0,
         };
         let joined_at = self.ctx.clock.now_ms_i64();
-        let recorded = membership.clone();
         crate::host::session::record_membership(
             &self.ctx.session,
             &self.ctx.db,
@@ -152,9 +151,12 @@ impl HostGovernance {
             .await
         {
             super::join_bootstrap::Exchange::Merged => self.announce_standing_join(&id, &outcome),
+            super::join_bootstrap::Exchange::Refused(_) if self.join_confirmed(&id).await => {
+                self.announce_standing_join(&id, &outcome);
+            }
             super::join_bootstrap::Exchange::Refused(refused) => {
                 tracing::warn!(community = %id, error = %refused, "join refused by the inviter, withdrawn");
-                self.leave(&recorded, super::HoldEnd::JoinRefusedAtOnce)
+                self.withdraw_locally(&id, super::HoldEnd::JoinRefusedAtOnce)
                     .await
                     .map_err(|e| {
                         format!("community join refused ({refused}), withdrawal failed: {e}")
@@ -162,7 +164,7 @@ impl HostGovernance {
                 return Err(super::join_bootstrap::JoinFailure::Refused(refused));
             }
             super::join_bootstrap::Exchange::Unanswered(reason) => {
-                tracing::info!(community = %id, %reason, "bootstrap exchange not answered: queued");
+                tracing::info!(community = %id, %reason, "bootstrap exchange not answered");
                 self.queue_bootstrap(&id, inviter_record, &outcome.joined)
                     .await;
                 self.announce_standing_join(&id, &outcome);

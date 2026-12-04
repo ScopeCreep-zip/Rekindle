@@ -4,18 +4,20 @@
 //! `<community>` holds the inviter's member record and the op's hash (the
 //! op itself is in our op store). Each attempt reads the inviter's
 //! current route from its `M`/6 and makes the exchange
-//! (`HostGovernance::bootstrap_exchange`); only an answered frontier
-//! settles the row `delivered`. A refusal withdraws the join as the join
-//! itself does; our leave or removal discards the row.
+//! (`HostGovernance::bootstrap_exchange`). A peer's reply or delivered
+//! community key confirms the membership and removes the row. A refusal
+//! withdraws a pending join. Our leave or removal discards the row.
 
 use std::sync::Arc;
 
 use async_trait::async_trait;
 use rekindle_outbox::{
-    AttemptOutcome, Deadline, Entry, Outbox, OutboxError, OutboxRow, StreamKind,
+    AttemptOutcome, Deadline, Entry, Outbox, OutboxDeps as _, OutboxError, OutboxRow, StateChange,
+    StreamKind,
 };
+use rekindle_types::message::SendState;
 
-use super::{HostOutbox, OutboxSlot, StreamSender};
+use super::{storage, HostOutbox, OutboxSlot, StreamSender};
 use crate::host::adapters::governance::HostGovernance;
 
 /// The reason a row of a community we left settles with.
@@ -88,6 +90,9 @@ impl StreamSender for BootstrapSender {
             return AttemptOutcome::Wedged("our MemberJoined is not held".into());
         };
         let read = governance.inviter_route(community, inviter_record).await;
+        if governance.join_confirmed(community).await {
+            return AttemptOutcome::Receipted;
+        }
         let reason = if read.is_some() {
             "the inviter's route is known dead"
         } else {
@@ -118,6 +123,9 @@ impl StreamSender for BootstrapSender {
                     .await;
                 AttemptOutcome::Superseded(refused.to_string())
             }
+            Exchange::Unanswered(_) if governance.join_confirmed(community).await => {
+                AttemptOutcome::Receipted
+            }
             Exchange::Unanswered(reason) => {
                 not_landed(community, row, &reason);
                 AttemptOutcome::Deferred
@@ -131,7 +139,8 @@ pub struct Bootstraps(Arc<Outbox<HostOutbox>>);
 
 impl Bootstraps {
     /// Commit the exchange of our `MemberJoined` (`hash`) of `community`
-    /// with the inviter whose record is `inviter_record`.
+    /// with the inviter whose record is `inviter_record`, if catch-up has
+    /// not already confirmed our membership.
     ///
     /// # Errors
     /// The storage failed, or the row is already queued.
@@ -141,14 +150,56 @@ impl Bootstraps {
         inviter_record: &str,
         hash: &[u8; 32],
     ) -> Result<(), OutboxError> {
-        let entry = Entry {
+        let row = self.0.new_row(Entry {
             kind: StreamKind::Bootstrap,
             scope: community.to_owned(),
             client_id: format!("bootstrap:{community}:{}", hex::encode(hash)),
             payload: encode(hash, inviter_record),
             deadline: Deadline::Horizon,
-        };
-        self.0.enqueue(entry, None).await.map(drop)
+        });
+        let deps = self.0.deps();
+        let (db, owner) = deps.db()?;
+        let community = community.to_owned();
+        let stored = row.clone();
+        let seq = db
+            .call(move |conn| {
+                use rekindle_db::repo::{communities::join, outbox};
+                let tx = conn.transaction()?;
+                if join::confirmed(&tx, &owner, &community)? {
+                    return Ok(None);
+                }
+                let seq = outbox::append(
+                    &tx,
+                    &outbox::NewRow {
+                        owner_key: &owner,
+                        stream: &stored.stream,
+                        client_id: &stored.client_id,
+                        kind: stored.kind.as_str(),
+                        payload: &stored.payload,
+                        next_at: stored.next_at,
+                        deadline: stored.deadline,
+                        depends_on: None,
+                    },
+                    None,
+                )?;
+                tx.commit()?;
+                Ok(Some(seq))
+            })
+            .await
+            .map_err(|error| storage(&error))?;
+        if let Some(stream_seq) = seq {
+            deps.publish(StateChange {
+                stream: row.stream,
+                stream_seq,
+                client_id: row.client_id,
+                kind: row.kind,
+                state: SendState::Queued,
+                wedge_reason: None,
+                retry: None,
+            });
+            self.0.wake();
+        }
+        Ok(())
     }
 }
 

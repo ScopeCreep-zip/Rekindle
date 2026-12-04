@@ -7,6 +7,42 @@ use super::HoldEnd;
 use crate::host::test_fixtures::{create_ann, offline_host, seed_registry_community};
 
 #[tokio::test]
+async fn a_second_teardown_of_a_withdrawn_membership_is_a_no_op() {
+    let dir = tempfile::tempdir().unwrap();
+    let host = offline_host(&dir).await;
+    let owner = create_ann(&host).await.public_key;
+    seed_registry_community(&host, &owner).await;
+    let governance = host.governance();
+    let membership = super::super::loader::membership(&host.ctx.communities.map().read()["c1"]);
+    governance
+        .forget_left_community(
+            "c1",
+            HoldEnd::JoinWithdrawn(JoinRefusal::NotAdmitted, [3; 32]),
+        )
+        .await
+        .unwrap();
+    let from = host.ctx.journal.head();
+
+    governance
+        .forget_left_community("c1", HoldEnd::Left)
+        .await
+        .unwrap();
+    governance.leave(&membership).await.unwrap();
+    governance
+        .withdraw_locally("c1", HoldEnd::JoinRefusedAtOnce)
+        .await
+        .unwrap();
+    let frames = host.ctx.journal.replay(from);
+    assert!(
+        !frames
+            .iter()
+            .any(|frame| matches!(frame, StreamFrame::Event(_))),
+        "a second teardown publishes no events: {frames:?}"
+    );
+    host.shutdown().await.unwrap();
+}
+
+#[tokio::test]
 async fn leaving_with_a_queued_bootstrap_cancels_it_and_ignores_a_late_refusal() {
     let dir = tempfile::tempdir().unwrap();
     let host = offline_host(&dir).await;
