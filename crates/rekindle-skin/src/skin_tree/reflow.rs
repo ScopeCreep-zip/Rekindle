@@ -228,6 +228,12 @@ fn show(
     if node.role == R::MenuTitle {
         return (S::Text, label(node), None);
     }
+    // A tab shows its words in flow, as its strip's other tabs do (Linux
+    // crit49 T38: the Communities tab, served the community glyph for an
+    // icon strip, stood as a bare glyph among worded tabs).
+    if matches!(node.role, R::Tab(_)) && node.label.is_some() {
+        return (S::Text, label(node), None);
+    }
     // A branded glyph is already supplied by the node's validated label.
     if node
         .label

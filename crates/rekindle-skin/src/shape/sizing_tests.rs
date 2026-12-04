@@ -91,10 +91,11 @@ fn above_the_served_maximum_is_not_authored() {
 /// where the served minimum is above the floor on some axis. The e2e specs
 /// that squeeze to the floor (pack-titles, reflow-fit, skin-alert-strip)
 /// assert the layout the size asks for, so a pack listed here is checked
-/// authored at the floor: Onyx's chat, whose authored minimum (396 x 280)
-/// fits the chat floor (396 x 323, raised to Symbiosis's reflowed flow).
+/// authored at the floor: Onyx's chat (396 x 280) in the chat floor
+/// (396 x 323, raised to Symbiosis's reflowed flow) and XGlow's buddy list
+/// (287 x 379) in the buddy list's (287 x 472, raised to Total Chaos's).
 #[test]
-fn squeezed_to_the_window_floor_every_builtin_lays_reflowed_but_onyxs_chat() {
+fn squeezed_to_the_window_floor_every_builtin_lays_reflowed_but_two() {
     let mut authored_at_floor = Vec::new();
     for pack in crate::builtin::PACKS {
         let checked = crate::validate::run(pack.bytes).unwrap();
@@ -108,7 +109,10 @@ fn squeezed_to_the_window_floor_every_builtin_lays_reflowed_but_onyxs_chat() {
             }
         }
     }
-    assert_eq!(authored_at_floor, ["onyx Chat 396x280"]);
+    assert_eq!(
+        authored_at_floor,
+        ["onyx Chat 396x280", "xglow Main 287x379"]
+    );
 }
 
 /// Linux skc48t T3/T28: at its served 407 x 301 a Symbiosis chat's area

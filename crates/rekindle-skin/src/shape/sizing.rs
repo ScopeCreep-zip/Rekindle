@@ -53,7 +53,10 @@ pub const fn content_minimum(window: SkinWindow) -> (u16, u16) {
 /// Each axis is the larger of the smallest built-in authored minimum for
 /// the kind and the smallest size every built-in's reflowed flow is usable
 /// in (`skin_tree::reflow_rows`, whose tests pin it): no outer scroll, no
-/// control cut at its row's edge, tabs on one row. A floor above a pack's
+/// control cut at its row's edge, tabs on one row. Buddy list: XGlow's 287
+/// wide, and 472 tall for Total Chaos's reflowed flow (its title row and
+/// actions wrap at that width; Linux crit49 T38 saw the list scroll as a
+/// page at 287 x 270). A floor above a pack's
 /// authored minimum never forces it off its authored layout; it lays
 /// authored at the floor. Chat: Onyx's 396 wide, and 323 tall for
 /// Symbiosis's reflowed group conversation (Linux crit49: its body needed
@@ -62,7 +65,7 @@ pub const fn content_minimum(window: SkinWindow) -> (u16, u16) {
 #[must_use]
 pub const fn window_floor(window: SkinWindow) -> (u16, u16) {
     match window {
-        SkinWindow::Main => (287, 270),
+        SkinWindow::Main => (287, 472),
         SkinWindow::Chat => (396, 323),
         SkinWindow::Community => (766, 608),
     }

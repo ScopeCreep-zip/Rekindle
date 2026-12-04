@@ -41,9 +41,6 @@ fn every_builtin_flow_fits_its_window_floor() {
             reflow.budget,
             Some(super::served(&flow_at(&shell), shell.floor_width))
         );
-        if shell.window == SkinWindow::Main {
-            continue;
-        }
         let flow = super::flow_of(reflow, &shell.root);
         let (fw, fh) = shape::window_floor(shell.window);
         let b = flow.budget(i32::from(fw));
@@ -86,10 +83,6 @@ fn every_window_floor_is_the_smallest_usable_size() {
     }
     for (window, (sw, sh)) in smallest {
         let usable = |w: u16| {
-            if window == SkinWindow::Main {
-                // The buddy list's flow is checked by item 7's rules.
-                return Some(0);
-            }
             flows
                 .iter()
                 .filter(|(_, s)| s.window == window)
@@ -106,4 +99,47 @@ fn every_window_floor_is_the_smallest_usable_size() {
             .unwrap();
         assert_eq!(shape::window_floor(window), (w, h), "{window:?}");
     }
+}
+
+/// Linux crit49 T38: at the buddy list's floor the Communities tab stood
+/// as a bare glyph among worded tabs. Every built-in's reflowed tab shows
+/// its words, the Communities tab "Communities".
+#[test]
+fn every_reflowed_tab_shows_its_words() {
+    use rekindle_types::dto::skin_reflow::ReflowShow;
+    use rekindle_types::dto::skin_tree::NodeRole;
+    let mut bare = Vec::new();
+    let mut communities = 0;
+    for (pack, shell) in shells() {
+        let flow = flow_at(&shell);
+        let mut all = Vec::new();
+        let mut stack: Vec<&rekindle_types::dto::skin_tree::ShellNode> =
+            shell.root.iter().collect();
+        while let Some(n) = stack.pop() {
+            all.push(n);
+            stack.extend(n.children.iter());
+        }
+        {
+            for n in all {
+                let NodeRole::Tab(view) = n.role else {
+                    continue;
+                };
+                let Some(&r) = flow.served.get(n.id.as_str()) else {
+                    continue;
+                };
+                if r.show == ReflowShow::None {
+                    continue;
+                }
+                if r.show != ReflowShow::Text || r.label.as_deref().is_none_or(str::is_empty) {
+                    bare.push(format!("{pack} {} {:?} {:?}", n.id, r.show, r.label));
+                }
+                if view == rekindle_types::dto::skin_tree_role::ViewKey::Communities {
+                    communities += 1;
+                    assert_eq!(r.label.as_deref(), Some("Communities"), "{pack}");
+                }
+            }
+        }
+    }
+    assert!(communities >= 8, "{communities} Communities tabs in flow");
+    assert_eq!(bare, Vec::<String>::new());
 }

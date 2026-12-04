@@ -322,8 +322,14 @@ impl Flow<'_> {
             if items.is_empty() {
                 continue;
             }
-            cut.extend(items.iter().filter(|i| i.w > avail).map(|_| section));
-            let (mut h, count) = if section == ReflowSection::Content {
+            if section != ReflowSection::Tabs {
+                cut.extend(items.iter().filter(|i| i.w > avail).map(|_| section));
+            }
+            let (mut h, count) = if section == ReflowSection::Tabs {
+                // One row that scrolls across (`skin-reflow.css`): tabs
+                // never wrap, and a tab past the edge scrolls into view.
+                (items.iter().map(|i| i.h).max().unwrap_or(0), 1)
+            } else if section == ReflowSection::Content {
                 let h = items.iter().map(|i| i.h).sum::<i32>()
                     + size::GAP * (i32::try_from(items.len()).unwrap_or(1) - 1);
                 (h, 1)

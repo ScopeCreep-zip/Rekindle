@@ -73,6 +73,21 @@
     flex: 1 1 0;
   }
 
+  /* The tabs stand on one row that scrolls across, never wrapping (Linux
+   * crit49 T38: wrapped boxed tabs at the buddy list's floor); a focused
+   * tab scrolls into view (`scroll-margin`). The Host budgets the row as
+   * one (`rekindle_skin::skin_tree::reflow_rows`). */
+  .skin-reflow-section[data-reflow-section="tabs"] {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+  }
+
+  .skin-reflow-section[data-reflow-section="tabs"] > * {
+    flex: none;
+  }
+
   .skin-reflow-section[data-reflow-section="controls"] {
     flex: none;
     flex-wrap: nowrap;

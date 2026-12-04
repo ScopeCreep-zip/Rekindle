@@ -2,13 +2,13 @@ use super::clamped;
 use crate::window_labels::WindowKind;
 
 /// Linux skc48t T38: WebDriver asked the buddy list for 220 x 320 and X11
-/// laid 233 x 320, under its minimum (now 287 x 270, `window_floor`).
+/// laid 233 x 320, under its minimum (now 287 x 472, `window_floor`).
 #[test]
 fn a_buddy_list_resized_below_its_minimum_takes_the_minimum() {
     let floor = super::super::size(WindowKind::BuddyList).min;
-    assert_eq!(floor, (287, 270));
-    assert_eq!(clamped(floor, (233.0, 320.0)), Some((287.0, 320.0)));
-    assert_eq!(clamped(floor, (220.0, 200.0)), Some((287.0, 270.0)));
+    assert_eq!(floor, (287, 472));
+    assert_eq!(clamped(floor, (233.0, 320.0)), Some((287.0, 472.0)));
+    assert_eq!(clamped(floor, (220.0, 200.0)), Some((287.0, 472.0)));
 }
 
 #[test]
