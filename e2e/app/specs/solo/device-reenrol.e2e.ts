@@ -105,6 +105,13 @@ const AFTER_COPY = "after-the-copy";
 /** The CLI subcommand that commits ReEnrolDevice on the copy (.10 part 2). */
 const REENROL = ["community", "re-enrol-device"];
 
+async function copyDeviceStatus(copy: Peer): Promise<"enrolled" | "needsReenrol"> {
+  const detail = (await copy.cli(["community", "info", "--community", COMMUNITY])) as {
+    device_status: "enrolled" | "needsReenrol";
+  };
+  return detail.device_status;
+}
+
 /** Log off and unlock again (the Host raises held reviews at the unlock barrier). */
 async function unlockAgain(): Promise<void> {
   await logOut(browser, ME);
@@ -137,32 +144,55 @@ async function reviewSays(b: typeof browser): Promise<string> {
 
 /** The real Host's device and unlock-barrier view for Restore Hall. */
 async function deviceView() {
-  return browser.execute(async (name: string) => {
-    const { invoke } = (
-      window as unknown as {
-        __TAURI_INTERNALS__: {
-          invoke(command: string): Promise<{
-            value: {
-              name: string;
-              deviceStatus: "enrolled" | "needsReenrol";
-              catchUp?: { pending: { kind: string }[] };
-            }[];
-          }>;
-        };
-      }
-    ).__TAURI_INTERNALS__;
-    const community = (await invoke("get_community_details")).value.find(
-      (item) => item.name === name
-    );
-    if (!community) return null;
-    return {
-      status: community.deviceStatus,
-      held: community.catchUp?.pending.some((op) => op.kind === "deviceReEnrol") ?? false,
-    };
-  }, COMMUNITY);
+  return browser.execute(
+    async (name: string, publishedChannel: string) => {
+      const { invoke } = (
+        window as unknown as {
+          __TAURI_INTERNALS__: {
+            invoke(command: string): Promise<{
+              value: {
+                name: string;
+                deviceStatus: "enrolled" | "needsReenrol";
+                deviceReEnrol: { disabledReason: string | null };
+                catchUp?: { pending: { kind: string }[] };
+                channels: { name: string }[];
+                opPublications?: Record<string, unknown>;
+              }[];
+            }>;
+          };
+        }
+      ).__TAURI_INTERNALS__;
+      const community = (await invoke("get_community_details")).value.find(
+        (item) => item.name === name
+      );
+      if (!community) return null;
+      return {
+        status: community.deviceStatus,
+        held: community.catchUp?.pending.some((op) => op.kind === "deviceReEnrol") ?? false,
+        disabledReason: community.deviceReEnrol.disabledReason,
+        publishedChannel:
+          community.channels.some((channel) => channel.name === publishedChannel) &&
+          !community.catchUp?.pending.some((op) => op.kind === "channelCreated") &&
+          Object.keys(community.opPublications ?? {}).length === 0,
+      };
+    },
+    COMMUNITY,
+    AFTER_COPY
+  );
 }
 
 const ME: User = { ...newUser("restore"), displayName: "Ari" };
+
+/** A reset from Dee can arrive when her persistent outbox resumes. */
+async function declineSessionReset(): Promise<boolean> {
+  const title = await browser.$(".intent-dialog .modal-title");
+  if (!(await title.isDisplayed()) || (await title.getText()) !== "Accept session reset")
+    return false;
+  expect(await resolveIntent(browser, { passphrase: ME.passphrase, cancel: true })).toBe(
+    "cancelled"
+  );
+  return true;
+}
 
 describe("a restored copy re-enrols the device: the original is told and offered its own re-enrolment (S7d-keys.10)", function () {
   this.timeout(1_200_000);
@@ -179,7 +209,8 @@ describe("a restored copy re-enrols the device: the original is told and offered
     // review the Host holds, beside the re-enrolment.
     const fleet = await startFleet(["Dee"]);
     peers = [...fleet];
-    const dee = fleet[0]!;
+    const [dee] = fleet;
+    if (!dee) throw new Error("Dee's daemon did not start");
     const hello = "hello from Dee";
     await peerRequestFriend(dee, await friendCode(browser), hello);
     await pendingRequest(browser, hello);
@@ -209,14 +240,7 @@ describe("a restored copy re-enrols the device: the original is told and offered
     await logOut(browser, me);
     const copy = await startClone("Ari's copy", { dataRoot, passphrase: me.passphrase });
     peers = [...peers, copy];
-    await unlock();
-    await inBuddy(browser);
-    await openCommunity(browser, COMMUNITY);
-    const communities = (await copy.cli(["community", "list"])) as { name?: string }[] | null;
-    if (!(communities ?? []).some((c) => c.name === COMMUNITY))
-      throw new Error(
-        `the copy holds no ${COMMUNITY}: ${JSON.stringify(communities).slice(0, 200)}`
-      );
+    expect(await copyDeviceStatus(copy)).toBe("enrolled");
 
     // A copy that matches its own published record has nothing to re-enrol
     // (the Host answers "this device's key needs no re-enrolment"). As in the
@@ -225,6 +249,9 @@ describe("a restored copy re-enrols the device: the original is told and offered
     // behind its own record, so at its next unlock its Host finds the copy
     // and holds the re-enrolment, and the CLI commits it.
     await copy.pause();
+    await unlock();
+    await inBuddy(browser);
+    await openCommunity(browser, COMMUNITY);
     await (await shown(browser, '[title="Create Channel"]')).click();
     await typeInto(await shown(browser, 'input[placeholder="Channel name..."]'), AFTER_COPY);
     await (await browser.$('.modal-container button[type="submit"]')).click();
@@ -238,26 +265,18 @@ describe("a restored copy re-enrols the device: the original is told and offered
       NET_WAIT_MS * 2,
       `Dee never received Ari's #${AFTER_COPY} while the copy was offline`
     );
-    await copy.resume();
-    let refusal = "";
     await waitUntil(
-      async () => {
-        try {
-          await peerReviewed(copy, REENROL);
-          return true;
-        } catch (e) {
-          refusal = e instanceof Error ? e.message : String(e);
-          if (!refusal.includes("needs no re-enrolment")) throw e;
-          return false;
-        }
-      },
+      async () => (await deviceView())?.publishedChannel === true,
       NET_WAIT_MS * 2,
-      ""
-    ).catch((e) => {
-      throw new Error(
-        `the copy never found itself behind its own record: ${refusal || (e instanceof Error ? e.message : String(e))}`
-      );
-    });
+      "Ari's Host never finished publishing the new channel on its own record"
+    );
+    await copy.resume();
+    await waitUntil(
+      async () => (await copyDeviceStatus(copy)) === "needsReenrol",
+      NET_WAIT_MS * 2,
+      "the copy's Host never reported needsReenrol after reading its own newer record"
+    );
+    await peerReviewed(copy, REENROL);
     console.log("[reenrol] the copy's re-enrolment was accepted");
 
     // The original's own-record watch finds its key retired: the Host raises
@@ -458,6 +477,13 @@ describe("a restored copy re-enrols the device: the original is told and offered
     expect(await heldLine.getAttribute("role")).toBe("status");
     expect((await deviceView())?.status).toBe("needsReenrol");
     console.log(`[reenrol] held: catch-up line "${(await heldLine.getText()).trim()}"`);
+    const heldReason = "A re-enrolment for this device is already waiting for catch-up.";
+    expect((await deviceView())?.disabledReason).toBe(heldReason);
+    const enrol = await browser.$("button.community-device-enrol");
+    await expect(enrol).toBeDisabled();
+    await expect(enrol).toHaveAttribute("aria-disabled", "true");
+    await expect(enrol).toHaveAttribute("title", heldReason);
+    await expect(await browser.$("#community-device-reason-notice")).toHaveText(heldReason);
     await expectPostingDisabled("Re-enrol this device to post here.");
     await shot("catch-up-reenrolling");
 
@@ -469,10 +495,24 @@ describe("a restored copy re-enrols the device: the original is told and offered
     // id) through the reload and three unlocks, in the inbox Alloy's
     // Rekindle menu opens.
     await inBuddy(browser);
-    await openSettings(browser, "Appearance");
+    await waitUntil(
+      async () => {
+        await declineSessionReset();
+        const view = await deviceView();
+        return view?.status === "enrolled" && !view.held;
+      },
+      NET_WAIT_MS * 2,
+      "the Host did not complete the held re-enrolment after the ring peers resumed"
+    );
+    await declineSessionReset();
+    await openSettings(browser, "Appearance").catch(async (error: unknown) => {
+      if (!(await declineSessionReset())) throw error;
+      await openSettings(browser, "Appearance");
+    });
     const alloy = await applySkin(browser, me, "Alloy");
     await switchTo(browser, BUDDY);
     await skinShown(browser, alloy);
+    await declineSessionReset();
     const inboxAlloy = await openInbox("Alloy", "menu");
     const alerts = (await browser.execute(
       () =>

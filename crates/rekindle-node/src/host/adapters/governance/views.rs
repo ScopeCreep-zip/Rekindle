@@ -416,7 +416,11 @@ impl HostGovernance {
             if view.removed.is_none() {
                 view.device_status = self.device_status(&view.id);
             }
-            view.device_re_enrol = self.device_re_enrol_control(view.device_status);
+            let pending = view
+                .catch_up
+                .as_ref()
+                .map_or(&[][..], |view| view.pending.as_slice());
+            view.device_re_enrol = self.device_re_enrol_control(view.device_status, pending);
             let held = self.held_community_generation(&view.id);
             if let Some(c) = self.ctx.communities.map().read().get(&view.id) {
                 view.key_status = super::key_status::key_status(c, held);
