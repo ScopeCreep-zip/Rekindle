@@ -52,6 +52,11 @@ fn window_row(area: &mut [[i32; 4]], live: &[(&SkinNode, [i32; 4])], window: (i3
     if !buttons.iter().any(|&(i, _)| small(area[i])) {
         return;
     }
+    let row_top = buttons.iter().map(|(_, art)| art[1]).max();
+    let row_bottom = buttons.iter().map(|(_, art)| art[1] + art[3]).min();
+    if row_top >= row_bottom {
+        return;
+    }
     buttons.sort_by_key(|&(_, art)| art[0] + art[2] / 2);
     let Some(starts) = starts(&buttons, window.0, 1).or_else(|| starts(&buttons, window.0, 0))
     else {
