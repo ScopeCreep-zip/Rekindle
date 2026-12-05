@@ -9,14 +9,12 @@ import {
   Show,
 } from "solid-js";
 import {
-  handleAssignRole,
   handleBanMember,
   handleRemoveCommunityMember,
   handleServerDeafenMember,
   handleServerMuteMember,
   handleSetCommunityBlock,
   handleTimeoutMember,
-  handleUnassignRole,
   loadCommunityBlocks,
 } from "../../actions/community.actions";
 import { useMembersOnScreen } from "../../hooks/useMembersOnScreen";
@@ -24,7 +22,6 @@ import type { MemberGroup } from "../../ipc/commands/dto";
 import type { MenuNode } from "../../ipc/commands/dto_skin_menu";
 import {
   communityState,
-  EVERYONE_ROLE_ID,
   type Member,
   type MembersState,
   type Role,
@@ -47,6 +44,7 @@ interface MemberListProps {
   communityId: string;
   roles: Role[];
   myPseudonymKey: string | null;
+  onOpenRoles: (member: string) => void;
 }
 
 const TIMEOUT_PRESETS: { label: string; seconds: number }[] = [
@@ -131,14 +129,6 @@ const MemberList: Component<MemberListProps> = (props) => {
         : [];
   }
 
-  function toggleRole(pseudonymKey: string, roleId: string, hasRole: boolean): void {
-    if (hasRole) {
-      handleUnassignRole(props.communityId, pseudonymKey, roleId);
-    } else {
-      handleAssignRole(props.communityId, pseudonymKey, roleId);
-    }
-  }
-
   /** The status a member's row draws; an unset status is shown online. */
   function memberStatus(member: Member): string {
     return member.status || "online";
@@ -189,30 +179,17 @@ const MemberList: Component<MemberListProps> = (props) => {
     const voiceChannelId = memberVoiceChannelId(member);
     const key = member.pseudonymKey;
     const target = { kind: "member" as const, communityId: props.communityId, pseudonymKey: key };
-    const assignableRoles = props.roles
-      .filter((r) => r.id !== EVERYONE_ROLE_ID)
-      .sort((a, b) => b.position - a.position);
     const blockedNow = blocked().has(key.toLowerCase());
     // Grouped as the room menus were (menu audit §4): roles and timeout,
     // voice, moderation, then our own block.
     return [
       {
-        kind: "submenu",
+        kind: "action",
         id: "member.roles",
-        label: "Manage Roles",
+        label: "Roles…",
         refusal: mod.manageRoles,
         target,
-        items: assignableRoles.map((role) => {
-          const hasRole = member.roleIds.includes(role.id);
-          return {
-            kind: "checkbox" as const,
-            id: `member.roles.${role.id}`,
-            label: role.name,
-            checked: hasRole,
-            target,
-            run: () => toggleRole(key, role.id, hasRole),
-          };
-        }),
+        run: () => props.onOpenRoles(key),
       },
       {
         kind: "submenu",

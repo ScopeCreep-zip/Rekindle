@@ -356,6 +356,7 @@ fn moderation_of(
     gov: &rekindle_governance::state::GovernanceState,
     me: Option<&PseudonymKey>,
     target: &PseudonymKey,
+    now: u64,
 ) -> (MemberModeration, bool) {
     use super::capability_words::{moderation_words, JOIN_UNFINISHED, YOURSELF};
     use rekindle_governance::validate::target::{
@@ -368,12 +369,27 @@ fn moderation_of(
         return (MemberModeration::refused(YOURSELF), false);
     }
     let verdict = |action| moderation_refusal(me, target, action, gov).map(moderation_words);
+    let assigned = gov.role_assignments.get(target);
+    let role_changes = gov
+        .roles
+        .keys()
+        .copied()
+        .filter(|id| *id != RoleId::EVERYONE)
+        .map(|id| {
+            let grant = !assigned.is_some_and(|roles| roles.contains(&id));
+            let denial = super::role_ops::check_role_change(gov, me, *target, id, grant, now)
+                .err()
+                .map(|e| e.to_string());
+            (id.to_hex(), denial)
+        })
+        .collect();
     (
         MemberModeration {
             kick: verdict(TargetAction::Kick),
             ban: verdict(TargetAction::Ban),
             timeout: verdict(TargetAction::Timeout),
             manage_roles: role_menu_refusal(me, target, gov).map(moderation_words),
+            role_changes,
             mute: verdict(TargetAction::Mute),
             deafen: verdict(TargetAction::Deafen),
         },
@@ -535,7 +551,7 @@ impl HostGovernance {
                 let card = (self.ctx.communities)
                     .member_card(community, &target)
                     .unwrap_or_default();
-                let (moderation, outranks) = moderation_of(&governance, me.as_ref(), &target);
+                let (moderation, outranks) = moderation_of(&governance, me.as_ref(), &target, now);
                 CommunityMemberView {
                     display_role: display_role_name(&role_ids, &overlay.roles),
                     // Never empty (plan E3.4 S6): the card's name, else

@@ -33,6 +33,17 @@ export function createCommunityWindowState() {
   const [showCreateChannel, setShowCreateChannel] = createSignal(false);
   const [showJoinCommunity, setShowJoinCommunity] = createSignal(false);
   const [showSettings, setShowSettings] = createSignal(false);
+  const [settingsMember, setSettingsMember] = createSignal<string | null>(null);
+
+  function openMemberRoles(member: string): void {
+    setSettingsMember(member);
+    setShowSettings(true);
+  }
+
+  function closeSettings(): void {
+    setShowSettings(false);
+    setSettingsMember(null);
+  }
   const [showCreateCategory, setShowCreateCategory] = createSignal(false);
   const [showCreateEvent, setShowCreateEvent] = createSignal(false);
   const [showEvents, setShowEvents] = createSignal(false);
@@ -203,9 +214,10 @@ export function createCommunityWindowState() {
   /// FX3: waiting for the community's current key from a member.
   /** The Host's labels for the governance writes it holds (S7d-keys.10). */
   const catchUpPending = createMemo(() => activeCommunity()?.catchUp?.pending ?? []);
-  const keyPending = createMemo(() =>
-    activeCommunity()?.keyStatus?.state === "pending" ? activeCommunity()!.keyStatus! : null
-  );
+  const keyPending = createMemo(() => {
+    const status = activeCommunity()?.keyStatus;
+    return status?.state === "pending" ? status : null;
+  });
   /// Why we may not do `cap` here, in the Host's words (never-hide), or null.
   const denied = (cap: CommunityCapability): string | null => deniedFor(activeCommunity(), cap);
   const canPostInChannel = createMemo(() => {
@@ -268,6 +280,9 @@ export function createCommunityWindowState() {
     showJoinCommunity,
     setShowJoinCommunity,
     showSettings,
+    settingsMember,
+    openMemberRoles,
+    closeSettings,
     setShowSettings,
     showCreateCategory,
     setShowCreateCategory,

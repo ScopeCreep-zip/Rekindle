@@ -14,10 +14,12 @@ import { colorIntToHex, hexToColorInt } from "../../../utils/color";
 import FormField from "../../common/FormField";
 import SkinGlyph from "../../common/SkinGlyph";
 import RoleTag from "../RoleTag";
+import MemberRoleAssignments from "./MemberRoleAssignments";
 import PermissionCheckboxList from "./PermissionCheckboxList";
 
 interface RolesTabProps {
   community: Community;
+  initialMember: string | null;
 }
 
 const RolesTab: Component<RolesTabProps> = (props) => {
@@ -119,6 +121,7 @@ const RolesTab: Component<RolesTabProps> = (props) => {
 
   return (
     <div class="settings-section">
+      <MemberRoleAssignments community={props.community} initialMember={props.initialMember} />
       <div class="settings-hint">
         Roles are ordered by position. Higher position = more authority. Click a role to edit it.
       </div>

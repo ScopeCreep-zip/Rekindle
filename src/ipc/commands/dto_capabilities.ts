@@ -11,6 +11,7 @@ export interface MemberModeration {
   ban: string | null;
   timeout: string | null;
   manageRoles: string | null;
+  roleChanges: Record<string, string | null>;
   /** Server mute; no voice-state reason before E3.4 S8b. */
   mute: string | null;
   /** Server deafen; no voice-state reason before E3.4 S8b. */

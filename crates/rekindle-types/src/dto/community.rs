@@ -416,6 +416,9 @@ pub struct MemberModeration {
     /// `RoleAssignment` / `RoleUnassignment` of a role the member cannot
     /// self-assign.
     pub manage_roles: Option<String>,
+    /// Verdict for toggling each explicit role on this member.
+    #[serde(default)]
+    pub role_changes: std::collections::BTreeMap<String, Option<String>>,
     /// Server mute (`MUTE_MEMBERS`, rank-strict); no governance entry.
     pub mute: Option<String>,
     /// Server deafen (`DEAFEN_MEMBERS`, rank-strict); no governance entry.
@@ -431,6 +434,7 @@ impl MemberModeration {
             ban: Some(reason.to_owned()),
             timeout: Some(reason.to_owned()),
             manage_roles: Some(reason.to_owned()),
+            role_changes: std::collections::BTreeMap::new(),
             mute: Some(reason.to_owned()),
             deafen: Some(reason.to_owned()),
         }

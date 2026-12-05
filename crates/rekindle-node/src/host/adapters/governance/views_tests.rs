@@ -238,7 +238,7 @@ fn each_member_rows_flags_are_the_validators_verdicts() {
     let pk = |b: u8| PseudonymKey([b; 32]);
     for me in [1u8, 5, 6] {
         for target in [1u8, 5, 6] {
-            let (flags, outranks) = moderation_of(&gov, Some(&pk(me)), &pk(target));
+            let (flags, outranks) = moderation_of(&gov, Some(&pk(me)), &pk(target), 0);
             if me == target {
                 assert_eq!(
                     (flags, outranks),
@@ -283,12 +283,12 @@ fn each_member_rows_flags_are_the_validators_verdicts() {
         }
     }
     // The moderator may ban below its rank only: never the admin above it.
-    let (flags, outranks) = moderation_of(&gov, Some(&pk(5)), &pk(6));
+    let (flags, outranks) = moderation_of(&gov, Some(&pk(5)), &pk(6), 0);
     assert!(flags.kick.is_none() && flags.ban.is_none() && flags.timeout.is_none() && outranks);
-    let (flags, outranks) = moderation_of(&gov, Some(&pk(6)), &pk(5));
+    let (flags, outranks) = moderation_of(&gov, Some(&pk(6)), &pk(5), 0);
     assert!(flags.ban.is_some() && !outranks);
     assert_eq!(
-        moderation_of(&gov, None, &pk(6)),
+        moderation_of(&gov, None, &pk(6), 0),
         (MemberModeration::refused(JOIN_UNFINISHED), false)
     );
 }
@@ -305,7 +305,7 @@ fn manage_roles_names_why_no_role_can_be_given() {
         creators: std::collections::BTreeSet::from([pk(1)]),
         ..Default::default()
     };
-    let (flags, _) = moderation_of(&creator_only, Some(&pk(1)), &pk(9));
+    let (flags, _) = moderation_of(&creator_only, Some(&pk(1)), &pk(9), 0);
     assert_eq!(
         flags.manage_roles.as_deref(),
         Some("This community has no roles yet.")
@@ -319,14 +319,14 @@ fn manage_roles_names_why_no_role_can_be_given() {
     gov.roles.insert(RoleId([1; 16]), manager);
     gov.role_assignments
         .insert(pk(7), std::collections::HashSet::from([RoleId([1; 16])]));
-    let (flags, outranks) = moderation_of(&gov, Some(&pk(7)), &pk(9));
+    let (flags, outranks) = moderation_of(&gov, Some(&pk(7)), &pk(9), 0);
     assert!(outranks);
     assert_eq!(
         flags.manage_roles.as_deref(),
         Some("There are no roles you can assign.")
     );
     // The admin has roles below its own to give.
-    let (flags, _) = moderation_of(&gov, Some(&pk(5)), &pk(9));
+    let (flags, _) = moderation_of(&gov, Some(&pk(5)), &pk(9), 0);
     assert_eq!(flags.manage_roles, None);
 }
 
@@ -343,7 +343,7 @@ fn a_just_admitted_members_row_carries_its_verdicts() {
     let fresh = pk(9);
     assert!(!gov.role_assignments.contains_key(&fresh));
     for me in [1u8, 5] {
-        let (flags, outranks) = moderation_of(&gov, Some(&pk(me)), &fresh);
+        let (flags, outranks) = moderation_of(&gov, Some(&pk(me)), &fresh, 0);
         assert!(
             flags.kick.is_none() && flags.ban.is_none() && flags.timeout.is_none() && outranks,
             "{me} on a just-admitted member"
@@ -487,15 +487,15 @@ fn mute_and_deafen_name_the_permission_and_the_rank() {
     gov.role_assignments
         .insert(pk(7), std::collections::HashSet::from([RoleId([3; 16])]));
     let rank = Some("You can't moderate someone at or above your highest role.");
-    let (flags, _) = moderation_of(&gov, Some(&pk(7)), &pk(5));
+    let (flags, _) = moderation_of(&gov, Some(&pk(7)), &pk(5), 0);
     assert_eq!(
         (flags.mute.as_deref(), flags.deafen.as_deref()),
         (rank, rank)
     );
-    let (flags, _) = moderation_of(&gov, Some(&pk(7)), &pk(6));
+    let (flags, _) = moderation_of(&gov, Some(&pk(7)), &pk(6), 0);
     assert_eq!((flags.mute, flags.deafen), (None, None));
     // The ban-only moderator lacks both voice permissions.
-    let (flags, _) = moderation_of(&gov, Some(&pk(6)), &pk(9));
+    let (flags, _) = moderation_of(&gov, Some(&pk(6)), &pk(9), 0);
     assert_eq!(
         (flags.mute.as_deref(), flags.deafen.as_deref()),
         (
@@ -504,6 +504,31 @@ fn mute_and_deafen_name_the_permission_and_the_rank() {
         )
     );
     // The admin may do both to the voice moderator below it.
-    let (flags, _) = moderation_of(&gov, Some(&pk(5)), &pk(7));
+    let (flags, _) = moderation_of(&gov, Some(&pk(5)), &pk(7), 0);
     assert_eq!((flags.mute, flags.deafen), (None, None));
+}
+
+#[test]
+fn role_editor_serves_only_permitted_role_changes() {
+    use rekindle_types::id::{PseudonymKey, RoleId};
+    let gov = hierarchy();
+    let target = PseudonymKey([9; 32]);
+    let (creator, _) = moderation_of(&gov, Some(&PseudonymKey([1; 32])), &target, 0);
+    let (member, _) = moderation_of(
+        &gov,
+        Some(&PseudonymKey([9; 32])),
+        &PseudonymKey([8; 32]),
+        0,
+    );
+    let id = RoleId([2; 16]).to_hex();
+    let creator = serde_json::to_value(creator).unwrap();
+    let member = serde_json::to_value(member).unwrap();
+    assert_eq!(
+        creator["roleChanges"].get(&id),
+        Some(&serde_json::Value::Null)
+    );
+    assert_eq!(
+        member["roleChanges"][&id].as_str(),
+        Some("You need the Manage Roles permission.")
+    );
 }
