@@ -303,6 +303,7 @@ impl HostGovernance {
         if !self.ctx.communities.map().read().contains_key(id) {
             return Ok(());
         }
+        self.keep_withdrawn_view(id, end).await;
         self.forget_join_inbox_owners(id).await;
         let cancelled = crate::host::session::forget_membership(
             &self.ctx.session,
@@ -311,13 +312,32 @@ impl HostGovernance {
             id,
         )
         .await
-        .map_err(|e| format!("community left but not forgotten: {e}"))?;
+        .map_err(|e| {
+            self.ctx.communities.forget_withdrawn(id);
+            format!("community left but not forgotten: {e}")
+        })?;
         self.finish_cancelled_work(id, cancelled, MEMBERSHIP_ENDED);
         self.forget_keys(id);
         self.drop_community_entry(id, end);
         self.audit_left(id);
         tracing::info!(community = %id, "left community");
         Ok(())
+    }
+
+    /// A withdrawn join keeps its last view, taken while we still hold it,
+    /// for the rest of the session (plan JW): a window that loads after
+    /// the drop still shows the withdrawal (ADR 0013, no replay). Other
+    /// ends keep nothing.
+    async fn keep_withdrawn_view(&self, id: &str, end: HoldEnd) {
+        let Some(withdrawal) = end.withdrawal() else {
+            return;
+        };
+        let last = (self.community_views().await)
+            .into_iter()
+            .find(|view| view.id == id);
+        if let Some(view) = last {
+            self.ctx.communities.keep_withdrawn(view, withdrawal);
+        }
     }
 
     /// Drop `id`'s store entry and tell every frontend, once, why: the one

@@ -323,6 +323,7 @@ export function transformCommunityDetail(c: {
     byName: string | null;
     reason?: string | null;
   } | null;
+  withdrawn?: { reasonText: string; op: string; postingDisabledReason: string } | null;
   keyStatus?: KeyStatus | null;
   catchUp?: CatchUpView | null;
   denied?: DeniedCapabilities;
@@ -364,6 +365,7 @@ export function transformCommunityDetail(c: {
     myAvatarRef: c.myAvatarRef ?? null,
     myBannerRef: c.myBannerRef ?? null,
     removed: c.removed ?? null,
+    withdrawn: c.withdrawn ?? null,
     keyStatus: c.keyStatus ?? null,
     catchUp: c.catchUp ?? null,
     denied: c.denied ?? {},

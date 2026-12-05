@@ -165,6 +165,8 @@ export const communityCommands = {
           byName: string | null;
           reason?: string | null;
         } | null;
+        /** Set on a withdrawn join's kept view (`CommunityView::withdrawn`, plan JW). */
+        withdrawn?: { reasonText: string; op: string; postingDisabledReason: string } | null;
         /** Our ops not yet landed, by op hash (`CommunityView::op_publications`). */
         opPublications?: Record<string, OpPublicationState>;
         /** Whether this device may write here (`CommunityView::device_status`, ADR 0022 rule 4). */
