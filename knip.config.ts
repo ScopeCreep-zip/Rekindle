@@ -24,6 +24,9 @@ const config: KnipConfig = {
     // The Node harness loads the fixture through Vite's library entry option.
     "scripts/tests/skin-apply.mjs",
     "scripts/tests/fixtures/skin-apply.tsx",
+    // The window-route harness drives the walk's Settings and menu helpers in jsdom.
+    "scripts/tests/window-routes.mjs",
+    "scripts/tests/fixtures/window-routes.mjs",
   ],
   project: ["src/**/*.{ts,tsx,css}", "e2e/**/*.ts"],
   // Vite loads the default export when package.json runs `vite build`.
