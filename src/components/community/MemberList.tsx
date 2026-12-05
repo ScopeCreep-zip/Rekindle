@@ -68,15 +68,13 @@ const MemberList: Component<MemberListProps> = (props) => {
     props.members.find((member) => member.pseudonymKey === editingRolesFor())
   );
 
-  // "Edit profile" in our popout: the popout closes and the editor opens in
-  // its own dialog. Focus goes to our row (the popout's trigger) first, so
-  // the dialog records it as its opener and gives focus back to it on close
-  // (WCAG 2.4.3), not to the vanished popout button.
-  function editOwnProfile(pseudonymKey: string): void {
+  const memberRow = (pseudonymKey: string | null): HTMLElement | undefined =>
+    Array.from(memberList?.querySelectorAll<HTMLElement>(".member-item") ?? []).find(
+      (row) => row.dataset.pseudonym === pseudonymKey
+    );
+
+  function editOwnProfile(): void {
     setOpenProfileFor(null);
-    document
-      .querySelector<HTMLElement>(`.member-item[data-pseudonym="${CSS.escape(pseudonymKey)}"]`)
-      ?.focus();
     setEditingProfile(true);
   }
   const [blocked, setBlocked] = createSignal<Set<string>>(new Set());
@@ -168,7 +166,11 @@ const MemberList: Component<MemberListProps> = (props) => {
     return heads;
   });
 
-  function memberMenu(member: Member): JSX.Element {
+  function memberMenu(
+    member: Member,
+    selectRoles: () => void,
+    openingRoles: () => boolean
+  ): JSX.Element {
     // Never-hide: every action is drawn; one the Host would refuse for
     // this member is disabled with its reason (`member.moderation`: rank,
     // permission, self, not in a voice channel), never a rank compared here.
@@ -176,7 +178,6 @@ const MemberList: Component<MemberListProps> = (props) => {
     // re-reads, so the menu follows the verdicts as they change.
     const mod = () => member.moderation;
     const voiceChannelId = () => memberVoiceChannelId(member);
-    let openRolesAfterClose = false;
 
     return (
       <ContextMenu.Portal>
@@ -184,15 +185,7 @@ const MemberList: Component<MemberListProps> = (props) => {
           class="context-menu community-member-menu"
           aria-label="Member actions"
           onCloseAutoFocus={(event) => {
-            if (!openRolesAfterClose) return;
-            openRolesAfterClose = false;
-            event.preventDefault();
-            document
-              .querySelector<HTMLElement>(
-                `.member-item[data-pseudonym="${CSS.escape(member.pseudonymKey)}"]`
-              )
-              ?.focus({ preventScroll: true });
-            setEditingRolesFor(member.pseudonymKey);
+            if (openingRoles()) event.preventDefault();
           }}
         >
           {/* Never-hide: drawn always, disabled with this member's reason. */}
@@ -201,9 +194,7 @@ const MemberList: Component<MemberListProps> = (props) => {
             disabled={mod().manageRoles !== null}
             title={mod().manageRoles ?? undefined}
             aria-description={mod().manageRoles ?? undefined}
-            onSelect={() => {
-              openRolesAfterClose = true;
-            }}
+            onSelect={selectRoles}
           >
             <SkinGlyph name="shield" class="context-menu-icon" />
             Manage Roles…
@@ -320,6 +311,7 @@ const MemberList: Component<MemberListProps> = (props) => {
     const isSelf = () => member.pseudonymKey === props.myPseudonymKey;
     const roles = () => memberRoles(member);
     const isOpen = () => openProfileFor() === member.pseudonymKey;
+    let openingRoles = false;
 
     const popover = () => (
       <Popover
@@ -377,7 +369,7 @@ const MemberList: Component<MemberListProps> = (props) => {
           member={member}
           roles={props.roles}
           myPseudonymKey={props.myPseudonymKey}
-          onEditProfile={() => editOwnProfile(member.pseudonymKey)}
+          onEditProfile={editOwnProfile}
         />
       </Popover>
     );
@@ -389,14 +381,23 @@ const MemberList: Component<MemberListProps> = (props) => {
           overflowPadding={menuPadding()}
           onOpenChange={(open) => {
             if (open) {
+              openingRoles = false;
               // The member rail ends before the outer artwork in some skins.
               const rightInset = window.innerWidth - memberList.getBoundingClientRect().right;
               setMenuPadding(Math.max(4, Math.ceil(rightInset) + 4));
+            } else if (openingRoles) {
+              setEditingRolesFor(member.pseudonymKey);
             }
           }}
         >
           <ContextMenu.Trigger as="div">{popover()}</ContextMenu.Trigger>
-          {memberMenu(member)}
+          {memberMenu(
+            member,
+            () => {
+              openingRoles = true;
+            },
+            () => openingRoles
+          )}
         </ContextMenu>
       </Show>
     );
@@ -449,6 +450,7 @@ const MemberList: Component<MemberListProps> = (props) => {
       <CommunityProfileEditor
         communityId={props.communityId}
         isOpen={editingProfile()}
+        opener={memberRow(props.myPseudonymKey)}
         onClose={() => setEditingProfile(false)}
       />
       <Show when={roleMember()}>
@@ -456,6 +458,7 @@ const MemberList: Component<MemberListProps> = (props) => {
           <MemberRolesDialog
             member={member()}
             roles={props.roles}
+            opener={memberRow(member().pseudonymKey)}
             onClose={() => setEditingRolesFor(null)}
             onToggle={(roleId, assigned) =>
               (assigned ? handleUnassignRole : handleAssignRole)(

@@ -234,24 +234,23 @@ export async function openSettings(b: Browser, tab: string): Promise<void> {
   await tabEl.click();
   // The menu's Profile can land after this click and take the tab back
   // (applySkin's onAppearance, the same race): the tab is chosen again on
-  // every read until it is the active one, never clicked once and awaited.
+  // every read until it is active and its controls have mounted.
   let active = "";
+  const radios = '.skin-list input[type="radio"]';
   await waitUntil(
     async () => {
       active = (await (await b.$(".form-tab-active")).getText()).trim();
-      if (active === tab) return true;
+      if (active === tab) {
+        return tab !== "Appearance" || (await b.$(radios)).isDisplayed();
+      }
       await (await byText(b, ".form-tab", tab)).click();
       return false;
     },
     WAIT_MS,
     ""
   ).catch(() => {
-    throw new Error(`Settings tab ${tab} did not become active (active: ${active || "none"})`);
+    throw new Error(`Settings tab ${tab} did not become ready (active: ${active || "none"})`);
   });
-  // Appearance lists the skins once the Host's library answers (and again
-  // after a reload): a shot or a press before then saw only Import and Edit
-  // (Linux skc45 chattree, bleed).
-  if (tab === "Appearance") await shown(b, '.skin-list input[type="radio"]');
 }
 
 /** One Settings tab as painted: its label, `aria-selected`, active class and underline colour. */

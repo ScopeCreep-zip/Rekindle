@@ -65,7 +65,7 @@ export async function treeLimits(b: Browser): Promise<TreeLimits | undefined> {
     const frame = document.querySelector(
       ".app-frame[data-skin-frame], .app-frame[data-skin-popup]"
     );
-    if (!frame || !frame.querySelector(":is(.skin-tree, .skin-reflow)"))
+    if (!frame?.querySelector(":is(.skin-tree, .skin-reflow)"))
       return Promise.resolve({ none: true });
     const kind = frame.getAttribute("data-skin-frame");
     const popup = frame.getAttribute("data-skin-popup");
@@ -446,6 +446,14 @@ export async function checkWindow(
   const fits: [string, TreeFit][] = [];
   for (const [sizeName, size] of await sizesIn(b, w)) {
     await sizeWindow(b, size);
+    const served = await servedMode(b, await innerSize(b));
+    if (served) {
+      await skinLayoutShown(b, served.want, `${w.name} ${sizeName}: ${served.why}`);
+      if (served.want === "reflowed") {
+        const faults = await compactFindings(b);
+        if (faults.length > 0) found[`${sizeName} ${size.width}x${size.height}: reflow`] = faults;
+      }
+    }
     await b.saveScreenshot(
       path.join(OUT_DIR, `${w.name}-${sizeName}-${opts.withData ? "data" : "empty"}.png`)
     );

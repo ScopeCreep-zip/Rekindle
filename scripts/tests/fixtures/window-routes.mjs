@@ -40,8 +40,9 @@ const member = {
   status: "online",
   roleIds: [],
   group: { kind: "online" },
-  moderation: {},
+  moderation: { manageRoles: null, timeout: null },
 };
+const selfMember = { ...member, pseudonymKey: ownKey, displayName: identity.displayName };
 const href = "skin://localhost/route-test/tokens.css";
 const popups = ["test menu", "test infoview"];
 const skin = {
@@ -89,6 +90,13 @@ const groupShell = {
     })),
   ],
 };
+const communityShell = {
+  window: "community",
+  images: [],
+  menus: { menus: [] },
+  root: [{ id: "community-slot", role: { kind: "slot", key: "chatArea" } }],
+  reflow: { nodes: [{ id: "community-slot", section: "content", show: "mount" }] },
+};
 
 const skinCredits = { authors: [], contributors: [], url: null, licence: "noneStated" };
 const settings = {
@@ -131,7 +139,7 @@ const hostReplies = {
   group_dm_list: [group],
   group_dm_messages: [],
   get_community_details: [community],
-  get_community_members: [member],
+  get_community_members: [member, selfMember],
   get_pending_requests: [],
   get_outgoing_invites: [],
   get_bio: null,
@@ -177,7 +185,12 @@ const hostReplies = {
   list_automod_rules: [],
   list_expressions: [],
   list_community_blocks: [],
-  list_skins: { skins: [], active: skin.id, login: skin.id, trial: null },
+  list_skins: {
+    skins: [{ id: skin.id, name: "Route skin", conforming: true, importedAt: null }],
+    active: skin.id,
+    login: skin.id,
+    trial: null,
+  },
   get_blocked_users: [],
   disappearing_get: { seconds: 0, presets: [] },
   mark_read: null,
@@ -245,11 +258,26 @@ function installNativeMock(window, path, unexpected, initialSkin, finish) {
   let historyReads = 0;
   let skinHref = href;
   let layoutRevision = 1;
+  let layoutMode = "authored";
+  const layoutSnapshot = () => ({
+    mode: layoutMode,
+    viewport: [0, 0],
+    key: {
+      skinContentKey: skinHref,
+      surfaceIncarnation: "1",
+      documentEpoch: "1",
+      geometryRevision: String(layoutRevision),
+      scale: 1,
+    },
+  });
   const friendSelection = Promise.withResolvers();
   let friendSelected = false;
   const ok = (value) => ({ value, undo: null });
   const openSearch = (scope) => ok({ kind: "shell", arg: { kind: "openSearch", arg: { scope } } });
   function runSkinAction(args) {
+    if (args.node === "menu-tool") {
+      return ok({ kind: "shell", arg: { kind: "openPanel", arg: "shortcuts" } });
+    }
     if (args.node === "ChatSearch") {
       if (!friendSelected) return ok(null);
       return openSearch({ kind: "conversation", arg: { conversationId: peerKey } });
@@ -326,17 +354,7 @@ function installNativeMock(window, path, unexpected, initialSkin, finish) {
         case "start_skin_apply":
           return "route-attempt";
         case "skin_layout":
-          return {
-            mode: "authored",
-            viewport: [0, 0],
-            key: {
-              skinContentKey: skinHref,
-              surfaceIncarnation: "1",
-              documentEpoch: "1",
-              geometryRevision: String(layoutRevision),
-              scale: 1,
-            },
-          };
+          return layoutSnapshot();
         default:
           unexpected.add(command);
           throw new Error(`Unexpected native call ${command}`);
@@ -358,17 +376,12 @@ function installNativeMock(window, path, unexpected, initialSkin, finish) {
       skinHref = next.tokensHref;
       layoutRevision++;
       emit("skin-event", { system: { skinChanged: { skin: next } } });
-      emit("skin-layout-event", {
-        mode: "authored",
-        viewport: [0, 0],
-        key: {
-          skinContentKey: skinHref,
-          surfaceIncarnation: "1",
-          documentEpoch: "1",
-          geometryRevision: String(layoutRevision),
-          scale: 1,
-        },
-      });
+      emit("skin-layout-event", layoutSnapshot());
+    },
+    setLayout(mode) {
+      layoutMode = mode;
+      layoutRevision++;
+      emit("skin-layout-event", layoutSnapshot());
     },
   };
 }
@@ -382,6 +395,7 @@ export async function exerciseRoute(entry, path) {
   window.scrollTo = () => {};
   const diagnostics = [];
   const unexpected = new Set();
+  let paint = true;
   for (const method of ["warn", "error"]) {
     console[method] = (...args) =>
       diagnostics.push(`console.${method} ${formatWithOptions({}, ...args)}\n${new Error().stack}`);
@@ -419,10 +433,11 @@ export async function exerciseRoute(entry, path) {
   Object.assign(globalThis, {
     window,
     document,
+    CSS: { escape: (value) => value.replace(/[^a-z0-9_-]/gi, "\\$&") },
     reportError: (error) =>
       window.dispatchEvent(new window.ErrorEvent("error", { error, message: error.message })),
     getComputedStyle: window.getComputedStyle.bind(window),
-    requestAnimationFrame: window.requestAnimationFrame.bind(window),
+    requestAnimationFrame: (callback) => (paint ? window.requestAnimationFrame(callback) : 0),
     cancelAnimationFrame: window.cancelAnimationFrame.bind(window),
     ResizeObserver: class {
       observe() {}
@@ -444,11 +459,14 @@ export async function exerciseRoute(entry, path) {
   const buddy = path === "/buddy-list";
   const directChat = path.startsWith("/chat?peer");
   const groupChat = path.startsWith("/chat?group");
+  const communityWindow = path.startsWith("/community?");
   if (!buddy && !directChat) {
-    initialSkin.resolve(groupChat ? { ...skin, shells: [groupShell] } : skin);
+    const shell = groupChat ? groupShell : communityWindow ? communityShell : undefined;
+    initialSkin.resolve(shell ? { ...skin, shells: [shell] } : skin);
   }
   const native = installNativeMock(window, path, unexpected, initialSkin.promise, finished.resolve);
   window.HTMLElement.prototype.scrollTo = () => {};
+  window.HTMLElement.prototype.scrollIntoView = () => {};
   const beforeTimer = {
     id: 1,
     messageId: "before-timer",
@@ -495,6 +513,24 @@ ${diagnostics.join("\n\n")}`
     );
   }
 
+  async function closeAndCheckFocus(dialog, opener) {
+    assert.ok(dialog.contains(document.activeElement), "focus enters the opened dialog");
+    sendKey(document.activeElement, "Escape");
+    for (let attempt = 0; dialog.isConnected && attempt < 50; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    assert.equal(dialog.isConnected, false);
+    assert.equal(document.activeElement, opener);
+  }
+
+  function sendKey(target, key) {
+    for (const type of ["keydown", "keyup"]) {
+      target.dispatchEvent(
+        new window.KeyboardEvent(type, { bubbles: true, cancelable: true, key, code: key })
+      );
+    }
+  }
+
   try {
     await import(entry);
     const route = routes.find((route) => route.path === path);
@@ -517,6 +553,16 @@ ${diagnostics.join("\n\n")}`
           {
             window: "main",
             images: [],
+            reflow: {
+              nodes: [
+                { id: "views", section: "content", show: "mount" },
+                ...["friends", "servers", "files"].map((id) => ({
+                  id,
+                  section: "content",
+                  show: "mount",
+                })),
+              ],
+            },
             menus: {
               menus: [
                 {
@@ -529,11 +575,18 @@ ${diagnostics.join("\n\n")}`
                 },
                 {
                   menu: "tool",
-                  items: [{ label: "Pack Context Item", run: { kind: "openSettings" } }],
+                  items: [{ label: "Keyboard Shortcuts", run: { kind: "openSettings" } }],
                 },
               ],
             },
             root: [
+              {
+                id: "menu-tool",
+                role: { kind: "menuTitle" },
+                label: { text: "Tools" },
+                menuNames: { tool: "Tools" },
+                triggers: [{ on: { kind: "leftDown" }, run: { kind: "menu", arg: "tool" } }],
+              },
               {
                 id: "menu-bar",
                 role: { kind: "menuBar" },
@@ -585,20 +638,45 @@ ${diagnostics.join("\n\n")}`
       await waitFor(".skin-tree .buddy-item", friend.displayName);
       await waitFor(".skin-node-label-text", "Friends");
       await waitFor(".skin-tree .pending-message", "Co-create Dev Probe Co-creation");
+      for (const [id, title] of [
+        ["menu-file", "file"],
+        ["menu-help", "help"],
+        ["menu-tool", "Tools"],
+      ]) {
+        const label = await waitFor(
+          `[data-skin-node="${id}"] > .skin-node-label .skin-node-label-text`
+        );
+        assert.equal(label.textContent, title);
+      }
       const menuTrigger = await waitFor('[role="menubar"] [aria-label="Pack file menu"]');
       menuTrigger.dispatchEvent(
         new window.MouseEvent("pointerdown", { bubbles: true, cancelable: true, button: 0 })
       );
       const menuItem = await waitFor('.menu-dropdown [role="menuitem"]', "Pack File Item");
-      menuItem.dispatchEvent(
-        new window.KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Escape" })
+      sendKey(menuItem, "Escape");
+      const tools = await waitFor('[data-skin-node="menu-tool"]');
+      tools.dispatchEvent(
+        new window.PointerEvent("pointerdown", {
+          bubbles: true,
+          cancelable: true,
+          button: 0,
+          pointerType: "mouse",
+        })
       );
+      await new Promise(setImmediate);
+      assert.equal(tools.getAttribute("aria-expanded"), "true", tools.outerHTML);
+      const shortcuts = await waitFor(".menu-dropdown-item", "Keyboard Shortcuts");
+      shortcuts.focus();
+      paint = false;
+      sendKey(shortcuts, "Enter");
+      await closeAndCheckFocus(await waitFor('[role="dialog"]', "Keyboard shortcuts"), tools);
+      paint = true;
       (await waitFor("[data-skin-node='context-trigger']")).dispatchEvent(
         new window.MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 })
       );
       await waitFor(
         '[role="menu"][aria-label="Pack context menu"] [role="menuitem"]',
-        "Pack Context Item"
+        "Keyboard Shortcuts"
       );
       for (const view of ["servers", "files"]) {
         (await waitFor(`[data-skin-node='show-${view}']`)).click();
@@ -607,6 +685,13 @@ ${diagnostics.join("\n\n")}`
         await waitFor(`.local-search-input[aria-label='Search ${view}']`);
         (await waitFor('[aria-label="Close dialog"]')).click();
       }
+      native.setLayout("reflowed");
+      await waitFor(
+        '.skin-reflow [data-skin-role="views"] > [data-skin-role="view:files"]:not([hidden])'
+      );
+      assert.equal(document.querySelector(".app-frame").hasAttribute("data-skin-window"), false);
+      native.setLayout("authored");
+      await waitFor('.app-frame[data-skin-window="main"] > .skin-tree');
     }
     if (directChat) {
       initialSkin.resolve({
@@ -786,6 +871,34 @@ ${diagnostics.join("\n\n")}`
       });
       await waitFor(".removal-banner", "The inviter withdrew this join");
     }
+    if (path.startsWith("/community?")) {
+      const rail = await waitFor(".community-layout > .right-panel .member-list");
+      const self = await waitFor(`[data-pseudonym="${ownKey}"]`);
+      assert.ok(rail.contains(self));
+      self.click();
+      const edit = await waitFor(".profile-popup-action-btn", "Edit profile");
+      paint = false;
+      edit.click();
+      await closeAndCheckFocus(await waitFor('[role="dialog"]', "Edit community profile"), self);
+
+      const peer = await waitFor(`[data-pseudonym="${peerKey}"]`);
+      peer.dispatchEvent(
+        new window.MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 })
+      );
+      const manage = await waitFor(".community-member-menu [role=menuitem]", "Manage Roles");
+      sendKey(manage, "Enter");
+      const roles = await waitFor('[role="dialog"]', "Roles for");
+      assert.ok(roles.querySelector('input[type="search"]'));
+      await closeAndCheckFocus(roles, peer);
+      paint = true;
+      native.setLayout("reflowed");
+      const compact = await waitFor(".skin-reflow .community-layout");
+      assert.ok(compact.querySelector(":scope > .community-sidebar"));
+      assert.ok(compact.querySelector(":scope > .community-main"));
+      assert.ok(compact.querySelector(":scope > .right-panel")?.contains(rail));
+      native.setLayout("authored");
+      await waitFor(".skin-tree .community-layout");
+    }
     if (path === "/settings") {
       assert.deepEqual(
         [...document.querySelectorAll(".form-tabs [role=tab]")].map((tab) => tab.id),
@@ -795,6 +908,10 @@ ${diagnostics.join("\n\n")}`
         document.getElementById(`settings-tab-${tab}`).click();
         await waitFor(`[aria-labelledby="settings-tab-${tab}"]`, title);
         await waitFor(`#settings-tab-${tab}[tabindex="0"]`);
+        if (tab === "appearance") {
+          const radio = await waitFor('.skin-list input[type="radio"]');
+          assert.equal(radio.checked, true);
+        }
       }
     }
     await waitFor("#rekindle-skin");

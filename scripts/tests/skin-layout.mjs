@@ -15,7 +15,10 @@ const imports = {
     }];
   `,
   "../ipc/channels": `
-    export async function subscribeSkinLayout(onLayout) { native.onLayout = onLayout; }
+    export async function subscribeSkinLayout(onLayout) {
+      native.onLayout = onLayout;
+      return () => {};
+    }
   `,
   "../ipc/commands": `
     export const commands = {
@@ -38,7 +41,8 @@ registerHooks({
   },
 });
 
-globalThis.window = { devicePixelRatio: 1 };
+const viewportEvents = new EventTarget();
+globalThis.window = Object.assign(viewportEvents, { devicePixelRatio: 1 });
 globalThis.document = { documentElement: { clientWidth: 368, clientHeight: 555 } };
 globalThis.ResizeObserver = class {
   constructor(callback) {
@@ -66,6 +70,7 @@ async function load(name) {
   native.requests.length = 0;
   native.reply = null;
   document.documentElement.clientWidth = 368;
+  globalThis.window = Object.assign(new EventTarget(), { devicePixelRatio: 1 });
   document.documentElement.clientHeight = 555;
   return import(`${module.href}?${name}`);
 }
@@ -76,7 +81,10 @@ test("a viewport that disagrees with the served snapshot shows the same skin ref
   assert.equal(layout.layoutModeFor(snapshot(1), viewport), "authored");
   assert.equal(layout.layoutModeFor(snapshot(1), { ...viewport, width: 368.4 }), "authored");
   assert.equal(layout.layoutModeFor(snapshot(1), { ...viewport, width: 369 }), "reflowed");
-  assert.equal(layout.layoutModeFor(snapshot(1), { ...viewport, devicePixelRatio: 1.25 }), "reflowed");
+  assert.equal(
+    layout.layoutModeFor(snapshot(1), { ...viewport, devicePixelRatio: 1.25 }),
+    "reflowed"
+  );
   assert.equal(layout.layoutModeFor(snapshot(1, "reflowed"), viewport), "reflowed");
 });
 
@@ -143,4 +151,19 @@ test("a measured resize that breaks agreement routes to reflow with no native re
     native.requests.some((r) => r.type === "resize"),
     false
   );
+});
+
+test("a viewport resize settles authored geometry even without an observer callback", async () => {
+  const layout = await load("viewport-event");
+  const stop = layout.followSkinLayout();
+  native.onLayout(snapshot(1));
+  layout.commitLayout(href, snapshot(1));
+  document.documentElement.clientWidth = 900;
+  native.reply = snapshot(2, "authored", [900, 555]);
+  window.dispatchEvent(new Event("resize"));
+  native.resize();
+  await flush();
+  assert.equal(layout.skinLayoutMode(), "authored");
+  assert.equal(native.requests.filter(({ type }) => type === "observe").length, 1);
+  stop();
 });

@@ -182,7 +182,8 @@ export function followSkinLayout(): () => void {
       if (!stopped) offer(snapshot);
     })
     .catch((error: unknown) => console.error("Skin layout query failed", error));
-  const resized = new ResizeObserver(() => {
+  let observed: { key: SkinLayoutKey; viewport: SkinViewport } | undefined;
+  const observeViewport = (): void => {
     const snapshot = latest;
     if (stopped || !snapshot || snapshot.key.skinContentKey !== committedHref) return;
     const viewport = measureViewport();
@@ -192,16 +193,31 @@ export function followSkinLayout(): () => void {
       setMode(next);
       acknowledge(snapshot, viewport);
     }
+    if (
+      observed &&
+      sameKey(observed.key, snapshot.key) &&
+      observed.viewport.width === viewport.width &&
+      observed.viewport.height === viewport.height &&
+      observed.viewport.devicePixelRatio === viewport.devicePixelRatio
+    )
+      return;
+    observed = { key: snapshot.key, viewport };
     void commands
       .skinLayout({ type: "observe", key: snapshot.key, viewport })
       .then((reply) => {
         if (!stopped) offer(reply);
       })
-      .catch((error: unknown) => console.error("Skin layout observation failed", error));
-  });
+      .catch((error: unknown) => {
+        if (observed?.viewport === viewport) observed = undefined;
+        console.error("Skin layout observation failed", error);
+      });
+  };
+  const resized = new ResizeObserver(observeViewport);
   resized.observe(document.documentElement);
+  window.addEventListener("resize", observeViewport);
   return () => {
     stopped = true;
+    window.removeEventListener("resize", observeViewport);
     resized.disconnect();
     void unsubscribe.then((unlisten) => unlisten());
   };

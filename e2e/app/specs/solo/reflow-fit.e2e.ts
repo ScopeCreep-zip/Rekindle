@@ -66,7 +66,7 @@ describe("compact skin layout", function () {
       return {
         sidebar: box(".community-sidebar"),
         main: box(".community-main"),
-        members: box(".member-sidebar"),
+        members: box(".right-panel:has(.member-list)"),
       };
     })) as Record<string, { left: number; right: number; top: number } | null>;
     await shot("community-wide-reflowed");

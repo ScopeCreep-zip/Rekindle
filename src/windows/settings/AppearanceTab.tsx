@@ -1,4 +1,4 @@
-import { type Component, createSignal, For, onSettled, Show } from "solid-js";
+import { type Component, createEffect, createSignal, For, Show } from "solid-js";
 import SkinCredits from "../../components/settings/SkinCredits";
 import SkinTrialPrompt from "../../components/settings/SkinTrialPrompt";
 import {
@@ -80,27 +80,30 @@ const AppearanceTab: Component = () => {
 
   const refresh = (): void => void run(() => commands.listSkins());
 
-  onSettled(() => {
-    refresh();
-    const ticker = window.setInterval(() => setNow(Date.now()), 250);
-    const trialSub = subscribeSkinTrial((t) => {
-      setTrial(t);
-      if (t === null) refresh();
-    });
-    const skinSub = subscribeSkinEvents(() => refresh());
-    // The Host selects one report for Appearance per skin and cause.
-    const failedSub = subscribeSkinApplyFailed((f) => {
-      if (!f.notifySettings) return;
-      setFailed(f);
-      if (f.reverted) refresh();
-    });
-    return () => {
-      window.clearInterval(ticker);
-      void trialSub.then((unlisten) => unlisten());
-      void skinSub.then((unlisten) => unlisten());
-      void failedSub.then((unlisten) => unlisten());
-    };
-  });
+  createEffect(
+    () => undefined,
+    () => {
+      refresh();
+      const ticker = window.setInterval(() => setNow(Date.now()), 250);
+      const trialSub = subscribeSkinTrial((t) => {
+        setTrial(t);
+        if (t === null) refresh();
+      });
+      const skinSub = subscribeSkinEvents(() => refresh());
+      // The Host selects one report for Appearance per skin and cause.
+      const failedSub = subscribeSkinApplyFailed((f) => {
+        if (!f.notifySettings) return;
+        setFailed(f);
+        if (f.reverted) refresh();
+      });
+      return () => {
+        window.clearInterval(ticker);
+        void trialSub.then((unlisten) => unlisten());
+        void skinSub.then((unlisten) => unlisten());
+        void failedSub.then((unlisten) => unlisten());
+      };
+    }
+  );
 
   /** The skin every window shows now: the trial's, else the stored one. */
   const shown = (): string => trial()?.id ?? library()?.active ?? "";

@@ -197,6 +197,19 @@
     font-size: min(11px, calc(var(--label-h) - 2px));
     background-color: var(--color-xfire-bg-secondary);
   }
+
+  /* A text-sized menu title's served max-content axis needs its caption
+   * in flow. Its absolute press parts and bitmap covers keep their boxes. */
+  .skin-tree [data-skin-role="menuTitle"]:has(> .skin-node-label:not([data-cover], .skin-node-glyph)) {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .skin-tree [data-skin-role="menuTitle"] > .skin-node-label:not([data-cover], .skin-node-glyph) {
+    position: relative;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
   /* A branded logo's cover (plan BR: a logo node or Xfire decor, its whole
    * art box) is not filled: the Host serves such a node no art of its own,
    * so the art under it (its parent's) shows, and the mark sits on it as the
@@ -303,6 +316,10 @@
     width: 100%;
     height: 100%;
     min-height: 0;
+  }
+  .skin-tree [data-skin-role="slot:chatArea"] > .skin-slot-mount {
+    box-sizing: border-box;
+    padding: var(--chat-area-insets, 0);
   }
   /* The composer in a pack's edit slot fills the box the pack draws for
    * it (Symbiosis's `ChatEdit` is 50 px): no padding of its own, and the

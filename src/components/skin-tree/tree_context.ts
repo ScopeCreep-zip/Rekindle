@@ -26,7 +26,7 @@ export interface Tree {
   menus: (menu: EngineMenu) => MenuItem[];
   /** Run one trigger's action for a node: a tree operation here, anything
    *  else through the dispatcher. */
-  run: (node: string, action: SkinAction) => void;
+  run: (node: string, action: SkinAction, opener?: HTMLElement) => void;
   /** Edit requests for the name field (the pack's `EditName`). */
   nameEdits: () => number;
   /** An action's accessible name (a tab names the view its page shows). */
