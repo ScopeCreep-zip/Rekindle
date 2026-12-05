@@ -172,7 +172,7 @@ pub fn place(manifest: &mut SkinManifest, package: &Package<'_>) -> Result<Made,
     let mut measured = crate::skin_tree::disabled::Measured::default();
     // The pack's Xfire-mark images, from every window before any is branded.
     let marks = crate::skin_tree::brand::Marks::of(manifest.windows.values(), package);
-    for layout in manifest.windows.values_mut() {
+    for (&window, layout) in &mut manifest.windows {
         crate::skin_tree::titles::menus(layout, package)?;
         crate::skin_tree::brand::nodes(layout, &marks);
         // Plan SK17: the chat title on its text point and the native
@@ -181,6 +181,9 @@ pub fn place(manifest: &mut SkinManifest, package: &Package<'_>) -> Result<Made,
         // Plan E7.7/RV1: a text control above the art-only siblings
         // that would cover its text.
         crate::skin_tree::text_top::serve(layout);
+        if window != rekindle_types::dto::skin::SkinWindow::Main {
+            crate::skin_tree::target::fit_captions(layout);
+        }
         crate::skin_tree::text_box::lay(layout);
         crate::skin_tree::inset::fields(layout);
         crate::skin_tree::target::nodes(layout);

@@ -3,9 +3,9 @@ ChatMainTitleBar TitleBar
     FileMenu MenuTitle label "Rekindle" cover [15, 0, 47, 18] target [0, -3, 67, 24] art [0, 3, 67, 18] Size
     ChatToolsMenu MenuTitle target [0, -3, 65, 24] art [0, 3, 65, 18] Size
     ChatHelpMenu MenuTitle target [0, -3, 65, 24] art [0, 3, 65, 18] Size
-  ChatMinimize WindowButton(Minimize) target [-17, -8, 24, 24] art [17, 8, 7, 7] Size
-  ChatMaximize WindowButton(Maximize) target [0, -8, 7, 24] art [0, 8, 7, 7] Short
-  ChatClose WindowButton(Close) target [0, -8, 16, 24] art [0, 8, 7, 7] Short
+  ChatMinimize WindowButton(Minimize) target [-8, -8, 24, 24] art [8, 8, 7, 7] Size
+  ChatMaximize WindowButton(Maximize) target [-8, -8, 24, 24] art [8, 8, 7, 7] Size
+  ChatClose WindowButton(Close) target [-8, -8, 24, 24] art [8, 8, 7, 7] Size
 ChatMiddle Decor
   ChatExpandButton Button target [-8, -1, 24, 24] art [8, 1, 16, 21] Size
   ChatAreaTitle Decor

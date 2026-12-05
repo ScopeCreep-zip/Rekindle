@@ -7,9 +7,7 @@ use std::collections::BTreeMap;
 
 use rekindle_types::dto::skin::{SkinWindow, WindowLayout};
 use rekindle_types::dto::skin_action::{SkinAction, SkinEvent};
-use rekindle_types::dto::skin_tree::{
-    Edge, NodeRole, NodeTarget, SkinNode, SkinTree, TargetRule, WindowButtonKind,
-};
+use rekindle_types::dto::skin_tree::{Edge, NodeRole, NodeTarget, SkinNode, SkinTree, TargetRule};
 
 use super::test_support::fixture_tree;
 use super::tests::{acts, fixed, layout, n};
@@ -191,23 +189,6 @@ fn every_builtin_interactive_node_meets_size_or_spacing() {
     // neighbour too close for 24 px and for the spacing exception.
     let got = short.join("\n") + "\n";
     assert_eq!(got, include_str!("goldens/targets-short.txt"), "{got}");
-}
-
-#[test]
-fn a_caption_row_takes_two_full_targets_where_both_fit_around_the_art() {
-    let mut min = button("min", (217, 0), (9, 5));
-    min.role = NodeRole::WindowButton(WindowButtonKind::Minimize);
-    let mut close = button("close", (228, 0), (9, 5));
-    close.role = NodeRole::WindowButton(WindowButtonKind::Close);
-    let title = n("title", NodeRole::ChatTitle, fixed(10, 235), fixed(15, 14));
-    let tree = fixture_tree(vec![min, close, title]);
-    let laid = target::targets(&tree, (255, 100));
-    assert_eq!(laid.len(), 2);
-    assert_eq!(laid[0].art, [217, 0, 9, 5]);
-    assert_eq!(laid[1].art, [228, 0, 9, 5]);
-    assert_eq!(laid[0].area[2..], [24, 24], "{laid:?}");
-    assert_eq!(laid[1].area[2..], [24, 24], "{laid:?}");
-    assert!(!validate::overlap(laid[0].area, laid[1].area));
 }
 
 /// Whether the shell marks `n` `data-skin-on` (`SkinTreeWindow.tsx`): a

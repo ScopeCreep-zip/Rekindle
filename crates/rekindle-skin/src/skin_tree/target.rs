@@ -49,6 +49,7 @@ use rekindle_types::dto::skin_tree::{NodeRole, NodeTarget, SkinNode, SkinTree, T
 
 use super::{keep, settle};
 
+mod caption;
 mod grip;
 
 use super::validate::{hit_area, overlap, text_sized, Apart, Stack, HIT};
@@ -218,9 +219,9 @@ pub fn targets(tree: &SkinTree, window: (i32, i32)) -> Vec<Laid> {
         let node = live[i].0;
         // The conversation title's word box follows the caption targets
         // (text_box::lay and the shell's live title insets).
-        !(matches!(node.role, NodeRole::WindowButton(_)) && conversation_titles.contains(&id))
-            && !apart.apart(&node.id, id)
-            && !keep::kin(&tree.root, node, id)
+        let caption_priority =
+            matches!(node.role, NodeRole::WindowButton(_)) && conversation_titles.contains(&id);
+        !(caption_priority || apart.apart(&node.id, id) || keep::kin(&tree.root, node, id))
     };
     // A place of a button bar's grid is taken whichever row shows
     // ([`keep::Grid`]).
@@ -374,6 +375,15 @@ pub fn window(layout: &WindowLayout) -> (i32, i32) {
         i32::from(layout.min_width) + i32::from(o.left) + i32::from(o.right),
         i32::from(layout.min_height) + i32::from(o.top) + i32::from(o.bottom),
     )
+}
+
+/// Make room in a conversation's crowded caption row before laying its
+/// text and press boxes.
+pub(crate) fn fit_captions(layout: &mut WindowLayout) {
+    let at = window(layout);
+    if let Some(tree) = layout.tree.as_mut() {
+        caption::fit(tree, at);
+    }
 }
 
 /// Sets the target of every small interactive node in `layout`'s tree and
