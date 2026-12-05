@@ -11,15 +11,16 @@ const { drawnLabel } = await import(
 );
 
 const titled = { text: "Rekindle", glyph: "rekindleMarkSmall" };
+const served = (show, label) => ({ id: "XfireMenuText", section: "actions", show, label });
 
 test("a node the Host shows as Text draws its words, never its glyph", () => {
-  assert.deepEqual(drawnLabel(titled, "text"), { text: "Rekindle" });
+  assert.deepEqual(drawnLabel(titled, served("text", "REKINDLE")), { text: "REKINDLE" });
 });
 
 test("authored and Icon nodes keep their label and glyph; other shows draw none", () => {
   assert.deepEqual(drawnLabel(titled, undefined), titled);
-  assert.deepEqual(drawnLabel(titled, "icon"), titled);
+  assert.deepEqual(drawnLabel(titled, served("icon")), titled);
   for (const show of ["none", "group", "mount", "cover"])
-    assert.equal(drawnLabel(titled, show), undefined, show);
-  assert.equal(drawnLabel(undefined, "text"), undefined);
+    assert.equal(drawnLabel(titled, served(show)), undefined, show);
+  assert.equal(drawnLabel(undefined, served("text")), undefined);
 });
