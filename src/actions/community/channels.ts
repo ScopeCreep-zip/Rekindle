@@ -1,5 +1,4 @@
 import { commands } from "../../ipc/commands";
-import type { Channel } from "../../stores/community.store";
 import { communityState, setCommunityState } from "../../stores/community.store";
 import { getRecordEntry } from "../../stores/record-entry";
 import { addToast } from "../../stores/toast.store";
@@ -13,38 +12,21 @@ export async function handleCreateChannel(
   parentVoiceChannelId?: string
 ): Promise<string> {
   try {
-    const channelId = await commands.createChannel(
+    // channelsChanged refreshes the Host's whole table. A reply can arrive
+    // before or after the event, so it does not insert a second channel row.
+    return await commands.createChannel(
       communityId,
       name,
       channelType,
       categoryId,
       parentVoiceChannelId
     );
-    // The Host merges our ChannelCreated and may publish `channelsChanged`
-    // (the new channel in it) before this call answers (walk 18 (d): the
-    // channel was listed twice); add it only when not yet listed.
-    setCommunityState((draft) => {
-      const chs = getRecordEntry(draft.communities, communityId).channels;
-      getRecordEntry(draft.communities, communityId).channels = chs.some(
-        (ch) => ch.id === channelId
-      )
-        ? chs
-        : [
-            ...chs,
-            {
-              id: channelId,
-              name,
-              type: channelType as Channel["type"],
-              unreadCount: 0,
-              categoryId,
-              parentVoiceChannelId: parentVoiceChannelId ?? null,
-            },
-          ];
-    });
-    return channelId;
   } catch (e) {
     const msg = typeof e === "string" ? e : "Failed to create channel";
-    console.error("Failed to create channel:", e);
+    console.warn("Channel create request failed", {
+      operation: "channel_create",
+      reason: "request_failed",
+    });
     addToast(msg, "error");
     throw e;
   }

@@ -23,9 +23,12 @@ const reading = new Map<string, Promise<boolean>>();
 function rereadCommunity(community: string): Promise<boolean> {
   const running = reading.get(community);
   if (running) return running;
+  const leftAtStart = communityState.leftPostingReasons[community];
   const read = commands
     .getCommunityDetails()
     .then(async (details) => {
+      const leftNow = communityState.leftPostingReasons[community];
+      if (leftNow && leftNow !== leftAtStart) return false;
       if (communityState.communities[community]) return true;
       const detail = details.find((d) => d.id === community);
       // Not one of ours: the event is not this window's to apply.

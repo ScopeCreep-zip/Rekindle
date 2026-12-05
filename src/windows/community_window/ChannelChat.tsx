@@ -15,10 +15,9 @@ import {
 import MessageInput from "../../components/chat/MessageInput";
 import MessageList from "../../components/chat/MessageList";
 import { SlotMount } from "../../components/skin-tree/slots";
-import { skinShell } from "../../hooks/useSkin";
 import { communityState } from "../../stores/community.store";
 import { channelDeniedFor } from "../../utils/denied";
-import { removalText } from "../../utils/removal_text";
+import { postingDisabledReason } from "./postingDisabledReason";
 import type { CommunityVm } from "./useCommunityWindow";
 
 /// The channel message list + composer for a community text (or text-in-voice)
@@ -26,6 +25,7 @@ import type { CommunityVm } from "./useCommunityWindow";
 /// inside the voice CallStage's collapsible chat column.
 const ChannelChat: Component<{ vm: CommunityVm }> = (props) => {
   const vm = props.vm;
+  const blockedReason = () => postingDisabledReason(vm.activeCommunity(), vm.activeChannel());
   // The Host's verdict for this channel (CAPR `manageMessages`, judged with
   // its overwrites): the moderator controls are drawn either way, disabled
   // with the reason. The author's rank is per post, answered on the request.
@@ -117,7 +117,7 @@ const ChannelChat: Component<{ vm: CommunityVm }> = (props) => {
       <SlotMount slot="chatEdit">
         <MessageInput
           label={`Message #${vm.activeChannel()?.name ?? "channel"}`}
-          sendButton={skinShell("community") !== undefined}
+          sendButton
           communityId={vm.selectedCommunityId()}
           peerId={vm.selectedChannelId()}
           replyTo={vm.replyTo()}
@@ -130,18 +130,8 @@ const ChannelChat: Component<{ vm: CommunityVm }> = (props) => {
             vm.setEditState(null);
           }}
           onEditCancel={() => vm.setEditState(null)}
-          disabled={!vm.canPostInChannel()}
-          disabledMessage={
-            vm.ownRemoval()
-              ? removalText(vm.activeCommunity()?.name ?? "", vm.ownRemoval()!)
-              : vm.joinWithdrawn()
-                ? vm.joinWithdrawn()!
-                : vm.channelLocked() !== null
-                  ? vm.channelLocked()!
-                  : vm.isAnnouncementChannel()
-                    ? (vm.denied("manageCommunity") ?? "")
-                    : (vm.sendDenied() ?? "")
-          }
+          disabled={blockedReason() !== undefined}
+          disabledMessage={blockedReason()}
           slowmodeSeconds={vm.activeChannel()?.slowmodeSeconds}
           bypassSlowmode={vm.canBypassSlowmode()}
         />

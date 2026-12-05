@@ -80,7 +80,7 @@ pub enum MembershipEvent {
     /// left and forgot the community. A refusal at once is the join call's
     /// error instead; this is the only word of a deferred one.
     /// Triggered by: the Host's `withdraw_refused_join`, once, when the
-    /// withdrawal drops the community's store entry (`create_leave.rs`
+    /// withdrawal drops the community's store entry (`leave.rs`
     /// `drop_community_entry`), in place of `Forgotten`; never for a
     /// refusal of a join a later re-join superseded.
     JoinWithdrawn {
@@ -90,6 +90,10 @@ pub enum MembershipEvent {
         /// What the user is told, in the Host's words
         /// ([`crate::join_refusal::JoinRefusal::withdrawn_text`]).
         reason_text: String,
+        /// The refused MemberJoined, whose publication verdict this replaces.
+        op: String,
+        /// Short reason for the closed composer in the retained window.
+        posting_disabled_reason: String,
     },
     /// The name on a member's verified card (`M`/0, signed by the
     /// pseudonym, its owner pinned to the member's `MemberJoined`), on the
@@ -120,11 +124,16 @@ pub enum MembershipEvent {
     /// removed from dropped its store
     /// entry and stored membership (plan E3.2). Not a governance change:
     /// published by the Host on the one path that drops the entry
-    /// (`create_leave.rs` `drop_community_entry`), device-scoped, so it
+    /// (`leave.rs` `drop_community_entry`), device-scoped, so it
     /// reaches every frontend holding the community list after the
     /// community's own subscription state is torn down. A frontend drops
     /// the community; one it does not list is a no-op.
-    Forgotten { community: String },
+    Forgotten {
+        community: String,
+        /// A voluntary departure's terminal posting denial, in the Host's words.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        posting_disabled_reason: Option<String>,
+    },
     /// A member was removed by an operator.
     /// Triggered by: the desktop's gossip `Kick` notice
     /// (`control_moderation.rs`), until the merged `MemberRemoved` is the
@@ -150,6 +159,8 @@ pub enum MembershipEvent {
         /// removal whose reason exceeds `key_format::MAX_NOTE_LEN`, as for
         /// a mod report.
         reason: Option<String>,
+        /// The composer gate, sent to the removed member.
+        posting_disabled_reason: Option<String>,
     },
     /// A member was banned (permanent removal, cannot rejoin).
     /// Triggered by: the Host, once per ban, when the merged governance
@@ -168,6 +179,8 @@ pub enum MembershipEvent {
         /// removal whose reason exceeds `key_format::MAX_NOTE_LEN`, as for
         /// a mod report.
         reason: Option<String>,
+        /// The composer gate, sent to the removed member.
+        posting_disabled_reason: Option<String>,
     },
     /// A member was unbanned.
     /// Triggered by: the Host, when the merged governance lifts the ban

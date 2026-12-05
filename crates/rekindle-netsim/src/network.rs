@@ -496,11 +496,7 @@ impl Network {
 
 /// An unordered node pair.
 pub(crate) fn pair(a: usize, b: usize) -> (usize, usize) {
-    if a <= b {
-        (a, b)
-    } else {
-        (b, a)
-    }
+    (a.min(b), a.max(b))
 }
 
 /// One more of `key` in a per-record tally (`app_inspects`).

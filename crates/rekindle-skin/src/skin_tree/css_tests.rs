@@ -1,5 +1,5 @@
 use rekindle_types::dto::skin::SkinWindow;
-use rekindle_types::dto::skin_tree::{NodeSpan, SkinNode, SkinTree};
+use rekindle_types::dto::skin_tree::{DisabledBy, NodeRole, NodeSpan, SkinNode, SkinTree, SlotKey};
 
 use super::super::test_support::{css_len, Ratio};
 use super::{axis, text_sized};
@@ -86,15 +86,53 @@ fn every_builtin_node_sits_where_place_lays_it_at_odd_and_even_sizes() {
 
 /// A built-in's served main tree and the stylesheet the Host serves it.
 fn served(id: &str) -> (SkinTree, String) {
+    served_window(id, SkinWindow::Main)
+}
+
+fn served_window(id: &str, window: SkinWindow) -> (SkinTree, String) {
     let (_, b) = builtin::find(&format!("{}{id}", builtin::PREFIX)).unwrap();
     let p = package::read(b.bytes).unwrap();
     let (mut m, made) = manifest::served_made(&p).unwrap();
     let mut files = images::validate(&p, &m).unwrap();
     files.extend(made);
-    let l = m.windows.remove(&SkinWindow::Main).unwrap();
+    let l = m.windows.remove(&window).unwrap();
     let tree = l.tree.clone().unwrap();
     let css = super::tree_css(".f", &tree, &l, &files, "x").unwrap();
     (tree, css)
+}
+
+#[test]
+fn community_send_slots_publish_pack_art_or_shell_dimming() {
+    let mut pack_art = 0;
+    let mut shell_art = 0;
+    for pack in builtin::PACKS {
+        let (tree, css) = served_window(pack.id, SkinWindow::Community);
+        let mut nodes = Vec::new();
+        all(&tree.root, &mut nodes);
+        for node in nodes
+            .into_iter()
+            .filter(|n| n.role == NodeRole::Slot(SlotKey::ChatSend))
+        {
+            match node.disabled_by {
+                Some(DisabledBy::Pack) => {
+                    let head = format!(
+                        "{}:is([data-state=\"disabled\"], :has(> .skin-slot-mount > .message-input-send-btn:disabled)) {{",
+                        sel(&node.id)
+                    );
+                    assert!(
+                        css.lines().any(|line| line.trim() == head),
+                        "{}: {head}",
+                        pack.id
+                    );
+                    pack_art += 1;
+                }
+                Some(DisabledBy::Shell) => shell_art += 1,
+                other => panic!("{}: unexpected Send slot treatment {other:?}", pack.id),
+            }
+        }
+    }
+    assert!(pack_art > 0);
+    assert!(shell_art > 0);
 }
 
 fn all<'a>(nodes: &'a [SkinNode], out: &mut Vec<&'a SkinNode>) {

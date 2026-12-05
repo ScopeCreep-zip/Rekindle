@@ -2,6 +2,7 @@
 
 use rekindle_ipc::protocol::{CommunityRequest, IpcRequest};
 use rekindle_ipc::protocol::{LifecycleRequest, MemberRequest};
+use rekindle_types::{display::CommunityOverview, dto::community::CommunityInviteView};
 
 use crate::cli::{InviteCmd, ModerateCmd, RoleCmd};
 use crate::helpers;
@@ -240,22 +241,16 @@ pub async fn dispatch_invite(
             format::print_structured(&value, mode)
         }
         InviteCmd::List { community } => {
-            let value = helpers::send(
-                client,
-                IpcRequest::Community(CommunityRequest::Lifecycle(LifecycleRequest::InviteList {
-                    community: community.clone(),
-                })),
-            )
-            .await?;
+            let value = invite_list(client, community).await?;
             format::print_structured(&value, mode)
         }
         InviteCmd::Revoke { invite_code } => {
-            // InviteRevoke needs the community — we send empty and let daemon resolve
+            let community = community_for_invite(client, invite_code).await?;
             let value = helpers::send(
                 client,
                 IpcRequest::Community(CommunityRequest::Lifecycle(
                     LifecycleRequest::InviteRevoke {
-                        community: String::new(),
+                        community,
                         invite_code: invite_code.clone(),
                     },
                 )),
@@ -264,6 +259,35 @@ pub async fn dispatch_invite(
             format::print_structured(&value, mode)
         }
     }
+}
+
+async fn invite_list(client: &DaemonClient, community: &str) -> anyhow::Result<serde_json::Value> {
+    helpers::send(
+        client,
+        IpcRequest::Community(CommunityRequest::Lifecycle(LifecycleRequest::InviteList {
+            community: community.to_owned(),
+        })),
+    )
+    .await
+}
+
+async fn community_for_invite(client: &DaemonClient, invite_id: &str) -> anyhow::Result<String> {
+    rekindle_types::key_format::hex16_id(invite_id)?;
+    let communities: Vec<CommunityOverview> =
+        serde_json::from_value(crate::community_ref::list(client).await?)?;
+    let mut matched = None;
+    for community in communities {
+        let invites: Vec<CommunityInviteView> =
+            serde_json::from_value(invite_list(client, &community.anchor).await?)?;
+        if invites.iter().any(|invite| invite.invite_id == invite_id) {
+            anyhow::ensure!(
+                matched.is_none(),
+                "multiple communities list this invite ID"
+            );
+            matched = Some(community.anchor);
+        }
+    }
+    matched.ok_or_else(|| anyhow::anyhow!("no joined community lists this invite ID"))
 }
 
 #[cfg(test)]

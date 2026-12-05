@@ -361,6 +361,7 @@ export function useCommunityWindow() {
   });
 
   function searchShortcutHandler(e: KeyboardEvent): void {
+    if (s.leftReason()) return;
     // Architecture §23 — accept both Cmd/Ctrl-F (legacy chat-app
     // muscle memory) and Cmd/Ctrl-K (Slack/Linear-style command
     // palette key) so users land on the search overlay regardless of
@@ -385,7 +386,13 @@ export function useCommunityWindow() {
     if (!community) return;
     void sendSkinSelection({
       kind: "community",
-      arg: { community, channel: selectedChannelId() || null, server: null },
+      // Leaving drops the Host's community view. Refresh the pack's
+      // capability signals and clear the now-stale channel selection.
+      arg: {
+        community,
+        channel: s.leftReason() ? null : selectedChannelId() || null,
+        server: null,
+      },
     });
   });
 

@@ -1,11 +1,13 @@
 import { Popover } from "@kobalte/core/popover";
 import {
   type Component,
+  createEffect,
   createSignal,
   createTrackedEffect,
   createUniqueId,
   For,
   Show,
+  untrack,
 } from "solid-js";
 import { canSend } from "../../actions/chat.actions";
 import { handleUploadAttachment } from "../../actions/community.actions";
@@ -122,9 +124,20 @@ const MessageInput: Component<MessageInputProps> = (props) => {
 
   // We may not post here (the Host's reason) or a slowmode cooldown runs:
   // the composer stays, every control disabled with the reason (never-hide).
-  const blocked = (): boolean => slowmode.effectiveDisabled() && !props.editMode;
-  const blockedReason = (): string | undefined =>
-    blocked() ? slowmode.effectiveDisabledMessage() : undefined;
+  const blocked = slowmode.effectiveDisabled;
+  const sendDisabled = () => blocked() || !canSend(body());
+  const notice = () => (blocked() ? props.disabledNoticeId : undefined);
+  const inlineReason = () =>
+    blocked() && !notice() ? slowmode.effectiveDisabledMessage() : undefined;
+
+  createEffect(
+    () => [blocked(), recorder.recording()] as const,
+    ([isBlocked, recording]) => {
+      if (!isBlocked) return;
+      setShowEmojiPicker(false);
+      if (recording) void untrack(() => recorder.stopRecording(false));
+    }
+  );
 
   return (
     <div class="message-input-wrapper">
@@ -154,9 +167,12 @@ const MessageInput: Component<MessageInputProps> = (props) => {
             class="message-input-attach-btn"
             type="button"
             disabled={blocked()}
-            title={blockedReason() ?? "Attach file"}
+            aria-disabled={blocked() ? "true" : "false"}
+            title={inlineReason() ?? "Attach file"}
             aria-label="Attach file"
-            aria-description={blockedReason()}
+            aria-description={inlineReason()}
+            aria-describedby={notice()}
+            data-disabled-by={notice() ? "shell" : undefined}
             onClick={() => void handleAttachClick()}
           >
             <SkinGlyph name="paperclip" />
@@ -167,9 +183,10 @@ const MessageInput: Component<MessageInputProps> = (props) => {
             class={`message-input-mic-btn ${recorder.recording() ? "message-input-mic-btn-active" : ""}`}
             type="button"
             title={
-              recorder.recording()
+              inlineReason() ??
+              (recorder.recording()
                 ? "Release to send (mousedown to record)"
-                : "Hold to record voice"
+                : "Hold to record voice")
             }
             aria-label={
               recorder.recording()
@@ -178,7 +195,10 @@ const MessageInput: Component<MessageInputProps> = (props) => {
             }
             aria-pressed={recorder.recording() ? "true" : "false"}
             disabled={blocked()}
-            aria-description={blockedReason()}
+            aria-disabled={blocked() ? "true" : "false"}
+            aria-description={inlineReason()}
+            aria-describedby={notice()}
+            data-disabled-by={notice() ? "shell" : undefined}
             onMouseDown={() => void recorder.startRecording()}
             onMouseUp={() => void recorder.stopRecording(true)}
             onMouseLeave={() => recorder.recording() && void recorder.stopRecording(true)}
@@ -196,16 +216,19 @@ const MessageInput: Component<MessageInputProps> = (props) => {
         {/* Plan §Failure 3 — Kobalte Popover with Popover.Portal so the
          * picker isn't clipped by `.message-input-area`'s flex/overflow
          * box. Same pattern as MessageBubble's react picker. */}
-        <Popover open={showEmojiPicker()} onOpenChange={setShowEmojiPicker}>
+        <Popover open={!blocked() && showEmojiPicker()} onOpenChange={setShowEmojiPicker}>
           <Popover.Trigger
             as="button"
             class="message-input-emoji-btn"
             type="button"
             disabled={blocked()}
-            title={blockedReason() ?? "Insert emoji"}
+            aria-disabled={blocked() ? "true" : "false"}
+            title={inlineReason() ?? "Insert emoji"}
             aria-label="Insert emoji"
-            aria-description={blockedReason()}
-            aria-pressed={showEmojiPicker() ? "true" : "false"}
+            aria-description={inlineReason()}
+            aria-describedby={notice()}
+            data-disabled-by={notice() ? "shell" : undefined}
+            aria-pressed={!blocked() && showEmojiPicker() ? "true" : "false"}
           >
             <SkinGlyph name="emoticon" />
           </Popover.Trigger>
@@ -227,11 +250,16 @@ const MessageInput: Component<MessageInputProps> = (props) => {
           ref={(el) => (textareaRef = el)}
           class={`message-input message-input-field ${props.editMode ? "message-input-editing" : ""}`}
           placeholder={
-            blockedReason() ?? (props.editMode ? "Edit your message..." : "Type a message...")
+            notice()
+              ? undefined
+              : (inlineReason() ?? (props.editMode ? "Edit your message..." : "Type a message..."))
           }
           disabled={blocked()}
-          aria-description={blockedReason()}
-          value={body()}
+          aria-disabled={blocked() ? "true" : "false"}
+          aria-description={inlineReason()}
+          aria-describedby={notice()}
+          data-disabled-by={notice() ? "shell" : undefined}
+          value={props.disabled ? "" : body()}
           onInput={onInput}
           onKeyDown={onKeyDown}
           rows={2}
@@ -251,10 +279,13 @@ const MessageInput: Component<MessageInputProps> = (props) => {
             <button
               class="message-input-send-btn"
               type="button"
-              disabled={blocked() || !canSend(body())}
-              title={blockedReason()}
+              disabled={sendDisabled()}
+              aria-disabled={sendDisabled() ? "true" : "false"}
+              title={inlineReason()}
               aria-label="Send"
-              aria-description={blockedReason()}
+              aria-description={inlineReason()}
+              aria-describedby={notice()}
+              data-disabled-by={notice() ? "shell" : undefined}
               onClick={() => {
                 send();
                 textareaRef?.focus();

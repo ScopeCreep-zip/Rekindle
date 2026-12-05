@@ -18,8 +18,9 @@ use rekindle_types::dht_layout::member_record::{BEAT, CARD, GOV_HEAD, ROUTES};
 use rekindle_types::display_catch_up::PendingGovKind;
 use rekindle_types::id::PseudonymKey;
 use rekindle_types::intent::IntentProof;
+use rekindle_types::subscription_events::{NotificationEvent, SubscriptionEvent};
 
-use super::{community_key, wait_for_review, LIMIT};
+use super::{community_key, review, wait_for_review, LIMIT};
 use crate::data_root;
 use crate::devices::unlock;
 use crate::equivocation::{create_role, shows};
@@ -28,6 +29,65 @@ use crate::harness::{eventually, Community};
 const ARI: usize = 0;
 const DEE: usize = 1;
 const COPY: usize = 2;
+
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_ring_head_hint_delivers_a_cloned_creators_retirement() {
+    let mut community = Community::create(3, 7036).await;
+    community.join(DEE).await;
+    restore_creator_copy(&mut community).await;
+    wait_for_review(&community, COPY).await;
+    let old_record = super::wait_for_own_record_watch(&community).await;
+    assert!(community
+        .sim
+        .watched_subkeys(DEE, &old_record)
+        .contains(&GOV_HEAD));
+    assert_eq!(phase(&community, ARI), BarrierPhase::Passed);
+    assert!(review(&community, ARI).is_none());
+    let events = community.nodes[ARI].events().await;
+
+    // The copy lands both records, but the original misses the direct
+    // DHT notification and no peer gets the copy's carrier gossip.
+    community.sim.fault(Fault::DropValueChanges {
+        node: ARI,
+        key: old_record.clone(),
+        drop: true,
+    });
+    community.sim.fault(Fault::DropFrom {
+        node: COPY,
+        per_mille: 1000,
+    });
+    let answer = commit_review(&community, COPY).await;
+    assert!(answer["reEnrolled"][0].get("error").is_none(), "{answer:?}");
+    assert!(
+        eventually(&community.sim, LIMIT, || async {
+            community
+                .sim
+                .network_get(&old_record, GOV_HEAD)
+                .is_some_and(|value| {
+                    rekindle_codec::capnp_codec::chain::decode_head_value(&value.data)
+                        .is_ok_and(|(_, pointer)| pointer.is_some())
+                })
+        })
+        .await,
+        "the copy published the retirement locator on the retired record"
+    );
+    assert!(
+        eventually(&community.sim, LIMIT, || async {
+            review(&community, ARI).is_some()
+        })
+        .await,
+        "the original raises its review after Dee relays the changed governance head"
+    );
+    assert!(crate::devices::device_status(&community, ARI, "needsReenrol").await);
+    assert_eq!(
+        events.matching(|event| matches!(
+            event,
+            SubscriptionEvent::Notification(NotificationEvent::SystemAlert { title, .. })
+                if title == "Signing stopped"
+        )),
+        1
+    );
+}
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn two_restarts_release_the_unlock_barriers_with_a_fresh_inert_device() {
@@ -209,7 +269,9 @@ async fn re_enrol_restart_retests_dees_locally_dead_member_route() {
             barrier.view().is_none() && community_key(&community, ARI) != retired
         })
         .await,
-        "the verified frontier reply releases Ari's persisted re-enrolment"
+        "the verified frontier reply releases Ari's persisted re-enrolment (barrier: {:?}, key replaced: {})",
+        barrier.view(),
+        community_key(&community, ARI) != retired
     );
     assert_eq!(sim.network_get(&record, ROUTES), Some(publication));
     assert_eq!(dee.routes.own_blob(RouteClass::General), Some(fresh));
@@ -331,7 +393,7 @@ async fn retire_and_re_enrol_original(community: &mut Community) {
     );
 }
 
-async fn hold_original_re_enrolment(community: &mut Community) -> [u8; 32] {
+async fn restore_creator_copy(community: &mut Community) {
     assert!(
         eventually(&community.sim, LIMIT, || async {
             community.nodes[ARI]
@@ -367,6 +429,10 @@ async fn hold_original_re_enrolment(community: &mut Community) -> [u8; 32] {
     copy.public_key.clone_from(&community.nodes[ARI].public_key);
     community.nodes.push(copy);
     unlock(community, COPY).await;
+}
+
+async fn hold_original_re_enrolment(community: &mut Community) -> [u8; 32] {
+    restore_creator_copy(community).await;
     let answer = commit_review(community, COPY).await;
     assert!(answer["reEnrolled"][0].get("error").is_none(), "{answer:?}");
     wait_for_review(community, ARI).await;

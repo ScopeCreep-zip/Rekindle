@@ -157,6 +157,10 @@ fn held_detail(
     detail.removed =
         crate::host::adapters::governance::removal_display(&ctx.communities, &membership.anchor);
     detail.catch_up = ctx.communities.unlock_barriers().view(&membership.anchor);
+    if detail.removed.is_none() {
+        detail.device_status =
+            crate::daemon::dispatch::adapter(ctx).device_status(&membership.anchor);
+    }
     detail.mek_generation =
         (ctx.communities.mek_generation(&membership.anchor)).unwrap_or_default();
     detail

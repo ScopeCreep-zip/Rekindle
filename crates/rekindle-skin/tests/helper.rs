@@ -104,22 +104,24 @@ fn a_helper_past_its_deadline_is_killed_and_reported() {
     assert!(started.elapsed() < Duration::from_secs(10), "not killed");
 }
 
-/// A package whose one icon decodes to a 16 MB RGBA buffer (2000², under
-/// the 4 Mpx limit), while the zip stays small.
+/// Each icon decodes to a 16 MB RGBA buffer. Several icons keep the helper
+/// doing that work across watchdog polls, even with the optimized PNG codec.
 #[cfg(target_os = "macos")]
 fn allocating() -> Vec<u8> {
     let icon = RgbaImage::from_pixel(2000, 2000, Rgba([90, 40, 90, 255]));
     let icon = encode_png(&DynamicImage::ImageRgba8(icon)).unwrap();
-    common::zip(&[
+    let mut entries = vec![
         Entry::file("manifest.json", common::manifest().to_string().as_bytes()),
         Entry::file("dark.json", DARK),
-        Entry::file("icons/c.png", &icon),
-    ])
+    ];
+    for number in 0..8 {
+        entries.push(Entry::file(&format!("icons/large-{number}.png"), &icon));
+    }
+    common::zip(&entries)
 }
 
-/// The macOS watchdog (d4 §2.2): the real helper decoding a 16 MB image
-/// under an 8 MiB footprint cap is killed with the typed memory failure,
-/// not the deadline; under the default cap the same package validates.
+/// The macOS watchdog (d4 §2.2): the real helper is killed with the typed
+/// memory failure under an 8 MiB cap. The package validates at the default cap.
 #[cfg(target_os = "macos")]
 #[test]
 fn a_helper_over_its_footprint_cap_is_killed_and_reported() {

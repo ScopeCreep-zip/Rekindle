@@ -219,11 +219,16 @@ async fn a_dropped_routes_hint_costs_one_reread_and_the_call_lands() {
 async fn a_call_before_veilid_tests_the_dead_route_is_lost_once_and_lands() {
     let (community, outside) = settled().await;
     let x = outside[0];
-    // Under seed 4430 the route dies 5 s past the settle, just after Veilid
-    // on node 0 last proved it, and the new route's M/6 write lands within
-    // 10 s; the whole lost call then falls inside the window before the
-    // next test, and the one re-read is the call's own.
-    tokio::time::sleep(Duration::from_secs(5)).await;
+    // Prove the imported route immediately before it dies. The keepalive
+    // idle window starts at this answer rather than at a seed-dependent
+    // offset from the end of the join.
+    let peer = community.pseudonym(x).await;
+    community.nodes[0]
+        .host
+        .governance()
+        .netsim_call_member(&community.anchor, &peer, payload())
+        .await
+        .expect("the original route answers before it dies");
     let tests_failed = released(&community);
     dead_behind_dropped_hints(&community, x, Duration::from_secs(10)).await;
     assert_eq!(
@@ -414,6 +419,58 @@ async fn barrier_recovers_a_ring_peers_route_without_a_hint() {
         caller.netsim_barrier_round(&community.anchor).await,
         None,
         "when M/6 stays unchanged and no ring peer answers, the barrier has no verdict"
+    );
+}
+
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_frontier_round_retries_a_verified_route_after_a_transient_timeout() {
+    use rekindle_governance_runtime::unlock_barrier::BarrierPhase;
+
+    let community = Community::of(2, 4433).await;
+    let caller = community.nodes[0].host.governance();
+    let record = record_of(&community, 1).await;
+    assert_eq!(
+        caller.netsim_barrier_round(&community.anchor).await,
+        Some(BarrierPhase::Passed)
+    );
+    let published = community.sim.network_get(&record, ROUTES).unwrap();
+    community.sim.fault(Fault::DropValueChanges {
+        node: 0,
+        key: record.clone(),
+        drop: true,
+    });
+    community.sim.fault(Fault::Unanswered {
+        node: 1,
+        unanswered: true,
+    });
+    assert_eq!(
+        caller.netsim_barrier_round(&community.anchor).await,
+        None,
+        "a known peer that did not answer cannot pass the barrier"
+    );
+    assert_eq!(
+        cached(&community, 1).await,
+        None,
+        "the route failed its call"
+    );
+    community.sim.fault(Fault::Unanswered {
+        node: 1,
+        unanswered: false,
+    });
+    assert_eq!(
+        caller.netsim_barrier_round(&community.anchor).await,
+        Some(BarrierPhase::Passed),
+        "the next round must be able to ask the only peer despite a capped M/6 re-read"
+    );
+    assert_eq!(
+        community.sim.network_get(&record, ROUTES).unwrap(),
+        published,
+        "the peer kept its existing route"
+    );
+    assert_eq!(
+        cached(&community, 1).await,
+        community.nodes[1].routes.own_blob(RouteClass::General),
+        "the verified route can carry traffic again after answering"
     );
 }
 

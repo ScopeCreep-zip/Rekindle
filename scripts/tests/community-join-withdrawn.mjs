@@ -1,0 +1,351 @@
+import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
+import { after, before, test } from "node:test";
+import solid from "@solidjs/vite-plugin";
+import { createServer } from "vite";
+
+const members = new URL("../../src/handlers/community/dispatcher_members.ts", import.meta.url);
+const governance = new URL("./dispatcher_governance.ts", members);
+const communityStore = new URL("../../stores/community.store.ts", members);
+const sourceRoot = new URL("../../src/", import.meta.url);
+
+// Load the reducers and Solid stores directly. Stub unrelated window effects
+// so no Tauri webview is required.
+const stubs = {
+  "../../actions/community/events_threads": "export function handleLoadChannelThreads() {}",
+  "../../actions/community/invites": "export function handleListCommunityInvites() {}",
+  "../../actions/community/lifecycle": `
+    export function handleLoadAutoModRules() {}
+    export function handleLoadExpressions() {}
+    export function handleResolveCommunityImageDataUrls() {}
+  `,
+  "../../ipc/commands": `
+    let details;
+    export const commands = { getCommunityDetails: async () => details };
+    export function setDetails(value) { details = value; }
+  `,
+  "../../stores/toast.store": `
+    export const toasts = [];
+    export function addToast(message, type) { toasts.push({ message, type }); }
+  `,
+  "../../utils/transformers": `
+    export function transformChannel(channel) { return { ...channel, type: channel.channelType }; }
+    export function transformMember() {}
+  `,
+  "./community_reread": "export function withCommunity(_id, apply) { apply(); }",
+  "./members_refresh": `
+    export function refreshCommunityMembers() {}
+    export function refreshForUnlistedMember() {}
+  `,
+};
+
+const resolver = registerHooks({
+  resolve(specifier, context, next) {
+    if (context.parentURL === members.href || context.parentURL === governance.href) {
+      if (Object.hasOwn(stubs, specifier)) {
+        return {
+          url: `data:text/javascript,${encodeURIComponent(stubs[specifier])}`,
+          shortCircuit: true,
+        };
+      }
+    }
+    if (context.parentURL?.startsWith(sourceRoot.href) && specifier.startsWith(".")) {
+      return next(new URL(`${specifier}.ts`, context.parentURL).href, context);
+    }
+    return next(specifier, context);
+  },
+});
+
+const { reduceSubscriptionMembership } = await import(members.href);
+const { setDetails } = await import(
+  `data:text/javascript,${encodeURIComponent(stubs["../../ipc/commands"])}`
+);
+const { toasts } = await import(
+  `data:text/javascript,${encodeURIComponent(stubs["../../stores/toast.store"])}`
+);
+const { communityState, setCommunityState } = await import(communityStore.href);
+resolver.deregister();
+const { postingDisabledReason } = await import(
+  "../../src/windows/community_window/postingDisabledReason.ts"
+);
+let vite;
+let renderToString;
+let MessageInput;
+let CommunityDeviceStatus;
+let GovernancePublicationStatus;
+let viewStore;
+
+before(async () => {
+  vite = await createServer({
+    configFile: false,
+    plugins: [
+      {
+        name: "test-skin-glyph",
+        enforce: "pre",
+        resolveId(source) {
+          if (source.endsWith("/common/SkinGlyph")) return "\0test-skin-glyph";
+        },
+        load(id) {
+          if (id === "\0test-skin-glyph") return "export default () => null";
+        },
+      },
+      solid({ refresh: false }),
+    ],
+    optimizeDeps: { noDiscovery: true, include: [] },
+    server: { middlewareMode: true, watch: null, ws: false },
+  });
+  ({ renderToString } = await vite.ssrLoadModule("@solidjs/web"));
+  ({ default: MessageInput } = await vite.ssrLoadModule("/src/components/chat/MessageInput.tsx"));
+  ({ default: CommunityDeviceStatus } = await vite.ssrLoadModule(
+    "/src/components/community/CommunityDeviceStatus.tsx"
+  ));
+  ({ default: GovernancePublicationStatus } = await vite.ssrLoadModule(
+    "/src/components/community/GovernancePublicationStatus.tsx"
+  ));
+  viewStore = await vite.ssrLoadModule("/src/stores/community.store.ts");
+});
+
+after(async () => {
+  await vite?.close();
+});
+
+function assertComposerBlocked(community, channel, reason, leftReason) {
+  const disabledMessage = postingDisabledReason(community, channel, leftReason);
+  assert.equal(disabledMessage, reason);
+  const noticeId = leftReason ? "community-left-notice" : undefined;
+  const html = renderToString(() =>
+    MessageInput({
+      label: "Message #general",
+      communityId: "community",
+      peerId: "general",
+      sendButton: true,
+      disabled: disabledMessage !== undefined,
+      disabledMessage,
+      disabledNoticeId: noticeId,
+      onSend() {},
+    })
+  );
+  const composer = html.match(/<textarea\b[^>]*>/)?.[0];
+  const buttons = html.match(
+    /<button\b[^>]*class="message-input-(send|attach|mic|emoji)-btn[^"]*"[^>]*>/g
+  );
+  assert.equal(buttons?.length, 4);
+  for (const control of [composer, ...buttons]) {
+    assert.match(control, / disabled(?: |>)/);
+    assert.ok(control.includes('aria-disabled="true"'));
+    if (noticeId) {
+      assert.ok(control.includes(`aria-describedby="${noticeId}"`));
+      assert.ok(control.includes('data-disabled-by="shell"'));
+      assert.doesNotMatch(control, / aria-description=/);
+    } else {
+      assert.ok(control.includes(`aria-description="${reason}"`));
+    }
+  }
+  if (noticeId) {
+    assert.doesNotMatch(composer, / placeholder=/);
+    assert.ok(!html.includes(reason));
+  } else {
+    assert.ok(composer.includes(`placeholder="${reason}"`));
+  }
+}
+
+test("the Host withdrawal ends the open window's key wait even if another key status arrives", () => {
+  const community = "community-anchor";
+  const status = { state: "pending", have: null, need: 1, sinceMs: 1000 };
+  const keyEvent = { governance: { keyStatus: { community, status } } };
+  const reasonText = "This invite has already been used. Ask for a new invite.";
+
+  setCommunityState((draft) => {
+    draft.communities[community] = { id: community };
+  });
+  reduceSubscriptionMembership(keyEvent);
+  assert.deepEqual(communityState.communities[community].keyStatus, status);
+
+  const op = "11".repeat(32);
+  const refusal = "Posting is disabled because the join was refused.";
+  const verdict = {
+    governance: {
+      opPublication: {
+        community,
+        op,
+        state: { kind: "failed", reason: "the community's converged state refuses it" },
+      },
+    },
+  };
+  const unrelated = { kind: "failed", reason: "The topic change could not be published." };
+  reduceSubscriptionMembership(verdict);
+  setCommunityState((draft) => {
+    draft.opPublications[community].topic = unrelated;
+  });
+  reduceSubscriptionMembership({
+    membership: {
+      joinWithdrawn: {
+        community,
+        reason: "INVITE_USED_UP",
+        reasonText,
+        op,
+        postingDisabledReason: refusal,
+      },
+    },
+  });
+  const row = communityState.communities[community];
+  assert.equal(row.withdrawn.reasonText, reasonText);
+  assertComposerBlocked(row, undefined, refusal);
+  viewStore.setCommunityState((draft) => {
+    draft.communities[community] = { withdrawn: { op } };
+  });
+  const publicationStatus = () =>
+    renderToString(() => GovernancePublicationStatus({ communityId: community }));
+  function assertOnlyUnrelatedFailure() {
+    viewStore.setCommunityState((draft) => {
+      draft.opPublications[community] = communityState.opPublications[community];
+    });
+    const notices = publicationStatus();
+    assert.doesNotMatch(notices, /converged state refuses it/);
+    assert.equal(notices.match(/Change not applied:/g)?.length, 1);
+    assert.match(notices, /The topic change could not be published/);
+  }
+  assertOnlyUnrelatedFailure();
+  reduceSubscriptionMembership(verdict);
+  assertOnlyUnrelatedFailure();
+  assert.equal(communityState.communities[community].keyStatus, null);
+
+  reduceSubscriptionMembership(keyEvent);
+  assert.equal(communityState.communities[community].keyStatus, null);
+  reduceSubscriptionMembership({
+    governance: {
+      catchUp: {
+        community,
+        catchingUp: true,
+        pending: [{ kind: "leave", label: "Leave" }],
+        deviceReEnrol: { statusText: "This device is enrolled." },
+      },
+    },
+  });
+  assert.equal(row.catchUp, null);
+  assert.equal(row.deviceReEnrol, null);
+  viewStore.setCommunityState((draft) => {
+    draft.communities[community] = row;
+  });
+  assert.doesNotMatch(
+    renderToString(() => CommunityDeviceStatus({ communityId: community, notice: true })),
+    /community-device-enrol|This device is enrolled/
+  );
+});
+
+test("a voluntary departure drops the row and publishes a terminal posting reason", () => {
+  const community = "left-hall";
+  const reason = "You left this community.";
+  const beforeLeave = toasts.length;
+  setCommunityState((draft) => {
+    draft.communities[community] = { id: community };
+  });
+  reduceSubscriptionMembership({
+    membership: { forgotten: { community, postingDisabledReason: reason } },
+  });
+  assert.equal(communityState.communities[community], undefined);
+  assert.equal(toasts.length, beforeLeave);
+  assert.equal(communityState.leftPostingReasons[community], reason);
+  reduceSubscriptionMembership({ membership: { selfJoined: { community, name: "Left Hall" } } });
+  assert.equal(communityState.leftPostingReasons[community], undefined);
+});
+
+test("the left composer dims every control and references the single departure notice", () => {
+  const reason = "You left this community.";
+  assertComposerBlocked(undefined, undefined, reason, reason);
+});
+
+test("the composer and Send share the Host's posting reason through device catch-up", () => {
+  const community = "reenrol";
+  const reason = "Re-enrol this device to post here.";
+  const enrolled = {
+    label: "Re-enrol this device",
+    statusText: "This device is enrolled.",
+    disabledReason: "This device is enrolled.",
+    postingDisabledReason: null,
+  };
+  const row = { id: community, deviceReEnrol: { ...enrolled } };
+  setCommunityState((draft) => {
+    draft.communities[community] = row;
+  });
+  const blocked = () => postingDisabledReason(communityState.communities[community]);
+  assert.equal(blocked(), undefined);
+  const catchUp = (deviceReEnrol) =>
+    reduceSubscriptionMembership({
+      governance: { catchUp: { community, catchingUp: true, pending: [], deviceReEnrol } },
+    });
+  const needsReenrol = {
+    ...enrolled,
+    statusText: "This device can't post here until it is enrolled again.",
+    disabledReason: null,
+    postingDisabledReason: reason,
+  };
+  catchUp(needsReenrol);
+  assertComposerBlocked(communityState.communities[community], undefined, reason);
+  catchUp({ ...needsReenrol, disabledReason: "Re-enrolment is held." });
+  assertComposerBlocked(communityState.communities[community], undefined, reason);
+  viewStore.setCommunityState((draft) => {
+    draft.communities[community] = communityState.communities[community];
+  });
+  const status = renderToString(() =>
+    CommunityDeviceStatus({ communityId: community, notice: true })
+  );
+  assert.match(status, /class="form-btn-secondary community-device-enrol" disabled /);
+  assert.match(status, /aria-disabled="true"/);
+  assert.match(
+    status,
+    /aria-describedby="community-device-status-notice community-device-reason-notice"/
+  );
+  assert.match(status, /id="community-device-reason-notice"[^>]*>Re-enrolment is held\./);
+  assert.ok(status.includes(needsReenrol.statusText));
+  catchUp(enrolled);
+  assert.equal(blocked(), undefined);
+});
+
+test("all other posting blocks use the supplied reason", () => {
+  for (const community of [
+    { removed: { postingDisabledReason: "removed", banned: false } },
+    { removed: { postingDisabledReason: "banned", banned: true } },
+    { keyStatus: { postingDisabledReason: "missing key", state: "pending" } },
+  ]) {
+    assertComposerBlocked(
+      community,
+      undefined,
+      (community.removed ?? community.keyStatus).postingDisabledReason
+    );
+  }
+  for (const reason of ["permission denied", "Send Messages is off", "read only"]) {
+    assertComposerBlocked({}, { denied: { sendMessages: reason } }, reason);
+  }
+});
+
+test("refreshing the channel table keeps the Host's posting refusal", async () => {
+  const community = "read-only-channel";
+  const reason = "Send Messages is turned off for you in this channel.";
+  const channel = {
+    id: "general",
+    name: "General",
+    denied: { sendMessages: reason },
+    unreadCount: 3,
+  };
+  setCommunityState((draft) => {
+    draft.communities[community] = { id: community, channels: [channel] };
+  });
+  setDetails([
+    {
+      id: community,
+      name: "Town Hall",
+      channels: [{ ...channel, name: "Lobby", channelType: "text" }],
+      denied: {},
+    },
+  ]);
+  const row = communityState.communities[community];
+  reduceSubscriptionMembership({
+    governance: { channelsChanged: { community, channels: [{ ...channel, name: "Lobby" }] } },
+  });
+  assertComposerBlocked(row, row.channels[0], reason);
+  await Promise.resolve();
+  assert.equal(row.channels[0].name, "Lobby");
+  assert.equal(row.channels[0].unreadCount, 3);
+  assertComposerBlocked(row, row.channels[0], reason);
+});

@@ -19,7 +19,7 @@
 use std::time::Duration;
 
 use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, LifecycleRequest};
-use rekindle_netsim::{Fault, RELEASES_PEER_ROUTE};
+use rekindle_netsim::{Fault, Writes, RELEASES_PEER_ROUTE};
 use rekindle_records::port::RouteClass;
 use rekindle_route::liveness::{FAILURE_CACHE, REFETCH_GAP};
 
@@ -32,6 +32,12 @@ async fn a_live_inviter_route_whose_test_ping_was_lost_is_probed_and_the_join_la
     let link = community.invite().await;
     community.sim.quiesce().await;
     let (inviter, joiner) = (community.nodes[0].index, community.nodes[1].index);
+    // Exercise co-presence recovery with the invite's offline path unavailable.
+    let inbox = crate::join_inbox::inbox_capability(&community, &link).await;
+    community.sim.fault(Fault::WriteFails {
+        node: joiner,
+        of: Writes::Record(inbox.record_key),
+    });
     let released = || {
         (community.sim.trace().of(joiner))
             .filter(|e| *e == RELEASES_PEER_ROUTE)

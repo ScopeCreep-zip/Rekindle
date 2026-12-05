@@ -59,13 +59,23 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
     return !show || show === "text" || show === "icon" ? n().label : undefined;
   };
   // An unfocused window can show Disabled art while controls remain usable.
+  const actionRefusal = createMemo(() => {
+    for (const trigger of n().triggers ?? []) {
+      if (!isPointer(trigger.on)) continue;
+      const reason = tree.actionRefusal(trigger.run);
+      if (reason !== undefined) return reason;
+    }
+    return undefined;
+  });
   const disabled = (): boolean =>
+    actionRefusal() !== undefined ||
     n().disabledReason !== undefined ||
     (fx()?.state === "disabled" && fx()?.cause !== "windowInactive");
   /** The Host's words for why this node is refused (plan CR1). */
   const disabledReason = (): string | undefined => {
     const cause = fx()?.cause;
     return (
+      actionRefusal() ??
       n().disabledReason ??
       (cause && cause !== "windowInactive" ? skinSignals()?.disabledReasons[cause] : undefined)
     );
@@ -168,11 +178,14 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
       return listens() || (n().disabledReason !== undefined || inputRole() ? "input" : undefined);
     },
     get "data-state"() {
-      return n().disabledReason === undefined ? fx()?.state : "disabled";
+      return actionRefusal() !== undefined || n().disabledReason !== undefined
+        ? "disabled"
+        : fx()?.state;
     },
     // Why the node shows its Disabled art: a refusal's cause, or
     // `windowInactive` (the pack's unfocused-window look).
     get "data-state-cause"() {
+      if (actionRefusal() !== undefined) return "communityMembership";
       return n().disabledReason === undefined && fx()?.state === "disabled"
         ? fx()?.cause
         : undefined;
@@ -196,7 +209,8 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
       return disabled() ? disabledReason() : undefined;
     },
     get "data-disabled-by"() {
-      return disabled() ? n().disabledBy : undefined;
+      if (disabled()) return n().disabledBy ?? "shell";
+      return slotKey() === "chatSend" ? n().disabledBy : undefined;
     },
     get title() {
       return disabled() ? disabledReason() : undefined;
@@ -291,6 +305,7 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
             name={hostMenuName(n(), press())}
             items={tree.menus(menu())}
             run={runItem}
+            refusal={tree.actionRefusal}
             draw={children}
           />
         )}
@@ -302,6 +317,7 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
             name={n().menuNames?.[menu()]}
             items={tree.menus(menu())}
             run={runItem}
+            refusal={tree.actionRefusal}
             draw={children}
           />
         )}

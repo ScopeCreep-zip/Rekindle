@@ -64,6 +64,7 @@ export const PackMenuBar: Component<{ attrs: SkinMenuAttrs; children: JSX.Elemen
 const BarItems: Component<{
   items: MenuItem[];
   select: (item: MenuItem) => void;
+  refusal: MenuProps["refusal"];
   onEscape?: () => void;
 }> = (props) => (
   <Menubar.Portal>
@@ -75,9 +76,14 @@ const BarItems: Component<{
               <Menubar.Separator class="menu-dropdown-separator" />
             </Show>
             <Menubar.Item
-              class={
-                item.danger ? "menu-dropdown-item menu-dropdown-item-danger" : "menu-dropdown-item"
-              }
+              class={[
+                "menu-dropdown-item",
+                item.danger && "menu-dropdown-item-danger",
+                props.refusal(item.run) !== undefined && "menu-dropdown-item-disabled",
+              ]}
+              disabled={props.refusal(item.run) !== undefined}
+              aria-description={props.refusal(item.run)}
+              title={props.refusal(item.run)}
               onSelect={() => props.select(item)}
             >
               {item.label}
@@ -99,6 +105,7 @@ interface MenuProps {
   name: string | undefined;
   items: MenuItem[];
   run: (item: MenuItem, opener?: HTMLElement) => void;
+  refusal: (action: MenuItem["run"]) => string | undefined;
   draw: () => JSX.Element;
 }
 
@@ -149,6 +156,7 @@ export const PackMenu: Component<MenuProps> = (props) => {
       </Trigger>
       <BarItems
         items={props.items}
+        refusal={props.refusal}
         select={(item) => {
           selected = item;
         }}
@@ -200,9 +208,14 @@ export const PackContextMenu: Component<MenuProps> = (props) => (
                 <ContextMenu.Separator class="menu-dropdown-separator" />
               </Show>
               <ContextMenu.Item
-                class={
-                  item.danger ? "context-menu-item menu-dropdown-item-danger" : "context-menu-item"
-                }
+                class={[
+                  "context-menu-item",
+                  item.danger && "menu-dropdown-item-danger",
+                  props.refusal(item.run) !== undefined && "menu-dropdown-item-disabled",
+                ]}
+                disabled={props.refusal(item.run) !== undefined}
+                aria-description={props.refusal(item.run)}
+                title={props.refusal(item.run)}
                 onSelect={() => props.run(item)}
               >
                 {item.label}

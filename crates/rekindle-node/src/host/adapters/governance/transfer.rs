@@ -24,7 +24,7 @@ use rekindle_types::governance::{CreatorLink, OpHash};
 use rekindle_types::id::PseudonymKey;
 
 use super::co_create::PendingCreation;
-use super::create_leave::NOT_CONNECTED;
+use super::create::NOT_CONNECTED;
 use super::HostGovernance;
 
 /// What a pending creation that is a transfer's successor carries.

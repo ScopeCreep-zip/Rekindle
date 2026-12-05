@@ -235,8 +235,10 @@
 .community-channel-header	text	var(--color-xfire-text)	--color-xfire-bg-dark	1.0	false
 .community-channel-header-icon	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
 .community-description-hint	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
-.community-device-notice	text	var(--color-xfire-danger-text)	--color-xfire-bg	1.0	false
-.community-device-notice	text	var(--color-xfire-danger-text)	--color-xfire-bg-panel	1.0	false
+.community-device-notice	text	var(--color-xfire-text)	--color-xfire-bg	1.0	false
+.community-device-notice	text	var(--color-xfire-text)	--color-xfire-bg-panel	1.0	false
+.community-device-notice.community-device-needs-reenrol	text	var(--color-xfire-danger-text)	--color-xfire-bg	1.0	false
+.community-device-notice.community-device-needs-reenrol	text	var(--color-xfire-danger-text)	--color-xfire-bg-panel	1.0	false
 .community-icon	text	var(--color-xfire-accent-fg)	--color-xfire-accent	1.0	false
 .community-item	text	var(--color-xfire-text)	--color-xfire-accent 30% over --color-xfire-bg-dark	1.0	false
 .community-item	text	var(--color-xfire-text)	--color-xfire-bg-dark	1.0	false
@@ -502,14 +504,14 @@
 .message-input	text	var(--color-xfire-text)	--color-xfire-bg-input	1.0	false
 .message-input-attach-btn	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
 .message-input-attach-btn:disabled	text	var(--color-xfire-text-disabled)	--color-xfire-bg-dark	1.0	false
-.message-input-attach-btn:hover	text	var(--color-xfire-accent-text)	--color-xfire-bg-dark	1.0	false
+.message-input-attach-btn:hover:not(:disabled)	text	var(--color-xfire-accent-text)	--color-xfire-bg-dark	1.0	false
 .message-input-emoji-btn	text	var(--color-xfire-text-secondary)	--color-xfire-bg-input	1.0	false
 .message-input-emoji-btn:disabled	text	var(--color-xfire-text-disabled)	--color-xfire-bg-input	1.0	false
-.message-input-emoji-btn:hover	text	var(--color-xfire-text)	--color-xfire-bg-input	1.0	false
+.message-input-emoji-btn:hover:not(:disabled)	text	var(--color-xfire-text)	--color-xfire-bg-input	1.0	false
 .message-input-mic-btn	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
 .message-input-mic-btn-active	text	var(--color-xfire-danger-text)	--color-xfire-bg-dark	1.0	false
 .message-input-mic-btn:disabled	text	var(--color-xfire-text-disabled)	--color-xfire-bg-dark	1.0	false
-.message-input-mic-btn:hover	text	var(--color-xfire-accent-text)	--color-xfire-bg-dark	1.0	false
+.message-input-mic-btn:hover:not(:disabled)	text	var(--color-xfire-accent-text)	--color-xfire-bg-dark	1.0	false
 .message-input-mic-timer	text	var(--color-xfire-text)	--color-xfire-bg-dark	1.0	false
 .message-input-send-btn	text	var(--color-xfire-text)	--color-xfire-bg-dark	1.0	false
 .message-input-send-btn:disabled	text	var(--color-xfire-text-disabled)	--color-xfire-bg-dark	1.0	false

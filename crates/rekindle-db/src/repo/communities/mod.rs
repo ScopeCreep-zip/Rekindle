@@ -2,6 +2,7 @@
 
 use rusqlite::{params, Connection, OptionalExtension as _};
 
+pub mod join;
 pub mod load;
 pub mod snapshot;
 

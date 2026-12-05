@@ -41,6 +41,7 @@ pub struct CommunityRemovalDisplay {
     /// The reason the removal op gave (A/B R5-2; Element shows
     /// "X removed you: reason").
     pub reason: Option<String>,
+    pub posting_disabled_reason: String,
 }
 
 /// Detailed community info for the info command and TUI view.
@@ -65,6 +66,9 @@ pub struct CommunityDetail {
     /// same view `GovernanceEvent::CatchUp` sends on every change.
     #[serde(default)]
     pub catch_up: Option<crate::display_catch_up::CatchUpView>,
+    /// The same device standing the Host serves to the community window.
+    #[serde(default)]
+    pub device_status: crate::dto::community::DeviceStatus,
     /// Where each of our governance ops not yet landed stands, by op hash
     /// (hex): the window view's `CommunityView::op_publications`, read from
     /// the same Host function, so the CLI and TUI show what the window does.

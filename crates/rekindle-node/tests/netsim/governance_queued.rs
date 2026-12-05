@@ -14,6 +14,7 @@ use rekindle_ipc::protocol::{
 };
 use rekindle_ipc::protocol::{MemberRequest, SettingsRequest};
 use rekindle_netsim::{Fault, Writes};
+use rekindle_types::display_catch_up::PendingGovKind;
 
 use crate::harness::{eventually, Community};
 use crate::invite_unpublished::creator_record;
@@ -168,10 +169,25 @@ async fn a_manual_rotation_never_waits_and_every_reader_accepts_its_bump() {
         generations(&community).await
     );
     let barrier = (community.nodes[0].host.governance()).unlock_barrier(&community.anchor);
+    // The first bump is visible before the serial rotation worker has
+    // necessarily picked up the second request. Keep the fault in place
+    // until that request reaches the governance hold.
     assert!(
-        barrier.view().is_some_and(|v| !v.pending.is_empty()),
+        eventually(
+            &community.sim,
+            rekindle_types::config::NETWORK_ANSWER_DEADLINE,
+            || async {
+                barrier.view().is_some_and(|view| {
+                    view.pending
+                        .iter()
+                        .any(|op| op.kind == PendingGovKind::KeyRotation)
+                })
+            },
+        )
+        .await,
         "the second bump is held behind the first's append"
     );
+    assert_eq!(generations(&community).await[0], 2);
     community.sim.fault(Fault::Heal);
     let first = eventually(
         &community.sim,

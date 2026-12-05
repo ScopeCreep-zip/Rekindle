@@ -272,8 +272,9 @@ export interface Community {
    *  stays as read-only history. */
   /** Set when the inviter refused our join after it returned (plan JW):
    *  the Host's words, shown in place in this community's window. */
-  withdrawn?: { reasonText: string } | null;
+  withdrawn?: { reasonText: string; op: string; postingDisabledReason: string } | null;
   removed?: {
+    postingDisabledReason?: string | null;
     banned: boolean;
     by: string | null;
     byName: string | null;
@@ -291,7 +292,7 @@ export interface Community {
   /** Whether this device may write here, as the Host states it (`CommunityView::device_status`). */
   deviceStatus: DeviceStatus;
   /** The Host's re-enrol button: its words and why it is disabled (`CommunityView::device_re_enrol`). */
-  deviceReEnrol: DeviceReEnrolControl;
+  deviceReEnrol: DeviceReEnrolControl | null;
   /** Our name in this community, never empty, as the Host states it (plan E3.4 S6); never our identity name. */
   myDisplayName: string;
   /** Our per-community name as set, or null (the set-name form's prefill). */
@@ -342,6 +343,8 @@ export interface VoiceChannelState {
 
 interface CommunityState {
   communities: Record<string, Community>;
+  /** Terminal Host reasons for communities that this window saw us leave. */
+  leftPostingReasons: Partial<Record<string, string>>;
   activeCommunity: string | null;
   activeChannel: string | null;
   channelMessages: Record<string, Message[]>;
@@ -371,6 +374,7 @@ interface QuarantinedOp {
 
 const [communityState, setCommunityState] = createStore<CommunityState>({
   communities: {},
+  leftPostingReasons: {},
   activeCommunity: null,
   activeChannel: null,
   channelMessages: {},

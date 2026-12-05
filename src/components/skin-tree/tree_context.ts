@@ -24,6 +24,7 @@ export interface Tree {
   /** Each node's parent, for a control group's pages. */
   parent: Map<string, ShellNode>;
   menus: (menu: EngineMenu) => MenuItem[];
+  actionRefusal: (action: SkinAction) => string | undefined;
   /** Run one trigger's action for a node: a tree operation here, anything
    *  else through the dispatcher. */
   run: (node: string, action: SkinAction, opener?: HTMLElement) => void;

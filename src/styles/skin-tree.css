@@ -314,18 +314,28 @@
    * button takes the slot's box with no background, border or visible label
    * of its own (its word stays its accessible name), so the pack's word is
    * not drawn twice (Linux SK17-2: "Send" over "SEND", Onyx's "end"). */
-  .skin-tree [data-skin-role="slot:chatSend"] .message-input-send-btn {
+  [data-skin-node][data-skin-role="slot:chatSend"] > .skin-slot-mount > .message-input-send-btn {
     position: absolute;
     inset: 0;
     margin: 0;
     padding: 0;
     border: 0;
+    border-image: none;
     background: none;
     box-shadow: none;
+    pointer-events: auto;
+  }
+  [data-skin-node][data-skin-role="slot:chatSend"] > .skin-slot-mount > .message-input-send-btn::before {
+    content: none;
   }
   .skin-tree [data-skin-role="slot:chatSend"] .message-input-send-label {
     display: none;
   }
+  /* A slot without a mounted composer has no Send control. */
+  [data-skin-role="slot:chatSend"]:not(:has(> .skin-slot-mount > .message-input-send-btn)) {
+    visibility: hidden;
+  }
+
   /* The app's own control row in the chat area (the 1:1 status, calls and
    * safety number; the group's members, rename, invite, leave) keeps one line
    * and scrolls sideways where the pack's box is narrow: no control is
@@ -377,8 +387,12 @@
   /* A disabled node the pack draws no disabled art for (plan CR1,
    * `disabledBy: shell`) is dimmed so it reads unusable; one with its own
    * disabled art (`pack`), or the dimmed copy the Host serves as its
-   * disabled art (`served`), shows that art. */
-  [data-disabled-by="shell"][aria-disabled="true"] {
+   * disabled art (`served`), shows that art. For a departed community,
+   * apply the composer's shared cue to the Send slot's art as well. */
+  [data-disabled-by="shell"][aria-disabled="true"],
+  .community-device-enrol:disabled,
+  [data-skin-role="slot:chatSend"][data-disabled-by="shell"]:has(> .skin-slot-mount > .message-input-send-btn:disabled),
+  [data-skin-role="slot:chatSend"]:has(> .skin-slot-mount > .message-input-send-btn[data-disabled-by="shell"]:disabled) {
     opacity: 0.5;
   }
 

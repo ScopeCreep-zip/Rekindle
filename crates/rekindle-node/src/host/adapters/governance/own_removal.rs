@@ -32,6 +32,16 @@ use super::HostGovernance;
 /// How long a removed community's tasks get to stop.
 const COMMUNITY_STOP_DEADLINE: std::time::Duration = rekindle_types::config::SESSION_STOP_DEADLINE;
 
+/// The composer gate for a community retained as read-only history.
+pub(super) fn removal_posting_reason(banned: bool) -> String {
+    if banned {
+        "You can't post in this community because you were banned."
+    } else {
+        "You can't post in this community because you were removed."
+    }
+    .into()
+}
+
 impl HostGovernance {
     /// React to `removal` (computed from the state just projected): mark
     /// the community removed, keep the remover's name with it, announce it
@@ -45,22 +55,27 @@ impl HostGovernance {
         if first {
             tracing::info!(community = %community_id, banned = removal.banned, "removed from community");
         }
-        // A post still waiting for the key is never written (plan E3.2 S7l).
-        crate::host::adapters::channel::discard_waiting_posts(self, community_id);
         let this = self.clone();
         let community = community_id.to_owned();
         rekindle_governance_runtime::deps::GovernanceRuntimeDeps::scope(self).spawn_or_drop(
             "own removal",
             async move {
-                if let Some(by) = unnamed {
-                    this.keep_remover_name(&community, &by, removal.by_name.clone())
-                        .await;
-                }
-                if first {
+                {
+                    let lock = this.ctx.community_joins.of(&community);
+                    let _joining = lock.lock().await;
+                    if let Some(by) = unnamed {
+                        this.keep_remover_name(&community, &by, removal.by_name.clone())
+                            .await;
+                    }
                     if let Some(removal) = this.ctx.communities.own_removal(&community) {
-                        this.ctx.publish_event(SubscriptionEvent::Membership(
-                            this.removal_event(&community, &removal),
-                        ));
+                        if let Err(error) = this.record_own_removal(&community, &removal).await {
+                            tracing::warn!(%community, %error, "own removal not stored");
+                        }
+                        if first && this.ctx.communities.own_removal(&community).is_some() {
+                            this.ctx.publish_event(SubscriptionEvent::Membership(
+                                this.removal_event(&community, &removal),
+                            ));
+                        }
                     }
                 }
                 this.reconcile_removal(&community).await;
@@ -153,22 +168,44 @@ impl HostGovernance {
                 .await
             }
         };
-        let Some(name) = name else {
-            return;
-        };
-        let communities = &self.ctx.communities;
-        let kept = communities.name_own_removal(community_id, by, name.clone())
-            || communities
-                .own_removal(community_id)
-                .is_some_and(|r| r.by_name.as_deref() == Some(name.as_str()));
-        if kept {
-            crate::host::session::record_removed_by_name(
-                &self.ctx.session,
-                &self.ctx.db,
-                community_id,
-                Some(name),
-            );
+        if let Some(name) = name {
+            self.ctx
+                .communities
+                .name_own_removal(community_id, by, name);
         }
+    }
+
+    /// Persist the removal and settle queued work together. The community
+    /// row stays for read-only history and a possible void removal.
+    async fn record_own_removal(
+        &self,
+        community_id: &str,
+        removal: &OwnRemoval,
+    ) -> Result<(), String> {
+        use super::removal_posts::REMOVED_NOT_DELIVERED;
+        use rekindle_db::repo::communities::{set, Column};
+
+        let (owner, db) = self.owner_and_db().ok_or("no identity is unlocked")?;
+        let community = community_id.to_owned();
+        let by_name = removal.by_name.clone();
+        let cancelled = db
+            .call(move |conn| {
+                let tx = conn.transaction()?;
+                set(&tx, &owner, &community, Column::RemovedByName, by_name)?;
+                let cancelled = crate::host::adapters::outbox::cancel_community_work(
+                    &tx,
+                    &owner,
+                    &community,
+                    false,
+                    REMOVED_NOT_DELIVERED,
+                )?;
+                tx.commit()?;
+                Ok(cancelled)
+            })
+            .await
+            .map_err(|error| error.to_string())?;
+        self.finish_cancelled_work(community_id, cancelled, REMOVED_NOT_DELIVERED);
+        Ok(())
     }
 
     /// Bring the community's network side in line with the mark, under its
@@ -282,6 +319,7 @@ impl HostGovernance {
                 removed_by,
                 removed_by_name,
                 reason,
+                posting_disabled_reason: Some(removal_posting_reason(removal.banned)),
             }
         } else {
             MembershipEvent::Kicked {
@@ -290,11 +328,12 @@ impl HostGovernance {
                 removed_by,
                 removed_by_name,
                 reason,
+                posting_disabled_reason: Some(removal_posting_reason(removal.banned)),
             }
         }
     }
 
-    /// A leave's local side (`create_leave.rs` `leave`) without the
+    /// A leave's local side (`leave.rs` `leave`) without the
     /// `MemberLeft` op, the departure gossip, forgetting the membership or
     /// deleting the vault's keys: stop the tasks, drop the watches and the
     /// gossip mesh, release the leases and drop the in-memory keys.

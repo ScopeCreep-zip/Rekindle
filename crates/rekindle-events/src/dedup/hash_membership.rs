@@ -45,9 +45,16 @@ pub(super) fn hash_membership(h: &mut blake3::Hasher, m: &MembershipEvent) {
             h.update(b"|");
             h.update(status.as_bytes());
         }
-        MembershipEvent::Forgotten { community } => {
+        MembershipEvent::Forgotten {
+            community,
+            posting_disabled_reason,
+        } => {
             h.update(b"forgotten|");
             h.update(community.as_bytes());
+            if let Some(reason) = posting_disabled_reason {
+                h.update(b"|");
+                h.update(reason.as_bytes());
+            }
         }
         MembershipEvent::SelfJoined { community, .. } => {
             // One join of ours per community per session.
@@ -91,12 +98,17 @@ pub(super) fn hash_membership(h: &mut blake3::Hasher, m: &MembershipEvent) {
             h.update(pseudonym.as_bytes());
         }
         MembershipEvent::JoinWithdrawn {
-            community, reason, ..
+            community,
+            reason,
+            op,
+            ..
         } => {
             h.update(b"join_withdrawn|");
             h.update(community.as_bytes());
             h.update(b"|");
             h.update(reason.name().as_bytes());
+            h.update(b"|");
+            h.update(op.as_bytes());
         }
         MembershipEvent::Removed {
             community,

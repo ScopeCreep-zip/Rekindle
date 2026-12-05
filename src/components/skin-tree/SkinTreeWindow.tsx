@@ -54,6 +54,8 @@ const SkinTreeWindow: Component<{
   communities: () => JSX.Element;
   /** A chat window's conversation title, for its `chatTitle` node. */
   chatTitle?: () => string;
+  /** The Host's departure notice, when this window has received one. */
+  leftReason?: () => string | undefined;
   /** The window-only parts this window draws (none for a chat window). */
   pieces?: TreePieces;
 }> = (props) => {
@@ -79,8 +81,14 @@ const SkinTreeWindow: Component<{
     });
     return done;
   };
+  const actionRefusal = (action: SkinAction): string | undefined => {
+    const refusal = skinSignals()?.communityActionRefusal;
+    return refusal?.actions.some((blocked) => blocked.kind === action.kind)
+      ? (props.leftReason?.() ?? refusal.reason)
+      : undefined;
+  };
   const run = (node: string, action: SkinAction, opener?: HTMLElement): void => {
-    if (treeOp(node, action)) return;
+    if (actionRefusal(action) !== undefined || treeOp(node, action)) return;
     const view = state.view === "pictures" ? "screenshots" : state.view;
     void dispatchSkinAction(node, action, view, opener);
   };
@@ -160,6 +168,7 @@ const SkinTreeWindow: Component<{
         },
         menus,
         run,
+        actionRefusal,
         nameEdits,
         label: (a) => {
           if (a.kind === "groupPage") {

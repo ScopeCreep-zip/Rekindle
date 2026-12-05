@@ -1,6 +1,6 @@
 import { commands } from "../../ipc/commands";
 import type { InviteCreated, InviteDto } from "../../ipc/commands/dto";
-import { setCommunityState } from "../../stores/community.store";
+import { communityState, setCommunityState } from "../../stores/community.store";
 import { getRecordEntry, setRecordEntry } from "../../stores/record-entry";
 import { addToast } from "../../stores/toast.store";
 
@@ -45,16 +45,34 @@ export async function handleRevokeCommunityInvite(
   }
 }
 
-export async function handleListCommunityInvites(communityId: string): Promise<InviteDto[]> {
+const inviteReads = new Map<string, symbol>();
+
+export async function handleListCommunityInvites(
+  communityId: string,
+  refresh = false
+): Promise<InviteDto[]> {
+  if (
+    refresh &&
+    !inviteReads.has(communityId) &&
+    communityState.communityInvites[communityId] === undefined
+  ) {
+    return [];
+  }
+  const read = Symbol();
+  inviteReads.set(communityId, read);
   try {
     const invites = await commands.listCommunityInvites(communityId);
-    setCommunityState((draft) => {
-      setRecordEntry(draft.communityInvites, communityId, invites);
-    });
+    if (inviteReads.get(communityId) === read) {
+      setCommunityState((draft) => {
+        setRecordEntry(draft.communityInvites, communityId, invites);
+      });
+    }
     return invites;
   } catch (err) {
     console.error("[Community] Failed to list invites:", err);
-    addToast("Failed to load invites", "error");
+    if (!refresh) addToast("Failed to load invites", "error");
     return [];
+  } finally {
+    if (inviteReads.get(communityId) === read) inviteReads.delete(communityId);
   }
 }

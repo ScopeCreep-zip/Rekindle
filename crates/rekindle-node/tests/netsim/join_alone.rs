@@ -34,7 +34,10 @@ async fn join_while_alone(seed: u64, away: Duration) {
         node: 0,
         detached: true,
     });
-    tokio::time::sleep(away).await;
+    community.sim.quiesce().await;
+    // Age the replica state while the only member is detached. There
+    // is no community traffic to deliver during the absence.
+    tokio::time::advance(away).await;
 
     community.nodes[1]
         .ok(IpcRequest::Community(CommunityRequest::Lifecycle(

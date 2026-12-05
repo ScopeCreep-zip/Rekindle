@@ -72,6 +72,7 @@ fn a_kick_is_one_kicked_naming_the_remover_and_the_reason() {
             removed_by: Some(key(1).to_hex()),
             removed_by_name: Some("Ann".into()),
             reason: Some("spam".into()),
+            posting_disabled_reason: None,
         }])
     );
     assert!(

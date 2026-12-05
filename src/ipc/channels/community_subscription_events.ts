@@ -28,7 +28,15 @@ type MembershipEvent =
    * retried exchange and the Host forgot the community (plan E3.1/JN1).
    * `reasonText` is the Host's words for the user; render it as given.
    */
-  | { joinWithdrawn: { community: string; reason: JoinRefusal; reasonText: string } }
+  | {
+      joinWithdrawn: {
+        community: string;
+        reason: JoinRefusal;
+        reasonText: string;
+        op: string;
+        postingDisabledReason: string;
+      };
+    }
   | {
       joinRequested: {
         community: string;
@@ -57,8 +65,9 @@ type MembershipEvent =
       };
     }
   | { left: { community: string; pseudonym: string } }
-  /** We no longer hold the community: our leave, withdrawn join or Forget (plan E3.2). Device-scoped; a repeat is a no-op. */
-  | { forgotten: { community: string } }
+  | { selfJoined: { community: string; name: string } }
+  /** We no longer hold the community. A voluntary leave has a posting denial. */
+  | { forgotten: { community: string; postingDisabledReason?: string } }
   | { removed: { community: string; pseudonym: string } }
   | {
       kicked: {
@@ -68,6 +77,7 @@ type MembershipEvent =
         removedByName: string | null;
         /** The removal op's reason; null from gossip or when none was given. */
         reason: string | null;
+        postingDisabledReason: string | null;
       };
     }
   | {
@@ -78,6 +88,7 @@ type MembershipEvent =
         removedByName: string | null;
         /** The removal op's reason; null from gossip or when none was given. */
         reason: string | null;
+        postingDisabledReason: string | null;
       };
     }
   | { unbanned: { community: string; targetPseudonym: string } }

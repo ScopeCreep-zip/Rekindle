@@ -14,9 +14,15 @@ import {
 } from "../utils/transformers";
 import type { UserStatus } from "./auth.store";
 import { setAuthState } from "./auth.store";
-import { markMembersFailed, setCommunityMembers, setCommunityState } from "./community.store";
+import {
+  communityState,
+  markMembersFailed,
+  setCommunityMembers,
+  setCommunityState,
+} from "./community.store";
+import { deviceReEnrolMark, deviceReEnrolMarks } from "./device_reenrol.store";
 import { friendsState, setFriendsState } from "./friends.store";
-import { getRecordEntry } from "./record-entry";
+import { getRecordEntry, setRecordEntry } from "./record-entry";
 
 /**
  * Hydrate frontend stores from the Rust backend.
@@ -66,9 +72,24 @@ export async function hydrateState(): Promise<void> {
   }
 
   try {
+    const marks = deviceReEnrolMarks();
     const details = await commands.getCommunityDetails();
+    const snapshot = transformCommunityMap(details);
+    for (const [id, row] of Object.entries(snapshot)) {
+      const current = communityState.communities[id];
+      if (communityState.leftPostingReasons[id]) {
+        delete snapshot[id];
+      } else if (current && deviceReEnrolMark(id) !== (marks.get(id) ?? 0)) {
+        row.catchUp = current.catchUp;
+        row.deviceReEnrol = current.deviceReEnrol;
+      }
+    }
+    // A dedicated window retains a withdrawn row and its notice through resync.
+    for (const [id, current] of Object.entries(communityState.communities)) {
+      if (current.withdrawn) setRecordEntry(snapshot, id, current);
+    }
     setCommunityState((draft) => {
-      draft.communities = transformCommunityMap(details);
+      draft.communities = snapshot;
     });
     // Our ops not yet landed, from the Host (ADR 0013: a new window gets no
     // replay, so one opened after an op's `Pending` reads it here).
