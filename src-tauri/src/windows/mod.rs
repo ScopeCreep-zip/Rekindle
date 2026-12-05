@@ -174,6 +174,8 @@ fn base_builder<'a>(
         .on_permission_request(move |_, permission| {
             navigation::permission_for(captures_media, permission)
         });
+    #[cfg(all(feature = "webdriver-test", debug_assertions))]
+    let builder = builder.initialization_script(crate::webdriver::observer_diagnostics::SCRIPT);
     Ok(with_store(builder, &store))
 }
 
@@ -240,6 +242,8 @@ fn finish(
         let frame = frame_of_label(window.label());
         skin_load::prepare(window);
         shape::attach(window, frame);
+        #[cfg(all(feature = "webdriver-test", debug_assertions))]
+        crate::webdriver::observer_diagnostics::monitor(window, kind);
         if kind.captures_media() {
             crate::platform::enable_webview_media_capture(window);
         }

@@ -19,6 +19,8 @@
 //! the real damaged path runs, which no real peer can provoke
 //! (`rekindle_node::host::Host::arm_damage_next_post`).
 
+pub(crate) mod observer_diagnostics;
+
 use std::sync::{Arc, OnceLock};
 
 use axum::extract::State;

@@ -65,6 +65,13 @@ const ALLOWED: &[(&str, &str, &str)] = &[
          when the Host answers",
     ),
     (
+        "src-tauri/src/webdriver/observer_diagnostics.rs",
+        "monitor",
+        "one window's main-thread counter poll in the WebDriver-test build only: owned by the \
+         window, not a session; it reads callback counts and script locations, never session \
+         state, and stops on the window's Destroyed event",
+    ),
+    (
         "src-tauri/src/setup.rs",
         "*",
         "app-lifetime boot: node start, dispatch loop, deep links",
