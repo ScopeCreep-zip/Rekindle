@@ -1,9 +1,8 @@
 //! Plan E7.7: a pack's art paints only the windows the pack skins
 //! (`regions::css::scope`). Every built-in's served sheet is walked rule by
 //! rule: a rule that draws pack art (a `skin://` image, or a region or
-//! icon property) must be scoped to a skinned window's root, so none can
-//! match Settings (`:root[data-window="settings"]`), whose skin list
-//! once showed Combat's camo frame and Symbiosis's buttons.
+//! icon property) must be scoped to a skinned window's root or a dedicated
+//! companion frame tile. Settings' controls stay outside the pack's art rules.
 
 use rekindle_skin::regions::css::scope::{skinned_windows, PACK_WINDOWS, UNSKINNED_WINDOWS};
 use rekindle_skin::{builtin, serve, validate};
@@ -72,15 +71,26 @@ fn kinds(part: &str) -> Vec<&str> {
 }
 
 /// Whether a selector part can only match inside a skinned window: it
-/// names a skinned kind and no other, or a pack-laid window or popup
-/// (`data-skin-window` / `data-skin-popup`, which only skinned windows
-/// carry).
+/// names a skinned kind and no other, or a pack-laid window or popup.
+/// Compact frames and companion frames expose dedicated tile targets.
 fn scoped(part: &str) -> bool {
     if part.contains("[data-skin-window") || part.contains("[data-skin-popup") {
         return true;
     }
+    let compact_tile = ["main", "chat", "community"].iter().any(|kind| {
+        part.starts_with(&format!(
+            ".app-frame[data-skin-frame=\"{kind}\"] .skin-reflow > .skin-frame > :nth-child("
+        ))
+    });
+    let companion_tile = ["settings", "profile"].iter().any(|kind| {
+        part.starts_with(&format!(
+            ".app-frame[data-skin-companion=\"{kind}\"] > .skin-frame > :nth-child("
+        ))
+    });
     let ks = kinds(part);
-    !ks.is_empty() && ks.iter().all(|k| skinned_windows().any(|s| s == *k))
+    compact_tile
+        || companion_tile
+        || (!ks.is_empty() && ks.iter().all(|k| skinned_windows().any(|s| s == *k)))
 }
 
 #[test]
@@ -93,7 +103,7 @@ fn the_kind_table_leaves_settings_unskinned() {
 }
 
 #[test]
-fn no_builtin_art_rule_can_match_settings() {
+fn builtin_art_stays_in_skinned_windows_and_dedicated_frame_tiles() {
     for pack in &builtin::PACKS {
         let c = validate::run(pack.bytes).unwrap_or_else(|e| panic!("{}: {e:?}", pack.id));
         let sheet = serve::stylesheet(&c.bytes, &c.address()).expect("a stylesheet");
