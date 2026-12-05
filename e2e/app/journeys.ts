@@ -509,7 +509,18 @@ export async function createInvite(b: Browser, user: User, uses: number): Promis
   await setValue(b, ".invite-create-form .invite-max-uses select", String(choice));
   await (await byText(b, ".modal-container .form-btn-primary", "Create")).click();
   await resolveIntent(b, { passphrase: user.passphrase, appearMs: 3000 });
-  await waitUntil(async () => (await b.$$(".invite-link-display")).length > before, NET_WAIT_MS, "no new invite link shown");
+  await waitUntil(async () => (await b.$$(".invite-link-display")).length > before, NET_WAIT_MS, "").catch(async () => {
+    // What the window shows instead: the settings tab, a review still
+    // open, the create form, and the toasts on screen (the create's
+    // refusal is one).
+    const seen = await b.execute(() => ({
+      tab: document.querySelector(".settings-nav-item.active, [aria-selected='true']")?.textContent?.trim() ?? "none",
+      review: document.querySelector(".intent-dialog") !== null,
+      form: document.querySelector(".invite-create-form") !== null,
+      toasts: Array.from(document.querySelectorAll(".toast-item")).map((t) => (t.textContent ?? "").trim().slice(0, 80)),
+    })).catch(() => null);
+    throw new Error(`no new invite link shown; window ${JSON.stringify(seen)}`);
+  });
   // The link is the read-only input's value (InvitesTab.tsx).
   const links = await b.$$(".invite-link-display input");
   const link = (await links[links.length - 1].getValue()).trim();

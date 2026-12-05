@@ -56,6 +56,12 @@ import {
   treeGrowth,
 } from "../../windows.ts";
 import { labelNames } from "../../label_in_name.ts";
+import {
+  type RuleFrame,
+  type RuleShell,
+  splitTargets,
+  targetRules,
+} from "../../target_rules.ts";
 
 const OUT = path.join(import.meta.dirname, "..", "..", "out", "skins-a11y");
 const PACKS = builtinPacks();
@@ -268,37 +274,24 @@ describe("every built-in skin keeps the app accessible and laid out", function (
     selectors: string[],
     met: string[]
   ): Promise<{ short: string[]; other: string[] }> {
-    return (await browser.execute(
-      async (sels: string[], met: string[]) => {
-        type Node = { id: string; target?: { rule: string }; children?: Node[] };
-        const w = window as unknown as {
-          __TAURI_INTERNALS__: {
-            invoke(cmd: string, args: unknown): Promise<{ value: { shells?: { root: Node[] }[] } }>;
-          };
+    const page = (await browser.execute(async (sels: string[]) => {
+      const w = window as unknown as {
+        __TAURI_INTERNALS__: {
+          invoke(cmd: string, args: unknown): Promise<{ value: { shells?: RuleShell[] } }>;
         };
-        const rules = new Map<string, string>();
-        const walk = (n: Node): void => {
-          if (n.target) rules.set(n.id, n.target.rule);
-          for (const c of n.children ?? []) walk(c);
-        };
-        for (const shell of (await w.__TAURI_INTERNALS__.invoke("get_skin", { id: null })).value
-          .shells ?? [])
-          shell.root.forEach(walk);
-        const short: string[] = [];
-        const other: string[] = [];
-        for (const sel of sels) {
-          const id = document.querySelector(sel)?.closest<HTMLElement>("[data-skin-node]")
-            ?.dataset.skinNode;
-          // A control meeting 2.5.8 at its press box is no finding, served short or not.
-          if (met.includes(sel)) continue;
-          if (id && rules.get(id) === "short") short.push(id);
-          else other.push(id ?? sel);
-        }
-        return { short: short.sort(), other: other.sort() };
-      },
-      selectors,
-      met
-    )) as { short: string[]; other: string[] };
+      };
+      const frame = document.querySelector<HTMLElement>(".app-frame");
+      return {
+        shells: (await w.__TAURI_INTERNALS__.invoke("get_skin", { id: null })).value.shells ?? [],
+        frame: { kind: frame?.dataset.skinFrame, popup: frame?.dataset.skinPopup },
+        ids: sels.map(
+          (sel) =>
+            document.querySelector(sel)?.closest<HTMLElement>("[data-skin-node]")?.dataset
+              .skinNode ?? null
+        ),
+      };
+    }, selectors)) as { shells: RuleShell[]; frame: RuleFrame; ids: (string | null)[] };
+    return splitTargets(selectors, page.ids, met, targetRules(page.shells, page.frame));
   }
 
   /**

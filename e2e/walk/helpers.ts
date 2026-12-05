@@ -384,6 +384,7 @@ export async function resolveIntent(
     timeoutMsg: "intent commit button stayed disabled",
   });
   const here = await b.getWindowHandle();
+  const reviewed = await dialogShape(b);
   await commit.click();
   // A committed logout closes the window the dialog is in; polling it then
   // fails with "No window could be found" (the hang in walk 2, after B1).
@@ -395,6 +396,7 @@ export async function resolveIntent(
     return handles !== null && !handles.includes(here);
   };
   const deadline = Date.now() + NET_WAIT_MS;
+  let unanswered = 0;
   for (;;) {
     if (await windowClosed()) return "committed";
     // The owner can close after the handle check, while WebKit is answering
@@ -403,15 +405,42 @@ export async function resolveIntent(
       if (!(await (await b.$(".intent-dialog")).isDisplayed())) return "committed";
     } catch {
       if (await windowClosed()) return "committed";
+      unanswered++;
     }
     const note = await ownRecordsNote(b).catch(() => "");
     if (note.startsWith(PUBLISH_FAILED)) throw new Error(`intent dialog after commit: ${note}`);
     if (Date.now() >= deadline) {
       if (await windowClosed()) return "committed";
-      throw new Error(`intent dialog stayed open after commit${note ? ` saying "${note}"` : ""}`);
+      // Which of three causes: the Host answered with a refreshed review
+      // (its facts changed), the commit is still in flight, or the page
+      // stopped answering queries (a busy main thread).
+      const now = await dialogShape(b);
+      const why = now
+        ? `review ${now.digest === reviewed?.digest ? "unchanged" : "refreshed"}, commit ${now.busy ? "in flight" : "enabled"}`
+        : "the page did not answer";
+      throw new Error(
+        `intent dialog stayed open after commit${note ? ` saying "${note}"` : ""} (${why}; ${unanswered} unanswered queries)`
+      );
     }
     await sleep(250);
   }
+}
+
+/** The open review's shape: a digest of its words (never the words) and
+ *  whether its commit is in flight; null when the page does not answer. */
+async function dialogShape(b: Browser): Promise<{ digest: number; busy: boolean } | null> {
+  return (await within(
+    b.execute(() => {
+      const dialog = document.querySelector(".intent-dialog");
+      const text = dialog?.textContent ?? "";
+      let digest = 0;
+      for (let i = 0; i < text.length; i++) digest = (digest * 31 + text.charCodeAt(i)) | 0;
+      const commit = dialog?.querySelector<HTMLButtonElement>(".sec-btn-commit, .sec-btn-commit-danger");
+      return { digest, busy: commit?.disabled ?? false };
+    }),
+    5_000,
+    "no answer"
+  ).catch(() => null)) as { digest: number; busy: boolean } | null;
 }
 
 /** `work`, or a rejection with `msg` after `ms` (the work itself is not cancelled). */
