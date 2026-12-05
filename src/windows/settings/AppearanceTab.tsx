@@ -1,6 +1,7 @@
 import { type Component, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import SkinCredits from "../../components/settings/SkinCredits";
 import SkinTrialPrompt from "../../components/settings/SkinTrialPrompt";
+import { ICON_KEY } from "../../icons";
 import {
   type SkinApplyFailed,
   subscribeSkinApplyFailed,
@@ -136,7 +137,11 @@ const AppearanceTab: Component = () => {
       {/* How the skin sizes its controls (plan SK14): a faithful skin keeps
           its art's small controls; a conforming one serves none under 24 px.
           An imported pack is the author's, unchecked by us. */}
-      <span class="skin-access" id={`skin-access-${index()}`}>
+      <span
+        class="skin-access"
+        classList={{ "sr-only": shown() !== skin.id }}
+        id={`skin-access-${index()}`}
+      >
         {skin.conforming
           ? "Meets target sizes"
           : `${skin.shortTargets} control${skin.shortTargets === 1 ? "" : "s"} under 24 px`}
@@ -159,10 +164,14 @@ const AppearanceTab: Component = () => {
         <Show when={library()?.login !== skin.id}>
           <button
             type="button"
-            class="skin-row-btn skin-action"
+            class="skin-row-btn skin-action skin-login-action"
+            aria-label="Use as login skin"
+            title="Use as login skin"
             onClick={() => void run(() => commands.setLoginSkin(skin.id))}
           >
-            Use as login skin
+            <span class="nf-icon" aria-hidden="true">
+              {ICON_KEY}
+            </span>
           </button>
         </Show>
         <Show when={skin.importedAt !== null}>

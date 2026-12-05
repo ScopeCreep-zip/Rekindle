@@ -50,6 +50,7 @@ use rekindle_types::dto::skin_tree::{NodeRole, NodeTarget, SkinNode, SkinTree, T
 use super::{keep, settle};
 
 pub(crate) mod grip;
+pub(super) mod title;
 
 use super::validate::{hit_area, overlap, text_sized, Apart, Stack, HIT};
 #[cfg(test)]
@@ -265,6 +266,11 @@ pub fn targets(tree: &SkinTree, window: (i32, i32)) -> Vec<Laid> {
             under(&mut area[i], live[i].1, top);
         }
     }
+    let views: Vec<_> = kept
+        .iter()
+        .filter_map(|(_, rect, views)| views.then_some(*rect))
+        .collect();
+    title::distribute(&mut area, &live, window, &views);
     // A box cut short of 24 px meets its neighbour's, so its circle never
     // clears it: the node then keeps its art box as its (undersized)
     // target when that clears every neighbour (the spacing exception on

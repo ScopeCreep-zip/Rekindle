@@ -182,7 +182,6 @@
 .channel-presence-badge	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
 .channel-presence-dot	text	var(--color-xfire-online)	--color-xfire-accent 25% over --color-xfire-bg-dark	1.0	true
 .channel-presence-dot	text	var(--color-xfire-online)	--color-xfire-bg-dark	1.0	true
-.channel-section-header	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
 .channel-slowmode-label	text	var(--color-xfire-text-dim)	--color-xfire-overlay 8% over --color-xfire-bg-panel	1.0	false
 .channel-topic	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
 .channel-topic-denied	text	var(--color-xfire-text-disabled)	--color-xfire-bg-dark	1.0	false
@@ -253,8 +252,10 @@
 .community-channel-header	text	var(--color-xfire-text)	--color-xfire-bg-dark	1.0	false
 .community-channel-header-icon	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
 .community-description-hint	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
-.community-device-notice	text	var(--color-xfire-danger-text)	--color-xfire-bg	1.0	false
-.community-device-notice	text	var(--color-xfire-danger-text)	--color-xfire-bg-panel	1.0	false
+.community-device-notice	text	var(--color-xfire-text-dim)	--color-xfire-bg	1.0	false
+.community-device-notice	text	var(--color-xfire-text-dim)	--color-xfire-bg-panel	1.0	false
+.community-device-notice[data-device-status="needsReenrol"]	text	var(--color-xfire-danger-text)	--color-xfire-bg	1.0	false
+.community-device-notice[data-device-status="needsReenrol"]	text	var(--color-xfire-danger-text)	--color-xfire-bg-panel	1.0	false
 .community-icon	text	var(--color-xfire-accent-fg)	--color-xfire-accent	1.0	false
 .community-item	text	var(--color-xfire-text)	--color-xfire-accent 30% over --color-xfire-bg-dark	1.0	false
 .community-item	text	var(--color-xfire-text)	--color-xfire-bg-dark	1.0	false
@@ -964,13 +965,8 @@
 .xfire-titlebar-text	text	var(--color-xfire-titlebar-text)	--color-xfire-titlebar-end	1.0	false
 .xfire-titlebar-text	text	var(--color-xfire-titlebar-text)	--color-xfire-titlebar-start	1.0	false
 ::selection	text	var(--color-xfire-selection-text)	--color-xfire-input-selection-bg 99.9% over --color-xfire-input-bg	1.0	false
-:is(.form-btn-primary, .form-btn-secondary, .form-btn-danger, .skin-row-btn, .stage-panel-request-btn):is(:disabled, [aria-disabled="true"]):not(:focus-visible)	boundary	var(--color-xfire-text-disabled)	--color-xfire-accent 16% over --color-xfire-bg-tertiary	1.0	true
-:is(.form-btn-primary, .form-btn-secondary, .form-btn-danger, .skin-row-btn, .stage-panel-request-btn):is(:disabled, [aria-disabled="true"]):not(:focus-visible)	boundary	var(--color-xfire-text-disabled)	--color-xfire-bg-secondary	1.0	true
 :is(.form-btn-primary, .form-btn-secondary, .form-btn-danger, .skin-row-btn, .stage-panel-request-btn):is(:disabled, [aria-disabled="true"]):not(:focus-visible)	text	var(--color-xfire-text-disabled)	--color-xfire-accent 16% over --color-xfire-bg-tertiary	1.0	false
 :is(.form-btn-primary, .form-btn-secondary, .form-btn-danger, .skin-row-btn, .stage-panel-request-btn):is(:disabled, [aria-disabled="true"]):not(:focus-visible)	text	var(--color-xfire-text-disabled)	--color-xfire-bg-secondary	1.0	false
-:is(.skin-tree, .skin-reflow) [data-skin-node][aria-disabled="true"]:not(:focus-visible)	boundary	var(--color-xfire-text-disabled)	--color-xfire-bg-dark	1.0	true
-:is(.skin-tree, .skin-reflow) [data-skin-node][aria-disabled="true"]:not(:focus-visible)	boundary	var(--color-xfire-text-disabled)	--color-xfire-bg-panel	1.0	true
-:is(.skin-tree, .skin-reflow) [data-skin-node][aria-disabled="true"]:not(:focus-visible)	boundary	var(--color-xfire-text-disabled)	--color-xfire-bg-secondary	1.0	true
 :root[data-window-focus="inactive"] ::selection	text	var(--color-xfire-input-text)	--color-xfire-input-selection-bg-inactive 99.9% over --color-xfire-input-bg	1.0	false
 body	icon	var(--color-xfire-text)	--color-xfire-bg-dark	0.48	true
 body	text	var(--color-xfire-text)	--color-xfire-bg-dark	1.0	false

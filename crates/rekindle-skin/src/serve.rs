@@ -222,6 +222,10 @@ pub fn stylesheet(bytes: &[u8], address: &str) -> Result<Stylesheet, SkinError> 
         })
         .collect();
     css.push_str(&shape::layered(&frames, &trees));
+    css.push_str(
+        &shape::css::companion_css(m, &images, &base)
+            .ok_or_else(|| unreadable("companion frame"))?,
+    );
     Ok(Stylesheet {
         base: v.base,
         shells: shells(m, &trees, &shared, &base, &images)?,

@@ -4,6 +4,9 @@
     display: flex;
     flex-direction: column;
     gap: 4px;
+    max-block-size: 14rem;
+    overflow-y: auto;
+    padding: 4px;
     margin-bottom: 12px;
   }
 
@@ -12,7 +15,7 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 4px 8px;
-    padding-right: 12px;
+    padding: 0 4px;
     border-radius: 4px;
   }
 
@@ -29,7 +32,7 @@
   }
 
   .skin-choice {
-    flex: 1 1 160px;
+    flex: 1 1 7rem;
     min-width: 0;
   }
 
@@ -59,8 +62,13 @@
 
   .skin-actions {
     display: flex;
-    gap: 8px;
+    gap: 4px;
     margin-left: auto;
+  }
+
+  .skin-actions :is(.skin-info, .skin-login-action) {
+    min-inline-size: 24px;
+    min-block-size: 24px;
   }
 
   .skin-action {

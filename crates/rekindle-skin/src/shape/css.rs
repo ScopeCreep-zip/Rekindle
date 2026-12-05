@@ -130,7 +130,7 @@ fn tile_decls(t: &FrameTile, o: Insets, href: &str) -> String {
 
 fn window_rules(
     out: &mut String,
-    window: SkinWindow,
+    root: &str,
     layout: &WindowLayout,
     images: &BTreeMap<String, Vec<u8>>,
     base: &str,
@@ -138,7 +138,6 @@ fn window_rules(
     if layout.tiles.len() > MAX_FRAME_TILES {
         return None;
     }
-    let root = format!(".app-frame[data-skin-window=\"{}\"]", window_attr(window));
     let (o, c) = (layout.outsets, layout.content);
     let pad = |a: u16, b: u16| u32::from(a) + u32::from(b);
     let _ = writeln!(
@@ -161,6 +160,38 @@ fn window_rules(
         );
     }
     Some(())
+}
+
+/// Settings and Profile share the pack's conversation frame. The Host
+/// leaves room for the form and its controls when choosing the width and
+/// height at which the authored frame can appear. At smaller dimensions
+/// the existing rectangular chrome uses the same pack's palette and regions.
+pub(crate) fn companion_css(
+    manifest: &SkinManifest,
+    images: &BTreeMap<String, Vec<u8>>,
+    base: &str,
+) -> Option<String> {
+    let mut out = String::new();
+    let Some(layout) = manifest.windows.get(&SkinWindow::Community) else {
+        return Some(out);
+    };
+    if layout.tiles.is_empty() {
+        return Some(out);
+    }
+    let (min_width, min_height) = min_window(layout)?;
+    let (_, _, inset_width, inset_height) = super::content_area(layout, 0, 0);
+    for (role, content_width, content_height) in [("settings", 320, 280), ("profile", 250, 240)] {
+        let width = i64::from(min_width).max(content_width - inset_width);
+        let height = i64::from(min_height).max(content_height - inset_height);
+        let root = format!(".app-frame[data-skin-companion=\"{role}\"]");
+        let _ = writeln!(
+            out,
+            "@layer shape {{\n @media (min-width: {width}px) and (min-height: {height}px) {{"
+        );
+        window_rules(&mut out, &root, layout, images, base)?;
+        out.push_str(" }\n}\n");
+    }
+    Some(out)
 }
 
 /// The frame and title strip rules scoped to one window kind.
@@ -246,7 +277,7 @@ pub fn frame_parts(
     // the pack's chat strip (plan SK5).
     for (&window, layout) in &manifest.windows {
         let mut tiles = String::new();
-        window_rules(&mut tiles, window, layout, images, base)?;
+        window_rules(&mut tiles, &title_root(window), layout, images, base)?;
         let title = if let Some(title) = &layout.title {
             let top = layout.outsets.top.saturating_add(layout.content.top);
             super::title::title_css(&title_root(window), title, top, images, base)?

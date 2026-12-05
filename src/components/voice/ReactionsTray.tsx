@@ -1,4 +1,4 @@
-import { type Component, createSignal, For } from "solid-js";
+import { type Component, createSignal, For, Show } from "solid-js";
 import { handleSendCallReaction } from "../../actions/calls.actions";
 
 // Wave 12 W12.11 — six-emoji reaction tray. Hidden behind a smiley
@@ -15,34 +15,38 @@ const ReactionsTray: Component = () => {
         type="button"
         class="call-control-btn"
         onClick={() => setOpen((v) => !v)}
-        aria-pressed={open()}
+        aria-haspopup="menu"
+        aria-expanded={open()}
         aria-label="Send a reaction"
         title="Reactions"
       >
         😀
       </button>
-      <div
-        class="call-reactions-grid"
-        classList={{ "call-reactions-grid-open": open() }}
-        role="menu"
-      >
-        <For each={QUICK_EMOJI}>
-          {(emoji) => (
-            <button
-              type="button"
-              class="call-reaction-btn"
-              onClick={() => {
-                void handleSendCallReaction(emoji);
-                setOpen(false);
-              }}
-              role="menuitem"
-              aria-label={`React with ${emoji}`}
-            >
-              {emoji}
-            </button>
-          )}
-        </For>
-      </div>
+      {/* A closed tray holds no items: nothing in it takes focus (Linux #83). */}
+      <Show when={open()}>
+        <div
+          class="call-reactions-grid call-reactions-grid-open"
+          role="menu"
+          aria-label="Reactions"
+        >
+          <For each={QUICK_EMOJI}>
+            {(emoji) => (
+              <button
+                type="button"
+                class="call-reaction-btn"
+                onClick={() => {
+                  void handleSendCallReaction(emoji);
+                  setOpen(false);
+                }}
+                role="menuitem"
+                aria-label={`React with ${emoji}`}
+              >
+                {emoji}
+              </button>
+            )}
+          </For>
+        </div>
+      </Show>
     </div>
   );
 };

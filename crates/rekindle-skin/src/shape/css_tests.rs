@@ -369,3 +369,39 @@ fn stacked_frame_keeps_its_rows_and_ornaments_in_reflow() {
         );
     }
 }
+
+#[test]
+fn utility_windows_reuse_the_community_frame_tiles_with_room_for_controls() {
+    for builtin in builtin::PACKS {
+        let p = package::read(builtin.bytes).unwrap();
+        let m = manifest::served(&p).unwrap();
+        let files = crate::serve::files(&p);
+        let css = companion_css(&m, &files, BASE).unwrap();
+        let layout = &m.windows[&SkinWindow::Community];
+        let (width, height) = min_window(layout).unwrap();
+        let (_, _, inset_w, inset_h) = crate::shape::content_area(layout, 0, 0);
+        for (role, w, h) in [("settings", 320, 280), ("profile", 250, 240)] {
+            let root = format!("[data-skin-companion=\"{role}\"]");
+            if layout.tiles.is_empty() {
+                assert!(!css.contains(&root), "{}", builtin.id);
+                continue;
+            }
+            let want_w = i64::from(width).max(w - inset_w);
+            let want_h = i64::from(height).max(h - inset_h);
+            assert!(
+                css.contains(&format!(
+                    "@media (min-width: {want_w}px) and (min-height: {want_h}px)"
+                )),
+                "{} {role}",
+                builtin.id,
+            );
+            for slot in 1..=layout.tiles.len() {
+                assert!(
+                    css.contains(&format!("{root} > .skin-frame > :nth-child({slot})")),
+                    "{} {role} tile {slot}",
+                    builtin.id,
+                );
+            }
+        }
+    }
+}

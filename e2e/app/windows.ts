@@ -275,9 +275,12 @@ export async function sizeWindowServed(b: Browser, size: Size): Promise<Size> {
 
 /** `size` raised on each axis to the minimum the window's skin serves (`treeMinimum`). */
 export async function servedSize(b: Browser, size: Size): Promise<Size> {
-  const min = await treeMinimum(b);
-  return min
-    ? { width: Math.max(size.width, min.width), height: Math.max(size.height, min.height) }
+  const limits = await treeLimits(b);
+  return limits
+    ? {
+        width: Math.max(size.width, limits.min.width, limits.floor.width),
+        height: Math.max(size.height, limits.min.height, limits.floor.height),
+      }
     : size;
 }
 
@@ -393,18 +396,6 @@ async function innerSize(b: Browser): Promise<Size> {
 const OFF_SCREEN = { x: -16_000, y: -16_000 };
 
 /**
- * Added to a resize that never lands when the app runs as a native Wayland
- * client: it cannot resize or place its own window (xdg-shell), so a spec
- * that sizes windows runs its app on X11 (`display: "x11"`, launcher.ts).
- * Nothing is added when the session's app already runs on X11 (XWayland):
- * there a refused size is the window's own minimum, not the protocol.
- */
-function waylandHint(b: Browser): string {
-  if (!nativeWayland(b)) return "";
-  return ' (a Wayland session: a native Wayland client cannot resize its own window, xdg-shell; give this spec\'s config `display: "x11"`)';
-}
-
-/**
  * Whether the session's app runs as a native Wayland client: it cannot
  * resize or place its own window (xdg-shell), so a spec skips its resize
  * sweeps there. The app is an X11 client when the session asked for `x11`
@@ -445,8 +436,9 @@ let displayLogged = false;
  * difference is read and added back; the resize lands asynchronously, so
  * it waits for the viewport.
  */
-export async function sizeWindow(b: Browser, size: Size): Promise<void> {
-  await b.setWindowRect(OFF_SCREEN.x, OFF_SCREEN.y, size.width, size.height);
+export async function sizeWindow(b: Browser, size: Size, clampRequest?: Size): Promise<void> {
+  const requested = clampRequest ?? size;
+  await b.setWindowRect(OFF_SCREEN.x, OFF_SCREEN.y, requested.width, requested.height);
   if (process.platform === "darwin") {
     const rect = await b.getWindowRect();
     if (rect.x !== OFF_SCREEN.x || rect.y !== OFF_SCREEN.y) {
@@ -468,7 +460,9 @@ export async function sizeWindow(b: Browser, size: Size): Promise<void> {
   }
   const dx = size.width - inner.width;
   const dy = size.height - inner.height;
-  if (dx !== 0 || dy !== 0)
+  // A clamp check must observe the original request, never retry at the
+  // expected size and accidentally hide a missing clamp.
+  if (!clampRequest && (dx !== 0 || dy !== 0))
     await b.setWindowRect(OFF_SCREEN.x, OFF_SCREEN.y, size.width + dx, size.height + dy);
   const dpr = (await b.execute(() => window.devicePixelRatio)) as number;
   await waitUntil(
@@ -487,13 +481,13 @@ export async function sizeWindow(b: Browser, size: Size): Promise<void> {
     const limits = await treeLimits(b).catch((e: unknown) => String(e));
     throw new Error(
       `window viewport stayed ${JSON.stringify(inner)}, wanted ${JSON.stringify(size)} (device-pixel ratio ${dpr}; ` +
-        `the window's rect ${JSON.stringify(rect)}; asked again ${JSON.stringify({ width: size.width + dx, height: size.height + dy })}; ` +
-        `served limits ${JSON.stringify(limits ?? "none (no tree)")})${waylandHint(b)}`
+        `the window's rect ${JSON.stringify(rect)}; requested ${JSON.stringify(requested)}; ` +
+        `served limits ${JSON.stringify(limits ?? "none (no tree)")})`
     );
   });
   // Every resize that landed, so a run's log shows its sweeps really resized.
   console.log(
-    `[resize] viewport ${inner.width}x${inner.height} (asked ${size.width}x${size.height}, device-pixel ratio ${dpr})`
+    `[resize] viewport ${inner.width}x${inner.height} (asked ${requested.width}x${requested.height}, device-pixel ratio ${dpr})`
   );
   // Let layout and any ResizeObserver work land (E7.12 waited 300 ms after
   // its window's IPC settled; a window behind others renders no frames, so

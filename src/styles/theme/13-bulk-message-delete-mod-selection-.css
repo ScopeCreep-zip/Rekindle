@@ -483,8 +483,19 @@
     color: var(--color-xfire-text-dim);
   }
 
-  .governance-publication-failed,
+  .governance-publication-failed {
+    color: var(--color-xfire-danger-text);
+  }
+
+  /* This device's standing in the Host's status kind (`deviceStatus`, Linux
+   * #83): an enrolled device, and the Host's reason beside a disabled
+   * button, read neutral; only a device that must re-enrol takes the error
+   * role. */
   .community-device-notice {
+    color: var(--color-xfire-text-dim);
+  }
+
+  .community-device-notice[data-device-status="needsReenrol"] {
     color: var(--color-xfire-danger-text);
   }
 

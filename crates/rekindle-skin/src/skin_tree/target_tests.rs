@@ -282,7 +282,16 @@ fn covered(tree: &SkinTree, window: (i32, i32)) -> Vec<String> {
         // band may lie over a drag area (plan SK11 lead decision).
         .filter(|(n, b, _)| shell_listens(n) && !n.frame_node() && b[2] > 0 && b[3] > 0);
     for (l, lb, up) in listening {
-        let c = (2 * lb[0] + lb[2], 2 * lb[1] + lb[3]);
+        let mut c = (2 * lb[0] + lb[2], 2 * lb[1] + lb[3]);
+        if let Some(t) = l.target.filter(|_| target::title::window_control(l)) {
+            let area = target::outer(*lb, t);
+            // In a dense title row a dividing edge can align with a
+            // glyph's centre. Probe the immediately adjacent pixel
+            // on that control's side of the shared edge.
+            if c.0 == 2 * (area[0] + area[2]) {
+                c.0 -= 1;
+            }
+        }
         for (m, mb, _) in &all {
             let Some(t) = m.target else { continue };
             // A grip's art takes no press (its band does, plan SK11), so

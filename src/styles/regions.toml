@@ -54,7 +54,6 @@
 '.profile-section-label' = { on = ["--color-xfire-bg-dark"] }
 '.profile-game-elapsed' = { on = ["--color-xfire-bg-dark"] }
 '.profile-game-server' = { on = ["--color-xfire-bg-dark"] }
-'.channel-section-header' = { on = ["--color-xfire-bg-dark"] }
 '.member-group-header' = { on = ["--color-xfire-bg-dark"] }
 '.channel-icon' = { on = ["--color-xfire-accent 25% over --color-xfire-bg-dark", "--color-xfire-bg-dark"] }
 '.channel-manage-icon' = { on = ["--color-xfire-bg-panel"] }
@@ -591,6 +590,7 @@
 '.governance-publication-pending' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg"] }
 '.governance-publication-failed' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg"] }
 '.community-device-notice' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg"] }
+'.community-device-notice[data-device-status="needsReenrol"]' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg"] }
 '.message-forwarded-header' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
 '.message-forwarded-icon' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
 '.forward-dialog-title' = { on = ["--color-xfire-bg"] }
@@ -722,11 +722,6 @@
 # The tree-laid buddy list's controls (plan SK2-S2): title-strip menus,
 # buttons and the status list beside the strip and the views' bg-dark.
 '.skin-tree-button:focus-visible' = { on = ["--color-xfire-titlebar-start", "--color-xfire-titlebar-end", "--color-xfire-bg-dark"] }
-# Visibly disabled (owner ruling): the 1 px dashed inset outline in text.disabled
-# on a disabled app button (its bg.secondary ground) and on a disabled skin
-# control, authored or reflowed (the window's grounds).
-':is(.form-btn-primary, .form-btn-secondary, .form-btn-danger, .skin-row-btn, .stage-panel-request-btn):is(:disabled, [aria-disabled="true"]):not(:focus-visible)' = { on = ["--color-xfire-bg-secondary", "--color-xfire-accent 16% over --color-xfire-bg-tertiary"] }
-':is(.skin-tree, .skin-reflow) [data-skin-node][aria-disabled="true"]:not(:focus-visible)' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-secondary"] }
 # The reflowed window's controls (ADR 0024): on the pack's ground.
 '.skin-reflow [data-skin-node]:focus-visible' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-secondary"] }
 '.skin-menu:focus-visible' = { on = ["--color-xfire-titlebar-start", "--color-xfire-titlebar-end", "--color-xfire-bg-dark"] }

@@ -120,3 +120,6 @@ mod text_top_tests;
 mod triggers_tests;
 #[cfg(test)]
 mod wired_tests;
+
+#[cfg(test)]
+mod title_targets_tests;
