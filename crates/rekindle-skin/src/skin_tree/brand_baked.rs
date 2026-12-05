@@ -190,7 +190,7 @@ fn grown(mask: &[bool], w: usize, h: usize) -> Vec<bool> {
     out
 }
 
-/// The channel-wise blend of `a` and `b`, `t` of the way from `a` (in 256ths).
+/// The channel-wise blend of `a` and `b`, `t`/`of` of the way from `a`.
 fn blend(a: Rgba<u8>, b: Rgba<u8>, t: u32, of: u32) -> Rgba<u8> {
     let mut out = [0u8; 4];
     for (i, o) in out.iter_mut().enumerate() {

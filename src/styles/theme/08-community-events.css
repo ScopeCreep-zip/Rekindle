@@ -279,7 +279,7 @@
     width: 0;
     height: 0;
     border-block: 4px solid transparent;
-    border-inline-start: 4px solid currentColor;
+    border-inline-start: 4px solid currentcolor;
   }
 
   .menu-dropdown-item-disabled {
