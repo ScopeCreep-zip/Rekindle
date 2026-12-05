@@ -88,7 +88,7 @@ async fn role_assign_converges() {
     for reader in [1, 2] {
         assert!(
             eventually(&community.sim, Duration::from_secs(60), || async {
-                roster_has_role(&community, reader, &bea, &role_id).await
+                roster_has_role(&community, reader, &bea, &role_id).await == Some(true)
             })
             .await,
             "Host {reader} serves Bea's assigned role"
@@ -96,6 +96,13 @@ async fn role_assign_converges() {
         assert!(has_grant_op(&community, reader, &bea, &role_id).await);
     }
 
+    assert!(
+        eventually(&community.sim, Duration::from_secs(60), || async {
+            listed(&community, 1, &cat).await.is_some()
+        })
+        .await,
+        "Bea sees Cat before trying to grant the role"
+    );
     let refused = community.nodes[1]
         .call(IpcRequest::Community(CommunityRequest::Members(
             MemberRequest::RoleAssign {
@@ -107,10 +114,15 @@ async fn role_assign_converges() {
         .await
         .expect_err("a member without MANAGE_ROLES is refused");
     assert_eq!(refused.code, 403, "{}", refused.message);
+    assert!(
+        refused.message.contains("Manage Roles"),
+        "{}",
+        refused.message
+    );
     community.sim.quiesce().await;
     for reader in 0..3 {
         assert!(
-            !roster_has_role(&community, reader, &cat, &role_id).await,
+            roster_has_role(&community, reader, &cat, &role_id).await == Some(false),
             "Host {reader} never serves the refused grant"
         );
         assert!(
@@ -131,7 +143,7 @@ async fn role_assign_converges() {
     for reader in [1, 2] {
         assert!(
             eventually(&community.sim, Duration::from_secs(60), || async {
-                !roster_has_role(&community, reader, &bea, &role_id).await
+                roster_has_role(&community, reader, &bea, &role_id).await == Some(false)
             })
             .await,
             "Host {reader} removes Bea's role from its roster"
@@ -139,15 +151,15 @@ async fn role_assign_converges() {
     }
 }
 
-async fn roster_has_role(community: &Community, reader: usize, member: &str, role: &str) -> bool {
-    let row = listed(community, reader, member)
-        .await
-        .expect("a roster member");
-    row["roleIds"]
-        .as_array()
-        .expect("served role ids")
-        .iter()
-        .any(|id| id.as_str() == Some(role))
+async fn roster_has_role(
+    community: &Community,
+    reader: usize,
+    member: &str,
+    role: &str,
+) -> Option<bool> {
+    let row = listed(community, reader, member).await?;
+    let ids = row["roleIds"].as_array().expect("served role ids");
+    Some(ids.iter().any(|id| id.as_str() == Some(role)))
 }
 
 async fn has_grant_op(community: &Community, reader: usize, member: &str, role: &str) -> bool {
