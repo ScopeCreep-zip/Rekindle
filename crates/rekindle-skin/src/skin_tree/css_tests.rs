@@ -253,3 +253,9 @@ fn disabled_art_draws_on_the_shells_data_state() {
         );
     }
 }
+
+#[test]
+fn a_committed_viewport_width_cannot_expand_the_tree_past_its_frame() {
+    let (_, sheet) = served_window("symbiosis", SkinWindow::Community);
+    assert!(sheet.contains("width: calc(min(100%, var(--skin-viewport-width, 100%)) - 0px);"));
+}

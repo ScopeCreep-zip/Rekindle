@@ -14,7 +14,7 @@
 //!   text-sized (a menu, tab or edit field sized by its text at render,
 //!   [`text_sized`]), with a box, laid at the window's served minimum.
 //! - Its wanted box is its art box grown to 24 px on each short axis about
-//!   its centre and shifted inward to lie in the window ([`hit_area`]).
+//!   its centre and shifted inward to lie in the containing frame ([`hit_area`]).
 //! - A neighbour is another candidate shown with it (not [`Apart`]) whose
 //!   art box does not meet its art box (two the pack overlaps keep their
 //!   pack's stacking, rule 4). Where the wanted box meets a neighbour's
@@ -45,7 +45,9 @@
 
 use rekindle_types::dto::skin::WindowLayout;
 use rekindle_types::dto::skin_action::NodeTrigger;
-use rekindle_types::dto::skin_tree::{NodeRole, NodeTarget, SkinNode, SkinTree, TargetRule};
+use rekindle_types::dto::skin_tree::{
+    NodeRole, NodeTarget, SkinNode, SkinTree, SlotKey, TargetRule,
+};
 
 use super::{keep, settle};
 
@@ -194,6 +196,28 @@ const fn small(r: [i32; 4]) -> bool {
     r[2] < HIT || r[3] < HIT
 }
 
+/// The tree's containing frame in window coordinates, inside the outsets.
+fn frame(tree: &SkinTree, (width, height): (i32, i32)) -> [i32; 4] {
+    let o = tree.outsets;
+    let [left, top, right, bottom] = [o.left, o.top, o.right, o.bottom].map(i32::from);
+    [
+        left,
+        top,
+        (width - left - right).max(0),
+        (height - top - bottom).max(0),
+    ]
+}
+
+/// Solve in the frame's local coordinates and return the box in window coordinates.
+fn fit_in(
+    [x, y, w, h]: [i32; 4],
+    [left, top, width, height]: [i32; 4],
+    fit: impl FnOnce([i32; 4], (i32, i32)) -> [i32; 4],
+) -> [i32; 4] {
+    let [x, y, w, h] = fit([x - left, y - top, w, h], (width, height));
+    [x + left, y + top, w.min(width), h.min(height)]
+}
+
 /// Every candidate of `tree` laid in a `window` (width, height) with its
 /// target box and rule (see the module doc).
 #[must_use]
@@ -207,21 +231,26 @@ pub fn targets(tree: &SkinTree, window: (i32, i32)) -> Vec<Laid> {
             listens(n) && n.resize_edge().is_none() && !text_sized(n) && b[2] > 0 && b[3] > 0
         })
         .collect();
-    let want: Vec<[i32; 4]> = live.iter().map(|(_, b)| hit_area(*b, window)).collect();
-    // Plan SK12: no target grows over the views or a served text box.
-    let kept = keep::boxes(tree, window);
-    let conversation_titles: Vec<_> = boxes
+    let frame = frame(tree, window);
+    let want: Vec<[i32; 4]> = live
         .iter()
-        .filter(|(n, _)| n.role == NodeRole::ChatTitle)
-        .map(|(n, _)| n.id.as_str())
+        .map(|(_, b)| fit_in(*b, frame, hit_area))
         .collect();
-    let keeps = |i: usize, id: &str| {
+    // Keep added hit area out of the app's slots and served text boxes.
+    let kept = keep::boxes(tree, window);
+    let keeps = |i: usize, obstacle: &SkinNode| {
         let node = live[i].0;
+        // The shell fits its transcript around buttons crossing its edge.
+        // Caption and menu controls retain their own sizing rules.
+        let chat_area = obstacle.role == NodeRole::Slot(SlotKey::ChatArea);
         // The conversation title's word box follows the caption targets
         // (text_box::lay and the shell's live title insets).
         let caption_priority =
-            matches!(node.role, NodeRole::WindowButton(_)) && conversation_titles.contains(&id);
-        !(caption_priority || apart.apart(&node.id, id) || keep::kin(&tree.root, node, id))
+            matches!(node.role, NodeRole::WindowButton(_)) && obstacle.role == NodeRole::ChatTitle;
+        !(chat_area && node.role != NodeRole::Button
+            || caption_priority
+            || apart.apart(&node.id, &obstacle.id)
+            || keep::kin(&tree.root, node, &obstacle.id))
     };
     // A place of a button bar's grid is taken whichever row shows
     // ([`keep::Grid`]).
@@ -247,7 +276,7 @@ pub fn targets(tree: &SkinTree, window: (i32, i32)) -> Vec<Laid> {
             for j in (0..live.len()).filter(|&j| near(i, j)) {
                 clip(&mut g, live[i].1, live[j].1, want[j]);
             }
-            for (_, o, views) in kept.iter().filter(|(id, ..)| keeps(i, id)) {
+            for (_, o, views) in kept.iter().filter(|(node, ..)| keeps(i, node)) {
                 keep::keep_out(&mut g, live[i].1, *o, *views);
             }
             g
@@ -256,7 +285,7 @@ pub fn targets(tree: &SkinTree, window: (i32, i32)) -> Vec<Laid> {
     // Plan SK15: a box cut short on one side takes its 24 px from the free
     // room on its other side, or from a neighbour that can spare it.
     let arts: Vec<[i32; 4]> = live.iter().map(|(_, b)| *b).collect();
-    settle::settle(&mut area, &arts, &near, &kept, &keeps, window, &spaced);
+    settle::settle(&mut area, &arts, &near, &kept, &keeps, frame, &spaced);
     // Plan SK12: top of the served stack first, so each node is cut clear
     // of the final press areas of the nodes drawn over its art.
     let stack = Stack::new(&tree.root);
@@ -285,13 +314,12 @@ pub fn targets(tree: &SkinTree, window: (i32, i32)) -> Vec<Laid> {
     // would meet the other's press area ([`under`]).
     let area: Vec<[i32; 4]> = (0..live.len())
         .map(|i| {
-            let art = live[i].1;
             let whole = !(0..live.len()).any(|j| laid_over(i, j));
-            if whole && small(area[i]) && !spaced(i, area[i], &area) && spaced(i, art, &area) {
-                art
-            } else {
-                area[i]
-            }
+            meet(live[i].1, frame)
+                .filter(|&art| {
+                    whole && small(area[i]) && !spaced(i, area[i], &area) && spaced(i, art, &area)
+                })
+                .unwrap_or(area[i])
         })
         .collect();
     (0..live.len())
@@ -429,3 +457,7 @@ fn take(nodes: &mut [SkinNode], takes: &[(String, Vec<NodeTrigger>)]) {
         take(&mut n.children, takes);
     }
 }
+
+#[cfg(test)]
+#[path = "target/bounds_tests.rs"]
+mod bounds_tests;
