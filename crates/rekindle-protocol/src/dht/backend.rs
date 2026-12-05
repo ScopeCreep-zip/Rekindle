@@ -2,30 +2,22 @@
 //! `RoutingContext` (plan E2.B, seam design 2026-10-21). The only code that
 //! makes Veilid DHT record calls (`cargo xtask check-veilid-dht-calls`).
 //!
-//! It converts types, binds writes to a session-owned safety route, and
-//! leaves interpretation of set results and write durability to the pool.
+//! It installs the app's safety profile when creating or opening records.
+//! Veilid selects a route per operation from that stored profile. Set
+//! outcomes and write durability belong to the record pool.
 
-use std::collections::HashMap;
-use std::sync::Arc;
-
-use parking_lot::Mutex;
 use rekindle_records::port::{
     DhtBackend, DhtCallError, DhtErrorKind, OpenIntent, PortError, RecordDescriptor, RecordReport,
     RecordSchema, RecordValue, ReportScope, ValueChange, WriterKey,
 };
 use rekindle_secrets::record_writer::RecordWriterSecret;
 use rekindle_types::config::{SafetyProfile, SequencingPreference, StabilityPreference};
-use tokio::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 use veilid_core::{
     AllowOffline, BareMemberId, DHTRecordDescriptor, DHTRecordReport, DHTReportScope, DHTSchema,
-    DHTSchemaSMPLMember, KeyPair, OpenDHTRecordOptions, RecordKey, RouteId, RoutingContext,
-    SafetySelection, SafetySpec, Sequencing, SetDHTValueOptions, Stability, Timestamp, ValueData,
-    ValueSeqNum, ValueSubkeyRangeSet, VeilidAPI, VeilidAPIError, VeilidValueChange,
-    CRYPTO_KIND_VLD0,
+    DHTSchemaSMPLMember, KeyPair, OpenDHTRecordOptions, RecordKey, RoutingContext, SafetySelection,
+    SafetySpec, Sequencing, SetDHTValueOptions, Stability, Timestamp, ValueData, ValueSeqNum,
+    ValueSubkeyRangeSet, VeilidAPI, VeilidAPIError, VeilidValueChange, CRYPTO_KIND_VLD0,
 };
-
-mod safety_route;
-pub(crate) use safety_route::Deaths as DhtRouteDeaths;
 
 /// The one mapping from a data class's profile to a Veilid safety
 /// selection (V19). Always Safe, with the app’s effective pool depth.
@@ -57,15 +49,6 @@ pub fn app_routing_context(
         .map_err(|e| PortError::Node(format!("routing context: {e}")))?
         .with_safety(safety_selection(profile))
         .map_err(|e| PortError::Routing(format!("safety: {e}")))
-}
-
-fn preferred_routing_context(
-    base: &RoutingContext,
-    mut spec: SafetySpec,
-    route: RouteId,
-) -> Result<RoutingContext, VeilidAPIError> {
-    spec.preferred_route = Some(route);
-    base.clone().with_safety(SafetySelection::Safe(spec))
 }
 
 /// A Veilid error as the backend reports it: the same kind, Veilid's text.
@@ -233,80 +216,23 @@ pub fn open_options(intent: OpenIntent) -> OpenDHTRecordOptions {
     }
 }
 
-/// The pool's DHT backend, holding a base context and a preferred route for writes.
+/// The pool's DHT backend: one routing context, its safety selection pinned.
 pub struct VeilidDht {
     rc: RoutingContext,
-    safety_route: safety_route::SafetyRoute,
-    bindings: Mutex<HashMap<RecordKey, OpenRecord>>,
-}
-
-type OpenRecord = Arc<RwLock<Option<RecordBinding>>>;
-
-struct RecordBinding {
-    default_writer: Option<WriterKey>,
-    route: Option<RouteId>,
-}
-
-fn route_unavailable(message: &str) -> DhtCallError {
-    tracing::debug!(reason = message, "DHT write route unavailable");
-    DhtCallError {
-        kind: DhtErrorKind::TryAgain,
-        message: message.into(),
-    }
 }
 
 impl VeilidDht {
-    /// A backend with the app safety selection pinned from `profile`,
-    /// including for Veilid's record rehydration and background writes.
+    /// Open and create records with the app safety profile, including for
+    /// Veilid's record rehydration and background writes. Leave the route
+    /// ID unset so the selector can reuse a matching pool route without
+    /// waiting for a custom allocation and test.
     ///
     /// # Errors
     /// The routing context cannot take the safety selection.
     pub fn new(api: &VeilidAPI, profile: &SafetyProfile) -> Result<Self, PortError> {
         let rc = app_routing_context(api, profile)?;
-        Ok(Self {
-            safety_route: safety_route::SafetyRoute::new(rc.clone()),
-            rc,
-            bindings: Mutex::default(),
-        })
+        Ok(Self { rc })
     }
-
-    pub(crate) fn subscribe_to_route_deaths(&self, deaths: &DhtRouteDeaths) {
-        deaths.subscribe(&self.safety_route);
-    }
-
-    /// The tested route currently preferred for DHT writes, if allocated.
-    #[must_use]
-    pub fn preferred_write_route(&self) -> Option<RouteId> {
-        self.safety_route.id()
-    }
-
-    /// Forward local route deaths when constructing a backend outside of
-    /// [`crate::ports::VeilidPorts`], which subscribes automatically.
-    pub fn on_dead_routes(&self, dead: &[RouteId]) {
-        self.safety_route.on_dead(dead);
-    }
-
-    fn binding(&self, key: &RecordKey) -> Option<OpenRecord> {
-        self.bindings.lock().get(key).cloned()
-    }
-
-    fn remember(&self, key: RecordKey, default_writer: Option<WriterKey>, route: Option<RouteId>) {
-        self.bindings.lock().insert(
-            key,
-            Arc::new(RwLock::new(Some(RecordBinding {
-                default_writer,
-                route,
-            }))),
-        );
-    }
-}
-
-fn record_not_open(key: &RecordKey) -> DhtCallError {
-    dht_error(&VeilidAPIError::invalid_argument(
-        "record not open",
-        "record_key",
-        key.opaque(),
-    ))
 }
 
 impl VeilidDht {
@@ -319,92 +245,21 @@ impl VeilidDht {
         writer: Option<&WriterKey>,
         min_seq: Option<u32>,
     ) -> Result<Option<RecordValue>, DhtCallError> {
-        let key = record_key(key)?;
-        let options = SetDHTValueOptions {
-            writer: writer.map(keypair).transpose()?,
-            allow_offline: Some(AllowOffline(false)),
-            min_seqnum: min_seq.map(ValueSeqNum::from),
-        };
-        let binding = self.binding(&key).ok_or_else(|| record_not_open(&key))?;
-        // Reads of the binding run concurrently. A reopen or close must
-        // wait until Veilid has finished using this record's settings.
-        let _bound = self.bind_write_route(&key, &binding).await?;
-        self.set_on_open_record(key, subkey, data, options).await
-    }
-
-    /// Stock set reads safety from the opened record, not the context on
-    /// which set is called. Reopen locally with the original default writer
-    /// when the route changes. Reopen preserves watches.
-    async fn bind_write_route<'a>(
-        &self,
-        key: &RecordKey,
-        record: &'a RwLock<Option<RecordBinding>>,
-    ) -> Result<RwLockReadGuard<'a, Option<RecordBinding>>, DhtCallError> {
-        let (route, context) = self.safety_route.context().await?;
-        let bound = record.read().await;
-        let current = bound
-            .as_ref()
-            .ok_or_else(|| record_not_open(key))?
-            .route
-            .as_ref();
-        if current == Some(&route) && self.safety_route.is_current(&route) {
-            return Ok(bound);
-        }
-        drop(bound);
-        let mut bound = record.write().await;
-        if !self.safety_route.is_current(&route) {
-            return Err(route_unavailable("DHT safety route died before binding"));
-        }
-        let binding = bound.as_mut().ok_or_else(|| record_not_open(key))?;
-        if binding.route.as_ref() != Some(&route) {
-            let writer = binding.default_writer.as_ref().map(keypair).transpose()?;
-            let _ = context
-                .open_dht_record(key.clone(), writer, Some(open_options(OpenIntent::Check)))
-                .await
-                .map_err(|e| dht_error(&e))?;
-            binding.route = Some(route.clone());
-            if !self.safety_route.is_current(&route) {
-                return Err(route_unavailable("DHT safety route died during binding"));
-            }
-        }
-        Ok(RwLockWriteGuard::downgrade(bound))
-    }
-
-    async fn open_record(
-        &self,
-        key: RecordKey,
-        writer: Option<KeyPair>,
-        intent: OpenIntent,
-    ) -> Result<(RecordDescriptor, Option<RouteId>), DhtCallError> {
-        let preferred = self.safety_route.current();
-        let context = preferred.as_ref().map_or(&self.rc, |(_, context)| context);
-        let opened = context
-            .open_dht_record(key, writer, Some(open_options(intent)))
-            .await
-            .map_err(|error| dht_error(&error))?;
-        Ok((descriptor(&opened), preferred.map(|(id, _)| id)))
-    }
-
-    async fn set_on_open_record(
-        &self,
-        key: RecordKey,
-        subkey: u32,
-        data: Vec<u8>,
-        options: SetDHTValueOptions,
-    ) -> Result<Option<RecordValue>, DhtCallError> {
+        let writer = writer.map(keypair).transpose()?;
         self.rc
-            .set_dht_value(key.clone(), subkey, data, Some(options))
+            .set_dht_value(
+                record_key(key)?,
+                subkey,
+                data,
+                Some(SetDHTValueOptions {
+                    writer,
+                    allow_offline: Some(AllowOffline(false)),
+                    min_seqnum: min_seq.map(ValueSeqNum::from),
+                }),
+            )
             .await
             .map(|v| v.as_ref().map(record_value))
-            .map_err(|error| {
-                let error_kind = dht_error(&error);
-                if matches!(error, VeilidAPIError::TryAgain { .. }) {
-                    tracing::debug!(record = %key, subkey, ?error, "Veilid DHT set asked to retry");
-                } else {
-                    tracing::debug!(record = %key, subkey, kind = ?error_kind.kind, "Veilid DHT set failed");
-                }
-                error_kind
-            })
+            .map_err(|e| dht_error(&e))
     }
 }
 
@@ -429,16 +284,11 @@ impl DhtBackend for VeilidDht {
     ) -> Result<RecordDescriptor, DhtCallError> {
         let schema = veilid_schema(schema)?;
         let owner = owner.map(keypair).transpose()?;
-        let preferred = self.safety_route.current();
-        let context = preferred.as_ref().map_or(&self.rc, |(_, context)| context);
-        let opened = context
+        self.rc
             .create_dht_record(CRYPTO_KIND_VLD0, schema, owner)
             .await
-            .map_err(|e| dht_error(&e))?;
-        let key = opened.key();
-        let opened = descriptor(&opened);
-        self.remember(key, opened.owner.clone(), preferred.map(|(id, _)| id));
-        Ok(opened)
+            .map(|d| descriptor(&d))
+            .map_err(|e| dht_error(&e))
     }
 
     async fn open(
@@ -447,43 +297,19 @@ impl DhtBackend for VeilidDht {
         writer: Option<&WriterKey>,
         intent: OpenIntent,
     ) -> Result<RecordDescriptor, DhtCallError> {
-        let key = record_key(key)?;
-        let default_writer = writer.cloned();
         let writer = writer.map(keypair).transpose()?;
-        if let Some(binding) = self.binding(&key) {
-            // Already local. Serialize changes to the writer and safety
-            // selection with the local reopen a write may need.
-            let mut binding = binding.write().await;
-            let (opened, route) = self.open_record(key, writer, intent).await?;
-            *binding = Some(RecordBinding {
-                default_writer,
-                route,
-            });
-            return Ok(opened);
-        }
-        // A first open can go to the network. The record pool serializes
-        // its open/close lifecycle without blocking opens of other keys.
-        let (opened, route) = self.open_record(key.clone(), writer, intent).await?;
-        self.remember(key, default_writer, route);
-        Ok(opened)
+        self.rc
+            .open_dht_record(record_key(key)?, writer, Some(open_options(intent)))
+            .await
+            .map(|d| descriptor(&d))
+            .map_err(|e| dht_error(&e))
     }
 
     async fn close(&self, key: &str) -> Result<(), DhtCallError> {
-        let key = record_key(key)?;
-        let binding = self.binding(&key);
-        let mut binding = match &binding {
-            Some(binding) => Some(binding.write().await),
-            None => None,
-        };
         self.rc
-            .close_dht_record(key.clone())
+            .close_dht_record(record_key(key)?)
             .await
-            .map_err(|e| dht_error(&e))?;
-        if let Some(binding) = &mut binding {
-            **binding = None;
-        }
-        self.bindings.lock().remove(&key);
-        Ok(())
+            .map_err(|e| dht_error(&e))
     }
 
     async fn get(

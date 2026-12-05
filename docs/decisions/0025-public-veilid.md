@@ -39,10 +39,13 @@ bucket, preventing first readiness, which needs two routes in each bucket
 (`controller/private_route_management.rs:42–64`, `controller/state.rs:73–82`).
 
 Rekindle originates calls, messages, route liveness probes and DHT
-operations using [explicit four-hop safety](../../crates/rekindle-protocol/src/dht/backend.rs#L25),
-above the three-hop anonymity floor. The [record adapter](../../crates/rekindle-protocol/src/dht/backend.rs#L231)
-uses that selection for record opens and creates. Stock Veilid retains the
-selection on the record for reads, writes, watches, inspect and rehydration
+operations using [explicit four-hop safety](../../crates/rekindle-protocol/src/dht/backend.rs#L24),
+above the three-hop anonymity floor. The [record adapter](../../crates/rekindle-protocol/src/dht/backend.rs#L220)
+uses that selection for record opens and creates. Veilid selects the safety
+route for each operation. When a matching pooled route is available, selection
+returns it before taking the allocation lock (`route_select.rs:155–178`).
+Stock Veilid retains the selection on the record for reads, writes, watches,
+inspect and rehydration
 (`veilid_api/routing_context.rs:477,544`,
 `storage_manager/open_record.rs:158,202`, `storage_manager/get_value.rs:152`, `storage_manager/set_value.rs:202`,
 `storage_manager/inspect_record.rs:217`,

@@ -4,10 +4,7 @@ use tokio::sync::mpsc;
 use tracing::info;
 use veilid_core::{RoutingContext, VeilidAPI, VeilidUpdate};
 
-use crate::dht::backend::DhtRouteDeaths;
-use crate::dht::pool::{ChangeSink, RecordCloser};
 use crate::error::ProtocolError;
-use crate::ports::VeilidRecords;
 use crate::veilid_config::{build_veilid_config, VeilidStartupOptions};
 
 /// Configuration for starting a Rekindle node.
@@ -45,7 +42,6 @@ pub struct RekindleNode {
     api: VeilidAPI,
     /// Pre-built routing context for DHT and messaging operations.
     routing_context: RoutingContext,
-    route_deaths: Arc<DhtRouteDeaths>,
     /// Receiver end of the channel that carries `VeilidUpdate` events from the
     /// core callback into the application dispatch loop.
     update_rx: mpsc::Receiver<VeilidUpdate>,
@@ -61,7 +57,7 @@ impl RekindleNode {
     /// 4. Return the node together with a `VeilidUpdate` receiver
     pub async fn start(config: NodeConfig) -> Result<Self, ProtocolError> {
         let (update_tx, update_rx) = mpsc::channel::<VeilidUpdate>(UPDATE_QUEUE);
-        let (api, route_deaths) = startup(
+        let api = startup(
             &config,
             Arc::new(move |update| {
                 // Non-blocking send: a full channel drops the event rather
@@ -89,7 +85,6 @@ impl RekindleNode {
             config,
             api,
             routing_context,
-            route_deaths,
             update_rx,
         })
     }
@@ -120,24 +115,6 @@ impl RekindleNode {
         &self.routing_context
     }
 
-    /// Build the desktop's record store over this node and its route updates.
-    #[must_use]
-    pub fn record_store(
-        &self,
-        profile: rekindle_types::config::SafetyProfile,
-        ready: rekindle_route::ordered_watch::Follow<bool>,
-        changes: ChangeSink,
-    ) -> VeilidRecords {
-        VeilidRecords::new(
-            self.api.clone(),
-            profile,
-            ready,
-            RecordCloser::new(),
-            changes,
-        )
-        .with_route_deaths(Arc::clone(&self.route_deaths))
-    }
-
     /// Take ownership of the `VeilidUpdate` event receiver.
     ///
     /// The caller is expected to drive this in its own dispatch loop. The
@@ -159,7 +136,7 @@ pub(crate) const UPDATE_QUEUE: usize = 4096;
 pub(crate) async fn startup(
     config: &NodeConfig,
     callback: veilid_core::UpdateCallback,
-) -> Result<(VeilidAPI, Arc<DhtRouteDeaths>), ProtocolError> {
+) -> Result<VeilidAPI, ProtocolError> {
     info!(namespace = %config.app_namespace, "starting rekindle node");
     // The shared builder is the single translation of tuning knobs into
     // `VeilidConfig`; knob rationale (UPnP history, route-hop policy,
@@ -171,26 +148,14 @@ pub(crate) async fn startup(
         &config.storage_dir,
         &config.veilid,
     );
-    let route_deaths = Arc::<DhtRouteDeaths>::default();
-    let report_route_deaths = Arc::clone(&route_deaths);
-    let api = veilid_core::api_startup(
-        Arc::new(move |update| {
-            // The write route must be invalidated even if the downstream
-            // update queue is full.
-            if let VeilidUpdate::RouteChange(change) = &update {
-                report_route_deaths.report(&change.dead_routes);
-            }
-            callback(update);
-        }),
-        veilid_config,
-    )
-    .await
-    .map_err(|e| ProtocolError::NodeStartup(e.to_string()))?;
+    let api = veilid_core::api_startup(callback, veilid_config)
+        .await
+        .map_err(|e| ProtocolError::NodeStartup(e.to_string()))?;
     api.attach()
         .await
         .map_err(|e| ProtocolError::AttachFailed(e.to_string()))?;
     info!("rekindle node started and attached");
-    Ok((api, route_deaths))
+    Ok(api)
 }
 
 /// Log an update the full channel dropped. During shutdown Veilid emits
