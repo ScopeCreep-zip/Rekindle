@@ -66,7 +66,7 @@ export async function handleEditRole(
   hoist: boolean | null,
   mentionable: boolean | null,
   selfAssignable: boolean | null
-): Promise<void> {
+): Promise<boolean> {
   try {
     await commands.editRole(
       communityId,
@@ -79,18 +79,22 @@ export async function handleEditRole(
       mentionable,
       selfAssignable
     );
+    return true;
   } catch (e) {
     console.error("Failed to edit role:", e);
-    addToast("Failed to edit role", "error");
+    addToast(errorMessage(e), "error");
+    return false;
   }
 }
 
-export async function handleDeleteRole(communityId: string, roleId: string): Promise<void> {
+export async function handleDeleteRole(communityId: string, roleId: string): Promise<boolean> {
   try {
     await commands.deleteRole(communityId, roleId);
+    return true;
   } catch (e) {
     console.error("Failed to delete role:", e);
-    addToast("Failed to delete role", "error");
+    addToast(errorMessage(e), "error");
+    return false;
   }
 }
 

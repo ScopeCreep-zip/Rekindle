@@ -377,7 +377,7 @@ fn moderation_of(
         .filter(|id| *id != RoleId::EVERYONE)
         .map(|id| {
             let grant = !assigned.is_some_and(|roles| roles.contains(&id));
-            let denial = super::role_ops::check_role_change(gov, me, *target, id, grant, now)
+            let denial = super::role_ops::check_role_change(gov, me, target, id, grant, now)
                 .err()
                 .map(|e| e.to_string());
             (id.to_hex(), denial)

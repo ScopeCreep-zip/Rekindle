@@ -177,7 +177,7 @@ pub fn self_assignable(governance: &GovernanceState, role_id: RoleId) -> Result<
 pub(super) fn check_role_change(
     state: &GovernanceState,
     me: &PseudonymKey,
-    target: PseudonymKey,
+    target: &PseudonymKey,
     role_id: RoleId,
     grant: bool,
     now_secs: u64,
@@ -188,14 +188,20 @@ pub(super) fn check_role_change(
         return Err(RoleRefusal::UnknownRole(role_id));
     }
     if let Some(refusal) =
-        moderation_refusal(me, &target, TargetAction::ManageRoles, state).filter(|_| me != &target)
+        moderation_refusal(me, target, TargetAction::ManageRoles, state).filter(|_| me != target)
     {
         return Err(denied(moderation_words(refusal)));
     }
     let entry = if grant {
-        GovernanceEntry::RoleAssignment { target, role_id }
+        GovernanceEntry::RoleAssignment {
+            target: target.clone(),
+            role_id,
+        }
     } else {
-        GovernanceEntry::RoleUnassignment { target, role_id }
+        GovernanceEntry::RoleUnassignment {
+            target: target.clone(),
+            role_id,
+        }
     };
     if !validate_write(me, &entry, state) {
         return Err(denied(
@@ -290,7 +296,7 @@ impl HostGovernance {
         check_role_change(
             &governance,
             &me,
-            target,
+            &target,
             role_id,
             grant,
             self.ctx.clock.now_secs(),

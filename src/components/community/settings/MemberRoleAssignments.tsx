@@ -61,7 +61,8 @@ const MemberRoleAssignments: Component<Props> = (props) => {
                       type="checkbox"
                       class="role-picker-checkbox"
                       checked={has()}
-                      disabled={saving() || refusal() !== null}
+                      disabled={refusal() !== null}
+                      aria-disabled={saving() || refusal() !== null}
                       title={refusal() ?? selected().moderation.manageRoles ?? undefined}
                       aria-description={refusal() ?? selected().moderation.manageRoles ?? undefined}
                       onClick={(event) => {
