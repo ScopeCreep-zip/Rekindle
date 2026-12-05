@@ -77,10 +77,27 @@ pub struct SkinReflow {
     /// decides the floor from them (`rekindle_skin::skin_tree::reflow_rows`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub budget: Option<ReflowBudget>,
+    /// How far the pack's kept frame rows reach into the window
+    /// (`rekindle_skin::skin_tree::css::reflow_frame`): the flow lays its
+    /// head sections within the head stack, its actions within the foot
+    /// stack and its content between, never over a kept row's art.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stacks: Option<ReflowStacks>,
+}
+
+/// The kept frame stacks' reach, window CSS px (outsets included): the
+/// head stack's bottom from the window's top edge and the foot stack's
+/// top from its bottom edge; zero for a side with no kept row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ReflowStacks {
+    pub head: u16,
+    pub foot: u16,
 }
 
 /// The reflowed body's block sizes at `width` (window CSS px): each drawn
-/// section's, in flow order, and the body's whole (its padding included),
+/// section's, in flow order, and the body's whole (its padding included,
+/// its head sections and actions grown to the kept frame stacks),
 /// for the busiest state the window lays (a group conversation, a paged
 /// group's largest page).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

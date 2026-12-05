@@ -270,8 +270,9 @@ fn shells(
                     if t.window == SkinWindow::Chat {
                         shell.call_controls = crate::skin_tree::call_controls::authored(layout);
                     }
+                    let at = crate::skin_tree::target::window(layout);
                     let reflow =
-                        crate::skin_tree::reflow::serve(tree, &layout.popups, base, images);
+                        crate::skin_tree::reflow::serve((tree, at), &layout.popups, base, images);
                     for href in reflow.images() {
                         if !shared.contains(href) && !shell.images.contains(href) {
                             shell.images.push(href.clone());
@@ -458,7 +459,8 @@ fn window_floor(
         return Ok(min);
     };
     let shell = tree.shell(window, min, Vec::new());
-    let reflow = crate::skin_tree::reflow::serve(tree, &layout.popups, base, images);
+    let at = crate::skin_tree::target::window(layout);
+    let reflow = crate::skin_tree::reflow::serve((tree, at), &layout.popups, base, images);
     let flow = crate::skin_tree::reflow_rows::flow_of(window, &reflow, &shell.root);
     Ok(crate::skin_tree::reflow_rows::pack_floor(
         window, min, &flow,

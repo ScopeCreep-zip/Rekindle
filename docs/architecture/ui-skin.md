@@ -78,7 +78,13 @@ defines the size boundary and acknowledgement for authored input. Below
 that boundary, or above the authored geometry budget, the selected pack
 uses an opaque rectangular frame in the pack’s palette. The Host paints
 the pack’s edge bands and their decorative art behind the reflowed content
-at the allocated size. It decides each control’s order and presentation. The shell mounts native application
+at the allocated size, and serves how far its kept rows reach
+(`SkinReflow.stacks`): the rows wholly above the pack’s authored content
+form the head stack, those wholly below it the foot stack. The shell lays
+the title row and tabs within the head stack, the actions within the foot
+stack and the content and composer between them, so no text or control
+lies on a kept row’s art; the Host budgets the window floor the same way
+(`reflow_rows::Flow::stacked`). It decides each control’s order and presentation. The shell mounts native application
 controls, paints complete compact icons and draws the Host’s words. On a
 skin switch a floating window requests the new pack’s preferred size. A
 pack without a frame for the window kind uses the rectangular shell.

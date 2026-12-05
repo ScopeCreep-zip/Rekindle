@@ -369,8 +369,9 @@ fn walk(
     }
 }
 
+/// The reflow of `tree`, whose frame rules are laid in window `at`.
 pub(crate) fn serve(
-    tree: &SkinTree,
+    (tree, at): (&SkinTree, (i32, i32)),
     popups: &BTreeMap<String, PopupLayout>,
     base: &str,
     images: &BTreeMap<String, Vec<u8>>,
@@ -407,6 +408,7 @@ pub(crate) fn serve(
     SkinReflow {
         nodes,
         budget: None,
+        stacks: super::css::reflow_frame::stacks(tree, at),
     }
 }
 

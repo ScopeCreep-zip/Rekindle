@@ -98,6 +98,8 @@ pub struct Flow<'a> {
     pub served: BTreeMap<&'a str, &'a ReflowNode>,
     /// Whether the window has resize grips (its body is inset by them).
     pub grips: bool,
+    /// The kept frame stacks the head sections and actions lie within.
+    pub stacks: Option<rekindle_types::dto::skin_reflow::ReflowStacks>,
 }
 
 /// The flow `flowOf` lays for `reflow` over `root`.
@@ -154,6 +156,7 @@ pub fn flow_of<'a>(window: SkinWindow, reflow: &'a SkinReflow, root: &'a [ShellN
         sections,
         served,
         grips,
+        stacks: reflow.stacks,
     }
 }
 
@@ -356,13 +359,39 @@ impl Flow<'_> {
             }
             sections.push((section, h + 2 * size::SECTION_PAD));
         }
-        let height = sections.iter().map(|s| s.1).sum::<i32>() + 2 * size::BODY_PAD;
+        let height = self.stacked(&sections) + 2 * size::BODY_PAD;
         Budget {
             height,
             sections,
             wrapped,
             cut,
         }
+    }
+}
+
+impl Flow<'_> {
+    /// The body's block size less its padding: the head sections (title
+    /// row, tabs) laid within the kept head stack, the actions within the
+    /// foot stack, and the content and composer between
+    /// (`.skin-reflow-head`, `.skin-reflow-foot`, `skin-reflow.css`).
+    fn stacked(&self, sections: &[(ReflowSection, i32)]) -> i32 {
+        let sum = |pick: &dyn Fn(ReflowSection) -> bool| {
+            sections
+                .iter()
+                .filter(|s| pick(s.0))
+                .map(|s| s.1)
+                .sum::<i32>()
+        };
+        let head = sum(&|s| matches!(s, ReflowSection::Title | ReflowSection::Tabs));
+        let foot = sum(&|s| s == ReflowSection::Actions);
+        let middle = sum(&|s| matches!(s, ReflowSection::Content | ReflowSection::Composer));
+        // Each stack reaches from the window's edge; the body starts past
+        // the window's inset and its own padding.
+        let within = |reach: u16| i32::from(reach) - self.inset() - size::BODY_PAD;
+        let (head_room, foot_room) = self
+            .stacks
+            .map_or((0, 0), |s| (within(s.head), within(s.foot)));
+        head.max(head_room) + middle + foot.max(foot_room)
     }
 }
 
@@ -418,7 +447,9 @@ fn mount(window: SkinWindow, n: &ShellNode, avail: i32) -> Option<Item> {
 /// What [`Flow::budget`] finds at a width.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Budget {
-    /// The body's block size: its padding and every drawn section.
+    /// The body's block size: its padding and every drawn section, its
+    /// head sections and actions grown to the kept frame stacks they lie
+    /// within ([`Flow::stacked`]).
     pub height: i32,
     pub sections: Vec<(ReflowSection, i32)>,
     /// Sections (other than the composer) whose items take more than a row.

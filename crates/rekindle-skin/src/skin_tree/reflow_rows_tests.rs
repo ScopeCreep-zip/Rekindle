@@ -112,12 +112,15 @@ fn every_floor_is_within_its_authored_minimum_and_above_the_content_minimum() {
 /// The lead (PR 54 item 2): XGlow's buddy list lays authored at 287 x 379,
 /// and a per-kind floor of 287 x 472 kept it from being sized down to it.
 /// Each built-in window's floor, pinned: the packs whose reflow is usable
-/// below their authored minimum come down to that size (Total Chaos's
-/// buddy list to 435 x 354, the narrowest width its title row and actions
-/// hold within its 380 px; Symbiosis's buddy list to 240 x 382), and the
-/// others stop at their authored minimum (XGlow's buddy list at 287 x 379;
-/// Symbiosis's chat at its 407 x 357: narrower, its reflowed body would
-/// not hold the conversation's 380 px content minimum).
+/// below their authored minimum come down to that size (Symbiosis's buddy
+/// list to 240 x 382), and the others stop at their authored minimum
+/// (XGlow's buddy list at 287 x 379; Symbiosis's chat at its 407 x 357:
+/// narrower, its reflowed body would not hold the conversation's 380 px
+/// content minimum). The head sections and actions lie within the pack's
+/// kept frame stacks (`Flow::stacked`, Linux #83), so Total Chaos's buddy
+/// list stops at its 470 x 380: its 181 px head stack, 168 px of content
+/// and 94 px of actions (its 61 px foot stack holds 49 px of them) need
+/// 455 px at 470 px wide; and Alloy's at its 376 x 430 (431 px needed).
 #[test]
 fn every_builtin_floor_is_pinned() {
     let floors: Vec<String> = shells()
@@ -138,27 +141,27 @@ const PINNED: [&str; 33] = [
     "symbiosis Chat 407x357 of 407x357",
     "symbiosis Community 777x701 of 777x701",
     "xfire-classic Main 268x412 of 371x430",
-    "xfire-classic Chat 412x316 of 435x341",
-    "xfire-classic Community 782x660 of 805x771",
+    "xfire-classic Chat 412x321 of 435x341",
+    "xfire-classic Community 782x665 of 805x771",
     "combat Main 240x442 of 340x490",
-    "combat Chat 412x316 of 605x328",
-    "combat Community 782x660 of 975x758",
+    "combat Chat 412x327 of 605x328",
+    "combat Community 782x671 of 975x758",
     "onyx Main 388x320 of 388x320",
     "onyx Chat 396x298 of 396x298",
     "onyx Community 766x642 of 766x642",
     "spacecowboy Main 240x530 of 345x555",
-    "spacecowboy Chat 412x316 of 438x370",
-    "spacecowboy Community 782x660 of 808x714",
+    "spacecowboy Chat 412x327 of 438x370",
+    "spacecowboy Community 782x671 of 808x714",
     "stealthx Main 240x258 of 400x400",
     "stealthx Chat 543x300 of 543x300",
     "stealthx Community 913x608 of 913x608",
-    "total-chaos Main 435x354 of 470x380",
-    "total-chaos Chat 412x316 of 480x380",
-    "total-chaos Community 782x660 of 850x860",
+    "total-chaos Main 470x380 of 470x380",
+    "total-chaos Chat 412x338 of 480x380",
+    "total-chaos Community 782x682 of 850x860",
     "xslimfire Main 243x470 of 342x492",
     "xslimfire Chat 412x316 of 416x330",
     "xslimfire Community 786x659 of 786x659",
-    "alloy Main 299x414 of 376x430",
+    "alloy Main 376x430 of 376x430",
     "alloy Chat 418x314 of 418x314",
     "alloy Community 788x658 of 788x658",
     "simple-x Main 374x270 of 374x270",
