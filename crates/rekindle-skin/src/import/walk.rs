@@ -223,6 +223,7 @@ pub fn settle(
     build: impl Fn(&BTreeMap<String, TokenValue>) -> Result<Vec<u8>, ImportError>,
 ) -> Result<(WalkResult, Vec<Change>), ImportError> {
     let mut changes = Vec::new();
+    let mut checks = validate::WalkCheck::default();
     // The grounds and body text the pack lacks are its own (roles slice 2
     // item 6), walked with it; its presence and mention tones are read from
     // the pack roles, so they are lacking with them until then.
@@ -243,7 +244,15 @@ pub fn settle(
         .collect();
     tokens.retain(|id, _| !dialog::is_role(id));
     let guard = lacking.contains("accent.fill") || lacking.contains("danger.fill");
-    let based = walk(tokens, base, &build, &mut changes, &lacking, guard)?;
+    let based = walk(
+        tokens,
+        base,
+        &build,
+        &mut checks,
+        &mut changes,
+        &lacking,
+        guard,
+    )?;
     if let Err(unsettled) = based {
         tokens.extend(held);
         return Ok((WalkResult::Unsettled(unsettled), changes));
@@ -265,7 +274,15 @@ pub fn settle(
             tokens.insert(id.to_owned(), color(c));
         }
     }
-    let rederived = walk(tokens, base, &build, &mut changes, &BTreeSet::new(), guard)?;
+    let rederived = walk(
+        tokens,
+        base,
+        &build,
+        &mut checks,
+        &mut changes,
+        &BTreeSet::new(),
+        guard,
+    )?;
     tokens.extend(held);
     if let Err(unsettled) = rederived {
         if !names_lacking(&unsettled.error.rule, &lacking) {
@@ -276,7 +293,7 @@ pub fn settle(
     let movable = |id: &str| dialog::is_role(id) || lacking.contains(id);
     let dialogs = dialog_walk::settle(tokens, base, &movable);
     changes.extend(dialogs.changes);
-    let result = match validate::run(&build(tokens)?) {
+    let result = match checks.finish(&build(tokens)?) {
         Ok(c) => WalkResult::Passed(c),
         Err(error) => WalkResult::Unsettled(Unsettled {
             error,
@@ -299,12 +316,13 @@ fn walk(
     tokens: &mut BTreeMap<String, TokenValue>,
     base: Base,
     build: &impl Fn(&BTreeMap<String, TokenValue>) -> Result<Vec<u8>, ImportError>,
+    checks: &mut validate::WalkCheck,
     changes: &mut Vec<Change>,
     lacking: &BTreeSet<&'static str>,
     guard: bool,
 ) -> Result<Result<(), Unsettled>, ImportError> {
     let skip = |r: &SkinRule| names_lacking(r, lacking);
-    let check = |bytes: &[u8]| validate::check_trial(bytes, BASE_TABLE, &skip);
+    let mut check = |bytes: &[u8]| checks.trial(bytes, BASE_TABLE, &skip);
     loop {
         let err = match check(&build(tokens)?) {
             Ok(()) => return Ok(Ok(())),

@@ -12,6 +12,7 @@ use rekindle_types::dto::skin::{SkinError, SkinManifest, SkinRule, TokenValue};
 
 use crate::images::PngEncoding;
 use crate::output::{self, Canonical};
+use crate::package::Package;
 use crate::registry::{resolve, Base, TokenEntry, ENTRIES};
 use crate::{access, images, manifest, package, regions, shape, sounds, tokens};
 
@@ -44,58 +45,86 @@ pub fn run(bytes: &[u8]) -> Result<Canonical, SkinError> {
 /// # Errors
 /// The first rule the package breaks, naming the entry.
 pub fn run_on(bytes: &[u8], table: &[TokenEntry]) -> Result<Canonical, SkinError> {
-    let checked = check(bytes, table, PngEncoding::Canonical, &|_| false)?;
-    output::package(
-        &checked.manifest,
-        &checked.tokens,
-        &checked.images,
-        &checked.sounds,
-    )
-}
-
-/// Test a candidate's rules before encoding PNGs and writing the final
-/// pack, passing over every refusal `skip` names: the import's base walk
-/// leaves the pairs of the roles it derives after it to the dialog walk
-/// (`import::walk::settle`).
-pub(crate) fn check_trial(
-    bytes: &[u8],
-    table: &[TokenEntry],
-    skip: &dyn Fn(&SkinRule) -> bool,
-) -> Result<(), SkinError> {
-    check(bytes, table, PngEncoding::Trial, skip).map(|_| ())
-}
-
-struct Checked {
-    manifest: SkinManifest,
-    tokens: BTreeMap<String, BTreeMap<String, TokenValue>>,
-    images: BTreeMap<String, Vec<u8>>,
-    sounds: BTreeMap<String, Vec<u8>>,
-}
-
-fn check(
-    bytes: &[u8],
-    table: &[TokenEntry],
-    png: PngEncoding,
-    skip: &dyn Fn(&SkinRule) -> bool,
-) -> Result<Checked, SkinError> {
     let package = package::read(bytes)?;
     let manifest = manifest::parse(&package)?;
+    canonical(&package, &manifest, table, None)
+}
+
+type Files = BTreeMap<String, Vec<u8>>;
+
+/// The served layout and the files its placements generate.
+struct Layout {
+    served: SkinManifest,
+    made: Files,
+    sounds: Files,
+}
+
+impl Layout {
+    fn check(&self, images: &Files) -> Result<(), SkinError> {
+        let mut drawn = images.clone();
+        drawn.extend(self.made.clone());
+        shape::check(&self.served, &drawn)
+    }
+}
+
+fn canonical(
+    package: &Package<'_>,
+    manifest: &SkinManifest,
+    table: &[TokenEntry],
+    trial: Option<TrialArt>,
+) -> Result<Canonical, SkinError> {
+    let tokens = parse_tokens(package, manifest)?;
+    let images = images::validate_with(package, manifest, PngEncoding::Canonical)?;
+    let (layout, shape_checked) = match trial {
+        Some(trial) => (trial.layout, trial.images == images),
+        None => (place(package, manifest)?, false),
+    };
+    // Duplicate paint is checked by comparing encoded image bytes. A
+    // canonical encoding that differs from the trial needs its own check.
+    if !shape_checked {
+        layout.check(&images)?;
+    }
+    colours(manifest, &tokens, &layout.served, &images, table, &|_| {
+        false
+    })?;
+    output::package(manifest, &tokens, &images, &layout.sounds)
+}
+
+/// Every variant's token file, parsed.
+fn parse_tokens(
+    package: &Package<'_>,
+    manifest: &SkinManifest,
+) -> Result<BTreeMap<String, BTreeMap<String, TokenValue>>, SkinError> {
     let mut parsed = BTreeMap::new();
     for v in &manifest.variants {
         let file = package.get(&v.tokens).ok_or_else(|| missing(&v.tokens))?;
         parsed.insert(v.tokens.clone(), tokens::parse(&v.tokens, file)?);
     }
-    let images = images::validate_with(&package, &manifest, png)?;
-    let sounds = sounds::validate(&package, &manifest)?;
-    // The served form is what is checked: a pack whose tree leaves no room
-    // for the Host's placements is refused (design `sk2a` §3). What is
-    // written is the author's manifest, so the package stays its own.
+    Ok(parsed)
+}
+
+/// The sounds and Host placements. The served manifest is checked, and
+/// the author's original manifest is the one written to the package.
+fn place(package: &Package<'_>, manifest: &SkinManifest) -> Result<Layout, SkinError> {
+    let sounds = sounds::validate(package, manifest)?;
     let mut served = manifest.clone();
-    // The Disabled copies the serve draws are checked with the art they
-    // are drawn as, never written into the package.
-    let mut drawn = images.clone();
-    drawn.extend(manifest::place(&mut served, &package)?);
-    shape::check(&served, &drawn)?;
+    let made = manifest::place(&mut served, package)?;
+    Ok(Layout {
+        served,
+        made,
+        sounds,
+    })
+}
+
+/// Step 6 on each variant, passing over every refusal `skip` names.
+fn colours(
+    manifest: &SkinManifest,
+    parsed: &BTreeMap<String, BTreeMap<String, TokenValue>>,
+    served: &SkinManifest,
+    images: &Files,
+    table: &[TokenEntry],
+    skip: &dyn Fn(&SkinRule) -> bool,
+) -> Result<(), SkinError> {
     for v in &manifest.variants {
         let skin = parsed.get(&v.tokens).ok_or_else(|| missing(&v.tokens))?;
         let base = Base::of(v.base, v.contrast);
@@ -110,16 +139,16 @@ fn check(
             Err(e) if skip(&e.rule) => Ok(()),
             r => r,
         };
-        kept(regions::validate(&served, &images, &resolved))?;
-        kept(access::icons::validate(&served, &images, base, &resolved))?;
+        kept(regions::validate(served, images, &resolved))?;
+        kept(access::icons::validate(served, images, base, &resolved))?;
     }
-    Ok(Checked {
-        manifest,
-        tokens: parsed,
-        images,
-        sounds,
-    })
+    Ok(())
 }
+
+#[path = "validate_shared.rs"]
+mod shared;
+use shared::TrialArt;
+pub(crate) use shared::WalkCheck;
 
 #[cfg(test)]
 #[path = "validate_tests.rs"]

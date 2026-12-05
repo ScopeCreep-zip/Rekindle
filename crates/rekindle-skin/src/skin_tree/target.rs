@@ -197,6 +197,8 @@ const fn small(r: [i32; 4]) -> bool {
 /// target box and rule (see the module doc).
 #[must_use]
 pub fn targets(tree: &SkinTree, window: (i32, i32)) -> Vec<Laid> {
+    #[cfg(test)]
+    crate::work::add(&crate::work::TARGETS, 1);
     let apart = Apart::new(&tree.root);
     let live: Vec<(&SkinNode, [i32; 4])> = tree
         .boxes(window.0, window.1)
