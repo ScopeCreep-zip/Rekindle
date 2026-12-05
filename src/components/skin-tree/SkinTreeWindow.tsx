@@ -34,6 +34,7 @@ import { skinSignals } from "../../stores/skin-signals.store";
 import { actionLabel } from "../../utils/skin_action_words";
 import AdArea from "./AdArea";
 import NodeLabelView, { ServedLabel } from "./NodeLabelView";
+import { nodeRefusal } from "./node_refusal";
 import {
   actionAttr,
   drawnLabel,
@@ -89,32 +90,8 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
     const words = label();
     return words ? [...above, words.text] : above;
   };
-  /** Refused (plan CR1): in its Disabled art for a refusal, so not
-   *  pressable, and saying why. The pack's unfocused-window look draws the
-   *  same art (`windowInactive`) on a node that stays pressable (lead
-   *  ruling): an inactive window's caption buttons still work. */
-  const actionRefusal = createMemo(() => {
-    for (const trigger of n().triggers ?? []) {
-      if (!isPointer(trigger.on)) continue;
-      const reason = tree.actionRefusal(trigger.run);
-      if (reason) return reason;
-    }
-    return undefined;
-  });
-  // An unfocused window can show Disabled art while controls remain usable.
-  const disabled = (): boolean =>
-    n().disabledReason !== undefined ||
-    actionRefusal() !== undefined ||
-    (fx()?.state === "disabled" && fx()?.cause !== "windowInactive");
-  /** The Host's words for why this node is refused (plan CR1). */
-  const disabledReason = (): string | undefined => {
-    const cause = fx()?.cause;
-    return (
-      n().disabledReason ??
-      actionRefusal() ??
-      (cause && cause !== "windowInactive" ? skinSignals()?.disabledReasons[cause] : undefined)
-    );
-  };
+  const refusal = nodeRefusal(tree, n, fx);
+  const { disabled, reason: disabledReason } = refusal;
   const slotKey = (): SlotKey | undefined => {
     const r = role();
     return r.kind === "slot" ? r.key : undefined;
@@ -204,16 +181,12 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
       return listens() || (n().disabledReason !== undefined || inputRole() ? "input" : undefined);
     },
     get "data-state"() {
-      return n().disabledReason === undefined && !actionRefusal() ? fx()?.state : "disabled";
+      return refusal.state();
     },
     // Why the node shows its Disabled art: a refusal's cause, or
     // `windowInactive` (the pack's unfocused-window look).
     get "data-state-cause"() {
-      return actionRefusal()
-        ? "communityMembership"
-        : n().disabledReason === undefined && fx()?.state === "disabled"
-          ? fx()?.cause
-          : undefined;
+      return refusal.cause();
     },
     // A text field's served inset (plan SK5): its text keeps clear of the
     // pack's controls laid over it.
