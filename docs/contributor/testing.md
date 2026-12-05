@@ -207,6 +207,44 @@ TCC grants device access to the launching app and refuses an app a
 Claude session launched. The suite never raises a permission prompt,
 and a refused device fails the spec loudly; it is never skipped.
 
+### Two devices
+
+Run `pnpm test:app:cross` from the same revision on the Mac and Linux
+desktop. The Mac runs Alice and Linux runs Bob. Each starts one real
+desktop app with a fresh identity on the live Veilid network. Keep the
+desktop sessions unlocked and leave the app windows in the foreground
+so the direct chats can send read receipts.
+
+```bash
+export REKINDLE_CROSS_ROLE=mac  # use linux on Bob's machine
+export REKINDLE_CROSS_BATONS="$(mktemp -d)"
+pnpm test:app:cross
+```
+
+On each run Alice's agent sends Bob's agent the values from
+`[cross-baton] <name>=<value>` for `alice-friend-code` and
+`community-invite`. Bob's agent writes just the value to a temporary
+file in its local `$REKINDLE_CROSS_BATONS` directory and renames it
+to `<name>` when complete. Use a fresh directory on each machine
+for each run. A missing baton fails after 10 minutes by default
+(`REKINDLE_CROSS_BATON_TIMEOUT_MS` overrides the wait). The apps
+coordinate live actions via `cross-step` DMs after the friend
+handshake. Look for `[cross] <step> ok|fail <detail>` in each
+terminal and screenshots under `e2e/app/out/shots/` on each machine.
+
+The suite checks friend presence, DMs and their receipts, and the
+community channel and member list. On this revision, edit and delete
+run on channel posts. The group DM has three members, the minimum: the
+Mac half also starts a headless peer, Cara (`rekindled` driven by the
+`rekindle` CLI, as in `fleet.ts`), and Alice, Bob and Cara each see the
+others' posts.
+
+For the separate voice and Bob webcam run, set the same roles and fresh
+directories, then run `pnpm exec wdio run e2e/app/wdio.cross-devices.conf.ts`
+on both machines. Transfer its `community-invite` baton as above.
+Launch the Mac half from the owner's terminal with microphone access
+under TCC. Bob needs a microphone and webcam on Linux.
+
 ### Not in CI
 
 The real-app suite needs a desktop session (a window server and a
