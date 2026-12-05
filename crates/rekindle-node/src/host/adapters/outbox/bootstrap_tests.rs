@@ -8,10 +8,14 @@
 //! scope (no run loop), and each pass is one explicit `pump`.
 
 use rekindle_lifecycle::SessionScope;
-use rekindle_outbox::{Deadline, Entry, Outbox, OutboxDeps as _, StreamKind};
+use rekindle_outbox::{
+    AttemptOutcome, Deadline, Entry, Outbox, OutboxDeps as _, OutboxRow, StreamKind,
+};
+use rekindle_transport::crypto::mek::Mek;
+use rekindle_types::channel_keys::KeyScope;
 use rekindle_types::message::SendState;
 
-use super::{HostOutbox, OutboxSlot};
+use super::{HostOutbox, OutboxSlot, StreamSender};
 use crate::host::test_fixtures::{create_ann, offline_host, seed_registry_community};
 
 const HASH: [u8; 32] = [9; 32];
@@ -19,6 +23,64 @@ const KEY_ROW: &str = "mek_transfer:c1:bb:junk";
 
 async fn row(outbox: &Outbox<HostOutbox>, id: &str) -> rekindle_outbox::OutboxRow {
     outbox.deps().row(id).await.unwrap().unwrap()
+}
+
+#[derive(Default)]
+struct BootstrapAttempts(std::sync::atomic::AtomicUsize);
+
+#[async_trait::async_trait]
+impl StreamSender for BootstrapAttempts {
+    async fn send(&self, _row: &OutboxRow) -> AttemptOutcome {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        AttemptOutcome::Deferred
+    }
+}
+
+#[tokio::test]
+async fn a_join_confirmed_by_its_key_sends_no_bootstrap_retry() {
+    use rekindle_db::repo::communities::{self, Column};
+
+    let dir = tempfile::tempdir().unwrap();
+    let host = offline_host(&dir).await;
+    let owner = create_ann(&host).await.public_key;
+    seed_registry_community(&host, &owner).await;
+    host.ctx.outbox.senders.remove(StreamKind::Bootstrap);
+    host.ctx.communities.set_my_member_record("c1", "joiner");
+    let db = host.ctx.db.current().unwrap();
+    let key = owner.clone();
+    db.call(move |conn| communities::set(conn, &key, "c1", Column::MyMemberRecord, "joiner"))
+        .await
+        .unwrap();
+    drop(db);
+
+    let slot = OutboxSlot::default();
+    let closed = SessionScope::closed("join confirmation proof");
+    assert!(slot.start(&host.ctx, &closed, &owner).is_err());
+    let outbox = slot.current.read().clone().unwrap();
+    let sender = std::sync::Arc::<BootstrapAttempts>::default();
+    slot.senders.install(StreamKind::Bootstrap, sender.clone());
+    let bootstraps = slot.bootstraps().unwrap();
+    let boot_id = format!("bootstrap:c1:{}", hex::encode(HASH));
+    bootstraps.queue("c1", "inviter", &HASH).await.unwrap();
+    assert_eq!(row(&outbox, &boot_id).await.state, SendState::Queued);
+
+    let governance = host.governance();
+    assert!(governance.install_transferred_mek(
+        "c1",
+        KeyScope::Community,
+        &Mek::from_bytes([7; 32], 1)
+    ));
+    assert!(governance.join_confirmed("c1").await);
+    assert!(outbox.deps().row(&boot_id).await.unwrap().is_none());
+    bootstraps.queue("c1", "inviter", &HASH).await.unwrap();
+    outbox
+        .bring_forward(StreamKind::Bootstrap, "c1")
+        .await
+        .unwrap();
+    outbox.pump().await.unwrap();
+    assert_eq!(sender.0.load(std::sync::atomic::Ordering::Relaxed), 0);
+    assert!(outbox.deps().row(&boot_id).await.unwrap().is_none());
+    host.shutdown().await.unwrap();
 }
 
 #[tokio::test]

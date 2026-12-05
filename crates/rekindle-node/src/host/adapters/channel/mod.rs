@@ -281,27 +281,3 @@ pub(crate) fn release_waiting_posts(gov: &HostGovernance, community_id: &str) {
         },
     );
 }
-
-/// We left `community_id`, or were removed from it: its posts still
-/// waiting for the key are discarded, never written (plan E3.2 S7l, as
-/// `mek_transfer`'s `DEPARTED`).
-pub(crate) fn discard_waiting_posts(gov: &HostGovernance, community_id: &str) {
-    let Some(posts) = gov.context().outbox.channel_posts() else {
-        return;
-    };
-    let community = community_id.to_owned();
-    rekindle_governance_runtime::deps::GovernanceRuntimeDeps::scope(gov).spawn_or_drop(
-        "waiting channel posts discarded",
-        async move {
-            match posts.discard_community(&community).await {
-                Ok(discarded) if !discarded.is_empty() => {
-                    tracing::info!(community = %community, count = discarded.len(), "waiting channel posts discarded: departed");
-                }
-                Ok(_) => {}
-                Err(error) => {
-                    tracing::warn!(community = %community, %error, "waiting channel posts not discarded");
-                }
-            }
-        },
-    );
-}

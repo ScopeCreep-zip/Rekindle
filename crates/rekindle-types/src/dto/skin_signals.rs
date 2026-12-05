@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::dto::skin_action::Capability;
+use crate::dto::skin_action::{Capability, SkinAction};
 
 /// Every [`Capability`] (Xfire's `OnAppCan<X>` / `OnAppCannot<X>`), in
 /// order: each is in exactly one of [`SkinSignalSet::can`] and
@@ -68,6 +68,15 @@ pub enum DisableCause {
     Signal(DisableSignal),
 }
 
+/// Actions refused in a community scope without membership, regardless of
+/// which state triggers the pack supplies for those actions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CommunityActionRefusal {
+    pub actions: Vec<SkinAction>,
+    pub reason: String,
+}
+
 /// One skin window's signals.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -92,4 +101,6 @@ pub struct SkinSignalSet {
     /// E7.7 CR1): every capability in `cannot` and every active
     /// [`DisableSignal`], each with the reason the window shows.
     pub disabled_reasons: BTreeMap<DisableCause, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub community_action_refusal: Option<CommunityActionRefusal>,
 }

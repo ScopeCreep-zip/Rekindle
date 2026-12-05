@@ -156,7 +156,7 @@ fn membership(event: &MembershipEvent) -> (&str, String) {
             community,
             pseudonym,
         } => (community, format!("{} left", abbreviate_key(pseudonym))),
-        MembershipEvent::Forgotten { community } => {
+        MembershipEvent::Forgotten { community, .. } => {
             (community, "we no longer belong to it".to_owned())
         }
         MembershipEvent::Removed {
@@ -172,6 +172,7 @@ fn membership(event: &MembershipEvent) -> (&str, String) {
             removed_by,
             removed_by_name,
             reason,
+            ..
         }
         | MembershipEvent::Banned {
             community,
@@ -179,6 +180,7 @@ fn membership(event: &MembershipEvent) -> (&str, String) {
             removed_by,
             removed_by_name,
             reason,
+            ..
         } => {
             let what = if matches!(event, MembershipEvent::Banned { .. }) {
                 "banned"
@@ -348,6 +350,9 @@ fn governance(event: &GovernanceEvent) -> String {
         } => format!("invite {} used ({uses} uses)", abbreviate_key(code_hash)),
         GovernanceEvent::InviteRevoked { code_hash, .. } => {
             format!("invite {} revoked", abbreviate_key(code_hash))
+        }
+        GovernanceEvent::InviteJoinInboxChanged { invite_id, .. } => {
+            format!("invite {} join inbox changed", abbreviate_key(invite_id))
         }
         GovernanceEvent::InviteExpired { code_hash, .. } => {
             format!("invite {} expired", abbreviate_key(code_hash))

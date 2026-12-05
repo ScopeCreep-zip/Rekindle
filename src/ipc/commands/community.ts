@@ -159,6 +159,7 @@ export const communityCommands = {
         myThemeColor?: number | null;
         myBadges?: string[];
         removed?: {
+          postingDisabledReason: string;
           banned: boolean;
           by: string | null;
           byName: string | null;

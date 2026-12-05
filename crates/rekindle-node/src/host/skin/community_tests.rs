@@ -18,7 +18,7 @@ use super::community::{
     read, CommunityServer, SkinCommunity, IN_VOICE, NOT_IN_VOICE, NOT_MEMBER, NO_SERVER, NO_VOICE,
 };
 use super::reads::Reads;
-use super::signals::Inputs;
+use super::signals::{compute, Inputs};
 
 fn server(id: &str, address: &str) -> CommunityServer {
     CommunityServer {
@@ -242,4 +242,40 @@ fn each_community_capability_is_refused_with_the_hosts_words() {
     assert!(on(&c1, C::UnmuteSelf, &i).is_some_and(|w| !w.is_empty()));
     // Another voice channel of it can still be joined.
     assert_eq!(on(&sel("c1", Some("v2")), C::VoiceChat, &i), None);
+}
+
+#[test]
+fn missing_membership_refuses_the_same_actions_in_signals_and_dispatch() {
+    let (world, mut inputs) = (world(), Inputs::default());
+    assert!(inputs.fold(&joined("c1", "v1")));
+    let missing = sel("cx", None);
+    let signals = |s| compute("community", &inputs, &world, Selected::of(Some(s), None));
+    let blocked = signals(&missing)
+        .community_action_refusal
+        .expect("missing membership");
+    assert_eq!(blocked.reason, NOT_MEMBER);
+    for action in [
+        A::ProfileFriend,
+        A::ViewProfile,
+        A::HostVoiceChat,
+        A::MuteSelf,
+        A::JoinFriend,
+        A::InviteUsersToRoom,
+        A::SearchFor,
+        A::SendMessage,
+    ] {
+        assert!(
+            blocked.actions.contains(&action),
+            "{action:?} not advertised"
+        );
+    }
+    for action in blocked.actions {
+        assert_eq!(
+            refused_with(press(&action, &missing)),
+            blocked.reason,
+            "{action:?}"
+        );
+    }
+    assert_eq!(shell_op(press(&A::Close, &missing)), ShellOp::Close);
+    assert!(signals(&sel("c1", None)).community_action_refusal.is_none());
 }

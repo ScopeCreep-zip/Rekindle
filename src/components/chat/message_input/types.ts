@@ -32,6 +32,8 @@ export interface MessageInputProps {
   onDraftChanged?: (body: string) => void;
   disabled?: boolean;
   disabledMessage?: string;
+  /** A visible notice that already explains why this composer is disabled. */
+  disabledNoticeId?: string;
   /** Shows Xfire's Send button beside the field (the 1:1 and group chat
    *  windows); disabled while the draft is empty. */
   sendButton?: boolean;

@@ -504,7 +504,7 @@
     flex-shrink: 0;
   }
 
-  .message-input-emoji-btn:hover {
+  .message-input-emoji-btn:hover:not(:disabled) {
     color: var(--color-xfire-text);
     border-color: color-mix(in srgb, var(--color-xfire-accent) 35%, transparent);
   }

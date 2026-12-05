@@ -46,6 +46,8 @@ pub struct CommunityInviteView {
     /// The fingerprint the joiner's review shows for this invite, so the
     /// two can be compared out of band like a safety number (plan E7.15).
     pub fingerprint: String,
+    /// The minting device found its durable join path unavailable.
+    pub inbox_jammed: bool,
 }
 
 /// A community this identity just created (plan E3.1 D1b).
@@ -256,6 +258,7 @@ pub struct KeyStatus {
     pub have: Option<u64>,
     pub need: Option<u64>,
     pub since_ms: Option<u64>,
+    pub posting_disabled_reason: Option<String>,
 }
 
 /// One channel's unread messages and mentions after our read marker

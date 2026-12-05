@@ -7,8 +7,9 @@
 
 use rekindle_governance_runtime::device_signer::{self, OwnDevice};
 use rekindle_governance_runtime::{device_ops, GovernanceRuntimeError, OpOutcome};
+use rekindle_types::display_catch_up::{PendingGovKind, PendingGovOp};
 use rekindle_types::dto::community::DeviceStatus;
-use rekindle_types::dto::community_capability::DeviceReEnrolControl;
+use rekindle_types::dto::community_capability::{DeviceReEnrolControl, DEVICE_RE_ENROL_HELD};
 use rekindle_types::id::PseudonymKey;
 
 use super::HostGovernance;
@@ -38,7 +39,19 @@ impl HostGovernance {
     }
 
     /// The button is gated separately from whether this device can post.
-    pub(super) fn device_re_enrol_control(&self, status: DeviceStatus) -> DeviceReEnrolControl {
+    pub(super) fn device_re_enrol_control(
+        &self,
+        status: DeviceStatus,
+        pending: &[PendingGovOp],
+    ) -> DeviceReEnrolControl {
+        // Project the held operation and its control from the same snapshot.
+        // The device-wide approval also blocks controls in other communities.
+        if pending
+            .iter()
+            .any(|op| op.kind == PendingGovKind::DeviceReEnrol)
+        {
+            return DeviceReEnrolControl::new(status, Some(DEVICE_RE_ENROL_HELD));
+        }
         let blocked = self
             .require_no_held_re_enrol()
             .err()
