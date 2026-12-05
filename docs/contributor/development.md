@@ -1,5 +1,35 @@
 # Development Guide
 
+## Commit Identity
+
+This repository is public, so every address on a commit (author, committer and any
+`Co-authored-by` trailer) is published with it, and stays in clones and forks. Commit with your
+GitHub no-reply address, never a personal, work or machine address. The Lint job "Secrets
+(gitleaks)" fails a pull request whose commits carry any other address.
+
+1. On GitHub, open Settings → Emails and turn on **Keep my email addresses private** and
+   **Block command line pushes that expose my email**. That page shows your no-reply address,
+   `<id>+<login>@users.noreply.github.com`.
+2. Set it for this repository (or globally, if you want it everywhere):
+
+   ```bash
+   git config user.name "<your GitHub login>"
+   git config user.email "<id>+<login>@users.noreply.github.com"
+   ```
+
+3. Check before you commit: `git var GIT_AUTHOR_IDENT` and `git var GIT_COMMITTER_IDENT` both
+   show the no-reply address. Don't override it with `git -c user.email=…` or the
+   `GIT_AUTHOR_EMAIL` / `GIT_COMMITTER_EMAIL` variables. A tool or script that commits for you
+   reads the repository's own `git config user.*`.
+
+4. Turn on the pre-push hook once per clone: `git config core.hooksPath scripts/git-hooks`.
+   It refuses a push whose new commits carry any other address, or add a line holding your
+   global git address or your machine's hostname (a config file, a pasted log, a path).
+
+If a commit already carries another address, re-author it before you push, for example
+`git commit --amend --reset-author --no-edit` for the last commit, or `git rebase -r <base>
+--exec 'git commit --amend --reset-author --no-edit'` for a branch that is not yet shared.
+
 ## Environment Setup
 
 ### Konductor (Recommended on Linux)
