@@ -56,18 +56,30 @@ function errorLine(error: unknown): string {
     .trim();
 }
 
+/**
+ * A `[cross]` line's clock: the wall-clock end (UTC, ms) and the step's
+ * duration, so the two machines' lines line up hop by hop against the
+ * delivery targets (docs/architecture/communities-overview.md:276).
+ */
+function clock(started: number): string {
+  return `at=${new Date().toISOString()} took=${Date.now() - started}ms`;
+}
+
 /** Use the active window for evidence even when the step fails. */
 export function step(name: string, run: () => Promise<string>): void {
   it(name, async () => {
+    const started = Date.now();
     let captured = false;
     try {
       const detail = await run();
+      const timed = clock(started);
       captured = true;
       await shot(`${role}-${name}`);
-      console.log(`[cross] ${name} ok ${detail}`);
+      console.log(`[cross] ${name} ok ${timed} ${detail}`);
     } catch (error) {
+      const timed = clock(started);
       if (!captured) await shot(`${role}-${name}-failed`).catch(() => undefined);
-      console.log(`[cross] ${name} fail ${errorLine(error)}`);
+      console.log(`[cross] ${name} fail ${timed} ${errorLine(error)}`);
       throw error;
     }
   });
