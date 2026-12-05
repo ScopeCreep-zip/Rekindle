@@ -72,6 +72,7 @@ pub fn rules(
                 | NodeRole::Drag
                 | NodeRole::Group
                 | NodeRole::MenuBar
+                | NodeRole::AdArea
         ) || !frame_art(n)
         {
             continue;
