@@ -241,16 +241,11 @@ fn parse_game_info(data: &[u8]) -> Option<GameInfoSnapshot> {
         tracing::debug!(outcome = "idle", "friend GAME_INFO decoded");
         return None;
     }
-    let game = match rekindle_codec::capnp_codec::presence::decode_game_status(data) {
-        Ok(game) => {
-            tracing::debug!(outcome = "playing", "friend GAME_INFO decoded");
-            game
-        }
-        Err(_) => {
-            tracing::debug!(outcome = "invalid", "friend GAME_INFO decoded");
-            return None;
-        }
+    let Ok(game) = rekindle_codec::capnp_codec::presence::decode_game_status(data) else {
+        tracing::debug!(outcome = "invalid", "friend GAME_INFO decoded");
+        return None;
     };
+    tracing::debug!(outcome = "playing", "friend GAME_INFO decoded");
     let server_address = game.server_address.and_then(|text| {
         rekindle_types::game_server::ServerAddress::parse(&text)
             .map_err(|e| tracing::debug!(error = %e, "friend game server address dropped"))

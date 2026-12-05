@@ -169,13 +169,10 @@ impl Publisher {
                 })
             })
             .await;
-        let (allowed, reason) = match decision {
-            Ok(decision) => decision,
-            Err(_) => {
-                tracing::warn!("game sharing settings unreadable");
-                (false, "settings unreadable")
-            }
-        };
+        let (allowed, reason) = decision.unwrap_or_else(|_| {
+            tracing::warn!("game sharing settings unreadable");
+            (false, "settings unreadable")
+        });
         tracing::debug!(allowed, reason, "game sharing decision");
         allowed.then(|| shown_game(detected))
     }
