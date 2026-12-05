@@ -19,6 +19,7 @@ import {
   waitForBaton,
   waitForSignal,
 } from "../../cross.ts";
+import { DEADLINE_MS, judgeLocal, mark, seeStamped, stamped } from "../../cross-latency.ts";
 import {
   createCommunity,
   createInvite,
@@ -62,12 +63,13 @@ describe("cross-device community", () => {
   });
 
   step("community-posts", async () => {
-    await postMessage(browser, user, post(user.displayName));
-    await byText(browser, MESSAGES, post(peer), NET_WAIT_MS);
-    return `posted and saw ${peer}'s post`;
+    await postMessage(browser, user, stamped(post(user.displayName)));
+    const landed = await seeStamped("community-post", MESSAGES, post(peer), DEADLINE_MS.post);
+    return `posted and saw ${peer}'s post, ${landed}`;
   });
 
   step("community-presence", async () => {
+    const started = Date.now();
     await waitUntil(
       async () => {
         const name = await byText(browser, ".member-item .member-name", peer);
@@ -83,7 +85,8 @@ describe("cross-device community", () => {
       NET_WAIT_MS,
       `${peer}'s community member row never showed Online`
     );
-    return `saw ${peer} online in the member list`;
+    const landed = judgeLocal("community-presence", started, DEADLINE_MS.presence);
+    return `saw ${peer} online in the member list, ${landed}`;
   });
 
   step("channel-edit", async () => {
@@ -95,16 +98,20 @@ describe("cross-device community", () => {
       // The window's one composer: under a skin it sits in the tree's chat
       // slot, outside .community-main.
       const editor = await shown(browser, ".message-input-editing");
-      await typeInto(editor, EDITED);
+      await typeInto(editor, stamped(EDITED));
       await browser.keys("Enter");
       await resolveIntent(browser, { passphrase: user.passphrase, appearMs: 1500 });
     } else {
       await sendSignal("channel original");
       await openCommunity(browser, COMMUNITY);
     }
+    // Bob judges the edit's hop from the send time the revision carries.
+    const landed = isAlice
+      ? "her own"
+      : await seeStamped("channel-edit", MESSAGES, EDITED, DEADLINE_MS.post);
     const row = await byText(browser, MESSAGES, EDITED, NET_WAIT_MS);
     await (await row.$(".edit-indicator")).waitForDisplayed();
-    return "saw Alice's revised channel message with its edited label";
+    return `saw Alice's revised channel message with its edited label (${landed})`;
   });
 
   step("channel-delete", async () => {
@@ -113,6 +120,7 @@ describe("cross-device community", () => {
       await openCommunity(browser, COMMUNITY);
       await postAction(EDITED, "Delete message");
       await resolveIntent(browser, { passphrase: user.passphrase, appearMs: 3000 });
+      mark("channel-delete-sent");
     } else {
       await sendSignal("channel edit seen");
       await openCommunity(browser, COMMUNITY);
@@ -130,6 +138,7 @@ describe("cross-device community", () => {
       NET_WAIT_MS,
       "Alice's deleted channel message remained visible"
     );
+    mark("channel-delete-seen");
     return "saw Alice's edited post disappear after deletion";
   });
 

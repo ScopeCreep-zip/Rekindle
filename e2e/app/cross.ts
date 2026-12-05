@@ -1,16 +1,9 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { browser } from "@wdio/globals";
-import {
-  byText,
-  doubleClick,
-  NET_WAIT_MS,
-  resolveIntent,
-  sleep,
-  typeAndSend,
-  waitUntil,
-} from "../walk/helpers.ts";
+import { doubleClick, resolveIntent, sleep, typeAndSend, waitUntil } from "../walk/helpers.ts";
 import { crossEnvironment } from "./cross-env.ts";
+import { DEADLINE_MS, judgeLocal, PEER_PACE_MS, seeStamped, stamped } from "./cross-latency.ts";
 import { friendRow, newUser, openChat } from "./journeys.ts";
 import { shot } from "./shots.ts";
 
@@ -101,20 +94,29 @@ export async function openPeerDm(): Promise<void> {
   }
 }
 
-export async function sendChat(text: string): Promise<void> {
-  await typeAndSend(browser, ".message-input-field", text);
+/** Send `text` stamped with its send time; resolves to the send time. */
+export async function sendChat(text: string): Promise<number> {
+  const body = stamped(text);
+  await typeAndSend(browser, ".message-input-field", body);
   await resolveIntent(browser, { passphrase: user.passphrase, appearMs: 1500 });
+  return Number(body.slice(body.lastIndexOf("t=") + 2));
 }
 
-export async function seeChat(text: string): Promise<void> {
-  await byText(browser, ".chat-message", text, NET_WAIT_MS);
+/** See the peer's stamped `text` and judge its hop as `name`. */
+export async function seeChat(name: string, text: string): Promise<string> {
+  return seeStamped(name, ".chat-message", text, DEADLINE_MS.dm);
 }
 
+/**
+ * Wait for `text`'s receipt. A Delivered is judged from `sent` (the hop
+ * there and the DmAck back); a Read waits on the peer opening the
+ * conversation, which the lead pairs from both machines' marks.
+ */
 export async function receipt(
   text: string,
   state: "Delivered" | "Read",
-  allowRead = false
-): Promise<void> {
+  { allowRead = false, sent }: { allowRead?: boolean; sent?: number } = {}
+): Promise<string> {
   let last = "";
   await waitUntil(
     async () => {
@@ -126,21 +128,24 @@ export async function receipt(
       }, text);
       return last === state || (allowRead && last === "Read");
     },
-    NET_WAIT_MS,
+    PEER_PACE_MS,
     ""
   ).catch(() => {
     throw new Error(`"${text}" did not reach ${state} (last: ${last || "no receipt"})`);
   });
+  return sent === undefined
+    ? `saw ${last}`
+    : judgeLocal(`${state} ${text}`, sent, DEADLINE_MS.delivered);
 }
 
 export async function sendSignal(name: string): Promise<void> {
   await openPeerDm();
   const text = `cross-step ${name} from ${user.displayName}`;
-  await sendChat(text);
-  await receipt(text, "Delivered", true);
+  const sent = await sendChat(text);
+  await receipt(text, "Delivered", { allowRead: true, sent });
 }
 
 export async function waitForSignal(name: string): Promise<void> {
   await openPeerDm();
-  await seeChat(`cross-step ${name} from ${peer}`);
+  await seeChat(`signal ${name}`, `cross-step ${name} from ${peer}`);
 }

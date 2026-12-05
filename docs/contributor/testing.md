@@ -232,6 +232,21 @@ coordinate live actions via `cross-step` DMs after the friend
 handshake. Look for `[cross] <step> ok|fail at=<UTC ms> took=<ms> <detail>` in each
 terminal and screenshots under `e2e/app/out/shots/` on each machine.
 
+Every message, request, post and edit carries its sender's send time
+(` t=<epoch ms>`). The receiving machine measures each hop from that
+time and prints `[latency] <hop> <ms> deadline=<ms> target=350ms`
+(`e2e/app/cross-latency.ts`). Both machines must keep NTP time. The
+deadlines are fail lines above the 50–350 ms delivery target
+(`docs/architecture/communities-overview.md`): a friend request 15 s,
+presence 10 s, a DM 5 s, a Delivered 15 s (the DmAck waits 2–10 s on
+purpose), a post or edit 10 s, and a group message 5 s. A hop over its
+deadline is a product defect. The run keeps going and its last step,
+`latency-verdict`, fails on any breach. Moments no message carries (a
+deletion seen, a Read) print `[cross-mark] <name> t=<UTC>` on both
+machines for the lead to pair. Waits for the other machine's own UI
+steps and for the agents' baton relay aren't network time, and no
+deadline covers them.
+
 The suite checks friend presence, DMs and their receipts, and the
 community channel and member list. On this revision, edit and delete
 run on channel posts. The group DM has three members, the minimum: the
