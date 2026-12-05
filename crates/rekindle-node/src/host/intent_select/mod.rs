@@ -164,7 +164,9 @@ pub(crate) async fn select(
             // Friends already received it: setting another one reverses it.
             s.reversibility = Reversibility::ReversibleByInverse(IntentKind::SetBio);
         }
-        IpcRequest::SetGameDetection { .. } | IpcRequest::SetAutoAway { .. } => {
+        IpcRequest::SetGameDetection { .. }
+        | IpcRequest::SetAutoAway { .. }
+        | IpcRequest::SetMediaDevice { .. } => {
             s.subject = unlocked_identity(ctx);
             // Local only: setting it back reverses it (plan E7.2).
             s.reversibility = Reversibility::ReversibleByInverse(IntentKind::SetPreferences);
@@ -288,6 +290,7 @@ pub(crate) async fn select(
         | IpcRequest::VoiceLeave
         | IpcRequest::Status
         | IpcRequest::PermissionCatalogue
+        | IpcRequest::MediaDevicesGet
         | IpcRequest::IdentityList
         | IpcRequest::IdentityShow
         | IpcRequest::PrekeyStatus

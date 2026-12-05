@@ -55,6 +55,8 @@ pub struct AppState {
     /// The unlocked identity's preferences (`services::preferences`; the
     /// defaults while locked).
     pub preferences: RwLock<rekindle_types::preferences::Preferences>,
+    /// Keep device switches in write order while the live session reopens.
+    pub(crate) media_device_change: tokio::sync::Mutex<()>,
     /// Voice engine state. `pub(crate)` so the Tauri-runtime adapters
     /// keep direct access while external callers go through the typed
     /// `AppState` helpers below.
@@ -244,6 +246,7 @@ impl Default for AppState {
             db: Arc::new(rekindle_db::DbHandle::default()),
             identity_attempts: Arc::new(rekindle_idempotency::attempts::AttemptLimiter::default()),
             preferences: RwLock::new(rekindle_types::preferences::Preferences::default()),
+            media_device_change: tokio::sync::Mutex::new(()),
             voice_engine: Arc::new(Mutex::new(None)),
             call_media: Arc::new(rekindle_calls::signaling::CallMediaOwner::default()),
             shutdown_tx: Arc::new(RwLock::new(None)),

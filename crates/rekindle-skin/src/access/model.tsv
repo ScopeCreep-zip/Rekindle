@@ -22,8 +22,6 @@
 .action-bar-btn.header-btn-active	text	var(--color-xfire-accent-text)	--color-xfire-bg-dark	1.0	false
 .action-bar-icon-btn	text	var(--color-xfire-accent-text)	--color-xfire-bg-dark	1.0	false
 .action-bar-icon-btn	text hovered	var(--color-xfire-accent-text)	--color-xfire-accent 15% over --color-xfire-bg-dark	1.0	false
-.active-call-device-row label	text	var(--color-xfire-text-secondary)	--color-xfire-bg-secondary 92% over --color-xfire-bg-dark	1.0	false
-.active-call-device-row select	text	var(--color-xfire-text-primary)	--color-xfire-bg-tertiary	1.0	false
 .active-call-devices-summary	text	var(--color-xfire-text-secondary)	--color-xfire-bg-secondary 92% over --color-xfire-bg-dark	1.0	false
 .active-call-peer-avatar	text	var(--color-xfire-accent-fg)	--color-xfire-accent	1.0	false
 .active-call-peer-meta	text	var(--color-xfire-text-secondary)	--color-xfire-bg-secondary 92% over --color-xfire-bg-dark	1.0	false

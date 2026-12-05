@@ -263,6 +263,11 @@ async fn route(
             crate::host::skin::route(ctx, state, request).await
         }
 
+        IpcRequest::MediaDevicesGet => crate::host::media_devices::read(ctx).await,
+        IpcRequest::SetMediaDevice { choice } => {
+            crate::host::media_devices::select(ctx, choice).await
+        }
+
         // ── Voice ────────────────────────────────────────────────
         IpcRequest::VoiceJoin {
             community,

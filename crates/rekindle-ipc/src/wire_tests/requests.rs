@@ -194,6 +194,12 @@ pub(super) fn request_samples() -> Vec<IpcRequest> {
         SetAutoAway { minutes: 3 },
         SetShareCurrentGame { enabled: true },
         SetKeepActivityLog { enabled: true },
+        MediaDevicesGet,
+        SetMediaDevice {
+            choice: rekindle_types::preferences::MediaDeviceChoice::Input {
+                id: Some("mic".into()),
+            },
+        },
         ActivityList {
             before: Some(-5),
             limit: 2,

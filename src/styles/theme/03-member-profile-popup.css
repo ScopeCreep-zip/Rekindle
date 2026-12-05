@@ -468,25 +468,6 @@
     align-items: center;
     gap: 4px;
   }
-  .active-call-device-row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-top: 4px;
-  }
-  .active-call-device-row label {
-    width: 80px;
-    color: var(--color-xfire-text-secondary);
-  }
-  .active-call-device-row select {
-    flex: 1;
-    background-color: var(--color-xfire-bg-tertiary);
-    color: var(--color-xfire-text-primary);
-    border: 1px solid color-mix(in srgb, var(--color-xfire-text-secondary) 25%, transparent);
-    border-radius: 3px;
-    padding: 2px 4px;
-  }
-
   /* The skin's local search (plan E7.2 G11, LocalSearchPanel): one field and
    * its results on the modal's ground; a result is a row button showing what
    * it names and what kind of item it is (`.local-search` itself is grouped

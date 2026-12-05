@@ -219,6 +219,8 @@ impl std::fmt::Debug for IpcRequest {
             | Self::GamePresenceClear
             | Self::VoiceJoin { .. }
             | Self::VoiceLeave
+            | Self::MediaDevicesGet
+            | Self::SetMediaDevice { .. }
             | Self::NetworkStatus
             | Self::NetworkPeers
             | Self::AgentRegister { .. }
@@ -448,6 +450,8 @@ impl IpcRequest {
                 .field("deafened", deafened)
                 .finish(),
             Self::VoiceLeave => write!(f, "VoiceLeave"),
+            Self::MediaDevicesGet => write!(f, "MediaDevicesGet"),
+            Self::SetMediaDevice { .. } => write!(f, "SetMediaDevice"),
             Self::NetworkStatus => write!(f, "NetworkStatus"),
             Self::NetworkPeers => write!(f, "NetworkPeers"),
             Self::AgentRegister {

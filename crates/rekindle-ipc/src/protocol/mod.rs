@@ -1,16 +1,11 @@
 //! IPC protocol definitions: Request, Response, and Event enums.
 //!
-//! These are the typed payloads carried inside `Message<T>`. The bus server
-//! routes based on the `Message` envelope; the payload is opaque to routing.
-//!
-//! Every `IpcRequest` variant maps 1:1 to a `rekindle_transport::operations::*`
-//! function or a `QueryEngine` method. There are no catch-all variants — the
-//! match in `daemon::dispatch` is exhaustive without a wildcard arm.
-
+//! Dispatch matches every request.
 use serde::{Deserialize, Serialize};
 
 use super::message::AgentType;
 use rekindle_types::passphrase::Passphrase;
+use rekindle_types::preferences::MediaDeviceChoice;
 
 // ── Subscription filter (re-exported from rekindle-types) ──────────────
 pub use rekindle_types::subscription_events::{
@@ -570,6 +565,11 @@ pub enum IpcRequest {
     WebdriverHoldGovernanceOps { community: String },
     #[cfg(all(feature = "webdriver-test", debug_assertions))]
     WebdriverReleaseGovernanceOps { community: String },
+
+    /// Read the saved media device selections.
+    MediaDevicesGet,
+    /// Set one local capture or playback preference.
+    SetMediaDevice { choice: MediaDeviceChoice },
 }
 
 mod capability;

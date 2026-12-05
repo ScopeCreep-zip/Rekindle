@@ -239,6 +239,8 @@ pub(crate) const DAEMON_ROWS: &[(&str, Option<IntentKind>)] = &[
     // one again, widens what friends see.
     ("SetGameDetection", Some(IntentKind::SetPreferences)),
     ("SetAutoAway", Some(IntentKind::SetPreferences)),
+    ("MediaDevicesGet", None),
+    ("SetMediaDevice", Some(IntentKind::SetPreferences)),
     ("SetShareCurrentGame", Some(IntentKind::ShareCurrentGame)),
     ("SetKeepActivityLog", Some(IntentKind::SetPreferences)),
     ("ActivityList", None),

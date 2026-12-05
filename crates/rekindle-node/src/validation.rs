@@ -478,6 +478,8 @@ IpcRequest::DisappearingSet { .. } | IpcRequest::DisappearingGet { .. } => group
         #[cfg(all(feature = "webdriver-test", debug_assertions))]
         IpcRequest::WebdriverHoldGovernanceOps { community: target }
         | IpcRequest::WebdriverReleaseGovernanceOps { community: target } => community(target),
+        IpcRequest::MediaDevicesGet => Ok(()),
+        IpcRequest::SetMediaDevice { choice } => crate::host::media_devices::validate(choice),
         IpcRequest::Community(request) => community::check(request),
         IpcRequest::Transfer(request) => transfers::check(request),
         IpcRequest::LocalSearch { scope, query } => local_search::check(scope, query),

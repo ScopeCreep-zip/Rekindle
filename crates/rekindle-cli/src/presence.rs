@@ -3,6 +3,7 @@
 
 use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, ServersRequest, SettingsRequest};
 use rekindle_types::image_kind::ImageKind;
+use rekindle_types::preferences::MediaDeviceChoice;
 use rekindle_types::presence::{PresencePolicyField, SessionStatus};
 
 use crate::cli::{AuditCmd, GameCmd, PresenceCmd, PresenceStatus, ProfileCmd, SettingsCmd, Switch};
@@ -93,6 +94,19 @@ pub(crate) fn settings_request(cmd: &SettingsCmd) -> IpcRequest {
         ))
     };
     match cmd {
+        SettingsCmd::MediaDevices => IpcRequest::MediaDevicesGet,
+        SettingsCmd::InputDevice { id } => IpcRequest::SetMediaDevice {
+            choice: MediaDeviceChoice::Input { id: id.clone() },
+        },
+        SettingsCmd::OutputDevice { id } => IpcRequest::SetMediaDevice {
+            choice: MediaDeviceChoice::Output { id: id.clone() },
+        },
+        SettingsCmd::Camera { label } => IpcRequest::SetMediaDevice {
+            choice: MediaDeviceChoice::Camera {
+                id: None,
+                label: label.clone(),
+            },
+        },
         SettingsCmd::ReadReceipts { state } => IpcRequest::SetReadReceiptsEnabled {
             enabled: matches!(state, Switch::On),
         },

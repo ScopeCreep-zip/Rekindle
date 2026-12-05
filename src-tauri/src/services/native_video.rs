@@ -157,20 +157,6 @@ pub fn switch_device(state: &AppState, device_label: Option<String>) {
     }
 }
 
-/// Save the camera choice: the device id the webview path resolves first,
-/// and the label both paths share.
-pub async fn persist_video_device_prefs(
-    state: &crate::state::SharedState,
-    device_id: Option<String>,
-    device_label: Option<String>,
-) -> Result<(), String> {
-    crate::services::preferences::update(state, |prefs| {
-        prefs.video_device_id = device_id;
-        prefs.video_device_label = device_label;
-    })
-    .await
-}
-
 /// Stop `session` and open the camera again with `config`: stop first,
 /// since a capture device may allow only one opener (V4L2). The new
 /// pipeline gets its own error channel, so a late error from the stopped
