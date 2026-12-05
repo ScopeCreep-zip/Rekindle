@@ -4,19 +4,25 @@
 //! and scroll events, and long tasks where WebKit reports them. Linux has
 //! no native stacks for a spinning WebKitWebProcess (ptrace_scope=1), so
 //! this line names the path instead. Polled from Rust, so a wedged webview
-//! still yields a line ("still pending") without queuing more probes. The
-//! sample holds counts and script locations only, never page content.
+//! still yields a line ("still pending") without queuing more probes. A
+//! probe unanswered for `REPLY_WAIT` is logged as lost and sent again: wry
+//! drops the callback of a script queued while the page is still loading,
+//! so one lost reply must not silence the window for the rest of its life.
+//! The sample holds counts and script locations only, never page content.
 
 use std::sync::{
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
     Arc,
 };
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 use tauri::{WebviewWindow, WindowEvent};
 
 use crate::window_labels::WindowKind;
+
+/// How long a probe may go unanswered before it counts as lost.
+const REPLY_WAIT: Duration = Duration::from_secs(3);
 
 /// Installed before any page script, so every observer is counted.
 pub(crate) const SCRIPT: &str = include_str!("observer_diagnostics.js");
@@ -54,6 +60,8 @@ pub(crate) fn monitor(window: &WebviewWindow, kind: WindowKind) {
     let window = window.clone();
     tauri::async_runtime::spawn(async move {
         let pending = Arc::new(AtomicBool::new(false));
+        let start = Instant::now();
+        let sent_at_ms = AtomicU64::new(0);
         let mut ticker = tokio::time::interval(Duration::from_secs(1));
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         while alive.load(Ordering::Relaxed) {
@@ -61,10 +69,24 @@ pub(crate) fn monitor(window: &WebviewWindow, kind: WindowKind) {
             if !alive.load(Ordering::Relaxed) {
                 break;
             }
+            let now_ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
             if pending.swap(true, Ordering::Relaxed) {
-                tracing::info!(?kind, "webdriver webview observer sample still pending");
-                continue;
+                let waited = now_ms.saturating_sub(sent_at_ms.load(Ordering::Relaxed));
+                if u128::from(waited) < REPLY_WAIT.as_millis() {
+                    tracing::info!(
+                        ?kind,
+                        waited_ms = waited,
+                        "webdriver webview observer sample still pending"
+                    );
+                    continue;
+                }
+                tracing::info!(
+                    ?kind,
+                    waited_ms = waited,
+                    "webdriver webview observer sample lost; probing again"
+                );
             }
+            sent_at_ms.store(now_ms, Ordering::Relaxed);
             let completion = Arc::clone(&pending);
             let sent = window.eval_with_callback(
                 "window.__rekindleObserverSample?.() ?? null",
