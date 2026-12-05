@@ -223,12 +223,18 @@
   }
 
   /* ─── Compact spacing (5.3 — Xfire dense aesthetic) ─── */
+  /* The sidebar is the scroller for its channels (Linux #83: a channel
+   * whose long name wrapped to 186 px sat in a channel list shrunk to
+   * 171 px, which cut the selected row and its ring). */
   .community-sidebar {
     width: 170px;
+    min-block-size: 0;
+    overflow-y: auto;
   }
 
   .community-sidebar .channel-list {
-    flex: 0 1 auto;
+    flex: 0 0 auto;
+    overflow-y: visible;
   }
 
   .community-sidebar :is(.community-name, .channel-name, .category-name) {

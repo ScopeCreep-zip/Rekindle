@@ -17,6 +17,10 @@ test("controls in conversation chrome and community rails have room for the focu
     ".message-input-shell",
     ".community-header-actions",
     ".member-item",
+    // Linux #83: the selected channel's ring was cut to 161x171 of 161x186
+    // by the sidebar's scroller when a long name wrapped.
+    ".channel-item",
+    ".community-item",
   ]) {
     assert.ok(inset.includes(role), `${role} lacks an inset focus ring`);
   }

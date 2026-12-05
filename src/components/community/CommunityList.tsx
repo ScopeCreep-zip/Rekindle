@@ -1,6 +1,7 @@
 import { ContextMenu } from "@kobalte/core/context-menu";
 import { type Component, For, Show } from "solid-js";
 import { type Community, communityState } from "../../stores/community.store";
+import { rovingList } from "../../utils/roving_list";
 import SkinGlyph from "../common/SkinGlyph";
 
 interface CommunityListProps {
@@ -18,7 +19,9 @@ const CommunityList: Component<CommunityListProps> = (props) => {
   }
 
   return (
-    <div class="community-list">
+    // One row in the tab order, arrows between rows, Enter opens a row
+    // (plan E7.3; the channel list's pattern).
+    <div class="community-list" ref={rovingList(".community-item")}>
       <For
         each={list()}
         fallback={
@@ -35,6 +38,9 @@ const CommunityList: Component<CommunityListProps> = (props) => {
               as="div"
               class={`community-item ${props.selectedId === community.id ? "community-item-selected" : ""}`}
               onClick={() => props.onSelect(community.id)}
+              onKeyDown={(e: KeyboardEvent) => {
+                if (e.key === "Enter" && e.target === e.currentTarget) props.onSelect(community.id);
+              }}
             >
               <div class="community-icon">{community.name.charAt(0).toUpperCase()}</div>
               <span class="community-name">{community.name}</span>
