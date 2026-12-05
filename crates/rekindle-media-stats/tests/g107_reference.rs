@@ -17,14 +17,9 @@
 //! `mos_from_r` **is** G.107 Annex B and is checked against the
 //! standard's curve directly.
 //!
-//! `r_factor` is deliberately *not* pure G.107: it drops `Is` and `A`,
-//! uses the linear approximation of `Id` above the delay knee, and adds
-//! a burst weighting plus a jitter penalty the standard has no term
-//! for. Those are documented engineering choices, so they cannot be
-//! checked against a reference table. What is checked instead is the
-//! set of properties any correct impairment model must have — a clean
-//! link scores the clean-link value, impairments only ever subtract,
-//! and clustered loss costs more than the same loss spread out.
+//! `r_factor` uses the Default absolute-delay curve from G.107 equations
+//! 7-27 and 7-28. It omits signal impairment and the advantage factor and
+//! uses Rekindle's Opus, burst-loss and jitter model for the other terms.
 //!
 //! ## How to read the MOS numbers (matters for parity comparisons)
 //!
@@ -176,28 +171,20 @@ fn a_clean_link_scores_r0_minus_the_codec_impairment() {
 }
 
 #[test]
-fn delay_below_the_knee_is_free_and_above_it_is_not() {
-    // G.107 treats delay as harmless until the ~177ms knee. Our own
-    // latency budget (250ms mouth-to-ear over a 3-hop route) sits above
-    // it, so the penalty must actually engage there — otherwise the
-    // budget looks free and the anonymity cost is invisible.
+fn absolute_delay_follows_the_default_class() {
     let base = r_factor(&clean(), 0);
-    assert!(
-        (r_factor(&clean(), 100) - base).abs() < 1e-9,
-        "100ms is free"
-    );
-    assert!(
-        (r_factor(&clean(), 170) - base).abs() < 1e-9,
-        "170ms is free"
-    );
-    assert!(
-        r_factor(&clean(), 250) < base - 1.0,
-        "250ms must cost something"
-    );
-    assert!(
-        r_factor(&clean(), 400) < r_factor(&clean(), 250),
-        "G.114's 400ms 'acceptable' ceiling must score worse than 250ms"
-    );
+    assert!((r_factor(&clean(), 100) - base).abs() < 1e-9);
+
+    // The pure-delay R curve in R7 §1.2 starts at 93.2. Remove the
+    // same delay impairment from this model's clean Opus baseline.
+    for (delay, reference_r) in [(300, 78.4), (400, 69.1), (500, 62.6)] {
+        let expected = base - (93.2 - reference_r);
+        let measured = r_factor(&clean(), delay);
+        assert!(
+            (measured - expected).abs() < 0.1,
+            "{delay} ms: R {measured} differs from {expected}"
+        );
+    }
 }
 
 #[test]

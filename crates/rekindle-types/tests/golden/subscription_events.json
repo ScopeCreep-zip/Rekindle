@@ -2658,6 +2658,7 @@
         "link": {
           "bitrateBps": 32000,
           "discardQ8": 1,
+          "explainAnonymityDelay": false,
           "jitterMs": 12,
           "lossQ8": 3,
           "mosCq": 4.0,
@@ -2665,7 +2666,7 @@
           "mouthToEarMs": 120,
           "oneWayP50Ms": 40,
           "oneWayP95Ms": 65,
-          "outsideG114": false,
+          "qualityCategory": "Satisfied",
           "rFactor": 88,
           "rttMs": 80
         },
@@ -2689,6 +2690,7 @@
         "link": {
           "bitrateBps": 32000,
           "discardQ8": 1,
+          "explainAnonymityDelay": false,
           "jitterMs": 12,
           "lossQ8": 3,
           "mosCq": 4.0,
@@ -2696,7 +2698,7 @@
           "mouthToEarMs": 120,
           "oneWayP50Ms": 40,
           "oneWayP95Ms": 65,
-          "outsideG114": false,
+          "qualityCategory": "Satisfied",
           "rFactor": 88,
           "rttMs": 80
         },

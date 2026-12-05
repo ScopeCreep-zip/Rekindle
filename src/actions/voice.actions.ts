@@ -61,11 +61,7 @@ export async function initVoiceEventListener(): Promise<UnlistenFn> {
       setVoiceState("rxLateDrops", q.rxLateDrops);
       setVoiceState("rxKeyDrops", q.rxKeyDrops);
       setVoiceState("ingressDrops", q.ingressDrops);
-      // Keep the last known measurement when a window carried none,
-      // so the readout doesn't blink empty between reports.
-      if (q.link !== null) {
-        setVoiceState("link", q.link);
-      }
+      setVoiceState("link", q.link);
     } else if ("deviceChanged" in event) {
       setVoiceState("deviceChangeCount", (prev) => prev + 1);
     } else if ("packetsDropped" in event) {

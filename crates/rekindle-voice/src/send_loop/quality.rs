@@ -68,8 +68,6 @@ pub(super) struct PeerLink {
     last_packets_received: u64,
     /// Round trip from the newest report, when it was computable.
     rtt_ms: Option<u32>,
-    /// The peer's playout depth, for the one-way delay estimate.
-    jb_nominal_ms: u32,
     /// Score from the newest report — kept so the 5 s quality pass can
     /// report the same verdict it acted on, rather than recomputing
     /// from a staler window.
@@ -81,7 +79,7 @@ pub(super) struct PeerLink {
     /// which inflates RTT independently of how promptly our audio
     /// reached the peer. Part of the Phase 1 RTT decomposition.
     last_report_at: Option<std::time::Instant>,
-    /// Route delay estimate from the newest report with a round trip
+    /// Route delay estimate when the newest report yields a round trip
     /// (plan E4.3.0).
     route: Option<rekindle_media_stats::RouteEstimate>,
     /// Every window's route estimate over the call, for its distribution.
@@ -105,11 +103,9 @@ impl VoiceSendLoop {
                 metrics: ReceptionMetrics::default(),
                 last_packets_received: 0,
                 rtt_ms: None,
-                jb_nominal_ms: 0,
                 score: QualityScore {
-                    r_factor: 0,
                     mos_lq: 0.0,
-                    mos_cq: 0.0,
+                    conversation: None,
                     state: LinkState::Good,
                 },
                 last_report_at: None,
@@ -148,10 +144,7 @@ impl VoiceSendLoop {
             .saturating_sub(link.last_packets_received);
         link.last_packets_received = report.metrics.packets_received;
         link.metrics = report.metrics;
-        link.jb_nominal_ms = report.jb_nominal_ms;
-        if rtt_ms.is_some() {
-            link.rtt_ms = rtt_ms;
-        }
+        link.rtt_ms = rtt_ms;
         if let (Some(rtt), Some(route)) = (
             rtt_ms,
             self.media.as_ref().and_then(|media| media.link(&peer)),
@@ -160,14 +153,15 @@ impl VoiceSendLoop {
         }
         // Plan E4.3.0 — the route's one-way delay: rtt / 2 plus the
         // receiver's relative-delay percentiles.
-        if let Some(rtt) = rtt_ms {
-            let estimate = rekindle_media_stats::route_estimate(
+        let route = rtt_ms.map(|rtt| {
+            rekindle_media_stats::route_estimate(
                 rtt,
                 report.metrics.delay_p50_ms,
                 report.metrics.delay_p95_ms,
                 report.jb_nominal_ms,
-            );
-            link.route = Some(estimate);
+            )
+        });
+        if let Some(estimate) = route {
             link.route_history.note(
                 estimate,
                 report.metrics.jitter_ms,
@@ -175,19 +169,10 @@ impl VoiceSendLoop {
                 report.metrics.burst_duration_ms,
             );
         }
-        let route = link.route;
+        link.route = route;
 
-        // One-way delay for the E-model: half the round trip plus the
-        // depth the far end is holding before playout. Both are real
-        // contributions to mouth-to-ear, and the jitter buffer's is
-        // often the larger of the two.
-        let one_way = rtt_ms.or(link.rtt_ms).unwrap_or(0) / 2 + report.jb_nominal_ms;
-        let score = rekindle_media_stats::score(
-            &report.metrics,
-            one_way,
-            window_packets,
-            &mut link.tracker,
-        );
+        let score =
+            rekindle_media_stats::score(&report.metrics, route, window_packets, &mut link.tracker);
         link.score = score;
         // `info!`, not `debug!`: one line per peer per 5 s is the entire
         // record of what a real call measured, and the default filter is
@@ -205,18 +190,16 @@ impl VoiceSendLoop {
             delay_p95_ms = report.metrics.delay_p95_ms,
             burst_ms = report.metrics.burst_duration_ms,
             rtt_ms = ?rtt_ms,
-            route_one_way_p50_ms = ?route.map(|r| r.one_way_p50_ms),
-            route_one_way_p95_ms = ?route.map(|r| r.one_way_p95_ms),
-            mouth_to_ear_ms = ?route.map(|r| r.mouth_to_ear_ms),
-            outside_g114 = route.is_some_and(|r| r.outside_g114),
+            route_one_way_p50_ms = ?route.map(|r| r.one_way_p50),
+            route_one_way_p95_ms = ?route.map(|r| r.one_way_p95),
+            mouth_to_ear_ms = ?route.map(|r| r.mouth_to_ear),
             lsr_age_ms,
             dlsr_ms = report.dlsr_ms,
             report_gap_ms = ?report_gap_ms,
             jb_nominal_ms = report.jb_nominal_ms,
-            one_way_ms = one_way,
-            r_factor = score.r_factor,
+            r_factor = ?score.conversation.map(|quality| quality.r_factor),
             mos_lq = score.mos_lq,
-            mos_cq = score.mos_cq,
+            mos_cq = ?score.conversation.map(|quality| quality.mos_cq),
             state = ?score.state,
             window_packets,
             expected = report.metrics.packets_expected,
@@ -261,7 +244,6 @@ impl VoiceSendLoop {
                 one_way_p95_ms = s.one_way_p95_ms,
                 jitter_p95_ms = s.jitter_p95_ms,
                 mouth_to_ear_p95_ms = s.mouth_to_ear_p95_ms,
-                outside_g114 = s.mouth_to_ear_p95_ms > rekindle_media_stats::G114_LIMIT_MS,
                 loss_pct = q8_pct(s.loss_rate_q8),
                 burst_ms = s.burst_duration_ms,
                 "voice route summary"

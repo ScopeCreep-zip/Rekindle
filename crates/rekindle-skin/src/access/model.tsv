@@ -130,6 +130,7 @@
 .buddy-tab-active	text	var(--color-xfire-accent-text)	--color-xfire-bg-dark	1.0	false
 .buddy-tab:hover	text	var(--color-xfire-text)	--color-xfire-bg-dark	1.0	false
 .buddy-unread-badge	text	var(--color-xfire-danger-fg)	--color-xfire-danger	1.0	false
+.call-control-anonymity-delay	text	var(--color-xfire-danger-text)	--color-xfire-bg-dark	1.0	false
 .call-control-btn	text	var(--color-xfire-text-primary)	--color-xfire-bg-tertiary 80% over --color-xfire-bg-dark	1.0	false
 .call-control-btn	text	var(--color-xfire-text-primary)	--color-xfire-bg-tertiary 80% over --color-xfire-bg-secondary 92% over --color-xfire-bg-dark	1.0	false
 .call-control-btn	text	var(--color-xfire-text-primary)	--color-xfire-bg-tertiary 80% over --color-xfire-bg-secondary 96% over --color-xfire-bg-dark	1.0	false
@@ -139,7 +140,6 @@
 .call-control-btn-active	text	var(--color-xfire-accent-fg)	--color-xfire-accent	1.0	false
 .call-control-btn-hangup	text	var(--color-xfire-danger-fg)	--color-xfire-danger	1.0	false
 .call-control-btn-hangup	text hovered	var(--color-xfire-danger-fg)	--color-xfire-danger 85% over --color-xfire-fill-shade	1.0	false
-.call-control-g114	text	var(--color-xfire-danger-text)	--color-xfire-bg-dark	1.0	false
 .call-control-quality	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
 .call-stage-hero-icon	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
 .call-stage-hero-subtitle	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false

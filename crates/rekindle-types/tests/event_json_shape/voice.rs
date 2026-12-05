@@ -86,14 +86,15 @@ fn link() -> LinkMeasurement {
         discard_q8: 1,
         jitter_ms: 12,
         rtt_ms: Some(80),
-        r_factor: 88,
+        r_factor: Some(88),
         mos_lq: 4.25,
-        mos_cq: 4.0,
+        mos_cq: Some(4.0),
         bitrate_bps: 32_000,
         one_way_p50_ms: Some(40),
         one_way_p95_ms: Some(65),
         mouth_to_ear_ms: Some(120),
-        outside_g114: false,
+        quality_category: Some("Satisfied".into()),
+        explain_anonymity_delay: false,
     }
 }
 

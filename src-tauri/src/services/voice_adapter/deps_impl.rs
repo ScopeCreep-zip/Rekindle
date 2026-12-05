@@ -312,6 +312,7 @@ impl VoiceSessionDeps for VoiceAdapter {
         muted_flag: Arc<std::sync::atomic::AtomicBool>,
         deafened_flag: Arc<std::sync::atomic::AtomicBool>,
     ) -> Result<(), VoiceError> {
+        *self.state.voice_quality_cache.lock() = event_mapping::VoiceQualityCache::default();
         session_setup::spawn_voice_loops_impl(
             &self.state,
             &self.app_handle,

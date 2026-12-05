@@ -527,8 +527,8 @@ pub struct SendLinkStats {
     /// Round trip, when the report's LSR/DLSR echo yielded a believable
     /// one.
     pub rtt_ms: Option<u32>,
-    /// Route one-way delay and mouth-to-ear estimate from the newest
-    /// report with a round trip (plan E4.3.0).
+    /// Route one-way delay and mouth-to-ear estimate when the newest
+    /// report yields a round trip (plan E4.3.0).
     pub route: Option<rekindle_media_stats::RouteEstimate>,
     /// The Opus bitrate this window's measurement led us to set — the
     /// action taken, recorded alongside the reason for it.

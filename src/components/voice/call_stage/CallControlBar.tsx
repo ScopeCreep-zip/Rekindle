@@ -26,6 +26,17 @@ const CallControlBar: Component<{
   const previewOnly = (): boolean =>
     voiceState.activeCallType === "community" && !(voiceState.mediaReady?.ready ?? false);
 
+  const qualityLabel = (): string => {
+    switch (voiceState.connectionQuality) {
+      case "lost":
+        return "Connection lost";
+      case "recovering":
+        return "Recovering";
+      default:
+        return voiceState.link?.qualityCategory ?? "Measuring connection";
+    }
+  };
+
   // Two halves, and the tooltip says which is which: the receive side
   // is what OUR buffer dropped, the link side is what the far end
   // measured about the stream we sent it.
@@ -36,23 +47,24 @@ const CallControlBar: Component<{
       `inbound drops total: ${voiceState.ingressDrops}`;
     const link = voiceState.link;
     if (link === null) {
-      return `Connection: ${voiceState.connectionQuality} — ${rx} (no peer report yet)`;
+      return `Connection: ${qualityLabel()} — ${rx} (no peer report yet)`;
     }
     const rtt = link.rttMs === null ? "—" : `${link.rttMs} ms`;
     const route =
       link.oneWayP50Ms === null || link.oneWayP95Ms === null
         ? "route —"
         : `route one-way ${link.oneWayP50Ms}/${link.oneWayP95Ms} ms (p50/p95)`;
-    const m2e =
-      link.mouthToEarMs === null
+    const m2e = link.mouthToEarMs === null ? "" : `, mouth-to-ear ~${link.mouthToEarMs} ms`;
+    const conversation =
+      link.mosCq === null || link.rFactor === null
         ? ""
-        : `, mouth-to-ear ~${link.mouthToEarMs} ms${link.outsideG114 ? " (outside G.114)" : ""}`;
+        : `MOS ${link.mosCq.toFixed(1)} (R ${link.rFactor}), `;
     return (
-      `Connection: ${voiceState.connectionQuality} — ` +
+      `Connection: ${qualityLabel()} — ` +
       `peer loss ${q8ToPercent(link.lossQ8)}%, ` +
       `discard ${q8ToPercent(link.discardQ8)}%, ` +
       `jitter ${link.jitterMs} ms, rtt ${rtt}, ${route}${m2e}, ` +
-      `MOS ${link.mosCq.toFixed(1)} (R ${link.rFactor}), ` +
+      conversation +
       `${Math.round(link.bitrateBps / 1000)} kbps — ${rx}`
     );
   };
@@ -71,9 +83,9 @@ const CallControlBar: Component<{
           }}
           aria-hidden="true"
         />
-        <span class="call-control-quality-label">{voiceState.connectionQuality}</span>
-        <Show when={voiceState.link?.outsideG114}>
-          <span class="call-control-g114">delay &gt; G.114</span>
+        <span class="call-control-quality-label">{qualityLabel()}</span>
+        <Show when={voiceState.link?.explainAnonymityDelay}>
+          <span class="call-control-anonymity-delay">Anonymity routing adds delay</span>
         </Show>
       </div>
 

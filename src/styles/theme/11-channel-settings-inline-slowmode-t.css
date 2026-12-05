@@ -233,7 +233,6 @@
   .call-control-quality {
     font-size: 11px;
     color: var(--color-xfire-text-dim);
-    text-transform: capitalize;
     box-shadow: none;
     white-space: nowrap;
   }
@@ -248,8 +247,8 @@
   .call-control-quality-good { background: var(--color-xfire-online); }
   .call-control-quality-fair { background: var(--color-xfire-away); }
   .call-control-quality-poor { background: var(--color-xfire-busy); }
-  /* Plan E4.3.0 — estimated mouth-to-ear above ITU-T G.114's 400 ms. */
-  .call-control-g114 {
+  /* D27 — explain the latency cost of anonymity routing. */
+  .call-control-anonymity-delay {
     margin-left: 6px;
     font-size: 10px;
     color: var(--color-xfire-danger-text);

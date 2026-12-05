@@ -148,11 +148,11 @@ export interface LinkMeasurement {
   /** Round trip, ms, when the LSR/DLSR echo yielded a believable one. */
   rttMs: number | null;
   /** ITU-T G.107 R factor, 0–100. */
-  rFactor: number;
+  rFactor: number | null;
   /** Listening-quality MOS — "does it sound clean". */
   mosLq: number;
   /** Conversational-quality MOS — "can you hold a conversation". */
-  mosCq: number;
+  mosCq: number | null;
   /** Opus bitrate this measurement led the sender to set. */
   bitrateBps: number;
   /** Estimated one-way route delay, median / 95th percentile, ms
@@ -161,8 +161,9 @@ export interface LinkMeasurement {
   oneWayP95Ms: number | null;
   /** Estimated mouth-to-ear at the far end, ms. */
   mouthToEarMs: number | null;
-  /** Mouth-to-ear above ITU-T G.114's 400 ms limit. */
-  outsideG114: boolean;
+  /** Backend-selected ITU-T G.109 category. */
+  qualityCategory: string | null;
+  explainAnonymityDelay: boolean;
 }
 
 /** Q8 rate as a whole percent, for display. */

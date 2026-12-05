@@ -7,15 +7,14 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::ReceptionMetrics;
+use crate::{ReceptionMetrics, RouteEstimate};
 
 /// ITU-T G.107 default R for a clean narrowband link, before any
 /// impairment is subtracted. 93.2 is the standard's own starting point.
 const R0_CLEAN: f64 = 93.2;
 
-/// Delay above which G.107's `Id` term starts to bite, milliseconds.
-/// Below this, one-way delay is imperceptible in conversation.
-const DELAY_KNEE_MS: f64 = 177.3;
+/// G.107 Table 1, Default delay-sensitivity class (mT). The class uses sT = 1.
+const MIN_PERCEIVABLE_DELAY_MS: f64 = 100.0;
 
 /// Opus packet-loss robustness factor (`Bpl` in G.113's Ie-eff term).
 ///
@@ -72,20 +71,74 @@ impl LinkState {
     }
 }
 
+/// ITU-T G.109 Table 1, using the unrounded G.107 R factor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum QualityCategory {
+    VerySatisfied,
+    Satisfied,
+    SomeDissatisfied,
+    ManyDissatisfied,
+    NearlyAllDissatisfied,
+    NotRecommended,
+}
+
+impl QualityCategory {
+    fn from_r(r: f64) -> Self {
+        if r >= 90.0 {
+            Self::VerySatisfied
+        } else if r >= 80.0 {
+            Self::Satisfied
+        } else if r >= 70.0 {
+            Self::SomeDissatisfied
+        } else if r >= 60.0 {
+            Self::ManyDissatisfied
+        } else if r >= 50.0 {
+            Self::NearlyAllDissatisfied
+        } else {
+            Self::NotRecommended
+        }
+    }
+
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::VerySatisfied => "Very satisfied",
+            Self::Satisfied => "Satisfied",
+            Self::SomeDissatisfied => "Some users dissatisfied",
+            Self::ManyDissatisfied => "Many users dissatisfied",
+            Self::NearlyAllDissatisfied => "Nearly all users dissatisfied",
+            Self::NotRecommended => "Not recommended",
+        }
+    }
+
+    /// D27 explains the latency cost of anonymity in the lower G.109 bands.
+    #[must_use]
+    pub fn explain_anonymity_delay(self) -> bool {
+        matches!(
+            self,
+            Self::ManyDissatisfied | Self::NearlyAllDissatisfied | Self::NotRecommended
+        )
+    }
+}
+
+/// Quality of conversation, including mouth-to-ear delay.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConversationQuality {
+    pub r_factor: u8,
+    pub mos_cq: f32,
+    pub category: QualityCategory,
+}
+
 /// A quality verdict for one stream.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct QualityScore {
-    /// G.107 R factor, 0–100. 94 is toll quality; below 50 is
-    /// "not recommended".
-    pub r_factor: u8,
-    /// Listening-quality MOS, 1.0–5.0 — ignores delay, so it answers
-    /// "does the audio sound clean".
+    /// Listening-quality MOS, 1.0–4.5, computed without delay.
     pub mos_lq: f32,
-    /// Conversational-quality MOS, 1.0–5.0 — includes delay, so it
-    /// answers "can you hold a conversation over it". A satellite link
-    /// can be flawless on `mos_lq` and unusable on `mos_cq`.
-    pub mos_cq: f32,
+    /// Conversational quality requires a mouth-to-ear estimate.
+    pub conversation: Option<ConversationQuality>,
     pub state: LinkState,
 }
 
@@ -101,7 +154,7 @@ pub struct QualityScore {
 /// the whole reason the burst/gap split is measured — G.113's Ie-eff
 /// underestimates damage when loss is clustered.
 #[must_use]
-pub fn r_factor(metrics: &ReceptionMetrics, one_way_delay_ms: u32) -> f64 {
+pub fn r_factor(metrics: &ReceptionMetrics, mouth_to_ear_ms: u32) -> f64 {
     let loss = q8_to_fraction(metrics.loss_rate_q8);
     let discard = q8_to_fraction(metrics.discard_rate_q8);
     // A discarded packet is as absent as a lost one to the decoder.
@@ -117,16 +170,7 @@ pub fn r_factor(metrics: &ReceptionMetrics, one_way_delay_ms: u32) -> f64 {
     // G.113 Ie-eff: Ie + (95 - Ie) * Ppl / (Ppl/BurstR + Bpl)
     let ie_eff = OPUS_IE + (95.0 - OPUS_IE) * effective_loss / (effective_loss + OPUS_BPL);
 
-    // G.107 Id: delay is free below the knee, then costs steadily.
-    let delay = f64::from(one_way_delay_ms);
-    let id = if delay < DELAY_KNEE_MS {
-        0.0
-    } else {
-        // The standard's Idd curve is piecewise and awkward; this is the
-        // widely used linear approximation above the knee, which tracks
-        // it closely through the range a call can survive.
-        0.024 * delay + 0.11 * (delay - DELAY_KNEE_MS)
-    };
+    let id = absolute_delay_impairment(mouth_to_ear_ms);
 
     // Jitter that survives the buffer is heard as choppiness, and G.107
     // has no term for it — the buffer is supposed to absorb it. What
@@ -136,6 +180,18 @@ pub fn r_factor(metrics: &ReceptionMetrics, one_way_delay_ms: u32) -> f64 {
     let jitter_penalty = f64::from(metrics.jitter_ms).min(100.0) * 0.05;
 
     (R0_CLEAN - id - ie_eff - jitter_penalty).clamp(0.0, 100.0)
+}
+
+/// G.107 (06/2015) equations 7-27 and 7-28, Default delay sensitivity,
+/// with echo impairments omitted.
+fn absolute_delay_impairment(mouth_to_ear_ms: u32) -> f64 {
+    let delay = f64::from(mouth_to_ear_ms);
+    if delay <= MIN_PERCEIVABLE_DELAY_MS {
+        return 0.0;
+    }
+    let x = (delay / MIN_PERCEIVABLE_DELAY_MS).log2();
+    let curve = |value: f64| (1.0 + value.powi(6)).powf(1.0 / 6.0);
+    25.0 * (curve(x) - 3.0 * curve(x / 3.0) + 2.0)
 }
 
 /// G.107 Annex B: R → MOS.
@@ -202,6 +258,10 @@ impl LinkTracker {
     /// delivering nothing has no packets to compute a loss rate from,
     /// and would otherwise read as a clean 0 %.
     pub fn observe(&mut self, packets_this_window: u64, r: f64) -> LinkState {
+        self.observe_window(packets_this_window, Some(r))
+    }
+
+    fn observe_window(&mut self, packets_this_window: u64, r: Option<f64>) -> LinkState {
         if packets_this_window == 0 {
             self.silent_reports += 1;
             self.recovery_hold = 0;
@@ -228,7 +288,10 @@ impl LinkTracker {
             }
         }
 
-        // G.107's own bands: 90+ best, 80+ high, 70+ medium, 60+ low.
+        let Some(r) = r else {
+            return self.state;
+        };
+        // Operational link state uses broader bands than the G.109 display.
         self.state = if r >= 80.0 {
             LinkState::Good
         } else if r >= 60.0 {
@@ -252,18 +315,19 @@ impl LinkTracker {
 #[must_use]
 pub fn score(
     metrics: &ReceptionMetrics,
-    one_way_delay_ms: u32,
+    route: Option<RouteEstimate>,
     packets_this_window: u64,
     tracker: &mut LinkTracker,
 ) -> QualityScore {
-    let r = r_factor(metrics, one_way_delay_ms);
-    let state = tracker.observe(packets_this_window, r);
+    let r = route.map(|estimate| r_factor(metrics, estimate.mouth_to_ear));
+    let state = tracker.observe_window(packets_this_window, r);
     QualityScore {
-        // `r` is clamped to 0..=100 by `r_factor`, so the cast is
-        // in range; `saturating` states that rather than relying on it.
-        r_factor: r.round().clamp(0.0, 100.0) as u8,
         mos_lq: mos_from_r(r_factor(metrics, 0)) as f32,
-        mos_cq: mos_from_r(r) as f32,
+        conversation: r.map(|r| ConversationQuality {
+            r_factor: r.round() as u8,
+            mos_cq: mos_from_r(r) as f32,
+            category: QualityCategory::from_r(r),
+        }),
         state,
     }
 }
