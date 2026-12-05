@@ -26,7 +26,7 @@ fn served_stacks_are_the_kept_rows_extents_at_every_size() {
             let authored = i32::from(shell.min_height);
             for size in [
                 floor,
-                (floor.0, (floor.1 + authored) / 2),
+                (floor.0, i32::midpoint(floor.1, authored)),
                 (floor.0, authored * 3 / 2),
             ] {
                 assert_eq!(
