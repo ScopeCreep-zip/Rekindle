@@ -24,8 +24,11 @@ const MemberRoleAssignments: Component<Props> = (props) => {
       .filter((r) => r.id !== EVERYONE_ROLE_ID)
       .sort((a, b) => b.position - a.position);
 
+  const refusalFor = (member: Member, role: Role) =>
+    member.moderation.roleChanges.find((change) => change.roleId === role.id)?.denied;
+
   async function toggle(member: Member, role: Role): Promise<void> {
-    if (saving() || member.moderation.roleChanges[role.id] !== null) return;
+    if (saving() || refusalFor(member, role) !== null) return;
     const change = member.roleIds.includes(role.id) ? handleUnassignRole : handleAssignRole;
     setSaving(true);
     try {
@@ -54,7 +57,7 @@ const MemberRoleAssignments: Component<Props> = (props) => {
             <For each={roles()}>
               {(role) => {
                 const has = () => selected().roleIds.includes(role.id);
-                const refusal = () => selected().moderation.roleChanges[role.id];
+                const refusal = () => refusalFor(selected(), role);
                 return (
                   <label class={`role-picker-item ${has() ? "role-picker-item-active" : ""}`}>
                     <input

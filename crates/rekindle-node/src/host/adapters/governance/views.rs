@@ -370,7 +370,7 @@ fn moderation_of(
     }
     let verdict = |action| moderation_refusal(me, target, action, gov).map(moderation_words);
     let assigned = gov.role_assignments.get(target);
-    let mut role_changes: Vec<_> = gov
+    let mut role_changes: Vec<RoleChangeView> = gov
         .roles
         .keys()
         .copied()
@@ -386,7 +386,7 @@ fn moderation_of(
             }
         })
         .collect();
-    role_changes.sort_by(|a: &RoleChangeView, b| a.role_id.cmp(&b.role_id));
+    role_changes.sort_by(|a, b| a.role_id.cmp(&b.role_id));
     (
         MemberModeration {
             kick: verdict(TargetAction::Kick),

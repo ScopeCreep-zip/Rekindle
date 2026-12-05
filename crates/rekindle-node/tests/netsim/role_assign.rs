@@ -56,8 +56,13 @@ async fn role_assign_converges() {
         eventually(&community.sim, Duration::from_secs(60), || async {
             listed(&community, 0, &bea).await.is_some_and(|m| {
                 m["moderation"]["roleChanges"]
-                    .get(&role_id)
-                    .is_some_and(serde_json::Value::is_null)
+                    .as_array()
+                    .is_some_and(|changes| {
+                        changes.iter().any(|change| {
+                            change["roleId"].as_str() == Some(role_id.as_str())
+                                && change["denied"].is_null()
+                        })
+                    })
             })
         })
         .await,
