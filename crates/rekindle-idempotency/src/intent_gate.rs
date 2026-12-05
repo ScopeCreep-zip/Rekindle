@@ -5,7 +5,7 @@
 //! - [`IntentGate::begin`] runs a Routine action at once and holds any
 //!   other, answering with the [`IntentReview`] every frontend renders.
 //! - [`IntentGate::commit`] re-derives the review from facts computed
-//!   again at commit time. If the class rose or a fact changed, it answers
+//!   again at commit time. If a material fact changed, it answers
 //!   with a fresh review under a new id and runs nothing ("ask them more
 //!   questions … before returning", GOV.UK); otherwise it checks the proof
 //!   and hands back the action exactly as reviewed, once.
@@ -59,6 +59,48 @@ pub struct Selection {
     pub escalations: Vec<Escalation>,
     pub reversibility: Reversibility,
     pub notifies: Notifies,
+}
+
+impl Selection {
+    fn matches_review(&self, reviewed: &Self) -> bool {
+        let Self {
+            kind,
+            subject,
+            facts,
+            escalations,
+            reversibility,
+            notifies,
+        } = self;
+        *kind == reviewed.kind
+            && *subject == reviewed.subject
+            && *facts == reviewed.facts
+            && *reversibility == reviewed.reversibility
+            && *notifies == reviewed.notifies
+            && escalations.len() == reviewed.escalations.len()
+            && escalations
+                .iter()
+                .zip(&reviewed.escalations)
+                .all(|(fresh, held)| match (fresh, held) {
+                    (
+                        Escalation::PendingWork {
+                            unsent,
+                            in_call,
+                            uploading,
+                        },
+                        Escalation::PendingWork {
+                            unsent: reviewed_unsent,
+                            in_call: reviewed_in_call,
+                            uploading: reviewed_uploading,
+                        },
+                    ) => {
+                        // Reviews show a live count. Commit compares the warning categories.
+                        (*unsent > 0) == (*reviewed_unsent > 0)
+                            && in_call == reviewed_in_call
+                            && uploading == reviewed_uploading
+                    }
+                    _ => fresh == held,
+                })
+    }
 }
 
 /// The answer to a selection.
@@ -313,7 +355,7 @@ impl<A, O: GateOwner, R: Clone + Send + Sync + 'static> IntentGate<A, O, R> {
     }
 
     /// Step 3, Commit: with `fresh` = the selection recomputed now, either
-    /// a fresh review (the class rose or a fact changed; nothing runs) or
+    /// a fresh review (a material fact changed; nothing runs) or
     /// the held action, removed so it runs once. `passphrase_ok` verifies
     /// a passphrase proof against the vault.
     ///
@@ -334,7 +376,7 @@ impl<A, O: GateOwner, R: Clone + Send + Sync + 'static> IntentGate<A, O, R> {
             .get(&intent_id)
             .filter(|p| owner.may_act_for(&p.owner) && p.review.expires_at_ms > now_ms)
             .ok_or(GateError::UnknownIntent)?;
-        if fresh != held.selection {
+        if !fresh.matches_review(&held.selection) {
             let Some(mut held) = pending.remove(&intent_id) else {
                 return Err(GateError::UnknownIntent);
             };

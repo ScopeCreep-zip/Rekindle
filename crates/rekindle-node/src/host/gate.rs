@@ -370,3 +370,7 @@ pub(crate) mod tests;
 #[cfg(test)]
 #[path = "community_join_tests.rs"]
 mod community_join_tests;
+
+#[cfg(test)]
+#[path = "logout_review_tests.rs"]
+mod logout_review_tests;
