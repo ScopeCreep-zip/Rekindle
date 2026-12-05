@@ -1,0 +1,136 @@
+import { browser } from "@wdio/globals";
+import {
+  byText,
+  gone,
+  NET_WAIT_MS,
+  press,
+  resolveIntent,
+  shown,
+  typeInto,
+  waitUntil,
+} from "../../../walk/helpers.ts";
+import { setValue } from "../../../walk/nav.ts";
+import { joinFromStage, voiceNames } from "../../../walk/rows-voice.ts";
+import {
+  batonTimeout,
+  COMMUNITY_INVITE,
+  isAlice,
+  peer,
+  publishBaton,
+  step,
+  user,
+  waitForBaton,
+} from "../../cross.ts";
+import {
+  createCommunity,
+  createIdentity,
+  createInvite,
+  joinCommunity,
+  openCommunity,
+  setCommunityName,
+} from "../../journeys.ts";
+
+const COMMUNITY = "Cross-device Calls";
+const VOICE = "Cross-device Lounge";
+
+async function listsPeer(listed: boolean): Promise<void> {
+  await waitUntil(
+    async () => (await voiceNames(browser)).split(" | ").includes(peer) === listed,
+    NET_WAIT_MS,
+    listed
+      ? `the voice roster did not list ${peer}`
+      : `${peer} stayed in the voice roster after leaving`
+  );
+}
+
+describe("cross-device voice and Bob's camera", () => {
+  step("call-identity", async () => {
+    await createIdentity(browser, user);
+    return `created ${user.displayName}`;
+  });
+
+  step("call-invite", async () => {
+    if (isAlice) {
+      await createCommunity(browser, user, COMMUNITY);
+      await openCommunity(browser, COMMUNITY);
+      await setCommunityName(browser, user, user.displayName);
+      await (await shown(browser, '[title="Create Channel"]')).click();
+      const input = 'input[placeholder="Channel name..."]';
+      await typeInto(await shown(browser, input), VOICE);
+      await setValue(browser, ".modal-container select.form-select", "voice");
+      await (await shown(browser, '.modal-container button[type="submit"]')).click();
+      await resolveIntent(browser, { passphrase: user.passphrase, appearMs: NET_WAIT_MS });
+      await gone(browser, input, NET_WAIT_MS);
+      publishBaton(COMMUNITY_INVITE, await createInvite(browser, user, 1));
+      return "created the voice channel and published its community invite";
+    }
+    await joinCommunity(browser, user, await waitForBaton(COMMUNITY_INVITE), COMMUNITY);
+    await openCommunity(browser, COMMUNITY);
+    await setCommunityName(browser, user, user.displayName);
+    return "joined Alice's call community";
+  });
+
+  step("call-voice", async () => {
+    if (isAlice) {
+      await byText(browser, ".member-item .member-name", peer, batonTimeout + NET_WAIT_MS);
+    }
+    await (await byText(browser, ".channel-item", VOICE, NET_WAIT_MS)).click();
+    await joinFromStage(browser);
+    await listsPeer(true);
+    await byText(browser, ".voice-panel-status", "Voice Connected", NET_WAIT_MS);
+    return `voice connected with ${peer}`;
+  });
+
+  step("call-camera", async () => {
+    if (isAlice) {
+      await waitUntil(
+        () =>
+          browser.execute(
+            (name) =>
+              Array.from(document.querySelectorAll(".call-stage-tile")).some((tile) => {
+                const canvas = tile.querySelector<HTMLCanvasElement>(
+                  ".call-stage-tile-canvas canvas"
+                );
+                return (
+                  tile.querySelector(".call-stage-tile-name")?.textContent?.trim() === name &&
+                  !!canvas &&
+                  canvas.width > 0 &&
+                  canvas.height > 0 &&
+                  canvas.getBoundingClientRect().width > 0
+                );
+              }),
+            peer
+          ),
+        NET_WAIT_MS,
+        "Bob's remote webcam canvas never appeared on Alice's call stage"
+      );
+      return "saw Bob's remote webcam canvas";
+    }
+    await press(browser, await shown(browser, '[aria-label="Start camera"]', NET_WAIT_MS));
+    await shown(browser, '[aria-label="Stop camera"]', NET_WAIT_MS);
+    await waitUntil(
+      () =>
+        browser.execute(() => {
+          const preview = document.querySelector<HTMLVideoElement>(".call-stage-tile-video");
+          return !!preview && preview.videoWidth > 0 && preview.currentTime > 0;
+        }),
+      NET_WAIT_MS,
+      "Bob's webcam preview did not start playing"
+    );
+    return "started Bob's real webcam";
+  });
+
+  step("call-leave", async () => {
+    // Alice leaves only after seeing Bob's camera. Her departure releases Bob.
+    if (!isAlice) {
+      await listsPeer(false);
+      await press(browser, await shown(browser, '[aria-label="Stop camera"]', NET_WAIT_MS));
+    }
+    await press(
+      browser,
+      await shown(browser, '.call-stage [aria-label="Leave voice channel"]', NET_WAIT_MS)
+    );
+    await gone(browser, ".voice-panel", NET_WAIT_MS);
+    return "left the voice channel";
+  });
+});
