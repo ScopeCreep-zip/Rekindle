@@ -1,12 +1,17 @@
 //! CHANNEL_GOODBYE handler — full bidirectional shutdown per §24.2.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
+use crate::v4::clock::{self, Instant};
 use crate::v4::codec::channel::goodbye as codec;
 use crate::v4::handlers::HandlerError;
 use crate::v4::io::control_loop::shared_state::SessionStateHandle;
 use crate::v4::session::state::SessionEvent;
-use crate::v4::wire::outbound::{OutboundFrame, OutboundChannelKind};
+use crate::v4::wire::frame_kind::ChannelKind;
+use crate::v4::wire::outbound::{OutboundFrame, Payload};
+
+/// The drain time taken for a GOODBYE that states none.
+const DEFAULT_DRAIN_TIMEOUT_MS: u32 = 5000;
 
 pub fn handle(
     shared: &SessionStateHandle,
@@ -18,12 +23,12 @@ pub fn handle(
     payload: &[u8],
 ) -> Result<(), HandlerError> {
     let goodbye = codec::decode(payload)
-        .map_err(|e| HandlerError::CodecFailed(format!("{e:?}")))?;
+        ?;
 
     tracing::info!(
         peer_final_session_seq = goodbye.final_session_seq,
         drain_timeout_ms = goodbye.drain_timeout_ms,
-        reason_code = goodbye.reason_code,
+        reason = ?goodbye.reason,
         local_goodbye_already_sent = *local_goodbye_sent,
         send_seq,
         "GOODBYE handler: received CHANNEL_GOODBYE"
@@ -39,31 +44,22 @@ pub fn handle(
 
     *peer_final_session_seq = Some(goodbye.final_session_seq);
 
-    let drain_ms = if goodbye.drain_timeout_ms > 0 {
-        goodbye.drain_timeout_ms as u64
-    } else {
-        5000
+    // A peer that states no drain time gets the default.
+    let drain_timeout_ms = match goodbye.drain_timeout_ms {
+        0 => DEFAULT_DRAIN_TIMEOUT_MS,
+        stated => stated,
     };
-    *drain_deadline = Some(Instant::now() + Duration::from_millis(drain_ms));
+    *drain_deadline = Some(clock::now() + Duration::from_millis(u64::from(drain_timeout_ms)));
 
-    outbound.push(OutboundFrame::Channel {
-        kind: OutboundChannelKind::GoodbyeAck,
-        payload: codec::encode(&codec::GoodbyePayload {
-            reason_code: 0,
-            drain_timeout_ms: 0,
-            final_session_seq: send_seq,
-        }),
-    });
+    // Our last sequence, with the drain time we allow the peer.
+    let closing = |kind, drain_timeout_ms| {
+        let goodbye = codec::GoodbyePayload { reason: None, drain_timeout_ms, final_session_seq: send_seq };
+        OutboundFrame::Channel { kind, payload: Payload::write(|buf| codec::encode(&goodbye, buf)) }
+    };
+    outbound.push(closing(ChannelKind::GoodbyeAck, 0));
 
     if !*local_goodbye_sent {
-        outbound.push(OutboundFrame::Channel {
-            kind: OutboundChannelKind::Goodbye,
-            payload: codec::encode(&codec::GoodbyePayload {
-                reason_code: 0,
-                drain_timeout_ms: drain_ms as u32,
-                final_session_seq: send_seq,
-            }),
-        });
+        outbound.push(closing(ChannelKind::Goodbye, drain_timeout_ms));
         *local_goodbye_sent = true;
     }
 

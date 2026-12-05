@@ -9,12 +9,33 @@
 //! 6. Tests boundary values (0, MAX, typical production values)
 
 use rekindle_transport_ipc::v4::streaming::shared_arena::{SharedMemRef, SlotRelease};
-use rekindle_transport_ipc::v4::streaming::dmabuf::{DmaBufRef, DmaBufPlane};
+use rekindle_transport_ipc::v4::streaming::dmabuf::{DmaBufPlane, DmaBufRef, Planes};
 use rekindle_transport_ipc::v4::codec::streaming::{
     arena_write, slot_release, arena_setup, arena_ack, dmabuf_ref,
 };
 
 // ── SharedMemRef ────────────────────────────────────────────────
+
+/// A SharedMemRef as its codec writes it.
+fn shmref_bytes(shmref: &SharedMemRef, integrity: bool) -> Vec<u8> {
+    let mut buf = Vec::new();
+    arena_write::encode(shmref, &mut buf, integrity);
+    buf
+}
+
+/// A DmaBufRef as its codec writes it.
+fn dmabuf_bytes(dmabuf: &DmaBufRef) -> Vec<u8> {
+    let mut buf = Vec::new();
+    dmabuf_ref::encode(dmabuf, &mut buf);
+    buf
+}
+
+/// An ArenaSetup as its codec writes it.
+fn setup_bytes(setup: &arena_setup::ArenaSetupPayload) -> Vec<u8> {
+    let mut buf = Vec::new();
+    arena_setup::encode(setup, &mut buf);
+    buf
+}
 
 #[test]
 fn shared_mem_ref_no_integrity_is_15_bytes() {
@@ -34,9 +55,9 @@ fn shared_mem_ref_roundtrip_no_integrity() {
         arena_id: 3, slot: 7, generation: 42,
         offset: 0, length: 12_441_600, digest: None,
     };
-    let mut buf = [0u8; 47];
-    arena_write::encode(&original, &mut buf, false);
-    let decoded = arena_write::decode(&buf[..15], false).unwrap();
+    let buf = shmref_bytes(&original, false);
+    assert_eq!(buf.len(), arena_write::wire_size(false));
+    let decoded = arena_write::decode(&buf, false).unwrap();
 
     assert_eq!(decoded.arena_id, 3, "arena_id mismatch");
     assert_eq!(decoded.slot, 7, "slot mismatch");
@@ -53,8 +74,8 @@ fn shared_mem_ref_roundtrip_with_integrity() {
         arena_id: 0, slot: 7, generation: 42,
         offset: 0, length: 12_441_600, digest: Some(digest),
     };
-    let mut buf = [0u8; 47];
-    arena_write::encode(&original, &mut buf, true);
+    let buf = shmref_bytes(&original, true);
+    assert_eq!(buf.len(), arena_write::wire_size(true));
     let decoded = arena_write::decode(&buf, true).unwrap();
 
     assert_eq!(decoded.arena_id, 0, "arena_id mismatch");
@@ -71,9 +92,7 @@ fn shared_mem_ref_max_field_values() {
         arena_id: u8::MAX, slot: u16::MAX, generation: u32::MAX,
         offset: u32::MAX, length: u32::MAX, digest: Some([0xFF; 32]),
     };
-    let mut buf = [0u8; 47];
-    arena_write::encode(&original, &mut buf, true);
-    let decoded = arena_write::decode(&buf, true).unwrap();
+    let decoded = arena_write::decode(&shmref_bytes(&original, true), true).unwrap();
 
     // Field-by-field — catches silent new fields with Default values
     assert_eq!(decoded.arena_id, u8::MAX, "arena_id MAX");
@@ -93,9 +112,7 @@ fn shared_mem_ref_zero_field_values() {
         arena_id: 0, slot: 0, generation: 0,
         offset: 0, length: 0, digest: Some([0x00; 32]),
     };
-    let mut buf = [0u8; 47];
-    arena_write::encode(&original, &mut buf, true);
-    let decoded = arena_write::decode(&buf, true).unwrap();
+    let decoded = arena_write::decode(&shmref_bytes(&original, true), true).unwrap();
 
     assert_eq!(decoded.arena_id, 0);
     assert_eq!(decoded.slot, 0);
@@ -119,8 +136,9 @@ fn slot_release_is_7_bytes() {
 #[test]
 fn slot_release_roundtrip() {
     let original = SlotRelease { arena_id: 2, slot: 7, generation: 42 };
-    let mut buf = [0u8; 7];
+    let mut buf = Vec::new();
     slot_release::encode(&original, &mut buf);
+    assert_eq!(buf.len(), slot_release::WIRE_SIZE);
     let decoded = slot_release::decode(&buf).unwrap();
 
     assert_eq!(decoded.arena_id, 2, "arena_id mismatch");
@@ -145,8 +163,8 @@ fn arena_setup_roundtrip() {
     let original = arena_setup::ArenaSetupPayload {
         slot_size: 16_777_216, slot_count: 8, integrity: 1,
     };
-    let buf = arena_setup::encode(&original);
-    assert_eq!(buf.len(), 10);
+    let buf = setup_bytes(&original);
+    assert_eq!(buf.len(), arena_setup::WIRE_SIZE);
     let decoded = arena_setup::decode(&buf).unwrap();
 
     assert_eq!(decoded.slot_size, 16_777_216, "slot_size mismatch");
@@ -159,8 +177,7 @@ fn arena_setup_integrity_zero() {
     let original = arena_setup::ArenaSetupPayload {
         slot_size: 4096, slot_count: 4, integrity: 0,
     };
-    let buf = arena_setup::encode(&original);
-    let decoded = arena_setup::decode(&buf).unwrap();
+    let decoded = arena_setup::decode(&setup_bytes(&original)).unwrap();
     assert_eq!(decoded.integrity, 0);
 }
 
@@ -177,25 +194,21 @@ fn arena_ack_is_1_byte() {
 }
 
 #[test]
-fn arena_ack_ok_roundtrip() {
-    let buf = arena_ack::encode(arena_ack::STATUS_OK);
-    assert_eq!(buf.len(), 1);
-    assert_eq!(buf[0], 0);
-    let decoded = arena_ack::decode(&buf).unwrap();
-    assert_eq!(decoded, arena_ack::STATUS_OK);
+fn each_arena_ack_status_round_trips_through_its_byte() {
+    use arena_ack::ArenaAckStatus;
+    for (status, byte) in [(ArenaAckStatus::Ok, 0u8), (ArenaAckStatus::Rejected, 1)] {
+        let mut buf = Vec::new();
+        arena_ack::encode(status, &mut buf);
+        assert_eq!(buf, [byte]);
+        assert_eq!(arena_ack::decode(&[byte]), Ok(status));
+    }
 }
 
 #[test]
-fn arena_ack_rejected_roundtrip() {
-    let buf = arena_ack::encode(arena_ack::STATUS_REJECTED);
-    assert_eq!(buf[0], 1);
-    let decoded = arena_ack::decode(&buf).unwrap();
-    assert_eq!(decoded, arena_ack::STATUS_REJECTED);
-}
-
-#[test]
-fn arena_ack_decode_rejects_empty_buffer() {
+fn an_arena_ack_that_is_not_one_known_status_byte_is_refused() {
     assert!(arena_ack::decode(&[]).is_err());
+    assert!(arena_ack::decode(&[2]).is_err(), "an unknown status");
+    assert!(arena_ack::decode(&[0, 0]).is_err(), "trailing bytes");
 }
 
 // ── DmaBufRef ───────────────────────────────────────────────────
@@ -208,20 +221,15 @@ fn dmabuf_ref_is_65_bytes() {
 
 #[test]
 fn dmabuf_ref_nv12_4k_roundtrip() {
+    let planes = [DmaBufPlane { stride: 3840, offset: 0 }, DmaBufPlane { stride: 3840, offset: 3840 * 2160 }];
     let original = DmaBufRef {
         pts: 1_000_000_000, width: 3840, height: 2160,
-        fourcc: 0x3231564E, modifier: 0, num_planes: 2,
-        _pad: [0; 3],
-        planes: [
-            DmaBufPlane { stride: 3840, offset: 0 },
-            DmaBufPlane { stride: 3840, offset: 3840 * 2160 },
-            DmaBufPlane::default(),
-            DmaBufPlane::default(),
-        ],
-        payload_id_hint: 42,
+        fourcc: 0x3231564E, modifier: 0,
+        planes: Planes::new(&planes).unwrap(),
+        payload_id: 42,
     };
-    let mut buf = [0u8; 65];
-    dmabuf_ref::encode(&original, &mut buf);
+    let buf = dmabuf_bytes(&original);
+    assert_eq!(buf.len(), dmabuf_ref::WIRE_SIZE);
     let decoded = dmabuf_ref::decode(&buf).unwrap();
 
     assert_eq!(decoded.pts, 1_000_000_000, "pts mismatch");
@@ -229,38 +237,26 @@ fn dmabuf_ref_nv12_4k_roundtrip() {
     assert_eq!(decoded.height, 2160, "height mismatch");
     assert_eq!(decoded.fourcc, 0x3231564E, "fourcc mismatch");
     assert_eq!(decoded.modifier, 0, "modifier mismatch");
-    assert_eq!(decoded.num_planes, 2, "num_planes mismatch");
-    assert_eq!(decoded.planes[0].stride, 3840, "plane0 stride mismatch");
-    assert_eq!(decoded.planes[0].offset, 0, "plane0 offset mismatch");
-    assert_eq!(decoded.planes[1].stride, 3840, "plane1 stride mismatch");
-    assert_eq!(decoded.planes[1].offset, 3840 * 2160, "plane1 offset mismatch");
-    assert_eq!(decoded.payload_id_hint, 42, "payload_id_hint mismatch");
+    assert_eq!(decoded.planes.as_slice(), planes, "planes mismatch");
+    assert_eq!(decoded.payload_id, 42, "payload_id mismatch");
 }
 
 #[test]
 fn dmabuf_ref_tiled_bgra_roundtrip() {
+    let planes = [DmaBufPlane { stride: 7680, offset: 0 }];
     let original = DmaBufRef {
         pts: u64::MAX, width: 1920, height: 1080,
         fourcc: 0x34324241,
         modifier: 0x0100_0000_0000_0001, // I915_FORMAT_MOD_X_TILED
-        num_planes: 1, _pad: [0; 3],
-        planes: [
-            DmaBufPlane { stride: 7680, offset: 0 },
-            DmaBufPlane::default(),
-            DmaBufPlane::default(),
-            DmaBufPlane::default(),
-        ],
-        payload_id_hint: 0,
+        planes: Planes::new(&planes).unwrap(),
+        payload_id: 0,
     };
-    let mut buf = [0u8; 65];
-    dmabuf_ref::encode(&original, &mut buf);
-    let decoded = dmabuf_ref::decode(&buf).unwrap();
+    let decoded = dmabuf_ref::decode(&dmabuf_bytes(&original)).unwrap();
 
     assert_eq!(decoded.pts, u64::MAX, "pts MAX mismatch");
     assert_eq!(decoded.fourcc, 0x34324241, "fourcc mismatch");
     assert_eq!(decoded.modifier, 0x0100_0000_0000_0001, "modifier mismatch");
-    assert_eq!(decoded.num_planes, 1, "num_planes mismatch");
-    assert_eq!(decoded.planes[0].stride, 7680, "stride mismatch");
+    assert_eq!(decoded.planes.as_slice(), planes, "planes mismatch");
 }
 
 #[test]

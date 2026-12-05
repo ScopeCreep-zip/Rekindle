@@ -1,57 +1,28 @@
-//! AUDIT_REPLAY handler — graft replayed frames into inbound chain.
+//! AUDIT_REPLAY handler — give the peer's replayed packets to the inbound
+//! chain.
 //!
-//! Retention storage happens locally (AuditState owns RetentionBuffer).
-//! Chain grafting is sent to audit_merge via AuditLinkDirection::GraftInbound
-//! because the inbound chain is owned exclusively by the merge task.
+//! The replayed packets are the peer's, answering our AUDIT_GAP: they are
+//! not retained here (retention holds our own outbound packets,
+//! `audit::retention`). The read task verified each one and took its link
+//! (`audit::replay::verified_links`); the frame's links go to audit_merge
+//! (`ChainInput::Replayed`), which owns the inbound chain and places the
+//! ones it is missing.
 //!
-//! Replay is a session-integrity operation. If the graft cannot reach
-//! audit_merge, the inbound chain gap persists permanently. The peer
-//! re-sends AUDIT_GAP indefinitely, burning bandwidth. The handler
-//! returns Err(HandlerError) to terminate the session on graft failure.
-//!
-//! The handler does NOT echo replayed frames back to the peer — the peer
-//! sent them, it already has them. Receipt confirmation is via the next
-//! AUDIT_CHECKPOINT emitted by audit_merge (Spec 16).
+//! Replay is a session-integrity operation. If the links cannot reach
+//! audit_merge, the inbound chain's gap stays open for good, so a full
+//! queue ends the session (`HandlerError::QueueFull`).
+
+use std::sync::Arc;
 
 use tokio::sync::mpsc;
 
-use crate::v4::audit::retention::RetentionBuffer;
-use crate::v4::codec::audit::replay as codec;
+use crate::v4::audit::chain::LinkInput;
 use crate::v4::handlers::HandlerError;
-use crate::v4::io::control_loop::audit_merge::AuditLinkDirection;
+use crate::v4::io::control_loop::audit_merge::ChainInput;
 
-pub fn handle(
-    retention: &mut RetentionBuffer,
-    audit_merge_tx: &mpsc::Sender<AuditLinkDirection>,
-    payload: &[u8],
-) -> Result<(), HandlerError> {
-    let replay = codec::decode(payload)
-        .map_err(|e| HandlerError::CodecFailed(format!("{e:?}")))?;
-
-    if replay.replay_frame_count == 0 {
+pub fn handle(chains: &mpsc::Sender<ChainInput>, replayed: Option<&Arc<[LinkInput]>>) -> Result<(), HandlerError> {
+    let Some(links) = replayed.filter(|links| !links.is_empty()) else {
         return Ok(());
-    }
-
-    let link_inputs = codec::extract_link_inputs(
-        &replay.replayed_frames, replay.replay_frame_count,
-    ).map_err(|e| HandlerError::CodecFailed(format!("{e:?}")))?;
-
-    let frame_bytes = codec::extract_frame_bytes(
-        &replay.replayed_frames, replay.replay_frame_count,
-    ).map_err(|e| HandlerError::CodecFailed(format!("{e:?}")))?;
-
-    // Store retention — takes ownership of frame bytes, zero clones.
-    for (seq, bytes) in link_inputs.iter().zip(frame_bytes.into_iter()) {
-        retention.store(seq.session_seq, bytes);
-    }
-
-    // Graft into inbound chain via audit_merge — session-fatal if it fails.
-    if audit_merge_tx.try_send(AuditLinkDirection::GraftInbound {
-        link_inputs,
-    }).is_err() {
-        tracing::error!("replay: audit_merge_tx full — graft lost, session must terminate");
-        return Err(HandlerError::CodecFailed("audit merge channel full during replay graft".into()));
-    }
-
-    Ok(())
+    };
+    chains.try_send(ChainInput::Replayed(Arc::clone(links))).map_err(|_| HandlerError::QueueFull { queue: "audit_merge" })
 }

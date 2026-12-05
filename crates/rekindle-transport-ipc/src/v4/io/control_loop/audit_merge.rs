@@ -1,364 +1,390 @@
-//! Audit merge task — single ordered sink for all 4 lane tasks.
+//! Audit merge task — the one owner of a connection's two audit chains.
 //!
-//! All lanes send `AuditLinkDirection` via `.send().await` (NEVER try_send).
-//! The merge task reorders by session_seq and advances the correct chain.
-//! A dropped LinkInput deadlocks the reorder buffer permanently.
+//! Every lane sends what it chains here (`ChainInput`), with
+//! `.send().await`: a dropped link stalls its chain for good. Links arrive
+//! in each lane's order, not the session's; a reorder buffer per direction
+//! releases them in session sequence, and the chain advances in that
+//! order.
 //!
-//! Owns both audit chains, both reorder buffers, both checkpoint cadences,
-//! stall-based gap detection, and the checkpoint emission encoder. No other
-//! task touches audit chains.
+//! Outbound: the chain of what this end sends. Its position is published
+//! (`SharedAuditLinks`), and an AUDIT_CHECKPOINT of it is sent every
+//! `CheckpointConfig::max_frames` packets or `max_interval_ms`.
 //!
-//! Every frame audit_merge encodes (checkpoints, gap frames) gets its audit
-//! link fed back into the outbound chain via encode_send_and_chain. The
-//! outbound reorder buffer sees every session_seq. No gaps. FIN readiness
-//! advances. Bulk transfers complete.
+//! Inbound: the chain of what the peer sends, which is the peer's outbound
+//! chain. The peer's checkpoints are compared with it here, at the position
+//! each names; a difference ends the session (`AuditChainDivergence`). A
+//! stall — links held behind a missing sequence for longer than the reorder
+//! stall — asks the peer to replay the gap (AUDIT_GAP), once per stall
+//! interval; the replay's links fill it.
 //!
-//! Gap detection is stall-based: when the inbound reorder buffer has entries
-//! buffered AND time_since_last_advance exceeds max_stall_duration, the
-//! buffer is stalled on a genuinely missing seq. Rayon completion reordering
-//! resolves in milliseconds — a stall lasting hundreds of milliseconds means
-//! the frame is lost, not temporarily late. The gap_range() method on the
-//! reorder buffer identifies the exact missing seqs. AUDIT_GAP is emitted
-//! once per stall detection, not on every out-of-order arrival.
-//!
-//! Publishes chain metadata to SharedAuditLinks on every advance:
-//! current_link, anchor, length, outbound_next_seq, recv_last_seq
-//! via AtomicU64 fields. Zero allocation on the hot path. No per-frame cloning.
-//!
-//! recv_last_seq is the SSOT for global inbound progress across ALL lanes.
-//! Heartbeat reads it for PING last_seen_remote_seq. No per-lane shadow.
-//!
-//! Stall detection: if a reorder buffer has entries buffered and hasn't
-//! advanced for longer than max_stall_duration, the merge task emits
-//! AUDIT_GAP for the inbound direction. For the outbound direction, stall
-//! means a rayon worker panicked — session terminates.
+//! A key rotation re-anchors each chain at its first packet of the next
+//! epoch (`audit::chain`); the Control lane announces the rotation here
+//! before any such packet exists (`ChainInput::Rekey`).
 
+use std::collections::HashSet;
 use std::sync::Arc;
+use std::time::Duration;
 
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 
-use crate::v4::audit::chain::{AuditChain, LinkInput};
-use crate::v4::audit::checkpoint::CheckpointTracker;
-use crate::v4::audit::gap::MissingBitmapBuilder;
+use crate::v4::audit::chain::{AuditChain, LinkInput, Position, Rekey, UnannouncedEpoch};
+use crate::v4::io::encode::EpochKeys;
+use crate::v4::audit::checkpoint::{CheckpointConfig, CheckpointTracker};
+use crate::v4::bulk::counters::BulkCounters;
+use crate::v4::bulk::recv::Pipeline;
+use crate::v4::clock::Instant;
 use crate::v4::codec::audit::checkpoint as checkpoint_codec;
 use crate::v4::codec::audit::gap as gap_codec;
-use crate::v4::io::encode::{FrameEncoder, SmallFrameEncoder};
+use crate::v4::io::encode::FrameEncoder;
 use crate::v4::io::lane_channels::LaneChannels;
+use crate::v4::wire::failure::FailureCode;
 use crate::v4::wire::frame_kind::AuditKind;
-use crate::v4::wire::lane::Lane;
-use crate::v4::wire::outbound::OutboundFrame;
+use crate::v4::wire::outbound::{OutboundFrame, Payload};
 
 use super::audit_reorder::AuditReorderBuffer;
 use super::shared_state::SharedAuditLinks;
-use super::util;
 
-/// Messages sent to the audit merge task from lane tasks.
-pub enum AuditLinkDirection {
+/// How many of the peer's checkpoints wait for the inbound chain to reach
+/// them; the oldest is dropped for a newer one.
+const MAX_WAITING_CHECKPOINTS: usize = 16;
+
+/// What the lanes send the audit chains.
+pub enum ChainInput {
+    /// A packet the peer sent.
     Inbound(LinkInput),
+    /// A packet this end sent.
     Outbound(LinkInput),
-    GraftInbound {
-        link_inputs: Vec<LinkInput>,
-    },
-    RotationAnchor {
-        outbound_key: [u8; 32],
-        inbound_key: [u8; 32],
-        rotation_link: [u8; 32],
-        start_session_seq: u64,
-    },
+    /// The verified packets of an AUDIT_REPLAY: those the inbound chain
+    /// waits on fill its gap.
+    Replayed(Arc<[LinkInput]>),
+    /// A key rotation completed: each chain continues under its rekey from
+    /// its first packet of the next epoch, and the encoder seals under
+    /// `encoder` from here. The chains' owner installs the encoder's keys
+    /// itself, in the same step as it learns of the rotation: it seals
+    /// packets of its own (checkpoints, gap requests), and one sealed
+    /// under the next epoch before the rotation was announced to the
+    /// chain would be refused. `installed` is answered with the epoch.
+    Rekey { outbound: Rekey, inbound: Rekey, encoder: EpochKeys, installed: oneshot::Sender<u8> },
+    /// The peer's checkpoint: its outbound chain held `link` when every
+    /// packet below `next_seq` was chained.
+    PeerCheckpoint { next_seq: u64, link: [u8; 32] },
 }
 
-/// Encode an outbound audit/gap/checkpoint frame, send wire bytes, and feed
-/// the audit link back into the outbound chain.
-async fn encode_send_and_chain(
-    frame: &OutboundFrame,
-    small_encoder: &mut SmallFrameEncoder,
-    encoder: &Arc<FrameEncoder>,
-    lane_channels: &LaneChannels,
-    outbound_reorder: &mut AuditReorderBuffer,
-    outbound_chain: &mut AuditChain,
-    outbound_cp: &mut CheckpointTracker,
-    audit_links: &Arc<SharedAuditLinks>,
-    label: &str,
-) {
-    let encoded = small_encoder.encode_small(
-        encoder, Lane::Audit,
-        frame.class_byte(), frame.kind_byte(), frame.payload_bytes(),
-    );
-    let link = encoded.link_input;
-    let wire = encoded.wire.to_vec();
-    tracing::debug!(
-        session_seq = link.session_seq,
-        label,
-        wire_len = wire.len(),
-        "audit_merge: encode_send_and_chain — sending frame"
-    );
-    if lane_channels.send_with_retry(Lane::Audit, wire).await.is_err() {
-        tracing::error!(label, session_seq = link.session_seq, "audit_merge: frame send failed");
+/// Why the chains end the session.
+#[derive(Debug)]
+enum ChainFailure {
+    /// A packet of a key epoch no rotation announced.
+    Unannounced(UnannouncedEpoch),
+    /// The peer's checkpoint differs from the inbound chain.
+    Divergence { next_seq: u64 },
+    /// The outbound chain waits on a sequence this end never chained.
+    OutboundStalled { next: u64 },
+}
+
+impl ChainFailure {
+    /// What the peer is told.
+    fn code(&self) -> FailureCode {
+        match self {
+            Self::Unannounced(_) | Self::Divergence { .. } => FailureCode::AuditChainDivergence,
+            Self::OutboundStalled { .. } => FailureCode::AuditGapUnfillable,
+        }
     }
-    outbound_reorder.insert_and_drain(link, |entry| {
-        outbound_chain.advance(entry);
-        audit_links.outbound_link.store(outbound_chain.current_link());
-        audit_links.outbound_length.store(
-            outbound_chain.length(),
-            std::sync::atomic::Ordering::Release,
-        );
-        outbound_cp.frame_processed();
-    });
-    audit_links.notify_outbound_advance(outbound_reorder.next_expected());
 }
 
-pub async fn run(
-    mut rx: mpsc::Receiver<AuditLinkDirection>,
-    mut outbound_chain: AuditChain,
-    mut inbound_chain: AuditChain,
-    mut outbound_reorder: AuditReorderBuffer,
-    mut inbound_reorder: AuditReorderBuffer,
-    outbound_checkpoint: CheckpointTracker,
-    inbound_checkpoint: CheckpointTracker,
+impl std::fmt::Display for ChainFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Unannounced(packet) => write!(f, "packet {} is of an unannounced key epoch", packet.session_seq),
+            Self::Divergence { next_seq } => write!(f, "the peer's checkpoint at {next_seq} differs from the chain"),
+            Self::OutboundStalled { next } => write!(f, "outbound sequence {next} was never chained"),
+        }
+    }
+}
+
+/// One direction's chain and the buffer that orders its links.
+struct Ordered {
+    chain: AuditChain,
+    reorder: AuditReorderBuffer,
+}
+
+impl Ordered {
+    /// Place `link`, arriving at `now`: chain every link now in order,
+    /// calling `chained` with each one's sequence.
+    fn place(&mut self, now: Instant, link: LinkInput, mut chained: impl FnMut(u64)) -> Result<(), ChainFailure> {
+        let mut failed = None;
+        let chain = &mut self.chain;
+        self.reorder.insert_and_drain(now, link, |entry| match chain.advance(entry) {
+            Ok(_) => chained(entry.session_seq),
+            Err(unannounced) => failed = failed.or(Some(unannounced)),
+        });
+        failed.map_or(Ok(()), |unannounced| Err(ChainFailure::Unannounced(unannounced)))
+    }
+}
+
+pub struct AuditMerge {
+    rx: mpsc::Receiver<ChainInput>,
+    outbound: Ordered,
+    inbound: Ordered,
+    cadence: CheckpointTracker,
+    /// Our own checkpoints not yet chained: they are not what a later
+    /// checkpoint is owed for.
+    own_checkpoints: HashSet<u64>,
+    /// The peer's checkpoints the inbound chain has not reached.
+    waiting: Vec<(u64, [u8; 32])>,
     lane_channels: LaneChannels,
     encoder: Arc<FrameEncoder>,
-    audit_links: Arc<SharedAuditLinks>,
-) {
-    let mut small_encoder = SmallFrameEncoder::new();
-    let mut outbound_cp = outbound_checkpoint;
-    let mut inbound_cp = inbound_checkpoint;
-    let mut outbound_checkpoint_seq: u64 = 0;
-    let mut inbound_checkpoint_seq: u64 = 0;
+    links: Arc<SharedAuditLinks>,
+    /// The inbound bulk decrypt pipeline: what is in it is not missing.
+    pipeline: Pipeline,
+    /// The outbound sealing pipeline, likewise.
+    sealing: Pipeline,
+    counters: Arc<BulkCounters>,
+}
 
-    tracing::debug!("audit_merge: task started");
+impl AuditMerge {
+    #[must_use]
+    pub fn new(
+        rx: mpsc::Receiver<ChainInput>,
+        outbound_chain: AuditChain,
+        inbound_chain: AuditChain,
+        max_stall: Duration,
+        checkpoints: CheckpointConfig,
+        lane_channels: LaneChannels,
+        encoder: Arc<FrameEncoder>,
+        links: Arc<SharedAuditLinks>,
+        pipeline: Pipeline,
+        sealing: Pipeline,
+        counters: Arc<BulkCounters>,
+    ) -> Self {
+        Self {
+            rx,
+            outbound: Ordered { chain: outbound_chain, reorder: AuditReorderBuffer::with_label("audit-merge-outbound", max_stall) },
+            inbound: Ordered { chain: inbound_chain, reorder: AuditReorderBuffer::with_label("audit-merge-inbound", max_stall) },
+            cadence: CheckpointTracker::new(checkpoints),
+            own_checkpoints: HashSet::new(),
+            waiting: Vec::new(),
+            lane_channels,
+            encoder,
+            links,
+            pipeline,
+            sealing,
+            counters,
+        }
+    }
 
-    while let Some(directed) = rx.recv().await {
-        match directed {
-            AuditLinkDirection::Inbound(link) => {
-                tracing::debug!(
-                    session_seq = link.session_seq,
-                    inbound_next = inbound_reorder.next_expected(),
-                    inbound_buffered = inbound_reorder.buffered_count(),
-                    "audit_merge: received Inbound link"
-                );
-
-                inbound_reorder.insert_and_drain(link, |entry| {
-                    inbound_chain.advance(entry);
-                    audit_links.inbound_link.store(inbound_chain.current_link());
-                    audit_links.inbound_length.store(
-                        inbound_chain.length(),
-                        std::sync::atomic::Ordering::Release,
-                    );
-                    inbound_cp.frame_processed();
-                });
-
-                let recv_last = inbound_reorder.next_expected().saturating_sub(1);
-                audit_links.recv_last_seq.store(
-                    recv_last,
-                    std::sync::atomic::Ordering::Release,
-                );
-                tracing::debug!(
-                    recv_last_seq = recv_last,
-                    inbound_chain_length = inbound_chain.length(),
-                    inbound_next = inbound_reorder.next_expected(),
-                    inbound_buffered = inbound_reorder.buffered_count(),
-                    "audit_merge: inbound drain complete"
-                );
-
-                // Inbound checkpoint emission.
-                if inbound_cp.is_due() {
-                    let seq = inbound_checkpoint_seq;
-                    inbound_checkpoint_seq += 1;
-                    tracing::debug!(
-                        checkpoint_seq = seq,
-                        chain_length = inbound_chain.length(),
-                        "audit_merge: emitting inbound checkpoint"
-                    );
-                    let payload = checkpoint_codec::encode(
-                        &checkpoint_codec::AuditCheckpointPayload {
-                            chain_index: inbound_chain.length(),
-                            chain_length: inbound_chain.length(),
-                            checkpoint_seq: seq,
-                            wall_clock_ns: util::wall_ns(),
-                            chain_link: inbound_chain.current_link(),
-                            anchor_link: inbound_chain.anchor_record().value,
-                        },
-                    );
-                    let frame = OutboundFrame::Audit {
-                        kind: AuditKind::Checkpoint,
-                        payload,
-                    };
-                    encode_send_and_chain(
-                        &frame, &mut small_encoder, &encoder, &lane_channels,
-                        &mut outbound_reorder, &mut outbound_chain, &mut outbound_cp,
-                        &audit_links, "inbound_checkpoint",
-                    ).await;
-                    inbound_cp.checkpoint_emitted();
+    /// Run until every lane has ended, or the chains fail: the peer is then
+    /// told why (CHANNEL_ERROR) and the task returns, which ends the
+    /// session.
+    pub async fn run(mut self) {
+        tracing::debug!("audit_merge: task started");
+        let mut tick = tokio::time::interval(self.cadence.interval().max(crate::v4::clock::GRANULARITY));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            let step = tokio::select! {
+                input = self.rx.recv() => match input {
+                    Some(input) => self.take(input).await,
+                    None => break,
+                },
+                _ = tick.tick() => self.on_tick().await,
+            };
+            if let Err(failure) = step {
+                tracing::error!(%failure, "audit_merge: chain failed — session terminating");
+                if let Some(frame) = OutboundFrame::channel_error(failure.code(), &failure.to_string()) {
+                    self.send(frame).await;
                 }
+                break;
+            }
+        }
+        tracing::debug!("audit_merge: task exiting");
+    }
 
-                // Stall-based gap detection: if the inbound reorder buffer
-                // has entries buffered and hasn't advanced for longer than
-                // max_stall_duration, a frame is genuinely lost. Emit AUDIT_GAP
-                // with the exact missing range so the peer can replay.
-                if inbound_reorder.is_stalled() {
-                    if let Some((gap_start, gap_end)) = inbound_reorder.gap_range() {
-                        let missing_count = gap_end - gap_start + 1;
-                        tracing::info!(
-                            gap_start, gap_end, missing_count,
-                            stall_ms = inbound_reorder.time_since_last_advance().as_millis() as u64,
-                            buffered = inbound_reorder.buffered_count(),
-                            "audit_merge: inbound stall detected — emitting AUDIT_GAP"
-                        );
-                        let mut builder = MissingBitmapBuilder::new(gap_start, gap_end);
-                        for s in gap_start..=gap_end {
-                            builder.mark_missing(s);
-                        }
-                        let bitmap = builder.build();
-                        let gap_id = uuid::Uuid::now_v7();
-                        let gap_payload = gap_codec::encode(
-                            &gap_codec::AuditGapPayload {
-                                gap_id,
-                                gap_start_seq: gap_start,
-                                gap_end_seq: gap_end,
-                                gap_detected_ns: util::wall_ns(),
-                                expected_chain_link: inbound_chain.current_link(),
-                                missing_bitmap: bitmap.as_bytes().to_vec(),
-                            },
-                        );
-                        let frame = OutboundFrame::Audit {
-                            kind: AuditKind::Gap,
-                            payload: gap_payload,
-                        };
-                        encode_send_and_chain(
-                            &frame, &mut small_encoder, &encoder, &lane_channels,
-                            &mut outbound_reorder, &mut outbound_chain, &mut outbound_cp,
-                            &audit_links, "audit_gap",
-                        ).await;
+    /// Take one input, at the instant it is taken: read once here and
+    /// passed to everything that decides on it.
+    async fn take(&mut self, input: ChainInput) -> Result<(), ChainFailure> {
+        let now = crate::v4::clock::now();
+        match input {
+            ChainInput::Outbound(link) => {
+                self.place_outbound(now, link)?;
+                self.checkpoint_if_due(now).await?;
+                self.outbound_stall(now)
+            }
+            ChainInput::Inbound(link) => {
+                self.place_inbound(now, link)?;
+                self.ask_for_gap(now).await;
+                Ok(())
+            }
+            ChainInput::Replayed(links) => {
+                // Only a sequence the chain waits on is filled: a replayed
+                // packet outside the gap is one its live frame chains.
+                for link in links.iter().copied() {
+                    if self.inbound.reorder.is_missing(link.session_seq) {
+                        self.place_inbound(now, link)?;
                     } else {
-                        // Stalled but no gap range — stored_count > 0 but
-                        // next_expected is filled. Should not happen. Session-fatal.
-                        tracing::error!(
-                            next = inbound_reorder.next_expected(),
-                            buffered = inbound_reorder.buffered_count(),
-                            stall_ms = inbound_reorder.time_since_last_advance().as_millis() as u64,
-                            "audit_merge: inbound stall with no gap range — session terminating"
-                        );
-                        break;
+                        tracing::warn!(session_seq = link.session_seq, "audit_merge: replayed packet outside the gap ignored");
                     }
                 }
+                Ok(())
             }
+            ChainInput::Rekey { outbound, inbound, encoder, installed } => {
+                tracing::info!(generation = outbound.generation, rotation_id = %outbound.rotation_id, "audit_merge: rotation announced");
+                self.outbound.chain.announce(outbound);
+                self.inbound.chain.announce(inbound);
+                // The Control lane waits on this; one that has ended needs
+                // no answer.
+                let _ = installed.send(self.encoder.install_next_epoch(encoder));
+                Ok(())
+            }
+            ChainInput::PeerCheckpoint { next_seq, link } => self.compare(next_seq, link),
+        }
+    }
 
-            AuditLinkDirection::Outbound(link) => {
-                tracing::debug!(
-                    session_seq = link.session_seq,
-                    outbound_next = outbound_reorder.next_expected(),
-                    outbound_buffered = outbound_reorder.buffered_count(),
-                    "audit_merge: received Outbound link"
-                );
+    /// Whether the outbound chain waits on a sequence that is not coming.
+    /// A chunk sequenced and not yet with the chains is late, not lost:
+    /// only a sequence absent with nothing being sealed was never chained.
+    fn outbound_stall(&mut self, now: Instant) -> Result<(), ChainFailure> {
+        if !self.outbound.reorder.is_stalled(now) {
+            return Ok(());
+        }
+        if !self.sealing.is_idle() {
+            self.outbound.reorder.hold(now);
+            return Ok(());
+        }
+        let next = self.outbound.reorder.next_expected();
+        tracing::error!(
+            next,
+            waited = ?self.outbound.reorder.waited(now),
+            held = self.outbound.reorder.held(),
+            encoder_next = self.encoder.current_session_seq(),
+            "audit_merge: outbound chain stalled with nothing being sealed"
+        );
+        Err(ChainFailure::OutboundStalled { next })
+    }
 
-                outbound_reorder.insert_and_drain(link, |entry| {
-                    outbound_chain.advance(entry);
-                    audit_links.outbound_link.store(outbound_chain.current_link());
-                    audit_links.outbound_length.store(
-                        outbound_chain.length(),
-                        std::sync::atomic::Ordering::Release,
-                    );
-                    outbound_cp.frame_processed();
-                });
+    /// The chains' deadlines, judged when nothing arrives to judge them
+    /// by: a checkpoint due, a stall of either chain.
+    async fn on_tick(&mut self) -> Result<(), ChainFailure> {
+        let now = crate::v4::clock::now();
+        self.checkpoint_if_due(now).await?;
+        self.outbound_stall(now)?;
+        self.ask_for_gap(now).await;
+        Ok(())
+    }
 
-                let next_seq = outbound_reorder.next_expected();
-                audit_links.notify_outbound_advance(next_seq);
-                tracing::debug!(
-                    outbound_next_seq = next_seq,
-                    outbound_chain_length = outbound_chain.length(),
-                    outbound_buffered = outbound_reorder.buffered_count(),
-                    "audit_merge: outbound drain complete"
-                );
+    fn place_outbound(&mut self, now: Instant, link: LinkInput) -> Result<(), ChainFailure> {
+        let (cadence, own) = (&mut self.cadence, &mut self.own_checkpoints);
+        let placed = self.outbound.place(now, link, |seq| {
+            if !own.remove(&seq) {
+                cadence.frame_processed(now);
+            }
+        });
+        self.links.outbound_link.store(self.outbound.chain.current_link());
+        self.links.outbound_anchor.store(self.outbound.chain.anchor_record().value);
+        self.links.notify_outbound_advance(self.outbound.reorder.next_expected());
+        placed
+    }
 
-                // Outbound checkpoint emission.
-                if outbound_cp.is_due() {
-                    let seq = outbound_checkpoint_seq;
-                    outbound_checkpoint_seq += 1;
-                    tracing::debug!(
-                        checkpoint_seq = seq,
-                        chain_length = outbound_chain.length(),
-                        "audit_merge: emitting outbound checkpoint"
-                    );
-                    let payload = checkpoint_codec::encode(
-                        &checkpoint_codec::AuditCheckpointPayload {
-                            chain_index: outbound_chain.length(),
-                            chain_length: outbound_chain.length(),
-                            checkpoint_seq: seq,
-                            wall_clock_ns: util::wall_ns(),
-                            chain_link: outbound_chain.current_link(),
-                            anchor_link: outbound_chain.anchor_record().value,
-                        },
-                    );
-                    let frame = OutboundFrame::Audit {
-                        kind: AuditKind::Checkpoint,
-                        payload,
-                    };
-                    encode_send_and_chain(
-                        &frame, &mut small_encoder, &encoder, &lane_channels,
-                        &mut outbound_reorder, &mut outbound_chain, &mut outbound_cp,
-                        &audit_links, "outbound_checkpoint",
-                    ).await;
-                    outbound_cp.checkpoint_emitted();
+    fn place_inbound(&mut self, now: Instant, link: LinkInput) -> Result<(), ChainFailure> {
+        let placed = self.inbound.place(now, link, |_| {});
+        self.links.inbound_link.store(self.inbound.chain.current_link());
+        self.links.recv_next_seq.store(self.inbound.reorder.next_expected(), std::sync::atomic::Ordering::Release);
+        placed?;
+        // The chain may have reached checkpoints that waited for it.
+        for (next_seq, link) in std::mem::take(&mut self.waiting) {
+            self.compare(next_seq, link)?;
+        }
+        Ok(())
+    }
+
+    /// Compare the peer's checkpoint with the inbound chain at its
+    /// position.
+    fn compare(&mut self, next_seq: u64, link: [u8; 32]) -> Result<(), ChainFailure> {
+        match self.inbound.chain.link_at(next_seq) {
+            Position::Link(ours) if ours == link => {
+                self.counters.event(&self.counters.audit_checkpoints_verified);
+                Ok(())
+            }
+            Position::Link(_) => Err(ChainFailure::Divergence { next_seq }),
+            Position::Ahead => {
+                if self.waiting.len() == MAX_WAITING_CHECKPOINTS {
+                    let (dropped, _) = self.waiting.remove(0);
+                    tracing::warn!(next_seq = dropped, "audit_merge: checkpoint not compared: the chain did not reach it in time");
                 }
-
-                // Outbound stall = rayon worker panicked. No AUDIT_GAP to emit —
-                // the outbound chain is local. Session must terminate.
-                if outbound_reorder.is_stalled() {
-                    tracing::error!(
-                        next = outbound_reorder.next_expected(),
-                        buffered = outbound_reorder.buffered_count(),
-                        stall_ms = outbound_reorder.time_since_last_advance().as_millis() as u64,
-                        "audit_merge: outbound reorder stalled — session terminating"
-                    );
-                    break;
-                }
+                self.waiting.push((next_seq, link));
+                Ok(())
             }
-
-            AuditLinkDirection::GraftInbound { link_inputs } => {
-                tracing::debug!(
-                    link_count = link_inputs.len(),
-                    inbound_chain_length_before = inbound_chain.length(),
-                    "audit_merge: GraftInbound received"
-                );
-                crate::v4::audit::replay::graft_frames(
-                    &mut inbound_chain, &link_inputs, &[],
-                );
-                audit_links.inbound_link.store(inbound_chain.current_link());
-                audit_links.inbound_length.store(
-                    inbound_chain.length(),
-                    std::sync::atomic::Ordering::Release,
-                );
-                tracing::debug!(
-                    inbound_chain_length_after = inbound_chain.length(),
-                    "audit_merge: GraftInbound applied"
-                );
-            }
-
-            AuditLinkDirection::RotationAnchor {
-                outbound_key, inbound_key, rotation_link, start_session_seq,
-            } => {
-                tracing::info!(
-                    start_session_seq,
-                    rotation_link_prefix = %hex::encode(&rotation_link[..8]),
-                    outbound_chain_length = outbound_chain.length(),
-                    inbound_chain_length = inbound_chain.length(),
-                    "audit_merge: RotationAnchor received — resetting both chains"
-                );
-                outbound_chain = AuditChain::with_rotation_anchor(
-                    outbound_key, rotation_link, start_session_seq,
-                );
-                inbound_chain = AuditChain::with_rotation_anchor(
-                    inbound_key, rotation_link, start_session_seq,
-                );
-                audit_links.outbound_anchor.store(rotation_link);
-                audit_links.inbound_anchor.store(rotation_link);
-                audit_links.outbound_link.store(rotation_link);
-                audit_links.inbound_link.store(rotation_link);
-                audit_links.outbound_length.store(0, std::sync::atomic::Ordering::Release);
-                audit_links.inbound_length.store(0, std::sync::atomic::Ordering::Release);
-                tracing::debug!("audit_merge: RotationAnchor applied — chains reset");
+            Position::Forgotten => {
+                tracing::warn!(next_seq, chain_next = self.inbound.chain.next_seq(), "audit_merge: checkpoint not compared: older than the links kept");
+                Ok(())
             }
         }
     }
-    tracing::debug!("audit_merge: task exiting");
+
+    /// Send an AUDIT_CHECKPOINT of the outbound chain when one is due.
+    async fn checkpoint_if_due(&mut self, now: Instant) -> Result<(), ChainFailure> {
+        if !self.cadence.is_due(now) {
+            return Ok(());
+        }
+        let chain = &self.outbound.chain;
+        let checkpoint = checkpoint_codec::AuditCheckpointPayload {
+            next_seq: chain.next_seq(),
+            checkpoint_seq: self.cadence.checkpoint_emitted(),
+            wall_clock_ns: crate::v4::clock::wall_now().as_nanos(),
+            chain_link: chain.current_link(),
+            anchor_link: chain.anchor_record().value,
+        };
+        tracing::debug!(next_seq = checkpoint.next_seq, checkpoint_seq = checkpoint.checkpoint_seq, "audit_merge: emitting checkpoint");
+        let link = self
+            .send(OutboundFrame::Audit {
+                kind: AuditKind::Checkpoint,
+                payload: Payload::write(|buf| checkpoint_codec::encode(&checkpoint, buf)),
+            })
+            .await;
+        self.own_checkpoints.insert(link.session_seq);
+        self.counters.event(&self.counters.audit_checkpoints_sent);
+        self.place_outbound(now, link)
+    }
+
+    /// Ask the peer to replay the head gap of a stalled inbound chain, once
+    /// per stall interval.
+    async fn ask_for_gap(&mut self, now: Instant) {
+        // A packet in the decrypt pipeline was received: its sequence is
+        // late, not lost. Only a sequence still absent a whole stall
+        // interval after the pipeline last held anything is asked for.
+        if !self.pipeline.is_idle() {
+            self.inbound.reorder.hold(now);
+            return;
+        }
+        if !self.inbound.reorder.request_due(now) {
+            return;
+        }
+        let Some(missing) = self.inbound.reorder.gap() else { return };
+        tracing::info!(
+            gap_start = missing.start(), gap_end = missing.end(),
+            waited = ?self.inbound.reorder.waited(now),
+            held = self.inbound.reorder.held(),
+            "audit_merge: inbound stall — emitting AUDIT_GAP"
+        );
+        let gap = gap_codec::AuditGapPayload {
+            gap_id: uuid::Uuid::now_v7(),
+            gap_detected_ns: crate::v4::clock::wall_now().as_nanos(),
+            expected_chain_link: self.inbound.chain.current_link(),
+            missing,
+        };
+        let link = self.send(OutboundFrame::Audit { kind: AuditKind::Gap, payload: Payload::write(|buf| gap_codec::encode(&gap, buf)) }).await;
+        if let Err(failure) = self.place_outbound(now, link) {
+            // The next outbound link reports it.
+            tracing::error!(%failure, "audit_merge: AUDIT_GAP not chained");
+        }
+    }
+
+    /// Seal `frame` and hand its packet to the write task; its link, for
+    /// the outbound chain.
+    async fn send(&self, frame: OutboundFrame) -> LinkInput {
+        let encoded = self.encoder.encode(frame);
+        let (lane, link) = (encoded.lane, encoded.link);
+        if self.lane_channels.send_with_retry(lane, encoded.into_wire_bytes()).await.is_err() {
+            tracing::debug!(session_seq = link.session_seq, "audit_merge: write task has ended, frame not sent");
+        }
+        link
+    }
 }

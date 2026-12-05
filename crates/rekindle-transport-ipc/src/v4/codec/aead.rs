@@ -1,9 +1,10 @@
 //! AEAD construction — seal/open frames with AAD bound to Envelope and Header.
 //!
-//! `FrameCipher` is the ONLY type that performs AEAD operations in v3.
-//! It holds the algorithm, key, and direction_id together — consumers
-//! cannot get the direction or algorithm wrong because both are baked
-//! in at construction.
+//! `FrameCipher` is the only type that performs AEAD operations. It holds
+//! the algorithm, key, and direction_id together — consumers cannot get
+//! the direction or algorithm wrong because both are baked in at
+//! construction. The algorithm's identity is `rekindle_aead`'s
+//! `AeadAlgorithm`; its wire byte is `wire_code`.
 //!
 //! Algorithm selection is config-driven at handshake time:
 //! - Default: AEGIS-128X2 (highest throughput, ~12 GiB/s on AVX2)
@@ -23,7 +24,7 @@
 //!   AES-256-GCM:   12 bytes (direction_id + counter fills exactly)
 //!   AEGIS-128L/X2: 16 bytes (direction_id + counter + 4 zero pad)
 
-use std::sync::Arc;
+pub use rekindle_aead::AeadAlgorithm;
 
 use crate::v4::wire::constants::{AEAD_TAG_LEN, ENVELOPE_LEN, STREAM_HEADER_LEN};
 
@@ -35,59 +36,67 @@ pub enum AeadError {
     InitFailed,
 }
 
-/// The single AEAD type for v3 frame encryption/decryption.
+impl std::fmt::Display for AeadError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::VerificationFailed => "AEAD verification failed",
+            Self::InputTooShort => "input shorter than an AEAD tag",
+            Self::InitFailed => "AEAD key setup failed",
+        })
+    }
+}
+
+impl std::error::Error for AeadError {}
+
+/// The byte that names `algorithm` on the wire (HELLO_ACK `agreed_aead`).
+#[must_use]
+pub const fn wire_code(algorithm: AeadAlgorithm) -> u8 {
+    match algorithm {
+        AeadAlgorithm::Aes256Gcm => 0x01,
+        AeadAlgorithm::Aegis128L => 0x03,
+        AeadAlgorithm::Aegis128X2 => 0x04,
+    }
+}
+
+/// The algorithm a wire byte names, if any.
+#[must_use]
+pub const fn from_wire_code(code: u8) -> Option<AeadAlgorithm> {
+    match code {
+        0x01 => Some(AeadAlgorithm::Aes256Gcm),
+        0x03 => Some(AeadAlgorithm::Aegis128L),
+        0x04 => Some(AeadAlgorithm::Aegis128X2),
+        _ => None,
+    }
+}
+
+/// The one type that seals and opens frames.
 ///
-/// Holds algorithm + key + direction_id. Constructed once per direction
-/// per session. Shared via `Arc<FrameCipher>` across tasks.
-///
-/// The direction_id and algorithm are baked in — callers pass only a
-/// counter. This eliminates both direction confusion and algorithm
-/// confusion at every call site.
+/// Holds algorithm + key + direction_id, built once per direction per key
+/// epoch and shared inside that epoch's keys (`io::encode::EpochKeys`); it
+/// is not cloned. The direction and algorithm are fixed at construction:
+/// callers pass only a counter.
 pub struct FrameCipher {
-    cipher: Arc<dyn rekindle_aead::BulkAead>,
+    cipher: Box<dyn rekindle_aead::BulkAead>,
     direction_id: [u8; 4],
 }
 
-impl Clone for FrameCipher {
-    fn clone(&self) -> Self {
-        Self {
-            cipher: Arc::clone(&self.cipher),
-            direction_id: self.direction_id,
-        }
-    }
-}
-
 impl FrameCipher {
-    /// Construct from an already-initialized cipher and a direction.
+    /// The cipher of `algorithm` keyed with `key` for the direction
+    /// `direction_id` (`DIRECTION_ID_D2L` or `DIRECTION_ID_L2D`). The AEGIS
+    /// variants take the key's first 128 bits.
     ///
-    /// `cipher`: An `Arc<dyn BulkAead>` — `AesGcmKey`, `Aegis128LKey`,
-    ///   or `Aegis128X2Key`. The caller chooses the algorithm at session
-    ///   establishment based on negotiated capabilities.
-    /// `direction_id`: `DIRECTION_ID_D2L` or `DIRECTION_ID_L2D`.
-    pub fn new(cipher: Arc<dyn rekindle_aead::BulkAead>, direction_id: [u8; 4]) -> Self {
-        Self { cipher, direction_id }
-    }
-
-    /// Convenience: construct from raw key bytes with AES-256-GCM.
-    /// Used in tests and as the regulatory-compliance fallback.
-    pub fn aes256gcm(key_bytes: &[u8; 32], direction_id: [u8; 4]) -> Result<Self, AeadError> {
-        let key = rekindle_aead::aes_gcm::AesGcmKey::new(key_bytes)
-            .map_err(|_| AeadError::InitFailed)?;
-        Ok(Self {
-            cipher: Arc::new(key),
-            direction_id,
-        })
-    }
-
-    /// Convenience: construct from raw key bytes with AEGIS-128X2 (default).
-    /// 128-bit key derived from the first 16 bytes of the 32-byte HKDF output.
-    pub fn aegis128x2(key_bytes: &[u8; 32], direction_id: [u8; 4]) -> Self {
-        let key_16: [u8; 16] = key_bytes[..16].try_into().expect("slice is 16 bytes");
-        let key = rekindle_aead::aegis128x2::Aegis128X2Key::new(&key_16);
-        Self {
-            cipher: Arc::new(key),
-            direction_id,
-        }
+    /// # Errors
+    ///
+    /// `InitFailed` when the AES-256-GCM key cannot be set up.
+    pub fn new(algorithm: AeadAlgorithm, key: &[u8; 32], direction_id: [u8; 4]) -> Result<Self, AeadError> {
+        let cipher: Box<dyn rekindle_aead::BulkAead> = match algorithm {
+            AeadAlgorithm::Aes256Gcm => {
+                Box::new(rekindle_aead::aes_gcm::AesGcmKey::new(key).map_err(|_| AeadError::InitFailed)?)
+            }
+            AeadAlgorithm::Aegis128L => Box::new(rekindle_aead::aegis128l::Aegis128LKey::from_32(key)),
+            AeadAlgorithm::Aegis128X2 => Box::new(rekindle_aead::aegis128x2::Aegis128X2Key::from_32(key)),
+        };
+        Ok(Self { cipher, direction_id })
     }
 
     /// Build the nonce with direction_id prefix, padded to algorithm nonce_len.
@@ -101,114 +110,48 @@ impl FrameCipher {
     /// get_unaligned_be32), but this is transparent — both sides of the
     /// connection produce identical byte sequences, so the internal
     /// interpretation is irrelevant to correctness.
-    fn build_nonce(&self, counter: u64) -> Vec<u8> {
-        let nonce_len = self.cipher.nonce_len();
-        let mut nonce = vec![0u8; nonce_len];
-        let dir_len = std::cmp::min(4, nonce_len);
-        nonce[..dir_len].copy_from_slice(&self.direction_id[..dir_len]);
-        if nonce_len >= 12 {
-            nonce[4..12].copy_from_slice(&counter.to_le_bytes());
-        }
-        nonce
+    fn build_nonce(&self, counter: u64) -> Nonce {
+        let len = self.cipher.nonce_len();
+        assert!((12..=MAX_NONCE_LEN).contains(&len), "an AEAD nonce of {len} bytes is not supported");
+        let mut bytes = [0u8; MAX_NONCE_LEN];
+        bytes[..4].copy_from_slice(&self.direction_id);
+        bytes[4..12].copy_from_slice(&counter.to_le_bytes());
+        Nonce { bytes, len }
     }
 
-    /// Encrypt a plaintext frame payload, returning `ciphertext || tag`.
+    /// Verify and decrypt a `ciphertext || tag` frame payload where it
+    /// lies: on success the plaintext is the first bytes of
+    /// `ciphertext_and_tag`, and its length is returned. The one open:
+    /// every packet is opened in the buffer it was received into.
     ///
     /// `counter`: per-direction monotonic nonce counter.
     /// `envelope`: 32-byte Envelope bytes (always in AAD).
     /// `header`: 32-byte Stream Header for Data Lane (in AAD), None for other lanes.
-    /// `plaintext`: frame payload to encrypt.
-    pub fn seal(
-        &self,
-        counter: u64,
-        envelope: &[u8; ENVELOPE_LEN],
-        header: Option<&[u8; STREAM_HEADER_LEN]>,
-        plaintext: &[u8],
-    ) -> Vec<u8> {
-        let aad = build_aad(envelope, header);
-        let nonce = self.build_nonce(counter);
-
-        let mut ct = vec![0u8; plaintext.len()];
-        let mut tag = [0u8; AEAD_TAG_LEN];
-
-        self.cipher.seal_detached(&nonce, &aad, plaintext, &mut ct, &mut tag)
-            .expect("seal_detached failed — key or buffer invariant violated");
-
-        let mut out = Vec::with_capacity(plaintext.len() + AEAD_TAG_LEN);
-        out.extend_from_slice(&ct);
-        out.extend_from_slice(&tag);
-        out
-    }
-
-    /// Decrypt and verify a `ciphertext || tag` frame payload.
     ///
-    /// Returns plaintext on success, `AeadError::VerificationFailed` on
-    /// tampering, wrong key, wrong nonce, or wrong AAD.
-    pub fn open(
+    /// # Errors
+    ///
+    /// `InputTooShort` for less than a tag; `VerificationFailed` on
+    /// tampering, wrong key, wrong nonce, or wrong AAD, after which the
+    /// buffer's contents are unspecified.
+    pub fn open_in_place(
         &self,
         counter: u64,
         envelope: &[u8; ENVELOPE_LEN],
         header: Option<&[u8; STREAM_HEADER_LEN]>,
-        ciphertext_and_tag: &[u8],
-    ) -> Result<Vec<u8>, AeadError> {
+        ciphertext_and_tag: &mut [u8],
+    ) -> Result<usize, AeadError> {
         if ciphertext_and_tag.len() < AEAD_TAG_LEN {
             return Err(AeadError::InputTooShort);
         }
-
         let aad = build_aad(envelope, header);
         let nonce = self.build_nonce(counter);
-
-        let ct_len = ciphertext_and_tag.len() - AEAD_TAG_LEN;
-        let ct = &ciphertext_and_tag[..ct_len];
-        let tag = &ciphertext_and_tag[ct_len..];
-
-        let mut plaintext = vec![0u8; ct_len];
-
-        self.cipher.open_detached(&nonce, &aad, ct, tag, &mut plaintext)
-            .map_err(|_| AeadError::VerificationFailed)?;
-
-        Ok(plaintext)
+        self.cipher.open_in_place(&nonce, &aad, ciphertext_and_tag).map_err(|_| AeadError::VerificationFailed)
     }
 
-    /// Encrypt plaintext directly into a destination buffer at `offset`.
-    /// Writes `plaintext.len()` bytes of ciphertext followed by 16-byte tag.
-    /// Total bytes written: `plaintext.len() + AEAD_TAG_LEN`.
-    /// The destination must have at least that many bytes available at `offset`.
-    ///
-    /// Zero allocation — the ciphertext and tag are written in-place into
-    /// the caller's buffer.
-    pub fn seal_into(
-        &self,
-        counter: u64,
-        envelope: &[u8; ENVELOPE_LEN],
-        header: Option<&[u8; STREAM_HEADER_LEN]>,
-        plaintext: &[u8],
-        dest: &mut [u8],
-        offset: usize,
-    ) {
-        let aad = build_aad(envelope, header);
-        let nonce = self.build_nonce(counter);
-
-        let ct_end = offset + plaintext.len();
-        let tag_end = ct_end + AEAD_TAG_LEN;
-        assert!(tag_end <= dest.len(), "seal_into: destination too small");
-
-        let (ct_region, tag_region) = dest[offset..tag_end].split_at_mut(plaintext.len());
-        let mut tag = [0u8; AEAD_TAG_LEN];
-
-        self.cipher.seal_detached(&nonce, &aad, plaintext, ct_region, &mut tag)
-            .expect("seal_detached failed");
-
-        tag_region.copy_from_slice(&tag);
-    }
-
-    /// Encrypt plaintext IN-PLACE within the buffer. The buffer contains
-    /// plaintext on input and ciphertext on output (same length). Returns
-    /// the 16-byte authentication tag separately.
-    ///
-    /// This is the hot path for the bulk pipeline: the rayon worker
-    /// calls seal_in_place on the plaintext region, then appends the
-    /// returned tag.
+    /// Encrypt plaintext in place: `in_out` holds plaintext on input and
+    /// ciphertext, of the same length, on output; the 16-byte tag is
+    /// returned for the caller to append. The one seal: every packet is
+    /// sealed where its plaintext already lies.
     pub fn seal_in_place(
         &self,
         counter: u64,
@@ -222,53 +165,41 @@ impl FrameCipher {
             .expect("seal_in_place failed — key or buffer invariant violated")
     }
 
-    /// Decrypt and verify into a caller-provided buffer. Returns plaintext
-    /// length on success. The caller must ensure `dest` has at least
-    /// `ciphertext_and_tag.len() - AEAD_TAG_LEN` bytes of capacity.
-    ///
-    /// Zero-allocation decrypt path when the caller provides a pre-allocated
-    /// destination buffer.
-    pub fn open_into(
-        &self,
-        counter: u64,
-        envelope: &[u8; ENVELOPE_LEN],
-        header: Option<&[u8; STREAM_HEADER_LEN]>,
-        ciphertext_and_tag: &[u8],
-        dest: &mut [u8],
-    ) -> Result<usize, AeadError> {
-        if ciphertext_and_tag.len() < AEAD_TAG_LEN {
-            return Err(AeadError::InputTooShort);
-        }
-
-        let aad = build_aad(envelope, header);
-        let nonce = self.build_nonce(counter);
-
-        let ct_len = ciphertext_and_tag.len() - AEAD_TAG_LEN;
-        let ct = &ciphertext_and_tag[..ct_len];
-        let tag = &ciphertext_and_tag[ct_len..];
-
-        assert!(dest.len() >= ct_len, "open_into: dest too small");
-
-        self.cipher.open_detached(&nonce, &aad, ct, tag, &mut dest[..ct_len])
-            .map_err(|_| AeadError::VerificationFailed)?;
-
-        Ok(ct_len)
-    }
-
-    /// The direction_id this cipher was constructed with.
-    pub fn direction_id(&self) -> [u8; 4] {
-        self.direction_id
-    }
-
     /// The algorithm this cipher uses.
-    pub fn algorithm(&self) -> rekindle_aead::AeadAlgorithm {
+    pub fn algorithm(&self) -> AeadAlgorithm {
         self.cipher.algorithm()
     }
+}
 
-    /// The underlying cipher, for cases where the caller needs
-    /// direct access (e.g., parallel bulk encryption on rayon workers).
-    pub fn inner(&self) -> &Arc<dyn rekindle_aead::BulkAead> {
-        &self.cipher
+/// The longest nonce an algorithm here takes (AEGIS: 16 bytes).
+const MAX_NONCE_LEN: usize = 16;
+
+/// A frame's nonce, on the stack: the algorithm's length of `bytes`.
+struct Nonce {
+    bytes: [u8; MAX_NONCE_LEN],
+    len: usize,
+}
+
+impl std::ops::Deref for Nonce {
+    type Target = [u8];
+
+    fn deref(&self) -> &[u8] {
+        &self.bytes[..self.len]
+    }
+}
+
+/// A frame's AAD, on the stack: every seal and open builds one, so it is
+/// not allocated.
+struct Aad {
+    bytes: [u8; ENVELOPE_LEN + STREAM_HEADER_LEN],
+    len: usize,
+}
+
+impl std::ops::Deref for Aad {
+    type Target = [u8];
+
+    fn deref(&self) -> &[u8] {
+        &self.bytes[..self.len]
     }
 }
 
@@ -276,22 +207,15 @@ impl FrameCipher {
 ///
 /// Header present (Data Lane): `envelope || header` (64 bytes).
 /// Header absent (Control/Audit/Handoff): `envelope` only (32 bytes).
-fn build_aad(
-    envelope: &[u8; ENVELOPE_LEN],
-    header: Option<&[u8; STREAM_HEADER_LEN]>,
-) -> Vec<u8> {
+fn build_aad(envelope: &[u8; ENVELOPE_LEN], header: Option<&[u8; STREAM_HEADER_LEN]>) -> Aad {
+    let mut bytes = [0u8; ENVELOPE_LEN + STREAM_HEADER_LEN];
+    bytes[..ENVELOPE_LEN].copy_from_slice(envelope);
     match header {
-        Some(hdr) => {
-            let mut aad = Vec::with_capacity(ENVELOPE_LEN + STREAM_HEADER_LEN);
-            aad.extend_from_slice(envelope);
-            aad.extend_from_slice(hdr);
-            aad
+        Some(header) => {
+            bytes[ENVELOPE_LEN..].copy_from_slice(header);
+            Aad { bytes, len: ENVELOPE_LEN + STREAM_HEADER_LEN }
         }
-        None => {
-            let mut aad = Vec::with_capacity(ENVELOPE_LEN);
-            aad.extend_from_slice(envelope);
-            aad
-        }
+        None => Aad { bytes, len: ENVELOPE_LEN },
     }
 }
 

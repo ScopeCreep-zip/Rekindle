@@ -6,7 +6,8 @@ use std::path::PathBuf;
 #[derive(Debug)]
 pub enum SocketError {
     UcredFailed(std::io::Error),
-    PidUnavailable,
+    /// The kernel reported a negative peer pid.
+    PidInvalid(i64),
     DirectoryNotFound(String),
     UnsupportedPlatform,
     Io(std::io::Error),
@@ -15,8 +16,8 @@ pub enum SocketError {
 impl std::fmt::Display for SocketError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::UcredFailed(e) => write!(f, "SO_PEERCRED extraction failed: {e}"),
-            Self::PidUnavailable => write!(f, "peer PID unavailable from UCred"),
+            Self::UcredFailed(e) => write!(f, "peer credential query failed: {e}"),
+            Self::PidInvalid(pid) => write!(f, "kernel reported an invalid peer pid: {pid}"),
             Self::DirectoryNotFound(p) => write!(f, "runtime directory not found: {p}"),
             Self::UnsupportedPlatform => write!(f, "unsupported platform for IPC socket"),
             Self::Io(e) => write!(f, "socket I/O error: {e}"),
@@ -24,11 +25,30 @@ impl std::fmt::Display for SocketError {
     }
 }
 
-/// Peer credentials latched at connect() time by the kernel's copy_peercred().
-/// A peer that setuid()s or execve()s after connect retains its pre-connect identity.
+impl std::error::Error for SocketError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::UcredFailed(e) | Self::Io(e) => Some(e),
+            Self::PidInvalid(_) | Self::DirectoryNotFound(_) | Self::UnsupportedPlatform => None,
+        }
+    }
+}
+
+/// The credentials of the process at one end of a Unix domain socket: its
+/// effective uid and, where the platform reports it, its pid.
+///
+/// A peer's credentials are the kernel's, latched when it connected: a
+/// peer that changes uid or executes another program afterwards keeps
+/// them. They come from tokio's `UnixStream::peer_cred`, which queries
+/// `SO_PEERCRED` on Linux, Android, OpenBSD, Redox, Haiku and Cygwin;
+/// `LOCAL_PEEREPID` and `getpeereid` on macOS, iOS, tvOS, watchOS and
+/// visionOS; `LOCAL_PEERCRED` on FreeBSD (the pid from FreeBSD 13);
+/// `LOCAL_PEEREID` on NetBSD; `getpeerucred` on Solaris and illumos; and
+/// `getpeereid`, which carries no pid, on DragonFly, AIX and QNX.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PeerCredentials {
-    pub pid: u32,
+    /// The process id, `None` where the platform does not report a peer's.
+    pub pid: Option<u32>,
     pub uid: u32,
 }
 
@@ -37,24 +57,55 @@ impl PeerCredentials {
     #[must_use]
     pub fn local() -> Self {
         Self {
-            pid: std::process::id(),
+            pid: Some(std::process::id()),
             uid: current_uid(),
         }
     }
 }
 
-/// Extract peer credentials from a connected Unix domain socket via SO_PEERCRED.
-#[cfg(unix)]
+/// The kernel's credentials for the peer of a connected Unix domain socket.
+///
+/// # Errors
+///
+/// `UcredFailed` when the kernel query fails; `PidInvalid` when it reports
+/// a negative pid.
+#[cfg(all(
+    unix,
+    not(any(
+        target_os = "espidf",
+        target_os = "fuchsia",
+        target_os = "hurd",
+        target_os = "nuttx",
+        target_os = "vita"
+    ))
+))]
 pub fn extract_ucred(stream: &tokio::net::UnixStream) -> Result<PeerCredentials, SocketError> {
     let cred = stream.peer_cred().map_err(SocketError::UcredFailed)?;
-    let pid = cred
-        .pid()
-        .and_then(|p| u32::try_from(p).ok())
-        .ok_or(SocketError::PidUnavailable)?;
+    let pid = match cred.pid() {
+        None => None,
+        Some(pid) => Some(u32::try_from(pid).map_err(|_| SocketError::PidInvalid(i64::from(pid)))?),
+    };
     Ok(PeerCredentials {
         pid,
         uid: cred.uid(),
     })
+}
+
+/// On these targets tokio reports uid 0 and no pid for every peer without
+/// asking a kernel: there are no peer credentials to admit a peer on.
+///
+/// # Errors
+///
+/// Always `UnsupportedPlatform`.
+#[cfg(any(
+    target_os = "espidf",
+    target_os = "fuchsia",
+    target_os = "hurd",
+    target_os = "nuttx",
+    target_os = "vita"
+))]
+pub fn extract_ucred(_stream: &tokio::net::UnixStream) -> Result<PeerCredentials, SocketError> {
+    Err(SocketError::UnsupportedPlatform)
 }
 
 #[cfg(unix)]
@@ -132,13 +183,4 @@ pub fn apply_socket_options(
             );
         }
     }
-}
-
-/// Wall-clock milliseconds since Unix epoch. Used for heartbeat timestamps,
-/// event timestamps, and RTT computation.
-pub fn wall_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
 }

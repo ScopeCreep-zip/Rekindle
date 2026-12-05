@@ -1,4 +1,9 @@
 //! CHANNEL_BACKPRESSURE / BACKPRESSURE_CLEAR codec.
+//!
+//! Layout (16): resource_kind (u8) | severity (u8) | reserved (2) |
+//! retry_after_ms (u32) | resource_metric (u64).
+
+use crate::v4::codec::{decode_exact, CodecError};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BackpressurePayload {
@@ -8,28 +13,28 @@ pub struct BackpressurePayload {
     pub resource_metric: u64,
 }
 
+/// # Errors
+///
+/// A `CodecError` for a payload that is not exactly one BACKPRESSURE.
 pub fn decode(data: &[u8]) -> Result<BackpressurePayload, CodecError> {
-    if data.len() < 16 {
-        return Err(CodecError::TooShort { expected: 16, actual: data.len() });
-    }
-    Ok(BackpressurePayload {
-        resource_kind: data[0],
-        severity: data[1],
-        retry_after_ms: u32::from_le_bytes(data[4..8].try_into().unwrap()),
-        resource_metric: u64::from_le_bytes(data[8..16].try_into().unwrap()),
+    decode_exact(data, |r| {
+        let resource_kind = r.u8("resource_kind")?;
+        let severity = r.u8("severity")?;
+        r.reserved("backpressure_reserved", 2)?;
+        Ok(BackpressurePayload {
+            resource_kind,
+            severity,
+            retry_after_ms: r.u32("retry_after_ms")?,
+            resource_metric: r.u64("resource_metric")?,
+        })
     })
 }
 
-pub fn encode(p: &BackpressurePayload) -> Vec<u8> {
-    let mut buf = vec![0u8; 16];
-    buf[0] = p.resource_kind;
-    buf[1] = p.severity;
-    buf[4..8].copy_from_slice(&p.retry_after_ms.to_le_bytes());
-    buf[8..16].copy_from_slice(&p.resource_metric.to_le_bytes());
-    buf
-}
-
-#[derive(Debug)]
-pub enum CodecError {
-    TooShort { expected: usize, actual: usize },
+/// Append the BACKPRESSURE to `buf`.
+pub fn encode(p: &BackpressurePayload, buf: &mut Vec<u8>) {
+    buf.push(p.resource_kind);
+    buf.push(p.severity);
+    buf.extend_from_slice(&[0u8; 2]);
+    buf.extend_from_slice(&p.retry_after_ms.to_le_bytes());
+    buf.extend_from_slice(&p.resource_metric.to_le_bytes());
 }

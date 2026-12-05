@@ -1,16 +1,10 @@
 //! CHANNEL_REVOKE codec.
 //!
-//! Layout (48 bytes):
-//!   [0]:      artifact_kind (u8)
-//!   [1..4]:   reserved (3 bytes, zero)
-//!   [4..8]:   reason_code (u32 LE)
-//!   [8..40]:  artifact_id ([u8; 32] — UUIDs in first 16, content hashes use all 32)
-//!   [40..48]: revoke_generation (u64 LE)
+//! Layout (48): artifact_kind (u8) | reserved (3) | reason_code (u32) |
+//! artifact_id (32; UUIDs in the first 16, content hashes use all 32) |
+//! revoke_generation (u64).
 
-#[derive(Debug)]
-pub enum CodecError {
-    TooShort { expected: usize, actual: usize },
-}
+use crate::v4::codec::{decode_exact, CodecError};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RevokePayload {
@@ -20,26 +14,38 @@ pub struct RevokePayload {
     pub revoke_generation: u64,
 }
 
-pub fn encode(payload: &RevokePayload) -> Vec<u8> {
-    let mut buf = vec![0u8; 48];
-    buf[0] = payload.artifact_kind;
-    // [1..4] reserved, already zero
-    buf[4..8].copy_from_slice(&payload.reason_code.to_le_bytes());
-    buf[8..40].copy_from_slice(&payload.artifact_id);
-    buf[40..48].copy_from_slice(&payload.revoke_generation.to_le_bytes());
-    buf
+impl RevokePayload {
+    /// The artifact as a UUID: its first 16 bytes (subscription and
+    /// transfer ids).
+    #[must_use]
+    pub fn artifact_uuid(&self) -> uuid::Uuid {
+        let mut id = [0u8; 16];
+        id.copy_from_slice(&self.artifact_id[..16]);
+        uuid::Uuid::from_bytes(id)
+    }
 }
 
+/// Append the REVOKE to `buf`.
+pub fn encode(payload: &RevokePayload, buf: &mut Vec<u8>) {
+    buf.push(payload.artifact_kind);
+    buf.extend_from_slice(&[0u8; 3]);
+    buf.extend_from_slice(&payload.reason_code.to_le_bytes());
+    buf.extend_from_slice(&payload.artifact_id);
+    buf.extend_from_slice(&payload.revoke_generation.to_le_bytes());
+}
+
+/// # Errors
+///
+/// A `CodecError` for a payload that is not exactly one REVOKE.
 pub fn decode(data: &[u8]) -> Result<RevokePayload, CodecError> {
-    if data.len() < 48 {
-        return Err(CodecError::TooShort { expected: 48, actual: data.len() });
-    }
-    let mut artifact_id = [0u8; 32];
-    artifact_id.copy_from_slice(&data[8..40]);
-    Ok(RevokePayload {
-        artifact_kind: data[0],
-        reason_code: u32::from_le_bytes([data[4], data[5], data[6], data[7]]),
-        artifact_id,
-        revoke_generation: u64::from_le_bytes(data[40..48].try_into().unwrap()),
+    decode_exact(data, |r| {
+        let artifact_kind = r.u8("artifact_kind")?;
+        r.reserved("revoke_reserved", 3)?;
+        Ok(RevokePayload {
+            artifact_kind,
+            reason_code: r.u32("reason_code")?,
+            artifact_id: r.array("artifact_id")?,
+            revoke_generation: r.u64("revoke_generation")?,
+        })
     })
 }

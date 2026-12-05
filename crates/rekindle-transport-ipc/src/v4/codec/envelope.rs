@@ -12,11 +12,7 @@
 //! 7. Verify body_len within lane max
 //! 8. Verify body_len at or above lane min
 
-use crate::v4::wire::constants::{
-    WIRE_VERSION, ENVELOPE_LEN, EMAC_LEN,
-    MAX_BODY_LEN_CONTROL, MAX_BODY_LEN_DATA, MAX_BODY_LEN_AUDIT, MAX_BODY_LEN_HANDOFF,
-    MIN_BODY_LEN_CONTROL, MIN_BODY_LEN_DATA, MIN_BODY_LEN_AUDIT, MIN_BODY_LEN_HANDOFF,
-};
+use crate::v4::wire::constants::{WIRE_VERSION, ENVELOPE_LEN, EMAC_LEN};
 use crate::v4::wire::envelope::{offsets, flags};
 use crate::v4::wire::lane::{Lane, UnknownLane};
 
@@ -131,7 +127,7 @@ pub fn parse_envelope(
     ]);
 
     // Step 7: body_len within lane max
-    let (min, max) = lane_body_bounds(lane);
+    let (min, max) = lane.body_bounds().into_inner();
     if body_len > max {
         return Err(EnvelopeError::FrameTooLarge { lane, body_len, max });
     }
@@ -148,16 +144,6 @@ pub fn parse_envelope(
         body_len,
         session_seq,
     })
-}
-
-/// Per-lane (min, max) body length bounds.
-fn lane_body_bounds(lane: Lane) -> (u32, u32) {
-    match lane {
-        Lane::Control => (MIN_BODY_LEN_CONTROL, MAX_BODY_LEN_CONTROL),
-        Lane::Data => (MIN_BODY_LEN_DATA, MAX_BODY_LEN_DATA),
-        Lane::Audit => (MIN_BODY_LEN_AUDIT, MAX_BODY_LEN_AUDIT),
-        Lane::Handoff => (MIN_BODY_LEN_HANDOFF, MAX_BODY_LEN_HANDOFF),
-    }
 }
 
 fn compute_emac(input: &[u8], key: &[u8; 32]) -> [u8; EMAC_LEN] {

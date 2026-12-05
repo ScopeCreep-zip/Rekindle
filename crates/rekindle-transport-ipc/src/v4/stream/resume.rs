@@ -1,7 +1,10 @@
 //! Stream resume protocol — eligibility tracking, evaluation, and cross-Session lineage.
 
 use std::collections::HashMap;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use crate::v4::clock::Instant;
+use crate::v4::stream::reassembler::Progress;
 
 // ── ResumeConfig ──────────────────────────────────────────────────
 
@@ -29,13 +32,13 @@ impl ResumeConfig {
 
 // ── ResumeState ───────────────────────────────────────────────────
 
-/// Per-suspended-Transfer state preserved for resume eligibility.
+/// Per-suspended-Transfer state preserved for resume eligibility: the
+/// receiver's own progress (delivered chunks, bytes, and the content
+/// hash aggregator over them), so a resumed transfer verifies as a whole.
 pub struct ResumeState {
     transfer_id: uuid::Uuid,
-    resume_from_byte: u64,
-    resume_from_chunk: u32,
+    progress: Progress,
     anchor_audit_link: [u8; 32],
-    anchor_content_hash: [u8; 32],
     suspended_at: Instant,
     eligibility_window: Duration,
 }
@@ -43,32 +46,28 @@ pub struct ResumeState {
 impl ResumeState {
     pub fn new(
         transfer_id: uuid::Uuid,
-        resume_from_byte: u64,
-        resume_from_chunk: u32,
+        progress: Progress,
         anchor_audit_link: [u8; 32],
-        anchor_content_hash: [u8; 32],
         suspended_at: Instant,
         eligibility_window: Duration,
     ) -> Self {
-        Self {
-            transfer_id,
-            resume_from_byte,
-            resume_from_chunk,
-            anchor_audit_link,
-            anchor_content_hash,
-            suspended_at,
-            eligibility_window,
-        }
+        Self { transfer_id, progress, anchor_audit_link, suspended_at, eligibility_window }
     }
 
     pub fn transfer_id(&self) -> uuid::Uuid { self.transfer_id }
-    pub fn resume_from_byte(&self) -> u64 { self.resume_from_byte }
-    pub fn resume_from_chunk(&self) -> u32 { self.resume_from_chunk }
+    /// Every chunk below this is held.
+    pub fn resume_from_chunk(&self) -> u64 { self.progress.next_chunk }
+    pub fn resume_from_byte(&self) -> u64 { self.progress.bytes }
     pub fn anchor_audit_link(&self) -> &[u8; 32] { &self.anchor_audit_link }
-    pub fn anchor_content_hash(&self) -> &[u8; 32] { &self.anchor_content_hash }
+    /// The content hash of the chunks held: the content anchor a resume
+    /// request must name.
+    pub fn anchor_content_hash(&self) -> [u8; 32] { self.progress.content_hash() }
 
-    pub fn is_expired(&self) -> bool {
-        self.suspended_at.elapsed() >= self.eligibility_window
+    /// Whether the transfer can no longer be resumed at `now`: its
+    /// eligibility window has passed since it was suspended.
+    #[must_use]
+    pub fn is_expired(&self, now: Instant) -> bool {
+        now.saturating_duration_since(self.suspended_at) >= self.eligibility_window
     }
 }
 
@@ -97,10 +96,10 @@ impl ResumeRegistry {
         self.entries.remove(&transfer_id).is_some()
     }
 
-    /// Garbage-collect expired entries. Returns count removed.
-    pub fn gc_expired(&mut self) -> usize {
+    /// Drop the entries expired at `now`. Returns the count removed.
+    pub fn gc_expired(&mut self, now: Instant) -> usize {
         let before = self.entries.len();
-        self.entries.retain(|_, state| !state.is_expired());
+        self.entries.retain(|_, state| !state.is_expired(now));
         before - self.entries.len()
     }
 
@@ -113,7 +112,8 @@ impl ResumeRegistry {
 
 #[derive(Debug)]
 pub enum ResumeDecision {
-    Accepted { resume_from_chunk: u32 },
+    /// The transfer continues from the receiver's recorded progress.
+    Accepted { from: Progress },
     Denied(ResumeDenialReason),
 }
 
@@ -125,7 +125,8 @@ pub enum ResumeDenialReason {
     ContentAnchorMismatch,
 }
 
-/// Evaluate a STREAM_RESUME request against the registry.
+/// Evaluate a STREAM_RESUME request, received at `now`, against the
+/// registry.
 ///
 /// Check order (determines which error surfaces first):
 /// 1. TransferId exists in registry
@@ -134,6 +135,7 @@ pub enum ResumeDenialReason {
 /// 4. Content hash anchor matches
 pub fn evaluate_resume_request(
     registry: &ResumeRegistry,
+    now: Instant,
     transfer_id: uuid::Uuid,
     claimed_audit_link: [u8; 32],
     claimed_content_hash: [u8; 32],
@@ -142,7 +144,7 @@ pub fn evaluate_resume_request(
         return ResumeDecision::Denied(ResumeDenialReason::TransferIdUnknown);
     };
 
-    if state.is_expired() {
+    if state.is_expired(now) {
         return ResumeDecision::Denied(ResumeDenialReason::ResumeWindowExpired);
     }
 
@@ -150,13 +152,11 @@ pub fn evaluate_resume_request(
         return ResumeDecision::Denied(ResumeDenialReason::AuditAnchorMismatch);
     }
 
-    if claimed_content_hash != state.anchor_content_hash {
+    if claimed_content_hash != state.anchor_content_hash() {
         return ResumeDecision::Denied(ResumeDenialReason::ContentAnchorMismatch);
     }
 
-    ResumeDecision::Accepted {
-        resume_from_chunk: state.resume_from_chunk,
-    }
+    ResumeDecision::Accepted { from: state.progress.clone() }
 }
 
 // ── Transfer Lineage ──────────────────────────────────────────────

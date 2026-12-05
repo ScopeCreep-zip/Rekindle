@@ -1,163 +1,180 @@
-//! AUDIT_REPLAY — selective retransmission, verification, and chain grafting.
+//! AUDIT_REPLAY — the retained packets answering a peer's AUDIT_GAP, and
+//! the verification of the packets a peer replays.
 //!
-//! `verify_and_graft` verifies replayed packets through the full
-//! EMAC → HeaderMAC → AEAD pipeline via `FrameDecoder::decode_body`,
-//! then computes LinkInputs and grafts them into the audit chain.
-//!
-//! Replay verification deliberately skips session_seq monotonicity
-//! (§6.4 step 6) because replayed packets carry their original
-//! session_seq values which are older than the current chain position.
+//! A replayed packet is accepted only when it is valid and was asked for:
+//! the read task, which alone holds the keys, verifies every one
+//! ([`verified_links`]), and the inbound chain takes only the links of
+//! sequences it is missing (`audit_reorder`).
 
-use crate::v4::codec::envelope;
-use crate::v4::io::decode::FrameDecoder;
-use crate::v4::wire::constants::{ENVELOPE_LEN, STREAM_HEADER_LEN};
-use crate::v4::wire::lane::Lane;
+use crate::v4::codec::audit::replay as codec;
+use crate::v4::codec::CodecError;
+use crate::v4::io::decode::{DecodeError, FrameDecoder};
 
-use super::chain::{AuditChain, LinkInput};
+use super::chain::LinkInput;
 use super::gap::MissingBitmap;
 use super::retention::RetentionBuffer;
 
-/// Result of building a replay from a retention buffer.
-#[derive(Debug)]
-pub enum ReplayResult {
-    Frames(Vec<Vec<u8>>),
-    Unfillable { missing_seqs: Vec<u64> },
+/// Sequences a gap names that are no longer retained: the peer's gap
+/// cannot be filled.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unfillable {
+    pub missing_seqs: Vec<u64>,
 }
 
-/// Build a replay containing only the frames marked missing in the bitmap.
-pub fn build_replay(
-    retention: &RetentionBuffer,
-    gap_start: u64,
-    gap_end: u64,
-    bitmap: &MissingBitmap,
-) -> ReplayResult {
-    let mut frames = Vec::new();
+/// The retained packets of every sequence `missing` names, in order,
+/// borrowed from `retention`.
+///
+/// # Errors
+///
+/// `Unfillable` naming every sequence no longer retained.
+pub fn replay_packets<'r>(
+    retention: &'r RetentionBuffer,
+    missing: &MissingBitmap,
+) -> Result<Vec<&'r [u8]>, Unfillable> {
+    let mut packets = Vec::new();
     let mut unfillable = Vec::new();
-
-    for seq in bitmap.missing_seqs() {
-        if seq < gap_start || seq > gap_end {
-            continue;
-        }
+    for seq in missing.missing_seqs() {
         match retention.get(seq) {
-            Some(frame) => frames.push(frame.to_vec()),
+            Some(packet) => packets.push(packet),
             None => unfillable.push(seq),
         }
     }
-
     if unfillable.is_empty() {
-        ReplayResult::Frames(frames)
+        Ok(packets)
     } else {
-        ReplayResult::Unfillable { missing_seqs: unfillable }
+        Err(Unfillable { missing_seqs: unfillable })
     }
 }
 
+/// Why an AUDIT_REPLAY's packets were not taken.
 #[derive(Debug)]
-pub enum GraftError {
-    AeadVerificationFailed { session_seq: u64 },
-    EnvelopeMacFailed { session_seq: u64 },
-    HeaderMacFailed { session_seq: u64 },
-    PacketTooShort { session_seq: u64 },
+pub enum ReplayRefused {
+    /// The payload is not one REPLAY.
+    Malformed(CodecError),
+    /// The packet at `index` is not one the peer sent in this session.
+    Unverified { index: usize, error: DecodeError },
 }
 
-/// Graft missing frames into a chain using pre-verified LinkInputs.
-///
-/// Pure chain operation — does not verify frame integrity. The caller
-/// verifies each frame before extracting the LinkInput. Use
-/// `verify_and_graft` for the production path.
-pub fn graft_frames(
-    chain: &mut AuditChain,
-    missing_frames: &[LinkInput],
-    post_gap_frames: &[LinkInput],
-) {
-    let mut all: Vec<LinkInput> = Vec::with_capacity(missing_frames.len() + post_gap_frames.len());
-    all.extend_from_slice(missing_frames);
-    all.extend_from_slice(post_gap_frames);
-    all.sort_by_key(|input| input.session_seq);
-    for input in &all {
-        chain.advance(*input);
+impl std::fmt::Display for ReplayRefused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Malformed(error) => write!(f, "malformed replay: {error}"),
+            Self::Unverified { index, error } => write!(f, "replayed packet {index} does not verify: {error:?}"),
+        }
     }
 }
 
-/// Verify replayed packets through the full EMAC → HeaderMAC → AEAD
-/// pipeline, extract LinkInputs, and graft them into the chain.
+/// The audit links of the packets the AUDIT_REPLAY `payload` carries, each
+/// verified as the live path would have verified it
+/// ([`FrameDecoder::verify_replayed`]).
 ///
-/// Uses `FrameDecoder::decode_body` for HeaderMAC + AEAD verification.
-/// Skips `verify_envelope` (which enforces monotonicity) because
-/// replayed packets carry original session_seq values.
+/// # Errors
 ///
-/// Each packet must be a complete wire Packet (Envelope + Body) as
-/// originally emitted. If any packet fails verification, the graft
-/// is aborted at that point.
-pub fn verify_and_graft(
-    chain: &mut AuditChain,
-    missing_packets: &[Vec<u8>],
-    post_gap_inputs: &[LinkInput],
-    decoder: &FrameDecoder,
-) -> Result<(), GraftError> {
-    for packet in missing_packets {
-        let input = verify_packet(packet, decoder)?;
-        chain.advance(input);
-    }
-    for input in post_gap_inputs {
-        chain.advance(*input);
-    }
-    Ok(())
+/// `ReplayRefused` at the first packet that does not verify: none of the
+/// replay is taken.
+pub fn verified_links(payload: &[u8], decoder: &FrameDecoder) -> Result<Vec<LinkInput>, ReplayRefused> {
+    let replay = codec::decode(payload).map_err(ReplayRefused::Malformed)?;
+    replay
+        .packets
+        .iter()
+        .enumerate()
+        .map(|(index, packet)| match decoder.verify_replayed(packet) {
+            Ok((_, link)) => Ok(link),
+            Err(error) => Err(ReplayRefused::Unverified { index, error }),
+        })
+        .collect()
 }
 
-/// Verify a single retained Packet and extract its LinkInput.
-///
-/// EMAC is verified via `parse_envelope` (no monotonicity state needed).
-/// HeaderMAC + AEAD are verified via `decoder.decode_body` which handles
-/// both Data lane (Header + AEAD) and non-Data lane (AEAD only) correctly.
-fn verify_packet(
-    packet: &[u8],
-    decoder: &FrameDecoder,
-) -> Result<LinkInput, GraftError> {
-    if packet.len() < ENVELOPE_LEN {
-        return Err(GraftError::PacketTooShort { session_seq: 0 });
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fixture::FramePipeline;
+    use crate::v4::crypto::keys::{DerivedKeys, EpochSecret};
+    use crate::v4::wire::constants::ENVELOPE_LEN;
+    use crate::v4::wire::frame_kind::{DatagramKind, StreamKind};
+    use crate::v4::wire::outbound::{OutboundFrame, Payload};
+
+    /// Packets one end sent, with the link each put in its outbound chain.
+    fn sent(pipeline: &FramePipeline) -> Vec<(Vec<u8>, LinkInput)> {
+        let frames = [
+            OutboundFrame::Datagram { kind: DatagramKind::Notify, payload: Payload::copy_of(b"small") },
+            OutboundFrame::Data {
+                stream_id: 3,
+                kind: StreamKind::Payload,
+                chunk_index: 0,
+                payload: Payload::copy_of(&[7; 300]),
+            },
+        ];
+        frames
+            .into_iter()
+            .map(|frame| {
+                let encoded = pipeline.encode(frame);
+                let link = encoded.link;
+                (encoded.into_wire_bytes(), link)
+            })
+            .collect()
     }
 
-    let envelope_bytes: [u8; ENVELOPE_LEN] = packet[..ENVELOPE_LEN]
-        .try_into()
-        .map_err(|_| GraftError::PacketTooShort { session_seq: 0 })?;
+    fn pipeline(secret: u8) -> FramePipeline {
+        FramePipeline::new(&DerivedKeys::derive(&EpochSecret::new([secret; 32])))
+    }
 
-    // EMAC verification — no monotonicity check (replay packets have old seq)
-    let env_info = envelope::parse_envelope(&envelope_bytes, decoder.envelope_key())
-        .map_err(|_| GraftError::EnvelopeMacFailed { session_seq: 0 })?;
+    fn replay_of(packets: &[&[u8]]) -> Vec<u8> {
+        let replay = codec::AuditReplayPayload { gap_id: uuid::Uuid::from_u128(1), packets: packets.to_vec() };
+        let mut buf = Vec::new();
+        codec::encode(&replay, &mut buf).expect("a small replay encodes");
+        buf
+    }
 
-    let body = &packet[ENVELOPE_LEN..];
+    #[test]
+    fn replayed_packets_give_the_links_their_sender_chained() {
+        let pipeline = pipeline(9);
+        let sent = sent(&pipeline);
+        let packets: Vec<&[u8]> = sent.iter().map(|(packet, _)| packet.as_slice()).collect();
 
-    // HeaderMAC + AEAD verification via FrameDecoder
-    decoder.decode_body(&envelope_bytes, &env_info, body)
-        .map_err(|e| {
-            use crate::v4::io::decode::DecodeError;
-            match e {
-                DecodeError::HeaderMacFailed => {
-                    GraftError::HeaderMacFailed { session_seq: env_info.session_seq }
-                }
-                DecodeError::AeadVerificationFailed => {
-                    GraftError::AeadVerificationFailed { session_seq: env_info.session_seq }
-                }
-                DecodeError::BodyTooShort { .. } => {
-                    GraftError::PacketTooShort { session_seq: env_info.session_seq }
-                }
-                _ => GraftError::AeadVerificationFailed { session_seq: env_info.session_seq },
-            }
-        })?;
+        let links = verified_links(&replay_of(&packets), pipeline.decoder()).expect("authentic packets verify");
+        assert_eq!(links, sent.iter().map(|(_, link)| *link).collect::<Vec<_>>());
+    }
 
-    // Compute hashes for the audit chain LinkInput
-    let envelope_hash = *blake3::hash(&envelope_bytes).as_bytes();
-    let header_hash = if env_info.lane == Lane::Data && body.len() >= STREAM_HEADER_LEN {
-        *blake3::hash(&body[..STREAM_HEADER_LEN]).as_bytes()
-    } else {
-        [0u8; 32]
-    };
-    let ciphertext_hash = *blake3::hash(body).as_bytes();
+    #[test]
+    fn a_replay_is_verified_again_after_its_packets_were_first_received() {
+        // The replay filter refuses a sequence twice on the live path; a
+        // replay carries sequences already seen there.
+        let mut pipeline = pipeline(9);
+        let sent = sent(&pipeline);
+        for (packet, _) in &sent {
+            pipeline.receive(packet).expect("the live path takes each packet once");
+        }
+        let packets: Vec<&[u8]> = sent.iter().map(|(packet, _)| packet.as_slice()).collect();
+        assert!(verified_links(&replay_of(&packets), pipeline.decoder()).is_ok());
+    }
 
-    Ok(LinkInput {
-        session_seq: env_info.session_seq,
-        envelope_hash,
-        header_hash,
-        ciphertext_hash,
-    })
+    #[test]
+    fn a_replay_with_one_altered_packet_is_refused_whole() {
+        let pipeline = pipeline(9);
+        let sent = sent(&pipeline);
+        // One byte altered in turn: the envelope, the stream header, the
+        // ciphertext, the tag.
+        let last = sent[1].0.len() - 1;
+        for at in [8, ENVELOPE_LEN + 4, ENVELOPE_LEN + 40, last] {
+            let mut altered = sent[1].0.clone();
+            altered[at] ^= 1;
+            let refused = verified_links(&replay_of(&[&sent[0].0, &altered]), pipeline.decoder());
+            assert!(matches!(refused, Err(ReplayRefused::Unverified { index: 1, .. })), "byte {at}: {refused:?}");
+        }
+    }
+
+    #[test]
+    fn packets_sealed_under_other_keys_are_refused() {
+        let (ours, theirs) = (pipeline(9), pipeline(8));
+        let sent = sent(&theirs);
+        let refused = verified_links(&replay_of(&[&sent[0].0]), ours.decoder());
+        assert!(matches!(refused, Err(ReplayRefused::Unverified { index: 0, .. })), "{refused:?}");
+    }
+
+    #[test]
+    fn bytes_that_are_not_one_replay_are_refused() {
+        let pipeline = pipeline(9);
+        assert!(matches!(verified_links(&[0; 7], pipeline.decoder()), Err(ReplayRefused::Malformed(_))));
+    }
 }

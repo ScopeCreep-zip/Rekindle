@@ -6,7 +6,8 @@ use crate::v4::codec::stream::reference as codec;
 use crate::v4::dedup::cache::ReceiverCache;
 use crate::v4::dedup::reference::{receiver_decision, ReceiverDecision};
 use crate::v4::handlers::HandlerError;
-use crate::v4::wire::outbound::{OutboundFrame, OutboundStreamKind};
+use crate::v4::wire::frame_kind::StreamKind;
+use crate::v4::wire::outbound::{OutboundFrame, Payload};
 
 pub fn handle(
     receiver_cache: &ReceiverCache,
@@ -15,7 +16,7 @@ pub fn handle(
     payload: &[u8],
 ) -> Result<(), HandlerError> {
     let reference = codec::decode(payload)
-        .map_err(|e| HandlerError::CodecFailed(format!("{e:?}")))?;
+        ?;
 
     let decision = receiver_decision(
         receiver_cache,
@@ -35,9 +36,9 @@ pub fn handle(
             };
             outbound.push(OutboundFrame::Data {
                 stream_id: header.stream_id,
-                kind: OutboundStreamKind::Ack,
+                kind: StreamKind::Ack,
                 chunk_index: 0,
-                payload: ack_codec::encode(&ack),
+                payload: Payload::write(|buf| ack_codec::encode(&ack, buf)),
             });
             Ok(())
         }

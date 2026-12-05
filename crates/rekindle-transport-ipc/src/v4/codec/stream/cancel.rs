@@ -1,3 +1,11 @@
+//! STREAM_CANCEL and STREAM_CANCEL_ACK codec: both carry how far the
+//! stream got; the frame kind tells them apart.
+//!
+//! Layout (32): transfer_id (16) | bytes_through (u64) | chunks_through
+//! (u32) | reserved (4).
+
+use crate::v4::codec::{decode_exact, CodecError};
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StreamCancelPayload {
     pub transfer_id: uuid::Uuid,
@@ -5,27 +13,24 @@ pub struct StreamCancelPayload {
     pub chunks_through: u32,
 }
 
-pub fn encode(p: &StreamCancelPayload) -> Vec<u8> {
-    let mut buf = Vec::with_capacity(32);
-    buf.extend_from_slice(p.transfer_id.as_bytes());          // 0..16
-    buf.extend_from_slice(&p.bytes_through.to_le_bytes());    // 16..24
-    buf.extend_from_slice(&p.chunks_through.to_le_bytes());   // 24..28
-    buf.extend_from_slice(&[0u8; 4]);                         // 28..32 reserved
-    buf
+/// Append the CANCEL or CANCEL_ACK to `buf`.
+pub fn encode(p: &StreamCancelPayload, buf: &mut Vec<u8>) {
+    buf.extend_from_slice(p.transfer_id.as_bytes());
+    buf.extend_from_slice(&p.bytes_through.to_le_bytes());
+    buf.extend_from_slice(&p.chunks_through.to_le_bytes());
+    buf.extend_from_slice(&[0u8; 4]);
 }
 
+/// # Errors
+///
+/// A `CodecError` for a payload that is not exactly one CANCEL or
+/// CANCEL_ACK.
 pub fn decode(buf: &[u8]) -> Result<StreamCancelPayload, CodecError> {
-    if buf.len() < 32 {
-        return Err(CodecError::TooShort { expected: 32, got: buf.len() });
-    }
-    Ok(StreamCancelPayload {
-        transfer_id: uuid::Uuid::from_bytes(buf[0..16].try_into().unwrap()),
-        bytes_through: u64::from_le_bytes(buf[16..24].try_into().unwrap()),
-        chunks_through: u32::from_le_bytes(buf[24..28].try_into().unwrap()),
+    decode_exact(buf, |r| {
+        let transfer_id = r.uuid("transfer_id")?;
+        let bytes_through = r.u64("bytes_through")?;
+        let chunks_through = r.u32("chunks_through")?;
+        r.reserved("cancel_reserved", 4)?;
+        Ok(StreamCancelPayload { transfer_id, bytes_through, chunks_through })
     })
-}
-
-#[derive(Debug)]
-pub enum CodecError {
-    TooShort { expected: usize, got: usize },
 }

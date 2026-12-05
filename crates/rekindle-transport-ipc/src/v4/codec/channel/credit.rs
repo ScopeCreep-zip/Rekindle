@@ -1,3 +1,11 @@
+//! CHANNEL_CREDIT codec.
+//!
+//! Layout (24): scope (u8) | lane_or_stream_id (u8) | reserved (2) |
+//! credit_bytes (u32) | credit_frames (u32) | reserved (4) |
+//! credit_generation (u64).
+
+use crate::v4::codec::{decode_exact, CodecError};
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CreditPayload {
     pub scope: u8,
@@ -7,32 +15,34 @@ pub struct CreditPayload {
     pub credit_generation: u64,
 }
 
-pub fn encode(p: &CreditPayload) -> Vec<u8> {
-    let mut buf = Vec::with_capacity(24);
-    buf.push(p.scope);                                            // 0
-    buf.push(p.lane_or_stream_id);                                // 1
-    buf.extend_from_slice(&[0u8; 2]);                             // 2..4 reserved
-    buf.extend_from_slice(&p.credit_bytes.to_le_bytes());         // 4..8
-    buf.extend_from_slice(&p.credit_frames.to_le_bytes());        // 8..12
-    buf.extend_from_slice(&[0u8; 4]);                             // 12..16 reserved
-    buf.extend_from_slice(&p.credit_generation.to_le_bytes());    // 16..24
-    buf
+/// Append the CREDIT to `buf`.
+pub fn encode(p: &CreditPayload, buf: &mut Vec<u8>) {
+    buf.push(p.scope);
+    buf.push(p.lane_or_stream_id);
+    buf.extend_from_slice(&[0u8; 2]);
+    buf.extend_from_slice(&p.credit_bytes.to_le_bytes());
+    buf.extend_from_slice(&p.credit_frames.to_le_bytes());
+    buf.extend_from_slice(&[0u8; 4]);
+    buf.extend_from_slice(&p.credit_generation.to_le_bytes());
 }
 
+/// # Errors
+///
+/// A `CodecError` for a payload that is not exactly one CREDIT.
 pub fn decode(buf: &[u8]) -> Result<CreditPayload, CodecError> {
-    if buf.len() < 24 {
-        return Err(CodecError::TooShort { expected: 24, got: buf.len() });
-    }
-    Ok(CreditPayload {
-        scope: buf[0],
-        lane_or_stream_id: buf[1],
-        credit_bytes: u32::from_le_bytes(buf[4..8].try_into().unwrap()),
-        credit_frames: u32::from_le_bytes(buf[8..12].try_into().unwrap()),
-        credit_generation: u64::from_le_bytes(buf[16..24].try_into().unwrap()),
+    decode_exact(buf, |r| {
+        let scope = r.u8("scope")?;
+        let lane_or_stream_id = r.u8("lane_or_stream_id")?;
+        r.reserved("credit_reserved", 2)?;
+        let credit_bytes = r.u32("credit_bytes")?;
+        let credit_frames = r.u32("credit_frames")?;
+        r.reserved("credit_reserved", 4)?;
+        Ok(CreditPayload {
+            scope,
+            lane_or_stream_id,
+            credit_bytes,
+            credit_frames,
+            credit_generation: r.u64("credit_generation")?,
+        })
     })
-}
-
-#[derive(Debug)]
-pub enum CodecError {
-    TooShort { expected: usize, got: usize },
 }

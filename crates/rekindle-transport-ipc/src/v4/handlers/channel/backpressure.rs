@@ -11,7 +11,7 @@ pub fn handle_assert(
     payload: &[u8],
 ) -> Result<(), HandlerError> {
     let bp = codec::decode(payload)
-        .map_err(|e| HandlerError::CodecFailed(format!("{e:?}")))?;
+        ?;
 
     let severity = match bp.severity {
         0x02 => Severity::Urgent,

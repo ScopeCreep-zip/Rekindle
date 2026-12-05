@@ -17,8 +17,10 @@
 //! 2. Encrypted CHANNEL_HELLO/HELLO_ACK exchange (via Noise stateless transport)
 //! 3. Capability + clearance reconciliation, AEAD algorithm selection, key derivation
 //!
-//! After phase 3, the Noise transport state is dropped. All subsequent traffic
-//! uses HKDF-derived keys through the v3 Envelope+AEAD pipeline.
+//! After phase 3, the Noise transport state is dropped. The session's first
+//! epoch secret derives from the handshake's two raw transport keys, salted
+//! with its hash (`EpochSecret::of_handshake`); every frame after it is
+//! sealed under keys derived from an epoch secret.
 
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
@@ -26,18 +28,23 @@ use std::sync::atomic::AtomicU64;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 use rekindle_aead::BulkAead as _;
-use crate::v4::codec::aead::FrameCipher;
+use crate::v4::bulk::Class;
+use crate::v4::codec::aead::{AeadAlgorithm, AeadError};
 use crate::v4::codec::channel::{hello, hello_ack};
-use crate::v4::crypto::keys::{derive_all_keys, DerivedKeys};
+use crate::v4::crypto::keys::{DerivedKeys, EpochSecret};
 use crate::v4::crypto::noise::{
-    build_initiator, build_responder, generate_keypair, NoiseError,
+    build_initiator, build_responder, NoiseError,
 };
+use crate::v4::session::admission::{
+    peer_id_of, AdmissionRequest, Holds, PeerAdmission, PeerPair, Refusal,
+};
+use crate::v4::socket::PeerCredentials;
 use crate::v4::session::SessionRole;
 use crate::v4::io::decode::FrameDecoder;
 use crate::v4::io::encode::{EpochKeys, FrameEncoder};
 use crate::v4::wire::capability::CapabilityBits;
 use crate::v4::wire::clearance::Clearance;
-use crate::v4::wire::constants::{DIRECTION_ID_D2L, DIRECTION_ID_L2D};
+use crate::v4::wire::constants::WIRE_VERSION;
 
 /// Configuration for one side of a handshake.
 ///
@@ -49,10 +56,53 @@ use crate::v4::wire::constants::{DIRECTION_ID_D2L, DIRECTION_ID_L2D};
 pub struct HandshakeConfig {
     pub capabilities: CapabilityBits,
     pub clearance: Clearance,
-    /// Explicit AEAD algorithm preference. When `Some`, the negotiation
-    /// uses this algorithm instead of runtime-probing. Takes precedence
-    /// over the runtime probe but NOT over FIPS mode. `None` = runtime probe.
-    pub preferred_aead: Option<u8>,
+    /// The AEAD a listener selects in place of its runtime probe; FIPS
+    /// mode overrides it. `None` leaves the choice to the probe.
+    pub preferred_aead: Option<AeadAlgorithm>,
+    /// The users a dialler accepts a listener running as, checked on the
+    /// listener's kernel credentials (`socket::PeerCredentials`) before
+    /// msg1 is written: a process that bound the socket path as another
+    /// user receives nothing from the dialler. Default:
+    /// [`ListenerUid::Same`].
+    pub listener_uid: ListenerUid,
+    /// The class of traffic this end's session carries: a dialler's
+    /// own, and a listener's for a dialler its admission policy names no
+    /// class for (`session::admission`). Each end's class orders its own
+    /// bulk buffers and workers; it is not sent to the peer.
+    pub class: Class,
+    /// How long the whole handshake may take, from the first message to
+    /// the last. Default: [`HANDSHAKE_DEADLINE`].
+    pub deadline: std::time::Duration,
+}
+
+/// How long a handshake may take unless its configuration says otherwise:
+/// two round trips on a local socket and the listener's admission
+/// decision, on a machine however loaded.
+pub const HANDSHAKE_DEADLINE: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// The users a dialler accepts a listener running as.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ListenerUid {
+    /// The dialler's own user.
+    #[default]
+    Same,
+    /// Exactly this uid (a system service the dialler's user reaches).
+    Is(u32),
+    /// Any user: the listener's Noise key alone identifies it.
+    Any,
+}
+
+impl ListenerUid {
+    /// Whether a listener with `listener` credentials is accepted by a
+    /// dialler with `local` credentials.
+    #[must_use]
+    pub fn admits(self, local: PeerCredentials, listener: PeerCredentials) -> bool {
+        match self {
+            Self::Same => listener.uid == local.uid,
+            Self::Is(uid) => listener.uid == uid,
+            Self::Any => true,
+        }
+    }
 }
 
 impl HandshakeConfig {
@@ -63,23 +113,44 @@ impl HandshakeConfig {
             capabilities,
             clearance,
             preferred_aead: None,
+            listener_uid: ListenerUid::Same,
+            class: Class::default(),
+            deadline: HANDSHAKE_DEADLINE,
         }
     }
 
+    /// Set the class of traffic this end's session carries.
+    #[must_use]
+    pub fn with_class(mut self, class: Class) -> Self {
+        self.class = class;
+        self
+    }
+
+    /// Set how long the handshake may take.
+    #[must_use]
+    pub fn with_deadline(mut self, deadline: std::time::Duration) -> Self {
+        self.deadline = deadline;
+        self
+    }
+
     /// Set the preferred AEAD algorithm.
-    pub fn with_preferred_aead(mut self, aead: u8) -> Self {
+    #[must_use]
+    pub fn with_preferred_aead(mut self, aead: AeadAlgorithm) -> Self {
         self.preferred_aead = Some(aead);
+        self
+    }
+
+    /// Set the users a dialler accepts a listener running as.
+    #[must_use]
+    pub fn with_listener_uid(mut self, listener_uid: ListenerUid) -> Self {
+        self.listener_uid = listener_uid;
         self
     }
 }
 
 impl Default for HandshakeConfig {
     fn default() -> Self {
-        Self {
-            capabilities: CapabilityBits::MANDATORY_V1,
-            clearance: Clearance::Internal,
-            preferred_aead: None,
-        }
+        Self::new(CapabilityBits::MANDATORY_V1, Clearance::Internal)
     }
 }
 
@@ -94,15 +165,32 @@ impl Default for HandshakeConfig {
 /// the encoder/decoder into tasks.
 pub struct HandshakeResult {
     pub session_id: uuid::Uuid,
+    /// This peer's id: [`peer_id_of`] its static public key.
     pub local_peer_id: [u8; 32],
+    /// The remote peer's id: [`peer_id_of`] the static key Noise
+    /// authenticated for it, never a value the peer declares.
     pub remote_peer_id: [u8; 32],
+    /// The name the listener's admission policy knows the dialler by
+    /// (listener side only; `None` on the dialler and for an unnamed peer).
+    pub principal: Option<Arc<str>>,
+    /// The quota slots the admission took (listener side only): kept for
+    /// the session's life, released when they are dropped.
+    pub holds: Holds,
     pub active_capabilities: CapabilityBits,
     pub agreed_clearance: Clearance,
-    pub agreed_aead: u8,
+    pub agreed_aead: AeadAlgorithm,
+    /// The class of traffic this end's session carries: the dialler's
+    /// own; on the listener, the one its admission named for the dialler,
+    /// or its configured one.
+    pub class: Class,
+    /// The Noise transcript hash: both ends' proof they ran the same
+    /// handshake, and the audit chains' first anchor. Not a secret.
     pub handshake_hash: [u8; 32],
-    /// All 9 HKDF-derived keys. Retained for audit chain (audit keys),
-    /// handoff MAC (handoff key), and key rotation (re-derivation input).
-    /// NOT used for cipher construction — that's done by encoder/decoder.
+    /// The first key epoch's secret; a key rotation derives the next from
+    /// it.
+    pub secret: EpochSecret,
+    /// The first epoch's keys, derived from `secret`: the audit chains'
+    /// keys and the handoff key (the encoder and decoder hold their own).
     pub keys: DerivedKeys,
     /// Outbound encoder with correct direction + algorithm.
     /// Server: l2d keys, DIRECTION_ID_L2D. Client: d2l keys, DIRECTION_ID_D2L.
@@ -121,6 +209,9 @@ impl std::fmt::Debug for HandshakeResult {
             .field("active_capabilities", &self.active_capabilities)
             .field("agreed_clearance", &self.agreed_clearance)
             .field("agreed_aead", &self.agreed_aead)
+            .field("class", &self.class)
+            .field("principal", &self.principal)
+            .field("holds", &self.holds.len())
             .finish_non_exhaustive()
     }
 }
@@ -129,72 +220,255 @@ impl std::fmt::Debug for HandshakeResult {
 #[derive(Debug)]
 pub enum HandshakeError {
     Timeout,
-    NoiseFailed { detail: String },
+    /// The Noise handshake state could not be built from this end's keys.
+    NoiseSetup(NoiseError),
+    /// Noise refused a handshake message at `step`: a peer holding another
+    /// key, a tampered message, a different prologue.
+    Noise { step: &'static str, source: snow::Error },
+    /// A handshake message's length prefix exceeds a Noise message.
+    NoiseMessageTooLarge { len: usize },
+    /// Noise authenticated no 32-byte static key for the remote peer.
+    RemoteStaticMissing,
     CapabilityMismatch { missing: CapabilityBits },
+    /// The listener's admission policy holds no registration for the
+    /// dialler's key and admits no unregistered key.
     PeerUnregistered,
+    /// The dialler does not run as a user the listener admits.
     PeerUidDisallowed,
+    /// The registration of the dialler's key expired.
+    PeerKeyExpired,
+    /// The dialler already holds as many sessions as its quota allows.
+    PeerQuotaExhausted,
+    /// The listener agreed a clearance above the one the dialler proposed.
     PeerClearanceMismatch,
+    /// A HELLO or HELLO_ACK names a peer id other than [`peer_id_of`] the
+    /// static key Noise authenticated for that peer.
+    PeerKeyMismatch,
     TranscriptMismatch,
+    /// The peer's HELLO or HELLO_ACK names another wire version.
     WireVersionUnsupported,
-    InvalidCredentials,
-    SubstrateError { detail: String },
-    CipherInitFailed { detail: String },
+    /// The peer's HELLO or HELLO_ACK does not decode.
+    Malformed(crate::v4::codec::CodecError),
+    /// The connection's kernel credentials could not be read or bound into
+    /// the prologue (`FailureCode::HandshakeInvalidCredentials`).
+    InvalidCredentials(CredentialError),
+    /// The stream failed under the handshake (an end-of-stream read is the
+    /// dialler's view of a listener closing without answering).
+    Substrate(std::io::Error),
+    /// A session cipher's key could not be set up.
+    CipherInitFailed(AeadError),
+}
+
+impl From<AeadError> for HandshakeError {
+    fn from(error: AeadError) -> Self {
+        Self::CipherInitFailed(error)
+    }
+}
+
+impl HandshakeError {
+    /// The wire's failure code for this failure.
+    #[must_use]
+    pub fn code(&self) -> crate::v4::wire::failure::FailureCode {
+        use crate::v4::wire::failure::FailureCode;
+        match self {
+            Self::Timeout => FailureCode::HandshakeTimeout,
+            Self::NoiseSetup(_) | Self::Noise { .. } | Self::NoiseMessageTooLarge { .. } | Self::RemoteStaticMissing => {
+                FailureCode::HandshakeNoiseFailed
+            }
+            Self::CapabilityMismatch { .. } => FailureCode::CapabilityMismatch,
+            Self::PeerUnregistered => FailureCode::PeerUnregistered,
+            Self::PeerUidDisallowed => FailureCode::PeerUidDisallowed,
+            Self::PeerKeyExpired => FailureCode::PeerKeyExpired,
+            Self::PeerQuotaExhausted => FailureCode::PeerQuotaExhausted,
+            Self::PeerClearanceMismatch => FailureCode::PeerClearanceMismatch,
+            Self::PeerKeyMismatch => FailureCode::PeerKeyMismatch,
+            Self::TranscriptMismatch => FailureCode::HandshakeTranscriptMismatch,
+            Self::WireVersionUnsupported => FailureCode::WireVersionUnsupported,
+            Self::Malformed(_) => FailureCode::FrameMalformed,
+            Self::InvalidCredentials(_) => FailureCode::HandshakeInvalidCredentials,
+            Self::CipherInitFailed(_) => FailureCode::HandshakeCipherInitFailed,
+            Self::Substrate(error) => FailureCode::of_io(error.kind()),
+        }
+    }
+}
+
+/// Why a connection's credentials were refused.
+#[derive(Debug)]
+pub enum CredentialError {
+    /// The kernel did not report the peer's credentials.
+    Unavailable(crate::v4::socket::SocketError),
+    /// The credentials cannot be bound into the prologue.
+    Prologue(crate::v4::crypto::noise::PrologueError),
+}
+
+impl std::fmt::Display for CredentialError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Unavailable(_) => f.write_str("peer credentials unavailable"),
+            Self::Prologue(_) => f.write_str("credentials cannot be bound into the prologue"),
+        }
+    }
+}
+
+impl std::error::Error for CredentialError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Unavailable(e) => Some(e),
+            Self::Prologue(e) => Some(e),
+        }
+    }
+}
+
+impl std::fmt::Display for HandshakeError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Timeout => f.write_str("handshake timed out"),
+            Self::NoiseSetup(_) => f.write_str("noise handshake could not be set up"),
+            Self::Noise { step, .. } => write!(f, "noise handshake failed at {step}"),
+            Self::NoiseMessageTooLarge { len } => write!(f, "noise message of {len} bytes exceeds {MAX_NOISE_MESSAGE}"),
+            Self::RemoteStaticMissing => f.write_str("noise authenticated no remote static key"),
+            Self::CapabilityMismatch { missing } => write!(f, "mandatory capabilities missing: {missing:?}"),
+            Self::PeerUnregistered => f.write_str("peer key is not registered"),
+            Self::PeerUidDisallowed => f.write_str("peer user is not admitted"),
+            Self::PeerKeyExpired => f.write_str("peer key registration expired"),
+            Self::PeerQuotaExhausted => f.write_str("peer session quota exhausted"),
+            Self::PeerClearanceMismatch => f.write_str("listener agreed a clearance above the proposal"),
+            Self::PeerKeyMismatch => f.write_str("hello names a peer other than the authenticated key"),
+            Self::TranscriptMismatch => f.write_str("handshake transcripts differ"),
+            Self::WireVersionUnsupported => f.write_str("peer speaks another wire version"),
+            Self::Malformed(e) => write!(f, "malformed hello: {e}"),
+            Self::InvalidCredentials(_) => f.write_str("connection credentials refused"),
+            Self::Substrate(_) => f.write_str("stream failed during the handshake"),
+            Self::CipherInitFailed(_) => f.write_str("session cipher could not be set up"),
+        }
+    }
+}
+
+impl std::error::Error for HandshakeError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::InvalidCredentials(e) => Some(e),
+            Self::Substrate(e) => Some(e),
+            Self::Malformed(e) => Some(e),
+            Self::CipherInitFailed(e) => Some(e),
+            Self::NoiseSetup(e) => Some(e),
+            Self::Noise { source, .. } => Some(source),
+            Self::Timeout
+            | Self::NoiseMessageTooLarge { .. }
+            | Self::RemoteStaticMissing
+            | Self::CapabilityMismatch { .. }
+            | Self::PeerUnregistered
+            | Self::PeerUidDisallowed
+            | Self::PeerKeyExpired
+            | Self::PeerQuotaExhausted
+            | Self::PeerClearanceMismatch
+            | Self::PeerKeyMismatch
+            | Self::TranscriptMismatch
+            | Self::WireVersionUnsupported => None,
+        }
+    }
+}
+
+/// The longest Noise message.
+const MAX_NOISE_MESSAGE: usize = 65535;
+
+/// A Noise refusal at `step`.
+fn noise(step: &'static str) -> impl FnOnce(snow::Error) -> HandshakeError {
+    move |source| HandshakeError::Noise { step, source }
+}
+
+/// What a finished Noise handshake gives the session: its transcript hash,
+/// the first epoch's secret (from the handshake's key agreement, never the
+/// hash), and the transport that seals the HELLO exchange.
+struct Agreed {
+    hash: [u8; 32],
+    secret: EpochSecret,
+    transport: snow::StatelessTransportState,
+}
+
+impl Agreed {
+    fn of(mut hs: snow::HandshakeState) -> Result<Self, HandshakeError> {
+        let hash: [u8; 32] = hs.get_handshake_hash().try_into().expect("Noise_IK_25519_AESGCM_SHA256 hashes to 32 bytes");
+        let split = zeroize::Zeroizing::new(hs.dangerously_get_raw_split());
+        let secret = EpochSecret::of_handshake(&split, &hash);
+        let transport = hs.into_stateless_transport_mode().map_err(noise("transport mode"))?;
+        Ok(Self { hash, secret, transport })
+    }
+}
+
+/// The peer's kernel credentials on `stream`, and the prologue binding them
+/// with this end's `local` credentials, as both ends build it.
+///
+/// # Errors
+///
+/// `InvalidCredentials` when the credentials are unavailable or cannot be
+/// bound.
+pub fn bind_credentials(
+    stream: &tokio::net::UnixStream,
+    local: PeerCredentials,
+) -> Result<(PeerCredentials, Vec<u8>), HandshakeError> {
+    let peer = crate::v4::socket::extract_ucred(stream)
+        .map_err(|e| HandshakeError::InvalidCredentials(CredentialError::Unavailable(e)))?;
+    let prologue = crate::v4::crypto::noise::build_prologue(local, peer)
+        .map_err(|e| HandshakeError::InvalidCredentials(CredentialError::Prologue(e)))?;
+    Ok((peer, prologue))
 }
 
 impl From<NoiseError> for HandshakeError {
     fn from(e: NoiseError) -> Self {
-        Self::NoiseFailed { detail: format!("{e:?}") }
+        Self::NoiseSetup(e)
     }
 }
 
 impl From<std::io::Error> for HandshakeError {
     fn from(e: std::io::Error) -> Self {
-        Self::SubstrateError { detail: format!("{e}") }
+        Self::Substrate(e)
     }
+}
+
+impl From<Refusal> for HandshakeError {
+    fn from(refusal: Refusal) -> Self {
+        match refusal {
+            Refusal::Unregistered => Self::PeerUnregistered,
+            Refusal::UidDisallowed => Self::PeerUidDisallowed,
+            Refusal::Expired => Self::PeerKeyExpired,
+            Refusal::QuotaExhausted => Self::PeerQuotaExhausted,
+        }
+    }
+}
+
+/// The 32-byte static public key Noise authenticated for the remote peer.
+fn remote_static_key(hs: &snow::HandshakeState) -> Result<[u8; 32], HandshakeError> {
+    hs.get_remote_static()
+        .and_then(|key| <[u8; 32]>::try_from(key).ok())
+        .ok_or(HandshakeError::RemoteStaticMissing)
 }
 
 // ── AEAD algorithm negotiation ──────────────────────────────────
 
-/// AEAD algorithm codes on the wire (HELLO_ACK.agreed_aead field).
-pub const AEAD_CODE_AES256GCM: u8 = 0x01;
-pub const AEAD_CODE_AEGIS128L: u8 = 0x03;
-pub const AEAD_CODE_AEGIS128X2: u8 = 0x04;
-
-/// Select the highest-performance AEAD both sides support.
-/// FIPS mode forces AES-256-GCM regardless of AEGIS availability.
+/// The AEAD a listener selects for a session with `active` capabilities.
 ///
-/// When AEGIS is available, probes both AEGIS-128L and AEGIS-128X2
-/// at runtime and selects the faster one for this CPU. X2 is the
-/// 2-way parallel variant that benefits from VAES (Zen 3+, Ice Lake+).
-/// On CPUs with a single AES execution port (Coffee Lake, Zen 2),
-/// 128L is faster because X2's 2x round count serializes on the port.
-/// The probe runs once per process and is cached.
-fn negotiate_aead(active: CapabilityBits, preferred: Option<u8>) -> u8 {
-    // 1. FIPS/regulatory override — always wins, no choice.
+/// FIPS mode forces AES-256-GCM. Otherwise, with AEGIS active, the
+/// listener's `preferred` algorithm is used, or without one the faster
+/// AEGIS variant on this CPU ([`probe_best_aegis`]). Without AEGIS, or
+/// with AES-256-GCM preferred, the session uses AES-256-GCM.
+fn negotiate_aead(active: CapabilityBits, preferred: Option<AeadAlgorithm>) -> AeadAlgorithm {
     if active.contains(CapabilityBits::FIPS_MODE) {
-        return AEAD_CODE_AES256GCM;
+        return AeadAlgorithm::Aes256Gcm;
     }
-    // 2. Explicit user/system preference — honored if the capability exists.
-    if let Some(pref) = preferred {
-        match pref {
-            AEAD_CODE_AEGIS128L | AEAD_CODE_AEGIS128X2
-                if active.contains(CapabilityBits::AEAD_AEGIS128L) => return pref,
-            AEAD_CODE_AES256GCM => return AEAD_CODE_AES256GCM,
-            _ => {} // unknown preference, fall through to probe
-        }
+    match (preferred, active.contains(CapabilityBits::AEAD_AEGIS128L)) {
+        (Some(AeadAlgorithm::Aes256Gcm), _) | (_, false) => AeadAlgorithm::Aes256Gcm,
+        (Some(aegis @ (AeadAlgorithm::Aegis128L | AeadAlgorithm::Aegis128X2)), true) => aegis,
+        (None, true) => probe_best_aegis(),
     }
-    // 3. Runtime probe — pick the fastest available.
-    if active.contains(CapabilityBits::AEAD_AEGIS128L) {
-        return probe_best_aegis();
-    }
-    AEAD_CODE_AES256GCM
 }
 
-/// Probe AEGIS-128L vs AEGIS-128X2 throughput and return the faster one.
-/// Cached in a OnceLock — runs once per process.
-fn probe_best_aegis() -> u8 {
+/// The faster of AEGIS-128L and AEGIS-128X2 on this CPU, measured once per
+/// process. X2, the 2-way parallel variant, gains from VAES; on a CPU with
+/// one AES execution port its doubled rounds serialize and 128L is faster.
+fn probe_best_aegis() -> AeadAlgorithm {
     use std::sync::OnceLock;
-    static BEST: OnceLock<u8> = OnceLock::new();
+    static BEST: OnceLock<AeadAlgorithm> = OnceLock::new();
     *BEST.get_or_init(|| {
         let key_128l = rekindle_aead::aegis128l::Aegis128LKey::new(&[0x42; 16]);
         let key_x2 = rekindle_aead::aegis128x2::Aegis128X2Key::new(&[0x42; 16]);
@@ -218,17 +492,18 @@ fn probe_best_aegis() -> u8 {
         let mut ct = vec![0u8; probe_data.len()];
         let mut tag = [0u8; 16];
 
-        let start_l = std::time::Instant::now();
+        use crate::v4::clock::now;
+        let start_l = now();
         for _ in 0..rounds {
             let _ = key_128l.seal_detached(&nonce_l, &aad, &probe_data, &mut ct, &mut tag);
         }
-        let elapsed_l = start_l.elapsed();
+        let elapsed_l = now().saturating_duration_since(start_l);
 
-        let start_x2 = std::time::Instant::now();
+        let start_x2 = now();
         for _ in 0..rounds {
             let _ = key_x2.seal_detached(&nonce_x2, &aad, &probe_data, &mut ct, &mut tag);
         }
-        let elapsed_x2 = start_x2.elapsed();
+        let elapsed_x2 = now().saturating_duration_since(start_x2);
 
         if elapsed_x2 < elapsed_l {
             tracing::info!(
@@ -236,98 +511,32 @@ fn probe_best_aegis() -> u8 {
                 aegis128x2_ns = elapsed_x2.as_nanos(),
                 "AEAD probe: AEGIS-128X2 faster — selecting X2"
             );
-            AEAD_CODE_AEGIS128X2
+            AeadAlgorithm::Aegis128X2
         } else {
             tracing::info!(
                 aegis128l_ns = elapsed_l.as_nanos(),
                 aegis128x2_ns = elapsed_x2.as_nanos(),
                 "AEAD probe: AEGIS-128L faster — selecting 128L"
             );
-            AEAD_CODE_AEGIS128L
+            AeadAlgorithm::Aegis128L
         }
     })
 }
 
-/// Construct a FrameCipher from the negotiated AEAD code and key bytes.
-/// Public for BulkReceiver cipher construction in server.rs and client/mod.rs
-/// which must use the same algorithm the handshake negotiated.
-pub fn build_bulk_cipher(
-    aead_code: u8,
-    key_bytes: &[u8; 32],
-    direction_id: [u8; 4],
-) -> Result<FrameCipher, HandshakeError> {
-    match aead_code {
-        AEAD_CODE_AEGIS128X2 => Ok(FrameCipher::aegis128x2(key_bytes, direction_id)),
-        AEAD_CODE_AEGIS128L => {
-            let key_16: [u8; 16] = key_bytes[..16].try_into().expect("32 >= 16");
-            let key = rekindle_aead::aegis128l::Aegis128LKey::new(&key_16);
-            Ok(FrameCipher::new(Arc::new(key), direction_id))
-        }
-        AEAD_CODE_AES256GCM | _ => {
-            FrameCipher::aes256gcm(key_bytes, direction_id)
-                .map_err(|e| HandshakeError::CipherInitFailed { detail: format!("{e:?}") })
-        }
-    }
-}
-
-/// Build EpochKeys for one direction (encoder or decoder) from DerivedKeys.
+/// The encoder and decoder of a peer in `role` under `algorithm`: it seals
+/// with the keys of what it sends and opens with the keys of what it
+/// receives (`DerivedKeys::outbound`, `DerivedKeys::inbound`).
 ///
-/// Used by key rotation handlers to construct epoch-aware key material
-/// without importing wire constants. The direction mapping (role → d2l/l2d)
-/// is the SSOT defined here, not in handler code.
+/// # Errors
 ///
-/// `for_encoder`: true = our outbound direction, false = their outbound (our inbound).
-pub fn build_epoch_keys(
-    keys: &DerivedKeys,
-    role: SessionRole,
-    aead_code: u8,
-    for_encoder: bool,
-) -> Result<EpochKeys, HandshakeError> {
-    let (env_key, hdr_key, stream_key, dir) = match (role, for_encoder) {
-        (SessionRole::Dialler, true)  => (keys.envelope_d2l, keys.header_d2l, &keys.stream_d2l, DIRECTION_ID_D2L),
-        (SessionRole::Listener, true) => (keys.envelope_l2d, keys.header_l2d, &keys.stream_l2d, DIRECTION_ID_L2D),
-        (SessionRole::Dialler, false) => (keys.envelope_l2d, keys.header_l2d, &keys.stream_l2d, DIRECTION_ID_L2D),
-        (SessionRole::Listener, false)=> (keys.envelope_d2l, keys.header_d2l, &keys.stream_d2l, DIRECTION_ID_D2L),
-    };
-
-    let cipher = build_bulk_cipher(aead_code, stream_key, dir)?;
-    tracing::debug!(
-        role = ?role,
-        for_encoder,
-        envelope_key_fp = %hex::encode(&env_key[..8]),
-        header_key_fp = %hex::encode(&hdr_key[..8]),
-        direction = %hex::encode(dir),
-        "build_epoch_keys: constructed"
-    );
-    Ok(EpochKeys { envelope_key: env_key, header_key: hdr_key, cipher })
-}
-
-/// Build encoder + decoder for a specific role after key derivation.
-///
-/// `pub(crate)` so test helpers can construct real encoder/decoder from
-/// real HKDF-derived keys without running the full Noise exchange.
+/// `CipherInitFailed` when a cipher's key cannot be set up.
 pub fn build_encoder_decoder(
     keys: &DerivedKeys,
-    aead_code: u8,
-    is_dialler: bool,
+    algorithm: AeadAlgorithm,
+    role: SessionRole,
 ) -> Result<(FrameEncoder, FrameDecoder), HandshakeError> {
-    // Dialler outbound = d2l, inbound = l2d
-    // Listener outbound = l2d, inbound = d2l
-    let (send_stream_key, send_dir, send_env_key, send_hdr_key,
-         recv_stream_key, recv_dir, recv_env_key, recv_hdr_key) = if is_dialler {
-        (&keys.stream_d2l, DIRECTION_ID_D2L, keys.envelope_d2l, keys.header_d2l,
-         &keys.stream_l2d, DIRECTION_ID_L2D, keys.envelope_l2d, keys.header_l2d)
-    } else {
-        (&keys.stream_l2d, DIRECTION_ID_L2D, keys.envelope_l2d, keys.header_l2d,
-         &keys.stream_d2l, DIRECTION_ID_D2L, keys.envelope_d2l, keys.header_d2l)
-    };
-
-    let send_cipher = build_bulk_cipher(aead_code, send_stream_key, send_dir)?;
-    let recv_cipher = build_bulk_cipher(aead_code, recv_stream_key, recv_dir)?;
-
-    let encoder = FrameEncoder::new(send_env_key, send_hdr_key, send_cipher);
-    let decoder = FrameDecoder::new(recv_env_key, recv_hdr_key, recv_cipher);
-
+    let encoder = FrameEncoder::new(EpochKeys::new(algorithm, &keys.outbound(role))?);
+    let decoder = FrameDecoder::new(EpochKeys::new(algorithm, &keys.inbound(role))?);
     Ok((encoder, decoder))
 }
 
@@ -352,10 +561,8 @@ async fn read_noise_msg<R: AsyncRead + Unpin>(
     let mut len_buf = [0u8; 4];
     reader.read_exact(&mut len_buf).await?;
     let len = u32::from_le_bytes(len_buf) as usize;
-    if len > 65535 {
-        return Err(HandshakeError::NoiseFailed {
-            detail: format!("noise msg too large: {len}"),
-        });
+    if len > MAX_NOISE_MESSAGE {
+        return Err(HandshakeError::NoiseMessageTooLarge { len });
     }
     let mut buf = vec![0u8; len];
     reader.read_exact(&mut buf).await?;
@@ -371,8 +578,7 @@ async fn write_encrypted<W: AsyncWrite + Unpin>(
 ) -> Result<(), HandshakeError> {
     let n = nonce.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let mut buf = vec![0u8; plaintext.len() + 16];
-    let len = transport.write_message(n, plaintext, &mut buf)
-        .map_err(|e| HandshakeError::NoiseFailed { detail: format!("encrypt: {e}") })?;
+    let len = transport.write_message(n, plaintext, &mut buf).map_err(noise("hello seal"))?;
     write_noise_msg(writer, &buf[..len]).await
 }
 
@@ -385,18 +591,9 @@ async fn read_encrypted<R: AsyncRead + Unpin>(
     let ciphertext = read_noise_msg(reader).await?;
     let n = nonce.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let mut buf = vec![0u8; ciphertext.len()];
-    let len = transport.read_message(n, &ciphertext, &mut buf)
-        .map_err(|e| HandshakeError::NoiseFailed { detail: format!("decrypt: {e}") })?;
+    let len = transport.read_message(n, &ciphertext, &mut buf).map_err(noise("hello open"))?;
     buf.truncate(len);
     Ok(buf)
-}
-
-/// Wall-clock nanoseconds since Unix epoch for HELLO epoch_ns fields.
-fn wall_ns() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos() as u64)
-        .unwrap_or(0)
 }
 
 // ── Dialler-side handshake ────────────────────────────────────────
@@ -412,38 +609,28 @@ pub async fn dialler_handshake<S: AsyncRead + AsyncWrite + Unpin>(
     remote_public_key: &[u8],
     config: HandshakeConfig,
     prologue: &[u8],
-    timeout: std::time::Duration,
 ) -> Result<HandshakeResult, HandshakeError> {
-    tokio::time::timeout(timeout, async {
+    tokio::time::timeout(config.deadline, async {
         let mut hs = build_initiator(&local_keypair.private, remote_public_key, prologue)?;
 
         // Noise msg1: dialler → listener
-        let mut msg1_buf = vec![0u8; 65535];
-        let msg1_len = hs.write_message(&[], &mut msg1_buf)
-            .map_err(|e| HandshakeError::NoiseFailed { detail: format!("msg1 write: {e}") })?;
+        let mut msg1_buf = vec![0u8; MAX_NOISE_MESSAGE];
+        let msg1_len = hs.write_message(&[], &mut msg1_buf).map_err(noise("msg1 write"))?;
         write_noise_msg(stream, &msg1_buf[..msg1_len]).await?;
 
         // Noise msg2: listener → dialler
         let msg2 = read_noise_msg(stream).await?;
-        let mut payload_buf = vec![0u8; 65535];
-        hs.read_message(&msg2, &mut payload_buf)
-            .map_err(|e| HandshakeError::NoiseFailed { detail: format!("msg2 read: {e}") })?;
+        let mut payload_buf = vec![0u8; MAX_NOISE_MESSAGE];
+        hs.read_message(&msg2, &mut payload_buf).map_err(noise("msg2 read"))?;
 
-        // Extract handshake hash before transition
-        let hash: [u8; 32] = hs.get_handshake_hash()
-            .try_into()
-            .map_err(|_| HandshakeError::NoiseFailed { detail: "hash not 32 bytes".into() })?;
-
-        // Transition to stateless transport for encrypted HELLO exchange
-        let transport = Arc::new(
-            hs.into_stateless_transport_mode()
-                .map_err(|e| HandshakeError::NoiseFailed { detail: format!("transport mode: {e}") })?
-        );
+        // The Noise transport seals the HELLO exchange.
+        let Agreed { hash, secret, transport } = Agreed::of(hs)?;
         let send_nonce = AtomicU64::new(0);
         let recv_nonce = AtomicU64::new(0);
 
         // CHANNEL_HELLO: dialler → listener (encrypted through Noise transport)
-        let local_peer_id: [u8; 32] = *blake3::hash(&local_keypair.public).as_bytes();
+        let local_peer_id = peer_id_of(&local_keypair.public);
+        let listener_peer_id = peer_id_of(remote_public_key);
         let session_id = uuid::Uuid::new_v7(uuid::Timestamp::now(uuid::NoContext));
 
         let hello_payload = hello::HelloPayload {
@@ -451,20 +638,35 @@ pub async fn dialler_handshake<S: AsyncRead + AsyncWrite + Unpin>(
             dialler_peer_id: local_peer_id,
             capabilities: config.capabilities,
             proposed_clearance: config.clearance,
-            dialler_epoch_ns: wall_ns(),
+            wire_version: WIRE_VERSION,
+            dialler_epoch_ns: crate::v4::clock::wall_now().as_nanos(),
             dialler_handshake_hash: hash,
         };
-        let hello_bytes = hello::encode(&hello_payload);
+        let mut hello_bytes = Vec::new();
+        hello::encode(&hello_payload, &mut hello_bytes);
         write_encrypted(stream, &transport, &send_nonce, &hello_bytes).await?;
 
         // CHANNEL_HELLO_ACK: listener → dialler (encrypted through Noise transport)
         let ack_bytes = read_encrypted(stream, &transport, &recv_nonce).await?;
-        let ack = hello_ack::decode(&ack_bytes)
-            .map_err(|e| HandshakeError::NoiseFailed { detail: format!("hello_ack decode: {e:?}") })?;
+        let ack = hello_ack::decode(&ack_bytes).map_err(HandshakeError::Malformed)?;
+        if ack.wire_version != WIRE_VERSION {
+            return Err(HandshakeError::WireVersionUnsupported);
+        }
 
         // Verify transcript hashes match
         if ack.listener_handshake_hash != hash {
             return Err(HandshakeError::TranscriptMismatch);
+        }
+
+        // The listener's peer id is that of the key this dialler dialled,
+        // which Noise IK authenticated in msg2.
+        if ack.listener_peer_id != listener_peer_id {
+            return Err(HandshakeError::PeerKeyMismatch);
+        }
+
+        // The listener may lower the proposed clearance, never raise it.
+        if ack.agreed_clearance > config.clearance {
+            return Err(HandshakeError::PeerClearanceMismatch);
         }
 
         // Capability reconciliation
@@ -475,26 +677,28 @@ pub async fn dialler_handshake<S: AsyncRead + AsyncWrite + Unpin>(
             return Err(HandshakeError::CapabilityMismatch { missing });
         }
 
-        // Noise transport dropped — HKDF keys take over
+        // Noise transport dropped — the session's own keys take over
         drop(transport);
-
-        // Derive all 9 keys from the handshake hash
-        let keys = derive_all_keys(&hash);
+        let keys = DerivedKeys::derive(&secret);
 
         // The listener selected the AEAD algorithm in HELLO_ACK
         let agreed_aead = ack.agreed_aead;
 
         // Build encoder (d2l) and decoder (l2d) with correct direction + algorithm
-        let (encoder, decoder) = build_encoder_decoder(&keys, agreed_aead, true)?;
+        let (encoder, decoder) = build_encoder_decoder(&keys, agreed_aead, SessionRole::Dialler)?;
 
         Ok(HandshakeResult {
             session_id: ack.session_id,
             local_peer_id,
-            remote_peer_id: ack.listener_peer_id,
+            remote_peer_id: listener_peer_id,
+            principal: None,
+            holds: Holds::default(),
             active_capabilities: active,
             agreed_clearance: ack.agreed_clearance,
             agreed_aead,
+            class: config.class,
             handshake_hash: hash,
+            secret,
             keys,
             encoder,
             decoder,
@@ -508,51 +712,66 @@ pub async fn dialler_handshake<S: AsyncRead + AsyncWrite + Unpin>(
 
 /// Run the listener (responder) side of the v3 handshake.
 ///
+/// After Noise msg1 authenticates the dialler's static key, `admission`
+/// decides on it from that key and `peers`, before msg2 is written: a
+/// refused dialler receives no response. The dialler's peer id is
+/// [`peer_id_of`] that key; a HELLO naming another is refused. The agreed
+/// clearance is the lowest of `config`'s, the dialler's proposal and the
+/// admission's ceiling.
+///
 /// Returns a `HandshakeResult` with ready-to-use `encoder` (l2d direction)
-/// and `decoder` (d2l direction).
+/// and `decoder` (d2l direction), and the admission's principal.
 pub async fn listener_handshake<S: AsyncRead + AsyncWrite + Unpin>(
     stream: &mut S,
     local_keypair: &snow::Keypair,
     config: HandshakeConfig,
+    admission: &dyn PeerAdmission,
+    peers: PeerPair,
     prologue: &[u8],
-    timeout: std::time::Duration,
 ) -> Result<HandshakeResult, HandshakeError> {
-    tokio::time::timeout(timeout, async {
+    tokio::time::timeout(config.deadline, async {
         let mut hs = build_responder(&local_keypair.private, prologue)?;
 
         // Noise msg1: dialler → listener
         let msg1 = read_noise_msg(stream).await?;
-        let mut payload_buf = vec![0u8; 65535];
-        hs.read_message(&msg1, &mut payload_buf)
-            .map_err(|e| HandshakeError::NoiseFailed { detail: format!("msg1 read: {e}") })?;
+        let mut payload_buf = vec![0u8; MAX_NOISE_MESSAGE];
+        hs.read_message(&msg1, &mut payload_buf).map_err(noise("msg1 read"))?;
+
+        // Admission on the authenticated key, before any response.
+        let remote_static = remote_static_key(&hs)?;
+        let remote_peer_id = peer_id_of(&remote_static);
+        let admitted = admission.admit(&AdmissionRequest {
+            remote_static: &remote_static,
+            peer_id: remote_peer_id,
+            peers,
+            now: crate::v4::clock::wall_now().into(),
+        })?;
 
         // Noise msg2: listener → dialler
-        let mut msg2_buf = vec![0u8; 65535];
-        let msg2_len = hs.write_message(&[], &mut msg2_buf)
-            .map_err(|e| HandshakeError::NoiseFailed { detail: format!("msg2 write: {e}") })?;
+        let mut msg2_buf = vec![0u8; MAX_NOISE_MESSAGE];
+        let msg2_len = hs.write_message(&[], &mut msg2_buf).map_err(noise("msg2 write"))?;
         write_noise_msg(stream, &msg2_buf[..msg2_len]).await?;
 
-        // Extract handshake hash before transition
-        let hash: [u8; 32] = hs.get_handshake_hash()
-            .try_into()
-            .map_err(|_| HandshakeError::NoiseFailed { detail: "hash not 32 bytes".into() })?;
-
-        // Transition to stateless transport for encrypted HELLO exchange
-        let transport = Arc::new(
-            hs.into_stateless_transport_mode()
-                .map_err(|e| HandshakeError::NoiseFailed { detail: format!("transport mode: {e}") })?
-        );
+        // The Noise transport seals the HELLO exchange.
+        let Agreed { hash, secret, transport } = Agreed::of(hs)?;
         let send_nonce = AtomicU64::new(0);
         let recv_nonce = AtomicU64::new(0);
 
         // CHANNEL_HELLO: dialler → listener (encrypted through Noise transport)
         let hello_bytes = read_encrypted(stream, &transport, &recv_nonce).await?;
-        let hello = hello::decode(&hello_bytes)
-            .map_err(|e| HandshakeError::NoiseFailed { detail: format!("hello decode: {e:?}") })?;
+        let hello = hello::decode(&hello_bytes).map_err(HandshakeError::Malformed)?;
+        if hello.wire_version != WIRE_VERSION {
+            return Err(HandshakeError::WireVersionUnsupported);
+        }
 
         // Verify transcript hashes match
         if hello.dialler_handshake_hash != hash {
             return Err(HandshakeError::TranscriptMismatch);
+        }
+
+        // The dialler's declared peer id must be that of its Noise key.
+        if hello.dialler_peer_id != remote_peer_id {
+            return Err(HandshakeError::PeerKeyMismatch);
         }
 
         // Capability reconciliation
@@ -563,14 +782,18 @@ pub async fn listener_handshake<S: AsyncRead + AsyncWrite + Unpin>(
             return Err(HandshakeError::CapabilityMismatch { missing });
         }
 
-        // Clearance reconciliation
-        let agreed_clearance = std::cmp::min(config.clearance, hello.proposed_clearance);
+        // Clearance reconciliation: the lowest of the listener's, the
+        // dialler's proposal and the admission's ceiling.
+        let agreed_clearance = config
+            .clearance
+            .min(hello.proposed_clearance)
+            .min(admitted.clearance);
 
         // AEAD algorithm selection — listener decides, dialler accepts
         let agreed_aead = negotiate_aead(active, config.preferred_aead);
 
         // CHANNEL_HELLO_ACK: listener → dialler (encrypted through Noise transport)
-        let local_peer_id: [u8; 32] = *blake3::hash(&local_keypair.public).as_bytes();
+        let local_peer_id = peer_id_of(&local_keypair.public);
 
         let ack_payload = hello_ack::HelloAckPayload {
             session_id: hello.session_id_proposal,
@@ -578,29 +801,33 @@ pub async fn listener_handshake<S: AsyncRead + AsyncWrite + Unpin>(
             capabilities: config.capabilities,
             agreed_clearance,
             agreed_aead,
-            listener_epoch_ns: wall_ns(),
+            wire_version: WIRE_VERSION,
+            listener_epoch_ns: crate::v4::clock::wall_now().as_nanos(),
             listener_handshake_hash: hash,
         };
-        let ack_bytes = hello_ack::encode(&ack_payload);
+        let mut ack_bytes = Vec::new();
+        hello_ack::encode(&ack_payload, &mut ack_bytes);
         write_encrypted(stream, &transport, &send_nonce, &ack_bytes).await?;
 
-        // Noise transport dropped — HKDF keys take over
+        // Noise transport dropped — the session's own keys take over
         drop(transport);
-
-        // Derive all 9 keys from the handshake hash
-        let keys = derive_all_keys(&hash);
+        let keys = DerivedKeys::derive(&secret);
 
         // Build encoder (l2d) and decoder (d2l) with correct direction + algorithm
-        let (encoder, decoder) = build_encoder_decoder(&keys, agreed_aead, false)?;
+        let (encoder, decoder) = build_encoder_decoder(&keys, agreed_aead, SessionRole::Listener)?;
 
         Ok(HandshakeResult {
             session_id: hello.session_id_proposal,
             local_peer_id,
-            remote_peer_id: hello.dialler_peer_id,
+            remote_peer_id,
+            principal: admitted.principal,
+            holds: admitted.holds,
             active_capabilities: active,
             agreed_clearance,
             agreed_aead,
+            class: admitted.class.unwrap_or(config.class),
             handshake_hash: hash,
+            secret,
             keys,
             encoder,
             decoder,
@@ -610,135 +837,30 @@ pub async fn listener_handshake<S: AsyncRead + AsyncWrite + Unpin>(
     .map_err(|_| HandshakeError::Timeout)?
 }
 
-// ── Test helpers ──────────────────────────────────────────────────
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::v4::crypto::noise::{build_prologue, PrologueError};
 
-/// Run a full handshake between two in-process peers over `tokio::io::duplex`.
-///
-/// Returns both sides' HandshakeResults. Both use the same AEAD algorithm
-/// (negotiated by the listener) and matching directional keys.
-pub async fn handshake_pair(
-    dialler_config: HandshakeConfig,
-    listener_config: HandshakeConfig,
-) -> Result<(HandshakeResult, HandshakeResult), HandshakeError> {
-    let dialler_keypair = generate_keypair()?;
-    let listener_keypair = generate_keypair()?;
-    let prologue = b"RTI-IPC-v1:100:1000:200:1000";
-    let timeout = std::time::Duration::from_secs(5);
-
-    let (dialler_stream, listener_stream) = tokio::io::duplex(65536);
-    let (mut dialler_read, mut dialler_write) = tokio::io::split(dialler_stream);
-    let (mut listener_read, mut listener_write) = tokio::io::split(listener_stream);
-
-    let listener_pub = listener_keypair.public.clone();
-    let dialler_handle = tokio::spawn(async move {
-        let mut stream = tokio::io::join(&mut dialler_read, &mut dialler_write);
-        dialler_handshake(
-            &mut stream,
-            &dialler_keypair,
-            &listener_pub,
-            dialler_config,
-            prologue,
-            timeout,
-        ).await
-    });
-
-    let listener_handle = tokio::spawn(async move {
-        let mut stream = tokio::io::join(&mut listener_read, &mut listener_write);
-        listener_handshake(
-            &mut stream,
-            &listener_keypair,
-            listener_config,
-            prologue,
-            timeout,
-        ).await
-    });
-
-    let (dialler_result, listener_result) = tokio::try_join!(
-        async { dialler_handle.await.map_err(|e| HandshakeError::SubstrateError { detail: format!("{e}") })? },
-        async { listener_handle.await.map_err(|e| HandshakeError::SubstrateError { detail: format!("{e}") })? },
-    )?;
-
-    Ok((dialler_result, listener_result))
-}
-
-/// Handshake where the dialler uses the wrong listener public key.
-pub async fn handshake_with_wrong_key(
-    dialler_config: HandshakeConfig,
-    listener_config: HandshakeConfig,
-) -> Result<(HandshakeResult, HandshakeResult), HandshakeError> {
-    let dialler_keypair = generate_keypair()?;
-    let listener_keypair = generate_keypair()?;
-    let wrong_keypair = generate_keypair()?;
-    let prologue = b"RTI-IPC-v1:100:1000:200:1000";
-    let timeout = std::time::Duration::from_secs(5);
-
-    let (dialler_stream, listener_stream) = tokio::io::duplex(65536);
-    let (mut dialler_read, mut dialler_write) = tokio::io::split(dialler_stream);
-    let (mut listener_read, mut listener_write) = tokio::io::split(listener_stream);
-
-    let wrong_pub = wrong_keypair.public.clone();
-    let dialler_handle = tokio::spawn(async move {
-        let mut stream = tokio::io::join(&mut dialler_read, &mut dialler_write);
-        dialler_handshake(
-            &mut stream,
-            &dialler_keypair,
-            &wrong_pub,
-            dialler_config,
-            prologue,
-            timeout,
-        ).await
-    });
-
-    let listener_handle = tokio::spawn(async move {
-        let mut stream = tokio::io::join(&mut listener_read, &mut listener_write);
-        listener_handshake(
-            &mut stream,
-            &listener_keypair,
-            listener_config,
-            prologue,
-            timeout,
-        ).await
-    });
-
-    let (d, l) = tokio::join!(dialler_handle, listener_handle);
-    let d = d.map_err(|e| HandshakeError::SubstrateError { detail: format!("{e}") })?;
-    let l = l.map_err(|e| HandshakeError::SubstrateError { detail: format!("{e}") })?;
-
-    match (d, l) {
-        (Err(e), _) | (_, Err(e)) => Err(e),
-        (Ok(_), Ok(_)) => Err(HandshakeError::NoiseFailed {
-            detail: "wrong key accepted — Noise IK should have rejected".into(),
-        }),
+    #[tokio::test]
+    async fn bind_credentials_reads_the_peer_and_binds_both_ends() {
+        let (ours, _theirs) = tokio::net::UnixStream::pair().unwrap();
+        let local = PeerCredentials::local();
+        let (peer, prologue) = bind_credentials(&ours, local).unwrap();
+        // Both ends are this process.
+        assert_eq!(peer.uid, local.uid);
+        assert_eq!(prologue, build_prologue(local, peer).unwrap());
     }
-}
 
-/// Handshake with a real timeout. The listener side is dropped immediately
-/// so the dialler's read hangs until `tokio::time::timeout` fires.
-pub async fn handshake_with_timeout(
-    config: HandshakeConfig,
-    timeout: std::time::Duration,
-) -> Result<(HandshakeResult, HandshakeResult), HandshakeError> {
-    let dialler_keypair = generate_keypair()?;
-    let listener_keypair = generate_keypair()?;
-    let prologue = b"RTI-IPC-v1:100:1000:200:1000";
-
-    let (dialler_stream, _dropped_listener) = tokio::io::duplex(65536);
-    let (mut dr, mut dw) = tokio::io::split(dialler_stream);
-    let mut stream = tokio::io::join(&mut dr, &mut dw);
-
-    let result = dialler_handshake(
-        &mut stream,
-        &dialler_keypair,
-        &listener_keypair.public,
-        config,
-        prologue,
-        timeout,
-    ).await;
-
-    match result {
-        Err(e) => Err(e),
-        Ok(_) => Err(HandshakeError::NoiseFailed {
-            detail: "handshake succeeded despite dropped listener — should not happen".into(),
-        }),
+    #[tokio::test]
+    async fn credentials_the_prologue_cannot_bind_are_invalid() {
+        let (ours, _theirs) = tokio::net::UnixStream::pair().unwrap();
+        let zero = PeerCredentials { pid: Some(0), uid: PeerCredentials::local().uid };
+        let refused = bind_credentials(&ours, zero).unwrap_err();
+        assert!(matches!(
+            refused,
+            HandshakeError::InvalidCredentials(CredentialError::Prologue(PrologueError::PidZero { which: "local" }))
+        ));
+        assert_eq!(refused.code(), crate::v4::wire::failure::FailureCode::HandshakeInvalidCredentials);
     }
 }

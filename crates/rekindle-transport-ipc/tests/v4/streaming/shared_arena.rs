@@ -23,19 +23,6 @@ mod tests {
             .expect("arena creation must not fail with valid parameters")
     }
 
-    fn write_release_return(arena: &SharedArena, data: &[u8], arena_id: u8) {
-        let mut guard = arena.try_acquire().expect("slot must be available");
-        guard.write_from_slice(data);
-        let shmref = guard.release(arena_id, data.len());
-        let _ = arena.read_ref(&shmref).expect("read_ref must succeed after release");
-        let release = SlotRelease {
-            arena_id: shmref.arena_id,
-            slot: shmref.slot,
-            generation: shmref.generation,
-        };
-        assert!(arena.return_slot(&release), "return_slot must succeed");
-    }
-
     // ── Construction ────────────────────────────────────────────────
 
     #[test]
@@ -133,6 +120,18 @@ mod tests {
     }
 
     #[test]
+    fn an_arena_checking_integrity_refuses_a_ref_without_its_digest() {
+        let arena = make_arena(4096, 4, true);
+        let mut guard = arena.try_acquire().expect("acquire");
+        guard.write_from_slice(&[0xAA; 1024]);
+        let shmref = guard.release(0, 1024);
+
+        let stripped = SharedMemRef { digest: None, ..shmref };
+        assert!(arena.read_ref(&stripped).is_none());
+        assert!(arena.read_ref(&shmref).is_some(), "the ref with its digest still reads");
+    }
+
+    #[test]
     fn integrity_check_detects_single_byte_corruption() {
         let arena = make_arena(4096, 4, true);
         let mut guard = arena.try_acquire().expect("acquire");
@@ -181,14 +180,16 @@ mod tests {
         let mut guard = arena.try_acquire().expect("must acquire free slot");
         assert_eq!(guard.generation(), 0);
 
-        // ACQUIRED → IN_FLIGHT
+        // ACQUIRED → IN_FLIGHT: the ref names the slot and generation
+        // the guard held, and the length published.
+        let (slot, generation) = (guard.slot_index(), guard.generation());
         guard.write_from_slice(&[0x42; 10]);
         let shmref = guard.release(0, 10);
+        assert_eq!((shmref.slot, shmref.generation, shmref.length), (slot, generation, 10));
         assert!(arena.read_ref(&shmref).is_some(), "IN_FLIGHT slot must be readable");
 
         // IN_FLIGHT → FREE(gen+1)
-        let release = SlotRelease { arena_id: 0, slot: shmref.slot, generation: shmref.generation };
-        assert!(arena.return_slot(&release));
+        assert!(arena.return_slot(&SlotRelease::from(&shmref)));
         assert!(arena.read_ref(&shmref).is_none(), "FREE slot must not be readable");
 
         // Verify generation incremented
@@ -228,9 +229,7 @@ mod tests {
         let mut g = arena.try_acquire().expect("acquire");
         g.write_from_slice(&[1]);
         let shmref = g.release(0, 1);
-        assert!(arena.return_slot(&SlotRelease {
-            arena_id: 0, slot: shmref.slot, generation: shmref.generation,
-        }));
+        assert!(arena.return_slot(&SlotRelease::from(&shmref)));
 
         let g = arena.try_acquire().expect("acquire gen 1");
         assert_eq!(g.generation(), 1);
@@ -278,9 +277,7 @@ mod tests {
         let mut g = arena.try_acquire().expect("acquire");
         g.write_from_slice(&[0xAA; 64]);
         let shmref_gen0 = g.release(0, 64);
-        assert!(arena.return_slot(&SlotRelease {
-            arena_id: 0, slot: shmref_gen0.slot, generation: shmref_gen0.generation,
-        }));
+        assert!(arena.return_slot(&SlotRelease::from(&shmref_gen0)));
 
         // Re-acquire, release at gen1
         let mut g2 = arena.try_acquire().expect("re-acquire");
@@ -320,9 +317,7 @@ mod tests {
         g.write_from_slice(&[0xCC; 32]);
         let shmref = g.release(0, 32);
 
-        let release = SlotRelease {
-            arena_id: 0, slot: shmref.slot, generation: shmref.generation,
-        };
+        let release = SlotRelease::from(&shmref);
         assert!(arena.return_slot(&release), "first return must succeed");
         assert!(!arena.return_slot(&release), "double return must fail");
     }
@@ -353,9 +348,7 @@ mod tests {
         let shmref = g.release(0, 1);
         assert!(arena.try_acquire().is_none(), "slot busy");
 
-        assert!(arena.return_slot(&SlotRelease {
-            arena_id: 0, slot: shmref.slot, generation: shmref.generation,
-        }));
+        assert!(arena.return_slot(&SlotRelease::from(&shmref)));
         assert!(arena.try_acquire().is_some(), "slot must be free after return");
     }
 
@@ -421,9 +414,7 @@ mod tests {
                     g.write_from_slice(&[thread_id; 1]);
                     let shmref = g.release(0, 1);
                     // Return slot immediately
-                    a.return_slot(&SlotRelease {
-                        arena_id: 0, slot: shmref.slot, generation: shmref.generation,
-                    });
+                    a.return_slot(&SlotRelease::from(&shmref));
                     Some(idx)
                 } else {
                     None
@@ -467,10 +458,7 @@ mod tests {
                                 "thread {thread_id}: data corruption detected");
                         }
 
-                        let release = SlotRelease {
-                            arena_id: 0, slot: shmref.slot, generation: shmref.generation,
-                        };
-                        a.return_slot(&release);
+                        a.return_slot(&SlotRelease::from(&shmref));
                     }
                     // If try_acquire returns None, frame dropped — acceptable
                 }
@@ -521,25 +509,13 @@ mod tests {
 
         // Return all
         for r in &refs {
-            assert!(arena.return_slot(&SlotRelease {
-                arena_id: 0, slot: r.slot, generation: r.generation,
-            }));
+            assert!(arena.return_slot(&SlotRelease::from(r)));
         }
 
         // All 4 slots free
         for _ in 0..4 {
             assert!(arena.try_acquire().is_some());
         }
-    }
-
-    // ── Generation wrapping ─────────────────────────────────────────
-
-    #[test]
-    fn generation_wrapping_arithmetic_is_correct() {
-        // Verify the wrapping_add used in return_slot handles u32::MAX
-        let gen = u32::MAX;
-        assert_eq!(gen.wrapping_add(1), 0);
-        // The arena uses this arithmetic — if it panics on overflow, this catches it
     }
 
     // ── Fd accessors for sidechannel ────────────────────────────────

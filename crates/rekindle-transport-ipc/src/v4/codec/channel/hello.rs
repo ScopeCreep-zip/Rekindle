@@ -1,3 +1,10 @@
+//! CHANNEL_HELLO codec.
+//!
+//! Layout (104): session_id_proposal (16) | dialler_peer_id (32) |
+//! capabilities (u64) | proposed_clearance (u8) | wire_version (u8) |
+//! reserved (6) | dialler_epoch_ns (u64) | dialler_handshake_hash (32).
+
+use crate::v4::codec::{decode_exact, CodecError};
 use crate::v4::wire::capability::CapabilityBits;
 use crate::v4::wire::clearance::Clearance;
 
@@ -7,49 +14,83 @@ pub struct HelloPayload {
     pub dialler_peer_id: [u8; 32],
     pub capabilities: CapabilityBits,
     pub proposed_clearance: Clearance,
+    /// The dialler's `wire::constants::WIRE_VERSION`.
+    pub wire_version: u8,
     pub dialler_epoch_ns: u64,
     pub dialler_handshake_hash: [u8; 32],
 }
 
-pub fn encode(p: &HelloPayload) -> Vec<u8> {
-    let mut buf = Vec::with_capacity(104);
-    buf.extend_from_slice(p.session_id_proposal.as_bytes());       // 0..16
-    buf.extend_from_slice(&p.dialler_peer_id);                     // 16..48
-    buf.extend_from_slice(&p.capabilities.bits().to_le_bytes());   // 48..56
-    buf.push(p.proposed_clearance as u8);                          // 56
-    buf.extend_from_slice(&[0u8; 7]);                              // 57..64 reserved
-    buf.extend_from_slice(&p.dialler_epoch_ns.to_le_bytes());      // 64..72
-    buf.extend_from_slice(&p.dialler_handshake_hash);              // 72..104
-    buf
+/// Append the HELLO to `buf`.
+pub fn encode(p: &HelloPayload, buf: &mut Vec<u8>) {
+    buf.reserve(104);
+    buf.extend_from_slice(p.session_id_proposal.as_bytes());
+    buf.extend_from_slice(&p.dialler_peer_id);
+    buf.extend_from_slice(&p.capabilities.bits().to_le_bytes());
+    buf.push(p.proposed_clearance as u8);
+    buf.push(p.wire_version);
+    buf.extend_from_slice(&[0u8; 6]);
+    buf.extend_from_slice(&p.dialler_epoch_ns.to_le_bytes());
+    buf.extend_from_slice(&p.dialler_handshake_hash);
 }
 
+/// # Errors
+///
+/// A `CodecError` for a payload that is not exactly one HELLO.
 pub fn decode(buf: &[u8]) -> Result<HelloPayload, CodecError> {
-    if buf.len() < 104 {
-        return Err(CodecError::TooShort { expected: 104, got: buf.len() });
-    }
-    let session_id_proposal = uuid::Uuid::from_bytes(buf[0..16].try_into().unwrap());
-    let mut dialler_peer_id = [0u8; 32];
-    dialler_peer_id.copy_from_slice(&buf[16..48]);
-    let cap_bits = u64::from_le_bytes(buf[48..56].try_into().unwrap());
-    let capabilities = CapabilityBits::from_bits_retain(cap_bits);
-    let proposed_clearance =
-        Clearance::try_from(buf[56]).map_err(|e| CodecError::InvalidClearance(e.0))?;
-    let dialler_epoch_ns = u64::from_le_bytes(buf[64..72].try_into().unwrap());
-    let mut dialler_handshake_hash = [0u8; 32];
-    dialler_handshake_hash.copy_from_slice(&buf[72..104]);
-
-    Ok(HelloPayload {
-        session_id_proposal,
-        dialler_peer_id,
-        capabilities,
-        proposed_clearance,
-        dialler_epoch_ns,
-        dialler_handshake_hash,
+    decode_exact(buf, |r| {
+        let session_id_proposal = r.uuid("session_id_proposal")?;
+        let dialler_peer_id = r.array("dialler_peer_id")?;
+        let capabilities = CapabilityBits::from_bits_retain(r.u64("capabilities")?);
+        let proposed_clearance = r.clearance("proposed_clearance")?;
+        let wire_version = r.u8("wire_version")?;
+        r.reserved("hello_reserved", 6)?;
+        Ok(HelloPayload {
+            session_id_proposal,
+            dialler_peer_id,
+            capabilities,
+            proposed_clearance,
+            wire_version,
+            dialler_epoch_ns: r.u64("dialler_epoch_ns")?,
+            dialler_handshake_hash: r.array("dialler_handshake_hash")?,
+        })
     })
 }
 
-#[derive(Debug)]
-pub enum CodecError {
-    TooShort { expected: usize, got: usize },
-    InvalidClearance(u8),
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn hello() -> HelloPayload {
+        HelloPayload {
+            session_id_proposal: uuid::Uuid::from_bytes([1; 16]),
+            dialler_peer_id: [2; 32],
+            capabilities: CapabilityBits::MANDATORY_V1,
+            proposed_clearance: Clearance::Internal,
+            wire_version: 1,
+            dialler_epoch_ns: 3,
+            dialler_handshake_hash: [4; 32],
+        }
+    }
+
+    fn encoded() -> Vec<u8> {
+        let mut buf = Vec::new();
+        encode(&hello(), &mut buf);
+        buf
+    }
+
+    #[test]
+    fn a_hello_round_trips() {
+        assert_eq!(decode(&encoded()), Ok(hello()));
+    }
+
+    #[test]
+    fn a_hello_of_another_length_or_with_a_reserved_byte_set_is_refused() {
+        let mut bytes = encoded();
+        assert!(matches!(decode(&bytes[..103]), Err(CodecError::Truncated { .. })));
+        bytes.push(0);
+        assert_eq!(decode(&bytes), Err(CodecError::Trailing { remaining: 1 }));
+        bytes.pop();
+        bytes[63] = 1;
+        assert_eq!(decode(&bytes), Err(CodecError::ReservedNonZero { field: "hello_reserved" }));
+    }
 }

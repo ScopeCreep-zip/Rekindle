@@ -2,7 +2,8 @@ use std::collections::HashMap;
 
 use crate::v4::codec::channel::subscribe as codec;
 use crate::v4::handlers::HandlerError;
-use crate::v4::wire::outbound::{OutboundFrame, OutboundChannelKind};
+use crate::v4::wire::frame_kind::ChannelKind;
+use crate::v4::wire::outbound::{OutboundFrame, Payload};
 
 // ── Handler ─────────────────────────────────────────────────────
 
@@ -15,19 +16,14 @@ pub fn handle(
         return Err(HandlerError::SubscriptionQuotaExhausted);
     }
 
-    let sub = codec::decode(payload)
-        .map_err(|e| HandlerError::CodecFailed(format!("{e:?}")))?;
+    let sub = codec::decode(payload)?;
 
     let topic_hashes: Vec<[u8; 32]> = sub.topics.iter().map(|t| t.topic_hash).collect();
-    subscriptions.register(sub.subscription_id, &topic_hashes, &sub.conditions);
-
-    let ack = codec::SubscribeAckPayload {
-        subscription_id: sub.subscription_id,
-        accepted_hashes: topic_hashes,
-    };
+    let ack = codec::SubscribeAckPayload { subscription_id: sub.subscription_id, accepted_hashes: topic_hashes.clone() };
+    subscriptions.register(sub.subscription_id, topic_hashes, sub.conditions);
     outbound.push(OutboundFrame::Channel {
-        kind: OutboundChannelKind::SubscribeAck,
-        payload: codec::encode_ack(&ack),
+        kind: ChannelKind::SubscribeAck,
+        payload: Payload::try_write(|buf| codec::encode_ack(&ack, buf))?,
     });
 
     Ok(())
@@ -58,20 +54,12 @@ impl SubscriptionRegistry {
         }
     }
 
-    pub fn register(
-        &mut self,
-        sub_id: uuid::Uuid,
-        topics: &[[u8; 32]],
-        conditions: &[u8],
-    ) {
-        let topic_vec = topics.to_vec();
-        for topic in &topic_vec {
+    /// Register `sub_id` on `topics`; the registry keeps the conditions.
+    pub fn register(&mut self, sub_id: uuid::Uuid, topics: Vec<[u8; 32]>, conditions: &[u8]) {
+        for topic in &topics {
             self.topic_index.entry(*topic).or_default().push(sub_id);
         }
-        self.subscriptions.insert(sub_id, Subscription {
-            topics: topic_vec,
-            conditions: conditions.to_vec(),
-        });
+        self.subscriptions.insert(sub_id, Subscription { topics, conditions: conditions.to_vec() });
     }
 
     pub fn remove(&mut self, sub_id: &uuid::Uuid) -> bool {

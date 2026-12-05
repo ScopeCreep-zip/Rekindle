@@ -1,580 +1,252 @@
-//! io_uring read task — dedicated OS thread reading frames from the socket
-//! via io_uring, demultiplexing into per-lane channels.
+//! io_uring read task — dedicated OS thread reading packets from the socket
+//! through io_uring and handing each to the shared inbound path
+//! (`read_task::InboundPath`), which delivers frames to their lanes.
 //!
 //! # Thread constraint
 //!
-//! This task runs on a dedicated `std::thread::spawn` thread, NOT a tokio
-//! worker thread. It uses `try_send` with per-lane VecDeque overflow —
-//! NEVER `blocking_send` (which would block the OS thread and starve all
-//! lanes when one lane's channel fills — S-6 violation).
+//! This task runs on a dedicated OS thread, not a tokio worker. Delivery
+//! to a lane never blocks it: a full lane channel holds the lane's frames
+//! in overflow, so one slow lane never stops the others. While overflow
+//! holds frames, the ring waits for the socket and for the task's wake
+//! (`io::wake`) together: the lane raises the wake with every frame it
+//! takes, and the held frames move on. Nothing here waits for time to
+//! pass.
 //!
-//! # Lane demux
+//! # Stopping
 //!
-//! After EMAC verification and body decode, the frame is routed to the
-//! correct lane channel based on `envelope.lane`. Each lane channel has
-//! independent backpressure — a full Handoff channel does NOT block
-//! Control/Data/Audit frame delivery.
+//! The task stops at end of stream. `read_task::ReadHalt` stops it locally
+//! by shutting the socket's read side: the pending Recv completes with 0.
 //!
-//! # Per-lane overflow
+//! # Buffers
 //!
-//! When `try_send` returns `Full`, the frame is buffered in a per-lane
-//! `VecDeque`. The overflow is drained on every CQE batch. Overflow
-//! growth is bounded by kernel socket buffer backpressure: when the
-//! socket buffer fills, the sender blocks on `sock_wait_for_wmem`,
-//! which stops new frames from arriving.
+//! A body is received straight into the buffer it is opened in
+//! (`InboundPath::body_buffer`): appended to the buffer's spare capacity,
+//! never zeroed first, and moved on with its packet when whole.
 //!
-//! Buffer lifetime: envelope_buf and body_buf are declared BEFORE the
-//! IoUring ring. Rust drops in reverse declaration order — ring drops
-//! first (cancelling in-flight SQEs), then buffers drop. No UAF.
+//! The envelope buffer and the arriving packet are declared BEFORE the
+//! ring. Rust drops in reverse declaration order — the ring drops first
+//! (cancelling an in-flight Recv), then the buffers. The function returns
+//! with a Recv in flight only on those paths.
 
 #![cfg(target_os = "linux")]
 #![allow(unsafe_code)]
 
-use std::collections::VecDeque;
-use std::os::unix::io::RawFd;
-use std::sync::Arc;
-use std::sync::atomic::Ordering;
+use std::os::unix::io::{AsRawFd, RawFd};
 
-use io_uring::{IoUring, opcode, types};
+use io_uring::{opcode, types};
 
-use crate::v4::bulk::counters::BulkCounters;
-use crate::v4::bulk::recv::BulkReceiver;
-use crate::v4::io::decode::{DecodeError, FrameDecoder};
-use crate::v4::io::control_loop::{LaneInboundChannels, ReadSignal, VerifiedFrame};
-use crate::v4::io::encode::FrameEncoder;
-use crate::v4::io::epoch_signal::EpochSignal;
-use crate::v4::io::read_task::{SessionOutcome, decode_error_to_outcome};
+use crate::v4::codec::envelope::EnvelopeInfo;
+use crate::v4::io::read_task::{Body, InboundPath, ReadEnd, ReadHalt, SessionOutcome};
 use crate::v4::wire::constants::ENVELOPE_LEN;
-use crate::v4::wire::lane::Lane;
 
 const TAG_ENVELOPE: u64 = 1;
 const TAG_BODY: u64 = 2;
-const TAG_SHUTDOWN: u64 = 3;
+/// The task's wake became readable.
+const TAG_WAKE: u64 = 3;
 
-/// IORING_CQE_F_SOCK_NONEMPTY — kernel indicates more data available on socket.
-/// Only set for OP_RECV / OP_RECVMSG CQEs, not OP_READ.
-/// Value: 1 << 2 = 4. Reference: include/uapi/linux/io_uring.h
-const CQE_F_SOCK_NONEMPTY: u32 = 1 << 2;
-
-/// Overflow depth at which we log a warning.
-const OVERFLOW_WARN_THRESHOLD: usize = 64;
-
-/// Create an eventfd for cross-thread shutdown signaling.
-pub fn create_shutdown_eventfd() -> RawFd {
-    let fd = unsafe { libc::eventfd(0, libc::EFD_NONBLOCK | libc::EFD_CLOEXEC) };
-    assert!(fd >= 0, "eventfd creation failed: {}", std::io::Error::last_os_error());
-    fd
-}
-
-/// Signal the shutdown eventfd. Wakes the read task's submit_and_wait.
-pub fn signal_shutdown(eventfd: RawFd) {
-    let val: u64 = 1;
-    unsafe { libc::write(eventfd, (&raw const val).cast(), 8); }
-}
-
-/// Close the shutdown eventfd. Called after the read task thread is joined.
-pub fn close_shutdown_eventfd(eventfd: RawFd) {
-    unsafe { libc::close(eventfd); }
-}
-
-fn apply_epoch_signal(
-    fd: RawFd,
-    decoder: &mut FrameDecoder,
-    bulk_receiver: &mut BulkReceiver,
-    encoder: &FrameEncoder,
-    epoch_signal: &EpochSignal,
-) {
-    while let Some(data) = epoch_signal.drain() {
-        let epoch = data.epoch;
-        decoder.install_epoch_keys(epoch, data.decoder_keys.clone());
-        bulk_receiver.install_epoch_keys(epoch, data.decoder_keys);
-        let new_epoch = encoder.install_next_epoch(data.encoder_keys);
-        debug_assert_eq!(epoch, new_epoch, "epoch signal epoch != encoder epoch after install");
-        tracing::info!(fd, epoch, "uring read task: epoch keys installed");
-    }
-}
-
-/// Try to send a signal to the correct lane channel. On Full, buffer in overflow.
-/// On Closed, return Err to signal lane task exit.
-fn lane_try_send(
-    lane_channels: &LaneInboundChannels,
-    lane: Lane,
-    signal: ReadSignal,
-    overflow: &mut [VecDeque<ReadSignal>; 4],
-) -> Result<(), ()> {
-    let tx = match lane {
-        Lane::Control => &lane_channels.control_tx,
-        Lane::Data => &lane_channels.data_tx,
-        Lane::Audit => &lane_channels.audit_tx,
-        Lane::Handoff => &lane_channels.handoff_tx,
-    };
-    match tx.try_send(signal) {
-        Ok(()) => Ok(()),
-        Err(tokio::sync::mpsc::error::TrySendError::Full(s)) => {
-            let idx = lane as usize;
-            overflow[idx].push_back(s);
-            if overflow[idx].len() == OVERFLOW_WARN_THRESHOLD {
-                tracing::warn!(
-                    ?lane,
-                    overflow_depth = overflow[idx].len(),
-                    "lane channel backpressure — buffering in read task"
-                );
-            }
-            Ok(())
-        }
-        Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => {
-            tracing::error!(?lane, "lane task exited — channel closed");
-            Err(())
-        }
-    }
-}
-
-/// Drain per-lane overflow buffers into their channels.
-fn drain_overflow(
-    lane_channels: &LaneInboundChannels,
-    overflow: &mut [VecDeque<ReadSignal>; 4],
-) {
-    for (idx, ovf) in overflow.iter_mut().enumerate() {
-        let tx = match idx {
-            0 => &lane_channels.control_tx,
-            1 => &lane_channels.data_tx,
-            2 => &lane_channels.audit_tx,
-            3 => &lane_channels.handoff_tx,
-            _ => unreachable!(),
-        };
-        while let Some(signal) = ovf.pop_front() {
-            match tx.try_send(signal) {
-                Ok(()) => {}
-                Err(tokio::sync::mpsc::error::TrySendError::Full(s)) => {
-                    ovf.push_front(s);
-                    break; // still full, stop draining this lane
-                }
-                Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => {
-                    // Lane task exited. Drop remaining overflow for this lane.
-                    ovf.clear();
-                    break;
-                }
-            }
-        }
-    }
-}
-
-/// Broadcast a shutdown signal to all lane channels. Best-effort.
-/// Deliver the shutdown signal to the Control lane. Called immediately
-/// before the read task exits — no more frames will be read after this.
-///
-/// Uses `blocking_send`, not `try_send`. The S-6 concern (blocking starves
-/// other lanes) does not apply here because the read task is exiting —
-/// it will never read another frame regardless. The `SessionOutcome`
-/// must be delivered so the control loop knows WHY the session ended.
-/// Silently dropping the shutdown reason is not acceptable.
-///
-/// If the Control channel is full (64 unprocessed frames), `blocking_send`
-/// blocks until the control loop drains one slot. If the control loop is
-/// dead, `blocking_send` blocks forever — but the read task was about to
-/// exit anyway, and the kernel socket buffer will fill, and the peer will
-/// detect the dead connection via its own heartbeat timeout.
-fn broadcast_shutdown(
-    lane_channels: &LaneInboundChannels,
-    outcome: SessionOutcome,
-) {
-    let signal = ReadSignal::Finished(outcome);
-    if lane_channels.control_tx.blocking_send(signal).is_err() {
-        // Control lane already closed — shutdown already in progress.
-        tracing::debug!("broadcast_shutdown: Control lane closed, shutdown reason not delivered");
-    }
-}
-
-pub fn run(
-    fd: RawFd,
-    decoder: FrameDecoder,
-    lane_channels: LaneInboundChannels,
-    bulk_receiver: BulkReceiver,
-    bulk_threshold: u32,
-    counters: Arc<BulkCounters>,
-    credit_guard: Arc<rekindle_transport_buff::CreditGuard>,
-    shutdown_eventfd: RawFd,
-    epoch_signal: Arc<EpochSignal>,
-    encoder: Arc<FrameEncoder>,
-) {
+/// Read packets from `fd` until end of stream, a refused packet or
+/// `halt`. Runs on its own OS thread.
+pub(crate) fn run(fd: RawFd, path: InboundPath, halt: ReadHalt) {
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        run_inner(fd, decoder, lane_channels, bulk_receiver, bulk_threshold, counters, credit_guard, shutdown_eventfd, epoch_signal, encoder);
+        let mut path = path;
+        let end = run_inner(fd, &mut path, &halt);
+        path.finish(end);
     }));
     if let Err(payload) = result {
-        let msg = if let Some(s) = payload.downcast_ref::<&str>() {
-            s.to_string()
-        } else if let Some(s) = payload.downcast_ref::<String>() {
-            s.clone()
-        } else {
-            format!("unknown panic payload: {payload:?}")
-        };
-        let _ = std::io::Write::write_fmt(
-            &mut std::io::stderr(),
-            format_args!(
-                "FATAL: uring read task panicked. Aborting.\n\
-                 Panic message: {msg}\n\
-                 Thread: {:?}\n",
-                std::thread::current().name().unwrap_or("unnamed"),
-            ),
-        );
-        std::process::abort();
+        crate::v4::io::abort_on_panic("uring read task", &*payload);
     }
 }
 
-fn run_inner(
-    fd: RawFd,
-    mut decoder: FrameDecoder,
-    lane_channels: LaneInboundChannels,
-    mut bulk_receiver: BulkReceiver,
-    bulk_threshold: u32,
-    counters: Arc<BulkCounters>,
-    credit_guard: Arc<rekindle_transport_buff::CreditGuard>,
-    shutdown_eventfd: RawFd,
-    epoch_signal: Arc<EpochSignal>,
-    encoder: Arc<FrameEncoder>,
-) {
+fn substrate(detail: String) -> ReadEnd {
+    ReadEnd::Outcome(SessionOutcome::SubstrateReadFailed { detail })
+}
+
+/// Queue a Recv of `len` bytes into `ptr`, tagged `tag`.
+///
+/// The kernel writes through `ptr` until the Recv's completion is reaped:
+/// the caller keeps the `len` bytes at `ptr` allocated, unmoved and
+/// otherwise untouched until then. One Recv is in flight at a time, and
+/// its completion is reaped before the buffer it names is used again.
+fn push_recv(sq: &mut io_uring::squeue::SubmissionQueue<'_>, fd: types::Fixed, ptr: *mut u8, len: usize, tag: u64) {
+    let len = u32::try_from(len).expect("a packet part fits u32: its envelope's body_len is a u32");
+    // SAFETY: the entry names `len` writable bytes at `ptr`, which the
+    // caller keeps valid until the completion is reaped (above).
+    unsafe { push(sq, &opcode::Recv::new(fd, ptr, len).build().user_data(tag)) };
+}
+
+/// Queue a poll for `wake` being readable: one completion, tagged
+/// `TAG_WAKE`, when the task's wake is raised (at once if it already is).
+/// It reads nothing: the task lowers the wake itself.
+fn push_wake_poll(sq: &mut io_uring::squeue::SubmissionQueue<'_>, wake: RawFd) {
+    let readable = u32::try_from(libc::POLLIN).expect("POLLIN is a small positive flag");
+    // SAFETY: the entry names no memory; `wake` is the read task's own
+    // wake, open for as long as the task runs.
+    unsafe { push(sq, &opcode::PollAdd::new(types::Fd(wake), readable).build().user_data(TAG_WAKE)) };
+}
+
+/// Queue `sqe`, making room in the submission queue if it is full.
+///
+/// # Safety
+///
+/// Whatever memory and descriptors `sqe` names stay valid until its
+/// completion is reaped.
+unsafe fn push(sq: &mut io_uring::squeue::SubmissionQueue<'_>, sqe: &io_uring::squeue::Entry) {
+    // SAFETY: the caller's, above.
+    while unsafe { sq.push(sqe) }.is_err() {
+        sq.sync();
+    }
+}
+
+/// A packet whose envelope has verified and whose body is arriving.
+struct Incoming {
+    info: EnvelopeInfo,
+    body: Body,
+}
+
+impl Incoming {
+    fn missing(&self) -> usize {
+        self.info.body_len as usize - self.body.len()
+    }
+
+    /// Queue a Recv of the rest of the body into the buffer's spare
+    /// capacity. The buffer was created with room for the whole body
+    /// (`InboundPath::body_buffer`) and is not grown, so its allocation
+    /// does not move while the Recv is in flight.
+    fn receive(&mut self, sq: &mut io_uring::squeue::SubmissionQueue<'_>, fd: types::Fixed) {
+        let missing = self.missing();
+        let spare = self.body.buffer().spare_capacity_mut();
+        assert!(spare.len() >= missing, "a body buffer has room for its whole body");
+        push_recv(sq, fd, spare.as_mut_ptr().cast(), missing, TAG_BODY);
+    }
+
+    /// The Recv queued by [`Self::receive`] completed with `read` bytes.
+    fn received(&mut self, read: usize) {
+        assert!(read <= self.missing(), "a Recv completes with at most the bytes it asked for");
+        let buffer = self.body.buffer();
+        // SAFETY: the kernel wrote `read` bytes at the start of the spare
+        // capacity, which `receive` named; `read` is within it (asserted).
+        unsafe { buffer.set_len(buffer.len() + read) };
+    }
+}
+
+fn run_inner(fd: RawFd, path: &mut InboundPath, halt: &ReadHalt) -> ReadEnd {
+    path.started();
+
     // ── Buffers declared BEFORE ring ─────────────────────────────────
     let mut envelope_buf = [0u8; ENVELOPE_LEN];
-    let mut envelope_bytes_read: usize = 0;
-    let mut body_buf: Vec<u8> = Vec::new();
-    let mut body_bytes_read: usize = 0;
-    let mut body_expected: usize = 0;
-    let mut current_env_info: Option<crate::v4::codec::envelope::EnvelopeInfo> = None;
-    let mut current_peer_epoch_advanced: bool = false;
-
-    // Per-lane overflow buffers. Index 0=Control, 1=Data, 2=Audit, 3=Handoff.
-    // VecDeque::new() — no pre-allocation, expected to be empty under normal operation.
-    let mut overflow: [VecDeque<ReadSignal>; 4] = [
-        VecDeque::new(),
-        VecDeque::new(),
-        VecDeque::new(),
-        VecDeque::new(),
-    ];
+    let mut envelope_read: usize = 0;
+    let mut incoming: Option<Incoming> = None;
 
     // ── Ring setup ───────────────────────────────────────────────────
-    let mut ring = IoUring::builder()
-        .setup_cqsize(128)
-        .setup_coop_taskrun()
-        .setup_single_issuer()
-        .setup_submit_all()
-        .setup_no_sqarray()
-        .setup_defer_taskrun()
-        .build(64)
-        .unwrap_or_else(|_| {
-            IoUring::builder()
-                .setup_cqsize(128)
-                .setup_coop_taskrun()
-                .setup_single_issuer()
-                .setup_submit_all()
-                .build(64)
-                .expect("io_uring setup failed for read task")
-        });
-
-    assert!(
-        ring.params().is_feature_submit_stable(),
-        "io_uring: IORING_FEAT_SUBMIT_STABLE required (kernel >= 5.4)"
-    );
-
-    ring.submitter()
-        .register_files(&[fd])
-        .expect("io_uring register_files failed for read task");
+    let mut ring = crate::v4::io::connection_ring("uring read task", fd, 64, 128);
     let fixed_fd = types::Fixed(0);
-
-    if let Err(e) = ring.register_ring_fd() {
-        tracing::warn!(error = %e, "io_uring ring fd registration failed — fd table lookup not eliminated");
-    }
 
     let mut max_workers = [0u32, 2u32];
     let _ = ring.submitter().register_iowq_max_workers(&mut max_workers);
 
-    // Submit PollAdd on the shutdown eventfd for DEFER_TASKRUN wakeup.
-    {
-        let poll_sqe = opcode::PollAdd::new(types::Fd(shutdown_eventfd), libc::POLLIN as _)
-            .build()
-            .user_data(TAG_SHUTDOWN);
-        unsafe { ring.submission().push(&poll_sqe) }
-            .expect("failed to submit shutdown PollAdd SQE");
-    }
+    push_recv(&mut ring.submission(), fixed_fd, envelope_buf.as_mut_ptr(), ENVELOPE_LEN, TAG_ENVELOPE);
 
-    // Submit initial envelope read
-    submit_recv(&mut ring, fixed_fd, envelope_buf.as_mut_ptr(), ENVELOPE_LEN, TAG_ENVELOPE);
-    ring.submit().expect("initial envelope submit failed");
-
-    tracing::debug!(fd, "uring read task: entering main loop (lane-sharded demux)");
+    let wake_fd = path.wake().fd().as_raw_fd();
+    // Whether a poll for the wake is in the ring.
+    let mut wake_polled = false;
+    tracing::debug!(fd, "uring read task: entering main loop");
 
     loop {
-        if ring.submit_and_wait(1).is_err() {
-            tracing::debug!(fd, "uring read task: submit_and_wait failed, exiting");
-            broadcast_shutdown(&lane_channels, SessionOutcome::SubstrateReadFailed {
-                detail: "io_uring submit_and_wait failed".to_string(),
-            });
-            break;
+        // While frames are held for a full lane, the ring also waits for
+        // the wake, which that lane raises with every frame it takes.
+        if path.has_overflow() && !wake_polled {
+            push_wake_poll(&mut ring.submission(), wake_fd);
+            wake_polled = true;
+        }
+        match ring.submit_and_wait(1) {
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(error) => return substrate(format!("io_uring wait failed: {error}")),
         }
 
-        let mut should_exit = false;
-        let mut sock_nonempty = false;
-
-        let (submitter, mut sq, mut cq) = ring.split();
+        let (_, mut sq, mut cq) = ring.split();
         cq.sync();
 
         let cq_overflow = cq.overflow();
         if cq_overflow > 0 {
-            tracing::error!(fd, overflow = cq_overflow, "uring read task: CQ overflow — terminating");
-            broadcast_shutdown(&lane_channels, SessionOutcome::SubstrateReadFailed {
-                detail: format!("io_uring CQ overflow: {cq_overflow} CQEs lost"),
-            });
-            should_exit = true;
+            return substrate(format!("io_uring CQ overflow: {cq_overflow} CQEs lost"));
         }
 
         for cqe in cq.by_ref() {
-            if should_exit { break; }
             let tag = cqe.user_data();
-            let result = cqe.result();
-
-            if result <= 0 && tag != TAG_SHUTDOWN {
-                let outcome = if result == 0 {
-                    tracing::debug!(fd, tag, "uring read task: result=0 (EOF), exiting");
-                    SessionOutcome::ConnectionLost
-                } else {
-                    let errno = -result;
-                    tracing::debug!(fd, tag, errno, envelope_bytes_read, body_bytes_read, body_expected,
-                        "uring read task: read error, exiting");
-                    SessionOutcome::SubstrateReadFailed {
-                        detail: format!("io_uring read errno={errno} tag={tag}"),
-                    }
-                };
-                broadcast_shutdown(&lane_channels, outcome);
-                should_exit = true;
-                break;
+            if tag == TAG_WAKE {
+                // Raised, or the poll ended some other way: either way it
+                // is out of the ring, and the held frames are moved after
+                // this batch. A wake lowered by a wait inside this batch
+                // leaves nothing to lower here.
+                wake_polled = false;
+                if cqe.result() < 0 {
+                    return substrate(format!("io_uring wake poll errno={}", -cqe.result()));
+                }
+                path.wake().clear();
+                continue;
             }
+            let read = match usize::try_from(cqe.result()) {
+                Ok(0) => return ReadEnd::Outcome(halt.end_of_stream()),
+                Ok(read) => read,
+                Err(_) => return substrate(format!("io_uring recv errno={} tag={tag}", -cqe.result())),
+            };
+            path.received(read);
 
             match tag {
                 TAG_ENVELOPE => {
-                    let bytes = result as usize;
-                    envelope_bytes_read += bytes;
-                    if envelope_bytes_read < ENVELOPE_LEN {
-                        let ptr = unsafe { envelope_buf.as_mut_ptr().add(envelope_bytes_read) };
-                        let len = ENVELOPE_LEN - envelope_bytes_read;
-                        let sqe = opcode::Recv::new(fixed_fd, ptr, len as u32)
-                            .build()
-                            .user_data(TAG_ENVELOPE);
-                        while unsafe { sq.push(&sqe) }.is_err() { sq.sync(); }
+                    envelope_read += read;
+                    if envelope_read < ENVELOPE_LEN {
+                        let rest = &mut envelope_buf[envelope_read..];
+                        push_recv(&mut sq, fixed_fd, rest.as_mut_ptr(), rest.len(), TAG_ENVELOPE);
                         continue;
                     }
-
-                    apply_epoch_signal(fd, &mut decoder, &mut bulk_receiver, &encoder, &epoch_signal);
-
-                    match decoder.verify_envelope(&envelope_buf) {
-                        Ok((info, peer_advanced)) => {
-                            body_expected = info.body_len as usize;
-                            tracing::debug!(
-                                fd, session_seq = info.session_seq, lane = ?info.lane,
-                                body_len = body_expected, peer_epoch_advanced = peer_advanced,
-                                "uring read task: envelope verified, reading body"
-                            );
-                            body_buf.clear();
-                            body_buf.resize(body_expected, 0);
-                            body_bytes_read = 0;
-                            current_env_info = Some(info);
-                            current_peer_epoch_advanced = peer_advanced;
-
-                            let sqe = opcode::Recv::new(
-                                fixed_fd, body_buf.as_mut_ptr(), body_expected as u32
-                            ).build().user_data(TAG_BODY);
-                            while unsafe { sq.push(&sqe) }.is_err() { sq.sync(); }
-                        }
-                        Err(DecodeError::ReplayDetected { session_seq }) => {
-                            counters.replay_rejections.fetch_add(1, Ordering::Relaxed);
-                            broadcast_shutdown(&lane_channels, SessionOutcome::ReplayDetected { session_seq });
-                            should_exit = true;
-                            break;
-                        }
-                        Err(ref e) => {
-                            tracing::error!(
-                                fd,
-                                error = ?e,
-                                envelope_hex = %hex::encode(&envelope_buf),
-                                "uring read task: envelope verification FAILED"
-                            );
-                            broadcast_shutdown(&lane_channels, decode_error_to_outcome(e.clone(), 0));
-                            should_exit = true;
-                            break;
-                        }
+                    let info = match path.envelope(&envelope_buf) {
+                        Ok(verified) => verified,
+                        Err(outcome) => return ReadEnd::Outcome(outcome),
+                    };
+                    let body = match path.body_buffer(&info) {
+                        Ok(body) => body,
+                        Err(end) => return end,
+                    };
+                    let arriving = incoming.insert(Incoming { info, body });
+                    // A body-less packet is whole once its envelope is.
+                    if arriving.missing() > 0 {
+                        arriving.receive(&mut sq, fixed_fd);
+                        continue;
                     }
                 }
                 TAG_BODY => {
-                    let bytes = result as usize;
-                    body_bytes_read += bytes;
-                    if body_bytes_read < body_expected {
-                        let ptr = unsafe { body_buf.as_mut_ptr().add(body_bytes_read) };
-                        let len = (body_expected - body_bytes_read) as u32;
-                        let sqe = opcode::Recv::new(fixed_fd, ptr, len)
-                            .build()
-                            .user_data(TAG_BODY);
-                        while unsafe { sq.push(&sqe) }.is_err() { sq.sync(); }
+                    let Some(arriving) = incoming.as_mut() else {
+                        return substrate("body bytes completed for no packet".to_owned());
+                    };
+                    arriving.received(read);
+                    if arriving.missing() > 0 {
+                        arriving.receive(&mut sq, fixed_fd);
                         continue;
                     }
-
-                    let env_info = match current_env_info.take() {
-                        Some(info) => info,
-                        None => {
-                            tracing::error!(fd, "uring read task: body CQE without envelope state");
-                            broadcast_shutdown(&lane_channels, SessionOutcome::SubstrateReadFailed {
-                                detail: "body CQE without envelope state".to_string(),
-                            });
-                            should_exit = true;
-                            break;
-                        }
-                    };
-                    tracing::debug!(
-                        fd, session_seq = env_info.session_seq, lane = ?env_info.lane,
-                        body_len = body_expected,
-                        "uring read task: body complete, frame total = {}",
-                        ENVELOPE_LEN + body_expected,
-                    );
-                    counters.record_received(1, (ENVELOPE_LEN + body_expected) as u64);
-
-                    if cqe.flags() & CQE_F_SOCK_NONEMPTY != 0 {
-                        sock_nonempty = true;
-                    }
-
-                    if env_info.lane == Lane::Data && env_info.body_len >= bulk_threshold {
-                        // Bulk path — dispatch to rayon pool, bypasses lane channels
-                        let frame_len = (ENVELOPE_LEN + body_expected) as u64;
-                        tracing::debug!(
-                            session_seq = env_info.session_seq,
-                            body_len = body_expected,
-                            frame_len,
-                            "uring read task: bulk threshold exceeded — dispatching to BulkReceiver"
-                        );
-                        if !credit_guard.try_reserve(frame_len) {
-                            counters.memory_pressure_drops.fetch_add(1, Ordering::Relaxed);
-                            tracing::warn!(
-                                session_seq = env_info.session_seq,
-                                frame_len,
-                                "uring read task: CreditGuard frame shed — memory pressure"
-                            );
-                        } else {
-                            bulk_receiver.dispatch_from_parts(
-                                env_info.session_seq, env_info.key_epoch(),
-                                env_info,
-                                &envelope_buf, &body_buf[..body_expected],
-                            );
-                        }
-                    } else {
-                        // Inline path — decode body and route to lane channel
-                        match decoder.decode_body(&envelope_buf, &env_info, &body_buf) {
-                            Ok(decoded) => {
-                                let audit_envelope_hash = *blake3::hash(&envelope_buf).as_bytes();
-                                let audit_header_hash = if env_info.lane == Lane::Data
-                                    && body_expected >= crate::v4::wire::constants::STREAM_HEADER_LEN
-                                {
-                                    *blake3::hash(&body_buf[..crate::v4::wire::constants::STREAM_HEADER_LEN]).as_bytes()
-                                } else {
-                                    [0u8; 32]
-                                };
-                                let audit_ciphertext_hash = *blake3::hash(&body_buf[..body_expected]).as_bytes();
-
-                                let mut retained_wire =
-                                    Vec::with_capacity(ENVELOPE_LEN + body_expected);
-                                retained_wire.extend_from_slice(&envelope_buf);
-                                retained_wire.extend_from_slice(&body_buf[..body_expected]);
-
-                                let frame = VerifiedFrame {
-                                    envelope_bytes: envelope_buf,
-                                    envelope: decoded.envelope,
-                                    header: decoded.header,
-                                    plaintext: decoded.plaintext,
-                                    peer_epoch_advanced: current_peer_epoch_advanced,
-                                    audit_envelope_hash,
-                                    audit_header_hash,
-                                    audit_ciphertext_hash,
-                                    retained_wire,
-                                };
-
-                                // Route to the processing lane. Most frames go to
-                                // the envelope's lane. Credit and Backpressure frames
-                                // are rerouted from Control to Data (they modify Data
-                                // lane state). See wire::lane::processing_lane.
-                                let lane = crate::v4::wire::lane::processing_lane(env_info.lane, &frame.plaintext);
-                                tracing::debug!(
-                                    session_seq = env_info.session_seq,
-                                    ?lane,
-                                    plaintext_len = frame.plaintext.len(),
-                                    "uring read task: inline frame decoded — dispatching to lane"
-                                );
-                                if lane_try_send(&lane_channels, lane, ReadSignal::Frame(frame), &mut overflow).is_err() {
-                                    should_exit = true;
-                                    break;
-                                }
-                            }
-                            Err(e) => {
-                                if matches!(e, DecodeError::AeadVerificationFailed) {
-                                    counters.aead_failures.fetch_add(1, Ordering::Relaxed);
-                                }
-                                let outcome = decode_error_to_outcome(e, env_info.session_seq);
-                                broadcast_shutdown(&lane_channels, outcome);
-                                should_exit = true;
-                                break;
-                            }
-                        }
-                    }
-
-                    apply_epoch_signal(fd, &mut decoder, &mut bulk_receiver, &encoder, &epoch_signal);
-
-                    envelope_bytes_read = 0;
-                    let sqe = opcode::Recv::new(
-                        fixed_fd, envelope_buf.as_mut_ptr(), ENVELOPE_LEN as u32
-                    ).build().user_data(TAG_ENVELOPE);
-                    while unsafe { sq.push(&sqe) }.is_err() { sq.sync(); }
                 }
-                TAG_SHUTDOWN => {
-                    tracing::debug!(fd, "uring read task: shutdown eventfd signaled, exiting");
-                    broadcast_shutdown(&lane_channels, SessionOutcome::Closed { peer_initiated: false });
-                    should_exit = true;
-                    break;
-                }
-                _ => {
-                    tracing::warn!(fd, tag, "uring read task: unknown CQE tag");
-                }
+                other => return substrate(format!("io_uring CQE with unknown tag {other}")),
             }
+
+            // A whole packet: envelope verified, body read. Its buffer
+            // moves on with it.
+            let Some(Incoming { info, body }) = incoming.take() else {
+                return substrate("packet completed without a verified envelope".to_owned());
+            };
+            if let Err(end) = path.packet(&envelope_buf, info, body) {
+                return end;
+            }
+            envelope_read = 0;
+            push_recv(&mut sq, fixed_fd, envelope_buf.as_mut_ptr(), ENVELOPE_LEN, TAG_ENVELOPE);
         }
 
         // After processing all CQEs in this batch, drain all per-lane overflows.
-        drain_overflow(&lane_channels, &mut overflow);
+        path.drain_overflow();
 
         let dropped = sq.dropped();
         if dropped > 0 {
-            tracing::error!(fd, dropped, "uring read task: kernel dropped SQEs");
-            broadcast_shutdown(&lane_channels, SessionOutcome::SubstrateReadFailed {
-                detail: format!("io_uring: kernel dropped {dropped} SQEs"),
-            });
-            should_exit = true;
+            return substrate(format!("io_uring: kernel dropped {dropped} SQEs"));
         }
-
-        drop(sq);
-        drop(cq);
-
-        if should_exit {
-            let _ = submitter.submit();
-            break;
-        }
-
-        if sock_nonempty {
-            let _ = submitter.submit();
-            continue;
-        }
-    }
-
-    tracing::debug!(fd, "uring read task: exiting cleanly");
-}
-
-fn submit_recv(ring: &mut IoUring, fd: types::Fixed, ptr: *mut u8, len: usize, tag: u64) {
-    let sqe = opcode::Recv::new(fd, ptr, len as u32).build().user_data(tag);
-    loop {
-        if unsafe { ring.submission().push(&sqe) }.is_ok() {
-            return;
-        }
-        if ring.submitter().squeue_wait().is_err() { return; }
     }
 }

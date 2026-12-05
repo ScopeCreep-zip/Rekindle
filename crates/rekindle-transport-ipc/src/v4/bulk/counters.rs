@@ -1,6 +1,8 @@
 //! Bulk transfer and heartbeat observability counters.
 //!
-//! One `Arc<BulkCounters>` per process, shared across all connections.
+//! One `Arc<BulkCounters>` per process ([`BulkCounters::process`]),
+//! shared across all connections, unless a session's configuration names
+//! a set of its own.
 //! Incremented at the write task (sent), read task (received), and
 //! heartbeat state machine (pong events).
 //! Read by status endpoints, Prometheus, TUI.
@@ -21,20 +23,11 @@ use crossbeam_utils::CachePadded;
 // Global leak-diagnosis counters. Zero-cost fetch_add(Relaxed).
 // Accessible from any thread without passing references.
 pub static DIAG_SEND_PLAINTEXT_BYTES: AtomicU64 = AtomicU64::new(0);
-pub static DIAG_WIRE_POOL_HITS: AtomicU64 = AtomicU64::new(0);
-pub static DIAG_WIRE_POOL_MISSES: AtomicU64 = AtomicU64::new(0);
-pub static DIAG_WIRE_POOL_RETURNS: AtomicU64 = AtomicU64::new(0);
-pub static DIAG_WIRE_POOL_OVERFLOW_DROPS: AtomicU64 = AtomicU64::new(0);
 pub static DIAG_RECV_PLAINTEXT_BYTES: AtomicU64 = AtomicU64::new(0);
 pub static DIAG_RETENTION_STORED_BYTES: AtomicU64 = AtomicU64::new(0);
 pub static DIAG_RETENTION_STORED_FRAMES: AtomicU64 = AtomicU64::new(0);
 pub static DIAG_RECV_DELIVERED_BYTES: AtomicU64 = AtomicU64::new(0);
 pub static DIAG_RECV_DELIVERED_FRAMES: AtomicU64 = AtomicU64::new(0);
-pub static DIAG_RECV_POOL_ACQUIRES: AtomicU64 = AtomicU64::new(0);
-pub static DIAG_RECV_POOL_REUSED: AtomicU64 = AtomicU64::new(0);
-pub static DIAG_RECV_POOL_FRESH_ALLOC: AtomicU64 = AtomicU64::new(0);
-pub static DIAG_RECV_POOL_RELEASED: AtomicU64 = AtomicU64::new(0);
-pub static DIAG_RECV_POOL_OVERFLOW_DROPPED: AtomicU64 = AtomicU64::new(0);
 // Audit DispatchQueue diagnostics
 pub static DIAG_AUDIT_OUTBOUND_PUSHES: AtomicU64 = AtomicU64::new(0);
 pub static DIAG_AUDIT_OUTBOUND_PUSH_FAILURES: AtomicU64 = AtomicU64::new(0);
@@ -58,20 +51,11 @@ pub static DIAG_EARLY_BULK_CHUNKS_DROPPED: AtomicU64 = AtomicU64::new(0);
 /// process. Uses Relaxed ordering — counters are diagnostic, not synchronization.
 pub fn reset_all_diagnostics() {
     DIAG_SEND_PLAINTEXT_BYTES.store(0, Ordering::Relaxed);
-    DIAG_WIRE_POOL_HITS.store(0, Ordering::Relaxed);
-    DIAG_WIRE_POOL_MISSES.store(0, Ordering::Relaxed);
-    DIAG_WIRE_POOL_RETURNS.store(0, Ordering::Relaxed);
-    DIAG_WIRE_POOL_OVERFLOW_DROPS.store(0, Ordering::Relaxed);
     DIAG_RECV_PLAINTEXT_BYTES.store(0, Ordering::Relaxed);
     DIAG_RETENTION_STORED_BYTES.store(0, Ordering::Relaxed);
     DIAG_RETENTION_STORED_FRAMES.store(0, Ordering::Relaxed);
     DIAG_RECV_DELIVERED_BYTES.store(0, Ordering::Relaxed);
     DIAG_RECV_DELIVERED_FRAMES.store(0, Ordering::Relaxed);
-    DIAG_RECV_POOL_ACQUIRES.store(0, Ordering::Relaxed);
-    DIAG_RECV_POOL_REUSED.store(0, Ordering::Relaxed);
-    DIAG_RECV_POOL_FRESH_ALLOC.store(0, Ordering::Relaxed);
-    DIAG_RECV_POOL_RELEASED.store(0, Ordering::Relaxed);
-    DIAG_RECV_POOL_OVERFLOW_DROPPED.store(0, Ordering::Relaxed);
     DIAG_AUDIT_OUTBOUND_PUSHES.store(0, Ordering::Relaxed);
     DIAG_AUDIT_OUTBOUND_PUSH_FAILURES.store(0, Ordering::Relaxed);
     DIAG_AUDIT_INBOUND_PUSHES.store(0, Ordering::Relaxed);
@@ -110,23 +94,19 @@ pub struct BulkCounters {
     /// Pong timeout fired — the peer did not respond within pong_timeout.
     pub heartbeat_pong_timeouts: CachePadded<AtomicU64>,
     // CreditGuard admission
-    /// Inbound bulk frames shed because CreditGuard::try_reserve returned false.
-    pub memory_pressure_drops: CachePadded<AtomicU64>,
-    // Pipeline allocation tracking (zero-cost atomic counters)
-    /// Bytes allocated by chunk.to_vec() in BulkSender (send plaintext copy)
-    pub send_plaintext_alloc_bytes: CachePadded<AtomicU64>,
-    /// WireBufPool hits (reused from freelist)
-    pub wire_pool_hits: CachePadded<AtomicU64>,
-    /// WireBufPool misses (fresh Vec allocation)
-    pub wire_pool_misses: CachePadded<AtomicU64>,
-    /// Bytes allocated by cipher.open() in BulkReceiver (recv plaintext)
-    pub recv_plaintext_alloc_bytes: CachePadded<AtomicU64>,
-    /// Bytes stored in retention buffer
-    pub retention_stored_bytes: CachePadded<AtomicU64>,
-    /// Frames stored in retention buffer
-    pub retention_stored_frames: CachePadded<AtomicU64>,
-    /// Bytes delivered through bulk_data_tx to application
-    pub recv_delivered_bytes: CachePadded<AtomicU64>,
+    /// Inbound bulk packets the read task waited to admit: the decrypt
+    /// pipeline or the pending-bytes budget was full.
+    pub memory_pressure_waits: CachePadded<AtomicU64>,
+    // Audit chains
+    /// AUDIT_CHECKPOINTs of the outbound chain sent.
+    pub audit_checkpoints_sent: CachePadded<AtomicU64>,
+    /// The peer's AUDIT_CHECKPOINTs compared with the inbound chain and
+    /// found to agree. One that differs ends the session.
+    pub audit_checkpoints_verified: CachePadded<AtomicU64>,
+    /// Raised at every session event counted ([`Self::event`]): the
+    /// heartbeat's and the audit chains' counters. The per-packet
+    /// counters do not raise it.
+    events: tokio::sync::Notify,
 }
 
 static_assertions::assert_impl_all!(BulkCounters: Send, Sync);
@@ -147,15 +127,45 @@ impl BulkCounters {
             heartbeat_unsolicited_pongs: CachePadded::new(AtomicU64::new(0)),
             heartbeat_pongs_accepted: CachePadded::new(AtomicU64::new(0)),
             heartbeat_pong_timeouts: CachePadded::new(AtomicU64::new(0)),
-            memory_pressure_drops: CachePadded::new(AtomicU64::new(0)),
-            send_plaintext_alloc_bytes: CachePadded::new(AtomicU64::new(0)),
-            wire_pool_hits: CachePadded::new(AtomicU64::new(0)),
-            wire_pool_misses: CachePadded::new(AtomicU64::new(0)),
-            recv_plaintext_alloc_bytes: CachePadded::new(AtomicU64::new(0)),
-            retention_stored_bytes: CachePadded::new(AtomicU64::new(0)),
-            retention_stored_frames: CachePadded::new(AtomicU64::new(0)),
-            recv_delivered_bytes: CachePadded::new(AtomicU64::new(0)),
+            memory_pressure_waits: CachePadded::new(AtomicU64::new(0)),
+            audit_checkpoints_sent: CachePadded::new(AtomicU64::new(0)),
+            audit_checkpoints_verified: CachePadded::new(AtomicU64::new(0)),
+            events: tokio::sync::Notify::new(),
         })
+    }
+
+    /// The process's one set, which every session counts into unless its
+    /// configuration names another (`SessionConfig::counters`).
+    #[must_use]
+    pub fn process() -> Arc<Self> {
+        static PROCESS: std::sync::OnceLock<Arc<BulkCounters>> = std::sync::OnceLock::new();
+        Arc::clone(PROCESS.get_or_init(Self::new))
+    }
+
+    /// Count one session event on `counter`, one of this set's heartbeat
+    /// or audit counters, and wake whoever waits on the events
+    /// ([`Self::until`]).
+    pub fn event(&self, counter: &AtomicU64) {
+        counter.fetch_add(1, Ordering::Release);
+        self.events.notify_waiters();
+    }
+
+    /// Wait until `holds` of the counters, looked at again after every
+    /// session event ([`Self::event`]): a heartbeat answered or missed, a
+    /// checkpoint sent or verified. For an observer of a session's
+    /// progress that would otherwise wait a fixed time and hope.
+    pub async fn until(&self, holds: impl Fn(&CounterSnapshot) -> bool) {
+        loop {
+            let event = self.events.notified();
+            tokio::pin!(event);
+            // Registered before the counters are read: an event between
+            // the read and the wait is not missed.
+            event.as_mut().enable();
+            if holds(&self.snapshot()) {
+                return;
+            }
+            event.await;
+        }
     }
 
     pub fn record_sent(&self, frames: u64, bytes: u64) {
@@ -178,19 +188,20 @@ impl BulkCounters {
             pool_contention_parks: self.pool_contention_parks.load(Ordering::Relaxed),
             replay_rejections: self.replay_rejections.load(Ordering::Relaxed),
             aead_failures: self.aead_failures.load(Ordering::Relaxed),
-            heartbeat_stale_pongs: self.heartbeat_stale_pongs.load(Ordering::Relaxed),
-            heartbeat_unsolicited_pongs: self.heartbeat_unsolicited_pongs.load(Ordering::Relaxed),
-            heartbeat_pongs_accepted: self.heartbeat_pongs_accepted.load(Ordering::Relaxed),
-            heartbeat_pong_timeouts: self.heartbeat_pong_timeouts.load(Ordering::Relaxed),
-            memory_pressure_drops: self.memory_pressure_drops.load(Ordering::Relaxed),
-            send_plaintext_alloc_bytes: self.send_plaintext_alloc_bytes.load(Ordering::Relaxed),
-            wire_pool_hits: self.wire_pool_hits.load(Ordering::Relaxed),
-            wire_pool_misses: self.wire_pool_misses.load(Ordering::Relaxed),
-            recv_plaintext_alloc_bytes: self.recv_plaintext_alloc_bytes.load(Ordering::Relaxed),
-            retention_stored_bytes: self.retention_stored_bytes.load(Ordering::Relaxed),
-            retention_stored_frames: self.retention_stored_frames.load(Ordering::Relaxed),
-            recv_delivered_bytes: self.recv_delivered_bytes.load(Ordering::Relaxed),
+            heartbeat_stale_pongs: self.heartbeat_stale_pongs.load(Ordering::Acquire),
+            heartbeat_unsolicited_pongs: self.heartbeat_unsolicited_pongs.load(Ordering::Acquire),
+            heartbeat_pongs_accepted: self.heartbeat_pongs_accepted.load(Ordering::Acquire),
+            heartbeat_pong_timeouts: self.heartbeat_pong_timeouts.load(Ordering::Acquire),
+            memory_pressure_waits: self.memory_pressure_waits.load(Ordering::Relaxed),
+            audit_checkpoints_sent: self.audit_checkpoints_sent.load(Ordering::Acquire),
+            audit_checkpoints_verified: self.audit_checkpoints_verified.load(Ordering::Acquire),
         }
+    }
+}
+
+impl std::fmt::Debug for BulkCounters {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.snapshot().fmt(f)
     }
 }
 
@@ -208,12 +219,7 @@ pub struct CounterSnapshot {
     pub heartbeat_unsolicited_pongs: u64,
     pub heartbeat_pongs_accepted: u64,
     pub heartbeat_pong_timeouts: u64,
-    pub memory_pressure_drops: u64,
-    pub send_plaintext_alloc_bytes: u64,
-    pub wire_pool_hits: u64,
-    pub wire_pool_misses: u64,
-    pub recv_plaintext_alloc_bytes: u64,
-    pub retention_stored_bytes: u64,
-    pub retention_stored_frames: u64,
-    pub recv_delivered_bytes: u64,
+    pub memory_pressure_waits: u64,
+    pub audit_checkpoints_sent: u64,
+    pub audit_checkpoints_verified: u64,
 }

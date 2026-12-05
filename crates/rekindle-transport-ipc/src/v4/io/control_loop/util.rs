@@ -22,6 +22,7 @@ pub(crate) fn outcome_to_phase(outcome: &SessionOutcome) -> ConnectionPhase {
         | SessionOutcome::FrameTooLarge { .. }
         | SessionOutcome::FrameMalformed { .. }
         | SessionOutcome::ChannelError { .. }
+        | SessionOutcome::HandlerFatal { .. }
         | SessionOutcome::NonceExhausted => ConnectionPhase::Dead,
         SessionOutcome::AuditChainDivergence { .. } => ConnectionPhase::Dead,
         SessionOutcome::SubstrateReadFailed { .. }
@@ -36,7 +37,7 @@ pub(crate) fn outcome_to_phase(outcome: &SessionOutcome) -> ConnectionPhase {
 pub(crate) fn state_to_phase(state: SessionState) -> ConnectionPhase {
     match state {
         SessionState::Pending | SessionState::Handshaking => ConnectionPhase::Handshaking,
-        SessionState::Established | SessionState::Rotating | SessionState::Quiesced => ConnectionPhase::Established,
+        SessionState::Established | SessionState::Quiesced => ConnectionPhase::Established,
         SessionState::Draining => ConnectionPhase::Draining,
         SessionState::Closed => ConnectionPhase::Closed,
     }
@@ -78,17 +79,14 @@ pub(crate) fn notify_state_change(
     router.on_connection_state_change(info, old_phase, new_phase);
 }
 
-/// Generate a random u64 for PING nonces.
+/// A PING nonce from the system CSPRNG: a PONG must echo one the peer
+/// cannot predict.
+///
+/// # Panics
+///
+/// When the system CSPRNG is unavailable.
 pub(crate) fn rand_nonce() -> u64 {
-    use std::collections::hash_map::RandomState;
-    use std::hash::{BuildHasher, Hasher};
-    RandomState::new().build_hasher().finish()
-}
-
-/// Wall-clock nanoseconds since Unix epoch.
-pub(crate) fn wall_ns() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos() as u64)
-        .unwrap_or(0)
+    let mut bytes = [0u8; 8];
+    aws_lc_rs::rand::fill(&mut bytes).expect("the system CSPRNG is available");
+    u64::from_le_bytes(bytes)
 }

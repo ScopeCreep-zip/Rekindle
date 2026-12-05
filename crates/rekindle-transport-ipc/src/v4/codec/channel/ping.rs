@@ -1,30 +1,36 @@
+//! CHANNEL_PING / PONG codec.
+//!
+//! Layout (24): ping_nonce (u64) | sender_epoch_ns (u64) |
+//! remote_next_seq (u64).
+
+use crate::v4::codec::{decode_exact, CodecError};
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PingPayload {
     pub ping_nonce: u64,
     pub sender_epoch_ns: u64,
-    pub last_seen_remote_seq: u64,
+    /// The sender's progress over the receiver's sequences: it has chained
+    /// every one below this (0 before it has chained any). The receiver
+    /// releases its retained packets below it (`audit::retention`).
+    pub remote_next_seq: u64,
 }
 
-pub fn encode(p: &PingPayload) -> Vec<u8> {
-    let mut buf = Vec::with_capacity(24);
+/// Append the PING or PONG to `buf`.
+pub fn encode(p: &PingPayload, buf: &mut Vec<u8>) {
     buf.extend_from_slice(&p.ping_nonce.to_le_bytes());
     buf.extend_from_slice(&p.sender_epoch_ns.to_le_bytes());
-    buf.extend_from_slice(&p.last_seen_remote_seq.to_le_bytes());
-    buf
+    buf.extend_from_slice(&p.remote_next_seq.to_le_bytes());
 }
 
+/// # Errors
+///
+/// A `CodecError` for a payload that is not exactly one PING.
 pub fn decode(buf: &[u8]) -> Result<PingPayload, CodecError> {
-    if buf.len() < 24 {
-        return Err(CodecError::TooShort { expected: 24, got: buf.len() });
-    }
-    Ok(PingPayload {
-        ping_nonce: u64::from_le_bytes(buf[0..8].try_into().unwrap()),
-        sender_epoch_ns: u64::from_le_bytes(buf[8..16].try_into().unwrap()),
-        last_seen_remote_seq: u64::from_le_bytes(buf[16..24].try_into().unwrap()),
+    decode_exact(buf, |r| {
+        Ok(PingPayload {
+            ping_nonce: r.u64("ping_nonce")?,
+            sender_epoch_ns: r.u64("sender_epoch_ns")?,
+            remote_next_seq: r.u64("remote_next_seq")?,
+        })
     })
-}
-
-#[derive(Debug)]
-pub enum CodecError {
-    TooShort { expected: usize, got: usize },
 }

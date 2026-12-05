@@ -1,3 +1,10 @@
+//! STREAM_FIN codec.
+//!
+//! Layout (80): total_bytes (u64) | fault_count (u32) | reserved (4) |
+//! final_content_hash (32) | final_audit_link (32).
+
+use crate::v4::codec::{decode_exact, CodecError};
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StreamFinPayload {
     pub total_bytes: u64,
@@ -6,31 +13,28 @@ pub struct StreamFinPayload {
     pub final_audit_link: [u8; 32],
 }
 
-pub fn encode(p: &StreamFinPayload) -> Vec<u8> {
-    let mut buf = Vec::with_capacity(80);
-    buf.extend_from_slice(&p.total_bytes.to_le_bytes());       // 0..8
-    buf.extend_from_slice(&p.fault_count.to_le_bytes());       // 8..12
-    buf.extend_from_slice(&[0u8; 4]);                          // 12..16 reserved
-    buf.extend_from_slice(&p.final_content_hash);              // 16..48
-    buf.extend_from_slice(&p.final_audit_link);                // 48..80
-    buf
+/// Append the STREAM_FIN to `buf`.
+pub fn encode(p: &StreamFinPayload, buf: &mut Vec<u8>) {
+    buf.extend_from_slice(&p.total_bytes.to_le_bytes());
+    buf.extend_from_slice(&p.fault_count.to_le_bytes());
+    buf.extend_from_slice(&[0u8; 4]);
+    buf.extend_from_slice(&p.final_content_hash);
+    buf.extend_from_slice(&p.final_audit_link);
 }
 
+/// # Errors
+///
+/// A `CodecError` for a payload that is not exactly one STREAM_FIN.
 pub fn decode(buf: &[u8]) -> Result<StreamFinPayload, CodecError> {
-    if buf.len() < 80 {
-        return Err(CodecError::TooShort { expected: 80, got: buf.len() });
-    }
-    let total_bytes = u64::from_le_bytes(buf[0..8].try_into().unwrap());
-    let fault_count = u32::from_le_bytes(buf[8..12].try_into().unwrap());
-    let mut final_content_hash = [0u8; 32];
-    final_content_hash.copy_from_slice(&buf[16..48]);
-    let mut final_audit_link = [0u8; 32];
-    final_audit_link.copy_from_slice(&buf[48..80]);
-
-    Ok(StreamFinPayload { total_bytes, fault_count, final_content_hash, final_audit_link })
-}
-
-#[derive(Debug)]
-pub enum CodecError {
-    TooShort { expected: usize, got: usize },
+    decode_exact(buf, |r| {
+        let total_bytes = r.u64("total_bytes")?;
+        let fault_count = r.u32("fault_count")?;
+        r.reserved("fin_reserved", 4)?;
+        Ok(StreamFinPayload {
+            total_bytes,
+            fault_count,
+            final_content_hash: r.array("final_content_hash")?,
+            final_audit_link: r.array("final_audit_link")?,
+        })
+    })
 }

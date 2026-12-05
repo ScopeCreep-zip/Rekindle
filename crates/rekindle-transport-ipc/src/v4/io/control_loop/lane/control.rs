@@ -1,5 +1,6 @@
 //! Control lane task — Channel (0x01) + Datagram (0x03) frames,
-//! heartbeat, pong timeout, sequenced outbound, client outbound.
+//! heartbeat, pong timeout, control commands (sequenced sends, key
+//! rotation), application outbound.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -8,41 +9,42 @@ use tokio::sync::mpsc;
 
 use crate::v4::bulk::counters::BulkCounters;
 use crate::v4::codec::channel::ping as ping_codec;
-use crate::v4::handlers::HandlerError;
 use crate::v4::io::control_loop::heartbeat::HeartbeatState;
+use crate::v4::io::progress::IoProgress;
 use crate::v4::io::control_loop::{ReadSignal, WriteError};
 use crate::v4::io::read_task::SessionOutcome;
 use crate::v4::router::{ConnectionInfo, ConnectionPhase, FrameRouter};
 use crate::v4::session::state::{SessionEvent, SessionState};
-use crate::v4::wire::frame_kind::ChannelKind;
-use crate::v4::wire::outbound::{OutboundFrame, SequencedOutbound};
+use crate::v4::wire::frame_kind::{ChannelKind, FrameType};
+use crate::v4::wire::outbound::{ControlCommand, OutboundFrame, Payload};
 
 use super::state::ControlState;
-use super::{extract_class_kind, FrameLoop};
+use super::{FrameLoop, LaneExit};
 
 pub async fn run(
-    mut rx: mpsc::Receiver<ReadSignal>,
+    mut rx: crate::v4::io::control_loop::LaneInbox,
     mut state: ControlState,
     mut frame_loop: FrameLoop,
     router: Arc<dyn FrameRouter>,
     info: ConnectionInfo,
     mut write_error_rx: mpsc::Receiver<WriteError>,
-    mut outbound_rx: mpsc::UnboundedReceiver<OutboundFrame>,
-    mut sequenced_rx: mpsc::Receiver<SequencedOutbound>,
+    mut outbound_rx: crate::v4::wire::outbound::OutboundReceiver,
+    mut command_rx: mpsc::Receiver<ControlCommand>,
     counters: Arc<BulkCounters>,
-    last_activity_ns: Arc<std::sync::atomic::AtomicU64>,
+    progress: IoProgress,
 ) -> SessionOutcome {
-    let mut heartbeat = HeartbeatState::new(
-        Duration::from_millis(state.config.heartbeat_interval_ms),
-        counters,
-        Arc::clone(&last_activity_ns),
-    );
+    let mut heartbeat =
+        HeartbeatState::new(Duration::from_millis(state.config.heartbeat_response_timeout_ms), counters, progress);
 
     let mut heartbeat_timer = tokio::time::interval_at(
-        tokio::time::Instant::now() + Duration::from_millis(state.config.heartbeat_interval_ms),
+        crate::v4::clock::timer_at(crate::v4::clock::now() + Duration::from_millis(state.config.heartbeat_interval_ms)),
         Duration::from_millis(state.config.heartbeat_interval_ms),
     );
     heartbeat_timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    // This lane's own handles on what the frame loop shares, taken once:
+    // the loop is borrowed mutably while a frame is handled.
+    let encoder = Arc::clone(frame_loop.encoder());
+    let shared = Arc::clone(frame_loop.shared());
 
     tracing::debug!("control lane: task started");
 
@@ -57,25 +59,8 @@ pub async fn run(
                 });
             }
 
-            _ = &mut heartbeat.pong_sleep, if heartbeat.awaiting_pong() => {
-                tracing::debug!(
-                    miss_count = state.heartbeat_miss_count,
-                    "control lane: pong timeout fired"
-                );
-                if let Some(outcome) = handle_pong_timeout(&mut heartbeat, &mut state, &frame_loop, router.as_ref(), &info) {
-                    return outcome;
-                }
-            }
-
-            _ = heartbeat_timer.tick() => {
-                tracing::debug!("control lane: heartbeat tick");
-                if let Some(outcome) = handle_heartbeat_tick(
-                    &mut heartbeat, &mut state, &mut frame_loop, router.as_ref(), &info,
-                ).await {
-                    return outcome;
-                }
-            }
-
+            // Frames before the heartbeat's timers: a PONG that has arrived
+            // is taken before its window is judged to have passed.
             signal = rx.recv() => {
                 match signal {
                     Some(ReadSignal::Frame(frame)) => {
@@ -83,74 +68,57 @@ pub async fn run(
                             session_seq = frame.envelope.session_seq,
                             "control lane: frame received"
                         );
-                        heartbeat.record_activity();
-
-                        if frame.plaintext.len() >= 2
-                            && frame.plaintext[0] == 0x01
-                            && frame.plaintext[1] == ChannelKind::Pong as u8
-                        {
-                            tracing::debug!(
-                                session_seq = frame.envelope.session_seq,
-                                "control lane: PONG intercepted"
-                            );
-                            let payload = &frame.plaintext[2..];
-                            let was_degraded = state.heartbeat_miss_count > 0;
-                            heartbeat.handle_pong_inline(&mut state, payload);
-                            if was_degraded && state.heartbeat_miss_count == 0 {
-                                tracing::debug!("control lane: heartbeat recovered — Degraded → Established");
-                                crate::v4::io::control_loop::util::notify_state_change(
-                                    router.as_ref(), &info,
-                                    ConnectionPhase::Degraded, ConnectionPhase::Established,
-                                );
+                        let rotation = frame.is_rotation();
+                        let handled = frame_loop
+                            .handle_frame(frame, |parts, outbound| {
+                                // A PONG needs the heartbeat state, which only
+                                // this lane holds.
+                                if parts.frame == FrameType::Channel(ChannelKind::Pong) {
+                                    if heartbeat.handle_pong(crate::v4::clock::now(), &mut state, parts.payload)? {
+                                        tracing::debug!("control lane: heartbeat recovered — Degraded → Established");
+                                        crate::v4::io::control_loop::util::notify_state_change(
+                                            router.as_ref(), &info,
+                                            ConnectionPhase::Degraded, ConnectionPhase::Established,
+                                        );
+                                    }
+                                    return Ok(());
+                                }
+                                crate::v4::dispatch::inbound::dispatch_control(
+                                    &mut state, &shared, router.as_ref(), &info, outbound, parts,
+                                )
+                            })
+                            .await;
+                        match handled {
+                            // A PING or PONG may have advanced the peer's
+                            // progress over our packets.
+                            // A rotation frame's keys are installed once its
+                            // answer is sealed, and the read task, which
+                            // waits on every rotation frame, released.
+                            Ok(()) if rotation => {
+                                if state.rotation.settle().await.is_err() {
+                                    tracing::debug!("control lane: audit chains ended during a rotation — exiting");
+                                    return SessionOutcome::ConnectionLost;
+                                }
                             }
-                            let link = crate::v4::audit::chain::LinkInput {
-                                session_seq: frame.envelope.session_seq,
-                                envelope_hash: frame.audit_envelope_hash,
-                                header_hash: frame.audit_header_hash,
-                                ciphertext_hash: frame.audit_ciphertext_hash,
-                            };
-                            if frame_loop.drain_and_emit_audit(link, frame.retained_wire).await.is_err() {
-                                tracing::debug!("control lane: audit_tx closed during PONG drain — exiting");
+                            Ok(()) => state.release_acknowledged(),
+                            Err(LaneExit::Closed) => {
+                                tracing::debug!("control lane: channel closed during frame drain — exiting");
                                 return SessionOutcome::ConnectionLost;
                             }
-                            continue;
-                        }
-
-                        let shared = frame_loop.shared().clone();
-                        let link = match frame_loop.process_frame(&frame, |f, outbound| {
-                            let (class, kind, payload) = extract_class_kind(f)
-                                .ok_or(HandlerError::CodecFailed("frame too short".into()))?;
-                            crate::v4::dispatch::inbound::dispatch_control(
-                                &mut state, &shared, router.as_ref(), &info,
-                                outbound, class, kind, payload,
-                            )
-                        }) {
-                            Ok(link) => link,
-                            Err(e) => {
-                                tracing::error!(
-                                    error = ?e,
-                                    session_seq = frame.envelope.session_seq,
-                                    "control lane: handler error"
-                                );
-                                continue;
+                            Err(LaneExit::Fatal(error)) => {
+                                return terminate(router.as_ref(), &info, &frame_loop, SessionOutcome::HandlerFatal {
+                                    code: error.failure_code(),
+                                    detail: error.to_string(),
+                                });
                             }
-                        };
-
-                        if frame_loop.drain_and_emit_audit(link, frame.retained_wire).await.is_err() {
-                            tracing::debug!("control lane: audit_tx closed during frame drain — exiting");
-                            return SessionOutcome::ConnectionLost;
                         }
 
                         if let Some(outcome) = check_deadlines(&mut state, &frame_loop, router.as_ref(), &info) {
                             return outcome;
                         }
 
-                        let session_state = frame_loop.shared().read().session_state;
-                        if session_state.is_terminal() {
-                            tracing::debug!(?session_state, "control lane: terminal state reached");
-                            return terminate(router.as_ref(), &info, &frame_loop, SessionOutcome::Closed {
-                                peer_initiated: state.peer_final_session_seq.is_some(),
-                            });
+                        if let Some(outcome) = terminal_outcome(&mut state, &frame_loop) {
+                            return terminate(router.as_ref(), &info, &frame_loop, outcome);
                         }
                     }
                     Some(ReadSignal::Finished(outcome)) => {
@@ -172,41 +140,49 @@ pub async fn run(
                 }
             }
 
-            Some(seq) = sequenced_rx.recv() => {
-                let has_completion = seq.completion.is_some();
-                tracing::debug!(
-                    has_completion,
-                    frame_kind = ?seq.frame,
-                    "control lane: sequenced outbound received"
-                );
-                if let Some(completion) = seq.completion {
-                    state.pending_rotation_confirm = Some(completion);
+            () = heartbeat.answer_overdue() => {
+                if let Some(outcome) = handle_pong_timeout(&mut heartbeat, &mut state, &frame_loop, router.as_ref(), &info) {
+                    return outcome;
                 }
-                let enc = Arc::clone(frame_loop.encoder());
-                let ewa = enc.encode_with_audit(&seq.frame);
-                let session_seq = ewa.link_input.session_seq;
-                let wire = ewa.encoded.into_wire_bytes();
-                let link = ewa.link_input;
-                let lane = ewa.lane;
-                tracing::debug!(
-                    session_seq,
-                    ?lane,
-                    "control lane: sending sequenced outbound audit link"
-                );
-                frame_loop.audit_tx()
-                    .send(crate::v4::io::control_loop::audit_merge::AuditLinkDirection::Outbound(link))
-                    .await
-                    .map_err(|_| ()).ok();
-                if frame_loop.lane_channels()
-                    .send_with_retry(lane, wire)
-                    .await
-                    .is_err()
-                {
-                    tracing::debug!("control lane: lane_channels closed during sequenced send — exiting");
-                    return SessionOutcome::ConnectionLost;
+            }
+
+            _ = heartbeat_timer.tick() => {
+                tracing::debug!("control lane: heartbeat tick");
+                if let Some(outcome) = handle_heartbeat_tick(
+                    &mut heartbeat, &mut state, &mut frame_loop, router.as_ref(), &info,
+                ).await {
+                    return outcome;
                 }
-                tracing::debug!(session_seq, "control lane: sequenced outbound confirmed");
-                let _ = seq.confirm.send(());
+            }
+
+            Some(command) = command_rx.recv() => match command {
+                ControlCommand::Send { frame, sent } => {
+                    tracing::debug!(?frame, "control lane: sequenced frame");
+                    if frame_loop.emit(frame).await.is_err() {
+                        tracing::debug!("control lane: channel closed during sequenced send — exiting");
+                        return SessionOutcome::ConnectionLost;
+                    }
+                    let _ = sent.send(());
+                }
+                ControlCommand::Rotate { done } => {
+                    if let Some(init) = state.rotation.initiate(crate::v4::clock::now(), Some(done)) {
+                        if frame_loop.emit(init).await.is_err() {
+                            tracing::debug!("control lane: channel closed during ROTATE_INIT send — exiting");
+                            return SessionOutcome::ConnectionLost;
+                        }
+                    }
+                }
+            },
+
+            // The epoch's keys have sealed half their budget: rotate. One
+            // already in progress, ours or the peer's, serves.
+            () = encoder.rekey_due() => {
+                if let Some(init) = state.rotation.initiate(crate::v4::clock::now(), None) {
+                    if frame_loop.emit(init).await.is_err() {
+                        tracing::debug!("control lane: channel closed during ROTATE_INIT send — exiting");
+                        return SessionOutcome::ConnectionLost;
+                    }
+                }
             }
 
             Some(frame) = outbound_rx.recv() => {
@@ -222,7 +198,7 @@ pub async fn run(
                         s.shutting_down = true;
                         drop(s);
                         state.local_goodbye_sent = true;
-                        state.drain_deadline = Some(std::time::Instant::now() + Duration::from_secs(5));
+                        state.drain_deadline = Some(crate::v4::clock::now() + state.config.deadlines.drain);
                         state.send_seq = frame_loop.encoder().current_session_seq();
                         tracing::info!(
                             send_seq = state.send_seq,
@@ -231,36 +207,16 @@ pub async fn run(
                     }
                 }
 
-                let enc = Arc::clone(frame_loop.encoder());
-                let ewa = enc.encode_with_audit(&frame);
-                let session_seq = ewa.link_input.session_seq;
-                let wire = ewa.encoded.into_wire_bytes();
-                let link = ewa.link_input;
-                let lane = ewa.lane;
-                tracing::debug!(
-                    session_seq,
-                    ?lane,
-                    "control lane: sending client outbound audit link"
-                );
-                frame_loop.audit_tx()
-                    .send(crate::v4::io::control_loop::audit_merge::AuditLinkDirection::Outbound(link))
-                    .await
-                    .map_err(|_| ()).ok();
-                if frame_loop.lane_channels()
-                    .send_with_retry(lane, wire)
-                    .await
-                    .is_err()
-                {
-                    tracing::debug!("control lane: lane_channels closed during client send — exiting");
+                // Our answer to a request of the peer's frees its place.
+                state.pending_requests.settle(&frame);
+
+                if frame_loop.emit(frame).await.is_err() {
+                    tracing::debug!("control lane: channel closed during client send — exiting");
                     return SessionOutcome::ConnectionLost;
                 }
 
-                let session_state = frame_loop.shared().read().session_state;
-                if session_state.is_terminal() {
-                    tracing::debug!(?session_state, "control lane: terminal state after client outbound");
-                    return terminate(router.as_ref(), &info, &frame_loop, SessionOutcome::Closed {
-                        peer_initiated: state.peer_final_session_seq.is_some(),
-                    });
+                if let Some(outcome) = terminal_outcome(&mut state, &frame_loop) {
+                    return terminate(router.as_ref(), &info, &frame_loop, outcome);
                 }
             }
 
@@ -281,15 +237,21 @@ fn handle_pong_timeout(
     router: &dyn FrameRouter,
     info: &ConnectionInfo,
 ) -> Option<SessionOutcome> {
-    heartbeat.counters().heartbeat_pong_timeouts.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    heartbeat.counters().event(&heartbeat.counters().heartbeat_pong_timeouts);
 
     let was_degraded = state.heartbeat_miss_count > 0;
+    let now = crate::v4::clock::now();
+    let (window, silent_for) = (heartbeat.answer_window(now), heartbeat.since_received(now));
+    let io = heartbeat.io(now);
+    // This end's read task is holding the peer back (no receive buffer
+    // free, or its bulk pipeline full) and reads nothing: the silence is
+    // this end's own.
+    let held_back = io.waiting_for_admission.is_some();
 
-    if heartbeat.activity_elapsed() < Duration::from_millis(state.config.heartbeat_response_timeout_ms) {
+    if silent_for < window || held_back {
         tracing::debug!(
-            was_degraded,
-            activity_elapsed_ms = heartbeat.activity_elapsed().as_millis() as u64,
-            "control lane: pong timeout suppressed — peer activity within window"
+            was_degraded, ?window, ?silent_for, held_back, ?io,
+            "control lane: PONG late, and the peer has sent within its window or is being held back — not a miss"
         );
         state.heartbeat_miss_count = 0;
         state.previous_ping_nonce = state.last_ping_nonce.take();
@@ -305,11 +267,18 @@ fn handle_pong_timeout(
 
     let was_healthy = state.heartbeat_miss_count == 0;
     state.heartbeat_miss_count += 1;
-    tracing::debug!(
+    // What the connection's I/O was in the middle of says why: a packet
+    // half received, a send the peer has not taken, or nothing at all.
+    tracing::warn!(
+        conn_id = info.conn_id,
         miss_count = state.heartbeat_miss_count,
         miss_limit = state.config.heartbeat_miss_limit,
-        was_healthy,
-        "control lane: pong timeout — miss counted"
+        ?window, ?silent_for,
+        round_trip = ?heartbeat.round_trip(),
+        ?io,
+        send_buffers = ?state.config.bulk.send.stats(),
+        recv_buffers = ?state.config.bulk.recv.stats(),
+        "control lane: no PONG and nothing received within the answer window — miss counted"
     );
 
     if was_healthy {
@@ -325,7 +294,7 @@ fn handle_pong_timeout(
             "control lane: heartbeat miss limit reached — terminating"
         );
         Some(terminate(router, info, frame_loop, SessionOutcome::HeartbeatTimeout {
-            last_ping_at: crate::v4::io::control_loop::util::wall_ns(),
+            last_ping_at: crate::v4::clock::wall_now().as_nanos(),
         }))
     } else {
         None
@@ -340,55 +309,34 @@ async fn handle_heartbeat_tick(
     info: &ConnectionInfo,
 ) -> Option<SessionOutcome> {
     let interval_ms = state.config.heartbeat_interval_ms;
-    if heartbeat.activity_elapsed() >= Duration::from_millis(interval_ms) && !heartbeat.awaiting_pong() {
+    let now = crate::v4::clock::now();
+    if heartbeat.since_received(now) >= Duration::from_millis(interval_ms) && !heartbeat.awaiting_pong() {
         let nonce = crate::v4::io::control_loop::util::rand_nonce();
-        let recv_last = state.audit_links.recv_last_seq.load(std::sync::atomic::Ordering::Acquire);
-        tracing::debug!(
-            nonce,
-            recv_last_seq = recv_last,
-            "control lane: emitting PING"
-        );
+        let recv_next = state.audit_links.recv_next_seq.load(std::sync::atomic::Ordering::Acquire);
+        tracing::debug!(nonce, recv_next_seq = recv_next, "control lane: emitting PING");
         let ping = ping_codec::PingPayload {
             ping_nonce: nonce,
-            sender_epoch_ns: crate::v4::io::control_loop::util::wall_ns(),
-            last_seen_remote_seq: recv_last,
+            sender_epoch_ns: crate::v4::clock::wall_now().as_nanos(),
+            remote_next_seq: recv_next,
         };
         state.last_ping_nonce = Some(nonce);
 
         let frame = OutboundFrame::Channel {
             kind: ChannelKind::Ping,
-            payload: ping_codec::encode(&ping),
+            payload: Payload::write(|buf| ping_codec::encode(&ping, buf)),
         };
-        let enc = Arc::clone(frame_loop.encoder());
-        let ewa = enc.encode_with_audit(&frame);
-        let ping_session_seq = ewa.link_input.session_seq;
-        let wire = ewa.encoded.into_wire_bytes();
-        let link = ewa.link_input;
-        let lane = ewa.lane;
-        tracing::debug!(
-            session_seq = ping_session_seq,
-            nonce,
-            ?lane,
-            "control lane: PING encoded, sending audit link"
-        );
-        frame_loop.audit_tx()
-            .send(crate::v4::io::control_loop::audit_merge::AuditLinkDirection::Outbound(link))
-            .await
-            .map_err(|_| ()).ok();
-        if frame_loop.lane_channels()
-            .send_with_retry(lane, wire)
-            .await
-            .is_err()
-        {
-            tracing::debug!(session_seq = ping_session_seq, "control lane: lane_channels closed during PING send — exiting");
+        if frame_loop.emit(frame).await.is_err() {
+            tracing::debug!(nonce, "control lane: channel closed during PING send — exiting");
             return Some(SessionOutcome::ConnectionLost);
         }
 
-        heartbeat.start_pong_timer(Duration::from_millis(state.config.heartbeat_response_timeout_ms));
-        tracing::debug!(session_seq = ping_session_seq, nonce, "control lane: PING sent, pong timer started");
+        // Sent now, not when the tick fired: the emit above may have waited.
+        let sent = crate::v4::clock::now();
+        heartbeat.ping_sent(sent);
+        tracing::debug!(nonce, window = ?heartbeat.answer_window(sent), "control lane: PING sent");
     }
 
-    state.pending_requests.sweep_expired();
+    state.pending_requests.sweep_expired(now);
 
     check_deadlines(state, frame_loop, router, info)
 }
@@ -399,7 +347,7 @@ fn check_deadlines(
     router: &dyn FrameRouter,
     info: &ConnectionInfo,
 ) -> Option<SessionOutcome> {
-    let now = std::time::Instant::now();
+    let now = crate::v4::clock::now();
 
     if let Some(deadline) = state.drain_deadline {
         if now >= deadline {
@@ -427,17 +375,26 @@ fn check_deadlines(
         }
     }
 
-    if let Some(deadline) = state.rotation_deadline {
-        if now >= deadline {
-            tracing::info!("control lane: rotation deadline reached — terminating");
-            let mut s = frame_loop.shared().write();
-            let _ = s.session_state.apply(SessionEvent::RotationTimeout);
-            drop(s);
-            return Some(terminate(router, info, frame_loop, SessionOutcome::RotationTimeout));
-        }
+    if state.rotation.timed_out(now) {
+        tracing::info!("control lane: rotation deadline reached — terminating");
+        return Some(terminate(router, info, frame_loop, SessionOutcome::RotationTimeout));
     }
 
     None
+}
+
+/// The session's outcome once its state is terminal: the peer's
+/// CHANNEL_ERROR when it sent one, a close otherwise.
+fn terminal_outcome(state: &mut ControlState, frame_loop: &FrameLoop) -> Option<SessionOutcome> {
+    let session_state = frame_loop.shared().read().session_state;
+    if !session_state.is_terminal() {
+        return None;
+    }
+    tracing::debug!(?session_state, "control lane: terminal state reached");
+    Some(match state.peer_error.take() {
+        Some(error) => SessionOutcome::ChannelError { code: error.code, message: error.message },
+        None => SessionOutcome::Closed { peer_initiated: state.peer_final_session_seq.is_some() },
+    })
 }
 
 fn terminate(

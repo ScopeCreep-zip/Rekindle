@@ -14,25 +14,26 @@ use crate::v4::audit::retention::RetentionBuffer;
 use crate::v4::codec::envelope::EnvelopeInfo;
 use crate::v4::codec::header::StreamHeaderInfo;
 use crate::v4::config::SessionConfig;
-use crate::v4::crypto::keys::derive_all_keys;
+use crate::v4::crypto::keys::{DerivedKeys, EpochSecret};
 use crate::v4::dedup::cache::{ReceiverCache, SenderCache};
+use crate::v4::bulk::send::InFlight;
+use crate::v4::codec::aead::AeadAlgorithm;
 use crate::v4::handlers::channel::pending_requests::PendingRequestTracker;
+use crate::v4::handlers::channel::rotate::KeyRotation;
 use crate::v4::handlers::channel::subscribe::SubscriptionRegistry;
+use crate::v4::io::control_loop::audit_merge::ChainInput;
+use crate::v4::io::control_loop::lane::data::DataCommand;
 use crate::v4::io::control_loop::lane::state::{
     AuditState, ControlState, DataState, HandoffState,
 };
-use crate::v4::io::control_loop::shared_state::{SharedAuditLinks, SharedSessionState, CipherKeySet, SessionStateHandle};
-use crate::v4::io::encode::EpochKeys;
-use crate::v4::io::epoch_signal::EpochSignal;
-use crate::v4::io::lane_channels::PlaintextBuf;
-use crate::v4::router::{ConnectionInfo, MockRouter};
-use crate::v4::session::handshake::{
-    HandshakeResult, AEAD_CODE_AES256GCM, build_encoder_decoder,
-};
-use crate::v4::session::rotation::RotationCoordinator;
+use crate::v4::io::control_loop::shared_state::{SharedAuditLinks, SharedSessionState, SessionStateHandle};
+use crate::v4::io::epoch_gate::{epoch_gate, EpochGate};
+use crate::fixture::MockRouter;
+use crate::v4::router::ConnectionInfo;
+use crate::v4::stream::inbound::InboundTransfers;
+use crate::v4::session::handshake::{build_encoder_decoder, HandshakeResult};
 use crate::v4::session::SessionRole;
 use crate::v4::stream::flow_control::BackpressureState;
-use crate::v4::stream::registry::StreamRegistry;
 use crate::v4::stream::resume::ResumeRegistry;
 use crate::v4::wire::capability::CapabilityBits;
 use crate::v4::wire::clearance::Clearance;
@@ -46,21 +47,26 @@ use crate::v4::wire::lane::Lane;
 // ── Handshake result factory ────────────────────────────────────
 
 pub fn default_handshake_result(clearance: Clearance) -> HandshakeResult {
-    let keys = derive_all_keys(&[0xCC; 32]);
-    let (encoder, decoder) = build_encoder_decoder(&keys, AEAD_CODE_AES256GCM, true)
+    let secret = EpochSecret::new([0xCC; 32]);
+    let keys = DerivedKeys::derive(&secret);
+    let (encoder, decoder) = build_encoder_decoder(&keys, AeadAlgorithm::Aes256Gcm, SessionRole::Dialler)
         .expect("AES-256-GCM init must succeed");
     HandshakeResult {
         session_id: uuid::Uuid::from_u128(1),
         local_peer_id: [0xAA; 32],
         remote_peer_id: [0xBB; 32],
+        principal: None,
+        holds: crate::v4::session::admission::Holds::default(),
         agreed_clearance: clearance,
         active_capabilities: CapabilityBits::MANDATORY_V1
             | CapabilityBits::SUBSCRIPTION
             | CapabilityBits::RESUME
             | CapabilityBits::DEDUP_CACHE
             | CapabilityBits::SHARED_ARENA,
-        agreed_aead: AEAD_CODE_AES256GCM,
+        agreed_aead: AeadAlgorithm::Aes256Gcm,
+        class: crate::v4::bulk::Class::default(),
         handshake_hash: [0xCC; 32],
+        secret,
         keys,
         encoder,
         decoder,
@@ -75,73 +81,77 @@ pub fn make_test_data_state() -> DataState {
 
 pub fn make_test_data_state_with_config(config: SessionConfig) -> DataState {
     DataState {
-        stream_registry: StreamRegistry::new(),
-        reassemblers: HashMap::new(),
+        inbound: InboundTransfers::new(config.reassembler_window),
         stream_credits: HashMap::new(),
         lane_credit_bytes: HashMap::new(),
         backpressure: BackpressureState::new(),
-        chunk_to_seq: HashMap::new(),
+        sent_chunks: HashMap::new(),
+        outbound_in_flight: InFlight::default(),
         resume_registry: ResumeRegistry::new(),
         sender_cache: SenderCache::new(config.sender_cache_config.clone()),
         receiver_cache: ReceiverCache::new(config.receiver_cache_config.clone()),
-        pending_fin_verify: HashMap::new(),
-        early_bulk_chunks: HashMap::new(),
-        pending_bulk_deliveries: Vec::new(),
-        pending_bulk_completions: Vec::new(),
+        pending_bulk: Vec::new(),
         pending_fins: HashMap::new(),
         pending_outbound: Vec::new(),
         retention: Arc::new(parking_lot::Mutex::new(
             RetentionBuffer::new(config.retention_config.clone()),
         )),
+        audit_links: Arc::new(SharedAuditLinks::new([0xCC; 32])),
         agreed_clearance: Clearance::Internal,
         active_capabilities: CapabilityBits::MANDATORY_V1,
         config: Arc::new(config),
     }
 }
 
-pub fn make_test_control_state() -> (ControlState, tokio::sync::mpsc::Receiver<crate::v4::io::control_loop::lane::data::DataRevocation>, tokio::sync::mpsc::Receiver<crate::v4::io::control_loop::audit_merge::AuditLinkDirection>) {
+/// What a test holds of a Control lane state's other ends: its commands to
+/// the Data lane, what it sends the audit chains, and the read task's side
+/// of its rotations.
+pub struct ControlEnds {
+    pub data_commands: tokio::sync::mpsc::Receiver<DataCommand>,
+    pub chains: tokio::sync::mpsc::Receiver<ChainInput>,
+    pub epoch_gate: EpochGate,
+}
+
+/// A Control lane state in `role` for the session `shared` is the state
+/// of, whose first key epoch derives from `secret`.
+pub fn make_test_control_state(shared: &SessionStateHandle, role: SessionRole, secret: [u8; 32]) -> (ControlState, ControlEnds) {
     let config = SessionConfig::default();
-    let keys = derive_all_keys(&[0xCC; 32]);
-    let (revocation_tx, revocation_rx) = tokio::sync::mpsc::channel(64);
-    let (audit_merge_tx, audit_merge_rx) = tokio::sync::mpsc::channel(64);
+    let (data_command_tx, data_commands) = tokio::sync::mpsc::channel(config.queues.data_commands);
+    let (chains_tx, chains) = tokio::sync::mpsc::channel(config.queues.lane);
+    let (installer, epoch_gate) = epoch_gate(crate::v4::io::wake::ReadWake::new().expect("a test has descriptors for a wake"));
+    let audit_links = Arc::new(SharedAuditLinks::new([0xCC; 32]));
     let state = ControlState {
-        rotation: RotationCoordinator::new(keys.clone(), 0),
+        rotation: KeyRotation::new(
+            EpochSecret::new(secret),
+            role,
+            AeadAlgorithm::Aes256Gcm,
+            Arc::clone(shared),
+            chains_tx,
+            installer,
+            config.deadlines.rotation_commit,
+        ),
         pending_requests: PendingRequestTracker::new(config.max_pending_requests),
         subscriptions: SubscriptionRegistry::new(config.max_subscriptions),
         send_seq: 0,
         last_ping_nonce: None, previous_ping_nonce: None,
         last_pong_received: None, heartbeat_miss_count: 0,
-        remote_last_seen_our_seq: 0, peer_final_session_seq: None,
+        peer_next_seq: 0, released_below: 0,
+        retention: Arc::new(parking_lot::Mutex::new(RetentionBuffer::new(config.retention_config.clone()))),
+        peer_final_session_seq: None,
         local_goodbye_sent: false,
-        quiescence_deadline: None, rotation_deadline: None, drain_deadline: None,
-        pending_rotation_confirm: None,
-        keys, role: SessionRole::Dialler, agreed_aead: AEAD_CODE_AES256GCM,
+        peer_error: None,
+        quiescence_deadline: None, drain_deadline: None,
         agreed_clearance: Clearance::Internal,
         active_capabilities: CapabilityBits::MANDATORY_V1,
-        signal_epoch: 0, epoch_signal: Arc::new(EpochSignal::new()),
-        audit_links: Arc::new(SharedAuditLinks::new([0xCC; 32])),
-        revocation_tx,
-        audit_merge_tx,
+        audit_links,
+        data_command_tx,
         config: Arc::new(config),
     };
-    (state, revocation_rx, audit_merge_rx)
+    (state, ControlEnds { data_commands, chains, epoch_gate })
 }
 
 pub fn make_test_shared_state() -> SessionStateHandle {
-    let keys = derive_all_keys(&[0xCC; 32]);
-    let initial_cipher = CipherKeySet {
-        epoch: 0,
-        keys: EpochKeys {
-            envelope_key: keys.envelope_d2l,
-            header_key: keys.header_d2l,
-            cipher: crate::v4::codec::aead::FrameCipher::aes256gcm(
-                &keys.stream_d2l,
-                crate::v4::wire::constants::DIRECTION_ID_D2L,
-            ).expect("cipher init"),
-        },
-    };
     Arc::new(parking_lot::RwLock::new(SharedSessionState {
-        cipher_keys: Arc::new(initial_cipher),
         shutting_down: false,
         session_state: crate::v4::session::state::SessionState::Established,
         capabilities: CapabilityBits::MANDATORY_V1,
@@ -153,14 +163,16 @@ pub fn make_test_connection_info() -> ConnectionInfo {
         conn_id: 1,
         session_id: uuid::Uuid::from_u128(1),
         peer_id: [0xBB; 32],
+        principal: None,
+        peer_credentials: crate::v4::socket::PeerCredentials { pid: Some(100), uid: 1000 },
         clearance: Clearance::Internal,
         capabilities: CapabilityBits::MANDATORY_V1,
     }
 }
 
-pub fn make_test_audit_state() -> (AuditState, tokio::sync::mpsc::Receiver<crate::v4::io::control_loop::audit_merge::AuditLinkDirection>) {
+pub fn make_test_audit_state() -> (AuditState, tokio::sync::mpsc::Receiver<ChainInput>) {
     let config = SessionConfig::default();
-    let (audit_merge_tx, audit_merge_rx) = tokio::sync::mpsc::channel(64);
+    let (chains, chains_rx) = tokio::sync::mpsc::channel(config.queues.lane);
     let retention = Arc::new(parking_lot::Mutex::new(
         RetentionBuffer::new(config.retention_config.clone()),
     ));
@@ -168,62 +180,23 @@ pub fn make_test_audit_state() -> (AuditState, tokio::sync::mpsc::Receiver<crate
         retention,
         verified_proofs: HashMap::new(),
         audit_links: Arc::new(SharedAuditLinks::new([0xCC; 32])),
-        audit_merge_tx,
+        chains,
     };
-    (state, audit_merge_rx)
+    (state, chains_rx)
 }
 
 pub fn make_test_handoff_state() -> HandoffState {
     HandoffState {
         #[cfg(target_os = "linux")]
-        arenas: Vec::new(),
+        offered: Vec::new(),
+        #[cfg(target_os = "linux")]
+        imported: Vec::new(),
         #[cfg(target_os = "linux")]
         sidechannel: None,
         #[cfg(target_os = "linux")]
         pending_arena_fds: None,
         conn_id: 1,
     }
-}
-
-// ── Reassembler test helper ─────────────────────────────────────
-
-/// Insert a chunk into a DataState's reassembler and stage delivered chunks.
-pub fn insert_chunk(state: &mut DataState, stream_id: u8, chunk_index: u32, data: &[u8]) {
-    let digest = *blake3::hash(data).as_bytes();
-    let delivered = state.reassemblers.get_mut(&stream_id)
-        .expect("reassembler must exist for stream_id")
-        .insert_with_digest(chunk_index, PlaintextBuf::Owned(data.to_vec()), digest);
-    for (ci, d) in delivered {
-        state.pending_bulk_deliveries.push((stream_id, ci, d));
-    }
-}
-
-// ── Bulk delivery assertions ────────────────────────────────────
-
-pub fn assert_bulk_delivered(state: &mut DataState, stream_id: u8, expected: &[&[u8]]) {
-    let deliveries = std::mem::take(&mut state.pending_bulk_deliveries);
-    let for_stream: Vec<_> = deliveries.into_iter()
-        .filter(|(sid, _, _)| *sid == stream_id)
-        .collect();
-    assert_eq!(
-        for_stream.len(), expected.len(),
-        "expected {} bulk deliveries for stream {stream_id}, got {}",
-        expected.len(), for_stream.len(),
-    );
-    for (i, (_, _, data)) in for_stream.iter().enumerate() {
-        assert_eq!(
-            &**data, expected[i],
-            "bulk delivery {i} for stream {stream_id} data mismatch"
-        );
-    }
-}
-
-pub fn assert_no_bulk_deliveries(state: &mut DataState) {
-    assert!(
-        state.pending_bulk_deliveries.is_empty(),
-        "expected zero bulk deliveries, got {}",
-        state.pending_bulk_deliveries.len(),
-    );
 }
 
 pub fn assert_no_router_deliveries(router: &MockRouter) {
@@ -234,8 +207,9 @@ pub fn assert_no_router_deliveries(router: &MockRouter) {
     assert_eq!(router.rejects.lock().len(), 0, "unexpected reject");
     assert_eq!(router.bulk_completes.lock().len(), 0, "unexpected bulk complete");
     assert_eq!(router.bulk_failures.lock().len(), 0, "unexpected bulk failure");
+    assert_eq!(router.bulk_acknowledgements.lock().len(), 0, "unexpected bulk acknowledgement");
+    assert_eq!(router.bulk_refusals.lock().len(), 0, "unexpected bulk refusal");
     assert_eq!(router.bulk_chunks.lock().len(), 0, "unexpected bulk chunk");
-    assert_eq!(router.route_frames.lock().len(), 0, "unexpected generic frame");
 }
 
 // ── Wire format test helpers ────────────────────────────────────

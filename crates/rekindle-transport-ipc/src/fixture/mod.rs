@@ -6,8 +6,16 @@
 //! module.
 
 mod config;
+mod events;
+mod handshake;
+mod pipeline;
+pub mod router;
 
 pub use config::{IpcFixtureConfig, BENCH_TIMEOUT, TEST_TIMEOUT};
+pub use events::{observed, Events};
+pub use handshake::{Handshake, Sides};
+pub use pipeline::{FramePipeline, PipelineFrame, ReceiveError};
+pub use router::{Gate, MockRouter, ReplyRouter};
 
 use std::path::Path;
 use std::sync::Arc;
@@ -17,8 +25,8 @@ use parking_lot::Mutex;
 use tokio_util::sync::CancellationToken;
 
 use crate::v4::client::{IpcClient, ReplyPayload, RequestReplyError};
+use crate::v4::config::ServerConfig;
 use crate::v4::crypto::noise::generate_keypair;
-use crate::v4::router::{MockRouter, ReplyRouter};
 use crate::v4::server::{ConnectionHandle, IpcServer};
 use crate::v4::session::handshake::HandshakeConfig;
 use crate::v4::wire::capability::CapabilityBits;
@@ -38,6 +46,9 @@ pub struct IpcFixture {
     client: Option<IpcClient>,
     /// Shared MockRouter — captures every delivery across all connections.
     pub router: Arc<MockRouter>,
+    /// What both ends of the pair count into: their heartbeat and audit
+    /// events, to wait on (`BulkCounters::until`).
+    pub counters: Arc<crate::v4::bulk::counters::BulkCounters>,
     /// First connection's handle — exposes outbound_tx and bulk_sender.
     pub conn_handle: Arc<Mutex<Option<ConnectionHandle>>>,
     /// Server cancellation token.
@@ -69,20 +80,29 @@ impl IpcFixture {
         let server_config = config.to_server_config();
         let session_config = server_config.session.clone();
         let hs_config = server_config.handshake.clone();
+        // Both ends count into the one set: the client is given the
+        // server's session configuration.
+        let counters = Arc::clone(&server_config.session.counters);
 
         let shared_router = MockRouter::new();
         let shared_router_ref = Arc::clone(&shared_router);
         let first_conn_handle: Arc<Mutex<Option<ConnectionHandle>>> =
             Arc::new(Mutex::new(None));
         let first_conn_ref = Arc::clone(&first_conn_handle);
+        // The listener makes its router on its own schedule, after the
+        // dialler's connect may have returned: the fixture is connected
+        // once the listener's handle is here.
+        let listening = Arc::new(tokio::sync::Notify::new());
+        let listening_ref = Arc::clone(&listening);
 
-        let server = IpcServer::bind(
+        let (cancel, task) = serve(
             &socket_path,
             server_keypair,
             move |conn_handle: ConnectionHandle| {
                 let mut slot = first_conn_ref.lock();
                 if slot.is_none() {
                     *slot = Some(conn_handle.clone());
+                    listening_ref.notify_one();
                 }
                 drop(slot);
                 ReplyRouter {
@@ -91,21 +111,15 @@ impl IpcFixture {
                 }
             },
             server_config,
-        ).await.expect("server bind failed");
-
-        let cancel = server.cancel_token().clone();
-        let task = tokio::spawn(async move {
-            if let Err(e) = server.run().await {
-                panic!("server accept loop failed: {e:?}");
-            }
-        });
-
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        ).await;
 
         let client = IpcClient::connect(
             &socket_path, &server_pub, &client_keypair,
             session_config, hs_config,
         ).await.expect("client connect failed");
+        tokio::time::timeout(TEST_TIMEOUT, listening.notified())
+            .await
+            .expect("the listener makes the connection's router");
 
         // Warmup
         for _ in 0..config.warmup_count {
@@ -116,6 +130,7 @@ impl IpcFixture {
         Self {
             client: Some(client),
             router: shared_router,
+            counters,
             conn_handle: first_conn_handle,
             cancel,
             runtime: None,
@@ -160,40 +175,27 @@ impl IpcFixture {
         ).await.expect("additional client connect failed")
     }
 
-    /// Bind a server without connecting a client.
-    /// For tests that need manual client connection (wrong-key, max-connections).
+    /// Bind and run a server from `server_config` (admission, audit,
+    /// limits; `IpcFixtureConfig::to_server_config` for the presets),
+    /// without connecting a client.
     pub async fn bind_server(
         socket_path: &Path,
         keypair: snow::Keypair,
-        config: IpcFixtureConfig,
+        server_config: ServerConfig,
     ) -> BoundServer {
-        let server_config = config.to_server_config();
-
         let shared_router = MockRouter::new();
         let shared_router_ref = Arc::clone(&shared_router);
-
-        let server = IpcServer::bind(
+        let counters = Arc::clone(&server_config.session.counters);
+        let (cancel, task) = serve(
             socket_path,
             keypair,
-            move |conn_handle: ConnectionHandle| {
-                ReplyRouter {
-                    router: Arc::clone(&shared_router_ref),
-                    conn_handle,
-                }
+            move |conn_handle: ConnectionHandle| ReplyRouter {
+                router: Arc::clone(&shared_router_ref),
+                conn_handle,
             },
             server_config,
-        ).await.expect("server bind failed");
-
-        let cancel = server.cancel_token().clone();
-        let task = tokio::spawn(async move {
-            if let Err(e) = server.run().await {
-                panic!("server accept loop failed: {e:?}");
-            }
-        });
-
-        tokio::time::sleep(Duration::from_millis(50)).await;
-
-        BoundServer { router: shared_router, cancel, _task: task }
+        ).await;
+        BoundServer { router: shared_router, counters, cancel, _task: task }
     }
 
     /// Access the first connection's StreamingSender (for server→client streaming).
@@ -211,7 +213,7 @@ impl IpcFixture {
     }
 
     /// Access the first connection's outbound_tx (for server→client datagram bench).
-    pub fn outbound_tx(&self) -> tokio::sync::mpsc::Sender<crate::v4::wire::outbound::OutboundFrame> {
+    pub fn outbound_tx(&self) -> crate::v4::wire::outbound::OutboundSender {
         self.conn_handle.lock().as_ref()
             .expect("conn_handle not populated — connect a client first")
             .outbound_tx.clone()
@@ -236,6 +238,11 @@ impl IpcFixture {
     pub fn active_capabilities(&self) -> CapabilityBits { self.client().active_capabilities() }
     pub fn phase(&self) -> crate::v4::client::ClientPhase { self.client().phase() }
 
+    /// Completes when the client's session has ended (`IpcClient::closed`).
+    pub async fn closed(&self) {
+        self.client().closed().await;
+    }
+
     pub async fn send_request(&self, payload: &[u8], ack_timeout: Duration) -> Result<crate::v4::client::SendDelivered, crate::v4::client::SendError> {
         self.client().send_request(payload, ack_timeout).await
     }
@@ -248,19 +255,21 @@ impl IpcFixture {
         self.client().send_notify(payload).await
     }
 
+    /// Send a copy of `payload` as a transfer: the caller keeps its bytes
+    /// to compare with what arrives.
     pub async fn send_bulk(&self, stream_id: u8, payload: &[u8], ack_timeout: Duration) -> Result<crate::v4::client::BulkDelivered, crate::v4::client::BulkError> {
-        self.client().send_bulk(stream_id, payload, ack_timeout).await
+        self.client().send_bulk(stream_id, bytes::Bytes::copy_from_slice(payload), ack_timeout).await
     }
 
-    pub async fn rotate_keys(&self, timeout: Duration) -> Result<(), crate::v4::client::BulkError> {
-        self.client().rotate_keys(timeout).await
+    pub async fn rotate_keys(&self) -> Result<(), crate::v4::client::RotateError> {
+        self.client().rotate_keys().await
     }
 
     pub async fn cancel_bulk(&self, stream_id: u8) {
         self.client().cancel_bulk(stream_id).await;
     }
 
-    pub async fn recv(&self) -> Option<crate::v4::client::InboundFrame> {
+    pub async fn recv(&self) -> Option<crate::v4::client::Inbound> {
         self.client().recv().await
     }
 
@@ -268,12 +277,12 @@ impl IpcFixture {
         self.client().recv_bulk_chunk().await
     }
 
-    pub async fn recv_bulk(&self) -> Option<(u8, Vec<u8>)> {
+    pub async fn recv_bulk(&self) -> Option<(u8, Result<Vec<u8>, crate::v4::client::BulkError>)> {
         self.client().recv_bulk().await
     }
 
-    pub fn cancel_recv_bulk(&self, stream_id: u8) {
-        self.client().cancel_recv_bulk(stream_id);
+    pub async fn abandon_bulk(&self, stream_id: u8) -> Result<(), crate::v4::client::ClientError> {
+        self.client().abandon_bulk(stream_id).await
     }
 
     pub async fn send_raw_outbound(&self, frame: crate::v4::wire::outbound::OutboundFrame) -> Result<(), crate::v4::client::ClientError> {
@@ -292,6 +301,8 @@ impl Drop for IpcFixture {
 /// For tests that manually connect clients (wrong-key, max-connections).
 pub struct BoundServer {
     pub router: Arc<MockRouter>,
+    /// The server's counters (`BulkCounters::until`).
+    pub counters: Arc<crate::v4::bulk::counters::BulkCounters>,
     pub cancel: CancellationToken,
     _task: tokio::task::JoinHandle<()>,
 }
@@ -301,6 +312,35 @@ impl Drop for BoundServer {
         self.cancel.cancel();
         self._task.abort();
     }
+}
+
+/// Bind a server at `socket_path` and run it on a task of its own. The
+/// listener is bound before this returns, so a dial queues in the kernel's
+/// backlog until the server accepts it.
+///
+/// # Panics
+///
+/// When the bind fails; the task panics when the server's run fails.
+async fn serve<F, R>(
+    socket_path: &Path,
+    keypair: snow::Keypair,
+    router_factory: F,
+    server_config: ServerConfig,
+) -> (CancellationToken, tokio::task::JoinHandle<()>)
+where
+    F: Fn(ConnectionHandle) -> R + Send + Sync + 'static,
+    R: crate::v4::router::FrameRouter,
+{
+    let server = IpcServer::bind(socket_path, keypair, router_factory, server_config)
+        .await
+        .expect("server bind failed");
+    let cancel = server.cancel_token().clone();
+    let task = tokio::spawn(async move {
+        if let Err(e) = server.run().await {
+            panic!("server run failed: {e}");
+        }
+    });
+    (cancel, task)
 }
 
 /// The single handshake config used by all tests and benches.

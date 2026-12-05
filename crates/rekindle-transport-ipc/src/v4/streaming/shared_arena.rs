@@ -165,6 +165,14 @@ pub struct SlotRelease {
     pub generation: u32,
 }
 
+impl From<&SharedMemRef> for SlotRelease {
+    /// The release of the slot `shmref` names: what its reader sends once
+    /// it is done with the slot.
+    fn from(shmref: &SharedMemRef) -> Self {
+        Self { arena_id: shmref.arena_id, slot: shmref.slot, generation: shmref.generation }
+    }
+}
+
 // ── Frame size constants ────────────────────────────────────────
 
 /// 3840 × 2160 × 1.5 bytes/pixel (NV12, 12bpp)
@@ -223,7 +231,31 @@ unsafe impl Send for SharedArena {}
 unsafe impl Sync for SharedArena {}
 
 impl SharedArena {
-    /// Create a new arena with the given slot parameters.
+    /// Pre-fault every page of the arena, so that no slot's first use
+    /// waits for one. Takes time in proportion to the arena's size.
+    pub fn make_resident(&self) {
+        // SAFETY: arena_base is the arena's mapping of arena_size bytes,
+        // mapped until this arena is dropped, which `&self` outlives.
+        unsafe { memfd::make_resident(self.arena_base.as_ptr(), self.arena_size) };
+    }
+
+    /// [`Self::make_resident`] on a thread that may block, when called
+    /// from an async runtime; on the calling thread otherwise. The arena
+    /// is usable meanwhile: a slot written before its pages are resident
+    /// faults them in itself.
+    pub fn make_resident_off_executor(self: &std::sync::Arc<Self>) {
+        match tokio::runtime::Handle::try_current() {
+            Ok(runtime) => {
+                let arena = std::sync::Arc::clone(self);
+                // Detached: the arena is kept alive until its pages are in.
+                drop(runtime.spawn_blocking(move || arena.make_resident()));
+            }
+            Err(_) => self.make_resident(),
+        }
+    }
+
+    /// Create a new arena with the given slot parameters. Its pages are
+    /// not yet resident ([`Self::make_resident`]).
     ///
     /// `slot_size` is page-aligned upward. `slot_count` must be > 0 and <= 65535.
     pub fn create(
@@ -260,9 +292,9 @@ impl SharedArena {
         let states_fd = memfd::create_arena_memfd("ipc_states", states_size as u64)?;
 
         // SAFETY: arena_fd is a valid sealed memfd of arena_size bytes.
-        let arena_base = unsafe { memfd::map_readwrite(arena_fd.as_raw_fd(), arena_size)? };
+        let arena_base = unsafe { memfd::map_shared(arena_fd.as_raw_fd(), arena_size)? };
         // SAFETY: states_fd is a valid sealed memfd of states_size bytes.
-        let states_base = unsafe { memfd::map_readwrite(states_fd.as_raw_fd(), states_size)? };
+        let states_base = unsafe { memfd::map_shared(states_fd.as_raw_fd(), states_size)? };
 
         // Initialize all slots to FREE(generation=0)
         // SAFETY: states_base is a valid mmap'd region of states_size bytes,
@@ -333,9 +365,9 @@ impl SharedArena {
         memfd::verify_fd_size(states_fd.as_raw_fd(), states_size as u64)?;
 
         // SAFETY: arena_fd is a verified sealed memfd of arena_size bytes.
-        let arena_base = unsafe { memfd::map_readwrite(arena_fd.as_raw_fd(), arena_size)? };
+        let arena_base = unsafe { memfd::map_shared(arena_fd.as_raw_fd(), arena_size)? };
         // SAFETY: states_fd is a verified sealed memfd of states_size bytes.
-        let states_base = unsafe { memfd::map_readwrite(states_fd.as_raw_fd(), states_size)? };
+        let states_base = unsafe { memfd::map_shared(states_fd.as_raw_fd(), states_size)? };
 
         Ok(SharedArena {
             arena_base: NonNull::new(arena_base).expect("mmap returned null"),
@@ -365,14 +397,12 @@ impl SharedArena {
         self.integrity_check
     }
 
-    /// Borrow the arena memfd for fd passing via sidechannel.
-    /// Used by the server to send the arena fd to the client during setup.
+    /// The arena memfd, for passing to the peer on the sidechannel.
     pub fn arena_fd(&self) -> BorrowedFd<'_> {
         self.arena_fd.as_fd()
     }
 
-    /// Borrow the states memfd for fd passing via sidechannel.
-    /// Used by the server to send the states fd to the client during setup.
+    /// The states memfd, for passing to the peer on the sidechannel.
     pub fn states_fd(&self) -> BorrowedFd<'_> {
         self.states_fd.as_fd()
     }
@@ -478,7 +508,8 @@ impl SharedArena {
     /// - slot state is not IN_FLIGHT
     /// - generation doesn't match (stale/replayed SharedMemRef)
     /// - offset + length exceeds slot_size
-    /// - BLAKE3 integrity check fails (when enabled)
+    /// - the arena checks integrity and the ref carries no digest, or its
+    ///   digest is not the BLAKE3 of the bytes
     ///
     /// The returned slice borrows the arena. The caller must send
     /// `SlotRelease` over the control channel when done, and the writer
@@ -546,13 +577,11 @@ impl SharedArena {
             )
         };
 
-        // Integrity verification when negotiated and digest is present.
+        // An arena with integrity on accepts no ref without its digest.
         if self.integrity_check {
-            if let Some(digest) = shmref.digest {
-                let computed: [u8; 32] = blake3::hash(data).into();
-                if computed != digest {
-                    return None;
-                }
+            let digest = shmref.digest?;
+            if <[u8; 32]>::from(blake3::hash(data)) != digest {
+                return None;
             }
         }
 

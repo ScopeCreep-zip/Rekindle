@@ -10,15 +10,15 @@ use crate::v4::codec::audit::query as codec;
 use crate::v4::codec::audit::proof as proof_codec;
 use crate::v4::handlers::HandlerError;
 use crate::v4::io::control_loop::shared_state::SharedAuditLinks;
-use crate::v4::wire::outbound::{OutboundFrame, OutboundAuditKind};
+use crate::v4::wire::frame_kind::AuditKind;
+use crate::v4::wire::outbound::{OutboundFrame, Payload};
 
 pub fn handle(
     audit_links: &SharedAuditLinks,
     outbound: &mut Vec<OutboundFrame>,
     payload: &[u8],
 ) -> Result<(), HandlerError> {
-    let query = codec::decode(payload)
-        .map_err(|e| HandlerError::CodecFailed(format!("{e:?}")))?;
+    let query = codec::decode(payload)?;
 
     let current = audit_links.outbound_link.load();
     let anchor = audit_links.outbound_anchor.load();
@@ -32,8 +32,8 @@ pub fn handle(
     };
 
     outbound.push(OutboundFrame::Audit {
-        kind: OutboundAuditKind::Proof,
-        payload: proof_codec::encode(&proof),
+        kind: AuditKind::Proof,
+        payload: Payload::try_write(|buf| proof_codec::encode(&proof, buf))?,
     });
 
     Ok(())

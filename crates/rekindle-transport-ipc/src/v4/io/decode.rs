@@ -5,11 +5,21 @@
 //! rotation transition). The epoch bit in the envelope flags selects
 //! which key set to use for EMAC verification and AEAD decryption.
 //!
+//! A body is opened in the buffer it was received into: the plaintext a
+//! frame's handlers see is a view of that buffer, not a copy of it.
+//!
 //! Owned exclusively by the read task (single-threaded, &mut self).
-//! No locking needed.
+//! No locking needed. It is the one holder of the inbound keys: the bulk
+//! receiver's workers open under the keys it lends them
+//! ([`FrameDecoder::keys_of`]).
 
+use std::ops::Range;
+use std::sync::Arc;
+
+use bytes::Bytes;
+
+use crate::v4::audit::chain::LinkInput;
 use crate::v4::audit::replay_filter::ReplayFilter;
-use crate::v4::codec::aead::FrameCipher;
 use crate::v4::codec::envelope::{self, EnvelopeInfo, EnvelopeError};
 use crate::v4::codec::header::{self, StreamHeaderInfo};
 use crate::v4::io::encode::EpochKeys;
@@ -58,256 +68,174 @@ impl From<EnvelopeError> for DecodeError {
 pub struct DecodedFrame {
     pub envelope: EnvelopeInfo,
     pub header: Option<StreamHeaderInfo>,
-    pub plaintext: Vec<u8>,
-}
-
-/// Decoder key storage — at most 2 key sets indexed by epoch & 1.
-/// Slot 0 = even epochs (0, 2, ...), slot 1 = odd epochs (1, 3, ...).
-struct DecoderKeySlots {
-    slots: [Option<EpochKeys>; 2],
-    current_epoch: u8,
-}
-
-impl DecoderKeySlots {
-    fn new(initial_keys: EpochKeys) -> Self {
-        let mut slots: [Option<EpochKeys>; 2] = [None, None];
-        slots[0] = Some(initial_keys); // epoch 0 = slot 0
-        Self { slots, current_epoch: 0 }
-    }
-
-    /// Select keys by epoch from the envelope. Returns None if the epoch
-    /// has no installed keys — the frame must be rejected (fail-closed).
-    fn keys_for_epoch(&self, epoch: u8) -> Option<&EpochKeys> {
-        self.slots[(epoch & 1) as usize].as_ref()
-    }
-
-    /// Install keys for a new epoch. The slot is epoch & 1.
-    /// Any previous occupant (2 epochs ago) is dropped.
-    fn install(&mut self, epoch: u8, keys: EpochKeys) {
-        let slot = (epoch & 1) as usize;
-        let had_previous = self.slots[slot].is_some();
-        let new_key_fp = hex::encode(&keys.envelope_key[..8]);
-        tracing::debug!(
-            epoch,
-            slot,
-            had_previous,
-            old_epoch = self.current_epoch,
-            new_key_fp = %new_key_fp,
-            "DecoderKeySlots::install"
-        );
-        self.slots[slot] = Some(keys);
-        self.current_epoch = epoch;
-    }
-
-    // Retirement is slot overwrite — install(epoch, keys) drops the
-    // previous occupant of slot[epoch & 1]. No explicit retire method.
+    /// The frame's plaintext: a view of the buffer its body arrived in.
+    pub plaintext: Bytes,
 }
 
 /// Inbound frame verification and decryption.
 ///
-/// Holds up to 2 epoch key sets. The epoch bit in the envelope flags
-/// selects which key set to use. Owned exclusively by the read task.
+/// Holds the keys of at most two epochs, by the epoch's low bit: the
+/// current one and the one before it, for packets still in flight across a
+/// rotation. Owned exclusively by the read task.
 pub struct FrameDecoder {
-    key_slots: DecoderKeySlots,
-    last_seen_seq: Option<u64>,
-    last_peer_epoch: u8,
+    keys: [Option<Arc<EpochKeys>>; 2],
+    current_epoch: u8,
     replay: ReplayFilter,
 }
 
 impl FrameDecoder {
-    /// Construct a decoder with initial epoch=0 keys.
-    pub fn new(
-        envelope_key: [u8; 32],
-        header_key: [u8; 32],
-        cipher: FrameCipher,
-    ) -> Self {
-        Self {
-            key_slots: DecoderKeySlots::new(EpochKeys {
-                envelope_key, header_key, cipher,
-            }),
-            last_seen_seq: None,
-            last_peer_epoch: 0,
-            replay: ReplayFilter::new(),
-        }
+    /// A decoder opening under `keys`, as epoch 0.
+    #[must_use]
+    pub fn new(keys: EpochKeys) -> Self {
+        Self { keys: [Some(Arc::new(keys)), None], current_epoch: 0, replay: ReplayFilter::new() }
     }
 
-    /// Install keys for a new epoch. Called by the read task when it
-    /// receives an install signal from the control loop via EpochSignal.
+    /// Install the keys of `epoch`, which the read task takes from the
+    /// Control lane at a rotation (`io::epoch_gate`). The keys of the
+    /// epoch before stay for packets still in flight; those of the one
+    /// before that, which held this slot, are released.
     pub fn install_epoch_keys(&mut self, epoch: u8, keys: EpochKeys) {
-        self.key_slots.install(epoch, keys);
+        tracing::debug!(epoch, previous = self.current_epoch, "decoder: epoch keys installed");
+        self.keys[usize::from(epoch & 1)] = Some(Arc::new(keys));
+        self.current_epoch = epoch;
     }
 
-    // Retirement is slot overwrite — no explicit retire method needed.
-    // install_epoch_keys(epoch, keys) drops the previous slot occupant
-    // (epoch-2 keys) via Option::replace. ZeroizeOnDrop fires.
+    /// The keys of `epoch`, to open a packet of it elsewhere than here.
+    ///
+    /// # Errors
+    ///
+    /// `UnknownEpoch` when none are installed: the packet is refused, never
+    /// opened under another epoch's keys.
+    pub(crate) fn keys_of(&self, epoch: u8) -> Result<&Arc<EpochKeys>, DecodeError> {
+        self.keys[usize::from(epoch & 1)].as_ref().ok_or_else(|| {
+            tracing::error!(epoch, current = self.current_epoch, "decoder: no keys installed for the packet's epoch");
+            DecodeError::UnknownEpoch { epoch }
+        })
+    }
 
     /// Verify a 32-byte Envelope. Selects the key set by the epoch bit
     /// in the flags field (read from plaintext, authenticated by EMAC).
     ///
-    /// Returns the EnvelopeInfo and whether the peer's epoch advanced
-    /// (first frame from the peer with a new epoch — retirement signal).
-    pub fn verify_envelope(
-        &mut self,
-        envelope_bytes: &[u8; ENVELOPE_LEN],
-    ) -> Result<(EnvelopeInfo, bool), DecodeError> {
-        // Extract epoch from plaintext flags BEFORE EMAC verification.
-        // The epoch bit is authenticated by EMAC inclusion — an attacker
-        // who flips it causes EMAC failure. Fail-closed.
+    /// # Errors
+    ///
+    /// The envelope's refusal, or `ReplayDetected` for a sequence already
+    /// taken.
+    pub fn verify_envelope(&mut self, envelope_bytes: &[u8; ENVELOPE_LEN]) -> Result<EnvelopeInfo, DecodeError> {
+        let info = self.authenticate_envelope(envelope_bytes)?;
+
+        // Replay check — after EMAC, before body read or routing: the
+        // envelope carries its own MAC, so the sequence marked here is
+        // authenticated before the body is.
+        if self.replay.check_and_accept(info.session_seq).is_err() {
+            return Err(DecodeError::ReplayDetected { session_seq: info.session_seq });
+        }
+        Ok(info)
+    }
+
+    /// Authenticate a 32-byte envelope with the keys of the epoch it names,
+    /// changing nothing: no replay filter, no epoch tracking. The live path
+    /// ([`Self::verify_envelope`]) and a replayed packet's verification
+    /// ([`Self::verify_replayed`]) both start here.
+    ///
+    /// # Errors
+    ///
+    /// `UnknownEpoch` when no keys are installed for the envelope's epoch;
+    /// the envelope's own refusal otherwise.
+    fn authenticate_envelope(&self, envelope_bytes: &[u8; ENVELOPE_LEN]) -> Result<EnvelopeInfo, DecodeError> {
+        // The epoch bit is read before the EMAC that authenticates it: an
+        // attacker who flips it selects the other epoch's key, under which
+        // the EMAC fails.
         let flag_bits = u16::from_le_bytes([
             envelope_bytes[crate::v4::wire::envelope::offsets::FLAGS],
             envelope_bytes[crate::v4::wire::envelope::offsets::FLAGS + 1],
         ]);
-        let frame_epoch = if flag_bits & env_flags::KEY_EPOCH != 0 { 1u8 } else { 0u8 };
-
-        // Select envelope key by epoch — fail-closed on unknown epoch
-        let keys = self.key_slots.keys_for_epoch(frame_epoch)
-            .ok_or_else(|| {
-                tracing::error!(frame_epoch, decoder_epoch = self.key_slots.current_epoch, "verify_envelope: UnknownEpoch — no keys installed for this epoch");
-                DecodeError::UnknownEpoch { epoch: frame_epoch }
-            })?;
-
-        let key_fp = hex::encode(&keys.envelope_key[..8]);
-        let info = match envelope::parse_envelope(envelope_bytes, &keys.envelope_key) {
-            Ok(info) => info,
-            Err(e) => {
-                tracing::error!(
-                    frame_epoch,
-                    decoder_epoch = self.key_slots.current_epoch,
-                    key_fp = %key_fp,
-                    error = ?e,
-                    "verify_envelope: EMAC failed"
-                );
-                return Err(e.into());
-            }
-        };
-
-        // Replay check — after EMAC, before body read or routing.
-        if self.replay.check_and_accept(info.session_seq).is_err() {
-            return Err(DecodeError::ReplayDetected { session_seq: info.session_seq });
-        }
-
-        // Detect peer epoch advancement — retirement signal
-        let peer_advanced = if frame_epoch != self.last_peer_epoch {
-            self.last_peer_epoch = frame_epoch;
-            true
-        } else {
-            false
-        };
-
-        self.last_seen_seq = Some(info.session_seq);
-        Ok((info, peer_advanced))
+        let epoch = u8::from(flag_bits & env_flags::KEY_EPOCH != 0);
+        let keys = self.keys_of(epoch)?;
+        envelope::parse_envelope(envelope_bytes, &keys.envelope_key).map_err(|error| {
+            tracing::error!(epoch, current = self.current_epoch, ?error, "envelope refused");
+            error.into()
+        })
     }
 
-    /// Verify and decrypt the frame body using the epoch from the envelope.
+    /// Verify a whole packet the peer replays (AUDIT_REPLAY) exactly as the
+    /// live path would have, under the keys of the epoch its envelope
+    /// names: envelope MAC, then header MAC and AEAD. The replay filter and
+    /// sequence order are not applied; a replayed packet carries its
+    /// original, older sequence. Gives the packet's envelope and its audit
+    /// link, taken over the bytes that verified.
+    ///
+    /// The packet stays in the replay frame it arrived in, so its body is
+    /// copied once to be opened; the plaintext is dropped. A replayed frame
+    /// repairs the chain, it is not delivered again.
+    ///
+    /// # Errors
+    ///
+    /// `BodyTooShort` for bytes shorter than an envelope or a body other
+    /// than the length its envelope names; the first check the packet
+    /// fails otherwise.
+    pub fn verify_replayed(&self, packet: &[u8]) -> Result<(EnvelopeInfo, LinkInput), DecodeError> {
+        let short = || DecodeError::BodyTooShort { lane: Lane::Audit, body_len: packet.len() };
+        let (envelope_bytes, body) = packet.split_first_chunk::<ENVELOPE_LEN>().ok_or_else(short)?;
+        let info = self.authenticate_envelope(envelope_bytes)?;
+        if u32::try_from(body.len()).ok() != Some(info.body_len) {
+            return Err(short());
+        }
+        let link = LinkInput::of_frame(&info, envelope_bytes, body);
+        self.open(envelope_bytes, &info, &mut body.to_vec())?;
+        Ok((info, link))
+    }
+
+    /// Verify and decrypt `body` where it lies: the frame's stream header,
+    /// if it has one, and where in `body` its plaintext now is.
+    fn open(
+        &self,
+        envelope_bytes: &[u8; ENVELOPE_LEN],
+        info: &EnvelopeInfo,
+        body: &mut [u8],
+    ) -> Result<(Option<StreamHeaderInfo>, Range<usize>), DecodeError> {
+        let keys = self.keys_of(info.key_epoch())?;
+        if info.lane != Lane::Data {
+            let len = keys
+                .cipher
+                .open_in_place(info.session_seq, envelope_bytes, None, body)
+                .map_err(|_| DecodeError::AeadVerificationFailed)?;
+            return Ok((None, 0..len));
+        }
+        let (header_bytes, sealed) = body
+            .split_first_chunk_mut::<STREAM_HEADER_LEN>()
+            .ok_or(DecodeError::BodyTooShort { lane: Lane::Data, body_len: info.body_len as usize })?;
+        let header = header::parse_header(header_bytes, &keys.header_key).map_err(|_| DecodeError::HeaderMacFailed)?;
+        let len = keys
+            .cipher
+            .open_in_place(header.nonce, envelope_bytes, Some(&*header_bytes), sealed)
+            .map_err(|_| DecodeError::AeadVerificationFailed)?;
+        Ok((Some(header), STREAM_HEADER_LEN..STREAM_HEADER_LEN + len))
+    }
+
+    /// Verify and decrypt a frame body, of the packet whose envelope
+    /// verified as `envelope_info`, in the buffer it was received into:
+    /// the frame's plaintext is a view of `body`.
+    ///
+    /// # Errors
+    ///
+    /// The first check the body fails.
     pub fn decode_body(
         &self,
         envelope_bytes: &[u8; ENVELOPE_LEN],
         envelope_info: &EnvelopeInfo,
-        body: &[u8],
+        mut body: Vec<u8>,
     ) -> Result<DecodedFrame, DecodeError> {
-        let frame_epoch = envelope_info.key_epoch();
-        let keys = self.key_slots.keys_for_epoch(frame_epoch)
-            .ok_or_else(|| {
-                tracing::error!(
-                    frame_epoch,
-                    decoder_epoch = self.key_slots.current_epoch,
-                    slot0_present = self.key_slots.slots[0].is_some(),
-                    slot1_present = self.key_slots.slots[1].is_some(),
-                    session_seq = envelope_info.session_seq,
-                    "decode_body: UnknownEpoch — no keys for frame epoch"
-                );
-                DecodeError::UnknownEpoch { epoch: frame_epoch }
-            })?;
-
-        match envelope_info.lane {
-            Lane::Data => {
-                if body.len() < STREAM_HEADER_LEN {
-                    return Err(DecodeError::BodyTooShort {
-                        lane: Lane::Data,
-                        body_len: body.len(),
-                    });
-                }
-
-                let header_bytes: &[u8; STREAM_HEADER_LEN] = body[..STREAM_HEADER_LEN]
-                    .try_into()
-                    .expect("STREAM_HEADER_LEN is 32");
-
-                let header_info = header::parse_header(header_bytes, &keys.header_key)
-                    .map_err(|_| DecodeError::HeaderMacFailed)?;
-
-                let ciphertext_and_tag = &body[STREAM_HEADER_LEN..];
-                let plaintext = keys.cipher.open(
-                    header_info.nonce,
-                    envelope_bytes,
-                    Some(header_bytes),
-                    ciphertext_and_tag,
-                ).map_err(|_| DecodeError::AeadVerificationFailed)?;
-
-                Ok(DecodedFrame {
-                    envelope: *envelope_info,
-                    header: Some(header_info),
-                    plaintext,
-                })
-            }
-            _ => {
-                let plaintext = keys.cipher.open(
-                    envelope_info.session_seq,
-                    envelope_bytes,
-                    None,
-                    body,
-                ).map_err(|_| DecodeError::AeadVerificationFailed)?;
-
-                Ok(DecodedFrame {
-                    envelope: *envelope_info,
-                    header: None,
-                    plaintext,
-                })
-            }
-        }
+        let (header, plaintext) = self.open(envelope_bytes, envelope_info, &mut body)?;
+        Ok(DecodedFrame { envelope: *envelope_info, header, plaintext: Bytes::from(body).slice(plaintext) })
     }
 
     /// One-shot: verify envelope + decode body.
-    pub fn decode_packet(
-        &mut self,
-        envelope_bytes: &[u8; ENVELOPE_LEN],
-        body: &[u8],
-    ) -> Result<(DecodedFrame, bool), DecodeError> {
-        let (info, peer_advanced) = self.verify_envelope(envelope_bytes)?;
-        let decoded = self.decode_body(envelope_bytes, &info, body)?;
-        Ok((decoded, peer_advanced))
-    }
-
-    /// The cipher for the current epoch. Needed by BulkReceiver.
-    pub fn cipher(&self) -> &FrameCipher {
-        &self.key_slots.keys_for_epoch(self.key_slots.current_epoch)
-            .expect("current epoch must always be populated")
-            .cipher
-    }
-
-    /// Last verified session_seq.
-    pub fn last_seen_seq(&self) -> Option<u64> {
-        self.last_seen_seq
-    }
-
-    /// The envelope key for the current epoch.
-    pub fn envelope_key(&self) -> &[u8; 32] {
-        &self.key_slots.keys_for_epoch(self.key_slots.current_epoch)
-            .expect("current epoch must always be populated")
-            .envelope_key
-    }
-
-    /// The header key for the current epoch.
-    pub fn header_key(&self) -> &[u8; 32] {
-        &self.key_slots.keys_for_epoch(self.key_slots.current_epoch)
-            .expect("current epoch must always be populated")
-            .header_key
-    }
-
-    /// Current epoch number — for debug_assert synchronization with BulkReceiver.
-    pub fn current_epoch(&self) -> u8 { self.key_slots.current_epoch }
-
-    /// Set last-seen seq for test setup.
-    pub fn set_last_seen_seq(&mut self, seq: u64) {
-        self.last_seen_seq = Some(seq);
+    ///
+    /// # Errors
+    ///
+    /// The first check the packet fails.
+    pub fn decode_packet(&mut self, envelope_bytes: &[u8; ENVELOPE_LEN], body: Vec<u8>) -> Result<DecodedFrame, DecodeError> {
+        let info = self.verify_envelope(envelope_bytes)?;
+        self.decode_body(envelope_bytes, &info, body)
     }
 }

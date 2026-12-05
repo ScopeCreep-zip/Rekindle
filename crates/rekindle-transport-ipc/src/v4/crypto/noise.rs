@@ -1,5 +1,6 @@
 //! Noise IK prologue construction, keypair generation, and builder helpers.
 
+use crate::v4::socket::PeerCredentials;
 use crate::v4::wire::constants::PROLOGUE_PREFIX;
 use super::resolver::noise_builder;
 
@@ -11,47 +12,98 @@ pub enum PrologueError {
     PidZero { which: &'static str },
 }
 
-#[derive(Debug)]
-pub enum NoiseError {
-    KeygenFailed(String),
-    BuilderFailed(String),
+impl std::fmt::Display for PrologueError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::PidZero { which } => write!(f, "the {which} end's pid is 0"),
+        }
+    }
 }
 
-/// Build the canonical UCred prologue for the Noise IK handshake.
+impl std::error::Error for PrologueError {}
+
+#[derive(Debug)]
+pub enum NoiseError {
+    /// A static keypair could not be generated.
+    Keygen(snow::Error),
+    /// The handshake state could not be built: `step` refused its input.
+    Builder { step: &'static str, source: snow::Error },
+}
+
+impl std::fmt::Display for NoiseError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Keygen(_) => f.write_str("noise keypair generation failed"),
+            Self::Builder { step, .. } => write!(f, "noise handshake not built: {step}"),
+        }
+    }
+}
+
+impl std::error::Error for NoiseError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Keygen(source) | Self::Builder { source, .. } => Some(source),
+        }
+    }
+}
+
+/// Build the canonical credential prologue for the Noise IK handshake from
+/// this end's credentials and its peer's.
 ///
-/// Format: `"RTI-IPC-v1:{lower_pid}:{lower_uid}:{higher_pid}:{higher_uid}"`
-/// PIDs are sorted lower-first for canonical ordering regardless of caller role.
-/// PID 0 is rejected unconditionally.
+/// Both ends must build the same bytes from their own view: each holds its
+/// own pid and the kernel's report of the other's. Where the platform
+/// reports peer pids, both views carry both pids and the prologue binds
+/// them:
+///
+/// `"RTI-IPC-v1:{lower_pid}:{lower_uid}:{higher_pid}:{higher_uid}"`,
+/// ordered by pid, then uid: one process can hold both ends under
+/// different uids (Linux credentials are per thread).
+///
+/// Where it does not (`PeerCredentials::pid` is `None`, as on DragonFly,
+/// AIX and QNX), neither end can bind the other's pid, so neither binds
+/// any:
+///
+/// `"RTI-IPC-v1:-:{lower_uid}:-:{higher_uid}"`, ordered by uid.
+///
+/// Both ends share one kernel, so both take the same form. A pid of 0 is
+/// refused.
+///
+/// # Errors
+///
+/// `PidZero` when either pid is 0.
 pub fn build_prologue(
-    local_pid: u32,
-    local_uid: u32,
-    remote_pid: u32,
-    remote_uid: u32,
+    local: PeerCredentials,
+    remote: PeerCredentials,
 ) -> Result<Vec<u8>, PrologueError> {
-    if local_pid == 0 {
+    if local.pid == Some(0) {
         return Err(PrologueError::PidZero { which: "local" });
     }
-    if remote_pid == 0 {
+    if remote.pid == Some(0) {
         return Err(PrologueError::PidZero { which: "remote" });
     }
 
-    let (lower_pid, lower_uid, higher_pid, higher_uid) = if local_pid <= remote_pid {
-        (local_pid, local_uid, remote_pid, remote_uid)
-    } else {
-        (remote_pid, remote_uid, local_pid, local_uid)
+    let s = match (local.pid, remote.pid) {
+        (Some(local_pid), Some(remote_pid)) => {
+            let (local, remote) = ((local_pid, local.uid), (remote_pid, remote.uid));
+            let ((lower_pid, lower_uid), (higher_pid, higher_uid)) = (local.min(remote), local.max(remote));
+            format!("{PROLOGUE_PREFIX}{lower_pid}:{lower_uid}:{higher_pid}:{higher_uid}")
+        }
+        _ => {
+            let (lower_uid, higher_uid) = (local.uid.min(remote.uid), local.uid.max(remote.uid));
+            format!("{PROLOGUE_PREFIX}-:{lower_uid}:-:{higher_uid}")
+        }
     };
-
-    let s = format!(
-        "{PROLOGUE_PREFIX}{lower_pid}:{lower_uid}:{higher_pid}:{higher_uid}"
-    );
     Ok(s.into_bytes())
 }
 
 /// Generate a Noise IK X25519 static keypair using the aws-lc-rs resolver.
 pub fn generate_keypair() -> Result<snow::Keypair, NoiseError> {
-    noise_builder(NOISE_PARAMS)
-        .generate_keypair()
-        .map_err(|e| NoiseError::KeygenFailed(format!("{e}")))
+    noise_builder(NOISE_PARAMS).generate_keypair().map_err(NoiseError::Keygen)
+}
+
+/// A builder step's refusal, named.
+fn refused(step: &'static str) -> impl FnOnce(snow::Error) -> NoiseError {
+    move |source| NoiseError::Builder { step, source }
 }
 
 /// Build a Noise IK initiator (dialler) handshake state.
@@ -64,13 +116,13 @@ pub fn build_initiator(
 ) -> Result<snow::HandshakeState, NoiseError> {
     noise_builder(NOISE_PARAMS)
         .local_private_key(local_private_key)
-        .map_err(|e| NoiseError::BuilderFailed(format!("local key: {e}")))?
+        .map_err(refused("local key"))?
         .remote_public_key(remote_public_key)
-        .map_err(|e| NoiseError::BuilderFailed(format!("remote key: {e}")))?
+        .map_err(refused("remote key"))?
         .prologue(prologue)
-        .map_err(|e| NoiseError::BuilderFailed(format!("prologue: {e}")))?
+        .map_err(refused("prologue"))?
         .build_initiator()
-        .map_err(|e| NoiseError::BuilderFailed(format!("build initiator: {e}")))
+        .map_err(refused("initiator"))
 }
 
 /// Build a Noise IK responder (listener) handshake state.
@@ -80,9 +132,58 @@ pub fn build_responder(
 ) -> Result<snow::HandshakeState, NoiseError> {
     noise_builder(NOISE_PARAMS)
         .local_private_key(local_private_key)
-        .map_err(|e| NoiseError::BuilderFailed(format!("local key: {e}")))?
+        .map_err(refused("local key"))?
         .prologue(prologue)
-        .map_err(|e| NoiseError::BuilderFailed(format!("prologue: {e}")))?
+        .map_err(refused("prologue"))?
         .build_responder()
-        .map_err(|e| NoiseError::BuilderFailed(format!("build responder: {e}")))
+        .map_err(refused("responder"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn creds(pid: Option<u32>, uid: u32) -> PeerCredentials {
+        PeerCredentials { pid, uid }
+    }
+
+    #[test]
+    fn both_ends_bind_both_pids_ordered_by_pid() {
+        let dialler = creds(Some(200), 1000);
+        let listener = creds(Some(100), 1001);
+        let from_dialler = build_prologue(dialler, listener).unwrap();
+        let from_listener = build_prologue(listener, dialler).unwrap();
+        assert_eq!(from_dialler, b"RTI-IPC-v1:100:1001:200:1000");
+        assert_eq!(from_dialler, from_listener);
+    }
+
+    #[test]
+    fn without_peer_pids_both_ends_bind_only_uids_ordered_by_uid() {
+        // Each end knows its own pid; the platform reports neither peer's.
+        let dialler_view = build_prologue(creds(Some(200), 1001), creds(None, 1000)).unwrap();
+        let listener_view = build_prologue(creds(Some(100), 1000), creds(None, 1001)).unwrap();
+        assert_eq!(dialler_view, b"RTI-IPC-v1:-:1000:-:1001");
+        assert_eq!(dialler_view, listener_view);
+    }
+
+    #[test]
+    fn equal_pids_give_one_prologue_from_both_ends() {
+        let dialler = creds(Some(7), 42);
+        let listener = creds(Some(7), 43);
+        let from_dialler = build_prologue(dialler, listener).unwrap();
+        assert_eq!(from_dialler, build_prologue(listener, dialler).unwrap());
+        assert_eq!(from_dialler, b"RTI-IPC-v1:7:42:7:43");
+    }
+
+    #[test]
+    fn a_zero_pid_is_refused() {
+        assert!(matches!(
+            build_prologue(creds(Some(0), 1000), creds(Some(1), 1000)),
+            Err(PrologueError::PidZero { which: "local" })
+        ));
+        assert!(matches!(
+            build_prologue(creds(Some(1), 1000), creds(Some(0), 1000)),
+            Err(PrologueError::PidZero { which: "remote" })
+        ));
+    }
 }

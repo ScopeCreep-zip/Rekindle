@@ -75,10 +75,10 @@ lto = "thin"
 
 [workspace.lints.rust]
 warnings = "deny"
-unused-imports = "deny"
-dead-code = "deny"
-unused-variables = "deny"
-unsafe-op-in-unsafe-fn = "warn"          # Rust 2024: explicit unsafe blocks in unsafe fns
+unused_imports = "deny"
+dead_code = "deny"
+unused_variables = "deny"
+unsafe_op_in_unsafe_fn = "warn"          # Rust 2024: explicit unsafe blocks in unsafe fns
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(loom)'] }
 
 [workspace.lints.clippy]
@@ -86,24 +86,24 @@ all = { level = "deny", priority = -1 }
 pedantic = { level = "warn", priority = -1 }
 
 # --- Pedantic: allow legitimately noisy lints ---
-module-name-repetitions = "allow"
-missing-errors-doc = "allow"
-missing-panics-doc = "allow"
-must-use-candidate = "allow"
-return-self-not-must-use = "allow"
-struct-excessive-bools = "allow"
-items-after-statements = "allow"         # use statements in fn bodies (common in tests)
-similar-names = "allow"                  # ct/pt, idx/id pairs — too many false positives
-doc-markdown = "allow"                   # noisy for technical codebases
-doc-lazy-continuation = "allow"          # multi-line doc comment formatting
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+must_use_candidate = "allow"
+return_self_not_must_use = "allow"
+struct_excessive_bools = "allow"
+items_after_statements = "allow"         # use statements in fn bodies (common in tests)
+similar_names = "allow"                  # ct/pt, idx/id pairs — too many false positives
+doc_markdown = "allow"                   # noisy for technical codebases
+doc_lazy_continuation = "allow"          # multi-line doc comment formatting
 
 # --- Security: cherry-picked restriction lints ---
-dbg-macro = "deny"                       # no leftover dbg!() in production
+dbg_macro = "deny"                       # no leftover dbg!() in production
 todo = "deny"                            # no todo!() in shipped code
 unimplemented = "deny"                   # no unimplemented!() in shipped code
-undocumented-unsafe-blocks = "deny"      # every unsafe block needs // SAFETY: comment
-print-stdout = "warn"                    # prefer tracing over println!
-print-stderr = "warn"                    # prefer tracing over eprintln!
+undocumented_unsafe_blocks = "deny"      # every unsafe block needs // SAFETY: comment
+print_stdout = "warn"                    # prefer tracing over println!
+print_stderr = "warn"                    # prefer tracing over eprintln!
 
 # Violin plot axis range fix — awaiting upstream merge.
 # See: bheisler/criterion.rs src/plot/{gnuplot_backend,plotters_backend}/summary.rs

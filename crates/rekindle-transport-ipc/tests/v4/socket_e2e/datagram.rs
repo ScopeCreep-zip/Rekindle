@@ -2,8 +2,6 @@
 //! Proves the control plane works end-to-end through io_uring read/write
 //! tasks, AEAD encryption, lane demux, handler dispatch, and router delivery.
 
-use std::time::Duration;
-
 use super::harness::*;
 
 #[tokio::test]
@@ -37,7 +35,8 @@ async fn notify_delivered_to_router() {
     f.send_notify(b"vault-unlocked").await
         .expect("send_notify must succeed");
 
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    // A notify is not awaited by its sender: it arrives when it arrives.
+    eventually("the notify is delivered", || !f.router.notifications.lock().is_empty()).await;
 
     let notifications = f.router.notifications.lock();
     assert_eq!(notifications.len(), 1);

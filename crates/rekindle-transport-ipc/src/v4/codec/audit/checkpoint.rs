@@ -1,41 +1,46 @@
+//! AUDIT_CHECKPOINT codec.
+//!
+//! Layout (88): next_seq (u64) | checkpoint_seq (u64) | wall_clock_ns
+//! (u64) | chain_link (32) | anchor_link (32).
+
+use crate::v4::codec::{decode_exact, CodecError};
+
+/// The sender's outbound audit chain at one position: its receiver holds
+/// the same link in its inbound chain there.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AuditCheckpointPayload {
-    pub chain_index: u64,
-    pub chain_length: u64,
+    /// The position: every packet of the sender's below this session
+    /// sequence is chained.
+    pub next_seq: u64,
+    /// The checkpoint's number among the sender's.
     pub checkpoint_seq: u64,
     pub wall_clock_ns: u64,
+    /// The chain's link at the position.
     pub chain_link: [u8; 32],
+    /// The anchor the chain's current key epoch started from.
     pub anchor_link: [u8; 32],
 }
 
-pub fn encode(p: &AuditCheckpointPayload) -> Vec<u8> {
-    let mut buf = Vec::with_capacity(96);
-    buf.extend_from_slice(&p.chain_index.to_le_bytes());     // 0..8
-    buf.extend_from_slice(&p.chain_length.to_le_bytes());    // 8..16
-    buf.extend_from_slice(&p.checkpoint_seq.to_le_bytes());  // 16..24
-    buf.extend_from_slice(&p.wall_clock_ns.to_le_bytes());   // 24..32
-    buf.extend_from_slice(&p.chain_link);                    // 32..64
-    buf.extend_from_slice(&p.anchor_link);                   // 64..96
-    buf
+/// Append the CHECKPOINT to `buf`.
+pub fn encode(p: &AuditCheckpointPayload, buf: &mut Vec<u8>) {
+    buf.extend_from_slice(&p.next_seq.to_le_bytes());
+    buf.extend_from_slice(&p.checkpoint_seq.to_le_bytes());
+    buf.extend_from_slice(&p.wall_clock_ns.to_le_bytes());
+    buf.extend_from_slice(&p.chain_link);
+    buf.extend_from_slice(&p.anchor_link);
 }
 
+/// # Errors
+///
+/// A `CodecError` for a payload that is not exactly one CHECKPOINT.
 pub fn decode(buf: &[u8]) -> Result<AuditCheckpointPayload, CodecError> {
-    if buf.len() < 96 {
-        return Err(CodecError::TooShort { expected: 96, got: buf.len() });
-    }
-    let chain_index = u64::from_le_bytes(buf[0..8].try_into().unwrap());
-    let chain_length = u64::from_le_bytes(buf[8..16].try_into().unwrap());
-    let checkpoint_seq = u64::from_le_bytes(buf[16..24].try_into().unwrap());
-    let wall_clock_ns = u64::from_le_bytes(buf[24..32].try_into().unwrap());
-    let mut chain_link = [0u8; 32];
-    chain_link.copy_from_slice(&buf[32..64]);
-    let mut anchor_link = [0u8; 32];
-    anchor_link.copy_from_slice(&buf[64..96]);
-
-    Ok(AuditCheckpointPayload { chain_index, chain_length, checkpoint_seq, wall_clock_ns, chain_link, anchor_link })
-}
-
-#[derive(Debug)]
-pub enum CodecError {
-    TooShort { expected: usize, got: usize },
+    decode_exact(buf, |r| {
+        Ok(AuditCheckpointPayload {
+            next_seq: r.u64("next_seq")?,
+            checkpoint_seq: r.u64("checkpoint_seq")?,
+            wall_clock_ns: r.u64("wall_clock_ns")?,
+            chain_link: r.array("chain_link")?,
+            anchor_link: r.array("anchor_link")?,
+        })
+    })
 }

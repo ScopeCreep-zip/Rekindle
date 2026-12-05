@@ -17,6 +17,9 @@ pub enum FailureCode {
     CapabilityMismatch         = 0x0001_0008,
     WireVersionUnsupported     = 0x0001_0009,
     HandshakeInvalidCredentials = 0x0001_000A,
+    PeerKeyExpired             = 0x0001_000B,
+    PeerQuotaExhausted         = 0x0001_000C,
+    HandshakeCipherInitFailed  = 0x0001_000D,
 
     // ── Category 0x0002: Cryptographic ─────────────────────────────
     AeadVerificationFailed     = 0x0002_0001,
@@ -84,6 +87,10 @@ pub enum FailureCode {
     HandoffMacFailed           = 0x0006_0012,
     HandoffFdMissing           = 0x0006_0013,
     HandoffTimeout             = 0x0006_0014,
+    /// The listener shut down while the connection was in progress.
+    ServerShutdown             = 0x0006_0015,
+    /// The receiver's application abandoned the transfer.
+    ReceiverAbandoned          = 0x0006_0016,
 
     // ── Category 0x0007: Substrate ─────────────────────────────────
     SubstrateReadFailed        = 0x0007_0001,
@@ -98,8 +105,84 @@ pub enum FailureCode {
 }
 
 impl FailureCode {
+    /// Every failure code.
+    pub const ALL: [Self; 81] = [
+        Self::HandshakeTimeout, Self::HandshakeNoiseFailed, Self::HandshakeTranscriptMismatch,
+        Self::PeerUnregistered, Self::PeerKeyMismatch, Self::PeerUidDisallowed,
+        Self::PeerClearanceMismatch, Self::CapabilityMismatch, Self::WireVersionUnsupported,
+        Self::HandshakeInvalidCredentials, Self::PeerKeyExpired, Self::PeerQuotaExhausted,
+        Self::HandshakeCipherInitFailed,
+        Self::AeadVerificationFailed, Self::NonceExhausted, Self::KeyRotationAborted,
+        Self::KeyRotationTimeout, Self::GenerationConflict, Self::RevokedKeyPresented,
+        Self::AuditChainDivergence, Self::AuditReplayGraftingFailed, Self::AuditGapUnfillable,
+        Self::AuditLogTruncated, Self::AuditKeyMismatch, Self::EnvelopeMacFailed,
+        Self::HeaderMacFailed,
+        Self::FrameMalformed, Self::FrameTooLarge, Self::FrameClassUnknown, Self::FrameKindUnknown,
+        Self::FrameClassLaneMismatch, Self::FrameDisallowedInState, Self::SequenceWraparound,
+        Self::ReservedBitSet, Self::LaneUnknown, Self::SequenceNonMonotonic,
+        Self::ClearanceInsufficient, Self::ConditionViolation, Self::TopicUnauthorized,
+        Self::TopicUnknown, Self::RouteDenied, Self::ReplayDetected,
+        Self::BackpressureExhausted, Self::BudgetExhausted, Self::PoolExhausted,
+        Self::PendingRequestsExhausted, Self::StreamIdExhausted, Self::SubscriptionQuotaExhausted,
+        Self::SubscriptionSlowConsumer, Self::RateLimited,
+        Self::AckTimeout, Self::ReplyTimeout, Self::HeartbeatTimeout, Self::DrainTimeout,
+        Self::QuiescenceTimeout, Self::ResumeWindowExpired, Self::AuditAnchorMismatch,
+        Self::ContentAnchorMismatch, Self::ContentHashMismatch, Self::TransferIdUnknown,
+        Self::LineageMismatch, Self::StreamAlreadyOpen, Self::DedupCacheMiss,
+        Self::DedupCacheMismatch, Self::DedupClearanceInsufficient,
+        Self::HandoffContentHashMismatch, Self::HandoffSizeMismatch, Self::HandoffMacFailed,
+        Self::HandoffFdMissing, Self::HandoffTimeout, Self::ServerShutdown, Self::ReceiverAbandoned,
+        Self::SubstrateReadFailed, Self::SubstrateWriteFailed, Self::SubstrateEof,
+        Self::SubstrateBrokenPipe, Self::SubstrateConnectionReset, Self::SubstrateAllocationFailed,
+        Self::PeerCrashed, Self::ConnectionLost, Self::ConnectionLostQuiesced,
+    ];
+
+    /// The code of a stream failure of `kind`.
+    #[must_use]
+    pub fn of_io(kind: std::io::ErrorKind) -> Self {
+        match kind {
+            std::io::ErrorKind::UnexpectedEof => Self::SubstrateEof,
+            std::io::ErrorKind::BrokenPipe => Self::SubstrateBrokenPipe,
+            std::io::ErrorKind::ConnectionReset => Self::SubstrateConnectionReset,
+            _ => Self::ConnectionLost,
+        }
+    }
+
     /// Category of a failure code (high 16 bits).
     pub fn category(self) -> u16 {
         (self as u32 >> 16) as u16
+    }
+}
+
+impl From<FailureCode> for u32 {
+    /// The code's wire value.
+    fn from(code: FailureCode) -> Self {
+        code as Self
+    }
+}
+
+/// A `u32` no failure code has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UnknownFailureCode(pub u32);
+
+impl TryFrom<u32> for FailureCode {
+    type Error = UnknownFailureCode;
+
+    fn try_from(value: u32) -> Result<Self, Self::Error> {
+        Self::ALL.into_iter().find(|code| u32::from(*code) == value).ok_or(UnknownFailureCode(value))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_code_round_trips_and_is_listed_once() {
+        for (i, code) in FailureCode::ALL.iter().enumerate() {
+            assert_eq!(FailureCode::try_from(u32::from(*code)), Ok(*code));
+            assert!(!FailureCode::ALL[i + 1..].contains(code), "{code:?} listed twice");
+        }
+        assert_eq!(FailureCode::try_from(0), Err(UnknownFailureCode(0)));
     }
 }

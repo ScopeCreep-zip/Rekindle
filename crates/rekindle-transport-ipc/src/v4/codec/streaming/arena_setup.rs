@@ -3,8 +3,11 @@
 //! Sent by the server after arena memfds are delivered via sidechannel.
 //! Confirms slot_size, slot_count, and integrity mode so the client can
 //! verify fstat sizes match before mapping.
+//!
+//! Layout (10): slot_size (u32) | slot_count (u16) | integrity (u8, 0 or 1)
+//! | reserved (3).
 
-use super::CodecError;
+use crate::v4::codec::{decode_exact, CodecError};
 
 pub const WIRE_SIZE: usize = 10;
 
@@ -16,28 +19,28 @@ pub struct ArenaSetupPayload {
     pub integrity: u8,
 }
 
-/// Encode an ArenaSetup into a fixed-size buffer.
-pub fn encode(setup: &ArenaSetupPayload) -> [u8; WIRE_SIZE] {
-    let mut buf = [0u8; WIRE_SIZE];
-    buf[0..4].copy_from_slice(&setup.slot_size.to_le_bytes());
-    buf[4..6].copy_from_slice(&setup.slot_count.to_le_bytes());
-    buf[6] = setup.integrity;
-    // buf[7..10] reserved, zero-filled by array init
-    buf
+/// Append the ArenaSetup to `buf`.
+pub fn encode(setup: &ArenaSetupPayload, buf: &mut Vec<u8>) {
+    buf.extend_from_slice(&setup.slot_size.to_le_bytes());
+    buf.extend_from_slice(&setup.slot_count.to_le_bytes());
+    buf.push(setup.integrity);
+    buf.extend_from_slice(&[0u8; 3]);
 }
 
 /// Decode an ArenaSetup from `buf`.
+///
+/// # Errors
+///
+/// A `CodecError` for a payload that is not exactly one ArenaSetup.
 pub fn decode(buf: &[u8]) -> Result<ArenaSetupPayload, CodecError> {
-    if buf.len() < WIRE_SIZE {
-        return Err(CodecError::TooShort {
-            expected: WIRE_SIZE,
-            got: buf.len(),
-        });
-    }
-
-    Ok(ArenaSetupPayload {
-        slot_size: u32::from_le_bytes(buf[0..4].try_into().unwrap()),
-        slot_count: u16::from_le_bytes([buf[4], buf[5]]),
-        integrity: buf[6],
+    decode_exact(buf, |r| {
+        let slot_size = r.u32("slot_size")?;
+        let slot_count = r.u16("slot_count")?;
+        let integrity = match r.u8("integrity")? {
+            flag @ (0 | 1) => flag,
+            other => return Err(CodecError::Invalid { field: "integrity", value: u64::from(other) }),
+        };
+        r.reserved("arena_setup_reserved", 3)?;
+        Ok(ArenaSetupPayload { slot_size, slot_count, integrity })
     })
 }

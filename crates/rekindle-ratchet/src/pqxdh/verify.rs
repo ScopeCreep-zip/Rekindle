@@ -83,6 +83,7 @@ pub fn validate_bundle(bundle: &PreKeyBundle, now_secs: i64) -> Result<(), Ratch
 mod tests {
     use super::*;
     use crate::crypto::sign;
+    use crate::pqxdh::bundle::Signature;
 
     fn make_test_bundle() -> (aws_lc_rs::signature::Ed25519KeyPair, PreKeyBundle) {
         let seed = [42u8; 32];

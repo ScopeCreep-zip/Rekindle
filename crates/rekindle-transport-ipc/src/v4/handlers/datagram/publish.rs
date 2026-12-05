@@ -1,20 +1,20 @@
 //! DATAGRAM_PUBLISH handler — topic-filtered delivery with conditions evaluation.
 
-use crate::v4::codec::channel::ack as ack_codec;
+use bytes::Bytes;
+
 use crate::v4::codec::datagram::publish as codec;
 use crate::v4::conditions::evaluator::{evaluate, EvalContext};
 use crate::v4::handlers::channel::subscribe::SubscriptionRegistry;
 use crate::v4::handlers::HandlerError;
 use crate::v4::router::{ConnectionInfo, FrameRouter};
 use crate::v4::wire::clearance::Clearance;
-use crate::v4::wire::outbound::{OutboundFrame, OutboundChannelKind};
+use crate::v4::wire::outbound::OutboundFrame;
 
-fn wall_clock_secs_since_midnight() -> u32 {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs();
-    (now % 86400) as u32
+/// The seconds of the UTC day that have passed at `time`.
+fn secs_since_midnight(time: crate::v4::clock::WallTime) -> u32 {
+    const NANOS_PER_SEC: u64 = 1_000_000_000;
+    const SECS_PER_DAY: u64 = 86_400;
+    u32::try_from(time.as_nanos() / NANOS_PER_SEC % SECS_PER_DAY).expect("fewer seconds than a day has fit a u32")
 }
 
 pub fn handle(
@@ -23,10 +23,15 @@ pub fn handle(
     router: &dyn FrameRouter,
     info: &ConnectionInfo,
     outbound: &mut Vec<OutboundFrame>,
-    payload: &[u8],
+    payload: &Bytes,
 ) -> Result<(), HandlerError> {
-    let publish = codec::decode(payload)
-        .map_err(|e| HandlerError::CodecFailed(format!("{e:?}")))?;
+    let publish = codec::decode(payload)?;
+    let event = payload.slice_ref(publish.application_payload);
+
+    // A publisher may only emit at or below the clearance its session agreed.
+    if publish.sender_clearance > agreed_clearance {
+        return Err(HandlerError::ClearanceInsufficient);
+    }
 
     if subscriptions.count() == 0 {
         // Client mode: deliver unconditionally.
@@ -35,8 +40,8 @@ pub fn handle(
             uuid::Uuid::nil(),
             &publish.topic_hash,
             publish.event_seq,
-            &publish.application_payload,
-        );
+            event,
+        )?;
     } else {
         // Server mode: match against transport-level subscriptions.
         let matching_subs = subscriptions.subscriptions_for_topic(&publish.topic_hash);
@@ -48,7 +53,7 @@ pub fn handle(
             topic_hash: Some(&publish.topic_hash),
             transfer_id: None,
             chunk_index: None,
-            wall_clock_secs_since_midnight: wall_clock_secs_since_midnight(),
+            wall_clock_secs_since_midnight: secs_since_midnight(crate::v4::clock::wall_now()),
             event_priority: None,
         };
 
@@ -64,16 +69,13 @@ pub fn handle(
             if passes {
                 router.on_publish(
                     info, *sub_id, &publish.topic_hash,
-                    publish.event_seq, &publish.application_payload,
-                );
+                    publish.event_seq, event.clone(),
+                )?;
             }
         }
     }
 
-    outbound.push(OutboundFrame::Channel {
-        kind: OutboundChannelKind::Ack,
-        payload: ack_codec::encode_single(publish.message_id),
-    });
+    outbound.push(OutboundFrame::ack(publish.message_id));
 
     Ok(())
 }

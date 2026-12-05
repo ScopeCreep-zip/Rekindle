@@ -1,3 +1,11 @@
+//! STREAM_REFERENCE codec.
+//!
+//! Layout (104): transfer_id (16) | content_hash (32) |
+//! expected_total_bytes (u64) | expected_chunk_count (u32) | reference_kind
+//! (u8) | sender_clearance (u8) | reserved (2) | prefix_byte_count (u64) |
+//! prefix_content_hash (32).
+
+use crate::v4::codec::{decode_exact, CodecError};
 use crate::v4::wire::clearance::Clearance;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -12,43 +20,40 @@ pub struct StreamReferencePayload {
     pub prefix_content_hash: [u8; 32],
 }
 
-pub fn encode(p: &StreamReferencePayload) -> Vec<u8> {
-    let mut buf = Vec::with_capacity(104);
-    buf.extend_from_slice(p.transfer_id.as_bytes());                  // 0..16
-    buf.extend_from_slice(&p.content_hash);                           // 16..48
-    buf.extend_from_slice(&p.expected_total_bytes.to_le_bytes());     // 48..56
-    buf.extend_from_slice(&p.expected_chunk_count.to_le_bytes());     // 56..60
-    buf.push(p.reference_kind);                                       // 60
-    buf.push(p.sender_clearance as u8);                               // 61
-    buf.extend_from_slice(&[0u8; 2]);                                 // 62..64 reserved
-    buf.extend_from_slice(&p.prefix_byte_count.to_le_bytes());        // 64..72
-    buf.extend_from_slice(&p.prefix_content_hash);                    // 72..104
-    buf
+/// Append the STREAM_REFERENCE to `buf`.
+pub fn encode(p: &StreamReferencePayload, buf: &mut Vec<u8>) {
+    buf.extend_from_slice(p.transfer_id.as_bytes());
+    buf.extend_from_slice(&p.content_hash);
+    buf.extend_from_slice(&p.expected_total_bytes.to_le_bytes());
+    buf.extend_from_slice(&p.expected_chunk_count.to_le_bytes());
+    buf.push(p.reference_kind);
+    buf.push(p.sender_clearance as u8);
+    buf.extend_from_slice(&[0u8; 2]);
+    buf.extend_from_slice(&p.prefix_byte_count.to_le_bytes());
+    buf.extend_from_slice(&p.prefix_content_hash);
 }
 
+/// # Errors
+///
+/// A `CodecError` for a payload that is not exactly one STREAM_REFERENCE.
 pub fn decode(buf: &[u8]) -> Result<StreamReferencePayload, CodecError> {
-    if buf.len() < 104 {
-        return Err(CodecError::TooShort { expected: 104, got: buf.len() });
-    }
-    let transfer_id = uuid::Uuid::from_bytes(buf[0..16].try_into().unwrap());
-    let mut content_hash = [0u8; 32];
-    content_hash.copy_from_slice(&buf[16..48]);
-    let expected_total_bytes = u64::from_le_bytes(buf[48..56].try_into().unwrap());
-    let expected_chunk_count = u32::from_le_bytes(buf[56..60].try_into().unwrap());
-    let reference_kind = buf[60];
-    let sender_clearance = Clearance::try_from(buf[61]).map_err(|e| CodecError::InvalidClearance(e.0))?;
-    let prefix_byte_count = u64::from_le_bytes(buf[64..72].try_into().unwrap());
-    let mut prefix_content_hash = [0u8; 32];
-    prefix_content_hash.copy_from_slice(&buf[72..104]);
-
-    Ok(StreamReferencePayload {
-        transfer_id, content_hash, expected_total_bytes, expected_chunk_count,
-        reference_kind, sender_clearance, prefix_byte_count, prefix_content_hash,
+    decode_exact(buf, |r| {
+        let transfer_id = r.uuid("transfer_id")?;
+        let content_hash = r.array("content_hash")?;
+        let expected_total_bytes = r.u64("expected_total_bytes")?;
+        let expected_chunk_count = r.u32("expected_chunk_count")?;
+        let reference_kind = r.u8("reference_kind")?;
+        let sender_clearance = r.clearance("sender_clearance")?;
+        r.reserved("reference_reserved", 2)?;
+        Ok(StreamReferencePayload {
+            transfer_id,
+            content_hash,
+            expected_total_bytes,
+            expected_chunk_count,
+            reference_kind,
+            sender_clearance,
+            prefix_byte_count: r.u64("prefix_byte_count")?,
+            prefix_content_hash: r.array("prefix_content_hash")?,
+        })
     })
-}
-
-#[derive(Debug)]
-pub enum CodecError {
-    TooShort { expected: usize, got: usize },
-    InvalidClearance(u8),
 }

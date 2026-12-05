@@ -9,11 +9,17 @@
 //! from channels and concatenated into a single buffer before submitting
 //! one SQE. One syscall for N frames instead of N syscalls.
 //!
-//! Bulk frames (Vec<u8>) are sent individually — each is one SQE.
+//! Bulk frames (`BulkFrame`) are sent individually — each is one SQE.
 //! Cannot coalesce without copying 16 MiB.
 //!
-//! Priority: control_rx is ALWAYS drained first before any coalescing.
-//! Channels are drained Control > Audit > Handoff > Data > Bulk.
+//! Order: a frame taken from a channel is written before any frame taken
+//! after it from the same channel. Between channels, Control is drained
+//! first, then Audit, Handoff, Data; Bulk when no small frame waits.
+//!
+//! Retention: every packet is retained (`audit::retention`) once it is
+//! committed to the stream: a small frame when it is copied into the
+//! coalesced buffer, a bulk frame when its send completes. The buffer is
+//! moved into retention, not copied.
 //!
 //! Only control_rx disconnect is fatal. Other channel disconnects are
 //! non-fatal — those subsystems may shut down before the session ends.
@@ -49,10 +55,13 @@
 use std::os::unix::io::RawFd;
 use std::sync::Arc;
 
-use io_uring::{IoUring, opcode, types};
+use io_uring::{opcode, types};
+use parking_lot::Mutex;
 
+use crate::v4::audit::retention::RetentionBuffer;
 use crate::v4::bulk::counters::BulkCounters;
-use crate::v4::io::lane_channels::BulkFrame;
+use crate::v4::io::lane_channels::{BulkFrame, LaneReceivers};
+use crate::v4::io::progress::IoProgress;
 
 const WRITE_TOKEN: u64 = 1;
 
@@ -65,46 +74,33 @@ enum Current {
 }
 
 impl Current {
-    /// Pointer to the next byte to send.
-    /// SAFETY: caller must ensure written <= total length.
-    fn ptr(&self) -> *const u8 {
+    fn bytes(&self) -> &[u8] {
         match self {
-            Self::Coalesced { buf, written, .. } => {
-                debug_assert!(*written <= buf.len());
-                unsafe { buf.as_ptr().add(*written) }
-            }
-            Self::Bulk { buf, written } => {
-                let bytes: &[u8] = buf;
-                debug_assert!(*written <= bytes.len());
-                unsafe { bytes.as_ptr().add(*written) }
-            }
+            Self::Coalesced { buf, .. } => buf,
+            Self::Bulk { buf, .. } => buf,
         }
+    }
+
+    fn written(&self) -> usize {
+        match self {
+            Self::Coalesced { written, .. } | Self::Bulk { written, .. } => *written,
+        }
+    }
+
+    /// Pointer to the next byte to send.
+    fn ptr(&self) -> *const u8 {
+        self.bytes()[self.written()..].as_ptr()
     }
 
     fn remaining(&self) -> usize {
-        match self {
-            Self::Coalesced { buf, written, .. } => buf.len() - *written,
-            Self::Bulk { buf, written } => { let b: &[u8] = buf; b.len() - *written },
-        }
+        self.bytes().len() - self.written()
     }
 
     fn advance(&mut self, n: usize) {
+        let remaining = self.remaining();
+        assert!(n <= remaining, "advance({n}) beyond the {remaining} bytes left");
         match self {
-            Self::Coalesced { buf, written, .. } => {
-                assert!(
-                    *written + n <= buf.len(),
-                    "advance({n}) would exceed buf len {} (written={})", buf.len(), *written,
-                );
-                *written += n;
-            }
-            Self::Bulk { buf, written } => {
-                let len = { let b: &[u8] = buf; b.len() };
-                assert!(
-                    *written + n <= len,
-                    "advance({n}) would exceed buf len {len} (written={})", *written,
-                );
-                *written += n;
-            }
+            Self::Coalesced { written, .. } | Self::Bulk { written, .. } => *written += n,
         }
     }
 
@@ -113,110 +109,130 @@ impl Current {
     }
 
     fn record_sent(&self, counters: &BulkCounters) {
-        match self {
-            Self::Coalesced { buf, frame_count, .. } => {
-                counters.record_sent(*frame_count, buf.len() as u64);
-            }
-            Self::Bulk { buf, .. } => {
-                let b: &[u8] = buf;
-                counters.record_sent(1, b.len() as u64);
-            }
-        }
+        let frames = match self {
+            Self::Coalesced { frame_count, .. } => *frame_count,
+            Self::Bulk { .. } => 1,
+        };
+        counters.record_sent(frames, self.bytes().len() as u64);
     }
 
-    /// Extract the coalesced buffer for reuse. Returns None for Bulk.
-    fn take_coalesce_buf(self) -> Option<Vec<u8>> {
+    /// Finish a sent buffer: a bulk frame is retained, a coalesced buffer
+    /// (whose frames were retained as they were coalesced) is returned
+    /// for reuse.
+    fn finish(self, retention: &Mutex<RetentionBuffer>) -> Option<Vec<u8>> {
         match self {
-            Self::Coalesced { mut buf, .. } => { buf.clear(); Some(buf) }
-            Self::Bulk { .. } => None,
+            Self::Coalesced { mut buf, .. } => {
+                buf.clear();
+                Some(buf)
+            }
+            Self::Bulk { buf, .. } => {
+                retention.lock().retain(buf);
+                None
+            }
         }
     }
 }
 
-pub fn run(
+/// The room each of the two coalesce buffers starts with. A buffer grows
+/// to what one drain of the lanes coalesces and keeps that room: the two
+/// alternate (one being sent, one being filled) for the connection's life,
+/// so the growth happens a bounded number of times.
+const COALESCE_ROOM: usize = 64 * 1024;
+
+/// Small frames coalesced into one buffer, and the frames themselves,
+/// retained once the buffer holds them.
+struct Coalescer {
+    buf: Vec<u8>,
+    frame_count: u64,
+    frames: Vec<Vec<u8>>,
+}
+
+impl Coalescer {
+    fn new() -> Self {
+        Self { buf: Vec::with_capacity(COALESCE_ROOM), frame_count: 0, frames: Vec::new() }
+    }
+
+    fn push(&mut self, frame: Vec<u8>) {
+        self.buf.extend_from_slice(&frame);
+        self.frame_count += 1;
+        self.frames.push(frame);
+    }
+
+    /// Every frame waiting on `rx`.
+    fn drain(&mut self, rx: &crossbeam::channel::Receiver<Vec<u8>>) {
+        while let Ok(frame) = rx.try_recv() {
+            self.push(frame);
+        }
+    }
+
+    /// Every small frame waiting, Control first.
+    fn drain_all(&mut self, lanes: &LaneReceivers, alive: &Alive) {
+        self.drain(&lanes.control_rx);
+        if alive.audit { self.drain(&lanes.audit_rx); }
+        if alive.handoff { self.drain(&lanes.handoff_rx); }
+        if alive.data { self.drain(&lanes.data_rx); }
+    }
+
+    /// The coalesced buffer to send, its frames retained; `None` when
+    /// nothing was coalesced.
+    fn take(&mut self, retention: &Mutex<RetentionBuffer>, reuse: Vec<u8>) -> Option<Current> {
+        if self.frame_count == 0 {
+            return None;
+        }
+        {
+            let mut retention = retention.lock();
+            for frame in self.frames.drain(..) {
+                retention.retain(BulkFrame::Plain(frame));
+            }
+        }
+        let buf = std::mem::replace(&mut self.buf, reuse);
+        let frame_count = std::mem::take(&mut self.frame_count);
+        Some(Current::Coalesced { buf, written: 0, frame_count })
+    }
+}
+
+/// Which optional channels are still connected.
+struct Alive {
+    audit: bool,
+    handoff: bool,
+    data: bool,
+    bulk: bool,
+}
+
+pub(crate) fn run(
     fd: RawFd,
-    control_rx: crossbeam::channel::Receiver<Vec<u8>>,
-    audit_rx: crossbeam::channel::Receiver<Vec<u8>>,
-    handoff_rx: crossbeam::channel::Receiver<Vec<u8>>,
-    data_rx: crossbeam::channel::Receiver<Vec<u8>>,
-    bulk_rx: crossbeam::channel::Receiver<BulkFrame>,
+    lanes: LaneReceivers,
+    retention: Arc<Mutex<RetentionBuffer>>,
     counters: Arc<BulkCounters>,
+    progress: IoProgress,
     error_tx: tokio::sync::mpsc::Sender<crate::v4::io::control_loop::WriteError>,
 ) {
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        run_inner(fd, control_rx, audit_rx, handoff_rx, data_rx, bulk_rx, counters, error_tx);
+        run_inner(fd, &lanes, &retention, &counters, &progress, &error_tx);
     }));
     if let Err(payload) = result {
-        let msg = if let Some(s) = payload.downcast_ref::<&str>() {
-            s.to_string()
-        } else if let Some(s) = payload.downcast_ref::<String>() {
-            s.clone()
-        } else {
-            format!("unknown panic payload: {payload:?}")
-        };
-        let _ = std::io::Write::write_fmt(
-            &mut std::io::stderr(),
-            format_args!(
-                "FATAL: uring write task panicked. Aborting.\n\
-                 Panic message: {msg}\n\
-                 Thread: {:?}\n",
-                std::thread::current().name().unwrap_or("unnamed"),
-            ),
-        );
-        std::process::abort();
+        crate::v4::io::abort_on_panic("uring write task", &*payload);
     }
 }
 
 fn run_inner(
     fd: RawFd,
-    control_rx: crossbeam::channel::Receiver<Vec<u8>>,
-    audit_rx: crossbeam::channel::Receiver<Vec<u8>>,
-    handoff_rx: crossbeam::channel::Receiver<Vec<u8>>,
-    data_rx: crossbeam::channel::Receiver<Vec<u8>>,
-    bulk_rx: crossbeam::channel::Receiver<BulkFrame>,
-    counters: Arc<BulkCounters>,
-    error_tx: tokio::sync::mpsc::Sender<crate::v4::io::control_loop::WriteError>,
+    lanes: &LaneReceivers,
+    retention: &Mutex<RetentionBuffer>,
+    counters: &BulkCounters,
+    progress: &IoProgress,
+    error_tx: &tokio::sync::mpsc::Sender<crate::v4::io::control_loop::WriteError>,
 ) {
+    progress.writing_on_this_thread();
     let mut current: Option<Current> = None;
-    // Reusable coalesce buffer — avoids heap allocation per iteration.
-    let mut reuse_buf: Vec<u8> = Vec::with_capacity(64 * 1024);
+    let mut coalescer = Coalescer::new();
+    // The coalesce buffer not in use: swapped with the coalescer's at
+    // each send, so neither is allocated per iteration.
+    let mut reuse_buf: Vec<u8> = Vec::with_capacity(COALESCE_ROOM);
+    let mut alive = Alive { audit: true, handoff: true, data: true, bulk: true };
 
-    // Track which channels are still alive.
-    let mut bulk_alive = true;
-    let mut audit_alive = true;
-    let mut handoff_alive = true;
-    let mut data_alive = true;
-
-    let mut ring = IoUring::builder()
-        .setup_cqsize(8)
-        .setup_coop_taskrun()
-        .setup_single_issuer()
-        .setup_submit_all()
-        .setup_defer_taskrun()
-        .build(4)
-        .unwrap_or_else(|_| {
-            IoUring::builder()
-                .setup_cqsize(8)
-                .setup_coop_taskrun()
-                .setup_single_issuer()
-                .setup_submit_all()
-                .build(4)
-                .expect("io_uring setup failed for write task")
-        });
-
-    assert!(
-        ring.params().is_feature_submit_stable(),
-        "io_uring: IORING_FEAT_SUBMIT_STABLE required (kernel >= 5.4)"
-    );
-
-    ring.submitter()
-        .register_files(&[fd])
-        .expect("io_uring register_files failed");
+    let mut ring = crate::v4::io::connection_ring("uring write task", fd, 4, 8);
     let fixed_fd = types::Fixed(0);
-
-    if let Err(e) = ring.register_ring_fd() {
-        tracing::warn!(error = %e, "io_uring ring fd registration failed — fd table lookup not eliminated");
-    }
 
     tracing::debug!(fd, "uring write task: entering main loop");
 
@@ -224,7 +240,11 @@ fn run_inner(
         // ── Phase 1: Send current buffer ─────────────────────────────
         if let Some(ref cur) = current {
             tracing::trace!(remaining = cur.remaining(), "uring write task: submitting Send SQE");
-            let sqe = opcode::Send::new(fixed_fd, cur.ptr(), cur.remaining() as u32)
+            if cur.written() == 0 {
+                progress.buffer_started(cur.remaining());
+            }
+            let len = u32::try_from(cur.remaining()).unwrap_or(u32::MAX);
+            let sqe = opcode::Send::new(fixed_fd, cur.ptr(), len)
                 .flags(libc::MSG_NOSIGNAL)
                 .build()
                 .user_data(WRITE_TOKEN);
@@ -238,156 +258,109 @@ fn run_inner(
 
             let mut should_exit = false;
             {
-                let mut cq: io_uring::cqueue::CompletionQueue<'_, io_uring::cqueue::Entry> = ring.completion();
+                let mut cq = ring.completion();
                 cq.sync();
                 for cqe in &mut cq {
                     let result = cqe.result();
                     // All write errors on SOCK_STREAM are fatal.
-                    if result < 0 {
-                        let errno = -result;
-                        tracing::debug!(fd, errno, "uring write task: send failed — fatal");
-                        let _ = error_tx.try_send(crate::v4::io::control_loop::WriteError::Io(
-                            std::io::Error::from_raw_os_error(errno),
-                        ));
-                        current = None;
-                        should_exit = true;
-                    } else {
-                        current.as_mut()
-                            .expect("invariant: CQE arrived with no current buffer")
-                            .advance(result as usize);
+                    match usize::try_from(result) {
+                        Ok(sent) => {
+                            progress.sent(len as usize, sent);
+                            current
+                                .as_mut()
+                                .expect("invariant: CQE arrived with no current buffer")
+                                .advance(sent);
+                        }
+                        Err(_) => {
+                            let errno = -result;
+                            tracing::debug!(fd, errno, "uring write task: send failed — fatal");
+                            let _ = error_tx.try_send(crate::v4::io::control_loop::WriteError::Io(
+                                std::io::Error::from_raw_os_error(errno),
+                            ));
+                            current = None;
+                            should_exit = true;
+                        }
                     }
                 }
             }
 
             if should_exit { break; }
 
-            if let Some(ref cur) = current {
-                if cur.is_complete() {
-                    cur.record_sent(&counters);
-                    // Reclaim coalesce buffer for reuse
-                    if let Some(buf) = current.take().unwrap().take_coalesce_buf() {
+            match current.take() {
+                Some(cur) if cur.is_complete() => {
+                    progress.buffer_written();
+                    cur.record_sent(counters);
+                    if let Some(buf) = cur.finish(retention) {
                         reuse_buf = buf;
-                    } else {
-                        current = None;
                     }
-                } else {
-                    tracing::debug!(
-                        remaining = cur.remaining(),
-                        "uring write task: partial write — resubmitting remainder"
-                    );
+                }
+                Some(cur) => {
+                    tracing::debug!(remaining = cur.remaining(), "uring write task: partial write — resubmitting remainder");
+                    current = Some(cur);
                     continue;
                 }
+                None => {}
             }
         }
 
         // ── Phase 2: Coalesce small frames from all channels ─────────
-        // Always drain control_rx first — highest priority.
-        reuse_buf.clear();
-        let mut frame_count: u64 = 0;
-
-        drain_small(&control_rx, &mut reuse_buf, &mut frame_count);
-        if audit_alive { drain_small(&audit_rx, &mut reuse_buf, &mut frame_count); }
-        if handoff_alive { drain_small(&handoff_rx, &mut reuse_buf, &mut frame_count); }
-        if data_alive { drain_small(&data_rx, &mut reuse_buf, &mut frame_count); }
-
-        if !reuse_buf.is_empty() {
-            tracing::debug!(frame_count, buf_len = reuse_buf.len(), "uring write task: coalesced buffer ready");
-            let buf = std::mem::replace(&mut reuse_buf, Vec::with_capacity(64 * 1024));
-            current = Some(Current::Coalesced { buf, written: 0, frame_count });
+        coalescer.drain_all(lanes, &alive);
+        if let Some(next) = coalescer.take(retention, std::mem::take(&mut reuse_buf)) {
+            current = Some(next);
             continue;
         }
 
         // No small frames — check bulk
-        if bulk_alive {
-            if let Ok(pooled) = bulk_rx.try_recv() {
-                let buf_len = { let b: &[u8] = &pooled; b.len() };
-                tracing::debug!(buf_len, "uring write task: bulk frame received");
-                current = Some(Current::Bulk { buf: pooled, written: 0 });
+        if alive.bulk {
+            if let Ok(frame) = lanes.bulk_rx.try_recv() {
+                tracing::debug!(buf_len = frame.len(), "uring write task: bulk frame received");
+                current = Some(Current::Bulk { buf: frame, written: 0 });
                 continue;
             }
         }
 
         // ── Phase 3: All channels empty — block ──────────────────────
-        // Always check control_rx first before entering blocking select.
-        if let Ok(buf) = control_rx.try_recv() {
-            coalesce_all(&buf, &control_rx, &audit_rx, &handoff_rx, &data_rx,
-                         audit_alive, handoff_alive, data_alive,
-                         &mut reuse_buf, &mut frame_count);
-            let buf = std::mem::replace(&mut reuse_buf, Vec::with_capacity(64 * 1024));
-            current = Some(Current::Coalesced { buf, written: 0, frame_count });
-            continue;
-        }
-
         let mut sel = crossbeam::channel::Select::new();
-        let i_ctrl = sel.recv(&control_rx);
-        let i_audit = if audit_alive { Some(sel.recv(&audit_rx)) } else { None };
-        let i_handoff = if handoff_alive { Some(sel.recv(&handoff_rx)) } else { None };
-        let i_data = if data_alive { Some(sel.recv(&data_rx)) } else { None };
-        let i_bulk = if bulk_alive { Some(sel.recv(&bulk_rx)) } else { None };
+        let i_ctrl = sel.recv(&lanes.control_rx);
+        let i_audit = alive.audit.then(|| sel.recv(&lanes.audit_rx));
+        let i_handoff = alive.handoff.then(|| sel.recv(&lanes.handoff_rx));
+        let i_data = alive.data.then(|| sel.recv(&lanes.data_rx));
+        let i_bulk = alive.bulk.then(|| sel.recv(&lanes.bulk_rx));
 
         tracing::trace!("uring write task: blocking Select::select");
         let oper = sel.select();
         let idx = oper.index();
 
-        if idx == i_ctrl {
-            match oper.recv(&control_rx) {
-                Ok(buf) => {
-                    frame_count = 0;
-                    coalesce_all(&buf, &control_rx, &audit_rx, &handoff_rx, &data_rx,
-                                 audit_alive, handoff_alive, data_alive,
-                                 &mut reuse_buf, &mut frame_count);
-                    let buf = std::mem::replace(&mut reuse_buf, Vec::with_capacity(64 * 1024));
-                    current = Some(Current::Coalesced { buf, written: 0, frame_count });
-                }
+        // The frame that woke the task goes first: it was taken from its
+        // channel before anything drained after it.
+        let woke = if idx == i_ctrl {
+            match oper.recv(&lanes.control_rx) {
+                Ok(frame) => Some(frame),
                 Err(_) => {
                     tracing::debug!(fd, "uring write task: control_rx disconnected — exiting");
                     break;
                 }
             }
         } else if i_audit == Some(idx) {
-            match oper.recv(&audit_rx) {
-                Ok(buf) => {
-                    frame_count = 0;
-                    // Always drain control first for priority
-                    coalesce_all(&buf, &control_rx, &audit_rx, &handoff_rx, &data_rx,
-                                 audit_alive, handoff_alive, data_alive,
-                                 &mut reuse_buf, &mut frame_count);
-                    let buf = std::mem::replace(&mut reuse_buf, Vec::with_capacity(64 * 1024));
-                    current = Some(Current::Coalesced { buf, written: 0, frame_count });
-                }
-                Err(_) => { audit_alive = false; }
-            }
+            oper.recv(&lanes.audit_rx).map_err(|_| alive.audit = false).ok()
         } else if i_handoff == Some(idx) {
-            match oper.recv(&handoff_rx) {
-                Ok(buf) => {
-                    frame_count = 0;
-                    coalesce_all(&buf, &control_rx, &audit_rx, &handoff_rx, &data_rx,
-                                 audit_alive, handoff_alive, data_alive,
-                                 &mut reuse_buf, &mut frame_count);
-                    let buf = std::mem::replace(&mut reuse_buf, Vec::with_capacity(64 * 1024));
-                    current = Some(Current::Coalesced { buf, written: 0, frame_count });
-                }
-                Err(_) => { handoff_alive = false; }
-            }
+            oper.recv(&lanes.handoff_rx).map_err(|_| alive.handoff = false).ok()
         } else if i_data == Some(idx) {
-            match oper.recv(&data_rx) {
-                Ok(buf) => {
-                    frame_count = 0;
-                    coalesce_all(&buf, &control_rx, &audit_rx, &handoff_rx, &data_rx,
-                                 audit_alive, handoff_alive, data_alive,
-                                 &mut reuse_buf, &mut frame_count);
-                    let buf = std::mem::replace(&mut reuse_buf, Vec::with_capacity(64 * 1024));
-                    current = Some(Current::Coalesced { buf, written: 0, frame_count });
-                }
-                Err(_) => { data_alive = false; }
-            }
+            oper.recv(&lanes.data_rx).map_err(|_| alive.data = false).ok()
         } else if i_bulk == Some(idx) {
-            match oper.recv(&bulk_rx) {
-                Ok(pooled) => {
-                    current = Some(Current::Bulk { buf: pooled, written: 0 });
-                }
-                Err(_) => { bulk_alive = false; }
+            match oper.recv(&lanes.bulk_rx) {
+                Ok(frame) => current = Some(Current::Bulk { buf: frame, written: 0 }),
+                Err(_) => alive.bulk = false,
             }
+            None
+        } else {
+            None
+        };
+
+        if let Some(frame) = woke {
+            coalescer.push(frame);
+            coalescer.drain_all(lanes, &alive);
+            current = coalescer.take(retention, std::mem::take(&mut reuse_buf));
         }
     }
 
@@ -397,7 +370,8 @@ fn run_inner(
     if let Some(ref cur) = current {
         if !cur.is_complete() {
             tracing::debug!(fd, remaining = cur.remaining(), "uring write task: shutdown — flushing remainder");
-            let sqe = opcode::Send::new(fixed_fd, cur.ptr(), cur.remaining() as u32)
+            let len = u32::try_from(cur.remaining()).unwrap_or(u32::MAX);
+            let sqe = opcode::Send::new(fixed_fd, cur.ptr(), len)
                 .flags(libc::MSG_NOSIGNAL)
                 .build()
                 .user_data(WRITE_TOKEN);
@@ -415,52 +389,10 @@ fn run_inner(
     drop(current);
 
     // Drain all remaining BulkFrames from the channel so their WireBufs
-    // return to the pool. Without this, frames queued between the last
-    // recv and the channel disconnect are dropped without returning
-    // their wire bufs, leaking pool slots.
-    while let Ok(frame) = bulk_rx.try_recv() {
-        drop(frame); // BulkFrame::Pooled Drop returns WireBuf to pool
+    // return to the pool.
+    while let Ok(frame) = lanes.bulk_rx.try_recv() {
+        drop(frame);
     }
 
     tracing::debug!(fd, "uring write task: exiting cleanly");
-}
-
-/// Drain all available frames from a small-frame channel into the buffer.
-#[inline]
-fn drain_small(
-    rx: &crossbeam::channel::Receiver<Vec<u8>>,
-    buf: &mut Vec<u8>,
-    frame_count: &mut u64,
-) {
-    while let Ok(frame) = rx.try_recv() {
-        buf.extend_from_slice(&frame);
-        *frame_count += 1;
-    }
-}
-
-/// Coalesce the initial frame with all available frames from all channels
-/// in priority order: control > audit > handoff > data.
-fn coalesce_all(
-    initial: &[u8],
-    control_rx: &crossbeam::channel::Receiver<Vec<u8>>,
-    audit_rx: &crossbeam::channel::Receiver<Vec<u8>>,
-    handoff_rx: &crossbeam::channel::Receiver<Vec<u8>>,
-    data_rx: &crossbeam::channel::Receiver<Vec<u8>>,
-    audit_alive: bool,
-    handoff_alive: bool,
-    data_alive: bool,
-    buf: &mut Vec<u8>,
-    frame_count: &mut u64,
-) {
-    buf.clear();
-    // Drain control first — always highest priority
-    drain_small(control_rx, buf, frame_count);
-    // Then the initial frame that woke us
-    buf.extend_from_slice(initial);
-    *frame_count += 1;
-    // Then remaining channels by priority
-    drain_small(control_rx, buf, frame_count); // control again in case more arrived
-    if audit_alive { drain_small(audit_rx, buf, frame_count); }
-    if handoff_alive { drain_small(handoff_rx, buf, frame_count); }
-    if data_alive { drain_small(data_rx, buf, frame_count); }
 }

@@ -1,27 +1,27 @@
-//! STREAM_NACK handler — sender-side rejection.
-//!
-//! Transitions the stream to Failed and notifies the application via
-//! router.on_bulk_failed() with the NACK reason and chunk index so
-//! the sender's pending_bulk waiter resolves immediately with a
-//! diagnostic error instead of hanging until timeout.
+//! STREAM_NACK handler — the peer refused our outbound transfer on the
+//! stream: its dispatch stops, its retained packets are released (the peer
+//! takes no more of it), and the application is told at once
+//! (`FrameRouter::on_bulk_refused`), so a sender's waiter resolves with
+//! the peer's reason instead of waiting out its timeout.
 
+use std::collections::HashMap;
+
+use crate::v4::audit::retention::RetentionBuffer;
 use crate::v4::codec::header::StreamHeaderInfo;
 use crate::v4::codec::stream::nack as codec;
 use crate::v4::handlers::HandlerError;
 use crate::v4::router::{ConnectionInfo, FrameRouter};
-use crate::v4::stream::registry::StreamRegistry;
-use crate::v4::stream::state::StreamEvent;
 
 pub fn handle(
-    stream_registry: &mut StreamRegistry,
+    in_flight: &crate::v4::bulk::send::InFlight,
+    sent_chunks: &mut HashMap<(u8, u32), u64>,
+    retention: &mut RetentionBuffer,
     router: &dyn FrameRouter,
     info: &ConnectionInfo,
     header: &StreamHeaderInfo,
     payload: &[u8],
 ) -> Result<(), HandlerError> {
-    let nack = codec::decode(payload)
-        .map_err(|e| HandlerError::CodecFailed(format!("{e:?}")))?;
-
+    let nack = codec::decode(payload)?;
     tracing::warn!(
         stream_id = header.stream_id,
         reason = ?nack.reason_code,
@@ -29,22 +29,8 @@ pub fn handle(
         detail = %nack.detail,
         "stream NACK received"
     );
-
-    let current_state = stream_registry.state(
-        header.stream_id, crate::v4::stream::registry::Direction::Outbound,
-    );
-    if current_state.is_some() {
-        let _ = stream_registry.transition(
-            header.stream_id,
-            crate::v4::stream::registry::Direction::Outbound,
-            StreamEvent::NackReceived,
-        );
-    }
-
-    router.on_bulk_failed(
-        info, header.stream_id, uuid::Uuid::nil(),
-        &format!("NACK: {:?} at chunk {}", nack.reason_code, nack.rejected_chunk_idx),
-    );
-
+    in_flight.stop(header.stream_id);
+    super::sack::release_stream(sent_chunks, retention, header.stream_id);
+    router.on_bulk_refused(info, header.stream_id, nack.reason_code, nack.rejected_chunk_idx, &nack.detail);
     Ok(())
 }

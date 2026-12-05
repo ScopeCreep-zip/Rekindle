@@ -1,8 +1,8 @@
 //! Arena memfd primitives — Linux only.
 //!
-//! Creates sealed memfds for shared-memory arenas, maps them with THP and
-//! pre-fault hints. All functions return `OwnedFd` — no raw fd leaks on
-//! error paths.
+//! Creates sealed memfds for shared-memory arenas, maps them with a THP
+//! hint, and pre-faults them as a separate step. All functions return
+//! `OwnedFd` — no raw fd leaks on error paths.
 
 use std::ffi::CString;
 use std::io;
@@ -149,11 +149,12 @@ pub fn create_arena_memfd(name: &str, size: u64) -> Result<OwnedFd, MemfdError> 
 
 // ── mmap ────────────────────────────────────────────────────────
 
-/// mmap a memfd as MAP_SHARED with read+write.
+/// mmap a memfd as MAP_SHARED with read+write, its pages not yet
+/// resident: the mapping costs nothing in proportion to its size, and the
+/// region is usable at once, each page faulting in at its first use.
+/// [`make_resident`] pre-faults it.
 ///
 /// Applies `MADV_HUGEPAGE` for regions >= 2 MiB (best-effort THP).
-/// Applies `MADV_POPULATE_WRITE` (value 23) to pre-fault all pages
-/// with write access, eliminating first-frame page fault latency.
 ///
 /// Returns a raw pointer to the mapped region. The caller must
 /// call `munmap` with the exact `size` when done.
@@ -163,8 +164,8 @@ pub fn create_arena_memfd(name: &str, size: u64) -> Result<OwnedFd, MemfdError> 
 /// `fd` must be a valid open file descriptor suitable for MAP_SHARED
 /// mapping (e.g., a memfd). `size` must be > 0 and must not exceed
 /// the file's actual size.
-pub unsafe fn map_readwrite(fd: RawFd, size: usize) -> Result<*mut u8, MemfdError> {
-    assert!(size > 0, "map_readwrite: size must be > 0");
+pub unsafe fn map_shared(fd: RawFd, size: usize) -> Result<*mut u8, MemfdError> {
+    assert!(size > 0, "map_shared: size must be > 0");
 
     // SAFETY: mmap with MAP_SHARED on a valid fd. Checked for MAP_FAILED.
     let ptr = unsafe {
@@ -172,7 +173,7 @@ pub unsafe fn map_readwrite(fd: RawFd, size: usize) -> Result<*mut u8, MemfdErro
             std::ptr::null_mut(),
             size,
             libc::PROT_READ | libc::PROT_WRITE,
-            libc::MAP_SHARED | libc::MAP_POPULATE,
+            libc::MAP_SHARED,
             fd,
             0,
         )
@@ -188,9 +189,21 @@ pub unsafe fn map_readwrite(fd: RawFd, size: usize) -> Result<*mut u8, MemfdErro
         unsafe { libc::madvise(ptr, size, libc::MADV_HUGEPAGE) };
     }
 
-    // Pre-fault all pages with WRITE access. Best-effort.
-    // MAP_POPULATE may only read-fault shmem pages. MADV_POPULATE_WRITE
-    // ensures write faults are resolved, eliminating first-frame latency.
+    Ok(ptr.cast())
+}
+
+/// Pre-fault every page of a region mapped by [`map_shared`], with write
+/// access, and collapse it into huge pages where the kernel can: no first
+/// use of the region then waits for a page. Best-effort. Takes time in
+/// proportion to the region's size and contends for the process's address
+/// space, so it belongs on a thread that may block.
+///
+/// # Safety
+///
+/// `ptr` must be a region of `size` bytes mapped by [`map_shared`] and
+/// stay mapped for the duration of the call.
+pub unsafe fn make_resident(ptr: *mut u8, size: usize) {
+    let ptr = ptr.cast::<libc::c_void>();
     // SAFETY: ptr is a valid mmap'd region of size bytes.
     let rc = unsafe { libc::madvise(ptr, size, MADV_POPULATE_WRITE) };
     if rc != 0 {
@@ -220,8 +233,6 @@ pub unsafe fn map_readwrite(fd: RawFd, size: usize) -> Result<*mut u8, MemfdErro
             }
         }
     }
-
-    Ok(ptr.cast())
 }
 
 // ── Seal verification ───────────────────────────────────────────

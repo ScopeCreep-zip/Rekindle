@@ -27,7 +27,7 @@ bytes       = "1"
 postcard    = { version = "1", features = ["use-std"] }
 serde       = { workspace = true }
 serde_json  = { workspace = true }
-snow        = { git = "https://github.com/mcginty/snow", rev = "295dc7b" }
+snow        = { git = "https://github.com/mcginty/snow", rev = "295dc7b", features = ["risky-raw-split"] }
 aws-lc-rs   = { version = "1.16", features = ["alloc"] }
 rayon       = "1"
 parking_lot = { workspace = true }
@@ -35,7 +35,7 @@ dashmap     = "6"
 smallvec    = "1"
 zeroize     = { version = "1", features = ["zeroize_derive"] }
 blake3      = { version = "1", features = ["rayon"] }
-rustix      = { version = "1", features = ["net", "fs", "process"] }
+rustix      = { version = "1", features = ["net", "fs", "process", "thread"] }
 hex         = "0.4"
 uuid        = { version = "1", features = ["v7", "serde"] }
 tracing     = { workspace = true }

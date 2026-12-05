@@ -7,94 +7,223 @@
 //!
 //! Safety: pool.spawn(), NEVER pool.scope(). Scope deadlocks.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use rayon::ThreadPool;
+use bytes::Bytes;
 use tokio::sync::{mpsc, oneshot};
 
-use crate::v4::audit::chain::LinkInput;
-use crate::v4::bulk::AuditQueue;
-use crate::v4::codec::envelope::{self, EnvelopeInfo};
-use crate::v4::codec::header::{self, StreamHeaderInfo};
+use crate::v4::bulk::{SentChunk, SentChunkQueue};
 use crate::v4::codec::stream::open as open_codec;
 use crate::v4::io::control_loop::fin::PendingFin;
-use crate::v4::wire::outbound::{OutboundFrame, SequencedOutbound};
-use crate::v4::io::encode::FrameEncoder;
-use crate::v4::io::lane_channels::{BulkFrame, WireBufPool};
+use crate::v4::io::encode::{FrameEncoder, StreamSeal};
+use crate::v4::bulk::class::Class;
+use crate::v4::bulk::pool::WireBufPool;
+use crate::v4::bulk::recv::Pipeline;
+use crate::v4::bulk::workers::Workers;
+use crate::v4::io::lane_channels::BulkFrame;
 use crate::v4::wire::clearance::Clearance;
-use crate::v4::wire::constants::{
-    AEAD_TAG_LEN, ENVELOPE_LEN, MAX_BODY_LEN_DATA, STREAM_HEADER_LEN, WIRE_VERSION,
-};
-use crate::v4::wire::envelope::flags as env_flags;
-use crate::v4::wire::frame_class::FrameClass;
+use crate::v4::wire::constants::{AEAD_TAG_LEN, MAX_BODY_LEN_DATA, STREAM_HEADER_LEN};
 use crate::v4::wire::frame_kind::StreamKind;
-use crate::v4::wire::lane::Lane;
+use crate::v4::wire::outbound::{ControlCommand, OutboundFrame, Payload, STREAM_HEADROOM};
+
+/// The outbound transfers being dispatched, by stream: each with the flag
+/// that stops it. Shared by every clone of a connection's [`BulkSender`]
+/// and by its Data lane, which stops a transfer the peer refused
+/// (STREAM_NACK).
+#[derive(Clone, Default)]
+pub struct InFlight {
+    transfers: Arc<parking_lot::Mutex<std::collections::HashMap<u8, Arc<AtomicBool>>>>,
+    /// Woken at every stop: a transfer waiting for a send buffer stops
+    /// waiting.
+    stopping: Arc<tokio::sync::Notify>,
+}
+
+impl InFlight {
+    /// Stop the transfer being dispatched on `stream_id`, if any: it sends
+    /// no chunk it has not yet sequenced, and no STREAM_FIN.
+    pub fn stop(&self, stream_id: u8) {
+        if let Some(flag) = self.transfers.lock().get(&stream_id) {
+            flag.store(true, Ordering::Release);
+            self.stopping.notify_waiters();
+        }
+    }
+
+    fn begin(&self, stream_id: u8) -> Arc<AtomicBool> {
+        let flag = Arc::new(AtomicBool::new(false));
+        self.transfers.lock().insert(stream_id, Arc::clone(&flag));
+        flag
+    }
+
+    /// End the registration of the transfer `flag` belongs to, unless a
+    /// later transfer on the stream has taken its place.
+    pub(crate) fn end(&self, stream_id: u8, flag: &Arc<AtomicBool>) {
+        let mut transfers = self.transfers.lock();
+        if transfers.get(&stream_id).is_some_and(|current| Arc::ptr_eq(current, flag)) {
+            transfers.remove(&stream_id);
+        }
+    }
+
+    /// `wanted`, unless the transfer `stopped` belongs to is stopped
+    /// before it completes: `None` then, and `wanted` is dropped.
+    async fn unless_stopped<T>(&self, stopped: &AtomicBool, wanted: impl std::future::Future<Output = T>) -> Option<T> {
+        tokio::pin!(wanted);
+        loop {
+            let stop = self.stopping.notified();
+            tokio::pin!(stop);
+            // Registered before the flag is read: a stop between the read
+            // and the wait is not missed. Whether a wake was already
+            // pending does not matter: the flag is read next either way.
+            let _ = stop.as_mut().enable();
+            if stopped.load(Ordering::Acquire) {
+                return None;
+            }
+            tokio::select! {
+                biased;
+                got = &mut wanted => return Some(got),
+                // Some transfer of this connection stopped: the flag says
+                // whether it was this one.
+                () = &mut stop => {}
+            }
+        }
+    }
+}
+
+/// How many of one session's chunks are with the workers at once, per
+/// worker thread: enough that no worker waits on this session's dispatch
+/// loop, and no more, so a session does not take send buffers faster than
+/// the workers seal what is in them.
+pub const SEALING_PER_WORKER: usize = 2;
 
 /// Sends bulk payload data via the rayon parallel encryption pipeline.
 #[derive(Clone)]
 pub struct BulkSender {
     encoder: Arc<FrameEncoder>,
-    encrypt_pool: Arc<ThreadPool>,
+    workers: Workers,
     /// BulkFrame → crossbeam → write task.
     bulk_wire_tx: crossbeam::channel::Sender<BulkFrame>,
-    /// LinkInput → DispatchQueue → control loop for outbound audit chain.
-    /// Lock-free push from rayon, TokioWake notification to control loop.
-    audit_queue: AuditQueue,
-    /// Sequenced frames → control loop with confirmation (STREAM_OPEN).
-    sequenced_tx: mpsc::Sender<SequencedOutbound>,
+    /// Sealed chunks → Data lane (outbound audit chain, chunk → packet
+    /// record). Lock-free push from rayon, TokioWake notification.
+    sent_chunks: SentChunkQueue,
+    /// The Control lane's commands: STREAM_OPEN is sent, and confirmed
+    /// sent, before its transfer's chunks.
+    command_tx: mpsc::Sender<ControlCommand>,
     /// PendingFin → control loop (signals when to emit STREAM_FIN).
     pending_fin_tx: mpsc::Sender<PendingFin>,
-    /// Wire buffer freelist.
+    /// The process's send buffers, and the class this session takes its
+    /// turn for them under.
     wire_pool: WireBufPool,
-    /// Backpressure: limits in-flight rayon tasks to prevent unbounded
-    /// wire buf + plaintext accumulation in the rayon job queue.
-    inflight_sem: Arc<tokio::sync::Semaphore>,
+    class: Class,
+    /// This session's chunks with the workers: at most
+    /// [`SEALING_PER_WORKER`] per worker thread. A bound on one session,
+    /// not a queue among sessions: those take their turns in the pool and
+    /// the workers.
+    sealing: Arc<tokio::sync::Semaphore>,
+    /// The transfers being dispatched, each stoppable.
+    in_flight: InFlight,
+    /// The chunks sequenced and not yet sealed.
+    pipeline: Pipeline,
 }
 
 impl BulkSender {
     pub fn new(
         encoder: Arc<FrameEncoder>,
-        encrypt_pool: Arc<ThreadPool>,
+        workers: Workers,
         bulk_wire_tx: crossbeam::channel::Sender<BulkFrame>,
-        audit_queue: AuditQueue,
-        sequenced_tx: mpsc::Sender<SequencedOutbound>,
+        sent_chunks: SentChunkQueue,
+        command_tx: mpsc::Sender<ControlCommand>,
         pending_fin_tx: mpsc::Sender<PendingFin>,
         wire_pool: WireBufPool,
+        class: Class,
     ) -> Self {
-        // Limit in-flight rayon tasks to 2× thread count. This bounds
-        // the number of wire bufs + closures queued in rayon's job deque,
-        // preventing unbounded memory growth when the dispatch loop runs
-        // faster than rayon workers can encrypt.
-        let max_inflight = encrypt_pool.current_num_threads() * 2;
+        let sealing = Arc::new(tokio::sync::Semaphore::new(workers.threads() * SEALING_PER_WORKER));
         Self {
-            encoder, encrypt_pool,
-            bulk_wire_tx, audit_queue, sequenced_tx, pending_fin_tx,
+            encoder, workers,
+            bulk_wire_tx, sent_chunks, command_tx, pending_fin_tx,
             wire_pool,
-            inflight_sem: Arc::new(tokio::sync::Semaphore::new(max_inflight)),
+            class,
+            sealing,
+            in_flight: InFlight::default(),
+            pipeline: Pipeline::new(),
         }
     }
 
-    /// Send a complete bulk payload on a specific stream_id.
+    /// A view of whether chunks are sequenced and not yet sealed: such a
+    /// chunk's sequence is absent from the outbound audit chain without
+    /// being missing.
+    #[must_use]
+    pub fn pipeline(&self) -> Pipeline {
+        self.pipeline.clone()
+    }
+
+    /// The transfers this sender is dispatching (for the Data lane, which
+    /// stops one the peer refused).
+    #[must_use]
+    pub fn in_flight(&self) -> InFlight {
+        self.in_flight.clone()
+    }
+
+    /// Stop the transfer being dispatched on `stream_id` (cancelled by the
+    /// application): see [`InFlight::stop`].
+    pub fn stop(&self, stream_id: u8) {
+        self.in_flight.stop(stream_id);
+    }
+
+
+    /// Send `payload` as transfer `transfer_id` on `stream_id`: the caller
+    /// names the transfer, so it can cancel it (STREAM_CANCEL) and match its
+    /// acknowledgement while the send is in flight. Returns once every chunk
+    /// is dispatched, with the chunk count.
+    ///
+    /// The payload is the caller's buffer, shared, not copied: the hash
+    /// worker reads it through a second handle, and each chunk is copied
+    /// once, into the packet it is sealed in.
+    ///
+    /// # Errors
+    ///
+    /// `PayloadTooLarge` before anything is sent; `Stopped` when the
+    /// transfer was stopped ([`Self::stop`], or refused by the peer) before
+    /// all of it was dispatched; `ConnectionLost`.
     pub async fn send(
         &self,
         stream_id: u8,
-        payload: &[u8],
+        transfer_id: uuid::Uuid,
+        payload: Bytes,
         clearance: Clearance,
     ) -> Result<u32, BulkSendError> {
-        let transfer_id = uuid::Uuid::now_v7();
+        let stopped = self.in_flight.begin(stream_id);
+        let result = self.send_inner(stream_id, transfer_id, &payload, clearance, &stopped).await;
+        // A multi-chunk transfer stays stoppable until its STREAM_FIN: the
+        // Data lane ends its registration then. Every other end is here.
+        if !matches!(result, Ok(chunks) if chunks > 1) {
+            self.in_flight.end(stream_id, &stopped);
+        }
+        result
+    }
+
+    async fn send_inner(
+        &self,
+        stream_id: u8,
+        transfer_id: uuid::Uuid,
+        payload: &Bytes,
+        clearance: Clearance,
+        stopped: &Arc<AtomicBool>,
+    ) -> Result<u32, BulkSendError> {
         let chunk_size: usize = (MAX_BODY_LEN_DATA as usize) - STREAM_HEADER_LEN - AEAD_TAG_LEN;
-        let chunk_count = payload.chunks(chunk_size).count() as u32;
+        // A chunk index is a u32 on the wire: a payload of more chunks is
+        // refused before anything is sent.
+        let chunk_count = u32::try_from(payload.chunks(chunk_size).count())
+            .map_err(|_| BulkSendError::PayloadTooLarge { bytes: payload.len() })?;
+        let total_bytes = u64::try_from(payload.len()).map_err(|_| BulkSendError::PayloadTooLarge { bytes: payload.len() })?;
 
         // Merkle content hash — computed off the tokio thread to avoid blocking
-        // the executor during the ~1.6ms BLAKE3 hash of a 16 MiB payload.
-        // payload.to_vec() copies the payload (0.8ms at DDR4 bandwidth) so the
-        // rayon closure owns the data ('static requirement). Net tokio thread
-        // time saved: 0.8ms per frame at 120fps = 96ms/sec.
-        let payload_owned = payload.to_vec();
+        // the executor during the ~1.6ms BLAKE3 hash of a 16 MiB payload. The
+        // worker reads the payload through its own handle to the buffer.
+        let payload_owned = payload.clone();
         let hash_chunk_size = chunk_size;
         let hash_stream_id = stream_id;
         let (hash_tx, hash_rx) = tokio::sync::oneshot::channel();
-        self.encrypt_pool.spawn(move || {
+        self.workers.spawn(self.class, move || {
             tracing::debug!(stream_id = hash_stream_id, "bulk_send: hash worker entered");
             let mut content_hasher = blake3::Hasher::new();
             for (i, chunk) in payload_owned.chunks(hash_chunk_size).enumerate() {
@@ -120,33 +249,34 @@ impl BulkSender {
         tracing::info!(stream_id, chunk_count, total_bytes = payload.len(), "bulk_send: starting");
 
         // ── Step 1: STREAM_OPEN → control loop (sequenced) ──────────
-        let open_payload = open_codec::encode(&open_codec::StreamOpenPayload {
+        let open = open_codec::StreamOpenPayload {
             transfer_id,
-            expected_total_bytes: payload.len() as u64,
+            expected_total_bytes: total_bytes,
             expected_chunk_count: chunk_count,
-            chunk_size: chunk_size as u32,
+            chunk_size: u32::try_from(chunk_size).expect("a chunk fits MAX_BODY_LEN_DATA, a u32"),
             content_hash,
             lineage_kind: 0x01,
             dedup_hint: 0x03,
             clearance_required: clearance,
-            conditions: vec![],
-        });
+            conditions: &[],
+        };
+        let open_payload = Payload::try_write(|buf| open_codec::encode(&open, buf))
+            .expect("an OPEN without conditions encodes: only conditions beyond u32::MAX bytes are refused");
 
         let (confirm_tx, confirm_rx) = oneshot::channel();
-        self.sequenced_tx.send(SequencedOutbound {
+        self.command_tx.send(ControlCommand::Send {
             frame: OutboundFrame::Data {
                 stream_id,
                 kind: StreamKind::Open,
                 chunk_index: 0,
                 payload: open_payload,
             },
-            confirm: confirm_tx,
-            completion: None,
+            sent: confirm_tx,
         }).await.map_err(|e| {
-            tracing::error!(stream_id, "bulk_send: sequenced_tx.send failed (STREAM_OPEN) — control loop receiver dropped: {e}");
+            tracing::error!(stream_id, "bulk_send: STREAM_OPEN not queued — the Control lane has ended: {e}");
             BulkSendError::ConnectionLost
         })?;
-        tracing::debug!(stream_id, "bulk_send: STREAM_OPEN sent to sequenced_tx, awaiting confirmation");
+        tracing::debug!(stream_id, "bulk_send: STREAM_OPEN queued, awaiting confirmation");
 
         confirm_rx.await.map_err(|e| {
             tracing::error!(stream_id, "bulk_send: confirm_rx failed (STREAM_OPEN) — control loop dropped oneshot without confirming: {e}");
@@ -161,191 +291,80 @@ impl BulkSender {
         // refcount increment (LOCK XADD on x86, LDADD on ARM) inside the
         // hot dispatch path.
         let wire_tx = self.bulk_wire_tx.clone();
-        let audit_queue = Arc::clone(&self.audit_queue);
+        let sent_chunks = Arc::clone(&self.sent_chunks);
 
-        for (i, chunk) in payload.chunks(chunk_size).enumerate() {
-            let cidx = i as u32;
+        for (cidx, chunk) in (0..chunk_count).zip(payload.chunks(chunk_size)) {
+            // Checked before the chunk takes a session_seq: every sequence
+            // taken is sent, so the outbound audit chain has no gap.
+            if stopped.load(Ordering::Acquire) {
+                tracing::info!(stream_id, %transfer_id, chunk_index = cidx, "bulk_send: transfer stopped");
+                return Err(BulkSendError::Stopped);
+            }
 
-            let seq = self.encoder.next_session_seq_atomic();
-            last_chunk_seq = seq;
+            // FIN_FOLLOWS: a single-chunk transfer's only payload frame
+            // ends it; the receiver verifies and acknowledges without a
+            // separate STREAM_FIN.
+            let header_flags = if chunk_count == 1 { crate::v4::wire::header::flags::FIN_FOLLOWS } else { 0 };
 
-            tracing::debug!(
-                stream_id,
-                chunk_index = cidx,
-                session_seq = seq,
-                chunk_len = chunk.len(),
-                "bulk_send: allocated session_seq for chunk"
-            );
-
-            let plaintext_len = chunk.len();
-            let body_len = STREAM_HEADER_LEN + plaintext_len + AEAD_TAG_LEN;
-            let wire_len = ENVELOPE_LEN + body_len;
-
-            // Snapshot epoch + keys atomically at dispatch time.
-            // The closure captures this snapshot — immutable for its lifetime.
-            // If rotation happens between dispatch and execution, the worker
-            // uses the epoch that was current at dispatch time. Both epochs
-            // are valid during the transition window.
-            let snap = self.encoder.snapshot();
-            let epoch_flag = if snap.epoch & 1 == 1 { env_flags::KEY_EPOCH } else { 0 };
-
-            let env_info = EnvelopeInfo {
-                wire_version: WIRE_VERSION,
-                lane: Lane::Data,
-                flags: epoch_flag,
-                body_len: u32::try_from(body_len).expect("body exceeds u32"),
-                session_seq: seq,
-            };
-            let envelope_bytes = envelope::build_envelope(&env_info, &snap.keys.envelope_key);
-
-            // FIN_FOLLOWS: for single-chunk transfers, set the flag on the
-            // only payload frame. The receiver verifies and ACKs immediately
-            // without waiting for a separate STREAM_FIN frame.
-            let is_last_chunk = cidx == chunk_count - 1;
-            let header_flags = if chunk_count == 1 && is_last_chunk {
-                crate::v4::wire::header::flags::FIN_FOLLOWS
-            } else {
-                0
-            };
-
-            let header_info = StreamHeaderInfo {
-                frame_class: FrameClass::Stream,
-                frame_kind: StreamKind::Payload,
-                stream_id,
-                header_flags,
-                chunk_index: cidx,
-                nonce: seq,
-            };
-            let header_bytes = header::build_header(&header_info, &snap.keys.header_key);
-
-            let cipher = snap.keys.cipher.clone();
             let chunk_wire_tx = wire_tx.clone();
-            let chunk_audit_queue = Arc::clone(&audit_queue);
+            let chunk_sent_chunks = Arc::clone(&sent_chunks);
 
-            // Backpressure: wait for a rayon slot before acquiring the wire
-            // buf. This bounds the number of wire bufs held in the rayon
-            // queue to inflight_sem permits. Without this, the dispatch loop
-            // acquires all N wire bufs before any worker runs.
-            tracing::debug!(
-                stream_id, chunk_index = cidx, session_seq = seq,
-                "bulk_send: acquiring inflight permit"
-            );
-            let permit = Arc::clone(&self.inflight_sem)
+            // This session's place with the workers, taken before its
+            // send buffer: it holds no buffer it has no worker for.
+            let permit = Arc::clone(&self.sealing)
                 .acquire_owned()
                 .await
-                .map_err(|e| {
-                    tracing::error!(stream_id, chunk = i, "bulk_send: inflight_sem closed — semaphore dropped: {e}");
-                    BulkSendError::ConnectionLost
-                })?;
-            tracing::debug!(
-                stream_id, chunk_index = cidx, session_seq = seq,
-                "bulk_send: permit acquired, building wire buf"
-            );
+                .expect("a sender's sealing semaphore is never closed");
 
-            // Write envelope + header + plaintext into the wire buf on the
-            // tokio thread. The rayon worker encrypts in-place and reads
-            // AAD directly from wire_buf — no redundant captured copies.
-            tracing::debug!(
-                stream_id, chunk_index = cidx, session_seq = seq,
-                wire_len,
-                "bulk_send: acquiring wire buf from pool"
-            );
-            let mut wire_buf = self.wire_pool.acquire(wire_len);
+            // The chunk's one copy: into the packet it is sealed in, after
+            // the room for its envelope and header.
+            // Waits while every send buffer is in use: with the workers,
+            // on the wire, or retained until the peer acknowledges it. A
+            // transfer stopped meanwhile stops waiting, and no sequence is
+            // taken for the chunk.
+            let acquired = self
+                .in_flight
+                .unless_stopped(stopped, self.wire_pool.acquire(StreamSeal::wire_len(chunk.len()), self.class))
+                .await;
+            let Some(mut wire_buf) = acquired else {
+                tracing::info!(stream_id, %transfer_id, chunk_index = cidx, "bulk_send: transfer stopped");
+                return Err(BulkSendError::Stopped);
+            };
             {
                 let wire = wire_buf.inner_mut();
-                wire.extend_from_slice(&envelope_bytes);
-                wire.extend_from_slice(&header_bytes);
+                wire.resize(STREAM_HEADROOM, 0);
                 wire.extend_from_slice(chunk);
             }
-            tracing::debug!(
-                stream_id, chunk_index = cidx, session_seq = seq,
-                "bulk_send: wire buf built, spawning rayon encrypt worker"
-            );
 
-            self.encrypt_pool.spawn(move || {
-                tracing::debug!(
-                    stream_id, chunk_index = cidx, session_seq = seq,
-                    plaintext_len,
-                    "bulk_send: encrypt worker entered"
-                );
-                let wire = wire_buf.inner_mut();
-                tracing::debug!(
-                    stream_id, chunk_index = cidx, session_seq = seq,
-                    wire_len = wire.len(),
-                    "bulk_send: wire_buf.inner_mut() OK, building AAD slices"
-                );
-                let ct_offset = ENVELOPE_LEN + STREAM_HEADER_LEN;
+            // The chunk's sequence and keys are taken here, in chunk order,
+            // once nothing it needs is left to wait for but a worker; the
+            // worker seals under them whatever is installed by then. From
+            // here until its link is with the Data lane the sequence is in
+            // the sealing pipeline: absent from the outbound audit chain,
+            // and not missing.
+            let sealing = self.pipeline.enter();
+            let seal = self.encoder.stream_seal(stream_id, StreamKind::Payload, cidx, header_flags, chunk.len());
+            let seq = seal.session_seq;
+            last_chunk_seq = seq;
+            tracing::debug!(stream_id, chunk_index = cidx, session_seq = seq, chunk_len = chunk.len(), "bulk_send: chunk sequenced");
 
-                let env_aad: [u8; ENVELOPE_LEN] = wire[..ENVELOPE_LEN]
-                    .try_into().expect("envelope slice");
-                let hdr_aad: [u8; STREAM_HEADER_LEN] = wire[ENVELOPE_LEN..ENVELOPE_LEN + STREAM_HEADER_LEN]
-                    .try_into().expect("header slice");
-
-                tracing::debug!(
-                    stream_id, chunk_index = cidx, session_seq = seq,
-                    plaintext_len, ct_offset, wire_len,
-                    "bulk_send: about to call seal_in_place"
-                );
-                let seal_start = std::time::Instant::now();
-                let tag = cipher.seal_in_place(
-                    seq, &env_aad, Some(&hdr_aad),
-                    &mut wire[ct_offset..ct_offset + plaintext_len],
-                );
-                let seal_us = seal_start.elapsed().as_micros() as u64;
-                tracing::debug!(
-                    stream_id, chunk_index = cidx, session_seq = seq,
-                    seal_us, plaintext_len,
-                    "bulk_send: seal_in_place returned"
-                );
-                wire.extend_from_slice(&tag);
-                assert_eq!(wire.len(), wire_len, "wire frame length mismatch after seal");
-                tracing::debug!(
-                    stream_id, chunk_index = cidx, session_seq = seq,
-                    seal_us,
-                    "bulk_send: seal_in_place complete, tag appended"
-                );
-
-                // Audit hashes from the final wire bytes (post-encryption).
-                tracing::debug!(
-                    stream_id, chunk_index = cidx, session_seq = seq,
-                    "bulk_send: computing BLAKE3 audit hashes"
-                );
-                let hash_start = std::time::Instant::now();
-                let envelope_hash = *blake3::hash(&wire[..ENVELOPE_LEN]).as_bytes();
-                let header_hash = *blake3::hash(
-                    &wire[ENVELOPE_LEN..ENVELOPE_LEN + STREAM_HEADER_LEN]
-                ).as_bytes();
-                let ciphertext_hash = *blake3::hash(&wire[ENVELOPE_LEN..]).as_bytes();
-                let hash_us = hash_start.elapsed().as_micros() as u64;
-                tracing::debug!(
-                    stream_id, chunk_index = cidx, session_seq = seq,
-                    hash_us, wire_body_len = wire.len() - ENVELOPE_LEN,
-                    "bulk_send: BLAKE3 audit hashes complete"
-                );
-
-                let link_input = LinkInput {
-                    session_seq: seq,
-                    envelope_hash,
-                    header_hash,
-                    ciphertext_hash,
-                };
+            self.workers.spawn(self.class, move || {
+                let link_input = seal.seal(wire_buf.inner_mut());
 
                 // Release permit BEFORE channel sends. CPU work (seal + hash)
                 // is complete. Holding the permit during try_send would block
                 // new dispatches while waiting on channel capacity.
                 drop(permit);
-                tracing::debug!(
-                    stream_id, chunk_index = cidx, session_seq = seq,
-                    "bulk_send: permit released"
-                );
 
-                // Audit link MUST be pushed before wire frame. If the queue
-                // is full (structurally impossible when capacity >= inflight
-                // permits), the wire frame is NOT sent — the chunk is dropped,
-                // the receiver's reassembler detects the gap, and the session
-                // terminates via content hash mismatch at FIN verification.
+                // The sent chunk (its audit link, its packet) MUST be pushed
+                // before the wire frame. If the queue is full (structurally
+                // impossible when capacity >= inflight permits), the wire
+                // frame is NOT sent — the chunk is dropped, the receiver's
+                // reassembler never completes, and the outbound audit chain
+                // stalls, ending the session.
                 crate::v4::bulk::counters::DIAG_AUDIT_OUTBOUND_PUSHES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                let audit_result = chunk_audit_queue.try_push(seq, link_input);
+                let sent = SentChunk { stream_id, chunk_index: cidx, link: link_input, sealing };
+                let audit_result = chunk_sent_chunks.try_push(seq, sent);
                 if audit_result.is_err() {
                     crate::v4::bulk::counters::DIAG_AUDIT_OUTBOUND_PUSH_FAILURES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     tracing::error!(stream_id, chunk_index = cidx, session_seq = seq, "bulk_send: audit link push FAILED — queue full");
@@ -366,14 +385,18 @@ impl BulkSender {
         // Single-chunk transfers use FIN_FOLLOWS — no separate FIN frame,
         // no PendingFin, no emit_stream_fin. The receiver verifies on
         // PAYLOAD arrival and ACKs immediately.
+        if stopped.load(Ordering::Acquire) {
+            return Err(BulkSendError::Stopped);
+        }
         if chunk_count > 1 {
             self.pending_fin_tx.send(PendingFin {
                 stream_id,
                 chunk_count,
-                total_bytes: payload.len() as u64,
+                total_bytes,
                 content_hash,
                 bulk_wire_tx: self.bulk_wire_tx.clone(),
                 last_chunk_seq,
+                stopped: Arc::clone(stopped),
             }).await.map_err(|e| {
                 tracing::error!(stream_id, chunk_count, "bulk_send: pending_fin_tx.send failed — control loop receiver dropped: {e}");
                 BulkSendError::ConnectionLost
@@ -392,4 +415,9 @@ impl BulkSender {
 #[derive(Debug)]
 pub enum BulkSendError {
     ConnectionLost,
+    /// The payload has more chunks than a u32 chunk index can name.
+    PayloadTooLarge { bytes: usize },
+    /// The transfer was stopped (cancelled, or refused by the peer) before
+    /// all of it was dispatched.
+    Stopped,
 }

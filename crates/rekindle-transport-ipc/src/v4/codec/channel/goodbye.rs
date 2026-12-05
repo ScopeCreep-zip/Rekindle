@@ -1,30 +1,58 @@
+//! CHANNEL_GOODBYE codec.
+//!
+//! Layout (16): reason (u32: zero for an orderly close, else a failure
+//! code) | drain_timeout_ms (u32) | final_session_seq (u64).
+
+use crate::v4::codec::{decode_exact, write_reason, CodecError};
+use crate::v4::wire::failure::FailureCode;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GoodbyePayload {
-    pub reason_code: u32,
+    /// Why the sender closes: `None` for an orderly close.
+    pub reason: Option<FailureCode>,
     pub drain_timeout_ms: u32,
     pub final_session_seq: u64,
 }
 
-pub fn encode(p: &GoodbyePayload) -> Vec<u8> {
-    let mut buf = Vec::with_capacity(16);
-    buf.extend_from_slice(&p.reason_code.to_le_bytes());
+/// Append the GOODBYE to `buf`.
+pub fn encode(p: &GoodbyePayload, buf: &mut Vec<u8>) {
+    write_reason(buf, p.reason);
     buf.extend_from_slice(&p.drain_timeout_ms.to_le_bytes());
     buf.extend_from_slice(&p.final_session_seq.to_le_bytes());
-    buf
 }
 
+/// # Errors
+///
+/// A `CodecError` for a payload that is not exactly one GOODBYE, or whose
+/// reason is no failure code.
 pub fn decode(buf: &[u8]) -> Result<GoodbyePayload, CodecError> {
-    if buf.len() < 16 {
-        return Err(CodecError::TooShort { expected: 16, got: buf.len() });
-    }
-    Ok(GoodbyePayload {
-        reason_code: u32::from_le_bytes(buf[0..4].try_into().unwrap()),
-        drain_timeout_ms: u32::from_le_bytes(buf[4..8].try_into().unwrap()),
-        final_session_seq: u64::from_le_bytes(buf[8..16].try_into().unwrap()),
+    decode_exact(buf, |r| {
+        Ok(GoodbyePayload {
+            reason: r.reason("reason")?,
+            drain_timeout_ms: r.u32("drain_timeout_ms")?,
+            final_session_seq: r.u64("final_session_seq")?,
+        })
     })
 }
 
-#[derive(Debug)]
-pub enum CodecError {
-    TooShort { expected: usize, got: usize },
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn encoded(payload: &GoodbyePayload) -> Vec<u8> {
+        let mut buf = Vec::new();
+        encode(payload, &mut buf);
+        buf
+    }
+
+    #[test]
+    fn a_reason_round_trips_and_an_unknown_one_is_refused() {
+        for reason in [None, Some(FailureCode::ServerShutdown)] {
+            let payload = GoodbyePayload { reason, drain_timeout_ms: 7, final_session_seq: 9 };
+            assert_eq!(decode(&encoded(&payload)), Ok(payload));
+        }
+        let mut unknown = encoded(&GoodbyePayload { reason: None, drain_timeout_ms: 0, final_session_seq: 0 });
+        unknown[..4].copy_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
+        assert_eq!(decode(&unknown), Err(CodecError::Invalid { field: "reason", value: 0xFFFF_FFFF }));
+    }
 }

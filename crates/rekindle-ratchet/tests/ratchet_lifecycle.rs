@@ -62,7 +62,7 @@ fn create_session_pair_with_sk(sk: &Zeroizing<[u8; 32]>) -> (TripleRatchetSessio
     let spk_pub = pub_from_seed(&spk_seed);
 
     let init_ec = DoubleRatchetState::init_initiator(sk, dr_seed, dr_pub, spk_pub).unwrap();
-    let resp_ec = DoubleRatchetState::init_responder(sk.clone(), spk_seed, spk_pub, dr_pub).unwrap();
+    let resp_ec = DoubleRatchetState::init_responder(sk, spk_seed, spk_pub, dr_pub).unwrap();
 
     let initiator = TripleRatchetSession::new([0u8; 32], Direction::Initiator, init_ec, TrustLevel::Untrusted);
     let responder = TripleRatchetSession::new([0u8; 32], Direction::Responder, resp_ec, TrustLevel::Untrusted);
@@ -175,7 +175,7 @@ fn pqxdh_init_encrypt_he_decrypt_he_then_dm() {
 
     let msg = ec::encrypt_he(&mut init_ec, &proof).unwrap();
 
-    let mut resp_ec = DoubleRatchetState::init_responder(sk, spk_seed, spk_pub, dr_pub).unwrap();
+    let mut resp_ec = DoubleRatchetState::init_responder(&sk, spk_seed, spk_pub, dr_pub).unwrap();
     let skipped = TestSkipped::new();
     let plaintext = ec::decrypt_he(&mut resp_ec, &msg.encrypted_header, &msg.ciphertext, &skipped).unwrap();
 

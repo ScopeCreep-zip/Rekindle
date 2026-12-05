@@ -1,37 +1,47 @@
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct StreamSackPayload {
+//! STREAM_SACK codec.
+//!
+//! Layout: transfer_id (16) | cumulative_through (u32) | bitmap_len (u32) |
+//! reserved (8) | sack_bitmap.
+
+use crate::v4::codec::{decode_exact, write_u32_len, CodecError};
+
+/// A STREAM_SACK; `sack_bitmap` borrows from the frame it was decoded
+/// from, or from the sender's own bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StreamSackPayload<'a> {
     pub transfer_id: uuid::Uuid,
     pub cumulative_through: u32,
-    pub sack_bitmap: Vec<u8>,
+    pub sack_bitmap: &'a [u8],
 }
 
-pub fn encode(p: &StreamSackPayload) -> Vec<u8> {
-    let mut buf = Vec::with_capacity(32 + p.sack_bitmap.len());
-    buf.extend_from_slice(p.transfer_id.as_bytes());                    // 0..16
+/// Append the STREAM_SACK to `buf`.
+///
+/// # Errors
+///
+/// `TooLong` for a bitmap beyond `u32::MAX` bytes.
+pub fn encode(p: &StreamSackPayload<'_>, buf: &mut Vec<u8>) -> Result<(), CodecError> {
+    buf.reserve(32 + p.sack_bitmap.len());
+    buf.extend_from_slice(p.transfer_id.as_bytes());
     buf.extend_from_slice(&p.cumulative_through.to_le_bytes());
-    crate::v4::codec::write_u32_len(&mut buf, p.sack_bitmap.len());
-    crate::v4::codec::write_u32_len(&mut buf, p.sack_bitmap.len());
-    buf.extend_from_slice(&[0u8; 4]);
-    buf.extend_from_slice(&p.sack_bitmap);
-    buf
+    write_u32_len(buf, "sack_bitmap", p.sack_bitmap.len())?;
+    buf.extend_from_slice(&[0u8; 8]);
+    buf.extend_from_slice(p.sack_bitmap);
+    Ok(())
 }
 
-pub fn decode(buf: &[u8]) -> Result<StreamSackPayload, CodecError> {
-    if buf.len() < 32 {
-        return Err(CodecError::TooShort { expected: 32, got: buf.len() });
-    }
-    let transfer_id = uuid::Uuid::from_bytes(buf[0..16].try_into().unwrap());
-    let cumulative_through = u32::from_le_bytes(buf[16..20].try_into().unwrap());
-    let bitmap_len = u32::from_le_bytes(buf[24..28].try_into().unwrap()) as usize;
-    if buf.len() < 32 + bitmap_len {
-        return Err(CodecError::TooShort { expected: 32 + bitmap_len, got: buf.len() });
-    }
-    let sack_bitmap = buf[32..32 + bitmap_len].to_vec();
-
-    Ok(StreamSackPayload { transfer_id, cumulative_through, sack_bitmap })
-}
-
-#[derive(Debug)]
-pub enum CodecError {
-    TooShort { expected: usize, got: usize },
+/// # Errors
+///
+/// A `CodecError` for a payload that is not exactly one STREAM_SACK.
+pub fn decode(buf: &[u8]) -> Result<StreamSackPayload<'_>, CodecError> {
+    decode_exact(buf, |r| {
+        let transfer_id = r.uuid("transfer_id")?;
+        let cumulative_through = r.u32("cumulative_through")?;
+        let bitmap_len = r.u32("bitmap_len")?;
+        r.reserved("sack_reserved", 8)?;
+        Ok(StreamSackPayload {
+            transfer_id,
+            cumulative_through,
+            sack_bitmap: r.sized("sack_bitmap", u64::from(bitmap_len))?,
+        })
+    })
 }

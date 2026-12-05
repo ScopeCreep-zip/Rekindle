@@ -1,10 +1,12 @@
-//! Handle inbound SharedMemRef (ArenaWrite) — reader side.
+//! Handle inbound SharedMemRef (ArenaWrite) — reader side: the ref names a
+//! slot of an arena imported from the peer.
 //!
-//! Validates the ref, reads payload from arena (zero-copy), delivers
-//! to FrameRouter, sends SlotRelease back to writer.
+//! Validates the ref, hands the router the slot's bytes in place, and
+//! returns the slot to its writer with a SlotRelease once the router has
+//! returned.
 //!
-//! Integrity check flag is read from the arena itself (per-arena
-//! configuration). The arena_id is at byte 0 of the payload.
+//! Whether a ref carries a digest is the arena's own setting, so the arena
+//! id, the payload's first byte, is read before the rest is decoded.
 //!
 //! Linux-only. The dispatch gates non-Linux with FrameDisallowedInState.
 
@@ -14,80 +16,46 @@ use std::sync::Arc;
 #[cfg(target_os = "linux")]
 use crate::v4::codec::streaming::{self, arena_write as codec};
 #[cfg(target_os = "linux")]
+use crate::v4::codec::CodecError;
+#[cfg(target_os = "linux")]
 use crate::v4::handlers::HandlerError;
 #[cfg(target_os = "linux")]
 use crate::v4::router::{ConnectionInfo, FrameRouter};
 #[cfg(target_os = "linux")]
 use crate::v4::streaming::{SlotRelease, shared_arena::SharedArena};
 #[cfg(target_os = "linux")]
-use crate::v4::wire::outbound::{OutboundFrame, OutboundHandoffKind};
+use crate::v4::wire::frame_kind::HandoffKind;
+#[cfg(target_os = "linux")]
+use crate::v4::wire::outbound::{OutboundFrame, Payload};
 
+/// # Errors
+///
+/// A truncated or malformed ref; `ArenaUnknown` for an arena the peer has
+/// not set up; `SharedMemRefInvalid` for a ref the arena does not hold in
+/// flight at that generation, or whose digest its bytes do not match.
 #[cfg(target_os = "linux")]
 pub fn handle(
-    arenas: &[Arc<SharedArena>],
+    imported: &[Arc<SharedArena>],
     router: &dyn FrameRouter,
     info: &ConnectionInfo,
     outbound: &mut Vec<OutboundFrame>,
     payload: &[u8],
 ) -> Result<(), HandlerError> {
-    tracing::debug!(
-        payload_len = payload.len(),
-        arena_count = arenas.len(),
-        "arena_write handler: ENTER"
-    );
+    let arena_id = *payload
+        .first()
+        .ok_or(CodecError::Truncated { field: "arena_id", needed: 1, remaining: 0 })?;
+    let arena = imported.get(usize::from(arena_id)).ok_or(HandlerError::ArenaUnknown { arena_id })?;
 
-    if payload.is_empty() {
-        return Err(HandlerError::CodecFailed("ArenaWrite payload empty".into()));
-    }
-    let arena_id = payload[0];
-    let arena = arenas.get(arena_id as usize)
-        .ok_or_else(|| {
-            tracing::error!(arena_id, arena_count = arenas.len(), "arena_write: no arena with this id");
-            HandlerError::CodecFailed(format!("no arena with id {arena_id}"))
-        })?;
-
-    let integrity = arena.integrity_check();
-    let shmref = codec::decode(payload, integrity)
-        .map_err(|e| {
-            tracing::error!(arena_id, error = %e, "arena_write: decode failed");
-            HandlerError::CodecFailed(format!("{e}"))
-        })?;
-
-    tracing::debug!(
-        arena_id = shmref.arena_id,
-        slot = shmref.slot,
-        generation = shmref.generation,
-        length = shmref.length,
-        has_digest = shmref.digest.is_some(),
-        "arena_write: validating read_ref"
-    );
-
-    let data = arena.read_ref(&shmref)
-        .ok_or_else(|| {
-            tracing::error!(
-                arena_id = shmref.arena_id,
-                slot = shmref.slot,
-                generation = shmref.generation,
-                length = shmref.length,
-                "arena_write: read_ref validation FAILED"
-            );
-            HandlerError::CodecFailed("SharedMemRef validation failed".into())
-        })?;
-
-    tracing::debug!(data_len = data.len(), slot = shmref.slot, "arena_write: delivering to router");
+    let shmref = codec::decode(payload, arena.integrity_check())?;
+    let data = arena
+        .read_ref(&shmref)
+        .ok_or(HandlerError::SharedMemRefInvalid { arena_id: shmref.arena_id, slot: shmref.slot })?;
     router.on_arena_write(info, &shmref, data);
 
-    let release = SlotRelease {
-        arena_id: shmref.arena_id,
-        slot: shmref.slot,
-        generation: shmref.generation,
-    };
-    let mut buf = [0u8; streaming::slot_release::WIRE_SIZE];
-    streaming::slot_release::encode(&release, &mut buf);
+    let release = SlotRelease::from(&shmref);
     outbound.push(OutboundFrame::Handoff {
-        kind: OutboundHandoffKind::SlotRelease,
-        payload: buf.to_vec(),
+        kind: HandoffKind::SlotRelease,
+        payload: Payload::write(|buf| streaming::slot_release::encode(&release, buf)),
     });
-
     Ok(())
 }

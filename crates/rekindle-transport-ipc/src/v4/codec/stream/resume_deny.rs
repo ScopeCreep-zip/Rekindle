@@ -1,5 +1,9 @@
+//! STREAM_RESUME_DENY codec.
+//!
+//! Layout (24): transfer_id (16) | reason_code (u32) | reserved (4).
+
+use crate::v4::codec::{decode_exact, write_failure_code, CodecError};
 use crate::v4::wire::failure::FailureCode;
-use crate::v4::codec::channel::nack::failure_code_from_u32;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StreamResumeDenyPayload {
@@ -7,27 +11,21 @@ pub struct StreamResumeDenyPayload {
     pub reason_code: FailureCode,
 }
 
-pub fn encode(p: &StreamResumeDenyPayload) -> Vec<u8> {
-    let mut buf = Vec::with_capacity(24);
-    buf.extend_from_slice(p.transfer_id.as_bytes());              // 0..16
-    buf.extend_from_slice(&(p.reason_code as u32).to_le_bytes()); // 16..20
-    buf.extend_from_slice(&[0u8; 4]);                             // 20..24 reserved
-    buf
+/// Append the RESUME_DENY to `buf`.
+pub fn encode(p: &StreamResumeDenyPayload, buf: &mut Vec<u8>) {
+    buf.extend_from_slice(p.transfer_id.as_bytes());
+    write_failure_code(buf, p.reason_code);
+    buf.extend_from_slice(&[0u8; 4]);
 }
 
+/// # Errors
+///
+/// A `CodecError` for a payload that is not exactly one RESUME_DENY.
 pub fn decode(buf: &[u8]) -> Result<StreamResumeDenyPayload, CodecError> {
-    if buf.len() < 24 {
-        return Err(CodecError::TooShort { expected: 24, got: buf.len() });
-    }
-    let transfer_id = uuid::Uuid::from_bytes(buf[0..16].try_into().unwrap());
-    let reason_u32 = u32::from_le_bytes(buf[16..20].try_into().unwrap());
-    let reason_code = failure_code_from_u32(reason_u32).map_err(|_| CodecError::InvalidFailureCode(reason_u32))?;
-
-    Ok(StreamResumeDenyPayload { transfer_id, reason_code })
-}
-
-#[derive(Debug)]
-pub enum CodecError {
-    TooShort { expected: usize, got: usize },
-    InvalidFailureCode(u32),
+    decode_exact(buf, |r| {
+        let transfer_id = r.uuid("transfer_id")?;
+        let reason_code = r.failure_code("reason_code")?;
+        r.reserved("resume_deny_reserved", 4)?;
+        Ok(StreamResumeDenyPayload { transfer_id, reason_code })
+    })
 }

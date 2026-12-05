@@ -1,28 +1,36 @@
 //! ArenaAck encode/decode. Fixed 1 byte on wire.
 //!
-//! Sent by the client after receiving ArenaSetup and successfully
-//! mapping the arena. STATUS_OK = proceed with streaming.
-//! STATUS_REJECTED = fall back to Tier 1 (inline only).
+//! Sent by the client after receiving ArenaSetup: whether it mapped the
+//! arena.
 
-use super::CodecError;
+use crate::v4::codec::{decode_exact, CodecError};
 
 pub const WIRE_SIZE: usize = 1;
 
-pub const STATUS_OK: u8 = 0;
-pub const STATUS_REJECTED: u8 = 1;
+/// The client's answer to an ArenaSetup.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum ArenaAckStatus {
+    /// The arena is mapped: stream through it.
+    Ok = 0,
+    /// The arena could not be mapped: fall back to Tier 1 (inline only).
+    Rejected = 1,
+}
 
-/// Encode an ArenaAck status into a fixed-size buffer.
-pub fn encode(status: u8) -> [u8; WIRE_SIZE] {
-    [status]
+/// Append the ArenaAck status to `buf`.
+pub fn encode(status: ArenaAckStatus, buf: &mut Vec<u8>) {
+    buf.push(status as u8);
 }
 
 /// Decode an ArenaAck status from `buf`.
-pub fn decode(buf: &[u8]) -> Result<u8, CodecError> {
-    if buf.is_empty() {
-        return Err(CodecError::TooShort {
-            expected: WIRE_SIZE,
-            got: 0,
-        });
-    }
-    Ok(buf[0])
+///
+/// # Errors
+///
+/// A `CodecError` unless `buf` is exactly one known status byte.
+pub fn decode(buf: &[u8]) -> Result<ArenaAckStatus, CodecError> {
+    decode_exact(buf, |r| match r.u8("arena_ack_status")? {
+        0 => Ok(ArenaAckStatus::Ok),
+        1 => Ok(ArenaAckStatus::Rejected),
+        other => Err(CodecError::Invalid { field: "arena_ack_status", value: u64::from(other) }),
+    })
 }

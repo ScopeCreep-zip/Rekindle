@@ -12,33 +12,347 @@ pub mod datagram;
 pub mod audit;
 pub mod streaming;
 
-// ── Wire-safe length encoding helpers ─────────────────────────────
+// ── The one codec error and reader ────────────────────────────────
 //
-// Every variable-length field on the wire is prefixed by a u32 or u16
-// length. These helpers write the length-prefixed form in one call.
-// The length conversion and bounds check happen here — nowhere else.
+// Every frame payload decodes through `decode_exact`: each field is read
+// from a `Reader`, which refuses a payload that ends early, and the decode
+// is refused when bytes remain after the last field. Every variable-length
+// field is written through `write_u32_len` / `write_u16_len`, which refuse
+// a field too long for its length prefix instead of panicking.
 
-/// Append a u32-LE length prefix followed by the data to `buf`.
-#[inline]
-pub(crate) fn write_u32_prefixed(buf: &mut Vec<u8>, data: &[u8]) {
-    let len = u32::try_from(data.len())
-        .expect("payload exceeds wire format u32 length field maximum");
+/// Why a frame payload does not decode or encode.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CodecError {
+    /// The payload ended inside `field`: it needs `needed` bytes and
+    /// `remaining` are left.
+    Truncated { field: &'static str, needed: usize, remaining: usize },
+    /// `remaining` bytes follow the last field.
+    Trailing { remaining: usize },
+    /// A reserved field is not zero.
+    ReservedNonZero { field: &'static str },
+    /// `field` holds a value outside its domain.
+    Invalid { field: &'static str, value: u64 },
+    /// A text field is not UTF-8.
+    InvalidUtf8 { field: &'static str },
+    /// `field` is `len` long, more than its length prefix can carry.
+    TooLong { field: &'static str, len: usize },
+}
+
+impl std::fmt::Display for CodecError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Truncated { field, needed, remaining } => {
+                write!(f, "payload ends inside {field}: needs {needed} bytes, {remaining} left")
+            }
+            Self::Trailing { remaining } => write!(f, "{remaining} bytes follow the last field"),
+            Self::ReservedNonZero { field } => write!(f, "reserved {field} is not zero"),
+            Self::Invalid { field, value } => write!(f, "{field} holds an invalid value {value}"),
+            Self::InvalidUtf8 { field } => write!(f, "{field} is not UTF-8"),
+            Self::TooLong { field, len } => write!(f, "{field} is {len} bytes, too long for its length prefix"),
+        }
+    }
+}
+
+impl std::error::Error for CodecError {}
+
+/// A cursor over a payload, read field by field.
+#[derive(Debug)]
+pub struct Reader<'a> {
+    rest: &'a [u8],
+}
+
+impl<'a> Reader<'a> {
+    /// The next `n` bytes, as `field`.
+    ///
+    /// # Errors
+    ///
+    /// `Truncated` when fewer remain.
+    pub fn bytes(&mut self, field: &'static str, n: usize) -> Result<&'a [u8], CodecError> {
+        if self.rest.len() < n {
+            return Err(CodecError::Truncated { field, needed: n, remaining: self.rest.len() });
+        }
+        let (taken, rest) = self.rest.split_at(n);
+        self.rest = rest;
+        Ok(taken)
+    }
+
+    /// The next `N` bytes as an array.
+    ///
+    /// # Errors
+    ///
+    /// `Truncated` when fewer remain.
+    pub fn array<const N: usize>(&mut self, field: &'static str) -> Result<[u8; N], CodecError> {
+        let bytes = self.bytes(field, N)?;
+        Ok(bytes.try_into().expect("bytes returned N bytes"))
+    }
+
+    /// # Errors
+    ///
+    /// `Truncated` when no byte remains.
+    pub fn u8(&mut self, field: &'static str) -> Result<u8, CodecError> {
+        Ok(self.array::<1>(field)?[0])
+    }
+
+    /// A little-endian `u16`.
+    ///
+    /// # Errors
+    ///
+    /// `Truncated` when fewer than 2 bytes remain.
+    pub fn u16(&mut self, field: &'static str) -> Result<u16, CodecError> {
+        Ok(u16::from_le_bytes(self.array(field)?))
+    }
+
+    /// A little-endian `u32`.
+    ///
+    /// # Errors
+    ///
+    /// `Truncated` when fewer than 4 bytes remain.
+    pub fn u32(&mut self, field: &'static str) -> Result<u32, CodecError> {
+        Ok(u32::from_le_bytes(self.array(field)?))
+    }
+
+    /// A little-endian `u64`.
+    ///
+    /// # Errors
+    ///
+    /// `Truncated` when fewer than 8 bytes remain.
+    pub fn u64(&mut self, field: &'static str) -> Result<u64, CodecError> {
+        Ok(u64::from_le_bytes(self.array(field)?))
+    }
+
+    /// A clearance byte.
+    ///
+    /// # Errors
+    ///
+    /// `Truncated`, or `Invalid` for an unknown clearance.
+    pub fn clearance(&mut self, field: &'static str) -> Result<crate::v4::wire::clearance::Clearance, CodecError> {
+        let byte = self.u8(field)?;
+        crate::v4::wire::clearance::Clearance::try_from(byte)
+            .map_err(|_| CodecError::Invalid { field, value: u64::from(byte) })
+    }
+
+    /// An AEAD algorithm byte.
+    ///
+    /// # Errors
+    ///
+    /// `Truncated`, or `Invalid` for a byte naming no algorithm.
+    pub fn aead(&mut self, field: &'static str) -> Result<aead::AeadAlgorithm, CodecError> {
+        let byte = self.u8(field)?;
+        aead::from_wire_code(byte).ok_or(CodecError::Invalid { field, value: u64::from(byte) })
+    }
+
+    /// A `u32` failure code.
+    ///
+    /// # Errors
+    ///
+    /// `Truncated`, or `Invalid` for an unknown code.
+    pub fn failure_code(&mut self, field: &'static str) -> Result<crate::v4::wire::failure::FailureCode, CodecError> {
+        let value = self.u32(field)?;
+        crate::v4::wire::failure::FailureCode::try_from(value)
+            .map_err(|_| CodecError::Invalid { field, value: u64::from(value) })
+    }
+
+    /// A `u32` reason: zero for none, else a failure code.
+    ///
+    /// # Errors
+    ///
+    /// `Truncated`, or `Invalid` for an unknown non-zero code.
+    pub fn reason(&mut self, field: &'static str) -> Result<Option<crate::v4::wire::failure::FailureCode>, CodecError> {
+        match self.u32(field)? {
+            0 => Ok(None),
+            value => crate::v4::wire::failure::FailureCode::try_from(value)
+                .map(Some)
+                .map_err(|_| CodecError::Invalid { field, value: u64::from(value) }),
+        }
+    }
+
+    /// A 16-byte UUID.
+    ///
+    /// # Errors
+    ///
+    /// `Truncated` when fewer than 16 bytes remain.
+    pub fn uuid(&mut self, field: &'static str) -> Result<uuid::Uuid, CodecError> {
+        Ok(uuid::Uuid::from_bytes(self.array(field)?))
+    }
+
+    /// `n` reserved bytes, which must be zero.
+    ///
+    /// # Errors
+    ///
+    /// `Truncated`, or `ReservedNonZero` when any is set.
+    pub fn reserved(&mut self, field: &'static str, n: usize) -> Result<(), CodecError> {
+        if self.bytes(field, n)?.iter().any(|byte| *byte != 0) {
+            return Err(CodecError::ReservedNonZero { field });
+        }
+        Ok(())
+    }
+
+    /// A length read earlier (`len`) as a `usize`, then that many bytes.
+    ///
+    /// # Errors
+    ///
+    /// `Truncated` when fewer remain.
+    pub fn sized(&mut self, field: &'static str, len: u64) -> Result<&'a [u8], CodecError> {
+        let len = usize::try_from(len).map_err(|_| CodecError::Invalid { field, value: len })?;
+        self.bytes(field, len)
+    }
+
+    /// `len` bytes of UTF-8 text.
+    ///
+    /// # Errors
+    ///
+    /// `Truncated`, or `InvalidUtf8`.
+    pub fn text(&mut self, field: &'static str, len: u64) -> Result<&'a str, CodecError> {
+        std::str::from_utf8(self.sized(field, len)?).map_err(|_| CodecError::InvalidUtf8 { field })
+    }
+
+    /// A wire `count` of `element_len`-byte elements of `field`, checked to
+    /// fit in the bytes left before anything is allocated for them.
+    ///
+    /// # Errors
+    ///
+    /// `Truncated` when the elements cannot fit.
+    fn count(&mut self, field: &'static str, count: u64, element_len: usize) -> Result<usize, CodecError> {
+        let fits = usize::try_from(count)
+            .ok()
+            .filter(|count| count.checked_mul(element_len).is_some_and(|len| len <= self.rest.len()));
+        fits.ok_or(CodecError::Truncated {
+            field,
+            needed: usize::try_from(count).unwrap_or(usize::MAX).saturating_mul(element_len),
+            remaining: self.rest.len(),
+        })
+    }
+
+    /// `count` elements of `field`, each at least `element_len` bytes, read
+    /// with `read` once the count is checked to fit.
+    ///
+    /// # Errors
+    ///
+    /// `Truncated` when the count cannot fit, or what `read` returns.
+    pub fn repeated<T>(
+        &mut self,
+        field: &'static str,
+        count: u64,
+        element_len: usize,
+        mut read: impl FnMut(&mut Self) -> Result<T, CodecError>,
+    ) -> Result<Vec<T>, CodecError> {
+        let count = self.count(field, count, element_len)?;
+        let mut elements = Vec::with_capacity(count);
+        for _ in 0..count {
+            elements.push(read(self)?);
+        }
+        Ok(elements)
+    }
+
+    /// Every byte not yet read, for a field that runs to the end.
+    pub fn rest(&mut self) -> &'a [u8] {
+        std::mem::take(&mut self.rest)
+    }
+
+    /// The bytes not yet read.
+    #[must_use]
+    pub fn remaining(&self) -> usize {
+        self.rest.len()
+    }
+}
+
+/// Decode a whole payload with `read`, refusing bytes left after it.
+///
+/// # Errors
+///
+/// What `read` returns, or `Trailing` when bytes remain.
+pub fn decode_exact<'a, T>(
+    payload: &'a [u8],
+    read: impl FnOnce(&mut Reader<'a>) -> Result<T, CodecError>,
+) -> Result<T, CodecError> {
+    let mut reader = Reader { rest: payload };
+    let value = read(&mut reader)?;
+    match reader.remaining() {
+        0 => Ok(value),
+        remaining => Err(CodecError::Trailing { remaining }),
+    }
+}
+
+/// Read a payload's leading fields with `read`, leaving the rest undecoded:
+/// for a field needed where the whole payload is not (the id a refusal
+/// names, the request a reply answers).
+///
+/// # Errors
+///
+/// What `read` returns.
+pub fn decode_prefix<'a, T>(
+    payload: &'a [u8],
+    read: impl FnOnce(&mut Reader<'a>) -> Result<T, CodecError>,
+) -> Result<T, CodecError> {
+    read(&mut Reader { rest: payload })
+}
+
+/// Append a failure code's wire value.
+pub(crate) fn write_failure_code(buf: &mut Vec<u8>, code: crate::v4::wire::failure::FailureCode) {
+    buf.extend_from_slice(&u32::from(code).to_le_bytes());
+}
+
+/// Append a reason: zero for none, else the failure code's wire value (no
+/// failure code is zero).
+pub(crate) fn write_reason(buf: &mut Vec<u8>, reason: Option<crate::v4::wire::failure::FailureCode>) {
+    buf.extend_from_slice(&reason.map_or(0, u32::from).to_le_bytes());
+}
+
+/// Append `len` as a little-endian `u32` length prefix of `field`.
+///
+/// # Errors
+///
+/// `TooLong` when `len` exceeds `u32::MAX`.
+pub(crate) fn write_u32_len(buf: &mut Vec<u8>, field: &'static str, len: usize) -> Result<(), CodecError> {
+    let len = u32::try_from(len).map_err(|_| CodecError::TooLong { field, len })?;
     buf.extend_from_slice(&len.to_le_bytes());
-    buf.extend_from_slice(data);
+    Ok(())
 }
 
-/// Append a u32-LE length value (without trailing data) to `buf`.
-#[inline]
-pub(crate) fn write_u32_len(buf: &mut Vec<u8>, len: usize) {
-    let val = u32::try_from(len)
-        .expect("length exceeds wire format u32 maximum");
-    buf.extend_from_slice(&val.to_le_bytes());
+/// Append `len` as a little-endian `u16` length prefix of `field`.
+///
+/// # Errors
+///
+/// `TooLong` when `len` exceeds `u16::MAX`.
+pub(crate) fn write_u16_len(buf: &mut Vec<u8>, field: &'static str, len: usize) -> Result<(), CodecError> {
+    let len = u16::try_from(len).map_err(|_| CodecError::TooLong { field, len })?;
+    buf.extend_from_slice(&len.to_le_bytes());
+    Ok(())
 }
 
-/// Append a u16-LE length value (without trailing data) to `buf`.
-#[inline]
-pub(crate) fn write_u16_len(buf: &mut Vec<u8>, len: usize) {
-    let val = u16::try_from(len)
-        .expect("length exceeds wire format u16 maximum");
-    buf.extend_from_slice(&val.to_le_bytes());
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_payload_is_read_exactly() {
+        let payload = [1, 0, 2, 0, 0, 0, 0xAA];
+        let decoded = decode_exact(&payload, |r| Ok((r.u16("a")?, r.u32("b")?, r.u8("c")?)));
+        assert_eq!(decoded, Ok((1, 2, 0xAA)));
+        assert_eq!(
+            decode_exact(&payload, |r| r.u32("a")),
+            Err(CodecError::Trailing { remaining: 3 })
+        );
+        assert_eq!(
+            decode_exact(&payload[..3], |r| r.u32("a")),
+            Err(CodecError::Truncated { field: "a", needed: 4, remaining: 3 })
+        );
+    }
+
+    #[test]
+    fn reserved_bytes_and_text_are_checked() {
+        assert_eq!(decode_exact(&[0, 1], |r| r.reserved("pad", 2)), Err(CodecError::ReservedNonZero { field: "pad" }));
+        assert_eq!(decode_exact(&[0xFF], |r| r.text("name", 1)), Err(CodecError::InvalidUtf8 { field: "name" }));
+        assert_eq!(decode_exact(b"ok", |r| r.text("name", 2)), Ok("ok"));
+    }
+
+    #[test]
+    fn an_oversize_length_is_refused_not_panicked() {
+        let mut buf = Vec::new();
+        assert_eq!(
+            write_u16_len(&mut buf, "topic", usize::from(u16::MAX) + 1),
+            Err(CodecError::TooLong { field: "topic", len: usize::from(u16::MAX) + 1 })
+        );
+        assert!(buf.is_empty());
+    }
 }

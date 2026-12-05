@@ -1,4 +1,9 @@
 //! CHANNEL_SIDECHANNEL_CREDIT codec.
+//!
+//! Layout (16): credit_fds (u16) | reserved (2) | credit_generation (u32) |
+//! sidechannel_consumed (u64).
+
+use crate::v4::codec::{decode_exact, CodecError};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SidechannelCreditPayload {
@@ -7,26 +12,25 @@ pub struct SidechannelCreditPayload {
     pub sidechannel_consumed: u64,
 }
 
+/// # Errors
+///
+/// A `CodecError` for a payload that is not exactly one SIDECHANNEL_CREDIT.
 pub fn decode(data: &[u8]) -> Result<SidechannelCreditPayload, CodecError> {
-    if data.len() < 16 {
-        return Err(CodecError::TooShort { expected: 16, actual: data.len() });
-    }
-    Ok(SidechannelCreditPayload {
-        credit_fds: u16::from_le_bytes([data[0], data[1]]),
-        credit_generation: u32::from_le_bytes(data[4..8].try_into().unwrap()),
-        sidechannel_consumed: u64::from_le_bytes(data[8..16].try_into().unwrap()),
+    decode_exact(data, |r| {
+        let credit_fds = r.u16("credit_fds")?;
+        r.reserved("sidechannel_credit_reserved", 2)?;
+        Ok(SidechannelCreditPayload {
+            credit_fds,
+            credit_generation: r.u32("credit_generation")?,
+            sidechannel_consumed: r.u64("sidechannel_consumed")?,
+        })
     })
 }
 
-pub fn encode(p: &SidechannelCreditPayload) -> Vec<u8> {
-    let mut buf = vec![0u8; 16];
-    buf[0..2].copy_from_slice(&p.credit_fds.to_le_bytes());
-    buf[4..8].copy_from_slice(&p.credit_generation.to_le_bytes());
-    buf[8..16].copy_from_slice(&p.sidechannel_consumed.to_le_bytes());
-    buf
-}
-
-#[derive(Debug)]
-pub enum CodecError {
-    TooShort { expected: usize, actual: usize },
+/// Append the SIDECHANNEL_CREDIT to `buf`.
+pub fn encode(p: &SidechannelCreditPayload, buf: &mut Vec<u8>) {
+    buf.extend_from_slice(&p.credit_fds.to_le_bytes());
+    buf.extend_from_slice(&[0u8; 2]);
+    buf.extend_from_slice(&p.credit_generation.to_le_bytes());
+    buf.extend_from_slice(&p.sidechannel_consumed.to_le_bytes());
 }

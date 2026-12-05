@@ -16,7 +16,7 @@ pub fn handle(
     payload: &[u8],
 ) -> Result<(), HandlerError> {
     let credit = codec::decode(payload)
-        .map_err(|e| HandlerError::CodecFailed(format!("{e:?}")))?;
+        ?;
 
     match credit.scope {
         0x01 => {

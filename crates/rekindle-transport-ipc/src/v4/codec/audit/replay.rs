@@ -1,118 +1,112 @@
+//! AUDIT_REPLAY codec: retained wire packets answering an AUDIT_GAP.
+//!
+//! Layout: gap_id (16) | packet_count (u32) | packets_len (u32) | reserved
+//! (8) | packets_len bytes of packets, each a whole wire packet (32-byte
+//! envelope, then the body its envelope's body_len names).
+
+use crate::v4::codec::{decode_exact, write_u32_len, CodecError};
+use crate::v4::wire::constants::ENVELOPE_LEN;
+use crate::v4::wire::envelope::offsets;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AuditReplayPayload {
+pub struct AuditReplayPayload<'a> {
     pub gap_id: uuid::Uuid,
-    pub replay_frame_count: u32,
-    pub replay_total_bytes: u32,
-    pub replayed_frames: Vec<u8>,
+    /// Whole wire packets, envelope and body, in the order replayed. They
+    /// borrow: the sender's from its retention, the receiver's from the
+    /// REPLAY's plaintext.
+    pub packets: Vec<&'a [u8]>,
 }
 
-pub fn encode(p: &AuditReplayPayload) -> Vec<u8> {
-    let mut buf = Vec::with_capacity(32 + p.replayed_frames.len());
-    buf.extend_from_slice(p.gap_id.as_bytes());                        // 0..16
-    buf.extend_from_slice(&p.replay_frame_count.to_le_bytes());        // 16..20
-    buf.extend_from_slice(&p.replay_total_bytes.to_le_bytes());        // 20..24
-    buf.extend_from_slice(&[0u8; 8]);                                  // 24..32 reserved
-    buf.extend_from_slice(&p.replayed_frames);                         // 32..
-    buf
-}
-
-pub fn decode(buf: &[u8]) -> Result<AuditReplayPayload, CodecError> {
-    if buf.len() < 32 {
-        return Err(CodecError::TooShort { expected: 32, got: buf.len() });
+/// Append the REPLAY to `buf`.
+///
+/// # Errors
+///
+/// `TooLong` for more than `u32::MAX` packets or packet bytes.
+pub fn encode(p: &AuditReplayPayload<'_>, buf: &mut Vec<u8>) -> Result<(), CodecError> {
+    let packets_len = p.packets.iter().map(|packet| packet.len()).sum::<usize>();
+    buf.reserve(32 + packets_len);
+    buf.extend_from_slice(p.gap_id.as_bytes());
+    write_u32_len(buf, "packets", p.packets.len())?;
+    write_u32_len(buf, "packets_len", packets_len)?;
+    buf.extend_from_slice(&[0u8; 8]);
+    for packet in &p.packets {
+        buf.extend_from_slice(packet);
     }
-    let gap_id = uuid::Uuid::from_bytes(buf[0..16].try_into().unwrap());
-    let replay_frame_count = u32::from_le_bytes(buf[16..20].try_into().unwrap());
-    let replay_total_bytes = u32::from_le_bytes(buf[20..24].try_into().unwrap());
-    let replayed_frames = buf[32..].to_vec();
-
-    Ok(AuditReplayPayload { gap_id, replay_frame_count, replay_total_bytes, replayed_frames })
+    Ok(())
 }
 
-/// Extract LinkInputs from the raw replayed frame bytes.
-/// Each frame is an Envelope (32 bytes) + Body (body_len bytes).
-/// Returns LinkInputs for chain grafting.
-pub fn extract_link_inputs(
-    replayed_frames: &[u8],
-    frame_count: u32,
-) -> Result<Vec<crate::v4::audit::chain::LinkInput>, CodecError> {
-    let mut inputs = Vec::with_capacity(frame_count as usize);
-    let mut offset = 0;
-
-    for i in 0..frame_count {
-        if offset + 32 > replayed_frames.len() {
-            return Err(CodecError::TruncatedFrame { index: i, offset });
+/// # Errors
+///
+/// A `CodecError` for a payload that is not exactly one REPLAY: packets
+/// that do not split on their envelopes' body lengths, or a packet count
+/// other than the one declared.
+pub fn decode(buf: &[u8]) -> Result<AuditReplayPayload<'_>, CodecError> {
+    decode_exact(buf, |r| {
+        let gap_id = r.uuid("gap_id")?;
+        let declared = r.u32("packet_count")?;
+        let packets_len = r.u32("packets_len")?;
+        r.reserved("replay_reserved", 8)?;
+        let packets = split(r.sized("packets", u64::from(packets_len))?)?;
+        if u32::try_from(packets.len()).ok() != Some(declared) {
+            return Err(CodecError::Invalid { field: "packet_count", value: u64::from(declared) });
         }
+        Ok(AuditReplayPayload { gap_id, packets })
+    })
+}
 
+/// Split concatenated packets on their envelopes' body lengths.
+fn split(mut bytes: &[u8]) -> Result<Vec<&[u8]>, CodecError> {
+    let mut packets = Vec::new();
+    while !bytes.is_empty() {
+        let truncated = |needed| CodecError::Truncated { field: "packet", needed, remaining: bytes.len() };
+        let envelope = bytes.get(..ENVELOPE_LEN).ok_or_else(|| truncated(ENVELOPE_LEN))?;
         let body_len = u32::from_le_bytes(
-            replayed_frames[offset + 4..offset + 8].try_into()
-                .map_err(|_| CodecError::TruncatedFrame { index: i, offset })?
-        ) as usize;
-
-        let session_seq = u64::from_le_bytes(
-            replayed_frames[offset + 8..offset + 16].try_into()
-                .map_err(|_| CodecError::TruncatedFrame { index: i, offset })?
+            envelope[offsets::BODY_LEN..offsets::BODY_LEN + 4].try_into().expect("4 bytes"),
         );
-
-        let frame_end = offset + 32 + body_len;
-        if frame_end > replayed_frames.len() {
-            return Err(CodecError::TruncatedFrame { index: i, offset });
-        }
-
-        let envelope_bytes = &replayed_frames[offset..offset + 32];
-        let body_bytes = &replayed_frames[offset + 32..frame_end];
-
-        let envelope_hash = *blake3::hash(envelope_bytes).as_bytes();
-        let ciphertext_hash = *blake3::hash(body_bytes).as_bytes();
-
-        let lane = envelope_bytes[1];
-        let header_hash = if lane == 0x02 && body_bytes.len() >= 32 {
-            *blake3::hash(&body_bytes[..32]).as_bytes()
-        } else {
-            [0u8; 32]
-        };
-
-        inputs.push(crate::v4::audit::chain::LinkInput {
-            session_seq,
-            envelope_hash,
-            header_hash,
-            ciphertext_hash,
-        });
-
-        offset = frame_end;
+        let len = usize::try_from(body_len)
+            .ok()
+            .and_then(|body| body.checked_add(ENVELOPE_LEN))
+            .ok_or(CodecError::Invalid { field: "body_len", value: u64::from(body_len) })?;
+        let packet = bytes.get(..len).ok_or_else(|| truncated(len))?;
+        packets.push(packet);
+        bytes = &bytes[len..];
     }
-
-    Ok(inputs)
+    Ok(packets)
 }
 
-/// Split replayed_frames into individual frame byte vectors.
-pub fn extract_frame_bytes(
-    replayed_frames: &[u8],
-    frame_count: u32,
-) -> Result<Vec<Vec<u8>>, CodecError> {
-    let mut frames = Vec::with_capacity(frame_count as usize);
-    let mut offset = 0;
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-    for i in 0..frame_count {
-        if offset + 32 > replayed_frames.len() {
-            return Err(CodecError::TruncatedFrame { index: i, offset });
-        }
-        let body_len = u32::from_le_bytes(
-            replayed_frames[offset + 4..offset + 8].try_into()
-                .map_err(|_| CodecError::TruncatedFrame { index: i, offset })?
-        ) as usize;
-        let frame_end = offset + 32 + body_len;
-        if frame_end > replayed_frames.len() {
-            return Err(CodecError::TruncatedFrame { index: i, offset });
-        }
-        frames.push(replayed_frames[offset..frame_end].to_vec());
-        offset = frame_end;
+    fn packet(body_len: u32, fill: u8) -> Vec<u8> {
+        let mut packet = vec![fill; ENVELOPE_LEN + body_len as usize];
+        packet[offsets::BODY_LEN..offsets::BODY_LEN + 4].copy_from_slice(&body_len.to_le_bytes());
+        packet
     }
 
-    Ok(frames)
-}
+    fn encoded(replay: &AuditReplayPayload<'_>) -> Vec<u8> {
+        let mut buf = Vec::new();
+        encode(replay, &mut buf).expect("a small replay encodes");
+        buf
+    }
 
-#[derive(Debug)]
-pub enum CodecError {
-    TooShort { expected: usize, got: usize },
-    TruncatedFrame { index: u32, offset: usize },
+    #[test]
+    fn a_replay_round_trips_its_packets() {
+        let (first, second) = (packet(3, 7), packet(0, 8));
+        let replay = AuditReplayPayload { gap_id: uuid::Uuid::from_bytes([1; 16]), packets: vec![&first, &second] };
+        assert_eq!(decode(&encoded(&replay)), Ok(replay));
+    }
+
+    #[test]
+    fn a_packet_running_past_the_replay_or_a_wrong_count_is_refused() {
+        let only = packet(3, 7);
+        let replay = AuditReplayPayload { gap_id: uuid::Uuid::from_bytes([1; 16]), packets: vec![&only] };
+        let mut bytes = encoded(&replay);
+        // The packet's envelope claims a body longer than the bytes replayed.
+        bytes[32 + offsets::BODY_LEN] = 9;
+        assert!(matches!(decode(&bytes), Err(CodecError::Truncated { field: "packet", .. })));
+        let mut bytes = encoded(&replay);
+        bytes[16] = 2;
+        assert_eq!(decode(&bytes), Err(CodecError::Invalid { field: "packet_count", value: 2 }));
+    }
 }

@@ -150,12 +150,20 @@ impl<'a> Cursor<'a> {
         Ok(slice)
     }
 
+    /// A decoded length or count as a `usize`: refused where it does not
+    /// fit the platform's address width rather than truncated.
+    fn length(value: u64) -> Result<usize, IdentityError> {
+        usize::try_from(value).map_err(|_| {
+            IdentityError::Encoding(format!("length {value} exceeds this platform's address width"))
+        })
+    }
+
     /// Read the argument value from a CBOR head, enforcing minimal width.
     fn read_argument(&mut self, additional: u8) -> Result<u64, IdentityError> {
         match additional {
-            0..=23 => Ok(additional as u64),
+            0..=23 => Ok(u64::from(additional)),
             24 => {
-                let v = self.read_byte()? as u64;
+                let v = u64::from(self.read_byte()?);
                 if v < 24 {
                     return Err(IdentityError::Encoding(format!(
                         "non-minimal encoding: value {v} in 1-byte form (should be inline)"
@@ -165,7 +173,7 @@ impl<'a> Cursor<'a> {
             }
             25 => {
                 let b = self.read_exact(2)?;
-                let v = u16::from_be_bytes([b[0], b[1]]) as u64;
+                let v = u64::from(u16::from_be_bytes([b[0], b[1]]));
                 if v <= 255 {
                     return Err(IdentityError::Encoding(format!(
                         "non-minimal encoding: value {v} in 2-byte form"
@@ -175,7 +183,7 @@ impl<'a> Cursor<'a> {
             }
             26 => {
                 let b = self.read_exact(4)?;
-                let v = u32::from_be_bytes([b[0], b[1], b[2], b[3]]) as u64;
+                let v = u64::from(u32::from_be_bytes([b[0], b[1], b[2], b[3]]));
                 if v <= 65535 {
                     return Err(IdentityError::Encoding(format!(
                         "non-minimal encoding: value {v} in 4-byte form"
@@ -235,7 +243,7 @@ impl<'a> Cursor<'a> {
                         "byte string length {len} exceeds sanity limit"
                     )));
                 }
-                let data = self.read_exact(len as usize)?;
+                let data = self.read_exact(Self::length(len)?)?;
                 Ok(Item::Bytes(data.to_vec()))
             }
 
@@ -252,7 +260,7 @@ impl<'a> Cursor<'a> {
                         "text string length {len} exceeds sanity limit"
                     )));
                 }
-                let data = self.read_exact(len as usize)?;
+                let data = self.read_exact(Self::length(len)?)?;
                 let s = core::str::from_utf8(data).map_err(|e| {
                     IdentityError::Encoding(format!("invalid UTF-8 in text string: {e}"))
                 })?;
@@ -279,7 +287,7 @@ impl<'a> Cursor<'a> {
                     )));
                 }
                 self.depth += 1;
-                let mut items = Vec::with_capacity(count as usize);
+                let mut items = Vec::with_capacity(Self::length(count)?);
                 for _ in 0..count {
                     items.push(self.decode_item()?);
                 }

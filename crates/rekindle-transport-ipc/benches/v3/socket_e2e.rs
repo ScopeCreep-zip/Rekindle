@@ -20,7 +20,7 @@ use rekindle_transport_ipc::fixture::{
     IpcFixture, IpcFixtureConfig, payload, phys_cores,
     BENCH_TIMEOUT,
 };
-use rekindle_transport_ipc::v3::wire::clearance::Clearance;
+use rekindle_transport_ipc::v4::wire::clearance::Clearance;
 
 fn osc_record(
     session: &mut CalibratedSession,
@@ -340,13 +340,14 @@ fn server_to_client_bulk(c: &mut Criterion, session: &mut CalibratedSession) {
     group.measurement_time(Duration::from_secs(60));
 
     for &(size, label) in &[(1024, "1KiB"), (64 * 1024, "64KiB"), (1024 * 1024, "1MiB")] {
-        let data = payload(size);
+        let data = bytes::Bytes::from(payload(size));
         let sender = f.bulk_sender();
         group.throughput(Throughput::Bytes(size as u64));
         group.bench_with_input(BenchmarkId::from_parameter(label), &data, |b, data| {
             b.iter(|| f.block_on(async {
-                sender.send(0, data, Clearance::Internal).await.unwrap();
-                f.recv_bulk().await.expect("must receive server-sent bulk");
+                sender.send(0, uuid::Uuid::now_v7(), data.clone(), Clearance::Internal).await.unwrap();
+                let (_, received) = f.recv_bulk().await.expect("must receive server-sent bulk");
+                received.expect("the server-sent bulk completes");
             }))
         });
         let mag = fmt_mag(size);
@@ -365,17 +366,17 @@ fn bidirectional_datagram(c: &mut Criterion, session: &mut CalibratedSession) {
     group.throughput(Throughput::Bytes(256));
     group.bench_function("server_notify_client_recv", |b| {
         b.iter(|| f.block_on(async {
-            let notify = rekindle_transport_ipc::v3::codec::datagram::notify::encode(
-                &rekindle_transport_ipc::v3::codec::datagram::notify::DatagramNotifyPayload {
-                    message_id: uuid::Uuid::now_v7(),
-                    sender_clearance: Clearance::Internal,
-                    application_payload: event.clone(),
-                },
-            );
-            tx.send(rekindle_transport_ipc::v3::context::OutboundFrame::Datagram {
-                kind: rekindle_transport_ipc::v3::wire::frame_kind::DatagramKind::Notify,
-                payload: notify,
-            }).await.expect("server outbound send");
+            use rekindle_transport_ipc::v4::codec::datagram::notify;
+            use rekindle_transport_ipc::v4::wire::outbound::{OutboundFrame, Payload};
+            let notify = notify::DatagramNotifyPayload {
+                message_id: uuid::Uuid::now_v7(),
+                sender_clearance: Clearance::Internal,
+                application_payload: &event,
+            };
+            tx.send(OutboundFrame::Datagram {
+                kind: rekindle_transport_ipc::v4::wire::frame_kind::DatagramKind::Notify,
+                payload: Payload::try_write(|buf| notify::encode(&notify, buf)).expect("a 256-byte notify encodes"),
+            }).expect("server outbound send");
             f.recv().await.expect("must receive server-sent notify");
         }))
     });
@@ -429,7 +430,7 @@ fn rotation_latency(c: &mut Criterion, session: &mut CalibratedSession) {
         let f = IpcFixture::connect_blocking(IpcFixtureConfig::for_bench());
         group.bench_function("rotate_idle", |b| {
             b.iter(|| f.block_on(async {
-                f.rotate_keys(BENCH_TIMEOUT).await.unwrap();
+                f.rotate_keys().await.unwrap();
                 f.send_request(b"sync", BENCH_TIMEOUT).await.unwrap();
             }))
         });
@@ -440,7 +441,7 @@ fn rotation_latency(c: &mut Criterion, session: &mut CalibratedSession) {
         let f = IpcFixture::connect_blocking(IpcFixtureConfig::for_bench());
         group.bench_function("rotate_then_request", |b| {
             b.iter(|| f.block_on(async {
-                f.rotate_keys(BENCH_TIMEOUT).await.unwrap();
+                f.rotate_keys().await.unwrap();
                 f.send_request(b"post-rotation", BENCH_TIMEOUT).await.unwrap();
             }))
         });
@@ -453,7 +454,7 @@ fn rotation_latency(c: &mut Criterion, session: &mut CalibratedSession) {
         group.throughput(Throughput::Bytes(64 * 1024));
         group.bench_function("rotate_then_64KiB_bulk", |b| {
             b.iter(|| f.block_on(async {
-                f.rotate_keys(BENCH_TIMEOUT).await.unwrap();
+                f.rotate_keys().await.unwrap();
                 f.send_bulk(0, &bulk_data, BENCH_TIMEOUT).await.unwrap();
             }))
         });
@@ -472,7 +473,7 @@ fn rotation_resilience(c: &mut Criterion, session: &mut CalibratedSession) {
         group.bench_function("10_sequential_rotations", |b| {
             b.iter(|| f.block_on(async {
                 for i in 0..10 {
-                    f.rotate_keys(BENCH_TIMEOUT).await
+                    f.rotate_keys().await
                         .unwrap_or_else(|e| panic!("rotation {i} failed: {e:?}"));
                     f.send_request(b"alive", BENCH_TIMEOUT).await
                         .unwrap_or_else(|e| panic!("request after rotation {i} failed: {e:?}"));
@@ -487,7 +488,7 @@ fn rotation_resilience(c: &mut Criterion, session: &mut CalibratedSession) {
         group.bench_function("rotate_during_requests", |b| {
             b.iter(|| f.block_on(async {
                 for _ in 0..20 { f.send_request(b"pre", BENCH_TIMEOUT).await.unwrap(); }
-                f.rotate_keys(BENCH_TIMEOUT).await.unwrap();
+                f.rotate_keys().await.unwrap();
                 for _ in 0..20 { f.send_request(b"post", BENCH_TIMEOUT).await.unwrap(); }
             }))
         });
@@ -500,7 +501,7 @@ fn rotation_resilience(c: &mut Criterion, session: &mut CalibratedSession) {
         group.throughput(Throughput::Bytes(1024 * 1024));
         group.bench_function("rotate_then_1MiB_bulk", |b| {
             b.iter(|| f.block_on(async {
-                f.rotate_keys(BENCH_TIMEOUT).await.unwrap();
+                f.rotate_keys().await.unwrap();
                 f.send_bulk(0, &bulk_1m, BENCH_TIMEOUT).await.unwrap();
             }))
         });
@@ -513,8 +514,8 @@ fn rotation_resilience(c: &mut Criterion, session: &mut CalibratedSession) {
         group.throughput(Throughput::Bytes(1024 * 1024));
         group.bench_function("double_rotate_then_bulk", |b| {
             b.iter(|| f.block_on(async {
-                f.rotate_keys(BENCH_TIMEOUT).await.unwrap();
-                f.rotate_keys(BENCH_TIMEOUT).await.unwrap();
+                f.rotate_keys().await.unwrap();
+                f.rotate_keys().await.unwrap();
                 f.send_bulk(0, &bulk_1m, BENCH_TIMEOUT).await.unwrap();
             }))
         });

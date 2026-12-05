@@ -5,15 +5,12 @@ use std::collections::HashMap;
 use crate::v4::audit::VerifiedProof;
 use crate::v4::codec::audit::proof as codec;
 use crate::v4::handlers::HandlerError;
-use crate::v4::wire::outbound::OutboundFrame;
 
 pub fn handle(
     verified_proofs: &mut HashMap<uuid::Uuid, VerifiedProof>,
-    outbound: &mut Vec<OutboundFrame>,
     payload: &[u8],
 ) -> Result<(), HandlerError> {
-    let proof = codec::decode(payload)
-        .map_err(|e| HandlerError::CodecFailed(format!("{e:?}")))?;
+    let proof = codec::decode(payload)?;
 
     let verified = if proof.segment.is_empty() {
         proof.link == proof.anchor_link
@@ -22,8 +19,7 @@ pub fn handle(
     };
 
     if !verified {
-        outbound.push(OutboundFrame::channel_error(0x0007, "audit-chain-divergence"));
-        return Err(HandlerError::AuditAnchorMismatch);
+        return Err(HandlerError::AuditChainDivergence);
     }
 
     verified_proofs.insert(proof.query_id, VerifiedProof {

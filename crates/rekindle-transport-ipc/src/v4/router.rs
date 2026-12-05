@@ -7,8 +7,11 @@
 use std::fmt;
 use std::sync::Arc;
 
+use bytes::Bytes;
+
 use crate::v4::wire::capability::CapabilityBits;
 use crate::v4::wire::clearance::Clearance;
+use crate::v4::wire::failure::FailureCode;
 
 /// Metadata about the connection that produced a callback.
 /// Passed to every FrameRouter method so the application can make
@@ -17,7 +20,15 @@ use crate::v4::wire::clearance::Clearance;
 pub struct ConnectionInfo {
     pub conn_id: u64,
     pub session_id: uuid::Uuid,
+    /// The peer's id: BLAKE3 of the static key Noise authenticated for it.
     pub peer_id: [u8; 32],
+    /// The name the listener's admission policy admitted the peer under
+    /// (`session::admission`); `None` on a dialler and for an unnamed peer.
+    pub principal: Option<Arc<str>>,
+    /// The peer process's kernel credentials, latched at connect
+    /// (`socket::PeerCredentials`; the pid is `None` where the platform
+    /// does not report it): for authorizing each request by its caller.
+    pub peer_credentials: crate::v4::socket::PeerCredentials,
     pub clearance: Clearance,
     pub capabilities: CapabilityBits,
 }
@@ -49,54 +60,68 @@ impl fmt::Display for ConnectionPhase {
     }
 }
 
+/// The application did not take a delivery: the peer is told with this
+/// failure code (a NACK naming the message) in place of an acknowledgement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Refused(pub FailureCode);
+
+/// Whether the application took a delivery.
+pub type Delivery = Result<(), Refused>;
+
 /// Application-level frame routing. The transport calls these methods
 /// after full authentication (EMAC, HeaderMAC, AEAD) and protocol-level
 /// processing (audit chain, flow control, conditions evaluation).
 ///
-/// Typed callbacks for each Datagram pattern eliminate redundant
-/// application-side dispatch. `route_frame` is the fallback for
-/// any frame the typed callbacks don't cover.
+/// Every frame an application handles has its own typed callback. A
+/// delivery the peer waits on an acknowledgement for (request, notify,
+/// publish) returns a [`Delivery`]: the transport acknowledges it only
+/// when the application took it.
+///
+/// A datagram's payload is a [`Bytes`]: a view of the frame's decrypted
+/// buffer, not a copy. An application that keeps it holds the buffer; one
+/// that only reads it drops the view on return.
 pub trait FrameRouter: Send + Sync + 'static {
-    /// A decoded application frame that doesn't match a typed callback.
-    /// `class` and `kind` are the FrameClass and FrameKind bytes.
-    /// `payload` is the decrypted content after class+kind prefix.
-    fn route_frame(
-        &self,
-        info: &ConnectionInfo,
-        class: u8,
-        kind: u8,
-        payload: &[u8],
-    );
-
     /// An RPC-style request. The application processes it and sends
     /// a DATAGRAM_REPLY with the same correlation message_id.
+    ///
+    /// # Errors
+    ///
+    /// [`Refused`] when the application does not take it.
     fn on_request(
         &self,
         info: &ConnectionInfo,
         message_id: uuid::Uuid,
         sender_clearance: Clearance,
-        payload: &[u8],
-    );
+        payload: Bytes,
+    ) -> Delivery;
 
     /// A reliable notification. Acknowledged at the protocol level;
     /// no semantic reply expected from the application.
+    ///
+    /// # Errors
+    ///
+    /// [`Refused`] when the application does not take it.
     fn on_notify(
         &self,
         info: &ConnectionInfo,
         message_id: uuid::Uuid,
         sender_clearance: Clearance,
-        payload: &[u8],
-    );
+        payload: Bytes,
+    ) -> Delivery;
 
     /// A pub-sub event that matched a subscription and passed conditions.
+    ///
+    /// # Errors
+    ///
+    /// [`Refused`] when the application does not take it.
     fn on_publish(
         &self,
         info: &ConnectionInfo,
         subscription_id: uuid::Uuid,
         topic_hash: &[u8; 32],
         event_seq: u32,
-        payload: &[u8],
-    );
+        payload: Bytes,
+    ) -> Delivery;
 
     /// A reply to a previously-sent DATAGRAM_REQUEST.
     fn on_reply(
@@ -105,22 +130,26 @@ pub trait FrameRouter: Send + Sync + 'static {
         message_id: uuid::Uuid,
         correlation_id: uuid::Uuid,
         status_phase: u32,
-        payload: &[u8],
+        payload: Bytes,
     );
 
-    /// A DATAGRAM_REJECT for a previously-sent datagram.
+    /// The peer refused the datagram `rejected_message_id` of ours: its
+    /// transport or its application did not take it (CHANNEL_NACK), or its
+    /// application rejected it after taking it (DATAGRAM_REJECT).
     fn on_reject(
         &self,
         info: &ConnectionInfo,
         rejected_message_id: uuid::Uuid,
-        reason_code: u32,
+        reason_code: FailureCode,
         detail: &str,
     );
 
-    /// A bulk stream completed with verified content hash.
-    /// Bulk data chunks are delivered directly through the bulk data channel
-    /// (Vec<u8> bytes), NOT through the router. The router receives only
-    /// this completion event with transfer metadata.
+    /// An inbound bulk transfer (the peer's, on `stream_id`) completed: every
+    /// chunk is in and the content hash and byte count are verified. Called
+    /// after `on_bulk_chunk` has returned for every chunk of it, and once.
+    /// The sender may hear of the completion (STREAM_ACK) before this is
+    /// called: the acknowledgement says the transport holds the transfer
+    /// verified, not that the application has taken it.
     fn on_bulk_complete(
         &self,
         info: &ConnectionInfo,
@@ -130,7 +159,11 @@ pub trait FrameRouter: Send + Sync + 'static {
         total_chunks: u32,
     );
 
-    /// A bulk stream failed after partial delivery.
+    /// An inbound bulk transfer (the peer's, on `stream_id`) failed: its
+    /// chunks do not prove it, a chunk was refused, or it was cancelled,
+    /// reset or abandoned; the chunks given for it are not the transfer.
+    /// Called after `on_bulk_chunk` has returned for every chunk of it that
+    /// was given, and once.
     fn on_bulk_failed(
         &self,
         info: &ConnectionInfo,
@@ -139,10 +172,34 @@ pub trait FrameRouter: Send + Sync + 'static {
         reason: &str,
     );
 
-    /// A single decrypted bulk data chunk received from the peer.
-    /// Called for every chunk in delivery order (reassembler-ordered).
-    /// The application accumulates these to reconstruct the payload.
-    /// `on_bulk_complete` fires after all chunks for a stream are delivered.
+    /// Our outbound bulk transfer on `stream_id` was acknowledged
+    /// (STREAM_ACK): the peer holds all of it, verified.
+    fn on_bulk_acknowledged(
+        &self,
+        info: &ConnectionInfo,
+        stream_id: u8,
+        transfer_id: uuid::Uuid,
+        total_bytes: u64,
+        total_chunks: u32,
+    );
+
+    /// Our outbound bulk transfer on `stream_id` was refused by the peer
+    /// (STREAM_NACK) with `reason_code` at chunk `chunk_index`.
+    fn on_bulk_refused(
+        &self,
+        info: &ConnectionInfo,
+        stream_id: u8,
+        reason_code: FailureCode,
+        chunk_index: u32,
+        detail: &str,
+    );
+
+    /// A decrypted chunk of an inbound transfer. Called for a transfer's
+    /// chunks in index order, each once, on a task of its own: while it
+    /// has not returned, the chunk's receive buffer is held and the
+    /// sender is held back, and no later chunk or end of the stream's
+    /// transfer is told. The transfer's end follows its last chunk
+    /// (`on_bulk_complete`, `on_bulk_failed`).
     fn on_bulk_chunk(
         &self,
         info: &ConnectionInfo,
@@ -179,312 +236,15 @@ pub trait FrameRouter: Send + Sync + 'static {
         data: &[u8],
     );
 
-    /// A DMA-BUF reference was received (Tier 3 GPU pass-through).
-    /// The actual dmabuf fd was received via sidechannel and is available
-    /// for GPU import. `payload_id` correlates with the sidechannel tag.
+    /// A DMA-BUF arrived (Tier 3 GPU pass-through): its description, its
+    /// descriptor, and its fence's when the sender attached one. The
+    /// descriptors are the application's from here, for GPU import; a
+    /// router that does not keep them closes them by returning.
     fn on_dmabuf_ref(
         &self,
         info: &ConnectionInfo,
         dmabuf: &crate::v4::streaming::dmabuf::DmaBufRef,
-        payload_id: u8,
+        buffer: std::os::unix::io::OwnedFd,
+        fence: Option<std::os::unix::io::OwnedFd>,
     );
-}
-
-// ── MockRouter for tests ─────────────────────────────────────────
-
-#[derive(Debug, Clone)]
-pub struct CapturedRequest {
-    pub info: ConnectionInfo,
-    pub message_id: uuid::Uuid,
-    pub sender_clearance: Clearance,
-    pub payload: Vec<u8>,
-}
-
-#[derive(Debug, Clone)]
-pub struct CapturedNotify {
-    pub info: ConnectionInfo,
-    pub message_id: uuid::Uuid,
-    pub sender_clearance: Clearance,
-    pub payload: Vec<u8>,
-}
-
-#[derive(Debug, Clone)]
-pub struct CapturedPublish {
-    pub info: ConnectionInfo,
-    pub subscription_id: uuid::Uuid,
-    pub topic_hash: [u8; 32],
-    pub event_seq: u32,
-    pub payload: Vec<u8>,
-}
-
-#[derive(Debug, Clone)]
-pub struct CapturedReply {
-    pub info: ConnectionInfo,
-    pub message_id: uuid::Uuid,
-    pub correlation_id: uuid::Uuid,
-    pub status_phase: u32,
-    pub payload: Vec<u8>,
-}
-
-#[derive(Debug, Clone)]
-pub struct CapturedReject {
-    pub info: ConnectionInfo,
-    pub rejected_message_id: uuid::Uuid,
-    pub reason_code: u32,
-    pub detail: String,
-}
-
-#[derive(Debug, Clone)]
-pub struct CapturedBulkComplete {
-    pub info: ConnectionInfo,
-    pub stream_id: u8,
-    pub transfer_id: uuid::Uuid,
-    pub total_bytes: u64,
-    pub total_chunks: u32,
-}
-
-#[derive(Debug, Clone)]
-pub struct CapturedBulkFailed {
-    pub info: ConnectionInfo,
-    pub stream_id: u8,
-    pub transfer_id: uuid::Uuid,
-    pub reason: String,
-}
-
-#[derive(Debug, Clone)]
-pub struct CapturedBulkChunk {
-    pub info: ConnectionInfo,
-    pub stream_id: u8,
-    pub chunk_index: u32,
-    pub data: Vec<u8>,
-}
-
-#[derive(Debug, Clone)]
-pub struct CapturedRouteFrame {
-    pub info: ConnectionInfo,
-    pub class: u8,
-    pub kind: u8,
-    pub payload: Vec<u8>,
-}
-
-#[derive(Debug, Clone)]
-pub struct CapturedAck {
-    pub info: ConnectionInfo,
-    pub message_ids: Vec<uuid::Uuid>,
-}
-
-#[derive(Debug, Clone)]
-pub struct CapturedStateChange {
-    pub info: ConnectionInfo,
-    pub old_phase: ConnectionPhase,
-    pub new_phase: ConnectionPhase,
-}
-
-#[derive(Debug, Clone)]
-pub struct CapturedArenaWrite {
-    pub info: ConnectionInfo,
-    pub shmref: crate::v4::streaming::shared_arena::SharedMemRef,
-    pub data: Vec<u8>,
-}
-
-#[derive(Debug, Clone)]
-pub struct CapturedDmaBufRef {
-    pub info: ConnectionInfo,
-    pub dmabuf: crate::v4::streaming::dmabuf::DmaBufRef,
-    pub payload_id: u8,
-}
-
-/// Records every delivery for assertion in tests.
-#[derive(Default)]
-pub struct MockRouter {
-    pub requests: parking_lot::Mutex<Vec<CapturedRequest>>,
-    pub notifications: parking_lot::Mutex<Vec<CapturedNotify>>,
-    pub publishes: parking_lot::Mutex<Vec<CapturedPublish>>,
-    pub replies: parking_lot::Mutex<Vec<CapturedReply>>,
-    pub rejects: parking_lot::Mutex<Vec<CapturedReject>>,
-    pub bulk_completes: parking_lot::Mutex<Vec<CapturedBulkComplete>>,
-    pub bulk_failures: parking_lot::Mutex<Vec<CapturedBulkFailed>>,
-    pub bulk_chunks: parking_lot::Mutex<Vec<CapturedBulkChunk>>,
-    pub acks: parking_lot::Mutex<Vec<CapturedAck>>,
-    pub route_frames: parking_lot::Mutex<Vec<CapturedRouteFrame>>,
-    pub state_changes: parking_lot::Mutex<Vec<CapturedStateChange>>,
-    pub arena_writes: parking_lot::Mutex<Vec<CapturedArenaWrite>>,
-    pub dmabuf_refs: parking_lot::Mutex<Vec<CapturedDmaBufRef>>,
-}
-
-impl MockRouter {
-    pub fn new() -> Arc<Self> {
-        Arc::new(Self::default())
-    }
-}
-
-impl FrameRouter for MockRouter {
-    fn route_frame(&self, info: &ConnectionInfo, class: u8, kind: u8, payload: &[u8]) {
-        self.route_frames.lock().push(CapturedRouteFrame {
-            info: info.clone(), class, kind, payload: payload.to_vec(),
-        });
-    }
-
-    fn on_request(&self, info: &ConnectionInfo, message_id: uuid::Uuid, sender_clearance: Clearance, payload: &[u8]) {
-        self.requests.lock().push(CapturedRequest {
-            info: info.clone(), message_id, sender_clearance, payload: payload.to_vec(),
-        });
-    }
-
-    fn on_notify(&self, info: &ConnectionInfo, message_id: uuid::Uuid, sender_clearance: Clearance, payload: &[u8]) {
-        self.notifications.lock().push(CapturedNotify {
-            info: info.clone(), message_id, sender_clearance, payload: payload.to_vec(),
-        });
-    }
-
-    fn on_publish(&self, info: &ConnectionInfo, subscription_id: uuid::Uuid, topic_hash: &[u8; 32], event_seq: u32, payload: &[u8]) {
-        self.publishes.lock().push(CapturedPublish {
-            info: info.clone(), subscription_id, topic_hash: *topic_hash, event_seq, payload: payload.to_vec(),
-        });
-    }
-
-    fn on_reply(&self, info: &ConnectionInfo, message_id: uuid::Uuid, correlation_id: uuid::Uuid, status_phase: u32, payload: &[u8]) {
-        self.replies.lock().push(CapturedReply {
-            info: info.clone(), message_id, correlation_id, status_phase, payload: payload.to_vec(),
-        });
-    }
-
-    fn on_reject(&self, info: &ConnectionInfo, rejected_message_id: uuid::Uuid, reason_code: u32, detail: &str) {
-        self.rejects.lock().push(CapturedReject {
-            info: info.clone(), rejected_message_id, reason_code, detail: detail.to_owned(),
-        });
-    }
-
-    fn on_bulk_complete(&self, info: &ConnectionInfo, stream_id: u8, transfer_id: uuid::Uuid, total_bytes: u64, total_chunks: u32) {
-        self.bulk_completes.lock().push(CapturedBulkComplete {
-            info: info.clone(), stream_id, transfer_id, total_bytes, total_chunks,
-        });
-    }
-
-    fn on_bulk_failed(&self, info: &ConnectionInfo, stream_id: u8, transfer_id: uuid::Uuid, reason: &str) {
-        self.bulk_failures.lock().push(CapturedBulkFailed {
-            info: info.clone(), stream_id, transfer_id, reason: reason.to_owned(),
-        });
-    }
-
-    fn on_bulk_chunk(&self, info: &ConnectionInfo, stream_id: u8, chunk_index: u32, data: &[u8]) {
-        self.bulk_chunks.lock().push(CapturedBulkChunk {
-            info: info.clone(), stream_id, chunk_index, data: data.to_vec(),
-        });
-    }
-
-    fn on_ack(&self, info: &ConnectionInfo, message_ids: &[uuid::Uuid]) {
-        self.acks.lock().push(CapturedAck {
-            info: info.clone(), message_ids: message_ids.to_vec(),
-        });
-    }
-
-    fn on_connection_state_change(&self, info: &ConnectionInfo, old_phase: ConnectionPhase, new_phase: ConnectionPhase) {
-        self.state_changes.lock().push(CapturedStateChange {
-            info: info.clone(), old_phase, new_phase,
-        });
-    }
-
-    fn on_arena_write(&self, info: &ConnectionInfo, shmref: &crate::v4::streaming::shared_arena::SharedMemRef, data: &[u8]) {
-        self.arena_writes.lock().push(CapturedArenaWrite {
-            info: info.clone(), shmref: *shmref, data: data.to_vec(),
-        });
-    }
-
-    fn on_dmabuf_ref(&self, info: &ConnectionInfo, dmabuf: &crate::v4::streaming::dmabuf::DmaBufRef, payload_id: u8) {
-        self.dmabuf_refs.lock().push(CapturedDmaBufRef {
-            info: info.clone(), dmabuf: *dmabuf, payload_id,
-        });
-    }
-}
-
-// ── ReplyRouter — production-quality FrameRouter that replies ────
-
-/// A FrameRouter that delegates to an inner MockRouter for capture AND
-/// sends DATAGRAM_REPLY for every on_request. This is the minimum
-/// viable FrameRouter for any bidirectional transport consumer.
-///
-/// rekindle-node's DaemonRouter does this plus application logic.
-/// Tests and benches use ReplyRouter directly. The transport requires
-/// replies to flow back through the ConnectionHandle's outbound_tx —
-/// without this, send_request callers never receive their ACK.
-pub struct ReplyRouter {
-    pub router: Arc<MockRouter>,
-    pub conn_handle: crate::v4::server::ConnectionHandle,
-}
-
-impl FrameRouter for ReplyRouter {
-    fn route_frame(&self, info: &ConnectionInfo, class: u8, kind: u8, payload: &[u8]) {
-        self.router.route_frame(info, class, kind, payload);
-    }
-
-    fn on_request(&self, info: &ConnectionInfo, message_id: uuid::Uuid, sender_clearance: Clearance, payload: &[u8]) {
-        self.router.on_request(info, message_id, sender_clearance, payload);
-        let reply_payload = crate::v4::codec::datagram::reply::encode(
-            &crate::v4::codec::datagram::reply::DatagramReplyPayload {
-                message_id: uuid::Uuid::now_v7(),
-                correlation_id: message_id,
-                status_phase: 0x03,
-                application_payload: payload.to_vec(),
-                status_reason: String::new(),
-                status_message: String::new(),
-                conditions: vec![],
-            },
-        );
-        let frame = crate::v4::wire::outbound::OutboundFrame::Datagram {
-            kind: crate::v4::wire::frame_kind::DatagramKind::Reply,
-            payload: reply_payload,
-        };
-        if self.conn_handle.outbound_tx.send(frame).is_err() {
-            tracing::error!(
-                conn_id = info.conn_id,
-                %message_id,
-                "ReplyRouter: outbound_tx closed — DATAGRAM_REPLY dropped, connection dead"
-            );
-        }
-    }
-
-    fn on_notify(&self, info: &ConnectionInfo, message_id: uuid::Uuid, sender_clearance: Clearance, payload: &[u8]) {
-        self.router.on_notify(info, message_id, sender_clearance, payload);
-    }
-
-    fn on_publish(&self, info: &ConnectionInfo, subscription_id: uuid::Uuid, topic_hash: &[u8; 32], event_seq: u32, payload: &[u8]) {
-        self.router.on_publish(info, subscription_id, topic_hash, event_seq, payload);
-    }
-
-    fn on_reply(&self, info: &ConnectionInfo, message_id: uuid::Uuid, correlation_id: uuid::Uuid, status_phase: u32, payload: &[u8]) {
-        self.router.on_reply(info, message_id, correlation_id, status_phase, payload);
-    }
-
-    fn on_reject(&self, info: &ConnectionInfo, rejected_message_id: uuid::Uuid, reason_code: u32, detail: &str) {
-        self.router.on_reject(info, rejected_message_id, reason_code, detail);
-    }
-
-    fn on_bulk_complete(&self, info: &ConnectionInfo, stream_id: u8, transfer_id: uuid::Uuid, total_bytes: u64, total_chunks: u32) {
-        self.router.on_bulk_complete(info, stream_id, transfer_id, total_bytes, total_chunks);
-    }
-
-    fn on_bulk_failed(&self, info: &ConnectionInfo, stream_id: u8, transfer_id: uuid::Uuid, reason: &str) {
-        self.router.on_bulk_failed(info, stream_id, transfer_id, reason);
-    }
-
-    fn on_bulk_chunk(&self, info: &ConnectionInfo, stream_id: u8, chunk_index: u32, data: &[u8]) {
-        self.router.on_bulk_chunk(info, stream_id, chunk_index, data);
-    }
-
-    fn on_ack(&self, info: &ConnectionInfo, message_ids: &[uuid::Uuid]) {
-        self.router.on_ack(info, message_ids);
-    }
-
-    fn on_connection_state_change(&self, info: &ConnectionInfo, old_phase: ConnectionPhase, new_phase: ConnectionPhase) {
-        self.router.on_connection_state_change(info, old_phase, new_phase);
-    }
-
-    fn on_arena_write(&self, info: &ConnectionInfo, shmref: &crate::v4::streaming::shared_arena::SharedMemRef, data: &[u8]) {
-        self.router.on_arena_write(info, shmref, data);
-    }
-
-    fn on_dmabuf_ref(&self, info: &ConnectionInfo, dmabuf: &crate::v4::streaming::dmabuf::DmaBufRef, payload_id: u8) {
-        self.router.on_dmabuf_ref(info, dmabuf, payload_id);
-    }
 }

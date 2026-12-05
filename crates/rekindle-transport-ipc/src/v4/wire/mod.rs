@@ -14,6 +14,41 @@
 //! - All `u32` fields are at 4-byte-aligned offsets.
 //! - All `u64` fields are at 8-byte-aligned offsets.
 
+/// A byte-valued wire enum declared once: the enum, its `ALL` list in
+/// declaration order, and its `TryFrom<u8>` refusing any other byte with
+/// `$unknown`.
+macro_rules! wire_enum {
+    (
+        $(#[$meta:meta])*
+        $name:ident : $unknown:ident {
+            $( $(#[$variant_meta:meta])* $variant:ident = $value:literal ),+ $(,)?
+        }
+    ) => {
+        $(#[$meta])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        #[repr(u8)]
+        pub enum $name {
+            $( $(#[$variant_meta])* $variant = $value ),+
+        }
+
+        impl $name {
+            /// Every value, in declaration order.
+            pub const ALL: &'static [Self] = &[ $( Self::$variant ),+ ];
+        }
+
+        impl TryFrom<u8> for $name {
+            type Error = $unknown;
+
+            fn try_from(value: u8) -> Result<Self, Self::Error> {
+                match value {
+                    $( $value => Ok(Self::$variant), )+
+                    other => Err($unknown(other)),
+                }
+            }
+        }
+    };
+}
+
 pub mod constants;
 pub mod envelope;
 pub mod header;

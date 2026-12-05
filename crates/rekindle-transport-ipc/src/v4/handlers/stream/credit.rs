@@ -13,7 +13,7 @@ pub fn handle(
     payload: &[u8],
 ) -> Result<(), HandlerError> {
     let credit = codec::decode(payload)
-        .map_err(|e| HandlerError::CodecFailed(format!("{e:?}")))?;
+        ?;
 
     if let Some(tracker) = stream_credits.get_mut(&header.stream_id) {
         tracker.replenish(credit.chunks, credit.generation);

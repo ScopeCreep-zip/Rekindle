@@ -1,3 +1,10 @@
+//! AUDIT_PROOF codec.
+//!
+//! Layout: query_id (16) | result_session_seq (u64) | segment_len (u32) |
+//! reserved (4) | link (32) | anchor_link (32) | segment_len × link (32).
+
+use crate::v4::codec::{decode_exact, write_u32_len, CodecError};
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AuditProofPayload {
     pub query_id: uuid::Uuid,
@@ -7,48 +14,37 @@ pub struct AuditProofPayload {
     pub segment: Vec<[u8; 32]>,
 }
 
-pub fn encode(p: &AuditProofPayload) -> Vec<u8> {
-    let mut buf = Vec::with_capacity(96 + p.segment.len() * 32);
-    buf.extend_from_slice(p.query_id.as_bytes());                     // 0..16
-    buf.extend_from_slice(&p.result_session_seq.to_le_bytes());       // 16..24
-    crate::v4::codec::write_u32_len(&mut buf, p.segment.len());
-    buf.extend_from_slice(&[0u8; 4]);                                 // 28..32 reserved
-    buf.extend_from_slice(&p.link);                                   // 32..64
-    buf.extend_from_slice(&p.anchor_link);                            // 64..96
+/// Append the PROOF to `buf`.
+///
+/// # Errors
+///
+/// `TooLong` for more than `u32::MAX` segment links.
+pub fn encode(p: &AuditProofPayload, buf: &mut Vec<u8>) -> Result<(), CodecError> {
+    buf.reserve(96 + p.segment.len() * 32);
+    buf.extend_from_slice(p.query_id.as_bytes());
+    buf.extend_from_slice(&p.result_session_seq.to_le_bytes());
+    write_u32_len(buf, "segment", p.segment.len())?;
+    buf.extend_from_slice(&[0u8; 4]);
+    buf.extend_from_slice(&p.link);
+    buf.extend_from_slice(&p.anchor_link);
     for link in &p.segment {
         buf.extend_from_slice(link);
     }
-    buf
+    Ok(())
 }
 
+/// # Errors
+///
+/// A `CodecError` for a payload that is not exactly one PROOF.
 pub fn decode(buf: &[u8]) -> Result<AuditProofPayload, CodecError> {
-    if buf.len() < 96 {
-        return Err(CodecError::TooShort { expected: 96, got: buf.len() });
-    }
-    let query_id = uuid::Uuid::from_bytes(buf[0..16].try_into().unwrap());
-    let result_session_seq = u64::from_le_bytes(buf[16..24].try_into().unwrap());
-    let segment_len = u32::from_le_bytes(buf[24..28].try_into().unwrap()) as usize;
-    let mut link = [0u8; 32];
-    link.copy_from_slice(&buf[32..64]);
-    let mut anchor_link = [0u8; 32];
-    anchor_link.copy_from_slice(&buf[64..96]);
-
-    let total = 96 + segment_len * 32;
-    if buf.len() < total {
-        return Err(CodecError::TooShort { expected: total, got: buf.len() });
-    }
-    let mut segment = Vec::with_capacity(segment_len);
-    for i in 0..segment_len {
-        let start = 96 + i * 32;
-        let mut entry = [0u8; 32];
-        entry.copy_from_slice(&buf[start..start + 32]);
-        segment.push(entry);
-    }
-
-    Ok(AuditProofPayload { query_id, result_session_seq, link, anchor_link, segment })
-}
-
-#[derive(Debug)]
-pub enum CodecError {
-    TooShort { expected: usize, got: usize },
+    decode_exact(buf, |r| {
+        let query_id = r.uuid("query_id")?;
+        let result_session_seq = r.u64("result_session_seq")?;
+        let segment_len = r.u32("segment_len")?;
+        r.reserved("proof_reserved", 4)?;
+        let link = r.array("link")?;
+        let anchor_link = r.array("anchor_link")?;
+        let segment = r.repeated("segment", u64::from(segment_len), 32, |r| r.array("segment_link"))?;
+        Ok(AuditProofPayload { query_id, result_session_seq, link, anchor_link, segment })
+    })
 }

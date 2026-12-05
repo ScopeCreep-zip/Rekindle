@@ -6,11 +6,14 @@
 
 use std::time::Duration;
 
+use bytes::Bytes;
 use tokio::sync::oneshot;
 
+use crate::v4::codec::CodecError;
 use crate::v4::io::lane_channels::PlaintextBuf;
 use crate::v4::wire::clearance::Clearance;
-use crate::v4::wire::lane::Lane;
+use crate::v4::wire::failure::FailureCode;
+use crate::v4::wire::outbound::SendFrameError;
 
 // ── Client lifecycle errors ──────────────────────────────────────
 
@@ -18,29 +21,87 @@ use crate::v4::wire::lane::Lane;
 #[derive(Debug)]
 pub enum ClientError {
     Connect(std::io::Error),
-    Handshake(String),
-    Send(String),
-    UcredFailed(String),
-    PrologueFailed(String),
-    CipherInit(String),
+    Handshake(crate::v4::session::handshake::HandshakeError),
+    /// The connection's lanes have ended: nothing more can be sent on it.
     ConnectionClosed,
+    /// The listener runs as a user the dialler's `HandshakeConfig::listener_uid`
+    /// does not accept; nothing was sent to it.
+    ListenerUidDisallowed { uid: u32 },
+    /// The payload does not fit its frame; nothing was sent.
+    Encode(CodecError),
+    /// The frame is larger than its lane carries, or the session's
+    /// outbound queue had no room for a send that could not wait; nothing
+    /// was sent and the session is unaffected.
+    NotQueued(SendFrameError),
+    /// The listener's offer of a sidechannel, which follows a handshake
+    /// that negotiated shared-memory streaming, did not arrive whole.
+    #[cfg(target_os = "linux")]
+    Sidechannel(crate::v4::streaming::sidechannel::SideChannelError),
+}
+
+impl From<CodecError> for ClientError {
+    fn from(error: CodecError) -> Self {
+        Self::Encode(error)
+    }
+}
+
+impl From<SendFrameError> for ClientError {
+    fn from(error: SendFrameError) -> Self {
+        match error {
+            SendFrameError::TooLarge { .. } | SendFrameError::Full => Self::NotQueued(error),
+            SendFrameError::Closed => Self::ConnectionClosed,
+        }
+    }
+}
+
+impl From<SendFrameError> for SendError {
+    fn from(error: SendFrameError) -> Self {
+        match error {
+            SendFrameError::TooLarge { .. } | SendFrameError::Full => Self::NotQueued(error),
+            SendFrameError::Closed => Self::ConnectionNotActive,
+        }
+    }
+}
+
+impl From<SendFrameError> for RequestReplyError {
+    fn from(error: SendFrameError) -> Self {
+        match error {
+            SendFrameError::TooLarge { .. } | SendFrameError::Full => Self::NotQueued(error),
+            SendFrameError::Closed => Self::ChannelClosed,
+        }
+    }
 }
 
 impl std::fmt::Display for ClientError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Connect(e) => write!(f, "connect failed: {e}"),
-            Self::Handshake(s) => write!(f, "handshake failed: {s}"),
-            Self::Send(s) => write!(f, "send failed: {s}"),
-            Self::UcredFailed(s) => write!(f, "UCred extraction failed: {s}"),
-            Self::PrologueFailed(s) => write!(f, "prologue construction failed: {s}"),
-            Self::CipherInit(s) => write!(f, "cipher initialization failed: {s}"),
+            Self::Handshake(e) => write!(f, "handshake failed: {e}"),
             Self::ConnectionClosed => write!(f, "connection closed"),
+            Self::ListenerUidDisallowed { uid } => {
+                write!(f, "listener runs as uid {uid}, which is not accepted")
+            }
+            Self::Encode(e) => write!(f, "payload does not fit its frame: {e}"),
+            Self::NotQueued(e) => write!(f, "frame not sent: {e}"),
+            #[cfg(target_os = "linux")]
+            Self::Sidechannel(e) => write!(f, "sidechannel offer not received: {e}"),
         }
     }
 }
 
-impl std::error::Error for ClientError {}
+impl std::error::Error for ClientError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Connect(e) => Some(e),
+            Self::Handshake(e) => Some(e),
+            Self::Encode(e) => Some(e),
+            Self::NotQueued(e) => Some(e),
+            #[cfg(target_os = "linux")]
+            Self::Sidechannel(e) => Some(e),
+            Self::ConnectionClosed | Self::ListenerUidDisallowed { .. } => None,
+        }
+    }
+}
 
 // ── Send operation types ─────────────────────────────────────────
 
@@ -54,7 +115,19 @@ pub enum SendError {
     AckTimeout,
     WriteFailed(String),
     ConnectionNotActive,
-    Rejected { reason_code: u32, detail: String },
+    /// The peer refused the message, with its reason.
+    Rejected { reason_code: FailureCode, detail: String },
+    /// The payload does not fit its frame; nothing was sent.
+    Encode(CodecError),
+    /// The frame is larger than its lane carries; nothing was sent and the
+    /// session is unaffected.
+    NotQueued(SendFrameError),
+}
+
+impl From<CodecError> for SendError {
+    fn from(error: CodecError) -> Self {
+        Self::Encode(error)
+    }
 }
 
 impl std::fmt::Display for SendError {
@@ -64,12 +137,55 @@ impl std::fmt::Display for SendError {
             Self::WriteFailed(s) => write!(f, "write failed: {s}"),
             Self::ConnectionNotActive => write!(f, "connection not active"),
             Self::Rejected { reason_code, detail } =>
-                write!(f, "peer rejected request (code {reason_code}): {detail}"),
+                write!(f, "peer rejected request ({reason_code:?}): {detail}"),
+            Self::Encode(e) => write!(f, "payload does not fit its frame: {e}"),
+            Self::NotQueued(e) => write!(f, "frame not sent: {e}"),
         }
     }
 }
 
-impl std::error::Error for SendError {}
+impl std::error::Error for SendError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Encode(e) => Some(e),
+            Self::NotQueued(e) => Some(e),
+            _ => None,
+        }
+    }
+}
+
+// ── Key rotation ────────────────────────────────────────────────
+
+/// Why [`IpcClient::rotate_keys`](super::IpcClient::rotate_keys) did not
+/// complete.
+#[derive(Debug)]
+pub enum RotateError {
+    /// The connection is not in an active phase; nothing was asked of it.
+    ConnectionNotActive,
+    /// The connection ended before the rotation did.
+    ConnectionLost,
+    /// The rotation did not start, or the peer did not complete it.
+    Refused(crate::v4::session::rotation::RotationError),
+}
+
+impl std::fmt::Display for RotateError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::ConnectionNotActive => "connection not active",
+            Self::ConnectionLost => "connection lost during key rotation",
+            Self::Refused(_) => "key rotation refused",
+        })
+    }
+}
+
+impl std::error::Error for RotateError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Refused(error) => Some(error),
+            Self::ConnectionNotActive | Self::ConnectionLost => None,
+        }
+    }
+}
 
 // ── Request-reply types ─────────────────────────────────────────
 
@@ -81,8 +197,9 @@ impl std::error::Error for SendError {}
 /// for `DaemonResponse`).
 #[derive(Debug)]
 pub struct ReplyPayload {
-    /// The application payload from the reply.
-    pub payload: Vec<u8>,
+    /// The application payload from the reply: a view of the reply
+    /// frame's decrypted buffer.
+    pub payload: Bytes,
     /// Transport-level status phase from the reply frame.
     pub status_phase: u32,
 }
@@ -94,12 +211,21 @@ pub enum RequestReplyError {
     Timeout,
     /// The connection is not in an active phase.
     ConnectionNotActive,
-    /// The request was rejected by the peer.
-    Rejected { reason_code: u32, detail: String },
+    /// The request was rejected by the peer, with its reason.
+    Rejected { reason_code: FailureCode, detail: String },
     /// The reply channel was dropped (connection lost).
     ChannelClosed,
-    /// The outbound channel failed (control loop dead).
-    WriteFailed(String),
+    /// The payload does not fit its frame; nothing was sent.
+    Encode(CodecError),
+    /// The frame is larger than its lane carries; nothing was sent and the
+    /// session is unaffected.
+    NotQueued(SendFrameError),
+}
+
+impl From<CodecError> for RequestReplyError {
+    fn from(error: CodecError) -> Self {
+        Self::Encode(error)
+    }
 }
 
 impl std::fmt::Display for RequestReplyError {
@@ -108,14 +234,23 @@ impl std::fmt::Display for RequestReplyError {
             Self::Timeout => write!(f, "request-reply timeout"),
             Self::ConnectionNotActive => write!(f, "connection not active"),
             Self::Rejected { reason_code, detail } =>
-                write!(f, "peer rejected request (code {reason_code}): {detail}"),
+                write!(f, "peer rejected request ({reason_code:?}): {detail}"),
             Self::ChannelClosed => write!(f, "reply channel closed"),
-            Self::WriteFailed(s) => write!(f, "write failed: {s}"),
+            Self::Encode(e) => write!(f, "payload does not fit its frame: {e}"),
+            Self::NotQueued(e) => write!(f, "frame not sent: {e}"),
         }
     }
 }
 
-impl std::error::Error for RequestReplyError {}
+impl std::error::Error for RequestReplyError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Encode(e) => Some(e),
+            Self::NotQueued(e) => Some(e),
+            _ => None,
+        }
+    }
+}
 
 /// Oneshot sender type for per-request reply delivery.
 ///
@@ -144,6 +279,10 @@ pub enum BulkError {
     PeerRejected { reason: String },
     Cancelled,
     StreamBusy,
+    /// The payload has more chunks than a u32 chunk index names.
+    PayloadTooLarge { bytes: usize },
+    /// An inbound transfer ended without completing.
+    TransferFailed { stream_id: u8, reason: &'static str },
 }
 
 impl std::fmt::Display for BulkError {
@@ -157,6 +296,8 @@ impl std::fmt::Display for BulkError {
             Self::PeerRejected { reason } => write!(f, "peer rejected transfer: {reason}"),
             Self::Cancelled => write!(f, "transfer cancelled"),
             Self::StreamBusy => write!(f, "stream_id already in use"),
+            Self::PayloadTooLarge { bytes } => write!(f, "a {bytes}-byte payload has more chunks than a chunk index names"),
+            Self::TransferFailed { stream_id, reason } => write!(f, "inbound transfer on stream {stream_id} failed: {reason}"),
         }
     }
 }
@@ -165,75 +306,108 @@ impl std::error::Error for BulkError {}
 
 // ── Inbound frame types ──────────────────────────────────────────
 
-/// A decoded inbound frame delivered to the client application.
+/// What the peer sent for the client's application to handle
+/// ([`IpcClient::recv`](super::IpcClient::recv)). The session and peer it
+/// came from are the client's own (`session_id`, `peer_id`). A datagram's
+/// payload is a view of its frame's decrypted buffer, not a copy.
 #[derive(Debug)]
-pub struct InboundFrame {
-    pub lane: Lane,
-    pub class: u8,
-    pub kind: u8,
-    pub payload: Vec<u8>,
-    pub conn_id: u64,
-    pub session_id: uuid::Uuid,
-    pub peer_id: [u8; 32],
-    pub message_id: Option<uuid::Uuid>,
-    pub correlation_id: Option<uuid::Uuid>,
-    pub sender_clearance: Option<Clearance>,
-    pub subscription_id: Option<uuid::Uuid>,
-    pub topic_hash: Option<[u8; 32]>,
-    pub event_seq: Option<u32>,
-    pub status_phase: Option<u32>,
-    pub transfer_id: Option<uuid::Uuid>,
-    pub stream_id: Option<u8>,
-    pub chunk_index: Option<u32>,
+pub enum Inbound {
+    /// A request, to be answered with a DATAGRAM_REPLY naming `message_id`.
+    Request { message_id: uuid::Uuid, sender_clearance: Clearance, payload: Bytes },
+    /// A notification; no reply is expected.
+    Notify { message_id: uuid::Uuid, sender_clearance: Clearance, payload: Bytes },
+    /// An event published on a topic.
+    Publish { subscription_id: uuid::Uuid, topic_hash: [u8; 32], event_seq: u32, payload: Bytes },
+    /// A reply `request_reply` did not take: the answer to a
+    /// `send_request` (which awaits only the acknowledgement), or one
+    /// nothing was waiting for.
+    Reply { message_id: uuid::Uuid, correlation_id: uuid::Uuid, status_phase: u32, payload: Bytes },
+    /// A rejection of a message no pending call was waiting on.
+    Reject { rejected_message_id: uuid::Uuid, reason_code: FailureCode, detail: String },
+    /// A shared-arena slot's contents, copied out: delivered here when no
+    /// arena write handler is set.
+    ArenaWrite { shmref: crate::v4::streaming::shared_arena::SharedMemRef, data: Vec<u8> },
+    /// A DMA-BUF: its description, its descriptor, and its fence's when the
+    /// sender attached one.
+    DmaBuf {
+        dmabuf: crate::v4::streaming::dmabuf::DmaBufRef,
+        buffer: std::os::unix::io::OwnedFd,
+        fence: Option<std::os::unix::io::OwnedFd>,
+    },
 }
 
 // ── Bulk chunk — zero-copy streaming delivery ────────────────────
 
-/// A single bulk data chunk received from the peer (streaming API).
+/// One step of an inbound transfer (streaming API): a chunk, in index
+/// order per stream, or the transfer's one end.
 ///
-/// The application calls `chunk.payload()` to get `&[u8]`.
-/// When `is_last` is true, the transfer is complete (content hash
-/// verified) and `payload()` returns `&[]`.
+/// The application calls `chunk.payload()` to get `&[u8]`. The end is
+/// [`BulkChunk::is_last`]: [`BulkChunk::failure`] tells a failed transfer
+/// (its chunks so far are not the transfer) from a completed one (content
+/// hash and byte count verified); an end's `payload()` is `&[]`.
 pub struct BulkChunk {
     pub stream_id: u8,
+    /// The chunk index; for a completed end, the transfer's chunk count.
     pub chunk_seq: u32,
-    pub is_last: bool,
     data: ChunkData,
 }
 
 enum ChunkData {
     Payload(PlaintextBuf),
-    Empty,
+    Complete,
+    Failed(&'static str),
 }
 
 impl BulkChunk {
-    /// The decrypted plaintext payload. Returns `&[]` for the completion
-    /// sentinel (`is_last == true`).
+    /// Whether this is the transfer's end, completed or failed.
+    #[must_use]
+    pub fn is_last(&self) -> bool {
+        !matches!(self.data, ChunkData::Payload(_))
+    }
+
+    /// Why the transfer failed, when this is a failed end.
+    #[must_use]
+    pub fn failure(&self) -> Option<&'static str> {
+        match self.data {
+            ChunkData::Failed(reason) => Some(reason),
+            ChunkData::Payload(_) | ChunkData::Complete => None,
+        }
+    }
+
+    /// The decrypted plaintext payload; `&[]` for an end.
+    #[must_use]
     pub fn payload(&self) -> &[u8] {
         match &self.data {
             ChunkData::Payload(buf) => buf,
-            ChunkData::Empty => &[],
+            ChunkData::Complete | ChunkData::Failed(_) => &[],
         }
     }
 
-    /// Consume the chunk and take ownership of the plaintext buffer.
-    /// Returns None for the completion sentinel. When the returned
-    /// PlaintextBuf drops, pooled buffers return to the recv freelist.
+    /// Consume the chunk and take ownership of the plaintext buffer; `None`
+    /// for an end. When the returned PlaintextBuf drops, pooled buffers
+    /// return to the recv freelist.
+    #[must_use]
     pub fn into_plaintext(self) -> Option<PlaintextBuf> {
         match self.data {
             ChunkData::Payload(buf) => Some(buf),
-            ChunkData::Empty => None,
+            ChunkData::Complete | ChunkData::Failed(_) => None,
         }
     }
 
-    /// Construct a data chunk from a PlaintextBuf (transport-internal).
-    pub(crate) fn from_plaintext(stream_id: u8, chunk_seq: u32, buf: PlaintextBuf) -> Self {
-        Self { stream_id, chunk_seq, is_last: false, data: ChunkData::Payload(buf) }
-    }
-
-    /// Construct a completion sentinel (transport-internal).
-    pub(crate) fn completion(stream_id: u8, chunk_seq: u32) -> Self {
-        Self { stream_id, chunk_seq, is_last: true, data: ChunkData::Empty }
+    /// The step a Data lane signal delivers (transport-internal).
+    pub(crate) fn from_signal(signal: crate::v4::io::control_loop::BulkDataSignal) -> Self {
+        use crate::v4::io::control_loop::BulkDataSignal;
+        match signal {
+            BulkDataSignal::Chunk { stream_id, chunk_index, data } => {
+                Self { stream_id, chunk_seq: chunk_index, data: ChunkData::Payload(data) }
+            }
+            BulkDataSignal::Complete { stream_id, total_chunks, .. } => {
+                Self { stream_id, chunk_seq: total_chunks, data: ChunkData::Complete }
+            }
+            BulkDataSignal::Failed { stream_id, reason, .. } => {
+                Self { stream_id, chunk_seq: 0, data: ChunkData::Failed(reason) }
+            }
+        }
     }
 }
 
@@ -243,7 +417,8 @@ impl std::fmt::Debug for BulkChunk {
             .field("stream_id", &self.stream_id)
             .field("chunk_seq", &self.chunk_seq)
             .field("payload_len", &self.payload().len())
-            .field("is_last", &self.is_last)
+            .field("is_last", &self.is_last())
+            .field("failure", &self.failure())
             .finish()
     }
 }

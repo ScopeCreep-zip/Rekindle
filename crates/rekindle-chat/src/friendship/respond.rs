@@ -167,7 +167,7 @@ pub async fn respond_to_acceptance(
     let mut spk_pub_bytes = [0u8; 32];
     spk_pub_bytes.copy_from_slice(spk_pub.as_ref());
     let ec_state = DoubleRatchetState::init_responder(
-        result.session_key,
+        &result.session_key,
         spk_seed_zeroizing,
         spk_pub_bytes,
         init_msg.initiator_ratchet_dh_pub,

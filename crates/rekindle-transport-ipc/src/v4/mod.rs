@@ -14,10 +14,12 @@
 //!
 //! ```rust,no_run
 //! use rekindle_transport_ipc::v4::server::{IpcServer, ConnectionHandle};
-//! use rekindle_transport_ipc::v4::router::ReplyRouter;
+//! use rekindle_transport_ipc::v4::router::FrameRouter;
 //! use rekindle_transport_ipc::v4::session::handshake::HandshakeConfig;
 //! use rekindle_transport_ipc::v4::config::SessionConfig;
 //!
+//! // `router_factory` builds the application's `FrameRouter` for each
+//! // connection from its `ConnectionHandle`.
 //! // IpcServer::bind(path, keypair, router_factory, config).await?;
 //! // server.run().await?; // accept loop — spawns lane tasks per connection
 //! ```
@@ -30,7 +32,7 @@
 //!
 //! // let client = IpcClient::connect(path, &server_pub, &keypair, config, hs_config).await?;
 //! // client.send_request(b"hello", Duration::from_secs(5)).await?;
-//! // client.send_bulk(0, &payload, Duration::from_secs(30)).await?;
+//! // client.send_bulk(0, payload.into(), Duration::from_secs(30)).await?;
 //! // client.rotate_keys(Duration::from_secs(5)).await?;
 //! // client.shutdown().await;
 //! ```
@@ -54,6 +56,7 @@
 //! the initiator's first epoch=1 frame arrives. Forward secrecy achieved via
 //! 100ms retirement window + ZeroizeOnDrop on EpochKeys.
 
+pub mod clock;
 pub mod wire;
 pub mod codec;
 pub mod dispatch;

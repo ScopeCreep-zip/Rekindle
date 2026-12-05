@@ -12,7 +12,7 @@
 //! directly via `Select::new()`. Zero bridge threads on the write path.
 //!
 //! The bulk channel carries `BulkFrame` — either a pooled `WireBuf` (payload
-//! chunks, self-returning to freelist on Drop) or a plain `Vec<u8>` (FIN and
+//! chunks, returning to its pool on Drop, `bulk::pool`) or a plain `Vec<u8>` (FIN and
 //! other lifecycle frames). The write task Derefs to `&[u8]` regardless of
 //! variant. Small-frame channels carry `Vec<u8>`.
 //!
@@ -22,291 +22,99 @@
 //! 3. Write task exits → socket closed → peer gets EOF
 
 use std::ops::Deref;
-use std::sync::Arc;
-use std::sync::atomic::Ordering;
 
-use crossbeam::queue::ArrayQueue;
-
-use crate::v4::bulk::counters;
+use crate::v4::bulk::pool::WireBuf;
 use crate::v4::wire::lane::Lane;
 
 // ---------------------------------------------------------------------------
-// WireBufPool + WireBuf — self-returning wire buffer freelist
+// PooledPlaintext — a bulk chunk opened in the buffer it was received into
 // ---------------------------------------------------------------------------
 
-/// Lock-free freelist of reusable wire buffers.
-/// Shared between BulkSender (acquire) and the write task (Drop returns).
-#[derive(Clone)]
-pub struct WireBufPool {
-    free: Arc<ArrayQueue<Vec<u8>>>,
+/// A bulk chunk's plaintext: the part of its packet's pooled buffer the
+/// chunk was decrypted in. The read task received the packet's body into
+/// the buffer and a worker opened it there, so the bytes an application
+/// reads were written once, by the kernel, and transformed in place. The
+/// buffer returns to its pool when this is dropped.
+pub struct PooledPlaintext {
+    buf: WireBuf,
+    plaintext: std::ops::Range<usize>,
 }
 
-impl WireBufPool {
-    /// Create a freelist with `count` slots. Buffers are allocated on demand
-    /// at `acquire(capacity)` time and returned to the pool on Drop.
+impl PooledPlaintext {
+    /// The plaintext at `plaintext` within `buf`.
     ///
-    /// No pre-allocation: the FIFO ArrayQueue rotation problem faults all
-    /// pre-allocated pages even when only 1-2 buffers are concurrently needed.
-    /// On-demand allocation converges to steady-state within the first few
-    /// transfers — acceptable for a global pool that lives for the process
-    /// lifetime.
-    pub fn new(count: usize) -> Self {
-        let free = Arc::new(ArrayQueue::new(count.max(1)));
-        Self { free }
-    }
-
-    /// Acquire and wrap in a WireBuf that returns to this pool on Drop.
-    pub fn acquire(&self, capacity: usize) -> WireBuf {
-        let inner = match self.free.pop() {
-            Some(mut buf) => {
-                buf.clear();
-                if buf.capacity() < capacity {
-                    // After clear(), len = 0. reserve(n) guarantees
-                    // capacity >= len + n = 0 + n = n. Pass the full
-                    // required capacity, NOT the delta from old capacity.
-                    buf.reserve(capacity);
-                }
-                counters::DIAG_WIRE_POOL_HITS.fetch_add(1, Ordering::Relaxed);
-                buf
-            }
-            None => {
-                counters::DIAG_WIRE_POOL_MISSES.fetch_add(1, Ordering::Relaxed);
-                Vec::with_capacity(capacity)
-            }
-        };
-        WireBuf {
-            inner: Some(inner),
-            pool: self.clone(),
-        }
-    }
-
-    fn release(&self, buf: Vec<u8>) {
-        if self.free.push(buf).is_ok() {
-            counters::DIAG_WIRE_POOL_RETURNS.fetch_add(1, Ordering::Relaxed);
-        } else {
-            counters::DIAG_WIRE_POOL_OVERFLOW_DROPS.fetch_add(1, Ordering::Relaxed);
-        }
+    /// # Panics
+    ///
+    /// When `plaintext` is not within `buf`.
+    #[must_use]
+    pub fn new(buf: WireBuf, plaintext: std::ops::Range<usize>) -> Self {
+        assert!(plaintext.start <= plaintext.end && plaintext.end <= buf.len(), "the plaintext lies within its buffer");
+        Self { buf, plaintext }
     }
 }
 
-/// A wire buffer that returns its Vec<u8> to the freelist on Drop.
-/// The write task receives this inside a `BulkFrame::Pooled`, writes
-/// `&self[..]` to the socket, and drops it — the Drop impl returns
-/// the Vec to the pool. No return channel. No coupling.
-pub struct WireBuf {
-    inner: Option<Vec<u8>>,
-    pool: WireBufPool,
-}
-
-impl WireBuf {
-    /// Mutable access to the inner Vec for filling.
-    pub fn inner_mut(&mut self) -> &mut Vec<u8> {
-        self.inner.as_mut().expect("WireBuf used after take")
-    }
-}
-
-impl Deref for WireBuf {
+impl Deref for PooledPlaintext {
     type Target = [u8];
     fn deref(&self) -> &[u8] {
-        self.inner.as_ref().expect("WireBuf used after take")
+        &self.buf[self.plaintext.clone()]
     }
 }
-
-impl AsRef<[u8]> for WireBuf {
-    fn as_ref(&self) -> &[u8] {
-        self.inner.as_ref().expect("WireBuf used after take")
-    }
-}
-
-impl Drop for WireBuf {
-    fn drop(&mut self) {
-        if let Some(buf) = self.inner.take() {
-            self.pool.release(buf);
-        }
-    }
-}
-
-// WireBuf is Send — Vec<u8> is Send, WireBufPool (Arc<ArrayQueue>) is Send.
-static_assertions::assert_impl_all!(WireBuf: Send);
-
-// ---------------------------------------------------------------------------
-// RecvBufPool + RecvBuf — self-returning plaintext buffer freelist (recv side)
-// ---------------------------------------------------------------------------
-
-/// Lock-free freelist of reusable plaintext buffers for the recv pipeline.
-/// Same architecture as WireBufPool. Pre-allocated buffers are acquired by
-/// the dispatching thread, filled by the rayon worker via cipher.open_into(),
-/// and returned to the pool when the application drops the delivered chunk.
-/// Zero allocations on rayon worker threads.
-#[derive(Clone)]
-pub struct RecvBufPool {
-    free: Arc<ArrayQueue<Vec<u8>>>,
-}
-
-impl RecvBufPool {
-    /// Create a freelist with capacity for `count` buffers.
-    /// Buffers are NOT pre-allocated — they are allocated on first acquire
-    /// and returned to the pool on drop. This prevents faulting pages for
-    /// all buffers when only 1-2 are needed in steady state.
-    pub fn new(count: usize) -> Self {
-        let free = Arc::new(ArrayQueue::new(count.max(1)));
-        Self { free }
-    }
-
-    /// Acquire a buffer, clearing it for reuse. Falls back to fresh allocation
-    /// if the freelist is empty.
-    pub fn acquire(&self, capacity: usize) -> RecvBuf {
-        counters::DIAG_RECV_POOL_ACQUIRES.fetch_add(1, Ordering::Relaxed);
-        let inner = match self.free.pop() {
-            Some(mut buf) => {
-                counters::DIAG_RECV_POOL_REUSED.fetch_add(1, Ordering::Relaxed);
-                buf.clear();
-                if buf.capacity() < capacity {
-                    // After clear(), len = 0. reserve(n) guarantees
-                    // capacity >= len + n = 0 + n = n. Pass the full
-                    // required capacity, NOT the delta from old capacity.
-                    buf.reserve(capacity);
-                }
-                buf
-            }
-            None => {
-                counters::DIAG_RECV_POOL_FRESH_ALLOC.fetch_add(1, Ordering::Relaxed);
-                Vec::with_capacity(capacity)
-            }
-        };
-        RecvBuf {
-            inner: Some(inner),
-            len: 0,
-            pool: self.clone(),
-        }
-    }
-
-    fn release(&self, buf: Vec<u8>) {
-        if self.free.push(buf).is_err() {
-            counters::DIAG_RECV_POOL_OVERFLOW_DROPPED.fetch_add(1, Ordering::Relaxed);
-        } else {
-            counters::DIAG_RECV_POOL_RELEASED.fetch_add(1, Ordering::Relaxed);
-        }
-    }
-}
-
-/// A recv plaintext buffer that returns its Vec<u8> to the freelist on Drop.
-/// Carries a logical length (set after cipher.open_into fills it).
-pub struct RecvBuf {
-    inner: Option<Vec<u8>>,
-    len: usize,
-    pool: RecvBufPool,
-}
-
-impl RecvBuf {
-    /// Mutable access to the full capacity of the backing buffer for
-    /// cipher.open_into(). Extends the Vec's logical length to cover the
-    /// entire allocation WITHOUT zeroing. The cipher writes all bytes
-    /// before any read occurs. The caller MUST call set_len() with the
-    /// actual written length after filling.
-    ///
-    /// # Safety (internal)
-    ///
-    /// Uses `set_len(cap)` without initialization. This is sound because:
-    /// - The cipher's `open_into()` writes `plaintext_len` bytes before returning
-    /// - `RecvBuf::set_len(plaintext_len)` is called immediately after, constraining
-    ///   the readable view to only the bytes the cipher wrote
-    /// - No code reads beyond `self.len` (enforced by `as_bytes()` and `Deref`)
-    #[allow(unsafe_code)]
-    pub fn buf_mut(&mut self) -> &mut [u8] {
-        let v = self.inner.as_mut().expect("RecvBuf used after take");
-        let cap = v.capacity();
-        // SAFETY: cipher.open_into() writes all bytes in [0..plaintext_len]
-        // before returning. set_len(plaintext_len) is called by the caller
-        // immediately after. No uninitialized bytes are ever read.
-        unsafe { v.set_len(cap) };
-        v.as_mut_slice()
-    }
-
-    /// Set the logical length after decryption. Must be ≤ capacity.
-    pub fn set_len(&mut self, len: usize) {
-        self.len = len;
-    }
-
-    /// The decrypted plaintext bytes.
-    pub fn as_bytes(&self) -> &[u8] {
-        &self.inner.as_ref().expect("RecvBuf used after take")[..self.len]
-    }
-
-    /// Copy the plaintext bytes into a new owned Vec<u8>.
-    /// The RecvBuf continues to own its pooled buffer — it returns to the
-    /// pool on Drop. Use this when ownership of the bytes is required
-    /// without draining the pool.
-    pub fn to_owned_vec(&self) -> Vec<u8> {
-        self.as_bytes().to_vec()
-    }
-}
-
-impl Deref for RecvBuf {
-    type Target = [u8];
-    fn deref(&self) -> &[u8] {
-        self.as_bytes()
-    }
-}
-
-impl Drop for RecvBuf {
-    fn drop(&mut self) {
-        if let Some(buf) = self.inner.take() {
-            self.pool.release(buf);
-        }
-    }
-}
-
-static_assertions::assert_impl_all!(RecvBuf: Send);
 
 // ---------------------------------------------------------------------------
 // PlaintextBuf — the pipeline buffer type for decrypted chunk data
 // ---------------------------------------------------------------------------
 
-/// A decrypted plaintext buffer. Either pooled (from bulk decrypt, returns
-/// to RecvBufPool on Drop) or owned (from inline decrypt, dropped normally).
+/// A decrypted plaintext buffer: a bulk chunk in its pooled buffer, or a
+/// view of the buffer of a frame decrypted inline.
 ///
 /// The reassembler, delivery pipeline, and application all see `&[u8]`
-/// via Deref. When the application drops the chunk, pooled buffers cycle
-/// back to the freelist; owned buffers are freed by glibc.
+/// via Deref. When the application drops the chunk, a pooled buffer cycles
+/// back to the freelist and an inline frame's buffer is freed.
 pub enum PlaintextBuf {
-    /// From the bulk decrypt pipeline — returns to RecvBufPool on Drop.
-    Pooled(RecvBuf),
-    /// From the inline decrypt path — dropped normally.
-    Owned(Vec<u8>),
+    /// From the bulk decrypt pipeline — its buffer returns to the pool on
+    /// Drop.
+    Pooled(PooledPlaintext),
+    /// An inline frame's decrypted buffer, shared, not copied.
+    Owned(bytes::Bytes),
 }
 
 impl Deref for PlaintextBuf {
     type Target = [u8];
     fn deref(&self) -> &[u8] {
         match self {
-            Self::Pooled(rb) => rb.as_bytes(),
-            Self::Owned(v) => v,
+            Self::Pooled(pooled) => pooled,
+            Self::Owned(bytes) => bytes,
         }
     }
 }
 
 impl AsRef<[u8]> for PlaintextBuf {
     fn as_ref(&self) -> &[u8] {
-        match self {
-            Self::Pooled(rb) => rb.as_bytes(),
-            Self::Owned(v) => v,
-        }
+        self
     }
 }
 
 impl PlaintextBuf {
     /// Length of the plaintext.
     pub fn len(&self) -> usize {
-        match self {
-            Self::Pooled(rb) => rb.as_bytes().len(),
-            Self::Owned(v) => v.len(),
-        }
+        self.deref().len()
     }
 
     /// Whether the buffer is empty.
     pub fn is_empty(&self) -> bool {
         self.len() == 0
+    }
+
+    /// The same bytes in a buffer no pool waits for: a copy of a pooled
+    /// chunk, whose buffer returns to its pool; an inline frame's buffer as
+    /// it is. For a chunk that is to be kept for an unbounded time, which
+    /// must not keep the read task from its next buffer.
+    #[must_use]
+    pub fn detached(self) -> Self {
+        match self {
+            Self::Pooled(pooled) => Self::Owned(bytes::Bytes::copy_from_slice(&pooled)),
+            owned @ Self::Owned(_) => owned,
+        }
     }
 }
 

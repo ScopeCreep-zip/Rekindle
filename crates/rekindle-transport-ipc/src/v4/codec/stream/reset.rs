@@ -1,29 +1,28 @@
+//! STREAM_RESET codec.
+//!
+//! Layout (8): reason_code (u32) | reserved (4).
+
+use crate::v4::codec::{decode_exact, write_failure_code, CodecError};
 use crate::v4::wire::failure::FailureCode;
-use crate::v4::codec::channel::nack::failure_code_from_u32;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StreamResetPayload {
     pub reason_code: FailureCode,
 }
 
-pub fn encode(p: &StreamResetPayload) -> Vec<u8> {
-    let mut buf = Vec::with_capacity(8);
-    buf.extend_from_slice(&(p.reason_code as u32).to_le_bytes());
+/// Append the STREAM_RESET to `buf`.
+pub fn encode(p: &StreamResetPayload, buf: &mut Vec<u8>) {
+    write_failure_code(buf, p.reason_code);
     buf.extend_from_slice(&[0u8; 4]);
-    buf
 }
 
+/// # Errors
+///
+/// A `CodecError` for a payload that is not exactly one STREAM_RESET.
 pub fn decode(buf: &[u8]) -> Result<StreamResetPayload, CodecError> {
-    if buf.len() < 8 {
-        return Err(CodecError::TooShort { expected: 8, got: buf.len() });
-    }
-    let reason_u32 = u32::from_le_bytes(buf[0..4].try_into().unwrap());
-    let reason_code = failure_code_from_u32(reason_u32).map_err(|_| CodecError::InvalidFailureCode(reason_u32))?;
-    Ok(StreamResetPayload { reason_code })
-}
-
-#[derive(Debug)]
-pub enum CodecError {
-    TooShort { expected: usize, got: usize },
-    InvalidFailureCode(u32),
+    decode_exact(buf, |r| {
+        let reason_code = r.failure_code("reason_code")?;
+        r.reserved("reset_reserved", 4)?;
+        Ok(StreamResetPayload { reason_code })
+    })
 }

@@ -21,13 +21,12 @@
 //! # Commodity infrastructure
 //!
 //! `FrameLoop` owns only what ALL lanes need unconditionally: audit_tx,
-//! lane_channels, encoder, small_encoder, and the reusable outbound
-//! buffer. Router and ConnectionInfo are NOT in FrameLoop — the Audit
+//! lane_channels, encoder, and the reusable outbound buffer. Router and ConnectionInfo are NOT in FrameLoop — the Audit
 //! lane doesn't use them.
 //!
-//! `process_frame` is synchronous. It returns the audit LinkInput.
-//! The caller does async sends after process_frame returns. This makes
-//! it cancellation-safe inside tokio::select!.
+//! `handle_frame` is every lane's per-frame path. Its dispatch step is
+//! synchronous: a frame's effects are applied before the first `.await`,
+//! so dropping the future inside `tokio::select!` never half-applies one.
 //!
 //! # Capacity model
 //!
@@ -110,13 +109,15 @@ use std::sync::Arc;
 use tokio::sync::mpsc;
 
 use crate::v4::audit::chain::LinkInput;
-use crate::v4::audit::retention::RetentionBuffer;
 use crate::v4::handlers::HandlerError;
-use crate::v4::io::encode::{FrameEncoder, SmallFrameEncoder};
-use crate::v4::io::lane_channels::LaneChannels;
-use crate::v4::wire::outbound::OutboundFrame;
+use crate::v4::io::encode::FrameEncoder;
+use crate::v4::io::control_loop::Unidentified;
+use crate::v4::io::lane_channels::{BulkFrame, LaneChannels};
+use crate::v4::wire::frame_kind::FrameType;
+use crate::v4::wire::lane::Lane;
+use crate::v4::wire::outbound::{OutboundFrame, Payload};
 
-use super::audit_merge::AuditLinkDirection;
+use super::audit_merge::ChainInput;
 use super::shared_state::SessionStateHandle;
 use super::VerifiedFrame;
 
@@ -130,34 +131,29 @@ pub struct LaneShutdown;
 //
 // Owns only what ALL four lanes need unconditionally. Router and
 // ConnectionInfo are NOT here — the Audit lane doesn't use them.
-// Fields are private. process_frame is the only frame-processing API.
+// Fields are private. handle_frame is the only frame-processing API.
 
 pub(crate) struct FrameLoop {
     shared: SessionStateHandle,
-    audit_tx: mpsc::Sender<AuditLinkDirection>,
+    audit_tx: mpsc::Sender<ChainInput>,
     lane_channels: LaneChannels,
     encoder: Arc<FrameEncoder>,
-    small_encoder: SmallFrameEncoder,
     outbound: Vec<OutboundFrame>,
-    retention: Arc<parking_lot::Mutex<RetentionBuffer>>,
 }
 
 impl FrameLoop {
     pub fn new(
         shared: SessionStateHandle,
-        audit_tx: mpsc::Sender<AuditLinkDirection>,
+        audit_tx: mpsc::Sender<ChainInput>,
         lane_channels: LaneChannels,
         encoder: Arc<FrameEncoder>,
-        retention: Arc<parking_lot::Mutex<RetentionBuffer>>,
     ) -> Self {
         Self {
             shared,
             audit_tx,
             lane_channels,
             encoder,
-            small_encoder: SmallFrameEncoder::new(),
             outbound: Vec::with_capacity(8),
-            retention,
         }
     }
 
@@ -178,77 +174,91 @@ impl FrameLoop {
     /// Audit merge sender — used by lane tasks that need to send
     /// outbound audit LinkInputs outside process_frame (e.g., Control
     /// lane sequenced outbound, Data lane FIN emission).
-    pub fn audit_tx(&self) -> &mpsc::Sender<AuditLinkDirection> {
+    pub fn audit_tx(&self) -> &mpsc::Sender<ChainInput> {
         &self.audit_tx
     }
 
-    /// Lane channels — used by lane tasks that need to send encoded
-    /// wire bytes outside process_frame.
-    pub fn lane_channels(&self) -> &LaneChannels {
-        &self.lane_channels
-    }
-
-    /// Process one frame: state gate → dispatch → return audit LinkInput.
+    /// Handle one inbound frame, the one per-frame path of every lane:
+    /// split it into its parts, gate it on the session state, dispatch it,
+    /// then emit its inbound audit link and every outbound frame.
     ///
-    /// Synchronous. No .await points. The caller does async sends after
-    /// this returns. Cancellation-safe inside tokio::select! — dropping
-    /// the caller's future before the async sends means the dispatch
-    /// never ran (process_frame already returned).
+    /// A refused frame (`HandlerError` not session-fatal) drops whatever
+    /// its handler queued and answers the peer with a refusal carrying the
+    /// error's failure code (`refusal`); the session continues. A
+    /// session-fatal error answers with a CHANNEL_ERROR, which ends the
+    /// peer's session, and ends the lane (`LaneExit::Fatal`). Either way
+    /// the frame's inbound audit link is emitted: the peer chained it.
     ///
-    /// The closure captures per-lane state by &mut and calls its lane's
-    /// dispatch function. process_frame passes only the frame and the
-    /// outbound buffer — no forced pass-through of router/info/header.
-    pub fn process_frame<F>(
-        &mut self,
-        frame: &VerifiedFrame,
-        dispatch: F,
-    ) -> Result<LinkInput, HandlerError>
+    /// The dispatch step is synchronous, so the frame's effects are all
+    /// applied before the first `.await`.
+    pub async fn handle_frame<F>(&mut self, frame: VerifiedFrame, dispatch: F) -> Result<(), LaneExit>
     where
-        F: FnOnce(&VerifiedFrame, &mut Vec<OutboundFrame>) -> Result<(), HandlerError>,
+        F: FnOnce(FrameParts<'_>, &mut Vec<OutboundFrame>) -> Result<(), HandlerError>,
     {
-        // Clear at start — cancellation safety. If a previous call's
-        // async drain was cancelled, stale frames are discarded here.
+        // Stale output of a cancelled drain is discarded here.
         self.outbound.clear();
-
-        // State gate — read lock <100ns, dropped before dispatch.
-        {
-            let s = self.shared.read();
-            if let Some((class, kind)) = extract_class_kind_for_gate(frame) {
-                if let Ok(fc) = crate::v4::wire::frame_class::FrameClass::try_from(class) {
-                    if !crate::v4::session::state::is_frame_allowed(s.session_state, fc, kind) {
-                        return Err(HandlerError::FrameDisallowedInState);
-                    }
-                }
+        let inbound_link = frame.audit_link;
+        let refused = self.dispatch(&frame, dispatch).err();
+        if let Some(error) = &refused {
+            self.outbound.clear();
+            if error.is_session_fatal() {
+                tracing::error!(%error, session_seq = frame.envelope.session_seq, "session-fatal frame");
+                self.outbound.extend(OutboundFrame::channel_error(error.failure_code(), &error.to_string()));
+            } else {
+                tracing::warn!(%error, session_seq = frame.envelope.session_seq, "frame refused");
+                self.outbound.extend(refusal(&frame, error));
             }
-        } // read lock dropped
-
-        // Dispatch — closure captures per-lane state, calls dispatch fn
-        dispatch(frame, &mut self.outbound)?;
-
-        // Build inbound audit LinkInput from pre-computed hashes
-        Ok(LinkInput {
-            session_seq: frame.envelope.session_seq,
-            envelope_hash: frame.audit_envelope_hash,
-            header_hash: frame.audit_header_hash,
-            ciphertext_hash: frame.audit_ciphertext_hash,
-        })
+        }
+        self.drain_and_emit_audit(inbound_link).await.map_err(|LaneShutdown| LaneExit::Closed)?;
+        match refused {
+            Some(error) if error.is_session_fatal() => Err(LaneExit::Fatal(error)),
+            _ => Ok(()),
+        }
     }
 
-    /// Drain outbound frames through encoder → lane_channels.
-    /// Sends audit LinkInputs for each outbound frame.
-    /// Stores retained_wire for AUDIT_REPLAY.
-    /// Async — called by the lane task after process_frame returns.
-    pub async fn drain_and_emit_audit(
-        &mut self,
-        inbound_link: LinkInput,
-        retained_wire: Vec<u8>,
-    ) -> Result<(), LaneShutdown> {
-        // Store retained wire for AUDIT_REPLAY before sending LinkInput
-        {
-            let mut ret = self.retention.lock();
-            ret.store(inbound_link.session_seq, retained_wire);
+    /// Gate then dispatch `frame`.
+    fn dispatch<F>(&mut self, frame: &VerifiedFrame, dispatch: F) -> Result<(), HandlerError>
+    where
+        F: FnOnce(FrameParts<'_>, &mut Vec<OutboundFrame>) -> Result<(), HandlerError>,
+    {
+        let parts = FrameParts::of(frame)?;
+        let session_state = self.shared.read().session_state;
+        if !session_state.allows(parts.frame) {
+            return Err(HandlerError::FrameDisallowedInState);
         }
+        dispatch(parts, &mut self.outbound)
+    }
 
+    /// Encode `frame` and send its outbound audit link; its wire bytes,
+    /// for the caller to send.
+    async fn encode_and_chain(&self, frame: OutboundFrame) -> Result<(Lane, Vec<u8>), LaneShutdown> {
+        let encoded = self.encoder.encode(frame);
+        tracing::debug!(session_seq = encoded.session_seq, lane = ?encoded.lane, "frame_loop: outbound frame encoded");
+        self.audit_tx.send(ChainInput::Outbound(encoded.link)).await.map_err(|_| LaneShutdown)?;
+        Ok((encoded.lane, encoded.into_wire_bytes()))
+    }
+
+    /// Encode `frame`, send its outbound audit link, then its wire bytes on
+    /// its lane's channel: the send path for every frame a lane originates.
+    pub async fn emit(&mut self, frame: OutboundFrame) -> Result<(), LaneShutdown> {
+        let (lane, wire) = self.encode_and_chain(frame).await?;
+        self.lane_channels.send_with_retry(lane, wire).await.map_err(|_| LaneShutdown)
+    }
+
+    /// Like [`Self::emit`], but the wire bytes go on the bulk channel: a
+    /// STREAM_FIN must follow its transfer's chunks, which take that
+    /// channel.
+    pub async fn emit_after_bulk(
+        &self,
+        frame: OutboundFrame,
+        bulk_wire_tx: &crossbeam::channel::Sender<BulkFrame>,
+    ) -> Result<(), LaneShutdown> {
+        let (_, wire) = self.encode_and_chain(frame).await?;
+        bulk_wire_tx.send(BulkFrame::Plain(wire)).map_err(|_| LaneShutdown)
+    }
+
+    /// Send `inbound_link`, then emit every queued outbound frame.
+    async fn drain_and_emit_audit(&mut self, inbound_link: LinkInput) -> Result<(), LaneShutdown> {
         // Send inbound audit LinkInput — NEVER try_send
         if self.audit_tx.capacity() == 0 {
             crate::v4::bulk::counters::DIAG_AUDIT_TX_BACKPRESSURE
@@ -263,89 +273,110 @@ impl FrameLoop {
             "frame_loop: sending inbound audit link to audit_merge"
         );
         self.audit_tx
-            .send(AuditLinkDirection::Inbound(inbound_link))
+            .send(ChainInput::Inbound(inbound_link))
             .await
             .map_err(|_| LaneShutdown)?;
 
-        // Encode and send each outbound frame
-        let outbound_count = self.outbound.len();
-        if outbound_count > 0 {
-            tracing::debug!(
-                outbound_count,
-                "frame_loop: encoding outbound frames from process_frame"
-            );
+        for frame_out in std::mem::take(&mut self.outbound) {
+            self.emit(frame_out).await?;
         }
-        for frame_out in self.outbound.drain(..) {
-            let lane = frame_out.lane();
-
-            if frame_out.is_data_frame() {
-                let ewa = self.encoder.encode_with_audit(&frame_out);
-                tracing::debug!(
-                    session_seq = ewa.link_input.session_seq,
-                    lane = ?ewa.lane,
-                    "frame_loop: outbound data frame encoded"
-                );
-                self.audit_tx
-                    .send(AuditLinkDirection::Outbound(ewa.link_input))
-                    .await
-                    .map_err(|_| LaneShutdown)?;
-                self.lane_channels
-                    .send_with_retry(ewa.lane, ewa.encoded.into_wire_bytes())
-                    .await
-                    .map_err(|_| LaneShutdown)?;
-            } else {
-                let encoded = self.small_encoder.encode_small(
-                    &self.encoder,
-                    lane,
-                    frame_out.class_byte(),
-                    frame_out.kind_byte(),
-                    frame_out.payload_bytes(),
-                );
-                let wire_bytes = encoded.wire.to_vec();
-                let out_link = encoded.link_input;
-                tracing::debug!(
-                    session_seq = out_link.session_seq,
-                    ?lane,
-                    "frame_loop: outbound small frame encoded"
-                );
-
-                self.audit_tx
-                    .send(AuditLinkDirection::Outbound(out_link))
-                    .await
-                    .map_err(|_| LaneShutdown)?;
-                self.lane_channels
-                    .send_with_retry(lane, wire_bytes)
-                    .await
-                    .map_err(|_| LaneShutdown)?;
-            }
-        }
-
         Ok(())
     }
 }
 
-// ── Helpers ─────────────────────────────────────────────────────
+/// Why a lane ended its loop.
+#[derive(Debug)]
+pub enum LaneExit {
+    /// A channel the lane sends on is closed.
+    Closed,
+    /// A frame's effect could not be applied and the session cannot
+    /// continue without it.
+    Fatal(HandlerError),
+}
 
-/// Extract (class, kind, handler_payload) from a verified frame.
-/// Data lane: class/kind in stream header, payload is the full plaintext.
-/// Other lanes: plaintext starts with [class, kind, ...], skip 2.
-pub(crate) fn extract_class_kind(frame: &VerifiedFrame) -> Option<(u8, u8, &[u8])> {
-    if let Some(ref h) = frame.header {
-        Some((h.frame_class as u8, h.frame_kind as u8, frame.plaintext.as_slice()))
-    } else if frame.plaintext.len() >= 2 {
-        Some((frame.plaintext[0], frame.plaintext[1], &frame.plaintext[2..]))
-    } else {
-        None
+// ── Frame parts ─────────────────────────────────────────────────
+
+/// A verified frame split into what dispatch decides on.
+#[derive(Debug, Clone, Copy)]
+pub struct FrameParts<'a> {
+    /// The frame's type, parsed once.
+    pub frame: FrameType,
+    /// The handler's payload: after the class and kind bytes, or the whole
+    /// plaintext of a stream frame (whose header carries them).
+    pub payload: &'a [u8],
+    /// The frame's decrypted buffer, which `payload` is a view of: a
+    /// handler that hands the application bytes slices them from it.
+    pub buffer: &'a bytes::Bytes,
+    pub header: Option<&'a crate::v4::codec::header::StreamHeaderInfo>,
+    /// The frame's envelope session_seq: its place in the peer's send
+    /// order.
+    pub session_seq: u64,
+    /// An AUDIT_REPLAY's verified links (`VerifiedFrame::replayed`).
+    pub replayed: Option<&'a Arc<[LinkInput]>>,
+}
+
+impl<'a> FrameParts<'a> {
+    /// Split `frame` by the type the read task identified it as
+    /// (`control_loop::identify`).
+    ///
+    /// # Errors
+    ///
+    /// `Codec` when a frame without a header is shorter than its class and
+    /// kind; `ClassUnknown` or `KindUnknown` for bytes naming no frame
+    /// type; `LaneMismatch` for a stream header naming another class.
+    pub fn of(frame: &'a VerifiedFrame) -> Result<Self, HandlerError> {
+        let frame_type = frame.frame_type?;
+        let payload = match (&frame.header, &frame.plaintext[..]) {
+            // A stream frame's class and kind are in its header.
+            (Some(_), whole) => whole,
+            (None, [_, _, payload @ ..]) => payload,
+            (None, short) => return Err(Unidentified::Truncated { remaining: short.len() }.into()),
+        };
+        Ok(Self {
+            frame: frame_type,
+            payload,
+            buffer: &frame.plaintext,
+            header: frame.header.as_ref(),
+            session_seq: frame.envelope.session_seq,
+            replayed: frame.replayed.as_ref(),
+        })
     }
 }
 
-/// Extract (class, kind) for the state gate check only.
-fn extract_class_kind_for_gate(frame: &VerifiedFrame) -> Option<(u8, u8)> {
-    if let Some(ref h) = frame.header {
-        Some((h.frame_class as u8, h.frame_kind as u8))
-    } else if frame.plaintext.len() >= 2 {
-        Some((frame.plaintext[0], frame.plaintext[1]))
-    } else {
-        None
+/// The peer's answer to a refused `frame`, carrying the error's failure
+/// code: a STREAM_NACK naming the chunk for a stream frame, a CHANNEL_NACK
+/// naming the frame's session sequence otherwise. Neither ends the session.
+fn refusal(frame: &VerifiedFrame, error: &HandlerError) -> Option<OutboundFrame> {
+    match &frame.header {
+        Some(h) => stream_nack(h.stream_id, h.chunk_index, error),
+        None => {
+            let detail = error.to_string();
+            // Naming the refused datagram's message id lets its sender's
+            // waiter resolve at once; any other frame is named by its
+            // session sequence alone (the nil id).
+            let rejected_message_id = FrameParts::of(frame)
+                .ok()
+                .and_then(|parts| match parts.frame {
+                    FrameType::Datagram(kind) => {
+                        crate::v4::codec::datagram::message_id(kind, parts.payload).ok().flatten()
+                    }
+                    FrameType::Channel(_) | FrameType::Stream(_) | FrameType::Audit(_) | FrameType::Handoff(_) => None,
+                })
+                .unwrap_or_else(uuid::Uuid::nil);
+            let nack = crate::v4::codec::channel::nack::NackPayload {
+                reason_code: error.failure_code(),
+                rejected_message_id,
+                session_seq_rejected: frame.envelope.session_seq,
+                detail,
+            };
+            let payload = Payload::try_write(|buf| crate::v4::codec::channel::nack::encode(&nack, buf)).ok()?;
+            Some(OutboundFrame::Channel { kind: crate::v4::wire::frame_kind::ChannelKind::Nack, payload })
+        }
     }
+}
+
+/// A STREAM_NACK refusing chunk `chunk_index` of `stream_id` with
+/// `error`'s failure code.
+pub(crate) fn stream_nack(stream_id: u8, chunk_index: u32, error: &HandlerError) -> Option<OutboundFrame> {
+    OutboundFrame::stream_nack(stream_id, chunk_index, error.failure_code(), error.to_string()).ok()
 }

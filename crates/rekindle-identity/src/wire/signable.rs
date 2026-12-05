@@ -151,12 +151,14 @@ impl Hlc {
     /// Current wall-clock time with logical 0. For use in non-HLC-tracked
     /// contexts (origination, manual operations). Production code should
     /// use a proper HLC implementation that maintains the logical counter.
+    /// Past `u64::MAX` nanoseconds (year 2554) the physical time saturates
+    /// rather than wrapping to an earlier instant.
     pub fn now() -> Self {
         let ns = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
-            .as_nanos() as u64;
-        Self { physical_ns: ns, logical: 0 }
+            .as_nanos();
+        Self { physical_ns: u64::try_from(ns).unwrap_or(u64::MAX), logical: 0 }
     }
 
     /// Encode into a CBOR buffer.

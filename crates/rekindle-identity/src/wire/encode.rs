@@ -30,30 +30,27 @@ const MAJOR_ARRAY: u8 = 4;    // major 4
 /// - Larger: initial byte + 8 argument bytes (9 bytes total)
 ///
 /// This function is the single point where width selection happens.
-/// Every encoding function below delegates to it. If this function is
-/// correct, every output is minimal-width by construction.
+/// Every encoding function below delegates to it. Each width is chosen by
+/// the narrowest lossless conversion of `value`, so every output is
+/// minimal-width by construction.
 pub fn head(buf: &mut Vec<u8>, major: u8, value: u64) {
     let mt = major << 5;
-    match value {
-        0..=23 => {
-            buf.push(mt | value as u8);
-        }
-        24..=255 => {
+    if let Ok(byte) = u8::try_from(value) {
+        if byte <= 23 {
+            buf.push(mt | byte);
+        } else {
             buf.push(mt | 24);
-            buf.push(value as u8);
+            buf.push(byte);
         }
-        256..=65535 => {
-            buf.push(mt | 25);
-            buf.extend_from_slice(&(value as u16).to_be_bytes());
-        }
-        65536..=4_294_967_295 => {
-            buf.push(mt | 26);
-            buf.extend_from_slice(&(value as u32).to_be_bytes());
-        }
-        _ => {
-            buf.push(mt | 27);
-            buf.extend_from_slice(&value.to_be_bytes());
-        }
+    } else if let Ok(short) = u16::try_from(value) {
+        buf.push(mt | 25);
+        buf.extend_from_slice(&short.to_be_bytes());
+    } else if let Ok(word) = u32::try_from(value) {
+        buf.push(mt | 26);
+        buf.extend_from_slice(&word.to_be_bytes());
+    } else {
+        buf.push(mt | 27);
+        buf.extend_from_slice(&value.to_be_bytes());
     }
 }
 
@@ -98,7 +95,7 @@ pub fn null(buf: &mut Vec<u8>) {
 }
 
 /// Encode an optional value: null if None, delegate to `encode_fn` if Some.
-pub fn optional<F>(buf: &mut Vec<u8>, value: &Option<impl AsRef<[u8]>>, encode_fn: F)
+pub fn optional<F>(buf: &mut Vec<u8>, value: Option<&impl AsRef<[u8]>>, encode_fn: F)
 where
     F: FnOnce(&mut Vec<u8>, &[u8]),
 {
@@ -124,7 +121,7 @@ pub fn text_precomputed(s: &str) -> Vec<u8> {
 pub fn hlc(buf: &mut Vec<u8>, physical_ns: u64, logical: u32) {
     array_head(buf, 2);
     unsigned(buf, physical_ns);
-    unsigned(buf, logical as u64);
+    unsigned(buf, u64::from(logical));
 }
 
 /// Encode a 64-byte Ed25519 signature as a CBOR byte string.

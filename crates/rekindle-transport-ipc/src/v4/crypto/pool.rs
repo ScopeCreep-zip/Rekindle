@@ -8,9 +8,8 @@
 //! cores (not HT siblings) to avoid AES-NI port contention between
 //! hyperthreads sharing the same execution unit.
 //!
-//! Build once at server/client startup, share via `Arc<ThreadPool>`
-//! across all connections. Multiple clients in the same process share
-//! the same pool via the `encrypt_pool` parameter on `IpcClient::connect`.
+//! A process builds one, as part of its `bulk::BulkResources`, which
+//! every server and client connection in it shares.
 
 use std::sync::Arc;
 use rayon::ThreadPool;
@@ -60,10 +59,32 @@ fn detect_physical_cores() -> Vec<usize> {
 }
 
 /// Cached physical core IDs. Computed once per process.
-pub fn cached_physical_cores() -> &'static Vec<usize> {
+pub fn cached_physical_cores() -> &'static [usize] {
     use std::sync::OnceLock;
     static CORES: OnceLock<Vec<usize>> = OnceLock::new();
     CORES.get_or_init(detect_physical_cores)
+}
+
+/// Allow the calling thread to run on `cpus` and on no other CPU.
+///
+/// # Errors
+///
+/// The kernel's refusal: none of `cpus` is one the process may use.
+#[cfg(target_os = "linux")]
+#[allow(unsafe_code)]
+fn keep_thread_to(cpus: &[usize]) -> std::io::Result<()> {
+    // SAFETY: a `cpu_set_t` is a bit mask, for which all zeroes is the
+    // empty set.
+    let mut set = unsafe { std::mem::zeroed::<libc::cpu_set_t>() };
+    let capacity = 8 * std::mem::size_of::<libc::cpu_set_t>();
+    for cpu in cpus.iter().copied().filter(|cpu| *cpu < capacity) {
+        // SAFETY: `cpu` is within the set's bits (filtered above).
+        unsafe { libc::CPU_SET(cpu, &mut set) };
+    }
+    // SAFETY: pid 0 names the calling thread; `set` is a `cpu_set_t` of
+    // the size passed, which the kernel only reads.
+    let refused = unsafe { libc::sched_setaffinity(0, std::mem::size_of::<libc::cpu_set_t>(), &raw const set) };
+    if refused == 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) }
 }
 
 /// Compute the number of encrypt workers.
@@ -108,50 +129,31 @@ fn should_pin_workers() -> bool {
 /// physical cores on machines with >4 cores.
 ///
 /// `override_workers`: pass 0 for auto-detect, or a specific count.
-#[allow(unsafe_code)]
 pub fn build_encrypt_pool(override_workers: usize) -> Arc<ThreadPool> {
     let workers = encrypt_workers(override_workers);
     Arc::new(
         rayon::ThreadPoolBuilder::new()
             .num_threads(workers)
             .stack_size(8 * 1024 * 1024)
-            .thread_name(|i| format!("rekindle-v3-encrypt-{i}"))
-            .start_handler({
-                let cores = cached_physical_cores().clone();
-                let pin = should_pin_workers();
-                move |idx| {
-                    #[cfg(target_os = "linux")]
-                    {
-                        if pin {
-                            if let Some(&target_cpu) = cores.get(idx) {
-                                unsafe {
-                                    let mut set = std::mem::zeroed::<libc::cpu_set_t>();
-                                    libc::CPU_SET(target_cpu, &mut set);
-                                    libc::sched_setaffinity(
-                                        0,
-                                        std::mem::size_of::<libc::cpu_set_t>(),
-                                        &raw const set,
-                                    );
-                                }
-                            }
+            .thread_name(|i| format!("rekindle-v4-encrypt-{i}"))
+            .start_handler(|worker| {
+                #[cfg(target_os = "linux")]
+                if should_pin_workers() {
+                    if let Some(core) = cached_physical_cores().get(worker) {
+                        if let Err(error) = keep_thread_to(std::slice::from_ref(core)) {
+                            tracing::warn!(worker, core, %error, "encrypt worker not pinned to its core");
                         }
                     }
-                    let _ = idx;
-                    let _ = pin;
                 }
+                #[cfg(not(target_os = "linux"))]
+                let _ = worker;
             })
-            .panic_handler(|err| {
-                let msg = if let Some(s) = err.downcast_ref::<&str>() {
-                    s.to_string()
-                } else if let Some(s) = err.downcast_ref::<String>() {
-                    s.clone()
-                } else {
-                    "unknown panic payload".to_string()
-                };
-                tracing::error!(panic = %msg, "v3 encrypt worker panicked");
+            .panic_handler(|payload| {
+                let message = crate::v4::io::panic_message(&*payload);
+                tracing::error!(panic = message, "encrypt worker panicked");
             })
             .build()
-            .expect("failed to build v3 encryption thread pool"),
+            .expect("failed to build the encryption thread pool"),
     )
 }
 

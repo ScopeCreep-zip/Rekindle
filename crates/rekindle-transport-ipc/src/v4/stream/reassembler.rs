@@ -7,7 +7,7 @@
 //! Merkle aggregator: BLAKE3(digest_0 || digest_1 || ... || digest_N).
 //! Content hash verification compares the aggregated root against the sender's hash.
 
-use rekindle_transport_buff::ReorderRing;
+use rekindle_transport_buff::{PublishError, ReorderRing};
 
 use crate::v4::io::lane_channels::PlaintextBuf;
 
@@ -18,8 +18,82 @@ pub struct ChunkEntry {
     pub digest: [u8; 32],
 }
 
+/// Why a chunk was not taken.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChunkRefused {
+    /// The chunk lies beyond the reorder window: at or beyond `high`.
+    OutsideWindow { chunk_index: u32, high: u64 },
+    /// A chunk with this index was already taken: held, or delivered.
+    Duplicate { chunk_index: u32 },
+    /// The chunk's stream is not open and holds as many early chunks as
+    /// allowed (`stream::inbound`).
+    EarlyOverflow { chunk_index: u32 },
+    /// The transfer was stated to have `chunks` chunks (its final size);
+    /// this chunk lies at or beyond that end.
+    BeyondEnd { chunk_index: u32, chunks: u32 },
+    /// A second statement of the transfer's end disagrees with the first.
+    EndChanged { stated: u32, now: u32 },
+    /// The chunk was sent before the OPEN (or RESUME) of the transfer now
+    /// on its stream: it belongs to an earlier transfer.
+    Stale { chunk_index: u32 },
+}
+
+impl ChunkRefused {
+    /// The chunk index the refusal names; 0 for a changed end, which names
+    /// no chunk.
+    #[must_use]
+    pub fn chunk_index(self) -> u32 {
+        match self {
+            Self::OutsideWindow { chunk_index, .. }
+            | Self::Duplicate { chunk_index }
+            | Self::EarlyOverflow { chunk_index }
+            | Self::BeyondEnd { chunk_index, .. }
+            | Self::Stale { chunk_index } => chunk_index,
+            Self::EndChanged { .. } => 0,
+        }
+    }
+}
+
+/// How far a transfer's delivery got: what a resume continues from. The
+/// digest aggregator travels with it, so a resumed transfer's content hash
+/// and byte count cover the whole transfer, as the sender's do.
+#[derive(Clone)]
+pub struct Progress {
+    /// Every chunk below this is delivered.
+    pub next_chunk: u64,
+    /// The bytes those chunks hold.
+    pub bytes: u64,
+    digests: blake3::Hasher,
+}
+
+impl Progress {
+    /// Nothing delivered: a new transfer.
+    #[must_use]
+    pub fn start() -> Self {
+        Self { next_chunk: 0, bytes: 0, digests: blake3::Hasher::new() }
+    }
+
+    /// The content hash of the chunks delivered (partial Merkle root).
+    #[must_use]
+    pub fn content_hash(&self) -> [u8; 32] {
+        *self.digests.finalize().as_bytes()
+    }
+}
+
+impl std::fmt::Debug for Progress {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Progress")
+            .field("next_chunk", &self.next_chunk)
+            .field("bytes", &self.bytes)
+            .field("content_hash", &hex::encode(&self.content_hash()[..8]))
+            .finish()
+    }
+}
+
 pub struct Reassembler {
     ring: ReorderRing<ChunkEntry>,
+    /// The first chunk index: 0, or the resume point.
+    first: u64,
     delivered_bytes: u64,
     /// Merkle aggregator — feeds 32-byte per-chunk digests sequentially.
     /// The final hash is BLAKE3 over the concatenation of all chunk digests
@@ -28,123 +102,121 @@ pub struct Reassembler {
 }
 
 impl Reassembler {
-    /// Create a reassembler with the given reorder window.
-    /// `window` must be a power of two (ReorderRing requirement).
-    pub fn new(window: usize) -> Self {
+    /// A reassembler continuing from `from` ([`Progress::start`] for a new
+    /// transfer, a suspended transfer's progress for a resumed one),
+    /// reordering within `window` (a power of two, the ReorderRing
+    /// requirement).
+    #[must_use]
+    pub fn new(window: usize, from: Progress) -> Self {
         Self {
-            ring: ReorderRing::new(window),
-            delivered_bytes: 0,
-            digest_aggregator: blake3::Hasher::new(),
+            ring: ReorderRing::new_with_base(window, from.next_chunk),
+            first: from.next_chunk,
+            delivered_bytes: from.bytes,
+            digest_aggregator: from.digests,
         }
     }
 
-    /// Create a reassembler starting at an arbitrary chunk index.
-    /// Used for resume-after-reconnect (BULK_RESUME).
-    pub fn new_from_offset(window: usize, start_chunk: u32) -> Self {
-        Self {
-            ring: ReorderRing::new_with_base(window, start_chunk as u64),
-            delivered_bytes: 0,
-            digest_aggregator: blake3::Hasher::new(),
+    /// How far delivery got.
+    #[must_use]
+    pub fn progress(&self) -> Progress {
+        Progress {
+            next_chunk: self.ring.next_deliver(),
+            bytes: self.delivered_bytes,
+            digests: self.digest_aggregator.clone(),
         }
     }
 
-    /// Insert a chunk with its pre-computed digest.
+    /// Insert a chunk with its digest; the chunks now deliverable, a
+    /// contiguous run in index order.
     ///
-    /// Returns delivered chunks as a contiguous prefix in chunk-index order.
-    /// Zero per-item allocation: the ReorderRing publishes into a fixed-size
-    /// slot array and drains without touching the allocator.
+    /// # Errors
+    ///
+    /// `OutsideWindow` or `Duplicate`; the chunk is not taken.
     pub fn insert_with_digest(
         &mut self,
         chunk_index: u32,
         data: PlaintextBuf,
         digest: [u8; 32],
-    ) -> Vec<(u32, PlaintextBuf)> {
-        let seq = chunk_index as u64;
-        let entry = ChunkEntry { data, digest };
-
-        // Fast path: in-order delivery when nothing is buffered.
-        match self.ring.try_deliver_direct(seq, entry) {
-            Ok(entry) => {
-                let mut delivered = Vec::new();
-                self.deliver(chunk_index, entry, &mut delivered);
-                self.drain_into(&mut delivered);
-                return delivered;
-            }
-            Err(entry) => {
-                if self.ring.publish(seq, entry).is_err() {
-                    return vec![];
-                }
-            }
+    ) -> Result<Vec<(u32, PlaintextBuf)>, ChunkRefused> {
+        let seq = u64::from(chunk_index);
+        // Below the delivered run: the sender repeated a chunk already
+        // delivered. The transfer is intact.
+        if seq < self.ring.next_deliver() {
+            return Err(ChunkRefused::Duplicate { chunk_index });
         }
-
+        let entry = ChunkEntry { data, digest };
+        let Self { ring, delivered_bytes, digest_aggregator, .. } = self;
         let mut delivered = Vec::new();
-        self.drain_into(&mut delivered);
-        delivered
+        let mut accept = |seq: u64, entry: ChunkEntry| {
+            *delivered_bytes += entry.data.len() as u64;
+            digest_aggregator.update(&entry.digest);
+            let index = u32::try_from(seq).expect("ring sequences are chunk indices");
+            delivered.push((index, entry.data));
+        };
+        // Fast path: in-order delivery when nothing is buffered.
+        match ring.try_deliver_direct(seq, entry) {
+            Ok(entry) => accept(seq, entry),
+            Err(entry) => match ring.publish(seq, entry) {
+                Ok(()) => {}
+                Err(PublishError::Overflow { high, .. }) => return Err(ChunkRefused::OutsideWindow { chunk_index, high }),
+                Err(PublishError::Occupied { .. }) => return Err(ChunkRefused::Duplicate { chunk_index }),
+            },
+        }
+        ring.drain_contiguous(&mut accept);
+        Ok(delivered)
     }
 
-    /// Drain the contiguous prefix from the ring into the output vec.
-    fn drain_into(&mut self, out: &mut Vec<(u32, PlaintextBuf)>) {
-        self.ring.drain_contiguous(|seq, entry| {
-            let idx = seq as u32;
-            tracing::debug!(
-                chunk_index = idx,
-                chunk_len = entry.data.len(),
-                digest = %hex::encode(&entry.digest[..8]),
-                "reassembler: delivering chunk digest to aggregator"
-            );
-            self.delivered_bytes += entry.data.len() as u64;
-            self.digest_aggregator.update(&entry.digest);
-            out.push((idx, entry.data));
-        });
+    /// The next chunk index to deliver: every chunk below it is delivered.
+    #[must_use]
+    pub fn next_expected(&self) -> u64 {
+        self.ring.next_deliver()
     }
 
-    fn deliver(
-        &mut self,
-        idx: u32,
-        entry: ChunkEntry,
-        out: &mut Vec<(u32, PlaintextBuf)>,
-    ) {
-        tracing::debug!(
-            chunk_index = idx,
-            chunk_len = entry.data.len(),
-            digest = %hex::encode(&entry.digest[..8]),
-            "reassembler: delivering chunk digest to aggregator"
-        );
-        self.delivered_bytes += entry.data.len() as u64;
-        self.digest_aggregator.update(&entry.digest);
-        out.push((idx, entry.data));
-    }
-
-    pub fn next_expected(&self) -> u32 {
-        self.ring.next_deliver() as u32
-    }
-
+    #[must_use]
     pub fn buffered_count(&self) -> usize {
         self.ring.stored_count()
     }
 
+    /// The chunks held above [`Self::next_expected`], in index order: the
+    /// gap blocks of a selective acknowledgement. Scans the reorder window
+    /// only while something is held.
+    pub fn held(&self) -> impl Iterator<Item = u32> + '_ {
+        let start = self.ring.next_deliver();
+        let end = if self.ring.has_buffered() { self.ring.window_high() } else { start };
+        (start..end).filter(|seq| self.ring.is_filled(*seq)).filter_map(|seq| u32::try_from(seq).ok())
+    }
+
+    /// The highest chunk index taken so far (delivered or held); `None`
+    /// before any.
+    #[must_use]
+    pub fn highest_taken(&self) -> Option<u32> {
+        let next = self.ring.next_deliver();
+        let delivered = (next > self.first).then(|| u32::try_from(next - 1).ok()).flatten();
+        self.held().last().max(delivered)
+    }
+
+    #[must_use]
     pub fn total_bytes(&self) -> u64 {
         self.delivered_bytes
     }
 
+    /// Whether chunks `..total_chunks` are all delivered.
+    #[must_use]
     pub fn is_complete(&self, total_chunks: u32) -> bool {
-        self.ring.next_deliver() >= total_chunks as u64 && !self.ring.has_buffered()
+        self.ring.next_deliver() >= u64::from(total_chunks) && !self.ring.has_buffered()
     }
 
     /// Verify the Merkle content hash against the sender's hash.
     /// All-zero hash skips verification (streaming generation, hash unknown).
+    ///
+    /// # Errors
+    ///
+    /// `Mismatch` with both roots.
     pub fn verify_content_hash(&self, expected: &[u8; 32]) -> Result<(), ContentHashError> {
         if expected == &[0u8; 32] {
             return Ok(());
         }
         let computed = *self.digest_aggregator.finalize().as_bytes();
-        tracing::debug!(
-            expected = %hex::encode(&expected[..8]),
-            computed = %hex::encode(&computed[..8]),
-            delivered_chunks = self.ring.next_deliver(),
-            delivered_bytes = self.delivered_bytes,
-            "reassembler: verify_content_hash"
-        );
         if &computed == expected {
             Ok(())
         } else {
@@ -156,22 +228,8 @@ impl Reassembler {
                 buffered = self.ring.stored_count(),
                 "reassembler: CONTENT HASH MISMATCH"
             );
-            Err(ContentHashError::Mismatch {
-                expected: *expected,
-                computed,
-            })
+            Err(ContentHashError::Mismatch { expected: *expected, computed })
         }
-    }
-
-    /// The content hash of all chunks delivered so far (partial Merkle root).
-    pub fn partial_content_hash(&self) -> [u8; 32] {
-        *self.digest_aggregator.finalize().as_bytes()
-    }
-
-    pub fn reset(&mut self, window: usize) {
-        self.ring = ReorderRing::new(window);
-        self.delivered_bytes = 0;
-        self.digest_aggregator = blake3::Hasher::new();
     }
 }
 
@@ -181,4 +239,89 @@ pub enum ContentHashError {
         expected: [u8; 32],
         computed: [u8; 32],
     },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn chunk(byte: u8) -> (PlaintextBuf, [u8; 32]) {
+        let data = vec![byte; 4];
+        let digest = *blake3::hash(&data).as_bytes();
+        (PlaintextBuf::Owned(data.into()), digest)
+    }
+
+    fn insert(r: &mut Reassembler, index: u32) -> Result<Vec<u32>, ChunkRefused> {
+        let (data, digest) = chunk(index as u8);
+        r.insert_with_digest(index, data, digest).map(|delivered| delivered.into_iter().map(|(i, _)| i).collect())
+    }
+
+    #[test]
+    fn chunks_deliver_in_index_order() {
+        let mut r = Reassembler::new(8, Progress::start());
+        assert_eq!(insert(&mut r, 1), Ok(vec![]));
+        assert_eq!(insert(&mut r, 0), Ok(vec![0, 1]));
+        assert_eq!(insert(&mut r, 2), Ok(vec![2]));
+        assert_eq!(r.next_expected(), 3);
+        assert_eq!(r.total_bytes(), 12);
+        assert!(r.is_complete(3));
+    }
+
+    #[test]
+    fn a_chunk_outside_the_window_or_held_twice_is_refused() {
+        let mut r = Reassembler::new(4, Progress::start());
+        assert_eq!(insert(&mut r, 9), Err(ChunkRefused::OutsideWindow { chunk_index: 9, high: 4 }));
+        assert_eq!(insert(&mut r, 2), Ok(vec![]));
+        assert_eq!(insert(&mut r, 2), Err(ChunkRefused::Duplicate { chunk_index: 2 }));
+    }
+
+    #[test]
+    fn a_chunk_repeated_after_its_delivery_is_a_duplicate() {
+        let mut r = Reassembler::new(4, Progress::start());
+        for index in 0..6 {
+            assert_eq!(insert(&mut r, index), Ok(vec![index]));
+        }
+        // Delivered and still within a window's reach of the run, and
+        // delivered long before it.
+        for repeated in [5, 0] {
+            assert_eq!(insert(&mut r, repeated), Err(ChunkRefused::Duplicate { chunk_index: repeated }));
+        }
+        assert_eq!((r.next_expected(), r.total_bytes()), (6, 24), "a repeat changes nothing");
+    }
+
+    #[test]
+    fn a_resumed_transfer_continues_its_content_hash_and_byte_count() {
+        let mut whole = Reassembler::new(8, Progress::start());
+        for index in 0..4 {
+            insert(&mut whole, index).unwrap();
+        }
+        let mut first = Reassembler::new(8, Progress::start());
+        insert(&mut first, 0).unwrap();
+        insert(&mut first, 1).unwrap();
+        let suspended = first.progress();
+        assert_eq!(suspended.next_chunk, 2);
+
+        let mut resumed = Reassembler::new(8, suspended);
+        assert_eq!(resumed.highest_taken(), None);
+        assert_eq!(insert(&mut resumed, 2), Ok(vec![2]));
+        assert_eq!(resumed.highest_taken(), Some(2));
+        insert(&mut resumed, 3).unwrap();
+        assert_eq!(resumed.total_bytes(), whole.total_bytes());
+        assert_eq!(resumed.progress().content_hash(), whole.progress().content_hash());
+        assert!(resumed.verify_content_hash(&whole.progress().content_hash()).is_ok());
+    }
+
+    #[test]
+    fn held_names_the_chunks_above_the_delivered_run() {
+        let mut r = Reassembler::new(16, Progress::start());
+        for index in [0, 3, 4, 9] {
+            insert(&mut r, index).unwrap();
+        }
+        assert_eq!(r.held().collect::<Vec<_>>(), [3, 4, 9]);
+        assert_eq!(r.highest_taken(), Some(9));
+        insert(&mut r, 1).unwrap();
+        insert(&mut r, 2).unwrap();
+        assert_eq!(r.held().collect::<Vec<_>>(), [9]);
+        assert_eq!(r.next_expected(), 5);
+    }
 }

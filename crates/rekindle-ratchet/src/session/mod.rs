@@ -251,7 +251,7 @@ impl DoubleRatchetState {
     /// Same three KDFs as Initiator (commutative DH produces same outputs).
     /// Swapped assignment: Responder sends on chain_b, receives on chain_a.
     pub fn init_responder(
-        sk: Zeroizing<[u8; 32]>,
+        sk: &Zeroizing<[u8; 32]>,
         our_spk_seed: Zeroizing<[u8; 32]>,
         our_spk_pub: [u8; 32],
         their_ratchet_dh_pub: [u8; 32],
@@ -260,7 +260,7 @@ impl DoubleRatchetState {
 
         let our_key = dh::reusable_from_seed(&our_spk_seed)?;
         let dh_out = dh::ratchet_agree(&our_key, &their_ratchet_dh_pub)?;
-        let (rk, chain_a, hk_a) = kdf::kdf_rk_he(&sk, &dh_out)?;
+        let (rk, chain_a, hk_a) = kdf::kdf_rk_he(sk, &dh_out)?;
         let (rk2, chain_b, hk_b) = kdf::kdf_rk_he(&rk, &dh_out)?;
         let (rk3, nhk_a, nhk_b) = kdf::kdf_rk_he(&rk2, &dh_out)?;
 

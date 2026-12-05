@@ -1,6 +1,13 @@
 mod harness;
+mod handshake;
+mod adversarial;
+mod audit;
+mod admission;
+mod server_lifecycle;
 mod datagram;
+mod refusals;
 mod bulk;
+mod transfers;
 mod lifecycle;
 mod heartbeat;
 mod rotation;

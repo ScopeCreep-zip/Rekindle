@@ -8,6 +8,5 @@ pub mod resume_deny;
 pub mod reference;
 pub mod credit;
 pub mod cancel;
-pub mod cancel_ack;
 pub mod reset;
 pub mod fault;

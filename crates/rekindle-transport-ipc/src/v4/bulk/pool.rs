@@ -1,375 +1,818 @@
-//! mmap-backed buffer pool on `SlabPool<MmapSlab, ImmediateReturn, MmapSlabLifecycle>`.
+//! The buffers bulk packets are sent from and received into.
 //!
-//! The buffer never crosses a thread. The `SlabGuard` is `!Send` by
-//! construction and stays on the ring thread. Cross-thread payloads are
-//! `Vec<u8>` bytes, not pooled buffers. The byte→buffer copy happens on
-//! the ring thread immediately before io_uring submission.
+//! # The rule
 //!
-//! `ImmediateReturn` is the correct gate because AF_UNIX copies on send
-//! (`IORING_OP_SEND_ZC` silently falls back to copying on AF_UNIX). The
-//! buffer is reusable the instant the send CQE returns. When a non-AF_UNIX
-//! transport is added, `ImmediateReturn` is swapped to `IoUringNotifGate`
-//! — a generic-parameter change, not a re-architecture.
+//! A connection's read task and write task never map, unmap or first touch
+//! memory. Each of those takes a lock on the process's address space, held
+//! by every other thread of the process that allocates or frees; an I/O
+//! task that waits on it stops its whole connection, heartbeat included,
+//! for as long as the rest of the process keeps it busy.
 //!
-//! Slabs are backed by `mmap(MAP_ANONYMOUS | MAP_PRIVATE | MAP_POPULATE)`
-//! with `MADV_DONTDUMP` and `MADV_DONTFORK`. Volatile zeroize on reset.
-//! Stable base addresses enable `io_uring register_buffers`.
+//! So a pool has a fixed number of buffers of one fixed size, and:
+//!
+//! - a buffer is made, and every page of it touched, on the thread that
+//!   builds the pool or on a bulk worker, never on an I/O task;
+//! - a buffer handed out is resident: writing to it faults nothing in;
+//! - a buffer is never given back to the allocator while its pool lives: a
+//!   [`WireBuf`] dropped anywhere returns to the pool it came from;
+//! - a pool with no buffer free makes its taker wait. That is the
+//!   backpressure: the sender's application waits for the wire, and an
+//!   unread packet holds the peer back through the socket.
+//!
+//! Buffers are made as they are first needed, up to the pool's count, so a
+//! process that never moves bulk data holds none.
+//!
+//! # Whose turn
+//!
+//! Every taker of a pool waits in one place, a task that awaits and a read
+//! task alike, and a buffer that becomes free is handed to one of them
+//! directly: it is never put back for whoever asks next while a taker that
+//! may take it waits, so no later taker takes it first.
+//!
+//! Which one is decided by the class each taker carries and the pool's
+//! [`Policy`] ([`super::class`]); within a class, takers are served in the
+//! order they began to wait.
+//!
+//! # Two pools
+//!
+//! Sending and receiving draw on separate pools ([`super::BulkResources`]).
+//! A sent buffer is free again when the peer has acknowledged its packet,
+//! which this end learns by reading; a received one when the application
+//! lets go of it. With one pool, buffers held for sending could leave the
+//! read task none to read the acknowledgements into.
 
+use std::collections::VecDeque;
+use std::future::Future;
+use std::ops::Deref;
+use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::task::{Context, Poll, Waker};
 
-use rekindle_transport_buff::traits::{ImmediateReturn, SlotLifecycle};
-use rekindle_transport_buff::SlabPool;
+use zeroize::Zeroize;
 
-use crate::v4::wire::constants::{AEAD_TAG_LEN, ENVELOPE_LEN, STREAM_HEADER_LEN};
+use super::class::{Class, Ledger, Policy, PolicyError};
+use super::workers::Workers;
 
-// ---------------------------------------------------------------------------
-// MmapRegion — platform-specific mmap backing
-// ---------------------------------------------------------------------------
+/// The stride at which a new buffer is written to make it resident: no
+/// larger than any page size in use, so every page is touched.
+const TOUCH_STRIDE: usize = 4096;
 
-#[cfg(unix)]
-#[allow(unsafe_code)]
-mod mmap_region {
-    use std::ptr;
+/// How many takers a pool has room to queue before its queues grow. A
+/// taker is one transfer's dispatch or one connection's read task, so
+/// this is far more than wait at once.
+const TAKERS: usize = 1024;
 
-    pub struct MmapRegion {
-        ptr: *mut u8,
-        capacity: usize,
-    }
+/// What a pool is made of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PoolShape {
+    /// The most buffers the pool ever holds.
+    pub count: usize,
+    /// The bytes of each.
+    pub capacity: usize,
+    /// How many are made by the thread that builds the pool; the rest
+    /// are made on a worker as they are first needed.
+    pub resident_at_start: usize,
+    /// Whether a returned buffer's contents are wiped: it held plaintext.
+    pub wipe: bool,
+}
 
-    // SAFETY: MmapRegion is process-private (MAP_PRIVATE), exclusively
-    // owned by one slab at a time. The raw pointer is stable (mmap regions
-    // never move) and the memory is not aliased.
-    unsafe impl Send for MmapRegion {}
-    unsafe impl Sync for MmapRegion {}
+/// Why a pool cannot be built.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PoolError {
+    /// A pool holds at least one buffer of at least one byte.
+    Empty,
+    /// The policy cannot divide the pool's buffers.
+    Policy(PolicyError),
+}
 
-    impl MmapRegion {
-        pub fn new(capacity: usize) -> Self {
-            assert!(capacity > 0, "mmap region capacity must be > 0");
-            // SAFETY: mmap with MAP_ANONYMOUS | MAP_PRIVATE creates a
-            // process-private zero-filled region. MAP_POPULATE pre-faults.
-            let ptr = unsafe {
-                libc::mmap(
-                    ptr::null_mut(),
-                    capacity,
-                    libc::PROT_READ | libc::PROT_WRITE,
-                    libc::MAP_ANONYMOUS | libc::MAP_PRIVATE | libc::MAP_POPULATE,
-                    -1,
-                    0,
-                )
-            };
-            assert_ne!(
-                ptr,
-                libc::MAP_FAILED,
-                "mmap failed: {}",
-                std::io::Error::last_os_error()
-            );
-            let ptr = ptr.cast::<u8>();
-
-            // SAFETY: ptr is a valid mmap'd region of `capacity` bytes.
-            unsafe {
-                libc::madvise(ptr.cast(), capacity, libc::MADV_DONTDUMP);
-            }
-            // SAFETY: same valid mmap'd region.
-            unsafe {
-                libc::madvise(ptr.cast(), capacity, libc::MADV_DONTFORK);
-            }
-
-            Self { ptr, capacity }
-        }
-
-        pub fn as_mut_slice(&mut self) -> &mut [u8] {
-            // SAFETY: ptr is valid for capacity bytes, exclusively owned.
-            unsafe { std::slice::from_raw_parts_mut(self.ptr, self.capacity) }
-        }
-
-        pub fn as_slice(&self) -> &[u8] {
-            // SAFETY: ptr is valid for capacity bytes.
-            unsafe { std::slice::from_raw_parts(self.ptr, self.capacity) }
-        }
-
-        pub fn capacity(&self) -> usize {
-            self.capacity
-        }
-
-        pub fn base_ptr(&self) -> *const u8 {
-            self.ptr
-        }
-    }
-
-    impl Drop for MmapRegion {
-        fn drop(&mut self) {
-            // SAFETY: ptr and capacity are from a successful mmap call.
-            unsafe {
-                libc::munmap(self.ptr.cast(), self.capacity);
-            }
+impl std::fmt::Display for PoolError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Empty => f.write_str("a buffer pool holds at least one buffer of at least one byte"),
+            Self::Policy(error) => write!(f, "buffer pool policy: {error}"),
         }
     }
 }
 
-#[cfg(not(unix))]
-mod mmap_region {
-    pub struct MmapRegion {
-        buf: Vec<u8>,
-    }
-
-    impl MmapRegion {
-        pub fn new(capacity: usize) -> Self {
-            Self {
-                buf: vec![0u8; capacity],
-            }
-        }
-        pub fn as_mut_slice(&mut self) -> &mut [u8] {
-            &mut self.buf
-        }
-        pub fn as_slice(&self) -> &[u8] {
-            &self.buf
-        }
-        pub fn capacity(&self) -> usize {
-            self.buf.len()
-        }
-        pub fn base_ptr(&self) -> *const u8 {
-            self.buf.as_ptr()
+impl std::error::Error for PoolError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Empty => None,
+            Self::Policy(error) => Some(error),
         }
     }
 }
 
-// ---------------------------------------------------------------------------
-// MmapSlab — the payload type stored in SlabPool
-// ---------------------------------------------------------------------------
+/// A fixed set of resident buffers of one size.
+#[derive(Clone)]
+pub struct WireBufPool(Arc<Pool>);
 
-/// Default slab capacity: one maximum Data lane frame.
-/// 32 (Envelope) + 32 (Header) + 16 MiB (ciphertext) + 16 (tag).
-pub const DEFAULT_SLAB_CAPACITY: usize =
-    ENVELOPE_LEN + STREAM_HEADER_LEN + (16 * 1024 * 1024) + AEAD_TAG_LEN;
-
-/// A fixed-size mmap-backed memory region with a logical length.
-/// Stable base address. Anonymous pages pass `sendpage_ok()`.
-pub struct MmapSlab {
-    region: mmap_region::MmapRegion,
-    len: usize,
+struct Pool {
+    turns: parking_lot::Mutex<Turns>,
+    /// How many of the pool's buffers have not been made yet.
+    unmade: AtomicUsize,
+    /// Whether a worker is making one.
+    making: AtomicBool,
+    shape: PoolShape,
+    workers: Workers,
+    made: AtomicU64,
+    taken: AtomicU64,
+    waits: AtomicU64,
 }
 
-impl MmapSlab {
-    pub fn capacity(&self) -> usize {
-        self.region.capacity()
-    }
-
-    pub fn len(&self) -> usize {
-        self.len
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.len == 0
-    }
-
-    pub fn as_slice(&self) -> &[u8] {
-        &self.region.as_slice()[..self.len]
-    }
-
-    pub fn as_mut_slice(&mut self) -> &mut [u8] {
-        let len = self.len;
-        &mut self.region.as_mut_slice()[..len]
-    }
-
-    /// Full-capacity mutable access for in-place fill.
-    /// Caller must call `set_len` after writing.
-    pub fn buf_mut(&mut self) -> &mut [u8] {
-        self.region.as_mut_slice()
-    }
-
-    pub fn set_len(&mut self, new_len: usize) {
-        assert!(new_len <= self.capacity());
-        self.len = new_len;
-    }
-
-    pub fn base_ptr(&self) -> *const u8 {
-        self.region.base_ptr()
-    }
-
-    fn zeroize_and_reset(&mut self) {
-        if self.len > 0 {
-            zeroize::Zeroize::zeroize(&mut self.region.as_mut_slice()[..self.len]);
-        }
-        self.len = 0;
-    }
-}
-
-// ---------------------------------------------------------------------------
-// MmapSlabLifecycle — SlotLifecycle impl for SlabPool
-// ---------------------------------------------------------------------------
-
-/// Constructs mmap-backed slabs and volatile-zeroizes on reuse.
-pub struct MmapSlabLifecycle {
-    capacity: usize,
-}
-
-impl MmapSlabLifecycle {
-    pub fn new(capacity: usize) -> Self {
-        Self { capacity }
-    }
-}
-
-impl SlotLifecycle<MmapSlab> for MmapSlabLifecycle {
-    fn construct(&self) -> MmapSlab {
-        MmapSlab {
-            region: mmap_region::MmapRegion::new(self.capacity),
-            len: 0,
-        }
-    }
-
-    fn reset(&self, slab: &mut MmapSlab) {
-        slab.zeroize_and_reset();
-    }
-}
-
-// ---------------------------------------------------------------------------
-// BufferPool — the public API wrapping SlabPool
-// ---------------------------------------------------------------------------
-
-/// Type alias for the concrete SlabPool used by the IPC transport.
-pub type IpcSlabPool = SlabPool<MmapSlab, ImmediateReturn, MmapSlabLifecycle>;
-
-/// Pre-allocated mmap-backed buffer pool. Thread-safe. Bounded.
-/// Zero-allocation after warmup.
+/// The free buffers and who waits for one.
 ///
-/// One global instance per process, shared across all connections via `Arc`.
-/// The `SlabGuard` returned by `try_acquire` is `!Send` — the buffer stays
-/// on the acquiring thread (the ring thread).
-pub struct BufferPool {
-    inner: IpcSlabPool,
-    slab_capacity: usize,
+/// Invariant: while `free` holds a buffer, no taker that may take one
+/// ([`Ledger::may_take`]) waits without a grant. A freed buffer goes to
+/// such a taker if one waits, and to `free` only if none does.
+struct Turns {
+    /// The buffers not in use: each resident, empty, of the pool's
+    /// capacity.
+    free: Vec<Vec<u8>>,
+    /// Every taker that waits or holds a grant it has not collected, by
+    /// place.
+    takers: Vec<Taker>,
+    /// Places in `takers` not in use.
+    vacant: Vec<usize>,
+    /// Per class, the places of the takers that wait, longest first.
+    waiting: [VecDeque<usize>; Class::ALL.len()],
+    /// The buffers each class holds, grants not yet collected included,
+    /// and whose turn is next.
+    ledger: Ledger,
 }
 
-impl BufferPool {
-    /// Create a send-side pool with `slab_count` slabs at the default
-    /// slab capacity (16 MiB + overhead).
-    pub fn new(slab_count: usize) -> Arc<Self> {
-        Arc::new(Self {
-            inner: SlabPool::new(
-                slab_count,
-                ImmediateReturn,
-                MmapSlabLifecycle::new(DEFAULT_SLAB_CAPACITY),
-            ),
-            slab_capacity: DEFAULT_SLAB_CAPACITY,
-        })
+#[derive(Default)]
+struct Taker {
+    /// Woken when the taker is granted a buffer.
+    waker: Option<Waker>,
+    /// The buffer granted, until the taker collects it.
+    granted: Option<Vec<u8>>,
+}
+
+impl Turns {
+    fn new(count: usize, ledger: Ledger) -> Self {
+        Self {
+            free: Vec::with_capacity(count),
+            takers: Vec::with_capacity(TAKERS),
+            vacant: Vec::with_capacity(TAKERS),
+            waiting: std::array::from_fn(|_| VecDeque::with_capacity(TAKERS)),
+            ledger,
+        }
     }
 
-    /// Create a recv-side pool with plaintext-sized slabs.
-    pub fn for_recv(slab_count: usize) -> Arc<Self> {
-        let plaintext_capacity = (crate::v4::wire::constants::MAX_BODY_LEN_DATA as usize)
-            - STREAM_HEADER_LEN
-            - AEAD_TAG_LEN;
-        Arc::new(Self {
-            inner: SlabPool::new(
-                slab_count,
-                ImmediateReturn,
-                MmapSlabLifecycle::new(plaintext_capacity),
-            ),
-            slab_capacity: plaintext_capacity,
-        })
+    /// The class of a taker that waits and may take a buffer, if there is
+    /// one: the class a buffer made now would serve.
+    fn waiting_class(&self) -> Option<Class> {
+        Class::ALL.into_iter().find(|class| self.ledger.may_take(*class) && !self.waiting[class.index()].is_empty())
     }
 
-    /// Create a pool with specific slab capacity.
-    pub fn with_capacity(slab_count: usize, slab_capacity: usize) -> Arc<Self> {
-        Arc::new(Self {
-            inner: SlabPool::new(
-                slab_count,
-                ImmediateReturn,
-                MmapSlabLifecycle::new(slab_capacity),
-            ),
-            slab_capacity,
-        })
+    /// A free buffer for a taker of `class` that has not waited, if there
+    /// is one it may take: by the invariant, nobody it would pass waits.
+    fn take_free(&mut self, class: Class) -> Option<Vec<u8>> {
+        if !self.ledger.may_take(class) {
+            return None;
+        }
+        let buffer = self.free.pop()?;
+        self.ledger.took(class);
+        Some(buffer)
     }
 
-    /// Access the underlying SlabPool directly.
-    pub fn pool(&self) -> &IpcSlabPool {
-        &self.inner
+    /// A place for a taker that begins to wait in `class`, woken by
+    /// `waker`.
+    fn wait(&mut self, class: Class, waker: Waker) -> usize {
+        let taker = Taker { waker: Some(waker), granted: None };
+        let place = match self.vacant.pop() {
+            Some(place) => {
+                self.takers[place] = taker;
+                place
+            }
+            None => {
+                self.takers.push(taker);
+                self.takers.len() - 1
+            }
+        };
+        let waiting = &mut self.waiting[class.index()];
+        if waiting.is_empty() {
+            self.ledger.rejoined(class);
+        }
+        waiting.push_back(place);
+        place
     }
 
-    /// Acquire a slab. Returns None if the pool is exhausted.
-    /// The returned `SlabGuard` is `!Send` — stays on the acquiring thread.
-    pub fn try_acquire(&self) -> Option<rekindle_transport_buff::SlabGuard<'_, MmapSlab, ImmediateReturn, MmapSlabLifecycle>> {
-        self.inner.try_acquire()
+    /// A buffer no taker holds is free: grant it to the longest waiting
+    /// taker of the class whose turn it is, whose waker is returned to be
+    /// woken once the lock is let go; with none that may take it, it is
+    /// free for whoever may next.
+    fn grant(&mut self, buffer: Vec<u8>) -> Option<Waker> {
+        let waiting = &self.waiting;
+        let Some(class) = self.ledger.next(|class| !waiting[class.index()].is_empty()) else {
+            self.free.push(buffer);
+            return None;
+        };
+        let place = self.waiting[class.index()].pop_front().expect("a class is served only while a taker of it waits");
+        let taker = &mut self.takers[place];
+        taker.granted = Some(buffer);
+        taker.waker.take()
     }
 
-    /// Release a slab back through the gate.
-    pub fn release(&self, guard: rekindle_transport_buff::SlabGuard<'_, MmapSlab, ImmediateReturn, MmapSlabLifecycle>) {
-        self.inner.release(guard);
+    /// The taker at `place` waits no longer: its place is vacant, and a
+    /// buffer it was granted and never collected is returned, held by
+    /// nobody.
+    fn leave(&mut self, class: Class, place: usize) -> Option<Vec<u8>> {
+        self.waiting[class.index()].retain(|waiting| *waiting != place);
+        let taker = std::mem::take(&mut self.takers[place]);
+        self.vacant.push(place);
+        if taker.granted.is_some() {
+            self.ledger.gave_back(class);
+        }
+        taker.granted
+    }
+}
+
+/// A pool's use so far ([`WireBufPool::stats`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PoolStats {
+    pub shape: PoolShape,
+    pub policy: Policy,
+    /// Buffers made so far, and how many of them are free now.
+    pub made: u64,
+    pub free: usize,
+    /// Buffers handed out, and how often a taker found none free.
+    pub taken: u64,
+    pub waits: u64,
+    /// Buffers held, and takers waiting for one, now: by class, in
+    /// [`Class::ALL`] order.
+    pub held: [usize; Class::ALL.len()],
+    pub waiting: [usize; Class::ALL.len()],
+}
+
+/// A buffer of `capacity` bytes with every page written once.
+fn resident(capacity: usize) -> Vec<u8> {
+    let mut buffer = Vec::with_capacity(capacity);
+    for page in buffer.spare_capacity_mut().chunks_mut(TOUCH_STRIDE) {
+        page[0].write(0);
+    }
+    buffer
+}
+
+impl WireBufPool {
+    /// A pool of the buffers `shape` describes, divided among its takers
+    /// as `policy` says, the buffers not resident at the start made on
+    /// `workers`. Call it from a thread that may wait on the allocator:
+    /// never an I/O task.
+    ///
+    /// # Errors
+    ///
+    /// When `shape` describes no buffer, or `policy` cannot divide them.
+    pub fn new(workers: Workers, shape: PoolShape, policy: Policy) -> Result<Self, PoolError> {
+        if shape.count == 0 || shape.capacity == 0 {
+            return Err(PoolError::Empty);
+        }
+        let ledger = Ledger::new(shape.count, policy).map_err(PoolError::Policy)?;
+        let pool = Self(Arc::new(Pool {
+            turns: parking_lot::Mutex::new(Turns::new(shape.count, ledger)),
+            unmade: AtomicUsize::new(shape.count),
+            making: AtomicBool::new(false),
+            shape,
+            workers,
+            made: AtomicU64::new(0),
+            taken: AtomicU64::new(0),
+            waits: AtomicU64::new(0),
+        }));
+        for _ in 0..shape.resident_at_start.min(shape.count) {
+            pool.make_one();
+        }
+        Ok(pool)
     }
 
-    /// Reclaim gate-cleared slabs back to the free list.
-    pub fn reclaim(&self) -> usize {
-        self.inner.reclaim()
+    /// The bytes each buffer holds.
+    #[must_use]
+    pub fn capacity(&self) -> usize {
+        self.0.shape.capacity
     }
 
-    /// Number of slabs currently available in the pool.
-    pub fn available(&self) -> usize {
-        self.inner.available()
+    /// The most buffers the pool will ever hold.
+    #[must_use]
+    pub fn count(&self) -> usize {
+        self.0.shape.count
     }
 
-    /// Total slab count.
-    pub fn total(&self) -> usize {
-        self.inner.capacity()
+    #[must_use]
+    pub fn stats(&self) -> PoolStats {
+        let pool = &self.0;
+        let turns = pool.turns.lock();
+        PoolStats {
+            shape: pool.shape,
+            policy: turns.ledger.policy(),
+            made: pool.made.load(Ordering::Relaxed),
+            free: turns.free.len(),
+            taken: pool.taken.load(Ordering::Relaxed),
+            waits: pool.waits.load(Ordering::Relaxed),
+            held: turns.ledger.held(),
+            waiting: std::array::from_fn(|class| turns.waiting[class].len()),
+        }
     }
 
-    /// The slab capacity this pool was constructed with.
-    pub fn slab_capacity(&self) -> usize {
-        self.slab_capacity
+    /// Make one of the buffers not yet made, if any is left to make.
+    fn make_one(&self) {
+        let pool = &self.0;
+        if pool.unmade.try_update(Ordering::AcqRel, Ordering::Acquire, |unmade| unmade.checked_sub(1)).is_err() {
+            return;
+        }
+        let buffer = resident(pool.shape.capacity);
+        pool.made.fetch_add(1, Ordering::Relaxed);
+        self.free(buffer, None);
     }
+
+    /// A resident, empty buffer is free, let go of by a taker of
+    /// `held_by` if any held it: to the taker whose turn it is, or to the
+    /// free list. The one way a buffer becomes free.
+    fn free(&self, buffer: Vec<u8>, held_by: Option<Class>) {
+        let woken = {
+            let mut turns = self.0.turns.lock();
+            if let Some(class) = held_by {
+                turns.ledger.gave_back(class);
+            }
+            turns.grant(buffer)
+        };
+        // Woken with the lock let go: a waker may run anything.
+        if let Some(waker) = woken {
+            waker.wake();
+        }
+    }
+
+    /// With some buffers not yet made, have a worker make one for a taker
+    /// of `class`, in that class's turn for the workers.
+    fn replenish(&self, class: Class) {
+        let pool = &self.0;
+        if pool.unmade.load(Ordering::Acquire) == 0 || pool.making.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let this = self.clone();
+        pool.workers.spawn(class, move || {
+            this.make_one();
+            this.0.making.store(false, Ordering::Release);
+            // Granted already, with takers still waiting and more to make.
+            let waiting = this.0.turns.lock().waiting_class();
+            if let Some(class) = waiting {
+                this.replenish(class);
+            }
+        });
+    }
+
+    /// `buffer`, out of the free list or a grant and counted as held by
+    /// `class`, as what the taker holds.
+    fn hand_out(&self, buffer: Vec<u8>, class: Class) -> WireBuf {
+        self.0.taken.fetch_add(1, Ordering::Relaxed);
+        WireBuf { inner: Some(buffer), class, pool: self.clone() }
+    }
+
+    fn fits(&self, len: usize) {
+        let capacity = self.0.shape.capacity;
+        assert!(len <= capacity, "a {len}-byte packet does not fit a {capacity}-byte buffer");
+    }
+
+    /// An empty buffer with room for `len` bytes, for a taker carrying
+    /// `class`, waiting its turn for one (the module's "Whose turn").
+    ///
+    /// # Panics
+    ///
+    /// When `len` exceeds the pool's buffer size.
+    pub fn acquire(&self, len: usize, class: Class) -> Acquire<'_> {
+        self.fits(len);
+        Acquire { pool: self, class, place: None }
+    }
+
+    /// An empty buffer with room for `len` bytes, for a taker carrying
+    /// `class`, or `None` when none is free that it may take. None is
+    /// while a taker that may take one waits: this never takes a buffer
+    /// ahead of one.
+    ///
+    /// # Panics
+    ///
+    /// When `len` exceeds the pool's buffer size.
+    #[must_use]
+    pub fn try_acquire(&self, len: usize, class: Class) -> Option<WireBuf> {
+        self.fits(len);
+        let buffer = self.0.turns.lock().take_free(class);
+        if buffer.is_none() {
+            self.replenish(class);
+        }
+        buffer.map(|buffer| self.hand_out(buffer, class))
+    }
+
+    fn release(&self, mut buffer: Vec<u8>, class: Class) {
+        let shape = self.0.shape;
+        // A buffer that was grown is another allocation than the one this
+        // pool made resident.
+        assert!(buffer.capacity() >= shape.capacity, "a pooled buffer keeps its allocation");
+        if shape.wipe {
+            buffer.as_mut_slice().zeroize();
+        }
+        buffer.clear();
+        self.free(buffer, Some(class));
+    }
+}
+
+/// A taker's wait for its turn ([`WireBufPool::acquire`]): not yet asked,
+/// then waiting in a place, then granted, then collected. Dropped before
+/// its turn comes, it leaves the wait; dropped holding a grant it never
+/// collected, the buffer goes to the next taker.
+#[must_use = "a wait for a buffer does nothing until it is polled"]
+pub struct Acquire<'pool> {
+    pool: &'pool WireBufPool,
+    class: Class,
+    /// The taker's place in the pool's wait, while it waits or holds a
+    /// grant.
+    place: Option<usize>,
+}
+
+impl Future for Acquire<'_> {
+    type Output = WireBuf;
+
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<WireBuf> {
+        let pool = self.pool;
+        let class = self.class;
+        let mut turns = pool.0.turns.lock();
+        let Some(place) = self.place else {
+            if let Some(buffer) = turns.take_free(class) {
+                drop(turns);
+                return Poll::Ready(pool.hand_out(buffer, class));
+            }
+            self.place = Some(turns.wait(class, cx.waker().clone()));
+            drop(turns);
+            pool.0.waits.fetch_add(1, Ordering::Relaxed);
+            pool.replenish(class);
+            return Poll::Pending;
+        };
+        let taker = &mut turns.takers[place];
+        match taker.granted.take() {
+            Some(buffer) => {
+                turns.vacant.push(place);
+                drop(turns);
+                self.place = None;
+                Poll::Ready(pool.hand_out(buffer, class))
+            }
+            None => {
+                if !taker.waker.as_ref().is_some_and(|waker| waker.will_wake(cx.waker())) {
+                    taker.waker = Some(cx.waker().clone());
+                }
+                Poll::Pending
+            }
+        }
+    }
+}
+
+impl Drop for Acquire<'_> {
+    fn drop(&mut self) {
+        if let Some(place) = self.place.take() {
+            let uncollected = self.pool.0.turns.lock().leave(self.class, place);
+            if let Some(buffer) = uncollected {
+                self.pool.free(buffer, None);
+            }
+        }
+    }
+}
+
+impl std::fmt::Debug for WireBufPool {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.stats().fmt(f)
+    }
+}
+
+/// A buffer of a [`WireBufPool`], empty when taken. It returns to its pool
+/// when dropped, on whichever thread drops it.
+pub struct WireBuf {
+    inner: Option<Vec<u8>>,
+    /// The class of the taker it is held for.
+    class: Class,
+    pool: WireBufPool,
+}
+
+impl WireBuf {
+    /// The buffer, to fill. It has room for what it was taken for; growing
+    /// it beyond its pool's buffer size is a bug its return panics on.
+    pub fn inner_mut(&mut self) -> &mut Vec<u8> {
+        self.inner.as_mut().expect("a WireBuf holds its buffer until it is dropped")
+    }
+}
+
+impl Deref for WireBuf {
+    type Target = [u8];
+    fn deref(&self) -> &[u8] {
+        self.inner.as_ref().expect("a WireBuf holds its buffer until it is dropped")
+    }
+}
+
+impl AsRef<[u8]> for WireBuf {
+    fn as_ref(&self) -> &[u8] {
+        self
+    }
+}
+
+impl Drop for WireBuf {
+    fn drop(&mut self) {
+        if let Some(buffer) = self.inner.take() {
+            self.pool.release(buffer, self.class);
+        }
+    }
+}
+
+static_assertions::assert_impl_all!(WireBuf: Send);
+static_assertions::assert_impl_all!(WireBufPool: Send, Sync);
+static_assertions::assert_impl_all!(Acquire<'static>: Send);
+
+/// A pool of `count` 64-byte buffers, all made, on one worker of its own.
+#[cfg(test)]
+pub(crate) fn test_pool(count: usize, policy: Policy) -> WireBufPool {
+    let threads = rayon::ThreadPoolBuilder::new().num_threads(1).build().expect("a one-thread pool");
+    let workers = Workers::new(Arc::new(threads), Policy::default()).expect("the default policy divides one thread");
+    let shape = PoolShape { count, capacity: 64, resident_at_start: count, wipe: false };
+    WireBufPool::new(workers, shape, policy).expect("the test's policy divides its pool")
 }
 
 #[cfg(test)]
 mod tests {
+    use std::num::NonZeroUsize;
+
     use super::*;
+    use crate::v4::bulk::class::{Bound, Share};
+    use crate::v4::io::wake::ReadWake;
 
-    #[test]
-    fn pool_starts_full() {
-        let pool = BufferPool::with_capacity(8, 1024);
-        assert_eq!(pool.available(), 8);
+    fn workers() -> Workers {
+        let threads = rayon::ThreadPoolBuilder::new().num_threads(1).build().expect("a one-thread pool");
+        Workers::new(Arc::new(threads), Policy::default()).expect("the default policy divides one thread")
     }
 
-    #[test]
-    fn acquire_and_release() {
-        let pool = BufferPool::with_capacity(4, 1024);
-        let guard = pool.try_acquire().unwrap();
-        assert_eq!(pool.available(), 3);
-        pool.release(guard);
-        pool.reclaim();
-        assert_eq!(pool.available(), 4);
+    fn shaped(count: usize, resident_at_start: usize, wipe: bool) -> WireBufPool {
+        let shape = PoolShape { count, capacity: 64, resident_at_start, wipe };
+        WireBufPool::new(workers(), shape, Policy::default()).expect("a pool")
     }
 
-    #[test]
-    fn try_acquire_returns_none_when_empty() {
-        let pool = BufferPool::with_capacity(1, 1024);
-        let _held = pool.try_acquire().unwrap();
-        assert_eq!(pool.available(), 0);
-        assert!(pool.try_acquire().is_none());
+    fn reserving(realtime: usize) -> Policy {
+        Policy { realtime: Bound { reserved: realtime, limit: None }, ..Policy::default() }
     }
 
-    #[test]
-    fn slab_zeroized_on_release() {
-        let pool = BufferPool::with_capacity(1, 256);
-        {
-            let mut guard = pool.try_acquire().unwrap();
-            guard.buf_mut()[..128].copy_from_slice(&[0xFF; 128]);
-            guard.set_len(128);
-            pool.release(guard);
-            pool.reclaim();
+    /// A pool of one buffer, made, and that buffer held for the class
+    /// that has no pass, so every weighted class starts level.
+    fn one_held() -> (WireBufPool, WireBuf) {
+        let pool = test_pool(1, Policy::default());
+        let held = pool.try_acquire(64, Class::Realtime).expect("the one buffer is free");
+        (pool, held)
+    }
+
+    fn pending(turn: &mut Pin<Box<Acquire<'_>>>) -> bool {
+        turn.as_mut().poll(&mut Context::from_waker(Waker::noop())).is_pending()
+    }
+
+    fn granted(turn: &mut Pin<Box<Acquire<'_>>>) -> Option<WireBuf> {
+        match turn.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
+            Poll::Ready(buffer) => Some(buffer),
+            Poll::Pending => None,
         }
-        let mut guard = pool.try_acquire().unwrap();
-        assert_eq!(guard.len(), 0);
-        assert!(
-            guard.buf_mut()[..128].iter().all(|&b| b == 0),
-            "slab must be fully zeroized after return to pool"
-        );
+    }
+
+    type Takers<'pool> = Vec<(Class, Pin<Box<Acquire<'pool>>>)>;
+
+    /// `each` takers of every class in `classes`, all waiting on `pool`,
+    /// queued class by class in the order given.
+    fn waiting<'pool>(pool: &'pool WireBufPool, classes: &[Class], each: usize) -> Takers<'pool> {
+        let mut takers = Vec::new();
+        for _ in 0..each {
+            for class in classes {
+                let mut turn = Box::pin(pool.acquire(64, *class));
+                assert!(pending(&mut turn));
+                takers.push((*class, turn));
+            }
+        }
+        takers
+    }
+
+    /// The one taker of `takers` that holds a grant, taken out of them:
+    /// its class and its buffer.
+    fn serve_one(takers: &mut Takers<'_>) -> (Class, WireBuf) {
+        let (at, buffer) = takers
+            .iter_mut()
+            .enumerate()
+            .find_map(|(at, (_, turn))| granted(turn).map(|buffer| (at, buffer)))
+            .expect("a freed buffer is granted to a waiting taker");
+        let (class, _) = takers.remove(at);
+        (class, buffer)
+    }
+
+    /// The classes of the next `grants` takers served, one buffer passing
+    /// from each to the next as it lets go.
+    fn order_served(held: WireBuf, mut takers: Takers<'_>, grants: usize) -> Vec<Class> {
+        let mut served = Vec::new();
+        let mut holding = held;
+        for _ in 0..grants {
+            drop(holding);
+            let class;
+            (class, holding) = serve_one(&mut takers);
+            served.push(class);
+        }
+        served
     }
 
     #[test]
-    fn deref_access() {
-        let pool = BufferPool::with_capacity(1, 1024);
-        let mut guard = pool.try_acquire().unwrap();
-        guard.buf_mut()[..5].copy_from_slice(b"hello");
-        guard.set_len(5);
-        assert_eq!(guard.as_slice(), b"hello");
+    fn a_buffer_returns_to_its_pool_as_the_same_allocation() {
+        let (pool, mut first) = one_held();
+        first.inner_mut().extend_from_slice(&[7; 64]);
+        let address = first.as_ptr();
+        assert!(pool.try_acquire(1, Class::Bulk).is_none(), "the pool's one buffer is taken");
+        drop(first);
+
+        let again = pool.try_acquire(64, Class::Bulk).expect("it is free again");
+        assert_eq!(again.as_ptr(), address);
+        assert!(again.is_empty(), "a buffer is empty when taken");
+        assert_eq!(pool.stats().made, 1);
+    }
+
+    #[test]
+    fn a_pool_that_held_plaintext_hands_none_of_it_on() {
+        let pool = shaped(1, 1, true);
+        let mut held = pool.try_acquire(64, Class::Bulk).expect("free");
+        held.inner_mut().extend_from_slice(&[0xAA; 64]);
+        drop(held);
+
+        let mut again = pool.try_acquire(64, Class::Bulk).expect("free again");
+        // SAFETY: the 64 bytes were initialised by the first holder and
+        // wiped on its return; reading them is what the test is for.
+        #[allow(unsafe_code)]
+        unsafe {
+            again.inner_mut().set_len(64);
+        }
+        assert_eq!(&again[..], &[0; 64]);
+    }
+
+    #[test]
+    fn buffers_beyond_the_first_are_made_on_a_worker_as_they_are_needed() {
+        let pool = shaped(3, 0, false);
+        assert_eq!(pool.stats().made, 0, "none is made until one is needed");
+
+        let runtime = tokio::runtime::Builder::new_current_thread().build().expect("a runtime");
+        let held: Vec<WireBuf> = runtime.block_on(async {
+            let mut held = Vec::new();
+            for _ in 0..3 {
+                held.push(pool.acquire(64, Class::Bulk).await);
+            }
+            held
+        });
+        let stats = pool.stats();
+        assert_eq!((stats.made, stats.free, stats.taken, stats.held), (3, 0, 3, [0, 0, 3, 0]));
+        assert!(pool.try_acquire(1, Class::Bulk).is_none(), "the pool never holds more than its count");
+        drop(held);
+        assert_eq!(pool.stats().free, 3);
+    }
+
+    #[test]
+    fn a_pool_of_no_buffer_and_a_policy_that_cannot_divide_one_are_refused() {
+        let shape = PoolShape { count: 0, capacity: 64, resident_at_start: 0, wipe: false };
+        assert_eq!(WireBufPool::new(workers(), shape, Policy::default()).err(), Some(PoolError::Empty));
+        let shape = PoolShape { count: 2, ..shape };
+        assert!(matches!(WireBufPool::new(workers(), shape, reserving(2)).err(), Some(PoolError::Policy(_))));
+    }
+
+    #[test]
+    fn a_taker_waits_for_a_buffer_to_come_back() {
+        let (pool, held) = one_held();
+        let mut turn = Box::pin(pool.acquire(64, Class::Bulk));
+        assert!(pending(&mut turn), "nothing is free while the one buffer is held");
+        assert_eq!(pool.stats().waiting, [0, 0, 1, 0]);
+        drop(held);
+        let buffer = granted(&mut turn);
+        assert!(buffer.is_some(), "the returned buffer goes to the waiter");
+        let stats = pool.stats();
+        assert_eq!((stats.waits, stats.waiting, stats.held), (1, [0; 4], [0, 0, 1, 0]));
+    }
+
+    #[test]
+    fn within_a_class_takers_are_served_in_the_order_they_began_to_wait() {
+        let (pool, held) = one_held();
+        let wakes = [ReadWake::new().unwrap(), ReadWake::new().unwrap()];
+        let [first_waker, second_waker] = wakes.each_ref().map(|wake| {
+            wake.want(true);
+            Waker::from(Arc::clone(wake))
+        });
+        let (mut first, mut second) = (std::pin::pin!(pool.acquire(64, Class::Bulk)), std::pin::pin!(pool.acquire(64, Class::Bulk)));
+        assert!(first.as_mut().poll(&mut Context::from_waker(&first_waker)).is_pending());
+        assert!(second.as_mut().poll(&mut Context::from_waker(&second_waker)).is_pending());
+
+        drop(held);
+        assert!(wakes[0].is_raised());
+        assert!(!wakes[1].is_raised(), "one buffer freed, one taker woken");
+        assert!(pool.try_acquire(64, Class::Bulk).is_none(), "a newcomer does not take what a waiting taker was granted");
+        assert!(second.as_mut().poll(&mut Context::from_waker(&second_waker)).is_pending(), "nor does a later waiter");
+
+        let Poll::Ready(buffer) = first.as_mut().poll(&mut Context::from_waker(&first_waker)) else {
+            panic!("the buffer was granted to the first taker");
+        };
+        drop(buffer);
+        assert!(wakes[1].is_raised(), "the next freed buffer wakes the next in line");
+        assert!(second.as_mut().poll(&mut Context::from_waker(&second_waker)).is_ready());
+    }
+
+    #[test]
+    fn traffic_with_a_deadline_is_served_before_everything_else_however_late_it_came() {
+        let (pool, held) = one_held();
+        let mut takers = waiting(&pool, &[Class::Interactive, Class::Bulk, Class::Background], 2);
+        takers.extend(waiting(&pool, &[Class::Realtime], 3));
+        let served = order_served(held, takers, 4);
+        assert_eq!(served, [Class::Realtime, Class::Realtime, Class::Realtime, Class::Interactive]);
+    }
+
+    #[test]
+    fn the_weighted_classes_share_buffers_by_the_pools_policy() {
+        let (pool, held) = one_held();
+        let takers = waiting(&pool, &[Class::Background, Class::Bulk, Class::Interactive], 13);
+        let served = order_served(held, takers, 13);
+        let count = |class| served.iter().filter(|served| **served == class).count();
+        assert_eq!((count(Class::Interactive), count(Class::Bulk), count(Class::Background)), (8, 4, 1));
+
+        let policy = Policy { interactive: Share::of_weight(1), bulk: Share::of_weight(3), ..Policy::default() };
+        let pool = test_pool(1, policy);
+        let held = pool.try_acquire(64, Class::Realtime).expect("free");
+        let takers = waiting(&pool, &[Class::Interactive, Class::Bulk, Class::Background], 10);
+        let served = order_served(held, takers, 10);
+        let count = |class| served.iter().filter(|served| **served == class).count();
+        assert_eq!((count(Class::Interactive), count(Class::Bulk), count(Class::Background)), (2, 6, 2));
+    }
+
+    #[test]
+    fn a_taker_that_stops_waiting_passes_its_turn_on() {
+        let (pool, held) = one_held();
+        {
+            let mut gone = Box::pin(pool.acquire(64, Class::Bulk));
+            assert!(pending(&mut gone));
+        }
+        assert_eq!(pool.stats().waiting, [0; 4]);
+        let mut next = Box::pin(pool.acquire(64, Class::Bulk));
+        assert!(pending(&mut next));
+        drop(held);
+        assert!(granted(&mut next).is_some(), "the buffer is not stranded on a taker that left");
+    }
+
+    #[test]
+    fn a_grant_never_collected_goes_to_the_next_taker() {
+        let (pool, held) = one_held();
+        let mut first = Box::pin(pool.acquire(64, Class::Bulk));
+        let mut second = Box::pin(pool.acquire(64, Class::Bulk));
+        assert!(pending(&mut first) && pending(&mut second));
+        drop(held);
+        // Granted to the first, which leaves without polling again.
+        drop(first);
+        let passed_on = granted(&mut second);
+        assert!(passed_on.is_some());
+        let stats = pool.stats();
+        assert_eq!((stats.free, stats.held), (0, [0, 0, 1, 0]));
+    }
+
+    #[test]
+    fn buffers_reserved_to_a_class_are_held_for_it_alone() {
+        let pool = test_pool(3, reserving(1));
+        let first = pool.try_acquire(64, Class::Bulk).expect("two buffers are shared");
+        let second = pool.try_acquire(64, Class::Interactive).expect("two buffers are shared");
+        assert!(pool.try_acquire(64, Class::Background).is_none(), "the third is reserved");
+        let mut waiting = Box::pin(pool.acquire(64, Class::Bulk));
+        assert!(pending(&mut waiting), "though a buffer is free");
+        assert_eq!(pool.stats().free, 1);
+
+        let realtime = pool.try_acquire(64, Class::Realtime).expect("its reserved buffer is free");
+        drop(realtime);
+        assert!(pending(&mut waiting), "a reserved buffer returned is reserved still");
+
+        drop(first);
+        let third = granted(&mut waiting);
+        assert!(third.is_some(), "a shared buffer returned goes to the one waiting");
+        drop(second);
+        assert_eq!(pool.stats().free, 2);
+    }
+
+    #[test]
+    fn a_class_holds_no_more_buffers_than_its_limit() {
+        let bulk = Share { bound: Bound { reserved: 0, limit: NonZeroUsize::new(1) }, ..Share::of_weight(4) };
+        let pool = test_pool(3, Policy { bulk, ..Policy::default() });
+        let held = pool.try_acquire(64, Class::Bulk).expect("within its limit");
+        let mut waiting = Box::pin(pool.acquire(64, Class::Bulk));
+        assert!(pending(&mut waiting), "though two buffers are free");
+        assert!(pool.try_acquire(64, Class::Interactive).is_some(), "which another class takes");
+        drop(held);
+        assert!(granted(&mut waiting).is_some(), "its own buffer returned is within its limit again");
+    }
+
+    #[test]
+    fn a_free_buffer_is_taken_at_once_when_nobody_waits() {
+        let pool = test_pool(1, Policy::default());
+        let mut turn = Box::pin(pool.acquire(64, Class::Background));
+        assert!(granted(&mut turn).is_some());
+        assert_eq!(pool.stats().waits, 0);
+    }
+
+    #[test]
+    #[should_panic(expected = "does not fit")]
+    fn a_packet_larger_than_a_buffer_is_refused() {
+        let pool = test_pool(1, Policy::default());
+        let _ = pool.try_acquire(65, Class::Bulk);
     }
 }

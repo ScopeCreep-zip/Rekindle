@@ -63,12 +63,13 @@ pub fn verify_chain(
         return Err(IdentityError::AttenuationViolation);
     }
 
-    let depth = chain.len() - 1;
-    if depth as u8 > GRANT_CHAIN_MAX_DEPTH {
-        return Err(IdentityError::GrantChainTooDeep {
-            max: GRANT_CHAIN_MAX_DEPTH,
-        });
-    }
+    // A depth that does not fit a u8 exceeds the limit; it is refused, never
+    // truncated into range.
+    let too_deep = IdentityError::GrantChainTooDeep { max: GRANT_CHAIN_MAX_DEPTH };
+    let depth = u8::try_from(chain.len() - 1)
+        .ok()
+        .filter(|depth| *depth <= GRANT_CHAIN_MAX_DEPTH)
+        .ok_or(too_deep)?;
 
     let mut effective_caps = chain[0].capabilities.clone();
     let mut effective_scope = chain[0].scope.clone();
@@ -96,10 +97,8 @@ pub fn verify_chain(
         }
 
         // 4. Chain linkage (delegate of previous = delegator of current)
-        if i > 0 {
-            if grant.delegator != chain[i - 1].delegate {
-                return Err(IdentityError::AttenuationViolation);
-            }
+        if i > 0 && grant.delegator != chain[i - 1].delegate {
+            return Err(IdentityError::AttenuationViolation);
         }
 
         // 5. Scope narrowing (each link's scope must be permitted by the previous)
@@ -117,7 +116,10 @@ pub fn verify_chain(
 
         // 7. Delegation capability check for non-terminal links
         if i < chain.len() - 1 {
-            let remaining_depth = (chain.len() - 1 - i) as u8;
+            // Below `depth`, which fits a u8.
+            let remaining_depth = u8::try_from(chain.len() - 1 - i).map_err(|_| {
+                IdentityError::GrantChainTooDeep { max: GRANT_CHAIN_MAX_DEPTH }
+            })?;
             if !grant.capabilities.has_delegate(remaining_depth) {
                 return Err(IdentityError::AttenuationViolation);
             }
@@ -130,7 +132,7 @@ pub fn verify_chain(
         capabilities: effective_caps,
         scope: effective_scope,
         delegate: last.delegate,
-        depth: depth as u8,
+        depth,
     })
 }
 
@@ -255,6 +257,21 @@ mod tests {
 
         let err = verify_chain(&grants, &Hlc::now(), &AcceptAllEpochs).unwrap_err();
         assert!(matches!(err, IdentityError::GrantChainTooDeep { .. }));
+    }
+
+    #[test]
+    fn a_depth_beyond_u8_is_refused_not_truncated() {
+        let (a, seed_a) = make_root(0x01);
+        let (b, _) = make_root(0x02);
+        let grant = direct_grant(
+            &seed_a, a, b,
+            CapabilitySet::from_iter([Capability::Delegate { max_depth: GRANT_CHAIN_MAX_DEPTH }]),
+            1,
+        );
+        // 257 links: depth 256, which a u8 cast truncates to 0.
+        let chain = vec![grant; 257];
+        let err = verify_chain(&chain, &Hlc::now(), &AcceptAllEpochs).unwrap_err();
+        assert!(matches!(err, IdentityError::GrantChainTooDeep { .. }), "{err:?}");
     }
 
     #[test]

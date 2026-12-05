@@ -31,6 +31,7 @@ use crate::wire::signable::{Hlc, Signature64};
 /// Consumers receive `&Verified<T>` or `Verified<T>` — they can read
 /// the inner value but cannot construct one from unverified bytes.
 #[repr(transparent)]
+#[derive(Clone, Copy)]
 pub struct Verified<T>(T);
 
 impl<T> Verified<T> {
@@ -62,14 +63,6 @@ impl<T> Verified<T> {
 }
 
 // ── Trait delegations ──────────────────────────────────────────
-
-impl<T: Clone> Clone for Verified<T> {
-    fn clone(&self) -> Self {
-        Self(self.0.clone())
-    }
-}
-
-impl<T: Copy> Copy for Verified<T> {}
 
 impl<T: core::fmt::Debug> core::fmt::Debug for Verified<T> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {

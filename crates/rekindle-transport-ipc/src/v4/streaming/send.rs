@@ -6,17 +6,92 @@
 //! - SharedMem: acquires slot, writes payload, publishes, sends SharedMemRef
 //! - DmaBuf: sends dmabuf fd via sidechannel, sends DmaBufRef metadata via control channel
 
-use std::os::unix::io::{AsRawFd, BorrowedFd};
+use std::os::unix::io::BorrowedFd;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use crate::v4::wire::outbound::OutboundFrame;
+use crate::v4::wire::outbound::{OutboundFrame, OutboundSender, Payload, SendFrameError};
 use crate::v4::wire::frame_kind::HandoffKind;
 
-use super::dmabuf::DmaBufRef;
+use super::dmabuf::{role, DmaBufRef};
 use super::shared_arena::{SharedArena, SharedMemRef};
 use super::sidechannel::SideChannel;
 use super::tier;
 use super::TransferTier;
+
+/// An arena this end writes and has offered to the peer. The peer imports
+/// it at its ArenaSetup and answers ArenaAck; an arena the peer refused
+/// carries nothing.
+#[derive(Clone)]
+pub struct OfferedArena {
+    arena: Arc<SharedArena>,
+    refused: Arc<AtomicBool>,
+    /// Raised whenever a writer waiting for a slot should look again: a
+    /// slot was returned, or the arena refused.
+    changed: Arc<tokio::sync::Notify>,
+}
+
+impl OfferedArena {
+    /// Offer `arena`. Its pages are made resident from here, off the
+    /// calling task: the offer does not wait for them.
+    #[must_use]
+    pub fn new(arena: SharedArena) -> Self {
+        let arena = Arc::new(arena);
+        arena.make_resident_off_executor();
+        Self { arena, refused: Arc::new(AtomicBool::new(false)), changed: Arc::new(tokio::sync::Notify::new()) }
+    }
+
+    #[must_use]
+    pub fn arena(&self) -> &SharedArena {
+        &self.arena
+    }
+
+    /// The peer refused the arena (ArenaAck): nothing more is written to
+    /// it.
+    pub fn refuse(&self) {
+        self.refused.store(true, Ordering::Release);
+        self.changed.notify_waiters();
+    }
+
+    /// The peer is done with the slot `release` names (SlotRelease): it is
+    /// free for the next frame. Whether the slot was in flight under that
+    /// generation; a release that names no such slot changes nothing.
+    pub fn return_slot(&self, release: &super::shared_arena::SlotRelease) -> bool {
+        let returned = self.arena.return_slot(release);
+        if returned {
+            self.changed.notify_waiters();
+        }
+        returned
+    }
+
+    /// The peer is gone: every slot it held is free.
+    pub fn reclaim_all_inflight(&self) {
+        self.arena.reclaim_all_inflight();
+        self.changed.notify_waiters();
+    }
+
+    #[must_use]
+    pub fn is_refused(&self) -> bool {
+        self.refused.load(Ordering::Acquire)
+    }
+
+    /// The ArenaSetup announcing the arena to the peer, sent once its fds
+    /// have crossed the sidechannel. `None` for an arena whose slot size or
+    /// count the frame cannot carry.
+    #[must_use]
+    pub fn setup(&self) -> Option<OutboundFrame> {
+        use crate::v4::codec::streaming::arena_setup as codec;
+        let setup = codec::ArenaSetupPayload {
+            slot_size: u32::try_from(self.arena.slot_size()).ok()?,
+            slot_count: u16::try_from(self.arena.slot_count()).ok()?,
+            integrity: u8::from(self.arena.integrity_check()),
+        };
+        Some(OutboundFrame::Handoff {
+            kind: HandoffKind::ArenaSetup,
+            payload: Payload::write(|buf| codec::encode(&setup, buf)),
+        })
+    }
+}
 
 /// Module-level Result alias for streaming send operations.
 pub type Result<T> = std::result::Result<T, StreamingSendError>;
@@ -26,6 +101,10 @@ pub type Result<T> = std::result::Result<T, StreamingSendError>;
 pub enum StreamingSendError {
     /// All arena slots busy — caller should drop frame or backpressure.
     AllSlotsBusy,
+    /// The session's outbound queue has no room for the frame that
+    /// describes this one to the peer; nothing was written or passed.
+    /// The caller drops the frame or holds back, as for a busy arena.
+    OutboundFull,
     /// Outbound channel closed — connection dead.
     ChannelClosed,
     /// Payload exceeds arena slot size.
@@ -40,6 +119,7 @@ impl std::fmt::Display for StreamingSendError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::AllSlotsBusy => write!(f, "all arena slots busy"),
+            Self::OutboundFull => write!(f, "the session's outbound queue is full"),
             Self::ChannelClosed => write!(f, "outbound channel closed"),
             Self::PayloadTooLarge { payload_len, slot_size } => {
                 write!(f, "payload {payload_len} exceeds slot size {slot_size}")
@@ -51,6 +131,17 @@ impl std::fmt::Display for StreamingSendError {
 }
 
 impl std::error::Error for StreamingSendError {}
+
+impl From<SendFrameError> for StreamingSendError {
+    fn from(error: SendFrameError) -> Self {
+        match error {
+            // A description never exceeds its lane: it is a few fixed
+            // fields. Were it to, nothing more could be sent of it either.
+            SendFrameError::Full | SendFrameError::TooLarge { .. } => Self::OutboundFull,
+            SendFrameError::Closed => Self::ChannelClosed,
+        }
+    }
+}
 
 /// Result of a streaming send.
 #[must_use]
@@ -74,27 +165,34 @@ pub enum StreamingSendResult {
 /// AtomicU64 CAS (interior mutability via atomics, lock-free).
 #[derive(Clone)]
 pub struct StreamingSender {
-    arena: Option<Arc<SharedArena>>,
+    arena: Option<OfferedArena>,
     arena_id: u8,
     /// SEQPACKET sidechannel for DMA-BUF fd passing.
     /// Shared with the arena setup path. None if no sidechannel was negotiated.
     sidechannel: Option<Arc<SideChannel>>,
-    outbound_tx: tokio::sync::mpsc::UnboundedSender<OutboundFrame>,
+    outbound_tx: OutboundSender,
 }
 
 impl StreamingSender {
+    /// A sender writing `arena`, which the peer knows as `arena_id`: its
+    /// place among the arenas this end offered.
     pub fn new(
-        arena: Option<Arc<SharedArena>>,
+        arena: Option<OfferedArena>,
         arena_id: u8,
         sidechannel: Option<Arc<SideChannel>>,
-        outbound_tx: tokio::sync::mpsc::UnboundedSender<OutboundFrame>,
+        outbound_tx: OutboundSender,
     ) -> Self {
         Self { arena, arena_id, sidechannel, outbound_tx }
     }
 
-    /// Whether the arena is available for this connection.
+    /// The arena frames go to, unless the peer refused it.
+    fn usable_arena(&self) -> Option<&SharedArena> {
+        self.arena.as_ref().filter(|offered| !offered.is_refused()).map(OfferedArena::arena)
+    }
+
+    /// Whether an arena the peer has not refused is available.
     pub fn has_arena(&self) -> bool {
-        self.arena.is_some()
+        self.usable_arena().is_some()
     }
 
     /// Whether the sidechannel is available for DMA-BUF fd passing.
@@ -110,53 +208,101 @@ impl StreamingSender {
     /// Returns `UseInline` if the payload should be sent via BulkSender
     /// or inline datagram. Returns `SentViaArena` if the payload was
     /// written to an arena slot and SharedMemRef was sent.
+    ///
+    /// Never waits: with every slot held by the peer it is
+    /// `AllSlotsBusy`, and with no room in the session's outbound queue
+    /// `OutboundFull`, and the caller drops the frame, as a live source
+    /// does ([`Self::send_frame_when_free`] to wait instead).
     pub async fn send_frame(
         &self,
         payload: &[u8],
     ) -> Result<StreamingSendResult> {
-        let tier = match &self.arena {
-            Some(arena) => tier::select_tier(payload.len(), Some(arena.as_ref()), false),
-            None => TransferTier::Inline,
+        let Some(arena) = self.arena_for(payload)? else {
+            return Ok(StreamingSendResult::UseInline);
         };
+        // Room for the slot's description first: a slot published and
+        // never described is held by a peer that does not know of it.
+        let room = self.outbound_tx.try_reserve()?;
+        let slot = arena.try_acquire().ok_or(StreamingSendError::AllSlotsBusy)?;
+        self.publish(arena, slot, room, payload)
+    }
 
-        match tier {
-            TransferTier::Inline => Ok(StreamingSendResult::UseInline),
+    /// [`Self::send_frame`], waiting for a slot the peer returns and for
+    /// room in the session's outbound queue instead of refusing: for a
+    /// sender that would rather be held back than drop a frame.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::send_frame`], less `AllSlotsBusy` and `OutboundFull`.
+    pub async fn send_frame_when_free(&self, payload: &[u8]) -> Result<StreamingSendResult> {
+        let slot = loop {
+            // Registered before the look: a slot returned between the
+            // look and the wait is not missed.
+            let changed = self.arena.as_ref().map(|offered| Arc::clone(&offered.changed));
+            let Some(changed) = changed else { return Ok(StreamingSendResult::UseInline) };
+            let changed = changed.notified();
+            tokio::pin!(changed);
+            changed.as_mut().enable();
 
-            TransferTier::SharedMem => {
-                let arena = self.arena.as_ref()
-                    .expect("select_tier returned SharedMem without arena");
-
-                if payload.len() > arena.slot_size() {
-                    return Err(StreamingSendError::PayloadTooLarge {
-                        payload_len: payload.len(),
-                        slot_size: arena.slot_size(),
-                    });
-                }
-
-                let mut guard = arena.try_acquire()
-                    .ok_or(StreamingSendError::AllSlotsBusy)?;
-
-                guard.write_from_slice(payload);
-                let shmref = guard.release(self.arena_id, payload.len());
-
-                // Read integrity from the arena itself — never from StreamingSender's
-                // field, which could diverge if constructed inconsistently.
-                let integrity = arena.integrity_check();
-                let wire_size = crate::v4::codec::streaming::arena_write::wire_size(integrity);
-                let mut buf = [0u8; 47]; // max wire size (with digest)
-                crate::v4::codec::streaming::arena_write::encode(&shmref, &mut buf[..wire_size], integrity);
-
-                self.outbound_tx.send(OutboundFrame::Handoff {
-                    kind: HandoffKind::ArenaWrite,
-                    payload: buf[..wire_size].to_vec(),
-                }).map_err(|_| StreamingSendError::ChannelClosed)?;
-
-                Ok(StreamingSendResult::SentViaArena(shmref))
+            let Some(arena) = self.arena_for(payload)? else {
+                return Ok(StreamingSendResult::UseInline);
+            };
+            match arena.try_acquire() {
+                Some(slot) => break slot,
+                None => changed.await,
             }
+        };
+        // The slot is held, not yet published: dropped, it is free again,
+        // so waiting for room here loses nothing.
+        let room = self.outbound_tx.reserve().await?;
+        // Refused while this waited: the slot goes back unpublished.
+        let Some(arena) = self.usable_arena() else {
+            return Ok(StreamingSendResult::UseInline);
+        };
+        self.publish(arena, slot, room, payload)
+    }
 
+    /// The arena `payload` goes to: `None` when it goes inline (no arena
+    /// the peer accepts, or a payload below the arena's tier).
+    ///
+    /// # Errors
+    ///
+    /// `PayloadTooLarge` for a payload no slot holds.
+    fn arena_for(&self, payload: &[u8]) -> Result<Option<&SharedArena>> {
+        let Some(arena) = self.usable_arena() else { return Ok(None) };
+        match tier::select_tier(payload.len(), Some(arena), false) {
+            TransferTier::Inline => Ok(None),
+            TransferTier::SharedMem if payload.len() > arena.slot_size() => {
+                Err(StreamingSendError::PayloadTooLarge { payload_len: payload.len(), slot_size: arena.slot_size() })
+            }
+            TransferTier::SharedMem => Ok(Some(arena)),
             // select_tier with has_dmabuf_fd=false never returns DmaBuf
             TransferTier::DmaBuf => unreachable!("select_tier(has_dmabuf_fd=false) cannot return DmaBuf"),
         }
+    }
+
+    /// Write `payload` to `slot`, publish it, and queue its description
+    /// in `room`.
+    fn publish(
+        &self,
+        arena: &SharedArena,
+        mut slot: super::shared_arena::SlotGuard<'_>,
+        room: crate::v4::wire::outbound::OutboundRoom<'_>,
+        payload: &[u8],
+    ) -> Result<StreamingSendResult> {
+        slot.write_from_slice(payload);
+        let shmref = slot.release(self.arena_id, payload.len());
+        // Whether the description carries a digest is the arena's own
+        // setting, which the peer was told at its setup.
+        let integrity = arena.integrity_check();
+        let written = OutboundFrame::Handoff {
+            kind: HandoffKind::ArenaWrite,
+            payload: Payload::write(|buf| {
+                crate::v4::codec::streaming::arena_write::encode(&shmref, buf, integrity);
+            }),
+        };
+        room.send(written)?;
+        Ok(StreamingSendResult::SentViaArena(shmref))
     }
 
     /// Send a DMA-BUF reference for GPU-to-GPU transfer (Tier 3).
@@ -178,39 +324,30 @@ impl StreamingSender {
         let sc = self.sidechannel.as_ref()
             .ok_or(StreamingSendError::NoSideChannel)?;
 
-        // Send dmabuf fd (and optional fence fd) via sidechannel SCM_RIGHTS.
-        // Tagged with payload_id_hint for correlation with the DmaBufRef metadata.
-        let tag = super::sidechannel::FdTag {
-            stream_id: self.arena_id,
-            flags: if fence_fd.is_some() { 0x02 } else { 0x01 }, // 0x01 = dmabuf only, 0x02 = dmabuf + fence
-            payload_size: 0,
-            payload_id: metadata.payload_id_hint as u32,
-            fd: dmabuf_fd.as_raw_fd(),
-        };
-        sc.send_tagged_fd(&tag)
-            .map_err(StreamingSendError::SideChannelFailed)?;
+        // Room for the description first: descriptors passed and never
+        // described are held by a peer that cannot place them.
+        let room = self.outbound_tx.try_reserve()?;
 
-        // If fence fd present, send it as a second tagged fd
+        // The descriptors are queued on the sidechannel before the
+        // description is sent, each naming the buffer it belongs to.
+        let tagged = |flags| super::sidechannel::FdTag {
+            stream_id: self.arena_id,
+            flags,
+            payload_size: 0,
+            payload_id: u32::from(metadata.payload_id),
+        };
+        let buffer_role = if fence_fd.is_some() { role::BUFFER_FENCED } else { role::BUFFER };
+        sc.send_tagged_fd(&tagged(buffer_role), dmabuf_fd).map_err(StreamingSendError::SideChannelFailed)?;
         if let Some(fence) = fence_fd {
-            let fence_tag = super::sidechannel::FdTag {
-                stream_id: self.arena_id,
-                flags: 0x03, // 0x03 = fence fd
-                payload_size: 0,
-                payload_id: metadata.payload_id_hint as u32,
-                fd: fence.as_raw_fd(),
-            };
-            sc.send_tagged_fd(&fence_tag)
-                .map_err(StreamingSendError::SideChannelFailed)?;
+            sc.send_tagged_fd(&tagged(role::FENCE), fence).map_err(StreamingSendError::SideChannelFailed)?;
         }
 
         // Send DmaBufRef metadata via Handoff lane (encrypted control channel)
-        let mut buf = [0u8; DmaBufRef::WIRE_SIZE];
-        crate::v4::codec::streaming::dmabuf_ref::encode(metadata, &mut buf);
-
-        self.outbound_tx.send(OutboundFrame::Handoff {
+        let description = OutboundFrame::Handoff {
             kind: HandoffKind::DmaBufRef,
-            payload: buf.to_vec(),
-        }).map_err(|_| StreamingSendError::ChannelClosed)?;
+            payload: Payload::write(|buf| crate::v4::codec::streaming::dmabuf_ref::encode(metadata, buf)),
+        };
+        room.send(description)?;
 
         Ok(StreamingSendResult::SentViaDmaBuf)
     }

@@ -1,97 +1,27 @@
-//! Gap detection and missing-frame bitmap.
+//! The missing-frame bitmap of an audit gap.
+//!
+//! A gap is found at the head of the inbound reorder buffer, within its
+//! window (`AuditReorderBuffer::gap`), so it spans at most [`MAX_GAP_SEQS`]
+//! sequences. [`MissingBitmap`] holds only gaps within that bound: every
+//! value has a bitmap and a missing count the wire can carry.
 
+/// The most sequences one gap spans: the audit reorder window.
+pub const MAX_GAP_SEQS: usize = 8192;
+
+/// Why a gap bitmap was refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GapError {
+    /// `end` precedes `start`.
+    Reversed { start: u64, end: u64 },
+    /// The gap spans more than [`MAX_GAP_SEQS`] sequences.
+    TooLong { start: u64, end: u64 },
+    /// The bitmap is not exactly one bit per sequence, rounded up to whole
+    /// bytes, with no bit set beyond the gap.
+    Bits,
+}
+
+/// The sequences `start..=end` of a gap, each marked missing or not.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum GapEvent {
-    InOrder,
-    GapDetected { start: u64, end: u64 },
-    Duplicate { seq: u64 },
-    GapTooLarge { start: u64, end: u64, size: u64 },
-}
-
-pub struct GapDetector {
-    expected_next: u64,
-    max_gap: u64,
-}
-
-impl Default for GapDetector {
-    fn default() -> Self { Self::new() }
-}
-
-impl GapDetector {
-    #[must_use]
-    pub fn new() -> Self {
-        Self { expected_next: 0, max_gap: 65536 }
-    }
-
-    #[must_use]
-    pub fn with_max_gap(max_gap: u64) -> Self {
-        Self { expected_next: 0, max_gap }
-    }
-
-    pub fn observe(&mut self, seq: u64) -> GapEvent {
-        use std::cmp::Ordering;
-        match seq.cmp(&self.expected_next) {
-            Ordering::Equal => {
-                self.expected_next = seq + 1;
-                GapEvent::InOrder
-            }
-            Ordering::Less => GapEvent::Duplicate { seq },
-            Ordering::Greater => {
-                let gap_start = self.expected_next;
-                let gap_end = seq - 1;
-                let gap_size = seq - self.expected_next;
-                self.expected_next = seq + 1;
-                if gap_size > self.max_gap {
-                    GapEvent::GapTooLarge { start: gap_start, end: gap_end, size: gap_size }
-                } else {
-                    GapEvent::GapDetected { start: gap_start, end: gap_end }
-                }
-            }
-        }
-    }
-
-    #[must_use]
-    pub fn expected_next(&self) -> u64 {
-        self.expected_next
-    }
-}
-
-pub struct MissingBitmapBuilder {
-    start: u64,
-    end: u64,
-    bits: Vec<u8>,
-}
-
-impl MissingBitmapBuilder {
-    #[must_use]
-    pub fn new(start: u64, end: u64) -> Self {
-        let range = if end >= start { end - start + 1 } else { 0 };
-        let byte_count = usize::try_from(range).expect("bitmap range exceeds usize").div_ceil(8);
-        Self { start, end, bits: vec![0u8; byte_count] }
-    }
-
-    pub fn mark_missing(&mut self, seq: u64) {
-        if seq < self.start || seq > self.end {
-            return;
-        }
-        let relative = usize::try_from(seq - self.start).expect("bitmap offset exceeds usize");
-        let byte_idx = relative / 8;
-        let bit_idx = relative % 8;
-        if byte_idx < self.bits.len() {
-            self.bits[byte_idx] |= 1 << bit_idx;
-        }
-    }
-
-    #[must_use]
-    pub fn build(&self) -> MissingBitmap {
-        MissingBitmap {
-            start: self.start,
-            end: self.end,
-            bits: self.bits.clone(),
-        }
-    }
-}
-
 pub struct MissingBitmap {
     start: u64,
     end: u64,
@@ -99,41 +29,111 @@ pub struct MissingBitmap {
 }
 
 impl MissingBitmap {
-    pub fn from_bytes(start: u64, end: u64, bits: &[u8]) -> Self {
-        Self { start, end, bits: bits.to_vec() }
+    /// The number of sequences `start..=end`, within the bound.
+    fn span(start: u64, end: u64) -> Result<usize, GapError> {
+        let span = end.checked_sub(start).ok_or(GapError::Reversed { start, end })?;
+        usize::try_from(span)
+            .ok()
+            .and_then(|span| span.checked_add(1))
+            .filter(|seqs| *seqs <= MAX_GAP_SEQS)
+            .ok_or(GapError::TooLong { start, end })
+    }
+
+    /// Every sequence `start..=end` missing.
+    ///
+    /// # Errors
+    ///
+    /// `Reversed` or `TooLong`.
+    pub fn all_missing(start: u64, end: u64) -> Result<Self, GapError> {
+        let seqs = Self::span(start, end)?;
+        let mut bits = vec![0xFF; seqs.div_ceil(8)];
+        if let (Some(last), tail @ 1..) = (bits.last_mut(), seqs % 8) {
+            *last = (1u8 << tail) - 1;
+        }
+        Ok(Self { start, end, bits })
+    }
+
+    /// The gap `start..=end` with `bits`, as the wire carries it.
+    ///
+    /// # Errors
+    ///
+    /// `Reversed`, `TooLong`, or `Bits`.
+    pub fn from_bytes(start: u64, end: u64, bits: &[u8]) -> Result<Self, GapError> {
+        let seqs = Self::span(start, end)?;
+        let tail = seqs % 8;
+        let beyond = match (bits.last(), tail) {
+            (Some(last), 1..) => last >> tail != 0,
+            _ => false,
+        };
+        if bits.len() != seqs.div_ceil(8) || beyond {
+            return Err(GapError::Bits);
+        }
+        Ok(Self { start, end, bits: bits.to_vec() })
+    }
+
+    #[must_use]
+    pub fn start(&self) -> u64 {
+        self.start
+    }
+
+    #[must_use]
+    pub fn end(&self) -> u64 {
+        self.end
     }
 
     #[must_use]
     pub fn is_missing(&self, seq: u64) -> bool {
-        if seq < self.start || seq > self.end {
-            return false;
-        }
-        let relative = usize::try_from(seq - self.start).expect("bitmap offset exceeds usize");
-        let byte_idx = relative / 8;
-        let bit_idx = relative % 8;
-        byte_idx < self.bits.len() && (self.bits[byte_idx] & (1 << bit_idx)) != 0
+        seq.checked_sub(self.start)
+            .filter(|_| seq <= self.end)
+            .and_then(|offset| usize::try_from(offset).ok())
+            .is_some_and(|offset| self.bits[offset / 8] & (1 << (offset % 8)) != 0)
     }
 
-    #[must_use]
-    pub fn missing_count(&self) -> u32 {
-        self.bits.iter().map(|b| b.count_ones()).sum()
+    /// The missing sequences, in order.
+    pub fn missing_seqs(&self) -> impl Iterator<Item = u64> + '_ {
+        (self.start..=self.end).filter(|seq| self.is_missing(*seq))
     }
 
+    /// The bitmap: bit `i % 8` of byte `i / 8` marks sequence `start + i`.
     #[must_use]
     pub fn as_bytes(&self) -> &[u8] {
         &self.bits
     }
 
-    pub fn missing_seqs(&self) -> impl Iterator<Item = u64> + '_ {
-        let start = self.start;
-        self.bits.iter().enumerate().flat_map(move |(byte_idx, &byte)| {
-            (0..8u64).filter_map(move |bit| {
-                if byte & (1 << bit) != 0 {
-                    Some(start + (byte_idx as u64) * 8 + bit)
-                } else {
-                    None
-                }
-            })
-        })
+    /// The bitmap's length in bytes, at most `MAX_GAP_SEQS / 8`.
+    #[must_use]
+    pub fn byte_len(&self) -> u32 {
+        u32::try_from(self.bits.len()).expect("a gap bitmap is at most MAX_GAP_SEQS / 8 bytes")
+    }
+
+    /// The missing sequences' count, at most `MAX_GAP_SEQS`.
+    #[must_use]
+    pub fn missing_count(&self) -> u32 {
+        self.bits.iter().map(|byte| byte.count_ones()).sum()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn all_missing_marks_exactly_the_gap() {
+        let gap = MissingBitmap::all_missing(10, 20).unwrap();
+        assert_eq!(gap.missing_seqs().collect::<Vec<_>>(), (10..=20).collect::<Vec<_>>());
+        assert_eq!(gap.missing_count(), 11);
+        assert_eq!(gap.as_bytes(), [0xFF, 0b0000_0111]);
+        assert!(!gap.is_missing(9) && !gap.is_missing(21));
+    }
+
+    #[test]
+    fn a_gap_beyond_the_window_or_with_stray_bits_is_refused() {
+        assert_eq!(MissingBitmap::all_missing(5, 4), Err(GapError::Reversed { start: 5, end: 4 }));
+        let end = u64::try_from(MAX_GAP_SEQS).unwrap();
+        assert_eq!(MissingBitmap::all_missing(0, end), Err(GapError::TooLong { start: 0, end }));
+        assert!(MissingBitmap::all_missing(0, end - 1).is_ok());
+        assert_eq!(MissingBitmap::from_bytes(0, 2, &[0b0000_1000]), Err(GapError::Bits));
+        assert_eq!(MissingBitmap::from_bytes(0, 2, &[0, 0]), Err(GapError::Bits));
+        assert!(MissingBitmap::from_bytes(0, 2, &[0b0000_0101]).is_ok());
     }
 }

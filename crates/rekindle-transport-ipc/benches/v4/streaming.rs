@@ -15,22 +15,23 @@
 //! - `tier_selection_overhead` — select_tier() call overhead
 //! - `integrity_overhead/{frame_size}` — BLAKE3 digest cost vs no-digest
 
+use std::hint::black_box;
 use std::sync::Arc;
 use std::time::Duration;
 use criterion::{
-    black_box, criterion_group, criterion_main,
+    criterion_group, criterion_main,
     BenchmarkId, Criterion, Throughput,
 };
 
 #[cfg(target_os = "linux")]
 use rekindle_transport_ipc::v4::streaming::shared_arena::{
     SharedArena, SharedMemRef, SlotRelease,
-    NV12_4K_FRAME_SIZE, P010_4K_FRAME_SIZE, BGRA_4K_FRAME_SIZE,
+    NV12_4K_FRAME_SIZE, BGRA_4K_FRAME_SIZE,
 };
 #[cfg(target_os = "linux")]
 use rekindle_transport_ipc::v4::streaming::tier;
 
-use rekindle_transport_ipc::v4::streaming::dmabuf::{DmaBufRef, DmaBufPlane};
+use rekindle_transport_ipc::v4::streaming::dmabuf::{DmaBufPlane, DmaBufRef, Planes};
 use rekindle_transport_ipc::v4::codec::streaming::{
     arena_write, slot_release, arena_setup, arena_ack, dmabuf_ref,
 };
@@ -91,12 +92,7 @@ fn shared_mem_roundtrip(c: &mut Criterion) {
                 black_box(data.len());
 
                 // Writer: reclaim slot
-                let release = SlotRelease {
-                    arena_id: shmref.arena_id,
-                    slot: shmref.slot,
-                    generation: shmref.generation,
-                };
-                assert!(arena.return_slot(&release));
+                assert!(arena.return_slot(&SlotRelease::from(&shmref)));
             });
         });
     }
@@ -133,12 +129,7 @@ fn shared_mem_throughput(c: &mut Criterion) {
                     let shmref = guard.release(0, size);
                     let data = arena.read_ref(&shmref).expect("read_ref valid");
                     black_box(data.len());
-                    let release = SlotRelease {
-                        arena_id: 0,
-                        slot: shmref.slot,
-                        generation: shmref.generation,
-                    };
-                    arena.return_slot(&release);
+                    arena.return_slot(&SlotRelease::from(&shmref));
                 }
             });
         });
@@ -202,12 +193,7 @@ fn shared_mem_concurrent(c: &mut Criterion) {
                                     let shmref = guard.release(0, FRAME_4K_NV12);
                                     let data = arena.read_ref(&shmref).expect("read_ref");
                                     black_box(data.len());
-                                    let release = SlotRelease {
-                                        arena_id: 0,
-                                        slot: shmref.slot,
-                                        generation: shmref.generation,
-                                    };
-                                    arena.return_slot(&release);
+                                    arena.return_slot(&SlotRelease::from(&shmref));
                                 }
                             }
                         })
@@ -257,12 +243,7 @@ fn shared_mem_drop_rate(c: &mut Criterion) {
                                         if let Some(data) = arena.read_ref(&shmref) {
                                             black_box(data.len());
                                         }
-                                        let release = SlotRelease {
-                                            arena_id: 0,
-                                            slot: shmref.slot,
-                                            generation: shmref.generation,
-                                        };
-                                        arena.return_slot(&release);
+                                        arena.return_slot(&SlotRelease::from(&shmref));
                                     }
                                     None => {
                                         drops.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -319,12 +300,7 @@ fn integrity_overhead(c: &mut Criterion) {
                         let shmref = guard.release(0, size);
                         let data = arena.read_ref(&shmref).expect("read_ref valid");
                         black_box(data.len());
-                        let release = SlotRelease {
-                            arena_id: 0,
-                            slot: shmref.slot,
-                            generation: shmref.generation,
-                        };
-                        arena.return_slot(&release);
+                        arena.return_slot(&SlotRelease::from(&shmref));
                     });
                 },
             );
@@ -352,10 +328,11 @@ fn codec_roundtrip_bench(c: &mut Criterion) {
             length: 12_441_600,
             digest: None,
         };
-        let mut buf = [0u8; 47];
+        let mut buf = Vec::with_capacity(arena_write::WIRE_SIZE_NO_DIGEST);
         b.iter(|| {
+            buf.clear();
             arena_write::encode(&shmref, &mut buf, false);
-            let decoded = arena_write::decode(&buf[..15], false).unwrap();
+            let decoded = arena_write::decode(&buf, false).unwrap();
             black_box(decoded);
         });
     });
@@ -371,8 +348,9 @@ fn codec_roundtrip_bench(c: &mut Criterion) {
             length: 12_441_600,
             digest: Some([0xAA; 32]),
         };
-        let mut buf = [0u8; 47];
+        let mut buf = Vec::with_capacity(arena_write::WIRE_SIZE_WITH_DIGEST);
         b.iter(|| {
+            buf.clear();
             arena_write::encode(&shmref, &mut buf, true);
             let decoded = arena_write::decode(&buf, true).unwrap();
             black_box(decoded);
@@ -383,8 +361,9 @@ fn codec_roundtrip_bench(c: &mut Criterion) {
     group.throughput(Throughput::Bytes(slot_release::WIRE_SIZE as u64));
     group.bench_function("slot_release", |b| {
         let release = SlotRelease { arena_id: 0, slot: 7, generation: 42 };
-        let mut buf = [0u8; 7];
+        let mut buf = Vec::with_capacity(slot_release::WIRE_SIZE);
         b.iter(|| {
+            buf.clear();
             slot_release::encode(&release, &mut buf);
             let decoded = slot_release::decode(&buf).unwrap();
             black_box(decoded);
@@ -399,8 +378,10 @@ fn codec_roundtrip_bench(c: &mut Criterion) {
             slot_count: 8,
             integrity: 1,
         };
+        let mut buf = Vec::with_capacity(arena_setup::WIRE_SIZE);
         b.iter(|| {
-            let buf = arena_setup::encode(&setup);
+            buf.clear();
+            arena_setup::encode(&setup, &mut buf);
             let decoded = arena_setup::decode(&buf).unwrap();
             black_box(decoded);
         });
@@ -409,8 +390,10 @@ fn codec_roundtrip_bench(c: &mut Criterion) {
     // ArenaAck (1 byte)
     group.throughput(Throughput::Bytes(arena_ack::WIRE_SIZE as u64));
     group.bench_function("arena_ack", |b| {
+        let mut buf = Vec::with_capacity(arena_ack::WIRE_SIZE);
         b.iter(|| {
-            let buf = arena_ack::encode(arena_ack::STATUS_OK);
+            buf.clear();
+            arena_ack::encode(arena_ack::ArenaAckStatus::Ok, &mut buf);
             let decoded = arena_ack::decode(&buf).unwrap();
             black_box(decoded);
         });
@@ -419,24 +402,19 @@ fn codec_roundtrip_bench(c: &mut Criterion) {
     // DmaBufRef (65 bytes)
     group.throughput(Throughput::Bytes(dmabuf_ref::WIRE_SIZE as u64));
     group.bench_function("dmabuf_ref", |b| {
+        let planes = [DmaBufPlane { stride: 3840, offset: 0 }, DmaBufPlane { stride: 3840, offset: 3840 * 2160 }];
         let dbr = DmaBufRef {
             pts: 1_000_000_000,
             width: 3840,
             height: 2160,
             fourcc: 0x3231564E,
             modifier: 0,
-            num_planes: 2,
-            _pad: [0; 3],
-            planes: [
-                DmaBufPlane { stride: 3840, offset: 0 },
-                DmaBufPlane { stride: 3840, offset: 3840 * 2160 },
-                DmaBufPlane::default(),
-                DmaBufPlane::default(),
-            ],
-            payload_id_hint: 1,
+            planes: Planes::new(&planes).expect("two planes"),
+            payload_id: 1,
         };
-        let mut buf = [0u8; 65];
+        let mut buf = Vec::with_capacity(dmabuf_ref::WIRE_SIZE);
         b.iter(|| {
+            buf.clear();
             dmabuf_ref::encode(&dbr, &mut buf);
             let decoded = dmabuf_ref::decode(&buf).unwrap();
             black_box(decoded);
@@ -546,12 +524,7 @@ fn generation_churn(c: &mut Criterion) {
                 let shmref = guard.release(0, 4096);
                 let data = arena.read_ref(&shmref).expect("read_ref");
                 black_box(data[0]);
-                let release = SlotRelease {
-                    arena_id: 0,
-                    slot: shmref.slot,
-                    generation: shmref.generation,
-                };
-                arena.return_slot(&release);
+                arena.return_slot(&SlotRelease::from(&shmref));
             }
         });
     });
