@@ -82,6 +82,9 @@ pub struct FriendStores {
     /// One gate per peer around our participant record's check-and-create
     /// (plan E2.5, MSR): one creator, the others await its record.
     pub participant_gates: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    /// Serializes code inbox replacement with its current-slot check and
+    /// with token rotation.
+    pub(super) code_inbox_gate: tokio::sync::Mutex<()>,
     /// The watch opens that failed, retried on the maintenance tick until
     /// they open (plan E2.6).
     pub watch_retries: Mutex<super::watch_retry::WatchRetries>,
