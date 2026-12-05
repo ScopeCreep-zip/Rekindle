@@ -350,15 +350,6 @@ fn find(
     Ok(())
 }
 
-/// The name of a made copy: its pixels' content address.
-fn name(image: &RgbaImage) -> String {
-    let mut h = blake3::Hasher::new();
-    h.update(&image.width().to_le_bytes());
-    h.update(&image.height().to_le_bytes());
-    h.update(image.as_raw());
-    format!("{MADE}{}.png", h.finalize().to_hex())
-}
-
 /// Renames `old` to `new` in every set of `art`.
 fn rename(art: &mut NodeArt, old: &str, new: &str) {
     let sets = std::iter::once(&mut art.normal)
@@ -417,7 +408,7 @@ pub fn erase(
         find(&list, package, measured, &mut edits)?;
         let mut named = BTreeMap::new();
         for (key, image) in edits {
-            let made = name(&image);
+            let made = pieces::derived_name(MADE, &image);
             if let Entry::Vacant(entry) = measured.made.entry(made.clone()) {
                 let png = encode_png(&DynamicImage::ImageRgba8(image.clone())).map_err(|e| {
                     SkinError::new(

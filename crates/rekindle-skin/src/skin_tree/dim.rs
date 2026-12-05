@@ -186,15 +186,6 @@ pub fn copy(
     Ok(Some(set))
 }
 
-/// The name of a made image: its pixels' content address.
-fn name(image: &RgbaImage) -> String {
-    let mut h = blake3::Hasher::new();
-    h.update(&image.width().to_le_bytes());
-    h.update(&image.height().to_le_bytes());
-    h.update(image.as_raw());
-    format!("{MADE}{}.png", h.finalize().to_hex())
-}
-
 /// Each piece of `set` dimmed by `dim`, in its slot at its size, its
 /// image decoded into `measured` under its made name.
 fn dimmed(set: &NodePieces, dim: Dim, measured: &mut Measured) -> Option<NodePieces> {
@@ -207,7 +198,7 @@ fn dimmed(set: &NodePieces, dim: Dim, measured: &mut Measured) -> Option<NodePie
 }
 
 fn dim_piece(piece: &NodePiece, image: RgbaImage, measured: &mut Measured) -> NodePiece {
-    let named = name(&image);
+    let named = pieces::derived_name(MADE, &image);
     measured.frames.entry(named.clone()).or_insert(image);
     NodePiece {
         image: named,
@@ -261,7 +252,7 @@ fn crop(
             }
         }
     }
-    let named = name(&out);
+    let named = pieces::derived_name(MADE, &out);
     measured.frames.entry(named.clone()).or_insert(out);
     Ok(Some(NodePieces::from([(
         PieceSlot::Middle,
