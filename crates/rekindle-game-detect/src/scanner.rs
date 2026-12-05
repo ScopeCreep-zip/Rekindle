@@ -127,15 +127,12 @@ impl GameDetector {
             true,
             sysinfo::ProcessRefreshKind::nothing().with_cmd(sysinfo::UpdateKind::OnlyIfNotSet),
         );
-        self.system
-            .process(pid)
-            .map(|p| {
-                p.cmd()
-                    .iter()
-                    .map(|s| s.to_string_lossy().to_string())
-                    .collect()
-            })
-            .unwrap_or_default()
+        self.system.process(pid).map_or_default(|p| {
+            p.cmd()
+                .iter()
+                .map(|s| s.to_string_lossy().to_string())
+                .collect()
+        })
     }
 
     /// Scan in a task of `scope` until it shuts down, publishing every

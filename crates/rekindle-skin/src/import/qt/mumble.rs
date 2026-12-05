@@ -37,14 +37,12 @@ pub fn read(tree: &Tree) -> Result<Read, ImportError> {
         file: ini_path.clone(),
         detail,
     };
-    let styles: Vec<&str> = value(&entries, "theme", "styles")
-        .map(|s| {
-            s.split(',')
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .collect()
-        })
-        .unwrap_or_default();
+    let styles: Vec<&str> = value(&entries, "theme", "styles").map_or_default(|s| {
+        s.split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .collect()
+    });
     let style = *styles
         .first()
         .ok_or_else(|| bad("[theme] names no styles".to_owned()))?;

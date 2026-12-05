@@ -391,7 +391,7 @@ fn radio(action: &str, owner: &Owner<'_>, pack: &Pack<'_>) -> bool {
     name == "groupmessage"
         && args.is_some_and(|a| {
             !a.contains(',')
-                && a.trim().parse::<u16>().ok().is_some_and(|n| {
+                && a.trim().parse::<u16>().is_ok_and(|n| {
                     Some(n) == own_group(owner) && !pack.groups.controls.contains(&n)
                 })
         })
