@@ -18,6 +18,7 @@ async fn a_group_chats_popup_shows_the_group_not_our_own_page() {
         identity: identity.to_owned(),
         profile_record_key: "test-profile-record".into(),
         display_name: name.to_owned(),
+        membership_generation: [1; 16],
     };
     let cara = "ca".repeat(32);
     let row = rekindle_db::repo::group_dms::GroupDmRow {
