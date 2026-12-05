@@ -115,6 +115,7 @@ function holds(on: SkinEvent, set: SkinSignalSet | null, view: ViewKey): boolean
 export interface Fired {
   node: string;
   run: SkinAction;
+  on: SkinEvent;
   /** The cause behind a state trigger, when its event names one. */
   cause?: StateCause;
 }
@@ -154,7 +155,7 @@ export function fired(
       for (const t of n.triggers ?? []) {
         if (!stateEvent(t)) continue;
         if (holds(t.on, now.set, now.view) && !(before && holds(t.on, before.set, before.view))) {
-          out.push({ node: n.id, run: t.run, cause: causeOf(t.on) });
+          out.push({ node: n.id, run: t.run, on: t.on, cause: causeOf(t.on) });
         }
       }
       walk(n.children ?? []);

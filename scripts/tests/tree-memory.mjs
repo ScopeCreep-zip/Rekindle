@@ -160,9 +160,9 @@ test("a resumed root's first fire never moves its view, a fresh root's does", ()
   // Alloy's buddy list on a remount with no flip (Linux on 027ecfeaa -x11):
   // a trigger on a signal already true at mount paged the restored tree back.
   const fired = [
-    { node: "TabbedControl", run: { kind: "groupPage", arg: { group: 1, page: 0 } } },
-    { node: "Tab", run: { kind: "showView", arg: "friends" } },
-    { node: "Lamp", run: { kind: "setState", arg: "on" } },
+    { node: "TabbedControl", on: { kind: "activate" }, run: { kind: "groupPage", arg: { group: 1, page: 0 } } },
+    { node: "Tab", on: { kind: "activate" }, run: { kind: "showView", arg: "friends" } },
+    { node: "Lamp", on: { kind: "activate" }, run: { kind: "setState", arg: "normal" } },
   ];
   assert.deepEqual(initialFire(fired, true).map((f) => f.node), ["Lamp"]);
   assert.deepEqual(initialFire(fired, false), fired);

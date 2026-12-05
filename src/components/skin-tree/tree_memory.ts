@@ -106,18 +106,25 @@ export function keepPlace(key: string, state: TreeState): void {
   }
 }
 
+/** A call page represents the Host's current call state. */
+function callPage({ on }: Fired): boolean {
+  if (on.kind !== "app" || (on.arg.kind !== "can" && on.arg.kind !== "cannot")) return false;
+  return (
+    on.arg.arg === "hostVoiceChat" ||
+    on.arg.arg === "voiceChat" ||
+    on.arg.arg === "cancelVoiceChat" ||
+    on.arg.arg === "leaveVoiceChat"
+  );
+}
+
 /**
- * The state triggers a root runs on its first signal set: all of them on a
- * fresh root; on a root that resumed a kept place, all but those that move
- * its view or pages. A pack's trigger on a signal already true at mount
- * (Alloy's buddy list: a view page on an app signal) paged a resumed root
- * back to Friends right after its restore, with no layout flip (Linux on
- * 027ecfeaa -x11); its node effects are still derived, and later signal
- * changes run every trigger as before.
+ * A resumed root preserves navigation on its first signal set. Call
+ * pages still follow the current Host capabilities: a ring can end
+ * while the old root is detached, leaving its saved page on Join.
  */
 export function initialFire(fired: Fired[], resumed: boolean): Fired[] {
   return resumed
-    ? fired.filter((f) => f.run.kind !== "groupPage" && f.run.kind !== "showView")
+    ? fired.filter((f) => f.run.kind !== "showView" && (f.run.kind !== "groupPage" || callPage(f)))
     : fired;
 }
 
