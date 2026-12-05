@@ -78,11 +78,9 @@ pub async fn initialize_node(
         ..Default::default()
     };
     let ports = rekindle_records::port::PortSet {
-        records: Arc::new(rekindle_protocol::ports::VeilidRecords::new(
-            api.clone(),
+        records: Arc::new(node.record_store(
             transport_config.safety.dht.clone(),
             rekindle_route::ordered_watch::Follow::shared(state.network_ready.subscribe()),
-            rekindle_protocol::dht::pool::RecordCloser::new(),
             read_change_sink(app_handle),
         )),
         routes: Arc::new(rekindle_protocol::ports::VeilidRoutes::new(

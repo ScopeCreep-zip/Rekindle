@@ -18,7 +18,7 @@ use veilid_core::{
     OperationId, RouteId, RoutingContext, Target, VeilidAPI, VeilidAPIError, VeilidUpdate,
 };
 
-use crate::dht::backend::{app_routing_context, VeilidDht};
+use crate::dht::backend::{app_routing_context, DhtRouteDeaths, VeilidDht};
 use crate::dht::pool::{value_change, ChangeSink, RecordCloser, RecordPool};
 use crate::dht::route_imports::RouteImports;
 use crate::error::ProtocolError;
@@ -32,6 +32,7 @@ pub struct VeilidRecords {
     ready: Follow<bool>,
     closer: Arc<RecordCloser>,
     changes: ChangeSink,
+    route_deaths: Arc<DhtRouteDeaths>,
 }
 
 impl VeilidRecords {
@@ -53,7 +54,13 @@ impl VeilidRecords {
             ready,
             closer,
             changes,
+            route_deaths: Arc::default(),
         }
+    }
+
+    pub(crate) fn with_route_deaths(mut self, route_deaths: Arc<DhtRouteDeaths>) -> Self {
+        self.route_deaths = route_deaths;
+        self
     }
 }
 
@@ -78,6 +85,7 @@ impl RecordStore for VeilidRecords {
             Arc::new(|task| tracing::error!(task, "record pool task panicked")),
         );
         let backend = VeilidDht::new(&self.api, &self.profile)?;
+        backend.subscribe_to_route_deaths(&self.route_deaths);
         Ok(RecordPool::new(
             Arc::new(backend),
             scope,
@@ -499,7 +507,7 @@ impl VeilidPorts {
     ) -> Result<(PortSet, mpsc::Receiver<PortEvent>), ProtocolError> {
         let (event_tx, event_rx) = mpsc::channel::<PortEvent>(UPDATE_QUEUE);
         let changes = update_queue_sink(event_tx.clone());
-        let api = startup(
+        let (api, route_deaths) = startup(
             config,
             Arc::new(move |update| {
                 let label = veilid_update_name(&update);
@@ -514,13 +522,10 @@ impl VeilidPorts {
         let own = OwnRoutes::new(VeilidRouteAllocator::new(api.clone()), ready.clone(), wall);
         let imports = Arc::new(RouteImports::new(api.clone()));
         let ports = PortSet {
-            records: Arc::new(VeilidRecords::new(
-                api.clone(),
-                dht,
-                ready,
-                RecordCloser::new(),
-                changes,
-            )),
+            records: Arc::new(
+                VeilidRecords::new(api.clone(), dht, ready, RecordCloser::new(), changes)
+                    .with_route_deaths(route_deaths),
+            ),
             routes: Arc::new(VeilidRoutes::new(imports, own)),
             messages: Arc::new(VeilidMessages::new(api.clone())),
             lifecycle: Some(Arc::new(VeilidLifecycle::new(api))),

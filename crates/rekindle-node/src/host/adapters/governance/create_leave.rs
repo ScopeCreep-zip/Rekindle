@@ -8,6 +8,7 @@
 //! the remaining members' key rotation (`community_rpc/leave.rs` until
 //! E3.5).
 
+use rekindle_governance_runtime::GovernanceRuntimeError;
 use rekindle_types::channel_keys::KeyScope;
 use rekindle_types::dto::community::CommunityCreated;
 use rekindle_types::governance::{AdmissionMode, GovernanceEntry};
@@ -23,6 +24,30 @@ pub(crate) const NOT_CONNECTED: &str = "Not connected to the network yet; try ag
 
 /// How long a left community's tasks get to stop.
 const COMMUNITY_STOP_DEADLINE: std::time::Duration = rekindle_types::config::SESSION_STOP_DEADLINE;
+
+// Runtime errors can carry names or arbitrary adapter text. Record only
+// the typed cause and, for a timeout, its numeric deadline.
+fn log_create_failure(error: &GovernanceRuntimeError) {
+    use GovernanceRuntimeError as Error;
+    let cause = match error {
+        Error::CreateTimedOut(seconds) => {
+            tracing::warn!(
+                cause = "CreateTimedOut",
+                deadline_s = seconds,
+                "community create failed"
+            );
+            return;
+        }
+        Error::NotAttached => "NotAttached",
+        Error::IdentitySecretUnavailable => "IdentitySecretUnavailable",
+        Error::WriteConflict(_) => "WriteConflict",
+        Error::Crypto(_) => "Crypto",
+        Error::Encoding(_) => "Encoding",
+        Error::Adapter(_) => "Adapter",
+        _ => "Governance",
+    };
+    tracing::warn!(cause, "community create failed");
+}
 
 impl HostGovernance {
     /// Create `name` with the genesis `admission`; `description` is written
@@ -42,15 +67,22 @@ impl HostGovernance {
         if !co_creators.is_empty() {
             return self
                 .create_with_co_creators(name, description, admission, co_creators)
-                .await;
+                .await
+                .inspect_err(|_| {
+                    tracing::warn!(cause = "CoCreatorRound", "community create failed");
+                });
         }
         if !self.transport().is_ok_and(|node| node.is_ready()) {
+            log_create_failure(&GovernanceRuntimeError::NotAttached);
             return Err(NOT_CONNECTED.into());
         }
         let id = rekindle_governance_runtime::create_community(self, name, admission)
             .await
+            .inspect_err(log_create_failure)
             .map_err(|e| format!("community create failed: {e}"))?;
-        self.store_created(id, name, description).await
+        self.store_created(id, name, description)
+            .await
+            .inspect_err(|_| tracing::warn!(cause = "StoreCreated", "community create failed"))
     }
 
     /// What a written genesis leaves to store: the description, the

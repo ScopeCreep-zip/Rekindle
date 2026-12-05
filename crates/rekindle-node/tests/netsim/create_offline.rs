@@ -91,6 +91,10 @@ async fn a_create_whose_writes_never_return_resolves_at_its_deadline() {
         "the Host names the deadline: {}",
         refused.message
     );
+    let warnings = crate::logs::warned("community create failed");
+    assert_eq!(warnings.len(), 1, "one warning for the failed create");
+    assert!(warnings[0].contains("cause=CreateTimedOut"));
+    assert!(!warnings[0].contains("Stuck"));
     sim.fault(Fault::Sleep {
         node: 0,
         asleep: false,

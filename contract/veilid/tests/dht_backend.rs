@@ -32,6 +32,51 @@ fn session(api: &VeilidAPI) -> (Arc<dyn RecordPort>, watch::Sender<bool>) {
 /// A well-formed record key no node created (bytes 1..=32).
 const UNKNOWN_KEY: &str = "VLD0:AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA";
 
+// The mock has the real route allocation and release API surface, but does
+// not run RPC fanout or the automatic route picker. Exercise the adapter's
+// ownership, reuse, and writer preservation here.
+#[tokio::test]
+async fn writes_reuse_a_session_owned_preferred_route() {
+    let node = start_node("backend-preferred-write-route").await;
+    let backend = VeilidDht::new(&node.api, &profile()).expect("backend");
+    let record = backend
+        .create(&RecordSchema::Dflt { owner_subkeys: 2 }, None)
+        .await
+        .expect("create");
+    assert!(backend.preferred_write_route().is_none());
+    assert_eq!(backend.set(&record.key, 0, vec![1], None).await, Ok(None));
+    let route = backend.preferred_write_route().expect("tested write route");
+    assert_eq!(backend.set(&record.key, 1, vec![2], None).await, Ok(None));
+    assert_eq!(backend.preferred_write_route(), Some(route.clone()));
+    let target = veilid_core::Target::RouteId(route);
+    let rc = node.api.routing_context().expect("routing context");
+    rc.app_message(target.clone(), vec![0])
+        .await
+        .expect("route is owned by the session");
+    let dead = backend.preferred_write_route().expect("first route");
+    // The stock mock can remove a route but does not emit RouteChange.
+    node.api
+        .release_private_route(dead.clone())
+        .expect("remove route");
+    backend.on_dead_routes(std::slice::from_ref(&dead));
+    assert!(backend.preferred_write_route().is_none());
+    let (first, second) = tokio::join!(
+        backend.set(&record.key, 0, vec![3], None),
+        backend.set(&record.key, 1, vec![4], None),
+    );
+    assert_eq!(first, Ok(None));
+    assert_eq!(second, Ok(None));
+    let replacement = backend.preferred_write_route().expect("replacement route");
+    assert_ne!(replacement, dead);
+    let target = veilid_core::Target::RouteId(replacement);
+    rc.app_message(target.clone(), vec![0])
+        .await
+        .expect("replacement is owned by the session");
+    backend.close(&record.key).await.expect("close");
+    drop(backend);
+    assert!(rc.app_message(target, vec![0]).await.is_err());
+}
+
 /// Decision 1: `Hold` asks a re-open to rehydrate, `Check` never does.
 /// Checked on the options the backend opens with, not through an open:
 /// the mock opens from its shared DHT and ignores `rehydrate`

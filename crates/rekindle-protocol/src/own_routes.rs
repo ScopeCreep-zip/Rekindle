@@ -51,6 +51,26 @@ impl VeilidRouteAllocator {
     pub fn new(api: veilid_core::VeilidAPI) -> Self {
         Self { api }
     }
+
+    pub(crate) async fn allocate_safety(
+        &self,
+        safety: &veilid_core::SafetySpec,
+    ) -> Result<veilid_core::RouteId, VeilidAPIError> {
+        self.api
+            .new_custom_private_route(veilid_core::PrivateSpec {
+                hop_count: safety.hop_count,
+                stability: safety.stability,
+                sequencing: safety.sequencing,
+                crypto_kinds: vec![veilid_core::CRYPTO_KIND_VLD0],
+            })
+            .await
+            .map(|route| route.route_id)
+    }
+}
+
+pub(crate) fn route_lost_during_allocation(error: &VeilidAPIError) -> bool {
+    matches!(error, VeilidAPIError::InvalidTarget { message }
+        if matches!(message.as_str(), "route id does not exist" | "route does not exist"))
 }
 
 fn allocation_error(error: VeilidAPIError) -> AllocError {
@@ -59,13 +79,10 @@ fn allocation_error(error: VeilidAPIError) -> AllocError {
         // Stock Veilid can drop a route between testing it and returning a
         // published blob. These errors come from assemble_private_route_set
         // and mark_route_published. There is no live allocation to keep.
-        VeilidAPIError::InvalidTarget { message }
-            if matches!(
-                message.as_str(),
-                "route id does not exist" | "route does not exist"
-            ) =>
+        ref error @ VeilidAPIError::InvalidTarget { ref message }
+            if route_lost_during_allocation(error) =>
         {
-            AllocError::TryAgain(message)
+            AllocError::TryAgain(message.clone())
         }
         error => AllocError::Fatal(error.to_string()),
     }
