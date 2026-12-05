@@ -77,12 +77,16 @@ async function remoteLabels(b: Browser): Promise<string[]> {
 }
 
 /** Luma of a stage tile's picture (its decoder canvas, else its video),
- *  downsampled to 64x48. `mirror` picks our own
- *  camera's tile; otherwise the first remote tile. Null when no such tile. */
+ *  downsampled to 64x48. `mirror` picks our own camera's tile; otherwise
+ *  the first remote tile that shows a picture. Null when no such tile. */
 async function tileLuma(b: Browser, mirror: boolean): Promise<number[] | null> {
   return (await b.execute((own: boolean) => {
+    // Only tiles that show a picture: a participant whose camera is off
+    // (our own avatar tile, "Alice (you)") has neither canvas nor video.
+    const picture = ".call-stage-tile-canvas canvas, video.call-stage-tile-video";
     const tile = Array.from(document.querySelectorAll(".call-stage-tile")).find(
-      (t) => t.classList.contains("call-stage-tile-mirror") === own
+      (t) =>
+        t.classList.contains("call-stage-tile-mirror") === own && t.querySelector(picture) !== null
     );
     // ParticipantTile: the decoder's canvas is appended inside the
     // `.call-stage-tile-canvas` wrapper; a tile without one shows its
