@@ -1,13 +1,9 @@
-//! The `friend_handshake` stream on the outbox (plan E2.5, D22), as the
-//! transport sees it: a friend request, accept or reject, a removal and
-//! its ack, a session reset, a presence key or a rotation notice to one
-//! peer is framed once, committed as a row of `friend_handshake:<peer>`,
-//! and sent by the outbox until it settles. Rows needing confirmation
-//! settle `delivered` on an `app_call` receipt ([`receipted`]) or wait for
-//! a separate answer ([`awaits_answer`]). A one-way route send can settle
-//! `sent` as soon as the frame leaves, even if the route loses it (live
-//! A/B finding 27). An invite redemption is a request row whose send is
-//! the write into the invite's inbox ([`enqueue_inbox`]).
+//! The `friend_handshake:<peer>` outbox stream (plan E2.5, D22). It
+//! stores pairwise controls such as friend requests, session resets and
+//! group membership changes. A row settles on send, on its call receipt
+//! ([`receipted`]), or on a peer response ([`awaits_answer`]), according to
+//! its kind. An invite's redemption writes to the invite's request inbox
+//! ([`enqueue_inbox`]).
 
 use rekindle_codec::capnp_codec::direct::{DirectBody, DmFrame, DmTypeId};
 use rekindle_types::subscription_events::{FriendEvent, SubscriptionEvent};
@@ -16,6 +12,9 @@ use super::outbox::Attempt;
 use super::send::{self, Framed};
 use crate::operations::friend::{FriendError, FriendHost};
 use crate::operations::prekeys::Rejection;
+
+mod departure;
+pub(crate) use departure::enqueue_departure;
 
 pub use super::handshake_order::{
     restore_first_contacts, settle_first_contact, takes_over, waits_for,
@@ -333,6 +332,7 @@ async fn commit(
 /// this stream is a first contact ([`enqueue_frame`]'s callers), and the
 /// receiver answers a re-sent one it already opened with the same receipt
 /// (`direct::receive_call`: a duplicate init is `Dropped::Duplicate`).
+/// Departures by non-friends are receipted and retried on this stream.
 /// A group member's key (`GroupDmAccept`) and the creator's
 /// `GroupDmInvite` and `GroupDmRosterGrow` are receipted too (plan E2.6).
 /// A lost frame can leave a member without a key, chain or signed roster. A
@@ -366,6 +366,8 @@ pub fn receipted(kind: DmTypeId) -> bool {
             | DmTypeId::CreatorDecline
             | DmTypeId::CreatorWithdrawn
             | DmTypeId::CreatorJoin
+            | DmTypeId::GroupDmLeave
+            | DmTypeId::GroupDmDecline
             | DmTypeId::CallEnd
     )
 }
@@ -416,17 +418,6 @@ fn answered(
     }
 }
 
-/// What a failed attempt's answer was, without the peer or the error text
-/// (which may name a route): for the INFO line.
-fn answer_outcome(answer: &Result<send::CallAnswer, FriendError>) -> &'static str {
-    match answer {
-        Ok(send::CallAnswer::RetryLater) => "retry later",
-        Ok(_) => "reply",
-        Err(FriendError::NotReady(_)) => "no usable route",
-        Err(_) => "call failed",
-    }
-}
-
 /// One attempt of a handshake row to `to`: a request or a first contact ([`receipted`]) goes by
 /// `app_call` (also by its write into the requester's reply inbox or the code's slot: RV2, RV2e),
 /// over the cached route or one refreshed from their profile, again until its receipt comes back,
@@ -474,7 +465,23 @@ pub async fn attempt(host: &dyn FriendHost, to: &str, payload: &[u8]) -> Attempt
         Framed::Pending { type_id, body } => {
             return super::group_first_contact::attempt_pending(host, to, *type_id, body).await;
         }
-        Framed::Wire { .. } | Framed::Sealed { .. } => {}
+        Framed::Departure {
+            type_id,
+            body,
+            profile_record_key,
+            retried,
+        } => {
+            return departure::frame_departure(
+                host,
+                to,
+                *type_id,
+                body,
+                profile_record_key,
+                *retried,
+            )
+            .await;
+        }
+        Framed::Wire { .. } | Framed::Sealed { .. } | Framed::DepartureWire { .. } => {}
     }
     let (datagram, kind) = match send::datagram_of(host, to, &framed) {
         Ok(sent) => sent,
@@ -493,7 +500,7 @@ pub async fn attempt(host: &dyn FriendHost, to: &str, payload: &[u8]) -> Attempt
         return stopped;
     }
     if receipted(kind) {
-        return attempt_call(host, to, datagram, kind).await;
+        return departure::attempt_receipted(host, to, datagram, kind, &framed).await;
     }
     match send::route_send_datagram(host, to, &datagram, kind).await {
         Ok(true) if awaits_answer(kind) => Attempt::Awaiting,
@@ -553,10 +560,13 @@ pub(super) async fn attempt_call(
             if kind == DmTypeId::FriendRequest {
                 // Identifier-free at INFO (live finding LF5): a request
                 // that does not land is seen retrying, never silent.
-                tracing::info!(
-                    outcome = answer_outcome(&answer),
-                    "friend request attempt failed — attempted again"
-                );
+                let outcome = match &answer {
+                    Ok(send::CallAnswer::RetryLater) => "retry later",
+                    Ok(_) => "reply",
+                    Err(FriendError::NotReady(_)) => "no usable route",
+                    Err(_) => "call failed",
+                };
+                tracing::info!(outcome, "friend request attempt failed — attempted again");
             }
             if let Err(e) = &answer {
                 tracing::debug!(to = %to, ?kind, error = %e,

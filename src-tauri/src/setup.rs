@@ -244,7 +244,9 @@ async fn start_host(
         root: claimed,
         stores: state.host_stores(),
         transport: rekindle_node::host::TransportSource::Adopted(node),
-        serve_bus: true,
+        // The WebDriver shell calls its own Host directly. A fleet of
+        // isolated desktop roots must never touch the user's shared bus.
+        serve_bus: !cfg!(all(feature = "webdriver-test", debug_assertions)),
         clock: Arc::clone(&state.clock),
         rng: Arc::clone(&state.rng),
         idle,
