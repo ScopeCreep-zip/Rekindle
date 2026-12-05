@@ -161,6 +161,7 @@ pub(super) struct Bus {
     pub(super) server: Arc<rekindle_ipc::BusServer>,
     pub(super) accept: tokio::task::JoinHandle<()>,
     pub(super) subscriber: tokio::sync::Mutex<Option<tokio::task::JoinHandle<()>>>,
+    pub(super) _claim: NodeLock,
 }
 
 /// The running host.
@@ -372,6 +373,12 @@ impl Host {
             tracing::error!("the inbound handler's host was already set");
         }
 
+        let bus = if serve_bus {
+            Some(super::serve::serve(&ctx).await?)
+        } else {
+            None
+        };
+
         // The domain workers each own an `Arc<DaemonContext>`. In the shell
         // the GUI's pipeline runs these stages (one owner per stage), so
         // their queues have no reader there. Each runs in the span the host
@@ -402,12 +409,6 @@ impl Host {
         workers.spawn(crate::daemon::shutdown::announce_when_requested(
             Arc::clone(&ctx),
         ));
-
-        let bus = if serve_bus {
-            Some(super::serve::serve(&ctx).await?)
-        } else {
-            None
-        };
 
         lifecycle.transition(DaemonState::Locked)?;
         tracing::info!(?mode, state = lifecycle.state().as_str(), "host started");

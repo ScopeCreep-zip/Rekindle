@@ -1,8 +1,10 @@
 //! Serving the IPC bus (plan D3.1): the bus server, its accept loop and the
 //! host's own subscriber connection, which receives every request.
 
+use std::path::Path;
 use std::sync::Arc;
 
+use rekindle_db::lock::NodeLock;
 use tracing::Instrument as _;
 
 use super::runtime::Bus;
@@ -14,12 +16,7 @@ use crate::daemon::shutdown::ExitReason;
 /// host's own subscriber (requests are unicast to it).
 pub(super) async fn serve(ctx: &Arc<DaemonContext>) -> anyhow::Result<Bus> {
     let runtime_dir = rekindle_ipc::runtime_dir()?;
-    tokio::fs::create_dir_all(&runtime_dir).await?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        tokio::fs::set_permissions(&runtime_dir, std::fs::Permissions::from_mode(0o700)).await?;
-    }
+    let claim = claim_runtime(&runtime_dir)?;
     let bus_keypair = bus_key::generate_and_publish(&runtime_dir)
         .await
         .map_err(ConfigFault)?;
@@ -62,7 +59,20 @@ pub(super) async fn serve(ctx: &Arc<DaemonContext>) -> anyhow::Result<Bus> {
         server,
         accept,
         subscriber: tokio::sync::Mutex::new(Some(subscriber)),
+        _claim: claim,
     })
+}
+
+fn claim_runtime(runtime_dir: &Path) -> anyhow::Result<NodeLock> {
+    // Data roots and the per-user bus have different ownership boundaries.
+    // Claim this endpoint before touching either its key or its socket.
+    let claim = NodeLock::acquire(runtime_dir)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(runtime_dir, std::fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(claim)
 }
 
 /// Run the bus server's accept loop for the life of the host; a fatal
@@ -123,3 +133,7 @@ fn spawn_bus_subscriber(
         .in_current_span(),
     )
 }
+
+#[cfg(test)]
+#[path = "serve_tests.rs"]
+mod tests;

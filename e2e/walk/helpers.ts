@@ -4,7 +4,7 @@
 // on pointerdown/pointerup) are pressed through W3C pointer actions
 // instead (platform/pointer_input.rs synthesises the full sequence).
 
-import { Key, type Browser } from "webdriverio";
+import { type Browser, Key } from "webdriverio";
 
 type El = Awaited<ReturnType<Browser["$"]>>;
 
@@ -43,13 +43,17 @@ async function ownRecordsNote(b: Browser): Promise<string> {
     (waitText: string, failed: string) => {
       const visible = (e: Element) => (e as HTMLElement).offsetParent !== null;
       const text = (e: Element) => (e.textContent ?? "").replace(/\s+/g, " ").trim();
-      const alert = Array.from(document.querySelectorAll('[role="alert"]')).find((e) => visible(e) && text(e).startsWith(failed));
+      const alert = Array.from(document.querySelectorAll('[role="alert"]')).find(
+        (e) => visible(e) && text(e).startsWith(failed)
+      );
       if (alert) return text(alert);
-      const wait = Array.from(document.querySelectorAll('[role="status"]')).find((e) => visible(e) && text(e).startsWith(waitText));
+      const wait = Array.from(document.querySelectorAll('[role="status"]')).find(
+        (e) => visible(e) && text(e).startsWith(waitText)
+      );
       return wait ? text(wait) : "";
     },
     PUBLISHING,
-    PUBLISH_FAILED,
+    PUBLISH_FAILED
   )) as string;
 }
 
@@ -65,7 +69,8 @@ export async function untilPublished(b: Browser, what: string): Promise<void> {
     const note = await ownRecordsNote(b);
     if (note.startsWith(PUBLISH_FAILED)) throw new Error(`${what}: ${note}`);
     if (note === "") return;
-    if (Date.now() >= deadline) throw new Error(`${what}: after ${NET_WAIT_MS / 1000} s the window still says "${note}"`);
+    if (Date.now() >= deadline)
+      throw new Error(`${what}: after ${NET_WAIT_MS / 1000} s the window still says "${note}"`);
     await sleep(250);
   }
 }
@@ -83,7 +88,11 @@ export { Key };
  * device named USB "Studio", a skin name) is joined with concat().
  */
 export function xpathString(text: string): string {
-  const parts = text.replace(/\s+/g, " ").trim().split('"').map((part) => `"${part}"`);
+  const parts = text
+    .replace(/\s+/g, " ")
+    .trim()
+    .split('"')
+    .map((part) => `"${part}"`);
   return parts.length === 1 ? parts[0] : `concat(${parts.join(`, '"', `)})`;
 }
 
@@ -105,7 +114,11 @@ export async function shown(b: Browser, selector: string, timeout = WAIT_MS): Pr
 
 /** Once no match of `selector` is displayed (every match read, as `shown`). */
 export async function gone(b: Browser, selector: string, timeout = WAIT_MS): Promise<void> {
-  await waitUntil(async () => !(await present(b, selector)), timeout, `${selector} still displayed after ${timeout} ms`);
+  await waitUntil(
+    async () => !(await present(b, selector)),
+    timeout,
+    `${selector} still displayed after ${timeout} ms`
+  );
 }
 
 /**
@@ -137,12 +150,18 @@ export async function settleAnimations(b: Browser): Promise<void> {
 }
 
 /** First displayed element under `selector` whose visible text contains `text`. */
-export async function byText(b: Browser, selector: string, text: string, timeout = WAIT_MS): Promise<El> {
+export async function byText(
+  b: Browser,
+  selector: string,
+  text: string,
+  timeout = WAIT_MS
+): Promise<El> {
   const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
     await settleAnimations(b);
     for (const el of await b.$$(selector)) {
-      if ((await el.isDisplayed()) && (await el.getText()).includes(text)) return el as unknown as El;
+      if ((await el.isDisplayed()) && (await el.getText()).includes(text))
+        return el as unknown as El;
     }
     await sleep(200);
   }
@@ -161,24 +180,39 @@ export async function press(b: Browser, el: El): Promise<void> {
   // requestAnimationFrame callbacks in an async script, and a window behind
   // another (the buddy list while Settings is open) runs no frames, so every
   // press stalled to the 60 s script timeout ("execute/async" in walk 4).
-  await b.execute((node: HTMLElement) => {
-    node.scrollIntoView({ block: "center" });
-    const r = node.getBoundingClientRect();
-    const at = { bubbles: true, cancelable: true, composed: true, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2, button: 0 };
-    const pointer = { ...at, pointerId: 1, pointerType: "mouse", isPrimary: true };
-    node.dispatchEvent(new PointerEvent("pointerdown", { ...pointer, buttons: 1 }));
-    node.dispatchEvent(new MouseEvent("mousedown", { ...at, buttons: 1 }));
-    node.dispatchEvent(new PointerEvent("pointerup", pointer));
-    node.dispatchEvent(new MouseEvent("mouseup", at));
-    node.dispatchEvent(new MouseEvent("click", at));
-  }, el as unknown as HTMLElement);
+  await b.execute(
+    (node: HTMLElement) => {
+      node.scrollIntoView({ block: "center" });
+      const r = node.getBoundingClientRect();
+      const at = {
+        bubbles: true,
+        cancelable: true,
+        composed: true,
+        clientX: r.x + r.width / 2,
+        clientY: r.y + r.height / 2,
+        button: 0,
+      };
+      const pointer = { ...at, pointerId: 1, pointerType: "mouse", isPrimary: true };
+      node.dispatchEvent(new PointerEvent("pointerdown", { ...pointer, buttons: 1 }));
+      node.dispatchEvent(new MouseEvent("mousedown", { ...at, buttons: 1 }));
+      node.dispatchEvent(new PointerEvent("pointerup", pointer));
+      node.dispatchEvent(new MouseEvent("mouseup", at));
+      node.dispatchEvent(new MouseEvent("click", at));
+    },
+    el as unknown as HTMLElement
+  );
 }
 
 /** The server synthesises no `dblclick`, so it is dispatched in the page. */
 export async function doubleClick(b: Browser, el: El): Promise<void> {
-  await b.execute((node: HTMLElement) => {
-    node.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true, detail: 2 }));
-  }, el as unknown as HTMLElement);
+  await b.execute(
+    (node: HTMLElement) => {
+      node.dispatchEvent(
+        new MouseEvent("dblclick", { bubbles: true, cancelable: true, detail: 2 })
+      );
+    },
+    el as unknown as HTMLElement
+  );
 }
 
 export async function typeInto(el: El, text: string): Promise<void> {
@@ -199,12 +233,24 @@ export async function typeAndSend(b: Browser, selector: string, text: string): P
   await untilPublished(b, selector);
   const field = await shown(b, selector);
   await typeInto(field, text);
-  await waitUntil(async () => (await field.getValue()) === text, WAIT_MS, `${selector} does not hold the typed text`);
+  await waitUntil(
+    async () => (await field.getValue()) === text,
+    WAIT_MS,
+    `${selector} does not hold the typed text`
+  );
   await b.keys("Enter");
-  await waitUntil(async () => (await field.getValue()) === "", WAIT_MS, `${selector} kept the text after Enter: the send handler did not take it`);
+  await waitUntil(
+    async () => (await field.getValue()) === "",
+    WAIT_MS,
+    `${selector} kept the text after Enter: the send handler did not take it`
+  );
 }
 
-export async function waitUntil(cond: () => Promise<boolean>, timeout: number, msg: string): Promise<void> {
+export async function waitUntil(
+  cond: () => Promise<boolean>,
+  timeout: number,
+  msg: string
+): Promise<void> {
   const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
     if (await cond().catch(() => false)) return;
@@ -213,7 +259,11 @@ export async function waitUntil(cond: () => Promise<boolean>, timeout: number, m
   throw new Error(msg);
 }
 
-export async function waitForHandle(b: Browser, match: (h: string) => boolean, timeout = WAIT_MS): Promise<string> {
+export async function waitForHandle(
+  b: Browser,
+  match: (h: string) => boolean,
+  timeout = WAIT_MS
+): Promise<string> {
   let found = "";
   await waitUntil(
     async () => {
@@ -221,7 +271,7 @@ export async function waitForHandle(b: Browser, match: (h: string) => boolean, t
       return found !== "";
     },
     timeout,
-    `no window handle matched after ${timeout} ms`,
+    `no window handle matched after ${timeout} ms`
   );
   return found;
 }
@@ -238,15 +288,19 @@ export async function communityWindowLabel(b: Browser, name: string): Promise<st
   await waitUntil(
     async () => {
       const anchor = (await b.execute(async (n: string) => {
-        const w = window as unknown as { __TAURI_INTERNALS__?: { invoke: (cmd: string) => Promise<unknown> } };
-        const done = (await w.__TAURI_INTERNALS__!.invoke("get_communities")) as { value: { anchor: string; name: string }[] };
-        return done.value.find((c) => c.name === n)?.anchor ?? "";
+        const w = window as unknown as {
+          __TAURI_INTERNALS__?: { invoke: (cmd: string) => Promise<unknown> };
+        };
+        const done = (await w.__TAURI_INTERNALS__?.invoke("get_communities")) as
+          | { value: { anchor: string; name: string }[] }
+          | undefined;
+        return done?.value.find((c) => c.name === n)?.anchor ?? "";
       }, name)) as string;
       label = anchor ? `community-${Array.from(anchor).slice(0, 16).join("")}` : "";
       return label !== "";
     },
     NET_WAIT_MS,
-    `the Host lists no community named ${name.slice(0, 24)}`,
+    `the Host lists no community named ${name.slice(0, 24)}`
   );
   return label;
 }
@@ -266,7 +320,7 @@ export type IntentOutcome = "none" | "committed" | "cancelled";
  */
 export async function resolveIntent(
   b: Browser,
-  opts: { passphrase: string; cancel?: boolean; appearMs?: number },
+  opts: { passphrase: string; cancel?: boolean; appearMs?: number }
 ): Promise<IntentOutcome> {
   const dialog = await b.$(".intent-dialog");
   try {
@@ -293,7 +347,10 @@ export async function resolveIntent(
     }
   }
   const commit = await b.$(".intent-dialog .sec-btn-commit, .intent-dialog .sec-btn-commit-danger");
-  await commit.waitForEnabled({ timeout: WAIT_MS, timeoutMsg: "intent commit button stayed disabled" });
+  await commit.waitForEnabled({
+    timeout: WAIT_MS,
+    timeoutMsg: "intent commit button stayed disabled",
+  });
   const here = await b.getWindowHandle();
   await commit.click();
   // A committed logout closes the window the dialog is in; polling it then
@@ -301,13 +358,26 @@ export async function resolveIntent(
   // A committed invite, friend request or accept is held in the dialog,
   // saying "Publishing your identity…", until our records are (FC3); the
   // dialog then closes, or names a failed publish.
-  const closed = async () => !(await b.getWindowHandles()).includes(here) || !(await (await b.$(".intent-dialog")).isDisplayed());
+  const windowClosed = async () => {
+    const handles = await b.getWindowHandles().catch(() => null);
+    return handles !== null && !handles.includes(here);
+  };
   const deadline = Date.now() + NET_WAIT_MS;
   for (;;) {
-    if (await closed().catch(() => false)) return "committed";
+    if (await windowClosed()) return "committed";
+    // The owner can close after the handle check, while WebKit is answering
+    // the DOM query. Check the handles again if the query fails.
+    try {
+      if (!(await (await b.$(".intent-dialog")).isDisplayed())) return "committed";
+    } catch {
+      if (await windowClosed()) return "committed";
+    }
     const note = await ownRecordsNote(b).catch(() => "");
     if (note.startsWith(PUBLISH_FAILED)) throw new Error(`intent dialog after commit: ${note}`);
-    if (Date.now() >= deadline) throw new Error(`intent dialog stayed open after commit${note ? ` saying "${note}"` : ""}`);
+    if (Date.now() >= deadline) {
+      if (await windowClosed()) return "committed";
+      throw new Error(`intent dialog stayed open after commit${note ? ` saying "${note}"` : ""}`);
+    }
     await sleep(250);
   }
 }
