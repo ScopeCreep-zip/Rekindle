@@ -26,7 +26,7 @@ use rekindle_vault::VaultHandle;
 use tokio_util::sync::CancellationToken;
 use zeroize::Zeroizing;
 
-use super::owned_record::{Owner, StoredRecord};
+use super::owned_record::{Held, Owner, StoredRecord};
 use super::shell_hooks::{OwnRecordKeys, ShellHooks};
 
 /// What the stage needs, owned so it runs in the unlock scope.
@@ -189,8 +189,8 @@ impl OwnRecords {
             // list), and one more would wait a whole set latency for a slot
             // ahead of the record the profile names.
             let device_list = async {
-                if let Some((key, _)) = &profile {
-                    this.device_list(pool, key, &device_list).await;
+                if let Some((record, _)) = &profile {
+                    this.device_list(pool, &record.key, &device_list).await;
                 }
             };
             tokio::join!(device_list, this.account(pool, &stored, name));
@@ -209,10 +209,12 @@ impl OwnRecords {
             })
             .await;
         let (mailbox, profile, friend_list) = joined?;
-        keys.mailbox = mailbox;
-        if let Some((key, owner)) = profile {
-            keys.profile = Some(key);
-            owners.0 = Some(owner);
+        let route_landed = profile.as_ref().is_some_and(|(_, landed)| *landed)
+            && mailbox.as_ref().is_some_and(|(_, landed)| *landed);
+        keys.mailbox = mailbox.map(|(key, _)| key);
+        if let Some((record, _)) = profile {
+            keys.profile = Some(record.key);
+            owners.0 = Some(record.keypair);
         }
         if let Some((key, owner)) = friend_list {
             keys.friend_list = Some(key);
@@ -220,7 +222,12 @@ impl OwnRecords {
         }
         let held = keys.profile.is_some() && keys.mailbox.is_some();
         let route_id = route_trace::own_route_id(routes.as_ref(), RouteClass::General, &route_blob);
-        route_trace::published(RouteClass::General, route_id.as_deref(), &route_blob, held);
+        route_trace::published(
+            RouteClass::General,
+            route_id.as_deref(),
+            &route_blob,
+            route_landed,
+        );
         self.project(&keys, owners);
         // The status, now that the projection names the profile (a created
         // identity had none until this stage).
@@ -274,7 +281,7 @@ impl OwnRecords {
         existing: Option<String>,
         identity_keypair: &str,
         route_blob: &[u8],
-    ) -> Option<String> {
+    ) -> Option<(String, bool)> {
         let key = if let Some(key) = existing {
             if let Err(e) = mailbox::open_mailbox_writable(pool, &key, identity_keypair).await {
                 tracing::warn!(error = %e, "own records: mailbox not reopened");
@@ -296,17 +303,21 @@ impl OwnRecords {
             }
             key
         };
-        match mailbox::update_mailbox_route(pool, &key, route_blob).await {
-            Ok(outcome) if outcome.missed() => {
+        let landed = match mailbox::update_mailbox_route(pool, &key, route_blob).await {
+            Ok(outcome) if !outcome.missed() => true,
+            Ok(outcome) => {
                 tracing::warn!(
                     ?outcome,
                     "own records: mailbox route not stored at consensus"
                 );
+                false
             }
-            Ok(_) => {}
-            Err(e) => tracing::warn!(error = %e, "own records: mailbox route not written"),
-        }
-        Some(key)
+            Err(e) => {
+                tracing::warn!(error = %e, "own records: mailbox route not written");
+                false
+            }
+        };
+        Some((key, landed))
     }
 
     async fn profile(
@@ -315,7 +326,7 @@ impl OwnRecords {
         stored: &Stored,
         route_blob: &[u8],
         display_name: &str,
-    ) -> Option<(String, zeroize::Zeroizing<String>)> {
+    ) -> Option<(Held, bool)> {
         let status_message = self.presence.view().status_message;
         let fields = profile::ProfileFields {
             display_name,
@@ -325,6 +336,8 @@ impl OwnRecords {
         };
         // An existing profile is re-opened, never replaced: its key is
         // random per create (V4) and peers hold it.
+        let mut route_landed = false;
+        let created_route = &mut route_landed;
         let held = self
             .owner()
             .hold(
@@ -333,8 +346,10 @@ impl OwnRecords {
                 &stored.profile,
                 |key, owner| async move { profile::open_profile(pool, &key, &owner).await },
                 || async move {
-                    let (lease, key, owner, outcome) =
+                    let (lease, key, owner, publication) =
                         profile::create_profile(pool, fields).await?;
+                    let outcome = publication.fields;
+                    *created_route = publication.route_landed;
                     if outcome.missed() {
                         tracing::warn!(
                             ?outcome,
@@ -347,7 +362,9 @@ impl OwnRecords {
             .await?;
         *self.profile_lease.lock() = Some(held.lease);
         if !held.created {
-            match profile::publish_profile_fields(pool, &held.key, fields).await {
+            let publication = profile::publish_profile_fields(pool, &held.key, fields).await;
+            route_landed = publication.route_landed;
+            match publication.fields {
                 Ok(outcome) if outcome.missed() => {
                     tracing::warn!(?outcome, "own records: profile fields not all stored");
                 }
@@ -355,7 +372,7 @@ impl OwnRecords {
                 Err(e) => tracing::warn!(error = %e, "own records: profile fields not written"),
             }
         }
-        Some((held.key, held.keypair))
+        Some((held, route_landed))
     }
 
     /// Name our prekey record in the profile (subkey 5), now that it holds
@@ -517,7 +534,7 @@ pub(crate) async fn rotate_profile(
     let device_list = super::own_prekeys::device_list_of(ctx, &owner).await?;
     let route_blob = transport.personal_route_blob().unwrap_or_default();
     let status_message = ctx.own_presence.view().status_message;
-    let (lease, key, keypair, outcome) = profile::create_profile(
+    let (lease, key, keypair, publication) = profile::create_profile(
         pool.as_ref(),
         profile::ProfileFields {
             display_name: &display_name,
@@ -528,6 +545,7 @@ pub(crate) async fn rotate_profile(
     )
     .await
     .map_err(|e| format!("create new profile record: {e}"))?;
+    let outcome = publication.fields;
     if outcome.missed() {
         tracing::warn!(?outcome, "rotated profile not stored at consensus");
     }

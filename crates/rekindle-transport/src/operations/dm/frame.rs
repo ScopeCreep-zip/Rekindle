@@ -185,6 +185,43 @@ pub async fn ratchet_frame_at(
     at: Position,
     sent_at_ms: u64,
 ) -> Result<DmFrame, FriendError> {
+    ratchet_frame_using(host, to, body, hint, at, sent_at_ms, None).await
+}
+
+/// Frame a departure using only local state, leaving first contact to the outbox.
+pub(super) async fn departure_frame(
+    host: &dyn FriendHost,
+    to: &str,
+    body: &DirectBody,
+) -> Result<Option<DmFrame>, FriendError> {
+    let local = host.local_party()?;
+    let peer = peer_address(to)?;
+    let db = host.db()?;
+    let plaintext = content(
+        body,
+        ContentHint::Default,
+        Position::default(),
+        host.clock().now_ms(),
+    )?;
+    let kind = body.type_id();
+    match ratchet::encrypt_and_record_outbound(&db, &local, &peer, &plaintext, &ad_extra(kind))
+        .await
+    {
+        Ok(outgoing) => Ok(Some(outgoing_frame(local.owner(), kind, outgoing))),
+        Err(RatchetError::Crypto(CryptoError::NoSession(_))) => Ok(None),
+        Err(error) => Err(ratchet_error(to, error)),
+    }
+}
+
+pub(super) async fn ratchet_frame_using(
+    host: &dyn FriendHost,
+    to: &str,
+    body: &DirectBody,
+    hint: ContentHint,
+    at: Position,
+    sent_at_ms: u64,
+    profile: Option<&str>,
+) -> Result<DmFrame, FriendError> {
     let type_id = body.type_id();
     let local = host.local_party()?;
     let peer = peer_address(to)?;
@@ -230,9 +267,12 @@ pub async fn ratchet_frame_at(
             // A roster member who is not our friend (plan E2.6): the
             // session opens from the prekey record their roster profile
             // names, with this group frame as the init's first payload.
-            let bundle = crate::operations::group_dm::member_bundle(host, to).await?;
+            let bundle = match profile {
+                Some(profile) => crate::operations::prekeys::pick_bundle(host, to, profile).await?,
+                None => crate::operations::group_dm::member_bundle(host, to).await?,
+            };
             let (frame, initiated) = open_frame(host, to, bundle, body, at).await?;
-            if initiated {
+            if initiated && profile.is_none() {
                 crate::operations::group_dm::first_contact::began(host, to, body);
             }
             return Ok(frame);

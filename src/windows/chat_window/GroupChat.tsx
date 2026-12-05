@@ -13,6 +13,7 @@ import {
   handleSendGroupDm,
 } from "../../actions/group-dm.actions";
 import { registerShellRunner } from "../../actions/skin.actions";
+import { handleClose } from "../../actions/titlebar.actions";
 import StartGroupCallModal, {
   type GroupCallTarget,
 } from "../../components/buddy-list/StartGroupCallModal";
@@ -108,21 +109,18 @@ const GroupChat: Component<{ groupId: string }> = (props) => {
 
   async function leave(): Promise<void> {
     const err = await handleLeaveGroupDm(groupId);
-    if (!err) window.close();
+    if (!err) handleClose();
   }
 
   // Rename and Invite (plan E7.2 G7/G8) are always listed; the Host's
   // verdict (`renameRefused`, `inviteRefused`) disables each with its reason.
-  const renameRefused = (): string | null =>
-    group()?.renameRefused ?? "This group is not in your list.";
-  const inviteRefused = (): string | null =>
-    group()?.inviteRefused ?? "This group is not in your list.";
-  // The Host's verdict on calling (GroupDmView.callRefused); the stand-in
-  // is only for a group no longer listed, never for the verdict itself.
-  const callRefused = (): string | null => {
+  const refused = (action: "renameRefused" | "inviteRefused" | "callRefused"): string | null => {
     const g = group();
-    return g ? g.callRefused : "This group is not in your list.";
+    return g ? g[action] : "This group is not in your list.";
   };
+  const renameRefused = () => refused("renameRefused");
+  const inviteRefused = () => refused("inviteRefused");
+  const callRefused = () => refused("callRefused");
   // The group's call in every layout (never hidden): this group's call when
   // active (Leave), ringing (Join), else Call, which opens Start Group Call
   // for the group, its other members ticked (GV2).
