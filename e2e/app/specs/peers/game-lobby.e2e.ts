@@ -39,14 +39,16 @@ const GAME = { id: 4181, name: "Counter-Strike 2", process: "cs2" };
 const GROUP = "Lobby Night";
 const SERVER = "192.0.2.10:27015";
 
-/** Tick a Settings checkbox on (`tab`, `text`), through its review if it asks one. */
-async function turnOn(b: Browser, passphrase: string, tab: string, text: string): Promise<void> {
+/** Enable a setting, completing its Host review when turning it on requires one. */
+async function turnOn(b: Browser, tab: string, text: string, reviewPassphrase?: string): Promise<void> {
   await openSettings(b, tab);
   const box = await optionBox(b, text);
   await box.waitForEnabled({ timeout: WAIT_MS, timeoutMsg: `"${text}" stayed disabled` });
   if (!(await box.isSelected())) {
     await box.click();
-    await resolveIntent(b, { passphrase, appearMs: 1500 });
+    if (reviewPassphrase !== undefined) {
+      expect(await resolveIntent(b, { passphrase: reviewPassphrase, appearMs: WAIT_MS })).toBe("committed");
+    }
     await waitUntil(async () => (await optionBox(b, text)).isSelected(), WAIT_MS, `"${text}" did not turn on`);
   }
   await closeSettings(b);
@@ -116,8 +118,8 @@ describe("a group's game lobby: host, join, launch through the review", function
     copyFileSync("/bin/sleep", exe);
     game = spawn(exe, ["3600"], { stdio: "ignore" });
     const group = await a.getWindowHandle();
-    await turnOn(a, alice.passphrase, "Application", "Detect running games");
-    await turnOn(a, alice.passphrase, "Privacy", "Show friends the game I'm playing");
+    await turnOn(a, "Application", "Detect running games");
+    await turnOn(a, "Privacy", "Show friends the game I'm playing", alice.passphrase);
     await switchTo(a, group);
     // Verify Bob received the game on his buddy list, then return to the lobby.
     await inWindow(b, (h) => h === BUDDY, () => waitUntil(
