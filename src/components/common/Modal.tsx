@@ -1,6 +1,7 @@
 import { Dialog } from "@kobalte/core/dialog";
 import type { JSX } from "@solidjs/web";
 import { type Component, createEffect, createSignal, Show, untrack } from "solid-js";
+import { focusMountedDialog } from "../../utils/dialog_focus";
 import SkinGlyph from "./SkinGlyph";
 
 interface ModalProps {
@@ -45,27 +46,13 @@ const Modal: Component<ModalProps> = (props) => {
   const suppressAutoFocus = (event: Event): void => event.preventDefault();
   createEffect(
     () => (props.isOpen ? content() : undefined),
-    (dialog) => {
-      if (!dialog) return;
-      const active = document.activeElement;
-      const opener = untrack(() => props.opener) ?? active;
-      let open = true;
-      queueMicrotask(() => {
-        if (open && dialog.isConnected && !dialog.contains(document.activeElement)) {
-          dialog.focus({ preventScroll: true });
-        }
-      });
-      return () => {
-        open = false;
-        queueMicrotask(() => {
-          const focused = document.activeElement;
-          if (focused !== document.body && !dialog.contains(focused)) return;
-          if (opener instanceof HTMLElement && opener.isConnected) {
-            opener.focus({ preventScroll: true });
-          }
-        });
-      };
-    }
+    (dialog) =>
+      dialog
+        ? focusMountedDialog(
+            dialog,
+            untrack(() => props.opener)
+          )
+        : undefined
   );
 
   return (

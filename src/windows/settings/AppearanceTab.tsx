@@ -97,6 +97,7 @@ const AppearanceTab: Component = () => {
         if (f.reverted) refresh();
       });
       return () => {
+        latest++;
         window.clearInterval(ticker);
         void trialSub.then((unlisten) => unlisten());
         void skinSub.then((unlisten) => unlisten());

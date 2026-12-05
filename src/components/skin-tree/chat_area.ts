@@ -8,6 +8,8 @@ export function chatAreaInsets(
   let { left, top, right, bottom } = slot;
   for (const control of controls) {
     if (
+      control.left >= control.right ||
+      control.top >= control.bottom ||
       control.left >= right ||
       control.right <= left ||
       control.top >= bottom ||
@@ -51,7 +53,8 @@ export function fitChatArea(slot: HTMLElement): () => void {
   const changed = new MutationObserver((records) => {
     if (
       records.some(
-        ({ target }) => target instanceof Element && target.hasAttribute("data-skin-node")
+        ({ target }) =>
+          target === tree || (target instanceof Element && target.hasAttribute("data-skin-node"))
       )
     )
       fit();

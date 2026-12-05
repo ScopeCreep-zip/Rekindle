@@ -19,9 +19,39 @@ registerHooks({
   },
 });
 const { initialFire, keepPlace, keptPlace, placeKey, restoredTreeState } = await import(module.href);
-const { applyTreeOp, initialTreeState } = await import(new URL("./signalEffects.ts", module).href);
+const { applyTreeOp, fired, initialTreeState } = await import(new URL("./signalEffects.ts", module).href);
 
 const view = (id, key) => ({ id, role: { kind: "view", key }, triggers: [] });
+
+test("group voice controls switch to the capability the Host publishes for this window", () => {
+  const caps = ["hostVoiceChat", "voiceChat", "leaveVoiceChat", "cancelVoiceChat"];
+  const root = caps.map((id) => ({
+    id,
+    triggers: [
+      {
+        on: { kind: "app", arg: { kind: "can", arg: id } },
+        run: { kind: "showTile", arg: { kind: "this" } },
+      },
+      {
+        on: { kind: "app", arg: { kind: "cannot", arg: id } },
+        run: { kind: "hideTile", arg: { kind: "this" } },
+      },
+    ],
+  }));
+  const state = initialTreeState();
+  let before = null;
+  for (const cap of [...caps, caps[0]]) {
+    const now = {
+      set: { can: [cap], cannot: caps.filter((candidate) => candidate !== cap) },
+      view: state.view,
+    };
+    for (const effect of fired(root, before, now)) {
+      applyTreeOp(state, effect.node, effect.run, root, effect.cause);
+    }
+    assert.deepEqual(caps.filter((candidate) => !state.nodes[candidate]?.hidden), [cap]);
+    before = now;
+  }
+});
 // Alloy's TabbedControl (control group 1): Friends, Servers, Files, Communities.
 const alloy = [
   {

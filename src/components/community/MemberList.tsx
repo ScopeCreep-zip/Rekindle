@@ -370,6 +370,7 @@ const MemberList: Component<MemberListProps> = (props) => {
           roles={props.roles}
           myPseudonymKey={props.myPseudonymKey}
           onEditProfile={editOwnProfile}
+          editingProfile={editingProfile()}
         />
       </Popover>
     );
