@@ -394,6 +394,8 @@
   }
   .skin-tree [data-skin-role="slot:directChatToolbar"] .chat-peer-status {
     block-size: 100%;
+    min-block-size: 0;
+    flex-wrap: nowrap;
     gap: 4px;
     padding-inline: 6px;
     white-space: nowrap;

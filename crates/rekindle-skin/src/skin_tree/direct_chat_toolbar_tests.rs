@@ -57,3 +57,15 @@ fn authored_direct_chat_toolbar_respects_the_menu_and_history_in_every_pack() {
         "Symbiosis has a clear menu strip for its status row"
     );
 }
+
+#[test]
+fn authored_toolbar_styles_keep_the_controls_on_the_served_row() {
+    let css = include_str!("../../../../src/styles/skin-tree.css");
+    let (_, tail) = css
+        .split_once(r#"[data-skin-role="slot:directChatToolbar"] .chat-peer-status {"#)
+        .unwrap();
+    let (rule, _) = tail.split_once('}').unwrap();
+    assert!(rule.contains("block-size: 100%;"));
+    assert!(rule.contains("min-block-size: 0;"));
+    assert!(rule.contains("flex-wrap: nowrap;"));
+}
