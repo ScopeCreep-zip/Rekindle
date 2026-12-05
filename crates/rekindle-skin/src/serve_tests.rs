@@ -111,13 +111,15 @@ fn pack_of(bytes: &[u8]) -> Pack {
 // Simple X +6, XGlow +4 (Combat ships none; Total Chaos's was imported).
 // Symbiosis -9 (130 to 121): its info popup's `ChatInfoContent` is the pane
 // (`InfoView` by class, skc46t), no button whose art is decoded for those measures.
+// The chat call slot uses the toolbar's dim text. Sampling its backing
+// needs one fewer contrast call and decode in Symbiosis, Classic and Combat.
 const PINNED: [(&str, [u64; 8]); 11] = [
-    ("symbiosis", [39220, 5817, 19277, 26, 0, 245_125, 121, 121]),
+    ("symbiosis", [39220, 5793, 18529, 25, 0, 235_320, 120, 120]),
     (
         "xfire-classic",
-        [705_960, 40618, 79010, 24, 0, 215_710, 103, 103],
+        [705_960, 38376, 76028, 23, 0, 205_905, 102, 102],
     ),
-    ("combat", [0, 66146, 86310, 15, 0, 147_075, 38, 38]),
+    ("combat", [0, 62366, 81630, 14, 0, 137_270, 37, 37]),
     ("onyx", [0, 660, 2496, 10, 0, 98050, 62, 62]),
     ("spacecowboy", [0, 3336, 6966, 6, 0, 58830, 65, 65]),
     ("stealthx", [0, 3522, 5040, 6, 0, 58830, 94, 94]),

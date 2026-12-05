@@ -198,9 +198,10 @@
 
   /* Chat peer status bar */
   .chat-peer-status {
-    height: var(--chrome-height);
+    min-block-size: var(--chrome-height);
     flex-shrink: 0;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 6px;
     padding: 0 12px;
@@ -223,23 +224,40 @@
     color: var(--color-xfire-text-dim);
   }
 
-  /* The safety number behind the header's shield (plan E2.3). */
-  .chat-safety-btn {
-    width: 24px;
-    height: 24px;
-    display: flex;
+  /* Conversation actions use the pack's panel surface and edge. */
+  .chat-safety-btn,
+  .chat-call-btn {
+    inline-size: 24px;
+    block-size: 24px;
+    flex: none;
+    display: inline-flex;
     align-items: center;
     justify-content: center;
-    border-radius: 3px;
-    border: none;
-    background: transparent;
-    color: var(--color-xfire-text-dim);
     font-size: 14px;
     cursor: pointer;
   }
 
-  .chat-safety-btn:hover {
-    background: color-mix(in srgb, var(--color-xfire-text-dim) 15%, transparent);
+  .chat-safety-btn,
+  .chat-call-btn,
+  .chat-peer-status .chat-disappearing-btn {
+    border: 1px solid var(--color-xfire-progress-outline);
+    border-radius: 3px;
+    background: var(--color-xfire-bg-panel);
+  }
+
+  .chat-safety-btn,
+  .chat-call-btn {
+    color: var(--color-xfire-text-dim);
+  }
+
+  .chat-safety-btn:hover,
+  .chat-call-btn:hover,
+  .chat-peer-status .chat-disappearing-btn:hover {
+    border-color: var(--color-xfire-accent-text);
+  }
+
+  .chat-call-btn-active {
+    color: var(--color-xfire-danger-text);
   }
 
   /* Bounded with its own scroll so the message list keeps the window's
@@ -357,35 +375,6 @@
   .action-bar-icon-btn:disabled {
     opacity: 0.4;
     cursor: not-allowed;
-  }
-
-  /* Voice call button in chat header */
-  .chat-call-btn {
-    width: 24px;
-    height: 24px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: 3px;
-    border: none;
-    background: transparent;
-    color: var(--color-xfire-online-text);
-    font-size: 14px;
-    cursor: pointer;
-    margin-left: auto;
-    transition: color var(--motion-duration-fast), background var(--motion-duration-fast);
-  }
-
-  .chat-call-btn:hover {
-    background: color-mix(in srgb, var(--color-xfire-online) 20%, transparent);
-  }
-
-  .chat-call-btn-active {
-    color: var(--color-xfire-danger-text);
-  }
-
-  .chat-call-btn-active:hover {
-    background: color-mix(in srgb, var(--color-xfire-busy) 20%, transparent);
   }
 
   /* Retry button on failed messages */

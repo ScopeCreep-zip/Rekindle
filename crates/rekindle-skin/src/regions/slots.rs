@@ -329,18 +329,14 @@ pub const SLOTS: [RegionSlot; 36] = [
         "chat.toolbar",
         Extent::Window,
         CHROME,
-        &[
-            normal("text.dim"),
-            normal("status.online-text"),
-            normal("danger.text"),
-        ],
+        &[normal("text.dim"), normal("danger.text")],
     )
     .labelled(&[], ON_PANEL),
     slot(
         "chat.call-button",
         ACTION_WIDTH,
         ACTION_HEIGHT,
-        &[normal("status.online-text")],
+        &[normal("text.dim")],
     )
     .painted(BUTTON)
     .label_inset(CALL_LABEL_INSET)

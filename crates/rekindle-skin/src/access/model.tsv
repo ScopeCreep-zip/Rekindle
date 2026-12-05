@@ -183,12 +183,8 @@
 .channel-voice-join-btn	text hovered	var(--color-xfire-text-on-fill)	--color-xfire-success-fill	1.0	false
 .chat-awaiting-accept	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
 .chat-awaiting-accept	text	var(--color-xfire-text-dim)	--color-xfire-bg-panel	1.0	false
-.chat-call-btn	text	var(--color-xfire-online-text)	--color-xfire-bg-panel	1.0	false
-.chat-call-btn	text	var(--color-xfire-online-text)	--color-xfire-bg-panel 80% over --color-xfire-bg-dark	1.0	false
-.chat-call-btn	text hovered	var(--color-xfire-online-text)	--color-xfire-online 20% over --color-xfire-bg-panel 80% over --color-xfire-bg-dark	1.0	false
+.chat-call-btn	text	var(--color-xfire-text-dim)	--color-xfire-bg-panel	1.0	false
 .chat-call-btn-active	text	var(--color-xfire-danger-text)	--color-xfire-bg-panel	1.0	false
-.chat-call-btn-active	text	var(--color-xfire-danger-text)	--color-xfire-bg-panel 80% over --color-xfire-bg-dark	1.0	false
-.chat-call-btn-active	text hovered	var(--color-xfire-danger-text)	--color-xfire-busy 20% over --color-xfire-bg-panel 80% over --color-xfire-bg-dark	1.0	false
 .chat-disappearing-amount	text	var(--color-xfire-text)	--color-xfire-bg-input	1.0	false
 .chat-disappearing-btn	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
 .chat-disappearing-btn	text	var(--color-xfire-text-dim)	--color-xfire-bg-panel 80% over --color-xfire-bg-dark	1.0	false
@@ -226,8 +222,6 @@
 .chat-peer-status-label	text	var(--color-xfire-text-dim)	--color-xfire-bg-panel	1.0	false
 .chat-peer-status-label	text	var(--color-xfire-text-dim)	--color-xfire-bg-panel 80% over --color-xfire-bg-dark	1.0	false
 .chat-safety-btn	text	var(--color-xfire-text-dim)	--color-xfire-bg-panel	1.0	false
-.chat-safety-btn	text	var(--color-xfire-text-dim)	--color-xfire-bg-panel 80% over --color-xfire-bg-dark	1.0	false
-.chat-safety-btn	text hovered	var(--color-xfire-text-dim)	--color-xfire-text-dim 15% over --color-xfire-bg-panel 80% over --color-xfire-bg-dark	1.0	false
 .co-create-status-badge	text	var(--color-xfire-text)	--color-xfire-offline 12% over --color-xfire-bg-panel	1.0	false
 .co-create-status-badge.co-create-status-accepted	text	var(--color-xfire-success)	--color-xfire-success 30% over --color-xfire-bg-panel	1.0	false
 .co-create-status-badge.co-create-status-joining	text	var(--color-xfire-success)	--color-xfire-success 30% over --color-xfire-bg-panel	1.0	false

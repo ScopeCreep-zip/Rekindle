@@ -24,6 +24,7 @@ import MessageInput from "../../components/chat/MessageInput";
 import MessageList from "../../components/chat/MessageList";
 import TypingIndicator from "../../components/chat/TypingIndicator";
 import OwnRecordsWait from "../../components/common/OwnRecordsWait";
+import SkinGlyph from "../../components/common/SkinGlyph";
 import SafetyNumberPanel from "../../components/profile/SafetyNumberPanel";
 import VerifiedBadge from "../../components/profile/VerifiedBadge";
 import SkinTreeWindow from "../../components/skin-tree/SkinTreeWindow";
@@ -35,7 +36,6 @@ import { subscribeDmChatEvents } from "../../handlers/chat-events.handlers";
 import { subscribeBuddyListPresenceEvents } from "../../handlers/presence-events.handlers";
 import { useSafetyNumber } from "../../hooks/useSafetyNumber";
 import { skinAuthorsCall, skinShell } from "../../hooks/useSkin";
-import { ICON_GAMEPAD, ICON_HANGUP, ICON_PHONE, ICON_SHIELD, ICON_VIDEO } from "../../icons";
 import { startEventStream, type UnlistenFn } from "../../ipc/channels";
 import { authState } from "../../stores/auth.store";
 import { callsState } from "../../stores/calls.store";
@@ -202,9 +202,11 @@ const DirectChat: Component<{ peerId: string }> = (props) => {
          *  appended in effect order, and a skin re-applied could draw the
          *  messages above the status row. */}
         <SlotMount slot="chatArea">
-          <div class="chat-peer-status">
+          <section class="chat-peer-status" aria-label="Conversation controls">
             <StatusDot status={peerStatus()} />
-            <span class="chat-peer-status-label">{peerStatus()}</span>
+            <span class="chat-peer-status-label" aria-hidden="true">
+              {peerStatus()}
+            </span>
             <VerifiedBadge view={safety.view()} />
             <Show when={isFriend()}>
               <button
@@ -216,9 +218,7 @@ const DirectChat: Component<{ peerId: string }> = (props) => {
                 aria-expanded={showSafety()}
                 aria-controls={showSafety() ? "chat-safety-number" : undefined}
               >
-                <span class="nf-icon" aria-hidden="true">
-                  {ICON_SHIELD}
-                </span>
+                <SkinGlyph name="shield" />
               </button>
               <button
                 type="button"
@@ -229,13 +229,12 @@ const DirectChat: Component<{ peerId: string }> = (props) => {
                 aria-expanded={showInvite()}
                 aria-controls={showInvite() ? "chat-game-invite" : undefined}
               >
-                <span class="nf-icon" aria-hidden="true">
-                  {ICON_GAMEPAD}
-                </span>
+                <SkinGlyph name="gamepad" />
               </button>
               <DisappearingTimerControl
                 conversation={peerId}
                 label={`your chat with ${peerName()}`}
+                compact
               />
             </Show>
             {/* W13-fix.1 — voice + video buttons matching the buddy-list
@@ -253,9 +252,7 @@ const DirectChat: Component<{ peerId: string }> = (props) => {
                     title="End call"
                     aria-label={`End call with ${peerName()}`}
                   >
-                    <span class="nf-icon" aria-hidden="true">
-                      {ICON_HANGUP}
-                    </span>
+                    <SkinGlyph name="hangup" />
                   </button>
                 </Show>
               }
@@ -269,9 +266,7 @@ const DirectChat: Component<{ peerId: string }> = (props) => {
                   aria-label={`Start voice call with ${peerName()}`}
                   data-chat-call="start"
                 >
-                  <span class="nf-icon" aria-hidden="true">
-                    {ICON_PHONE}
-                  </span>
+                  <SkinGlyph name="phone" />
                 </button>
               </Show>
               <Show when={!skinAuthorsCall("video")}>
@@ -282,13 +277,11 @@ const DirectChat: Component<{ peerId: string }> = (props) => {
                   title="Video call"
                   aria-label={`Start video call with ${peerName()}`}
                 >
-                  <span class="nf-icon" aria-hidden="true">
-                    {ICON_VIDEO}
-                  </span>
+                  <SkinGlyph name="video" />
                 </button>
               </Show>
             </Show>
-          </div>
+          </section>
           <Show when={awaitingAccept()}>
             <div class="chat-awaiting-accept" role="status">
               Waiting for {peerName()} to accept your friend request. Messages stay queued until

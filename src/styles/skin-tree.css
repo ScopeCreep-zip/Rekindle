@@ -348,10 +348,6 @@
     height: auto;
     min-height: 0;
   }
-  .skin-tree [data-skin-role="slot:chatArea"] .chat-peer-status {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-  }
   /* The Host reserves room for the strip and the transcript. Extra panels
    * such as a running lobby can scroll with the conversation below it. */
   .skin-tree [data-skin-role="slot:chatArea"] > .skin-slot-mount:has(.game-lobby-title, .game-lobby-error) {
@@ -364,11 +360,6 @@
   .skin-tree [data-skin-role="slot:chatArea"] .chat-message-area {
     min-block-size: 4rem;
   }
-  /* The scrollable peer toolbar clips any part of a ring outside it. */
-  .skin-tree [data-skin-role="slot:chatArea"] .chat-peer-status button:focus-visible {
-    outline-offset: -3px;
-  }
-
   /* A disabled node the pack draws no disabled art for (plan CR1,
    * `disabledBy: shell`) is dimmed so it reads unusable; one with its own
    * disabled art (`pack`), or the dimmed copy the Host serves as its

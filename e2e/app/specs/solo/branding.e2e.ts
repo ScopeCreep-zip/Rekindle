@@ -30,6 +30,7 @@ import {
 } from "../../brand_marks.ts";
 import { type Peer, startFleet, stopFleet } from "../../fleet.ts";
 import { applySkin, createIdentity, newUser, skinShown, type User } from "../../journeys.ts";
+import { floorBelowMin } from "../../pack-roles.ts";
 import { compactFindings } from "../../reflow_faults.ts";
 import { shot } from "../../shots.ts";
 import { openSkinWindows, type SkinWindow } from "../../skin_windows.ts";
@@ -159,6 +160,16 @@ async function markFindings(w: SkinWindow, file: string, marks: string[]): Promi
     await shot(`${file}-${w.label}-marks-${mode}`);
     for (const f of await marksUnbranded(marks)) found.push(`${w.label} ${mode}: ${f}`);
     for (const f of await controlsOutOfReach()) found.push(`${w.label} ${mode}: ${f}`);
+    if (w.label === "chat") {
+      const unnamed = await browser.execute(
+        () =>
+          Array.from(document.querySelectorAll(".chat-peer-status button")).filter(
+            (button) => button.checkVisibility() && !button.getAttribute("aria-label")?.trim()
+          ).length
+      );
+      if (unnamed > 0)
+        found.push(`${w.label} ${mode}: ${unnamed} chat toolbar buttons have no label`);
+    }
     if (w.label === "group-chat") {
       for (const f of await groupHeaderFindings()) found.push(`${w.label} ${mode}: ${f}`);
     }
@@ -175,7 +186,7 @@ async function markFindings(w: SkinWindow, file: string, marks: string[]): Promi
   await layAuthored(browser, `${file} ${w.label} marks`);
   await check("authored");
   const limits = await treeLimits(browser);
-  if (!limits) return found;
+  if (!limits || !floorBelowMin(limits)) return found;
   await sizeWindow(browser, squeezedSize(limits));
   await skinLayoutShown(browser, "reflowed", `${file} ${w.label} squeezed`);
   await check("reflowed");
