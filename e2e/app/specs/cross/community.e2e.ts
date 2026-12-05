@@ -92,7 +92,9 @@ describe("cross-device community", () => {
       await waitForSignal("channel original");
       await openCommunity(browser, COMMUNITY);
       await postAction(post(user.displayName), "Edit message");
-      const editor = await shown(browser, ".community-main .message-input-editing");
+      // The window's one composer: under a skin it sits in the tree's chat
+      // slot, outside .community-main.
+      const editor = await shown(browser, ".message-input-editing");
       await typeInto(editor, EDITED);
       await browser.keys("Enter");
       await resolveIntent(browser, { passphrase: user.passphrase, appearMs: 1500 });

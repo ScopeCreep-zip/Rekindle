@@ -229,7 +229,7 @@ to `<name>` when complete. Use a fresh directory on each machine
 for each run. A missing baton fails after 10 minutes by default
 (`REKINDLE_CROSS_BATON_TIMEOUT_MS` overrides the wait). The apps
 coordinate live actions via `cross-step` DMs after the friend
-handshake. Look for `[cross] <step> ok|fail <detail>` in each
+handshake. Look for `[cross] <step> ok|fail at=<UTC ms> took=<ms> <detail>` in each
 terminal and screenshots under `e2e/app/out/shots/` on each machine.
 
 The suite checks friend presence, DMs and their receipts, and the
