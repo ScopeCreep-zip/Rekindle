@@ -219,3 +219,6 @@ Contrast changes (minimal Oklab-lightness walk) (8 made)
   accent.text: #2f82d4 -> #3689db (1.4.3 .announcement-icon accent.text on accent.fill 25% over bg.dark: 4.13:1 -> passes, required 4.50:1)
   accent.text: #3689db -> #388bdd (1.4.3 .search-panel-chip-active accent.text on accent.fill 18% over bg.primary: 4.42:1 -> passes, required 4.50:1)
   titlebar.start: #0b3c64 -> #04365e (1.4.11 .skin-menu:focus-visible boundary focus-outline on titlebar.start: 2.78:1 -> 3.02:1, required 3.00:1)
+
+Layout changes (1 made)
+  Main DownArrow: Z 20 -> 26 (above MainTitleBar)

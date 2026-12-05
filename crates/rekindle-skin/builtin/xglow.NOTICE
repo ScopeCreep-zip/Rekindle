@@ -162,3 +162,6 @@ Contrast changes (minimal Oklab-lightness walk) (20 made)
   selection.text: #74e2f8 -> #000417 (1.4.3 selection.text on accent.fill: 3.01:1 -> 4.50:1, required 4.50:1)
   titlebar.start: #364447 -> #2d3b3e (1.4.3 .xfire-titlebar-btn titlebar.text on titlebar.start: 4.09:1 -> 4.50:1, required 4.50:1)
   selection.text: #000417 -> #000416 (1.4.3 ::selection selection.text on input.selection.bg 99.9% over input.bg: 4.49:1 -> 4.50:1, required 4.50:1)
+
+Layout changes (1 made)
+  Main Status: Z 0 -> 2 (above Bottom)
