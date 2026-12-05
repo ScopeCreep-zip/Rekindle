@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use rekindle_governance_runtime::origin::{OWNER_ROLE_ID, OWNER_ROLE_POSITION};
 use rekindle_types::dto::community::{
     CommunityCategoryView, CommunityChannelView, CommunityMemberView, CommunityRoleView,
-    CommunityView, DeviceStatus, MemberGroup, MemberModeration,
+    CommunityView, DeviceStatus, MemberGroup, MemberModeration, RoleChangeView,
 };
 use rekindle_types::dto::community_capability::DeviceReEnrolControl;
 use rekindle_types::dto::member_groups::{group_members, GroupRole};
@@ -370,7 +370,7 @@ fn moderation_of(
     }
     let verdict = |action| moderation_refusal(me, target, action, gov).map(moderation_words);
     let assigned = gov.role_assignments.get(target);
-    let role_changes = gov
+    let mut role_changes: Vec<_> = gov
         .roles
         .keys()
         .copied()
@@ -380,9 +380,13 @@ fn moderation_of(
             let denial = super::role_ops::check_role_change(gov, me, target, id, grant, now)
                 .err()
                 .map(|e| e.to_string());
-            (id.to_hex(), denial)
+            RoleChangeView {
+                role_id: id.to_hex(),
+                denied: denial,
+            }
         })
         .collect();
+    role_changes.sort_by(|a: &RoleChangeView, b| a.role_id.cmp(&b.role_id));
     (
         MemberModeration {
             kick: verdict(TargetAction::Kick),

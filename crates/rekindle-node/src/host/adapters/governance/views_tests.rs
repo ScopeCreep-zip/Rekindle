@@ -521,14 +521,19 @@ fn role_editor_serves_only_permitted_role_changes() {
         0,
     );
     let id = RoleId([2; 16]).to_hex();
-    let creator = serde_json::to_value(creator).unwrap();
-    let member = serde_json::to_value(member).unwrap();
+    let creator = creator
+        .role_changes
+        .iter()
+        .find(|r| r.role_id == id)
+        .unwrap();
+    let member = member
+        .role_changes
+        .iter()
+        .find(|r| r.role_id == id)
+        .unwrap();
+    assert_eq!(creator.denied, None);
     assert_eq!(
-        creator["roleChanges"].get(&id),
-        Some(&serde_json::Value::Null)
-    );
-    assert_eq!(
-        member["roleChanges"][&id].as_str(),
+        member.denied.as_deref(),
         Some("You need the Manage Roles permission.")
     );
 }

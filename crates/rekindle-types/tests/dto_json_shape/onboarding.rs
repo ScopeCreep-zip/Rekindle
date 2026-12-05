@@ -103,10 +103,12 @@ pub(super) fn samples(add: &mut impl FnMut(&str, Value)) {
                 manage_roles: Some(
                     "You can't moderate someone at or above your highest role.".into(),
                 ),
-                role_changes: std::collections::BTreeMap::from([(
-                    "05".repeat(16),
-                    Some("You can't moderate someone at or above your highest role.".into()),
-                )]),
+                role_changes: vec![rekindle_types::dto::community::RoleChangeView {
+                    role_id: "05".repeat(16),
+                    denied: Some(
+                        "You can't moderate someone at or above your highest role.".into(),
+                    ),
+                }],
                 mute: Some("You need the Mute Members permission.".into()),
                 deafen: None,
             },

@@ -206,9 +206,12 @@
       "kick": null,
       "manageRoles": "You can't moderate someone at or above your highest role.",
       "mute": "You need the Mute Members permission.",
-      "roleChanges": {
-        "05050505050505050505050505050505": "You can't moderate someone at or above your highest role."
-      },
+      "roleChanges": [
+        {
+          "denied": "You can't moderate someone at or above your highest role.",
+          "roleId": "05050505050505050505050505050505"
+        }
+      ],
       "timeout": null
     },
     "outranks": true,
