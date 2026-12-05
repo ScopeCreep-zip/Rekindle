@@ -24,23 +24,22 @@ rekindle-protocol = { path = "../../crates/rekindle-protocol" }
 rekindle-records = { path = "../../crates/rekindle-records" }
 rekindle-route = { path = "../../crates/rekindle-route" }
 rekindle-types = { path = "../../crates/rekindle-types" }
-tokio = { version = "1", features = ["full"] }
-# The same fork and rev as the root (patched below); `mock-api` serves every
-# API path in process (veilid-core Cargo.toml `mock-api`).
+tokio = { version = "1.53.3", features = ["full"] }
+# Match the root release. The `mock-api` feature serves API calls in process.
 veilid-core = { version = "=0.5.8", default-features = true, features = ["mock-api"] }
 
 [lints.rust]
 warnings = "deny"
-unused-imports = "deny"
-dead-code = "deny"
-unused-variables = "deny"
+unused_imports = "deny"
+dead_code = "deny"
+unused_variables = "deny"
 
 [lints.clippy]
 all = { level = "deny", priority = -1 }
 pedantic = { level = "warn", priority = -1 }
-missing-panics-doc = "allow"
-missing-errors-doc = "allow"
-must-use-candidate = "allow"
+missing_panics_doc = "allow"
+missing_errors_doc = "allow"
+must_use_candidate = "allow"
 
 [profile.dev.package.argon2]
 opt-level = 3

@@ -18,8 +18,7 @@ fn own_records(
     state
         .host
         .current()
-        .map(|host| host.own_records_stage())
-        .unwrap_or_default()
+        .map_or_default(|host| host.own_records_stage())
         .phase()
 }
 

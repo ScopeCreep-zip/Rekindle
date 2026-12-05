@@ -104,7 +104,7 @@ async fn large_and_empty_frames() {
     assert_eq!(read_frame(&mut server, &mut sr).await, large);
 
     client.write_frame(&mut cw, b"").await.unwrap();
-    assert!(read_frame(&mut server, &mut sr).await.is_empty());
+    assert_eq!(read_frame(&mut server, &mut sr).await, [] as [u8; 0]);
 }
 
 /// Both ends run the I/O loops' shape — a reader task feeding a

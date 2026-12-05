@@ -118,7 +118,7 @@ fn the_stream_head_blocks_the_rows_behind_it() {
 fn expired_rows_and_lookups_by_seq() {
     let conn = fixture::conn();
     enqueue_with_echo(&conn, &row("dm:bob", "a", 0), None).unwrap();
-    assert!(expired(&conn, OWNER, 999).unwrap().is_empty());
+    assert_eq!(expired(&conn, OWNER, 999).unwrap().len(), 0);
     assert_eq!(expired(&conn, OWNER, 1_000).unwrap()[0].client_id, "a");
     assert_eq!(
         get_by_seq(&conn, OWNER, "dm:bob", 1)
@@ -183,17 +183,21 @@ fn read_through_raises_settled_and_waiting_echoes_at_or_below_the_marker() {
     assert_eq!((state("a"), state("b")), (SendState::Read, SendState::Read));
     // D22: `c` shows read at once; not landed, its row is kept.
     assert_eq!(state("c"), SendState::Read, "not landed: shown read, kept");
-    assert!(
+    assert_eq!(
         read_through(&conn, OWNER, "dm:bob", "bob", 3)
             .unwrap()
-            .is_empty(),
+            .len(),
+        0,
         "raised once"
     );
     assert_eq!(state("d"), SendState::Queued, "past the marker");
     assert_eq!(unsettled_count(&conn, OWNER).unwrap(), 2);
-    assert!(read_through(&conn, OWNER, "dm:bob", "bob", 2)
-        .unwrap()
-        .is_empty());
+    assert_eq!(
+        read_through(&conn, OWNER, "dm:bob", "bob", 2)
+            .unwrap()
+            .len(),
+        0
+    );
     // `c`'s landing reads the peer's read back (live A/B finding 42
     // follow-up); `d`'s finds none.
     let landed = update(&conn, OWNER, "c", &sent(1, 0)).unwrap().unwrap();

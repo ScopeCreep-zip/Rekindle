@@ -111,7 +111,7 @@ fn a_timed_out_member_is_told_the_timeout_only_where_it_is_the_cause() {
 fn a_creator_holds_everything_and_an_administrator_all_but_the_seat() {
     let mut s = state();
     s.creators.insert(key(1));
-    assert!(denied_capabilities(&key(1), &s, 100).is_empty());
+    assert_eq!(denied_capabilities(&key(1), &s, 100).len(), 0);
     s.roles
         .insert(RoleId([9; 16]), role("Admin", ADMINISTRATOR, 2));
     s.role_assignments
@@ -285,7 +285,7 @@ fn each_defined_permission_has_one_name() {
     let mut named = 0;
     for &(bit, name) in PERMISSION_NAMES {
         assert!(bit.is_power_of_two());
-        assert!(!name.is_empty());
+        assert_ne!(name.len(), 0);
         assert_eq!(named & bit, 0, "duplicate bit for {name}");
         named |= bit;
     }

@@ -69,8 +69,7 @@ impl HostGovernance {
             return;
         }
         let assignments = (self.ctx.communities.governance_state(community_id))
-            .map(|gov| gov.role_assignments)
-            .unwrap_or_default();
+            .map_or_default(|gov| gov.role_assignments);
         for member in &diff.member_roles {
             let mut role_ids: Vec<String> = (assignments.get(member).into_iter().flatten())
                 .map(|id| id.to_hex())

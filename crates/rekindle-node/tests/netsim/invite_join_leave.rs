@@ -20,12 +20,11 @@ async fn members(community: &Community, i: usize) -> Vec<String> {
         .await
         .ok()
         .and_then(|v| v.as_array().cloned())
-        .map(|rows| {
+        .map_or_default(|rows| {
             rows.iter()
                 .filter_map(|r| r["pseudonymKey"].as_str().map(str::to_owned))
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]

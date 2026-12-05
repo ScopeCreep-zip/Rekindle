@@ -70,7 +70,10 @@ fn base() -> GovernanceState {
 
 #[test]
 fn an_unchanged_merge_is_no_transition() {
-    assert!(permission_transitions(&base(), &base(), &base().diff(&base()), 100).is_empty());
+    assert_eq!(
+        permission_transitions(&base(), &base(), &base().diff(&base()), 100),
+        PermissionTransitions::default()
+    );
 }
 
 #[test]
@@ -114,8 +117,9 @@ fn a_timeout_moves_the_member_and_its_expiry_between_merges_does_not() {
         vec![key(1).to_hex()]
     );
     // Run out: both sides are read at the same instant, so no change.
-    assert!(
-        permission_transitions(&next, &next.clone(), &next.diff(&next.clone()), 500).is_empty()
+    assert_eq!(
+        permission_transitions(&next, &next.clone(), &next.diff(&next.clone()), 500),
+        PermissionTransitions::default()
     );
 }
 

@@ -74,7 +74,7 @@ fn a_marker_without_its_parent_row_is_skipped() {
     let conn = fixture::conn();
     assert!(!advance(&conn, OWNER, &channel(), 3, 1).unwrap());
     assert!(!advance(&conn, OWNER, &dm(), 3, 1).unwrap());
-    assert!(all(&conn, OWNER).unwrap().is_empty());
+    assert_eq!(all(&conn, OWNER).unwrap().len(), 0);
 }
 
 #[test]

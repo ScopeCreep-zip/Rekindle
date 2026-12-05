@@ -81,7 +81,7 @@ fn a_joined_community_is_not_overwritten_and_columns_set_individually() {
         (Some(8), Some(0), 3)
     );
     delete(&conn, OWNER, "c1").unwrap();
-    assert!(load_all(&conn, OWNER).unwrap().is_empty());
+    assert_eq!(load_all(&conn, OWNER).unwrap().len(), 0);
 }
 
 #[test]

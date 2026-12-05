@@ -12,8 +12,8 @@ workspace = true
 [dependencies]
 aes-gcm = "0.11"
 argon2 = "=0.6.0-rc.8"
-blake3 = "1"
-hex = "0.4"
+blake3 = "1.8.7"
+hex = "0.4.3"
 parking_lot = { workspace = true }
 rand = { workspace = true }
 rekindle-asql = { path = "../rekindle-asql" }
@@ -21,18 +21,18 @@ rekindle-secrets = { path = "../rekindle-secrets" }
 rekindle-types = { path = "../rekindle-types" }
 serde = { workspace = true }
 serde_json = { workspace = true }
-subtle = "2"
+subtle = "2.6.1"
 thiserror = { workspace = true }
 tracing = { workspace = true }
-zeroize = { version = "1", features = [ "derive" ] }
+zeroize = { version = "1.9.0", features = [ "derive" ] }
 
 # The SQLCipher provider per target, as `rekindle-db` chooses it (plan
 # SC1 slice 3): CommonCrypto on Apple, the vendored OpenSSL elsewhere.
 [target.'cfg(target_vendor = "apple")'.dependencies]
-rusqlite = { version = "0.39", features = [ "bundled-sqlcipher" ] }
+rusqlite = { version = "0.39.0", features = [ "bundled-sqlcipher" ] }
 
 [target.'cfg(not(target_vendor = "apple"))'.dependencies]
-rusqlite = { version = "0.39", features = [ "bundled-sqlcipher-vendored-openssl" ] }
+rusqlite = { version = "0.39.0", features = [ "bundled-sqlcipher-vendored-openssl" ] }
 
 [dev-dependencies]
 rekindle-test-fixtures = { path = "../rekindle-test-fixtures" }

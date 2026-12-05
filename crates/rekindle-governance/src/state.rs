@@ -425,11 +425,11 @@ impl GovernanceState {
                     .iter()
                     .map(|(member, rsvp)| (member.clone(), rsvp.status))
                     .collect();
-                list.sort_by(|a, b| a.0 .0.cmp(&b.0 .0));
+                list.sort_by_key(|a| a.0 .0);
                 (*event_id, list)
             })
             .collect();
-        out.sort_by(|a, b| a.0 .0.cmp(&b.0 .0));
+        out.sort_by_key(|a| a.0 .0);
         out
     }
 }

@@ -219,8 +219,9 @@ async fn a_manager_successor_is_quarantined_on_every_peer() {
             "node {i} holds the manager's successor, so the merge judged it"
         );
         let state = (node.host.governance().governance_state(&anchor)).expect("a state");
-        assert!(
-            state.successors.is_empty(),
+        assert_eq!(
+            state.successors.len(),
+            0,
             "node {i} keeps no successor signed by a manager"
         );
     }
@@ -291,8 +292,9 @@ async fn offered_to_members(
 async fn a_creator_successor_is_offered_to_every_member_once_both_links_hold() {
     let community = Community::of(3, 462).await;
     for node in &community.nodes {
-        assert!(
-            offered_to(node, &community.anchor).await.is_empty(),
+        assert_eq!(
+            offered_to(node, &community.anchor).await.len(),
+            0,
             "nothing is offered before a successor exists"
         );
     }

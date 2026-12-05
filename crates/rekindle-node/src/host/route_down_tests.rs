@@ -26,12 +26,12 @@ fn a_class_going_down_and_up_is_told_once_each_way() {
             ..
         }]
     ));
-    assert!(changes(&out, &out).is_empty());
+    assert_eq!(changes(&out, &out).len(), 0);
     assert!(matches!(
         changes(&out, &up).as_slice(),
         [NetworkEvent::OwnRouteUp {
             class: OwnRouteClass::General
         }]
     ));
-    assert!(changes(&up, &up).is_empty());
+    assert_eq!(changes(&up, &up).len(), 0);
 }

@@ -80,12 +80,14 @@ async fn the_removed_friend_acknowledges_and_the_removal_ends() {
         "Rae's removal ended on Ann's ack"
     );
     tokio::time::sleep(Duration::from_secs(600)).await;
-    assert!(
-        logs::warned("UnfriendedAck not committed").is_empty(),
+    assert_eq!(
+        logs::warned("UnfriendedAck not committed").len(),
+        0,
         "Ann framed her ack"
     );
-    assert!(
-        logs::warned("ratchet step failed").is_empty(),
+    assert_eq!(
+        logs::warned("ratchet step failed").len(),
+        0,
         "no Unfriended was re-sent into a deleted session"
     );
 }
@@ -149,8 +151,9 @@ async fn a_lost_ack_is_attempted_again_and_the_removal_ends() {
         dropped,
         "no Unfriended was re-sent after the removal ended"
     );
-    assert!(
-        logs::warned("UnfriendedAck not committed").is_empty(),
+    assert_eq!(
+        logs::warned("UnfriendedAck not committed").len(),
+        0,
         "Ann framed her ack"
     );
 }

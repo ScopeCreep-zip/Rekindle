@@ -69,7 +69,7 @@ async fn a_hang_up_commits_call_end_to_the_outbox_with_its_deadline() {
     assert!(
         matches!(body, DirectBody::CallEnd(CallClosed { call_id, reason }) if call_id == "c1" && reason == "hangup")
     );
-    assert!(sent.is_empty(), "no one-shot send: {sent:?}");
+    assert_eq!(sent.len(), 0, "no one-shot send: {sent:?}");
     assert_eq!(deps.with(|s| s.shutdowns), 1, "voice torn down");
 }
 
@@ -110,7 +110,10 @@ async fn consent_holds_while_media_arrives() {
             recheck_in_ms: CONSENT_TIMEOUT_MS - 10_000
         }
     );
-    assert!(ended(&deps).is_empty());
+    assert_eq!(
+        ended(&deps),
+        [] as [(std::string::String, std::string::String); 0]
+    );
 }
 
 /// (b) 30 s with no media or receiver report ends the call here with
@@ -198,7 +201,7 @@ async fn an_invite_from_another_peer_while_in_a_call_is_answered_busy() {
     seed_call(&deps, "ours", &"bb".repeat(32), CallStatus::Active);
     let other = "cc".repeat(32);
     invite(&deps, &other, "theirs").await;
-    assert!(incoming(&deps).is_empty());
+    assert_eq!(incoming(&deps), [] as [std::string::String; 0]);
     assert!(!deps.registry.contains("theirs"));
     assert!(deps.registry.contains("ours"));
     let sent = deps.with(|s| s.sent.clone());

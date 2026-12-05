@@ -128,6 +128,7 @@ mod cli;
 mod contrast_pairs;
 mod css;
 mod declared_grounds;
+mod dependency_freshness;
 mod destructive_controls;
 mod domain_literals;
 mod duplicate_bodies;
@@ -356,6 +357,10 @@ fn dispatch(cmd: &Command) -> Result<()> {
                     Box::new(|| veilid_parity::check(&root, false)),
                 ),
                 (
+                    "tauri-release-line",
+                    Box::new(|| dependency_freshness::check_tauri(&root)),
+                ),
+                (
                     "chacha20-backend",
                     Box::new(|| chacha20_backend::check(&root)),
                 ),
@@ -397,6 +402,7 @@ fn dispatch(cmd: &Command) -> Result<()> {
         Command::CheckRoleIds => role_ids::check_role_ids(&root),
         Command::CheckVeilidDhtCalls => veilid_dht_calls::check_veilid_dht_calls(&root),
         Command::CheckVeilidParity { print_align } => veilid_parity::check(&root, *print_align),
+        Command::CheckTauriVersions => dependency_freshness::check_tauri(&root),
         Command::GenVeilidIgnores => veilid_parity::generate_ignores(&root),
         Command::CheckChacha20Backend => chacha20_backend::check(&root),
         Command::CheckSqlite => sqlite::check_sqlite(&root),

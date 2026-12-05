@@ -10,15 +10,15 @@ license.workspace = true
 workspace = true
 
 [dependencies]
-async-trait = "0.1"
-base64 = "0.23"
+async-trait = "0.1.92"
+base64 = "0.23.1"
 hex = { workspace = true }
 parking_lot = { workspace = true }
 serde = { workspace = true, features = [ "derive" ] }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 uuid = { version = "1", features = [ "v7", "serde" ] }
-zeroize = { version = "1", features = [ "serde" ] }
+zeroize = { version = "1.9.0", features = [ "serde" ] }
 
 [features]
 # `presence::fixture`: test builders for other crates' tests.

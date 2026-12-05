@@ -163,7 +163,7 @@ async fn a_durable_write_below_consensus_is_held_and_lands_on_the_re_push() {
         (event.record_key, event.subkey, event.landed),
         (key.clone(), 1, true)
     );
-    assert!(pool.held_writes().is_empty());
+    assert_eq!(pool.held_writes(), [] as [(std::string::String, u32); 0]);
     assert_eq!(sim.network_get(&key, 1).unwrap().data, b"op");
 }
 

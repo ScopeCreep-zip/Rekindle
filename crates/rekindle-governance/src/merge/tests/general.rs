@@ -5,8 +5,8 @@ use super::*;
 #[test]
 fn empty_merge() {
     let state = merge_entries(&pseudo(1), &[]);
-    assert!(state.channels.is_empty());
-    assert!(state.roles.is_empty());
+    assert_eq!(state.channels.len(), 0);
+    assert_eq!(state.roles.len(), 0);
     assert_eq!(
         state.creators,
         std::collections::BTreeSet::from([pseudo(1)]),

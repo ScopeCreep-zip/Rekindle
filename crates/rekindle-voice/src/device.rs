@@ -95,8 +95,7 @@ pub fn find_device(
 pub fn max_input_channels(device: &cpal::Device) -> u16 {
     device
         .supported_input_configs()
-        .map(|ranges| ranges.map(|r| r.channels()).max().unwrap_or(1))
-        .unwrap_or(1)
+        .map_or(1, |ranges| ranges.map(|r| r.channels()).max().unwrap_or(1))
         .max(1)
 }
 

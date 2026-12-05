@@ -82,10 +82,7 @@ async fn a_newer_write_stops_the_re_sends_of_the_older() {
     let sets = dht.sets();
     tokio::time::sleep(Duration::from_secs(61)).await;
     assert_eq!(dht.sets(), sets, "the older bytes were not re-sent");
-    assert!(
-        pool.republishing().is_empty(),
-        "the superseded entry is gone"
-    );
+    assert_eq!(pool.republishing().len(), 0, "the superseded entry is gone");
     assert_eq!(dht.value(&key, 1).map(|v| (v.seq, v.data)), Some(newer));
 }
 

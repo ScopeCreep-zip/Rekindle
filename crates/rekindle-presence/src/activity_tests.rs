@@ -68,8 +68,14 @@ fn a_pending_or_unchanged_friend_is_no_news() {
         game: Some(game(4181, 5, None)),
         ..snap()
     };
-    assert!(kinds(None, &pending).is_empty());
-    assert!(kinds(Some(&snap()), &snap()).is_empty());
+    assert_eq!(
+        kinds(None, &pending),
+        [] as [rekindle_types::activity::ActivityKind; 0]
+    );
+    assert_eq!(
+        kinds(Some(&snap()), &snap()),
+        [] as [rekindle_types::activity::ActivityKind; 0]
+    );
 }
 
 /// Starting a game they have in their shared totals: `StartedGame` with
@@ -111,8 +117,9 @@ fn stopping_and_switching_games() {
         game: Some(game(4181, 120, None)),
         ..snap()
     };
-    assert!(
-        kinds(Some(&playing), &other).is_empty(),
+    assert_eq!(
+        kinds(Some(&playing), &other).len(),
+        0,
         "still the same game"
     );
     let switched = FriendActivitySnapshot {
@@ -180,7 +187,10 @@ fn no_game_entry_when_game_sharing_is_off() {
         played_games: Some(BTreeSet::from([4181, 12])),
         ..snap()
     };
-    assert!(kinds(Some(&snap()), &next).is_empty());
+    assert_eq!(
+        kinds(Some(&snap()), &next),
+        [] as [rekindle_types::activity::ActivityKind; 0]
+    );
 }
 
 /// A changed published name is `RenamedSelf` from → to; an empty one is
@@ -203,7 +213,10 @@ fn a_new_display_name_is_renamed_self() {
         display_name: String::new(),
         ..snap()
     };
-    assert!(kinds(Some(&snap()), &empty).is_empty());
+    assert_eq!(
+        kinds(Some(&snap()), &empty),
+        [] as [rekindle_types::activity::ActivityKind; 0]
+    );
 }
 
 /// A new status message is `StatusMessage` with its text; clearing it is
@@ -221,12 +234,18 @@ fn a_new_status_message_is_news_and_clearing_is_not() {
             text: "raiding".into(),
         }]
     );
-    assert!(kinds(Some(&next), &snap()).is_empty());
+    assert_eq!(
+        kinds(Some(&next), &snap()),
+        [] as [rekindle_types::activity::ActivityKind; 0]
+    );
     let blank = FriendActivitySnapshot {
         status_message: Some(String::new()),
         ..snap()
     };
-    assert!(kinds(Some(&next), &blank).is_empty());
+    assert_eq!(
+        kinds(Some(&next), &blank),
+        [] as [rekindle_types::activity::ActivityKind; 0]
+    );
 }
 
 /// A changed bio is `BioChanged`; clearing it is not news.
@@ -240,7 +259,10 @@ fn a_changed_bio_is_bio_changed() {
         kinds(Some(&snap()), &next),
         [ActivityKind::BioChanged { friend: friend() }]
     );
-    assert!(kinds(Some(&next), &snap()).is_empty());
+    assert_eq!(
+        kinds(Some(&next), &snap()),
+        [] as [rekindle_types::activity::ActivityKind; 0]
+    );
 }
 
 /// Our own events: a favourite added and a community joined, about no

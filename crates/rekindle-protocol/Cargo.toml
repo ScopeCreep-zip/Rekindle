@@ -10,12 +10,12 @@ description = "Veilid networking layer and message serialization for Rekindle"
 workspace = true
 
 [dependencies]
-async-trait = "0.1"
-base64 = "0.23"
+async-trait = "0.1.92"
+base64 = "0.23.1"
 ed25519-dalek = { version = "=3.0.0", features = [ "rand_core" ] }
 futures = { workspace = true }
-hex = "0.4"
-hkdf = "0.13"
+hex = "0.4.3"
+hkdf = "0.13.0"
 parking_lot = { workspace = true }
 rand = "0.8"
 rekindle-codec = { path = "../rekindle-codec" }
@@ -29,10 +29,10 @@ rekindle-types = { path = "../rekindle-types" }
 rekindle-utils = { path = "../rekindle-utils", features = [ "retry" ] }
 serde = { workspace = true }
 serde_json = { workspace = true }
-sha2 = "0.11"
+sha2 = "0.11.0"
 thiserror = { workspace = true }
 tokio = { workspace = true }
-tokio-util = "0.7"
+tokio-util = "0.7.19"
 tracing = { workspace = true }
 # `app-lifecycle` (plan VU decision 5): while attached, Veilid holds an App
 # Nap / power-throttling guard so a hidden tray app's ticks do not stall
@@ -41,7 +41,7 @@ tracing = { workspace = true }
 veilid-core = { workspace = true, features = [ "app-lifecycle" ] }
 
 
-zeroize = "1"
+zeroize = "1.9.0"
 
 [dev-dependencies]
 proptest = "1"

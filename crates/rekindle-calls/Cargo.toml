@@ -11,24 +11,24 @@ workspace = true
 
 [dependencies]
 hex = { workspace = true }
-hkdf = "0.13"
+hkdf = "0.13.0"
 rand = { workspace = true }
 rekindle-secrets = { path = "../rekindle-secrets" }               # SFrame sender state on CallState
 rekindle-types = { path = "../rekindle-types" }
 rekindle-utils = { path = "../rekindle-utils" }
 serde = { workspace = true }
-sha2 = "0.11"
+sha2 = "0.11.0"
 thiserror = { workspace = true }
 x25519-dalek = { version = "=3.0.0", features = [ "static_secrets", "getrandom" ] }
-zeroize = { version = "1", features = [ "derive" ] }
+zeroize = { version = "1.9.0", features = [ "derive" ] }
 # Wave 12 W12.9 — group call key wrap. The initiator generates a
 # random 32-byte call_key once, then per-recipient: derives a
 # wrap_key via X25519 + HKDF, and seals call_key with AES-256-GCM.
 aes-gcm = "0.11"
-blake3 = "1"
+blake3 = "1.8.7"
 # Phase 14 additions: async deps trait + tracing + tokio for signaling
 # orchestration and ring-timer spawn helpers.
-async-trait = "0.1"
+async-trait = "0.1.92"
 tokio = { workspace = true, features = [ "sync", "macros", "rt", "time" ] }
 tracing = { workspace = true }
 parking_lot = { workspace = true }

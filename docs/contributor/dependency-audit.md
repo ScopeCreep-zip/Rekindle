@@ -10,6 +10,43 @@ dep we should be replacing for principled reasons.
 The cadence is **quarterly**, run by the project maintainer (or
 delegated) on the first Monday of the quarter.
 
+
+## Declared dependency freshness
+
+Review stable Rust and JavaScript releases in the quarterly audit. Preserve
+the stock Veilid graph and Tauri's native API compatibility when considering
+updates. The parity gate checks both Cargo lockfiles against Veilid's
+packaged dependency graph. The Tauri release-line gate checks that the Rust
+crate, JS API and CLI share a major and minor version.
+
+### Dependency holds
+
+| Registry package | Retained | Latest observed | Compatibility cause |
+| --- | --- | --- | --- |
+| `argon2` | 0.6.0-rc.8 | 0.6.0 | Veilid core optimized 0.5.8 and Rekindle share the 0.6 release line. Veilid packages 0.6.0-rc.8. |
+| `bitflags` | 2.13.1 | 2.13.2 | Veilid resolves security-framework 3.7.0 and nix 0.31.3 against the shared bitflags 2 release line. |
+| `blake2` | 0.11.0-rc.6 | 0.11.0 | Veilid core optimized 0.5.8 and Rekindle share the 0.11 release line. Veilid packages 0.11.0-rc.6. |
+| `blake3` | 1.8.7 | 1.8.9 | Veilid core optimized 0.5.8 uses the shared blake3 1 release line. |
+| `bytes` | 1.12.1 | 1.12.2 | Veilid tokio 1.53.3 uses the shared bytes 1 release line. |
+| `chacha20` | 0.10.1 | 0.10.2 | Veilid core optimized 0.5.8 uses the shared chacha20 0.10 release line. Cargo cannot split 0.10.1 and 0.10.2. |
+| `clap` | 4.6.6 | 4.6.10 | Veilid core 0.5.8 uses the shared clap 4 release line. |
+| `crossbeam-channel` | 0.5.16 | 0.5.17 | Veilid async-sqlite 0.5.7 uses the shared crossbeam-channel 0.5 release line. |
+| `curve25519-dalek` | 5.0.0 | 5.1.0 | Veilid core optimized 0.5.8 uses the shared curve25519-dalek 5 release line. |
+| `notify-rust` | 4.18.2 | 4.19.0 | notify-rust 4.19.0 enables zbus 6 on non-macOS Unix. Its proxy feature requires bitflags ^2.13.2, which replaces Veilid bitflags 2.13.1. |
+| `objc2` | 0.6.4 | 0.6.5 | Veilid tools 0.5.8 uses the shared objc2 0.6 release line, which links the Objective-C runtime. |
+| `regex` | 1.13.1 | 1.13.2 | Veilid validator 0.20.0 uses the shared regex 1 release line. |
+| `rusqlite` | 0.39.0 | 0.43.0 | rusqlite 0.43.0 requires libsqlite3-sys ^0.40.0. Veilid async-sqlite 0.5.7 uses rusqlite 0.39.0 and libsqlite3-sys 0.37.0. Both native bindings declare links = "sqlite3". |
+| `rustls` | 0.23.43 | 0.23.48 | Veilid futures-rustls 0.26.0 uses the shared rustls 0.23 release line. |
+| `serde_json` | 1.0.151 | 1.0.154 | Veilid core 0.5.8 uses the shared serde_json 1 release line. |
+| `sha2` | 0.11.0 | 0.11.3 | Veilid core 0.5.8 uses the shared sha2 0.11 release line. |
+| `thiserror` | 2.0.20 | 2.0.21 | Veilid core 0.5.8 uses the shared thiserror 2 release line. |
+| `tokio` | 1.53.3 | 1.54.1 | Veilid core 0.5.8 uses the shared tokio 1 release line. |
+| `tokio-util` | 0.7.19 | 0.7.20 | Veilid tools 0.5.8 uses the shared tokio-util 0.7 release line. |
+| `walkdir` | 2.5.0 | 2.5.1 | Veilid jni 0.22.4 uses the shared walkdir 2 release line. |
+| `windows` | 0.62.2 | 0.101.0 | Tauri 2.13.0 returns a Windows 0.62.2 `HWND`, which goes directly into the Win32 region functions. |
+| `zbus` | 5.19.0 | 6.6.0 | The GlobalShortcuts portal needs the zbus proxy feature. zbus 6.6.0 requires bitflags ^2.13.2 with that feature, and Cargo replaces the shared Veilid bitflags 2.13.1. |
+| `zeroize` | 1.9.0 | 1.9.2 | Veilid core 0.5.8 uses the shared zeroize 1 release line. |
+
 ## Pre-audit checklist
 
 Before starting, make sure:

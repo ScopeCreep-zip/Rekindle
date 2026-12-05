@@ -84,5 +84,5 @@ async fn a_join_with_nobody_online_completes() {
 /// the netsim's stores evict only by count, `records/stores.rs`).
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn a_join_after_a_day_with_nobody_online_completes() {
-    join_while_alone(4303, Duration::from_secs(24 * 3600)).await;
+    join_while_alone(4303, Duration::from_hours(24)).await;
 }

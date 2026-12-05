@@ -142,8 +142,9 @@ async fn a_restored_backup_cut_off_from_every_peer_is_held_then_restore_detected
             .all(|op| op.state == PendingGovState::CatchingUp),
         "bravo is never signed: {still:?}"
     );
-    assert!(
-        crate::logs::warned("governance equivocation").is_empty(),
+    assert_eq!(
+        crate::logs::warned("governance equivocation").len(),
+        0,
         "no fork reached any member"
     );
 }

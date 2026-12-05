@@ -16,10 +16,11 @@ path = "src/main.rs"
 [dependencies]
 anyhow = "1"
 clap = { version = "=4.6.6", features = ["derive"] }
-walkdir = "2"
+semver = { version = "1.0.28", features = [ "serde" ] }
+walkdir = "2.5.0"
 ignore = "0.4"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.151"
 toml_edit = { version = "0.25", features = ["serde"] }
 # `check-duplicate-constants` parses real Rust rather than pattern-matching
 # it. A line scanner cannot tell the `;` in `const K: [u8; 32] = …;` from
@@ -32,9 +33,9 @@ toml_edit = { version = "0.25", features = ["serde"] }
 # `visit` + `proc-macro2` serve `check-domain-literals`, which walks every
 # literal including those inside macro token streams. Line numbers come from
 # locating the literal's source text (no `span-locations`, see above).
-syn = { version = "2", features = ["full", "parsing", "printing", "visit"] }
-quote = "1"
-proc-macro2 = "1"
+syn = { version = "3.0.4", features = ["full", "parsing", "printing", "visit"] }
+quote = "1.0.47"
+proc-macro2 = "1.0.107"
 # `gen-skin-registry` / `check-skin-registry` (plan E7.7.1) write and compare
 # the closed token registry's artefacts from the crate that owns it.
 rekindle-skin = { path = "../crates/rekindle-skin" }
@@ -47,8 +48,8 @@ pelite = { version = "0.10.0", default-features = false, features = ["std"] }
 quick-xml = "0.42"
 miniz_oxide = "0.8"
 crc32fast = "1.5"
-blake3 = "1"
-sha2 = "0.11"
+blake3 = "1.8.7"
+sha2 = "0.11.0"
 hex = { workspace = true }
 rekindle-image = { path = "../crates/rekindle-image" }
 rekindle-types = { path = "../crates/rekindle-types" }

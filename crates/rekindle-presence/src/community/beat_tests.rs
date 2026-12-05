@@ -122,7 +122,7 @@ fn delays_stay_inside_their_bounds_and_spread_across_them() {
 async fn scheduled_beats_keep_their_bounds_per_community() {
     let sink = Sink::new(&["a", "b"]);
     let (_engine, stop, task) = start(&sink, 11);
-    tokio::time::sleep(Duration::from_secs(3 * 3600)).await;
+    tokio::time::sleep(Duration::from_hours(3)).await;
     stop.cancel();
     task.await.expect("engine ran");
     let (a, b) = (sink.times("a"), sink.times("b"));
@@ -178,7 +178,7 @@ async fn invisible_writes_nothing_after_its_offline_beat() {
     engine.status_changed();
     settle().await;
     engine.status_changed();
-    tokio::time::sleep(Duration::from_secs(2 * 3600)).await;
+    tokio::time::sleep(Duration::from_hours(2)).await;
     assert_eq!(
         sink.writes(),
         vec![(Duration::ZERO, "a".to_owned(), BeatState::Offline)]
@@ -225,7 +225,7 @@ async fn joined_and_left_communities_follow_the_memberships() {
     sink.communities.lock().push("b".to_owned());
     tokio::time::sleep(super::MEMBERSHIP_CHECK + BEAT_DELAY_MAX).await;
     let b = sink.times("b");
-    assert!(!b.is_empty());
+    assert_ne!(b, [] as [std::time::Duration; 0]);
     sink.communities.lock().retain(|c| c != "a");
     let left_at = sink.start.elapsed();
     tokio::time::sleep(Duration::from_secs(3600)).await;

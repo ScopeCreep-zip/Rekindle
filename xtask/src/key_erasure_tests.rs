@@ -15,9 +15,18 @@ fn a_key_delete_outside_the_helper_is_refused() {
 #[test]
 fn the_helper_and_other_tables_pass() {
     let helper = "fn f(c: &C) { crate::erase::delete(c, \"DELETE FROM ratchet_sessions\", []); }";
-    assert!(scan("crates/x/src/lib.rs", helper, &tables()).is_empty());
+    assert_eq!(
+        scan("crates/x/src/lib.rs", helper, &tables()),
+        [] as [std::string::String; 0]
+    );
     let other = "fn f(c: &C) { c.execute(\"DELETE FROM ratchet_sessions_log\", []); }";
-    assert!(scan("crates/x/src/lib.rs", other, &tables()).is_empty());
+    assert_eq!(
+        scan("crates/x/src/lib.rs", other, &tables()),
+        [] as [std::string::String; 0]
+    );
     let test = "#[cfg(test)] mod t { fn f() { x(\"DELETE FROM ratchet_sessions\"); } }";
-    assert!(scan("crates/x/src/lib.rs", test, &tables()).is_empty());
+    assert_eq!(
+        scan("crates/x/src/lib.rs", test, &tables()),
+        [] as [std::string::String; 0]
+    );
 }

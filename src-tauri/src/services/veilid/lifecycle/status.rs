@@ -26,8 +26,7 @@ pub fn route_down(state: &AppState) -> rekindle_types::subscription_events::OwnR
         .own_routes
         .read()
         .clone()
-        .map(|routes| routes.down().borrow().clone())
-        .unwrap_or_default()
+        .map_or_default(|routes| routes.down().borrow().clone())
 }
 
 /// Why a route class is down with no new route (plan RV1), read from the

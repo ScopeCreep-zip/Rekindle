@@ -161,7 +161,7 @@ async fn adding_a_friend_waits_for_our_published_profile() {
         !adding.is_finished(),
         "the add answered before our records were held"
     );
-    assert!(stored().await.is_empty(), "no friend stored while waiting");
+    assert_eq!(stored().await.len(), 0, "no friend stored while waiting");
 
     host.ctx.friend_stores.own_records.send_replace(
         rekindle_transport::operations::friend::OwnRecordsStage::Failed("no record pool".into()),
@@ -175,7 +175,7 @@ async fn adding_a_friend_waits_for_our_published_profile() {
         ),
         "{added:?}"
     );
-    assert!(stored().await.is_empty(), "no friend stored");
+    assert_eq!(stored().await.len(), 0, "no friend stored");
 }
 
 /// Ann's prekeys, minted and stored as her own-records stage does (an

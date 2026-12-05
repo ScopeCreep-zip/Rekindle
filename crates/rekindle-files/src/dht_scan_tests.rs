@@ -176,7 +176,7 @@ fn discover_sources_rejects_mismatched_attachment_id() {
 fn discover_sources_returns_empty_when_no_matching_entries() {
     let entries = vec![msg_entry(None)];
     let sources = discover_sources_in_entries(&entries, [1u8; 16], 4);
-    assert!(sources.is_empty());
+    assert_eq!(sources.len(), 0);
 }
 
 /// The uploader writes no `AttachmentCached`: the author of the message
@@ -192,7 +192,7 @@ fn the_offer_author_is_a_source_of_every_chunk() {
     assert_eq!(sources.len(), 1);
     assert_eq!(sources[0].pseudonym, "sender");
     assert!(sources[0].bitmap.is_complete());
-    assert!(discover_sources_in_entries(&entries, aid, 4).is_empty());
+    assert_eq!(discover_sources_in_entries(&entries, aid, 4).len(), 0);
 }
 
 /// Sources come back in the order their authors first appear in the

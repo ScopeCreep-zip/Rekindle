@@ -5,6 +5,8 @@
     konductor.url = "github:braincraftio/konductor";
     nixpkgs.follows = "konductor/nixpkgs";
     flake-utils.follows = "konductor/flake-utils";
+    rust-overlay.url = "github:oxalica/rust-overlay";
+    rust-overlay.inputs.nixpkgs.follows = "nixpkgs";
   };
 
   outputs =
@@ -13,6 +15,7 @@
       nixpkgs,
       flake-utils,
       konductor,
+      rust-overlay,
       ...
     }:
     flake-utils.lib.eachDefaultSystem (
@@ -20,7 +23,7 @@
       let
         pkgs = import nixpkgs {
           inherit system;
-          overlays = [ konductor.inputs.rust-overlay.overlays.default ];
+          overlays = [ rust-overlay.overlays.default ];
         };
 
         rustToolchain = (pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml).override (old: {
@@ -40,6 +43,10 @@
             capnproto
             cmake
             libsodium.dev
+          ]
+          ++ pkgs.lib.optionals (system != "x86_64-linux") [
+            nodejs_22
+            pnpm
           ]
           ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [
             # Tauri uses GTK 3.24, libsoup 3 and WebKitGTK 4.1 >= 2.40.
@@ -108,7 +115,7 @@
         devShells.default = pkgs.mkShell {
           name = "rekindle";
           packages = [ rustToolchain ] ++ rekindlePackages;
-          inputsFrom = [ konductorFrontend ];
+          inputsFrom = pkgs.lib.optionals (system == "x86_64-linux") [ konductorFrontend ];
 
           # Use env instead of shellHook — direnv's use flake does NOT
           # execute shellHook, only captures env attrs.

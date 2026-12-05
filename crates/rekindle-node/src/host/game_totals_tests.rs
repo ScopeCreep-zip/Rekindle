@@ -122,8 +122,9 @@ async fn nothing_is_sent_while_sharing_is_off() {
     pending(&host, owner, bob, 1, &accept()).await;
     replay_unprocessed(&friends).await;
     assert_eq!(send_to_friends(&friends).await, 0);
-    assert!(
-        totals_rows(&host, owner).await.is_empty(),
+    assert_eq!(
+        totals_rows(&host, owner).await.len(),
+        0,
         "off by default: nothing leaves"
     );
 

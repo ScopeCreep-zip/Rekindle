@@ -56,7 +56,7 @@ async fn a_members_transfer_installs_and_is_acked() {
         .governance()
         .receive_mek_transfer(&transfer(&host, "c1", 2, 2))
         .expect("acked");
-    assert!(!ack.is_empty(), "the answer is an encoded MekTransferAck");
+    assert_ne!(ack.len(), 0, "the answer is an encoded MekTransferAck");
     assert_eq!(held(&host), Some(2), "the key is installed");
     host.shutdown().await.expect("the host stops");
 }
@@ -387,13 +387,15 @@ async fn a_departure_discards_the_member_s_key_transfer_before_it_returns() {
     let joiner = queued_for_a_joiner(&host, &owner).await;
     merge_removal(&host, &joiner);
     host.governance().forget_member("c1", &joiner).await;
-    assert!(
-        rows(&host).await.is_empty(),
+    assert_eq!(
+        rows(&host).await.len(),
+        0,
         "the kicked member's row is gone"
     );
     deliver(&host, &joiner).await;
-    assert!(
-        rows(&host).await.is_empty(),
+    assert_eq!(
+        rows(&host).await.len(),
+        0,
         "no key is queued for a kicked member"
     );
     host.shutdown().await.unwrap();
@@ -411,10 +413,11 @@ async fn a_leave_discards_every_key_transfer_of_the_community() {
         .forget_left_community("c1", crate::host::adapters::governance::HoldEnd::Left)
         .await
         .expect("forgotten");
-    assert!(rows(&host).await.is_empty(), "the leave discards the rows");
+    assert_eq!(rows(&host).await.len(), 0, "the leave discards the rows");
     deliver(&host, &joiner).await;
-    assert!(
-        rows(&host).await.is_empty(),
+    assert_eq!(
+        rows(&host).await.len(),
+        0,
         "no key is queued after the leave"
     );
     host.shutdown().await.unwrap();

@@ -88,10 +88,10 @@ rekindle-skin = { path = "../rekindle-skin" }
 futures = { workspace = true }
 tokio = { workspace = true }
 # CancellationToken and TaskTracker: tokio's graceful-shutdown primitives.
-tokio-util = { version = "0.7", features = [ "rt" ] }
+tokio-util = { version = "0.7.19", features = [ "rt" ] }
 
 # Serialization
-async-trait = "0.1"
+async-trait = "0.1.92"
 serde = { workspace = true }
 serde_json = { workspace = true }
 toml = "=1.1.4"
@@ -100,9 +100,9 @@ toml = "=1.1.4"
 snow = { version = "=0.10.3", default-features = false }
 
 # Crypto utilities
-blake3 = "1"
+blake3 = "1.8.7"
 rand = "0.8"
-zeroize = { version = "1", features = [ "derive" ] }
+zeroize = { version = "1.9.0", features = [ "derive" ] }
 
 # Identifiers
 uuid = { version = "1", features = [ "v4", "v7", "serde" ] }
@@ -123,8 +123,8 @@ parking_lot = { workspace = true }
 clap = { version = "=4.6.6", features = [ "derive", "std", "help", "usage", "error-context" ] }
 tracing-appender = "0.2"
 
-base64 = "0.23"
-hex = "0.4"
+base64 = "0.23.1"
+hex = "0.4.3"
 
 
 # `forked_random::ForkedRandom`: each 1:1 step's generator (audit C-1); netsim

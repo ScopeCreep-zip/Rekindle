@@ -33,7 +33,7 @@ rekindle-gossip = { path = "../rekindle-gossip" }
 # Constant-time tag comparison for voice packet HMACs. Never
 # hand-rolled: a manual XOR/OR loop can be optimised back into an
 # early exit, which is the timing oracle it was meant to prevent.
-subtle = "2"
+subtle = "2.6.1"
 # The ports' Veilid implementation (`ports::VeilidPorts`, the one Veilid
 # startup path) and the typed record helpers over `RecordPort`. This crate
 # names no Veilid type (plan C9.1); it links Veilid only through this edge
@@ -50,10 +50,10 @@ rekindle-audit = { path = "../rekindle-audit" }
 rekindle-db = { path = "../rekindle-db" }
 
 # Async
-async-trait = "0.1"
+async-trait = "0.1.92"
 futures = { workspace = true }
 tokio = { workspace = true }
-tokio-util = "0.7"
+tokio-util = "0.7.19"
 
 # Serialization — postcard for wire, serde for trait bounds
 postcard = { version = "1", default-features = false, features = [ "use-std" ] }
@@ -61,15 +61,15 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 
 # Crypto
-blake3 = "1"
+blake3 = "1.8.7"
 ed25519-dalek = { version = "=3.0.0", features = [ "rand_core", "zeroize" ] }
-hkdf = "0.13"
+hkdf = "0.13.0"
 rand = { workspace = true }
-sha2 = "0.11"
-zeroize = { version = "1", features = [ "derive" ] }
+sha2 = "0.11.0"
+zeroize = { version = "1.9.0", features = [ "derive" ] }
 
 # Data structures
-bitflags = { version = "2", features = [ "serde" ] }
+bitflags = { version = "=2.13.1", features = [ "serde" ] }
 indexmap = "2"
 parking_lot = { workspace = true }
 
@@ -81,7 +81,7 @@ qrcode = { version = "0.14", default-features = false }
 uuid = { version = "1", features = [ "v4", "v7", "fast-rng" ] }
 
 # Logging
-hex = "0.4"
+hex = "0.4.3"
 thiserror = { workspace = true }
 tracing = { workspace = true }
 

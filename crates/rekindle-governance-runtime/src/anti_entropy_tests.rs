@@ -63,7 +63,7 @@ async fn a_head_that_did_not_fetch_leaves_the_frontier_unread() {
         assert_eq!(stored, 0);
     }
     assert!(seen.get("VLD0:m").is_none(), "{seen:?}");
-    assert!(known.is_empty(), "an unfetched head is not known");
+    assert_eq!(known.len(), 0, "an unfetched head is not known");
 }
 
 /// An op whose encoding hashes to `OpRef.op_hash` (`held_from_encoded`

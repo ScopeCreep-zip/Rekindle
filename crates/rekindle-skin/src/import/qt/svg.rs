@@ -47,7 +47,6 @@ fn prescan(bytes: &[u8]) -> Result<&str, String> {
     let options = roxmltree::ParsingOptions {
         allow_dtd: false,
         nodes_limit: MAX_SVG_NODES,
-        entity_resolver: None,
     };
     let doc = roxmltree::Document::parse_with_options(text, options).map_err(|e| e.to_string())?;
     for node in doc.descendants() {

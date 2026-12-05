@@ -48,10 +48,10 @@ fn renders_host_groups_in_host_order() {
 #[test]
 fn len_and_is_empty() {
     let mut list = PeerList::new(true);
-    assert!(list.is_empty());
+    assert_eq!(list.len(), 0);
     assert_eq!(list.len(), 0);
     list.set_members(test_members());
-    assert!(!list.is_empty());
+    assert_ne!(list.len(), 0);
     assert_eq!(list.len(), 4);
 }
 

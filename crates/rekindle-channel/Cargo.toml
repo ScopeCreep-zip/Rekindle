@@ -10,12 +10,12 @@ license.workspace = true
 workspace = true
 
 [dependencies]
-async-trait = "0.1"
-base64 = "0.23"
-blake3 = "1"
+async-trait = "0.1.92"
+base64 = "0.23.1"
+blake3 = "1.8.7"
 hex = { workspace = true }
 parking_lot = { workspace = true }
-regex = "1"
+regex = "1.13.1"
 rekindle-codec = { path = "../rekindle-codec" }
 rekindle-crypto = { path = "../rekindle-crypto" }
 rekindle-gossip = { path = "../rekindle-gossip" }

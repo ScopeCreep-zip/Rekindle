@@ -104,11 +104,14 @@ async fn lookup_batch_returns_only_matches() {
     let got = store.lookup_batch_by_pubkey(OWNER, &want).await.unwrap();
     assert_eq!(got.len(), 1);
     assert_eq!(got[0].pubkey_hex, "alice");
-    assert!(store
-        .lookup_batch_by_pubkey(OWNER, &[])
-        .await
-        .unwrap()
-        .is_empty());
+    assert_eq!(
+        store
+            .lookup_batch_by_pubkey(OWNER, &[])
+            .await
+            .unwrap()
+            .len(),
+        0
+    );
 }
 
 #[tokio::test]

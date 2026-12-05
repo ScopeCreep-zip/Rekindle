@@ -21,4 +21,4 @@ uuid = { version = "1", features = [ "v7", "serde" ] }
 
 [dev-dependencies]
 tokio = { workspace = true, features = [ "sync", "macros", "time", "rt", "rt-multi-thread" ] }
-zeroize = "1"
+zeroize = "1.9.0"

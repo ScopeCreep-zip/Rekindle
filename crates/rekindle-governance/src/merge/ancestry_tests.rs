@@ -61,7 +61,7 @@ fn a_quarantined_op_stays_ancestry_and_its_dependants_resolve() {
     ops.extend([f1.clone(), f2.clone(), x.clone()]);
     let out = outcome(&ops);
     assert_eq!(out.equivocators, vec![(pk(2), pk(2).0, 1)]);
-    assert!(out.pending.is_empty(), "nothing waits on a quarantined op");
+    assert_eq!(out.pending.len(), 0, "nothing waits on a quarantined op");
     assert!(applied(&out, &x));
     for f in [&f1, &f2] {
         assert!(!applied(&out, f) && !refused(&out, f));

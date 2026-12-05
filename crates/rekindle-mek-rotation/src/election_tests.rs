@@ -53,7 +53,7 @@ fn cascade_candidates_returns_max_plus_one() {
     let cascade = cascade_candidates(&departed, &remaining, MAX_CASCADES);
     // max_cascades=3 → at most 4 candidates (primary + 3 fallbacks)
     assert!(cascade.len() <= MAX_CASCADES + 1);
-    assert!(!cascade.is_empty());
+    assert_ne!(cascade, [] as [rekindle_types::id::PseudonymKey; 0]);
 }
 
 #[test]
@@ -68,7 +68,7 @@ fn cascade_candidates_returns_subset_when_fewer_remaining() {
 fn cascade_candidates_empty_when_no_remaining() {
     let departed = pk(0);
     let cascade = cascade_candidates(&departed, &[], MAX_CASCADES);
-    assert!(cascade.is_empty());
+    assert_eq!(cascade, [] as [rekindle_types::id::PseudonymKey; 0]);
 }
 
 #[test]

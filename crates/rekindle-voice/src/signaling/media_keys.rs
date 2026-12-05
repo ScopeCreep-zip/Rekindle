@@ -174,11 +174,10 @@ pub(in crate::signaling) fn relayed_session_key(
 ) -> MediaSessionKey {
     deps.channel_sender_keys(community_id, channel_id)
         .session_key_of(participant)
-        .map(|k| MediaSessionKey {
+        .map_or_default(|k| MediaSessionKey {
             key: k.key,
             signature: k.signature,
         })
-        .unwrap_or_default()
 }
 
 /// Learn `participant`'s session key from its join, ack or a roster, if
