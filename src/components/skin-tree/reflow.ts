@@ -3,6 +3,7 @@ import type {
   ReflowArt,
   ReflowNode,
   ReflowSection,
+  ReflowStacks,
   ShellNode,
   SkinReflow,
 } from "../../ipc/commands/dto_skin_tree";
@@ -83,6 +84,8 @@ export interface Flow {
   elsewhere: Set<string>;
   /** Each node’s presentation as served by the Host. */
   served: Map<string, ReflowNode>;
+  /** The kept frame stacks the head sections and actions lie within. */
+  stacks?: ReflowStacks;
 }
 
 /**
@@ -144,6 +147,7 @@ export function flowOf(
     grips,
     elsewhere: new Set([...grips.map((g) => g.node.id), ...moved]),
     served,
+    stacks: reflow.stacks,
   };
 }
 

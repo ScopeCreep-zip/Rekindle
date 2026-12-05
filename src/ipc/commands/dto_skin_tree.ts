@@ -575,6 +575,17 @@ export interface SkinReflow {
   nodes: ReflowNode[];
   /** The flow's block sizes at the window's floor width (`reflow_rows`). */
   budget?: ReflowBudget;
+  /** How far the pack's kept frame rows reach into the window (`reflow_frame`). */
+  stacks?: ReflowStacks;
+}
+
+/**
+ * The kept frame stacks' reach, window CSS px: the head stack's bottom from
+ * the window's top edge, the foot stack's top from its bottom edge.
+ */
+export interface ReflowStacks {
+  head: number;
+  foot: number;
 }
 
 interface ReflowBudget {

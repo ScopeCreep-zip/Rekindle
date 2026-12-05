@@ -6,13 +6,19 @@ import type { Flow } from "./reflow";
 /** The sections the title row lays together. */
 const TITLE_ROW = new Set<ReflowSection>(["title", "controls"]);
 
+/** The sections laid within the kept frame stacks (`reflow_rows::Flow::stacked`). */
+const STACKED = new Set<ReflowSection>([...TITLE_ROW, "tabs", "actions"]);
+
 /**
  * A skin's window reflowed (ADR 0024): its controls in the Host's semantic
  * sections, in served order, on the pack's ground, one vertical scroll,
  * every control kept. Each item is the same node the authored tree draws
  * (`node`), so its role, triggers, paging, signals and refusals are the
  * same; only its placement is the flow's. The frame's resize edges stay as
- * grips on the rectangular window.
+ * grips on the rectangular window. The pack's kept frame rows
+ * (`flow.stacks`) hold the title row and tabs (the head) and the actions
+ * (the foot); the content and composer lie between them, never over a kept
+ * row's art.
  */
 const ReflowLayout: Component<{
   flow: Flow;
@@ -24,32 +30,39 @@ const ReflowLayout: Component<{
     props.flow.sections.find((s) => s.section === section)?.nodes ?? [];
   const title = () => of("title");
   const controls = () => of("controls");
+  const stacks = (): JSX.CSSProperties => ({
+    "--reflow-head": `${props.flow.stacks?.head ?? 0}px`,
+    "--reflow-foot": `${props.flow.stacks?.foot ?? 0}px`,
+  });
+  const section = (s: { section: ReflowSection; nodes: ShellNode[] }): JSX.Element => (
+    <Show when={s.nodes.length > 0}>
+      <div class="skin-reflow-section" data-reflow-section={s.section}>
+        <For each={s.nodes}>{(n) => props.node(n)}</For>
+      </div>
+    </Show>
+  );
   return (
-    <div class="skin-reflow" {...props.attrs}>
+    <div class="skin-reflow" {...props.attrs} style={stacks()}>
       <SkinFrame />
       <div class="skin-reflow-body">
-        {/* The title row: its titles wrap, its window controls stay at the end of its first line. */}
-        <Show when={title().length > 0 || controls().length > 0}>
-          <div class="skin-reflow-titlebar">
-            <div class="skin-reflow-section" data-reflow-section="title">
-              <For each={title()}>{(n) => props.node(n)}</For>
+        <div class="skin-reflow-head">
+          {/* The title row: its titles wrap, its window controls stay at the end of its first line. */}
+          <Show when={title().length > 0 || controls().length > 0}>
+            <div class="skin-reflow-titlebar">
+              <div class="skin-reflow-section" data-reflow-section="title">
+                <For each={title()}>{(n) => props.node(n)}</For>
+              </div>
+              <Show when={controls().length > 0}>
+                <div class="skin-reflow-section" data-reflow-section="controls">
+                  <For each={controls()}>{(n) => props.node(n)}</For>
+                </div>
+              </Show>
             </div>
-            <Show when={controls().length > 0}>
-              <div class="skin-reflow-section" data-reflow-section="controls">
-                <For each={controls()}>{(n) => props.node(n)}</For>
-              </div>
-            </Show>
-          </div>
-        </Show>
-        <For each={props.flow.sections.filter((s) => !TITLE_ROW.has(s.section))}>
-          {(s) => (
-            <Show when={s.nodes.length > 0}>
-              <div class="skin-reflow-section" data-reflow-section={s.section}>
-                <For each={s.nodes}>{(n) => props.node(n)}</For>
-              </div>
-            </Show>
-          )}
-        </For>
+          </Show>
+          {section({ section: "tabs", nodes: of("tabs") })}
+        </div>
+        <For each={props.flow.sections.filter((s) => !STACKED.has(s.section))}>{section}</For>
+        <div class="skin-reflow-foot">{section({ section: "actions", nodes: of("actions") })}</div>
       </div>
       <For each={props.flow.grips}>
         {(g) => (

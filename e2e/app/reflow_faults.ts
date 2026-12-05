@@ -88,7 +88,72 @@ function compactFaults(): string[] {
     }
     return sendFaults;
   };
+  /**
+   * Text or a control laid over a kept frame row's art (ADR 0024): each tile
+   * the Host keeps in a stack carries it (`--reflow-stack`, `reflow_frame`),
+   * and the flow lays its title row and tabs within the head stack, its
+   * actions within the foot and the rest between (`ReflowLayout.tsx`), so an
+   * item outside its own stack on such a tile is a fault (Linux #83: Total
+   * Chaos's friends heading on its MenuBar crossbar, its actions over its
+   * BottomBar). The title row draws over the top band, as authored.
+   */
+  const frameArtFaults = (): string[] => {
+    const body = root.querySelector(".skin-reflow-body");
+    if (!body) return [];
+    const result: string[] = [];
+    const tiles = Array.from(root.querySelectorAll(":scope > .skin-frame > i"))
+      .map((tile, n) => ({
+        n: n + 1,
+        tile,
+        stack: getComputedStyle(tile).getPropertyValue("--reflow-stack").trim(),
+      }))
+      .filter((t) => t.stack !== "" && seen(t.tile));
+    const own = (el: Element): string =>
+      el.closest(".skin-reflow-head") ? "head" : el.closest(".skin-reflow-foot") ? "foot" : "";
+    const meets = (a: DOMRect, b: DOMRect): boolean =>
+      a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+    // What shows of a box: the body scrolls and clips inside the grip zone.
+    const port = body.getBoundingClientRect();
+    const left = port.left + body.clientLeft;
+    const top = port.top + body.clientTop;
+    const shown = (b: DOMRect): DOMRect => {
+      const x = Math.max(b.left, left);
+      const y = Math.max(b.top, top);
+      const w = Math.min(b.right, left + body.clientWidth) - x;
+      const h = Math.min(b.bottom, top + body.clientHeight) - y;
+      return new DOMRect(x, y, Math.max(w, 0), Math.max(h, 0));
+    };
+    const words = (el: Element): Node[] =>
+      Array.from(el.childNodes).filter(
+        (c) => c.nodeType === Node.TEXT_NODE && (c.textContent ?? "").trim() !== ""
+      );
+    // A control's box; a text's own line boxes, not its block's row.
+    const boxes = (el: Element): DOMRect[] => {
+      if (el.matches("[data-skin-on]")) return [shown(el.getBoundingClientRect())];
+      return words(el).flatMap((w) => {
+        const range = document.createRange();
+        range.selectNodeContents(w);
+        return Array.from(range.getClientRects()).map(shown);
+      });
+    };
+    const texts = Array.from(body.querySelectorAll("*")).filter(
+      (el) => el.matches("[data-skin-on]") || words(el).length > 0
+    );
+    for (const el of texts.filter(seen)) {
+      const stack = own(el);
+      const over = tiles.find(
+        (t) =>
+          t.stack !== stack &&
+          boxes(el).some(
+            (b) => b.width > 0 && b.height > 0 && meets(b, t.tile.getBoundingClientRect())
+          )
+      );
+      if (over) result.push(`Over frame art ${id(el)} on tile ${over.n}`);
+    }
+    return result;
+  };
   result.push(...findSendFaults());
+  result.push(...frameArtFaults());
   return result;
 }
 

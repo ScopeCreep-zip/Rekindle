@@ -32,6 +32,8 @@
     /* The frame's border zone: the resize grips' corners and edges. */
     --reflow-grip-zone: 8px;
     --reflow-grip-edge: 4px;
+    /* Where the body starts inside the window: the frame's edge. */
+    --reflow-edge: 1px;
   }
 
   /* A resizable window keeps its grips in the frame's border zone, and its
@@ -44,6 +46,8 @@
    * fixed containing block and clip them. */
   .skin-reflow:has(> .skin-reflow-grip) {
     padding: calc(var(--reflow-grip-zone) - 1px);
+
+    --reflow-edge: var(--reflow-grip-zone);
   }
 
   .skin-reflow > .skin-frame {
@@ -64,6 +68,34 @@
      * the scroller clips, so a control at its edge kept a cut ring (Linux
      * dp48: Alloy's attach button 3 px from it). */
     padding: 4px;
+  }
+
+  /* The pack's kept frame rows (`--reflow-head`/`--reflow-foot`, window px
+   * the Host serves as `SkinReflow.stacks`, ReflowLayout.tsx) hold the
+   * title row and tabs (the head) and the actions (the foot); the content
+   * and composer lie between, never over a kept row's art (Linux #83: Total
+   * Chaos's buddy list at 368 x 555 laid its friends heading on the
+   * MenuBar's crossbar and its actions over the BottomBar). The body starts
+   * past the frame's edge and its 4 px padding. The title row keeps the top
+   * of the head, the tabs its bottom, next to the content; the actions the
+   * bottom of the foot. Each grows past its stack when its sections need
+   * more (the Host budgets the same: `reflow_rows::Flow::stacked`). */
+  .skin-reflow-head,
+  .skin-reflow-foot {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    min-inline-size: 0;
+  }
+
+  .skin-reflow-head {
+    justify-content: space-between;
+    min-block-size: calc(var(--reflow-head, 0px) - var(--reflow-edge) - 4px);
+  }
+
+  .skin-reflow-foot {
+    justify-content: flex-end;
+    min-block-size: calc(var(--reflow-foot, 0px) - var(--reflow-edge) - 4px);
   }
 
   /* One section: its items wrap, so a narrow window never scrolls sideways. */
