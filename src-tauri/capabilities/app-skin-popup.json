@@ -26,6 +26,7 @@
     "allow-remove-favourite-server",
     "allow-run-skin-action",
     "allow-set-skin-selection",
-    "allow-set-status"
+    "allow-set-status",
+    "allow-skin-view-shown"
   ]
 }

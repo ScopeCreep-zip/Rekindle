@@ -28,6 +28,7 @@
     "allow-group-dm-accept",
     "allow-group-dm-decline",
     "allow-group-dm-list",
+    "allow-group-dm-leave",
     "allow-group-dm-invite",
     "allow-get-friend-code",
     "allow-rotate-friend-token",
