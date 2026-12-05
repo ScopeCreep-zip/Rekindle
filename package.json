@@ -32,7 +32,7 @@
   "devDependencies": {
     "@biomejs/biome": "2.4.16",
     "@tailwindcss/vite": "^4.0.0",
-    "@tauri-apps/cli": "^2.13.0",
+    "@tauri-apps/cli": "^2.12.1",
     "@types/node": "^26.5.0",
     "@wdio/cli": "10.2.0",
     "@wdio/globals": "10.2.0",

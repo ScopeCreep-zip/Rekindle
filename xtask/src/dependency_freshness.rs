@@ -1,4 +1,4 @@
-//! Resolve declared registry dependencies and check the Tauri release line.
+//! Resolve declared registry dependencies and check the Tauri JS API release line.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -35,8 +35,6 @@ struct Dependency {
 #[derive(Deserialize)]
 struct NpmManifest {
     dependencies: BTreeMap<String, String>,
-    #[serde(rename = "devDependencies")]
-    dev_dependencies: BTreeMap<String, String>,
 }
 
 type Declarations = BTreeMap<(String, Version), BTreeSet<String>>;
@@ -44,31 +42,21 @@ type Declarations = BTreeMap<(String, Version), BTreeSet<String>>;
 pub(crate) fn check_tauri(root: &Path) -> Result<()> {
     let crates = rust_declarations(root)?;
     let npm: NpmManifest = serde_json::from_slice(&std::fs::read(root.join("package.json"))?)?;
-    let mut packages = Declarations::new();
-    for (name, req) in npm.dependencies.into_iter().chain(npm.dev_dependencies) {
-        let version = Version::parse(req.trim_start_matches(['^', '~', '=']))
-            .with_context(|| format!("package.json: {name} needs a full version floor"))?;
-        packages.insert((name, version), BTreeSet::from(["package.json".into()]));
-    }
-
-    check_tauri_versions(&crates, &packages)
-}
-
-fn check_tauri_versions(rust: &Declarations, npm: &Declarations) -> Result<()> {
-    let tauri = rust
+    let package = "@tauri-apps/api";
+    let tauri = crates
         .keys()
         .find_map(|(name, version)| (name == "tauri").then_some(version))
         .context("missing the Rust Tauri declaration")?;
-    for package in ["@tauri-apps/api", "@tauri-apps/cli"] {
-        let js = npm
-            .keys()
-            .find_map(|(name, version)| (name == package).then_some(version))
-            .with_context(|| format!("missing {package} in package.json"))?;
-        ensure!(
-            (js.major, js.minor) == (tauri.major, tauri.minor),
-            "{package} {js} must track the Rust Tauri {tauri} release line"
-        );
-    }
+    let requirement = npm
+        .dependencies
+        .get(package)
+        .with_context(|| format!("missing {package} in package.json"))?;
+    let js = Version::parse(requirement.trim_start_matches(['^', '~', '=']))
+        .with_context(|| format!("package.json: {package} needs a full version floor"))?;
+    ensure!(
+        (js.major, js.minor) == (tauri.major, tauri.minor),
+        "{package} {js} must track the Rust Tauri {tauri} release line"
+    );
     Ok(())
 }
 

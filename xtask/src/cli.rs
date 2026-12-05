@@ -60,7 +60,7 @@ pub(crate) enum Command {
         #[arg(long)]
         print_align: bool,
     },
-    /// Check that Tauri Rust, API, and CLI use the same release line.
+    /// Check that the Rust Tauri crate and its JavaScript API use the same release line.
     CheckTauriVersions,
     /// Regenerate Veilid-pinned package names in Dependabot configuration.
     GenVeilidIgnores,

@@ -16,7 +16,7 @@ Review stable Rust and JavaScript releases in the quarterly audit. Preserve
 the stock Veilid graph and Tauri's native API compatibility when considering
 updates. The parity gate checks both Cargo lockfiles against Veilid's
 packaged dependency graph. The Tauri release-line gate checks that the Rust
-crate, JS API and CLI share a major and minor version.
+crate and JavaScript API share a major and minor version.
 
 ### Dependency holds
 
@@ -76,7 +76,7 @@ cargo install cargo-outdated --locked
 cargo outdated --workspace
 (cd contract/veilid && cargo outdated --workspace)
 pnpm outdated --recursive
-cargo xtask check-dependency-freshness
+cargo xtask check-tauri-versions
 ```
 
 Compare results against the most recent CI run. Anything new since
@@ -114,8 +114,7 @@ JavaScript. Update each declaration and adapt the code for any API
 changes. Use `cargo tree --duplicates` to review new transitive
 dependencies and run `cargo xtask check-veilid-parity` after resolving
 the lockfiles. When a compatibility conflict requires a hold, record the
-retained version and exact conflict in `dependency-versions.toml` and
-the table above.
+retained version and exact conflict in the table above.
 
 ### 4. Maintainer-activity check
 
