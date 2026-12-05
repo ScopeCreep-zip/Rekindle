@@ -3,9 +3,11 @@
 
 use std::time::Duration;
 
+use rekindle_governance_runtime::deps::GovernanceOpStore as _;
 use rekindle_ipc::protocol::MemberRequest;
 use rekindle_ipc::protocol::{CommunityRequest, IpcRequest};
 use rekindle_types::governance::GovernanceEntry;
+use rekindle_types::subscription_events::{MembershipEvent, SubscriptionEvent};
 
 use crate::harness::{eventually, Community};
 use crate::moderation::listed;
@@ -37,6 +39,10 @@ async fn role_assign_converges() {
     let community = Community::of(3, 71).await;
     let bea = community.pseudonym(1).await;
     let cat = community.pseudonym(2).await;
+    let readers = [
+        community.nodes[1].events().await,
+        community.nodes[2].events().await,
+    ];
     let role = community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Members(
             MemberRequest::RoleCreate {
@@ -90,10 +96,16 @@ async fn role_assign_converges() {
         "the member's role list converges"
     );
 
-    for reader in [1, 2] {
+    for (reader_index, events) in readers.iter().enumerate() {
+        let reader = reader_index + 1;
         assert!(
             eventually(&community.sim, Duration::from_secs(60), || async {
-                roster_has_role(&community, reader, &bea, &role_id).await == Some(true)
+                events.any(|event| matches!(
+                    event,
+                    SubscriptionEvent::Membership(MembershipEvent::RolesChanged {
+                        community: id, pseudonym, role_ids
+                    }) if id == &community.anchor && pseudonym == &bea && role_ids.contains(&role_id)
+                )) && roster_has_role(&community, reader, &bea, &role_id).await == Some(true)
             })
             .await,
             "Host {reader} serves Bea's assigned role"
