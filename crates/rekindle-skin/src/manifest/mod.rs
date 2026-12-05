@@ -185,6 +185,7 @@ pub fn place(manifest: &mut SkinManifest, package: &Package<'_>) -> Result<Made,
             crate::skin_tree::target::fit_captions(layout);
         }
         crate::skin_tree::text_box::lay(layout);
+        crate::skin_tree::place_hold::serve(layout);
         crate::skin_tree::inset::fields(layout);
         crate::skin_tree::target::nodes(layout);
         crate::skin_tree::disabled::nodes(layout, package, &mut measured)?;

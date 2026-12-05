@@ -1,5 +1,5 @@
 TopLeft Decor target [0, 0, 83, 128] art [0, 0, 83, 128] Frame
-Top Decor target [0, 0, 218, 128] art [0, 0, 218, 128] Frame
+Top Decor target [0, 0, 222, 128] art [0, 0, 222, 128] Frame
 TopRight Decor target [0, 0, 83, 128] art [0, 0, 83, 128] Frame
 StatusWrapper Group
 StatusEdit StatusText target [0, -1, 162, 21] art [0, 1, 162, 16] Spacing
@@ -7,11 +7,11 @@ DownArrow StatusList target [0, -1, 24, 24] art [0, 1, 15, 18] Size
 ExpandButton Button target [0, -1, 47, 24] art [0, 1, 47, 20] Size
 ResizeLeft Button target [0, 0, 24, 320] art [0, 0, 5, 320] Size
 ResizeRight Button target [-19, 0, 24, 320] art [19, 0, 5, 320] Size
-ResizeUp Button target [0, 0, 384, 24] art [0, 0, 384, 5] Size
-ResizeDown Button target [0, -19, 384, 24] art [0, 19, 384, 5] Size
+ResizeUp Button target [0, 0, 388, 24] art [0, 0, 388, 5] Size
+ResizeDown Button target [0, -19, 388, 24] art [0, 19, 388, 5] Size
 BRGripper Button target [1, 1, 24, 24] art [-1, -1, 25, 25] Size
 BottomLeft Decor target [0, 0, 83, 117] art [0, 0, 83, 117] Frame
-Bottom Decor target [0, 0, 218, 117] art [0, 0, 218, 117] Frame
+Bottom Decor target [0, 0, 222, 117] art [0, 0, 222, 117] Frame
 BottomRight Decor target [0, 0, 83, 117] art [0, 0, 83, 117] Frame
 Logo2 Decor label "Rekindle" cover [0, 0, 194, 44] glyph RekindleWordmark
 LeftEdge Decor target [0, 0, 83, 75] art [0, 0, 83, 75] Frame
@@ -41,7 +41,7 @@ MenuBar MenuBar
     TabServerButton Tab(Servers) target [0, -2, 48, 23] art [0, 2, 48, 19] Spacing
   TabDownloadText ViewTitle(Files) label "Downloads"
     TabDownloadButton Tab(Files) target [0, -2, 65, 23] art [0, 2, 65, 19] Spacing
-  TabDownloadText.Communities Tab(Communities) label "Communities" target [0, -4, 68, 23] art [0, 4, 68, 16] Spacing
+  TabDownloadText.Communities Tab(Communities) label "Communities" target [0, -4, 76, 23] art [0, 4, 76, 16] Spacing
     TabDownloadButton.Communities Part
   MenuDiv4 Decor
   MenuDiv5 Decor

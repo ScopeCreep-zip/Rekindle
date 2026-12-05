@@ -39,7 +39,7 @@ popup MainMenuPopup
         TabServerButton Tab(Servers) target [0, 0, 110, 21] art [0, 0, 110, 25] Short
       TabDownloadText ViewTitle(Files) label "Downloads"
         TabDownloadButton Tab(Files)
-      TabDownloadText.Communities Tab(Communities) label "Communities" target [0, 0, 109, 16] art [0, 0, 109, 16] Short
+      TabDownloadText.Communities Tab(Communities) label "Communities" target [0, 0, 110, 16] art [0, 0, 110, 16] Short
         TabDownloadButton.Communities Part
     ButtonArea ButtonBar
       FriendsButtons ButtonRow(Friends)

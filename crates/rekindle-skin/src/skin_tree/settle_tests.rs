@@ -56,12 +56,14 @@ fn a_logo_beside_its_title_serves_a_24_px_target() {
 
 /// Simple-X's `StatusEdit` (14 px tall, its button row 5 px above) lost
 /// 1 px above to the row (`[30, 231, 299, 23]`, `Short`) with 6 px of the
-/// window free below; it now takes that 1 px below its art.
+/// window free below; it now takes that 1 px below its art. (The field
+/// stretches with the window, whose minimum is 2 px wider since the
+/// Communities control holds the 72 px button it draws, `place_hold`.)
 #[test]
 fn a_status_field_cut_above_takes_its_24_px_below() {
     let (tree, min) = main_of("simple-x");
     let l = laid(&tree, min, "StatusEdit");
-    assert_eq!(l.art, [30, 235, 292, 14]);
+    assert_eq!(l.art, [30, 235, 294, 14]);
     assert_eq!(l.rule, TargetRule::Size, "{l:?}");
     assert_eq!((l.area[1], l.area[3]), (231, 24), "{l:?}");
 }

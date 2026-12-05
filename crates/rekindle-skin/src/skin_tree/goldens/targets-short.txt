@@ -3,12 +3,12 @@ symbiosis Chat: ResizeGripperTR art [309, 0, 10, 10] target [295, 0, 24, 24] (gr
 symbiosis Chat popup ChatInfoViewPopup: ChatInfoViewButton art [183, 64, 13, 115] target [178, 64, 18, 115]
 symbiosis Community: ResizeGripperTR art [309, 0, 10, 10] target [295, 0, 24, 24] (grip)
 symbiosis Community popup ChatInfoViewPopup: ChatInfoViewButton art [183, 64, 13, 115] target [178, 64, 18, 115]
-onyx Main: Minimize art [326, 5, 15, 15] target [322, 1, 20, 20]
-onyx Main: Maximize art [344, 5, 15, 15] target [343, 1, 17, 20]
-onyx Main: Close art [362, 5, 15, 15] target [361, 1, 21, 20]
+onyx Main: Minimize art [330, 5, 15, 15] target [326, 1, 20, 20]
+onyx Main: Maximize art [348, 5, 15, 15] target [347, 1, 17, 20]
+onyx Main: Close art [366, 5, 15, 15] target [365, 1, 21, 20]
 onyx Chat: ResizeUp art [0, 0, 253, 5] target [0, 0, 253, 24] (grip)
 onyx Community: ResizeUp art [0, 0, 253, 5] target [0, 0, 253, 24] (grip)
-spacecowboy Main: Maximize art [280, 45, 14, 14] target [279, 40, 16, 24]
+spacecowboy Main: Maximize art [284, 45, 14, 14] target [283, 40, 16, 24]
 stealthx Main: ResizeBottom art [112, 392, 288, 8] target [112, 376, 288, 24] (grip)
 stealthx Main: ResizeBottomRight art [376, 376, 24, 24] target [376, 376, 24, 24] (grip)
 stealthx Main: WndMax art [352, 7, 12, 12] target [351, 1, 14, 24]
@@ -16,7 +16,7 @@ stealthx Main popup MainMenuPopup: FileMenu art [2, 10, 110, 25] target [2, 10, 
 stealthx Main popup MainMenuPopup: ToolsMenu art [2, 31, 110, 25] target [2, 31, 110, 21]
 stealthx Main popup MainMenuPopup: TabNormalButton art [2, 93, 110, 25] target [2, 93, 110, 21]
 stealthx Main popup MainMenuPopup: TabServerButton art [2, 114, 110, 25] target [2, 114, 110, 21]
-stealthx Main popup MainMenuPopup: TabDownloadText.Communities art [2, 160, 109, 16] target [2, 160, 109, 16]
+stealthx Main popup MainMenuPopup: TabDownloadText.Communities art [2, 160, 110, 16] target [2, 160, 110, 16]
 stealthx Main popup MainMenuPopup: AddFriendButton art [2, 176, 110, 21] target [2, 176, 110, 21]
 stealthx Main popup MainMenuPopup: ChatButton art [2, 197, 110, 21] target [2, 197, 110, 21]
 stealthx Main popup MainMenuPopup: GameButton1 art [2, 218, 110, 21] target [2, 218, 110, 21]
@@ -32,10 +32,8 @@ stealthx Main popup MainMenuPopup: ExecuteButton art [2, 239, 110, 21] target [2
 stealthx Main popup MainMenuPopup: CommunitiesOpen art [2, 176, 110, 21] target [2, 176, 110, 21]
 stealthx Main popup MainMenuPopup: CommunitiesLeave art [2, 197, 110, 21] target [2, 197, 110, 21]
 stealthx Main popup MainMenuPopup: CommunitiesNew art [2, 218, 110, 21] target [2, 218, 110, 21]
-stealthx Chat: WndMax art [402, 7, 12, 12] target [401, 1, 14, 24]
 stealthx Chat popup ChatMenuPopup: SystemMenu art [2, 10, 110, 25] target [2, 10, 110, 21]
 stealthx Chat popup ChatMenuPopup: ActionsMenu art [2, 31, 110, 25] target [2, 31, 110, 21]
-stealthx Community: WndMax art [402, 7, 12, 12] target [401, 1, 14, 24]
 stealthx Community popup ChatMenuPopup: SystemMenu art [2, 10, 110, 25] target [2, 10, 110, 21]
 stealthx Community popup ChatMenuPopup: ActionsMenu art [2, 31, 110, 25] target [2, 31, 110, 21]
 total-chaos Main: TopLeft art [11, 6, 16, 46] target [11, 6, 24, 24] (grip)
@@ -45,12 +43,8 @@ xslimfire Main: ResizeTopRight art [334, 0, 8, 8] target [318, 0, 24, 24] (grip)
 xslimfire Chat: ResizeTopRight art [247, 0, 8, 8] target [231, 0, 24, 24] (grip)
 xslimfire Community: ResizeTopRight art [247, 0, 8, 8] target [231, 0, 24, 24] (grip)
 alloy Main: MaximizeBox art [314, 13, 18, 18] target [314, 10, 18, 24]
-alloy Chat: MaximizeBox art [238, 17, 18, 18] target [238, 14, 18, 24]
-alloy Community: MaximizeBox art [238, 17, 18, 18] target [238, 14, 18, 24]
-simple-x Main: GripperBR art [334, 235, 25, 25] target [335, 236, 24, 24] (grip)
-simple-x Main: MaximizeBox art [320, 5, 16, 16] target [320, 1, 16, 24]
-simple-x Chat: MaximizeBox art [218, 5, 16, 16] target [218, 1, 16, 24]
-simple-x Community: MaximizeBox art [218, 5, 16, 16] target [218, 1, 16, 24]
+simple-x Main: GripperBR art [336, 235, 25, 25] target [337, 236, 24, 24] (grip)
+simple-x Main: MaximizeBox art [322, 5, 16, 16] target [322, 1, 16, 24]
 xglow Main: Gripper art [267, 359, 20, 20] target [263, 355, 24, 24] (grip)
 xglow Chat: Gripper art [244, 330, 20, 18] target [240, 324, 24, 24] (grip)
 xglow Community: Gripper art [244, 330, 20, 18] target [240, 324, 24, 24] (grip)

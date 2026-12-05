@@ -141,7 +141,7 @@ impl Resources<'_> {
 /// A window caption control: the pack's title button (`WindowButton`) or
 /// a button whose first press minimizes, maximizes or closes the window
 /// (the buddy lists' `Minimize`, `Close`, `CloseBox`, StealthX's `WndMin`).
-fn window_control(node: &SkinNode) -> bool {
+pub(crate) fn window_control(node: &SkinNode) -> bool {
     matches!(node.role, NodeRole::WindowButton(_))
         || (node.role == NodeRole::Button
             && node.presses().next().is_some_and(|t| {

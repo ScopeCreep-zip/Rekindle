@@ -31,6 +31,7 @@ mod outdent;
 mod passes;
 pub mod pieces;
 pub mod place;
+pub mod place_hold;
 mod place_order;
 pub mod popup;
 pub(crate) mod reflow;
