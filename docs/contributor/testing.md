@@ -234,8 +234,10 @@ terminal and screenshots under `e2e/app/out/shots/` on each machine.
 
 The suite checks friend presence, DMs and their receipts, and the
 community channel and member list. On this revision, edit and delete
-run on channel posts, and the group DM check verifies the three-member
-minimum in the New Group dialog.
+run on channel posts. The group DM has three members, the minimum: the
+Mac half also starts a headless peer, Cara (`rekindled` driven by the
+`rekindle` CLI, as in `fleet.ts`), and Alice, Bob and Cara each see the
+others' posts.
 
 For the separate voice and Bob webcam run, set the same roles and fresh
 directories, then run `pnpm exec wdio run e2e/app/wdio.cross-devices.conf.ts`
