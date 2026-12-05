@@ -40,7 +40,9 @@ fn is_art(body: &str) -> bool {
     body.contains("skin://")
         || body.lines().any(|l| {
             let l = l.trim_start();
-            l.starts_with("--skin-region") || l.starts_with("--skin-icon")
+            let color_alias = "--skin-region-titlebar-band: var(--skin-region-titlebar-backing);";
+            (l.starts_with("--skin-region") && l.trim_end() != color_alias)
+                || l.starts_with("--skin-icon")
         })
 }
 
