@@ -399,7 +399,16 @@ export async function resolveIntent(
     timeoutMsg: "intent commit button stayed disabled",
   });
   const here = await b.getWindowHandle();
+  const reviewed = await dialogShape(b);
   await commit.click();
+  return waitForIntentCommit(b, here, reviewed);
+}
+
+async function waitForIntentCommit(
+  b: Browser,
+  here: string,
+  reviewed: DialogShape | null
+): Promise<IntentOutcome> {
   // A committed logout closes the window the dialog is in; polling it then
   // fails with "No window could be found" (the hang in walk 2, after B1).
   // A committed invite, friend request or accept is held in the dialog,
@@ -410,6 +419,7 @@ export async function resolveIntent(
     return handles !== null && !handles.includes(here);
   };
   const deadline = Date.now() + NET_WAIT_MS;
+  let unanswered = 0;
   for (;;) {
     if (await windowClosed()) return "committed";
     // The owner can close after the handle check, while WebKit is answering
@@ -418,15 +428,52 @@ export async function resolveIntent(
       if (!(await (await b.$(".intent-dialog")).isDisplayed())) return "committed";
     } catch {
       if (await windowClosed()) return "committed";
+      unanswered++;
     }
     const note = await ownRecordsNote(b).catch(() => "");
     if (note.startsWith(PUBLISH_FAILED)) throw new Error(`intent dialog after commit: ${note}`);
     if (Date.now() >= deadline) {
       if (await windowClosed()) return "committed";
-      throw new Error(`intent dialog stayed open after commit${note ? ` saying "${note}"` : ""}`);
+      const why = describeStuckReview(reviewed, await dialogShape(b), note);
+      throw new Error(
+        `intent dialog stayed open after commit${note ? ` saying "${note}"` : ""} (${why}; ${unanswered} unanswered queries)`
+      );
     }
     await sleep(250);
   }
+}
+
+type DialogShape = { digest: number; disabled: boolean };
+
+function describeStuckReview(
+  before: DialogShape | null,
+  now: DialogShape | null,
+  note: string
+): string {
+  if (!now) return "the page did not answer";
+  let review = "unavailable before commit";
+  if (before) review = now.digest === before.digest ? "unchanged" : "refreshed";
+  const commit = note === PUBLISHING ? "in flight" : now.disabled ? "disabled" : "enabled";
+  return `review ${review}, commit ${commit}`;
+}
+
+/** Hash only the review's facts and labels. The log gets no display text. */
+async function dialogShape(b: Browser): Promise<DialogShape | null> {
+  return within(
+    b.execute(() => {
+      const dialog = document.querySelector(".intent-dialog");
+      if (!dialog) return null;
+      const text = dialog.querySelector(".sec-review")?.textContent ?? "";
+      let digest = 0;
+      for (let i = 0; i < text.length; i++) digest = (digest * 31 + text.charCodeAt(i)) | 0;
+      const commit = dialog.querySelector<HTMLButtonElement>(
+        ".sec-btn-commit, .sec-btn-commit-danger"
+      );
+      return { digest, disabled: commit?.disabled ?? false };
+    }),
+    5_000,
+    "no answer"
+  ).catch(() => null);
 }
 
 /** `work`, or a rejection with `msg` after `ms` (the work itself is not cancelled). */

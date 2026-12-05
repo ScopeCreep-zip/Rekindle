@@ -3,7 +3,7 @@
 
 import { expect } from "@wdio/globals";
 import type { Browser } from "webdriverio";
-import { CHANNEL_COMPOSER, NET_WAIT_MS, byText, doubleClick, gone, present, press, resolveIntent, shown, switchTo, typeAndSend, typeInto, untilPublished, communityWindowLabel, waitForHandle, waitUntil } from "../walk/helpers.ts";
+import { CHANNEL_COMPOSER, NET_WAIT_MS, byText, doubleClick, gone, present, press, resolveIntent, shown, switchTo, typeAndSend, typeInto, untilPublished, communityWindowLabel, waitForHandle, waitUntil, within } from "../walk/helpers.ts";
 import { BUDDY, LOGIN, closeModal, inBuddy, menu, openAddFriend, setValue, submitJoin, underTree } from "../walk/nav.ts";
 import { servedSkinShown, showSkinView, skinViewShown } from "./journeys_skins.ts";
 import { communityListed } from "./community_rows.ts";
@@ -509,7 +509,27 @@ export async function createInvite(b: Browser, user: User, uses: number): Promis
   await setValue(b, ".invite-create-form .invite-max-uses select", String(choice));
   await (await byText(b, ".modal-container .form-btn-primary", "Create")).click();
   await resolveIntent(b, { passphrase: user.passphrase, appearMs: 3000 });
-  await waitUntil(async () => (await b.$$(".invite-link-display")).length > before, NET_WAIT_MS, "no new invite link shown");
+  await waitUntil(
+    async () => (await b.$$(".invite-link-display")).length > before,
+    NET_WAIT_MS,
+    "no new invite link shown"
+  ).catch(async () => {
+    const seen = await within(
+      b.execute(() => ({
+        tab: document.querySelector(".modal-container .form-tab-active")?.textContent?.trim() ?? "none",
+        review: document.querySelector(".intent-dialog") !== null,
+        form: document.querySelector(".invite-create-form") !== null,
+        toasts: {
+          error: document.querySelectorAll(".toast-item.toast-error").length,
+          info: document.querySelectorAll(".toast-item.toast-info").length,
+          success: document.querySelectorAll(".toast-item.toast-success").length,
+        },
+      })),
+      5_000,
+      "no answer"
+    ).catch(() => null);
+    throw new Error(`no new invite link shown; ${seen ? `window ${JSON.stringify(seen)}` : "the page did not answer"}`);
+  });
   // The link is the read-only input's value (InvitesTab.tsx).
   const links = await b.$$(".invite-link-display input");
   const link = (await links[links.length - 1].getValue()).trim();
