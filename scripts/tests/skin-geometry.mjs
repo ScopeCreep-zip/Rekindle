@@ -81,6 +81,40 @@ test("the compact state-only group uses its interactive owner's box", (t) => {
   assert.equal(row.position, "relative");
 });
 
+test("compact slots use plain buttons and keep the empty talking-state box", async (t) => {
+  const { window } = new JSDOM(`
+    <style>
+      .chat-window .chat-call-btn, .chat-window .message-input-send-btn {
+        border-image-source: url(pack.png);
+      }
+      ${css("skin-reflow.css")}
+    </style>
+    <div class="chat-window">
+      <div class="skin-reflow">
+        <div data-skin-node="title" data-reflow-show="group">
+          <div data-skin-node="talk" data-skin-role="talkingState" data-reflow-show="group"></div>
+        </div>
+        <div data-skin-role="slot:chatArea"><button class="chat-call-btn">Call</button></div>
+        <div data-skin-role="slot:chatEdit"><button class="message-input-send-btn">Send</button></div>
+      </div>
+      <button class="chat-call-btn">Authored call</button>
+    </div>
+  `);
+  t.after(() => window.close());
+  const style = (selector) => window.getComputedStyle(window.document.querySelector(selector));
+  await t.test("the empty talking state keeps a box", () => {
+    assert.equal(style('[data-skin-node="talk"]').minInlineSize, "24px");
+    assert.equal(style('[data-skin-node="talk"]').minBlockSize, "24px");
+  });
+  await t.test("compact Call leaves the pack border image on authored Call", () => {
+    assert.equal(style(".skin-reflow .chat-call-btn").borderImageSource, "none");
+    assert.equal(style(".chat-window > .chat-call-btn").borderImageSource, 'url("pack.png")');
+  });
+  await t.test("compact Send suppresses the pack border image", () => {
+    assert.equal(style(".message-input-send-btn").borderImageSource, "none");
+  });
+});
+
 test("the served skin commits presentation and renders authored text geometry", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "rekindle-skin-geometry-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -159,8 +193,20 @@ test("the served skin commits presentation and renders authored text geometry", 
     commit(snapshot);
     assert.ok(document.querySelector('.app-frame[data-skin-layout="reflowed"] > .skin-reflow'));
     assert.equal(document.querySelector("[data-skin-window]"), null);
-    commit({ ...snapshot, mode: "authored" });
-    assert.ok(document.querySelector('.app-frame[data-skin-window="main"] > .skin-tree'));
+    const viewportWidth = (width) =>
+      Object.defineProperty(document.documentElement, "clientWidth", {
+        value: width,
+        configurable: true,
+      });
+    viewportWidth(777);
+    commit({ ...snapshot, mode: "authored", viewport: [777, 0] });
+    const tree = document.querySelector('.app-frame[data-skin-window="main"] > .skin-tree');
+    assert.ok(tree);
+    assert.equal(tree.style.getPropertyValue("--skin-viewport-width"), "777px");
+    viewportWidth(900);
+    commit({ ...snapshot, mode: "authored", viewport: [900, 0] });
+    assert.equal(tree.style.getPropertyValue("--skin-viewport-width"), "900px");
+    delete document.documentElement.clientWidth;
   });
   commit(null);
   await new Promise(setImmediate);

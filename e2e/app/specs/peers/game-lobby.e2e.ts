@@ -17,8 +17,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, multiRemoteBrowser } from "@wdio/globals";
 import type { Browser } from "webdriverio";
-import { NET_WAIT_MS, WAIT_MS, byText, resolveIntent, shown, waitUntil } from "../../../walk/helpers.ts";
-import { closeSettings, openSettings, optionBox } from "../../../walk/nav.ts";
+import { NET_WAIT_MS, WAIT_MS, byText, resolveIntent, shown, switchTo, waitUntil } from "../../../walk/helpers.ts";
+import { BUDDY, closeSettings, openSettings, optionBox } from "../../../walk/nav.ts";
 import { type Peer, peerAcceptGroup, startFleet, stopFleet } from "../../fleet.ts";
 import {
   acceptRequest,
@@ -33,6 +33,7 @@ import {
 } from "../../journeys.ts";
 import { shot } from "../../shots.ts";
 import { befriendFleet } from "../../social.ts";
+import { inWindow } from "../../window-context.ts";
 
 const GAME = { id: 4181, name: "Counter-Strike 2", process: "cs2" };
 const GROUP = "Lobby Night";
@@ -114,10 +115,12 @@ describe("a group's game lobby: host, join, launch through the review", function
     const exe = path.join(gameDir, GAME.process);
     copyFileSync("/bin/sleep", exe);
     game = spawn(exe, ["3600"], { stdio: "ignore" });
+    const group = await a.getWindowHandle();
     await turnOn(a, alice.passphrase, "Application", "Detect running games");
     await turnOn(a, alice.passphrase, "Privacy", "Show friends the game I'm playing");
-    // Shown, not only detected: Bob's buddy list names Alice's game.
-    await waitUntil(
+    await switchTo(a, group);
+    // Verify Bob received the game on his buddy list, then return to the lobby.
+    await inWindow(b, (h) => h === BUDDY, () => waitUntil(
       async () =>
         (await b.execute(
           (who: string, g: string) =>
@@ -127,7 +130,7 @@ describe("a group's game lobby: host, join, launch through the review", function
         )) as boolean,
       NET_WAIT_MS * 2,
       `Bob never saw Alice playing ${GAME.name}`,
-    );
+    ), NET_WAIT_MS);
   });
 
   it("Alice hosts from the group window: her card refuses Join and Leave, and Launch until someone joins", async () => {

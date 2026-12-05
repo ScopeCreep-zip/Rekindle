@@ -9,7 +9,7 @@
 // - Busy (CE1 (c)): while alice and bob are in a call, carol calls alice;
 //   alice's Host declines "busy" and carol is told "Call declined: busy".
 // - Hang up with the route down (CE1 (d), (a)): bob's app is frozen
-//   (SIGSTOP: no packet, no answer), alice hangs up from the popped-out call
+//   (SIGSTOP: no packet, no answer), alice hangs up from the dedicated call
 //   window, and the window closes at once: the call ends locally first and
 //   its CallEnd waits in the outbox.
 // - Re-call the stuck peer (CE1 (c)): bob is resumed (SIGCONT); alice calls
@@ -25,6 +25,8 @@ import type { Browser } from "webdriverio";
 import { NET_WAIT_MS, WAIT_MS, press, shown, switchTo, waitForHandle, waitUntil } from "../../../walk/helpers.ts";
 import { BUDDY } from "../../../walk/nav.ts";
 import { acceptRequest, createIdentity, friendCode, friendRow, newUser, openChat, pendingRequest, requestFriend, type User } from "../../journeys.ts";
+
+import { inWindow } from "../../window-context.ts";
 
 const app = (name: "alice" | "bob" | "carol"): Browser => multiRemoteBrowser.getInstance(name) as unknown as Browser;
 
@@ -68,11 +70,14 @@ async function rings(b: Browser, from: User, timeout = NET_WAIT_MS): Promise<voi
   await waitUntil(async () => (await modal.getText()).includes(from.displayName), WAIT_MS, `the ringing call is not from ${from.displayName}`);
 }
 
-/** Wait for the active call panel in the current window. */
-async function connected(b: Browser): Promise<void> {
-  await shown(b, ".active-call-panel", NET_WAIT_MS).catch(async () => {
-    throw new Error(`the call never connected; the window says: ${(await windowSays(b)) || "nothing"}`);
-  });
+/** The Host opens this window on connect. Keep the conversation selected for the caller. */
+async function connected(b: Browser, match: (handle: string) => boolean): Promise<string> {
+  return inWindow(b, match, async (handle) => {
+    await shown(b, ".active-call-panel", NET_WAIT_MS).catch(async () => {
+      throw new Error(`the call never connected; the window says: ${(await windowSays(b)) || "nothing"}`);
+    });
+    return handle;
+  }, NET_WAIT_MS);
 }
 
 describe("a call ends with the peer unreachable, the peer can be called again, a third caller hears busy", function () {
@@ -81,6 +86,7 @@ describe("a call ends with the peer unreachable, the peer can be called again, a
   const bob = newUser("bob");
   const carol = newUser("carol");
   let bobPid = 0;
+  let aliceCall = "";
 
   after(() => {
     // Never leave bob's app frozen.
@@ -108,10 +114,11 @@ describe("a call ends with the peer unreachable, the peer can be called again, a
   it("alice calls bob and bob answers", async () => {
     await openChat(app("bob"), alice.displayName);
     await openChat(app("alice"), bob.displayName);
+    const before = await app("alice").getWindowHandles();
     await call(app("alice"), bob);
     await rings(app("bob"), alice);
     await press(app("bob"), await shown(app("bob"), ".incoming-call-accept"));
-    await connected(app("alice"));
+    aliceCall = await connected(app("alice"), (h) => h.startsWith("call-") && !before.includes(h));
     await waitForHandle(app("bob"), (h) => h.startsWith("chat-"), WAIT_MS);
   });
 
@@ -121,14 +128,12 @@ describe("a call ends with the peer unreachable, the peer can be called again, a
     await waitUntil(async () => (await toasts(app("carol"))).some((t) => t.includes("Call declined: busy")), NET_WAIT_MS, "carol was never told busy");
     // Alice's call with bob is untouched.
     await switchTo(app("alice"), (await app("alice").getWindowHandles()).find((h) => h.startsWith("chat-")) ?? "");
-    await connected(app("alice"));
+    await connected(app("alice"), (h) => h === aliceCall);
   });
 
   it("with bob's app frozen, alice hangs up from the call window and it closes at once", async () => {
     const a = app("alice");
-    const open = await a.getWindowHandles();
-    await press(a, await shown(a, '[aria-label="Pop out call"]'));
-    await a.switchToWindow(await waitForHandle(a, (h) => h.startsWith("call-") && !open.includes(h), WAIT_MS));
+    await switchTo(a, aliceCall);
     bobPid = pidOf(app("bob"));
     process.kill(bobPid, "SIGSTOP");
     await press(a, await shown(a, '[aria-label="Hang up"]'));

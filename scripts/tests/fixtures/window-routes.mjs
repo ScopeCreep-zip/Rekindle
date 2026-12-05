@@ -572,6 +572,30 @@ ${diagnostics.join("\n\n")}`
     const route = routes.find((route) => route.path === path);
     await waitFor(route.selector, route.text);
     if (buddy) {
+      native.emit("presence-event", {
+        presence: {
+          friendChanged: {
+            peerKey,
+            snapshot: {
+              status: null,
+              statusMessage: null,
+              idle: null,
+              game: {
+                playing: {
+                  gameName: "Dev Probe Game",
+                  gameId: 4181,
+                  elapsedSeconds: 5,
+                  serverAddress: null,
+                  iconKey: null,
+                  joinable: false,
+                  joinableReason: "noServer",
+                },
+              },
+            },
+          },
+        },
+      });
+      await waitFor(".buddy-item", "Dev Probe Game");
       await waitFor(".buddy-group-header", friend.groupLabel);
       await waitFor(".group-dm-row", group.name);
       await waitFor(".pending-message", "Co-create Dev Probe Co-creation");

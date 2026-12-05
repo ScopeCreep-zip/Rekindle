@@ -20,6 +20,12 @@ import type {
 type Mode = SkinLayoutSnapshot["mode"];
 
 const [mode, setMode] = createSignal<Mode>("authored");
+const [width, setWidth] = createSignal<number>();
+
+/** The measured viewport paired with the committed layout. */
+export function skinLayoutWidth(): number | undefined {
+  return width();
+}
 
 /** How this window lays its skin now: authored, or reflowed. */
 export function skinLayoutMode(): Mode {
@@ -80,11 +86,12 @@ function offer(snapshot: SkinLayoutSnapshot | null): void {
 /** Lay the committed skin out for `snapshot` (no decode, no relink), then acknowledge it. */
 function relayout(snapshot: SkinLayoutSnapshot): void {
   const viewport = measureViewport();
-  lay(layoutModeFor(snapshot, viewport));
+  lay(layoutModeFor(snapshot, viewport), viewport);
   acknowledge(snapshot, viewport);
 }
 
-function lay(next: Mode): void {
+function lay(next: Mode, viewport: SkinViewport): void {
+  setWidth(viewport.width);
   setMode(next);
   // Solid 2 queues writes. The frame selector and tree must be committed
   // before we report that this document has laid out the native allocation.
@@ -151,7 +158,8 @@ export async function snapshotFor(
  */
 export function commitLayout(href: string, snapshot: SkinLayoutSnapshot | null): void {
   committedHref = href;
-  lay(snapshot ? layoutModeFor(snapshot, measureViewport()) : "authored");
+  const viewport = measureViewport();
+  lay(snapshot ? layoutModeFor(snapshot, viewport) : "authored", viewport);
 }
 
 /** After the DOM commit: acknowledge the committed snapshot, and catch up a newer revision. */
@@ -195,11 +203,10 @@ export function followSkinLayout(): () => void {
     if (stopped || !snapshot || snapshot.key.skinContentKey !== committedHref) return;
     const viewport = measureViewport();
     const next = layoutModeFor(snapshot, viewport);
-    // A measurement that changes the mode is a DOM commit of its own.
-    if (next !== mode()) {
-      lay(next);
-      acknowledge(snapshot, viewport);
-    }
+    // Commit the measured width even when the presentation stays authored.
+    const changedMode = next !== mode();
+    if (changedMode || viewport.width !== width()) lay(next, viewport);
+    if (changedMode) acknowledge(snapshot, viewport);
     if (
       observed &&
       sameKey(observed.key, snapshot.key) &&
