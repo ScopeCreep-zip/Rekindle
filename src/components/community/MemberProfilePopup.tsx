@@ -18,6 +18,7 @@ interface MemberProfilePopupProps {
   myPseudonymKey?: string | null;
   /** Open our community profile editor (its own dialog; the popout never grows). */
   onEditProfile: () => void;
+  editingProfile: boolean;
 }
 
 /** This popup falls back to the accent blue rather than black. */
@@ -103,7 +104,13 @@ const MemberProfilePopup: Component<MemberProfilePopupProps> = (props) => {
 
   return (
     <Popover.Portal>
-      <Popover.Content class="profile-popup" style={accentStyle()}>
+      <Popover.Content
+        class="profile-popup"
+        style={accentStyle()}
+        onCloseAutoFocus={(event) => {
+          if (props.editingProfile) event.preventDefault();
+        }}
+      >
         <div class="profile-popup-name">{props.member.displayName}</div>
         <div class="profile-popup-key">{props.member.fingerprint}</div>
         <div class="profile-popup-status">

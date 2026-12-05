@@ -7,6 +7,7 @@ interface MemberRolesDialogProps {
   member: Member;
   roles: Role[];
   onClose: () => void;
+  opener?: HTMLElement;
   onToggle: (roleId: string, assigned: boolean) => Promise<void>;
 }
 
@@ -35,7 +36,13 @@ const MemberRolesDialog: Component<MemberRolesDialogProps> = (props) => {
   }
 
   return (
-    <Modal isOpen title={`Roles for ${props.member.displayName}`} onClose={props.onClose} size="sm">
+    <Modal
+      isOpen
+      title={`Roles for ${props.member.displayName}`}
+      onClose={props.onClose}
+      opener={props.opener}
+      size="sm"
+    >
       <div class="member-role-editor">
         <label class="form-label">
           Search roles

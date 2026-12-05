@@ -19,6 +19,7 @@ interface CommunityProfileEditorProps {
   communityId: string;
   isOpen: boolean;
   onClose: () => void;
+  opener?: HTMLElement;
 }
 
 const MAX_BIO_LEN = 190;
@@ -211,7 +212,13 @@ const CommunityProfileEditor: Component<CommunityProfileEditorProps> = (props) =
   }
 
   return (
-    <Modal isOpen={props.isOpen} title="Edit community profile" onClose={props.onClose} size="md">
+    <Modal
+      isOpen={props.isOpen}
+      title="Edit community profile"
+      onClose={props.onClose}
+      opener={props.opener}
+      size="md"
+    >
       <form class="profile-editor-form" onSubmit={(e) => void submitProfile(e)}>
         <label class="profile-editor-label">
           <span>Avatar</span>

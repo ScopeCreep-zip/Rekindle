@@ -292,7 +292,8 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
     const m = rightMenu(n());
     return m && tree.menus(m).length > 0 ? m : undefined;
   };
-  const runItem = (item: MenuItem): void => tree.run(n().id, item.run);
+  const runItem = (item: MenuItem, opener?: HTMLElement): void =>
+    tree.run(n().id, item.run, opener);
 
   return (
     <Switch
@@ -309,9 +310,8 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
             name={hostMenuName(n(), press())}
             items={tree.menus(menu())}
             run={runItem}
-          >
-            {children()}
-          </PackMenu>
+            draw={children}
+          />
         )}
       </Match>
       <Match when={ctxMenu()}>
@@ -321,9 +321,8 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
             name={n().menuNames?.[menu()]}
             items={tree.menus(menu())}
             run={runItem}
-          >
-            {children()}
-          </PackContextMenu>
+            draw={children}
+          />
         )}
       </Match>
       <Match when={role().kind === "nameField" && tree.pieces.nameField}>
@@ -484,10 +483,10 @@ const SkinTreeWindow: Component<{
     });
     return done;
   };
-  const run = (node: string, action: SkinAction): void => {
+  const run = (node: string, action: SkinAction, opener?: HTMLElement): void => {
     if (treeOp(node, action)) return;
     const view = state.view === "pictures" ? "screenshots" : state.view;
-    void dispatchSkinAction(node, action, view);
+    void dispatchSkinAction(node, action, view, opener);
   };
 
   // The pack's state triggers, run on their events (a signal turning on,

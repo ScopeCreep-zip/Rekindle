@@ -133,7 +133,7 @@
     display: flex;
     flex-direction: column;
     min-block-size: 0;
-    overflow: hidden;
+    overflow: auto;
   }
 
   .skin-reflow [data-skin-role="slot:chatArea"] > .skin-slot-mount {
@@ -152,16 +152,16 @@
     scroll-margin: 0.25rem;
   }
 
-  /* The community's sidebar, channel and members stand side by side while
-   * the window has room for them (170 + 200 px sidebars and a channel);
-   * below 600 px they stack, each full width, under one scroll. */
+  /* Below 600 px the rails and channel stack inside the scrollable chat
+   * slot, leaving the composer and pack actions in their own sections. */
   @container skin-reflow (inline-size < 600px) {
     .skin-reflow .community-layout {
+      flex: none;
       flex-direction: column;
       overflow: visible;
     }
 
-    .skin-reflow :is(.community-sidebar, .member-sidebar) {
+    .skin-reflow :is(.community-sidebar, .right-panel) {
       inline-size: auto;
     }
   }
@@ -177,9 +177,8 @@
     background: none;
   }
 
-  /* Through any wrapper: a cover that opens a menu sits in its lone
-   * menubar (PackMenu), so Classic's TheXCover is no direct child of TheX
-   * (Linux skc42: it filled TheX's empty box, not the mark). */
+  /* The intervening group must not be the cover's containing block
+   * (Classic's TheXCover fills the mark). */
   .skin-reflow
     :is([data-reflow-show="icon"], [data-reflow-show="text"])
     [data-reflow-show="group"]:has([data-reflow-show="cover"]) {
@@ -246,7 +245,7 @@
 
   /* A node holding others lays them in flow, wrapping; never over each
    * other (a hidden one stays hidden: `:not([hidden])`). */
-  .skin-reflow [data-skin-node]:not([hidden]):has(> [data-skin-node]) {
+  .skin-reflow [data-skin-node]:not([hidden]):has(> :where([data-skin-node])) {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -259,6 +258,7 @@
    * a wrapping row (Linux dp46: Classic's BuddyView 161 px wide, lowered
    * to y 194 inside its 346 px TabbedControl). */
   .skin-reflow [data-skin-role="views"]:not([hidden]) {
+    display: flex;
     flex-direction: column;
     flex-wrap: nowrap;
     align-items: stretch;
@@ -267,6 +267,13 @@
   .skin-reflow [data-skin-role="views"] > [data-skin-node] {
     flex: 1 1 auto;
     min-block-size: 0;
+  }
+
+  .skin-reflow [data-skin-role^="view:"]:not([hidden]) {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    min-inline-size: 0;
   }
 
   /* A press plate: a part that takes the press with no art, words or parts

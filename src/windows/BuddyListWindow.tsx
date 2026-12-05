@@ -83,7 +83,7 @@ import type { ShellOp } from "../ipc/commands/dto_skin_run";
 import { authState, setAuthState } from "../stores/auth.store";
 import { buddyListUI, setBuddyListUI, switchTab } from "../stores/buddylist-ui.store";
 import { hydrateState } from "../stores/hydrate";
-import { setShortcutsHelpOpen } from "../stores/shortcuts_help.store";
+import { openShortcutsHelp } from "../stores/shortcuts_help.store";
 import { setSkinSignals } from "../stores/skin-signals.store";
 import { setWindowKind } from "../utils/window_kind";
 
@@ -145,7 +145,7 @@ function BuddyContent(): JSX.Element {
 
 /** The buddy list's own skin operations: Close hides it in the tray (it
  *  is never destroyed), and the panels are its dialogs. */
-function runBuddyListOp(op: ShellOp): boolean {
+function runBuddyListOp(op: ShellOp, _node: string, opener?: HTMLElement): boolean {
   switch (op.kind) {
     case "close":
       handleHide();
@@ -180,7 +180,7 @@ function runBuddyListOp(op: ShellOp): boolean {
           });
           return true;
         case "shortcuts":
-          setShortcutsHelpOpen(true);
+          openShortcutsHelp(opener);
           return true;
         case "notifications":
           setBuddyListUI((draft) => {

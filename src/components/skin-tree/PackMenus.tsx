@@ -1,4 +1,5 @@
 import { ContextMenu } from "@kobalte/core/context-menu";
+import { DropdownMenu } from "@kobalte/core/dropdown-menu";
 import { Menubar } from "@kobalte/core/menubar";
 import type { JSX } from "@solidjs/web";
 import { type Component, createContext, For, Show, useContext } from "solid-js";
@@ -60,9 +61,13 @@ export const PackMenuBar: Component<{ attrs: SkinMenuAttrs; children: JSX.Elemen
 
 /** The served items of one engine menu (the Host's `MenuRegistry`), each
  *  run through the window's dispatcher. */
-const BarItems: Component<{ items: MenuItem[]; run: (item: MenuItem) => void }> = (props) => (
+const BarItems: Component<{
+  items: MenuItem[];
+  select: (item: MenuItem) => void;
+  onEscape?: () => void;
+}> = (props) => (
   <Menubar.Portal>
-    <Menubar.Content class="menu-dropdown">
+    <Menubar.Content class="menu-dropdown" onEscapeKeyDown={props.onEscape}>
       <For each={props.items}>
         {(item) => (
           <>
@@ -73,7 +78,7 @@ const BarItems: Component<{ items: MenuItem[]; run: (item: MenuItem) => void }> 
               class={
                 item.danger ? "menu-dropdown-item menu-dropdown-item-danger" : "menu-dropdown-item"
               }
-              onSelect={() => props.run(item)}
+              onSelect={() => props.select(item)}
             >
               {item.label}
             </Menubar.Item>
@@ -93,59 +98,65 @@ interface MenuProps {
    */
   name: string | undefined;
   items: MenuItem[];
-  run: (item: MenuItem) => void;
-  children: JSX.Element;
+  run: (item: MenuItem, opener?: HTMLElement) => void;
+  draw: () => JSX.Element;
 }
 
-const Menu: Component<MenuProps> = (props) => (
-  <Menubar.Menu>
-    <Menubar.Trigger
-      class="skin-menu"
-      data-skin-node={props.attrs["data-skin-node"]}
-      data-skin-role={props.attrs["data-skin-role"]}
-      data-skin-action={props.attrs["data-skin-action"]}
-      data-skin-popup-target={props.attrs["data-skin-popup-target"]}
-      data-skin-on={props.attrs["data-skin-on"]}
-      data-state={props.attrs["data-state"]}
-      data-state-cause={props.attrs["data-state-cause"]}
-      data-reflow-show={props.attrs["data-reflow-show"]}
-      data-reflow-art={props.attrs["data-reflow-art"]}
-      data-disabled-by={props.attrs["data-disabled-by"]}
-      aria-disabled={props.attrs["aria-disabled"]}
-      aria-description={props.attrs["aria-description"]}
-      style={props.attrs.style}
-      title={props.attrs.title}
-      hidden={props.attrs.hidden}
-      onPointerDown={props.attrs.onPointerDown}
-      onClick={props.attrs.onClick}
-      onDblClick={props.attrs.onDblClick}
-      onContextMenu={props.attrs.onContextMenu}
-      aria-label={props.name}
+/** A title in a menubar or the pack's own stand-alone menu button. */
+export const PackMenu: Component<MenuProps> = (props) => {
+  const inBar = useContext(InBar);
+  const Root = inBar ? Menubar.Menu : DropdownMenu;
+  const Trigger = inBar ? Menubar.Trigger : DropdownMenu.Trigger;
+  let trigger: HTMLElement | undefined;
+  let selected: MenuItem | undefined;
+  return (
+    <Root
+      modal={false}
+      onOpenChange={(open) => {
+        if (open || !selected) return;
+        const item = selected;
+        selected = undefined;
+        queueMicrotask(() => props.run(item, trigger));
+      }}
     >
-      {props.children}
-    </Menubar.Trigger>
-    <BarItems items={props.items} run={props.run} />
-  </Menubar.Menu>
-);
-
-/** A menu title the pack opens with a press (`Menu<Name>`); one laid
- *  outside a menu bar is its own one-menu bar. */
-export const PackMenu: Component<MenuProps> = (props) => (
-  <Show
-    when={useContext(InBar)}
-    fallback={
-      <Menubar class="skin-menubar skin-menubar-lone">
-        <Menu attrs={props.attrs} name={props.name} items={props.items} run={props.run}>
-          {props.children}
-        </Menu>
-      </Menubar>
-    }
-  >
-    <Menu attrs={props.attrs} name={props.name} items={props.items} run={props.run}>
-      {props.children}
-    </Menu>
-  </Show>
-);
+      <Trigger
+        ref={(el) => {
+          trigger = el;
+        }}
+        class="skin-menu"
+        data-skin-node={props.attrs["data-skin-node"]}
+        data-skin-role={props.attrs["data-skin-role"]}
+        data-skin-action={props.attrs["data-skin-action"]}
+        data-skin-popup-target={props.attrs["data-skin-popup-target"]}
+        data-skin-on={props.attrs["data-skin-on"]}
+        data-state={props.attrs["data-state"]}
+        data-state-cause={props.attrs["data-state-cause"]}
+        data-reflow-show={props.attrs["data-reflow-show"]}
+        data-reflow-art={props.attrs["data-reflow-art"]}
+        data-disabled-by={props.attrs["data-disabled-by"]}
+        aria-disabled={props.attrs["aria-disabled"]}
+        aria-description={props.attrs["aria-description"]}
+        style={props.attrs.style}
+        title={props.attrs.title}
+        hidden={props.attrs.hidden}
+        onPointerDown={props.attrs.onPointerDown}
+        onClick={props.attrs.onClick}
+        onDblClick={props.attrs.onDblClick}
+        onContextMenu={props.attrs.onContextMenu}
+        aria-label={props.name}
+      >
+        {props.draw()}
+      </Trigger>
+      <BarItems
+        items={props.items}
+        select={(item) => {
+          selected = item;
+        }}
+        onEscape={inBar ? undefined : () => trigger?.focus({ preventScroll: true })}
+      />
+    </Root>
+  );
+};
 
 /** A node the pack opens a menu on with a right-click (`ContextMenu<Name>`,
  *  XGlow's right-click `MenuTool`): the node itself is the trigger. */
@@ -177,7 +188,7 @@ export const PackContextMenu: Component<MenuProps> = (props) => (
       onKeyDown={props.attrs.onKeyDown}
       aria-label={props.attrs["aria-label"]}
     >
-      {props.children}
+      {props.draw()}
     </ContextMenu.Trigger>
     <ContextMenu.Portal>
       {/* The menu's own name; the trigger keeps its primary action's. */}

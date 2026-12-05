@@ -4,12 +4,14 @@ import {
   type Component,
   children,
   createContext,
+  createEffect,
   createSignal,
   onCleanup,
   Show,
   useContext,
 } from "solid-js";
 import type { SlotKey } from "../../ipc/commands/dto_skin_tree";
+import { fitChatArea } from "./chat_area";
 
 /**
  * The places a skin tree lays for the shell's own content (plan SK17-2, the
@@ -55,6 +57,21 @@ export const SlotTarget: Component<{
 }> = (props) => {
   const register = useContext(SlotContext)?.register;
   const key = props.slot;
+  const [element, setElement] = createSignal<HTMLElement>();
+  if (key === "chatArea") {
+    createEffect(element, (el) => {
+      if (!el) return;
+      let live = true;
+      let stop: (() => void) | undefined;
+      queueMicrotask(() => {
+        if (live) stop = fitChatArea(el);
+      });
+      return () => {
+        live = false;
+        stop?.();
+      };
+    });
+  }
   let unregister: (() => void) | undefined;
   onCleanup(() => unregister?.());
   return (
@@ -62,6 +79,7 @@ export const SlotTarget: Component<{
       {...props.attrs}
       ref={(el) => {
         unregister = register?.(key, el);
+        if (key === "chatArea") setElement(el);
       }}
     >
       {props.children}

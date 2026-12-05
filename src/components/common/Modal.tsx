@@ -1,13 +1,14 @@
 import { Dialog } from "@kobalte/core/dialog";
 import type { JSX } from "@solidjs/web";
-import { type Component, Show } from "solid-js";
-import { returnFocusToOpener } from "../../utils/dialog_focus";
+import { type Component, createEffect, createSignal, Show, untrack } from "solid-js";
+import { focusMountedDialog } from "../../utils/dialog_focus";
 import SkinGlyph from "./SkinGlyph";
 
 interface ModalProps {
   isOpen: boolean;
   title: string;
   onClose: () => void;
+  opener?: HTMLElement;
   size?: "sm" | "md" | "lg";
   /**
    * When `false`, the Esc key, the close button, and overlay-click are
@@ -38,7 +39,21 @@ const Modal: Component<ModalProps> = (props) => {
     if (!isDismissable()) event.preventDefault();
   }
 
-  const { onOpenAutoFocus, onCloseAutoFocus } = returnFocusToOpener();
+  const [content, setContent] = createSignal<HTMLElement>();
+  // Kobalte's focus trap stays active. Move focus with the DOM lifecycle:
+  // its automatic focus callbacks wait for paint, which a background
+  // WebView can defer even though the dialog is already open or closed.
+  const suppressAutoFocus = (event: Event): void => event.preventDefault();
+  createEffect(
+    () => (props.isOpen ? content() : undefined),
+    (dialog) =>
+      dialog
+        ? focusMountedDialog(
+            dialog,
+            untrack(() => props.opener)
+          )
+        : undefined
+  );
 
   return (
     <Dialog open={props.isOpen} onOpenChange={handleOpenChange} modal={true}>
@@ -47,8 +62,9 @@ const Modal: Component<ModalProps> = (props) => {
         <div class="modal-overlay-positioner">
           <Dialog.Content
             class={`modal-container modal-container-${props.size ?? "md"}`}
-            onOpenAutoFocus={onOpenAutoFocus}
-            onCloseAutoFocus={onCloseAutoFocus}
+            ref={setContent}
+            onOpenAutoFocus={suppressAutoFocus}
+            onCloseAutoFocus={suppressAutoFocus}
             onEscapeKeyDown={suppressIfLocked}
             onPointerDownOutside={suppressIfLocked}
             onInteractOutside={suppressIfLocked}

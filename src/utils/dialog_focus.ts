@@ -33,3 +33,26 @@ export function returnFocusToOpener(onOpen?: (e: Event) => void): {
     },
   };
 }
+
+/** Move focus as a mounted dialog opens and closes, even when paint is deferred. */
+export function focusMountedDialog(dialog: HTMLElement, opener?: HTMLElement): () => void {
+  const doc = dialog.ownerDocument;
+  const candidate = opener ?? doc.activeElement;
+  const element = doc.defaultView?.HTMLElement;
+  const target = element && candidate instanceof element ? candidate : undefined;
+  let open = true;
+  queueMicrotask(() => {
+    if (open && dialog.isConnected && !dialog.contains(doc.activeElement)) {
+      dialog.focus({ preventScroll: true });
+    }
+  });
+  return () => {
+    open = false;
+    queueMicrotask(() => {
+      const focused = doc.activeElement;
+      if (target?.isConnected && (focused === doc.body || dialog.contains(focused))) {
+        target.focus({ preventScroll: true });
+      }
+    });
+  };
+}

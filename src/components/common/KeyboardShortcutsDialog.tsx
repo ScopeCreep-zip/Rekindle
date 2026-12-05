@@ -1,5 +1,10 @@
 import { type Component, For, onCleanup, onSettled } from "solid-js";
-import { setShortcutsHelpOpen, shortcutsHelpOpen } from "../../stores/shortcuts_help.store";
+import {
+  closeShortcutsHelp,
+  openShortcutsHelp,
+  shortcutsHelpOpen,
+  shortcutsHelpOpener,
+} from "../../stores/shortcuts_help.store";
 import { isHelpChord, keyLabel, SHORTCUT_SECTIONS } from "../../utils/keyboard_shortcuts";
 import { createScrollFocus } from "../../utils/scroll_focus";
 import Modal from "./Modal";
@@ -16,7 +21,7 @@ const KeyboardShortcutsDialog: Component = () => {
   function onKeyDown(e: KeyboardEvent): void {
     if (isHelpChord(e)) {
       e.preventDefault();
-      setShortcutsHelpOpen(true);
+      openShortcutsHelp();
     }
   }
   onSettled(() => {
@@ -28,7 +33,8 @@ const KeyboardShortcutsDialog: Component = () => {
     <Modal
       isOpen={shortcutsHelpOpen()}
       title="Keyboard shortcuts"
-      onClose={() => setShortcutsHelpOpen(false)}
+      onClose={closeShortcutsHelp}
+      opener={shortcutsHelpOpener()}
       size="md"
     >
       {/* The list scrolls on a short window: it is a named, focusable
