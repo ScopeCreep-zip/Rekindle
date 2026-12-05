@@ -10,10 +10,12 @@
 
 use std::sync::Arc;
 
-use rekindle_protocol::dht::backend::VeilidDht;
+use rekindle_protocol::dht::backend::{app_routing_context, VeilidDht};
+use rekindle_protocol::own_routes::private_route_spec;
 use rekindle_protocol::ports::{to_port_event, VeilidPorts};
-use rekindle_records::port::{DhtBackend, OpenIntent, PortEvent, RecordSchema};
+use rekindle_records::port::{DhtBackend, OpenIntent, PortEvent, RecordSchema, RouteClass};
 use rekindle_route::ordered_watch::Follow;
+use rekindle_types::config::SafetyProfile;
 use rekindle_veilid_contract::{node_config, profile, start_node, EVENT_WAIT};
 use tokio::sync::watch;
 use veilid_core::{
@@ -74,10 +76,15 @@ async fn attachment_and_shutdown_map_through_the_ports() {
 async fn app_message_and_call_map() {
     let a = start_node("events-app-a").await;
     let mut b = start_node("events-app-b").await;
-    let blob = b.api.new_private_route().await.expect("route").blob;
+    let blob = b
+        .api
+        .new_custom_private_route(private_route_spec(RouteClass::General))
+        .await
+        .expect("route")
+        .blob;
     let route = a.api.import_remote_private_route(blob).expect("import");
     let expected_route = Some(route.to_string());
-    let rc = a.api.routing_context().expect("routing context");
+    let rc = app_routing_context(&a.api, &SafetyProfile::default_text()).expect("routing context");
 
     rc.app_message(Target::RouteId(route.clone()), b"note".to_vec())
         .await
@@ -115,8 +122,8 @@ async fn app_message_and_call_map() {
 async fn value_change_maps() {
     let a = start_node("events-value-a").await;
     let mut b = start_node("events-value-b").await;
-    let dht_a = VeilidDht::new(&a.api.routing_context().expect("rc"), &profile()).expect("dht");
-    let dht_b = VeilidDht::new(&b.api.routing_context().expect("rc"), &profile()).expect("dht");
+    let dht_a = VeilidDht::new(&a.api, &profile()).expect("dht");
+    let dht_b = VeilidDht::new(&b.api, &profile()).expect("dht");
     let created = dht_a
         .create(&RecordSchema::Dflt { owner_subkeys: 2 }, None)
         .await
@@ -162,8 +169,18 @@ async fn config_is_dropped() {
 #[tokio::test]
 async fn unemitted_variants_by_outcome() {
     let a = start_node("events-unemitted").await;
-    let dead = a.api.new_private_route().await.expect("route").route_id;
-    let dead_remote = a.api.new_private_route().await.expect("route").route_id;
+    let dead = a
+        .api
+        .new_custom_private_route(private_route_spec(RouteClass::General))
+        .await
+        .expect("route")
+        .route_id;
+    let dead_remote = a
+        .api
+        .new_custom_private_route(private_route_spec(RouteClass::General))
+        .await
+        .expect("route")
+        .route_id;
     let change = VeilidUpdate::RouteChange(Box::new(VeilidRouteChange {
         dead_routes: vec![dead.clone()],
         dead_remote_routes: vec![dead_remote.clone()],

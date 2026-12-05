@@ -19,10 +19,12 @@ fn flags_calls_outside_their_owner() {
                 let _ = rc.get_dht_value(k, 0, false).await;
                 let _ = api.import_remote_private_route(blob);
                 let _ = api.new_private_route().await;
+                let ctx = api.routing_context().unwrap();
+                let _ = ctx.with_default_safety();
             }
         ";
     let hits = scan("src-tauri/src/services/x.rs", src);
-    assert_eq!(hits.len(), 3, "{hits:?}");
+    assert_eq!(hits.len(), 5, "{hits:?}");
     assert!(hits[0].starts_with("src-tauri/src/services/x.rs:3"));
 }
 

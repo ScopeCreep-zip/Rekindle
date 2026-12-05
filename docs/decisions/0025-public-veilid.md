@@ -16,13 +16,41 @@ handled in `deny.toml` with reachability analysis. Run the dependency
 audit independently on both lockfiles.
 [Veilid release and lockfile reference](../../contract/veilid/upstream/README.md)
 
-The contract enables `mock-api` in its separate workspace. Production
-sets Veilid's default safety depth to its fixed cap of four. All ordinary
-safety selections have that depth. General, Media and relay-offer receive
-routes have three hops. Veilid's exact hop predicate excludes those
-routes from ordinary four-hop selections even when a peer-info change
-clears their published flag. An inbound call can reply through the
-receive route on which it arrived.
+The shared [startup builder](../../crates/rekindle-protocol/src/veilid_config.rs#L26)
+sets `default_route_hop_count` to two for Veilid's internal pool. Stock
+0.5.8 derives safe and unsafe depths of two and four
+(`route_spec_store/mod.rs:135–142`). A four-hop default collapses both depths
+to four. The ordered-route counter's `if/else if` then credits only the safe
+bucket, preventing first readiness, which needs two routes in each bucket
+(`controller/private_route_management.rs:42–64`, `controller/state.rs:73–82`).
+
+Rekindle originates calls, messages, route liveness probes and DHT
+operations using [explicit four-hop safety](../../crates/rekindle-protocol/src/dht/backend.rs#L25),
+above the three-hop anonymity floor. The [record adapter](../../crates/rekindle-protocol/src/dht/backend.rs#L231)
+uses that selection for record opens and creates. Stock Veilid retains the
+selection on the record for reads, writes, watches, inspect and rehydration
+(`veilid_api/routing_context.rs:477,544`,
+`storage_manager/open_record.rs:158,202`, `storage_manager/get_value.rs:152`, `storage_manager/set_value.rs:202`,
+`storage_manager/inspect_record.rs:217`,
+`storage_manager/watch_value.rs:308`, `storage_manager/rehydrate.rs:145–166`).
+General, Media and relay-offer receive routes use [explicit three-hop specs](../../crates/rekindle-protocol/src/own_routes.rs#L29).
+Exact hop matching excludes them from ordinary four-hop selections even
+after a peer-info change clears their published flag
+(`route_select.rs:308–319`, `route_spec_store_cache.rs:433–441`). An inbound
+call can reply through the route it arrived on (`route_validate.rs:43–50`).
+
+Import is local (`veilid_api/api.rs:870–887`). Rekindle liveness probes
+send an ordinary four-hop app call. Veilid's internal pool tests and
+remote-route maintenance can use the two-hop pool default
+(`route_spec_store/route_test.rs:345–373`). The production context
+constructor is tested with the two-hop config, and the Veilid call boundary
+gate rejects other constructors and default-safety overrides.
+
+The contract's separate `mock-api` workspace reports ready immediately
+at attach (`veilid_api/api.rs:406–418`). Rekindle's netsim models attachment
+and route health without running Veilid's readiness controller. Observing
+that controller transition with the corrected config requires a native
+Veilid network run with real peer and route tests.
 
 The packaged lock resolves yanked ChaCha20 0.10.1. Rekindle builds its
 software backend on x86 and x86_64 and checks that selection in xtask.
@@ -47,6 +75,6 @@ the new automatic safety cells.
 
 Require the dependency parity gate, both audits, and the stock mock contract,
 simulator, and native routing checks before activating the production pin.
-The native checks cover peer-info changes, route replacement during calls
+The native checks cover PublicInternet readiness, peer-info changes, route replacement during calls
 and DHT requests, detach and reattach, and the General, Media and relay-offer
 paths. Record the app and library revisions with the results.

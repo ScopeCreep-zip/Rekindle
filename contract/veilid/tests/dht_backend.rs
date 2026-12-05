@@ -56,8 +56,7 @@ async fn opens_by_intent_and_reports_an_unknown_key() {
         .await
         .expect("create");
 
-    let rc = b.api.routing_context().expect("routing context");
-    let backend = VeilidDht::new(&rc, &profile()).expect("backend");
+    let backend = VeilidDht::new(&b.api, &profile()).expect("backend");
     for intent in [OpenIntent::Check, OpenIntent::Hold] {
         let opened = backend.open(&key, None, intent).await.expect("open");
         assert_eq!(opened.key, key);

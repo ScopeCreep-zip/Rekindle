@@ -4,8 +4,6 @@ use std::sync::Arc;
 
 use crate::state::AppState;
 
-use super::safe_routing_context_from;
-
 /// Tauri app handle (set during setup). Used by background services to emit events.
 pub fn app_handle(state: &Arc<AppState>) -> Option<tauri::AppHandle> {
     state.app_handle.read().clone()
@@ -29,18 +27,12 @@ pub fn app_context(state: &Arc<AppState>) -> Option<(tauri::AppHandle, rekindle_
     Some((app_handle, pool))
 }
 
-/// The node's default app routing context if attached. The calling
-/// helpers apply the relevant per-class profile for each operation.
-fn routing_context(state: &Arc<AppState>) -> Option<veilid_core::RoutingContext> {
+/// The node's safe text routing context, if attached.
+pub fn safe_routing_context(state: &Arc<AppState>) -> Option<veilid_core::RoutingContext> {
     let node = state.node.read();
     node.as_ref()
         .filter(|nh| nh.is_attached)
         .map(|nh| nh.routing_context.clone())
-}
-
-/// Routing context configured for safe community/chat transport.
-pub fn safe_routing_context(state: &Arc<AppState>) -> Option<veilid_core::RoutingContext> {
-    routing_context(state).and_then(safe_routing_context_from)
 }
 
 /// Veilid API handle. Returns `None` if the node is not initialized.
@@ -48,22 +40,13 @@ pub fn veilid_api(state: &Arc<AppState>) -> Option<veilid_core::VeilidAPI> {
     state.node.read().as_ref().map(|nh| nh.api.clone())
 }
 
-/// The API and the plain routing context, the base of
-/// [`safe_api_and_routing_context`].
-fn api_and_routing_context(
+/// API plus the node's safe text routing context, if attached.
+pub fn safe_api_and_routing_context(
     state: &Arc<AppState>,
 ) -> Option<(veilid_core::VeilidAPI, veilid_core::RoutingContext)> {
     let node = state.node.read();
     let nh = node.as_ref().filter(|nh| nh.is_attached)?;
     Some((nh.api.clone(), nh.routing_context.clone()))
-}
-
-/// API plus routing context configured for safe community/chat transport.
-pub fn safe_api_and_routing_context(
-    state: &Arc<AppState>,
-) -> Option<(veilid_core::VeilidAPI, veilid_core::RoutingContext)> {
-    let (api, rc) = api_and_routing_context(state)?;
-    Some((api, safe_routing_context_from(rc)?))
 }
 
 /// The session's DHT record pool (plan C7): the transport's, which the
