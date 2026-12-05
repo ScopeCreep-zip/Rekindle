@@ -287,7 +287,7 @@ pub enum VoiceEvent {
 /// accounting, the tracker's internal state), while Tier 1 may only
 /// hold plain data and must stay postcard-safe. Converge the two and
 /// Tier 1 gains a dependency it is not allowed to have.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LinkMeasurement {
     /// Packets that never arrived, Q8 (`0..=255` maps to `0.0..=1.0`).
@@ -302,11 +302,11 @@ pub struct LinkMeasurement {
     /// believable one.
     pub rtt_ms: Option<u32>,
     /// G.107 R factor, 0–100.
-    pub r_factor: u8,
+    pub r_factor: Option<u8>,
     /// Listening-quality MOS — "does it sound clean".
     pub mos_lq: f32,
     /// Conversational-quality MOS — "can you hold a conversation".
-    pub mos_cq: f32,
+    pub mos_cq: Option<f32>,
     /// The Opus bitrate this measurement led the sender to set.
     pub bitrate_bps: u32,
     /// Estimated one-way route delay, median and 95th percentile, ms
@@ -316,8 +316,10 @@ pub struct LinkMeasurement {
     /// Estimated mouth-to-ear at the far end: one-way p95 + its playout
     /// depth + the in-process stages, ms.
     pub mouth_to_ear_ms: Option<u32>,
-    /// Mouth-to-ear above ITU-T G.114's 400 ms limit.
-    pub outside_g114: bool,
+    /// User-facing ITU-T G.109 category, when conversational quality is measured.
+    pub quality_category: Option<String>,
+    /// Whether the call bar explains the latency cost of anonymity routing.
+    pub explain_anonymity_delay: bool,
 }
 
 impl VoiceEvent {

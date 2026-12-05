@@ -101,3 +101,54 @@ fn a_dead_link_is_not_mistaken_for_a_clean_one() {
         "a perfect R factor over zero packets is silence, not quality"
     );
 }
+
+#[test]
+fn routed_mouth_to_ear_uses_the_default_e_model_delay_curve() {
+    // 230 ms route p95, 85 ms playout and 85 ms processing yield 400 ms
+    // mouth-to-ear. The R7 evidence gives a 24.1-point delay impairment
+    // (93.2 to 69.1) for the G.107 Default sensitivity class.
+    let estimate = crate::route_estimate(420, 10, 20, 85);
+    assert_eq!(estimate.mouth_to_ear, 400);
+    let metrics = clean();
+    let impairment = r_factor(&metrics, 0) - r_factor(&metrics, estimate.mouth_to_ear);
+    assert!(
+        (impairment - 24.1).abs() < 0.1,
+        "400 ms mouth-to-ear must cost about 24.1 R points, got {impairment:.2}"
+    );
+}
+
+#[test]
+fn routed_conversation_keeps_its_category_across_400_ms() {
+    let mut tracker = LinkTracker::default();
+    for rtt_ms in [418, 420, 422] {
+        let route = crate::route_estimate(rtt_ms, 10, 20, 85);
+        let quality = score(&clean(), Some(route), 100, &mut tracker);
+        let conversation = quality.conversation.expect("measured delay");
+        assert_eq!(conversation.category, QualityCategory::ManyDissatisfied);
+        assert!(conversation.category.explain_anonymity_delay());
+    }
+
+    let unrated = score(&clean(), None, 100, &mut tracker);
+    assert!(unrated.conversation.is_none());
+}
+
+#[test]
+fn g109_uses_the_unrounded_r_to_choose_the_category() {
+    for (r, category, explain_delay) in [
+        (100.0, QualityCategory::VerySatisfied, false),
+        (90.0, QualityCategory::VerySatisfied, false),
+        (89.9, QualityCategory::Satisfied, false),
+        (80.0, QualityCategory::Satisfied, false),
+        (79.9, QualityCategory::SomeDissatisfied, false),
+        (70.0, QualityCategory::SomeDissatisfied, false),
+        (69.9, QualityCategory::ManyDissatisfied, true),
+        (60.0, QualityCategory::ManyDissatisfied, true),
+        (59.9, QualityCategory::NearlyAllDissatisfied, true),
+        (50.0, QualityCategory::NearlyAllDissatisfied, true),
+        (49.9, QualityCategory::NotRecommended, true),
+        (0.0, QualityCategory::NotRecommended, true),
+    ] {
+        assert_eq!(QualityCategory::from_r(r), category);
+        assert_eq!(category.explain_anonymity_delay(), explain_delay);
+    }
+}

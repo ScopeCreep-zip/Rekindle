@@ -139,7 +139,7 @@
 .call-control-btn-active	text	var(--color-xfire-accent-fg)	--color-xfire-accent	1.0	false
 .call-control-btn-hangup	text	var(--color-xfire-danger-fg)	--color-xfire-danger	1.0	false
 .call-control-btn-hangup	text hovered	var(--color-xfire-danger-fg)	--color-xfire-danger 85% over --color-xfire-fill-shade	1.0	false
-.call-control-g114	text	var(--color-xfire-danger-text)	--color-xfire-bg-dark	1.0	false
+.call-control-anonymity-delay	text	var(--color-xfire-danger-text)	--color-xfire-bg-dark	1.0	false
 .call-control-quality	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
 .call-stage-hero-icon	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
 .call-stage-hero-subtitle	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false

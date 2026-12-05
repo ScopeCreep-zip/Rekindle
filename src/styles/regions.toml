@@ -515,7 +515,7 @@
 '.call-stage-tile-badge' = { on = ["--color-xfire-scrim 60% over --color-xfire-text-on-fill"] }
 '.call-stage-tile-badge-muted' = { on = ["--color-xfire-scrim 83% over --color-xfire-text-on-fill"] }
 '.call-control-quality' = { on = ["--color-xfire-bg-dark"] }
-'.call-control-g114' = { on = ["--color-xfire-bg-dark"] }
+'.call-control-anonymity-delay' = { on = ["--color-xfire-bg-dark"] }
 '.analytics-card-value' = { on = ["--color-xfire-bg-secondary"] }
 '.analytics-channel-name' = { on = ["--color-xfire-bg-panel"] }
 '.analytics-channel-stats' = { on = ["--color-xfire-bg-panel"] }

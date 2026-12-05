@@ -49,19 +49,22 @@ impl Default for VoiceQualityCache {
 /// payload. The one place the two representations meet — see
 /// [`LinkMeasurement`]'s note on why they are separate.
 fn project_link(stats: &rekindle_voice::session_deps::SendLinkStats) -> LinkMeasurement {
+    let conversation = stats.score.conversation;
     LinkMeasurement {
         loss_q8: stats.metrics.loss_rate_q8,
         discard_q8: stats.metrics.discard_rate_q8,
         jitter_ms: stats.metrics.jitter_ms,
         rtt_ms: stats.rtt_ms,
-        r_factor: stats.score.r_factor,
+        r_factor: conversation.map(|quality| quality.r_factor),
         mos_lq: stats.score.mos_lq,
-        mos_cq: stats.score.mos_cq,
+        mos_cq: conversation.map(|quality| quality.mos_cq),
         bitrate_bps: stats.bitrate_bps,
-        one_way_p50_ms: stats.route.map(|r| r.one_way_p50_ms),
-        one_way_p95_ms: stats.route.map(|r| r.one_way_p95_ms),
-        mouth_to_ear_ms: stats.route.map(|r| r.mouth_to_ear_ms),
-        outside_g114: stats.route.is_some_and(|r| r.outside_g114),
+        one_way_p50_ms: stats.route.map(|r| r.one_way_p50),
+        one_way_p95_ms: stats.route.map(|r| r.one_way_p95),
+        mouth_to_ear_ms: stats.route.map(|r| r.mouth_to_ear),
+        quality_category: conversation.map(|quality| quality.category.label().into()),
+        explain_anonymity_delay: conversation
+            .is_some_and(|quality| quality.category.explain_anonymity_delay()),
     }
 }
 
@@ -77,12 +80,7 @@ pub(super) fn merge_quality_event(
     match event {
         E::ConnectionQuality { quality, link } => {
             cache.quality.clone_from(quality);
-            // Only overwrite when this window carried a measurement; a
-            // window with no report should not erase the last known
-            // numbers, or the UI blinks empty between reports.
-            if let Some(stats) = link {
-                cache.link = Some(project_link(stats));
-            }
+            cache.link = link.as_ref().map(project_link);
         }
         E::ReceiveStats {
             rx_overflow_drops,
@@ -104,7 +102,7 @@ pub(super) fn merge_quality_event(
         ingress_drops: state
             .voice_ingress_drops_total
             .load(std::sync::atomic::Ordering::Relaxed),
-        link: cache.link,
+        link: cache.link.clone(),
     })
 }
 

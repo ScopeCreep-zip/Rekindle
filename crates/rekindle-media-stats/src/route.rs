@@ -17,17 +17,14 @@
 //! §6.4.1, LSR/DLSR).
 //!
 //! **Mouth-to-ear.** One-way p95 plus the far end's playout depth plus the
-//! fixed in-process stages, modelled at [`IN_PROCESS_DELAY_MS`]. Above
-//! ITU-T G.114's 400 ms limit the call is flagged.
+//! fixed in-process stages, modelled at [`IN_PROCESS_DELAY_MS`]. This
+//! estimate feeds the conversational E-model.
 
 /// Fixed in-process delay: capture buffering, the Opus frame and
 /// lookahead, audio processing, send queue, decode and playout — the
 /// "≈ 75–95 ms" total of the r6 §7.2 budget, at its midpoint. A model, to
 /// be replaced by measurement.
 pub const IN_PROCESS_DELAY_MS: u32 = 85;
-
-/// ITU-T G.114's one-way mouth-to-ear limit for conversational voice.
-pub const G114_LIMIT_MS: u32 = 400;
 
 /// Windows a call keeps (one per receiver report, ~5 s): three hours.
 /// Older windows are forgotten so a long call stays bounded.
@@ -37,13 +34,11 @@ const MAX_WINDOWS: usize = 2_160;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct RouteEstimate {
     /// Estimated one-way route delay, median, ms.
-    pub one_way_p50_ms: u32,
+    pub one_way_p50: u32,
     /// Estimated one-way route delay, 95th percentile, ms.
-    pub one_way_p95_ms: u32,
+    pub one_way_p95: u32,
     /// One-way p95 + far-end playout depth + in-process stages, ms.
-    pub mouth_to_ear_ms: u32,
-    /// Mouth-to-ear above [`G114_LIMIT_MS`].
-    pub outside_g114: bool,
+    pub mouth_to_ear: u32,
 }
 
 /// The estimate one report gives: `rtt / 2` plus the receiver's relative
@@ -57,15 +52,14 @@ pub fn route_estimate(
     jb_nominal_ms: u32,
 ) -> RouteEstimate {
     let floor = rtt_ms / 2;
-    let one_way_p95_ms = floor.saturating_add(delay_p95_ms);
-    let mouth_to_ear_ms = one_way_p95_ms
+    let one_way_p95 = floor.saturating_add(delay_p95_ms);
+    let mouth_to_ear = one_way_p95
         .saturating_add(jb_nominal_ms)
         .saturating_add(IN_PROCESS_DELAY_MS);
     RouteEstimate {
-        one_way_p50_ms: floor.saturating_add(delay_p50_ms),
-        one_way_p95_ms,
-        mouth_to_ear_ms,
-        outside_g114: mouth_to_ear_ms > G114_LIMIT_MS,
+        one_way_p50: floor.saturating_add(delay_p50_ms),
+        one_way_p95,
+        mouth_to_ear,
     }
 }
 
@@ -134,10 +128,10 @@ impl RouteHistory {
         };
         RouteSummary {
             windows: self.windows.len(),
-            one_way_p50_ms: pick(50, |w| w.estimate.one_way_p50_ms),
-            one_way_p95_ms: pick(95, |w| w.estimate.one_way_p95_ms),
+            one_way_p50_ms: pick(50, |w| w.estimate.one_way_p50),
+            one_way_p95_ms: pick(95, |w| w.estimate.one_way_p95),
             jitter_p95_ms: pick(95, |w| w.jitter_ms),
-            mouth_to_ear_p95_ms: pick(95, |w| w.estimate.mouth_to_ear_ms),
+            mouth_to_ear_p95_ms: pick(95, |w| w.estimate.mouth_to_ear),
             loss_rate_q8: self.loss_rate_q8,
             burst_duration_ms: self.burst_duration_ms,
         }

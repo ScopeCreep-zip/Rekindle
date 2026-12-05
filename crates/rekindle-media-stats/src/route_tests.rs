@@ -3,17 +3,9 @@ use super::*;
 #[test]
 fn estimate_is_half_rtt_plus_queueing() {
     let e = route_estimate(200, 10, 60, 80);
-    assert_eq!(e.one_way_p50_ms, 110);
-    assert_eq!(e.one_way_p95_ms, 160);
-    assert_eq!(e.mouth_to_ear_ms, 160 + 80 + IN_PROCESS_DELAY_MS);
-    assert!(!e.outside_g114);
-}
-
-#[test]
-fn a_slow_route_is_outside_g114() {
-    let e = route_estimate(500, 20, 120, 120);
-    assert!(e.mouth_to_ear_ms > G114_LIMIT_MS);
-    assert!(e.outside_g114);
+    assert_eq!(e.one_way_p50, 110);
+    assert_eq!(e.one_way_p95, 160);
+    assert_eq!(e.mouth_to_ear, 160 + 80 + IN_PROCESS_DELAY_MS);
 }
 
 #[test]
