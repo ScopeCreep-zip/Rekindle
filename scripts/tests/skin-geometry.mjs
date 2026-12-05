@@ -367,3 +367,30 @@ test("the community keeps both rails beside the channel by default and stacks th
     assert.equal(rules.find((rule) => rail.matches(rule.selectorText))?.style.inlineSize, "auto");
   }
 });
+
+test("the authored community frame has no scroll container outside its panes", (t) => {
+  const { window } = new JSDOM(`
+    <style>
+      ${css("theme/00-rules.css")}
+      ${css("theme/02-form-primitives.css")}
+      ${css("skin-tree.css")}
+    </style>
+    <div class="app-frame community-window" data-skin-window="community">
+      <div class="skin-tree">
+        <div data-skin-role="slot:chatArea">
+          <div class="skin-slot-mount">
+            <div class="community-layout">
+              <div class="channel-list"></div>
+              <div class="community-main"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  `);
+  t.after(() => window.close());
+  const style = (selector) => window.getComputedStyle(window.document.querySelector(selector));
+  assert.equal(style(".community-window").overflow, "clip");
+  assert.equal(style(".skin-tree").overflow, "clip");
+  assert.equal(style(".community-layout").overflow, "hidden");
+});

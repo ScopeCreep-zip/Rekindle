@@ -20,6 +20,14 @@
     color: var(--color-xfire-text);
   }
 
+  /* The authored community frame and tree are viewport boxes. Contain
+   * visual overflow at the tree so it cannot enlarge the frame's scroll
+   * extent. Focus and scrollIntoView move the panes inside the tree. */
+  .app-frame[data-skin-window="community"],
+  .app-frame[data-skin-window="community"] > .skin-tree {
+    overflow: clip;
+  }
+
   /* A node with no pointer trigger takes no press: one laid over a control
    * (Xfire Classic's tab text, TabNormalText, over its TabNormalButton,
    * which carries the press) let the click die on the text. Presses fall
