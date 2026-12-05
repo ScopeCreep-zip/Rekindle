@@ -1,5 +1,6 @@
 import { type Component, For, type JSX, Show } from "solid-js";
 import type { ReflowSection, ShellNode } from "../../ipc/commands/dto_skin_tree";
+import SkinFrame from "../common/SkinFrame";
 import type { Flow } from "./reflow";
 
 /** The sections the title row lays together. */
@@ -25,6 +26,7 @@ const ReflowLayout: Component<{
   const controls = () => of("controls");
   return (
     <div class="skin-reflow" {...props.attrs}>
+      <SkinFrame />
       <div class="skin-reflow-body">
         {/* The title row: its titles wrap, its window controls stay at the end of its first line. */}
         <Show when={title().length > 0 || controls().length > 0}>

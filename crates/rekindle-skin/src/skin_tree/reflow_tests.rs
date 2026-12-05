@@ -5,7 +5,7 @@ use rekindle_types::dto::skin_action::{
     AppSignal, Capability, EngineView, NodeState, NodeTrigger, SkinAction, SkinEvent,
 };
 use rekindle_types::dto::skin_reflow::{ReflowNode, ReflowShow};
-use rekindle_types::dto::skin_tree::{NodeRole, ShellNode, SkinNode, ViewKey};
+use rekindle_types::dto::skin_tree::{NodeRole, ShellNode, SkinNode, SlotKey, ViewKey};
 
 use crate::{builtin, serve, validate};
 
@@ -143,8 +143,29 @@ fn assert_flow_presentation(
         }
         _ => assert!(reflow.label.is_none(), "{pack} {id}"),
     }
-    if reflow.show != ReflowShow::Icon {
-        assert!(reflow.art.is_none(), "{pack} {id}");
+    if authored.role == NodeRole::Slot(SlotKey::ChatSend) {
+        if let Some(source) = authored.paint_art() {
+            let complete = |set: &rekindle_types::dto::skin_tree::NodePieces| {
+                set.len() == 1 && set.values().all(|p| p.width <= 96 && p.height <= 52)
+            };
+            if complete(&source.normal)
+                && source.states.values().all(complete)
+                && source.refused.as_ref().is_none_or(complete)
+            {
+                let art = reflow
+                    .art
+                    .as_ref()
+                    .expect("compact Send retains its pack's button");
+                assert!(known(&art.normal.image), "{pack} {id}");
+            }
+        }
+    }
+    if reflow.show != ReflowShow::Icon && reflow.art.is_some() {
+        assert!(
+            authored.role == NodeRole::Slot(SlotKey::ChatSend)
+                || reflow.label.as_deref() == Some("Info view"),
+            "{pack} {id}"
+        );
     }
 }
 

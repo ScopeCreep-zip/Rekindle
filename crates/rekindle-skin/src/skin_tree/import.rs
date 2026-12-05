@@ -45,7 +45,9 @@ use crate::import::xfire_xml::title::{component_pieces, Decode};
 use crate::import::ImportError;
 use crate::shape;
 
-/// The package images the tree adds, by path.
+#[path = "baked_send.rs"]
+mod baked_send;
+
 pub(crate) type Files = BTreeMap<String, Vec<u8>>;
 
 pub(crate) fn bad(detail: impl Into<String>) -> ImportError {
@@ -421,14 +423,6 @@ impl Walk<'_> {
                 self.groups.push((own.clone(), g.clone()));
             }
             let (x, y) = xy.ok_or_else(|| bad(format!("{}: not placed", t.id)))?;
-            // Every tile's art is the node's (SK0: the art is the window's
-            // shape; plan SK2-S1r): a decor band, logo or ad ground draws and
-            // joins the outline like a button does.
-            let art = if t.pieces.is_empty() {
-                None
-            } else {
-                self.art(&t.id, t.tile, &t.pieces)?
-            };
             let z = t
                 .tile
                 .attr_ci("Z")
@@ -452,11 +446,18 @@ impl Walk<'_> {
                 client_box(y.clone(), inset[1])?,
             );
             let inner = outer_for(&names, &cx, &cy);
-            let children = to_tile(
+            let mut children = to_tile(
                 self.walk(t.tile, Some(&t.role), &inner, &own)?,
                 (x, y),
                 inset,
             )?;
+            if self.window == SkinWindow::Chat
+                && matches!(sx, NodeSpan::Fixed { .. })
+                && matches!(sy, NodeSpan::Fixed { .. })
+            {
+                self.split_send_plate(t.tile, &t.pieces, &mut children)?;
+            }
+            let art = self.art(&t.id, t.tile, &t.pieces)?;
             let control_group = t
                 .group
                 .as_deref()

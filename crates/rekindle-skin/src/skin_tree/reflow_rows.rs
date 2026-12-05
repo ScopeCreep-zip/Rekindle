@@ -264,7 +264,16 @@ impl Flow<'_> {
                 let w = natural.min(avail);
                 one(w, rows(&kids, w).0)
             }
-            ReflowShow::Mount => mount(n, avail),
+            ReflowShow::Mount => {
+                if let Some(art) = &r.art {
+                    one(
+                        i32::from(art.normal.width).max(size::TARGET),
+                        i32::from(art.normal.height).clamp(size::TARGET, size::EDIT.1),
+                    )
+                } else {
+                    mount(n, avail)
+                }
+            }
         }
     }
 

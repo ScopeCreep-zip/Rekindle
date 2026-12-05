@@ -12,7 +12,7 @@ use std::borrow::Cow;
 
 use rekindle_db::repo::{preferences, skins};
 use rekindle_ipc::protocol::IpcResponse;
-use rekindle_skin::serve::{self, Body, BuiltinFiles, Cache};
+use rekindle_skin::serve::{self, Body, BuiltinFiles, Cache, File};
 use rekindle_skin::{builtin, conform};
 use rekindle_types::dto::skin_library::{SkinApplied, SkinFrames, SkinServed};
 use rekindle_types::subscription_events::{SubscriptionEvent, SystemEvent};
@@ -216,7 +216,7 @@ async fn file_answer(ctx: &DaemonContext, path: &str) -> Answer<SkinServed> {
     // just an indexed lookup and a copy of the one response body.
     if let Some(ready) = BuiltinFiles::ready(address) {
         let files = ready.map_err(|e| failed("skin file", e))?;
-        return served(files.body(file), Cache::Immutable);
+        return served(files.body(file), file, Cache::Immutable);
     }
     let builtin_id = if address == conform::address() {
         Some(conform::ID.to_owned())
@@ -228,7 +228,11 @@ async fn file_answer(ctx: &DaemonContext, path: &str) -> Answer<SkinServed> {
         let path = path.to_owned();
         return rekindle_lifecycle::run_blocking(move || {
             let (_, file) = serve::parse_path(&path).ok_or_else(missing_file)?;
-            served(prepared_builtin(&held.address)?.body(file), held.cache)
+            served(
+                prepared_builtin(&held.address)?.body(file),
+                file,
+                held.cache,
+            )
         })
         .await
         .map_err(|e| failed("skin file task", e))?;
@@ -244,7 +248,7 @@ async fn file_answer(ctx: &DaemonContext, path: &str) -> Answer<SkinServed> {
         let (_, file) = serve::parse_path(&path).ok_or_else(missing_file)?;
         let body =
             serve::body(&held.bytes, &held.address, file).map_err(|e| failed("skin file", e))?;
-        served(body, held.cache)
+        served(body, file, held.cache)
     })
     .await
     .map_err(|e| failed("skin file task", e))?
@@ -260,7 +264,11 @@ fn missing_file() -> IpcResponse {
     IpcResponse::error(404, "no such skin file")
 }
 
-fn served(body: Option<Body>, cache: Cache) -> Answer<SkinServed> {
+fn served(body: Option<Body>, file: File<'_>, cache: Cache) -> Answer<SkinServed> {
+    let cache = match file {
+        File::Stylesheet => Cache::NoStore,
+        File::Image { .. } => cache,
+    };
     let body = body.ok_or_else(missing_file)?;
     Ok(SkinServed {
         content_type: body.content_type.to_owned(),

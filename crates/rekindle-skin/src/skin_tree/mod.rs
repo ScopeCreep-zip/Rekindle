@@ -9,6 +9,7 @@ mod anchor;
 mod anchor_client;
 mod anchor_share;
 pub mod brand;
+pub(crate) mod brand_baked;
 pub mod chat_roles;
 pub mod chat_slots;
 mod clip;
@@ -58,6 +59,8 @@ pub mod wired;
 mod anchor_moving_tests;
 #[cfg(test)]
 mod anchor_tests;
+#[cfg(test)]
+mod chat_import_tests;
 #[cfg(test)]
 mod chat_tests;
 #[cfg(test)]

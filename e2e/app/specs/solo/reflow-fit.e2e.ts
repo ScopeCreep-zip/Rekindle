@@ -75,6 +75,16 @@ describe("compact skin layout", function () {
       height: Math.max(limits.floor.height, limits.min.height - 40),
     });
     await skinLayoutShown(browser, "reflowed", "community at 777 px, below its minimum height");
+    const drawsFrame = await browser.execute(() =>
+      Array.from(document.querySelectorAll(".skin-reflow > .skin-frame > i")).some(
+        (tile) =>
+          tile.checkVisibility() &&
+          [getComputedStyle(tile), getComputedStyle(tile, "::after")].some(
+            (style) => style.backgroundImage !== "none"
+          )
+      )
+    );
+    expect(drawsFrame).toBe(true);
     const panes = (await browser.execute(() => {
       // The first match that shows: a pane can also be laid, hidden, by
       // another part of the window.
@@ -110,13 +120,16 @@ describe("compact skin layout", function () {
   async function reflowedChecks(window: SkinWindow, size: { width: number; height: number }) {
     const faults = await compactFindings(browser);
     await shot(`${window.label}-compact`);
-    expect(faults).toEqual([]);
     // The Host decides the floor from its budget of the flow's rows
-    // (`reflow_rows`); the laid body matches it at the floor width.
+    // (`reflow_rows`); the laid body matches it at the floor width. Read
+    // and logged before the compact faults are asserted, so a window whose
+    // flow overflows its body says which row outgrew the budget (Linux #83:
+    // Symbiosis's buddy list failed on its faults and logged no budget).
     const drift = await budgetDrift(browser);
+    if (drift) console.log(`[reflow-fit] ${window.label} budget ${JSON.stringify(drift)}`);
+    expect(faults).toEqual([]);
     if (!nativeWayland(browser)) {
       if (!drift) throw new Error(`${window.label}: no Host budget at ${size.width}`);
-      console.log(`[reflow-fit] ${window.label} budget ${JSON.stringify(drift)}`);
       expect(budgetFaults(drift, window.label === "group-chat")).toEqual([]);
     }
   }

@@ -3,6 +3,7 @@
 // `builtinPacks`) and wears the first whose served data has that property.
 
 import type { Browser } from "webdriverio";
+import { openSettings, SETTINGS } from "../walk/nav.ts";
 import { applySkin, skinShown } from "./journeys_skins.ts";
 import { builtinPacks, type SkinPack } from "./skin-pack.ts";
 import type { User } from "./user.ts";
@@ -36,6 +37,10 @@ export async function wearFirstBuiltin(
   roleName = "a served floor below its served minimum"
 ): Promise<{ pack: SkinPack; limits: TreeLimits }> {
   const seen: string[] = [];
+  // `applySkin` chooses in an open Settings window. A spec that has not
+  // opened Settings (reflow-fit's wide community case) waited 10 s for a
+  // Settings handle that never came (Linux #83 x11); open it first, once.
+  if (!(await b.getWindowHandles()).includes(SETTINGS)) await openSettings(b, "Appearance");
   for (const pack of builtinPacks()) {
     const href = await applySkin(b, user, pack.name);
     await b.switchToWindow(handle);

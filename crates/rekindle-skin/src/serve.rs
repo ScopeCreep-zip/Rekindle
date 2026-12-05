@@ -62,19 +62,22 @@ pub const fn origin() -> &'static str {
     }
 }
 
-/// The href of a package's stylesheet.
+/// The href of the Host-generated stylesheet. The query distinguishes it
+/// from older immutable responses cached by the webview at the bare URL.
+/// The scheme handler forwards only the path to the Host.
 #[must_use]
 pub fn tokens_href(package: &str) -> String {
-    format!("{}/{package}/{TOKENS_CSS}", origin())
+    format!("{}/{package}/{TOKENS_CSS}?generated", origin())
 }
 
 /// How long the webview may keep a served file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Cache {
-    /// A built-in pack: its bytes never change under an address.
+    /// A built-in image: its bytes never change under an address.
     Immutable,
     /// The identity's library and the login copy: never in the webview's
-    /// disk cache, so nothing survives a lock there (d2 §5).
+    /// disk cache, so nothing survives a lock there (d2 §5). Generated
+    /// stylesheets also use this since a Host update can change them.
     NoStore,
 }
 

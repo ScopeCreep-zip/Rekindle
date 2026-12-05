@@ -500,7 +500,7 @@ fn a_worded_tab_clone_keeps_its_words() {
                 weight: 700,
                 color: "#1F76BD".to_owned(),
                 align: LabelAlign::Centre,
-                text_box: [6, 3, 53, 12],
+                text_box: [2, 3, 61, 12],
             }),
         })
     );

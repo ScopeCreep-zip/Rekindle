@@ -91,6 +91,21 @@ fn start_len(span: &NodeSpan, prev: &[SkinNode], x: bool) -> (String, String) {
     }
 }
 
+/// Position a child's paint in the frame's coordinate space while keeping
+/// its anchors relative to the parent band at the live window size.
+pub(super) fn nested_axis(
+    (parent, before): (&NodeSpan, &[SkinNode]),
+    (child, siblings): (&NodeSpan, &[SkinNode]),
+    (start, len): (&str, &str),
+) -> String {
+    let x = start == "left";
+    let (origin, extent) = start_len(parent, before, x);
+    let (at, size) = start_len(child, siblings, x);
+    let at = at.replace("100%", &extent);
+    let size = size.replace("100%", &extent);
+    format!("{start}: calc({origin} + {at}); {len}: calc({size});")
+}
+
 /// A share's length or a chained span's start depends on the parent's
 /// length or a sibling's box: both as `calc()`s.
 fn by_expression(s: &NodeSpan, prev: &[SkinNode], (start, len): (&str, &str)) -> String {

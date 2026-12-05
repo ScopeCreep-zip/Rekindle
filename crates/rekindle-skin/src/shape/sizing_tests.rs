@@ -183,3 +183,57 @@ fn no_host_minimum_raises_a_builtin_above_its_declared_size_beyond_its_content()
         ["symbiosis Chat 293 > 290", "simple-x Main 270 > 260"]
     );
 }
+
+/// Linux #83 (wl, community-slots): Alloy's community window at 788 x 701
+/// was read as reflowed against its served minimum 788 x 658. The Host's
+/// mode is monotone: every built-in window lays authored at its served
+/// minimum and at every larger size within its served maximum (both axes
+/// stepped from the minimum, every 7 px up to 252 px past it, and the
+/// minimum's own row and column every pixel), so a size at or above the
+/// minimum never asks for the reflow.
+#[test]
+fn every_builtin_window_lays_authored_from_its_minimum_up_to_its_maximum() {
+    use super::{authored_extent, authored_minimum};
+    let mut checked = 0u32;
+    let mut out = Vec::new();
+    for pack in crate::builtin::PACKS {
+        let read = crate::package::read(pack.bytes).unwrap();
+        let m = crate::manifest::served(&read).unwrap();
+        for (&window, layout) in &m.windows {
+            if layout.tree.is_none() {
+                continue;
+            }
+            let min = authored_minimum(window, layout).unwrap();
+            let (max_w, max_h) = max_size(window, min, &layout.size_hints);
+            let upto = |from: u16, max: Option<u16>| -> Vec<u16> {
+                let top = max.unwrap_or(from + 252).min(from + 252);
+                let mut v: Vec<u16> = (from..=top).step_by(7).collect();
+                if v.last() != Some(&top) {
+                    v.push(top);
+                }
+                v
+            };
+            let (ws, hs) = (upto(min.0, max_w), upto(min.1, max_h));
+            let mut sizes: Vec<(u16, u16)> = Vec::new();
+            for &w in &ws {
+                for &h in &hs {
+                    sizes.push((w, h));
+                }
+            }
+            sizes.extend((min.0..=*ws.last().unwrap()).map(|w| (w, min.1)));
+            sizes.extend((min.1..=*hs.last().unwrap()).map(|h| (min.0, h)));
+            for (w, h) in sizes {
+                checked += 1;
+                if !authored_extent(window, layout, u32::from(w), u32::from(h)) {
+                    out.push(format!(
+                        "{} {window:?}: {w}x{h} reflows (min {}x{})",
+                        pack.id, min.0, min.1
+                    ));
+                }
+            }
+        }
+    }
+    assert!(checked > 0);
+    out.truncate(40);
+    assert!(out.is_empty(), "{out:#?}");
+}

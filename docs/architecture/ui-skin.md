@@ -76,8 +76,9 @@ same placement arithmetic. Native input also includes the authored hit
 targets. [ADR 0024](../decisions/0024-size-dynamic-skin-presentation.md)
 defines the size boundary and acknowledgement for authored input. Below
 that boundary, or above the authored geometry budget, the selected pack
-uses an opaque rectangular frame in the pack’s palette. The Host decides
-each control’s order and presentation. The shell mounts native application
+uses an opaque rectangular frame in the pack’s palette. The Host paints
+the pack’s edge bands and their decorative art behind the reflowed content
+at the allocated size. It decides each control’s order and presentation. The shell mounts native application
 controls, paints complete compact icons and draws the Host’s words. On a
 skin switch a floating window requests the new pack’s preferred size. A
 pack without a frame for the window kind uses the rectangular shell.

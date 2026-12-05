@@ -68,7 +68,7 @@ export async function treeLimits(b: Browser): Promise<TreeLimits | undefined> {
     const frame = document.querySelector(
       ".app-frame[data-skin-frame], .app-frame[data-skin-popup]"
     );
-    if (!frame || !frame.querySelector(":is(.skin-tree, .skin-reflow)"))
+    if (!frame?.querySelector(":is(.skin-tree, .skin-reflow)"))
       return Promise.resolve({ none: true });
     const kind = frame.getAttribute("data-skin-frame");
     const popup = frame.getAttribute("data-skin-popup");
@@ -159,23 +159,15 @@ export async function layAuthored(b: Browser, why: string): Promise<boolean> {
     return true;
   }
   if (nativeWayland(b)) {
-    // Wait for the committed layout, whichever it is.
-    await waitUntil(
-      async () => (await skinLayoutOf(b)) !== undefined,
-      WAIT_MS * 2,
-      `${why}: the window laid no skin frame`
-    );
-    const mode = await skinLayoutOf(b);
-    if (mode === "authored") return true;
+    const { mode, size, served } = await settledLayout(b, why);
     // Never a silent pass: the size the window keeps must ask for the
     // layout it lays (ADR 0024), and the compact layout must pass its
     // checks, before the caller's authored checks are left out.
-    const size = await innerSize(b);
-    const served = await servedMode(b, size);
     if (!served || served.want !== mode)
       throw new Error(
         `${why}: ${size.width}x${size.height} lays ${mode}, but ${served?.why ?? "no tree"}`
       );
+    if (mode === "authored") return true;
     const faults = await compactFindings(b);
     if (faults.length > 0)
       throw new Error(`${why}: the reflowed layout fails: ${faults.join("; ")}`);
@@ -189,6 +181,65 @@ export async function layAuthored(b: Browser, why: string): Promise<boolean> {
   if (want.width !== now.width || want.height !== now.height) await sizeWindow(b, want);
   await skinLayoutShown(b, "authored", why);
   return true;
+}
+
+/** One read of the window's committed layout and its viewport, in the same page task. */
+async function layoutNow(b: Browser): Promise<{ mode: string | undefined; size: Size }> {
+  return (await b.execute(() => ({
+    mode:
+      document.querySelector(".app-frame[data-skin-frame]")?.getAttribute("data-skin-layout") ??
+      undefined,
+    size: { width: window.innerWidth, height: window.innerHeight },
+  }))) as { mode: string | undefined; size: Size };
+}
+
+/**
+ * The window's layout once it has settled: its mode and viewport read
+ * together, in one script, and the served limits read for that viewport,
+ * until two reads 250 ms apart agree and the mode is the one the limits ask
+ * for, or `WAIT_MS * 2` passes (then the last read, which the caller judges).
+ * A skin switch commits the new sheet, then lays it out for a snapshot that
+ * agrees with the viewport (`skin_layout.ts`: a disagreeing one shows
+ * reflowed until a later snapshot agrees), so separate reads of the mode and
+ * the size straddled that and failed Alloy's community authored at 788x701
+ * (Linux #83 wl: "lays reflowed, but served min 788x658").
+ */
+async function settledLayout(
+  b: Browser,
+  why: string
+): Promise<{
+  mode: "authored" | "reflowed";
+  size: Size;
+  served: Awaited<ReturnType<typeof servedMode>>;
+}> {
+  const deadline = Date.now() + WAIT_MS * 2;
+  let last = await layoutNow(b);
+  for (;;) {
+    await sleep(250);
+    const now = await layoutNow(b);
+    const steady =
+      now.mode === last.mode &&
+      now.size.width === last.size.width &&
+      now.size.height === last.size.height;
+    last = now;
+    if (now.mode !== "authored" && now.mode !== "reflowed") {
+      if (Date.now() >= deadline) throw new Error(`${why}: the window laid no skin frame`);
+      continue;
+    }
+    const served = steady ? await servedMode(b, now.size) : undefined;
+    // Read again after the limits: a layout that moved while they were read is not settled.
+    const after = steady ? await layoutNow(b) : undefined;
+    const held =
+      after?.mode === now.mode &&
+      after.size.width === now.size.width &&
+      after.size.height === now.size.height;
+    if ((held && served?.want === now.mode) || Date.now() >= deadline)
+      return {
+        mode: now.mode,
+        size: now.size,
+        served: held ? served : await servedMode(b, now.size),
+      };
+  }
 }
 
 /**

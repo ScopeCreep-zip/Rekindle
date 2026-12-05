@@ -138,10 +138,10 @@ fn measured_weight_and_size_reproduce_the_arts_own_words() {
 
 /// xslimfire's tab word box is 53 px: "Communities" in Tahoma Bold 8 px
 /// is 52.8 px (13516 of 2048 units each px) and fits it exactly; 9 px
-/// (59.4) does not. The fit uses the exact advances, never a per-letter
-/// round-up that steps it to 7 px.
+/// (59.4) does not. The served box preserves that 8 px size and
+/// adds room for wider fonts without changing the centre of the words.
 #[test]
-fn xslimfire_communities_tab_fits_the_largest_size_its_box_holds() {
+fn xslimfire_communities_tab_leaves_room_for_wider_fonts() {
     assert_eq!(word_units("Communities", BOLD_WEIGHT), 13516);
     assert_eq!(word_units("Communities", REGULAR_WEIGHT), 11679);
     let main = main_layout("xslimfire");
@@ -158,7 +158,7 @@ fn xslimfire_communities_tab_fits_the_largest_size_its_box_holds() {
         .as_ref()
         .expect("served style");
     assert_eq!(style.align, LabelAlign::Centre);
-    assert_eq!(style.text_box[2], 53);
+    assert_eq!(style.text_box[2], 61);
     assert_eq!(style.size_px, 8);
     assert_eq!(style.weight, BOLD_WEIGHT);
     assert!(fits("Communities", BOLD_WEIGHT, 8, 53));

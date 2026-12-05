@@ -37,6 +37,10 @@ export const StatusText: Component<{ attrs: Record<string, unknown> }> = (props)
     isNetworkConnected()
       ? (statusOptions.find((o) => o.value === authState.status)?.label ?? "")
       : networkLabel();
+  // In flow the input's intrinsic width separates the caption from its
+  // picker. Leave the default room for editing, a message or a route alert.
+  const size = () =>
+    editing() || value() || routeStatus() ? undefined : Math.max(1, shown().length);
   return (
     <div {...props.attrs} class="skin-status">
       <Show when={!editing() && routeStatus()}>
@@ -52,6 +56,7 @@ export const StatusText: Component<{ attrs: Record<string, unknown> }> = (props)
         title={routeStatus()?.text}
         aria-label="Status message"
         placeholder={shown()}
+        size={size()}
         value={value()}
         onInput={(e) => setValue(e.currentTarget.value)}
         onKeyDown={(e) => {

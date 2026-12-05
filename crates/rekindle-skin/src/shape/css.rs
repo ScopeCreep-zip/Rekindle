@@ -264,10 +264,19 @@ pub fn frame_parts(
     for (&window, layout) in &manifest.windows {
         let Some(tree) = &layout.tree else { continue };
         let root = format!(".app-frame[data-skin-window=\"{}\"]", window_attr(window));
+        let mut css = crate::skin_tree::css::tree_css(&root, tree, layout, images, base)?;
+        let compact_root = format!(".app-frame[data-skin-frame=\"{}\"]", window_attr(window));
+        css.push_str(&crate::skin_tree::css::reflow_frame::rules(
+            &compact_root,
+            tree,
+            crate::skin_tree::target::window(layout),
+            images,
+            base,
+        )?);
         trees.push(TreeSheet {
             window,
             popup: None,
-            css: crate::skin_tree::css::tree_css(&root, tree, layout, images, base)?,
+            css,
         });
         // Each popup the window launches: its frame carries
         // `data-skin-popup="<name>"` (plan SK2 P1).

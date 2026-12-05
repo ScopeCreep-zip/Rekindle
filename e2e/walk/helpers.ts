@@ -4,7 +4,7 @@
 // on pointerdown/pointerup) are pressed through W3C pointer actions
 // instead (platform/pointer_input.rs synthesises the full sequence).
 
-import { Key, type Browser } from "webdriverio";
+import { type Browser, Key } from "webdriverio";
 import { errorMessage } from "../../src/utils/error.ts";
 
 type El = Awaited<ReturnType<Browser["$"]>>;
@@ -106,7 +106,7 @@ export async function shown(b: Browser, selector: string, timeout = WAIT_MS): Pr
   const deadline = Date.now() + timeout;
   while (true) {
     for (const el of await b.$$(selector)) {
-      if (await el.isDisplayed()) return el as unknown as El;
+      if (await displayedNow(el)) return el as unknown as El;
     }
     if (Date.now() >= deadline) throw new Error(`${selector} not displayed after ${timeout} ms`);
     await sleep(100);
@@ -128,8 +128,23 @@ export async function gone(b: Browser, selector: string, timeout = WAIT_MS): Pro
  * member list, two `.member-item`s), so this reads every match.
  */
 export async function present(b: Browser, selector: string): Promise<boolean> {
-  for (const el of await b.$$(selector)) if (await el.isDisplayed()) return true;
+  for (const el of await b.$$(selector)) if (await displayedNow(el)) return true;
   return false;
+}
+
+/**
+ * Whether `el`, one match of a `$$` read, is displayed now; a match the page
+ * re-rendered away between the read and this call is not (Linux #83: a skin
+ * switch re-creates the tree, and `isDisplayed` on the old element threw
+ * "stale element reference" in branding). The caller's loop reads `$$` again.
+ */
+async function displayedNow(el: { isDisplayed(): Promise<boolean> }): Promise<boolean> {
+  try {
+    return await el.isDisplayed();
+  } catch (e) {
+    if (/stale element|not attached to the page/i.test(errorMessage(e))) return false;
+    throw e;
+  }
 }
 
 /**
@@ -321,9 +336,9 @@ export async function communityWindowLabel(b: Browser, name: string): Promise<st
     async () => {
       const anchor = (await b.execute(async (n: string) => {
         const w = window as unknown as {
-          __TAURI_INTERNALS__?: { invoke: (cmd: string) => Promise<unknown> };
+          __TAURI_INTERNALS__: { invoke: (cmd: string) => Promise<unknown> };
         };
-        const done = (await w.__TAURI_INTERNALS__!.invoke("get_communities")) as {
+        const done = (await w.__TAURI_INTERNALS__.invoke("get_communities")) as {
           value: { anchor: string; name: string }[];
         };
         return done.value.find((c) => c.name === n)?.anchor ?? "";

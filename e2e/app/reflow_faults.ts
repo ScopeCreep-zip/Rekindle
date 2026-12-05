@@ -22,7 +22,7 @@ function compactFaults(): string[] {
     (element) => element.scrollWidth > element.clientWidth + 1
   );
   result.push(...overflow.map((element) => `Horizontal overflow in ${element.className}`));
-  const icons = Array.from(root.querySelectorAll("[data-reflow-art]"));
+  const icons = Array.from(root.querySelectorAll('[data-reflow-show="icon"][data-reflow-art]'));
   if (
     icons.some((icon) => {
       const style = getComputedStyle(icon);
@@ -60,13 +60,35 @@ function compactFaults(): string[] {
     if ((!art || art === "none") && !el.querySelector("svg")) result.push(`Empty icon ${id(el)}`);
   }
 
-  const send = root.querySelector(".message-input-send-label");
-  if (!send) return result;
-  const text = document.createRange();
-  text.selectNodeContents(send);
-  if (text.getClientRects().length !== 1 || getComputedStyle(send).clipPath !== "none") {
-    result.push("Send label is clipped or wraps");
-  }
+  const findSendFaults = (): string[] => {
+    const sendFaults: string[] = [];
+    const artSend = root.querySelector('[data-skin-role="slot:chatSend"][data-reflow-art]');
+    const target = artSend?.querySelector(".message-input-send-btn");
+    if (artSend && target && seen(artSend)) {
+      const art = artSend.getBoundingClientRect();
+      const press = target.getBoundingClientRect();
+      if (
+        [
+          art.left - press.left,
+          art.right - press.right,
+          art.top - press.top,
+          art.bottom - press.bottom,
+        ].some((delta) => Math.abs(delta) > 0.5)
+      ) {
+        sendFaults.push("Send target does not fill its artwork");
+      }
+    }
+
+    const send = root.querySelector(".message-input-send-label");
+    if (!send || !seen(send)) return sendFaults;
+    const text = document.createRange();
+    text.selectNodeContents(send);
+    if (text.getClientRects().length !== 1 || getComputedStyle(send).clipPath !== "none") {
+      sendFaults.push("Send label is clipped or wraps");
+    }
+    return sendFaults;
+  };
+  result.push(...findSendFaults());
   return result;
 }
 
@@ -194,6 +216,23 @@ function keepFaults(): string[] {
         result.push(`View ${id(v)} fills ${Math.round(w)} of ${Math.round(room)} px`);
     }
   }
+  // The tabs row is as tall as its tallest tab: the row scrolls across, so
+  // in the body's column it could shrink under its tabs and the view below
+  // lay over them (Linux #83 x11: Symbiosis's buddy list at its floor).
+  for (const row of Array.from(root.querySelectorAll('[data-reflow-section="tabs"]')).filter(
+    seen
+  )) {
+    const tall = Math.max(
+      0,
+      ...Array.from(row.children)
+        .filter(seen)
+        .map((c) => c.getBoundingClientRect().height)
+    );
+    if (row.clientHeight + 0.5 < tall)
+      result.push(
+        `Tabs row ${Math.round(row.clientHeight)} px is shorter than its ${Math.round(tall)} px tabs`
+      );
+  }
   // A tab stands in the tabs row wherever the pack nests it (Linux skc46t:
   // Onyx's, laid along its MenuBar, wrapped through the title row).
   for (const t of tabs.filter((t) => t.closest('[data-reflow-section="title"]')))
@@ -248,6 +287,31 @@ function drawFaults(): string[] {
     }
     return false;
   };
+  // The nearest ancestor inside the body that scrolls across.
+  const across = (c: Element): HTMLElement | undefined => {
+    for (let a = c.parentElement; a && a !== port; a = a.parentElement) {
+      const x = getComputedStyle(a).overflowX;
+      if ((x === "auto" || x === "scroll") && a.scrollWidth > a.clientWidth + 1) return a;
+    }
+    return undefined;
+  };
+  const focusRect = (c: HTMLElement): { r: DOMRect; left: number; right: number } => {
+    const row = across(c);
+    const restLeft = row?.scrollLeft ?? 0;
+    const restTop = port.scrollTop;
+    // Reveal a tab as keyboard focus does, then measure against the
+    // scrollport that clips it and restore the capture's scroll position.
+    if (row) c.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const r = c.getBoundingClientRect();
+    const rowBox = row?.getBoundingClientRect();
+    const left = row && rowBox ? rowBox.left + row.clientLeft : inner.left;
+    const right = row ? left + row.clientWidth : inner.right;
+    if (row) {
+      row.scrollLeft = restLeft;
+      port.scrollTop = restTop;
+    }
+    return { r, left, right };
+  };
   const was = document.activeElement as HTMLElement | null;
   // Focus selects nothing: an unselected tab keeps its panel.
   const keepTab = (event: Event): void => {
@@ -269,12 +333,11 @@ function drawFaults(): string[] {
         s.outlineStyle === "none"
           ? 4
           : Math.max(0, parseFloat(s.outlineWidth) + (parseFloat(s.outlineOffset) || 0));
-      const r = c.getBoundingClientRect();
-      if (r.width === 0 || r.right < inner.left || r.left > inner.right) continue;
-      if (clippedAway(c)) continue;
-      if (r.left - ring < inner.left - 0.5 || r.right + ring > inner.right + 0.5)
+      const { r, left, right } = focusRect(c);
+      if (r.width === 0 || clippedAway(c)) continue;
+      if (r.left - ring < left - 0.5 || r.right + ring > right + 0.5)
         result.push(
-          `Control ${id(c)} leaves its ${ring} px focus ring no room at the body's edge (x ${Math.round(r.left)}-${Math.round(r.right)}, body ${Math.round(inner.left)}-${Math.round(inner.right)})`
+          `Control ${id(c)} leaves its ${ring} px focus ring no room at the body's edge (x ${Math.round(r.left)}-${Math.round(r.right)}, scrollport ${Math.round(left)}-${Math.round(right)})`
         );
     }
   } finally {

@@ -103,13 +103,14 @@ fn label(node: &SkinNode) -> Option<String> {
 struct Resources<'a> {
     base: &'a str,
     images: &'a BTreeMap<String, Vec<u8>>,
+    popups: &'a BTreeMap<String, PopupLayout>,
 }
 
-/// Compact art must be a complete image in every state. In particular a
-/// sliced control has words or chrome spread across its pieces.
-fn icon_piece(set: &NodePieces) -> Option<&NodePiece> {
+/// A control may reuse a complete image in every state. A sliced control
+/// can have words or chrome spread across its pieces.
+fn complete_piece(set: &NodePieces, max: (u16, u16)) -> Option<&NodePiece> {
     let piece = set.values().next()?;
-    (set.len() == 1 && (1..=48).contains(&piece.width) && (1..=48).contains(&piece.height))
+    (set.len() == 1 && (1..=max.0).contains(&piece.width) && (1..=max.1).contains(&piece.height))
         .then_some(piece)
 }
 
@@ -122,18 +123,30 @@ impl Resources<'_> {
         })
     }
 
-    fn icon(&self, art: &NodeArt) -> Option<ReflowArt> {
+    fn art(&self, art: &NodeArt, max: (u16, u16)) -> Option<ReflowArt> {
         Some(ReflowArt {
-            normal: self.piece(icon_piece(&art.normal)?)?,
+            normal: self.piece(complete_piece(&art.normal, max)?)?,
             states: art
                 .states
                 .iter()
-                .map(|(&state, set)| Some((state, self.piece(icon_piece(set)?)?)))
+                .map(|(&state, set)| Some((state, self.piece(complete_piece(set, max)?)?)))
                 .collect::<Option<_>>()?,
             refused: match &art.refused {
-                Some(set) => Some(self.piece(icon_piece(set)?)?),
+                Some(set) => Some(self.piece(complete_piece(set, max)?)?),
                 None => None,
             },
+        })
+    }
+
+    fn opens_info(&self, node: &SkinNode) -> bool {
+        node.presses().any(|trigger| {
+            let SkinAction::LaunchPopup(launch) = &trigger.run else {
+                return false;
+            };
+            self.popups.get(&launch.popup).is_some_and(|popup| {
+                super::community_row::find(&popup.tree.root, &|n| n.role == NodeRole::InfoView)
+                    .is_some()
+            })
         })
     }
 }
@@ -201,7 +214,13 @@ fn show(
             | R::Drag
     ) || node.resize_edge().is_some();
     if mount {
-        return (S::Mount, None, None);
+        let art = if node.role == R::Slot(SlotKey::ChatSend) {
+            node.paint_art()
+                .and_then(|art| resources.art(art, (96, 52)))
+        } else {
+            None
+        };
+        return (S::Mount, None, art);
     }
     // A part's presses are its parent's (`SkinNode::presses`): Classic's
     // `FileMenu` is the press region of the `XfireMenuText` title that
@@ -242,6 +261,14 @@ fn show(
     {
         return (S::Icon, label(node), None);
     }
+    if resources.opens_info(node) && node.label.is_none() {
+        if let Some(art) = node
+            .paint_art()
+            .and_then(|art| resources.art(art, (96, 120)))
+        {
+            return (S::Text, label(node), Some(art));
+        }
+    }
     // Prefer words to bitmap text. A window caption button can use its
     // complete, bounded icon, with the Host's words as its accessible name.
     let indicator = matches!(node.role, R::Lamp(_) | R::TalkingState)
@@ -255,12 +282,12 @@ fn show(
         let legible = !window_control(node)
             || node
                 .paint_art()
-                .and_then(|art| icon_piece(&art.normal))
+                .and_then(|art| complete_piece(&art.normal, (48, 48)))
                 .is_some_and(|p| p.width >= 8 && p.height >= 8);
         if let Some(icon) = node
             .paint_art()
             .filter(|_| legible)
-            .and_then(|art| resources.icon(art))
+            .and_then(|art| resources.art(art, (48, 48)))
         {
             return (S::Icon, label(node), Some(icon));
         }
@@ -337,7 +364,11 @@ pub(crate) fn serve(
     base: &str,
     images: &BTreeMap<String, Vec<u8>>,
 ) -> SkinReflow {
-    let resources = Resources { base, images };
+    let resources = Resources {
+        base,
+        images,
+        popups,
+    };
     let mut nodes = Vec::new();
     walk(
         &tree.root,

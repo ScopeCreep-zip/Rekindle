@@ -30,6 +30,7 @@ import {
 } from "../../brand_marks.ts";
 import { type Peer, startFleet, stopFleet } from "../../fleet.ts";
 import { applySkin, createIdentity, newUser, skinShown, type User } from "../../journeys.ts";
+import { floorBelowMin } from "../../pack-roles.ts";
 import { compactFindings } from "../../reflow_faults.ts";
 import { shot } from "../../shots.ts";
 import { openSkinWindows, type SkinWindow } from "../../skin_windows.ts";
@@ -130,6 +131,17 @@ async function markFindings(w: SkinWindow, file: string, marks: string[]): Promi
   await check("authored");
   const limits = await treeLimits(browser);
   if (!limits) return found;
+  // ADR 0024: a window lays reflowed only below its validated minimum, and
+  // the desktop holds it at its floor. Where the floor is that minimum (the
+  // pack's reflow is not usable smaller, `pack_floor`), the window always
+  // lays authored: there is no reflowed layout to check (Linux #83 x11:
+  // Symbiosis's chat, floor = min 407x293).
+  if (!floorBelowMin(limits)) {
+    console.log(
+      `[branding] ${file} ${w.label}: floor ${limits.floor.width}x${limits.floor.height} is its minimum ${limits.min.width}x${limits.min.height}; it never lays reflowed, so only authored is checked`
+    );
+    return found;
+  }
   await sizeWindow(browser, squeezedSize(limits));
   await skinLayoutShown(browser, "reflowed", `${file} ${w.label} squeezed`);
   await check("reflowed");

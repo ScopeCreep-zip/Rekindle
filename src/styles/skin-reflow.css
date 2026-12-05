@@ -46,6 +46,12 @@
     padding: calc(var(--reflow-grip-zone) - 1px);
   }
 
+  .skin-reflow > .skin-frame {
+    pointer-events: none;
+    overflow: hidden;
+    isolation: isolate;
+  }
+
   .skin-reflow-body {
     container: skin-reflow / inline-size;
     display: flex;
@@ -87,7 +93,13 @@
    * crit49 T38: wrapped boxed tabs at the buddy list's floor); a focused
    * tab scrolls into view (`scroll-margin`). The Host budgets the row as
    * one (`rekindle_skin::skin_tree::reflow_rows`). */
+  /* Never shorter than its tabs: a scroll container's automatic minimum
+   * block size is 0, so in the body's column the row shrank under its tabs
+   * and the view below lay over them (Linux #83 x11: Symbiosis's buddy list
+   * at its 240 x 382 floor, XfireView over ButtonFriendsTab). Only the
+   * content section gives up room; the body scrolls below that. */
   .skin-reflow-section[data-reflow-section="tabs"] {
+    flex: none;
     flex-wrap: nowrap;
     overflow-x: auto;
     overflow-y: hidden;
@@ -120,12 +132,34 @@
     white-space: nowrap;
   }
 
-  /* Send lays as every reflowed control does (the Host's words over the
-   * theme, ADR 0024); no control in a slot draws pack art (the
-   * generated slot guard, the note at the end of this file). */
+  /* A Send slot can carry complete artwork served by the Host. Its native
+   * button takes the whole hit target while the image supplies the label. */
   .skin-reflow [data-skin-role^="slot:"] .message-input-send-btn {
     border: 1px solid var(--color-xfire-border);
     background: var(--color-xfire-bg-secondary);
+  }
+
+  .skin-reflow [data-skin-role="slot:chatSend"][data-reflow-art] .message-input-send-btn {
+    position: absolute;
+    inset: 0;
+    inline-size: 100%;
+    block-size: 100%;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+
+  .skin-reflow [data-skin-role="slot:chatSend"][data-reflow-art]:not(:has(.message-input-send-btn)) {
+    display: none;
+  }
+
+  .skin-reflow [data-skin-role="slot:chatSend"][data-reflow-art] .message-input-send-label {
+    display: none;
+  }
+
+  .skin-reflow [data-skin-role="slot:chatSend"][data-reflow-art]:has(.message-input-send-btn:disabled) {
+    background-image: var(--reflow-art-disabled, var(--reflow-art));
   }
 
   .skin-reflow .chat-peer-status {
@@ -247,6 +281,23 @@
     background-repeat: no-repeat;
     background-position: center;
     image-rendering: pixelated;
+  }
+
+  /* An Info launcher retains its full image inside the Host's worded
+   * target. Its words still size the target and name it for accessibility. */
+  .skin-reflow [data-skin-role="slot:chatSend"][data-reflow-art] {
+    min-block-size: clamp(24px, var(--reflow-art-h), 3rem);
+    background-size: auto min(100%, var(--reflow-art-h));
+  }
+
+  .skin-reflow [data-reflow-show="text"][data-reflow-art] {
+    min-inline-size: 24px;
+    min-block-size: 24px;
+    background-size: contain;
+  }
+
+  .skin-reflow [data-reflow-show="text"][data-reflow-art] > .skin-reflow-label {
+    visibility: hidden;
   }
 
   .skin-reflow [data-reflow-art]:hover {
@@ -409,7 +460,7 @@
       :has([data-reflow-show="cover"])
     ) {
     border: 1px solid var(--color-xfire-border);
-    background: var(--color-xfire-bg-secondary);
+    background-color: var(--color-xfire-bg-secondary);
   }
 
   /* The pack's drag strip stays the window's grip, the width the title band leaves. */
@@ -479,8 +530,8 @@
   }
 }
 
-/* No app control in a reflowed window draws pack art: the controls (Send,
- * Call, a form's buttons) lay as every reflowed control does, the Host's
+/* App controls in reflow ignore authored region styles. A Send slot with
+ * Host-served artwork draws it on the slot itself. Other controls draw the Host's
  * words over the theme (ADR 0024). The guard is generated (`rekindle-skin`
  * `regions::css::slot_guard`, `generated/regions/<family>-a11y.css`): on
  * `.skin-reflow` every control region's image properties are `none` and its
