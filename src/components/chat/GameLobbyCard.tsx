@@ -7,6 +7,7 @@ import {
   onMount,
   Show,
 } from "solid-js";
+import { Portal } from "solid-js/web";
 import { subscribeGroupDmEvents, type UnlistenFn } from "../../ipc/channels";
 import { commands, type LobbyRefusal, type LobbyVerdict, type LobbyView } from "../../ipc/commands";
 import { authState } from "../../stores/auth.store";
@@ -36,9 +37,11 @@ const refusal = (v: LobbyVerdict): string | null => (v.allowed ? null : REFUSAL[
  * the game we are shown in). `lobby_get` on mount, then the `groupDm`
  * `lobby` event.
  */
-const GameLobbyCard: Component<{ groupId: string; memberNames: Record<string, string> }> = (
-  props
-) => {
+const GameLobbyCard: Component<{
+  groupId: string;
+  memberNames: Record<string, string>;
+  compactRow: () => HTMLElement | undefined;
+}> = (props) => {
   const [lobby, setLobby] = createSignal<LobbyView | null>(null);
   const [error, setError] = createSignal<string | null>(null);
   // The server a launch names (host:port); blank lets the Host take our
@@ -107,7 +110,7 @@ const GameLobbyCard: Component<{ groupId: string; memberNames: Record<string, st
     </>
   );
 
-  return (
+  const card = (
     <section class="game-lobby" aria-label="Game lobby">
       <Show
         when={lobby()}
@@ -200,6 +203,12 @@ const GameLobbyCard: Component<{ groupId: string; memberNames: Record<string, st
         )}
       </Show>
     </section>
+  );
+
+  return (
+    <Show when={props.compactRow()} fallback={card}>
+      {(row) => <Portal mount={row()}>{card}</Portal>}
+    </Show>
   );
 };
 

@@ -28,6 +28,7 @@ import SkinTreeWindow from "../../components/skin-tree/SkinTreeWindow";
 import { SlotMount } from "../../components/skin-tree/slots";
 import Titlebar from "../../components/titlebar/Titlebar";
 import { subscribeGroupChatEvents } from "../../handlers/group-dm.handlers";
+import { skinLayoutMode } from "../../hooks/skin_layout";
 import { skinAuthorsGroupCall, skinShell } from "../../hooks/useSkin";
 import { startEventStream, type UnlistenFn } from "../../ipc/channels";
 import { authState } from "../../stores/auth.store";
@@ -96,6 +97,8 @@ const GroupChat: Component<{ groupId: string }> = (props) => {
   });
 
   const held = createMemo(() => !!group() && !group().pending);
+  const [lobbyRow, setLobbyRow] = createSignal<HTMLDivElement>();
+  const compactLobbyRow = () => (skinLayoutMode() === "reflowed" ? lobbyRow() : undefined);
 
   // The message our next send replies to (plan G-replies), from a bubble's
   // Reply; cleared once sent or dismissed.
@@ -185,11 +188,8 @@ const GroupChat: Component<{ groupId: string }> = (props) => {
         )}
       </Show>
       <div id="main-content" tabindex="-1" class="window-main">
-        {/* The chat area is one mount (one Portal, one container) holding, in
-         *  this order, the group's own controls (members, timer, rename,
-         *  invite, leave and its lobby) and then the messages: two mounts append
-         *  in effect order, and a skin re-applied could draw the messages
-         *  above the controls. */}
+        {/* One chat-area mount keeps the header, compact lobby row and
+         * transcript in order when the skin changes. */}
         <SlotMount slot="chatArea">
           <div class="group-chat-header">
             <ul class="group-chat-members" aria-label={`Members of ${name()}`} title={memberList()}>
@@ -291,10 +291,15 @@ const GroupChat: Component<{ groupId: string }> = (props) => {
                 Leave
               </button>
               <Show when={held()}>
-                <GameLobbyCard groupId={groupId} memberNames={memberNames()} />
+                <GameLobbyCard
+                  groupId={groupId}
+                  memberNames={memberNames()}
+                  compactRow={compactLobbyRow}
+                />
               </Show>
             </div>
           </div>
+          <div data-chat-row="game-lobby" ref={setLobbyRow} />
           <Show when={roomError()}>
             {(message) => (
               <div class="form-error group-chat-error" role="alert">

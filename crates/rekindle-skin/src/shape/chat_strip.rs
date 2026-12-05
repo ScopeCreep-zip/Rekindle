@@ -12,6 +12,15 @@ const MEMBER_WIDTH: i32 = 62;
 const MEMBER_GAP: i32 = 4;
 const MEMBER_LINE: i32 = 14;
 const ACTION_LINE: i32 = 24;
+const LOBBY_WIDTH: i32 = 112;
+const LOBBY_ROW: &str = r#"[data-chat-row="game-lobby"]"#;
+
+/// The lobby shares the authored action strip and has a row in reflow.
+#[derive(Clone, Copy)]
+pub(crate) enum Layout {
+    Authored,
+    Reflowed,
+}
 
 // Timer, Rename (or its input), Call, Invite, Leave and Host a game lobby.
 const ACTIONS: [(&str, i32); 6] = [
@@ -22,11 +31,11 @@ const ACTIONS: [(&str, i32); 6] = [
     (".group-chat-leave", 44),
     (
         ".game-lobby:not(:has(.game-lobby-title, .game-lobby-error))",
-        112,
+        LOBBY_WIDTH,
     ),
 ];
 
-fn items(width: i32) -> impl Iterator<Item = (i32, i32, i32)> {
+fn items(width: i32, layout: Layout) -> impl Iterator<Item = (i32, i32, i32)> {
     let room = (width - 2 * PAD_X).max(1);
     let per_line = ((room + MEMBER_GAP) / (MEMBER_WIDTH + MEMBER_GAP)).max(1);
     let mut y = PAD_Y
@@ -34,9 +43,13 @@ fn items(width: i32) -> impl Iterator<Item = (i32, i32, i32)> {
             * MEMBER_LINE
         + GAP_Y;
     let mut x = 0;
-    ACTIONS.into_iter().map(move |(_, w)| {
+    ACTIONS.into_iter().enumerate().map(move |(i, (_, w))| {
         let w = room.min(w);
-        if x != 0 && x + w > room {
+        let separate_lobby = matches!(layout, Layout::Reflowed) && i == ACTIONS.len() - 1;
+        if separate_lobby {
+            x = 0;
+            y += ACTION_LINE + PAD_Y;
+        } else if x != 0 && x + w > room {
             x = 0;
             y += ACTION_LINE + GAP_Y;
         }
@@ -46,9 +59,10 @@ fn items(width: i32) -> impl Iterator<Item = (i32, i32, i32)> {
     })
 }
 
-/// The height required by the group chat controls for a full roster.
-pub(crate) fn height(width: i32) -> i32 {
-    items(width).last().unwrap().1 + ACTION_LINE + PAD_Y
+/// The height required by the group chat controls for a full roster and
+/// the idle lobby. An active lobby takes its natural height in the scroller.
+pub(crate) fn height(width: i32, layout: Layout) -> i32 {
+    items(width, layout).last().unwrap().1 + ACTION_LINE + PAD_Y
 }
 
 /// Emit the same item sizes that the Host uses in its geometry checks.
@@ -76,6 +90,14 @@ pub(crate) fn css(out: &mut String) {
         )
         .unwrap();
     }
+    writeln!(
+        out,
+        "{LOBBY_ROW}:not(:has(.game-lobby)) {{ display: none; }}\n\
+         .skin-reflow {LOBBY_ROW} {{ flex: none; padding: 0 {PAD_X}px {PAD_Y}px; overflow-wrap: anywhere; }}\n\
+         .skin-reflow {LOBBY_ROW} .game-lobby {{ padding: 0; border: 0; }}\n\
+         .skin-reflow {LOBBY_ROW} .game-lobby > button {{ align-self: start; inline-size: min(100%, {LOBBY_WIDTH}px); min-block-size: {ACTION_LINE}px; }}"
+    )
+    .unwrap();
     out.push_str("}\n");
 }
 

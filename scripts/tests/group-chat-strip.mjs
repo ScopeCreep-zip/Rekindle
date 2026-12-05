@@ -7,6 +7,10 @@ const group = readFileSync(
   "utf8"
 );
 const tree = readFileSync(new URL("../../src/styles/skin-tree.css", import.meta.url), "utf8");
+const lobby = readFileSync(
+  new URL("../../src/components/chat/GameLobbyCard.tsx", import.meta.url),
+  "utf8"
+);
 
 test("Leave and the idle lobby share the group action strip", () => {
   const header = group.slice(
@@ -32,6 +36,16 @@ test("group action hit targets keep their size when the strip wraps", () => {
     css,
     /\.group-chat-header\s+button\s*\{[^}]*flex:\s*none;[^}]*min-block-size:\s*24px;/
   );
+});
+
+test("compact group chat mounts the same lobby below the header and above the transcript", () => {
+  assert.match(
+    group,
+    /<GameLobbyCard[^>]*compactRow=\{compactLobbyRow\}[^>]*\/>\s*<\/Show>\s*<\/div>\s*<\/div>\s*<div data-chat-row="game-lobby" ref=\{setLobbyRow\} \/>[\s\S]*<MessageList/
+  );
+  assert.equal([...group.matchAll(/<GameLobbyCard\b/g)].length, 1);
+  assert.match(lobby, /<Portal mount=\{row\(\)\}>\{card\}<\/Portal>/);
+  assert.match(lobby, /<Show when=\{props\.compactRow\(\)\} fallback=\{card\}>/);
 });
 
 test("authored and compact chat both budget space for the group strip", () => {

@@ -281,7 +281,8 @@ fn shells(
                     (shell.max_width, shell.max_height) =
                         shape::max_size(t.window, min, &layout.size_hints);
                     if let Some(reflow) = &shell.reflow {
-                        let flow = crate::skin_tree::reflow_rows::flow_of(reflow, &shell.root);
+                        let flow =
+                            crate::skin_tree::reflow_rows::flow_of(t.window, reflow, &shell.root);
                         let floor = crate::skin_tree::reflow_rows::pack_floor(t.window, min, &flow);
                         let budget = crate::skin_tree::reflow_rows::served(&flow, floor.0);
                         (shell.floor_width, shell.floor_height) = floor;
@@ -458,7 +459,7 @@ fn window_floor(
     };
     let shell = tree.shell(window, min, Vec::new());
     let reflow = crate::skin_tree::reflow::serve(tree, &layout.popups, base, images);
-    let flow = crate::skin_tree::reflow_rows::flow_of(&reflow, &shell.root);
+    let flow = crate::skin_tree::reflow_rows::flow_of(window, &reflow, &shell.root);
     Ok(crate::skin_tree::reflow_rows::pack_floor(
         window, min, &flow,
     ))

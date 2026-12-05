@@ -21,7 +21,7 @@ fn shells() -> Vec<(&'static str, rekindle_types::dto::skin_tree::SkinShell)> {
 }
 
 fn flow_at(shell: &rekindle_types::dto::skin_tree::SkinShell) -> super::Flow<'_> {
-    super::flow_of(shell.reflow.as_ref().unwrap(), &shell.root)
+    super::flow_of(shell.window, shell.reflow.as_ref().unwrap(), &shell.root)
 }
 
 /// Linux crit49 (item 3): Symbiosis's reflowed group chat at 407 x 301
@@ -56,19 +56,36 @@ fn every_builtin_flow_is_usable_at_its_floor_below_its_authored_minimum() {
 }
 
 /// At the old 407 px width Symbiosis's compact layout reserves the full
-/// roster, action rows and transcript in its chat section.
+/// roster, action rows, separate lobby and transcript in its chat section.
 #[test]
 fn the_budget_includes_symbiosis_reflowed_group_header() {
     let (_, shell) = shells()
         .into_iter()
         .find(|(p, s)| *p == "symbiosis" && s.window == SkinWindow::Chat)
         .unwrap();
-    let flow = super::flow_of(shell.reflow.as_ref().unwrap(), &shell.root);
+    let flow = flow_at(&shell);
     use rekindle_types::dto::skin_reflow::ReflowSection;
     assert!(flow
         .budget(407)
         .sections
-        .contains(&(ReflowSection::Content, 164)));
+        .contains(&(ReflowSection::Content, 192)));
+}
+
+/// At wide reflowed sizes all header actions fit on one line. The lobby
+/// still needs a line of its own between that header and the transcript.
+#[test]
+fn every_compact_chat_budgets_a_separate_lobby_row_at_wide_sizes() {
+    use rekindle_types::dto::skin_reflow::ReflowSection;
+    let short: Vec<_> = shells()
+        .into_iter()
+        .filter(|(_, shell)| shell.window == SkinWindow::Chat)
+        .filter_map(|(pack, shell)| {
+            let budget = flow_at(&shell).budget(700);
+            (!budget.sections.contains(&(ReflowSection::Content, 150)))
+                .then_some((pack, budget.sections))
+        })
+        .collect();
+    assert!(short.is_empty(), "{short:?}");
 }
 
 /// The lead (PR 54 item 2): the floor exists only for reflow below a

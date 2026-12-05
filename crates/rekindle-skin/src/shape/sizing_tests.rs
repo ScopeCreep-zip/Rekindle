@@ -109,6 +109,7 @@ fn every_builtin_chat_area_holds_the_transcript_minimum_at_its_smallest_authored
         let transcript = area
             - i64::from(super::super::chat_strip::height(
                 i32::try_from(width).unwrap(),
+                super::super::chat_strip::Layout::Authored,
             ));
         if transcript < i64::from(super::TRANSCRIPT_MINIMUM) {
             short.push(format!("{} at {w}x{h}: transcript {transcript}", pack.id));

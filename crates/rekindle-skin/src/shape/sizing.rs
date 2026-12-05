@@ -3,6 +3,7 @@
 use rekindle_types::dto::skin::{SkinWindow, WindowLayout, WindowSizeHints};
 use rekindle_types::dto::skin_tree::{NodeRole, SlotKey};
 
+use super::chat_strip;
 use super::{content_area, min_window, MAX_WINDOW_HEIGHT, MAX_WINDOW_WIDTH};
 
 /// The direct conversation's status row at the authored width.
@@ -26,8 +27,11 @@ pub fn content_minimum(window: SkinWindow) -> (u16, u16) {
         // Both conversation kinds share this frame. Budget for the larger
         // header, with a full group roster and all of the Host's actions.
         SkinWindow::Chat => {
-            let group_strip = u16::try_from(super::chat_strip::height(CONVERSATION_WIDTH.into()))
-                .expect("group strip height fits in u16");
+            let group_strip = u16::try_from(chat_strip::height(
+                CONVERSATION_WIDTH.into(),
+                chat_strip::Layout::Authored,
+            ))
+            .expect("group strip height fits in u16");
             (
                 CONVERSATION_WIDTH,
                 group_strip.max(CONVERSATION_CHROME) + TRANSCRIPT_MINIMUM,

@@ -8,6 +8,7 @@
 
 use std::collections::BTreeMap;
 
+use rekindle_types::dto::skin::SkinWindow;
 use rekindle_types::dto::skin_action::{SkinAction, SkinEvent};
 use rekindle_types::dto::skin_reflow::{
     ReflowBudget, ReflowNode, ReflowRow, ReflowSection, ReflowShow, SkinReflow,
@@ -92,6 +93,7 @@ fn index<'a>(
 
 /// One window's flow: each section's top-level nodes in served order.
 pub struct Flow<'a> {
+    window: SkinWindow,
     pub sections: Vec<(ReflowSection, Vec<&'a ShellNode>)>,
     pub served: BTreeMap<&'a str, &'a ReflowNode>,
     /// Whether the window has resize grips (its body is inset by them).
@@ -100,7 +102,7 @@ pub struct Flow<'a> {
 
 /// The flow `flowOf` lays for `reflow` over `root`.
 #[must_use]
-pub fn flow_of<'a>(reflow: &'a SkinReflow, root: &'a [ShellNode]) -> Flow<'a> {
+pub fn flow_of<'a>(window: SkinWindow, reflow: &'a SkinReflow, root: &'a [ShellNode]) -> Flow<'a> {
     let mut by_id = BTreeMap::new();
     index(root, None, &mut by_id);
     let served: BTreeMap<&str, &ReflowNode> =
@@ -148,6 +150,7 @@ pub fn flow_of<'a>(reflow: &'a SkinReflow, root: &'a [ShellNode]) -> Flow<'a> {
         }
     }
     Flow {
+        window,
         sections,
         served,
         grips,
@@ -271,7 +274,7 @@ impl Flow<'_> {
                         i32::from(art.normal.height).clamp(size::TARGET, size::EDIT.1),
                     )
                 } else {
-                    mount(n, avail)
+                    mount(self.window, n, avail)
                 }
             }
         }
@@ -364,9 +367,11 @@ impl Flow<'_> {
 }
 
 /// A mount's box: the shell's own content at its compact floor.
-fn mount(n: &ShellNode, avail: i32) -> Option<Item> {
+fn mount(window: SkinWindow, n: &ShellNode, avail: i32) -> Option<Item> {
     use rekindle_types::dto::skin_tree::NodeRole;
     use rekindle_types::dto::skin_tree_role::SlotKey;
+
+    use crate::shape::chat_strip;
     let whole = |h| {
         Some(Item {
             w: avail,
@@ -375,9 +380,14 @@ fn mount(n: &ShellNode, avail: i32) -> Option<Item> {
         })
     };
     match n.role {
-        NodeRole::Slot(SlotKey::ChatArea) => whole(
-            crate::shape::chat_strip::height(avail) + i32::from(crate::shape::TRANSCRIPT_MINIMUM),
-        ),
+        NodeRole::Slot(SlotKey::ChatArea) => {
+            let layout = if window == SkinWindow::Chat {
+                chat_strip::Layout::Reflowed
+            } else {
+                chat_strip::Layout::Authored
+            };
+            whole(chat_strip::height(avail, layout) + i32::from(crate::shape::TRANSCRIPT_MINIMUM))
+        }
         NodeRole::Slot(SlotKey::TypingNotice) => whole(0),
         NodeRole::Slot(SlotKey::ChatEdit) => Some(Item {
             w: size::EDIT.0,
