@@ -77,7 +77,7 @@ const CommunityWindow: Component = () => {
             when={!vm.leftReason()}
             fallback={
               <main class="community-main community-left" id="main-content" tabindex="-1">
-                <div class="removal-banner" role="status">
+                <div class="removal-banner" id="community-left-notice" role="status">
                   {vm.leftReason()}
                 </div>
                 <SlotMount slot="chatEdit">
@@ -89,6 +89,7 @@ const CommunityWindow: Component = () => {
                     sendButton
                     disabled
                     disabledMessage={postingDisabledReason(undefined, undefined, vm.leftReason())}
+                    disabledNoticeId="community-left-notice"
                   />
                 </SlotMount>
               </main>

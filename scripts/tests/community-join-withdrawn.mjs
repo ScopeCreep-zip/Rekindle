@@ -116,6 +116,7 @@ after(async () => {
 function assertComposerBlocked(community, channel, reason, leftReason) {
   const disabledMessage = postingDisabledReason(community, channel, leftReason);
   assert.equal(disabledMessage, reason);
+  const noticeId = leftReason ? "community-left-notice" : undefined;
   const html = renderToString(() =>
     MessageInput({
       label: "Message #general",
@@ -124,6 +125,7 @@ function assertComposerBlocked(community, channel, reason, leftReason) {
       sendButton: true,
       disabled: disabledMessage !== undefined,
       disabledMessage,
+      disabledNoticeId: noticeId,
       onSend() {},
     })
   );
@@ -135,9 +137,20 @@ function assertComposerBlocked(community, channel, reason, leftReason) {
   for (const control of [composer, ...buttons]) {
     assert.match(control, / disabled(?: |>)/);
     assert.ok(control.includes('aria-disabled="true"'));
-    assert.ok(control.includes(`aria-description="${reason}"`));
+    if (noticeId) {
+      assert.ok(control.includes(`aria-describedby="${noticeId}"`));
+      assert.ok(control.includes('data-disabled-by="shell"'));
+      assert.doesNotMatch(control, / aria-description=/);
+    } else {
+      assert.ok(control.includes(`aria-description="${reason}"`));
+    }
   }
-  assert.ok(composer.includes(`placeholder="${reason}"`));
+  if (noticeId) {
+    assert.doesNotMatch(composer, / placeholder=/);
+    assert.ok(!html.includes(reason));
+  } else {
+    assert.ok(composer.includes(`placeholder="${reason}"`));
+  }
 }
 
 test("the Host withdrawal ends the open window's key wait even if another key status arrives", () => {
@@ -228,9 +241,14 @@ test("a voluntary departure drops the row and publishes a terminal posting reaso
   });
   assert.equal(communityState.communities[community], undefined);
   assert.equal(toasts.length, beforeLeave);
-  assertComposerBlocked(undefined, undefined, reason, communityState.leftPostingReasons[community]);
+  assert.equal(communityState.leftPostingReasons[community], reason);
   reduceSubscriptionMembership({ membership: { selfJoined: { community, name: "Left Hall" } } });
   assert.equal(communityState.leftPostingReasons[community], undefined);
+});
+
+test("the left composer dims every control and references the single departure notice", () => {
+  const reason = "You left this community.";
+  assertComposerBlocked(undefined, undefined, reason, reason);
 });
 
 test("the composer and Send share the Host's posting reason through device catch-up", () => {

@@ -117,8 +117,9 @@ const MessageInput: Component<MessageInputProps> = (props) => {
   // the composer stays, every control disabled with the reason (never-hide).
   const blocked = slowmode.effectiveDisabled;
   const sendDisabled = () => blocked() || !canSend(body());
-  const blockedReason = (): string | undefined =>
-    blocked() ? slowmode.effectiveDisabledMessage() : undefined;
+  const notice = () => (blocked() ? props.disabledNoticeId : undefined);
+  const inlineReason = () =>
+    blocked() && !notice() ? slowmode.effectiveDisabledMessage() : undefined;
 
   createEffect(() => {
     if (!blocked()) return;
@@ -155,9 +156,11 @@ const MessageInput: Component<MessageInputProps> = (props) => {
             type="button"
             disabled={blocked()}
             aria-disabled={blocked()}
-            title={blockedReason() ?? "Attach file"}
+            title={inlineReason() ?? "Attach file"}
             aria-label="Attach file"
-            aria-description={blockedReason()}
+            aria-description={inlineReason()}
+            aria-describedby={notice()}
+            data-disabled-by={notice() ? "shell" : undefined}
             onClick={() => void handleAttachClick()}
           >
             <SkinGlyph name="paperclip" />
@@ -168,7 +171,7 @@ const MessageInput: Component<MessageInputProps> = (props) => {
             class={`message-input-mic-btn ${recorder.recording() ? "message-input-mic-btn-active" : ""}`}
             type="button"
             title={
-              blockedReason() ??
+              inlineReason() ??
               (recorder.recording()
                 ? "Release to send (mousedown to record)"
                 : "Hold to record voice")
@@ -181,7 +184,9 @@ const MessageInput: Component<MessageInputProps> = (props) => {
             aria-pressed={recorder.recording()}
             disabled={blocked()}
             aria-disabled={blocked()}
-            aria-description={blockedReason()}
+            aria-description={inlineReason()}
+            aria-describedby={notice()}
+            data-disabled-by={notice() ? "shell" : undefined}
             onMouseDown={() => void recorder.startRecording()}
             onMouseUp={() => void recorder.stopRecording(true)}
             onMouseLeave={() => recorder.recording() && void recorder.stopRecording(true)}
@@ -206,9 +211,11 @@ const MessageInput: Component<MessageInputProps> = (props) => {
             type="button"
             disabled={blocked()}
             aria-disabled={blocked()}
-            title={blockedReason() ?? "Insert emoji"}
+            title={inlineReason() ?? "Insert emoji"}
             aria-label="Insert emoji"
-            aria-description={blockedReason()}
+            aria-description={inlineReason()}
+            aria-describedby={notice()}
+            data-disabled-by={notice() ? "shell" : undefined}
             aria-pressed={showEmojiPicker()}
           >
             <SkinGlyph name="emoticon" />
@@ -231,11 +238,15 @@ const MessageInput: Component<MessageInputProps> = (props) => {
           ref={(el) => (textareaRef = el)}
           class={`message-input message-input-field ${props.editMode ? "message-input-editing" : ""}`}
           placeholder={
-            blockedReason() ?? (props.editMode ? "Edit your message..." : "Type a message...")
+            notice()
+              ? undefined
+              : (inlineReason() ?? (props.editMode ? "Edit your message..." : "Type a message..."))
           }
           disabled={blocked()}
           aria-disabled={blocked()}
-          aria-description={blockedReason()}
+          aria-description={inlineReason()}
+          aria-describedby={notice()}
+          data-disabled-by={notice() ? "shell" : undefined}
           value={props.disabled ? "" : body()}
           onInput={onInput}
           onKeyDown={onKeyDown}
@@ -258,8 +269,10 @@ const MessageInput: Component<MessageInputProps> = (props) => {
               type="button"
               disabled={sendDisabled()}
               aria-disabled={sendDisabled()}
-              title={blockedReason()}
-              aria-description={blockedReason()}
+              title={inlineReason()}
+              aria-description={inlineReason()}
+              aria-describedby={notice()}
+              data-disabled-by={notice() ? "shell" : undefined}
               onClick={() => {
                 send();
                 textareaRef?.focus();

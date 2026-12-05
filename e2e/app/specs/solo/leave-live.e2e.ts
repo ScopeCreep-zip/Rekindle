@@ -79,7 +79,7 @@ describe("leaving a community removes its row live", function () {
     await expect(
       await browser.$(`${frame} [data-skin-role="slot:chatSend"] .message-input-send-btn`)
     ).toBeDisplayed();
-    await expectPostingDisabled("You left this community.");
+    await expectPostingDisabled("You left this community.", "community-left-notice");
     const enabled = await browser.execute(
       () =>
         document.querySelectorAll(

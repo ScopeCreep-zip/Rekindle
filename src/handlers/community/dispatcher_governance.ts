@@ -44,12 +44,12 @@ function readCommunityPermissions(community: string, rebuild: boolean): void {
     .getCommunityDetails()
     .then((details) => {
       const detail = details.find((d) => d.id === community);
-      if (
-        !detail ||
-        communityState.communities[community] !== row ||
-        permissionReads.get(row) !== read
-      )
+      if (communityState.communities[community] !== row || permissionReads.get(row) !== read)
         return;
+      if (!detail) {
+        warnCommunityReadFailure(read.rebuild, "missing_detail");
+        return;
+      }
       permissionReads.delete(row);
       batch(() => {
         setCommunityState("communities", community, "myPermissions", detail.myPermissions);
@@ -93,7 +93,17 @@ function readCommunityPermissions(community: string, rebuild: boolean): void {
         }
       });
     })
-    .catch(() => {});
+    .catch(() => {
+      if (communityState.communities[community] === row && permissionReads.get(row) === read)
+        warnCommunityReadFailure(read.rebuild, "read_failed");
+    });
+}
+
+function warnCommunityReadFailure(rebuild: boolean, reason: "missing_detail" | "read_failed") {
+  console.warn("Community governance refresh did not reach the store", {
+    operation: rebuild ? "channel_table_refresh" : "permission_refresh",
+    reason,
+  });
 }
 
 export function applyGovernanceEvent(g: GovernanceEvent): void {

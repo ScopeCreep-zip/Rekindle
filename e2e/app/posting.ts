@@ -1,6 +1,6 @@
 import { browser, expect } from "@wdio/globals";
 
-export async function expectPostingDisabled(reason: string): Promise<void> {
+export async function expectPostingDisabled(reason: string, noticeId?: string): Promise<void> {
   const selectors = [
     "textarea.message-input-field",
     "button.message-input-send-btn",
@@ -14,9 +14,25 @@ export async function expectPostingDisabled(reason: string): Promise<void> {
     await expect(control).toBeDisabled();
     await expect(control).toHaveAttribute("disabled");
     await expect(control).toHaveAttribute("aria-disabled", "true");
-    await expect(control).toHaveAttribute("aria-description", reason);
+    if (noticeId) {
+      await expect(control).toHaveAttribute("aria-describedby", noticeId);
+      await expect(control).toHaveAttribute("data-disabled-by", "shell");
+      expect(Number((await control.getCSSProperty("opacity")).value)).toBeLessThan(1);
+    } else {
+      await expect(control).toHaveAttribute("aria-description", reason);
+    }
   }
-  await expect(await browser.$(selectors[0])).toHaveAttribute("placeholder", reason);
+  const input = await browser.$(selectors[0]);
+  if (noticeId) {
+    await expect(input).not.toHaveAttribute("placeholder");
+    await expect(await browser.$(`#${noticeId}`)).toHaveText(reason);
+    expect((await browser.execute(() => document.body.innerText)).split(reason)).toHaveLength(2);
+    const sendSlot = await browser.$('[data-skin-role="slot:chatSend"]');
+    if (await sendSlot.isExisting())
+      expect(Number((await sendSlot.getCSSProperty("opacity")).value)).toBeLessThan(1);
+  } else {
+    await expect(input).toHaveAttribute("placeholder", reason);
+  }
 
   const appearance = await browser.execute((controls: string[]) => {
     const buttons = document.querySelectorAll<HTMLButtonElement>("button.message-input-send-btn");

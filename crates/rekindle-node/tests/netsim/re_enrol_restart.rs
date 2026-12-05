@@ -209,7 +209,9 @@ async fn re_enrol_restart_retests_dees_locally_dead_member_route() {
             barrier.view().is_none() && community_key(&community, ARI) != retired
         })
         .await,
-        "the verified frontier reply releases Ari's persisted re-enrolment"
+        "the verified frontier reply releases Ari's persisted re-enrolment (barrier: {:?}, key replaced: {})",
+        barrier.view(),
+        community_key(&community, ARI) != retired
     );
     assert_eq!(sim.network_get(&record, ROUTES), Some(publication));
     assert_eq!(dee.routes.own_blob(RouteClass::General), Some(fresh));

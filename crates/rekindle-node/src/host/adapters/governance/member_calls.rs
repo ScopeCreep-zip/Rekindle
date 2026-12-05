@@ -110,12 +110,18 @@ impl HostGovernance {
         control: &str,
     ) -> Result<Vec<u8>, MemberCallError> {
         let record = &binding.record;
-        // The typed call sees an unusable cached blob and gets its one
-        // retry budget here, so a cold re-resolution cannot spend it twice.
-        let initial = match self
-            .cached_route(community, record)
-            .or_else(|| self.held_route(community, record))
-        {
+        let cached = self.cached_route(community, record);
+        let was_usable = cached.is_some();
+        let initial = match cached.or_else(|| {
+            // D8 caps DHT re-reads. A frontier round can still ask over
+            // the verified publication after a timeout; only Veilid's
+            // death verdict precludes the direct call below.
+            if binding.frontier {
+                self.verified_route(community, record)
+            } else {
+                self.held_route(community, record)
+            }
+        }) {
             Some(cached) => cached,
             None if !self.may_read_route(community, record, Instant::now()) => {
                 self.probe_capped_route(community, binding);
@@ -138,7 +144,12 @@ impl HostGovernance {
         if !self.route_declared_dead(&initial.blob) {
             trace_route(control, record, Some(&initial), "call");
             match self.call_route_typed(&initial.blob, payload.to_vec()).await {
-                Ok(reply) => return Ok(reply),
+                Ok(reply) => {
+                    if binding.frontier && !was_usable {
+                        self.take_probed_route(community, record, &initial);
+                    }
+                    return Ok(reply);
+                }
                 Err(error) if error.rereads_route() => {}
                 Err(error) => return Err(MemberCallError::Call(error.to_string())),
             }

@@ -272,8 +272,8 @@ describe("a restored copy re-enrols the device: the original is told and offered
     await resolveIntent(browser, { passphrase: me.passphrase, appearMs: 3000 });
     await gone(browser, 'input[placeholder="Channel name..."]', NET_WAIT_MS);
     await byText(browser, ".channel-item", AFTER_COPY, NET_WAIT_MS);
-    // The local row can be visible while the write is held. Dee must see
-    // the signed channel before the copy is brought back to the network.
+    // Check publication as well as the local row: Dee must see the signed
+    // channel before the copy is brought back to the network.
     await waitUntil(
       async () => Boolean(await peerChannelId(dee, COMMUNITY, AFTER_COPY)),
       NET_WAIT_MS * 2,
