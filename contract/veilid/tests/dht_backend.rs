@@ -32,6 +32,58 @@ fn session(api: &VeilidAPI) -> (Arc<dyn RecordPort>, watch::Sender<bool>) {
 /// A well-formed record key no node created (bytes 1..=32).
 const UNKNOWN_KEY: &str = "VLD0:AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA";
 
+// The adapter must use the selection installed at create, without a custom
+// allocation or a re-open to bind a preferred route on the first write.
+#[tokio::test]
+async fn first_write_uses_the_record_as_created() {
+    let node = start_node("backend-first-write").await;
+    let (pool, _ready) = session(&node.api);
+    let (lease, key, _) = pool
+        .create(&RecordSchema::Dflt { owner_subkeys: 1 }, None)
+        .await
+        .expect("create");
+    node.api
+        .debug(format!("fault arm open generic --record {key} --count 1"))
+        .await
+        .expect("arm reopen fault");
+
+    assert_eq!(
+        pool.set(lease, 0, vec![1], None).await,
+        Ok(SetOutcome::Landed)
+    );
+
+    let backend = VeilidDht::new(&node.api, &profile()).expect("backend");
+    let fault = backend
+        .open(&key, None, OpenIntent::Check)
+        .await
+        .expect_err("the write left the reopen fault armed");
+    assert_eq!(fault.kind, DhtErrorKind::Generic);
+}
+
+#[tokio::test]
+async fn a_second_record_can_set_without_waiting_for_the_first() {
+    let node = start_node("backend-independent-writes").await;
+    let backend = VeilidDht::new(&node.api, &profile()).expect("backend");
+    let schema = RecordSchema::Dflt { owner_subkeys: 1 };
+    let a = backend.create(&schema, None).await.expect("create A");
+    let b = backend.create(&schema, None).await.expect("create B");
+
+    // The mock set is synchronous. Poll A first and leave it in flight if it
+    // suspends, so B must reach its own mock set without A making progress.
+    let first = backend.set(&a.key, 0, vec![1], None);
+    tokio::pin!(first);
+    tokio::select! {
+        biased;
+        result = &mut first => assert_eq!(result, Ok(None)),
+        () = std::future::ready(()) => {}
+    }
+    tokio::select! {
+        biased;
+        result = backend.set(&b.key, 0, vec![2], None) => assert_eq!(result, Ok(None)),
+        () = std::future::ready(()) => panic!("record B waited before reaching the mock set"),
+    }
+}
+
 /// Decision 1: `Hold` asks a re-open to rehydrate, `Check` never does.
 /// Checked on the options the backend opens with, not through an open:
 /// the mock opens from its shared DHT and ignores `rehydrate`

@@ -2,10 +2,9 @@
 //! `RoutingContext` (plan E2.B, seam design 2026-10-21). The only code that
 //! makes Veilid DHT record calls (`cargo xtask check-veilid-dht-calls`).
 //!
-//! It converts and nothing else: schemas, keys and keypairs from their text,
-//! values, inspect reports and value changes to the port's types, and every
-//! `VeilidAPIError` to a [`DhtCallError`] of the same kind with Veilid's own text.
-//! What the errors mean (retry, offline, closed) is the pool's.
+//! It installs the app's safety profile when creating or opening records.
+//! Veilid selects a route per operation from that stored profile. Set
+//! outcomes and write durability belong to the record pool.
 
 use rekindle_records::port::{
     DhtBackend, DhtCallError, DhtErrorKind, OpenIntent, PortError, RecordDescriptor, RecordReport,
@@ -223,8 +222,10 @@ pub struct VeilidDht {
 }
 
 impl VeilidDht {
-    /// A backend with the app safety selection pinned from `profile`,
-    /// including for Veilid's record rehydration and background writes.
+    /// Open and create records with the app safety profile, including for
+    /// Veilid's record rehydration and background writes. Leave the route
+    /// ID unset so the selector can reuse a matching pool route without
+    /// waiting for a custom allocation and test.
     ///
     /// # Errors
     /// The routing context cannot take the safety selection.

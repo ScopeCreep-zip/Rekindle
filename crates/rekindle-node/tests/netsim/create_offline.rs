@@ -7,7 +7,9 @@ use std::time::Duration;
 
 use rekindle_governance_runtime::origin::CREATE_DEADLINE;
 use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, LifecycleRequest};
-use rekindle_netsim::Fault;
+use rekindle_netsim::{Fault, Records, Writes};
+use rekindle_records::port::RouteClass;
+use rekindle_types::dht_layout::{prekeys, profile};
 
 use crate::harness::{eventually, start, SimNode};
 
@@ -98,4 +100,85 @@ async fn a_create_whose_writes_never_return_resolves_at_its_deadline() {
     assert_eq!(community_count(&nodes[0]).await, 0, "nothing was kept");
     nodes[0].ok(create("Awake")).await;
     assert_eq!(community_count(&nodes[0]).await, 1);
+}
+
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn first_governance_publication_finishes_while_a_later_prekey_slot_is_stalled() {
+    let (sim, mut nodes) = start(1, 435).await;
+    let of = Writes::Subkey {
+        subkey: 34,
+        record: Some(Records::CreatedDflt(prekeys::SUBKEY_COUNT)),
+    };
+    sim.fault(Fault::WriteStalls {
+        node: 0,
+        of: of.clone(),
+        stall: CREATE_DEADLINE * 3,
+    });
+    sim.fault(Fault::WritePartial {
+        node: 0,
+        of,
+        accepting: 1,
+    });
+    let node = &mut nodes[0];
+    node.unlock_new_identity("Prekey owner").await;
+    let identity = node.ok(IpcRequest::IdentityShow).await;
+    let profile_key = identity["profileDhtKey"].as_str().expect("profile key");
+    assert!(
+        eventually(&sim, CREATE_DEADLINE, || async {
+            sim.network_get(profile_key, profile::PREKEY_RECORDS)
+                .is_some()
+        })
+        .await,
+        "the profile names the prekey record"
+    );
+    let list = sim
+        .network_get(profile_key, profile::PREKEY_RECORDS)
+        .expect("published prekey list");
+    let list = rekindle_codec::capnp_codec::identity::decode_prekey_record_list(&list.data)
+        .expect("decode prekey list");
+    let prekey = &list.devices[0].record_key;
+    assert!(
+        eventually(&sim, CREATE_DEADLINE, || async {
+            sim.is_setting(0, prekey, 34)
+        })
+        .await,
+        "slot 34 entered its stalled set before create"
+    );
+    node.ok(create("Independent publication")).await;
+    assert!(
+        sim.is_setting(0, prekey, 34),
+        "the prekey set is still in flight"
+    );
+    let pending = crate::logs::logged(0, &["governance op pending, queued on the outbox"]);
+    assert_eq!(pending.len(), 0, "governance completed its first attempt");
+}
+
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn repeated_receive_route_test_failures_do_not_take_dht_writes_offline() {
+    let (sim, mut nodes) = start(1, 437).await;
+    let node = &mut nodes[0];
+    node.unlock_new_identity("Route owner").await;
+    assert!(eventually(&sim, REATTACH, || async { !sim.route_blobs(0).is_empty() }).await);
+    sim.fault(Fault::AllocationTestFails {
+        node: 0,
+        class: RouteClass::General,
+        failing: true,
+    });
+    sim.fault(Fault::RouteDeath { node: 0 });
+    assert!(
+        eventually(&sim, REATTACH, || async {
+            crate::logs::logged(
+                0,
+                &["own route still down", "class=General", "failed_tests=3"],
+            )
+            .len()
+                == 1
+        })
+        .await,
+        "General's replacement loopback failed repeatedly"
+    );
+
+    node.ok(create("Healthy safety pool")).await;
+    assert_eq!(community_count(node).await, 1);
+    assert_eq!(sim.route_blobs(0).len(), 0, "General is still down");
 }
