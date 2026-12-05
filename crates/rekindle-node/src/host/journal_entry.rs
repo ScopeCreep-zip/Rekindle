@@ -9,11 +9,24 @@
 
 use rekindle_events::SessionJournal;
 use rekindle_types::friend::NotJoinableReason;
-use rekindle_types::subscription_events::{Cursor, GameActivity, SubscriptionEvent};
+use rekindle_types::subscription_events::{
+    Cursor, GameActivity, SubscriptionEvent, TypingContext, TypingEvent,
+};
 
 /// Journal `event` for every subscriber, stated first.
 pub(crate) fn publish(journal: &SessionJournal, event: SubscriptionEvent) -> Cursor {
-    journal.publish(stated(event))
+    let removes_indicator = matches!(
+        event,
+        SubscriptionEvent::Typing(TypingEvent::Stopped {
+            context: TypingContext::Channel { .. },
+            ..
+        })
+    );
+    let cursor = journal.publish(stated(event));
+    if removes_indicator {
+        tracing::debug!("channel typing indicator removal published");
+    }
+    cursor
 }
 
 /// Why `game_id` on `server` cannot be joined here, or `None` when "Join

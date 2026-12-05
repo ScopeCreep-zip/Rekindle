@@ -147,15 +147,36 @@ impl Publisher {
     async fn shareable(&self, detected: Option<&DetectedGame>) -> Option<Game> {
         let detected = detected?;
         let (owner, game_id) = (self.sessions.owner.clone(), detected.game_id);
-        let db = self.sessions.db.current().ok()?;
-        let allowed = db
+        let Ok(db) = self.sessions.db.current() else {
+            tracing::debug!(
+                allowed = false,
+                reason = "database unavailable",
+                "game sharing decision"
+            );
+            return None;
+        };
+        let decision = db
             .call(move |conn| {
                 let share = rekindle_db::repo::preferences::load(conn, &owner)?.share_current_game;
-                Ok(share && !rekindle_db::repo::hidden_games::is_hidden(conn, &owner, game_id)?)
+                if !share {
+                    return Ok((false, "sharing disabled"));
+                }
+                let hidden = rekindle_db::repo::hidden_games::is_hidden(conn, &owner, game_id)?;
+                Ok(if hidden {
+                    (false, "game hidden")
+                } else {
+                    (true, "shared")
+                })
             })
-            .await
-            .map_err(|e| tracing::warn!(error = %e, "game sharing settings unreadable"))
-            .unwrap_or(false);
+            .await;
+        let (allowed, reason) = match decision {
+            Ok(decision) => decision,
+            Err(_) => {
+                tracing::warn!("game sharing settings unreadable");
+                (false, "settings unreadable")
+            }
+        };
+        tracing::debug!(allowed, reason, "game sharing decision");
         allowed.then(|| shown_game(detected))
     }
 

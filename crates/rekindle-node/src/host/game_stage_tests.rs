@@ -166,3 +166,41 @@ async fn the_hide_list_round_trips_through_the_host() {
     let (answer, _) = run(&host, IpcRequest::GameHide { game_id: 0 }).await;
     assert!(matches!(answer, IpcResponse::Error { .. }), "{answer:?}");
 }
+
+#[tokio::test]
+async fn a_detected_game_traces_the_share_decision_and_write_attempt() {
+    use rekindle_game_detect::GameDetectorPublisher as _;
+
+    let dir = tempfile::tempdir().unwrap();
+    let (host, owner) = ann(&dir).await;
+    let ctx = &host.ctx;
+    let publisher = crate::host::game::Publisher::new(
+        ctx.own_presence.clone(),
+        crate::host::game::SessionLog::new(
+            std::sync::Arc::clone(&ctx.db),
+            hex::encode(owner),
+            std::sync::Arc::clone(&ctx.clock),
+            std::sync::Arc::new(crate::host::adapters::friends::HostFriends::of(ctx)),
+        ),
+    );
+    let captured = crate::host::direct_call_tests::Captured::default();
+    {
+        let _armed = crate::host::direct_call_tests::capture(&captured);
+        publisher.publish_game_status(Some(cs2())).await;
+        assert_eq!(shown(&host), None);
+        let (answer, _) = run(&host, IpcRequest::SetShareCurrentGame { enabled: true }).await;
+        assert!(matches!(answer, IpcResponse::Ok { .. }));
+        publisher.reapply().await;
+        assert_eq!(shown(&host), Some(4181));
+    }
+    let log = String::from_utf8(captured.0.lock().clone()).unwrap();
+    for message in [
+        "game sharing decision allowed=false",
+        "game sharing decision allowed=true",
+        "writing own game presence playing=true",
+        "own GAME_INFO write outcome",
+    ] {
+        assert!(log.contains(message), "missing {message}: {log}");
+    }
+    assert!(!log.contains("Counter-Strike 2"), "{log}");
+}

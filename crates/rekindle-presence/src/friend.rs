@@ -99,7 +99,13 @@ pub fn handle_value_change<D: FriendPresenceDeps>(
                 }
             }
             4 => {
-                if let Some(value) = opened(deps, &friend_key, subkey, value) {
+                let opened = opened(deps, &friend_key, subkey, value);
+                tracing::debug!(
+                    subkey,
+                    opened = opened.is_some(),
+                    "friend GAME_INFO received"
+                );
+                if let Some(value) = opened {
                     handle_game_change(deps, &friend_key, &value);
                 }
             }
@@ -232,12 +238,16 @@ fn handle_route_change<D: FriendPresenceDeps>(deps: &D, friend_key: &str, value:
 /// ingest, so no peer can hand our launcher a URI of its making.
 fn parse_game_info(data: &[u8]) -> Option<GameInfoSnapshot> {
     if data.is_empty() {
+        tracing::debug!(outcome = "idle", "friend GAME_INFO decoded");
         return None;
     }
     let game = match rekindle_codec::capnp_codec::presence::decode_game_status(data) {
-        Ok(game) => game,
-        Err(e) => {
-            tracing::debug!(error = %e, "friend game info does not decode");
+        Ok(game) => {
+            tracing::debug!(outcome = "playing", "friend GAME_INFO decoded");
+            game
+        }
+        Err(_) => {
+            tracing::debug!(outcome = "invalid", "friend GAME_INFO decoded");
             return None;
         }
     };
@@ -350,6 +360,11 @@ pub fn read_sealed_presence<D: FriendPresenceDeps>(
         if let Some(status) = status {
             handle_value_change(&*deps, &dht_record_key, &[STATUS], &status);
         }
+        tracing::debug!(
+            subkey = GAME_INFO,
+            found = game.is_some(),
+            "friend GAME_INFO read"
+        );
         if let Some(game) = game {
             handle_value_change(&*deps, &dht_record_key, &[GAME_INFO], &game);
         }

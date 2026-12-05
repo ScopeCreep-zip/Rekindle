@@ -219,6 +219,9 @@ impl HostGovernance {
         if pseudonym_hex(sender).is_err() {
             return;
         }
+        if ttl_ms == 0 {
+            tracing::debug!("channel typing stop received");
+        }
         let name = self.typist_name(community_id, sender);
         typing::channel_frame(
             &friends,

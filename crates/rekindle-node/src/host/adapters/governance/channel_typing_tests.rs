@@ -305,9 +305,23 @@ async fn a_gossip_typing_frame_starts_and_its_stop_frame_stops() {
     let started = started.expect("the frame becomes a Started");
     assert!(started.contains("Started"), "{started}");
     assert!(started.contains(EDIT_CHANNEL), "{started}");
-    gov.on_typing_frame("c1", &bob, &bob, &tag, 0);
+    let captured = crate::host::direct_call_tests::Captured::default();
+    {
+        let _armed = crate::host::direct_call_tests::capture(&captured);
+        assert!(gov.report_channel_draft("c1", EDIT_CHANNEL, true).is_ok());
+        assert!(gov.report_channel_draft("c1", EDIT_CHANNEL, false).is_ok());
+        gov.on_typing_frame("c1", &bob, &bob, &tag, 0);
+    }
     let stopped = next_typing(&mut events, Duration::from_millis(500)).await;
     assert!(stopped.is_some_and(|s| s.contains("Stopped")));
+    let log = String::from_utf8(captured.0.lock().clone()).unwrap();
+    for message in [
+        "channel typing stop sent",
+        "channel typing stop received",
+        "channel typing indicator removal published",
+    ] {
+        assert!(log.contains(message), "missing {message}: {log}");
+    }
 }
 
 /// A frame naming a typist other than its signer is dropped.
