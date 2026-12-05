@@ -30,7 +30,7 @@ import { createCommunity, createIdentity, friendRow, friendsView, newUser, openC
 import { BUILTIN_DIR, members } from "../../skin-pack.ts";
 import { befriendFleet } from "../../social.ts";
 import { BUDDY_LIST, CHAT_DM, COMMUNITY, LOGIN, PROFILE, SETTINGS_PROFILE, SKIN_EDITOR, type Size, type WindowCase } from "../../window_cases.ts";
-import { nativeWayland, treeLimits } from "../../windows.ts";
+import { nativeWayland, skinLayoutOf, spacingOf, treeLimits } from "../../windows.ts";
 
 type Frame = "main" | "chat";
 
@@ -64,7 +64,10 @@ async function opensAsBuilt(w: WindowCase, frame?: Frame): Promise<void> {
   expect(viewport).toEqual(wanted);
   if (nativeWayland(browser)) {
     await browser.maximizeWindow();
-    const found = await checkGeometry(browser, ".app-frame", { spacing: w.spacing, panes: w.panes ?? [], overlapAllow: w.overlapAllow, onScreen: true });
+    // The containers the window draws as its skin lays it maximized: a tree
+    // draws none of the app's own bars (`spacingOf`).
+    const spacing = spacingOf(w, await skinLayoutOf(browser), false);
+    const found = await checkGeometry(browser, ".app-frame", { spacing, panes: w.panes ?? [], overlapAllow: w.overlapAllow, onScreen: true });
     expect(found).toEqual({});
   }
 }

@@ -179,15 +179,33 @@ export function timestampsOffLine(rootEl: Element): string[] {
   return out.slice(0, 12);
 }
 
-/** Every visible text field under `root` is at least `min` wide, never squeezed by its row. */
+/**
+ * Every visible text field under `root` is at least `min` wide, never
+ * squeezed by its row. A field the app sizes to its own text with `size`
+ * (the skin tree's idle status caption, `StatusField.tsx`, which widens
+ * while edited) is narrower by design, not squeezed: it is a finding only
+ * where its row holds it below the width that `size` asks for.
+ */
 export function fieldsSqueezed(rootEl: Element, min: number): string[] {
   const g = (window as any).__geo;
   const out: string[] = [];
   const sel = "input:not([type]), input[type=text], input[type=search], input[type=password], input[type=email], input[type=url], textarea, select";
-  for (const el of Array.from(rootEl.querySelectorAll(sel))) {
+  for (const el of Array.from(rootEl.querySelectorAll(sel)) as HTMLElement[]) {
     if (!g.shown(el)) continue;
     const w = el.getBoundingClientRect().width;
-    if (w < min) out.push(`${g.describe(el)}${el.id ? `#${el.id}` : ""} is ${w.toFixed(1)}px wide`);
+    if (w >= min) continue;
+    if (el instanceof HTMLInputElement && el.hasAttribute("size")) {
+      const style = el.getAttribute("style");
+      el.style.setProperty("flex", "none", "important");
+      el.style.setProperty("width", "auto", "important");
+      el.style.setProperty("min-width", "0", "important");
+      el.style.setProperty("max-width", "none", "important");
+      const asked = el.getBoundingClientRect().width;
+      if (style === null) el.removeAttribute("style");
+      else el.setAttribute("style", style);
+      if (w + 0.5 >= asked) continue;
+    }
+    out.push(`${g.describe(el)}${el.id ? `#${el.id}` : ""} is ${w.toFixed(1)}px wide`);
   }
   return out.slice(0, 12);
 }

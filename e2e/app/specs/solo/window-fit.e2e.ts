@@ -169,10 +169,14 @@ describe("a skin's window size (SK2-N4 fit)", function () {
     await sizeWindow(browser, { width: max + 60, height: symbiosis.min.height });
     expect(await laysPerLimits("Symbiosis above its maximum")).toBe("reflowed");
 
-    // Squeezed below every frame, the skin lays reflowed; a switch then sizes
-    // the window to the new pack's default, which lays authored.
-    await sizeWindow(browser, { width: 200, height: 300 });
-    expect(await laysPerLimits("Symbiosis in a squeezed window")).toBe("reflowed");
+    // Squeezed below its floor, the window is held at the floor
+    // (`src-tauri` `windows/floor.rs`), where the skin lays reflowed; a
+    // switch then sizes the window to the new pack's default, which lays
+    // authored.
+    const floor = squeezedSize(symbiosis);
+    const below = { width: floor.width - 40, height: floor.height - 80 };
+    await sizeWindow(browser, floor, below);
+    expect(await laysPerLimits("Symbiosis squeezed below its floor")).toBe("reflowed");
     const squeezed = await viewport();
     const want = await switchPack(me, "total-chaos");
     expect(await laysPerLimits("Total Chaos switched to from a squeezed window")).toBe("authored");
