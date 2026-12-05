@@ -588,10 +588,7 @@ pub fn add(
     super::popup::add(&walk, (layout, components), &tree, built)?;
     content::restore(&mut tree, held)?;
     built.1.extend(walk.files);
-    super::state_art::assign(&mut tree.root, None);
-    for popup in built.0.popups.values_mut() {
-        super::state_art::assign(&mut popup.tree.root, None);
-    }
+    super::state_art::assign_imported(&mut tree, &mut built.0.popups);
     super::chat_roles::stack_info_buttons(window, &mut tree, &built.0);
     built.0.tree = Some(tree);
     if window == SkinWindow::Main {

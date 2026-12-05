@@ -4,8 +4,9 @@
 
 use std::collections::BTreeMap;
 
+use rekindle_types::dto::skin::PopupLayout;
 use rekindle_types::dto::skin_action::NodeTrigger;
-use rekindle_types::dto::skin_tree::{Anchor, NodePieces, NodeSpan, SkinNode};
+use rekindle_types::dto::skin_tree::{Anchor, NodePieces, NodeSpan, SkinNode, SkinTree};
 
 fn fills(page: &NodeSpan, slot: &NodeSpan) -> bool {
     match page {
@@ -17,6 +18,14 @@ fn fills(page: &NodeSpan, slot: &NodeSpan) -> bool {
             matches!(slot, NodeSpan::Fixed { size: fixed, .. } if fixed == size)
         }
         _ => false,
+    }
+}
+
+/// Resolves state artwork for the imported window and its popup trees.
+pub(super) fn assign_imported(tree: &mut SkinTree, popups: &mut BTreeMap<String, PopupLayout>) {
+    assign(&mut tree.root, None);
+    for popup in popups.values_mut() {
+        assign(&mut popup.tree.root, None);
     }
 }
 
