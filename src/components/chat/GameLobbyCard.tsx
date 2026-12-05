@@ -1,6 +1,6 @@
 import { type Component, createSignal, For, onCleanup, onSettled, Show } from "solid-js";
 import { useHostQuery } from "../../hooks/useHostQuery";
-import { subscribeGroupDmEvents, type UnlistenFn } from "../../ipc/channels";
+import { eventStreamLive, subscribeGroupDmEvents, type UnlistenFn } from "../../ipc/channels";
 import { commands, type LobbyRefusal, type LobbyVerdict, type LobbyView } from "../../ipc/commands";
 import { authState } from "../../stores/auth.store";
 import { errorMessage } from "../../utils/error";
@@ -43,28 +43,49 @@ const GameLobbyCard: Component<{ groupId: string; memberNames: Record<string, st
   );
   const label = (key: string): string =>
     props.memberNames[key] ?? (key === authState.publicKey ? "You" : "A member");
+  const launchServer = (view: LobbyView): string | undefined =>
+    view.state.kind === "launched" && view.hostKey !== authState.publicKey
+      ? view.state.server
+      : undefined;
   const reasonId = (action: string): string => `lobby-${action}-reason-${props.groupId}`;
 
   let unlisten: UnlistenFn | undefined;
+  let disposed = false;
+  let receivedEvent = false;
   onSettled(() => {
     void (async () => {
-      unlisten = await subscribeGroupDmEvents((event) => {
-        if ("lobby" in event && event.lobby.groupId === props.groupId) setLobby(event.lobby.lobby);
-      });
+      const groupId = props.groupId;
       try {
-        setLobby(await commands.lobbyGet(props.groupId));
+        const stop = await subscribeGroupDmEvents((event) => {
+          if ("lobby" in event && event.lobby.groupId === groupId) {
+            receivedEvent = true;
+            setLobby(event.lobby.lobby);
+          }
+        });
+        if (disposed) {
+          stop();
+          return;
+        }
+        unlisten = stop;
+        await eventStreamLive();
+        if (disposed || receivedEvent) return;
+        const snapshot = await commands.lobbyGet(groupId);
+        if (!disposed && !receivedEvent) setLobby(snapshot);
       } catch (e) {
-        setError(errorMessage(e));
+        if (!disposed && !receivedEvent) setError(errorMessage(e));
       }
     })();
   });
-  onCleanup(() => unlisten?.());
+  onCleanup(() => {
+    disposed = true;
+    unlisten?.();
+  });
 
-  /** Run a lobby command; its answer is the lobby as the Host now holds it. */
-  async function act(run: () => Promise<LobbyView | null>): Promise<void> {
+  /** Writes acknowledge the action. The lobby view arrives on the event stream. */
+  async function act(run: () => Promise<unknown>): Promise<void> {
     setError(null);
     try {
-      setLobby(await run());
+      await run();
     } catch (e) {
       setError(errorMessage(e));
     }
@@ -83,7 +104,7 @@ const GameLobbyCard: Component<{ groupId: string; memberNames: Record<string, st
     action: string;
     text: string;
     verdict: LobbyVerdict;
-    run: () => Promise<LobbyView | null>;
+    run: () => Promise<unknown>;
   }> = (b) => (
     <>
       <button
@@ -123,7 +144,7 @@ const GameLobbyCard: Component<{ groupId: string; memberNames: Record<string, st
               <span class="game-lobby-host">hosted by {label(view().hostKey)}</span>
             </div>
             <ul class="game-lobby-members" aria-label="In the lobby">
-              <For each={view().members}>
+              <For each={[view().hostKey, ...view().members]}>
                 {(key) => <li class="game-lobby-member">{label(key)}</li>}
               </For>
             </ul>
@@ -164,13 +185,7 @@ const GameLobbyCard: Component<{ groupId: string; memberNames: Record<string, st
                 />
               </Show>
             </div>
-            <Show
-              when={
-                view().state.kind === "launched" && view().hostKey !== authState.publicKey
-                  ? (view().state as { server: string }).server
-                  : null
-              }
-            >
+            <Show when={launchServer(view())}>
               {(server) => (
                 <div class="game-lobby-launched" role="status">
                   <span>The game is on at {server()}</span>

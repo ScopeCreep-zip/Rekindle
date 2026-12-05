@@ -17,7 +17,9 @@ const friend = {
   groupId: 1,
   status: "online",
   friendshipState: "accepted",
+  groupDmBlock: null,
 };
+const secondFriend = { ...friend, publicKey: "66".repeat(32), displayName: "Second Peer" };
 const identity = { publicKey: ownKey, displayName: "Dev Probe Account", fingerprint: "ABCD" };
 const group = {
   groupId,
@@ -64,6 +66,33 @@ const skin = {
   })),
 };
 
+const createdGroup = { ...group, groupId: "77".repeat(16), name: "Created Room" };
+const review = (kind) => ({
+  intentId: kind,
+  kind,
+  class: "consequential",
+  subject: { named: { name: createdGroup.name } },
+  facts: [],
+  escalations: [],
+  reversibility: "needsOthers",
+  notifies: "nobody",
+  proof: "commit",
+  expiresAtMs: Date.now() + 60_000,
+  acknowledgement: null,
+  cancelSends: false,
+});
+const hostLobby = {
+  lobbyId: "88".repeat(16),
+  hostKey: ownKey,
+  gameId: 4181,
+  members: [],
+  state: { kind: "open" },
+  join: { allowed: false, reason: "ownLobby" },
+  leave: { allowed: false, reason: "ownLobby" },
+  launch: { allowed: false, reason: "noMembers" },
+  close: { allowed: true },
+};
+
 const callCaps = [
   ["call", "Call", "hostVoiceChat"],
   ["join", "Join", "voiceChat"],
@@ -75,6 +104,7 @@ const groupShell = {
   menus: { menus: [] },
   root: [
     { id: "group-title", role: { kind: "chatTitle" } },
+    { id: "chat-area", role: { kind: "slot", key: "chatArea" } },
     ...callCaps.map(([id, text, capability]) => ({
       id,
       role: { kind: "decor" },
@@ -138,8 +168,7 @@ const hostReplies = {
   list_identities: [identity],
   lifecycle_current: "locked",
   get_identity: identity,
-  get_friends: [friend],
-  group_dm_list: [group],
+  get_friends: [friend, secondFriend],
   group_dm_messages: [],
   get_community_details: [community],
   get_community_members: [member],
@@ -247,6 +276,7 @@ const directReplies = {
   get_do_not_disturb: false,
   get_link_previews_enabled: true,
   ensure_personal_sync_record: "test-sync-record",
+  get_game_name: "Dev Probe Game",
   native_video_capture_available: true,
   list_native_video_devices: [],
   read_paired_devices: { devices: [] },
@@ -259,6 +289,10 @@ function installNativeMock(window, path, unexpected, initialSkin, finish) {
   let index = 0;
   let history = [];
   let historyReads = 0;
+  let groups = [group];
+  const openedGroups = [];
+  const lobbyGet = Promise.withResolvers();
+  const commitReply = Promise.withResolvers();
   const openedSettings = [];
   const openedProfiles = [];
   let skinHref = href;
@@ -268,6 +302,9 @@ function installNativeMock(window, path, unexpected, initialSkin, finish) {
   const ok = (value) => ({ value, undo: null });
   const openSearch = (scope) => ok({ kind: "shell", arg: { kind: "openSearch", arg: { scope } } });
   function runSkinAction(args) {
+    if (args.action.kind === "logOff") {
+      throw { type: "intentRequired", data: review("logout") };
+    }
     if (args.action.kind === "newGroup") {
       return ok({ kind: "shell", arg: { kind: "openPanel", arg: "newGroup" } });
     }
@@ -304,9 +341,32 @@ function installNativeMock(window, path, unexpected, initialSkin, finish) {
         friendSelected = args.selection?.arg.publicKey === peerKey;
         return ok(null);
       }
+      if (command === "group_dm_list") return ok(groups);
+      if (command === "lobby_get" && path.startsWith("/chat?group"))
+        return ok(await lobbyGet.promise);
       if (Object.hasOwn(hostReplies, command)) return { value: hostReplies[command], undo: null };
       if (Object.hasOwn(directReplies, command)) return directReplies[command];
       switch (command) {
+        case "group_dm_create":
+          assert.equal(args.name, createdGroup.name);
+          assert.deepEqual(args.members, [peerKey, secondFriend.publicKey]);
+          throw { type: "intentRequired", data: review("createGroupDm") };
+        case "open_chat_window":
+          openedGroups.push(args.target.group);
+          return;
+        case "intent_commit":
+          assert.equal(args.proof, "commit");
+          if (args.intentId === "createGroupDm") {
+            groups = [...groups, createdGroup];
+            return ok({ status: "ok" });
+          }
+          if (args.intentId === "logout") return ok({ state: "locked" });
+          assert.equal(args.intentId, "reEnrolDevice");
+          return ok(await commitReply.promise);
+        case "lobby_host":
+          assert.equal(args.groupId, groupId);
+          emit("chat-event", { groupDm: { lobby: { groupId, lobby: hostLobby } } });
+          return ok({ status: "ok" });
         case "open_profile_window":
           openedProfiles.push({
             key: args.publicKey,
@@ -382,6 +442,9 @@ function installNativeMock(window, path, unexpected, initialSkin, finish) {
     historyReads: () => historyReads,
     openedSettings,
     openedProfiles,
+    openedGroups,
+    finishLobbyGet: lobbyGet.resolve,
+    finishCommit: commitReply.resolve,
     acknowledgeFriendSelection: friendSelection.resolve,
     setHistory(rows) {
       history = rows;
@@ -557,6 +620,33 @@ ${diagnostics.join("\n\n")}`
   };
   document.getAnimations = () => [];
 
+  async function waitUntilRemoved(selector) {
+    for (let attempt = 0; attempt < 100; attempt++) {
+      if (document.querySelector(selector) === null) return;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    assert.fail(`Still mounted: ${selector}`);
+  }
+
+  /** Run `step`, then require the document to settle: a bounded number of
+   *  DOM mutations in the next 300 ms, not a self-sustaining loop. */
+  async function quietAfter(step) {
+    await step();
+    let records = 0;
+    const observer = new window.MutationObserver((list) => {
+      records += list.length;
+    });
+    observer.observe(document, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      characterData: true,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    observer.disconnect();
+    assert.ok(records < 50, `${records} DOM mutations in 300 ms after the step settled`);
+  }
+
   async function exerciseMenu(trigger, label) {
     await press({ execute: (fn, element) => fn(element) }, trigger);
     const item = await waitFor('.menu-dropdown [role="menuitem"]', label);
@@ -628,6 +718,7 @@ ${diagnostics.join("\n\n")}`
                   items: [
                     { label: "Pack File Item", run: { kind: "openSettings" } },
                     { label: "New Group…", run: { kind: "newGroup" } },
+                    { label: "Log Off", run: { kind: "logOff" } },
                   ],
                 },
                 {
@@ -646,7 +737,7 @@ ${diagnostics.join("\n\n")}`
                 role: { kind: "menuBar" },
                 children: [
                   {
-                    id: "menu-file",
+                    id: "XfireMenu",
                     role: { kind: "menuTitle" },
                     label: { text: "file" },
                     menuNames: { file: "Pack file menu" },
@@ -716,8 +807,39 @@ ${diagnostics.join("\n\n")}`
       }
       assert.deepEqual(native.openedProfiles, [{ key: peerKey, contextMenuMounted: false }]);
       await menu(driver, "Rekindle", "New Group…");
-      await waitFor("#new-group-name");
-      (await waitFor('[role="dialog"] button[type="button"]', "Cancel")).click();
+      const name = await waitFor("#new-group-name");
+      name.value = createdGroup.name;
+      name.dispatchEvent(new window.Event("input", { bubbles: true }));
+      const peers = [...document.querySelectorAll(".group-dm-picker input")];
+      assert.equal(peers.length, 2);
+      for (const peer of peers) peer.click();
+      await new Promise(setImmediate);
+      (await waitFor(".group-dm-picker ~ .modal-footer [type=submit]:enabled")).click();
+      (await waitFor(".intent-dialog .sec-btn-commit")).click();
+      await waitUntilRemoved("#new-group-name");
+      await waitUntilRemoved(".intent-dialog");
+      const row = await waitFor(".group-dm-row", createdGroup.name);
+      row.dispatchEvent(new window.MouseEvent("dblclick", { bubbles: true }));
+      await new Promise(setImmediate);
+      assert.deepEqual(native.openedGroups, [createdGroup.groupId]);
+      // The pack menu opens and closes over the new group with no
+      // unbounded reactive work (Linux layout-friends: a busy loop here).
+      const packMenu = await waitFor('[data-skin-node="XfireMenu"]');
+      await quietAfter(() => exerciseMenu(packMenu, "New Group…"));
+
+      // The Host can clear a backend hold while its commit reply is pending.
+      const held = { review: review("reEnrolDevice"), holdId: "held-review" };
+      native.emit("intent-event", { intentPending: held });
+      (await waitFor(".intent-dialog .sec-btn-commit")).click();
+      await waitFor(".intent-dialog .sec-btn-commit:disabled");
+      native.emit("intent-event", { heldReviews: [] });
+      await waitUntilRemoved(".intent-dialog");
+      native.finishCommit({ status: "ok" });
+      await menu(driver, "Rekindle", "Log Off");
+      const logOff = await waitFor(".intent-dialog .sec-btn-commit", "Logout");
+      logOff.click();
+      logOff.focus();
+      await waitUntilRemoved(".intent-dialog");
       await exerciseMenu(await waitFor('[aria-label="Pack help menu"]'), "Pack Help Item");
       (await waitFor("[data-skin-node='context-trigger']")).dispatchEvent(
         new window.MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 })
@@ -851,6 +973,18 @@ ${diagnostics.join("\n\n")}`
     }
     if (groupChat) {
       await waitFor(".skin-tree");
+      (await waitFor(".game-lobby button", "Host a game lobby")).click();
+      const title = await waitFor(".game-lobby-title", "Dev Probe Game");
+      assert.match(title.textContent, /hosted by You/);
+      native.finishLobbyGet(null);
+      await new Promise(setImmediate);
+      assert.equal(document.querySelector(".game-lobby-title"), title);
+      assert.equal((await waitFor(".game-lobby-member")).textContent, "You");
+      native.emit("chat-event", {
+        groupDm: { lobby: { groupId, lobby: { ...hostLobby, members: [peerKey], launch: { allowed: true } } } },
+      });
+      await waitFor(".game-lobby-member", friend.displayName);
+      assert.equal((await waitFor(".game-lobby-actions button", "Launch")).getAttribute("aria-disabled"), null);
       for (const [id, , capability] of callCaps) {
         native.emit("skin-signals-event", {
           system: {
