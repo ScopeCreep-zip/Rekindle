@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { formatWithOptions } from "node:util";
 import { JSDOM } from "jsdom";
+import { StrictSelectorError } from "webdriverio";
+import { press } from "../../../e2e/walk/helpers.ts";
+import { menu, selectSettingsTab } from "../../../e2e/walk/nav.ts";
 
 const ownKey = "11".repeat(32);
 const peerKey = "22".repeat(32);
@@ -91,6 +94,14 @@ const groupShell = {
 };
 
 const skinCredits = { authors: [], contributors: [], url: null, licence: "noneStated" };
+const skinChoices = ["Dev Probe Skin", "Second Dev Probe Skin"].map((name, index) => ({
+  id: index === 0 ? skin.id : "builtin:test-alternate",
+  name,
+  importedAt: null,
+  credits: null,
+  shortTargets: 0,
+  conforming: true,
+}));
 const settings = {
   profile: "Avatar",
   application: "Startup",
@@ -177,7 +188,12 @@ const hostReplies = {
   list_automod_rules: [],
   list_expressions: [],
   list_community_blocks: [],
-  list_skins: { skins: [], active: skin.id, login: skin.id, trial: null },
+  list_skins: {
+    skins: skinChoices,
+    active: skin.id,
+    login: skin.id,
+    trial: null,
+  },
   get_blocked_users: [],
   disappearing_get: { seconds: 0, presets: [] },
   mark_read: null,
@@ -243,6 +259,7 @@ function installNativeMock(window, path, unexpected, initialSkin, finish) {
   let index = 0;
   let history = [];
   let historyReads = 0;
+  const openedSettings = [];
   let skinHref = href;
   let layoutRevision = 1;
   const friendSelection = Promise.withResolvers();
@@ -286,6 +303,9 @@ function installNativeMock(window, path, unexpected, initialSkin, finish) {
       if (Object.hasOwn(hostReplies, command)) return { value: hostReplies[command], undo: null };
       if (Object.hasOwn(directReplies, command)) return directReplies[command];
       switch (command) {
+        case "open_settings_window":
+          openedSettings.push(args.tab);
+          return;
         case "plugin:event|listen":
           return ++callbackId;
         case "plugin:event|unlisten":
@@ -350,6 +370,7 @@ function installNativeMock(window, path, unexpected, initialSkin, finish) {
   return {
     emit,
     historyReads: () => historyReads,
+    openedSettings,
     acknowledgeFriendSelection: friendSelection.resolve,
     setHistory(rows) {
       history = rows;
@@ -409,6 +430,7 @@ export async function exerciseRoute(entry, path) {
     "Event",
     "CustomEvent",
     "MouseEvent",
+    "PointerEvent",
     "KeyboardEvent",
     "MutationObserver",
     "AbortController",
@@ -449,6 +471,7 @@ export async function exerciseRoute(entry, path) {
   }
   const native = installNativeMock(window, path, unexpected, initialSkin.promise, finished.resolve);
   window.HTMLElement.prototype.scrollTo = () => {};
+  window.HTMLElement.prototype.scrollIntoView = () => {};
   const beforeTimer = {
     id: 1,
     messageId: "before-timer",
@@ -495,6 +518,44 @@ ${diagnostics.join("\n\n")}`
     );
   }
 
+  function elements(selector) {
+    return [...document.querySelectorAll(selector)].map((element) => ({
+      element,
+      click: async () => element.click(),
+      getAttribute: async (name) => element.getAttribute(name),
+      getText: async () => element.textContent,
+      isDisplayed: async () => element.isConnected && !element.closest("[hidden]"),
+    }));
+  }
+
+  // The walk runs against the real DOM. Model only the driver's element
+  // operations and WebdriverIO 10's strict single-result selector.
+  const driver = {
+    $: async (selector) => {
+      const matches = elements(selector);
+      if (matches.length > 1) throw new StrictSelectorError(selector, matches.length);
+      return matches[0] ?? { isDisplayed: async () => false };
+    },
+    $$: async (selector) => elements(selector),
+    execute: async (fn, target) => {
+      const result = target ? fn(target.element) : fn();
+      // Let Solid settle between separate page-side commands.
+      await new Promise(setImmediate);
+      return result;
+    },
+  };
+  document.getAnimations = () => [];
+
+  async function exerciseMenu(trigger, label) {
+    await press({ execute: (fn, element) => fn(element) }, trigger);
+    const item = await waitFor('.menu-dropdown [role="menuitem"]', label);
+    assert.equal(trigger.getAttribute("aria-expanded"), "true");
+    item.dispatchEvent(
+      new window.KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Escape" })
+    );
+    await waitFor(`#${trigger.id}[aria-expanded="false"]`);
+  }
+
   try {
     await import(entry);
     const route = routes.find((route) => route.path === path);
@@ -503,6 +564,14 @@ ${diagnostics.join("\n\n")}`
       await waitFor(".buddy-group-header", friend.groupLabel);
       await waitFor(".group-dm-row", group.name);
       await waitFor(".pending-message", "Co-create Dev Probe Co-creation");
+      await exerciseMenu(await waitFor(".menu-bar-item", "Rekindle"), "Profile");
+      const rekindle = elements(".menu-bar-item").find(({ element }) =>
+        element.textContent.includes("Rekindle")
+      );
+      await press(driver, rekindle);
+      await waitFor('.menu-dropdown [role="menuitem"]', "Profile");
+      await menu(driver, "Rekindle", "Profile");
+      assert.deepEqual(native.openedSettings, ["profile"]);
       (await waitFor('[aria-label="Add Friend"]')).click();
       await waitFor('[role="dialog"]', "Add Friend");
       (await waitFor('[aria-label="Close dialog"]')).click();
@@ -537,13 +606,22 @@ ${diagnostics.join("\n\n")}`
               {
                 id: "menu-bar",
                 role: { kind: "menuBar" },
-                children: ["file", "help"].map((menu) => ({
-                  id: `menu-${menu}`,
-                  role: { kind: "menuTitle" },
-                  label: { text: menu },
-                  menuNames: { [menu]: `Pack ${menu} menu` },
-                  triggers: [{ on: { kind: "leftDown" }, run: { kind: "menu", arg: menu } }],
-                })),
+                children: [
+                  {
+                    id: "menu-file",
+                    role: { kind: "menuTitle" },
+                    label: { text: "file" },
+                    menuNames: { file: "Pack file menu" },
+                    triggers: [{ on: { kind: "leftDown" }, run: { kind: "menu", arg: "file" } }],
+                  },
+                ],
+              },
+              {
+                id: "menu-help",
+                role: { kind: "menuTitle" },
+                label: { text: "help" },
+                menuNames: { help: "Pack help menu" },
+                triggers: [{ on: { kind: "leftDown" }, run: { kind: "menu", arg: "help" } }],
               },
               {
                 id: "context-trigger",
@@ -585,14 +663,11 @@ ${diagnostics.join("\n\n")}`
       await waitFor(".skin-tree .buddy-item", friend.displayName);
       await waitFor(".skin-node-label-text", "Friends");
       await waitFor(".skin-tree .pending-message", "Co-create Dev Probe Co-creation");
-      const menuTrigger = await waitFor('[role="menubar"] [aria-label="Pack file menu"]');
-      menuTrigger.dispatchEvent(
-        new window.MouseEvent("pointerdown", { bubbles: true, cancelable: true, button: 0 })
+      await exerciseMenu(
+        await waitFor('[role="menubar"] [aria-label="Pack file menu"]'),
+        "Pack File Item"
       );
-      const menuItem = await waitFor('.menu-dropdown [role="menuitem"]', "Pack File Item");
-      menuItem.dispatchEvent(
-        new window.KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Escape" })
-      );
+      await exerciseMenu(await waitFor('[aria-label="Pack help menu"]'), "Pack Help Item");
       (await waitFor("[data-skin-node='context-trigger']")).dispatchEvent(
         new window.MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 })
       );
@@ -792,7 +867,20 @@ ${diagnostics.join("\n\n")}`
         Object.keys(settings).map((id) => `settings-tab-${id}`)
       );
       for (const [tab, title] of Object.entries(settings)) {
-        document.getElementById(`settings-tab-${tab}`).click();
+        if (tab === "appearance") {
+          await selectSettingsTab(driver, "Appearance");
+          const radios = [...document.querySelectorAll('.skin-list input[type="radio"]')];
+          assert.deepEqual(
+            radios.map((radio) => radio.closest("label").textContent.trim()),
+            skinChoices.map((choice) => choice.name)
+          );
+          assert.deepEqual(
+            radios.map((radio) => radio.checked),
+            [true, false]
+          );
+        } else {
+          document.getElementById(`settings-tab-${tab}`).click();
+        }
         await waitFor(`[aria-labelledby="settings-tab-${tab}"]`, title);
         await waitFor(`#settings-tab-${tab}[tabindex="0"]`);
       }

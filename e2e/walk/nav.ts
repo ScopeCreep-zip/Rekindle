@@ -146,7 +146,8 @@ const ENGINE_MENU: Record<string, string> = { Rekindle: "file", Tools: "tool", H
  * list after the choice.
  */
 export async function menu(b: Browser, trigger: string, item: string): Promise<void> {
-  let pressed: string;
+  let title: WebdriverIO.Element;
+  let target: string;
   let inPopup = false;
   if (await underTree(b)) {
     const engine = ENGINE_MENU[trigger];
@@ -154,7 +155,7 @@ export async function menu(b: Browser, trigger: string, item: string): Promise<v
     const sel = `[data-skin-action="menu:${engine}"]`;
     // The buddy list's own title when it serves one, never a popup's.
     if (!(await present(b, sel))) inPopup = await openPackPopup(b, sel);
-    const title = await shown(b, sel).catch(async (e: unknown) => {
+    title = await shown(b, sel).catch(async (e: unknown) => {
       // What the pack serves for that menu and why none is displayed.
       const seen = (await b.execute((s: string) => {
         const layout =
@@ -173,13 +174,32 @@ export async function menu(b: Browser, trigger: string, item: string): Promise<v
         `${e instanceof Error ? e.message : String(e)}; ${inPopup ? "in the pack popup; " : ""}${seen}`
       );
     });
-    pressed = `${await title.getAttribute("data-skin-node")} (${await title.getAttribute("class")}, ${await title.getAttribute("aria-label")})`;
-    await press(b, title);
+    target = `${await title.getAttribute("data-skin-node")} (${await title.getAttribute("class")}, ${await title.getAttribute("aria-label")})`;
   } else {
-    pressed = `the app's "${trigger}" menu`;
-    await press(b, await byText(b, ".menu-bar-item", trigger));
+    target = `the app's "${trigger}" menu`;
+    title = await byText(b, ".menu-bar-item", trigger);
   }
-  await shown(b, ".menu-dropdown");
+  // Kobalte toggles the disclosure on a press of an already-open title.
+  if ((await title.getAttribute("aria-expanded")) !== "true") await press(b, title);
+  await shown(b, ".menu-dropdown").catch(async (error: unknown) => {
+    const state = await b
+      .execute(() => ({
+        focused: document.hasFocus(),
+        visibility: document.visibilityState,
+        opening: document.documentElement.hasAttribute("data-skin-opening"),
+        menus: [...document.querySelectorAll('.menu-bar-item, [data-skin-action^="menu:"]')].map(
+          (node) => ({
+            node: node.getAttribute("data-skin-node") ?? node.textContent?.trim(),
+            expanded: node.getAttribute("aria-expanded"),
+            controls: node.getAttribute("aria-controls"),
+          })
+        ),
+        dropdowns: document.querySelectorAll(".menu-dropdown").length,
+      }))
+      .catch(() => null);
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(`${message}; trigger ${target}; menu state ${JSON.stringify(state)}`);
+  });
   const choice = await byText(b, ".menu-dropdown-item", item).catch(async (e: unknown) => {
     // What opened instead: every open dropdown's items, and the title pressed.
     const open = (await b.execute(() =>
@@ -190,7 +210,7 @@ export async function menu(b: Browser, trigger: string, item: string): Promise<v
       )
     )) as string[][];
     throw new Error(
-      `${e instanceof Error ? e.message : String(e)}; pressed ${pressed}; open menus ${JSON.stringify(open)}`
+      `${e instanceof Error ? e.message : String(e)}; trigger ${target}; open menus ${JSON.stringify(open)}`
     );
   });
   await press(b, choice);
@@ -214,6 +234,11 @@ export async function openSettings(b: Browser, tab: string): Promise<void> {
   await inBuddy(b);
   await menu(b, "Rekindle", "Profile");
   await switchTo(b, SETTINGS);
+  await selectSettingsTab(b, tab);
+}
+
+/** Choose a tab and wait for its controls in the current Settings window. */
+export async function selectSettingsTab(b: Browser, tab: string): Promise<void> {
   // Settings has sometimes opened blank (its tab rail never drawn; lead,
   // 2026-11-26). If the tab is not found, its page's state is logged before
   // the failure, so the rare open that fails carries its own evidence.
@@ -241,7 +266,7 @@ export async function openSettings(b: Browser, tab: string): Promise<void> {
     async () => {
       active = (await (await b.$(".form-tab-active")).getText()).trim();
       if (active === tab) {
-        return tab !== "Appearance" || (await b.$(radios)).isDisplayed();
+        return tab !== "Appearance" || (await present(b, radios));
       }
       await (await byText(b, ".form-tab", tab)).click();
       return false;
