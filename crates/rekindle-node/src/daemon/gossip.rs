@@ -82,17 +82,23 @@ pub fn channel() -> (GossipSender, GossipReceiver) {
 /// up. Callers therefore get `()` rather than a `Result` they would only
 /// log.
 pub fn send(tx: &GossipSender, community_id: &str, envelope: &CommunityEnvelope) {
-    if tx
-        .send(GossipRequest::Originate {
-            community_id: community_id.to_string(),
-            envelope: Box::new(envelope.clone()),
-        })
-        .is_err()
-    {
-        tracing::debug!(
+    match tx.send(GossipRequest::Originate {
+        community_id: community_id.to_string(),
+        envelope: Box::new(envelope.clone()),
+    }) {
+        Ok(())
+            if matches!(
+                envelope,
+                CommunityEnvelope::TypingIndicator { ttl_ms: 0, .. }
+            ) =>
+        {
+            tracing::debug!("channel typing stop sent to gossip worker");
+        }
+        Ok(()) => {}
+        Err(_) => tracing::debug!(
             community = %community_id,
             "gossip: worker gone, dropping broadcast"
-        );
+        ),
     }
 }
 

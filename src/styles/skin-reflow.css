@@ -102,10 +102,9 @@
    * region's text backing over its middle. */
   .skin-reflow [data-skin-role^="slot:"] .message-input-send-btn {
     border: 1px solid var(--color-xfire-border);
-    border-image: none;
     background: var(--color-xfire-bg-secondary);
   }
-  .skin-reflow [data-skin-role^="slot:"] .message-input-send-btn::before {
+  .skin-reflow [data-skin-role^="slot:"] :is(.chat-call-btn, .message-input-send-btn)::before {
     content: none;
   }
 
@@ -158,6 +157,14 @@
     > [data-reflow-show="group"]:not([data-skin-on], :has(> *)) {
     position: absolute;
     inset: 0;
+    pointer-events: none;
+  }
+
+  /* A talking-state wrapper can stand on its own beside the conversation
+   * title when none of its state parts has compact art. */
+  .skin-reflow [data-skin-role="talkingState"][data-reflow-show="group"]:not(:has(> *)) {
+    min-inline-size: 24px;
+    min-block-size: 24px;
     pointer-events: none;
   }
 
@@ -416,5 +423,15 @@
   .skin-reflow-grip[data-reflow-edge="bottomRight"] {
     inset: auto 0 0 auto;
     cursor: nwse-resize;
+  }
+}
+
+
+/* Compact slot controls use the palette without re-slicing the pack's
+ * art. Match the slot node so this also wins over region state rules
+ * in the reduced-motion layer. */
+@layer a11y {
+  .skin-reflow [data-skin-node][data-skin-role^="slot:"] button {
+    border-image-source: none;
   }
 }

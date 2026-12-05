@@ -7,6 +7,7 @@ use super::{subkeys, Game, OwnPresence};
 impl OwnPresence {
     /// Write `shown` (the game as the status shows it) to GAME_INFO, sealed.
     pub(super) async fn write_game(&self, shown: Option<&Game>) -> Result<(), String> {
+        tracing::debug!(playing = shown.is_some(), "writing own game presence");
         let bytes = if let Some(game) = shown {
             rekindle_codec::capnp_codec::presence::encode_game_status(
                 &rekindle_codec::capnp_codec::presence::GameInfo {

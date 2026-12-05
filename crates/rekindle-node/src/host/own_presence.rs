@@ -227,7 +227,10 @@ impl OwnPresence {
             published.game = Written::Unknown;
             match self.write_game(game.as_ref()).await {
                 Ok(()) => published.game = Written::Is(game),
-                Err(e) => result = result.and(Err(e)),
+                Err(e) => {
+                    tracing::debug!(completed = false, "own GAME_INFO write outcome");
+                    result = result.and(Err(e));
+                }
             }
         }
         self.details_pending
@@ -514,6 +517,13 @@ impl OwnPresence {
         )
         .await
         .map_err(|e| format!("profile write: {e}"))?;
+        if subkey == subkeys::GAME_INFO {
+            tracing::debug!(
+                completed = true,
+                stored = !outcome.missed(),
+                "own GAME_INFO write outcome"
+            );
+        }
         if outcome.missed() {
             tracing::warn!(subkey, ?outcome, "profile write not stored at consensus");
         }

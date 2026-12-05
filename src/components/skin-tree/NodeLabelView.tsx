@@ -63,7 +63,8 @@ const NodeLabelView: Component<{ label: NodeLabel; authored: boolean }> = (props
 
 // A word one size too wide for its box (SK5: "Rekindle" in Symbiosis's
 // and Alloy's 44-45 px titles at 11 px) is drawn a size smaller; a box too
-// narrow even then still ellipsizes. Measured at 11 px, again on resize.
+// narrow even then still ellipsizes. Measure the unbroken text without
+// resetting its visible size in the resize callback.
 const FittedLabel: Component<{
   label: NodeLabel;
   style?: JSX.CSSProperties;
@@ -75,11 +76,15 @@ const FittedLabel: Component<{
 
   const fitText = (el: HTMLSpanElement): void => {
     observer = new ResizeObserver(() => {
-      if (props.hasTextBox) return;
       const text = el.firstElementChild;
-      if (!text) return;
-      setTight(false);
-      queueMicrotask(() => setTight(text.scrollWidth > text.clientWidth + 0.5));
+      if (props.hasTextBox || !text || !el.clientWidth) return;
+      const size = Number.parseFloat(getComputedStyle(text).fontSize);
+      if (!(size > 0)) return;
+      const normal = Math.min(11, props.label.cover ? props.label.cover[3] - 2 : 11);
+      const range = el.ownerDocument.createRange();
+      range.selectNodeContents(text);
+      const naturalWidth = (range.getBoundingClientRect().width * normal) / size;
+      setTight(naturalWidth > el.clientWidth + 0.5);
     });
     observer.observe(el);
   };

@@ -12,6 +12,7 @@
 import { browser, expect } from "@wdio/globals";
 import { switchTo } from "../../../walk/helpers.ts";
 import { BUDDY, closeSettings, openSettings, SETTINGS } from "../../../walk/nav.ts";
+import { authoredTitles } from "../../authored-titles.ts";
 import { type Peer, startFleet, stopFleet } from "../../fleet.ts";
 import { createIdentity, newUser, openChat, type User } from "../../journeys.ts";
 import { applySkin, skinShown } from "../../journeys_skins.ts";
@@ -25,63 +26,6 @@ import {
   sizeWindow,
   skinLayoutShown,
 } from "../../windows.ts";
-
-/** What the window draws of its titles: each drawn title's words, and each menu trigger's name. */
-interface Titles {
-  menuTitles: string[];
-  viewTitles: string[];
-  /** Drawn titles whose words are blank or not painted. */
-  blank: string[];
-  /** Menu triggers with no accessible name. */
-  unnamed: string[];
-}
-
-async function titles(): Promise<Titles> {
-  return (await browser.execute(() => {
-    const shown = (e: Element): boolean =>
-      !e.closest("[hidden]") && e.getBoundingClientRect().width > 0;
-    // Painted: a box of at least 4 px inside the window, visible, opaque ink.
-    const painted = (e: HTMLElement): boolean => {
-      const r = e.getBoundingClientRect();
-      const cs = getComputedStyle(e);
-      return (
-        r.width >= 4 &&
-        r.height >= 4 &&
-        r.right > 0 &&
-        r.left < innerWidth &&
-        r.bottom > 0 &&
-        r.top < innerHeight &&
-        cs.visibility === "visible" &&
-        cs.opacity !== "0" &&
-        cs.color !== "rgba(0, 0, 0, 0)"
-      );
-    };
-    const words = (sel: string, blank: string[]): string[] =>
-      Array.from(document.querySelectorAll<HTMLElement>(sel))
-        .filter(shown)
-        .flatMap((n) => {
-          const text = n.querySelector<HTMLElement>(
-            ":scope > .skin-node-label .skin-node-label-text"
-          );
-          const said = (text?.textContent ?? "").trim();
-          if (!text || said === "" || !painted(text)) {
-            // A bitmap title draws its pack art instead (its name is the trigger's).
-            if (!text && getComputedStyle(n).backgroundImage.includes("skin://")) return [];
-            blank.push(`${n.dataset.skinNode} (${n.dataset.skinRole})`);
-            return [];
-          }
-          return [said];
-        });
-    const blank: string[] = [];
-    const menuTitles = words('.skin-tree [data-skin-role="menuTitle"]', blank);
-    const viewTitles = words('.skin-tree [data-skin-role^="viewTitle:"]', blank);
-    const unnamed = Array.from(document.querySelectorAll<HTMLElement>(".skin-tree .skin-menu"))
-      .filter(shown)
-      .filter((t) => !(t.getAttribute("aria-label") ?? "").trim())
-      .map((t) => t.dataset.skinNode ?? "?");
-    return { menuTitles, viewTitles, blank, unnamed };
-  })) as Titles;
-}
 
 /** Apply `file`'s pack from Settings and come back to the buddy list showing it. */
 async function apply(me: User, file: string): Promise<string> {
@@ -122,7 +66,16 @@ describe("a pack's menu and view titles draw the Host's words (s54combat)", func
       const found: string[] = [];
       const check = async (where: string): Promise<void> => {
         if (!(await layAuthored(browser, `${pack.file} ${where} titles`))) return;
-        const got = await titles();
+        const got = (await browser.execute(
+          `var __name = (fn) => fn;
+           return (async () => {
+             const { value } = await window.__TAURI_INTERNALS__.invoke("get_skin", { id: null });
+             const kind = document.querySelector(".app-frame[data-skin-window]")?.dataset.skinWindow;
+             const shell = value.shells.find((shell) => shell.window === kind && !shell.popup);
+             if (!shell) throw new Error("No authored shell for " + kind);
+             return (${authoredTitles.toString()})(shell.root);
+           })();`
+        )) as ReturnType<typeof authoredTitles>;
         console.log(`[titles] ${pack.file} ${where}: ${JSON.stringify(got)}`);
         await shot(`${pack.file}-${where}-titles`);
         for (const b of got.blank) found.push(`${where}: blank title ${b}`);

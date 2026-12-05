@@ -13,7 +13,7 @@ import {
 } from "solid-js";
 import { handleOpenDocs, openSettingsTab } from "../../actions/app_menu.actions";
 import { dispatchSkinAction, registerShellRunner } from "../../actions/skin.actions";
-import { skinLayoutMode } from "../../hooks/skin_layout";
+import { skinLayoutMode, skinLayoutWidth } from "../../hooks/skin_layout";
 import { shownSkin } from "../../hooks/useSkin";
 import type { SkinSignalSet } from "../../ipc/commands/dto_skin_run";
 import type {
@@ -147,6 +147,10 @@ const SkinTreeWindow: Component<{
       : undefined;
   });
   createEffect(flow, () => queueMicrotask(() => restoreUi(place)));
+  const viewportWidth = () => {
+    const width = skinLayoutWidth();
+    return width === undefined ? undefined : `${width}px`;
+  };
   // The tree's signal state, as the real-app suite reads it, in both modes.
   const signalAttrs = (): Record<string, string> => ({
     "data-skin-signals": skinSignals() ? "live" : "none",
@@ -184,7 +188,13 @@ const SkinTreeWindow: Component<{
       <Show
         when={flow()}
         fallback={
-          <div class="skin-tree" {...signalAttrs()}>
+          <div
+            class="skin-tree"
+            style={{
+              "--skin-viewport-width": props.shell.popup ? undefined : viewportWidth(),
+            }}
+            {...signalAttrs()}
+          >
             <For each={props.shell.root}>{(node) => <SkinNodeView node={node} />}</For>
           </div>
         }
