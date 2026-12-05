@@ -142,6 +142,7 @@ impl Inputs {
             // stage from `FriendStores::own_records`.
             SubscriptionEvent::Notification(NotificationEvent::SystemAlert { .. })
             | SubscriptionEvent::Network(NetworkEvent::OwnRecordsChanged { .. })
+            | SubscriptionEvent::System(SystemEvent::SkinChanged { .. })
             | SubscriptionEvent::Presence(_)
             | SubscriptionEvent::Friend(_)
             | SubscriptionEvent::Transfer(_) => true,

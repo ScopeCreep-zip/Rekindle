@@ -5,7 +5,7 @@
 
 use std::sync::OnceLock;
 
-use rekindle_skin::builtin;
+use rekindle_skin::{builtin, conform};
 use rekindle_types::dto::skin_action::{ChosenSkin, SkinAction};
 use rekindle_types::dto::skin_menu::{live, MenuLive, MenuNodeBase, MenuRadioOption, MenuTarget};
 use rekindle_types::dto::skin_run::SkinSelection;
@@ -17,17 +17,22 @@ use super::capability::SkinWorld;
 fn builtins() -> &'static [(String, String)] {
     static NAMES: OnceLock<Vec<(String, String)>> = OnceLock::new();
     NAMES.get_or_init(|| {
-        builtin::PACKS
-            .iter()
-            .filter_map(|pack| {
-                let package = rekindle_skin::package::read(pack.bytes).ok()?;
-                let m = rekindle_skin::manifest::served(&package).ok()?;
-                Some((
-                    format!("{}{}", builtin::PREFIX, pack.id),
-                    rekindle_skin::skin_tree::brand::name(&m.name),
-                ))
-            })
-            .collect()
+        let mut choices = Vec::new();
+        for pack in &builtin::PACKS {
+            let Some(manifest) = rekindle_skin::package::read(pack.bytes)
+                .ok()
+                .and_then(|package| rekindle_skin::manifest::served(&package).ok())
+            else {
+                continue;
+            };
+            let id = format!("{}{}", builtin::PREFIX, pack.id);
+            let has_alternate = id == conform::SOURCE;
+            choices.push((id, rekindle_skin::skin_tree::brand::name(&manifest.name)));
+            if has_alternate {
+                choices.push((conform::ID.to_owned(), conform::NAME.to_owned()));
+            }
+        }
+        choices
     })
 }
 
@@ -98,4 +103,24 @@ pub(crate) fn of(world: &SkinWorld, selection: Option<&SkinSelection>, on_top: b
     menu.choices.insert(live::SKIN.to_owned(), skins);
     menu.checked.insert(live::ALWAYS_ON_TOP.to_owned(), on_top);
     menu
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_accessible_theme_has_a_checked_menu_option() {
+        let world = SkinWorld {
+            skin: Some(conform::ID.to_owned()),
+            ..SkinWorld::default()
+        };
+        let menu = of(&world, None, false);
+        let checked = menu.choices[live::SKIN]
+            .iter()
+            .filter(|option| option.value == menu.selected[live::SKIN])
+            .collect::<Vec<_>>();
+        assert_eq!(checked.len(), 1);
+        assert_eq!(checked[0].base.label, conform::NAME);
+    }
 }

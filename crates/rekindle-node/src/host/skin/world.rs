@@ -31,17 +31,20 @@ pub(crate) async fn load_world(ctx: &DaemonContext) -> SkinWorld {
     world.status = Some(own.status);
     world.records_held = ctx.friend_stores.own_records.get()
         == rekindle_transport::operations::friend::OwnRecordsStage::Held;
+    match super::serve::resolved(ctx).await {
+        Ok(skin) => world.skin = Some(skin),
+        Err(error) => tracing::warn!(?error, "skin signals: skin choice unread"),
+    }
     let (Ok(db), Ok(owner)) = (ctx.require_db(), ctx.require_owner()) else {
         return world;
     };
     let now = ctx.clock.now_ms_i64();
     let read = db
         .call(move |conn| {
+            use rekindle_db::repo::skins;
             use rekindle_db::repo::{
                 favourite_servers, group_dm_invites, group_dms, group_lobby, transfers,
             };
-            use rekindle_db::repo::{preferences, skins};
-            let skin = preferences::skin_choice(conn, &owner)?.skin_id;
             let library: Vec<(String, String)> = skins::list(conn, &owner)?
                 .into_iter()
                 .map(|row| {
@@ -94,12 +97,11 @@ pub(crate) async fn load_world(ctx: &DaemonContext) -> SkinWorld {
                 .into_iter()
                 .map(|t| (t.attachment_id.clone(), t))
                 .collect();
-            Ok((favourites, groups, attached, transfers, skin, library))
+            Ok((favourites, groups, attached, transfers, library))
         })
         .await;
     match read {
-        Ok((favourites, groups, attached, transfers, skin, library)) => {
-            world.skin = Some(skin);
+        Ok((favourites, groups, attached, transfers, library)) => {
             world.library = library;
             world.favourites = favourites;
             world.groups = groups;
