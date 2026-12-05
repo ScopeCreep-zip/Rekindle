@@ -16,6 +16,12 @@
   initial-value: #1e1e1e;
 }
 
+@property --color-xfire-bg-chat {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #1e1e1e;
+}
+
 @property --color-xfire-bg-input {
   syntax: "<color>";
   inherits: true;
@@ -370,6 +376,24 @@
   initial-value: #fff;
 }
 
+@property --color-xfire-list-selection-bg {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #167bc0;
+}
+
+@property --color-xfire-list-selection-bg-inactive {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #167bc0;
+}
+
+@property --color-xfire-list-selection-text {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #fff;
+}
+
 @property --color-xfire-menubar-bg {
   syntax: "<color>";
   inherits: true;
@@ -433,6 +457,7 @@
 @theme {
   --color-xfire-bg-dark: #0a0a0a;
   --color-xfire-bg-panel: #1e1e1e;
+  --color-xfire-bg-chat: #1e1e1e;
   --color-xfire-bg-input: #1e1e1e;
   --color-xfire-bg-status: #181818;
   --color-xfire-bg: #0a0a0a;
@@ -494,6 +519,9 @@
   --color-xfire-input-selection-bg: #167bc0;
   --color-xfire-input-selection-bg-inactive: #3a3a3a;
   --color-xfire-selection-text: #fff;
+  --color-xfire-list-selection-bg: #167bc0;
+  --color-xfire-list-selection-bg-inactive: #167bc0;
+  --color-xfire-list-selection-text: #fff;
   --color-xfire-menubar-bg: #0a0a0a;
   --color-xfire-menubar-text: #8fb9d7;
   --color-xfire-progress-bg: #1e1e1e;
@@ -510,6 +538,7 @@
   :root[data-skin-base="light"] {
     --color-xfire-bg-dark: #fff;
     --color-xfire-bg-panel: #fff;
+    --color-xfire-bg-chat: #fff;
     --color-xfire-bg-input: #fff;
     --color-xfire-bg-status: #fff;
     --color-xfire-bg: #fff;

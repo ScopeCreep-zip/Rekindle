@@ -9,6 +9,7 @@
 //! even where the pack's arts overlap (plan SK13: the text box stops at it,
 //! `text_box::usable`).
 
+use rekindle_types::dto::skin_action::SkinAction;
 use rekindle_types::dto::skin_tree::{NodeRole, SkinNode, SkinTree};
 
 use super::inset::is_text;
@@ -31,6 +32,23 @@ struct Served<'a> {
     art: [i32; 4],
     area: [i32; 4],
     kind: Kind,
+}
+
+/// A menu may layer text above its own press plate. Both are parts of
+/// the same control (xSLIMFIRE's `XfireMenuTextT` over `FileMenu`).
+fn menu_assembly(text: &Served<'_>, press: &Served<'_>) -> bool {
+    text.kind == Kind::Text
+        && press.kind == Kind::Press
+        && text.up == press.up
+        && press.node.role == NodeRole::Part
+        && press
+            .node
+            .presses()
+            .any(|t| matches!(t.run, SkinAction::Menu(_)))
+        && text
+            .up
+            .last()
+            .is_some_and(|title| super::titles::is_menu_text_layer(title, text.node))
 }
 
 fn walk<'a>(nodes: &'a [SkinNode], parent: [i32; 4], up: &[&'a str], out: &mut Vec<Served<'a>>) {
@@ -92,7 +110,11 @@ fn overlaps(name: &str, tree: &SkinTree, at: (i32, i32), out: &mut Vec<String>) 
         }
         for b in &served[i + 1..] {
             let (x, y) = (a.node.id.as_str(), b.node.id.as_str());
-            let kin = x == y || a.up.contains(&y) || b.up.contains(&x);
+            let kin = x == y
+                || a.up.contains(&y)
+                || b.up.contains(&x)
+                || menu_assembly(a, b)
+                || menu_assembly(b, a);
             let pair = (a.kind, b.kind);
             let compared = !matches!(pair, (Kind::Views, Kind::Views));
             if kin || !compared || apart.apart(x, y) {

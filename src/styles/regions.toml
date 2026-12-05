@@ -30,14 +30,14 @@
 [selectors]
 'html' = { on = ["--color-xfire-bg-dark"] }
 'body' = { on = ["--color-xfire-bg-dark"] }
-'.attachment-card-filename' = { on = ["--color-xfire-bg 88% over --color-xfire-bg-dark", "--color-xfire-bg 88% over --color-xfire-bg-panel"] }
+'.attachment-card-filename' = { on = ["--color-xfire-bg 88% over --color-xfire-bg-dark", "--color-xfire-bg 88% over --color-xfire-bg-panel", "--color-xfire-bg 88% over --color-xfire-bg-chat"] }
 '.buddy-name' = { on = ["--color-xfire-accent 30% over --color-xfire-bg-dark", "--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-status"] }
 '.settings-list-name' = { on = ["--color-xfire-bg-panel"] }
-'.chat-message-sender-other' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
-'.reaction-chip-count' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
+'.chat-message-sender-other' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
+'.reaction-chip-count' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
 '.voice-panel-status-disconnected' = { on = ["--color-xfire-bg-status"] }
 '.settings-hint-inline' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
-'.chat-message-sender-self' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
+'.chat-message-sender-self' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
 '.xfire-titlebar-text' = { on = ["--color-xfire-titlebar-start", "--color-xfire-titlebar-end"] }
 '.form-input' = { on = ["--color-xfire-input-bg"] }
 '.form-select' = { on = ["--color-xfire-input-bg"] }
@@ -54,7 +54,6 @@
 '.profile-section-label' = { on = ["--color-xfire-bg-dark"] }
 '.profile-game-elapsed' = { on = ["--color-xfire-bg-dark"] }
 '.profile-game-server' = { on = ["--color-xfire-bg-dark"] }
-'.channel-section-header' = { on = ["--color-xfire-bg-dark"] }
 '.member-group-header' = { on = ["--color-xfire-bg-dark"] }
 '.channel-icon' = { on = ["--color-xfire-accent 25% over --color-xfire-bg-dark", "--color-xfire-bg-dark"] }
 '.channel-manage-icon' = { on = ["--color-xfire-bg-panel"] }
@@ -111,6 +110,8 @@
 '.skin-row-btn' = { on = ["--color-xfire-bg-secondary"], on_hover = ["--color-xfire-accent 12% over --color-xfire-bg-secondary"] }
 '.skin-row-btn:disabled' = { on = ["--color-xfire-bg-secondary"] }
 '.form-btn-danger' = { on = ["--color-xfire-danger var(--tint-fill) over --color-xfire-bg-dark", "--color-xfire-danger var(--tint-fill) over --color-xfire-bg-panel"], on_hover = ["--color-xfire-danger"] }
+# Visibly disabled (owner ruling): every disabled app button's label in text.disabled on its bg.secondary fill.
+':is(.form-btn-primary, .form-btn-secondary, .form-btn-danger, .skin-row-btn, .stage-panel-request-btn):is(:disabled, [aria-disabled="true"]):not(:focus-visible)' = { on = ["--color-xfire-bg-secondary", "--color-xfire-accent 16% over --color-xfire-bg-tertiary"] }
 '.form-field-label' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
 '.form-tabs-equal .form-tab' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
 '.form-tab' = { on = ["--color-xfire-menubar-bg"] }
@@ -118,7 +119,6 @@
 '.form-tab[aria-selected="true"]' = { on = ["--color-xfire-accent 100% over --color-xfire-menubar-bg"] }
 '.form-tab.active' = { on = ["--color-xfire-accent 100% over --color-xfire-menubar-bg"] }
 '.buddy-group-header' = { on = ["--color-xfire-bg-dark"], on_selected = ["--color-xfire-accent 30% over --color-xfire-bg-dark"] }
-'.buddy-subgroup-header' = { on = ["--color-xfire-bg-dark"] }
 '.buddy-name-offline' = { on = ["--color-xfire-accent 30% over --color-xfire-bg-dark", "--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-status"] }
 '.buddy-game-info' = { on = ["--color-xfire-accent 30% over --color-xfire-bg-dark", "--color-xfire-bg-dark"] }
 '.buddy-request-state' = { on = ["--color-xfire-accent 30% over --color-xfire-bg-dark", "--color-xfire-bg-dark"] }
@@ -145,8 +145,8 @@
 '.status-dot-busy' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-primary", "--color-xfire-bg-panel", "--color-xfire-accent 30% over --color-xfire-bg-dark"], graphic = true }
 '.status-dot-ingame' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-primary", "--color-xfire-bg-panel", "--color-xfire-accent 30% over --color-xfire-bg-dark"], graphic = true }
 '.status-dot-offline' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-primary", "--color-xfire-bg-panel", "--color-xfire-accent 30% over --color-xfire-bg-dark"], graphic = true }
-'.chat-message-body' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
-'.chat-message-timestamp' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
+'.chat-message-body' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
+'.chat-message-timestamp' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
 '.message-input' = { on = ["--color-xfire-bg-input"] }
 '.message-input::placeholder' = { on = ["--color-xfire-bg-input"] }
 '.message-input:disabled' = { on = ["--color-xfire-bg-input"] }
@@ -171,7 +171,7 @@
 # The Settings window's `.app-frame` (bg-dark); the chosen row (`.skin-row-shown`) is the solid
 # selected fill, its text the selected text.
 '.skin-row-shown' = { on = ["--color-xfire-accent 100% over --color-xfire-bg-dark"] }
-'.skin-row-shown :is(.skin-access, .skin-badge, .skin-credits, .skin-credits-stated, .skin-credits-term, .skin-credits-value, .skin-credits-url, .skin-credits-licence)' = { on = ["--color-xfire-accent 100% over --color-xfire-bg-dark"] }
+'.skin-row-shown :is(.skin-name, .skin-access, .skin-badge, .skin-credits, .skin-credits-stated, .skin-credits-term, .skin-credits-value, .skin-credits-url, .skin-credits-licence)' = { on = ["--color-xfire-accent 100% over --color-xfire-bg-dark"] }
 '.skin-badge' = { on = ["--color-xfire-bg-dark"] }
 # A skin's target-size line under its name (plan SK14), in the same row.
 '.skin-access' = { on = ["--color-xfire-bg-dark"] }
@@ -185,12 +185,18 @@
 # strip text (as `.xfire-titlebar-text`); the status edit is the status
 # ground's text (as `.status-bar`); the name edit and banner paint their own.
 '.skin-tree' = { on = ["--color-xfire-bg-dark"] }
+# The reflowed window (ADR 0024, `skin-reflow.css`): the pack's ground, and the
+# Host's flow label on it.
+'.skin-reflow' = { on = ["--color-xfire-bg-dark"] }
+'.skin-reflow-label' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-secondary"] }
+'.skin-tree :is([data-skin-role="menuTitle"], [data-skin-role^="viewTitle:"], [data-skin-role^="tab:"]) > .skin-node-label:not(.skin-node-glyph) > .skin-node-label-text' = { on = ["--color-xfire-menubar-bg"] }
+':is(.skin-tree, .skin-reflow) :is(.buddy-group-header-selected, .buddy-item-selected) :is(.buddy-group-name, .buddy-group-count, .buddy-name, .buddy-nickname, .buddy-game-info, .buddy-status-message, .buddy-last-seen, .buddy-request-state, .buddy-handshake-retrying)' = { on = ["--color-xfire-list-selection-bg", "--color-xfire-list-selection-bg-inactive"] }
 '.skin-node-label' = { on = ["--color-xfire-bg-secondary", "--color-xfire-bg-dark"] }
 '.skin-name-text' = { on = ["--color-xfire-titlebar-start", "--color-xfire-titlebar-end"] }
 # Cut-short words read in full on keyboard focus (plan SK14): on their own
 # ground, the cover's pair (accent.text on bg.secondary).
 '.skin-name:is(:focus-visible, :has(:focus-visible)) .skin-name-text' = { on = ["--color-xfire-bg-secondary"] }
-'.skin-tree [data-skin-node]:is(:focus-visible, :has(:focus-visible)) > .skin-node-label .skin-node-label-text' = { on = ["--color-xfire-bg-secondary"] }
+'.skin-tree [data-skin-node]:not([data-skin-role^="tab:"]):is(:focus-visible, :has(:focus-visible)) > .skin-node-label .skin-node-label-text' = { on = ["--color-xfire-bg-secondary"] }
 # The title strip's Rekindle mark (plan BR): its word in titlebar.text on the
 # strip, as `.xfire-titlebar-text`.
 '.xfire-titlebar-logo' = { on = ["--color-xfire-titlebar-start", "--color-xfire-titlebar-end"] }
@@ -198,7 +204,7 @@
 '.skin-status-edit' = { on = ["--color-xfire-bg-status"] }
 '.skin-status-edit::placeholder' = { on = ["--color-xfire-bg-status"] }
 '.skin-status-paused-text' = { on = ["--color-xfire-danger 30% over --color-xfire-bg-dark"] }
-'.skin-ad-banner' = { on = ["--color-xfire-accent"] }
+'.skin-ad-banner' = { on = ["--color-xfire-menubar-bg"] }
 # The Downloads view (plan E7.2 G12, theme/24-files-view.css): rows on the
 # views node's bg-dark, a selected row on the buddy list's accent tint.
 '.files-view-head' = { on = ["--color-xfire-bg-dark"] }
@@ -236,6 +242,7 @@
 '.profile-empty-hint' = { on = ["--color-xfire-bg-dark"] }
 '.profile-mutual-item' = { on = ["--color-xfire-bg-dark"] }
 '.typing-label' = { on = ["--color-xfire-bg-dark"] }
+'.skin-load-error' = { on = ["--color-xfire-bg-dark"] }
 '.message-input-emoji-btn' = { on = ["--color-xfire-bg-input"] }
 '.message-input-emoji-btn:hover:not(:disabled)' = { on = ["--color-xfire-bg-input"] }
 '.community-sidebar-header' = { on = ["--color-xfire-bg-dark"] }
@@ -371,22 +378,22 @@
 '.chat-peer-status' = { on = ["--color-xfire-bg-panel 80% over --color-xfire-bg-dark"] }
 '.chat-peer-status-label' = { on = ["--color-xfire-bg-panel 80% over --color-xfire-bg-dark", "--color-xfire-bg-panel"] }
 '.chat-awaiting-accept' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
-'.message-status-sending' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
-'.message-status-sent' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
-'.message-status-queued' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
-'.message-status-failed' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
-'.message-status-awaiting_key' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
-'.message-status-note' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
-'.message-status-note-failed' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
+'.message-status-sending' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
+'.message-status-sent' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
+'.message-status-queued' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
+'.message-status-failed' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
+'.message-status-awaiting_key' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
+'.message-status-note' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
+'.message-status-note-failed' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
 '.network-banner' = { on = ["--color-xfire-away 30% over --color-xfire-bg-dark"] }
 '.route-paused-status' = { on = ["--color-xfire-danger 30% over --color-xfire-bg-dark"] }
 '.action-bar-icon-btn' = { on = ["--color-xfire-bg-dark"], on_hover = ["--color-xfire-accent 15% over --color-xfire-bg-dark"] }
-'.chat-safety-btn' = { on = ["--color-xfire-bg-panel 80% over --color-xfire-bg-dark", "--color-xfire-bg-panel"], on_hover = ["--color-xfire-text-dim 15% over --color-xfire-bg-panel 80% over --color-xfire-bg-dark"] }
-'.chat-call-btn' = { on = ["--color-xfire-bg-panel 80% over --color-xfire-bg-dark", "--color-xfire-bg-panel"], on_hover = ["--color-xfire-online 20% over --color-xfire-bg-panel 80% over --color-xfire-bg-dark"] }
-'.chat-call-btn-active' = { on = ["--color-xfire-bg-panel 80% over --color-xfire-bg-dark", "--color-xfire-bg-panel"], on_hover = ["--color-xfire-busy 20% over --color-xfire-bg-panel 80% over --color-xfire-bg-dark"] }
-'.message-retry-btn' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
-'.message-retry-btn:hover' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
-'.message-discard-btn' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
+'.chat-safety-btn' = { on = ["--color-xfire-bg-panel"] }
+'.chat-call-btn' = { on = ["--color-xfire-bg-panel"] }
+'.chat-call-btn-active' = { on = ["--color-xfire-bg-panel"] }
+'.message-retry-btn' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
+'.message-retry-btn:hover' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
+'.message-discard-btn' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
 '.settings-value' = { on = ["--color-xfire-bg-panel"] }
 '.settings-value-mono' = { on = ["--color-xfire-bg-panel"] }
 '.settings-copy-btn' = { on = ["--color-xfire-overlay 8% over --color-xfire-bg-dark", "--color-xfire-overlay 8% over --color-xfire-bg-panel"], on_hover = ["--color-xfire-overlay 15% over --color-xfire-bg-dark", "--color-xfire-overlay 15% over --color-xfire-bg-panel"] }
@@ -445,7 +452,7 @@
 '.reply-preview-close:hover' = { on = ["--color-xfire-accent 10% over --color-xfire-bg-dark"] }
 '.reply-snippet' = { on = ["--color-xfire-overlay 4% over --color-xfire-bg-dark", "--color-xfire-overlay 4% over --color-xfire-bg-panel"], on_hover = ["--color-xfire-overlay 8% over --color-xfire-bg-dark", "--color-xfire-overlay 8% over --color-xfire-bg-panel"] }
 '.reply-snippet-sender' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
-'.reaction-chip-active .reaction-chip-count' = { on = ["--color-xfire-accent 9% over --color-xfire-bg-dark", "--color-xfire-accent 9% over --color-xfire-bg-panel"] }
+'.reaction-chip-active .reaction-chip-count' = { on = ["--color-xfire-accent 9% over --color-xfire-bg-dark", "--color-xfire-accent 9% over --color-xfire-bg-panel", "--color-xfire-accent 9% over --color-xfire-bg-chat"] }
 '.pin-panel-empty' = { on = ["--color-xfire-bg-dark"] }
 '.pin-panel-item-sender' = { on = ["--color-xfire-bg-dark"] }
 '.pin-panel-item-body' = { on = ["--color-xfire-bg-dark"] }
@@ -484,14 +491,14 @@
 '.thread-list-section' = { on = ["--color-xfire-bg-dark"] }
 '.thread-panel-archived' = { on = ["--color-xfire-bg-dark"] }
 '.thread-starter-badge' = { on = ["--color-xfire-accent 6% over --color-xfire-bg-dark", "--color-xfire-accent 6% over --color-xfire-bg-panel"], on_hover = ["--color-xfire-accent 9% over --color-xfire-bg-dark", "--color-xfire-accent 9% over --color-xfire-bg-panel"] }
-'.message-action-btn' = { on = ["--color-xfire-bg-panel"] }
-'.message-action-btn:hover' = { on = ["--color-xfire-overlay 10% over --color-xfire-bg-panel"] }
+'.message-action-btn' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
+'.message-action-btn:hover' = { on = ["--color-xfire-overlay 10% over --color-xfire-bg-panel", "--color-xfire-overlay 10% over --color-xfire-bg-chat"] }
 '.edit-indicator' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
 '.edit-mode-header' = { on = ["--color-xfire-accent 15% over --color-xfire-bg-dark"] }
 '.edit-mode-cancel' = { on = ["--color-xfire-accent 15% over --color-xfire-bg-dark"] }
 '.edit-mode-cancel:hover' = { on = ["--color-xfire-accent 15% over --color-xfire-bg-dark"] }
-'.messages-loading-spinner' = { on = ["--color-xfire-bg-panel"] }
-'.dm-history-gap' = { on = ["--color-xfire-bg-panel"] }
+'.messages-loading-spinner' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
+'.dm-history-gap' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
 '.stage-panel-request-btn:disabled' = { on = ["--color-xfire-accent 16% over --color-xfire-bg-tertiary"] }
 '.channel-topic' = { on = ["--color-xfire-bg-dark"] }
 '.channel-topic-denied' = { on = ["--color-xfire-bg-dark"] }
@@ -554,17 +561,17 @@
 '.profile-editor-label' = { on = ["--color-xfire-bg-panel"] }
 '.profile-editor-input' = { on = ["--color-xfire-bg 80% over --color-xfire-bg-panel"] }
 '.profile-editor-textarea' = { on = ["--color-xfire-bg 80% over --color-xfire-bg-panel"] }
-'.message-list-mod-btn' = { on = ["--color-xfire-bg-panel"] }
-'.message-list-mod-btn:hover' = { on = ["--color-xfire-bg-panel"] }
+'.message-list-mod-btn' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
+'.message-list-mod-btn:hover:not(:disabled)' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
 '.message-list-selection-count' = { on = ["--color-xfire-accent 15% over --color-xfire-bg"] }
 '.message-list-selection-btn' = { on = ["--color-xfire-accent 15% over --color-xfire-accent 15% over --color-xfire-bg"], on_hover = ["--color-xfire-accent 25% over --color-xfire-accent 15% over --color-xfire-bg"] }
-'.attachment-card-icon' = { on = ["--color-xfire-bg 88% over --color-xfire-bg-dark", "--color-xfire-bg 88% over --color-xfire-bg-panel"] }
-'.attachment-card-icon-ready' = { on = ["--color-xfire-bg 88% over --color-xfire-bg-dark", "--color-xfire-bg 88% over --color-xfire-bg-panel"] }
-'.attachment-card-info' = { on = ["--color-xfire-bg 88% over --color-xfire-bg-dark", "--color-xfire-bg 88% over --color-xfire-bg-panel"] }
-'.attachment-card-btn' = { on = ["--color-xfire-accent 18% over --color-xfire-bg 88% over --color-xfire-bg-dark", "--color-xfire-accent 18% over --color-xfire-bg 88% over --color-xfire-bg-panel"], on_hover = ["--color-xfire-accent 30% over --color-xfire-bg 88% over --color-xfire-bg-dark", "--color-xfire-accent 30% over --color-xfire-bg 88% over --color-xfire-bg-panel"] }
-'.attachment-card-pin-btn' = { on = ["--color-xfire-bg 88% over --color-xfire-bg-dark", "--color-xfire-bg 88% over --color-xfire-bg-panel"] }
-'.attachment-card-pin-btn:hover' = { on = ["--color-xfire-bg 88% over --color-xfire-bg-dark", "--color-xfire-bg 88% over --color-xfire-bg-panel"] }
-'.attachment-card-pin-btn-active' = { on = ["--color-xfire-bg 88% over --color-xfire-bg-dark", "--color-xfire-bg 88% over --color-xfire-bg-panel"] }
+'.attachment-card-icon' = { on = ["--color-xfire-bg 88% over --color-xfire-bg-dark", "--color-xfire-bg 88% over --color-xfire-bg-panel", "--color-xfire-bg 88% over --color-xfire-bg-chat"] }
+'.attachment-card-icon-ready' = { on = ["--color-xfire-bg 88% over --color-xfire-bg-dark", "--color-xfire-bg 88% over --color-xfire-bg-panel", "--color-xfire-bg 88% over --color-xfire-bg-chat"] }
+'.attachment-card-info' = { on = ["--color-xfire-bg 88% over --color-xfire-bg-dark", "--color-xfire-bg 88% over --color-xfire-bg-panel", "--color-xfire-bg 88% over --color-xfire-bg-chat"] }
+'.attachment-card-btn' = { on = ["--color-xfire-accent 18% over --color-xfire-bg 88% over --color-xfire-bg-dark", "--color-xfire-accent 18% over --color-xfire-bg 88% over --color-xfire-bg-panel", "--color-xfire-accent 18% over --color-xfire-bg 88% over --color-xfire-bg-chat"], on_hover = ["--color-xfire-accent 30% over --color-xfire-bg 88% over --color-xfire-bg-dark", "--color-xfire-accent 30% over --color-xfire-bg 88% over --color-xfire-bg-panel", "--color-xfire-accent 30% over --color-xfire-bg 88% over --color-xfire-bg-chat"] }
+'.attachment-card-pin-btn' = { on = ["--color-xfire-bg 88% over --color-xfire-bg-dark", "--color-xfire-bg 88% over --color-xfire-bg-panel", "--color-xfire-bg 88% over --color-xfire-bg-chat"] }
+'.attachment-card-pin-btn:hover' = { on = ["--color-xfire-bg 88% over --color-xfire-bg-dark", "--color-xfire-bg 88% over --color-xfire-bg-panel", "--color-xfire-bg 88% over --color-xfire-bg-chat"] }
+'.attachment-card-pin-btn-active' = { on = ["--color-xfire-bg 88% over --color-xfire-bg-dark", "--color-xfire-bg 88% over --color-xfire-bg-panel", "--color-xfire-bg 88% over --color-xfire-bg-chat"] }
 '.message-input-attach-btn' = { on = ["--color-xfire-bg-dark"] }
 '.message-input-mic-btn' = { on = ["--color-xfire-bg-dark"] }
 '.message-input-attach-btn:hover:not(:disabled)' = { on = ["--color-xfire-bg-dark"] }
@@ -576,7 +583,7 @@
 '.message-input-send-btn' = { on = ["--color-xfire-bg-dark"] }
 '.message-input-send-btn:disabled' = { on = ["--color-xfire-bg-dark"] }
 '.voice-message-play-btn' = { on = ["--color-xfire-accent"] }
-'.voice-message-duration' = { on = ["--color-xfire-bg 88% over --color-xfire-bg-dark", "--color-xfire-bg 88% over --color-xfire-bg-panel"] }
+'.voice-message-duration' = { on = ["--color-xfire-bg 88% over --color-xfire-bg-dark", "--color-xfire-bg 88% over --color-xfire-bg-panel", "--color-xfire-bg 88% over --color-xfire-bg-chat"] }
 '.removal-banner' = { on = ["--color-xfire-busy 30% over --color-xfire-bg-dark"] }
 '.plate-gate-banner-text' = { on = ["--color-xfire-bg-panel"] }
 '.plate-gate-banner-btn' = { on = ["--color-xfire-accent"] }
@@ -585,8 +592,8 @@
 '.governance-publication-failed' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg"] }
 '.community-device-notice' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg"] }
 '.community-device-notice.community-device-needs-reenrol' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg"] }
-'.message-forwarded-header' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
-'.message-forwarded-icon' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
+'.message-forwarded-header' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
+'.message-forwarded-icon' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
 '.forward-dialog-title' = { on = ["--color-xfire-bg"] }
 '.forward-dialog-close' = { on = ["--color-xfire-bg"] }
 '.forward-dialog-close:hover' = { on = ["--color-xfire-bg"] }
@@ -631,18 +638,18 @@
 '.welcome-channel-entry' = { on = ["--color-xfire-bg-secondary"], on_hover = ["--color-xfire-bg-tertiary"] }
 '.welcome-channel-name' = { on = ["--color-xfire-bg-secondary"] }
 '.welcome-channel-desc' = { on = ["--color-xfire-bg-secondary"] }
-'.message-removed' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
-'.message-decrypt-failed' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
-'.message-decrypt-failed-icon' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
-'.message-damaged' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
-'.message-held' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
-'.message-held[data-admission="refused"]' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
-'.message-damaged-icon' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"], graphic = true }
+'.message-removed' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
+'.message-decrypt-failed' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
+'.message-decrypt-failed-icon' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
+'.message-damaged' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
+'.message-held' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
+'.message-held[data-admission="refused"]' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
+'.message-damaged-icon' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-chat"], graphic = true }
 '.key-pending-notice' = { on = ["--color-xfire-accent 20% over --color-xfire-bg-dark"] }
 '.key-pending-since' = { on = ["--color-xfire-accent 20% over --color-xfire-bg-dark"] }
 '.channel-locked-icon' = { on = ["--color-xfire-accent 25% over --color-xfire-bg-dark", "--color-xfire-bg-dark"], graphic = true }
-'.message-automod-blur' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
-'.message-automod-reveal-btn' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
+'.message-automod-blur' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
+'.message-automod-reveal-btn' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
 '.poll-card-question' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg-panel 90% over --color-xfire-bg-dark"] }
 '.poll-card-status' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg-panel 90% over --color-xfire-bg-dark"] }
 '.poll-card-meta' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg-panel 90% over --color-xfire-bg-dark"] }
@@ -654,11 +661,12 @@
 '.relay-row-badge' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
 '.push-relay-platform' = { on = ["--color-xfire-bg-dark"] }
 '.push-relay-watch-count' = { on = ["--color-xfire-bg-dark"] }
-'.chat-mention' = { on = ["--color-xfire-accent 9% over --color-xfire-bg-dark", "--color-xfire-accent 9% over --color-xfire-bg-panel"] }
-'.chat-mention-everyone' = { on = ["--color-xfire-mention-everyone 22% over --color-xfire-bg-dark", "--color-xfire-mention-everyone 22% over --color-xfire-bg-panel"] }
-'.chat-mention-here' = { on = ["--color-xfire-mention-everyone 22% over --color-xfire-bg-dark", "--color-xfire-mention-everyone 22% over --color-xfire-bg-panel"] }
-'.chat-mention-role' = { on = ["--color-xfire-mention-role 20% over --color-xfire-bg-dark", "--color-xfire-mention-role 20% over --color-xfire-bg-panel"] }
+'.chat-mention' = { on = ["--color-xfire-accent 9% over --color-xfire-bg-dark", "--color-xfire-accent 9% over --color-xfire-bg-panel", "--color-xfire-accent 9% over --color-xfire-bg-chat"] }
+'.chat-mention-everyone' = { on = ["--color-xfire-mention-everyone 22% over --color-xfire-bg-dark", "--color-xfire-mention-everyone 22% over --color-xfire-bg-panel", "--color-xfire-mention-everyone 22% over --color-xfire-bg-chat"] }
+'.chat-mention-here' = { on = ["--color-xfire-mention-everyone 22% over --color-xfire-bg-dark", "--color-xfire-mention-everyone 22% over --color-xfire-bg-panel", "--color-xfire-mention-everyone 22% over --color-xfire-bg-chat"] }
+'.chat-mention-role' = { on = ["--color-xfire-mention-role 20% over --color-xfire-bg-dark", "--color-xfire-mention-role 20% over --color-xfire-bg-panel", "--color-xfire-mention-role 20% over --color-xfire-bg-chat"] }
 '.chat-mention-self' = { on = ["--color-xfire-mention-self 28% over --color-xfire-bg-dark", "--color-xfire-mention-self 28% over --color-xfire-bg-panel"] }
+'.chat-message-area .chat-mention-self' = { on = ["--color-xfire-mention-self 15% over --color-xfire-bg-chat"] }
 '.group-dm-count' = { on = ["--color-xfire-bg-dark"] }
 '.group-dm-picker-hint' = { on = ["--color-xfire-bg-panel"] }
 '.group-dm-picker-reason' = { on = ["--color-xfire-bg-panel"] }
@@ -681,8 +689,8 @@
 '.chat-disappearing-amount' = { on = ["--color-xfire-bg-input"] }
 '.chat-disappearing-unit' = { on = ["--color-xfire-bg-input"] }
 '.chat-disappearing-set' = { on = ["--color-xfire-accent"] }
-'.dm-timer-notice' = { on = ["--color-xfire-bg-panel"] }
-'.message-expiry' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
+'.dm-timer-notice' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
+'.message-expiry' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
 
 # `@layer sec` (plan E7.7.0b): the reserved `--sec-*` grounds, measured on
 # the dark, light and `prefers-contrast: more` values of `global.css`.
@@ -715,6 +723,8 @@
 # The tree-laid buddy list's controls (plan SK2-S2): title-strip menus,
 # buttons and the status list beside the strip and the views' bg-dark.
 '.skin-tree-button:focus-visible' = { on = ["--color-xfire-titlebar-start", "--color-xfire-titlebar-end", "--color-xfire-bg-dark"] }
+# The reflowed window's controls (ADR 0024): on the pack's ground.
+'.skin-reflow [data-skin-node]:focus-visible' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-secondary"] }
 '.skin-menu:focus-visible' = { on = ["--color-xfire-titlebar-start", "--color-xfire-titlebar-end", "--color-xfire-bg-dark"] }
 '.skin-status-list:focus-visible' = { on = ["--color-xfire-bg-status", "--color-xfire-bg-dark"] }
 '.skin-name-edit:focus-visible' = { on = ["--color-xfire-titlebar-start", "--color-xfire-titlebar-end", "--color-xfire-bg-dark"] }
@@ -777,6 +787,8 @@
 'buddylist.menubar' = { elements = [".buddy-list-window .menu-bar"], labels = [".buddy-list-window .menu-bar-item"] }
 'buddylist.infobar' = { elements = [".buddy-list-window .identity-bar"], labels = [".buddy-list-window .identity-bar-name", ".buddy-list-window .identity-bar-key", ".buddy-list-window .identity-bar-game", ".buddy-list-window .identity-bar-status-msg"] }
 'buddylist.tab' = { elements = [".buddy-tab"] }
+'buddylist.group-collapsed' = { elements = ['.buddy-group-header[aria-expanded="false"] > .buddy-group-disclosure'] }
+'buddylist.group-expanded' = { elements = ['.buddy-group-header[aria-expanded="true"] > .buddy-group-disclosure'] }
 'buddylist.group-header' = { elements = [".buddy-group-header", ".buddy-list-window .pending-header"], labels = [".buddy-group-header > span", ".buddy-list-window .pending-header > span"] }
 'buddylist.row-selected' = { elements = [".buddy-list-window .buddy-item-selected"], labels = [".buddy-list-window .buddy-item-selected .buddy-item-content"] }
 'buddylist.actionbar' = { elements = [".buddy-list-window .action-bar"], labels = [".buddy-list-window .action-bar-icon-btn", ".buddy-list-window .logout-icon-btn"] }

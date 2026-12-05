@@ -10,13 +10,19 @@
 
 import { browser, expect } from "@wdio/globals";
 import { NET_WAIT_MS, shown, switchTo, waitUntil } from "../../../walk/helpers.ts";
-import { LOGIN, inBuddy, underTree } from "../../../walk/nav.ts";
+import { inBuddy, LOGIN, underTree } from "../../../walk/nav.ts";
 import { createIdentity, logOut, newUser, type User } from "../../journeys.ts";
 import { shot } from "../../shots.ts";
 
 async function served(): Promise<{ publicKey: string; fingerprint: string }> {
   return (await browser.execute(async () => {
-    const { invoke } = (window as unknown as { __TAURI_INTERNALS__: { invoke(cmd: string): Promise<{ value: { publicKey: string; fingerprint: string } }> } }).__TAURI_INTERNALS__;
+    const { invoke } = (
+      window as unknown as {
+        __TAURI_INTERNALS__: {
+          invoke(cmd: string): Promise<{ value: { publicKey: string; fingerprint: string } }>;
+        };
+      }
+    ).__TAURI_INTERNALS__;
     return (await invoke("get_identity")).value;
   })) as { publicKey: string; fingerprint: string };
 }
@@ -43,12 +49,24 @@ describe("our own identity reads as peers see it: the Host's fingerprint form (V
     const tree = await underTree(browser);
     let barText: string;
     if (tree) {
-      // The pack's tree: its text is what the window shows of her.
-      barText = ((await browser.execute(() => document.querySelector(".skin-tree")?.textContent ?? "")) as string).replace(/\s+/g, " ").trim();
-      console.log(`[fingerprint] buddy list under the skin's tree (no identity bar): ${barText.slice(0, 160)}`);
+      // The pack's tree, authored or reflowed (ADR 0024): its text is what the window shows of her.
+      barText = (
+        (await browser.execute(
+          () => document.querySelector(":is(.skin-tree, .skin-reflow)")?.textContent ?? ""
+        )) as string
+      )
+        .replace(/\s+/g, " ")
+        .trim();
+      console.log(
+        `[fingerprint] buddy list under the skin's tree (no identity bar): ${barText.slice(0, 160)}`
+      );
     } else {
       const bar = await shown(browser, ".identity-bar-key", NET_WAIT_MS);
-      await waitUntil(async () => (await bar.getText()).trim() === fingerprint, NET_WAIT_MS, "the identity bar never showed the Host's fingerprint");
+      await waitUntil(
+        async () => (await bar.getText()).trim() === fingerprint,
+        NET_WAIT_MS,
+        "the identity bar never showed the Host's fingerprint"
+      );
       barText = (await bar.getText()).trim();
       console.log(`[fingerprint] identity bar: ${barText}`);
     }

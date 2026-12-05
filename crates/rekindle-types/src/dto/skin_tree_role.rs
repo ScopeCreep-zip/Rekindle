@@ -99,6 +99,8 @@ pub enum SlotKey {
     /// The InfoView toggle (xSLIMFIRE's `ChatInfoViewButton`, Space
     /// Cowboy's `ChatExpandButton`, Symbiosis's `ButtonInfo`).
     InfoviewButton,
+    /// The direct chat status row beside the menus when the authored strip fits it.
+    DirectChatToolbar,
 }
 
 /// Which window-frame button a chat window's [`NodeRole::WindowButton`] is.
@@ -135,6 +137,8 @@ pub enum NodeRole {
     TabStrip,
     /// One tab.
     Tab(ViewKey),
+    /// The display text of a view header, including text laid over a tab button.
+    ViewTitle(ViewKey),
     /// One stop of Combat's knob.
     Knob(ViewKey),
     /// The views' tab control (`TabbedControl` holding the buddy list).
@@ -207,6 +211,29 @@ impl NodeRole {
                 | Self::Tab(_)
                 | Self::Knob(_)
                 | Self::RoomName
+        )
+    }
+
+    /// Whether the shell gives a node of this role pointer input of its own
+    /// (`data-skin-on`), whatever its triggers: its own fields, views and
+    /// menu bar. A slot's box passes presses through, and the part the shell
+    /// mounts in it takes its own (`skin-tree.css`). The shell's
+    /// `takesInput` (`src/components/skin-tree/nodeQueries.ts`) is this
+    /// list; a `rekindle-skin` test checks the two agree. Any other node
+    /// takes a press only through its pointer triggers and otherwise lets
+    /// it through (`pointer-events: none`).
+    #[must_use]
+    pub const fn takes_input(self) -> bool {
+        matches!(
+            self,
+            Self::NameField
+                | Self::StatusText
+                | Self::StatusList
+                | Self::MenuBar
+                | Self::Views
+                | Self::View(_)
+                | Self::AdArea
+                | Self::InfoView
         )
     }
 

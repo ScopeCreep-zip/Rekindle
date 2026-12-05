@@ -14,7 +14,7 @@
 use std::collections::BTreeSet;
 
 use rekindle_types::dto::skin::{
-    Insets, PopupAnchor, PopupEdge, PopupLayout, SkinError, SkinRule, WindowLayout,
+    Insets, PopupAnchor, PopupEdge, PopupLayout, SkinError, SkinRule, WindowLayout, WindowSizeHints,
 };
 use rekindle_types::dto::skin_action::SkinAction;
 use rekindle_types::dto::skin_tree::{Anchor, NodeRole, NodeSpan, SkinNode, SkinTree};
@@ -143,7 +143,19 @@ fn lay(
             end: -outsets.bottom.cast_signed(),
         },
     );
-    refs.insert(window_name.to_ascii_lowercase(), whole);
+    // The launching window by any name the packs give it: its root tile's
+    // component (and name, below), or the engine's own window names. A
+    // chat window's popup names the window as its pack copied it (Onyx's
+    // `ChatInfoPopup` `X="MainWindow.RIGHT-4"`, `popups.xml:20`, launched
+    // from `OnyxChatWindow`; Symbiosis's `ChatWindow.Right-13` from its
+    // `ChatMainWindow`), and Xfire's loader, which refuses an anchor tile
+    // it cannot find (xSLIMFIRE's NOTICE), loaded both.
+    refs.insert(window_name.to_ascii_lowercase(), whole.clone());
+    for alias in ["mainwindow", "chatwindow"] {
+        if !refs.spans.contains_key(alias) {
+            refs.insert(alias.to_owned(), whole.clone());
+        }
+    }
     let both = (&refs, &Sizes::new());
     let x = in_window(
         axis(&placed, &X, width, None, (false, true), both)?,
@@ -167,6 +179,7 @@ fn lay(
         prefix: format!("{}-", name.to_ascii_lowercase()),
     };
     let mut tree = SkinTree {
+        restored_status_controls: Vec::new(),
         outsets: Insets {
             top: 0,
             right: 0,
@@ -271,6 +284,7 @@ pub fn frame(popup: &PopupLayout, window_min_height: u16) -> WindowLayout {
         content: none,
         min_width: popup.width,
         min_height,
+        size_hints: WindowSizeHints::default(),
         tiles: Vec::new(),
         title: None,
         tree: None,

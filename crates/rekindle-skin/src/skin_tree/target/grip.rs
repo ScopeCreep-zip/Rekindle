@@ -4,7 +4,7 @@
 //! strip it lies over ([`Grip::takes`]).
 
 use rekindle_types::dto::skin_action::{EngineMenu, NodeTrigger, SkinAction, SkinEvent};
-use rekindle_types::dto::skin_tree::{Edge, SkinNode, SkinTree, TargetRule};
+use rekindle_types::dto::skin_tree::{Edge, NodeRole, SkinNode, SkinTree, TargetRule};
 
 use super::super::validate::{overlap, text_sized, Apart, HIT};
 use super::{far, listens, meet, minus, small, targets, Laid};
@@ -95,7 +95,7 @@ type Other<'a> = (&'a SkinNode, [i32; 4], [i32; 4], [i32; 4]);
 /// `Components/ChatWindow.xml:12-15`): the non-client area of a Windows
 /// window, where a right-click on any part of the frame, borders included,
 /// opens the system menu. A grip over it takes that trigger ([`grips`]).
-fn sys_strip(n: &SkinNode) -> bool {
+pub(crate) fn sys_strip(n: &SkinNode) -> bool {
     !listens(n)
         && !n.triggers.is_empty()
         && n.triggers.iter().all(|t| {
@@ -156,7 +156,10 @@ pub fn grips(tree: &SkinTree, window: (i32, i32), laid: &[Laid]) -> Vec<Grip> {
             !n.frame_node()
                 && b[2] > 0
                 && b[3] > 0
-                && (listens(n) || n.triggers.iter().any(|t| t.on.pointer()))
+                && (listens(n)
+                    || n.role.takes_input()
+                    || matches!(n.role, NodeRole::Slot(_))
+                    || n.triggers.iter().any(|t| t.on.pointer()))
         })
         .map(|(n, b)| {
             let area = laid.iter().find(|l| l.id == n.id).map_or(*b, |l| l.area);

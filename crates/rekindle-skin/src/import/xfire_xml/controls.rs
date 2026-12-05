@@ -432,13 +432,17 @@ pub fn read(
             .children_named("Images")
             .map(|set| XmlSet { d: &d, set })
             .collect();
-        if fill(name, c.attr_ci("Class"), &sets, &mut controls, &mut tally)?
+        let class = c.attr_ci("Class");
+        let disclosures =
+            super::surfaces::disclosures(name, class, &sets, &mut controls, &mut tally)?;
+        if fill(name, class, &sets, &mut controls, &mut tally)?
             || super::surfaces::fill(
                 (name, super::surfaces::Window::Main, false),
                 &sets,
                 &mut controls,
                 &mut tally,
             )?
+            || disclosures
         {
             continue;
         }

@@ -2,6 +2,7 @@
 // what `get_infoview` answers and `infoview-event` pushes to the one window
 // that asked. The Host owns the sections, their order and their actions.
 
+import type { GroupDmMemberView } from "./group_dm";
 import type { ActivityListItem, EventInfo, FriendInfo, NotJoinableReason } from "./types";
 
 /// What a window's Infoview shows (`InfoviewSubject`).
@@ -9,7 +10,8 @@ type InfoviewSubject =
   | { type: "own" }
   | { type: "friend"; publicKey: string }
   | { type: "friendGroup"; groupId: number | null }
-  | { type: "community"; community: string };
+  | { type: "community"; community: string }
+  | { type: "groupDm"; groupId: string };
 
 /// What a window asks its Infoview for: a subject, or `selection`, which the Host
 /// resolves from the asking window's launcher's skin selection (plan E7.15 IV5;
@@ -89,6 +91,7 @@ export type InfoviewSection =
   | { type: "friendHeader"; friend: FriendInfo; blocked: boolean; actions: InfoviewAction[] }
   | { type: "bio"; text: string }
   | { type: "groupMembers"; label: string; online: FriendInfo[]; offline: FriendInfo[] }
+  | { type: "groupDmMembers"; name: string; members: GroupDmMemberView[] }
   | {
       type: "communityHeader";
       anchor: string;

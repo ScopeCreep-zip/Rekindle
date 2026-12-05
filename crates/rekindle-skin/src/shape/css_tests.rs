@@ -3,9 +3,11 @@
 //! [`super::super::silhouette`] lays them, at their source size.
 
 use rekindle_types::dto::skin::{SkinManifest, SkinWindow, WindowLayout};
+use rekindle_types::dto::skin_tree::PieceSlot;
 
 use super::*;
 use crate::shape::silhouette::placed;
+use crate::shape::{of_layout, outline_nodes, silhouette, Mask, SCALE_ONE};
 use crate::{builtin, images, manifest, package};
 
 const BASE: &str = "skin://localhost/pkg";
@@ -67,7 +69,7 @@ fn total_chaos_main_golden() {
 }
 
 #[test]
-fn the_frame_box_holds_the_content_in_its_insets_and_drops_the_border() {
+fn symbiosis_frame_keeps_its_content_insets_and_info_view_tab_cut() {
     let (m, files) = pack("builtin:symbiosis");
     let css = frame_css(&m, &files, BASE).unwrap();
     assert!(css.starts_with("@layer shape {\n"));
@@ -78,10 +80,52 @@ fn the_frame_box_holds_the_content_in_its_insets_and_drops_the_border() {
     assert!(css.contains(
         "  .app-frame[data-skin-window=\"main\"] {\n    border: 0;\n    border-radius: 0;\n    border-image: none;\n    position: relative;\n    isolation: isolate;\n    padding: 237px 18px 91px 5px;\n    background: var(--color-xfire-bg-dark) content-box;\n"
     ));
-    // The strip is a decoration: drawn after the eight frame pieces, at the
-    // window's right edge (an overhang ignores the outsets).
-    let strip = "  .app-frame[data-skin-window=\"main\"] > .skin-frame > :nth-child(9) {\n    display: block; right: 0px; width: 13px; top: calc(0px + round(down, calc((100% - 115px) / 2), 1px)); height: 115px;";
-    assert!(css.contains(strip), "{css}");
+    // The tree paints the tab flush with the window's right edge.
+    let main = m
+        .windows
+        .get(&SkinWindow::Main)
+        .expect("Symbiosis main layout");
+    assert!(
+        main.tiles
+            .iter()
+            .all(|tile| { !tile.image.ends_with("/decor-maininfoviewbutton.png") }),
+        "Symbiosis's frame still paints the info-view tab"
+    );
+    let tree = main.tree.as_ref().expect("Symbiosis main tree");
+    let (width, height) = (399_u16, 555_u16);
+    let (tab, bounds) = outline_nodes(tree, width.into(), height.into())
+        .into_iter()
+        .find(|(node, _)| node.id == "MainInfoViewButton")
+        .expect("Symbiosis info-view tab in the native outline");
+    assert_eq!(bounds, [386, 220, 13, 115]);
+    let normal = &tab.art.as_ref().expect("info-view tab art").normal;
+    let piece = normal
+        .get(&PieceSlot::Middle)
+        .expect("info-view tab normal piece");
+    let png = files.get(&piece.image).expect("info-view tab image");
+    let mask = Mask::of(&images::decode_png(png).expect("valid info-view tab PNG"));
+    assert_eq!((mask.width(), mask.height()), (13, 115));
+    assert!(
+        (0..115).any(|y| mask.get(12, y)),
+        "tab reaches the outer edge"
+    );
+
+    let masks = of_layout("windows.main", main, &files).expect("Symbiosis native masks");
+    let cut = silhouette(main, &masks, width.into(), height.into(), SCALE_ONE)
+        .expect("Symbiosis native cut");
+    for dy in 0..mask.height() {
+        let y = 220 + dy;
+        for (start, end) in mask.runs(dy) {
+            for x in (386 + start)..(386 + end) {
+                assert!(
+                    cut.iter().any(|r| {
+                        x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height
+                    }),
+                    "native cut drops info-view tab pixel ({x}, {y})"
+                );
+            }
+        }
+    }
 }
 
 #[test]
@@ -207,12 +251,14 @@ fn the_window_renders_as_many_slots_as_a_layout_may_have() {
 }
 
 #[test]
-fn a_shaped_window_without_a_frame_keeps_square_corners() {
-    // The shaper cuts an unlaid buddy list or chat window to its whole
-    // rectangle (`serve::frames` lays nothing for it), so the page's
-    // `.app-frame` radius must not round the drawing inside that cut.
+fn unframed_and_reflowed_skin_windows_keep_square_corners() {
+    // Both the unframed authored surface and the reflowed surface use
+    // rectangular native input. Paint must reach all four corners.
     let css = include_str!("../../../../src/styles/theme/22-skin-frame.css");
-    let rule = ".app-frame[data-skin-window] {\n    border-radius: 0;\n  }";
+    let rule = concat!(
+        ".app-frame:is([data-skin-window], [data-skin-layout=\"reflowed\"]) {\n",
+        "    border-radius: 0;\n  }",
+    );
     assert!(
         css.contains(rule),
         "22-skin-frame.css must square a shaped window: {css}"
@@ -273,5 +319,89 @@ fn a_main_strip_never_lays_the_chat_window() {
             sel.starts_with(".app-frame[data-skin-window=\"main\"]"),
             "`{sel}` can match the chat window"
         );
+    }
+}
+
+#[test]
+fn every_builtin_tree_serves_its_chrome_in_reflow() {
+    for pack in builtin::PACKS {
+        let checked = crate::validate::run(pack.bytes).unwrap();
+        let sheet = crate::serve::stylesheet(&checked.bytes, &checked.address()).unwrap();
+        for shell in sheet.shells.iter().filter(|s| s.reflow.is_some()) {
+            let kind = window_attr(shell.window);
+            let selector =
+                format!("[data-skin-frame=\"{kind}\"] .skin-reflow > .skin-frame > :nth-child(");
+            assert!(
+                sheet
+                    .css
+                    .lines()
+                    .any(|line| line.contains(&selector) && line.contains("url(")),
+                "{} {kind} has no artwork behind the compact flow",
+                pack.id
+            );
+        }
+    }
+}
+
+#[test]
+fn stacked_frame_keeps_its_rows_and_ornaments_in_reflow() {
+    let (manifest, files) = pack("builtin:total-chaos");
+    let css = frame_css(&manifest, &files, BASE).unwrap();
+    let compact: Vec<_> = css
+        .lines()
+        .filter(|line| line.contains("[data-skin-frame=\"main\"] .skin-reflow > .skin-frame >"))
+        .collect();
+    for id in ["Title", "AdBar", "MenuBar", "BottomCenter"] {
+        let selector = format!("[data-skin-window=\"main\"] [data-skin-node=\"{id}\"] {{");
+        let (_, rule) = css.split_once(&selector).unwrap();
+        let (rule, _) = rule.split_once('}').unwrap();
+        let images: Vec<_> = rule
+            .split("url(\"")
+            .skip(1)
+            .map(|image| image.split_once('"').unwrap().0)
+            .collect();
+        assert!(!images.is_empty(), "{id} authors no art");
+        assert!(
+            images
+                .iter()
+                .all(|url| compact.iter().any(|rule| rule.contains(url))),
+            "{id} is missing from the compact frame"
+        );
+    }
+}
+
+#[test]
+fn utility_windows_reuse_the_community_frame_tiles_with_room_for_controls() {
+    for builtin in builtin::PACKS {
+        let p = package::read(builtin.bytes).unwrap();
+        let m = manifest::served(&p).unwrap();
+        let files = crate::serve::files(&p);
+        let css = companion_css(&m, &files, BASE).unwrap();
+        let layout = &m.windows[&SkinWindow::Community];
+        let (width, height) = min_window(layout).unwrap();
+        let (_, _, inset_w, inset_h) = crate::shape::content_area(layout, 0, 0);
+        for (role, w, h) in [("settings", 320, 280), ("profile", 250, 240)] {
+            let root = format!("[data-skin-companion=\"{role}\"]");
+            if layout.tiles.is_empty() {
+                assert!(!css.contains(&root), "{}", builtin.id);
+                continue;
+            }
+            let want_w = i64::from(width).max(w - inset_w);
+            let want_h = i64::from(height).max(h - inset_h);
+            assert!(
+                css.contains(&format!(
+                    "@media (min-width: {want_w}px) and (min-height: {want_h}px)"
+                )),
+                "{} {role}",
+                builtin.id,
+            );
+            for slot in 1..=layout.tiles.len() {
+                assert!(
+                    css.contains(&format!("{root} > .skin-frame > :nth-child({slot})")),
+                    "{} {role} tile {slot}",
+                    builtin.id,
+                );
+            }
+        }
     }
 }

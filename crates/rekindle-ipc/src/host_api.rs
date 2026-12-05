@@ -56,6 +56,15 @@ pub trait HostApi: Send + Sync {
     /// lane (plan D3.3).
     async fn call(&self, caller: Caller, req: IpcRequest) -> IpcResponse;
 
+    /// Serve a skin resource to the in-process shell without a wire encoding.
+    ///
+    /// # Errors
+    /// The same path and package refusals as [`IpcRequest::SkinFile`].
+    async fn skin_file(
+        &self,
+        path: &str,
+    ) -> Result<rekindle_types::dto::skin_library::SkinServed, rekindle_types::dto::CommandError>;
+
     /// The host's event stream from `from` (plan D21): sequenced and
     /// resumable — what followed `from`, then `Resumed`, or
     /// `InvalidSession`; `None` for live frames only.

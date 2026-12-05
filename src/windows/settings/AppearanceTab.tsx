@@ -1,6 +1,7 @@
 import { type Component, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import SkinCredits from "../../components/settings/SkinCredits";
 import SkinTrialPrompt from "../../components/settings/SkinTrialPrompt";
+import { ICON_KEY } from "../../icons";
 import {
   type SkinApplyFailed,
   subscribeSkinApplyFailed,
@@ -24,6 +25,7 @@ function refusal(e: unknown): string | null {
 
 /** Why a window could not show a skin, as one sentence (plan SK2-T1). */
 function failureText(f: SkinApplyFailed, name: string): string {
+  if (f.cause.type === "loadTimeout") return f.notice;
   const why =
     f.cause.type === "imageDecode"
       ? `its image ${f.cause.data.path.split("/").pop() ?? f.cause.data.path} did not load`
@@ -87,8 +89,9 @@ const AppearanceTab: Component = () => {
       if (t === null) refresh();
     });
     const skinSub = subscribeSkinEvents(() => refresh());
-    // Every window that applies the skin reports alone; the newest stands.
+    // The Host selects one report for Appearance per skin and cause.
     const failedSub = subscribeSkinApplyFailed((f) => {
+      if (!f.notifySettings) return;
       setFailed(f);
       if (f.reverted) refresh();
     });
@@ -134,7 +137,11 @@ const AppearanceTab: Component = () => {
       {/* How the skin sizes its controls (plan SK14): a faithful skin keeps
           its art's small controls; a conforming one serves none under 24 px.
           An imported pack is the author's, unchecked by us. */}
-      <span class="skin-access" id={`skin-access-${index()}`}>
+      <span
+        class="skin-access"
+        classList={{ "sr-only": shown() !== skin.id }}
+        id={`skin-access-${index()}`}
+      >
         {skin.conforming
           ? "Meets target sizes"
           : `${skin.shortTargets} control${skin.shortTargets === 1 ? "" : "s"} under 24 px`}
@@ -157,10 +164,14 @@ const AppearanceTab: Component = () => {
         <Show when={library()?.login !== skin.id}>
           <button
             type="button"
-            class="skin-row-btn skin-action"
+            class="skin-row-btn skin-action skin-login-action"
+            aria-label="Use as login skin"
+            title="Use as login skin"
             onClick={() => void run(() => commands.setLoginSkin(skin.id))}
           >
-            Use as login skin
+            <span class="nf-icon" aria-hidden="true">
+              {ICON_KEY}
+            </span>
           </button>
         </Show>
         <Show when={skin.importedAt !== null}>
@@ -203,22 +214,23 @@ const AppearanceTab: Component = () => {
       </Show>
       <div class="settings-section-title">Skin</div>
       {/* A skin whose controls are smaller than 24 px points to the skin that
-          meets the size (plan SK14, WCAG 2.2 5.2.1), one action away. */}
+          meets the size (plan SK14, WCAG 2.2 5.2.1), one action away: that
+          skin's radio below. The radio group is the one control that picks a
+          skin (crit49: a "Use …" button here was a second control for the
+          same select_skin action); the pointer describes the group. */}
       <Show when={alternateHint()}>
         {(hint) => (
-          <div class="settings-hint skin-alternate">
-            {`${hint().current.name} has ${hint().current.shortTargets} control${hint().current.shortTargets === 1 ? "" : "s"} under 24 px. ${hint().alternate.name} meets target sizes.`}{" "}
-            <button
-              type="button"
-              class="skin-row-btn skin-action"
-              onClick={() => void run(() => commands.selectSkin(hint().alternate.id))}
-            >
-              Use {hint().alternate.name}
-            </button>
+          <div id="skin-alternate-hint" class="settings-hint skin-alternate">
+            {`${hint().current.name} has ${hint().current.shortTargets} control${hint().current.shortTargets === 1 ? "" : "s"} under 24 px. ${hint().alternate.name}, in the list below, meets target sizes.`}
           </div>
         )}
       </Show>
-      <div class="skin-list" role="radiogroup" aria-label="Skin">
+      <div
+        class="skin-list"
+        role="radiogroup"
+        aria-label="Skin"
+        aria-describedby={alternateHint() ? "skin-alternate-hint" : undefined}
+      >
         <For each={library()?.skins ?? []}>{row}</For>
       </div>
       <div class="skin-import">

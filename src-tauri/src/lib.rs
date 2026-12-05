@@ -66,7 +66,7 @@ use state::{AppState, SharedState};
 /// The single-instance plugin. It MUST be registered first: a second
 /// launch raises this app's window and exits.
 #[cfg(not(all(feature = "webdriver-test", debug_assertions)))]
-fn single_instance<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
+fn single_instance() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     tauri_plugin_single_instance::init(|app, _args, _cwd| {
         // Deep-link URLs in argv are handled by the single-instance
         // `deep-link` feature, which forwards them into the deep-link
@@ -165,6 +165,7 @@ pub fn run() {
         .on_window_event(|window, event| {
             skin_windows::on_window_event(window, event);
             windows::popup::on_window_event(window, event);
+            windows::floor::on_window_event(window, event);
             if let WindowEvent::Destroyed = event {
                 if let Some(state) = window.app_handle().try_state::<SharedState>() {
                     state.event_router.remove(window.label());

@@ -68,10 +68,13 @@ Colour groups (55 defined)
   StatusArrowCG RGBA(0,0,0,0) -> dropped: not an Xfire colour name
   FriendsFavoritesText RGBA(255,255,255,0) -> dropped: server browser
   AllServersText RGBA(255,255,255,0) -> dropped: server browser
-Colour roles by reference (7)
+Colour roles by reference (10)
   [StatusEdit] text.color=StatusCG -> text.status kept: its role-named colour wins
   [StatusEdit] text.background=StatusBackgroundCG -> bg.status kept: its role-named colour wins
   [BuddyView] colorgroup=BuddyViewBG -> bg.primary kept: its role-named colour wins
+  [BuddyView] text.color_selected=BuddyViewSelected -> token list.selection.bg
+  [BuddyView] text.color_nonfocus=BuddyViewNonFocus -> token list.selection.bg-inactive
+  [BuddyView] text.color_selectedtext=BuddyViewSelectedText -> token list.selection.text
   [ChatArea] colorgroup=ChatViewCG -> bg.panel kept: its role-named colour wins
   [ChatEdit] colorgroup=ChatViewCG -> token bg.input
   [ChatArea] colorgroup=ChatViewCG -> bg.panel kept: its role-named colour wins
@@ -88,6 +91,8 @@ Regions
   titlebar.btn.close: [CloseBox], 24x24 px, Stretch; states normal, hover, down
   titlebar.btn.minimize: [MinimizeBox], 24x24 px, Stretch; states normal, hover, down
   titlebar.btn.maximize: [MaximizeBox], 24x24 px, Stretch; states normal, hover, down
+  buddylist.group-collapsed: [BuddyView], 13x18 px, Stretch; states normal
+  buddylist.group-expanded: [BuddyView], 13x18 px, Stretch; states normal
   buddylist.group-header: [BuddyView], 110x18 px, NineSlice(Insets { top: 0, right: 5, bottom: 0, left: 5 }); states normal
   community.category-header: [BuddyView], 110x18 px, NineSlice(Insets { top: 0, right: 5, bottom: 0, left: 5 }); states normal
   community.member-group-header: [BuddyView], 110x18 px, NineSlice(Insets { top: 0, right: 5, bottom: 0, left: 5 }); states normal
@@ -103,7 +108,7 @@ Regions
   scrollbar.corner: [DefaultScrollbar], 10x10 px, Stretch; states normal
 
 Dropped
-  images with no region slot: 120
+  images with no region slot: 116
   other keys (classes, sizes, cursors, sounds): 203
   other skin files (chat, group chat, in-game): 4
   text styles: 77
@@ -117,7 +122,11 @@ Dropped
     SimpleX.ini: [StatusEdit] Text.bold (line 348)
     SimpleX.ini: [InfoViewButton] Skin.X (line 458)
     SimpleX.ini: [SearchFiles] Cursor (line 825)
-  files not read (59):
+  bitmaps named but not in the tree, each laying nothing (spec A8) (3):
+    Graphics.HeaderColor
+    Graphics.MICRING
+    mainskin/info-button-holder.gif
+  files not read (57):
     CScroll/Thumbs.db
     CScroll/scroll-gripper-grips-horz.gif
     CScroll/scroll-gripper-grips-vert.gif
@@ -172,11 +181,11 @@ Dropped
     mainskin/Thumbs.db
     mainskin/arrow_down.gif
     mainskin/arrow_right.gif
-    mainskin/listview-header-arrowdown.gif
-    mainskin/listview-header-arrowup.gif
     mainskin/mainbg.gif
     mainskin/toolbar.gif
     strings.ini
 
-Contrast changes (minimal Oklab-lightness walk) (1 made)
+Contrast changes (minimal Oklab-lightness walk) (3 made)
   selection.text: #000000 -> #e4e4e4 (1.4.3 selection.text on accent.fill: 3.65:1 -> 4.51:1, required 4.50:1)
+  list.selection.bg: #666666 -> #757575 (1.4.3 list.selection.text on list.selection.bg: 3.65:1 -> 4.55:1, required 4.50:1)
+  list.selection.bg-inactive: #666666 -> #757575 (1.4.3 list.selection.text on list.selection.bg-inactive: 3.65:1 -> 4.55:1, required 4.50:1)

@@ -16,6 +16,10 @@
     cursor: pointer;
     padding: 2px 12px;
     text-align: left;
+    /* A control's target is at least 24 x 24 CSS px (WCAG 2.2 SC 2.5.8;
+     * Linux dp50: "All servers" was 19 px tall). */
+    min-block-size: 24px;
+    min-inline-size: 24px;
   }
 
   .sidebar-section-more:hover {
@@ -221,6 +225,16 @@
   /* ─── Compact spacing (5.3 — Xfire dense aesthetic) ─── */
   .community-sidebar {
     width: 170px;
+  }
+
+  .community-sidebar .channel-list {
+    flex: 0 1 auto;
+  }
+
+  .community-sidebar :is(.community-name, .channel-name, .category-name) {
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   .community-icon {

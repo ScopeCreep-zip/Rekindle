@@ -9,25 +9,25 @@ BottomLeft Decor target [0, 0, 20, 57] art [0, 0, 20, 57] Frame
 Bottom Decor target [0, 0, 300, 57] art [0, 0, 300, 57] Frame
 BottomRight Decor target [0, 0, 24, 57] art [0, 0, 24, 57] Frame
 MainTitleBar TitleBar
-  Logo Logo label "Rekindle" cover [0, 0, 16, 16] glyph RekindleMarkSmall target [-4, -4, 22, 20] art [4, 4, 16, 16] Spacing
-  Title ChatTitle
+  Logo Logo label "Rekindle" cover [0, 0, 16, 16] glyph RekindleMarkSmall target [-4, -7, 24, 24] art [4, 7, 16, 16] Size
+  Title ChatTitle inset [0, 64]
 MenuBar MenuBar
   XfireMenuText MenuTitle label "Rekindle"
     FileMenu Part target [0, -3, 52, 24] art [0, 3, 52, 18] Size
   ToolsMenuText MenuTitle label "Tools"
     ToolsMenu Part target [0, -3, 36, 24] art [0, 3, 36, 18] Size
   HelpMenuText MenuTitle label "Help"
-    HelpMenu Part target [0, 0, 30, 21] art [0, 0, 30, 18] Spacing
+    HelpMenu Part target [0, 0, 30, 24] art [0, 0, 30, 18] Size
 TopButtonBar Group
-  Minimize WindowButton(Minimize) target [-9, -7, 24, 24] art [9, 7, 14, 14] Size
-  Maximize WindowButton(Maximize) target [-1, -5, 16, 22] art [1, 5, 14, 14] Short
-  ChatClose WindowButton(Close) target [-1, -7, 24, 24] art [1, 7, 14, 14] Size
+  Minimize WindowButton(Minimize) target [-16, -5, 24, 24] art [16, 5, 14, 14] Size
+  Maximize WindowButton(Maximize) target [-9, -5, 24, 24] art [9, 5, 14, 14] Size
+  ChatClose WindowButton(Close) target [-2, -5, 24, 24] art [2, 5, 14, 14] Size
 ListViewBG1 Decor
 Divider Decor
 ChatArea Slot(ChatArea)
 ListViewBG2 Group
   ChatEdit Slot(ChatEdit)
-ExpandButton Slot(InfoviewButton)
+ExpandButton Button target [-2, 0, 24, 47] art [2, 0, 20, 47] Size
 ImButton Slot(ChatSend)
 TypingMessageBG Slot(TypingNotice)
   TypingMessage Part

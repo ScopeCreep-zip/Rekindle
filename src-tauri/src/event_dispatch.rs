@@ -20,12 +20,13 @@
 //! the local queue and never replayed; a reloading window reads that
 //! history through `hydrateState()`.
 
-use rekindle_types::dto::infoview::InfoviewEvent;
-use rekindle_types::key_format::record_key;
 use std::sync::Arc;
 
+use rekindle_node::host::Host;
+use rekindle_types::dto::infoview::InfoviewEvent;
+use rekindle_types::key_format::record_key;
 use rekindle_types::subscription_events::{
-    CallEvent, ChannelMessageEvent, EventScope, FriendEvent, MembershipEvent, NetworkEvent,
+    CallEvent, ChannelMessageEvent, Cursor, EventScope, FriendEvent, MembershipEvent, NetworkEvent,
     SubscriptionEvent, SystemEvent,
 };
 use serde::Serialize;
@@ -47,6 +48,11 @@ use subscription_channel::subscription_channel;
 pub enum WebviewEvent {
     /// The shared vocabulary every frontend observes.
     Subscription(SubscriptionEvent),
+    /// The current layout revision for one framed desktop window.
+    SkinLayoutChanged {
+        window: String,
+        layout: crate::windows::LayoutSnapshot,
+    },
     /// The app lifecycle state machine moved.
     Lifecycle {
         state: rekindle_lifecycle::LifecycleState,
@@ -77,6 +83,7 @@ impl WebviewEvent {
     pub fn channel(&self) -> &'static str {
         match self {
             Self::Subscription(e) => subscription_channel(e),
+            Self::SkinLayoutChanged { .. } => "skin-layout-event",
             Self::Lifecycle { .. } => "lifecycle-event",
             Self::PairingLinkRefused => "pairing-link-refused",
             Self::SettingsSwitchTab(_) => "settings-switch-tab",
@@ -88,6 +95,7 @@ impl WebviewEvent {
     fn payload(&self) -> Result<serde_json::Value, serde_json::Error> {
         match self {
             Self::Subscription(e) => serde_json::to_value(e),
+            Self::SkinLayoutChanged { layout, .. } => serde_json::to_value(layout),
             Self::Lifecycle { state, at_ms } => serde_json::to_value(LifecyclePayload {
                 state: *state,
                 at_ms: *at_ms,
@@ -111,7 +119,9 @@ impl WebviewEvent {
             // community's events go to every one of them (each filters by
             // its selection) and to the buddy list's community list.
             Self::Community(_) => communities(),
-            Self::CommunityFocusChannel { window, .. } => Audience::labels([window.clone()]),
+            Self::SkinLayoutChanged { window, .. } | Self::CommunityFocusChannel { window, .. } => {
+                Audience::labels([window.clone()])
+            }
         }
     }
 
@@ -149,10 +159,18 @@ fn buddy_list() -> Audience {
 
 fn subscription_audience(event: &SubscriptionEvent) -> Audience {
     match event {
-        // Every window shows the skin, the login window included (plan
-        // E7.7.2): each swaps its stylesheet.
+        // Framed windows receive the event when the frames and sheet
+        // have been paired. Journal replay cannot bypass that check.
         SubscriptionEvent::System(SystemEvent::SkinChanged { .. }) => {
-            Audience::kinds(&WindowKind::ALL)
+            Audience::kinds(&[
+                WindowKind::Login,
+                WindowKind::Settings,
+                WindowKind::Call,
+                WindowKind::Profile,
+                WindowKind::SkinEditor,
+                WindowKind::SkinPopup,
+            ])
+            .with_labels([labels::community_label(None)])
         }
         // "Keep this skin?" is asked where skins are chosen: Settings →
         // Appearance renders it from the payload (plan E7.7.2). The quick
@@ -161,12 +179,20 @@ fn subscription_audience(event: &SubscriptionEvent) -> Audience {
         SubscriptionEvent::System(
             SystemEvent::SkinTrialChanged { .. } | SystemEvent::QuickWipeChanged { .. },
         ) => Audience::kinds(&[WindowKind::Settings]),
-        // A skin a window could not apply goes to that window, by label,
-        // and to Settings, where skins are chosen and a trial ends (plan
-        // SK2-T1).
-        SubscriptionEvent::System(SystemEvent::SkinApplyFailed { window, .. }) => {
-            Audience::labels([window.clone()]).with_kinds(&[WindowKind::Settings])
-        }
+        // The first report also reaches Settings, where skins are chosen.
+        SubscriptionEvent::System(SystemEvent::SkinApplyFailed {
+            window,
+            notify_settings: true,
+            ..
+        }) => Audience::labels([window.clone()]).with_kinds(&[WindowKind::Settings]),
+        // A window's skin failure, Infoview, skin signals, and view switches
+        // from a popup launcher reach only the window each event names.
+        SubscriptionEvent::System(
+            SystemEvent::SkinApplyFailed { window, .. }
+            | SystemEvent::Infoview(InfoviewEvent::Updated { window, .. })
+            | SystemEvent::SkinSignals { window, .. }
+            | SystemEvent::SkinShell { window, .. },
+        ) => Audience::labels([window.clone()]),
         SubscriptionEvent::System(
             // The Infoview shows the feed: the buddy list's and each chat
             // window's (plan E7.15, design §2.1).
@@ -176,17 +202,6 @@ fn subscription_audience(event: &SubscriptionEvent) -> Audience {
             // windows the Infoview's feed reaches.
             | SystemEvent::ServersViewChanged { .. },
         ) => buddy_list().with_kinds(&[WindowKind::Chat]),
-        // Each goes to the one window it names, by label (ADR 0013):
-        // - a window's Infoview, asked with its own label (`commands::infoview`);
-        // - a skin window's signals (plan SK2-A4 step 3, lead decision 48):
-        //   another chat window's set names another friend's capabilities;
-        // - a view switch pressed in a popup, addressed by the Host to its
-        //   launcher (plan SK2-N4).
-        SubscriptionEvent::System(
-            SystemEvent::Infoview(InfoviewEvent::Updated { window, .. })
-            | SystemEvent::SkinSignals { window, .. }
-            | SystemEvent::SkinShell { window, .. },
-        ) => Audience::labels([window.clone()]),
         // One OS notification, one inbox, one ring, one review of an action
         // the backend began: the buddy list owns them. So does the Downloads
         // view (`EngineView::Files`), where its skin's download capabilities
@@ -330,7 +345,7 @@ pub fn spawn_dispatch_loop(state: &Arc<AppState>) {
                     .deliver_all(&OutboundEnvelope::invalid_session());
             }
             if let Some(envelope) = event.envelope(None) {
-                state.event_router.deliver(&envelope, &event.audience());
+                state.event_router.deliver(envelope, &event.audience());
             }
         }
         tracing::debug!("event-dispatch loop exited (channel closed)");
@@ -342,11 +357,7 @@ pub fn spawn_dispatch_loop(state: &Arc<AppState>) {
 /// picks as an OS notification. `InvalidSession` (a new epoch at login or
 /// logout, or this task fell behind) makes every window reload; the stream
 /// is then taken again, live.
-pub fn spawn_host_stream(
-    app: AppHandle,
-    state: &Arc<AppState>,
-    host: Arc<rekindle_node::host::Host>,
-) {
+pub fn spawn_host_stream(app: AppHandle, state: &Arc<AppState>, host: Arc<Host>) {
     use rekindle_ipc::HostApi as _;
     use rekindle_types::subscription_events::StreamFrame;
     let state = Arc::clone(state);
@@ -385,30 +396,7 @@ pub fn spawn_host_stream(
                             &sequenced.event,
                         );
                         crate::windows::follow_event(&app, &state, &sequenced.event);
-                        let event = WebviewEvent::Subscription(sequenced.event);
-                        if matches!(
-                            event,
-                            WebviewEvent::Subscription(SubscriptionEvent::HeldReviews(_))
-                        ) {
-                            state.event_router.deliver_snapshot(&event.audience(), || {
-                                WebviewEvent::Subscription(host.held_reviews())
-                                    .envelope(Some(sequenced.cursor))
-                            });
-                            continue;
-                        }
-                        if let Some(envelope) = event.envelope(Some(sequenced.cursor)) {
-                            state
-                                .event_router
-                                .deliver_if(&envelope, &event.audience(), || match &event {
-                                    WebviewEvent::Subscription(
-                                        SubscriptionEvent::IntentPending {
-                                            hold_id: Some(hold_id),
-                                            review,
-                                        },
-                                    ) => host.holds_review(*hold_id, review.intent_id),
-                                    _ => true,
-                                });
-                        }
+                        deliver_host_event(&app, &state, &host, sequenced.event, sequenced.cursor);
                     }
                     StreamFrame::InvalidSession => state
                         .event_router
@@ -429,6 +417,41 @@ pub fn spawn_host_stream(
             // behind): take it again, live.
         }
     });
+}
+
+fn deliver_host_event(
+    app: &AppHandle,
+    state: &AppState,
+    host: &Host,
+    subscription: SubscriptionEvent,
+    cursor: Cursor,
+) {
+    let event = WebviewEvent::Subscription(subscription);
+    let prepare = || match &event {
+        WebviewEvent::Subscription(SubscriptionEvent::HeldReviews(_)) => {
+            WebviewEvent::Subscription(host.held_reviews()).envelope(Some(cursor))
+        }
+        WebviewEvent::Subscription(SubscriptionEvent::IntentPending {
+            hold_id: Some(hold_id),
+            review,
+        }) if !host.holds_review(*hold_id, review.intent_id) => None,
+        _ => event.envelope(Some(cursor)),
+    };
+    let skin_delivery = match &event {
+        WebviewEvent::Subscription(SubscriptionEvent::System(SystemEvent::SkinChanged {
+            skin,
+        })) => Some((skin, app.webview_windows())),
+        _ => None,
+    };
+    state
+        .event_router
+        .deliver_with(&event.audience(), prepare, |label| {
+            if let Some((skin, windows)) = &skin_delivery {
+                if let Some(window) = windows.get(label) {
+                    crate::windows::skin_load::delivered(window, skin);
+                }
+            }
+        });
 }
 
 /// Send `event` to its audience, live only.

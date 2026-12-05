@@ -19,6 +19,7 @@ import { applySkin, skinShown } from "../../journeys_skins.ts";
 import { shot } from "../../shots.ts";
 import { artElements, windowKind } from "../../skin-art.ts";
 import { builtinPacks } from "../../skin-pack.ts";
+import { layAuthored } from "../../windows.ts";
 
 const PACKS = ["combat", "alloy", "onyx", "xslimfire", "simple-x", "symbiosis"];
 
@@ -44,22 +45,32 @@ describe("Settings under faithful skins: what of the skin's sheet reaches it", f
       const kind = await windowKind();
       const painted = await artElements();
       console.log(`[bleed] ${file}: ${painted.length} element(s) in Settings drawn with skin art`);
-      for (const line of painted.slice(0, 25)) console.log(`[bleed] ${file}: ${line.slice(0, 400)}`);
+      for (const line of painted.slice(0, 25))
+        console.log(`[bleed] ${file}: ${line.slice(0, 400)}`);
       // The element under the skin list's middle: what paints over it.
       const over = (await browser.execute(() => {
-        const list = document.querySelector(".skin-list, .skin-row")?.closest("div") as HTMLElement | null;
+        const list = document
+          .querySelector(".skin-list, .skin-row")
+          ?.closest("div") as HTMLElement | null;
         const r = (list ?? document.body).getBoundingClientRect();
-        const el = document.elementFromPoint(r.left + r.width / 2, r.top + Math.min(r.height / 2, 120)) as HTMLElement | null;
+        const el = document.elementFromPoint(
+          r.left + r.width / 2,
+          r.top + Math.min(r.height / 2, 120)
+        ) as HTMLElement | null;
         if (!el) return "nothing";
         const cs = getComputedStyle(el);
         return `${el.tagName.toLowerCase()}.${Array.from(el.classList).join(".")} bg=${cs.backgroundImage.slice(0, 80)} ${cs.backgroundColor} border=${cs.borderTopWidth} ${cs.borderTopStyle}`;
       })) as string;
       console.log(`[bleed] ${file}: at the skin list's middle: ${over}`);
       await switchTo(browser, BUDDY);
+      // The buddy list's authored art (ADR 0024).
+      if (!(await layAuthored(browser, `${file} buddy list art`))) return;
       await shot("buddy-list");
       // The buddy list is the pack's own window: its art is unchanged.
       const buddyArt = await artElements();
-      console.log(`[bleed] ${file}: ${buddyArt.length} element(s) in the buddy list drawn with skin art`);
+      console.log(
+        `[bleed] ${file}: ${buddyArt.length} element(s) in the buddy list drawn with skin art`
+      );
       await openSettings(browser, "Appearance");
       expect(kind).toBe("settings");
       expect(painted).toEqual([]);

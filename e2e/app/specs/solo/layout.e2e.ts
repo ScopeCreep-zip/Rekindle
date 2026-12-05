@@ -21,6 +21,8 @@ import {
   SETTINGS_PRIVACY,
   SETTINGS_PROFILE,
   SKIN_EDITOR,
+} from "../../window_cases.ts";
+import {
   checkWindow,
   sizeWindow,
   sizes,

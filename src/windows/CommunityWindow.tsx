@@ -4,6 +4,7 @@ import SkinTreeWindow from "../components/skin-tree/SkinTreeWindow";
 import { SlotMount, SlotProvider } from "../components/skin-tree/slots";
 import Titlebar from "../components/titlebar/Titlebar";
 import CallPipelineHost from "../components/voice/call_stage/CallPipelineHost";
+import { skinLayoutMode } from "../hooks/skin_layout";
 import { skinShell } from "../hooks/useSkin";
 import { formatTimestamp } from "../utils/formatting";
 import { removalText } from "../utils/removal_text";
@@ -40,7 +41,11 @@ const CommunityWindow: Component = () => {
       community window (plan SKW1: the pack's chat window). */}
       <div
         class="app-frame community-window"
-        data-skin-window={kind === "community" ? "community" : undefined}
+        data-skin-frame={kind === "community" ? "community" : undefined}
+        data-skin-window={
+          kind === "community" && skinLayoutMode() === "authored" ? "community" : undefined
+        }
+        data-skin-layout={kind === "community" ? skinLayoutMode() : undefined}
       >
         {/* Headless: keeps the community voice/video WebCodecs pipeline alive
         across channel navigation, publishing it to the main-pane CallStage. */}

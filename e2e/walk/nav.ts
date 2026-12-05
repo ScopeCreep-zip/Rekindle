@@ -3,7 +3,23 @@
 // menu bar, the Settings window and modals.
 
 import type { Browser } from "webdriverio";
-import { NET_WAIT_MS, WAIT_MS, byText, gone, present, press, resolveIntent, shown, switchTo, typeInto, waitUntil, xpathString } from "./helpers.ts";
+import {
+  byText,
+  gone,
+  NET_WAIT_MS,
+  present,
+  press,
+  recordTreeMemory,
+  resolveIntent,
+  shown,
+  skinPipeline,
+  switchTo,
+  typeInto,
+  WAIT_MS,
+  waitForHandle,
+  waitUntil,
+  xpathString,
+} from "./helpers.ts";
 
 export const LOGIN = "login";
 export const BUDDY = "buddy-list";
@@ -23,38 +39,181 @@ export async function inBuddy(b: Browser): Promise<void> {
       (await b.execute(() => {
         const l = document.getElementById("rekindle-skin") as HTMLLinkElement | null;
         if (!l?.sheet) return false;
-        // A tree with its nodes laid (not every pack lays a name field: Total
-        // Chaos and xSLIMFIRE have none), or the app's own bar.
-        return !!document.querySelector(".skin-tree [data-skin-node]") || !!document.querySelector(".identity-bar");
+        // A tree with its nodes laid, authored or reflowed (ADR 0024; not
+        // every pack lays a name field: Total Chaos and xSLIMFIRE have none),
+        // or the app's own bar.
+        return (
+          !!document.querySelector(":is(.skin-tree, .skin-reflow) [data-skin-node]") ||
+          !!document.querySelector(".identity-bar")
+        );
       })) as boolean,
     NET_WAIT_MS,
-    "the buddy list showed neither its skin's tree nor its own bar",
-  );
+    ""
+  ).catch(async () => {
+    throw new Error(
+      `the buddy list showed neither its skin's tree nor its own bar: ${await skinPipeline(b)}`
+    );
+  });
+  // Every skin-tree mount and kept place from here on, for a later failure.
+  await recordTreeMemory(b);
 }
 
-/** Whether the buddy list is drawn as its skin's tree (call after `inBuddy`). */
+/** Whether the buddy list is drawn as its skin's tree, authored or reflowed (call after `inBuddy`). */
 export async function underTree(b: Browser): Promise<boolean> {
-  return present(b, ".skin-tree");
+  return present(b, ":is(.skin-tree, .skin-reflow)");
+}
+
+/**
+ * Go to the buddy list's pack popup (StealthX's MENU side tab opens its
+ * MainMenuPopup rail, which holds its menu titles and view controls): the
+ * one already open, else opened by pressing the pack's launcher as a user
+ * does (it toggles its popup, shell popup.rs `close_if_open`, so an open one
+ * is never pressed shut). Leaves `b` in the popup; false when the buddy list
+ * shows no launcher. With `holds`, an open popup is used only when it serves
+ * that selector: one that does not is a popup an earlier step left open
+ * (Linux skc40: Classic's MainInfoViewPopup, open into Combat's test), a
+ * failure named here, never a window to press the action in.
+ */
+export async function openPackPopup(b: Browser, holds?: string): Promise<boolean> {
+  await switchTo(b, BUDDY);
+  const before = await b.getWindowHandles();
+  const open = before.find((h) => h.startsWith(`popup-${BUDDY}-`));
+  if (open) {
+    await b.switchToWindow(open);
+    if (holds !== undefined && !(await present(b, holds))) {
+      throw new Error(`the popup ${open}, left open, serves no ${holds}`);
+    }
+    return true;
+  }
+  let launcher: WebdriverIO.Element | undefined;
+  for (const el of await b.$$('[data-skin-action^="launchPopup"]')) {
+    if (await el.isDisplayed()) {
+      launcher = el;
+      break;
+    }
+  }
+  if (!launcher) return false;
+  await press(b, launcher);
+  const popup = await waitForHandle(
+    b,
+    (h) => h.startsWith("popup-") && !before.includes(h),
+    WAIT_MS
+  );
+  await b.switchToWindow(popup);
+  if (holds === undefined) return true;
+  // Judged once the popup has laid its skin tree, never on a window still
+  // loading (Linux skc42: StealthX's MENU rail, read before it laid, was
+  // closed as serving no File menu).
+  await waitUntil(
+    async () => present(b, ".app-frame[data-skin-popup] :is(.skin-tree, .skin-reflow)"),
+    WAIT_MS,
+    `the popup ${popup} laid no skin tree`
+  );
+  const serves = await waitUntil(async () => present(b, holds), 2_000, "").then(
+    () => true,
+    () => false
+  );
+  if (serves) return true;
+  // The popup serves no such action (Linux skc41: Classic's info view, when
+  // its buddy list served no menu title): closed by the same launcher, and
+  // the step fails here, naming both windows.
+  await switchTo(b, BUDDY);
+  await press(b, launcher);
+  const closed = await waitUntil(
+    async () => !(await b.getWindowHandles()).includes(popup),
+    WAIT_MS,
+    "the popup stayed open"
+  ).then(
+    () => true,
+    () => false
+  );
+  const left = !closed;
+  throw new Error(
+    `neither ${BUDDY} nor its popup ${popup} serves ${holds}${left ? " (and the popup stayed open)" : ""}`
+  );
 }
 
 /** The engine menu a buddy-list menu title opens (design §2.2 `MenuRegistry`). */
 const ENGINE_MENU: Record<string, string> = { Rekindle: "file", Tools: "tool", Help: "help" };
 
+/** A cascade to open before choosing a leaf of the Host's menu. */
+const CASCADE: Partial<Record<string, string>> = {
+  "Rekindle:Add Friend…": "Friends",
+  "Rekindle:New Chat…": "Friends",
+  "Rekindle:New Group…": "Friends",
+  "Rekindle:Create Community…": "Communities",
+  "Rekindle:Join Community…": "Communities",
+  "Rekindle:Privacy": "Account",
+  "Rekindle:About": "Account",
+  "Tools:Notifications": "Preferences",
+  "Tools:Audio": "Preferences",
+  "Tools:Skins": "Skin",
+};
+
 /**
  * Open a buddy-list menu and choose one of its items: the pack's own menu
  * title (`data-skin-action="menu:<engine menu>"`, its items the Host's
  * registry) under a skin's tree, else the app's menu bar (Kobalte Menubar).
+ * A pack whose buddy list serves no such title keeps its menus in its
+ * popup (StealthX's MENU rail): the popup is opened as a user opens it
+ * (`openPackPopup`), the title pressed there, and `b` is back in the buddy
+ * list after the choice.
  */
 export async function menu(b: Browser, trigger: string, item: string): Promise<void> {
-  if (await underTree(b)) {
+  let pressed: string;
+  let inPopup = false;
+  const skinned = await underTree(b);
+  if (skinned) {
     const engine = ENGINE_MENU[trigger];
     if (!engine) throw new Error(`no engine menu for the "${trigger}" menu`);
-    await press(b, await shown(b, `[data-skin-action="menu:${engine}"]`));
+    const sel = `[data-skin-action="menu:${engine}"]`;
+    // The buddy list's own title when it serves one, never a popup's.
+    if (!(await present(b, sel))) inPopup = await openPackPopup(b, sel);
+    const title = await shown(b, sel).catch(async (e: unknown) => {
+      // What the pack serves for that menu and why none is displayed.
+      const seen = (await b.execute((s: string) => {
+        const layout =
+          document
+            .querySelector(".app-frame[data-skin-frame], .app-frame[data-skin-popup]")
+            ?.getAttribute("data-skin-layout") ?? "none";
+        const nodes = Array.from(document.querySelectorAll<HTMLElement>(s)).map((n) => {
+          const r = n.getBoundingClientRect();
+          const cs = getComputedStyle(n);
+          const hid = n.closest("[hidden]") as HTMLElement | null;
+          return `${n.dataset.skinNode} ${Math.round(r.width)}x${Math.round(r.height)} display=${cs.display} visibility=${cs.visibility}${hid ? ` under hidden ${hid.dataset.skinNode ?? hid.className}` : ""}`;
+        });
+        return `layout ${layout}; ${nodes.length ? nodes.join("; ") : "no node serves it"}`;
+      }, sel)) as string;
+      throw new Error(
+        `${e instanceof Error ? e.message : String(e)}; ${inPopup ? "in the pack popup; " : ""}${seen}`
+      );
+    });
+    pressed = `${await title.getAttribute("data-skin-node")} (${await title.getAttribute("class")}, ${await title.getAttribute("aria-label")})`;
+    await press(b, title);
   } else {
+    pressed = `the app's "${trigger}" menu`;
     await press(b, await byText(b, ".menu-bar-item", trigger));
   }
   await shown(b, ".menu-dropdown");
-  await press(b, await byText(b, ".menu-dropdown-item", item));
+  const cascade = skinned ? CASCADE[`${trigger}:${item}`] : undefined;
+  if (cascade) await press(b, await byText(b, ".menu-submenu-trigger", cascade));
+  const choice = await byText(b, ".menu-dropdown-item", item).catch(async (e: unknown) => {
+    // What opened instead: every open dropdown's items, and the title pressed.
+    const open = (await b.execute(() =>
+      Array.from(document.querySelectorAll(".menu-dropdown")).map((d) =>
+        Array.from(d.querySelectorAll(".menu-dropdown-item")).map((i) =>
+          (i.textContent ?? "").trim()
+        )
+      )
+    )) as string[][];
+    throw new Error(
+      `${e instanceof Error ? e.message : String(e)}; pressed ${pressed}; open menus ${JSON.stringify(open)}`
+    );
+  });
+  await press(b, choice);
+  // Back to the buddy list, the menu's window, unless the choice closed it
+  // (Quit, Log Off).
+  if (inPopup && (await b.getWindowHandles()).includes(BUDDY)) await switchTo(b, BUDDY);
 }
 
 export async function closeModal(b: Browser): Promise<void> {
@@ -72,6 +231,17 @@ export async function openSettings(b: Browser, tab: string): Promise<void> {
   await inBuddy(b);
   await menu(b, "Rekindle", "Profile");
   await switchTo(b, SETTINGS);
+  // The menu's choice reaches Settings as its tab (a new window's
+  // ?tab=profile; an open one's settings-switch-tab, delivered with no ack):
+  // wait for Profile first, so the switch does not land after `tab` was read
+  // as active (Linux skc46t: StealthX and XGlow, whose menu is in a pack
+  // popup, left Settings on Profile and the skin list never shown).
+  await waitUntil(
+    async () =>
+      (await (await b.$(".form-tab-active")).getText().catch(() => "")).trim() === "Profile",
+    WAIT_MS,
+    "the menu's Profile never reached Settings"
+  );
   // Settings has sometimes opened blank (its tab rail never drawn; lead,
   // 2026-11-26). If the tab is not found, its page's state is logged before
   // the failure, so the rare open that fails carries its own evidence.
@@ -90,11 +260,39 @@ export async function openSettings(b: Browser, tab: string): Promise<void> {
     throw e;
   });
   await tabEl.click();
+  // The menu's Profile can land after this click and take the tab back
+  // (applySkin's onAppearance, the same race): the tab is chosen again on
+  // every read until it is the active one, never clicked once and awaited.
+  let active = "";
   await waitUntil(
-    async () => (await (await b.$(".form-tab-active")).getText()).trim() === tab,
+    async () => {
+      active = (await (await b.$(".form-tab-active")).getText()).trim();
+      if (active === tab) return true;
+      await (await byText(b, ".form-tab", tab)).click();
+      return false;
+    },
     WAIT_MS,
-    `Settings tab ${tab} did not become active`,
-  );
+    ""
+  ).catch(() => {
+    throw new Error(`Settings tab ${tab} did not become active (active: ${active || "none"})`);
+  });
+  // Appearance lists the skins once the Host's library answers (and again
+  // after a reload): a shot or a press before then saw only Import and Edit
+  // (Linux skc45 chattree, bleed).
+  // An open window already on Profile passes the wait above with its switch
+  // still in flight, so the tab is chosen again until the list shows.
+  if (tab === "Appearance")
+    await waitUntil(
+      async () => {
+        if ((await (await b.$(".form-tab-active")).getText()).trim() !== tab)
+          await (await byText(b, ".form-tab", tab)).click();
+        // Every skin is a radio: present() reads all of them (webdriverio 10's
+        // `$` throws on a second match, skc47t).
+        return present(b, '.skin-list input[type="radio"]');
+      },
+      NET_WAIT_MS,
+      "Appearance never listed the skins"
+    );
 }
 
 /** One Settings tab as painted: its label, `aria-selected`, active class and underline colour. */
@@ -122,20 +320,21 @@ export async function expectOnlySelectedTab(b: Browser, tab: string): Promise<vo
         selected: el.getAttribute("aria-selected"),
         active: el.classList.contains("form-tab-active"),
         underline: getComputedStyle(el).borderBottomColor,
-      })),
+      }))
     );
     return (
       seen.length > 0 &&
       seen.every((t) =>
         t.text === tab
           ? t.selected === "true" && t.active && t.underline !== TRANSPARENT
-          : t.selected === "false" && !t.active && t.underline === TRANSPARENT,
+          : t.selected === "false" && !t.active && t.underline === TRANSPARENT
       )
     );
   };
   const deadline = Date.now() + WAIT_MS;
   while (!(await ok())) {
-    if (Date.now() > deadline) throw new Error(`Settings tab ${tab} is not the only one selected: ${JSON.stringify(seen)}`);
+    if (Date.now() > deadline)
+      throw new Error(`Settings tab ${tab} is not the only one selected: ${JSON.stringify(seen)}`);
     await new Promise((r) => setTimeout(r, 250));
   }
 }
@@ -146,7 +345,10 @@ export async function closeSettings(b: Browser): Promise<void> {
 }
 
 /** The checkbox of the `label.settings-option` whose text contains `text`. */
-export async function optionBox(b: Browser, text: string): Promise<Awaited<ReturnType<Browser["$"]>>> {
+export async function optionBox(
+  b: Browser,
+  text: string
+): Promise<Awaited<ReturnType<Browser["$"]>>> {
   const label = await byText(b, "label.settings-option, label.settings-toggle-row", text);
   return label.$("input[type=checkbox]");
 }
@@ -156,7 +358,12 @@ export async function optionBox(b: Browser, text: string): Promise<Awaited<Retur
  * reopen Settings and confirm the stored value came back; flip it back the
  * same way. Returns the two observed states.
  */
-export async function flipPersisted(b: Browser, tab: string, text: string, passphrase: string): Promise<string> {
+export async function flipPersisted(
+  b: Browser,
+  tab: string,
+  text: string,
+  passphrase: string
+): Promise<string> {
   const flip = async (): Promise<boolean> => {
     const box = await optionBox(b, text);
     // A box stays disabled until its stored value loads (NotificationsTab.tsx).
@@ -164,16 +371,24 @@ export async function flipPersisted(b: Browser, tab: string, text: string, passp
     const before = await box.isSelected();
     await box.click();
     await resolveIntent(b, { passphrase, appearMs: 1500 });
-    await waitUntil(async () => (await (await optionBox(b, text)).isSelected()) !== before, WAIT_MS, `"${text}" did not flip`);
+    await waitUntil(
+      async () => (await (await optionBox(b, text)).isSelected()) !== before,
+      WAIT_MS,
+      `"${text}" did not flip`
+    );
     await closeSettings(b);
     await openSettings(b, tab);
     // Read the stored value, not the box's initial one: every box is
     // disabled and unticked until its value loads (NotificationsTab.tsx,
     // PrivacyTab.tsx); ST21 and ST28 read an initial value back in walks 11-12.
     const reopened = await optionBox(b, text);
-    await reopened.waitForEnabled({ timeout: WAIT_MS, timeoutMsg: `"${text}" stayed disabled after reopening` });
+    await reopened.waitForEnabled({
+      timeout: WAIT_MS,
+      timeoutMsg: `"${text}" stayed disabled after reopening`,
+    });
     const stored = await reopened.isSelected();
-    if (stored === before) throw new Error(`"${text}" read back ${stored} after reopening Settings`);
+    if (stored === before)
+      throw new Error(`"${text}" read back ${stored} after reopening Settings`);
     return stored;
   };
   const first = await flip();
@@ -195,7 +410,13 @@ function settingsSelect(labelId: string): string {
 export async function chooseSetting(b: Browser, labelId: string, option: string): Promise<void> {
   await press(b, await shown(b, settingsSelect(labelId)));
   await shown(b, ".settings-select-content", NET_WAIT_MS);
-  await press(b, await shown(b, `//*[contains(@class,"settings-select-item")][normalize-space(.)=${xpathString(option)}]`));
+  await press(
+    b,
+    await shown(
+      b,
+      `//*[contains(@class,"settings-select-item")][normalize-space(.)=${xpathString(option)}]`
+    )
+  );
   await gone(b, ".settings-select-content");
 }
 
@@ -204,7 +425,9 @@ export async function settingOptions(b: Browser, labelId: string): Promise<strin
   await press(b, await shown(b, settingsSelect(labelId)));
   await shown(b, ".settings-select-content", NET_WAIT_MS);
   const labels = (await b.execute(() =>
-    Array.from(document.querySelectorAll(".settings-select-content .settings-select-item")).map((o) => (o.textContent ?? "").trim()),
+    Array.from(document.querySelectorAll(".settings-select-content .settings-select-item")).map(
+      (o) => (o.textContent ?? "").trim()
+    )
   )) as string[];
   await b.keys("Escape");
   await gone(b, ".settings-select-content");
@@ -213,7 +436,9 @@ export async function settingOptions(b: Browser, labelId: string): Promise<strin
 
 /** The option the Settings select named by `labelId` shows as chosen. */
 export async function settingShown(b: Browser, labelId: string): Promise<string> {
-  return (await (await shown(b, `${settingsSelect(labelId)} .settings-select-value`)).getText()).trim();
+  return (
+    await (await shown(b, `${settingsSelect(labelId)} .settings-select-value`)).getText()
+  ).trim();
 }
 
 export async function setValue(b: Browser, selector: string, value: string): Promise<void> {
@@ -225,7 +450,7 @@ export async function setValue(b: Browser, selector: string, value: string): Pro
       node.dispatchEvent(new Event("change", { bubbles: true }));
     },
     el as unknown as HTMLInputElement,
-    value,
+    value
   );
 }
 
@@ -234,7 +459,12 @@ export async function setValue(b: Browser, selector: string, value: string): Pro
  * the user picked it in the OS dialog, which WebDriver cannot drive: the
  * page's own change handler then runs on it.
  */
-export async function pickNextFile(b: Browser, name: string, mime: string, base64: string): Promise<void> {
+export async function pickNextFile(
+  b: Browser,
+  name: string,
+  mime: string,
+  base64: string
+): Promise<void> {
   await b.execute(
     (n: string, m: string, data: string) => {
       const proto = HTMLInputElement.prototype;
@@ -251,7 +481,7 @@ export async function pickNextFile(b: Browser, name: string, mime: string, base6
     },
     name,
     mime,
-    base64,
+    base64
   );
 }
 
@@ -266,15 +496,20 @@ export async function waitStored(b: Browser, key: string, value: unknown): Promi
   await waitUntil(
     async () => {
       const got = await b.execute((k: string) => {
-        const w = window as unknown as { __walkPref?: unknown; __TAURI_INTERNALS__: { invoke(cmd: string): Promise<Record<string, unknown>> } };
+        const w = window as unknown as {
+          __walkPref?: unknown;
+          __TAURI_INTERNALS__: { invoke(cmd: string): Promise<Record<string, unknown>> };
+        };
         const prev = w.__walkPref;
-        w.__TAURI_INTERNALS__.invoke("get_preferences").then((p) => { w.__walkPref = p[k]; });
+        w.__TAURI_INTERNALS__.invoke("get_preferences").then((p) => {
+          w.__walkPref = p[k];
+        });
         return prev;
       }, key);
       return got === value;
     },
     WAIT_MS,
-    `stored ${key} never read ${String(value)}`,
+    `stored ${key} never read ${String(value)}`
   );
 }
 
@@ -310,7 +545,7 @@ export async function submitJoin(b: Browser, link: string, passphrase: string): 
       return refused !== "" || !(await present(b, 'input[placeholder="rekindle://invite/..."]'));
     },
     NET_WAIT_MS,
-    'input[placeholder="rekindle://invite/..."] still displayed after the join, with no error',
+    'input[placeholder="rekindle://invite/..."] still displayed after the join, with no error'
   );
   if (refused) throw new Error(`join refused: ${refused}`);
 }

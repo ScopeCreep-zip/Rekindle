@@ -28,7 +28,7 @@ export type Edge =
 /** `NodeRole` (serde `tag = "kind"`, `content = "key"`; plan SK2-A3: what a
  *  node shows; what it does is its `triggers`). */
 type NodeRole =
-  | { kind: "tab" | "knob" | "view" | "buttonRow"; key: ViewKey }
+  | { kind: "tab" | "viewTitle" | "knob" | "view" | "buttonRow"; key: ViewKey }
   | { kind: "lamp"; key: string }
   | { kind: "windowButton"; key: WindowButtonKind }
   | { kind: "slot"; key: SlotKey }
@@ -62,7 +62,13 @@ type NodeRole =
 
 /** `rekindle_types::dto::skin_tree_role::SlotKey` (plan SK17-2): a chat
  *  window box the shell mounts its own control into. */
-export type SlotKey = "typingNotice" | "chatArea" | "chatEdit" | "chatSend" | "infoviewButton";
+export type SlotKey =
+  | "typingNotice"
+  | "chatArea"
+  | "directChatToolbar"
+  | "chatEdit"
+  | "chatSend"
+  | "infoviewButton";
 
 /** `rekindle_types::dto::skin_tree_role::WindowButtonKind`. */
 type WindowButtonKind = "minimize" | "maximize" | "close";
@@ -236,6 +242,7 @@ export type Capability =
   | "createRoom"
   | "enterRoom"
   | "renameRoom"
+  | "editRoomName"
   | "delete"
   | "deleteSelected"
   | "openSelected"
@@ -315,6 +322,8 @@ export interface ShellNode {
   children?: ShellNode[];
   /** Words the Host draws on a node it placed (plan SK2-N4d): the Communities tab. */
   label?: NodeLabel;
+  /** Host-supplied accessible names, keyed by the engine menu opened by this node. */
+  menuNames?: Partial<Record<EngineMenu, string>>;
   /** How far the pack's interactive siblings reach into this text field from each edge at
    *  the window's served minimum (plan SK5): its text keeps inside them. Absent: none do. */
   inset?: NodeInset;
@@ -323,6 +332,8 @@ export interface ShellNode {
   /** Who draws an interactive node's disabled look (plan E7.7 CR1): "pack", its art has a
    *  disabled state image; "shell", none, so the shell dims it. Absent on other nodes. */
   disabledBy?: "pack" | "served" | "shell";
+  /** The Host's reason for a control disabled for the life of this shell. */
+  disabledReason?: string;
 }
 
 /**
@@ -338,7 +349,7 @@ interface NodeTarget {
   rule: "size" | "spacing" | "short" | "frame";
 }
 
-/** `NodeInset`: px from the field's left and right edges (plan SK5). */
+/** `NodeInset`: px from the field's left and right edges (plan SK5), and an InfoView's top. */
 interface NodeInset {
   left: number;
   right: number;
@@ -349,6 +360,8 @@ interface NodeInset {
    * holds at every width.
    */
   maxWidth?: number;
+  /** An InfoView's: px the controls over its top reach into it; its content starts below them. */
+  top?: number;
 }
 
 /** A Host-placed node's words (`NodeLabel`, plan SK2-N4d). */
@@ -385,9 +398,16 @@ interface LabelStyle {
  *  menu title (plan SK5, XGlow's 24x22 file menu) and the brand mark over a pack's logo in a box
  *  at most 2:1; `rekindleWordmark`: the brand wordmark (flame and word) over a pack's logo or
  *  Xfire decor in a wider box, its cover the whole art box (design `br`). */
-export type NodeGlyph = "communities" | "rekindle" | "rekindleWordmark" | "rekindleMarkSmall";
+export type NodeGlyph =
+  | "communities"
+  | "rekindle"
+  | "rekindleWordmark"
+  | "rekindleMarkSmall"
+  | "windowClose"
+  | "windowMinimize"
+  | "windowMaximize";
 
-/** `MenuItem`: one item of an engine menu. */
+/** `MenuItem`: an actionable item of an engine menu. */
 export interface MenuItem {
   label: string;
   run: SkinAction;
@@ -397,16 +417,28 @@ export interface MenuItem {
   danger?: boolean;
 }
 
+export type MenuEntry = MenuItem | { label: string; items: MenuEntry[]; apart?: boolean };
+
 /** `EngineMenuItems`: one engine menu's items. */
 interface EngineMenuItems {
   menu: EngineMenu;
-  items: MenuItem[];
+  items: MenuEntry[];
 }
 
 /** `MenuRegistry`: Rekindle's items for each engine menu a pack opens. */
 interface MenuRegistry {
   menus: EngineMenuItems[];
 }
+
+export type CallControl =
+  | "start"
+  | "join"
+  | "cancel"
+  | "end"
+  | "video"
+  | "groupStart"
+  | "groupJoin"
+  | "groupEnd";
 
 export interface SkinShell {
   /** The window this outline lays: the buddy list, a chat window, or a
@@ -415,15 +447,27 @@ export interface SkinShell {
   /** The popup this outline is (its frame carries `data-skin-popup="<name>"`) and where it sits, else the window's own tree. */
   popup?: ShellPopup;
   root: ShellNode[];
+  /** Semantic flow and art for a framed tree, absent on popup outlines. */
+  reflow?: SkinReflow;
   /** The items of every engine menu the shell's buttons open. */
   menus: MenuRegistry;
   /** The tree-laid window's served minimum, logical px, the frame's outsets included
-   *  (plan SK4): what the desktop's fit holds the window to. */
+   *  which sets the lower bound for authored layout (ADR 0024). */
   minWidth: number;
   minHeight: number;
+  /** The smallest size the desktop lets the window take while it wears this skin
+   *  (`rekindle_skin::skin_tree::reflow_rows::pack_floor`): the served minimum, or
+   *  lower where the pack's reflow is usable smaller; a popup's is its minimum. */
+  floorWidth: number;
+  floorHeight: number;
+  /** The window's served maximum, absent on an axis with no limit (`rekindle_skin::shape::max_size`). */
+  maxWidth?: number;
+  maxHeight?: number;
   /** The `skin://` hrefs this tree's own rules draw beyond the shared sheet's
    *  (`SkinApplied.images`), decoded only by a window laying this tree. */
   images: string[];
+  /** Call actions in the tree and the popups it can open. */
+  callControls?: CallControl[];
 }
 
 /** `Anchor` (serde `tag = "kind"`, `content = "offset"`), as served: a stored pack's
@@ -435,11 +479,12 @@ type NodeAnchor =
   | { kind: "centre"; offset: { by: number; before: number; after: number } }
   | { kind: "after"; offset: { sibling: string; gap: number } };
 
-/** `NodeSpan` (serde `tag = "kind"`): one axis of a box, px. */
+/** `NodeSpan` (serde `tag = "kind"`): one axis of a box, px. A share's `end` is the px held back
+ *  before the parent's far edge (absent when 0; plan SKW3); the Host lays every span into CSS. */
 type NodeSpan =
   | { kind: "fixed"; at: NodeAnchor; size: number }
   | { kind: "stretch"; start: number; end: number }
-  | { kind: "share"; at: NodeAnchor; permille: number };
+  | { kind: "share"; at: NodeAnchor; permille: number; end?: number };
 
 /** `PopupAnchor`: the popup's left side `offset` px from the launching window's `edge`. */
 interface PopupAnchor {
@@ -456,4 +501,84 @@ interface ShellPopup {
   minHeight: number;
   /** Its vertical span in the launching window's height. */
   y: NodeSpan;
+}
+
+/** Native allocation snapshot for one framed desktop document. */
+export interface SkinLayoutKey {
+  surfaceIncarnation: string;
+  documentEpoch: string;
+  skinContentKey: string;
+  geometryRevision: string;
+  scale: number;
+}
+
+export interface SkinLayoutSnapshot {
+  key: SkinLayoutKey;
+  mode: "authored" | "reflowed";
+  viewport: [width: number, height: number];
+}
+
+export interface SkinViewport {
+  width: number;
+  height: number;
+  devicePixelRatio: number;
+}
+
+export type SkinLayoutRequest =
+  | { type: "query" }
+  | { type: "observe"; key: SkinLayoutKey; viewport: SkinViewport }
+  | { type: "acknowledge"; key: SkinLayoutKey; viewport: SkinViewport };
+
+export type ReflowSection =
+  | "title"
+  | "controls"
+  | "tabs"
+  | "content"
+  | "composer"
+  | "actions"
+  | "frame";
+type ReflowRegionState =
+  | "normal"
+  | "hover"
+  | "down"
+  | "disabled"
+  | "focused"
+  | "windowInactive"
+  | "selected"
+  | "ringing"
+  | "talking"
+  | "muted";
+
+interface ReflowPiece {
+  image: string;
+  width: number;
+  height: number;
+}
+
+export interface ReflowArt {
+  normal: ReflowPiece;
+  states: Partial<Record<ReflowRegionState, ReflowPiece>>;
+  refused?: ReflowPiece;
+}
+
+export interface ReflowNode {
+  id: string;
+  section: ReflowSection;
+  show: "text" | "icon" | "mount" | "group" | "cover" | "none";
+  label?: string;
+  art?: ReflowArt;
+  /** The Host's sign for an Icon whose pack art is no compact icon. */
+  glyph?: NodeGlyph;
+}
+
+export interface SkinReflow {
+  nodes: ReflowNode[];
+  /** The flow's block sizes at the window's floor width (`reflow_rows`). */
+  budget?: ReflowBudget;
+}
+
+interface ReflowBudget {
+  width: number;
+  height: number;
+  sections: { section: ReflowSection; height: number }[];
 }

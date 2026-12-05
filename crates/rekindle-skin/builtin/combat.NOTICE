@@ -33,7 +33,10 @@ Colour groups (15 defined)
   Label RGBA(255,255,255,0) -> token selection.text
   InfoViewHyperlink RGBA(0,84,12,0) -> not mapped: no registry role profile.link yet
   ProgressFill RGBA(128,128,128,0) -> token progress.fill
-Colour roles by reference (4)
+Colour roles by reference (7)
+  [BuddyView] text.color_selected=Select -> token list.selection.bg
+  [BuddyView] text.color_nonfocus=Select -> token list.selection.bg-inactive
+  [BuddyView] text.color_selectedtext=Label -> token list.selection.text
   [ChatArea] colorgroup=ChatBGCG -> bg.panel kept: its role-named colour wins
   [ChatEdit] colorgroup=ChatBGCG -> token bg.input
   [ChatArea] colorgroup=ChatBGCG -> bg.panel kept: its role-named colour wins
@@ -45,6 +48,8 @@ Regions
   buddylist.infobar: [CombatDragBar], 261x35 px, NineSlice(Insets { top: 0, right: 42, bottom: 0, left: 43 }); states normal
   community.sidebar-header: [CombatDragBar], 261x35 px, NineSlice(Insets { top: 0, right: 42, bottom: 0, left: 43 }); states normal
   titlebar.btn.minimize: [Minimizebox], 24x24 px, Stretch; states normal, hover, down
+  buddylist.group-collapsed: [BuddyView], 19x19 px, Stretch; states normal
+  buddylist.group-expanded: [BuddyView], 19x19 px, Stretch; states normal
   buddylist.group-header: [BuddyView], 60x19 px, NineSlice(Insets { top: 0, right: 20, bottom: 0, left: 20 }); states normal
   community.category-header: [BuddyView], 60x19 px, NineSlice(Insets { top: 0, right: 20, bottom: 0, left: 20 }); states normal
   community.member-group-header: [BuddyView], 60x19 px, NineSlice(Insets { top: 0, right: 20, bottom: 0, left: 20 }); states normal
@@ -67,7 +72,7 @@ Regions
   dropped [CombatDragBar (community.sidebar-header)] Disabled: the slot has no such state
 
 Dropped
-  images with no region slot: 213
+  images with no region slot: 211
   other keys (classes, sizes, cursors, sounds): 433
   other skin files (chat, group chat, in-game): 4
   text styles: 90
@@ -76,7 +81,11 @@ Dropped
     combat.ini: [StatusEdit] Text.bold (line 557)
     combat.ini: [InfoViewSwitchIn] Skin.X (line 815)
     combat.ini: [InfoviewSwitchOut] Skin.X (line 838)
-  files not read (59):
+  bitmaps named but not in the tree, each laying nothing (spec A8) (3):
+    Graphics.INFOVIEWGRIPPERBOTTOMRIGHT
+    Graphics.INFOVIEWGRIPPERTOPRIGHT
+    middle.gif
+  files not read (57):
     CombatGroupChatInfoSkin.ini
     CombatInGameMainSkin.ini
     CombatInGamePopUp.ini
@@ -109,8 +118,6 @@ Dropped
     c_button_stop_off.gif
     c_close_down.gif
     c_close_hover.gif
-    c_header_arrow_down.gif
-    c_header_arrow_up.gif
     c_menu_down.gif
     c_menu_down_top.gif
     c_minimize_down.gif
@@ -137,14 +144,13 @@ Dropped
     ingame/c_ingame_x.gif
     strings.ini
 
-Contrast changes (minimal Oklab-lightness walk) (22 made)
+Contrast changes (minimal Oklab-lightness walk) (19 made)
   text.base: #00540c -> #00520a (1.4.3 text.base on accent.fill 30.0% over bg.dark: 4.40:1 -> passes, required 4.50:1)
   accent.text: #0a5a9c -> #004f91 (1.4.3 .announcement-icon accent.text on accent.fill 25% over bg.dark: 3.87:1 -> passes, required 4.50:1)
   status.ingame-text: #006285 -> #004a6c (1.4.3 .buddy-game-info status.ingame-text on accent.fill 30% over bg.dark: 3.22:1 -> passes, required 4.50:1)
   danger.text: #b00019 -> #910000 (1.4.3 .buddy-handshake-error danger.text on accent.fill 30% over bg.dark: 3.48:1 -> passes, required 4.50:1)
   status.offline-text: #5b5b5b -> #454545 (1.4.3 .buddy-handshake-retrying status.offline-text on accent.fill 30% over bg.dark: 3.22:1 -> passes, required 4.50:1)
   status.online: #00872c -> #007a1e (1.4.11 .channel-presence-dot status.online on accent.fill 25% over bg.dark: 2.54:1 -> passes, required 3.00:1)
-  status.online-text: #007427 -> #007225 (1.4.3 .chat-call-btn hovered status.online-text on status.online 20% over bg.panel 80% over bg.dark: 4.43:1 -> passes, required 4.50:1)
   text.base: #00520a -> #004a00 (1.4.3 .community-item hovered text.base on overlay 5% over accent.fill 30% over bg.dark: 4.06:1 -> passes, required 4.50:1)
   text.secondary: #545454 -> #4e4e4e (1.4.3 .forum-tag-chip-remove text.secondary on accent.fill 25% over bg.input: 4.12:1 -> passes, required 4.50:1)
   text.base: #004a00 -> #004400 (1.4.3 .message-list-selection-btn hovered text.base on accent.fill 25% over accent.fill 15% over bg.base: 4.18:1 -> passes, required 4.50:1)
@@ -152,9 +158,7 @@ Contrast changes (minimal Oklab-lightness walk) (22 made)
   status.busy: #da3034 -> #c1071e (1.4.11 .status-dot-busy status.busy on accent.fill 30% over bg.dark: 2.23:1 -> passes, required 3.00:1)
   status.ingame: #0078b4 -> #00649e (1.4.11 .status-dot-ingame status.ingame on accent.fill 30% over bg.dark: 2.29:1 -> passes, required 3.00:1)
   status.offline: #737373 -> #5f5f5f (1.4.11 .status-dot-offline status.offline on accent.fill 30% over bg.dark: 2.24:1 -> passes, required 3.00:1)
-  status.online: #007a1e -> #007214 (1.4.11 .status-dot-online status.online on accent.fill 30% over bg.dark: 2.61:1 -> passes, required 3.00:1)
-  status.online-text: #007225 -> #007124 (1.4.3 .chat-call-btn hovered status.online-text on status.online 20% over bg.panel 80% over bg.dark: 4.49:1 -> passes, required 4.50:1)
-  status.online: #007214 -> #006f10 (1.4.11 .status-dot-online status.online on accent.fill 30% over bg.dark: 2.91:1 -> passes, required 3.00:1)
+  status.online: #007a1e -> #006f10 (1.4.11 .status-dot-online status.online on accent.fill 30% over bg.dark: 2.61:1 -> passes, required 3.00:1)
   status.away-text: #6a5300 -> #685100 (1.4.3 .timeout-indicator status.away-text on status.away 34% over bg.dark: 4.37:1 -> passes, required 4.50:1)
   text.base: #004400 -> #002e00 (1.4.11 body icon text.base on bg.dark: 2.71:1 -> 15.09:1, required 3.00:1)
   menubar.bg: #7b7b7b -> #767676 (1.4.3 menubar.text on menubar.bg: 4.23:1 -> 4.54:1, required 4.50:1)

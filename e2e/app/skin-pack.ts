@@ -10,14 +10,21 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { crc32, inflateRawSync } from "node:zlib";
 
-const BUILTIN_DIR = path.join(import.meta.dirname, "..", "..", "crates", "rekindle-skin", "builtin");
+export const BUILTIN_DIR = path.join(
+  import.meta.dirname,
+  "..",
+  "..",
+  "crates",
+  "rekindle-skin",
+  "builtin"
+);
 
 const EOCD = 0x06054b50;
 const CENTRAL = 0x02014b50;
 const LOCAL = 0x04034b50;
 
 /** Every member of the archive `zip`, by name, uncompressed. */
-function members(zip: Buffer, file: string): Map<string, Buffer> {
+export function members(zip: Buffer, file: string): Map<string, Buffer> {
   let eocd = -1;
   for (let i = zip.length - 22; i >= 0; i--) {
     if (zip.readUInt32LE(i) === EOCD) {
@@ -30,7 +37,8 @@ function members(zip: Buffer, file: string): Map<string, Buffer> {
   let at = zip.readUInt32LE(eocd + 16);
   const out = new Map<string, Buffer>();
   for (let n = 0; n < count; n++) {
-    if (zip.readUInt32LE(at) !== CENTRAL) throw new Error(`${file}: bad central directory entry ${n}`);
+    if (zip.readUInt32LE(at) !== CENTRAL)
+      throw new Error(`${file}: bad central directory entry ${n}`);
     const method = zip.readUInt16LE(at + 10);
     const size = zip.readUInt32LE(at + 20);
     const nameLen = zip.readUInt16LE(at + 28);
@@ -96,7 +104,12 @@ function writeZip(entries: Map<string, Buffer>): Buffer {
  * Settings → Import (the real library path): its manifest, renamed `name`
  * under the id `id`, changed by `edit`; every other member as shipped.
  */
-function derivedPack(file: string, id: string, name: string, edit: (manifest: Record<string, unknown>) => void): Buffer {
+function derivedPack(
+  file: string,
+  id: string,
+  name: string,
+  edit: (manifest: Record<string, unknown>) => void
+): Buffer {
   const entry = `${file}.rkskin`;
   const zip = members(readFileSync(path.join(BUILTIN_DIR, entry)), entry);
   const bytes = zip.get("manifest.json");
@@ -120,7 +133,10 @@ export const SHOW_VOICE_PACK = { name: "Show Voice Test", node: "FriendAddButton
 
 export function showVoicePack(): Buffer {
   return derivedPack("symbiosis", "show-voice-test", SHOW_VOICE_PACK.name, (m) => {
-    const node = findNode((m.windows as Record<string, { tree: unknown }>).main.tree, SHOW_VOICE_PACK.node);
+    const node = findNode(
+      (m.windows as Record<string, { tree: unknown }>).main.tree,
+      SHOW_VOICE_PACK.node
+    );
     if (!node) throw new Error(`symbiosis has no ${SHOW_VOICE_PACK.node}`);
     node.triggers = [{ on: { kind: "click" }, run: { kind: "showVoiceWindow" } }];
   });
@@ -134,7 +150,12 @@ export function showVoicePack(): Buffer {
  * through Settings → Import and presses those nodes; Files uses Symbiosis's
  * own SearchFiles.
  */
-export const SEARCH_PACK = { name: "Search Test", friends: "FriendAddButton", servers: "RefreshServer", files: "SearchFiles" };
+export const SEARCH_PACK = {
+  name: "Search Test",
+  friends: "FriendAddButton",
+  servers: "RefreshServer",
+  files: "SearchFiles",
+};
 
 export function searchPack(): Buffer {
   return derivedPack("symbiosis", "search-test", SEARCH_PACK.name, (m) => {
@@ -180,19 +201,32 @@ export interface SkinPack {
 }
 
 /** The `$type: "color"` leaves of a DTCG tokens document, by dot path. */
-function colourLeaves(node: Record<string, unknown>, prefix: string, out: Record<string, string>): void {
+function colourLeaves(
+  node: Record<string, unknown>,
+  prefix: string,
+  out: Record<string, string>
+): void {
   for (const [key, value] of Object.entries(node)) {
     if (value === null || typeof value !== "object") continue;
     const leaf = value as Record<string, unknown>;
     if ("$value" in leaf) {
-      if (leaf.$type === "color" && typeof leaf.$value === "string") out[prefix + key] = leaf.$value.toLowerCase();
+      if (leaf.$type === "color" && typeof leaf.$value === "string")
+        out[prefix + key] = leaf.$value.toLowerCase();
     } else {
       colourLeaves(leaf, `${prefix + key}.`, out);
     }
   }
 }
 
-const BUILTIN_RS = path.join(import.meta.dirname, "..", "..", "crates", "rekindle-skin", "src", "builtin.rs");
+const BUILTIN_RS = path.join(
+  import.meta.dirname,
+  "..",
+  "..",
+  "crates",
+  "rekindle-skin",
+  "src",
+  "builtin.rs"
+);
 
 /**
  * The packages the app ships as built-in skins, in its order: the
@@ -202,10 +236,13 @@ const BUILTIN_RS = path.join(import.meta.dirname, "..", "..", "crates", "rekindl
 function shippedFiles(): string[] {
   const src = readFileSync(BUILTIN_RS, "utf8");
   const packs = src.slice(src.indexOf("pub const PACKS"));
-  const files = [...packs.matchAll(/include_bytes!\("\.\.\/builtin\/([\w-]+\.rkskin)"\)/g)].map((m) => m[1]);
+  const files = [...packs.matchAll(/include_bytes!\("\.\.\/builtin\/([\w-]+\.rkskin)"\)/g)].map(
+    (m) => m[1]
+  );
   if (files.length === 0) throw new Error("no packages found in rekindle_skin::builtin::PACKS");
   const present = new Set(readdirSync(BUILTIN_DIR));
-  for (const f of files) if (!present.has(f)) throw new Error(`PACKS names ${f}, which is not in ${BUILTIN_DIR}`);
+  for (const f of files)
+    if (!present.has(f)) throw new Error(`PACKS names ${f}, which is not in ${BUILTIN_DIR}`);
   return files;
 }
 
@@ -227,7 +264,76 @@ function servedName(name: string): string {
 }
 
 /** The conforming alternate the Host serves after Symbiosis (plan SK14): Symbiosis re-laid at serve time, no file of its own. */
-export const ACCESSIBLE_VARIANT = { file: "symbiosis-access", name: "Symbiosis (Accessible)", after: "symbiosis" };
+export const ACCESSIBLE_VARIANT = {
+  file: "symbiosis-access",
+  name: "Symbiosis (Accessible)",
+  after: "symbiosis",
+};
+
+/**
+ * Whether the Host serves built-in `file` with no control under 24 px (plan
+ * SK14), from the reviewed golden of every short target it serves
+ * (`skin_tree/goldens/targets-short.txt`, one `<pack> <window>: …` line per
+ * target): the picker's line and its pointer follow that verdict, so a
+ * check expects it by pack, not by which file is the accessible variant
+ * (Linux skc46t: Classic and Combat serve none and read "Meets target
+ * sizes", which the check called wrong).
+ */
+export function conforming(file: string): boolean {
+  return !shortGolden().some((line) => line.split(" ")[0] === file);
+}
+
+/** The lines of the reviewed golden of every short target the Host serves. */
+function shortGolden(): string[] {
+  return readFileSync(
+    path.join(BUILTIN_DIR, "..", "src", "skin_tree", "goldens", "targets-short.txt"),
+    "utf8"
+  ).split("\n");
+}
+
+/**
+ * The controls built-in `file` serves short in its buddy list and its
+ * community window, from their pack's geometry (the reviewed golden's
+ * `<pack> Main: <node>` and `<pack> Community: <node>` lines, grips and
+ * popups aside), as `buddy-list: <node>` and `community: <node>`.
+ */
+export function servedShort(file: string): Set<string> {
+  const windows: Record<string, string> = { Main: "buddy-list", Community: "community" };
+  const out = new Set<string>();
+  for (const line of shortGolden()) {
+    const m = /^(\S+) (Main|Community): (\S+) /.exec(line);
+    if (m?.[1] === file && !line.endsWith("(grip)")) out.add(`${windows[m[2]]}: ${m[3]}`);
+  }
+  return out;
+}
+
+/**
+ * The inner size a skin switch asks for the window (`src-tauri`
+ * `windows/shape/sizing.rs` `preferred`): on each axis the built-in `file`'s
+ * own default for that window (`sizeHints.defaultWidth/defaultHeight`), else
+ * the window kind's `base` size, held within the served `limits`.
+ */
+export function switchSize(
+  file: string,
+  window: "main" | "chat",
+  base: { width: number; height: number },
+  limits: { min: { width: number; height: number }; max: { width?: number; height?: number } }
+): { width: number; height: number } {
+  const entry = `${file === ACCESSIBLE_VARIANT.file ? ACCESSIBLE_VARIANT.after : file}.rkskin`;
+  const zip = members(readFileSync(path.join(BUILTIN_DIR, entry)), entry);
+  const bytes = zip.get("manifest.json");
+  if (!bytes) throw new Error(`${entry}: no manifest.json`);
+  const manifest = JSON.parse(bytes.toString("utf8")) as {
+    windows?: Record<string, { sizeHints?: { defaultWidth?: number; defaultHeight?: number } }>;
+  };
+  const hints = manifest.windows?.[window]?.sizeHints ?? {};
+  const held = (preferred: number, min: number, max: number | undefined): number =>
+    Math.min(Math.max(preferred, min), max ?? Number.POSITIVE_INFINITY);
+  return {
+    width: held(hints.defaultWidth ?? base.width, limits.min.width, limits.max.width),
+    height: held(hints.defaultHeight ?? base.height, limits.min.height, limits.max.height),
+  };
+}
 
 /** Every built-in skin the app ships, in its order, as its manifest and tokens declare it, by its served name. */
 export function builtinPacks(): SkinPack[] {
@@ -236,7 +342,10 @@ export function builtinPacks(): SkinPack[] {
     const zip = members(readFileSync(path.join(BUILTIN_DIR, entry)), entry);
     const manifestBytes = zip.get("manifest.json");
     if (!manifestBytes) throw new Error(`${entry}: no manifest.json`);
-    const manifest = JSON.parse(manifestBytes.toString("utf8")) as { name: string; variants: { base: "dark" | "light"; tokens: string }[] };
+    const manifest = JSON.parse(manifestBytes.toString("utf8")) as {
+      name: string;
+      variants: { base: "dark" | "light"; tokens: string }[];
+    };
     const variants = manifest.variants.map((v) => {
       const tokens = zip.get(v.tokens);
       if (!tokens) throw new Error(`${entry}: variant tokens ${v.tokens} missing`);
@@ -247,12 +356,21 @@ export function builtinPacks(): SkinPack[] {
     const file = entry.replace(/\.rkskin$/, "");
     packs.push({ file, name: servedName(manifest.name), variants });
     // Its tokens are Symbiosis's; only the layout is re-laid.
-    if (file === ACCESSIBLE_VARIANT.after) packs.push({ file: ACCESSIBLE_VARIANT.file, name: ACCESSIBLE_VARIANT.name, variants });
+    if (file === ACCESSIBLE_VARIANT.after)
+      packs.push({ file: ACCESSIBLE_VARIANT.file, name: ACCESSIBLE_VARIANT.name, variants });
   }
   return packs;
 }
 
-const TOKENS_CSS = path.join(import.meta.dirname, "..", "..", "src", "styles", "generated", "tokens.css");
+const TOKENS_CSS = path.join(
+  import.meta.dirname,
+  "..",
+  "..",
+  "src",
+  "styles",
+  "generated",
+  "tokens.css"
+);
 
 /**
  * The registry's default value of each custom property on `base`

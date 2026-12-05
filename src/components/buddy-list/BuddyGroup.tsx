@@ -1,4 +1,4 @@
-import { type Component, createSignal, createUniqueId, For, type JSX, Show } from "solid-js";
+import { type Component, createSignal, For, type JSX, Show } from "solid-js";
 import { handleRenameFriendGroup } from "../../actions/buddy.actions";
 import type { Friend } from "../../stores/friends.store";
 import BuddyItem from "./BuddyItem";
@@ -86,22 +86,11 @@ const BuddyGroup: Component<BuddyGroupProps> = (props) => {
 
   const isPendingGroup = () => props.name === "Awaiting Response";
 
-  // Plan E7.2: each group splits into "Online" and "Offline" sections, as
-  // Xfire's list did; the list keeps its status order inside each. One
-  // keyed list holds both, each section's label drawn on its first row: a
-  // friend whose presence changes moves between the sections with the same
-  // element (two lists re-created the row, and a double-click straddling a
-  // presence change opened nothing, plan CR1 audit).
-  const online = () => props.friends.filter((f) => f.status !== "offline");
-  const offline = () => props.friends.filter((f) => f.status === "offline");
-  const ordered = () => [...online(), ...offline()];
-  const sectionOf = (f: Friend): "Online" | "Offline" =>
-    f.status === "offline" ? "Offline" : "Online";
-  const section = (f: Friend): Friend[] => (sectionOf(f) === "Online" ? online() : offline());
-  // Every row is described by its section's label (WCAG 1.3.1: the meaning
-  // the per-section groups gave, kept with one list); the label is not a
-  // heading, since a tree's children are its nodes.
-  const sectionIds = { Online: createUniqueId(), Offline: createUniqueId() };
+  // Keep a keyed list so switching presence keeps the same friend row.
+  const ordered = () => [
+    ...props.friends.filter((friend) => friend.status !== "offline"),
+    ...props.friends.filter((friend) => friend.status === "offline"),
+  ];
 
   const renderBuddy = (friend: Friend) =>
     props.renderItem(
@@ -127,7 +116,9 @@ const BuddyGroup: Component<BuddyGroupProps> = (props) => {
         unreachable={friend.unreachable}
         identityPinMismatch={friend.identityPinMismatch}
         selected={props.selectedKey === friend.publicKey}
-        describedBy={isPendingGroup() ? undefined : sectionIds[sectionOf(friend)]}
+        presenceLabel={
+          isPendingGroup() ? undefined : friend.status === "offline" ? "Offline" : "Online"
+        }
         onDoubleClick={props.onDoubleClick}
         onSelect={props.onSelect}
       />
@@ -166,29 +157,13 @@ const BuddyGroup: Component<BuddyGroupProps> = (props) => {
           onKeyDown={handleHeaderKeyDown}
           onContextMenu={handleGroupContextMenu}
         >
-          <span aria-hidden="true">{collapsed() ? "▶" : "▼"}</span>
+          <span class="buddy-group-disclosure" aria-hidden="true" />
           <span class="buddy-group-name">{props.name}</span>
           <span class="buddy-group-count">({props.friends.length})</span>
         </div>
       </Show>
       <Show when={!collapsed()}>
-        <Show
-          when={isPendingGroup()}
-          fallback={
-            <For each={ordered()}>
-              {(friend) => (
-                <div class="buddy-subgroup" data-buddy-section={sectionOf(friend)}>
-                  <Show when={section(friend)[0] === friend}>
-                    <div class="buddy-subgroup-header" id={sectionIds[sectionOf(friend)]}>
-                      {sectionOf(friend)} ({section(friend).length})
-                    </div>
-                  </Show>
-                  {renderBuddy(friend)}
-                </div>
-              )}
-            </For>
-          }
-        >
+        <Show when={isPendingGroup()} fallback={<For each={ordered()}>{renderBuddy}</For>}>
           <For each={props.friends}>{renderBuddy}</For>
         </Show>
       </Show>

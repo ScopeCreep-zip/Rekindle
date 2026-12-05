@@ -64,6 +64,10 @@
 //!     cargo xtask stage-sidecar [--target <triple>]
 //!                                      Build and stage the skin helper as
 //!                                      Tauri's externalBin expects.
+//!     cargo xtask check-builtin-sources Every built-in skin pack is what its
+//!                                      recorded source imports, byte for byte.
+//!     cargo xtask import-builtins      Write every built-in skin pack from its
+//!                                      recorded source.
 //!     cargo xtask gen-skin-registry    Write the skin registry's generated
 //!                                      CSS, TS, TUI palettes and schema.
 //!     cargo xtask import-skin --format xfire-xml --from <dir> --builtin <id>
@@ -121,6 +125,7 @@ mod allow_reasons;
 mod background_throttling;
 mod bare_spawn;
 mod boundaries;
+mod builtin_sources;
 mod capnp_bounds;
 mod cargo_meta;
 mod cli;
@@ -138,6 +143,7 @@ mod frontend_duplication;
 mod frontend_key_slices;
 mod gen_isolation_commands;
 mod gen_skin_registry;
+mod gtk_signals;
 mod icon_glyphs;
 mod import_skin;
 mod import_xfire_data;
@@ -243,6 +249,7 @@ fn dispatch(cmd: &Command) -> Result<()> {
                     "no-shape-ipc",
                     Box::new(|| no_shape_ipc::check_no_shape_ipc(&root)),
                 ),
+                ("gtk-signals", Box::new(|| gtk_signals::check(&root))),
                 (
                     "no-shell-permission-bits",
                     Box::new(|| shell_permission_bits::check_no_shell_permission_bits(&root)),
@@ -315,6 +322,10 @@ fn dispatch(cmd: &Command) -> Result<()> {
                     "skin-registry",
                     Box::new(|| gen_skin_registry::check_skin_registry(&root)),
                 ),
+                (
+                    "builtin-sources",
+                    Box::new(|| builtin_sources::check_builtin_sources(&root)),
+                ),
                 ("motion", Box::new(|| motion::check_motion(&root))),
                 (
                     "overlay-layers",
@@ -376,6 +387,7 @@ fn dispatch(cmd: &Command) -> Result<()> {
         Command::CheckDomainLiterals => domain_literals::check_domain_literals(&root),
         Command::CheckNoEmitter => no_emitter::check_no_emitter(&root),
         Command::CheckNoShapeIpc => no_shape_ipc::check_no_shape_ipc(&root),
+        Command::CheckGtkSignals => gtk_signals::check(&root),
         Command::CheckNoShellPermissionBits => {
             shell_permission_bits::check_no_shell_permission_bits(&root)
         }
@@ -402,6 +414,8 @@ fn dispatch(cmd: &Command) -> Result<()> {
         Command::CheckIsolationCommands => gen_isolation_commands::check_isolation_commands(&root),
         Command::GenIsolationCommands => gen_isolation_commands::gen_isolation_commands(&root),
         Command::CheckSkinRegistry => gen_skin_registry::check_skin_registry(&root),
+        Command::CheckBuiltinSources => builtin_sources::check_builtin_sources(&root),
+        Command::ImportBuiltins => builtin_sources::import_builtins(&root),
         Command::GenSkinRegistry => gen_skin_registry::gen_skin_registry(&root),
         Command::GenContrastPairs => contrast_pairs::gen_contrast_pairs(&root),
         Command::SkinSilhouette(args) => skin_silhouette::skin_silhouette(args),

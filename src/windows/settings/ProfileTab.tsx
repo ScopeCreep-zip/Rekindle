@@ -22,7 +22,8 @@ const ProfileTab: Component = () => {
   // store that fills in late must never overwrite what they typed (walk
   // row ST3: the typed name was replaced by the old one before Enter).
   const name = useDraft(() => authState.displayName ?? "");
-  const [statusMsgInput, setStatusMsgInput] = createSignal("");
+  const status = useDraft(() => authState.statusMessage ?? "");
+  const [saving, setSaving] = createSignal(false);
 
   // Our time in each detected game and when we last played it (plan E7.2),
   // from the Host's `game_sessions`.
@@ -36,38 +37,66 @@ const ProfileTab: Component = () => {
   // Characters as the Host counts them (Unicode scalar values).
   const bioLength = () => [...bio.value()].length;
 
-  async function handleSaveBio(): Promise<void> {
-    if (bioLength() > MAX_BIO_LEN) return;
+  async function handleSaveBio(typed: string): Promise<void> {
     try {
-      setStoredBio(await commands.setBio(bio.value()));
-      bio.settle();
+      setStoredBio(await commands.setBio(typed));
+      if (bio.value() === typed) bio.settle();
     } catch (e) {
       console.error("Failed to set bio:", e);
     }
   }
 
-  /// Save `typed`, the field's text as it is now (Enter passes the input's
-  /// own value). The Host reviews it (U1); until it commits, the field
-  /// keeps the edit, and a refused or cancelled change leaves it there.
-  function handleSaveName(typed: string): void {
+  async function handleSaveName(typed: string): Promise<void> {
     const next = typed.trim();
-    if (next && next !== authState.displayName) {
-      const oldName = authState.displayName;
-      setAuthState("displayName", next);
-      commands.setNickname(next).then(
-        () => name.settle(),
-        (e: unknown) => {
-          setAuthState("displayName", oldName);
-          addToast(`Name not changed: ${errorMessage(e)}`, "error");
-        }
-      );
+    if (!next || next === authState.displayName) return;
+    try {
+      const saved = await commands.setNickname(next);
+      setAuthState("displayName", saved);
+      if (name.value() === typed) name.settle();
+    } catch (e) {
+      addToast(`Name not changed: ${errorMessage(e)}`, "error");
     }
   }
 
-  function handleSaveStatusMessage(): void {
-    const msg = statusMsgInput().trim();
-    commands.setStatusMessage(msg).catch((e) => {
+  async function handleSaveStatusMessage(typed: string): Promise<void> {
+    if (typed.trim() === (authState.statusMessage ?? "")) return;
+    try {
+      const saved = await commands.setStatusMessage(typed.trim());
+      setAuthState("statusMessage", saved.statusMessage || null);
+      if (status.value() === typed) status.settle();
+    } catch (e) {
       console.error("Failed to set status message:", e);
+    }
+  }
+
+  const nameEdited = (): boolean => {
+    const next = name.value().trim();
+    return next !== "" && next !== authState.displayName;
+  };
+  const statusEdited = (): boolean => status.value().trim() !== (authState.statusMessage ?? "");
+  const bioEdited = (): boolean => bio.value() !== (storedBio() ?? "");
+  const anyEdited = (): boolean => nameEdited() || statusEdited() || bioEdited();
+
+  async function save(action: () => Promise<void>): Promise<void> {
+    if (saving()) return;
+    setSaving(true);
+    try {
+      await action();
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleSaveAll(): Promise<void> {
+    const nextName = nameEdited() ? name.value() : undefined;
+    const nextStatus = statusEdited() ? status.value() : undefined;
+    const nextBio = bioEdited() ? bio.value() : undefined;
+    // Each command can open its own Host review. Keep those reviews in
+    // order and save the values the user submitted with this press.
+    await save(async () => {
+      if (nextName !== undefined) await handleSaveName(nextName);
+      if (nextStatus !== undefined) await handleSaveStatusMessage(nextStatus);
+      if (nextBio !== undefined) await handleSaveBio(nextBio);
     });
   }
 
@@ -118,17 +147,11 @@ const ProfileTab: Component = () => {
             aria-label="Display name"
             value={name.value()}
             onInput={(e: InputEvent) => name.edit((e.target as HTMLInputElement).value)}
-            onKeyDown={(e: KeyboardEvent) => {
-              if (e.key === "Enter") handleSaveName((e.currentTarget as HTMLInputElement).value);
+            onKeyDown={(e) => {
+              const typed = e.currentTarget.value;
+              if (e.key === "Enter") void save(() => handleSaveName(typed));
             }}
           />
-          <button
-            type="button"
-            class="form-btn-primary"
-            onClick={() => handleSaveName(name.value())}
-          >
-            Save
-          </button>
         </div>
       </FormField>
       <div class="settings-section-title">Status Message</div>
@@ -139,15 +162,13 @@ const ProfileTab: Component = () => {
             type="text"
             aria-label="Status message"
             placeholder="What's on your mind?"
-            value={statusMsgInput()}
-            onInput={(e: InputEvent) => setStatusMsgInput((e.target as HTMLInputElement).value)}
-            onKeyDown={(e: KeyboardEvent) => {
-              if (e.key === "Enter") handleSaveStatusMessage();
+            value={status.value()}
+            onInput={(e: InputEvent) => status.edit((e.target as HTMLInputElement).value)}
+            onKeyDown={(e) => {
+              const typed = e.currentTarget.value;
+              if (e.key === "Enter") void save(() => handleSaveStatusMessage(typed));
             }}
           />
-          <button type="button" class="form-btn-primary" onClick={handleSaveStatusMessage}>
-            Save
-          </button>
         </div>
       </FormField>
       <div class="settings-section-title">Bio</div>
@@ -169,16 +190,19 @@ const ProfileTab: Component = () => {
           >
             {bioLength()} of {MAX_BIO_LEN} characters
           </span>
-          <button
-            type="button"
-            class="form-btn-primary"
-            disabled={bioLength() > MAX_BIO_LEN}
-            onClick={handleSaveBio}
-          >
-            Save
-          </button>
         </div>
       </FormField>
+      {/* One Save for the name, status message and bio edited above. */}
+      <div class="settings-button-row">
+        <button
+          type="button"
+          class="form-btn-primary"
+          disabled={saving() || !anyEdited() || bioLength() > MAX_BIO_LEN}
+          onClick={handleSaveAll}
+        >
+          Save
+        </button>
+      </div>
       <div class="settings-section-title">Game Time</div>
       <Show
         when={(gameTotals() ?? []).length > 0}

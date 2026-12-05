@@ -1,4 +1,7 @@
-use super::*;
+use tauri::ipc::Channel;
+
+use super::{Audience, OutboundEnvelope, WebviewRouter};
+use crate::window_labels::WindowKind;
 
 fn channel() -> Channel<OutboundEnvelope> {
     Channel::new(|_| Ok(()))
@@ -70,16 +73,31 @@ fn a_resolved_backend_review_cannot_follow_the_new_windows_empty_snapshot() {
             standing: true,
         }]
     });
-    router.deliver_if(&queued, &Audience::post_auth(), || {
-        assert!(
-            router.subs.try_write().is_none(),
-            "delivery checks under the dispatch lock"
-        );
-        still_held.get()
-    });
+    router.deliver_with(
+        &Audience::post_auth(),
+        || {
+            assert!(
+                router.subs.try_write().is_none(),
+                "delivery checks under the dispatch lock"
+            );
+            still_held.get().then(|| queued.clone())
+        },
+        |_| panic!("a rejected event cannot run its delivery observer"),
+    );
+
+    router.deliver_with(
+        &Audience::post_auth(),
+        || Some(queued),
+        |label| {
+            assert_eq!(label, "buddy-list");
+            assert_eq!(seen.lock().len(), 1, "observe before sending");
+        },
+    );
 
     let received = seen.lock();
-    assert_eq!(received.len(), 1);
+    assert_eq!(received.len(), 2);
     let envelope: serde_json::Value = serde_json::from_str(&received[0]).unwrap();
     assert_eq!(envelope["payload"], serde_json::json!({"heldReviews": []}));
+    let envelope: serde_json::Value = serde_json::from_str(&received[1]).unwrap();
+    assert_eq!(envelope["payload"]["intentPending"]["holdId"], "queued");
 }

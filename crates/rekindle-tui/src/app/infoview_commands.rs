@@ -59,6 +59,12 @@ impl App {
             InfoviewSubject::Community { community } => {
                 format!("{} / Infoview", self.community_name(community))
             }
+            InfoviewSubject::GroupDm { group_id } => {
+                format!(
+                    "Groups > {} > Infoview",
+                    crate::helpers::abbreviate_key(group_id)
+                )
+            }
         }
     }
 }

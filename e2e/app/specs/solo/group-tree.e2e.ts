@@ -13,6 +13,7 @@ import { applySkin, skinShown } from "../../journeys_skins.ts";
 import { shot } from "../../shots.ts";
 import { builtinPacks } from "../../skin-pack.ts";
 import { befriendFleet } from "../../social.ts";
+import { layAuthored } from "../../windows.ts";
 
 const GROUP = `Tree Squad ${Date.now() % 100000}`;
 
@@ -38,19 +39,34 @@ describe("Symbiosis's group window: what its tree draws", function () {
     await switchTo(browser, BUDDY);
     await openGroup(browser, GROUP);
     await skinShown(browser, href);
+    // The authored tree's boxes (ADR 0024).
+    if (!(await layAuthored(browser, "symbiosis group window"))) return;
     await browser.pause(3000);
     const seen = (await browser.execute(() => {
       const tree = document.querySelector(".chat-window .skin-tree, .skin-tree");
-      const out: string[] = [`tree: ${tree ? "yes" : "NO TREE"}; window class: ${document.querySelector(".app-frame, .chat-window")?.className ?? "?"}`];
+      const out: string[] = [
+        `tree: ${tree ? "yes" : "NO TREE"}; window class: ${document.querySelector(".app-frame, .chat-window")?.className ?? "?"}`,
+      ];
       for (const n of Array.from(document.querySelectorAll<HTMLElement>("[data-skin-node]"))) {
-        const label = (n.querySelector(":scope > .skin-node-label .skin-node-label-text")?.textContent ?? "").trim();
+        const label = (
+          n.querySelector(":scope > .skin-node-label .skin-node-label-text")?.textContent ?? ""
+        ).trim();
         const r = n.getBoundingClientRect();
         if (!label && !n.dataset.skinAction) continue;
-        out.push(`${n.dataset.skinNode} role=${n.dataset.skinRole ?? "-"} action=${n.dataset.skinAction ?? "-"} label="${label}" box=${Math.round(r.left)},${Math.round(r.top)} ${Math.round(r.width)}x${Math.round(r.height)} hidden=${n.closest("[hidden]") !== null}`);
+        out.push(
+          `${n.dataset.skinNode} role=${n.dataset.skinRole ?? "-"} action=${n.dataset.skinAction ?? "-"} label="${label}" box=${Math.round(r.left)},${Math.round(r.top)} ${Math.round(r.width)}x${Math.round(r.height)} hidden=${n.closest("[hidden]") !== null}`
+        );
       }
       return out;
     })) as string[];
     for (const line of seen) console.log(`[gtree] ${line}`);
+    const roster = await browser.$(".group-chat-member");
+    const names = await roster.getText();
+    expect(names).toContain("Bea");
+    expect(names).toContain("Cara");
+    expect(await (await browser.$(".group-chat-members")).getAttribute("title")).toBe(names);
+    expect((await roster.getCSSProperty("white-space")).value).toBe("nowrap");
+    expect((await roster.getCSSProperty("text-overflow")).value).toBe("ellipsis");
     await shot("group-window");
     expect(seen.length).toBeGreaterThan(0);
   });

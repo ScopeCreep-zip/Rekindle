@@ -9,9 +9,10 @@ const AboutTab: Component = () => {
     setCheckingUpdates(true);
     setUpdateResult(null);
     const available = await handleCheckForUpdates();
-    if (available) {
+    // A failed check says nothing here: its toast carries the Host's words.
+    if (available === true) {
       setUpdateResult("Update available! Restart to apply.");
-    } else {
+    } else if (available === false) {
       setUpdateResult("You are on the latest version.");
     }
     setCheckingUpdates(false);
