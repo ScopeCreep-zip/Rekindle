@@ -78,7 +78,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: ScopeCreep-zip/Rekindle/.github/actions/setup-pnpm@7cf987f7e8b2f5b396fa467a3831db5c1055535b # action content as of 7cf987f7e
+      - uses: ScopeCreep-zip/Rekindle/.github/actions/setup-pnpm@a71259aefde9553bddcb7447e67ed7538bb3e821 # action content as of a71259aef
         id: frontend-install
 
       - name: Biome — check
@@ -124,7 +124,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: ScopeCreep-zip/Rekindle/.github/actions/setup-pnpm@7cf987f7e8b2f5b396fa467a3831db5c1055535b # action content as of 7cf987f7e
+      - uses: ScopeCreep-zip/Rekindle/.github/actions/setup-pnpm@a71259aefde9553bddcb7447e67ed7538bb3e821 # action content as of a71259aef
 
       # No `if:` guard. `dependency-cruiser` is a real devDependency now,
       # so this step runs unconditionally. It previously skipped on a
@@ -180,7 +180,7 @@ jobs:
         run: rustup show
 
       - name: Install system deps
-        uses: ScopeCreep-zip/Rekindle/.github/actions/setup-linux-deps@7cf987f7e8b2f5b396fa467a3831db5c1055535b # action content as of 7cf987f7e
+        uses: ScopeCreep-zip/Rekindle/.github/actions/setup-linux-deps@a71259aefde9553bddcb7447e67ed7538bb3e821 # action content as of a71259aef
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
