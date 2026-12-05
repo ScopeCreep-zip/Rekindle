@@ -4,7 +4,7 @@ TopRight Decor target [0, 0, 83, 128] art [0, 0, 83, 128] Frame
 StatusWrapper Group
 StatusEdit StatusText target [0, -1, 162, 21] art [0, 1, 162, 16] Spacing
 DownArrow StatusList target [0, -1, 24, 24] art [0, 1, 15, 18] Size
-ExpandButton Button target [0, -1, 47, 24] art [0, 1, 47, 20] Size
+ExpandButton Button target [0, 2, 47, 24] art [0, -2, 47, 20] Size
 ResizeLeft Button target [0, 0, 24, 320] art [0, 0, 5, 320] Size
 ResizeRight Button target [-19, 0, 24, 320] art [19, 0, 5, 320] Size
 ResizeUp Button target [0, 0, 388, 24] art [0, 0, 388, 5] Size
@@ -21,16 +21,16 @@ MainTitleBar Drag
   Logo Logo label "Rekindle" cover [0, 0, 16, 16] glyph RekindleMarkSmall target [-6, -6, 24, 24] art [6, 6, 16, 16] Size
   Title NameField target [0, -4, 160, 20] art [0, 4, 160, 15] Spacing
 TopButtonBar Group
-  Minimize Button target [-4, -4, 20, 20] art [4, 4, 15, 15] Short
-  Maximize Button target [-1, -4, 17, 20] art [1, 4, 15, 15] Short
-  Close Button target [-1, -4, 21, 20] art [1, 4, 15, 15] Short
+  Minimize Button target [-16, -4, 24, 24] art [16, 4, 15, 15] Size
+  Maximize Button target [-10, -4, 24, 24] art [10, 4, 15, 15] Size
+  Close Button target [-4, -4, 24, 24] art [4, 4, 15, 15] Size
 MenuBar MenuBar
   XfireMenuText MenuTitle label "Rekindle"
-    FileMenu Part target [0, -1, 54, 23] art [0, 1, 54, 22] Spacing
+    FileMenu Part target [0, -3, 54, 24] art [0, 3, 54, 22] Size
   ToolsMenuText MenuTitle label "Tools"
-    ToolsMenu Part target [0, -1, 38, 23] art [0, 1, 38, 22] Spacing
+    ToolsMenu Part target [0, -3, 38, 24] art [0, 3, 38, 22] Size
   HelpMenuText MenuTitle label "Help"
-    HelpMenu Part target [0, -1, 32, 23] art [0, 1, 32, 22] Spacing
+    HelpMenu Part target [0, -3, 32, 24] art [0, 3, 32, 22] Size
   MenuDiv0 Decor
   MenuDiv1 Decor
   MenuDiv2 Decor

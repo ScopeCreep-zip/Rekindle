@@ -13,7 +13,7 @@ AdAreaBG Decor
 ExpandButton Button target [-4, 0, 24, 47] art [4, 0, 20, 47] Size
 MainTitleBar Drag
   Logo Logo label "Rekindle" cover [0, 0, 16, 16] glyph RekindleMarkSmall target [-6, -5, 24, 24] art [6, 5, 16, 16] Size
-  Title NameField target [0, -4, 126, 22] art [0, 4, 126, 15] Spacing
+  Title NameField target [0, -4, 119, 22] art [0, 4, 119, 15] Spacing
 AGEAR Decor
 IGEAR Decor
 StatusWrapper Group
@@ -29,16 +29,16 @@ TabHeader TabStrip
   TabDownloadText.Communities Tab(Communities) label "Communities" style 9px 400 var(--color-xfire-menubar-text) Centre box [6, 0, 56, 19] target [0, -4, 72, 20] art [0, 4, 72, 16] Spacing
     TabDownloadButton.Communities Part
 TopButtonBar Group
-  Minimize Button target [-9, -5, 24, 24] art [9, 5, 14, 14] Size
-  Maximize Button target [-1, -5, 16, 24] art [1, 5, 14, 14] Short
-  Close Button target [-1, -5, 24, 24] art [1, 5, 14, 14] Size
+  Minimize Button target [-16, -5, 24, 24] art [16, 5, 14, 14] Size
+  Maximize Button target [-9, -5, 24, 24] art [9, 5, 14, 14] Size
+  Close Button target [-2, -5, 24, 24] art [2, 5, 14, 14] Size
 MenuBar MenuBar
   XfireMenuText MenuTitle label "Rekindle"
     FileMenu Part target [0, -4, 52, 24] art [0, 4, 52, 15] Size
   ToolsMenuText MenuTitle label "Tools"
     ToolsMenu Part target [0, -3, 36, 24] art [0, 3, 36, 15] Size
   HelpMenuText MenuTitle label "Help"
-    HelpMenu Part target [0, -3, 30, 23] art [0, 3, 30, 15] Spacing
+    HelpMenu Part target [0, -3, 30, 24] art [0, 3, 30, 15] Size
 ListViewBG Decor
 TabbedControl Views
   BuddyView View(Friends)
