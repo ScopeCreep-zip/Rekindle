@@ -26,21 +26,12 @@ fn a_candidates_command_line_is_read_after_a_names_only_refresh() {
     let _scan = crate::test_support::process_scan();
     let mut d = detector(exe_only_db());
     let me = sysinfo::get_current_pid().expect("own pid");
-    d.system.as_mut().unwrap().refresh_processes_specifics(
+    d.system.refresh_processes_specifics(
         sysinfo::ProcessesToUpdate::All,
         true,
         sysinfo::ProcessRefreshKind::nothing(),
     );
-    assert_eq!(
-        d.system
-            .as_ref()
-            .unwrap()
-            .process(me)
-            .expect("listed")
-            .cmd()
-            .len(),
-        0
-    );
+    assert_eq!(d.system.process(me).expect("listed").cmd().len(), 0);
     let args = d.command_line(me);
     assert_ne!(args.len(), 0, "the candidate's argv is read");
 }
