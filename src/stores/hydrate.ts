@@ -37,6 +37,11 @@ import { getRecordEntry, setRecordEntry } from "./record-entry";
  * so SolidJS stores are empty when a new window opens.
  * This function loads identity + friends + communities from the backend.
  */
+/** Whether this is a community window (`setWindowKind`). */
+function inCommunityWindow(): boolean {
+  return document.documentElement.dataset.window === "community";
+}
+
 export async function hydrateState(): Promise<void> {
   try {
     const identity = await commands.getIdentity();
@@ -77,7 +82,9 @@ export async function hydrateState(): Promise<void> {
     const snapshot = transformCommunityMap(details);
     for (const [id, row] of Object.entries(snapshot)) {
       const current = communityState.communities[id];
-      if (communityState.leftPostingReasons[id]) {
+      // A withdrawn join the Host kept (plan JW): only a community window
+      // shows it, with its banner; every other window lists none.
+      if (communityState.leftPostingReasons[id] || (row.withdrawn && !inCommunityWindow())) {
         delete snapshot[id];
       } else if (current && deviceReEnrolMark(id) !== (marks.get(id) ?? 0)) {
         row.catchUp = current.catchUp;

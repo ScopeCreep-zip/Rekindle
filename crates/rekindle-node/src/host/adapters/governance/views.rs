@@ -207,6 +207,7 @@ fn community_view(
         my_card_name,
         my_custom_status,
         removed: None,
+        withdrawn: None,
         op_publications: std::collections::BTreeMap::new(),
         device_status: DeviceStatus::Enrolled,
         device_re_enrol: DeviceReEnrolControl::new(DeviceStatus::Enrolled, None),
@@ -424,6 +425,9 @@ impl HostGovernance {
         for view in &mut views {
             view.op_publications = op_publications(&self.ctx, &view.id).await;
         }
+        // A withdrawn join's last view, for a window that loads after the
+        // withdrawal (plan JW; `CommunityStore::keep_withdrawn`).
+        views.extend(self.ctx.communities.withdrawn_views());
         views.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
         views
     }

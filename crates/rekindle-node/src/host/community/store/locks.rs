@@ -212,6 +212,7 @@ impl CommunityStore {
         self.card_refreshes.lock().clear();
         self.member_cards.write().clear();
         self.barriers.clear();
+        self.withdrawn.lock().clear();
     }
 }
 
