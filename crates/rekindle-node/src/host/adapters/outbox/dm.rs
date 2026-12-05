@@ -322,7 +322,7 @@ impl StreamSender for HandshakeSender {
         let Some(peer) = row.stream.strip_prefix("friend_handshake:") else {
             return AttemptOutcome::Wedged(format!("not a handshake stream: {}", row.stream));
         };
-        outcome(handshake::attempt(&self.0, peer, &row.payload).await)
+        outcome(handshake::attempt(&self.0, peer, &row.client_id, &row.payload).await)
     }
 }
 
