@@ -136,7 +136,7 @@ const PINNED: [&str; 33] = [
     "stealthx Chat 543x300 of 543x300",
     "stealthx Community 913x608 of 913x608",
     "total-chaos Main 435x354 of 470x380",
-    "total-chaos Chat 412x293 of 480x380",
+    "total-chaos Chat 412x316 of 480x380",
     "total-chaos Community 782x660 of 850x860",
     "xslimfire Main 243x472 of 342x492",
     "xslimfire Chat 412x316 of 416x330",
