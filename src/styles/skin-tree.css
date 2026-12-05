@@ -356,6 +356,17 @@
     flex-wrap: nowrap;
     overflow-x: auto;
   }
+  .skin-tree [data-skin-role="slot:directChatToolbar"] .chat-peer-status {
+    block-size: 100%;
+    gap: 4px;
+    padding-inline: 6px;
+    white-space: nowrap;
+  }
+  .skin-tree [data-skin-role="slot:directChatToolbar"] .chat-disappearing-value {
+    max-inline-size: 5ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   /* The transcript keeps its reserved height under the conversation's
    * row (`rekindle_skin::shape::TRANSCRIPT_MINIMUM`, 64 px, under
    * `CONVERSATION_CHROME`, one 28 px row; the served minimum holds the two

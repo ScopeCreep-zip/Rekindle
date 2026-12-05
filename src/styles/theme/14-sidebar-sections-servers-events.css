@@ -227,6 +227,16 @@
     width: 170px;
   }
 
+  .community-sidebar .channel-list {
+    flex: 0 1 auto;
+  }
+
+  .community-sidebar :is(.community-name, .channel-name, .category-name) {
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
   .community-icon {
     width: 20px;
     height: 20px;

@@ -48,3 +48,4 @@ ButtonBar Group
   ButtonInfo Button
   Separator4 Decor
 ChatInfoViewButton Button target [-11, 0, 24, 115] art [11, 0, 13, 115] Size
+rekindle-direct-chat-toolbar Slot(DirectChatToolbar)

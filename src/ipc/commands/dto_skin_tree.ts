@@ -62,7 +62,13 @@ type NodeRole =
 
 /** `rekindle_types::dto::skin_tree_role::SlotKey` (plan SK17-2): a chat
  *  window box the shell mounts its own control into. */
-export type SlotKey = "typingNotice" | "chatArea" | "chatEdit" | "chatSend" | "infoviewButton";
+export type SlotKey =
+  | "typingNotice"
+  | "chatArea"
+  | "directChatToolbar"
+  | "chatEdit"
+  | "chatSend"
+  | "infoviewButton";
 
 /** `rekindle_types::dto::skin_tree_role::WindowButtonKind`. */
 type WindowButtonKind = "minimize" | "maximize" | "close";

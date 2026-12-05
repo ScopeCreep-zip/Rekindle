@@ -50,6 +50,9 @@ fn section(node: &SkinNode, inherited: ReflowSection) -> ReflowSection {
         | NodeRole::RoomName
         | NodeRole::SideRail
         | NodeRole::Slot(SlotKey::InfoviewButton) => S::Actions,
+        // This authored mount is outside the compact flow. The status
+        // row stays inside ChatArea when only the compact flow is drawn.
+        NodeRole::Slot(SlotKey::DirectChatToolbar) => S::Frame,
         _ if node.resize_edge().is_some() => S::Frame,
         _ if node.presses().any(|t| {
             matches!(

@@ -19,6 +19,7 @@ pub mod content;
 pub mod cover;
 pub mod css;
 pub mod dim;
+pub(crate) mod direct_chat_toolbar;
 pub mod disabled;
 mod fit;
 pub(crate) mod grip_names;

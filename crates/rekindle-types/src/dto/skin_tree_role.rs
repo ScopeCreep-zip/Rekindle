@@ -99,6 +99,8 @@ pub enum SlotKey {
     /// The InfoView toggle (xSLIMFIRE's `ChatInfoViewButton`, Space
     /// Cowboy's `ChatExpandButton`, Symbiosis's `ButtonInfo`).
     InfoviewButton,
+    /// The direct chat status row beside the menus when the authored strip fits it.
+    DirectChatToolbar,
 }
 
 /// Which window-frame button a chat window's [`NodeRole::WindowButton`] is.

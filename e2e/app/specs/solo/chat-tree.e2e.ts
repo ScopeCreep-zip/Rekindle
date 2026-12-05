@@ -12,7 +12,6 @@ import {
   doubleClick,
   NET_WAIT_MS,
   press,
-  shown,
   switchTo,
   waitForHandle,
   waitUntil,
@@ -231,6 +230,20 @@ async function chatFrameChecks(kind: "dm" | "group", message: string): Promise<s
         }
       }
       if (k === "dm") {
+        const holder = document.querySelector('[data-skin-node="IVButtonHolder"]');
+        if (drawn(holder) && getComputedStyle(holder).backgroundImage !== "none") {
+          const selector = '[data-skin-node="InfoViewButton"][data-skin-action="launchPopup"]';
+          const button = document.querySelector(selector);
+          if (!drawn(button) || !button.getAttribute("data-skin-popup-target")) {
+            out.push("InfoView holder has no authored launcher");
+          } else {
+            parts.push({
+              name: "InfoView button",
+              selector,
+              box: rect(button.getBoundingClientRect()),
+            });
+          }
+        }
         // Lead (CHT1): the presence row is the conversation header, under the
         // menu and above the first message, inside the chat area's top.
         const row = document.querySelector(".chat-peer-status");
@@ -416,6 +429,21 @@ async function sizeTo(size: Size): Promise<string> {
   return (await browser.execute(() => `${innerWidth}x${innerHeight}`)) as string;
 }
 
+async function checkMinimumTranscript(file: string, kind: "dm" | "group"): Promise<void> {
+  if (kind !== "dm" || (file !== "symbiosis" && file !== "alloy")) return;
+  const sample = await browser.execute(() => {
+    const history = document.querySelector(".chat-message-area");
+    const slot = history?.closest('[data-skin-role="slot:chatArea"]');
+    if (!history || !slot) throw new Error("No authored transcript");
+    return {
+      unused: slot.getBoundingClientRect().height - history.getBoundingClientRect().height,
+      ground: getComputedStyle(history).backgroundColor,
+    };
+  });
+  if (file === "symbiosis") expect(sample.unused).toBeLessThanOrEqual(1);
+  if (file === "alloy") expect(sample.ground).toBe("rgb(153, 153, 153)");
+}
+
 describe("a pack's chat tree draws the chat window, the chat in its slots", function () {
   this.timeout(3_600_000);
   const me: User = { ...newUser("chattree"), displayName: "Ari" };
@@ -483,6 +511,7 @@ describe("a pack's chat tree draws the chat window, the chat in its slots", func
         // The least size the pack lays authored: the app's minimum, or the pack's if larger.
         const min = await sizeTo(CHAT_DM.min);
         await treeLaid(handle, title, text);
+        await checkMinimumTranscript(file, kind);
         await shot(`${kind}-min-${min}`);
         expect(min).not.toBe("");
       }

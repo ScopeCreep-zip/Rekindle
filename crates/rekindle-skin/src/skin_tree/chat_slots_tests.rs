@@ -170,3 +170,50 @@ fn space_cowboys_infoview_draws_above_its_list_art_and_below_its_buttons() {
     // The controls keep the pack's order (each lies outside the Infoview).
     assert_eq!((z("JoinButton"), z("CloseInfoView")), (5, 3));
 }
+
+#[test]
+fn authored_info_buttons_paint_above_their_holders_in_every_builtin_chat() {
+    use rekindle_types::dto::skin::SkinWindow;
+    use rekindle_types::dto::skin_action::SkinAction;
+
+    let mut found = 0;
+    let mut covered = Vec::new();
+    for pack in builtin::PACKS {
+        let m = served(pack.id);
+        let Some(layout) = m.windows.get(&SkinWindow::Chat) else {
+            continue;
+        };
+        let Some(tree) = &layout.tree else { continue };
+        let at = super::super::target::window(layout);
+        let boxes = tree.boxes(at.0, at.1);
+        for (holder, holder_box) in &boxes {
+            if !holder.id.eq_ignore_ascii_case("IVButtonHolder") || holder.art.is_none() {
+                continue;
+            }
+            for (button, button_box) in &boxes {
+                if button.role != NodeRole::Button || !overlap(*holder_box, *button_box) {
+                    continue;
+                }
+                if !button.triggers.iter().any(|trigger| {
+                    matches!(&trigger.run, SkinAction::LaunchPopup(target)
+                        if layout.popups.contains_key(&target.popup))
+                }) {
+                    continue;
+                }
+                found += 1;
+                assert!(button.art.is_some(), "{}: missing button art", pack.id);
+                if button.z <= holder.z {
+                    covered.push(format!(
+                        "{}: {} z{} under {} z{}",
+                        pack.id, button.id, button.z, holder.id, holder.z
+                    ));
+                }
+            }
+        }
+    }
+    assert!(
+        found > 0,
+        "no authored InfoView button with a painted holder"
+    );
+    assert!(covered.is_empty(), "{covered:#?}");
+}
