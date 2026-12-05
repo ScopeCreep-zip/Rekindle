@@ -9,11 +9,6 @@ const native = { requests: [], reply: null, onLayout: null, resize: null };
 globalThis.native = native;
 
 const imports = {
-  "solid-js": `
-    export const createSignal = (value) => [() => value, (next) => {
-      value = typeof next === "function" ? next(value) : next;
-    }];
-  `,
   "../ipc/channels": `
     export async function subscribeSkinLayout(onLayout) {
       native.onLayout = onLayout;
@@ -31,6 +26,9 @@ const imports = {
 };
 registerHooks({
   resolve(specifier, context, next) {
+    if (specifier === "solid-js") {
+      return next(specifier, { ...context, conditions: [...context.conditions, "browser"] });
+    }
     if (context.parentURL?.split("?")[0] === module.href && Object.hasOwn(imports, specifier)) {
       return {
         url: `data:text/javascript,${encodeURIComponent(imports[specifier])}`,

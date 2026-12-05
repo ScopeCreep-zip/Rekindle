@@ -1,4 +1,4 @@
-import { createSignal } from "solid-js";
+import { createSignal, flush } from "solid-js";
 import { subscribeSkinLayout } from "../ipc/channels";
 import { commands } from "../ipc/commands";
 import type {
@@ -80,8 +80,15 @@ function offer(snapshot: SkinLayoutSnapshot | null): void {
 /** Lay the committed skin out for `snapshot` (no decode, no relink), then acknowledge it. */
 function relayout(snapshot: SkinLayoutSnapshot): void {
   const viewport = measureViewport();
-  setMode(layoutModeFor(snapshot, viewport));
+  lay(layoutModeFor(snapshot, viewport));
   acknowledge(snapshot, viewport);
+}
+
+function lay(next: Mode): void {
+  setMode(next);
+  // Solid 2 queues writes. The frame selector and tree must be committed
+  // before we report that this document has laid out the native allocation.
+  flush();
 }
 
 function acknowledge(snapshot: SkinLayoutSnapshot, viewport: SkinViewport): void {
@@ -144,7 +151,7 @@ export async function snapshotFor(
  */
 export function commitLayout(href: string, snapshot: SkinLayoutSnapshot | null): void {
   committedHref = href;
-  setMode(snapshot ? layoutModeFor(snapshot, measureViewport()) : "authored");
+  lay(snapshot ? layoutModeFor(snapshot, measureViewport()) : "authored");
 }
 
 /** After the DOM commit: acknowledge the committed snapshot, and catch up a newer revision. */
@@ -190,7 +197,7 @@ export function followSkinLayout(): () => void {
     const next = layoutModeFor(snapshot, viewport);
     // A measurement that changes the mode is a DOM commit of its own.
     if (next !== mode()) {
-      setMode(next);
+      lay(next);
       acknowledge(snapshot, viewport);
     }
     if (
