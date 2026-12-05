@@ -1,7 +1,14 @@
 use super::*;
 #[test]
 fn the_deadline_bounds_veilids_four_hop_wait_and_dispatch() {
+    use rekindle_types::config::SAFETY_ROUTE_HOP_COUNT;
+
+    assert_eq!(CALL_TIMEOUT_MS, 5_000, "Veilid's rpc.timeout_ms");
+    let extra_hops = (2 * u64::from(SAFETY_ROUTE_HOP_COUNT)).saturating_sub(4);
+    let routed_timeout = CALL_TIMEOUT_MS + CALL_TIMEOUT_MS * 10 / 100 * extra_hops;
+    assert_eq!(answer_wait(), Duration::from_millis(routed_timeout));
     assert_eq!(answer_wait(), Duration::from_secs(7));
+    assert!(app_call_deadline() > answer_wait());
     assert_eq!(app_call_deadline(), Duration::from_secs(12));
 }
 

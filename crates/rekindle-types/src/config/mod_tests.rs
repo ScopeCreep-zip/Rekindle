@@ -21,6 +21,14 @@ fn network_keys_are_snake_case_and_strict() {
     )
     .unwrap();
     assert_eq!(parsed.gossip_ttl, 7);
+    assert_eq!(
+        parsed.safety.voice.stability,
+        StabilityPreference::LowLatency
+    );
+    assert_eq!(
+        parsed.safety.voice.sequencing,
+        SequencingPreference::NoPreference
+    );
     assert!(toml::from_str::<TransportConfig>("gossipTtl = 1").is_err());
     assert!(toml::from_str::<TransportConfig>("storage_dir = \"/x\"").is_err());
     assert!(toml::from_str::<TransportConfig>("[safety.text]\nhops = 3").is_err());
@@ -54,6 +62,8 @@ fn safety_profile_defaults() {
 fn stale_route_depth_keys_are_rejected() {
     for (input, key) in [
         ("[safety.text]\nhop_count = 3", "hop_count"),
+        ("[safety.dht]\nhop_count = 2", "hop_count"),
+        ("[safety.dht]\nhop_count = 5", "hop_count"),
         ("[veilid]\nroute_hop_count = 4", "route_hop_count"),
     ] {
         let error = toml::from_str::<TransportConfig>(input).unwrap_err();
