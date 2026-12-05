@@ -7,7 +7,6 @@
 
 import { browser, expect } from "@wdio/globals";
 import {
-  byText,
   gone,
   NET_WAIT_MS,
   resolveIntent,
@@ -17,6 +16,7 @@ import {
 } from "../../../walk/helpers.ts";
 import { inBuddy } from "../../../walk/nav.ts";
 import { isAlice, peer, step, user } from "../../cross.ts";
+import { DEADLINE_MS, PEER_PACE_MS, seeStamped, stamped } from "../../cross-latency.ts";
 import { type Peer, peerAcceptGroup, peerSendGroup, startFleet, stopFleet } from "../../fleet.ts";
 import { createGroup, friendRow, friendsView, openGroup } from "../../journeys.ts";
 import { befriendFleet } from "../../social.ts";
@@ -28,22 +28,24 @@ const FROM_CARA = "Cara in the cross-device group";
 
 const inviteCard = `article[aria-label="Invite to ${GROUP}"]`;
 const composer = `[role="combobox"][aria-label="Message ${GROUP}"]`;
-const message = (body: string): string => `[role="log"] article[aria-label$=": ${body}"]`;
+// A post's label is "<sender>: <body> t=<send time>".
+const message = (body: string): string => `[role="log"] article[aria-label*=": ${body} t="]`;
 
 async function send(body: string): Promise<void> {
-  await typeAndSend(browser, composer, body);
+  await typeAndSend(browser, composer, stamped(body));
   await resolveIntent(browser, { passphrase: user.passphrase, appearMs: 1500 });
 }
 
-async function see(body: string): Promise<void> {
-  await byText(browser, message(body), body, NET_WAIT_MS * 2);
+/** See a member's stamped post and judge its hop. */
+async function see(body: string): Promise<string> {
+  return seeStamped(`group ${body}`, message(body), body, DEADLINE_MS.group, PEER_PACE_MS * 2);
 }
 
 async function caraReceived(cara: Peer, groupId: string, body: string): Promise<void> {
   await waitUntil(
     async () => {
       const rows = (await cara.cli(["group", "messages", groupId])) as { body: string }[];
-      return rows.some((row) => row.body === body);
+      return rows.some((row) => row.body.startsWith(`${body} t=`));
     },
     NET_WAIT_MS * 2,
     `Cara never received "${body}"`
@@ -76,11 +78,11 @@ describe("cross-device group DM of three", function () {
       // here also proves hers reached the other machine.
       await send(FROM_ALICE);
       await caraReceived(fleet[0], groupId, FROM_ALICE);
-      await see(FROM_BOB);
+      const bob = await see(FROM_BOB);
       await caraReceived(fleet[0], groupId, FROM_BOB);
-      await peerSendGroup(fleet[0], groupId, FROM_CARA);
-      await see(FROM_CARA);
-      return `${peer} and Cara received Alice's post; Alice and Cara received ${peer}'s; Alice saw Cara's`;
+      await peerSendGroup(fleet[0], groupId, stamped(FROM_CARA));
+      const cara = await see(FROM_CARA);
+      return `${peer} and Cara received Alice's post; Alice and Cara received ${peer}'s (${bob}); Alice saw Cara's (${cara})`;
     });
   } else {
     step("group-create", async () => {
@@ -96,10 +98,10 @@ describe("cross-device group DM of three", function () {
       return `accepted ${peer}'s invite to ${GROUP}`;
     });
     step("group-messages", async () => {
-      await see(FROM_ALICE);
+      const alice = await see(FROM_ALICE);
       await send(FROM_BOB);
-      await see(FROM_CARA);
-      return `saw ${peer}'s post, posted, and saw Cara's`;
+      const cara = await see(FROM_CARA);
+      return `saw ${peer}'s post (${alice}), posted, and saw Cara's (${cara})`;
     });
   }
 });
