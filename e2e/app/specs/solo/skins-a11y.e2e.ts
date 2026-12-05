@@ -9,7 +9,7 @@
 // the default. Each window is saved as
 // e2e/app/out/skins-a11y/<skin>/<window>-<size>.png.
 
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { browser, expect } from "@wdio/globals";
 import {
@@ -39,7 +39,7 @@ import {
   type User,
 } from "../../journeys.ts";
 import { shot } from "../../shots.ts";
-import { ACCESSIBLE_VARIANT, builtinPacks, type SkinPack } from "../../skin-pack.ts";
+import { ACCESSIBLE_VARIANT, BUILTIN_DIR, builtinPacks, type SkinPack } from "../../skin-pack.ts";
 import {
   BUDDY_LIST,
   COMMUNITY,
@@ -59,6 +59,14 @@ import { labelNames } from "../../label_in_name.ts";
 
 const OUT = path.join(import.meta.dirname, "..", "..", "out", "skins-a11y");
 const PACKS = builtinPacks();
+// Match the Host's count across windows, popup trees and resize grips.
+// The Rust target golden is checked independently against the served geometry.
+const SHORT_TARGETS = readFileSync(
+  path.join(BUILTIN_DIR, "../src/skin_tree/goldens/targets-short.txt"),
+  "utf8"
+).split("\n");
+const shortCount = (pack: SkinPack): number =>
+  SHORT_TARGETS.filter((line) => line.startsWith(`${pack.file} `)).length;
 
 /** `prefix` padded to `n` characters: the longest names the app accepts. */
 function longName(prefix: string, n = 64): string {
@@ -153,139 +161,41 @@ const KNOWN_DARWIN_ONLY: Record<string, string[]> = {
  * (3b260dba2, 2026-11-23); a changed list is a reviewed edit.
  */
 const KNOWN_FAITHFUL_SHORT: Record<string, string[]> = {
-  symbiosis: [
-    "buddy-list default: target-size short ButtonClose",
-    "buddy-list default: target-size short ButtonMaximize",
-    "buddy-list default: target-size short StatusChanger",
-    "buddy-list large: target-size short ButtonClose",
-    "buddy-list large: target-size short ButtonMaximize",
-    "buddy-list large: target-size short StatusChanger",
-    "buddy-list min: target-size short ButtonClose",
-    "buddy-list min: target-size short ButtonMaximize",
-    "buddy-list min: target-size short StatusChanger",
-  ],
-  "xfire-classic": [
-    "buddy-list default: target-size short DownArrow",
-    "buddy-list large: target-size short DownArrow",
-    "buddy-list min: target-size short DownArrow",
-  ],
-  combat: [
-    "buddy-list default: target-size short DownArrow",
-    "buddy-list large: target-size short DownArrow",
-    "buddy-list min: target-size short DownArrow",
-  ],
   onyx: [
     "buddy-list default: target-size short Close",
-    "buddy-list default: target-size short DownArrow",
-    "buddy-list default: target-size short ExpandButton",
-    "buddy-list default: target-size short FileMenu",
-    "buddy-list default: target-size short HelpMenu",
     "buddy-list default: target-size short Maximize",
     "buddy-list default: target-size short Minimize",
-    "buddy-list default: target-size short TabNormalButton",
-    "buddy-list default: target-size short ToolsMenu",
     "buddy-list large: target-size short Close",
-    "buddy-list large: target-size short DownArrow",
-    "buddy-list large: target-size short ExpandButton",
-    "buddy-list large: target-size short FileMenu",
-    "buddy-list large: target-size short HelpMenu",
     "buddy-list large: target-size short Maximize",
     "buddy-list large: target-size short Minimize",
-    "buddy-list large: target-size short TabNormalButton",
-    "buddy-list large: target-size short ToolsMenu",
     "buddy-list min: target-size short Close",
-    "buddy-list min: target-size short DownArrow",
-    "buddy-list min: target-size short ExpandButton",
-    "buddy-list min: target-size short FileMenu",
-    "buddy-list min: target-size short HelpMenu",
     "buddy-list min: target-size short Maximize",
     "buddy-list min: target-size short Minimize",
-    "buddy-list min: target-size short TabNormalButton",
-    "buddy-list min: target-size short ToolsMenu",
   ],
   spacecowboy: [
-    "buddy-list default: target-size short Close",
-    "buddy-list default: target-size short DownArrow",
-    "buddy-list default: target-size short FileMenu",
-    "buddy-list default: target-size short HelpMenu",
     "buddy-list default: target-size short Maximize",
-    "buddy-list default: target-size short Minimize",
-    "buddy-list default: target-size short ToolsMenu",
-    "buddy-list large: target-size short Close",
-    "buddy-list large: target-size short DownArrow",
-    "buddy-list large: target-size short FileMenu",
-    "buddy-list large: target-size short HelpMenu",
     "buddy-list large: target-size short Maximize",
-    "buddy-list large: target-size short Minimize",
-    "buddy-list large: target-size short ToolsMenu",
-    "buddy-list min: target-size short Close",
-    "buddy-list min: target-size short DownArrow",
-    "buddy-list min: target-size short FileMenu",
-    "buddy-list min: target-size short HelpMenu",
     "buddy-list min: target-size short Maximize",
-    "buddy-list min: target-size short Minimize",
-    "buddy-list min: target-size short ToolsMenu",
   ],
   stealthx: [
-    "buddy-list default: target-size short StatusBtn",
-    "buddy-list default: target-size short WndClose",
     "buddy-list default: target-size short WndMax",
-    "buddy-list default: target-size short WndMin",
-    "buddy-list large: target-size short StatusBtn",
-    "buddy-list large: target-size short WndClose",
     "buddy-list large: target-size short WndMax",
-    "buddy-list large: target-size short WndMin",
-    "buddy-list min: target-size short StatusBtn",
-    "buddy-list min: target-size short WndClose",
     "buddy-list min: target-size short WndMax",
-    "buddy-list min: target-size short WndMin",
   ],
   "total-chaos": [
-    "buddy-list default: target-size short Close",
     "buddy-list default: target-size short Maximize",
-    "buddy-list default: target-size short Minimize",
-    "buddy-list large: target-size short Close",
     "buddy-list large: target-size short Maximize",
-    "buddy-list large: target-size short Minimize",
-    "buddy-list min: target-size short Close",
     "buddy-list min: target-size short Maximize",
-    "buddy-list min: target-size short Minimize",
-  ],
-  xslimfire: [
-    "buddy-list default: target-size short CloseBox",
-    "buddy-list default: target-size short MinimizeBox",
-    "buddy-list default: target-size short StatusEdit",
-    "buddy-list large: target-size short CloseBox",
-    "buddy-list large: target-size short MinimizeBox",
-    "buddy-list large: target-size short StatusEdit",
-    "buddy-list min: target-size short CloseBox",
-    "buddy-list min: target-size short MinimizeBox",
-    "buddy-list min: target-size short StatusEdit",
   ],
   alloy: [
-    "buddy-list default: target-size short CloseBox",
     "buddy-list default: target-size short MaximizeBox",
-    "buddy-list default: target-size short MinimizeBox",
-    "buddy-list large: target-size short CloseBox",
     "buddy-list large: target-size short MaximizeBox",
-    "buddy-list large: target-size short MinimizeBox",
-    "buddy-list min: target-size short CloseBox",
     "buddy-list min: target-size short MaximizeBox",
-    "buddy-list min: target-size short MinimizeBox",
   ],
   "simple-x": [
-    "buddy-list default: target-size short CloseBox",
-    "buddy-list default: target-size short HelpMenu",
     "buddy-list default: target-size short MaximizeBox",
-    "buddy-list default: target-size short MinimizeBox",
-    "buddy-list large: target-size short CloseBox",
-    "buddy-list large: target-size short HelpMenu",
     "buddy-list large: target-size short MaximizeBox",
-    "buddy-list large: target-size short MinimizeBox",
-    "buddy-list min: target-size short CloseBox",
-    "buddy-list min: target-size short HelpMenu",
     "buddy-list min: target-size short MaximizeBox",
-    "buddy-list min: target-size short MinimizeBox",
   ],
 };
 for (const [file, keys] of Object.entries(KNOWN_BOTH)) {
@@ -393,28 +303,29 @@ describe("every built-in skin keeps the app accessible and laid out", function (
 
   /**
    * What the Appearance picker gets wrong about the shown skin (plan SK14):
-   * the accessible variant's row reads "Meets target sizes" and no pointer
-   * shows; a faithful skin shows the pointer naming the accessible skin.
+   * a conforming pack's row reads "Meets target sizes" and has no pointer.
+   * A pack with short targets shows the count and names its alternate.
    */
-  async function pickerSays(conforming: boolean): Promise<string[]> {
+  async function pickerSays(shortTargets: number): Promise<string[]> {
     return (await browser.execute(
-      (conforming: boolean, alt: string) => {
+      (shortTargets: number, alt: string) => {
         const out: string[] = [];
         const pointer = document.querySelector(".skin-alternate");
         const access =
           document.querySelector(".skin-row-shown .skin-access")?.textContent?.trim() ?? "";
-        if (conforming) {
+        if (shortTargets === 0) {
           if (pointer) out.push("a pointer shows on the conforming skin");
           if (!access.startsWith("Meets target sizes")) out.push(`its line reads "${access}"`);
         } else {
           if (!pointer) out.push("no pointer to the accessible skin");
           else if (!(pointer.textContent ?? "").includes(alt))
             out.push(`the pointer reads "${(pointer.textContent ?? "").trim()}"`);
-          if (!/control(s)? under 24 px/.test(access)) out.push(`its line reads "${access}"`);
+          if (access !== `${shortTargets} control${shortTargets === 1 ? "" : "s"} under 24 px`)
+            out.push(`its line reads "${access}"`);
         }
         return out;
       },
-      conforming,
+      shortTargets,
       ACCESSIBLE_VARIANT.name
     )) as string[];
   }
@@ -501,7 +412,7 @@ describe("every built-in skin keeps the app accessible and laid out", function (
   }
 
   it("a faithful skin's pointer selects the accessible skin in one action (plan SK14)", async () => {
-    const faithful = PACKS.find((p) => p.file !== ACCESSIBLE_VARIANT.file);
+    const faithful = PACKS.find((p) => shortCount(p) > 0);
     if (!faithful) throw new Error("no faithful skin");
     await applySkin(browser, me, faithful.name);
     await shown(browser, ".skin-alternate button");
@@ -527,7 +438,7 @@ describe("every built-in skin keeps the app accessible and laid out", function (
       const found: Record<string, unknown> = {};
       // Plan SK14: the picker says how the shown skin sizes its controls and,
       // for a faithful skin, points one action away to the accessible one.
-      const picker = await pickerSays(pack.file === ACCESSIBLE_VARIANT.file);
+      const picker = await pickerSays(shortCount(pack));
       if (picker.length > 0) found["appearance: picker"] = picker;
       Object.assign(found, await audit(pack, SETTINGS_APPEARANCE, true));
       // Each window is audited once it shows this skin (its own link, SK4).

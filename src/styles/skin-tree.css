@@ -212,6 +212,7 @@
   }
 
   .skin-node-label[data-text-box] {
+    z-index: 2;
     justify-content: var(--label-align);
     font-size: var(--label-size);
     font-weight: var(--label-weight);
@@ -222,13 +223,16 @@
    * title's served max-content axis needs its caption in flow; its absolute
    * press parts and bitmap covers keep their boxes. */
   .skin-menu,
-  .skin-tree [data-skin-role="menuTitle"]:has(> .skin-node-label:not([data-cover], [data-text-box], .skin-node-glyph)) {
+  .skin-tree [data-skin-role="menuTitle"]:has(> .skin-node-label:not([data-cover], .skin-node-glyph)) {
     display: flex;
     align-items: center;
     justify-content: center;
   }
-  .skin-tree [data-skin-role="menuTitle"] > .skin-node-label:not([data-cover], [data-text-box], .skin-node-glyph) {
+  .skin-tree [data-skin-role="menuTitle"] > .skin-node-label:not([data-cover], .skin-node-glyph) {
     position: relative;
+    inset: auto;
+    width: auto;
+    height: auto;
     min-inline-size: 0;
     max-inline-size: 100%;
   }
@@ -281,6 +285,14 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .skin-tree [data-skin-role^="tab:"] > .skin-node-label:not(.skin-node-glyph) {
+    overflow: hidden;
+  }
+
+  .skin-tree [data-skin-role^="tab:"] > .skin-node-label > .skin-node-label-text {
+    display: block;
   }
 
   /* Words cut short read in full on keyboard focus (plan SK14), including

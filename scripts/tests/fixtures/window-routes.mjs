@@ -260,6 +260,7 @@ function installNativeMock(window, path, unexpected, initialSkin, finish) {
   let history = [];
   let historyReads = 0;
   const openedSettings = [];
+  const openedProfiles = [];
   let skinHref = href;
   let layoutRevision = 1;
   const friendSelection = Promise.withResolvers();
@@ -267,6 +268,9 @@ function installNativeMock(window, path, unexpected, initialSkin, finish) {
   const ok = (value) => ({ value, undo: null });
   const openSearch = (scope) => ok({ kind: "shell", arg: { kind: "openSearch", arg: { scope } } });
   function runSkinAction(args) {
+    if (args.action.kind === "newGroup") {
+      return ok({ kind: "shell", arg: { kind: "openPanel", arg: "newGroup" } });
+    }
     if (args.node === "ChatSearch") {
       if (!friendSelected) return ok(null);
       return openSearch({ kind: "conversation", arg: { conversationId: peerKey } });
@@ -303,6 +307,12 @@ function installNativeMock(window, path, unexpected, initialSkin, finish) {
       if (Object.hasOwn(hostReplies, command)) return { value: hostReplies[command], undo: null };
       if (Object.hasOwn(directReplies, command)) return directReplies[command];
       switch (command) {
+        case "open_profile_window":
+          openedProfiles.push({
+            key: args.publicKey,
+            contextMenuMounted: window.document.querySelector(".context-menu") !== null,
+          });
+          return;
         case "open_settings_window":
           openedSettings.push(args.tab);
           return;
@@ -371,6 +381,7 @@ function installNativeMock(window, path, unexpected, initialSkin, finish) {
     emit,
     historyReads: () => historyReads,
     openedSettings,
+    openedProfiles,
     acknowledgeFriendSelection: friendSelection.resolve,
     setHistory(rows) {
       history = rows;
@@ -590,7 +601,10 @@ ${diagnostics.join("\n\n")}`
               menus: [
                 {
                   menu: "file",
-                  items: [{ label: "Pack File Item", run: { kind: "openSettings" } }],
+                  items: [
+                    { label: "Pack File Item", run: { kind: "openSettings" } },
+                    { label: "New Group…", run: { kind: "newGroup" } },
+                  ],
                 },
                 {
                   menu: "help",
@@ -667,6 +681,19 @@ ${diagnostics.join("\n\n")}`
         await waitFor('[role="menubar"] [aria-label="Pack file menu"]'),
         "Pack File Item"
       );
+      const friendRow = await waitFor(".skin-tree .buddy-item", friend.displayName);
+      friendRow.dispatchEvent(
+        new window.MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 })
+      );
+      const viewProfile = await waitFor(".context-menu-item", "View Profile");
+      await press({ execute: (fn, element) => fn(element) }, viewProfile);
+      for (let attempt = 0; attempt < 250 && native.openedProfiles.length === 0; attempt++) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      assert.deepEqual(native.openedProfiles, [{ key: peerKey, contextMenuMounted: false }]);
+      await menu(driver, "Rekindle", "New Group…");
+      await waitFor("#new-group-name");
+      (await waitFor('[role="dialog"] button[type="button"]', "Cancel")).click();
       await exerciseMenu(await waitFor('[aria-label="Pack help menu"]'), "Pack Help Item");
       (await waitFor("[data-skin-node='context-trigger']")).dispatchEvent(
         new window.MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 })

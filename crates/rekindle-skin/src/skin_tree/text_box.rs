@@ -52,7 +52,7 @@ use super::validate::{overlap, Apart};
 
 mod obstacle;
 
-use obstacle::{obstacles, on_line, stops};
+use obstacle::{keeps_line, obstacles, on_line, stops};
 pub(super) use obstacle::{obstacles_of, Obstacle};
 
 /// Each small interactive node's target box on the pack's boxes, relative
@@ -288,7 +288,7 @@ fn usable(
         .map(|(_, (s, sb))| {
             let art = extent(s, *sb, targets);
             let b = reach(s, art, targets);
-            (Some(s), on_line(b, art, nodes[i].fit.is_some()))
+            (Some(s), on_line(b, art, keeps_line(&nodes[i], s.role)))
         })
         .chain(extra.iter().map(|e| (None, *e)))
         .filter(|(_, sb)| sb[1] < line[1] && line[0] < sb[1] + sb[3])
