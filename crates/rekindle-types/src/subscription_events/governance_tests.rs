@@ -112,6 +112,9 @@ fn postcard_round_trips_payload_variants() {
                 have: Some(2),
                 need: Some(3),
                 since_ms: Some(1_700),
+                posting_disabled_reason: Some(
+                    "Waiting for the community key before posting.".into(),
+                ),
             },
         },
     ];
@@ -132,17 +135,19 @@ fn key_status_json_shape() {
             have: None,
             need: Some(3),
             since_ms: Some(1_700),
+            posting_disabled_reason: Some("Waiting for the community key before posting.".into()),
         },
     };
     assert_eq!(
         serde_json::to_value(&event).unwrap(),
         serde_json::json!({ "keyStatus": { "community": "c", "status": {
             "state": "pending", "have": null, "need": 3, "sinceMs": 1_700,
+            "postingDisabledReason": "Waiting for the community key before posting.",
         }}})
     );
     assert_eq!(
         serde_json::to_value(crate::dto::community::KeyStatus::default()).unwrap(),
-        serde_json::json!({ "state": "current", "have": null, "need": null, "sinceMs": null })
+        serde_json::json!({ "state": "current", "have": null, "need": null, "sinceMs": null, "postingDisabledReason": null })
     );
 }
 

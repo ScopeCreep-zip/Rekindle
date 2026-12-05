@@ -233,6 +233,7 @@ fn sync() -> Vec<Sample> {
                         "Your friend isn't in a game you can join from here.".to_owned(),
                     )]
                     .into(),
+                    community_action_refusal: None,
                 },
             },
         ),

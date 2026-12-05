@@ -329,7 +329,7 @@ impl App {
             }
             // Our leave or Forget: the dashboard drops the community (a
             // no-op for one it does not list).
-            SubscriptionEvent::Membership(MembershipEvent::Forgotten { ref community }) => {
+            SubscriptionEvent::Membership(MembershipEvent::Forgotten { ref community, .. }) => {
                 self.cached_communities.retain(|c| c.anchor != *community);
                 Some(Action::Render)
             }

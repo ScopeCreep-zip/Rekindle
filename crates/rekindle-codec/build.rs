@@ -72,14 +72,8 @@ fn main() {
     //   Windows: scripts/setup-windows.ps1
     //   macOS:   brew install capnp
     //   Linux:   apt install capnproto (or nix-shell -p capnproto)
-    if let Some(capnp_path) = find_capnp() {
-        if let Ok(output) = std::process::Command::new(&capnp_path)
-            .arg("--version")
-            .output()
-        {
-            let version = String::from_utf8_lossy(&output.stdout);
-            println!("cargo:warning=Using capnp: {}", version.trim());
-
+    match find_capnp() {
+        Some(capnp_path) => {
             // If capnp is not in PATH, add its directory to PATH for capnpc
             if capnp_path.to_string_lossy() != "capnp" {
                 if let Some(parent) = capnp_path.parent() {
@@ -90,10 +84,6 @@ fn main() {
                     let new_path = std::env::join_paths(paths)
                         .expect("failed to join PATH while configuring capnp");
                     std::env::set_var("PATH", &new_path);
-                    println!(
-                        "cargo:warning=Added {} to PATH for capnpc",
-                        parent.display()
-                    );
                 }
             }
 
@@ -122,10 +112,9 @@ fn main() {
             // Set cfg flag so code can detect real codegen
             println!("cargo:rustc-cfg=capnp_codegen");
         }
-    } else {
-        panic!(
+        None => panic!(
             "capnp binary not found. Install Cap'n Proto or use the project dev shell so schema codegen can run."
-        );
+        ),
     }
 
     // Re-run if schemas change

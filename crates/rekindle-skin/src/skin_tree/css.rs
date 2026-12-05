@@ -20,7 +20,9 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use rekindle_types::dto::skin::{RegionState, WindowLayout};
-use rekindle_types::dto::skin_tree::{NodePieces, NodeRole, NodeTarget, SkinNode, SkinTree};
+use rekindle_types::dto::skin_tree::{
+    NodePieces, NodeRole, NodeTarget, SkinNode, SkinTree, SlotKey,
+};
 
 pub(crate) mod reflow_frame;
 
@@ -298,6 +300,8 @@ fn node(out: &mut String, (n, prev): (&SkinNode, &[SkinNode]), ctx: &Ctx<'_>) ->
                     // set for a refusal and for the pack's unfocused-window look
                     // alike; `aria-disabled` marks only a refusal (CR1, lead
                     // ruling (a)).
+                    RegionState::Disabled if n.role == NodeRole::Slot(SlotKey::ChatSend) =>
+                        ":is([data-state=\"disabled\"], :has(> .skin-slot-mount > .message-input-send-btn:disabled))",
                     RegionState::Disabled => "[data-state=\"disabled\"]",
                     _ => return None,
                 };

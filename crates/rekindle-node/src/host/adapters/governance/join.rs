@@ -45,6 +45,16 @@ impl HostGovernance {
         // banned is no current member, so it joins again.
         let lock = self.ctx.community_joins.of(&id);
         let _joining = lock.lock().await;
+        if self
+            .ctx
+            .communities
+            .map()
+            .read()
+            .get(&id)
+            .is_some_and(|state| state.departing)
+        {
+            return Err("The previous leave is still completing.".to_owned().into());
+        }
         if let Some(joined) = self.already_joined(&id).await {
             return Ok(joined);
         }
@@ -78,7 +88,6 @@ impl HostGovernance {
             mek_generation: 0,
         };
         let joined_at = self.ctx.clock.now_ms_i64();
-        let recorded = membership.clone();
         crate::host::session::record_membership(
             &self.ctx.session,
             &self.ctx.db,
@@ -142,9 +151,12 @@ impl HostGovernance {
             .await
         {
             super::join_bootstrap::Exchange::Merged => self.announce_standing_join(&id, &outcome),
+            super::join_bootstrap::Exchange::Refused(_) if self.join_confirmed(&id).await => {
+                self.announce_standing_join(&id, &outcome);
+            }
             super::join_bootstrap::Exchange::Refused(refused) => {
                 tracing::warn!(community = %id, error = %refused, "join refused by the inviter, withdrawn");
-                self.leave(&recorded, super::HoldEnd::JoinRefusedAtOnce)
+                self.withdraw_locally(&id, super::HoldEnd::JoinRefusedAtOnce)
                     .await
                     .map_err(|e| {
                         format!("community join refused ({refused}), withdrawal failed: {e}")
@@ -152,11 +164,14 @@ impl HostGovernance {
                 return Err(super::join_bootstrap::JoinFailure::Refused(refused));
             }
             super::join_bootstrap::Exchange::Unanswered(reason) => {
-                tracing::info!(community = %id, %reason, "bootstrap exchange not answered: queued");
+                tracing::info!(community = %id, %reason, "bootstrap exchange not answered");
                 self.queue_bootstrap(&id, inviter_record, &outcome.joined)
                     .await;
                 self.announce_standing_join(&id, &outcome);
             }
+        }
+        if let Err(error) = self.queue_join_inbox_locator(&id, &outcome).await {
+            tracing::warn!(community = %id, %error, "durable join locator was not queued");
         }
         // The inviter's key drop (plan RV2d): the durable copy of our key,
         // watched until we hold one, whichever path brings it.
@@ -256,7 +271,7 @@ impl HostGovernance {
     }
 
     /// Our latest held `MemberJoined` of `id` (`mine` is our pseudonym).
-    pub(super) async fn latest_own_joined(
+    pub(crate) async fn latest_own_joined(
         &self,
         id: &str,
         mine: &rekindle_types::id::PseudonymKey,
@@ -273,6 +288,71 @@ impl HostGovernance {
                     )
             })
             .max_by_key(rekindle_governance::op::VerifiedOp::lamport)
+    }
+
+    async fn queue_join_inbox_locator(
+        &self,
+        community: &str,
+        outcome: &rekindle_governance_runtime::join_flow::JoinStagesOutcome,
+    ) -> Result<(), String> {
+        use rekindle_codec::{
+            governance_op::{read_op, ReadOp},
+            join_locator::JoinLocator,
+        };
+        use rekindle_types::{
+            governance::{GovernanceEntry, OpRef},
+            key_format,
+        };
+
+        let Some(capability) = outcome.invite.join_inbox.clone() else {
+            return Ok(());
+        };
+        let joined = &outcome.joined;
+        let ReadOp::Known(decoded) = read_op(&joined.encoded).map_err(|e| e.to_string())? else {
+            return Err("unreadable MemberJoined".into());
+        };
+        let GovernanceEntry::MemberJoined {
+            invite_proof: Some(proof),
+            ..
+        } = decoded.op.body
+        else {
+            return Err("the join's op has no invite proof".into());
+        };
+        let (&invite_id, invite) = outcome
+            .gov_state
+            .invites
+            .iter()
+            .find(|(_, invite)| invite.code_hash == proof.code_hash)
+            .ok_or("join invite not in merged state")?;
+        if u32::from(capability.slots) != invite.max_uses {
+            return Err("slot count does not match the invite".into());
+        }
+        let inviter = key_format::pseudonym_hex(&outcome.invite.inviter_pseudonym)
+            .map_err(|e| e.to_string())?
+            .to_bytes();
+        let locator = JoinLocator {
+            joined_op: OpRef {
+                op_hash: joined.hash,
+                author: joined.author.clone(),
+                author_record: joined.author_record.clone(),
+                author_seq: joined.seq,
+                device_key: joined.device_key,
+            },
+        };
+        let sealed = locator
+            .seal(&inviter, &invite_id)
+            .map_err(|e| e.to_string())?;
+        self.ctx
+            .outbox
+            .queue_join_inbox(
+                community,
+                capability,
+                locator.joined_op,
+                sealed,
+                invite.expires_at,
+            )
+            .await
+            .map_err(|e| format!("join locator in {community}: {e}"))
     }
 
     /// Our `M` in §4.4's order: the card (`M`/0), our `MemberJoined` on

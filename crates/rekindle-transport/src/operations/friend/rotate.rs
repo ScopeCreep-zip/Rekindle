@@ -41,7 +41,10 @@ pub async fn rotate_profile_key(host: &dyn FriendHost) -> Result<(), FriendError
     let notified = notify_profile_key_rotated(host, &new_key).await;
     // The new profile publishes a fresh code slot (plan RV2e): the old
     // profile, and its slot, are no longer ours to write.
-    super::code_inbox::roll(host).await?;
+    {
+        let _gate = host.stores().code_inbox_gate.lock().await;
+        super::code_inbox::roll(host).await?;
+    }
     tracing::info!(new_key = %new_key, notified, "profile DHT key rotated");
     // The action, not the credential: the new key is not logged.
     host.audit(

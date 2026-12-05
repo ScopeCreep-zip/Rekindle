@@ -64,6 +64,8 @@ export interface InviteDto {
   /** The fingerprint the joiner's review shows for this invite (the Host's
    *  `invite_fingerprint`), compared out of band like a safety number. */
   fingerprint: string;
+  /** The minting device observed that the offline join path is blocked. */
+  inboxJammed: boolean;
 }
 
 // ── Friends (plan E2.1; `rekindle_types::dto::friends`; direct messages are `dto_dm.ts`) ──

@@ -30,6 +30,8 @@ export interface Tree {
   nameEdits: () => number;
   /** An action's accessible name (a tab names the view its page shows). */
   label: (a: SkinAction) => string;
+  /** The Host's reason an action is refused now (community membership ended), if any. */
+  actionRefusal: (action: SkinAction) => string | undefined;
   /** Each node's Host label and art while the window lays the skin reflowed (ADR 0024). */
   served: () => Map<string, ReflowNode> | undefined;
   /** Reflowed: whether a node is drawn in its own place (a grip), so not inside its container. */

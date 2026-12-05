@@ -440,6 +440,10 @@
     overflow: hidden;
   }
 
+  .community-left > .message-input-wrapper {
+    margin-top: auto;
+  }
+
   .community-channel-header {
     height: 32px;
     display: flex;

@@ -51,7 +51,6 @@ const CommunitySidebar: Component<{ vm: CommunityVm }> = (props) => {
           vm.handleSelectCommunity(id);
           vm.setShowSettings(true);
         }}
-        onLeave={() => void handleLeaveCommunity(vm.selectedCommunityId())}
       />
       <Show when={vm.activeCommunity()}>
         <div class="community-sidebar-header">
@@ -201,6 +200,8 @@ const CommunitySidebar: Component<{ vm: CommunityVm }> = (props) => {
           <button
             type="button"
             class="community-leave-btn"
+            disabled={vm.activeCommunity()?.withdrawn != null}
+            aria-describedby={vm.joinWithdrawn() ? "join-withdrawn" : undefined}
             onClick={() => void handleLeaveCommunity(vm.selectedCommunityId())}
           >
             <SkinGlyph name="logout" /> Leave

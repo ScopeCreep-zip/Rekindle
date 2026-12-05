@@ -72,6 +72,17 @@ fn unread_changed_never_deduped() {
     assert_eq!(dedup.suppressed_count(), 0);
 }
 
+#[test]
+fn successive_inbox_invalidations_each_refresh_the_invite_list() {
+    let mut dedup = EventDedup::new(100, 300);
+    let event = SubscriptionEvent::Governance(GovernanceEvent::InviteJoinInboxChanged {
+        community: "anchor".into(),
+        invite_id: "invite".into(),
+    });
+    assert!(dedup.check(&event, NOW_MS));
+    assert!(dedup.check(&event, NOW_MS));
+}
+
 /// Stop, start, stop: the same `paused` state twice is two real
 /// changes, so neither is suppressed (plan E7.2 G12).
 #[test]

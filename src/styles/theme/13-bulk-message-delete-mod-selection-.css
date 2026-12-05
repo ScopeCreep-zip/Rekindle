@@ -113,13 +113,17 @@
     gap: 4px;
   }
 
-  .message-input-attach-btn:hover,
-  .message-input-mic-btn:hover {
+  .message-input-attach-btn:hover:not(:disabled),
+  .message-input-mic-btn:hover:not(:disabled) {
     color: var(--color-xfire-accent-text);
   }
 
   .message-input-mic-btn-active {
     color: var(--color-xfire-danger-text);
+  }
+
+  :is(.message-input-attach-btn, .message-input-mic-btn, .message-input-emoji-btn):disabled .skin-glyph-served {
+    opacity: 0.5;
   }
 
   /* Xfire's Send button (plan E7.7.7): a text button at the field's end,
@@ -483,19 +487,12 @@
     color: var(--color-xfire-text-dim);
   }
 
-  .governance-publication-failed {
-    color: var(--color-xfire-danger-text);
-  }
-
-  /* This device's standing in the Host's status kind (`deviceStatus`, Linux
-   * #83): an enrolled device, and the Host's reason beside a disabled
-   * button, read neutral; only a device that must re-enrol takes the error
-   * role. */
   .community-device-notice {
-    color: var(--color-xfire-text-dim);
+    color: var(--color-xfire-text);
   }
 
-  .community-device-notice[data-device-status="needsReenrol"] {
+  .governance-publication-failed,
+  .community-device-notice.community-device-needs-reenrol {
     color: var(--color-xfire-danger-text);
   }
 

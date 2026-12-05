@@ -89,15 +89,29 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
     const words = label();
     return words ? [...above, words.text] : above;
   };
+  /** Refused (plan CR1): in its Disabled art for a refusal, so not
+   *  pressable, and saying why. The pack's unfocused-window look draws the
+   *  same art (`windowInactive`) on a node that stays pressable (lead
+   *  ruling): an inactive window's caption buttons still work. */
+  const actionRefusal = createMemo(() => {
+    for (const trigger of n().triggers ?? []) {
+      if (!isPointer(trigger.on)) continue;
+      const reason = tree.actionRefusal(trigger.run);
+      if (reason) return reason;
+    }
+    return undefined;
+  });
   // An unfocused window can show Disabled art while controls remain usable.
   const disabled = (): boolean =>
     n().disabledReason !== undefined ||
+    actionRefusal() !== undefined ||
     (fx()?.state === "disabled" && fx()?.cause !== "windowInactive");
   /** The Host's words for why this node is refused (plan CR1). */
   const disabledReason = (): string | undefined => {
     const cause = fx()?.cause;
     return (
       n().disabledReason ??
+      actionRefusal() ??
       (cause && cause !== "windowInactive" ? skinSignals()?.disabledReasons[cause] : undefined)
     );
   };
@@ -190,14 +204,16 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
       return listens() || (n().disabledReason !== undefined || inputRole() ? "input" : undefined);
     },
     get "data-state"() {
-      return n().disabledReason === undefined ? fx()?.state : "disabled";
+      return n().disabledReason === undefined && !actionRefusal() ? fx()?.state : "disabled";
     },
     // Why the node shows its Disabled art: a refusal's cause, or
     // `windowInactive` (the pack's unfocused-window look).
     get "data-state-cause"() {
-      return n().disabledReason === undefined && fx()?.state === "disabled"
-        ? fx()?.cause
-        : undefined;
+      return actionRefusal()
+        ? "communityMembership"
+        : n().disabledReason === undefined && fx()?.state === "disabled"
+          ? fx()?.cause
+          : undefined;
     },
     // A text field's served inset (plan SK5): its text keeps clear of the
     // pack's controls laid over it.
@@ -218,7 +234,8 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
       return disabled() ? disabledReason() : undefined;
     },
     get "data-disabled-by"() {
-      return disabled() ? n().disabledBy : undefined;
+      if (disabled()) return n().disabledBy ?? "shell";
+      return slotKey() === "chatSend" ? n().disabledBy : undefined;
     },
     get title() {
       return disabled() ? disabledReason() : undefined;
@@ -304,6 +321,7 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
             name={hostMenuName(n(), press())}
             items={tree.menus(menu())}
             run={runItem}
+            refusal={tree.actionRefusal}
           >
             {children()}
           </PackMenu>
@@ -316,6 +334,7 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
             name={n().menuNames?.[menu()]}
             items={tree.menus(menu())}
             run={runItem}
+            refusal={tree.actionRefusal}
           >
             {children()}
           </PackContextMenu>
@@ -460,6 +479,8 @@ const SkinTreeWindow: Component<{
   communities: () => JSX.Element;
   /** A chat window's conversation title, for its `chatTitle` node. */
   chatTitle?: () => string;
+  /** The Host's departure notice, when this window has received one. */
+  leftReason?: () => string | undefined;
   /** The window-only parts this window draws (none for a chat window). */
   pieces?: TreePieces;
 }> = (props) => {
@@ -478,8 +499,14 @@ const SkinTreeWindow: Component<{
     setState(produce((s) => (done = applyTreeOp(s, node, action, root(), cause))));
     return done;
   };
+  const actionRefusal = (action: SkinAction): string | undefined => {
+    const refusal = skinSignals()?.communityActionRefusal;
+    return refusal?.actions.some((blocked) => blocked.kind === action.kind)
+      ? (props.leftReason?.() ?? refusal.reason)
+      : undefined;
+  };
   const run = (node: string, action: SkinAction): void => {
-    if (!treeOp(node, action)) void dispatchSkinAction(node, action);
+    if (!actionRefusal(action) && !treeOp(node, action)) void dispatchSkinAction(node, action);
   };
 
   // The pack's state triggers, run on their events (a signal turning on,
@@ -557,6 +584,7 @@ const SkinTreeWindow: Component<{
         },
         menus,
         run,
+        actionRefusal,
         nameEdits,
         label: (a) => {
           if (a.kind === "groupPage") {

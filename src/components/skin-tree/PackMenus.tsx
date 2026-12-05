@@ -26,6 +26,7 @@ interface MenuEntriesProps {
   itemClass: string;
   items: MenuEntry[];
   run: (item: MenuItem) => void;
+  refusal: (action: MenuItem["run"]) => string | undefined;
 }
 
 /** Render the Host's tree using the primitives of the menu that owns it. */
@@ -54,7 +55,11 @@ const MenuEntries: Component<MenuEntriesProps> = (props) => {
               classList={{
                 [props.itemClass]: true,
                 "menu-dropdown-item-danger": entry.danger,
+                "menu-dropdown-item-disabled": props.refusal(entry.run) !== undefined,
               }}
+              disabled={props.refusal(entry.run) !== undefined}
+              aria-description={props.refusal(entry.run)}
+              title={props.refusal(entry.run)}
               onSelect={() => props.run(entry)}
             >
               {entry.label}
@@ -77,6 +82,8 @@ interface MenuProps {
   name: string | undefined;
   items: MenuEntry[];
   run: (item: MenuItem) => void;
+  /** The Host's reason an item's action is refused now (membership ended), if any. */
+  refusal: (action: MenuItem["run"]) => string | undefined;
   children: JSX.Element;
 }
 
@@ -101,6 +108,7 @@ const Menu: Component<MenuProps> = (props) => {
             itemClass="menu-dropdown-item"
             items={props.items}
             run={props.run}
+            refusal={props.refusal}
           />
         </Menubar.Content>
       </Menubar.Portal>
@@ -145,6 +153,7 @@ export const PackContextMenu: Component<Omit<MenuProps, "menu">> = (props) => {
             itemClass="context-menu-item"
             items={props.items}
             run={props.run}
+            refusal={props.refusal}
           />
         </ContextMenu.Content>
       </ContextMenu.Portal>
