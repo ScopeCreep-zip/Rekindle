@@ -10,7 +10,26 @@ use serde::{Deserialize, Serialize};
 use super::skin_action::{EngineMenu, EngineView, PackUrl, SkinAction, SkinSettingsTab};
 use crate::presence::SessionStatus;
 
-/// One item of an engine menu.
+/// An action or a cascading submenu. Leaves retain the existing wire shape.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum MenuEntry {
+    Action(MenuItem),
+    Submenu(MenuSubmenu),
+}
+
+/// A submenu title and its entries.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MenuSubmenu {
+    pub label: String,
+    pub items: Vec<MenuEntry>,
+    /// A separator above the submenu.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub apart: bool,
+}
+
+/// An actionable item of an engine menu.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MenuItem {
@@ -29,7 +48,7 @@ pub struct MenuItem {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct EngineMenuItems {
     pub menu: EngineMenu,
-    pub items: Vec<MenuItem>,
+    pub items: Vec<MenuEntry>,
 }
 
 /// Rekindle's items for each engine menu a pack opens.
@@ -39,18 +58,29 @@ pub struct MenuRegistry {
     pub menus: Vec<EngineMenuItems>,
 }
 
-fn item(label: &str, run: SkinAction) -> MenuItem {
-    MenuItem {
+fn item(label: &str, run: SkinAction) -> MenuEntry {
+    MenuEntry::Action(MenuItem {
         label: label.to_owned(),
         run,
         apart: false,
         danger: false,
-    }
+    })
 }
 
-fn apart(mut i: MenuItem) -> MenuItem {
-    i.apart = true;
-    i
+fn submenu(label: &str, items: Vec<MenuEntry>) -> MenuEntry {
+    MenuEntry::Submenu(MenuSubmenu {
+        label: label.to_owned(),
+        items,
+        apart: false,
+    })
+}
+
+fn apart(mut entry: MenuEntry) -> MenuEntry {
+    match &mut entry {
+        MenuEntry::Action(item) => item.apart = true,
+        MenuEntry::Submenu(menu) => menu.apart = true,
+    }
+    entry
 }
 
 impl MenuRegistry {
@@ -67,37 +97,61 @@ impl MenuRegistry {
         EngineMenu::GcHelp,
     ];
 
-    /// Rekindle's menus: File = the buddy list's first menu
-    /// (`PackMenus.tsx` `first` + `MenuBar.tsx` Settings tabs and Quit),
-    /// Tool = `tools` + `MenuBar.tsx` "Calls", Help = `help`, Status = the
-    /// four presence choices, Sys = the window's system menu.
+    /// The Host's action tree for the engine menus. The original pack
+    /// triggers open these menus by role, so every pack gets the same
+    /// cascades and keeps its own trigger artwork and placement.
     #[must_use]
     pub fn rekindle() -> Self {
         use SkinAction as A;
         let file = vec![
-            item("Add Friend…", A::AddFriend),
-            item("New Chat…", A::NewChat),
-            item("New Group…", A::NewGroup),
+            submenu(
+                "Friends",
+                vec![
+                    item("Add Friend…", A::AddFriend),
+                    item("New Chat…", A::NewChat),
+                    item("New Group…", A::NewGroup),
+                ],
+            ),
+            submenu(
+                "Communities",
+                vec![
+                    item("Create Community…", A::CreateCommunity),
+                    item("Join Community…", A::JoinCommunity),
+                ],
+            ),
             item("Notifications", A::OpenNotifications),
-            apart(item("Create Community…", A::CreateCommunity)),
-            item("Join Community…", A::JoinCommunity),
             apart(item("Profile", A::ShowSettings(SkinSettingsTab::Profile))),
-            item("Privacy", A::ShowSettings(SkinSettingsTab::Privacy)),
-            item("About", A::ShowSettings(SkinSettingsTab::About)),
+            submenu(
+                "Account",
+                vec![
+                    item("Privacy", A::ShowSettings(SkinSettingsTab::Privacy)),
+                    item("About", A::ShowSettings(SkinSettingsTab::About)),
+                ],
+            ),
             apart(item("Log Off", A::LogOff)),
-            MenuItem {
+            MenuEntry::Action(MenuItem {
+                label: "Exit".to_owned(),
+                run: A::Quit,
+                apart: false,
                 danger: true,
-                ..item("Exit", A::Quit)
-            },
+            }),
         ];
         let tool = vec![
             item("Options", A::ShowSettings(SkinSettingsTab::Application)),
-            item(
-                "Notifications",
-                A::ShowSettings(SkinSettingsTab::Notifications),
+            submenu(
+                "Preferences",
+                vec![
+                    item(
+                        "Notifications",
+                        A::ShowSettings(SkinSettingsTab::Notifications),
+                    ),
+                    item("Audio", A::ShowSettings(SkinSettingsTab::Audio)),
+                ],
             ),
-            item("Audio", A::ShowSettings(SkinSettingsTab::Audio)),
-            item("Skins", A::ShowSettings(SkinSettingsTab::Appearance)),
+            submenu(
+                "Skin",
+                vec![item("Skins", A::ShowSettings(SkinSettingsTab::Appearance))],
+            ),
             apart(item("Start Group Call…", A::HostGroupVoiceChat)),
             item("Keyboard Shortcuts", A::ShowShortcuts),
         ];
@@ -155,7 +209,7 @@ impl MenuRegistry {
 
     /// `menu`'s items (empty for a [`Self::FEATURE_GAPS`] menu).
     #[must_use]
-    pub fn items(&self, menu: EngineMenu) -> &[MenuItem] {
+    pub fn items(&self, menu: EngineMenu) -> &[MenuEntry] {
         self.menus
             .iter()
             .find(|m| m.menu == menu)

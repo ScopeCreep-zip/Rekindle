@@ -490,7 +490,8 @@ pub fn import(
     let source = tree_hash(tree);
     let (skin_base, base) = base_of(&read.tokens);
     let authorship = read.authorship(credit);
-    let manifest = manifest(id, &read, (&source, tree), skin_base, (authorship, credit));
+    let mut manifest = manifest(id, &read, (&source, tree), skin_base, (authorship, credit));
+    let layout_changes = super::control_layers::normalize(&mut manifest)?;
     let manifest_json = serde_json::to_vec(&manifest).map_err(|e| ImportError::Xml {
         file: MANIFEST.to_owned(),
         detail: e.to_string(),
@@ -534,7 +535,8 @@ pub fn import(
             })
         }
     };
-    let notice = notice::render(id, &read, &source, authorship, &changes);
+    let mut notice = notice::render(id, &read, &source, authorship, &changes);
+    notice.push_str(&layout_changes);
     Ok(Imported {
         canonical,
         notice,

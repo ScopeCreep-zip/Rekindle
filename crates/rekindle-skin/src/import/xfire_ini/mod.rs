@@ -553,7 +553,8 @@ pub fn import(
     .into_iter()
     .filter_map(|(w, b)| Some((w, b.as_ref()?.0.clone())))
     .collect();
-    let manifest = manifest(id, &read, (&source, tree), skin_base, credit, windows);
+    let mut manifest = manifest(id, &read, (&source, tree), skin_base, credit, windows);
+    let layout_changes = super::control_layers::normalize(&mut manifest)?;
     let manifest_json = serde_json::to_vec(&manifest).map_err(|e| ImportError::Format {
         file: MANIFEST.to_owned(),
         detail: e.to_string(),
@@ -585,7 +586,9 @@ pub fn import(
     let tokens =
         super::dialog_roles::with_art(read.tokens.clone(), &read.controls, read.menu_ground);
     conclude(tokens, base, build, |changes| {
-        notice::render(id, &read, &source, authorship, changes)
+        let mut notice = notice::render(id, &read, &source, authorship, changes);
+        notice.push_str(&layout_changes);
+        notice
     })
 }
 

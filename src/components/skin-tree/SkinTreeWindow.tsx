@@ -22,6 +22,7 @@ import { shownSkin } from "../../hooks/useSkin";
 import type { SkinSignalSet } from "../../ipc/commands/dto_skin_run";
 import type {
   EngineMenu,
+  MenuEntry,
   MenuItem,
   ShellNode,
   SkinAction,
@@ -525,7 +526,7 @@ const SkinTreeWindow: Component<{
     })
   );
 
-  const menus = (menu: EngineMenu): MenuItem[] =>
+  const menus = (menu: EngineMenu): MenuEntry[] =>
     props.shell.menus.menus.find((m) => m.menu === menu)?.items ?? [];
   const parent = createMemo(() => parents(props.shell.root));
   const flow = createMemo(() => {

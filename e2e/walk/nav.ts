@@ -136,6 +136,20 @@ export async function openPackPopup(b: Browser, holds?: string): Promise<boolean
 /** The engine menu a buddy-list menu title opens (design §2.2 `MenuRegistry`). */
 const ENGINE_MENU: Record<string, string> = { Rekindle: "file", Tools: "tool", Help: "help" };
 
+/** A cascade to open before choosing a leaf of the Host's menu. */
+const CASCADE: Partial<Record<string, string>> = {
+  "Rekindle:Add Friend…": "Friends",
+  "Rekindle:New Chat…": "Friends",
+  "Rekindle:New Group…": "Friends",
+  "Rekindle:Create Community…": "Communities",
+  "Rekindle:Join Community…": "Communities",
+  "Rekindle:Privacy": "Account",
+  "Rekindle:About": "Account",
+  "Tools:Notifications": "Preferences",
+  "Tools:Audio": "Preferences",
+  "Tools:Skins": "Skin",
+};
+
 /**
  * Open a buddy-list menu and choose one of its items: the pack's own menu
  * title (`data-skin-action="menu:<engine menu>"`, its items the Host's
@@ -148,7 +162,8 @@ const ENGINE_MENU: Record<string, string> = { Rekindle: "file", Tools: "tool", H
 export async function menu(b: Browser, trigger: string, item: string): Promise<void> {
   let pressed: string;
   let inPopup = false;
-  if (await underTree(b)) {
+  const skinned = await underTree(b);
+  if (skinned) {
     const engine = ENGINE_MENU[trigger];
     if (!engine) throw new Error(`no engine menu for the "${trigger}" menu`);
     const sel = `[data-skin-action="menu:${engine}"]`;
@@ -180,6 +195,8 @@ export async function menu(b: Browser, trigger: string, item: string): Promise<v
     await press(b, await byText(b, ".menu-bar-item", trigger));
   }
   await shown(b, ".menu-dropdown");
+  const cascade = skinned ? CASCADE[`${trigger}:${item}`] : undefined;
+  if (cascade) await press(b, await byText(b, ".menu-submenu-trigger", cascade));
   const choice = await byText(b, ".menu-dropdown-item", item).catch(async (e: unknown) => {
     // What opened instead: every open dropdown's items, and the title pressed.
     const open = (await b.execute(() =>

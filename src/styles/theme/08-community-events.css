@@ -267,6 +267,21 @@
   }
 
 
+  .menu-submenu-trigger {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    column-gap: 12px;
+  }
+
+  .menu-submenu-trigger::after {
+    content: "";
+    width: 0;
+    height: 0;
+    border-block: 4px solid transparent;
+    border-inline-start: 4px solid currentColor;
+  }
+
   .menu-dropdown-item-disabled {
     color: var(--color-xfire-text-dim);
     opacity: 0.5;

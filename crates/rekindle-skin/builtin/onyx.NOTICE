@@ -225,3 +225,8 @@ Contrast changes (minimal Oklab-lightness walk) (9 made)
   accent.text: #3689db -> #388bdd (1.4.3 .search-panel-chip-active accent.text on accent.fill 18% over bg.primary: 4.42:1 -> passes, required 4.50:1)
   list.selection.text: #0264b4 -> #3284d6 (1.4.3 list.selection.text on list.selection.bg: 2.91:1 -> 4.52:1, required 4.50:1)
   titlebar.start: #0b3c64 -> #04365e (1.4.11 .skin-menu:focus-visible boundary focus-outline on titlebar.start: 2.78:1 -> 3.02:1, required 3.00:1)
+
+Layout changes (3 made)
+  Main TopButtonBar: Z 20 -> 26 (above MainTitleBar)
+  Main DownArrow: Z 20 -> 26 (above MainTitleBar)
+  Chat TopButtonBar: Z 20 -> 26 (above MainTitleBar)

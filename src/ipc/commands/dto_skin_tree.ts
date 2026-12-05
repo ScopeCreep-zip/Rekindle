@@ -407,7 +407,7 @@ export type NodeGlyph =
   | "windowMinimize"
   | "windowMaximize";
 
-/** `MenuItem`: one item of an engine menu. */
+/** `MenuItem`: an actionable item of an engine menu. */
 export interface MenuItem {
   label: string;
   run: SkinAction;
@@ -417,10 +417,12 @@ export interface MenuItem {
   danger?: boolean;
 }
 
+export type MenuEntry = MenuItem | { label: string; items: MenuEntry[]; apart?: boolean };
+
 /** `EngineMenuItems`: one engine menu's items. */
 interface EngineMenuItems {
   menu: EngineMenu;
-  items: MenuItem[];
+  items: MenuEntry[];
 }
 
 /** `MenuRegistry`: Rekindle's items for each engine menu a pack opens. */
