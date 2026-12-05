@@ -27,7 +27,7 @@ fn app_bundle_yields_bundle_name() {
 #[cfg(target_os = "macos")]
 #[test]
 fn non_bundle_path_yields_nothing() {
-    assert!(alternate_lookup_names("ls", Some("/bin/ls"), &[]).is_empty());
+    assert_eq!(alternate_lookup_names("ls", Some("/bin/ls"), &[]).len(), 0);
 }
 
 #[cfg(target_os = "linux")]
