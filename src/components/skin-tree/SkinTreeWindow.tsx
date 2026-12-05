@@ -10,6 +10,7 @@ import {
   For,
   Match,
   onCleanup,
+  onSettled,
   Show,
   Switch,
   untrack,
@@ -32,6 +33,7 @@ import type {
 import { skinSignals } from "../../stores/skin-signals.store";
 import { actionLabel } from "../../utils/skin_action_words";
 import AdArea from "./AdArea";
+import { fitChatTitle } from "./chat_area";
 import NodeLabelView, { ServedLabel } from "./NodeLabelView";
 import {
   actionAttr,
@@ -271,13 +273,17 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
     const text = label();
     return text ? [...above(), text.text] : above();
   });
+  const visibleLabel = () => {
+    const text = label();
+    return text && !(served() && above().includes(text.text)) ? text : undefined;
+  };
   const children = (): JSX.Element => (
     <>
       <LabelsAbove value={labelsForChildren}>
         <Children node={n()} />
       </LabelsAbove>
-      <Show when={label() && !(served() && above().includes(label()!.text)) ? label() : undefined}>
-        {(visible) => <NodeLabelView label={visible()} />}
+      <Show when={visibleLabel()}>
+        {(visible) => <NodeLabelView label={visible()} authored={!served()} />}
       </Show>
       <Show when={!label() ? served() : undefined}>{(s) => <ServedLabel served={s()} />}</Show>
     </>
@@ -368,10 +374,9 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
       {/* The chat window's title in the pack's font and colour: the
        *  conversation title the Host serves this window, never pack words. */}
       <Match when={role().kind === "chatTitle"}>
-        <div {...attrs} title={tree.chatTitle()}>
+        <ChatTitle attrs={attrs} title={tree.chatTitle()}>
           {children()}
-          <span class="skin-chat-title">{tree.chatTitle()}</span>
-        </div>
+        </ChatTitle>
       </Match>
       <Match when={role().kind === "view" && viewKey() === "friends"}>
         <div {...attrs}>
@@ -429,6 +434,19 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
         </div>
       </Match>
     </Switch>
+  );
+};
+
+const ChatTitle: Component<{ attrs: SkinMenuAttrs; title: string; children: JSX.Element }> = (
+  props
+) => {
+  let element: HTMLDivElement | undefined;
+  onSettled(() => (element ? fitChatTitle(element) : undefined));
+  return (
+    <div {...props.attrs} title={props.title} ref={element}>
+      {props.children}
+      <span class="skin-chat-title">{props.title}</span>
+    </div>
   );
 };
 

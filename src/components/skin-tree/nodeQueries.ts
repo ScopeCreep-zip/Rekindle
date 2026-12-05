@@ -128,6 +128,7 @@ export function insetStyle(n: ShellNode): Record<string, string> | undefined {
       "--field-inset-left": px(i.left),
       "--field-inset-right": px(i.right),
       "--field-inset-top": px(i.top),
+      "--field-max-width": i.maxWidth === undefined ? "none" : px(i.maxWidth),
     }
   );
 }

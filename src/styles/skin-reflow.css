@@ -152,6 +152,15 @@
     scroll-margin: 0.25rem;
   }
 
+  /* A state-only group keeps the box of its control. A group with its
+   * own drawn contents remains a flow item. */
+  .skin-reflow :is([role="button"], button, [role="menuitem"], [role="tab"])
+    > [data-reflow-show="group"]:not([data-skin-on], :has(> *)) {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+
   /* Below 600 px the rails and channel stack inside the scrollable chat
    * slot, leaving the composer and pack actions in their own sections. */
   @container skin-reflow (inline-size < 600px) {
