@@ -4,7 +4,7 @@
 // on pointerdown/pointerup) are pressed through W3C pointer actions
 // instead (platform/pointer_input.rs synthesises the full sequence).
 
-import { Key, type Browser } from "webdriverio";
+import { type Browser, Key } from "webdriverio";
 import { errorMessage } from "../../src/utils/error.ts";
 
 type El = Awaited<ReturnType<Browser["$"]>>;
@@ -323,10 +323,10 @@ export async function communityWindowLabel(b: Browser, name: string): Promise<st
         const w = window as unknown as {
           __TAURI_INTERNALS__?: { invoke: (cmd: string) => Promise<unknown> };
         };
-        const done = (await w.__TAURI_INTERNALS__!.invoke("get_communities")) as {
-          value: { anchor: string; name: string }[];
-        };
-        return done.value.find((c) => c.name === n)?.anchor ?? "";
+        const done = (await w.__TAURI_INTERNALS__?.invoke("get_communities")) as
+          | { value: { anchor: string; name: string }[] }
+          | undefined;
+        return done?.value.find((c) => c.name === n)?.anchor ?? "";
       }, name)) as string;
       label = anchor ? `community-${Array.from(anchor).slice(0, 16).join("")}` : "";
       return label !== "";
@@ -390,16 +390,26 @@ export async function resolveIntent(
   // A committed invite, friend request or accept is held in the dialog,
   // saying "Publishing your identity…", until our records are (FC3); the
   // dialog then closes, or names a failed publish.
-  const closed = async () =>
-    !(await b.getWindowHandles()).includes(here) ||
-    !(await (await b.$(".intent-dialog")).isDisplayed());
+  const windowClosed = async () => {
+    const handles = await b.getWindowHandles().catch(() => null);
+    return handles !== null && !handles.includes(here);
+  };
   const deadline = Date.now() + NET_WAIT_MS;
   for (;;) {
-    if (await closed().catch(() => false)) return "committed";
+    if (await windowClosed()) return "committed";
+    // The owner can close after the handle check, while WebKit is answering
+    // the DOM query. Check the handles again if the query fails.
+    try {
+      if (!(await (await b.$(".intent-dialog")).isDisplayed())) return "committed";
+    } catch {
+      if (await windowClosed()) return "committed";
+    }
     const note = await ownRecordsNote(b).catch(() => "");
     if (note.startsWith(PUBLISH_FAILED)) throw new Error(`intent dialog after commit: ${note}`);
-    if (Date.now() >= deadline)
+    if (Date.now() >= deadline) {
+      if (await windowClosed()) return "committed";
       throw new Error(`intent dialog stayed open after commit${note ? ` saying "${note}"` : ""}`);
+    }
     await sleep(250);
   }
 }
