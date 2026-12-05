@@ -47,7 +47,7 @@ fn by_key(k: &str) -> Option<Role> {
         | "contentarea" | "baseboard" => {
             shows(R::Group)
         }
-        "chattitlebar" | "maintitlebar" | "infobar" => shows(R::TitleBar),
+        "chattitlebar" | "chatmaintitlebar" | "maintitlebar" | "infobar" => shows(R::TitleBar),
         // Alloy's and Simple X's `[ChatLogo]` (`Chatskin.ini:167`, `:150`).
         "logo" | "xfirelogo" | "xfirelogonolink" | "chatlogo" => shows(R::Logo),
         // StealthX's `UserNameText` (`chatwindow.xml:11`) is a text whose
@@ -59,8 +59,8 @@ fn by_key(k: &str) -> Option<Role> {
         "chattitle" | "chatuser" | "usernamefield" | "usernametext" | "title" => {
             shows(R::ChatTitle)
         }
-        "minimize" | "minimizebox" | "buttonminimize" => Some(button(W::Minimize)),
-        "maximize" | "maximizebox" | "buttonmaximize" => Some(button(W::Maximize)),
+        "chatminimize" | "minimize" | "minimizebox" | "buttonminimize" => Some(button(W::Minimize)),
+        "chatmaximize" | "maximize" | "maximizebox" | "buttonmaximize" => Some(button(W::Maximize)),
         // Combat's `[Close]` `Class=PushButton Action.click=AppClose`
         // (`CombatChatSkin.ini:279-286`), in its `[MainTitleBar]` (`:236`).
         "chatclose" | "closechatbox" | "closebox" | "buttonclose" | "close" => {
@@ -99,7 +99,9 @@ fn by_key(k: &str) -> Option<Role> {
         "tabbedtalkingstate" => shows(R::TalkingState),
         "chatarea" => shows(R::Slot(SlotKey::ChatArea)),
         "chatedit" => shows(R::Slot(SlotKey::ChatEdit)),
-        "typingmessage" | "typingmessagebg" | "chattypingmessage" => {
+        // Doom3 UAC-PDA's `[TYPING]` `Class=Text` shows the engine's
+        // `TypingMessage` string on `ActiveUserTyping` (`ChatSkin.ini:227-235`).
+        "typingmessage" | "typingmessagebg" | "chattypingmessage" | "typing" => {
             shows(R::Slot(SlotKey::TypingNotice))
         }
         // Onyx's and Space Cowboy's `ChatImButton` runs `SendMessage`.
@@ -120,11 +122,14 @@ fn by_key(k: &str) -> Option<Role> {
         "chatmenubutton" | "groupchatmenubutton" | "gamebutton" => {
             Some(Role::Acts(R::Button, None))
         }
-        // XGlow's `[ViewInfoButton]` (`ChatSkin.ini:248`).
+        // The InfoView toggle (XGlow's `[ViewInfoButton]`, `ChatSkin.ini:248`;
+        // Simple X's `[InfoViewButton]` `Skin.Name=Infoskin`): a pack
+        // button run by its own trigger, as on the buddy list
+        // (`roles::info_toggle`): its `LaunchSkin` opens the pack's InfoView
+        // popup, which follows the window's selection, the chat's peer.
+        // Served as a slot, no mount drew it and it laid 0 x 0 (Linux dp46).
         "chatinfoviewbutton" | "infoviewbutton" | "chatexpandbutton" | "expandbutton"
-        | "viewinfobutton" => {
-            shows(R::Slot(SlotKey::InfoviewButton))
-        }
+        | "viewinfobutton" => Some(Role::Acts(R::Button, None)),
         _ => None,
     }
 }
@@ -165,6 +170,13 @@ pub fn role(
             return Some(Role::Shows(R::Slot(SlotKey::TypingNotice)));
         }
         return Some(Role::Shows(R::Part));
+    }
+    // Total Chaos lays a separate ChatInfoPopup beside this launcher.
+    if name.eq_ignore_ascii_case("ChatExpandButton")
+        && f.class
+            .is_some_and(|class| class.eq_ignore_ascii_case("SkinLauncher"))
+    {
+        return Some(Role::Acts(R::Button, None));
     }
     let found = component
         .map(key)

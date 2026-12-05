@@ -21,7 +21,7 @@
       border-image: var(--skin-region-button-secondary--down--still, var(--skin-region-button-secondary--down, var(--skin-region-button-secondary--still, var(--skin-region-button-secondary))));
     }
     .form-btn-secondary:disabled, .form-btn-secondary[aria-disabled="true"] {
-      border-image: var(--skin-region-button-secondary--disabled--still, var(--skin-region-button-secondary--disabled, var(--skin-region-button-secondary--still, var(--skin-region-button-secondary))));
+      border-image: var(--skin-region-button-secondary--disabled--still, var(--skin-region-button-secondary--disabled, none));
     }
     .form-btn-primary {
       border-image: var(--skin-region-button-primary--still, var(--skin-region-button-primary));
@@ -39,7 +39,7 @@
       border-image: var(--skin-region-button-primary--down--still, var(--skin-region-button-primary--down, var(--skin-region-button-primary--still, var(--skin-region-button-primary))));
     }
     .form-btn-primary:disabled, .form-btn-primary[aria-disabled="true"] {
-      border-image: var(--skin-region-button-primary--disabled--still, var(--skin-region-button-primary--disabled, var(--skin-region-button-primary--still, var(--skin-region-button-primary))));
+      border-image: var(--skin-region-button-primary--disabled--still, var(--skin-region-button-primary--disabled, none));
     }
   }
 

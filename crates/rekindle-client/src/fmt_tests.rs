@@ -4,8 +4,8 @@ use super::*;
 fn durations() {
     assert_eq!(format_duration_ago(Duration::from_secs(30)), "just now");
     assert_eq!(format_duration_ago(Duration::from_secs(300)), "5m ago");
-    assert_eq!(format_duration_ago(Duration::from_secs(7380)), "2h 3m ago");
-    assert_eq!(format_duration_ago(Duration::from_secs(90000)), "1d 1h ago");
+    assert_eq!(format_duration_ago(Duration::from_mins(123)), "2h 3m ago");
+    assert_eq!(format_duration_ago(Duration::from_hours(25)), "1d 1h ago");
 }
 
 #[test]

@@ -111,8 +111,9 @@ fn every_row_button_shows_on_its_own_view() {
             }
         }
     }
-    assert!(
-        bad.is_empty(),
+    assert_eq!(
+        bad.len(),
+        0,
         "hidden on their own view:\n{}",
         bad.join("\n")
     );

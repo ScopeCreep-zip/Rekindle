@@ -50,8 +50,7 @@ fn statuses(state: &GovernanceState) -> Vec<(PseudonymKey, RsvpStatus)> {
         .live_event_rsvps()
         .into_iter()
         .find(|(id, _)| *id == EVENT)
-        .map(|(_, list)| list)
-        .unwrap_or_default()
+        .map_or_default(|(_, list)| list)
 }
 
 #[test]
@@ -93,7 +92,7 @@ fn archiving_the_event_clears_its_rsvps() {
         ],
     );
     assert!(!state.event_rsvps.contains_key(&EVENT));
-    assert!(statuses(&state).is_empty());
+    assert_eq!(statuses(&state).len(), 0);
 }
 
 /// Compaction keeps only an event's latest create, so an RSVP can
@@ -121,7 +120,7 @@ fn rsvps_of_events_that_are_not_live_are_not_shown() {
         ],
     );
     assert!(state.event_rsvps.contains_key(&EVENT));
-    assert!(state.live_event_rsvps().is_empty());
+    assert_eq!(state.live_event_rsvps().len(), 0);
 }
 
 #[test]
@@ -147,5 +146,5 @@ fn a_banned_member_cannot_rsvp() {
             (pseudo(2), vec![rsvp(RsvpStatus::Going, 4)]),
         ],
     );
-    assert!(statuses(&state).is_empty());
+    assert_eq!(statuses(&state).len(), 0);
 }

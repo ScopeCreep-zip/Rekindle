@@ -30,7 +30,7 @@ WebviewWindowBuilder::new(app, label, url)
     .decorations(false)
     .transparent(true)
     .resizable(true)
-    .shadow(true)
+    .shadow(false)
     .build()
 ```
 
@@ -71,10 +71,16 @@ drag region). The Host's served stylesheet appends `@layer shape`
   ground, beneath every in-flow child, so decorations never cover the
   UI or a security surface.
 
-The drawn outline equals `shape::silhouette` at every size (the same
-placement arithmetic; a unit test checks every built-in), the region the
-platform shaper cuts (S3). A window or skin without a layout matches no
-rule and keeps the plain box.
+At authored sizes the drawn outline equals `shape::silhouette` using the
+same placement arithmetic. Native input also includes the authored hit
+targets. [ADR 0024](../decisions/0024-size-dynamic-skin-presentation.md)
+defines the size boundary and acknowledgement for authored input. Below
+that boundary, or above the authored geometry budget, the selected pack
+uses an opaque rectangular frame in the pack’s palette. The Host decides
+each control’s order and presentation. The shell mounts native application
+controls, paints complete compact icons and draws the Host’s words. On a
+skin switch a floating window requests the new pack’s preferred size. A
+pack without a frame for the window kind uses the rectangular shell.
 
 ## Window catalogue
 

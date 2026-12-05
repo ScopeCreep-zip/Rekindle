@@ -1,4 +1,4 @@
-import { type Component, createEffect, createSignal, For, Show } from "solid-js";
+import { type Component, createSignal, createTrackedEffect, For, Show } from "solid-js";
 import { handleCreateWithCoCreators, trackCoCreation } from "../../actions/community/co_create";
 import { handleCreateCommunity } from "../../actions/community.actions";
 import { coCreatorState, stopWatchingCreation } from "../../stores/co-creator.store";
@@ -43,7 +43,7 @@ const CreateCommunityModal: Component<CreateCommunityModalProps> = (props) => {
   trackCoCreation();
 
   // Reset on every open so a previous error / name doesn't carry over.
-  createEffect(() => {
+  createTrackedEffect(() => {
     if (props.isOpen) {
       setName("");
       setError("");

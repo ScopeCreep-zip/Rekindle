@@ -4,7 +4,7 @@ type-complexity-threshold = 300
 cognitive-complexity-threshold = 30
 future-size-threshold = 32768
 large-error-threshold = 256
-msrv = "1.89"
+msrv = "1.100.1"
 avoid-breaking-exported-api = false
 
 # ─── Disallowed methods ─────────────────────────────────────────────────

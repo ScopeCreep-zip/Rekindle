@@ -162,6 +162,8 @@ fn login_window_is_pre_auth_only() {
         "get_avatar",
         // The device login skin it shows (plan E7.7.2).
         "get_skin",
+        "start_skin_apply",
+        "finish_skin_apply",
         // The review of the delete it issues (its passphrase proof).
         "intent_cancel",
         "intent_commit",
@@ -235,8 +237,9 @@ fn every_command_is_granted_where_it_belongs() {
         let perm = allow_permission(cmd.name());
         let granted = grants.remove(&perm).unwrap_or_default();
         let debug_only = matches!(cmd, InvokeCommand::DebugOnly(_));
-        assert!(
-            !granted.is_empty(),
+        assert_ne!(
+            granted.len(),
+            0,
             "`{}` is registered in src/invoke.rs but granted to no window",
             cmd.name()
         );
@@ -259,8 +262,9 @@ fn every_command_is_granted_where_it_belongs() {
             }
         }
     }
-    assert!(
-        grants.is_empty(),
+    assert_eq!(
+        grants.len(),
+        0,
         "grants for commands not registered in src/invoke.rs: {:?}",
         grants.keys().collect::<Vec<_>>()
     );
@@ -340,8 +344,9 @@ fn windows_are_granted_the_commands_their_code_reaches() {
             }
         }
     }
-    assert!(
-        missing.is_empty(),
+    assert_eq!(
+        missing.len(),
+        0,
         "commands no capability grants:\n{}",
         missing.join("\n")
     );
@@ -360,7 +365,7 @@ fn prop_variants_still_call_commands() {
             let src = reach.source(file);
             reach.scan_calls(file, &src, &wrappers);
         }
-        assert!(!reach.commands.is_empty(), "{dir} calls no command");
+        assert_ne!(reach.commands.len(), 0, "{dir} calls no command");
     }
 }
 

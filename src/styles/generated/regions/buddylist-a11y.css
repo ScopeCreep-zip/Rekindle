@@ -59,7 +59,7 @@
       border-image: var(--skin-region-buddylist-action-button--down--still, var(--skin-region-buddylist-action-button--down, var(--skin-region-buddylist-action-button--still, var(--skin-region-buddylist-action-button))));
     }
     .buddy-list-window .action-bar-icon-btn:disabled, .buddy-list-window .action-bar-icon-btn[aria-disabled="true"] {
-      border-image: var(--skin-region-buddylist-action-button--disabled--still, var(--skin-region-buddylist-action-button--disabled, var(--skin-region-buddylist-action-button--still, var(--skin-region-buddylist-action-button))));
+      border-image: var(--skin-region-buddylist-action-button--disabled--still, var(--skin-region-buddylist-action-button--disabled, none));
     }
   }
 

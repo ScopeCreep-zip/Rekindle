@@ -65,8 +65,7 @@ use state::{AppState, SharedState};
 
 /// The single-instance plugin. It MUST be registered first: a second
 /// launch raises this app's window and exits.
-#[cfg(not(all(feature = "webdriver-test", debug_assertions)))]
-fn single_instance<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
+fn single_instance() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     tauri_plugin_single_instance::init(|app, _args, _cwd| {
         // Deep-link URLs in argv are handled by the single-instance
         // `deep-link` feature, which forwards them into the deep-link
@@ -129,10 +128,13 @@ pub fn run() {
     // The walk's build skips the single-instance plugin: it runs beside the
     // user's own Rekindle on a separate data root, and must neither hand its
     // launch to that app nor take the user's launches (`webdriver.rs`).
+    let builder = if cfg!(all(feature = "webdriver-test", debug_assertions)) {
+        builder
+    } else {
+        builder.plugin(single_instance())
+    };
     #[cfg(all(feature = "webdriver-test", debug_assertions))]
     let builder = builder.plugin(webdriver::plugin());
-    #[cfg(not(all(feature = "webdriver-test", debug_assertions)))]
-    let builder = builder.plugin(single_instance());
     builder
         // NOTE: tauri_plugin_window_state removed — causes infinite windowDidMove
         // event loop on macOS when combined with prevent_exit(). See tauri#11489.

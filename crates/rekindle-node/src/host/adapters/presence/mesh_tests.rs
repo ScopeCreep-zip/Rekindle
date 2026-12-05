@@ -152,8 +152,9 @@ async fn a_cleared_dead_route_drains_the_held_broadcasts() {
         gossip.pending_mesh_broadcasts.push_back(held());
         gossip.pending_mesh_broadcasts.push_back(held());
     }
-    assert!(
-        governance.mesh_peers("c1").is_empty(),
+    assert_eq!(
+        governance.mesh_peers("c1").len(),
+        0,
         "the dead route left the mesh empty"
     );
 
@@ -169,8 +170,9 @@ async fn a_cleared_dead_route_drains_the_held_broadcasts() {
         .unwrap()
         .member_routes
         .verify("VLD0:peer", &route);
-    assert!(
-        governance.mesh_peers("c1").is_empty(),
+    assert_eq!(
+        governance.mesh_peers("c1").len(),
+        0,
         "still dead: not cached"
     );
     assert_eq!(still_held(&host), Some(2), "still dead: nothing sent");

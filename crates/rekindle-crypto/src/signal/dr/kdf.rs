@@ -12,9 +12,9 @@
 
 use aes::Aes256;
 use cbc::cipher::block_padding::Pkcs7;
-use cbc::cipher::{BlockDecryptMut, BlockEncryptMut, KeyIvInit};
+use cbc::cipher::{BlockModeDecrypt, BlockModeEncrypt, KeyIvInit};
 use hkdf::Hkdf;
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use rekindle_types::domains;
 use sha2::Sha256;
 use zeroize::Zeroizing;
@@ -54,7 +54,7 @@ pub(super) fn seal(message_key: &[u8; 32], plaintext: &[u8], ad: &[u8]) -> Vec<u
     let keys = message_keys(message_key);
     let mut out = cbc::Encryptor::<Aes256>::new_from_slices(enc_key(&keys), iv(&keys))
         .expect("a 32-byte key and a 16-byte IV")
-        .encrypt_padded_vec_mut::<Pkcs7>(plaintext);
+        .encrypt_padded_vec::<Pkcs7>(plaintext);
     let tag = tag_mac(&keys, ad, &out).finalize().into_bytes();
     out.extend_from_slice(&tag[..TAG_LEN]);
     out
@@ -75,7 +75,7 @@ pub(super) fn open(message_key: &[u8; 32], data: &[u8], ad: &[u8]) -> Result<Vec
         .map_err(|_| refused())?;
     cbc::Decryptor::<Aes256>::new_from_slices(enc_key(&keys), iv(&keys))
         .expect("a 32-byte key and a 16-byte IV")
-        .decrypt_padded_vec_mut::<Pkcs7>(ciphertext)
+        .decrypt_padded_vec::<Pkcs7>(ciphertext)
         .map_err(|_| refused())
 }
 
@@ -101,8 +101,7 @@ fn iv(keys: &[u8; MESSAGE_KEYS_LEN]) -> &[u8] {
 /// The HMAC over `ad ‖ ciphertext` under the MAC key (§7.2: "the
 /// associated_data prepended to the ciphertext").
 fn tag_mac(keys: &[u8; MESSAGE_KEYS_LEN], ad: &[u8], ciphertext: &[u8]) -> Hmac<Sha256> {
-    let mut mac =
-        <Hmac<Sha256> as Mac>::new_from_slice(&keys[32..64]).expect("HMAC takes any key length");
+    let mut mac = Hmac::<Sha256>::new_from_slice(&keys[32..64]).expect("HMAC takes any key length");
     mac.update(ad);
     mac.update(ciphertext);
     mac
@@ -113,7 +112,7 @@ fn refused() -> CryptoError {
 }
 
 fn hmac(key: &[u8; 32], constant: u8) -> Key {
-    let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(key).expect("HMAC takes any key length");
+    let mut mac = Hmac::<Sha256>::new_from_slice(key).expect("HMAC takes any key length");
     mac.update(&[constant]);
     Zeroizing::new(mac.finalize().into_bytes().into())
 }

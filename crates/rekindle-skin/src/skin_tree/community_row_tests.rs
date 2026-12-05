@@ -189,7 +189,7 @@ fn communities_pages_its_bar_to_its_own_row() {
             .filter(|n| n.control_group.is_some())
             .map(|n| n.id.as_str())
             .collect();
-        assert!(paged.is_empty(), "{id}: paged nodes in the row: {paged:?}");
+        assert_eq!(paged.len(), 0, "{id}: paged nodes in the row: {paged:?}");
         let holds = |n: &SkinNode| n.children.iter().any(|c| c.role == row_role);
         let Some(bar) = roots.iter().find_map(|r| find(r, &holds)) else {
             continue;

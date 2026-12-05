@@ -1,8 +1,9 @@
-import { type Component, For, onMount, Show } from "solid-js";
+import { type Component, For, onSettled, Show } from "solid-js";
 import FormField from "../../components/common/FormField";
 import SettingsSelect, { type SettingsSelectOption } from "../../components/common/SettingsSelect";
 import type { AudioDeviceInfo } from "../../ipc/commands";
 import { commands } from "../../ipc/commands";
+import { setRecordEntry } from "../../stores/record-entry";
 import { setSettingsState, settingsState } from "../../stores/settings.store";
 
 /** A device list's choices: "" is the system default, then each device,
@@ -17,26 +18,38 @@ const AudioTab: Component = () => {
   // selection when the audio tab opens. Which device a call opens when the
   // saved one is missing is the backend's decision (plan C7.24).
 
-  onMount(() => {
-    commands
-      .listAudioDevices()
-      .then((d) => {
-        setSettingsState("inputDevices", d.inputDevices);
-        setSettingsState("outputDevices", d.outputDevices);
-      })
-      .catch((e) => {
-        console.error("Failed to enumerate audio devices:", e);
-      });
-    commands
-      .getPreferences()
-      .then((prefs) => {
-        setSettingsState("selectedInputDevice", prefs.inputDevice);
-        setSettingsState("selectedOutputDevice", prefs.outputDevice);
-        setSettingsState("inputChannels", prefs.inputChannels ?? {});
-      })
-      .catch((e) => {
-        console.error("Failed to load device preferences:", e);
-      });
+  onSettled(() => {
+    void (() => {
+      commands
+        .listAudioDevices()
+        .then((d) => {
+          setSettingsState((draft) => {
+            draft.inputDevices = d.inputDevices;
+          });
+          setSettingsState((draft) => {
+            draft.outputDevices = d.outputDevices;
+          });
+        })
+        .catch((e) => {
+          console.error("Failed to enumerate audio devices:", e);
+        });
+      commands
+        .getPreferences()
+        .then((prefs) => {
+          setSettingsState((draft) => {
+            draft.selectedInputDevice = prefs.inputDevice;
+          });
+          setSettingsState((draft) => {
+            draft.selectedOutputDevice = prefs.outputDevice;
+          });
+          setSettingsState((draft) => {
+            draft.inputChannels = prefs.inputChannels ?? {};
+          });
+        })
+        .catch((e) => {
+          console.error("Failed to load device preferences:", e);
+        });
+    })();
   });
 
   /** The input device the channel choice applies to: the selected one, or
@@ -62,7 +75,9 @@ const AudioTab: Component = () => {
     const saved = next.length === count ? [] : next;
     try {
       await commands.setInputChannels(device, saved);
-      setSettingsState("inputChannels", device, saved.length ? saved : undefined);
+      setSettingsState((draft) => {
+        setRecordEntry(draft.inputChannels, device, saved.length ? saved : undefined);
+      });
     } catch (e) {
       console.error("Failed to save input channels:", e);
     }
@@ -88,7 +103,9 @@ const AudioTab: Component = () => {
           value={settingsState.selectedInputDevice ?? ""}
           onChange={(value) => {
             const next = value || null;
-            setSettingsState("selectedInputDevice", next);
+            setSettingsState((draft) => {
+              draft.selectedInputDevice = next;
+            });
             void persistAudioSelection();
           }}
           options={deviceOptions(settingsState.inputDevices)}
@@ -118,7 +135,9 @@ const AudioTab: Component = () => {
           value={settingsState.selectedOutputDevice ?? ""}
           onChange={(value) => {
             const next = value || null;
-            setSettingsState("selectedOutputDevice", next);
+            setSettingsState((draft) => {
+              draft.selectedOutputDevice = next;
+            });
             void persistAudioSelection();
           }}
           options={deviceOptions(settingsState.outputDevices)}

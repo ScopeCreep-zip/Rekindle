@@ -50,7 +50,10 @@ pub(super) fn data<T: serde::de::DeserializeOwned>(answer: IpcResponse) -> T {
 /// A stand-in helper that reads the package and answers `answer`'s frame.
 /// A child `sh` writes the script (see `rekindle-skin/tests/helper.rs`:
 /// a write fd held here would make a sibling's exec fail with ETXTBSY).
-pub(super) fn stand_in(dir: &tempfile::TempDir, answer: &frame::HelperAnswer) -> HelperOpts {
+pub(in crate::host) fn stand_in(
+    dir: &tempfile::TempDir,
+    answer: &frame::HelperAnswer,
+) -> HelperOpts {
     let frame_path = dir.path().join("answer.bin");
     std::fs::write(&frame_path, frame::encode(answer)).unwrap();
     let path = dir.path().join("rekindle-skin-helper");
@@ -125,7 +128,7 @@ async fn a_package_the_helper_refuses_is_refused_with_its_typed_error() {
 }
 
 /// Plan SK14: the conforming alternate is listed right after Symbiosis,
-/// counts no short target where Symbiosis counts four, and is selectable
+/// counts no short targets and is selectable
 /// and settable as the device login skin.
 #[tokio::test]
 async fn the_conforming_alternate_is_listed_selectable_and_a_login_skin() {
@@ -153,11 +156,9 @@ async fn the_conforming_alternate_is_listed_selectable_and_a_login_skin() {
     assert_eq!(alternate.id, conform::ID);
     assert_eq!(alternate.name, conform::NAME);
     assert_eq!((alternate.short_targets, alternate.conforming), (0, true));
-    // Plan SK15: settle grows three of Symbiosis's four Shorts to 24 x 24;
-    // its `ResizeGripperTR` grip stays Short, served in its buddy list,
-    // (plan SK17-3/4) its chat window and (plan E7.7 SKW1/SKW2) the community
-    // window composed from it, so three (`targets-short.txt` pins the three).
-    assert_eq!((symbiosis.short_targets, symbiosis.conforming), (3, false));
+    // The reviewed targets-short.txt fixture lists three resize grips and
+    // the info toggle in both the chat and community popup.
+    assert_eq!((symbiosis.short_targets, symbiosis.conforming), (5, false));
     assert_eq!(alternate.credits, symbiosis.credits);
 
     let (answer, _) = run(

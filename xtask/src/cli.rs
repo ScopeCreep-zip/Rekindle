@@ -39,6 +39,8 @@ pub(crate) enum Command {
     CheckNoEmitter,
     /// Verify no IPC command takes a window region, shape or cursor-ignore flag (plan SK0 S4).
     CheckNoShapeIpc,
+    /// Verify GTK callbacks defer Tauri and Host work until GLib idle.
+    CheckGtkSignals,
     /// Verify src/ declares no permission bit: the catalogue is the Host's (contract PN1).
     CheckNoShellPermissionBits,
     /// Verify every log sink and panic hook goes through `log_scrub` (rule B19).
@@ -55,6 +57,17 @@ pub(crate) enum Command {
     CheckRoleIds,
     /// Verify every Veilid DHT and private-route call stays in its owner.
     CheckVeilidDhtCalls,
+    /// Compare both project lockfiles with the stock Veilid lock.
+    CheckVeilidParity {
+        #[arg(long)]
+        print_align: bool,
+    },
+    /// Compare declared dependencies with locally known registry releases.
+    CheckDependencyFreshness,
+    /// Regenerate Veilid-pinned package names in Dependabot configuration.
+    GenVeilidIgnores,
+    /// Verify the software backend used by the pinned x86 ChaCha20 crate.
+    CheckChacha20Backend,
     /// Verify SQL lives only in the storage crates (rekindle-db, -vault, -asql).
     CheckSqlite,
     /// Verify the database is reached through `AppState.db`, not Tauri managed state.
@@ -83,6 +96,11 @@ pub(crate) enum Command {
     GenIsolationCommands,
     /// Verify the skin registry's generated files are current and its defaults meet their constraints.
     CheckSkinRegistry,
+    /// Every built-in skin pack and NOTICE is what its recorded source
+    /// imports (plan E7.7.3), byte for byte.
+    CheckBuiltinSources,
+    /// Write every built-in skin pack and NOTICE from its recorded source.
+    ImportBuiltins,
     /// Write the skin registry's generated CSS, TS, TUI palettes and JSON Schema.
     GenSkinRegistry,
     /// Write the skin validator's pair model from the sheets and `src/styles/regions.toml`.

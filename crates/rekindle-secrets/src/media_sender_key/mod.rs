@@ -13,7 +13,7 @@
 //! replayed into another channel, to another member, or as another index.
 
 use hkdf::Hkdf;
-use rand::RngCore;
+use rand::Rng;
 use rekindle_types::domains;
 use sha2::Sha512;
 use zeroize::Zeroizing;
@@ -25,7 +25,7 @@ pub mod session;
 #[must_use]
 pub fn fresh() -> Zeroizing<[u8; 32]> {
     let mut secret = Zeroizing::new([0u8; 32]);
-    rand::rngs::OsRng.fill_bytes(secret.as_mut());
+    rand::rand_core::UnwrapErr(rand::rngs::SysRng).fill_bytes(secret.as_mut());
     secret
 }
 
@@ -35,7 +35,7 @@ pub fn fresh() -> Zeroizing<[u8; 32]> {
 /// from it never wraps (`keyring`: index = generation ‖ 8-bit step).
 #[must_use]
 pub fn random_session_generation() -> u64 {
-    u64::from(rand::rngs::OsRng.next_u32())
+    u64::from(rand::rand_core::UnwrapErr(rand::rngs::SysRng).next_u32())
 }
 
 /// The AAD a sealed media key is bound to.

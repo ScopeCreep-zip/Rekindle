@@ -28,6 +28,7 @@ use std::time::Duration;
 
 use parking_lot::Mutex;
 use tauri::WebviewWindow;
+use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 
 use super::geometry::{local_point, Silhouette};
@@ -102,21 +103,34 @@ pub(super) fn start(
     tauri::async_runtime::spawn(async move {
         loop {
             let visible = window.is_visible().unwrap_or(false);
-            let want = if visible {
-                let silhouette = current.lock().clone();
-                match (silhouette, sample(&window)) {
-                    (Some(silhouette), Ok((local, size))) => {
-                        should_ignore(&silhouette, local, size)
+            let (done, turn) = oneshot::channel();
+            let target = window.clone();
+            let current = Arc::clone(&current);
+            let ignoring = Arc::clone(&ignoring);
+            if let Err(error) = window.run_on_main_thread(move || {
+                if super::super::skin_load::is_staged(&target) {
+                    let _ = done.send(());
+                    return;
+                }
+                let shape = current.lock();
+                let want = visible
+                    && shape.as_ref().is_some_and(|silhouette| {
+                        sample(&target)
+                            .is_ok_and(|(local, size)| should_ignore(silhouette, local, size))
+                    });
+                if want != ignoring.load(Ordering::Relaxed) {
+                    if let Err(error) = set(&target, &ignoring, want) {
+                        tracing::debug!(%error, label = target.label(), "cursor toggle failed");
                     }
-                    _ => false,
                 }
-            } else {
-                false
-            };
-            if want != ignoring.load(Ordering::Relaxed) {
-                if let Err(e) = set(&window, &ignoring, want) {
-                    tracing::debug!(error = %e, label = window.label(), "cursor toggle failed");
-                }
+                let _ = done.send(());
+            }) {
+                tracing::debug!(%error, label = window.label(), "cursor turn failed");
+                break;
+            }
+            tokio::select! {
+                () = stop.cancelled() => break,
+                _ = turn => {}
             }
             let tick = if visible {
                 CURSOR_TICK

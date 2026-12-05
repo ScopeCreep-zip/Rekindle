@@ -1,5 +1,5 @@
 import { Dialog } from "@kobalte/core/dialog";
-import { type Component, createEffect, createSignal, For, on, Show } from "solid-js";
+import { type Component, createEffect, createSignal, For, Show } from "solid-js";
 import { handleCreateGroupDm } from "../../actions/group-dm.actions";
 import { buddyListUI, setBuddyListUI } from "../../stores/buddylist-ui.store";
 import { friendsState } from "../../stores/friends.store";
@@ -27,13 +27,10 @@ const NewGroupModal: Component = () => {
 
   // A skin's New Room opens the dialog with its selected friend picked.
   createEffect(
-    on(
-      () => buddyListUI.showNewGroup,
-      (open) => {
-        const peer = buddyListUI.newGroupPeer;
-        if (open && peer) setPicked([peer]);
-      }
-    )
+    () => buddyListUI.showNewGroup && buddyListUI.newGroupPeer,
+    (peer) => {
+      if (peer) setPicked([peer]);
+    }
   );
 
   function toggle(key: string): void {
@@ -45,7 +42,9 @@ const NewGroupModal: Component = () => {
     setPicked([]);
     setBusy(false);
     setError(null);
-    setBuddyListUI({ showNewGroup: false, newGroupPeer: null });
+    setBuddyListUI((draft) => {
+      Object.assign(draft, { showNewGroup: false, newGroupPeer: null });
+    });
   }
 
   async function create(e: Event): Promise<void> {
@@ -59,12 +58,18 @@ const NewGroupModal: Component = () => {
     else close();
   }
 
+  const { onOpenAutoFocus, onCloseAutoFocus } = returnFocusToOpener();
+
   return (
     <Dialog open={buddyListUI.showNewGroup} onOpenChange={(o) => !o && close()} modal>
       <Dialog.Portal>
         <Dialog.Overlay class="modal-overlay" />
         <div class="modal-overlay-positioner">
-          <Dialog.Content class="modal-container modal-container-md" {...returnFocusToOpener()}>
+          <Dialog.Content
+            class="modal-container modal-container-md"
+            onOpenAutoFocus={onOpenAutoFocus}
+            onCloseAutoFocus={onCloseAutoFocus}
+          >
             <div class="modal-header">
               <Dialog.Title class="modal-title">New Group</Dialog.Title>
             </div>
@@ -76,7 +81,7 @@ const NewGroupModal: Component = () => {
                 id="new-group-name"
                 class="form-input"
                 type="text"
-                maxLength={MAX_NAME_CHARS}
+                maxlength={MAX_NAME_CHARS}
                 value={name()}
                 onInput={(e) => setName(e.currentTarget.value)}
               />

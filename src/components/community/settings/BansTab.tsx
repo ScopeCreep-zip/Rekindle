@@ -1,4 +1,4 @@
-import { type Component, createEffect, createSignal, For, on, Show } from "solid-js";
+import { type Component, createEffect, createSignal, For, Show } from "solid-js";
 import { handleGetBanList, handleUnbanMember } from "../../../actions/community.actions";
 import type { CommunityBanView } from "../../../ipc/commands/dto";
 import { communityState } from "../../../stores/community.store";
@@ -16,21 +16,19 @@ const BansTab: Component<BansTabProps> = (props) => {
   // only the newest read lands.
   let readSeq = 0;
   createEffect(
-    on(
-      () =>
-        [
-          props.canBan,
-          props.communityId,
-          communityState.communities[props.communityId]?.bansRevision ?? 0,
-        ] as const,
-      ([canBan, communityId]) => {
-        if (!canBan) return;
-        const seq = ++readSeq;
-        void handleGetBanList(communityId).then((list) => {
-          if (seq === readSeq) setBanList(list);
-        });
-      }
-    )
+    () =>
+      [
+        props.canBan,
+        props.communityId,
+        communityState.communities[props.communityId]?.bansRevision ?? 0,
+      ] as const,
+    ([canBan, communityId]) => {
+      if (!canBan) return;
+      const seq = ++readSeq;
+      void handleGetBanList(communityId).then((list) => {
+        if (seq === readSeq) setBanList(list);
+      });
+    }
   );
 
   async function handleUnban(pseudonymKey: string): Promise<void> {

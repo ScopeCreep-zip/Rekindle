@@ -55,26 +55,30 @@ export function subscribeNotificationHandler(): Promise<UnlistenFn> {
       // community's sound (silenced in a call when the user asked for
       // that) and keeps the inbox row.
       playNotificationSound(data.communityId, data.soundRef);
-      setNotificationState("notifications", (prev) => [
-        ...prev,
-        {
-          id: crypto.randomUUID(),
-          type: "message",
-          title: data.title,
-          body: data.body,
-          communityId: data.communityId,
-          channelId: data.channelId,
-          soundRef: data.soundRef,
-          timestamp: Date.now(),
-          read: false,
-        },
-      ]);
+      setNotificationState((draft) => {
+        const prev = draft.notifications;
+        draft.notifications = [
+          ...prev,
+          {
+            id: crypto.randomUUID(),
+            type: "message",
+            title: data.title,
+            body: data.body,
+            communityId: data.communityId,
+            channelId: data.channelId,
+            soundRef: data.soundRef,
+            timestamp: Date.now(),
+            read: false,
+          },
+        ];
+      });
     } else if ("systemAlert" in event) {
       const data = event.systemAlert;
       // One notification per Host alert id: a standing alert comes again
       // in the snapshot a reload is sent (plan S7d-keys.10 part 2b).
-      setNotificationState("notifications", (prev) =>
-        prev.some((n) => n.id === data.id)
+      setNotificationState((draft) => {
+        const prev = draft.notifications;
+        draft.notifications = prev.some((n) => n.id === data.id)
           ? prev
           : [
               ...prev,
@@ -86,21 +90,24 @@ export function subscribeNotificationHandler(): Promise<UnlistenFn> {
                 timestamp: Date.now(),
                 read: false,
               },
-            ]
-      );
+            ];
+      });
     } else if ("updateAvailable" in event) {
       const { version } = event.updateAvailable;
-      setNotificationState("notifications", (prev) => [
-        ...prev,
-        {
-          id: crypto.randomUUID(),
-          type: "system",
-          title: "Update Available",
-          body: `Version ${version} is available`,
-          timestamp: Date.now(),
-          read: false,
-        },
-      ]);
+      setNotificationState((draft) => {
+        const prev = draft.notifications;
+        draft.notifications = [
+          ...prev,
+          {
+            id: crypto.randomUUID(),
+            type: "system",
+            title: "Update Available",
+            body: `Version ${version} is available`,
+            timestamp: Date.now(),
+            read: false,
+          },
+        ];
+      });
     }
     // `callIncoming` needs nothing here: the backend shows the OS
     // notification, and the call handler drives the ring and modal.

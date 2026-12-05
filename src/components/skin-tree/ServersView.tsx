@@ -1,10 +1,10 @@
 import {
   type Component,
-  createEffect,
   createSignal,
+  createTrackedEffect,
   For,
   onCleanup,
-  onMount,
+  onSettled,
   Show,
 } from "solid-js";
 import { handleLaunchGame } from "../../actions/game.actions";
@@ -98,17 +98,19 @@ const ServersView: Component = () => {
   const [selected, setSelected] = createSignal<string | null>(null);
   let unlisten: (() => void) | undefined;
 
-  onMount(() => {
-    void subscribeServersView(setView).then((u) => (unlisten = u));
-    serverCommands
-      .serversView()
-      .then(setView)
-      .catch((e) => addToast(`Servers not read: ${errorMessage(e)}`, "error"));
+  onSettled(() => {
+    void (() => {
+      void subscribeServersView(setView).then((u) => (unlisten = u));
+      serverCommands
+        .serversView()
+        .then(setView)
+        .catch((e) => addToast(`Servers not read: ${errorMessage(e)}`, "error"));
+    })();
   });
   onCleanup(() => unlisten?.());
 
   // A selected server the Host no longer lists is no longer the selection.
-  createEffect(() => {
+  createTrackedEffect(() => {
     const k = selected();
     const v = view();
     if (k !== null && v && !v.categories.some((c) => c.rows.some((r) => rowKey(r) === k))) {
@@ -196,8 +198,8 @@ const ServersView: Component = () => {
                   <div
                     class="servers-view-row"
                     role="option"
-                    tabIndex={0}
-                    aria-selected={selected() === rowKey(r)}
+                    tabindex={0}
+                    aria-selected={selected() === rowKey(r) ? "true" : "false"}
                     onClick={() => select(r)}
                     onKeyDown={(e) => {
                       if (e.target === e.currentTarget && (e.key === " " || e.key === "Enter")) {

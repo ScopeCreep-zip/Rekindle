@@ -52,8 +52,9 @@ fn builtins() -> Vec<Builtin> {
     let mut out = Vec::new();
     for b in &builtin::PACKS {
         let package = package::read(b.bytes).unwrap();
-        let m = manifest::served(&package).unwrap();
-        let files = images::validate(&package, &m).unwrap();
+        let (m, made) = manifest::served_made(&package).unwrap();
+        let mut files = images::validate(&package, &m).unwrap();
+        files.extend(made);
         for (window, layout) in m.windows {
             let masks = of_layout("windows", &layout, &files).unwrap();
             let o = layout.outsets;
@@ -162,33 +163,13 @@ fn total_chaos_main_bevel_is_inside_at_the_served_minimum() {
 /// Every built-in window whose silhouette compositing changes, at the
 /// served minimum and 300 px over it: (pack, window, width, height, rects
 /// and area with each layer alone, rects and area composited). Only Total
-/// Chaos changes: its main and community windows share the frame whose top
+/// Chaos's main window changes: its frame's top
 /// bevel is two mirrored 11-px diagonals of two overlapping faint layers
 /// (x 11–21 and width − 23 … width − 13, y 10–20), 22 pixels at either
-/// size; the rectangles drop by one as those rows merge.
-const COMPOSITE_CHANGES: [(&str, &str, u32, u32, usize, u64, usize, u64); 4] = [
+/// size.
+const COMPOSITE_CHANGES: [(&str, &str, u32, u32, usize, u64, usize, u64); 2] = [
     ("total-chaos", "main", 470, 380, 107, 166_212, 106, 166_234),
     ("total-chaos", "main", 770, 680, 107, 500_412, 106, 500_434),
-    (
-        "total-chaos",
-        "community",
-        470,
-        380,
-        93,
-        140_041,
-        92,
-        140_063,
-    ),
-    (
-        "total-chaos",
-        "community",
-        770,
-        680,
-        93,
-        456_241,
-        92,
-        456_263,
-    ),
 ];
 
 #[test]
@@ -246,7 +227,7 @@ fn compositing_only_adds_edge_pixels_and_the_changes_are_these() {
             ));
         }
     }
-    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert_eq!(wrong.len(), 0, "{}", wrong.join("\n"));
     let want: Vec<_> = COMPOSITE_CHANGES
         .iter()
         .map(|&(p, n, w, h, a, b, c, d)| (p, n.to_owned(), w, h, a, b, c, d))

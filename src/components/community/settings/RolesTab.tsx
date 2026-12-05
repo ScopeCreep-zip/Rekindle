@@ -1,5 +1,5 @@
+import { Dynamic } from "@solidjs/web";
 import { type Component, createSignal, createUniqueId, For, Show } from "solid-js";
-import { Dynamic } from "solid-js/web";
 import {
   handleCreateRole,
   handleDeleteRole,

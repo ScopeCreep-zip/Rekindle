@@ -51,6 +51,7 @@ pub mod media_channel;
 pub mod message;
 pub mod noise;
 pub mod noise_keys;
+mod noise_resolver;
 pub mod protocol;
 pub mod registry;
 pub mod server;
@@ -80,3 +81,6 @@ pub use protocol::{BusPayload, CommunityRequest, IpcRequest, IpcResponse, Subscr
 pub use registry::ClearanceRegistry;
 pub use server::BusServer;
 pub use transport::{runtime_dir, socket_path, PeerCredentials};
+
+#[cfg(test)]
+mod wire_tests;

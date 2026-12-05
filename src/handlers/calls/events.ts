@@ -15,20 +15,23 @@ function pushMissedCallNotification(
   { callId, peerKey, displayName, kind }: CallEntry,
   outgoing: boolean
 ): void {
-  setNotificationState("notifications", (prev) => [
-    ...prev,
-    {
-      id: crypto.randomUUID(),
-      type: "missed_call",
-      title: outgoing ? "Call not answered" : "Missed call",
-      body: `${displayName} (${kind})`,
-      timestamp: Date.now(),
-      read: false,
-      callId,
-      peerKey,
-      callKind: kind,
-    },
-  ]);
+  setNotificationState((draft) => {
+    const prev = draft.notifications;
+    draft.notifications = [
+      ...prev,
+      {
+        id: crypto.randomUUID(),
+        type: "missed_call",
+        title: outgoing ? "Call not answered" : "Missed call",
+        body: `${displayName} (${kind})`,
+        timestamp: Date.now(),
+        read: false,
+        callId,
+        peerKey,
+        callKind: kind,
+      },
+    ];
+  });
 }
 
 /// Wires the call-signalling family into `calls.store`. Components read
@@ -83,7 +86,9 @@ export function subscribeCallEvents({ owner }: { owner: boolean }): Promise<Unli
         startedAtMs: Date.now(),
         status: "calling",
       };
-      setCallsState("outgoingCall", seed);
+      setCallsState((draft) => {
+        draft.outgoingCall = seed;
+      });
       if (settingsState.ringtoneEnabled) {
         asOwner(() => startRing(playOutgoingRingback({ volume: settingsState.ringtoneVolume })));
       }
@@ -97,16 +102,18 @@ export function subscribeCallEvents({ owner }: { owner: boolean }): Promise<Unli
       const { callId, kind, participants, groupId, expiresAtMs } = call.groupStarted;
       const self = participants.find((participant) => participant.isSelf);
       if (!self) return;
-      setCallsState("outgoingGroupCall", {
-        callId,
-        initiatorKey: self.publicKey,
-        displayName: self.displayName,
-        kind: kind as "audio" | "video",
-        participants,
-        groupId,
-        accepted: [],
-        startedAtMs: Date.now(),
-        expiresAtMs,
+      setCallsState((draft) => {
+        draft.outgoingGroupCall = {
+          callId,
+          initiatorKey: self.publicKey,
+          displayName: self.displayName,
+          kind: kind as "audio" | "video",
+          participants,
+          groupId,
+          accepted: [],
+          startedAtMs: Date.now(),
+          expiresAtMs,
+        };
       });
       if (settingsState.ringtoneEnabled) {
         asOwner(() => startRing(playOutgoingRingback({ volume: settingsState.ringtoneVolume })));
@@ -121,20 +128,23 @@ export function subscribeCallEvents({ owner }: { owner: boolean }): Promise<Unli
       if (isGroup) {
         // Wave 12 W12.9 — incoming group call. Push into the queue;
         // GroupCallPanel reads incomingGroupCalls[0].
-        setCallsState("incomingGroupCalls", (prev) => [
-          ...prev,
-          {
-            callId,
-            initiatorKey: from,
-            displayName,
-            kind: kind as "audio" | "video",
-            participants,
-            groupId,
-            accepted: [],
-            startedAtMs: Date.now(),
-            expiresAtMs,
-          },
-        ]);
+        setCallsState((draft) => {
+          const prev = draft.incomingGroupCalls;
+          draft.incomingGroupCalls = [
+            ...prev,
+            {
+              callId,
+              initiatorKey: from,
+              displayName,
+              kind: kind as "audio" | "video",
+              participants,
+              groupId,
+              accepted: [],
+              startedAtMs: Date.now(),
+              expiresAtMs,
+            },
+          ];
+        });
         // W12-fix.B — always ring (background or foreground). The
         // window-focus path is handled by the backend bringing the
         // window forward (W12-fix.C); the ring is the audio cue.
@@ -153,7 +163,10 @@ export function subscribeCallEvents({ owner }: { owner: boolean }): Promise<Unli
       };
       // Queue if multiple offers race in — IncomingCallModal shows
       // the head of the list.
-      setCallsState("incomingCalls", (prev) => [...prev, entry]);
+      setCallsState((draft) => {
+        const prev = draft.incomingCalls;
+        draft.incomingCalls = [...prev, entry];
+      });
       // W12-fix.B — ring even when the window is hidden / unfocused;
       // hearing the call is the WHOLE point. Web Audio plays from
       // background webviews fine; only the buddy list (the owner) rings.
@@ -179,15 +192,24 @@ export function subscribeCallEvents({ owner }: { owner: boolean }): Promise<Unli
         // Our own ring answered (GV3): it becomes the active call.
         const ours = callsState.outgoingGroupCall;
         if (ours && ours.callId === callId) {
-          setCallsState("activeGroupCall", { ...ours, groupId });
-          setCallsState("outgoingGroupCall", null);
+          setCallsState((draft) => {
+            draft.activeGroupCall = { ...ours, groupId };
+          });
+          setCallsState((draft) => {
+            draft.outgoingGroupCall = null;
+          });
           return;
         }
         const head = callsState.incomingGroupCalls.find((c) => c.callId === callId);
         if (head) {
           // The connect's group as the Host sends it, never the ring's in its place.
-          setCallsState("activeGroupCall", { ...head, groupId, accepted: [head.initiatorKey] });
-          setCallsState("incomingGroupCalls", (p) => p.filter((c) => c.callId !== callId));
+          setCallsState((draft) => {
+            draft.activeGroupCall = { ...head, groupId, accepted: [head.initiatorKey] };
+          });
+          setCallsState((draft) => {
+            const p = draft.incomingGroupCalls;
+            draft.incomingGroupCalls = p.filter((c) => c.callId !== callId);
+          });
         }
         return;
       }
@@ -197,21 +219,32 @@ export function subscribeCallEvents({ owner }: { owner: boolean }): Promise<Unli
       // event can fire. Match by exact callId.
       const out = callsState.outgoingCall;
       if (out && out.callId === callId) {
-        setCallsState("activeCall", out);
-        setCallsState("outgoingCall", null);
+        setCallsState((draft) => {
+          draft.activeCall = out;
+        });
+        setCallsState((draft) => {
+          draft.outgoingCall = null;
+        });
       } else {
         const idx = callsState.incomingCalls.findIndex((c) => c.callId === callId);
         if (idx >= 0) {
           const entry = callsState.incomingCalls[idx];
-          setCallsState("activeCall", entry);
-          setCallsState("incomingCalls", (prev) => prev.filter((_, i) => i !== idx));
+          setCallsState((draft) => {
+            draft.activeCall = entry;
+          });
+          setCallsState((draft) => {
+            const prev = draft.incomingCalls;
+            draft.incomingCalls = prev.filter((_, i) => i !== idx);
+          });
         }
       }
       // W14.2 — backend told us the camera policy. Tauri reacts by
       // starting capture; the policy itself lives in the backend's
       // event emit (not here).
       if (direct.expectedLocalCamera) {
-        setVoiceState("cameraOn", true);
+        setVoiceState((draft) => {
+          draft.cameraOn = true;
+        });
       }
       return;
     }
@@ -222,7 +255,9 @@ export function subscribeCallEvents({ owner }: { owner: boolean }): Promise<Unli
       // "Ringing…" via a status field on the entry.
       const out = callsState.outgoingCall;
       if (out && out.callId === call.ringing.callId) {
-        setCallsState("outgoingCall", "status", "ringing");
+        setCallsState((draft) => {
+          if (draft.outgoingCall?.callId === out.callId) draft.outgoingCall.status = "ringing";
+        });
       }
       return;
     }
@@ -233,7 +268,9 @@ export function subscribeCallEvents({ owner }: { owner: boolean }): Promise<Unli
       const out = callsState.outgoingCall;
       if (out?.callId === callId) {
         if (owner) pushMissedCallNotification(out, true);
-        setCallsState("outgoingCall", null);
+        setCallsState((draft) => {
+          draft.outgoingCall = null;
+        });
         toast("Call timed out — no answer");
       }
       // Refresh missed list — the backend wrote a row for the
@@ -249,7 +286,10 @@ export function subscribeCallEvents({ owner }: { owner: boolean }): Promise<Unli
       if (idx >= 0) {
         const entry = callsState.incomingCalls[idx];
         if (owner) pushMissedCallNotification(entry, false);
-        setCallsState("incomingCalls", (prev) => prev.filter((_, i) => i !== idx));
+        setCallsState((draft) => {
+          const prev = draft.incomingCalls;
+          draft.incomingCalls = prev.filter((_, i) => i !== idx);
+        });
       }
       if (owner) void refreshMissedCalls();
       return;
@@ -259,7 +299,9 @@ export function subscribeCallEvents({ owner }: { owner: boolean }): Promise<Unli
       const { callId, reason } = call.declined;
       asOwner(stopActiveRing);
       if (callsState.outgoingCall?.callId === callId) {
-        setCallsState("outgoingCall", null);
+        setCallsState((draft) => {
+          draft.outgoingCall = null;
+        });
       }
       toast(reason ? `Call declined: ${reason}` : "Call declined");
       return;
@@ -269,7 +311,11 @@ export function subscribeCallEvents({ owner }: { owner: boolean }): Promise<Unli
       const { callId, participantPubkey } = call.participantJoined;
       const cur = callsState.activeGroupCall;
       if (cur && cur.callId === callId && !cur.accepted.includes(participantPubkey)) {
-        setCallsState("activeGroupCall", "accepted", (a) => [...a, participantPubkey]);
+        setCallsState((draft) => {
+          const group = draft.activeGroupCall;
+          if (group?.callId === callId && !group.accepted.includes(participantPubkey))
+            group.accepted.push(participantPubkey);
+        });
       }
       return;
     }
@@ -278,9 +324,11 @@ export function subscribeCallEvents({ owner }: { owner: boolean }): Promise<Unli
       const { callId, participantPubkey } = call.participantLeft;
       const cur = callsState.activeGroupCall;
       if (cur && cur.callId === callId) {
-        setCallsState("activeGroupCall", "accepted", (a) =>
-          a.filter((p) => p !== participantPubkey)
-        );
+        setCallsState((draft) => {
+          const group = draft.activeGroupCall;
+          if (group?.callId === callId)
+            group.accepted = group.accepted.filter((p) => p !== participantPubkey);
+        });
       }
       return;
     }
@@ -291,10 +339,10 @@ export function subscribeCallEvents({ owner }: { owner: boolean }): Promise<Unli
       // animates and clears after the float window.
       const { callId, sender, emoji, timestampMs } = call.reactionReceived;
       if (callsState.activeCall?.callId !== callId) return;
-      setCallsState("recentReactions", (prev) => [
-        ...prev,
-        { id: crypto.randomUUID(), emoji, sender, timestampMs },
-      ]);
+      setCallsState((draft) => {
+        const prev = draft.recentReactions;
+        draft.recentReactions = [...prev, { id: crypto.randomUUID(), emoji, sender, timestampMs }];
+      });
       return;
     }
 
@@ -306,7 +354,11 @@ export function subscribeCallEvents({ owner }: { owner: boolean }): Promise<Unli
         if (entry == null || entry.callId !== callId) return;
         const cur = entry.peerMediaState;
         if (cur && cur.timestampMs >= timestampMs) return;
-        setCallsState(slot, "peerMediaState", { audio, video, screen, timestampMs });
+        setCallsState((draft) => {
+          const slotEntry = draft[slot];
+          if (slotEntry?.callId === callId)
+            slotEntry.peerMediaState = { audio, video, screen, timestampMs };
+        });
       };
       updateSlot("activeCall", callsState.activeCall);
       updateSlot("outgoingCall", callsState.outgoingCall);
@@ -314,11 +366,13 @@ export function subscribeCallEvents({ owner }: { owner: boolean }): Promise<Unli
       if (idx >= 0) {
         const cur = callsState.incomingCalls[idx].peerMediaState;
         if (!cur || cur.timestampMs < timestampMs) {
-          setCallsState("incomingCalls", idx, "peerMediaState", {
-            audio,
-            video,
-            screen,
-            timestampMs,
+          setCallsState((draft) => {
+            draft.incomingCalls[idx].peerMediaState = {
+              audio,
+              video,
+              screen,
+              timestampMs,
+            };
           });
         }
       }
@@ -337,20 +391,34 @@ export function subscribeCallEvents({ owner }: { owner: boolean }): Promise<Unli
       const { callId, reason } = call.ended;
       asOwner(stopActiveRing);
       if (callsState.activeCall?.callId === callId) {
-        setCallsState("activeCall", null);
+        setCallsState((draft) => {
+          draft.activeCall = null;
+        });
       }
       if (callsState.outgoingCall?.callId === callId) {
-        setCallsState("outgoingCall", null);
+        setCallsState((draft) => {
+          draft.outgoingCall = null;
+        });
       }
       // Group slots too: one `ended` now covers both call shapes.
       if (callsState.activeGroupCall?.callId === callId) {
-        setCallsState("activeGroupCall", null);
+        setCallsState((draft) => {
+          draft.activeGroupCall = null;
+        });
       }
       if (callsState.outgoingGroupCall?.callId === callId) {
-        setCallsState("outgoingGroupCall", null);
+        setCallsState((draft) => {
+          draft.outgoingGroupCall = null;
+        });
       }
-      setCallsState("incomingGroupCalls", (p) => p.filter((c) => c.callId !== callId));
-      setCallsState("incomingCalls", (prev) => prev.filter((c) => c.callId !== callId));
+      setCallsState((draft) => {
+        const p = draft.incomingGroupCalls;
+        draft.incomingGroupCalls = p.filter((c) => c.callId !== callId);
+      });
+      setCallsState((draft) => {
+        const prev = draft.incomingCalls;
+        draft.incomingCalls = prev.filter((c) => c.callId !== callId);
+      });
       if (reason) {
         toast(`Call ended: ${reason}`);
       }
@@ -361,15 +429,14 @@ export function subscribeCallEvents({ owner }: { owner: boolean }): Promise<Unli
 export async function refreshMissedCalls(): Promise<void> {
   try {
     const rows = await commands.getMissedCalls();
-    setCallsState(
-      "missed",
-      rows.map((r) => ({
+    setCallsState((draft) => {
+      draft.missed = rows.map((r) => ({
         callId: r.callId,
         peerKey: r.peerKey,
         kind: r.kind,
         expiredAt: r.expiredAt,
-      }))
-    );
+      }));
+    });
   } catch (e) {
     console.error("Failed to refresh missed calls:", e);
   }

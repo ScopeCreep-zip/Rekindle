@@ -35,8 +35,10 @@ const SkinGlyph: Component<{ name: GlyphName; class?: string; title?: string; la
   const art = () => GLYPH_ART[props.name];
   return (
     <span
-      class={props.class ? `skin-glyph ${props.class}` : "skin-glyph"}
-      classList={{ "skin-glyph-served": served() !== undefined }}
+      class={[
+        props.class ? `skin-glyph ${props.class}` : "skin-glyph",
+        { "skin-glyph-served": served() !== undefined },
+      ]}
       data-glyph={props.name}
       style={served() ? { "--skin-glyph-image": `var(${served()})` } : undefined}
       title={props.title}

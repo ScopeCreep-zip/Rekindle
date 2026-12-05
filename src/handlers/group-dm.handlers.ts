@@ -9,6 +9,7 @@ import {
 } from "../ipc/channels/chat_events";
 import type { SendState } from "../ipc/commands";
 import { groupDmState, setGroupDmState } from "../stores/group-dm.store";
+import { getRecordEntry, setRecordEntry } from "../stores/record-entry";
 import { withOwnRow } from "../utils/own_rows";
 import { transformDmMessage, transformHistoryGap } from "../utils/transformers";
 
@@ -26,7 +27,10 @@ function applyListEvent(event: GroupDmEvent): void {
   if ("renamed" in event) {
     // The Host accepted the creator's rename (plan E7.2 G7): its name, as sent.
     const { groupId, name } = event.renamed;
-    if (groupDmState.groups[groupId]) setGroupDmState("groups", groupId, "name", name);
+    if (groupDmState.groups[groupId])
+      setGroupDmState((draft) => {
+        getRecordEntry(draft.groups, groupId).name = name;
+      });
   }
 }
 
@@ -45,8 +49,12 @@ function applySendStatus(
   if (!convo) return;
   const idx = convo.messages.findIndex((m) => m.serverMessageId === clientId);
   if (idx < 0) return;
-  setGroupDmState("conversations", groupId, "messages", idx, "status", state);
-  setGroupDmState("conversations", groupId, "messages", idx, "retry", retry);
+  setGroupDmState((draft) => {
+    getRecordEntry(draft.conversations, groupId).messages[idx].status = state;
+  });
+  setGroupDmState((draft) => {
+    getRecordEntry(draft.conversations, groupId).messages[idx].retry = retry;
+  });
 }
 
 // A live member message carries no row id: it takes a local negative one
@@ -58,10 +66,15 @@ let liveRows = 0;
 function upsertOwnRow(groupId: string, row: ReturnType<typeof transformDmMessage>): void {
   const convo = groupDmState.conversations[groupId];
   if (!convo) {
-    setGroupDmState("conversations", groupId, { messages: [row], typing: {} });
+    setGroupDmState((draft) => {
+      setRecordEntry(draft.conversations, groupId, { messages: [row], typing: {} });
+    });
     return;
   }
-  setGroupDmState("conversations", groupId, "messages", (msgs) => withOwnRow(msgs, row));
+  setGroupDmState((draft) => {
+    const msgs = getRecordEntry(draft.conversations, groupId).messages;
+    getRecordEntry(draft.conversations, groupId).messages = withOwnRow(msgs, row);
+  });
 }
 
 function appendMessage(
@@ -70,7 +83,9 @@ function appendMessage(
 ): void {
   const convo = groupDmState.conversations[groupId];
   if (!convo) {
-    setGroupDmState("conversations", groupId, { messages: [], typing: {} });
+    setGroupDmState((draft) => {
+      setRecordEntry(draft.conversations, groupId, { messages: [], typing: {} });
+    });
   } else if (convo.messages.some((x) => x.serverMessageId === m.messageId)) {
     return;
   }
@@ -93,8 +108,13 @@ function appendMessage(
   // The live copy's timer is unknown until its row is read.
   row.expireSeconds = undefined;
   row.expireAt = undefined;
-  setGroupDmState("conversations", groupId, "messages", (rows) => [...rows, row]);
-  setGroupDmState("conversations", groupId, "typing", m.sender.publicKey, null);
+  setGroupDmState((draft) => {
+    const rows = getRecordEntry(draft.conversations, groupId).messages;
+    getRecordEntry(draft.conversations, groupId).messages = [...rows, row];
+  });
+  setGroupDmState((draft) => {
+    setRecordEntry(getRecordEntry(draft.conversations, groupId).typing, m.sender.publicKey, null);
+  });
 }
 
 // A member's chain retired entries we never read (`historyGap`): the
@@ -104,21 +124,30 @@ function applyHistoryGap(groupId: string, member: string, throughSeq: number): v
   const marker = transformHistoryGap({ peerKey: member, throughSeq });
   const convo = groupDmState.conversations[groupId];
   if (!convo) {
-    setGroupDmState("conversations", groupId, { messages: [marker], typing: {} });
+    setGroupDmState((draft) => {
+      setRecordEntry(draft.conversations, groupId, { messages: [marker], typing: {} });
+    });
     return;
   }
   const held = convo.messages.some(
     (m) => m.senderId === member && m.historyGapThrough === throughSeq
   );
   if (held) return;
-  setGroupDmState("conversations", groupId, "messages", (msgs) => [...msgs, marker]);
+  setGroupDmState((draft) => {
+    const msgs = getRecordEntry(draft.conversations, groupId).messages;
+    getRecordEntry(draft.conversations, groupId).messages = [...msgs, marker];
+  });
 }
 
 function setTyping(groupId: string, who: string, name: string | null): void {
   if (!groupDmState.conversations[groupId]) {
-    setGroupDmState("conversations", groupId, { messages: [], typing: {} });
+    setGroupDmState((draft) => {
+      setRecordEntry(draft.conversations, groupId, { messages: [], typing: {} });
+    });
   }
-  setGroupDmState("conversations", groupId, "typing", who, name);
+  setGroupDmState((draft) => {
+    setRecordEntry(getRecordEntry(draft.conversations, groupId).typing, who, name);
+  });
 }
 
 // The group's disappearing timer changed (its notice joins the timeline),
@@ -133,17 +162,23 @@ function applyDisappearing(
     if (conversationId(change.context) !== groupId) return;
     const notice = applyTimerChanged(change, ownKey());
     if (!groupDmState.conversations[groupId]) {
-      setGroupDmState("conversations", groupId, { messages: [], typing: {} });
+      setGroupDmState((draft) => {
+        setRecordEntry(draft.conversations, groupId, { messages: [], typing: {} });
+      });
     }
-    setGroupDmState("conversations", groupId, "messages", (rows) => [...rows, notice]);
+    setGroupDmState((draft) => {
+      const rows = getRecordEntry(draft.conversations, groupId).messages;
+      getRecordEntry(draft.conversations, groupId).messages = [...rows, notice];
+    });
     return;
   }
   if ("messagesExpired" in event) {
     const gone = event.messagesExpired;
     if (conversationId(gone.context) !== groupId || !groupDmState.conversations[groupId]) return;
-    setGroupDmState("conversations", groupId, "messages", (rows) =>
-      withoutExpired(rows, gone.clientIds)
-    );
+    setGroupDmState((draft) => {
+      const rows = getRecordEntry(draft.conversations, groupId).messages;
+      getRecordEntry(draft.conversations, groupId).messages = withoutExpired(rows, gone.clientIds);
+    });
   }
 }
 

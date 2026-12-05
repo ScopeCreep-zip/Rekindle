@@ -80,7 +80,7 @@ pub enum MembershipEvent {
     /// left and forgot the community. A refusal at once is the join call's
     /// error instead; this is the only word of a deferred one.
     /// Triggered by: the Host's `withdraw_refused_join`, once, when the
-    /// withdrawal drops the community's store entry (`create_leave.rs`
+    /// withdrawal drops the community's store entry (`leave.rs`
     /// `drop_community_entry`), in place of `Forgotten`; never for a
     /// refusal of a join a later re-join superseded.
     JoinWithdrawn {
@@ -124,7 +124,7 @@ pub enum MembershipEvent {
     /// removed from dropped its store
     /// entry and stored membership (plan E3.2). Not a governance change:
     /// published by the Host on the one path that drops the entry
-    /// (`create_leave.rs` `drop_community_entry`), device-scoped, so it
+    /// (`leave.rs` `drop_community_entry`), device-scoped, so it
     /// reaches every frontend holding the community list after the
     /// community's own subscription state is torn down. A frontend drops
     /// the community; one it does not list is a no-op.

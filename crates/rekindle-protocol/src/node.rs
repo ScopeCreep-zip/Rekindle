@@ -73,10 +73,13 @@ impl RekindleNode {
         )
         .await?;
 
-        // A default RoutingContext (safety routing enabled).
-        let routing_context = api
-            .routing_context()
-            .map_err(|e| ProtocolError::NodeStartup(format!("routing context: {e}")))?;
+        // All app-originated requests use the app safety profile, including
+        // callers that use this context without a per-class override.
+        let routing_context = crate::dht::backend::app_routing_context(
+            &api,
+            &rekindle_types::config::SafetyProfile::default_text(),
+        )
+        .map_err(|e| ProtocolError::NodeStartup(e.to_string()))?;
 
         Ok(Self {
             config,
@@ -108,7 +111,7 @@ impl RekindleNode {
 
     /// Get a reference to the routing context (the record pool builds its
     /// own from it, with the DHT safety selection).
-    pub fn routing_context(&self) -> &RoutingContext {
+    pub fn app_routing_context(&self) -> &RoutingContext {
         &self.routing_context
     }
 

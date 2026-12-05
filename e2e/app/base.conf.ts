@@ -9,7 +9,8 @@ import { browser } from "@wdio/globals";
 import type { Browser } from "webdriverio";
 import { keepDir } from "./keep.ts";
 import { RekindleAppLauncher } from "./launcher.ts";
-import { machineState, refuseLockedSession } from "./machine.ts";
+import { machineState } from "./machine.ts";
+import { mochaHooks } from "./machine_hooks.ts";
 import { shotAllWindows, shotsFor } from "./shots.ts";
 import { timingAfter, timingBefore, timingTest } from "./timing.ts";
 
@@ -49,7 +50,11 @@ export const base = {
   maxInstances: 1,
   services: [[RekindleAppLauncher, {}]],
   framework: "mocha",
-  mochaOpts: { ui: "bdd", timeout: 300_000 },
+  mochaOpts: {
+    ui: "bdd",
+    timeout: 300_000,
+    rootHooks: mochaHooks,
+  },
   reporters: ["spec"],
   // `warn`: `info` logs every command's body (typed passphrases included);
   // request headers are never logged at any level.
@@ -69,7 +74,6 @@ export const base = {
     // Whether the screen is locked, for every run (machine.ts): a locked
     // session hides every window, so timing and visibility cannot hold.
     console.log(`[machine] at session start: ${machineState()}`);
-    refuseLockedSession("session start");
     for (const [name, b] of sessions()) {
       await b.setTimeout({ script: SCRIPT_TIMEOUT_MS });
       const { script } = await b.getTimeouts();
@@ -79,8 +83,6 @@ export const base = {
   },
   // Each command's duration, printed when slow or timed out (timing.ts).
   beforeTest(test: { title: string; parent: string; file: string }) {
-    // A session can lock mid-run: each test is refused once it does.
-    refuseLockedSession(`before "${test.title}"`);
     timingTest(test.title);
     shotsFor(test.file, test.parent, test.title);
   },
@@ -96,7 +98,7 @@ export const base = {
     await shotAllWindows();
     if (!result.passed) {
       // The machine as the test failed: a session that locked after the
-      // start and beforeTest checks shows here, beside the shots, instead of
+      // start and Mocha hook checks shows here, beside the shots, instead of
       // passing for a product fault (best effort: machineState never throws).
       console.log(`[machine] at failure of "${test.title}": ${machineState()}`);
       await recordFailure(test.title);

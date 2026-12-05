@@ -1,5 +1,4 @@
-import { batch } from "solid-js";
-import { reconcile } from "solid-js/store";
+import { reconcile } from "solid-js";
 import { handleRefreshFriends } from "../actions/buddy.actions";
 import {
   handleIncomingMessage,
@@ -14,6 +13,7 @@ import { conversationId } from "../ipc/channels/chat_events";
 import { chatState, setChatState } from "../stores/chat.store";
 import { applyCoCreatorEvent } from "../stores/co-creator.store";
 import { friendsState, setFriendsState } from "../stores/friends.store";
+import { getRecordEntry, setRecordEntry } from "../stores/record-entry";
 import { transformDmMessage, transformHistoryGap, transformNewFriend } from "../utils/transformers";
 
 // A DM we sent changed delivery state (`dmSendStatus`): the
@@ -22,8 +22,12 @@ import { transformDmMessage, transformHistoryGap, transformNewFriend } from "../
 function applyMessageState(state: DmSendStatus): void {
   if (state.clientId.startsWith("FriendRequest:")) {
     if (friendsState.friends[state.conversationId]) {
-      setFriendsState("friends", state.conversationId, "requestSendState", state.state);
-      setFriendsState("friends", state.conversationId, "requestRetry", state.retry);
+      setFriendsState((draft) => {
+        getRecordEntry(draft.friends, state.conversationId).requestSendState = state.state;
+      });
+      setFriendsState((draft) => {
+        getRecordEntry(draft.friends, state.conversationId).requestRetry = state.retry;
+      });
     }
     return;
   }
@@ -31,8 +35,12 @@ function applyMessageState(state: DmSendStatus): void {
   if (!convo) return;
   const idx = convo.messages.findIndex((m) => m.serverMessageId === state.clientId);
   if (idx < 0) return;
-  setChatState("conversations", state.conversationId, "messages", idx, "status", state.state);
-  setChatState("conversations", state.conversationId, "messages", idx, "retry", state.retry);
+  setChatState((draft) => {
+    getRecordEntry(draft.conversations, state.conversationId).messages[idx].status = state.state;
+  });
+  setChatState((draft) => {
+    getRecordEntry(draft.conversations, state.conversationId).messages[idx].retry = state.retry;
+  });
 }
 
 // The peer's stream lost entries we never fetched (`dmHistoryGap`): the
@@ -43,16 +51,21 @@ function applyHistoryGap(gap: DmHistoryGap): void {
   const marker = transformHistoryGap(gap);
   const convo = chatState.conversations[gap.peerKey];
   if (!convo) {
-    setChatState("conversations", gap.peerKey, {
-      peerId: gap.peerKey,
-      messages: [marker],
-      isTyping: false,
-      lastRead: 0,
+    setChatState((draft) => {
+      setRecordEntry(draft.conversations, gap.peerKey, {
+        peerId: gap.peerKey,
+        messages: [marker],
+        isTyping: false,
+        lastRead: 0,
+      });
     });
     return;
   }
   if (convo.messages.some((m) => m.historyGapThrough === gap.throughSeq)) return;
-  setChatState("conversations", gap.peerKey, "messages", (msgs) => [...msgs, marker]);
+  setChatState((draft) => {
+    const msgs = getRecordEntry(draft.conversations, gap.peerKey).messages;
+    getRecordEntry(draft.conversations, gap.peerKey).messages = [...msgs, marker];
+  });
 }
 
 export function subscribeBuddyListChatEvents(): Promise<UnlistenFn> {
@@ -65,7 +78,9 @@ export function subscribeBuddyListChatEvents(): Promise<UnlistenFn> {
         "dm" in context &&
         friendsState.friends[context.dm.peerKey]
       ) {
-        setFriendsState("friends", context.dm.peerKey, "unreadCount", count);
+        setFriendsState((draft) => {
+          getRecordEntry(draft.friends, context.dm.peerKey).unreadCount = count;
+        });
       }
       return;
     }
@@ -121,14 +136,16 @@ function applyFriendEvent(friend: FriendEvent): void {
     const { fromKey, displayName, message } = friend.requestReceived;
     // Update display name if sender is already a friend (bidirectional add)
     if (friendsState.friends[fromKey]) {
-      setFriendsState("friends", fromKey, "displayName", displayName);
+      setFriendsState((draft) => {
+        getRecordEntry(draft.friends, fromKey).displayName = displayName;
+      });
     }
     const exists = friendsState.pendingRequests.some((r) => r.publicKey === fromKey);
     if (!exists) {
-      setFriendsState("pendingRequests", (reqs) => [
-        ...reqs,
-        { publicKey: fromKey, displayName, message },
-      ]);
+      setFriendsState((draft) => {
+        const reqs = draft.pendingRequests;
+        draft.pendingRequests = [...reqs, { publicKey: fromKey, displayName, message }];
+      });
     }
     return;
   }
@@ -140,9 +157,7 @@ function applyFriendEvent(friend: FriendEvent): void {
     const { peerKey, displayName } = friend.accepted;
     const existing = friendsState.friends[peerKey];
     if (existing) {
-      setFriendsState(
-        "friends",
-        peerKey,
+      setFriendsState((draft) => {
         reconcile({
           ...existing,
           friendshipState: "accepted" as const,
@@ -150,8 +165,8 @@ function applyFriendEvent(friend: FriendEvent): void {
           handshakeError: null,
           handshakeRetrying: false,
           unreachable: false,
-        })
-      );
+        })(getRecordEntry(draft.friends, peerKey));
+      });
     }
     handleRefreshFriends();
     return;
@@ -159,11 +174,13 @@ function applyFriendEvent(friend: FriendEvent): void {
 
   if ("added" in friend) {
     const { peerKey, displayName, friendshipState, groupLabel } = friend.added;
-    setFriendsState(
-      "friends",
-      peerKey,
-      transformNewFriend(peerKey, displayName, friendshipState, groupLabel)
-    );
+    setFriendsState((draft) => {
+      setRecordEntry(
+        draft.friends,
+        peerKey,
+        transformNewFriend(peerKey, displayName, friendshipState, groupLabel)
+      );
+    });
     // The Host's view of the row (its group-DM eligibility, GC3).
     handleRefreshFriends();
     return;
@@ -175,7 +192,9 @@ function applyFriendEvent(friend: FriendEvent): void {
     if (friendsState.friends[peerKey]) {
       const next = { ...friendsState.friends };
       delete next[peerKey];
-      setFriendsState("friends", reconcile(next));
+      setFriendsState((draft) => {
+        reconcile(next)(draft.friends);
+      });
     }
     // Its inbox row is the backend's systemAlert.
     return;
@@ -184,15 +203,21 @@ function applyFriendEvent(friend: FriendEvent): void {
   if ("removed" in friend) {
     const next = { ...friendsState.friends };
     delete next[friend.removed.peerKey];
-    setFriendsState("friends", reconcile(next));
+    setFriendsState((draft) => {
+      reconcile(next)(draft.friends);
+    });
     return;
   }
 
   if ("handshakeFailed" in friend) {
     const { peerKey, reason } = friend.handshakeFailed;
     if (friendsState.friends[peerKey]) {
-      setFriendsState("friends", peerKey, "handshakeError", reason);
-      setFriendsState("friends", peerKey, "handshakeRetrying", false);
+      setFriendsState((draft) => {
+        getRecordEntry(draft.friends, peerKey).handshakeError = reason;
+      });
+      setFriendsState((draft) => {
+        getRecordEntry(draft.friends, peerKey).handshakeRetrying = false;
+      });
     }
     // Our accept publishes `accepted` before its session opens (GC3), so
     // the re-read that `accepted` started can predate this failure; a newer
@@ -203,14 +228,18 @@ function applyFriendEvent(friend: FriendEvent): void {
   if ("identityPinMismatch" in friend) {
     const { peerKey } = friend.identityPinMismatch;
     if (friendsState.friends[peerKey]) {
-      setFriendsState("friends", peerKey, "identityPinMismatch", true);
+      setFriendsState((draft) => {
+        getRecordEntry(draft.friends, peerKey).identityPinMismatch = true;
+      });
     }
     return;
   }
   if ("identityPinRestored" in friend) {
     const { peerKey } = friend.identityPinRestored;
     if (friendsState.friends[peerKey]) {
-      setFriendsState("friends", peerKey, "identityPinMismatch", false);
+      setFriendsState((draft) => {
+        getRecordEntry(draft.friends, peerKey).identityPinMismatch = false;
+      });
     }
     return;
   }
@@ -224,14 +253,18 @@ function applyFriendEvent(friend: FriendEvent): void {
     // The backend's route liveness verdict (plan RH1r-c S4).
     const { peerKey, reachable } = friend.reachability;
     if (friendsState.friends[peerKey]) {
-      setFriendsState("friends", peerKey, "unreachable", !reachable);
+      setFriendsState((draft) => {
+        getRecordEntry(draft.friends, peerKey).unreachable = !reachable;
+      });
     }
     return;
   }
   if ("handshakeRetrying" in friend) {
     const { peerKey } = friend.handshakeRetrying;
     if (friendsState.friends[peerKey]) {
-      setFriendsState("friends", peerKey, "handshakeRetrying", true);
+      setFriendsState((draft) => {
+        getRecordEntry(draft.friends, peerKey).handshakeRetrying = true;
+      });
     }
     return;
   }
@@ -239,21 +272,27 @@ function applyFriendEvent(friend: FriendEvent): void {
   if ("nicknameChanged" in friend) {
     const { peerKey, nickname } = friend.nicknameChanged;
     if (friendsState.friends[peerKey]) {
-      setFriendsState("friends", peerKey, "nickname", nickname);
+      setFriendsState((draft) => {
+        getRecordEntry(draft.friends, peerKey).nickname = nickname;
+      });
     }
     return;
   }
   if ("displayNameChanged" in friend) {
     const { peerKey, displayName } = friend.displayNameChanged;
     if (friendsState.friends[peerKey]) {
-      setFriendsState("friends", peerKey, "displayName", displayName);
+      setFriendsState((draft) => {
+        getRecordEntry(draft.friends, peerKey).displayName = displayName;
+      });
     }
     return;
   }
   if ("groupChanged" in friend) {
     const { peerKey, groupId, groupLabel } = friend.groupChanged;
     if (friendsState.friends[peerKey]) {
-      setFriendsState("friends", peerKey, { group: groupLabel, groupId });
+      setFriendsState((draft) => {
+        Object.assign(getRecordEntry(draft.friends, peerKey), { group: groupLabel, groupId });
+      });
     }
     return;
   }
@@ -265,7 +304,9 @@ function applyFriendEvent(friend: FriendEvent): void {
     if (moved) {
       const next = { ...friendsState.friends, [newKey]: { ...moved, publicKey: newKey } };
       delete next[peerKey];
-      setFriendsState("friends", reconcile(next));
+      setFriendsState((draft) => {
+        reconcile(next)(draft.friends);
+      });
     }
     // Their conversation follows them; the shell reopens their windows
     // on the new key (audit R-5).
@@ -273,7 +314,9 @@ function applyFriendEvent(friend: FriendEvent): void {
     if (conversation) {
       const next = { ...chatState.conversations, [newKey]: { ...conversation, peerId: newKey } };
       delete next[peerKey];
-      setChatState("conversations", reconcile(next));
+      setChatState((draft) => {
+        reconcile(next)(draft.conversations);
+      });
     }
     return;
   }
@@ -295,21 +338,19 @@ export function subscribeDmChatEvents(
       const dm = event.channelMessage.directMessageReceived;
       if (dm.peerKey === getOwnKey()) return;
       if (dm.conversationId !== peerId) return;
-      batch(() => {
-        // `isOwn`: we sent it, from another of our devices (E5.3).
-        handleIncomingMessage(peerId, {
-          id: Date.now(),
-          senderId: dm.isOwn ? getOwnKey() : dm.peerKey,
-          body: dm.body ?? "",
-          decryptionFailed: dm.decryptionFailed,
-          automodBlurred: dm.automodBlurred,
-          timestamp: dm.timestamp,
-          isOwn: dm.isOwn,
-          serverMessageId: dm.serverMessageId ?? undefined,
-          replyToId: dm.replyToId ?? undefined,
-        });
-        handleResetUnread(peerId);
+      // `isOwn`: we sent it, from another of our devices (E5.3).
+      handleIncomingMessage(peerId, {
+        id: Date.now(),
+        senderId: dm.isOwn ? getOwnKey() : dm.peerKey,
+        body: dm.body ?? "",
+        decryptionFailed: dm.decryptionFailed,
+        automodBlurred: dm.automodBlurred,
+        timestamp: dm.timestamp,
+        isOwn: dm.isOwn,
+        serverMessageId: dm.serverMessageId ?? undefined,
+        replyToId: dm.replyToId ?? undefined,
       });
+      handleResetUnread(peerId);
       onIncoming();
       return;
     }
@@ -347,9 +388,10 @@ export function subscribeDmChatEvents(
     if ("channelMessage" in event && "messagesExpired" in event.channelMessage) {
       const gone = event.channelMessage.messagesExpired;
       if (conversationId(gone.context) !== peerId || !chatState.conversations[peerId]) return;
-      setChatState("conversations", peerId, "messages", (msgs) =>
-        withoutExpired(msgs, gone.clientIds)
-      );
+      setChatState((draft) => {
+        const msgs = getRecordEntry(draft.conversations, peerId).messages;
+        getRecordEntry(draft.conversations, peerId).messages = withoutExpired(msgs, gone.clientIds);
+      });
       onIncoming();
       return;
     }
@@ -373,13 +415,17 @@ export function subscribeDmChatEvents(
     // to send (plan E2.4, B3).
     if ("friend" in event && "identityPinMismatch" in event.friend) {
       if (event.friend.identityPinMismatch.peerKey === peerId && friendsState.friends[peerId]) {
-        setFriendsState("friends", peerId, "identityPinMismatch", true);
+        setFriendsState((draft) => {
+          getRecordEntry(draft.friends, peerId).identityPinMismatch = true;
+        });
       }
       return;
     }
     if ("friend" in event && "identityPinRestored" in event.friend) {
       if (event.friend.identityPinRestored.peerKey === peerId && friendsState.friends[peerId]) {
-        setFriendsState("friends", peerId, "identityPinMismatch", false);
+        setFriendsState((draft) => {
+          getRecordEntry(draft.friends, peerId).identityPinMismatch = false;
+        });
       }
       return;
     }

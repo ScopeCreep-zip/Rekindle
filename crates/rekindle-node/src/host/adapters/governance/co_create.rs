@@ -25,7 +25,7 @@ use rekindle_types::governance::{AdmissionMode, MAX_ADDITIONAL_CREATORS};
 use rekindle_types::id::PseudonymKey;
 use rekindle_types::subscription_events::{FriendEvent, SubscriptionEvent};
 
-use super::create_leave::NOT_CONNECTED;
+use super::create::NOT_CONNECTED;
 use super::transfer::PendingTransfer;
 use super::HostGovernance;
 use crate::host::adapters::friends::creator_round::status;

@@ -1,4 +1,4 @@
-import { type Component, createEffect, createSignal, For } from "solid-js";
+import { type Component, createSignal, createTrackedEffect, For } from "solid-js";
 import { handleCreatePoll } from "../../actions/community.actions";
 import Modal from "../common/Modal";
 
@@ -17,7 +17,7 @@ const CreatePollModal: Component<CreatePollModalProps> = (props) => {
   const [durationMinutes, setDurationMinutes] = createSignal("");
   const [validationError, setValidationError] = createSignal("");
 
-  createEffect(() => {
+  createTrackedEffect(() => {
     if (props.isOpen) {
       setQuestion("");
       setAnswers(["", ""]);

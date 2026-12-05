@@ -80,7 +80,7 @@ pub(crate) fn imported(outcome: Outcome) -> Imported {
         Outcome::Passed(i) => i,
         Outcome::Draft(d) => {
             assert!(d.unsettled.is_none(), "unsettled: {:?}", d.unsettled);
-            assert!(!d.failures.is_empty());
+            assert_ne!(d.failures.len(), 0);
             d.suggested.expect("a draft with every failure suggested")
         }
     }
@@ -140,7 +140,7 @@ fn a_minimal_theme_validates_with_its_dialog_pairs_measured() {
     validate::run(&i.canonical.bytes).unwrap();
     let package = crate::package::read(&i.canonical.bytes).unwrap();
     let m = crate::manifest::parse(&package).unwrap();
-    assert!(!m.variants.is_empty());
+    assert_ne!(m.variants.len(), 0);
     for v in &m.variants {
         let base = Base::of(v.base, v.contrast);
         let file = package.get(&v.tokens).unwrap();
@@ -155,7 +155,7 @@ fn a_minimal_theme_validates_with_its_dialog_pairs_measured() {
             "no model pair measured selection.text"
         );
         let failures = crate::access::failures(base, &served);
-        assert!(failures.is_empty(), "{failures:?}");
+        assert_eq!(failures.len(), 0, "{failures:?}");
     }
 }
 
@@ -210,7 +210,7 @@ fn an_unsupported_icon_format_is_dropped_and_named() {
     let icons = r#"<icon id="away" file="16/away.svg"/><icon id="busy" file="../busy.png"/>
         <icon id="offline" file="16/missing.png"/>"#;
     let i = imported(import(&theme(icons, SOUNDS), "synth").unwrap());
-    assert!(read(&theme(icons, SOUNDS)).unwrap().icons.is_empty());
+    assert_eq!(read(&theme(icons, SOUNDS)).unwrap().icons.len(), 0);
     let n = &i.notice;
     assert!(has(n, "icon away file=\"16/away.svg\"", "SVG"), "{n}");
     assert!(

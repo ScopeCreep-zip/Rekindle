@@ -181,7 +181,7 @@ const CommunityMainPane: Component<{ vm: CommunityVm }> = (props) => {
                             ? "Hide members panel"
                             : "Show members panel"
                         }
-                        aria-pressed={vm.rightPanel() === "members"}
+                        aria-pressed={vm.rightPanel() === "members" ? "true" : "false"}
                       >
                         <SkinGlyph name="room" />
                       </button>

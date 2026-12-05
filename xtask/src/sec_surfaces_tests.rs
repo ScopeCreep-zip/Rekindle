@@ -17,14 +17,20 @@ fn has(hits: &[String], text: &str) -> bool {
 fn a_surface_with_a_form_button_or_a_theme_token_fails() {
     let ok = r#"<button class="sec-btn-commit-danger" data-role="destructive">Delete</button>
             <rect class="status-dot-cutout" />"#;
-    assert!(scan(ok, &["sec-btn-commit-danger"]).is_empty());
+    assert_eq!(
+        scan(ok, &["sec-btn-commit-danger"]),
+        [] as [std::string::String; 0]
+    );
     let swap = r#"<button class={warning() ? "form-btn-danger" : "form-btn-primary"}>Go</button>"#;
     assert_eq!(scan(swap, &[]).len(), 1);
     let token = r#"<div data-c="var(--color-xfire-text)" />"#;
     let hits = scan(token, &[]);
     assert_eq!(hits.len(), 1);
     assert!(hits[0].contains("--color-xfire-text"), "{hits:?}");
-    assert!(scan(r#"<i data-x="fill: var(--sec-focus)" />"#, &[]).is_empty());
+    assert_eq!(
+        scan(r#"<i data-x="fill: var(--sec-focus)" />"#, &[]),
+        [] as [std::string::String; 0]
+    );
 }
 
 #[test]
@@ -59,15 +65,15 @@ fn every_element_inside_a_security_element_is_checked() {
     assert!(has(&scan(component, &[]), "<Tooltip> sits in"));
     let listed = "import VerifiedBadge from \"./VerifiedBadge\";\n<div class=\"sec-safety-number\"><VerifiedBadge view={v()} /><span aria-hidden=\"true\">1</span></div>";
     let hits = scan(listed, &[]);
-    assert!(hits.is_empty(), "{hits:?}");
+    assert_eq!(hits.len(), 0, "{hits:?}");
 }
 
 #[test]
-fn an_error_boundary_draws_nothing_but_its_fallback_is_checked() {
-    let fixed = r#"<section class="sec-safety-number"><ErrorBoundary fallback={<p class="sec-safety-number-hint">No code</p>}><svg class="sec-safety-number-qr" /></ErrorBoundary></section>"#;
+fn an_errored_boundary_draws_nothing_but_its_fallback_is_checked() {
+    let fixed = r#"<section class="sec-safety-number"><Errored fallback={<p class="sec-safety-number-hint">No code</p>}><svg class="sec-safety-number-qr" /></Errored></section>"#;
     let hits = scan(fixed, &[]);
-    assert!(hits.is_empty(), "{hits:?}");
-    let themed = r#"<section class="sec-safety-number"><ErrorBoundary fallback={<p class={dim()}>No code</p>}><svg class="sec-safety-number-qr" /></ErrorBoundary></section>"#;
+    assert_eq!(hits.len(), 0, "{hits:?}");
+    let themed = r#"<section class="sec-safety-number"><Errored fallback={<p class={dim()}>No code</p>}><svg class="sec-safety-number-qr" /></Errored></section>"#;
     assert!(has(
         &scan(themed, &[]),
         "chooses its class with an expression"
@@ -101,7 +107,7 @@ fn a_security_name_outside_a_static_class_attribute_fails() {
     );
     assert!(!has(&hits, "D.tsx:2 "), "{hits:?}");
     let ok = "/** draws `.sec-review` */\n<div class=\"sec-review\">a</div>";
-    assert!(scan(ok, &["sec-review"]).is_empty());
+    assert_eq!(scan(ok, &["sec-review"]), [] as [std::string::String; 0]);
 }
 
 #[test]
@@ -114,7 +120,10 @@ fn any_other_file_naming_a_security_class_fails() {
     let hits = stray_sec_names("x.ts", ts);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert!(hits[0].starts_with("x.ts:1 "), "{hits:?}");
-    assert!(stray_sec_names("X.tsx", r#"<b class="review spec-x" />"#).is_empty());
+    assert_eq!(
+        stray_sec_names("X.tsx", r#"<b class="review spec-x" />"#),
+        [] as [std::string::String; 0]
+    );
 }
 
 #[test]

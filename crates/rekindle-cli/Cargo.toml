@@ -20,21 +20,21 @@ webdriver-test = [ "rekindle-ipc/webdriver-test" ]
 
 [dependencies]
 anyhow = { workspace = true }
-base64 = "0.22"
-chrono = { version = "0.4", features = [ "serde", "clock" ], default-features = false }
-clap = { version = "4", features = [ "derive", "env", "std", "help", "usage", "error-context" ] }
-clap_complete = "4"
-comfy-table = "7"
-dialoguer = "0.11"
-owo-colors = "4"
+base64 = "0.23.1"
+chrono = { version = "0.4.45", features = [ "serde", "clock" ], default-features = false }
+clap = { version = "=4.6.6", features = [ "derive", "env", "std", "help", "usage", "error-context" ] }
+clap_complete = "4.6.12"
+comfy-table = "8.0.1"
+dialoguer = "0.12.0"
+owo-colors = "4.4.2"
 parking_lot = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }
-toml = "0.8"
+toml = "=1.2.3"
 tracing = { workspace = true }
-uuid = "1"
-zeroize = { version = "1", features = [ "derive" ] }
+uuid = "1.29.3"
+zeroize = { version = "1.9.0", features = [ "derive" ] }
 
 # A frontend links the bus client and the shared types — never the node.
 rekindle-client = { path = "../rekindle-client" }
@@ -43,7 +43,7 @@ rekindle-types = { path = "../rekindle-types" }
 rekindle-utils = { path = "../rekindle-utils", features = [ "log-scrub", "paths" ] }
 
 [dev-dependencies]
-assert_cmd = "2"
-insta = "1"
-predicates = "3"
-tokio-test = "0.4"
+assert_cmd = "2.2.2"
+insta = "1.49.0"
+predicates = "3.1.4"
+tokio-test = "0.4.6"

@@ -1,4 +1,4 @@
-import { type Component, createEffect, createSignal, For, on, onCleanup, Show } from "solid-js";
+import { type Component, createEffect, createSignal, For, Show } from "solid-js";
 import { handleOpenGroupChat } from "../../actions/group-dm.actions";
 import { sendSkinSelection } from "../../actions/skin.actions";
 import { commands } from "../../ipc/commands";
@@ -122,30 +122,25 @@ const LocalSearchPanel: Component = () => {
   const [hits, setHits] = createSignal<LocalHit[]>([]);
   const [error, setError] = createSignal<string | null>(null);
   let generation = 0;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  onCleanup(() => clearTimeout(timer));
 
   // A new scope starts empty.
-  createEffect(
-    on(localSearchScope, () => {
-      setQuery("");
-      setHits([]);
-      setError(null);
-    })
-  );
+  createEffect(localSearchScope, () => {
+    setQuery("");
+    setHits([]);
+    setError(null);
+  });
 
   // Search as the user types, after a short pause; only the latest answer shows.
   createEffect(
-    on(query, (q) => {
-      clearTimeout(timer);
-      const scope = localSearchScope();
-      if (!scope || !q.trim()) {
+    () => [localSearchScope(), query().trim()] as const,
+    ([scope, q]) => {
+      if (!scope || !q) {
         setHits([]);
         return;
       }
-      timer = setTimeout(() => {
-        const mine = ++generation;
-        localSearchCommands.search(scope, q.trim()).then(
+      const mine = ++generation;
+      const timer = setTimeout(() => {
+        localSearchCommands.search(scope, q).then(
           (r) => {
             if (mine !== generation) return;
             setHits(r.hits);
@@ -156,7 +151,11 @@ const LocalSearchPanel: Component = () => {
           }
         );
       }, 200);
-    })
+      return () => {
+        clearTimeout(timer);
+        generation++;
+      };
+    }
   );
 
   const open = (hit: LocalHit): void => {

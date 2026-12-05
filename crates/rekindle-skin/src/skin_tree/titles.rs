@@ -51,7 +51,7 @@ use rekindle_types::dto::skin::{Insets, SkinError, SkinRule, WindowLayout};
 use rekindle_types::dto::skin_action::{EngineMenu, SkinAction};
 use rekindle_types::dto::skin_layout::PopupLayout;
 use rekindle_types::dto::skin_tree::{
-    NodeGlyph, NodeLabel, NodeRole, PieceSlot, SkinNode, SkinTree,
+    NodeGlyph, NodeLabel, NodeRole, NodeSpan, PieceSlot, SkinNode, SkinTree, SlotKey,
 };
 
 use super::cover::{differing, edge_connected, icon_box, seen, ICON_TOLERANCE};
@@ -307,6 +307,30 @@ fn title_label(menu: EngineMenu, word: Option<[u16; 4]>, icon: bool) -> Option<N
     }
 }
 
+/// xSLIMFIRE overlays a second text layer in a different colour at the
+/// same menu title (xSLIMFIREmainwindow.xml:47-59).
+pub(super) fn is_menu_text_layer(title: &str, part: &SkinNode) -> bool {
+    part.role == NodeRole::Part
+        && part.id.strip_suffix('T') == Some(title)
+        && part.fit.is_some()
+        && part.art.is_none()
+        && part.triggers.is_empty()
+}
+
+fn menu_text_layers(node: &mut SkinNode) {
+    let Some(label) = &node.label else {
+        return;
+    };
+    for part in &mut node.children {
+        if is_menu_text_layer(&node.id, part) {
+            part.label = Some(label.clone());
+            if let (Some(fit), NodeSpan::Fixed { size, .. }) = (part.fit, &mut part.x) {
+                *size = super::content::width(fit, &label.text);
+            }
+        }
+    }
+}
+
 fn walk(
     nodes: &mut [SkinNode],
     parent: [i32; 4],
@@ -318,16 +342,24 @@ fn walk(
         // A title the content pass gave the small mark keeps it (plan
         // SK15b-2, [`super::content`]).
         let marked = n.label.as_ref().is_some_and(|l| l.glyph.is_some());
-        if n.role == NodeRole::MenuTitle && !marked {
-            if let Some(menu) = menu_of(n) {
-                let own = own_or_part(n, b);
-                let word = match own.as_ref().or(under) {
-                    Some(pic) => word_box(pic, b, package)?,
-                    None => None,
-                };
-                let icon = own.is_some() && b[2] <= 2 * b[3];
-                n.label = title_label(menu, word, icon);
+        if n.role == NodeRole::MenuTitle {
+            if !marked {
+                if let Some(menu) = menu_of(n) {
+                    // A content-fit text title gets its word from the
+                    // engine. Art under it is the ground or hover plate.
+                    n.label = if n.fit.is_some() {
+                        title_label(menu, None, false)
+                    } else {
+                        let own = own_or_part(n, b);
+                        let word = match own.as_ref().or(under) {
+                            Some(pic) => word_box(pic, b, package)?,
+                            None => None,
+                        };
+                        title_label(menu, word, own.is_some() && b[2] <= 2 * b[3])
+                    };
+                }
             }
+            menu_text_layers(n);
         }
         let own = whole(n, b);
         walk(&mut n.children, b, own.as_ref().or(under), package)?;
@@ -335,19 +367,12 @@ fn walk(
     Ok(())
 }
 
-/// Labels every tab the pack draws as text (plan SK6): a `Tab` node with no
-/// art of its own is a text component, its word drawn by the engine from
-/// the pack's strings over its button part (Classic's `TabNormalText`,
-/// `Class="Text"` 40 x 15, `<Text>FriendsTitle</Text>`,
-/// `xfirecomponents.xml:1071-1079`, laid over `TabNormalButton`,
-/// `xfiremainwindow.xml:73-75`). Those strings are resource ids of the
-/// Xfire binary (`strings.xml:21`), so the words are the Host's names for
-/// the views ([`ViewKey::title`](rekindle_types::dto::skin_tree_role::ViewKey::title)): `{text}`, no cover, no glyph. A tab
-/// whose art draws its word (Alloy's, Symbiosis's icons) and the Host's
-/// own Communities tab, labelled already (rule N4), keep theirs.
+/// Supplies the Host's view name for text drawn above a tab button or
+/// directly on an artless tab. Bitmap tabs and the already labelled
+/// Communities clone retain their authored or served face.
 fn tab_words(nodes: &mut [SkinNode]) {
     for n in nodes {
-        if let NodeRole::Tab(view) = n.role {
+        if let NodeRole::Tab(view) | NodeRole::ViewTitle(view) = n.role {
             if n.art.is_none() && n.label.is_none() {
                 n.label = Some(NodeLabel {
                     text: view.title().to_owned(),
@@ -422,21 +447,24 @@ fn is_button_text(n: &SkinNode) -> bool {
 /// glyph. A button whose art draws its word has no such part.
 fn button_text_words(nodes: &mut [SkinNode]) {
     for n in nodes {
-        if n.role == NodeRole::Button {
-            let words = n
+        let words = match n.role {
+            NodeRole::Button => n
                 .triggers
                 .iter()
                 .find(|t| t.presses())
-                .and_then(|t| button_words(&t.run));
-            if let Some(words) = words {
-                for c in n.children.iter_mut().filter(|c| is_button_text(c)) {
-                    c.label = Some(NodeLabel {
-                        text: words.to_owned(),
-                        cover: None,
-                        glyph: None,
-                        style: None,
-                    });
-                }
+                .and_then(|t| button_words(&t.run)),
+            // StealthX supplies MyBtnSendText in strings.xml:58.
+            NodeRole::Slot(SlotKey::ChatSend) if n.id == "SendButton" => Some("Send Text"),
+            _ => None,
+        };
+        if let Some(words) = words {
+            for c in n.children.iter_mut().filter(|c| is_button_text(c)) {
+                c.label = Some(NodeLabel {
+                    text: words.to_owned(),
+                    cover: None,
+                    glyph: None,
+                    style: None,
+                });
             }
         }
         button_text_words(&mut n.children);

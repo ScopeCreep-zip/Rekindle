@@ -1,4 +1,5 @@
-import { type Component, createResource, createSignal, createUniqueId, Show } from "solid-js";
+import { type Component, createSignal, createUniqueId, Show } from "solid-js";
+import { useHostQuery } from "../../../hooks/useHostQuery";
 import {
   commands,
   type PresencePolicyField,
@@ -22,7 +23,7 @@ const PrivacyTab: Component<PrivacyTabProps> = (props) => {
   const channelPresenceId = createUniqueId();
   const activityPresenceId = createUniqueId();
   const lastSeenId = createUniqueId();
-  const [policy, { refetch }] = createResource(
+  const policy = useHostQuery(
     () => props.community.id,
     (id) => commands.getPresencePolicy(id)
   );
@@ -37,20 +38,20 @@ const PrivacyTab: Component<PrivacyTabProps> = (props) => {
       addToast(typeof e === "string" ? e : "Failed to save privacy settings", "error");
     } finally {
       try {
-        await refetch();
+        await policy.refresh();
       } finally {
         setSaving(false);
       }
     }
   }
 
-  const policyLoading = () => policy.loading;
+  const policyLoading = policy.loading;
 
   return (
     <div class="settings-section">
-      <Show when={policy.error} fallback={<Show when={policy.latest}>{renderPolicy}</Show>}>
+      <Show when={policy.error()} fallback={<Show when={policy.value()}>{renderPolicy}</Show>}>
         <div role="alert">Privacy settings could not be loaded.</div>
-        <button type="button" class="btn-secondary" onClick={() => void refetch()}>
+        <button type="button" class="btn-secondary" onClick={() => void policy.refresh()}>
           Retry
         </button>
       </Show>

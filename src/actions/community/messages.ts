@@ -3,6 +3,7 @@ import { isCommandError } from "../../ipc/commands/dto";
 import { eventAfter, readMark } from "../../stores/admission_events.store";
 import { clearBulkSelection } from "../../stores/chat.store";
 import { communityState, setCommunityState } from "../../stores/community.store";
+import { getRecordEntry, setRecordEntry } from "../../stores/record-entry";
 import { addToast } from "../../stores/toast.store";
 import { afterDraftReports, sendDraftReport } from "../../utils/draft_reports";
 import { errorMessage } from "../../utils/error";
@@ -24,9 +25,14 @@ export async function handleSendChannelMessage(
       commands.sendChannelMessage(channelId, body.trim(), replyToId)
     );
     const status = result.status;
-    setCommunityState("channelMessages", channelId, (msgs) =>
-      (msgs ?? []).map((m) => (m.serverMessageId === result.messageId ? { ...m, status } : m))
-    );
+    setCommunityState((draft) => {
+      const msgs = getRecordEntry(draft.channelMessages, channelId);
+      setRecordEntry(
+        draft.channelMessages,
+        channelId,
+        (msgs ?? []).map((m) => (m.serverMessageId === result.messageId ? { ...m, status } : m))
+      );
+    });
     if (result.status === "queued") {
       addToast("Message queued: it will be delivered when the network is back", "info");
     }
@@ -86,21 +92,38 @@ export async function handleRetryChannelMessage(
   const message = messages.find((m) => m.id === messageId);
   if (message?.status !== "failed") return;
 
-  setCommunityState("channelMessages", channelId, (msgs) =>
-    msgs.map((m) => (m.id === messageId ? { ...m, status: "sending" as const } : m))
-  );
+  setCommunityState((draft) => {
+    const msgs = getRecordEntry(draft.channelMessages, channelId);
+    setRecordEntry(
+      draft.channelMessages,
+      channelId,
+      msgs.map((m) => (m.id === messageId ? { ...m, status: "sending" as const } : m))
+    );
+  });
 
   try {
     const result = await commands.sendChannelMessage(channelId, message.body);
-    setCommunityState("channelMessages", channelId, (msgs) =>
-      msgs.map((m) =>
-        m.id === messageId ? { ...m, status: result.status, serverMessageId: result.messageId } : m
-      )
-    );
+    setCommunityState((draft) => {
+      const msgs = getRecordEntry(draft.channelMessages, channelId);
+      setRecordEntry(
+        draft.channelMessages,
+        channelId,
+        msgs.map((m) =>
+          m.id === messageId
+            ? { ...m, status: result.status, serverMessageId: result.messageId }
+            : m
+        )
+      );
+    });
   } catch {
-    setCommunityState("channelMessages", channelId, (msgs) =>
-      msgs.map((m) => (m.id === messageId ? { ...m, status: "failed" as const } : m))
-    );
+    setCommunityState((draft) => {
+      const msgs = getRecordEntry(draft.channelMessages, channelId);
+      setRecordEntry(
+        draft.channelMessages,
+        channelId,
+        msgs.map((m) => (m.id === messageId ? { ...m, status: "failed" as const } : m))
+      );
+    });
   }
 }
 
@@ -119,7 +142,10 @@ export async function handleLoadOlderMessages(
     );
     if (messages.length === 0) return false;
     const mapped = transformMessages(messages);
-    setCommunityState("channelMessages", channelId, (prev) => [...mapped, ...(prev ?? [])]);
+    setCommunityState((draft) => {
+      const prev = getRecordEntry(draft.channelMessages, channelId);
+      setRecordEntry(draft.channelMessages, channelId, [...mapped, ...(prev ?? [])]);
+    });
     return messages.length >= limit;
   } catch (e) {
     console.error("Failed to load older messages:", e);
@@ -130,12 +156,20 @@ export async function handleLoadOlderMessages(
 export async function handleLoadChannelMessages(channelId: string, limit: number): Promise<void> {
   try {
     const mark = readMark();
-    setCommunityState("channelMessages", channelId, (rows) => rows ?? []);
+    setCommunityState((draft) => {
+      const rows = getRecordEntry(draft.channelMessages, channelId);
+      setRecordEntry(draft.channelMessages, channelId, rows ?? []);
+    });
     const messages = await commands.getChannelMessages(channelId, limit);
     const mapped = transformMessages(messages);
-    setCommunityState("channelMessages", channelId, (existing) =>
-      mergeRead(existing ?? [], mapped, (m) => eventAfter(m.serverMessageId, mark))
-    );
+    setCommunityState((draft) => {
+      const existing = getRecordEntry(draft.channelMessages, channelId);
+      setRecordEntry(
+        draft.channelMessages,
+        channelId,
+        mergeRead(existing ?? [], mapped, (m) => eventAfter(m.serverMessageId, mark))
+      );
+    });
   } catch (e) {
     console.error("Failed to load channel messages:", e);
     addToast("Failed to load messages", "error");

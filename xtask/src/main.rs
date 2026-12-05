@@ -64,6 +64,10 @@
 //!     cargo xtask stage-sidecar [--target <triple>]
 //!                                      Build and stage the skin helper as
 //!                                      Tauri's externalBin expects.
+//!     cargo xtask check-builtin-sources Every built-in skin pack is what its
+//!                                      recorded source imports, byte for byte.
+//!     cargo xtask import-builtins      Write every built-in skin pack from its
+//!                                      recorded source.
 //!     cargo xtask gen-skin-registry    Write the skin registry's generated
 //!                                      CSS, TS, TUI palettes and schema.
 //!     cargo xtask import-skin --format xfire-xml --from <dir> --builtin <id>
@@ -121,12 +125,15 @@ mod allow_reasons;
 mod background_throttling;
 mod bare_spawn;
 mod boundaries;
+mod builtin_sources;
 mod capnp_bounds;
 mod cargo_meta;
+mod chacha20_backend;
 mod cli;
 mod contrast_pairs;
 mod css;
 mod declared_grounds;
+mod dependency_freshness;
 mod destructive_controls;
 mod domain_literals;
 mod duplicate_bodies;
@@ -138,6 +145,7 @@ mod frontend_duplication;
 mod frontend_key_slices;
 mod gen_isolation_commands;
 mod gen_skin_registry;
+mod gtk_signals;
 mod icon_glyphs;
 mod import_skin;
 mod import_xfire_data;
@@ -174,6 +182,7 @@ mod test_fixtures;
 mod theme_literals;
 mod veilid_boundary;
 mod veilid_dht_calls;
+mod veilid_parity;
 mod walk;
 mod wall_clock;
 mod webdriver_release;
@@ -243,6 +252,7 @@ fn dispatch(cmd: &Command) -> Result<()> {
                     "no-shape-ipc",
                     Box::new(|| no_shape_ipc::check_no_shape_ipc(&root)),
                 ),
+                ("gtk-signals", Box::new(|| gtk_signals::check(&root))),
                 (
                     "no-shell-permission-bits",
                     Box::new(|| shell_permission_bits::check_no_shell_permission_bits(&root)),
@@ -315,6 +325,10 @@ fn dispatch(cmd: &Command) -> Result<()> {
                     "skin-registry",
                     Box::new(|| gen_skin_registry::check_skin_registry(&root)),
                 ),
+                (
+                    "builtin-sources",
+                    Box::new(|| builtin_sources::check_builtin_sources(&root)),
+                ),
                 ("motion", Box::new(|| motion::check_motion(&root))),
                 (
                     "overlay-layers",
@@ -350,6 +364,18 @@ fn dispatch(cmd: &Command) -> Result<()> {
                     Box::new(|| duplication::check_workspace_lints(&root)),
                 ),
                 (
+                    "veilid-dependency-parity",
+                    Box::new(|| veilid_parity::check(&root, false)),
+                ),
+                (
+                    "dependency-freshness",
+                    Box::new(|| dependency_freshness::check(&root)),
+                ),
+                (
+                    "chacha20-backend",
+                    Box::new(|| chacha20_backend::check(&root)),
+                ),
+                (
                     "supply-chain",
                     Box::new(|| supply_chain::check_supply_chain(&root)),
                 ),
@@ -376,6 +402,7 @@ fn dispatch(cmd: &Command) -> Result<()> {
         Command::CheckDomainLiterals => domain_literals::check_domain_literals(&root),
         Command::CheckNoEmitter => no_emitter::check_no_emitter(&root),
         Command::CheckNoShapeIpc => no_shape_ipc::check_no_shape_ipc(&root),
+        Command::CheckGtkSignals => gtk_signals::check(&root),
         Command::CheckNoShellPermissionBits => {
             shell_permission_bits::check_no_shell_permission_bits(&root)
         }
@@ -386,6 +413,10 @@ fn dispatch(cmd: &Command) -> Result<()> {
         Command::CheckRelease => release_build::check_release(&root),
         Command::CheckRoleIds => role_ids::check_role_ids(&root),
         Command::CheckVeilidDhtCalls => veilid_dht_calls::check_veilid_dht_calls(&root),
+        Command::CheckVeilidParity { print_align } => veilid_parity::check(&root, *print_align),
+        Command::CheckDependencyFreshness => dependency_freshness::check(&root),
+        Command::GenVeilidIgnores => veilid_parity::generate_ignores(&root),
+        Command::CheckChacha20Backend => chacha20_backend::check(&root),
         Command::CheckSqlite => sqlite::check_sqlite(&root),
         Command::CheckNoManagedDb => no_managed_db::check_no_managed_db(&root),
         Command::CheckTestFixtures => test_fixtures::check_test_fixtures(&root),
@@ -402,6 +433,8 @@ fn dispatch(cmd: &Command) -> Result<()> {
         Command::CheckIsolationCommands => gen_isolation_commands::check_isolation_commands(&root),
         Command::GenIsolationCommands => gen_isolation_commands::gen_isolation_commands(&root),
         Command::CheckSkinRegistry => gen_skin_registry::check_skin_registry(&root),
+        Command::CheckBuiltinSources => builtin_sources::check_builtin_sources(&root),
+        Command::ImportBuiltins => builtin_sources::import_builtins(&root),
         Command::GenSkinRegistry => gen_skin_registry::gen_skin_registry(&root),
         Command::GenContrastPairs => contrast_pairs::gen_contrast_pairs(&root),
         Command::SkinSilhouette(args) => skin_silhouette::skin_silhouette(args),

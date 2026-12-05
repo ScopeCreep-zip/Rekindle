@@ -22,8 +22,7 @@
 //! Each duration is uniform over its [`Span`]. "Measured" numbers come from
 //! the live A/B round 2 log of 2026-11-15
 //! (`evidence/runs/2026-11-15-ab2-macA2-rekindled.log`, from 02:55:37;
-//! veilid-core 0.5.8 at Rekindle's fork rev `91453e97`, ADR 0017; the pin
-//! is `e1158844` since 2026-11-22);
+//! veilid-core 0.5.8, ADR 0025);
 //! "derived" numbers come from the 0.5.8 source in `veilid-core/src` and
 //! have no measurement yet.
 //!
@@ -74,7 +73,7 @@ use std::time::Duration;
 
 use parking_lot::Mutex;
 use rand::rngs::StdRng;
-use rand::{Rng, SeedableRng};
+use rand::{RngExt, SeedableRng};
 use tokio::sync::{OwnedMutexGuard, OwnedSemaphorePermit, Semaphore};
 
 /// A uniform duration range.
@@ -250,7 +249,11 @@ fn op_stream(key: &str, subkeys: &[u32]) -> u64 {
 /// A duration uniform over `span`.
 fn uniform(rng: &mut StdRng, span: Span) -> Duration {
     let (lo, hi) = (span.min.as_micros(), span.max.as_micros());
-    let micros = if hi > lo { rng.gen_range(lo..=hi) } else { lo };
+    let micros = if hi > lo {
+        rng.random_range(lo..=hi)
+    } else {
+        lo
+    };
     Duration::from_micros(u64::try_from(micros).unwrap_or(u64::MAX))
 }
 

@@ -164,6 +164,6 @@ async fn exhausted_retry_requests_hold_one_reinitiation_and_only_its_commit_rese
         assert_eq!(reinitiate_holds(&host, &bob), 0);
         // Accept runs the user-started reset; Cancel changes nothing.
         assert_eq!(reset_requested(&host, &ann, &bob).await, accept);
-        assert!(friends.stores().incoming_resets.lock().is_empty());
+        assert_eq!(friends.stores().incoming_resets.lock().len(), 0);
     }
 }

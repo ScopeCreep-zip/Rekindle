@@ -1,4 +1,4 @@
-import { createStore } from "solid-js/store";
+import { createStore } from "solid-js";
 
 interface Notification {
   id: string;
@@ -55,12 +55,18 @@ export function unreadNotifications(): number {
 export function markNotificationRead(id: string): void {
   const idx = notificationState.notifications.findIndex((n) => n.id === id);
   if (idx >= 0 && !notificationState.notifications[idx].read) {
-    setNotificationState("notifications", idx, "read", true);
+    setNotificationState((draft) => {
+      draft.notifications[idx].read = true;
+    });
   }
 }
 
 export function markAllNotificationsRead(): void {
-  setNotificationState("notifications", (n) => !n.read, "read", true);
+  setNotificationState((draft) => {
+    for (const row of draft["notifications"].filter((n) => !n.read)) {
+      row["read"] = true;
+    }
+  });
 }
 
 export { notificationState, setNotificationState };

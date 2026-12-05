@@ -25,7 +25,7 @@ pub enum SetOutcome {
     /// The write did not reach consensus: the node is offline, or the
     /// fanout ended below consensus, which Veilid also calls offline
     /// (`was_offline`): under `AllowOffline(false)` its offline handler bails
-    /// `TryAgain` before writing or queuing (fork `e1158844`
+    /// `TryAgain` before writing or queuing (stock 0.5.8
     /// `set_value.rs:710-738` → `local_record_store_interface.rs:61-62`),
     /// which `set_value` returns as `Ok(None)` unless the write closes the
     /// subkey (`set_value.rs:306-308`); the pool reads that `Ok(None)` by the

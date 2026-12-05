@@ -46,7 +46,7 @@ impl VeilidVoiceFrameSender {
         })
     }
 
-    /// Build the voice routing context: a 3-hop Tor-class Safe route
+    /// Build the voice routing context: a four-hop Tor-class Safe route
     /// (sender hidden behind an ephemeral route id) with `LowLatency`
     /// stability and PreferUnordered sequencing ([`MessageClass::Voice`],
     /// plan VU decision 2: media keeps UDP, to the peer's Media route,
@@ -57,12 +57,11 @@ impl VeilidVoiceFrameSender {
     /// latency, and Unsafe routing is gated behind veilid-core's
     /// `footgun-nodeid-target` feature, which we never enable.
     fn build_voice_routing_context(api: &VeilidAPI) -> Result<RoutingContext, VoiceError> {
-        api.routing_context()
-            .map_err(|e| VoiceError::Transport(format!("routing context: {e}")))?
-            .with_safety(rekindle_protocol::dht::pool::safety_selection(
-                &rekindle_route::profile::profile_for_class(MessageClass::Voice),
-            ))
-            .map_err(|e| VoiceError::Transport(format!("with_safety: {e}")))
+        rekindle_protocol::dht::backend::app_routing_context(
+            api,
+            &rekindle_route::profile::profile_for_class(MessageClass::Voice),
+        )
+        .map_err(|e| VoiceError::Transport(e.to_string()))
     }
 }
 

@@ -4,6 +4,12 @@ import Avatar from "../../common/Avatar";
 import SkinGlyph from "../../common/SkinGlyph";
 import type { CallTile } from "./useCallStage";
 
+const LocalPreview: Component<{ bind: NonNullable<CallTile["bindVideo"]> }> = (props) => {
+  const bind = props.bind;
+  onCleanup(() => bind(null));
+  return <video class="call-stage-tile-video" autoplay muted playsinline ref={bind} />;
+};
+
 /// One gallery cell: a live video surface (remote decoder canvas or local
 /// preview) when the participant is sending video, else an avatar. Speaking
 /// ring + muted badge are read reactively so the tile updates without the
@@ -29,21 +35,24 @@ const ParticipantTile: Component<{
 
   return (
     <div
-      class="call-stage-tile"
-      classList={{
-        "call-stage-tile-spotlight": props.spotlighted,
-        "call-stage-tile-speaking": isSpeaking(),
-        // Mirror only the SELF CAMERA surface — screens must read
-        // normally (mirrored text), remotes are never mirrored.
-        "call-stage-tile-mirror": props.tile.mirror === true,
-        "call-stage-tile-screen": props.tile.isScreen,
-      }}
+      class={[
+        "call-stage-tile",
+        {
+          "call-stage-tile-spotlight": props.spotlighted,
+          "call-stage-tile-speaking": isSpeaking(),
+          // Mirror only the SELF CAMERA surface — screens must read
+          // normally (mirrored text), remotes are never mirrored.
+          "call-stage-tile-mirror": props.tile.mirror === true,
+          "call-stage-tile-screen": props.tile.isScreen,
+        },
+      ]}
     >
       <Show
         when={props.tile.canvas}
         fallback={
           <Show
             when={props.tile.bindVideo}
+            keyed
             fallback={
               <div class="call-stage-tile-avatar">
                 <Avatar
@@ -54,16 +63,7 @@ const ParticipantTile: Component<{
               </div>
             }
           >
-            <video
-              class="call-stage-tile-video"
-              autoplay
-              muted
-              playsinline
-              ref={(el) => {
-                props.tile.bindVideo?.(el);
-                onCleanup(() => props.tile.bindVideo?.(null));
-              }}
-            />
+            {(bind) => <LocalPreview bind={bind} />}
           </Show>
         }
       >
@@ -79,7 +79,7 @@ const ParticipantTile: Component<{
       <button
         type="button"
         class="call-stage-tile-spotlight-btn"
-        aria-pressed={!!props.spotlighted}
+        aria-pressed={props.spotlighted ? "true" : "false"}
         aria-label={`Spotlight ${name()}`}
         onDblClick={() => props.onSpotlight?.()}
         onClick={(e) => {

@@ -1,4 +1,4 @@
-import { type Component, createMemo, createSignal, For, onMount, Show } from "solid-js";
+import { type Component, createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import {
   handleCancelEvent,
   handleDeleteEvent,
@@ -176,9 +176,11 @@ const EventsPanel: Component<EventsPanelProps> = (props) => {
   const [loaded, setLoaded] = createSignal(false);
   const [filter, setFilter] = createSignal<StatusFilter>("upcoming");
 
-  onMount(async () => {
-    await handleLoadEvents(props.communityId);
-    setLoaded(true);
+  onSettled(() => {
+    void (async () => {
+      await handleLoadEvents(props.communityId);
+      setLoaded(true);
+    })();
   });
 
   const events = createMemo(() => {

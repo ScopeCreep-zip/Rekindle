@@ -4,8 +4,8 @@
 
 use aes::Aes256;
 use cbc::cipher::block_padding::NoPadding;
-use cbc::cipher::{BlockEncryptMut, KeyIvInit};
-use hmac::{Hmac, Mac};
+use cbc::cipher::{BlockModeEncrypt, KeyIvInit};
+use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
 
 use super::super::kdf::{message_keys, open, seal, TAG_LEN};
@@ -58,8 +58,8 @@ fn bad_padding_and_a_bad_mac_are_the_same_refusal() {
     let keys = message_keys(&MK);
     let mut body = cbc::Encryptor::<Aes256>::new_from_slices(&keys[..32], &keys[64..])
         .unwrap()
-        .encrypt_padded_vec_mut::<NoPadding>(&[0u8; 32]);
-    let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(&keys[32..64]).unwrap();
+        .encrypt_padded_vec::<NoPadding>(&[0u8; 32]);
+    let mut mac = Hmac::<Sha256>::new_from_slice(&keys[32..64]).unwrap();
     mac.update(AD);
     mac.update(&body);
     body.extend_from_slice(&mac.finalize().into_bytes()[..TAG_LEN]);

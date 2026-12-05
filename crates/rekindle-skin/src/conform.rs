@@ -6,9 +6,8 @@
 //! under 24 x 24 px (SC 2.5.8). The picker shows every skin's count
 //! ([`short_targets`]); an imported pack is not vouched for.
 //!
-//! The alternate is never a pack of its own: [`crate::builtin::validated`]
-//! refuses any bytes but a committed pack's, so it is derived at serve time
-//! from Symbiosis's committed bytes. It has its own `skin://` address
+//! The alternate is derived at serve time from Symbiosis's committed
+//! bytes. It has its own `skin://` address
 //! ([`address`]: BLAKE3 in derive-key mode over Symbiosis's address under
 //! [`DOMAIN`]), so the webview never confuses the two stylesheets, and
 //! [`served`] lays it whenever a package is served at that address.
@@ -103,10 +102,18 @@ const fn end(offset: i16, size: u16) -> NodeSpan {
 ///   bar's end) abuts `StatusChanger` (gap 0), whose target could take
 ///   only 21 px: it ends 3 px sooner, so the changer's target is 24 x 24
 ///   (x 329–353).
+/// - The chat info popup (196 px wide) lays its `ChatInfoViewButton`
+///   toggle, 13 px of art, on its last 13 px, its content
+///   (`ChatInfoContentContainer`, `IndentRight="18"`, `Popups.xml:82`) ending 5 px before
+///   it, and its resize strip `ChatInfoResizeR` (10 px, `JustX=Right` 13,
+///   `Popups.xml:59`) between them, so the toggle's target could take
+///   only 18 px: the content ends 6 px sooner (24 px from the edge) and
+///   the strip moves 11 px in (`JustX=Right` 24, x 162–172), so the
+///   toggle's target is 24 px wide (x 172–196) and meets neither.
 ///
 /// Every node, trigger and art is kept; only these spans move, in every
 /// window that holds the node.
-fn moves() -> [Move; 4] {
+fn moves() -> [Move; 6] {
     [
         Move {
             id: "ButtonMinimize",
@@ -127,6 +134,16 @@ fn moves() -> [Move; 4] {
             id: "Status",
             from: NodeSpan::Stretch { start: 5, end: 18 },
             to: NodeSpan::Stretch { start: 5, end: 21 },
+        },
+        Move {
+            id: "ChatInfoResizeR",
+            from: end(13, 10),
+            to: end(24, 10),
+        },
+        Move {
+            id: "ChatInfoContentContainer",
+            from: NodeSpan::Stretch { start: 0, end: 18 },
+            to: NodeSpan::Stretch { start: 0, end: 24 },
         },
     ]
 }
@@ -203,6 +220,14 @@ pub fn served(
     if address != self::address() {
         return manifest::served_made(p);
     }
+    check_source(bytes)?;
+    let mut m = manifest::parse(p)?;
+    relayout(&mut m)?;
+    let made = manifest::place(&mut m, p)?;
+    Ok((m, made))
+}
+
+pub(crate) fn check_source(bytes: &[u8]) -> Result<(), SkinError> {
     if bytes != source() {
         return Err(SkinError::new(
             SkinError::PACKAGE,
@@ -213,10 +238,7 @@ pub fn served(
             },
         ));
     }
-    let mut m = manifest::parse(p)?;
-    relayout(&mut m)?;
-    let made = manifest::place(&mut m, p)?;
-    Ok((m, made))
+    Ok(())
 }
 
 fn shorts(nodes: &[SkinNode]) -> u32 {
@@ -272,7 +294,7 @@ pub fn builtin_short_targets(skin_id: &str) -> Result<Option<u32>, SkinError> {
     }
     let bytes = builtin::find(pack_id(skin_id)).map_or(&[][..], |(_, b)| b.bytes);
     let p = package::read(bytes)?;
-    let n = short_targets(&served(bytes, &p, &address)?.0);
+    let n = short_targets(&crate::serve::projection::get(bytes, &p, &address)?.0);
     Ok(Some(*COUNTS[slot].get_or_init(|| n)))
 }
 

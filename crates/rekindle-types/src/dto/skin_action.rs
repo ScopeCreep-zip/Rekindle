@@ -338,6 +338,8 @@ pub enum Capability {
     /// `RoomName` field's edit). Rekindle's own: Xfire's rooms were
     /// renamed on the server.
     RenameRoom,
+    /// Editing a name through the skin's room-name field.
+    EditRoomName,
     Delete,
     DeleteSelected,
     OpenSelected,

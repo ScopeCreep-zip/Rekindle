@@ -13,6 +13,7 @@ import type { Message } from "../../stores/chat.store";
 import { communityState, setCommunityState } from "../../stores/community.store";
 import { holdEarlySendState } from "../../stores/early_send.store";
 import { linkPreviewKey, setLinkPreviews } from "../../stores/link_preview.store";
+import { getRecordEntry, setRecordEntry } from "../../stores/record-entry";
 import { addToast } from "../../stores/toast.store";
 import { transformHistoryGap, transformMessage } from "../../utils/transformers";
 
@@ -27,12 +28,14 @@ export function reduceMessages(event: CommunityEvent): boolean {
     // Keyed by (channel, message) so MessageBubble renders the card
     // under exactly the message it belongs to.
     const { channelId, messageId, url, title, description, siteName, fetchedAt } = event.data;
-    setLinkPreviews(linkPreviewKey(channelId, messageId), {
-      url,
-      title,
-      description,
-      siteName,
-      fetchedAt,
+    setLinkPreviews((draft) => {
+      setRecordEntry(draft, linkPreviewKey(channelId, messageId), {
+        url,
+        title,
+        description,
+        siteName,
+        fetchedAt,
+      });
     });
     return true;
   } else if (event.type === "channelMessageDelivered") {
@@ -41,7 +44,9 @@ export function reduceMessages(event: CommunityEvent): boolean {
     if (msgs) {
       const idx = msgs.findIndex((m) => m.serverMessageId === messageId);
       if (idx >= 0) {
-        setCommunityState("channelMessages", channelId, idx, "status", "sent");
+        setCommunityState((draft) => {
+          getRecordEntry(draft.channelMessages, channelId)[idx].status = "sent";
+        });
       }
     }
     return true;
@@ -51,7 +56,9 @@ export function reduceMessages(event: CommunityEvent): boolean {
     if (msgs) {
       const idx = msgs.findIndex((m) => m.serverMessageId === messageId);
       if (idx >= 0) {
-        setCommunityState("channelMessages", channelId, idx, "status", "failed");
+        setCommunityState((draft) => {
+          getRecordEntry(draft.channelMessages, channelId)[idx].status = "failed";
+        });
         // The network holds a newer copy of our channel page that lacks this
         // message (plan C7.13); a resend merges it back.
         addToast("Message not delivered. Resend it.", "error");
@@ -72,9 +79,12 @@ function applyAttachmentDownloaded(channel: string, attachmentId: string): void 
   if (!messages) return;
   const idx = messages.findIndex((m) => m.attachment?.attachmentId === attachmentId);
   if (idx < 0) return;
-  setCommunityState("channelMessages", channel, idx, "attachment", (att) =>
-    att ? { ...att, downloaded: true } : att
-  );
+  setCommunityState((draft) => {
+    const att = getRecordEntry(draft.channelMessages, channel)[idx].attachment;
+    getRecordEntry(draft.channelMessages, channel)[idx].attachment = att
+      ? { ...att, downloaded: true }
+      : att;
+  });
 }
 
 // ── Daemon vocabulary ──────────────────────────────────────────────
@@ -89,8 +99,12 @@ function applyEdit(channel: string, messageId: string, body: string, editedAt: n
   if (!msgs) return;
   const idx = msgs.findIndex((m) => m.serverMessageId === messageId);
   if (idx >= 0) {
-    setCommunityState("channelMessages", channel, idx, "body", body);
-    setCommunityState("channelMessages", channel, idx, "editedAt", editedAt);
+    setCommunityState((draft) => {
+      getRecordEntry(draft.channelMessages, channel)[idx].body = body;
+    });
+    setCommunityState((draft) => {
+      getRecordEntry(draft.channelMessages, channel)[idx].editedAt = editedAt;
+    });
   }
 }
 
@@ -100,20 +114,28 @@ function applyDelete(channel: string, messageId: string, removedBy: string | nul
   const msgs = communityState.channelMessages[channel];
   if (!msgs) return;
   if (removedBy === null) {
-    setCommunityState("channelMessages", channel, (prev) =>
-      prev.filter((m) => m.serverMessageId !== messageId)
-    );
+    setCommunityState((draft) => {
+      const prev = getRecordEntry(draft.channelMessages, channel);
+      setRecordEntry(
+        draft.channelMessages,
+        channel,
+        prev.filter((m) => m.serverMessageId !== messageId)
+      );
+    });
     return;
   }
   const idx = msgs.findIndex((m) => m.serverMessageId === messageId);
   if (idx < 0) return;
-  setCommunityState("channelMessages", channel, idx, (m) => ({
-    ...m,
-    body: "",
-    editedAt: undefined,
-    attachment: undefined,
-    removedBy,
-  }));
+  setCommunityState((draft) => {
+    const m = getRecordEntry(draft.channelMessages, channel)[idx];
+    Object.assign(getRecordEntry(draft.channelMessages, channel)[idx], {
+      ...m,
+      body: "",
+      editedAt: undefined,
+      attachment: undefined,
+      removedBy,
+    });
+  });
 }
 
 /// An author's channel outbox gap (`channelHistoryGap`, plan E3.3, D23): the
@@ -124,7 +146,10 @@ function applyChannelGap(channel: string, sender: string, throughSeq: number): v
   if (!msgs) return;
   if (msgs.some((m) => m.senderId === sender && m.historyGapThrough === throughSeq)) return;
   const marker = transformHistoryGap({ peerKey: sender, throughSeq });
-  setCommunityState("channelMessages", channel, (prev) => [...prev, marker]);
+  setCommunityState((draft) => {
+    const prev = getRecordEntry(draft.channelMessages, channel);
+    setRecordEntry(draft.channelMessages, channel, [...prev, marker]);
+  });
 }
 
 /// A read reached the author's head (`channelHistoryGapClosed`): the backend
@@ -138,11 +163,16 @@ function applyChannelGapClosed(community: string, sender: string, throughSeq: nu
     ) {
       continue;
     }
-    setCommunityState("channelMessages", id, (prev) =>
-      prev.filter(
-        (m) => !(m.senderId === sender && (m.historyGapThrough ?? Infinity) <= throughSeq)
-      )
-    );
+    setCommunityState((draft) => {
+      const prev = getRecordEntry(draft.channelMessages, id);
+      setRecordEntry(
+        draft.channelMessages,
+        id,
+        prev.filter(
+          (m) => !(m.senderId === sender && (m.historyGapThrough ?? Infinity) <= throughSeq)
+        )
+      );
+    });
   }
 }
 
@@ -162,17 +192,25 @@ function applyReactionAdded(
     // Add reactor to existing group
     const existing = reactions[existingIdx];
     if (!existing.reactors.includes(reactor)) {
-      setCommunityState("channelMessages", channel, idx, "reactions", existingIdx, {
-        count: existing.count + 1,
-        reactors: [...existing.reactors, reactor],
+      setCommunityState((draft) => {
+        const reaction = getRecordEntry(draft.channelMessages, channel)[idx].reactions?.[
+          existingIdx
+        ];
+        if (reaction?.emoji === emoji)
+          Object.assign(reaction, {
+            count: existing.count + 1,
+            reactors: [...existing.reactors, reactor],
+          });
       });
     }
   } else {
     // New reaction group
-    setCommunityState("channelMessages", channel, idx, "reactions", [
-      ...reactions,
-      { emoji, count: 1, reactors: [reactor] },
-    ]);
+    setCommunityState((draft) => {
+      getRecordEntry(draft.channelMessages, channel)[idx].reactions = [
+        ...reactions,
+        { emoji, count: 1, reactors: [reactor] },
+      ];
+    });
   }
 }
 
@@ -193,17 +231,19 @@ function applyReactionRemoved(
   const newReactors = existing.reactors.filter((r) => r !== reactor);
   if (newReactors.length === 0) {
     // Remove entire reaction group
-    setCommunityState(
-      "channelMessages",
-      channel,
-      idx,
-      "reactions",
-      reactions.filter((_, i) => i !== existingIdx)
-    );
+    setCommunityState((draft) => {
+      getRecordEntry(draft.channelMessages, channel)[idx].reactions = reactions.filter(
+        (_, i) => i !== existingIdx
+      );
+    });
   } else {
-    setCommunityState("channelMessages", channel, idx, "reactions", existingIdx, {
-      count: newReactors.length,
-      reactors: newReactors,
+    setCommunityState((draft) => {
+      const reaction = getRecordEntry(draft.channelMessages, channel)[idx].reactions?.[existingIdx];
+      if (reaction?.emoji === emoji)
+        Object.assign(reaction, {
+          count: newReactors.length,
+          reactors: newReactors,
+        });
     });
   }
 }
@@ -213,7 +253,9 @@ function applyPinned(channel: string, messageId: string, pinned: boolean): void 
   if (!msgs) return;
   const idx = msgs.findIndex((m) => m.serverMessageId === messageId);
   if (idx >= 0) {
-    setCommunityState("channelMessages", channel, idx, "pinned", pinned);
+    setCommunityState((draft) => {
+      getRecordEntry(draft.channelMessages, channel)[idx].pinned = pinned;
+    });
   }
 }
 
@@ -245,7 +287,10 @@ function applyNew(post: NewChannelMessage): void {
     forwardedFromAuthor: post.forwardedFromAuthor ?? null,
     forwardedFromName: post.forwardedFromName,
   };
-  setCommunityState("channelMessages", post.channel, (prev) => [...(prev ?? []), message]);
+  setCommunityState((draft) => {
+    const prev = getRecordEntry(draft.channelMessages, post.channel);
+    setRecordEntry(draft.channelMessages, post.channel, [...(prev ?? []), message]);
+  });
 }
 
 /// A channel's unread count is the Host's (`UnreadChanged`), rendered as
@@ -264,7 +309,9 @@ function applyChannelUnread(u: UnreadChanged): void {
   if (viewing && u.count > 0 && markChannelReadToLatest(communityId, channelId)) {
     return;
   }
-  setCommunityState("communities", communityId, "channels", chIdx, "unreadCount", u.count);
+  setCommunityState((draft) => {
+    getRecordEntry(draft.communities, communityId).channels[chIdx].unreadCount = u.count;
+  });
 }
 
 /// Channel-message and social events on the daemon vocabulary.
@@ -290,11 +337,17 @@ function applySendStatus(channel: string, messageId: string, state: string, reas
     return;
   }
   if (state === "failed") {
-    setCommunityState(list, channel, idx, "status", "failed");
-    setCommunityState(list, channel, idx, "failureReason", reason);
+    setCommunityState((draft) => {
+      getRecordEntry(draft[list], channel)[idx].status = "failed";
+    });
+    setCommunityState((draft) => {
+      getRecordEntry(draft[list], channel)[idx].failureReason = reason;
+    });
     addToast(reason ?? "Message not delivered. Resend it.", "error");
   } else if (state === "sent" || state === "queued" || state === "awaiting_key") {
-    setCommunityState(list, channel, idx, "status", state);
+    setCommunityState((draft) => {
+      getRecordEntry(draft[list], channel)[idx].status = state;
+    });
   }
 }
 
@@ -344,11 +397,20 @@ export function reduceSubscriptionMessages(event: CommunitySubscriptionEvent): v
       const row = transformMessage(a.row);
       const idx = rows.findIndex((r) => r.serverMessageId === a.messageId);
       if (idx >= 0) {
-        setCommunityState(list, a.streamId, idx, row);
+        setCommunityState((draft) => {
+          getRecordEntry(draft[list], a.streamId)[idx] = row;
+        });
       } else if (rows.length === 0 || row.timestamp >= rows[0].timestamp) {
-        setCommunityState(list, a.streamId, (prev) => {
-          const at = prev.findIndex((r) => r.timestamp > row.timestamp);
-          return at < 0 ? [...prev, row] : [...prev.slice(0, at), row, ...prev.slice(at)];
+        setCommunityState((draft) => {
+          const prev = getRecordEntry(draft[list], a.streamId);
+          setRecordEntry(
+            draft[list],
+            a.streamId,
+            (() => {
+              const at = prev.findIndex((r) => r.timestamp > row.timestamp);
+              return at < 0 ? [...prev, row] : [...prev.slice(0, at), row, ...prev.slice(at)];
+            })()
+          );
         });
       }
     } else if ("expressionAssetReady" in m) {
@@ -422,14 +484,28 @@ export function reduceSubscriptionTyping(event: CommunitySubscriptionEvent): voi
   if (!c) return;
 
   if ("stopped" in t) {
-    setTypingUsers(channel, (prev) => (prev ?? []).filter((x) => x.pseudonymKey !== who));
+    setTypingUsers((draft) => {
+      const prev = getRecordEntry(draft, channel);
+      setRecordEntry(
+        draft,
+        channel,
+        (prev ?? []).filter((x) => x.pseudonymKey !== who)
+      );
+    });
     return;
   }
   // The typist's name is the Host's (never empty, plan E3.4 S6/S9).
   const displayName = t.started.name;
-  setTypingUsers(channel, (prev) => {
-    const existing = prev ?? [];
-    if (existing.some((x) => x.pseudonymKey === who)) return existing;
-    return [...existing, { pseudonymKey: who, displayName }];
+  setTypingUsers((draft) => {
+    const prev = getRecordEntry(draft, channel);
+    setRecordEntry(
+      draft,
+      channel,
+      (() => {
+        const existing = prev ?? [];
+        if (existing.some((x) => x.pseudonymKey === who)) return existing;
+        return [...existing, { pseudonymKey: who, displayName }];
+      })()
+    );
   });
 }

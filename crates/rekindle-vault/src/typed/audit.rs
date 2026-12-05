@@ -13,7 +13,7 @@ use crate::{VaultKey, VaultStore};
 /// # Errors
 /// Returns `String` on vault I/O failure or RNG failure.
 pub fn load_or_create_audit_mac_key(vault: &VaultStore) -> Result<[u8; 32], String> {
-    use rand::RngCore;
+    use rand::Rng;
 
     // Distinguish three states explicitly:
     //   Ok(Some(32B)) → reuse existing key (idempotent).
@@ -44,7 +44,7 @@ pub fn load_or_create_audit_mac_key(vault: &VaultStore) -> Result<[u8; 32], Stri
         }
     }
     let mut key_bytes = [0u8; 32];
-    rand::rngs::OsRng.fill_bytes(&mut key_bytes);
+    rand::rand_core::UnwrapErr(rand::rngs::SysRng).fill_bytes(&mut key_bytes);
     vault
         .put(&VaultKey::AuditMacKey, &key_bytes)
         .map_err(|e| format!("persist audit mac key: {e}"))?;

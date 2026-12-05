@@ -31,7 +31,7 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  RUSTFLAGS: "-D warnings"
+  # Target flags preserve the checked-in platform flags.
   RUST_BACKTRACE: 1
 
 jobs:
@@ -79,7 +79,7 @@ jobs:
 
       - &linux-deps
         name: Install system deps
-        uses: ScopeCreep-zip/Rekindle/.github/actions/setup-linux-deps@a71259aefde9553bddcb7447e67ed7538bb3e821 # action content as of a71259aef
+        uses: ScopeCreep-zip/Rekindle/.github/actions/setup-linux-deps@d7811bff5e66f382d248d4d45717064a2019d4cd # action content as of d7811bff5
 
       - &rust-toolchain
         name: Install Rust toolchain
@@ -145,7 +145,7 @@ jobs:
 
       - name: Install system deps (Linux)
         if: runner.os == 'Linux'
-        uses: ScopeCreep-zip/Rekindle/.github/actions/setup-linux-deps@a71259aefde9553bddcb7447e67ed7538bb3e821 # action content as of a71259aef
+        uses: ScopeCreep-zip/Rekindle/.github/actions/setup-linux-deps@d7811bff5e66f382d248d4d45717064a2019d4cd # action content as of d7811bff5
 
       # rekindle-protocol's build.rs shells out to `capnp` for schema
       # codegen on every build — not just Linux. Matches release.yml's

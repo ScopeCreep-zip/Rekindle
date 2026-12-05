@@ -1,6 +1,7 @@
 import { commands } from "../../ipc/commands";
 import type { CommunityAuditEntry, CommunityBanView } from "../../ipc/commands/dto";
 import { communityState, setCommunityState } from "../../stores/community.store";
+import { getRecordEntry } from "../../stores/record-entry";
 import { addToast } from "../../stores/toast.store";
 import { errorMessage } from "../../utils/error";
 
@@ -10,9 +11,12 @@ export async function handleRemoveCommunityMember(
 ): Promise<void> {
   try {
     await commands.removeCommunityMember(communityId, pseudonymKey);
-    setCommunityState("communities", communityId, "members", (members) =>
-      members.filter((m) => m.pseudonymKey !== pseudonymKey)
-    );
+    setCommunityState((draft) => {
+      const members = getRecordEntry(draft.communities, communityId).members;
+      getRecordEntry(draft.communities, communityId).members = members.filter(
+        (m) => m.pseudonymKey !== pseudonymKey
+      );
+    });
   } catch (e) {
     console.error("Failed to remove community member:", e);
     addToast("Failed to remove member", "error");
@@ -27,10 +31,14 @@ export async function handleUpdateCommunityInfo(
   try {
     await commands.updateCommunityInfo(communityId, name, description);
     if (name !== null) {
-      setCommunityState("communities", communityId, "name", name);
+      setCommunityState((draft) => {
+        getRecordEntry(draft.communities, communityId).name = name;
+      });
     }
     if (description !== null) {
-      setCommunityState("communities", communityId, "description", description);
+      setCommunityState((draft) => {
+        getRecordEntry(draft.communities, communityId).description = description;
+      });
     }
   } catch (e) {
     console.error("Failed to update community info:", e);
@@ -41,9 +49,12 @@ export async function handleUpdateCommunityInfo(
 export async function handleBanMember(communityId: string, pseudonymKey: string): Promise<void> {
   try {
     await commands.banMember(communityId, pseudonymKey);
-    setCommunityState("communities", communityId, "members", (members) =>
-      members.filter((m) => m.pseudonymKey !== pseudonymKey)
-    );
+    setCommunityState((draft) => {
+      const members = getRecordEntry(draft.communities, communityId).members;
+      getRecordEntry(draft.communities, communityId).members = members.filter(
+        (m) => m.pseudonymKey !== pseudonymKey
+      );
+    });
   } catch (e) {
     console.error("Failed to ban member:", e);
     addToast("Failed to ban member", "error");
@@ -144,7 +155,9 @@ export async function handleTimeoutMember(
     if (community) {
       const idx = community.members.findIndex((m) => m.pseudonymKey === pseudonymKey);
       if (idx >= 0) {
-        setCommunityState("communities", communityId, "members", idx, "timeoutUntil", timeoutUntil);
+        setCommunityState((draft) => {
+          getRecordEntry(draft.communities, communityId).members[idx].timeoutUntil = timeoutUntil;
+        });
       }
     }
   } catch (e) {
@@ -164,7 +177,9 @@ export async function handleRemoveTimeout(
     if (community) {
       const idx = community.members.findIndex((m) => m.pseudonymKey === pseudonymKey);
       if (idx >= 0) {
-        setCommunityState("communities", communityId, "members", idx, "timeoutUntil", null);
+        setCommunityState((draft) => {
+          getRecordEntry(draft.communities, communityId).members[idx].timeoutUntil = null;
+        });
       }
     }
   } catch (e) {

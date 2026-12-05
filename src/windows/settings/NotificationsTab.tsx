@@ -1,4 +1,4 @@
-import { type Component, createSignal, createUniqueId, onMount, Show } from "solid-js";
+import { type Component, createSignal, createUniqueId, onSettled, Show } from "solid-js";
 import { handleSaveSettings } from "../../actions/settings.actions";
 import FormField from "../../components/common/FormField";
 import SettingsSelect, { type SettingsSelectOption } from "../../components/common/SettingsSelect";
@@ -33,32 +33,34 @@ const NotificationsTab: Component = () => {
   // before the answer arrived was overwritten by it (walk row ST22).
   const [dndLoaded, setDndLoaded] = createSignal(false);
 
-  onMount(() => {
-    commands
-      .getLinkPreviewsEnabled()
-      .then((on) => {
-        setLinkPreviewsEnabled(on);
-      })
-      .catch((e) => {
-        console.error("Failed to load link-previews setting:", e);
-      });
-    commands
-      .getDoNotDisturb()
-      .then((on) => {
-        setDnd(on);
-        setDndLoaded(true);
-      })
-      .catch((e) => {
-        console.error("Failed to load DND:", e);
-      });
-    commands
-      .getQuietHours()
-      .then((stored) => {
-        setQh(stored);
-      })
-      .catch((e) => {
-        console.error("Failed to load quiet hours:", e);
-      });
+  onSettled(() => {
+    void (() => {
+      commands
+        .getLinkPreviewsEnabled()
+        .then((on) => {
+          setLinkPreviewsEnabled(on);
+        })
+        .catch((e) => {
+          console.error("Failed to load link-previews setting:", e);
+        });
+      commands
+        .getDoNotDisturb()
+        .then((on) => {
+          setDnd(on);
+          setDndLoaded(true);
+        })
+        .catch((e) => {
+          console.error("Failed to load DND:", e);
+        });
+      commands
+        .getQuietHours()
+        .then((stored) => {
+          setQh(stored);
+        })
+        .catch((e) => {
+          console.error("Failed to load quiet hours:", e);
+        });
+    })();
   });
 
   function handleToggle(key: keyof typeof settingsState): void {

@@ -277,8 +277,8 @@ pub async fn handle_decline_received<D: CallSignalingDeps + ?Sized>(
     let registry = deps.registry();
     let removed = registry
         .get(call_id)
-        .filter(|c| c.peer_pubkey == sender_hex)
-        .is_some()
+        .as_ref()
+        .is_some_and(|c| c.peer_pubkey == sender_hex)
         && registry.remove(call_id).is_some();
     if removed {
         deps.settle_call_invite(call_id, true).await;

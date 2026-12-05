@@ -2,7 +2,7 @@
 //! (plan C7.9a, D4 "own routes react to `RouteChange`"). One per node, like
 //! `RouteImports`.
 //!
-//! veilid-core 0.5.8 (the pinned fork, ADR 0017), checked in source:
+//! veilid-core 0.5.8 (ADR 0025), checked in source:
 //! - `RouteChange.dead_routes` lists routes that died **or were released**
 //!   (`veilid_api/types/veilid_state.rs:272-278`), so a dead route is forgotten, never
 //!   released: releasing an id Veilid no longer knows is `InvalidArgument`,
@@ -21,6 +21,9 @@
 //! paired). Logout releases the session's routes and allocates fresh ones
 //! for the next login: a route is never shared by two identities, which
 //! would link them.
+
+#[path = "retired_routes.rs"]
+mod retired_routes;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -77,6 +80,11 @@ struct Live<Id> {
     at: tokio::time::Instant,
 }
 
+struct Retired<Id> {
+    live: Live<Id>,
+    drain_until: Option<tokio::time::Instant>,
+}
+
 struct Slot<Id> {
     class: RouteClass,
     wanted: AtomicBool,
@@ -87,7 +95,7 @@ struct Slot<Id> {
     /// Routes [`OwnRoutes::replace`] took out of service that peers may
     /// still hold: kept allocated until [`OwnRoutes::release_retired`]
     /// (plan RH1r-c O4).
-    retiring: Mutex<Vec<Live<Id>>>,
+    retiring: Mutex<Vec<Retired<Id>>>,
     /// Followed by the route publisher, the member-routes loop and each
     /// [`OwnRoutes::available`] wait, each through its own watch (RK1).
     state: OrderedWatch<RouteState>,
@@ -247,7 +255,9 @@ impl<A: RouteAllocator> OwnRoutes<A> {
         for class in CLASSES {
             let slot = self.slot(class);
             // Veilid released a dead retiring route itself.
-            slot.retiring.lock().retain(|live| !dead.contains(&live.id));
+            slot.retiring
+                .lock()
+                .retain(|entry| !dead.contains(&entry.live.id));
             let died = {
                 let mut current = slot.current.lock();
                 let hit = current.as_ref().is_some_and(|live| dead.contains(&live.id));
@@ -283,7 +293,10 @@ impl<A: RouteAllocator> OwnRoutes<A> {
             ?class,
             "own route rotated on evidence; allocating a replacement"
         );
-        slot.retiring.lock().push(old);
+        slot.retiring.lock().push(Retired {
+            live: old,
+            drain_until: None,
+        });
         self.downs.lost(class, false);
         slot.after_loss();
         self.start(class);
@@ -371,15 +384,6 @@ impl<A: RouteAllocator> OwnRoutes<A> {
         );
     }
 
-    /// Release the routes of `class` that [`Self::replace`] retired, once
-    /// their replacement is published (O4).
-    pub fn release_retired(&self, class: RouteClass) {
-        let retired: Vec<Live<A::Id>> = std::mem::take(&mut *self.slot(class).retiring.lock());
-        for live in retired {
-            self.alloc.release(&live.id);
-        }
-    }
-
     /// How many retired routes of `class` are still allocated.
     #[must_use]
     pub fn retiring(&self, class: RouteClass) -> usize {
@@ -402,7 +406,10 @@ impl<A: RouteAllocator> OwnRoutes<A> {
         if let Some(live) = slot.current.lock().take() {
             self.alloc.release(&live.id);
         }
-        self.release_retired(class);
+        let retired = std::mem::take(&mut *slot.retiring.lock());
+        for entry in retired {
+            self.alloc.release(&entry.live.id);
+        }
         self.downs.reset(class);
         slot.state.send_replace(RouteState::Idle);
     }
@@ -475,7 +482,7 @@ impl<A: RouteAllocator> OwnRoutes<A> {
     /// Allocate until the route is up,
     /// the class is not wanted, Veilid fails for good, or `stop`.
     async fn allocate_until_done(
-        &self,
+        self: &Arc<Self>,
         class: RouteClass,
         stop: &tokio_util::sync::CancellationToken,
     ) {
@@ -533,6 +540,9 @@ impl<A: RouteAllocator> OwnRoutes<A> {
                     }
                     let down_s = self.downs.up(class).map(|d| d.as_secs());
                     tracing::info!(class = ?slot.class, blob_len = blob.len(), ?down_s, "own route allocated");
+                    if class == RouteClass::Media {
+                        self.release_retired(class, &blob);
+                    }
                     slot.state.send_replace(RouteState::Available { blob });
                     backoff = self.backoff_min;
                 }

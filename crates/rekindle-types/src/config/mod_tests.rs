@@ -21,20 +21,13 @@ fn network_keys_are_snake_case_and_strict() {
     )
     .unwrap();
     assert_eq!(parsed.gossip_ttl, 7);
-    assert_eq!(parsed.safety.voice.hop_count, ANONYMITY_HOP_FLOOR);
     assert!(toml::from_str::<TransportConfig>("gossipTtl = 1").is_err());
     assert!(toml::from_str::<TransportConfig>("storage_dir = \"/x\"").is_err());
     assert!(toml::from_str::<TransportConfig>("[safety.text]\nhops = 3").is_err());
 }
 
 #[test]
-fn validation_refuses_hops_below_the_floor() {
-    let mut cfg = TransportConfig::default();
-    cfg.safety.dht.hop_count = ANONYMITY_HOP_FLOOR - 1;
-    let err = cfg.validate().unwrap_err();
-    assert_eq!(err.key(), "network.safety.dht.hop_count");
-    cfg.safety.dht.hop_count = MAX_ROUTE_HOP_COUNT + 1;
-    assert!(cfg.validate().is_err());
+fn validates_namespace_and_gossip_ttl() {
     let mut cfg = TransportConfig {
         namespace: "has space".into(),
         ..TransportConfig::default()
@@ -48,28 +41,23 @@ fn validation_refuses_hops_below_the_floor() {
 #[test]
 fn safety_profile_defaults() {
     let text = SafetyProfile::default_text();
-    assert_eq!(text.hop_count, ANONYMITY_HOP_FLOOR);
     assert_eq!(text.stability, StabilityPreference::Reliable);
 
     // Voice rides the same anonymity floor as text; only its
     // stability/sequencing differ (lowest-latency *within* the floor).
     let voice = SafetyProfile::default_voice();
-    assert_eq!(voice.hop_count, ANONYMITY_HOP_FLOOR);
     assert_eq!(voice.stability, StabilityPreference::LowLatency);
     assert_eq!(voice.sequencing, SequencingPreference::NoPreference);
 }
 
 #[test]
-fn every_class_default_is_at_or_above_the_floor() {
-    for p in [
-        SafetyProfile::default_text(),
-        SafetyProfile::default_voice(),
-        SafetyProfile::default_dht(),
-        SafetyProfile::default_rpc(),
+fn stale_route_depth_keys_are_rejected() {
+    for (input, key) in [
+        ("[safety.text]\nhop_count = 3", "hop_count"),
+        ("[veilid]\nroute_hop_count = 4", "route_hop_count"),
     ] {
-        assert!(
-            p.hop_count >= ANONYMITY_HOP_FLOOR,
-            "no data class may route below the anonymity floor",
-        );
+        let error = toml::from_str::<TransportConfig>(input).unwrap_err();
+        assert!(error.to_string().contains(key));
     }
+    assert_eq!(answer_wait(), std::time::Duration::from_secs(7));
 }

@@ -45,7 +45,7 @@ fn the_defaults_pass_every_pair_and_export() {
     let r = report(&draft(BTreeMap::new())).unwrap();
     assert!(r.pairs.len() > 100, "{} pairs", r.pairs.len());
     assert!(r.pairs.iter().all(|p| p.pass && p.suggestion.is_none()));
-    assert!(r.failures.is_empty(), "{:?}", r.failures);
+    assert_eq!(r.failures.len(), 0, "{:?}", r.failures);
     assert!(r.exportable);
     assert!(r.tokens_css.starts_with("@layer skin {"));
     assert!(r.tokens.iter().any(|t| t.id == "accent.text" && !t.set));
@@ -61,7 +61,7 @@ fn a_failing_pair_blocks_export_and_its_suggestion_fixes_it() {
     let r = report(&d).unwrap();
     assert!(!r.exportable);
     let bad: Vec<_> = r.pairs.iter().filter(|p| !p.pass).collect();
-    assert!(!bad.is_empty());
+    assert_ne!(bad.len(), 0);
     let first = bad[0];
     assert_eq!(first.fg, "accent.text");
     assert!(first.ratio_x100 < first.required_x100);
@@ -162,7 +162,7 @@ fn a_derived_export_credits_its_source_and_keeps_its_regions() {
         m.regions.keys().collect::<Vec<_>>(),
         source.regions.keys().collect::<Vec<_>>()
     );
-    assert!(!m.regions.is_empty(), "symbiosis paints regions");
+    assert_ne!(m.regions.len(), 0, "symbiosis paints regions");
     // A licence that is not an SPDX expression is stated as its text.
     assert!(matches!(
         license_of("Free for non-commercial use."),
@@ -230,24 +230,14 @@ fn every_builtin_started_as_a_draft_passes_and_asks_only_for_its_author() {
         let mut d = from_package(pack.id, pack.bytes).unwrap();
         let r = report(&d).unwrap();
         let bad: Vec<_> = r.pairs.iter().filter(|p| !p.pass).collect();
-        assert!(bad.is_empty(), "builtin:{} {bad:?}", pack.id);
+        assert_eq!(bad.len(), 0, "builtin:{} {bad:?}", pack.id);
         // The missing author is the required field, not a failing check.
-        assert!(
-            r.failures.is_empty(),
-            "builtin:{} {:?}",
-            pack.id,
-            r.failures
-        );
+        assert_eq!(r.failures.len(), 0, "builtin:{} {:?}", pack.id, r.failures);
         assert_eq!(r.author_required.as_deref(), Some(NO_AUTHOR));
         assert!(!r.exportable, "builtin:{} exports with no author", pack.id);
         d.author = "Bea".to_owned();
         let r = report(&d).unwrap();
-        assert!(
-            r.failures.is_empty(),
-            "builtin:{} {:?}",
-            pack.id,
-            r.failures
-        );
+        assert_eq!(r.failures.len(), 0, "builtin:{} {:?}", pack.id, r.failures);
         assert_eq!(r.author_required, None, "builtin:{}", pack.id);
         assert!(r.exportable, "builtin:{}", pack.id);
         let assets = Assets {

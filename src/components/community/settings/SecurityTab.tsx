@@ -1,8 +1,8 @@
 import {
   type Component,
-  createEffect,
   createMemo,
   createSignal,
+  createTrackedEffect,
   createUniqueId,
   Show,
 } from "solid-js";
@@ -52,7 +52,7 @@ const SecurityTab: Component<SecurityTabProps> = (props) => {
   // limit per Veilid; documented at architecture line 126).
   const isHighestSegmentFull = createMemo(() => (props.community.members?.length ?? 0) >= 255);
 
-  createEffect(() => {
+  createTrackedEffect(() => {
     if (props.community.id) {
       void commands
         .getCommunityPolicy(props.community.id)

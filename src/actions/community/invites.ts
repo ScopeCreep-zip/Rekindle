@@ -1,6 +1,7 @@
 import { commands } from "../../ipc/commands";
 import type { InviteCreated, InviteDto } from "../../ipc/commands/dto";
 import { communityState, setCommunityState } from "../../stores/community.store";
+import { getRecordEntry, setRecordEntry } from "../../stores/record-entry";
 import { addToast } from "../../stores/toast.store";
 
 export async function handleCreateCommunityInvite(
@@ -28,9 +29,14 @@ export async function handleRevokeCommunityInvite(
   try {
     await commands.revokeCommunityInvite(communityId, inviteId);
     // Optimistic store removal
-    setCommunityState("communityInvites", communityId, (prev) =>
-      (prev ?? []).filter((inv) => inv.inviteId !== inviteId)
-    );
+    setCommunityState((draft) => {
+      const prev = getRecordEntry(draft.communityInvites, communityId);
+      setRecordEntry(
+        draft.communityInvites,
+        communityId,
+        (prev ?? []).filter((inv) => inv.inviteId !== inviteId)
+      );
+    });
     return true;
   } catch (err) {
     console.error("[Community] Failed to revoke invite:", err);
@@ -57,7 +63,9 @@ export async function handleListCommunityInvites(
   try {
     const invites = await commands.listCommunityInvites(communityId);
     if (inviteReads.get(communityId) === read) {
-      setCommunityState("communityInvites", communityId, invites);
+      setCommunityState((draft) => {
+        setRecordEntry(draft.communityInvites, communityId, invites);
+      });
     }
     return invites;
   } catch (err) {

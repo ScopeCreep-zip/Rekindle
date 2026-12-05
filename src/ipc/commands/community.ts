@@ -237,7 +237,7 @@ export const communityCommands = {
   createCommunityWithCoCreators: (name: string, coCreators: string[]) =>
     hostInvoke<CommunityCreated>("create_community", { name, coCreators }),
   /// Read once the window's event stream is live (plan VI1's pattern).
-  getCoCreation: () => invoke<CoCreationSnapshot>("get_co_creation"),
+  getCoCreation: () => hostInvoke<CoCreationSnapshot>("get_co_creation"),
   /// Re-creates the community under a new anchor naming it as
   /// predecessor, with us as sole creator, and offers it (plan E3.2 S7s.4);
   /// `continuing` (pseudonym hex) get a sealed invite, absent every member.

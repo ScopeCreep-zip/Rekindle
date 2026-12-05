@@ -1,4 +1,5 @@
-import { type Component, createEffect, createSignal, type JSX, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { type Component, createSignal, createTrackedEffect, Show } from "solid-js";
 import LoadingButton from "./LoadingButton";
 import Modal from "./Modal";
 
@@ -24,7 +25,7 @@ const SimpleInputModal: Component<SimpleInputModalProps> = (props) => {
   const [error, setError] = createSignal<string | null>(null);
   const [submitting, setSubmitting] = createSignal(false);
 
-  createEffect(() => {
+  createTrackedEffect(() => {
     if (props.isOpen) {
       setValue(props.initialValue ?? "");
       setSecondary(props.secondaryInitialValue ?? "");

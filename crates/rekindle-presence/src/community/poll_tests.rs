@@ -60,7 +60,10 @@ async fn no_credentials_returns_community_not_found() {
     assert_eq!(st.calls_ensure_registry, vec!["c1".to_string()]);
     // presence_credentials is not called when the registry path
     // bailed.
-    assert!(st.calls_presence_credentials.is_empty());
+    assert_eq!(
+        st.calls_presence_credentials,
+        [] as [std::string::String; 0]
+    );
 }
 
 #[tokio::test]
@@ -96,8 +99,8 @@ async fn a_refresh_reads_the_rows_and_never_writes_ours() {
     }
     {
         let st = deps.state.lock();
-        assert!(st.calls_write_registry.is_empty(), "no row written");
-        assert!(st.calls_compute_history.is_empty(), "no history ad built");
+        assert_eq!(st.calls_write_registry.len(), 0, "no row written");
+        assert_eq!(st.calls_compute_history.len(), 0, "no history ad built");
         assert_eq!(st.calls_scan_segment.len(), 45, "every change is read");
         assert_eq!(st.calls_apply_member_state.len(), 45);
     }

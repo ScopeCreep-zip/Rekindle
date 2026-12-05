@@ -35,7 +35,7 @@ fn every_model_pair_resolves_on_the_registry_defaults() {
         let pairs = model_pairs(&resolved);
         assert!(pairs.len() > 100);
         let bad: Vec<_> = pairs.iter().filter_map(|p| p.as_ref().err()).collect();
-        assert!(bad.is_empty(), "{}: {bad:?}", base.key());
+        assert_eq!(bad.len(), 0, "{}: {bad:?}", base.key());
     }
 }
 
@@ -73,7 +73,7 @@ fn the_validator_refuses_a_skin_whose_tint_pair_fails() {
     .collect();
     let resolved = resolve(ENTRIES, base, &tokens);
     let all = failures(base, &resolved);
-    assert!(!all.is_empty(), "the tint pair passes");
+    assert_ne!(all.len(), 0, "the tint pair passes");
     assert!(all.iter().all(is_model), "{all:?}");
     assert_eq!(all, model_failures(&resolved));
     assert!(

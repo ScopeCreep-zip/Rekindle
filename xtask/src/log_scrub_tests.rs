@@ -28,7 +28,7 @@ fn allows_a_subscriber_through_the_scrubber() {
                 .init();
         }
     ";
-    assert!(scan_subscribers("f.rs", ok).is_empty());
+    assert_eq!(scan_subscribers("f.rs", ok), [] as [std::string::String; 0]);
 }
 
 #[test]
@@ -45,7 +45,10 @@ fn skips_test_code() {
             tracing_subscriber::fmt().init();
         }
     ";
-    assert!(scan_subscribers("f.rs", test_only).is_empty());
+    assert_eq!(
+        scan_subscribers("f.rs", test_only),
+        [] as [std::string::String; 0]
+    );
 }
 
 #[test]

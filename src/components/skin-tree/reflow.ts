@@ -1,0 +1,187 @@
+import type {
+  Edge,
+  ReflowArt,
+  ReflowNode,
+  ReflowSection,
+  ShellNode,
+  SkinReflow,
+} from "../../ipc/commands/dto_skin_tree";
+import { pressAction } from "./nodeQueries";
+
+/**
+ * The reflowed layout of a skin's window (ADR 0024): the same served tree,
+ * its controls placed in flow by the Host's semantic sections instead of
+ * the pack's coordinates. What a node is and does stays the tree's; this
+ * file only chooses which nodes stand in the flow and what art they draw.
+ */
+
+/** The sections in the order the flow lays them; `frame` holds no control. */
+const FLOW_SECTIONS: ReflowSection[] = [
+  "title",
+  "controls",
+  "tabs",
+  "content",
+  "composer",
+  "actions",
+];
+
+/** Roles that stand in the flow themselves; their children (parts, titles, views) go inside them. */
+const FLOW_ROLES = new Set<ShellNode["role"]["kind"]>([
+  "button",
+  "tab",
+  // A view's caption (the Host's title, no press): display text in the flow.
+  "viewTitle",
+  "knob",
+  "windowButton",
+  "menuBar",
+  "menuTitle",
+  "nameField",
+  "statusText",
+  "statusList",
+  "chatTitle",
+  "titleBar",
+  "tabStrip",
+  "views",
+  "view",
+  "infoView",
+  "slot",
+  "adArea",
+  "buttonBar",
+  "buttonRow",
+  "talkingState",
+  "roomName",
+  "consoleLabel",
+  "lamp",
+  "logo",
+  "drag",
+]);
+
+function edgeOf(n: ShellNode): Edge | undefined {
+  const t = (n.triggers ?? []).find((t) => t.run.kind === "resize");
+  return t?.run.kind === "resize" ? t.run.arg : undefined;
+}
+
+/** Whether `n` is a control: a flow role, or any node a press acts on. */
+function standsInFlow(n: ShellNode): boolean {
+  if (FLOW_ROLES.has(n.role.kind)) return true;
+  return pressAction(n) !== undefined;
+}
+
+function index(nodes: ShellNode[], into = new Map<string, ShellNode>()): Map<string, ShellNode> {
+  for (const n of nodes) {
+    into.set(n.id, n);
+    index(n.children ?? [], into);
+  }
+  return into;
+}
+
+/** One window's flow: each section's top-level items in served order, and its resize grips. */
+export interface Flow {
+  sections: { section: ReflowSection; nodes: ShellNode[] }[];
+  grips: { edge: Edge; node: ShellNode }[];
+  /** Nodes drawn in their own place (the grips, the window controls): never again inside their container. */
+  elsewhere: Set<string>;
+  /** Each node’s presentation as served by the Host. */
+  served: Map<string, ReflowNode>;
+}
+
+/**
+ * The flow for `reflow` over `root`: every node the Host places outside the
+ * frame that is a control, unless an ancestor already stands in the flow
+ * (then it is drawn inside that one, with its owner: parts stay with their
+ * button). Every applicable control is kept; none is dropped for fit. The
+ * frame's resize edges become the rectangular window's grips.
+ */
+export function flowOf(
+  reflow: SkinReflow,
+  root: ShellNode[],
+  parent: Map<string, ShellNode>
+): Flow {
+  const byId = index(root);
+  const placed = new Set<string>();
+  const served = new Map(reflow.nodes.map((r) => [r.id, r]));
+  const inFlow = (n: ShellNode): boolean => {
+    const entry = served.get(n.id);
+    return (
+      entry !== undefined && entry.section !== "frame" && entry.show !== "none" && standsInFlow(n)
+    );
+  };
+  const ancestorInFlow = (n: ShellNode): boolean => {
+    for (let p = parent.get(n.id); p; p = parent.get(p.id)) {
+      if (inFlow(p)) return true;
+    }
+    return false;
+  };
+  // A window control stands in the title row's controls wherever the pack
+  // nests it (a MenuBar); its parts stay inside it.
+  const control = (n: ShellNode): boolean => served.get(n.id)?.section === "controls";
+  const ancestorControl = (n: ShellNode): boolean => {
+    for (let p = parent.get(n.id); p; p = parent.get(p.id)) {
+      if (control(p)) return true;
+    }
+    return false;
+  };
+  const bySection = new Map<ReflowSection, ShellNode[]>(FLOW_SECTIONS.map((s) => [s, []]));
+  const grips: Flow["grips"] = [];
+  for (const r of reflow.nodes) {
+    const n = byId.get(r.id);
+    if (!n || placed.has(n.id)) continue;
+    const edge = edgeOf(n);
+    if (edge !== undefined) {
+      grips.push({ edge, node: n });
+      placed.add(n.id);
+      continue;
+    }
+    if (inFlow(n) && control(n) && !ancestorControl(n)) {
+      bySection.get("controls")?.push(n);
+      placed.add(n.id);
+      continue;
+    }
+    if (!inFlow(n) || ancestorInFlow(n)) continue;
+    bySection.get(r.section)?.push(n);
+    placed.add(n.id);
+  }
+  return {
+    sections: FLOW_SECTIONS.map((section) => ({ section, nodes: bySection.get(section) ?? [] })),
+    grips,
+    elsewhere: new Set([
+      ...grips.map((g) => g.node.id),
+      ...(bySection.get("controls") ?? []).map((n) => n.id),
+    ]),
+    served,
+  };
+}
+
+/** The art states the reflow sheet switches on (`skin-reflow.css`). */
+const ART_STATES = [
+  "hover",
+  "down",
+  "selected",
+  "disabled",
+  "talking",
+  "ringing",
+  "muted",
+] as const;
+
+/**
+ * `art` as the custom properties the reflow sheet draws: each piece at its
+ * intrinsic size (`--reflow-art-w/-h`), the normal image and every state
+ * image the pack gives, and the refused image. Undefined for a node with
+ * no art (it shows its Host label instead).
+ */
+export function artVars(art: ReflowArt | undefined): Record<string, string> | undefined {
+  if (!art) return undefined;
+  const { normal } = art;
+  const vars: Record<string, string> = {
+    "--reflow-art": `url("${normal.image}")`,
+    "--reflow-art-w": `${normal.width}px`,
+    "--reflow-art-h": `${normal.height}px`,
+  };
+  for (const state of ART_STATES) {
+    const piece = art.states[state];
+    if (piece) vars[`--reflow-art-${state}`] = `url("${piece.image}")`;
+  }
+  const { refused } = art;
+  if (refused) vars["--reflow-art-refused"] = `url("${refused.image}")`;
+  return vars;
+}

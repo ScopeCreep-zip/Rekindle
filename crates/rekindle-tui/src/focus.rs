@@ -61,7 +61,7 @@ impl FocusRing {
     /// The first slot is focused initially.
     /// Panics if `slots` is empty.
     pub fn new(slots: Vec<FocusId>) -> Self {
-        assert!(!slots.is_empty(), "FocusRing requires at least one slot");
+        assert_ne!(slots.len(), 0, "FocusRing requires at least one slot");
         Self { slots, current: 0 }
     }
 

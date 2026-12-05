@@ -2,8 +2,9 @@
 // sources; their NOTICE.md and OFL-Outfit.txt) as static SVG elements, so
 // it draws in full colour with no innerHTML (threat model 5b W1). A change
 // to the art is made in the .svg and transcribed again.
+
+import { Dynamic } from "@solidjs/web";
 import type { Component } from "solid-js";
-import { Dynamic } from "solid-js/web";
 import type { BrandGlyphName } from "../../ipc/commands/dto";
 
 /** The full flame. */

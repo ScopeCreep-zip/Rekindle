@@ -78,7 +78,7 @@ pub fn derive_call_key(
 /// needs to keep it across the request/reply round-trip.
 #[must_use]
 pub fn fresh_keypair() -> (StaticSecret, [u8; 32]) {
-    let secret = StaticSecret::random_from_rng(rand::rngs::OsRng);
+    let secret = StaticSecret::random();
     let public = PublicKey::from(&secret);
     (secret, public.to_bytes())
 }

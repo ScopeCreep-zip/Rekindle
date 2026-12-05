@@ -184,7 +184,7 @@ fn a_non_bitmap_image_is_dropped_and_named() {
         "{}",
         imp.notice
     );
-    assert!(read(&tree).unwrap().regions.is_empty());
+    assert_eq!(read(&tree).unwrap().regions.len(), 0);
     // A Clist_modern JPEG atlas: refused as the validator refuses JPEG.
     let mut tree = msf_tree(&MSF.replace("atlas.png", "back.jpg"));
     tree.insert(
@@ -195,7 +195,7 @@ fn a_non_bitmap_image_is_dropped_and_named() {
     assert!(imp
         .notice
         .contains("$$Window: back.jpg: JPEG, which the image validator refuses"));
-    assert!(read(&tree).unwrap().regions.is_empty());
+    assert_eq!(read(&tree).unwrap().regions.len(), 0);
 }
 
 /// A TGA: header (a 3-byte image ID, skipped by its length), then `body`.
@@ -266,7 +266,7 @@ fn a_clist_tga_atlas_imports_as_window_frame() {
     let win = &rd.regions["window.frame"].images[&RegionState::Normal];
     assert_eq!(win.dimensions(), (20, 20));
     assert_eq!(win.get_pixel(3, 7), &PIXEL);
-    assert!(rd.unread.is_empty(), "{:?}", rd.unread);
+    assert_eq!(rd.unread.len(), 0, "{:?}", rd.unread);
     assert!(
         imp.notice
             .contains("Normal: 20x20 px from $$Window atlas.tga"),

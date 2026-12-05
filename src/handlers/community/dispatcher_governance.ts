@@ -1,5 +1,4 @@
-import { batch } from "solid-js";
-import { produce, reconcile } from "solid-js/store";
+import { reconcile } from "solid-js";
 import { handleLoadChannelThreads } from "../../actions/community/events_threads";
 import { handleListCommunityInvites } from "../../actions/community/invites";
 import {
@@ -20,6 +19,7 @@ import {
   applyDeviceReEnrolRead,
   deviceReEnrolMark,
 } from "../../stores/device_reenrol.store";
+import { deleteRecordEntry, getRecordEntry, setRecordEntry } from "../../stores/record-entry";
 import { applySuccessorEvent } from "../../stores/successor.store";
 import { transformChannel, transformMember } from "../../utils/transformers";
 import { withCommunity } from "./community_reread";
@@ -35,7 +35,7 @@ const permissionReads = new WeakMap<Community, { rebuild: boolean }>();
 
 function readCommunityPermissions(community: string, rebuild: boolean): void {
   const row = communityState.communities[community];
-  if (!row) return;
+  if (!row || row.withdrawn) return;
   const read = { rebuild: rebuild || permissionReads.get(row)?.rebuild === true };
   permissionReads.set(row, read);
   const reEnrolMark = deviceReEnrolMark(community);
@@ -44,28 +44,27 @@ function readCommunityPermissions(community: string, rebuild: boolean): void {
     .getCommunityDetails()
     .then((details) => {
       const detail = details.find((d) => d.id === community);
-      if (communityState.communities[community] !== row || permissionReads.get(row) !== read)
+      if (
+        communityState.communities[community] !== row ||
+        row.withdrawn ||
+        permissionReads.get(row) !== read
+      )
         return;
       if (!detail) {
         warnCommunityReadFailure(read.rebuild, "missing_detail");
         return;
       }
       permissionReads.delete(row);
-      batch(() => {
-        setCommunityState("communities", community, "myPermissions", detail.myPermissions);
-        setCommunityState("communities", community, "denied", reconcile(detail.denied ?? {}));
-        setCommunityState(
-          "communities",
-          community,
-          "myChannelPermissions",
-          detail.myChannelPermissions
-        );
-        setCommunityState("communities", community, "weAreCreator", detail.weAreCreator);
-        setCommunityState("communities", community, "deviceStatus", detail.deviceStatus);
-        applyDeviceReEnrolRead(community, reEnrolMark, detail.deviceReEnrol);
+      const unread = new Map(row.channels.map((channel) => [channel.id, channel.unreadCount]));
+      setCommunityState((draft) => {
+        const current = getRecordEntry(draft.communities, community);
+        current.myPermissions = detail.myPermissions;
+        reconcile(detail.denied ?? {})(current.denied);
+        current.myChannelPermissions = detail.myChannelPermissions;
+        current.weAreCreator = detail.weAreCreator;
+        current.deviceStatus = detail.deviceStatus;
         if (read.rebuild) {
-          const unread = new Map(row.channels.map((channel) => [channel.id, channel.unreadCount]));
-          setCommunityState("communities", community, {
+          Object.assign(current, {
             name: detail.name,
             description: detail.description ?? null,
             roles: detail.roles ?? [],
@@ -78,20 +77,16 @@ function readCommunityPermissions(community: string, rebuild: boolean): void {
             mekGeneration: detail.mekGeneration ?? 0,
             removed: detail.removed ?? null,
           });
-          return;
-        }
-        // A permission-only event doesn't replace the rest of a channel.
-        for (const ch of detail.channels) {
-          setCommunityState(
-            "communities",
-            community,
-            "channels",
-            (c) => c.id === ch.id,
-            "denied",
-            reconcile(ch.denied ?? {})
-          );
+        } else {
+          // A permission-only event doesn't replace the rest of a channel.
+          for (const ch of detail.channels) {
+            for (const channel of current.channels.filter((c) => c.id === ch.id)) {
+              reconcile(ch.denied ?? {})(channel.denied);
+            }
+          }
         }
       });
+      applyDeviceReEnrolRead(community, reEnrolMark, detail.deviceReEnrol);
     })
     .catch(() => {
       if (communityState.communities[community] === row && permissionReads.get(row) === read)
@@ -138,12 +133,13 @@ function applyGovernance(g: GovernanceEvent): void {
   // S7d-keys.10: the writes the unlock barrier holds, as the Host labels them.
   if ("catchUp" in g) {
     const { community, catchingUp, pending, deviceReEnrol } = g.catchUp;
-    if (communityState.communities[community]?.withdrawn) return;
-    batch(() => {
-      setCommunityState("communities", community, "catchUp", { catchingUp, pending });
-      // Sent on hold and release, with `pending` empty too.
-      applyDeviceReEnrolEvent(community, deviceReEnrol);
+    const row = communityState.communities[community];
+    if (!row || row.withdrawn) return;
+    setCommunityState((draft) => {
+      getRecordEntry(draft.communities, community).catchUp = { catchingUp, pending };
     });
+    // Sent on hold and release, with `pending` empty too.
+    applyDeviceReEnrolEvent(community, deviceReEnrol);
     return;
   }
   // FX3: the community key we hold, current or waiting on a key holder.
@@ -151,7 +147,9 @@ function applyGovernance(g: GovernanceEvent): void {
     const { community, status } = g.keyStatus;
     const row = communityState.communities[community];
     if (row && !row.withdrawn) {
-      setCommunityState("communities", community, "keyStatus", status);
+      setCommunityState((draft) => {
+        getRecordEntry(draft.communities, community).keyStatus = status;
+      });
       refreshCommunityMembers(community);
     }
     return;
@@ -161,7 +159,10 @@ function applyGovernance(g: GovernanceEvent): void {
   if ("bansChanged" in g) {
     const { community } = g.bansChanged;
     if (communityState.communities[community]) {
-      setCommunityState("communities", community, "bansRevision", (n) => (n ?? 0) + 1);
+      setCommunityState((draft) => {
+        const n = getRecordEntry(draft.communities, community).bansRevision;
+        getRecordEntry(draft.communities, community).bansRevision = (n ?? 0) + 1;
+      });
     }
     return;
   }
@@ -174,17 +175,14 @@ function applyGovernance(g: GovernanceEvent): void {
       // that loses low bits once permission bits pass 2^53 — so the
       // string form is preserved here rather than widening every
       // permission check to accept a number.
-      setCommunityState(
-        "communities",
-        community,
-        "roles",
-        roles.map((r) => ({
+      setCommunityState((draft) => {
+        getRecordEntry(draft.communities, community).roles = roles.map((r) => ({
           ...r,
           permissions: String(r.permissions),
           // The store uses `undefined` for absent, Tier 1 uses `null`.
           exclusionGroup: r.exclusionGroup ?? undefined,
-        }))
-      );
+        }));
+      });
       // A role's hoist or position moves members between groups.
       refreshCommunityMembers(community);
     }
@@ -194,7 +192,9 @@ function applyGovernance(g: GovernanceEvent): void {
   if ("segmentsChanged" in g) {
     const { community, segments } = g.segmentsChanged;
     if (communityState.communities[community]) {
-      setCommunityState("communities", community, "segments", segments);
+      setCommunityState((draft) => {
+        getRecordEntry(draft.communities, community).segments = segments;
+      });
     }
     return;
   }
@@ -209,19 +209,27 @@ function applyGovernance(g: GovernanceEvent): void {
   if ("metadataChanged" in g) {
     const { community, name, description, iconHash, bannerHash } = g.metadataChanged;
     if (name !== null) {
-      setCommunityState("communities", community, "name", name);
+      setCommunityState((draft) => {
+        getRecordEntry(draft.communities, community).name = name;
+      });
     }
     if (description !== null) {
-      setCommunityState("communities", community, "description", description);
+      setCommunityState((draft) => {
+        getRecordEntry(draft.communities, community).description = description;
+      });
     }
     // Architecture §32 Phase 5 W15 — when the icon/banner hash changes
     // the cached data URL is stale; clear it and re-resolve through the
     // local cache so the buddy-list icon updates.
     if (iconHash !== null) {
-      setCommunityState("communities", community, "iconHash", iconHash);
+      setCommunityState((draft) => {
+        getRecordEntry(draft.communities, community).iconHash = iconHash;
+      });
     }
     if (bannerHash !== null) {
-      setCommunityState("communities", community, "bannerHash", bannerHash);
+      setCommunityState((draft) => {
+        getRecordEntry(draft.communities, community).bannerHash = bannerHash;
+      });
     }
     if (iconHash !== null || bannerHash !== null) {
       void handleResolveCommunityImageDataUrls(community);
@@ -237,17 +245,21 @@ function applyGovernance(g: GovernanceEvent): void {
 
   if ("governanceOpQuarantined" in g) {
     const { community, op, author, reason, cause } = g.governanceOpQuarantined;
-    setCommunityState("quarantinedOps", community, (prev) => ({
-      ...(prev ?? {}),
-      [op]: { author, reason, cause },
-    }));
+    setCommunityState((draft) => {
+      const existing = getRecordEntry(draft.quarantinedOps, community);
+      const ops = existing ?? {};
+      setRecordEntry(ops, op, { author, reason, cause });
+      if (!existing) setRecordEntry(draft.quarantinedOps, community, ops);
+    });
     return;
   }
 
   if ("checkpointSnapshotMismatch" in g) {
     // Keyed by community, not under its row: the backfill that finds it can
     // finish before the window holds the community.
-    setCommunityState("snapshotMismatch", g.checkpointSnapshotMismatch.community, true);
+    setCommunityState((draft) => {
+      setRecordEntry(draft.snapshotMismatch, g.checkpointSnapshotMismatch.community, true);
+    });
     return;
   }
 
@@ -258,32 +270,44 @@ function applyGovernance(g: GovernanceEvent): void {
     // given into the one it holds, so a copy without the op kept it (walk
     // M86, "Publishing 6 changes" after all six landed).
     if (state.kind !== "landed") {
-      setCommunityState("opPublications", community, (prev) => ({ ...(prev ?? {}), [op]: state }));
-    } else if (communityState.opPublications[community]?.[op]) {
-      setCommunityState(
-        "opPublications",
-        community,
-        produce((ops) => {
-          delete ops[op];
-        })
-      );
+      setCommunityState((draft) => {
+        const existing = getRecordEntry(draft.opPublications, community);
+        const ops = existing ?? {};
+        setRecordEntry(ops, op, state);
+        if (!existing) setRecordEntry(draft.opPublications, community, ops);
+      });
+    } else {
+      setCommunityState((draft) => {
+        const ops = getRecordEntry(draft.opPublications, community);
+        if (ops && getRecordEntry(ops, op)) deleteRecordEntry(ops, op);
+      });
     }
     return;
   }
 
   if ("inviteRevoked" in g || "inviteExpired" in g) {
     const { community, codeHash } = "inviteRevoked" in g ? g.inviteRevoked : g.inviteExpired;
-    setCommunityState("communityInvites", community, (prev) =>
-      (prev ?? []).filter((inv) => inv.codeHash !== codeHash)
-    );
+    setCommunityState((draft) => {
+      const prev = getRecordEntry(draft.communityInvites, community);
+      setRecordEntry(
+        draft.communityInvites,
+        community,
+        (prev ?? []).filter((inv) => inv.codeHash !== codeHash)
+      );
+    });
     return;
   }
 
   if ("inviteUsed" in g) {
     const { community, codeHash, uses } = g.inviteUsed;
-    setCommunityState("communityInvites", community, (prev) =>
-      (prev ?? []).map((inv) => (inv.codeHash === codeHash ? { ...inv, uses } : inv))
-    );
+    setCommunityState((draft) => {
+      const prev = getRecordEntry(draft.communityInvites, community);
+      setRecordEntry(
+        draft.communityInvites,
+        community,
+        (prev ?? []).map((inv) => (inv.codeHash === codeHash ? { ...inv, uses } : inv))
+      );
+    });
     return;
   }
 
@@ -300,7 +324,9 @@ function applyGovernance(g: GovernanceEvent): void {
       .then((details) => {
         const detail = details.find((d: { id: string }) => d.id === community);
         if (detail) {
-          setCommunityState("communities", community, "roles", detail.roles);
+          setCommunityState((draft) => {
+            getRecordEntry(draft.communities, community).roles = detail.roles;
+          });
           // The overwrite moves what we may do in that channel: its served
           // denied map and lock replace the ones we held (reconcile: a held
           // capability is absent from the Host's map), so New post, the reply
@@ -311,23 +337,18 @@ function applyGovernance(g: GovernanceEvent): void {
             -1;
           if (served && idx >= 0) {
             const view = transformChannel(served);
-            setCommunityState(
-              "communities",
-              community,
-              "channels",
-              idx,
-              "denied",
-              reconcile(view.denied)
-            );
-            setCommunityState("communities", community, "channels", idx, "locked", view.locked);
-            setCommunityState(
-              "communities",
-              community,
-              "channels",
-              idx,
-              "lockedReason",
-              view.lockedReason
-            );
+            setCommunityState((draft) => {
+              reconcile(view.denied)(
+                getRecordEntry(draft.communities, community).channels[idx].denied
+              );
+            });
+            setCommunityState((draft) => {
+              getRecordEntry(draft.communities, community).channels[idx].locked = view.locked;
+            });
+            setCommunityState((draft) => {
+              getRecordEntry(draft.communities, community).channels[idx].lockedReason =
+                view.lockedReason;
+            });
           }
         }
       })
@@ -345,7 +366,10 @@ function applyGovernance(g: GovernanceEvent): void {
     // Every denied map is the Host's whole snapshot (it serializes only the
     // denied actions), so it replaces the old map by reconcile: Solid merges a
     // plain object set at a path, which would keep a reason the Host dropped.
-    if (denied) setCommunityState("communities", community, "denied", reconcile(denied));
+    if (denied)
+      setCommunityState((draft) => {
+        reconcile(denied)(getRecordEntry(draft.communities, community).denied);
+      });
     // Our rank may have moved, so the per-member moderation verdicts too.
     refreshCommunityMembers(community);
     readCommunityPermissions(community, false);

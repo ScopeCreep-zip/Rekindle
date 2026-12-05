@@ -10,15 +10,15 @@ license.workspace = true
 workspace = true
 
 [dependencies]
-chrono = { version = "0.4", features = [ "clock" ], default-features = false }
+chrono = { version = "0.4.45", features = [ "clock" ], default-features = false }
 parking_lot = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
-tracing-appender = "0.2"
+tracing-appender = "0.2.5"
 tracing-subscriber = { workspace = true }
-uuid = { version = "1", features = [ "v7" ] }
+uuid = { version = "1.29.3", features = [ "v7" ] }
 
 # A frontend links the bus and the shared types — never the node.
 rekindle-ipc = { path = "../rekindle-ipc" }

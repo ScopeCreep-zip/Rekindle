@@ -24,7 +24,7 @@
       border-image: var(--skin-region-chat-call-button--down--still, var(--skin-region-chat-call-button--down, var(--skin-region-chat-call-button--still, var(--skin-region-chat-call-button))));
     }
     .chat-window .chat-call-btn:disabled, .chat-window .chat-call-btn[aria-disabled="true"] {
-      border-image: var(--skin-region-chat-call-button--disabled--still, var(--skin-region-chat-call-button--disabled, var(--skin-region-chat-call-button--still, var(--skin-region-chat-call-button))));
+      border-image: var(--skin-region-chat-call-button--disabled--still, var(--skin-region-chat-call-button--disabled, none));
     }
     .chat-window .chat-call-btn.chat-call-btn-active {
       border-image: var(--skin-region-chat-call-button-active--still, var(--skin-region-chat-call-button-active));
@@ -42,7 +42,7 @@
       border-image: var(--skin-region-chat-call-button-active--down--still, var(--skin-region-chat-call-button-active--down, var(--skin-region-chat-call-button-active--still, var(--skin-region-chat-call-button-active))));
     }
     .chat-window .chat-call-btn.chat-call-btn-active:disabled, .chat-window .chat-call-btn.chat-call-btn-active[aria-disabled="true"] {
-      border-image: var(--skin-region-chat-call-button-active--disabled--still, var(--skin-region-chat-call-button-active--disabled, var(--skin-region-chat-call-button-active--still, var(--skin-region-chat-call-button-active))));
+      border-image: var(--skin-region-chat-call-button-active--disabled--still, var(--skin-region-chat-call-button-active--disabled, none));
     }
     .chat-window .message-input-shell,
     .community-window .message-input-shell {
@@ -70,7 +70,7 @@
     }
     .chat-window .message-input-send-btn:disabled, .chat-window .message-input-send-btn[aria-disabled="true"],
     .community-window .message-input-send-btn:disabled, .community-window .message-input-send-btn[aria-disabled="true"] {
-      border-image: var(--skin-region-chat-send-button--disabled--still, var(--skin-region-chat-send-button--disabled, var(--skin-region-chat-send-button--still, var(--skin-region-chat-send-button))));
+      border-image: var(--skin-region-chat-send-button--disabled--still, var(--skin-region-chat-send-button--disabled, none));
     }
     .chat-window .group-chat-members {
       border-image: var(--skin-region-chat-group-header--still, var(--skin-region-chat-group-header));

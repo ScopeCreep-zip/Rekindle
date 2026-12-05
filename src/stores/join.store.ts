@@ -1,4 +1,4 @@
-import { createStore } from "solid-js/store";
+import { createStore } from "solid-js";
 
 /**
  * Transient "dial-in" state for the self-sovereign community join flow.
@@ -30,29 +30,38 @@ const [joinProgress, setJoinProgress] = createStore<JoinProgressState>({
 
 /** Reset the stepper and mark a join in flight (called on modal submit). */
 export function beginJoinProgress(): void {
-  setJoinProgress({ active: true, stages: [] });
+  setJoinProgress((draft) => {
+    Object.assign(draft, { active: true, stages: [] });
+  });
 }
 
 /** Mark the join settled; leaves the final stage statuses visible. */
 export function endJoinProgress(): void {
-  setJoinProgress("active", false);
+  setJoinProgress((draft) => {
+    draft.active = false;
+  });
 }
 
 /** Clear the stepper entirely (e.g. when the join modal re-opens). */
 export function resetJoinProgress(): void {
-  setJoinProgress({ active: false, stages: [] });
+  setJoinProgress((draft) => {
+    Object.assign(draft, { active: false, stages: [] });
+  });
 }
 
 /** Apply one backend `joinProgress` event, upserting by phase label. */
 export function applyJoinProgress(label: string, status: JoinStageStatus): void {
-  setJoinProgress("stages", (prev) => {
-    const idx = prev.findIndex((s) => s.label === label);
-    if (idx >= 0) {
-      const next = prev.slice();
-      next[idx] = { label, status };
-      return next;
-    }
-    return [...prev, { label, status }];
+  setJoinProgress((draft) => {
+    const prev = draft.stages;
+    draft.stages = (() => {
+      const idx = prev.findIndex((s) => s.label === label);
+      if (idx >= 0) {
+        const next = prev.slice();
+        next[idx] = { label, status };
+        return next;
+      }
+      return [...prev, { label, status }];
+    })();
   });
 }
 

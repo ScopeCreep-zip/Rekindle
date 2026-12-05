@@ -49,14 +49,12 @@ impl std::fmt::Debug for ForkedRandom {
     }
 }
 
-impl rand::CryptoRng for ForkedRandom {}
-
 impl RandomSource for ForkedRandom {
     fn fill(&self, dest: &mut [u8]) {
         let mut key = self.0.lock();
         // A key is used for one fill only, so the fixed nonce never repeats
         // under a key.
-        let mut cipher = ChaCha20Legacy::new(chacha20::Key::from_slice(&**key), &[0u8; 8].into());
+        let mut cipher = ChaCha20Legacy::new((&**key).into(), &[0u8; 8].into());
         dest.fill(0);
         cipher.apply_keystream(dest);
         let mut next = Zeroizing::new([0u8; 32]);

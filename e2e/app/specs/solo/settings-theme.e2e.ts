@@ -83,7 +83,7 @@ describe("Settings follows the theme's dialog roles (ST1)", function () {
 
   before(async () => {
     // Auto-away stays on: its select is one of the six.
-    await createIdentity(browser, me, { keepAutoAway: true });
+    await createIdentity(browser, me);
     await openSettings(browser, "Appearance");
   });
 
@@ -92,6 +92,7 @@ describe("Settings follows the theme's dialog roles (ST1)", function () {
       await tab("Appearance");
       await applySkin(browser, me, pack.name);
       await tab("Appearance");
+      await shown(browser, ".skin-row-shown .skin-name");
       const found: string[] = [];
       const rail = await colours([
         { what: "rail ground", selector: ".form-tabs", property: "background-color", token: "menubar-bg" },

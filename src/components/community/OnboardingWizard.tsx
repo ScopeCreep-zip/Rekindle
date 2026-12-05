@@ -176,8 +176,7 @@ const OnboardingWizard: Component<OnboardingWizardProps> = (props) => {
                       return (
                         <button
                           type="button"
-                          class="onboarding-option"
-                          classList={{ selected: selected() }}
+                          class={["onboarding-option", { selected: selected() }]}
                           onClick={() =>
                             toggleOption(q().questionId, opt.optionId, q().singleSelect)
                           }

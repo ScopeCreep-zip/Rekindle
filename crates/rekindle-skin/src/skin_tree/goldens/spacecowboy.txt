@@ -20,12 +20,12 @@ StatusWrapper Group
   StatusEdit StatusText target [0, -2, 228, 22] art [0, 2, 228, 16] Spacing
   DownArrow StatusList target [0, -2, 24, 24] art [0, 2, 15, 18] Size
 TabHeader TabStrip
-  TabNormalText Tab(Friends) label "Friends"
-    TabNormalButton Part target [0, -2, 70, 22] art [0, 2, 70, 20] Spacing
-  TabServerText Tab(Servers) label "Servers"
-    TabServerButton Part target [0, -2, 70, 22] art [0, 2, 70, 20] Spacing
-  TabDownloadText Tab(Files) label "Downloads"
-    TabDownloadButton Part target [0, -2, 70, 22] art [0, 2, 70, 20] Spacing
+  TabNormalText ViewTitle(Friends) label "Friends"
+    TabNormalButton Tab(Friends) target [0, -2, 70, 22] art [0, 2, 70, 20] Spacing
+  TabServerText ViewTitle(Servers) label "Servers"
+    TabServerButton Tab(Servers) target [0, -2, 70, 22] art [0, 2, 70, 20] Spacing
+  TabDownloadText ViewTitle(Files) label "Downloads"
+    TabDownloadButton Tab(Files) target [0, -2, 70, 22] art [0, 2, 70, 20] Spacing
   TabDownloadText.Communities Tab(Communities) label "Communities" target [0, -4, 68, 20] art [0, 4, 68, 16] Spacing
     TabDownloadButton.Communities Part
 TopButtonBar Group
@@ -86,7 +86,7 @@ popup InfoPopup
   InfoView InfoView
   ResizeRight Button target [-19, 0, 24, 470] art [19, 0, 5, 470] Size
   JoinButton Button target [0, -3, 54, 24] art [0, 3, 54, 18] Size
-  JoinChatTab ButtonBar
+  JoinChatTab ButtonBar (page art)
     HostChatButton Button target [0, -3, 54, 24] art [0, 3, 54, 18] Size
     JoinChatButton Button target [0, -3, 54, 24] art [0, 3, 54, 18] Size
     LeaveChatButton Button target [0, -3, 54, 24] art [0, 3, 54, 18] Size

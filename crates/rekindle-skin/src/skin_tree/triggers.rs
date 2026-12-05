@@ -31,7 +31,7 @@ pub(super) struct Pack<'a> {
 
 /// The control groups a pack's components declare.
 #[derive(Clone)]
-pub(super) struct Groups {
+pub(crate) struct Groups {
     /// Every `GroupId`/`ControlGroupId`.
     pub all: BTreeSet<u16>,
     /// Every `ControlGroupId`: the groups with a paged control, whose pages
@@ -41,7 +41,7 @@ pub(super) struct Groups {
 
 impl Groups {
     /// The groups `components` (by name) declare.
-    pub(super) fn of(components: &BTreeMap<String, &Node>) -> Self {
+    pub(crate) fn of(components: &BTreeMap<String, &Node>) -> Self {
         let ids = |keys: &[&str]| -> BTreeSet<u16> {
             components
                 .values()
@@ -106,7 +106,7 @@ pub(super) fn read(
 
 /// `node`'s own `<Triggers><Trigger>` (and bare `<Trigger>`) children,
 /// never a nested tile's.
-fn own_triggers(node: &Node) -> impl Iterator<Item = &Node> {
+pub(crate) fn own_triggers(node: &Node) -> impl Iterator<Item = &Node> {
     node.children
         .iter()
         .filter(|c| c.name.eq_ignore_ascii_case("Triggers"))
@@ -235,7 +235,7 @@ fn signal_of(e: &str) -> Option<AppSignal> {
 
 /// An engine event: `On` + the engine word (`OnLeftButtonDown`, INI
 /// `lbtndown`, `onfilesfocus`, `AppCanJoin`).
-pub(super) fn event_of(raw: &str) -> Option<SkinEvent> {
+pub(crate) fn event_of(raw: &str) -> Option<SkinEvent> {
     use SkinEvent as E;
     let lower = raw.to_ascii_lowercase();
     let e = lower.strip_prefix("on").unwrap_or(&lower);
@@ -391,7 +391,7 @@ fn radio(action: &str, owner: &Owner<'_>, pack: &Pack<'_>) -> bool {
     name == "groupmessage"
         && args.is_some_and(|a| {
             !a.contains(',')
-                && a.trim().parse::<u16>().ok().is_some_and(|n| {
+                && a.trim().parse::<u16>().is_ok_and(|n| {
                     Some(n) == own_group(owner) && !pack.groups.controls.contains(&n)
                 })
         })

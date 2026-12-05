@@ -1,4 +1,4 @@
-import { onCleanup, onMount } from "solid-js";
+import { onSettled } from "solid-js";
 import { dispatchSkinAction, sendSkinSelection } from "../actions/skin.actions";
 
 /** The node a chat window's Mod+F presses: no pack lays a chat-window tree. */
@@ -15,14 +15,24 @@ const CHAT_SEARCH_NODE = "ChatSearch";
  * window passes null.
  */
 export function useChatSearchChord(peer: string | null): void {
-  const onKeyDown = (e: KeyboardEvent): void => {
-    if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "f") return;
-    e.preventDefault();
-    void dispatchSkinAction(CHAT_SEARCH_NODE, { kind: "searchFor" });
-  };
-  onMount(() => {
-    if (peer) void sendSkinSelection({ kind: "friend", arg: { publicKey: peer } });
+  onSettled(() => {
+    const selected = peer
+      ? sendSkinSelection({ kind: "friend", arg: { publicKey: peer } })
+      : Promise.resolve();
+    let active = true;
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "f")
+        return;
+      e.preventDefault();
+      // The Host scopes a direct-chat search from the registered friend.
+      void selected.then(() => {
+        if (active) void dispatchSkinAction(CHAT_SEARCH_NODE, { kind: "searchFor" });
+      });
+    };
     window.addEventListener("keydown", onKeyDown);
+    return () => {
+      active = false;
+      window.removeEventListener("keydown", onKeyDown);
+    };
   });
-  onCleanup(() => window.removeEventListener("keydown", onKeyDown));
 }

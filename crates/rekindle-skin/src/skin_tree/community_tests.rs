@@ -142,7 +142,14 @@ fn the_community_title_is_the_packs_text_point() {
 
 #[test]
 fn a_community_window_composed_from_a_buddy_list_draws_none_of_its_own_nodes() {
-    let (tree, at) = community("total-chaos");
+    let pack = builtin::find("builtin:total-chaos").unwrap().1;
+    let package = package::read(pack.bytes).unwrap();
+    let mut manifest = manifest::served(&package).unwrap();
+    manifest.windows.remove(&SkinWindow::Chat);
+    manifest.windows.remove(&SkinWindow::Community);
+    compose::community(&mut manifest);
+    let layout = &manifest.windows[&SkinWindow::Community];
+    let (tree, at) = (layout.tree.as_ref().unwrap(), super::target::window(layout));
     let mut all = Vec::new();
     flat(&tree.root, None, &mut all);
     let kept: Vec<_> = all
@@ -150,7 +157,7 @@ fn a_community_window_composed_from_a_buddy_list_draws_none_of_its_own_nodes() {
         .filter(|(n, _)| compose::buddy_list_only(n.role))
         .map(|(n, _)| (&n.id, n.role))
         .collect();
-    assert!(kept.is_empty(), "buddy-list-only nodes: {kept:?}");
+    assert_eq!(kept.len(), 0, "buddy-list-only nodes: {kept:?}");
     let only = |key: SlotKey| -> usize {
         let at: Vec<usize> = (0..all.len())
             .filter(|&i| all[i].0.role == NodeRole::Slot(key))
@@ -160,8 +167,17 @@ fn a_community_window_composed_from_a_buddy_list_draws_none_of_its_own_nodes() {
     };
     let (s, e) = (only(SlotKey::ChatArea), only(SlotKey::ChatEdit));
     let p = all[s].1.unwrap();
-    assert_eq!(all[p].0.id, "Content", "the slot is the content group's");
-    assert_eq!(all[e].1, Some(p), "the composer is the content group's");
+    assert_eq!(
+        all[p].0.id, "TabbedControl",
+        "the authored aperture is retained"
+    );
+    assert_eq!(
+        all[e].1,
+        Some(p),
+        "the composer shares the authored aperture"
+    );
+    let body = all[p].1.unwrap();
+    assert_eq!(all[body].0.id, "Content");
     let roles: Vec<NodeRole> = all[p].0.children.iter().map(|c| c.role).collect();
     assert_eq!(
         roles,
@@ -174,6 +190,13 @@ fn a_community_window_composed_from_a_buddy_list_draws_none_of_its_own_nodes() {
     for (w, h) in [at, LARGE] {
         let boxes: Vec<[i32; 4]> = tree.boxes(w, h).into_iter().map(|(_, b)| b).collect();
         let (area, edit, group) = (boxes[s], boxes[e], boxes[p]);
+        let trim = boxes[body];
+        assert!(group[0] > trim[0] && group[0] + group[2] < trim[0] + trim[2]);
+        let bound = |id| boxes[all.iter().position(|(node, _)| node.id == id).unwrap()];
+        let title = bound("MainTitleBar");
+        let menu = bound("MenuBar");
+        assert_eq!(title[1] + title[3], menu[1], "no gap after the title");
+        assert_eq!(menu[1] + menu[3], trim[1], "no gap after the menu");
         for b in [area, edit] {
             assert_eq!((b[0], b[2]), (group[0], group[2]), "full width at {w}x{h}");
             assert!(b[3] > 0, "room at {w}x{h}: {b:?}");
@@ -238,4 +261,19 @@ fn the_community_content_slot_reaches_the_composer() {
             );
         }
     }
+}
+
+/// Plan SKW3: xfire-classic's served Community window, composed from its
+/// group chat (`xfiregroupchatwindow.xml`, whose `ChatEdit` keeps its end
+/// inset past the divider), against its golden.
+#[test]
+fn xfire_classics_community_tree_matches_its_golden() {
+    let (tree, _) = community("xfire-classic");
+    let mut got = String::new();
+    super::golden_tests::lines(&tree.root, 0, &mut got);
+    assert_eq!(
+        got,
+        include_str!("goldens/community-xfire-classic.txt"),
+        "=== community-xfire-classic begin\n{got}=== community-xfire-classic end"
+    );
 }

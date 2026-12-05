@@ -27,6 +27,6 @@ tracing = { workspace = true }
 # non-unwinding FFI-callback panic; nokhwa #247/#100/#192). Requires the
 # GStreamer runtime installed/bundled per platform — Linux system packages;
 # macOS/Windows bundled in the installer.
-gstreamer = "0.25"
-gstreamer-app = "0.25"
-gstreamer-video = "0.25"
+gstreamer = "0.25.4"
+gstreamer-app = "0.25.2"
+gstreamer-video = "0.25.4"

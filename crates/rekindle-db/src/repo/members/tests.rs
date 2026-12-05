@@ -51,8 +51,8 @@ fn another_identitys_rows_are_never_read() {
     upsert_discovered(&conn, OTHER, "c1", &discovered("bob", 3), 1).unwrap();
     set_card(&conn, OTHER, "c1", "bob", (Some("Bob"), None), 1).unwrap();
     assert_eq!(display_name(&conn, OWNER, "c1", "bob").unwrap(), None);
-    assert!(display_names(&conn, OWNER, "c1").unwrap().is_empty());
-    assert!(roster(&conn, OWNER, "c1").unwrap().is_empty());
+    assert_eq!(display_names(&conn, OWNER, "c1").unwrap().len(), 0);
+    assert_eq!(roster(&conn, OWNER, "c1").unwrap().len(), 0);
     assert_eq!(
         display_name(&conn, OTHER, "c1", "bob").unwrap().as_deref(),
         Some("Bob")
@@ -160,7 +160,7 @@ fn a_bootstrap_member_is_stored_once() {
     assert_eq!(profiles[0].badges, ["early"]);
     assert_eq!(roster(&conn, OWNER, "c1").unwrap().len(), 1);
     delete(&conn, OWNER, "c1", "bob").unwrap();
-    assert!(load_profiles(&conn, OWNER).unwrap().is_empty());
+    assert_eq!(load_profiles(&conn, OWNER).unwrap().len(), 0);
 }
 
 /// A member's name and custom status are its verified card's alone (plan
@@ -184,7 +184,7 @@ fn only_the_verified_card_names_a_member() {
         last_seen: 0,
     };
     insert_bootstrap_if_absent(&conn, OWNER, "c1", &carol, 1).unwrap();
-    assert!(display_names(&conn, OWNER, "c1").unwrap().is_empty());
+    assert_eq!(display_names(&conn, OWNER, "c1").unwrap().len(), 0);
     set_card(&conn, OWNER, "c1", "bob", (Some("Bob"), Some("afk")), 9).unwrap();
     upsert_discovered(&conn, OWNER, "c1", &discovered("bob", 4), 99).unwrap();
     let bob = load_profiles(&conn, OWNER)

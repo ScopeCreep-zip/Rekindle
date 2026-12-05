@@ -17,14 +17,14 @@
 use std::collections::BTreeMap;
 
 use rekindle_types::dto::skin::{
-    SkinBase, SkinContrast, SkinError, SkinManifest, SkinRule, SkinVariant, TokenValue,
+    SkinBase, SkinContrast, SkinError, SkinManifest, SkinRule, SkinVariant, SkinWindow, TokenValue,
 };
 use rekindle_types::dto::skin_action::{
     AppSignal, EngineView, MenuRegistry, PackUrl, SkinAction, SkinEvent,
 };
 use rekindle_types::dto::skin_library::{SkinPaletteColour, SkinTileMask, SkinWindowFrame};
 use rekindle_types::dto::skin_tree::{
-    NodeGlyph, NodeRole, ShellNode, SkinNode, SkinShell, ViewKey,
+    DisabledBy, NodeGlyph, NodeLabel, NodeRole, ShellNode, SkinNode, SkinShell, SlotKey, ViewKey,
 };
 
 use crate::generate::tui_colours;
@@ -37,7 +37,11 @@ use crate::registry::{resolve, Base, TokenEntry, ENTRIES};
 use crate::shape;
 use crate::tokens;
 
+mod builtin_files;
 mod image;
+
+pub use builtin_files::BuiltinFiles;
+pub(crate) mod projection;
 
 /// The stylesheet's file name.
 pub const TOKENS_CSS: &str = "tokens.css";
@@ -148,6 +152,8 @@ pub struct Stylesheet {
     pub regions: Vec<String>,
     /// [`sheet_images`] of the shared rules: every image href any window's sheet may draw (SK4).
     pub images: Vec<String>,
+    /// Art from the frame and title rules scoped to each framed window.
+    pub frame_images: BTreeMap<SkinWindow, Vec<String>>,
     /// [`crate::generate::tui_colours`] of the active variant.
     pub palette: Vec<SkinPaletteColour>,
     /// Each tree-laid window kind's shell outline (plan SK2-S2).
@@ -186,34 +192,46 @@ pub(crate) fn files(p: &Package<'_>) -> BTreeMap<String, Vec<u8>> {
 /// not emit (never for a package the helper returned).
 pub fn stylesheet(bytes: &[u8], address: &str) -> Result<Stylesheet, SkinError> {
     let p = package::read(bytes)?;
-    let (m, made) = crate::conform::served(bytes, &p, address)?;
-    let (v, resolved) = active_resolved(&p, &m)?;
+    let projection = projection::get(bytes, &p, address)?;
+    let (m, made) = projection.as_ref();
+    let (v, resolved) = active_resolved(&p, m)?;
     let mut css = tokens_css(&resolved).ok_or_else(|| unreadable("tokens do not emit"))?;
     let base = format!("{}/{address}", origin());
     let mut images = files(&p);
-    images.extend(made);
-    css.push_str(&skin_css(&m, &images, &base).ok_or_else(|| unreadable("regions"))?);
-    css.push_str(&title_css(&m, &images, &resolved));
-    css.push_str(&label_css(&m, &images, &resolved));
-    let (frame, trees) =
-        shape::frame_parts(&m, &images, &base).ok_or_else(|| unreadable("frame"))?;
-    let mut shared_css = css.clone();
-    shared_css.push_str(&frame);
-    let shared = sheet_images(&shared_css, &base);
-    css.push_str(&shape::layered(&frame, &trees));
+    images.extend(made.iter().map(|(name, png)| (name.clone(), png.clone())));
+    css.push_str(&skin_css(m, &images, &base).ok_or_else(|| unreadable("regions"))?);
+    css.push_str(&title_css(m, &images, &resolved));
+    css.push_str(&label_css(m, &images, &resolved));
+    let (frames, trees) =
+        shape::frame_parts(m, &images, &base).ok_or_else(|| unreadable("frame"))?;
+    let shared = sheet_images(&css, &base);
+    let frame_images = frames
+        .iter()
+        .map(|frame| {
+            let mut rules = frame.tiles.clone();
+            rules.push_str(&frame.title);
+            let own = sheet_images(&rules, &base)
+                .into_iter()
+                .filter(|href| !shared.contains(href))
+                .collect();
+            (frame.window, own)
+        })
+        .collect();
+    css.push_str(&shape::layered(&frames, &trees));
     Ok(Stylesheet {
         base: v.base,
-        shells: shells(&m, &trees, &shared, &base)?,
+        shells: shells(m, &trees, &shared, &base, &images)?,
         images: shared,
+        frame_images,
         css,
         regions: m.regions.keys().cloned().collect(),
         palette: tui_colours(&resolved),
-        title_logo: crate::skin_tree::brand::title_logo(&m),
+        title_logo: crate::skin_tree::brand::title_logo(m),
     })
 }
 
 /// Each tree-laid window kind's shell and each of its popups', in
-/// [`shape::frame_parts`]' order: its served minimum ([`shape::min_window`])
+/// [`shape::frame_parts`]' order: its served minimum
 /// and the images its own rules draw that `shared` does not list (plan
 /// SK4: a window decodes only the shared images and its own shell's).
 fn shells(
@@ -221,6 +239,7 @@ fn shells(
     trees: &[shape::TreeSheet],
     shared: &[String],
     base: &str,
+    images: &BTreeMap<String, Vec<u8>>,
 ) -> Result<Vec<SkinShell>, SkinError> {
     let own = |css: &str| -> Vec<String> {
         sheet_images(css, base)
@@ -236,21 +255,58 @@ fn shells(
             let mut shell = match &t.popup {
                 None => {
                     let tree = layout.tree.as_ref().ok_or_else(|| unreadable("tree"))?;
-                    let min = shape::min_window(layout).ok_or_else(|| unreadable("minimum"))?;
-                    tree.shell(t.window, min, own(&t.css))
+                    let min = shape::authored_minimum(t.window, layout)
+                        .ok_or_else(|| unreadable("no extent fits the authored content"))?;
+                    let mut shell = tree.shell(t.window, min, own(&t.css));
+                    let reflow =
+                        crate::skin_tree::reflow::serve(tree, &layout.popups, base, images);
+                    for href in reflow.images() {
+                        if !shared.contains(href) && !shell.images.contains(href) {
+                            shell.images.push(href.clone());
+                        }
+                    }
+                    shell.reflow = Some(reflow);
+                    (shell.max_width, shell.max_height) =
+                        shape::max_size(t.window, min, &layout.size_hints);
+                    shell
                 }
                 Some(name) => {
                     let popup = layout.popups.get(name).ok_or_else(|| unreadable("popup"))?;
                     let frame = crate::skin_tree::popup::frame(popup, layout.min_height);
                     let min = shape::min_window(&frame).ok_or_else(|| unreadable("minimum"))?;
-                    popup.shell(t.window, name, min, own(&t.css))
+                    let mut shell = popup.shell(t.window, name, min, own(&t.css));
+                    disable_popup_send(&mut shell.root);
+                    shell
                 }
             };
             notifications_inbox(&mut shell.root);
+            crate::skin_tree::menu_names::serve(&mut shell.root);
             shell.menus = menus.clone();
             Ok(shell)
         })
         .collect()
+}
+
+/// Popup windows have no composer to fill a Send slot. Keep the control's
+/// art and caption and give the shell the reason to display on it.
+fn disable_popup_send(nodes: &mut [ShellNode]) {
+    for node in nodes {
+        if node.role == NodeRole::Slot(SlotKey::ChatSend) {
+            node.role = NodeRole::Button;
+            node.disabled_by.get_or_insert(DisabledBy::Shell);
+            node.disabled_reason = Some("Send messages from the conversation window.".into());
+            node.triggers.retain(|trigger| !trigger.on.pointer());
+            if node.label.is_none() && node.children.iter().all(|child| child.label.is_none()) {
+                node.label = Some(NodeLabel {
+                    text: "Send message".into(),
+                    cover: None,
+                    glyph: None,
+                    style: None,
+                });
+            }
+        }
+        disable_popup_send(&mut node.children);
+    }
 }
 
 /// The webview handles view switches inside its tree. A notifications
@@ -327,8 +383,10 @@ fn sheet_images(css: &str, base: &str) -> Vec<String> {
 /// decode at its declared size (never for a package the helper returned).
 pub fn frames(bytes: &[u8], address: &str) -> Result<Vec<SkinWindowFrame>, SkinError> {
     let p = package::read(bytes)?;
-    let (m, _) = crate::conform::served(bytes, &p, address)?;
-    let images = files(&p);
+    let projection = projection::get(bytes, &p, address)?;
+    let (m, made) = projection.as_ref();
+    let mut images = files(&p);
+    images.extend(made.iter().map(|(name, png)| (name.clone(), png.clone())));
     m.windows
         .iter()
         .map(|(window, layout)| {
@@ -363,15 +421,19 @@ pub fn body(bytes: &[u8], address: &str, file: File<'_>) -> Result<Option<Body>,
         })),
         File::Image { hash, ext } => {
             let bytes = image::named(bytes, address, hash, ext)?;
-            Ok(bytes.map(|bytes| Body {
-                content_type: if ext == "gif" {
-                    "image/gif"
-                } else {
-                    "image/png"
-                },
-                bytes,
-            }))
+            Ok(bytes.map(|bytes| image_body(ext, bytes)))
         }
+    }
+}
+
+fn image_body(ext: &str, bytes: Vec<u8>) -> Body {
+    Body {
+        content_type: if ext == "gif" {
+            "image/gif"
+        } else {
+            "image/png"
+        },
+        bytes,
     }
 }
 

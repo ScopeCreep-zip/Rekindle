@@ -126,7 +126,7 @@ async fn join_inbox_route_dead() {
     let before = releases();
     community.sim.fault(Fault::CallStalls {
         node: inviter,
-        stall: Some(Duration::from_secs(24 * 3600)),
+        stall: Some(Duration::from_hours(24)),
     });
     community.sim.fault(Fault::RemoteTestLost {
         importer: joiner,

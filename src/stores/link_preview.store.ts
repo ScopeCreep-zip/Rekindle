@@ -1,4 +1,4 @@
-import { createStore } from "solid-js/store";
+import { createStore } from "solid-js";
 
 // Architecture §28.8 — sender-fetched OpenGraph metadata broadcast via
 // gossip. Keyed by `linkPreviewKey(channelId, messageId)`: the backend

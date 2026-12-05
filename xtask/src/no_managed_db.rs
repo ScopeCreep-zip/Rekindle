@@ -73,8 +73,7 @@ impl<'ast> Visit<'ast> for Finder<'_> {
             let arg = call
                 .args
                 .first()
-                .map(|a| quote::quote!(#a).to_string())
-                .unwrap_or_default();
+                .map_or_default(|a| quote::quote!(#a).to_string());
             if arg.contains("pool") || arg == "db" || arg.ends_with(". db") {
                 self.hit(
                     ".manage(",

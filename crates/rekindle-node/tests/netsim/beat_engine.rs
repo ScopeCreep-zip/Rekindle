@@ -73,7 +73,7 @@ async fn beats_follow_the_schedule_a_picked_status_and_invisible() {
     // The engine schedules a community within 2.5 minutes of its join and
     // draws each delay from 2.5 to 7.5 minutes: 11 minutes on, node 1
     // reads a newer beat than the join's.
-    tokio::time::sleep(Duration::from_secs(11 * 60)).await;
+    tokio::time::sleep(Duration::from_mins(11)).await;
     let scheduled = creator_beat(&community, 1).await.expect("a beat");
     assert!(
         scheduled.seq > first.seq,
@@ -91,7 +91,7 @@ async fn beats_follow_the_schedule_a_picked_status_and_invisible() {
     // Invisible: one Offline beat, then nothing for half an hour.
     set_status(&community, 0, SessionStatus::Invisible).await;
     let hidden = reads_state(&community, BeatState::Offline, AT_ONCE).await;
-    tokio::time::sleep(Duration::from_secs(30 * 60)).await;
+    tokio::time::sleep(Duration::from_mins(30)).await;
     let later = creator_beat(&community, 1).await.expect("a beat");
     assert_eq!(later.seq, hidden.seq, "an Invisible member wrote a beat");
 }

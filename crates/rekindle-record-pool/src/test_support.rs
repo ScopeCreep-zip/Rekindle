@@ -123,7 +123,7 @@ impl MemDht {
     }
 
     /// Whether every set's fanout ends below consensus: nothing is stored
-    /// and the set answers `Ok(None)` (fork `e1158844`
+    /// and the set answers `Ok(None)` (stock 0.5.8
     /// `set_value.rs:731-738` → `local_record_store_interface.rs:61-62`,
     /// then `set_value.rs:306-308`).
     pub fn below_consensus(&self, below: bool) {

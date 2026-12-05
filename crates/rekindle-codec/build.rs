@@ -72,50 +72,46 @@ fn main() {
     //   Windows: scripts/setup-windows.ps1
     //   macOS:   brew install capnp
     //   Linux:   apt install capnproto (or nix-shell -p capnproto)
-    match find_capnp() {
-        Some(capnp_path) => {
-            // If capnp is not in PATH, add its directory to PATH for capnpc
-            if capnp_path.to_string_lossy() != "capnp" {
-                if let Some(parent) = capnp_path.parent() {
-                    let current_path =
-                        std::env::var_os("PATH").unwrap_or_else(|| std::ffi::OsString::from(""));
-                    let mut paths = std::env::split_paths(&current_path).collect::<Vec<_>>();
-                    paths.insert(0, parent.to_path_buf());
-                    let new_path = std::env::join_paths(paths)
-                        .expect("failed to join PATH while configuring capnp");
-                    std::env::set_var("PATH", &new_path);
-                }
-            }
-
-            capnpc::CompilerCommand::new()
-                .src_prefix("../../schemas")
-                .file("../../schemas/direct.capnp")
-                .file("../../schemas/identity.capnp")
-                .file("../../schemas/chain.capnp")
-                .file("../../schemas/presence.capnp")
-                .file("../../schemas/friend.capnp")
-                .file("../../schemas/voice.capnp")
-                .file("../../schemas/voice_packet.capnp")
-                .file("../../schemas/media_feedback.capnp")
-                .file("../../schemas/account.capnp")
-                // Phase 2 of `.claude/plans/community-envelope-capnp-migration.md`:
-                // typed community envelope + governance + per-variant schemas.
-                .file("../../schemas/community_game_server.capnp")
-                .file("../../schemas/community_event.capnp")
-                .file("../../schemas/community_governance.capnp")
-                .file("../../schemas/community_envelope.capnp")
-                .file("../../schemas/member_record.capnp")
-                .file("../../schemas/governance_op.capnp")
-                .run()
-                .expect("Cap'n Proto schema compilation failed");
-
-            // Set cfg flag so code can detect real codegen
-            println!("cargo:rustc-cfg=capnp_codegen");
+    let capnp_path = find_capnp().expect(
+        "capnp binary not found. Install Cap'n Proto or use the project dev shell so schema codegen can run.",
+    );
+    // If capnp is not in PATH, add its directory to PATH for capnpc
+    if capnp_path.to_string_lossy() != "capnp" {
+        if let Some(parent) = capnp_path.parent() {
+            let current_path =
+                std::env::var_os("PATH").unwrap_or_else(|| std::ffi::OsString::from(""));
+            let mut paths = std::env::split_paths(&current_path).collect::<Vec<_>>();
+            paths.insert(0, parent.to_path_buf());
+            let new_path =
+                std::env::join_paths(paths).expect("failed to join PATH while configuring capnp");
+            std::env::set_var("PATH", &new_path);
         }
-        None => panic!(
-            "capnp binary not found. Install Cap'n Proto or use the project dev shell so schema codegen can run."
-        ),
     }
+
+    capnpc::CompilerCommand::new()
+        .src_prefix("../../schemas")
+        .file("../../schemas/direct.capnp")
+        .file("../../schemas/identity.capnp")
+        .file("../../schemas/chain.capnp")
+        .file("../../schemas/presence.capnp")
+        .file("../../schemas/friend.capnp")
+        .file("../../schemas/voice.capnp")
+        .file("../../schemas/voice_packet.capnp")
+        .file("../../schemas/media_feedback.capnp")
+        .file("../../schemas/account.capnp")
+        // Phase 2 of `.claude/plans/community-envelope-capnp-migration.md`:
+        // typed community envelope + governance + per-variant schemas.
+        .file("../../schemas/community_game_server.capnp")
+        .file("../../schemas/community_event.capnp")
+        .file("../../schemas/community_governance.capnp")
+        .file("../../schemas/community_envelope.capnp")
+        .file("../../schemas/member_record.capnp")
+        .file("../../schemas/governance_op.capnp")
+        .run()
+        .expect("Cap'n Proto schema compilation failed");
+
+    // Set cfg flag so code can detect real codegen
+    println!("cargo:rustc-cfg=capnp_codegen");
 
     // Re-run if schemas change
     println!("cargo:rerun-if-changed=../../schemas/");

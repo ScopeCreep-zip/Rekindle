@@ -40,7 +40,7 @@ describe("Settings opens with its page (probe)", function () {
 
   before(async () => {
     // Auto-away stays on: turning it off opens Settings, the thing probed.
-    await createIdentity(browser, me, { keepAutoAway: true });
+    await createIdentity(browser, me);
   });
 
   it("Settings opened ten times from the buddy list's menu: each page's state", async () => {

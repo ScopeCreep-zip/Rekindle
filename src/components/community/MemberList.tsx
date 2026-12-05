@@ -1,14 +1,7 @@
 import { ContextMenu } from "@kobalte/core/context-menu";
 import { Popover } from "@kobalte/core/popover";
-import {
-  type Component,
-  createEffect,
-  createMemo,
-  createSignal,
-  For,
-  type JSX,
-  Show,
-} from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { type Component, createMemo, createSignal, createTrackedEffect, For, Show } from "solid-js";
 import {
   handleAssignRole,
   handleBanMember,
@@ -24,7 +17,6 @@ import { useMembersOnScreen } from "../../hooks/useMembersOnScreen";
 import type { MemberGroup } from "../../ipc/commands/dto";
 import {
   communityState,
-  EVERYONE_ROLE_ID,
   type Member,
   type MembersState,
   type Role,
@@ -35,6 +27,7 @@ import SkinGlyph from "../common/SkinGlyph";
 import StatusDot from "../status/StatusDot";
 import CommunityProfileEditor from "./CommunityProfileEditor";
 import MemberProfilePopup from "./MemberProfilePopup";
+import MemberRolesDialog from "./MemberRolesDialog";
 import RoleTag from "./RoleTag";
 
 interface MemberListProps {
@@ -68,23 +61,29 @@ const MemberList: Component<MemberListProps> = (props) => {
   const [searchQuery, setSearchQuery] = createSignal("");
   const [openProfileFor, setOpenProfileFor] = createSignal<string | null>(null);
   const [editingProfile, setEditingProfile] = createSignal(false);
+  const [editingRolesFor, setEditingRolesFor] = createSignal<string | null>(null);
+  const [menuPadding, setMenuPadding] = createSignal(4);
+  let memberList: HTMLDivElement;
+  const roleMember = createMemo(() =>
+    props.members.find((member) => member.pseudonymKey === editingRolesFor())
+  );
 
-  // "Edit profile" in our popout: the popout closes and the editor opens in
-  // its own dialog. Focus goes to our row (the popout's trigger) first, so
-  // the dialog records it as its opener and gives focus back to it on close
-  // (WCAG 2.4.3), not to the vanished popout button.
-  function editOwnProfile(pseudonymKey: string): void {
+  const memberRow = (pseudonymKey: string | null): HTMLElement | undefined =>
+    Array.from(memberList?.querySelectorAll<HTMLElement>(".member-item") ?? []).find(
+      (row) => row.dataset.pseudonym === pseudonymKey
+    );
+
+  function editOwnProfile(): void {
     setOpenProfileFor(null);
-    document
-      .querySelector<HTMLElement>(`.member-item[data-pseudonym="${CSS.escape(pseudonymKey)}"]`)
-      ?.focus();
     setEditingProfile(true);
   }
   const [blocked, setBlocked] = createSignal<Set<string>>(new Set());
+  const listRef = rovingList(".member-item");
   const onScreen = useMembersOnScreen(() => props.communityId);
 
-  createEffect(() => {
+  createTrackedEffect(() => {
     const communityId = props.communityId;
+    setEditingRolesFor(null);
     void loadCommunityBlocks(communityId).then((set) => {
       if (props.communityId === communityId) setBlocked(set);
     });
@@ -127,14 +126,6 @@ const MemberList: Component<MemberListProps> = (props) => {
         : [];
   }
 
-  function toggleRole(pseudonymKey: string, roleId: string, hasRole: boolean): void {
-    if (hasRole) {
-      handleUnassignRole(props.communityId, pseudonymKey, roleId);
-    } else {
-      handleAssignRole(props.communityId, pseudonymKey, roleId);
-    }
-  }
-
   /** The status a member's row draws; an unset status is shown online. */
   function memberStatus(member: Member): string {
     return member.status || "online";
@@ -175,7 +166,11 @@ const MemberList: Component<MemberListProps> = (props) => {
     return heads;
   });
 
-  function memberMenu(member: Member): JSX.Element {
+  function memberMenu(
+    member: Member,
+    selectRoles: () => void,
+    openingRoles: () => boolean
+  ): JSX.Element {
     // Never-hide: every action is drawn; one the Host would refuse for
     // this member is disabled with its reason (`member.moderation`: rank,
     // permission, self, not in a voice channel), never a rank compared here.
@@ -183,57 +178,47 @@ const MemberList: Component<MemberListProps> = (props) => {
     // re-reads, so the menu follows the verdicts as they change.
     const mod = () => member.moderation;
     const voiceChannelId = () => memberVoiceChannelId(member);
-    const assignableRoles = () =>
-      props.roles.filter((r) => r.id !== EVERYONE_ROLE_ID).sort((a, b) => b.position - a.position);
 
     return (
       <ContextMenu.Portal>
-        <ContextMenu.Content class="context-menu">
+        <ContextMenu.Content
+          class="context-menu community-member-menu"
+          aria-label="Member actions"
+          onCloseAutoFocus={(event) => {
+            if (openingRoles()) event.preventDefault();
+          }}
+        >
           {/* Never-hide: drawn always, disabled with this member's reason. */}
-          <ContextMenu.Sub>
-            <ContextMenu.SubTrigger
-              class="context-menu-item"
-              disabled={mod().manageRoles !== null}
-              title={mod().manageRoles ?? undefined}
-            >
-              <SkinGlyph name="shield" class="context-menu-icon" />
-              Manage Roles
-            </ContextMenu.SubTrigger>
-            <ContextMenu.Portal>
-              <ContextMenu.SubContent class="context-menu">
-                <For each={assignableRoles()}>
-                  {(role) => {
-                    const hasRole = () => member.roleIds.includes(role.id);
-                    return (
-                      <ContextMenu.CheckboxItem
-                        class="context-menu-item"
-                        checked={hasRole()}
-                        onChange={() => toggleRole(member.pseudonymKey, role.id, hasRole())}
-                      >
-                        <ContextMenu.ItemIndicator class="context-menu-indicator">
-                          ✓
-                        </ContextMenu.ItemIndicator>
-                        {role.name}
-                      </ContextMenu.CheckboxItem>
-                    );
-                  }}
-                </For>
-              </ContextMenu.SubContent>
-            </ContextMenu.Portal>
-          </ContextMenu.Sub>
+          <ContextMenu.Item
+            class="context-menu-item"
+            disabled={mod().manageRoles !== null}
+            title={mod().manageRoles ?? undefined}
+            aria-description={mod().manageRoles ?? undefined}
+            onSelect={selectRoles}
+          >
+            <SkinGlyph name="shield" class="context-menu-icon" />
+            Manage Roles…
+          </ContextMenu.Item>
 
           {/* Never-hide. */}
-          <ContextMenu.Sub>
+          <ContextMenu.Sub fitViewport overflowPadding={menuPadding()}>
             <ContextMenu.SubTrigger
               class="context-menu-item"
               disabled={mod().timeout !== null}
               title={mod().timeout ?? undefined}
+              aria-description={mod().timeout ?? undefined}
             >
               <SkinGlyph name="timeout" class="context-menu-icon" />
               Timeout
+              <span class="community-submenu-arrow" aria-hidden="true">
+                ›
+              </span>
             </ContextMenu.SubTrigger>
             <ContextMenu.Portal>
-              <ContextMenu.SubContent class="context-menu">
+              <ContextMenu.SubContent
+                class="context-menu community-member-menu"
+                aria-label="Timeout duration"
+              >
                 <For each={TIMEOUT_PRESETS}>
                   {(t) => (
                     <ContextMenu.Item
@@ -249,6 +234,8 @@ const MemberList: Component<MemberListProps> = (props) => {
               </ContextMenu.SubContent>
             </ContextMenu.Portal>
           </ContextMenu.Sub>
+
+          <ContextMenu.Separator class="context-menu-separator" />
 
           {/* Never-hide. */}
           <ContextMenu.Item
@@ -281,6 +268,8 @@ const MemberList: Component<MemberListProps> = (props) => {
             <SkinGlyph name="speaker.off" class="context-menu-icon" />
             Server Deafen
           </ContextMenu.Item>
+
+          <ContextMenu.Separator class="context-menu-separator" />
 
           {/* Never-hide. */}
           <ContextMenu.Item
@@ -322,6 +311,7 @@ const MemberList: Component<MemberListProps> = (props) => {
     const isSelf = () => member.pseudonymKey === props.myPseudonymKey;
     const roles = () => memberRoles(member);
     const isOpen = () => openProfileFor() === member.pseudonymKey;
+    let openingRoles = false;
 
     const popover = () => (
       <Popover
@@ -379,16 +369,36 @@ const MemberList: Component<MemberListProps> = (props) => {
           member={member}
           roles={props.roles}
           myPseudonymKey={props.myPseudonymKey}
-          onEditProfile={() => editOwnProfile(member.pseudonymKey)}
+          onEditProfile={editOwnProfile}
+          editingProfile={editingProfile()}
         />
       </Popover>
     );
 
     return (
       <Show when={!isSelf()} fallback={popover()}>
-        <ContextMenu>
+        <ContextMenu
+          fitViewport
+          overflowPadding={menuPadding()}
+          onOpenChange={(open) => {
+            if (open) {
+              openingRoles = false;
+              // The member rail ends before the outer artwork in some skins.
+              const rightInset = window.innerWidth - memberList.getBoundingClientRect().right;
+              setMenuPadding(Math.max(4, Math.ceil(rightInset) + 4));
+            } else if (openingRoles) {
+              setEditingRolesFor(member.pseudonymKey);
+            }
+          }}
+        >
           <ContextMenu.Trigger as="div">{popover()}</ContextMenu.Trigger>
-          {memberMenu(member)}
+          {memberMenu(
+            member,
+            () => {
+              openingRoles = true;
+            },
+            () => openingRoles
+          )}
         </ContextMenu>
       </Show>
     );
@@ -398,7 +408,8 @@ const MemberList: Component<MemberListProps> = (props) => {
     <div
       class="member-list"
       ref={(list) => {
-        rovingList(".member-item")(list);
+        memberList = list;
+        listRef(list);
         onScreen(list);
       }}
     >
@@ -440,8 +451,26 @@ const MemberList: Component<MemberListProps> = (props) => {
       <CommunityProfileEditor
         communityId={props.communityId}
         isOpen={editingProfile()}
+        opener={memberRow(props.myPseudonymKey)}
         onClose={() => setEditingProfile(false)}
       />
+      <Show when={roleMember()}>
+        {(member) => (
+          <MemberRolesDialog
+            member={member()}
+            roles={props.roles}
+            opener={memberRow(member().pseudonymKey)}
+            onClose={() => setEditingRolesFor(null)}
+            onToggle={(roleId, assigned) =>
+              (assigned ? handleUnassignRole : handleAssignRole)(
+                props.communityId,
+                member().pseudonymKey,
+                roleId
+              )
+            }
+          />
+        )}
+      </Show>
     </div>
   );
 };

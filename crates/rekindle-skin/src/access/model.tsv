@@ -456,6 +456,7 @@
 .member-list-header	text	var(--color-xfire-text-dim)	--color-xfire-bg-panel	1.0	false
 .member-list-loading	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
 .member-list-loading	text	var(--color-xfire-text-dim)	--color-xfire-bg-panel	1.0	false
+.member-role-choice:focus-within	boundary	var(--color-xfire-focus-outline)	--color-xfire-bg-panel	1.0	true
 .member-search-input	text	var(--color-xfire-text)	--color-xfire-bg-input	1.0	false
 .mention-popover-reason	text	var(--color-xfire-text-secondary)	--color-xfire-accent 25% over --color-xfire-bg-secondary	1.0	false
 .mention-popover-reason	text	var(--color-xfire-text-secondary)	--color-xfire-bg-secondary	1.0	false
@@ -774,6 +775,7 @@
 .skin-credits	text	var(--color-xfire-text)	--color-xfire-bg-dark	1.0	false
 .skin-credits-stated	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
 .skin-credits-term	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
+.skin-load-error	text	var(--color-xfire-text-primary)	--color-xfire-bg-dark	1.0	false
 .skin-menu:focus-visible	boundary	var(--color-xfire-focus-outline)	--color-xfire-bg-dark	1.0	true
 .skin-menu:focus-visible	boundary	var(--color-xfire-focus-outline)	--color-xfire-titlebar-end	1.0	true
 .skin-menu:focus-visible	boundary	var(--color-xfire-focus-outline)	--color-xfire-titlebar-start	1.0	true
@@ -783,17 +785,21 @@
 .skin-name-edit:focus-visible	boundary	var(--color-xfire-focus-outline)	--color-xfire-titlebar-start	1.0	true
 .skin-name-text	text	var(--color-xfire-titlebar-text)	--color-xfire-titlebar-end	1.0	false
 .skin-name-text	text	var(--color-xfire-titlebar-text)	--color-xfire-titlebar-start	1.0	false
-.skin-name:is(:focus-visible, :has(:focus-visible)) .skin-name-text	text	var(--color-xfire-accent-text)	--color-xfire-bg-secondary	1.0	false
 .skin-node-label	text	var(--color-xfire-accent-text)	--color-xfire-bg-dark	1.0	false
 .skin-node-label	text	var(--color-xfire-accent-text)	--color-xfire-bg-secondary	1.0	false
 .skin-pair	text	var(--color-xfire-text)	--color-xfire-bg-dark	1.0	false
 .skin-pair-apca	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
 .skin-pair-rule	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
+.skin-reflow	text	var(--color-xfire-text)	--color-xfire-bg-dark	1.0	false
+.skin-reflow [data-skin-node]:focus-visible	boundary	var(--color-xfire-focus-outline)	--color-xfire-bg-dark	1.0	true
+.skin-reflow [data-skin-node]:focus-visible	boundary	var(--color-xfire-focus-outline)	--color-xfire-bg-secondary	1.0	true
+.skin-reflow-label	text	var(--color-xfire-text)	--color-xfire-bg-dark	1.0	false
+.skin-reflow-label	text	var(--color-xfire-text)	--color-xfire-bg-secondary	1.0	false
 .skin-row-btn	text	var(--color-xfire-text)	--color-xfire-bg-secondary	1.0	false
 .skin-row-btn	text hovered	var(--color-xfire-text)	--color-xfire-accent 12% over --color-xfire-bg-secondary	1.0	false
 .skin-row-btn:disabled	text	var(--color-xfire-text-disabled)	--color-xfire-bg-secondary	1.0	false
 .skin-row-shown	text	var(--color-xfire-selection-text)	--color-xfire-accent 100% over --color-xfire-bg-dark	1.0	false
-.skin-row-shown :is(.skin-access, .skin-badge, .skin-credits, .skin-credits-stated, .skin-credits-term, .skin-credits-value, .skin-credits-url, .skin-credits-licence)	text	var(--color-xfire-selection-text)	--color-xfire-accent 100% over --color-xfire-bg-dark	1.0	false
+.skin-row-shown :is(.skin-name, .skin-access, .skin-badge, .skin-credits, .skin-credits-stated, .skin-credits-term, .skin-credits-value, .skin-credits-url, .skin-credits-licence)	text	var(--color-xfire-selection-text)	--color-xfire-accent 100% over --color-xfire-bg-dark	1.0	false
 .skin-status-edit	text	var(--color-xfire-text)	--color-xfire-bg-status	1.0	false
 .skin-status-edit::placeholder	text	var(--color-xfire-text-dim)	--color-xfire-bg-status	1.0	false
 .skin-status-edit:focus-visible	boundary	var(--color-xfire-focus-outline)	--color-xfire-bg-dark	1.0	true
@@ -803,7 +809,7 @@
 .skin-status-paused-text	text	var(--color-xfire-danger-text)	--color-xfire-danger 30% over --color-xfire-bg-dark	1.0	false
 .skin-token-id	text	var(--color-xfire-text)	--color-xfire-bg-dark	1.0	false
 .skin-tree	text	var(--color-xfire-text)	--color-xfire-bg-dark	1.0	false
-.skin-tree [data-skin-node]:is(:focus-visible, :has(:focus-visible)) > .skin-node-label .skin-node-label-text	text	var(--color-xfire-accent-text)	--color-xfire-bg-secondary	1.0	false
+.skin-tree [data-skin-node]:not([data-skin-role^="tab:"]):is(:focus-visible, :has(:focus-visible)) > .skin-node-label .skin-node-label-text	text	var(--color-xfire-accent-text)	--color-xfire-bg-secondary	1.0	false
 .skin-tree-button:focus-visible	boundary	var(--color-xfire-focus-outline)	--color-xfire-bg-dark	1.0	true
 .skin-tree-button:focus-visible	boundary	var(--color-xfire-focus-outline)	--color-xfire-titlebar-end	1.0	true
 .skin-tree-button:focus-visible	boundary	var(--color-xfire-focus-outline)	--color-xfire-titlebar-start	1.0	true
@@ -910,6 +916,13 @@
 .xfire-titlebar-text	text	var(--color-xfire-titlebar-text)	--color-xfire-titlebar-end	1.0	false
 .xfire-titlebar-text	text	var(--color-xfire-titlebar-text)	--color-xfire-titlebar-start	1.0	false
 ::selection	text	var(--color-xfire-selection-text)	--color-xfire-input-selection-bg 99.9% over --color-xfire-input-bg	1.0	false
+:is(.form-btn-primary, .form-btn-secondary, .form-btn-danger, .skin-row-btn, .stage-panel-request-btn):is(:disabled, [aria-disabled="true"]):not(:focus-visible)	boundary	var(--color-xfire-text-disabled)	--color-xfire-accent 16% over --color-xfire-bg-tertiary	1.0	true
+:is(.form-btn-primary, .form-btn-secondary, .form-btn-danger, .skin-row-btn, .stage-panel-request-btn):is(:disabled, [aria-disabled="true"]):not(:focus-visible)	boundary	var(--color-xfire-text-disabled)	--color-xfire-bg-secondary	1.0	true
+:is(.form-btn-primary, .form-btn-secondary, .form-btn-danger, .skin-row-btn, .stage-panel-request-btn):is(:disabled, [aria-disabled="true"]):not(:focus-visible)	text	var(--color-xfire-text-disabled)	--color-xfire-accent 16% over --color-xfire-bg-tertiary	1.0	false
+:is(.form-btn-primary, .form-btn-secondary, .form-btn-danger, .skin-row-btn, .stage-panel-request-btn):is(:disabled, [aria-disabled="true"]):not(:focus-visible)	text	var(--color-xfire-text-disabled)	--color-xfire-bg-secondary	1.0	false
+:is(.skin-tree, .skin-reflow) [data-skin-node][aria-disabled="true"]:not(:focus-visible)	boundary	var(--color-xfire-text-disabled)	--color-xfire-bg-dark	1.0	true
+:is(.skin-tree, .skin-reflow) [data-skin-node][aria-disabled="true"]:not(:focus-visible)	boundary	var(--color-xfire-text-disabled)	--color-xfire-bg-panel	1.0	true
+:is(.skin-tree, .skin-reflow) [data-skin-node][aria-disabled="true"]:not(:focus-visible)	boundary	var(--color-xfire-text-disabled)	--color-xfire-bg-secondary	1.0	true
 :root[data-window-focus="inactive"] ::selection	text	var(--color-xfire-input-text)	--color-xfire-input-selection-bg-inactive 99.9% over --color-xfire-input-bg	1.0	false
 body	icon	var(--color-xfire-text)	--color-xfire-bg-dark	0.48	true
 body	text	var(--color-xfire-text)	--color-xfire-bg-dark	1.0	false

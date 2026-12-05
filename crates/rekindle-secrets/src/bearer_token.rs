@@ -3,7 +3,7 @@
 //! 52 characters of unpadded lowercase RFC 4648 base32, and checked in
 //! constant time.
 
-use rand::RngCore as _;
+use rand::Rng as _;
 use subtle::ConstantTimeEq as _;
 
 /// A minted token. Its `Debug` never shows the value.
@@ -15,7 +15,7 @@ impl BearerToken {
     #[must_use]
     pub fn mint() -> Self {
         let mut bytes = [0u8; 32];
-        rand::rngs::OsRng.fill_bytes(&mut bytes);
+        rand::rand_core::UnwrapErr(rand::rngs::SysRng).fill_bytes(&mut bytes);
         Self(
             data_encoding::BASE32_NOPAD
                 .encode(&bytes)

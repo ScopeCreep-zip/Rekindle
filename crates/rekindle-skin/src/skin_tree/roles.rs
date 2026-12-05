@@ -96,7 +96,7 @@ pub(super) fn key(name: &str) -> String {
         .to_ascii_lowercase()
 }
 
-fn view(name: &str) -> Option<ViewKey> {
+pub(super) fn view(name: &str) -> Option<ViewKey> {
     let n = name.to_ascii_lowercase();
     [
         ("chatroom", ViewKey::ChatRooms),
@@ -185,9 +185,7 @@ fn chat_states(children: &[String]) -> bool {
         })
 }
 
-/// A tab outside a tab strip: Classic's `TabNormalText`/`TabNormalButton`
-/// pairs in Onyx's menu bar and Alloy's tab bar, Symbiosis's
-/// `ButtonNotificationsTab` beside the name, XGlow's `[Friends]`.
+/// The named tabs that can appear outside a tab strip.
 fn tab(k: &str) -> Option<()> {
     let paired = (k.starts_with("tab") && (k.ends_with("text") || k.ends_with("button")))
         || (k.starts_with("button") && k.ends_with("tab"));
@@ -234,16 +232,22 @@ fn edge(rest: &str) -> Option<Edge> {
 /// the old `_ => BottomRight` default misread five Symbiosis grips). A
 /// grip the pack wires itself (XGlow's `[Gripper]`, Combat's
 /// `[ResizeUlbr]`: `Action.lbtndown=ResizeBR`) needs no edge from its
-/// name.
+/// name. A tile holding tiles is their container, not a grip: Xfire's
+/// grip is the tile its `Resize<edge>` press runs on (`ResizeT`/`B`/`L`/
+/// `R`/`UL`/`UR`/`BL`/`BR`, [`super::triggers`]), and StreamEngine's
+/// `[ResizeTile]` and WoW TBC's `[Resize]` are `Class=Tile
+/// events=Transparent` holders of their grip windows (`chat.ini:223-231`,
+/// `Chat.ini:420-428`), which take no press themselves (SKC4).
 ///
 /// # Errors
 /// The refusal, naming the tile and the grip's key.
 pub fn check_grip(
     name: &str,
     component: Option<&str>,
+    children: &[String],
     triggers: &[NodeTrigger],
 ) -> Result<(), String> {
-    if triggers.iter().any(NodeTrigger::presses) {
+    if !children.is_empty() || triggers.iter().any(NodeTrigger::presses) {
         return Ok(());
     }
     [Some(name), component]
@@ -352,7 +356,9 @@ fn named_shown(k: &str, f: &Facts<'_>) -> Option<NodeRole> {
         "menubackground" if f.children.iter().any(|c| key(c) == "menubar") => Some(R::Decor),
         "menubar" | "menubackground" | "menubg" => Some(R::MenuBar),
         "statusedit" | "status" => Some(R::StatusText),
-        "downarrow" | "statusbtn" | "buttonstatuschanger" => Some(R::StatusList),
+        // Guild Wars UI's `StatusArrow` `Class="Menu"` runs `MenuStatus`
+        // (`gwcomponents.xml:572-580`), the status list's arrow.
+        "downarrow" | "statusbtn" | "buttonstatuschanger" | "statusarrow" => Some(R::StatusList),
         // The ad's container and its view: the inner one is its part
         // (Symbiosis's `AdViewContainer` > `AdView`, Total Chaos's
         // `AdBar` > `AdArea`).
@@ -541,8 +547,15 @@ pub fn role(
                 .and_then(|()| view(name))
                 .map(|v| Role::Shows(R::Tab(v)))
         })
-        .or_else(|| resize(&name_k))
-        .or_else(|| comp.as_deref().and_then(resize));
+        // A tile holding tiles is their container, never itself a grip
+        // ([`check_grip`]).
+        .or_else(|| f.children.is_empty().then(|| resize(&name_k)).flatten())
+        .or_else(|| {
+            f.children
+                .is_empty()
+                .then(|| comp.as_deref().and_then(resize))
+                .flatten()
+        });
     let found = match found {
         Some(Role::Shows(R::ButtonRow(_))) => {
             view(name).map(|v| Role::Shows(R::ButtonRow(v))).or(found)
@@ -551,9 +564,8 @@ pub fn role(
     };
     match (found, parent) {
         // The same component inside itself is its piece (`FileMenu` under
-        // `XfireMenuText`, `UserNameText` under `UserNameField`, Classic's
-        // `TabNormalButton` art under its `TabNormalText` tab); a group or
-        // decor inside one is its own.
+        // `XfireMenuText`, `UserNameText` under `UserNameField`, a tab's
+        // nested state art). A nested group or decor keeps its own role.
         (Some(r), Some(p)) if !matches!(r.shown(), R::Group | R::Decor | R::Part) && &r == p => {
             shows(R::Part)
         }
@@ -562,18 +574,27 @@ pub fn role(
             if p.interactive()
                 || matches!(
                     p.shown(),
-                    R::Logo | R::AdArea | R::View(_) | R::ConsoleLabel | R::Lamp(_) | R::NameField
+                    R::Logo
+                        | R::AdArea
+                        | R::View(_)
+                        | R::ConsoleLabel
+                        | R::Lamp(_)
+                        | R::NameField
+                        | R::ViewTitle(_)
                 ) =>
         {
             shows(R::Part)
         }
-        (None, _) => {
-            let classless = f.class.is_none_or(|c| {
-                ["tile", "image", "bitmap", "background"]
-                    .iter()
-                    .any(|t| c.trim().eq_ignore_ascii_case(t))
-            });
-            (f.has_art && classless).then_some(Role::Shows(R::Decor))
-        }
+        (None, _) => (f.has_art && classless(f)).then_some(Role::Shows(R::Decor)),
     }
+}
+
+/// Whether the tile's class is plain art (`Tile`, `Image`, `Bitmap`,
+/// `Background`) or absent.
+pub(super) fn classless(f: &Facts<'_>) -> bool {
+    f.class.is_none_or(|c| {
+        ["tile", "image", "bitmap", "background"]
+            .iter()
+            .any(|t| c.trim().eq_ignore_ascii_case(t))
+    })
 }

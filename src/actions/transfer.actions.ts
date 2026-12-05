@@ -10,10 +10,12 @@ import { setTransfersState } from "../stores/transfers.store";
 export async function loadTransfers(): Promise<void> {
   try {
     const rows = await transferCommands.list();
-    setTransfersState({
-      rows: Object.fromEntries(rows.map((r) => [r.attachmentId, r])),
-      order: rows.map((r) => r.attachmentId),
-      loaded: true,
+    setTransfersState((draft) => {
+      Object.assign(draft, {
+        rows: Object.fromEntries(rows.map((r) => [r.attachmentId, r])),
+        order: rows.map((r) => r.attachmentId),
+        loaded: true,
+      });
     });
   } catch (e) {
     addToast(String(e), "error");

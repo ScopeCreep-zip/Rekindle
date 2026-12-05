@@ -1,4 +1,4 @@
-import { type Component, createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
+import { type Component, createMemo, createSignal, onCleanup, onSettled, Show } from "solid-js";
 import { handleLoadVoiceMessage } from "../../actions/community.actions";
 import type { MessageAttachment } from "../../stores/chat.store";
 import SkinGlyph from "../common/SkinGlyph";
@@ -92,8 +92,10 @@ const VoiceMessagePlayer: Component<VoiceMessagePlayerProps> = (props) => {
 
   // Fetch on show, as Signal downloads voice notes, so the length and
   // waveform are there before the first play.
-  onMount(() => {
-    void prepare();
+  onSettled(() => {
+    void (() => {
+      void prepare();
+    })();
   });
 
   onCleanup(() => {

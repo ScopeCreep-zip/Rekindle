@@ -149,10 +149,8 @@ fn peak_voice_concurrent(
                     peak = current;
                 }
             }
-            "leave" => {
-                if current > 0 {
-                    current -= 1;
-                }
+            "leave" if current > 0 => {
+                current -= 1;
             }
             _ => {}
         }

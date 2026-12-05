@@ -1,11 +1,12 @@
-import { type Component, Match, onCleanup, onMount, Switch } from "solid-js";
+import { type Component, Match, onCleanup, onSettled, Show, Switch } from "solid-js";
 import { callOps, friendOps, menuOps, muteOps, popupOps } from "../actions/shell_runners";
 import { registerShellRunner, sendSkinSelection } from "../actions/skin.actions";
 import SkinFrame from "../components/common/SkinFrame";
 import { SlotProvider } from "../components/skin-tree/slots";
 import Titlebar from "../components/titlebar/Titlebar";
+import { skinLayoutMode } from "../hooks/skin_layout";
 import { useChatSearchChord } from "../hooks/useChatSearchChord";
-import { subscribeSkinSignals, type UnlistenFn } from "../ipc/channels";
+import { eventStreamLive, subscribeSkinSignals } from "../ipc/channels";
 import { setSkinSignals } from "../stores/skin-signals.store";
 import { setWindowKind } from "../utils/window_kind";
 import DirectChat from "./chat_window/DirectChat";
@@ -21,23 +22,26 @@ const ChatWindow: Component = () => {
   useChatSearchChord(group ? null : peer || null);
   // The Host's signals for this window (skin-signals:<label>): a chat
   // tree's state triggers read them, its talkingState among them.
-  let unlisten: UnlistenFn | undefined;
+  // Register before either child opens the stream and receives its standing
+  // signals. Send the group selection once the stream can deliver the update.
+  const unlisten = subscribeSkinSignals(setSkinSignals);
+  let disposed = false;
   // The groups the chat trees serve (shell_runners): the File, Tool and
   // Help menus, a pack popup, the friend's profile, a call and mute. No
   // friend chat, room or download: no chat tree lays one.
   const unregister = [menuOps, popupOps, friendOps, callOps, muteOps].map((run) =>
     registerShellRunner(run)
   );
-  onMount(async () => {
-    // A group window's selection is its group (as a 1:1 window's is its
-    // friend, useChatSearchChord): the Host builds the group's call, and
-    // its capabilities, from it (reads.rs group_call); without it a pack's
-    // Call fell to the 1:1 path, drawn disabled with no friend selected.
-    if (group) void sendSkinSelection({ kind: "group", arg: { groupId: group } });
-    unlisten = await subscribeSkinSignals(setSkinSignals);
-  });
+  if (group) {
+    onSettled(() => {
+      void eventStreamLive().then(() => {
+        if (!disposed) return sendSkinSelection({ kind: "group", arg: { groupId: group } });
+      });
+    });
+  }
   onCleanup(() => {
-    unlisten?.();
+    disposed = true;
+    void unlisten.then((off) => off());
     for (const off of unregister) off();
   });
 
@@ -47,8 +51,15 @@ const ChatWindow: Component = () => {
     // `chat-window` scopes the chat window's skin surfaces (plan E7.7.7).
     // `data-skin-window` names the skin's chat frame layout (plan SK0 S2).
     <SlotProvider>
-      <div class="app-frame chat-window" data-skin-window="chat">
-        <SkinFrame />
+      <div
+        class="app-frame chat-window"
+        data-skin-frame="chat"
+        data-skin-window={skinLayoutMode() === "authored" ? "chat" : undefined}
+        data-skin-layout={skinLayoutMode()}
+      >
+        <Show when={skinLayoutMode() === "authored"}>
+          <SkinFrame />
+        </Show>
         {/* Architecture §32 a11y — keyboard skip link past the header. */}
         <a href="#main-content" class="skip-link">
           Skip to messages

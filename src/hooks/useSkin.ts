@@ -1,8 +1,18 @@
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { createSignal, onCleanup } from "solid-js";
-import { subscribeSkinEvents } from "../ipc/channels";
+import { subscribeSkinApplyFailed, subscribeSkinEvents } from "../ipc/channels";
 import { commands } from "../ipc/commands";
 import type { BrandGlyphName, SkinApplied, SkinApplyFailure } from "../ipc/commands/dto";
-import type { SkinShell } from "../ipc/commands/dto_skin_tree";
+import type { SkinLayoutSnapshot, SkinShell } from "../ipc/commands/dto_skin_tree";
+import { Channel } from "../ipc/invoke";
+import { errorMessage } from "../utils/error";
+import {
+  commitLayout,
+  committedLayout,
+  followSkinLayout,
+  skinLayoutMode,
+  snapshotFor,
+} from "./skin_layout";
 
 /// The shown skin's window outlines (plan SK2-S2): set with the sheet that
 /// places their nodes, so the nested divs and their rules always belong to
@@ -14,6 +24,16 @@ const [skinTitleLogo, setSkinTitleLogo] = createSignal<BrandGlyphName | undefine
 /** The Rekindle mark the shown skin's title strip draws, if its strip has a logo. */
 export function titleLogo(): BrandGlyphName | undefined {
   return skinTitleLogo();
+}
+
+/// The shown skin's id, set with its trees: a tree's kept place (its view,
+/// pages, focus, scroll; tree_memory.ts) is the shown skin's, never carried
+/// to another pack, whose control groups and pages differ.
+const [shownSkinId, setShownSkinId] = createSignal("");
+
+/** The id of the skin this window shows (empty before its first apply). */
+export function shownSkin(): string {
+  return shownSkinId();
 }
 
 /// How many sheets this window has linked: what reads the shown skin's
@@ -68,16 +88,7 @@ function boundShells(shells: SkinShell[]): SkinShell[] {
   }
   // A community window with a community (`/community?id=`, plan SKW1) wears
   // the community frame; the community browser (no `id`) none.
-  const community =
-    path.startsWith("/community") && new URLSearchParams(window.location.search).has("id");
-  const kind: SkinShell["window"] | undefined =
-    path === "/buddy-list"
-      ? "main"
-      : path.startsWith("/chat")
-        ? "chat"
-        : community
-          ? "community"
-          : undefined;
+  const kind = framedWindow();
   return kind ? shells.filter((s) => s.window === kind && s.popup === undefined) : [];
 }
 
@@ -95,127 +106,326 @@ const LINK_ID = "rekindle-skin";
  */
 export function useSkin(): void {
   let stopped = false;
-  const unsubscribe = subscribeSkinEvents(applySkin);
+  let received = false;
+  const frame = framedWindow();
+  if (frame) {
+    // Hidden until this document's first committed skin (applySkin clears it
+    // before the commit that lets native reveal the window); a deadline
+    // failure shows the error instead.
+    document.documentElement.dataset.skinOpening = "";
+    void commands
+      .waitSkinOpen()
+      .then((error) => {
+        if (error !== null && !stopped) showOpeningError(error);
+      })
+      .catch(logSkinError);
+  }
+  // ADR 0024: a framed window follows the layout native serves for its
+  // actual allocation (authored, or the same skin reflowed).
+  const stopLayout = frame ? followSkinLayout() : undefined;
+  const apply = (skin: SkinApplied): void => {
+    if (!openingFailed) void applySkin(skin, frame).catch(logSkinError);
+  };
+  const unsubscribe = subscribeSkinEvents((skin) => {
+    received = true;
+    apply(skin);
+  });
+  const unsubscribeFailure = subscribeSkinApplyFailed(({ window, cause, notice, reverted }) => {
+    // The Host's words for it (SkinApplyFailure::notice), never the shell's.
+    if (cause.type === "loadTimeout" && window === getCurrentWindow().label && !reverted) {
+      // Native also reports a switch whose allocation or JS handler never started.
+      showSkinError(notice);
+    }
+  });
   void commands
     .getSkin()
     .then((skin) => {
-      if (!stopped) applySkin(skin);
+      if (!stopped && !received) apply(skin);
     })
-    .catch((err: unknown) => console.error("get_skin failed — this window shows no skin", err));
+    .catch((error: unknown) => {
+      if (!stopped && !received) showSkinError(errorMessage(error));
+      logSkinError(error);
+    });
   onCleanup(() => {
     stopped = true;
+    stopLayout?.();
+    pending?.abort();
     void unsubscribe.then((unlisten) => unlisten());
+    void unsubscribeFailure.then((unlisten) => unlisten());
   });
 }
 
-/// Each apply's number: an apply a newer one superseded does nothing more,
-/// so a slow sheet or image can never land over a later choice.
-let generation = 0;
-
-/// The `<link>` of the newest apply still loading, if any.
-let loading: HTMLLinkElement | null = null;
+function showOpeningError(message: string): void {
+  openingFailed = true;
+  pending?.abort();
+  document.documentElement.dataset.skinOpening = "";
+  if (!skinError) showSkinError(message);
+}
 
 /**
- * Apply `skin` to this window, showing it only once it can be drawn
- * whole. First every image it draws is decoded (`skin.images`, the shared
- * sheet's, plus its own trees' `images`, plan SK4): a
- * frame tile or region still loading paints nothing, so the window would
- * be see-through inside the shaper's cut, which already follows the new
- * skin. Then the sheet loads in its own `<link>` beside the shown one
- * (WebKit keeps a link's old `.sheet` until a changed `href` finishes
- * loading, so swapping in place would show the previous skin while the
- * link already names the new one). On `load` the new link takes the id,
- * the old one is removed and `data-skin-base` follows, so the id, the
- * sheet and the base always belong to the same skin. On any failure the
- * shown skin stays and the error is reported.
+ * Show `message` (the Host's words) in this window's skin alert: the whole
+ * window while it opens, else a strip above the page, in flow, so the page
+ * shrinks beneath it and no control is covered (22-skin-frame.css).
  */
-function applySkin(skin: SkinApplied): void {
-  const mine = ++generation;
-  loading?.remove();
-  loading = null;
-  const shown = document.getElementById(LINK_ID) as HTMLLinkElement | null;
-  if (shown?.getAttribute("href") === skin.tokensHref) {
-    document.documentElement.dataset.skinBase = skin.base;
-    setShells(skin.shells ?? []);
-    return;
+function showSkinError(message: string): void {
+  if (!skinError) {
+    skinError = document.createElement("div");
+    skinError.className = "skin-load-error";
+    skinError.setAttribute("role", "alert");
+    document.body.prepend(skinError);
   }
-  // Held until the swap, so the decoded images stay in this document's cache.
-  // The shared sheet's images and this window's own trees' (plan SK4): a
-  // window never waits on art another window's tree draws.
-  const hrefs = [
-    ...new Set([...skin.images, ...boundShells(skin.shells ?? []).flatMap((s) => s.images)]),
-  ];
-  const loads = hrefs.map((href) => {
-    const img = new Image();
-    img.src = href;
-    return { href, img };
-  });
-  const images = loads.map((l) => l.img);
-  // Each decode names its own href, so the report says which image failed.
-  const decoded = loads.map(({ href, img }) =>
-    img.decode().catch((err: unknown) => {
-      throw new SkinImageError(href, err);
-    })
-  );
-  Promise.all(decoded).then(
-    () => {
-      if (mine === generation) linkSheet(skin, mine, images);
-    },
-    (err: SkinImageError) => {
-      if (mine !== generation) return;
-      console.error(
-        `skin ${skin.id}: ${err.path} failed to decode — the shown skin stays`,
-        err.reason
-      );
-      report(skin, { type: "imageDecode", data: { path: err.path } });
-    }
-  );
+  skinError.textContent = message;
 }
 
-/** A skin image that did not decode: its `skin://` href and the reason. */
+function logSkinError(error: unknown): void {
+  console.error("Skin presentation failed", errorMessage(error));
+}
+
+let generation = 0;
+let pending: AbortController | undefined;
+let openingFailed = false;
+let skinError: HTMLDivElement | undefined;
+
+function framedWindow(): SkinShell["window"] | undefined {
+  const path = window.location.pathname;
+  if (path === "/buddy-list") return "main";
+  if (path.startsWith("/chat")) return "chat";
+  if (path.startsWith("/community") && new URLSearchParams(window.location.search).has("id")) {
+    return "community";
+  }
+  return undefined;
+}
+
+/**
+ * Hold decoded images through the stylesheet swap. A native deadline
+ * cancels the apply even if neither the image decoder nor the link settles.
+ */
+async function applySkin(skin: SkinApplied, frame: SkinShell["window"] | undefined) {
+  pending?.abort();
+  const attempt = new AbortController();
+  pending = attempt;
+  const serial = ++generation;
+  const shown = document.getElementById(LINK_ID);
+
+  const expired = new Channel<string>((message) => {
+    if (!attempt.signal.aborted) {
+      attempt.abort();
+      showSkinError(message);
+    }
+  });
+  let attemptId: string | null = null;
+  let href: string | null = null;
+  let snapshot: SkinLayoutSnapshot | null = null;
+  try {
+    attemptId = await commands.startSkinApply(serial, skin.id, skin.tokensHref, expired);
+    if (attemptId === null || attempt.signal.aborted) return;
+    snapshot = await untilAborted(commitSkin(skin, shown, frame, attempt.signal), attempt.signal);
+    if (!attempt.signal.aborted) {
+      href = skin.tokensHref;
+      skinError?.remove();
+      skinError = undefined;
+      // Displayable before the commit below, which is what lets native
+      // reveal the window: its first shown frame is the skinned page.
+      if (frame && !openingFailed) delete document.documentElement.dataset.skinOpening;
+    }
+  } catch (error) {
+    if (attempt.signal.aborted) return;
+    logSkinError(error);
+    const notice = await report(
+      skin,
+      error instanceof SkinImageError
+        ? { type: "imageDecode", data: { path: error.path } }
+        : {
+            type: "sheetError",
+            data: { detail: error instanceof Error ? error.message : String(error) },
+          }
+    );
+    if (
+      notice !== null &&
+      !attempt.signal.aborted &&
+      document.documentElement.dataset.skinOpening === undefined
+    ) {
+      showSkinError(notice);
+    }
+  } finally {
+    attempt.abort();
+    if (attemptId !== null) await commands.finishSkinApply(attemptId, href);
+  }
+  // After the DOM commit: native may tighten the window's input region.
+  if (href !== null) committedLayout(snapshot);
+}
+
+/**
+ * Decode this window's art and load the sheet inactive, then commit the
+ * sheet, shell, title and layout mode in one update against the newest
+ * snapshot for this skin content (a framed window, ADR 0024). Answers the
+ * snapshot committed, or null where the window has none.
+ */
+async function commitSkin(
+  skin: SkinApplied,
+  shown: HTMLElement | null,
+  frame: SkinShell["window"] | undefined,
+  signal: AbortSignal
+): Promise<SkinLayoutSnapshot | null> {
+  const sameSheet = shown?.getAttribute("href") === skin.tokensHref;
+  let next: HTMLLinkElement | null = null;
+  // Held until the commit, so the decoded images stay in this document's cache.
+  let images: HTMLImageElement[] = [];
+  if (!sameSheet) {
+    const hrefs = [
+      ...new Set([
+        ...skin.images,
+        ...(frame ? (skin.frameImages?.[frame] ?? []) : []),
+        ...boundShells(skin.shells ?? []).flatMap((s) => s.images),
+      ]),
+    ];
+    images = hrefs.map((href) => {
+      const img = new Image();
+      img.src = href;
+      return img;
+    });
+    signal.addEventListener(
+      "abort",
+      () => {
+        for (const img of images) img.removeAttribute("src");
+      },
+      { once: true }
+    );
+    await Promise.all(
+      images.map((img, i) =>
+        img.decode().catch(() => {
+          throw new SkinImageError(hrefs[i]);
+        })
+      )
+    );
+    if (signal.aborted) return null;
+    next = await linkSheet(skin.tokensHref, signal);
+  }
+  const snapshot = frame ? await snapshotFor(skin.tokensHref, signal) : null;
+  if (signal.aborted) {
+    next?.remove();
+    return null;
+  }
+  const staged = next;
+  if (staged) {
+    shown?.remove();
+    staged.id = LINK_ID;
+    staged.removeAttribute("media");
+  }
+  document.documentElement.dataset.skinBase = skin.base;
+  setShownSkinId(skin.id);
+  setShells(skin.shells ?? []);
+  setSkinTitleLogo(skin.titleLogo);
+  if (staged) setSheetsLinked((n) => n + 1);
+  commitLayout(skin.tokensHref, snapshot);
+  images.length = 0;
+  if (frame) {
+    const shell = skin.shells?.find((s) => s.window === frame && !s.popup);
+    await waitForTree(frame, shell, signal);
+  }
+  return snapshot;
+}
+
+function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T | null> {
+  return Promise.race([
+    work,
+    new Promise<null>((resolve) =>
+      signal.addEventListener("abort", () => resolve(null), { once: true })
+    ),
+  ]);
+}
+
+/**
+ * The route is lazy; wait until its frame and the served tree, as the
+ * committed mode lays it (authored `.skin-tree`, reflowed `.skin-reflow`),
+ * are in the DOM.
+ */
+function waitForTree(
+  frame: SkinShell["window"],
+  shell: SkinShell | undefined,
+  signal: AbortSignal
+): Promise<void> {
+  const hasTree = () => {
+    const tree =
+      shell === undefined
+        ? ""
+        : skinLayoutMode() === "reflowed" && shell.reflow
+          ? " .skin-reflow"
+          : " .skin-tree";
+    return document.querySelector(`.app-frame[data-skin-frame="${frame}"]${tree}`) !== null;
+  };
+  // Native can deliver a revised layout while the lazy window mounts.
+  if (signal.aborted || hasTree()) return Promise.resolve();
+  return new Promise((resolve) => {
+    const observer = new MutationObserver(() => {
+      if (hasTree()) stop();
+    });
+    const stop = () => {
+      observer.disconnect();
+      signal.removeEventListener("abort", stop);
+      resolve();
+    };
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributeFilter: ["class", "data-skin-frame"],
+    });
+    signal.addEventListener("abort", stop, { once: true });
+  });
+}
+
 class SkinImageError extends Error {
-  constructor(
-    readonly path: string,
-    readonly reason: unknown
-  ) {
+  constructor(readonly path: string) {
     super(`${path} failed to decode`);
   }
 }
 
-/** Load `skin`'s sheet beside the shown one and swap on `load` (apply `mine`). */
-function linkSheet(skin: SkinApplied, mine: number, images: HTMLImageElement[]): void {
-  const next = document.createElement("link");
-  next.rel = "stylesheet";
-  loading = next;
-  next.addEventListener("load", () => {
-    if (mine !== generation) return;
-    loading = null;
-    document.getElementById(LINK_ID)?.remove();
-    next.id = LINK_ID;
-    document.documentElement.dataset.skinBase = skin.base;
-    setShells(skin.shells ?? []);
-    setSkinTitleLogo(skin.titleLogo);
-    setSheetsLinked((n) => n + 1);
-    images.length = 0;
+/**
+ * Load `href` as an inactive sheet (`media="not all"`): it applies only
+ * when the commit removes that, together with the shell and layout.
+ */
+function linkSheet(href: string, signal: AbortSignal): Promise<HTMLLinkElement> {
+  return new Promise((resolve, reject) => {
+    const next = document.createElement("link");
+    next.rel = "stylesheet";
+    next.media = "not all";
+    next.href = href;
+    const cancel = (): void => {
+      next.remove();
+    };
+    signal.addEventListener("abort", cancel, { once: true });
+    next.addEventListener(
+      "load",
+      () => {
+        signal.removeEventListener("abort", cancel);
+        resolve(next);
+      },
+      { once: true, signal }
+    );
+    next.addEventListener(
+      "error",
+      () => {
+        cancel();
+        reject(new Error(`${href} failed to load`));
+      },
+      { once: true, signal }
+    );
+    document.head.appendChild(next);
   });
-  next.addEventListener("error", () => {
-    if (mine !== generation) return;
-    loading = null;
-    next.remove();
-    console.error(`skin sheet ${skin.tokensHref} failed to load — the shown skin stays`);
-    report(skin, { type: "sheetError", data: { detail: `${skin.tokensHref} failed to load` } });
-  });
-  next.href = skin.tokensHref;
-  document.head.appendChild(next);
 }
 
 /**
  * Tell the Host this window could not apply `skin` (plan SK2-T1). The
  * window only reports: the Host logs it, tells this window and Settings,
- * and reverts `skin` if it is on trial.
+ * and reverts `skin` if it is on trial. It answers what the window tells
+ * the user, in its words (SkinApplyFailure::notice); null if the report
+ * did not reach it.
  */
-function report(skin: SkinApplied, cause: SkinApplyFailure): void {
-  void commands
-    .reportSkinApplyFailed(skin.id, cause)
-    .catch((err: unknown) => console.error(`skin ${skin.id}: the failure was not reported`, err));
+async function report(skin: SkinApplied, cause: SkinApplyFailure): Promise<string | null> {
+  try {
+    return await commands.reportSkinApplyFailed(skin.id, cause);
+  } catch (err: unknown) {
+    console.error(`skin ${skin.id}: the failure was not reported`, err);
+    return null;
+  }
 }

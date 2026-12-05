@@ -12,7 +12,7 @@ const CategoryHeader: Component<CategoryHeaderProps> = (props) => {
     <button
       type="button"
       class="category-header"
-      aria-expanded={props.isExpanded}
+      aria-expanded={props.isExpanded ? "true" : "false"}
       onClick={props.onToggle}
     >
       {/* The category's fold arrow (plan SK17-7a: fold.open / fold.closed). */}

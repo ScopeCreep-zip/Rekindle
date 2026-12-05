@@ -1,7 +1,7 @@
 //! A route class's outage (plan RV1g, F9 A1/A3/A4): when the class went
 //! down, how its replacements fail, and what the shells and peers are told.
 //!
-//! veilid-core 0.5.8 (the pinned fork, ADR 0017): a new route is tested
+//! veilid-core 0.5.8 (ADR 0025): a new route is tested
 //! before it is handed out, and one that fails its test is `TryAgain`
 //! ("allocated route failed to test", `veilid_api/api.rs:829-836`). That is
 //! retried for ever (never a stop); after [`SLOW_AFTER_FAILED_TESTS`] in a

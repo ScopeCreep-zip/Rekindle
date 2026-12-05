@@ -11,14 +11,14 @@
 //! than through a userspace generator, so there is no reseeding policy
 //! to reason about at a call site that only wants an identifier.
 
-use rand::RngCore;
+use rand::Rng;
 
 /// Randomness as the engines read it for identifiers and keys (plan C9.2):
 /// the production [`OsRandom`], or a seeded generator, so a seed fixes the
-/// trace. Every implementation is a cryptographic generator (`CryptoRng`).
+/// trace. Production implementations must be cryptographically secure.
 /// AEAD nonces never come from this seam: they stay on `OsRng` inside
 /// `rekindle-secrets`.
-pub trait RandomSource: rand::CryptoRng + Send + Sync {
+pub trait RandomSource: Send + Sync {
     /// Fill `dest` with random bytes.
     fn fill(&self, dest: &mut [u8]);
 
@@ -51,11 +51,9 @@ pub trait RandomSource: rand::CryptoRng + Send + Sync {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct OsRandom;
 
-impl rand::CryptoRng for OsRandom {}
-
 impl RandomSource for OsRandom {
     fn fill(&self, dest: &mut [u8]) {
-        rand::rngs::OsRng.fill_bytes(dest);
+        rand::rand_core::UnwrapErr(rand::rngs::SysRng).fill_bytes(dest);
     }
 }
 
@@ -78,7 +76,7 @@ pub fn id_bytes_16() -> [u8; 16] {
 #[must_use]
 pub fn bytes(len: usize) -> Vec<u8> {
     let mut out = vec![0u8; len];
-    rand::rngs::OsRng.fill_bytes(&mut out);
+    rand::rand_core::UnwrapErr(rand::rngs::SysRng).fill_bytes(&mut out);
     out
 }
 

@@ -167,11 +167,15 @@ pub(super) fn hash_system(h: &mut blake3::Hasher, s: &SystemEvent, now_ms: u64) 
                 h.update(&t.reverts_at_ms.to_le_bytes());
             }
         }
+        // `notice` is `cause`'s wording (`SkinApplyFailure::notice`), so
+        // the cause identifies it. `notify_settings` is routing metadata.
         SystemEvent::SkinApplyFailed {
             window,
             skin,
             cause,
+            notice: _,
             reverted,
+            notify_settings: _,
         } => {
             h.update(b"skin_apply_failed|");
             h.update(window.as_bytes());
@@ -186,6 +190,9 @@ pub(super) fn hash_system(h: &mut blake3::Hasher, s: &SystemEvent, now_ms: u64) 
                 SkinApplyFailure::SheetError { detail } => {
                     h.update(b"sheet|");
                     h.update(detail.as_bytes());
+                }
+                SkinApplyFailure::LoadTimeout { .. } => {
+                    h.update(b"load_timeout");
                 }
             }
             h.update(&[u8::from(*reverted)]);

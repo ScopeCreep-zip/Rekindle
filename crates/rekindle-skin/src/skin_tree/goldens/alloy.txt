@@ -80,7 +80,7 @@ popup Infoskin
   InfoView InfoView
   ResizeRight Button target [-14, 0, 24, 410] art [14, 0, 10, 410] Size
   ButtonHolder Group
-    JoinChatTab ButtonBar
+    JoinChatTab ButtonBar (page art)
       HostChatButton Button target [0, -1, 75, 24] art [0, 1, 75, 21] Size
       JoinChatButton Button target [0, -1, 75, 24] art [0, 1, 75, 21] Size
       LeaveChatButton Button target [0, -1, 75, 24] art [0, 1, 75, 21] Size

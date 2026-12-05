@@ -6,7 +6,7 @@
   "build": {
     "frontendDist": "../dist",
     "devUrl": "http://localhost:1430",
-    "beforeDevCommand": "pnpm dev",
+    "beforeDevCommand": "cargo build -p rekindle-skin --bin rekindle-skin-helper && pnpm dev",
     "beforeBuildCommand": "pnpm build"
   },
   "app": {

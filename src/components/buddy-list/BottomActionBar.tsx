@@ -12,18 +12,27 @@ import {
 import { buddyListUI, setBuddyListUI } from "../../stores/buddylist-ui.store";
 import { setFriendsState } from "../../stores/friends.store";
 import { canCreateCommunity, networkLabel, trackNetworkStatus } from "../../stores/network.store";
-import { setShortcutsHelpOpen } from "../../stores/shortcuts_help.store";
+import { openShortcutsHelp } from "../../stores/shortcuts_help.store";
 
 export function handleToggleNewChat(): void {
-  setFriendsState("showNewChat", (prev) => !prev);
+  setFriendsState((draft) => {
+    const prev = draft.showNewChat;
+    draft.showNewChat = !prev;
+  });
 }
 
 export function handleToggleCreateCommunity(): void {
-  setBuddyListUI("showCreateCommunity", (prev) => !prev);
+  setBuddyListUI((draft) => {
+    const prev = draft.showCreateCommunity;
+    draft.showCreateCommunity = !prev;
+  });
 }
 
 export function handleToggleJoinCommunity(): void {
-  setBuddyListUI("showJoinCommunity", (prev) => !prev);
+  setBuddyListUI((draft) => {
+    const prev = draft.showJoinCommunity;
+    draft.showJoinCommunity = !prev;
+  });
 }
 
 const BottomActionBar: Component = () => {
@@ -74,7 +83,11 @@ const BottomActionBar: Component = () => {
         <button
           type="button"
           class="action-bar-icon-btn"
-          onClick={() => setBuddyListUI("showNewGroup", true)}
+          onClick={() =>
+            setBuddyListUI((draft) => {
+              draft.showNewGroup = true;
+            })
+          }
           title="New Group"
           aria-label="New Group"
         >
@@ -112,7 +125,7 @@ const BottomActionBar: Component = () => {
       <button
         type="button"
         class="action-bar-icon-btn"
-        onClick={() => setShortcutsHelpOpen(true)}
+        onClick={(event) => openShortcutsHelp(event.currentTarget)}
         title="Keyboard shortcuts (Ctrl+/ or Cmd+/)"
         aria-label="Keyboard shortcuts"
       >

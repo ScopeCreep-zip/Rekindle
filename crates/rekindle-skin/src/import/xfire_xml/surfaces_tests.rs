@@ -79,7 +79,7 @@ fn the_buddy_list_components_land_in_their_surface_slots() {
             left: 3
         })
     );
-    assert!(bar.states.is_empty());
+    assert_eq!(bar.states.len(), 0);
     assert_eq!(bar.text_backing.as_deref(), Some("bg.status"));
 
     // The sticky tab: its Down image is also the chosen tab's.

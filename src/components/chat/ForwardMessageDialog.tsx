@@ -1,5 +1,5 @@
 import { Dialog } from "@kobalte/core/dialog";
-import { type Component, createMemo, createSignal, For, Show } from "solid-js";
+import { type Component, createMemo, createSignal, For, Show, untrack } from "solid-js";
 import { handleForwardChannelMessage } from "../../actions/community.actions";
 import { communityState } from "../../stores/community.store";
 import { returnFocusToOpener } from "../../utils/dialog_focus";
@@ -13,7 +13,9 @@ interface ForwardMessageDialogProps {
 }
 
 const ForwardMessageDialog: Component<ForwardMessageDialogProps> = (props) => {
-  const [destCommunityId, setDestCommunityId] = createSignal(props.sourceCommunityId);
+  const [destCommunityId, setDestCommunityId] = createSignal(
+    untrack(() => props.sourceCommunityId)
+  );
   const [destChannelId, setDestChannelId] = createSignal("");
   const [submitting, setSubmitting] = createSignal(false);
 
@@ -53,11 +55,17 @@ const ForwardMessageDialog: Component<ForwardMessageDialogProps> = (props) => {
     if (!open && !submitting()) props.onClose();
   }
 
+  const { onOpenAutoFocus, onCloseAutoFocus } = returnFocusToOpener();
+
   return (
     <Dialog open={true} onOpenChange={handleOpenChange} modal={true}>
       <Dialog.Portal>
         <div class="forward-dialog-overlay">
-          <Dialog.Content class="forward-dialog" {...returnFocusToOpener()}>
+          <Dialog.Content
+            class="forward-dialog"
+            onOpenAutoFocus={onOpenAutoFocus}
+            onCloseAutoFocus={onCloseAutoFocus}
+          >
             <div class="forward-dialog-header">
               <Dialog.Title class="forward-dialog-title">Forward message</Dialog.Title>
               <Dialog.CloseButton

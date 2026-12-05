@@ -2,6 +2,7 @@ import { transformEvent } from "../../actions/community/shared";
 import type { CommunitySubscriptionEvent } from "../../ipc/channels/community_subscription_events";
 import type { Message } from "../../stores/chat.store";
 import { communityState, setCommunityState } from "../../stores/community.store";
+import { getRecordEntry, setRecordEntry } from "../../stores/record-entry";
 import { addToast } from "../../stores/toast.store";
 
 // ── Daemon vocabulary ──────────────────────────────────────────────
@@ -19,10 +20,13 @@ export function reduceSubscriptionContent(event: CommunitySubscriptionEvent): vo
   if ("eventCreated" in s) {
     const { community, event: evt } = s.eventCreated;
     if (communityState.communities[community]) {
-      setCommunityState("communities", community, "events", (prev) => [
-        ...(prev ?? []),
-        transformEvent(evt),
-      ]);
+      setCommunityState((draft) => {
+        const prev = getRecordEntry(draft.communities, community).events;
+        getRecordEntry(draft.communities, community).events = [
+          ...(prev ?? []),
+          transformEvent(evt),
+        ];
+      });
     }
     return;
   }
@@ -34,12 +38,17 @@ export function reduceSubscriptionContent(event: CommunitySubscriptionEvent): vo
     const events = c.events ?? [];
     const idx = events.findIndex((e) => e.id === evt.id);
     if (idx >= 0) {
-      setCommunityState("communities", community, "events", idx, transformEvent(evt));
+      setCommunityState((draft) => {
+        getRecordEntry(draft.communities, community).events[idx] = transformEvent(evt);
+      });
     } else {
-      setCommunityState("communities", community, "events", (prev) => [
-        ...(prev ?? []),
-        transformEvent(evt),
-      ]);
+      setCommunityState((draft) => {
+        const prev = getRecordEntry(draft.communities, community).events;
+        getRecordEntry(draft.communities, community).events = [
+          ...(prev ?? []),
+          transformEvent(evt),
+        ];
+      });
     }
     return;
   }
@@ -47,9 +56,12 @@ export function reduceSubscriptionContent(event: CommunitySubscriptionEvent): vo
   if ("eventDeleted" in s) {
     const { community, eventId } = s.eventDeleted;
     if (communityState.communities[community]) {
-      setCommunityState("communities", community, "events", (prev) =>
-        (prev ?? []).filter((e) => e.id !== eventId)
-      );
+      setCommunityState((draft) => {
+        const prev = getRecordEntry(draft.communities, community).events;
+        getRecordEntry(draft.communities, community).events = (prev ?? []).filter(
+          (e) => e.id !== eventId
+        );
+      });
     }
     return;
   }
@@ -64,21 +76,18 @@ export function reduceSubscriptionContent(event: CommunitySubscriptionEvent): vo
     const status = rsvpStatus as "going" | "maybe" | "declined";
     const rsvpIdx = events[eventIdx].rsvps.findIndex((r) => r.pseudonymKey === pseudonym);
     if (rsvpIdx >= 0) {
-      setCommunityState(
-        "communities",
-        community,
-        "events",
-        eventIdx,
-        "rsvps",
-        rsvpIdx,
-        "status",
-        status
-      );
+      setCommunityState((draft) => {
+        getRecordEntry(draft.communities, community).events[eventIdx].rsvps[rsvpIdx].status =
+          status;
+      });
     } else {
-      setCommunityState("communities", community, "events", eventIdx, "rsvps", (prev) => [
-        ...prev,
-        { pseudonymKey: pseudonym, status },
-      ]);
+      setCommunityState((draft) => {
+        const prev = getRecordEntry(draft.communities, community).events[eventIdx].rsvps;
+        getRecordEntry(draft.communities, community).events[eventIdx].rsvps = [
+          ...prev,
+          { pseudonymKey: pseudonym, status },
+        ];
+      });
     }
     return;
   }
@@ -88,9 +97,14 @@ export function reduceSubscriptionContent(event: CommunitySubscriptionEvent): vo
     if (communityState.communities[community]) {
       // The creator's own window may already hold it from its reload
       // after create; the merged governance announces each thread once.
-      setCommunityState("channelThreads", thread.channelId, (prev) =>
-        prev?.some((t) => t.id === thread.id) ? prev : [...(prev ?? []), thread]
-      );
+      setCommunityState((draft) => {
+        const prev = getRecordEntry(draft.channelThreads, thread.channelId);
+        setRecordEntry(
+          draft.channelThreads,
+          thread.channelId,
+          prev?.some((t) => t.id === thread.id) ? prev : [...(prev ?? []), thread]
+        );
+      });
     }
     return;
   }
@@ -119,7 +133,9 @@ export function reduceSubscriptionContent(event: CommunitySubscriptionEvent): vo
           (body === null || m.body === body)
       );
       if (waiting >= 0) {
-        setCommunityState("threadMessages", threadId, waiting, "serverMessageId", messageId);
+        setCommunityState((draft) => {
+          getRecordEntry(draft.threadMessages, threadId)[waiting].serverMessageId = messageId;
+        });
         return;
       }
     }
@@ -137,7 +153,10 @@ export function reduceSubscriptionContent(event: CommunitySubscriptionEvent): vo
       serverMessageId: messageId,
       replyToId: replyToId ?? undefined,
     };
-    setCommunityState("threadMessages", threadId, (prev) => [...(prev ?? []), newMsg]);
+    setCommunityState((draft) => {
+      const prev = getRecordEntry(draft.threadMessages, threadId);
+      setRecordEntry(draft.threadMessages, threadId, [...(prev ?? []), newMsg]);
+    });
     return;
   }
 
@@ -151,7 +170,9 @@ export function reduceSubscriptionContent(event: CommunitySubscriptionEvent): vo
       // An archived thread stays listed, as archived (plan E7.13 walk
       // 18 (b)): it can be read and reopened, as Discord's archived
       // threads can.
-      setCommunityState("channelThreads", channelId, idx, "archived", archived);
+      setCommunityState((draft) => {
+        getRecordEntry(draft.channelThreads, channelId)[idx].archived = archived;
+      });
       break;
     }
     return;
@@ -159,15 +180,23 @@ export function reduceSubscriptionContent(event: CommunitySubscriptionEvent): vo
 
   if ("gameServerAdded" in s) {
     const { community, server } = s.gameServerAdded;
-    setCommunityState("gameServers", community, (prev) => [...(prev ?? []), server]);
+    setCommunityState((draft) => {
+      const prev = getRecordEntry(draft.gameServers, community);
+      setRecordEntry(draft.gameServers, community, [...(prev ?? []), server]);
+    });
     return;
   }
 
   if ("gameServerRemoved" in s) {
     const { community, serverId } = s.gameServerRemoved;
-    setCommunityState("gameServers", community, (prev) =>
-      (prev ?? []).filter((x) => x.id !== serverId)
-    );
+    setCommunityState((draft) => {
+      const prev = getRecordEntry(draft.gameServers, community);
+      setRecordEntry(
+        draft.gameServers,
+        community,
+        (prev ?? []).filter((x) => x.id !== serverId)
+      );
+    });
     return;
   }
 
@@ -185,10 +214,13 @@ function countThreadReply(threadId: string, timestamp: number): void {
       (t) => t.id === threadId
     );
     if (idx < 0) continue;
-    setCommunityState("channelThreads", channelId, idx, (t) => ({
-      ...t,
-      messageCount: t.messageCount + 1,
-      lastMessageAt: Math.max(t.lastMessageAt, timestamp),
-    }));
+    setCommunityState((draft) => {
+      const t = getRecordEntry(draft.channelThreads, channelId)[idx];
+      Object.assign(getRecordEntry(draft.channelThreads, channelId)[idx], {
+        ...t,
+        messageCount: t.messageCount + 1,
+        lastMessageAt: Math.max(t.lastMessageAt, timestamp),
+      });
+    });
   }
 }

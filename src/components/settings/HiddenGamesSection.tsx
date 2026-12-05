@@ -1,4 +1,4 @@
-import { type Component, createMemo, createSignal, For, onMount, Show } from "solid-js";
+import { type Component, createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import type { HiddenGameView } from "../../ipc/commands";
 import { commands } from "../../ipc/commands";
 import type { GameTotalView } from "../../ipc/commands/dto";
@@ -12,15 +12,17 @@ const HiddenGamesSection: Component = () => {
   const [pick, setPick] = createSignal<number | null>(null);
   const [error, setError] = createSignal<string | null>(null);
 
-  onMount(() => {
-    commands
-      .getHiddenGames()
-      .then(setHidden)
-      .catch((e) => setError(String(e)));
-    commands
-      .getGameTotals()
-      .then(setPlayed)
-      .catch((e) => setError(String(e)));
+  onSettled(() => {
+    void (() => {
+      commands
+        .getHiddenGames()
+        .then(setHidden)
+        .catch((e) => setError(String(e)));
+      commands
+        .getGameTotals()
+        .then(setPlayed)
+        .catch((e) => setError(String(e)));
+    })();
   });
 
   const hideable = createMemo(() =>

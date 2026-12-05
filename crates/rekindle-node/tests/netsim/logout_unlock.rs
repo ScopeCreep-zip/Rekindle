@@ -52,5 +52,5 @@ async fn logout_right_after_unlock_leaves_the_next_unlock_whole() {
     );
     tokio::time::sleep(Duration::from_secs(60)).await;
     let seen: Vec<String> = STRAYS.iter().flat_map(|s| crate::logs::warned(s)).collect();
-    assert!(seen.is_empty(), "a stage outlived its unlock: {seen:#?}");
+    assert_eq!(seen.len(), 0, "a stage outlived its unlock: {seen:#?}");
 }

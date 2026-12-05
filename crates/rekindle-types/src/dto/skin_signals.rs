@@ -13,7 +13,7 @@ use crate::dto::skin_action::{Capability, SkinAction};
 /// Every [`Capability`] (Xfire's `OnAppCan<X>` / `OnAppCannot<X>`), in
 /// order: each is in exactly one of [`SkinSignalSet::can`] and
 /// [`SkinSignalSet::cannot`].
-pub const EVERY_CAPABILITY: [Capability; 28] = [
+pub const EVERY_CAPABILITY: [Capability; 29] = [
     Capability::AddFriend,
     Capability::Chat,
     Capability::Profile,
@@ -36,6 +36,7 @@ pub const EVERY_CAPABILITY: [Capability; 28] = [
     Capability::CreateRoom,
     Capability::EnterRoom,
     Capability::RenameRoom,
+    Capability::EditRoomName,
     Capability::Delete,
     Capability::DeleteSelected,
     Capability::OpenSelected,

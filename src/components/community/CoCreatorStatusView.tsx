@@ -1,4 +1,4 @@
-import { type Component, createEffect, createSignal, For, Show } from "solid-js";
+import { type Component, createSignal, createTrackedEffect, For, Show } from "solid-js";
 import { handleCancelCreation, handleRemoveCoCreator } from "../../actions/community/co_create";
 import { coCreatorState, stopWatchingCreation } from "../../stores/co-creator.store";
 import { friendsState } from "../../stores/friends.store";
@@ -35,7 +35,7 @@ const CoCreatorStatusView: Component<CoCreatorStatusViewProps> = (props) => {
     friendsState.friends[peer]?.displayName ?? `${peer.slice(0, 12)}…`;
 
   const finished = () => coCreatorState.finished[props.anchor];
-  createEffect(() => {
+  createTrackedEffect(() => {
     const outcome = finished();
     if (outcome === true) {
       stopWatchingCreation();

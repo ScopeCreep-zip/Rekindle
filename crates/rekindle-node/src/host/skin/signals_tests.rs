@@ -358,6 +358,7 @@ async fn an_alert_stays_unread_across_focus_until_the_notifications_panel_opens(
         window: BUDDY_LIST.into(),
         node: "ButtonNotificationsTab".into(),
         action: SkinAction::OpenNotifications,
+        view: None,
     };
     // Some platforms raise a standing memory notice on unlock. Clear it
     // via the same action before publishing this test's alert.
@@ -499,7 +500,7 @@ fn every_cannot_has_its_refusal_as_its_reason() {
         Selected::Transfer { attachment_id: "a" },
     ] {
         let set = compute("buddy-list", &inputs, &world, selected);
-        assert!(!set.cannot.is_empty(), "{selected:?}");
+        assert_ne!(set.cannot.len(), 0, "{selected:?}");
         for c in &set.cannot {
             let reason = set.disabled_reasons.get(&DisableCause::Capability(*c));
             assert!(reason.is_some_and(|r| !r.is_empty()), "{c:?} has no reason");

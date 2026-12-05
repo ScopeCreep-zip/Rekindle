@@ -41,10 +41,15 @@
 //!     model and is withdrawn (lead decision 3): the window's background art
 //!     may lie under any component, the views included; the views node draws
 //!     opaque instead (its stylesheet rule's background).
+//! 11. co-visible nodes cannot repeat exactly the same paint in one box.
+//!     Distinct art can compose, and different views or pages can reuse it.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use rekindle_types::dto::skin::{SkinError, SkinRule, WindowLayout};
+use rekindle_types::dto::skin_action::{
+    AppSignal, EngineMenu, NodeState, NodeTrigger, SkinAction, SkinEvent,
+};
 use rekindle_types::dto::skin_tree::{NodeArt, NodeRole, NodeSpan, SkinNode, SkinTree, ViewKey};
 
 /// The most nodes a tree may hold.
@@ -93,7 +98,11 @@ pub fn text_sized(n: &SkinNode) -> bool {
     n.art.is_none()
         && matches!(
             n.role,
-            NodeRole::MenuTitle | NodeRole::Tab(_) | NodeRole::StatusText | NodeRole::NameField
+            NodeRole::MenuTitle
+                | NodeRole::Tab(_)
+                | NodeRole::ViewTitle(_)
+                | NodeRole::StatusText
+                | NodeRole::NameField
         )
         && (empty(n.x.clone()) || empty(n.y.clone()))
 }
@@ -216,19 +225,20 @@ fn views_of<'a>(
 fn pages_of<'a>(
     nodes: &'a [SkinNode],
     inherited: &[(&'a str, usize)],
+    parent_group: Option<u16>,
     out: &mut BTreeMap<&'a str, Vec<(&'a str, usize)>>,
 ) {
     for n in nodes {
         out.insert(n.id.as_str(), inherited.to_vec());
         let mut below = inherited.to_vec();
-        if n.role == NodeRole::ButtonBar || n.control_group.is_some() {
+        if n.control_group.is_some() && n.control_group != parent_group {
             for (i, c) in n.children.iter().enumerate() {
                 below.push((n.id.as_str(), i));
-                pages_of(std::slice::from_ref(c), &below, out);
+                pages_of(std::slice::from_ref(c), &below, n.control_group, out);
                 below.pop();
             }
         } else {
-            pages_of(&n.children, &below, out);
+            pages_of(&n.children, &below, n.control_group, out);
         }
     }
 }
@@ -247,7 +257,7 @@ impl<'a> Apart<'a> {
         let mut shown = BTreeMap::new();
         views_of(root, None, &mut shown);
         let mut pages = BTreeMap::new();
-        pages_of(root, &[], &mut pages);
+        pages_of(root, &[], None, &mut pages);
         Self { shown, pages }
     }
 
@@ -266,6 +276,108 @@ impl<'a> Apart<'a> {
                 _ => false,
             }
     }
+}
+
+/// Refuses blank static titles and press controls with neither a primary
+/// trigger nor a Host disable cause. Name, status and conversation titles
+/// have their own runtime bindings.
+pub(crate) fn check_controls(field: &str, nodes: &[SkinNode]) -> Result<(), SkinError> {
+    for node in nodes {
+        if matches!(node.role, NodeRole::MenuTitle | NodeRole::ViewTitle(_))
+            && node
+                .label
+                .as_ref()
+                .is_none_or(|label| label.text.trim().is_empty())
+            && !title_art(node)
+        {
+            return Err(bad(&format!("{field}.{}", node.id), "a title label or art"));
+        }
+        let needs_action = matches!(
+            node.role,
+            NodeRole::MenuTitle
+                | NodeRole::StatusList
+                | NodeRole::Tab(_)
+                | NodeRole::Knob(_)
+                | NodeRole::Button
+                | NodeRole::WindowButton(_)
+                | NodeRole::RoomName
+        );
+        let has_reason = node.triggers.iter().any(|trigger| {
+            trigger.run == SkinAction::SetState(NodeState::Disabled)
+                && matches!(
+                    trigger.on,
+                    SkinEvent::App(
+                        AppSignal::Cannot(_)
+                            | AppSignal::Disconnected
+                            | AppSignal::ActiveUserTyping
+                            | AppSignal::VoiceRinging
+                            | AppSignal::UserStartedTalking
+                            | AppSignal::NewNotification
+                    )
+                )
+        });
+        // A tab or knob is directly pressable on the shell. Menu and
+        // button assemblies may delegate their press to an authored part.
+        let has_press = if matches!(node.role, NodeRole::Tab(_) | NodeRole::Knob(_)) {
+            node.triggers.iter().any(NodeTrigger::presses)
+        } else {
+            node.presses().next().is_some()
+        };
+        if needs_action && !has_press && !has_reason {
+            return Err(bad(
+                &format!("{field}.{}", node.id),
+                "a primary trigger or a Host disabled reason",
+            ));
+        }
+        check_controls(field, &node.children)?;
+    }
+    Ok(())
+}
+
+/// Source-aware requirement carried by fresh imports and by the legacy
+/// Total Chaos projection. Other trees have no restored controls.
+pub(crate) fn check_status_controls(field: &str, tree: &SkinTree) -> Result<(), SkinError> {
+    if tree.restored_status_controls.is_empty() {
+        return Ok(());
+    }
+    let boxes = tree.boxes(0, 0);
+    if !boxes
+        .iter()
+        .any(|(node, _)| node.role == NodeRole::StatusText)
+    {
+        return Err(bad(
+            field,
+            "the synthesized status field for its declared status menu controls",
+        ));
+    }
+    for id in &tree.restored_status_controls {
+        if !boxes.iter().any(|(node, _)| {
+            node.id == *id
+                && node.role == NodeRole::StatusList
+                && node
+                    .presses()
+                    .any(|trigger| trigger.run == SkinAction::Menu(EngineMenu::Status))
+        }) {
+            return Err(bad(
+                &format!("{field}.{id}"),
+                "the synthesized status field's declared status menu control",
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn title_art(node: &SkinNode) -> bool {
+    node.art.as_ref().is_some_and(|art| {
+        !art.normal.is_empty()
+            || art.states.values().any(|pieces| !pieces.is_empty())
+            // Total Chaos's titles draw their words in the shared menu
+            // background, which the Host crops for their refused face.
+            || art.refused.as_ref().is_some_and(|pieces| !pieces.is_empty())
+    }) || node
+        .children
+        .iter()
+        .any(|part| part.role == NodeRole::Part && title_art(part))
 }
 
 /// Refuses `tree` (laid in `layout`) when it breaks a rule above.
@@ -297,6 +409,8 @@ pub fn check_in(
     images: &BTreeMap<String, Vec<u8>>,
     views: &BTreeSet<NodeRole>,
 ) -> Result<(), SkinError> {
+    check_controls(field, &tree.root)?;
+    check_status_controls(field, tree)?;
     let out = layout.outsets;
     let w = i32::from(layout.min_width) + i32::from(out.left) + i32::from(out.right);
     let h = i32::from(layout.min_height) + i32::from(out.top) + i32::from(out.bottom);
@@ -336,6 +450,12 @@ pub fn check_in(
         }
     }
     let apart = Apart::new(&tree.root);
+    if let Some((node, other)) = super::state_art::duplicate(&boxes, &apart, images) {
+        return Err(bad(
+            &format!("{field}.{node}"),
+            &format!("rule 11: independent paint (repeats the paint of {other})"),
+        ));
+    }
     let apart = |a: &str, b: &str| apart.apart(a, b);
     let stack = Stack::new(&tree.root);
     // A grip covers a node only when it does not yield to it (lead

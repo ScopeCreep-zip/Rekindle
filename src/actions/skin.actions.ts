@@ -10,7 +10,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { commands } from "../ipc/commands";
 import { isCancelled } from "../ipc/commands/dto";
 import type { ShellOp, SkinRun, SkinSelection } from "../ipc/commands/dto_skin_run";
-import type { Edge, SkinAction } from "../ipc/commands/dto_skin_tree";
+import type { Edge, EngineView, SkinAction } from "../ipc/commands/dto_skin_tree";
 import type { TransferRow } from "../ipc/commands/dto_transfer";
 import { setLocalSearchScope } from "../stores/local_search.store";
 import { addToast } from "../stores/toast.store";
@@ -36,7 +36,7 @@ const DIRECTION = {
  * tray, a tree's own node states) and the shell_runners groups its trees
  * serve; only its frame's are every window's.
  */
-export type ShellRunner = (op: ShellOp, node: string) => boolean;
+export type ShellRunner = (op: ShellOp, node: string, opener?: HTMLElement) => boolean;
 
 const runners: ShellRunner[] = [];
 
@@ -82,8 +82,8 @@ const common: ShellRunner = (op) => {
 };
 
 /** Run `op` for `node`: this window's runners first, then the common ones. */
-function runShellOp(op: ShellOp, node: string): void {
-  for (const run of runners) if (run(op, node)) return;
+function runShellOp(op: ShellOp, node: string, opener?: HTMLElement): void {
+  for (const run of runners) if (run(op, node, opener)) return;
   if (common(op, node)) return;
   // A served operation no runner of this window takes: a wiring gap,
   // said as such rather than dropped.
@@ -117,7 +117,12 @@ function isSkinRun(value: unknown): value is SkinRun {
  * A node's trigger: the OS drag and resize start here, inside the pointer
  * event; every other action is the Host's to resolve.
  */
-export async function dispatchSkinAction(node: string, action: SkinAction): Promise<void> {
+export async function dispatchSkinAction(
+  node: string,
+  action: SkinAction,
+  view?: EngineView,
+  opener?: HTMLElement
+): Promise<void> {
   if (action.kind === "dragWindow" || action.kind === "resize") {
     runShellOp(
       action.kind === "resize" ? { kind: "resize", arg: action.arg } : { kind: "dragWindow" },
@@ -127,7 +132,7 @@ export async function dispatchSkinAction(node: string, action: SkinAction): Prom
   }
   let answer: unknown;
   try {
-    answer = await commands.runSkinAction(node, action);
+    answer = await commands.runSkinAction(node, action, view);
   } catch (e) {
     // The Host's refusal in its words (a CommandError, never "[object
     // Object]"); a review the user cancelled is no error.
@@ -135,14 +140,13 @@ export async function dispatchSkinAction(node: string, action: SkinAction): Prom
     return;
   }
   if (isSkinRun(answer)) {
-    if (answer.kind === "shell") runShellOp(answer.arg, node);
+    if (answer.kind === "shell") runShellOp(answer.arg, node, opener);
     // A feature with no Rekindle operation yet (lead decision 49): the
     // button stays, and the window says so.
     else if (answer.kind === "notBuiltYet") addToast(answer.arg.message, "info");
     return;
   }
-  // A feature action answered with its request's value. Downloads' info
-  // (the transfer list) is shown until its search view (plan G11) takes it.
+  // Outside the Files view, Downloads' info answers with the transfer list.
   if (action.kind === "downloadInfo" && Array.isArray(answer))
     addToast(transferSummary(answer as TransferRow[]), "info");
 }

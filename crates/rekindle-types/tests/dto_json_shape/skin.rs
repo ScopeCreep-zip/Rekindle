@@ -260,6 +260,7 @@ fn content_samples(add: &mut impl FnMut(&str, Value)) {
         to(NodeSpan::Share {
             at: Anchor::Start(0),
             permille: 800,
+            end: 0,
         }),
     );
     add(
@@ -270,6 +271,31 @@ fn content_samples(add: &mut impl FnMut(&str, Value)) {
                 gap: 0,
             },
             permille: 1000,
+            end: 0,
+        }),
+    );
+    add(
+        "skin.nodeSpan.shareAfterEnd",
+        to(NodeSpan::Share {
+            at: Anchor::After {
+                sibling: "Divider".into(),
+                gap: 0,
+            },
+            permille: 1000,
+            end: 19,
+        }),
+    );
+    // SKC4c: a stretch from a centred sibling's far edge to 20 px short of
+    // the far side (Bionical's chat `Rightlines`, `biochat.ini:113-124`).
+    add(
+        "skin.nodeSpan.shareAfterMoving",
+        to(NodeSpan::Share {
+            at: Anchor::After {
+                sibling: "SendButton".into(),
+                gap: 0,
+            },
+            permille: 1000,
+            end: 20,
         }),
     );
     add(
@@ -304,6 +330,7 @@ fn shell(add: &mut impl FnMut(&str, Value)) {
         children,
     };
     let tree = SkinTree {
+        restored_status_controls: Vec::new(),
         outsets: Insets {
             top: 0,
             right: 0,
@@ -337,6 +364,7 @@ fn inset_samples(add: &mut impl FnMut(&str, Value)) {
             left: 0,
             right: 54,
             max_width: Some(151),
+            top: 0,
         }),
     );
     add(
@@ -345,6 +373,16 @@ fn inset_samples(add: &mut impl FnMut(&str, Value)) {
             left: 0,
             right: 28,
             max_width: None,
+            top: 0,
+        }),
+    );
+    add(
+        "skin.nodeInset.top",
+        super::to(NodeInset {
+            left: 0,
+            right: 0,
+            max_width: None,
+            top: 36,
         }),
     );
 }

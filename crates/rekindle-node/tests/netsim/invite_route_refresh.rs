@@ -31,5 +31,8 @@ async fn a_join_reaches_its_inviter_after_the_inviters_route_was_replaced() {
         1,
         "the hint request reached the inviter's new route: {resumed:?}"
     );
-    assert!(crate::logs::warned("roster checksum").is_empty());
+    assert_eq!(
+        crate::logs::warned("roster checksum"),
+        [] as [std::string::String; 0]
+    );
 }

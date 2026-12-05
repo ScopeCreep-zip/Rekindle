@@ -81,13 +81,19 @@ const QrScannerOverlay: Component<QrScannerOverlayProps> = (props) => {
     }
   });
 
+  const { onOpenAutoFocus, onCloseAutoFocus } = returnFocusToOpener();
+
   return (
     // Wiring guide §13c: a modal dialog (over Add Device) traps focus, Esc
     // closes it, and focus goes back to the button that opened it.
     <Dialog open={true} onOpenChange={(open) => !open && props.onClose()} modal={true}>
       <Dialog.Portal>
         <div class="qr-scanner-overlay">
-          <Dialog.Content class="qr-scanner-overlay-card" {...returnFocusToOpener()}>
+          <Dialog.Content
+            class="qr-scanner-overlay-card"
+            onOpenAutoFocus={onOpenAutoFocus}
+            onCloseAutoFocus={onCloseAutoFocus}
+          >
             <div class="qr-scanner-overlay-header">
               <Dialog.Title class="form-field-label">Scan pairing QR</Dialog.Title>
               <Dialog.CloseButton class="form-btn-secondary">Close</Dialog.CloseButton>

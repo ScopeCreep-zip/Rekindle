@@ -10,7 +10,7 @@
 
 use std::path::Path;
 
-use rand::RngCore;
+use rand::Rng;
 use subtle::ConstantTimeEq;
 
 use crate::error::VaultError;
@@ -44,7 +44,7 @@ pub(crate) fn matches(passphrase: &str, header: &VaultHeader) -> Result<bool, Va
 /// No header, a corrupt one, or I/O.
 pub fn arm(vault_path: &Path, duress_passphrase: &str) -> Result<(), VaultError> {
     let mut header = header::read(vault_path)?;
-    rand::rngs::OsRng.fill_bytes(&mut header.duress_salt);
+    rand::rand_core::UnwrapErr(rand::rngs::SysRng).fill_bytes(&mut header.duress_salt);
     header.duress_tag = tag(duress_passphrase, &header)?;
     header::rewrite(vault_path, &header)
 }

@@ -18,7 +18,7 @@ use rekindle_types::dht_layout::member_record::{BEAT, SUBKEY_COUNT};
 use crate::harness::Community;
 
 /// How long a ring scenario may run on the wall clock.
-pub const WALL_LIMIT: Duration = Duration::from_secs(70 * 60);
+pub const WALL_LIMIT: Duration = Duration::from_mins(70);
 
 /// The watchers of each member record that subscribe to the given subkey.
 pub fn member_watchers(community: &Community, subkey: u32) -> BTreeMap<String, BTreeSet<usize>> {

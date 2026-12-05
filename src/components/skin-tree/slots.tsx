@@ -1,14 +1,17 @@
+import type { JSX } from "@solidjs/web";
+import { Portal } from "@solidjs/web";
 import {
   type Component,
   children,
   createContext,
+  createEffect,
   createSignal,
-  type JSX,
+  onCleanup,
   Show,
   useContext,
 } from "solid-js";
-import { Portal } from "solid-js/web";
 import type { SlotKey } from "../../ipc/commands/dto_skin_tree";
+import { fitChatArea } from "./chat_area";
 
 /**
  * The places a skin tree lays for the shell's own content (plan SK17-2, the
@@ -21,30 +24,68 @@ export type { SlotKey };
 
 interface SlotTargets {
   target: (key: SlotKey) => HTMLElement | undefined;
-  register: (key: SlotKey, el: HTMLElement | undefined) => void;
+  register: (key: SlotKey, el: HTMLElement) => () => void;
 }
 
-const SlotContext = createContext<SlotTargets>();
+// Trees outside chat and community windows can render without a slot provider.
+const SlotContext = createContext<SlotTargets | null>(null);
 
 /**
  * The slot elements of the tree inside it: the tree's slot nodes register
- * themselves (`useSlotRegister`), and every `SlotMount` below reads them.
+ * themselves, and every `SlotMount` below reads them.
  */
 export const SlotProvider: Component<{ children: JSX.Element }> = (props) => {
   const [targets, setTargets] = createSignal<Partial<Record<SlotKey, HTMLElement>>>({});
   const value: SlotTargets = {
     target: (key) => targets()[key],
-    register: (key, el) => setTargets((t) => ({ ...t, [key]: el })),
+    register(key, el) {
+      setTargets((targets) => ({ ...targets, [key]: el }));
+      // A replacement tree can register its element before the old tree's
+      // cleanup runs. Only the registration that owns the slot can clear it.
+      return () =>
+        setTargets((targets) => (targets[key] === el ? { ...targets, [key]: undefined } : targets));
+    },
   };
-  return <SlotContext.Provider value={value}>{props.children}</SlotContext.Provider>;
+  return <SlotContext value={value}>{props.children}</SlotContext>;
 };
 
-/** A slot node's ref: registers its element as the slot `key`'s target. */
-export function useSlotRegister():
-  | ((key: SlotKey, el: HTMLElement | undefined) => void)
-  | undefined {
-  return useContext(SlotContext)?.register;
-}
+/** A slot node's element is the target for the corresponding shell content. */
+export const SlotTarget: Component<{
+  slot: SlotKey;
+  attrs: Record<string, unknown>;
+  children: JSX.Element;
+}> = (props) => {
+  const register = useContext(SlotContext)?.register;
+  const key = props.slot;
+  const [element, setElement] = createSignal<HTMLElement>();
+  if (key === "chatArea") {
+    createEffect(element, (el) => {
+      if (!el) return;
+      let live = true;
+      let stop: (() => void) | undefined;
+      queueMicrotask(() => {
+        if (live) stop = fitChatArea(el);
+      });
+      return () => {
+        live = false;
+        stop?.();
+      };
+    });
+  }
+  let unregister: (() => void) | undefined;
+  onCleanup(() => unregister?.());
+  return (
+    <div
+      {...props.attrs}
+      ref={(el) => {
+        unregister = register?.(key, el);
+        if (key === "chatArea") setElement(el);
+      }}
+    >
+      {props.children}
+    </div>
+  );
+};
 
 /**
  * The shell's part for slot `key`: inside the tree's slot node when the
@@ -66,11 +107,8 @@ export const SlotMount: Component<{ slot: SlotKey; children: JSX.Element }> = (p
   return (
     <Show when={target()} fallback={part()}>
       {(el) => (
-        <Portal
-          mount={el()}
-          ref={(container: HTMLDivElement) => container.classList.add("skin-slot-mount")}
-        >
-          {part()}
+        <Portal mount={el()}>
+          <div class="skin-slot-mount">{part()}</div>
         </Portal>
       )}
     </Show>

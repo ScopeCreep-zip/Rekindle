@@ -4,12 +4,16 @@ import { buddyListUI, setBuddyListUI } from "../../stores/buddylist-ui.store";
 let searchInputRef: HTMLInputElement | undefined;
 
 function handleInput(e: InputEvent): void {
-  setBuddyListUI("searchQuery", (e.target as HTMLInputElement).value);
+  setBuddyListUI((draft) => {
+    draft.searchQuery = (e.target as HTMLInputElement).value;
+  });
 }
 
 function handleKeyDown(e: KeyboardEvent): void {
   if (e.key === "Escape") {
-    setBuddyListUI("searchQuery", "");
+    setBuddyListUI((draft) => {
+      draft.searchQuery = "";
+    });
     searchInputRef?.blur();
   }
 }

@@ -1,4 +1,4 @@
-import { createStore } from "solid-js/store";
+import { createStore } from "solid-js";
 
 /** The one thing a toast offers to do (plan E7.3): a toast that carries one
  *  stays until it is dismissed or acted on (SC 2.2.1), never on a UI timer. */
@@ -32,13 +32,19 @@ export function addToast(
   action?: ToastAction
 ): number {
   const id = nextId++;
-  setToastState("toasts", (prev) => [...prev, { id, message, type, action }]);
+  setToastState((draft) => {
+    const prev = draft.toasts;
+    draft.toasts = [...prev, { id, message, type, action }];
+  });
   if (action === undefined) setTimeout(() => removeToast(id), 4000);
   return id;
 }
 
 export function removeToast(id: number): void {
-  setToastState("toasts", (prev) => prev.filter((t) => t.id !== id));
+  setToastState((draft) => {
+    const prev = draft.toasts;
+    draft.toasts = prev.filter((t) => t.id !== id);
+  });
 }
 
 export { toastState };

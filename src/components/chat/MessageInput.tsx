@@ -1,5 +1,14 @@
 import { Popover } from "@kobalte/core/popover";
-import { type Component, createEffect, createSignal, createUniqueId, For, Show } from "solid-js";
+import {
+  type Component,
+  createEffect,
+  createSignal,
+  createTrackedEffect,
+  createUniqueId,
+  For,
+  Show,
+  untrack,
+} from "solid-js";
 import { canSend } from "../../actions/chat.actions";
 import { handleUploadAttachment } from "../../actions/community.actions";
 import { voiceState } from "../../stores/voice.store";
@@ -35,7 +44,7 @@ const MessageInput: Component<MessageInputProps> = (props) => {
   const slowmode = useSlowmode(props);
 
   // When entering edit mode, populate the input with the message body.
-  createEffect(() => {
+  createTrackedEffect(() => {
     const edit = props.editMode;
     if (edit) setBody(edit.body);
   });
@@ -121,11 +130,14 @@ const MessageInput: Component<MessageInputProps> = (props) => {
   const inlineReason = () =>
     blocked() && !notice() ? slowmode.effectiveDisabledMessage() : undefined;
 
-  createEffect(() => {
-    if (!blocked()) return;
-    setShowEmojiPicker(false);
-    if (recorder.recording()) void recorder.stopRecording(false);
-  });
+  createEffect(
+    () => [blocked(), recorder.recording()] as const,
+    ([isBlocked, recording]) => {
+      if (!isBlocked) return;
+      setShowEmojiPicker(false);
+      if (recording) void untrack(() => recorder.stopRecording(false));
+    }
+  );
 
   return (
     <div class="message-input-wrapper">
@@ -155,7 +167,7 @@ const MessageInput: Component<MessageInputProps> = (props) => {
             class="message-input-attach-btn"
             type="button"
             disabled={blocked()}
-            aria-disabled={blocked()}
+            aria-disabled={blocked() ? "true" : "false"}
             title={inlineReason() ?? "Attach file"}
             aria-label="Attach file"
             aria-description={inlineReason()}
@@ -181,9 +193,9 @@ const MessageInput: Component<MessageInputProps> = (props) => {
                 ? "Recording voice — release to send"
                 : "Hold to record a voice message"
             }
-            aria-pressed={recorder.recording()}
+            aria-pressed={recorder.recording() ? "true" : "false"}
             disabled={blocked()}
-            aria-disabled={blocked()}
+            aria-disabled={blocked() ? "true" : "false"}
             aria-description={inlineReason()}
             aria-describedby={notice()}
             data-disabled-by={notice() ? "shell" : undefined}
@@ -210,13 +222,13 @@ const MessageInput: Component<MessageInputProps> = (props) => {
             class="message-input-emoji-btn"
             type="button"
             disabled={blocked()}
-            aria-disabled={blocked()}
+            aria-disabled={blocked() ? "true" : "false"}
             title={inlineReason() ?? "Insert emoji"}
             aria-label="Insert emoji"
             aria-description={inlineReason()}
             aria-describedby={notice()}
             data-disabled-by={notice() ? "shell" : undefined}
-            aria-pressed={showEmojiPicker()}
+            aria-pressed={!blocked() && showEmojiPicker() ? "true" : "false"}
           >
             <SkinGlyph name="emoticon" />
           </Popover.Trigger>
@@ -243,7 +255,7 @@ const MessageInput: Component<MessageInputProps> = (props) => {
               : (inlineReason() ?? (props.editMode ? "Edit your message..." : "Type a message..."))
           }
           disabled={blocked()}
-          aria-disabled={blocked()}
+          aria-disabled={blocked() ? "true" : "false"}
           aria-description={inlineReason()}
           aria-describedby={notice()}
           data-disabled-by={notice() ? "shell" : undefined}
@@ -254,7 +266,7 @@ const MessageInput: Component<MessageInputProps> = (props) => {
           aria-label={props.label}
           role="combobox"
           aria-autocomplete="list"
-          aria-expanded={mentionOpen()}
+          aria-expanded={mentionOpen() ? "true" : "false"}
           aria-controls={mentionOpen() ? mentionListId : undefined}
           aria-activedescendant={
             mentionOpen() ? mentionOptionId(mentions.mentionSelected()) : undefined
@@ -268,8 +280,9 @@ const MessageInput: Component<MessageInputProps> = (props) => {
               class="message-input-send-btn"
               type="button"
               disabled={sendDisabled()}
-              aria-disabled={sendDisabled()}
+              aria-disabled={sendDisabled() ? "true" : "false"}
               title={inlineReason()}
+              aria-label="Send"
               aria-description={inlineReason()}
               aria-describedby={notice()}
               data-disabled-by={notice() ? "shell" : undefined}
@@ -299,10 +312,10 @@ const MessageInput: Component<MessageInputProps> = (props) => {
               {(candidate, index) => (
                 <div
                   role="option"
-                  tabIndex={-1}
+                  tabindex={-1}
                   id={mentionOptionId(index())}
-                  aria-selected={index() === mentions.mentionSelected()}
-                  aria-disabled={candidate.deniedReason !== undefined}
+                  aria-selected={index() === mentions.mentionSelected() ? "true" : "false"}
+                  aria-disabled={candidate.deniedReason !== undefined ? "true" : "false"}
                   aria-describedby={
                     candidate.deniedReason !== undefined
                       ? `${mentionOptionId(index())}-reason`

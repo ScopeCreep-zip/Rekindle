@@ -53,7 +53,7 @@ const Titlebar: Component<TitlebarProps> = (props) => {
       <button
         type="button"
         class="xfire-titlebar-btn xfire-titlebar-btn-close"
-        onClick={props.hideOnClose ? handleHide : handleClose}
+        onClick={() => (props.hideOnClose ? handleHide() : handleClose())}
         aria-label={props.hideOnClose ? "Hide window" : "Close window"}
       >
         <span class="xfire-titlebar-glyph" aria-hidden="true">

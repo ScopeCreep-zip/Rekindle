@@ -287,7 +287,9 @@ pub const SCHEMA: &str = include_str!("../schema/001_init.sql");
 /// 169 (JI1): `community_invites.join_inbox_key` retains the minted inbox across unlocks.
 /// 170 (group DM departures): each departure is scoped to one membership generation.
 /// 171: 169 and 170 together.
-pub const SCHEMA_VERSION: i64 = 171;
+/// 172 (stock Veilid): 171 plus retirement of persisted receive routes from before
+/// the app reserved three hops and Veilid moved its route pool to two and four.
+pub const SCHEMA_VERSION: i64 = 172;
 
 /// Opening the database failed.
 #[derive(Debug, thiserror::Error)]

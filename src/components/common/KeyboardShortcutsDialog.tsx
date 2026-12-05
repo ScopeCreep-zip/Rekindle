@@ -1,5 +1,10 @@
-import { type Component, For, onCleanup, onMount } from "solid-js";
-import { setShortcutsHelpOpen, shortcutsHelpOpen } from "../../stores/shortcuts_help.store";
+import { type Component, For, onCleanup, onSettled } from "solid-js";
+import {
+  closeShortcutsHelp,
+  openShortcutsHelp,
+  shortcutsHelpOpen,
+  shortcutsHelpOpener,
+} from "../../stores/shortcuts_help.store";
 import { isHelpChord, keyLabel, SHORTCUT_SECTIONS } from "../../utils/keyboard_shortcuts";
 import { createScrollFocus } from "../../utils/scroll_focus";
 import Modal from "./Modal";
@@ -16,17 +21,20 @@ const KeyboardShortcutsDialog: Component = () => {
   function onKeyDown(e: KeyboardEvent): void {
     if (isHelpChord(e)) {
       e.preventDefault();
-      setShortcutsHelpOpen(true);
+      openShortcutsHelp();
     }
   }
-  onMount(() => window.addEventListener("keydown", onKeyDown));
+  onSettled(() => {
+    void (() => window.addEventListener("keydown", onKeyDown))();
+  });
   onCleanup(() => window.removeEventListener("keydown", onKeyDown));
 
   return (
     <Modal
       isOpen={shortcutsHelpOpen()}
       title="Keyboard shortcuts"
-      onClose={() => setShortcutsHelpOpen(false)}
+      onClose={closeShortcutsHelp}
+      opener={shortcutsHelpOpener()}
       size="md"
     >
       {/* The list scrolls on a short window: it is a named, focusable
@@ -35,7 +43,7 @@ const KeyboardShortcutsDialog: Component = () => {
         class="shortcuts-help"
         aria-label="All shortcuts"
         ref={scrollFocus.setElement}
-        tabIndex={scrollFocus.tabIndex()}
+        tabindex={scrollFocus.tabIndex()}
       >
         <For each={SHORTCUT_SECTIONS}>
           {(section) => (

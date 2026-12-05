@@ -27,12 +27,11 @@ async fn members(community: &Community, i: usize) -> Vec<String> {
         .await
         .ok()
         .and_then(|v| v.as_array().cloned())
-        .map(|rows| {
+        .map_or_default(|rows| {
             rows.iter()
                 .filter_map(|r| r["pseudonymKey"].as_str().map(str::to_owned))
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 async fn all_list(community: &Community, who: &str, listed: bool, nodes: &[usize]) -> bool {
@@ -126,14 +125,13 @@ fn outbox_heads(community: &Community, reader: usize, departed: &str) -> Vec<(St
                 .get(&PseudonymKey::from_hex_lossy(departed))
                 .cloned()
         })
-        .map(|heads| {
+        .map_or_default(|heads| {
             (heads.into_iter())
                 .flat_map(|(record, held)| {
                     held.into_iter().map(move |(seq, _)| (record.clone(), seq))
                 })
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 /// A/B finding F8-1 (2026-11-17): the owner kicks a member right after it

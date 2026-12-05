@@ -111,9 +111,9 @@ const BuddyItem: Component<BuddyItemProps> = (props) => {
     <div
       class={`buddy-item ${props.selected ? "buddy-item-selected" : ""}`}
       role="treeitem"
-      tabIndex={-1}
+      tabindex={-1}
       aria-level={2}
-      aria-selected={props.selected}
+      aria-selected={props.selected ? "true" : "false"}
       aria-describedby={props.describedBy}
       onClick={handleClick}
       onDblClick={handleDblClick}

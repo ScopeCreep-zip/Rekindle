@@ -98,6 +98,13 @@ jobs:
       - name: TypeScript — typecheck (src + e2e + configs)
         run: pnpm typecheck
 
+      # Frontend unit fixtures (scripts/tests/*.mjs): a hook driven with
+      # controlled native and stylesheet events, where a real-app run cannot
+      # hold one asset's decode open (useSkin's per-window preloads and its
+      # failed-switch alert, PR #54).
+      - name: Frontend unit fixtures
+        run: pnpm test:unit
+
   # ──────────────────────────────────────────────────────────────────
   # Frontend tier boundaries — .dependency-cruiser.cjs encodes the
   # import rules in docs/contributor/architecture-rules.md §2. Its
@@ -173,7 +180,7 @@ jobs:
         run: rustup show
 
       - name: Install system deps
-        uses: ScopeCreep-zip/Rekindle/.github/actions/setup-linux-deps@a71259aefde9553bddcb7447e67ed7538bb3e821 # action content as of a71259aef
+        uses: ScopeCreep-zip/Rekindle/.github/actions/setup-linux-deps@d7811bff5e66f382d248d4d45717064a2019d4cd # action content as of d7811bff5
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
@@ -521,8 +528,8 @@ jobs:
       - name: Install the Rust schema plugin
         run: |
           # `-orust` runs the capnpc-rust plugin; the version build.rs uses
-          # (Cargo.lock: capnpc 0.26.0), so the check compiles what the build does.
-          cargo install capnpc --locked --version 0.26.0
+          # (Cargo.lock: capnpc 0.28.3), so the check compiles what the build does.
+          cargo install capnpc --locked --version 0.28.3
 
       - name: capnp compile (validate every schema)
         run: |

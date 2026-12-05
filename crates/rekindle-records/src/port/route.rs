@@ -160,9 +160,8 @@ pub trait RoutePort: Send + Sync {
     /// service, until [`release_retired_own`](Self::release_retired_own).
     fn replace_own_class(&self, class: RouteClass);
 
-    /// Release the routes of `class` that a replacement retired, once the
-    /// replacement is published (O4).
-    fn release_retired_own(&self, class: RouteClass);
+    /// Start draining retired routes once this replacement is published.
+    fn release_retired_own(&self, class: RouteClass, replacement: &[u8]);
 
     /// Our routes the network reported dead, by id text: forget them
     /// without releasing, and allocate replacements.

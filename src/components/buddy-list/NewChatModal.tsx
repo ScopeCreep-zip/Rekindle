@@ -5,7 +5,9 @@ import SimpleInputModal from "../common/SimpleInputModal";
 
 const NewChatModal: Component = () => {
   function handleClose(): void {
-    setFriendsState("showNewChat", false);
+    setFriendsState((draft) => {
+      draft.showNewChat = false;
+    });
   }
 
   return (

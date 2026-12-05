@@ -21,7 +21,7 @@ and where to ask for help.
 | Run the desktop app in dev mode | `pnpm tauri dev` |
 | Run the test suites | `cargo test --workspace` and `pnpm test:app` (needs a desktop session) |
 
-The `frontend` shell provides a hermetic toolchain: Rust 1.92+, Node.js 22,
+The development shell provides Rust 1.94.1, Node.js 22,
 pnpm, GTK, WebKitGTK, OpenSSL, and all linters/formatters. If
 you do not use Nix, the [contributor development guide](docs/contributor/development.md)
 lists the manual prerequisites.

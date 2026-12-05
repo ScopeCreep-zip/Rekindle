@@ -1,4 +1,4 @@
-import { type Component, createEffect, createSignal, For } from "solid-js";
+import { type Component, createSignal, createTrackedEffect, For } from "solid-js";
 import type { Message } from "../../stores/chat.store";
 import { timerNoticeText } from "../../utils/disappearing";
 import { messageAnnouncement } from "../../utils/message_announcement";
@@ -33,7 +33,7 @@ const ChatAnnouncer: Component<ChatAnnouncerProps> = (props) => {
   let mark: Message | undefined;
   let armed = false;
 
-  createEffect(() => {
+  createTrackedEffect(() => {
     const messages = props.messages;
     if (!props.historyReady) return;
     const last = messages[messages.length - 1];

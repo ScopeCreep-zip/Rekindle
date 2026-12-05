@@ -4,8 +4,9 @@
 import { expect } from "@wdio/globals";
 import type { Browser } from "webdriverio";
 import { CHANNEL_COMPOSER, NET_WAIT_MS, byText, doubleClick, gone, present, press, resolveIntent, shown, switchTo, typeAndSend, typeInto, untilPublished, communityWindowLabel, waitForHandle, waitUntil } from "../walk/helpers.ts";
-import { BUDDY, LOGIN, chooseSetting, closeModal, closeSettings, inBuddy, menu, openAddFriend, openSettings, setValue, settingShown, submitJoin, underTree } from "../walk/nav.ts";
+import { BUDDY, LOGIN, closeModal, inBuddy, menu, openAddFriend, setValue, submitJoin, underTree } from "../walk/nav.ts";
 import { servedSkinShown, showSkinView, skinViewShown } from "./journeys_skins.ts";
+import { communityListed } from "./community_rows.ts";
 import type { User } from "./user.ts";
 
 export { type User, newUser } from "./user.ts";
@@ -14,9 +15,9 @@ export * from "./journeys_skins.ts";
 /**
  * Create `user` on a first-run app: the Host makes the keys, vault and
  * database, Create waits for the Veilid node, and the buddy list opens
- * under the new name. Auto-away is then turned off unless `keepAutoAway`.
+ * under the new name. The launcher supplies the test's idle time.
  */
-export async function createIdentity(b: Browser, user: User, opts: { keepAutoAway?: boolean } = {}): Promise<void> {
+export async function createIdentity(b: Browser, user: User): Promise<void> {
   await switchTo(b, LOGIN, NET_WAIT_MS);
   // First run opens the create form without the account picker
   // (LoginWindow.tsx); the button is there only once identities exist.
@@ -34,35 +35,6 @@ export async function createIdentity(b: Browser, user: User, opts: { keepAutoAwa
   // name): the tree's name field, or the app's own bar.
   const name = (await underTree(b)) ? '[data-skin-role="nameField"] .skin-name-text' : ".identity-bar-name";
   await expect(b.$(name)).toHaveText(expect.stringContaining(user.displayName), { wait: 10_000 });
-  // The auto-away spec (AA1) keeps it on, to watch it fire and be turned off.
-  if (!opts.keepAutoAway) await autoAwayOff(b, user);
-}
-
-/** Settings > Application's auto-away select (ApplicationTab.tsx). */
-const AUTO_AWAY = "settings-auto-away-label";
-
-/**
- * Turn `user`'s auto-away off (Settings > Application > "Disabled", the
- * stored 0 the Host's idle stage reads as off: host/idle.rs). Idle is the
- * OS's input idle, which WebDriver input does not reset, so with nobody at
- * the machine every identity would go Away after the default 10 minutes
- * and presence checks would race it (lead, PR1 trace). Read back after
- * reopening Settings, so the stored value is what holds.
- */
-export async function autoAwayOff(b: Browser, user: User): Promise<void> {
-  await openSettings(b, "Application");
-  await chooseSetting(b, AUTO_AWAY, "Disabled");
-  // Under load the review can come late, and an unanswered one drops the
-  // change (it read back "10 minutes"); the read-back below proves it.
-  await resolveIntent(b, { passphrase: user.passphrase, appearMs: 10_000 });
-  await closeSettings(b);
-  await openSettings(b, "Application");
-  await waitUntil(
-    async () => (await settingShown(b, AUTO_AWAY)) === "Disabled",
-    NET_WAIT_MS,
-    `${user.displayName}'s auto-away did not read back Disabled`,
-  );
-  await closeSettings(b);
 }
 
 async function closeAddFriend(b: Browser): Promise<void> {
@@ -301,7 +273,11 @@ async function submitModal(b: Browser, user: User, input: string): Promise<void>
  */
 export async function communitiesTab(b: Browser): Promise<void> {
   if (await underTree(b)) {
-    await press(b, await shown(b, '[data-skin-role="tab:communities"], [data-skin-role="knob:communities"]'));
+    // The pack's own control for the view wherever the Host placed it: a
+    // tab, a knob (Combat's stops share one box) or a popup rail (StealthX);
+    // a press on a tab or knob node alone never reached StealthX's
+    // Communities (Linux: "no .community-item").
+    await showSkinView(b, "communities");
     await shown(b, '[data-skin-role="view:communities"]:not([hidden])');
     return;
   }
@@ -310,17 +286,20 @@ export async function communitiesTab(b: Browser): Promise<void> {
 
 export async function createCommunity(b: Browser, user: User, name: string): Promise<void> {
   await whenConnected(b);
-  await communitiesTab(b);
-  if (await underTree(b)) {
-    // A skin's tree has no BottomActionBar: the pack's first menu (the Host's registry).
-    await menu(b, "Rekindle", "Create Community…");
-  } else {
-    // The Create Community button shows only on the Communities tab (BottomActionBar.tsx).
-    await (await shown(b, '[aria-label="Create Community"]')).click();
-  }
-  await typeInto(await shown(b, 'input[placeholder="Community name..."]'), name);
-  await submitModal(b, user, 'input[placeholder="Community name..."]');
-  await byText(b, ".community-item", name.slice(0, 24), NET_WAIT_MS);
+  // Watched from before the Communities view is shown (community_rows): the
+  // switch to it, each kept and restored place, and the create.
+  await communityListed(b, name.slice(0, 24), async () => {
+    await communitiesTab(b);
+    if (await underTree(b)) {
+      // A skin's tree has no BottomActionBar: the pack's first menu (the Host's registry).
+      await menu(b, "Rekindle", "Create Community…");
+    } else {
+      // The Create Community button shows only on the Communities tab (BottomActionBar.tsx).
+      await (await shown(b, '[aria-label="Create Community"]')).click();
+    }
+    await typeInto(await shown(b, 'input[placeholder="Community name..."]'), name);
+    await submitModal(b, user, 'input[placeholder="Community name..."]');
+  });
 }
 
 /** Open community `name`'s window from the buddy list (double-click) and switch to it. */

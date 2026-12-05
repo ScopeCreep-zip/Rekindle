@@ -87,7 +87,7 @@ async fn writes_come_back_in_the_next_projection() {
         );
         // Our role ids are the projection's alone (review RV7 M1): a
         // membership brings none.
-        assert!(stored.my_role_ids.is_empty());
+        assert_eq!(stored.my_role_ids.len(), 0);
         assert_eq!(stored.my_subkey_index, Some(3));
         assert_eq!(stored.my_segment_index, Some(1));
         assert_eq!(stored.slot_seed.as_deref(), Some("09".repeat(32).as_str()));
@@ -147,7 +147,7 @@ async fn writes_come_back_in_the_next_projection() {
     let stored = crate::host::adapters::governance::loader::load(&db, &f.vault, &owner, &[1; 32])
         .await
         .unwrap();
-    assert!(stored.is_empty());
+    assert_eq!(stored.len(), 0);
     assert_eq!(after.presence_key, Some(minted));
 }
 

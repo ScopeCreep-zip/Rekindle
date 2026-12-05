@@ -23,7 +23,7 @@ name = "rekindle_lib"
 crate-type = [ "staticlib", "cdylib", "rlib" ]
 
 [build-dependencies]
-tauri-build = { version = "2.7", features = [ "isolation" ] }
+tauri-build = { version = "2.8.0", features = [ "isolation" ] }
 
 [dependencies]
 # v2.0 crates (flat governance)
@@ -73,77 +73,77 @@ rekindle-voice = { path = "../crates/rekindle-voice" }
 # becomes a thin frontend over rekindle-transport (parity with
 # rekindle-cli and rekindle-node); waves migrate services through
 # transport flow by flow.
-async-trait = "0.1"
-ed25519-dalek = "2"
+async-trait = "0.1.92"
+ed25519-dalek = "=3.0.0"
 futures.workspace = true
 rekindle-transport = { path = "../crates/rekindle-transport" }
 
-tauri = { version = "2.12", features = [ "macos-private-api", "tray-icon", "image-png", "isolation" ] }
+tauri = { version = "2.13.0", features = [ "macos-private-api", "tray-icon", "image-png", "isolation" ] }
 # OS notifications (`os_notify.rs`). On Linux its async `show_async()` runs on
 # zbus's own executor; the notification plugin's blocking `show` panicked
 # inside the async runtime, so the plugin is not used.
-notify-rust = "4"
+notify-rust = "=4.18.2"
 # The panic shortcut on a Wayland session (plan E7.1, `portal_shortcuts.rs`):
 # the GlobalShortcuts portal over the session bus. The same zbus 5 notify-rust
 # already brings in; no new crate.
-zbus = "5"
+zbus = "=5.19.0"
 # tauri-plugin-window-state removed — causes infinite windowDidMove loop on macOS
 # with prevent_exit(), see tauri#11489
 
 # tauri-plugin-sql removed — using rusqlite directly for veilid-core compatibility
-axum = { version = "0.8", optional = true }
-tauri-plugin-autostart = "2"
-tauri-plugin-deep-link = "2"
-tauri-plugin-dialog = "2"
-tauri-plugin-global-shortcut = "2"
-tauri-plugin-opener = "2"
-tauri-plugin-single-instance = { version = "2", features = [ "deep-link" ] }
+axum = { version = "0.8.9", optional = true }
+tauri-plugin-autostart = "2.7.0"
+tauri-plugin-deep-link = "2.6.3"
+tauri-plugin-dialog = "2.9.0"
+tauri-plugin-global-shortcut = "2.4.1"
+tauri-plugin-opener = "2.7.3"
+tauri-plugin-single-instance = { version = "2.5.5", features = [ "deep-link" ] }
 tauri-plugin-wdio-webdriver = { path = "../crates/vendor/tauri-plugin-wdio-webdriver", optional = true }
 
 parking_lot = { workspace = true }
-rusqlite = { version = "0.39", features = [ "bundled" ] }
+rusqlite = { version = "0.39.0", features = [ "bundled" ] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }
-tokio-util = "0.7"
+tokio-util = "0.7.19"
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 # Vendored tokio-rusqlite 0.7 (upstream hard-pins rusqlite 0.37, which
 # conflicts with veilid-core 0.5.3's sqlite chain). package-renamed so all
 # `tokio_rusqlite::` references compile unchanged.
-argon2 = "0.6"
-base64 = "0.22"
-blake3 = "1"
-hex = "0.4"
-image = { version = "0.25", default-features = false, features = [ "webp", "png", "jpeg", "gif" ] }
-indexmap = "2"
-rand = "0.8"
-regex = "1"
+argon2 = "=0.6.0-rc.8"
+base64 = "0.23.1"
+blake3 = "1.8.7"
+hex = "0.4.3"
+image = { version = "0.25.10", default-features = false, features = [ "webp", "png", "jpeg", "gif" ] }
+indexmap = "2.14.2"
+rand = "0.10.4"
+regex = "1.13.1"
 tokio_rusqlite = { package = "rekindle-asql", path = "../crates/rekindle-asql" }
-uuid = { version = "1", features = [ "v4" ] }
-veilid-core = { version = "0.5", default-features = true }
-zeroize = "1"
+uuid = { version = "1.29.3", features = [ "v4" ] }
+veilid-core = { workspace = true }
+zeroize = "1.9.0"
 # Architecture §28.4 device pairing — QR-code rendering for the
 # pairing flow. SVG output keeps the frontend dep-free (it just
 # `innerHTML`s the string into a <div>), per "all business logic in
 # Rust" CLAUDE.md guidance.
-qrcode = { version = "0.14", default-features = false, features = [ "svg" ] }
+qrcode = { version = "0.15.0", default-features = false, features = [ "svg" ] }
 # Architecture §17.2 quiet hours — IANA timezone database for DST-aware
 # local-time computation. The previous schema stored a static UTC
 # offset which silently broke twice a year; chrono-tz resolves the
 # correct offset for any (zone, instant) pair so the resolver in
 # `is_quiet_hours_active` honors DST transitions automatically.
-chrono = { version = "0.4", default-features = false, features = [ "clock", "std" ] }
-chrono-tz = "0.9"
+chrono = { version = "0.4.45", default-features = false, features = [ "clock", "std" ] }
+chrono-tz = "0.10.4"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # Host-app AVCapture authorization (platform.rs) — WKWebView mints its
 # camera/mic sandbox extensions from the HOST app's TCC grant; the app
 # must request it itself (Apple: "Requesting Authorization for Media
 # Capture on macOS"). objc2/block2 are already in the tree via tauri.
-objc2 = "0.6"
-block2 = "0.6"
-objc2-av-foundation = { version = "0.3", default-features = false, features = [
+objc2 = "0.6.4"
+block2 = "0.6.2"
+objc2-av-foundation = { version = "0.3.2", default-features = false, features = [
     "AVCaptureDevice",
     "AVMediaFormat",
     # requestAccessForMediaType:completionHandler: is gated behind the
@@ -160,23 +160,25 @@ objc2-av-foundation = { version = "0.3", default-features = false, features = [
 # `enable-media-stream` in capture windows and allow device enumeration,
 # which wry's permission handler reports only as `Other`. v2_4 gates
 # `set_enable_media_stream`.
-webkit2gtk = { version = "2.0.2", features = [ "v2_4" ] }
+webkit2gtk = { version = "3.1.0", features = [ "v2_4" ] }
 # Shaped windows (plan SK0 S3, `windows/shape/linux.rs`): the GtkWindow's
-# widget input shape from a cairo region, through gtk's re-exported cairo. The same gtk 0.18 tauri compiles against, so
-# `WebviewWindow::gtk_window()` type-matches; already locked, no new crate.
-gtk = "0.18"
+# widget input shape from a cairo region, through gtk's re-exported cairo. Match Tauri's GTK binding so
+# `WebviewWindow::gtk_window()` returns the same widget type.
+gtk = "0.19.0"
+# Typed GTK3 Wayland window for the framed-window CSD announcement.
+gdkwayland = "0.19.0"
 
 [target.'cfg(windows)'.dependencies]
 # Shaped windows (plan SK0 S3, `windows/shape/win32_region.rs`): SetWindowRgn,
 # CreateRectRgn, CombineRgn. The same windows 0.62 tauri uses for
 # `WebviewWindow::hwnd()`'s HWND; already locked, no new crate.
-windows = { version = "0.62", features = [ "Win32_Foundation", "Win32_Graphics_Gdi" ] }
+windows = { version = "=0.62.2", features = [ "Win32_Foundation", "Win32_Graphics_Gdi" ] }
 
 [dev-dependencies]
 rekindle-test-fixtures = { path = "../crates/rekindle-test-fixtures" }
 # `log_capture`: the log-line tests read their lines through it.
-proptest = "1"
+proptest = "1.12.0"
 rekindle-utils = { path = "../crates/rekindle-utils", features = [ "test-support" ] }
-tempfile = "3"
+tempfile = "3.27.0"
 # `host::test_fixtures`: the relay tests start a real offline Host (plan GI3).
 rekindle-node = { path = "../crates/rekindle-node", features = [ "test-fixtures" ] }

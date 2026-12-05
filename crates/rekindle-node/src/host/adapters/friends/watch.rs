@@ -217,19 +217,14 @@ impl HostFriends {
 
     /// Watch every accepted friend's profile and participant record.
     async fn rewatch(&self) {
-        let profiles: Vec<(String, String)> = self
-            .ctx()
-            .session
-            .read()
-            .as_ref()
-            .map(|s| {
+        let profiles: Vec<(String, String)> =
+            self.ctx().session.read().as_ref().map_or_default(|s| {
                 s.friends
                     .values()
                     .filter(|f| f.friendship_state == FriendshipState::Accepted)
                     .filter_map(|f| f.dht_record_key.clone().map(|k| (f.public_key.clone(), k)))
                     .collect()
-            })
-            .unwrap_or_default();
+            });
         for (peer, profile) in profiles {
             self.watch_friend(&peer, &profile).await;
         }

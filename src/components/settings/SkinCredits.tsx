@@ -10,7 +10,7 @@ const LicenceText: Component<{ text: string }> = (props) => {
       class="skin-credits-licence"
       aria-label="Licence text"
       ref={scrollFocus.setElement}
-      tabIndex={scrollFocus.tabIndex()}
+      tabindex={scrollFocus.tabIndex()}
     >
       {props.text}
     </section>

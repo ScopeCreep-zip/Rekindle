@@ -7,9 +7,7 @@ use rekindle_types::dto::skin::SkinWindow;
 use super::compose;
 use crate::{builtin, manifest, package, serve, validate};
 
-/// The built-ins and the window each one's Community window is composed
-/// from: Total Chaos lays no chat window (its package holds only `main`),
-/// so its Community window falls to its buddy list (plan SK17's order).
+/// The built-ins and the window each one's Community window is composed from.
 const SOURCES: [(&str, SkinWindow); 11] = [
     ("symbiosis", SkinWindow::Chat),
     ("xfire-classic", SkinWindow::Chat),
@@ -19,7 +17,7 @@ const SOURCES: [(&str, SkinWindow); 11] = [
     ("simple-x", SkinWindow::Chat),
     ("spacecowboy", SkinWindow::Chat),
     ("stealthx", SkinWindow::Chat),
-    ("total-chaos", SkinWindow::Main),
+    ("total-chaos", SkinWindow::Chat),
     ("xglow", SkinWindow::Chat),
     ("xslimfire", SkinWindow::Chat),
 ];
@@ -40,8 +38,8 @@ fn every_builtin_serves_its_community_window_in_its_chat_windows_frame() {
         // (SKW2, `compose::strip_buddy_list`).
         let mut expect = m.windows.get(&want).cloned();
         if want == SkinWindow::Main {
-            let tree = expect.as_mut().and_then(|l| l.tree.as_mut()).unwrap();
-            compose::strip_buddy_list(&mut tree.root);
+            let layout = expect.as_mut().unwrap();
+            compose::strip_buddy_list(layout.tree.as_mut().unwrap());
         }
         assert_eq!(
             m.windows.get(&SkinWindow::Community),
@@ -49,8 +47,8 @@ fn every_builtin_serves_its_community_window_in_its_chat_windows_frame() {
             "{id}: the Community layout is its source's"
         );
 
-        // The served shells: the Community window's (and each of its
-        // popups') are the source window's, nodes, roles, art and minimum.
+        // The composed shell shares the source's nodes, roles and art.
+        // Its window size comes from the Community content aperture.
         let sheet = serve::stylesheet(&c.bytes, &address).unwrap();
         let of = |w: SkinWindow| -> Vec<_> {
             sheet
@@ -64,19 +62,22 @@ fn every_builtin_serves_its_community_window_in_its_chat_windows_frame() {
                 })
                 .collect()
         };
-        let source = of(want);
-        assert!(
-            source.iter().any(|s| s.popup.is_none()),
-            "{id}: the source lays a tree"
-        );
+        let community = of(SkinWindow::Community);
+        let layout = expect.as_ref().unwrap();
+        let min = crate::shape::authored_minimum(SkinWindow::Community, layout).unwrap();
+        let max = crate::shape::max_size(SkinWindow::Community, min, &layout.size_hints);
+        let shell = community.iter().find(|s| s.popup.is_none()).unwrap();
+        assert_eq!((shell.min_width, shell.min_height), min, "{id}: minimum");
+        assert_eq!((shell.max_width, shell.max_height), max, "{id}: maximum");
+
+        let mut source = of(want);
+        let source_shell = source.iter_mut().find(|s| s.popup.is_none()).unwrap();
         if want == SkinWindow::Chat {
-            assert_eq!(of(SkinWindow::Community), source, "{id}: shells");
+            (source_shell.min_width, source_shell.min_height) = min;
+            (source_shell.max_width, source_shell.max_height) = max;
+            assert_eq!(community, source, "{id}: shells");
         } else {
-            assert_eq!(
-                of(SkinWindow::Community).len(),
-                source.len(),
-                "{id}: shells"
-            );
+            assert_eq!(community.len(), source.len(), "{id}: shells");
         }
         assert!(
             sheet.css.contains("[data-skin-window=\"community\"]"),
@@ -135,5 +136,5 @@ fn an_authored_community_window_is_kept_and_nothing_is_invented() {
     assert_eq!(m.windows[&SkinWindow::Community], main);
     m.windows.clear();
     compose::community(&mut m);
-    assert!(m.windows.is_empty());
+    assert_eq!(m.windows.len(), 0);
 }

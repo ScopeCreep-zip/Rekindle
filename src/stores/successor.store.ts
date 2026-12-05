@@ -12,9 +12,10 @@
  * window followed leaves its row (as an answered co-creator invite does).
  */
 
-import { createStore, produce } from "solid-js/store";
+import { createStore } from "solid-js";
 import type { GovernanceEvent } from "../ipc/channels/community_governance_events";
 import type { SuccessorOffer } from "../ipc/commands/community";
+import { getRecordEntry, setRecordEntry } from "./record-entry";
 
 interface SuccessorState {
   /** Per community, its offered successors by new anchor. */
@@ -39,12 +40,11 @@ const setBy = new Map<string, number>();
 const offerKey = (community: string, newAnchor: string): string => `${community}:${newAnchor}`;
 
 function putOffer(offer: SuccessorOffer): void {
-  setSuccessorState(
-    "offers",
-    produce((all) => {
-      all[offer.community] = { ...(all[offer.community] ?? {}), [offer.newAnchor]: offer };
-    })
-  );
+  setSuccessorState((draft) => {
+    const offers = { ...getRecordEntry(draft.offers, offer.community) };
+    setRecordEntry(offers, offer.newAnchor, offer);
+    setRecordEntry(draft.offers, offer.community, offers);
+  });
 }
 
 /** Apply a governance event; whether it was a successor offer. */
@@ -73,7 +73,9 @@ export function applySuccessorSnapshot(snapshot: SuccessorOffer[], before: numbe
 
 /** Mark a successor this window followed; its row leaves. */
 export function markSuccessorFollowed(newAnchor: string): void {
-  setSuccessorState("followed", newAnchor, true);
+  setSuccessorState((draft) => {
+    setRecordEntry(draft.followed, newAnchor, true);
+  });
 }
 
 /** Every offered successor not yet followed here, across communities. */

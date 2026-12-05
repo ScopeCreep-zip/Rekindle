@@ -1,5 +1,6 @@
 import { commands } from "../../ipc/commands";
 import { communityState, setCommunityState } from "../../stores/community.store";
+import { getRecordEntry } from "../../stores/record-entry";
 import { addToast } from "../../stores/toast.store";
 import { refreshStageHandRaises } from "./shared";
 
@@ -11,7 +12,8 @@ export async function handleCreateChannel(
   parentVoiceChannelId?: string
 ): Promise<string> {
   try {
-    // The Host publishes the channel table once the create is applied.
+    // channelsChanged refreshes the Host's whole table. A reply can arrive
+    // before or after the event, so it does not insert a second channel row.
     return await commands.createChannel(
       communityId,
       name,
@@ -59,7 +61,9 @@ export function markChannelReadToLatest(communityId: string, channelId: string):
 }
 
 export function handleSelectChannel(channelId: string): void {
-  setCommunityState("activeChannel", channelId);
+  setCommunityState((draft) => {
+    draft.activeChannel = channelId;
+  });
 
   // Auto-mark-read: find the last message and send mark-read to the server
   const communityId = communityState.activeCommunity;
@@ -96,14 +100,10 @@ export async function handleLoadUnreadCounts(communityId: string): Promise<void>
       for (const { channelId, unreadCount } of counts) {
         const chIdx = community.channels.findIndex((ch) => ch.id === channelId);
         if (chIdx >= 0) {
-          setCommunityState(
-            "communities",
-            communityId,
-            "channels",
-            chIdx,
-            "unreadCount",
-            unreadCount
-          );
+          setCommunityState((draft) => {
+            getRecordEntry(draft.communities, communityId).channels[chIdx].unreadCount =
+              unreadCount;
+          });
         }
       }
     }
@@ -115,12 +115,17 @@ export async function handleLoadUnreadCounts(communityId: string): Promise<void>
 export async function handleDeleteChannel(communityId: string, channelId: string): Promise<void> {
   try {
     await commands.deleteChannel(communityId, channelId);
-    setCommunityState("communities", communityId, "channels", (chs) =>
-      chs.filter((ch) => ch.id !== channelId)
-    );
+    setCommunityState((draft) => {
+      const chs = getRecordEntry(draft.communities, communityId).channels;
+      getRecordEntry(draft.communities, communityId).channels = chs.filter(
+        (ch) => ch.id !== channelId
+      );
+    });
     // If the deleted channel was selected, clear selection
     if (communityState.activeChannel === channelId) {
-      setCommunityState("activeChannel", null);
+      setCommunityState((draft) => {
+        draft.activeChannel = null;
+      });
     }
   } catch (e) {
     console.error("Failed to delete channel:", e);
@@ -135,14 +140,13 @@ export async function handleRenameChannel(
 ): Promise<void> {
   try {
     await commands.renameChannel(communityId, channelId, newName);
-    setCommunityState(
-      "communities",
-      communityId,
-      "channels",
-      (ch) => ch.id === channelId,
-      "name",
-      newName
-    );
+    setCommunityState((draft) => {
+      for (const row of getRecordEntry(draft["communities"], communityId)["channels"].filter(
+        (ch) => ch.id === channelId
+      )) {
+        row["name"] = newName;
+      }
+    });
   } catch (e) {
     console.error("Failed to rename channel:", e);
     addToast("Failed to rename channel", "error");
@@ -158,10 +162,13 @@ export async function handleCreateCategory(communityId: string, name: string): P
         (max, cat) => Math.max(max, cat.sortOrder),
         -1
       );
-      setCommunityState("communities", communityId, "categories", (cats) => [
-        ...cats,
-        { id: categoryId, name, sortOrder: maxSortOrder + 1 },
-      ]);
+      setCommunityState((draft) => {
+        const cats = getRecordEntry(draft.communities, communityId).categories;
+        getRecordEntry(draft.communities, communityId).categories = [
+          ...cats,
+          { id: categoryId, name, sortOrder: maxSortOrder + 1 },
+        ];
+      });
     }
   } catch (e) {
     console.error("Failed to create category:", e);
@@ -172,13 +179,19 @@ export async function handleCreateCategory(communityId: string, name: string): P
 export async function handleDeleteCategory(communityId: string, categoryId: string): Promise<void> {
   try {
     await commands.deleteCategory(communityId, categoryId);
-    setCommunityState("communities", communityId, "categories", (cats) =>
-      cats.filter((cat) => cat.id !== categoryId)
-    );
+    setCommunityState((draft) => {
+      const cats = getRecordEntry(draft.communities, communityId).categories;
+      getRecordEntry(draft.communities, communityId).categories = cats.filter(
+        (cat) => cat.id !== categoryId
+      );
+    });
     // Unset categoryId on channels that belonged to this category
-    setCommunityState("communities", communityId, "channels", (chs) =>
-      chs.map((ch) => (ch.categoryId === categoryId ? { ...ch, categoryId: undefined } : ch))
-    );
+    setCommunityState((draft) => {
+      const chs = getRecordEntry(draft.communities, communityId).channels;
+      getRecordEntry(draft.communities, communityId).channels = chs.map((ch) =>
+        ch.categoryId === categoryId ? { ...ch, categoryId: undefined } : ch
+      );
+    });
   } catch (e) {
     console.error("Failed to delete category:", e);
     addToast("Failed to delete category", "error");
@@ -192,14 +205,13 @@ export async function handleRenameCategory(
 ): Promise<void> {
   try {
     await commands.renameCategory(communityId, categoryId, newName);
-    setCommunityState(
-      "communities",
-      communityId,
-      "categories",
-      (cat) => cat.id === categoryId,
-      "name",
-      newName
-    );
+    setCommunityState((draft) => {
+      for (const row of getRecordEntry(draft["communities"], communityId)["categories"].filter(
+        (cat) => cat.id === categoryId
+      )) {
+        row["name"] = newName;
+      }
+    });
   } catch (e) {
     console.error("Failed to rename category:", e);
     addToast("Failed to rename category", "error");
@@ -213,14 +225,13 @@ export async function handleMoveChannel(
 ): Promise<void> {
   try {
     await commands.moveChannel(communityId, channelId, categoryId);
-    setCommunityState(
-      "communities",
-      communityId,
-      "channels",
-      (ch) => ch.id === channelId,
-      "categoryId",
-      categoryId ?? undefined
-    );
+    setCommunityState((draft) => {
+      for (const row of getRecordEntry(draft["communities"], communityId)["channels"].filter(
+        (ch) => ch.id === channelId
+      )) {
+        row["categoryId"] = categoryId ?? undefined;
+      }
+    });
   } catch (e) {
     console.error("Failed to move channel:", e);
     addToast("Failed to move channel", "error");
@@ -234,14 +245,13 @@ export async function handleSetChannelTopic(
 ): Promise<void> {
   try {
     await commands.setChannelTopic(communityId, channelId, topic);
-    setCommunityState(
-      "communities",
-      communityId,
-      "channels",
-      (ch) => ch.id === channelId,
-      "topic",
-      topic
-    );
+    setCommunityState((draft) => {
+      for (const row of getRecordEntry(draft["communities"], communityId)["channels"].filter(
+        (ch) => ch.id === channelId
+      )) {
+        row["topic"] = topic;
+      }
+    });
   } catch (e) {
     console.error("Failed to set channel topic:", e);
     addToast("Failed to set channel topic", "error");
@@ -255,14 +265,13 @@ export async function handleSetChannelForumTags(
 ): Promise<void> {
   try {
     await commands.setChannelForumTags(communityId, channelId, forumTags);
-    setCommunityState(
-      "communities",
-      communityId,
-      "channels",
-      (ch) => ch.id === channelId,
-      "forumTags",
-      forumTags.length > 0 ? forumTags : undefined
-    );
+    setCommunityState((draft) => {
+      for (const row of getRecordEntry(draft["communities"], communityId)["channels"].filter(
+        (ch) => ch.id === channelId
+      )) {
+        row["forumTags"] = forumTags.length > 0 ? forumTags : undefined;
+      }
+    });
   } catch (e) {
     console.error("Failed to set forum tags:", e);
     addToast("Failed to set forum tags", "error");
@@ -276,17 +285,20 @@ export async function handleReorderChannels(
   try {
     await commands.reorderChannels(communityId, channelIds);
     // Optimistic update — reorder channels to match the specified order
-    setCommunityState("communities", communityId, "channels", (chs) => {
-      const ordered: typeof chs = [];
-      for (const id of channelIds) {
-        const ch = chs.find((c) => c.id === id);
-        if (ch) ordered.push(ch);
-      }
-      // Append any channels not in the reorder list (shouldn't happen, but safe)
-      for (const ch of chs) {
-        if (!channelIds.includes(ch.id)) ordered.push(ch);
-      }
-      return ordered;
+    setCommunityState((draft) => {
+      const chs = getRecordEntry(draft.communities, communityId).channels;
+      getRecordEntry(draft.communities, communityId).channels = (() => {
+        const ordered: typeof chs = [];
+        for (const id of channelIds) {
+          const ch = chs.find((c) => c.id === id);
+          if (ch) ordered.push(ch);
+        }
+        // Append any channels not in the reorder list (shouldn't happen, but safe)
+        for (const ch of chs) {
+          if (!channelIds.includes(ch.id)) ordered.push(ch);
+        }
+        return ordered;
+      })();
     });
   } catch (e) {
     console.error("Failed to reorder channels:", e);
@@ -301,14 +313,15 @@ export async function handleReorderCategories(
   try {
     await commands.reorderCategories(communityId, categoryIds);
     // Optimistic update — reassign sortOrder based on new ordering
-    setCommunityState("communities", communityId, "categories", (cats) =>
-      cats
+    setCommunityState((draft) => {
+      const cats = getRecordEntry(draft.communities, communityId).categories;
+      getRecordEntry(draft.communities, communityId).categories = cats
         .map((cat) => {
           const newOrder = categoryIds.indexOf(cat.id);
           return newOrder >= 0 ? { ...cat, sortOrder: newOrder } : cat;
         })
-        .sort((a, b) => a.sortOrder - b.sortOrder)
-    );
+        .sort((a, b) => a.sortOrder - b.sortOrder);
+    });
   } catch (e) {
     console.error("Failed to reorder categories:", e);
     addToast("Failed to reorder categories", "error");
@@ -327,14 +340,10 @@ export async function handleSetSlowmode(
     if (community) {
       const idx = community.channels.findIndex((ch) => ch.id === channelId);
       if (idx >= 0) {
-        setCommunityState(
-          "communities",
-          communityId,
-          "channels",
-          idx,
-          "slowmodeSeconds",
-          seconds || undefined
-        );
+        setCommunityState((draft) => {
+          getRecordEntry(draft.communities, communityId).channels[idx].slowmodeSeconds =
+            seconds || undefined;
+        });
       }
     }
   } catch (e) {

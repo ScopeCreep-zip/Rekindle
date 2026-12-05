@@ -204,15 +204,15 @@ async fn a_junk_writing_holder_gets_no_more_rolls_than_the_budget() {
             .unwrap_or_else(|| panic!("roll {n} is within the budget"));
     }
     assert!(
-        junk_roll(&sim, 1, &code, &slot, Duration::from_secs(30 * 60))
+        junk_roll(&sim, 1, &code, &slot, Duration::from_mins(30))
             .await
             .is_none(),
         "past the budget the written slot stays taken"
     );
     // The bucket refills by the day; the paced roll is retried hourly.
-    tokio::time::sleep(Duration::from_secs(23 * 60 * 60)).await;
+    tokio::time::sleep(Duration::from_hours(23)).await;
     assert!(
-        eventually(&sim, Duration::from_secs(3 * 60 * 60), || async {
+        eventually(&sim, Duration::from_hours(3), || async {
             let watched = inboxes_watched_by(&sim, 1);
             !watched.contains(&slot) && watched.len() == 1
         })
@@ -245,14 +245,14 @@ async fn a_restart_does_not_refill_the_roll_budget() {
     .await;
     let slot = only_slot(&sim, 1).await;
     assert!(
-        junk_roll(&sim, 1, &code, &slot, Duration::from_secs(30 * 60))
+        junk_roll(&sim, 1, &code, &slot, Duration::from_mins(30))
             .await
             .is_none(),
         "after the restart the spent budget still holds the written slot"
     );
-    tokio::time::sleep(Duration::from_secs(23 * 60 * 60)).await;
+    tokio::time::sleep(Duration::from_hours(23)).await;
     assert!(
-        eventually(&sim, Duration::from_secs(3 * 60 * 60), || async {
+        eventually(&sim, Duration::from_hours(3), || async {
             let watched = inboxes_watched_by(&sim, 1);
             !watched.contains(&slot) && watched.len() == 1
         })

@@ -21,9 +21,9 @@ use std::time::Duration;
 pub use rekindle_records::port::OwnDeaths;
 
 /// One day.
-const DAY: Duration = Duration::from_secs(24 * 60 * 60);
+const DAY: Duration = Duration::from_hours(24);
 /// One week.
-const WEEK: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+const WEEK: Duration = Duration::from_hours(168);
 
 /// **Provisional**, set from the measured natural death rate: the plan's
 /// lane-1 r7 probe saw 4 own-route deaths in ~21 app-hours (5 pairs ×
@@ -54,7 +54,7 @@ pub const DEATH_WARN_ABOVE: u32 = 3;
 /// comes at 36-38 s), so the baseline warning sees them.
 pub const YOUNG_ROUTE_AGE: Duration = Duration::from_secs(60);
 /// The window [`DEATH_WARN_ABOVE`] counts deaths in.
-pub const DEATH_WINDOW: Duration = Duration::from_secs(60 * 60);
+pub const DEATH_WINDOW: Duration = Duration::from_hours(1);
 
 /// The bucket as it is persisted (`rekindle_records::port`).
 pub use rekindle_records::port::RouteBudgetState;

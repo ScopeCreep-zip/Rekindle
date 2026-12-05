@@ -10,13 +10,16 @@ pub mod user;
 
 use serde::{Deserialize, Serialize};
 
-/// Veilid Safe-route relay hops applied to **every** path, voice and video included.
-///
-/// 3 = "Tor-class": a middle relay means no guard+exit collusion of two nodes can
-/// link sender to receiver. This is the single anonymity floor — `hop_count` is never
-/// lowered per data class; only `stability`/`sequencing` vary. veilid-core also rejects
-/// a Safe route with `hop_count == 0`, so the floor is always a valid route.
+/// Minimum receive-route depth.
 pub const ANONYMITY_HOP_FLOOR: u8 = 3;
+
+/// General, Media and relay-offer receive routes.
+pub const RECEIVE_ROUTE_HOP_COUNT: u8 = ANONYMITY_HOP_FLOOR;
+
+/// Veilid 0.5.8 caps routes at four hops (veilid_config.rs).
+/// Ordinary safety selection matches the depth exactly, so three-hop
+/// receive routes stay out of the pool after a peer-info change.
+pub const SAFETY_ROUTE_HOP_COUNT: u8 = 4;
 
 /// Percent of `rpc.timeout_ms` Veilid allows per route hop past those the
 /// base timeout covers (`ROUTE_HOP_ALLOWANCE_PERCENT`, veilid-core 0.5.8
@@ -27,21 +30,28 @@ const ROUTE_HOP_ALLOWANCE_PERCENT: u64 = 10;
 /// (`ROUTE_HOPS_IN_BASE_TIMEOUT`, `rpc_processor/mod.rs:104`).
 const ROUTE_HOPS_IN_BASE_TIMEOUT: u64 = 4;
 
-/// Veilid's wait for one answer at `profile`'s hop count, floor-clamped as
-/// the port clamps it: `routed_timeout(timeout, 2 * hops)`
+/// Veilid's wait for one answer at the configured safety depth: `routed_timeout(timeout, 2 * hops)`
 /// (`get_safety_selection_timeout`, veilid-core 0.5.8
 /// `rpc_processor/mod.rs:1985-1994`), which is `rpc.timeout_ms`
 /// (`crate::message::CALL_TIMEOUT_MS`) plus 10% of it for each effective hop (twice the
 /// safety route's) above four (`routed_timeout`, `:109-117`). At our 5 s
-/// timeout that is 500 ms a hop: 6 s at our 3-hop floor, 7 s at Veilid's
-/// 4-hop maximum (`max_route_hop_count`, `veilid_config.rs:945`).
+/// timeout that is 500 ms a hop: Rekindle's four-hop safety route has a
+/// seven-second reply wait.
 #[must_use]
-pub fn answer_wait(profile: &SafetyProfile) -> std::time::Duration {
-    let hops = u64::from(profile.hop_count.max(ANONYMITY_HOP_FLOOR));
+pub const fn answer_wait() -> std::time::Duration {
+    std::time::Duration::from_millis(answer_wait_ms())
+}
+
+const fn answer_wait_ms() -> u64 {
+    let hops = SAFETY_ROUTE_HOP_COUNT as u64;
     let excess = (2 * hops).saturating_sub(ROUTE_HOPS_IN_BASE_TIMEOUT);
     let allowance = crate::message::CALL_TIMEOUT_MS * ROUTE_HOP_ALLOWANCE_PERCENT / 100;
-    std::time::Duration::from_millis(crate::message::CALL_TIMEOUT_MS + allowance * excess)
+    crate::message::CALL_TIMEOUT_MS + allowance * excess
 }
+
+/// Allow outstanding calls to answer on a retired receive route.
+pub const RETIRED_ROUTE_DRAIN: std::time::Duration =
+    std::time::Duration::from_millis(2 * answer_wait_ms());
 
 /// How long a session's scope gets to stop at logout, lock or exit before
 /// its stragglers are aborted (`evidence/c4-live-findings.md` L1). Only
@@ -174,25 +184,6 @@ pub struct VeilidStartupOptions {
     #[serde(default)]
     pub allow_insecure_fallback: bool,
 
-    /// Hops for inbound private routes and for Veilid's background
-    /// safety-route pool (`network.rpc.default_route_hop_count`).
-    ///
-    /// Default [`ANONYMITY_HOP_FLOOR`] (3), the hop count every Rekindle
-    /// send asks for through `safety_selection` (plan RV1, VA1 audit).
-    /// Veilid keeps its tested pool of safety routes at this hop count:
-    /// `DESIRED_BACKGROUND_SAFETY_ROUTE_COUNT` routes per (hop count,
-    /// ordering) cell, each kept alive by a loopback keepalive every 10 s
-    /// (veilid-core 0.5.8 `private_route_management.rs:7`, `:143-150`), and
-    /// a send picks a pool route of its own hop count
-    /// (`route_select.rs:119-124`). At the Veilid default of 1 the pool held
-    /// 1–2-hop routes no send selected, and every send rode an untested
-    /// 3-hop route built on the spot. Our General and Media routes allocate
-    /// at this count too (`new_private_route`, a 0-hop custom spec,
-    /// `veilid_api/api.rs:763-857`), and Veilid tests each at allocation
-    /// (`api.rs:831`).
-    #[serde(default = "default_route_hop_count")]
-    pub route_hop_count: u8,
-
     /// Ceiling on concurrent DHT network operations in flight
     /// (`network.dht.max_concurrent_operations`, added in veilid 0.5.4).
     ///
@@ -235,7 +226,6 @@ impl Default for VeilidStartupOptions {
             upnp: false,
             always_use_insecure_storage: true,
             allow_insecure_fallback: false,
-            route_hop_count: default_route_hop_count(),
             max_concurrent_dht_operations: default_max_concurrent_dht_operations(),
             remote_max_records: default_remote_max_records(),
         }
@@ -266,19 +256,13 @@ pub struct SafetyConfig {
 /// Privacy/performance parameters for a single data class.
 ///
 /// Every class routes through a Veilid **safety route** (sender hidden
-/// behind an ephemeral route id) at the uniform [`ANONYMITY_HOP_FLOOR`].
+/// behind an ephemeral route id) at the uniform [`SAFETY_ROUTE_HOP_COUNT`].
 /// Classes differ only in `stability`/`sequencing` (latency/ordering
 /// knobs) — never in anonymity. Voice keeps `LowLatency` stability, the
-/// lowest-latency variant *within* the 3-hop Safe floor, rather than
-/// trading anonymity for speed.
+/// lowest-latency variant at that same depth.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SafetyProfile {
-    /// Safety-route relay hops. Floor-enforced to [`ANONYMITY_HOP_FLOOR`]
-    /// by the transport builder; values below it are clamped up.
-    #[serde(default = "default_safety_hop_count")]
-    pub hop_count: u8,
-
     /// Prefer connection reliability or low latency.
     #[serde(default)]
     pub stability: StabilityPreference,
@@ -315,7 +299,6 @@ pub enum SequencingPreference {
 impl SafetyProfile {
     pub fn default_text() -> Self {
         Self {
-            hop_count: ANONYMITY_HOP_FLOOR,
             stability: StabilityPreference::Reliable,
             sequencing: SequencingPreference::PreferOrdered,
         }
@@ -323,10 +306,6 @@ impl SafetyProfile {
 
     pub fn default_voice() -> Self {
         Self {
-            // Voice routes through the same 3-hop Tor-class floor as every
-            // other class; LowLatency stability is the lowest-latency
-            // variant *within* that anonymous floor (not an Unsafe route).
-            hop_count: ANONYMITY_HOP_FLOOR,
             stability: StabilityPreference::LowLatency,
             sequencing: SequencingPreference::NoPreference,
         }
@@ -334,7 +313,6 @@ impl SafetyProfile {
 
     pub fn default_dht() -> Self {
         Self {
-            hop_count: ANONYMITY_HOP_FLOOR,
             stability: StabilityPreference::Reliable,
             sequencing: SequencingPreference::PreferOrdered,
         }
@@ -342,7 +320,6 @@ impl SafetyProfile {
 
     pub fn default_rpc() -> Self {
         Self {
-            hop_count: ANONYMITY_HOP_FLOOR,
             stability: StabilityPreference::Reliable,
             sequencing: SequencingPreference::EnsureOrdered,
         }
@@ -394,17 +371,11 @@ impl Default for TransportConfig {
     }
 }
 
-fn default_safety_hop_count() -> u8 {
-    ANONYMITY_HOP_FLOOR
-}
 fn default_namespace() -> String {
     "rekindle".into()
 }
 fn default_true() -> bool {
     true
-}
-fn default_route_hop_count() -> u8 {
-    ANONYMITY_HOP_FLOOR
 }
 fn default_remote_max_records() -> u32 {
     65_536
@@ -438,10 +409,6 @@ fn default_dedup_cache_capacity() -> usize {
 fn default_gossip_ttl() -> u8 {
     5
 }
-
-/// Highest safety-route hop count accepted: Veilid's own
-/// `max_route_hop_count` default.
-pub const MAX_ROUTE_HOP_COUNT: u8 = 4;
 
 impl TransportConfig {
     /// Check the constraints serde cannot express. A value below the
@@ -486,25 +453,6 @@ impl TransportConfig {
             if value == 0 {
                 return Err(E::new(key, "greater than 0"));
             }
-        }
-        for (class, profile) in [
-            ("text", &self.safety.text),
-            ("voice", &self.safety.voice),
-            ("dht", &self.safety.dht),
-            ("rpc", &self.safety.rpc),
-        ] {
-            if !(ANONYMITY_HOP_FLOOR..=MAX_ROUTE_HOP_COUNT).contains(&profile.hop_count) {
-                return Err(E::new(
-                    format!("network.safety.{class}.hop_count"),
-                    format!("{ANONYMITY_HOP_FLOOR}-{MAX_ROUTE_HOP_COUNT} (the anonymity floor is {ANONYMITY_HOP_FLOOR})"),
-                ));
-            }
-        }
-        if !(1..=MAX_ROUTE_HOP_COUNT).contains(&self.veilid.route_hop_count) {
-            return Err(E::new(
-                "network.veilid.route_hop_count",
-                format!("1-{MAX_ROUTE_HOP_COUNT}"),
-            ));
         }
         if self.veilid.max_concurrent_dht_operations == 0 {
             return Err(E::new(

@@ -1,5 +1,4 @@
-import { createMemo, createSignal } from "solid-js";
-import { createMutable } from "solid-js/store";
+import { createMemo, createProjection, createSignal } from "solid-js";
 import { authState } from "../../../stores/auth.store";
 import { communityState } from "../../../stores/community.store";
 import { voiceState } from "../../../stores/voice.store";
@@ -47,148 +46,138 @@ export interface CallTile {
 export function useCallStage() {
   const [spotlightKey, setSpotlightKey] = createSignal<string | null>(null);
 
-  // Cache tiles by key so unchanged tiles keep their object identity across
-  // recomputes — <For> then reuses the DOM (and the appended remote canvas)
-  // instead of tearing it down. Speaking/muted are intentionally NOT read
-  // here; ParticipantTile reads them reactively from the store.
-  const cache = new Map<string, CallTile>();
+  // Reconcile by tile key so the gallery retains its mounted video surfaces.
   const put = (out: CallTile[], key: string, data: Omit<CallTile, "key">): void => {
-    let tile = cache.get(key);
-    if (tile) {
-      Object.assign(tile, data);
-    } else {
-      tile = createMutable({ key, ...data });
-      cache.set(key, tile);
-    }
-    out.push(tile);
+    out.push({ key, ...data });
   };
 
-  const tiles = createMemo<CallTile[]>(() => {
-    const pipe = activePipeline();
-    const out: CallTile[] = [];
-    const community = communityForActiveCall();
-    const selfServed =
-      voiceState.activeCallType === "community" ? community?.myDisplayName : authState.displayName;
+  const tiles = createProjection(
+    () => {
+      const pipe = activePipeline();
+      const out: CallTile[] = [];
+      const community = communityForActiveCall();
+      const selfServed =
+        voiceState.activeCallType === "community"
+          ? community?.myDisplayName
+          : authState.displayName;
 
-    if (voiceState.isConnected && selfServed) {
-      const camOn = pipe?.cameraOn() ?? false;
-      const scrOn = pipe?.screenOn() ?? false;
-      // Self view, fed by ONE capture per platform (never a 2nd camera
-      // open, never a loopback):
-      //   - webview (mac/Windows): direct getUserMedia MediaStream bound
-      //     to a <video> via bindCameraVideo.
-      //   - Linux native: the backend tees a JPEG preview branch we paint
-      //     to a canvas (nativeSelfCanvas).
-      // `nativeCapture()` is decided at mount and stable for the session,
-      // so the path never flips mid-session. The cache keeps a tile's
-      // identity so the keyed <For> retains its mounted media. A media
-      // kind change still needs a new key to rerun its mount hook. On
-      // native, while the canvas hasn't
-      // been created yet we therefore show the avatar under a DIFFERENT
-      // key ("self-avatar"); the key swap forces a fresh row that mounts
-      // the canvas the moment it exists.
-      const selfName = `${selfServed} (you)`;
-      if (pipe && camOn) {
-        if (pipe.nativeCapture?.()) {
-          const nativeCanvas = pipe.nativeSelfCanvas?.() ?? null;
-          if (nativeCanvas) {
-            put(out, "self-camera", {
-              canvas: nativeCanvas,
-              displayName: selfName,
-              servedName: selfServed,
-              isLocal: true,
-              isScreen: false,
-              mirror: true,
-            });
+      if (voiceState.isConnected && selfServed) {
+        const camOn = pipe?.cameraOn() ?? false;
+        const scrOn = pipe?.screenOn() ?? false;
+        // Self view, fed by ONE capture per platform (never a 2nd camera
+        // open, never a loopback):
+        //   - webview (mac/Windows): direct getUserMedia MediaStream bound
+        //     to a <video> via bindCameraVideo.
+        //   - Linux native: the backend tees a JPEG preview branch we paint
+        //     to a canvas (nativeSelfCanvas).
+        // `nativeCapture()` is decided at mount and stable for the session,
+        // so the path never flips mid-session. The cache keeps a tile's
+        // identity so the keyed <For> retains its mounted media. A media
+        // kind change still needs a new key to rerun its mount hook. On
+        // native, while the canvas hasn't
+        // been created yet we therefore show the avatar under a DIFFERENT
+        // key ("self-avatar"); the key swap forces a fresh row that mounts
+        // the canvas the moment it exists.
+        const selfName = `${selfServed} (you)`;
+        if (pipe && camOn) {
+          if (pipe.nativeCapture?.()) {
+            const nativeCanvas = pipe.nativeSelfCanvas?.() ?? null;
+            if (nativeCanvas) {
+              put(out, "self-camera", {
+                canvas: nativeCanvas,
+                displayName: selfName,
+                servedName: selfServed,
+                isLocal: true,
+                isScreen: false,
+                mirror: true,
+              });
+            } else {
+              put(out, "self-avatar", {
+                displayName: selfName,
+                servedName: selfServed,
+                avatarUrl: authState.avatarUrl ?? undefined,
+                isLocal: true,
+                isScreen: false,
+              });
+            }
           } else {
-            put(out, "self-avatar", {
+            put(out, "self-camera", {
+              bindVideo: pipe.bindCameraVideo,
               displayName: selfName,
               servedName: selfServed,
-              avatarUrl: authState.avatarUrl ?? undefined,
               isLocal: true,
               isScreen: false,
             });
           }
-        } else {
-          put(out, "self-camera", {
-            bindVideo: pipe.bindCameraVideo,
+        }
+        if (pipe && scrOn) {
+          put(out, "self-screen", {
+            bindVideo: pipe.bindScreenVideo,
+            displayName: "Your screen",
+            servedName: selfServed,
+            isLocal: true,
+            isScreen: true,
+          });
+        }
+        if (!camOn && !scrOn) {
+          put(out, "self-avatar", {
             displayName: selfName,
             servedName: selfServed,
+            avatarUrl: authState.avatarUrl ?? undefined,
             isLocal: true,
             isScreen: false,
           });
         }
       }
-      if (pipe && scrOn) {
-        put(out, "self-screen", {
-          bindVideo: pipe.bindScreenVideo,
-          displayName: "Your screen",
-          servedName: selfServed,
-          isLocal: true,
-          isScreen: true,
-        });
-      }
-      if (!camOn && !scrOn) {
-        put(out, "self-avatar", {
-          displayName: selfName,
-          servedName: selfServed,
-          avatarUrl: authState.avatarUrl ?? undefined,
-          isLocal: true,
+
+      // Remote video tiles — one per live stream (a sender can have both a
+      // camera and a screen stream). Matched to a participant by pseudonym
+      // for the display name + speaking/muted overlay.
+      const remotes = pipe?.remotes() ?? [];
+      const withVideo = new Set<string>();
+      for (const r of remotes) {
+        const p = voiceState.participants.find((x) => x.publicKey === r.senderPseudonym);
+        if (!p) continue;
+        withVideo.add(p.publicKey);
+        put(out, `remote-${r.streamId}`, {
+          canvas: r.canvas,
+          displayName: p.displayName,
+          servedName: p.displayName,
+          publicKey: r.senderPseudonym,
+          isLocal: false,
           isScreen: false,
         });
       }
-    }
 
-    // Remote video tiles — one per live stream (a sender can have both a
-    // camera and a screen stream). Matched to a participant by pseudonym
-    // for the display name + speaking/muted overlay.
-    const remotes = pipe?.remotes() ?? [];
-    const withVideo = new Set<string>();
-    for (const r of remotes) {
-      const p = voiceState.participants.find((x) => x.publicKey === r.senderPseudonym);
-      if (!p) continue;
-      withVideo.add(p.publicKey);
-      put(out, `remote-${r.streamId}`, {
-        canvas: r.canvas,
-        displayName: p.displayName,
-        servedName: p.displayName,
-        publicKey: r.senderPseudonym,
-        isLocal: false,
-        isScreen: false,
-      });
-    }
+      // Audio-only participants → avatar tiles. Skip ourselves — the local
+      // user is already rendered by the self-* tiles above, and the join
+      // flow adds us to `voiceState.participants` too (keyed by our
+      // community pseudonym), so without this guard we'd show a second
+      // (avatar) card for the local user.
+      const selfKey = community?.myPseudonymKey;
+      for (const p of voiceState.participants) {
+        if (selfKey && p.publicKey === selfKey) continue;
+        if (withVideo.has(p.publicKey)) continue;
+        put(out, `participant-${p.publicKey}`, {
+          displayName: p.displayName,
+          servedName: p.displayName,
+          publicKey: p.publicKey,
+          isLocal: false,
+          isScreen: false,
+        });
+      }
 
-    // Audio-only participants → avatar tiles. Skip ourselves — the local
-    // user is already rendered by the self-* tiles above, and the join
-    // flow adds us to `voiceState.participants` too (keyed by our
-    // community pseudonym), so without this guard we'd show a second
-    // (avatar) card for the local user.
-    const selfKey = community?.myPseudonymKey;
-    for (const p of voiceState.participants) {
-      if (selfKey && p.publicKey === selfKey) continue;
-      if (withVideo.has(p.publicKey)) continue;
-      put(out, `participant-${p.publicKey}`, {
-        displayName: p.displayName,
-        servedName: p.displayName,
-        publicKey: p.publicKey,
-        isLocal: false,
-        isScreen: false,
-      });
-    }
-
-    // Evict tiles that no longer exist so the cache can't grow unbounded.
-    const live = new Set(out.map((t) => t.key));
-    for (const key of [...cache.keys()]) {
-      if (!live.has(key)) cache.delete(key);
-    }
-    return out;
-  });
+      return out;
+    },
+    [] as CallTile[],
+    { key: "key" }
+  );
 
   // Spotlight: an explicit click wins; otherwise auto-promote a local
   // screen-share (Discord/Zoom behaviour). Remote screen vs camera isn't
   // distinguishable on the wire, so remote promotion is click-only.
   const spotlight = createMemo<CallTile | null>(() => {
-    const all = tiles();
+    const all = tiles;
     const manual = spotlightKey();
     if (manual) {
       const hit = all.find((t) => t.key === manual);
@@ -200,7 +189,7 @@ export function useCallStage() {
   const filmstrip = createMemo<CallTile[]>(() => {
     const spot = spotlight();
     if (!spot) return [];
-    return tiles().filter((t) => t.key !== spot.key);
+    return tiles.filter((t) => t.key !== spot.key);
   });
 
   function toggleSpotlight(key: string): void {

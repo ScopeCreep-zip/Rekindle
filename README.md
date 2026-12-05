@@ -162,7 +162,7 @@ schemas/                       Cap'n Proto schema definitions (.capnp)
 
 ### Prerequisites
 
-- Rust 1.92+ (via [rustup](https://rustup.rs/))
+- Rust 1.94+ (via [rustup](https://rustup.rs/))
 - Node.js 22+ with [pnpm](https://pnpm.io/)
 - [Cap'n Proto](https://capnproto.org/) compiler (`capnp`)
 - CMake

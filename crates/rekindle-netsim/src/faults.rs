@@ -6,7 +6,8 @@ use std::num::NonZeroUsize;
 use rekindle_records::port::{RecordSchema, RouteClass};
 
 use super::{pair, toggle, Netsim, PortEvent};
-use crate::network::{Faults, LaggingGets, NetRecord};
+use crate::fault_state::LaggingGets;
+use crate::network::NetRecord;
 use crate::records::GET_COUNT;
 
 /// A fault to put in force (plan C9.3).
@@ -36,7 +37,7 @@ pub enum Fault {
     /// fewer is below consensus. With
     /// `AllowOffline(false)` the writer stores and queues nothing locally
     /// (`local_record_store_interface.rs:61-62`) and hears `Ok(None)`
-    /// (fork `e1158844` `set_value.rs:731-738` then `:306-308`), while a
+    /// (stock 0.5.8 `set_value.rs:731-738` then `:306-308`), while a
     /// reader whose fanout reaches an accepting replica sees the value.
     WritePartial {
         node: usize,
@@ -197,6 +198,11 @@ pub enum Fault {
     /// the route lives, nobody hears `dead_routes`, and the next send goes
     /// out on the recompiled route ([`routes`](crate::routes)).
     RouteLinkFailure { node: usize },
+    /// Evict the next `attempts` local pool routes selected for app sends
+    /// or calls. The eviction happens before the payload is dispatched.
+    PoolRouteEvicted { node: usize, attempts: u32 },
+    /// Peer-info change clears the published bit on each allocated route.
+    PeerInfoChanged { node: usize },
     /// The node's automatic pool routes stop carrying traffic end to end
     /// (or carry it again), while its own allocated routes (General, Media,
     /// `Sending`) are unaffected: the live case of the 2026-11-19 Linux
@@ -236,7 +242,7 @@ pub enum Fault {
     /// (or no longer does), while ordered sends and route tests to it, and
     /// unordered sends to its Unordered (Media) route, arrive. Veilid chooses
     /// and proves a private route's hops on that route's one ordering alone
-    /// (0.5.8 fork `route_allocate.rs:580-588`, the pair probe `:897-936`)
+    /// (0.5.8 `route_allocate.rs:580-588`, the pair probe `:897-936`)
     /// and tests it on that ordering (loopback `tasks/ping_validator.rs`
     /// `:673-676`, the remote test PreferOrdered `:692-697`). A routed
     /// operation carries the *sender's* sequencing and every hop filters the
@@ -338,25 +344,6 @@ impl Writes {
                     }
             }
         }
-    }
-}
-
-impl Faults {
-    /// How many replicas take `node`'s set of `key`/`subkey`: `None` when
-    /// no write fault selects it, else the fewest any selecting fault
-    /// allows (`0` for [`Fault::WriteFails`]).
-    pub(crate) fn accepting(
-        &self,
-        node: usize,
-        key: &str,
-        subkey: u32,
-        record: Option<&NetRecord>,
-    ) -> Option<usize> {
-        self.write_limits
-            .iter()
-            .filter(|((n, of), _)| *n == node && of.selects(node, key, subkey, record))
-            .map(|(_, accepting)| *accepting)
-            .min()
     }
 }
 
@@ -512,6 +499,20 @@ impl Netsim {
             }
             Fault::RouteLinkFailure { node } => {
                 self.net.inner.lock().faults.link_failure.insert(node);
+            }
+            Fault::PeerInfoChanged { node } => {
+                let mut inner = self.net.inner.lock();
+                for route in inner.routes.values_mut().filter(|route| route.node == node) {
+                    route.published = false;
+                }
+            }
+            Fault::PoolRouteEvicted { node, attempts } => {
+                let mut inner = self.net.inner.lock();
+                if attempts == 0 {
+                    inner.faults.pool_evictions.remove(&node);
+                } else {
+                    inner.faults.pool_evictions.insert(node, attempts);
+                }
             }
             Fault::PoolRoutesFail { node, failing } => {
                 toggle(

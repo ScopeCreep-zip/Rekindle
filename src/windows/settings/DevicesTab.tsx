@@ -1,4 +1,4 @@
-import { type Component, createSignal, For, onMount, Show } from "solid-js";
+import { type Component, createSignal, For, onSettled, Show } from "solid-js";
 import AddDeviceModal from "../../components/settings/AddDeviceModal";
 import { commands } from "../../ipc/commands";
 
@@ -29,8 +29,10 @@ const DevicesTab: Component = () => {
     }
   }
 
-  onMount(() => {
-    void loadDevices();
+  onSettled(() => {
+    void (() => {
+      void loadDevices();
+    })();
   });
 
   return (

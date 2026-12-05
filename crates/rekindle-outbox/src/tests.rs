@@ -24,7 +24,6 @@ impl Clock for FixedClock {
 }
 
 struct CounterRng(AtomicU64);
-impl rand::CryptoRng for CounterRng {}
 impl RandomSource for CounterRng {
     fn fill(&self, dest: &mut [u8]) {
         let n = self.0.fetch_add(1, Ordering::SeqCst).to_le_bytes();

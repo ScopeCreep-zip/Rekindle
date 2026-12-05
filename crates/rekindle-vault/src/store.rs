@@ -1,7 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use aes_gcm::{aead::Aead, AeadCore, Aes256Gcm, KeyInit};
+use aes_gcm::{aead::Aead, Aes256Gcm, KeyInit, Nonce};
 use parking_lot::Mutex;
+use rand::Rng;
 use rekindle_secrets::locked::LockedBox;
 use rekindle_types::domains;
 use rusqlite::{params, Connection, OptionalExtension};
@@ -396,7 +397,8 @@ fn seal_aes_gcm(
 ) -> Result<(Vec<u8>, Vec<u8>), VaultError> {
     use aes_gcm::aead::Payload;
     let cipher = Aes256Gcm::new_from_slice(key).map_err(|e| VaultError::Aead(e.to_string()))?;
-    let nonce = Aes256Gcm::generate_nonce(&mut rand::rngs::OsRng);
+    let mut nonce = Nonce::default();
+    rand::rand_core::UnwrapErr(rand::rngs::SysRng).fill_bytes(&mut nonce);
     let ct = cipher
         .encrypt(
             &nonce,
@@ -424,7 +426,12 @@ fn open_aes_gcm(
     }
     let cipher = Aes256Gcm::new_from_slice(key).map_err(|e| VaultError::Aead(e.to_string()))?;
     let pt = cipher
-        .decrypt(nonce.into(), Payload { msg: ct, aad })
+        .decrypt(
+            nonce
+                .try_into()
+                .map_err(|_| VaultError::Aead("invalid AES-GCM nonce".into()))?,
+            Payload { msg: ct, aad },
+        )
         .map_err(|e| VaultError::Aead(e.to_string()))?;
     Ok(Zeroizing::new(pt))
 }

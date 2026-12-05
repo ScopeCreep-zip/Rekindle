@@ -42,6 +42,7 @@ pub mod tiles;
 use sources::{component_files, count_dropped};
 pub(crate) mod title;
 mod title_rows;
+pub(crate) mod total_chaos;
 pub mod v3;
 
 use std::collections::BTreeMap;
@@ -301,7 +302,13 @@ pub fn read(tree: &Tree) -> Result<Read, ImportError> {
         let main = xml(tree, f)?;
         title_rows::crop(&main, &mut controls, &tally.sources);
         let bitmaps = bitmaps(theme);
-        let decode = |name: &str, shift: Option<&str>| piece(tree, &bitmaps, &colours, name, shift);
+        let shared = total_chaos::shared_status_art(tree)?;
+        let decode = |name: &str, shift: Option<&str>| {
+            if let Some(bytes) = shared.get(name) {
+                return bitmap::decode(name, bytes);
+            }
+            piece(tree, &bitmaps, &colours, name, shift)
+        };
         let popups = sources::popup_files(tree, &included)?;
         decor::main_window(
             &main,
@@ -311,28 +318,31 @@ pub fn read(tree: &Tree) -> Result<Read, ImportError> {
             &mut windows,
         )?;
     }
-    if let Some((pieces, fitted)) = &chat {
-        let mut built = chat_frame::window(pieces, fitted)?;
-        // The chat window's own component tree (plan SK17-2), laid by the
-        // buddy list's model from the pack's chat layout.
-        if let Some(f) = window_layout(&skin, "ChatSkin").filter(|f| lookup(tree, f).is_ok()) {
-            let layout = xml(tree, f)?;
-            let bitmaps = bitmaps(theme);
-            let decode =
-                |name: &str, shift: Option<&str>| piece(tree, &bitmaps, &colours, name, shift);
-            // As the buddy list's tree, the chat window's reads the popups
-            // its components launch (StealthX's `ChatMenuButton` →
-            // `ChatMenuPopup`, `components.xml:851`, `popups.xml:107`).
+    let chat_file = window_layout(&skin, "ChatSkin").filter(|f| lookup(tree, f).is_ok());
+    let chat_layout = chat_file.map(|f| xml(tree, f)).transpose()?;
+    let bitmaps = bitmaps(theme);
+    let decode = |name: &str, shift: Option<&str>| piece(tree, &bitmaps, &colours, name, shift);
+    let built = match (&chat, &chat_layout) {
+        (Some((pieces, fitted)), _) => Some((chat_frame::window(pieces, fitted)?, Vec::new())),
+        (None, Some(layout)) => stack::layout(SkinWindow::Chat, layout, &components, decode)?,
+        (None, None) => None,
+    };
+    if let Some((mut built, rows)) = built {
+        if let Some(layout) = &chat_layout {
             let mut with_popups = components.clone();
             with_popups.extend(sources::popup_files(tree, &included)?);
             crate::skin_tree::import::add(
                 SkinWindow::Chat,
-                &layout,
+                layout,
                 &with_popups,
                 decode,
-                &[],
+                &rows,
                 &mut built,
             )?;
+        }
+        if !rows.is_empty() {
+            // The component tree lays the rows and their corner overlays.
+            decor::drop_tiles(&stack::row_paths(SkinWindow::Chat, rows.len()), &mut built);
         }
         windows.insert(SkinWindow::Chat, built);
     }

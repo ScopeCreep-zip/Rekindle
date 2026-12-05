@@ -20,6 +20,7 @@ pub use super::skin_tree_label::{LabelAlign, LabelStyle};
 pub use super::skin_tree_role::{Edge, LampKey, NodeRole, SlotKey, ViewKey, WindowButtonKind};
 
 pub use super::skin_tree_span::{share_of, Anchor, NodeSpan};
+pub use super::skin_tree_target::{NodeTarget, TargetRule};
 
 /// Where one piece of a component's image set draws in its tile's box
 /// (Xfire's `Image Type=`, spec A7; the engine's table, `Xfire.exe` UTF-16
@@ -99,6 +100,10 @@ pub type NodePieces = BTreeMap<PieceSlot, NodePiece>;
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NodeArt {
     pub normal: NodePieces,
+    /// The tab control's sizing artwork. Its selected page supplies the
+    /// paint while this set retains the pack's original image references.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub size_only: bool,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub states: BTreeMap<RegionState, NodePieces>,
     /// The Disabled set the serve draws for a refusal where the pack draws
@@ -126,6 +131,7 @@ impl NodeArt {
                 },
             )]),
             states: BTreeMap::new(),
+            size_only: false,
             refused: None,
         }
     }
@@ -184,6 +190,17 @@ pub struct NodeInset {
     /// at a wider window); `None` when `right` holds at every width.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_width: Option<u16>,
+    /// How far controls reach into an InfoView from its top edge, px: its
+    /// content starts below them (Onyx's `CloseInfoView` tab over its
+    /// InfoPopup's Infoview covered the first Activity line, Linux skc45).
+    /// A text field serves 0.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub top: u16,
+}
+
+// serde's `skip_serializing_if` hands the field by reference.
+const fn is_zero(v: &u16) -> bool {
+    *v == 0
 }
 
 /// The shell's built-in glyphs a [`NodeLabel`] may name.
@@ -206,42 +223,15 @@ pub enum NodeGlyph {
     /// 23 x 9, the 16 x 16 logos).
     #[serde(rename = "rekindleMarkSmall")]
     RekindleMarkSmall,
-}
-
-/// How a node's served target meets WCAG 2.5.8 (plan SK7): `Size`, its
-/// target box is at least 24 x 24 px; `Spacing`, a neighbour left no room
-/// for 24 px, but the 24 px circle centred on its box meets no other target
-/// and no other undersized target's circle (the criterion's spacing
-/// exception); `Short`, neither holds (the pack lays its neighbours too
-/// close): a pack-layout finding, served with the box the node could grow
-/// to. `Frame`: a window-drag area ([`SkinNode::drag_area`]), served its
-/// pointer area with the holes cut over the controls it meets but no 2.5.8
-/// rule (plan SK11 lead decision): the criterion's targets are controls,
-/// and a title bar or a window's ground is no control (no OS sets a
-/// minimum for it). A resize grip is a control and takes the rule.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum TargetRule {
-    Size,
-    Spacing,
-    Short,
-    Frame,
-}
-
-/// The target box the Host serves a small interactive node (plan SK7, WCAG
-/// 2.5.8): its box grown about its art to 24 x 24 px (clamped to the
-/// window, stopped at its neighbours' targets), its art drawn at its own
-/// size inside. Measured at the window's served minimum.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct NodeTarget {
-    /// The target box `[x, y, w, h]`, `x` and `y` from the art box's
-    /// top-left (never positive).
-    #[serde(rename = "box")]
-    pub area: [i32; 4],
-    /// The art's rect `[x, y, w, h]` inside the target box.
-    pub art: [i32; 4],
-    pub rule: TargetRule,
+    /// A window control's sign, drawn in compact layout where the pack's
+    /// art is no complete compact icon (XGlow's chat close, a 93 x 17
+    /// banner): the close cross, the minimize bar, the maximize box.
+    #[serde(rename = "windowClose")]
+    WindowClose,
+    #[serde(rename = "windowMinimize")]
+    WindowMinimize,
+    #[serde(rename = "windowMaximize")]
+    WindowMaximize,
 }
 
 /// A content-sized text (plan SK15b): Xfire's `Class=Text
@@ -335,6 +325,9 @@ pub struct SkinNode {
 pub struct SkinTree {
     pub outsets: Insets,
     pub root: Vec<SkinNode>,
+    /// IDs of status-menu controls restored with a synthesized status field.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub restored_status_controls: Vec<String>,
 }
 
 impl SkinTree {
@@ -399,9 +392,16 @@ pub struct ShellNode {
     /// the Host (`rekindle_skin::skin_tree::disabled`), never authored.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub disabled_by: Option<DisabledBy>,
+    /// A refusal that applies for the life of this served control.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disabled_reason: Option<String>,
     /// The Host's words over the node (rule N4), drawn by the shell.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<NodeLabel>,
+    /// Accessible names for the engine menus this node opens, keyed by
+    /// menu action argument. Independent of the node's painted label.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub menu_names: BTreeMap<super::skin_action::EngineMenu, String>,
     /// How far the pack's interactive siblings reach into a text field
     /// (plan SK5): the shell lays the field's text inside it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -426,15 +426,27 @@ pub struct SkinShell {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub popup: Option<ShellPopup>,
     pub root: Vec<ShellNode>,
+    /// Responsive presentation of this framed tree. Popups use their own placement.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reflow: Option<super::skin_reflow::SkinReflow>,
     /// Rekindle's items for each engine menu the pack's buttons open
     /// (design §2.6), so the shell draws a pressed menu from the same
     /// answer that laid its button.
     pub menus: super::skin_action::MenuRegistry,
     /// The window's served minimum (logical px), the frame's outsets
-    /// included: what the desktop shell's fit holds the window to (plan
-    /// SK4); a popup's is its frame's at the launching window's minimum.
+    /// included: the lower bound for authored presentation (ADR 0024).
+    /// A popup's is its frame's at the launching window's minimum.
     pub min_width: u16,
     pub min_height: u16,
+    /// The window's served maximum (logical px), `None` on an axis with no
+    /// limit: Rekindle's ceiling for its kind raised to the pack's minimum
+    /// and default, lowered to the pack's maximum
+    /// (`rekindle_skin::shape::max_size`), used for initial sizing. A popup
+    /// is placed from `popup` and has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_width: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_height: Option<u16>,
     /// The `skin://` href of every image this tree's own rules draw that
     /// `SkinApplied::images` (the shared sheet's) does not list, so only a
     /// window binding this shell decodes them before it shows the sheet
@@ -458,6 +470,12 @@ pub struct ShellPopup {
 }
 
 impl SkinNode {
+    /// The artwork painted by this node, excluding tab control sizing art.
+    #[must_use]
+    pub fn paint_art(&self) -> Option<&NodeArt> {
+        self.art.as_ref().filter(|art| !art.size_only)
+    }
+
     /// The node's pressing triggers and its parts' (a control's label
     /// tile holding the part that runs it, StealthX's `XfireMenuText` >
     /// `FileMenu`).
@@ -519,7 +537,9 @@ impl SkinNode {
             shows_with: self.shows_with,
             control_group: self.control_group,
             disabled_by: self.disabled_by,
+            disabled_reason: None,
             label: self.label.clone(),
+            menu_names: BTreeMap::new(),
             inset: self.inset,
             target: self.target,
             triggers: self.triggers.clone(),
@@ -531,16 +551,19 @@ impl SkinNode {
 impl SkinTree {
     /// The tree's outline for `window`'s shell: ids, roles and nesting,
     /// with the window's served minimum `min` (width, height) and the
-    /// tree's own `images`.
+    /// tree's own `images`; its maximum is the server's to set.
     #[must_use]
     pub fn shell(&self, window: SkinWindow, min: (u16, u16), images: Vec<String>) -> SkinShell {
         SkinShell {
             window,
             popup: None,
             root: self.root.iter().map(SkinNode::shell).collect(),
+            reflow: None,
             menus: super::skin_action::MenuRegistry::rekindle(),
             min_width: min.0,
             min_height: min.1,
+            max_width: None,
+            max_height: None,
             images,
         }
     }

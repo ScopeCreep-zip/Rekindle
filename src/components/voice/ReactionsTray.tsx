@@ -15,17 +15,13 @@ const ReactionsTray: Component = () => {
         type="button"
         class="call-control-btn"
         onClick={() => setOpen((v) => !v)}
-        aria-pressed={open()}
+        aria-pressed={open() ? "true" : "false"}
         aria-label="Send a reaction"
         title="Reactions"
       >
         😀
       </button>
-      <div
-        class="call-reactions-grid"
-        classList={{ "call-reactions-grid-open": open() }}
-        role="menu"
-      >
+      <div class={["call-reactions-grid", { "call-reactions-grid-open": open() }]} role="menu">
         <For each={QUICK_EMOJI}>
           {(emoji) => (
             <button

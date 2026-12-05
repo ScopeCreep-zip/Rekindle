@@ -1,4 +1,4 @@
-import { createStore } from "solid-js/store";
+import { createStore } from "solid-js";
 
 /** Our status as the Host reports it; `invisible` appears offline to
  *  peers (`SessionStatus`). */

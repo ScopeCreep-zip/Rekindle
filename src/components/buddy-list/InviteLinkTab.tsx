@@ -104,7 +104,7 @@ const InviteLinkTab: Component<InviteLinkTabProps> = (props) => {
         <OwnRecordsWait active={generating()} />
         <Show when={generatedInvite()}>
           <div class="add-friend-invite-result">
-            <textarea class="add-friend-invite-text" readOnly value={generatedInvite()} rows={3} />
+            <textarea class="add-friend-invite-text" readonly value={generatedInvite()} rows={3} />
             <div class="add-friend-invite-actions">
               <button type="button" class="add-friend-copy-btn" onClick={handleCopy}>
                 {copied() ? "Copied!" : "Copy"}
@@ -127,10 +127,7 @@ const InviteLinkTab: Component<InviteLinkTabProps> = (props) => {
           <For each={activeInvites()}>
             {(invite) => (
               <div class="add-friend-invite-item">
-                <span
-                  class="invite-status-badge"
-                  classList={{ responded: invite.status === "accepted" }}
-                >
+                <span class={["invite-status-badge", { responded: invite.status === "accepted" }]}>
                   {invite.status === "accepted" ? "Responded" : "Waiting"}
                 </span>
                 <Show when={invite.url}>

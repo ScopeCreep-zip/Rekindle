@@ -240,12 +240,13 @@ fn an_old_set_signature_never_counts_toward_a_new_set() {
     let mut signed_for_old = body(1, None, &[]);
     signed_for_old.eligible_set_hash = eligible_set_hash(&old);
     let (p1, p9) = (pk(1), pk(9));
-    assert!(tally(&new, [(&p1, &signed_for_old)]).is_empty());
+    assert_eq!(tally(&new, [(&p1, &signed_for_old)]).len(), 0);
     assert_eq!(tally(&old, [(&p1, &signed_for_old)]).len(), 1);
     let mut stranger = signed_for_old.clone();
     stranger.eligible_set_hash = eligible_set_hash(&new);
-    assert!(
-        tally(&new, [(&p9, &stranger)]).is_empty(),
+    assert_eq!(
+        tally(&new, [(&p9, &stranger)]).len(),
+        0,
         "outside the electorate"
     );
 }

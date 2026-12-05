@@ -37,5 +37,5 @@ fn a_frame_replaces_the_totals_and_unfriending_removes_them() {
     );
     conn.execute("DELETE FROM friends WHERE public_key = 'bob'", [])
         .unwrap();
-    assert!(of(&conn, OWNER, "bob").unwrap().is_empty());
+    assert_eq!(of(&conn, OWNER, "bob").unwrap().len(), 0);
 }

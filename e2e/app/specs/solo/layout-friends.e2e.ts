@@ -22,7 +22,8 @@ import {
   type User,
 } from "../../journeys.ts";
 import { befriendFleet } from "../../social.ts";
-import { BUDDY_LIST, CHAT_DM, CHAT_GROUP, COMMUNITY, PROFILE, checkWindow } from "../../windows.ts";
+import { BUDDY_LIST, CHAT_DM, CHAT_GROUP, COMMUNITY, PROFILE } from "../../window_cases.ts";
+import { checkWindow } from "../../windows.ts";
 
 /** A name of exactly 64 characters with no spaces (MAX_DISPLAY_NAME_LEN). */
 function longName(prefix: string): string {

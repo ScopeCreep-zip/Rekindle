@@ -12,15 +12,50 @@
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { browser, expect } from "@wdio/globals";
-import { MOD_KEY, NET_WAIT_MS, byText, press, resolveIntent, shown, switchTo, waitUntil } from "../../../walk/helpers.ts";
-import { BUDDY, SETTINGS, expectOnlySelectedTab, openSettings } from "../../../walk/nav.ts";
+import {
+  byText,
+  MOD_KEY,
+  NET_WAIT_MS,
+  press,
+  resolveIntent,
+  shown,
+  switchTo,
+  waitUntil,
+} from "../../../walk/helpers.ts";
+import { BUDDY, expectOnlySelectedTab, openSettings, SETTINGS } from "../../../walk/nav.ts";
 import { type Violation, violations } from "../../axe.ts";
 import { checkGeometry, targetsMetIn, treeFitIn } from "../../geometry.ts";
 import type { TreeFit } from "../../geometry-page.ts";
-import { applySkin, createCommunity, createIdentity, createTextChannel, newUser, openCommunity, postMessage, selectChannel, skinShown, type User } from "../../journeys.ts";
-import { ACCESSIBLE_VARIANT, builtinPacks, type SkinPack } from "../../skin-pack.ts";
-import { BUDDY_LIST, COMMUNITY, SETTINGS_APPEARANCE, type WindowCase, sizeWindow, sizesIn, spacingOf, treeGrowth } from "../../windows.ts";
+import {
+  applySkin,
+  createCommunity,
+  createIdentity,
+  createTextChannel,
+  newUser,
+  openCommunity,
+  postMessage,
+  selectChannel,
+  skinShown,
+  type User,
+} from "../../journeys.ts";
 import { shot } from "../../shots.ts";
+import { ACCESSIBLE_VARIANT, builtinPacks, type SkinPack } from "../../skin-pack.ts";
+import {
+  BUDDY_LIST,
+  COMMUNITY,
+  SETTINGS_APPEARANCE,
+  type WindowCase,
+} from "../../window_cases.ts";
+import {
+  nativeWayland,
+  sizesIn,
+  sizeWindow,
+  skinLayoutOf,
+  spacingOf,
+  servedMode,
+  treeGrowth,
+} from "../../windows.ts";
+import { labelNames } from "../../label_in_name.ts";
 
 const OUT = path.join(import.meta.dirname, "..", "..", "out", "skins-a11y");
 const PACKS = builtinPacks();
@@ -39,10 +74,16 @@ function longName(prefix: string, n = 64): string {
 function keysOf(found: Record<string, unknown>): string[] {
   const keys: string[] = [];
   for (const [key, value] of Object.entries(found)) {
-    const [where, check] = [key.slice(0, key.indexOf(": ")).replace(/ \d+x\d+$/, ""), key.slice(key.indexOf(": ") + 2)];
+    const [where, check] = [
+      key.slice(0, key.indexOf(": ")).replace(/ \d+x\d+$/, ""),
+      key.slice(key.indexOf(": ") + 2),
+    ];
     if (check === "axe") for (const v of value as Violation[]) keys.push(`${where}: axe ${v.rule}`);
-    else if (check === "focus indicators") for (const f of value as { el: string; why: string }[]) keys.push(`${where}: focus ${f.el} ${f.why}`);
-    else if (check === "target-size short" || check === "target-size") for (const id of value as string[]) keys.push(`${where}: ${check} ${id}`);
+    else if (check === "focus indicators")
+      for (const f of value as { el: string; why: string }[])
+        keys.push(`${where}: focus ${f.el} ${f.why}`);
+    else if (check === "target-size short" || check === "target-size")
+      for (const id of value as string[]) keys.push(`${where}: ${check} ${id}`);
     else keys.push(`${where}: ${check}`);
   }
   return keys.sort();
@@ -75,7 +116,7 @@ function keysOf(found: Record<string, unknown>): string[] {
  */
 const KNOWN_ON: Record<"darwin" | "linux", Record<string, string[]>> = { darwin: {}, linux: {} };
 const KNOWN_BOTH: Record<string, string[]> = {
-  "spacecowboy": [
+  spacecowboy: [
     "buddy-list min: ellipsized text showing fewer than 4 letters or digits",
     "community min: ellipsized text showing fewer than 4 letters or digits",
   ],
@@ -85,7 +126,7 @@ const KNOWN_BOTH: Record<string, string[]> = {
   ],
 };
 const KNOWN_DARWIN_ONLY: Record<string, string[]> = {
-  "combat": [
+  combat: [
     "buddy-list default: axe color-contrast",
     "buddy-list large: axe color-contrast",
     "buddy-list min: axe color-contrast",
@@ -93,7 +134,7 @@ const KNOWN_DARWIN_ONLY: Record<string, string[]> = {
     "community large: axe color-contrast",
     "community min: axe color-contrast",
   ],
-  "alloy": [
+  alloy: [
     "buddy-list default: axe color-contrast",
     "buddy-list large: axe color-contrast",
     "buddy-list min: axe color-contrast",
@@ -112,7 +153,7 @@ const KNOWN_DARWIN_ONLY: Record<string, string[]> = {
  * (3b260dba2, 2026-11-23); a changed list is a reviewed edit.
  */
 const KNOWN_FAITHFUL_SHORT: Record<string, string[]> = {
-  "symbiosis": [
+  symbiosis: [
     "buddy-list default: target-size short ButtonClose",
     "buddy-list default: target-size short ButtonMaximize",
     "buddy-list default: target-size short StatusChanger",
@@ -128,12 +169,12 @@ const KNOWN_FAITHFUL_SHORT: Record<string, string[]> = {
     "buddy-list large: target-size short DownArrow",
     "buddy-list min: target-size short DownArrow",
   ],
-  "combat": [
+  combat: [
     "buddy-list default: target-size short DownArrow",
     "buddy-list large: target-size short DownArrow",
     "buddy-list min: target-size short DownArrow",
   ],
-  "onyx": [
+  onyx: [
     "buddy-list default: target-size short Close",
     "buddy-list default: target-size short DownArrow",
     "buddy-list default: target-size short ExpandButton",
@@ -162,7 +203,7 @@ const KNOWN_FAITHFUL_SHORT: Record<string, string[]> = {
     "buddy-list min: target-size short TabNormalButton",
     "buddy-list min: target-size short ToolsMenu",
   ],
-  "spacecowboy": [
+  spacecowboy: [
     "buddy-list default: target-size short Close",
     "buddy-list default: target-size short DownArrow",
     "buddy-list default: target-size short FileMenu",
@@ -185,7 +226,7 @@ const KNOWN_FAITHFUL_SHORT: Record<string, string[]> = {
     "buddy-list min: target-size short Minimize",
     "buddy-list min: target-size short ToolsMenu",
   ],
-  "stealthx": [
+  stealthx: [
     "buddy-list default: target-size short StatusBtn",
     "buddy-list default: target-size short WndClose",
     "buddy-list default: target-size short WndMax",
@@ -210,7 +251,7 @@ const KNOWN_FAITHFUL_SHORT: Record<string, string[]> = {
     "buddy-list min: target-size short Maximize",
     "buddy-list min: target-size short Minimize",
   ],
-  "xslimfire": [
+  xslimfire: [
     "buddy-list default: target-size short CloseBox",
     "buddy-list default: target-size short MinimizeBox",
     "buddy-list default: target-size short StatusEdit",
@@ -221,7 +262,7 @@ const KNOWN_FAITHFUL_SHORT: Record<string, string[]> = {
     "buddy-list min: target-size short MinimizeBox",
     "buddy-list min: target-size short StatusEdit",
   ],
-  "alloy": [
+  alloy: [
     "buddy-list default: target-size short CloseBox",
     "buddy-list default: target-size short MaximizeBox",
     "buddy-list default: target-size short MinimizeBox",
@@ -252,12 +293,15 @@ for (const [file, keys] of Object.entries(KNOWN_BOTH)) {
   KNOWN_ON.linux[file] = [...keys];
 }
 for (const [file, keys] of Object.entries(KNOWN_FAITHFUL_SHORT)) {
-  for (const os of ["darwin", "linux"] as const) KNOWN_ON[os][file] = [...(KNOWN_ON[os][file] ?? []), ...keys].sort();
+  for (const os of ["darwin", "linux"] as const)
+    KNOWN_ON[os][file] = [...(KNOWN_ON[os][file] ?? []), ...keys].sort();
 }
-for (const [file, keys] of Object.entries(KNOWN_DARWIN_ONLY)) KNOWN_ON.darwin[file] = [...(KNOWN_ON.darwin[file] ?? []), ...keys].sort();
+for (const [file, keys] of Object.entries(KNOWN_DARWIN_ONLY))
+  KNOWN_ON.darwin[file] = [...(KNOWN_ON.darwin[file] ?? []), ...keys].sort();
 
 /** This platform's holds; a platform without a list of its own holds nothing. */
-const KNOWN: Record<string, string[]> = process.platform === "darwin" || process.platform === "linux" ? KNOWN_ON[process.platform] : {};
+const KNOWN: Record<string, string[]> =
+  process.platform === "darwin" || process.platform === "linux" ? KNOWN_ON[process.platform] : {};
 
 /**
  * Findings that come and go between runs of one build, so neither a pass
@@ -272,10 +316,12 @@ const KNOWN: Record<string, string[]> = process.platform === "darwin" || process
 const UNSETTLED = new Set(
   ["min", "default", "large"]
     .map((size) => `buddy-list ${size}: focus button.menu-bar-item "Rekindle" no indicator`)
-    .concat([`buddy-list min: focus button.xfire-titlebar-btn.xfire-titlebar-btn-minimize "\u2014" not focusable`])
+    .concat([
+      `buddy-list min: focus button.xfire-titlebar-btn.xfire-titlebar-btn-minimize "\u2014" not focusable`,
+    ])
     // The same take-back in a skin's tree: Symbiosis's first control after
     // the menu bar (its logo is a label since plan BR), round 26.
-    .concat([`buddy-list min: focus div.skin-tree-button[ButtonMinimize] not focusable`]),
+    .concat([`buddy-list min: focus div.skin-tree-button[ButtonMinimize] not focusable`])
 );
 
 const LONG_URL = `https://example.com/${"averyveryverylongpathsegment".repeat(12)}?q=${"x".repeat(80)}`;
@@ -308,50 +354,41 @@ describe("every built-in skin keeps the app accessible and laid out", function (
    * a short one too: short says why it is under 24 px, and 2.5.8's spacing
    * exception may still hold for it.
    */
-  async function targetNodes(selectors: string[], met: string[]): Promise<{ short: string[]; other: string[] }> {
-    return (await browser.execute(async (sels: string[], met: string[]) => {
-      type Node = { id: string; target?: { rule: string }; children?: Node[] };
-      const w = window as unknown as { __TAURI_INTERNALS__: { invoke(cmd: string, args: unknown): Promise<{ value: { shells?: { root: Node[] }[] } }> } };
-      const rules = new Map<string, string>();
-      const walk = (n: Node): void => {
-        if (n.target) rules.set(n.id, n.target.rule);
-        for (const c of n.children ?? []) walk(c);
-      };
-      for (const shell of (await w.__TAURI_INTERNALS__.invoke("get_skin", { id: null })).value.shells ?? []) shell.root.forEach(walk);
-      const short: string[] = [];
-      const other: string[] = [];
-      for (const sel of sels) {
-        const id = document.querySelector(sel)?.closest<HTMLElement>("[data-skin-node]")?.dataset.skinNode;
-        // A control meeting 2.5.8 at its press box is no finding, served short or not.
-        if (met.includes(sel)) continue;
-        if (id && rules.get(id) === "short") short.push(id);
-        else other.push(id ?? sel);
-      }
-      return { short: short.sort(), other: other.sort() };
-    }, selectors, met)) as { short: string[]; other: string[] };
-  }
-
-  /**
-   * The buddy list's labelled controls whose name or tooltip is not the
-   * label's words (plan SK14, WCAG 2.5.3): a pressable node and a menu title
-   * the Host labels are named by those words, and a pressable node's title
-   * repeats them (the full words where its box cuts them short).
-   */
-  async function labelNames(): Promise<string[]> {
-    return (await browser.execute(() =>
-      Array.from(document.querySelectorAll<HTMLElement>(".skin-tree [data-skin-node]")).flatMap((el) => {
-        if (!el.matches(".skin-tree-button, .skin-menu")) return [];
-        const label = el.querySelector(":scope > .skin-node-label");
-        const words = (label?.querySelector(".skin-node-label-text, .sr-only")?.textContent ?? "").trim();
-        if (!words) return [];
-        const id = el.dataset.skinNode ?? "?";
-        const out: string[] = [];
-        const name = el.getAttribute("aria-label") ?? "";
-        if (name !== words) out.push(`${id} named "${name}", shows "${words}"`);
-        if (el.matches(".skin-tree-button") && el.getAttribute("title") !== words) out.push(`${id} titled "${el.getAttribute("title") ?? ""}"`);
-        return out;
-      }),
-    )) as string[];
+  async function targetNodes(
+    selectors: string[],
+    met: string[]
+  ): Promise<{ short: string[]; other: string[] }> {
+    return (await browser.execute(
+      async (sels: string[], met: string[]) => {
+        type Node = { id: string; target?: { rule: string }; children?: Node[] };
+        const w = window as unknown as {
+          __TAURI_INTERNALS__: {
+            invoke(cmd: string, args: unknown): Promise<{ value: { shells?: { root: Node[] }[] } }>;
+          };
+        };
+        const rules = new Map<string, string>();
+        const walk = (n: Node): void => {
+          if (n.target) rules.set(n.id, n.target.rule);
+          for (const c of n.children ?? []) walk(c);
+        };
+        for (const shell of (await w.__TAURI_INTERNALS__.invoke("get_skin", { id: null })).value
+          .shells ?? [])
+          shell.root.forEach(walk);
+        const short: string[] = [];
+        const other: string[] = [];
+        for (const sel of sels) {
+          const id = document.querySelector(sel)?.closest<HTMLElement>("[data-skin-node]")
+            ?.dataset.skinNode;
+          // A control meeting 2.5.8 at its press box is no finding, served short or not.
+          if (met.includes(sel)) continue;
+          if (id && rules.get(id) === "short") short.push(id);
+          else other.push(id ?? sel);
+        }
+        return { short: short.sort(), other: other.sort() };
+      },
+      selectors,
+      met
+    )) as { short: string[]; other: string[] };
   }
 
   /**
@@ -364,19 +401,21 @@ describe("every built-in skin keeps the app accessible and laid out", function (
       (conforming: boolean, alt: string) => {
         const out: string[] = [];
         const pointer = document.querySelector(".skin-alternate");
-        const access = document.querySelector(".skin-row-shown .skin-access")?.textContent?.trim() ?? "";
+        const access =
+          document.querySelector(".skin-row-shown .skin-access")?.textContent?.trim() ?? "";
         if (conforming) {
           if (pointer) out.push("a pointer shows on the conforming skin");
           if (!access.startsWith("Meets target sizes")) out.push(`its line reads "${access}"`);
         } else {
           if (!pointer) out.push("no pointer to the accessible skin");
-          else if (!(pointer.textContent ?? "").includes(alt)) out.push(`the pointer reads "${(pointer.textContent ?? "").trim()}"`);
+          else if (!(pointer.textContent ?? "").includes(alt))
+            out.push(`the pointer reads "${(pointer.textContent ?? "").trim()}"`);
           if (!/control(s)? under 24 px/.test(access)) out.push(`its line reads "${access}"`);
         }
         return out;
       },
       conforming,
-      ACCESSIBLE_VARIANT.name,
+      ACCESSIBLE_VARIANT.name
     )) as string[];
   }
 
@@ -399,15 +438,39 @@ describe("every built-in skin keeps the app accessible and laid out", function (
   }
 
   /** Axe and geometry findings in the window `browser` is in, at each of `w`'s sizes, keyed by window and size. */
-  async function audit(pack: SkinPack, w: WindowCase, withData: boolean): Promise<Record<string, unknown>> {
+  async function audit(
+    pack: SkinPack,
+    w: WindowCase,
+    withData: boolean
+  ): Promise<Record<string, unknown>> {
     const found: Record<string, unknown> = {};
     const dir = path.join(OUT, pack.file);
     mkdirSync(dir, { recursive: true });
     const fits: [string, TreeFit][] = [];
-    for (const [sizeName, size] of await sizesIn(browser, w)) {
-      await sizeWindow(browser, size);
+    // A native Wayland window cannot resize itself (xdg-shell): it is
+    // audited once, at the size it opened at, in whatever layout that size
+    // lays (ADR 0024); elsewhere at each of `w`'s sizes, held to the served minimum.
+    const wayland = nativeWayland(browser);
+    const opened = (await browser.execute(() => ({
+      width: window.innerWidth,
+      height: window.innerHeight,
+    }))) as { width: number; height: number };
+    for (const [sizeName, size] of wayland
+      ? [["opened", opened] as const]
+      : await sizesIn(browser, w)) {
+      if (!wayland) await sizeWindow(browser, size);
       await browser.saveScreenshot(path.join(dir, `${w.name}-${sizeName}.png`));
       const where = `${w.name} ${sizeName} ${size.width}x${size.height}`;
+      const mode = await skinLayoutOf(browser);
+      console.log(
+        `[a11y] ${pack.file} ${where}: the window lays its skin ${mode ?? "with no frame"}`
+      );
+      // ADR 0024: a mode other than the one the served limits call for.
+      const served = mode ? await servedMode(browser, size) : undefined;
+      if (served) {
+        console.log(`[a11y] ${pack.file} ${where}: ${served.why}`);
+        if (mode !== served.want) found[`${where}: layout`] = `lays ${mode}; ${served.why}`;
+      }
       const all = await violations(browser);
       // Target size per node (plan SK7): a node the Host serves `short` (its
       // 24 px target would cross a neighbour's, pinned in targets-short.txt)
@@ -416,7 +479,10 @@ describe("every built-in skin keeps the app accessible and laid out", function (
       if (axe.length > 0) found[`${where}: axe`] = axe;
       const small = all.find((v) => v.rule === "target-size");
       if (small) {
-        const { short, other } = await targetNodes(small.nodes, await targetsMetIn(browser, ".app-frame", small.nodes));
+        const { short, other } = await targetNodes(
+          small.nodes,
+          await targetsMetIn(browser, ".app-frame", small.nodes)
+        );
         if (short.length > 0) found[`${where}: target-size short`] = short;
         if (other.length > 0) found[`${where}: target-size`] = other;
       }
@@ -445,9 +511,11 @@ describe("every built-in skin keeps the app accessible and laid out", function (
     await press(browser, await shown(browser, ".skin-alternate button"));
     await resolveIntent(browser, { passphrase: me.passphrase, appearMs: 1500 });
     await waitUntil(
-      async () => (await (await browser.$(".skin-row-shown .skin-name")).getText()).trim() === ACCESSIBLE_VARIANT.name,
+      async () =>
+        (await (await browser.$(".skin-row-shown .skin-name")).getText()).trim() ===
+        ACCESSIBLE_VARIANT.name,
       NET_WAIT_MS,
-      `${ACCESSIBLE_VARIANT.name} never became the skin in use`,
+      `${ACCESSIBLE_VARIANT.name} never became the skin in use`
     );
     await shot("picker-accessible");
   });
@@ -468,9 +536,13 @@ describe("every built-in skin keeps the app accessible and laid out", function (
       Object.assign(found, await audit(pack, BUDDY_LIST, false));
       // Plan SK14: label words name their control, and the accessible skin
       // is one keyboard step away.
-      const misnamed = await labelNames();
-      if (misnamed.length > 0) found["buddy-list: label words not the control's name"] = misnamed;
-      if (!(await appearanceChordOpens())) found["buddy-list: Mod+, does not open Appearance"] = true;
+      // Label words over the pack's authored buttons (ADR 0024: only where the buddy list lays authored).
+      if ((await skinLayoutOf(browser)) === "authored") {
+        const misnamed = await labelNames(browser);
+        if (misnamed.length > 0) found["buddy-list: label words not the control's name"] = misnamed;
+      }
+      if (!(await appearanceChordOpens()))
+        found["buddy-list: Mod+, does not open Appearance"] = true;
       await browser.switchToWindow(communityHandle);
       await skinShown(browser, href);
       Object.assign(found, await audit(pack, COMMUNITY, true));
@@ -479,10 +551,16 @@ describe("every built-in skin keeps the app accessible and laid out", function (
       console.log(`[keys] ${pack.file} ${JSON.stringify(all)}`);
       // The values behind each finding not held, so a failure names its elements.
       const held = new Set(KNOWN[pack.file] ?? []);
-      const detail = Object.entries(found).filter(([k, v]) => keysOf({ [k]: v }).some((key) => !held.has(key)));
-      if (detail.length > 0) console.log(`[detail] ${pack.file} ${JSON.stringify(Object.fromEntries(detail)).slice(0, 20_000)}`);
+      const detail = Object.entries(found).filter(([k, v]) =>
+        keysOf({ [k]: v }).some((key) => !held.has(key))
+      );
+      if (detail.length > 0)
+        console.log(
+          `[detail] ${pack.file} ${JSON.stringify(Object.fromEntries(detail)).slice(0, 20_000)}`
+        );
       const unsettled = all.filter((k) => UNSETTLED.has(k));
-      if (unsettled.length > 0) console.log(`[unsettled] ${pack.file} ${JSON.stringify(unsettled)}`);
+      if (unsettled.length > 0)
+        console.log(`[unsettled] ${pack.file} ${JSON.stringify(unsettled)}`);
       expect(all.filter((k) => !UNSETTLED.has(k))).toEqual(KNOWN[pack.file] ?? []);
     });
   }

@@ -37,10 +37,10 @@
 
 use aes::Aes256;
 use cbc::cipher::block_padding::NoPadding;
-use cbc::cipher::{BlockEncryptMut, KeyIvInit};
+use cbc::cipher::{BlockModeEncrypt, KeyIvInit};
 use ed25519_dalek::VerifyingKey;
 use hkdf::Hkdf;
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
 
 use super::super::kdf::{kdf_ck, kdf_rk, message_keys, open, seal};
@@ -82,7 +82,7 @@ fn nist_sp800_38a_f_2_5_cbc_aes256_encrypt() {
     .unwrap();
     let ct = cbc::Encryptor::<Aes256>::new_from_slices(&key, &range::<16>(0))
         .unwrap()
-        .encrypt_padded_vec_mut::<NoPadding>(&pt);
+        .encrypt_padded_vec::<NoPadding>(&pt);
     assert_eq!(
         hex::encode(ct),
         "f58c4c04d6e5f1ba779eabfb5f7bfbd69cfc4e967edb808d679f777bc6702c7d\
@@ -93,7 +93,7 @@ fn nist_sp800_38a_f_2_5_cbc_aes256_encrypt() {
 #[test]
 fn rfc4231_hmac_sha256_cases_1_and_2() {
     let mac = |key: &[u8], data: &[u8]| {
-        let mut m = <Hmac<Sha256> as Mac>::new_from_slice(key).unwrap();
+        let mut m = Hmac::<Sha256>::new_from_slice(key).unwrap();
         m.update(data);
         hex::encode(m.finalize().into_bytes())
     };

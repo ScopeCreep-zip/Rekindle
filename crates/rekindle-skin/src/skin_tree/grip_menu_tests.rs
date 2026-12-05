@@ -53,7 +53,7 @@ fn a_grip_over_a_sys_menu_strip_keeps_its_band_and_serves_the_right_click() {
         let l = laid(vec![strip(&sys), grip()]);
         let (node, g) = served(&l);
         assert_eq!(g.laid.area, [10, 0, 180, 24]);
-        assert!(g.holes.is_empty(), "{:?}", g.holes);
+        assert_eq!(g.holes.len(), 0, "{:?}", g.holes);
         assert_eq!(g.laid.rule, TargetRule::Size);
         assert_eq!(g.takes, vec![sys.clone()]);
         assert_eq!(
@@ -81,7 +81,7 @@ fn a_strip_with_any_other_trigger_still_cuts_the_grip() {
     let (node, g) = served(&l);
     assert_eq!(g.holes, vec![[10, 0, 180, 20]]);
     assert_eq!(g.laid.rule, TargetRule::Short);
-    assert!(g.takes.is_empty());
+    assert_eq!(g.takes.len(), 0);
     assert!(!node.triggers.contains(&tool));
 }
 

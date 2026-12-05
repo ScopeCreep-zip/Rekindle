@@ -1,14 +1,13 @@
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { after, before, test } from "node:test";
-import { renderToString } from "solid-js/web";
+import solid from "@solidjs/vite-plugin";
 import { createServer } from "vite";
-import solid from "vite-plugin-solid";
 
 const members = new URL("../../src/handlers/community/dispatcher_members.ts", import.meta.url);
 const governance = new URL("./dispatcher_governance.ts", members);
 const communityStore = new URL("../../stores/community.store.ts", members);
-const deviceStore = new URL("../../stores/device_reenrol.store.ts", members);
+const sourceRoot = new URL("../../src/", import.meta.url);
 
 // Load the reducers and Solid stores directly. Stub unrelated window effects
 // so no Tauri webview is required.
@@ -50,12 +49,7 @@ const resolver = registerHooks({
         };
       }
     }
-    if (
-      (context.parentURL === members.href ||
-        context.parentURL === governance.href ||
-        context.parentURL === deviceStore.href) &&
-      specifier.startsWith(".")
-    ) {
+    if (context.parentURL?.startsWith(sourceRoot.href) && specifier.startsWith(".")) {
       return next(new URL(`${specifier}.ts`, context.parentURL).href, context);
     }
     return next(specifier, context);
@@ -75,6 +69,7 @@ const { postingDisabledReason } = await import(
   "../../src/windows/community_window/postingDisabledReason.ts"
 );
 let vite;
+let renderToString;
 let MessageInput;
 let CommunityDeviceStatus;
 let GovernancePublicationStatus;
@@ -94,11 +89,12 @@ before(async () => {
           if (id === "\0test-skin-glyph") return "export default () => null";
         },
       },
-      solid({ ssr: true }),
+      solid({ refresh: false }),
     ],
     optimizeDeps: { noDiscovery: true, include: [] },
     server: { middlewareMode: true, watch: null, ws: false },
   });
+  ({ renderToString } = await vite.ssrLoadModule("@solidjs/web"));
   ({ default: MessageInput } = await vite.ssrLoadModule("/src/components/chat/MessageInput.tsx"));
   ({ default: CommunityDeviceStatus } = await vite.ssrLoadModule(
     "/src/components/community/CommunityDeviceStatus.tsx"
@@ -159,7 +155,9 @@ test("the Host withdrawal ends the open window's key wait even if another key st
   const keyEvent = { governance: { keyStatus: { community, status } } };
   const reasonText = "This invite has already been used. Ask for a new invite.";
 
-  setCommunityState("communities", community, { id: community });
+  setCommunityState((draft) => {
+    draft.communities[community] = { id: community };
+  });
   reduceSubscriptionMembership(keyEvent);
   assert.deepEqual(communityState.communities[community].keyStatus, status);
 
@@ -176,7 +174,9 @@ test("the Host withdrawal ends the open window's key wait even if another key st
   };
   const unrelated = { kind: "failed", reason: "The topic change could not be published." };
   reduceSubscriptionMembership(verdict);
-  setCommunityState("opPublications", community, "topic", unrelated);
+  setCommunityState((draft) => {
+    draft.opPublications[community].topic = unrelated;
+  });
   reduceSubscriptionMembership({
     membership: {
       joinWithdrawn: {
@@ -191,15 +191,15 @@ test("the Host withdrawal ends the open window's key wait even if another key st
   const row = communityState.communities[community];
   assert.equal(row.withdrawn.reasonText, reasonText);
   assertComposerBlocked(row, undefined, refusal);
-  viewStore.setCommunityState("communities", community, { withdrawn: { op } });
+  viewStore.setCommunityState((draft) => {
+    draft.communities[community] = { withdrawn: { op } };
+  });
   const publicationStatus = () =>
     renderToString(() => GovernancePublicationStatus({ communityId: community }));
   function assertOnlyUnrelatedFailure() {
-    viewStore.setCommunityState(
-      "opPublications",
-      community,
-      communityState.opPublications[community]
-    );
+    viewStore.setCommunityState((draft) => {
+      draft.opPublications[community] = communityState.opPublications[community];
+    });
     const notices = publicationStatus();
     assert.doesNotMatch(notices, /converged state refuses it/);
     assert.equal(notices.match(/Change not applied:/g)?.length, 1);
@@ -224,7 +224,9 @@ test("the Host withdrawal ends the open window's key wait even if another key st
   });
   assert.equal(row.catchUp, null);
   assert.equal(row.deviceReEnrol, null);
-  viewStore.setCommunityState("communities", community, row);
+  viewStore.setCommunityState((draft) => {
+    draft.communities[community] = row;
+  });
   assert.doesNotMatch(
     renderToString(() => CommunityDeviceStatus({ communityId: community, notice: true })),
     /community-device-enrol|This device is enrolled/
@@ -235,7 +237,9 @@ test("a voluntary departure drops the row and publishes a terminal posting reaso
   const community = "left-hall";
   const reason = "You left this community.";
   const beforeLeave = toasts.length;
-  setCommunityState("communities", community, { id: community });
+  setCommunityState((draft) => {
+    draft.communities[community] = { id: community };
+  });
   reduceSubscriptionMembership({
     membership: { forgotten: { community, postingDisabledReason: reason } },
   });
@@ -261,7 +265,9 @@ test("the composer and Send share the Host's posting reason through device catch
     postingDisabledReason: null,
   };
   const row = { id: community, deviceReEnrol: { ...enrolled } };
-  setCommunityState("communities", community, row);
+  setCommunityState((draft) => {
+    draft.communities[community] = row;
+  });
   const blocked = () => postingDisabledReason(communityState.communities[community]);
   assert.equal(blocked(), undefined);
   const catchUp = (deviceReEnrol) =>
@@ -278,15 +284,20 @@ test("the composer and Send share the Host's posting reason through device catch
   assertComposerBlocked(communityState.communities[community], undefined, reason);
   catchUp({ ...needsReenrol, disabledReason: "Re-enrolment is held." });
   assertComposerBlocked(communityState.communities[community], undefined, reason);
-  viewStore.setCommunityState("communities", community, communityState.communities[community]);
+  viewStore.setCommunityState((draft) => {
+    draft.communities[community] = communityState.communities[community];
+  });
   const status = renderToString(() =>
     CommunityDeviceStatus({ communityId: community, notice: true })
   );
   assert.match(status, /class="form-btn-secondary community-device-enrol" disabled /);
   assert.match(status, /aria-disabled="true"/);
-  assert.match(status, /aria-describedby="community-device-status-notice"/);
-  assert.match(status, /id="community-device-status-notice"[^>]*>Re-enrolment is held\./);
-  assert.ok(!status.includes(needsReenrol.statusText));
+  assert.match(
+    status,
+    /aria-describedby="community-device-status-notice community-device-reason-notice"/
+  );
+  assert.match(status, /id="community-device-reason-notice"[^>]*>Re-enrolment is held\./);
+  assert.ok(status.includes(needsReenrol.statusText));
   catchUp(enrolled);
   assert.equal(blocked(), undefined);
 });
@@ -317,7 +328,9 @@ test("refreshing the channel table keeps the Host's posting refusal", async () =
     denied: { sendMessages: reason },
     unreadCount: 3,
   };
-  setCommunityState("communities", community, { id: community, channels: [channel] });
+  setCommunityState((draft) => {
+    draft.communities[community] = { id: community, channels: [channel] };
+  });
   setDetails([
     {
       id: community,

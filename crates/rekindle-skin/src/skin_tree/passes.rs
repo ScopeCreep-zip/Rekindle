@@ -38,7 +38,7 @@ pub(super) fn pages(root: &mut [SkinNode], groups: &[(Vec<usize>, String)]) {
     };
     let mut views: BTreeMap<&str, Vec<ViewKey>> = BTreeMap::new();
     for (path, g) in groups {
-        let keys = node_at(root, path).map(|n| views_of(n)).unwrap_or_default();
+        let keys = node_at(root, path).map_or_default(|n| views_of(n));
         if !keys.is_empty() {
             views.insert(g, keys);
         }

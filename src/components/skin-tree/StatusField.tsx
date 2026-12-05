@@ -1,5 +1,6 @@
 import { DropdownMenu } from "@kobalte/core/dropdown-menu";
-import { type Component, createEffect, createSignal, For, type JSX, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { type Component, createSignal, createTrackedEffect, For, Show } from "solid-js";
 import { handleSetStatusMessage } from "../../actions/auth.actions";
 import { authState } from "../../stores/auth.store";
 import {
@@ -31,7 +32,9 @@ export const StatusText: Component<{ attrs: Record<string, unknown> }> = (props)
   // is typed (focus events, not :focus-within, which WebKit leaves unmatched
   // while the window lacks system focus).
   const [editing, setEditing] = createSignal(false);
-  createEffect(() => setValue(authState.statusMessage ?? ""));
+  createTrackedEffect(() => {
+    setValue(authState.statusMessage ?? "");
+  });
   const shown = (): string =>
     isNetworkConnected()
       ? (statusOptions.find((o) => o.value === authState.status)?.label ?? "")

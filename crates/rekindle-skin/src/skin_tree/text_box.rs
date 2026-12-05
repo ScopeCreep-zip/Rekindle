@@ -197,9 +197,10 @@ fn respan(span: &NodeSpan, len: i32, was: (i32, i32), now: (i32, i32)) -> Option
         },
         // A share moved whole keeps its share at the moved start; a share
         // resized to a px length is no longer one: it keeps its place.
-        NodeSpan::Share { permille, .. } if was.1 == now.1 => NodeSpan::Share {
+        NodeSpan::Share { permille, end, .. } if was.1 == now.1 => NodeSpan::Share {
             at: Anchor::Start(i16::try_from(span.place(len).0 + ds).ok()?),
             permille,
+            end,
         },
         NodeSpan::Share { .. } => return None,
     })
@@ -303,7 +304,14 @@ fn usable(
     // its parent (Classic's `HelpMenuText`, x 269-368 in a parent ending at
     // x 343): the usable box is never wider than the parent's.
     let out = b[0] < lo || b[0] + b[2] > hi;
-    let serve = |len: i32| len > i32::from(size) || (out && len < i32::from(size));
+    // A content-sized menu title (`Stretch=ToContent`, [`super::content`])
+    // is as wide as its served words and never grows to the room beside
+    // it: its menu part's press is laid on those words, and Space Cowboy's
+    // last title, grown to its bar's end, drew "Help" 60 px past the press
+    // its `HelpMenu` part serves (Linux dp50). It still shrinks into a
+    // parent its box reaches past. A runtime text (a name, a title) grows.
+    let grows = !(nodes[i].role == NodeRole::MenuTitle && nodes[i].fit.is_some());
+    let serve = |len: i32| (grows && len > i32::from(size)) || (out && len < i32::from(size));
     match at.clone() {
         Anchor::Start(o) | Anchor::After { gap: o, .. } => {
             let past: Vec<_> = near.iter().filter(|(_, sb)| sb[0] >= b[0]).collect();

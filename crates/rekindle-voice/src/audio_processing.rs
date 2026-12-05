@@ -1,5 +1,10 @@
 use nnnoiseless::DenoiseState;
 
+#[path = "audio_processing_aec.rs"]
+mod aec;
+
+use aec::EchoCanceller;
+
 /// Result of processing a capture frame through the audio pipeline.
 pub struct ProcessedFrame {
     /// Cleaned PCM samples (normalized [-1.0, 1.0]).
@@ -7,19 +12,6 @@ pub struct ProcessedFrame {
     /// Whether the frame contains speech (VAD result).
     pub is_speech: bool,
 }
-
-/// Newtype wrapper to allow `VoipAec3` to be used in async tasks.
-///
-/// `VoipAec3` is `!Send + !Sync` due to internal raw pointers, but it is only
-/// ever accessed from a single task at a time (the voice send loop). The tokio
-/// runtime may migrate the task between OS threads, which requires `Send`.
-/// This is safe because no concurrent access occurs.
-struct SendableAec3(aec3::voip::VoipAec3);
-
-// SAFETY: VoipAec3 is !Send due to internal raw pointers, but we only ever
-// access it from a single tokio task (voice send loop). The runtime may migrate
-// the task between threads but never accesses it concurrently.
-unsafe impl Send for SendableAec3 {}
 
 /// Audio processor that chains echo cancellation, noise suppression, and VAD.
 ///
@@ -36,7 +28,7 @@ unsafe impl Send for SendableAec3 {}
 /// are 960 samples (20ms), so we process two sub-frames per call.
 pub struct AudioProcessor {
     denoiser: Box<DenoiseState<'static>>,
-    echo_canceller: Option<SendableAec3>,
+    echo_canceller: Option<EchoCanceller>,
     /// Whether noise suppression is enabled (can be toggled at runtime).
     noise_suppression_enabled: bool,
     /// Whether echo cancellation is enabled.
@@ -48,9 +40,6 @@ pub struct AudioProcessor {
     vad_hold_counter: u32,
     is_speaking: bool,
 }
-
-const SAMPLE_RATE: usize = crate::SAMPLE_RATE_HZ as usize;
-const CHANNELS: usize = crate::CHANNELS as usize;
 
 impl AudioProcessor {
     /// Create a new audio processor.
@@ -69,17 +58,7 @@ impl AudioProcessor {
     ) -> Self {
         let hold_frames = vad_hold_ms.checked_div(frame_duration_ms).unwrap_or(0);
 
-        let echo_canceller = if echo_cancellation {
-            match aec3::voip::VoipAec3::builder(SAMPLE_RATE, CHANNELS, CHANNELS).build() {
-                Ok(aec) => Some(SendableAec3(aec)),
-                Err(e) => {
-                    tracing::warn!(error = ?e, "failed to create AEC3 — echo cancellation disabled");
-                    None
-                }
-            }
-        } else {
-            None
-        };
+        let echo_canceller = start_echo_canceller(echo_cancellation);
 
         Self {
             denoiser: DenoiseState::new(),
@@ -170,33 +149,19 @@ impl AudioProcessor {
         // denoiser/VAD handle the raw input. `feed_speaker_reference` still
         // primes the render side, so the filter is ready the moment playback
         // (and thus a real reference) resumes.
-        let echo_cancelled = match (
-            self.echo_cancellation_enabled,
-            self.echo_canceller.as_mut(),
-            speaker_ref,
-        ) {
-            (true, Some(aec), Some(reference)) if !reference.is_empty() => {
-                let mut aec_output = vec![0.0f32; sub_frame_size];
-                match aec
-                    .0
-                    .process(input, Some(reference), false, &mut aec_output)
-                {
-                    Ok(_metrics) => aec_output,
-                    Err(e) => {
-                        tracing::trace!(error = ?e, "AEC3 process failed — passing through");
-                        input.to_vec()
-                    }
-                }
-            }
-            // No reference (or AEC disabled/unavailable) -> never crush near-end.
-            _ => input.to_vec(),
-        };
+        let echo_cancelled = self.echo_canceller.as_mut().and_then(|aec| {
+            let reference = speaker_ref?;
+            aec.process(input, reference)
+        });
 
-        // Step 2: Scale to 16-bit PCM range for nnnoiseless
-        // nnnoiseless expects [-32768.0, 32767.0], not normalized [-1.0, 1.0]
-        let mut scaled_input = [0.0f32; DenoiseState::FRAME_SIZE];
-        for (i, &sample) in echo_cancelled.iter().take(sub_frame_size).enumerate() {
-            scaled_input[i] = sample * 32767.0;
+        // NNNoise expects 16-bit PCM units.
+        let mut scaled_input = [0.0; DenoiseState::FRAME_SIZE];
+        for (scaled, sample) in scaled_input.iter_mut().zip(
+            echo_cancelled
+                .as_ref()
+                .map_or(input, |frame| frame.as_slice()),
+        ) {
+            *scaled = sample * 32767.0;
         }
 
         // Step 3: Noise suppression + VAD
@@ -239,21 +204,11 @@ impl AudioProcessor {
     /// Should be called with the mixed playback audio (before sending to speakers)
     /// so AEC3 can model the echo path. Input should be split into 10ms sub-frames.
     pub fn feed_speaker_reference(&mut self, speaker_audio: &[f32]) {
-        if !self.echo_cancellation_enabled {
-            return;
-        }
-        let Some(ref mut aec) = self.echo_canceller else {
-            return;
-        };
-
-        let sub_frame_size = DenoiseState::FRAME_SIZE; // 480
-        let mut pos = 0;
-        while pos + sub_frame_size <= speaker_audio.len() {
-            let sub_frame = &speaker_audio[pos..pos + sub_frame_size];
-            if let Err(e) = aec.0.handle_render_frame(sub_frame) {
-                tracing::trace!(error = ?e, "AEC3 render feed failed");
+        if let Some(aec) = &mut self.echo_canceller {
+            let (frames, _) = speaker_audio.as_chunks::<{ DenoiseState::FRAME_SIZE }>();
+            for frame in frames {
+                aec.feed_render(frame);
             }
-            pos += sub_frame_size;
         }
     }
 
@@ -263,13 +218,8 @@ impl AudioProcessor {
         self.vad_hold_counter = 0;
         self.is_speaking = false;
 
-        // Re-create AEC3 if it was enabled
-        if self.echo_cancellation_enabled {
-            self.echo_canceller = aec3::voip::VoipAec3::builder(SAMPLE_RATE, CHANNELS, CHANNELS)
-                .build()
-                .ok()
-                .map(SendableAec3);
-        }
+        drop(self.echo_canceller.take());
+        self.echo_canceller = start_echo_canceller(self.echo_cancellation_enabled);
     }
 
     /// Enable or disable noise suppression at runtime.
@@ -280,6 +230,19 @@ impl AudioProcessor {
     /// Update the VAD threshold.
     pub fn set_vad_threshold(&mut self, threshold: f32) {
         self.vad_threshold = threshold.clamp(0.0, 1.0);
+    }
+}
+
+fn start_echo_canceller(enabled: bool) -> Option<EchoCanceller> {
+    if !enabled {
+        return None;
+    }
+    match EchoCanceller::start() {
+        Ok(aec) => Some(aec),
+        Err(error) => {
+            tracing::warn!(?error, "failed to start echo cancellation thread");
+            None
+        }
     }
 }
 

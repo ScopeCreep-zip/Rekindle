@@ -130,7 +130,7 @@ async fn the_view_composes_favourites_recent_and_friends_with_their_verdicts() {
         .iter()
         .find(|c| c.kind == Kind::Recent)
         .unwrap();
-    assert!(recent.rows.is_empty());
+    assert_eq!(recent.rows.len(), 0);
 }
 
 /// The `ServersViewChanged` pushes seen in `window`.
@@ -179,7 +179,7 @@ async fn each_trigger_pushes_the_view_once_per_period() {
     assert_eq!(seen.len(), 1, "a removed favourite pushes the view once");
     let favourites = &seen[0].categories[0];
     assert_eq!(favourites.kind, Kind::Favourites);
-    assert!(favourites.rows.is_empty());
+    assert_eq!(favourites.rows.len(), 0);
 }
 
 /// A game server that never answers; counts the channels opened to it.

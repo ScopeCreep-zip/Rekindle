@@ -26,6 +26,7 @@ impl Press {
             window,
             node,
             action,
+            ..
         } = request
         else {
             return None;

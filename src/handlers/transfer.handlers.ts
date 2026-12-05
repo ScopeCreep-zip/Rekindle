@@ -1,7 +1,7 @@
-import { produce } from "solid-js/store";
 import { loadTransfers } from "../actions/transfer.actions";
 import { subscribeTransfers, type UnlistenFn } from "../ipc/channels";
 import type { TransferEvent } from "../ipc/commands/dto_transfer";
+import { deleteRecordEntry, getRecordEntry } from "../stores/record-entry";
 import { setTransfersState, transfersState } from "../stores/transfers.store";
 
 // File transfers (plan E7.2 G12): the Host's list, kept by its events. An
@@ -12,13 +12,10 @@ function applyTransferEvent(event: TransferEvent): void {
   if (!transfersState.loaded) return;
   if ("removed" in event) {
     const id = event.removed.attachmentId;
-    setTransfersState("order", (order) => order.filter((o) => o !== id));
-    setTransfersState(
-      "rows",
-      produce((rows) => {
-        delete rows[id];
-      })
-    );
+    setTransfersState((draft) => {
+      deleteRecordEntry(draft.rows, id);
+      draft.order = draft.order.filter((o) => o !== id);
+    });
     return;
   }
   const id =
@@ -32,10 +29,14 @@ function applyTransferEvent(event: TransferEvent): void {
     return;
   }
   if ("stateChanged" in event) {
-    setTransfersState("rows", id, "state", event.stateChanged.state);
+    setTransfersState((draft) => {
+      getRecordEntry(draft.rows, id).state = event.stateChanged.state;
+    });
   } else if ("progress" in event) {
     const { chunksDone, chunkCount, bytesDone, total } = event.progress;
-    setTransfersState("rows", id, { chunksDone, chunkCount, bytesDone, total });
+    setTransfersState((draft) => {
+      Object.assign(getRecordEntry(draft.rows, id), { chunksDone, chunkCount, bytesDone, total });
+    });
   } else {
     // The finished row's time and path are the Host's: read them back.
     void loadTransfers();

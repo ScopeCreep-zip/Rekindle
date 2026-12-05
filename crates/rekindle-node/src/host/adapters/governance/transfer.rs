@@ -24,7 +24,7 @@ use rekindle_types::governance::{CreatorLink, OpHash};
 use rekindle_types::id::PseudonymKey;
 
 use super::co_create::PendingCreation;
-use super::create_leave::NOT_CONNECTED;
+use super::create::NOT_CONNECTED;
 use super::HostGovernance;
 
 /// What a pending creation that is a transfer's successor carries.
@@ -137,12 +137,11 @@ impl HostGovernance {
         let new_anchor = transfer::accepted_successor(&state, &me)?.to_owned();
         let registry_key = (self.ctx.session.read().as_ref())
             .and_then(|s| s.community(&new_anchor))
-            .map(|m| m.registry_key.clone())
-            .unwrap_or_default();
+            .map_or_default(|m| m.registry_key.clone());
         Some(CommunityCreated {
             anchor: new_anchor,
             registry_key,
-            name: state.metadata.map(|m| m.name).unwrap_or_default(),
+            name: state.metadata.map_or_default(|m| m.name),
             pending_co_creators: Vec::new(),
         })
     }
@@ -185,7 +184,7 @@ impl HostGovernance {
                 transfer::collected_links(&state, old_anchor, round, me_old, new_anchor)
                     .ok_or("our link request is not in the community's op log yet")?;
             if !collected.missing.is_empty() {
-                let name = state.metadata.map(|m| m.name).unwrap_or_default();
+                let name = state.metadata.map_or_default(|m| m.name);
                 return Ok(CommunityCreated {
                     anchor: new_anchor.to_owned(),
                     registry_key: String::new(),

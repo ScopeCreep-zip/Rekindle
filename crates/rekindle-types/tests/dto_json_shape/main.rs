@@ -14,6 +14,7 @@ mod onboarding;
 mod presence;
 mod servers;
 mod skin;
+mod skin_failure;
 mod thread;
 
 use std::path::PathBuf;
@@ -513,8 +514,9 @@ fn every_key_is_camel_case() {
         }
         json::collect_bad_keys(&value, &format!("[{id}] $"), &mut bad);
     }
-    assert!(
-        bad.is_empty(),
+    assert_eq!(
+        bad.len(),
+        0,
         "keys that are not camelCase:\n{}",
         bad.join("\n")
     );
@@ -564,6 +566,6 @@ fn every_post_refusal_has_text() {
         PostRefusal::UnknownStream,
         PostRefusal::MissingPermission,
     ] {
-        assert!(!reason.text().trim().is_empty(), "{reason:?}");
+        assert_ne!(reason.text().trim().len(), 0, "{reason:?}");
     }
 }

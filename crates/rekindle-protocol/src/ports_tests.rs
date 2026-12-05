@@ -93,3 +93,59 @@ fn not_attached_is_a_successful_detach() {
     assert!(super::detach_result(Err(VeilidAPIError::not_initialized())).is_err());
     assert!(super::detach_result(Err(VeilidAPIError::generic("other"))).is_err());
 }
+
+#[tokio::test]
+async fn local_assembly_failure_reselects_once_with_the_identical_payload() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use veilid_core::VeilidAPIError;
+
+    let original = b"same application request";
+    for reason in [
+        VeilidAPIError::invalid_target("route key does not exist"),
+        VeilidAPIError::internal("safety route not in cache"),
+        VeilidAPIError::internal("route id does not exist"),
+    ] {
+        assert!(matches!(
+            super::send_error(&VeilidAPIError::internal(reason.to_string())),
+            rekindle_records::port::PortError::LocalRouteLost(_)
+        ));
+        let attempts = AtomicUsize::new(0);
+        let answer = super::retry_local_selection(original.to_vec(), |payload| {
+            assert_eq!(payload, original);
+            std::future::ready(if attempts.fetch_add(1, Ordering::Relaxed) == 0 {
+                Err(VeilidAPIError::internal(reason.to_string()))
+            } else {
+                Ok(())
+            })
+        })
+        .await;
+        assert!(answer.is_ok());
+        assert_eq!(attempts.load(Ordering::Relaxed), 2);
+    }
+}
+
+#[tokio::test]
+async fn a_call_timeout_and_missing_peer_import_keep_their_existing_recovery_paths() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use rekindle_records::port::PortError;
+    use veilid_core::VeilidAPIError;
+
+    for error in [
+        VeilidAPIError::timeout(),
+        VeilidAPIError::no_connection(super::REMOTE_ROUTE_UNRESOLVED),
+    ] {
+        let attempts = AtomicUsize::new(0);
+        let result = super::retry_local_selection(vec![1], |_| {
+            attempts.fetch_add(1, Ordering::Relaxed);
+            std::future::ready(Err::<(), _>(error.clone()))
+        })
+        .await
+        .map_err(|error| super::send_error(&error));
+        assert_eq!(attempts.load(Ordering::Relaxed), 1);
+        assert!(matches!(
+            result,
+            Err(PortError::Timeout(_) | PortError::RouteUnusable(_))
+        ));
+    }
+}

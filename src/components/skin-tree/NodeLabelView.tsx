@@ -1,7 +1,17 @@
-import { type Component, createSignal, type JSX, onCleanup, Show } from "solid-js";
-import { Dynamic } from "solid-js/web";
-import type { NodeGlyph, NodeLabel } from "../../ipc/commands/dto_skin_tree";
+import type { JSX } from "@solidjs/web";
+import { Dynamic } from "@solidjs/web";
+import { type Component, createSignal, onCleanup, Show } from "solid-js";
+import type { NodeGlyph, NodeLabel, ReflowNode } from "../../ipc/commands/dto_skin_tree";
 import { BrandGlyph } from "./BrandGlyphs";
+
+function boxStyle(box: [number, number, number, number]): JSX.CSSProperties {
+  return {
+    "--label-x": `${box[0]}px`,
+    "--label-y": `${box[1]}px`,
+    "--label-w": `${box[2]}px`,
+    "--label-h": `${box[3]}px`,
+  };
+}
 
 /**
  * The words the Host serves on a node it placed (plan SK2-N4d): over the
@@ -9,53 +19,38 @@ import { BrandGlyph } from "./BrandGlyphs";
  * art's own word is hidden) or in the whole box. Presses pass through to
  * the node; its accessible name stays the action's.
  */
-const NodeLabelView: Component<{ label: NodeLabel }> = (props) => {
-  const box = (): JSX.CSSProperties | undefined => {
-    const c = props.label.cover;
-    return c
+const NodeLabelView: Component<{ label: NodeLabel; authored: boolean }> = (props) => {
+  const cover = () => (props.label.cover ? boxStyle(props.label.cover) : undefined);
+  const wordStyle = () => (props.authored ? props.label.style : undefined);
+  const textStyle = (): JSX.CSSProperties | undefined => {
+    const style = wordStyle();
+    return style
       ? {
-          "--label-x": `${c[0]}px`,
-          "--label-y": `${c[1]}px`,
-          "--label-w": `${c[2]}px`,
-          "--label-h": `${c[3]}px`,
+          ...boxStyle(style.textBox),
+          "--label-size": `${style.sizePx}px`,
+          "--label-weight": style.weight,
+          "--label-color": style.color,
+          "--label-align": style.align === "centre" ? "center" : "flex-start",
         }
-      : undefined;
-  };
-  // A word one size too wide for its box (SK5: "Rekindle" in Symbiosis's
-  // and Alloy's 44-45 px titles at 11 px) is drawn a size smaller; a box too
-  // narrow even then still ellipsizes. Measured at 11 px, again on resize.
-  const [tight, setTight] = createSignal(false);
-  const fitText = (el: HTMLSpanElement): void => {
-    const measure = (): void => {
-      setTight(false);
-      queueMicrotask(() => setTight(el.scrollWidth > el.clientWidth + 0.5));
-    };
-    const ro = new ResizeObserver(measure);
-    ro.observe(el.parentElement ?? el);
-    onCleanup(() => ro.disconnect());
+      : cover();
   };
   return (
     <Show
       when={props.label.glyph}
       fallback={
-        <span
-          class="skin-node-label"
-          data-cover={props.label.cover ? "" : undefined}
-          data-tight={tight() ? "" : undefined}
-          style={box()}
-          aria-hidden="true"
-        >
-          <span class="skin-node-label-text" ref={fitText}>
-            {props.label.text}
-          </span>
-        </span>
+        <>
+          <Show when={wordStyle() && cover()}>
+            {(style) => <span class="skin-node-label-cover" style={style()} aria-hidden="true" />}
+          </Show>
+          <FittedLabel label={props.label} style={textStyle()} hasTextBox={!!wordStyle()} />
+        </>
       }
     >
       {(glyph) => (
         <span
           class="skin-node-label skin-node-glyph"
           data-cover={props.label.cover ? "" : undefined}
-          style={box()}
+          style={cover()}
           title={props.label.text}
         >
           <NodeGlyphView glyph={glyph()} />
@@ -65,6 +60,78 @@ const NodeLabelView: Component<{ label: NodeLabel }> = (props) => {
     </Show>
   );
 };
+
+// A word one size too wide for its box (SK5: "Rekindle" in Symbiosis's
+// and Alloy's 44-45 px titles at 11 px) is drawn a size smaller; a box too
+// narrow even then still ellipsizes. Measured at 11 px, again on resize.
+const FittedLabel: Component<{
+  label: NodeLabel;
+  style?: JSX.CSSProperties;
+  hasTextBox: boolean;
+}> = (props) => {
+  const [tight, setTight] = createSignal(false);
+  let observer: ResizeObserver | undefined;
+  onCleanup(() => observer?.disconnect());
+
+  const fitText = (el: HTMLSpanElement): void => {
+    observer = new ResizeObserver(() => {
+      if (props.hasTextBox) return;
+      const text = el.firstElementChild;
+      if (!text) return;
+      setTight(false);
+      queueMicrotask(() => setTight(text.scrollWidth > text.clientWidth + 0.5));
+    });
+    observer.observe(el);
+  };
+
+  return (
+    <span
+      class="skin-node-label"
+      data-cover={props.label.cover && !props.hasTextBox ? "" : undefined}
+      data-text-box={props.hasTextBox ? "" : undefined}
+      data-tight={!props.hasTextBox && tight() ? "" : undefined}
+      style={props.style}
+      aria-hidden="true"
+      ref={fitText}
+    >
+      <span class="skin-node-label-text">{props.label.text}</span>
+    </span>
+  );
+};
+
+/**
+ * What a reflowed node with no label of its own draws (ADR 0024): a Text
+ * node the Host's words, an Icon whose pack art is no compact icon the
+ * Host's sign (a window control's close cross); its name is its button's.
+ */
+export const ServedLabel: Component<{ served: ReflowNode }> = (props) => (
+  <>
+    <Show when={props.served.show === "text" ? props.served.label : undefined}>
+      {(text) => <span class="skin-reflow-label">{text()}</span>}
+    </Show>
+    <Show when={props.served.show === "icon" ? props.served.glyph : undefined}>
+      {(glyph) => (
+        <span class="skin-node-label skin-node-glyph" aria-hidden="true">
+          <NodeGlyphView glyph={glyph()} />
+        </span>
+      )}
+    </Show>
+  </>
+);
+
+/** A window control's sign (`windowClose`, `windowMinimize`, `windowMaximize`), in the current colour. */
+const WindowGlyph: Component<{ d: string }> = (props) => (
+  <svg class="skin-node-glyph-svg" viewBox="0 0 24 24" aria-hidden="true">
+    <path
+      d={props.d}
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2.5"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+  </svg>
+);
 
 /** The community mark (plan SK3): three people, in the current colour. */
 const CommunitiesGlyph: Component = () => (
@@ -97,6 +164,9 @@ const NODE_GLYPHS: Record<NodeGlyph, Component> = {
   rekindle: () => <BrandGlyph glyph="rekindle" />,
   rekindleMarkSmall: () => <BrandGlyph glyph="rekindleMarkSmall" />,
   rekindleWordmark: () => <BrandGlyph glyph="rekindleWordmark" />,
+  windowClose: () => <WindowGlyph d="M6 6l12 12M18 6L6 18" />,
+  windowMinimize: () => <WindowGlyph d="M5 18h14" />,
+  windowMaximize: () => <WindowGlyph d="M5 5h14v14H5z" />,
 };
 
 /** A built-in glyph, sized by its box. */

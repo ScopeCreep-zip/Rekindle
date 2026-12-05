@@ -295,17 +295,14 @@ impl MessageList {
                     Style::new().dim().italic(),
                 )));
             } else if msg.is_encrypted {
-                let hint = msg
-                    .needs_mek
-                    .map(|_gen| {
-                        format!(
-                            " — request: {} key mek request -c \"{}\" -C \"{}\"",
-                            rekindle_client::CLI_BIN,
-                            self.community,
-                            self.channel
-                        )
-                    })
-                    .unwrap_or_default();
+                let hint = msg.needs_mek.map_or_default(|_gen| {
+                    format!(
+                        " — request: {} key mek request -c \"{}\" -C \"{}\"",
+                        rekindle_client::CLI_BIN,
+                        self.community,
+                        self.channel
+                    )
+                });
                 lines.push(Line::from(vec![
                     Span::styled(
                         format!("[encrypted, MEK gen {}]", msg.mek_generation),

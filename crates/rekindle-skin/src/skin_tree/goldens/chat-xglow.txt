@@ -9,10 +9,10 @@ Left Decor
 Middle Decor
 Right Decor
 ChatArea Slot(ChatArea)
-ViewInfoButton Slot(InfoviewButton)
+ViewInfoButton Button target [-2, -3, 24, 24] art [2, 3, 17, 17] Size
 MiddleBump Decor
 Bottom Decor target [0, 0, 264, 161] art [0, 0, 264, 161] Frame
 ChatEdit Slot(ChatEdit)
 Send Slot(ChatSend)
-Gripper Button target [-4, -6, 24, 24] art [4, 6, 20, 18] Size
+Gripper Button target [-4, -6, 24, 24] art [4, 6, 20, 18] Short
 BottomBump Decor

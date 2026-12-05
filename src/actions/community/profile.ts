@@ -3,6 +3,7 @@ import { commands } from "../../ipc/commands";
 import type { CommunityProfilePatch, WelcomeScreen } from "../../ipc/commands/dto";
 import { isCommandError } from "../../ipc/commands/dto";
 import { communityState, setCommunityState } from "../../stores/community.store";
+import { getRecordEntry } from "../../stores/record-entry";
 import { addToast } from "../../stores/toast.store";
 import { decodeBase64ToBytes } from "../../utils/base64";
 import { errorMessage } from "../../utils/error";
@@ -20,15 +21,17 @@ export async function handleUpdateCommunityProfile(
     await commands.updateCommunityProfile(communityId, patch);
     const detail = (await commands.getCommunityDetails()).find((d) => d.id === communityId);
     if (detail) {
-      setCommunityState("communities", communityId, {
-        myBio: detail.myBio ?? null,
-        myPronouns: detail.myPronouns ?? null,
-        myThemeColor: detail.myThemeColor ?? null,
-        myBadges: detail.myBadges ?? [],
-        myCustomStatus: detail.myCustomStatus ?? null,
-        // Our pictures as the Host now holds them (PF2), never from the edit.
-        myAvatarRef: detail.myAvatarRef ?? null,
-        myBannerRef: detail.myBannerRef ?? null,
+      setCommunityState((draft) => {
+        Object.assign(getRecordEntry(draft.communities, communityId), {
+          myBio: detail.myBio ?? null,
+          myPronouns: detail.myPronouns ?? null,
+          myThemeColor: detail.myThemeColor ?? null,
+          myBadges: detail.myBadges ?? [],
+          myCustomStatus: detail.myCustomStatus ?? null,
+          // Our pictures as the Host now holds them (PF2), never from the edit.
+          myAvatarRef: detail.myAvatarRef ?? null,
+          myBannerRef: detail.myBannerRef ?? null,
+        });
       });
     }
     // Our own member row is the Host's too.
@@ -159,7 +162,9 @@ export async function handleSetNotificationOverride(
     if (!community) return;
     const index = community.channels.findIndex((channel) => channel.id === channelId);
     if (index >= 0) {
-      setCommunityState("communities", communityId, "channels", index, "notificationLevel", level);
+      setCommunityState((draft) => {
+        getRecordEntry(draft.communities, communityId).channels[index].notificationLevel = level;
+      });
     }
   } catch (e) {
     console.error("Failed to update channel notification level:", e);
@@ -183,14 +188,10 @@ export async function handleSetChannelNotificationSound(
     if (!community) return;
     const index = community.channels.findIndex((channel) => channel.id === channelId);
     if (index >= 0) {
-      setCommunityState(
-        "communities",
-        communityId,
-        "channels",
-        index,
-        "notificationSoundRef",
-        soundRef
-      );
+      setCommunityState((draft) => {
+        getRecordEntry(draft.communities, communityId).channels[index].notificationSoundRef =
+          soundRef;
+      });
     }
     addToast("Notification sound updated", "success");
   } catch (e) {
@@ -204,7 +205,9 @@ export async function handleSetChannelNotificationSound(
 export async function handleLoadOnboardingConfig(communityId: string): Promise<void> {
   try {
     const config = await commands.getOnboardingConfig(communityId);
-    setCommunityState("communities", communityId, "onboardingConfig", config);
+    setCommunityState((draft) => {
+      getRecordEntry(draft.communities, communityId).onboardingConfig = config;
+    });
   } catch (e) {
     console.error("Failed to load onboarding config:", e);
   }
@@ -237,14 +240,18 @@ export async function handleLoadWelcomeScreen(communityId: string): Promise<void
       // the store it threw inside WelcomeScreen.tsx's render and Solid
       // dropped the rest of that update (walk W6b, a mock's `[]`).
       console.error("Malformed welcome screen answer:", answer);
-      setCommunityState("communities", communityId, "welcomeScreen", undefined);
+      setCommunityState((draft) => {
+        getRecordEntry(draft.communities, communityId).welcomeScreen = undefined;
+      });
       return;
     }
     // The Host answers its empty default when no welcome screen is set
     // (`OnboardingAdapter::welcome_screen`): that is no screen, not a blank
     // page shown on every open.
     const isSet = answer.description !== "" || answer.channels.length > 0;
-    setCommunityState("communities", communityId, "welcomeScreen", isSet ? answer : undefined);
+    setCommunityState((draft) => {
+      getRecordEntry(draft.communities, communityId).welcomeScreen = isSet ? answer : undefined;
+    });
   } catch (e) {
     console.error("Failed to load welcome screen:", e);
   }
@@ -262,7 +269,9 @@ export async function handleSubmitOnboarding(
     // started by `submit_onboarding_answers` covers other peers; this
     // covers the local device (send_to_mesh excludes loopback).
     await commands.markOnboardingComplete(communityId);
-    setCommunityState("communities", communityId, "onboardingComplete", true);
+    setCommunityState((draft) => {
+      getRecordEntry(draft.communities, communityId).onboardingComplete = true;
+    });
     return true;
   } catch (e) {
     console.error("Failed to submit onboarding:", e);

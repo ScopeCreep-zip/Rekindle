@@ -8,42 +8,40 @@
 //! only the built-ins and the device login copy are reachable; a library
 //! package needs the identity's database.
 
+use std::borrow::Cow;
+
 use rekindle_db::repo::{preferences, skins};
 use rekindle_ipc::protocol::IpcResponse;
-use rekindle_skin::serve::{self, Cache};
+use rekindle_skin::serve::{self, Body, BuiltinFiles, Cache};
 use rekindle_skin::{builtin, conform};
 use rekindle_types::dto::skin_library::{SkinApplied, SkinFrames, SkinServed};
 use rekindle_types::subscription_events::{SubscriptionEvent, SystemEvent};
 
 use super::ids::{self, DEV, PKG};
-use super::{failed, helper_opts, login, not_found, Answer};
+use super::{failed, login, not_found, Answer};
 use crate::daemon::dispatch::DaemonContext;
 
 /// A canonical package and its address.
 struct Held {
     address: String,
-    bytes: Vec<u8>,
+    bytes: Cow<'static, [u8]>,
     cache: Cache,
 }
 
-/// The built-in `id`'s helper-validated canonical package: for the
+/// The built-in `id`'s embedded canonical package: for the
 /// accessible alternate (plan SK14), Symbiosis's, at the alternate's own
 /// address ([`conform::address`]), which serves it re-laid.
-async fn builtin_package(ctx: &DaemonContext, id: &str) -> Answer<Held> {
-    let opts = helper_opts(ctx)?;
-    let owned = conform::pack_id(id).to_owned();
-    let canonical = rekindle_lifecycle::run_blocking(move || builtin::validated(&owned, &opts))
-        .await
-        .map_err(|e| failed("skin helper task", e))?
-        .map_err(|e| failed("built-in skin not validated", e))?
-        .ok_or_else(|| not_found(id))?;
+fn builtin_package(id: &str) -> Answer<Held> {
+    let skin = conform::pack_id(id);
+    let (index, pack) = builtin::find(skin).ok_or_else(|| not_found(id))?;
     Ok(Held {
         address: if id == conform::ID {
-            conform::address().to_owned()
+            conform::address()
         } else {
-            canonical.address()
-        },
-        bytes: canonical.bytes,
+            builtin::address(index)
+        }
+        .to_owned(),
+        bytes: Cow::Borrowed(pack.bytes),
         cache: Cache::Immutable,
     })
 }
@@ -65,7 +63,7 @@ fn login_copy(ctx: &DaemonContext, hash: &str) -> Answer<Option<Held>> {
     }
     Ok(Some(Held {
         address: hash.to_owned(),
-        bytes,
+        bytes: Cow::Owned(bytes),
         cache: Cache::NoStore,
     }))
 }
@@ -82,14 +80,14 @@ async fn library_package(ctx: &DaemonContext, hash: &str) -> Answer<Option<Held>
         .map_err(|e| failed("skin unreadable", e))?;
     Ok(bytes.map(|bytes| Held {
         address: hash.to_owned(),
-        bytes,
+        bytes: Cow::Owned(bytes),
         cache: Cache::NoStore,
     }))
 }
 
 /// The skin this device shows now: the library skin on trial, else the
 /// stored choice, else (locked) the device login skin.
-async fn resolved(ctx: &DaemonContext) -> Answer<String> {
+pub(super) async fn resolved(ctx: &DaemonContext) -> Answer<String> {
     if let (Ok(db), Ok(owner)) = (ctx.require_db(), ctx.require_owner()) {
         if let Some(trial) = ctx.skin.trial.current(&owner) {
             return Ok(trial.id);
@@ -106,7 +104,7 @@ async fn resolved(ctx: &DaemonContext) -> Answer<String> {
 /// The package a skin id names.
 async fn package_of(ctx: &DaemonContext, id: &str) -> Answer<Held> {
     if id.starts_with(builtin::PREFIX) {
-        return builtin_package(ctx, id).await;
+        return builtin_package(id);
     }
     let held = if let Some(hash) = id.strip_prefix(DEV) {
         login_copy(ctx, hash)?
@@ -130,7 +128,7 @@ pub(super) async fn package_bytes(
         None => resolved(ctx).await?,
     };
     let bytes = package_of(ctx, &id).await?.bytes;
-    Ok((id, bytes))
+    Ok((id, bytes.into_owned()))
 }
 
 /// `SkinGet`: what a window applies for `id`, or for the resolution, whose
@@ -149,18 +147,22 @@ pub(super) async fn get(ctx: &DaemonContext, id: Option<String>) -> Answer<SkinA
     }
     // The stylesheet measures the skin's art (its label grounds): CPU work
     // kept off the Host's async workers, as every window asks at once.
-    let (address, applied_address) = (held.address.clone(), held.address.clone());
-    let applied =
-        rekindle_lifecycle::run_blocking(move || serve::stylesheet(&held.bytes, &address))
-            .await
-            .map_err(|e| failed("skin stylesheet task", e))?
-            .map_err(|e| failed("skin stylesheet", e))?;
+    let applied_address = held.address.clone();
+    let applied = rekindle_lifecycle::run_blocking(move || {
+        if held.cache == Cache::Immutable {
+            return prepared_builtin(&held.address).map(|files| files.stylesheet().clone());
+        }
+        serve::stylesheet(&held.bytes, &held.address).map_err(|e| failed("skin stylesheet", e))
+    })
+    .await
+    .map_err(|e| failed("skin stylesheet task", e))??;
     Ok(SkinApplied {
         id,
         base: applied.base,
         tokens_href: serve::tokens_href(&applied_address),
         regions: applied.regions,
         images: applied.images,
+        frame_images: applied.frame_images,
         palette: applied.palette,
         shells: applied.shells,
         title_logo: applied.title_logo,
@@ -168,23 +170,28 @@ pub(super) async fn get(ctx: &DaemonContext, id: Option<String>) -> Answer<SkinA
 }
 
 /// `SkinFrames`: the shown skin's window frames, each tile's mask decoded
-/// from the helper-validated package off the async workers (plan SK0 S3).
+/// from the canonical package off the async workers (plan SK0 S3).
 pub(super) async fn frames(ctx: &DaemonContext) -> Answer<SkinFrames> {
     let id = resolved(ctx).await?;
     let held = package_of(ctx, &id).await?;
+    let tokens_href = serve::tokens_href(&held.address);
     let windows =
         rekindle_lifecycle::run_blocking(move || serve::frames(&held.bytes, &held.address))
             .await
             .map_err(|e| failed("skin frames task", e))?
             .map_err(|e| failed("skin frames", e))?;
-    Ok(SkinFrames { id, windows })
+    Ok(SkinFrames {
+        id,
+        tokens_href,
+        windows,
+    })
 }
 
 /// `SkinFile`: one file of the package a `skin://` path names. Every
 /// refusal is logged at WARN with the path and the refusal (its status and
 /// cause), so a window's failed image or sheet names itself in the Host's
 /// log (plan SK2-T1); the shell's `skin://` handler only copies the answer.
-pub(super) async fn file(ctx: &DaemonContext, path: &str) -> Answer<SkinServed> {
+pub(crate) async fn file(ctx: &DaemonContext, path: &str) -> Answer<SkinServed> {
     let answer = file_answer(ctx, path).await;
     if let Err(refusal) = &answer {
         tracing::warn!(path, ?refusal, "skin:// file not served");
@@ -193,37 +200,53 @@ pub(super) async fn file(ctx: &DaemonContext, path: &str) -> Answer<SkinServed> 
 }
 
 async fn file_answer(ctx: &DaemonContext, path: &str) -> Answer<SkinServed> {
-    let missing = || IpcResponse::error(404, "no such skin file");
-    let (address, _) = serve::parse_path(path).ok_or_else(missing)?;
-    // A built-in is found by its address and only that pack is validated;
-    // the accessible alternate's address names Symbiosis (plan SK14).
-    let mut held = match builtin::by_address(address) {
-        Some((_, pack)) => {
-            Some(builtin_package(ctx, &format!("{}{}", builtin::PREFIX, pack.id)).await?)
-        }
-        None if address == conform::address() => Some(builtin_package(ctx, conform::ID).await?),
-        None => None,
+    let (address, file) = serve::parse_path(path).ok_or_else(missing_file)?;
+    // A ready built-in request is an indexed lookup and a copy of the body.
+    if let Some(ready) = BuiltinFiles::ready(address) {
+        let files = ready.map_err(|e| failed("skin file", e))?;
+        return served(files.body(file), Cache::Immutable);
+    }
+    if address == conform::address() || builtin::by_address(address).is_some() {
+        let path = path.to_owned();
+        return rekindle_lifecycle::run_blocking(move || {
+            let (address, file) = serve::parse_path(&path).ok_or_else(missing_file)?;
+            served(prepared_builtin(address)?.body(file), Cache::Immutable)
+        })
+        .await
+        .map_err(|e| failed("skin file task", e))?;
+    }
+    let held = match login_copy(ctx, address)? {
+        Some(held) => held,
+        None => library_package(ctx, address)
+            .await?
+            .ok_or_else(missing_file)?,
     };
-    if held.is_none() {
-        held = login_copy(ctx, address)?;
-    }
-    if held.is_none() {
-        held = library_package(ctx, address).await?;
-    }
-    let held = held.ok_or_else(missing)?;
-    // A `tokens.css` body is the stylesheet: off the async workers too.
     let path = path.to_owned();
-    let body = rekindle_lifecycle::run_blocking(move || {
-        let (_, file) = serve::parse_path(&path).ok_or(None)?;
-        serve::body(&held.bytes, &held.address, file).map_err(Some)
+    rekindle_lifecycle::run_blocking(move || {
+        let (_, file) = serve::parse_path(&path).ok_or_else(missing_file)?;
+        let body =
+            serve::body(&held.bytes, &held.address, file).map_err(|e| failed("skin file", e))?;
+        served(body, held.cache)
     })
     .await
     .map_err(|e| failed("skin file task", e))?
-    .map_err(|e| e.map_or_else(missing, |e| failed("skin file", e)))?
-    .ok_or_else(missing)?;
+}
+
+fn prepared_builtin(address: &str) -> Answer<&'static BuiltinFiles> {
+    BuiltinFiles::prepare(address)
+        .map_err(|e| failed("skin file", e))?
+        .ok_or_else(missing_file)
+}
+
+fn missing_file() -> IpcResponse {
+    IpcResponse::error(404, "no such skin file")
+}
+
+fn served(body: Option<Body>, cache: Cache) -> Answer<SkinServed> {
+    let body = body.ok_or_else(missing_file)?;
     Ok(SkinServed {
         content_type: body.content_type.to_owned(),
-        cache_control: held.cache.header().to_owned(),
+        cache_control: cache.header().to_owned(),
         bytes: body.bytes,
     })
 }
@@ -236,3 +259,7 @@ pub(super) async fn announce(ctx: &DaemonContext) -> Answer<()> {
     ctx.publish_event(SubscriptionEvent::System(SystemEvent::SkinChanged { skin }));
     Ok(())
 }
+
+#[cfg(all(test, unix))]
+#[path = "serve_tests.rs"]
+mod tests;

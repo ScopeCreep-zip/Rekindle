@@ -1,5 +1,6 @@
 import { ContextMenu } from "@kobalte/core/context-menu";
-import { type Component, createMemo, createSignal, For, type JSX, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { type Component, createMemo, createSignal, For, Show } from "solid-js";
 import type { Category, Channel, Member } from "../../stores/community.store";
 import { voiceState } from "../../stores/voice.store";
 import { rovingList } from "../../utils/roving_list";
@@ -33,6 +34,7 @@ function membersHere(n: number): string {
 }
 
 const ChannelList: Component<ChannelListProps> = (props) => {
+  const listRef = rovingList(".channel-item");
   const [collapsedCategories, setCollapsedCategories] = createSignal<Set<string>>(new Set());
 
   function toggleCategory(catId: string): void {
@@ -210,7 +212,7 @@ const ChannelList: Component<ChannelListProps> = (props) => {
   }
 
   return (
-    <div class="channel-list" ref={rovingList(".channel-item")}>
+    <div class="channel-list" ref={listRef}>
       <For each={categorizedChannels()}>
         {(group) => {
           const isCollapsed = () =>

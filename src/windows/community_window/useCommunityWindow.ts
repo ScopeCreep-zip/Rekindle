@@ -1,4 +1,4 @@
-import { createEffect, onCleanup, onMount } from "solid-js";
+import { createSignal, createTrackedEffect, onCleanup, onSettled } from "solid-js";
 import {
   handleArchiveThread,
   handleGetChannelPins,
@@ -15,7 +15,7 @@ import {
   handleSelectChannel as storeSyncSelectChannel,
   handleSelectCommunity as storeSyncSelectCommunity,
 } from "../../actions/community.actions";
-import { muteOps } from "../../actions/shell_runners";
+import { muteOps, popupOps } from "../../actions/shell_runners";
 import { registerShellRunner, sendSkinSelection } from "../../actions/skin.actions";
 import { handleJoinVoice, initVoiceEventListener } from "../../actions/voice.actions";
 import type { GlyphName } from "../../components/common/glyph_art";
@@ -46,6 +46,7 @@ import { createCommunityWindowState } from "./state";
 /// owner context so `createEffect`/`onMount`/`onCleanup` are valid here.
 export function useCommunityWindow() {
   const s = createCommunityWindowState();
+  const [communitiesLoading, setCommunitiesLoading] = createSignal(true);
   const {
     getCommunityFromUrl,
     getChannelFromUrl,
@@ -79,7 +80,7 @@ export function useCommunityWindow() {
   } = s;
 
   // Resolve game names for sidebar servers
-  createEffect(() => {
+  createTrackedEffect(() => {
     const servers = gameServers();
     const cache = gameNameCache();
     for (const s of servers) {
@@ -98,14 +99,14 @@ export function useCommunityWindow() {
   });
 
   // Load messages when channel changes
-  createEffect(() => {
+  createTrackedEffect(() => {
     const channelId = selectedChannelId();
     if (channelId) {
       handleLoadChannelMessages(channelId, 50);
     }
   });
 
-  createEffect(() => {
+  createTrackedEffect(() => {
     const communityId = selectedCommunityId();
     const channel = activeChannel();
     if (communityId && channel?.type === "forum") {
@@ -113,7 +114,7 @@ export function useCommunityWindow() {
     }
   });
 
-  createEffect(() => {
+  createTrackedEffect(() => {
     const community = activeCommunity();
     if (!community) return;
     if (community.onboardingComplete && community.welcomeScreen) {
@@ -205,7 +206,7 @@ export function useCommunityWindow() {
 
   // An open thread the Host stops listing (deleted, or our access to it
   // lost) closes its panel with the reason, rather than showing the old copy.
-  createEffect(() => {
+  createTrackedEffect(() => {
     if (s.openedThread() && !s.activeThread()) {
       handleCloseThread();
       addToast("This thread is no longer available.", "info");
@@ -220,7 +221,9 @@ export function useCommunityWindow() {
 
   function handleCloseThread(): void {
     setActiveThread(null);
-    setCommunityState("activeThread", null);
+    setCommunityState((draft) => {
+      draft.activeThread = null;
+    });
     setRightPanel("members");
   }
 
@@ -311,47 +314,50 @@ export function useCommunityWindow() {
 
   const unlisteners: Promise<UnlistenFn>[] = [];
 
-  onMount(async () => {
-    await hydrateState();
+  onSettled(() => {
+    void (async () => {
+      await hydrateState();
+      setCommunitiesLoading(false);
 
-    // After hydration, auto-select community from URL or pick the first available
-    const urlId = getCommunityFromUrl();
-    if (urlId && communityState.communities[urlId]) {
-      handleSelectCommunity(urlId);
-      // Opened on a channel (the skin's Show Voice, plan E7.2 A): that one.
-      const urlChannel = getChannelFromUrl();
-      if (
-        urlChannel &&
-        communityState.communities[urlId].channels.some((c) => c.id === urlChannel)
-      ) {
-        handleSelectChannel(urlChannel);
+      // After hydration, auto-select community from URL or pick the first available
+      const urlId = getCommunityFromUrl();
+      if (urlId && communityState.communities[urlId]) {
+        handleSelectCommunity(urlId);
+        // Opened on a channel (the skin's Show Voice, plan E7.2 A): that one.
+        const urlChannel = getChannelFromUrl();
+        if (
+          urlChannel &&
+          communityState.communities[urlId].channels.some((c) => c.id === urlChannel)
+        ) {
+          handleSelectChannel(urlChannel);
+        }
+      } else {
+        const ids = Object.keys(communityState.communities);
+        if (ids.length > 0) {
+          handleSelectCommunity(ids[0]);
+        }
       }
-    } else {
-      const ids = Object.keys(communityState.communities);
-      if (ids.length > 0) {
-        handleSelectCommunity(ids[0]);
-      }
-    }
 
-    unlisteners.push(initVoiceEventListener());
-    unlisteners.push(subscribeCommunityPresenceEvents());
-    unlisteners.push(subscribeCommunityEventDispatcher());
-    unlisteners.push(subscribeCommunityVoiceEvents());
-    // The window's skin signals (plan SKW1): its pack frame follows them
-    // like a chat window's, focus included.
-    unlisteners.push(subscribeSkinSignals(setSkinSignals));
-    // An open window asked to show a channel of its community (plan E7.2 A).
-    unlisteners.push(
-      subscribeCommunityFocusChannel((channel) => {
-        const id = selectedCommunityId();
-        if (communityState.communities[id]?.channels.some((c) => c.id === channel))
-          handleSelectChannel(channel);
-      })
-    );
-    void startEventStream(() => void hydrateState());
+      unlisteners.push(initVoiceEventListener());
+      unlisteners.push(subscribeCommunityPresenceEvents());
+      unlisteners.push(subscribeCommunityEventDispatcher());
+      unlisteners.push(subscribeCommunityVoiceEvents());
+      // The window's skin signals (plan SKW1): its pack frame follows them
+      // like a chat window's, focus included.
+      unlisteners.push(subscribeSkinSignals(setSkinSignals));
+      // An open window asked to show a channel of its community (plan E7.2 A).
+      unlisteners.push(
+        subscribeCommunityFocusChannel((channel) => {
+          const id = selectedCommunityId();
+          if (communityState.communities[id]?.channels.some((c) => c.id === channel))
+            handleSelectChannel(channel);
+        })
+      );
+      void startEventStream(() => void hydrateState());
 
-    // Architecture §23 — global Cmd/Ctrl-F opens the message search overlay.
-    window.addEventListener("keydown", searchShortcutHandler);
+      // Architecture §23 — global Cmd/Ctrl-F opens the message search overlay.
+      window.addEventListener("keydown", searchShortcutHandler);
+    })();
   });
 
   function searchShortcutHandler(e: KeyboardEvent): void {
@@ -375,7 +381,7 @@ export function useCommunityWindow() {
   // with the Host's reason when they cannot. The SERVERS list selects no
   // row (each row has its own Join), so the server is none: the Host's
   // Join takes the first listed.
-  createEffect(() => {
+  createTrackedEffect(() => {
     const community = selectedCommunityId();
     if (!community) return;
     void sendSkinSelection({
@@ -406,7 +412,9 @@ export function useCommunityWindow() {
     }
     return false;
   };
-  const unregisterRunners = [communityOps, muteOps].map((run) => registerShellRunner(run));
+  const unregisterRunners = [communityOps, muteOps, popupOps].map((run) =>
+    registerShellRunner(run)
+  );
 
   onCleanup(() => {
     for (const p of unlisteners) {
@@ -418,6 +426,7 @@ export function useCommunityWindow() {
 
   return {
     ...s,
+    communitiesLoading,
     handleDraftChanged,
     handleSelectCommunity,
     handleSelectChannel,

@@ -10,7 +10,7 @@
 // Join (the joinGroup op); she presses it and it shows Leave. Each state a
 // shot. Then (GV3) Leave: Alice leaves, Bob leaves and the call ends; Bob
 // rings again and cancels his own ring. Starting and joining a call opens the
-// microphone: Linux only (no TCC prompt may be raised on the Mac).
+// microphone, so this belongs in the opt-in device peer suite.
 
 import { expect, multiRemoteBrowser } from "@wdio/globals";
 import type { Browser } from "webdriverio";

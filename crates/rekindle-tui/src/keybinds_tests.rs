@@ -13,7 +13,7 @@ fn key(code: KeyCode, modifiers: KeyModifiers) -> KeyEvent {
 #[test]
 fn load_succeeds() {
     let store = KeymapStore::load().expect("keymap should parse");
-    assert!(!store.bindings.is_empty());
+    assert_ne!(store.bindings.len(), 0);
 }
 
 #[test]
@@ -125,7 +125,7 @@ fn classify_unknown_key_returns_none() {
 fn help_text_returns_bindings_for_context() {
     let store = KeymapStore::load().unwrap();
     let help = store.help_text(KeymapContext::Default);
-    assert!(!help.is_empty(), "Default context should have help entries");
+    assert_ne!(help.len(), 0, "Default context should have help entries");
 
     // Verify at least quit and help are present
     let descriptions: Vec<&str> = help.iter().map(|(_, d)| *d).collect();

@@ -380,8 +380,7 @@ async fn auto_expand_and_retry<D: GovernanceRuntimeDeps>(
     loop {
         new_segments = deps
             .governance_state(community_id)
-            .map(|gov| gov.segments)
-            .unwrap_or_default();
+            .map_or_default(|gov| gov.segments);
         let max_seg = new_segments
             .iter()
             .map(|s| s.segment_index)

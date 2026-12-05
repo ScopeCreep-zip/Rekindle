@@ -1,4 +1,12 @@
-import { type Component, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import {
+  type Component,
+  createMemo,
+  createSignal,
+  For,
+  onCleanup,
+  onSettled,
+  Show,
+} from "solid-js";
 import { commands } from "../../ipc/commands";
 import { isCommandError } from "../../ipc/commands/dto";
 import type {
@@ -104,7 +112,9 @@ const SkinEditor: Component = () => {
     }
   }
 
-  onMount(() => void startFromCurrent());
+  onSettled(() => {
+    void (() => void startFromCurrent())();
+  });
   onCleanup(() => style.remove());
 
   const editorInput = createMemo(() => {
@@ -142,7 +152,7 @@ const SkinEditor: Component = () => {
   };
 
   const pairRow = (p: SkinPairCheck) => (
-    <li class="skin-pair" classList={{ "skin-pair-fail": !p.pass }}>
+    <li class={["skin-pair", { "skin-pair-fail": !p.pass }]}>
       <span class="skin-pair-name">
         {p.fg} on {p.ground} <span class="skin-pair-rule">({p.rule})</span>
       </span>

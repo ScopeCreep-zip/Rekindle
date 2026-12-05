@@ -56,13 +56,6 @@
     outline-offset: -2px;
   }
 
-  /* N2: a menu title's label over the pack's menu art. */
-  .skin-menu {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-
   /* N1: the name, in the field's box. */
   .skin-name {
     display: flex;
@@ -101,6 +94,10 @@
   }
   .skin-name-edit {
     background-color: var(--color-xfire-bg-input);
+  }
+
+  .skin-tree :is(.skin-name-text, .skin-name-edit) {
+    max-inline-size: var(--field-max-width, none);
   }
 
   /* N3: the status edit fills its box over the pack's edit art. */
@@ -197,6 +194,44 @@
     font-size: min(11px, calc(var(--label-h) - 2px));
     background-color: var(--color-xfire-bg-secondary);
   }
+
+  .skin-node-label-cover,
+  .skin-node-label[data-text-box] {
+    position: absolute;
+    inset: auto;
+    left: var(--label-x);
+    top: var(--label-y);
+    width: var(--label-w);
+    height: var(--label-h);
+  }
+
+  .skin-node-label-cover {
+    z-index: 1;
+    background-color: var(--color-xfire-bg-secondary);
+    pointer-events: none;
+  }
+
+  .skin-node-label[data-text-box] {
+    justify-content: var(--label-align);
+    font-size: var(--label-size);
+    font-weight: var(--label-weight);
+    color: var(--label-color);
+  }
+
+  /* N2: a menu title's label over the pack's menu art. A text-sized menu
+   * title's served max-content axis needs its caption in flow; its absolute
+   * press parts and bitmap covers keep their boxes. */
+  .skin-menu,
+  .skin-tree [data-skin-role="menuTitle"]:has(> .skin-node-label:not([data-cover], [data-text-box], .skin-node-glyph)) {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .skin-tree [data-skin-role="menuTitle"] > .skin-node-label:not([data-cover], [data-text-box], .skin-node-glyph) {
+    position: relative;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
   /* A branded logo's cover (plan BR: a logo node or Xfire decor, its whole
    * art box) is not filled: the Host serves such a node no art of its own,
    * so the art under it (its parent's) shows, and the mark sits on it as the
@@ -241,22 +276,20 @@
   }
 
   .skin-node-label-text {
+    min-inline-size: 0;
     max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  /* Words cut short read in full while their control has keyboard focus (plan
-   * SK14; the title tooltip does hover): a node's label, the control being
-   * the node or inside it (a text-drawn pack's menu title presses on its
-   * Part child), and our name in its field, over the neighbours they cross
-   * in a served label's own pair (accent.text on bg.secondary, the cover's). */
+  /* Words cut short read in full on keyboard focus (plan SK14), including
+   * when a menu's press part is a child. Tab captions and the display name
+   * stay in their served boxes and expose their full text in their tooltips. */
   .skin-tree [data-skin-node]:is(:focus-visible, :has(:focus-visible)) > .skin-node-label {
     z-index: 2;
   }
-  .skin-tree [data-skin-node]:is(:focus-visible, :has(:focus-visible)) > .skin-node-label .skin-node-label-text,
-  .skin-name:is(:focus-visible, :has(:focus-visible)) .skin-name-text {
+  .skin-tree [data-skin-node]:not([data-skin-role^="tab:"]):is(:focus-visible, :has(:focus-visible)) > .skin-node-label .skin-node-label-text {
     max-width: none;
     overflow: visible;
     text-overflow: clip;
@@ -264,11 +297,17 @@
     background-color: var(--color-xfire-bg-secondary);
   }
 
+  .skin-tree .skin-chat-title {
+    margin-inline: var(--chat-title-left, 0) var(--chat-title-right, 0);
+  }
+
   /* A pack's InfoView (plan E7.15 IV5): the Infoview on the pack's InfoView
    * ground (its `InfoViewBG` colour group, imported as bg.secondary). */
   [data-skin-role="infoView"] > .skin-tree-view-content {
     background-color: var(--color-xfire-bg-secondary);
     padding: 6px;
+    /* Below the controls the pack lays over its top (the Host's inset). */
+    padding-block-start: calc(6px + var(--field-inset-top, 0px));
   }
 
   /* In the pack's chatSend slot the pack's Send art is the control: our
@@ -289,13 +328,8 @@
   [data-skin-node][data-skin-role="slot:chatSend"] > .skin-slot-mount > .message-input-send-btn::before {
     content: none;
   }
-  [data-skin-role="slot:chatSend"] .message-input-send-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
+  .skin-tree [data-skin-role="slot:chatSend"] .message-input-send-label {
+    display: none;
   }
   /* A slot without a mounted composer has no Send control. */
   [data-skin-role="slot:chatSend"]:not(:has(> .skin-slot-mount > .message-input-send-btn)) {
@@ -317,6 +351,10 @@
     height: 100%;
     min-height: 0;
   }
+  .skin-tree [data-skin-role="slot:chatArea"] > .skin-slot-mount {
+    box-sizing: border-box;
+    padding: var(--chat-area-insets, 0);
+  }
   /* The composer in a pack's edit slot fills the box the pack draws for
    * it (Symbiosis's `ChatEdit` is 50 px): no padding of its own, and the
    * field takes the height left beside its buttons (its own 48 px plus
@@ -337,9 +375,13 @@
     height: auto;
     min-height: 0;
   }
-  [data-skin-role="slot:chatArea"] :is(.group-chat-header, .chat-peer-status) {
+  .skin-tree [data-skin-role="slot:chatArea"] :is(.group-chat-header, .chat-peer-status) {
     flex-wrap: nowrap;
     overflow-x: auto;
+  }
+  /* The scrollable peer toolbar clips any part of a ring outside it. */
+  .skin-tree [data-skin-role="slot:chatArea"] .chat-peer-status button:focus-visible {
+    outline-offset: -3px;
   }
 
   /* A disabled node the pack draws no disabled art for (plan CR1,
@@ -352,5 +394,17 @@
   [data-skin-role="slot:chatSend"][data-disabled-by="shell"]:has(> .skin-slot-mount > .message-input-send-btn:disabled),
   [data-skin-role="slot:chatSend"]:has(> .skin-slot-mount > .message-input-send-btn[data-disabled-by="shell"]:disabled) {
     opacity: 0.5;
+  }
+
+  /* Visibly disabled (owner ruling): every disabled skin control, authored
+   * or reflowed, whatever art it draws (the pack's own disabled art wins as
+   * its image), carries the 1 px dashed outline inset on its box that the
+   * app's own buttons carry (00-rules.css): no layout shift, the hit box
+   * unmoved, the cue never colour or art alone. A focused one keeps its
+   * focus ring instead. */
+  :is(.skin-tree, .skin-reflow) [data-skin-node][aria-disabled="true"]:not(:focus-visible) {
+    outline: 1px dashed var(--color-xfire-text-disabled);
+    outline-offset: -1px;
+    cursor: not-allowed;
   }
 }

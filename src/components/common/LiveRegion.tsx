@@ -1,4 +1,5 @@
-import type { Component, JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import type { Component } from "solid-js";
 import { createScrollFocus } from "../../utils/scroll_focus";
 
 interface LiveRegionProps {
@@ -68,7 +69,7 @@ const LiveRegion: Component<LiveRegionProps> = (props) => {
       aria-label={props.label ?? "messages"}
       // The region is the scroller: keyboard users scroll it from the tab
       // order (axe `scrollable-region-focusable`, SC 2.1.1; plan E7.3).
-      tabIndex={scrollFocus.tabIndex()}
+      tabindex={scrollFocus.tabIndex()}
     >
       {props.children}
     </div>

@@ -1,4 +1,4 @@
-import { onCleanup, onMount } from "solid-js";
+import { onCleanup, onSettled } from "solid-js";
 import { commands } from "../ipc/commands";
 import { isAppearanceChord } from "../utils/keyboard_shortcuts";
 
@@ -14,6 +14,8 @@ export function useAppearanceChord(route: () => string): void {
     e.preventDefault();
     void commands.openSettingsWindow("appearance");
   };
-  onMount(() => window.addEventListener("keydown", onKeyDown));
+  onSettled(() => {
+    void (() => window.addEventListener("keydown", onKeyDown))();
+  });
   onCleanup(() => window.removeEventListener("keydown", onKeyDown));
 }

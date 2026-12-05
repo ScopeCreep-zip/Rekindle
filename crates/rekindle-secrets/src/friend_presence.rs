@@ -14,8 +14,8 @@
 //! there is no plaintext form.
 
 use aes_gcm::aead::{Aead, KeyInit, Payload};
-use aes_gcm::{Aes256Gcm, Nonce};
-use rand::RngCore;
+use aes_gcm::Aes256Gcm;
+use rand::Rng;
 use rekindle_types::domains;
 use rekindle_types::error::CryptoError;
 use rekindle_utils::RandomSource;
@@ -104,11 +104,11 @@ pub fn seal(
     let cipher =
         Aes256Gcm::new_from_slice(&key.key).map_err(|e| CryptoError::Encryption(e.to_string()))?;
     let mut nonce = [0u8; NONCE_LEN];
-    rand::rngs::OsRng.fill_bytes(&mut nonce);
+    rand::rand_core::UnwrapErr(rand::rngs::SysRng).fill_bytes(&mut nonce);
     let aad = aad(owner, subkey, key.epoch);
     let ct = cipher
         .encrypt(
-            Nonce::from_slice(&nonce),
+            (&nonce).into(),
             Payload {
                 msg: plaintext,
                 aad: &aad,
@@ -152,7 +152,9 @@ pub fn open(
         Aes256Gcm::new_from_slice(&key.key).map_err(|e| CryptoError::Decryption(e.to_string()))?;
     cipher
         .decrypt(
-            Nonce::from_slice(nonce),
+            (nonce)
+                .try_into()
+                .map_err(|_| CryptoError::Decryption("invalid AES-GCM nonce".into()))?,
             Payload {
                 msg: ct,
                 aad: &aad(owner, subkey, epoch),

@@ -1,5 +1,4 @@
-import { onCleanup, onMount } from "solid-js";
-import { createStore } from "solid-js/store";
+import { createStore, onCleanup, onSettled } from "solid-js";
 import { handleGetNetworkStatus } from "../actions/settings.actions";
 import {
   eventStreamLive,
@@ -17,6 +16,7 @@ import type {
   RouteAvailability,
   RoutePauseCause,
 } from "../ipc/channels/notification_events";
+import { setRecordEntry } from "./record-entry";
 import { addToast } from "./toast.store";
 
 /**
@@ -207,29 +207,43 @@ async function readNetworkStatus(): Promise<void> {
   const status = await handleGetNetworkStatus();
   if (!status) return;
   if (applied.attachment === before.attachment) {
-    setNetworkState({
-      attachmentState: status.attachmentState,
-      isAttached: status.isAttached,
-      publicInternetReady: status.publicInternetReady,
-      generalRoute: status.generalRoute,
-      mediaRoute: status.mediaRoute,
-      canWrite: status.canWrite,
+    setNetworkState((draft) => {
+      Object.assign(draft, {
+        attachmentState: status.attachmentState,
+        isAttached: status.isAttached,
+        publicInternetReady: status.publicInternetReady,
+        generalRoute: status.generalRoute,
+        mediaRoute: status.mediaRoute,
+        canWrite: status.canWrite,
+      });
     });
   }
-  if (applied.strength === before.strength) setNetworkState("bars", status.bars);
+  if (applied.strength === before.strength)
+    setNetworkState((draft) => {
+      draft.bars = status.bars;
+    });
   if (applied.ownRecords === before.ownRecords) {
-    setNetworkState({ ownRecords: status.ownRecords, ownRecordsError: status.ownRecordsError });
+    setNetworkState((draft) => {
+      Object.assign(draft, {
+        ownRecords: status.ownRecords,
+        ownRecordsError: status.ownRecordsError,
+      });
+    });
   }
   if (applied.routePaused === before.routePaused) {
-    setNetworkState({
-      routePaused: status.routePaused !== null,
-      routePauseCause: status.routePaused,
+    setNetworkState((draft) => {
+      Object.assign(draft, {
+        routePaused: status.routePaused !== null,
+        routePauseCause: status.routePaused,
+      });
     });
   }
   // A window opened while a route is down learns it here, not only from the
   // next change (plan F9-A).
   if (applied.ownRouteDown === before.ownRouteDown)
-    setNetworkState("ownRouteDown", status.ownRouteDown);
+    setNetworkState((draft) => {
+      draft.ownRouteDown = status.ownRouteDown;
+    });
 }
 
 function keep(subscription: Promise<UnlistenFn>): void {
@@ -244,38 +258,48 @@ function start(): void {
   keep(
     subscribeNetworkStatus((event) => {
       applied.attachment += 1;
-      setNetworkState({
-        attachmentState: event.attachmentState,
-        isAttached: event.isAttached,
-        publicInternetReady: event.publicInternetReady,
-        generalRoute: event.generalRoute,
-        mediaRoute: event.mediaRoute,
-        canWrite: event.canWrite,
+      setNetworkState((draft) => {
+        Object.assign(draft, {
+          attachmentState: event.attachmentState,
+          isAttached: event.isAttached,
+          publicInternetReady: event.publicInternetReady,
+          generalRoute: event.generalRoute,
+          mediaRoute: event.mediaRoute,
+          canWrite: event.canWrite,
+        });
       });
     })
   );
   keep(
     subscribeNetworkStrength((bars) => {
       applied.strength += 1;
-      setNetworkState("bars", bars);
+      setNetworkState((draft) => {
+        draft.bars = bars;
+      });
     })
   );
   keep(
     subscribeOwnRecords((phase, error) => {
       applied.ownRecords += 1;
-      setNetworkState({ ownRecords: phase, ownRecordsError: error });
+      setNetworkState((draft) => {
+        Object.assign(draft, { ownRecords: phase, ownRecordsError: error });
+      });
     })
   );
   keep(
     subscribeRoutePaused((cause) => {
       applied.routePaused += 1;
-      setNetworkState({ routePaused: cause !== null, routePauseCause: cause });
+      setNetworkState((draft) => {
+        Object.assign(draft, { routePaused: cause !== null, routePauseCause: cause });
+      });
     })
   );
   keep(
     subscribeOwnRouteDown((cls, down) => {
       applied.ownRouteDown += 1;
-      setNetworkState("ownRouteDown", cls, down);
+      setNetworkState((draft) => {
+        setRecordEntry(draft.ownRouteDown, cls, down);
+      });
     })
   );
   // Deaths above their baseline: a notice with the Host's numbers, no reaction.
@@ -296,10 +320,12 @@ function stop(): void {
  */
 export function trackNetworkStatus(): void {
   let mounted = false;
-  onMount(() => {
-    mounted = true;
-    users += 1;
-    if (users === 1) start();
+  onSettled(() => {
+    void (() => {
+      mounted = true;
+      users += 1;
+      if (users === 1) start();
+    })();
   });
   onCleanup(() => {
     if (!mounted) return;

@@ -9,8 +9,8 @@
  * calls `onOpenAutoFocus` before it moves focus in) and put it back on
  * close, if that element is still in the document.
  *
- * Spread the result onto `Dialog.Content`. `onOpen` runs after the opener
- * is recorded, for a dialog that picks its own first focus.
+ * Pass both callbacks directly to `Dialog.Content`. `onOpen` runs after the
+ * opener is recorded, for a dialog that picks its own first focus.
  */
 export function returnFocusToOpener(onOpen?: (e: Event) => void): {
   onOpenAutoFocus: (e: Event) => void;
@@ -31,5 +31,28 @@ export function returnFocusToOpener(onOpen?: (e: Event) => void): {
         target.focus({ preventScroll: true });
       }
     },
+  };
+}
+
+/** Move focus as a mounted dialog opens and closes, even when paint is deferred. */
+export function focusMountedDialog(dialog: HTMLElement, opener?: HTMLElement): () => void {
+  const doc = dialog.ownerDocument;
+  const candidate = opener ?? doc.activeElement;
+  const element = doc.defaultView?.HTMLElement;
+  const target = element && candidate instanceof element ? candidate : undefined;
+  let open = true;
+  queueMicrotask(() => {
+    if (open && dialog.isConnected && !dialog.contains(doc.activeElement)) {
+      dialog.focus({ preventScroll: true });
+    }
+  });
+  return () => {
+    open = false;
+    queueMicrotask(() => {
+      const focused = doc.activeElement;
+      if (target?.isConnected && (focused === doc.body || dialog.contains(focused))) {
+        target.focus({ preventScroll: true });
+      }
+    });
   };
 }

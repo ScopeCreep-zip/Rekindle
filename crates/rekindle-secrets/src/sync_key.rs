@@ -17,7 +17,7 @@
 use aes_gcm::aead::{Aead, KeyInit, Payload};
 use aes_gcm::{Aes256Gcm, Nonce};
 use hkdf::Hkdf;
-use rand::RngCore;
+use rand::Rng;
 use rekindle_types::domains;
 use sha2::Sha256;
 use zeroize::{Zeroize, ZeroizeOnDrop};
@@ -63,12 +63,12 @@ pub fn encrypt_subkey(
 ) -> Result<Vec<u8>, String> {
     let cipher = Aes256Gcm::new_from_slice(&sync_key.0).map_err(|e| format!("aes init: {e}"))?;
     let mut nonce_bytes = [0u8; NONCE_LEN];
-    rand::rngs::OsRng.fill_bytes(&mut nonce_bytes);
-    let nonce = Nonce::from_slice(&nonce_bytes);
+    rand::rand_core::UnwrapErr(rand::rngs::SysRng).fill_bytes(&mut nonce_bytes);
+    let nonce = Nonce::from(nonce_bytes);
     let aad = subkey_aad(subkey_index);
     let ciphertext = cipher
         .encrypt(
-            nonce,
+            &nonce,
             Payload {
                 msg: plaintext,
                 aad: &aad,
@@ -91,7 +91,9 @@ pub fn decrypt_subkey(
     }
     let (nonce_bytes, ciphertext) = blob.split_at(NONCE_LEN);
     let cipher = Aes256Gcm::new_from_slice(&sync_key.0).map_err(|e| format!("aes init: {e}"))?;
-    let nonce = Nonce::from_slice(nonce_bytes);
+    let nonce = nonce_bytes
+        .try_into()
+        .map_err(|_| "invalid AES-GCM nonce")?;
     let aad = subkey_aad(subkey_index);
     cipher
         .decrypt(
@@ -133,10 +135,10 @@ impl PairingKey {
     ) -> Result<(Vec<u8>, [u8; NONCE_LEN]), String> {
         let cipher = Aes256Gcm::new_from_slice(&self.0).map_err(|e| format!("aes init: {e}"))?;
         let mut nonce_bytes = [0u8; NONCE_LEN];
-        rand::rngs::OsRng.fill_bytes(&mut nonce_bytes);
-        let nonce = Nonce::from_slice(&nonce_bytes);
+        rand::rand_core::UnwrapErr(rand::rngs::SysRng).fill_bytes(&mut nonce_bytes);
+        let nonce = Nonce::from(nonce_bytes);
         let ciphertext = cipher
-            .encrypt(nonce, master_secret)
+            .encrypt(&nonce, master_secret)
             .map_err(|e| format!("encrypt: {e}"))?;
         Ok((ciphertext, nonce_bytes))
     }
@@ -150,7 +152,9 @@ impl PairingKey {
             return Err(format!("expected {NONCE_LEN}-byte nonce"));
         }
         let cipher = Aes256Gcm::new_from_slice(&self.0).map_err(|e| format!("aes init: {e}"))?;
-        let nonce = Nonce::from_slice(nonce_bytes);
+        let nonce = nonce_bytes
+            .try_into()
+            .map_err(|_| "invalid AES-GCM nonce")?;
         cipher
             .decrypt(nonce, ciphertext)
             .map_err(|e| format!("decrypt: {e}"))
@@ -164,7 +168,7 @@ impl PairingKey {
 pub fn generate_pairing_code() -> String {
     const ALPHABET: &[u8] = b"ABCDEFGHJKMNPQRSTUVWXYZ23456789";
     let mut bytes = [0u8; 12];
-    let mut rng = rand::rngs::OsRng;
+    let mut rng = rand::rand_core::UnwrapErr(rand::rngs::SysRng);
     let mut out = String::with_capacity(12);
     rng.fill_bytes(&mut bytes);
     for b in bytes {
@@ -175,7 +179,7 @@ pub fn generate_pairing_code() -> String {
 
 pub fn random_pairing_salt() -> [u8; 16] {
     let mut salt = [0u8; 16];
-    rand::rngs::OsRng.fill_bytes(&mut salt);
+    rand::rand_core::UnwrapErr(rand::rngs::SysRng).fill_bytes(&mut salt);
     salt
 }
 

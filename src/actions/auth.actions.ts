@@ -11,13 +11,15 @@ export async function handleLogin(
   try {
     const result = await commands.login(publicKey, passphrase);
     const avatarUrl = await fetchAvatarUrl(result.publicKey);
-    setAuthState({
-      isLoggedIn: true,
-      publicKey: result.publicKey,
-      fingerprint: result.fingerprint,
-      displayName: result.displayName,
-      avatarUrl,
-      status: "online",
+    setAuthState((draft) => {
+      Object.assign(draft, {
+        isLoggedIn: true,
+        publicKey: result.publicKey,
+        fingerprint: result.fingerprint,
+        displayName: result.displayName,
+        avatarUrl,
+        status: "online",
+      });
     });
     return { success: true };
   } catch (e) {
@@ -33,13 +35,15 @@ export async function handleCreateIdentity(
 ): Promise<{ success: true } | { success: false; error: string }> {
   try {
     const result = await commands.createIdentity(passphrase, displayName);
-    setAuthState({
-      isLoggedIn: true,
-      publicKey: result.publicKey,
-      fingerprint: result.fingerprint,
-      displayName: result.displayName,
-      avatarUrl: null,
-      status: "online",
+    setAuthState((draft) => {
+      Object.assign(draft, {
+        isLoggedIn: true,
+        publicKey: result.publicKey,
+        fingerprint: result.fingerprint,
+        displayName: result.displayName,
+        avatarUrl: null,
+        status: "online",
+      });
     });
     return { success: true };
   } catch (e) {
@@ -52,13 +56,15 @@ export async function handleCreateIdentity(
 export async function handleLogout(): Promise<void> {
   try {
     await commands.logout();
-    setAuthState({
-      isLoggedIn: false,
-      publicKey: null,
-      fingerprint: null,
-      displayName: null,
-      avatarUrl: null,
-      status: "offline",
+    setAuthState((draft) => {
+      Object.assign(draft, {
+        isLoggedIn: false,
+        publicKey: null,
+        fingerprint: null,
+        displayName: null,
+        avatarUrl: null,
+        status: "offline",
+      });
     });
   } catch (e) {
     console.error("Logout failed:", e);
@@ -72,11 +78,15 @@ export async function handleSetDisplayName(raw: string): Promise<void> {
   const name = raw.trim();
   if (!name || name === authState.displayName) return;
   const oldName = authState.displayName;
-  setAuthState("displayName", name);
+  setAuthState((draft) => {
+    draft.displayName = name;
+  });
   try {
     await commands.setNickname(name);
   } catch (e) {
-    setAuthState("displayName", oldName);
+    setAuthState((draft) => {
+      draft.displayName = oldName;
+    });
     addToast(`Name not changed: ${errorMessage(e)}`, "error");
   }
 }
@@ -87,11 +97,15 @@ export async function handleSetStatusMessage(raw: string): Promise<void> {
   const msg = raw.trim();
   const oldMsg = authState.statusMessage;
   if (msg === (oldMsg ?? "")) return;
-  setAuthState("statusMessage", msg || null);
+  setAuthState((draft) => {
+    draft.statusMessage = msg || null;
+  });
   try {
     await commands.setStatusMessage(msg);
   } catch (e) {
     console.error("Failed to set status message:", e);
-    setAuthState("statusMessage", oldMsg);
+    setAuthState((draft) => {
+      draft.statusMessage = oldMsg;
+    });
   }
 }

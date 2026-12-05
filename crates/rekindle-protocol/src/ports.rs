@@ -18,8 +18,8 @@ use veilid_core::{
     OperationId, RouteId, RoutingContext, Target, VeilidAPI, VeilidAPIError, VeilidUpdate,
 };
 
-use crate::dht::backend::VeilidDht;
-use crate::dht::pool::{safety_selection, value_change, ChangeSink, RecordCloser, RecordPool};
+use crate::dht::backend::{app_routing_context, VeilidDht};
+use crate::dht::pool::{value_change, ChangeSink, RecordCloser, RecordPool};
 use crate::dht::route_imports::RouteImports;
 use crate::error::ProtocolError;
 use crate::node::{log_dropped, startup, veilid_update_name, NodeConfig, UPDATE_QUEUE};
@@ -71,17 +71,13 @@ pub fn update_queue_sink(events: mpsc::Sender<PortEvent>) -> ChangeSink {
 
 impl RecordStore for VeilidRecords {
     fn start_session(&self) -> Result<Arc<dyn RecordPort>, PortError> {
-        let rc = self
-            .api
-            .routing_context()
-            .map_err(|e| PortError::Node(format!("routing context: {e}")))?;
         // The pool's calls run on its own scope, which outlives the unlock
         // scope's shutdown so the pool can still close its records (C7.3).
         let scope = rekindle_lifecycle::SessionScope::new(
             "record pool",
             Arc::new(|task| tracing::error!(task, "record pool task panicked")),
         );
-        let backend = VeilidDht::new(&rc, &self.profile)?;
+        let backend = VeilidDht::new(&self.api, &self.profile)?;
         Ok(RecordPool::new(
             Arc::new(backend),
             scope,
@@ -169,8 +165,8 @@ impl RoutePort for VeilidRoutes {
         self.own.replace(class);
     }
 
-    fn release_retired_own(&self, class: RouteClass) {
-        self.own.release_retired(class);
+    fn release_retired_own(&self, class: RouteClass, replacement: &[u8]) {
+        self.own.release_retired(class, replacement);
     }
 
     fn on_dead_own(&self, dead: &[String]) {
@@ -245,11 +241,7 @@ impl VeilidMessages {
 
     /// The context of a send or call under `profile`.
     fn context(&self, profile: &SafetyProfile) -> Result<RoutingContext, PortError> {
-        self.api
-            .routing_context()
-            .map_err(|e| PortError::Node(format!("routing context: {e}")))?
-            .with_safety(safety_selection(profile))
-            .map_err(|e| PortError::Routing(format!("safety: {e}")))
+        app_routing_context(&self.api, profile)
     }
 }
 
@@ -282,11 +274,80 @@ pub fn peer_route_unusable(e: &VeilidAPIError) -> bool {
 fn send_error(e: &VeilidAPIError) -> PortError {
     if peer_route_unusable(e) {
         PortError::RouteUnusable(e.to_string())
+    } else if local_route_lost(e) {
+        PortError::LocalRouteLost(e.to_string())
     } else if matches!(e, VeilidAPIError::Timeout) {
         PortError::Timeout(e.to_string())
     } else {
         PortError::Send(e.to_string())
     }
+}
+
+/// Exact stock 0.5.8 errors from route_assemble and route_compile.
+fn local_route_lost(error: &VeilidAPIError) -> bool {
+    matches!(
+        error,
+        VeilidAPIError::Internal { message } if matches!(
+            message.as_str(),
+            "Invalid target: route key does not exist"
+                | "Internal: route id does not exist"
+                | "Internal: safety route not in cache"
+        )
+    )
+}
+
+/// Published Veilid wraps these local assembly failures in Internal
+/// before dispatch. Re-run selection once with the original application
+/// payload and the same peer import. A timeout may have delivered.
+async fn retry_local_selection<T, F>(
+    message: Vec<u8>,
+    attempt: impl Fn(Vec<u8>) -> F,
+) -> Result<T, VeilidAPIError>
+where
+    F: std::future::Future<Output = Result<T, VeilidAPIError>> + Send,
+{
+    let result = attempt(message.clone()).await;
+    if result.as_ref().is_err_and(local_route_lost) {
+        attempt(message).await
+    } else {
+        result
+    }
+}
+
+/// Run a routed `app_message` with one reselection for a local failure
+/// before dispatch. The caller controls the total deadline.
+///
+/// # Errors
+/// Veilid's error from the final attempt.
+pub async fn app_message_on_route(
+    ctx: &RoutingContext,
+    route: &RouteId,
+    message: Vec<u8>,
+) -> Result<(), VeilidAPIError> {
+    retry_local_selection(message, |payload| {
+        let route = route.clone();
+        let ctx = ctx.clone();
+        async move { ctx.app_message(Target::RouteId(route), payload).await }
+    })
+    .await
+}
+
+/// Run a routed `app_call` with one reselection for a local failure
+/// before dispatch. The caller controls the total deadline.
+///
+/// # Errors
+/// Veilid's error from the final attempt.
+pub async fn app_call_on_route(
+    ctx: &RoutingContext,
+    route: &RouteId,
+    message: Vec<u8>,
+) -> Result<Vec<u8>, VeilidAPIError> {
+    retry_local_selection(message, |payload| {
+        let route = route.clone();
+        let ctx = ctx.clone();
+        async move { ctx.app_call(Target::RouteId(route), payload).await }
+    })
+    .await
 }
 
 #[async_trait::async_trait]
@@ -298,10 +359,11 @@ impl AppMessagePort for VeilidMessages {
         message: Vec<u8>,
     ) -> Result<(), PortError> {
         check_message_len(&message)?;
-        self.context(profile)?
-            .app_message(Target::RouteId(route_id(target.as_str())?), message)
+        let ctx = self.context(profile)?;
+        let route = route_id(target.as_str())?;
+        ctx.app_message(Target::RouteId(route), message)
             .await
-            .map_err(|e| send_error(&e))
+            .map_err(|error| send_error(&error))
     }
 
     async fn call(
@@ -311,10 +373,11 @@ impl AppMessagePort for VeilidMessages {
         message: Vec<u8>,
     ) -> Result<Vec<u8>, PortError> {
         check_message_len(&message)?;
-        self.context(profile)?
-            .app_call(Target::RouteId(route_id(target.as_str())?), message)
+        let ctx = self.context(profile)?;
+        let route = route_id(target.as_str())?;
+        ctx.app_call(Target::RouteId(route), message)
             .await
-            .map_err(|e| send_error(&e))
+            .map_err(|error| send_error(&error))
     }
 
     async fn reply(&self, call_id: AppCallId, message: Vec<u8>) -> Result<(), PortError> {
@@ -396,8 +459,7 @@ pub fn to_port_event(update: VeilidUpdate) -> Option<PortEvent> {
             network_size: attachment.estimated_network_size.as_u64(),
             median_latency_us: attachment
                 .median_latency
-                .map(veilid_core::TimestampDuration::as_u64)
-                .unwrap_or_default(),
+                .map_or_default(veilid_core::TimestampDuration::as_u64),
         },
         VeilidUpdate::Shutdown => PortEvent::Shutdown,
         // Every other variant of veilid-core 0.5.8's `VeilidUpdate`

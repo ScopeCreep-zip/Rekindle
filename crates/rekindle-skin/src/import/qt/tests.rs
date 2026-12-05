@@ -231,7 +231,7 @@ fn a_teamspeak_package_ini_author_is_credited() {
     assert_eq!(m.credits.expect("credits").authors, vec!["Ann".to_owned()]);
     let mumble = mumble::read(&mumble_tree()).unwrap();
     let m = manifest(&mumble_tree(), "synth-mumble", &mumble, "", SkinBase::Dark);
-    assert!(m.credits.expect("credits").authors.is_empty());
+    assert_eq!(m.credits.expect("credits").authors.len(), 0);
 }
 
 const BACKGROUND_QSS: &str = r"ApplicationPalette { qproperty-window: #101010; qproperty-windowtext: #eee; }

@@ -14,17 +14,17 @@ const PermissionCheckboxList: Component<PermissionCheckboxListProps> = (props) =
   const catalogue = usePermissionCatalogue();
   return (
     <Switch>
-      <Match when={catalogue.error}>
+      <Match when={catalogue.error()}>
         <div class="settings-hint" role="status">
-          Couldn't load the permission list: {errorMessage(catalogue.error)}
+          Couldn't load the permission list: {errorMessage(catalogue.error())}
         </div>
       </Match>
-      <Match when={catalogue.loading}>
+      <Match when={catalogue.loading()}>
         <div class="settings-hint" role="status">
           Loading permissions…
         </div>
       </Match>
-      <Match when={catalogue()}>
+      <Match when={catalogue.value()}>
         {(groups) => (
           <For each={groups()}>
             {(group) => (

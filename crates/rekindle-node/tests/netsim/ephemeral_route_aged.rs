@@ -22,7 +22,7 @@ use crate::harness::{eventually, start};
 use crate::pair::{befriend, key, talk, LIMIT};
 
 /// Past the peer-route cache's backstop age (900 s).
-const AGED: Duration = Duration::from_secs(16 * 60);
+const AGED: Duration = Duration::from_mins(16);
 
 /// The app messages from node `from` delivered to node `to` so far.
 fn statements(sim: &Netsim, from: usize, to: usize) -> usize {

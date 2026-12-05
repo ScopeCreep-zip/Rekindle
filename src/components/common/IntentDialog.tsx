@@ -1,5 +1,13 @@
 import { Dialog } from "@kobalte/core/dialog";
-import { type Component, createEffect, createSignal, For, Match, Show, Switch } from "solid-js";
+import {
+  type Component,
+  createSignal,
+  createTrackedEffect,
+  For,
+  Match,
+  Show,
+  Switch,
+} from "solid-js";
 import { returnFocusToOpener } from "../../utils/dialog_focus";
 import OwnRecordsWait from "./OwnRecordsWait";
 
@@ -51,7 +59,7 @@ const IntentDialog: Component = () => {
   const [passphrase, setPassphrase] = createSignal("");
 
   // A new review starts with an empty proof.
-  createEffect(() => {
+  createTrackedEffect(() => {
     void intentState.review?.intentId;
     setAcknowledged(false);
     setTyped("");
@@ -107,6 +115,8 @@ const IntentDialog: Component = () => {
     }
   }
 
+  const { onOpenAutoFocus, onCloseAutoFocus } = returnFocusToOpener();
+
   return (
     <Dialog
       open={review() !== null}
@@ -122,7 +132,8 @@ const IntentDialog: Component = () => {
             {(r) => (
               <Dialog.Content
                 class="modal-container modal-container-sm intent-dialog"
-                {...returnFocusToOpener()}
+                onOpenAutoFocus={onOpenAutoFocus}
+                onCloseAutoFocus={onCloseAutoFocus}
                 onEscapeKeyDown={holdOpen}
                 onPointerDownOutside={holdOpen}
                 onInteractOutside={holdOpen}

@@ -1,4 +1,4 @@
-import { type Component, onMount } from "solid-js";
+import { type Component, onSettled } from "solid-js";
 import Titlebar from "../components/titlebar/Titlebar";
 import { startEventStream } from "../ipc/channels";
 import { setWindowKind } from "../utils/window_kind";
@@ -12,8 +12,10 @@ import SkinEditor from "./skin_editor/SkinEditor";
  * the draft.
  */
 const SkinEditorWindow: Component = () => {
-  onMount(() => {
-    void startEventStream();
+  onSettled(() => {
+    void (() => {
+      void startEventStream();
+    })();
   });
   setWindowKind("skin-editor");
   return (

@@ -42,7 +42,7 @@ const VoicePanel: Component = () => {
               onClick={handleToggleMute}
               title={voiceState.isMuted ? "Unmute" : "Mute"}
               aria-label={voiceState.isMuted ? "Unmute microphone" : "Mute microphone"}
-              aria-pressed={voiceState.isMuted}
+              aria-pressed={voiceState.isMuted ? "true" : "false"}
             >
               <SkinGlyph name={voiceState.isMuted ? "mic.off" : "mic.on"} />
             </button>
@@ -52,7 +52,7 @@ const VoicePanel: Component = () => {
               onClick={handleToggleDeafen}
               title={voiceState.isDeafened ? "Undeafen" : "Deafen"}
               aria-label={voiceState.isDeafened ? "Undeafen output" : "Deafen output"}
-              aria-pressed={voiceState.isDeafened}
+              aria-pressed={voiceState.isDeafened ? "true" : "false"}
             >
               <SkinGlyph name={voiceState.isDeafened ? "speaker.off" : "speaker.on"} />
             </button>

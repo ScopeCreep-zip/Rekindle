@@ -13,7 +13,11 @@ const REPORT_DEBOUNCE_MS = 500;
  * visible. On cleanup it reports none.
  */
 export function useMembersOnScreen(communityId: () => string): (list: HTMLElement) => void {
+  let detach: (() => void) | undefined;
+  onCleanup(() => detach?.());
+
   return (list) => {
+    detach?.();
     const visible = new Set<string>();
     let timer: ReturnType<typeof setTimeout> | undefined;
     let sent = "";
@@ -57,11 +61,11 @@ export function useMembersOnScreen(communityId: () => string): (list: HTMLElemen
     changes.observe(list, { childList: true, subtree: true });
     observeRows();
 
-    onCleanup(() => {
+    detach = () => {
       changes.disconnect();
       rows.disconnect();
       if (timer !== undefined) clearTimeout(timer);
       if (sentFor !== "") void governanceCommands.setMembersOnScreen(sentFor, []);
-    });
+    };
   };
 }

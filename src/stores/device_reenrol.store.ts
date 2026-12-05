@@ -1,5 +1,6 @@
 import type { DeviceReEnrolControl } from "../ipc/channels/community_governance_events";
 import { communityState, setCommunityState } from "./community.store";
+import { getRecordEntry } from "./record-entry";
 
 /**
  * The Host's re-enrol control (`CommunityView.deviceReEnrol`) arrives two
@@ -20,7 +21,10 @@ export function deviceReEnrolMarks(): ReadonlyMap<string, number> {
 export function applyDeviceReEnrolEvent(community: string, control: DeviceReEnrolControl): void {
   events.set(community, (events.get(community) ?? 0) + 1);
   const row = communityState.communities[community];
-  if (row && !row.withdrawn) setCommunityState("communities", community, "deviceReEnrol", control);
+  if (!row || row.withdrawn) return;
+  setCommunityState((draft) => {
+    getRecordEntry(draft.communities, community).deviceReEnrol = control;
+  });
 }
 
 /** The catch-up count for `community`, noted when a details read starts. */
@@ -36,5 +40,7 @@ export function applyDeviceReEnrolRead(
 ): void {
   const row = communityState.communities[community];
   if (deviceReEnrolMark(community) !== mark || !row || row.withdrawn) return;
-  setCommunityState("communities", community, "deviceReEnrol", control);
+  setCommunityState((draft) => {
+    getRecordEntry(draft.communities, community).deviceReEnrol = control;
+  });
 }

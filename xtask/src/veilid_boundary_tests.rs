@@ -39,16 +39,18 @@ fn veilid_free_tier_crates_and_the_allowlist_pass() {
         ("rekindle-node", &["rekindle-transport"]),
         ("rekindle-transport", &["rekindle-protocol"]),
     ]);
-    assert!(violations(
-        &g,
-        &members(&[
-            "rekindle-voice",
-            "rekindle-codec",
-            "rekindle-protocol",
-            "rekindle-node"
-        ])
-    )
-    .is_empty());
+    assert_eq!(
+        violations(
+            &g,
+            &members(&[
+                "rekindle-voice",
+                "rekindle-codec",
+                "rekindle-protocol",
+                "rekindle-node"
+            ])
+        ),
+        [] as [std::string::String; 0]
+    );
 }
 
 #[test]

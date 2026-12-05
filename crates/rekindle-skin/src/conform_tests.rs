@@ -40,19 +40,21 @@ fn nodes(m: &SkinManifest) -> Vec<String> {
 }
 
 /// Plan SK14: the alternate serves no `Short` target in any window or
-/// popup, where Symbiosis serves three: its `ResizeGripperTR` grip in its
+/// popup, where Symbiosis serves five: its `ResizeGripperTR` grip in its
 /// buddy list, in its chat window and in the Community window, which wears
 /// the chat window's frame (plan SK17-6, `goldens/targets-short.txt`; its
-/// top-left and top grips take the `TopRow` system menu, `target::grips`).
+/// top-left and top grips take the `TopRow` system menu, `target::grips`),
+/// and its chat info popup's `ChatInfoViewButton` toggle in the chat and
+/// Community windows ([`moves`]).
 /// Plan SK15's settle pass grows its other short boxes in both windows
 /// (`ButtonMaximize`, `ButtonClose`, and the buddy list's `StatusChanger`,
 /// each cut to 21 or 22 px by a neighbour) to 24 x 24 into the free room on
 /// their far side, so they serve `Size`.
 #[test]
 fn the_alternate_serves_no_short_target() {
-    assert_eq!(short_targets(&original()), 3);
+    assert_eq!(short_targets(&original()), 5);
     assert_eq!(short_targets(&alternate()), 0);
-    assert_eq!(builtin_short_targets(SOURCE).unwrap(), Some(3));
+    assert_eq!(builtin_short_targets(SOURCE).unwrap(), Some(5));
     assert_eq!(builtin_short_targets(ID).unwrap(), Some(0));
     assert_eq!(builtin_short_targets("builtin:nope").unwrap(), None);
 }

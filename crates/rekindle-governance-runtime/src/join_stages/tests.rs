@@ -13,8 +13,14 @@ fn governance_snapshot_struct_fields_accessible() {
         overflow_keys: Vec::new(),
     };
     assert_eq!(snap.name, "t");
-    assert!(snap.all_entries.is_empty());
-    assert!(snap.overflow_keys.is_empty());
+    assert_eq!(
+        snap.all_entries,
+        [] as [(
+            rekindle_types::id::PseudonymKey,
+            std::vec::Vec<rekindle_types::governance::GovernanceEntry>
+        ); 0]
+    );
+    assert_eq!(snap.overflow_keys, [] as [std::string::String; 0]);
 }
 
 /// The retry mechanism from architecture §6.2 step 9.

@@ -12,7 +12,7 @@ import type { KnipConfig } from "knip";
 //   * Vite + SolidJS app: entry is src/main.tsx.
 //   * The real-app WebdriverIO suite (e2e/app) is a separate entry
 //     surface; its specs don't show up from src/main.tsx.
-//   * `vite-plugin-solid` and `@tailwindcss/vite` are loaded via
+//   * `@solidjs/vite-plugin` and `@tailwindcss/vite` are loaded via
 //     vite.config.ts, which knip's Vite plugin reads.
 //   * The stylesheets are project files, so knip follows their imports
 //     (Tailwind's CSS compiler).
@@ -21,16 +21,14 @@ const config: KnipConfig = {
     "src/main.tsx",
     // Plan E7.14: WebdriverIO loads the real-app specs by the config's glob.
     "e2e/app/specs/**/*.e2e.ts",
+    // The Node harness loads the fixture through Vite's library entry option.
+    "scripts/tests/skin-apply.mjs",
+    "scripts/tests/fixtures/skin-apply.tsx",
+    // The window-route harness drives the walk's Settings and menu helpers in jsdom.
+    "scripts/tests/window-routes.mjs",
+    "scripts/tests/fixtures/window-routes.mjs",
   ],
-  project: [
-    "src/**/*.{ts,tsx,css}",
-    "e2e/**/*.ts",
-  ],
-  ignoreDependencies: [
-    // WebdriverIO loads `runner: "local"` as @wdio/local-runner by name;
-    // knip's webdriver-io plugin maps every runner but "local".
-    "@wdio/local-runner",
-  ],
+  project: ["src/**/*.{ts,tsx,css}", "e2e/**/*.ts"],
   // Vite loads the default export when package.json runs `vite build`.
   vite: { config: "vite.config.ts" },
   // WDIO loads the named config from the test:app scripts and the per-spec

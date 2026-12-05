@@ -10,9 +10,10 @@
  * while the snapshot is in flight wins over it.
  */
 
-import { createStore, produce } from "solid-js/store";
+import { createStore } from "solid-js";
 import type { FriendEvent } from "../ipc/channels/chat_events";
 import type { CoCreationSnapshot } from "../ipc/commands/community";
+import { deleteRecordEntry, getRecordEntry, setRecordEntry } from "./record-entry";
 
 /** A friend's invite to co-create `communityName`, held until answered. */
 interface CreatorInvite {
@@ -61,7 +62,9 @@ export function applyCoCreatorEvent(friend: FriendEvent): boolean {
   if ("creatorInvited" in friend) {
     const { peerKey, anchor, communityName } = friend.creatorInvited;
     touch(`i:${anchor}`);
-    setCoCreatorState("invites", anchor, { anchor, peerKey, communityName });
+    setCoCreatorState((draft) => {
+      setRecordEntry(draft.invites, anchor, { anchor, peerKey, communityName });
+    });
     return true;
   }
   if ("creatorInviteWithdrawn" in friend) {
@@ -73,18 +76,19 @@ export function applyCoCreatorEvent(friend: FriendEvent): boolean {
   if ("coCreatorStatus" in friend) {
     const { peerKey, anchor, status } = friend.coCreatorStatus;
     touch(`s:${anchor}:${peerKey}`);
-    setCoCreatorState(
-      "statuses",
-      produce((all) => {
-        all[anchor] = { ...(all[anchor] ?? {}), [peerKey]: status };
-      })
-    );
+    setCoCreatorState((draft) => {
+      const known = { ...getRecordEntry(draft.statuses, anchor) };
+      setRecordEntry(known, peerKey, status);
+      setRecordEntry(draft.statuses, anchor, known);
+    });
     return true;
   }
   if ("coCreationFinished" in friend) {
     const { anchor, created } = friend.coCreationFinished;
     touch(`f:${anchor}`);
-    setCoCreatorState("finished", anchor, created);
+    setCoCreatorState((draft) => {
+      setRecordEntry(draft.finished, anchor, created);
+    });
     return true;
   }
   return false;
@@ -100,58 +104,52 @@ export function coCreationSeq(): number {
  *  event set since then is the newer statement and is kept. */
 export function applyCoCreationSnapshot(snapshot: CoCreationSnapshot, before: number): void {
   const fresh = (key: string): boolean => (setBy.get(key) ?? 0) <= before;
-  setCoCreatorState(
-    produce((s) => {
-      for (const { anchor, peerKey, communityName } of snapshot.invites) {
-        if (fresh(`i:${anchor}`)) s.invites[anchor] = { anchor, peerKey, communityName };
+  setCoCreatorState((s) => {
+    for (const { anchor, peerKey, communityName } of snapshot.invites) {
+      if (fresh(`i:${anchor}`))
+        setRecordEntry(s.invites, anchor, { anchor, peerKey, communityName });
+    }
+    for (const creation of snapshot.creations) {
+      if (!fresh(`f:${creation.anchor}`)) continue;
+      const known = getRecordEntry(s.statuses, creation.anchor) ?? {};
+      for (const { peerKey, status } of creation.coCreators) {
+        if (fresh(`s:${creation.anchor}:${peerKey}`)) setRecordEntry(known, peerKey, status);
       }
-      for (const creation of snapshot.creations) {
-        if (!fresh(`f:${creation.anchor}`)) continue;
-        const known = s.statuses[creation.anchor] ?? {};
-        for (const { peerKey, status } of creation.coCreators) {
-          if (fresh(`s:${creation.anchor}:${peerKey}`)) known[peerKey] = status;
-        }
-        s.statuses[creation.anchor] = known;
-        s.watching ??= { anchor: creation.anchor, name: creation.name };
-      }
-    })
-  );
+      setRecordEntry(s.statuses, creation.anchor, known);
+      s.watching ??= { anchor: creation.anchor, name: creation.name };
+    }
+  });
 }
 
 /** Forget a held invite: answered, or withdrawn by its inviter. */
 export function dropCreatorInvite(anchor: string): void {
-  setCoCreatorState(
-    "invites",
-    produce((all) => {
-      delete all[anchor];
-    })
-  );
+  setCoCreatorState((draft) => {
+    deleteRecordEntry(draft.invites, anchor);
+  });
 }
 
 /** Show `anchor`'s creation in the status view, seeding the co-creators
  *  the Host listed as pending that no event has stated yet. */
 export function watchCreation(anchor: string, name: string, pending: string[]): void {
-  setCoCreatorState(
-    produce((s) => {
-      const known = s.statuses[anchor] ?? {};
-      for (const peer of pending) known[peer] ??= "pending";
-      s.statuses[anchor] = known;
-      s.watching = { anchor, name };
-    })
-  );
+  setCoCreatorState((s) => {
+    const known = getRecordEntry(s.statuses, anchor) ?? {};
+    for (const peer of pending) {
+      if (getRecordEntry(known, peer) == null) setRecordEntry(known, peer, "pending");
+    }
+    setRecordEntry(s.statuses, anchor, known);
+    s.watching = { anchor, name };
+  });
 }
 
 /** Close the status view and drop its creation's states. */
 export function stopWatchingCreation(): void {
-  setCoCreatorState(
-    produce((s) => {
-      if (s.watching) {
-        delete s.statuses[s.watching.anchor];
-        delete s.finished[s.watching.anchor];
-      }
-      s.watching = null;
-    })
-  );
+  setCoCreatorState((s) => {
+    if (s.watching) {
+      deleteRecordEntry(s.statuses, s.watching.anchor);
+      deleteRecordEntry(s.finished, s.watching.anchor);
+    }
+    s.watching = null;
+  });
 }
 
 export { coCreatorState };

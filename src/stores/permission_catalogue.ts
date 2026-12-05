@@ -1,4 +1,4 @@
-import { createResource, type Resource } from "solid-js";
+import { useHostQuery } from "../hooks/useHostQuery";
 import { commands } from "../ipc/commands";
 import type { PermissionEntry, PermissionGroup } from "../ipc/commands/dto_capabilities";
 
@@ -10,7 +10,7 @@ interface CataloguePermission {
 }
 
 /** A group of the Host's catalogue, in its order. */
-export interface CatalogueGroup {
+interface CatalogueGroup {
   name: string;
   permissions: CataloguePermission[];
 }
@@ -42,7 +42,6 @@ function load(): Promise<CatalogueGroup[]> {
 }
 
 /** The Host's permission catalogue for an editor: groups, labels and bits. */
-export function usePermissionCatalogue(): Resource<CatalogueGroup[]> {
-  const [catalogue] = createResource(load);
-  return catalogue;
+export function usePermissionCatalogue() {
+  return useHostQuery(() => true, load);
 }

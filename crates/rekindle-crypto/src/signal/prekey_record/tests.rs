@@ -42,7 +42,7 @@ fn fills(actions: &[PrekeyAction]) -> Vec<u32> {
 
 #[test]
 fn a_fresh_full_record_needs_nothing() {
-    assert!(plan_maintenance(NOW, &full(NOW - 1)).is_empty());
+    assert_eq!(plan_maintenance(NOW, &full(NOW - 1)).len(), 0);
 }
 
 #[test]
@@ -58,7 +58,7 @@ fn an_empty_record_is_minted_whole() {
 #[test]
 fn the_head_rotates_at_two_days() {
     let just_before = plan_maintenance(NOW, &full(NOW - SIGNED_ROTATE_AFTER_MS + 1));
-    assert!(just_before.is_empty());
+    assert_eq!(just_before.len(), 0);
     let mut local = full(NOW - 1);
     local.head = Some(head(NOW - SIGNED_ROTATE_AFTER_MS));
     assert_eq!(plan_maintenance(NOW, &local), [PrekeyAction::RotateHead]);
@@ -119,7 +119,7 @@ fn empty_slots_are_topped_up_below_the_watermark() {
             .collect::<BTreeMap<_, _>>(),
     };
     let at_watermark = u32::try_from(LOW_SLOT_WATERMARK).unwrap();
-    assert!(plan_maintenance(NOW, &live(at_watermark)).is_empty());
+    assert_eq!(plan_maintenance(NOW, &live(at_watermark)).len(), 0);
     let below = plan_maintenance(NOW, &live(at_watermark - 1));
     assert_eq!(
         fills(&below),

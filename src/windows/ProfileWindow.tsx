@@ -1,11 +1,10 @@
 import {
   type Component,
   createMemo,
-  createResource,
   createSignal,
   For,
   onCleanup,
-  onMount,
+  onSettled,
   Show,
 } from "solid-js";
 import { handleRemoveFriend } from "../actions/buddy.actions";
@@ -18,6 +17,7 @@ import VerifiedBadge from "../components/profile/VerifiedBadge";
 import StatusDot from "../components/status/StatusDot";
 import Titlebar from "../components/titlebar/Titlebar";
 import { subscribeProfilePresenceEvents } from "../handlers/presence-events.handlers";
+import { useHostQuery } from "../hooks/useHostQuery";
 import { useSafetyNumber } from "../hooks/useSafetyNumber";
 import { ICON_ACCOUNT_REMOVE, ICON_PHONE, ICON_SEND, ICON_VIDEO } from "../icons";
 import { startEventStream } from "../ipc/channels";
@@ -38,15 +38,17 @@ const ProfileWindow: Component = () => {
   const [confirmRemove, setConfirmRemove] = createSignal(false);
   const safety = useSafetyNumber(publicKey);
   // What the friend last shared (plan E7.2); empty when they share none.
-  const [gameTotals] = createResource(() => commands.getFriendGameTotals(publicKey));
+  const { value: gameTotals } = useHostQuery(() => publicKey, commands.getFriendGameTotals);
   // Their bio as they last sent it (plan E7.2), shown as plain text.
-  const [bio] = createResource(() => commands.getFriendBio(publicKey));
+  const { value: bio } = useHostQuery(() => publicKey, commands.getFriendBio);
   let unlistenPresence: Promise<import("@tauri-apps/api/event").UnlistenFn> | undefined;
 
-  onMount(() => {
-    hydrateState();
-    unlistenPresence = subscribeProfilePresenceEvents(publicKey);
-    void startEventStream(() => void hydrateState());
+  onSettled(() => {
+    void (() => {
+      hydrateState();
+      unlistenPresence = subscribeProfilePresenceEvents(publicKey);
+      void startEventStream(() => void hydrateState());
+    })();
   });
 
   onCleanup(() => {

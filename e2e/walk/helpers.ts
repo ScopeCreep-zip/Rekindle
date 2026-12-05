@@ -5,6 +5,7 @@
 // instead (platform/pointer_input.rs synthesises the full sequence).
 
 import { type Browser, Key } from "webdriverio";
+import { errorMessage } from "../../src/utils/error.ts";
 
 type El = Awaited<ReturnType<Browser["$"]>>;
 
@@ -232,6 +233,37 @@ export async function typeAndSend(b: Browser, selector: string, text: string): P
   // records are pending (FC3): send once they are held.
   await untilPublished(b, selector);
   const field = await shown(b, selector);
+  // A composer may be disabled while its conversation's send state settles
+  // (MessageInput: every control disabled with the Host's reason, never
+  // hidden). It is written to only once it is enabled and writable: a field
+  // that stays refused fails with the Host's served reason, never typed into
+  // (skins -wl on 724d6fe55: the group composer was still disabled just
+  // after its first message was seen).
+  let reason = "";
+  await waitUntil(
+    async () => {
+      const state = (await b.execute(
+        (el: HTMLInputElement | HTMLTextAreaElement) => {
+          const described = (el.getAttribute("aria-describedby") ?? "")
+            .split(/\s+/)
+            .map((id) => document.getElementById(id)?.textContent?.trim() ?? "")
+            .filter(Boolean)
+            .join(" ");
+          return {
+            writable: !el.disabled && !el.readOnly && el.getAttribute("aria-disabled") !== "true",
+            reason: el.getAttribute("aria-description") ?? described,
+          };
+        },
+        field as unknown as HTMLInputElement
+      )) as { writable: boolean; reason: string };
+      reason = state.reason;
+      return state.writable;
+    },
+    NET_WAIT_MS,
+    ""
+  ).catch(() => {
+    throw new Error(`${selector} stayed disabled: ${reason || "no reason served"}`);
+  });
   await typeInto(field, text);
   await waitUntil(
     async () => (await field.getValue()) === text,
@@ -399,5 +431,70 @@ export function identityBarState(b: Browser): Promise<string> {
     const label = document.querySelector(".identity-bar-name")?.textContent ?? "none";
     const focus = document.activeElement?.className || document.activeElement?.tagName || "none";
     return `field=${f ? JSON.stringify(f.value) : "gone"} focus=${focus} label=${JSON.stringify(label)} dialog=${!!document.querySelector(".intent-dialog")}`;
+  });
+}
+
+/**
+ * Where the window `b` is in stands in applying its skin (useSkin): what the
+ * Host serves it (`get_skin`), the sheet it links, whether the applied sheet
+ * is staged (`media="not all"`: every image decoded, waiting on native's
+ * layout snapshot) or not (decoding, or never told), and its layout. For a
+ * failure's text, so a stalled apply names its side.
+ */
+export async function skinPipeline(b: Browser, want?: string): Promise<string> {
+  const { served, rejected, link, loaded, staged, layout } = await b.execute(async () => {
+    const link = document.getElementById("rekindle-skin") as HTMLLinkElement | null;
+    const staged = Array.from(
+      document.querySelectorAll<HTMLLinkElement>('link[media="not all"]')
+    ).map((l) => l.getAttribute("href") ?? "");
+    const layout =
+      document.querySelector(".app-frame[data-skin-frame]")?.getAttribute("data-skin-layout") ??
+      "no skin frame";
+    const w = window as unknown as {
+      __TAURI_INTERNALS__: {
+        invoke(cmd: string, args: unknown): Promise<{ value: { tokensHref: string } }>;
+      };
+    };
+    const outcome = await w.__TAURI_INTERNALS__.invoke("get_skin", { id: null }).then(
+      (r) => ({ served: r.value.tokensHref, rejected: null }),
+      (e: unknown) => ({ served: null, rejected: e })
+    );
+    return {
+      ...outcome,
+      link: link?.getAttribute("href") ?? "none",
+      loaded: !link || !!link.sheet,
+      staged,
+      layout,
+    };
+  });
+  const answer = served ?? `get_skin failed: ${errorMessage(rejected)}`;
+  const target = want || answer;
+  const stage = staged.includes(target)
+    ? "staged (waiting on native's layout)"
+    : staged.length
+      ? `not staged; other sheets staged ${JSON.stringify(staged)}`
+      : "not staged (decoding, or never told)";
+  return `the Host serves ${answer}; linked ${link}${loaded ? "" : " (not loaded)"}; ${target} ${stage}; layout ${layout}`;
+}
+
+/**
+ * From now until the page reloads, record the window's `[tree-memory]`
+ * console lines (each kept and restored skin-tree place, with its key) and
+ * when they came (`performance.now()`), so a later failure can show every
+ * mount and pack switch before it, not only those after its own watch.
+ * Idempotent.
+ */
+export async function recordTreeMemory(b: Browser): Promise<void> {
+  await b.execute(() => {
+    const w = window as Window & { __treeMemoryLog?: { t: number; text: string }[] };
+    if (w.__treeMemoryLog) return;
+    const log: { t: number; text: string }[] = [];
+    w.__treeMemoryLog = log;
+    const info = console.info.bind(console);
+    console.info = (...args: unknown[]) => {
+      const text = args.map(String).join(" ");
+      if (text.startsWith("[tree-memory]")) log.push({ t: performance.now(), text });
+      info(...args);
+    };
   });
 }

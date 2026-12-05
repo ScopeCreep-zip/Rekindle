@@ -35,7 +35,7 @@ use std::io::{self, Write as _};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::sync::OnceLock;
 
-use rand::RngCore;
+use rand::Rng;
 use regex::{Captures, Regex};
 use tracing_subscriber::fmt::MakeWriter;
 
@@ -46,7 +46,7 @@ fn process_key() -> &'static [u8; 32] {
 
 fn random_key() -> [u8; 32] {
     let mut k = [0u8; 32];
-    rand::rngs::OsRng.fill_bytes(&mut k);
+    rand::rand_core::UnwrapErr(rand::rngs::SysRng).fill_bytes(&mut k);
     k
 }
 

@@ -4,25 +4,29 @@ import { asImageKind } from "../ipc/commands/system";
 import type { SettingsState } from "../stores/settings.store";
 import { setSettingsState } from "../stores/settings.store";
 import { addToast } from "../stores/toast.store";
+import { errorMessage } from "../utils/error";
 
 export async function handleLoadSettings(): Promise<void> {
   try {
     const prefs = await commands.getPreferences();
-    setSettingsState({
-      notifications: prefs.notificationsEnabled,
-      soundEnabled: prefs.notificationSound,
-      autoStart: prefs.autoStart,
-      startMinimized: prefs.startMinimized,
-      showGameActivity: prefs.gameDetectionEnabled,
-      autoAwayMinutes: prefs.autoAwayMinutes,
-      autoVolunteerRelayForNewFriends: prefs.autoVolunteerRelayForNewFriends ?? false,
-      ringtoneEnabled: prefs.ringtoneEnabled ?? true,
-      ringtoneVolume: prefs.ringtoneVolume ?? 0.4,
-      inCallDndAutoEnable: prefs.inCallDndAutoEnable ?? true,
-      notificationContent: prefs.notificationContent ?? "nameOnly",
+    setSettingsState((draft) => {
+      Object.assign(draft, {
+        notifications: prefs.notificationsEnabled,
+        soundEnabled: prefs.notificationSound,
+        autoStart: prefs.autoStart,
+        startMinimized: prefs.startMinimized,
+        showGameActivity: prefs.gameDetectionEnabled,
+        autoAwayMinutes: prefs.autoAwayMinutes,
+        autoVolunteerRelayForNewFriends: prefs.autoVolunteerRelayForNewFriends ?? false,
+        ringtoneEnabled: prefs.ringtoneEnabled ?? true,
+        ringtoneVolume: prefs.ringtoneVolume ?? 0.4,
+        inCallDndAutoEnable: prefs.inCallDndAutoEnable ?? true,
+        notificationContent: prefs.notificationContent ?? "nameOnly",
+      });
     });
   } catch (e) {
-    console.error("Failed to load settings:", e);
+    // A refusal is shown in the Host's words, never swallowed.
+    addToast(`Settings not read: ${String(e)}`, "error");
   }
 }
 
@@ -60,9 +64,11 @@ export async function handleSaveSettings(settings: Partial<SettingsState>): Prom
       }),
     };
     await commands.setPreferences(updated);
-    setSettingsState(settings);
+    setSettingsState((draft) => {
+      Object.assign(draft, settings);
+    });
   } catch (e) {
-    console.error("Failed to save settings:", e);
+    addToast(`Settings not changed: ${String(e)}`, "error");
   }
 }
 
@@ -71,9 +77,11 @@ export async function handleSaveSettings(settings: Partial<SettingsState>): Prom
 export async function handleSetAutoAway(minutes: number): Promise<void> {
   try {
     const prefs = await commands.setAutoAway(minutes);
-    setSettingsState({ autoAwayMinutes: prefs.autoAwayMinutes });
+    setSettingsState((draft) => {
+      Object.assign(draft, { autoAwayMinutes: prefs.autoAwayMinutes });
+    });
   } catch (e) {
-    console.error("Failed to set auto-away:", e);
+    addToast(`Auto-away not changed: ${errorMessage(e)}`, "error");
   }
 }
 
@@ -82,7 +90,9 @@ export async function handleSetAutoAway(minutes: number): Promise<void> {
 export async function handleSetGameDetection(enabled: boolean): Promise<void> {
   try {
     const prefs = await commands.setGameDetection(enabled);
-    setSettingsState({ showGameActivity: prefs.gameDetectionEnabled });
+    setSettingsState((draft) => {
+      Object.assign(draft, { showGameActivity: prefs.gameDetectionEnabled });
+    });
   } catch (e) {
     addToast(`Game detection not changed: ${String(e)}`, "error");
   }
@@ -105,13 +115,14 @@ export async function handleSetAvatar(avatarData: number[], mime: string): Promi
   }
 }
 
-export async function handleCheckForUpdates(): Promise<boolean> {
+/// Whether an update is available; `null` when the check failed, which is
+/// shown in the Host's words (never read as "up to date").
+export async function handleCheckForUpdates(): Promise<boolean | null> {
   try {
-    const available = await commands.checkForUpdates();
-    return available;
+    return await commands.checkForUpdates();
   } catch (e) {
-    console.error("Failed to check for updates:", e);
-    return false;
+    addToast(`Update check failed: ${String(e)}`, "error");
+    return null;
   }
 }
 
@@ -119,21 +130,16 @@ export async function handleGetNetworkStatus(): Promise<NetworkStatus | null> {
   try {
     return await commands.getNetworkStatus();
   } catch (e) {
-    console.error("Failed to get network status:", e);
+    addToast(`Network status not read: ${String(e)}`, "error");
     return null;
   }
 }
 
-export async function handleGetGameStatus(): Promise<{
-  gameId: number;
-  gameName: string;
-  elapsedSeconds: number;
-  serverAddress: string | null;
-} | null> {
+export async function handleGetGameStatus(): ReturnType<typeof commands.getGameStatus> {
   try {
     return await commands.getGameStatus();
   } catch (e) {
-    console.error("Failed to get game status:", e);
+    addToast(`Game status not read: ${String(e)}`, "error");
     return null;
   }
 }

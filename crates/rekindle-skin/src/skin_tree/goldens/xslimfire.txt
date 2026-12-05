@@ -38,13 +38,13 @@ StatusEdit StatusText target [0, -5, 180, 22] art [0, 5, 180, 14] Spacing
 DownArrow StatusList target [0, -3, 44, 24] art [0, 3, 44, 17] Size
 MenuBar MenuBar
   XfireMenuText MenuTitle label "Rekindle"
-    XfireMenuTextT Part
+    XfireMenuTextT Part label "Rekindle"
     FileMenu Part target [0, -6, 50, 24] art [0, 6, 50, 12] Size
   ToolsMenuText MenuTitle label "Tools"
-    ToolsMenuTextT Part
+    ToolsMenuTextT Part label "Tools"
     ToolsMenu Part target [0, -7, 34, 24] art [0, 7, 34, 12] Size
   HelpMenuText MenuTitle label "Help"
-    HelpMenuTextT Part
+    HelpMenuTextT Part label "Help"
     HelpMenu Part target [0, -7, 28, 24] art [0, 7, 28, 12] Size
 AdArea Decor
   AdView AdArea
@@ -67,7 +67,7 @@ popup MainInfoViewPopup
   InfoBottomRow Decor
     InfoBottomRowBG Decor
     InfoJoinGameButton Button target [0, -1, 38, 24] art [0, 1, 38, 21] Size
-    InfoJoinChatTab ButtonBar
+    InfoJoinChatTab ButtonBar (page art)
       InfoHostChatButton Button target [0, -1, 38, 24] art [0, 1, 38, 21] Size
       InfoJoinChatButton Button target [0, -1, 38, 24] art [0, 1, 38, 21] Size
       InfoLeaveChatButton Button target [0, -1, 38, 24] art [0, 1, 38, 21] Size

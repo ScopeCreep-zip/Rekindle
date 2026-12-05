@@ -94,7 +94,10 @@ fn a_members_op_of_an_unknown_kind_quarantines_the_community() {
     // Held quarantined after the rebuild records its fate: shown once.
     let mut kept = held;
     kept.last_mut().unwrap().fate = OpFate::Quarantined;
-    assert!(newly_uninterpretable(ANCHOR, &kept, &outcome.state).is_empty());
+    assert_eq!(
+        newly_uninterpretable(ANCHOR, &kept, &outcome.state).len(),
+        0
+    );
 }
 
 #[test]
@@ -107,6 +110,6 @@ fn an_unknown_op_not_signed_by_a_member_quarantines_nothing() {
     for op in [forged, foreign] {
         let mut held = world.held.clone();
         held.push(op);
-        assert!(newly_uninterpretable(ANCHOR, &held, &world.state).is_empty());
+        assert_eq!(newly_uninterpretable(ANCHOR, &held, &world.state).len(), 0);
     }
 }

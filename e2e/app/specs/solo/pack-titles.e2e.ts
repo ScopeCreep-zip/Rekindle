@@ -1,0 +1,199 @@
+// Lead (s54combat): a pack's menu and view titles draw the Host's words.
+// Combat's menu titles (Rekindle, Tools, Help; the chat window's System,
+// Actions, Help) were blank in its authored layout, and its `ConsoleText`
+// captions (friends, servers, files) drew nothing in either layout. The Host
+// now serves their labels, and every menu trigger's accessible name
+// (`ShellNode.menuNames`); the shell draws the label in its authored box and
+// names the trigger from the Host, with no name of its own (no ART_NAME).
+// xSLIMFIRE lays each menu title's words twice when authored (`*MenuText`
+// and its `*MenuTextT` second ink); reflowed, the words are drawn once and
+// every press part stays.
+
+import { browser, expect } from "@wdio/globals";
+import { switchTo } from "../../../walk/helpers.ts";
+import { BUDDY, closeSettings, openSettings, SETTINGS } from "../../../walk/nav.ts";
+import { type Peer, startFleet, stopFleet } from "../../fleet.ts";
+import { createIdentity, newUser, openChat, type User } from "../../journeys.ts";
+import { applySkin, skinShown } from "../../journeys_skins.ts";
+import { shot } from "../../shots.ts";
+import { builtinPacks } from "../../skin-pack.ts";
+import { befriendFleet } from "../../social.ts";
+import {
+  layAuthored,
+  nativeWayland,
+  servedMode,
+  sizeWindow,
+  skinLayoutShown,
+} from "../../windows.ts";
+
+/** What the window draws of its titles: each drawn title's words, and each menu trigger's name. */
+interface Titles {
+  menuTitles: string[];
+  viewTitles: string[];
+  /** Drawn titles whose words are blank or not painted. */
+  blank: string[];
+  /** Menu triggers with no accessible name. */
+  unnamed: string[];
+}
+
+async function titles(): Promise<Titles> {
+  return (await browser.execute(() => {
+    const shown = (e: Element): boolean =>
+      !e.closest("[hidden]") && e.getBoundingClientRect().width > 0;
+    // Painted: a box of at least 4 px inside the window, visible, opaque ink.
+    const painted = (e: HTMLElement): boolean => {
+      const r = e.getBoundingClientRect();
+      const cs = getComputedStyle(e);
+      return (
+        r.width >= 4 &&
+        r.height >= 4 &&
+        r.right > 0 &&
+        r.left < innerWidth &&
+        r.bottom > 0 &&
+        r.top < innerHeight &&
+        cs.visibility === "visible" &&
+        cs.opacity !== "0" &&
+        cs.color !== "rgba(0, 0, 0, 0)"
+      );
+    };
+    const words = (sel: string, blank: string[]): string[] =>
+      Array.from(document.querySelectorAll<HTMLElement>(sel))
+        .filter(shown)
+        .flatMap((n) => {
+          const text = n.querySelector<HTMLElement>(
+            ":scope > .skin-node-label .skin-node-label-text"
+          );
+          const said = (text?.textContent ?? "").trim();
+          if (!text || said === "" || !painted(text)) {
+            // A bitmap title draws its pack art instead (its name is the trigger's).
+            if (!text && getComputedStyle(n).backgroundImage.includes("skin://")) return [];
+            blank.push(`${n.dataset.skinNode} (${n.dataset.skinRole})`);
+            return [];
+          }
+          return [said];
+        });
+    const blank: string[] = [];
+    const menuTitles = words('.skin-tree [data-skin-role="menuTitle"]', blank);
+    const viewTitles = words('.skin-tree [data-skin-role^="viewTitle:"]', blank);
+    const unnamed = Array.from(document.querySelectorAll<HTMLElement>(".skin-tree .skin-menu"))
+      .filter(shown)
+      .filter((t) => !(t.getAttribute("aria-label") ?? "").trim())
+      .map((t) => t.dataset.skinNode ?? "?");
+    return { menuTitles, viewTitles, blank, unnamed };
+  })) as Titles;
+}
+
+/** Apply `file`'s pack from Settings and come back to the buddy list showing it. */
+async function apply(me: User, file: string): Promise<string> {
+  const pack = builtinPacks().find((p) => p.file === file);
+  if (!pack) throw new Error(`no built-in pack ${file}`);
+  await switchTo(browser, BUDDY);
+  await openSettings(browser, "Appearance");
+  const href = await applySkin(browser, me, pack.name);
+  await switchTo(browser, SETTINGS);
+  await closeSettings(browser);
+  await switchTo(browser, BUDDY);
+  await skinShown(browser, href);
+  return href;
+}
+
+describe("a pack's menu and view titles draw the Host's words (s54combat)", function () {
+  this.timeout(1_200_000);
+  const me: User = { ...newUser("packtitles"), displayName: "Ari" };
+  let peers: Peer[] = [];
+
+  before(async () => {
+    await createIdentity(browser, me);
+    peers = await startFleet(["Cara"]);
+    await befriendFleet(browser, me, peers);
+  });
+
+  after(async () => {
+    await stopFleet(peers);
+  });
+
+  // Linux s54combat: Combat's titles drew no words. In every pack, the
+  // buddy list's and chat window's drawn titles show their words and each
+  // menu trigger has the Host's name (a window laid reflowed is checked so
+  // by layAuthored, never passed silently).
+  for (const pack of builtinPacks()) {
+    it(`${pack.file}: the buddy list's and chat window's titles show their words, each menu named by the Host`, async () => {
+      const href = await apply(me, pack.file);
+      const found: string[] = [];
+      const check = async (where: string): Promise<void> => {
+        if (!(await layAuthored(browser, `${pack.file} ${where} titles`))) return;
+        const got = await titles();
+        console.log(`[titles] ${pack.file} ${where}: ${JSON.stringify(got)}`);
+        await shot(`${pack.file}-${where}-titles`);
+        for (const b of got.blank) found.push(`${where}: blank title ${b}`);
+        for (const u of got.unnamed) found.push(`${where}: unnamed menu ${u}`);
+      };
+      await check("buddy");
+      await openChat(browser, "Cara");
+      await skinShown(browser, href);
+      await check("chat");
+      await browser.closeWindow();
+      expect(found).toEqual([]);
+    });
+  }
+
+  // Linux skc37: reflowed, menu titles were drawn twice (a title and its
+  // text layer). In every pack's reflowed buddy list no words are drawn
+  // twice for different actions (two controls for one action keep theirs,
+  // as the Host's rule says), and a pack's menus keep their triggers. On
+  // native Wayland the window keeps its size: where that lays reflowed it is
+  // checked so, and otherwise the size must ask for the authored layout it
+  // lays (ADR 0024), never a silent pass.
+  for (const pack of builtinPacks()) {
+    it(`${pack.file}: reflowed, each menu title's words are drawn once, every menu kept`, async () => {
+      await apply(me, pack.file);
+      const size = await browser.getWindowSize();
+      if (nativeWayland(browser)) {
+        const view = (await browser.execute(() => ({
+          width: innerWidth,
+          height: innerHeight,
+        }))) as {
+          width: number;
+          height: number;
+        };
+        const served = await servedMode(browser, view);
+        if (!served) throw new Error(`${pack.file}: the buddy list lays no skin tree`);
+        await skinLayoutShown(browser, served.want, `${pack.file} kept (${served.why})`);
+        if (served.want === "authored") return;
+      } else {
+        await sizeWindow(browser, { width: 220, height: 320 });
+        await skinLayoutShown(browser, "reflowed", `${pack.file} squeezed`);
+      }
+      const got = (await browser.execute(() => {
+        const shown = (e: Element): boolean =>
+          !e.closest("[hidden]") && e.getBoundingClientRect().width > 0;
+        const words = new Map<string, Set<string>>();
+        for (const t of Array.from(
+          document.querySelectorAll<HTMLElement>(".skin-reflow .skin-node-label-text")
+        ).filter(shown)) {
+          const w = (t.textContent ?? "").trim().toLowerCase();
+          if (!w) continue;
+          const owner = t.closest<HTMLElement>("[data-skin-node]");
+          const run =
+            owner?.closest<HTMLElement>("[data-skin-action]")?.dataset.skinAction ??
+            owner?.dataset.skinNode ??
+            "";
+          words.set(w, (words.get(w) ?? new Set()).add(run));
+        }
+        const twice = [...words].filter(([, runs]) => runs.size > 1).map(([w]) => w);
+        const menus = Array.from(
+          document.querySelectorAll<HTMLElement>('.skin-reflow [data-skin-role="menuTitle"]')
+        ).filter(shown).length;
+        const triggers = Array.from(
+          document.querySelectorAll<HTMLElement>(".skin-reflow .skin-menu")
+        ).filter(shown).length;
+        return { twice, menus, triggers };
+      })) as { twice: string[]; menus: number; triggers: number };
+      console.log(`[titles] ${pack.file} reflowed: ${JSON.stringify(got)}`);
+      await shot(`${pack.file}-reflowed-titles`);
+      if (!nativeWayland(browser)) await sizeWindow(browser, size);
+      expect(got.twice).toEqual([]);
+      if (got.menus > 0) expect(got.triggers).toBeGreaterThan(0);
+    });
+  }
+});

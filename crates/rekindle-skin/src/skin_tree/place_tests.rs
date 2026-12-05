@@ -95,8 +95,9 @@ fn every_builtin_serves_a_reachable_communities_view() {
     for b in &builtin::PACKS {
         let main = served_main(b.id);
         let open = openers(&main);
-        assert!(
-            !open.is_empty(),
+        assert_ne!(
+            open.len(),
+            0,
             "{}: nothing opens the Communities view",
             b.id
         );
@@ -182,6 +183,7 @@ fn bare(views_group: Option<u16>) -> WindowLayout {
     };
     let mut l = frame();
     l.tree = Some(SkinTree {
+        restored_status_controls: Vec::new(),
         outsets: Z,
         root: vec![views],
     });

@@ -85,12 +85,12 @@ const ChannelOverwriteEditor: Component<ChannelOverwriteEditorProps> = (props) =
         </select>
       </div>
       <Show when={overwriteTargetId()}>
-        <Show when={catalogue.error}>
+        <Show when={catalogue.error()}>
           <div class="settings-hint" role="status">
-            Couldn't load the permission list: {errorMessage(catalogue.error)}
+            Couldn't load the permission list: {errorMessage(catalogue.error())}
           </div>
         </Show>
-        <Show when={catalogue.loading}>
+        <Show when={catalogue.loading()}>
           <div class="settings-hint" role="status">
             Loading permissions…
           </div>
@@ -99,7 +99,7 @@ const ChannelOverwriteEditor: Component<ChannelOverwriteEditorProps> = (props) =
           <span class="overwrite-perm-header">Permission</span>
           <span class="overwrite-perm-header">Allow</span>
           <span class="overwrite-perm-header">Deny</span>
-          <For each={catalogue() ?? []}>
+          <For each={catalogue.value() ?? []}>
             {(category) => (
               <For each={category.permissions}>
                 {(perm) => (

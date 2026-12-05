@@ -24,25 +24,30 @@ use rekindle_types::dto::skin_tree::{
     ContentFit, NodeArt, NodePiece, NodePieces, NodeRole, NodeSpan, PieceSlot, SkinNode, SkinTree,
 };
 
-use super::anchor::{axis, chain, outer_for, Sibs, Sizes, X, Y};
+use super::anchor::{chain, outer_for, Sibs, Sizes, X, Y};
 use super::anchor_client::{client_box, client_inset, to_tile};
 use super::clip::{clip, Art, Images};
 use super::content::{self, Link};
 use super::fit::fit;
+use super::import_sizing::root_size_hints;
 use super::layer::layer_of;
 use super::outdent;
 use super::passes::{by_view, pages, qualify, rows_by_view, tab_views};
+use super::place_order::{place, Lay};
 use super::roles::{check_grip, role, with_implied, Facts, Role};
-use super::triggers::{self, Pack};
+use super::{
+    triggers::{self, Pack},
+    view_title, wired,
+};
 use crate::import::tree::Node;
 use crate::import::xfire_xml::title::{component_pieces, Decode};
 use crate::import::ImportError;
 use crate::shape;
 
 /// The package images the tree adds, by path.
-pub(super) type Files = BTreeMap<String, Vec<u8>>;
+pub(crate) type Files = BTreeMap<String, Vec<u8>>;
 
-pub(super) fn bad(detail: impl Into<String>) -> ImportError {
+pub(crate) fn bad(detail: impl Into<String>) -> ImportError {
     ImportError::Format {
         file: "skin tree".to_owned(),
         detail: detail.into(),
@@ -101,22 +106,22 @@ struct Read<'n> {
     fit: Option<ContentFit>,
 }
 
-pub(super) struct Walk<'a> {
-    pub(super) window: SkinWindow,
-    pub(super) by_name: BTreeMap<String, &'a Node>,
-    pub(super) piece: Decode<'a>,
-    pub(super) files: Files,
+pub(crate) struct Walk<'a> {
+    pub(crate) window: SkinWindow,
+    pub(crate) by_name: BTreeMap<String, &'a Node>,
+    pub(crate) piece: Decode<'a>,
+    pub(crate) files: Files,
     /// The images `files` were encoded from, by path (lead decision 15
     /// crops them).
-    pub(super) images: Images,
+    pub(crate) images: Images,
     /// Each tab control's path of child indices and its `ControlGroupId`.
-    pub(super) groups: Vec<(Vec<usize>, String)>,
+    pub(crate) groups: Vec<(Vec<usize>, String)>,
     /// The pack's `<Popups>` tile names, lowercased.
-    pub(super) popups: BTreeSet<String>,
+    pub(crate) popups: BTreeSet<String>,
     /// Every control group the pack's components declare.
-    pub(super) group_ids: triggers::Groups,
+    pub(crate) group_ids: triggers::Groups,
     /// The art file prefix: a popup's name, so its art never meets the window's.
-    pub(super) prefix: String,
+    pub(crate) prefix: String,
 }
 
 impl Walk<'_> {
@@ -232,6 +237,7 @@ impl Walk<'_> {
         Ok(Some(NodeArt {
             normal,
             states,
+            size_only: false,
             refused: None,
         }))
     }
@@ -278,10 +284,12 @@ impl Walk<'_> {
         // fixed tile above its art (Classic's `MainTitleBar` `MinHeight="51"`
         // over 47 px art, `xfirecomponents.xml:65-69`: 51 tall, so
         // `GripperTopLeft` `Y="MainTitleBar.Bottom-15"` lands at y 36).
-        let wh = (
-            wh.0.max(limit_of(comp, "MinWidth").unwrap_or(0)),
-            wh.1.max(limit_of(comp, "MinHeight").unwrap_or(0)),
-        );
+        // So does the tile's own (Onyx's centred `TabButtonArea`
+        // `MinWidth="194"`, its four 47 px buttons, `mainwindow.xml:88`;
+        // StealthX's popup `ButtonArea` `MinWidth="110"`, `popups.xml:28`).
+        let limit = |key| limit_of(comp, key).max(limit_of(Some(tile), key));
+        let (w, h) = (limit("MinWidth"), limit("MinHeight"));
+        let wh = (wh.0.max(w.unwrap_or(0)), wh.1.max(h.unwrap_or(0)));
         let children: Vec<String> = tile
             .children_named("Tile")
             .filter_map(|t| {
@@ -290,6 +298,11 @@ impl Walk<'_> {
                     .map(str::to_owned)
             })
             .collect();
+        let pack = Pack {
+            popups: &self.popups,
+            groups: &self.group_ids,
+        };
+        let own_triggers = triggers::read(tile, comp, &id, &pack);
         let facts = Facts {
             has_art: !pieces.is_empty(),
             class: comp.and_then(|c| c.attr_ci("Class")),
@@ -300,7 +313,18 @@ impl Walk<'_> {
             .then(|| super::chat_roles::role(&id, component, parent, &facts))
             .flatten();
         let role = chat
+            .or_else(|| {
+                view_title::authored(
+                    comp,
+                    facts.has_art,
+                    parent.map(Role::shown),
+                    own_triggers.as_deref().unwrap_or_default(),
+                )
+                .map(Role::Shows)
+            })
             .or_else(|| role(&id, component, parent, &facts))
+            .or_else(|| wired::role(&facts, own_triggers.as_deref().unwrap_or_default()))
+            .or_else(|| wired::text_role(&facts, comp, self.window == SkinWindow::Chat))
             .ok_or_else(|| {
                 bad(format!(
                     "{id}: component {} has no role",
@@ -312,19 +336,15 @@ impl Walk<'_> {
             .and_then(|c| c.attr_ci("ControlGroupId"))
             .or(tile.attr_ci("ControlGroupId"))
             .map(|g| g.trim().to_owned());
-        let pack = Pack {
-            popups: &self.popups,
-            groups: &self.group_ids,
-        };
         // A slot is a box the shell mounts its own control into (plan
         // SK17-2): the pack's engine triggers on it (the InfoView toggle's
         // `LaunchSkin` of a chat popup) are the control's, not the box's.
         let triggers = if matches!(role.shown(), NodeRole::Slot(_)) {
             Vec::new()
         } else {
-            triggers::read(tile, comp, &id, &pack)?
+            own_triggers?
         };
-        check_grip(&id, component, &triggers).map_err(bad)?;
+        check_grip(&id, component, &children, &triggers).map_err(bad)?;
         let fit = content::fit_of(comp, !pieces.is_empty());
         Ok(Read {
             tile,
@@ -343,7 +363,7 @@ impl Walk<'_> {
     /// `node`'s tiles: placed in as many passes as their references need
     /// (Symbiosis's `ResizeTop` names `ResizeGripperTR`, the next tile),
     /// each against its siblings and `outer`, the names its parent sees.
-    pub(super) fn walk(
+    pub(crate) fn walk(
         &mut self,
         node: &Node,
         parent: Option<&Role>,
@@ -359,37 +379,22 @@ impl Walk<'_> {
             .iter()
             .map(|t| (t.id.to_ascii_lowercase(), t.wh))
             .collect();
-        let mut placed: Vec<Option<(NodeSpan, NodeSpan)>> = vec![None; tiles.len()];
-        loop {
-            let mut progress = false;
-            let mut first_err = None;
-            for (i, t) in tiles.iter().enumerate() {
-                if placed[i].is_some() {
-                    continue;
-                }
-                let refs = (&names, &sizes);
-                let slot = matches!(t.role.shown(), NodeRole::Slot(_));
-                // A tile of the window's own layout, not of a nested tile.
-                let kind = (slot, path.is_empty());
-                let xy = axis(t.tile, &X, t.wh.0, t.max.0, kind, refs)
-                    .and_then(|x| Ok((x, axis(t.tile, &Y, t.wh.1, t.max.1, kind, refs)?)));
-                match xy {
-                    Ok(xy) => {
-                        names.insert(t.id.to_ascii_lowercase(), xy.clone());
-                        placed[i] = Some(xy);
-                        progress = true;
-                    }
-                    Err(e) => {
-                        first_err.get_or_insert_with(|| bad(format!("{}: {e}", t.id)));
-                    }
-                }
-            }
-            match first_err {
-                None => break,
-                Some(e) if !progress => return Err(e),
-                Some(_) => {}
-            }
-        }
+        let lays: Vec<Lay<'_>> = tiles
+            .iter()
+            .map(|t| Lay {
+                id: &t.id,
+                tile: t.tile,
+                wh: t.wh,
+                max: t.max,
+                slot: matches!(t.role.shown(), NodeRole::Slot(_)),
+            })
+            .collect();
+        let placed: Vec<Option<(NodeSpan, NodeSpan)>> =
+            // The window's own layout's tiles, not a nested tile's.
+            place(&lays, &mut names, &sizes, path.is_empty())?
+                .into_iter()
+                .map(Some)
+                .collect();
         // Plan SK15b: the chains on a content text stay symbolic in the
         // node; its children and the names they see use the laid spans.
         let mut kept: Vec<(NodeSpan, NodeSpan)> = placed
@@ -509,6 +514,9 @@ pub fn add(
             by_name.entry(name.to_ascii_lowercase()).or_insert(c);
         }
     }
+    let laid = super::status_field::add(window, layout, &by_name)?;
+    let layout_source = layout;
+    let layout = laid.as_ref().unwrap_or(layout);
     let popups = components
         .iter()
         .filter(|n| n.name.eq_ignore_ascii_case("Popups"))
@@ -529,6 +537,7 @@ pub fn add(
         prefix: String::new(),
     };
     let mut tree = SkinTree {
+        restored_status_controls: Vec::new(),
         outsets: Insets {
             top: 0,
             right: 0,
@@ -550,13 +559,20 @@ pub fn add(
     };
     outdent::clip_window(&mut tree.root, &mut art)?;
     clip(&mut tree.root, ((None, None), [Some(0); 2]), &mut art)?;
-    let window = layout.attr_ci("Component").unwrap_or("MainWindow");
-    let declared = walk.by_name.get(&window.to_ascii_lowercase()).copied();
+    if laid.is_some() {
+        let status = crate::import::status_controls::omitted(layout_source, components);
+        walk.files.extend(crate::import::status_controls::restore(
+            &mut tree, &status, &piece,
+        )?);
+    }
+    let component = layout.attr_ci("Component").unwrap_or("MainWindow");
+    let declared = walk.by_name.get(&component.to_ascii_lowercase()).copied();
     let pack_min = (
         limit_of(declared, "MinWidth").unwrap_or(0),
         limit_of(declared, "MinHeight").unwrap_or(0),
     );
     fit(&mut tree, pack_min, rows, &mut built.0)?;
+    built.0.size_hints = root_size_hints(declared, tree.outsets)?;
     if tree
         .boxes(0, 0)
         .iter()
@@ -572,6 +588,13 @@ pub fn add(
     super::popup::add(&walk, (layout, components), &tree, built)?;
     content::restore(&mut tree, held)?;
     built.1.extend(walk.files);
+    super::state_art::assign(&mut tree.root, None);
+    for popup in built.0.popups.values_mut() {
+        super::state_art::assign(&mut popup.tree.root, None);
+    }
     built.0.tree = Some(tree);
+    if window == SkinWindow::Main {
+        crate::shape::paint::deduplicate_legacy_frame(&mut built.0, &built.1);
+    }
     Ok(())
 }

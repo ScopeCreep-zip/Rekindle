@@ -110,5 +110,5 @@ fn no_text_control_lies_under_art_only_nodes_in_any_builtin() {
             }
         }
     }
-    assert!(out.is_empty(), "{} covered:\n{}", out.len(), out.join("\n"));
+    assert_eq!(out.len(), 0, "{} covered:\n{}", out.len(), out.join("\n"));
 }

@@ -1,4 +1,4 @@
-import { type Component, createMemo, For, onMount, Show } from "solid-js";
+import { type Component, createMemo, For, onSettled, Show } from "solid-js";
 import {
   handleHydrateRelayState,
   handleRevokeRelay,
@@ -13,8 +13,10 @@ import { settingsState } from "../../stores/settings.store";
 /// which friends we relay for, which friends offer to relay for us, and
 /// lets the user toggle volunteering per friend.
 const RelaySettingsSection: Component = () => {
-  onMount(() => {
-    handleHydrateRelayState();
+  onSettled(() => {
+    void (() => {
+      handleHydrateRelayState();
+    })();
   });
 
   const toggleAutoVolunteer = (): void => {

@@ -32,6 +32,7 @@ fn every_built_in_skin_routes_its_notifications_control_to_the_inbox() {
             window: window.into(),
             node,
             action,
+            view: None,
         };
         let Ok(Resolved::Run { run, .. }) = resolve(&skin, &Reads::default(), request) else {
             panic!("the notifications control did not resolve to a shell operation");
@@ -104,10 +105,15 @@ fn every_built_in_skin_routes_its_notifications_control_to_the_inbox() {
 
 /// `SearchFor` pressed in `window` (SK2-G §8), as `resolve` maps it.
 fn search_for(skin: &SkinState, window: &str) -> SkinRun {
+    search_action(skin, window, A::SearchFor, None)
+}
+
+fn search_action(skin: &SkinState, window: &str, action: A, view: Option<EngineView>) -> SkinRun {
     let pressed = IpcRequest::RunSkinAction {
         window: window.into(),
         node: "SearchButton".into(),
-        action: A::SearchFor,
+        action,
+        view,
     };
     match resolve(skin, &Reads::default(), pressed) {
         Ok(Resolved::Run { run, .. }) => run,
@@ -121,6 +127,25 @@ fn open_search(scope: LocalSearchScope) -> SkinRun {
 
 fn show(views: &Views, window: &str, view: EngineView) {
     views.record(window, &SkinRun::Shell(ShellOp::ShowView(view)), None);
+}
+
+#[test]
+fn search_uses_the_view_shown_by_the_buddy_list_skin_tree() {
+    let skin = SkinState::default();
+    show(&skin.views, "buddy-list", EngineView::Friends);
+    assert_eq!(
+        search_action(&skin, "buddy-list", A::SearchFor, Some(EngineView::Servers)),
+        open_search(LocalSearchScope::Servers)
+    );
+    assert_eq!(
+        search_action(
+            &skin,
+            "buddy-list",
+            A::DownloadInfo,
+            Some(EngineView::Files)
+        ),
+        open_search(LocalSearchScope::Files)
+    );
 }
 
 #[test]

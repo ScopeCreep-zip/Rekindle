@@ -70,6 +70,11 @@ fn chat_trees_match_their_goldens() {
         ("alloy", include_str!("goldens/chat-alloy.txt")),
         ("simple-x", include_str!("goldens/chat-simple-x.txt")),
         ("xglow", include_str!("goldens/chat-xglow.txt")),
+        ("total-chaos", include_str!("goldens/chat-total-chaos.txt")),
+        (
+            "xfire-classic",
+            include_str!("goldens/chat-xfire-classic.txt"),
+        ),
     ];
     // Every pack is compared before failing, each differing tree in the
     // message whole, so one run regenerates them all.
@@ -80,11 +85,42 @@ fn chat_trees_match_their_goldens() {
             wrong.push(format!("=== chat-{id} begin\n{got}=== chat-{id} end"));
         }
     }
-    assert!(
-        wrong.is_empty(),
+    assert_eq!(
+        wrong.len(),
+        0,
         "chat trees differ from their goldens:\n{}",
         wrong.join("\n")
     );
+}
+
+#[test]
+fn total_chaos_chat_uses_the_packs_stacked_frame_and_conversation_slots() {
+    let layout = chat_layout("total-chaos");
+    assert_eq!(layout.tiles.len(), 0, "the tree draws the frame rows");
+    let tree = layout.tree.as_ref().unwrap();
+    let minimum = min_window(&layout);
+    assert!(minimum.0 >= 470 && minimum.1 >= 380);
+    for (w, h) in [minimum, (900, 650)] {
+        let boxes = tree.boxes(w, h);
+        let row = |id| boxes.iter().find(|(node, _)| node.id == id).unwrap().1;
+        let title = row("ChatMainTitleBar");
+        let middle = row("ChatMiddle");
+        let bottom = row("ChatBottom");
+        assert_eq!(title[1] + title[3], middle[1]);
+        assert_eq!(middle[1] + middle[3], bottom[1]);
+        for key in [SlotKey::ChatArea, SlotKey::ChatEdit] {
+            let bounds = one(tree, w, h, NodeRole::Slot(key), "total-chaos");
+            assert_eq!(bounds[0] - middle[0], 50);
+            assert_eq!(middle[0] + middle[2] - bounds[0] - bounds[2], 50);
+            assert!(bounds[3] > 0);
+        }
+        let area = row("ChatArea");
+        let edit = row("ChatEdit");
+        assert_eq!(edit[1], area[1] + area[3] + 1);
+        assert_eq!(edit[1] + edit[3], bottom[1] - 6);
+        one(tree, w, h, NodeRole::Slot(SlotKey::ChatSend), "total-chaos");
+    }
+    assert!(layout.popups.contains_key("ChatInfoPopup"));
 }
 
 /// The title strip at the pack's own coordinates: Onyx's `MainTitleBar`
@@ -399,7 +435,7 @@ fn the_chat_title_is_the_packs_text_point_in_its_title_strip() {
             .copied()
             .unwrap();
         let held: Vec<_> = node.children.iter().map(|c| &c.id).collect();
-        assert!(held.is_empty(), "{id}: title {} holds {held:?}", node.id);
+        assert_eq!(held.len(), 0, "{id}: title {} holds {held:?}", node.id);
         let leaf = match id {
             "alloy" | "simple-x" | "xglow" => Some("UserNameText"),
             "xslimfire" => Some("ChatUserNameText"),
@@ -433,11 +469,19 @@ fn stacks(nodes: &[SkinNode], at: &mut Vec<(i16, usize)>, out: &mut Vec<Vec<(i16
     }
 }
 
+/// The node at the sibling indices of `path` (from [`stacks`]).
+fn at_path<'a>(root: &'a [SkinNode], path: &[(i16, usize)]) -> &'a SkinNode {
+    let (first, rest) = path.split_first().unwrap();
+    rest.iter()
+        .fold(&root[first.1], |n, &(_, i)| &n.children[i])
+}
+
 /// Plan SK17 (round 34: Alloy's blank pane, Simple X's missing presence
 /// row): the message list and the composer are the engine's child
 /// windows, drawn over the skin's painted tiles, so each paints above
-/// every art node its box meets (Alloy's `MainTitleBar` and `Middle`,
-/// Simple X's 70 px title bar art), at the served minimum and 1200x900.
+/// every art-only node its box meets (Alloy's `MainTitleBar` and `Middle`,
+/// Simple X's 70 px title bar art), at the served minimum and 1200x900;
+/// a control it meets keeps the pack's order.
 /// Every node is its own stacking level, so the order is decided where
 /// the two nodes' ancestries part.
 #[test]
@@ -462,6 +506,17 @@ fn the_chat_area_and_composer_draw_above_the_art_they_meet() {
                         continue;
                     };
                     if art.art.is_some() && super::validate::overlap(*sb, *ab) {
+                        // Where the ancestries part, the art's side: a
+                        // control there keeps the pack's order, never
+                        // hidden under the view (Onyx's `FileMenu` meets
+                        // the top 4 px of its `ChatArea` and stays above it).
+                        let side = at_path(&t.root, &pa[..=d]);
+                        if super::text_top::subtree(side)
+                            .into_iter()
+                            .any(super::text_top::takes_input)
+                        {
+                            continue;
+                        }
                         assert!(
                             ps[d] > pa[d],
                             "{id} at {w}x{h}: {} {sb:?} under {} {ab:?}",
@@ -501,4 +556,40 @@ fn combats_top_lies_between_its_corners() {
             }
         }
     }
+}
+
+/// One line of composer text: the shell's 12 px base font
+/// (`src/styles/global.css:289`).
+const LINE: i32 = 12;
+
+/// Plan SKW3 (lead ruling b): every built-in's chat and group-chat
+/// composer edit is at least one text line tall at the served minimum.
+/// xfire-classic's `ChatEdit` (`Y=Divider.BOTTOM ResizeY=100
+/// IndentBottom=19`, `xfirechatwindow.xml:211-238`) was served 2 px tall
+/// from a package written before shares chained.
+#[test]
+fn every_composer_edit_holds_a_text_line() {
+    let mut edits = 0;
+    for b in &builtin::PACKS {
+        let package = package::read(b.bytes).unwrap();
+        let served = manifest::served(&package).unwrap();
+        for window in [SkinWindow::Chat, SkinWindow::Community] {
+            let Some(layout) = served.windows.get(&window) else {
+                continue;
+            };
+            let Some(tree) = layout.tree.as_ref() else {
+                continue;
+            };
+            let (width, height) = min_window(layout);
+            for [_, _, _, edit_h] in find(tree, width, height, NodeRole::Slot(SlotKey::ChatEdit)) {
+                edits += 1;
+                assert!(
+                    edit_h >= LINE,
+                    "{} {window:?} at {width}x{height}: the composer edit is {edit_h} px",
+                    b.id
+                );
+            }
+        }
+    }
+    assert!(edits > 0);
 }

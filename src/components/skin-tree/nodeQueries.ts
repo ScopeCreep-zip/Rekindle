@@ -45,11 +45,34 @@ export function isPointer(on: SkinEvent): on is { kind: PointerEvent } {
   );
 }
 
+/** Marks the nearest node that handles pointer input or owns a native control. */
+export function pointerAttr(n: ShellNode): string | undefined {
+  const events = (n.triggers ?? [])
+    .map((trigger) => trigger.on)
+    .filter(isPointer)
+    .map((event) => event.kind)
+    .join(" ");
+  const ownsInput = [
+    "nameField",
+    "statusText",
+    "statusList",
+    "menuBar",
+    "views",
+    "view",
+    "adArea",
+    "infoView",
+  ].includes(n.role.kind);
+  return events || (n.disabledReason !== undefined || ownsInput ? "input" : undefined);
+}
+
 /** Whether any node under `n` takes a press (its own pointer trigger),
  *  menu titles included: a control inside `n`. */
 export function holdsControls(n: ShellNode): boolean {
   return (n.children ?? []).some(
-    (c) => (c.triggers ?? []).some((t) => isPointer(t.on)) || holdsControls(c)
+    (c) =>
+      c.disabledReason !== undefined ||
+      (c.triggers ?? []).some((t) => isPointer(t.on)) ||
+      holdsControls(c)
   );
 }
 
@@ -57,7 +80,10 @@ export function holdsControls(n: ShellNode): boolean {
  *  ARIA menubar may not own (Onyx lays its tab strip inside its MenuBar). */
 export function holdsNonMenuControls(n: ShellNode): boolean {
   return (n.children ?? []).some(
-    (c) => (c.role.kind !== "menuTitle" && pressAction(c) !== undefined) || holdsNonMenuControls(c)
+    (c) =>
+      (c.role.kind !== "menuTitle" &&
+        (c.disabledReason !== undefined || pressAction(c) !== undefined)) ||
+      holdsNonMenuControls(c)
   );
 }
 
@@ -72,6 +98,14 @@ export function pressAction(n: ShellNode): SkinAction | undefined {
   )?.run;
 }
 
+/** All popup targets, including presses that also perform another action. */
+export function popupTargets(n: ShellNode): string | undefined {
+  const names = (n.triggers ?? []).flatMap(({ on, run }) =>
+    isPointer(on) && run.kind === "launchPopup" ? [run.arg.popup] : []
+  );
+  return names.length ? names.join(" ") : undefined;
+}
+
 export function rightMenu(n: ShellNode): EngineMenu | undefined {
   const t = (n.triggers ?? []).find(
     (t) =>
@@ -82,6 +116,23 @@ export function rightMenu(n: ShellNode): EngineMenu | undefined {
 }
 
 /** `kind[:key]`: the served role, stable across every pack and window. */
+/**
+ * The Host's inset of `n` as the custom properties its rules read: a text
+ * field's left and right (plan SK5), an InfoView's top.
+ */
+export function insetStyle(n: ShellNode): Record<string, string> | undefined {
+  const i = n.inset;
+  const px = (v = 0) => `${v}px`;
+  return (
+    i && {
+      "--field-inset-left": px(i.left),
+      "--field-inset-right": px(i.right),
+      "--field-inset-top": px(i.top),
+      "--field-max-width": i.maxWidth === undefined ? "none" : px(i.maxWidth),
+    }
+  );
+}
+
 export function roleAttr(n: ShellNode): string {
   const r = n.role;
   return "key" in r ? `${r.kind}:${r.key}` : r.kind;
@@ -91,4 +142,32 @@ export function roleAttr(n: ShellNode): string {
 export function actionAttr(a: SkinAction | undefined): string | undefined {
   if (!a) return undefined;
   return "arg" in a && typeof a.arg === "string" ? `${a.kind}:${a.arg}` : a.kind;
+}
+
+/**
+ * What the `on` event runs on `n`, in served order, less a menu the shell
+ * opens itself in that event (a served menu: Kobalte, `opensItself`).
+ */
+export function runsOf(
+  n: ShellNode,
+  on: PointerEvent,
+  opensItself: (a: SkinAction) => boolean
+): SkinAction[] {
+  return pointerTriggers(n, on)
+    .map((t) => t.run)
+    .filter((a) => !opensItself(a));
+}
+
+/**
+ * What a keyboard press (Enter, Space) on `n` runs: what a user's click
+ * runs, in the same order. A click fires the press down, then the click
+ * (`leftDown`'s actions, then `click`'s); a node that listens for neither
+ * is pressed by its double-click. The window's drag and resize grips are
+ * pointer gestures, never a key's (Combat's Info switch: `groupPage`, then
+ * `launchPopup`; a key ran only the first).
+ */
+export function keyPressRuns(n: ShellNode, opensItself: (a: SkinAction) => boolean): SkinAction[] {
+  const click = [...runsOf(n, "leftDown", opensItself), ...runsOf(n, "click", opensItself)];
+  const runs = click.length > 0 ? click : runsOf(n, "doubleClick", opensItself);
+  return runs.filter((a) => a.kind !== "dragWindow" && a.kind !== "resize");
 }

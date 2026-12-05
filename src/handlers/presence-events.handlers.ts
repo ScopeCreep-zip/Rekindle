@@ -5,6 +5,7 @@ import type { UserStatus } from "../stores/auth.store";
 import { authState, setAuthState } from "../stores/auth.store";
 import { communityState, setCommunityState } from "../stores/community.store";
 import { friendsState, setFriendsState } from "../stores/friends.store";
+import { getRecordEntry } from "../stores/record-entry";
 import { transformGameInfo } from "../utils/transformers";
 import { refreshCommunityMembers, refreshForUnlistedMember } from "./community/members_refresh";
 
@@ -55,25 +56,30 @@ function applyToFriend(publicKey: string, snapshot: PresenceSnapshot): void {
   if (!friendsState.friends[publicKey]) return;
 
   if (snapshot.status !== null) {
-    setFriendsState("friends", publicKey, "status", snapshot.status as UserStatus);
+    setFriendsState((draft) => {
+      getRecordEntry(draft.friends, publicKey).status = snapshot.status as UserStatus;
+    });
     if (snapshot.status === "offline") {
-      setFriendsState("friends", publicKey, "lastSeenAt", Date.now());
+      setFriendsState((draft) => {
+        getRecordEntry(draft.friends, publicKey).lastSeenAt = Date.now();
+      });
     }
   }
   if (snapshot.statusMessage !== null) {
-    setFriendsState("friends", publicKey, "statusMessage", snapshot.statusMessage);
+    setFriendsState((draft) => {
+      getRecordEntry(draft.friends, publicKey).statusMessage = snapshot.statusMessage;
+    });
   }
   if (snapshot.game !== null) {
     const name = gameName(snapshot);
     if (name === null) {
-      setFriendsState("friends", publicKey, "gameInfo", null);
+      setFriendsState((draft) => {
+        getRecordEntry(draft.friends, publicKey).gameInfo = null;
+      });
     } else {
       const playing = snapshot.game === "idle" ? null : snapshot.game.playing;
-      setFriendsState(
-        "friends",
-        publicKey,
-        "gameInfo",
-        transformGameInfo({
+      setFriendsState((draft) => {
+        getRecordEntry(draft.friends, publicKey).gameInfo = transformGameInfo({
           gameName: name,
           gameId: playing?.gameId ?? null,
           elapsedSeconds: playing?.elapsedSeconds ?? null,
@@ -81,8 +87,8 @@ function applyToFriend(publicKey: string, snapshot: PresenceSnapshot): void {
           iconKey: playing?.iconKey ?? null,
           joinable: playing?.joinable ?? false,
           joinableReason: playing?.joinableReason ?? null,
-        })
-      );
+        });
+      });
     }
   }
 }
@@ -90,25 +96,29 @@ function applyToFriend(publicKey: string, snapshot: PresenceSnapshot): void {
 /** Apply our own observed presence to the auth store. */
 function applyToSelf(snapshot: PresenceSnapshot): void {
   if (snapshot.status !== null) {
-    setAuthState("status", snapshot.status as UserStatus);
+    setAuthState((draft) => {
+      draft.status = snapshot.status as UserStatus;
+    });
   }
   if (snapshot.statusMessage !== null) {
-    setAuthState("statusMessage", snapshot.statusMessage || null);
+    setAuthState((draft) => {
+      draft.statusMessage = snapshot.statusMessage || null;
+    });
   }
   if (snapshot.game !== null) {
     const playing = snapshot.game === "idle" ? null : snapshot.game.playing;
-    setAuthState(
-      "gameInfo",
-      playing === null
-        ? null
-        : {
-            gameId: playing.gameId ?? 0,
-            gameName: playing.gameName,
-            elapsedSeconds: playing.elapsedSeconds ?? 0,
-            serverAddress: playing.serverAddress,
-            iconKey: playing.iconKey,
-          }
-    );
+    setAuthState((draft) => {
+      draft.gameInfo =
+        playing === null
+          ? null
+          : {
+              gameId: playing.gameId ?? 0,
+              gameName: playing.gameName,
+              elapsedSeconds: playing.elapsedSeconds ?? 0,
+              serverAddress: playing.serverAddress,
+              iconKey: playing.iconKey,
+            };
+    });
   }
 }
 
@@ -132,31 +142,30 @@ function applyCommunityPresence(
   memberIdx: number,
   snapshot: PresenceSnapshot
 ): void {
-  if (snapshot.status !== null) {
-    setCommunityState("communities", communityId, "members", memberIdx, "status", snapshot.status);
+  const { status } = snapshot;
+  if (status !== null) {
+    setCommunityState((draft) => {
+      getRecordEntry(draft.communities, communityId).members[memberIdx].status = status;
+    });
     refreshCommunityMembers(communityId);
   }
   if (snapshot.game === null) return;
   const name = gameName(snapshot);
   const playing = snapshot.game === "idle" ? null : snapshot.game.playing;
-  setCommunityState(
-    "communities",
-    communityId,
-    "members",
-    memberIdx,
-    "gameInfo",
-    name === null
-      ? null
-      : {
-          gameName: name,
-          gameId: playing?.gameId ?? null,
-          startedAt: playing?.elapsedSeconds ?? null,
-          serverAddress: playing?.serverAddress ?? null,
-          iconKey: playing?.iconKey ?? null,
-          joinable: playing?.joinable ?? false,
-          joinableReason: playing?.joinableReason ?? null,
-        }
-  );
+  setCommunityState((draft) => {
+    getRecordEntry(draft.communities, communityId).members[memberIdx].gameInfo =
+      name === null
+        ? null
+        : {
+            gameName: name,
+            gameId: playing?.gameId ?? null,
+            startedAt: playing?.elapsedSeconds ?? null,
+            serverAddress: playing?.serverAddress ?? null,
+            iconKey: playing?.iconKey ?? null,
+            joinable: playing?.joinable ?? false,
+            joinableReason: playing?.joinableReason ?? null,
+          };
+  });
 }
 
 export function subscribeCommunityPresenceEvents(): Promise<UnlistenFn> {

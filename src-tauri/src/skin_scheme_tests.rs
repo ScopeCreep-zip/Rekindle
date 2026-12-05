@@ -1,13 +1,10 @@
 use super::*;
 
-fn served(cache: &str) -> Done<SkinServed> {
-    Done {
-        value: SkinServed {
-            content_type: "text/css; charset=utf-8".into(),
-            cache_control: cache.into(),
-            bytes: b"@layer skin {}".to_vec(),
-        },
-        undo: None,
+fn served(cache: &str) -> SkinServed {
+    SkinServed {
+        content_type: "text/css; charset=utf-8".into(),
+        cache_control: cache.into(),
+        bytes: b"@layer skin {}".to_vec(),
     }
 }
 
@@ -48,7 +45,7 @@ fn an_unknown_address_or_a_bad_path_is_the_hosts_refusal() {
     }));
     assert_eq!(r.status(), StatusCode::NOT_FOUND);
     assert_eq!(header_of(&r, header::CACHE_CONTROL), "no-store");
-    assert!(r.body().is_empty());
+    assert_eq!(r.body().len(), 0);
     let odd = response(Err(CommandError::Failed {
         code: 200,
         message: String::new(),

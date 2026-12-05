@@ -133,10 +133,7 @@ fn status_response(
             |s| s.general_route,
         ),
         route_paused: snap.as_ref().and_then(|s| s.route_paused),
-        own_route_down: snap
-            .as_ref()
-            .map(|s| s.own_route_down.clone())
-            .unwrap_or_default(),
+        own_route_down: snap.as_ref().map_or_default(|s| s.own_route_down.clone()),
         gossip_meshes,
         gossip_mesh_peers,
         unread_channels,

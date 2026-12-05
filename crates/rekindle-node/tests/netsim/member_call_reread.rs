@@ -219,11 +219,16 @@ async fn a_dropped_routes_hint_costs_one_reread_and_the_call_lands() {
 async fn a_call_before_veilid_tests_the_dead_route_is_lost_once_and_lands() {
     let (community, outside) = settled().await;
     let x = outside[0];
-    // Under seed 4430 the route dies 5 s past the settle, just after Veilid
-    // on node 0 last proved it, and the new route's M/6 write lands within
-    // 10 s; the whole lost call then falls inside the window before the
-    // next test, and the one re-read is the call's own.
-    tokio::time::sleep(Duration::from_secs(5)).await;
+    // Prove the imported route immediately before it dies. The keepalive
+    // idle window starts at this answer rather than at a seed-dependent
+    // offset from the end of the join.
+    let peer = community.pseudonym(x).await;
+    community.nodes[0]
+        .host
+        .governance()
+        .netsim_call_member(&community.anchor, &peer, payload())
+        .await
+        .expect("the original route answers before it dies");
     let tests_failed = released(&community);
     dead_behind_dropped_hints(&community, x, Duration::from_secs(10)).await;
     assert_eq!(

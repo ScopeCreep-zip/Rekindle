@@ -1,4 +1,4 @@
-import { type Component, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { type Component, createSignal, For, onCleanup, onSettled, Show } from "solid-js";
 import { handleLaunchGame } from "../../actions/game.actions";
 import { subscribeChatEvents } from "../../ipc/channels";
 import { commands } from "../../ipc/commands";
@@ -17,20 +17,22 @@ const GameInviteList: Component<{ peerId: string; peerName: string }> = (props) 
   const [invites, setInvites] = createSignal<Invite[]>([]);
   let unlisten: (() => void) | undefined;
 
-  onMount(async () => {
-    unlisten = await subscribeChatEvents((event) => {
-      if (!("friend" in event)) return;
-      const friend = event.friend;
-      if (!("gameInvite" in friend) || friend.gameInvite.peerKey !== props.peerId) return;
-      const { gameId, server } = friend.gameInvite;
-      void commands.getGameName(gameId).then((gameName) => {
-        // The newest invite for a game replaces an older one.
-        setInvites((list) => [
-          ...list.filter((i) => i.gameId !== gameId),
-          { gameId, server, gameName },
-        ]);
+  onSettled(() => {
+    void (async () => {
+      unlisten = await subscribeChatEvents((event) => {
+        if (!("friend" in event)) return;
+        const friend = event.friend;
+        if (!("gameInvite" in friend) || friend.gameInvite.peerKey !== props.peerId) return;
+        const { gameId, server } = friend.gameInvite;
+        void commands.getGameName(gameId).then((gameName) => {
+          // The newest invite for a game replaces an older one.
+          setInvites((list) => [
+            ...list.filter((i) => i.gameId !== gameId),
+            { gameId, server, gameName },
+          ]);
+        });
       });
-    });
+    })();
   });
   onCleanup(() => unlisten?.());
 

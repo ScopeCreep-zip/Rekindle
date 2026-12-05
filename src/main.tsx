@@ -1,7 +1,7 @@
 /* @refresh reload */
 
-import { createSignal, lazy, Match, onMount, Suspense, Switch } from "solid-js";
-import { render } from "solid-js/web";
+import { render } from "@solidjs/web";
+import { createSignal, Loading, lazy, Match, onSettled, Switch } from "solid-js";
 import "./styles/global.css";
 import AnnounceRegion from "./components/common/AnnounceRegion";
 import IntentDialog from "./components/common/IntentDialog";
@@ -38,8 +38,10 @@ function App() {
   // Mod+, opens Appearance from any window (plan SK14).
   useAppearanceChord(route);
 
-  onMount(() => {
-    setRoute(window.location.pathname);
+  onSettled(() => {
+    void (() => {
+      setRoute(window.location.pathname);
+    })();
   });
 
   return (
@@ -58,7 +60,7 @@ function App() {
       <KeyboardShortcutsDialog />
       {/* The skin's Search (plan E7.2 G11), in the scope the Host picks. */}
       <LocalSearchPanel />
-      <Suspense>
+      <Loading>
         <Switch fallback={<UnknownRoute />}>
           <Match when={route() === "/login"}>
             <LoginWindow />
@@ -88,7 +90,7 @@ function App() {
             <SkinPopupWindow />
           </Match>
         </Switch>
-      </Suspense>
+      </Loading>
     </>
   );
 }

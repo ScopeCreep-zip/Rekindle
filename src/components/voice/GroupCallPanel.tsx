@@ -1,4 +1,4 @@
-import { type Component, createEffect, createSignal, For, onCleanup, Show } from "solid-js";
+import { type Component, createSignal, createTrackedEffect, For, Show } from "solid-js";
 import {
   handleAcceptGroupCall,
   handleDeclineGroupCall,
@@ -28,13 +28,13 @@ const GroupCallIncomingBanner: Component = () => {
 
   const [now, setNow] = createSignal(Date.now());
   let interval: ReturnType<typeof setInterval> | undefined;
-  createEffect(() => {
+  createTrackedEffect(() => {
     if (head()) {
       interval = setInterval(() => setNow(Date.now()), 1000);
-      onCleanup(() => {
+      return () => {
         if (interval) clearInterval(interval);
         interval = undefined;
-      });
+      };
     }
   });
   const remaining = (): number => {
@@ -83,13 +83,13 @@ const ActiveGroupCallPanel: Component = () => {
 
   const [now, setNow] = createSignal(Date.now());
   let interval: ReturnType<typeof setInterval> | undefined;
-  createEffect(() => {
+  createTrackedEffect(() => {
     if (call()) {
       interval = setInterval(() => setNow(Date.now()), 1000);
-      onCleanup(() => {
+      return () => {
         if (interval) clearInterval(interval);
         interval = undefined;
-      });
+      };
     }
   });
 
@@ -122,11 +122,13 @@ const ActiveGroupCallPanel: Component = () => {
                 const accepted = () => isInCall(participant);
                 return (
                   <div
-                    class="group-call-tile"
-                    classList={{
-                      "group-call-tile-active": accepted(),
-                      "group-call-tile-ringing": !accepted(),
-                    }}
+                    class={[
+                      "group-call-tile",
+                      {
+                        "group-call-tile-active": accepted(),
+                        "group-call-tile-ringing": !accepted(),
+                      },
+                    ]}
                   >
                     <div class="group-call-tile-avatar">{initials(participant.displayName)}</div>
                     <div class="group-call-tile-name">

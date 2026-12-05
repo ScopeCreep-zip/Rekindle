@@ -1,13 +1,19 @@
 symbiosis Main: ResizeGripperTR art [345, 0, 10, 10] target [331, 0, 24, 24] (grip)
 symbiosis Chat: ResizeGripperTR art [309, 0, 10, 10] target [295, 0, 24, 24] (grip)
+symbiosis Chat popup ChatInfoViewPopup: ChatInfoViewButton art [183, 64, 13, 115] target [178, 64, 18, 115]
 symbiosis Community: ResizeGripperTR art [309, 0, 10, 10] target [295, 0, 24, 24] (grip)
+symbiosis Community popup ChatInfoViewPopup: ChatInfoViewButton art [183, 64, 13, 115] target [178, 64, 18, 115]
 onyx Main: Minimize art [326, 5, 15, 15] target [322, 1, 20, 20]
 onyx Main: Maximize art [344, 5, 15, 15] target [343, 1, 17, 20]
 onyx Main: Close art [362, 5, 15, 15] target [361, 1, 21, 20]
 onyx Chat: ResizeUp art [0, 0, 253, 5] target [0, 0, 253, 24] (grip)
-onyx Chat: Maximize art [213, 5, 15, 15] target [212, 1, 17, 24]
+onyx Chat: Minimize art [195, 5, 15, 15] target [191, 1, 20, 20]
+onyx Chat: Maximize art [213, 5, 15, 15] target [212, 1, 17, 20]
+onyx Chat: ChatClose art [231, 5, 15, 15] target [230, 1, 21, 20]
 onyx Community: ResizeUp art [0, 0, 253, 5] target [0, 0, 253, 24] (grip)
-onyx Community: Maximize art [213, 5, 15, 15] target [212, 1, 17, 24]
+onyx Community: Minimize art [195, 5, 15, 15] target [191, 1, 20, 20]
+onyx Community: Maximize art [213, 5, 15, 15] target [212, 1, 17, 20]
+onyx Community: ChatClose art [231, 5, 15, 15] target [230, 1, 21, 20]
 spacecowboy Main: Maximize art [280, 45, 14, 14] target [279, 40, 16, 24]
 spacecowboy Chat: Maximize art [283, 31, 14, 14] target [282, 26, 16, 22]
 spacecowboy Community: Maximize art [283, 31, 14, 14] target [282, 26, 16, 22]
@@ -43,9 +49,10 @@ stealthx Community popup ChatMenuPopup: ActionsMenu art [2, 31, 110, 25] target 
 total-chaos Main: TopLeft art [11, 6, 16, 46] target [11, 6, 24, 24] (grip)
 total-chaos Main: TopRight art [442, 6, 16, 46] target [434, 6, 24, 24] (grip)
 total-chaos Main: Maximize art [421, 11, 12, 12] target [421, 5, 12, 24]
-total-chaos Community: TopLeft art [11, 6, 16, 46] target [11, 6, 24, 24] (grip)
-total-chaos Community: TopRight art [442, 6, 16, 46] target [434, 6, 24, 24] (grip)
-total-chaos Community: Maximize art [421, 11, 12, 12] target [421, 5, 12, 24]
+total-chaos Chat: ChatMaximize art [444, 10, 7, 7] target [444, 2, 7, 24]
+total-chaos Chat: ChatClose art [452, 10, 7, 7] target [452, 2, 16, 24]
+total-chaos Community: ChatMaximize art [444, 10, 7, 7] target [444, 2, 7, 24]
+total-chaos Community: ChatClose art [452, 10, 7, 7] target [452, 2, 16, 24]
 xslimfire Main: ResizeTopRight art [334, 0, 8, 8] target [318, 0, 24, 24] (grip)
 xslimfire Chat: ResizeTopRight art [247, 0, 8, 8] target [231, 0, 24, 24] (grip)
 xslimfire Chat: CloseBox art [228, 0, 9, 5] target [227, 0, 18, 15]
@@ -61,3 +68,5 @@ simple-x Main: MaximizeBox art [320, 5, 16, 16] target [320, 1, 16, 24]
 simple-x Chat: MaximizeBox art [218, 5, 16, 16] target [218, 1, 16, 24]
 simple-x Community: MaximizeBox art [218, 5, 16, 16] target [218, 1, 16, 24]
 xglow Main: Gripper art [267, 359, 20, 20] target [263, 355, 24, 24] (grip)
+xglow Chat: Gripper art [244, 330, 20, 18] target [240, 324, 24, 24] (grip)
+xglow Community: Gripper art [244, 330, 20, 18] target [240, 324, 24, 24] (grip)

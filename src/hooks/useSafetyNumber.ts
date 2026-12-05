@@ -1,4 +1,4 @@
-import { type Accessor, createSignal, onCleanup, onMount } from "solid-js";
+import { type Accessor, createSignal, onCleanup, onSettled } from "solid-js";
 import { subscribeChatEvents } from "../ipc/channels";
 import { commands } from "../ipc/commands";
 import type { SafetyNumberView } from "../ipc/commands/dto";
@@ -31,7 +31,9 @@ export function useSafetyNumber(peerKey: string): {
       reload();
     }
   });
-  onMount(reload);
+  onSettled(() => {
+    void reload();
+  });
   onCleanup(() => void unsubscribe.then((un) => un()));
   return { view, reload };
 }

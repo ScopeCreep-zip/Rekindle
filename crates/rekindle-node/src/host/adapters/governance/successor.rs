@@ -35,7 +35,7 @@ impl HostGovernance {
         continuing: Option<&[PseudonymKey]>,
     ) -> Result<CommunityCreated, String> {
         if !self.transport().is_ok_and(|node| node.is_ready()) {
-            return Err(super::create_leave::NOT_CONNECTED.into());
+            return Err(super::create::NOT_CONNECTED.into());
         }
         let state =
             (self.governance_state(anchor)).ok_or("the community's governance is not loaded")?;

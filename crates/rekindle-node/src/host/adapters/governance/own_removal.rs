@@ -333,7 +333,7 @@ impl HostGovernance {
         }
     }
 
-    /// A leave's local side (`create_leave.rs` `leave`) without the
+    /// A leave's local side (`leave.rs` `leave`) without the
     /// `MemberLeft` op, the departure gossip, forgetting the membership or
     /// deleting the vault's keys: stop the tasks, drop the watches and the
     /// gossip mesh, release the leases and drop the in-memory keys.

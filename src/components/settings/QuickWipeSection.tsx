@@ -1,4 +1,4 @@
-import { type Component, createSignal, onCleanup, onMount, Show } from "solid-js";
+import { type Component, createSignal, onSettled, Show } from "solid-js";
 import { subscribeQuickWipe } from "../../ipc/channels";
 import { commands } from "../../ipc/commands";
 import { errorMessage } from "../../utils/error";
@@ -24,13 +24,13 @@ const QuickWipeSection: Component = () => {
   const mismatch = (): boolean => confirm().length > 0 && confirm() !== duress();
   const canArm = (): boolean => duress().length > 0 && confirm() === duress();
 
-  onMount(() => {
+  onSettled(() => {
     const sub = subscribeQuickWipe((change) => {
       if (!change.armed) setStatus("Quick wipe disarmed.");
       else if (change.shortcut) setStatus(`Quick wipe armed (shortcut ${change.shortcut}).`);
       else setStatus("Quick wipe armed.");
     });
-    onCleanup(() => void sub.then((unlisten) => unlisten()));
+    return () => void sub.then((unlisten) => unlisten());
   });
 
   async function arm(chord: string | null): Promise<void> {

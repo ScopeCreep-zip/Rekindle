@@ -49,15 +49,16 @@ async fn a_stale_token_is_dropped_silently_and_the_current_one_admitted() {
     let mut events = host.ctx.journal.subscribe(None);
 
     let stale = RequestAuth::Token(format!("{}e", "a".repeat(25)));
-    assert!(
-        request(&host, owner, 1, stale).await.is_empty(),
+    assert_eq!(
+        request(&host, owner, 1, stale).await.len(),
+        0,
         "no distinguishing reply"
     );
     assert_eq!(requests(&host, owner).await, 0, "nothing stored");
     assert_eq!(received_events(&mut events).await, 0, "no event");
 
     let current = RequestAuth::Token(ANN_TOKEN.into());
-    assert!(request(&host, owner, 2, current).await.is_empty());
+    assert_eq!(request(&host, owner, 2, current).await.len(), 0);
     assert_eq!(requests(&host, owner).await, 1);
     assert_eq!(received_events(&mut events).await, 1);
 }

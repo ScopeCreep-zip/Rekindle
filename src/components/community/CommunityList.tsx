@@ -4,6 +4,7 @@ import { type Community, communityState } from "../../stores/community.store";
 import SkinGlyph from "../common/SkinGlyph";
 
 interface CommunityListProps {
+  loading: boolean;
   selectedId?: string;
   onSelect: (id: string) => void;
   onSettings?: (id: string) => void;
@@ -22,7 +23,9 @@ const CommunityList: Component<CommunityListProps> = (props) => {
         each={list()}
         fallback={
           <div class="empty-placeholder">
-            <div class="empty-placeholder-subtitle">No communities</div>
+            <div class="empty-placeholder-subtitle" role="status">
+              {props.loading ? "Loading communities…" : "No communities"}
+            </div>
           </div>
         }
       >

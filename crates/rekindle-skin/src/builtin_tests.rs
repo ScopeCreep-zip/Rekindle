@@ -40,7 +40,7 @@ fn every_pack_credits_its_authors() {
             assert_eq!(c.authors, ["Xfire, Inc."], "builtin:{}", pack.id);
             assert!(c.url.is_some(), "builtin:{}", pack.id);
         } else {
-            assert!(!c.authors.is_empty(), "builtin:{}", pack.id);
+            assert_ne!(c.authors.len(), 0, "builtin:{}", pack.id);
             assert!(
                 !c.authors.iter().any(|a| a.contains("Xfire")),
                 "builtin:{}",
@@ -56,7 +56,7 @@ fn every_pack_credits_its_authors() {
 fn every_fan_pack_carries_its_art() {
     for pack in &PACKS[XFIRE_OWN..] {
         let m = crate::manifest::parse(&crate::package::read(pack.bytes).unwrap()).unwrap();
-        assert!(!m.regions.is_empty(), "builtin:{} is colour-only", pack.id);
+        assert_ne!(m.regions.len(), 0, "builtin:{} is colour-only", pack.id);
     }
 }
 
@@ -97,7 +97,7 @@ fn popups_of(
 fn every_pack_serves_its_popups() {
     for pack in &PACKS {
         let (popups, _) = popups_of(pack);
-        assert!(!popups.is_empty(), "builtin:{} serves no popup", pack.id);
+        assert_ne!(popups.len(), 0, "builtin:{} serves no popup", pack.id);
     }
     let pack = |id: &str| find(&format!("builtin:{id}")).unwrap().1;
     let (sym, _) = popups_of(pack("symbiosis"));

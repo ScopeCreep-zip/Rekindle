@@ -132,8 +132,8 @@ pub struct WebviewRouter {
 }
 
 impl WebviewRouter {
-    /// Register `channel` for `label`, replacing any earlier one, then send
-    /// `replay` on it before any live event can be delivered to it.
+    /// Register `channel` for `label`, replacing any earlier one. Send its
+    /// snapshot before live delivery can reach the replacement channel.
     pub fn register(
         &self,
         label: String,
@@ -157,54 +157,49 @@ impl WebviewRouter {
     /// Send `envelope` to every registered window.
     pub fn deliver_all(&self, envelope: &OutboundEnvelope) {
         for (label, channel) in self.subs.read().iter() {
-            if let Err(e) = channel.send(envelope.clone()) {
-                tracing::debug!(window = %label, error = %e, "event send failed");
-            }
+            Self::send(label, channel, envelope.clone());
         }
     }
 
     /// Send `envelope` to every registered window in `audience`.
-    pub fn deliver(&self, envelope: &OutboundEnvelope, audience: &Audience) {
-        self.deliver_if(envelope, audience, || true);
+    pub fn deliver(&self, envelope: OutboundEnvelope, audience: &Audience) {
+        self.deliver_with(audience, || Some(envelope), |_| ());
     }
 
-    /// Recheck a live event under the same dispatch lock that orders new
-    /// subscribers' snapshots, then deliver it to the matching windows.
-    pub fn deliver_if(
+    /// Send a presentation to the registered channel for this window.
+    pub fn deliver_to(&self, envelope: OutboundEnvelope, label: &str) -> bool {
+        let subs = self.subs.read();
+        subs.get(label)
+            .is_some_and(|channel| Self::send(label, channel, envelope))
+    }
+
+    /// Prepare a live envelope under the lock that orders subscriber snapshots.
+    /// The preparation may recheck a queued event or read fresh state. For each
+    /// matching subscriber, run the observer before its callback can run.
+    pub fn deliver_with(
         &self,
-        envelope: &OutboundEnvelope,
         audience: &Audience,
-        is_current: impl FnOnce() -> bool,
+        prepare: impl FnOnce() -> Option<OutboundEnvelope>,
+        mut before_send: impl FnMut(&str),
     ) {
         let subs = self.subs.read();
-        if !is_current() {
+        let Some(envelope) = prepare() else {
             return;
-        }
-        Self::send_matching(&subs, audience, envelope);
-    }
-
-    /// Read a live snapshot under the lock that orders subscriber snapshots.
-    pub fn deliver_snapshot(
-        &self,
-        audience: &Audience,
-        snapshot: impl FnOnce() -> Option<OutboundEnvelope>,
-    ) {
-        let subs = self.subs.read();
-        if let Some(envelope) = snapshot() {
-            Self::send_matching(&subs, audience, &envelope);
-        }
-    }
-
-    fn send_matching(
-        subs: &HashMap<String, Channel<OutboundEnvelope>>,
-        audience: &Audience,
-        envelope: &OutboundEnvelope,
-    ) {
-        for (label, channel) in subs {
+        };
+        for (label, channel) in subs.iter() {
             if audience.includes(label) {
-                if let Err(e) = channel.send(envelope.clone()) {
-                    tracing::debug!(window = %label, error = %e, "event send failed");
-                }
+                before_send(label);
+                Self::send(label, channel, envelope.clone());
+            }
+        }
+    }
+
+    fn send(label: &str, channel: &Channel<OutboundEnvelope>, envelope: OutboundEnvelope) -> bool {
+        match channel.send(envelope) {
+            Ok(()) => true,
+            Err(error) => {
+                tracing::debug!(window = %label, %error, "event send failed");
+                false
             }
         }
     }

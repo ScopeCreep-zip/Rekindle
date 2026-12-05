@@ -27,7 +27,7 @@ Divider Decor
 ChatArea Slot(ChatArea)
 ListViewBG2 Group
   ChatEdit Slot(ChatEdit)
-ExpandButton Slot(InfoviewButton)
+ExpandButton Button target [-2, 0, 24, 47] art [2, 0, 20, 47] Size
 ImButton Slot(ChatSend)
 TypingMessageBG Slot(TypingNotice)
   TypingMessage Part

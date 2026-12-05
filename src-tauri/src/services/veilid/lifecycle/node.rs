@@ -32,7 +32,7 @@ pub async fn initialize_node(
 
     let update_rx = node.take_update_receiver();
     let api = node.api().clone();
-    let routing_context = node.routing_context().clone();
+    let routing_context = node.app_routing_context().clone();
 
     let node_handle = NodeHandle {
         attachment_state: "detached".to_string(),

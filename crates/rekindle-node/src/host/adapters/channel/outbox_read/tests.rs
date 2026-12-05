@@ -227,7 +227,7 @@ async fn a_post_whose_leave_merged_during_its_judgement_is_held_not_passed() {
         .call(move |conn| rows::page(conn, &owner, EDIT_CHANNEL, None, 10))
         .await
         .unwrap();
-    assert!(rows.is_empty(), "neither judgement stored the post");
+    assert_eq!(rows.len(), 0, "neither judgement stored the post");
     host.shutdown().await.unwrap();
 }
 
@@ -302,7 +302,7 @@ async fn an_entry_whose_key_is_owed_is_held_then_delivered_with_its_body() {
         matches!(held, Ok(Held::Pending)),
         "an entry of a generation we are owed is held: {held:?}"
     );
-    assert!(stored(&host, &owner).await.is_empty(), "nothing stored yet");
+    assert_eq!(stored(&host, &owner).await.len(), 0, "nothing stored yet");
 
     install(&host, NEXT_KEY, 2);
     let held = channel
@@ -337,7 +337,7 @@ async fn an_entry_whose_body_key_is_owed_is_held_then_delivered() {
         matches!(held, Ok(Held::Pending)),
         "a body of a generation we are owed is held: {held:?}"
     );
-    assert!(stored(&host, &owner).await.is_empty(), "nothing stored yet");
+    assert_eq!(stored(&host, &owner).await.len(), 0, "nothing stored yet");
 
     install(&host, NEXT_KEY, 2);
     let held = channel
@@ -419,7 +419,7 @@ async fn an_entry_from_before_our_first_key_is_skipped() {
         matches!(held, Ok(Held::Stored)),
         "passed, never held for a key we will not get: {held:?}"
     );
-    assert!(stored(&host, &owner).await.is_empty(), "and not stored");
+    assert_eq!(stored(&host, &owner).await.len(), 0, "and not stored");
     host.shutdown().await.unwrap();
 }
 
@@ -481,7 +481,7 @@ async fn a_post_read_before_its_channel_merged_is_shown_once_the_channel_merges(
     let held = sink.apply(&stream, &writer, &entry).await;
     assert!(matches!(held, Ok(Held::Stored)), "{held:?}");
     assert_eq!(sink.cursor(&stream, &writer).await.unwrap(), 1);
-    assert!(page().await.is_empty(), "no channel to show it in yet");
+    assert_eq!(page().await.len(), 0, "no channel to show it in yet");
 
     host.governance().set_governance_state("c1", with_channel());
     let mut cursor = 1;

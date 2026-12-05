@@ -16,7 +16,7 @@ const DisappearingTimerControl: Component<{ conversation: string; label: string 
   const [error, setError] = createSignal<string | null>(null);
   const [amount, setAmount] = createSignal("1");
   const [unit, setUnit] = createSignal(CUSTOM_UNITS[2].seconds);
-  const panelId = `disappearing-${props.conversation}`;
+  const panelId = () => `disappearing-${props.conversation}`;
 
   const custom = createMemo(() => {
     const n = Number(amount());
@@ -41,20 +41,19 @@ const DisappearingTimerControl: Component<{ conversation: string; label: string 
         <div class="chat-disappearing">
           <button
             type="button"
-            class="chat-disappearing-btn"
-            classList={{ "chat-disappearing-btn-on": seconds() > 0 }}
+            class={["chat-disappearing-btn", { "chat-disappearing-btn-on": seconds() > 0 }]}
             onClick={() => setOpen(!open())}
             title={`Disappearing messages: ${durationText(seconds())}`}
             aria-label={`Disappearing messages in ${props.label}: ${durationText(seconds())}`}
-            aria-expanded={open()}
-            aria-controls={open() ? panelId : undefined}
+            aria-expanded={open() ? "true" : "false"}
+            aria-controls={open() ? panelId() : undefined}
           >
             <SkinGlyph name="timer-sand" />
             <span class="chat-disappearing-value">{durationText(seconds())}</span>
           </button>
           <Show when={open()}>
             <fieldset
-              id={panelId}
+              id={panelId()}
               class="chat-disappearing-panel"
               aria-label="Disappearing messages"
               onKeyDown={(e) => {
@@ -72,7 +71,7 @@ const DisappearingTimerControl: Component<{ conversation: string; label: string 
                     <button
                       type="button"
                       class="chat-disappearing-preset"
-                      aria-pressed={preset === seconds()}
+                      aria-pressed={preset === seconds() ? "true" : "false"}
                       onClick={() => void choose(preset)}
                     >
                       {durationText(preset)}
@@ -81,11 +80,11 @@ const DisappearingTimerControl: Component<{ conversation: string; label: string 
                 </For>
               </fieldset>
               <div class="form-field-row">
-                <label class="chat-disappearing-custom-label" for={`${panelId}-amount`}>
+                <label class="chat-disappearing-custom-label" for={`${panelId()}-amount`}>
                   Custom
                 </label>
                 <input
-                  id={`${panelId}-amount`}
+                  id={`${panelId()}-amount`}
                   class="chat-disappearing-amount"
                   type="number"
                   min="1"

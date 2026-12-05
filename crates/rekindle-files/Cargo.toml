@@ -10,14 +10,14 @@ license.workspace = true
 workspace = true
 
 [dependencies]
-async-trait = "0.1"
-base64 = "0.22"
-blake3 = "1"
+async-trait = "0.1.92"
+base64 = "0.23.1"
+blake3 = "1.8.7"
 # Voice messages: Opus in Ogg, encoded and decoded by the Host (plan E5.1),
 # with the binding the media engine (rekindle-voice) uses.
 hex = { workspace = true }
-lru = "0.19"
-opus = "0.3"
+lru = "0.19.2"
+opus = "0.4.0"
 parking_lot = { workspace = true }
 rekindle-codec = { path = "../rekindle-codec" }
 rekindle-crypto = { path = "../rekindle-crypto" }
@@ -26,14 +26,14 @@ rekindle-types = { path = "../rekindle-types" }
 rekindle-utils = { path = "../rekindle-utils" }
 serde = { workspace = true }
 serde_json = { workspace = true }
-sha2 = "0.10"
+sha2 = "0.11.0"
 thiserror = { workspace = true }
 tokio = { workspace = true, features = [ "fs" ] }
 tracing = { workspace = true }
-uuid = { version = "1", features = [ "v4", "serde" ] }
-zeroize = "1"
+uuid = { version = "1.29.3", features = [ "v4", "serde" ] }
+zeroize = "1.9.0"
 
 [dev-dependencies]
-proptest = "1"
-tempfile = "3"
+proptest = "1.12.0"
+tempfile = "3.27.0"
 tokio = { workspace = true, features = [ "macros", "rt-multi-thread" ] }

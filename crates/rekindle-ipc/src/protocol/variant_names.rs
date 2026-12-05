@@ -98,8 +98,9 @@ fn every_leaf_name_has_a_command_table_row() {
         })
         .filter(|name| rekindle_types::intent::kind_of(name).is_none())
         .collect();
-    assert!(
-        missing.is_empty(),
+    assert_eq!(
+        missing.len(),
+        0,
         "requests with no COMMAND_TABLE row: {missing:?}"
     );
 }

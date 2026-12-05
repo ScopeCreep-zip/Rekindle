@@ -39,13 +39,13 @@ const CallStage: Component<{ vm: CommunityVm }> = (props) => {
           </div>
         }
       >
-        <div class="call-stage-body" classList={{ "call-stage-body-with-chat": vm.showCallChat() }}>
+        <div class={["call-stage-body", { "call-stage-body-with-chat": vm.showCallChat() }]}>
           <div class="call-stage-stage">
             <Show
               when={stage.spotlight()}
               fallback={
                 <div class="call-stage-gallery">
-                  <For each={stage.tiles()}>
+                  <For each={stage.tiles}>
                     {(tile) => (
                       <ParticipantTile
                         tile={tile}

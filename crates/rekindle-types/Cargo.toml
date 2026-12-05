@@ -10,15 +10,15 @@ license.workspace = true
 workspace = true
 
 [dependencies]
-async-trait = "0.1"
-base64 = "0.22"
+async-trait = "0.1.92"
+base64 = "0.23.1"
 hex = { workspace = true }
 parking_lot = { workspace = true }
 serde = { workspace = true, features = [ "derive" ] }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
-uuid = { version = "1", features = [ "v7", "serde" ] }
-zeroize = { version = "1", features = [ "serde" ] }
+uuid = { version = "1.29.3", features = [ "v7", "serde" ] }
+zeroize = { version = "1.9.0", features = [ "serde" ] }
 
 [features]
 # `presence::fixture`: test builders for other crates' tests.
@@ -27,8 +27,8 @@ fixture = [  ]
 webdriver-test = [  ]
 
 [dev-dependencies]
-postcard = { version = "1", default-features = false, features = [ "use-std" ] }
+postcard = { version = "1.2.0", default-features = false, features = [ "use-std" ] }
 rekindle-test-fixtures = { path = "../rekindle-test-fixtures" }
 serde_json = { workspace = true }
 tokio = { workspace = true, features = [ "macros", "rt" ] }
-toml = "0.9"
+toml = "=1.2.3"

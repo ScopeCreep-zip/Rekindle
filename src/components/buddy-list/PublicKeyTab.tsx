@@ -1,4 +1,4 @@
-import { type Component, createSignal, onMount, Show } from "solid-js";
+import { type Component, createSignal, onSettled, Show } from "solid-js";
 import {
   handleAddFriendFromCode,
   handleGetFriendCode,
@@ -34,7 +34,9 @@ const PublicKeyTab: Component<PublicKeyTabProps> = (props) => {
     else setOurs(result);
   }
 
-  onMount(() => void load());
+  onSettled(() => {
+    void (() => void load())();
+  });
 
   async function rotate(): Promise<void> {
     setRotating(true);

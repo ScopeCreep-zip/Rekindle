@@ -1,4 +1,3 @@
-import { batch } from "solid-js";
 import { handleLoadExpressions } from "../../actions/community/lifecycle";
 import type { CommunityEvent } from "../../ipc/channels";
 import type { CommunitySubscriptionEvent } from "../../ipc/channels/community_subscription_events";
@@ -14,6 +13,7 @@ import {
   type JoinStageStatus,
   resetJoinProgress,
 } from "../../stores/join.store";
+import { deleteRecordEntry, getRecordEntry, setRecordEntry } from "../../stores/record-entry";
 import { addToast } from "../../stores/toast.store";
 import { removalText } from "../../utils/removal_text";
 import { transformMember } from "../../utils/transformers";
@@ -95,9 +95,11 @@ function applyMembershipRow(m: MembershipEvent, notices: boolean): void {
     const { community, pseudonym, displayName, customStatus } = m.memberCardChanged;
     const c = communityState.communities[community];
     if (c?.myPseudonymKey && c.myPseudonymKey.toLowerCase() === pseudonym.toLowerCase()) {
-      setCommunityState("communities", community, {
-        myDisplayName: displayName,
-        myCustomStatus: customStatus ?? null,
+      setCommunityState((draft) => {
+        Object.assign(getRecordEntry(draft.communities, community), {
+          myDisplayName: displayName,
+          myCustomStatus: customStatus ?? null,
+        });
       });
       // The event names the shown name; the set-name form's prefill is the
       // card name as set, which only the Host's view states.
@@ -105,15 +107,20 @@ function applyMembershipRow(m: MembershipEvent, notices: boolean): void {
         .getCommunityDetails()
         .then((details) => {
           const d = details.find((x) => x.id === community);
-          if (d) setCommunityState("communities", community, "myCardName", d.myCardName ?? null);
+          if (d)
+            setCommunityState((draft) => {
+              getRecordEntry(draft.communities, community).myCardName = d.myCardName ?? null;
+            });
         })
         .catch(() => {});
     }
     const idx = (c?.members ?? []).findIndex((x) => x.pseudonymKey === pseudonym);
     if (idx >= 0) {
-      setCommunityState("communities", community, "members", idx, {
-        displayName,
-        customStatus: customStatus ?? null,
+      setCommunityState((draft) => {
+        Object.assign(getRecordEntry(draft.communities, community).members[idx], {
+          displayName,
+          customStatus: customStatus ?? null,
+        });
       });
     } else {
       refreshForUnlistedMember(community, pseudonym);
@@ -136,13 +143,18 @@ function applyMembershipRow(m: MembershipEvent, notices: boolean): void {
         reason: r.reason,
         postingDisabledReason: r.postingDisabledReason,
       };
-      setCommunityState("communities", r.community, "removed", removed);
+      setCommunityState((draft) => {
+        getRecordEntry(draft.communities, r.community).removed = removed;
+      });
       if (notices) addToast(removalText(c.name, removed), "error");
       return;
     }
-    setCommunityState("communities", r.community, "members", (prev) =>
-      prev.filter((x) => x.pseudonymKey !== r.targetPseudonym)
-    );
+    setCommunityState((draft) => {
+      const prev = getRecordEntry(draft.communities, r.community).members;
+      getRecordEntry(draft.communities, r.community).members = prev.filter(
+        (x) => x.pseudonymKey !== r.targetPseudonym
+      );
+    });
     return;
   }
 
@@ -150,9 +162,12 @@ function applyMembershipRow(m: MembershipEvent, notices: boolean): void {
   // member as a removal does.
   if ("removed" in m || "left" in m) {
     const { community, pseudonym } = "left" in m ? m.left : m.removed;
-    setCommunityState("communities", community, "members", (prev) =>
-      prev.filter((x) => x.pseudonymKey !== pseudonym)
-    );
+    setCommunityState((draft) => {
+      const prev = getRecordEntry(draft.communities, community).members;
+      getRecordEntry(draft.communities, community).members = prev.filter(
+        (x) => x.pseudonymKey !== pseudonym
+      );
+    });
     return;
   }
 
@@ -162,10 +177,14 @@ function applyMembershipRow(m: MembershipEvent, notices: boolean): void {
     if (c) {
       const idx = c.members.findIndex((x) => x.pseudonymKey === pseudonym);
       if (idx >= 0) {
-        setCommunityState("communities", community, "members", idx, "roleIds", roleIds);
+        setCommunityState((draft) => {
+          getRecordEntry(draft.communities, community).members[idx].roleIds = roleIds;
+        });
       }
       if (pseudonym === c.myPseudonymKey) {
-        setCommunityState("communities", community, "myRoleIds", roleIds);
+        setCommunityState((draft) => {
+          getRecordEntry(draft.communities, community).myRoleIds = roleIds;
+        });
       }
       refreshCommunityMembers(community);
     }
@@ -178,7 +197,9 @@ function applyMembershipRow(m: MembershipEvent, notices: boolean): void {
     if (c) {
       const idx = c.members.findIndex((x) => x.pseudonymKey === pseudonym);
       if (idx >= 0) {
-        setCommunityState("communities", community, "members", idx, "timeoutUntil", timeoutUntil);
+        setCommunityState((draft) => {
+          getRecordEntry(draft.communities, community).members[idx].timeoutUntil = timeoutUntil;
+        });
       }
     }
     return;
@@ -205,11 +226,15 @@ function applyMembershipRow(m: MembershipEvent, notices: boolean): void {
     const c = communityState.communities[community];
     const idx = (c?.members ?? []).findIndex((x) => x.pseudonymKey === pseudonym);
     if (idx >= 0) {
-      setCommunityState("communities", community, "members", idx, "roleIds", roleIds);
+      setCommunityState((draft) => {
+        getRecordEntry(draft.communities, community).members[idx].roleIds = roleIds;
+      });
       refreshCommunityMembers(community);
     }
     if (c?.myPseudonymKey === pseudonym) {
-      setCommunityState("communities", community, "onboardingComplete", true);
+      setCommunityState((draft) => {
+        getRecordEntry(draft.communities, community).onboardingComplete = true;
+      });
     }
   }
 }
@@ -220,15 +245,18 @@ function applyMembershipNotice(m: MembershipEvent, notices: boolean): void {
     // The Host forgot the community (LF1): drop its row and selection.
     // A voluntary leave also tells the dedicated window what to show.
     const { community, postingDisabledReason } = m.forgotten;
-    batch(() => {
-      if (postingDisabledReason)
-        setCommunityState("leftPostingReasons", community, postingDisabledReason);
-      dropCommunity(community);
-    });
+    if (postingDisabledReason) {
+      setCommunityState((draft) => {
+        setRecordEntry(draft.leftPostingReasons, community, postingDisabledReason);
+      });
+    }
+    dropCommunity(community);
     return;
   }
   if ("selfJoined" in m) {
-    setCommunityState("leftPostingReasons", m.selfJoined.community, undefined);
+    setCommunityState((draft) => {
+      deleteRecordEntry(draft.leftPostingReasons, m.selfJoined.community);
+    });
     return;
   }
   // A join the inviter refused after it returned (plan JW, lead ruling):
@@ -243,13 +271,13 @@ function applyMembershipNotice(m: MembershipEvent, notices: boolean): void {
       dropCommunity(community);
       addToast(reasonText, "error");
     } else if (communityState.communities[community]) {
-      // The open window retains the row. Its key wait ends with the Host's
-      // withdrawal event.
-      setCommunityState("communities", community, {
-        withdrawn: { reasonText, op, postingDisabledReason },
-        catchUp: null,
-        deviceReEnrol: null,
-        keyStatus: null,
+      // The open window retains the row and its key wait ends on withdrawal.
+      setCommunityState((draft) => {
+        const row = getRecordEntry(draft.communities, community);
+        row.withdrawn = { reasonText, op, postingDisabledReason };
+        row.catchUp = null;
+        row.deviceReEnrol = null;
+        row.keyStatus = null;
       });
     }
     return;

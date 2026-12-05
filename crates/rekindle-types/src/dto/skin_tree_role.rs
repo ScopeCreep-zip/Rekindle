@@ -135,6 +135,8 @@ pub enum NodeRole {
     TabStrip,
     /// One tab.
     Tab(ViewKey),
+    /// The display text of a view header, including text laid over a tab button.
+    ViewTitle(ViewKey),
     /// One stop of Combat's knob.
     Knob(ViewKey),
     /// The views' tab control (`TabbedControl` holding the buddy list).

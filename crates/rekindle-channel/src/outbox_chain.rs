@@ -92,11 +92,11 @@ pub fn seal_batch(
     committed_at: u64,
     pending: &[PendingEntry],
 ) -> Result<Vec<Vec<u8>>, ChannelError> {
-    let mut seq = tip.map_or(0, |t| t.seq);
+    let start = tip.map_or(0, |t| t.seq);
     let mut prev = tip.map(|t| entry_hash(&t.bytes));
     let mut out = Vec::with_capacity(pending.len());
-    for p in pending {
-        seq += 1;
+    for (previous_seq, p) in (start..).zip(pending) {
+        let seq = previous_seq + 1;
         let bytes = OutboxEntry {
             governance_cut: p.governance_cut.clone(),
             prev,

@@ -290,8 +290,7 @@ impl HostGovernance {
     pub async fn ban_list(&self, community_id: &str) -> Result<Vec<CommunityBanView>, String> {
         let mut bans: Vec<String> = self
             .governance_state_impl(community_id)
-            .map(|g| g.bans.iter().map(|p| hex::encode(p.0)).collect())
-            .unwrap_or_default();
+            .map_or_default(|g| g.bans.iter().map(|p| hex::encode(p.0)).collect());
         bans.sort();
         if bans.is_empty() {
             return Ok(Vec::new());

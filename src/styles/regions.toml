@@ -111,6 +111,8 @@
 '.skin-row-btn' = { on = ["--color-xfire-bg-secondary"], on_hover = ["--color-xfire-accent 12% over --color-xfire-bg-secondary"] }
 '.skin-row-btn:disabled' = { on = ["--color-xfire-bg-secondary"] }
 '.form-btn-danger' = { on = ["--color-xfire-danger var(--tint-fill) over --color-xfire-bg-dark", "--color-xfire-danger var(--tint-fill) over --color-xfire-bg-panel"], on_hover = ["--color-xfire-danger"] }
+# Visibly disabled (owner ruling): every disabled app button's label in text.disabled on its bg.secondary fill.
+':is(.form-btn-primary, .form-btn-secondary, .form-btn-danger, .skin-row-btn, .stage-panel-request-btn):is(:disabled, [aria-disabled="true"]):not(:focus-visible)' = { on = ["--color-xfire-bg-secondary", "--color-xfire-accent 16% over --color-xfire-bg-tertiary"] }
 '.form-field-label' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
 '.form-tabs-equal .form-tab' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
 '.form-tab' = { on = ["--color-xfire-menubar-bg"] }
@@ -171,7 +173,7 @@
 # The Settings window's `.app-frame` (bg-dark); the chosen row (`.skin-row-shown`) is the solid
 # selected fill, its text the selected text.
 '.skin-row-shown' = { on = ["--color-xfire-accent 100% over --color-xfire-bg-dark"] }
-'.skin-row-shown :is(.skin-access, .skin-badge, .skin-credits, .skin-credits-stated, .skin-credits-term, .skin-credits-value, .skin-credits-url, .skin-credits-licence)' = { on = ["--color-xfire-accent 100% over --color-xfire-bg-dark"] }
+'.skin-row-shown :is(.skin-name, .skin-access, .skin-badge, .skin-credits, .skin-credits-stated, .skin-credits-term, .skin-credits-value, .skin-credits-url, .skin-credits-licence)' = { on = ["--color-xfire-accent 100% over --color-xfire-bg-dark"] }
 '.skin-badge' = { on = ["--color-xfire-bg-dark"] }
 # A skin's target-size line under its name (plan SK14), in the same row.
 '.skin-access' = { on = ["--color-xfire-bg-dark"] }
@@ -185,12 +187,15 @@
 # strip text (as `.xfire-titlebar-text`); the status edit is the status
 # ground's text (as `.status-bar`); the name edit and banner paint their own.
 '.skin-tree' = { on = ["--color-xfire-bg-dark"] }
+# The reflowed window (ADR 0024, `skin-reflow.css`): the pack's ground, and the
+# Host's flow label on it.
+'.skin-reflow' = { on = ["--color-xfire-bg-dark"] }
+'.skin-reflow-label' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-secondary"] }
 '.skin-node-label' = { on = ["--color-xfire-bg-secondary", "--color-xfire-bg-dark"] }
 '.skin-name-text' = { on = ["--color-xfire-titlebar-start", "--color-xfire-titlebar-end"] }
 # Cut-short words read in full on keyboard focus (plan SK14): on their own
 # ground, the cover's pair (accent.text on bg.secondary).
-'.skin-name:is(:focus-visible, :has(:focus-visible)) .skin-name-text' = { on = ["--color-xfire-bg-secondary"] }
-'.skin-tree [data-skin-node]:is(:focus-visible, :has(:focus-visible)) > .skin-node-label .skin-node-label-text' = { on = ["--color-xfire-bg-secondary"] }
+'.skin-tree [data-skin-node]:not([data-skin-role^="tab:"]):is(:focus-visible, :has(:focus-visible)) > .skin-node-label .skin-node-label-text' = { on = ["--color-xfire-bg-secondary"] }
 # The title strip's Rekindle mark (plan BR): its word in titlebar.text on the
 # strip, as `.xfire-titlebar-text`.
 '.xfire-titlebar-logo' = { on = ["--color-xfire-titlebar-start", "--color-xfire-titlebar-end"] }
@@ -236,6 +241,7 @@
 '.profile-empty-hint' = { on = ["--color-xfire-bg-dark"] }
 '.profile-mutual-item' = { on = ["--color-xfire-bg-dark"] }
 '.typing-label' = { on = ["--color-xfire-bg-dark"] }
+'.skin-load-error' = { on = ["--color-xfire-bg-dark"] }
 '.message-input-emoji-btn' = { on = ["--color-xfire-bg-input"] }
 '.message-input-emoji-btn:hover:not(:disabled)' = { on = ["--color-xfire-bg-input"] }
 '.community-sidebar-header' = { on = ["--color-xfire-bg-dark"] }
@@ -715,12 +721,20 @@
 # The tree-laid buddy list's controls (plan SK2-S2): title-strip menus,
 # buttons and the status list beside the strip and the views' bg-dark.
 '.skin-tree-button:focus-visible' = { on = ["--color-xfire-titlebar-start", "--color-xfire-titlebar-end", "--color-xfire-bg-dark"] }
+# Visibly disabled (owner ruling): the 1 px dashed inset outline in text.disabled
+# on a disabled app button (its bg.secondary ground) and on a disabled skin
+# control, authored or reflowed (the window's grounds).
+':is(.form-btn-primary, .form-btn-secondary, .form-btn-danger, .skin-row-btn, .stage-panel-request-btn):is(:disabled, [aria-disabled="true"]):not(:focus-visible)' = { on = ["--color-xfire-bg-secondary", "--color-xfire-accent 16% over --color-xfire-bg-tertiary"] }
+':is(.skin-tree, .skin-reflow) [data-skin-node][aria-disabled="true"]:not(:focus-visible)' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-secondary"] }
+# The reflowed window's controls (ADR 0024): on the pack's ground.
+'.skin-reflow [data-skin-node]:focus-visible' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-secondary"] }
 '.skin-menu:focus-visible' = { on = ["--color-xfire-titlebar-start", "--color-xfire-titlebar-end", "--color-xfire-bg-dark"] }
 '.skin-status-list:focus-visible' = { on = ["--color-xfire-bg-status", "--color-xfire-bg-dark"] }
 '.skin-name-edit:focus-visible' = { on = ["--color-xfire-titlebar-start", "--color-xfire-titlebar-end", "--color-xfire-bg-dark"] }
 '.skin-status-edit:focus-visible' = { on = ["--color-xfire-bg-status", "--color-xfire-bg-dark"] }
 '.form-input' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
 '.form-select' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
+'.member-role-choice:focus-within' = { on = ["--color-xfire-bg-panel"] }
 # Settings' drop-down (plan ST1): the trigger's outline on the Settings
 # grounds, and the inset ring of the focused row, which is the highlighted
 # (accent) row.

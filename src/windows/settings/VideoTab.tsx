@@ -1,4 +1,4 @@
-import { type Component, createSignal, onMount, Show } from "solid-js";
+import { type Component, createSignal, onSettled, Show } from "solid-js";
 import FormField from "../../components/common/FormField";
 import SettingsSelect from "../../components/common/SettingsSelect";
 import { commands } from "../../ipc/commands";
@@ -81,23 +81,33 @@ const VideoTab: Component = () => {
     }
   }
 
-  onMount(() => {
-    void refreshDevices();
-    commands
-      .getPreferences()
-      .then((prefs) => {
-        setSettingsState("selectedVideoDeviceId", prefs.videoDeviceId);
-        setSettingsState("selectedVideoDeviceLabel", prefs.videoDeviceLabel);
-      })
-      .catch((e) => {
-        console.error("Failed to load video preferences:", e);
-      });
+  onSettled(() => {
+    void (() => {
+      void refreshDevices();
+      commands
+        .getPreferences()
+        .then((prefs) => {
+          setSettingsState((draft) => {
+            draft.selectedVideoDeviceId = prefs.videoDeviceId;
+          });
+          setSettingsState((draft) => {
+            draft.selectedVideoDeviceLabel = prefs.videoDeviceLabel;
+          });
+        })
+        .catch((e) => {
+          console.error("Failed to load video preferences:", e);
+        });
+    })();
   });
 
   // The backend saves the choice and moves a running camera to it.
   function choose(option: CameraOption | null): void {
-    setSettingsState("selectedVideoDeviceId", option?.deviceId ?? null);
-    setSettingsState("selectedVideoDeviceLabel", option?.label ?? null);
+    setSettingsState((draft) => {
+      draft.selectedVideoDeviceId = option?.deviceId ?? null;
+    });
+    setSettingsState((draft) => {
+      draft.selectedVideoDeviceLabel = option?.label ?? null;
+    });
     commands.setVideoDevice(option?.deviceId ?? null, option?.label ?? null).catch((e) => {
       console.error("Failed to set the camera:", e);
     });

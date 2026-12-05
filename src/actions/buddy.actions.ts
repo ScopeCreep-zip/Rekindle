@@ -1,4 +1,4 @@
-import { reconcile } from "solid-js/store";
+import { reconcile } from "solid-js";
 import { commands } from "../ipc/commands";
 import { type FriendCodeView, isCancelled } from "../ipc/commands/dto";
 import { authState } from "../stores/auth.store";
@@ -89,7 +89,10 @@ export async function handleAcceptRequest(publicKey: string): Promise<string | n
   try {
     // The Host names them from their request (audit U-7).
     await commands.acceptRequest(publicKey);
-    setFriendsState("pendingRequests", (reqs) => reqs.filter((r) => r.publicKey !== publicKey));
+    setFriendsState((draft) => {
+      const reqs = draft.pendingRequests;
+      draft.pendingRequests = reqs.filter((r) => r.publicKey !== publicKey);
+    });
     return null;
   } catch (e) {
     return errorMessage(e);
@@ -99,7 +102,10 @@ export async function handleAcceptRequest(publicKey: string): Promise<string | n
 export async function handleRejectRequest(publicKey: string): Promise<string | null> {
   try {
     await commands.rejectRequest(publicKey);
-    setFriendsState("pendingRequests", (reqs) => reqs.filter((r) => r.publicKey !== publicKey));
+    setFriendsState((draft) => {
+      const reqs = draft.pendingRequests;
+      draft.pendingRequests = reqs.filter((r) => r.publicKey !== publicKey);
+    });
     return null;
   } catch (e) {
     return errorMessage(e);
@@ -109,14 +115,13 @@ export async function handleRejectRequest(publicKey: string): Promise<string | n
 export async function handleLoadPendingRequests(): Promise<void> {
   try {
     const requests = await commands.getPendingRequests();
-    setFriendsState(
-      "pendingRequests",
-      requests.map((r) => ({
+    setFriendsState((draft) => {
+      draft.pendingRequests = requests.map((r) => ({
         publicKey: r.publicKey,
         displayName: r.displayName,
         message: r.message,
-      }))
-    );
+      }));
+    });
   } catch (e) {
     console.error("Failed to load pending requests:", e);
   }
@@ -127,7 +132,10 @@ export function handleCopyPublicKey(): void {
 }
 
 export function handleToggleAddFriend(): void {
-  setFriendsState("showAddFriend", (v) => !v);
+  setFriendsState((draft) => {
+    const v = draft.showAddFriend;
+    draft.showAddFriend = !v;
+  });
 }
 
 export async function handleCreateFriendGroup(name: string): Promise<number> {
@@ -167,9 +175,14 @@ export async function handleBlockUser(publicKey: string): Promise<string | null>
     // Remove from friends store
     const next = { ...friendsState.friends };
     delete next[publicKey];
-    setFriendsState("friends", reconcile(next));
+    setFriendsState((draft) => {
+      reconcile(next)(draft.friends);
+    });
     // Remove from pending requests store
-    setFriendsState("pendingRequests", (reqs) => reqs.filter((r) => r.publicKey !== publicKey));
+    setFriendsState((draft) => {
+      const reqs = draft.pendingRequests;
+      draft.pendingRequests = reqs.filter((r) => r.publicKey !== publicKey);
+    });
     return null;
   } catch (e) {
     return errorMessage(e);
@@ -197,7 +210,10 @@ export async function handleGenerateInvite(): Promise<{ url: string; inviteId: s
       status: "pending",
       acceptedBy: null,
     };
-    setFriendsState("outgoingInvites", (prev) => [...prev, newInvite]);
+    setFriendsState((draft) => {
+      const prev = draft.outgoingInvites;
+      draft.outgoingInvites = [...prev, newInvite];
+    });
     return result;
   } catch (e) {
     console.error("Failed to generate invite:", e);
@@ -208,7 +224,10 @@ export async function handleGenerateInvite(): Promise<{ url: string; inviteId: s
 export async function handleCancelInvite(inviteId: string): Promise<string | null> {
   try {
     await commands.cancelInvite(inviteId);
-    setFriendsState("outgoingInvites", (prev) => prev.filter((inv) => inv.inviteId !== inviteId));
+    setFriendsState((draft) => {
+      const prev = draft.outgoingInvites;
+      draft.outgoingInvites = prev.filter((inv) => inv.inviteId !== inviteId);
+    });
     return null;
   } catch (e) {
     return errorMessage(e);
@@ -218,17 +237,16 @@ export async function handleCancelInvite(inviteId: string): Promise<string | nul
 export async function handleLoadOutgoingInvites(): Promise<void> {
   try {
     const invites = await commands.getOutgoingInvites();
-    setFriendsState(
-      "outgoingInvites",
-      invites.map((inv) => ({
+    setFriendsState((draft) => {
+      draft.outgoingInvites = invites.map((inv) => ({
         inviteId: inv.inviteId,
         url: inv.url,
         createdAt: inv.createdAt,
         expiresAt: inv.expiresAt,
         status: inv.status,
         acceptedBy: inv.acceptedBy,
-      }))
-    );
+      }));
+    });
   } catch (e) {
     console.error("Failed to load outgoing invites:", e);
   }
@@ -249,7 +267,9 @@ export async function handleCancelRequest(publicKey: string): Promise<string | n
     await commands.cancelRequest(publicKey);
     const next = { ...friendsState.friends };
     delete next[publicKey];
-    setFriendsState("friends", reconcile(next));
+    setFriendsState((draft) => {
+      reconcile(next)(draft.friends);
+    });
     return null;
   } catch (e) {
     return errorMessage(e);
@@ -265,7 +285,9 @@ export async function handleRefreshFriends(): Promise<void> {
   try {
     const friends = await commands.getFriends();
     if (seq !== refreshSeq) return;
-    setFriendsState("friends", reconcile(foldFriendSnapshot(friends, friendsState.friends)));
+    setFriendsState((draft) => {
+      reconcile(foldFriendSnapshot(friends, friendsState.friends))(draft.friends);
+    });
   } catch (e) {
     console.error("Failed to refresh friends:", e);
   }

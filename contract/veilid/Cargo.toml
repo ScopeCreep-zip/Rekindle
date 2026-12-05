@@ -13,6 +13,7 @@ resolver = "2"
 
 [package]
 name = "rekindle-veilid-contract"
+license = "MIT OR Apache-2.0"
 version = "0.1.0"
 edition = "2021"
 publish = false
@@ -21,32 +22,28 @@ description = "Contract tests of rekindle-protocol's Veilid adapters over veilid
 [dependencies]
 rekindle-protocol = { path = "../../crates/rekindle-protocol" }
 rekindle-records = { path = "../../crates/rekindle-records" }
+rekindle-route = { path = "../../crates/rekindle-route" }
 rekindle-types = { path = "../../crates/rekindle-types" }
-tokio = { version = "1", features = ["full"] }
+tokio = { version = "1.53.3", features = ["full"] }
 # The same fork and rev as the root (patched below); `mock-api` serves every
 # API path in process (veilid-core Cargo.toml `mock-api`).
-veilid-core = { version = "0.5", default-features = true, features = ["mock-api"] }
+veilid-core = { version = "=0.5.8", default-features = true, features = ["mock-api"] }
 
 [lints.rust]
 warnings = "deny"
-unused-imports = "deny"
-dead-code = "deny"
-unused-variables = "deny"
+unused_imports = "deny"
+dead_code = "deny"
+unused_variables = "deny"
 
 [lints.clippy]
 all = { level = "deny", priority = -1 }
 pedantic = { level = "warn", priority = -1 }
-missing-panics-doc = "allow"
-missing-errors-doc = "allow"
-must-use-candidate = "allow"
+missing_panics_doc = "allow"
+missing_errors_doc = "allow"
+must_use_candidate = "allow"
 
 [profile.dev.package.argon2]
 opt-level = 3
 
 [profile.dev.package.veilid-core-optimized]
 opt-level = 3
-
-# Mirrors the root Cargo.toml `[patch.crates-io]` (ADR 0017): veilid-core
-# 0.5.8 plus the route-drain and route-pool fixes (e1158844). Keep the two revs equal.
-[patch.crates-io]
-veilid-core = { git = "https://github.com/radicalkjax/veilid.git", rev = "e1158844e181f311db3747367254f06cf8d2a760" }

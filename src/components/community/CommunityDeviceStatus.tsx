@@ -1,8 +1,9 @@
-import { batch, type Component, createSignal, Show } from "solid-js";
+import { type Component, createSignal, Show } from "solid-js";
 import { commands } from "../../ipc/commands";
 import { isCommandError } from "../../ipc/commands/dto";
 import { communityState, setCommunityState } from "../../stores/community.store";
 import { applyDeviceReEnrolRead, deviceReEnrolMark } from "../../stores/device_reenrol.store";
+import { getRecordEntry } from "../../stores/record-entry";
 import { errorMessage } from "../../utils/error";
 
 /**
@@ -24,6 +25,7 @@ const CommunityDeviceStatus: Component<{ communityId: string; notice?: boolean }
   // Both places can be open in one window: each names its own elements.
   const place = (): string => (props.notice ? "notice" : "settings");
   const statusId = (): string => `community-device-status-${place()}`;
+  const reasonId = (): string => `community-device-reason-${place()}`;
   const control = () => {
     const row = communityState.communities[props.communityId];
     return row?.withdrawn ? null : row?.deviceReEnrol;
@@ -37,11 +39,12 @@ const CommunityDeviceStatus: Component<{ communityId: string; notice?: boolean }
     try {
       await commands.communityDeviceEnrol(props.communityId);
       const detail = (await commands.getCommunityDetails()).find((d) => d.id === props.communityId);
-      if (detail)
-        batch(() => {
-          setCommunityState("communities", props.communityId, "deviceStatus", detail.deviceStatus);
-          applyDeviceReEnrolRead(props.communityId, mark, detail.deviceReEnrol);
+      if (detail) {
+        setCommunityState((draft) => {
+          getRecordEntry(draft.communities, props.communityId).deviceStatus = detail.deviceStatus;
         });
+        applyDeviceReEnrolRead(props.communityId, mark, detail.deviceReEnrol);
+      }
     } catch (e) {
       if (!(isCommandError(e) && e.type === "cancelled")) setError(errorMessage(e));
     } finally {
@@ -53,32 +56,46 @@ const CommunityDeviceStatus: Component<{ communityId: string; notice?: boolean }
     <Show when={control()}>
       {(c) => {
         const disabled = (): boolean => busy() || c().disabledReason !== null;
+        // A reason that is the status text itself is described by that one element.
+        const separateReason = () =>
+          c().disabledReason !== null && c().disabledReason !== c().statusText;
         return (
           <div class="community-device-status">
             <span
-              class="community-device-notice"
-              classList={{
-                "community-device-needs-reenrol":
-                  c().disabledReason === null &&
-                  communityState.communities[props.communityId]?.deviceStatus === "needsReenrol",
-              }}
+              class={[
+                "community-device-notice",
+                c().disabledReason === null &&
+                  communityState.communities[props.communityId]?.deviceStatus === "needsReenrol" &&
+                  "community-device-needs-reenrol",
+              ]}
               role="status"
               id={statusId()}
             >
-              {c().disabledReason ?? c().statusText}
+              {c().statusText}
             </span>
             <button
               type="button"
               class="form-btn-secondary community-device-enrol"
               disabled={disabled()}
-              aria-disabled={disabled()}
-              aria-busy={busy()}
-              aria-describedby={c().disabledReason === null ? undefined : statusId()}
+              aria-disabled={disabled() ? "true" : "false"}
+              aria-busy={busy() ? "true" : "false"}
+              aria-describedby={
+                c().disabledReason === null
+                  ? undefined
+                  : separateReason()
+                    ? `${statusId()} ${reasonId()}`
+                    : statusId()
+              }
               title={c().disabledReason ?? undefined}
               onClick={() => void enrol()}
             >
               {c().label}
             </button>
+            <Show when={separateReason()}>
+              <span class="community-device-notice" id={reasonId()}>
+                {c().disabledReason}
+              </span>
+            </Show>
             <Show when={error()}>
               {(message) => (
                 <span class="form-error" role="alert">

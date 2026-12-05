@@ -1,13 +1,6 @@
 import { ContextMenu } from "@kobalte/core/context-menu";
-import {
-  type Component,
-  createEffect,
-  createMemo,
-  createSignal,
-  For,
-  type JSX,
-  Show,
-} from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { type Component, createMemo, createSignal, createTrackedEffect, For, Show } from "solid-js";
 import {
   handleBlockUser,
   handleCancelRequest,
@@ -49,17 +42,18 @@ async function joinFriendGame(friend: Friend): Promise<void> {
 }
 
 const BuddyList: Component = () => {
+  const listRef = rovingList(".buddy-group-header, .buddy-item");
   const [selectedKey, setSelectedKey] = createSignal<string | null>(null);
   // A friend group's header selected instead (plan E7.15 IV5; null id = the default group).
   const [selectedGroup, setSelectedGroup] = createSignal<{ groupId: number | null } | null>(null);
   // A friend no longer listed (removed, blocked) is no longer selected.
-  createEffect(() => {
+  createTrackedEffect(() => {
     const key = selectedKey();
     if (key !== null && !(key in friendsState.friends)) setSelectedKey(null);
   });
   // The Host keeps this window's selection: the skin's selection-dependent
   // actions act on it and its capabilities come from it (plan SK2-A5).
-  createEffect(() => {
+  createTrackedEffect(() => {
     const key = selectedKey();
     const group = selectedGroup();
     void sendSkinSelection(
@@ -298,7 +292,7 @@ const BuddyList: Component = () => {
   }
 
   return (
-    <ScrollArea class="buddy-list" ref={rovingList(".buddy-group-header, .buddy-item")}>
+    <ScrollArea class="buddy-list" ref={listRef}>
       <Show
         when={hasFriends()}
         fallback={

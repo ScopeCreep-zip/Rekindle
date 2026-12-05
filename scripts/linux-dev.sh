@@ -6,7 +6,8 @@
 #
 # This is a LOG-CAPTURE pipe, not a launch wrapper — Linux launch
 # quirks stay in-binary (platform.rs::linux_display_setup) and `tauri
-# dev`'s Rust auto-rebuild is untouched; see
+# dev`'s Rust auto-rebuild is untouched. Its beforeDevCommand builds the
+# skin validation helper before Vite starts; see
 # docs/contributor/development.md.
 #
 # Usage:  ./scripts/linux-dev.sh        (or: pnpm dev:linux)
@@ -25,15 +26,23 @@ export RUST_LOG="${RUST_LOG:-rekindle=info,warn,rekindle_video=debug,rekindle_vo
 # A still-running dev instance must exit first — the single-instance
 # plugin turns a second launch into a focus-the-old no-op. Take the old
 # `tauri dev` CLI down too so two watchers don't fight over
-# target/debug. (`pnpm dev`, the beforeDevCommand, clears a stale Vite
-# on :1430 by itself.)
-for pattern in "$ROOT/.*tauri\.js dev" "$ROOT/target/debug/rekindle-desktop"; do
+# target/debug. Vite uses a strict port and reports a leftover listener.
+desktop_pattern="$ROOT/target/debug/rekindle-desktop"
+for pattern in "$ROOT/.*tauri\.js dev" "$desktop_pattern"; do
     if pgrep -f "$pattern" >/dev/null; then
         echo "→ stopping running dev processes ($pattern)"
         pkill -f "$pattern" || true
     fi
 done
-sleep 1
+# The desktop allows up to 60 seconds for graceful shutdown.
+for _ in $(seq 1 130); do
+    pgrep -f "$desktop_pattern" >/dev/null || break
+    sleep 0.5
+done
+if pgrep -f "$desktop_pattern" >/dev/null; then
+    echo "✗ Rekindle Dev is still shutting down. Wait for it to exit and run this script again." >&2
+    exit 1
+fi
 
 mkdir -p "${LOG%/*}"
 # Keep the previous run's log: a shutdown is often what needs explaining.

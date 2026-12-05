@@ -16,13 +16,14 @@ import path from "node:path";
 import { browser, expect } from "@wdio/globals";
 import type { Browser } from "webdriverio";
 import { type SkinTokenId, tokenVar } from "../../../../src/styles/generated/tokens.ts";
-import { NET_WAIT_MS, WAIT_MS, byText, press, resolveIntent, shown, switchTo, typeAndSend, waitForHandle, waitUntil } from "../../../walk/helpers.ts";
+import { NET_WAIT_MS, WAIT_MS, byText, press, resolveIntent, shown, skinPipeline, switchTo, typeAndSend, waitForHandle, waitUntil } from "../../../walk/helpers.ts";
 import { BUDDY, SETTINGS, openSettings } from "../../../walk/nav.ts";
 import { type Peer, peerAcceptGroup, peerSendDm, peerSendGroup, startFleet, stopFleet } from "../../fleet.ts";
 import { communitiesView, createCommunity, createGroup, createIdentity, createTextChannel, friendRow, friendsView, newUser, openChat, openCommunity, openGroup, postMessage, seesMessage, selectChannel, type User } from "../../journeys.ts";
 import { type SkinPack, baseDefaults, builtinPacks } from "../../skin-pack.ts";
 import { befriendFleet } from "../../social.ts";
-import { BUDDY_LIST, CHAT_DM, CHAT_GROUP, COMMUNITY, PROFILE, SETTINGS_APPEARANCE, SETTINGS_PROFILE, type WindowCase, sizeWindow } from "../../windows.ts";
+import { BUDDY_LIST, CHAT_DM, CHAT_GROUP, COMMUNITY, PROFILE, SETTINGS_APPEARANCE, SETTINGS_PROFILE, type WindowCase } from "../../window_cases.ts";
+import { nativeWayland, sizeWindowServed } from "../../windows.ts";
 
 const OUT = path.join(import.meta.dirname, "..", "..", "out", "skins");
 const PACKS = builtinPacks();
@@ -177,8 +178,11 @@ describe("every built-in skin, applied for real", function () {
         return settingsNow.href.startsWith("skin://") && settingsNow.href !== before && settingsNow.loaded;
       },
       NET_WAIT_MS,
-      "Settings never linked a skin sheet",
-    );
+      "",
+    ).catch(async () => {
+      // Which side stopped, against the sheet linked before the pick.
+      throw new Error(`Settings never linked a skin sheet for ${pack.name} (before the pick ${before || "none"}): ${await skinPipeline(browser)}`);
+    });
     const variant = pack.variants.find((v) => v.base === settingsNow.base);
     if (!variant) return { variant: `no ${settingsNow.base} variant, but the window's base is ${settingsNow.base}` };
     const colours: [string, string, string][] = [];
@@ -195,7 +199,6 @@ describe("every built-in skin, applied for real", function () {
     report.push(`== ${pack.name} (${pack.file}.rkskin, ${variant.base}): ${colours.length} colours declared, ${changed.length} change the base [${changed.join(" ")}]; sheet ${settingsNow.href}`);
 
     const check = async (file: string, w: WindowCase): Promise<void> => {
-      await sizeWindow(browser, w.def);
       let now = await windowShows(browser, colours);
       // Each window applies SkinChanged itself; wait for this one to show the chosen sheet.
       await waitUntil(
@@ -206,6 +209,11 @@ describe("every built-in skin, applied for real", function () {
         WAIT_MS,
         "",
       ).catch(() => undefined);
+      // Sized once the window shows the chosen skin, to the app default or
+      // the minimum that skin serves where it is wider (a window never goes
+      // below its pack's minimum).
+      // A native Wayland client cannot resize itself (xdg-shell): the window keeps its size there.
+      if (!nativeWayland(browser)) await sizeWindowServed(browser, w.def);
       await browser.saveScreenshot(path.join(dir, `${file}.png`));
       const applied = now.href === settingsNow.href && now.loaded;
       const wrong = Object.keys(now.mismatches).length;

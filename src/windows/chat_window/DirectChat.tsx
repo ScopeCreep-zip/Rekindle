@@ -1,10 +1,10 @@
 import {
   type Component,
-  createEffect,
   createMemo,
   createSignal,
+  createTrackedEffect,
   onCleanup,
-  onMount,
+  onSettled,
   Show,
 } from "solid-js";
 import { handleEndDmCall, handleStartDmCall } from "../../actions/calls.actions";
@@ -98,7 +98,7 @@ const DirectChat: Component<{ peerId: string }> = (props) => {
   }
 
   // Handles history load, sent messages, and any store-driven updates
-  createEffect(syncMessages);
+  createTrackedEffect(syncMessages);
 
   const ownName = createMemo(() => {
     return authState.displayName ?? "You";
@@ -140,30 +140,34 @@ const DirectChat: Component<{ peerId: string }> = (props) => {
   // follows focus and rendering).
   const onFocus = (): void => handleResetUnread(peerId);
 
-  onMount(async () => {
-    // Register event listeners FIRST so no events are missed during hydration.
-    // subscribeBuddyListPresenceEvents updates the global friendsState store
-    // (each Tauri webview has isolated JS context, so we need our own listener).
-    // The peerStatus memo reactively reads from that store.
-    unlisteners.push(
-      subscribeDmChatEvents(
-        peerId,
-        () => authState.publicKey ?? "",
-        () => queueMicrotask(syncMessages)
-      )
-    );
-    unlisteners.push(subscribeBuddyListPresenceEvents());
-    // Keeps the call buttons in step with a call to this peer.
-    unlisteners.push(subscribeCallEvents({ owner: false }));
-    void startEventStream(() => void hydrateState());
+  onSettled(() => {
+    void (async () => {
+      // Register event listeners FIRST so no events are missed during hydration.
+      // subscribeBuddyListPresenceEvents updates the global friendsState store
+      // (each Tauri webview has isolated JS context, so we need our own listener).
+      // The peerStatus memo reactively reads from that store.
+      unlisteners.push(
+        subscribeDmChatEvents(
+          peerId,
+          () => authState.publicKey ?? "",
+          () => queueMicrotask(syncMessages)
+        )
+      );
+      unlisteners.push(subscribeBuddyListPresenceEvents());
+      // Keeps the call buttons in step with a call to this peer.
+      unlisteners.push(subscribeCallEvents({ owner: false }));
+      void startEventStream(() => void hydrateState());
 
-    // Await hydration so stores are populated before loading history
-    await hydrateState();
-    setChatState("activeConversation", peerId);
-    await Promise.all([handleLoadHistory(peerId, 50), handleLoadDisappearingTimer(peerId)]);
-    setHistoryReady(true);
-    handleResetUnread(peerId);
-    window.addEventListener("focus", onFocus);
+      // Await hydration so stores are populated before loading history
+      await hydrateState();
+      setChatState((draft) => {
+        draft.activeConversation = peerId;
+      });
+      await Promise.all([handleLoadHistory(peerId, 50), handleLoadDisappearingTimer(peerId)]);
+      setHistoryReady(true);
+      handleResetUnread(peerId);
+      window.addEventListener("focus", onFocus);
+    })();
   });
 
   onCleanup(() => {
@@ -213,7 +217,7 @@ const DirectChat: Component<{ peerId: string }> = (props) => {
                 onClick={() => setShowSafety(!showSafety())}
                 title="Safety number"
                 aria-label={`Safety number with ${peerName()}`}
-                aria-expanded={showSafety()}
+                aria-expanded={showSafety() ? "true" : "false"}
                 aria-controls={showSafety() ? "chat-safety-number" : undefined}
               >
                 <span class="nf-icon" aria-hidden="true">
@@ -226,7 +230,7 @@ const DirectChat: Component<{ peerId: string }> = (props) => {
                 onClick={() => setShowInvite(!showInvite())}
                 title="Invite to a game"
                 aria-label={`Invite ${peerName()} to a game server`}
-                aria-expanded={showInvite()}
+                aria-expanded={showInvite() ? "true" : "false"}
                 aria-controls={showInvite() ? "chat-game-invite" : undefined}
               >
                 <span class="nf-icon" aria-hidden="true">

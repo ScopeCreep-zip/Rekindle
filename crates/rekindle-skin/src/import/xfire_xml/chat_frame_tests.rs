@@ -263,6 +263,11 @@ fn every_builtin_chat_frame_fits_its_border_and_reaches_the_window_edges() {
             2 * u32::from(c.bottom) < mh && u32::from(c.top) + u32::from(c.bottom) < mh,
             "builtin:{id} chat rows {c:?} at min height {mh}"
         );
+        // Total Chaos draws its frame rows through the chat tree. Its row
+        // seams are checked at two sizes in skin_tree::chat_tests.
+        if id == "total-chaos" && chat.tiles.is_empty() {
+            continue;
+        }
         let edgeless = EDGELESS
             .iter()
             .find(|(e, _, _)| *e == id)

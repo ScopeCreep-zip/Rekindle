@@ -21,27 +21,39 @@ pub mod dim;
 pub mod disabled;
 mod fit;
 pub mod import;
+mod import_sizing;
 pub mod inset;
 mod keep;
 pub mod label_style;
 mod layer;
+pub(crate) mod menu_names;
 mod outdent;
 mod passes;
 pub mod pieces;
 pub mod place;
+mod place_order;
 pub mod popup;
+pub(crate) mod reflow;
 pub mod roles;
 pub mod row_pages;
 mod settle;
+mod sibs;
+pub(crate) use sibs::Sibs;
 mod span_css;
+pub(crate) mod state_art;
+mod status_field;
 mod tab_step;
 pub mod target;
 pub mod text_box;
 pub mod text_top;
 pub mod titles;
-mod triggers;
+pub(crate) mod triggers;
 pub mod validate;
+pub(crate) mod view_title;
+pub mod wired;
 
+#[cfg(test)]
+mod anchor_moving_tests;
 #[cfg(test)]
 mod anchor_tests;
 #[cfg(test)]
@@ -71,6 +83,8 @@ mod overlap_tests;
 #[cfg(test)]
 mod place_tests;
 #[cfg(test)]
+mod placement_tests;
+#[cfg(test)]
 mod rail_tests;
 #[cfg(test)]
 mod row_pages_tests;
@@ -90,3 +104,5 @@ mod text_box_tests;
 mod text_top_tests;
 #[cfg(test)]
 mod triggers_tests;
+#[cfg(test)]
+mod wired_tests;

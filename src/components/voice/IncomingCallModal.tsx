@@ -1,5 +1,5 @@
 import { Dialog } from "@kobalte/core/dialog";
-import { type Component, createEffect, createSignal, onCleanup, Show } from "solid-js";
+import { type Component, createSignal, createTrackedEffect, Show } from "solid-js";
 import { handleAcceptIncomingCall, handleDeclineIncomingCall } from "../../actions/calls.actions";
 import { commands } from "../../ipc/commands";
 import { callsState } from "../../stores/calls.store";
@@ -26,13 +26,13 @@ const IncomingCallModal: Component = () => {
   const [showDeclineOptions, setShowDeclineOptions] = createSignal(false);
   let interval: ReturnType<typeof setInterval> | undefined;
 
-  createEffect(() => {
+  createTrackedEffect(() => {
     if (head()) {
       interval = setInterval(() => setNow(Date.now()), 1000);
-      onCleanup(() => {
+      return () => {
         if (interval) clearInterval(interval);
         interval = undefined;
-      });
+      };
     }
   });
 
@@ -41,6 +41,8 @@ const IncomingCallModal: Component = () => {
     if (!entry) return 0;
     return Math.max(0, Math.ceil((entry.expiresAtMs - now()) / 1000));
   };
+
+  const { onOpenAutoFocus, onCloseAutoFocus } = returnFocusToOpener();
 
   return (
     <Show when={head()}>
@@ -51,7 +53,8 @@ const IncomingCallModal: Component = () => {
             <div class="modal-overlay-positioner">
               <Dialog.Content
                 class="modal-container modal-container-sm incoming-call-modal"
-                {...returnFocusToOpener()}
+                onOpenAutoFocus={onOpenAutoFocus}
+                onCloseAutoFocus={onCloseAutoFocus}
               >
                 <div class="incoming-call-modal-header">
                   <Dialog.Title class="incoming-call-title">
@@ -83,7 +86,7 @@ const IncomingCallModal: Component = () => {
                     class="form-btn-secondary incoming-call-decline-more"
                     title="More decline options"
                     aria-label="More decline options"
-                    aria-expanded={showDeclineOptions()}
+                    aria-expanded={showDeclineOptions() ? "true" : "false"}
                     onClick={() => setShowDeclineOptions((v) => !v)}
                   >
                     {showDeclineOptions() ? "▴" : "▾"}

@@ -1,4 +1,4 @@
-import { type Component, createEffect, createSignal } from "solid-js";
+import { type Component, createSignal, createTrackedEffect } from "solid-js";
 import Modal from "../common/Modal";
 
 // Architecture §32 Phase 6 W19 line 4065 — auto-archive timeout choices.
@@ -20,7 +20,7 @@ const CreateThreadModal: Component<CreateThreadModalProps> = (props) => {
   const [name, setName] = createSignal("");
   const [autoArchive, setAutoArchive] = createSignal<number>(86400);
 
-  createEffect(() => {
+  createTrackedEffect(() => {
     if (props.isOpen) {
       setName(props.initialName);
       setAutoArchive(86400);

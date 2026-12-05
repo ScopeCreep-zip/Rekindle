@@ -16,8 +16,8 @@ use std::collections::BTreeMap;
 use std::io::{Cursor, ErrorKind};
 
 use rekindle_types::dto::skin::{SkinError, SkinManifest, SkinRule};
-use symphonia::core::audio::SampleBuffer;
-use symphonia::core::codecs::{Decoder, DecoderOptions};
+use symphonia::core::codecs::audio::{AudioDecoder, AudioDecoderOptions};
+use symphonia::core::codecs::CodecParameters;
 use symphonia::core::errors::Error as AudioError;
 use symphonia::core::formats::{FormatOptions, FormatReader};
 use symphonia::core::io::{MediaSourceStream, MediaSourceStreamOptions};
@@ -114,9 +114,9 @@ fn reader(bytes: &[u8], kind: SoundKind) -> Result<Box<dyn FormatReader>, AudioE
     );
     let options = FormatOptions::default();
     Ok(match kind {
-        SoundKind::Wav => Box::new(WavReader::try_new(source, &options)?),
-        SoundKind::OggVorbis => Box::new(OggReader::try_new(source, &options)?),
-        SoundKind::Flac => Box::new(FlacReader::try_new(source, &options)?),
+        SoundKind::Wav => Box::new(WavReader::try_new(source, options)?),
+        SoundKind::OggVorbis => Box::new(OggReader::try_new(source, options)?),
+        SoundKind::Flac => Box::new(FlacReader::try_new(source, options)?),
     })
 }
 
@@ -125,7 +125,11 @@ fn decode(bytes: &[u8], kind: SoundKind) -> Result<Pcm, SkinRule> {
     let [track] = reader.tracks() else {
         return Err(decode_error(&"not exactly one track"));
     };
-    let params = track.codec_params.clone();
+    let params = track
+        .codec_params
+        .as_ref()
+        .and_then(CodecParameters::audio)
+        .ok_or_else(|| decode_error(&"no audio codec parameters"))?;
     let rate = params
         .sample_rate
         .ok_or_else(|| decode_error(&"no sample rate"))?;
@@ -137,6 +141,7 @@ fn decode(bytes: &[u8], kind: SoundKind) -> Result<Pcm, SkinRule> {
     }
     let channels = params
         .channels
+        .as_ref()
         .map(|c| u32::try_from(c.count()).unwrap_or(u32::MAX))
         .ok_or_else(|| decode_error(&"no channel layout"))?;
     if channels > MAX_SOUND_CHANNELS {
@@ -149,41 +154,42 @@ fn decode(bytes: &[u8], kind: SoundKind) -> Result<Pcm, SkinRule> {
         max_seconds: MAX_SOUND_SECONDS,
     };
     let max_frames = u64::from(rate) * u64::from(MAX_SOUND_SECONDS);
-    if params.n_frames.is_some_and(|n| n > max_frames) {
+    if track.num_frames.is_some_and(|n| n > max_frames) {
         return Err(too_long);
     }
-    let options = DecoderOptions { verify: true };
-    let mut decoder: Box<dyn Decoder> = match kind {
+    let options = AudioDecoderOptions::default().verify(true).gapless(false);
+    let mut decoder: Box<dyn AudioDecoder> = match kind {
         SoundKind::Wav => {
-            Box::new(PcmDecoder::try_new(&params, &options).map_err(|e| decode_error(&e))?)
+            Box::new(PcmDecoder::try_new(params, &options).map_err(|e| decode_error(&e))?)
         }
         SoundKind::OggVorbis => {
-            Box::new(VorbisDecoder::try_new(&params, &options).map_err(|e| decode_error(&e))?)
+            Box::new(VorbisDecoder::try_new(params, &options).map_err(|e| decode_error(&e))?)
         }
         SoundKind::Flac => {
-            Box::new(FlacDecoder::try_new(&params, &options).map_err(|e| decode_error(&e))?)
+            Box::new(FlacDecoder::try_new(params, &options).map_err(|e| decode_error(&e))?)
         }
     };
     let mut samples = Vec::new();
     let mut frames = 0u64;
+    let mut interleaved = Vec::<i16>::new();
     loop {
         let packet = match reader.next_packet() {
-            Ok(packet) => packet,
+            Ok(Some(packet)) => packet,
+            Ok(None) => break,
             Err(AudioError::IoError(e)) if e.kind() == ErrorKind::UnexpectedEof => break,
             Err(e) => return Err(decode_error(&e)),
         };
         let buffer = decoder.decode(&packet).map_err(|e| decode_error(&e))?;
-        let spec = *buffer.spec();
-        if spec.rate != rate || u32::try_from(spec.channels.count()).ok() != Some(channels) {
+        let spec = buffer.spec();
+        if spec.rate() != rate || u32::try_from(spec.channels().count()).ok() != Some(channels) {
             return Err(decode_error(&"the format changes mid-stream"));
         }
         frames += buffer.frames() as u64;
         if frames > max_frames {
             return Err(too_long);
         }
-        let mut interleaved = SampleBuffer::<i16>::new(buffer.capacity() as u64, spec);
-        interleaved.copy_interleaved_ref(buffer);
-        samples.extend_from_slice(interleaved.samples());
+        buffer.copy_to_vec_interleaved(&mut interleaved);
+        samples.extend_from_slice(&interleaved);
     }
     if frames == 0 || channels == 0 {
         return Err(decode_error(&"no audio"));

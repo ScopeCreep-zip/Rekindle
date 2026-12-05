@@ -218,7 +218,7 @@ fn each_community_capability_is_refused_with_the_hosts_words() {
     // Not in voice: Mute and Leave are refused.
     for c in [C::MuteSelf, C::UnmuteSelf, C::LeaveVoiceChat] {
         let why = on(&c1, c, &i).unwrap_or_else(|| panic!("{c:?} holds"));
-        assert!(!why.is_empty(), "{c:?} has no reason");
+        assert_ne!(why.len(), 0, "{c:?} has no reason");
     }
     // Join holds while the community lists a server, else its reason.
     assert_eq!(on(&c1, C::JoinGameLobby, &i), None);

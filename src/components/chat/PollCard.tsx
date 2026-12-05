@@ -1,4 +1,4 @@
-import { type Component, createEffect, createSignal, For, Show } from "solid-js";
+import { type Component, createSignal, createTrackedEffect, For, Show } from "solid-js";
 import type { MessagePoll } from "../../stores/chat.store";
 
 interface PollCardProps {
@@ -10,7 +10,7 @@ interface PollCardProps {
 const PollCard: Component<PollCardProps> = (props) => {
   const [selectedAnswers, setSelectedAnswers] = createSignal<number[]>([]);
 
-  createEffect(() => {
+  createTrackedEffect(() => {
     setSelectedAnswers(props.poll.selectedAnswers ?? []);
   });
 

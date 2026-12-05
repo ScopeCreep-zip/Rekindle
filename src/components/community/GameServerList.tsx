@@ -1,4 +1,4 @@
-import { type Component, createEffect, createMemo, createSignal, For, Show } from "solid-js";
+import { type Component, createMemo, createSignal, createTrackedEffect, For, Show } from "solid-js";
 import { commands } from "../../ipc/commands";
 import type { GameServer } from "../../stores/community.store";
 import SkinGlyph from "../common/SkinGlyph";
@@ -19,7 +19,7 @@ const GameServerList: Component<GameServerListProps> = (props) => {
   const [nameCache, setNameCache] = createSignal<Map<string, string>>(new Map());
 
   // Resolve numeric game IDs to human-readable names
-  createEffect(() => {
+  createTrackedEffect(() => {
     const servers = props.servers;
     const cache = nameCache();
     const numericIds = new Set<string>();

@@ -82,7 +82,7 @@ mod skin_apply_failed;
 mod skin_draft;
 #[cfg(unix)]
 #[path = "skin_tests.rs"]
-mod skin_requests;
+pub(in crate::host) mod skin_requests;
 #[cfg(unix)]
 #[path = "skin_serve_tests.rs"]
 mod skin_serve;
@@ -284,7 +284,7 @@ async fn hydration_recovers_the_stored_registry_keypair() {
         stored.as_ref().map(|key| key.as_str()),
         Some("registry-keypair")
     );
-    assert!(governance.list_missing_registry_keypairs().is_empty());
+    assert_eq!(governance.list_missing_registry_keypairs().len(), 0);
     host.shutdown().await.unwrap();
 }
 

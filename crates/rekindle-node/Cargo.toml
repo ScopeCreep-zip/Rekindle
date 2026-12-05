@@ -69,7 +69,7 @@ rekindle-crypto = { path = "../rekindle-crypto" }
 rekindle-dm = { path = "../rekindle-dm" }
 # Local wall-clock time for the Host's words ("You're timed out until
 # 14:05."): the reason a disabled community control shows (plan E3.2 S9).
-chrono = { version = "0.4", features = [ "clock" ], default-features = false }
+chrono = { version = "0.4.45", features = [ "clock" ], default-features = false }
 rekindle-idempotency = { path = "../rekindle-idempotency" }
 rekindle-vault = { path = "../rekindle-vault" }
 # Our own presence's stages (plan E1.1): OS idle time for auto-away, the
@@ -88,28 +88,27 @@ rekindle-skin = { path = "../rekindle-skin" }
 futures = { workspace = true }
 tokio = { workspace = true }
 # CancellationToken and TaskTracker: tokio's graceful-shutdown primitives.
-tokio-util = { version = "0.7", features = [ "rt" ] }
+tokio-util = { version = "0.7.19", features = [ "rt" ] }
 
 # Serialization
-async-trait = "0.1"
+async-trait = "0.1.92"
 serde = { workspace = true }
 serde_json = { workspace = true }
-toml = "0.8"
+toml = "=1.2.3"
 
 # IPC transport encryption (Noise IK)
-snow = { git = "https://github.com/mcginty/snow", rev = "295dc7b" }
+snow = { version = "=0.10.3", default-features = false }
 
 # Crypto utilities
-aes-gcm = "0.10"
-blake3 = "1"
-rand = "0.8"
-zeroize = { version = "1", features = [ "derive" ] }
+blake3 = "1.8.7"
+rand = "0.10.4"
+zeroize = { version = "1.9.0", features = [ "derive" ] }
 
 # Identifiers
-uuid = { version = "1", features = [ "v4", "v7", "serde" ] }
+uuid = { version = "1.29.3", features = [ "v4", "v7", "serde" ] }
 
 # Safe syscalls
-rustix = { version = "1", features = [ "process" ] }
+rustix = { version = "1.1.6", features = [ "process" ] }
 
 # Logging and errors
 anyhow = { workspace = true }
@@ -121,25 +120,25 @@ tracing-subscriber = { workspace = true }
 parking_lot = { workspace = true }
 
 # `rekindled` command line and log file
-clap = { version = "4", features = [ "derive", "std", "help", "usage", "error-context" ] }
-tracing-appender = "0.2"
+clap = { version = "=4.6.6", features = [ "derive", "std", "help", "usage", "error-context" ] }
+tracing-appender = "0.2.5"
 
-base64 = "0.22"
-hex = "0.4"
+base64 = "0.23.1"
+hex = "0.4.3"
 
 
 # `forked_random::ForkedRandom`: each 1:1 step's generator (audit C-1); netsim
 # scenarios' outsiders also sign and wrap with it as a peer would.
 rekindle-secrets = { path = "../rekindle-secrets" }
 # The temp root of the public Host test fixture (`test-fixtures` only).
-tempfile = { version = "3", optional = true }
+tempfile = { version = "3.27.0", optional = true }
 # The canonical test values `host::test_fixtures` creates its identities with.
 rekindle-test-fixtures = { path = "../rekindle-test-fixtures", optional = true }
 
 # systemd integration (sd_notify READY=1, watchdog keepalive). systemd runs
 # only on Linux, and the crate builds only on unix (`std::os::unix`).
 [target.'cfg(target_os = "linux")'.dependencies]
-sd-notify = "0.4"
+sd-notify = "0.5.0"
 
 [features]
 # The public Host test fixture (`host::test_fixtures`, plan GI3) the
@@ -167,5 +166,5 @@ rekindle-db = { path = "../rekindle-db", features = [ "test-support" ] }
 rekindle-governance = { path = "../rekindle-governance", features = [ "fixture" ] }
 # The network simulator the netsim scenarios run real Hosts on (plan C9.3).
 rekindle-netsim = { path = "../rekindle-netsim" }
-tempfile = "3"
+tempfile = "3.27.0"
 tokio = { workspace = true, features = [ "test-util", "macros" ] }

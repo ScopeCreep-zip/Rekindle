@@ -198,6 +198,20 @@ export function overlaps(rootEl: Element, skip: string[]): Clash[] {
     const owner = label.closest(".skin-node-label")?.parentElement?.closest("[data-skin-node]");
     return !!owner && owner.contains(other);
   };
+  // Whether `label` is a pack's decorative second ink of its control's
+  // words: an aria-hidden Host label repeating the label of an ancestor
+  // skin node that holds `other` (xSLIMFIRE's *MenuTextT, lighter blue and
+  // cropped, over its *MenuText title; the title's press plate is `other`).
+  const secondInk = (label: Element, other: Element): boolean => {
+    const box = label.closest<HTMLElement>(".skin-node-label");
+    if (!box || box.getAttribute("aria-hidden") !== "true") return false;
+    const words = (label.textContent ?? "").trim();
+    for (let p = box.parentElement?.parentElement?.closest("[data-skin-node]"); p; p = p.parentElement?.closest("[data-skin-node]")) {
+      const own = p.querySelector(":scope > .skin-node-label .skin-node-label-text");
+      if (own && (own.textContent ?? "").trim() === words) return p.contains(other);
+    }
+    return false;
+  };
   for (let i = 0; i < items.length; i++) {
     for (let j = i + 1; j < items.length; j++) {
       const a = items[i], b = items[j];
@@ -206,6 +220,7 @@ export function overlaps(rootEl: Element, skip: string[]): Clash[] {
       // pressing part on purpose (a text-drawn pack's menu title carries
       // the label, its Part child the press), not a neighbour's.
       if (ownLabel(a.el, b.el) || ownLabel(b.el, a.el)) continue;
+      if (secondInk(a.el, b.el) || secondInk(b.el, a.el)) continue;
       const overlapX = Math.min(a.box.x + a.box.w, b.box.x + b.box.w) - Math.max(a.box.x, b.box.x);
       const overlapY = Math.min(a.box.y + a.box.h, b.box.y + b.box.h) - Math.max(a.box.y, b.box.y);
       if (overlapX > 1 && overlapY > 1) out.push({ a: g.describe(a.el), b: g.describe(b.el), boxA: a.box, boxB: b.box });
@@ -242,6 +257,12 @@ export function textOverflows(rootEl: Element, skip: string[]): { el: string; sc
     if (s.overflowX === "auto" || s.overflowX === "scroll") continue;
     if (el.scrollWidth <= el.clientWidth + 1) continue;
     if (s.textOverflow === "ellipsis" && s.overflowX !== "visible") continue;
+    // Authored menu titles reveal their full words on keyboard focus. The
+    // clipping and overlap checks still inspect the revealed label.
+    if (el.matches(".skin-tree .skin-menu:focus-visible")) {
+      const label = el.querySelector(":scope > .skin-node-label .skin-node-label-text");
+      if (label && getComputedStyle(label).overflowX === "visible") continue;
+    }
     out.push({ el: g.describe(el), scrollWidth: el.scrollWidth, clientWidth: el.clientWidth });
   }
   return out.slice(0, 12);
@@ -385,7 +406,10 @@ export function treeFit(root: Element): TreeFit | null {
  * clone right after it with the pseudo-class swapped for a data attribute,
  * so the cascade, specificity and order stay WebKit's own; the attribute is
  * set on the element (and on it and its ancestors for `:focus-within`)
- * while its computed style is read; the clones are removed at the end. The
+ * while its computed style is read; the clones are removed at the end. A
+ * rule for the unfocused state (`:not(:focus-visible)`) is swapped in place
+ * instead, and put back at the end, since the forced element has no real
+ * focus to turn the original off. The
  * app draws its own ring for every element (`*:focus-visible`,
  * src/styles/regions.toml), so no UA rule is needed.
  */
@@ -398,14 +422,28 @@ export function focusIndicators(rootEl: Element, skip: string[]): { el: string; 
   const swap = (sel: string): string =>
     sel.replace(/:focus-visible\b/g, `[${FOCUS}]`).replace(/:focus-within\b/g, `[${WITHIN}]`).replace(/:focus(?![-\w])/g, `[${FOCUS}]`);
   type Owner = { cssRules: CSSRuleList; insertRule(rule: string, index: number): number; deleteRule(index: number): void };
-  const clones: { owner: Owner; rule: CSSRule }[] = [];
+  // A clone (`original` undefined) is deleted at the end; a swapped rule is
+  // put back as `original`.
+  const clones: { owner: Owner; rule: CSSRule; original?: string }[] = [];
   const isOwner = (r: unknown): r is Owner =>
     !!r && typeof (r as Owner).insertRule === "function" && (r as Owner).cssRules !== undefined;
   const clone = (owner: Owner): void => {
     for (let i = 0; i < owner.cssRules.length; i++) {
       const r = owner.cssRules[i];
       if (r instanceof CSSStyleRule && /:focus/.test(r.selectorText)) {
-        owner.insertRule(swap(r.selectorText) + r.cssText.slice(r.selectorText.length), i + 1);
+        const swapped = swap(r.selectorText) + r.cssText.slice(r.selectorText.length);
+        if (/:not\([^)]*:focus/.test(r.selectorText)) {
+          // A rule for the unfocused state (`:not(:focus-visible)`: the
+          // visibly-disabled outline) is swapped in place: left as it is it
+          // still matches the forced element, which has no real focus, where
+          // WebKit's own focus would turn it off.
+          const original = r.cssText;
+          owner.insertRule(swapped, i + 1);
+          owner.deleteRule(i);
+          clones.push({ owner, rule: owner.cssRules[i], original });
+          continue;
+        }
+        owner.insertRule(swapped, i + 1);
         clones.push({ owner, rule: owner.cssRules[i + 1] });
         i++;
         continue;
@@ -428,6 +466,15 @@ export function focusIndicators(rootEl: Element, skip: string[]): { el: string; 
     el.toggleAttribute(FOCUS, on);
     for (let a: Element | null = el; a; a = a.parentElement) a.toggleAttribute(WITHIN, on);
   };
+  // Measure an inactive tab's focus ring without activating the tab and
+  // replacing the panel the spec is measuring.
+  const keepTab = (event: Event): void => {
+    if (event.target instanceof Element && event.target.matches('[role="tab"][aria-selected="false"]')) {
+      event.stopPropagation();
+    }
+  };
+  rootEl.addEventListener("focus", keepTab, true);
+  rootEl.addEventListener("focusin", keepTab, true);
   try {
     const els = Array.from(rootEl.querySelectorAll(g.INTERACTIVE)) as HTMLElement[];
     for (const el of els) {
@@ -464,10 +511,14 @@ export function focusIndicators(rootEl: Element, skip: string[]): { el: string; 
       }
     }
   } finally {
+    rootEl.removeEventListener("focus", keepTab, true);
+    rootEl.removeEventListener("focusin", keepTab, true);
     (document.activeElement as HTMLElement | null)?.blur();
-    for (const { owner, rule } of clones.reverse()) {
+    for (const { owner, rule, original } of clones.reverse()) {
       const i = Array.from(owner.cssRules).indexOf(rule);
-      if (i >= 0) owner.deleteRule(i);
+      if (i < 0) continue;
+      owner.deleteRule(i);
+      if (original !== undefined) owner.insertRule(original, i);
     }
   }
   return out.slice(0, 12);

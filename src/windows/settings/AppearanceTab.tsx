@@ -1,4 +1,4 @@
-import { type Component, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { type Component, createSignal, For, onSettled, Show } from "solid-js";
 import SkinCredits from "../../components/settings/SkinCredits";
 import SkinTrialPrompt from "../../components/settings/SkinTrialPrompt";
 import {
@@ -24,6 +24,7 @@ function refusal(e: unknown): string | null {
 
 /** Why a window could not show a skin, as one sentence (plan SK2-T1). */
 function failureText(f: SkinApplyFailed, name: string): string {
+  if (f.cause.type === "loadTimeout") return f.notice;
   const why =
     f.cause.type === "imageDecode"
       ? `its image ${f.cause.data.path.split("/").pop() ?? f.cause.data.path} did not load`
@@ -79,7 +80,7 @@ const AppearanceTab: Component = () => {
 
   const refresh = (): void => void run(() => commands.listSkins());
 
-  onMount(() => {
+  onSettled(() => {
     refresh();
     const ticker = window.setInterval(() => setNow(Date.now()), 250);
     const trialSub = subscribeSkinTrial((t) => {
@@ -87,17 +88,19 @@ const AppearanceTab: Component = () => {
       if (t === null) refresh();
     });
     const skinSub = subscribeSkinEvents(() => refresh());
-    // Every window that applies the skin reports alone; the newest stands.
+    // The Host selects one report for Appearance per skin and cause.
     const failedSub = subscribeSkinApplyFailed((f) => {
+      if (!f.notifySettings) return;
       setFailed(f);
       if (f.reverted) refresh();
     });
-    onCleanup(() => {
+    return () => {
+      latest++;
       window.clearInterval(ticker);
       void trialSub.then((unlisten) => unlisten());
       void skinSub.then((unlisten) => unlisten());
       void failedSub.then((unlisten) => unlisten());
-    });
+    };
   });
 
   /** The skin every window shows now: the trial's, else the stored one. */
@@ -120,7 +123,7 @@ const AppearanceTab: Component = () => {
   }
 
   const row = (skin: SkinEntry, index: () => number) => (
-    <div class="skin-row" classList={{ "skin-row-shown": shown() === skin.id }}>
+    <div class={["skin-row", { "skin-row-shown": shown() === skin.id }]}>
       <label class="settings-option skin-choice">
         <input
           type="radio"
@@ -148,7 +151,7 @@ const AppearanceTab: Component = () => {
           type="button"
           class="skin-row-btn skin-info"
           aria-label={`Credits for ${skin.name}`}
-          aria-expanded={creditsOf() === skin.id}
+          aria-expanded={creditsOf() === skin.id ? "true" : "false"}
           aria-controls={`skin-credits-${index()}`}
           onClick={() => setCreditsOf(creditsOf() === skin.id ? null : skin.id)}
         >

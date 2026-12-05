@@ -1,5 +1,4 @@
-import { batch } from "solid-js";
-import { createStore, produce, reconcile } from "solid-js/store";
+import { createStore, reconcile } from "solid-js";
 import type {
   OpPublicationState,
   OpQuarantineReason,
@@ -17,6 +16,7 @@ import type {
   MemberModeration,
 } from "../ipc/commands/dto_capabilities";
 import type { Message } from "./chat.store";
+import { deleteRecordEntry, getRecordEntry } from "./record-entry";
 
 export interface Channel {
   id: string;
@@ -399,14 +399,11 @@ export { communityState, setCommunityState };
  * open across the re-reads a join, a rejoin or a role change sets off.
  */
 export function setCommunityMembers(community: string, members: Member[]): void {
-  batch(() => {
-    setCommunityState(
-      "communities",
-      community,
-      "members",
-      reconcile(members, { key: "pseudonymKey" })
-    );
-    setCommunityState("communities", community, "membersState", "known");
+  setCommunityState((draft) => {
+    reconcile(members, "pseudonymKey")(getRecordEntry(draft.communities, community).members);
+  });
+  setCommunityState((draft) => {
+    getRecordEntry(draft.communities, community).membersState = "known";
   });
 }
 
@@ -421,7 +418,9 @@ export type MembersState = "loading" | "known" | { failed: string };
 export function markMembersFailed(community: string, reason: string): void {
   const c = communityState.communities[community];
   if (!c || c.membersState === "known") return;
-  setCommunityState("communities", community, "membersState", { failed: reason });
+  setCommunityState((draft) => {
+    getRecordEntry(draft.communities, community).membersState = { failed: reason };
+  });
 }
 
 /**
@@ -430,14 +429,15 @@ export function markMembersFailed(community: string, reason: string): void {
  * a copy without the key merges it into the store, so the row stayed.
  */
 export function dropCommunity(id: string): void {
-  setCommunityState(
-    "communities",
-    produce((communities) => {
-      delete communities[id];
-    })
-  );
+  setCommunityState((draft) => {
+    deleteRecordEntry(draft.communities, id);
+  });
   if (communityState.activeCommunity === id) {
-    setCommunityState("activeCommunity", null);
-    setCommunityState("activeChannel", null);
+    setCommunityState((draft) => {
+      draft.activeCommunity = null;
+    });
+    setCommunityState((draft) => {
+      draft.activeChannel = null;
+    });
   }
 }

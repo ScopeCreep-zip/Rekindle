@@ -1,4 +1,4 @@
-import { type Component, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { type Component, createSignal, For, onCleanup, onSettled, Show } from "solid-js";
 import { handleUnblockUser } from "../../actions/buddy.actions";
 import FormField from "../../components/common/FormField";
 import AuditLogSection from "../../components/settings/AuditLogSection";
@@ -22,18 +22,20 @@ const PrivacyTab: Component = () => {
   const [shareCurrentGame, setShareCurrentGame] = createSignal<boolean | null>(null);
   const [keepActivity, setKeepActivity] = createSignal<boolean | null>(null);
 
-  onMount(() => {
-    commands
-      .getPreferences()
-      .then((p) => {
-        setReadReceipts(p.readReceiptsEnabled);
-        setShareGameTotals(p.shareGameTotals);
-        setShareCurrentGame(p.shareCurrentGame);
-        setKeepActivity(p.keepActivityLog);
-      })
-      .catch((e) => {
-        console.error("Failed to load the privacy settings:", e);
-      });
+  onSettled(() => {
+    void (() => {
+      commands
+        .getPreferences()
+        .then((p) => {
+          setReadReceipts(p.readReceiptsEnabled);
+          setShareGameTotals(p.shareGameTotals);
+          setShareCurrentGame(p.shareCurrentGame);
+          setKeepActivity(p.keepActivityLog);
+        })
+        .catch((e) => {
+          console.error("Failed to load the privacy settings:", e);
+        });
+    })();
   });
 
   // The Host reviews the change (a trust-changing intent); the switch shows
@@ -101,7 +103,9 @@ const PrivacyTab: Component = () => {
   const unsubscribe = subscribeChatEvents((event) => {
     if ("friend" in event && "blockChanged" in event.friend) loadBlocked();
   });
-  onMount(loadBlocked);
+  onSettled(() => {
+    void loadBlocked();
+  });
   onCleanup(() => void unsubscribe.then((un) => un()));
 
   // Delegates to the shared action (`actions/buddy.actions.ts`) rather than

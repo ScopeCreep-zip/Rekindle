@@ -1,4 +1,4 @@
-import { createStore } from "solid-js/store";
+import { createStore } from "solid-js";
 import type { DisappearingTimerView } from "../ipc/commands/dto_dm";
 
 /** Each open conversation's disappearing timer (plan E7.1), keyed by the

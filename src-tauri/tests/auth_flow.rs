@@ -161,10 +161,12 @@ async fn a_blank_name_is_refused_not_taken_for_none() {
         .unwrap_err();
 
     assert_eq!(code(&refused), 400);
-    assert!(rekindle_db::registry::load(&root.registry())
-        .unwrap()
-        .identities
-        .is_empty());
+    assert_eq!(
+        rekindle_db::registry::load(&root.registry())
+            .unwrap()
+            .identities,
+        [] as [rekindle_db::registry::IdentityEntry; 0]
+    );
 }
 
 // ── Login ────────────────────────────────────────────────────────────

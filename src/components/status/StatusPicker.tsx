@@ -29,7 +29,11 @@ interface StatusPickerProps {
 export function handleSelectStatus(value: string): void {
   void commands
     .setStatus(value as Exclude<UserStatus, "offline">)
-    .then((view) => setAuthState("status", view.status))
+    .then((view) =>
+      setAuthState((draft) => {
+        draft.status = view.status;
+      })
+    )
     .catch((e: unknown) => addToast(`Status not changed: ${errorMessage(e)}`, "error"));
 }
 
