@@ -1,5 +1,5 @@
 use rekindle_ipc::protocol::{IpcRequest, IpcResponse};
-use rekindle_ipc::Caller;
+use rekindle_ipc::{Caller, HostApi};
 use rekindle_types::preferences::{MediaDeviceChoice, Preferences};
 
 use crate::host::{direct_tests::ann, Host};
