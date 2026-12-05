@@ -4,10 +4,12 @@
 //! Bind that declaration to the original shared Xfire bitmaps explicitly.
 
 use rekindle_types::dto::skin::{SkinError, SkinManifest, SkinRule, SkinWindow};
+use rekindle_types::dto::skin_tree::{Anchor, NodeRole, NodeSpan, WindowButtonKind};
 
 use crate::import::{status_controls, tree, winamp::archive, ImportError, Tree};
 use crate::package::{Package, MANIFEST};
 use crate::skin_tree::import::Files;
+use crate::skin_tree::validate::HIT;
 
 use super::{bitmap, file};
 
@@ -50,6 +52,7 @@ pub(crate) fn place(
     if !package.is_archive(pack.bytes) {
         return Ok(Files::new());
     }
+    space_chat_caption(manifest);
     let tree = manifest
         .windows
         .get_mut(&SkinWindow::Main)
@@ -69,6 +72,54 @@ pub(crate) fn place(
         &decode,
     )
     .map_err(invalid)
+}
+
+/// The original seven-pixel buttons are eight pixels apart. Give their
+/// existing faces room for disjoint hit targets, keeping Close anchored.
+fn space_chat_caption(manifest: &mut SkinManifest) {
+    let Some(title) = manifest
+        .windows
+        .get_mut(&SkinWindow::Chat)
+        .and_then(|window| window.tree.as_mut())
+        .and_then(|tree| {
+            tree.root
+                .iter_mut()
+                .find(|node| node.id == "ChatMainTitleBar")
+        })
+    else {
+        return;
+    };
+    let Some(close) = title
+        .children
+        .iter()
+        .find_map(|node| match (&node.role, &node.x) {
+            (
+                NodeRole::WindowButton(WindowButtonKind::Close),
+                NodeSpan::Fixed {
+                    at: Anchor::End(offset),
+                    ..
+                },
+            ) => Some(*offset),
+            _ => None,
+        })
+    else {
+        return;
+    };
+    let stride = i16::try_from(HIT).expect("caption target fits in i16");
+    for node in &mut title.children {
+        let steps = match node.role {
+            NodeRole::WindowButton(WindowButtonKind::Maximize) => 1,
+            NodeRole::WindowButton(WindowButtonKind::Minimize) => 2,
+            _ => continue,
+        };
+        if let NodeSpan::Fixed {
+            at: Anchor::End(offset),
+            ..
+        } = &mut node.x
+        {
+            *offset = close + steps * stride;
+        }
+    }
 }
 
 fn refuse(expected: &str) -> SkinError {
