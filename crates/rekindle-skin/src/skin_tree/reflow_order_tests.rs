@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 
+use rekindle_types::dto::skin::SkinWindow;
 use rekindle_types::dto::skin_reflow::ReflowShow;
 use rekindle_types::dto::skin_tree::{NodeRole, ShellNode, SkinNode};
 
@@ -463,9 +464,7 @@ fn no_omitted_node_takes_a_shown_node_with_it() {
             }
             // The compact checks' rule (`reflow_faults.ts`): a buddy list
             // with tabs has the Friends and Communities tabs.
-            if shell.window == rekindle_types::dto::skin_layout::SkinWindow::Main
-                && !views.is_empty()
-            {
+            if shell.window == SkinWindow::Main && !views.is_empty() {
                 for want in [ViewKey::Friends, ViewKey::Communities] {
                     assert!(
                         views.contains(&want),
