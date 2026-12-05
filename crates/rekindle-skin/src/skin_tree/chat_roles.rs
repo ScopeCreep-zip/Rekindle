@@ -47,7 +47,7 @@ fn by_key(k: &str) -> Option<Role> {
         | "contentarea" | "baseboard" => {
             shows(R::Group)
         }
-        "chattitlebar" | "maintitlebar" | "infobar" => shows(R::TitleBar),
+        "chattitlebar" | "maintitlebar" | "chatmaintitlebar" | "infobar" => shows(R::TitleBar),
         // Alloy's and Simple X's `[ChatLogo]` (`Chatskin.ini:167`, `:150`).
         "logo" | "xfirelogo" | "xfirelogonolink" | "chatlogo" => shows(R::Logo),
         // StealthX's `UserNameText` (`chatwindow.xml:11`) is a text whose
@@ -59,15 +59,17 @@ fn by_key(k: &str) -> Option<Role> {
         "chattitle" | "chatuser" | "usernamefield" | "usernametext" | "title" => {
             shows(R::ChatTitle)
         }
-        "minimize" | "minimizebox" | "buttonminimize" => Some(button(W::Minimize)),
-        "maximize" | "maximizebox" | "buttonmaximize" => Some(button(W::Maximize)),
+        "minimize" | "minimizebox" | "buttonminimize" | "chatminimize" => Some(button(W::Minimize)),
+        "maximize" | "maximizebox" | "buttonmaximize" | "chatmaximize" => Some(button(W::Maximize)),
         // Combat's `[Close]` `Class=PushButton Action.click=AppClose`
         // (`CombatChatSkin.ini:279-286`), in its `[MainTitleBar]` (`:236`).
         "chatclose" | "closechatbox" | "closebox" | "buttonclose" | "close" => {
             Some(button(W::Close))
         }
         // Combat's `[GCMenuBar]` (`CombatChatSkin.ini:454`).
-        "menubar" | "chatmenubar" | "menubackground" | "gcmenubar" => shows(R::MenuBar),
+        "menubar" | "chatmenubar" | "menubackground" | "gcmenubar" | "chatmenucenter" => {
+            shows(R::MenuBar)
+        }
         // The first menu is Rekindle's where the pack's reads "Xfire"
         // (Onyx's and Space Cowboy's `ChatXfireMenuText`, Symbiosis's
         // `XfireMenu`): the brand rule renames only that word. xSLIMFIRE's

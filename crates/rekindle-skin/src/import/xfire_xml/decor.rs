@@ -282,7 +282,7 @@ fn drop_frame_pieces(window: SkinWindow, built: &mut (WindowLayout, BTreeMap<Str
 }
 
 /// Removes the frame tiles at `paths` (not a decoration) and their images.
-fn drop_tiles(paths: &[String], built: &mut (WindowLayout, BTreeMap<String, Vec<u8>>)) {
+pub(super) fn drop_tiles(paths: &[String], built: &mut (WindowLayout, BTreeMap<String, Vec<u8>>)) {
     built
         .0
         .tiles

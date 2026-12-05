@@ -318,29 +318,19 @@ pub fn read(tree: &Tree) -> Result<Read, ImportError> {
             &mut windows,
         )?;
     }
-    if let Some((pieces, fitted)) = &chat {
-        let mut built = chat_frame::window(pieces, fitted)?;
-        // The chat window's own component tree (plan SK17-2), laid by the
-        // buddy list's model from the pack's chat layout.
-        if let Some(f) = window_layout(&skin, "ChatSkin").filter(|f| lookup(tree, f).is_ok()) {
-            let layout = xml(tree, f)?;
-            let bitmaps = bitmaps(theme);
-            let decode =
-                |name: &str, shift: Option<&str>| piece(tree, &bitmaps, &colours, name, shift);
-            // As the buddy list's tree, the chat window's reads the popups
-            // its components launch (StealthX's `ChatMenuButton` →
-            // `ChatMenuPopup`, `components.xml:851`, `popups.xml:107`).
-            let mut with_popups = components.clone();
-            with_popups.extend(sources::popup_files(tree, &included)?);
-            crate::skin_tree::import::add(
-                SkinWindow::Chat,
-                &layout,
-                &with_popups,
-                decode,
-                &[],
-                &mut built,
-            )?;
-        }
+    let chat_layout = window_layout(&skin, "ChatSkin")
+        .filter(|f| lookup(tree, f).is_ok())
+        .map(|f| xml(tree, f))
+        .transpose()?;
+    let bitmaps = bitmaps(theme);
+    let decode = |name: &str, shift: Option<&str>| piece(tree, &bitmaps, &colours, name, shift);
+    let mut chat_components = components.clone();
+    if chat_layout.is_some() {
+        chat_components.extend(sources::popup_files(tree, &included)?);
+    }
+    if let Some(built) =
+        chat_frame::import_tree(chat_layout.as_ref(), &chat_components, chat, decode)?
+    {
         windows.insert(SkinWindow::Chat, built);
     }
     let info_xml = match lookup(tree, "Info.xml") {

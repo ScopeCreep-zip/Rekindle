@@ -1,9 +1,8 @@
 //! Plan SK17-6 (SKW2, the lead's review of SKW1's real-app community
 //! shots): the served Community window's content slot draws above the art
 //! it meets (Alloy, Simple X), its title is the pack's text point
-//! (xSLIMFIRE, Alloy), and a window composed from a buddy list (Total
-//! Chaos) draws none of the buddy list's own nodes and gives the community
-//! content the whole content area.
+//! (xSLIMFIRE, Alloy), and a window composed from a buddy list draws none
+//! of the buddy list's own nodes and gives the community its whole content area.
 
 use rekindle_types::dto::skin::SkinWindow;
 use rekindle_types::dto::skin_tree::{NodeRole, SkinNode, SkinTree, SlotKey};
@@ -142,7 +141,16 @@ fn the_community_title_is_the_packs_text_point() {
 
 #[test]
 fn a_community_window_composed_from_a_buddy_list_draws_none_of_its_own_nodes() {
-    let (tree, at) = community("total-chaos");
+    let (_, pack) = builtin::find("builtin:total-chaos").unwrap();
+    let package = package::read(pack.bytes).unwrap();
+    let mut skin = manifest::served(&package).unwrap();
+    // Exercise a buddy-list-only package with the same authored aperture.
+    skin.windows.remove(&SkinWindow::Chat);
+    skin.windows.remove(&SkinWindow::Community);
+    compose::community(&mut skin);
+    let layout = &skin.windows[&SkinWindow::Community];
+    let tree = layout.tree.as_ref().unwrap();
+    let at = super::target::window(layout);
     let mut all = Vec::new();
     flat(&tree.root, None, &mut all);
     let kept: Vec<_> = all
@@ -221,7 +229,7 @@ fn a_community_window_composed_from_a_buddy_list_draws_none_of_its_own_nodes() {
 /// slot ends at most `REACH` px above the first composer-line slot under it
 /// (the typing notice or the composer): Symbiosis's typing notice is 2 px
 /// under its list, xSLIMFIRE's composer 18 px (its pack's own divider art),
-/// Total Chaos's composer flush (`compose::content`).
+/// Total Chaos lays its composer directly below its message list.
 #[test]
 fn the_community_content_slot_reaches_the_composer() {
     const REACH: i32 = 20;

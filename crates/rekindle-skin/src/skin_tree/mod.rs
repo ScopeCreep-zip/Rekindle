@@ -60,6 +60,8 @@ mod anchor_moving_tests;
 #[cfg(test)]
 mod anchor_tests;
 #[cfg(test)]
+mod chat_import_tests;
+#[cfg(test)]
 mod chat_tests;
 #[cfg(test)]
 mod communities_tab_tests;

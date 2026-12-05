@@ -112,7 +112,7 @@ fn every_builtin_floor_is_pinned() {
 }
 
 /// Each built-in window's floor of its authored minimum, in pack order.
-const PINNED: [&str; 32] = [
+const PINNED: [&str; 33] = [
     "symbiosis Main 240x382 of 368x555",
     "symbiosis Chat 407x293 of 407x293",
     "symbiosis Community 777x701 of 777x701",
@@ -132,7 +132,8 @@ const PINNED: [&str; 32] = [
     "stealthx Chat 412x293 of 543x300",
     "stealthx Community 913x608 of 913x608",
     "total-chaos Main 435x354 of 470x380",
-    "total-chaos Community 782x656 of 849x774",
+    "total-chaos Chat 412x293 of 480x380",
+    "total-chaos Community 782x660 of 850x860",
     "xslimfire Main 243x472 of 342x492",
     "xslimfire Chat 412x293 of 416x330",
     "xslimfire Community 786x659 of 786x659",
