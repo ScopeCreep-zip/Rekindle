@@ -291,24 +291,81 @@ fn style(label: &NodeLabel, width: u16, height: u16, ink: Ink, at: [u16; 4]) -> 
     }
 }
 
+/// The inset text box on a tab that has room for a separate caption.
+fn inset_style(node: &SkinNode, label: &NodeLabel) -> Option<LabelStyle> {
+    let (NodeSpan::Fixed { size: width, .. }, NodeSpan::Fixed { size: height, .. }) =
+        (&node.x, &node.y)
+    else {
+        return None;
+    };
+    let inset = (width / 10).max(3).min(width.saturating_sub(1) / 2);
+    let room = width - 2 * inset;
+    let weight = if label.text.bytes().any(|b| b.is_ascii_lowercase()) {
+        REGULAR_WEIGHT
+    } else {
+        BOLD_WEIGHT
+    };
+    let size = (1..=11.min(height.saturating_sub(2)))
+        .rev()
+        .find(|&px| fits(&label.text, weight, px, room))?;
+    Some(LabelStyle {
+        size_px: size,
+        weight,
+        color: "var(--color-xfire-menubar-text)".into(),
+        align: LabelAlign::Centre,
+        text_box: [inset, 0, room, *height],
+    })
+}
+
+/// Detect a dark all-capitals bitmap caption in its existing cover band.
+fn dark_capitals(frame: &RgbaImage, (dx, dy): (i32, i32), [x, y, width, height]: [u16; 4]) -> bool {
+    let (Ok(left), Ok(top)) = (
+        u32::try_from(i32::from(x) - dx),
+        u32::try_from(i32::from(y) - dy),
+    ) else {
+        return false;
+    };
+    let (right, bottom) = (left + u32::from(width), top + u32::from(height));
+    if right > frame.width() || bottom > frame.height() {
+        return false;
+    }
+    let columns: Vec<Option<u32>> = (left..right)
+        .map(|col| {
+            (top..bottom).find(|&row| {
+                let [red, green, blue, alpha] = frame.get_pixel(col, row).0;
+                alpha == 255 && red.max(green).max(blue) < 64
+            })
+        })
+        .collect();
+    let tops: Vec<u32> = columns
+        .split(Option::is_none)
+        .filter_map(|letter| letter.iter().flatten().copied().min())
+        .collect();
+    matches!(tops.as_slice(), [first, _, _, ..] if tops.iter().all(|y| y.abs_diff(*first) <= 1))
+}
+
 /// The cover and style of the worded Communities clone `n`, from its art.
 fn measure(
-    n: &SkinNode,
+    node: &SkinNode,
     package: &Package<'_>,
-) -> Result<Option<([u16; 4], LabelStyle)>, SkinError> {
+    label: &NodeLabel,
+    cover: [u16; 4],
+) -> Result<Option<NodeLabel>, SkinError> {
     let (NodeSpan::Fixed { size: width, .. }, NodeSpan::Fixed { size: height, .. }) =
-        (n.x.clone(), n.y.clone())
+        (&node.x, &node.y)
     else {
         return Ok(None);
     };
-    let Some(label) = n.label.as_ref() else {
+    let Some((frame, dx, dy)) = picture_frame(node, package)? else {
         return Ok(None);
     };
-    let Some((frame, dx, dy)) = picture_frame(n, package)? else {
-        return Ok(None);
-    };
+    let mut measured = label.clone();
     let Some(ink) = ink(&frame) else {
-        return Ok(None);
+        if dark_capitals(&frame, (dx, dy), cover) {
+            measured.text.make_ascii_uppercase();
+        }
+        measured.style = inset_style(node, &measured);
+        return Ok(Some(measured));
     };
     let [left, top, across, down] = ink.bounds;
     let side = |value: usize, by: i32| {
@@ -323,21 +380,23 @@ fn measure(
         return Ok(None);
     };
     let at = [ink_x, ink_y, ink_w, ink_h];
-    Ok(Some((at, style(label, width, height, ink, at))))
+    measured.cover = Some(at);
+    measured.style = Some(style(label, *width, *height, ink, at));
+    Ok(Some(measured))
 }
 
 fn walk(nodes: &mut [SkinNode], package: &Package<'_>) -> Result<(), SkinError> {
     for n in nodes {
-        let worded = n.role == NodeRole::Tab(ViewKey::Communities)
-            && n.label
-                .as_ref()
-                .is_some_and(|l| l.cover.is_some() && l.glyph.is_none());
-        if worded {
-            if let Some((cover, style)) = measure(n, package)? {
-                if let Some(l) = n.label.as_mut() {
-                    l.cover = Some(cover);
-                    l.style = Some(style);
-                }
+        if n.role == NodeRole::Tab(ViewKey::Communities) {
+            if let Some(label) = n.label.as_ref().filter(|l| l.glyph.is_none()) {
+                let measured = match label.cover {
+                    Some(cover) => measure(n, package, label, cover)?,
+                    None => None,
+                };
+                n.label = Some(measured.unwrap_or_else(|| NodeLabel {
+                    style: inset_style(n, label),
+                    ..label.clone()
+                }));
             }
         }
         walk(&mut n.children, package)?;

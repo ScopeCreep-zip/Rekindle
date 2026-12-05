@@ -2,7 +2,15 @@ import { subscribeBackendIntents } from "../handlers/intent.handlers";
 
 // The intent handler loads the store that registers the review and undo presenters.
 
-import { type Component, createSignal, type JSX, onCleanup, onMount, Show } from "solid-js";
+import {
+  type Component,
+  createEffect,
+  createSignal,
+  type JSX,
+  onCleanup,
+  onMount,
+  Show,
+} from "solid-js";
 import { handleLoadPendingRequests, handleToggleAddFriend } from "../actions/buddy.actions";
 import { handleLoadGroupDms } from "../actions/group-dm.actions";
 import { handleHydrateRelayState } from "../actions/relay.actions";
@@ -16,7 +24,11 @@ import {
   popupOps,
   transferOps,
 } from "../actions/shell_runners";
-import { registerShellRunner, runAddressedShellOp } from "../actions/skin.actions";
+import {
+  dispatchSkinAction,
+  registerShellRunner,
+  runAddressedShellOp,
+} from "../actions/skin.actions";
 import { handleHide } from "../actions/titlebar.actions";
 import AddFriendModal from "../components/buddy-list/AddFriendModal";
 import BottomActionBar, {
@@ -101,7 +113,11 @@ function handleKeyboardShortcuts(e: KeyboardEvent): void {
     switchTab("files");
   } else if ((e.ctrlKey || e.metaKey) && e.key === "f") {
     e.preventDefault();
-    focusSearchInput();
+    if (skinShell("main")) {
+      void dispatchSkinAction("BuddySearch", { kind: "searchFor" });
+    } else {
+      focusSearchInput();
+    }
   }
 }
 
@@ -197,6 +213,9 @@ function runBuddyListOp(op: ShellOp): boolean {
 const BuddyListWindow: Component = () => {
   const [networkAttached, setNetworkAttached] = createSignal(true);
   const unlisteners: Promise<UnlistenFn>[] = [];
+  createEffect(() => {
+    if (skinShell("main")) setBuddyListUI("searchQuery", "");
+  });
 
   async function handleProfileUpdated(): Promise<void> {
     const identity = await commands.getIdentity();
@@ -333,7 +352,6 @@ const BuddyListWindow: Component = () => {
             shell={shell}
             views={() => (
               <>
-                <SearchBar />
                 <PairingLinkNotice />
                 <FriendsContent />
               </>

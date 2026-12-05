@@ -33,7 +33,10 @@ Colour groups (15 defined)
   Label RGBA(255,255,255,0) -> token selection.text
   InfoViewHyperlink RGBA(0,84,12,0) -> not mapped: no registry role profile.link yet
   ProgressFill RGBA(128,128,128,0) -> token progress.fill
-Colour roles by reference (4)
+Colour roles by reference (7)
+  [BuddyView] text.color_selected=Select -> token list.selection.bg
+  [BuddyView] text.color_nonfocus=Select -> token list.selection.bg-inactive
+  [BuddyView] text.color_selectedtext=Label -> token list.selection.text
   [ChatArea] colorgroup=ChatBGCG -> bg.panel kept: its role-named colour wins
   [ChatEdit] colorgroup=ChatBGCG -> token bg.input
   [ChatArea] colorgroup=ChatBGCG -> bg.panel kept: its role-named colour wins
@@ -45,6 +48,8 @@ Regions
   buddylist.infobar: [CombatDragBar], 261x35 px, NineSlice(Insets { top: 0, right: 42, bottom: 0, left: 43 }); states normal
   community.sidebar-header: [CombatDragBar], 261x35 px, NineSlice(Insets { top: 0, right: 42, bottom: 0, left: 43 }); states normal
   titlebar.btn.minimize: [Minimizebox], 24x24 px, Stretch; states normal, hover, down
+  buddylist.group-collapsed: [BuddyView], 19x19 px, Stretch; states normal
+  buddylist.group-expanded: [BuddyView], 19x19 px, Stretch; states normal
   buddylist.group-header: [BuddyView], 60x19 px, NineSlice(Insets { top: 0, right: 20, bottom: 0, left: 20 }); states normal
   community.category-header: [BuddyView], 60x19 px, NineSlice(Insets { top: 0, right: 20, bottom: 0, left: 20 }); states normal
   community.member-group-header: [BuddyView], 60x19 px, NineSlice(Insets { top: 0, right: 20, bottom: 0, left: 20 }); states normal
@@ -67,7 +72,7 @@ Regions
   dropped [CombatDragBar (community.sidebar-header)] Disabled: the slot has no such state
 
 Dropped
-  images with no region slot: 213
+  images with no region slot: 211
   other keys (classes, sizes, cursors, sounds): 433
   other skin files (chat, group chat, in-game): 4
   text styles: 90
@@ -80,7 +85,7 @@ Dropped
     Graphics.INFOVIEWGRIPPERBOTTOMRIGHT
     Graphics.INFOVIEWGRIPPERTOPRIGHT
     middle.gif
-  files not read (59):
+  files not read (57):
     CombatGroupChatInfoSkin.ini
     CombatInGameMainSkin.ini
     CombatInGamePopUp.ini
@@ -113,8 +118,6 @@ Dropped
     c_button_stop_off.gif
     c_close_down.gif
     c_close_hover.gif
-    c_header_arrow_down.gif
-    c_header_arrow_up.gif
     c_menu_down.gif
     c_menu_down_top.gif
     c_minimize_down.gif

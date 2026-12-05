@@ -252,6 +252,26 @@ describe("no Xfire branding where the user sees", function () {
       await skinShown(browser, href);
       // Each logo's mark in the box the pack authored for it (ADR 0024).
       if (!(await layAuthored(browser, `${pack.file} logos`))) return;
+      const ad = await browser.execute(() => {
+        const slot = document.querySelector(".skin-tree .skin-ad");
+        const banner = slot?.querySelector(".skin-ad-banner");
+        const mark = banner?.querySelector("svg");
+        if (!slot || !banner || !mark) return false;
+        const box = slot.getBoundingClientRect();
+        const fill = banner.getBoundingClientRect();
+        const shown = mark.getBoundingClientRect();
+        return (
+          box.width > 0 &&
+          box.height > 0 &&
+          shown.width > 0 &&
+          shown.height > 0 &&
+          fill.x === box.x &&
+          fill.y === box.y &&
+          fill.width === box.width &&
+          fill.height === box.height
+        );
+      });
+      expect(ad).toBe(true);
       await shot("title-strip");
       const found = [
         ...(await xfireShown()),

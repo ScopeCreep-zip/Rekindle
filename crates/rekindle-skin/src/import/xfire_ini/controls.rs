@@ -167,9 +167,13 @@ pub fn read_file(
                 state,
             })
             .collect();
+        let class = section.get("Class");
+        let disclosures = window == Window::Main
+            && surfaces::disclosures(&section.name, class, &sets, controls, tally)?;
         let filled = (window == Window::Main
-            && fill(&section.name, section.get("Class"), &sets, controls, tally)?)
-            || surfaces::fill((&section.name, window, true), &sets, controls, tally)?;
+            && fill(&section.name, class, &sets, controls, tally)?)
+            || surfaces::fill((&section.name, window, true), &sets, controls, tally)?
+            || disclosures;
         if filled {
             used.insert(section.name.to_ascii_lowercase());
         }

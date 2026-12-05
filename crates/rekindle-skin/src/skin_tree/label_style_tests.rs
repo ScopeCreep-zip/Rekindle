@@ -164,3 +164,75 @@ fn xslimfire_communities_tab_leaves_room_for_wider_fonts() {
     assert!(fits("Communities", BOLD_WEIGHT, 8, 53));
     assert!(!fits("Communities", BOLD_WEIGHT, 9, 53));
 }
+
+#[test]
+fn builtin_communities_words_have_a_served_tab_box() {
+    use rekindle_types::dto::skin_tree::NodeRole;
+    use rekindle_types::dto::skin_tree_role::ViewKey;
+
+    for pack in builtin::PACKS {
+        let package = package::read(pack.bytes).unwrap();
+        let manifest = crate::manifest::parse(&package).unwrap();
+        for variant in manifest.variants {
+            let raw = crate::tokens::parse(&variant.tokens, package.get(&variant.tokens).unwrap())
+                .unwrap();
+            let resolved = crate::registry::resolve(
+                crate::registry::ENTRIES,
+                crate::registry::Base::of(variant.base, variant.contrast),
+                &raw,
+            );
+            let rgb = |role| {
+                let value = &resolved
+                    .iter()
+                    .find(|(entry, _)| entry.id == role)
+                    .unwrap()
+                    .1;
+                let rekindle_types::dto::skin::TokenValue::Color { r, g, b, .. } = value else {
+                    panic!("{role} is not a colour role");
+                };
+                [*r, *g, *b]
+            };
+            let contrast = crate::colour::contrast(rgb("menubar.text"), rgb("menubar.bg"));
+            assert!(
+                contrast >= 4.5,
+                "{} menu label contrast: {contrast}",
+                pack.id
+            );
+        }
+        let trees = super::golden_tests::main_and_popup_trees(pack.id);
+        for tree in trees {
+            for (node, _) in tree.boxes(1024, 768) {
+                if node.role != NodeRole::Tab(ViewKey::Communities) {
+                    continue;
+                }
+                let label = node.label.as_ref().unwrap();
+                if label.glyph.is_some() {
+                    continue;
+                }
+                let style = label.style.as_ref().unwrap_or_else(|| {
+                    panic!(
+                        "{} {}: Communities has no served text box",
+                        pack.id, node.id
+                    )
+                });
+                let [_, _, width, _] = style.text_box;
+                assert!(
+                    fits(&label.text, style.weight, style.size_px, width),
+                    "{}",
+                    pack.id
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn the_cloned_caption_matches_the_case_of_dark_bitmap_letters() {
+    let main = main_layout("alloy");
+    let tab = find(
+        &main.tree.as_ref().unwrap().root,
+        "TabDownloadButton.Communities",
+    )
+    .unwrap();
+    assert_eq!(tab.label.as_ref().unwrap().text, "COMMUNITIES");
+}

@@ -119,7 +119,6 @@
 '.form-tab[aria-selected="true"]' = { on = ["--color-xfire-accent 100% over --color-xfire-menubar-bg"] }
 '.form-tab.active' = { on = ["--color-xfire-accent 100% over --color-xfire-menubar-bg"] }
 '.buddy-group-header' = { on = ["--color-xfire-bg-dark"], on_selected = ["--color-xfire-accent 30% over --color-xfire-bg-dark"] }
-'.buddy-subgroup-header' = { on = ["--color-xfire-bg-dark"] }
 '.buddy-name-offline' = { on = ["--color-xfire-accent 30% over --color-xfire-bg-dark", "--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-status"] }
 '.buddy-game-info' = { on = ["--color-xfire-accent 30% over --color-xfire-bg-dark", "--color-xfire-bg-dark"] }
 '.buddy-request-state' = { on = ["--color-xfire-accent 30% over --color-xfire-bg-dark", "--color-xfire-bg-dark"] }
@@ -190,12 +189,14 @@
 # Host's flow label on it.
 '.skin-reflow' = { on = ["--color-xfire-bg-dark"] }
 '.skin-reflow-label' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-secondary"] }
+'.skin-tree :is([data-skin-role="menuTitle"], [data-skin-role^="viewTitle:"], [data-skin-role^="tab:"]) > .skin-node-label:not(.skin-node-glyph) > .skin-node-label-text' = { on = ["--color-xfire-menubar-bg"] }
+':is(.skin-tree, .skin-reflow) :is(.buddy-group-header-selected, .buddy-item-selected) :is(.buddy-group-name, .buddy-group-count, .buddy-name, .buddy-nickname, .buddy-game-info, .buddy-status-message, .buddy-last-seen, .buddy-request-state, .buddy-handshake-retrying)' = { on = ["--color-xfire-list-selection-bg", "--color-xfire-list-selection-bg-inactive"] }
 '.skin-node-label' = { on = ["--color-xfire-bg-secondary", "--color-xfire-bg-dark"] }
 '.skin-name-text' = { on = ["--color-xfire-titlebar-start", "--color-xfire-titlebar-end"] }
 # Cut-short words read in full on keyboard focus (plan SK14): on their own
 # ground, the cover's pair (accent.text on bg.secondary).
 '.skin-name:is(:focus-visible, :has(:focus-visible)) .skin-name-text' = { on = ["--color-xfire-bg-secondary"] }
-'.skin-tree [data-skin-node]:is(:focus-visible, :has(:focus-visible)) > .skin-node-label .skin-node-label-text' = { on = ["--color-xfire-bg-secondary"] }
+'.skin-tree [data-skin-node]:not([data-skin-role^="tab:"]):is(:focus-visible, :has(:focus-visible)) > .skin-node-label .skin-node-label-text' = { on = ["--color-xfire-bg-secondary"] }
 # The title strip's Rekindle mark (plan BR): its word in titlebar.text on the
 # strip, as `.xfire-titlebar-text`.
 '.xfire-titlebar-logo' = { on = ["--color-xfire-titlebar-start", "--color-xfire-titlebar-end"] }
@@ -203,7 +204,7 @@
 '.skin-status-edit' = { on = ["--color-xfire-bg-status"] }
 '.skin-status-edit::placeholder' = { on = ["--color-xfire-bg-status"] }
 '.skin-status-paused-text' = { on = ["--color-xfire-danger 30% over --color-xfire-bg-dark"] }
-'.skin-ad-banner' = { on = ["--color-xfire-accent"] }
+'.skin-ad-banner' = { on = ["--color-xfire-menubar-bg"] }
 # The Downloads view (plan E7.2 G12, theme/24-files-view.css): rows on the
 # views node's bg-dark, a selected row on the buddy list's accent tint.
 '.files-view-head' = { on = ["--color-xfire-bg-dark"] }
@@ -786,6 +787,8 @@
 'buddylist.menubar' = { elements = [".buddy-list-window .menu-bar"], labels = [".buddy-list-window .menu-bar-item"] }
 'buddylist.infobar' = { elements = [".buddy-list-window .identity-bar"], labels = [".buddy-list-window .identity-bar-name", ".buddy-list-window .identity-bar-key", ".buddy-list-window .identity-bar-game", ".buddy-list-window .identity-bar-status-msg"] }
 'buddylist.tab' = { elements = [".buddy-tab"] }
+'buddylist.group-collapsed' = { elements = ['.buddy-group-header[aria-expanded="false"] > .buddy-group-disclosure'] }
+'buddylist.group-expanded' = { elements = ['.buddy-group-header[aria-expanded="true"] > .buddy-group-disclosure'] }
 'buddylist.group-header' = { elements = [".buddy-group-header", ".buddy-list-window .pending-header"], labels = [".buddy-group-header > span", ".buddy-list-window .pending-header > span"] }
 'buddylist.row-selected' = { elements = [".buddy-list-window .buddy-item-selected"], labels = [".buddy-list-window .buddy-item-selected .buddy-item-content"] }
 'buddylist.actionbar' = { elements = [".buddy-list-window .action-bar"], labels = [".buddy-list-window .action-bar-icon-btn", ".buddy-list-window .logout-icon-btn"] }

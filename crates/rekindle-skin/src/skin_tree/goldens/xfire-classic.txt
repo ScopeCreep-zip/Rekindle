@@ -58,7 +58,7 @@ InnerBevel Decor
       TabServerButton Tab(Servers) target [0, -4, 55, 20] art [0, 4, 62, 16] Spacing
     TabDownloadText ViewTitle(Files) label "Downloads"
       TabDownloadButton Tab(Files) target [0, -4, 79, 20] art [0, 4, 79, 16] Spacing
-    TabDownloadText.Communities Tab(Communities) label "Communities" target [0, -4, 136, 19] art [0, 4, 136, 15] Spacing
+    TabDownloadText.Communities Tab(Communities) label "Communities" style 9px 400 var(--color-xfire-menubar-text) Centre box [6, 0, 56, 15] target [0, -4, 136, 19] art [0, 4, 136, 15] Spacing
       TabDownloadButton.Communities Part
   TabbedControl Views
     BuddyView View(Friends)

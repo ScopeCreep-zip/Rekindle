@@ -158,13 +158,23 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    background-color: var(--color-xfire-accent);
-    color: var(--color-xfire-text-on-fill);
-    font-size: 13px;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    background-color: var(--color-xfire-menubar-bg);
+    color: var(--color-xfire-menubar-text);
     overflow: hidden;
+  }
+
+  .skin-ad-banner > .skin-node-glyph-brand {
+    width: 84%;
+    height: 72%;
+    padding: 0;
+  }
+
+  .skin-ad-banner .skin-node-glyph-brand path {
+    fill: currentcolor;
+  }
+
+  .skin-ad-banner .skin-node-glyph-brand g > path:nth-child(2) {
+    fill: var(--color-xfire-menubar-bg);
   }
 
   /* The views node holds the buddy list as a flex column filling the
@@ -176,6 +186,26 @@
     flex-direction: column;
     min-height: 0;
     overflow: hidden;
+  }
+
+  /* The authored list draws its selected rows with the pack's selection pair. */
+  :is(.skin-tree, .skin-reflow) :is(.buddy-group-header-selected, .buddy-item-selected) {
+    background: var(--color-xfire-list-selection-bg);
+  }
+
+  :is(.skin-tree, .skin-reflow) :is(.buddy-group-header-selected, .buddy-item-selected)
+    :is(.buddy-group-name, .buddy-group-count, .buddy-name, .buddy-nickname, .buddy-game-info, .buddy-status-message, .buddy-last-seen, .buddy-request-state, .buddy-handshake-retrying) {
+    color: var(--color-xfire-list-selection-text);
+  }
+
+  :root[data-window-inactive] :is(.skin-tree, .skin-reflow)
+    :is(.buddy-group-header-selected, .buddy-item-selected) {
+    background: var(--color-xfire-list-selection-bg-inactive);
+  }
+
+  .buddy-group-disclosure {
+    flex: none;
+    align-self: center;
   }
 
   /* Words the Host draws on a node it placed (plan SK2-N4d, SkinTreeWindow
@@ -237,8 +267,17 @@
   .skin-node-label[data-styled][data-align="start"] {
     justify-content: flex-start;
   }
+  .skin-tree :is([data-skin-role="menuTitle"], [data-skin-role^="viewTitle:"], [data-skin-role^="tab:"])
+    > .skin-node-label:not(.skin-node-glyph) > .skin-node-label-text {
+    color: var(--color-xfire-menubar-text);
+  }
+
   .skin-node-label[data-tight] {
     font-size: min(var(--label-fit, 10px), calc(var(--label-h, 12px) - 2px));
+  }
+
+  .skin-node-label[data-styled][data-tight] {
+    font-size: var(--label-fit);
   }
 
   /* A built-in glyph on an icon tab the Host placed (plan SK3): it takes the
@@ -283,7 +322,7 @@
   .skin-tree [data-skin-node]:is(:focus-visible, :has(:focus-visible)) > .skin-node-label {
     z-index: 2;
   }
-  .skin-tree [data-skin-node]:is(:focus-visible, :has(:focus-visible)) > .skin-node-label .skin-node-label-text,
+  .skin-tree [data-skin-node]:not([data-skin-role^="tab:"]):is(:focus-visible, :has(:focus-visible)) > .skin-node-label .skin-node-label-text,
   .skin-name:is(:focus-visible, :has(:focus-visible)) .skin-name-text {
     max-width: none;
     overflow: visible;

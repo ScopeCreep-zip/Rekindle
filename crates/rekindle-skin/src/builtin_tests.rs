@@ -125,3 +125,30 @@ fn alloy_serves_its_authored_chat_history_ground() {
         .unwrap();
     assert_eq!(ground.1, crate::import::walk::color([153, 153, 153]));
 }
+
+#[test]
+fn builtin_friend_lists_keep_disclosure_art_and_selection_roles() {
+    for pack in &PACKS {
+        let package = crate::package::read(pack.bytes).unwrap();
+        let manifest = crate::manifest::parse(&package).unwrap();
+        for slot in ["buddylist.group-collapsed", "buddylist.group-expanded"] {
+            let region = manifest
+                .regions
+                .get(slot)
+                .unwrap_or_else(|| panic!("{} does not serve {slot}", pack.id));
+            assert!(package.get(&region.image).is_some(), "{}", pack.id);
+        }
+        for variant in manifest.variants {
+            let raw = crate::tokens::parse(&variant.tokens, package.get(&variant.tokens).unwrap())
+                .unwrap();
+            let rgb = |role| match raw[role] {
+                rekindle_types::dto::skin::TokenValue::Color { r, g, b, .. } => [r, g, b],
+                _ => panic!("{role} is not a colour role"),
+            };
+            for ground in ["list.selection.bg", "list.selection.bg-inactive"] {
+                let ratio = crate::colour::contrast(rgb("list.selection.text"), rgb(ground));
+                assert!(ratio >= 4.5, "{}: {ground} reads at {ratio:.2}:1", pack.id);
+            }
+        }
+    }
+}

@@ -8,7 +8,7 @@
 // element; then a double-click opens her chat window, which is closed.
 
 import { browser, expect } from "@wdio/globals";
-import { NET_WAIT_MS, switchTo, WAIT_MS, waitForHandle, waitUntil } from "../../../walk/helpers.ts";
+import { NET_WAIT_MS, switchTo, waitForHandle, waitUntil } from "../../../walk/helpers.ts";
 import { BUDDY, closeSettings, openSettings, SETTINGS } from "../../../walk/nav.ts";
 import { type Peer, startFleet, stopFleet } from "../../fleet.ts";
 import { createIdentity, friendRow, newUser, openChat, type User } from "../../journeys.ts";
@@ -60,19 +60,12 @@ describe("a friend row survives a signal push, and a double-click opens the chat
       // Cara appears offline first, so her presence moves her from the
       // group's Offline section to its Online one after the click (lead:
       // the move must keep her row's element).
-      // A row's section, as the one keyed list marks it (`data-buddy-section`)
-      // or as the two section lists did (each a `.buddy-subgroup` labelled
-      // Online or Offline), so the control branch runs this same test.
       const sectionNow = async (): Promise<string> =>
         (await browser.execute(() => {
           const r = Array.from(document.querySelectorAll<HTMLElement>(".buddy-item")).find((e) =>
             (e.textContent ?? "").includes("Cara")
           );
-          return (
-            r?.closest<HTMLElement>("[data-buddy-section]")?.dataset.buddySection ??
-            r?.closest<HTMLElement>(".buddy-subgroup[aria-label]")?.getAttribute("aria-label") ??
-            "none"
-          );
+          return r?.dataset.buddySection ?? "none";
         })) as string;
       await peers[0].cli(["presence", "set", "--status", "invisible"]);
       await waitUntil(
@@ -90,10 +83,7 @@ describe("a friend row survives a signal push, and a double-click opens the chat
             (e.textContent ?? "").includes("Cara")
           );
           return JSON.stringify({
-            section:
-              r?.closest<HTMLElement>("[data-buddy-section]")?.dataset.buddySection ??
-              r?.closest<HTMLElement>(".buddy-subgroup[aria-label]")?.getAttribute("aria-label") ??
-              "none",
+            section: r?.dataset.buddySection ?? "none",
             status: r?.querySelector("[role=img]")?.getAttribute("aria-label") ?? "none",
           });
         })) as string;
@@ -101,7 +91,8 @@ describe("a friend row survives a signal push, and a double-click opens the chat
         (el: HTMLElement) => {
           (el as HTMLElement & { __rowOnce?: number }).__rowOnce = 1;
           const w = window as unknown as { __rowLog?: string[] };
-          w.__rowLog = [];
+          const log: string[] = [];
+          w.__rowLog = log;
           const cara = (n: Node): HTMLElement[] =>
             n instanceof HTMLElement
               ? [n, ...Array.from(n.querySelectorAll<HTMLElement>(".buddy-item"))].filter(
@@ -109,14 +100,14 @@ describe("a friend row survives a signal push, and a double-click opens the chat
                 )
               : [];
           new MutationObserver((records) => {
-            for (const rec of records) {
-              for (const n of Array.from(rec.addedNodes))
-                for (const f of cara(n))
-                  w.__rowLog!.push(
-                    `${new Date().toISOString()} added in ${f.closest<HTMLElement>("[data-buddy-section]")?.dataset.buddySection ?? f.closest<HTMLElement>(".buddy-subgroup[aria-label]")?.getAttribute("aria-label") ?? "none"}`
-                  );
-              for (const n of Array.from(rec.removedNodes))
-                if (cara(n).length > 0) w.__rowLog!.push(`${new Date().toISOString()} removed`);
+            for (const record of records) {
+              const added = Array.from(record.addedNodes).flatMap(cara);
+              for (const friend of added) {
+                log.push(`${new Date().toISOString()} added in ${friend.dataset.buddySection}`);
+              }
+              if (Array.from(record.removedNodes).some((node) => cara(node).length > 0)) {
+                log.push(`${new Date().toISOString()} removed`);
+              }
             }
           }).observe(document.body, { subtree: true, childList: true });
         },
@@ -148,41 +139,36 @@ describe("a friend row survives a signal push, and a double-click opens the chat
       );
       await shot(`${file}-row-selected`);
       expect({ pack: file, rowKept: kept.same }).toEqual({ pack: file, rowKept: true });
-      // WCAG 1.3.1 (lead): the row is described by its section's label,
-      // naming the section it now sits in. The label is no heading: the
-      // friends list is an ARIA tree, whose children are its nodes
-      // (FE-LINT slice C, 7b71897bf, BuddyGroup.tsx).
-      // Read until it settles: her move between sections re-renders the list,
-      // and the section's header (on its first row only) can be absent for a
-      // moment, which read once as no words (Linux skc23 -wl, intermittent).
-      const readLabel = async () =>
-        (await browser.execute(() => {
-          const r = Array.from(document.querySelectorAll<HTMLElement>(".buddy-item")).find((e) =>
-            (e.textContent ?? "").includes("Cara")
-          );
-          const label = r?.getAttribute("aria-describedby")
-            ? document.getElementById(r.getAttribute("aria-describedby")!)
-            : null;
-          return {
-            described: !!label,
-            role: label?.getAttribute("role") ?? "none",
-            text: (label?.textContent ?? "").trim(),
-          };
-        })) as { described: boolean; role: string; text: string };
-      let named = await readLabel();
-      await waitUntil(
-        async () => {
-          named = await readLabel();
-          return named.described && named.text.startsWith("Online");
-        },
-        WAIT_MS,
-        ""
-      ).catch(() => undefined);
-      console.log(`[row] ${file}: Cara's section label: ${JSON.stringify(named)}`);
-      expect({ pack: file, described: named.described, names: named.text.startsWith("Online") }).toEqual({
-        pack: file,
-        described: true,
-        names: true,
+      const chrome = await browser.execute(() => {
+        const row = document.querySelector<HTMLElement>(".buddy-item-selected");
+        const name = row?.querySelector(".buddy-name");
+        const group = document.querySelector(".buddy-group-header");
+        const arrow = group?.querySelector(".buddy-group-disclosure");
+        const palette = document.createElement("span");
+        const inactive = document.documentElement.hasAttribute("data-window-inactive");
+        palette.style.backgroundColor = inactive
+          ? "var(--color-xfire-list-selection-bg-inactive)"
+          : "var(--color-xfire-list-selection-bg)";
+        palette.style.color = "var(--color-xfire-list-selection-text)";
+        document.body.append(palette);
+        const result = {
+          presence: row?.getAttribute("aria-description"),
+          usesSelection:
+            !!row &&
+            !!name &&
+            getComputedStyle(row).backgroundColor === getComputedStyle(palette).backgroundColor &&
+            getComputedStyle(name).color === getComputedStyle(palette).color,
+          arrowArt: !!arrow && getComputedStyle(arrow).borderImageSource.startsWith("url("),
+          syntheticChrome: !!document.querySelector(".buddy-subgroup-header, .buddy-search-input"),
+        };
+        palette.remove();
+        return result;
+      });
+      expect(chrome).toEqual({
+        presence: "Online",
+        usesSelection: true,
+        arrowArt: true,
+        syntheticChrome: false,
       });
       await openChat(browser, "Cara");
       const chat = await browser.getWindowHandle();
