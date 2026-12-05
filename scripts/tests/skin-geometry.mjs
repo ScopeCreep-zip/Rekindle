@@ -84,18 +84,30 @@ test("the compact state-only group uses its interactive owner's box", (t) => {
 test("compact slots use plain buttons and keep the empty talking-state box", async (t) => {
   const { window } = new JSDOM(`
     <style>
-      .chat-window .chat-call-btn, .chat-window .message-input-send-btn {
-        border-image-source: url(pack.png);
-      }
+      @layer components, a11y;
       ${css("skin-reflow.css")}
+      @layer components {
+        .chat-window .chat-call-btn, .chat-window .message-input-send-btn {
+          border-image-source: url(pack.png);
+        }
+      }
+      @layer a11y {
+        .chat-window .chat-call-btn[aria-pressed] {
+          border-image-source: url(pack-still.png);
+        }
+      }
     </style>
     <div class="chat-window">
       <div class="skin-reflow">
         <div data-skin-node="title" data-reflow-show="group">
           <div data-skin-node="talk" data-skin-role="talkingState" data-reflow-show="group"></div>
         </div>
-        <div data-skin-role="slot:chatArea"><button class="chat-call-btn">Call</button></div>
-        <div data-skin-role="slot:chatEdit"><button class="message-input-send-btn">Send</button></div>
+        <div data-skin-node="chat" data-skin-role="slot:chatArea">
+          <button class="chat-call-btn" aria-pressed="true">Call</button>
+        </div>
+        <div data-skin-node="composer" data-skin-role="slot:chatEdit">
+          <button class="message-input-send-btn">Send</button>
+        </div>
       </div>
       <button class="chat-call-btn">Authored call</button>
     </div>
