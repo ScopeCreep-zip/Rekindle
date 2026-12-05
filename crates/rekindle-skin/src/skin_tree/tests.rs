@@ -203,23 +203,19 @@ fn rule_5_an_interactive_node_has_a_hit_area_in_the_window() {
         },
         root: t.clone(),
     });
-    let e = validate::check(
-        "main",
-        &SkinTree {
-            restored_status_controls: Vec::new(),
-            outsets: rekindle_types::dto::skin::Insets {
-                top: 0,
-                right: 0,
-                bottom: 0,
-                left: 0,
-            },
-            root: t.clone(),
-        },
-        &small,
-        &BTreeMap::new(),
-    )
-    .unwrap_err();
-    assert!(format!("{e:?}").contains("rule 5"), "{e:?}");
+    let check_small = |layout: &WindowLayout| {
+        let error = validate::check(
+            "main",
+            layout.tree.as_ref().unwrap(),
+            layout,
+            &BTreeMap::new(),
+        )
+        .unwrap_err();
+        assert!(format!("{error:?}").contains("rule 5"), "{error:?}");
+    };
+    check_small(&small);
+    super::target::nodes(&mut small);
+    check_small(&small);
     // Lead decision 2: 16 px tall at the top edge, its 24 px hit area is
     // shifted inward (down) to stay in the window, not refused.
     t = good();

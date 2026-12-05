@@ -7,7 +7,7 @@ use rekindle_types::dto::skin_action::{EngineMenu, NodeTrigger, SkinAction, Skin
 use rekindle_types::dto::skin_tree::{Edge, SkinNode, SkinTree, TargetRule};
 
 use super::super::validate::{overlap, text_sized, Apart, HIT};
-use super::{far, listens, meet, minus, small, targets, Laid};
+use super::{far, fit_in, frame, listens, meet, minus, small, targets, Laid};
 
 /// The part of a listening node at `art` (served `area`) a grip's band
 /// must leave to it: a small node's whole target box (SC 2.5.8 measures
@@ -163,13 +163,14 @@ pub fn grips(tree: &SkinTree, window: (i32, i32), laid: &[Laid]) -> Vec<Grip> {
             (*n, area, press_box(*b, area), *b)
         })
         .collect();
+    let frame = frame(tree, window);
     let frames: Vec<(&SkinNode, [i32; 4], [i32; 4], bool)> = boxes
         .iter()
         .filter(|(n, b)| n.frame_node() && !text_sized(n) && b[2] > 0 && b[3] > 0)
         .filter_map(|(n, art)| {
             let g = match n.resize_edge() {
-                Some(edge) => band(*art, edge, window),
-                None => meet(*art, [0, 0, window.0, window.1])?,
+                Some(edge) => fit_in(*art, frame, |art, size| band(art, edge, size)),
+                None => meet(*art, frame)?,
             };
             Some((*n, *art, g, n.resize_edge().is_some()))
         })
