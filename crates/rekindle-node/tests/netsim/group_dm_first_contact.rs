@@ -22,7 +22,7 @@ use crate::pair::{befriend, key, LIMIT};
 
 /// Ann (node 0) befriends Bea and Cat, who are not friends, and creates
 /// the group; both hold the invite. The group id.
-async fn invited(sim: &Netsim, nodes: &mut [SimNode]) -> String {
+pub(crate) async fn invited(sim: &Netsim, nodes: &mut [SimNode]) -> String {
     for (node, name) in nodes.iter_mut().zip(["Ann", "Bea", "Cat"]) {
         node.unlock_new_identity(name).await;
     }

@@ -24,8 +24,8 @@ pub fn own_route_id(routes: &dyn RoutePort, class: RouteClass, blob: &[u8]) -> O
     (routes.own_blob(class).as_deref() == Some(blob)).then_some(id)
 }
 
-/// We wrote our `class` route blob to the records peers read it from
-/// (`landed`: every write reached consensus).
+/// We tried to write our `class` route to the records peers read.
+/// `landed` means each route write landed or retained our existing value.
 pub fn published(class: RouteClass, route_id: Option<&str>, blob: &[u8], landed: bool) {
     let route = route_id.map_or_else(|| "replaced".to_owned(), |id| scrub(id).into_owned());
     tracing::info!(
