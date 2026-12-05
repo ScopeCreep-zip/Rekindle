@@ -385,6 +385,13 @@ fn mount(n: &ShellNode, avail: i32) -> Option<Item> {
             whole_row: false,
         }),
         NodeRole::Views => whole(size::VIEW_MIN),
+        // The compact status input has no border (skin-tree.css) and
+        // takes the same 24 px line as its picker.
+        NodeRole::StatusText => Some(Item {
+            w: text_width("Status"),
+            h: size::TARGET,
+            whole_row: false,
+        }),
         _ if kind(n) == "drag" => Some(Item {
             w: size::DRAG_BASIS,
             h: size::TARGET,

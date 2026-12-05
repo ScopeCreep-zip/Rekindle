@@ -120,7 +120,7 @@ const PINNED: [&str; 33] = [
     "symbiosis Main 240x382 of 368x555",
     "symbiosis Chat 407x357 of 407x357",
     "symbiosis Community 777x701 of 777x701",
-    "xfire-classic Main 268x414 of 371x430",
+    "xfire-classic Main 268x412 of 371x430",
     "xfire-classic Chat 412x316 of 435x341",
     "xfire-classic Community 782x660 of 805x771",
     "combat Main 240x442 of 340x490",
@@ -129,16 +129,16 @@ const PINNED: [&str; 33] = [
     "onyx Main 388x320 of 388x320",
     "onyx Chat 396x298 of 396x298",
     "onyx Community 766x642 of 766x642",
-    "spacecowboy Main 240x532 of 345x555",
+    "spacecowboy Main 240x530 of 345x555",
     "spacecowboy Chat 412x316 of 438x370",
     "spacecowboy Community 782x660 of 808x714",
-    "stealthx Main 240x260 of 400x400",
+    "stealthx Main 240x258 of 400x400",
     "stealthx Chat 543x300 of 543x300",
     "stealthx Community 913x608 of 913x608",
     "total-chaos Main 435x354 of 470x380",
     "total-chaos Chat 412x316 of 480x380",
     "total-chaos Community 782x660 of 850x860",
-    "xslimfire Main 243x472 of 342x492",
+    "xslimfire Main 243x470 of 342x492",
     "xslimfire Chat 412x316 of 416x330",
     "xslimfire Community 786x659 of 786x659",
     "alloy Main 299x414 of 376x430",
@@ -193,4 +193,20 @@ fn every_reflowed_tab_shows_its_words() {
     }
     assert!(communities >= 8, "{communities} Communities tabs in flow");
     assert_eq!(bare, Vec::<String>::new());
+}
+
+#[test]
+fn classic_compact_title_budget_counts_only_drawn_borders() {
+    use rekindle_types::dto::skin_reflow::ReflowSection;
+    let (_, shell) = shells()
+        .into_iter()
+        .find(|(p, s)| *p == "xfire-classic" && s.window == SkinWindow::Main)
+        .unwrap();
+    let flow = flow_at(&shell);
+    let budget = flow.budget(268);
+    assert!(
+        budget.sections.contains(&(ReflowSection::Title, 62)),
+        "{budget:?}"
+    );
+    assert!(budget.sections.contains(&(ReflowSection::Content, 168)));
 }

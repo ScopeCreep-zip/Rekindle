@@ -240,8 +240,10 @@ describe("a skinned community window's slots and the content mounted in them (SK
     const handle = community;
     const draft = `draft ${Date.now() % 100000}`;
     const field = await browser.$(".message-input-field");
-    await field.click();
-    await browser.keys(draft.split(""));
+    // Send the literal text together. Actions dispatch Space on the native
+    // GTK path and the other characters on the scripted path.
+    await field.addValue(draft);
+    expect(await field.getValue()).toEqual(draft);
     await browser.execute(() => {
       const f = document.querySelector(".message-input-field") as
         | (HTMLElement & { __slotOnce?: number })

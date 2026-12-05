@@ -27,9 +27,9 @@ MenuBar MenuBar
   MenuDiv2 Decor
   MenuDiv3 Decor
 TopButtonBar Group
-  Minimize WindowButton(Minimize) target [-16, -4, 24, 24] art [16, 4, 15, 15] Size
-  Maximize WindowButton(Maximize) target [-10, -4, 24, 24] art [10, 4, 15, 15] Size
-  ChatClose WindowButton(Close) target [-4, -4, 24, 24] art [4, 4, 15, 15] Size
+  Minimize WindowButton(Minimize) target [-15, -4, 24, 24] art [15, 4, 15, 15] Size
+  Maximize WindowButton(Maximize) target [-9, -4, 24, 24] art [9, 4, 15, 15] Size
+  ChatClose WindowButton(Close) target [-3, -4, 24, 24] art [3, 4, 15, 15] Size
 ChatArea Slot(ChatArea)
 ChatEdit Slot(ChatEdit)
 ExpandButton Button target [0, 2, 47, 24] art [0, -2, 47, 20] Size

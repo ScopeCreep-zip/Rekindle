@@ -28,9 +28,10 @@ fn starts(buttons: &[(usize, [i32; 4])], width: i32, edge: i32) -> Option<Vec<i3
     let mut out = Vec::new();
     let mut end = 0;
     for &(_, art) in buttons {
-        let centre = art[0] + art[2] / 2;
-        let first = end.max(centre - HIT + edge);
-        if first > centre || first + HIT > width {
+        let centre_floor = art[0] + art[2] / 2;
+        let centre_ceil = art[0] + (art[2] + 1) / 2;
+        let first = end.max(centre_ceil - HIT + edge);
+        if first > centre_floor || first + HIT > width {
             return None;
         }
         out.push(first);
@@ -39,9 +40,9 @@ fn starts(buttons: &[(usize, [i32; 4])], width: i32, edge: i32) -> Option<Vec<i3
     Some(out)
 }
 
-/// Apportion a row horizontally. The artwork's centre must land on its
-/// own target or its boundary, even when glyphs are only half a target
-/// apart. Drawing and pointer placement remain independent.
+/// Apportion a row horizontally. Allow room for WebKit to round the
+/// artwork's centre to a whole pixel when the row can fit it. Drawing
+/// and pointer placement remain independent.
 fn window_row(area: &mut [[i32; 4]], live: &[(&SkinNode, [i32; 4])], window: (i32, i32)) {
     let mut buttons: Vec<_> = live
         .iter()

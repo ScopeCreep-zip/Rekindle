@@ -53,6 +53,9 @@ export function returnFocusToTrigger(): {
     },
     onCloseAutoFocus: (e: Event) => {
       if (!el?.isConnected) return;
+      // Kobalte cancels restoration when another control already has focus.
+      // Moving it back would close the menu the user just moved to.
+      if (e.defaultPrevented && document.activeElement !== el) return;
       e.preventDefault();
       focusAs(el, keyboardLast());
     },

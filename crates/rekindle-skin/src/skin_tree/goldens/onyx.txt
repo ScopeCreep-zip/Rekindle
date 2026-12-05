@@ -21,9 +21,9 @@ MainTitleBar Drag
   Logo Logo label "Rekindle" cover [0, 0, 16, 16] glyph RekindleMarkSmall target [-6, -6, 24, 24] art [6, 6, 16, 16] Size
   Title NameField target [0, -4, 160, 20] art [0, 4, 160, 15] Spacing
 TopButtonBar Group
-  Minimize Button target [-16, -4, 24, 24] art [16, 4, 15, 15] Size
-  Maximize Button target [-10, -4, 24, 24] art [10, 4, 15, 15] Size
-  Close Button target [-4, -4, 24, 24] art [4, 4, 15, 15] Size
+  Minimize Button target [-15, -4, 24, 24] art [15, 4, 15, 15] Size
+  Maximize Button target [-9, -4, 24, 24] art [9, 4, 15, 15] Size
+  Close Button target [-3, -4, 24, 24] art [3, 4, 15, 15] Size
 MenuBar MenuBar
   XfireMenuText MenuTitle label "Rekindle"
     FileMenu Part target [0, -3, 54, 24] art [0, 3, 54, 22] Size

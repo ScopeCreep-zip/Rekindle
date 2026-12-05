@@ -83,6 +83,9 @@ const { recordUi, restoreUi } = await import(tree.href);
 
 const event = () => ({
   prevented: false,
+  get defaultPrevented() {
+    return this.prevented;
+  },
   preventDefault() {
     this.prevented = true;
   },
@@ -183,4 +186,17 @@ test("focus put back for a keyboard user carries no quiet mark", () => {
   back.trigger(trigger);
   back.onCloseAutoFocus(event());
   assert.equal(trigger.quiet, false);
+});
+
+test("closing a menu preserves focus claimed by another menu", () => {
+  const trigger = control("closed-menu");
+  const other = control("open-menu");
+  const back = returnFocusToTrigger();
+  back.trigger(trigger);
+  active = other;
+  const e = event();
+  e.preventDefault(); // Kobalte has found a focusable element outside the closing menu.
+  back.onCloseAutoFocus(e);
+  assert.equal(active, other);
+  assert.equal(trigger.calls.length, 0);
 });

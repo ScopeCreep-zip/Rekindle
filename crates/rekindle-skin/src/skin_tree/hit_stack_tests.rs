@@ -178,3 +178,41 @@ fn the_shells_takes_input_and_the_roles_agree() {
         assert_eq!(r.takes_input(), ts.contains(kind(r).as_str()), "{r:?}");
     }
 }
+
+/// A cut target is drawn by a pseudo-element while the button's own box
+/// stays at its artwork. A hit-test point can be rounded to a CSS pixel.
+#[test]
+fn authored_conversation_caption_centres_reach_their_own_target() {
+    let mut missed = Vec::new();
+    for pack in crate::builtin::PACKS {
+        let package = crate::package::read(pack.bytes).unwrap();
+        let m = crate::manifest::served(&package).unwrap();
+        for window in [SkinWindow::Chat, SkinWindow::Community] {
+            let layout = &m.windows[&window];
+            let Some(tree) = &layout.tree else { continue };
+            let at = target::window(layout);
+            for (node, art) in tree.boxes(at.0, at.1) {
+                if !matches!(node.role, NodeRole::WindowButton(_)) {
+                    continue;
+                }
+                let hit = node.target.map_or(art, |t| target::outer(art, t));
+                let displayed = if target::meet(art, hit) == Some(art) {
+                    hit
+                } else {
+                    art
+                };
+                let centre = (
+                    displayed[0] + (displayed[2] + 1) / 2,
+                    displayed[1] + (displayed[3] + 1) / 2,
+                );
+                if !inside(hit, centre) {
+                    missed.push(format!(
+                        "{} {window:?}: {} at {centre:?} outside {hit:?}",
+                        pack.id, node.id
+                    ));
+                }
+            }
+        }
+    }
+    assert_eq!(missed, Vec::<String>::new());
+}

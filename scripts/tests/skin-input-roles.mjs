@@ -29,3 +29,11 @@ test("the shell's own views and fields take input; art does not", () => {
   for (const kind of ["decor", "group", "drag", "logo"])
     assert.equal(takesInput({ kind }), false, kind);
 });
+
+test("a typing-notice mount cannot take a pointer press over a pack control", () => {
+  const css = readFileSync(new URL("../../src/styles/skin-tree.css", import.meta.url), "utf8");
+  assert.match(
+    css,
+    /\[data-skin-role="slot:typingNotice"\]\s*>\s*\.skin-slot-mount\s*\{[^}]*pointer-events:\s*none/
+  );
+});

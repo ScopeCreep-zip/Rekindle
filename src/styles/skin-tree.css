@@ -38,6 +38,11 @@
     pointer-events: auto;
   }
 
+  /* A typing notice is display-only, including its full-size portal mount. */
+  .skin-tree [data-skin-role="slot:typingNotice"] > .skin-slot-mount {
+    pointer-events: none;
+  }
+
   .skin-tree-button,
   .skin-menu,
   .skin-status-list {
