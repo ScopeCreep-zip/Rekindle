@@ -66,6 +66,20 @@ fn selected_id_returns_correct() {
 }
 
 #[test]
+fn a_group_infoview_selects_the_dms_tab() {
+    use crate::views::ViewKind;
+    use rekindle_types::dto::infoview::InfoviewSubject;
+
+    let mut bar = TabBarState::new(test_tabs());
+    bar.sync_to_view(&ViewKind::Infoview {
+        subject: InfoviewSubject::GroupDm {
+            group_id: "cd".repeat(16),
+        },
+    });
+    assert_eq!(bar.selected_id(), Some("dms"));
+}
+
+#[test]
 fn empty_tabs() {
     let bar = TabBarState::new(Vec::new());
     assert_eq!(bar.selected_id(), None);

@@ -291,7 +291,13 @@ fn shells(
                     let popup = layout.popups.get(name).ok_or_else(|| unreadable("popup"))?;
                     let frame = crate::skin_tree::popup::frame(popup, layout.min_height);
                     let min = shape::min_window(&frame).ok_or_else(|| unreadable("minimum"))?;
+                    let content_height =
+                        crate::skin_tree::popup_content::min_height(popup, t.window);
+                    let min = (min.0, min.1.max(content_height));
                     let mut shell = popup.shell(t.window, name, min, own(&t.css));
+                    if let Some(place) = &mut shell.popup {
+                        place.min_height = content_height;
+                    }
                     disable_popup_send(&mut shell.root);
                     shell
                 }

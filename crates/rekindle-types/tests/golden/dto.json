@@ -483,6 +483,10 @@
     "groupId": null,
     "type": "friendGroup"
   },
+  "infoview.subject.groupDm": {
+    "groupId": "g1",
+    "type": "groupDm"
+  },
   "infoview.subject.own": {
     "type": "own"
   },

@@ -12,7 +12,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { browser } from "@wdio/globals";
 import { press, sleep, WAIT_MS, waitUntil } from "../walk/helpers.ts";
-import { painted } from "./painted.ts";
+import { infoviewFindings } from "./infoview_checks.ts";
 import { shot } from "./shots.ts";
 import { ACCESSIBLE_VARIANT, BUILTIN_DIR, members } from "./skin-pack.ts";
 
@@ -157,70 +157,6 @@ async function launchers(): Promise<string[]> {
 }
 
 const isPopup = (h: string): boolean => h.startsWith("popup-");
-
-/**
- * What the open popup's Infoview, where it holds one, gets wrong: sections
- * that paint nothing, or blocks drawn over one another.
- */
-async function infoviewFindings(why: string): Promise<string[]> {
-  const section = "[data-skin-role=infoView] .infoview-section";
-  if (!(await browser.execute(() => document.querySelector("[data-skin-role=infoView]") !== null)))
-    return [];
-  await waitUntil(
-    async () => browser.execute((selector) => document.querySelector(selector) !== null, section),
-    WAIT_MS,
-    `${why}: no Infoview sections`
-  );
-  const found = await infoviewOverlaps();
-  if ((await painted(browser, section)).changed === 0)
-    found.push("the Infoview section paints no pixels");
-  return found;
-}
-
-/**
- * Where the open Infoview's blocks (its sections and Activity feed) draw
- * over one another: each keeps its height and the Infoview scrolls (Linux
- * skc37: Combat's 173 x 184 info skin drew Activity over "Your
- * Communities"). Its first block starts at the panel's content top (Linux
- * skc48t: Symbiosis's info popups drew their content at the panel's foot,
- * 90-185 px below its top), and a section's heading never stands alone: it
- * carries its rows or the empty-state words (skc48t: the community popup's
- * bare "Game Servers").
- */
-async function infoviewOverlaps(): Promise<string[]> {
-  return (await browser.execute(() => {
-    const view = document.querySelector("[data-skin-role=infoView] .infoview");
-    const pane = document.querySelector("[data-skin-role=infoView] > .skin-tree-view-content");
-    if (!view || !pane) return [];
-    const blocks = Array.from(view.children).map((el) => ({
-      name: (el as HTMLElement).getAttribute("aria-label") ?? el.className,
-      r: el.getBoundingClientRect(),
-      over: el.scrollHeight > el.clientHeight + 1,
-    }));
-    const out: string[] = [];
-    const first = blocks[0];
-    const top =
-      pane.getBoundingClientRect().top + Number.parseFloat(getComputedStyle(pane).paddingTop);
-    if (first && first.r.top > top + 1)
-      out.push(
-        `the Infoview's first block (${first.name}) starts ${Math.round(first.r.top - top)} px below the panel's content top`
-      );
-    for (const s of Array.from(view.querySelectorAll(".infoview-section"))) {
-      const title = s.querySelector(":scope > .infoview-section-title");
-      if (title && s.children.length < 2)
-        out.push(
-          `the Infoview's "${title.textContent ?? ""}" heading has no rows and no empty-state words`
-        );
-    }
-    for (const [i, b] of blocks.entries()) {
-      if (b.over) out.push(`the Infoview's ${b.name} is shorter than its content`);
-      const next = blocks[i + 1];
-      if (next && next.r.top < b.r.bottom - 1)
-        out.push(`the Infoview's ${b.name} overlaps ${next.name}`);
-    }
-    return out;
-  })) as string[];
-}
 
 /**
  * Every control in the window `browser` is in that a press at its centre
@@ -370,7 +306,8 @@ async function closeByLauncher(
  * closed by the test's end is in no end-of-test shot), its mark nodes
  * checked as `marksUnbranded` checks a window, then closed by the same
  * launcher. A popup already checked in this pack (Combat's In and Out
- * switches open one) is shot and closed, not checked again.
+ * switches open one) is shot and closed, its marks not checked again; its
+ * Infoview is checked once in each window that opens it (`infoview_checks`).
  */
 export async function popupMarkFindings(
   w: { label: string; handle: string },
@@ -418,8 +355,14 @@ export async function popupMarkFindings(
       // conversation) is shown disabled, named, and carries the Host's
       // reason as its description and its tooltip.
       for (const f of await unexplainedRefusals()) found.push(`${w.label} popup ${name}: ${f}`);
+      // The Infoview in every window that opens the popup: one popup shows
+      // a friend from the 1:1 chat, the group from the group chat (Linux #83).
+      if (!checked.has(`infoview ${w.label}:${name}`)) {
+        checked.add(`infoview ${w.label}:${name}`);
+        for (const f of await infoviewFindings(why, w.label))
+          found.push(`${w.label} popup ${name}: ${f}`);
+      }
       if (!checked.has(name)) {
-        for (const f of await infoviewFindings(why)) found.push(`${w.label} popup ${name}: ${f}`);
         checked.add(name);
         for (const f of await marksUnbranded(marks)) found.push(`${w.label} popup ${name}: ${f}`);
       }
