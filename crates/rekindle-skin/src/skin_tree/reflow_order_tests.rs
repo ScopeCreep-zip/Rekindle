@@ -179,7 +179,7 @@ fn every_popup_launcher_is_named_for_what_it_opens() {
 fn every_site_link_follows_the_footer_controls() {
     use rekindle_types::dto::skin_action::SkinAction;
     use rekindle_types::dto::skin_reflow::ReflowSection;
-    let mut links = 0;
+    let mut total_chaos_site_link = false;
     for pack in builtin::PACKS {
         let canonical = validate::run(pack.bytes).unwrap();
         let sheet = serve::stylesheet(&canonical.bytes, &canonical.address()).unwrap();
@@ -201,7 +201,10 @@ fn every_site_link_follows_the_footer_controls() {
             let Some(first) = actions.iter().position(|r| link(&r.id)) else {
                 continue;
             };
-            links += 1;
+            if pack.id == "total-chaos" && shell.window == SkinWindow::Main {
+                assert_eq!(actions[first].id, "TCLink");
+                total_chaos_site_link = true;
+            }
             assert!(
                 actions[first..].iter().all(|r| link(&r.id)),
                 "{} {:?}: an action after the site link {}",
@@ -211,7 +214,10 @@ fn every_site_link_follows_the_footer_controls() {
             );
         }
     }
-    assert!(links >= 3, "only {links} site links checked");
+    assert!(
+        total_chaos_site_link,
+        "Total Chaos lost its buddy-list site link"
+    );
 }
 
 /// Linux skc37/skc40: Classic's reflowed windows drew a boxed "System"
