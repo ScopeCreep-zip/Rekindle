@@ -41,8 +41,6 @@ stealthx Community popup ChatMenuPopup: SystemMenu art [2, 10, 110, 25] target [
 stealthx Community popup ChatMenuPopup: ActionsMenu art [2, 31, 110, 25] target [2, 31, 110, 21]
 total-chaos Main: TopLeft art [11, 6, 16, 46] target [11, 6, 24, 24] (grip)
 total-chaos Main: TopRight art [442, 6, 16, 46] target [434, 6, 24, 24] (grip)
-total-chaos Community: TopLeft art [11, 6, 16, 46] target [11, 6, 24, 24] (grip)
-total-chaos Community: TopRight art [442, 6, 16, 46] target [434, 6, 24, 24] (grip)
 xslimfire Main: ResizeTopRight art [334, 0, 8, 8] target [318, 0, 24, 24] (grip)
 xslimfire Chat: ResizeTopRight art [247, 0, 8, 8] target [231, 0, 24, 24] (grip)
 xslimfire Chat: ResizeBottomLeft art [0, 320, 10, 10] target [0, 306, 24, 24] (grip)
