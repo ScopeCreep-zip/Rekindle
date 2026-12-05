@@ -173,6 +173,21 @@ pub(super) fn cut(mut t: [i32; 4], stops: &[[i32; 4]]) -> [i32; 4] {
     t
 }
 
+/// `t` cut off each of `stops` it meets along x only. The conversation
+/// title is one line of the shell's words whose height is that line box
+/// ([`super::content`]): a caption control's target padding above or below
+/// it never shortens the line (Space Cowboy's 14 px title beside its 24 px
+/// caption targets was cut to 12 px and its glyphs ran out of it), while
+/// the target's width still stops the words.
+fn cut_along(mut t: [i32; 4], stops: &[[i32; 4]]) -> [i32; 4] {
+    for o in stops {
+        if overlap(t, *o) {
+            t = cut_on(t, *o, 0);
+        }
+    }
+    t
+}
+
 /// The span of a node that moved from `was` to `now` (start, length) in a
 /// parent `len` px long, kept on the same anchor where it has one.
 fn respan(span: &NodeSpan, len: i32, was: (i32, i32), now: (i32, i32)) -> Option<NodeSpan> {
@@ -226,7 +241,12 @@ fn cut_one(
         return cut_one(&mut nodes[i].children, rest, b, &own, all);
     }
     let row = [b[0], b[1], b[2], b[3].max(1)];
-    let t = cut(row, &stops(&nodes[i], up, all, true));
+    let stops = stops(&nodes[i], up, all, true);
+    let t = if nodes[i].role == NodeRole::ChatTitle {
+        cut_along(row, &stops)
+    } else {
+        cut(row, &stops)
+    };
     let n = &mut nodes[i];
     for axis in [0, 1] {
         if t[axis] == row[axis] && t[axis + 2] == row[axis + 2] {

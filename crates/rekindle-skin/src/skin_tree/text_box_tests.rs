@@ -357,3 +357,43 @@ fn a_text_box_is_laid_at_the_minimum_with_the_outsets() {
         "name field box {field:?} in {w}"
     );
 }
+
+/// Linux chat-tree (x11, Space Cowboy DM): the conversation title's glyphs
+/// (17 px) ran out of its 12 px `Title` box. The title is one line of the
+/// shell's words at the 14 px label line ([`super::content`]); a caption
+/// control's target padding beside it stops the words along the line and
+/// never shortens it. Every pack's Chat and Community title keeps at least
+/// that line at the served, authored and large sizes.
+#[test]
+fn every_conversation_title_keeps_its_text_line() {
+    use rekindle_types::dto::skin::SkinWindow;
+
+    let mut checked = 0;
+    let mut short = Vec::new();
+    for pack in &crate::builtin::PACKS {
+        let p = crate::package::read(pack.bytes).unwrap();
+        let m = crate::manifest::served(&p).unwrap();
+        for window in [SkinWindow::Chat, SkinWindow::Community] {
+            let Some(layout) = m.windows.get(&window) else {
+                continue;
+            };
+            let tree = layout.tree.as_ref().unwrap();
+            let min = super::target::window(layout);
+            let authored = crate::shape::authored_minimum(window, layout)
+                .map_or(min, |(w, h)| (i32::from(w), i32::from(h)));
+            for (w, h) in [min, authored, (1350, 975)] {
+                for (n, b) in tree.boxes(w, h) {
+                    if n.role != NodeRole::ChatTitle {
+                        continue;
+                    }
+                    checked += 1;
+                    if b[3] < 14 {
+                        short.push(format!("{} {window:?} {w}x{h}: {} {b:?}", pack.id, n.id));
+                    }
+                }
+            }
+        }
+    }
+    assert!(checked >= 30, "only {checked} titles checked");
+    assert!(short.is_empty(), "{}", short.join("\n"));
+}
