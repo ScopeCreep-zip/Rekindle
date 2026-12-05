@@ -3,6 +3,7 @@ import path from "node:path";
 import { browser } from "@wdio/globals";
 import {
   byText,
+  doubleClick,
   NET_WAIT_MS,
   resolveIntent,
   sleep,
@@ -10,7 +11,7 @@ import {
   waitUntil,
 } from "../walk/helpers.ts";
 import { crossEnvironment } from "./cross-env.ts";
-import { newUser, openChat } from "./journeys.ts";
+import { friendRow, newUser, openChat } from "./journeys.ts";
 import { shot } from "./shots.ts";
 
 const { role, directory, batonTimeout } = crossEnvironment();
@@ -76,7 +77,12 @@ let dmWindow: string | undefined;
 
 export async function openPeerDm(): Promise<void> {
   if (dmWindow) {
-    await browser.switchToWindow(dmWindow);
+    if ((await browser.getWindowHandle()) !== dmWindow) {
+      // The app raises the window on a friend-row activation. A WebDriver
+      // context switch alone leaves the OS focus where it was.
+      await doubleClick(browser, await friendRow(browser, peer));
+      await browser.switchToWindow(dmWindow);
+    }
   } else {
     await openChat(browser, peer);
     dmWindow = await browser.getWindowHandle();

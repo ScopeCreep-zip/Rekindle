@@ -43,6 +43,26 @@ async function listsPeer(listed: boolean): Promise<void> {
   );
 }
 
+async function cameraFrameIsVisible(name: string): Promise<boolean> {
+  return browser.execute((label) => {
+    const tile = Array.from(document.querySelectorAll(".call-stage-tile")).find(
+      (element) => element.querySelector(".call-stage-tile-name")?.textContent?.trim() === label
+    );
+    if (!tile) return false;
+    // Linux's native capture preview and the remote decoder both paint to
+    // canvases. An opaque pixel distinguishes a painted frame from an empty tile.
+    const canvas = tile.querySelector<HTMLCanvasElement>(".call-stage-tile-canvas canvas");
+    if (canvas && canvas.getBoundingClientRect().width > 0) {
+      const pixel = canvas
+        .getContext("2d")
+        ?.getImageData(Math.floor(canvas.width / 2), Math.floor(canvas.height / 2), 1, 1);
+      return pixel?.data[3] === 255;
+    }
+    const preview = tile.querySelector<HTMLVideoElement>(".call-stage-tile-video");
+    return !!preview && preview.videoWidth > 0 && preview.currentTime > 0;
+  }, name);
+}
+
 describe("cross-device voice and Bob's camera", () => {
   step("call-identity", async () => {
     await createIdentity(browser, user);
@@ -84,38 +104,18 @@ describe("cross-device voice and Bob's camera", () => {
   step("call-camera", async () => {
     if (isAlice) {
       await waitUntil(
-        () =>
-          browser.execute(
-            (name) =>
-              Array.from(document.querySelectorAll(".call-stage-tile")).some((tile) => {
-                const canvas = tile.querySelector<HTMLCanvasElement>(
-                  ".call-stage-tile-canvas canvas"
-                );
-                return (
-                  tile.querySelector(".call-stage-tile-name")?.textContent?.trim() === name &&
-                  !!canvas &&
-                  canvas.width > 0 &&
-                  canvas.height > 0 &&
-                  canvas.getBoundingClientRect().width > 0
-                );
-              }),
-            peer
-          ),
+        () => cameraFrameIsVisible(peer),
         NET_WAIT_MS,
-        "Bob's remote webcam canvas never appeared on Alice's call stage"
+        "Bob's remote webcam never painted a frame on Alice's call stage"
       );
-      return "saw Bob's remote webcam canvas";
+      return "saw a decoded frame from Bob's webcam";
     }
     await press(browser, await shown(browser, '[aria-label="Start camera"]', NET_WAIT_MS));
     await shown(browser, '[aria-label="Stop camera"]', NET_WAIT_MS);
     await waitUntil(
-      () =>
-        browser.execute(() => {
-          const preview = document.querySelector<HTMLVideoElement>(".call-stage-tile-video");
-          return !!preview && preview.videoWidth > 0 && preview.currentTime > 0;
-        }),
+      () => cameraFrameIsVisible(`${user.displayName} (you)`),
       NET_WAIT_MS,
-      "Bob's webcam preview did not start playing"
+      "Bob's webcam preview did not paint a frame"
     );
     return "started Bob's real webcam";
   });
