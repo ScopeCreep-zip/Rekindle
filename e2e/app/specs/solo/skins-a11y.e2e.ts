@@ -110,8 +110,10 @@ function keysOf(found: Record<string, unknown>): string[] {
  * from a run, never widened silently; re-baselined against the SK0 round.
  * Taken from round 10 + S5 on macOS (four runs, the same keys apart from
  * UNSETTLED), and from round 12 on Linux (x11):
- * - `window flex contract`: Simple X's buddy list (both).
- * - `ellipsized text …`: SpaceCowboy at min size (both).
+ * - `window flex contract`: Simple X's buddy list (macOS only; gone on
+ *   Linux x11 since #84 d4b94ac31, run td4b94ac31-solo 2026-12-05).
+ * - `ellipsized text …`: SpaceCowboy at min size (macOS only; gone on
+ *   Linux x11 since the same run). Re-check macOS before dropping these.
  * - `axe color-contrast`: Combat and Alloy (the light bases), buddy list
  *   and community window, on macOS only. The holds are per platform
  *   (the lead's ruling, 2026-11-21), each exact.
@@ -129,7 +131,8 @@ function keysOf(found: Record<string, unknown>): string[] {
  * bar (`bgGradient`). Linux's incomplete list would confirm it.
  */
 const KNOWN_ON: Record<"darwin" | "linux", Record<string, string[]>> = { darwin: {}, linux: {} };
-const KNOWN_BOTH: Record<string, string[]> = {
+const KNOWN_BOTH: Record<string, string[]> = {};
+const KNOWN_DARWIN_ONLY: Record<string, string[]> = {
   spacecowboy: [
     "buddy-list min: ellipsized text showing fewer than 4 letters or digits",
     "community min: ellipsized text showing fewer than 4 letters or digits",
@@ -138,8 +141,6 @@ const KNOWN_BOTH: Record<string, string[]> = {
     "buddy-list default: window flex contract",
     "buddy-list large: window flex contract",
   ],
-};
-const KNOWN_DARWIN_ONLY: Record<string, string[]> = {
   combat: [
     "buddy-list default: axe color-contrast",
     "buddy-list large: axe color-contrast",
