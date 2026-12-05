@@ -9,18 +9,30 @@
 import { browser, expect } from "@wdio/globals";
 import { Key } from "webdriverio";
 import { gone, press, shown, switchTo, waitUntil } from "../../../walk/helpers.ts";
-import { BUDDY, SETTINGS, closeSettings, openSettings } from "../../../walk/nav.ts";
+import { BUDDY, closeSettings, openSettings, SETTINGS } from "../../../walk/nav.ts";
 import { createIdentity, newUser, type User } from "../../journeys.ts";
-import { LINKED_SHEET, applySkin, skinShown } from "../../journeys_skins.ts";
+import { applySkin, LINKED_SHEET, skinShown } from "../../journeys_skins.ts";
 import { shot } from "../../shots.ts";
 import { builtinPacks } from "../../skin-pack.ts";
+import { layAuthored } from "../../windows.ts";
 
 const STATUS = '.skin-tree [data-skin-role="statusList"]';
 const FILE_MENU = '[data-skin-action="menu:file"]';
 
 /** Whether a menu is open within `ms`. */
 async function opens(ms = 5_000): Promise<boolean> {
-  return waitUntil(async () => (await browser.$('[role="menu"]').isDisplayed().catch(() => false)), ms, "").then(() => true, () => false);
+  return waitUntil(
+    async () =>
+      await browser
+        .$('[role="menu"]')
+        .isDisplayed()
+        .catch(() => false),
+    ms,
+    ""
+  ).then(
+    () => true,
+    () => false
+  );
 }
 
 async function closeMenu(): Promise<void> {
@@ -56,6 +68,8 @@ describe("after Escape closes the status menu, the next menu title opens (lead)"
       // the tree is replaced meets the old one: the first run's "combat"
       // pressed Symbiosis's XfireMenu).
       await skinShown(browser, href);
+      // The pack's menu bar and status arrow where it authored them (ADR 0024).
+      if (!(await layAuthored(browser, `${file} menu bar`))) return;
       await browser.pause(1500);
 
       // Control: no status menu first. What the press meets (every match of
@@ -69,22 +83,32 @@ describe("after Escape closes the status menu, the next menu title opens (lead)"
         const top = r ? document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) : null;
         return JSON.stringify({
           matches: all.length,
-          trigger: t ? `${t.tagName.toLowerCase()}.${t.className} node=${t.dataset.skinNode} expanded=${t.getAttribute("aria-expanded")}` : "none",
+          trigger: t
+            ? `${t.tagName.toLowerCase()}.${t.className} node=${t.dataset.skinNode} expanded=${t.getAttribute("aria-expanded")}`
+            : "none",
           topIsTrigger: !!(t && top && t.contains(top)),
           top: top ? `${top.tagName.toLowerCase()}.${(top as HTMLElement).className}` : "none",
-          active: document.activeElement ? `${document.activeElement.tagName.toLowerCase()}.${(document.activeElement as HTMLElement).className}` : "none",
+          active: document.activeElement
+            ? `${document.activeElement.tagName.toLowerCase()}.${(document.activeElement as HTMLElement).className}`
+            : "none",
           windowFocused: document.hasFocus(),
         });
       }, FILE_MENU)) as string;
       const expanded = async (): Promise<string> =>
-        (await browser.execute((sel: string) => `${document.querySelector(sel)?.getAttribute("aria-expanded")}/${document.querySelectorAll('[role="menu"]').length}`, FILE_MENU)) as string;
+        (await browser.execute(
+          (sel: string) =>
+            `${document.querySelector(sel)?.getAttribute("aria-expanded")}/${document.querySelectorAll('[role="menu"]').length}`,
+          FILE_MENU
+        )) as string;
       await press(browser, await shown(browser, FILE_MENU));
       const at0 = await expanded();
       await browser.pause(100);
       const at100 = await expanded();
       const control = await opens();
       const at1s = await expanded();
-      console.log(`[mbesc] ${file} control press: before ${before}; expanded/menus at once ${at0}, 100 ms ${at100}, after wait ${at1s}`);
+      console.log(
+        `[mbesc] ${file} control press: before ${before}; expanded/menus at once ${at0}, 100 ms ${at100}, after wait ${at1s}`
+      );
       if (control) await closeMenu();
       let controlSecond: boolean | null = null;
       if (!control) {
@@ -114,7 +138,10 @@ describe("after Escape closes the status menu, the next menu title opens (lead)"
 
       // The keyboard: focus on the title, Enter, then ArrowDown.
       await statusThenEscape();
-      await browser.execute((sel: string) => document.querySelector<HTMLElement>(sel)?.focus(), FILE_MENU);
+      await browser.execute(
+        (sel: string) => document.querySelector<HTMLElement>(sel)?.focus(),
+        FILE_MENU
+      );
       await browser.keys(Key.Enter);
       const byEnter = await opens();
       if (byEnter) await closeMenu();
@@ -124,13 +151,23 @@ describe("after Escape closes the status menu, the next menu title opens (lead)"
         byArrow = await opens();
         if (byArrow) await closeMenu();
       }
-      console.log(`[mbesc] ${file}: control ${control}; after Escape (focus on ${active}): press ${byPress}, second press ${secondPress}; keyboard Enter ${byEnter}, ArrowDown ${byArrow}`);
+      console.log(
+        `[mbesc] ${file}: control ${control}; after Escape (focus on ${active}): press ${byPress}, second press ${secondPress}; keyboard Enter ${byEnter}, ArrowDown ${byArrow}`
+      );
       // The press met this pack's own tree: the window still shows the skin
       // applied, and the title pressed is the one its served tree carries.
       const sheet = (await browser.execute(LINKED_SHEET)) as string;
-      const fileNode = (await browser.execute((sel: string) => document.querySelector<HTMLElement>(sel)?.dataset.skinNode ?? "none", FILE_MENU)) as string;
+      const fileNode = (await browser.execute(
+        (sel: string) => document.querySelector<HTMLElement>(sel)?.dataset.skinNode ?? "none",
+        FILE_MENU
+      )) as string;
       console.log(`[mbesc] ${file}: pressed the served title ${fileNode}`);
-      expect({ sheet, control, byPress, byEnter }).toEqual({ sheet: href, control: true, byPress: true, byEnter: true });
+      expect({ sheet, control, byPress, byEnter }).toEqual({
+        sheet: href,
+        control: true,
+        byPress: true,
+        byEnter: true,
+      });
     });
   }
 });

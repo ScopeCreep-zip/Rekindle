@@ -24,6 +24,8 @@ use rekindle_types::dto::skin_tree::{
     NodePieces, NodeRole, NodeTarget, SkinNode, SkinTree, SlotKey,
 };
 
+pub(crate) mod reflow_frame;
+
 use super::pieces::{self, Band};
 use super::span_css::{axis, target_len};
 
@@ -271,7 +273,7 @@ fn node(out: &mut String, (n, prev): (&SkinNode, &[SkinNode]), ctx: &Ctx<'_>) ->
         decls.push_str(" pointer-events: none;");
     }
     let mut after = None;
-    if let Some(art) = &n.art {
+    if let Some(art) = n.paint_art() {
         let (main, over) = layers(&art.normal, images, base, outer)?;
         let _ = write!(decls, " {main}");
         after = over;
@@ -287,7 +289,7 @@ fn node(out: &mut String, (n, prev): (&SkinNode, &[SkinNode]), ctx: &Ctx<'_>) ->
     if let Some(over) = after {
         let _ = writeln!(out, "  {sel}::after {{\n    {over}\n  }}");
     }
-    let states = n.art.iter().flat_map(|a| {
+    let states = n.paint_art().into_iter().flat_map(|a| {
         a.states
             .iter()
             .filter_map(|(state, set)| {
@@ -322,6 +324,11 @@ fn node(out: &mut String, (n, prev): (&SkinNode, &[SkinNode]), ctx: &Ctx<'_>) ->
             }
             None => {}
         }
+    }
+    if n.role == NodeRole::RoomName {
+        // The room field has no input listener. Let the refused field's
+        // Host-provided reason remain available through its title tooltip.
+        let _ = writeln!(out, "  {sel}{REFUSED} {{ pointer-events: auto; }}");
     }
     for (i, c) in n.children.iter().enumerate() {
         node(out, (c, &n.children[..i]), ctx)?;

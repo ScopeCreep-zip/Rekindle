@@ -258,3 +258,60 @@ fn count_logos(nodes: &[SkinNode]) -> usize {
         .map(|n| usize::from(n.role == NodeRole::Logo) + count_logos(&n.children))
         .sum()
 }
+
+/// Every node named for Xfire's mark (`TheX`, `TheXCover`, Classic's chat
+/// and community `TheChatX` and `TheChatXCover`) in every served window and
+/// popup paints none of the pack's art, and the outermost one draws the
+/// brand glyph over its box: the Xfire X never reaches any window.
+fn check_mark_names(nodes: &[SkinNode], id: &str, inside: bool, seen: &mut Vec<String>) {
+    for n in nodes {
+        let lower = n.id.to_ascii_lowercase();
+        let named = lower.contains("thex") || lower.contains("thechatx");
+        if named {
+            seen.push(n.id.clone());
+            assert!(
+                n.art.is_none(),
+                "{id}: {} still paints the pack's Xfire mark",
+                n.id
+            );
+            if !inside {
+                assert!(
+                    n.label
+                        .as_ref()
+                        .is_some_and(|l| l.text == BRAND && l.glyph.is_some() && l.cover.is_some()),
+                    "{id}: {} draws no Rekindle mark over its box",
+                    n.id
+                );
+            }
+        }
+        let covered = inside || n.label.as_ref().is_some_and(|l| l.glyph.is_some());
+        check_mark_names(&n.children, id, covered, seen);
+    }
+}
+
+#[test]
+fn every_window_brands_the_nodes_named_for_the_xfire_mark() {
+    for pack in &builtin::PACKS {
+        let m = served_of(pack.id);
+        let mut seen = Vec::new();
+        for layout in m.windows.values() {
+            let trees = layout
+                .tree
+                .iter()
+                .chain(layout.popups.values().map(|p| &p.tree));
+            for t in trees {
+                check_mark_names(&t.root, pack.id, false, &mut seen);
+            }
+        }
+        if pack.id == "builtin:xfire-classic" {
+            // The buddy list's and the chat and community title bars' marks.
+            for name in ["TheX", "TheChatX"] {
+                assert!(
+                    seen.iter().any(|s| s == name),
+                    "{}: no {name} served",
+                    pack.id
+                );
+            }
+        }
+    }
+}

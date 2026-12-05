@@ -238,11 +238,35 @@ fn edge_covered(
     Some(reached >= len)
 }
 
+fn assert_total_chaos_chat_stack(chat: &WindowLayout, (w, h): (u32, u32)) {
+    let [w, h] = [w, h].map(|extent| i32::try_from(extent).unwrap());
+    let top = i32::from(chat.content.top);
+    let bottom = i32::from(chat.content.bottom);
+    let tree = chat
+        .tree
+        .as_ref()
+        .expect("Total Chaos paints its chat frame in the tree");
+    assert!(
+        chat.tiles.is_empty(),
+        "the tree paints each frame band once"
+    );
+    let boxes = tree.boxes(w, h);
+    for (id, bounds) in [
+        ("ChatMainTitleBar", [0, 0, w, top]),
+        ("ChatMiddle", [0, top, w, h - top - bottom]),
+        ("ChatBottom", [0, h - bottom, w, bottom]),
+    ] {
+        let (node, actual) = boxes.iter().find(|(node, _)| node.id == id).unwrap();
+        assert_eq!(*actual, bounds, "{id} at {w}×{h}");
+        assert!(node.art.is_some(), "{id} paints a frame band");
+    }
+}
+
 /// The chat window's content insets each built-in serves, before this fix
 /// cut at the art's middle (Onyx 87/83/87/83, xSLIMFIRE 165/125/165/125)
-/// or left Space Cowboy's transparent margins inside the window. Each
-/// side with an edge piece reaches its window edge at the minimum and at
-/// 1200×900; the sides without one are exactly [`EDGELESS`]'s.
+/// or left Space Cowboy's transparent margins inside the window. Check
+/// the plated stack in Total Chaos and the edge pieces in tiled frames,
+/// both at the minimum and at 1200×900.
 #[test]
 fn every_builtin_chat_frame_fits_its_border_and_reaches_the_window_edges() {
     let mut seen = Vec::new();
@@ -269,6 +293,10 @@ fn every_builtin_chat_frame_fits_its_border_and_reaches_the_window_edges() {
             .map_or(&[][..], |(_, sides, _)| *sides);
         seen.push(id);
         for size in [(mw, mh), (1200, 900)] {
+            if id == "total-chaos" {
+                assert_total_chaos_chat_stack(chat, size);
+                continue;
+            }
             for side in SIDES {
                 match edge_covered(chat, &files, size, side) {
                     None => assert!(

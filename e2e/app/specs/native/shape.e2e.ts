@@ -35,10 +35,12 @@
 //   Linux laptop has neither Xvfb nor xdotool yet, so that check skips,
 //   saying so.
 
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createReadStream, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { createInterface } from "node:readline";
 import { browser, expect } from "@wdio/globals";
 import { NET_WAIT_MS, byText, resolveIntent, shown, switchTo, waitUntil } from "../../../walk/helpers.ts";
+import { OUT_DIR as WALK_LOGS } from "../../../walk/launch.ts";
 import { BUDDY, SETTINGS, openSettings } from "../../../walk/nav.ts";
 import { type Peer, startFleet, stopFleet } from "../../fleet.ts";
 import { createIdentity, newUser, openChat, type User } from "../../journeys.ts";
@@ -46,13 +48,13 @@ import { decodePng, encodePng, over, type Rgba } from "../../png.ts";
 import { type Box, type Cut, disagreements, silhouette } from "../../silhouette.ts";
 import { ACCESSIBLE_VARIANT, builtinPacks, type SkinPack } from "../../skin-pack.ts";
 import { befriendFleet } from "../../social.ts";
-import { BUDDY_LIST, sizeWindow } from "../../windows.ts";
+import { BUDDY_LIST } from "../../window_cases.ts";
+import { nativeWayland, servedSize, sizeWindow, sizeWindowServed, treeLimits } from "../../windows.ts";
 
 const OUT = path.join(import.meta.dirname, "..", "..", "out", "shape");
 // The accessible variant (plan SK14) re-lays only Symbiosis's controls: its
 // window shape is Symbiosis's, and xtask's silhouette reads pack files only.
 const PACKS = builtinPacks().filter((p) => p.file !== ACCESSIBLE_VARIANT.file);
-const NATIVE_WAYLAND = process.platform === "linux" && Boolean(process.env.WAYLAND_DISPLAY) && process.env.GDK_BACKEND !== "x11";
 
 
 
@@ -109,6 +111,20 @@ describe("a skinned window is the skin's shape", function () {
 
   after(async () => {
     await stopFleet(peers);
+    const worker = process.env.WDIO_WORKER_ID;
+    if (!worker || !/^\d+-\d+$/.test(worker)) throw new Error("The native run did not name its app log");
+    const input = createReadStream(path.join(WALK_LOGS, `wdio-${worker}.log`));
+    const lines = createInterface({ input, crlfDelay: Infinity });
+    try {
+      for await (const line of lines) {
+        if (line.includes("window_shape_degraded") || line.includes("window_skin_too_small")) {
+          throw new Error(`Unexpected native window-shape fallback: ${line}`);
+        }
+      }
+    } finally {
+      lines.close();
+      input.destroy();
+    }
   });
 
   /** Apply `pack` from Settings → Appearance (its radio, then the intent review). */
@@ -159,9 +175,22 @@ describe("a skinned window is the skin's shape", function () {
     writeFileSync(path.join(dir, `${file}-over-grey.png`), encodePng(over(img, [128, 128, 128])));
     writeFileSync(path.join(dir, `${file}-over-magenta.png`), encodePng(over(img, [255, 0, 255])));
     const scale = Math.round((img.width * 1000) / viewport.width);
-    const cut = silhouette(pack.file, frame, viewport.width, viewport.height, scale);
     const found: Record<string, unknown> = {};
     const where = `${file} ${viewport.width}x${viewport.height}`;
+    // ADR 0024: below the pack's minimum native lays the skin reflowed, on a
+    // rectangular window: no authored cut is measured there, and the window
+    // must draw every pixel (none clear).
+    const mode = (await browser.execute(
+      () => document.querySelector(".app-frame[data-skin-frame]")?.getAttribute("data-skin-layout") ?? "none"
+    )) as string;
+    console.log(`[shape] ${pack.name} ${where}: the window lays the skin ${mode}`);
+    if (mode === "reflowed") {
+      let clear = 0;
+      for (let i = 3; i < img.data.length; i += 4) if (img.data[i] < 255) clear += 1;
+      if (clear !== 0) found[`${where} reflowed`] = `${clear} px not opaque: a reflowed window is a full rectangle`;
+      return found;
+    }
+    const cut = silhouette(pack.file, frame, viewport.width, viewport.height, scale);
     const cutOff = disagreements(img, cut);
     if (cutOff.outsideDrawn + cutOff.insideClear !== 0) found[`${where} at ${scale}‰`] = cutOff;
     // The content box is the pack's content region exactly. The profile
@@ -209,12 +238,29 @@ describe("a skinned window is the skin's shape", function () {
       const found: Record<string, unknown> = {};
       await switchTo(browser, BUDDY);
       Object.assign(found, await measure(pack, "main", "buddy-list", href));
-      Object.assign(found, await titleStrip("buddy-list"));
-      if (!NATIVE_WAYLAND) {
-        // A resize recomputes the cut (the shaper reshapes on Resized).
-        await sizeWindow(browser, { width: BUDDY_LIST.def.width + 60, height: BUDDY_LIST.def.height + 80 });
-        Object.assign(found, await measure(pack, "main", "buddy-list-resized", href));
-        await sizeWindow(browser, BUDDY_LIST.def);
+      // The authored title strip: only where the window lays the skin authored.
+      if ((await browser.execute(() => document.querySelector(".app-frame[data-skin-frame]")?.getAttribute("data-skin-layout"))) !== "reflowed")
+        Object.assign(found, await titleStrip("buddy-list"));
+      if (!nativeWayland(browser)) {
+        // A resize queues a fresh native allocation pass for the cut: grown
+        // from the app default, or the pack's served minimum where wider, by
+        // 60x80, held to its served maximum (rekindle_skin::shape::max_size,
+        // the limit the desktop holds it to). A pack whose window cannot grow
+        // on either axis (Total Chaos: its minimum is its maximum) is not grown.
+        const base = await servedSize(browser, BUDDY_LIST.def);
+        const limits = await treeLimits(browser);
+        const grown = {
+          width: Math.min(base.width + 60, limits?.max.width ?? Number.POSITIVE_INFINITY),
+          height: Math.min(base.height + 80, limits?.max.height ?? Number.POSITIVE_INFINITY),
+        };
+        if (grown.width === base.width && grown.height === base.height) {
+          console.log(`[shape] ${pack.name}: the buddy list cannot grow (served ${base.width}x${base.height} to ${limits?.max.width}x${limits?.max.height}), not resized`);
+        } else {
+          await sizeWindow(browser, grown);
+          Object.assign(found, await measure(pack, "main", "buddy-list-resized", href));
+        }
+        // Back to the app default, or the pack's served minimum where it is wider.
+        await sizeWindowServed(browser, BUDDY_LIST.def);
       }
       await browser.switchToWindow(handles.chat);
       Object.assign(found, await measure(pack, "chat", "chat", href));

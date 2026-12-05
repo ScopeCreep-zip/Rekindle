@@ -77,8 +77,9 @@ fn every_builtin_ad_is_its_ad_view_inside_the_silhouette() {
     let mut wrong = Vec::new();
     for b in &builtin::PACKS {
         let package = package::read(b.bytes).unwrap();
-        let m = manifest::served(&package).unwrap();
-        let files = images::validate(&package, &m).unwrap();
+        let (m, made) = manifest::served_made(&package).unwrap();
+        let mut files = images::validate(&package, &m).unwrap();
+        files.extend(made);
         for (window, layout) in &m.windows {
             let Some(tree) = &layout.tree else { continue };
             let masks = of_layout("windows", layout, &files).unwrap();
@@ -127,5 +128,42 @@ fn stealthx_ad_is_234x60_centred_in_its_container() {
             (x - cx - (cx + cw - x - aw)).abs() <= 1,
             "{w}x{h}: {x} in {cx}+{cw}"
         );
+    }
+}
+
+#[test]
+fn bottom_ad_slot_fills_the_band_below_the_views() {
+    let package = package::read(builtin::find("builtin:xslimfire").unwrap().1.bytes).unwrap();
+    let layout = manifest::served(&package)
+        .unwrap()
+        .windows
+        .remove(&SkinWindow::Main)
+        .unwrap();
+    let tree = layout.tree.unwrap();
+    for height in [
+        i32::from(layout.min_height),
+        i32::from(layout.min_height) + 300,
+    ] {
+        let boxes = tree.boxes(i32::from(layout.min_width), height);
+        let (ad, [_, top, _, tall]) = boxes
+            .iter()
+            .find(|(n, _)| n.role == NodeRole::AdArea)
+            .unwrap();
+        let (_, [_, list_top, _, list_height]) = boxes
+            .iter()
+            .find(|(n, _)| n.role == NodeRole::Views)
+            .unwrap();
+        let (frame, [_, frame_top, _, frame_height]) =
+            boxes.iter().find(|(n, _)| n.id == "AdArea").unwrap();
+        assert!(
+            top >= &(list_top + list_height),
+            "ad overlaps the list at height {height}"
+        );
+        assert_eq!(
+            top + tall,
+            frame_top + frame_height,
+            "ad fills the bottom of its band"
+        );
+        assert!(ad.z > frame.z && frame.art.is_some());
     }
 }

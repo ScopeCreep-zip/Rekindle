@@ -233,7 +233,7 @@ pub fn glyphs(layout: &mut WindowLayout, package: &Package<'_>) -> Result<(), Sk
 ///
 /// # Errors
 /// The first error `pass` returns.
-pub(super) fn each_root(
+pub(crate) fn each_root(
     layout: &mut WindowLayout,
     mut pass: impl FnMut(&mut [SkinNode]) -> Result<(), SkinError>,
 ) -> Result<(), SkinError> {

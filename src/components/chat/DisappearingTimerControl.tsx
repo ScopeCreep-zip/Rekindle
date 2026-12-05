@@ -1,7 +1,7 @@
 import { type Component, createMemo, createSignal, For, Show } from "solid-js";
 import { handleSetDisappearingTimer } from "../../actions/disappearing.actions";
 import { disappearingState } from "../../stores/disappearing.store";
-import { CUSTOM_UNITS, durationText } from "../../utils/disappearing";
+import { CUSTOM_UNITS, durationText, remainingShort } from "../../utils/disappearing";
 import SkinGlyph from "../common/SkinGlyph";
 
 /** The chat window's disappearing-messages control (plan E7.1): a header
@@ -9,7 +9,11 @@ import SkinGlyph from "../common/SkinGlyph";
  *  custom value up to the Host's bound. Choosing one asks the Host, which
  *  reviews it (`SetDisappearingTimer`); the button follows the
  *  `disappearingTimerChanged` the Host then publishes. */
-const DisappearingTimerControl: Component<{ conversation: string; label: string }> = (props) => {
+const DisappearingTimerControl: Component<{
+  conversation: string;
+  label: string;
+  compact?: boolean;
+}> = (props) => {
   const view = createMemo(() => disappearingState.timers[props.conversation]);
   const seconds = createMemo(() => view()?.seconds ?? 0);
   const [open, setOpen] = createSignal(false);
@@ -50,7 +54,11 @@ const DisappearingTimerControl: Component<{ conversation: string; label: string 
             aria-controls={open() ? panelId : undefined}
           >
             <SkinGlyph name="timer-sand" />
-            <span class="chat-disappearing-value">{durationText(seconds())}</span>
+            <span class="chat-disappearing-value">
+              {props.compact && seconds() > 0
+                ? remainingShort(seconds() * 1000)
+                : durationText(seconds())}
+            </span>
           </button>
           <Show when={open()}>
             <fieldset
@@ -107,7 +115,10 @@ const DisappearingTimerControl: Component<{ conversation: string; label: string 
                   type="button"
                   class="chat-disappearing-set"
                   disabled={!customFits()}
-                  onClick={() => void choose(custom()!)}
+                  onClick={() => {
+                    const value = custom();
+                    if (value !== null) void choose(value);
+                  }}
                 >
                   Set
                 </button>

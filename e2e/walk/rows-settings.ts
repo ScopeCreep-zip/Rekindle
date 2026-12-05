@@ -3,98 +3,48 @@
 // walked by the identity rows.ts created. Selectors come from
 // windows/SettingsWindow.tsx and windows/settings/*.
 
-import { NET_WAIT_MS, Skip, WAIT_MS, byText, present, resolveIntent, shown, waitUntil } from "./helpers.ts";
-import { chooseSetting, closeSettings, flipPersisted, inBuddy, openSettings, optionBox, pickNextFile, setValue, settingOptions, settingShown, waitStored } from "./nav.ts";
-import { readFileSync } from "node:fs";
-import type { Browser } from "webdriverio";
+import {
+  byText,
+  NET_WAIT_MS,
+  present,
+  resolveIntent,
+  Skip,
+  shown,
+  WAIT_MS,
+  waitUntil,
+} from "./helpers.ts";
+import {
+  chooseSetting,
+  closeSettings,
+  flipPersisted,
+  inBuddy,
+  openSettings,
+  optionBox,
+  pickNextFile,
+  settingOptions,
+  settingShown,
+  setValue,
+  waitStored,
+} from "./nav.ts";
 import type { Row } from "./rows.ts";
+import { SETTINGS_APPEARANCE_ROWS } from "./rows-settings-appearance.ts";
 
 /** A 1x1 PNG (the avatar upload's input accepts png/jpeg/gif up to 256 KB). */
-const PNG_1X1 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+const PNG_1X1 =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 
-const ONE_SKIN = "one skin listed (Symbiosis: shown and the login skin); a second needs an imported skin package (ST11/ST12)";
-
-/**
- * The first listed skin that is not the one shown, by its name, and its
- * radio; null when only one skin is listed.
- */
-async function otherSkin(b: Browser): Promise<{ name: string; radio: Awaited<ReturnType<Browser["$"]>> } | null> {
-  for (const row of await b.$$(".skin-row:not(.skin-row-shown)")) {
-    const name = (await (await row.$(".skin-name")).getText()).trim();
-    if (name) return { name, radio: await row.$("input[type=radio]") };
-  }
-  return null;
-}
-
-/**
- * What the Appearance tab shows when the trial prompt never does: the
- * shown skin, the checked radio and any refusal (AppearanceTab.tsx:164).
- */
-async function skinProbe(b: Browser): Promise<string> {
-  return b.execute(() => {
-    const shownName = document.querySelector(".skin-row-shown .skin-name")?.textContent?.trim();
-    const checked = (document.querySelector(".skin-row input[type=radio]:checked") as HTMLElement | null)
-      ?.closest(".skin-row")
-      ?.querySelector(".skin-name")?.textContent?.trim();
-    const refusal = document.querySelector(".skin-error")?.textContent?.trim();
-    const review = !!document.querySelector(".intent-dialog-actions");
-    return `shown=${shownName}; checked=${checked}; refusal=${refusal ?? "none"}; review open=${review}`;
-  });
-}
-
-const ONYX = new URL("../../crates/rekindle-skin/builtin/onyx.rkskin", import.meta.url);
-
-type Radio = Awaited<ReturnType<Browser["$"]>>;
-
-/** The name of the skin every window shows now. */
-async function shownSkin(b: Browser): Promise<string> {
-  return (await (await b.$(".skin-row-shown .skin-name")).getText()).trim();
-}
-
-/** Whether a row offers Remove, i.e. holds an imported (library) skin. */
-async function offersRemove(row: Radio): Promise<boolean> {
-  for (const action of await row.$$(".skin-action")) {
-    if ((await action.getText()).trim() === "Remove") return true;
-  }
-  return false;
-}
-
-/** The radio of the built-in skin named `name`. */
-async function rowRadio(b: Browser, name: string): Promise<Radio> {
-  for (const row of await b.$$(".skin-row")) {
-    if ((await (await row.$(".skin-name")).getText()).trim() === name && !(await offersRemove(row))) {
-      return row.$("input[type=radio]");
-    }
-  }
-  throw new Error(`no built-in skin named ${name}`);
-}
-
-/** The "Use as login skin" button of the built-in named `name`, if shown. */
-async function loginButton(b: Browser, name: string): Promise<Radio | null> {
-  for (const row of await b.$$(".skin-row")) {
-    if ((await (await row.$(".skin-name")).getText()).trim() !== name || (await offersRemove(row))) continue;
-    for (const action of await row.$$(".skin-action")) {
-      if ((await action.getText()).trim() === "Use as login skin") return action;
-    }
-  }
-  return null;
-}
-
-/** The radio of the imported skin, or null when none is listed. */
-async function importedRadio(b: Browser): Promise<Radio | null> {
-  for (const row of await b.$$(".skin-row")) {
-    if (await offersRemove(row)) return row.$("input[type=radio]");
-  }
-  return null;
-}
-
-/** Whether the shown skin is the imported one. */
-async function importedShown(b: Browser): Promise<boolean> {
-  const row = await b.$(".skin-row-shown");
-  return (await row.isExisting()) && (await offersRemove(row));
-}
-
-const TABS = ["Profile", "Application", "Appearance", "Notifications", "Audio", "Video", "Privacy", "Devices", "Mobile", "About"];
+const TABS = [
+  "Profile",
+  "Application",
+  "Appearance",
+  "Notifications",
+  "Audio",
+  "Video",
+  "Privacy",
+  "Devices",
+  "Mobile",
+  "About",
+];
 
 function flipRow(id: string, tab: string, text: string): Row {
   return {
@@ -118,7 +68,11 @@ export const SETTINGS_ROWS: Row[] = [
       await openSettings(b, "Profile");
       for (const tab of TABS) {
         await (await byText(b, ".form-tab", tab)).click();
-        await waitUntil(async () => (await (await b.$(".form-tab-active")).getText()).trim() === tab, WAIT_MS, `${tab} did not activate`);
+        await waitUntil(
+          async () => (await (await b.$(".form-tab-active")).getText()).trim() === tab,
+          WAIT_MS,
+          `${tab} did not activate`
+        );
       }
       await shot();
       await closeSettings(b);
@@ -134,7 +88,11 @@ export const SETTINGS_ROWS: Row[] = [
       await pickNextFile(b, "walk.png", "image/png", PNG_1X1);
       await (await b.$(".avatar-upload-btn")).click();
       await resolveIntent(b, { passphrase: s.passphrase, appearMs: 1500 });
-      await waitUntil(async () => (await (await b.$(".avatar-upload-section")).getHTML()) !== before, NET_WAIT_MS, "avatar did not change");
+      await waitUntil(
+        async () => (await (await b.$(".avatar-upload-section")).getHTML()) !== before,
+        NET_WAIT_MS,
+        "avatar did not change"
+      );
       await shot();
       await closeSettings(b);
       return "file chosen by stubbing the OS picker's input (WebDriver cannot drive the native dialog)";
@@ -146,7 +104,10 @@ export const SETTINGS_ROWS: Row[] = [
     async run({ b, s, shot }) {
       await openSettings(b, "Profile");
       const next = `${s.displayName}-st`;
-      const input = await shown(b, '.settings-content input.form-input[type="text"]:not([placeholder])');
+      const input = await shown(
+        b,
+        '.settings-content input.form-input[type="text"]:not([placeholder])'
+      );
       await input.click();
       await input.clearValue();
       await input.addValue(next);
@@ -154,7 +115,11 @@ export const SETTINGS_ROWS: Row[] = [
       await resolveIntent(b, { passphrase: s.passphrase, appearMs: 1500 });
       await shot();
       await closeSettings(b);
-      await waitUntil(async () => (await (await b.$(".identity-bar-name")).getText()).includes(next), NET_WAIT_MS, "buddy list did not show the new name");
+      await waitUntil(
+        async () => (await (await b.$(".identity-bar-name")).getText()).includes(next),
+        NET_WAIT_MS,
+        "buddy list did not show the new name"
+      );
       s.displayName = next;
       return `buddy list shows ${next}`;
     },
@@ -169,13 +134,18 @@ export const SETTINGS_ROWS: Row[] = [
       await input.click();
       await input.clearValue();
       await input.addValue(msg);
-      // The second Save on the tab (ProfileTab.tsx:94) is the status message's.
-      const saves = await b.$$(".settings-content .form-field-row button.form-btn-primary");
-      await saves[1].click();
+      // The tab's one Save commits the edited fields (Linux #83).
+      await (
+        await byText(b, ".settings-content .settings-button-row .form-btn-primary", "Save")
+      ).click();
       await resolveIntent(b, { passphrase: s.passphrase, appearMs: 1500 });
       await shot();
       await closeSettings(b);
-      await waitUntil(async () => (await (await b.$(".identity-bar-status-msg")).getText()).includes(msg), NET_WAIT_MS, "buddy list did not show the message");
+      await waitUntil(
+        async () => (await (await b.$(".identity-bar-status-msg")).getText()).includes(msg),
+        NET_WAIT_MS,
+        "buddy list did not show the message"
+      );
       return "buddy list shows the message";
     },
   },
@@ -183,7 +153,9 @@ export const SETTINGS_ROWS: Row[] = [
     id: "ST5",
     title: "Application: auto-start",
     async run() {
-      throw new Skip("writes the OS login items (commands/settings.rs:62 apply_auto_start), outside the walk's temp root");
+      throw new Skip(
+        "writes the OS login items (commands/settings.rs:62 apply_auto_start), outside the walk's temp root"
+      );
     },
   },
   flipRow("ST6", "Application", "Start Minimized"),
@@ -208,141 +180,7 @@ export const SETTINGS_ROWS: Row[] = [
       return "15 minutes kept after reopen; set back to Disabled";
     },
   },
-  {
-    id: "ST9",
-    title: "Appearance: a built-in skin is chosen at once",
-    async run({ b, s, shot }) {
-      // Only a non-built-in skin goes on trial (plan E7.7.2 "Apply";
-      // host/skin/mod.rs select); walk 22's probe after choosing the
-      // built-in Xfire read "shown=Xfire; checked=Xfire; refusal=none".
-      await openSettings(b, "Appearance");
-      await shown(b, ".skin-row", NET_WAIT_MS);
-      const first = await (await b.$(".skin-row-shown .skin-name")).getText();
-      const other = await otherSkin(b);
-      if (!other) {
-        await shot();
-        await closeSettings(b);
-        throw new Skip(ONE_SKIN);
-      }
-      await other.radio.click();
-      await resolveIntent(b, { passphrase: s.passphrase, appearMs: 1500 });
-      await waitUntil(async () => (await shownSkin(b)) === other.name, WAIT_MS, `${other.name} not shown`);
-      if (await present(b, ".skin-trial")) throw new Error(`a built-in went on trial (${await skinProbe(b)})`);
-      await closeSettings(b);
-      await openSettings(b, "Appearance");
-      await waitUntil(async () => (await shownSkin(b)) === other.name, WAIT_MS, `${other.name} not kept after reopen`);
-      await shot();
-      await (await rowRadio(b, first)).click();
-      await resolveIntent(b, { passphrase: s.passphrase, appearMs: 1500 });
-      await waitUntil(async () => (await shownSkin(b)) === first, WAIT_MS, `${first} not shown again`);
-      await closeSettings(b);
-      return `${other.name} stored at once with no trial, kept after reopen; set back to ${first}`;
-    },
-  },
-  {
-    id: "ST13",
-    title: "Appearance: an imported skin's trial (Revert, then Keep)",
-    async run({ b, s, shot }) {
-      await openSettings(b, "Appearance");
-      await shown(b, ".skin-row", NET_WAIT_MS);
-      const kept = await shownSkin(b);
-      // A real package: the Onyx built-in's bytes, imported as a library
-      // skin (pkg:<hash>), whose row offers Remove (AppearanceTab.tsx).
-      await pickNextFile(b, "walk-onyx.rkskin", "application/zip", readFileSync(ONYX).toString("base64"));
-      await (await byText(b, ".skin-import button", "Import skin")).click();
-      if ((await resolveIntent(b, { passphrase: s.passphrase })) !== "committed") throw new Error("import showed no review");
-      const trialOf = async (answer: string): Promise<void> => {
-        await waitUntil(async () => (await importedRadio(b)) !== null, NET_WAIT_MS, "no imported skin listed");
-        const radio = await importedRadio(b);
-        if (!radio) throw new Error("the imported skin left the list");
-        await radio.click();
-        await resolveIntent(b, { passphrase: s.passphrase, appearMs: 1500 });
-        await shown(b, ".skin-trial", NET_WAIT_MS).catch(async (e: Error) => {
-          throw new Error(`${e.message} after choosing the imported skin (${await skinProbe(b)})`);
-        });
-        await (await b.$(`.skin-trial ${answer}`)).click();
-        await waitUntil(async () => !(await present(b, ".skin-trial")), NET_WAIT_MS, "trial prompt stayed after the answer");
-      };
-      await trialOf(".sec-btn-secondary");
-      await waitUntil(async () => (await shownSkin(b)) === kept, WAIT_MS, "Revert did not restore the skin");
-      await trialOf(".sec-btn-commit");
-      await waitUntil(async () => (await importedShown(b)), WAIT_MS, "Keep did not keep the imported skin");
-      await shot();
-      await (await rowRadio(b, kept)).click();
-      await resolveIntent(b, { passphrase: s.passphrase, appearMs: 1500 });
-      await waitUntil(async () => (await shownSkin(b)) === kept, WAIT_MS, `${kept} not shown again`);
-      await closeSettings(b);
-      return `Revert restored ${kept}; Keep kept the imported skin; set back to ${kept}`;
-    },
-  },
-  {
-    id: "ST10",
-    title: "Appearance: set login skin",
-    async run({ b, s, shot }) {
-      await openSettings(b, "Appearance");
-      await shown(b, ".skin-row", NET_WAIT_MS);
-      if (!(await present(b, ".skin-action"))) {
-        await shot();
-        await closeSettings(b);
-        throw new Skip(ONE_SKIN);
-      }
-      // The skin it means, by name: the first built-in that is not the
-      // login skin now (an imported copy of a built-in shares its name,
-      // ST13, so a row is a built-in by offering no Remove).
-      const name = await b.execute(() => {
-        const row = Array.from(document.querySelectorAll(".skin-row")).find((r) => {
-          const acts = Array.from(r.querySelectorAll(".skin-action")).map((x) => x.textContent?.trim());
-          return acts.includes("Use as login skin") && !acts.includes("Remove");
-        });
-        return row?.querySelector(".skin-name")?.textContent?.trim() ?? "";
-      });
-      if (!name) throw new Error("no built-in offers Use as login skin");
-      const use = await loginButton(b, name);
-      if (!use) throw new Error(`${name}: no Use as login skin button`);
-      await use.click();
-      await resolveIntent(b, { passphrase: s.passphrase, appearMs: 1500 });
-      // The badge's row read in the page: webdriverio cannot walk up from an
-      // element (`parentElement()` threw "Can't call $ on parent element",
-      // walk 24), so the old read never matched.
-      const badged = (): Promise<string> => b.execute(() =>
-        document.querySelector(".skin-badge")?.closest(".skin-row")?.querySelector(".skin-name")?.textContent?.trim() ?? "");
-      await waitUntil(async () => (await badged()) === name, WAIT_MS, "Login skin badge did not move").catch(async (e: Error) => {
-        throw new Error(`${e.message}: clicked ${name}; badge on "${await badged()}"; ${await skinProbe(b)}`);
-      });
-      await shot();
-      await closeSettings(b);
-      return `login skin badge on ${name}`;
-    },
-  },
-  {
-    id: "ST11",
-    title: "Appearance: remove skin",
-    async run() {
-      throw new Skip("Remove shows only for an imported skin (AppearanceTab.tsx:102); ST12 has no valid skin package to import");
-    },
-  },
-  {
-    id: "ST12",
-    title: "Appearance: import skin (a non-skin file is refused)",
-    async run({ b, s, shot }) {
-      await openSettings(b, "Appearance");
-      await shown(b, ".skin-row", NET_WAIT_MS);
-      await pickNextFile(b, "not-a-skin.zip", "application/zip", btoa("not a skin"));
-      await (await byText(b, ".skin-import button", "Import skin")).click();
-      // ImportSkin is TrustChanging (intent/kind.rs:438): the Host holds the
-      // review first and checks the package after the commit
-      // (host/skin_tests.rs:96, review then the helper's 400).
-      if ((await resolveIntent(b, { passphrase: s.passphrase })) !== "committed") throw new Error("import showed no review");
-      const err = await shown(b, ".skin-error", NET_WAIT_MS);
-      const text = await err.getText();
-      await shot();
-      await closeSettings(b);
-      // The helper's check must be what refused it (walk 6 read "helper
-      // could not start" here before the walk built the helper).
-      if (text.includes("could not start")) throw new Error(`the helper did not run: ${text.slice(0, 160)}`);
-      return `refused: ${text.slice(0, 120)}`;
-    },
-  },
+  ...SETTINGS_APPEARANCE_ROWS,
   flipRow("ST14", "Notifications", "Enable Notifications"),
   flipRow("ST15", "Notifications", "Sound Effects"),
   flipRow("ST16", "Notifications", "Play ringtone on incoming calls"),
@@ -408,23 +246,32 @@ export const SETTINGS_ROWS: Row[] = [
               .find((l) => l.textContent?.includes("Enable quiet hours"))
               ?.querySelector<HTMLInputElement>("input[type=checkbox]");
             const field = document.querySelector<HTMLInputElement>(sel);
-            const boxState = box ? `${box.disabled ? "disabled," : ""}${box.checked ? "ticked" : "clear"}` : "missing";
+            const boxState = box
+              ? `${box.disabled ? "disabled," : ""}${box.checked ? "ticked" : "clear"}`
+              : "missing";
             const fieldState = field ? (field.disabled ? "disabled" : "enabled") : "missing";
             return `box=${boxState} start=${fieldState}`;
           }, nums);
           return seen.endsWith("start=enabled");
         },
         WAIT_MS,
-        "start hour not enabled",
+        "start hour not enabled"
       ).catch((e: Error) => {
         throw new Error(`${e.message} (${seen})`);
       });
       const [start, end] = await b.$$(nums);
-      for (const [el, v] of [[start, "22"], [end, "7"]] as const) {
-        await b.execute((n: HTMLInputElement, x: string) => {
-          n.value = x;
-          n.dispatchEvent(new Event("change", { bubbles: true }));
-        }, el as unknown as HTMLInputElement, v);
+      for (const [el, v] of [
+        [start, "22"],
+        [end, "7"],
+      ] as const) {
+        await b.execute(
+          (n: HTMLInputElement, x: string) => {
+            n.value = x;
+            n.dispatchEvent(new Event("change", { bubbles: true }));
+          },
+          el as unknown as HTMLInputElement,
+          v
+        );
         await resolveIntent(b, { passphrase: s.passphrase, appearMs: 1500 });
       }
       await closeSettings(b);
@@ -433,7 +280,10 @@ export const SETTINGS_ROWS: Row[] = [
       // back only once the stored values have loaded (the box is enabled
       // then, NotificationsTab.tsx `qhLoaded`).
       const box2 = await optionBox(b, "Enable quiet hours");
-      await box2.waitForEnabled({ timeout: WAIT_MS, timeoutMsg: "quiet-hours box stayed disabled on reopen" });
+      await box2.waitForEnabled({
+        timeout: WAIT_MS,
+        timeoutMsg: "quiet-hours box stayed disabled on reopen",
+      });
       const [s2, e2] = await b.$$(nums);
       const got = `${await s2.getValue()}-${await e2.getValue()}`;
       const on = await box2.isSelected();
@@ -459,7 +309,9 @@ export const SETTINGS_ROWS: Row[] = [
       if (!(await present(b, ".settings-content label.settings-option input[type=checkbox]"))) {
         await shot();
         await closeSettings(b);
-        throw new Skip("no input channel boxes: the default input reports one channel or none (AudioTab.tsx:95)");
+        throw new Skip(
+          "no input channel boxes: the default input reports one channel or none (AudioTab.tsx:95)"
+        );
       }
       // A device lists one box per channel (AudioTab.tsx:95-104): a
       // 2-channel Linux mic shows "Input 1" and "Input 2", so pick the
@@ -467,7 +319,11 @@ export const SETTINGS_ROWS: Row[] = [
       const box = await optionBox(b, "Input 1");
       const before = await box.isSelected();
       await box.click();
-      await waitUntil(async () => (await box.isSelected()) !== before, WAIT_MS, "input channel did not flip");
+      await waitUntil(
+        async () => (await box.isSelected()) !== before,
+        WAIT_MS,
+        "input channel did not flip"
+      );
       await shot();
       await box.click();
       await closeSettings(b);
@@ -531,7 +387,9 @@ export const SETTINGS_ROWS: Row[] = [
     id: "ST31",
     title: "Relay: revoke",
     async run() {
-      throw new Skip("[PEER]: revoke lists only friends this identity relays for (RelaySettingsSection.tsx:68)");
+      throw new Skip(
+        "[PEER]: revoke lists only friends this identity relays for (RelaySettingsSection.tsx:68)"
+      );
     },
   },
   {

@@ -1,6 +1,6 @@
-// Plan E7.14 and WL2 (2026-11-20): every window opens at the size the shell
-// builds it at (`src-tauri/src/windows/mod.rs` `size()`, the `def` of each
-// case in windows.ts), on the session's own display (wdio.native.conf.ts).
+// Plan E7.14 and WL2 (2026-11-20): every window opens at its requested
+// size on the session's own display (wdio.native.conf.ts). Framed windows
+// use the default skin's preferred dimensions within its served limits.
 // This is the size a user gets: on Wayland a client cannot resize itself
 // (xdg-shell), so the opening size, and what the compositor grants on
 // maximize, are the only sizes there are until the user drags.
@@ -19,25 +19,55 @@
 // of what is rendered are left out (geometry.ts `onScreen`). The call window
 // is not opened: it asks for the camera and microphone.
 
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { browser, expect } from "@wdio/globals";
-import { NET_WAIT_MS, byText, press, shown, switchTo, waitForHandle } from "../../../walk/helpers.ts";
+import { NET_WAIT_MS, byText, press, shown, switchTo, waitForHandle, waitUntil } from "../../../walk/helpers.ts";
 import { BUDDY, LOGIN as LOGIN_LABEL, SETTINGS, openSettings } from "../../../walk/nav.ts";
 import { type Peer, startFleet, stopFleet } from "../../fleet.ts";
 import { checkGeometry } from "../../geometry.ts";
-import { createCommunity, createIdentity, friendRow, newUser, openChat, openCommunity, type User } from "../../journeys.ts";
+import { createCommunity, createIdentity, friendRow, friendsView, newUser, openChat, openCommunity, type User } from "../../journeys.ts";
+import { BUILTIN_DIR, members } from "../../skin-pack.ts";
 import { befriendFleet } from "../../social.ts";
-import { BUDDY_LIST, CHAT_DM, COMMUNITY, LOGIN, PROFILE, SETTINGS_PROFILE, SKIN_EDITOR, type Size, type WindowCase } from "../../windows.ts";
+import { BUDDY_LIST, CHAT_DM, COMMUNITY, LOGIN, PROFILE, SETTINGS_PROFILE, SKIN_EDITOR, type Size, type WindowCase } from "../../window_cases.ts";
+import { nativeWayland, skinLayoutOf, spacingOf, treeLimits } from "../../windows.ts";
 
-/** A Wayland session whose app runs as a Wayland client (this config's `display: "native"`). */
-const NATIVE_WAYLAND = process.platform === "linux" && Boolean(process.env.WAYLAND_DISPLAY) && process.env.GDK_BACKEND !== "x11";
+type Frame = "main" | "chat";
+
+const pack = path.join(BUILTIN_DIR, "symbiosis.rkskin");
+const manifest = members(readFileSync(pack), pack).get("manifest.json");
+if (!manifest) throw new Error(`${pack}: missing manifest.json`);
+const defaults = (JSON.parse(manifest.toString("utf8")) as {
+  windows: Record<Frame, { sizeHints?: { defaultWidth?: number; defaultHeight?: number } }>;
+}).windows;
+
+/** The community frame is composed from the pack's chat frame. */
+async function openingSize(w: WindowCase, frame: Frame): Promise<Size> {
+  let limits: Awaited<ReturnType<typeof treeLimits>>;
+  await waitUntil(async () => {
+    limits = await treeLimits(browser);
+    return limits !== undefined;
+  }, NET_WAIT_MS, `${w.name}: the default skin did not serve its frame`);
+  if (!limits) throw new Error(`${w.name}: missing frame dimensions`);
+  const { min, max } = limits;
+  const hints = defaults[frame].sizeHints;
+  return {
+    width: Math.min(Math.max(hints?.defaultWidth ?? w.def.width, min.width), max.width ?? Infinity),
+    height: Math.min(Math.max(hints?.defaultHeight ?? w.def.height, min.height), max.height ?? Infinity),
+  };
+}
 
 /** The window `browser` is in opened at `w`'s built size; on native Wayland, maximized, it passes the structure checks. */
-async function opensAsBuilt(w: WindowCase): Promise<void> {
+async function opensAsBuilt(w: WindowCase, frame?: Frame): Promise<void> {
+  const wanted = frame ? await openingSize(w, frame) : w.def;
   const viewport = (await browser.execute(() => ({ width: window.innerWidth, height: window.innerHeight }))) as Size;
-  expect(viewport).toEqual(w.def);
-  if (NATIVE_WAYLAND) {
+  expect(viewport).toEqual(wanted);
+  if (nativeWayland(browser)) {
     await browser.maximizeWindow();
-    const found = await checkGeometry(browser, ".app-frame", { spacing: w.spacing, panes: w.panes ?? [], overlapAllow: w.overlapAllow, onScreen: true });
+    // The containers the window draws as its skin lays it maximized: a tree
+    // draws none of the app's own bars (`spacingOf`).
+    const spacing = spacingOf(w, await skinLayoutOf(browser), false);
+    const found = await checkGeometry(browser, ".app-frame", { spacing, panes: w.panes ?? [], overlapAllow: w.overlapAllow, onScreen: true });
     expect(found).toEqual({});
   }
 }
@@ -59,7 +89,7 @@ describe("every window opens at the size the shell builds it at", function () {
   it("buddy list", async () => {
     await createIdentity(browser, me);
     await switchTo(browser, BUDDY);
-    await opensAsBuilt(BUDDY_LIST);
+    await opensAsBuilt(BUDDY_LIST, "main");
   });
 
   it("settings", async () => {
@@ -80,14 +110,16 @@ describe("every window opens at the size the shell builds it at", function () {
   it("community window", async () => {
     await createCommunity(browser, me, "Open Size");
     await openCommunity(browser, "Open Size");
-    await opensAsBuilt(COMMUNITY);
+    await opensAsBuilt(COMMUNITY, "chat");
   });
 
   it("1:1 chat window", async () => {
+    await switchTo(browser, BUDDY);
+    await friendsView(browser);
     peers = await startFleet(["PeerOne"]);
     await befriendFleet(browser, me, peers);
     await openChat(browser, peers[0].displayName);
-    await opensAsBuilt(CHAT_DM);
+    await opensAsBuilt(CHAT_DM, "chat");
   });
 
   it("a friend's profile window", async () => {

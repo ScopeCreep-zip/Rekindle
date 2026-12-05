@@ -465,6 +465,19 @@ pub(crate) fn component_image(
         .transpose()
 }
 
+fn state_pieces<'a>(component: &'a Node, state: &str) -> Option<&'a Node> {
+    let named = |name| {
+        component
+            .children_named("Images")
+            .find(|i| i.attr_ci("State").is_some_and(|s| eq(s, name)))
+    };
+    match state {
+        "Normal" => normal_set(component).or_else(|| named("Graphics")),
+        "Down" => named("Down").or_else(|| named("BtnDown")),
+        _ => named(state),
+    }
+}
+
 /// `tile`'s component's `state` set as its frame pieces (spec A7: the
 /// engine resolves each piece type per state, `Xfire.exe` 0x2bbb18 "No
 /// images found for type %ws of state %ws of %ws"): each `Image Type=` the
@@ -483,14 +496,7 @@ pub(crate) fn component_pieces(
     let component = tile
         .attr_ci("Component")
         .and_then(|c| by_name.get(&c.to_ascii_lowercase()));
-    let set = component.and_then(|c| {
-        if eq(state, "Normal") {
-            normal_set(c)
-        } else {
-            c.children_named("Images")
-                .find(|i| i.attr_ci("State").is_some_and(|s| eq(s, state)))
-        }
-    });
+    let set = component.and_then(|c| state_pieces(c, state));
     let mut out: Vec<(PieceSlot, RgbaImage)> = Vec::new();
     for i in set.iter().flat_map(|s| s.children_named("Image")) {
         let Some(slot) = i.attr_ci("Type").and_then(PieceSlot::of_type) else {

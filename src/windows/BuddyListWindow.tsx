@@ -2,7 +2,15 @@ import { subscribeBackendIntents } from "../handlers/intent.handlers";
 
 // The intent handler loads the store that registers the review and undo presenters.
 
-import { type Component, createSignal, type JSX, onCleanup, onMount, Show } from "solid-js";
+import {
+  type Component,
+  createEffect,
+  createSignal,
+  type JSX,
+  onCleanup,
+  onMount,
+  Show,
+} from "solid-js";
 import { handleLoadPendingRequests, handleToggleAddFriend } from "../actions/buddy.actions";
 import { handleLoadGroupDms } from "../actions/group-dm.actions";
 import { handleHydrateRelayState } from "../actions/relay.actions";
@@ -16,7 +24,11 @@ import {
   popupOps,
   transferOps,
 } from "../actions/shell_runners";
-import { registerShellRunner, runAddressedShellOp } from "../actions/skin.actions";
+import {
+  dispatchSkinAction,
+  registerShellRunner,
+  runAddressedShellOp,
+} from "../actions/skin.actions";
 import { handleHide } from "../actions/titlebar.actions";
 import AddFriendModal from "../components/buddy-list/AddFriendModal";
 import BottomActionBar, {
@@ -65,6 +77,7 @@ import { subscribePairingLinkHandler } from "../handlers/pairing-link.handler";
 import { subscribeBuddyListPresenceEvents } from "../handlers/presence-events.handlers";
 import { subscribeBuddyListTransferEvents } from "../handlers/transfer.handlers";
 import { subscribeBuddyListVoiceEvents } from "../handlers/voice.handlers";
+import { skinLayoutMode } from "../hooks/skin_layout";
 import { skinShell } from "../hooks/useSkin";
 import { fetchAvatarUrl } from "../ipc/avatar";
 import type { NetworkStatusEvent } from "../ipc/channels";
@@ -100,7 +113,11 @@ function handleKeyboardShortcuts(e: KeyboardEvent): void {
     switchTab("files");
   } else if ((e.ctrlKey || e.metaKey) && e.key === "f") {
     e.preventDefault();
-    focusSearchInput();
+    if (skinShell("main")) {
+      void dispatchSkinAction("BuddySearch", { kind: "searchFor" });
+    } else {
+      focusSearchInput();
+    }
   }
 }
 
@@ -196,6 +213,9 @@ function runBuddyListOp(op: ShellOp): boolean {
 const BuddyListWindow: Component = () => {
   const [networkAttached, setNetworkAttached] = createSignal(true);
   const unlisteners: Promise<UnlistenFn>[] = [];
+  createEffect(() => {
+    if (skinShell("main")) setBuddyListUI("searchQuery", "");
+  });
 
   async function handleProfileUpdated(): Promise<void> {
     const identity = await commands.getIdentity();
@@ -275,9 +295,18 @@ const BuddyListWindow: Component = () => {
   });
 
   return (
-    // `data-skin-window` names the skin's main frame layout (plan SK0 S2).
-    <div class="app-frame buddy-list-window" data-skin-window="main">
-      <SkinFrame />
+    // `data-skin-frame` names the skin's main frame; `data-skin-window`
+    // carries its authored layout (plan SK0 S2) and is absent while the
+    // window lays the skin reflowed (ADR 0024), so no authored rule applies.
+    <div
+      class="app-frame buddy-list-window"
+      data-skin-frame="main"
+      data-skin-window={skinLayoutMode() === "authored" ? "main" : undefined}
+      data-skin-layout={skinLayoutMode()}
+    >
+      <Show when={skinLayoutMode() === "authored"}>
+        <SkinFrame />
+      </Show>
       {/* Architecture §32 a11y — keyboard skip link past menu/identity rail. */}
       <a href="#main-content" class="skip-link">
         Skip to buddy list
@@ -323,7 +352,6 @@ const BuddyListWindow: Component = () => {
             shell={shell}
             views={() => (
               <>
-                <SearchBar />
                 <PairingLinkNotice />
                 <FriendsContent />
               </>

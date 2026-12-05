@@ -81,6 +81,7 @@ pub enum PinRequest {
 
     /// Full-text search over the stored messages.
     MessageSearch {
+        #[serde(with = "rekindle_types::wire_json")]
         request: rekindle_types::search::MessageSearch,
     },
 }

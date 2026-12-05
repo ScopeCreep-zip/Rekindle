@@ -52,3 +52,5 @@ pub mod search;
 pub mod subscription_events;
 pub mod thread;
 pub mod video;
+
+pub mod wire_json;

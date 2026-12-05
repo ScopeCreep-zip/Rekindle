@@ -19,6 +19,7 @@ import {
   panesScrollingSideways,
   placeholderText,
   textClipped,
+  textOverflows,
   timestampsOffLine,
   titlebarTargetsSmall,
   titlebarTitleUnbounded,
@@ -34,10 +35,10 @@ import {
   overlaps,
   spacingOffScale,
   targetsMet,
-  textOverflows,
   type TreeFit,
   treeFit,
 } from "./geometry-page.ts";
+import { reflowContract } from "./geometry-reflow.ts";
 
 /**
  * The suite's TypeScript is loaded by tsx, whose esbuild `keepNames` wraps
@@ -118,7 +119,10 @@ export async function checkGeometry(b: Browser, rootSelector: string, opts: Geom
   // the caller, `treeFitIn`).
   const fit = await treeFitIn(b, rootSelector);
   // The box rides along in a finding only (the pass value stays `true`).
+  // A reflowed frame keeps its own contract (reflowContract).
+  const reflowed = fit ? null : await inPage(b, rootSelector, reflowContract, null);
   if (fit) record("tree inside the window", fit.inWindow ? true : fit.box, true);
+  else if (reflowed) record("window flex contract", reflowed, FLEX_CONTRACT);
   else {
     const flex = await inPage(b, rootSelector, flexContract, null);
     // A failing contract carries where the foot is (footerGap).

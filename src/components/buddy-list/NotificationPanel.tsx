@@ -9,6 +9,7 @@ import {
   notificationState,
   unreadNotifications,
 } from "../../stores/notification.store";
+import { focusAs, keyboardLast } from "../../utils/focus_visible";
 import { formatRelativeTime } from "../../utils/formatting";
 
 /**
@@ -30,7 +31,7 @@ const NotificationPanel: Component = () => {
   let returnTo: HTMLElement | null = null;
   const close = (): void => {
     setBuddyListUI("showNotifications", false);
-    returnTo?.focus();
+    if (returnTo) focusAs(returnTo, keyboardLast());
     returnTo = null;
   };
   const onPointer = (e: MouseEvent): void => {

@@ -130,7 +130,7 @@ fn tile_decls(t: &FrameTile, o: Insets, href: &str) -> String {
 
 fn window_rules(
     out: &mut String,
-    window: SkinWindow,
+    root: &str,
     layout: &WindowLayout,
     images: &BTreeMap<String, Vec<u8>>,
     base: &str,
@@ -138,7 +138,6 @@ fn window_rules(
     if layout.tiles.len() > MAX_FRAME_TILES {
         return None;
     }
-    let root = format!(".app-frame[data-skin-window=\"{}\"]", window_attr(window));
     let (o, c) = (layout.outsets, layout.content);
     let pad = |a: u16, b: u16| u32::from(a) + u32::from(b);
     let _ = writeln!(
@@ -161,6 +160,46 @@ fn window_rules(
         );
     }
     Some(())
+}
+
+/// Settings and Profile share the pack's conversation frame. The Host
+/// leaves room for the form and its controls when choosing the width and
+/// height at which the authored frame can appear. At smaller dimensions
+/// the existing rectangular chrome uses the same pack's palette and regions.
+pub(crate) fn companion_css(
+    manifest: &SkinManifest,
+    images: &BTreeMap<String, Vec<u8>>,
+    base: &str,
+) -> Option<String> {
+    let mut out = String::new();
+    let Some(layout) = manifest.windows.get(&SkinWindow::Community) else {
+        return Some(out);
+    };
+    if layout.tiles.is_empty() {
+        return Some(out);
+    }
+    let (min_width, min_height) = min_window(layout)?;
+    let (_, _, inset_width, inset_height) = super::content_area(layout, 0, 0);
+    for (role, content_width, content_height) in [("settings", 320, 280), ("profile", 250, 240)] {
+        let width = i64::from(min_width).max(content_width - inset_width);
+        let height = i64::from(min_height).max(content_height - inset_height);
+        let root = format!(".app-frame[data-skin-companion=\"{role}\"]");
+        let _ = writeln!(
+            out,
+            "@layer shape {{\n @media (min-width: {width}px) and (min-height: {height}px) {{"
+        );
+        window_rules(&mut out, &root, layout, images, base)?;
+        out.push_str(" }\n}\n");
+    }
+    Some(out)
+}
+
+/// The frame and title strip rules scoped to one window kind.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FrameSheet {
+    pub window: SkinWindow,
+    pub tiles: String,
+    pub title: String,
 }
 
 /// One component tree's rules (plan SK2): a window kind's tree, or a popup
@@ -195,19 +234,24 @@ pub fn frame_css(
     images: &BTreeMap<String, Vec<u8>>,
     base: &str,
 ) -> Option<String> {
-    let (shared, trees) = frame_parts(manifest, images, base)?;
-    Some(layered(&shared, &trees))
+    let (frames, trees) = frame_parts(manifest, images, base)?;
+    Some(layered(&frames, &trees))
 }
 
 /// [`frame_css`]'s rules wrapped in its `@layer shape` (empty when the
 /// skin lays no window).
 #[must_use]
-pub fn layered(shared: &str, trees: &[TreeSheet]) -> String {
-    if shared.is_empty() && trees.is_empty() {
+pub fn layered(frames: &[FrameSheet], trees: &[TreeSheet]) -> String {
+    if frames.is_empty() && trees.is_empty() {
         return String::new();
     }
     let mut out = String::from("@layer shape {\n");
-    out.push_str(shared);
+    for frame in frames {
+        out.push_str(&frame.tiles);
+    }
+    for frame in frames {
+        out.push_str(&frame.title);
+    }
     for t in trees {
         out.push_str(&t.css);
     }
@@ -215,19 +259,16 @@ pub fn layered(shared: &str, trees: &[TreeSheet]) -> String {
     out
 }
 
-/// [`frame_css`] in its parts: the rules every window shares (frames and
-/// title strips) and each component tree's own rules, in emission order.
+/// [`frame_css`] in its parts: each window kind's frame and title strip
+/// and each component tree's own rules, in emission order.
 /// `None` as [`frame_css`].
 #[must_use]
 pub fn frame_parts(
     manifest: &SkinManifest,
     images: &BTreeMap<String, Vec<u8>>,
     base: &str,
-) -> Option<(String, Vec<TreeSheet>)> {
-    let mut out = String::new();
-    for (&window, layout) in &manifest.windows {
-        window_rules(&mut out, window, layout, images, base)?;
-    }
+) -> Option<(Vec<FrameSheet>, Vec<TreeSheet>)> {
+    let mut frames = Vec::new();
     // The pack-laid title strips (plan SK1-S1), only in the windows the
     // pack frames (the desktop's `frame_of`: the buddy list and chat, the
     // roots carrying `data-skin-window`); every other window (Settings, the
@@ -235,25 +276,38 @@ pub fn frame_parts(
     // only its own window kind: a chat window gets a pack strip only from
     // the pack's chat strip (plan SK5).
     for (&window, layout) in &manifest.windows {
-        let Some(title) = &layout.title else { continue };
-        let top = layout.outsets.top.saturating_add(layout.content.top);
-        out.push_str(&super::title::title_css(
-            &title_root(window),
+        let mut tiles = String::new();
+        window_rules(&mut tiles, &title_root(window), layout, images, base)?;
+        let title = if let Some(title) = &layout.title {
+            let top = layout.outsets.top.saturating_add(layout.content.top);
+            super::title::title_css(&title_root(window), title, top, images, base)?
+        } else {
+            String::new()
+        };
+        frames.push(FrameSheet {
+            window,
+            tiles,
             title,
-            top,
-            images,
-            base,
-        )?);
+        });
     }
     // The pack's component trees (plan SK2): one rule per node.
     let mut trees = Vec::new();
     for (&window, layout) in &manifest.windows {
         let Some(tree) = &layout.tree else { continue };
         let root = format!(".app-frame[data-skin-window=\"{}\"]", window_attr(window));
+        let mut css = crate::skin_tree::css::tree_css(&root, tree, layout, images, base)?;
+        let compact_root = format!(".app-frame[data-skin-frame=\"{}\"]", window_attr(window));
+        css.push_str(&crate::skin_tree::css::reflow_frame::rules(
+            &compact_root,
+            tree,
+            crate::skin_tree::target::window(layout),
+            images,
+            base,
+        )?);
         trees.push(TreeSheet {
             window,
             popup: None,
-            css: crate::skin_tree::css::tree_css(&root, tree, layout, images, base)?,
+            css,
         });
         // Each popup the window launches: its frame carries
         // `data-skin-popup="<name>"` (plan SK2 P1).
@@ -267,13 +321,12 @@ pub fn frame_parts(
             });
         }
     }
-    Some((out, trees))
+    Some((frames, trees))
 }
 
 /// The smallest window (logical px) that holds `layout`: its `min_*` (the
 /// smallest frame its tiles fit, plan SK0 S1) grown by its `outsets`, as
-/// the window is the frame grown by them. The one source of the minimum
-/// the Host serves on a shell and the desktop's fit applies (plan SK4).
+/// the window is the frame grown by them. This is the pack design minimum.
 /// `None` past `u16` (never for a validated package: [`super::check`]
 /// bounds a window by [`super::MAX_WINDOW_WIDTH`]/[`super::MAX_WINDOW_HEIGHT`]).
 #[must_use]

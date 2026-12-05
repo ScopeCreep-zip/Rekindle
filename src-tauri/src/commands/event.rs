@@ -1,9 +1,11 @@
 //! The per-window event stream. See `crate::event_router`.
 
+use rekindle_types::subscription_events::Cursor;
 use tauri::ipc::Channel;
-use tauri::State;
+use tauri::{State, WebviewWindow};
 
 use crate::event_router::OutboundEnvelope;
+use crate::event_snapshot::{resume_for, standing_for};
 use crate::state::SharedState;
 
 /// Open this window's event stream on `channel`.
@@ -20,15 +22,15 @@ use crate::state::SharedState;
 /// command, so it cannot subscribe as another window.
 #[tauri::command]
 pub async fn subscribe_events(
-    window: tauri::WebviewWindow,
+    window: WebviewWindow,
     channel: Channel<OutboundEnvelope>,
-    from: Option<rekindle_types::subscription_events::Cursor>,
+    from: Option<Cursor>,
     state: State<'_, SharedState>,
 ) -> Result<(), String> {
     let label = window.label().to_owned();
     let snapshot = || match (state.host.current(), from) {
-        (Some(host), None) => crate::event_snapshot::standing_for(&host, &label),
-        (Some(host), Some(from)) => crate::event_snapshot::resume_for(&host, &label, from),
+        (Some(host), None) => standing_for(&host, &label),
+        (Some(host), Some(from)) => resume_for(&host, &label, from),
         (None, None) => Vec::new(),
         (None, Some(_)) => vec![OutboundEnvelope::invalid_session()],
     };

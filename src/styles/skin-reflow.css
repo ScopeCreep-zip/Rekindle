@@ -1,0 +1,566 @@
+/* A skin's window reflowed (ADR 0024, `components/skin-tree/ReflowLayout.tsx`):
+ * below the pack's validated extent native serves `reflowed`, and the same
+ * tree's controls stand in flow by the Host's sections on a rectangular
+ * window. Outside `.app-frame[data-skin-window]` (absent in this mode), so
+ * none of the authored placement, tile or frame rules apply. The palette
+ * is the pack's (its sheet's tokens); the art is each node's served piece at
+ * its intrinsic size, in a box never smaller than 24 x 24 CSS px (WCAG 2.2
+ * 2.5.8); one vertical scroll reveals every control and its focus ring. */
+@layer components {
+  /* The frame: the window's edge in the pack's tokens, its resize grips
+   * and the scrolling body. */
+  /* The window under a reflowed frame draws no edge of its own and holds
+   * the frame: the frame is its whole box (wl skins-a11y crit49: laid from
+   * the viewport over the window's 1 px border, the frame was 2 px taller
+   * than the window's content box, fillsWindow false). The frame draws the
+   * one edge. */
+  .app-frame[data-skin-layout="reflowed"] {
+    position: relative;
+    border: 0;
+  }
+
+  .skin-reflow {
+    position: absolute;
+    inset: 0;
+    isolation: isolate;
+    display: flex;
+    flex-direction: column;
+    font-family: var(--font-family-xfire);
+    color: var(--color-xfire-text);
+    background: var(--color-xfire-bg-dark);
+    border: 1px solid var(--color-xfire-border);
+    /* The frame's border zone: the resize grips' corners and edges. */
+    --reflow-grip-zone: 8px;
+    --reflow-grip-edge: 4px;
+    /* Where the body starts inside the window: the frame's edge. */
+    --reflow-edge: 1px;
+  }
+
+  /* A resizable window keeps its grips in the frame's border zone, and its
+   * body is inset by that zone, so no grip lies over a control or art
+   * (Linux skc43: Classic's corner grips over XfireLogo and InfoViewButton,
+   * Total Chaos's over Logo and TCLink, which took their presses). The body
+   * scrolls and clips inside the zone, so scrolled content never passes
+   * under a grip either. The grips are the body's siblings: the body's
+   * size containment (its container query) would otherwise become their
+   * fixed containing block and clip them. */
+  .skin-reflow:has(> .skin-reflow-grip) {
+    padding: calc(var(--reflow-grip-zone) - 1px);
+
+    --reflow-edge: var(--reflow-grip-zone);
+  }
+
+  .skin-reflow > .skin-frame {
+    pointer-events: none;
+    overflow: hidden;
+    isolation: isolate;
+  }
+
+  .skin-reflow-body {
+    container: skin-reflow / inline-size;
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-block-size: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    /* Room for the focus ring (2px outline + 2px offset, 00-focus.css):
+     * the scroller clips, so a control at its edge kept a cut ring (Linux
+     * dp48: Alloy's attach button 3 px from it). */
+    padding: 4px;
+  }
+
+  /* The pack's kept frame rows (`--reflow-head`/`--reflow-foot`, window px
+   * the Host serves as `SkinReflow.stacks`, ReflowLayout.tsx) hold the
+   * title row and tabs (the head) and the actions (the foot); the content
+   * and composer lie between, never over a kept row's art (Linux #83: Total
+   * Chaos's buddy list at 368 x 555 laid its friends heading on the
+   * MenuBar's crossbar and its actions over the BottomBar). The body starts
+   * past the frame's edge and its 4 px padding. The title row keeps the top
+   * of the head, the tabs its bottom, next to the content; the actions the
+   * bottom of the foot. Each grows past its stack when its sections need
+   * more (the Host budgets the same: `reflow_rows::Flow::stacked`). */
+  .skin-reflow-head,
+  .skin-reflow-foot {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    min-inline-size: 0;
+  }
+
+  .skin-reflow-head {
+    justify-content: space-between;
+    min-block-size: calc(var(--reflow-head, 0px) - var(--reflow-edge) - 4px);
+  }
+
+  .skin-reflow-foot {
+    justify-content: flex-end;
+    min-block-size: calc(var(--reflow-foot, 0px) - var(--reflow-edge) - 4px);
+  }
+
+  /* One section: its items wrap, so a narrow window never scrolls sideways. */
+  .skin-reflow-section {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    min-inline-size: 0;
+    padding: 4px;
+  }
+
+  /* The title row: the titles take the room and wrap; the window's
+   * controls keep one line at its end (Linux skc45: Onyx's restore and
+   * close wrapped under its title). */
+  .skin-reflow-titlebar {
+    display: flex;
+    align-items: flex-start;
+    background: var(--color-xfire-bg-secondary);
+  }
+
+  .skin-reflow-section[data-reflow-section="title"] {
+    flex: 1 1 0;
+  }
+
+  /* The tabs stand on one row that scrolls across, never wrapping (Linux
+   * crit49 T38: wrapped boxed tabs at the buddy list's floor); a focused
+   * tab scrolls into view (`scroll-margin`). The Host budgets the row as
+   * one (`rekindle_skin::skin_tree::reflow_rows`). */
+  /* Never shorter than its tabs: a scroll container's automatic minimum
+   * block size is 0, so in the body's column the row shrank under its tabs
+   * and the view below lay over them (Linux #83 x11: Symbiosis's buddy list
+   * at its 240 x 382 floor, XfireView over ButtonFriendsTab). Only the
+   * content section gives up room; the body scrolls below that. */
+  .skin-reflow-section[data-reflow-section="tabs"] {
+    flex: none;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+  }
+
+  .skin-reflow-section[data-reflow-section="tabs"] > * {
+    flex: none;
+  }
+
+  .skin-reflow-section[data-reflow-section="controls"] {
+    flex: none;
+    flex-wrap: nowrap;
+  }
+
+  .skin-reflow-section[data-reflow-section="composer"] {
+    align-items: flex-end;
+  }
+
+  .skin-reflow [data-skin-role="slot:chatEdit"] {
+    flex: 1 1 10rem;
+    min-block-size: 3rem;
+  }
+
+  .skin-reflow [data-skin-role="slot:typingNotice"] {
+    flex-basis: 100%;
+  }
+
+  .skin-reflow .message-input-send-btn {
+    white-space: nowrap;
+  }
+
+  /* A Send slot can carry complete artwork served by the Host. Its native
+   * button takes the whole hit target while the image supplies the label. */
+  .skin-reflow [data-skin-role^="slot:"] .message-input-send-btn {
+    border: 1px solid var(--color-xfire-border);
+    background: var(--color-xfire-bg-secondary);
+  }
+
+  .skin-reflow [data-skin-role="slot:chatSend"][data-reflow-art] .message-input-send-btn {
+    position: absolute;
+    inset: 0;
+    inline-size: 100%;
+    block-size: 100%;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+
+  .skin-reflow [data-skin-role="slot:chatSend"][data-reflow-art]:not(:has(.message-input-send-btn)) {
+    display: none;
+  }
+
+  .skin-reflow [data-skin-role="slot:chatSend"][data-reflow-art] .message-input-send-label {
+    display: none;
+  }
+
+  .skin-reflow [data-skin-role="slot:chatSend"][data-reflow-art]:has(.message-input-send-btn:disabled) {
+    background-image: var(--reflow-art-disabled, var(--reflow-art));
+  }
+
+  /* The window's content (its lists, the transcript) takes the room the
+   * title, composer and actions leave, and no more: it shrinks to a usable
+   * floor and scrolls inside, so the composer stays in view (Linux dp47:
+   * Classic's group chat grew its transcript to its messages and pushed
+   * the composer 17 px below the window). */
+  .skin-reflow-section[data-reflow-section="content"] {
+    flex: 1 1 0;
+    flex-direction: column;
+    align-items: stretch;
+    min-block-size: 6rem;
+  }
+
+  /* A native view's slot (the transcript) is a column its shell part
+   * fills; the part scrolls inside it, never grows it. */
+  .skin-reflow [data-skin-role="slot:chatArea"] {
+    display: flex;
+    flex-direction: column;
+    min-block-size: 0;
+    overflow: hidden;
+  }
+
+  .skin-reflow [data-skin-role="slot:chatArea"] > .skin-slot-mount {
+    flex: 1 1 0;
+    block-size: auto;
+  }
+
+  /* A conversation keeps its transcript: two lines at least, under its
+   * header and lobby bar, never squeezed to its scroll arrow (Linux skc46t:
+   * Alloy's group history 6 px, Simple X's lobby bar cut to 8 px, no pane
+   * at all on Symbiosis (Accessible)). The transcript's block size is its
+   * flex basis, so its messages never grow it (dp47) yet it asks that much
+   * of the column; the mount, the slot and the content section each keep
+   * what their parts ask (a basis of 0 asked nothing), and the body scrolls
+   * only below that. */
+  .skin-reflow [data-skin-role="slot:chatArea"] > .skin-slot-mount > .chat-message-area {
+    flex: 1 1 auto;
+    block-size: 4rem;
+    min-block-size: 4rem;
+  }
+
+  .skin-reflow [data-skin-role="slot:chatArea"] > .skin-slot-mount:has(> .chat-message-area) {
+    flex: 1 1 auto;
+  }
+
+  .skin-reflow-section[data-reflow-section="content"]
+    > [data-skin-role="slot:chatArea"]:has(> .skin-slot-mount > .chat-message-area),
+  .skin-reflow-section[data-reflow-section="content"]:has(
+      > [data-skin-role="slot:chatArea"] > .skin-slot-mount > .chat-message-area
+    ) {
+    min-block-size: min-content;
+  }
+
+  .skin-reflow-section[data-reflow-section="content"] > [data-skin-node] {
+    flex: 1 1 auto;
+    min-block-size: 0;
+  }
+
+  .skin-reflow [data-skin-node] {
+    position: relative;
+    max-inline-size: 100%;
+    scroll-margin: 4px;
+  }
+
+  /* The community's sidebar, channel and members stand side by side while
+   * the window has room for them (170 + 200 px sidebars and a channel; the
+   * members rail is `.right-panel`: `.member-sidebar`, gone since 99f7d8349,
+   * left the rail 200 px wide in the stack, Linux skc46t);
+   * below 600 px they stack, each full width, under one scroll. */
+  @container skin-reflow (inline-size < 600px) {
+    .skin-reflow .community-layout {
+      flex-direction: column;
+      overflow: visible;
+    }
+
+    .skin-reflow :is(.community-sidebar, .right-panel) {
+      inline-size: auto;
+    }
+  }
+
+  /* A press region over the drawn node it lies inside (ReflowShow Cover:
+   * Classic's System menu over its logo, its FileMenu over the "Rekindle"
+   * title): that node's whole area, no box, art or words of its own; a
+   * group between them (Classic's TheX) places nothing, so the cover fills
+   * the node. */
+  .skin-reflow [data-reflow-show="cover"] {
+    position: absolute;
+    inset: 0;
+    background: none;
+  }
+
+  /* Through any wrapper: a cover that opens a menu sits in its lone
+   * menubar (PackMenu), so Classic's TheXCover is no direct child of TheX
+   * (Linux skc42: it filled TheX's empty box, not the mark). The group
+   * between them places nothing and takes no box (Linux skc46t: TheX laid
+   * 0 x 0 as a box of its own), so the cover fills the drawn node. */
+  .skin-reflow
+    :is([data-reflow-show="icon"], [data-reflow-show="text"])
+    [data-reflow-show="group"]:has([data-reflow-show="cover"]) {
+    display: contents;
+  }
+
+  .skin-reflow .community-main {
+    min-block-size: 12rem;
+  }
+
+  /* A node's served art, at its intrinsic size, centred in its target. */
+  .skin-reflow [data-reflow-art] {
+    min-inline-size: max(24px, var(--reflow-art-w));
+    min-block-size: max(24px, var(--reflow-art-h));
+    background-image: var(--reflow-art);
+    background-repeat: no-repeat;
+    background-position: center;
+    image-rendering: pixelated;
+  }
+
+  /* An Info launcher retains its full image inside the Host's worded
+   * target. Its words still size the target and name it for accessibility. */
+  .skin-reflow [data-skin-role="slot:chatSend"][data-reflow-art] {
+    min-block-size: clamp(24px, var(--reflow-art-h), 3rem);
+    background-size: auto min(100%, var(--reflow-art-h));
+  }
+
+  .skin-reflow [data-reflow-show="text"][data-reflow-art] {
+    min-inline-size: 24px;
+    min-block-size: 24px;
+    background-size: contain;
+  }
+
+  .skin-reflow [data-reflow-show="text"][data-reflow-art] > .skin-reflow-label {
+    visibility: hidden;
+  }
+
+  .skin-reflow [data-reflow-art]:hover {
+    background-image: var(--reflow-art-hover, var(--reflow-art));
+  }
+
+  .skin-reflow [data-reflow-art]:active,
+  .skin-reflow [data-reflow-art][data-state="down"] {
+    background-image: var(--reflow-art-down, var(--reflow-art));
+  }
+
+  .skin-reflow [data-reflow-art][data-state="selected"] {
+    background-image: var(--reflow-art-selected, var(--reflow-art));
+  }
+
+  .skin-reflow [data-reflow-art][data-state="talking"] {
+    background-image: var(--reflow-art-talking, var(--reflow-art));
+  }
+
+  .skin-reflow [data-reflow-art][data-state="ringing"] {
+    background-image: var(--reflow-art-ringing, var(--reflow-art));
+  }
+
+  .skin-reflow [data-reflow-art][data-state="muted"] {
+    background-image: var(--reflow-art-muted, var(--reflow-art));
+  }
+
+  /* Refused (the Host's reason is its description): the pack's refused art,
+   * else its disabled art, else its own art. Never blank: a disabled icon
+   * stays visible, and the pack's disabled or refused art, or the Host's
+   * dimmed copy, marks it visibly disabled (skin-tree.css). */
+  .skin-reflow [data-reflow-art][aria-disabled="true"] {
+    background-image: var(--reflow-art-refused, var(--reflow-art-disabled, var(--reflow-art)));
+  }
+
+  /* Every control is a target of at least 24 x 24 CSS px. */
+  .skin-reflow :is([role="button"], button, [role="menuitem"], [role="tab"], input, select) {
+    min-inline-size: 24px;
+    min-block-size: 24px;
+  }
+
+  .skin-reflow [data-skin-node]:focus-visible {
+    outline: 2px solid var(--color-xfire-focus-outline);
+    outline-offset: 1px;
+  }
+
+  /* A node holding others lays them in flow, wrapping; never over each
+   * other (a hidden one stays hidden: `:not([hidden])`). */
+  .skin-reflow [data-skin-node]:not([hidden]):has(> [data-skin-node]) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    min-inline-size: 0;
+  }
+
+  /* A group with no part shown draws nothing (its pack's paging or the
+   * app's state hides each: Symbiosis's TabbedTalkingState, whose talking
+   * art is off its page while no one talks), so it takes no box (Linux
+   * skc46t: laid 0 x 0). Any depth: a cover may sit in a menubar wrapper. */
+  .skin-reflow [data-reflow-show="group"]:not(:has([data-skin-node]:not([hidden]))) {
+    display: none;
+  }
+
+  /* A views container shows one view at a time, filling it: a column whose
+   * view takes its whole width and height, never a content-sized item in
+   * a wrapping row (Linux dp46: Classic's BuddyView 161 px wide, lowered
+   * to y 194 inside its 346 px TabbedControl). */
+  /* As specific as the rule above, and after it: at 0,3,0 its centred
+   * wrapping row won, and a content-sized BuddyView stood centred (Linux
+   * skc46t: x 103-265 of 368, "fills 161 of 338 px"). */
+  .skin-reflow [data-skin-node][data-skin-role="views"]:not([hidden]) {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+  }
+
+  .skin-reflow [data-skin-role="views"] > [data-skin-node] {
+    flex: 1 1 auto;
+    min-block-size: 0;
+  }
+
+  /* A press plate: a part that takes the press with no art, words or parts
+   * of its own to draw (its art only sizes it, `NodeArt.sizeOnly`), such as
+   * xSLIMFIRE's FileMenu under its XfireMenuText caption. As authored
+   * (ResizeX/Y 100), it covers the node it sits in, so the caption is
+   * pressed and focused through it; in flow it had no box at all. A mount
+   * is the shell's own content, never a plate (Linux skc41: Classic's name
+   * field, pressable, laid over its whole title strip and the wordmark). */
+  .skin-reflow
+    [data-skin-node]
+    > [data-skin-node][data-skin-on]:not(
+      [data-reflow-art],
+      [data-reflow-show="mount"],
+      :has(> .skin-node-label, > .skin-reflow-label, > [data-skin-node])
+    ) {
+    position: absolute;
+    inset: 0;
+  }
+
+  /* Labels use the compact layout’s line box. */
+  .skin-reflow .skin-node-label {
+    position: static;
+    inset: auto;
+    inline-size: auto;
+    block-size: auto;
+    min-block-size: 24px;
+    z-index: auto;
+    font-size: 11px;
+  }
+
+  /* A styled label's cover only hides the copied word in the pack's art,
+   * which the compact layout does not draw. */
+  .skin-reflow .skin-node-label[data-cover]:empty {
+    display: none;
+  }
+
+  /* A glyph (the Rekindle mark over a pack's logo, a built-in tab glyph)
+   * keeps the box the pack drew it in, its served cover, as authored: in
+   * flow at auto size its SVG (100% of its label) grew to the section, a
+   * flame filling the top third over Alloy's tab row. One with no cover
+   * takes the 24px target. */
+  .skin-reflow .skin-node-label.skin-node-glyph {
+    inline-size: 24px;
+    block-size: 24px;
+    min-block-size: 0;
+    flex: none;
+  }
+  .skin-reflow .skin-node-label.skin-node-glyph[data-cover] {
+    inline-size: clamp(24px, var(--label-w), 48px);
+    block-size: clamp(24px, var(--label-h), 48px);
+  }
+
+  /* A view's content fills its place in the content section. */
+  .skin-reflow .skin-tree-view-content {
+    position: static;
+    inset: auto;
+    flex: 1 1 auto;
+    min-block-size: 10rem;
+  }
+
+  /* A node with neither art nor a label of its own: the Host's flow label. */
+  .skin-reflow-label {
+    display: inline-flex;
+    align-items: center;
+    min-block-size: 24px;
+    padding-inline: 4px;
+    color: var(--color-xfire-text);
+  }
+
+  /* A control's words: a pressable node's, or a title pressed through the
+   * cover laid over it (a menu title's FileMenu), which takes no role of its
+   * own: without the box, Classic's and Onyx's three menu titles read as one
+   * "Rekindle Tools Help" label (Linux skc46t). */
+  .skin-reflow
+    [data-reflow-show="text"]:is(
+      [role="button"],
+      [role="menuitem"],
+      [role="tab"],
+      :has([data-reflow-show="cover"])
+    ) {
+    border: 1px solid var(--color-xfire-border);
+    background-color: var(--color-xfire-bg-secondary);
+  }
+
+  /* The pack's drag strip stays the window's grip, the width the title band leaves. */
+  .skin-reflow [data-skin-role="drag"] {
+    flex: 1 1 4rem;
+    min-block-size: 24px;
+  }
+
+  /* The frame's resize edges, on the rectangular window. */
+  .skin-reflow-grip {
+    position: fixed;
+    z-index: 1;
+  }
+
+  .skin-reflow-grip > [data-skin-node] {
+    inline-size: 100%;
+    block-size: 100%;
+  }
+
+  .skin-reflow-grip[data-reflow-edge="top"] {
+    inset: 0 var(--reflow-grip-zone) auto;
+    block-size: var(--reflow-grip-edge);
+    cursor: ns-resize;
+  }
+
+  .skin-reflow-grip[data-reflow-edge="bottom"] {
+    inset: auto var(--reflow-grip-zone) 0;
+    block-size: var(--reflow-grip-edge);
+    cursor: ns-resize;
+  }
+
+  .skin-reflow-grip[data-reflow-edge="left"] {
+    inset: var(--reflow-grip-zone) auto var(--reflow-grip-zone) 0;
+    inline-size: var(--reflow-grip-edge);
+    cursor: ew-resize;
+  }
+
+  .skin-reflow-grip[data-reflow-edge="right"] {
+    inset: var(--reflow-grip-zone) 0 var(--reflow-grip-zone) auto;
+    inline-size: var(--reflow-grip-edge);
+    cursor: ew-resize;
+  }
+
+  .skin-reflow-grip:is([data-reflow-edge="topLeft"], [data-reflow-edge="topRight"], [data-reflow-edge="bottomLeft"], [data-reflow-edge="bottomRight"]) {
+    inline-size: var(--reflow-grip-zone);
+    block-size: var(--reflow-grip-zone);
+  }
+
+  .skin-reflow-grip[data-reflow-edge="topLeft"] {
+    inset: 0 auto auto 0;
+    cursor: nwse-resize;
+  }
+
+  .skin-reflow-grip[data-reflow-edge="topRight"] {
+    inset: 0 0 auto auto;
+    cursor: nesw-resize;
+  }
+
+  .skin-reflow-grip[data-reflow-edge="bottomLeft"] {
+    inset: auto auto 0 0;
+    cursor: nesw-resize;
+  }
+
+  .skin-reflow-grip[data-reflow-edge="bottomRight"] {
+    inset: auto 0 0 auto;
+    cursor: nwse-resize;
+  }
+}
+
+/* App controls in reflow ignore authored region styles. A Send slot with
+ * Host-served artwork draws it on the slot itself. Other controls draw the Host's
+ * words over the theme (ADR 0024). The guard is generated (`rekindle-skin`
+ * `regions::css::slot_guard`, `generated/regions/<family>-a11y.css`): on
+ * `.skin-reflow` every control region's image properties are `none` and its
+ * text backing `transparent`, so every rule, state and weight that reads
+ * them draws nothing (Linux dom48b: the selector copies matched none of
+ * "message-input-send-btn", "form-btn-secondary community-device-enrol"). */

@@ -136,8 +136,11 @@ pub(super) async fn handle_connection(
                 };
                 match transport.read_message(&ciphertext) {
                     Ok(Some(mut payload)) => {
-                        routing::route_frame(&state, conn_id, &payload).await;
+                        let keep_open = routing::route_frame(&state, conn_id, &payload).await;
                         zeroize::Zeroize::zeroize(&mut payload);
+                        if !keep_open {
+                            break;
+                        }
                     }
                     Ok(None) => {}
                     Err(e) => {

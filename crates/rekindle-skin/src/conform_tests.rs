@@ -44,6 +44,9 @@ fn nodes(m: &SkinManifest) -> Vec<String> {
 /// buddy list, in its chat window and in the Community window, which wears
 /// the chat window's frame (plan SK17-6, `goldens/targets-short.txt`; its
 /// top-left and top grips take the `TopRow` system menu, `target::grips`).
+/// Its chat info popup's `ChatInfoViewButton` toggle is no longer short in
+/// the original: its neighbour `ChatInfoContent` is the pane (`InfoView` by
+/// class, skc46t), which takes no input, so the toggle's target meets nothing.
 /// Plan SK15's settle pass grows its other short boxes in both windows
 /// (`ButtonMaximize`, `ButtonClose`, and the buddy list's `StatusChanger`,
 /// each cut to 21 or 22 px by a neighbour) to 24 x 24 into the free room on

@@ -15,6 +15,7 @@ use crate::activity::ActivityListItem;
 use crate::display::CommunityRemovalDisplay;
 use crate::dto::community::PinnedMessageView;
 use crate::dto::friends::Friend;
+use crate::dto::group_dm::GroupDmViewMember;
 use crate::event::EventInfo;
 use crate::friend::NotJoinableReason;
 
@@ -49,10 +50,12 @@ pub enum InfoviewSubject {
     FriendGroup { group_id: Option<i64> },
     /// A joined community (`clan.tmpl`), by anchor or name.
     Community { community: String },
-    /// Whatever the asking window's launcher has selected (a popup's
-    /// launcher; a window that is not a popup is its own): a friend is
-    /// `Friend`, a friend group `FriendGroup`, anything else or nothing
-    /// `Own`. The Host composes the page again when that selection changes.
+    /// A group DM by id. Its page shows the conversation name and roster.
+    GroupDm { group_id: String },
+    /// A local shell window's selection, or its launcher's selection for a
+    /// popup. Friends, friend groups, communities and group DMs resolve
+    /// to their matching subjects. Other selections resolve to `Own`.
+    /// The Host composes the page again when the selection changes.
     Selection,
 }
 
@@ -186,6 +189,13 @@ pub enum InfoviewSection {
         label: String,
         online: Vec<Friend>,
         offline: Vec<Friend>,
+    },
+    /// A group DM's name and its signed roster's members, each named by
+    /// the Host (`GroupDmViewMember`: "You", a friend's name, or the
+    /// creator's name for a non-friend marked so).
+    GroupDmMembers {
+        name: String,
+        members: Vec<GroupDmViewMember>,
     },
     /// A community's header.
     CommunityHeader {

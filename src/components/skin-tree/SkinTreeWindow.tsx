@@ -1,12 +1,12 @@
 import {
   type Component,
-  createContext,
   createEffect,
   createMemo,
   createSignal,
   For,
   type JSX,
   Match,
+  on,
   onCleanup,
   Show,
   Switch,
@@ -17,9 +17,12 @@ import { createStore, produce } from "solid-js/store";
 import { Dynamic } from "solid-js/web";
 import { handleOpenDocs, openSettingsTab } from "../../actions/app_menu.actions";
 import { dispatchSkinAction, registerShellRunner } from "../../actions/skin.actions";
+import { skinLayoutMode } from "../../hooks/skin_layout";
+import { shownSkin } from "../../hooks/useSkin";
 import type { SkinSignalSet } from "../../ipc/commands/dto_skin_run";
 import type {
   EngineMenu,
+  MenuEntry,
   MenuItem,
   ShellNode,
   SkinAction,
@@ -30,64 +33,41 @@ import type {
 import { skinSignals } from "../../stores/skin-signals.store";
 import { actionLabel } from "../../utils/skin_action_words";
 import AdArea from "./AdArea";
-import NodeLabelView from "./NodeLabelView";
+import NodeLabelView, { ServedLabel } from "./NodeLabelView";
+import { nodeRefusal } from "./node_refusal";
 import {
   actionAttr,
+  drawnLabel,
   hasFriendsView,
   holdsControls,
   holdsNonMenuControls,
+  insetStyle,
   isPointer,
+  keyPressRuns,
   type PointerEvent,
   parents,
-  pointerTriggers,
+  popupTargets,
   pressAction,
   rightMenu,
   roleAttr,
+  runsOf,
+  takesInput,
 } from "./nodeQueries";
 import { InBar, PackContextMenu, PackMenu, PackMenuBar } from "./PackMenus";
+import ReflowLayout from "./ReflowLayout";
+import { artVars, flowOf } from "./reflow";
 import {
   applyTreeOp,
   fired,
-  initialTreeState,
   pageView,
   type StateCause,
   signalFlags,
   type TreeState,
 } from "./signalEffects";
 import { useSlotRegister } from "./slots";
+import { buttonName, hostMenuName, LabelsAbove, TreeCtx, useTree } from "./tree_context";
+import { initialFire, keepPlace, placeKey, recordUi, restorePlace, restoreUi } from "./tree_memory";
 import type { TreePieces } from "./tree_pieces";
-
-/** What every node of one window's tree reads. */
-interface Tree {
-  pieces: TreePieces;
-  views: () => JSX.Element;
-  /** What the Communities view shows (plan SK2-N4); null where a window has none. */
-  communities: () => JSX.Element;
-  hasFriendsView: boolean;
-  /** The conversation title a chat window's `chatTitle` node shows (the
-   *  Host's, as the window's title); "" in a window without one. */
-  chatTitle: () => string;
-  state: TreeState;
-  /** Each node's parent, for a control group's pages. */
-  parent: Map<string, ShellNode>;
-  menus: (menu: EngineMenu) => MenuItem[];
-  /** Run one trigger's action for a node: a tree operation here, anything
-   *  else through the dispatcher. */
-  run: (node: string, action: SkinAction) => void;
-  /** Edit requests for the name field (the pack's `EditName`). */
-  nameEdits: () => number;
-  /** An action's accessible name (a tab names the view its page shows). */
-  label: (a: SkinAction) => string;
-  actionRefusal: (action: SkinAction) => string | undefined;
-}
-
-const TreeCtx = createContext<Tree>();
-
-function useTree(): Tree {
-  const ctx = useContext(TreeCtx);
-  if (!ctx) throw new Error("a skin node outside SkinTreeWindow");
-  return ctx;
-}
 
 /** One node, as the served role draws it and its triggers drive it
  *  (design §2.4, §2.6). */
@@ -96,30 +76,22 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
   const n = (): ShellNode => props.node;
   const role = (): ShellNode["role"] => props.node.role;
   const press = (): SkinAction | undefined => pressAction(n());
+  const above = useContext(LabelsAbove);
   const fx = () => tree.state.nodes[n().id];
-  /** Refused (plan CR1): in its Disabled art for a refusal, so not
-   *  pressable, and saying why. The pack's unfocused-window look draws the
-   *  same art (`windowInactive`) on a node that stays pressable (lead
-   *  ruling): an inactive window's caption buttons still work. */
-  const actionRefusal = createMemo(() => {
-    for (const trigger of n().triggers ?? []) {
-      if (!isPointer(trigger.on)) continue;
-      const reason = tree.actionRefusal(trigger.run);
-      if (reason) return reason;
-    }
-    return undefined;
-  });
-  const disabled = (): boolean =>
-    actionRefusal() !== undefined ||
-    (fx()?.state === "disabled" && fx()?.cause !== "windowInactive");
-  /** The Host's words for why this node is refused (plan CR1). */
-  const disabledReason = (): string | undefined => {
-    const cause = fx()?.cause;
-    return (
-      actionRefusal() ??
-      (cause && cause !== "windowInactive" ? skinSignals()?.disabledReasons[cause] : undefined)
-    );
+  // Reflowed (ADR 0024): the Host's label and art for this node, drawn in flow.
+  const served = () => tree.served()?.get(n().id);
+  const art = () => artVars(served()?.art);
+  const label = () => drawnLabel(n().label, served());
+  const visibleLabel = () => {
+    const words = label();
+    return words && !(served() && above.includes(words.text)) ? words : undefined;
   };
+  const childLabels = () => {
+    const words = label();
+    return words ? [...above, words.text] : above;
+  };
+  const refusal = nodeRefusal(tree, n, fx);
+  const { disabled, reason: disabledReason } = refusal;
   const slotKey = (): SlotKey | undefined => {
     const r = role();
     return r.kind === "slot" ? r.key : undefined;
@@ -152,38 +124,22 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
       .filter(isPointer)
       .map((on) => on.kind)
       .join(" ");
-  const inputRole = (): boolean =>
-    [
-      "nameField",
-      "statusText",
-      "statusList",
-      "menuBar",
-      "views",
-      "view",
-      "adArea",
-      "infoView",
-    ].includes(role().kind);
+  const inputRole = (): boolean => takesInput(role());
 
   /** This node takes a pointer event only when it is the nearest node
    *  that listens (a press on a button is never its frame's window drag). */
   const mine = (e: Event): boolean =>
     e.target instanceof Element && e.target.closest("[data-skin-on]") === e.currentTarget;
+  // A served menu opens itself in its event (Kobalte, which must see the
+  // event undisturbed); only a menu with no items yet goes to the Host.
+  const opensItself = (a: SkinAction): boolean =>
+    (a.kind === "menu" || a.kind === "contextMenu") && tree.menus(a.arg).length > 0;
   const fire = (on: PointerEvent, e: Event): void => {
     if (!mine(e) || disabled()) return;
-    const ts = pointerTriggers(n(), on);
-    if (ts.length === 0) return;
-    // A served menu opens itself in this event (Kobalte, which must see
-    // the event undisturbed); only a menu with no items yet goes to the Host.
-    const runs = ts.filter(
-      (t) =>
-        !(
-          (t.run.kind === "menu" || t.run.kind === "contextMenu") &&
-          tree.menus(t.run.arg).length > 0
-        )
-    );
+    const runs = runsOf(n(), on, opensItself);
     if (runs.length === 0) return;
     if (on === "rightClick" || on === "rightDown") e.preventDefault();
-    for (const t of runs) tree.run(n().id, t.run);
+    for (const a of runs) tree.run(n().id, a);
   };
   // A drag strip is the window's grip, not a control: its double-click
   // maximize and right-click menu are pointer shortcuts for the pack's own
@@ -199,7 +155,7 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
   // button, a target and a focus stop the size of the frame.
   const drags = (): boolean => (n().triggers ?? []).some((t) => t.run.kind === "dragWindow");
   const pressable = (): boolean =>
-    press() !== undefined &&
+    (press() !== undefined || (role().kind === "button" && n().disabledReason !== undefined)) &&
     !role().kind.startsWith("menu") &&
     role().kind !== "drag" &&
     !drags() &&
@@ -218,35 +174,35 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
     get "data-skin-action"() {
       return actionAttr(press());
     },
+    get "data-skin-popup-target"() {
+      return popupTargets(n());
+    },
     get "data-skin-on"() {
-      return listens() || (inputRole() ? "input" : undefined);
+      return listens() || (n().disabledReason !== undefined || inputRole() ? "input" : undefined);
     },
     get "data-state"() {
-      return actionRefusal() ? "disabled" : fx()?.state;
+      return refusal.state();
     },
     // Why the node shows its Disabled art: a refusal's cause, or
     // `windowInactive` (the pack's unfocused-window look).
     get "data-state-cause"() {
-      return actionRefusal()
-        ? "communityMembership"
-        : fx()?.state === "disabled"
-          ? fx()?.cause
-          : undefined;
+      return refusal.cause();
     },
     // A text field's served inset (plan SK5): its text keeps clear of the
     // pack's controls laid over it.
     get style() {
-      const i = n().inset;
-      return i
-        ? { "--field-inset-left": `${i.left}px`, "--field-inset-right": `${i.right}px` }
-        : undefined;
+      const inset = insetStyle(n());
+      return inset || art() ? { ...inset, ...art() } : undefined;
+    },
+    get "data-reflow-show"() {
+      return served()?.show;
+    },
+    get "data-reflow-art"() {
+      return art() ? "" : undefined;
     },
     get "aria-disabled"() {
       return disabled() ? "true" : undefined;
     },
-    // Why it is disabled, in the Host's words (plan CR1): the reason the
-    // window's served `disabledReasons` gives for the trigger's cause; the
-    // shell dims only a node with no disabled art of its own (`shell`).
     get "aria-description"() {
       return disabled() ? disabledReason() : undefined;
     },
@@ -254,7 +210,6 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
       if (disabled()) return n().disabledBy ?? "shell";
       return slotKey() === "chatSend" ? n().disabledBy : undefined;
     },
-    // The same words as the pointer's tooltip.
     get title() {
       return disabled() ? disabledReason() : undefined;
     },
@@ -279,20 +234,23 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
     // The words the node shows are its name (plan SK14, WCAG 2.5.3): a served
     // label names it, else its action; the label is also its tooltip, so words
     // the box cuts short read in full on hover (focus: skin-tree.css).
-    "aria-label": { get: () => n().label?.text ?? tree.label(press()!), enumerable: true },
+    "aria-label": {
+      get: () => buttonName(n(), press(), tree),
+      enumerable: true,
+    },
     // A refused button's tooltip is the Host's reason (plan CR1), as its
     // aria-description is; otherwise its label, read in full on hover.
     title: {
-      get: () => (disabled() ? disabledReason() : undefined) ?? n().label?.text,
+      get: () => (disabled() ? disabledReason() : undefined) ?? served()?.label ?? n().label?.text,
       enumerable: true,
     },
     class: { get: () => "skin-tree-button", enumerable: true },
     onKeyDown: {
       value: (e: KeyboardEvent) => {
+        // The same actions, in the same order, as a click (keyPressRuns).
         if ((e.key === "Enter" || e.key === " ") && !disabled()) {
           e.preventDefault();
-          const a = press();
-          if (a) tree.run(n().id, a);
+          for (const a of keyPressRuns(n(), opensItself)) tree.run(n().id, a);
         }
       },
       enumerable: true,
@@ -301,8 +259,11 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
 
   const children = (): JSX.Element => (
     <>
-      <Children node={n()} />
-      <Show when={n().label}>{(label) => <NodeLabelView label={label()} />}</Show>
+      <LabelsAbove.Provider value={childLabels()}>
+        <Children node={n()} />
+      </LabelsAbove.Provider>
+      <Show when={visibleLabel()}>{(visible) => <NodeLabelView label={visible()} />}</Show>
+      <Show when={!label() ? served() : undefined}>{(s) => <ServedLabel served={s()} />}</Show>
     </>
   );
   const menuOf = (): EngineMenu | undefined => {
@@ -330,7 +291,7 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
           <PackMenu
             attrs={attrs}
             menu={menu()}
-            label={n().label?.text}
+            name={hostMenuName(n(), press())}
             items={tree.menus(menu())}
             run={runItem}
             refusal={tree.actionRefusal}
@@ -343,6 +304,7 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
         {(menu) => (
           <PackContextMenu
             attrs={pressable() ? buttonAttrs : attrs}
+            name={n().menuNames?.[menu()]}
             items={tree.menus(menu())}
             run={runItem}
             refusal={tree.actionRefusal}
@@ -464,9 +426,19 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
   );
 };
 
-const Children: Component<{ node: ShellNode }> = (props) => (
-  <For each={props.node.children ?? []}>{(c) => <SkinNodeView node={c} />}</For>
-);
+const Children: Component<{ node: ShellNode }> = (props) => {
+  const tree = useTree();
+  // Grips have their own place in compact layout. Decorative leaves are omitted.
+  return (
+    <For
+      each={(props.node.children ?? []).filter(
+        (c) => !tree.elsewhere(c.id) && tree.served()?.get(c.id)?.show !== "none"
+      )}
+    >
+      {(c) => <SkinNodeView node={c} />}
+    </For>
+  );
+};
 
 /**
  * The window as the skin's component tree (plan SK2-S2, SK2-A5; design
@@ -485,7 +457,13 @@ const SkinTreeWindow: Component<{
   /** The window-only parts this window draws (none for a chat window). */
   pieces?: TreePieces;
 }> = (props) => {
-  const [state, setState] = createStore<TreeState>(initialTreeState());
+  // ADR 0024 §2: the view, pages, focus and scroll survive a new root (a
+  // layout flip, or a mount for a re-served shell): tree_memory.ts.
+  const place = placeKey(shownSkin(), props.shell.window, props.shell.popup?.name);
+  const start = restorePlace(place, props.shell.root);
+  const [state, setState] = createStore<TreeState>(start.state);
+  createEffect(() => keepPlace(place, { nodes: {}, view: state.view, pages: { ...state.pages } }));
+  onCleanup(recordUi(place));
   const [nameEdits, setNameEdits] = createSignal(0);
   const root = (): ShellNode[] => props.shell.root;
 
@@ -511,7 +489,9 @@ const SkinTreeWindow: Component<{
     const now = { set: skinSignals(), view: state.view };
     if (!now.set) return;
     untrack(() => {
-      for (const f of fired(root(), before, now)) treeOp(f.node, f.run, f.cause);
+      // A resumed root's first fire keeps its place (tree_memory initialFire).
+      const run = initialFire(fired(root(), before, now), start.resumed && !before);
+      for (const f of run) treeOp(f.node, f.run, f.cause);
       before = { set: now.set, view: state.view };
     });
   });
@@ -524,7 +504,8 @@ const SkinTreeWindow: Component<{
         case "showTile":
         case "hideTile":
         case "groupPage":
-          return treeOp(node, { kind: op.kind, arg: op.arg } as SkinAction);
+          // A page is handled once set, views or not (false is for a press).
+          return treeOp(node, op as SkinAction) || op.kind === "groupPage";
         case "showView":
           if (treeOp(node, { kind: "showView", arg: op.arg })) return true;
           if (op.arg === "options") {
@@ -545,8 +526,22 @@ const SkinTreeWindow: Component<{
     })
   );
 
-  const menus = (menu: EngineMenu): MenuItem[] =>
+  const menus = (menu: EngineMenu): MenuEntry[] =>
     props.shell.menus.menus.find((m) => m.menu === menu)?.items ?? [];
+  const parent = createMemo(() => parents(props.shell.root));
+  const flow = createMemo(() => {
+    const reflow = props.shell.reflow;
+    return skinLayoutMode() === "reflowed" && reflow
+      ? flowOf(reflow, props.shell.root, parent())
+      : undefined;
+  });
+  createEffect(on(flow, () => queueMicrotask(() => restoreUi(place))));
+  // The tree's signal state, as the real-app suite reads it, in both modes.
+  const signalAttrs = (): Record<string, string> => ({
+    "data-skin-signals": skinSignals() ? "live" : "none",
+    "data-skin-signal-on": signalFlags(skinSignals()),
+    "data-skin-cannot": skinSignals()?.cannot.join(" ") ?? "",
+  });
 
   return (
     <TreeCtx.Provider
@@ -557,7 +552,9 @@ const SkinTreeWindow: Component<{
         chatTitle: () => props.chatTitle?.() ?? "",
         hasFriendsView: hasFriendsView(props.shell.root),
         state,
-        parent: parents(props.shell.root),
+        get parent() {
+          return parent();
+        },
         menus,
         run,
         actionRefusal,
@@ -569,21 +566,26 @@ const SkinTreeWindow: Component<{
           }
           return actionLabel(a);
         },
+        served: () => flow()?.served,
+        elsewhere: (id) => flow()?.elsewhere.has(id) ?? false,
       }}
     >
-      {/* Whether this window's signal sets have started arriving: the
-       *  pack's state art is applied from them, so the real-app suite
-       *  waits for "live" before reading a button's state. The set itself,
-       *  as the Host served it (its true flags and what it cannot do), so
-       *  a node's state can be read against the signals that drove it. */}
-      <div
-        class="skin-tree"
-        data-skin-signals={skinSignals() ? "live" : "none"}
-        data-skin-signal-on={signalFlags(skinSignals())}
-        data-skin-cannot={skinSignals()?.cannot.join(" ") ?? ""}
+      <Show
+        when={flow()}
+        fallback={
+          <div class="skin-tree" {...signalAttrs()}>
+            <For each={props.shell.root}>{(node) => <SkinNodeView node={node} />}</For>
+          </div>
+        }
       >
-        <For each={props.shell.root}>{(node) => <SkinNodeView node={node} />}</For>
-      </div>
+        {(f) => (
+          <ReflowLayout
+            flow={f()}
+            node={(node) => <SkinNodeView node={node} />}
+            attrs={signalAttrs()}
+          />
+        )}
+      </Show>
     </TreeCtx.Provider>
   );
 };

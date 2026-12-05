@@ -3,8 +3,10 @@
 use std::collections::BTreeMap;
 
 use rekindle_image::Rgba;
-use rekindle_types::dto::skin::{Insets, WindowLayout};
-use rekindle_types::dto::skin_action::{EngineMenu, NodeTrigger, SkinAction, SkinEvent};
+use rekindle_types::dto::skin::{Insets, WindowLayout, WindowSizeHints};
+use rekindle_types::dto::skin_action::{
+    AppSignal, Capability, EngineMenu, NodeState, NodeTrigger, SkinAction, SkinEvent,
+};
 use rekindle_types::dto::skin_tree::{
     Anchor, NodeArt, NodeRole, NodeSpan, SkinNode, SkinTree, ViewKey,
 };
@@ -25,6 +27,7 @@ pub(super) fn layout(tree: Option<SkinTree>) -> WindowLayout {
         content: z,
         min_width: 200,
         min_height: 300,
+        size_hints: WindowSizeHints::default(),
         tiles: Vec::new(),
         title: None,
         tree,
@@ -130,6 +133,7 @@ pub(super) fn checked(
     images: &BTreeMap<String, Vec<u8>>,
 ) -> Result<(), String> {
     let tree = SkinTree {
+        restored_status_controls: Vec::new(),
         outsets: rekindle_types::dto::skin::Insets {
             top: 0,
             right: 0,
@@ -190,6 +194,7 @@ fn rule_5_an_interactive_node_has_a_hit_area_in_the_window() {
     let mut small = layout(None);
     small.min_width = 20;
     small.tree = Some(SkinTree {
+        restored_status_controls: Vec::new(),
         outsets: rekindle_types::dto::skin::Insets {
             top: 0,
             right: 0,
@@ -201,6 +206,7 @@ fn rule_5_an_interactive_node_has_a_hit_area_in_the_window() {
     let e = validate::check(
         "main",
         &SkinTree {
+            restored_status_controls: Vec::new(),
             outsets: rekindle_types::dto::skin::Insets {
                 top: 0,
                 right: 0,
@@ -239,7 +245,7 @@ fn rule_5_an_interactive_node_has_a_hit_area_in_the_window() {
 #[test]
 fn rule_5_a_text_sized_menu_is_sized_at_render() {
     let mut t = good();
-    t.push(acts(
+    let mut title = acts(
         n(
             "XfireMenuText",
             NodeRole::MenuTitle,
@@ -248,11 +254,19 @@ fn rule_5_a_text_sized_menu_is_sized_at_render() {
         ),
         SkinEvent::LeftDown,
         SkinAction::Menu(EngineMenu::File),
-    ));
+    );
+    title.label = Some(rekindle_types::dto::skin_tree::NodeLabel {
+        text: "Rekindle".to_owned(),
+        cover: None,
+        glyph: None,
+        style: None,
+    });
+    t.push(title);
     assert_eq!(checked(t.clone(), &BTreeMap::new()), Ok(()));
     let out = css::tree_css(
         ".app-frame",
         &SkinTree {
+            restored_status_controls: Vec::new(),
             outsets: rekindle_types::dto::skin::Insets {
                 top: 0,
                 right: 0,
@@ -274,6 +288,23 @@ fn rule_5_a_text_sized_menu_is_sized_at_render() {
         SkinAction::ChatFriend,
     ));
     refused(t, "rule 5");
+}
+
+#[test]
+fn static_titles_require_words_or_art() {
+    for role in [NodeRole::MenuTitle, NodeRole::ViewTitle(ViewKey::Friends)] {
+        let mut tree = good();
+        let mut title = n("BlankTitle", role, fixed(40, 48), fixed(30, 24));
+        if role == NodeRole::MenuTitle {
+            title = acts(
+                title,
+                SkinEvent::LeftDown,
+                SkinAction::Menu(EngineMenu::File),
+            );
+        }
+        tree.push(title);
+        refused(tree, "a title label or art");
+    }
 }
 
 /// Lead decision 7: only singleton roles are unique; a button bar, a
@@ -333,4 +364,39 @@ fn a_tree_never_requires_a_component_the_pack_lacks() {
         SkinAction::Minimize,
     )];
     assert_eq!(checked(t, &BTreeMap::new()), Ok(()));
+}
+
+#[test]
+fn an_unwired_press_control_requires_a_host_disabled_reason() {
+    for role in [
+        NodeRole::Tab(ViewKey::Friends),
+        NodeRole::Button,
+        NodeRole::RoomName,
+    ] {
+        let node = n("Unwired", role, fixed(0, 40), fixed(0, 24));
+        let mut tree = SkinTree {
+            restored_status_controls: Vec::new(),
+            outsets: layout(None).outsets,
+            root: vec![node.clone()],
+        };
+        let check =
+            |tree: &SkinTree| validate::check("main", tree, &layout(None), &BTreeMap::new());
+        let error = check(&tree).unwrap_err();
+        assert_eq!(error.entry, "main.Unwired");
+        assert!(error
+            .to_string()
+            .contains("a primary trigger or a Host disabled reason"));
+        tree.root[0] = acts(
+            node.clone(),
+            SkinEvent::Deactivate,
+            SkinAction::SetState(NodeState::Disabled),
+        );
+        assert!(check(&tree).is_err());
+        tree.root[0] = acts(
+            node,
+            SkinEvent::App(AppSignal::Cannot(Capability::EditRoomName)),
+            SkinAction::SetState(NodeState::Disabled),
+        );
+        assert!(check(&tree).is_ok());
+    }
 }

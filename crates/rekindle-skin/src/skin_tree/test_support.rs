@@ -2,8 +2,8 @@
 //! art pieces sized by their names, the built-in packs and node walks.
 
 use rekindle_image::{Rgba, RgbaImage};
-use rekindle_types::dto::skin::{Insets, WindowLayout};
-use rekindle_types::dto::skin_tree::SkinNode;
+use rekindle_types::dto::skin::{Insets, WindowLayout, WindowSizeHints};
+use rekindle_types::dto::skin_tree::{SkinNode, SkinTree};
 
 use crate::builtin;
 use crate::package::{self, Package};
@@ -23,10 +23,20 @@ pub(super) fn frame() -> WindowLayout {
         content: Z,
         min_width: 30,
         min_height: 20,
+        size_hints: WindowSizeHints::default(),
         tiles: Vec::new(),
         title: None,
         tree: None,
         popups: std::collections::BTreeMap::new(),
+    }
+}
+
+/// A fixture tree with no outsets or restored controls.
+pub(super) fn fixture_tree(root: Vec<SkinNode>) -> SkinTree {
+    SkinTree {
+        outsets: Z,
+        root,
+        restored_status_controls: Vec::new(),
     }
 }
 

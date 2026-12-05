@@ -7,17 +7,28 @@
 // shot.
 
 import { browser, expect } from "@wdio/globals";
-import { NET_WAIT_MS, byText, press, shown, switchTo, waitUntil } from "../../../walk/helpers.ts";
+import { byText, NET_WAIT_MS, press, shown, switchTo, waitUntil } from "../../../walk/helpers.ts";
 import { BUDDY, openSettings, underTree } from "../../../walk/nav.ts";
 import { type Peer, startFleet, stopFleet } from "../../fleet.ts";
-import { createCommunity, createGroup, createIdentity, friendsView, newUser, openChat, openCommunity, openGroup, type User } from "../../journeys.ts";
+import { createIdentity, friendsView, newUser, type User } from "../../journeys.ts";
 import { applySkin, skinShown } from "../../journeys_skins.ts";
 import { shot } from "../../shots.ts";
+import { openSkinWindows } from "../../skin_windows.ts";
 import { artElements, frameNodeDetail, frameNodes, windowKind } from "../../skin-art.ts";
 import { builtinPacks } from "../../skin-pack.ts";
 import { befriendFleet } from "../../social.ts";
+import { layAuthored } from "../../windows.ts";
 
-const PACKS = ["combat", "alloy", "onyx", "xslimfire", "simple-x", "symbiosis", "total-chaos", "xfire-classic"];
+const PACKS = [
+  "combat",
+  "alloy",
+  "onyx",
+  "xslimfire",
+  "simple-x",
+  "symbiosis",
+  "total-chaos",
+  "xfire-classic",
+];
 /** The window whose frame a pack's community window wears (SKW1): its chat
  *  window's, or its buddy list's where the pack ships no chat window (Total
  *  Chaos, whose group chat has no pack frame either: a known finding). */
@@ -36,18 +47,7 @@ describe("skinned windows keep their pack art (SB1)", function () {
     await createIdentity(browser, me);
     peers = await startFleet(["Cara", "Dan"]);
     await befriendFleet(browser, me, peers);
-    windows.push({ label: "buddy-list", kind: "buddy-list", handle: await browser.getWindowHandle() });
-    await openChat(browser, "Cara");
-    windows.push({ label: "chat", kind: "chat", handle: await browser.getWindowHandle() });
-    await switchTo(browser, BUDDY);
-    // A group DM is 3–8 people (NewGroupModal MIN_PICKED = 2 friends besides us).
-    await createGroup(browser, me, GROUP, ["Cara", "Dan"]);
-    await openGroup(browser, GROUP);
-    windows.push({ label: "group-chat", kind: "group-chat", handle: await browser.getWindowHandle() });
-    await switchTo(browser, BUDDY);
-    await createCommunity(browser, me, COMMUNITY);
-    await openCommunity(browser, COMMUNITY);
-    windows.push({ label: "community", kind: "community", handle: await browser.getWindowHandle() });
+    windows.push(...(await openSkinWindows(browser, me, { group: GROUP, community: COMMUNITY })));
   });
 
   after(async () => {
@@ -66,13 +66,20 @@ describe("skinned windows keep their pack art (SB1)", function () {
       for (const [i, w] of windows.entries()) {
         await browser.switchToWindow(w.handle);
         await skinShown(browser, href);
+        // Each window's authored art and frame, compared across windows
+        // (ADR 0024): one not laid authored leaves nothing to compare.
+        if (!(await layAuthored(browser, `${file} ${w.label} art`))) return;
         await browser.pause(1000);
         const kind = await windowKind();
         const art = await artElements();
         counts[w.label] = art.length;
         frames[w.label] = await frameNodes();
-        console.log(`[art] ${file} ${w.label}: data-window=${kind} ${art.length} element(s) with pack art`);
-        console.log(`[frame] ${file} ${w.label}: default titlebar=${frames[w.label].defaultTitlebar}; ${JSON.stringify(frames[w.label].nodes)}`);
+        console.log(
+          `[art] ${file} ${w.label}: data-window=${kind} ${art.length} element(s) with pack art`
+        );
+        console.log(
+          `[frame] ${file} ${w.label}: default titlebar=${frames[w.label].defaultTitlebar}; ${JSON.stringify(frames[w.label].nodes)}`
+        );
         if (w.label === "chat") {
           // Lead: a stray white bar at the 1:1 chat's top left (Combat): the
           // node drawn there and its box and art, to check against the pack.
@@ -83,7 +90,7 @@ describe("skinned windows keep their pack art (SB1)", function () {
               const r = node?.getBoundingClientRect();
               const cs = node ? getComputedStyle(node) : null;
               return `(${x},52) ${el?.tagName}.${el?.className} in ${node?.dataset.skinNode ?? "-"} (${node?.dataset.skinRole ?? "-"}) box ${r ? [r.x, r.y, r.width, r.height].map(Math.round) : "-"} bg ${cs?.backgroundColor ?? "-"} art ${(cs?.backgroundImage ?? "").slice(0, 80)}`;
-            }),
+            })
           )) as string[];
           console.log(`[frame] ${file} chat top-left: ${JSON.stringify(at)}`);
         }
@@ -103,23 +110,36 @@ describe("skinned windows keep their pack art (SB1)", function () {
       // A pack with no chat window draws no chat frame for its group chat
       // (logged, not compared); its community window still wears its frame.
       const compared = from === "chat" ? ["group-chat", "community"] : ["community"];
-      if (from !== "chat") console.log(`[frame] ${file}: no pack chat window; the community window is compared to the buddy list's frame, the group chat not`);
+      if (from !== "chat")
+        console.log(
+          `[frame] ${file}: no pack chat window; the community window is compared to the buddy list's frame, the group chat not`
+        );
       // Evidence first (lead): for every node whose art differs from the
       // source's, what each window serves on it, the buddy list included
       // (is the art another window's, or another state's?).
-      const byNode = (list: string[]): Map<string, string> => new Map(list.map((l) => [l.split(" ")[0], l]));
+      const byNode = (list: string[]): Map<string, string> =>
+        new Map(list.map((l) => [l.split(" ")[0], l]));
       const sourceBy = byNode(source.nodes);
       for (const label of compared) {
-        const differing = [...byNode(frames[label].nodes)].filter(([id, line]) => sourceBy.get(id) !== line).map(([id]) => id);
+        const differing = [...byNode(frames[label].nodes)]
+          .filter(([id, line]) => sourceBy.get(id) !== line)
+          .map(([id]) => id);
         if (differing.length === 0) continue;
         for (const w of windows.filter((x) => ["buddy-list", from, label].includes(x.label))) {
           await browser.switchToWindow(w.handle);
-          for (const line of await frameNodeDetail(differing)) console.log(`[frame-diff] ${file} ${label} vs ${from}, in ${w.label}: ${line}`);
+          for (const line of await frameNodeDetail(differing))
+            console.log(`[frame-diff] ${file} ${label} vs ${from}, in ${w.label}: ${line}`);
         }
       }
       for (const label of compared) {
-        expect({ window: label, defaultTitlebar: frames[label].defaultTitlebar }).toEqual({ window: label, defaultTitlebar: false });
-        expect({ window: label, frame: frames[label].nodes }).toEqual({ window: label, frame: source.nodes });
+        expect({ window: label, defaultTitlebar: frames[label].defaultTitlebar }).toEqual({
+          window: label,
+          defaultTitlebar: false,
+        });
+        expect({ window: label, frame: frames[label].nodes }).toEqual({
+          window: label,
+          frame: source.nodes,
+        });
       }
 
       // The window's portaled surfaces (mounted under <body>, outside the
@@ -127,26 +147,42 @@ describe("skinned windows keep their pack art (SB1)", function () {
       // and a friend row's context menu opens.
       await switchTo(browser, BUDDY);
       await friendsView(browser);
-      if (await underTree(browser)) await press(browser, await shown(browser, '[data-skin-action="menu:file"]'));
+      if (await underTree(browser))
+        await press(browser, await shown(browser, '[data-skin-action="menu:file"]'));
       else await press(browser, await byText(browser, ".menu-bar-item", "Rekindle"));
       await shown(browser, ".menu-dropdown", NET_WAIT_MS);
       await byText(browser, ".menu-dropdown-item", "Profile");
       await shot("pack-menu");
       await browser.keys(["Escape"]);
       await waitUntil(
-        async () => (await browser.execute(() => {
-          const row = Array.from(document.querySelectorAll<HTMLElement>(".buddy-item")).find((r) => (r.textContent ?? "").includes("Cara"));
-          if (!row) return false;
-          const r = row.getBoundingClientRect();
-          row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.x + 20, clientY: r.y + r.height / 2, button: 2 }));
-          return true;
-        })) as boolean,
+        async () =>
+          (await browser.execute(() => {
+            const row = Array.from(document.querySelectorAll<HTMLElement>(".buddy-item")).find(
+              (r) => (r.textContent ?? "").includes("Cara")
+            );
+            if (!row) return false;
+            const r = row.getBoundingClientRect();
+            row.dispatchEvent(
+              new MouseEvent("contextmenu", {
+                bubbles: true,
+                cancelable: true,
+                clientX: r.x + 20,
+                clientY: r.y + r.height / 2,
+                button: 2,
+              })
+            );
+            return true;
+          })) as boolean,
         NET_WAIT_MS,
-        "no friend row for Cara to open a context menu on",
+        "no friend row for Cara to open a context menu on"
       );
       await shown(browser, ".context-menu", NET_WAIT_MS);
-      const items = (await browser.execute(() => document.querySelectorAll(".context-menu [role='menuitem']").length)) as number;
-      console.log(`[art] ${file} menus: pack menu opened with Profile; context menu with ${items} item(s)`);
+      const items = (await browser.execute(
+        () => document.querySelectorAll(".context-menu [role='menuitem']").length
+      )) as number;
+      console.log(
+        `[art] ${file} menus: pack menu opened with Profile; context menu with ${items} item(s)`
+      );
       await shot("context-menu");
       expect(items).toBeGreaterThan(0);
       await browser.keys(["Escape"]);

@@ -68,6 +68,8 @@ pub mod identity;
 pub(crate) mod idle;
 pub(crate) mod infoview;
 #[cfg(test)]
+mod infoview_popup_tests;
+#[cfg(test)]
 mod infoview_tests;
 mod intent_select;
 pub(crate) mod journal_entry;

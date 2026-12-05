@@ -1,6 +1,6 @@
 //! The `skin://` scheme (plan E7.7.2, shell-local per ADR 0020): one
-//! asynchronous URI scheme whose every response is the Host's answer to
-//! `IpcRequest::SkinFile` for the URL's path, copied unchanged. The Host
+//! asynchronous URI scheme whose every response is the Host's answer for
+//! the URL's path, copied unchanged. The Host
 //! decides what exists and how long it may be cached
 //! (`rekindle_skin::serve`); the shell only speaks HTTP.
 //!
@@ -10,13 +10,11 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use rekindle_ipc::protocol::IpcRequest;
 use rekindle_types::dto::skin_library::SkinServed;
-use rekindle_types::dto::{CommandError, Done};
+use rekindle_types::dto::CommandError;
 use tauri::http::{header, Method, Request, Response, StatusCode};
 use tauri::{Manager, Runtime, UriSchemeContext, UriSchemeResponder};
 
-use crate::host_call;
 use crate::state::SharedState;
 
 /// The scheme's name (`rekindle_skin::serve::SCHEME`).
@@ -42,21 +40,28 @@ pub fn handle<R: Runtime>(
     };
     let path = request.uri().path().to_owned();
     let window = ctx.webview_label().to_owned();
+    let received = Instant::now();
     tauri::async_runtime::spawn(async move {
         let started = Instant::now();
         let file = basename(&path).to_owned();
-        let answer = host_call::call_from(&state, &window, IpcRequest::SkinFile { path }).await;
-        let answered = response(answer);
+        let answered = serve_path(&state, &path).await;
+        let elapsed = started.elapsed();
         tracing::debug!(
             file,
             window,
             status = answered.status().as_u16(),
             bytes = answered.body().len(),
-            took_ms = started.elapsed().as_millis(),
+            queued_us = started.duration_since(received).as_micros(),
+            answer_us = elapsed.as_micros(),
+            took_ms = elapsed.as_millis(),
             "skin file"
         );
         responder.respond(answered);
     });
+}
+
+async fn serve_path(state: &crate::state::AppState, path: &str) -> Response<Vec<u8>> {
+    response(state.host.api().await.skin_file(path).await)
 }
 
 /// The last segment of a `skin://` path: the file's name, without the
@@ -79,9 +84,9 @@ fn refusal(status: StatusCode) -> Response<Vec<u8>> {
 /// The HTTP response for the Host's answer: its bytes with its media type
 /// and cache policy, or the Host's refusal code.
 #[must_use]
-pub fn response(answer: Result<Done<SkinServed>, CommandError>) -> Response<Vec<u8>> {
+pub fn response(answer: Result<SkinServed, CommandError>) -> Response<Vec<u8>> {
     let served = match answer {
-        Ok(done) => done.value,
+        Ok(served) => served,
         Err(CommandError::Failed { code, .. }) => {
             let status = u16::try_from(code)
                 .ok()

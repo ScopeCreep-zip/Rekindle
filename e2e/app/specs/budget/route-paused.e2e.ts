@@ -6,13 +6,14 @@
 // tree, whose status area is the pack's status field (StatusField.tsx).
 
 import { browser, expect } from "@wdio/globals";
-import { NET_WAIT_MS, gone, press, shown, switchTo, waitUntil } from "../../../walk/helpers.ts";
-import { BUDDY, SETTINGS, closeSettings, openSettings, underTree } from "../../../walk/nav.ts";
+import { gone, NET_WAIT_MS, press, shown, switchTo, waitUntil } from "../../../walk/helpers.ts";
+import { BUDDY, closeSettings, openSettings, SETTINGS, underTree } from "../../../walk/nav.ts";
 import { createIdentity, newUser, type User } from "../../journeys.ts";
 import { applySkin, skinShown } from "../../journeys_skins.ts";
 import { decodePng } from "../../png.ts";
 import { shot } from "../../shots.ts";
 import { builtinPacks } from "../../skin-pack.ts";
+import { layAuthored } from "../../windows.ts";
 
 /** The Host's cause "exhausted", worded (network.store.ts routePausedText). */
 const EXHAUSTED = "Inbound route paused after repeated failures: possible attack";
@@ -27,9 +28,16 @@ const FIELD = ".skin-status-edit";
 async function seenInField(selector: string, within = ".skin-status"): Promise<number> {
   const box = await boxOf(within);
   const served = await screen();
-  await browser.execute((sel: string) => document.querySelector<HTMLElement>(sel)?.style.setProperty("visibility", "hidden"), selector);
+  await browser.execute(
+    (sel: string) =>
+      document.querySelector<HTMLElement>(sel)?.style.setProperty("visibility", "hidden"),
+    selector
+  );
   const hidden = await screen();
-  await browser.execute((sel: string) => document.querySelector<HTMLElement>(sel)?.style.removeProperty("visibility"), selector);
+  await browser.execute(
+    (sel: string) => document.querySelector<HTMLElement>(sel)?.style.removeProperty("visibility"),
+    selector
+  );
   return changedIn(box, served, hidden);
 }
 
@@ -57,14 +65,30 @@ function changedIn(box: number[], served: Png, hidden: Png): number {
   for (let row = Math.max(0, y); row < Math.min(served.height, y + h); row++) {
     for (let col = Math.max(0, x); col < Math.min(served.width, x + w); col++) {
       const i = (row * served.width + col) * 4;
-      if (Math.abs(served.data[i] - hidden.data[i]) + Math.abs(served.data[i + 1] - hidden.data[i + 1]) + Math.abs(served.data[i + 2] - hidden.data[i + 2]) > 48) changed++;
+      if (
+        Math.abs(served.data[i] - hidden.data[i]) +
+          Math.abs(served.data[i + 1] - hidden.data[i + 1]) +
+          Math.abs(served.data[i + 2] - hidden.data[i + 2]) >
+        48
+      )
+        changed++;
     }
   }
   return changed;
 }
 
 /** Every built-in pack that lays the buddy list's status field (XGlow's since TXZ). */
-const PACKS = ["symbiosis", "combat", "onyx", "alloy", "xslimfire", "simple-x", "total-chaos", "xfire-classic", "xglow"];
+const PACKS = [
+  "symbiosis",
+  "combat",
+  "onyx",
+  "alloy",
+  "xslimfire",
+  "simple-x",
+  "total-chaos",
+  "xfire-classic",
+  "xglow",
+];
 
 /** Typed text, while the field is edited, changes the field's pixels; the
  *  edit is then left (blur), which puts back the Host's stored message. */
@@ -75,8 +99,23 @@ async function typedSeen(): Promise<number> {
   await field.click();
   // The first click into a window the driver has not focused yet may only
   // raise it (Linux, Symbiosis's first field): once, logged, it clicks again.
-  if (!(await waitUntil(async () => !(await browser.$(PAUSED).isDisplayed().catch(() => false)), 5_000, "").then(() => true, () => false))) {
-    console.log(`[paused] the first click did not focus the status field (active: ${await browser.execute(() => document.activeElement?.className ?? "none")}); clicking again`);
+  if (
+    !(await waitUntil(
+      async () =>
+        !(await browser
+          .$(PAUSED)
+          .isDisplayed()
+          .catch(() => false)),
+      5_000,
+      ""
+    ).then(
+      () => true,
+      () => false
+    ))
+  ) {
+    console.log(
+      `[paused] the first click did not focus the status field (active: ${await browser.execute(() => document.activeElement?.className ?? "none")}); clicking again`
+    );
     await field.click();
   }
   await gone(browser, PAUSED, NET_WAIT_MS);
@@ -99,35 +138,69 @@ async function typedSeen(): Promise<number> {
 async function arrowOpens(): Promise<string> {
   const ARROW = '.skin-tree [data-skin-role="statusList"]';
   const top = (await browser.execute((sel: string) => {
-    const a = Array.from(document.querySelectorAll<HTMLElement>(sel)).find((e) => !e.closest("[hidden]") && e.getBoundingClientRect().width > 0);
-    if (!a) return `no statusList node (nodes with a status role: ${Array.from(document.querySelectorAll<HTMLElement>('[data-skin-role^="status"]')).map((e) => `${e.dataset.skinNode}(${e.dataset.skinRole}) ${e.tagName.toLowerCase()}.${e.className}`).join(", ") || "none"})`;
+    const a = Array.from(document.querySelectorAll<HTMLElement>(sel)).find(
+      (e) => !e.closest("[hidden]") && e.getBoundingClientRect().width > 0
+    );
+    if (!a)
+      return `no statusList node (nodes with a status role: ${
+        Array.from(document.querySelectorAll<HTMLElement>('[data-skin-role^="status"]'))
+          .map(
+            (e) =>
+              `${e.dataset.skinNode}(${e.dataset.skinRole}) ${e.tagName.toLowerCase()}.${e.className}`
+          )
+          .join(", ") || "none"
+      })`;
     const r = a.getBoundingClientRect();
     const at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
     const what = `${a.dataset.skinNode} ${a.tagName.toLowerCase()}.${a.className || "-"} aria-haspopup=${a.getAttribute("aria-haspopup")}`;
-    return at && a.contains(at) ? `on top: ${what}` : `covered by ${at?.tagName.toLowerCase()}.${(at as HTMLElement | null)?.className ?? "-"} (arrow ${what})`;
+    return at && a.contains(at)
+      ? `on top: ${what}`
+      : `covered by ${at?.tagName.toLowerCase()}.${(at as HTMLElement | null)?.className ?? "-"} (arrow ${what})`;
   }, ARROW)) as string;
   console.log(`[paused] status list arrow: ${top}`);
   if (!top.startsWith("on top")) return top;
   await press(browser, await browser.$(ARROW));
-  const opened = await waitUntil(async () => (await browser.$('[role="menu"]').isDisplayed().catch(() => false)), NET_WAIT_MS, "").then(() => true, () => false);
+  const opened = await waitUntil(
+    async () =>
+      await browser
+        .$('[role="menu"]')
+        .isDisplayed()
+        .catch(() => false),
+    NET_WAIT_MS,
+    ""
+  ).then(
+    () => true,
+    () => false
+  );
   // The pack's arrow is a pack menu (Kobalte's Menubar: its entries are
   // `menuitem`s), the shell's status list a radio group: either way the
   // Host's statuses are its entries, read once they have rendered.
   const items = async (): Promise<string[]> =>
     (await browser.execute(() => {
       const m = document.querySelector<HTMLElement>('[role="menu"]');
-      return m ? Array.from(m.querySelectorAll('[role="menuitem"], [role="menuitemradio"]')).map((i) => i.textContent?.trim() ?? "") : [];
+      return m
+        ? Array.from(m.querySelectorAll('[role="menuitem"], [role="menuitemradio"]')).map(
+            (i) => i.textContent?.trim() ?? ""
+          )
+        : [];
     })) as string[];
-  if (opened) await waitUntil(async () => (await items()).length > 0, 5_000, "").catch(() => undefined);
+  if (opened)
+    await waitUntil(async () => (await items()).length > 0, 5_000, "").catch(() => undefined);
   const entries = opened ? await items() : [];
-  const menuClass = (await browser.execute(() => document.querySelector<HTMLElement>('[role="menu"]')?.className ?? "none")) as string;
-  console.log(`[paused] status list opened: ${opened} (${menuClass} items ${JSON.stringify(entries)})`);
+  const menuClass = (await browser.execute(
+    () => document.querySelector<HTMLElement>('[role="menu"]')?.className ?? "none"
+  )) as string;
+  console.log(
+    `[paused] status list opened: ${opened} (${menuClass} items ${JSON.stringify(entries)})`
+  );
   if (!opened) return "the arrow did not open the status list";
   await browser.keys(["Escape"]);
   await gone(browser, '[role="menu"]', NET_WAIT_MS);
   const statuses = ["Online", "Away", "Busy"];
   const missing = statuses.filter((st) => !entries.some((e) => e.startsWith(st)));
-  return missing.length === 0 ? "opens the status list" : `the status list lacks ${missing.join(", ")} (entries ${JSON.stringify(entries)})`;
+  return missing.length === 0
+    ? "opens the status list"
+    : `the status list lacks ${missing.join(", ")} (entries ${JSON.stringify(entries)})`;
 }
 
 describe("a paused inbound route is said in the tree's status field, which stays usable", function () {
@@ -137,7 +210,8 @@ describe("a paused inbound route is said in the tree's status field, which stays
   before(async () => {
     await createIdentity(browser, me);
     await switchTo(browser, BUDDY);
-    if (!(await underTree(browser))) throw new Error("the default skin no longer lays the buddy list as a tree");
+    if (!(await underTree(browser)))
+      throw new Error("the default skin no longer lays the buddy list as a tree");
   });
 
   it("the status field says the Host's cause, whole, as an alert", async () => {
@@ -163,6 +237,8 @@ describe("a paused inbound route is said in the tree's status field, which stays
       await closeSettings(browser);
       await switchTo(browser, BUDDY);
       await skinShown(browser, href);
+      // The pack's own status field and arrow, as authored (ADR 0024).
+      if (!(await layAuthored(browser, `${file} status field`))) return;
       // Evidence first (a pack that shows no line): the status node's and
       // the line's boxes and stacking, and what is on top at the line.
       const probe = (await browser.execute(() => {
@@ -175,17 +251,24 @@ describe("a paused inbound route is said in the tree's status field, which stays
         const field = document.querySelector(".skin-status");
         const line = document.querySelector(".skin-status-paused");
         const r = line?.getBoundingClientRect();
-        const top = r ? (document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) as HTMLElement | null) : null;
-        const art = (e: Element | null): string => (e ? getComputedStyle(e).backgroundImage.slice(0, 80) : "-");
-        const statusNodes = Array.from(document.querySelectorAll<HTMLElement>('.skin-tree [data-skin-role^="status"], .skin-tree [data-skin-role^="name"], .skin-tree [data-skin-role*="presence" i]')).map(
-          (n) => `${n.dataset.skinNode} (${n.dataset.skinRole}) ${box(n)} art=${art(n)}`,
-        );
+        const top = r
+          ? (document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) as HTMLElement | null)
+          : null;
+        const art = (e: Element | null): string =>
+          e ? getComputedStyle(e).backgroundImage.slice(0, 80) : "-";
+        const statusNodes = Array.from(
+          document.querySelectorAll<HTMLElement>(
+            '.skin-tree [data-skin-role^="status"], .skin-tree [data-skin-role^="name"], .skin-tree [data-skin-role*="presence" i]'
+          )
+        ).map((n) => `${n.dataset.skinNode} (${n.dataset.skinRole}) ${box(n)} art=${art(n)}`);
         const fieldEl = field as HTMLElement | null;
         return JSON.stringify({
           field: box(field),
           fieldNode: `${fieldEl?.dataset.skinNode ?? "none"} (${fieldEl?.dataset.skinRole ?? "-"}) art=${art(field)}`,
           line: box(line),
-          atLine: top ? `${top.tagName.toLowerCase()}.${top.className} in ${top.closest<HTMLElement>("[data-skin-node]")?.dataset.skinNode ?? "none"}` : "none",
+          atLine: top
+            ? `${top.tagName.toLowerCase()}.${top.className} in ${top.closest<HTMLElement>("[data-skin-node]")?.dataset.skinNode ?? "none"}`
+            : "none",
           statusNodes,
         });
       })) as string;
@@ -194,7 +277,9 @@ describe("a paused inbound route is said in the tree's status field, which stays
       await browser.pause(1000);
       const line = await seenInField(PAUSED);
       const input = await seenInField(FIELD);
-      console.log(`[paused] ${file}: hiding the line changes ${line} px, hiding the input ${input} px (one text: line >= 20, input < 20)`);
+      console.log(
+        `[paused] ${file}: hiding the line changes ${line} px, hiding the input ${input} px (one text: line >= 20, input < 20)`
+      );
       // Every pack (the five that pass and the two that do not): the line's
       // own paint and box, and the status input's ground, opaque or not.
       const paint = (await browser.execute(() => {
@@ -214,8 +299,18 @@ describe("a paused inbound route is said in the tree's status field, which stays
         const li = l ? getComputedStyle(l) : null;
         const ii = i ? getComputedStyle(i) : null;
         return JSON.stringify({
-          line: { box: box(l), color: li?.color, background: li?.backgroundColor, backgroundImage: li?.backgroundImage },
-          input: { box: box(i), background: ii?.backgroundColor, opaque: ii ? alpha(ii.backgroundColor) === 1 : null, backgroundImage: ii?.backgroundImage },
+          line: {
+            box: box(l),
+            color: li?.color,
+            background: li?.backgroundColor,
+            backgroundImage: li?.backgroundImage,
+          },
+          input: {
+            box: box(i),
+            background: ii?.backgroundColor,
+            opaque: ii ? alpha(ii.backgroundColor) === 1 : null,
+            backgroundImage: ii?.backgroundImage,
+          },
         });
       })) as string;
       console.log(`[paused] ${file} paint: ${paint}`);
@@ -229,12 +324,23 @@ describe("a paused inbound route is said in the tree's status field, which stays
           if (!l) return "no line";
           const r = l.getBoundingClientRect();
           const cs = getComputedStyle(l);
-          const at = document.elementsFromPoint(r.x + r.width / 2, r.y + r.height / 2).slice(0, 8).map((e) => {
-            const c = getComputedStyle(e);
-            const node = (e as HTMLElement).closest<HTMLElement>("[data-skin-node]")?.dataset.skinNode ?? "-";
-            return `${e.tagName.toLowerCase()}.${(e as HTMLElement).className || "-"} in ${node} z=${c.zIndex} pos=${c.position} bg=${c.backgroundColor} art=${c.backgroundImage === "none" ? "none" : c.backgroundImage.split("/").pop()?.slice(0, 24)} op=${c.opacity}`;
+          const at = document
+            .elementsFromPoint(r.x + r.width / 2, r.y + r.height / 2)
+            .slice(0, 8)
+            .map((e) => {
+              const c = getComputedStyle(e);
+              const node =
+                (e as HTMLElement).closest<HTMLElement>("[data-skin-node]")?.dataset.skinNode ??
+                "-";
+              return `${e.tagName.toLowerCase()}.${(e as HTMLElement).className || "-"} in ${node} z=${c.zIndex} pos=${c.position} bg=${c.backgroundColor} art=${c.backgroundImage === "none" ? "none" : c.backgroundImage.split("/").pop()?.slice(0, 24)} op=${c.opacity}`;
+            });
+          return JSON.stringify({
+            lineColour: cs.color,
+            lineBg: cs.backgroundColor,
+            lineFont: `${cs.fontSize} ${cs.fontWeight}`,
+            lineText: (l.textContent ?? "").slice(0, 40),
+            at,
           });
-          return JSON.stringify({ lineColour: cs.color, lineBg: cs.backgroundColor, lineFont: `${cs.fontSize} ${cs.fontWeight}`, lineText: (l.textContent ?? "").slice(0, 40), at });
         })) as string;
         console.log(`[paused] ${file} not seen; stack at the line: ${stack}`);
         // Is the line painted at all? Its own visibility, and what has the
@@ -245,14 +351,20 @@ describe("a paused inbound route is said in the tree's status field, which stays
           const c = l ? getComputedStyle(l) : null;
           const a = document.activeElement as HTMLElement | null;
           return JSON.stringify({
-            display: c?.display, visibility: c?.visibility, opacity: c?.opacity, pointerEvents: c?.pointerEvents,
-            active: a ? `${a.tagName.toLowerCase()}.${a.className || "-"}` : "none", windowFocused: document.hasFocus(),
+            display: c?.display,
+            visibility: c?.visibility,
+            opacity: c?.opacity,
+            pointerEvents: c?.pointerEvents,
+            active: a ? `${a.tagName.toLowerCase()}.${a.className || "-"}` : "none",
+            windowFocused: document.hasFocus(),
           });
         })) as string;
         console.log(`[paused] ${file} line state: ${state}`);
         await browser.execute(() => (document.activeElement as HTMLElement | null)?.blur());
         await browser.pause(500);
-        console.log(`[paused] ${file} after blurring the focused element: hiding the line changes ${await seenInField(PAUSED)} px`);
+        console.log(
+          `[paused] ${file} after blurring the focused element: hiding the line changes ${await seenInField(PAUSED)} px`
+        );
         // Does the input cover it? The line is out of hit-testing
         // (pointer-events: none), so its place in the stack is not in the
         // list above: the input is hidden and the line measured again, with
@@ -262,32 +374,73 @@ describe("a paused inbound route is said in the tree's status field, which stays
             const out: string[] = [];
             for (let n = e; n && n !== document.body; n = n.parentElement) {
               const c = getComputedStyle(n);
-              const makes = c.zIndex !== "auto" || c.opacity !== "1" || c.transform !== "none" || c.filter !== "none" || c.isolation === "isolate" || c.mixBlendMode !== "normal" || c.willChange !== "auto" || c.contain !== "none";
-              if (makes) out.push(`${n.tagName.toLowerCase()}.${n.className || "-"} z=${c.zIndex} op=${c.opacity} tf=${c.transform !== "none"} filter=${c.filter !== "none"}`);
+              const makes =
+                c.zIndex !== "auto" ||
+                c.opacity !== "1" ||
+                c.transform !== "none" ||
+                c.filter !== "none" ||
+                c.isolation === "isolate" ||
+                c.mixBlendMode !== "normal" ||
+                c.willChange !== "auto" ||
+                c.contain !== "none";
+              if (makes)
+                out.push(
+                  `${n.tagName.toLowerCase()}.${n.className || "-"} z=${c.zIndex} op=${c.opacity} tf=${c.transform !== "none"} filter=${c.filter !== "none"}`
+                );
             }
             return out.join(" < ");
           };
           const input = document.querySelector<HTMLElement>(".skin-status-edit");
           const line = document.querySelector<HTMLElement>(".skin-status-paused");
-          return JSON.stringify({ line: ctxOf(line), input: ctxOf(input), inputBg: input ? getComputedStyle(input).backgroundColor : "-" });
+          return JSON.stringify({
+            line: ctxOf(line),
+            input: ctxOf(input),
+            inputBg: input ? getComputedStyle(input).backgroundColor : "-",
+          });
         })) as string;
         console.log(`[paused] ${file} stacking contexts: ${ctx}`);
-        await browser.execute(() => document.querySelector<HTMLElement>(".skin-status-edit")?.style.setProperty("visibility", "hidden", "important"));
+        await browser.execute(() =>
+          document
+            .querySelector<HTMLElement>(".skin-status-edit")
+            ?.style.setProperty("visibility", "hidden", "important")
+        );
         await browser.pause(300);
-        console.log(`[paused] ${file} with the input hidden: hiding the line changes ${await seenInField(PAUSED)} px`);
-        await browser.execute(() => document.querySelector<HTMLElement>(".skin-status-edit")?.style.removeProperty("visibility"));
+        console.log(
+          `[paused] ${file} with the input hidden: hiding the line changes ${await seenInField(PAUSED)} px`
+        );
+        await browser.execute(() =>
+          document
+            .querySelector<HTMLElement>(".skin-status-edit")
+            ?.style.removeProperty("visibility")
+        );
       }
       await shot(`${file}-paused-field`);
       // TXZ (the Host raises a text control over the art-only siblings it
       // overlaps; Alloy's and Simple X's StatusWrapper, XGlow's StatusMiddle):
       // our name is seen, typed text is seen while editing, and the status
       // list's arrow still opens it (an interactive sibling keeps its order).
-      const name = (await browser.$(".skin-name-text").isExisting()) ? await seenInField(".skin-name-text", ".skin-name") : -1;
+      const name = (await browser.$(".skin-name-text").isExisting())
+        ? await seenInField(".skin-name-text", ".skin-name")
+        : -1;
       const typed = await typedSeen();
       const arrow = await arrowOpens();
-      console.log(`[paused] ${file}: name ${name} px (-1: no name field), typed text ${typed} px while editing, arrow ${arrow}`);
-      expect({ pack: file, lineSeen: line >= 20, inputSeen: input >= 20, nameSeen: name === -1 || name >= 20, typedSeen: typed >= 20, arrow }).toEqual({
-        pack: file, lineSeen: true, inputSeen: false, nameSeen: true, typedSeen: true, arrow: "opens the status list",
+      console.log(
+        `[paused] ${file}: name ${name} px (-1: no name field), typed text ${typed} px while editing, arrow ${arrow}`
+      );
+      expect({
+        pack: file,
+        lineSeen: line >= 20,
+        inputSeen: input >= 20,
+        nameSeen: name === -1 || name >= 20,
+        typedSeen: typed >= 20,
+        arrow,
+      }).toEqual({
+        pack: file,
+        lineSeen: true,
+        inputSeen: false,
+        nameSeen: true,
+        typedSeen: true,
+        arrow: "opens the status list",
       });
     });
   }
@@ -302,6 +455,10 @@ describe("a paused inbound route is said in the tree's status field, which stays
     await browser.execute(() => (document.activeElement as HTMLElement | null)?.blur());
     await shown(browser, PAUSED, NET_WAIT_MS);
     // Set, not dropped: the field shows the Host's stored message after blur.
-    await waitUntil(async () => (await field.getValue()) === away, NET_WAIT_MS, "the away message typed while paused was not kept");
+    await waitUntil(
+      async () => (await field.getValue()) === away,
+      NET_WAIT_MS,
+      "the away message typed while paused was not kept"
+    );
   });
 });

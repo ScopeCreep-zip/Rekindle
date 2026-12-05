@@ -1,4 +1,4 @@
-import { createEffect, onCleanup, onMount } from "solid-js";
+import { createEffect, createSignal, onCleanup, onMount } from "solid-js";
 import {
   handleArchiveThread,
   handleGetChannelPins,
@@ -15,7 +15,7 @@ import {
   handleSelectChannel as storeSyncSelectChannel,
   handleSelectCommunity as storeSyncSelectCommunity,
 } from "../../actions/community.actions";
-import { muteOps } from "../../actions/shell_runners";
+import { muteOps, popupOps } from "../../actions/shell_runners";
 import { registerShellRunner, sendSkinSelection } from "../../actions/skin.actions";
 import { handleJoinVoice, initVoiceEventListener } from "../../actions/voice.actions";
 import type { GlyphName } from "../../components/common/glyph_art";
@@ -46,6 +46,7 @@ import { createCommunityWindowState } from "./state";
 /// owner context so `createEffect`/`onMount`/`onCleanup` are valid here.
 export function useCommunityWindow() {
   const s = createCommunityWindowState();
+  const [communitiesLoading, setCommunitiesLoading] = createSignal(true);
   const {
     getCommunityFromUrl,
     getChannelFromUrl,
@@ -313,6 +314,7 @@ export function useCommunityWindow() {
 
   onMount(async () => {
     await hydrateState();
+    setCommunitiesLoading(false);
 
     // After hydration, auto-select community from URL or pick the first available
     const urlId = getCommunityFromUrl();
@@ -406,7 +408,9 @@ export function useCommunityWindow() {
     }
     return false;
   };
-  const unregisterRunners = [communityOps, muteOps].map((run) => registerShellRunner(run));
+  const unregisterRunners = [communityOps, muteOps, popupOps].map((run) =>
+    registerShellRunner(run)
+  );
 
   onCleanup(() => {
     for (const p of unlisteners) {
@@ -418,6 +422,7 @@ export function useCommunityWindow() {
 
   return {
     ...s,
+    communitiesLoading,
     handleDraftChanged,
     handleSelectCommunity,
     handleSelectChannel,

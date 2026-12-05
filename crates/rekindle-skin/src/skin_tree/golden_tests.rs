@@ -13,6 +13,9 @@ use crate::{builtin, images, manifest, package};
 pub(super) fn lines(nodes: &[SkinNode], depth: usize, out: &mut String) {
     for n in nodes {
         let _ = write!(out, "{}{} {:?}", "  ".repeat(depth), n.id, n.role);
+        if n.art.as_ref().is_some_and(|art| art.size_only) {
+            out.push_str(" (page art)");
+        }
         if let Some(l) = &n.label {
             let _ = write!(out, " label {:?}", l.text);
             if let Some(c) = l.cover {
@@ -33,6 +36,9 @@ pub(super) fn lines(nodes: &[SkinNode], depth: usize, out: &mut String) {
             let _ = write!(out, " inset [{}, {}]", i.left, i.right);
             if let Some(m) = i.max_width {
                 let _ = write!(out, " max {m}");
+            }
+            if i.top > 0 {
+                let _ = write!(out, " top {}", i.top);
             }
         }
         if let Some(t) = n.target {
@@ -55,7 +61,7 @@ pub(super) fn main_layout(id: &str) -> WindowLayout {
 /// The main window's tree and the trees of the popups it launches (plan
 /// SK2 P1: StealthX's menu titles and `AddFriendButton` ride the
 /// `MainMenuPopup` rail, `popups.xml:2-89`).
-fn main_and_popup_trees(id: &str) -> Vec<SkinTree> {
+pub(super) fn main_and_popup_trees(id: &str) -> Vec<SkinTree> {
     let main = main_layout(id);
     std::iter::once(main.tree.unwrap())
         .chain(main.popups.into_values().map(|p| p.tree))
@@ -100,64 +106,13 @@ fn builtin_trees_match_their_goldens() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-fn find_all<'a>(nodes: &'a [SkinNode], id: &str, out: &mut Vec<&'a SkinNode>) {
+pub(super) fn find_all<'a>(nodes: &'a [SkinNode], id: &str, out: &mut Vec<&'a SkinNode>) {
     for n in nodes {
         if n.id == id {
             out.push(n);
         }
         find_all(&n.children, id, out);
     }
-}
-
-/// Plan SK2-A3 (design §2.4): the behaviour roles collapsed into
-/// `Button`/`MenuTitle`/`Part` + triggers, and no control lost its
-/// behaviour. `goldens/former_behaviour.txt` lists every node of the 11
-/// built-ins' main trees that had a behaviour role before the cut
-/// (`Minimize`, `Close`, `Menu(_)`, `Resize(_)`, `Button(_)`, …, taken from
-/// the goldens at `aa6d776cd`); each still carries a pressing trigger (its
-/// own or its part's, the pack's wiring), and a former resize grip still
-/// resizes. A node the pack moved into a popup the main window launches is
-/// searched for there.
-#[test]
-fn every_former_behaviour_node_keeps_a_trigger() {
-    let mut lost = Vec::new();
-    let mut trees: std::collections::BTreeMap<&str, Vec<SkinTree>> =
-        std::collections::BTreeMap::new();
-    for line in include_str!("goldens/former_behaviour.txt").lines() {
-        let mut f = line.split(' ');
-        let (skin, id, old) = (f.next().unwrap(), f.next().unwrap(), f.next().unwrap());
-        let skin_trees = trees
-            .entry(skin)
-            .or_insert_with(|| main_and_popup_trees(skin));
-        let mut found = Vec::new();
-        for tree in skin_trees.iter() {
-            find_all(&tree.root, id, &mut found);
-        }
-        // Alloy's `IVButtonHolder` was misread as the InfoView toggle: it is
-        // `Class=Tile` art with no trigger (`Chatskin.ini:523-527`).
-        if (skin, id) == ("alloy", "IVButtonHolder") {
-            assert!(found
-                .iter()
-                .all(|n| n.role == NodeRole::Decor && n.triggers.is_empty()));
-            continue;
-        }
-        if found.is_empty() {
-            lost.push(format!("{skin} {id} ({old}): gone"));
-        }
-        for n in found {
-            // A former grip still resizes: from the pack's own edge where
-            // it wires one (Symbiosis's `ResizeGripperTL` runs `ResizeUL`,
-            // which the name table had read as bottom-right).
-            let grip = !old.starts_with("Resize(") || n.resize_edge().is_some();
-            if n.presses().next().is_none() || !grip {
-                lost.push(format!(
-                    "{skin} {id} ({old}): {:?} {:?}",
-                    n.role, n.triggers
-                ));
-            }
-        }
-    }
-    assert!(lost.is_empty(), "{}", lost.join("\n"));
 }
 
 /// The pack's `ControlGroupId` rides the node (design §2.6): Classic's
@@ -342,7 +297,8 @@ fn a_clear_name_field_serves_no_inset() {
         Some(NodeInset {
             left: 0,
             right: 54,
-            max_width: Some(151)
+            max_width: Some(151),
+            top: 0,
         })
     );
     assert_eq!(name_field("xfire-classic").inset, None);
@@ -503,4 +459,85 @@ fn no_button_text_part_is_left_blank() {
         }
     }
     assert!(left.is_empty(), "{left:?}");
+}
+
+/// Whether the built-in `id`'s source tree (`legacy/skins/<id>`) declares a
+/// `StatusView` component (its layout files read without whitespace,
+/// quotes or the NULs of a UTF-16 file).
+fn declares_status_view(id: &str) -> bool {
+    let mut stack =
+        vec![std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../../legacy/skins/{id}"))];
+    while let Some(dir) = stack.pop() {
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                stack.push(path);
+                continue;
+            }
+            let layout = path
+                .extension()
+                .is_some_and(|x| x.eq_ignore_ascii_case("xml") || x.eq_ignore_ascii_case("ini"));
+            if !layout {
+                continue;
+            }
+            let text: String = String::from_utf8_lossy(&std::fs::read(&path).unwrap())
+                .to_ascii_lowercase()
+                .chars()
+                .filter(|c| !c.is_whitespace() && !matches!(c, '"' | '\0'))
+                .collect();
+            if text.contains("class=statusview") {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn status_fields(nodes: &[SkinNode]) -> usize {
+    nodes
+        .iter()
+        .map(|n| usize::from(n.role == NodeRole::StatusText) + status_fields(&n.children))
+        .sum()
+}
+
+/// Plan SKW3 (lead ruling a): every function works in every layout, so a
+/// built-in whose source declares a `StatusView` component lays exactly
+/// one status field in its main window (or a popup it launches): Total
+/// Chaos declares `StatusEdit` (`components.xml:898-902`) and places none,
+/// so the importer lays it before the views tile.
+#[test]
+fn every_declared_status_field_is_laid_once() {
+    let declared: Vec<_> = builtin::PACKS
+        .iter()
+        .map(|b| b.id)
+        .filter(|id| declares_status_view(id))
+        .collect();
+    assert!(declared.contains(&"total-chaos"), "{declared:?}");
+    for id in declared {
+        let laid: usize = main_and_popup_trees(id)
+            .iter()
+            .map(|t| status_fields(&t.root))
+            .sum();
+        assert_eq!(laid, 1, "{id}: {laid} status fields");
+    }
+}
+
+/// Linux skc45: Onyx's `CloseInfoView` tab (47 x 20 at y 23) lies over the
+/// top of its InfoPopup's Infoview (y 7), and the first Activity line ran
+/// under it. The Infoview serves a top inset of the tab's press area's
+/// reach: its 24 px target (plan SK7) centred on the 20 px art ends at
+/// y 45, 45 - 7 = 38 px, and the content starts below it.
+#[test]
+fn an_infoview_starts_below_the_controls_over_its_top() {
+    let popup = main_layout("onyx").popups.remove("InfoPopup").unwrap();
+    let mut stack: Vec<&SkinNode> = popup.tree.root.iter().collect();
+    let view = loop {
+        let n = stack.pop().expect("onyx InfoPopup: no InfoView");
+        if n.role == NodeRole::InfoView {
+            break n.clone();
+        }
+        stack.extend(&n.children);
+    };
+    assert_eq!(view.inset.map(|i| i.top), Some(38));
 }

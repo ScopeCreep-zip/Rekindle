@@ -35,16 +35,26 @@ use super::target::listens;
 use super::validate::{overlap, Apart};
 
 /// Whether the node shows text the user reads or types: the name, status
-/// and room fields ([`is_text`]) and the chat composer.
+/// and room fields ([`is_text`]), the chat composer, the Infoview and the
+/// conversation's title. An engine `Class=Text` title drew over the
+/// window's tiles: XGlow lays its `UserNameField` (`Z` 0, holding the title
+/// `UserNameText`) under its `Top` frame art (`Z=1`, `ChatSkin.ini:13-19,
+/// 154-176`) and shipped showing the peer's name, which the Host served
+/// hidden under that art (Linux #83: an empty title at about 125,19 in the
+/// 1:1, group and community windows).
 #[must_use]
 pub fn shows_text(n: &SkinNode) -> bool {
-    is_text(n.role) || n.role == NodeRole::Slot(SlotKey::ChatEdit)
+    is_text(n.role)
+        || matches!(
+            n.role,
+            NodeRole::Slot(SlotKey::ChatEdit) | NodeRole::InfoView | NodeRole::ChatTitle
+        )
 }
 
 /// Whether the node takes input: a press, a field, the status list, a tab.
 #[must_use]
 pub fn takes_input(n: &SkinNode) -> bool {
-    listens(n) || n.interactive()
+    listens(n) || n.interactive() || n.role == NodeRole::InfoView
 }
 
 /// Applies the rule to `layout`'s tree and popups.
