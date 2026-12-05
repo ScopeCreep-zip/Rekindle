@@ -249,6 +249,7 @@ pub(super) fn member_transitions(
                 removed_by_name: by.as_ref().and_then(&name_of),
                 removed_by: by.as_ref().map(PseudonymKey::to_hex),
                 reason: reason.clone(),
+                posting_disabled_reason: None,
             }),
             MemberChange::Kicked { by, reason, .. } => out.push(MembershipEvent::Kicked {
                 community: community(),
@@ -256,6 +257,7 @@ pub(super) fn member_transitions(
                 removed_by_name: by.as_ref().and_then(&name_of),
                 removed_by: by.as_ref().map(PseudonymKey::to_hex),
                 reason: reason.clone(),
+                posting_disabled_reason: None,
             }),
             MemberChange::Left { .. } => out.push(MembershipEvent::Left {
                 community: community(),

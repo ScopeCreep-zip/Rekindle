@@ -11,11 +11,16 @@ import { communityState, setCommunityState } from "./community.store";
  */
 const events = new Map<string, number>();
 
+/** Check each community in a multi-community snapshot against live events. */
+export function deviceReEnrolMarks(): ReadonlyMap<string, number> {
+  return new Map(events);
+}
+
 /** Count a catch-up event for `community` and apply its control. */
 export function applyDeviceReEnrolEvent(community: string, control: DeviceReEnrolControl): void {
   events.set(community, (events.get(community) ?? 0) + 1);
-  if (communityState.communities[community])
-    setCommunityState("communities", community, "deviceReEnrol", control);
+  const row = communityState.communities[community];
+  if (row && !row.withdrawn) setCommunityState("communities", community, "deviceReEnrol", control);
 }
 
 /** The catch-up count for `community`, noted when a details read starts. */
@@ -29,6 +34,7 @@ export function applyDeviceReEnrolRead(
   mark: number,
   control: DeviceReEnrolControl
 ): void {
-  if (deviceReEnrolMark(community) !== mark || !communityState.communities[community]) return;
+  const row = communityState.communities[community];
+  if (deviceReEnrolMark(community) !== mark || !row || row.withdrawn) return;
   setCommunityState("communities", community, "deviceReEnrol", control);
 }

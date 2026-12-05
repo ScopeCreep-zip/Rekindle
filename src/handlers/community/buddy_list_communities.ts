@@ -24,7 +24,7 @@ export function subscribeBuddyListCommunityEvents(): Promise<UnlistenFn> {
       const m = event.membership;
       if ("kicked" in m || "banned" in m || "joinWithdrawn" in m)
         reduceSubscriptionMembership(event, true);
-      else if ("forgotten" in m) reduceSubscriptionMembership(event);
+      else if ("forgotten" in m || "selfJoined" in m) reduceSubscriptionMembership(event);
       return;
     }
     if (!("governance" in event)) return;

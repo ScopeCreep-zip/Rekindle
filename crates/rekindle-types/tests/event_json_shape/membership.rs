@@ -136,6 +136,7 @@ fn joining() -> Vec<Sample> {
             "forgotten",
             MembershipEvent::Forgotten {
                 community: community(),
+                posting_disabled_reason: Some(text("You left this community.")),
             },
         ),
     ]
@@ -157,6 +158,8 @@ fn moderation() -> Vec<Sample> {
                 reason: rekindle_types::join_refusal::JoinRefusal::InviteUsedUp,
                 reason_text: rekindle_types::join_refusal::JoinRefusal::InviteUsedUp
                     .withdrawn_text(),
+                op: "11".repeat(32),
+                posting_disabled_reason: "Posting is disabled because the join was refused.".into(),
             },
         ),
         ev(
@@ -167,6 +170,7 @@ fn moderation() -> Vec<Sample> {
                 removed_by: None,
                 removed_by_name: None,
                 reason: None,
+                posting_disabled_reason: None,
             },
         ),
         ev(
@@ -177,6 +181,7 @@ fn moderation() -> Vec<Sample> {
                 removed_by: Some(pk('f')),
                 removed_by_name: Some("Mod".into()),
                 reason: Some(text("spam")),
+                posting_disabled_reason: None,
             },
         ),
         ev(

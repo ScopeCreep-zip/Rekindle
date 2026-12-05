@@ -29,6 +29,7 @@ use rekindle_secrets::ed25519_dalek::SigningKey;
 use rekindle_types::display_catch_up::CatchUpView;
 use rekindle_types::display_catch_up::PendingGovTarget;
 use rekindle_types::id::PseudonymKey;
+use tokio_util::sync::CancellationToken;
 
 use super::HostGovernance;
 
@@ -76,17 +77,24 @@ impl HostGovernance {
         let community = community_id.to_owned();
         self.ctx
             .community_scope(community_id)
-            .spawn_or_drop("unlock barrier", async move {
-                governance.barrier_rounds(&community, barrier).await;
+            .spawn_with_token_or_drop("unlock barrier", |cancel| async move {
+                governance.barrier_rounds(&community, barrier, cancel).await;
             });
     }
 
     /// Run rounds until the barrier passes or detects a restore. Each phase
     /// change is logged at info with the round's ring size and answers, so
     /// a real-app run shows the barrier (the windows see `CatchUpView`).
-    async fn barrier_rounds(&self, community: &str, barrier: Arc<UnlockBarrier>) {
+    async fn barrier_rounds(
+        &self,
+        community: &str,
+        barrier: Arc<UnlockBarrier>,
+        cancel: CancellationToken,
+    ) {
         let mut shown = None;
-        loop {
+        // A round can install a retirement pointer. Let it finish during
+        // teardown, and stop at the boundary before another round begins.
+        while !cancel.is_cancelled() {
             let mut counts = RoundCounts::default();
             let verdict = self.barrier_round(community, &mut counts).await;
             let previous_route = self.own_route_keys(community).ok().map(|keys| keys.record);
@@ -110,8 +118,11 @@ impl HostGovernance {
             self.emit_catch_up(community, view);
             match phase {
                 BarrierPhase::CatchingUp => {
-                    barrier
-                        .next_round(rekindle_transport::operations::direct::CALL_DEADLINE)
+                    let _ = cancel
+                        .run_until_cancelled(
+                            barrier
+                                .next_round(rekindle_transport::operations::direct::CALL_DEADLINE),
+                        )
                         .await;
                 }
                 BarrierPhase::Passed => {

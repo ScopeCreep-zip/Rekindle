@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use rekindle_image::RgbaImage;
 use rekindle_types::dto::skin::{RegionState, SkinError, SkinRule, WindowLayout};
 use rekindle_types::dto::skin_tree::{
-    DisabledBy, NodeArt, NodePiece, NodePieces, NodeRole, SkinNode, SkinTree,
+    DisabledBy, NodeArt, NodePiece, NodePieces, NodeRole, SkinNode, SkinTree, SlotKey,
 };
 
 use super::dim::{self, Made, Under};
@@ -97,7 +97,20 @@ fn mark(
     measured: &mut Measured,
 ) -> Result<(), SkinError> {
     for n in nodes {
-        n.disabled_by = if n.interactive() {
+        n.disabled_by = if n.role == NodeRole::Slot(SlotKey::ChatSend) {
+            // The composer mounts a native button in this slot. Its disabled
+            // state drives the art even though the slot has no press trigger.
+            let has_disabled_set = n.art.as_ref().is_some_and(|art| {
+                art.states
+                    .get(&RegionState::Disabled)
+                    .is_some_and(|set| !set.is_empty() && set != &art.normal)
+            });
+            Some(if has_disabled_set {
+                DisabledBy::Pack
+            } else {
+                DisabledBy::Shell
+            })
+        } else if n.interactive() {
             Some(look(n, under, boxes, package, measured)?)
         } else {
             None

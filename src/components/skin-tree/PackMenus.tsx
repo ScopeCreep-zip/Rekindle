@@ -35,7 +35,7 @@ export const PackMenuBar: Component<{ attrs: Record<string, unknown>; children: 
 
 /** The served items of one engine menu (the Host's `MenuRegistry`), each
  *  run through the window's dispatcher. */
-const BarItems: Component<{ items: MenuItem[]; run: (item: MenuItem) => void }> = (props) => (
+const BarItems: Component<Pick<MenuProps, "items" | "run" | "refusal">> = (props) => (
   <Menubar.Portal>
     <Menubar.Content class="menu-dropdown">
       <For each={props.items}>
@@ -45,9 +45,14 @@ const BarItems: Component<{ items: MenuItem[]; run: (item: MenuItem) => void }> 
               <Menubar.Separator class="menu-dropdown-separator" />
             </Show>
             <Menubar.Item
-              class={
-                item.danger ? "menu-dropdown-item menu-dropdown-item-danger" : "menu-dropdown-item"
-              }
+              class="menu-dropdown-item"
+              classList={{
+                "menu-dropdown-item-danger": item.danger,
+                "menu-dropdown-item-disabled": props.refusal(item.run) !== undefined,
+              }}
+              disabled={props.refusal(item.run) !== undefined}
+              aria-description={props.refusal(item.run)}
+              title={props.refusal(item.run)}
               onSelect={() => props.run(item)}
             >
               {item.label}
@@ -66,6 +71,7 @@ interface MenuProps {
   label?: string;
   items: MenuItem[];
   run: (item: MenuItem) => void;
+  refusal: (action: MenuItem["run"]) => string | undefined;
   children: JSX.Element;
 }
 
@@ -78,7 +84,7 @@ const Menu: Component<MenuProps> = (props) => (
     >
       {props.children}
     </Menubar.Trigger>
-    <BarItems items={props.items} run={props.run} />
+    <BarItems items={props.items} run={props.run} refusal={props.refusal} />
   </Menubar.Menu>
 );
 
@@ -116,6 +122,9 @@ export const PackContextMenu: Component<Omit<MenuProps, "menu">> = (props) => (
                 class={
                   item.danger ? "context-menu-item menu-dropdown-item-danger" : "context-menu-item"
                 }
+                disabled={props.refusal(item.run) !== undefined}
+                aria-description={props.refusal(item.run)}
+                title={props.refusal(item.run)}
                 onSelect={() => props.run(item)}
               >
                 {item.label}

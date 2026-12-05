@@ -106,12 +106,13 @@ impl HostGovernance {
     }
 
     pub(super) fn held_route(&self, community: &str, record: &str) -> Option<RouteVersion> {
-        let map = self.ctx.communities.map().read();
-        map.get(community)?
-            .member_routes
-            .highest(record)
+        self.verified_route(community, record)
             .filter(|route| self.route_declared_dead(&route.blob))
-            .cloned()
+    }
+
+    pub(super) fn verified_route(&self, community: &str, record: &str) -> Option<RouteVersion> {
+        let map = self.ctx.communities.map().read();
+        map.get(community)?.member_routes.highest(record).cloned()
     }
 
     pub(super) fn route_read_lock(&self, community: &str, record: &str) -> Option<Arc<Mutex<()>>> {

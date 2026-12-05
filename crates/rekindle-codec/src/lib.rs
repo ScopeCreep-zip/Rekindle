@@ -48,6 +48,7 @@ peer_input_module!(friend);
 peer_input_module!(frontier_request);
 peer_input_module!(governance_op);
 peer_input_module!(ingress);
+peer_input_module!(join_locator);
 peer_input_module!(member_record);
 peer_input_module!(message);
 peer_input_module!(presence_row);

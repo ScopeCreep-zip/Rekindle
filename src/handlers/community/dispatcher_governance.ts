@@ -1,6 +1,7 @@
 import { batch } from "solid-js";
 import { produce, reconcile } from "solid-js/store";
 import { handleLoadChannelThreads } from "../../actions/community/events_threads";
+import { handleListCommunityInvites } from "../../actions/community/invites";
 import {
   handleLoadAutoModRules,
   handleLoadExpressions,
@@ -43,12 +44,12 @@ function readCommunityPermissions(community: string, rebuild: boolean): void {
     .getCommunityDetails()
     .then((details) => {
       const detail = details.find((d) => d.id === community);
-      if (
-        !detail ||
-        communityState.communities[community] !== row ||
-        permissionReads.get(row) !== read
-      )
+      if (communityState.communities[community] !== row || permissionReads.get(row) !== read)
         return;
+      if (!detail) {
+        warnCommunityReadFailure(read.rebuild, "missing_detail");
+        return;
+      }
       permissionReads.delete(row);
       batch(() => {
         setCommunityState("communities", community, "myPermissions", detail.myPermissions);
@@ -63,11 +64,15 @@ function readCommunityPermissions(community: string, rebuild: boolean): void {
         setCommunityState("communities", community, "deviceStatus", detail.deviceStatus);
         applyDeviceReEnrolRead(community, reEnrolMark, detail.deviceReEnrol);
         if (read.rebuild) {
+          const unread = new Map(row.channels.map((channel) => [channel.id, channel.unreadCount]));
           setCommunityState("communities", community, {
             name: detail.name,
             description: detail.description ?? null,
             roles: detail.roles ?? [],
-            channels: detail.channels.map(transformChannel),
+            channels: detail.channels.map((channel) => ({
+              ...transformChannel(channel),
+              unreadCount: unread.get(channel.id) ?? 0,
+            })),
             categories: detail.categories ?? [],
             myRoleIds: detail.myRoleIds,
             mekGeneration: detail.mekGeneration ?? 0,
@@ -88,7 +93,17 @@ function readCommunityPermissions(community: string, rebuild: boolean): void {
         }
       });
     })
-    .catch(() => {});
+    .catch(() => {
+      if (communityState.communities[community] === row && permissionReads.get(row) === read)
+        warnCommunityReadFailure(read.rebuild, "read_failed");
+    });
+}
+
+function warnCommunityReadFailure(rebuild: boolean, reason: "missing_detail" | "read_failed") {
+  console.warn("Community governance refresh did not reach the store", {
+    operation: rebuild ? "channel_table_refresh" : "permission_refresh",
+    reason,
+  });
 }
 
 export function applyGovernanceEvent(g: GovernanceEvent): void {
@@ -123,16 +138,19 @@ function applyGovernance(g: GovernanceEvent): void {
   // S7d-keys.10: the writes the unlock barrier holds, as the Host labels them.
   if ("catchUp" in g) {
     const { community, catchingUp, pending, deviceReEnrol } = g.catchUp;
-    if (communityState.communities[community])
+    if (communityState.communities[community]?.withdrawn) return;
+    batch(() => {
       setCommunityState("communities", community, "catchUp", { catchingUp, pending });
-    // Sent on hold and release, with `pending` empty too.
-    applyDeviceReEnrolEvent(community, deviceReEnrol);
+      // Sent on hold and release, with `pending` empty too.
+      applyDeviceReEnrolEvent(community, deviceReEnrol);
+    });
     return;
   }
   // FX3: the community key we hold, current or waiting on a key holder.
   if ("keyStatus" in g) {
     const { community, status } = g.keyStatus;
-    if (communityState.communities[community]) {
+    const row = communityState.communities[community];
+    if (row && !row.withdrawn) {
       setCommunityState("communities", community, "keyStatus", status);
       refreshCommunityMembers(community);
     }
@@ -182,41 +200,9 @@ function applyGovernance(g: GovernanceEvent): void {
   }
 
   if ("channelsChanged" in g) {
-    const { community, channels, categories } = g.channelsChanged;
-    const c = communityState.communities[community];
-    if (!c) return;
-    // Preserve unread counts from existing channels
-    const unreadMap: Record<string, number> = {};
-    for (const ch of c.channels) {
-      unreadMap[ch.id] = ch.unreadCount;
-    }
-    setCommunityState(
-      "communities",
-      community,
-      "channels",
-      channels.map((ch) => ({
-        id: ch.id,
-        name: ch.name,
-        // Tier 1 calls it `kind`; the store calls it `type`.
-        type: ch.kind as "text" | "voice" | "announcement",
-        unreadCount: unreadMap[ch.id] ?? 0,
-        categoryId: ch.categoryId ?? undefined,
-        topic: ch.topic,
-        slowmodeSeconds: ch.slowmodeSeconds ?? undefined,
-        locked: ch.locked ?? false,
-        lockedReason: ch.lockedReason,
-      }))
-    );
-    setCommunityState(
-      "communities",
-      community,
-      "categories",
-      categories.map((cat) => ({
-        id: cat.id,
-        name: cat.name,
-        sortOrder: cat.sortOrder,
-      }))
-    );
+    // The overview carries the channel table, but the member-specific
+    // control reasons come from the Host's detailed view. Replace together.
+    readCommunityPermissions(g.channelsChanged.community, true);
     return;
   }
 
@@ -243,16 +229,9 @@ function applyGovernance(g: GovernanceEvent): void {
     return;
   }
 
-  if ("inviteCreated" in g) {
-    // Re-read the Host's list, which carries each invite's fingerprint
-    // (plan E7.15), when this window shows the invites.
-    const community = g.inviteCreated.community;
-    if (communityState.communityInvites[community] !== undefined) {
-      void commands
-        .listCommunityInvites(community)
-        .then((invites) => setCommunityState("communityInvites", community, invites))
-        .catch((e) => console.error("[Community] Failed to re-list invites:", e));
-    }
+  if ("inviteCreated" in g || "inviteJoinInboxChanged" in g) {
+    const { community } = "inviteCreated" in g ? g.inviteCreated : g.inviteJoinInboxChanged;
+    void handleListCommunityInvites(community, true);
     return;
   }
 

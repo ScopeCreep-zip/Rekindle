@@ -16,7 +16,7 @@ use rekindle_crypto::group::pseudonym::derive_community_pseudonym;
 use rekindle_governance_runtime::GovernanceRuntimeDeps as _;
 use rekindle_presence::community::Observed;
 use rekindle_records::port::OpenIntent;
-use rekindle_types::dht_layout::member_record::{BEAT, FRONTIER, OUTBOX, ROUTES};
+use rekindle_types::dht_layout::member_record::{BEAT, FRONTIER, GOV_HEAD, OUTBOX, ROUTES};
 use rekindle_types::id::PseudonymKey;
 use rekindle_utils::log_scrub::tag;
 
@@ -255,8 +255,8 @@ impl HostGovernance {
     /// community rebuilt when the read stored a head we lacked
     /// ([`HostGovernance::refresh_member_record`], which shares the ring
     /// change's (record, frontier seq) mark); an outbox (4) is diffed by
-    /// the channel outbox reader (plan E3.3); an op-log head (2) or a beat
-    /// (1) has no governance effect alone, so it is only recorded.
+    /// the channel outbox reader (plan E3.3). Our op-log head (2) goes to
+    /// the own-record watch. Other members' op-log heads are only recorded.
     async fn read_hinted(&self, community_id: &str, hint: HeadAdvanced) {
         let record = hint.member_record.as_str();
         if hint.subkey == FRONTIER {
@@ -287,6 +287,21 @@ impl HostGovernance {
             read.map(|(seq, _)| seq)
         } else if hint.subkey == ROUTES {
             self.read_member_routes(community_id, record, lease).await
+        } else if hint.subkey == GOV_HEAD
+            && self.community_of_own_record(record).as_deref() == Some(community_id)
+        {
+            // A network get can absorb Veilid's own-record notification.
+            // Use the pool's publishing get so an absorbed change still
+            // reaches the watch and its authenticated retirement check.
+            match self.record_port() {
+                Ok(port) => port
+                    .get(lease, GOV_HEAD, true)
+                    .await
+                    .ok()
+                    .flatten()
+                    .map(|value| u64::from(value.seq)),
+                Err(_) => None,
+            }
         } else {
             self.read_hinted_value(lease, hint.subkey)
                 .await

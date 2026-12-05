@@ -38,7 +38,8 @@
 //! their schema instead (`schemas/chain.capnp`), since nothing in them can
 //! grow but the page key, a record key's text.
 
-use rekindle_types::dht_layout::{member_record, prekeys, MAX_APP_MESSAGE_LEN, MAX_SUBKEY_SIZE};
+use rekindle_secrets::hpke;
+use rekindle_types::dht_layout::{join_inbox, member_record, prekeys, MAX_APP_MESSAGE_LEN, MAX_SUBKEY_SIZE};
 
 /// The traversal bound for a value of at most `max_bytes` packed bytes:
 /// four times that many bytes, as 8-byte words.
@@ -101,6 +102,10 @@ pub const COMMUNITY_ENVELOPE_BOUND: Bound = SIGNED_ENVELOPE_BOUND;
 /// `GovernanceEntry` (`community_governance.capnp`): carried inside a
 /// community envelope (bootstrap responses).
 pub const GOVERNANCE_ENTRY_BOUND: Bound = COMMUNITY_ENVELOPE_BOUND;
+
+/// A join inbox slot's packed locator, after its version byte and HPKE overhead.
+pub const JOIN_LOCATOR_BOUND: Bound =
+    Bound::packed(join_inbox::MAX_ENTRY_LEN - 1 - hpke::ENC_LEN - hpke::TAG_LEN);
 
 /// `VoicePacket` (`voice_packet.capnp`): one media datagram, an
 /// `app_message`.

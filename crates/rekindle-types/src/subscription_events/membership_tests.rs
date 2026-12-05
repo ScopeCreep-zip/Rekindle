@@ -20,6 +20,7 @@ fn a_forget_reaches_every_community_filter() {
     use crate::subscription_events::{EventScope, SubscriptionEvent, SubscriptionFilter};
     let event = SubscriptionEvent::Membership(MembershipEvent::Forgotten {
         community: "c".into(),
+        posting_disabled_reason: None,
     });
     assert_eq!(event.scope(), EventScope::Device);
     assert_eq!(event.community(), None);
@@ -46,6 +47,7 @@ fn a_removal_reason_round_trips() {
                 removed_by: Some("b".into()),
                 removed_by_name: Some("Ann".into()),
                 reason: Some("spam".into()),
+                posting_disabled_reason: None,
             }
         } else {
             MembershipEvent::Kicked {
@@ -54,6 +56,7 @@ fn a_removal_reason_round_trips() {
                 removed_by: None,
                 removed_by_name: None,
                 reason: Some("spam".into()),
+                posting_disabled_reason: None,
             }
         };
         let json = serde_json::to_value(&event).expect("serializes");

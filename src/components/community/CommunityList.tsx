@@ -7,7 +7,6 @@ interface CommunityListProps {
   selectedId?: string;
   onSelect: (id: string) => void;
   onSettings?: (id: string) => void;
-  onLeave?: (id: string) => void;
 }
 
 const CommunityList: Component<CommunityListProps> = (props) => {
@@ -58,15 +57,6 @@ const CommunityList: Component<CommunityListProps> = (props) => {
                   <SkinGlyph name="copy" class="context-menu-icon" />
                   Copy ID
                 </ContextMenu.Item>
-                <Show when={props.onLeave}>
-                  <ContextMenu.Item
-                    class="context-menu-item context-menu-item-danger"
-                    onSelect={() => props.onLeave!(community.id)}
-                  >
-                    <SkinGlyph name="logout" class="context-menu-icon" />
-                    Leave
-                  </ContextMenu.Item>
-                </Show>
               </ContextMenu.Content>
             </ContextMenu.Portal>
           </ContextMenu>

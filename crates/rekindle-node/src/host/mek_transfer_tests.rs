@@ -445,7 +445,7 @@ fn membership_events_about_c1(
             _ => None,
         })
         .filter(|m| match m {
-            MembershipEvent::Forgotten { community }
+            MembershipEvent::Forgotten { community, .. }
             | MembershipEvent::JoinWithdrawn { community, .. } => community == "c1",
             _ => false,
         })
@@ -468,7 +468,7 @@ async fn a_withdrawn_join_publishes_only_join_withdrawn() {
     host.governance()
         .forget_left_community(
             "c1",
-            crate::host::adapters::governance::HoldEnd::JoinWithdrawn(refused),
+            crate::host::adapters::governance::HoldEnd::JoinWithdrawn(refused, [0; 32]),
         )
         .await
         .expect("withdrawn");

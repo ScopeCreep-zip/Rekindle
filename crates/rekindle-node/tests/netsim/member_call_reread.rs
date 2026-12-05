@@ -418,6 +418,58 @@ async fn barrier_recovers_a_ring_peers_route_without_a_hint() {
 }
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_frontier_round_retries_a_verified_route_after_a_transient_timeout() {
+    use rekindle_governance_runtime::unlock_barrier::BarrierPhase;
+
+    let community = Community::of(2, 4433).await;
+    let caller = community.nodes[0].host.governance();
+    let record = record_of(&community, 1).await;
+    assert_eq!(
+        caller.netsim_barrier_round(&community.anchor).await,
+        Some(BarrierPhase::Passed)
+    );
+    let published = community.sim.network_get(&record, ROUTES).unwrap();
+    community.sim.fault(Fault::DropValueChanges {
+        node: 0,
+        key: record.clone(),
+        drop: true,
+    });
+    community.sim.fault(Fault::Unanswered {
+        node: 1,
+        unanswered: true,
+    });
+    assert_eq!(
+        caller.netsim_barrier_round(&community.anchor).await,
+        None,
+        "a known peer that did not answer cannot pass the barrier"
+    );
+    assert_eq!(
+        cached(&community, 1).await,
+        None,
+        "the route failed its call"
+    );
+    community.sim.fault(Fault::Unanswered {
+        node: 1,
+        unanswered: false,
+    });
+    assert_eq!(
+        caller.netsim_barrier_round(&community.anchor).await,
+        Some(BarrierPhase::Passed),
+        "the next round must be able to ask the only peer despite a capped M/6 re-read"
+    );
+    assert_eq!(
+        community.sim.network_get(&record, ROUTES).unwrap(),
+        published,
+        "the peer kept its existing route"
+    );
+    assert_eq!(
+        cached(&community, 1).await,
+        community.nodes[1].routes.own_blob(RouteClass::General),
+        "the verified route can carry traffic again after answering"
+    );
+}
+
+#[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn member_call_reread_rejects_a_late_read_and_probe_after_the_successor_dies() {
     use rekindle_presence::community::RouteVersion;
     use tokio::sync::oneshot;
