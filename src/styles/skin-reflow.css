@@ -162,12 +162,6 @@
     background-image: var(--reflow-art-disabled, var(--reflow-art));
   }
 
-  .skin-reflow .chat-peer-status {
-    flex-wrap: wrap;
-    block-size: auto;
-    min-block-size: var(--chrome-height);
-  }
-
   /* The window's content (its lists, the transcript) takes the room the
    * title, composer and actions leave, and no more: it shrinks to a usable
    * floor and scrolls inside, so the composer stays in view (Linux dp47:

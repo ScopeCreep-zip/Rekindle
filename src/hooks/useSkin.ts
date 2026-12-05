@@ -3,7 +3,7 @@ import { batch, createSignal, onCleanup } from "solid-js";
 import { subscribeSkinApplyFailed, subscribeSkinEvents } from "../ipc/channels";
 import { commands } from "../ipc/commands";
 import type { BrandGlyphName, SkinApplied, SkinApplyFailure } from "../ipc/commands/dto";
-import type { SkinLayoutSnapshot, SkinShell } from "../ipc/commands/dto_skin_tree";
+import type { CallControl, SkinLayoutSnapshot, SkinShell } from "../ipc/commands/dto_skin_tree";
 import { Channel } from "../ipc/invoke";
 import { errorMessage } from "../utils/error";
 import {
@@ -63,6 +63,23 @@ function setShells(next: SkinShell[]): void {
 /** The shown skin's outline for `window`, if it lays that window as a tree. */
 export function skinShell(window: SkinShell["window"]): SkinShell | undefined {
   return skinShells().find((s) => s.window === window && s.popup === undefined);
+}
+
+/** The Host matched this call action to an authored chat control. */
+export function skinAuthorsCall(control: CallControl): boolean {
+  return skinShell("chat")?.callControls?.includes(control) === true;
+}
+
+const groupCallActions = {
+  start: "groupStart",
+  join: "groupJoin",
+  end: "groupEnd",
+} as const;
+
+export function skinAuthorsGroupCall(control: keyof typeof groupCallActions | "cancel"): boolean {
+  return (
+    skinAuthorsCall(control) || (control !== "cancel" && skinAuthorsCall(groupCallActions[control]))
+  );
 }
 
 /** The shown skin's tree for its popup `name` (plan SK2-P1b), if it lays one. */

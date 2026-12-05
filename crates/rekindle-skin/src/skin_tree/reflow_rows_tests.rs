@@ -55,16 +55,20 @@ fn every_builtin_flow_is_usable_at_its_floor_below_its_authored_minimum() {
     assert_eq!(short, Vec::<String>::new());
 }
 
-/// The model reproduces the one reflowed body Linux measured (crit49:
-/// Symbiosis's group chat at 407 x 301, body 307 px).
+/// At the old 407 px width Symbiosis's compact layout reserves the full
+/// roster, action rows and transcript in its chat section.
 #[test]
-fn the_budget_matches_symbiosis_reflowed_group_chat() {
+fn the_budget_includes_symbiosis_reflowed_group_header() {
     let (_, shell) = shells()
         .into_iter()
         .find(|(p, s)| *p == "symbiosis" && s.window == SkinWindow::Chat)
         .unwrap();
     let flow = super::flow_of(shell.reflow.as_ref().unwrap(), &shell.root);
-    assert_eq!(flow.budget(407).height, 307);
+    use rekindle_types::dto::skin_reflow::ReflowSection;
+    assert!(flow
+        .budget(407)
+        .sections
+        .contains(&(ReflowSection::Content, 164)));
 }
 
 /// The lead (PR 54 item 2): the floor exists only for reflow below a
@@ -95,7 +99,7 @@ fn every_floor_is_within_its_authored_minimum_and_above_the_content_minimum() {
 /// buddy list to 435 x 354, the narrowest width its title row and actions
 /// hold within its 380 px; Symbiosis's buddy list to 240 x 382), and the
 /// others stop at their authored minimum (XGlow's buddy list at 287 x 379;
-/// Symbiosis's chat at its 407 x 293: narrower, its reflowed body would
+/// Symbiosis's chat at its 407 x 357: narrower, its reflowed body would
 /// not hold the conversation's 380 px content minimum).
 #[test]
 fn every_builtin_floor_is_pinned() {
@@ -114,34 +118,34 @@ fn every_builtin_floor_is_pinned() {
 /// Each built-in window's floor of its authored minimum, in pack order.
 const PINNED: [&str; 33] = [
     "symbiosis Main 240x382 of 368x555",
-    "symbiosis Chat 407x293 of 407x293",
+    "symbiosis Chat 407x357 of 407x357",
     "symbiosis Community 777x701 of 777x701",
     "xfire-classic Main 268x414 of 371x430",
-    "xfire-classic Chat 435x270 of 435x270",
+    "xfire-classic Chat 412x316 of 435x341",
     "xfire-classic Community 782x660 of 805x771",
     "combat Main 240x442 of 340x490",
-    "combat Chat 412x293 of 605x304",
+    "combat Chat 412x316 of 605x328",
     "combat Community 782x660 of 975x758",
     "onyx Main 388x320 of 388x320",
-    "onyx Chat 396x280 of 396x280",
+    "onyx Chat 396x298 of 396x298",
     "onyx Community 766x642 of 766x642",
     "spacecowboy Main 240x532 of 345x555",
-    "spacecowboy Chat 412x293 of 438x350",
+    "spacecowboy Chat 412x316 of 438x370",
     "spacecowboy Community 782x660 of 808x714",
     "stealthx Main 240x260 of 400x400",
-    "stealthx Chat 412x293 of 543x300",
+    "stealthx Chat 543x300 of 543x300",
     "stealthx Community 913x608 of 913x608",
     "total-chaos Main 435x354 of 470x380",
     "total-chaos Chat 412x293 of 480x380",
     "total-chaos Community 782x660 of 850x860",
     "xslimfire Main 243x472 of 342x492",
-    "xslimfire Chat 412x293 of 416x330",
+    "xslimfire Chat 412x316 of 416x330",
     "xslimfire Community 786x659 of 786x659",
     "alloy Main 299x414 of 376x430",
-    "alloy Chat 418x285 of 418x285",
+    "alloy Chat 418x314 of 418x314",
     "alloy Community 788x658 of 788x658",
     "simple-x Main 374x270 of 374x270",
-    "simple-x Chat 419x260 of 419x260",
+    "simple-x Chat 419x304 of 419x304",
     "simple-x Community 789x648 of 789x648",
     "xglow Main 287x379 of 287x379",
     "xglow Chat 407x348 of 407x348",

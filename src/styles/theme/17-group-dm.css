@@ -60,25 +60,47 @@
     gap: 8px;
   }
 
-  /* The member list wraps onto its own line, the window's width, when the
-     controls beside it would leave it less than 14em (a narrow window). */
+  /* The Host budgets the roster and actions as separate rows. */
   .group-chat-header {
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
+    flex: none;
+    flex-direction: column;
     gap: 4px 8px;
     padding: 4px 8px;
     background: var(--color-xfire-bg-dark);
   }
 
-  /* The pack's member strip holds one line. The title exposes every name
-     when the row has to ellipsize. */
-  .group-chat-members {
-    overflow: hidden;
-    flex: 1 1 14em;
-    min-width: 0;
+  .group-chat-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: inherit;
   }
 
+  .group-chat-header button {
+    flex: none;
+    min-block-size: 24px;
+  }
+
+  .group-chat-actions > * {
+    flex: none;
+    max-inline-size: 100%;
+  }
+
+  .group-chat-actions > .chat-disappearing .chat-disappearing-panel {
+    inset-inline: 0 auto;
+  }
+
+  .group-chat-members {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 62px), 1fr));
+    column-gap: 4px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  /* Each member stays on one line. The roster title gives the full names. */
   .group-chat-member {
     display: block;
     font-size: 11px;
@@ -92,7 +114,6 @@
      `button.secondary`: its colours, edge and button art), compact to the
      header (plan E7.7.7 e777n). */
   .group-chat-leave {
-    margin-left: auto;
     padding: 2px 8px;
     font-size: 10px;
   }
@@ -122,7 +143,7 @@
   }
 
   .group-chat-rename-input {
-    width: 14ch;
+    inline-size: 100%;
     padding: 1px 4px;
     font-size: 11px;
   }
@@ -143,6 +164,19 @@
     padding: 4px 8px;
     background: var(--color-xfire-bg-dark);
     border-top: 1px solid var(--color-xfire-border);
+  }
+
+  /* The idle lobby shares the header's flex line. A running lobby and
+     its controls get the full width on the next line. */
+  .group-chat-actions > .game-lobby {
+    padding: 0;
+    border: 0;
+  }
+
+  .group-chat-actions > .game-lobby:has(.game-lobby-title, .game-lobby-error) {
+    flex-basis: 100%;
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
   }
 
   .game-lobby-title,

@@ -9,7 +9,7 @@ test("direct chat lets the Host move its status row outside the authored transcr
   );
   assert.match(
     chat,
-    /<SlotMount slot="chatArea">\s*<SlotMount slot="directChatToolbar">\s*<div class="chat-peer-status">/
+    /<SlotMount slot="chatArea">\s*<SlotMount slot="directChatToolbar">\s*<section class="chat-peer-status" aria-label="Conversation controls">/
   );
   assert.match(chat, /<\/SlotMount>[\s\S]*<MessageList/);
 });

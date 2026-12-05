@@ -114,6 +114,8 @@ fn pack_of(bytes: &[u8]) -> Pack {
 // Checking the art under a branded box adds at most 13 image decodes
 // (Alloy) at these built-in sizes. It shares the decoded images with the
 // refusal pass, and still has no per-window-size measurements.
+// The chat call slot uses the toolbar's dim text. Sampling its backing
+// needs one fewer contrast call and decode in Symbiosis, Classic and Combat.
 const PINNED: [(&str, [u64; 8]); 11] = [
     ("symbiosis", [39220, 5817, 19277, 26, 0, 245_125, 124, 124]),
     (

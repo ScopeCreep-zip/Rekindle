@@ -103,6 +103,49 @@ async function menusShowXfire(): Promise<string[]> {
 const GROUP = `Brand Squad ${Date.now() % 100000}`;
 const COMMUNITY = `Brand Hall ${Date.now() % 100000}`;
 
+/** The group header's controls fit and receive their own pointer presses. */
+async function groupHeaderFindings(): Promise<string[]> {
+  return browser.execute(() => {
+    const header = document.querySelector<HTMLElement>(".group-chat-header");
+    if (!header) return ["missing group chat header"];
+    const leave = header.querySelector(".group-chat-leave");
+    if (!leave) return ["missing group Leave button"];
+
+    const box = header.getBoundingClientRect();
+    const faults: string[] = [];
+    if (header.scrollWidth > header.clientWidth || header.scrollHeight > header.clientHeight) {
+      faults.push("group chat header has scroll overflow");
+    }
+    const controls: { name: string; rect: DOMRect }[] = [];
+    for (const el of header.querySelectorAll("button, input, .group-chat-member")) {
+      if (!el.checkVisibility()) continue;
+      const rect = el.getBoundingClientRect();
+      const name = el.getAttribute("aria-label") || el.textContent?.trim() || el.tagName;
+      if (
+        rect.left < box.left - 1 ||
+        rect.right > box.right + 1 ||
+        rect.top < box.top - 1 ||
+        rect.bottom > box.bottom + 1
+      ) {
+        faults.push(`${name} extends outside the group header`);
+      }
+      const overlap = controls.find(
+        ({ rect: other }) =>
+          rect.left < other.right &&
+          rect.right > other.left &&
+          rect.top < other.bottom &&
+          rect.bottom > other.top
+      );
+      if (overlap) faults.push(`${name} overlaps ${overlap.name}`);
+      controls.push({ name, rect });
+      if (!el.matches("button, input")) continue;
+      const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      if (!el.contains(hit)) faults.push(`${name}'s centre misses its control`);
+    }
+    return faults;
+  });
+}
+
 /**
  * Where the window `browser` is in fails to draw the Rekindle mark on the
  * nodes `marks`, in each layout it can lay (ADR 0024): authored, then
@@ -117,6 +160,19 @@ async function markFindings(w: SkinWindow, file: string, marks: string[]): Promi
     await shot(`${file}-${w.label}-marks-${mode}`);
     for (const f of await marksUnbranded(marks)) found.push(`${w.label} ${mode}: ${f}`);
     for (const f of await controlsOutOfReach()) found.push(`${w.label} ${mode}: ${f}`);
+    if (w.label === "chat") {
+      const unnamed = await browser.execute(
+        () =>
+          Array.from(document.querySelectorAll(".chat-peer-status button")).filter(
+            (button) => button.checkVisibility() && !button.getAttribute("aria-label")?.trim()
+          ).length
+      );
+      if (unnamed > 0)
+        found.push(`${w.label} ${mode}: ${unnamed} chat toolbar buttons have no label`);
+    }
+    if (w.label === "group-chat") {
+      for (const f of await groupHeaderFindings()) found.push(`${w.label} ${mode}: ${f}`);
+    }
   };
   if (nativeWayland(browser)) {
     await waitUntil(
@@ -134,8 +190,7 @@ async function markFindings(w: SkinWindow, file: string, marks: string[]): Promi
   // ADR 0024: a window lays reflowed only below its validated minimum, and
   // the desktop holds it at its floor. Where the floor is that minimum (the
   // pack's reflow is not usable smaller, `pack_floor`), the window always
-  // lays authored: there is no reflowed layout to check (Linux #83 x11:
-  // Symbiosis's chat, floor = min 407x293).
+  // lays authored: there is no reflowed layout to check.
   if (!floorBelowMin(limits)) {
     console.log(
       `[branding] ${file} ${w.label}: floor ${limits.floor.width}x${limits.floor.height} is its minimum ${limits.min.width}x${limits.min.height}; it never lays reflowed, so only authored is checked`

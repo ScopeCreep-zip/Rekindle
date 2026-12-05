@@ -28,17 +28,3 @@ pub const VIEW_MIN: i32 = 160;
 pub const DRAG_BASIS: i32 = 64;
 /// The composer field (`flex: 1 1 10rem`, `min-block-size: 3rem`).
 pub const EDIT: (i32, i32) = (160, 48);
-/// A conversation's rows in its chat area: the group header (its
-/// padding and a line of bordered 26 px buttons, two lines wrapped),
-/// the lobby bar (its padding, its button and its top border), and the
-/// transcript's 4rem. Linux crit49: Symbiosis's reflowed group chat at
-/// 407 x 301 had a 307 px body (title 34, chat area 141, composer 60,
-/// actions 64, padding 8).
-pub const HEADER_LINE: i32 = 34;
-pub const HEADER_WRAPPED: i32 = 64;
-pub const LOBBY: i32 = 35;
-pub const TRANSCRIPT: i32 = 64;
-/// The narrowest chat area the group header keeps on one line (Linux
-/// crit49: one line in Symbiosis's reflowed 375 px; dom48b: wrapped
-/// in Onyx's 278 px).
-pub const HEADER_ONE_LINE: i32 = 360;

@@ -12,6 +12,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { browser } from "@wdio/globals";
 import { press, sleep, WAIT_MS, waitUntil } from "../walk/helpers.ts";
+import { voiceControlFindings, voiceControls } from "./chat_call_controls.ts";
 import { infoviewFindings } from "./infoview_checks.ts";
 import { shot } from "./shots.ts";
 import { ACCESSIBLE_VARIANT, BUILTIN_DIR, members } from "./skin-pack.ts";
@@ -319,6 +320,9 @@ export async function popupMarkFindings(
 ): Promise<string[]> {
   const found: string[] = [];
   await browser.switchToWindow(w.handle);
+  const chat = w.label === "chat" || w.label === "group-chat";
+  const ownerVoice = chat ? await voiceControls(browser) : [];
+  const popupVoice = new Map<string, string[]>();
   for (const id of await launchers()) {
     const why = `${file} ${w.label} ${id}`;
     await browser.switchToWindow(w.handle);
@@ -350,6 +354,7 @@ export async function popupMarkFindings(
       await sleep(500);
       await shot(`${file}-${w.label}-popup-${name || id}`);
       opened.add(`${w.label}:${name}`);
+      if (chat) popupVoice.set(name, await voiceControls(browser));
       // Every popup's refused buttons say why (CR1), in every pack: a
       // button the Host refuses here (a popup's Send away from its
       // conversation) is shown disabled, named, and carries the Host's
@@ -373,6 +378,11 @@ export async function popupMarkFindings(
     if (failed !== undefined) throw failed;
   }
   await browser.switchToWindow(w.handle);
+  if (chat) {
+    found.push(
+      ...voiceControlFindings(w.label, [...ownerVoice, ...Array.from(popupVoice.values()).flat()])
+    );
+  }
   return found;
 }
 

@@ -78,7 +78,7 @@ struct Size {
     min: (u16, u16),
 }
 
-const fn size(kind: WindowKind) -> Size {
+fn size(kind: WindowKind) -> Size {
     let (inner, min) = match kind {
         WindowKind::Login => ((380.0, 480.0), (340, 440)),
         // A framed window's minimum is its skin's floor (`floor::hold`,

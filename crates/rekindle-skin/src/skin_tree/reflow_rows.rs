@@ -375,14 +375,9 @@ fn mount(n: &ShellNode, avail: i32) -> Option<Item> {
         })
     };
     match n.role {
-        NodeRole::Slot(SlotKey::ChatArea) => {
-            let header = if avail >= size::HEADER_ONE_LINE {
-                size::HEADER_LINE
-            } else {
-                size::HEADER_WRAPPED
-            };
-            whole(header + size::LOBBY + size::TRANSCRIPT)
-        }
+        NodeRole::Slot(SlotKey::ChatArea) => whole(
+            crate::shape::chat_strip::height(avail) + i32::from(crate::shape::TRANSCRIPT_MINIMUM),
+        ),
         NodeRole::Slot(SlotKey::TypingNotice) => whole(0),
         NodeRole::Slot(SlotKey::ChatEdit) => Some(Item {
             w: size::EDIT.0,

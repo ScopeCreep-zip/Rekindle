@@ -226,6 +226,7 @@ pub fn stylesheet(bytes: &[u8], address: &str) -> Result<Stylesheet, SkinError> 
         &shape::css::companion_css(m, &images, &base)
             .ok_or_else(|| unreadable("companion frame"))?,
     );
+    shape::chat_strip::css(&mut css);
     Ok(Stylesheet {
         base: v.base,
         shells: shells(m, &trees, &shared, &base, &images)?,
@@ -266,6 +267,9 @@ fn shells(
                     let min = shape::authored_minimum(t.window, layout)
                         .ok_or_else(|| unreadable("no extent fits the authored content"))?;
                     let mut shell = tree.shell(t.window, min, own(&t.css));
+                    if t.window == SkinWindow::Chat {
+                        shell.call_controls = crate::skin_tree::call_controls::authored(layout);
+                    }
                     let reflow =
                         crate::skin_tree::reflow::serve(tree, &layout.popups, base, images);
                     for href in reflow.images() {
