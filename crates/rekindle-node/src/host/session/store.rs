@@ -408,10 +408,19 @@ pub async fn forget_membership(
     db: &DbHandle,
     vault: &VaultHandle,
     community_id: &str,
-) -> Result<(), String> {
+) -> Result<Vec<repo::outbox::Row>, String> {
     let (owner, db) = owner_and_db(session, db).ok_or("no identity is unlocked")?;
     let community = community_id.to_string();
-    db.call(move |conn| repo::communities::delete(conn, &owner, &community))
+    let cancelled = db
+        .call(move |conn| {
+            use crate::host::adapters::outbox::{cancel_community_work, MEMBERSHIP_ENDED};
+            let tx = conn.transaction()?;
+            let cancelled =
+                cancel_community_work(&tx, &owner, &community, false, MEMBERSHIP_ENDED)?;
+            repo::communities::delete(&tx, &owner, &community)?;
+            tx.commit()?;
+            Ok(cancelled)
+        })
         .await
         .map_err(|e| format!("community row: {e}"))?;
     {
@@ -434,5 +443,5 @@ pub async fn forget_membership(
     if let Some(s) = session.write().as_mut() {
         s.leave_community(community_id);
     }
-    Ok(())
+    Ok(cancelled)
 }

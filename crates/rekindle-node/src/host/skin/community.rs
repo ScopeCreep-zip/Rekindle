@@ -103,7 +103,7 @@ pub(crate) async fn load(
         .map()
         .read()
         .iter()
-        .filter(|(id, _)| only.is_none_or(|o| o == id.as_str()))
+        .filter(|(id, state)| !state.departing && only.is_none_or(|o| o == id.as_str()))
         .map(|(id, c)| (id.clone(), SkinCommunity::of(c)))
         .collect();
     let host = adapter(ctx);
@@ -159,6 +159,43 @@ pub(crate) const IN_VOICE: &str = "You're already in this voice channel. Press L
 pub(crate) const NOT_IN_VOICE: &str = "You're not in this community's voice channel.";
 pub(crate) const NO_SERVER: &str = "This community lists no game server to join.";
 const NOT_IN_CALL: &str = "You're not in a call or a voice channel.";
+
+/// Mapped presses that act on this community, its conversation or its peers.
+/// Used both to refuse a press and to draw the same refusal in any pack.
+pub(crate) const MEMBER_ACTIONS: &[A] = &[
+    A::ChatFriend,
+    A::ProfileFriend,
+    A::ViewProfile,
+    A::ShowSafetyNumber,
+    A::ShowGameInvite,
+    A::SendMessage,
+    A::SearchFor,
+    A::VoiceChat,
+    A::HostVoiceChat,
+    A::LeaveVoiceChat,
+    A::GroupVoiceChat,
+    A::HostGroupVoiceChat,
+    A::LeaveGroupVoiceChat,
+    A::CancelVoiceChat,
+    A::EndVoiceChat,
+    A::MuteSelf,
+    A::UnmuteSelf,
+    A::ShowVoiceWindow,
+    A::VideoChat,
+    A::JoinFriend,
+    A::HostGameLobby,
+    A::JoinGameLobby,
+    A::LeaveGameLobby,
+    A::LaunchGameLobby,
+    A::AddServer,
+    A::EnterRoom,
+    A::EnterAttachedRoom,
+    A::JoinRoom,
+    A::InviteUsersToRoom,
+    A::DeleteSelected,
+    A::OpenCommunity,
+    A::LeaveCommunity,
+];
 
 /// The voice channel Call joins: the selected channel when it is a voice
 /// channel, else the community's first.
@@ -238,6 +275,11 @@ pub(crate) fn verdict(
     };
     let in_any = inputs.in_call() || inputs.voice().is_some();
     let words = match capability {
+        C::LeaveVoiceChat | C::CancelVoiceChat | C::MuteSelf | C::UnmuteSelf | C::Profile
+            if view.is_none() =>
+        {
+            Some(NOT_MEMBER)
+        }
         C::VoiceChat | C::HostVoiceChat => match join_target(view, channel) {
             Err(why) => Some(why),
             Ok(target) if in_voice_here(Some(target)) => Some(IN_VOICE),
@@ -247,7 +289,6 @@ pub(crate) fn verdict(
             let words = server_target(view, server).err();
             return Some(words.map_or(CommunityVerdict::Holds, CommunityVerdict::Refused));
         }
-        C::LeaveVoiceChat | C::Profile if view.is_none() => Some(NOT_MEMBER),
         C::LeaveVoiceChat => (!in_voice_here(None)).then_some(NOT_IN_VOICE),
         C::CancelVoiceChat => Some("There's no outgoing call ringing to cancel."),
         C::MuteSelf | C::UnmuteSelf if !in_any => Some(NOT_IN_CALL),
@@ -292,6 +333,9 @@ pub(crate) fn map(action: &A, read: &CommunityRead) -> Option<Result<Mapped, Ipc
     let shell = |op| Ok(Mapped::Run(SkinRun::Shell(op)));
     let refused = |why: &str| Err(IpcResponse::error(409, why.to_owned()));
     let view = read.view.as_ref();
+    if view.is_none() && MEMBER_ACTIONS.contains(action) {
+        return Some(refused(NOT_MEMBER));
+    }
     Some(match action {
         A::VoiceChat | A::HostVoiceChat => match join_target(view, read.channel.as_deref()) {
             Ok(channel) => shell(ShellOp::Call(CallOp::JoinVoice {
@@ -313,7 +357,6 @@ pub(crate) fn map(action: &A, read: &CommunityRead) -> Option<Result<Mapped, Ipc
             },
             Err(why) => refused(&why),
         },
-        A::ViewProfile | A::ProfileFriend if view.is_none() => refused(NOT_MEMBER),
         A::ViewProfile | A::ProfileFriend => shell(ShellOp::OpenCommunityInfo {
             community: read.community.clone(),
         }),

@@ -4,7 +4,6 @@ import { isCancelled } from "../../ipc/commands/dto";
 import { asImageKind } from "../../ipc/commands/system";
 import {
   communityState,
-  dropCommunity,
   markMembersFailed,
   setCommunityMembers,
   setCommunityState,
@@ -309,7 +308,6 @@ export async function handlePlaySoundboard(
 export async function handleLeaveCommunity(communityId: string): Promise<void> {
   try {
     await commands.leaveCommunity(communityId);
-    dropCommunity(communityId);
   } catch (e) {
     // The Host's refusal in its words (a review cancelled is no error).
     if (isCancelled(e)) return;

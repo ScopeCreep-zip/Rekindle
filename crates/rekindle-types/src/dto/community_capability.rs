@@ -151,6 +151,7 @@ pub struct DeviceReEnrolControl {
     pub label: String,
     pub status_text: String,
     pub disabled_reason: Option<String>,
+    pub posting_disabled_reason: Option<String>,
 }
 
 impl DeviceReEnrolControl {
@@ -169,6 +170,8 @@ impl DeviceReEnrolControl {
             label: "Re-enrol this device".into(),
             status_text: status_text.into(),
             disabled_reason: disabled_reason.map(str::to_owned),
+            posting_disabled_reason: (status == DeviceStatus::NeedsReenrol)
+                .then(|| "Re-enrol this device to post here.".to_owned()),
         }
     }
 }

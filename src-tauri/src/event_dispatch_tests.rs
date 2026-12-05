@@ -21,6 +21,7 @@ fn sub(e: SubscriptionEvent) -> Audience {
 fn a_forget_reaches_every_window_holding_the_community_list() {
     let a = sub(SubscriptionEvent::Membership(MembershipEvent::Forgotten {
         community: REC.into(),
+        posting_disabled_reason: Some("You left this community.".into()),
     }));
     assert!(a.includes("buddy-list"));
     assert!(a.includes("community-3f1a9c0b7e2d4f6a"));

@@ -237,7 +237,7 @@
 '.profile-mutual-item' = { on = ["--color-xfire-bg-dark"] }
 '.typing-label' = { on = ["--color-xfire-bg-dark"] }
 '.message-input-emoji-btn' = { on = ["--color-xfire-bg-input"] }
-'.message-input-emoji-btn:hover' = { on = ["--color-xfire-bg-input"] }
+'.message-input-emoji-btn:hover:not(:disabled)' = { on = ["--color-xfire-bg-input"] }
 '.community-sidebar-header' = { on = ["--color-xfire-bg-dark"] }
 '.community-item' = { on = ["--color-xfire-accent 30% over --color-xfire-bg-dark", "--color-xfire-bg-dark"], on_hover = ["--color-xfire-overlay 5% over --color-xfire-accent 30% over --color-xfire-bg-dark", "--color-xfire-overlay 5% over --color-xfire-bg-dark"] }
 '.community-icon' = { on = ["--color-xfire-accent"] }
@@ -567,8 +567,8 @@
 '.attachment-card-pin-btn-active' = { on = ["--color-xfire-bg 88% over --color-xfire-bg-dark", "--color-xfire-bg 88% over --color-xfire-bg-panel"] }
 '.message-input-attach-btn' = { on = ["--color-xfire-bg-dark"] }
 '.message-input-mic-btn' = { on = ["--color-xfire-bg-dark"] }
-'.message-input-attach-btn:hover' = { on = ["--color-xfire-bg-dark"] }
-'.message-input-mic-btn:hover' = { on = ["--color-xfire-bg-dark"] }
+'.message-input-attach-btn:hover:not(:disabled)' = { on = ["--color-xfire-bg-dark"] }
+'.message-input-mic-btn:hover:not(:disabled)' = { on = ["--color-xfire-bg-dark"] }
 '.message-input-attach-btn:disabled' = { on = ["--color-xfire-bg-dark"] }
 '.message-input-mic-btn:disabled' = { on = ["--color-xfire-bg-dark"] }
 '.message-input-mic-btn-active' = { on = ["--color-xfire-bg-dark"] }
@@ -584,6 +584,7 @@
 '.governance-publication-pending' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg"] }
 '.governance-publication-failed' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg"] }
 '.community-device-notice' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg"] }
+'.community-device-notice.community-device-needs-reenrol' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg"] }
 '.message-forwarded-header' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
 '.message-forwarded-icon' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
 '.forward-dialog-title' = { on = ["--color-xfire-bg"] }

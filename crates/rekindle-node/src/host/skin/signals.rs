@@ -17,15 +17,16 @@ use std::sync::Arc;
 
 use rekindle_types::dto::skin_run::{CallTarget, SkinSelection};
 use rekindle_types::dto::skin_signals::{
-    DisableCause, DisableSignal, SkinSignalSet, EVERY_CAPABILITY,
+    CommunityActionRefusal, DisableCause, DisableSignal, SkinSignalSet, EVERY_CAPABILITY,
 };
 use rekindle_types::friend::FriendState;
 use rekindle_types::subscription_events::{
-    CallEvent, NetworkEvent, NotificationEvent, StreamFrame, SubscriptionEvent, SystemEvent,
-    TypingContext, TypingEvent, VoiceEvent, VoiceScope,
+    CallEvent, MembershipEvent, NetworkEvent, NotificationEvent, StreamFrame, SubscriptionEvent,
+    SystemEvent, TypingContext, TypingEvent, VoiceEvent, VoiceScope,
 };
 
 use super::capability::{refusal, Selected, SkinWorld};
+use super::community::{MEMBER_ACTIONS, NOT_MEMBER};
 pub(crate) use super::world::load_world;
 use crate::daemon::dispatch::DaemonContext;
 
@@ -144,6 +145,9 @@ impl Inputs {
             | SubscriptionEvent::Network(NetworkEvent::OwnRecordsChanged { .. })
             | SubscriptionEvent::Presence(_)
             | SubscriptionEvent::Friend(_)
+            | SubscriptionEvent::Membership(
+                MembershipEvent::Forgotten { .. } | MembershipEvent::SelfJoined { .. },
+            )
             | SubscriptionEvent::Transfer(_) => true,
             _ => false,
         }
@@ -319,6 +323,17 @@ pub(crate) fn compute(
         focused: inputs.focused.contains(window),
         disconnected: inputs.disconnected,
         new_notification: world.unread_alert,
+        community_action_refusal: match selected {
+            Selected::Community { community, .. }
+                if !world.community_views.contains_key(community) =>
+            {
+                Some(CommunityActionRefusal {
+                    actions: MEMBER_ACTIONS.to_vec(),
+                    reason: NOT_MEMBER.to_owned(),
+                })
+            }
+            _ => None,
+        },
         ..SkinSignalSet::default()
     };
     for capability in EVERY_CAPABILITY {

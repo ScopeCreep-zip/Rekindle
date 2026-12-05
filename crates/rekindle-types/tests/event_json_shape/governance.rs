@@ -20,6 +20,7 @@ pub const NAMES: &[&str] = &[
     "inviteUsed",
     "inviteRevoked",
     "inviteExpired",
+    "inviteJoinInboxChanged",
     "channelPermissionsChanged",
     "effectivePermissionsChanged",
     "governanceRebuilt",
@@ -43,6 +44,7 @@ pub fn variant_name(e: &GovernanceEvent) -> &'static str {
         GovernanceEvent::InviteUsed { .. } => "inviteUsed",
         GovernanceEvent::InviteRevoked { .. } => "inviteRevoked",
         GovernanceEvent::InviteExpired { .. } => "inviteExpired",
+        GovernanceEvent::InviteJoinInboxChanged { .. } => "inviteJoinInboxChanged",
         GovernanceEvent::ChannelPermissionsChanged { .. } => "channelPermissionsChanged",
         GovernanceEvent::EffectivePermissionsChanged { .. } => "effectivePermissionsChanged",
         GovernanceEvent::GovernanceRebuilt { .. } => "governanceRebuilt",
@@ -226,6 +228,9 @@ fn invites_and_subkeys() -> Vec<Sample> {
                     have: Some(3),
                     need: Some(4),
                     since_ms: Some(1_760_000_000_000),
+                    posting_disabled_reason: Some(
+                        "Waiting for the community key before posting.".into(),
+                    ),
                 },
             },
         ),
@@ -262,6 +267,13 @@ fn invites_and_subkeys() -> Vec<Sample> {
             GovernanceEvent::InviteExpired {
                 community: community(),
                 code_hash: invite_hash(),
+            },
+        ),
+        ev(
+            "inviteJoinInboxChanged",
+            GovernanceEvent::InviteJoinInboxChanged {
+                community: community(),
+                invite_id: "0a".repeat(16),
             },
         ),
         ev(

@@ -662,6 +662,7 @@
         "deviceReEnrol": {
           "disabledReason": null,
           "label": "Re-enrol this device",
+          "postingDisabledReason": "Re-enrol this device to post here.",
           "statusText": "This device can't post here until it is enrolled again."
         },
         "pending": [
@@ -789,6 +790,14 @@
       }
     }
   },
+  "governance.inviteJoinInboxChanged": {
+    "governance": {
+      "inviteJoinInboxChanged": {
+        "community": "VLD0:ggggggggggggggggggggggggggggggggggggggggggg",
+        "inviteId": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
+      }
+    }
+  },
   "governance.inviteRevoked": {
     "governance": {
       "inviteRevoked": {
@@ -813,6 +822,7 @@
         "status": {
           "have": 3,
           "need": 4,
+          "postingDisabledReason": "Waiting for the community key before posting.",
           "sinceMs": 1760000000000,
           "state": "pending"
         }
@@ -1405,6 +1415,7 @@
     "membership": {
       "banned": {
         "community": "VLD0:ggggggggggggggggggggggggggggggggggggggggggg",
+        "postingDisabledReason": null,
         "reason": "spam",
         "removedBy": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
         "removedByName": "Mod",
@@ -1415,7 +1426,8 @@
   "membership.forgotten": {
     "membership": {
       "forgotten": {
-        "community": "VLD0:ggggggggggggggggggggggggggggggggggggggggggg"
+        "community": "VLD0:ggggggggggggggggggggggggggggggggggggggggggg",
+        "postingDisabledReason": "You left this community."
       }
     }
   },
@@ -1442,8 +1454,10 @@
     "membership": {
       "joinWithdrawn": {
         "community": "VLD0:ggggggggggggggggggggggggggggggggggggggggggg",
+        "op": "1111111111111111111111111111111111111111111111111111111111111111",
+        "postingDisabledReason": "Posting is disabled because the join was refused.",
         "reason": "INVITE_USED_UP",
-        "reasonText": "The inviter refused this join. This invite has already been used. Ask for a new invite."
+        "reasonText": "This invite has already been used. Ask for a new invite."
       }
     }
   },
@@ -1464,6 +1478,7 @@
     "membership": {
       "kicked": {
         "community": "VLD0:ggggggggggggggggggggggggggggggggggggggggggg",
+        "postingDisabledReason": null,
         "reason": null,
         "removedBy": null,
         "removedByName": null,

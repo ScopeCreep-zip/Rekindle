@@ -305,6 +305,11 @@ async fn restore_copy_only_through_dee(community: &Community) {
         ),
         "Dee is the only answering ring peer and gives the copy a restored verdict"
     );
+    assert_eq!(
+        community.info(2).await["device_status"].as_str(),
+        Some("needsReenrol"),
+        "community info exposes the copy's typed readiness before it re-enrols"
+    );
 }
 
 async fn re_admit_original_and_test_routes(

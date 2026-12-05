@@ -1,3 +1,4 @@
+import { batch } from "solid-js";
 import { handleLoadExpressions } from "../../actions/community/lifecycle";
 import type { CommunityEvent } from "../../ipc/channels";
 import type { CommunitySubscriptionEvent } from "../../ipc/channels/community_subscription_events";
@@ -128,7 +129,13 @@ function applyMembershipRow(m: MembershipEvent, notices: boolean): void {
     if (c.myPseudonymKey === r.targetPseudonym) {
       // Our own removal, from the Host's merged governance (plan E3.2 S9):
       // the community stays as read-only history.
-      const removed = { banned, by: r.removedBy, byName: r.removedByName, reason: r.reason };
+      const removed = {
+        banned,
+        by: r.removedBy,
+        byName: r.removedByName,
+        reason: r.reason,
+        postingDisabledReason: r.postingDisabledReason,
+      };
       setCommunityState("communities", r.community, "removed", removed);
       if (notices) addToast(removalText(c.name, removed), "error");
       return;
@@ -207,13 +214,21 @@ function applyMembershipRow(m: MembershipEvent, notices: boolean): void {
   }
 }
 
-/** Membership events that write no community row: join progress, a
- *  withdrawn join, and our own removal (written on no row: the row goes). */
+/** Membership events that can be applied without reading a community row. */
 function applyMembershipNotice(m: MembershipEvent, notices: boolean): void {
   if ("forgotten" in m) {
-    // The Host forgot the community (LF1): drop its row and, when it was the
-    // shown one, the selection. Idempotent with the leave's own drop.
-    dropCommunity(m.forgotten.community);
+    // The Host forgot the community (LF1): drop its row and selection.
+    // A voluntary leave also tells the dedicated window what to show.
+    const { community, postingDisabledReason } = m.forgotten;
+    batch(() => {
+      if (postingDisabledReason)
+        setCommunityState("leftPostingReasons", community, postingDisabledReason);
+      dropCommunity(community);
+    });
+    return;
+  }
+  if ("selfJoined" in m) {
+    setCommunityState("leftPostingReasons", m.selfJoined.community, undefined);
     return;
   }
   // A join the inviter refused after it returned (plan JW, lead ruling):
@@ -222,13 +237,20 @@ function applyMembershipNotice(m: MembershipEvent, notices: boolean): void {
   // shows the withdrawal in place (its banner, a closed composer), so the
   // user sees why rather than a window going blank.
   if ("joinWithdrawn" in m) {
-    const { community, reasonText } = m.joinWithdrawn;
+    const { community, reasonText, op, postingDisabledReason } = m.joinWithdrawn;
     resetJoinProgress();
     if (notices) {
       dropCommunity(community);
       addToast(reasonText, "error");
     } else if (communityState.communities[community]) {
-      setCommunityState("communities", community, "withdrawn", { reasonText });
+      // The open window retains the row. Its key wait ends with the Host's
+      // withdrawal event.
+      setCommunityState("communities", community, {
+        withdrawn: { reasonText, op, postingDisabledReason },
+        catchUp: null,
+        deviceReEnrol: null,
+        keyStatus: null,
+      });
     }
     return;
   }

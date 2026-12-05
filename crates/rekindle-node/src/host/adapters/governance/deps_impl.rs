@@ -296,8 +296,9 @@ impl GovernanceRuntimeDeps for HostGovernance {
                 rekindle_types::subscription_events::GovernanceEvent::CatchUp {
                     community: community_id.to_owned(),
                     catching_up: view.catching_up,
+                    device_re_enrol: self
+                        .device_re_enrol_control(self.device_status(community_id), &view.pending),
                     pending: view.pending,
-                    device_re_enrol: self.device_re_enrol_control(self.device_status(community_id)),
                 },
             ),
         );

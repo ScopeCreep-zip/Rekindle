@@ -15,6 +15,8 @@ use rekindle_types::dto::community_capability::{
 };
 use rekindle_types::id::{ChannelId, PseudonymKey};
 
+use crate::host::community::{ChannelType, CommunityState};
+
 /// A member row's actions before we hold a pseudonym here.
 pub(super) const JOIN_UNFINISHED: &str = "You haven't finished joining this community yet.";
 /// Every control before the community's first merge.
@@ -67,6 +69,40 @@ pub(crate) fn channel_denied_of(
         .into_iter()
         .map(|(cap, denial)| (cap, denial_words(denial, now_secs)))
         .collect()
+}
+
+/// The controls of `channel` (hex) of `c` we may not use, with the Host's
+/// reasons (plan E3.2 S9); before the first merge every one.
+pub(super) fn channel_view_denied(
+    c: &CommunityState,
+    channel: &str,
+    channel_type: ChannelType,
+    lock: Option<&str>,
+    now_secs: u64,
+) -> rekindle_types::dto::community_capability::ChannelDeniedCapabilities {
+    use rekindle_types::dto::community_capability::ChannelCapability;
+    let me = c.my_pseudonym_key.as_deref().and_then(joined_pseudonym);
+    let id = ChannelId::from_hex(channel);
+    match (c.governance_state.as_ref(), me, id) {
+        (Some(gov), Some(me), Some(id)) => {
+            use rekindle_types::permissions::MANAGE_COMMUNITY;
+            let mut denied = channel_denied_of(&me, &id, gov, now_secs);
+            let posting_reason = lock.map(str::to_owned).or_else(|| {
+                if channel_type == ChannelType::Announcement {
+                    require_permissions(&me, None, gov, now_secs, MANAGE_COMMUNITY).err()
+                } else {
+                    None
+                }
+            });
+            if let Some(reason) = posting_reason {
+                denied.insert(ChannelCapability::SendMessages, reason);
+            }
+            denied
+        }
+        _ => (ChannelCapability::ALL.into_iter())
+            .map(|cap| (cap, NOT_LOADED.to_owned()))
+            .collect(),
+    }
 }
 
 /// Check every required bit and word each refusal from the same snapshot.
