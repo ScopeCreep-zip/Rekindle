@@ -56,13 +56,6 @@
     outline-offset: -2px;
   }
 
-  /* N2: a menu title's label over the pack's menu art. */
-  .skin-menu {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-
   /* N1: the name, in the field's box. */
   .skin-name {
     display: flex;
@@ -198,8 +191,10 @@
     background-color: var(--color-xfire-bg-secondary);
   }
 
-  /* A text-sized menu title's served max-content axis needs its caption
-   * in flow. Its absolute press parts and bitmap covers keep their boxes. */
+  /* N2: a menu title's label over the pack's menu art. A text-sized menu
+   * title's served max-content axis needs its caption in flow; its absolute
+   * press parts and bitmap covers keep their boxes. */
+  .skin-menu,
   .skin-tree [data-skin-role="menuTitle"]:has(> .skin-node-label:not([data-cover], .skin-node-glyph)) {
     display: flex;
     align-items: center;
