@@ -1,4 +1,4 @@
-//! Test-only work counters of [`crate::serve::stylesheet`]'s stages, the
+//! Test-only work counters for validation and [`crate::serve::stylesheet`]'s stages, the
 //! pattern of the title's `COL_EVALS` (`regions/title.rs`): each stage
 //! that walks window sizes, pixels or image bytes adds its steps on this
 //! thread, and `serve_tests.rs` holds every built-in's totals to bounds
@@ -82,4 +82,14 @@ pub(crate) fn measure(f: impl FnOnce()) -> Work {
         decodes,
         decoded_frames,
     }
+}
+
+thread_local! {
+    pub(crate) static TARGETS: Cell<u64> = const { Cell::new(0) };
+    pub(crate) static APART: Cell<u64> = const { Cell::new(0) };
+    pub(crate) static SILHOUETTES: Cell<u64> = const { Cell::new(0) };
+}
+
+pub(crate) fn geometry_calls() -> [u64; 3] {
+    [&TARGETS, &APART, &SILHOUETTES].map(|counter| counter.with(Cell::get))
 }

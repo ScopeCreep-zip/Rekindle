@@ -41,13 +41,9 @@ pub(crate) fn place(
     manifest: &mut SkinManifest,
     package: &Package<'_>,
 ) -> Result<Files, SkinError> {
-    if manifest.id != ID {
-        return Ok(Files::new());
-    }
-    let Some((_, pack)) = crate::builtin::find("builtin:total-chaos") else {
-        return Err(refuse("the registered Total Chaos archive"));
-    };
-    if !package.is_archive(pack.bytes) {
+    if !projects_status_art(manifest, package)
+        .ok_or_else(|| refuse("the registered Total Chaos archive"))?
+    {
         return Ok(Files::new());
     }
     let tree = manifest
@@ -55,9 +51,6 @@ pub(crate) fn place(
         .get_mut(&SkinWindow::Main)
         .and_then(|window| window.tree.as_mut())
         .ok_or_else(|| refuse("the imported main tree"))?;
-    if !tree.restored_status_controls.is_empty() {
-        return Ok(Files::new());
-    }
     let invalid = |error: ImportError| refuse(&error.to_string());
     let components = [tree::parse("components.xml", COMPONENTS).map_err(invalid)?];
     let layout = tree::parse("mainwindow.xml", LAYOUT).map_err(invalid)?;
@@ -69,6 +62,20 @@ pub(crate) fn place(
         &decode,
     )
     .map_err(invalid)
+}
+
+/// Whether this package still needs the legacy archive projection.
+pub(crate) fn projects_status_art(manifest: &SkinManifest, package: &Package<'_>) -> Option<bool> {
+    if manifest.id != ID {
+        return Some(false);
+    }
+    let (_, pack) = crate::builtin::find("builtin:total-chaos")?;
+    let restored = manifest
+        .windows
+        .get(&SkinWindow::Main)
+        .and_then(|window| window.tree.as_ref())
+        .is_some_and(|tree| !tree.restored_status_controls.is_empty());
+    Some(!restored && package.is_archive(pack.bytes))
 }
 
 fn refuse(expected: &str) -> SkinError {
