@@ -1,3 +1,4 @@
+import { batch } from "solid-js";
 import { commands } from "../../ipc/commands";
 import { isCommandError } from "../../ipc/commands/dto";
 import { eventAfter, readMark } from "../../stores/admission_events.store";
@@ -117,14 +118,25 @@ export async function handleLoadOlderMessages(
       beforeTimestamp,
       limit
     );
+    if (!Array.isArray(messages)) {
+      markMessagesWithdrawn(channelId, messages.withdrawn);
+      return false;
+    }
     if (messages.length === 0) return false;
     const mapped = transformMessages(messages);
     setCommunityState("channelMessages", channelId, (prev) => [...mapped, ...(prev ?? [])]);
     return messages.length >= limit;
-  } catch (e) {
-    console.error("Failed to load older messages:", e);
+  } catch {
+    console.error("Failed to load older messages");
     return false;
   }
+}
+
+function markMessagesWithdrawn(channelId: string, reason: string): void {
+  batch(() => {
+    setCommunityState("withdrawnChannelMessages", channelId, reason);
+    setCommunityState("channelMessages", channelId, []);
+  });
 }
 
 export async function handleLoadChannelMessages(channelId: string, limit: number): Promise<void> {
@@ -132,12 +144,17 @@ export async function handleLoadChannelMessages(channelId: string, limit: number
     const mark = readMark();
     setCommunityState("channelMessages", channelId, (rows) => rows ?? []);
     const messages = await commands.getChannelMessages(channelId, limit);
+    if (!Array.isArray(messages)) {
+      markMessagesWithdrawn(channelId, messages.withdrawn);
+      return;
+    }
+    setCommunityState("withdrawnChannelMessages", channelId, undefined);
     const mapped = transformMessages(messages);
     setCommunityState("channelMessages", channelId, (existing) =>
       mergeRead(existing ?? [], mapped, (m) => eventAfter(m.serverMessageId, mark))
     );
-  } catch (e) {
-    console.error("Failed to load channel messages:", e);
+  } catch {
+    console.error("Failed to load channel messages");
     addToast("Failed to load messages", "error");
   }
 }

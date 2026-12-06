@@ -1,6 +1,6 @@
 //! Channel commands.
 
-use rekindle_ipc::protocol::{ChannelMessageRequest, ChannelRequest};
+use rekindle_ipc::protocol::{ChannelMessageRequest, ChannelRequest, CommunityContentRead};
 use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, RichRequest};
 
 use crate::channel_message;
@@ -159,22 +159,24 @@ pub async fn dispatch(
             ..
         } => {
             let (anchor, channel_id) = resolve_channel(client, community, channel).await?;
-            let value = helpers::send(
-                client,
-                IpcRequest::Community(CommunityRequest::Messages(
-                    ChannelMessageRequest::ChannelMessages {
+            let read = client
+                .request_community_read::<ChannelMessageView>(IpcRequest::Community(
+                    CommunityRequest::Messages(ChannelMessageRequest::ChannelMessages {
                         channel: channel_id,
                         limit: u32::try_from(*limit).unwrap_or(u32::MAX),
-                    },
-                )),
-            )
-            .await?;
+                    }),
+                ))
+                .await?;
             if mode.is_structured() {
-                return format::print_structured(&value, mode);
+                return format::print_structured(&read, mode);
             }
-            let views: Vec<ChannelMessageView> = serde_json::from_value(value)?;
-            let names = channel_message::member_names(client, &anchor).await?;
-            channel_message::print_history(&views, &names)
+            match read {
+                CommunityContentRead::Rows(views) => {
+                    let names = channel_message::member_names(client, &anchor).await?;
+                    channel_message::print_history(&views, &names)
+                }
+                CommunityContentRead::Withdrawn { withdrawn } => format::print_text(&withdrawn),
+            }
         }
         ChannelCmd::EditMessage {
             community,

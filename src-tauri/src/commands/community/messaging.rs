@@ -1,5 +1,5 @@
 use rekindle_ipc::protocol::ChannelMessageRequest;
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest};
+use rekindle_ipc::protocol::{CommunityContentRead, CommunityRequest, IpcRequest};
 use rekindle_types::dto::{CommandError, Done};
 use tauri::State;
 
@@ -91,7 +91,7 @@ pub async fn get_channel_messages(
     channel_id: String,
     limit: u32,
     state: State<'_, SharedState>,
-) -> Result<Done<Vec<Message>>, CommandError> {
+) -> Result<Done<CommunityContentRead<Message>>, CommandError> {
     let request = IpcRequest::Community(CommunityRequest::Messages(
         ChannelMessageRequest::ChannelMessages {
             channel: channel_id,
@@ -110,7 +110,7 @@ pub async fn get_older_channel_messages(
     before_timestamp: u64,
     limit: u32,
     state: State<'_, SharedState>,
-) -> Result<Done<Vec<Message>>, CommandError> {
+) -> Result<Done<CommunityContentRead<Message>>, CommandError> {
     let request = IpcRequest::Community(CommunityRequest::Messages(
         ChannelMessageRequest::ChannelMessagesBefore {
             community: community_id,

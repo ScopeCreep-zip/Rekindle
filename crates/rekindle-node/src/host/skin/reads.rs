@@ -214,7 +214,12 @@ pub(crate) async fn load(
             match &selection {
                 Some(SkinSelection::Community { community, .. }) => {
                     let views = super::community::load(ctx, Some(community)).await;
-                    super::community::read(selection.as_ref(), |id| views.get(id).cloned())
+                    let mut read =
+                        super::community::read(selection.as_ref(), |id| views.get(id).cloned());
+                    if let Some(read) = &mut read {
+                        read.withdrawn = ctx.communities.is_withdrawn(community);
+                    }
+                    read
                 }
                 _ => None,
             }

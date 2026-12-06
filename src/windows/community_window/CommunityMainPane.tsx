@@ -30,6 +30,8 @@ import type { CommunityVm } from "./useCommunityWindow";
 /// composer). Reactive driven entirely off the `vm` view model.
 const CommunityMainPane: Component<{ vm: CommunityVm }> = (props) => {
   const vm = props.vm;
+  const hasWithdrawnHistory = () =>
+    communityState.withdrawnChannelMessages[vm.selectedChannelId()] !== undefined;
   // The inline topic editor. Opening it replaces the focused topic button, so
   // focus moves into its input rather than falling to the body (WCAG 2.4.3;
   // WAI-ARIA APG "Developing a Keyboard Interface", focus is never lost when
@@ -191,12 +193,15 @@ const CommunityMainPane: Component<{ vm: CommunityVm }> = (props) => {
                     </span>
                   </div>
                   <Show
-                    when={vm.isForumChannel()}
+                    when={vm.isForumChannel() && !hasWithdrawnHistory()}
                     fallback={
                       <Show
-                        when={vm.isStageChannel()}
+                        when={vm.isStageChannel() && !hasWithdrawnHistory()}
                         fallback={
-                          <Show when={vm.isVoiceChannel()} fallback={<ChannelChat vm={vm} />}>
+                          <Show
+                            when={vm.isVoiceChannel() && !hasWithdrawnHistory()}
+                            fallback={<ChannelChat vm={vm} />}
+                          >
                             <CallStage vm={vm} />
                           </Show>
                         }

@@ -31,11 +31,12 @@ pub async fn anchor(client: &DaemonClient, given: &str) -> anyhow::Result<String
 }
 
 pub async fn detail(client: &DaemonClient, given: &str) -> anyhow::Result<CommunityDetail> {
-    let anchor = anchor(client, given).await?;
     let value = helpers::send(
         client,
         IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityInfo { anchor },
+            LifecycleRequest::CommunityInfo {
+                anchor: given.to_owned(),
+            },
         )),
     )
     .await?;

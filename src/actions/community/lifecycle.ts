@@ -10,11 +10,7 @@ import {
 } from "../../stores/community.store";
 import { addToast } from "../../stores/toast.store";
 import { errorMessage } from "../../utils/error";
-import {
-  transformAutoModRule,
-  transformExpression,
-  transformMember,
-} from "../../utils/transformers";
+import { transformAutoModRule, transformExpression } from "../../utils/transformers";
 import { handleLoadUnreadCounts } from "./channels";
 
 /// Create a community. A refused create (a cancelled review, a node not
@@ -58,17 +54,17 @@ function loadJoinedCommunity(communityId: string): void {
 
 export function handleSelectCommunity(communityId: string): void {
   setCommunityState("activeCommunity", communityId);
-  // Fetch members for the selected community
   commands
     .getCommunityMembers(communityId)
     .then((members) => {
-      setCommunityMembers(communityId, members.map(transformMember));
+      setCommunityMembers(communityId, members);
     })
     .catch((e) => {
-      console.error("Failed to load community members:", e);
+      console.error("Failed to load community members");
       addToast("Failed to load members", "error");
       markMembersFailed(communityId, errorMessage(e));
     });
+  if (communityState.communities[communityId]?.withdrawn) return;
   // Refresh community details to ensure myPseudonymKey, roles, categories, and mekGeneration are current
   commands
     .getCommunityDetails()

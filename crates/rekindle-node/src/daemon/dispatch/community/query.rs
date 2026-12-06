@@ -3,7 +3,8 @@
 use std::collections::HashMap;
 
 use crate::daemon::DaemonState;
-use rekindle_ipc::protocol::IpcResponse;
+use rekindle_ipc::protocol::{CommunityContentRead, IpcResponse};
+use rekindle_types::dto::community::CommunityMemberView;
 
 use crate::daemon::dispatch::{state_error, DaemonContext};
 
@@ -208,15 +209,26 @@ pub(crate) async fn handle_members(
     if !state.can_query() {
         return state_error(state, "query");
     }
+    let withdrawn = || {
+        IpcResponse::ok(&CommunityContentRead::<CommunityMemberView>::Withdrawn {
+            withdrawn: "Members are unavailable because the join was refused.".into(),
+        })
+    };
     let membership = match ctx.resolve_community(anchor) {
         Ok(m) => m,
+        Err(IpcResponse::Error { code: 404, .. }) if ctx.communities.is_withdrawn(anchor) => {
+            return withdrawn();
+        }
         Err(e) => return e,
     };
-    match crate::daemon::dispatch::adapter(ctx)
+    let result = crate::daemon::dispatch::adapter(ctx)
         .community_members(&membership.anchor)
-        .await
-    {
-        Ok(members) => IpcResponse::ok(&members),
+        .await;
+    if ctx.communities.is_withdrawn(&membership.anchor) {
+        return withdrawn();
+    }
+    match result {
+        Ok(members) => IpcResponse::ok(&CommunityContentRead::Rows(members)),
         Err(e) => IpcResponse::error(500, e),
     }
 }

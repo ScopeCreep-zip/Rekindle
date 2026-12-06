@@ -9,19 +9,14 @@ import {
 } from "../../actions/community/lifecycle";
 import type { GovernanceEvent } from "../../ipc/channels/community_governance_events";
 import { commands } from "../../ipc/commands";
-import {
-  type Community,
-  communityState,
-  setCommunityMembers,
-  setCommunityState,
-} from "../../stores/community.store";
+import { type Community, communityState, setCommunityState } from "../../stores/community.store";
 import {
   applyDeviceReEnrolEvent,
   applyDeviceReEnrolRead,
   deviceReEnrolMark,
 } from "../../stores/device_reenrol.store";
 import { applySuccessorEvent } from "../../stores/successor.store";
-import { transformChannel, transformMember } from "../../utils/transformers";
+import { transformChannel } from "../../utils/transformers";
 import { withCommunity } from "./community_reread";
 import { refreshCommunityMembers } from "./members_refresh";
 
@@ -358,12 +353,7 @@ function applyGovernance(g: GovernanceEvent): void {
     const { community } = g.governanceRebuilt;
     readCommunityPermissions(community, true);
     // Also refresh members so the member list shows up
-    commands
-      .getCommunityMembers(community)
-      .then((members) => {
-        setCommunityMembers(community, members.map(transformMember));
-      })
-      .catch(() => {});
+    refreshCommunityMembers(community);
     void handleLoadExpressions(community);
     void handleLoadAutoModRules(community);
     if (communityState.activeCommunity === community && communityState.activeChannel) {

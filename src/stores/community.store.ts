@@ -146,9 +146,10 @@ export interface Role {
   exclusionGroup?: string;
 }
 
-import type { DeviceStatus } from "../ipc/commands/community";
+import type { communityCommands, DeviceStatus } from "../ipc/commands/community";
 // Declared once in the IPC layer, which mirrors the Rust contract.
 import type { SoundboardMeta } from "../ipc/commands/types";
+import { transformMember } from "../utils/transformers";
 
 export interface Expression {
   id: string;
@@ -348,6 +349,7 @@ interface CommunityState {
   activeCommunity: string | null;
   activeChannel: string | null;
   channelMessages: Record<string, Message[]>;
+  withdrawnChannelMessages: Partial<Record<string, string>>;
   channelThreads: Record<string, Thread[]>;
   threadMessages: Record<string, Message[]>;
   activeThread: string | null;
@@ -378,6 +380,7 @@ const [communityState, setCommunityState] = createStore<CommunityState>({
   activeCommunity: null,
   activeChannel: null,
   channelMessages: {},
+  withdrawnChannelMessages: {},
   channelThreads: {},
   threadMessages: {},
   activeThread: null,
@@ -398,7 +401,13 @@ export { communityState, setCommunityState };
  * of replacing it, and a context menu or profile open on that row stays
  * open across the re-reads a join, a rejoin or a role change sets off.
  */
-export function setCommunityMembers(community: string, members: Member[]): void {
+export function setCommunityMembers(
+  community: string,
+  read: Awaited<ReturnType<typeof communityCommands.getCommunityMembers>>
+): void {
+  const row = communityState.communities[community];
+  if (!row || (Array.isArray(read) && row.withdrawn)) return;
+  const members = Array.isArray(read) ? read.map(transformMember) : [];
   batch(() => {
     setCommunityState(
       "communities",
@@ -406,12 +415,17 @@ export function setCommunityMembers(community: string, members: Member[]): void 
       "members",
       reconcile(members, { key: "pseudonymKey" })
     );
-    setCommunityState("communities", community, "membersState", "known");
+    setCommunityState(
+      "communities",
+      community,
+      "membersState",
+      Array.isArray(read) ? "known" : read
+    );
   });
 }
 
 /** Whether a community's member list is the Host's yet (see `Community.membersState`). */
-export type MembersState = "loading" | "known" | { failed: string };
+export type MembersState = "loading" | "known" | { failed: string } | { withdrawn: string };
 
 /**
  * A member read for `community` failed with `reason`: shown only while no
@@ -420,7 +434,7 @@ export type MembersState = "loading" | "known" | { failed: string };
  */
 export function markMembersFailed(community: string, reason: string): void {
   const c = communityState.communities[community];
-  if (!c || c.membersState === "known") return;
+  if (!c || c.withdrawn || c.membersState === "known") return;
   setCommunityState("communities", community, "membersState", { failed: reason });
 }
 

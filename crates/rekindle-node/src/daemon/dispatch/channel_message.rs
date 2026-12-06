@@ -3,7 +3,8 @@
 
 use crate::daemon::DaemonState;
 use rekindle_ipc::protocol::ChannelMessageRequest;
-use rekindle_ipc::protocol::IpcResponse;
+use rekindle_ipc::protocol::{CommunityContentRead, IpcResponse};
+use rekindle_types::dto::channel_message::ChannelMessageView;
 
 use crate::host::adapters::channel::changes::MessageChange;
 use crate::host::adapters::channel::HostChannel;
@@ -181,6 +182,11 @@ pub(crate) async fn handle_read(
     if !state.can_query() {
         return state_error(state, "query");
     }
+    let withdrawn = || {
+        IpcResponse::ok(&CommunityContentRead::<ChannelMessageView>::Withdrawn {
+            withdrawn: "Messages are unavailable because the join was refused.".into(),
+        })
+    };
     let (community_id, channel, before, limit) = match request {
         ChannelMessageRequest::ChannelMessages { channel, limit } => {
             let Some(community_id) =
@@ -188,7 +194,11 @@ pub(crate) async fn handle_read(
                     ctx, &channel,
                 )
             else {
-                return IpcResponse::error(404, format!("channel '{channel}' not found"));
+                return if ctx.communities.is_withdrawn_channel(&channel) {
+                    withdrawn()
+                } else {
+                    IpcResponse::error(404, "Channel not found.")
+                };
             };
             (community_id, channel, None, limit)
         }
@@ -199,24 +209,28 @@ pub(crate) async fn handle_read(
             limit,
         } => match ctx.resolve_community(&community) {
             Ok(membership) => (membership.anchor, channel, Some(before_timestamp), limit),
+            Err(IpcResponse::Error { code: 404, .. })
+                if ctx.communities.is_withdrawn(&community) =>
+            {
+                return withdrawn();
+            }
             Err(e) => return e,
         },
         _ => return IpcResponse::error(400, "not a channel history request"),
     };
     let channel_adapter = crate::host::adapters::channel::HostChannel::new(ctx);
-    match channel_adapter
+    let result = channel_adapter
         .history(&community_id, &channel, before, limit)
-        .await
-    {
-        Ok(messages) => IpcResponse::ok(&messages),
-        Err(e) => {
-            let code = match e {
-                rekindle_channel::error::ChannelError::PermissionDenied(_) => 403,
-                rekindle_channel::error::ChannelError::ChannelNotFound(_)
-                | rekindle_channel::error::ChannelError::CommunityNotFound(_) => 404,
-                _ => 500,
-            };
-            IpcResponse::error(code, format!("channel history: {e}"))
-        }
+        .await;
+    if ctx.communities.is_withdrawn(&community_id) {
+        return withdrawn();
+    }
+    use rekindle_channel::error::ChannelError;
+    match result {
+        Ok(messages) => IpcResponse::ok(&CommunityContentRead::Rows(messages)),
+        Err(e @ ChannelError::PermissionDenied(_)) => IpcResponse::error(403, e.to_string()),
+        Err(ChannelError::ChannelNotFound(_)) => IpcResponse::error(404, "Channel not found."),
+        Err(ChannelError::CommunityNotFound(_)) => IpcResponse::error(404, "Community not found."),
+        Err(_) => IpcResponse::error(500, "Channel history could not be read."),
     }
 }

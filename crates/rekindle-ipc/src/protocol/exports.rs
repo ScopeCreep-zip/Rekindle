@@ -12,7 +12,7 @@ pub use super::community::{
 pub use super::group_dm::GroupDmRequest;
 pub use super::lane::Lane;
 pub use super::lobby::LobbyRequest;
-pub use super::response::{BusPayload, IpcResponse};
+pub use super::response::{BusPayload, CommunityContentRead, IpcResponse};
 pub use super::servers::ServersRequest;
 pub use super::transfer::TransferRequest;
 pub use rekindle_types::dto::infoview::InfoviewSubject;

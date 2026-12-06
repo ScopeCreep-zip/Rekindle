@@ -103,10 +103,7 @@ impl DaemonContext {
         if let Some(m) = session.community_by_name(target) {
             return Ok(m.clone());
         }
-        Err(IpcResponse::error(
-            404,
-            format!("community '{target}' not found"),
-        ))
+        Err(IpcResponse::error(404, "Community not found."))
     }
 }
 

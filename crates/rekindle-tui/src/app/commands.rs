@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use rekindle_ipc::protocol::{ChannelMessageRequest, LifecycleRequest};
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest};
+use rekindle_ipc::protocol::{CommunityContentRead, CommunityRequest, IpcRequest};
 use rekindle_types::display as dt;
 use rekindle_types::dto::channel_message::ChannelMessageView;
 use rekindle_types::dto::community::CommunityMemberView;
@@ -167,32 +167,30 @@ impl App {
         let channel = channel.to_string();
         tokio::spawn(async move {
             match client
-                .request_ok(IpcRequest::Community(CommunityRequest::Messages(
-                    ChannelMessageRequest::ChannelMessages {
+                .request_community_read::<ChannelMessageView>(IpcRequest::Community(
+                    CommunityRequest::Messages(ChannelMessageRequest::ChannelMessages {
                         channel: channel.clone(),
                         limit: 50,
-                    },
-                )))
+                    }),
+                ))
                 .await
             {
-                Ok(value) => match serde_json::from_value::<Vec<ChannelMessageView>>(value) {
-                    Ok(views) => {
-                        let messages = views.into_iter().map(message_row).collect();
-                        let _ = tx.send(Action::CommandComplete(Box::new(
-                            CommandResult::ChannelHistoryLoaded {
-                                community,
-                                channel,
-                                messages,
-                            },
-                        )));
-                    }
-                    Err(e) => {
-                        let _ = tx.send(Action::CommandFailed {
-                            context: "channel history parse".into(),
-                            error: e.to_string(),
-                        });
-                    }
-                },
+                Ok(CommunityContentRead::Rows(views)) => {
+                    let messages = views.into_iter().map(message_row).collect();
+                    let _ = tx.send(Action::CommandComplete(Box::new(
+                        CommandResult::ChannelHistoryLoaded {
+                            community,
+                            channel,
+                            messages,
+                        },
+                    )));
+                }
+                Ok(CommunityContentRead::Withdrawn { withdrawn }) => {
+                    let _ = tx.send(Action::ShowToast {
+                        message: withdrawn,
+                        level: ToastLevel::Info,
+                    });
+                }
                 Err(e) => report_failure(&tx, "channel history", e),
             }
         });
@@ -205,26 +203,24 @@ impl App {
         let community = community.to_string();
         tokio::spawn(async move {
             match client
-                .request_ok(IpcRequest::Community(CommunityRequest::Lifecycle(
-                    LifecycleRequest::CommunityMembers {
+                .request_community_read::<CommunityMemberView>(IpcRequest::Community(
+                    CommunityRequest::Lifecycle(LifecycleRequest::CommunityMembers {
                         anchor: community.clone(),
-                    },
-                )))
+                    }),
+                ))
                 .await
             {
-                Ok(value) => match serde_json::from_value::<Vec<CommunityMemberView>>(value) {
-                    Ok(members) => {
-                        let _ = tx.send(Action::CommandComplete(Box::new(
-                            CommandResult::CommunityMembersLoaded { community, members },
-                        )));
-                    }
-                    Err(e) => {
-                        let _ = tx.send(Action::CommandFailed {
-                            context: "community members parse".into(),
-                            error: e.to_string(),
-                        });
-                    }
-                },
+                Ok(CommunityContentRead::Rows(members)) => {
+                    let _ = tx.send(Action::CommandComplete(Box::new(
+                        CommandResult::CommunityMembersLoaded { community, members },
+                    )));
+                }
+                Ok(CommunityContentRead::Withdrawn { withdrawn }) => {
+                    let _ = tx.send(Action::ShowToast {
+                        message: withdrawn,
+                        level: ToastLevel::Info,
+                    });
+                }
                 Err(e) => report_failure(&tx, "community members", e),
             }
         });

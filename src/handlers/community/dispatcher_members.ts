@@ -3,12 +3,7 @@ import { handleLoadExpressions } from "../../actions/community/lifecycle";
 import type { CommunityEvent } from "../../ipc/channels";
 import type { CommunitySubscriptionEvent } from "../../ipc/channels/community_subscription_events";
 import { commands } from "../../ipc/commands";
-import {
-  communityState,
-  dropCommunity,
-  setCommunityMembers,
-  setCommunityState,
-} from "../../stores/community.store";
+import { communityState, dropCommunity, setCommunityState } from "../../stores/community.store";
 import {
   applyJoinProgress,
   type JoinStageStatus,
@@ -16,7 +11,6 @@ import {
 } from "../../stores/join.store";
 import { addToast } from "../../stores/toast.store";
 import { removalText } from "../../utils/removal_text";
-import { transformMember } from "../../utils/transformers";
 import { withCommunity } from "./community_reread";
 import { applyGovernanceEvent } from "./dispatcher_governance";
 import { refreshCommunityMembers, refreshForUnlistedMember } from "./members_refresh";
@@ -186,12 +180,7 @@ function applyMembershipRow(m: MembershipEvent, notices: boolean): void {
 
   if ("membersRefreshed" in m) {
     const { community } = m.membersRefreshed;
-    commands
-      .getCommunityMembers(community)
-      .then((members) => {
-        setCommunityMembers(community, members.map(transformMember));
-      })
-      .catch(() => {});
+    refreshCommunityMembers(community);
     return;
   }
 
@@ -251,6 +240,7 @@ function applyMembershipNotice(m: MembershipEvent, notices: boolean): void {
         deviceReEnrol: null,
         keyStatus: null,
       });
+      refreshCommunityMembers(community);
     }
     return;
   }
