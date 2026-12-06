@@ -49,9 +49,23 @@ struct AuthorLog {
 #[derive(Debug, Default)]
 pub struct WalkLogCache {
     logs: parking_lot::Mutex<HashMap<String, Arc<tokio::sync::Mutex<AuthorLog>>>>,
+    /// Whether a read short of the wanted entry runs the gap reads: set for
+    /// a join's walk, whose frontier names entries that exist (its walk
+    /// alone must not take a lagging head as the community's history).
+    reaching: bool,
 }
 
 impl WalkLogCache {
+    /// A cache for a join's walk: an op-log read that stops below the
+    /// wanted entry is retried with `read_log_reaching`'s gap reads.
+    #[must_use]
+    pub fn reaching() -> Self {
+        Self {
+            reaching: true,
+            ..Self::default()
+        }
+    }
+
     /// The entry at chain seq `seq` of `author_record`'s op log: from the
     /// cache when this walk has read it; else `read_after(cursor)` reads
     /// the entries after `cursor` (0 on the author's first fetch, the last
@@ -107,20 +121,28 @@ pub async fn fetch_from_log(
     let Some(seq) = op_ref.author_seq.checked_add(1) else {
         return Ok(None);
     };
+    let reaching = logs.reaching;
     logs.entry(record, seq, |cursor| async move {
-        let reached =
-            rekindle_records::chain::read_log_reaching_traced(port, record, GOV_HEAD, cursor, seq)
+        let read = if reaching {
+            let reached = rekindle_records::chain::read_log_reaching_traced(
+                port, record, GOV_HEAD, cursor, seq,
+            )
+            .await
+            .map_err(|e| GovernanceRuntimeError::Adapter(format!("read op log: {e}")))?;
+            tracing::debug!(
+                head_author_seq = seq - 1,
+                covered_from = cursor + 1,
+                covered_to = reached.read.last_seq,
+                head_seq = reached.head_seq,
+                reads = reached.reads,
+                "op log fetch"
+            );
+            reached.read
+        } else {
+            rekindle_records::chain::read_log_after(port, record, GOV_HEAD, cursor)
                 .await
-                .map_err(|e| GovernanceRuntimeError::Adapter(format!("read op log: {e}")))?;
-        let read = reached.read;
-        tracing::debug!(
-            head_author_seq = seq - 1,
-            covered_from = cursor + 1,
-            covered_to = read.last_seq,
-            head_seq = reached.head_seq,
-            reads = reached.reads,
-            "op log fetch"
-        );
+                .map_err(|e| GovernanceRuntimeError::Adapter(format!("read op log: {e}")))?
+        };
         Ok(LogRead {
             entries: read
                 .entries
@@ -162,9 +184,22 @@ pub async fn walk_seeded<D: GovernanceRuntimeDeps>(
     start: &[OpRef],
     seed: Vec<HeldOp>,
 ) -> Result<Vec<HeldOp>, GovernanceRuntimeError> {
-    let logs = WalkLogCache::default();
+    walk_seeded_with(deps, anchor, start, seed, &WalkLogCache::default()).await
+}
+
+/// [`walk_seeded`] through `logs` (a join's walk passes
+/// [`WalkLogCache::reaching`]).
+///
+/// # Errors
+/// A fetch failed.
+pub async fn walk_seeded_with<D: GovernanceRuntimeDeps>(
+    deps: &D,
+    anchor: &str,
+    start: &[OpRef],
+    seed: Vec<HeldOp>,
+    logs: &WalkLogCache,
+) -> Result<Vec<HeldOp>, GovernanceRuntimeError> {
     let verdicts = deps.op_verify_cache(anchor);
-    let logs = &logs;
     walk_from(anchor, start, seed, &verdicts, |op_ref| async move {
         fetch_held(deps, &op_ref, logs).await
     })

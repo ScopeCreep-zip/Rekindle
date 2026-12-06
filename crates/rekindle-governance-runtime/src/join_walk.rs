@@ -106,7 +106,14 @@ async fn full_walk<D: GovernanceRuntimeDeps>(
     frontier: &Frontier,
     own: Vec<HeldOp>,
 ) -> Result<WalkedSet, GovernanceRuntimeError> {
-    let held = op_walk::walk_seeded(deps, anchor, &frontier.heads, own).await?;
+    let held = op_walk::walk_seeded_with(
+        deps,
+        anchor,
+        &frontier.heads,
+        own,
+        &WalkLogCache::reaching(),
+    )
+    .await?;
     let mut set = op_log::verify_held_with(deps, anchor, &held);
     include_unresolved_heads(&mut set, frontier, None);
     let merged = merge::merge_outcome(cert, &set.ops);
@@ -149,7 +156,7 @@ pub async fn walk_for_join<D: GovernanceRuntimeDeps>(
         .filter(|h| !in_the_cut(&h.snapshot, &joiner))
         .collect();
     let snapshots: Vec<CutSnapshot> = hints.iter().map(|h| h.snapshot.clone()).collect();
-    let logs = WalkLogCache::default();
+    let logs = WalkLogCache::reaching();
     let logs = &logs;
     let resumed = resume_newest(cert, &snapshots, frontier, |index| {
         let snap = &snapshots[index];
