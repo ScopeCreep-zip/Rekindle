@@ -74,6 +74,7 @@ describe("the community notice follows a restored device through re-enrolment (S
     await expect(availableEnrol).toBeEnabled();
     await expect(availableEnrol).toHaveAttribute("aria-disabled", "false");
     const availableOpacity = Number((await availableEnrol.getCSSProperty("opacity")).value);
+    await expectPostingDisabled("Re-enrol this device to post here.");
     await shot("community-needs-reenrol-notice-available");
 
     // The re-enrolment is committed while the unlock barrier cannot pass:
@@ -111,8 +112,12 @@ describe("the community notice follows a restored device through re-enrolment (S
     expect(visibleText.split(heldReason)).toHaveLength(2);
     expect(visibleText).not.toContain(availableNotice);
     expect(visibleText).not.toContain("Re-enrolling this device");
+    const heldPostingReason = "You can post here once the waiting re-enrolment catches up.";
+    const heldComposer = await browser.$("textarea.message-input-field");
+    await expect(heldComposer).toHaveAttribute("placeholder", heldPostingReason);
+    await expect(heldComposer).toHaveAttribute("aria-description", heldPostingReason);
     await shot("community-needs-reenrol-notice-held");
-    await expectPostingDisabled("Re-enrol this device to post here.");
+    await expectPostingDisabled(heldPostingReason);
     await shot("catch-up-reenrolling");
 
     // The ring peers return: the barrier passes, the op signs and lands.

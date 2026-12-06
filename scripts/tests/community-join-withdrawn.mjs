@@ -241,10 +241,7 @@ test("the Host withdrawal ends the open window's key wait even if another key st
   assert.equal(row.catchUp, null);
   assert.equal(row.deviceReEnrol, null);
   viewStore.setCommunityState("communities", community, row);
-  assert.doesNotMatch(
-    renderMainPane(community),
-    /community-device-enrol|This device is enrolled/
-  );
+  assert.doesNotMatch(renderMainPane(community), /community-device-enrol|This device is enrolled/);
 });
 
 test("a voluntary departure drops the row and publishes a terminal posting reason", () => {
@@ -270,6 +267,8 @@ test("the left composer dims every control and references the single departure n
 test("the composer and Send share the Host's posting reason through device catch-up", () => {
   const community = "reenrol";
   const reason = "Re-enrol this device to post here.";
+  const heldPostingReason = "You can post here once the waiting re-enrolment catches up.";
+  const heldNotice = "A re-enrolment for this device is already waiting for catch-up.";
   const enrolled = {
     label: "Re-enrol this device",
     statusText: "This device is enrolled.",
@@ -304,18 +303,25 @@ test("the composer and Send share the Host's posting reason through device catch
   };
   const available = mainPane();
   assert.match(available, /community-device-needs-reenrol/);
-  assert.match(available, /class="form-btn-secondary community-device-enrol" aria-disabled="false"/);
+  assert.match(
+    available,
+    /class="form-btn-secondary community-device-enrol" aria-disabled="false"/
+  );
   catchUp({
     ...needsReenrol,
-    disabledReason: "Re-enrolment is held.",
-    notice: { text: "Re-enrolment is held.", tone: "normal", actionAvailable: false },
+    disabledReason: heldNotice,
+    postingDisabledReason: heldPostingReason,
+    notice: { text: heldNotice, tone: "normal", actionAvailable: false },
   });
-  assertComposerBlocked(communityState.communities[community], undefined, reason);
+  assertComposerBlocked(communityState.communities[community], undefined, heldPostingReason);
   const status = mainPane();
   assert.match(status, /class="form-btn-secondary community-device-enrol" disabled /);
   assert.match(status, /aria-disabled="true"/);
   assert.match(status, /aria-describedby="community-device-status-notice"/);
-  assert.match(status, /id="community-device-status-notice"[^>]*>Re-enrolment is held\./);
+  assert.match(
+    status,
+    /id="community-device-status-notice"[^>]*>A re-enrolment for this device is already waiting for catch-up\./
+  );
   assert.doesNotMatch(status, /community-device-needs-reenrol/);
   assert.ok(!status.includes(needsReenrol.statusText));
   catchUp(enrolled);

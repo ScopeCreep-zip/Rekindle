@@ -9,7 +9,9 @@ use rekindle_governance_runtime::device_signer::{self, OwnDevice};
 use rekindle_governance_runtime::{device_ops, GovernanceRuntimeError, OpOutcome};
 use rekindle_types::display_catch_up::{PendingGovKind, PendingGovOp};
 use rekindle_types::dto::community::DeviceStatus;
-use rekindle_types::dto::community_capability::{DeviceReEnrolControl, DEVICE_RE_ENROL_HELD};
+use rekindle_types::dto::community_capability::{
+    DeviceReEnrolBlock, DeviceReEnrolControl, DEVICE_RE_ENROL_HELD,
+};
 use rekindle_types::id::PseudonymKey;
 
 use super::HostGovernance;
@@ -38,7 +40,7 @@ impl HostGovernance {
         }
     }
 
-    /// Project the Settings control and main-pane notice for reads and
+    /// Project the posting block, Settings control, and notice for reads and
     /// catch-up events. A held approval gates the action across communities.
     pub(super) fn device_re_enrol_control(
         &self,
@@ -50,16 +52,18 @@ impl HostGovernance {
             .iter()
             .any(|op| op.kind == PendingGovKind::DeviceReEnrol)
         {
-            return DeviceReEnrolControl::new(status, Some(DEVICE_RE_ENROL_HELD));
+            return DeviceReEnrolControl::new(status, Some(DeviceReEnrolBlock::Held));
         }
         let blocked = self
             .require_no_held_re_enrol()
             .err()
             .map(|error| match error {
-                GovernanceRuntimeError::DeviceActRefused(reason) => reason.to_owned(),
-                error => error.to_string(),
+                GovernanceRuntimeError::DeviceActRefused(DEVICE_RE_ENROL_HELD) => {
+                    DeviceReEnrolBlock::Held
+                }
+                _ => DeviceReEnrolBlock::Unavailable,
             });
-        DeviceReEnrolControl::new(status, blocked.as_deref())
+        DeviceReEnrolControl::new(status, blocked)
     }
 
     /// The unlock catch-up's device check (ADR 0022 rule 4, lead decision

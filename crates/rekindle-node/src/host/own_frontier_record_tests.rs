@@ -398,6 +398,10 @@ async fn a_held_device_re_enrol_disables_the_control_and_refuses_a_second_commit
     let before = device_re_enrol_view(&host).await;
     assert_eq!(before.device_status, DeviceStatus::NeedsReenrol);
     assert_eq!(before.device_re_enrol.disabled_reason, None);
+    assert_eq!(
+        before.device_re_enrol.posting_disabled_reason.as_deref(),
+        Some("Re-enrol this device to post here.")
+    );
     let notice = |control: &DeviceReEnrolControl| {
         serde_json::to_value(control)
             .unwrap()
@@ -456,11 +460,16 @@ async fn a_held_device_re_enrol_disables_the_control_and_refuses_a_second_commit
             "actionAvailable": false,
         }))
     );
+    assert_eq!(
+        held.device_re_enrol.posting_disabled_reason.as_deref(),
+        Some("You can post here once the waiting re-enrolment catches up.")
+    );
     let held_update =
         next_re_enrol_control(&mut events, FRONTIER_COMMUNITY, Some(DEVICE_RE_ENROL_HELD)).await;
     assert_eq!(held_update, held.device_re_enrol);
     let other_held = next_re_enrol_control(&mut events, "c2", Some(DEVICE_RE_ENROL_HELD)).await;
     assert_eq!(notice(&other_held), Some(serde_json::Value::Null));
+    assert_eq!(other_held.posting_disabled_reason, None);
     assert_eq!(
         other_held.disabled_reason.as_deref(),
         Some(DEVICE_RE_ENROL_HELD)
@@ -516,6 +525,7 @@ async fn a_held_device_re_enrol_disables_the_control_and_refuses_a_second_commit
         Some("This device is enrolled.")
     );
     assert_eq!(notice(&other_released), Some(serde_json::Value::Null));
+    assert_eq!(other_released.posting_disabled_reason, None);
     let released = device_re_enrol_view(&host).await;
     assert_eq!(released.device_status, before.device_status);
     assert_eq!(released.device_re_enrol, before.device_re_enrol);
