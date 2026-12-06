@@ -22,6 +22,8 @@ const LEASED_RECORD: &str = "record-a";
 struct TestDht {
     watches: AtomicU32,
     opens: AtomicU32,
+    gets: AtomicU32,
+    retry_get: bool,
     open_failures: u32,
     open_failure_kind: Option<DhtErrorKind>,
     open_delay: Duration,
@@ -93,7 +95,20 @@ impl DhtBackend for TestDht {
         _subkey: u32,
         _force_refresh: bool,
     ) -> Result<Option<RecordValue>, DhtCallError> {
-        Ok(None)
+        if !self.retry_get {
+            return Ok(None);
+        }
+        if self.gets.fetch_add(1, Ordering::SeqCst) == 0 {
+            return Err(DhtCallError {
+                kind: DhtErrorKind::TryAgain,
+                message: "get failed once".into(),
+            });
+        }
+        Ok(Some(RecordValue {
+            seq: 1,
+            data: b"value".to_vec(),
+            writer: "writer".into(),
+        }))
     }
 
     async fn get_newest(
@@ -166,6 +181,13 @@ impl DhtBackend for TestDht {
 
 fn pool_on(backend: Arc<TestDht>) -> Arc<RecordPool> {
     let (_ready_tx, ready) = tokio::sync::watch::channel(true);
+    pool_with_readiness(backend, ready)
+}
+
+fn pool_with_readiness(
+    backend: Arc<TestDht>,
+    ready: tokio::sync::watch::Receiver<bool>,
+) -> Arc<RecordPool> {
     RecordPool::new(
         backend,
         SessionScope::new("pool test", Arc::new(|_| {})),
@@ -173,6 +195,47 @@ fn pool_on(backend: Arc<TestDht>) -> Arc<RecordPool> {
         RecordCloser::new(),
         Arc::new(|_| {}),
     )
+}
+
+#[tokio::test(start_paused = true)]
+async fn read_retries_try_again_without_a_readiness_update() {
+    let (_ready_tx, ready) = tokio::sync::watch::channel(false);
+    assert_read_retried_within_budget(ready).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn read_retries_try_again_after_the_readiness_sender_closes() {
+    let (ready_tx, ready) = tokio::sync::watch::channel(false);
+    drop(ready_tx);
+    assert_read_retried_within_budget(ready).await;
+}
+
+async fn assert_read_retried_within_budget(ready: tokio::sync::watch::Receiver<bool>) {
+    let backend = Arc::new(TestDht {
+        retry_get: true,
+        ..TestDht::default()
+    });
+    let pool = pool_with_readiness(Arc::clone(&backend), ready);
+    let lease = pool
+        .acquire(LEASED_RECORD, None, OpenIntent::Hold)
+        .await
+        .expect("open");
+    let started = tokio::time::Instant::now();
+    let result = pool.get(lease, 0, true).await;
+
+    assert_eq!(
+        result,
+        Ok(Some(RecordValue {
+            seq: 1,
+            data: b"value".to_vec(),
+            writer: "writer".into(),
+        })),
+        "read retry at {:?}",
+        started.elapsed()
+    );
+    assert_eq!(backend.gets.load(Ordering::SeqCst), 2);
+    assert_eq!(started.elapsed(), Duration::from_secs(1));
+    assert!(started.elapsed() < crate::RETRY_BUDGET);
 }
 
 fn death() -> ValueChange {

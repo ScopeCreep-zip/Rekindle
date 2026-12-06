@@ -110,14 +110,9 @@ impl RecordPool {
                 return Err(retry_expired(name, error.kind));
             }
             tracing::debug!(name, %error, "transient DHT failure; retrying");
-            let wait = async {
-                if *ready.borrow() {
-                    tokio::time::sleep(RETRY_DELAY).await;
-                    Ok(())
-                } else {
-                    ready.wait_for(|r| *r).await.map(drop)
-                }
-            };
+            // Readiness can wake a retry early. A transient error can clear
+            // without an attachment update, so always schedule a retry.
+            let unready = !*ready.borrow();
             let waits = self.waits.lock().clone();
             tokio::select! {
                 biased;
@@ -125,9 +120,8 @@ impl RecordPool {
                 () = tokio::time::sleep_until(budget.deadline) => {
                     return Err(retry_expired(name, error.kind));
                 }
-                result = wait => {
-                    result.map_err(|_| DhtCallError::shutdown())?;
-                }
+                () = tokio::time::sleep(RETRY_DELAY) => {}
+                Ok(_) = ready.wait_for(|r| *r), if unready => {}
             }
         }
     }

@@ -21,9 +21,9 @@
 //!   `Offline`, as it does Veilid's `TryAgain`. Writes
 //!   are not retried here: the outbox owns durability (D22).
 //! - **One retry layer.** Opens, reads and inspects retry `TryAgain`,
-//!   `KeyNotFound`, `TransactionNotFound` and confirmed local route loss, waiting for
-//!   `public_internet_ready`, within a 30 s budget (VeilidChat
-//!   `DHTRetryStrategy`). Nothing above the pool retries.
+//!   `KeyNotFound`, `TransactionNotFound` and confirmed local route loss within
+//!   a 30 s budget. Retries wait one second or wake early when
+//!   `public_internet_ready` turns true. Nothing above the pool retries.
 //! - **One watch-death owner.** [`RecordPool::on_value_change`] re-arms a
 //!   dead watch while a lease still watches it, with backoff and
 //!   forgiveness. The return value of `watch_dht_values` is never read
