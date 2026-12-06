@@ -5,24 +5,24 @@
       "id": "game-lobby-shown-check-window",
       "spec": "peers/game-lobby.e2e.ts",
       "test": "Alice is shown in a game: a process the game DB names runs, detection and showing on",
-      "signature": "^Bob never saw Alice playing ",
-      "cause": "The check reads .buddy-item in whichever window Bob has (the group window), not his buddy list; Bob held the game 1.3 s after Alice wrote it (not a product defect).",
+      "signature": "^Bob never saw Alice playing .+$",
+      "cause": "The check reads .buddy-item in whichever window Bob has (the group window), not his buddy list; Bob held the game 1.3 s after Alice wrote it (not a product defect). The hosting cases after it fail from it.",
       "owner": "wt/lobby-host-event (trunk-defect 18)",
       "platform": "linux",
       "rate": "seen on the 2026-12-06 trunk-line proofs (Linux)",
-      "cascade": false,
+      "cascade": true,
       "confirmed": true
     },
     {
       "id": "game-lobby-card-reply",
       "spec": "peers/game-lobby.e2e.ts",
-      "test": "Bob's card offers Join, the others refused with the Host's reasons",
-      "signature": "^\\.game-lobby-title not displayed after \\d+ ms$",
-      "cause": "The lobby card takes a write's {status:\"ok\"} reply as the lobby and fails on .allowed, so the card never renders.",
+      "test": "Alice hosts from the group window: her card refuses Join and Leave, and Launch until someone joins",
+      "signature": "^(no \\.game-lobby button containing \"Host a game lobby\" after \\d+ ms|\\.game-lobby-title not displayed after \\d+ ms)$",
+      "cause": "The lobby card takes a write's {status:\"ok\"} reply as the lobby and fails on .allowed, so the card never renders (no Host button, or no title); the spec's later cases fail from it.",
       "owner": "wt/lobby-host-event (trunk-defect 1)",
       "platform": "linux",
       "rate": "seen on the 2026-12-06 trunk-line proofs (Linux)",
-      "cascade": false,
+      "cascade": true,
       "confirmed": true
     },
     {
@@ -42,12 +42,12 @@
       "spec": "devices/call-end.e2e.ts",
       "test": "alice calls bob and bob answers",
       "signature": "^the call never connected; the window says: ",
-      "cause": "The spec waits for .active-call-panel in the DM window; the panel mounts only in the call- window.",
+      "cause": "The spec waits for .active-call-panel in the DM window; the panel mounts only in the call- window. The spec's later cases fail from it.",
       "owner": "wt/e2e-call-end (trunk-defect 2)",
       "platform": "linux",
-      "rate": "seen on the 2026-12-06 trunk-line proofs (Linux)",
-      "cascade": false,
-      "confirmed": false
+      "rate": "every run of trunk's spec on #91's proof (Linux)",
+      "cascade": true,
+      "confirmed": true
     },
     {
       "id": "call-end-offer-dead-route",
