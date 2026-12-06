@@ -487,12 +487,16 @@ impl HostGovernance {
             .ctx
             .require_owner()
             .map_err(|_| "no identity is unlocked")?;
-        let db = self.ctx.db.current().map_err(|e| e.to_string())?;
+        let db = self
+            .ctx
+            .db
+            .current()
+            .map_err(|_| "The member list is unavailable.")?;
         let cid = community.to_owned();
         let rows = db
             .call(move |conn| rekindle_db::repo::members::roster(conn, &owner, &cid))
             .await
-            .map_err(|e| format!("community members: {e}"))?;
+            .map_err(|_| "The member list could not be read.")?;
         let my_status = beat_view::own_shown(&self.ctx).as_wire_str().to_owned();
         let now = self.ctx.clock.now_secs();
         // Bans, removals and timeouts are the merged governance's (plan

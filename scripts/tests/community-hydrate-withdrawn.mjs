@@ -5,6 +5,9 @@ import { createServer } from "vite";
 
 const id = "withdrawn-community";
 const reasonText = "This invite has already been used. Ask for a new invite.";
+const membersReason = "Members are unavailable because the join was refused.";
+const messagesReason = "Messages are unavailable because the join was refused.";
+const channel = "general";
 const stubRoot = "https://community-hydrate.test/";
 const stubs = {
   "../actions/community.actions": `
@@ -12,9 +15,18 @@ const stubs = {
     export function handleResolveCommunityImageDataUrls() {}
   `,
   "../ipc/avatar": "export async function fetchAvatarUrl() { return null; }",
-  "../ipc/commands": `
-    // Leave the fire-and-forget member and expression reads pending.
-    const pending = new Promise(() => {});
+  "./channels": "export function handleLoadUnreadCounts() {}",
+  "toasts": `
+    export const toasts = [];
+    export function addToast(message, type) { toasts.push({ message, type }); }
+  `,
+  "commands": `
+    let failure;
+    export function failReads(message) { failure = message; }
+    function withdrawn(reason) {
+      if (failure) throw new Error(failure);
+      return { withdrawn: reason };
+    }
     export const commands = {
       getIdentity: async () => null,
       getFriends: async () => [],
@@ -28,8 +40,9 @@ const stubs = {
           postingDisabledReason: "Posting is disabled because the join was refused.",
         },
       }],
-      getCommunityMembers: () => pending,
-      listExpressions: () => pending,
+      getCommunityMembers: async () => withdrawn(${JSON.stringify(membersReason)}),
+      getChannelMessages: async () => withdrawn(${JSON.stringify(messagesReason)}),
+      listExpressions: async () => [],
     };
   `,
 };
@@ -50,6 +63,10 @@ const resolver = registerHooks({
 let vite;
 let hydrateState;
 let communityState;
+let selectCommunity;
+let loadMessages;
+let toasts;
+let failReads;
 
 before(async () => {
   vite = await createServer({
@@ -59,9 +76,16 @@ before(async () => {
         name: "test-hydrate-stubs",
         enforce: "pre",
         resolveId(source, importer) {
-          if (importer?.endsWith("/src/stores/hydrate.ts") && Object.hasOwn(stubs, source)) {
+          const hydrate = importer?.endsWith("/src/stores/hydrate.ts");
+          const action = /\/src\/actions\/community\/(lifecycle|messages)\.ts$/.test(importer ?? "");
+          const key = source.endsWith("/ipc/commands")
+            ? "commands"
+            : source.endsWith("/stores/toast.store")
+              ? "toasts"
+              : source;
+          if ((hydrate || action) && Object.hasOwn(stubs, key)) {
             // Vite hands these imports to Node, where the hook serves the stub.
-            return { id: `${stubRoot}${encodeURIComponent(source)}`, external: true };
+            return { id: `${stubRoot}${encodeURIComponent(key)}`, external: true };
           }
         },
       },
@@ -70,6 +94,14 @@ before(async () => {
     server: { middlewareMode: true, watch: null, ws: false },
   });
   ({ hydrateState } = await vite.ssrLoadModule("/src/stores/hydrate.ts"));
+  ({ handleSelectCommunity: selectCommunity } = await vite.ssrLoadModule(
+    "/src/actions/community/lifecycle.ts"
+  ));
+  ({ handleLoadChannelMessages: loadMessages } = await vite.ssrLoadModule(
+    "/src/actions/community/messages.ts"
+  ));
+  ({ toasts } = await import(`${stubRoot}toasts`));
+  ({ failReads } = await import(`${stubRoot}commands`));
   ({ communityState } = await vite.ssrLoadModule("/src/stores/community.store.ts"));
 });
 
@@ -81,4 +113,25 @@ after(async () => {
 test("a community window hydrates the withdrawn join's banner reason", async () => {
   await hydrateState();
   assert.equal(communityState.communities[id]?.withdrawn?.reasonText, reasonText);
+});
+
+test("withdrawn member and message results keep Host words without error toasts", async () => {
+  selectCommunity(id);
+  await loadMessages(channel, 50);
+  await new Promise(setImmediate);
+  assert.deepEqual(toasts, []);
+  assert.deepEqual(communityState.communities[id].membersState, { withdrawn: membersReason });
+  assert.equal(communityState.withdrawnChannelMessages[channel], messagesReason);
+});
+
+test("failed member and message reads still toast", async () => {
+  toasts.length = 0;
+  failReads("The read failed.");
+  selectCommunity(id);
+  await loadMessages(channel, 50);
+  await new Promise(setImmediate);
+  assert.deepEqual(toasts.map(({ message }) => message).sort(), [
+    "Failed to load members",
+    "Failed to load messages",
+  ]);
 });

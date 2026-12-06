@@ -1,5 +1,6 @@
 import { hostInvoke, invoke } from "../invoke";
 import type { VoiceMessageAudioView } from "./community";
+import type { CommunityContentRead } from "./dto_community_read";
 import type { ImageKind } from "./system";
 import type {
   AutoModRuleInfo,
@@ -131,14 +132,14 @@ export const communityContentCommands = {
       joinIntervalSeconds,
     }),
   getChannelMessages: (channelId: string, limit: number) =>
-    hostInvoke<Message[]>("get_channel_messages", { channelId, limit }),
+    hostInvoke<CommunityContentRead<Message>>("get_channel_messages", { channelId, limit }),
   getOlderChannelMessages: (
     communityId: string,
     channelId: string,
     beforeTimestamp: number,
     limit: number
   ) =>
-    hostInvoke<Message[]>("get_older_channel_messages", {
+    hostInvoke<CommunityContentRead<Message>>("get_older_channel_messages", {
       communityId,
       channelId,
       beforeTimestamp,

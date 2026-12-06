@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use rekindle_ipc::client::BusClient;
 use rekindle_ipc::message::SecurityLevel;
-use rekindle_ipc::protocol::{ChannelMessageRequest, LifecycleRequest};
+use rekindle_ipc::protocol::{ChannelMessageRequest, CommunityContentRead, LifecycleRequest};
 use rekindle_ipc::protocol::{CommunityRequest, GroupDmRequest, IpcRequest, IpcResponse};
 use rekindle_ipc::IpcError;
 use rekindle_types::intent::{IntentId, IntentProof, Reversibility};
@@ -152,6 +152,18 @@ impl DaemonClient {
     /// As [`Self::request_outcome`].
     pub async fn request_ok(&self, request: IpcRequest) -> Result<serde_json::Value, ClientError> {
         self.request_outcome(request).await.map(|ran| ran.data)
+    }
+
+    /// Read a community roster or history page from the daemon.
+    ///
+    /// # Errors
+    /// A failed request or a reply that is neither rows nor a withdrawal.
+    pub async fn request_community_read<T: serde::de::DeserializeOwned>(
+        &self,
+        request: IpcRequest,
+    ) -> Result<CommunityContentRead<T>, ClientError> {
+        serde_json::from_value(self.request_ok(request).await?)
+            .map_err(|_| ClientError::Protocol("invalid community read response"))
     }
 
     /// Send a request and unwrap a successful answer with how it can be

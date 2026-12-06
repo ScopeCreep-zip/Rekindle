@@ -1,5 +1,8 @@
 use rekindle_db::repo;
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, IpcResponse, LifecycleRequest};
+use rekindle_ipc::protocol::{
+    ChannelMessageRequest, CommunityContentRead, CommunityRequest, IpcRequest, IpcResponse,
+    LifecycleRequest,
+};
 use rekindle_ipc::Caller;
 use rekindle_ipc::HostApi;
 use rekindle_outbox::StreamKind;
@@ -183,4 +186,147 @@ async fn read_community_views(
         panic!("community views: {response:?}");
     };
     serde_json::from_value(data).unwrap()
+}
+
+const CHANNEL: &str = "0123456789abcdef0123456789abcdef";
+const ACTION_REASON: &str = "This action is unavailable because the join was refused.";
+
+async fn withdraw_with_channel(host: &crate::host::Host) {
+    let owner = create_ann(host).await.public_key;
+    seed_registry_community(host, &owner).await;
+    host.ctx
+        .communities
+        .map()
+        .write()
+        .get_mut("c1")
+        .unwrap()
+        .channels
+        .push(
+            serde_json::from_value(serde_json::json!({
+                "id": CHANNEL,
+                "name": "general",
+                "channelType": "text",
+            }))
+            .unwrap(),
+        );
+    host.governance()
+        .forget_left_community(
+            "c1",
+            HoldEnd::JoinWithdrawn(JoinRefusal::InviteUsedUp, [3; 32]),
+        )
+        .await
+        .unwrap();
+}
+
+fn members_request(anchor: &str) -> CommunityRequest {
+    CommunityRequest::Lifecycle(LifecycleRequest::CommunityMembers {
+        anchor: anchor.into(),
+    })
+}
+
+#[tokio::test]
+async fn withdrawn_content_reads_return_a_withdrawn_result() {
+    let dir = tempfile::tempdir().unwrap();
+    let host = offline_host(&dir).await;
+    withdraw_with_channel(&host).await;
+    let history = |request| CommunityRequest::Messages(request);
+    for (request, reason) in [
+        (
+            members_request("c1"),
+            "Members are unavailable because the join was refused.",
+        ),
+        (
+            history(ChannelMessageRequest::ChannelMessages {
+                channel: CHANNEL.into(),
+                limit: 50,
+            }),
+            "Messages are unavailable because the join was refused.",
+        ),
+        (
+            history(ChannelMessageRequest::ChannelMessagesBefore {
+                community: "c1".into(),
+                channel: CHANNEL.into(),
+                before_timestamp: 1,
+                limit: 50,
+            }),
+            "Messages are unavailable because the join was refused.",
+        ),
+    ] {
+        let response = host
+            .call(Caller::shell(), IpcRequest::Community(request))
+            .await;
+        let IpcResponse::Ok { data, .. } = response else {
+            panic!("expected a withdrawn read, got {response:?}");
+        };
+        assert_eq!(data, serde_json::json!({ "withdrawn": reason }));
+        assert_eq!(
+            serde_json::from_value::<CommunityContentRead<serde_json::Value>>(data).unwrap(),
+            CommunityContentRead::Withdrawn {
+                withdrawn: reason.into()
+            }
+        );
+    }
+    host.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_withdrawn_community_window_projects_unavailable_actions() {
+    use crate::host::skin::{capability::Selected, signals};
+    use rekindle_types::dto::{skin_action::SkinAction as A, skin_run::SkinSelection};
+
+    let dir = tempfile::tempdir().unwrap();
+    let host = offline_host(&dir).await;
+    withdraw_with_channel(&host).await;
+    let world = signals::load_world(&host.ctx).await;
+    let selection = SkinSelection::Community {
+        community: "c1".into(),
+        channel: Some(CHANNEL.into()),
+        server: None,
+    };
+    let set = signals::compute(
+        "community-c1",
+        &signals::Inputs::default(),
+        &world,
+        Selected::of(Some(&selection), None),
+    );
+    let refused = set.community_action_refusal.expect("action refusal");
+    assert_eq!(refused.reason, ACTION_REASON);
+    for action in [
+        A::VoiceChat,
+        A::HostVoiceChat,
+        A::MuteSelf,
+        A::UnmuteSelf,
+        A::JoinFriend,
+        A::JoinGameLobby,
+        A::ProfileFriend,
+        A::ViewProfile,
+    ] {
+        assert!(refused.actions.contains(&action), "{action:?}");
+    }
+    assert!(!refused.actions.contains(&A::Close));
+    host.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn member_read_not_found_uses_key_free_words() {
+    let dir = tempfile::tempdir().unwrap();
+    let host = offline_host(&dir).await;
+    create_ann(&host).await;
+    for target in [
+        "VLD0:um7m8HxBluv6XceSaB3dK9Lq0ZpWtYv1NcRe4Gh7Jf2",
+        "A user-chosen name",
+    ] {
+        let response = host
+            .call(
+                Caller::shell(),
+                IpcRequest::Community(members_request(target)),
+            )
+            .await;
+        let IpcResponse::Error { code, message, .. } = response else {
+            panic!("expected a missing community error");
+        };
+        assert_eq!(code, 404);
+        assert_eq!(message, "Community not found.");
+    }
+    host.shutdown().await.unwrap();
 }

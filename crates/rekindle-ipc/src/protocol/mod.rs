@@ -586,4 +586,4 @@ pub use rekindle_types::dto::infoview::InfoviewSubject;
 pub use servers::ServersRequest;
 pub use transfer::TransferRequest;
 
-pub use response::{BusPayload, IpcResponse};
+pub use response::{BusPayload, CommunityContentRead, IpcResponse};

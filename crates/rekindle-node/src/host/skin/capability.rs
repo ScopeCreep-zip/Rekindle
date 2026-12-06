@@ -141,6 +141,7 @@ pub(crate) struct SkinWorld {
     /// The joined communities, by id, with their voice channels and game
     /// servers (a community window's capabilities, `super::community`).
     pub community_views: BTreeMap<String, super::community::SkinCommunity>,
+    pub withdrawn_communities: BTreeSet<String>,
 }
 
 /// A community window's verdict on `capability` (`community::verdict`):
@@ -161,7 +162,13 @@ fn community_verdict(
         return None;
     };
     let view = world.community_views.get(community);
-    super::community::verdict(capability, inputs, community, view, channel, server)
+    let verdict = super::community::verdict(capability, inputs, community, view, channel, server)?;
+    if world.withdrawn_communities.contains(community) {
+        return Some(super::community::CommunityVerdict::Refused(
+            super::community::WITHDRAWN_ACTION.into(),
+        ));
+    }
+    Some(verdict)
 }
 
 /// The game can be launched to a server (`launcher::joins_servers`, the

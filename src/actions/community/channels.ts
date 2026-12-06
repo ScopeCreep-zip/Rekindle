@@ -65,6 +65,7 @@ export function handleSelectChannel(channelId: string): void {
   const communityId = communityState.activeCommunity;
   if (communityId) {
     const community = communityState.communities[communityId];
+    if (community?.withdrawn) return;
     if (community) {
       const chIdx = community.channels.findIndex((ch) => ch.id === channelId);
 

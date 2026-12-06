@@ -53,7 +53,8 @@ const resolver = registerHooks({
     if (
       (context.parentURL === members.href ||
         context.parentURL === governance.href ||
-        context.parentURL === deviceStore.href) &&
+        context.parentURL === deviceStore.href ||
+        context.parentURL === communityStore.href) &&
       specifier.startsWith(".")
     ) {
       return next(new URL(`${specifier}.ts`, context.parentURL).href, context);
@@ -79,6 +80,8 @@ let MessageInput;
 let CommunityDeviceStatus;
 let GovernancePublicationStatus;
 let viewStore;
+let SkinTreeWindow;
+let setSkinSignals;
 
 before(async () => {
   vite = await createServer({
@@ -107,6 +110,10 @@ before(async () => {
     "/src/components/community/GovernancePublicationStatus.tsx"
   ));
   viewStore = await vite.ssrLoadModule("/src/stores/community.store.ts");
+  ({ default: SkinTreeWindow } = await vite.ssrLoadModule(
+    "/src/components/skin-tree/SkinTreeWindow.tsx"
+  ));
+  ({ setSkinSignals } = await vite.ssrLoadModule("/src/stores/skin-signals.store.ts"));
 });
 
 after(async () => {
@@ -335,4 +342,53 @@ test("refreshing the channel table keeps the Host's posting refusal", async () =
   assert.equal(row.channels[0].name, "Lobby");
   assert.equal(row.channels[0].unreadCount, 3);
   assertComposerBlocked(row, row.channels[0], reason);
+});
+
+test("skin buttons retain their roles and describe the Host's withdrawal refusal", () => {
+  const reason = "This action is unavailable because the join was refused.";
+  const buttons = [
+    ["Call", "hostVoiceChat"],
+    ["Mute", "muteSelf"],
+    ["Join", "joinFriend"],
+    ["Profile", "viewProfile"],
+    ["Close", "close"],
+  ];
+  setSkinSignals({
+    disabledReasons: {},
+    cannot: [],
+    communityActionRefusal: {
+      actions: buttons.slice(0, 4).map(([, kind]) => ({ kind })),
+      reason,
+    },
+  });
+  const html = renderToString(() =>
+    SkinTreeWindow({
+      shell: {
+        window: "community",
+        menus: { menus: [] },
+        root: buttons.map(([label, kind]) => ({
+          id: kind,
+          role: { kind: "button" },
+          label: { text: label },
+          triggers: [{ on: { kind: "click" }, run: { kind } }],
+        })),
+      },
+      views: () => null,
+      communities: () => null,
+    })
+  );
+  for (const [label, kind] of buttons) {
+    const button = html.match(new RegExp(`<div[^>]*data-skin-action="${kind}"[^>]*>`))?.[0];
+    assert.ok(button, label);
+    assert.match(button, /role="button"/);
+    if (kind === "close") {
+      assert.doesNotMatch(button, /aria-disabled/);
+      continue;
+    }
+    assert.match(button, /aria-disabled="true"/);
+    assert.ok(button.includes(`title="${reason}"`));
+    const id = button.match(/aria-describedby="([^"]+)"/)?.[1];
+    assert.ok(id, `${label} needs a description`);
+    assert.match(html, new RegExp(`id="${id}"[^>]*>${reason}`));
+  }
 });

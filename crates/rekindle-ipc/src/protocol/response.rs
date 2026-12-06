@@ -74,6 +74,15 @@ impl IpcResponse {
     }
 }
 
+/// Member and message reads. Existing live replies retain their array
+/// representation. A withdrawn join carries the Host's empty-state text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum CommunityContentRead<T> {
+    Rows(Vec<T>),
+    Withdrawn { withdrawn: String },
+}
+
 // ── Bus Payload ────────────────────────────────────────────────────────
 
 /// Universal wire payload for the IPC bus.

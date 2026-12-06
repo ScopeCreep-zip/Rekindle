@@ -247,6 +247,9 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
     // Why it is disabled, in the Host's words (plan CR1): the reason the
     // window's served `disabledReasons` gives for the trigger's cause; the
     // shell dims only a node with no disabled art of its own (`shell`).
+    get "aria-describedby"() {
+      return actionRefusal() ? "skin-community-action-reason" : undefined;
+    },
     get "aria-description"() {
       return disabled() ? disabledReason() : undefined;
     },
@@ -582,6 +585,9 @@ const SkinTreeWindow: Component<{
         data-skin-signal-on={signalFlags(skinSignals())}
         data-skin-cannot={skinSignals()?.cannot.join(" ") ?? ""}
       >
+        <span id="skin-community-action-reason" hidden>
+          {props.leftReason?.() ?? skinSignals()?.communityActionRefusal?.reason}
+        </span>
         <For each={props.shell.root}>{(node) => <SkinNodeView node={node} />}</For>
       </div>
     </TreeCtx.Provider>

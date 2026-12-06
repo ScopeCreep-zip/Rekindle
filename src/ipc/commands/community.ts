@@ -5,6 +5,7 @@ import type {
   OpPublicationState,
 } from "../channels/community_governance_events";
 import { hostInvoke, invoke } from "../invoke";
+import type { CommunityContentRead } from "./dto_community_read";
 import type { ImageKind } from "./system";
 
 /// A voice message as the Host decoded it: the Ogg Opus audio and the
@@ -180,7 +181,7 @@ export const communityCommands = {
     >("get_community_details"),
   getCommunityMembers: (communityId: string) =>
     hostInvoke<
-      {
+      CommunityContentRead<{
         pseudonymKey: string;
         /** Never empty: the member's per-community name, else their short fingerprint (plan E3.4 S6). */
         displayName: string;
@@ -203,7 +204,7 @@ export const communityCommands = {
         group: MemberGroup;
         moderation: MemberModeration;
         outranks: boolean;
-      }[]
+      }>
     >("get_community_members", { communityId }),
   /**
    * Architecture §32 Phase 5 W15 — upload + cache the local user's

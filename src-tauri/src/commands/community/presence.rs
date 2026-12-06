@@ -4,7 +4,7 @@ use tauri::State;
 use crate::state::SharedState;
 
 use rekindle_ipc::protocol::{ChannelMessageRequest, LifecycleRequest, SettingsRequest};
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest};
+use rekindle_ipc::protocol::{CommunityContentRead, CommunityRequest, IpcRequest};
 use rekindle_types::dto::community::CommunityMemberView;
 use rekindle_types::dto::{CommandError, Done};
 use rekindle_types::presence::{PresencePolicyField, PresenceSharingPolicy};
@@ -101,7 +101,7 @@ pub async fn get_presence_policy(
 pub async fn get_community_members(
     community_id: String,
     state: State<'_, SharedState>,
-) -> Result<Done<Vec<CommunityMemberView>>, CommandError> {
+) -> Result<Done<CommunityContentRead<CommunityMemberView>>, CommandError> {
     let request = IpcRequest::Community(CommunityRequest::Lifecycle(
         LifecycleRequest::CommunityMembers {
             anchor: community_id,

@@ -39,6 +39,30 @@ const COMMUNITY = `Refusal Hall ${Date.now() % 100000}`;
 /** The Host's words for an invite whose one use is taken. */
 const USED_UP = "This invite has already been used";
 const WITHDRAWAL = `${USED_UP}. Ask for a new invite.`;
+const ACTION_REASON = "This action is unavailable because the join was refused.";
+const MEMBERS_REASON = "Members are unavailable because the join was refused.";
+const MESSAGES_REASON = "Messages are unavailable because the join was refused.";
+
+async function expectWithdrawnPanels(): Promise<void> {
+  await byText(browser, ".community-members-withdrawn", MEMBERS_REASON, NET_WAIT_MS);
+  await byText(browser, ".community-messages-withdrawn", MESSAGES_REASON, NET_WAIT_MS);
+  expect(await browser.execute(() => document.body.innerText)).not.toMatch(/VLD0:/);
+  for (const toast of await browser.$$(".toast-item.toast-error")) {
+    await expect(toast).not.toBeDisplayed();
+  }
+
+  // These are the pack's bottom-bar actions. Profile opens community info.
+  for (const id of ["ChatButtonCall", "ButtonMute", "ButtonJoinGame", "ButtonInfo"]) {
+    const button = await shown(browser, `.skin-tree [data-skin-node="${id}"]`, NET_WAIT_MS);
+    await expect(button).toHaveAttribute("aria-disabled", "true");
+    await expect(button).toHaveAttribute("data-state", "disabled");
+    await expect(button).toHaveAttribute("title", ACTION_REASON);
+    const descriptionId = await button.getAttribute("aria-describedby");
+    expect(descriptionId).toBeTruthy();
+    const description = await browser.$(`[id="${descriptionId}"]`);
+    expect(await description.getProperty("textContent")).toBe(ACTION_REASON);
+  }
+}
 
 describe("a join the inviter refuses after it returned is withdrawn, in the Host's words", function () {
   this.timeout(2_400_000);
@@ -95,6 +119,7 @@ describe("a join the inviter refuses after it returned is withdrawn, in the Host
     }, anchor);
     const communityWindow = `community-${Array.from(anchor).slice(0, 16).join("")}`;
     await switchTo(browser, communityWindow, NET_WAIT_MS);
+    await recordToasts(browser);
     await shown(browser, ".community-sidebar", NET_WAIT_MS);
     await servedSkinShown(browser);
     await waitUntil(
@@ -107,7 +132,9 @@ describe("a join the inviter refuses after it returned is withdrawn, in the Host
       NET_WAIT_MS * 2,
       "the community window never showed the withdrawal in place"
     );
+    await expectWithdrawnPanels();
     await shot("withdrawn-in-place");
+    await shot("withdrawn-panels-and-controls");
     await browser.pause(5000);
     const kept = await browser.execute(
       (n: string, refusal: string) => {
@@ -141,6 +168,8 @@ describe("a join the inviter refuses after it returned is withdrawn, in the Host
     );
     await shot("withdrawn-in-place-later");
     expect(kept.banner).toBe(WITHDRAWAL);
+    expect(await toasts(browser)).not.toContain("Failed to load messages");
+    expect(await toasts(browser)).not.toContain("Failed to load members");
     expect(kept.refusalCount).toBe(1);
     expect(kept.keyPending).toBe(false);
     expect(kept.redundantVerdict).toBe(false);

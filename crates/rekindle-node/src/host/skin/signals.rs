@@ -146,7 +146,9 @@ impl Inputs {
             | SubscriptionEvent::Presence(_)
             | SubscriptionEvent::Friend(_)
             | SubscriptionEvent::Membership(
-                MembershipEvent::Forgotten { .. } | MembershipEvent::SelfJoined { .. },
+                MembershipEvent::Forgotten { .. }
+                | MembershipEvent::JoinWithdrawn { .. }
+                | MembershipEvent::SelfJoined { .. },
             )
             | SubscriptionEvent::Transfer(_) => true,
             _ => false,
@@ -329,7 +331,12 @@ pub(crate) fn compute(
             {
                 Some(CommunityActionRefusal {
                     actions: MEMBER_ACTIONS.to_vec(),
-                    reason: NOT_MEMBER.to_owned(),
+                    reason: if world.withdrawn_communities.contains(community) {
+                        super::community::WITHDRAWN_ACTION
+                    } else {
+                        NOT_MEMBER
+                    }
+                    .into(),
                 })
             }
             _ => None,

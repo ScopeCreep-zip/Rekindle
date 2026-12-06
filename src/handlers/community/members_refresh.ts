@@ -5,7 +5,6 @@ import {
   setCommunityMembers,
 } from "../../stores/community.store";
 import { errorMessage } from "../../utils/error";
-import { transformMember } from "../../utils/transformers";
 
 // The member list's groups are the Host's (`CommunityMemberView.group`), so
 // any change that can move a member between groups (presence, role
@@ -26,13 +25,13 @@ export function refreshCommunityMembers(community: string): void {
     .getCommunityMembers(community)
     .then((members) => {
       if (communityState.communities[community]) {
-        setCommunityMembers(community, members.map(transformMember));
+        setCommunityMembers(community, members);
         const asked = askedFor.get(community);
-        for (const m of members) asked?.delete(m.pseudonymKey);
+        if (Array.isArray(members)) for (const m of members) asked?.delete(m.pseudonymKey);
       }
     })
     .catch((e) => {
-      console.error(`Failed to refresh members for ${community}:`, e);
+      console.error("Failed to refresh community members");
       markMembersFailed(community, errorMessage(e));
     })
     .finally(() => {

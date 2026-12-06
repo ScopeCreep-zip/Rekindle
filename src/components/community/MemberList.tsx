@@ -394,6 +394,13 @@ const MemberList: Component<MemberListProps> = (props) => {
     );
   }
 
+  const memberNotice = () => {
+    const state = props.state;
+    if (state === "known") return;
+    if (state === "loading") return "Loading members…";
+    if ("withdrawn" in state) return state.withdrawn;
+    return `Couldn't load members: ${state.failed}`;
+  };
   return (
     <div
       class="member-list"
@@ -407,12 +414,19 @@ const MemberList: Component<MemberListProps> = (props) => {
           Members — {props.members.length}
         </Show>
       </div>
-      <Show when={props.state !== "known"}>
-        <div class="member-list-loading" role="status">
-          {props.state === "loading"
-            ? "Loading members…"
-            : `Couldn't load members: ${(props.state as { failed: string }).failed}`}
-        </div>
+      <Show when={memberNotice()}>
+        {(notice) => (
+          <div
+            class="member-list-loading"
+            classList={{
+              "community-members-withdrawn":
+                typeof props.state === "object" && "withdrawn" in props.state,
+            }}
+            role="status"
+          >
+            {notice()}
+          </div>
+        )}
       </Show>
       <div class="member-search-wrapper">
         <input

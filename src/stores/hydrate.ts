@@ -10,7 +10,6 @@ import {
   foldFriendSnapshot,
   transformCommunityMap,
   transformExpression,
-  transformMember,
 } from "../utils/transformers";
 import type { UserStatus } from "./auth.store";
 import { setAuthState } from "./auth.store";
@@ -88,16 +87,17 @@ export async function hydrateState(): Promise<void> {
     );
     // Hydrate members for each community (fire-and-forget, parallel)
     for (const c of details) {
-      if (!snapshot[c.id] || c.withdrawn) continue;
+      if (!snapshot[c.id]) continue;
       commands
         .getCommunityMembers(c.id)
         .then((members) => {
-          setCommunityMembers(c.id, members.map(transformMember));
+          setCommunityMembers(c.id, members);
         })
         .catch((e) => {
-          console.error(`Failed to hydrate members for ${c.id}:`, e);
+          console.error("Failed to hydrate community members");
           markMembersFailed(c.id, errorMessage(e));
         });
+      if (c.withdrawn) continue;
       commands
         .listExpressions(c.id)
         .then((expressions) => {

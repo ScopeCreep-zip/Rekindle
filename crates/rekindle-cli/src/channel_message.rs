@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use rekindle_client::fmt;
 use rekindle_client::DaemonClient;
 use rekindle_ipc::protocol::{ChannelMessageRequest, LifecycleRequest};
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest};
+use rekindle_ipc::protocol::{CommunityContentRead, CommunityRequest, IpcRequest};
 use rekindle_types::dto::channel_message::{ChannelMessageView, PostAdmission};
 use rekindle_types::dto::community::CommunityMemberView;
 
@@ -51,17 +51,17 @@ pub async fn member_names(
     client: &DaemonClient,
     anchor: &str,
 ) -> anyhow::Result<HashMap<String, String>> {
-    let members: Vec<CommunityMemberView> = serde_json::from_value(
-        helpers::send(
-            client,
-            IpcRequest::Community(CommunityRequest::Lifecycle(
-                LifecycleRequest::CommunityMembers {
-                    anchor: anchor.to_owned(),
-                },
-            )),
-        )
-        .await?,
-    )?;
+    let read = client
+        .request_community_read::<CommunityMemberView>(IpcRequest::Community(
+            CommunityRequest::Lifecycle(LifecycleRequest::CommunityMembers {
+                anchor: anchor.to_owned(),
+            }),
+        ))
+        .await?;
+    let members = match read {
+        CommunityContentRead::Rows(members) => members,
+        CommunityContentRead::Withdrawn { withdrawn } => anyhow::bail!("{withdrawn}"),
+    };
     Ok(members
         .into_iter()
         .map(|m| (m.pseudonym_key, m.display_name))

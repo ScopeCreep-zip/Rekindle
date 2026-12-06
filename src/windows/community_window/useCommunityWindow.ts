@@ -1,4 +1,4 @@
-import { createEffect, onCleanup, onMount } from "solid-js";
+import { createEffect, createSignal, on, onCleanup, onMount } from "solid-js";
 import {
   handleArchiveThread,
   handleGetChannelPins,
@@ -97,25 +97,26 @@ export function useCommunityWindow() {
     }
   });
 
-  // Load messages when channel changes
-  createEffect(() => {
-    const channelId = selectedChannelId();
-    if (channelId) {
-      handleLoadChannelMessages(channelId, 50);
-    }
-  });
+  // A live withdrawal invalidates the history already shown for this channel.
+  createEffect(
+    on([selectedChannelId, () => activeCommunity()?.withdrawn?.op], ([channelId]) => {
+      if (channelId) {
+        void handleLoadChannelMessages(channelId, 50);
+      }
+    })
+  );
 
   createEffect(() => {
     const communityId = selectedCommunityId();
     const channel = activeChannel();
-    if (communityId && channel?.type === "forum") {
+    if (communityId && channel?.type === "forum" && !s.joinWithdrawn()) {
       void handleLoadChannelThreads(communityId, channel.id);
     }
   });
 
   createEffect(() => {
     const community = activeCommunity();
-    if (!community) return;
+    if (!community || community.withdrawn) return;
     if (community.onboardingComplete && community.welcomeScreen) {
       setShowWelcomeForCommunity(community.id);
     }
@@ -148,6 +149,7 @@ export function useCommunityWindow() {
     setShowServers(false);
     setShowWelcomeForCommunity(null);
     setRightPanel("members");
+    if (community?.withdrawn) return;
     handleLoadGameServers(id);
     handleLoadEvents(id);
     void handleLoadOnboardingConfig(id);
@@ -310,8 +312,26 @@ export function useCommunityWindow() {
   }
 
   const unlisteners: Promise<UnlistenFn>[] = [];
+  const [streamReady, setStreamReady] = createSignal(false);
 
   onMount(async () => {
+    unlisteners.push(initVoiceEventListener());
+    unlisteners.push(subscribeCommunityPresenceEvents());
+    unlisteners.push(subscribeCommunityEventDispatcher());
+    unlisteners.push(subscribeCommunityVoiceEvents());
+    // The window's skin signals (plan SKW1): its pack frame follows them
+    // like a chat window's, focus included.
+    unlisteners.push(subscribeSkinSignals(setSkinSignals));
+    // An open window asked to show a channel of its community (plan E7.2 A).
+    unlisteners.push(
+      subscribeCommunityFocusChannel((channel) => {
+        const id = selectedCommunityId();
+        if (communityState.communities[id]?.channels.some((c) => c.id === channel))
+          handleSelectChannel(channel);
+      })
+    );
+    await startEventStream(() => void hydrateState());
+    setStreamReady(true);
     await hydrateState();
 
     // After hydration, auto-select community from URL or pick the first available
@@ -332,23 +352,6 @@ export function useCommunityWindow() {
         handleSelectCommunity(ids[0]);
       }
     }
-
-    unlisteners.push(initVoiceEventListener());
-    unlisteners.push(subscribeCommunityPresenceEvents());
-    unlisteners.push(subscribeCommunityEventDispatcher());
-    unlisteners.push(subscribeCommunityVoiceEvents());
-    // The window's skin signals (plan SKW1): its pack frame follows them
-    // like a chat window's, focus included.
-    unlisteners.push(subscribeSkinSignals(setSkinSignals));
-    // An open window asked to show a channel of its community (plan E7.2 A).
-    unlisteners.push(
-      subscribeCommunityFocusChannel((channel) => {
-        const id = selectedCommunityId();
-        if (communityState.communities[id]?.channels.some((c) => c.id === channel))
-          handleSelectChannel(channel);
-      })
-    );
-    void startEventStream(() => void hydrateState());
 
     // Architecture §23 — global Cmd/Ctrl-F opens the message search overlay.
     window.addEventListener("keydown", searchShortcutHandler);
@@ -377,7 +380,7 @@ export function useCommunityWindow() {
   // Join takes the first listed.
   createEffect(() => {
     const community = selectedCommunityId();
-    if (!community) return;
+    if (!community || !streamReady()) return;
     void sendSkinSelection({
       kind: "community",
       // Leaving drops the Host's community view. Refresh the pack's

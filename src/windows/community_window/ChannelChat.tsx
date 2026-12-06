@@ -35,82 +35,97 @@ const ChannelChat: Component<{ vm: CommunityVm }> = (props) => {
       vm.selectedChannelId(),
       "manageMessages"
     );
+  const withdrawn = () => communityState.withdrawnChannelMessages[vm.selectedChannelId()];
   return (
     <>
-      <MessageList
-        communityId={vm.selectedCommunityId()}
-        channelId={vm.selectedChannelId()}
-        messages={vm.channelMessages()}
-        ownName={vm.activeCommunity()?.myDisplayName ?? "Member"}
-        peerName="Member"
-        memberNames={vm.memberNames()}
-        myPseudonymKey={vm.activeCommunity()?.myPseudonymKey}
-        threads={communityState.channelThreads[vm.selectedChannelId()] ?? []}
-        bulkDeleteDenied={manageDenied()}
-        adminDeleteDenied={manageDenied()}
-        onBulkDelete={(messageIds) =>
-          handleBulkDeleteChannelMessages(
-            vm.selectedCommunityId(),
-            vm.selectedChannelId(),
-            messageIds
-          )
+      <Show
+        when={!withdrawn()}
+        fallback={
+          <div class="empty-placeholder community-messages-withdrawn" role="status">
+            {withdrawn()}
+          </div>
         }
-        onLoadOlder={vm.handleLoadOlder}
-        isLoadingOlder={vm.isLoadingOlder()}
-        onRetry={(messageId) => handleRetryChannelMessage(vm.selectedChannelId(), messageId)}
-        onReply={vm.handleReply}
-        onReaction={(messageId, emoji) =>
-          handleAddReaction(vm.selectedCommunityId(), vm.selectedChannelId(), messageId, emoji)
-        }
-        onRemoveReaction={(messageId, emoji) =>
-          handleRemoveReaction(vm.selectedCommunityId(), vm.selectedChannelId(), messageId, emoji)
-        }
-        onPin={(messageId) => {
-          const msg = vm.channelMessages().find((m) => m.serverMessageId === messageId);
-          if (msg?.pinned) {
-            handleUnpinMessage(vm.selectedCommunityId(), vm.selectedChannelId(), messageId);
-          } else {
-            handlePinMessage(vm.selectedCommunityId(), vm.selectedChannelId(), messageId);
+      >
+        <MessageList
+          communityId={vm.selectedCommunityId()}
+          channelId={vm.selectedChannelId()}
+          messages={vm.channelMessages()}
+          ownName={vm.activeCommunity()?.myDisplayName ?? "Member"}
+          peerName="Member"
+          memberNames={vm.memberNames()}
+          myPseudonymKey={vm.activeCommunity()?.myPseudonymKey}
+          threads={communityState.channelThreads[vm.selectedChannelId()] ?? []}
+          bulkDeleteDenied={manageDenied()}
+          adminDeleteDenied={manageDenied()}
+          onBulkDelete={(messageIds) =>
+            handleBulkDeleteChannelMessages(
+              vm.selectedCommunityId(),
+              vm.selectedChannelId(),
+              messageIds
+            )
           }
-        }}
-        onCreateThread={(messageId) => {
-          vm.openCreateThreadModal(messageId);
-        }}
-        onCreatePoll={(messageId) => vm.setCreatePollTarget(messageId)}
-        onOpenThread={vm.handleOpenThread}
-        onEdit={(messageId, currentBody) => {
-          vm.setEditState({ messageId, body: currentBody });
-        }}
-        onDelete={(messageId) => {
-          void handleDeleteChannelMessage(vm.selectedChannelId(), messageId);
-        }}
-        onAdminDelete={(messageId) =>
-          void handleAdminDeleteChannelMessage(
-            vm.selectedCommunityId(),
-            vm.selectedChannelId(),
-            messageId
-          )
-        }
-        onVotePoll={(pollId, selectedAnswers) =>
-          handleVotePoll(vm.selectedCommunityId(), vm.selectedChannelId(), pollId, selectedAnswers)
-        }
-        onClosePoll={(pollId) =>
-          handleClosePoll(vm.selectedCommunityId(), vm.selectedChannelId(), pollId)
-        }
-        onForward={(messageId) => vm.setForwardTarget(messageId)}
-      />
-      <Show when={vm.channelTypingUsers().length > 0}>
-        <div class="typing-indicator">
-          <span class="typing-dots">
-            <span class="typing-label">
-              {vm
-                .channelTypingUsers()
-                .map((u) => u.displayName)
-                .join(", ")}{" "}
-              {vm.channelTypingUsers().length === 1 ? "is" : "are"} typing...
+          onLoadOlder={vm.handleLoadOlder}
+          isLoadingOlder={vm.isLoadingOlder()}
+          onRetry={(messageId) => handleRetryChannelMessage(vm.selectedChannelId(), messageId)}
+          onReply={vm.handleReply}
+          onReaction={(messageId, emoji) =>
+            handleAddReaction(vm.selectedCommunityId(), vm.selectedChannelId(), messageId, emoji)
+          }
+          onRemoveReaction={(messageId, emoji) =>
+            handleRemoveReaction(vm.selectedCommunityId(), vm.selectedChannelId(), messageId, emoji)
+          }
+          onPin={(messageId) => {
+            const msg = vm.channelMessages().find((m) => m.serverMessageId === messageId);
+            if (msg?.pinned) {
+              handleUnpinMessage(vm.selectedCommunityId(), vm.selectedChannelId(), messageId);
+            } else {
+              handlePinMessage(vm.selectedCommunityId(), vm.selectedChannelId(), messageId);
+            }
+          }}
+          onCreateThread={(messageId) => {
+            vm.openCreateThreadModal(messageId);
+          }}
+          onCreatePoll={(messageId) => vm.setCreatePollTarget(messageId)}
+          onOpenThread={vm.handleOpenThread}
+          onEdit={(messageId, currentBody) => {
+            vm.setEditState({ messageId, body: currentBody });
+          }}
+          onDelete={(messageId) => {
+            void handleDeleteChannelMessage(vm.selectedChannelId(), messageId);
+          }}
+          onAdminDelete={(messageId) =>
+            void handleAdminDeleteChannelMessage(
+              vm.selectedCommunityId(),
+              vm.selectedChannelId(),
+              messageId
+            )
+          }
+          onVotePoll={(pollId, selectedAnswers) =>
+            handleVotePoll(
+              vm.selectedCommunityId(),
+              vm.selectedChannelId(),
+              pollId,
+              selectedAnswers
+            )
+          }
+          onClosePoll={(pollId) =>
+            handleClosePoll(vm.selectedCommunityId(), vm.selectedChannelId(), pollId)
+          }
+          onForward={(messageId) => vm.setForwardTarget(messageId)}
+        />
+        <Show when={vm.channelTypingUsers().length > 0}>
+          <div class="typing-indicator">
+            <span class="typing-dots">
+              <span class="typing-label">
+                {vm
+                  .channelTypingUsers()
+                  .map((u) => u.displayName)
+                  .join(", ")}{" "}
+                {vm.channelTypingUsers().length === 1 ? "is" : "are"} typing...
+              </span>
             </span>
-          </span>
-        </div>
+          </div>
+        </Show>
       </Show>
       {/* In the pack's frame (plan SKW1) the composer stands in its edit
           slot and the pack's Send art is the control (as in a chat window). */}
