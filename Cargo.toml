@@ -136,6 +136,15 @@ rand = "0.8"
 # Exact pin — 0.0.x semver makes no stability promise; audit on bump.
 libcrux-ml-kem = { version = "=0.0.12", default-features = false, features = [ "mlkem768", "std" ] }
 
+# Dev and test builds at opt-level 1. Unoptimized, the node's test binaries
+# carry more than 16 MB of `__eh_frame` on macOS arm64, which Apple's linker
+# cannot index in the compact unwind table; Rust 1.97+ shows its message as
+# the `linker_messages` warning (rust-lang/rust#159105). Level 1 shrinks the
+# unwind data below the limit. It costs slower clean builds and less exact
+# debugger stepping; the full node netsim runs in about 60% of the time.
+[profile.dev]
+opt-level = 1
+
 # Optimize Argon2 even in dev builds — rekindle-vault's KDF is the main
 # bottleneck on first login / unlock. Other crypto crates use aws-lc-rs or
 # pure-Rust impls that are fast enough in dev.
