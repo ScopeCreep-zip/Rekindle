@@ -13,7 +13,7 @@ workspace = true
 hex = { workspace = true }
 hkdf = "0.13.0"
 rand = { workspace = true }
-rekindle-secrets = { path = "../rekindle-secrets" }               # SFrame sender state on CallState
+rekindle-secrets = { path = "../rekindle-secrets" }                                 # SFrame sender state on CallState
 rekindle-types = { path = "../rekindle-types" }
 rekindle-utils = { path = "../rekindle-utils" }
 serde = { workspace = true }
