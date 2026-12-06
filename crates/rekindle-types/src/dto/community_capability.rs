@@ -143,8 +143,25 @@ pub type ChannelDeniedCapabilities = std::collections::BTreeMap<ChannelCapabilit
 pub const DEVICE_RE_ENROL_HELD: &str =
     "A re-enrolment for this device is already waiting for catch-up.";
 
-/// The re-enrol button as rendered in a community window.
-/// A reason disables the button and is displayed alongside it.
+/// Tone of the Host's device notice, as a camelCase string on the wire.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DeviceReEnrolNoticeTone {
+    Normal,
+    Danger,
+}
+
+/// The main-pane notice projected by the Host while re-enrolment is needed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceReEnrolNotice {
+    pub text: String,
+    pub tone: DeviceReEnrolNoticeTone,
+    pub action_available: bool,
+}
+
+/// The always-listed Settings control, posting gate, and optional main-pane
+/// notice. A disabled reason disables the Settings button and shows beside it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceReEnrolControl {
@@ -152,6 +169,7 @@ pub struct DeviceReEnrolControl {
     pub status_text: String,
     pub disabled_reason: Option<String>,
     pub posting_disabled_reason: Option<String>,
+    pub notice: Option<DeviceReEnrolNotice>,
 }
 
 impl DeviceReEnrolControl {
@@ -166,12 +184,26 @@ impl DeviceReEnrolControl {
             DeviceStatus::Enrolled => Some(status_text),
             DeviceStatus::NeedsReenrol => None,
         });
+        let notice = match (status, blocked) {
+            (DeviceStatus::Enrolled, _) => None,
+            (DeviceStatus::NeedsReenrol, Some(reason)) => Some(DeviceReEnrolNotice {
+                text: reason.into(),
+                tone: DeviceReEnrolNoticeTone::Normal,
+                action_available: false,
+            }),
+            (DeviceStatus::NeedsReenrol, None) => Some(DeviceReEnrolNotice {
+                text: status_text.into(),
+                tone: DeviceReEnrolNoticeTone::Danger,
+                action_available: true,
+            }),
+        };
         Self {
             label: "Re-enrol this device".into(),
             status_text: status_text.into(),
             disabled_reason: disabled_reason.map(str::to_owned),
             posting_disabled_reason: (status == DeviceStatus::NeedsReenrol)
                 .then(|| "Re-enrol this device to post here.".to_owned()),
+            notice,
         }
     }
 }

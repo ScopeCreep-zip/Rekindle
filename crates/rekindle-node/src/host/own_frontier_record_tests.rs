@@ -309,6 +309,7 @@ async fn device_re_enrol_view(host: &Host) -> CommunityView {
 async fn next_re_enrol_control(
     events: &mut EventStream,
     expected_community: &str,
+    expected_reason: Option<&str>,
 ) -> DeviceReEnrolControl {
     tokio::time::timeout(Duration::from_secs(5), async {
         while let Some(frame) = events.next().await {
@@ -323,7 +324,9 @@ async fn next_re_enrol_control(
             else {
                 continue;
             };
-            if community == expected_community {
+            if community == expected_community
+                && device_re_enrol.disabled_reason.as_deref() == expected_reason
+            {
                 return device_re_enrol;
             }
         }
@@ -395,6 +398,20 @@ async fn a_held_device_re_enrol_disables_the_control_and_refuses_a_second_commit
     let before = device_re_enrol_view(&host).await;
     assert_eq!(before.device_status, DeviceStatus::NeedsReenrol);
     assert_eq!(before.device_re_enrol.disabled_reason, None);
+    let notice = |control: &DeviceReEnrolControl| {
+        serde_json::to_value(control)
+            .unwrap()
+            .get("notice")
+            .cloned()
+    };
+    assert_eq!(
+        notice(&before.device_re_enrol),
+        Some(serde_json::json!({
+            "text": "This device can't post here until it is enrolled again.",
+            "tone": "danger",
+            "actionAvailable": true,
+        }))
+    );
 
     let shell = Caller::shell();
     let stale_caller = Caller {
@@ -431,7 +448,19 @@ async fn a_held_device_re_enrol_disables_the_control_and_refuses_a_second_commit
         held.device_re_enrol.disabled_reason.as_deref(),
         Some(DEVICE_RE_ENROL_HELD)
     );
-    let other_held = next_re_enrol_control(&mut events, "c2").await;
+    assert_eq!(
+        notice(&held.device_re_enrol),
+        Some(serde_json::json!({
+            "text": DEVICE_RE_ENROL_HELD,
+            "tone": "normal",
+            "actionAvailable": false,
+        }))
+    );
+    let held_update =
+        next_re_enrol_control(&mut events, FRONTIER_COMMUNITY, Some(DEVICE_RE_ENROL_HELD)).await;
+    assert_eq!(held_update, held.device_re_enrol);
+    let other_held = next_re_enrol_control(&mut events, "c2", Some(DEVICE_RE_ENROL_HELD)).await;
+    assert_eq!(notice(&other_held), Some(serde_json::Value::Null));
     assert_eq!(
         other_held.disabled_reason.as_deref(),
         Some(DEVICE_RE_ENROL_HELD)
@@ -478,11 +507,15 @@ async fn a_held_device_re_enrol_disables_the_control_and_refuses_a_second_commit
     governance
         .unlock_barrier(FRONTIER_COMMUNITY)
         .complete(Some(BarrierPhase::Passed));
-    let other_released = next_re_enrol_control(&mut events, "c2").await;
+    let release_update = next_re_enrol_control(&mut events, FRONTIER_COMMUNITY, None).await;
+    assert_eq!(release_update, before.device_re_enrol);
+    let other_released =
+        next_re_enrol_control(&mut events, "c2", Some("This device is enrolled.")).await;
     assert_eq!(
         other_released.disabled_reason.as_deref(),
         Some("This device is enrolled.")
     );
+    assert_eq!(notice(&other_released), Some(serde_json::Value::Null));
     let released = device_re_enrol_view(&host).await;
     assert_eq!(released.device_status, before.device_status);
     assert_eq!(released.device_re_enrol, before.device_re_enrol);

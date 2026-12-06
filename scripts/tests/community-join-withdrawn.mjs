@@ -77,6 +77,7 @@ const { postingDisabledReason } = await import(
 let vite;
 let MessageInput;
 let CommunityDeviceStatus;
+let CommunityMainPane;
 let GovernancePublicationStatus;
 let viewStore;
 
@@ -103,6 +104,9 @@ before(async () => {
   ({ default: CommunityDeviceStatus } = await vite.ssrLoadModule(
     "/src/components/community/CommunityDeviceStatus.tsx"
   ));
+  ({ default: CommunityMainPane } = await vite.ssrLoadModule(
+    "/src/windows/community_window/CommunityMainPane.tsx"
+  ));
   ({ default: GovernancePublicationStatus } = await vite.ssrLoadModule(
     "/src/components/community/GovernancePublicationStatus.tsx"
   ));
@@ -112,6 +116,18 @@ before(async () => {
 after(async () => {
   await vite?.close();
 });
+
+function renderMainPane(community) {
+  const vm = {
+    selectedCommunityId: () => community,
+    activeCommunity: () => viewStore.communityState.communities[community],
+    showServers: () => false,
+    showEvents: () => false,
+    shouldShowWelcome: () => false,
+    activeChannel: () => undefined,
+  };
+  return renderToString(() => CommunityMainPane({ vm }));
+}
 
 function assertComposerBlocked(community, channel, reason, leftReason) {
   const disabledMessage = postingDisabledReason(community, channel, leftReason);
@@ -226,7 +242,7 @@ test("the Host withdrawal ends the open window's key wait even if another key st
   assert.equal(row.deviceReEnrol, null);
   viewStore.setCommunityState("communities", community, row);
   assert.doesNotMatch(
-    renderToString(() => CommunityDeviceStatus({ communityId: community, notice: true })),
+    renderMainPane(community),
     /community-device-enrol|This device is enrolled/
   );
 });
@@ -259,8 +275,9 @@ test("the composer and Send share the Host's posting reason through device catch
     statusText: "This device is enrolled.",
     disabledReason: "This device is enrolled.",
     postingDisabledReason: null,
+    notice: null,
   };
-  const row = { id: community, deviceReEnrol: { ...enrolled } };
+  const row = { id: community, deviceStatus: "enrolled", deviceReEnrol: { ...enrolled } };
   setCommunityState("communities", community, row);
   const blocked = () => postingDisabledReason(communityState.communities[community]);
   assert.equal(blocked(), undefined);
@@ -273,22 +290,58 @@ test("the composer and Send share the Host's posting reason through device catch
     statusText: "This device can't post here until it is enrolled again.",
     disabledReason: null,
     postingDisabledReason: reason,
+    notice: {
+      text: "This device can't post here until it is enrolled again.",
+      tone: "danger",
+      actionAvailable: true,
+    },
   };
   catchUp(needsReenrol);
   assertComposerBlocked(communityState.communities[community], undefined, reason);
-  catchUp({ ...needsReenrol, disabledReason: "Re-enrolment is held." });
+  const mainPane = () => {
+    viewStore.setCommunityState("communities", community, communityState.communities[community]);
+    return renderMainPane(community);
+  };
+  const available = mainPane();
+  assert.match(available, /community-device-needs-reenrol/);
+  assert.match(available, /class="form-btn-secondary community-device-enrol" aria-disabled="false"/);
+  catchUp({
+    ...needsReenrol,
+    disabledReason: "Re-enrolment is held.",
+    notice: { text: "Re-enrolment is held.", tone: "normal", actionAvailable: false },
+  });
   assertComposerBlocked(communityState.communities[community], undefined, reason);
-  viewStore.setCommunityState("communities", community, communityState.communities[community]);
-  const status = renderToString(() =>
-    CommunityDeviceStatus({ communityId: community, notice: true })
-  );
+  const status = mainPane();
   assert.match(status, /class="form-btn-secondary community-device-enrol" disabled /);
   assert.match(status, /aria-disabled="true"/);
   assert.match(status, /aria-describedby="community-device-status-notice"/);
   assert.match(status, /id="community-device-status-notice"[^>]*>Re-enrolment is held\./);
+  assert.doesNotMatch(status, /community-device-needs-reenrol/);
   assert.ok(!status.includes(needsReenrol.statusText));
   catchUp(enrolled);
   assert.equal(blocked(), undefined);
+  assert.doesNotMatch(mainPane(), /community-device-status|community-device-enrol/);
+});
+
+test("the community main pane renders a device row only with a Host notice", () => {
+  const community = "enrolled";
+  viewStore.setCommunityState("communities", community, {
+    id: community,
+    deviceStatus: "enrolled",
+    deviceReEnrol: {
+      label: "Re-enrol this device",
+      statusText: "This device is enrolled.",
+      disabledReason: "This device is enrolled.",
+      postingDisabledReason: null,
+      notice: null,
+    },
+  });
+  const html = renderMainPane(community);
+  assert.match(html, /class="community-main"/);
+  assert.doesNotMatch(html, /community-device-status|community-device-enrol/);
+  const settings = renderToString(() => CommunityDeviceStatus({ communityId: community }));
+  assert.match(settings, /id="community-device-status-settings">This device is enrolled\./);
+  assert.match(settings, /class="form-btn-secondary community-device-enrol" disabled /);
 });
 
 test("all other posting blocks use the supplied reason", () => {

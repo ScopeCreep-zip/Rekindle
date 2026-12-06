@@ -562,11 +562,9 @@ describe("a restored copy re-enrols the device: the original is told and offered
       inboxAlloy: true,
     });
 
-    // Read the normal Host view from the real app: the device is enrolled
-    // again and the unlock barrier no longer holds its op; the reason for
-    // the hold is replaced by the enrolled status. Read the notice before
-    // the Host's view to detect a premature change. The final assertion
-    // allows time for the Host's event to reach the window.
+    // The notice disappears once the Host reports the device enrolled again.
+    // Read the notice before the Host's view to detect a premature change.
+    // The final assertion allows time for the Host's event to reach the window.
     await openCommunity(browser, COMMUNITY);
     const disagreements: string[] = [];
     await waitUntil(
@@ -578,14 +576,14 @@ describe("a restored copy re-enrols the device: the original is told and offered
           )) as string
         ).trim();
         const view = await deviceView();
-        if (view?.held === true && line !== heldReason)
+        if (view?.status === "needsReenrol" && view.held && line !== heldReason)
           disagreements.push(`line "${line}" gone while the Host still held the op`);
         return view?.status === "enrolled" && !view.held;
       },
       NET_WAIT_MS * 2,
       "the Host did not restore the device to enrolled and clear its held re-enrolment"
     );
-    await expect(await browser.$(noticeSelector)).toHaveText("This device is enrolled.");
+    await expect(await browser.$(noticeSelector)).not.toExist();
     const composer = await browser.$("textarea.message-input-field");
     await expect(composer).toBeEnabled();
     await expect(composer).toHaveAttribute("aria-disabled", "false");

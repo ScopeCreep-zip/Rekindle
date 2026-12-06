@@ -662,6 +662,11 @@
         "deviceReEnrol": {
           "disabledReason": null,
           "label": "Re-enrol this device",
+          "notice": {
+            "actionAvailable": true,
+            "text": "This device can't post here until it is enrolled again.",
+            "tone": "danger"
+          },
           "postingDisabledReason": "Re-enrol this device to post here.",
           "statusText": "This device can't post here until it is enrolled again."
         },

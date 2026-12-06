@@ -38,14 +38,14 @@ impl HostGovernance {
         }
     }
 
-    /// The button is gated separately from whether this device can post.
+    /// Project the Settings control and main-pane notice for reads and
+    /// catch-up events. A held approval gates the action across communities.
     pub(super) fn device_re_enrol_control(
         &self,
         status: DeviceStatus,
         pending: &[PendingGovOp],
     ) -> DeviceReEnrolControl {
         // Project the held operation and its control from the same snapshot.
-        // The device-wide approval also blocks controls in other communities.
         if pending
             .iter()
             .any(|op| op.kind == PendingGovKind::DeviceReEnrol)
