@@ -31,8 +31,11 @@ pub fn set_failed(e: &DhtCallError) -> Result<SetOutcome, PortError> {
 const CONTESTED_ROUNDS: u32 = 2;
 
 impl RecordPool {
-    /// Read a subkey; `force_refresh` asks the network rather than the local
-    /// copy.
+    /// Read a subkey. Even with `force_refresh`, a cached value or `None`
+    /// can come back without a network answer. Use [`Self::read_newest`]
+    /// for a transactional freshness check, or network inspection to
+    /// verify a known sequence. If freshness cannot be established,
+    /// treat the result as unconfirmed.
     ///
     /// # Errors
     /// The lease is not held, or the read failed within the retry budget.
@@ -306,12 +309,19 @@ impl RecordPool {
     pub(super) async fn reopen_with_writer(&self, id: LeaseId) -> Result<(), PortError> {
         let (key, _) = self.lookup(id)?;
         let writer = self.table.lock().writer(&key).cloned();
-        let lock = self.key_lock(&key);
-        let _serial = lock.lock().await;
-        self.run_retrying("dht rehydrate open", move |backend| {
-            let (k, w) = (key.clone(), writer.clone());
-            async move { backend.open(&k, w.as_ref(), OpenIntent::Hold).await }
-        })
+        let serial = self.key_lock(&key).lock_owned().await;
+        self.run_retrying_with(
+            "dht rehydrate open",
+            move |backend| {
+                let (k, w) = (key.clone(), writer.clone());
+                async move { backend.open(&k, w.as_ref(), OpenIntent::Hold).await }
+            },
+            None,
+            &crate::retry::ReadBudget {
+                deadline: tokio::time::Instant::now() + crate::RETRY_BUDGET,
+                serial: Some(std::sync::Arc::new(serial)),
+            },
+        )
         .await
         .map(drop)
         .map_err(|e| to_port(&e))

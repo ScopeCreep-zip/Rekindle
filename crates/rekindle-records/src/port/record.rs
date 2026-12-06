@@ -243,6 +243,11 @@ pub trait RecordPort: Send + Sync {
     async fn release(&self, lease: LeaseId);
 
     /// Read a subkey; `force_refresh` asks the network.
+    ///
+    /// For freshness, use [`Self::read_newest`] or verify a known sequence
+    /// by network inspection. A force-refreshed get can return a cached
+    /// value or `None` without network answers. Report freshness as
+    /// unconfirmed when the check cannot establish it.
     async fn get(
         &self,
         lease: LeaseId,

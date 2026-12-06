@@ -22,8 +22,11 @@ async fn a_claimed_result_reaches_its_caller() {
         Arc::clone(&seen),
         async { Ok::<u32, ()>(7) },
         Some(count),
-        &waits,
-        (),
+        Wait {
+            stop: &waits,
+            released: (),
+            deadline: None,
+        },
     )
     .await;
     assert_eq!(got, Ok(7));
@@ -50,8 +53,11 @@ async fn drain_releases_the_wait_and_the_call_runs_on_to_its_handler() {
             Ok::<u32, ()>(9)
         },
         Some(count),
-        &waits,
-        (),
+        Wait {
+            stop: &waits,
+            released: (),
+            deadline: None,
+        },
     );
     let release = async {
         tokio::time::sleep(Duration::from_millis(10)).await;
@@ -80,8 +86,11 @@ async fn a_closed_scope_refuses_the_call() {
         (),
         async { Ok::<u32, ()>(1) },
         None,
-        &waits,
-        (),
+        Wait {
+            stop: &waits,
+            released: (),
+            deadline: None,
+        },
     )
     .await;
     assert_eq!(got, Err(()));

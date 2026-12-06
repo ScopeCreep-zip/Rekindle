@@ -23,6 +23,11 @@ struct TestDht {
     watches: AtomicU32,
     opens: AtomicU32,
     open_failures: u32,
+    open_failure_kind: Option<DhtErrorKind>,
+    open_delay: Duration,
+    delay_after_attempts: u32,
+    open_writers: parking_lot::Mutex<Vec<bool>>,
+    open_events: parking_lot::Mutex<Vec<&'static str>>,
     /// Refuse the first this many watch requests.
     watch_failures: u32,
 }
@@ -54,13 +59,19 @@ impl DhtBackend for TestDht {
     async fn open(
         &self,
         key: &str,
-        _writer: Option<&WriterKey>,
+        writer: Option<&WriterKey>,
         _intent: OpenIntent,
     ) -> Result<RecordDescriptor, DhtCallError> {
-        if self.opens.fetch_add(1, Ordering::SeqCst) < self.open_failures {
+        self.open_writers.lock().push(writer.is_some());
+        let attempt = self.opens.fetch_add(1, Ordering::SeqCst);
+        self.open_events.lock().push("open");
+        if attempt >= self.delay_after_attempts && !self.open_delay.is_zero() {
+            tokio::time::sleep(self.open_delay).await;
+        }
+        if attempt < self.open_failures {
             return Err(DhtCallError {
-                kind: DhtErrorKind::TryAgain,
-                message: "offline".into(),
+                kind: self.open_failure_kind.unwrap_or(DhtErrorKind::TryAgain),
+                message: "open failed".into(),
             });
         }
         Ok(RecordDescriptor {
@@ -72,6 +83,7 @@ impl DhtBackend for TestDht {
     }
 
     async fn close(&self, _key: &str) -> Result<(), DhtCallError> {
+        self.open_events.lock().push("close");
         Ok(())
     }
 
@@ -313,4 +325,90 @@ async fn a_refused_watch_is_not_recorded_as_set_and_the_pool_re_arms_it() {
         3,
         "armed, so no more re-arms"
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn local_route_loss_retries_open_within_budget() {
+    let backend = Arc::new(TestDht {
+        open_failures: 1,
+        open_failure_kind: Some(DhtErrorKind::LocalRouteLost),
+        ..TestDht::default()
+    });
+    let pool = pool_on(Arc::clone(&backend));
+    let started = tokio::time::Instant::now();
+
+    pool.acquire(LEASED_RECORD, None, OpenIntent::Check)
+        .await
+        .expect("open after local route loss");
+
+    assert_eq!(backend.opens.load(Ordering::SeqCst), 2);
+    assert_eq!(started.elapsed(), Duration::from_secs(1));
+}
+
+#[tokio::test(start_paused = true)]
+async fn retry_budget_expires_while_open_is_in_flight() {
+    let backend = Arc::new(TestDht {
+        open_failures: 1,
+        open_delay: crate::RETRY_BUDGET / 2 + Duration::from_secs(1),
+        ..TestDht::default()
+    });
+    let pool = pool_on(Arc::clone(&backend));
+    let started = tokio::time::Instant::now();
+
+    let error = pool
+        .acquire(LEASED_RECORD, None, OpenIntent::Check)
+        .await
+        .expect_err("late success is unconfirmed at the deadline");
+
+    assert!(error.to_string().contains("unconfirmed"), "{error}");
+    assert_eq!(started.elapsed(), crate::RETRY_BUDGET);
+    assert_eq!(backend.opens.load(Ordering::SeqCst), 2);
+    pool.acquire(LEASED_RECORD, None, OpenIntent::Check)
+        .await
+        .expect("new open follows late cleanup");
+    assert_eq!(
+        *backend.open_events.lock(),
+        ["open", "open", "close", "open"]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn retry_budget_expiry_starts_no_new_attempt() {
+    let backend = Arc::new(TestDht {
+        open_failures: u32::MAX,
+        ..TestDht::default()
+    });
+    let pool = pool_on(Arc::clone(&backend));
+
+    pool.acquire(LEASED_RECORD, None, OpenIntent::Check)
+        .await
+        .expect_err("retry budget exhausted");
+
+    assert_eq!(
+        u64::from(backend.opens.load(Ordering::SeqCst)),
+        crate::RETRY_BUDGET.as_secs()
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn retry_budget_expiry_restores_a_late_writer_upgrade() {
+    let backend = Arc::new(TestDht {
+        open_delay: crate::RETRY_BUDGET + Duration::from_secs(1),
+        delay_after_attempts: 1,
+        ..TestDht::default()
+    });
+    let pool = pool_on(Arc::clone(&backend));
+    let reader = pool
+        .acquire(LEASED_RECORD, None, OpenIntent::Check)
+        .await
+        .unwrap();
+
+    let writer = backend.parse_writer("writer").unwrap();
+    pool.acquire(LEASED_RECORD, Some(writer), OpenIntent::Hold)
+        .await
+        .expect_err("late writer upgrade is unconfirmed");
+    assert_eq!(pool.key_of(reader).as_deref(), Some(LEASED_RECORD));
+    pool.scope().close_and_wait().await;
+
+    assert_eq!(*backend.open_writers.lock(), [false, true, false]);
 }

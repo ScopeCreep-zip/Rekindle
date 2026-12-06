@@ -16,12 +16,14 @@
 //! waits for a record still closing before it opens it again.
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use parking_lot::Mutex;
 use rekindle_lifecycle::SessionScope;
 use rekindle_records::port::DhtBackend;
 use tokio::sync::watch;
+
+type RecordLock = tokio::sync::Mutex<()>;
 
 /// Records being closed, each with the receiver its close completes.
 type Closing = Arc<Mutex<HashMap<String, watch::Receiver<bool>>>>;
@@ -30,6 +32,7 @@ type Closing = Arc<Mutex<HashMap<String, watch::Receiver<bool>>>>;
 pub struct RecordCloser {
     scope: Arc<SessionScope>,
     closing: Closing,
+    key_locks: Mutex<HashMap<String, Weak<RecordLock>>>,
 }
 
 impl std::fmt::Debug for RecordCloser {
@@ -50,6 +53,7 @@ impl RecordCloser {
                 Arc::new(|task| tracing::error!(task, "record close task panicked")),
             ),
             closing: Arc::default(),
+            key_locks: Mutex::default(),
         })
     }
 
@@ -96,6 +100,18 @@ impl RecordCloser {
                 "ended session's records closed"
             );
         });
+    }
+
+    /// Serialize opens and closes against late open cleanup across sessions.
+    pub(super) fn key_lock(&self, key: &str) -> Arc<RecordLock> {
+        let mut locks = self.key_locks.lock();
+        if let Some(lock) = locks.get(key).and_then(Weak::upgrade) {
+            return lock;
+        }
+        locks.retain(|_, lock| lock.strong_count() != 0);
+        let lock = Arc::new(RecordLock::default());
+        locks.insert(key.to_owned(), Arc::downgrade(&lock));
+        lock
     }
 
     /// Wait while `key` is being closed by an ended session. A close that

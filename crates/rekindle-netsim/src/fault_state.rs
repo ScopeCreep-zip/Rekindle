@@ -42,6 +42,7 @@ pub(crate) struct Faults {
     /// sends that are dropped ([`crate::Fault::DropFrom`]); read only by
     /// [`crate::network::Network::lost_in_transit`], never by the DHT model.
     pub drop_from: HashMap<usize, u32>,
+    pub evicted_gets: HashSet<(usize, String)>,
     pub lagging_gets: HashMap<(usize, String, u32), LaggingGets>,
     pub drop_value_changes: HashSet<(usize, String)>,
     /// Nodes whose app calls are never answered (the caller times out).

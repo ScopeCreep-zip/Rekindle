@@ -361,3 +361,16 @@ impl Drop for Setting<'_> {
         }
     }
 }
+
+impl crate::Netsim {
+    /// Evict the local route of the next network get for this record,
+    /// before the request is dispatched.
+    pub fn evict_next_get_route(&self, node: usize, key: &str) {
+        self.net
+            .inner
+            .lock()
+            .faults
+            .evicted_gets
+            .insert((node, key.to_owned()));
+    }
+}

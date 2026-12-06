@@ -77,6 +77,18 @@ pub fn dht_error(e: &VeilidAPIError) -> DhtCallError {
     }
 }
 
+/// The error from a DHT read, inspect or open.
+#[must_use]
+pub fn read_error(error: &VeilidAPIError) -> DhtCallError {
+    if crate::ports::local_route_lost(error) {
+        return DhtCallError {
+            kind: DhtErrorKind::LocalRouteLost,
+            message: error.to_string(),
+        };
+    }
+    dht_error(error)
+}
+
 fn parse_error(message: String) -> DhtCallError {
     DhtCallError {
         kind: DhtErrorKind::ParseError,
@@ -302,7 +314,7 @@ impl DhtBackend for VeilidDht {
             .open_dht_record(record_key(key)?, writer, Some(open_options(intent)))
             .await
             .map(|d| descriptor(&d))
-            .map_err(|e| dht_error(&e))
+            .map_err(|e| read_error(&e))
     }
 
     async fn close(&self, key: &str) -> Result<(), DhtCallError> {
@@ -322,7 +334,7 @@ impl DhtBackend for VeilidDht {
             .get_dht_value(record_key(key)?, subkey, force_refresh)
             .await
             .map(|v| v.as_ref().map(record_value))
-            .map_err(|e| dht_error(&e))
+            .map_err(|e| read_error(&e))
     }
 
     async fn get_newest(
@@ -336,12 +348,12 @@ impl DhtBackend for VeilidDht {
             .api()
             .transact_dht_records(vec![key.clone()], None)
             .await
-            .map_err(|e| dht_error(&e))?;
+            .map_err(|e| read_error(&e))?;
         let read = tx.get(key, subkey).await;
         // Read-only: nothing to commit (0.5.8 `dht_transaction.rs:169`).
         let rolled_back = tx.rollback().await;
-        let value = read.map_err(|e| dht_error(&e))?;
-        rolled_back.map_err(|e| dht_error(&e))?;
+        let value = read.map_err(|e| read_error(&e))?;
+        rolled_back.map_err(|e| read_error(&e))?;
         Ok(value.as_ref().map(record_value))
     }
 
@@ -376,7 +388,7 @@ impl DhtBackend for VeilidDht {
             .inspect_dht_record(record_key(key)?, range(subkeys), scope(report_scope))
             .await
             .map(|r| record_report(&r))
-            .map_err(|e| dht_error(&e))
+            .map_err(|e| read_error(&e))
     }
 
     async fn watch(

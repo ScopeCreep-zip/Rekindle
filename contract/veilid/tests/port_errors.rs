@@ -175,3 +175,27 @@ fn only_the_peers_unresolved_route_is_unusable() {
         assert!(!peer_route_unusable(&ours), "{ours}");
     }
 }
+
+#[test]
+fn dht_reads_only_classify_exact_local_assembly_losses_as_retryable() {
+    use rekindle_protocol::dht::backend::{dht_error, read_error};
+
+    for message in [
+        "Invalid target: route key does not exist",
+        "Internal: route id does not exist",
+        "Internal: safety route not in cache",
+    ] {
+        let stock = VeilidAPIError::internal(message);
+        let mapped = read_error(&stock);
+        assert_eq!(mapped.kind, DhtErrorKind::LocalRouteLost, "{stock}");
+        assert_eq!(mapped.message, stock.to_string());
+        assert!(matches!(to_port(&mapped), PortError::LocalRouteLost(_)));
+        assert_eq!(dht_error(&stock).kind, DhtErrorKind::Internal);
+    }
+    let stock = VeilidAPIError::try_again("safety route id missing, try again later");
+    assert_eq!(read_error(&stock).kind, DhtErrorKind::LocalRouteLost);
+    assert_eq!(dht_error(&stock).kind, DhtErrorKind::TryAgain);
+
+    let unrelated = VeilidAPIError::internal("Internal: route id does not exist in this record");
+    assert!(matches!(to_port(&read_error(&unrelated)), PortError::Dht(_)));
+}

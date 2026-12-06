@@ -118,8 +118,7 @@ impl OpenIntent {
     }
 }
 
-/// The kind of a DHT failure, one for one with veilid-core's
-/// `VeilidAPIError` (0.5.8 `veilid_api/types/error.rs:132-220`).
+/// The kind of a DHT failure as seen by the record pool.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DhtErrorKind {
     NotInitialized,
@@ -131,6 +130,8 @@ pub enum DhtErrorKind {
     Shutdown,
     KeyNotFound,
     Internal,
+    /// Our safety or reply route disappeared before the read was dispatched.
+    LocalRouteLost,
     Unimplemented,
     ParseError,
     InvalidArgument,
