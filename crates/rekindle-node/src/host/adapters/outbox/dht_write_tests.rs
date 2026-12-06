@@ -169,7 +169,16 @@ fn a_payload_round_trips() {
         record_key: "VLD0:key".into(),
         subkey: 3,
         data: vec![1, 2, 3],
+        budget: None,
     };
+    let versioned = UnsentWrite {
+        budget: Some(UnsentBudget {
+            attempts_left: 2,
+            expires_unix_ms: u64::MAX,
+        }),
+        ..write.clone()
+    };
+    assert_eq!(decode(&encode(&versioned).unwrap()), Some(versioned));
     let back = decode(&encode(&write).unwrap()).unwrap();
     assert_eq!(
         (back.record_key, back.subkey, back.data),
@@ -195,6 +204,7 @@ async fn an_unsent_write_survives_lock_and_unlock_and_lands_once() {
         record_key: "VLD0:key".into(),
         subkey: 3,
         data: vec![1, 2, 3],
+        budget: None,
     };
     // Lock: saved through an outbox with no sender.
     let locked = outbox(&handle, &Arc::default());

@@ -46,7 +46,7 @@ use rekindle_records::port::{
 };
 use rekindle_utils::RandomSource;
 
-use crate::clock::SimRandom;
+use crate::clock::{SimClock, SimRandom};
 use crate::network::{NetRecord, Network};
 
 mod catchup;
@@ -101,17 +101,24 @@ pub struct FakeRecords {
     node: usize,
     net: Arc<Network>,
     rng: Arc<SimRandom>,
+    clock: Arc<SimClock>,
     /// The node's closer of ended sessions' records, as the transport
     /// node's.
     closer: Arc<RecordCloser>,
 }
 
 impl FakeRecords {
-    pub(crate) fn new(node: usize, net: Arc<Network>, rng: Arc<SimRandom>) -> Self {
+    pub(crate) fn new(
+        node: usize,
+        net: Arc<Network>,
+        rng: Arc<SimRandom>,
+        clock: Arc<SimClock>,
+    ) -> Self {
         Self {
             node,
             net,
             rng,
+            clock,
             closer: RecordCloser::new(),
         }
     }
@@ -151,13 +158,14 @@ impl RecordStore for FakeRecords {
                 false,
             );
         });
-        let pool = RecordPool::new_with_rng(
+        let pool = RecordPool::new_with_sources(
             Arc::new(backend),
             scope,
             ready,
             Arc::clone(&self.closer),
             changes,
             self.rng.clone(),
+            self.clock.clone(),
         );
         if let Some(slot) = self.net.inner.lock().nodes.get_mut(self.node) {
             slot.pools.push(Arc::downgrade(&pool));

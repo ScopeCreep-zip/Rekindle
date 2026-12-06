@@ -114,8 +114,12 @@ async fn a_held_write_re_pushed_onto_a_contested_subkey_is_settled_landed() {
     let (lease, key) = created(&pool).await;
     let mut settled = pool.settled();
     dht.offline(true);
-    let outcome = pool.set_durable(lease, 1, b"post".to_vec()).await.unwrap();
-    assert_eq!(outcome, SetOutcome::Offline, "held for the re-push");
+    assert!(tokio::time::timeout(
+        Duration::from_millis(100),
+        pool.set_durable(lease, 1, b"post".to_vec()),
+    )
+    .await
+    .is_err());
     dht.offline(false);
     dht.contest(Contest::Ours);
     let event = tokio::time::timeout(Duration::from_secs(120), settled.recv())
@@ -164,8 +168,12 @@ async fn a_set_veilid_answers_none_below_consensus_is_held_not_landed() {
     dht.below_consensus(true);
     let plain = pool.set(lease, 0, b"plain".to_vec(), None).await.unwrap();
     assert_eq!(plain, SetOutcome::Offline, "a plain set sees the miss");
-    let outcome = pool.set_durable(lease, 1, b"post".to_vec()).await.unwrap();
-    assert_eq!(outcome, SetOutcome::Offline, "held, not landed");
+    assert!(tokio::time::timeout(
+        Duration::from_millis(100),
+        pool.set_durable(lease, 1, b"post".to_vec()),
+    )
+    .await
+    .is_err());
     assert!(dht.value(&key, 1).is_none());
     assert!(settled.try_recv().is_err(), "a miss settles nothing");
     dht.below_consensus(false);

@@ -28,7 +28,16 @@ impl SimDht {
                 .or_default() += 1;
         }
         #[cfg(test)]
-        let fault = self.net.inner.lock().nodes[self.node].write_fault.take();
+        let fault = {
+            use crate::write_cover_tests::WriteFault;
+            let mut inner = self.net.inner.lock();
+            let fault = &mut inner.nodes[self.node].write_fault;
+            if matches!(fault, Some(WriteFault::LoseAllReplies)) {
+                Some(WriteFault::LoseAllReplies)
+            } else {
+                fault.take()
+            }
+        };
         let opened = self.opened(key)?;
         let writer = writer
             .map(|w| w.keypair().clone())
@@ -92,7 +101,13 @@ impl SimDht {
         let fanout = fanout::run(&self.net, self.node, (key, subkey), &ours, accepting).await;
         let result = fanout::commit(&self.net, self.node, (key, subkey), &ours, &fanout);
         #[cfg(test)]
-        if matches!(fault, Some(crate::write_cover_tests::WriteFault::LoseReply)) && result.is_ok()
+        if matches!(
+            fault,
+            Some(
+                crate::write_cover_tests::WriteFault::LoseReply
+                    | crate::write_cover_tests::WriteFault::LoseAllReplies
+            )
+        ) && result.is_ok()
         {
             // The replicas committed, but the setter never got the reply.
             self.net.inner.lock().nodes[self.node]

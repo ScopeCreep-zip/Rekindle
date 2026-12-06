@@ -134,6 +134,10 @@ pub(super) fn run(
     let mut found = Vec::new();
     for (_, key) in due.into_iter().take(free) {
         inner.nodes[node].outbound.queue.remove(&key);
+        #[cfg(test)]
+        if inner.nodes[node].stall_watch_catchup {
+            continue;
+        }
         if !matches!(inner.nodes[node].watches.get(&key), Some(Some(_))) {
             continue;
         }

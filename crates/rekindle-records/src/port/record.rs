@@ -33,9 +33,9 @@ pub enum SetOutcome {
     /// replicas that took a partial value keep it: a replica writes the
     /// subkey when the set arrives, whatever the fanout ends on, and nothing
     /// takes it back (`inbound_set_value`, `set_value.rs:909-923`).
-    /// A timed-out write also reports this outcome when a read has yet to
-    /// confirm it.
     Offline,
+    /// The pool could not confirm the write. Replicas may hold the value.
+    Unconfirmed,
     /// The write settled on another value (newer, or a rival at our seq
     /// that won the tally), returned here. A settled value whose data and
     /// writer are ours is `Landed` or `Unchanged`, never this.
@@ -50,10 +50,13 @@ pub enum SetOutcome {
 }
 
 impl SetOutcome {
-    /// The write did not reach consensus, or lost to a newer value.
+    /// The write has neither a confirmed landing nor an identical local copy.
     #[must_use]
     pub fn missed(&self) -> bool {
-        matches!(self, Self::Offline | Self::Superseded(_))
+        matches!(
+            self,
+            Self::Offline | Self::Unconfirmed | Self::Superseded(_)
+        )
     }
 
     /// `Ok` unless the write [`missed`](Self::missed).
@@ -152,12 +155,19 @@ impl RecordReport {
     }
 }
 
-/// A durable write that settled: it landed, or a newer value won.
+/// A durable write that settled. `landed` is false on failure or exhaustion.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settled {
     pub record_key: String,
     pub subkey: u32,
     pub landed: bool,
+}
+
+/// The remaining budget of a durable write saved at logout.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UnsentBudget {
+    pub attempts_left: u32,
+    pub expires_unix_ms: u64,
 }
 
 /// A held write handed to the host at lock, or back to the next session.
@@ -166,6 +176,8 @@ pub struct UnsentWrite {
     pub record_key: String,
     pub subkey: u32,
     pub data: Vec<u8>,
+    /// Older outbox rows have no saved budget.
+    pub budget: Option<UnsentBudget>,
 }
 
 /// A watched record changed.
@@ -209,7 +221,7 @@ pub struct ValueChangeReport {
 }
 
 /// One session's records: borrowed by lease, read, written, inspected and
-/// watched; durable writes re-pushed until they land.
+/// watched; durable writes retried within their budget.
 #[async_trait::async_trait]
 pub trait RecordPort: Send + Sync {
     /// Borrow `key`, writable with the `writer` keypair when given. The
@@ -261,8 +273,9 @@ pub trait RecordPort: Send + Sync {
         writer: Option<&str>,
     ) -> Result<SetOutcome, PortError>;
 
-    /// [`set`](Self::set) for state that must land eventually: a miss is
-    /// held and re-pushed until it lands. The writer is kept in memory only
+    /// [`set`](Self::set) with bounded retries. Exhaustion returns
+    /// [`SetOutcome::Unconfirmed`]. Dropping the wait leaves the write running.
+    /// The writer is kept in memory only
     /// and is not part of [`take_held`](Self::take_held).
     async fn set_durable(
         &self,

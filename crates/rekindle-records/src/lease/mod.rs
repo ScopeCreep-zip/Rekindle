@@ -202,6 +202,12 @@ impl<W: Clone> LeaseTable<W> {
         self.by_key.get(key).map(Entry::watched).unwrap_or_default()
     }
 
+    /// One live borrower of this record.
+    #[must_use]
+    pub fn holder(&self, key: &str) -> Option<LeaseId> {
+        self.by_key.get(key)?.holders.keys().next().copied()
+    }
+
     /// The record `id` borrows.
     pub fn key(&self, id: LeaseId) -> Option<&str> {
         self.key_of.get(&id).map(String::as_str)

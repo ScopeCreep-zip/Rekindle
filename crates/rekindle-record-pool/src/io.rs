@@ -7,12 +7,12 @@ use rekindle_records::port::{
 };
 
 use super::{
+    durable::WriteBudget,
     range, to_port,
-    write::{WriteHistory, WriteMode},
+    write::{Request, WriteHistory, WriteMode},
     RecordPool,
 };
 use rekindle_records::port::PortError;
-use tokio_util::sync::CancellationToken;
 
 /// How the pool reports a set that failed: `TryAgain` is a write short of consensus that Veilid
 /// errors on (offline before the fanout, an outbound error, or a fanout below consensus at the max
@@ -63,6 +63,21 @@ impl RecordPool {
         force_refresh: bool,
         publish: bool,
     ) -> Result<Option<RecordValue>, PortError> {
+        self.get_with_publish_floor(id, subkey, force_refresh, publish, None)
+            .await
+    }
+
+    /// Apply the local sequence captured by a stalled watch inspection
+    /// before publishing. Its unauthenticated claim can overstate the seq
+    /// the signed read actually returns.
+    pub(super) async fn get_with_publish_floor(
+        &self,
+        id: LeaseId,
+        subkey: u32,
+        force_refresh: bool,
+        publish: bool,
+        local: Option<u32>,
+    ) -> Result<Option<RecordValue>, PortError> {
         let (key, _) = self.lookup(id)?;
         let k = key.clone();
         let value = self
@@ -72,7 +87,7 @@ impl RecordPool {
             })
             .await
             .map_err(|e| to_port(&e))?;
-        if let Some(value) = value.as_ref() {
+        if let Some(value) = value.as_ref().filter(|value| Some(value.seq) > local) {
             self.hand_read(&key, subkey, value, publish);
         }
         Ok(value)
@@ -195,20 +210,30 @@ impl RecordPool {
     pub(super) async fn write_value(
         &self,
         key: &str,
-        subkey: u32,
-        data: Vec<u8>,
-        writer: Option<WriterKey>,
+        request: &Request,
         history: &mut WriteHistory,
-        stop: &CancellationToken,
+        budget: Option<&WriteBudget>,
     ) -> Result<SetOutcome, PortError> {
+        let Request {
+            subkey,
+            data,
+            writer,
+            stop,
+            ..
+        } = request;
+        let subkey = *subkey;
+        if budget.is_some_and(|budget| !self.start_durable_attempt(key, subkey, budget)) {
+            return Ok(SetOutcome::Unconfirmed);
+        }
         let signer = self.signer(key, writer.as_ref());
         match history
-            .confirm_timeout(self, key, subkey, &data, signer.as_deref())
+            .confirm_timeout(self, key, subkey, data, signer.as_deref())
             .await
         {
             Ok(Some(outcome)) => return Ok(outcome),
             Ok(None) => {}
-            Err(_) => return Ok(SetOutcome::Offline),
+            Err(error) if error.kind == DhtErrorKind::Timeout && budget.is_some() => {}
+            Err(_) => return Ok(SetOutcome::Unconfirmed),
         }
         let before = self.local_seq(key, subkey).await.map_err(|e| to_port(&e))?;
         // Only a subkey with a local copy is compared: veilid-core's get
@@ -217,7 +242,7 @@ impl RecordPool {
         // `TryAgain` offline.
         let identical = before.is_some()
             && self
-                .is_local_copy(key, subkey, &data, signer.as_deref())
+                .is_local_copy(key, subkey, data, signer.as_deref())
                 .await
                 .map_err(|e| to_port(&e))?;
         let mut above: Option<u32> = None;
@@ -225,7 +250,11 @@ impl RecordPool {
             if stop.is_cancelled() {
                 return Err(PortError::Closed);
             }
-            history.forget_timeout(subkey);
+            if budget.is_some_and(|budget| {
+                budget.expired() || (round > 0 && !self.start_durable_attempt(key, subkey, budget))
+            }) {
+                return Ok(SetOutcome::Unconfirmed);
+            }
             let result = match above {
                 None => {
                     self.backend
@@ -238,6 +267,10 @@ impl RecordPool {
                         .await
                 }
             };
+            if !matches!(&result, Err(error) if matches!(error.kind, DhtErrorKind::Timeout | DhtErrorKind::TryAgain))
+            {
+                history.forget_timeout(subkey);
+            }
             return match result {
                 // Veilid 0.5.8 returns the value the set settled on whenever it
                 // differs from ours *or* some node holds a rival at its seq
@@ -250,7 +283,7 @@ impl RecordPool {
                 // a visible fork, never a silent one (D15, register S7d).
                 Ok(Some(settled))
                     if signer.as_deref() == Some(settled.writer.as_str())
-                        && settled.data == data =>
+                        && settled.data == *data =>
                 {
                     if round < CONTESTED_ROUNDS {
                         tracing::debug!(
@@ -296,19 +329,22 @@ impl RecordPool {
                     });
                     history.note_timeout(
                         subkey,
-                        &data,
+                        data,
                         signer.as_deref(),
                         seq.max(above.unwrap_or(0)),
                     );
                     if stop.is_cancelled() {
                         return Err(PortError::Closed);
                     }
+                    if budget.is_some_and(WriteBudget::expired) {
+                        return Ok(SetOutcome::Unconfirmed);
+                    }
                     Ok(history
-                        .confirm_timeout(self, key, subkey, &data, signer.as_deref())
+                        .confirm_timeout(self, key, subkey, data, signer.as_deref())
                         .await
                         .ok()
                         .flatten()
-                        .unwrap_or(SetOutcome::Offline))
+                        .unwrap_or(SetOutcome::Unconfirmed))
                 }
                 Err(e) => set_failed(&e),
             };

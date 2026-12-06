@@ -50,8 +50,8 @@ pub fn device_list(record_key: &str, device_id: &str) -> Result<Vec<u8>, FriendE
     })?)
 }
 
-/// Write `values` to our record, each durable (a miss is re-pushed until it
-/// lands), and tell the frontends what was published: one event for the
+/// Write `values` with the pool's durable write budget and tell the
+/// frontends what was published: one event for the
 /// whole call, naming the head and the slots written. A subkey whose write
 /// fails does not stop the others (plan audit D-8); the next maintenance
 /// tick's [`reconcile`] writes it again.
@@ -84,12 +84,10 @@ pub async fn publish(host: &dyn FriendHost, values: Vec<Publish>) -> Result<(), 
     let mut failed = Vec::new();
     for (subkey, result) in outcomes {
         match result {
-            Ok(held) => {
-                if held.missed() {
-                    tracing::debug!(subkey, ?held, "prekey write held for re-push");
-                }
-                written.add(subkey);
+            Ok(outcome) if outcome.missed() => {
+                failed.push((subkey, format!("subkey {subkey}: {outcome:?}")));
             }
+            Ok(_) => written.add(subkey),
             Err(e) => {
                 tracing::warn!(subkey, error = %e, "prekey subkey not published; continuing");
                 failed.push((subkey, format!("subkey {subkey}: {e}")));

@@ -68,6 +68,7 @@ pub mod test_support;
 #[cfg(test)]
 mod tests;
 mod watch;
+mod watch_stall;
 mod write;
 
 /// Bound on compare-and-swap rounds for a read-merge-write whose write keeps
@@ -97,6 +98,7 @@ use rekindle_records::port::{
     DhtBackend, DhtCallError, DhtErrorKind, OpenIntent, RecordDescriptor, RecordSchema, WriterKey,
 };
 use rekindle_utils::random::{OsRandom, RandomSource};
+use rekindle_utils::{Clock, SystemClock};
 use tokio_util::sync::CancellationToken;
 
 /// How long a read, open or inspect keeps retrying before it reports the
@@ -154,15 +156,16 @@ pub struct RecordPool {
     key_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     writes: Mutex<HashMap<String, Arc<write::RecordWrites>>>,
     write_random: Arc<dyn RandomSource>,
+    clock: Arc<dyn Clock>,
     rearm: Mutex<HashMap<String, watch::Rearm>>,
+    watch_activity: Mutex<watch_stall::WatchActivity>,
     /// Inspect seqs no forced get confirmed, per open record (`refetch.rs`,
     /// threat model D8).
     unconfirmed: Mutex<refetch::Unconfirmed>,
     /// Watched records Veilid has not accepted a watch on (`watch.rs`).
     unarmed: Mutex<std::collections::HashSet<String>>,
-    /// Durable writes that missed, held for re-push (`durable.rs`).
+    /// Pending durable writes (`durable.rs`).
     held: Mutex<durable::HeldWrites>,
-    durable_pending: Mutex<durable::PendingWrites>,
     held_changed: tokio::sync::Notify,
     /// Every durable write that settled (`durable.rs`, plan C7.13).
     settled: tokio::sync::broadcast::Sender<rekindle_records::port::Settled>,
@@ -231,18 +234,28 @@ impl RecordPool {
         closer: Arc<RecordCloser>,
         changes: ChangeSink,
     ) -> Arc<Self> {
-        Self::new_with_rng(backend, scope, ready, closer, changes, Arc::new(OsRandom))
+        Self::new_with_sources(
+            backend,
+            scope,
+            ready,
+            closer,
+            changes,
+            Arc::new(OsRandom),
+            Arc::new(SystemClock),
+        )
     }
 
-    /// Create a pool with a supplied random source for write backoff.
+    /// Create a pool with supplied randomness for backoff and a wall clock
+    /// for saving durable write deadlines across sessions.
     #[must_use]
-    pub fn new_with_rng(
+    pub fn new_with_sources(
         backend: Arc<dyn DhtBackend>,
         scope: Arc<SessionScope>,
         ready: tokio::sync::watch::Receiver<bool>,
         closer: Arc<RecordCloser>,
         changes: ChangeSink,
         write_random: Arc<dyn RandomSource>,
+        clock: Arc<dyn Clock>,
     ) -> Arc<Self> {
         Arc::new_cyclic(|this| Self {
             this: this.clone(),
@@ -254,11 +267,12 @@ impl RecordPool {
             key_locks: Mutex::new(HashMap::new()),
             writes: Mutex::new(HashMap::new()),
             write_random,
+            clock,
             rearm: Mutex::new(HashMap::new()),
+            watch_activity: Mutex::new(HashMap::new()),
             unconfirmed: Mutex::new(refetch::Unconfirmed::default()),
             unarmed: Mutex::new(std::collections::HashSet::new()),
             held: Mutex::new(durable::HeldWrites::new()),
-            durable_pending: Mutex::new(durable::PendingWrites::new()),
             held_changed: tokio::sync::Notify::new(),
             settled: tokio::sync::broadcast::channel(256).0,
             repush_started: std::sync::atomic::AtomicBool::new(false),
@@ -524,6 +538,7 @@ impl RecordPool {
             return;
         }
         self.rearm.lock().remove(name);
+        self.watch_activity.lock().remove(name);
         self.unconfirmed.lock().forget(name);
         self.unarmed.lock().remove(name);
         self.forget_handed(name);
@@ -554,6 +569,7 @@ impl RecordPool {
         self.drain();
         self.table.lock().clear();
         self.rearm.lock().clear();
+        self.watch_activity.lock().clear();
         self.unconfirmed.lock().clear();
         self.unarmed.lock().clear();
         self.handed.lock().clear();

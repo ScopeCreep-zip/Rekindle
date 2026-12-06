@@ -238,7 +238,7 @@ pub(super) async fn attempt_inbox(
     {
         Ok(SetOutcome::Landed | SetOutcome::Unchanged) => Attempt::Sent,
         Ok(SetOutcome::Superseded(_)) => Attempt::Wedged(INBOX_TAKEN.to_owned()),
-        Ok(outcome @ SetOutcome::Offline) => {
+        Ok(outcome @ (SetOutcome::Offline | SetOutcome::Unconfirmed)) => {
             tracing::debug!(?outcome, "inbox write deferred");
             Attempt::Deferred
         }

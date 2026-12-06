@@ -175,9 +175,9 @@ impl CommunityPresenceDeps for PresenceAdapter {
                 seq: newer.seq,
                 data: newer.data,
             }),
-            missed @ SetOutcome::Offline => Err(PresenceError::Dht(format!(
-                "presence not stored ({missed:?})"
-            ))),
+            missed @ (SetOutcome::Offline | SetOutcome::Unconfirmed) => Err(PresenceError::Dht(
+                format!("presence not stored ({missed:?})"),
+            )),
         }
     }
 

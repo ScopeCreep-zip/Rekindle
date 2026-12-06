@@ -53,7 +53,7 @@ pub async fn open_prekey_record(
 }
 
 /// Write the head (needs the session's writable lease). Durable: a miss is
-/// re-pushed until it lands.
+/// retried within the pool budget.
 ///
 /// # Errors
 /// The head is larger than a subkey holds, or the write failed outright.

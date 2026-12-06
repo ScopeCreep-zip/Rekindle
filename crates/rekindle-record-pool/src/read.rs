@@ -53,7 +53,7 @@ use std::collections::HashMap;
 
 use futures::stream::{FuturesUnordered, StreamExt};
 use rekindle_records::lease::{LeaseId, SubkeySet};
-use rekindle_records::port::{RecordValue, ReportScope};
+use rekindle_records::port::{RecordReport, RecordValue, ReportScope};
 
 use super::RecordPool;
 use rekindle_records::port::PortError;
@@ -93,6 +93,15 @@ impl RecordPool {
         }
         let set: SubkeySet = subkeys.iter().copied().collect();
         let report = self.inspect(id, Some(set), ReportScope::UpdateGet).await?;
+        Ok(self.read_inspected(id, &report, false).await)
+    }
+
+    pub(super) async fn read_inspected(
+        &self,
+        id: LeaseId,
+        report: &RecordReport,
+        changed_only: bool,
+    ) -> Vec<(u32, RecordValue)> {
         let seqs: Vec<(u32, Option<u32>, Option<u32>)> = report
             .subkeys
             .iter()
@@ -101,25 +110,33 @@ impl RecordPool {
             .collect();
         tracing::debug!(
             key = self.key_of(id).as_deref().unwrap_or("?"),
-            asked = subkeys.len(),
+            asked = seqs.len(),
             present = ?seqs
                 .iter()
                 .filter(|(_, local, network)| local.is_some() || network.is_some())
                 .collect::<Vec<_>>(),
             "read_changed: inspected (subkey, local seq, network seq)",
         );
-        let plan = self.capped(id, &seqs, plan_reads(seqs.iter().copied()));
+        let reads = plan_reads(seqs.iter().copied())
+            .into_iter()
+            .filter(|(_, refresh)| !changed_only || *refresh);
+        let plan = self.capped(id, &seqs, reads);
+        let plan = plan
+            .into_iter()
+            .filter(|(_, claimed, _)| !changed_only || claimed.is_some());
 
         let sem = tokio::sync::Semaphore::new(READ_PARALLELISM);
         let mut reads = FuturesUnordered::new();
-        for (subkey, claimed) in plan {
+        for (subkey, claimed, local) in plan {
+            let local = local.filter(|_| changed_only);
             let sem = &sem;
             reads.push(async move {
                 let _permit = sem.acquire().await;
                 (
                     subkey,
                     claimed,
-                    self.get(id, subkey, claimed.is_some()).await,
+                    self.get_with_publish_floor(id, subkey, claimed.is_some(), true, local)
+                        .await,
                 )
             });
         }
@@ -135,45 +152,45 @@ impl RecordPool {
             }
         }
         values.sort_by_key(|(subkey, _)| *subkey);
-        Ok(values)
+        values
     }
 
     /// `plan` with D8's cap applied (`refetch.rs`): each read with the
-    /// network seq it fetches for (`Some` for a network read). A network
+    /// network seq it fetches for (`Some` for a network read) and
+    /// the local seq at inspection time. A network
     /// read of a capped claim becomes a local read, or no read when there
     /// is no local copy.
     fn capped(
         &self,
         id: LeaseId,
         seqs: &[(u32, Option<u32>, Option<u32>)],
-        plan: Vec<(u32, bool)>,
-    ) -> Vec<(u32, Option<u32>)> {
+        plan: impl Iterator<Item = (u32, bool)>,
+    ) -> Vec<(u32, Option<u32>, Option<u32>)> {
         let Some(key) = self.key_of(id) else {
-            return plan.into_iter().map(|(s, _)| (s, None)).collect();
+            return plan.map(|(s, _)| (s, None, None)).collect();
         };
         let known: HashMap<u32, (Option<u32>, Option<u32>)> =
             seqs.iter().map(|(s, l, n)| (*s, (*l, *n))).collect();
         let now = tokio::time::Instant::now();
         let unconfirmed = self.unconfirmed.lock();
-        plan.into_iter()
-            .filter_map(|(subkey, force_refresh)| {
-                let (local, network) = known.get(&subkey).copied().unwrap_or_default();
-                let claimed = network.filter(|_| force_refresh);
-                match claimed {
-                    Some(seq) if !unconfirmed.may_fetch(&key, subkey, seq, now) => {
-                        tracing::debug!(
-                            key,
-                            subkey,
-                            claimed = seq,
-                            ?local,
-                            "read_changed: an unconfirmed inspect seq is capped (D8)",
-                        );
-                        local.map(|_| (subkey, None))
-                    }
-                    _ => Some((subkey, claimed)),
+        plan.filter_map(|(subkey, force_refresh)| {
+            let (local, network) = known.get(&subkey).copied().unwrap_or_default();
+            let claimed = network.filter(|_| force_refresh);
+            match claimed {
+                Some(seq) if !unconfirmed.may_fetch(&key, subkey, seq, now) => {
+                    tracing::debug!(
+                        key,
+                        subkey,
+                        claimed = seq,
+                        ?local,
+                        "read_changed: an unconfirmed inspect seq is capped (D8)",
+                    );
+                    local.map(|_| (subkey, None, local))
                 }
-            })
-            .collect()
+                _ => Some((subkey, claimed, local)),
+            }
+        })
+        .collect()
     }
 
     /// Record what a get of `subkey` said about a claim: `claimed` is the

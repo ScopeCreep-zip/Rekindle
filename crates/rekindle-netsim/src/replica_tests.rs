@@ -140,13 +140,12 @@ async fn a_durable_write_below_consensus_is_held_and_lands_on_the_re_push() {
             record: Some(crate::Records::CreatedDflt(2)),
         },
     });
-    assert_eq!(
-        pool.set_durable(lease, 1, b"op".to_vec(), None)
-            .await
-            .unwrap(),
-        SetOutcome::Offline,
-        "held, not landed"
-    );
+    assert!(tokio::time::timeout(
+        std::time::Duration::from_secs(11),
+        pool.set_durable(lease, 1, b"op".to_vec(), None),
+    )
+    .await
+    .is_err());
     assert_eq!(pool.held_writes(), vec![(key.clone(), 1)]);
     assert!(settled.try_recv().is_err(), "a miss settles nothing");
     let local = pool

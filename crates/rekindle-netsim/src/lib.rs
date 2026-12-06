@@ -172,6 +172,7 @@ impl Netsim {
                 index,
                 Arc::clone(&self.net),
                 Arc::clone(rng),
+                Arc::clone(clock),
             )),
             routes: Arc::new(FakeRoutes::new(index, Arc::clone(&self.net), own)),
             messages: Arc::new(FakeMessages::new(index, Arc::clone(&self.net))),
@@ -451,3 +452,6 @@ async fn settle(net: &Network) {
 
 #[cfg(test)]
 mod write_cover_tests;
+
+#[cfg(test)]
+mod watch_stall_tests;

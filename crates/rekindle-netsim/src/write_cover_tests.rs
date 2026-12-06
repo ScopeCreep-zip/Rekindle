@@ -10,6 +10,7 @@ use crate::{Fault, Netsim, Node};
 pub(crate) enum WriteFault {
     Route(String),
     LoseReply,
+    LoseAllReplies,
 }
 
 async fn record(node: &Node) -> (Arc<dyn RecordPort>, LeaseId, String) {
@@ -171,4 +172,71 @@ async fn write_cover_timeout_landed_without_resend() {
         pool.get(lease, 0, true).await.unwrap().unwrap().data,
         vec![1]
     );
+}
+
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn write_cover_durable_reply_loss_exhausts_attempts() {
+    let (sim, nodes) = Netsim::nodes(2, 604);
+    let _pump = sim.start();
+    let (pool, lease, key) = record(&nodes[0]).await;
+    let mut settled = pool.settled();
+    sim.net.inner.lock().nodes[0].write_fault = Some(WriteFault::LoseAllReplies);
+
+    let outcome = pool.set_durable(lease, 0, vec![41], None).await.unwrap();
+    assert_eq!(outcome, SetOutcome::Unconfirmed);
+    assert!(!settled.try_recv().unwrap().landed);
+    assert_eq!(sim.app_sets_at(0, &key, 0), 4);
+    assert!(pool.held_writes().is_empty());
+
+    sim.net.inner.lock().nodes[0].write_fault = None;
+    assert_eq!(pool.get(lease, 0, true).await.unwrap().unwrap().data, [41]);
+    tokio::time::sleep(Duration::from_secs(120)).await;
+    assert_eq!(sim.app_sets_at(0, &key, 0), 4);
+}
+
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn write_cover_durable_caller_timeout_keeps_the_attempt() {
+    let (sim, nodes) = Netsim::nodes(2, 605);
+    let _pump = sim.start();
+    let (pool, lease, key) = record(&nodes[0]).await;
+    stall(&sim);
+    let mut settled = pool.settled();
+
+    assert!(tokio::time::timeout(
+        Duration::from_secs(1),
+        pool.set_durable(lease, 0, vec![42], None),
+    )
+    .await
+    .is_err());
+    assert!(sim.is_setting(0, &key, 0));
+    assert_eq!(pool.held_writes(), [(key.clone(), 0)]);
+    let retried = pool.set_durable(lease, 0, vec![42], None).await;
+    assert_eq!(retried.unwrap(), SetOutcome::Landed);
+    assert!(settled.try_recv().unwrap().landed);
+    assert!(pool.held_writes().is_empty());
+    assert_eq!(sim.app_sets_at(0, &key, 0), 1);
+}
+
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn write_cover_durable_elapsed_budget_keeps_the_attempt_until_it_settles() {
+    let (sim, nodes) = Netsim::nodes(2, 606);
+    let _pump = sim.start();
+    let (pool, lease, key) = record(&nodes[0]).await;
+    let mut settled = pool.settled();
+    sim.fault(Fault::WriteStalls {
+        node: 0,
+        of: Writes::Record(key.clone()),
+        stall: Duration::from_secs(70),
+    });
+
+    let start = tokio::time::Instant::now();
+    let outcome = pool.set_durable(lease, 0, vec![43], None).await.unwrap();
+    assert_eq!(outcome, SetOutcome::Unconfirmed);
+    assert_eq!(start.elapsed(), Duration::from_secs(60));
+    assert!(sim.is_setting(0, &key, 0));
+    assert_eq!(pool.held_writes(), [(key.clone(), 0)]);
+    assert!(!settled.recv().await.unwrap().landed);
+    assert!(pool.held_writes().is_empty());
+    assert_eq!(sim.app_sets_at(0, &key, 0), 1);
+    assert_eq!(pool.get(lease, 0, true).await.unwrap().unwrap().data, [43]);
 }

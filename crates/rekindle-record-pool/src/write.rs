@@ -12,7 +12,7 @@ use tokio::sync::{oneshot, Mutex as AsyncMutex};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
-use super::{Admit, RecordPool};
+use super::{durable::WriteBudget, Admit, RecordPool};
 
 const WRITE_FAILURE_THRESHOLD: u32 = 2;
 const BACKOFF_BASE_MS: u64 = 250;
@@ -30,20 +30,20 @@ struct Queue {
     pending: VecDeque<Request>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum WriteMode {
     Plain,
     Durable,
-    Repush,
+    Initial(Arc<WriteBudget>),
+    Repush(Arc<WriteBudget>),
 }
 
-struct Request {
+pub(super) struct Request {
     id: LeaseId,
-    subkey: u32,
-    data: Vec<u8>,
-    writer: Option<WriterKey>,
-    repush: bool,
-    stop: CancellationToken,
+    pub(super) subkey: u32,
+    pub(super) data: Vec<u8>,
+    pub(super) writer: Option<WriterKey>,
+    mode: WriteMode,
+    pub(super) stop: CancellationToken,
     done: oneshot::Sender<Result<SetOutcome, PortError>>,
 }
 
@@ -174,23 +174,29 @@ impl RecordPool {
         mode: WriteMode,
     ) -> Result<SetOutcome, PortError> {
         let state = self.record_writes(&key);
-        let durable = (mode == WriteMode::Durable).then(|| {
-            (
-                (key.clone(), subkey),
-                Arc::new(()),
-                data.clone(),
-                writer.clone(),
-            )
-        });
         let (done, result) = oneshot::channel();
-        let admitted = {
+        let (stop, durable) = {
             let mut queue = state.queue.lock();
-            if let Some((slot, request, ..)) = &durable {
-                self.durable_pending
-                    .lock()
-                    .insert(slot.clone(), Arc::downgrade(request));
+            // Drain cannot export held writes until this admission is recorded.
+            let admit = self.admit.lock();
+            if *admit == Admit::Draining {
+                return Err(PortError::Closed);
             }
-            self.write_stop().and_then(|stop| {
+            let stop = self.waits.lock().clone();
+            let (mode, durable, enqueue) = match mode {
+                WriteMode::Durable => {
+                    let (budget, result, enqueue) =
+                        self.begin_durable((key.clone(), subkey), data.clone(), writer.clone());
+                    (
+                        WriteMode::Initial(Arc::clone(&budget)),
+                        Some((budget, result)),
+                        enqueue,
+                    )
+                }
+                mode => (mode, None, true),
+            };
+            let slot = (key.clone(), subkey);
+            let queued = if enqueue {
                 self.enqueue_write(
                     key,
                     &state,
@@ -200,26 +206,44 @@ impl RecordPool {
                         subkey,
                         data,
                         writer,
-                        repush: mode == WriteMode::Repush,
+                        mode,
                         stop: stop.clone(),
                         done,
                     },
-                )?;
-                Ok(stop)
-            })
+                )
+            } else {
+                Ok(())
+            };
+            if let Err(error) = queued {
+                if let Some((budget, _)) = &durable {
+                    self.finish_durable(&slot, budget, Err(error.clone()));
+                }
+                return Err(error);
+            }
+            (stop, durable)
         };
-        let result = match admitted {
-            Ok(stop) => tokio::select! {
-                biased;
-                result = result => result.unwrap_or(Err(PortError::Closed)),
-                () = stop.cancelled() => Err(PortError::Closed),
-            },
-            Err(error) => Err(error),
-        };
-        if let Some((slot, request, data, writer)) = durable {
-            self.finish_durable(slot, &request, data, writer, result)
-        } else {
-            result
+        if let Some((budget, result)) = durable {
+            return Self::wait_durable(budget, result, stop).await;
+        }
+        tokio::select! {
+            biased;
+            result = result => result.unwrap_or(Err(PortError::Closed)),
+            () = stop.cancelled() => Err(PortError::Closed),
+        }
+    }
+
+    async fn wait_durable(
+        budget: Arc<WriteBudget>,
+        mut result: super::durable::DurableWait,
+        stop: CancellationToken,
+    ) -> Result<SetOutcome, PortError> {
+        tokio::select! {
+            biased;
+            result = result.wait_for(Option::is_some) => {
+                result.ok().and_then(|outcome| outcome.clone()).unwrap_or(Err(PortError::Closed))
+            }
+            () = stop.cancelled() => Err(PortError::Closed),
+            () = tokio::time::sleep_until(budget.deadline) => Ok(SetOutcome::Unconfirmed),
         }
     }
 
@@ -235,12 +259,12 @@ impl RecordPool {
             .iter()
             .position(|pending| pending.subkey == request.subkey)
         {
-            if request.repush {
+            if matches!(request.mode, WriteMode::Repush(_)) {
                 let _ = request.done.send(Ok(SetOutcome::Offline));
                 return Ok(());
             }
             let dropped = queue.pending.remove(index).expect("pending write exists");
-            let outcome = if dropped.repush {
+            let outcome = if matches!(dropped.mode, WriteMode::Repush(_)) {
                 Ok(SetOutcome::Offline)
             } else {
                 Err(PortError::NotStored {
@@ -248,7 +272,7 @@ impl RecordPool {
                     outcome: "replaced by a newer queued write".into(),
                 })
             };
-            let _ = dropped.done.send(outcome);
+            self.complete_write(&key, dropped, outcome);
         }
         queue.pending.push_back(request);
         if !queue.running {
@@ -295,30 +319,39 @@ impl RecordPool {
                 queue.pending.pop_front()
             };
             let Some(request) = request else { continue };
+            let budget = match &request.mode {
+                WriteMode::Initial(budget) | WriteMode::Repush(budget) => Some(budget),
+                _ => None,
+            };
             let result = if request.stop.is_cancelled() {
                 Err(PortError::Closed)
-            } else if request.repush && !self.repush_is_current(key, request.subkey, &request.data)
-            {
-                Ok(SetOutcome::Offline)
+            } else if budget.is_some_and(|budget| {
+                !self.durable_is_current(key, request.subkey, budget) || budget.expired()
+            }) {
+                Ok(SetOutcome::Unconfirmed)
             } else if let Err(error) = self.lookup(request.id) {
                 Err(error)
             } else {
                 let result = self
-                    .write_value(
-                        key,
-                        request.subkey,
-                        request.data,
-                        request.writer,
-                        &mut history,
-                        &request.stop,
-                    )
+                    .write_value(key, &request, &mut history, budget.map(Arc::as_ref))
                     .await;
                 history.record_result(
-                    matches!(result, Ok(SetOutcome::Offline) | Err(_)),
+                    matches!(
+                        result,
+                        Ok(SetOutcome::Offline | SetOutcome::Unconfirmed) | Err(_)
+                    ),
                     self.write_random.as_ref(),
                 );
                 result
             };
+            self.complete_write(key, request, result);
+        }
+    }
+
+    fn complete_write(&self, key: &str, request: Request, result: Result<SetOutcome, PortError>) {
+        if let WriteMode::Initial(budget) = request.mode {
+            self.finish_durable(&(key.to_owned(), request.subkey), &budget, result);
+        } else {
             let _ = request.done.send(result);
         }
     }

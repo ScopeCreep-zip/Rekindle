@@ -15,9 +15,7 @@ use rekindle_transport::operations::dm::route;
 use rekindle_types::dht_layout::prekeys::{slot_subkey, HEAD, SLOT_COUNT};
 use rekindle_types::dht_layout::profile::{PREKEY_RECORDS, ROUTE_BLOB};
 use rekindle_types::intent::IntentKind;
-use rekindle_types::subscription_events::{
-    CryptoEvent, FriendEvent, NotificationEvent, SubscriptionEvent,
-};
+use rekindle_types::subscription_events::{FriendEvent, NotificationEvent, SubscriptionEvent};
 
 use crate::harness::{eventually, start, SimNode, PASSPHRASE};
 use crate::pair::{accept, befriend, is_accepted_friend, key, request, talk, LIMIT};
@@ -433,25 +431,19 @@ async fn a_refill_lost_in_a_crash_is_published_at_the_next_unlock() {
     assert!(eventually(&sim, LIMIT, || async { published_in_full(&sim, &record) }).await);
     let before = slots(&sim, &record);
 
-    let rae_events = nodes[0].events().await;
+    let slot_sets = || {
+        (0..SLOT_COUNT)
+            .map(|index| sim.app_sets_at(0, &record, slot_subkey(index)))
+            .sum::<u64>()
+    };
+    let writes_before = slot_sets();
     sim.fault(Fault::DhtOffline {
         node: 0,
         offline: true,
     });
     accept(&nodes[1], &nodes[0]).await;
-    // The commit consumed the slot; its refill's write is held.
-    assert!(
-        eventually(&sim, LIMIT, || async {
-            rae_events.any(|e| {
-                matches!(
-                    e,
-                    SubscriptionEvent::Crypto(CryptoEvent::PrekeyRecordPublished { slots, .. })
-                        if !slots.is_empty()
-                )
-            })
-        })
-        .await
-    );
+    // The commit consumed the slot and the pool started its refill.
+    assert!(eventually(&sim, LIMIT, || async { slot_sets() > writes_before }).await);
     assert_eq!(nodes[0].prekey_status().await.consumed_slots, 1);
     sim.lose_held(0);
     sim.fault(Fault::Heal);

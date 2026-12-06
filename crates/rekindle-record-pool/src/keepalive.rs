@@ -18,7 +18,8 @@
 //! Plan KA1 (amends VU decision 7, D4): the inspect-and-fetch covers only
 //! the subkeys no armed watch of this node covers; a watched subkey's
 //! changes arrive through its watch, so the keepalive never inspects a
-//! watched record on a timer, and never a record the Host marked immutable
+//! watched subkey. A separate watch timer handles stalled notifications.
+//! The keepalive skips records the Host marked immutable
 //! (`RecordPort::mark_immutable`: the anchor after its GenesisCert, a sealed
 //! DFLT(1) page, ADR 0011). The `Hold` re-open runs for every record.
 //!
@@ -64,7 +65,7 @@ pub struct WarmRecord {
     pub key: String,
     /// A sealed DFLT(1) page (ADR 0011 "Sealed pages": written once, its
     /// owner dropped): marked immutable while held (plan KA1), so no
-    /// inspect ever runs on it, and its one subkey is read local-first.
+    /// inspect runs on it, and its one subkey is read local-first.
     pub immutable: bool,
 }
 

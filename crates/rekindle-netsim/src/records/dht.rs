@@ -393,6 +393,15 @@ impl DhtBackend for SimDht {
         let span = || self.read_span(key, Some(&[subkey]));
         let _slot = self.network(span, key, &[subkey]).await?;
         let mut inner = self.net.inner.lock();
+        #[cfg(test)]
+        if force_refresh
+            && matches!(
+                inner.nodes[self.node].write_fault,
+                Some(crate::write_cover_tests::WriteFault::LoseAllReplies)
+            )
+        {
+            return Err(error(DhtErrorKind::Timeout, "verification reply lost"));
+        }
         let at = (self.node, key.to_owned(), subkey);
         if let Some(mut lagging) = inner.faults.lagging_gets.remove(&at) {
             let value = lagging.value.clone();

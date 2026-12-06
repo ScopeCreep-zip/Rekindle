@@ -14,7 +14,7 @@ pub use dht::{DhtBackend, DhtCallError, DhtErrorKind, OpenIntent, RecordDescript
 pub use message::{check_message_len, AppCallId, AppMessagePort};
 pub use record::{
     RecordPort, RecordReport, RecordSchema, RecordStore, RecordValue, ReportScope, SchemaMember,
-    SetOutcome, Settled, UnsentWrite, ValueChange, ValueChangeReport,
+    SetOutcome, Settled, UnsentBudget, UnsentWrite, ValueChange, ValueChangeReport,
 };
 pub use route::{
     OwnDeaths, PeerTarget, RouteBudgetState, RouteClass, RoutePauseCause, RoutePort, RouteState,
