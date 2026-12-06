@@ -482,6 +482,7 @@ describe("a restored copy re-enrols the device: the original is told and offered
     await expect(availableEnrol).toBeEnabled();
     await expect(availableEnrol).toHaveAttribute("aria-disabled", "false");
     const availableOpacity = Number((await availableEnrol.getCSSProperty("opacity")).value);
+    await shot("community-needs-reenrol-notice-available");
 
     // The re-enrolment is committed while the unlock barrier cannot pass:
     // it passes only on a frontier answer from a known ring peer and retries
@@ -518,6 +519,7 @@ describe("a restored copy re-enrols the device: the original is told and offered
     expect(visibleText.split(heldReason)).toHaveLength(2);
     expect(visibleText).not.toContain(availableNotice);
     expect(visibleText).not.toContain("Re-enrolling this device");
+    await shot("community-needs-reenrol-notice-held");
     await expectPostingDisabled("Re-enrol this device to post here.");
     await shot("catch-up-reenrolling");
 
