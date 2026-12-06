@@ -110,8 +110,8 @@ pub enum Fault {
         key: String,
         min_seqnum: Option<u32>,
     },
-    /// The next `count` network gets reach only replicas at the currently stored
-    /// value, even if the writer reaches other replicas before those gets.
+    /// The next `count` network gets, including transactional gets, see the
+    /// current value even if the writer reaches newer replicas before those reads.
     GetsFromLaggingReplica {
         node: usize,
         key: String,

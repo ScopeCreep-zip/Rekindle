@@ -13,8 +13,8 @@
 //! from the inviter's op log with the gap read `read_log_reaching` (plan
 //! E3.3 D23: the head from the newest value a transaction's node set holds).
 //! No wait and no repeated read: an op the gap read does not reach either is
-//! an error that names the stale read, never `InviteUnknown`, which stays the
-//! answer of a frontier that met the minimum.
+//! an error that names the stale read. `InviteUnknown` requires a complete
+//! walk with no matching invite.
 
 use rekindle_records::port::OpenIntent;
 use rekindle_types::dht_layout::member_record;
@@ -25,12 +25,10 @@ use crate::deps::GovernanceRuntimeDeps;
 use crate::error::GovernanceRuntimeError;
 use crate::op_log::HeldOp;
 
-/// A member's `Frontier` (`M`/3) as a hinted read gave it: its seq, the
-/// frontier, and a short hash of its bytes for the logs.
+/// The network sequence and decoded value of a member's `Frontier` (`M`/3).
 pub struct FrontierRead {
     pub seq: u64,
     pub frontier: Frontier,
-    pub short_hash: String,
 }
 
 /// A member's `Frontier` (`M`/3), read from the network (VU3's hinted read:
@@ -48,14 +46,9 @@ pub async fn read_frontier<D: GovernanceRuntimeDeps>(
     let (seq, bytes) = read?.ok_or_else(|| {
         GovernanceRuntimeError::Adapter(format!("member record {record} has no frontier"))
     })?;
-    let short_hash = hex::encode(&blake3::hash(&bytes).as_bytes()[..4]);
     let frontier = rekindle_codec::governance_op::decode_frontier(&bytes)
         .map_err(|e| GovernanceRuntimeError::Encoding(format!("frontier of {record}: {e}")))?;
-    Ok(FrontierRead {
-        seq,
-        frontier,
-        short_hash,
-    })
+    Ok(FrontierRead { seq, frontier })
 }
 
 /// The ops the join's walk starts holding beside the frontier's heads: the

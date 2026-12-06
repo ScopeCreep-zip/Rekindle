@@ -10,11 +10,18 @@
 //! refused seed is collected with its trace hash into the assertion's message,
 //! so one run names them all.
 
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, LifecycleRequest};
+use std::num::NonZeroUsize;
 
+use rekindle_governance_runtime::deps::GovernanceOpStore as _;
+use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, LifecycleRequest};
 use rekindle_netsim::Fault;
+use rekindle_records::chain::GAP_READS;
+use rekindle_types::dht_layout::member_record::{FRONTIER, GOV_HEAD};
+use rekindle_types::invite::InviteLink;
+use rekindle_types::join_refusal::JoinRefusal;
 
 use crate::harness::Community;
+use crate::invite_unpublished::creator_record;
 
 fn seeds() -> u64 {
     std::env::var("IV1_SEEDS")
@@ -44,6 +51,87 @@ async fn a_fresh_invite_is_known_to_an_immediate_join() {
         0,
         "joins refused through a fresh invite: {refused:?}"
     );
+}
+
+async fn mint_with_lagging_gov_head(community: &mut Community, count: NonZeroUsize) -> String {
+    let creator = creator_record(community);
+    let old_head = community.sim.network_get(&creator, GOV_HEAD).unwrap();
+    let old_chain_seq = rekindle_codec::capnp_codec::chain::decode_chain_head(&old_head.data)
+        .expect("the pre-invite log head decodes")
+        .expect("the log holds genesis")
+        .newest
+        .last_seq;
+    community.sim.fault(Fault::GetsFromLaggingReplica {
+        node: 1,
+        key: creator.clone(),
+        subkey: GOV_HEAD,
+        count,
+    });
+    let link = community.invite().await;
+    let invite = InviteLink::parse(&link).expect("a minted invite link");
+    assert!(old_chain_seq <= invite.invite_op_seq);
+    assert!(community.sim.network_get(&creator, GOV_HEAD).unwrap().seq > old_head.seq);
+    let frontier = community.sim.network_get(&creator, FRONTIER).unwrap();
+    assert_eq!(frontier.seq, invite.frontier_seq);
+    let frontier = rekindle_codec::governance_op::decode_frontier(&frontier.data)
+        .expect("the published frontier");
+    assert!(matches!(
+        frontier.heads.as_slice(),
+        [head] if head.op_hash == invite.invite_op
+    ));
+    link
+}
+
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_fresh_invite_is_found_after_a_lagging_gov_head_read() {
+    let mut community = Community::create(2, 9_501).await;
+    let link = mint_with_lagging_gov_head(&mut community, NonZeroUsize::MIN).await;
+    let invite = InviteLink::parse(&link).expect("a minted invite link");
+    let joined = community.nodes[1]
+        .call(IpcRequest::Community(CommunityRequest::Lifecycle(
+            LifecycleRequest::CommunityJoin { invite: link },
+        )))
+        .await;
+    if let Err(refusal) = joined {
+        let unknown = JoinRefusal::InviteUnknown;
+        assert!(
+            refusal.code != unknown.code() || refusal.message != unknown.message(),
+            "immediate join refused: {} {} {}",
+            unknown.code(),
+            unknown.name(),
+            unknown.message()
+        );
+        panic!("immediate join failed with code {}", refusal.code);
+    }
+    let held = community.nodes[1]
+        .host
+        .governance()
+        .governance_ops(&community.anchor)
+        .await
+        .expect("the joiner's op store");
+    assert!(held.iter().any(|op| op.hash == invite.invite_op));
+}
+
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_fresh_invite_reports_incomplete_history_when_gov_head_stays_behind() {
+    let mut community = Community::create(2, 9_502).await;
+    let count = NonZeroUsize::new(1 + GAP_READS).unwrap();
+    let link = mint_with_lagging_gov_head(&mut community, count).await;
+    let join = IpcRequest::Community(CommunityRequest::Lifecycle(
+        LifecycleRequest::CommunityJoin { invite: link },
+    ));
+    let refusal = community.nodes[1]
+        .call(join.clone())
+        .await
+        .expect_err("the walk cannot reach the frontier head");
+    assert_eq!(refusal.code, 500);
+    assert!(refusal
+        .message
+        .contains("This community's history is incomplete on the network"));
+    assert!(refusal.message.ends_with("try again later."));
+    // The ordinary get and every gap read consumed the fault. A fresh join
+    // can now read the current log and use the very same invite.
+    assert!(community.nodes[1].call(join).await.is_ok());
 }
 
 /// Decision (28)'s stale read (plan IV1b): the inviter and the joiner sit on

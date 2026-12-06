@@ -407,11 +407,9 @@ pub async fn run_join_stages<D: GovernanceRuntimeDeps>(
     let read = crate::join_frontier::read_frontier(deps, &invite.inviter_member_record).await?;
     let inviter_pseudonym = parse_pseudonym(&invite.inviter_pseudonym)?;
     tracing::info!(
-        community = anchor,
         frontier_seq = read.seq,
         minimum = link.frontier_seq,
         heads = read.frontier.heads.len(),
-        frontier = %read.short_hash,
         "join: the inviter's frontier read"
     );
     let seed =
@@ -425,13 +423,9 @@ pub async fn run_join_stages<D: GovernanceRuntimeDeps>(
         code: link.invite_code.as_str(),
     };
     let walked = walk_for_join(deps, anchor, &cert, (&frontier, seed), &asker).await?;
-    tracing::info!(
-        community = anchor,
-        walked = walked.held.len(),
-        "join: the op set walked"
-    );
+    tracing::info!(walked = walked.held.len(), "join: the op set walked");
     refuse_incomplete(&walked.set).inspect_err(|refused| {
-        tracing::info!(community = anchor, source = "walk", %refused, "join refused");
+        tracing::info!(source = "walk", %refused, "join refused");
     })?;
     let gov_state = walked.merged.state.clone();
 
@@ -444,7 +438,7 @@ pub async fn run_join_stages<D: GovernanceRuntimeDeps>(
     let applied = walked.merged.applied.as_slice();
     let inviter = check_invite(&gov_state, (&walked.set.ops, applied), &code_hash, now)
         .inspect_err(|refused| {
-            tracing::info!(community = anchor, source = "check_invite", %refused, "join refused");
+            tracing::info!(source = "check_invite", %refused, "join refused");
         })?;
     if inviter != inviter_pseudonym {
         return Err(GovernanceRuntimeError::Adapter(
@@ -511,13 +505,11 @@ pub async fn run_join_stages<D: GovernanceRuntimeDeps>(
     })
 }
 
-/// A walk that left a cited dep unfetched is not the community's history:
-/// its merge would judge the invite (and every later check) on a partial
-/// op set, so the join fails naming the first missing op's author record
-/// and seq, never a silent partial merge.
+/// Refuse to judge an invite from a walk that missed a required op.
+/// The error carries the first missing op's locator.
 ///
 /// # Errors
-/// [`GovernanceRuntimeError::HistoryIncomplete`] when `set` misses a dep.
+/// [`GovernanceRuntimeError::HistoryIncomplete`] when `set` misses a dep or head.
 pub(crate) fn refuse_incomplete(
     set: &crate::op_log::VerifiedSet,
 ) -> Result<(), GovernanceRuntimeError> {

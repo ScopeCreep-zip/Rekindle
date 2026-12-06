@@ -98,6 +98,23 @@ pub(crate) struct Faults {
 }
 
 impl Faults {
+    /// Consume one network read of the lagging replica view.
+    pub(crate) fn take_lagging_get(
+        &mut self,
+        node: usize,
+        key: &str,
+        subkey: u32,
+    ) -> Option<RecordValue> {
+        let at = (node, key.to_owned(), subkey);
+        let mut lagging = self.lagging_gets.remove(&at)?;
+        let value = lagging.value.clone();
+        if let Some(remaining) = NonZeroUsize::new(lagging.remaining.get() - 1) {
+            lagging.remaining = remaining;
+            self.lagging_gets.insert(at, lagging);
+        }
+        Some(value)
+    }
+
     /// The `min_seqnum` the node passes on its sets of `key` (0.5.8
     /// `set_value.rs:384-386`), 0 when it passes none.
     pub(crate) fn min_seqnum(&self, node: usize, key: &str) -> u32 {

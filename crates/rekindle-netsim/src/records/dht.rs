@@ -55,7 +55,6 @@ pub(crate) mod transaction;
 mod write;
 
 use rekindle_secrets::record_writer::RecordWriterSecret;
-use std::num::NonZeroUsize;
 use std::{collections::BTreeSet, sync::Arc};
 
 use rekindle_records::port::{
@@ -406,13 +405,7 @@ impl DhtBackend for SimDht {
         let span = || self.read_span(key, Some(&[subkey]));
         let _slot = self.network(span, key, &[subkey]).await?;
         let mut inner = self.net.inner.lock();
-        let at = (self.node, key.to_owned(), subkey);
-        if let Some(mut lagging) = inner.faults.lagging_gets.remove(&at) {
-            let value = lagging.value.clone();
-            if let Some(remaining) = NonZeroUsize::new(lagging.remaining.get() - 1) {
-                lagging.remaining = remaining;
-                inner.faults.lagging_gets.insert(at, lagging);
-            }
+        if let Some(value) = inner.faults.take_lagging_get(self.node, key, subkey) {
             return Ok(local
                 .into_iter()
                 .chain([value])

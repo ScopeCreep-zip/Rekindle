@@ -6,9 +6,8 @@
 //! device-list resync bounds its fan-out), so a 64-head level of shallow
 //! joins does not open 64 forced `HEAD` reads at once and does not wait
 //! for them one by one either. Every fetch of one walk shares a
-//! [`WalkLogCache`]: an author's op log is read once (from its start, on
-//! the first fetch for that author) and every later op of that author is
-//! served from the cache, where a fetch per op re-read the log each time.
+//! [`WalkLogCache`]: an author's op log is read from its start on the first
+//! fetch, then extended only when a locator names a later chain entry.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::future::Future;
@@ -56,9 +55,9 @@ impl WalkLogCache {
     /// The entry at chain seq `seq` of `author_record`'s op log: from the
     /// cache when this walk has read it; else `read_after(cursor)` reads
     /// the entries after `cursor` (0 on the author's first fetch, the last
-    /// read's last seq after that) and they are kept. `None`: a read that
-    /// covered `seq` did not hold it. Fetches of one author wait on each
-    /// other, so concurrent fetches of one log read it once.
+    /// read's last seq after that) and they are kept. `None` means the
+    /// read still fell short or did not contain the entry. Fetches of one
+    /// author serialize their reads and reuse the entries already read.
     ///
     /// # Errors
     /// `read_after` failed.
@@ -93,9 +92,8 @@ impl WalkLogCache {
 }
 
 /// The encoded op `op_ref` names from its author's op log (`M`/2, chain
-/// seq `author_seq + 1`), through `logs`: the log is read with
-/// `rekindle_records::chain::read_log_after` once per walk, from its start,
-/// and continued after its last read seq when a later op is asked for.
+/// seq `author_seq + 1`), through `logs`: a head read below that seq triggers
+/// the bounded transactional reads in `rekindle_records::chain::read_log_reaching`.
 /// What `GovernanceOpStore::fetch_governance_op` runs on the Host.
 ///
 /// # Errors
@@ -106,8 +104,11 @@ pub async fn fetch_from_log(
     op_ref: &OpRef,
 ) -> Result<Option<Vec<u8>>, GovernanceRuntimeError> {
     let record = op_ref.author_record.as_str();
-    logs.entry(record, op_ref.author_seq + 1, |cursor| async move {
-        let read = rekindle_records::chain::read_log_after(port, record, GOV_HEAD, cursor)
+    let Some(seq) = op_ref.author_seq.checked_add(1) else {
+        return Ok(None);
+    };
+    logs.entry(record, seq, |cursor| async move {
+        let read = rekindle_records::chain::read_log_reaching(port, record, GOV_HEAD, cursor, seq)
             .await
             .map_err(|e| GovernanceRuntimeError::Adapter(format!("read op log: {e}")))?;
         Ok(LogRead {
