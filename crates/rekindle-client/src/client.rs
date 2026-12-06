@@ -270,6 +270,7 @@ fn community_local_read(request: &CommunityRequest) -> bool {
         CommunityRequest::Lifecycle(
             LifecycleRequest::CommunityList
                 | LifecycleRequest::CommunityViews
+                | LifecycleRequest::CommunityWindowViews
                 | LifecycleRequest::CommunityMembers { .. }
                 | LifecycleRequest::CommunityInfo { .. }
                 | LifecycleRequest::CommunityPendingMembers { .. }

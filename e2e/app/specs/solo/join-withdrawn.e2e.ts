@@ -11,7 +11,7 @@
 // Each state a shot.
 
 import { browser, expect } from "@wdio/globals";
-import { byText, NET_WAIT_MS, waitUntil } from "../../../walk/helpers.ts";
+import { byText, NET_WAIT_MS, shown, switchTo, waitUntil } from "../../../walk/helpers.ts";
 import {
   type Peer,
   peerCreateCommunity,
@@ -27,7 +27,7 @@ import {
   joinCommunity,
   logOut,
   newUser,
-  openCommunity,
+  servedSkinShown,
   type User,
   unlock,
 } from "../../journeys.ts";
@@ -79,12 +79,24 @@ describe("a join the inviter refuses after it returned is withdrawn, in the Host
   it("Ari unlocks: his retried join is refused, the community leaves his list and the Host's words show once", async () => {
     await unlock(browser, me);
     await recordToasts(browser);
-    // The community window open before the retried join is refused (a round
-    // trip to Cara): it keeps the community and shows the withdrawal in place,
-    // in the Host's words, and the banner stays (JW ruling; LF2: no Forgotten
-    // for a withdrawn join blanks it).
     const buddy = await browser.getWindowHandle();
-    await openCommunity(browser, COMMUNITY);
+    await byText(browser, ".toast-message", WITHDRAWAL, NET_WAIT_MS * 2);
+    await shot("withdrawn-notice");
+
+    // Open only after the Host withdraws the join so the window must hydrate
+    // the banner from the snapshot. The joined list has already lost the row.
+    await browser.execute(async (communityId: string) => {
+      const w = window as unknown as {
+        __TAURI_INTERNALS__: {
+          invoke: (command: string, args: { communityId: string }) => Promise<unknown>;
+        };
+      };
+      await w.__TAURI_INTERNALS__.invoke("open_community_window", { communityId });
+    }, anchor);
+    const communityWindow = `community-${Array.from(anchor).slice(0, 16).join("")}`;
+    await switchTo(browser, communityWindow, NET_WAIT_MS);
+    await shown(browser, ".community-sidebar", NET_WAIT_MS);
+    await servedSkinShown(browser);
     await waitUntil(
       async () =>
         (
@@ -95,12 +107,6 @@ describe("a join the inviter refuses after it returned is withdrawn, in the Host
       NET_WAIT_MS * 2,
       "the community window never showed the withdrawal in place"
     );
-    const communityWindow = await browser.getWindowHandle();
-    await browser.switchToWindow(buddy);
-    // A toast dismisses after four seconds. Capture it before the retained-window checks.
-    await byText(browser, ".toast-message", WITHDRAWAL, 2_000);
-    await shot("withdrawn-notice");
-    await browser.switchToWindow(communityWindow);
     await shot("withdrawn-in-place");
     await browser.pause(5000);
     const kept = await browser.execute(

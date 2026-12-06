@@ -47,6 +47,7 @@ impl std::fmt::Debug for LifecycleRequest {
             Self::CoCreationSnapshot => write!(f, "CoCreationSnapshot"),
             Self::CommunityList => write!(f, "CommunityList"),
             Self::CommunityViews => write!(f, "CommunityViews"),
+            Self::CommunityWindowViews => f.write_str("CommunityWindowViews"),
             Self::CommunityMembers { anchor } => f
                 .debug_struct("CommunityMembers")
                 .field("anchor", anchor)

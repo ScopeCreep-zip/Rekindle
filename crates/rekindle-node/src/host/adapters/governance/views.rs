@@ -17,7 +17,7 @@ use rekindle_types::presence::SessionLocation;
 use rekindle_skin::role_tag::SkinGrounds;
 
 use super::capability_words::{channel_view_denied, joined_pseudonym};
-use super::HostGovernance;
+use super::{HoldEnd, HostGovernance};
 use crate::host::adapters::presence::view as beat_view;
 use crate::host::community::{display_role_name, CommunityState, RoleDefinition};
 
@@ -208,6 +208,7 @@ fn community_view(
         my_card_name,
         my_custom_status,
         removed: None,
+        withdrawn: None,
         op_publications: std::collections::BTreeMap::new(),
         device_status: DeviceStatus::Enrolled,
         device_re_enrol: DeviceReEnrolControl::new(DeviceStatus::Enrolled, None),
@@ -392,23 +393,26 @@ impl HostGovernance {
     /// Every joined community, by name then id, with where each of our
     /// ops not yet landed stands (the outbox's `governance_op` rows).
     pub(crate) async fn community_views(&self) -> Vec<CommunityView> {
+        self.views(false).await
+    }
+
+    /// The community window also shows joins withdrawn during this session.
+    pub(crate) async fn community_window_views(&self) -> Vec<CommunityView> {
+        self.views(true).await
+    }
+
+    async fn views(&self, include_withdrawn: bool) -> Vec<CommunityView> {
         let now_secs = self.ctx.clock.now_secs();
         let shown = self.ctx.skin.grounds.get();
-        let mut views: Vec<CommunityView> = self
+        let mut views: Vec<_> = self
             .ctx
             .communities
             .map()
             .read()
             .values()
-            // A community we are leaving is listed nowhere (plan E3.2
-            // S7d-keys.8).
+            // A community we are leaving is listed nowhere (plan E3.2 S7d-keys.8).
             .filter(|c| !c.departing)
-            .map(|c| {
-                let card = (c.my_pseudonym_key.as_deref())
-                    .map(PseudonymKey::from_hex_lossy)
-                    .and_then(|me| self.ctx.communities.member_card(&c.id, &me));
-                community_view(c, own_card_view(c, card), now_secs, shown.as_deref())
-            })
+            .map(|c| self.project(c, now_secs, shown.as_deref()))
             .collect();
         for view in &mut views {
             view.removed = removal_display(&self.ctx.communities, &view.id);
@@ -429,8 +433,33 @@ impl HostGovernance {
         for view in &mut views {
             view.op_publications = op_publications(&self.ctx, &view.id).await;
         }
+        if include_withdrawn {
+            self.ctx.communities.append_withdrawn_views(&mut views);
+        }
         views.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
         views
+    }
+
+    fn project(&self, c: &CommunityState, now: u64, shown: Option<&SkinGrounds>) -> CommunityView {
+        let card = c
+            .my_pseudonym_key
+            .as_deref()
+            .map(PseudonymKey::from_hex_lossy)
+            .and_then(|me| self.ctx.communities.member_card(&c.id, &me));
+        community_view(c, own_card_view(c, card), now, shown)
+    }
+
+    /// Capture the withdrawal's last view while the community is still held.
+    pub(super) async fn withdrawal_view(&self, id: &str, end: HoldEnd) -> Option<CommunityView> {
+        let withdrawal = end.withdrawal()?;
+        let mut view = {
+            let shown = self.ctx.skin.grounds.get();
+            let held = self.ctx.communities.map().read();
+            self.project(held.get(id)?, self.ctx.clock.now_secs(), shown.as_deref())
+        };
+        view.withdrawn = Some(withdrawal);
+        view.op_publications = op_publications(&self.ctx, id).await;
+        Some(view)
     }
 
     /// `community`'s members by display name: the stored roster, each

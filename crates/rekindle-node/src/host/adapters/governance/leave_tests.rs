@@ -1,5 +1,9 @@
 use rekindle_db::repo;
+use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, IpcResponse, LifecycleRequest};
+use rekindle_ipc::Caller;
+use rekindle_ipc::HostApi;
 use rekindle_outbox::StreamKind;
+use rekindle_types::dto::community::CommunityView;
 use rekindle_types::join_refusal::JoinRefusal;
 use rekindle_types::subscription_events::{MembershipEvent, StreamFrame, SubscriptionEvent};
 
@@ -101,4 +105,82 @@ async fn leaving_with_a_queued_bootstrap_cancels_it_and_ignores_a_late_refusal()
         "only the leave is announced, so the buddy list has no JoinWithdrawn to toast: {notices:?}"
     );
     host.shutdown().await.unwrap();
+}
+
+/// Linux #84 `join-withdrawn` (2026-12-05): the withdrawal dropped the
+/// community 2.3 s after unlock, before the community window had loaded,
+/// so the window found neither the row nor the event (ADR 0013: nothing is
+/// replayed). The Host lists a withdrawn join's last view, marked, for the
+/// rest of the session; a plain leave lists nothing, and a re-join or the
+/// session's end forgets it.
+#[tokio::test]
+async fn a_window_loading_after_a_withdrawal_still_reads_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let host = offline_host(&dir).await;
+    let owner = create_ann(&host).await.public_key;
+    seed_registry_community(&host, &owner).await;
+    let governance = host.governance();
+    let membership = super::super::loader::membership(&host.ctx.communities.map().read()["c1"]);
+    governance
+        .forget_left_community(
+            "c1",
+            HoldEnd::JoinWithdrawn(JoinRefusal::InviteUsedUp, [3; 32]),
+        )
+        .await
+        .unwrap();
+
+    let views = read_community_views(&host, LifecycleRequest::CommunityWindowViews).await;
+    let [view] = views.as_slice() else {
+        panic!("the withdrawn join is listed once: {views:?}");
+    };
+    let withdrawn = view.withdrawn.as_ref().expect("marked withdrawn");
+    assert!(
+        read_community_views(&host, LifecycleRequest::CommunityViews)
+            .await
+            .is_empty()
+    );
+    assert_eq!(view.id, "c1");
+    assert_eq!(
+        withdrawn.reason_text,
+        JoinRefusal::InviteUsedUp.withdrawn_text()
+    );
+    assert_eq!(withdrawn.op, hex::encode([3; 32]));
+    assert_eq!(
+        withdrawn.posting_disabled_reason,
+        "Posting is disabled because the join was refused."
+    );
+
+    host.ctx.communities.install_membership(&membership, None);
+    let views = read_community_views(&host, LifecycleRequest::CommunityWindowViews).await;
+    assert!(
+        matches!(views.as_slice(), [view] if view.id == "c1" && view.withdrawn.is_none()),
+        "a re-join lists the live community only: {views:?}"
+    );
+    governance
+        .forget_left_community("c1", HoldEnd::Left)
+        .await
+        .unwrap();
+    assert!(
+        read_community_views(&host, LifecycleRequest::CommunityWindowViews)
+            .await
+            .is_empty(),
+        "a plain leave lists nothing"
+    );
+    host.shutdown().await.unwrap();
+}
+
+async fn read_community_views(
+    host: &crate::host::Host,
+    request: LifecycleRequest,
+) -> Vec<CommunityView> {
+    let response = host
+        .call(
+            Caller::shell(),
+            IpcRequest::Community(CommunityRequest::Lifecycle(request)),
+        )
+        .await;
+    let IpcResponse::Ok { data, .. } = response else {
+        panic!("community views: {response:?}");
+    };
+    serde_json::from_value(data).unwrap()
 }

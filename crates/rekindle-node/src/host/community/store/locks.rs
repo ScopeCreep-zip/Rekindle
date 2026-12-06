@@ -197,7 +197,11 @@ impl CommunityStore {
 
     /// Drop every community. Called when the session ends.
     pub fn clear(&self) {
-        self.map.write().clear();
+        {
+            let mut held = self.map.write();
+            held.clear();
+            self.withdrawn.lock().clear();
+        }
         #[cfg(all(feature = "webdriver-test", debug_assertions))]
         self.governance_ingest_holds.clear();
         self.ring_moves.lock().clear();

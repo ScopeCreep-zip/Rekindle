@@ -1,11 +1,6 @@
-//! The port ledger (plan E1, recipe step 6): every Tauri command in
-//! `invoke.rs` is in exactly one table. `HOST_CALLS` reach the Host through
-//! `HostApi` (`host_call::call`); `SHELL_LOCAL` is the shell's own (windows,
-//! the tray, OS dialogs, the OS opener and launcher, deep-link reception,
-//! autostart, the event subscription); `PENDING_PORT` names the step that
-//! moves each remaining command onto the Host. F1 requires `PENDING_PORT`
-//! empty. The test below keeps the tables true to `invoke.rs` and the
-//! command table.
+//! Every Tauri command in `invoke.rs` belongs to one table. `HOST_CALLS`
+//! reach the Host through `HostApi`, `SHELL_LOCAL` runs in the shell, and
+//! `PENDING_PORT` names the remaining ports (plan E1, recipe step 6).
 
 /// How a Host-call command reaches the Host. E4.1 adds `MediaUp`, the
 /// client→Host encoded-media lane (`HostApi::media_up`), with its first
@@ -14,6 +9,8 @@
 pub enum HostCall {
     /// One `IpcRequest`, by its `name()`.
     Request(&'static str),
+    /// A request selected by the invoking window.
+    WindowRequest(&'static str, &'static str),
 }
 
 /// `(Tauri command, how it reaches the Host)`.
@@ -235,7 +232,10 @@ pub const HOST_CALLS: &[(&str, HostCall)] = &[
     ("join_community", HostCall::Request("CommunityJoin")),
     ("get_co_creation", HostCall::Request("CoCreationSnapshot")),
     ("get_communities", HostCall::Request("CommunityList")),
-    ("get_community_details", HostCall::Request("CommunityViews")),
+    (
+        "get_community_details",
+        HostCall::WindowRequest("CommunityViews", "CommunityWindowViews"),
+    ),
     (
         "get_community_members",
         HostCall::Request("CommunityMembers"),

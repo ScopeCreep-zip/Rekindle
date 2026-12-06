@@ -86,6 +86,7 @@ pub(crate) const DAEMON_ROWS: &[(&str, Option<IntentKind>)] = &[
     ("CoCreationSnapshot", None),
     ("CommunityList", None),
     ("CommunityViews", None),
+    ("CommunityWindowViews", None),
     ("CommunityMembers", None),
     ("CommunityInfo", None),
     ("CommunityUpdateInfo", Some(IntentKind::UpdateCommunityInfo)),

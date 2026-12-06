@@ -60,6 +60,9 @@ pub enum LifecycleRequest {
     /// categories, roles, our standing).
     CommunityViews,
 
+    /// The community window snapshot, including joins withdrawn this session.
+    CommunityWindowViews,
+
     /// A community's member list.
     CommunityMembers { anchor: String },
 
@@ -197,6 +200,7 @@ impl LifecycleRequest {
             Self::CoCreationSnapshot => ("CoCreationSnapshot", Query, Authenticated),
             Self::CommunityList => ("CommunityList", Query, Authenticated),
             Self::CommunityViews => ("CommunityViews", Query, Authenticated),
+            Self::CommunityWindowViews => ("CommunityWindowViews", Query, Authenticated),
             Self::CommunityMembers { .. } => ("CommunityMembers", Query, Authenticated),
             Self::CommunityInfo { .. } => ("CommunityInfo", Query, Authenticated),
             Self::CommunityUpdateInfo { .. } => ("CommunityUpdateInfo", Write, Authenticated),
@@ -265,7 +269,8 @@ impl LifecycleRequest {
             // Channel keys are key material; ownership is the owner's own.
             // A successor moves creator authority: the creator's own act.
             // Device keys are key trust (ADR 0022): the member's own act.
-            Self::CommunityOfferTransfer { .. }
+            Self::CommunityWindowViews
+            | Self::CommunityOfferTransfer { .. }
             | Self::CommunityWithdrawTransfer { .. }
             | Self::CommunityPublishSuccessor { .. }
             | Self::CommunityDeviceRetire { .. }
