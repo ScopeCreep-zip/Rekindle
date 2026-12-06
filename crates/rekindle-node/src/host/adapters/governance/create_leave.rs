@@ -16,10 +16,8 @@ use rekindle_types::id::ChannelId;
 use super::{HoldEnd, HostGovernance};
 use crate::host::adapters::outbox::MEMBERSHIP_ENDED;
 
-/// Why a create is refused before it starts: Veilid's DHT is online only
-/// while the public internet is ready (0.5.8 `storage_manager/mod.rs:1096-1104`),
-/// and a create cannot be held for later (the anchor's one-time key, ADR
-/// 0011), so it waits for the network rather than queueing.
+/// Creating requires attachment. The anchor's one-time owner key only
+/// lives within the active reservation and create (ADR 0011).
 pub(crate) const NOT_CONNECTED: &str = "Not connected to the network yet; try again when connected";
 
 /// How long a left community's tasks get to stop.
@@ -47,12 +45,17 @@ impl HostGovernance {
                 .await;
         }
         if !self.transport().is_ok_and(|node| node.is_ready()) {
+            tracing::warn!("community create refused while detached");
             return Err(NOT_CONNECTED.into());
         }
         let id = rekindle_governance_runtime::create_community(self, name, admission)
             .await
             .map_err(|e| format!("community create failed: {e}"))?;
-        self.store_created(id, name, description).await
+        self.store_created(id.clone(), name, description)
+            .await
+            .inspect_err(|_| {
+                tracing::warn!(community = %id, "community create could not store its local projection");
+            })
     }
 
     /// What a written genesis leaves to store: the description, the

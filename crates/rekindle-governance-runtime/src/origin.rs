@@ -7,21 +7,16 @@
 //! record (its posts ride `M`/4, plan E3.3). The community id is `A`'s
 //! record key.
 
-use rekindle_codec::governance_op::genesis;
 use rekindle_crypto::keypair_text;
-use rekindle_governance::genesis::genesis_signing_bytes;
 use rekindle_governance::merge;
 use rekindle_governance::state::GovernanceState;
 use rekindle_records::schema;
 use rekindle_secrets::derive;
-use rekindle_secrets::ed25519_dalek::{Signer, SigningKey};
 use rekindle_secrets::keys::{MediaEncryptionKey, SlotSeed};
-use rekindle_types::dht_layout::community_anchor;
 use rekindle_types::governance::{AdmissionMode, GenesisCert, GovernanceEntry};
 use rekindle_types::id::{ChannelId, PseudonymKey, RoleId};
 use rekindle_types::permissions;
 use rekindle_types::presence::MemberPresence;
-use zeroize::Zeroizing;
 
 use crate::deps::{
     CommunityInsert, DhtRecordInfo, DiscoveredMember, GovernanceRuntimeDeps, MekSnapshot,
@@ -29,10 +24,17 @@ use crate::deps::{
 use crate::error::GovernanceRuntimeError;
 use crate::event::GovernanceRuntimeEvent;
 use crate::op_log;
-use rekindle_records::lease::CommunityLeases;
+use rekindle_records::lease::{CommunityLeases, LeaseId};
+use rekindle_records::port::RecordPort;
+use rekindle_types::dht_layout::member_record;
+use tokio::time::Instant;
+
+#[path = "origin_writes.rs"]
+mod writes;
+use writes::{owner_signing_key, write_genesis};
 
 use crate::origin_reserve::{
-    reserve_community, verified_creators, CoCreatorAcceptance, ReservedCommunity,
+    reserve_until, verified_creators, CoCreatorAcceptance, ReservedCommunity,
 };
 
 const CREATOR_SLOT: u32 = 0;
@@ -138,8 +140,9 @@ pub async fn create_community<D: GovernanceRuntimeDeps>(
     name: &str,
     admission: AdmissionMode,
 ) -> Result<String, GovernanceRuntimeError> {
-    let reserved = reserve_community(deps).await?;
-    finish_community(deps, reserved, name, admission, &[]).await
+    let deadline = Instant::now() + CREATE_DEADLINE;
+    let reserved = reserve_until(deps, deadline).await?;
+    finish_with(deps, reserved, name, admission, &[], None, deadline).await
 }
 
 /// Write the genesis of a reserved community within [`CREATE_DEADLINE`]:
@@ -159,7 +162,16 @@ pub async fn finish_community<D: GovernanceRuntimeDeps>(
     admission: AdmissionMode,
     accepted: &[CoCreatorAcceptance],
 ) -> Result<String, GovernanceRuntimeError> {
-    finish_with(deps, reserved, name, admission, accepted, None).await
+    finish_with(
+        deps,
+        reserved,
+        name,
+        admission,
+        accepted,
+        None,
+        Instant::now() + CREATE_DEADLINE,
+    )
+    .await
 }
 
 /// Create a successor of `predecessor` (ADR 0011 "Successor community",
@@ -175,9 +187,10 @@ pub async fn create_successor_community<D: GovernanceRuntimeDeps>(
     admission: AdmissionMode,
     predecessor: &str,
 ) -> Result<String, GovernanceRuntimeError> {
-    let reserved = reserve_community(deps).await?;
+    let deadline = Instant::now() + CREATE_DEADLINE;
+    let reserved = reserve_until(deps, deadline).await?;
     let predecessor = Some(predecessor.to_owned());
-    finish_with(deps, reserved, name, admission, &[], predecessor).await
+    finish_with(deps, reserved, name, admission, &[], predecessor, deadline).await
 }
 
 /// Write the genesis of a reserved transfer successor of `predecessor`
@@ -195,7 +208,16 @@ pub async fn finish_successor_community<D: GovernanceRuntimeDeps>(
     predecessor: &str,
 ) -> Result<String, GovernanceRuntimeError> {
     let predecessor = Some(predecessor.to_owned());
-    finish_with(deps, reserved, name, admission, accepted, predecessor).await
+    finish_with(
+        deps,
+        reserved,
+        name,
+        admission,
+        accepted,
+        predecessor,
+        Instant::now() + CREATE_DEADLINE,
+    )
+    .await
 }
 
 /// [`finish_community`] with the cert's `predecessor`.
@@ -206,8 +228,8 @@ async fn finish_with<D: GovernanceRuntimeDeps>(
     admission: AdmissionMode,
     accepted: &[CoCreatorAcceptance],
     predecessor: Option<String>,
+    deadline: Instant,
 ) -> Result<String, GovernanceRuntimeError> {
-    let deadline = tokio::time::Instant::now() + CREATE_DEADLINE;
     let ReservedCommunity { slot_seed, records } = reserved;
     let anchor_key = records.anchor.record_key.clone();
     let leases = [
@@ -215,12 +237,16 @@ async fn finish_with<D: GovernanceRuntimeDeps>(
         records.member.lease,
         records.registry.lease,
     ];
-    let mut installed = false;
-    let seeded = match verified_creators(&anchor_key, accepted) {
-        Ok(further) => tokio::time::timeout_at(
+    let member_key = records.member.record_key.clone();
+    let mut progress = OriginProgress::default();
+    let port = deps.record_port();
+    let verified = verified_creators(&anchor_key, accepted);
+    let seeded = match (&port, verified) {
+        (Ok(port), Ok(further)) => tokio::time::timeout_at(
             deadline,
             seed_community(
                 deps,
+                &**port,
                 Genesis {
                     name,
                     admission,
@@ -229,20 +255,33 @@ async fn finish_with<D: GovernanceRuntimeDeps>(
                 },
                 &slot_seed,
                 records,
-                &mut installed,
+                &mut progress,
             ),
         )
         .await
         .unwrap_or_else(|_| Err(timed_out())),
-        Err(e) => Err(e),
+        (_, Err(e)) => Err(e),
+        (Err(e), Ok(_)) => Err(GovernanceRuntimeError::Adapter(e.to_string())),
     };
     match seeded {
         Ok(anchor) => Ok(anchor),
         Err(e) => {
-            for lease in leases {
+            tracing::warn!(community = %anchor_key, timed_out = matches!(e, GovernanceRuntimeError::CreateTimedOut(_)), "community create failed");
+            if let Ok(port) = port {
+                port.cancel_republish(
+                    &member_key,
+                    &[
+                        member_record::CARD,
+                        member_record::ROUTES,
+                        member_record::GOV_HEAD,
+                        member_record::FRONTIER,
+                    ],
+                );
+            }
+            for lease in progress.pending_page.into_iter().chain(leases) {
                 deps.release_record(lease).await;
             }
-            if installed {
+            if progress.installed {
                 deps.discard_created_community(&anchor_key).await;
             }
             Err(e)
@@ -277,55 +316,10 @@ pub(crate) async fn create_records<D: GovernanceRuntimeDeps>(
     Ok(())
 }
 
-/// Parse a created record's owner keypair text into its signing key.
-fn owner_signing_key(
-    info: &DhtRecordInfo,
-    what: &str,
-) -> Result<(Zeroizing<String>, SigningKey), GovernanceRuntimeError> {
-    let text = info.owner_keypair.clone().ok_or_else(|| {
-        GovernanceRuntimeError::Adapter(format!("origin: the {what} has no owner keypair"))
-    })?;
-    let (_, secret) = keypair_text::parse_keypair_text(&text)
-        .map_err(|e| GovernanceRuntimeError::Crypto(format!("{what} owner: {e}")))?;
-    let secret = Zeroizing::new(secret);
-    Ok((text, SigningKey::from_bytes(&secret)))
-}
-
-/// Sign and write the `GenesisCert` to `A`/0 with `K_A`, then release `A`
-/// and drop `K_A` (zeroized; never persisted). Returns the cert and its
-/// stored bytes.
-async fn write_genesis<D: GovernanceRuntimeDeps>(
-    deps: &D,
-    anchor: &DhtRecordInfo,
-    cert: GenesisCert,
-    pseudonym: &SigningKey,
-) -> Result<(GenesisCert, Vec<u8>), GovernanceRuntimeError> {
-    let (k_a_text, k_a) = owner_signing_key(anchor, "anchor")?;
-    let anchor_owner = k_a.verifying_key().to_bytes();
-    let unsigned = genesis::genesis_unsigned_bytes(&cert, &anchor_owner)?;
-    let message = genesis_signing_bytes(&anchor.record_key, &unsigned);
-    let signed = genesis::SignedGenesis {
-        anchor_sig: k_a.sign(&message).to_bytes(),
-        creator_sig: pseudonym.sign(&message).to_bytes(),
-        cert,
-        anchor_owner,
-    };
-    drop(k_a);
-    let bytes = genesis::encode_genesis(&signed)
-        .map_err(|e| GovernanceRuntimeError::Encoding(format!("genesis cert: {e}")))?;
-    let outcome = deps
-        .set_dht_value(
-            anchor.lease,
-            community_anchor::GENESIS_CERT,
-            bytes.clone(),
-            Some(k_a_text),
-        )
-        .await;
-    deps.release_record(anchor.lease).await;
-    if let Some(stale) = outcome? {
-        return Err(GovernanceRuntimeError::WriteConflict(stale.len()));
-    }
-    Ok((signed.cert, bytes))
+#[derive(Default)]
+struct OriginProgress {
+    installed: bool,
+    pending_page: Option<LeaseId>,
 }
 
 /// Origin after the records exist: the cert, the genesis ops, the
@@ -333,10 +327,11 @@ async fn write_genesis<D: GovernanceRuntimeDeps>(
 /// is set just before it), and handing the records to the host.
 async fn seed_community<D: GovernanceRuntimeDeps>(
     deps: &D,
+    port: &dyn RecordPort,
     genesis: Genesis<'_>,
     slot_seed: &SlotSeed,
     records: OriginRecords,
-    installed: &mut bool,
+    progress: &mut OriginProgress,
 ) -> Result<String, GovernanceRuntimeError> {
     let Genesis {
         name,
@@ -377,7 +372,6 @@ async fn seed_community<D: GovernanceRuntimeDeps>(
         &member_owner,
     );
     let member_key = member.record_key.clone();
-    deps.release_record(member.lease).await;
     let writer = k_m_text.clone();
     let hpke_secret = crate::member_card::new_hpke_secret(deps.rng().as_ref());
 
@@ -396,7 +390,7 @@ async fn seed_community<D: GovernanceRuntimeDeps>(
     rekindle_governance::genesis::check_creator_set(&cert).map_err(|e| {
         GovernanceRuntimeError::Crypto(format!("origin: the creator set is refused: {e:?}"))
     })?;
-    let (cert, cert_bytes) = write_genesis(deps, &anchor, cert, &pseudonym_signing).await?;
+    let (cert, cert_bytes) = write_genesis(port, anchor, cert, &pseudonym_signing).await?;
 
     // The genesis ops: the creator's ops #0…n.
     let channel_id = random_channel_id(deps.rng().as_ref());
@@ -451,17 +445,15 @@ async fn seed_community<D: GovernanceRuntimeDeps>(
     let presence_bytes = serde_json::to_vec(&presence).map_err(|e| {
         GovernanceRuntimeError::Encoding(format!("presence serialization failed: {e}"))
     })?;
-    let reg_outcome = deps
-        .set_dht_value(
-            reg_record.lease,
-            CREATOR_SLOT,
-            presence_bytes,
-            Some(Zeroizing::new(creator_writer.clone())),
-        )
-        .await?;
-    if let Some(stale) = reg_outcome {
-        return Err(GovernanceRuntimeError::WriteConflict(stale.len()));
-    }
+    writes::write(
+        port,
+        reg_record.lease,
+        CREATOR_SLOT,
+        presence_bytes,
+        Some(&creator_writer),
+        false,
+    )
+    .await?;
 
     let mek = MediaEncryptionKey::generate_with(
         rekindle_governance::state::GENESIS_MEK_GENERATION,
@@ -471,7 +463,7 @@ async fn seed_community<D: GovernanceRuntimeDeps>(
         generation: mek.generation(),
         key_bytes: *mek.as_bytes(),
     };
-    *installed = true;
+    progress.installed = true;
     deps.insert_community_mek(&anchor_key, mek_snapshot.clone());
 
     let insert = CommunityInsert {
@@ -508,10 +500,8 @@ async fn seed_community<D: GovernanceRuntimeDeps>(
         }
     }
 
-    // M(p) in §4.4's order: the card first (the record is openable), the
-    // genesis ops onto the governance-op stream, which appends them to M/2
-    // and writes M/3, then the beat.
-    let port = deps.record_port()?;
+    // The card opens M(p) to readers. Its signed genesis rows already
+    // exist locally; land their pages, head and frontier before the beat.
     let own = crate::member_card::OwnRecord {
         community_id: &anchor_key,
         record: &member_key,
@@ -527,27 +517,40 @@ async fn seed_community<D: GovernanceRuntimeDeps>(
         now_ms: deps.clock().now_ms(),
         route: deps.our_route_blob(),
     };
+    let mut pages = Vec::new();
     let publish_ops = async {
-        for op in genesis_ops {
-            // The row first, then the gossip (lead ruling 2026-11-26, item 2).
-            let publication = deps
-                .publish_governance_op(
-                    &anchor_key,
-                    op.encoded.clone(),
-                    crate::deps::OpLanding::FirstAttempt,
-                )
-                .await
-                .map_err(|e| e.to_string())?;
-            deps.gossip_governance_op(&anchor_key, &op.encoded);
-            publication.landed().await.map_err(|e| e.to_string())?;
-        }
-        Ok(())
-    };
-    crate::member_card::publish_own_record(&*port, &own, &profile, &hpke_secret, publish_ops)
+        let entries: Vec<_> = genesis_ops.iter().map(|op| op.encoded.clone()).collect();
+        pages = writes::write_log(port, member.lease, &mut progress.pending_page, &entries).await?;
+        let frontier = op_log::own_frontier(&cert, &set, &genesis_ops, Some(&my_pseudo));
+        let bytes =
+            rekindle_codec::governance_op::encode_frontier(&frontier).map_err(|e| e.to_string())?;
+        writes::write(
+            port,
+            member.lease,
+            member_record::FRONTIER,
+            bytes,
+            None,
+            true,
+        )
         .await
-        .map_err(|e| GovernanceRuntimeError::Adapter(format!("origin: {e}")))?;
+        .map_err(|e| e.to_string())
+    };
+    crate::member_card::publish_initial_record(
+        port,
+        member.lease,
+        &own,
+        &profile,
+        &hpke_secret,
+        publish_ops,
+    )
+    .await
+    .map_err(|e| GovernanceRuntimeError::Adapter(format!("origin: {e}")))?;
+    port.release(member.lease).await;
 
-    deps.member_record_published(&anchor_key, own.record, &profile.route);
+    deps.member_record_published(&anchor_key, own.record, &profile.route, &pages);
+    for op in &genesis_ops {
+        deps.gossip_governance_op(&anchor_key, &op.encoded);
+    }
     deps.ensure_files_cache_open(&anchor_key);
     deps.persist_discovered_registry_members(
         &anchor_key,

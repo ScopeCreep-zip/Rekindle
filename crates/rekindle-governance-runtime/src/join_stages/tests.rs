@@ -67,7 +67,7 @@ async fn slot_claim_steps_over_contended_subkeys() {
     // and our write; 2 lands. `Some(_)` is veilid's compare-and-swap
     // signal — the value the network already held.
     let mut attempt = 0;
-    deps.expect_set_dht_value()
+    deps.expect_set_registry_claim()
         .times(3)
         .returning(move |_, subkey, _, _| {
             attempt += 1;
@@ -127,7 +127,7 @@ async fn slot_claim_gives_up_after_the_attempt_cap() {
     deps.expect_format_writer_keypair()
         .returning(|_, _| "kp".to_string());
     // Every write loses the race.
-    deps.expect_set_dht_value()
+    deps.expect_set_registry_claim()
         .times(MAX_SLOT_CLAIM_ATTEMPTS as usize)
         .returning(|_, _, _, _| Ok(Some(vec![0xAA])));
 

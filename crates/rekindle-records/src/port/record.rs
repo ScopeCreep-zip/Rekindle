@@ -275,6 +275,19 @@ pub trait RecordPort: Send + Sync {
         writer: Option<&str>,
     ) -> Result<SetOutcome, PortError>;
 
+    /// Hold and re-push a missed write until it settles. The caller owns
+    /// the deadline and keeps the lease until the wait ends. Dropping the
+    /// wait removes the held payload from the queue and logout export.
+    /// `republish` enables the usual post-landing own-write maintenance.
+    async fn set_and_wait(
+        &self,
+        lease: LeaseId,
+        subkey: u32,
+        data: Vec<u8>,
+        writer: Option<&str>,
+        republish: bool,
+    ) -> Result<SetOutcome, PortError>;
+
     /// [`set`](Self::set) for a value of our own record every reader must
     /// reach (a member record's card, routes, op-log head, frontier): once
     /// stored, the same bytes are re-sent at the same seq from 60 s on,

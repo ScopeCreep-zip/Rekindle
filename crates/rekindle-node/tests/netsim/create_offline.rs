@@ -182,3 +182,151 @@ async fn repeated_receive_route_test_failures_do_not_take_dht_writes_offline() {
     assert_eq!(community_count(node).await, 1);
     assert_eq!(sim.route_blobs(0).len(), 0, "General is still down");
 }
+
+/// Let genesis and the registry land, then intercept the first card set.
+async fn intercept_first_card(sim: &rekindle_netsim::Netsim) -> (String, String) {
+    use rekindle_types::dht_layout::member_record::{CARD, SUBKEY_COUNT};
+
+    sim.fault(Fault::WriteStalls {
+        node: 0,
+        of: Writes::Subkey {
+            subkey: CARD,
+            record: Some(Records::CreatedDflt(SUBKEY_COUNT)),
+        },
+        stall: Duration::from_secs(3),
+    });
+    let mut keys = None;
+    assert!(
+        eventually(sim, CREATE_DEADLINE, || {
+            keys = sim
+                .single_subkey_values()
+                .into_iter()
+                .find_map(|(anchor, bytes)| {
+                    let cert =
+                        rekindle_codec::governance_op::genesis::decode_genesis(&bytes).ok()?;
+                    let member = cert.signed.cert.creator_member_record;
+                    sim.is_setting(0, &member, CARD).then_some((anchor, member))
+                });
+            std::future::ready(keys.is_some())
+        })
+        .await,
+        "the first member card set reached the network adapter"
+    );
+    let (anchor, member) = keys.expect("the genesis and member record keys");
+    assert_eq!(sim.app_sets_at(0, &member, CARD), 1);
+    sim.fault(Fault::TryAgain {
+        node: 0,
+        calls: u32::MAX,
+    });
+    assert!(
+        eventually(sim, Duration::from_secs(5), || async {
+            !sim.is_setting(0, &member, CARD)
+        })
+        .await,
+        "the faulted set returned"
+    );
+    assert_eq!(sim.app_sets_at(0, &member, CARD), 1);
+    assert!(sim.network_get(&member, CARD).is_none());
+    (anchor, member)
+}
+
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn community_create_recovers_from_first_card_offline_and_a_peer_joins() {
+    use rekindle_types::dht_layout::member_record::CARD;
+
+    let (sim, mut nodes) = start(2, 439).await;
+    nodes[0].unlock_new_identity("Creator").await;
+    nodes[1].unlock_new_identity("Joiner").await;
+    let (result, (anchor, member)) = tokio::join!(nodes[0].call(create("Netsim")), async {
+        let keys = intercept_first_card(&sim).await;
+        sim.fault(Fault::TryAgain { node: 0, calls: 0 });
+        keys
+    });
+    let created = result.expect("create survives the first Offline card set");
+    assert_eq!(created["anchor"].as_str(), Some(anchor.as_str()));
+    assert!(sim.app_sets_at(0, &member, CARD) >= 2);
+    assert!(sim.network_get(&member, CARD).is_some());
+    let held = crate::logs::warned("initial record write held");
+    assert!(held
+        .iter()
+        .any(|line| line.contains(&member) && line.contains("subkey=0")));
+    let mut community = crate::harness::Community {
+        sim,
+        nodes,
+        anchor,
+        link: String::new(),
+    };
+    community.join(1).await;
+}
+
+async fn stored_community_ids(node: &SimNode) -> Vec<String> {
+    let db = node.db.current().expect("unlocked database");
+    let owner = node.public_key.clone().expect("unlocked identity");
+    db.call(move |conn| rekindle_db::repo::communities::load_all(conn, &owner))
+        .await
+        .expect("community rows")
+        .into_iter()
+        .map(|row| row.id)
+        .collect()
+}
+
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn community_create_offline_through_deadline_discards_local_genesis() {
+    use rekindle_types::dht_layout::member_record::CARD;
+
+    let (sim, mut nodes) = start(1, 441).await;
+    let node = &mut nodes[0];
+    node.unlock_new_identity("Creator").await;
+    let began = tokio::time::Instant::now();
+    let (result, (_, member)) = tokio::join!(
+        tokio::time::timeout(
+            CREATE_DEADLINE + Duration::from_secs(10),
+            node.call(create("Stuck card"))
+        ),
+        async {
+            let keys = intercept_first_card(&sim).await;
+            assert_eq!(stored_community_ids(node).await, [keys.0.as_str()]);
+            sim.fault(Fault::DhtOffline {
+                node: 0,
+                offline: true,
+            });
+            sim.fault(Fault::TryAgain { node: 0, calls: 0 });
+            keys
+        }
+    );
+    let error = result
+        .expect("create resolves at its deadline")
+        .expect_err("create times out");
+    let typed = rekindle_governance_runtime::GovernanceRuntimeError::CreateTimedOut(
+        CREATE_DEADLINE.as_secs(),
+    );
+    assert_eq!(error.message, format!("community create failed: {typed}"));
+    assert!(began.elapsed() >= CREATE_DEADLINE);
+    assert!(sim.app_sets_at(0, &member, CARD) >= 2);
+    assert_eq!(community_count(node).await, 0, "Host has no community");
+    let listed = node
+        .ok(IpcRequest::Community(CommunityRequest::Lifecycle(
+            LifecycleRequest::CommunityList,
+        )))
+        .await;
+    assert_eq!(
+        listed.as_array().map(Vec::len),
+        Some(0),
+        "session has no community"
+    );
+    assert_eq!(crate::logs::warned("community create failed").len(), 1);
+    assert_eq!(
+        stored_community_ids(node).await,
+        [] as [String; 0],
+        "the database has no community"
+    );
+    sim.fault(Fault::DhtOffline {
+        node: 0,
+        offline: false,
+    });
+    tokio::time::sleep(CREATE_DEADLINE * 2).await;
+    assert!(
+        sim.network_get(&member, CARD).is_none(),
+        "aborted card was never re-pushed"
+    );
+}
