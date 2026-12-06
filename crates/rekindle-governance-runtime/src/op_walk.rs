@@ -108,9 +108,19 @@ pub async fn fetch_from_log(
         return Ok(None);
     };
     logs.entry(record, seq, |cursor| async move {
-        let read = rekindle_records::chain::read_log_reaching(port, record, GOV_HEAD, cursor, seq)
-            .await
-            .map_err(|e| GovernanceRuntimeError::Adapter(format!("read op log: {e}")))?;
+        let reached =
+            rekindle_records::chain::read_log_reaching_traced(port, record, GOV_HEAD, cursor, seq)
+                .await
+                .map_err(|e| GovernanceRuntimeError::Adapter(format!("read op log: {e}")))?;
+        let read = reached.read;
+        tracing::debug!(
+            head_author_seq = seq - 1,
+            covered_from = cursor + 1,
+            covered_to = read.last_seq,
+            head_seq = reached.head_seq,
+            reads = reached.reads,
+            "op log fetch"
+        );
         Ok(LogRead {
             entries: read
                 .entries

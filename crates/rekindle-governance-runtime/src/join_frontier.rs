@@ -25,10 +25,12 @@ use crate::deps::GovernanceRuntimeDeps;
 use crate::error::GovernanceRuntimeError;
 use crate::op_log::HeldOp;
 
-/// The network sequence and decoded value of a member's `Frontier` (`M`/3).
+/// A member's `Frontier` (`M`/3) as a hinted read gave it: its seq, the
+/// frontier, and a short hash of its bytes for the logs.
 pub struct FrontierRead {
     pub seq: u64,
     pub frontier: Frontier,
+    pub short_hash: String,
 }
 
 /// A member's `Frontier` (`M`/3), read from the network (VU3's hinted read:
@@ -46,9 +48,14 @@ pub async fn read_frontier<D: GovernanceRuntimeDeps>(
     let (seq, bytes) = read?.ok_or_else(|| {
         GovernanceRuntimeError::Adapter(format!("member record {record} has no frontier"))
     })?;
+    let short_hash = hex::encode(&blake3::hash(&bytes).as_bytes()[..4]);
     let frontier = rekindle_codec::governance_op::decode_frontier(&bytes)
         .map_err(|e| GovernanceRuntimeError::Encoding(format!("frontier of {record}: {e}")))?;
-    Ok(FrontierRead { seq, frontier })
+    Ok(FrontierRead {
+        seq,
+        frontier,
+        short_hash,
+    })
 }
 
 /// The ops the join's walk starts holding beside the frontier's heads: the

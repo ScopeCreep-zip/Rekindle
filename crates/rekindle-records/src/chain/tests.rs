@@ -399,3 +399,30 @@ async fn an_append_whose_own_head_moved_is_refused() {
     assert_eq!(kept, won.newest, "the head the other append wrote stays");
     assert_ne!(kept, first);
 }
+
+#[tokio::test]
+async fn a_traced_gap_read_reports_its_reads_and_head_seq() {
+    let (port, key, owner) = participant().await;
+    let old = append(&port, &key, &owner, &entries(1..=2)).await.unwrap();
+    let new = append(&port, &key, &owner, &entries(3..=4)).await.unwrap();
+    let head = dm_participant::HEAD;
+    port.overwrite(&key, head, encode_chain_head(&unretired(old)).unwrap());
+    port.write_transactional(&key, head, encode_chain_head(&unretired(new)).unwrap());
+
+    let direct = super::read_log_reaching_traced(&port, &key, head, 0, 2)
+        .await
+        .unwrap();
+    assert_eq!((direct.reads, direct.head_seq), (1, None));
+    let gap = super::read_log_reaching_traced(&port, &key, head, 2, 4)
+        .await
+        .unwrap();
+    assert_eq!((gap.read.last_seq, gap.reads), (4, 2));
+    assert!(gap.head_seq.is_some());
+    let short = super::read_log_reaching_traced(&port, &key, head, 1, 5)
+        .await
+        .unwrap();
+    assert_eq!(
+        (short.read.last_seq, short.reads, short.head_seq),
+        (2, 1 + super::GAP_READS, None)
+    );
+}
