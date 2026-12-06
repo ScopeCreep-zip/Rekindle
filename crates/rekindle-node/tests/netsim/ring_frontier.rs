@@ -77,11 +77,43 @@ async fn a_lost_op_gossip_reaches_the_ring_watcher_through_the_frontier() {
     tokio::time::sleep(Duration::from_secs(30)).await;
     community.sim.quiesce().await;
 
+    // Genesis now lands in one batch. The first quiet sweep can publish
+    // a checkpoint during the probes below, and gossiping it also emits
+    // GovernanceRebuilt. Finish that background publication before we
+    // subscribe so the probes measure the ring changes.
+    let governance = community.nodes[1].host.governance();
+    let sweep = rekindle_governance_runtime::anti_entropy::SWEEP_PERIOD;
+    assert!(
+        eventually(&community.sim, sweep * 3, || async {
+            governance
+                .op_store()
+                .governance_ops(&key)
+                .await
+                .expect("the joiner's op store")
+                .iter()
+                .any(|op| {
+                    op.fate == rekindle_governance_runtime::op_log::OpFate::Applied
+                        && rekindle_codec::governance_op::decode_op(&op.encoded).is_ok_and(
+                            |decoded| {
+                                matches!(
+                                    decoded.op.body,
+                                    rekindle_types::governance::GovernanceEntry::Checkpoint(_)
+                                )
+                            },
+                        )
+                })
+        })
+        .await,
+        "the joiner applied the initial checkpoint"
+    );
+    // Recording the applied fate precedes installing the rebuild.
+    drop(governance.rebuild_lock(&key).lock_owned().await);
+    community.sim.quiesce().await;
+
     // `on_watched_change` dispatches by subkey: a beat, an op-log head or
     // an outbox alone rebuilds nothing; a frontier at a seq already read
     // rebuilds once at most (the first call marks it read); a record off
     // the ring is not ours.
-    let governance = community.nodes[1].host.governance();
     let events = community.nodes[1].events().await;
     assert!(governance.on_watched_change(&creator, &[FRONTIER]).await);
     tokio::time::sleep(Duration::from_secs(15)).await;

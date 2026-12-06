@@ -13,14 +13,12 @@ use rekindle_records::port::PortError;
 /// errors on (offline before the fanout, an outbound error, or a fanout below consensus at the max
 /// seq: stock 0.5.8 `set_value.rs:248-255,276-290,306-308`); nothing was stored locally or
 /// queued. A fanout below consensus otherwise answers `Ok(None)` ([`RecordPool::set`]).
-/// Preserve a backend timeout so a caller can distinguish it from a refusal.
 ///
 /// # Errors
-/// `Timeout` as [`PortError::Timeout`], other errors as [`to_port`](crate::to_port).
+/// Every kind but `TryAgain`, as [`to_port`](crate::to_port).
 pub fn set_failed(e: &DhtCallError) -> Result<SetOutcome, PortError> {
     match e.kind {
         DhtErrorKind::TryAgain => Ok(SetOutcome::Offline),
-        DhtErrorKind::Timeout => Err(PortError::Timeout(e.to_string())),
         _ => Err(to_port(e)),
     }
 }
@@ -209,6 +207,7 @@ impl RecordPool {
                 .await
                 .map_err(|e| to_port(&e))?;
         let mut above: Option<u32> = None;
+        let scoped = stop.is_some();
         for round in 0..=CONTESTED_ROUNDS {
             let (k, d, w) = (key.clone(), data.clone(), writer.clone());
             let stop = stop.cloned();
@@ -277,6 +276,12 @@ impl RecordPool {
                 // stays `Unchanged`, never `Landed`.
                 Ok(None) if identical && above.is_none() => Ok(SetOutcome::Unchanged),
                 Ok(None) => self.landed_or_missed(&key, subkey, before).await,
+                // Item 7's scoped settlement wait can retry an unconfirmed
+                // write. Keep ordinary sets and republishes on set_failed's
+                // historical error contract.
+                Err(e) if scoped && e.kind == DhtErrorKind::Timeout => {
+                    Err(PortError::Timeout(e.to_string()))
+                }
                 Err(e) => set_failed(&e),
             };
         }

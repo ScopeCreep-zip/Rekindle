@@ -289,16 +289,12 @@ pub enum Fault {
     ReplicaChurn { key: String, count: usize },
 }
 
-/// Which of a node's sets [`Fault::WriteFails`] or [`Fault::WritePartial`]
-/// refuses: the network refusing that writer's sets, chosen by what they
-/// write.
+/// Which of a node's sets a write fault selects.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Writes {
     /// Every set of this record.
     Record(String),
-    /// Every set of this subkey in the records `record` selects (any
-    /// record when `None`): a record the node creates mid-scenario (a
-    /// joiner's member record) is covered before its key is known.
+    /// This subkey in records matching `record` (all records when `None`).
     Subkey {
         subkey: u32,
         record: Option<Records>,
@@ -310,11 +306,10 @@ pub enum Writes {
 pub enum Records {
     /// This record only.
     Key(String),
-    /// The records the writing node created with this many owner subkeys
-    /// and no members (`DFLT(n)`): a joiner's own member record is
-    /// `DFLT(8)`, and the channel, presence and other records it writes
-    /// are not.
+    /// The writing node's `DFLT(n)` records with this many owner subkeys.
     CreatedDflt(u16),
+    /// The writing node's SMPL records with this many owner subkeys.
+    CreatedSmpl(u16),
 }
 
 impl Writes {
@@ -341,6 +336,10 @@ impl Writes {
                                     == (RecordSchema::Dflt {
                                         owner_subkeys: *subkeys,
                                     })
+                        }),
+                        Some(Records::CreatedSmpl(subkeys)) => record.is_some_and(|r| {
+                            r.creator == node
+                                && matches!(r.schema, RecordSchema::Smpl { owner_subkeys, .. } if owner_subkeys == *subkeys)
                         }),
                     }
             }
