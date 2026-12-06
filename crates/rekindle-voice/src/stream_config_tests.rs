@@ -85,7 +85,7 @@ fn identity_when_formats_match() {
 
 #[test]
 fn empty_input_yields_empty() {
-    assert!(adapt_audio(&[], 2, 44100, 1, 48000).is_empty());
+    assert_eq!(adapt_audio(&[], 2, 44100, 1, 48000), [] as [f32; 0]);
 }
 
 #[test]

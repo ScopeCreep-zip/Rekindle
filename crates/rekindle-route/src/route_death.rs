@@ -1,7 +1,7 @@
 //! One identifier-free record per own-route death (r7 design §4.6, "one live
 //! measurement"): does a route's death start on the leg next to us?
 //!
-//! veilid-core 0.5.8 (the pinned fork, ADR 0017) gives no per-leg signal
+//! veilid-core 0.5.8 (ADR 0025) gives no per-leg signal
 //! through its API: `RouteChange` carries only route ids
 //! (`veilid_api/types/veilid_state.rs:272-280`); the public API has no route
 //! test or route stats call (`veilid_api/api.rs:763-920` allocates, imports

@@ -11,17 +11,15 @@ use rekindle_records::port::PortError;
 
 /// How the pool reports a set that failed: `TryAgain` is a write short of consensus that Veilid
 /// errors on (offline before the fanout, an outbound error, or a fanout below consensus at the max
-/// seq: fork `e1158844` `set_value.rs:248-255,276-290,306-308`); nothing was stored locally or
-/// queued. A fanout below consensus otherwise answers `Ok(None)` ([`RecordPool::set`]). Anything
-/// else is the error.
+/// seq: stock 0.5.8 `set_value.rs:248-255,276-290,306-308`); nothing was stored locally or
+/// queued. A fanout below consensus otherwise answers `Ok(None)` ([`RecordPool::set`]).
 ///
 /// # Errors
 /// Every kind but `TryAgain`, as [`to_port`](crate::to_port).
 pub fn set_failed(e: &DhtCallError) -> Result<SetOutcome, PortError> {
-    if e.kind == DhtErrorKind::TryAgain {
-        Ok(SetOutcome::Offline)
-    } else {
-        Err(to_port(e))
+    match e.kind {
+        DhtErrorKind::TryAgain => Ok(SetOutcome::Offline),
+        _ => Err(to_port(e)),
     }
 }
 
@@ -31,8 +29,11 @@ pub fn set_failed(e: &DhtCallError) -> Result<SetOutcome, PortError> {
 const CONTESTED_ROUNDS: u32 = 2;
 
 impl RecordPool {
-    /// Read a subkey; `force_refresh` asks the network rather than the local
-    /// copy.
+    /// Read a subkey. Even with `force_refresh`, a cached value or `None`
+    /// can come back without a network answer. Use [`Self::read_newest`]
+    /// for a transactional freshness check, or network inspection to
+    /// verify a known sequence. If freshness cannot be established,
+    /// treat the result as unconfirmed.
     ///
     /// # Errors
     /// The lease is not held, or the read failed within the retry budget.
@@ -167,6 +168,19 @@ impl RecordPool {
         data: Vec<u8>,
         writer: Option<WriterKey>,
     ) -> Result<SetOutcome, PortError> {
+        self.set_cancellable(id, subkey, data, writer, None).await
+    }
+
+    /// A cancelled scoped write may finish a backend set already underway,
+    /// but will not dispatch another set after its caller stopped waiting.
+    pub(super) async fn set_cancellable(
+        &self,
+        id: LeaseId,
+        subkey: u32,
+        data: Vec<u8>,
+        writer: Option<WriterKey>,
+        stop: Option<&tokio_util::sync::CancellationToken>,
+    ) -> Result<SetOutcome, PortError> {
         let (key, opened) = self.lookup(id)?;
         if writer.is_none() && self.table.lock().writer(&key).is_none() {
             return Err(PortError::NotWritable(key));
@@ -193,10 +207,21 @@ impl RecordPool {
                 .await
                 .map_err(|e| to_port(&e))?;
         let mut above: Option<u32> = None;
+        let scoped = stop.is_some();
         for round in 0..=CONTESTED_ROUNDS {
             let (k, d, w) = (key.clone(), data.clone(), writer.clone());
+            let stop = stop.cloned();
             let result = self
                 .run("dht set", move |backend| async move {
+                    if stop
+                        .as_ref()
+                        .is_some_and(tokio_util::sync::CancellationToken::is_cancelled)
+                    {
+                        return Err(DhtCallError {
+                            kind: DhtErrorKind::Shutdown,
+                            message: "scoped write cancelled".into(),
+                        });
+                    }
                     match above {
                         None => backend.set(&k, subkey, d, w.as_ref()).await,
                         Some(min) => backend.set_above(&k, subkey, d, w.as_ref(), min).await,
@@ -251,6 +276,12 @@ impl RecordPool {
                 // stays `Unchanged`, never `Landed`.
                 Ok(None) if identical && above.is_none() => Ok(SetOutcome::Unchanged),
                 Ok(None) => self.landed_or_missed(&key, subkey, before).await,
+                // Item 7's scoped settlement wait can retry an unconfirmed
+                // write. Keep ordinary sets and republishes on set_failed's
+                // historical error contract.
+                Err(e) if scoped && e.kind == DhtErrorKind::Timeout => {
+                    Err(PortError::Timeout(e.to_string()))
+                }
                 Err(e) => set_failed(&e),
             };
         }
@@ -306,12 +337,19 @@ impl RecordPool {
     pub(super) async fn reopen_with_writer(&self, id: LeaseId) -> Result<(), PortError> {
         let (key, _) = self.lookup(id)?;
         let writer = self.table.lock().writer(&key).cloned();
-        let lock = self.key_lock(&key);
-        let _serial = lock.lock().await;
-        self.run_retrying("dht rehydrate open", move |backend| {
-            let (k, w) = (key.clone(), writer.clone());
-            async move { backend.open(&k, w.as_ref(), OpenIntent::Hold).await }
-        })
+        let serial = self.key_lock(&key).lock_owned().await;
+        self.run_retrying_with(
+            "dht rehydrate open",
+            move |backend| {
+                let (k, w) = (key.clone(), writer.clone());
+                async move { backend.open(&k, w.as_ref(), OpenIntent::Hold).await }
+            },
+            None,
+            &crate::retry::ReadBudget {
+                deadline: tokio::time::Instant::now() + crate::RETRY_BUDGET,
+                serial: Some(std::sync::Arc::new(serial)),
+            },
+        )
         .await
         .map(drop)
         .map_err(|e| to_port(&e))

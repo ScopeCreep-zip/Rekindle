@@ -8,4 +8,4 @@ use std::time::Duration;
 
 /// 30 days: Signal's server message-queue retention (ruling Q2b,
 /// 2026-10-19).
-pub const DELIVERY_HORIZON: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+pub const DELIVERY_HORIZON: Duration = Duration::from_hours(720);

@@ -80,8 +80,7 @@ fn gen_synthetic_entries(n: usize) -> Vec<(PseudonymKey, Vec<Stamped>)> {
 
     // Synthesize n-2 plain RoleAssignment entries, distributed across
     // 50 authors with monotonically increasing lamport timestamps.
-    let mut lamport: u64 = 3;
-    for i in 0..(n - 2) {
+    for (lamport, i) in (3..).zip(0..(n - 2)) {
         let author_byte = u8::try_from(i % 50).unwrap_or(0).wrapping_add(1);
         let author = PseudonymKey([author_byte; 32]);
         let target = PseudonymKey([author_byte; 32]);
@@ -93,7 +92,6 @@ fn gen_synthetic_entries(n: usize) -> Vec<(PseudonymKey, Vec<Stamped>)> {
             },
         );
         by_author.entry(author).or_default().push(entry);
-        lamport += 1;
     }
 
     by_author.into_iter().collect()

@@ -22,7 +22,7 @@ fn totals_sum_each_game_and_order_by_last_played() {
             },
         ]
     );
-    assert!(totals(&conn, "someone-else").unwrap().is_empty());
+    assert_eq!(totals(&conn, "someone-else").unwrap().len(), 0);
 }
 
 #[test]

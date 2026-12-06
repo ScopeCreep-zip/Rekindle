@@ -11,6 +11,7 @@
 
 use std::sync::Arc;
 
+use anyhow::Context as _;
 use parking_lot::RwLock;
 use rekindle_db::{lock::NodeLock, paths::DataRoot, DbHandle};
 use rekindle_idempotency::attempts::AttemptLimiter;
@@ -257,7 +258,7 @@ impl Host {
                     Arc::clone(&clock),
                 )
                 .await
-                .map_err(|e| anyhow::anyhow!("transport node did not start: {e}"))?;
+                .context("transport node did not start")?;
                 let node = Arc::new(node);
                 *handler_transport.write() = Some(Arc::downgrade(&node));
                 tracing::info!("transport node started");

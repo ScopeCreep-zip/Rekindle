@@ -26,7 +26,7 @@ async fn an_ack_before_the_landing_waits_for_it() {
         .await
         .unwrap());
     assert_eq!(state_of(&o, "a"), Some(SendState::Queued), "not landed yet");
-    assert!(settled(&o).is_empty(), "the row stays until its landing");
+    assert_eq!(settled(&o).len(), 0, "the row stays until its landing");
     assert_eq!(
         o.deps().store.lock().published.last(),
         Some(&("a".into(), SendState::Delivered)),
@@ -54,7 +54,7 @@ async fn a_landing_before_the_ack_settles_at_the_ack() {
         .unwrap();
     o.pump().await.unwrap();
     assert_eq!(state_of(&o, "a"), Some(SendState::Sent), "landed, waiting");
-    assert!(settled(&o).is_empty());
+    assert_eq!(settled(&o).len(), 0);
     assert!(o
         .acknowledge(&at.stream, at.stream_seq, PeerAck::Delivered)
         .await
@@ -133,7 +133,7 @@ async fn a_read_up_to_before_the_landing_waits_for_it() {
         Some(SendState::Queued),
         "kept, not settled"
     );
-    assert!(settled(&o).is_empty());
+    assert_eq!(settled(&o).len(), 0);
     assert_eq!(
         o.deps().store.lock().published.last(),
         Some(&("a".into(), SendState::Read)),

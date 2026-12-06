@@ -48,7 +48,7 @@ fn ties_broken_by_pseudonym_ascending() {
 #[test]
 fn empty_input_returns_empty() {
     let ordered = sort_peers_by_reliability(Vec::new(), &HashMap::new());
-    assert!(ordered.is_empty());
+    assert_eq!(ordered.len(), 0);
 }
 
 #[test]

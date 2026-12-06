@@ -31,7 +31,7 @@ pub(crate) fn check_allow_reasons(root: &Path) -> Result<()> {
     eprintln!("\nTotal: {} bare allow(s)", bare_allow.len());
     eprintln!("Top lints being silenced:");
     let mut top: Vec<_> = by_lint.into_iter().collect();
-    top.sort_by(|a, b| b.1.cmp(&a.1));
+    top.sort_by_key(|row| std::cmp::Reverse(row.1));
     for (lint, count) in top.into_iter().take(10) {
         eprintln!("  {count:>4}  {lint}");
     }

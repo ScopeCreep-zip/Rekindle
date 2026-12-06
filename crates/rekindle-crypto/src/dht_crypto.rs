@@ -35,19 +35,18 @@ impl DhtRecordKey {
     ///
     /// Returns `[24-byte nonce || ciphertext || 16-byte tag]`.
     pub fn encrypt(&self, plaintext: &[u8]) -> Result<Vec<u8>, CryptoError> {
-        use chacha20poly1305::aead::{Aead, KeyInit, OsRng};
+        use chacha20poly1305::aead::{Aead, KeyInit};
         use chacha20poly1305::XChaCha20Poly1305;
         use chacha20poly1305::XNonce;
+        use rand::RngCore as _;
 
-        let cipher = XChaCha20Poly1305::new_from_slice(&self.key)
-            .map_err(|e| CryptoError::encryption(e.to_string()))?;
-
+        let cipher = XChaCha20Poly1305::new((&self.key).into());
         let mut nonce_bytes = [0u8; NONCE_LEN];
-        chacha20poly1305::aead::rand_core::RngCore::fill_bytes(&mut OsRng, &mut nonce_bytes);
-        let nonce = XNonce::from_slice(&nonce_bytes);
+        rand::rngs::OsRng.fill_bytes(&mut nonce_bytes);
+        let nonce = XNonce::from(nonce_bytes);
 
         let ciphertext = cipher
-            .encrypt(nonce, plaintext)
+            .encrypt(&nonce, plaintext)
             .map_err(|e| CryptoError::encryption(e.to_string()))?;
 
         let mut output = Vec::with_capacity(NONCE_LEN + ciphertext.len());
@@ -68,14 +67,13 @@ impl DhtRecordKey {
             return Err(CryptoError::decryption("ciphertext too short".to_string()));
         }
 
-        let (nonce_bytes, ciphertext) = data.split_at(NONCE_LEN);
-        let nonce = XNonce::from_slice(nonce_bytes);
-
-        let cipher = XChaCha20Poly1305::new_from_slice(&self.key)
-            .map_err(|e| CryptoError::decryption(e.to_string()))?;
+        let (nonce, ciphertext) = data.split_at(NONCE_LEN);
+        let nonce = XNonce::try_from(nonce)
+            .map_err(|_| CryptoError::decryption("invalid nonce length".to_owned()))?;
+        let cipher = XChaCha20Poly1305::new((&self.key).into());
 
         cipher
-            .decrypt(nonce, ciphertext)
+            .decrypt(&nonce, ciphertext)
             .map_err(|e| CryptoError::decryption(e.to_string()))
     }
 }

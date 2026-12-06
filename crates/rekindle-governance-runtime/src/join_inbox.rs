@@ -4,7 +4,7 @@ use rekindle_secrets::ed25519_dalek::SigningKey;
 use rekindle_types::{dht_layout::join_inbox, invite::JoinInboxCapability};
 use zeroize::Zeroizing;
 
-use crate::{GovernanceRuntimeDeps, GovernanceRuntimeError};
+use crate::{GovernanceRuntimeDeps, GovernanceRuntimeError, OpLanding};
 
 /// The local credentials for the inviter's watch.
 #[derive(Clone)]
@@ -28,6 +28,7 @@ impl std::fmt::Debug for MintedJoinInbox {
 pub(crate) async fn mint<D: GovernanceRuntimeDeps>(
     deps: &D,
     max_uses: u32,
+    landing: OpLanding,
 ) -> Result<(JoinInboxCapability, MintedJoinInbox), GovernanceRuntimeError> {
     let slots = u8::try_from(max_uses)
         .map_err(|_| GovernanceRuntimeError::OutOfBounds { field: "max_uses" })?;
@@ -38,21 +39,27 @@ pub(crate) async fn mint<D: GovernanceRuntimeDeps>(
     let schema = rekindle_records::schema::join_inbox(&public, slots)
         .ok_or(GovernanceRuntimeError::OutOfBounds { field: "max_uses" })?;
     let pool = deps.record_port()?;
-    let (lease, record_key, owner_keypair) = pool
-        .create(&schema, None)
-        .await
-        .map_err(|e| GovernanceRuntimeError::Adapter(format!("create join inbox: {e}")))?;
-    let opened = pool
-        .set(
+    let (lease, record_key, owner_keypair) =
+        tokio::time::timeout(landing.remaining(), pool.create(&schema, None))
+            .await
+            .map_err(|_| crate::apply::invite_timed_out())?
+            .map_err(|e| GovernanceRuntimeError::Adapter(format!("create join inbox: {e}")))?;
+    let opened = tokio::time::timeout(
+        landing.remaining(),
+        pool.set_and_wait(
             lease,
             join_inbox::OWNER_SUBKEY,
             join_inbox::OPENED.to_vec(),
             None,
-        )
-        .await
-        .and_then(|outcome| outcome.require_stored(join_inbox::OWNER_SUBKEY));
+            false,
+        ),
+    )
+    .await;
     pool.release(lease).await;
-    opened.map_err(|e| GovernanceRuntimeError::Adapter(format!("publish join inbox: {e}")))?;
+    opened
+        .map_err(|_| crate::apply::invite_timed_out())?
+        .and_then(|outcome| outcome.require_stored(join_inbox::OWNER_SUBKEY))
+        .map_err(|e| GovernanceRuntimeError::Adapter(format!("publish join inbox: {e}")))?;
     Ok((
         JoinInboxCapability {
             record_key: record_key.clone(),

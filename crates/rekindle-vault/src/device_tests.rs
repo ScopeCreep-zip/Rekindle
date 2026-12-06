@@ -55,7 +55,7 @@ fn an_identity_export_never_carries_the_device_vault() {
     let imported = dir.path().join("b/a.vault");
     VaultStore::import_files(&imported, &vault_bytes, &header_bytes).unwrap();
     let (copy, _) = VaultStore::open(&imported, rekindle_test_fixtures::PASSPHRASE).unwrap();
-    assert!(copy.list("device").unwrap().is_empty());
+    assert_eq!(copy.list("device").unwrap().len(), 0);
     // Nor the key to the exporting device's vault (ADR 0022 rule 4).
     assert_eq!(copy.get(&VaultKey::DeviceVaultSecret).unwrap(), None);
     assert_eq!(copy.get(&op_key("c1")).unwrap(), None);

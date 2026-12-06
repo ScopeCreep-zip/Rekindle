@@ -56,13 +56,11 @@ impl BeatSink for HostBeats {
     fn communities(&self) -> Vec<String> {
         // A community our own pseudonym departed gets no beat (ADR 0011:
         // the leaver's last writes are its op and frontier, never a beat).
-        self.host()
-            .map(|h| {
-                let mut targets = h.sync_targets();
-                targets.retain(|c| !h.own_departed(c));
-                targets
-            })
-            .unwrap_or_default()
+        self.host().map_or_default(|h| {
+            let mut targets = h.sync_targets();
+            targets.retain(|c| !h.own_departed(c));
+            targets
+        })
     }
 
     fn status(&self) -> SessionStatus {

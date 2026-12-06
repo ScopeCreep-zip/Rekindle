@@ -45,10 +45,10 @@ fn defaults_preserve_pre_upgrade_behavior() {
     assert!(vc.protected_store.always_use_insecure_storage);
     assert!(!vc.protected_store.allow_insecure_fallback);
     assert_eq!(
-        vc.network.rpc.default_route_hop_count,
-        rekindle_types::config::ANONYMITY_HOP_FLOOR,
-        "the pool and our inbound routes take the send hop count (plan RV1)"
+        vc.network.rpc.default_route_hop_count, 2,
+        "stock Veilid maintains separate two- and four-hop safety cells"
     );
+    assert_eq!(vc.internal().network.rpc.max_route_hop_count, 4);
     assert_eq!(vc.network.dht.max_concurrent_operations, 16);
     assert_eq!(vc.network.dht.remote_max_records, 65_536);
     assert_eq!(
@@ -65,7 +65,6 @@ fn options_flow_through() {
         upnp: true,
         always_use_insecure_storage: false,
         allow_insecure_fallback: true,
-        route_hop_count: 3,
         max_concurrent_dht_operations: 32,
         remote_max_records: 1_000,
     };
@@ -73,7 +72,10 @@ fn options_flow_through() {
     assert!(vc.network.upnp);
     assert!(!vc.protected_store.always_use_insecure_storage);
     assert!(vc.protected_store.allow_insecure_fallback);
-    assert_eq!(vc.network.rpc.default_route_hop_count, 3);
+    assert_eq!(
+        vc.network.rpc.default_route_hop_count, 2,
+        "startup options cannot change pool depth"
+    );
     assert_eq!(vc.network.dht.max_concurrent_operations, 32);
     assert_eq!(vc.network.dht.remote_max_records, 1_000);
 }

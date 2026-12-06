@@ -76,7 +76,7 @@ async fn a_partially_committed_drain_retries_without_duplicates_or_gaps() {
     assert!(partial, "a replica holds the drain's first committed head");
 
     community.sim.fault(Fault::Heal);
-    let read_all = eventually(&community.sim, Duration::from_secs(1800), || async {
+    let read_all = eventually(&community.sim, Duration::from_mins(30), || async {
         let mut all = true;
         for n in 1..=POSTS {
             all &= copies(&community, 2, &body(n)).await.0 >= 1;

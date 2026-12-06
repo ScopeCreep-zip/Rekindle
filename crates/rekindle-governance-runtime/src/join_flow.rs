@@ -10,7 +10,7 @@
 //! `MemberJoined{memberRecord, memberRecordOwner, inviteProof}`, and claims
 //! its registry slot (E3.4 replaces the claim).
 //!
-//! **Stops before host state.** Nothing is written to `M` here: the host
+//! **The join stages stop before host state.** The host
 //! stores `K_M(p)` and the card's HPKE secret in its vault and the
 //! community row first (the keys are durable before anything is
 //! published), then stores the walked ops and ours and publishes `M` in
@@ -70,6 +70,44 @@ pub struct JoinStagesOutcome {
     pub inviter_route: Vec<u8>,
     pub claimed: ClaimedSlot,
     pub initial_presence: InitialPresence,
+}
+
+/// Seed the freshly allocated rejoin log with the device's earlier ops.
+/// The head is published once every page it names has settled.
+///
+/// # Errors
+/// The record could not be opened, a page or the head failed, or the
+/// join's publication deadline expired.
+pub async fn write_mirrored_log(
+    port: &dyn rekindle_records::port::RecordPort,
+    member: &JoinerRecord,
+    entries: &[Vec<u8>],
+    deadline: tokio::time::Instant,
+) -> Result<Vec<rekindle_records::chain::PagePointer>, String> {
+    use rekindle_records::port::OpenIntent;
+
+    let lease = tokio::time::timeout_at(
+        deadline,
+        port.acquire(
+            &member.record_key,
+            Some(&member.owner_keypair),
+            OpenIntent::Hold,
+        ),
+    )
+    .await
+    .map_err(|_| "opening the rejoin log timed out")?
+    .map_err(|e| e.to_string())?;
+    let mut pending_page = None;
+    let written = tokio::time::timeout_at(
+        deadline,
+        crate::origin::writes::write_log(port, lease, &mut pending_page, entries),
+    )
+    .await;
+    if let Some(page) = pending_page {
+        port.release(page).await;
+    }
+    port.release(lease).await;
+    written.map_err(|_| "publishing the rejoin log timed out".to_owned())?
 }
 
 /// Fetch and decrypt the invite's secrets from their DFLT record.

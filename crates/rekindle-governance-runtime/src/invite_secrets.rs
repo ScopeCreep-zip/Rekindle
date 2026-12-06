@@ -9,7 +9,7 @@
 //! pointer-indirection used by IPNS / Session / Matrix and the architecture's
 //! own DFLT pointer records (§6, §line 180).
 
-use crate::deps::GovernanceRuntimeDeps;
+use crate::deps::{GovernanceRuntimeDeps, OpLanding};
 use crate::error::GovernanceRuntimeError;
 
 /// Create the invite-secrets DFLT record and write `encrypted_b64` into its
@@ -18,28 +18,34 @@ use crate::error::GovernanceRuntimeError;
 pub async fn publish_invite_secrets<D: GovernanceRuntimeDeps>(
     deps: &D,
     encrypted_b64: &str,
+    landing: OpLanding,
 ) -> Result<String, GovernanceRuntimeError> {
-    let record = deps.create_dflt_record().await?;
-    let owner = record.owner_keypair.clone().ok_or_else(|| {
-        GovernanceRuntimeError::Adapter("invite-secrets DFLT record missing owner keypair".into())
-    })?;
-    let stale = deps
-        .set_dht_value(
-            record.lease,
+    let pool = deps.record_port()?;
+    let schema = rekindle_records::schema::invite_secrets();
+    let (lease, record_key, owner) =
+        tokio::time::timeout(landing.remaining(), pool.create(&schema, None))
+            .await
+            .map_err(|_| crate::apply::invite_timed_out())?
+            .map_err(|e| GovernanceRuntimeError::Adapter(format!("create invite secrets: {e}")))?;
+    let written = tokio::time::timeout(
+        landing.remaining(),
+        pool.set_and_wait(
+            lease,
             0,
             encrypted_b64.as_bytes().to_vec(),
-            Some(owner),
-        )
-        .await;
+            Some(&owner),
+            false,
+        ),
+    )
+    .await;
     // Kept alive afterwards by the hydration republish's re-open
     // (`list_my_active_invite_secret_keys`), not by this borrow.
-    deps.release_record(record.lease).await;
-    if stale?.is_some() {
-        return Err(GovernanceRuntimeError::Adapter(
-            "invite-secrets write was not accepted by the network".into(),
-        ));
-    }
-    Ok(record.record_key)
+    pool.release(lease).await;
+    written
+        .map_err(|_| crate::apply::invite_timed_out())?
+        .and_then(|outcome| outcome.require_stored(0))
+        .map_err(|e| GovernanceRuntimeError::Adapter(format!("publish invite secrets: {e}")))?;
+    Ok(record_key)
 }
 
 /// Read the encrypted `InviteSecrets` blob from the

@@ -23,5 +23,8 @@ async fn a_joiner_resumes_from_its_inviters_checkpoint() {
         1,
         "the join resumed from the hint: {resumed:?}"
     );
-    assert!(crate::logs::warned("roster checksum").is_empty());
+    assert_eq!(
+        crate::logs::warned("roster checksum"),
+        [] as [std::string::String; 0]
+    );
 }

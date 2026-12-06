@@ -61,7 +61,7 @@ pub fn cascade_candidates(
         .iter()
         .map(|m| (election_hash(&departed.0, &m.0), m.clone()))
         .collect();
-    scored.sort_by(|a, b| a.0.cmp(&b.0));
+    scored.sort_by_key(|a| a.0);
     scored
         .into_iter()
         .take(max_cascades + 1)

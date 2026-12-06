@@ -44,8 +44,9 @@ fn channel_create_and_archive() {
         at(4, GovernanceEntry::ChannelArchived { channel_id: ch }),
     ];
     let state = merge_entries(&creator, &[(creator.clone(), entries)]);
-    assert!(
-        state.channels.is_empty(),
+    assert_eq!(
+        state.channels.len(),
+        0,
         "archived channel should be removed"
     );
 }

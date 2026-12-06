@@ -43,8 +43,7 @@ pub fn owner_key_or_default(state: &Arc<AppState>) -> String {
         .identity
         .read()
         .as_ref()
-        .map(|id| id.public_key.clone())
-        .unwrap_or_default()
+        .map_or_default(|id| id.public_key.clone())
 }
 
 /// Architecture §26 W26 — pull the credentials needed to author a
@@ -107,8 +106,7 @@ pub fn identity_display_name(state: &Arc<AppState>) -> String {
         .identity
         .read()
         .as_ref()
-        .map(|id| id.display_name.clone())
-        .unwrap_or_default()
+        .map_or_default(|id| id.display_name.clone())
 }
 
 /// Current identity's status.

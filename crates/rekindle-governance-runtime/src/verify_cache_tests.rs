@@ -89,7 +89,7 @@ fn a_tampered_op_under_a_kept_hash_is_still_quarantined() {
         ..ops[0].clone()
     };
     let set = verify_held_cached("A", &[tampered], &cache);
-    assert!(set.ops.is_empty());
+    assert_eq!(set.ops, [] as [rekindle_governance::op::VerifiedOp; 0]);
     assert_eq!(set.quarantined, vec![ops[0].hash]);
 }
 
@@ -99,7 +99,7 @@ fn a_refusal_is_kept_and_a_missing_dep_is_not() {
     let cache = OpVerifyCache::default();
     let set = verify_held_cached("A", &ops[1..], &cache);
     assert_eq!(set.pending, vec![ops[1].hash]);
-    assert!(cache.is_empty(), "a missing dep is not a verdict");
+    assert_eq!(cache.len(), 0, "a missing dep is not a verdict");
     let bad = bad_signature(&ops[0]);
     let held = [bad.clone(), ops[0].clone(), ops[1].clone()];
     let set = verify_held_cached("A", &held, &cache);

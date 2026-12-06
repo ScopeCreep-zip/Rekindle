@@ -2,7 +2,7 @@ use super::plan_reads;
 
 #[test]
 fn a_subkey_with_no_value_anywhere_is_not_read() {
-    assert!(plan_reads([(4, None, None)]).is_empty());
+    assert_eq!(plan_reads([(4, None, None)]), [] as [(u32, bool); 0]);
 }
 
 #[test]

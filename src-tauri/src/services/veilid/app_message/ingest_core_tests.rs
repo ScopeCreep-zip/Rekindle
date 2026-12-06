@@ -55,7 +55,7 @@ async fn a_pin_the_host_accepts_is_exactly_one_social_event() {
         },
     )
     .await;
-    assert!(out.shell.is_empty(), "a pin needs no shell follow-up");
+    assert_eq!(out.shell.len(), 0, "a pin needs no shell follow-up");
     assert_eq!(out.events.len(), 1, "one event for one accepted pin");
     assert!(
         matches!(
@@ -132,7 +132,7 @@ async fn shell_arms_are_one_follow_up_and_no_event() {
     ];
     for (payload, arm) in cases {
         let out = ingest(&test, payload).await;
-        assert!(out.events.is_empty(), "{arm}: no event from the core");
+        assert_eq!(out.events.len(), 0, "{arm}: no event from the core");
         assert_eq!(out.shell.len(), 1, "{arm}: exactly one follow-up");
         let matched = match (&out.shell[0], arm) {
             (ShellFollowUp::MekRequest { community_id, .. }, "mek") => community_id == "c1",

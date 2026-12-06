@@ -80,7 +80,7 @@ async fn a_re_sent_accept_is_receipted_without_a_second_session() {
         node: 0,
         unanswered: false,
     });
-    tokio::time::sleep(Duration::from_secs(1800)).await;
+    tokio::time::sleep(Duration::from_mins(30)).await;
     talk(&sim, &nodes[0], &nodes[1], "after the re-sent accept").await;
     assert_eq!(
         events.count(&ann, accepted),

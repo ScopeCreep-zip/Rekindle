@@ -141,8 +141,7 @@ impl HostGovernance {
             .map()
             .write()
             .get_mut(community_id)
-            .map(|c| std::mem::take(&mut c.removal_watch).into_values().collect())
-            .unwrap_or_default();
+            .map_or_default(|c| std::mem::take(&mut c.removal_watch).into_values().collect());
         if let Ok(node) = self.transport() {
             for lease in leases {
                 dht_writes::release(&node, lease).await;

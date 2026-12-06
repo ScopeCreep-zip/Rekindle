@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn new_is_empty() {
     let input = InputBox::new();
-    assert!(input.content().is_empty());
+    assert_eq!(input.content(), "");
     assert_eq!(input.content_len(), 0);
     assert!(!input.is_over_limit());
 }

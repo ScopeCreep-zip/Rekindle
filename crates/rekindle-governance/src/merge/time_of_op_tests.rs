@@ -100,7 +100,7 @@ fn a_backdated_op_after_a_kick_is_masked() {
     assert!(quarantined_by(&outcome, &backdated, &k));
     assert!(!outcome.refused.contains(&backdated.hash()));
     assert!(!outcome.applied.contains(&backdated.hash()));
-    assert!(outcome.state.mod_reports.is_empty());
+    assert_eq!(outcome.state.mod_reports.len(), 0);
 }
 
 /// A removal's seq frontier is a pure function of its deps: a kick of

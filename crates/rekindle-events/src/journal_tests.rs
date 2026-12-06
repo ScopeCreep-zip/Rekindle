@@ -140,7 +140,7 @@ async fn a_state_published_before_a_connection_is_its_snapshot_then_changes_arri
     );
     assert_eq!(journal.standing().len(), 1);
     journal.clear_state("roster");
-    assert!(journal.standing().is_empty());
+    assert_eq!(journal.standing().len(), 0);
 }
 
 #[tokio::test]
@@ -161,7 +161,7 @@ async fn a_new_session_drops_the_standing_events_and_a_resync_keeps_them() {
         Some(StreamFrame::Event(s)) if s.cursor == kept[0].cursor
     ));
     journal.begin();
-    assert!(journal.standing().is_empty());
+    assert_eq!(journal.standing().len(), 0);
 }
 
 #[tokio::test]

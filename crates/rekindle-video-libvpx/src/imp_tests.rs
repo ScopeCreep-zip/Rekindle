@@ -36,8 +36,9 @@ fn encodes_synthetic_vp9_keyframe() {
         .encode(synthetic_frame(320, 240, 0))
         .unwrap()
         .expect("realtime VP9 must emit the first frame (lag=0)");
-    assert!(
-        !out.payload.is_empty(),
+    assert_ne!(
+        out.payload.len(),
+        0,
         "encoded VP9 payload must be non-empty"
     );
     assert!(out.keyframe, "first frame must be a keyframe");
@@ -59,8 +60,9 @@ fn encodes_synthetic_vp8_keyframe() {
         .encode(synthetic_frame(320, 240, 0))
         .unwrap()
         .expect("realtime VP8 must emit the first frame");
-    assert!(
-        !out.payload.is_empty(),
+    assert_ne!(
+        out.payload.len(),
+        0,
         "encoded VP8 payload must be non-empty"
     );
     assert!(out.keyframe, "first frame must be a keyframe");

@@ -13,8 +13,14 @@ fn governance_snapshot_struct_fields_accessible() {
         overflow_keys: Vec::new(),
     };
     assert_eq!(snap.name, "t");
-    assert!(snap.all_entries.is_empty());
-    assert!(snap.overflow_keys.is_empty());
+    assert_eq!(
+        snap.all_entries,
+        [] as [(
+            rekindle_types::id::PseudonymKey,
+            std::vec::Vec<rekindle_types::governance::GovernanceEntry>
+        ); 0]
+    );
+    assert_eq!(snap.overflow_keys, [] as [std::string::String; 0]);
 }
 
 /// The retry mechanism from architecture §6.2 step 9.
@@ -61,7 +67,7 @@ async fn slot_claim_steps_over_contended_subkeys() {
     // and our write; 2 lands. `Some(_)` is veilid's compare-and-swap
     // signal — the value the network already held.
     let mut attempt = 0;
-    deps.expect_set_dht_value()
+    deps.expect_set_registry_slot_and_wait()
         .times(3)
         .returning(move |_, subkey, _, _| {
             attempt += 1;
@@ -121,7 +127,7 @@ async fn slot_claim_gives_up_after_the_attempt_cap() {
     deps.expect_format_writer_keypair()
         .returning(|_, _| "kp".to_string());
     // Every write loses the race.
-    deps.expect_set_dht_value()
+    deps.expect_set_registry_slot_and_wait()
         .times(MAX_SLOT_CLAIM_ATTEMPTS as usize)
         .returning(|_, _, _, _| Ok(Some(vec![0xAA])));
 

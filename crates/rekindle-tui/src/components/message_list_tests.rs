@@ -101,6 +101,6 @@ fn set_messages_replaces_all() {
 #[test]
 fn empty_list_reports_correctly() {
     let list = MessageList::new("com".into(), "gen".into());
-    assert!(list.is_empty());
+    assert_eq!(list.len(), 0);
     assert_eq!(list.len(), 0);
 }

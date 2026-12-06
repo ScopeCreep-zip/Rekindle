@@ -168,8 +168,7 @@ impl GroupDmListView {
                 // The countdown to the Host's `expire_at` (plan E7.1).
                 let expiry = m
                     .expire_at
-                    .map(|at| format!(" (disappears in {})", remaining_short(at, now)))
-                    .unwrap_or_default();
+                    .map_or_default(|at| format!(" (disappears in {})", remaining_short(at, now)));
                 let line = Line::raw(format!(
                     "[{time}] {who}: {}{state}{expiry}",
                     helpers::sanitize_for_display(&m.body)

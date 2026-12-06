@@ -38,20 +38,33 @@ impl InboundHandler for Gated {
 
     async fn on_direct(&self, _datagram: &[u8]) {}
 
-    async fn on_direct_call(&self, _datagram: &[u8], _route: Option<&str>) -> Option<Vec<u8>> {
-        None
+    fn on_direct_call(
+        &self,
+        _datagram: &[u8],
+        _route: Option<&str>,
+    ) -> impl std::future::Future<Output = Option<Vec<u8>>> {
+        std::future::ready(None)
     }
 
     async fn on_gossip(&self, _: &str, _: &str, _: CommunityEnvelope, _: u64) {}
 
     async fn on_gossip_forward(&self, _envelope: &SignedEnvelope) {}
 
-    async fn on_head_advanced(&self, _community: &str, _sender: &str, _hint: &[u8]) -> bool {
-        false
+    fn on_head_advanced(
+        &self,
+        _community: &str,
+        _sender: &str,
+        _hint: &[u8],
+    ) -> impl std::future::Future<Output = bool> {
+        std::future::ready(false)
     }
 
-    async fn on_call(&self, _sender: Option<&str>, _request: InboundCall) -> CallResponse {
-        CallResponse::Ack
+    fn on_call(
+        &self,
+        _sender: Option<&str>,
+        _request: InboundCall,
+    ) -> impl std::future::Future<Output = CallResponse> {
+        std::future::ready(CallResponse::Ack)
     }
 
     async fn on_value_change(&self, key: &str, subkeys: Vec<u32>, first: Option<Vec<u8>>) {
@@ -92,7 +105,7 @@ async fn a_change_still_reading_holds_back_no_dispatch_and_order_holds() {
     worker.queue(change("inbox", 2, None));
     worker.queue(change("profile", 6, None));
     tokio::time::sleep(Duration::from_millis(20)).await;
-    assert!(handler.applied.lock().is_empty(), "the first read waits");
+    assert_eq!(handler.applied.lock().len(), 0, "the first read waits");
     handler.permits.add_permits(3);
     for _ in 0..100 {
         if handler.applied.lock().len() == 3 {

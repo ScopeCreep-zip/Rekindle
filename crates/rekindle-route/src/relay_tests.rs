@@ -14,7 +14,7 @@ fn decode_strips_dummy_entries() {
 
 #[test]
 fn decode_empty_pool_yields_empty() {
-    assert!(decode_relay_pool(&[]).is_empty());
+    assert_eq!(decode_relay_pool(&[]), [] as [std::vec::Vec<u8>; 0]);
 }
 
 #[test]

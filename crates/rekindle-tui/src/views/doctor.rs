@@ -167,8 +167,7 @@ impl View for DoctorView {
         let filter_label = self
             .category_filter
             .as_ref()
-            .map(|c| format!(" [filter: {c}]"))
-            .unwrap_or_default();
+            .map_or_default(|c| format!(" [filter: {c}]"));
 
         let title = if self.running {
             format!(" Doctor (running...){filter_label} ")

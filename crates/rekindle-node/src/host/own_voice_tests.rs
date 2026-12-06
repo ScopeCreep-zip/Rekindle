@@ -34,7 +34,7 @@ fn a_leave_clears_the_channel_and_ends_the_session() {
     voice.join(session(A));
     let left = voice.leave().expect("the session we were in");
     assert_eq!(left.community_id, A);
-    assert!(left.our_route_blob.is_empty(), "leave_voice ended it");
+    assert_eq!(left.our_route_blob.len(), 0, "leave_voice ended it");
     assert_eq!(voice.active_voice_channel(A), None);
     assert!(voice.leave().is_none(), "nothing left to leave");
 }
@@ -45,7 +45,7 @@ fn a_join_elsewhere_ends_the_session_it_replaces() {
     voice.join(session(A));
     let replaced = voice.join(session(B)).expect("the session in A");
     assert_eq!(replaced.community_id, A);
-    assert!(replaced.our_route_blob.is_empty());
+    assert_eq!(replaced.our_route_blob.len(), 0);
     assert_eq!(voice.active_voice_channel(A), None);
     assert_eq!(voice.active_voice_channel(B).as_deref(), Some(JOINED));
 }

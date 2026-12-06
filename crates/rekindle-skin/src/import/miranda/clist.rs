@@ -165,7 +165,7 @@ fn glyph(
 /// A `t` text object's colour (`:18`, field 8, `0xAARRGGBB`), unmapped: it
 /// colours text drawn over a glyph, which has no registry role.
 fn text_colour(e: &KeyValue, out: &mut Parsed) {
-    let raw = e.value.split(',').nth(7).map(str::trim).unwrap_or_default();
+    let raw = e.value.split(',').nth(7).map_or_default(str::trim);
     out.colours.push(SkinColour {
         item: e.key.clone(),
         key: "text object colour".to_owned(),

@@ -279,7 +279,7 @@ fn an_unsettled_refusal_is_a_draft_with_no_suggestion() {
             panic!("#ffffff on {bg:?} fails")
         };
         let u = d.unsettled.as_ref().expect("an unsettled failure");
-        assert!(!u.why.is_empty());
+        assert_ne!(u.why.len(), 0);
         assert!(d.suggested.is_none());
         assert!(validate::run(&d.package).is_err());
     }
@@ -341,10 +341,10 @@ fn pledit_font_is_checked_against_the_allow_list() {
         )])
     };
     let (_, unknown, font) = colour_rows(&tree("tahoma"), None);
-    assert!(unknown.is_empty());
+    assert_eq!(unknown.len(), 0);
     assert_eq!(font.and_then(|f| f.face).map(|f| f.name), Some("Tahoma"));
     let (_, unknown, font) = colour_rows(&tree("Arial"), None);
-    assert!(unknown.is_empty());
+    assert_eq!(unknown.len(), 0);
     assert_eq!(
         font.map(|f| (f.value, f.face)),
         Some(("Arial".to_owned(), None))

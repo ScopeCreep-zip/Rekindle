@@ -70,7 +70,10 @@ fn a_join_moves_at_most_k_assignments() {
 
 #[test]
 fn a_member_not_admitted_watches_nobody() {
-    assert!(ring_successors("A", &state(5), &PseudonymKey([99; 32]), RING_K).is_empty());
+    assert_eq!(
+        ring_successors("A", &state(5), &PseudonymKey([99; 32]), RING_K),
+        [] as [std::string::String; 0]
+    );
 }
 
 /// The creator is in its own ring: the merge binds it to the cert's member

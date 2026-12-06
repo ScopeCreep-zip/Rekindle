@@ -10,12 +10,19 @@ fn finds_hex_and_colour_functions() {
     assert_eq!(literals_in("0 1px rgb(0 0 0 / 0.3)"), vec!["rgb("]);
     assert_eq!(literals_in("RGBA(0, 0, 0, .5)"), vec!["RGBA("]);
     assert_eq!(literals_in("oklch(0.6 0.1 30)"), vec!["oklch("]);
-    assert!(
-        literals_in("color-mix(in srgb, var(--color-xfire-accent) 30%, transparent)").is_empty()
+    assert_eq!(
+        literals_in("color-mix(in srgb, var(--color-xfire-accent) 30%, transparent)"),
+        [] as [std::string::String; 0]
     );
-    assert!(literals_in("var(--color-xfire-bg-dark)").is_empty());
+    assert_eq!(
+        literals_in("var(--color-xfire-bg-dark)"),
+        [] as [std::string::String; 0]
+    );
     // Not colours: a five-digit run, an id-like word, a fragment.
-    assert!(literals_in("#12345 url(#grad) #main-content").is_empty());
+    assert_eq!(
+        literals_in("#12345 url(#grad) #main-content"),
+        [] as [std::string::String; 0]
+    );
 }
 
 #[test]
@@ -42,9 +49,18 @@ fn finds_named_colours_as_whole_words_only() {
     );
     // Not colours: custom-property names, quoted font names, the
     // keywords without a colour, and the system colours.
-    assert!(named_in("var(--color-xfire-red-tan) \"Tan Sans\", 'navy'").is_empty());
-    assert!(named_in("transparent currentColor inherit initial unset").is_empty());
-    assert!(named_in("1px solid CanvasText; background: Highlight").is_empty());
+    assert_eq!(
+        named_in("var(--color-xfire-red-tan) \"Tan Sans\", 'navy'"),
+        [] as [std::string::String; 0]
+    );
+    assert_eq!(
+        named_in("transparent currentColor inherit initial unset"),
+        [] as [std::string::String; 0]
+    );
+    assert_eq!(
+        named_in("1px solid CanvasText; background: Highlight"),
+        [] as [std::string::String; 0]
+    );
 }
 
 #[test]
@@ -75,9 +91,11 @@ fn non_css_files_are_scanned_whole() {
         scan_other("src/styles/regions.toml", "'.a' = { on = [\"#fff\"] }").len(),
         1
     );
-    assert!(scan_other(
-        "src/styles/regions.toml",
-        "'.a' = { on = [\"--color-xfire-bg\"] }"
-    )
-    .is_empty());
+    assert_eq!(
+        scan_other(
+            "src/styles/regions.toml",
+            "'.a' = { on = [\"--color-xfire-bg\"] }"
+        ),
+        [] as [std::string::String; 0]
+    );
 }

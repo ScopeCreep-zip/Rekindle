@@ -55,6 +55,17 @@ pub(crate) enum Command {
     CheckRoleIds,
     /// Verify every Veilid DHT and private-route call stays in its owner.
     CheckVeilidDhtCalls,
+    /// Compare both project lockfiles with the stock Veilid lock.
+    CheckVeilidParity {
+        #[arg(long)]
+        print_align: bool,
+    },
+    /// Check that the Rust Tauri crate and its JavaScript API use the same release line.
+    CheckTauriVersions,
+    /// Regenerate Veilid-pinned package names in Dependabot configuration.
+    GenVeilidIgnores,
+    /// Verify the software backend used by the pinned x86 ChaCha20 crate.
+    CheckChacha20Backend,
     /// Verify SQL lives only in the storage crates (rekindle-db, -vault, -asql).
     CheckSqlite,
     /// Verify the database is reached through `AppState.db`, not Tauri managed state.

@@ -13,8 +13,10 @@
 //! transient errors within one call, this carries a write across calls.
 //!
 //! Present-tense writes (presence heartbeats, slot claims) use plain
-//! [`RecordPool::set`] and are never held: a heartbeat landing late would
-//! tell readers we were reachable when we were not.
+//! [`RecordPool::set`] during ordinary updates: a heartbeat landing late
+//! would tell readers we were reachable when we were not. Initial
+//! publication may hold one while its command waits, then drops it if the
+//! command times out.
 //!
 //! Held writes outlive the session (plan C7.6h): logout exports them
 //! ([`RecordPool::take_held`]) for the host to persist, and the next login
@@ -44,7 +46,9 @@ use std::time::Duration;
 
 use rekindle_records::lease::LeaseId;
 use rekindle_records::port::WriterKey;
+use tokio::sync::oneshot;
 use tokio::time::Instant;
+use tokio_util::sync::CancellationToken;
 
 use super::RecordPool;
 use rekindle_records::port::PortError;
@@ -60,6 +64,7 @@ pub(super) struct HeldWrite {
     /// The write's own writer, when not the record's sticky one. In memory
     /// only.
     writer: Option<WriterKey>,
+    waiting: Option<WaitingWrite>,
     attempts: u32,
     due: Instant,
 }
@@ -75,6 +80,37 @@ struct DuePush {
     slot: (String, u32),
     data: Vec<u8>,
     writer: Option<WriterKey>,
+    scoped: Option<(LeaseId, CancellationToken)>,
+}
+
+type WriteResult = Result<SetOutcome, PortError>;
+
+struct WaitingWrite {
+    lease: LeaseId,
+    republish: bool,
+    stop: CancellationToken,
+    result: oneshot::Sender<WriteResult>,
+}
+
+struct HeldWait<'a> {
+    pool: &'a RecordPool,
+    slot: (String, u32),
+    result: oneshot::Receiver<WriteResult>,
+}
+
+impl Drop for HeldWait<'_> {
+    fn drop(&mut self) {
+        self.result.close();
+        let mut held = self.pool.held.lock();
+        if held
+            .get(&self.slot)
+            .and_then(|write| write.waiting.as_ref())
+            .is_some_and(|waiting| waiting.result.is_closed())
+        {
+            held.remove(&self.slot);
+        }
+        self.pool.held_changed.notify_one();
+    }
 }
 
 use rekindle_records::port::{Settled, UnsentWrite};
@@ -154,6 +190,63 @@ impl RecordPool {
         Ok(outcome)
     }
 
+    /// Durable write whose held payload is owned by the caller's wait.
+    /// The regular re-push loop settles the wait with the actual result.
+    pub(super) async fn set_and_wait(
+        &self,
+        lease: LeaseId,
+        subkey: u32,
+        data: Vec<u8>,
+        writer: Option<WriterKey>,
+        republish: bool,
+    ) -> WriteResult {
+        let (key, _) = self.lookup(lease)?;
+        let slot = (key, subkey);
+        let stop = CancellationToken::new();
+        let _cancel = stop.clone().drop_guard();
+        let written = self
+            .set_cancellable(lease, subkey, data.clone(), writer.clone(), Some(&stop))
+            .await;
+        if !matches!(
+            &written,
+            Ok(SetOutcome::Offline)
+                | Err(PortError::Unreachable(_)
+                    | PortError::Timeout(_)
+                    | PortError::LocalRouteLost(_))
+        ) {
+            if let Ok(outcome @ (SetOutcome::Landed | SetOutcome::Unchanged)) = &written {
+                self.publish_settled(&slot, outcome);
+                if republish {
+                    self.republish_after(&slot.0, subkey, data, writer);
+                }
+            }
+            return written;
+        }
+
+        tracing::warn!(record = %slot.0, subkey, "initial record write held");
+        let (result, receiver) = oneshot::channel();
+        let mut wait = HeldWait {
+            pool: self,
+            slot: slot.clone(),
+            result: receiver,
+        };
+        self.hold_write(
+            slot,
+            data,
+            writer,
+            Some(WaitingWrite {
+                lease,
+                republish,
+                stop,
+                result,
+            }),
+        );
+        tokio::select! {
+            result = &mut wait.result => result.unwrap_or(Err(PortError::Closed)),
+            () = self.repush_stop.cancelled() => Err(PortError::Closed),
+        }
+    }
+
     /// Writes that settled from now on (plan C7.13). A receiver that lags
     /// past the buffer misses the oldest; its pending entries stay pending
     /// until the slot's next settle.
@@ -173,11 +266,22 @@ impl RecordPool {
     /// Hold a write as the latest wanted value for its slot, and wake the
     /// re-push task (started on first use; never after drain).
     fn hold(&self, slot: (String, u32), data: Vec<u8>, writer: Option<WriterKey>) {
+        self.hold_write(slot, data, writer, None);
+    }
+
+    fn hold_write(
+        &self,
+        slot: (String, u32),
+        data: Vec<u8>,
+        writer: Option<WriterKey>,
+        waiting: Option<WaitingWrite>,
+    ) {
         self.held.lock().insert(
             slot,
             HeldWrite {
                 data,
                 writer,
+                waiting,
                 attempts: 0,
                 due: Instant::now() + REPUSH_MIN,
             },
@@ -198,6 +302,7 @@ impl RecordPool {
     pub fn take_held(&self) -> Vec<UnsentWrite> {
         std::mem::take(&mut *self.held.lock())
             .into_iter()
+            .filter(|(_, write)| write.waiting.is_none())
             .map(|((record_key, subkey), write)| UnsentWrite {
                 record_key,
                 subkey,
@@ -265,7 +370,13 @@ impl RecordPool {
                 .held
                 .lock()
                 .iter()
-                .map(|((key, _), write)| (key.clone(), write.writer.is_some(), write.due))
+                .map(|((key, _), write)| {
+                    (
+                        key.clone(),
+                        write.writer.is_some() || write.waiting.is_some(),
+                        write.due,
+                    )
+                })
                 .collect();
             let next_due = held
                 .into_iter()
@@ -321,9 +432,19 @@ impl RecordPool {
                 slot: slot.clone(),
                 data: w.data.clone(),
                 writer: w.writer.clone(),
+                scoped: w
+                    .waiting
+                    .as_ref()
+                    .map(|waiting| (waiting.lease, waiting.stop.clone())),
             })
             .collect();
-        for DuePush { slot, data, writer } in due {
+        for DuePush {
+            slot,
+            data,
+            writer,
+            scoped,
+        } in due
+        {
             // Drain stops the re-push before its next write; what is left
             // stays held.
             if self.repush_stop.is_cancelled() {
@@ -331,55 +452,102 @@ impl RecordPool {
             }
             // No writer of its own and not held writable (yet):
             // `wake_held` re-schedules it.
-            if writer.is_none() && !self.writable(&slot.0) {
+            let lease = scoped.as_ref().map(|(lease, _)| *lease);
+            if lease.is_none() && writer.is_none() && !self.writable(&slot.0) {
                 continue;
             }
-            let pushed = match self.acquire(&slot.0, None, OpenIntent::Hold).await {
-                Ok(lease) => {
-                    let outcome = self.set(lease, slot.1, data.clone(), writer.clone()).await;
-                    self.release(lease).await;
-                    outcome
+            let current = self.held.lock().get(&slot).is_some_and(|write| {
+                write.data == data && write.waiting.as_ref().map(|waiting| waiting.lease) == lease
+            });
+            if !current {
+                continue;
+            }
+            let pushed = if let Some((lease, stop)) = &scoped {
+                tokio::select! {
+                    biased;
+                    () = stop.cancelled() => continue,
+                    pushed = self.set_cancellable(*lease, slot.1, data.clone(), writer.clone(), Some(stop)) => pushed,
                 }
-                Err(e) => Err(e),
+            } else {
+                self.push_held(&slot, data.clone(), writer.clone()).await
             };
-            let mut held = self.held.lock();
-            // A newer durable write replaced this one meanwhile: it is the
-            // one to keep, whatever happened to the older value.
-            let Some(entry) = held.get_mut(&slot) else {
-                continue;
-            };
-            if entry.data != data {
-                continue;
+            self.settle_push(&slot, data, writer, lease, pushed);
+        }
+    }
+
+    async fn push_held(
+        &self,
+        slot: &(String, u32),
+        data: Vec<u8>,
+        writer: Option<WriterKey>,
+    ) -> WriteResult {
+        match self.acquire(&slot.0, None, OpenIntent::Hold).await {
+            Ok(lease) => {
+                let outcome = self.set(lease, slot.1, data, writer).await;
+                self.release(lease).await;
+                outcome
             }
-            match pushed {
-                // A miss, an unreachable record or a logout: try again later.
-                Ok(SetOutcome::Offline) | Err(PortError::Unreachable(_) | PortError::Closed) => {
-                    entry.attempts = entry.attempts.saturating_add(1);
-                    entry.due = Instant::now() + backoff(entry.attempts);
-                }
-                // Veilid refused the write itself (schema, size, writer): no
-                // re-push can land it. Settle it as not landed, so its
-                // writer learns (a channel's pending messages fail visibly).
-                Err(error) => {
-                    tracing::warn!(record = %slot.0, subkey = slot.1, %error, "held write refused; dropping it");
-                    held.remove(&slot);
-                    let _ = self.settled.send(Settled {
-                        record_key: slot.0.clone(),
-                        subkey: slot.1,
-                        landed: false,
-                    });
-                }
-                Ok(outcome) => {
-                    tracing::debug!(record = %slot.0, subkey = slot.1, ?outcome, "held write settled");
-                    held.remove(&slot);
-                    self.publish_settled(&slot, &outcome);
-                    if matches!(outcome, SetOutcome::Landed | SetOutcome::Unchanged) {
-                        drop(held);
-                        // A re-push that stored is re-sent like any own write (OW1).
-                        self.republish_after(&slot.0, slot.1, data, writer);
-                    }
+            Err(e) => Err(e),
+        }
+    }
+
+    fn settle_push(
+        &self,
+        slot: &(String, u32),
+        data: Vec<u8>,
+        writer: Option<WriterKey>,
+        lease: Option<LeaseId>,
+        pushed: WriteResult,
+    ) {
+        let mut held = self.held.lock();
+        let Some(entry) = held.get_mut(slot) else {
+            return;
+        };
+        if entry.data != data || entry.waiting.as_ref().map(|waiting| waiting.lease) != lease {
+            return;
+        }
+        let retry = matches!(
+            &pushed,
+            Ok(SetOutcome::Offline) | Err(PortError::Unreachable(_))
+        ) || if lease.is_some() {
+            matches!(
+                &pushed,
+                Err(PortError::Timeout(_) | PortError::LocalRouteLost(_))
+            )
+        } else {
+            matches!(&pushed, Err(PortError::Closed))
+        };
+        if retry {
+            entry.attempts = entry.attempts.saturating_add(1);
+            entry.due = Instant::now() + backoff(entry.attempts);
+            return;
+        }
+        let waiting = entry.waiting.take();
+        held.remove(slot);
+        drop(held);
+        match &pushed {
+            Err(error) => {
+                tracing::warn!(record = %slot.0, subkey = slot.1, %error, "held write refused; dropping it");
+                let _ = self.settled.send(Settled {
+                    record_key: slot.0.clone(),
+                    subkey: slot.1,
+                    landed: false,
+                });
+            }
+            Ok(outcome) => {
+                tracing::debug!(record = %slot.0, subkey = slot.1, ?outcome, "held write settled");
+                self.publish_settled(slot, outcome);
+                if matches!(outcome, SetOutcome::Landed | SetOutcome::Unchanged)
+                    && waiting
+                        .as_ref()
+                        .is_none_or(|waiting| waiting.republish && !waiting.result.is_closed())
+                {
+                    self.republish_after(&slot.0, slot.1, data, writer);
                 }
             }
+        }
+        if let Some(waiting) = waiting {
+            let _ = waiting.result.send(pushed);
         }
     }
 }

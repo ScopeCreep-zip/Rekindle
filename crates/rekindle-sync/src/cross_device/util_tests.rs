@@ -34,8 +34,8 @@ fn classify_read_state_round_trips() {
     else {
         panic!("expected ReadState variant");
     };
-    assert!(decoded.entries.is_empty());
-    assert!(decoded.onboarding_complete.is_empty());
+    assert_eq!(decoded.entries.len(), 0);
+    assert_eq!(decoded.onboarding_complete.len(), 0);
 }
 
 #[test]

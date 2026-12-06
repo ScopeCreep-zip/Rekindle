@@ -52,7 +52,7 @@ fn the_creator_is_admitted_without_a_decision() {
         creators: std::collections::BTreeSet::from([key(9)]),
         ..Default::default()
     };
-    assert!(state.admitted.is_empty());
+    assert_eq!(state.admitted.len(), 0);
     assert!(is_admitted(&state, &hex_of(9)));
 }
 

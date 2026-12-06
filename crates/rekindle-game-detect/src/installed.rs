@@ -47,9 +47,7 @@ impl SteamLayout {
                 home.join(".local/share/Steam"),
                 home.join(".var/app/com.valvesoftware.Steam/.local/share/Steam"),
             ],
-            Self::Windows => program_files_x86
-                .map(|dir| vec![dir.join("Steam")])
-                .unwrap_or_default(),
+            Self::Windows => program_files_x86.map_or_default(|dir| vec![dir.join("Steam")]),
         }
     }
 }

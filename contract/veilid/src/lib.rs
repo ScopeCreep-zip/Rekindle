@@ -13,6 +13,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use rekindle_protocol::error::ProtocolError;
 use rekindle_protocol::node::NodeConfig;
 use rekindle_protocol::ports::to_port_event;
 use rekindle_protocol::veilid_config::build_veilid_config;
@@ -39,8 +40,31 @@ pub fn node_config(name: &str) -> NodeConfig {
     }
 }
 
+/// Start the mock with the production port adapter's update callback.
+pub async fn attach_mock(
+    name: &str,
+    callback: veilid_core::UpdateCallback,
+) -> Result<VeilidAPI, ProtocolError> {
+    let config = node_config(name);
+    let api = veilid_core::api_startup(
+        callback,
+        build_veilid_config(
+            &config.app_namespace,
+            &config.qualifier,
+            &config.storage_dir,
+            &config.veilid,
+        ),
+    )
+    .await
+    .map_err(|error| ProtocolError::NodeStartup(error.to_string()))?;
+    api.attach()
+        .await
+        .map_err(|error| ProtocolError::AttachFailed(error.to_string()))?;
+    Ok(api)
+}
+
 /// A started and attached mock node whose updates arrive through
-/// [`to_port_event`], as `VeilidPorts::start` installs it; `None` is an
+/// [`to_port_event`], as `VeilidPorts::start_with` installs it; `None` is an
 /// update the mapping drops, so a test sees drops as well as events.
 pub struct MockNode {
     pub api: VeilidAPI,
@@ -52,21 +76,14 @@ pub struct MockNode {
 /// can drive the mock directly.
 pub async fn start_node(name: &str) -> MockNode {
     let (tx, events) = mpsc::unbounded_channel();
-    let config = node_config(name);
-    let api = veilid_core::api_startup(
+    let api = attach_mock(
+        name,
         Arc::new(move |update| {
             let _ = tx.send(to_port_event(update));
         }),
-        build_veilid_config(
-            &config.app_namespace,
-            &config.qualifier,
-            &config.storage_dir,
-            &config.veilid,
-        ),
     )
     .await
-    .expect("mock api_startup");
-    api.attach().await.expect("mock attach");
+    .expect("mock startup");
     let mut node = MockNode { api, events };
     // The attach's own update (mock `api.rs:409-420`), so a test's first
     // event is the one it drove.

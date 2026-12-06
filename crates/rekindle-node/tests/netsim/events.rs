@@ -131,7 +131,7 @@ async fn an_event_reminder_fires_ten_minutes_before_its_start() {
         .created_at;
     let id = create(node, &key, new_event("Soon", now + 15 * 60)).await;
 
-    let reminded = eventually(&community.sim, Duration::from_secs(20 * 60), || async {
+    let reminded = eventually(&community.sim, Duration::from_mins(20), || async {
         stream.any(|e| {
             matches!(
                 e,
@@ -145,7 +145,7 @@ async fn an_event_reminder_fires_ten_minutes_before_its_start() {
     // The Host clock reads whole seconds and the node's skew.
     let at = asked.elapsed();
     assert!(
-        at >= Duration::from_secs(5 * 60 - 2) && at < Duration::from_secs(6 * 60),
+        at >= Duration::from_secs(5 * 60 - 2) && at < Duration::from_mins(6),
         "ten minutes before the start: {at:?}"
     );
     assert!(

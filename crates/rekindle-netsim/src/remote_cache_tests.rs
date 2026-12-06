@@ -72,8 +72,9 @@ async fn an_answered_call_puts_off_the_next_remote_route_test() {
     // Without the answer the test due near 31 s fails and releases the
     // route at its answer wait's end, before 40 s.
     let quiet = Duration::from_secs(14);
-    assert!(
-        dead_remote_within(&mut nodes[0], quiet).await.is_empty(),
+    assert_eq!(
+        dead_remote_within(&mut nodes[0], quiet).await.len(),
+        0,
         "the answer proved the route: no test before 30 s after it"
     );
     let cadence = crate::loopback::ROUTE_MIN_IDLE + crate::RPC_TIMEOUT + Duration::from_secs(2);

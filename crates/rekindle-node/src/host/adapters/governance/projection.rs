@@ -135,8 +135,7 @@ pub(crate) fn project_my_roles(cs: &mut CommunityState, gov: &GovernanceState) {
         .map(PseudonymKey);
     cs.my_role_ids = me
         .and_then(|me| gov.role_assignments.get(&me))
-        .map(sorted_role_ids)
-        .unwrap_or_default();
+        .map_or_default(sorted_role_ids);
 }
 
 /// Every member's role ids by hex pseudonym, from the merged role

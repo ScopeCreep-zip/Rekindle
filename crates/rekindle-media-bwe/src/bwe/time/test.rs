@@ -403,24 +403,24 @@ fn super_instant_test() {
     assert!(past < future);
     assert!(future > past);
 
-    assert!(now == now);
-    assert!(past == past);
-    assert!(future == future);
+    assert_eq!(now, now);
+    assert_eq!(past, past);
+    assert_eq!(future, future);
 
-    assert!(now != past);
-    assert!(now != future);
-    assert!(future != past);
+    assert_ne!(now, past);
+    assert_ne!(now, future);
+    assert_ne!(future, past);
 
-    assert!(past - Duration::from_secs(1) == past);
+    assert_eq!(past - Duration::from_secs(1), past);
     past -= Duration::from_secs(1);
-    assert!(past == past);
+    assert_eq!(past, past);
     past += Duration::from_secs(1);
-    assert!(past == past);
+    assert_eq!(past, past);
 
-    assert!(future + Duration::from_secs(1) == future);
-    assert!(future - Duration::from_secs(1) == future);
+    assert_eq!(future + Duration::from_secs(1), future);
+    assert_eq!(future - Duration::from_secs(1), future);
     future -= Duration::from_secs(1);
-    assert!(future == future);
+    assert_eq!(future, future);
     future += Duration::from_secs(1);
-    assert!(future == future);
+    assert_eq!(future, future);
 }

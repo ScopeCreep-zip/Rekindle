@@ -110,6 +110,7 @@ Append-only — superseded ADRs stay in place with a "Superseded by" link.
 | [0017](decisions/0017-veilid-fork.md) | veilid-core is built from a minimal pinned fork |
 | [0018](decisions/0018-mek-rotation-ballots.md) | MEK rotation agreed by write-once ballots and majority confirmation |
 | [0019](decisions/0019-intentional-actions.md) | Intentional actions: one backend gate classifies every user action |
+| [0025](decisions/0025-public-veilid.md) | Public upstream Veilid with verified shared dependencies (proposed) |
 
 See [`decisions/README.md`](decisions/README.md) for how to write a new ADR.
 

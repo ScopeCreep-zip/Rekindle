@@ -86,7 +86,7 @@ fn a_removed_friend_is_forgotten_only_once_its_unfriended_row_settles() {
     );
     // A send to another peer whose key extends bob's holds nothing.
     outbox::queue_for_test(&conn, OWNER, "dm:bobby", "m1", b"{}");
-    assert!(forget_removed(&conn, OWNER).unwrap().is_empty());
+    assert_eq!(forget_removed(&conn, OWNER).unwrap().len(), 0);
     assert_eq!(
         load_all(&conn, OWNER).unwrap()[0].friendship_state,
         FriendshipState::Removing
@@ -154,7 +154,7 @@ fn cancelling_a_request_keeps_a_session_from_an_ended_friendship() {
     )
     .unwrap();
     cancel_request(&conn, OWNER, "bob").unwrap();
-    assert!(load_all(&conn, OWNER).unwrap().is_empty());
+    assert_eq!(load_all(&conn, OWNER).unwrap().len(), 0);
     let sessions: i64 = conn
         .query_row("SELECT COUNT(*) FROM ratchet_sessions", [], |r| r.get(0))
         .unwrap();

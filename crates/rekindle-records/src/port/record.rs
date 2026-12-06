@@ -25,7 +25,7 @@ pub enum SetOutcome {
     /// The write did not reach consensus: the node is offline, or the
     /// fanout ended below consensus, which Veilid also calls offline
     /// (`was_offline`): under `AllowOffline(false)` its offline handler bails
-    /// `TryAgain` before writing or queuing (fork `e1158844`
+    /// `TryAgain` before writing or queuing (stock 0.5.8
     /// `set_value.rs:710-738` → `local_record_store_interface.rs:61-62`),
     /// which `set_value` returns as `Ok(None)` unless the write closes the
     /// subkey (`set_value.rs:306-308`); the pool reads that `Ok(None)` by the
@@ -243,6 +243,11 @@ pub trait RecordPort: Send + Sync {
     async fn release(&self, lease: LeaseId);
 
     /// Read a subkey; `force_refresh` asks the network.
+    ///
+    /// For freshness, use [`Self::read_newest`] or verify a known sequence
+    /// by network inspection. A force-refreshed get can return a cached
+    /// value or `None` without network answers. Report freshness as
+    /// unconfirmed when the check cannot establish it.
     async fn get(
         &self,
         lease: LeaseId,
@@ -268,6 +273,19 @@ pub trait RecordPort: Send + Sync {
         subkey: u32,
         data: Vec<u8>,
         writer: Option<&str>,
+    ) -> Result<SetOutcome, PortError>;
+
+    /// Hold and re-push a missed write until it settles. The caller owns
+    /// the deadline and keeps the lease until the wait ends. Dropping the
+    /// wait removes the held payload from the queue and logout export.
+    /// `republish` enables the usual post-landing own-write maintenance.
+    async fn set_and_wait(
+        &self,
+        lease: LeaseId,
+        subkey: u32,
+        data: Vec<u8>,
+        writer: Option<&str>,
+        republish: bool,
     ) -> Result<SetOutcome, PortError>;
 
     /// [`set`](Self::set) for a value of our own record every reader must

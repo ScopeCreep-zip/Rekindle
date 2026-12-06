@@ -60,7 +60,7 @@ fn network_args_take_the_address_once() {
         .map(String::as_str)
         .collect();
     assert_eq!(dota, ["+connect {addr}"]);
-    assert!(games[&2].network_args.is_empty());
+    assert_eq!(games[&2].network_args.len(), 0);
     assert_eq!(games[&2].unusable_args.len(), 1);
     let db = r#"{"games": [{"id": 4102, "name": "Dota 2", "process_names": ["steam.exe"]}]}"#;
     let mapped = map(db, &games).unwrap();

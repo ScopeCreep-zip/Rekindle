@@ -161,7 +161,7 @@ async fn group_accept_first_acceptor_transitions_to_active() {
         kind: 0,
         participants: vec![initiator, participant1.clone(), participant2.clone()],
         accepted: std::collections::HashSet::new(),
-        our_x25519_secret: Some(StaticSecret::random_from_rng(rand::rngs::OsRng)),
+        our_x25519_secret: Some(StaticSecret::random()),
         call_key: Some([0xAA; 32]),
         status: GroupCallStatus::Outgoing,
     });
@@ -222,7 +222,7 @@ async fn group_accept_second_acceptor_does_not_re_emit_connected() {
         kind: 0,
         participants: vec![initiator, p1, p2.clone()],
         accepted,
-        our_x25519_secret: Some(StaticSecret::random_from_rng(rand::rngs::OsRng)),
+        our_x25519_secret: Some(StaticSecret::random()),
         call_key: Some([0xAA; 32]),
         status: GroupCallStatus::Active,
     });

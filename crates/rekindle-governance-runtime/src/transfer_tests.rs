@@ -135,8 +135,9 @@ fn an_accepted_offer_stands_no_more() {
     };
     let accepted = acceptance_entry(offer, round.set_hash, NEW, Vec::new(), "VLD0:inv");
     apply(&mut s, 2, 6, accepted);
-    assert!(
-        standing_offers(&s).is_empty(),
+    assert_eq!(
+        standing_offers(&s).len(),
+        0,
         "the accepted offer stands no more"
     );
     assert!(
@@ -157,7 +158,13 @@ fn a_withdrawn_offer_cannot_be_accepted() {
     let e = offer_entry(&s, &pk(1), &pk(2)).unwrap();
     apply(&mut s, 1, 5, e);
     apply(&mut s, 1, 6, withdrawal_entry());
-    assert!(standing_offers(&s).is_empty());
+    assert_eq!(
+        standing_offers(&s),
+        [] as [(
+            &rekindle_types::governance::OpHash,
+            &rekindle_governance::successor::SuccessorState
+        ); 0]
+    );
     assert!(transfer_round(&s, &pk(2)).is_err());
 }
 
@@ -233,13 +240,15 @@ fn a_link_request_asking_us_is_announced_once_until_answered() {
         community_id, request, recipient, new_anchor
     } if community_id == "c" && *request == req && *recipient == pk(2) && new_anchor == NEW)
     );
-    assert!(
-        new_link_requests("c", &s, &pk(3), &judgements).is_empty(),
+    assert_eq!(
+        new_link_requests("c", &s, &pk(3), &judgements).len(),
+        0,
         "once per request per session"
     );
     let fresh = SuccessorJudgements::default();
-    assert!(
-        new_link_requests("c", &s, &pk(4), &fresh).is_empty(),
+    assert_eq!(
+        new_link_requests("c", &s, &pk(4), &fresh).len(),
+        0,
         "not asked"
     );
 
@@ -249,8 +258,9 @@ fn a_link_request_asking_us_is_announced_once_until_answered() {
         creator_sig: vec![0; 64],
     });
     rekindle_governance::link_round::apply(&pk(3), &answer, at(7, OpHash([61; 32])), &mut s);
-    assert!(
-        link_requests_asking("c", &s, &pk(3)).is_empty(),
+    assert_eq!(
+        link_requests_asking("c", &s, &pk(3)).len(),
+        0,
         "answered: the snapshot drops it"
     );
 }

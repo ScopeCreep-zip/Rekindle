@@ -51,15 +51,13 @@ fn baseline_path(root: &Path) -> PathBuf {
 }
 
 pub fn load_baseline(root: &Path) -> BTreeSet<String> {
-    std::fs::read_to_string(baseline_path(root))
-        .map(|t| {
-            t.lines()
-                .map(str::trim)
-                .filter(|l| !l.is_empty() && !l.starts_with('#'))
-                .map(str::to_string)
-                .collect()
-        })
-        .unwrap_or_default()
+    std::fs::read_to_string(baseline_path(root)).map_or_default(|t| {
+        t.lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && !l.starts_with('#'))
+            .map(str::to_string)
+            .collect()
+    })
 }
 
 /// Filter collected offenders against the baseline, print what is left,

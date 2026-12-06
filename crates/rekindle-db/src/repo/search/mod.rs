@@ -68,7 +68,7 @@ fn sort_combined(hits: &mut [SearchHit], sort: SearchSort) {
                 .unwrap_or(std::cmp::Ordering::Equal)
                 .then_with(|| b.timestamp.cmp(&a.timestamp))
         }),
-        SearchSort::Newest => hits.sort_by(|a, b| b.timestamp.cmp(&a.timestamp)),
-        SearchSort::Oldest => hits.sort_by(|a, b| a.timestamp.cmp(&b.timestamp)),
+        SearchSort::Newest => hits.sort_by_key(|row| std::cmp::Reverse(row.timestamp)),
+        SearchSort::Oldest => hits.sort_by_key(|a| a.timestamp),
     }
 }

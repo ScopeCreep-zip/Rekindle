@@ -36,8 +36,8 @@ fn merge_presence_offline_only_records_known() {
     let mut presence = InitialPresence::default();
     merge_presence_entry(&mut presence, "abc", "offline", &[1, 2, 3], 100);
     assert!(presence.known_members.contains("abc"));
-    assert!(presence.peers.is_empty());
-    assert!(presence.online.is_empty());
+    assert_eq!(presence.peers.len(), 0);
+    assert_eq!(presence.online.len(), 0);
 }
 
 #[test]
@@ -49,10 +49,10 @@ fn merge_presence_empty_route_is_online_but_unreachable() {
     let mut presence = InitialPresence::default();
     merge_presence_entry(&mut presence, "abc", "online", &[], 100);
     assert!(presence.known_members.contains("abc"));
-    assert!(presence.peers.is_empty());
+    assert_eq!(presence.peers.len(), 0);
     assert_eq!(presence.online.len(), 1);
     assert_eq!(presence.online["abc"].last_seen, 100);
-    assert!(presence.online["abc"].route_blob.is_empty());
+    assert_eq!(presence.online["abc"].route_blob, [] as [u8; 0]);
 }
 
 #[test]

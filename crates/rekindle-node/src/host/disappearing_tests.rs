@@ -81,7 +81,7 @@ async fn our_timer_is_told_and_our_message_expires_from_its_send() {
     // Due after its second: the pass deletes it and its send.
     tokio::time::sleep(std::time::Duration::from_millis(1_100)).await;
     assert_eq!(disappearing::expire_due(&friends).await.unwrap(), None);
-    assert!(expiries(&host, owner, bob).await.is_empty());
+    assert_eq!(expiries(&host, owner, bob).await.len(), 0);
     assert_eq!(
         outbox_rows(&host, owner, &peer).await,
         before + 1,

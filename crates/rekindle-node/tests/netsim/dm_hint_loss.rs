@@ -93,7 +93,7 @@ async fn lost_hints_are_recovered_from_the_chain_exactly_once_in_order() {
 
     // A chain page carries ratchet ciphertext only.
     let pages = sim.single_subkey_values();
-    assert!(!pages.is_empty(), "the chain pages are on the network");
+    assert_ne!(pages.len(), 0, "the chain pages are on the network");
     for (page_key, bytes) in &pages {
         for body in &expected {
             assert!(
@@ -205,10 +205,9 @@ async fn a_retired_stretch_is_a_stored_history_gap() {
     // watch is held, the next entry's change does (at the replica's next
     // tick, so Jon stays online until it has). On 0.5.8's timing which
     // entry is the first watched is a race (`talk_until_watched`).
-    assert!(
-        !talk_until_watched(&sim, &nodes[0], &nodes[1])
-            .await
-            .is_empty(),
+    assert_ne!(
+        talk_until_watched(&sim, &nodes[0], &nodes[1]).await.len(),
+        0,
         "a change of Ida's chain reached Jon"
     );
     let (ida, jon) = (key(&nodes[0]), key(&nodes[1]));
@@ -312,10 +311,9 @@ async fn the_retire_tick_retires_a_quiet_conversation() {
     // lands; Jon stays online until a change of the chain reached him.
     // On 0.5.8's timing which entry is the first watched is a race
     // (`talk_until_watched`).
-    assert!(
-        !talk_until_watched(&sim, &nodes[0], &nodes[1])
-            .await
-            .is_empty(),
+    assert_ne!(
+        talk_until_watched(&sim, &nodes[0], &nodes[1]).await.len(),
+        0,
         "a change of Ida's chain reached Jon"
     );
     let (ida, jon) = (key(&nodes[0]), key(&nodes[1]));

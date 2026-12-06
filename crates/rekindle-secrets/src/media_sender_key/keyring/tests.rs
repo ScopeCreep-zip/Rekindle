@@ -150,14 +150,14 @@ fn a_participant_gets_on_request_nothing_older_than_its_admission() {
     let now = Instant::now();
     let keys = ChannelSenderKeys::new();
     keys.send_key(now);
-    assert!(keys.shareable_for("bob").is_empty(), "not admitted");
+    assert_eq!(keys.shareable_for("bob").len(), 0, "not admitted");
     let join = keys.on_join("bob", now);
     keys.send_key(now);
     keys.on_join("carol", now);
     let shared: Vec<u64> = keys.shareable_for("bob").iter().map(|k| k.index).collect();
     assert!(shared.iter().all(|i| *i >= join.joiner[0].index));
     keys.forget("bob");
-    assert!(keys.shareable_for("bob").is_empty());
+    assert_eq!(keys.shareable_for("bob").len(), 0);
 }
 
 #[test]

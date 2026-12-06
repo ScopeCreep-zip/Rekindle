@@ -29,7 +29,7 @@ fn preferences_round_trip_and_keep_the_rows_other_settings() {
     assert_eq!(dnd, 1, "the row's other settings stay");
     prefs.input_channels.clear();
     save(&mut conn, OWNER, &prefs).unwrap();
-    assert!(load(&conn, OWNER).unwrap().input_channels.is_empty());
+    assert_eq!(load(&conn, OWNER).unwrap().input_channels.len(), 0);
 }
 
 #[test]

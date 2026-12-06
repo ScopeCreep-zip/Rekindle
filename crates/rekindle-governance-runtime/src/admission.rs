@@ -131,8 +131,7 @@ pub fn pending_members<D: GovernanceRuntimeDeps>(
 #[must_use]
 pub fn admission_mode<D: GovernanceRuntimeDeps>(deps: &D, community_id: &str) -> AdmissionMode {
     deps.governance_state(community_id)
-        .map(|s| s.effective_admission_mode())
-        .unwrap_or_default()
+        .map_or_default(|s| s.effective_admission_mode())
 }
 
 /// The recorded decision for one pseudonym, if any.

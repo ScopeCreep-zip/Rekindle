@@ -214,8 +214,9 @@ async fn the_rebuild_that_holds_every_op_ends_a_partial_join() {
         .unwrap();
     rebuild_ops(&gov, "c1").await.unwrap();
     assert_eq!(gov.governance_partial("c1").await.unwrap(), None, "whole");
-    assert!(
-        mismatches(&mut events).await.is_empty(),
+    assert_eq!(
+        mismatches(&mut events).await.len(),
+        0,
         "the snapshot was true"
     );
     host.shutdown().await.unwrap();

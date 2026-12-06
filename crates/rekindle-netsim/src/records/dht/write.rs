@@ -39,7 +39,7 @@ impl SimDht {
         // In flight until it returns (0.5.8 `inspect_record.rs:274-277,287-290`).
         let _setting = super::super::Setting::new(&self.net, self.node, key, subkey);
         // Offline before the fanout: the offline handler bails `TryAgain`
-        // under `AllowOffline(false)` and its `?` returns it (fork `e1158844`
+        // under `AllowOffline(false)` and its `?` returns it (stock 0.5.8
         // `set_value.rs:248-255` → `local_record_store_interface.rs:61-62`).
         if self.offline() {
             return Err(try_again());
@@ -62,7 +62,7 @@ impl SimDht {
         let _slot = self.net.latency.slot(self.node, key, &[subkey]).await;
         // An outbound error: the same handler bails `TryAgain` first
         // (`set_value.rs:276-290`).
-        if self.fault_try_again() {
+        if self.fault_write_try_again(key, subkey) || self.fault_try_again() {
             tokio::time::sleep(
                 self.net
                     .latency
@@ -83,6 +83,22 @@ impl SimDht {
         // it), and the lanes the node lost are already missing from it.
         let fanout = fanout::run(&self.net, self.node, (key, subkey), &ours, accepting).await;
         fanout::commit(&self.net, self.node, (key, subkey), &ours, &fanout)
+    }
+
+    fn fault_write_try_again(&self, key: &str, subkey: u32) -> bool {
+        let mut inner = self.net.inner.lock();
+        let record = inner.records.get(key);
+        let fired = inner
+            .faults
+            .write_try_again
+            .iter()
+            .filter(|(node, of)| *node == self.node && of.selects(self.node, key, subkey, record))
+            .cloned()
+            .collect::<Vec<_>>();
+        for fault in &fired {
+            inner.faults.write_try_again.remove(fault);
+        }
+        !fired.is_empty()
     }
 
     /// Counts a set that asks for the local copy again (the first branch

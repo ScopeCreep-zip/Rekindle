@@ -52,7 +52,7 @@ fn missing_optional_layers_are_skipped_but_explicit_ones_are_required() {
         Layer::DropIns(dir.path().join("absent.d")),
     ])
     .unwrap();
-    assert!(none.is_empty());
+    assert_eq!(none.len(), 0);
     assert!(matches!(
         load_layers::<toml::Table>(&[Layer::Required(dir.path().join("absent.toml"))]),
         Err(LayerError::Missing(_))

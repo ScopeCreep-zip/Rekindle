@@ -116,9 +116,7 @@ fn entries_round_trip_newest_first_and_page_by_cursor() {
     assert_eq!(paged, newest_first);
 
     clear(&conn, OWNER).unwrap();
-    assert!(page(&conn, OWNER, Some(first[0].id), 10)
-        .unwrap()
-        .is_empty());
+    assert_eq!(page(&conn, OWNER, Some(first[0].id), 10).unwrap().len(), 0);
 }
 
 /// The bounds: no row older than 30 days before `now` survives an insert

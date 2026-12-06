@@ -33,7 +33,10 @@ fn a_debug_only_or_test_mention_passes() {
                 const V: &str = "REKINDLE_ROUTE_BUDGET_CAPACITY";
             }
         "#;
-    assert!(scan("crates/x/src/lib.rs", good).is_empty());
+    assert_eq!(
+        scan("crates/x/src/lib.rs", good),
+        [] as [std::string::String; 0]
+    );
 }
 
 /// RD2's shared scrubber key, the same assertions as its own check had.
@@ -45,7 +48,7 @@ fn the_shared_key_is_named_only_in_debug_builds() {
         #[cfg(debug_assertions)]
         fn draw() { let _ = std::env::var("REKINDLE_LOG_SCRUB_KEY"); }
     "#;
-    assert!(scan("f.rs", gated).is_empty());
+    assert_eq!(scan("f.rs", gated), [] as [std::string::String; 0]);
     let open = r#"
         const SHARED_KEY_VAR: &str = "REKINDLE_LOG_SCRUB_KEY";
         #[cfg(not(debug_assertions))]

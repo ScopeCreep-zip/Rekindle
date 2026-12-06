@@ -98,7 +98,7 @@ async fn a_bootstrap_row_attempted_before_the_communities_are_restored_defers_un
     let closed = SessionScope::closed("jw2 proof");
     assert!(slot.start(&host.ctx, &closed, &ann.public_key).is_err());
     let outbox = slot.current.read().clone().unwrap();
-    assert!(host.ctx.communities.map().read().is_empty());
+    assert_eq!(host.ctx.communities.map().read().len(), 0);
 
     // The rows the last lock left queued.
     let bootstraps = slot.bootstraps().unwrap();

@@ -325,13 +325,10 @@ impl App {
         if !self.is_own_pseudonym(community, target) {
             return format!("{} was {verb}", crate::helpers::abbreviate_key(target));
         }
-        let by = removed_by_name
-            .map(|n| format!(" by {n}"))
-            .unwrap_or_default();
+        let by = removed_by_name.map_or_default(|n| format!(" by {n}"));
         let why = reason
             .filter(|r| !r.is_empty())
-            .map(|r| format!(": {r}"))
-            .unwrap_or_default();
+            .map_or_default(|r| format!(": {r}"));
         format!(
             "You were {verb} from {}{by}{why}",
             self.community_name(community)

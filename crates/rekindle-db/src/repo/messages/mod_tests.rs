@@ -233,10 +233,11 @@ fn a_channel_post_row_projects_its_settle_onto_the_post() {
         .unwrap();
     assert_eq!(placed, (Some(seq), seq));
     super::super::outbox::settle(&conn, OWNER, "m1", SendState::Sent).unwrap();
-    assert!(
+    assert_eq!(
         super::super::outbox::stream_rows(&conn, OWNER, "channel_post:rk:4")
             .unwrap()
-            .is_empty()
+            .len(),
+        0
     );
     assert_eq!(
         send_state(&conn, OWNER, "m1").unwrap(),

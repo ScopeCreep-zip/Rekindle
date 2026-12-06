@@ -272,7 +272,6 @@ fn a_history_ad_is_bound_to_its_record_signer_and_generation() {
     let forged_key = MediaEncryptionKey::from_bytes([6; 32], 7);
     assert!(decode_history_ad(&bytes, &forged_key, AT, &pk(&me)).is_err());
     let empty = encode_history_ad(&[], &mek, AT, &me, &OsRandom).unwrap();
-    assert!(decode_history_ad(&empty, &mek, AT, &pk(&me))
-        .unwrap()
-        .is_empty());
+    assert_eq!(decode_history_ad(&empty, &mek, AT, &pk(&me))
+        .unwrap(), [] as [rekindle_types::presence::HistoryRange; 0]);
 }

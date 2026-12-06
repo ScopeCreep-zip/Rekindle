@@ -65,7 +65,7 @@ async fn an_accepted_init_consumes_and_refills_its_slot_at_once() {
         "the reconciliation sees the refill"
     );
     let local = local_prekeys(&bob.db, &bob.local.owner()).await.unwrap();
-    assert!(plan_maintenance(bob.local.now_ms, &local).is_empty());
+    assert_eq!(plan_maintenance(bob.local.now_ms, &local).len(), 0);
     assert_eq!(
         bob.scalar(
             "SELECT count(*) FROM signal_prekeys WHERE consumed_at IS NOT NULL AND secret = x''"
@@ -112,7 +112,7 @@ async fn a_last_resort_init_is_recorded_and_its_replay_dropped() {
     let init = initiate_last_resort(&alice, &bob).await;
     assert_eq!(init.one_time_prekey_id, None);
     let accepted = accept(&bob, &alice, init.clone()).await.unwrap();
-    assert!(accepted.refills.is_empty(), "no slot was used");
+    assert_eq!(accepted.refills.len(), 0, "no slot was used");
     assert_eq!(bob.count("prekey_lr_inits").await, 1);
 
     assert!(is_duplicate(&accept(&bob, &alice, init.clone()).await));

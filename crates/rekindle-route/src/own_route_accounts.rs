@@ -81,9 +81,13 @@ impl RouteAccounts {
     /// Spend one token for a new route of ours; `true` while locked (the
     /// route is not published until an unlock pays for it).
     pub(crate) fn spend(&self) -> bool {
+        self.spend_route(true)
+    }
+
+    fn spend_route(&self, allowed_while_locked: bool) -> bool {
         let mut guard = self.budget.lock();
         let hook = match &mut *guard {
-            Budget::Locked => return true,
+            Budget::Locked => return allowed_while_locked,
             Budget::Unreadable => return false,
             Budget::Attached(hook) => hook,
         };
@@ -101,13 +105,21 @@ impl RouteAccounts {
     /// owner does not hold (a relay offer): `false` when the budget is spent
     /// or unreadable, or no identity is unlocked.
     pub(crate) fn spend_external(&self) -> bool {
-        !matches!(*self.budget.lock(), Budget::Locked) && self.spend()
+        self.spend_route(false)
     }
 
     /// Whether a new route of ours could be paid for now.
     pub(crate) fn can_spend(&self) -> bool {
+        self.can_spend_route(true)
+    }
+
+    pub(crate) fn can_spend_external(&self) -> bool {
+        self.can_spend_route(false)
+    }
+
+    fn can_spend_route(&self, allowed_while_locked: bool) -> bool {
         match &*self.budget.lock() {
-            Budget::Locked => true,
+            Budget::Locked => allowed_while_locked,
             Budget::Unreadable => false,
             Budget::Attached(hook) => hook.state.can_spend((hook.wall)()),
         }

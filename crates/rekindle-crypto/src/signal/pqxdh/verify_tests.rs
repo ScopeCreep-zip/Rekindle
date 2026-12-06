@@ -1,6 +1,5 @@
 use super::*;
 use ed25519_dalek::{Signer, SigningKey};
-use rand::rngs::OsRng;
 use rekindle_secrets::pq_keys::MlKemSecret;
 
 const AT: i64 = 1_760_000_000_000;
@@ -12,7 +11,7 @@ fn curve() -> X25519Public {
 
 #[test]
 fn spk_and_opk_signatures_round_trip() {
-    let signing = SigningKey::generate(&mut OsRng);
+    let signing = SigningKey::from_bytes(&rand::random());
     let verifying = signing.verifying_key();
     let key = curve();
     let sig = signing.sign(&spk_signing_payload(7, AT, &key)).to_bytes();
@@ -23,7 +22,7 @@ fn spk_and_opk_signatures_round_trip() {
 
 #[test]
 fn pq_signature_round_trips() {
-    let signing = SigningKey::generate(&mut OsRng);
+    let signing = SigningKey::from_bytes(&rand::random());
     let (_, pqpk) = MlKemSecret::generate();
     let sig = signing.sign(&pq_signing_payload(LR, 3, &pqpk)).to_bytes();
     verify_pq(&signing.verifying_key(), LR, 3, pqpk.as_bytes(), &sig)
@@ -69,7 +68,7 @@ fn each_payload_leads_with_its_registered_domain() {
 /// an SPK signature is not an OPK one over the same key and id.
 #[test]
 fn a_signature_does_not_verify_in_another_role() {
-    let signing = SigningKey::generate(&mut OsRng);
+    let signing = SigningKey::from_bytes(&rand::random());
     let verifying = signing.verifying_key();
     let (_, pqpk) = MlKemSecret::generate();
     let sig = signing.sign(&pq_signing_payload(LR, 3, &pqpk)).to_bytes();
@@ -84,7 +83,7 @@ fn a_signature_does_not_verify_in_another_role() {
 /// id, or the head re-dated, does not verify.
 #[test]
 fn a_signature_does_not_verify_under_another_id_or_time() {
-    let signing = SigningKey::generate(&mut OsRng);
+    let signing = SigningKey::from_bytes(&rand::random());
     let verifying = signing.verifying_key();
     let key = curve();
     let sig = signing.sign(&spk_signing_payload(5, AT, &key)).to_bytes();
@@ -104,8 +103,8 @@ fn a_signature_does_not_verify_under_another_id_or_time() {
 
 #[test]
 fn wrong_key_or_shape_rejects_signature() {
-    let signing_a = SigningKey::generate(&mut OsRng);
-    let verifying_b = SigningKey::generate(&mut OsRng).verifying_key();
+    let signing_a = SigningKey::from_bytes(&rand::random());
+    let verifying_b = SigningKey::from_bytes(&rand::random()).verifying_key();
     let key = curve();
     let sig = signing_a.sign(&spk_signing_payload(1, AT, &key)).to_bytes();
     assert!(verify_spk(&verifying_b, 1, AT, key.as_bytes(), &sig).is_err());

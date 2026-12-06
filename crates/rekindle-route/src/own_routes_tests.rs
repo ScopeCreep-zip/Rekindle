@@ -77,7 +77,7 @@ async fn try_again_is_retried_until_a_route_is_live() {
             blob: b"blob".to_vec()
         }
     );
-    assert!(fake.released.lock().is_empty());
+    assert_eq!(fake.released.lock().len(), 0);
 }
 
 #[tokio::test]
@@ -104,8 +104,9 @@ async fn a_dead_route_is_forgotten_not_released_and_replaced() {
     routes.on_dead(&[1]);
     settle().await;
     assert_eq!(routes.id(RouteClass::General), Some(2));
-    assert!(
-        fake.released.lock().is_empty(),
+    assert_eq!(
+        fake.released.lock().len(),
+        0,
         "a dead route is never released"
     );
 }
@@ -180,7 +181,7 @@ async fn wanting_twice_allocates_once() {
         1,
         "single-flight per class"
     );
-    assert!(fake.released.lock().is_empty());
+    assert_eq!(fake.released.lock().len(), 0);
 }
 
 /// Node shutdown with an allocation in flight (live A/B round 3 R3-6):
@@ -245,8 +246,14 @@ async fn each_death_path_logs_one_identifier_free_line() {
     );
     // A route that is not ours, or a release, is no death.
     settle().await;
-    assert!(Deaths::during(|| routes.on_dead(&[77])).is_empty());
-    assert!(Deaths::during(|| routes.release(RouteClass::General)).is_empty());
+    assert_eq!(
+        Deaths::during(|| routes.on_dead(&[77])),
+        [] as [std::string::String; 0]
+    );
+    assert_eq!(
+        Deaths::during(|| routes.release(RouteClass::General)),
+        [] as [std::string::String; 0]
+    );
 }
 
 fn many(n: u32) -> Vec<Result<(u32, Vec<u8>), AllocError>> {
@@ -318,14 +325,20 @@ async fn a_signal_storm_spends_the_budget_and_the_class_stays_down() {
 
 /// Plan RV1: an unlock whose budget is empty releases the live route it
 /// cannot pay for; a relay offer is refused.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_empty_budget_refuses_and_releases() {
     let fake = Arc::new(Fake::new(many(5)));
     let (routes, _ready) = owner(&fake, true);
     routes.want(RouteClass::General);
     settle().await;
     let saved = attach(&routes, 0);
-    assert!(saved.lock().is_empty());
+    assert_eq!(saved.lock().len(), 0);
+    assert!(
+        fake.released.lock().is_empty(),
+        "budget pause must drain live routes"
+    );
+    tokio::time::sleep(rekindle_types::config::RETIRED_ROUTE_DRAIN).await;
+    tokio::task::yield_now().await;
     assert_eq!(*fake.released.lock(), vec![1]);
     assert_eq!(*routes.paused().borrow(), Some(RoutePauseCause::Exhausted));
     assert!(!routes.spend_external(), "no relay route past the cap");
@@ -352,7 +365,7 @@ async fn a_budget_seeded_empty_refuses_the_first_allocation() {
     settle().await;
     assert_eq!(fake.calls.load(Ordering::SeqCst), 0, "nothing drawn");
     assert_eq!(routes.id(RouteClass::General), None);
-    assert!(saved.lock().is_empty(), "nothing spent");
+    assert_eq!(saved.lock().len(), 0, "nothing spent");
     assert_eq!(*routes.paused().borrow(), Some(RoutePauseCause::Exhausted));
 }
 
@@ -360,7 +373,7 @@ async fn a_budget_seeded_empty_refuses_the_first_allocation() {
 /// routes are released before they are published, every class stays down
 /// with the cause `Unreadable`, no route is drawn and no relay is offered
 /// (fail-closed and visible, never a full budget in its place).
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_unreadable_budget_keeps_every_class_down_and_says_why() {
     let fake = Arc::new(Fake::new(many(5)));
     let (routes, _ready) = owner(&fake, true);
@@ -370,6 +383,9 @@ async fn an_unreadable_budget_keeps_every_class_down_and_says_why() {
     assert_eq!(*routes.paused().borrow(), Some(RoutePauseCause::Unreadable));
     assert_eq!(routes.id(RouteClass::General), None);
     assert_eq!(routes.id(RouteClass::Media), None);
+    assert!(fake.released.lock().is_empty());
+    tokio::time::sleep(rekindle_types::config::RETIRED_ROUTE_DRAIN).await;
+    tokio::task::yield_now().await;
     assert_eq!(fake.released.lock().len(), 2);
     assert!(!routes.spend_external());
     routes.want_all();
@@ -401,7 +417,7 @@ async fn no_allocation_happens_on_a_timer() {
     routes.want_all();
     settle().await;
     let calls = fake.calls.load(Ordering::SeqCst);
-    tokio::time::sleep(Duration::from_secs(3 * 24 * 60 * 60)).await;
+    tokio::time::sleep(Duration::from_hours(72)).await;
     assert_eq!(fake.calls.load(Ordering::SeqCst), calls);
     assert_eq!(routes.id(RouteClass::General), Some(1));
 }

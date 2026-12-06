@@ -135,8 +135,14 @@ pub trait GovernanceRuntimeDeps: Send + Sync + 'static {
     fn set_governance_state(&self, community_id: &str, state: GovernanceState);
     fn insert_community(&self, community: CommunityInsert);
     /// Record the first published route of a newly initialized member record.
-    fn member_record_published(&self, community: &str, record: &str, route: &[u8]) {
-        let _ = (community, record, route);
+    fn member_record_published(
+        &self,
+        community: &str,
+        record: &str,
+        route: &[u8],
+        pages: &[rekindle_codec::capnp_codec::chain::PagePointer],
+    ) {
+        let _ = (community, record, route, pages);
     }
     /// The next `seq` of our beat in `community_id`: `communities.beat_seq`
     /// advanced by one and persisted before it is returned, so a beat
@@ -255,6 +261,29 @@ pub trait GovernanceRuntimeDeps: Send + Sync + 'static {
         value: Vec<u8>,
         writer: Option<zeroize::Zeroizing<String>>,
     ) -> Result<Option<Vec<u8>>, GovernanceRuntimeError>;
+
+    /// Write a registry slot and wait for settlement. Return a newer value
+    /// to the caller for handling as a write conflict.
+    async fn set_registry_slot_and_wait(
+        &self,
+        lease: LeaseId,
+        subkey: u32,
+        value: Vec<u8>,
+        writer: &str,
+    ) -> Result<Option<Vec<u8>>, GovernanceRuntimeError> {
+        let outcome = self
+            .record_port()?
+            .set_and_wait(lease, subkey, value, Some(writer), false)
+            .await
+            .map_err(|e| GovernanceRuntimeError::Adapter(format!("registry slot: {e}")))?;
+        match outcome {
+            rekindle_records::port::SetOutcome::Superseded(value) => Ok(Some(value.data)),
+            other => other
+                .require_stored(subkey)
+                .map(|()| None)
+                .map_err(|e| GovernanceRuntimeError::Adapter(format!("registry slot: {e}"))),
+        }
+    }
 
     /// Per-subkey seq numbers from this node's local cache, indexed by
     /// subkey. `None` means never written; `Some(0)` means **written

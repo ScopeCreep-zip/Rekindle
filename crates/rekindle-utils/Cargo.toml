@@ -31,17 +31,17 @@ rand = { workspace = true }
 # the next consumer that forgets the flag writes `blake3::hash(..)`
 # inline instead — which is how one hash grows three spellings. The
 # "minimise dependencies" instinct does not get applied to crypto.
-blake3 = "1"
+blake3 = "1.8.7"
 # Behind the `retry` / `log-scrub` features only.
-regex = { version = "1", optional = true }
+regex = { version = "1.13.1", optional = true }
 tokio = { workspace = true, optional = true }
-tokio-util = { version = "0.7", optional = true }
+tokio-util = { version = "0.7.19", optional = true }
 tracing = { workspace = true, optional = true }
 tracing-subscriber = { workspace = true, optional = true }
 # Behind the `test-support` feature only.
 parking_lot = { workspace = true, optional = true }
 # Behind the `config` feature only.
-toml = { version = "0.8", optional = true }
+toml = { version = "=1.1.4", optional = true }
 # The `dirs` release Tauri 2.12.1 resolves its app directories with, so
 # `DataRoot` and `app.path()` agree (`evidence/c5-data-root-research.md` §1).
 dirs = { version = "7", optional = true }
@@ -52,6 +52,9 @@ thiserror = { workspace = true, optional = true }
 # `state/` through the safe `setxattr` (plan E7.1, `paths/backup.rs`).
 [target.'cfg(target_os = "macos")'.dependencies]
 rustix = { version = "1", features = [ "fs" ], optional = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "1", features = [ "process" ] }
 
 [dev-dependencies]
 rekindle-test-fixtures = { path = "../rekindle-test-fixtures" }
