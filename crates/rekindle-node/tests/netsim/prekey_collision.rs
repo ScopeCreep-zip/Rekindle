@@ -19,10 +19,7 @@
 //! names a consumed key. Its sender's retry reads the record again, sees
 //! only the slot it already used (B2's `prekey_slots_used`), and opens
 //! from the signed prekey and the last-resort key alone (PQXDH §2.5,
-//! §3.3). After the write budget expires, prekey maintenance publishes
-//! the refill from Rae's committed rows.
-
-use std::time::Duration;
+//! §3.3). When Rae's writes land again, so does her refill.
 
 use rekindle_netsim::Fault;
 use rekindle_types::dht_layout::prekeys::{slot_subkey, FIRST_SLOT, SLOT_COUNT};
@@ -108,22 +105,16 @@ async fn two_first_contacts_on_one_slot_open_after_one_retry() {
         "the refill waits while Rae's writes fail"
     );
 
-    // Let the pool's write budget expire while the original slot is
-    // still listed. The committed refill survives in Rae's database.
-    tokio::time::sleep(Duration::from_secs(60)).await;
+    // Heal ends the fault; the pool's own re-push timer (backoff from
+    // 2 s to 60 s) lands the held refill.
     sim.fault(Fault::Heal);
-    talk(&sim, &nodes[0], &nodes[1], "after the collision").await;
-    talk(&sim, &nodes[0], &nodes[2], "after the collision").await;
-
-    // Prekey maintenance reconciles the record from the committed rows
-    // on its hourly tick, including a refill whose write exhausted.
-    tokio::time::sleep(Duration::from_secs(60 * 60)).await;
     assert!(
         eventually(&sim, LIMIT, || async {
-            sim.network_get(&record, FIRST_SLOT)
-                .is_some_and(|value| value.data != listed)
+            sim.network_get(&record, FIRST_SLOT).map(|v| v.data) != Some(listed.clone())
         })
         .await,
-        "maintenance publishes the refill after the write budget expired"
+        "the refill lands once her writes do"
     );
+    talk(&sim, &nodes[0], &nodes[1], "after the collision").await;
+    talk(&sim, &nodes[0], &nodes[2], "after the collision").await;
 }

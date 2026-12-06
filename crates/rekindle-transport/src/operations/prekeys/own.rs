@@ -16,21 +16,9 @@ use futures::stream::{self, StreamExt};
 
 use crate::operations::friend::{state, FriendError, FriendHost};
 
-/// The DHT operations kept free for the rest of the node while our
-/// prekey writes run: Veilid admits `max_concurrent_dht_operations` network
-/// operations at once (`dht.max_concurrent_operations`, 4 by default), and
-/// the 90 later slots must leave room for our status write, our watches and
-/// a friend's record reads. Twelve concurrent prekey writes still put the
-/// head and the ten first-contact slots (`split_first_contact`) on the
-/// network in one set latency.
-const DHT_HEADROOM: u32 = 4;
-
-/// How many of our prekey writes run at once: the node's DHT operation cap
-/// less [`DHT_HEADROOM`], and at least one.
-fn write_concurrency() -> usize {
-    let cap = rekindle_types::config::VeilidStartupOptions::default().max_concurrent_dht_operations;
-    usize::try_from(cap.saturating_sub(DHT_HEADROOM).max(1)).unwrap_or(1)
-}
+/// Prekey writes queued at once. This admits the initial head and ten
+/// slots as one batch. The backend limits concurrent network operations.
+const PREKEY_WRITE_BATCH: usize = 12;
 
 /// The profile's subkey 5: this device's entry naming `record_key` (one
 /// entry until E5.3 binds devices).
@@ -50,8 +38,8 @@ pub fn device_list(record_key: &str, device_id: &str) -> Result<Vec<u8>, FriendE
     })?)
 }
 
-/// Write `values` with the pool's durable write budget and tell the
-/// frontends what was published: one event for the
+/// Write `values` to our record, each durable (a miss is re-pushed until it
+/// lands), and tell the frontends what was published: one event for the
 /// whole call, naming the head and the slots written. A subkey whose write
 /// fails does not stop the others (plan audit D-8); the next maintenance
 /// tick's [`reconcile`] writes it again.
@@ -77,17 +65,22 @@ pub async fn publish(host: &dyn FriendHost, values: Vec<Publish>) -> Result<(), 
             };
             (subkey, result)
         })
-        .buffer_unordered(write_concurrency())
+        .buffer_unordered(PREKEY_WRITE_BATCH)
         .collect()
         .await;
     let mut written = Written::default();
     let mut failed = Vec::new();
     for (subkey, result) in outcomes {
         match result {
-            Ok(outcome) if outcome.missed() => {
-                failed.push((subkey, format!("subkey {subkey}: {outcome:?}")));
+            Ok(rekindle_records::port::SetOutcome::Unconfirmed) => {
+                failed.push((subkey, format!("subkey {subkey}: unconfirmed")));
             }
-            Ok(_) => written.add(subkey),
+            Ok(held) => {
+                if held.missed() {
+                    tracing::debug!(subkey, ?held, "prekey write held for re-push");
+                }
+                written.add(subkey);
+            }
             Err(e) => {
                 tracing::warn!(subkey, error = %e, "prekey subkey not published; continuing");
                 failed.push((subkey, format!("subkey {subkey}: {e}")));
@@ -129,7 +122,7 @@ pub async fn publish_landed(
         .map(|Publish { subkey, value }| async move {
             (subkey, record::write_once(pool, lease, subkey, value).await)
         })
-        .buffer_unordered(write_concurrency())
+        .buffer_unordered(PREKEY_WRITE_BATCH)
         .collect()
         .await;
     let mut written = Written::default();

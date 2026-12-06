@@ -1,18 +1,16 @@
-//! Bounded retries for durable own-record writes.
+//! Durable own-record retries with bounded foreground confirmation.
 //!
 //! The pool owns each payload from admission through settlement. Callers
 //! can stop waiting without dropping a backend operation or its retries.
 //! Drain preserves unfinished payloads for the next login.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
 use rekindle_records::lease::LeaseId;
-use rekindle_records::port::{
-    OpenIntent, PortError, SetOutcome, Settled, UnsentBudget, UnsentWrite, WriterKey,
-};
+use rekindle_records::port::{OpenIntent, PortError, SetOutcome, Settled, UnsentWrite, WriterKey};
 use tokio::sync::watch;
 use tokio::time::Instant;
 
@@ -28,53 +26,39 @@ const DURABLE_ELAPSED: Duration = Duration::from_secs(60);
 pub(super) struct WriteBudget {
     pub(super) deadline: Instant,
     remaining: AtomicU32,
+    background: AtomicBool,
 }
 
 impl WriteBudget {
     fn new() -> Arc<Self> {
-        Self::with_remaining(DURABLE_ATTEMPTS, DURABLE_ELAPSED)
-    }
-
-    fn restore(saved: UnsentBudget, now_ms: u64) -> Arc<Self> {
-        let elapsed = Duration::from_millis(saved.expires_unix_ms.saturating_sub(now_ms));
-        Self::with_remaining(
-            saved.attempts_left.min(DURABLE_ATTEMPTS),
-            elapsed.min(DURABLE_ELAPSED),
-        )
-    }
-
-    fn with_remaining(attempts: u32, elapsed: Duration) -> Arc<Self> {
         Arc::new(Self {
-            deadline: Instant::now() + elapsed,
-            remaining: AtomicU32::new(attempts),
+            deadline: Instant::now() + DURABLE_ELAPSED,
+            remaining: AtomicU32::new(DURABLE_ATTEMPTS),
+            background: AtomicBool::new(false),
         })
     }
 
-    fn save(&self, now_ms: u64) -> UnsentBudget {
-        let elapsed = self.deadline.saturating_duration_since(Instant::now());
-        UnsentBudget {
-            attempts_left: self.remaining.load(Ordering::Relaxed),
-            expires_unix_ms: now_ms
-                .saturating_add(u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)),
-        }
+    pub(super) fn background(&self) -> bool {
+        self.background.load(Ordering::Relaxed)
     }
 
     pub(super) fn expired(&self) -> bool {
-        Instant::now() >= self.deadline
+        !self.background() && Instant::now() >= self.deadline
     }
 
     fn exhausted(&self) -> bool {
-        self.expired() || self.remaining.load(Ordering::Relaxed) == 0
+        !self.background() && (self.expired() || self.remaining.load(Ordering::Relaxed) == 0)
     }
 
     fn start_attempt(&self) -> bool {
-        !self.expired()
-            && self
-                .remaining
-                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |left| {
-                    left.checked_sub(1)
-                })
-                .is_ok()
+        self.background()
+            || !self.expired()
+                && self
+                    .remaining
+                    .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |left| {
+                        left.checked_sub(1)
+                    })
+                    .is_ok()
     }
 }
 
@@ -120,7 +104,7 @@ fn backoff(attempts: u32) -> Duration {
 }
 
 impl RecordPool {
-    /// Write own-record state with bounded retries. A newer durable write
+    /// Write own-record state with a bounded wait for confirmation. A newer durable write
     /// to the same slot replaces the old payload.
     ///
     /// # Errors
@@ -192,7 +176,7 @@ impl RecordPool {
         &self,
         slot: &(String, u32),
         budget: &Arc<WriteBudget>,
-        mut result: Result<SetOutcome, PortError>,
+        result: Result<SetOutcome, PortError>,
     ) {
         let mut held = self.held.lock();
         let Some(entry) = held
@@ -201,21 +185,22 @@ impl RecordPool {
         else {
             return;
         };
-        if budget.expired() {
-            result = Ok(SetOutcome::Unconfirmed);
-        }
-        match result {
+        match &result {
             Err(PortError::Closed) if self.repush_stop.is_cancelled() => return,
-            Ok(SetOutcome::Offline | SetOutcome::Unconfirmed) | Err(PortError::Unreachable(_))
-                if !budget.exhausted() =>
-            {
+            Ok(SetOutcome::Offline | SetOutcome::Unconfirmed) | Err(PortError::Unreachable(_)) => {
+                let handoff = match result {
+                    Ok(SetOutcome::Offline) => Some(SetOutcome::Offline),
+                    _ if budget.exhausted() => Some(SetOutcome::Unconfirmed),
+                    _ => None,
+                };
+                if let Some(outcome) = handoff {
+                    budget.background.store(true, Ordering::Relaxed);
+                    entry.done.send_replace(Some(Ok(outcome)));
+                }
                 entry.due = Some(Instant::now() + backoff(entry.retries));
                 entry.retries = entry.retries.saturating_add(1);
                 self.held_changed.notify_one();
                 return;
-            }
-            Ok(SetOutcome::Offline | SetOutcome::Unconfirmed) | Err(PortError::Unreachable(_)) => {
-                result = Ok(SetOutcome::Unconfirmed);
             }
             _ => {}
         }
@@ -279,12 +264,10 @@ impl RecordPool {
     pub fn take_held(&self) -> Vec<UnsentWrite> {
         std::mem::take(&mut *self.held.lock())
             .into_iter()
-            .filter(|(_, write)| !write.budget.exhausted())
             .map(|((record_key, subkey), write)| UnsentWrite {
                 record_key,
                 subkey,
                 data: write.data,
-                budget: Some(write.budget.save(self.clock.now_ms())),
             })
             .collect()
     }
@@ -300,12 +283,8 @@ impl RecordPool {
                 tracing::warn!(record = %write.record_key, "dropping an unsent write with a bad key");
                 continue;
             }
-            let budget = write.budget.map_or_else(WriteBudget::new, |saved| {
-                WriteBudget::restore(saved, self.clock.now_ms())
-            });
-            if budget.exhausted() {
-                continue;
-            }
+            let budget = WriteBudget::new();
+            budget.background.store(true, Ordering::Relaxed);
             self.held
                 .lock()
                 .entry((write.record_key, write.subkey))
@@ -371,15 +350,15 @@ impl RecordPool {
                         key.clone(),
                         write.writer.is_some(),
                         write.due?,
-                        write.budget.deadline,
+                        (!write.budget.background()).then_some(write.budget.deadline),
                     ))
                 })
                 .collect();
             let next_due = held
                 .into_iter()
-                .map(|(key, own_writer, due, deadline)| {
+                .filter_map(|(key, own_writer, due, deadline)| {
                     if own_writer || self.writable(&key) {
-                        due.min(deadline)
+                        deadline.map_or(Some(due), |deadline| Some(due.min(deadline)))
                     } else {
                         deadline
                     }

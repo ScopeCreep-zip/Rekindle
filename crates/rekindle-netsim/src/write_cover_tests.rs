@@ -96,6 +96,11 @@ async fn write_cover_route_released_during_set() {
     let (recovered, ()) = tokio::join!(recovery, watch);
     assert_eq!(recovered.unwrap(), SetOutcome::Landed);
     assert_eq!(
+        sim.app_gets_at(0, &key, 0),
+        0,
+        "known offline misses need no verification read"
+    );
+    assert_eq!(
         pool.get(lease, 0, true).await.unwrap().unwrap().data,
         vec![3]
     );
@@ -175,7 +180,7 @@ async fn write_cover_timeout_landed_without_resend() {
 }
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]
-async fn write_cover_durable_reply_loss_exhausts_attempts() {
+async fn write_cover_durable_reply_loss_exhausts_confirmation_budget() {
     let (sim, nodes) = Netsim::nodes(2, 604);
     let _pump = sim.start();
     let (pool, lease, key) = record(&nodes[0]).await;
@@ -184,13 +189,13 @@ async fn write_cover_durable_reply_loss_exhausts_attempts() {
 
     let outcome = pool.set_durable(lease, 0, vec![41], None).await.unwrap();
     assert_eq!(outcome, SetOutcome::Unconfirmed);
-    assert!(!settled.try_recv().unwrap().landed);
     assert_eq!(sim.app_sets_at(0, &key, 0), 4);
-    assert!(pool.held_writes().is_empty());
+    assert_eq!(pool.held_writes(), [(key.clone(), 0)]);
 
     sim.net.inner.lock().nodes[0].write_fault = None;
     assert_eq!(pool.get(lease, 0, true).await.unwrap().unwrap().data, [41]);
-    tokio::time::sleep(Duration::from_secs(120)).await;
+    assert!(settled.recv().await.unwrap().landed);
+    assert!(pool.held_writes().is_empty());
     assert_eq!(sim.app_sets_at(0, &key, 0), 4);
 }
 
@@ -235,8 +240,31 @@ async fn write_cover_durable_elapsed_budget_keeps_the_attempt_until_it_settles()
     assert_eq!(start.elapsed(), Duration::from_secs(60));
     assert!(sim.is_setting(0, &key, 0));
     assert_eq!(pool.held_writes(), [(key.clone(), 0)]);
-    assert!(!settled.recv().await.unwrap().landed);
+    assert!(settled.recv().await.unwrap().landed);
     assert!(pool.held_writes().is_empty());
     assert_eq!(sim.app_sets_at(0, &key, 0), 1);
     assert_eq!(pool.get(lease, 0, true).await.unwrap().unwrap().data, [43]);
+}
+
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn write_cover_distinct_subkeys_can_overlap() {
+    let (sim, nodes) = Netsim::nodes(2, 608);
+    let _pump = sim.start();
+    let pool = nodes[0].ports.records.start_session().unwrap();
+    let (lease, key, _) = pool
+        .create(&RecordSchema::Dflt { owner_subkeys: 2 }, None)
+        .await
+        .unwrap();
+    stall(&sim);
+    let slow = pool.set(lease, 0, vec![0], None);
+    let independent = async {
+        wait_for_set(&sim, &key).await;
+        assert_eq!(
+            pool.set(lease, 1, vec![1], None).await.unwrap(),
+            SetOutcome::Landed
+        );
+        assert!(sim.is_setting(0, &key, 0));
+    };
+    let (slow, ()) = tokio::join!(slow, independent);
+    assert_eq!(slow.unwrap(), SetOutcome::Landed);
 }

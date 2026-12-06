@@ -1,16 +1,6 @@
 use super::*;
 
 #[test]
-fn dht_concurrency_defaults_to_four_when_omitted() {
-    let parsed: TransportConfig = toml::from_str("[veilid]\n").unwrap();
-    assert_eq!(parsed.veilid.max_concurrent_dht_operations, 4);
-    assert_eq!(
-        VeilidStartupOptions::default().max_concurrent_dht_operations,
-        4
-    );
-}
-
-#[test]
 fn network_section_round_trips_as_toml() {
     let cfg = TransportConfig::default();
     let text = toml::to_string(&cfg).unwrap();

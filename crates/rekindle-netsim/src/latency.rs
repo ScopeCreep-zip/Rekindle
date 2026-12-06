@@ -41,11 +41,11 @@
 //!
 //! Concurrency: calls on one node's `(record, subkey)` serialize, as
 //! Veilid's per-subkey lock does (`storage_manager/set_value.rs:176-183`,
-//! `record_lock_table`); calls on different subkeys overlap; at most
-//! [`max_concurrent`] calls of a node run at once (the
-//! `VeilidStartupOptions` default for `network.dht.max_concurrent_operations`)
-//! and the excess queues. A subkey lock is taken before the cap, so a call
-//! waiting on its subkey holds no slot.
+//! `record_lock_table`); calls on different subkeys overlap. At most
+//! [`max_concurrent`] network DHT operations of a node run at once under
+//! the app startup ceiling. A subkey lock is taken before the cap, so a
+//! call waiting on its subkey holds no slot. Local record creation uses
+//! no network slot.
 //!
 //! Faults compose: a node whose DHT is offline fails a network call at
 //! once, as Veilid checks `dht_is_online()` before its fanout (0.5.8
@@ -119,11 +119,10 @@ pub const MESSAGE: Span = Span::ms(200, 800);
 /// awaits the send to the first hop).
 pub const FIRST_HOP: Span = Span::ms(40, 120);
 
-/// At most this many DHT calls of one node run at once.
+/// At most this many network DHT calls of one node run at once.
 #[must_use]
 pub fn max_concurrent() -> usize {
-    let ops = rekindle_types::config::VeilidStartupOptions::default().max_concurrent_dht_operations;
-    usize::try_from(ops).unwrap_or(usize::MAX).max(1)
+    rekindle_types::config::APP_DHT_CONCURRENCY as usize
 }
 
 /// A DHT call's place: its subkey locks and its slot under the cap, held

@@ -422,7 +422,8 @@ fn answered(
 /// `app_call` (also by its write into the requester's reply inbox or the code's slot: RV2, RV2e),
 /// over the cached route or one refreshed from their profile, again until its receipt comes back,
 /// a judged refusal ends it ([`answered`]) or its deadline passes; any other frame goes once.
-pub async fn attempt(host: &dyn FriendHost, to: &str, payload: &[u8]) -> Attempt {
+/// `landed` skips the durable copy of a code request that already reached its slot.
+pub async fn attempt(host: &dyn FriendHost, to: &str, payload: &[u8], landed: bool) -> Attempt {
     let framed: Framed = match serde_json::from_slice(payload) {
         Ok(framed) => framed,
         Err(e) => return Attempt::Wedged(format!("payload: {e}")),
@@ -492,7 +493,7 @@ pub async fn attempt(host: &dyn FriendHost, to: &str, payload: &[u8]) -> Attempt
         Err(e) => return Attempt::Wedged(e.to_string()),
     };
     if let Some(done) =
-        super::first_contact_durable::code_request(host, to, &framed, &datagram).await
+        super::first_contact_durable::code_request(host, to, &framed, &datagram, landed).await
     {
         return done;
     }

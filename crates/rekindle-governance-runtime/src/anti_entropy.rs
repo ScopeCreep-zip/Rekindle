@@ -173,7 +173,7 @@ pub async fn inspect_one<D: GovernanceRuntimeDeps>(
                 });
             // The inspect and read fan out separately. Only the value's
             // seq counts as read.
-            if seq.is_some_and(|seq| seen.unread(record, seq)) {
+            if seq.is_some_and(|seq| seen.sweep_needs_read(record, seq)) {
                 deps.read_hinted_value(lease, member_record::FRONTIER)
                     .await
                     .ok()

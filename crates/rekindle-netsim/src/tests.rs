@@ -191,12 +191,12 @@ async fn an_offline_durable_write_is_held_and_the_pool_re_pushes_it() {
         node: 0,
         offline: true,
     });
-    assert!(tokio::time::timeout(
-        std::time::Duration::from_millis(100),
-        pool.set_durable(lease, 0, b"held".to_vec(), None),
-    )
-    .await
-    .is_err());
+    assert_eq!(
+        pool.set_durable(lease, 0, b"held".to_vec(), None)
+            .await
+            .unwrap(),
+        SetOutcome::Offline
+    );
     assert_eq!(pool.held_writes(), vec![(key.clone(), 0)]);
     // The pool's re-push lands it once the network is back.
     sim.fault(Fault::Heal);
@@ -338,12 +338,12 @@ async fn the_creator_s_owner_key_rewrites_and_a_crash_loses_held_writes() {
         node: 0,
         offline: true,
     });
-    assert!(tokio::time::timeout(
-        std::time::Duration::from_millis(100),
-        pool.set_durable(lease, 1, b"held".to_vec(), None),
-    )
-    .await
-    .is_err());
+    assert_eq!(
+        pool.set_durable(lease, 1, b"held".to_vec(), None)
+            .await
+            .unwrap(),
+        SetOutcome::Offline
+    );
     sim.lose_held(0);
     assert!(pool.held_writes().is_empty());
     sim.fault(Fault::Heal);

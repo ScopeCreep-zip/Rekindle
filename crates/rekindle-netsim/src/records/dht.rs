@@ -306,11 +306,11 @@ impl DhtBackend for SimDht {
         owner: Option<&WriterKey>,
     ) -> Result<RecordDescriptor, DhtCallError> {
         // Local: no fanout and no online check (`create_record.rs`).
-        let _slot = self
+        let delay = self
             .net
             .latency
-            .dht(self.node, latency::CREATE, "", &[])
-            .await;
+            .draw_op(self.node, latency::CREATE, "", &[]);
+        tokio::time::sleep(delay).await;
         super::validate_schema(schema)
             .map_err(|m| error(DhtErrorKind::InvalidArgument, format!("schema: {m}")))?;
         let count = schema.subkey_count();

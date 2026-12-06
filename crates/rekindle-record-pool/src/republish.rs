@@ -87,7 +87,7 @@ use rekindle_records::port::{
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
-use super::{set_failed, RecordPool};
+use super::{set_failed, write::WriteMode, RecordPool};
 
 /// The first re-send's wait after the write.
 const FIRST: Duration = Duration::from_secs(60);
@@ -160,12 +160,8 @@ impl RecordPool {
         data: Vec<u8>,
         writer: Option<WriterKey>,
     ) -> Result<SetOutcome, PortError> {
-        let (key, _) = self.lookup(id)?;
-        let outcome = self.set(id, subkey, data.clone(), writer.clone()).await?;
-        if matches!(outcome, SetOutcome::Landed | SetOutcome::Unchanged) {
-            self.republish_after(&key, subkey, data, writer);
-        }
-        Ok(outcome)
+        self.submit_write(id, subkey, data, writer, WriteMode::Republished)
+            .await
     }
 
     /// Re-send `data`, which just stored on `key`'s `subkey`, from 60 s on.
@@ -202,6 +198,15 @@ impl RecordPool {
         }
         self.start_republish();
         self.republish.changed.notify_one();
+    }
+
+    pub(super) fn has_republish(&self, key: &str) -> bool {
+        self.republish
+            .entries
+            .lock()
+            .range((key.to_owned(), 0)..)
+            .next()
+            .is_some_and(|((record, _), _)| record == key)
     }
 
     /// Own writes being re-sent, by (record key, subkey).
@@ -348,7 +353,13 @@ impl RecordPool {
             Ok(lease) => lease,
             Err(found) => return due.into_iter().map(|d| (d.done(false), found)).collect(),
         };
-        let subkeys: Vec<u32> = due.iter().map(|d| d.subkey).collect();
+        let mut subkeys: Vec<u32> = due.iter().map(|d| d.subkey).collect();
+        let stalled = self.stalled_watch(key);
+        if let Some((_, watched)) = &stalled {
+            subkeys.extend(watched);
+            subkeys.sort_unstable();
+            subkeys.dedup();
+        }
         let k = key.to_owned();
         // Get scope: the fanout a reader's get uses, counting
         // `get_value_count` holders, starting from nothing local (0.5.8
@@ -360,6 +371,11 @@ impl RecordPool {
                     .await
             })
             .await;
+        if let (Ok(report), Some((watch_lease, watched))) = (&report, stalled) {
+            self.note_watch_activity(key);
+            self.read_inspected(watch_lease, report, Some(&watched))
+                .await;
+        }
         let mut out = Vec::with_capacity(due.len());
         for d in due {
             let found = match &report {
@@ -390,7 +406,7 @@ impl RecordPool {
         let (Ok(stop), Some(pool)) = (self.write_stop(), self.this.upgrade()) else {
             return Resent::Missed;
         };
-        let state = self.record_writes(&key);
+        let state = self.record_writes(&key, subkey);
         let result = self
             .run("dht republish", move |backend| async move {
                 let mut history = state.history.lock().await;

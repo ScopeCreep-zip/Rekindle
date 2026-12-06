@@ -19,7 +19,7 @@
 //!   `set_value.rs:306-308`); the pool tells them apart by the local seq
 //!   (only a landing writes it, `set_value.rs:741-746`) and reports the miss
 //!   `Offline`, as it does Veilid's `TryAgain`. Writes
-//!   run one at a time per record, with clustered failures paced by backoff.
+//!   run one at a time per subkey, with clustered failures paced by backoff.
 //!   A timeout is checked against the network before any resend. The
 //!   outbox owns durability (D22).
 //! - **One retry layer.** Opens, reads and inspects retry `TryAgain`,
@@ -98,7 +98,6 @@ use rekindle_records::port::{
     DhtBackend, DhtCallError, DhtErrorKind, OpenIntent, RecordDescriptor, RecordSchema, WriterKey,
 };
 use rekindle_utils::random::{OsRandom, RandomSource};
-use rekindle_utils::{Clock, SystemClock};
 use tokio_util::sync::CancellationToken;
 
 /// How long a read, open or inspect keeps retrying before it reports the
@@ -154,9 +153,8 @@ pub struct RecordPool {
     table: Mutex<LeaseTable<WriterKey>>,
     records: Mutex<HashMap<String, OpenRecord>>,
     key_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
-    writes: Mutex<HashMap<String, Arc<write::RecordWrites>>>,
+    writes: Mutex<HashMap<(String, u32), Arc<write::RecordWrites>>>,
     write_random: Arc<dyn RandomSource>,
-    clock: Arc<dyn Clock>,
     rearm: Mutex<HashMap<String, watch::Rearm>>,
     watch_activity: Mutex<watch_stall::WatchActivity>,
     /// Inspect seqs no forced get confirmed, per open record (`refetch.rs`,
@@ -234,28 +232,18 @@ impl RecordPool {
         closer: Arc<RecordCloser>,
         changes: ChangeSink,
     ) -> Arc<Self> {
-        Self::new_with_sources(
-            backend,
-            scope,
-            ready,
-            closer,
-            changes,
-            Arc::new(OsRandom),
-            Arc::new(SystemClock),
-        )
+        Self::new_with_random(backend, scope, ready, closer, changes, Arc::new(OsRandom))
     }
 
-    /// Create a pool with supplied randomness for backoff and a wall clock
-    /// for saving durable write deadlines across sessions.
+    /// Create a pool with supplied randomness for backoff.
     #[must_use]
-    pub fn new_with_sources(
+    pub fn new_with_random(
         backend: Arc<dyn DhtBackend>,
         scope: Arc<SessionScope>,
         ready: tokio::sync::watch::Receiver<bool>,
         closer: Arc<RecordCloser>,
         changes: ChangeSink,
         write_random: Arc<dyn RandomSource>,
-        clock: Arc<dyn Clock>,
     ) -> Arc<Self> {
         Arc::new_cyclic(|this| Self {
             this: this.clone(),
@@ -267,7 +255,6 @@ impl RecordPool {
             key_locks: Mutex::new(HashMap::new()),
             writes: Mutex::new(HashMap::new()),
             write_random,
-            clock,
             rearm: Mutex::new(HashMap::new()),
             watch_activity: Mutex::new(HashMap::new()),
             unconfirmed: Mutex::new(refetch::Unconfirmed::default()),

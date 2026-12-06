@@ -169,16 +169,7 @@ fn a_payload_round_trips() {
         record_key: "VLD0:key".into(),
         subkey: 3,
         data: vec![1, 2, 3],
-        budget: None,
     };
-    let versioned = UnsentWrite {
-        budget: Some(UnsentBudget {
-            attempts_left: 2,
-            expires_unix_ms: u64::MAX,
-        }),
-        ..write.clone()
-    };
-    assert_eq!(decode(&encode(&versioned).unwrap()), Some(versioned));
     let back = decode(&encode(&write).unwrap()).unwrap();
     assert_eq!(
         (back.record_key, back.subkey, back.data),
@@ -204,7 +195,6 @@ async fn an_unsent_write_survives_lock_and_unlock_and_lands_once() {
         record_key: "VLD0:key".into(),
         subkey: 3,
         data: vec![1, 2, 3],
-        budget: None,
     };
     // Lock: saved through an outbox with no sender.
     let locked = outbox(&handle, &Arc::default());
@@ -231,5 +221,24 @@ async fn an_unsent_write_survives_lock_and_unlock_and_lands_once() {
     assert_eq!(
         (held[0].subkey, held[0].data.as_slice()),
         (3, &[1, 2, 3][..])
+    );
+}
+
+#[test]
+fn saved_confirmation_budget_does_not_discard_an_unsent_payload() {
+    let mut payload = Vec::new();
+    payload.extend_from_slice(&2u32.to_be_bytes());
+    payload.extend_from_slice(&0u16.to_be_bytes()); // Version marker.
+    payload.extend_from_slice(&0u32.to_be_bytes()); // Exhausted attempts.
+    payload.extend_from_slice(&0u64.to_be_bytes()); // Elapsed deadline.
+    payload.extend_from_slice(&3u16.to_be_bytes());
+    payload.extend_from_slice(b"keyvalue");
+    assert_eq!(
+        decode(&payload),
+        Some(UnsentWrite {
+            record_key: "key".into(),
+            subkey: 2,
+            data: b"value".to_vec(),
+        })
     );
 }

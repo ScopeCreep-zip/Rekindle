@@ -3,7 +3,9 @@
 
 use std::time::Duration;
 
-use rekindle_records::port::{PeerTarget, PortError, PortEvent, RecordSchema, RouteClass};
+use rekindle_records::port::{
+    PeerTarget, PortError, PortEvent, RecordSchema, RouteClass, SetOutcome,
+};
 use rekindle_types::config::SafetyProfile;
 
 use super::tests::{attached, recv};
@@ -159,12 +161,12 @@ async fn an_internet_ready_flap_gates_the_dht_while_attached() {
         ("attached_full", true, false)
     );
     assert!(!ready(&sim, 0));
-    assert!(tokio::time::timeout(
-        Duration::from_millis(100),
-        pool.set_durable(lease, 0, b"flap".to_vec(), None),
-    )
-    .await
-    .is_err());
+    assert_eq!(
+        pool.set_durable(lease, 0, b"flap".to_vec(), None)
+            .await
+            .unwrap(),
+        SetOutcome::Offline
+    );
     // Back within the flap: the pool's re-push lands the held write.
     sim.fault(Fault::InternetReady {
         node: 0,
@@ -291,13 +293,7 @@ async fn a_stall_wakes_no_held_write() {
         node: 0,
         of: Writes::Record(key),
     });
-    // The call remains pending after its first miss.
-    assert!(tokio::time::timeout(
-        Duration::from_secs(1),
-        pool.set_durable(lease, 0, b"held".to_vec(), None),
-    )
-    .await
-    .is_err());
+    let _ = pool.set_durable(lease, 0, b"held".to_vec(), None).await;
     sim.quiesce().await;
     let ready_rx = sim.net.inner.lock().nodes[0].ready.subscribe();
     let sets = sim.app_sets(0);

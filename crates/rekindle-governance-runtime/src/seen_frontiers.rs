@@ -44,7 +44,7 @@ struct Seen {
     /// The frontier seq read per member record.
     read: BTreeMap<String, u64>,
     /// The minimum a trigger named during each active catch-up.
-    minimum: BTreeMap<String, u64>,
+    minimum: BTreeMap<String, Option<u64>>,
     /// The (heads digest, checksum) last warned about per member record.
     divergent: BTreeMap<String, (OpSetDigest, RosterChecksum)>,
     /// Our merge of the op set with this digest.
@@ -83,15 +83,21 @@ impl SeenFrontiers {
         self.get(record).is_none_or(|read| seq > read)
     }
 
-    /// Set the frontier floor while a trigger is being serviced. The
-    /// sweeps share the read marker and must also respect this floor.
+    /// Begin or update a catch-up, including a trigger with no sequence.
     pub fn set_minimum(&self, record: &str, minimum: Option<u64>) {
-        let mut seen = self.0.lock();
-        if let Some(minimum) = minimum {
-            seen.minimum.insert(record.to_owned(), minimum);
-        } else {
-            seen.minimum.remove(record);
-        }
+        self.0.lock().minimum.insert(record.to_owned(), minimum);
+    }
+
+    /// End the catch-up so a later sweep can look for new heads.
+    pub fn clear_minimum(&self, record: &str) {
+        self.0.lock().minimum.remove(record);
+    }
+
+    /// Is there an unread frontier that a sweep can fetch?
+    #[must_use]
+    pub fn sweep_needs_read(&self, record: &str, seq: u64) -> bool {
+        let seen = self.0.lock();
+        !seen.minimum.contains_key(record) && seen.read.get(record).is_none_or(|read| seq > *read)
     }
 
     /// Mark `record`'s frontier read at `seq` when it reaches the active
@@ -102,7 +108,9 @@ impl SeenFrontiers {
         if seen
             .minimum
             .get(record)
-            .is_some_and(|minimum| seq < *minimum)
+            .copied()
+            .flatten()
+            .is_some_and(|minimum| seq < minimum)
         {
             return false;
         }

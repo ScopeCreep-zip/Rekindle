@@ -31,7 +31,7 @@ use rekindle_db::repo::outbox::FRIEND_LIST_STREAM;
 use rekindle_outbox::{
     AttemptOutcome, Deadline, Entry, Outbox, OutboxDeps as _, OutboxRow, StreamKind,
 };
-use rekindle_records::port::{RecordPort, SetOutcome, UnsentBudget, UnsentWrite};
+use rekindle_records::port::{RecordPort, SetOutcome, UnsentWrite};
 use rekindle_transport::operations::friend::{self, FriendError};
 
 use super::{HostOutbox, OutboxSlot, StreamSender};
@@ -73,21 +73,12 @@ fn landed(outcome: Result<SetOutcome, FriendError>) -> AttemptOutcome {
     }
 }
 
-/// Legacy rows begin with subkey and a nonzero key length. A zero
-/// length introduces the budget and a second length for the actual key.
+/// The stored payload: `subkey (u32 BE) ‖ key length (u16 BE) ‖ key ‖ data`.
 fn encode(write: &UnsentWrite) -> Option<Vec<u8>> {
     let key = write.record_key.as_bytes();
     let len = u16::try_from(key.len()).ok()?;
-    if len == 0 {
-        return None;
-    }
-    let mut out = Vec::with_capacity(20 + key.len() + write.data.len());
+    let mut out = Vec::with_capacity(6 + key.len() + write.data.len());
     out.extend_from_slice(&write.subkey.to_be_bytes());
-    if let Some(budget) = write.budget {
-        out.extend_from_slice(&0u16.to_be_bytes());
-        out.extend_from_slice(&budget.attempts_left.to_be_bytes());
-        out.extend_from_slice(&budget.expires_unix_ms.to_be_bytes());
-    }
     out.extend_from_slice(&len.to_be_bytes());
     out.extend_from_slice(key);
     out.extend_from_slice(&write.data);
@@ -96,30 +87,20 @@ fn encode(write: &UnsentWrite) -> Option<Vec<u8>> {
 
 fn decode(payload: &[u8]) -> Option<UnsentWrite> {
     let subkey = u32::from_be_bytes(payload.get(..4)?.try_into().ok()?);
-    let has_budget = payload.get(4..6)? == [0, 0];
-    let (budget, rest) = if has_budget {
-        let attempts_left = u32::from_be_bytes(payload.get(6..10)?.try_into().ok()?);
-        let expires_unix_ms = u64::from_be_bytes(payload.get(10..18)?.try_into().ok()?);
-        (
-            Some(UnsentBudget {
-                attempts_left,
-                expires_unix_ms,
-            }),
-            payload.get(18..)?,
-        )
-    } else {
-        (None, payload.get(4..)?)
+    // An earlier format put a zero length before the confirmation budget.
+    // Recover the payload even if its original caller's budget expired.
+    let rest = match payload.get(4..6)? {
+        [0, 0] => payload.get(18..)?,
+        _ => payload.get(4..)?,
     };
     let len = usize::from(u16::from_be_bytes(rest.get(..2)?.try_into().ok()?));
     if len == 0 {
         return None;
     }
-    let record_key = std::str::from_utf8(rest.get(2..2 + len)?).ok()?.to_owned();
     Some(UnsentWrite {
-        record_key,
+        record_key: std::str::from_utf8(rest.get(2..2 + len)?).ok()?.to_owned(),
         subkey,
         data: rest.get(2 + len..)?.to_vec(),
-        budget,
     })
 }
 

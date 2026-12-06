@@ -1,6 +1,6 @@
-//! Serialize writes to a record and collapse queued updates to the same subkey.
+//! Serialize writes to a record subkey and collapse queued updates to the same subkey.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -27,11 +27,12 @@ pub(super) struct RecordWrites {
 #[derive(Default)]
 struct Queue {
     running: bool,
-    pending: VecDeque<Request>,
+    pending: Option<Request>,
 }
 
 pub(super) enum WriteMode {
     Plain,
+    Republished,
     Durable,
     Initial(Arc<WriteBudget>),
     Repush(Arc<WriteBudget>),
@@ -88,7 +89,7 @@ impl WriteHistory {
     }
 
     /// Check a previous timeout for the same write before sending it again.
-    /// The caller holds the record's write lock across the check and send.
+    /// The caller holds the subkey's write lock across the check and send.
     pub(super) async fn confirm_timeout(
         &mut self,
         pool: &RecordPool,
@@ -117,9 +118,7 @@ impl WriteHistory {
             }
             _ => None,
         };
-        if outcome.is_some() {
-            self.uncertain.remove(&subkey);
-        }
+        self.uncertain.remove(&subkey);
         Ok(outcome)
     }
 
@@ -148,10 +147,10 @@ impl WriteHistory {
 }
 
 impl RecordPool {
-    pub(super) fn record_writes(&self, key: &str) -> Arc<RecordWrites> {
+    pub(super) fn record_writes(&self, key: &str, subkey: u32) -> Arc<RecordWrites> {
         self.writes
             .lock()
-            .entry(key.to_owned())
+            .entry((key.to_owned(), subkey))
             .or_default()
             .clone()
     }
@@ -173,7 +172,7 @@ impl RecordPool {
         writer: Option<WriterKey>,
         mode: WriteMode,
     ) -> Result<SetOutcome, PortError> {
-        let state = self.record_writes(&key);
+        let state = self.record_writes(&key, subkey);
         let (done, result) = oneshot::channel();
         let (stop, durable) = {
             let mut queue = state.queue.lock();
@@ -254,38 +253,32 @@ impl RecordPool {
         queue: &mut Queue,
         request: Request,
     ) -> Result<(), PortError> {
-        if let Some(index) = queue
-            .pending
-            .iter()
-            .position(|pending| pending.subkey == request.subkey)
-        {
-            if matches!(request.mode, WriteMode::Repush(_)) {
-                let _ = request.done.send(Ok(SetOutcome::Offline));
-                return Ok(());
-            }
-            let dropped = queue.pending.remove(index).expect("pending write exists");
+        if queue.pending.is_some() && matches!(request.mode, WriteMode::Repush(_)) {
+            let _ = request.done.send(Ok(SetOutcome::Offline));
+            return Ok(());
+        }
+        if let Some(dropped) = queue.pending.replace(request) {
             let outcome = if matches!(dropped.mode, WriteMode::Repush(_)) {
                 Ok(SetOutcome::Offline)
             } else {
                 Err(PortError::NotStored {
-                    subkey: request.subkey,
+                    subkey: dropped.subkey,
                     outcome: "replaced by a newer queued write".into(),
                 })
             };
             self.complete_write(&key, dropped, outcome);
         }
-        queue.pending.push_back(request);
         if !queue.running {
             let pool = self.this.upgrade().ok_or(PortError::Closed)?;
             let state = Arc::clone(state);
             if self
                 .scope
-                .spawn("dht record writes", async move {
+                .spawn("dht subkey writes", async move {
                     pool.write_queue(&key, &state).await;
                 })
                 .is_err()
             {
-                queue.pending.clear();
+                queue.pending = None;
                 return Err(PortError::Closed);
             }
             queue.running = true;
@@ -298,7 +291,7 @@ impl RecordPool {
             let mut history = state.history.lock().await;
             let stop = {
                 let mut queue = state.queue.lock();
-                let Some(next) = queue.pending.front() else {
+                let Some(next) = queue.pending.as_ref() else {
                     queue.running = false;
                     return;
                 };
@@ -311,12 +304,12 @@ impl RecordPool {
                 if waited.is_err()
                     && queue
                         .pending
-                        .front()
+                        .as_ref()
                         .is_some_and(|next| !next.stop.is_cancelled())
                 {
                     continue;
                 }
-                queue.pending.pop_front()
+                queue.pending.take()
             };
             let Some(request) = request else { continue };
             let budget = match &request.mode {
@@ -352,6 +345,11 @@ impl RecordPool {
         if let WriteMode::Initial(budget) = request.mode {
             self.finish_durable(&(key.to_owned(), request.subkey), &budget, result);
         } else {
+            if matches!(request.mode, WriteMode::Republished)
+                && matches!(result, Ok(SetOutcome::Landed | SetOutcome::Unchanged))
+            {
+                self.republish_after(key, request.subkey, request.data, request.writer);
+            }
             let _ = request.done.send(result);
         }
     }

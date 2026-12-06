@@ -93,19 +93,21 @@ impl RecordPool {
         }
         let set: SubkeySet = subkeys.iter().copied().collect();
         let report = self.inspect(id, Some(set), ReportScope::UpdateGet).await?;
-        Ok(self.read_inspected(id, &report, false).await)
+        Ok(self.read_inspected(id, &report, None).await)
     }
 
     pub(super) async fn read_inspected(
         &self,
         id: LeaseId,
         report: &RecordReport,
-        changed_only: bool,
+        watched: Option<&[u32]>,
     ) -> Vec<(u32, RecordValue)> {
+        let changed_only = watched.is_some();
         let seqs: Vec<(u32, Option<u32>, Option<u32>)> = report
             .subkeys
             .iter()
             .zip(report.local_seqs.iter().zip(&report.network_seqs))
+            .filter(|(subkey, _)| watched.is_none_or(|watch| watch.contains(subkey)))
             .map(|(subkey, (local, network))| (*subkey, *local, *network))
             .collect();
         tracing::debug!(

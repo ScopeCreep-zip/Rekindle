@@ -139,12 +139,16 @@ pub(crate) async fn startup(
     // `VeilidConfig`; knob rationale (UPnP history, route-hop policy,
     // ProtectedStore workaround) lives on `VeilidStartupOptions` and in
     // `crate::veilid_config`.
-    let veilid_config = build_veilid_config(
+    let mut veilid_config = build_veilid_config(
         &config.app_namespace,
         &config.qualifier,
         &config.storage_dir,
         &config.veilid,
     );
+    let dht = &mut veilid_config.network.dht;
+    dht.max_concurrent_operations = dht
+        .max_concurrent_operations
+        .min(rekindle_types::config::APP_DHT_CONCURRENCY);
     let api = veilid_core::api_startup(callback, veilid_config)
         .await
         .map_err(|e| ProtocolError::NodeStartup(e.to_string()))?;

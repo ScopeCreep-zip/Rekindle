@@ -172,7 +172,7 @@ impl Netsim {
                 index,
                 Arc::clone(&self.net),
                 Arc::clone(rng),
-                Arc::clone(clock),
+                Arc::new(SimRandom::new(self.seed ^ 0x6468_745f_7772_6974, index)),
             )),
             routes: Arc::new(FakeRoutes::new(index, Arc::clone(&self.net), own)),
             messages: Arc::new(FakeMessages::new(index, Arc::clone(&self.net))),

@@ -196,7 +196,7 @@ pub struct VeilidStartupOptions {
     /// Ceiling on concurrent DHT network operations in flight
     /// (`network.dht.max_concurrent_operations`, added in veilid 0.5.4).
     ///
-    /// Default `4`. This is the global
+    /// Default `16` — upstream's own default. This is the global
     /// backpressure ceiling; the per-subsystem semaphores
     /// (`SCAN_PARALLELISM`, `OPEN_PARALLELISM`, …) remain as fairness
     /// limits underneath it.
@@ -410,8 +410,11 @@ fn default_remote_max_records() -> u32 {
     65_536
 }
 
+/// Maximum concurrent DHT operations admitted by an app node.
+pub const APP_DHT_CONCURRENCY: u32 = 4;
+
 fn default_max_concurrent_dht_operations() -> u32 {
-    4
+    16
 }
 fn default_dht_write_retries() -> u32 {
     3

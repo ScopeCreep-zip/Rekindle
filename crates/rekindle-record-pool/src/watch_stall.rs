@@ -5,17 +5,18 @@ use std::time::Duration;
 
 use rekindle_records::port::ReportScope;
 use tokio::sync::watch;
+use tokio::time::Instant;
 
 use super::{range, watch::Mutability, RecordPool};
 
 /// Veilid's fallback watch inspection backs off to five minutes.
 const WATCH_SILENCE: Duration = Duration::from_secs(300);
 
-pub(super) type WatchActivity = HashMap<String, watch::Sender<()>>;
+pub(super) type WatchActivity = HashMap<String, watch::Sender<Instant>>;
 
 impl RecordPool {
     pub(super) fn start_watch_inspect(&self, key: &str) {
-        let (activity, mut changes) = watch::channel(());
+        let (activity, mut changes) = watch::channel(Instant::now());
         {
             let records = self.records.lock();
             if !records
@@ -52,26 +53,39 @@ impl RecordPool {
 
     pub(super) fn note_watch_activity(&self, key: &str) {
         if let Some(activity) = self.watch_activity.lock().get(key) {
-            activity.send_replace(());
+            activity.send_replace(Instant::now());
         }
     }
 
+    pub(super) fn stalled_watch(
+        &self,
+        key: &str,
+    ) -> Option<(rekindle_records::lease::LeaseId, Vec<u32>)> {
+        let stalled = self
+            .watch_activity
+            .lock()
+            .get(key)
+            .is_some_and(|activity| activity.borrow().elapsed() >= WATCH_SILENCE);
+        if !stalled || self.unarmed.lock().contains(key) {
+            return None;
+        }
+        let table = self.table.lock();
+        let lease = table.holder(key)?;
+        let subkeys = table.watched(key);
+        (!subkeys.is_empty()).then(|| (lease, range(&subkeys)))
+    }
+
     async fn inspect_stalled_watch(&self, key: &str) {
-        let (lease, subkeys) = {
-            let table = self.table.lock();
-            (table.holder(key), table.watched(key))
-        };
-        let Some(lease) = lease else { return };
-        if subkeys.is_empty()
-            || self.unarmed.lock().contains(key)
-            || !self
-                .lookup(lease)
-                .is_ok_and(|(_, opened)| opened.mutability == Mutability::Mutable)
-        {
+        // A record with scheduled republishing checks its watch in that
+        // round, using the same network report as the resend decision.
+        if self.has_republish(key) {
             return;
         }
+        let Some((lease, set)) = self.stalled_watch(key) else {
+            return;
+        };
         let key = key.to_owned();
-        let set = range(&subkeys);
+        let inspected = set.clone();
         let report = self
             .run("dht stalled watch inspect", move |backend| async move {
                 backend
@@ -82,7 +96,7 @@ impl RecordPool {
         if let Ok(report) = report {
             // Reuse the normal read's cap on unconfirmed inspect claims and
             // its sequence ledger for publishing each fetched change.
-            self.read_inspected(lease, &report, true).await;
+            self.read_inspected(lease, &report, Some(&inspected)).await;
         }
     }
 }

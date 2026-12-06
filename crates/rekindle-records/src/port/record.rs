@@ -163,21 +163,12 @@ pub struct Settled {
     pub landed: bool,
 }
 
-/// The remaining budget of a durable write saved at logout.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct UnsentBudget {
-    pub attempts_left: u32,
-    pub expires_unix_ms: u64,
-}
-
 /// A held write handed to the host at lock, or back to the next session.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnsentWrite {
     pub record_key: String,
     pub subkey: u32,
     pub data: Vec<u8>,
-    /// Older outbox rows have no saved budget.
-    pub budget: Option<UnsentBudget>,
 }
 
 /// A watched record changed.
@@ -221,7 +212,7 @@ pub struct ValueChangeReport {
 }
 
 /// One session's records: borrowed by lease, read, written, inspected and
-/// watched; durable writes retried within their budget.
+/// watched. The pool keeps retrying durable writes after the caller stops waiting.
 #[async_trait::async_trait]
 pub trait RecordPort: Send + Sync {
     /// Borrow `key`, writable with the `writer` keypair when given. The
@@ -273,8 +264,10 @@ pub trait RecordPort: Send + Sync {
         writer: Option<&str>,
     ) -> Result<SetOutcome, PortError>;
 
-    /// [`set`](Self::set) with bounded retries. Exhaustion returns
-    /// [`SetOutcome::Unconfirmed`]. Dropping the wait leaves the write running.
+    /// [`set`](Self::set) with durable background retries. A known miss returns
+    /// [`SetOutcome::Offline`]. Exhausting the confirmation budget returns
+    /// [`SetOutcome::Unconfirmed`]. In either case the payload remains queued,
+    /// and a caller dropping the wait leaves the write running.
     /// The writer is kept in memory only
     /// and is not part of [`take_held`](Self::take_held).
     async fn set_durable(

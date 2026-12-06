@@ -167,7 +167,7 @@ impl RecordPool {
 
     /// Write a subkey, with `writer` when it differs from the lease's.
     /// The size is checked before Veilid sees the value (R8). Writes to
-    /// distinct subkeys are kept in order. A newer pending write to the
+    /// distinct subkeys can run concurrently. A newer pending write to the
     /// same subkey replaces the older one.
     ///
     /// # Errors
@@ -267,8 +267,7 @@ impl RecordPool {
                         .await
                 }
             };
-            if !matches!(&result, Err(error) if matches!(error.kind, DhtErrorKind::Timeout | DhtErrorKind::TryAgain))
-            {
+            if !matches!(&result, Err(error) if error.kind == DhtErrorKind::Timeout) {
                 history.forget_timeout(subkey);
             }
             return match result {

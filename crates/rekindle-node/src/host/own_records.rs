@@ -17,17 +17,19 @@ use std::sync::Arc;
 use parking_lot::RwLock;
 use rekindle_db::repo::identity::OwnedRecord;
 use rekindle_db::DbHandle;
-use rekindle_protocol::dht::{account, friends, mailbox, profile};
+use rekindle_protocol::dht::{account, friends, profile};
 use rekindle_records::lease::LeaseId;
 use rekindle_records::port::{RecordPort, RouteClass};
 use rekindle_transport::operations::friend::OwnRecordsStage;
-use rekindle_transport::{route_trace, Session, TransportNode};
+use rekindle_transport::{Session, TransportNode};
 use rekindle_vault::VaultHandle;
 use tokio_util::sync::CancellationToken;
 use zeroize::Zeroizing;
 
 use super::owned_record::{Held, Owner, StoredRecord};
 use super::shell_hooks::{OwnRecordKeys, ShellHooks};
+
+mod publication;
 
 /// What the stage needs, owned so it runs in the unlock scope.
 pub(crate) struct OwnRecords {
@@ -129,12 +131,11 @@ impl OwnRecords {
     /// The stage: `None` when `stop` fired first, else whether our
     /// profile and mailbox are held.
     async fn hold(mut self, stop: CancellationToken) -> Option<Result<(), String>> {
+        let started = tokio::time::Instant::now();
         // Readiness is the record port's own gate; the general route is
         // wanted from node-ready (C7.9b), so it is usually here already.
         let routes = self.transport.routes();
-        let route_blob = stop
-            .run_until_cancelled(routes.available_own(RouteClass::General))
-            .await?;
+        let route = || routes.available_own(RouteClass::General);
         let Ok(pool) = self.transport.require_records() else {
             tracing::warn!("own records: no record pool");
             return Some(Err("no record pool".into()));
@@ -166,13 +167,13 @@ impl OwnRecords {
         let ready = self.prekeys_ready.take();
         let this = &self;
         let pool = pool.as_ref();
-        // The records that do not depend on one another are written at
-        // once (plan E2.B): the mailbox, the profile and the friend list
-        // beside the prekey record; only the profile's subkey 5, which
-        // names the record, waits for its first-contact part.
+        // The published identity fields and first-contact keys do not
+        // depend on route allocation. Route-bearing writes on new records
+        // follow them under the network concurrency ceiling.
         let profile = async {
             let prekeys = async {
                 let held = this.prekeys(pool, &stored).await;
+                tracing::debug!(elapsed = ?started.elapsed(), "initial prekeys prepared");
                 if let Some(ready) = ready {
                     if this.prekey_lease.lock().is_some() {
                         let _ = ready.send(());
@@ -180,37 +181,35 @@ impl OwnRecords {
                 }
                 held
             };
-            let ((device_list, later, writes), profile) =
-                tokio::join!(prekeys, this.profile(pool, &stored, &route_blob, name));
-            // The account, read by no one else, is written beside the
-            // device list rather than with the first writes: those already
-            // fill the DHT concurrency budget, and one more could wait
-            // a whole set latency for a slot ahead of the record the
-            // profile names.
-            let device_list = async {
-                if let Some((record, _)) = &profile {
-                    this.device_list(pool, &record.key, &device_list).await;
+            tokio::join!(prekeys, this.profile(pool, &stored, name))
+        };
+        let mailbox = async {
+            let key = this
+                .hold_mailbox(pool, stored.mailbox.clone(), &identity_keypair)
+                .await;
+            let route_blob = route().await;
+            // An existing mailbox already has readers. A fresh mailbox's
+            // route can wait for the initial contact records to land.
+            let landed = match (&key, &stored.mailbox) {
+                (Some(key), Some(_)) => {
+                    Some(this.publish_mailbox_route(pool, key, &route_blob).await)
                 }
+                _ => None,
             };
-            tokio::join!(device_list, this.account(pool, &stored, name));
-            // The later slots after the profile names the record, so they
-            // never hold its writes back under the DHT cap.
-            this.publish_later(later, writes);
-            profile
+            (key, route_blob, landed)
         };
         let joined = stop
             .run_until_cancelled(async {
-                tokio::join!(
-                    this.mailbox(pool, stored.mailbox.clone(), &identity_keypair, &route_blob),
-                    profile,
-                    this.friend_list(pool, &stored),
-                )
+                tokio::join!(profile, this.friend_list(pool, &stored), mailbox)
             })
             .await;
-        let (mailbox, profile, friend_list) = joined?;
-        let route_landed = profile.as_ref().is_some_and(|(_, landed)| *landed)
-            && mailbox.as_ref().is_some_and(|(_, landed)| *landed);
-        keys.mailbox = mailbox.map(|(key, _)| key);
+        let (
+            ((device_list, later, writes), profile),
+            friend_list,
+            (mailbox, route_blob, mailbox_landed),
+        ) = joined?;
+        let profile_landed = profile.as_ref().and_then(|(_, landed)| *landed);
+        keys.mailbox = mailbox;
         if let Some((record, _)) = profile {
             keys.profile = Some(record.key);
             owners.0 = Some(record.keypair);
@@ -220,14 +219,25 @@ impl OwnRecords {
             owners.1 = Some(owner);
         }
         let held = keys.profile.is_some() && keys.mailbox.is_some();
-        let route_id = route_trace::own_route_id(routes.as_ref(), RouteClass::General, &route_blob);
-        route_trace::published(
-            RouteClass::General,
-            route_id.as_deref(),
+        self.project_contact_keys(&keys, owners);
+        tracing::debug!(elapsed = ?started.elapsed(), "contact record keys projected");
+        stop.run_until_cancelled(self.finish_contact_publication(
+            pool,
+            &keys,
             &route_blob,
-            route_landed,
-        );
-        self.project(&keys, owners);
+            &device_list,
+            profile_landed,
+            mailbox_landed,
+        ))
+        .await?;
+        if let (Some(key), Some(session)) = (&keys.mailbox, self.session.write().as_mut()) {
+            session.identity.mailbox_dht_key.clone_from(key);
+        }
+        // The account has no remote readers. Complete it before starting
+        // the remaining prekey slots.
+        stop.run_until_cancelled(self.account(pool, &stored, name))
+            .await?;
+        self.publish_later(later, writes);
         // The status, now that the projection names the profile (a created
         // identity had none until this stage).
         self.presence.republish();
@@ -274,69 +284,21 @@ impl OwnRecords {
         }
     }
 
-    async fn mailbox(
-        &self,
-        pool: &dyn RecordPort,
-        existing: Option<String>,
-        identity_keypair: &str,
-        route_blob: &[u8],
-    ) -> Option<(String, bool)> {
-        let key = if let Some(key) = existing {
-            if let Err(e) = mailbox::open_mailbox_writable(pool, &key, identity_keypair).await {
-                tracing::warn!(error = %e, "own records: mailbox not reopened");
-                return None;
-            }
-            key
-        } else {
-            let (_, key) = mailbox::create_mailbox(pool, identity_keypair)
-                .await
-                .map_err(|e| tracing::warn!(error = %e, "own records: mailbox not created"))
-                .ok()?;
-            let db = self.db.current().ok()?;
-            let (pk, k) = (self.public_key.clone(), key.clone());
-            if let Err(e) = db
-                .call(move |conn| rekindle_db::repo::identity::set_mailbox_key(conn, &pk, &k))
-                .await
-            {
-                tracing::error!(error = %e, "own records: mailbox key not saved");
-            }
-            key
-        };
-        let landed = match mailbox::update_mailbox_route(pool, &key, route_blob).await {
-            Ok(outcome) if !outcome.missed() => true,
-            Ok(outcome) => {
-                tracing::warn!(
-                    ?outcome,
-                    "own records: mailbox route not stored at consensus"
-                );
-                false
-            }
-            Err(e) => {
-                tracing::warn!(error = %e, "own records: mailbox route not written");
-                false
-            }
-        };
-        Some((key, landed))
-    }
-
     async fn profile(
         &self,
         pool: &dyn RecordPort,
         stored: &Stored,
-        route_blob: &[u8],
         display_name: &str,
-    ) -> Option<(Held, bool)> {
+    ) -> Option<(Held, Option<bool>)> {
         let status_message = self.presence.view().status_message;
         let fields = profile::ProfileFields {
             display_name,
             status_message: &status_message,
             prekey_records: None,
-            route_blob,
+            route_blob: &[],
         };
         // An existing profile is re-opened, never replaced: its key is
         // random per create (V4) and peers hold it.
-        let mut route_landed = false;
-        let created_route = &mut route_landed;
         let held = self
             .owner()
             .hold(
@@ -345,10 +307,16 @@ impl OwnRecords {
                 &stored.profile,
                 |key, owner| async move { profile::open_profile(pool, &key, &owner).await },
                 || async move {
-                    let (lease, key, owner, publication) =
-                        profile::create_profile(pool, fields).await?;
-                    let outcome = publication.fields;
-                    *created_route = publication.route_landed;
+                    let (lease, key, owner) = pool
+                        .create(&rekindle_records::schema::profile(), None)
+                        .await?;
+                    let outcome = profile::set_own_profile_subkey(
+                        pool,
+                        &key,
+                        profile::SUBKEY_DISPLAY_NAME,
+                        display_name.as_bytes().to_vec(),
+                    )
+                    .await?;
                     if outcome.missed() {
                         tracing::warn!(
                             ?outcome,
@@ -360,9 +328,19 @@ impl OwnRecords {
             )
             .await?;
         *self.profile_lease.lock() = Some(held.lease);
-        if !held.created {
+        let route_landed = if held.created {
+            None
+        } else {
+            let route_blob = self
+                .transport
+                .routes()
+                .available_own(RouteClass::General)
+                .await;
+            let fields = profile::ProfileFields {
+                route_blob: &route_blob,
+                ..fields
+            };
             let publication = profile::publish_profile_fields(pool, &held.key, fields).await;
-            route_landed = publication.route_landed;
             match publication.fields {
                 Ok(outcome) if outcome.missed() => {
                     tracing::warn!(?outcome, "own records: profile fields not all stored");
@@ -370,7 +348,8 @@ impl OwnRecords {
                 Ok(_) => {}
                 Err(e) => tracing::warn!(error = %e, "own records: profile fields not written"),
             }
-        }
+            Some(publication.route_landed)
+        };
         Some((held, route_landed))
     }
 
@@ -471,8 +450,8 @@ impl OwnRecords {
         }
     }
 
-    /// Write the keys into the session projection.
-    fn project(
+    /// Write the profile and friend-list keys into the session projection.
+    fn project_contact_keys(
         &self,
         keys: &OwnRecordKeys,
         (profile_owner, friend_list_owner): (
@@ -487,9 +466,6 @@ impl OwnRecords {
         let identity = &mut session.identity;
         if let Some(key) = &keys.profile {
             identity.profile_dht_key.clone_from(key);
-        }
-        if let Some(key) = &keys.mailbox {
-            identity.mailbox_dht_key.clone_from(key);
         }
         if let Some(key) = &keys.friend_list {
             identity.friend_list_dht_key.clone_from(key);
