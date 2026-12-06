@@ -44,10 +44,6 @@
             cmake
             libsodium.dev
           ]
-          ++ pkgs.lib.optionals (system != "x86_64-linux") [
-            nodejs_22
-            pnpm
-          ]
           ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [
             # Tauri uses GTK 3.24, libsoup 3 and WebKitGTK 4.1 >= 2.40.
             # webkitgtk_4_1.dev also provides javascriptcoregtk-4.1.pc.
@@ -115,7 +111,7 @@
         devShells.default = pkgs.mkShell {
           name = "rekindle";
           packages = [ rustToolchain ] ++ rekindlePackages;
-          inputsFrom = pkgs.lib.optionals (system == "x86_64-linux") [ konductorFrontend ];
+          inputsFrom = [ konductorFrontend ];
 
           # Use env instead of shellHook — direnv's use flake does NOT
           # execute shellHook, only captures env attrs.
