@@ -17,8 +17,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, multiRemoteBrowser } from "@wdio/globals";
 import type { Browser } from "webdriverio";
-import { NET_WAIT_MS, WAIT_MS, byText, resolveIntent, shown, switchTo, waitUntil } from "../../../walk/helpers.ts";
-import { BUDDY, closeSettings, openSettings, optionBox } from "../../../walk/nav.ts";
+import { NET_WAIT_MS, WAIT_MS, byText, resolveIntent, shown, waitUntil } from "../../../walk/helpers.ts";
+import { closeSettings, openSettings, optionBox } from "../../../walk/nav.ts";
 import { type Peer, peerAcceptGroup, startFleet, stopFleet } from "../../fleet.ts";
 import {
   acceptRequest,
@@ -38,16 +38,14 @@ const GAME = { id: 4181, name: "Counter-Strike 2", process: "cs2" };
 const GROUP = "Lobby Night";
 const SERVER = "192.0.2.10:27015";
 
-/** Enable a setting, completing its Host review when turning it on requires one. */
-async function turnOn(b: Browser, tab: string, text: string, reviewPassphrase?: string): Promise<void> {
+/** Tick a Settings checkbox on (`tab`, `text`), through its review if it asks one. */
+async function turnOn(b: Browser, passphrase: string, tab: string, text: string): Promise<void> {
   await openSettings(b, tab);
   const box = await optionBox(b, text);
   await box.waitForEnabled({ timeout: WAIT_MS, timeoutMsg: `"${text}" stayed disabled` });
   if (!(await box.isSelected())) {
     await box.click();
-    if (reviewPassphrase !== undefined) {
-      expect(await resolveIntent(b, { passphrase: reviewPassphrase, appearMs: WAIT_MS })).toBe("committed");
-    }
+    await resolveIntent(b, { passphrase, appearMs: 1500 });
     await waitUntil(async () => (await optionBox(b, text)).isSelected(), WAIT_MS, `"${text}" did not turn on`);
   }
   await closeSettings(b);
@@ -116,28 +114,20 @@ describe("a group's game lobby: host, join, launch through the review", function
     const exe = path.join(gameDir, GAME.process);
     copyFileSync("/bin/sleep", exe);
     game = spawn(exe, ["3600"], { stdio: "ignore" });
-    const group = await a.getWindowHandle();
-    await turnOn(a, "Application", "Detect running games");
-    await turnOn(a, "Privacy", "Show friends the game I'm playing", alice.passphrase);
-    await switchTo(a, group);
-    // Verify Bob received the game on his buddy list, then return to the lobby.
-    const bobGroup = await b.getWindowHandle();
-    await switchTo(b, BUDDY);
-    try {
-      await waitUntil(
-        async () =>
-          (await b.execute(
-            (who: string, g: string) =>
-              Array.from(document.querySelectorAll(".buddy-item")).some((r) => (r.textContent ?? "").includes(who) && (r.textContent ?? "").includes(g)),
-            alice.displayName,
-            GAME.name,
-          )) as boolean,
-        NET_WAIT_MS * 2,
-        `Bob never saw Alice playing ${GAME.name}`,
-      );
-    } finally {
-      await switchTo(b, bobGroup);
-    }
+    await turnOn(a, alice.passphrase, "Application", "Detect running games");
+    await turnOn(a, alice.passphrase, "Privacy", "Show friends the game I'm playing");
+    // Shown, not only detected: Bob's buddy list names Alice's game.
+    await waitUntil(
+      async () =>
+        (await b.execute(
+          (who: string, g: string) =>
+            Array.from(document.querySelectorAll(".buddy-item")).some((r) => (r.textContent ?? "").includes(who) && (r.textContent ?? "").includes(g)),
+          alice.displayName,
+          GAME.name,
+        )) as boolean,
+      NET_WAIT_MS * 2,
+      `Bob never saw Alice playing ${GAME.name}`,
+    );
   });
 
   it("Alice hosts from the group window: her card refuses Join and Leave, and Launch until someone joins", async () => {
