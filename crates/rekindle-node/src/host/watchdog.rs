@@ -24,7 +24,7 @@ fn send(signal: Signal) -> std::io::Result<()> {
         Signal::Watchdog => sd_notify::NotifyState::Watchdog,
         Signal::WatchdogTrigger => sd_notify::NotifyState::WatchdogTrigger,
     };
-    sd_notify::notify(false, &[state])
+    sd_notify::notify(&[state])
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -58,8 +58,7 @@ fn notify(signal: Signal, name: &str) {
 #[cfg(target_os = "linux")]
 #[must_use]
 pub fn keepalive_interval() -> Option<Duration> {
-    let mut usec = 0;
-    sd_notify::watchdog_enabled(false, &mut usec).then(|| Duration::from_micros(usec) / 2)
+    sd_notify::watchdog_enabled().map(|duration| duration / 2)
 }
 
 /// No systemd outside Linux, so no watchdog expects pings.

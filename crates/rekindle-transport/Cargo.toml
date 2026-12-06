@@ -70,7 +70,6 @@ zeroize = { version = "1.9.0", features = [ "derive" ] }
 
 # Data structures
 bitflags = { version = "=2.13.1", features = [ "serde" ] }
-indexmap = "2"
 parking_lot = { workspace = true }
 
 # The safety number's scannable form as a QR code (plan E2.3); matrix
