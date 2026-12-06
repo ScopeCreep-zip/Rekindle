@@ -43,7 +43,4 @@ rekindle-types = { path = "../rekindle-types" }
 rekindle-utils = { path = "../rekindle-utils", features = [ "log-scrub", "paths" ] }
 
 [dev-dependencies]
-assert_cmd = "2"
-insta = "1"
 predicates = "3"
-tokio-test = "0.4"
