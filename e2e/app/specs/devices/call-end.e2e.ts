@@ -29,7 +29,7 @@ const app = (name: "alice" | "bob" | "carol"): Browser => multiRemoteBrowser.get
 
 /** The pid of `b`'s app, as the launcher that spawned it reports it. */
 function pidOf(b: Browser): number {
-  const pid = (b.requestedCapabilities as Record<string, unknown>)["rekindle:pid"];
+  const pid = ((b as unknown as WebdriverIO.Browser).requestedCapabilities as Record<string, unknown>)["rekindle:pid"];
   if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0) throw new Error("the launcher handed no rekindle:pid capability");
   return pid;
 }
