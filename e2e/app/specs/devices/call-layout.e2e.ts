@@ -35,7 +35,7 @@ describe("call window", () => {
     await openChat(browser, peers[0].displayName);
     await openOutgoingCallWindow(browser, peers[0].displayName);
     await shown(browser, ".active-call-controls");
-    await expect(await checkWindow(browser, CALL, { withData: true })).toEqual({});
+    await expect(await checkWindow(browser, CALL, { withData: true, pack: SHOW_VOICE_PACK.name })).toEqual({});
 
     await press(browser, await shown(browser, '[aria-label="Hang up"]'));
     await waitUntil(async () => !(await browser.getWindowHandles()).some((h) => h.startsWith("call-")), NET_WAIT_MS, "the call window stayed open after Hang up");
