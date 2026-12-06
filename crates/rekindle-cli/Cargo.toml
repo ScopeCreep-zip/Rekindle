@@ -41,6 +41,3 @@ rekindle-client = { path = "../rekindle-client" }
 rekindle-ipc = { path = "../rekindle-ipc" }
 rekindle-types = { path = "../rekindle-types" }
 rekindle-utils = { path = "../rekindle-utils", features = [ "log-scrub", "paths" ] }
-
-[dev-dependencies]
-predicates = "3"
