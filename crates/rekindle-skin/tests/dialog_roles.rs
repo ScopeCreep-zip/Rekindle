@@ -196,3 +196,30 @@ fn ini_packs_derive_the_roles_they_do_not_name() {
         }
     }
 }
+
+#[test]
+fn disabled_skin_tree_labels_pass_the_contrast_gate_in_every_builtin_variant() {
+    for pack in builtin::PACKS {
+        let pkg = package::read(pack.bytes).unwrap();
+        for variant in manifest::parse(&pkg).unwrap().variants {
+            let colors = tokens::parse(&variant.tokens, pkg.get(&variant.tokens).unwrap()).unwrap();
+            let base = Base::of(variant.base, variant.contrast);
+            let measured = access::measured(base, &resolve(ENTRIES, base, &colors));
+            let rows: Vec<_> = measured
+                .iter()
+                .filter(|pair| {
+                    pair.rule.contains("[data-skin-disabled-colour]")
+                        || pair.rule.contains("[aria-describedby=\"join-withdrawn\"]")
+                })
+                .collect();
+            assert_eq!(rows.len(), 3, "{}", pack.id);
+            for pair in &rows {
+                assert_eq!(
+                    (&*pair.fg, &*pair.ground),
+                    ("text.disabled", "bg.secondary")
+                );
+                assert!(pair.passes(), "{}: {pair:?}", pack.id);
+            }
+        }
+    }
+}

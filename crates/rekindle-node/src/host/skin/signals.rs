@@ -15,6 +15,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use rekindle_types::dto::skin_action::SkinAction;
 use rekindle_types::dto::skin_run::{CallTarget, SkinSelection};
 use rekindle_types::dto::skin_signals::{
     CommunityActionRefusal, DisableCause, DisableSignal, SkinSignalSet, EVERY_CAPABILITY,
@@ -329,14 +330,15 @@ pub(crate) fn compute(
             Selected::Community { community, .. }
                 if !world.community_views.contains_key(community) =>
             {
+                let withdrawal = world.withdrawn_communities.get(community);
+                let actions = MEMBER_ACTIONS
+                    .iter()
+                    .filter(|action| withdrawal.is_none() || **action != SkinAction::LeaveCommunity)
+                    .cloned()
+                    .collect();
                 Some(CommunityActionRefusal {
-                    actions: MEMBER_ACTIONS.to_vec(),
-                    reason: if world.withdrawn_communities.contains(community) {
-                        super::community::WITHDRAWN_ACTION
-                    } else {
-                        NOT_MEMBER
-                    }
-                    .into(),
+                    actions,
+                    reason: withdrawal.cloned().unwrap_or_else(|| NOT_MEMBER.into()),
                 })
             }
             _ => None,

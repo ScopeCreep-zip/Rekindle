@@ -30,6 +30,7 @@ const CommunityRightPanel: Component<{ vm: CommunityVm }> = (props) => {
             <Show when={vm.activeCommunity()}>
               {(community) => (
                 <MemberList
+                  membershipDenied={vm.joinWithdrawn()}
                   members={community().members}
                   state={community().membersState}
                   communityId={vm.selectedCommunityId()}
@@ -40,7 +41,7 @@ const CommunityRightPanel: Component<{ vm: CommunityVm }> = (props) => {
               )}
             </Show>
           </Match>
-          <Match when={vm.rightPanel() === "pins"}>
+          <Match when={vm.rightPanel() === "pins" && !vm.joinWithdrawn()}>
             <PinnedMessagesPanel
               pins={vm.pins()}
               messages={vm.channelMessages()}
@@ -52,7 +53,7 @@ const CommunityRightPanel: Component<{ vm: CommunityVm }> = (props) => {
               onJumpToMessage={vm.handleJumpToMessage}
             />
           </Match>
-          <Match when={vm.rightPanel() === "threadList"}>
+          <Match when={vm.rightPanel() === "threadList" && !vm.joinWithdrawn()}>
             <ThreadListPanel
               threads={communityState.channelThreads[vm.selectedChannelId()] ?? []}
               onSelectThread={(threadId) => {
@@ -63,7 +64,7 @@ const CommunityRightPanel: Component<{ vm: CommunityVm }> = (props) => {
               onClose={() => vm.setRightPanel("members")}
             />
           </Match>
-          <Match when={vm.rightPanel() === "thread"}>
+          <Match when={vm.rightPanel() === "thread" && !vm.joinWithdrawn()}>
             <ThreadPanel
               thread={vm.activeThread()}
               communityId={vm.selectedCommunityId()}

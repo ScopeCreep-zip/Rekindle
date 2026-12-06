@@ -61,6 +61,18 @@ pub(super) fn selection(
             s.notifies = Notifies::Subject;
         }
         LifecycleRequest::CommunityLeave { anchor } => {
+            if ctx
+                .resolve_community(anchor)
+                .is_err_and(|e| matches!(e, IpcResponse::Error { code: 404, .. }))
+                && ctx.communities.withdrawn_target(anchor).is_some()
+            {
+                s.subject = Subject::Named {
+                    name: "Withdrawn community".into(),
+                };
+                s.notifies = Notifies::Nobody;
+                s.reversibility = Reversibility::Never;
+                return Ok(());
+            }
             let (id, name) = community(ctx, anchor)?;
             s.escalations = leave_escalations(ctx, &id)?;
             s.facts.push(Fact::RejoinNeedsInvite);

@@ -258,6 +258,7 @@
 .community-leave-btn:hover	text	var(--color-xfire-danger-text)	--color-xfire-busy 25% over --color-xfire-bg-dark	1.0	false
 .community-sidebar-header	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
 .community-unread-badge	text	var(--color-xfire-accent-fg)	--color-xfire-accent	1.0	false
+.community-window :is(button, input)[aria-disabled="true"][aria-describedby="join-withdrawn"]	text	var(--color-xfire-text-disabled)	--color-xfire-bg-secondary	1.0	false
 .confirm-dialog-body	text	var(--color-xfire-text)	--color-xfire-bg-panel	1.0	false
 .consent-dialog-error	text	var(--color-xfire-danger-text)	--color-xfire-bg-panel	1.0	false
 .context-menu-header	text	var(--color-xfire-text-dim)	--color-xfire-bg-panel	1.0	false
@@ -964,6 +965,8 @@
 ::selection	text	var(--color-xfire-selection-text)	--color-xfire-input-selection-bg 99.9% over --color-xfire-input-bg	1.0	false
 :is(.form-btn-primary, .form-btn-secondary, .form-btn-danger, .skin-row-btn, .stage-panel-request-btn):is(:disabled, [aria-disabled="true"]):not(:focus-visible)	text	var(--color-xfire-text-disabled)	--color-xfire-accent 16% over --color-xfire-bg-tertiary	1.0	false
 :is(.form-btn-primary, .form-btn-secondary, .form-btn-danger, .skin-row-btn, .stage-panel-request-btn):is(:disabled, [aria-disabled="true"]):not(:focus-visible)	text	var(--color-xfire-text-disabled)	--color-xfire-bg-secondary	1.0	false
+:is(.skin-tree, .skin-reflow) .skin-tree-button[data-skin-role][aria-disabled="true"][data-skin-disabled-colour] > .skin-node-label	text	var(--color-xfire-text-disabled)	--color-xfire-bg-secondary	1.0	false
+:is(.skin-tree, .skin-reflow) .skin-tree-button[data-skin-role][aria-disabled="true"][data-skin-disabled-colour] > .skin-node-label .skin-node-label-text	text	var(--color-xfire-text-disabled)	--color-xfire-bg-secondary	1.0	false
 :is(.skin-tree, .skin-reflow) :is(.buddy-group-header-selected, .buddy-item-selected) :is(.buddy-group-name, .buddy-group-count, .buddy-name, .buddy-nickname, .buddy-game-info, .buddy-status-message, .buddy-last-seen, .buddy-request-state, .buddy-handshake-retrying)	text	var(--color-xfire-list-selection-text)	--color-xfire-list-selection-bg	1.0	false
 :is(.skin-tree, .skin-reflow) :is(.buddy-group-header-selected, .buddy-item-selected) :is(.buddy-group-name, .buddy-group-count, .buddy-name, .buddy-nickname, .buddy-game-info, .buddy-status-message, .buddy-last-seen, .buddy-request-state, .buddy-handshake-retrying)	text	var(--color-xfire-list-selection-text)	--color-xfire-list-selection-bg-inactive	1.0	false
 :root[data-window-focus="inactive"] ::selection	text	var(--color-xfire-input-text)	--color-xfire-input-selection-bg-inactive 99.9% over --color-xfire-input-bg	1.0	false

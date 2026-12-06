@@ -15,8 +15,7 @@ import {
 } from "solid-js";
 import { createStore, produce } from "solid-js/store";
 import { Dynamic } from "solid-js/web";
-import { handleOpenDocs, openSettingsTab } from "../../actions/app_menu.actions";
-import { dispatchSkinAction, registerShellRunner } from "../../actions/skin.actions";
+import { dispatchSkinAction } from "../../actions/skin.actions";
 import { skinLayoutMode, skinLayoutWidth } from "../../hooks/skin_layout";
 import { shownSkin } from "../../hooks/useSkin";
 import type { SkinSignalSet } from "../../ipc/commands/dto_skin_run";
@@ -69,6 +68,7 @@ import { useSlotRegister } from "./slots";
 import { buttonName, hostMenuName, LabelsAbove, TreeCtx, useTree } from "./tree_context";
 import { initialFire, keepPlace, placeKey, recordUi, restorePlace, restoreUi } from "./tree_memory";
 import type { TreePieces } from "./tree_pieces";
+import { registerTreeShellOps } from "./tree_shell_ops";
 
 /** One node, as the served role draws it and its triggers drive it
  *  (design §2.4, §2.6). */
@@ -206,7 +206,7 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
     },
     // Why it is disabled, in the Host's words (plan CR1): the reason the
     // window's served `disabledReasons` gives for the trigger's cause; the
-    // shell dims only a node with no disabled art of its own (`shell`).
+    // shell supplies a colour treatment when the pack supplies no disabled art.
     get "aria-describedby"() {
       return refusal.cause() === "communityMembership" ? "skin-community-action-reason" : undefined;
     },
@@ -229,6 +229,7 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
     onDblClick: (e: MouseEvent) => fire("doubleClick", e),
     onContextMenu: (e: MouseEvent) => fire("rightClick", e),
   };
+  const disabledColour = () => pressable() && disabled() && n().disabledBy !== "pack";
   // The same attributes (getters kept, so they stay reactive) plus a
   // button's role, focus, name and keyboard press.
   const buttonAttrs: Record<string, unknown> = Object.defineProperties(
@@ -252,6 +253,10 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
       enumerable: true,
     },
     class: { get: () => "skin-tree-button", enumerable: true },
+    "data-skin-disabled-colour": {
+      get: () => (disabledColour() ? "" : undefined),
+      enumerable: true,
+    },
     onKeyDown: {
       value: (e: KeyboardEvent) => {
         // The same actions, in the same order, as a click (keyPressRuns).
@@ -271,6 +276,9 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
       </LabelsAbove.Provider>
       <Show when={visibleLabel()}>{(visible) => <NodeLabelView label={visible()} />}</Show>
       <Show when={!label() ? served() : undefined}>{(s) => <ServedLabel served={s()} />}</Show>
+      <Show when={disabledColour() && !label() && !served()?.label && press()}>
+        {(action) => <NodeLabelView label={{ text: tree.label(action()) }} />}
+      </Show>
     </>
   );
   const menuOf = (): EngineMenu | undefined => {
@@ -502,35 +510,7 @@ const SkinTreeWindow: Component<{
     });
   });
 
-  // The operations the Host hands back that act on this tree.
-  onCleanup(
-    registerShellRunner((op, node) => {
-      switch (op.kind) {
-        case "setState":
-        case "showTile":
-        case "hideTile":
-        case "groupPage":
-          // A page is handled once set, views or not (false is for a press).
-          return treeOp(node, op as SkinAction) || op.kind === "groupPage";
-        case "showView":
-          if (treeOp(node, { kind: "showView", arg: op.arg })) return true;
-          if (op.arg === "options") {
-            openSettingsTab("application");
-            return true;
-          }
-          if (op.arg === "help") {
-            handleOpenDocs();
-            return true;
-          }
-          return false;
-        case "editName":
-          setNameEdits((c) => c + 1);
-          return true;
-        default:
-          return false;
-      }
-    })
-  );
+  onCleanup(registerTreeShellOps(treeOp, () => setNameEdits((c) => c + 1)));
 
   const menus = (menu: EngineMenu): MenuEntry[] =>
     props.shell.menus.menus.find((m) => m.menu === menu)?.items ?? [];
@@ -573,7 +553,7 @@ const SkinTreeWindow: Component<{
             const v = pageView(props.shell.root, a.arg.group, a.arg.page);
             if (v) return `Show ${v.replace(/([A-Z])/g, " $1").toLowerCase()}`;
           }
-          return actionLabel(a);
+          return actionLabel(a, props.shell.window);
         },
         served: () => flow()?.served,
         elsewhere: (id) => flow()?.elsewhere.has(id) ?? false,
@@ -599,9 +579,9 @@ const SkinTreeWindow: Component<{
           />
         )}
       </Show>
-        <span id="skin-community-action-reason" hidden>
-          {props.leftReason?.() ?? skinSignals()?.communityActionRefusal?.reason}
-        </span>
+      <span id="skin-community-action-reason" hidden>
+        {props.leftReason?.() ?? skinSignals()?.communityActionRefusal?.reason}
+      </span>
     </TreeCtx.Provider>
   );
 };

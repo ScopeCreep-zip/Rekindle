@@ -30,7 +30,7 @@ const CommunityModals: Component<{ vm: CommunityVm }> = (props) => {
         isOpen={vm.showJoinCommunity()}
         onClose={() => vm.setShowJoinCommunity(false)}
       />
-      <Show when={vm.activeCommunity()}>
+      <Show when={vm.activeCommunity() && !vm.joinWithdrawn()}>
         <CreateChannelModal
           isOpen={vm.showCreateChannel()}
           communityId={vm.selectedCommunityId()}
@@ -104,7 +104,7 @@ const CommunityModals: Component<{ vm: CommunityVm }> = (props) => {
           )}
         </Show>
       </Show>
-      <Show when={vm.renameTarget()}>
+      <Show when={!vm.joinWithdrawn() && vm.renameTarget()}>
         {(target) => (
           <RenameChannelModal
             isOpen={true}
@@ -115,7 +115,7 @@ const CommunityModals: Component<{ vm: CommunityVm }> = (props) => {
           />
         )}
       </Show>
-      <Show when={vm.renameCategoryTarget()}>
+      <Show when={!vm.joinWithdrawn() && vm.renameCategoryTarget()}>
         {(target) => (
           <RenameCategoryModal
             isOpen={true}
@@ -126,7 +126,11 @@ const CommunityModals: Component<{ vm: CommunityVm }> = (props) => {
           />
         )}
       </Show>
-      <Show when={vm.shouldShowOnboarding() && vm.activeCommunity()?.onboardingConfig}>
+      <Show
+        when={
+          !vm.joinWithdrawn() && vm.shouldShowOnboarding() && vm.activeCommunity()?.onboardingConfig
+        }
+      >
         {(config) => (
           <OnboardingWizard
             communityId={vm.selectedCommunityId()}

@@ -67,9 +67,68 @@ fn withdrawal_of(
     reason: rekindle_types::join_refusal::JoinRefusal,
     op: [u8; 32],
 ) -> CommunityWithdrawalView {
+    let reason_text = reason.withdrawn_text();
     CommunityWithdrawalView {
-        reason_text: reason.withdrawn_text(),
+        posting_disabled_reason: format!("Posting is disabled. {reason_text}"),
+        reason_text,
         op: hex::encode(op),
-        posting_disabled_reason: "Posting is disabled because the join was refused.".into(),
     }
+}
+
+impl super::HostGovernance {
+    /// Drop `id`'s store entry and tell every frontend, once, why: the one
+    /// step of each self-removal that ends our hold of a community
+    /// ([`HoldEnd`]). `Forgotten` (a leave, a Forget after a removal) is
+    /// device-scoped (`EventScope::Device`), so it reaches the buddy list,
+    /// every community window, the CLI and the TUI although the
+    /// community's subscription state is already torn down. A withdrawn
+    /// join publishes only `JoinWithdrawn` (desktop audience: every
+    /// post-login window): the buddy list and the TUI drop the community,
+    /// a community window holding it keeps it and shows the withdrawal. A
+    /// repeat for a community already gone is a no-op on every frontend.
+    pub(super) fn drop_community_entry(&self, id: &str, end: HoldEnd) {
+        let announced = end == HoldEnd::Left
+            && self
+                .ctx
+                .communities
+                .map()
+                .read()
+                .get(id)
+                .is_some_and(|state| state.departing);
+        self.ctx.communities.remove(id);
+        if !announced {
+            self.ctx.publish_event(end.event(id));
+        }
+    }
+
+    /// Dismiss the retained withdrawal locally, serialized with re-joins.
+    pub(crate) async fn leave_withdrawn(&self, id: &str) -> bool {
+        let lock = self.ctx.community_joins.of(id);
+        let _joining = lock.lock().await;
+        if !self.ctx.communities.dismiss_withdrawn(id) {
+            return false;
+        }
+        self.ctx.publish_event(HoldEnd::Left.event(id));
+        true
+    }
+}
+
+/// The retained window uses one refusal for every action requiring membership.
+/// The denial map also carries it for controls that read specific permissions.
+pub(super) fn project_withdrawal(
+    view: &mut rekindle_types::dto::community::CommunityView,
+    withdrawal: CommunityWithdrawalView,
+) {
+    use rekindle_types::dto::community_capability::{ChannelCapability, CommunityCapability};
+    view.denied = CommunityCapability::ALL
+        .into_iter()
+        .map(|cap| (cap, withdrawal.reason_text.clone()))
+        .collect();
+    for channel in &mut view.channels {
+        channel.denied = ChannelCapability::ALL
+            .into_iter()
+            .map(|cap| (cap, withdrawal.reason_text.clone()))
+            .collect();
+    }
+    view.withdrawn = Some(withdrawal);
 }

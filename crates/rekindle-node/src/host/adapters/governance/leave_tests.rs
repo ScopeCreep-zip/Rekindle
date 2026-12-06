@@ -150,7 +150,7 @@ async fn a_window_loading_after_a_withdrawal_still_reads_it() {
     assert_eq!(withdrawn.op, hex::encode([3; 32]));
     assert_eq!(
         withdrawn.posting_disabled_reason,
-        "Posting is disabled because the join was refused."
+        "Posting is disabled. This invite has already been used. Ask for a new invite."
     );
 
     host.ctx.communities.install_membership(&membership, None);
@@ -189,19 +189,16 @@ async fn read_community_views(
 }
 
 const CHANNEL: &str = "0123456789abcdef0123456789abcdef";
-const ACTION_REASON: &str = "This action is unavailable because the join was refused.";
+const ACTION_REASON: &str = "This invite has already been used. Ask for a new invite.";
 
-async fn withdraw_with_channel(host: &crate::host::Host) {
+async fn withdraw_with_channel(host: &crate::host::Host, reason: JoinRefusal) {
     let owner = create_ann(host).await.public_key;
     seed_registry_community(host, &owner).await;
-    host.ctx
-        .communities
-        .map()
-        .write()
-        .get_mut("c1")
-        .unwrap()
-        .channels
-        .push(
+    {
+        let mut communities = host.ctx.communities.map().write();
+        let community = communities.get_mut("c1").unwrap();
+        community.name = "Hall".into();
+        community.channels.push(
             serde_json::from_value(serde_json::json!({
                 "id": CHANNEL,
                 "name": "general",
@@ -209,11 +206,9 @@ async fn withdraw_with_channel(host: &crate::host::Host) {
             }))
             .unwrap(),
         );
+    }
     host.governance()
-        .forget_left_community(
-            "c1",
-            HoldEnd::JoinWithdrawn(JoinRefusal::InviteUsedUp, [3; 32]),
-        )
+        .forget_left_community("c1", HoldEnd::JoinWithdrawn(reason, [3; 32]))
         .await
         .unwrap();
 }
@@ -226,21 +221,41 @@ fn members_request(anchor: &str) -> CommunityRequest {
 
 #[tokio::test]
 async fn withdrawn_content_reads_return_a_withdrawn_result() {
+    for (cause, wording) in [
+        (JoinRefusal::InviteUsedUp, ACTION_REASON),
+        (
+            JoinRefusal::InviteNoLongerValid,
+            "This invite is no longer valid. Ask for a new invite.",
+        ),
+        (
+            JoinRefusal::InviteUnknown,
+            "This invite is not one the community knows. Ask for a new invite.",
+        ),
+        (
+            JoinRefusal::NotAdmitted,
+            "The community did not admit this join. Ask a member of the community.",
+        ),
+    ] {
+        assert_withdrawal(cause, wording).await;
+    }
+}
+
+async fn assert_withdrawal(cause: JoinRefusal, wording: &str) {
     let dir = tempfile::tempdir().unwrap();
     let host = offline_host(&dir).await;
-    withdraw_with_channel(&host).await;
+    withdraw_with_channel(&host, cause).await;
     let history = |request| CommunityRequest::Messages(request);
     for (request, reason) in [
         (
             members_request("c1"),
-            "Members are unavailable because the join was refused.",
+            format!("Members are unavailable. {wording}"),
         ),
         (
             history(ChannelMessageRequest::ChannelMessages {
                 channel: CHANNEL.into(),
                 limit: 50,
             }),
-            "Messages are unavailable because the join was refused.",
+            format!("Messages are unavailable. {wording}"),
         ),
         (
             history(ChannelMessageRequest::ChannelMessagesBefore {
@@ -249,7 +264,7 @@ async fn withdrawn_content_reads_return_a_withdrawn_result() {
                 before_timestamp: 1,
                 limit: 50,
             }),
-            "Messages are unavailable because the join was refused.",
+            format!("Messages are unavailable. {wording}"),
         ),
     ] {
         let response = host
@@ -261,22 +276,71 @@ async fn withdrawn_content_reads_return_a_withdrawn_result() {
         assert_eq!(data, serde_json::json!({ "withdrawn": reason }));
         assert_eq!(
             serde_json::from_value::<CommunityContentRead<serde_json::Value>>(data).unwrap(),
-            CommunityContentRead::Withdrawn {
-                withdrawn: reason.into()
-            }
+            CommunityContentRead::Withdrawn { withdrawn: reason }
         );
     }
+    let views = read_community_views(&host, LifecycleRequest::CommunityWindowViews).await;
+    let withdrawal = views[0].withdrawn.as_ref().expect("withdrawn view");
+    assert_eq!(withdrawal.reason_text, wording);
+    assert_eq!(
+        withdrawal.posting_disabled_reason,
+        format!("Posting is disabled. {wording}")
+    );
+    use rekindle_types::dto::community_capability::{ChannelCapability, CommunityCapability};
+    for capability in CommunityCapability::ALL {
+        assert_eq!(views[0].denied[&capability], wording);
+    }
+    for capability in ChannelCapability::ALL {
+        assert_eq!(views[0].channels[0].denied[&capability], wording);
+    }
+    assert_eq!(withdrawn_action_reason(&host).await, wording);
+    let info = host
+        .call(
+            Caller::shell(),
+            IpcRequest::Community(CommunityRequest::Lifecycle(
+                LifecycleRequest::CommunityInfo {
+                    anchor: views[0].name.clone(),
+                },
+            )),
+        )
+        .await;
+    assert!(matches!(info, IpcResponse::Error { code: 409, message, .. } if message == wording));
+    let leave = host
+        .call(
+            Caller::shell(),
+            IpcRequest::Community(CommunityRequest::Lifecycle(
+                LifecycleRequest::CommunityLeave {
+                    anchor: "c1".into(),
+                },
+            )),
+        )
+        .await;
+    let leave = match leave {
+        IpcResponse::IntentRequired(review) => {
+            host.call(
+                Caller::shell(),
+                IpcRequest::IntentCommit {
+                    intent_id: review.intent_id,
+                    proof: rekindle_types::intent::IntentProof::Commit,
+                },
+            )
+            .await
+        }
+        response => response,
+    };
+    assert!(matches!(leave, IpcResponse::Ok { .. }), "{leave:?}");
+    assert!(
+        read_community_views(&host, LifecycleRequest::CommunityWindowViews)
+            .await
+            .is_empty()
+    );
     host.shutdown().await.unwrap();
 }
 
-#[tokio::test]
-async fn a_withdrawn_community_window_projects_unavailable_actions() {
+async fn withdrawn_action_reason(host: &crate::host::Host) -> String {
     use crate::host::skin::{capability::Selected, signals};
     use rekindle_types::dto::{skin_action::SkinAction as A, skin_run::SkinSelection};
 
-    let dir = tempfile::tempdir().unwrap();
-    let host = offline_host(&dir).await;
-    withdraw_with_channel(&host).await;
     let world = signals::load_world(&host.ctx).await;
     let selection = SkinSelection::Community {
         community: "c1".into(),
@@ -290,7 +354,6 @@ async fn a_withdrawn_community_window_projects_unavailable_actions() {
         Selected::of(Some(&selection), None),
     );
     let refused = set.community_action_refusal.expect("action refusal");
-    assert_eq!(refused.reason, ACTION_REASON);
     for action in [
         A::VoiceChat,
         A::HostVoiceChat,
@@ -304,7 +367,11 @@ async fn a_withdrawn_community_window_projects_unavailable_actions() {
         assert!(refused.actions.contains(&action), "{action:?}");
     }
     assert!(!refused.actions.contains(&A::Close));
-    host.shutdown().await.unwrap();
+    assert!(!refused.actions.contains(&A::LeaveCommunity));
+    assert!(set
+        .can
+        .contains(&rekindle_types::dto::skin_action::Capability::LeaveCommunity));
+    refused.reason
 }
 
 #[tokio::test]

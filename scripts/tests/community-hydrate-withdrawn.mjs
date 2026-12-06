@@ -5,8 +5,8 @@ import { createServer } from "vite";
 
 const id = "withdrawn-community";
 const reasonText = "This invite has already been used. Ask for a new invite.";
-const membersReason = "Members are unavailable because the join was refused.";
-const messagesReason = "Messages are unavailable because the join was refused.";
+const membersReason = `Members are unavailable. ${reasonText}`;
+const messagesReason = `Messages are unavailable. ${reasonText}`;
 const channel = "general";
 const stubRoot = "https://community-hydrate.test/";
 const stubs = {
@@ -16,11 +16,11 @@ const stubs = {
   `,
   "../ipc/avatar": "export async function fetchAvatarUrl() { return null; }",
   "./channels": "export function handleLoadUnreadCounts() {}",
-  "toasts": `
+  toasts: `
     export const toasts = [];
     export function addToast(message, type) { toasts.push({ message, type }); }
   `,
-  "commands": `
+  commands: `
     let failure;
     export function failReads(message) { failure = message; }
     function withdrawn(reason) {
@@ -37,7 +37,7 @@ const stubs = {
         withdrawn: {
           reasonText: ${JSON.stringify(reasonText)},
           op: "11".repeat(32),
-          postingDisabledReason: "Posting is disabled because the join was refused.",
+          postingDisabledReason: ${JSON.stringify(`Posting is disabled. ${reasonText}`)},
         },
       }],
       getCommunityMembers: async () => withdrawn(${JSON.stringify(membersReason)}),
@@ -77,7 +77,9 @@ before(async () => {
         enforce: "pre",
         resolveId(source, importer) {
           const hydrate = importer?.endsWith("/src/stores/hydrate.ts");
-          const action = /\/src\/actions\/community\/(lifecycle|messages)\.ts$/.test(importer ?? "");
+          const action = /\/src\/actions\/community\/(lifecycle|messages)\.ts$/.test(
+            importer ?? ""
+          );
           const key = source.endsWith("/ipc/commands")
             ? "commands"
             : source.endsWith("/stores/toast.store")

@@ -1,6 +1,4 @@
-//! A community window's reads on the Host (plan E3.1 D1b), both modes:
-//! every joined community with its channels, categories and roles, and one
-//! community's member list over the stored roster and the online overlay.
+//! Host projections of community windows, rosters and online presence.
 
 use std::collections::HashMap;
 
@@ -17,9 +15,11 @@ use rekindle_types::presence::SessionLocation;
 use rekindle_skin::role_tag::SkinGrounds;
 
 use super::capability_words::{channel_view_denied, joined_pseudonym};
-use super::{HoldEnd, HostGovernance};
+use super::HostGovernance;
 use crate::host::adapters::presence::view as beat_view;
 use crate::host::community::{display_role_name, CommunityState, RoleDefinition};
+
+mod withdrawal;
 
 pub(super) fn role_position_label(id: RoleId, position: u32) -> String {
     if id == OWNER_ROLE_ID && position == OWNER_ROLE_POSITION {
@@ -462,19 +462,6 @@ impl HostGovernance {
             .map(PseudonymKey::from_hex_lossy)
             .and_then(|me| self.ctx.communities.member_card(&c.id, &me));
         community_view(c, own_card_view(c, card), now, shown)
-    }
-
-    /// Capture the withdrawal's last view while the community is still held.
-    pub(super) async fn withdrawal_view(&self, id: &str, end: HoldEnd) -> Option<CommunityView> {
-        let withdrawal = end.withdrawal()?;
-        let mut view = {
-            let shown = self.ctx.skin.grounds.get();
-            let held = self.ctx.communities.map().read();
-            self.project(held.get(id)?, self.ctx.clock.now_secs(), shown.as_deref())
-        };
-        view.withdrawn = Some(withdrawal);
-        view.op_publications = op_publications(&self.ctx, id).await;
-        Some(view)
     }
 
     /// `community`'s members by display name: the stored roster, each

@@ -27,6 +27,7 @@ import {
   type Role,
   type RoleTagColours,
 } from "../../stores/community.store";
+import { communityControl } from "../../utils/denied";
 import { focusAs, keyboardLast } from "../../utils/focus_visible";
 import { rovingList } from "../../utils/roving_list";
 import SkinGlyph from "../common/SkinGlyph";
@@ -40,6 +41,7 @@ interface MemberListProps {
   /** Whether `members` is the Host's list yet; until then no count or rows are shown. */
   state: MembersState;
   communityId: string;
+  membershipDenied: string | null;
   roles: Role[];
   myPseudonymKey: string | null;
   onOpenRoles: (member: string) => void;
@@ -85,6 +87,7 @@ const MemberList: Component<MemberListProps> = (props) => {
 
   createEffect(() => {
     const communityId = props.communityId;
+    if (props.membershipDenied !== null) return;
     void loadCommunityBlocks(communityId).then((set) => {
       if (props.communityId === communityId) setBlocked(set);
     });
@@ -379,7 +382,7 @@ const MemberList: Component<MemberListProps> = (props) => {
       }}
     >
       <div class="member-list-header">
-        <Show when={props.state === "known"} fallback="Members">
+        <Show when={props.state === "known" && props.membershipDenied === null} fallback="Members">
           Members — {props.members.length}
         </Show>
       </div>
@@ -402,11 +405,13 @@ const MemberList: Component<MemberListProps> = (props) => {
           class="member-search-input"
           type="text"
           placeholder="Search..."
+          aria-label="Search members"
+          {...communityControl(props.membershipDenied, "Search members", props.membershipDenied)}
           value={searchQuery()}
           onInput={(e) => setSearchQuery(e.currentTarget.value)}
         />
       </div>
-      <For each={filteredMembers()}>
+      <For each={props.membershipDenied === null ? filteredMembers() : []}>
         {(member) => (
           <>
             <Show when={groupHeads().get(member.pseudonymKey)}>
@@ -422,7 +427,7 @@ const MemberList: Component<MemberListProps> = (props) => {
       </For>
       <CommunityProfileEditor
         communityId={props.communityId}
-        isOpen={editingProfile()}
+        isOpen={editingProfile() && props.membershipDenied === null}
         onClose={() => setEditingProfile(false)}
       />
     </div>

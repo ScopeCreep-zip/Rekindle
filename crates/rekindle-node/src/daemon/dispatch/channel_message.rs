@@ -182,9 +182,9 @@ pub(crate) async fn handle_read(
     if !state.can_query() {
         return state_error(state, "query");
     }
-    let withdrawn = || {
+    let withdrawn = |reason| {
         IpcResponse::ok(&CommunityContentRead::<ChannelMessageView>::Withdrawn {
-            withdrawn: "Messages are unavailable because the join was refused.".into(),
+            withdrawn: format!("Messages are unavailable. {reason}"),
         })
     };
     let (community_id, channel, before, limit) = match request {
@@ -194,11 +194,10 @@ pub(crate) async fn handle_read(
                     ctx, &channel,
                 )
             else {
-                return if ctx.communities.is_withdrawn_channel(&channel) {
-                    withdrawn()
-                } else {
-                    IpcResponse::error(404, "Channel not found.")
-                };
+                return ctx
+                    .communities
+                    .withdrawn_channel_reason(&channel)
+                    .map_or_else(|| IpcResponse::error(404, "Channel not found."), withdrawn);
             };
             (community_id, channel, None, limit)
         }
@@ -209,10 +208,11 @@ pub(crate) async fn handle_read(
             limit,
         } => match ctx.resolve_community(&community) {
             Ok(membership) => (membership.anchor, channel, Some(before_timestamp), limit),
-            Err(IpcResponse::Error { code: 404, .. })
-                if ctx.communities.is_withdrawn(&community) =>
-            {
-                return withdrawn();
+            Err(e @ IpcResponse::Error { code: 404, .. }) => {
+                return ctx
+                    .communities
+                    .withdrawn_target(&community)
+                    .map_or(e, |(_, reason)| withdrawn(reason));
             }
             Err(e) => return e,
         },
@@ -222,8 +222,8 @@ pub(crate) async fn handle_read(
     let result = channel_adapter
         .history(&community_id, &channel, before, limit)
         .await;
-    if ctx.communities.is_withdrawn(&community_id) {
-        return withdrawn();
+    if let Some(reason) = ctx.communities.withdrawn_reason(&community_id) {
+        return withdrawn(reason);
     }
     use rekindle_channel::error::ChannelError;
     match result {

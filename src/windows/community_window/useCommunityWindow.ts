@@ -123,6 +123,20 @@ export function useCommunityWindow() {
     }
   });
 
+  createEffect(
+    on(s.joinWithdrawn, (reason) => {
+      if (!reason) return;
+      setShowServers(false);
+      setShowEvents(false);
+      setShowWelcomeForCommunity(null);
+      setRightPanel("members");
+      setActiveThread(null);
+      setPins([]);
+      s.setEditingTopic(false);
+      setShowSearch(false);
+    })
+  );
+
   // Our typing, per composer edit (plan E3.4 S9): the Host re-sends,
   // throttles and stops it, and ends it when the message goes out.
   function handleDraftChanged(body: string): void {
@@ -173,6 +187,7 @@ export function useCommunityWindow() {
   }
 
   async function handleTogglePins(): Promise<void> {
+    if (s.joinWithdrawn()) return;
     if (rightPanel() === "pins") {
       setRightPanel("members");
       return;
@@ -181,6 +196,12 @@ export function useCommunityWindow() {
     const channelId = selectedChannelId();
     if (!communityId || !channelId) return;
     const result = await handleGetChannelPins(communityId, channelId);
+    if (
+      s.joinWithdrawn() ||
+      selectedCommunityId() !== communityId ||
+      selectedChannelId() !== channelId
+    )
+      return;
     setPins(result);
     setRightPanel("pins");
   }
@@ -360,7 +381,7 @@ export function useCommunityWindow() {
   });
 
   function searchShortcutHandler(e: KeyboardEvent): void {
-    if (s.leftReason()) return;
+    if (s.leftReason() || s.joinWithdrawn()) return;
     // Architecture §23 — accept both Cmd/Ctrl-F (legacy chat-app
     // muscle memory) and Cmd/Ctrl-K (Slack/Linear-style command
     // palette key) so users land on the search overlay regardless of

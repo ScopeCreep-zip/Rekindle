@@ -27,6 +27,7 @@ import {
   joinCommunity,
   logOut,
   newUser,
+  openCommunity,
   servedSkinShown,
   type User,
   unlock,
@@ -39,9 +40,23 @@ const COMMUNITY = `Refusal Hall ${Date.now() % 100000}`;
 /** The Host's words for an invite whose one use is taken. */
 const USED_UP = "This invite has already been used";
 const WITHDRAWAL = `${USED_UP}. Ask for a new invite.`;
-const ACTION_REASON = "This action is unavailable because the join was refused.";
-const MEMBERS_REASON = "Members are unavailable because the join was refused.";
-const MESSAGES_REASON = "Messages are unavailable because the join was refused.";
+const ACTION_REASON = WITHDRAWAL;
+const POSTING_REASON = `Posting is disabled. ${WITHDRAWAL}`;
+const MEMBERS_REASON = `Members are unavailable. ${WITHDRAWAL}`;
+const MESSAGES_REASON = `Messages are unavailable. ${WITHDRAWAL}`;
+
+async function expectWithdrawalBanner(): Promise<void> {
+  await waitUntil(
+    async () =>
+      (
+        (await browser.execute(
+          () => document.querySelector(".removal-banner-text")?.textContent ?? ""
+        )) as string
+      ).includes(USED_UP),
+    NET_WAIT_MS * 2,
+    "the community window never showed the withdrawal in place"
+  );
+}
 
 async function expectWithdrawnPanels(): Promise<void> {
   await byText(browser, ".community-members-withdrawn", MEMBERS_REASON, NET_WAIT_MS);
@@ -53,15 +68,60 @@ async function expectWithdrawnPanels(): Promise<void> {
 
   // These are the pack's bottom-bar actions. Profile opens community info.
   for (const id of ["ChatButtonCall", "ButtonMute", "ButtonJoinGame", "ButtonInfo"]) {
-    const button = await shown(browser, `.skin-tree [data-skin-node="${id}"]`, NET_WAIT_MS);
+    const button = await shown(
+      browser,
+      `:is(.skin-tree, .skin-reflow) [data-skin-node="${id}"]`,
+      NET_WAIT_MS
+    );
     await expect(button).toHaveAttribute("aria-disabled", "true");
     await expect(button).toHaveAttribute("data-state", "disabled");
     await expect(button).toHaveAttribute("title", ACTION_REASON);
+    expect(
+      await browser.execute((nodeId: string) => {
+        const node = document.querySelector(`[data-skin-node="${nodeId}"]`);
+        if (!(node instanceof HTMLElement)) throw new Error("Skin control missing");
+        if (node.dataset.disabledBy === "pack") {
+          const paint = () =>
+            [node, ...node.querySelectorAll("[data-skin-node]")].flatMap((part) =>
+              ["", "::before", "::after"].map(
+                (pseudo) => getComputedStyle(part, pseudo || null).backgroundImage
+              )
+            );
+          const disabled = paint();
+          node.removeAttribute("data-state");
+          const enabled = paint();
+          node.dataset.state = "disabled";
+          return disabled.some((image, index) => image !== enabled[index]);
+        }
+        const label = node.querySelector(".skin-node-label");
+        if (!label) throw new Error("Disabled skin control label missing");
+        const probe = document.createElement("span");
+        probe.style.color = "var(--color-xfire-text-disabled)";
+        node.append(probe);
+        const matches = getComputedStyle(label).color === getComputedStyle(probe).color;
+        probe.remove();
+        return matches && Number(getComputedStyle(node).opacity) === 1;
+      }, id)
+    ).toBe(true);
     const descriptionId = await button.getAttribute("aria-describedby");
     expect(descriptionId).toBeTruthy();
     const description = await browser.$(`[id="${descriptionId}"]`);
     expect(await description.getProperty("textContent")).toBe(ACTION_REASON);
   }
+  for (const selector of [
+    ".channel-topic",
+    ".community-settings-btn",
+    ".channel-create-category-btn",
+    ".member-search-input",
+  ]) {
+    const control = await shown(browser, selector, NET_WAIT_MS);
+    await expect(control).toHaveAttribute("aria-disabled", "true");
+    await expect(control).toHaveAttribute("title", ACTION_REASON);
+    await expect(control).toHaveAttribute("aria-describedby", "join-withdrawn");
+    await expect(await browser.$("#join-withdrawn")).toHaveText(ACTION_REASON);
+  }
+  await expect(await browser.$("button.community-leave-btn=Leave")).toBeEnabled();
+  await expectPostingDisabled(POSTING_REASON);
 }
 
 describe("a join the inviter refuses after it returned is withdrawn, in the Host's words", function () {
@@ -101,13 +161,33 @@ describe("a join the inviter refuses after it returned is withdrawn, in the Host
   });
 
   it("Ari unlocks: his retried join is refused, the community leaves his list and the Host's words show once", async () => {
+    const [cara] = peers;
+    await cara.pause();
     await unlock(browser, me);
     await recordToasts(browser);
     const buddy = await browser.getWindowHandle();
-    await byText(browser, ".toast-message", WITHDRAWAL, NET_WAIT_MS * 2);
-    await shot("withdrawn-notice");
+    await openCommunity(browser, COMMUNITY);
+    const liveWindow = await browser.getWindowHandle();
+    await recordToasts(browser);
+    await browser.switchToWindow(buddy);
+    await Promise.all([
+      cara.resume(),
+      (async () => {
+        await byText(browser, ".toast-message", WITHDRAWAL, NET_WAIT_MS * 2);
+        await shot("withdrawn-notice");
+      })(),
+    ]);
 
-    // Open only after the Host withdraws the join so the window must hydrate
+    await browser.switchToWindow(liveWindow);
+    await expectWithdrawalBanner();
+    await expectWithdrawnPanels();
+    await shot("withdrawn-from-open-window");
+    expect(await toasts(browser)).not.toContain("Failed to load messages");
+    expect(await toasts(browser)).not.toContain("Failed to load members");
+    await browser.closeWindow();
+    await browser.switchToWindow(buddy);
+
+    // Reopen after the Host withdraws the join so the window must hydrate
     // the banner from the snapshot. The joined list has already lost the row.
     await browser.execute(async (communityId: string) => {
       const w = window as unknown as {
@@ -122,36 +202,16 @@ describe("a join the inviter refuses after it returned is withdrawn, in the Host
     await recordToasts(browser);
     await shown(browser, ".community-sidebar", NET_WAIT_MS);
     await servedSkinShown(browser);
-    await waitUntil(
-      async () =>
-        (
-          (await browser.execute(
-            () => document.querySelector(".removal-banner-text")?.textContent ?? ""
-          )) as string
-        ).includes(USED_UP),
-      NET_WAIT_MS * 2,
-      "the community window never showed the withdrawal in place"
-    );
+    await expectWithdrawalBanner();
     await expectWithdrawnPanels();
     await shot("withdrawn-in-place");
     await shot("withdrawn-panels-and-controls");
     await browser.pause(5000);
     const kept = await browser.execute(
-      (n: string, refusal: string) => {
-        // The composer exposes its disabled reason in attributes as well as visible text.
-        const surface = [
-          document.body.innerText,
-          ...Array.from(
-            document.querySelectorAll("[placeholder], [title], [aria-description]")
-          ).flatMap((element) =>
-            ["placeholder", "title", "aria-description"].map(
-              (name) => element.getAttribute(name) ?? ""
-            )
-          ),
-        ];
+      (n: string) => {
         return {
           banner: document.querySelector(".removal-banner-text")?.textContent ?? "",
-          refusalCount: surface.reduce((count, text) => count + text.split(refusal).length - 1, 0),
+          refusalCount: document.querySelectorAll(".removal-banner-text").length,
           keyPending: document.querySelector(".key-pending-notice:not(.catch-up-notice)") !== null,
           redundantVerdict: Array.from(
             document.querySelectorAll(".governance-publication-failed")
@@ -163,8 +223,7 @@ describe("a join the inviter refuses after it returned is withdrawn, in the Host
           ),
         };
       },
-      COMMUNITY.slice(0, 24),
-      USED_UP
+      COMMUNITY.slice(0, 24)
     );
     await shot("withdrawn-in-place-later");
     expect(kept.banner).toBe(WITHDRAWAL);
@@ -176,8 +235,8 @@ describe("a join the inviter refuses after it returned is withdrawn, in the Host
     await expect(await browser.$(".community-device-status")).not.toExist();
     await expect(await browser.$(".catch-up-op=Leave")).not.toExist();
     expect(await browser.$$("button.community-leave-btn=Leave")).toHaveLength(1);
-    await expect(await browser.$("button.community-leave-btn=Leave")).toBeDisabled();
-    await expectPostingDisabled("Posting is disabled because the join was refused.");
+    await expect(await browser.$("button.community-leave-btn=Leave")).toBeEnabled();
+    await expectPostingDisabled(POSTING_REASON);
     expect(kept.held).toBe(true);
     await browser.switchToWindow(buddy);
     await communitiesTab(browser);

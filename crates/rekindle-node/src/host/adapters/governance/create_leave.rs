@@ -447,31 +447,6 @@ impl HostGovernance {
         Ok(())
     }
 
-    /// Drop `id`'s store entry and tell every frontend, once, why: the one
-    /// step of each self-removal that ends our hold of a community
-    /// ([`HoldEnd`]). `Forgotten` (a leave, a Forget after a removal) is
-    /// device-scoped (`EventScope::Device`), so it reaches the buddy list,
-    /// every community window, the CLI and the TUI although the
-    /// community's subscription state is already torn down. A withdrawn
-    /// join publishes only `JoinWithdrawn` (desktop audience: every
-    /// post-login window): the buddy list and the TUI drop the community,
-    /// a community window holding it keeps it and shows the withdrawal. A
-    /// repeat for a community already gone is a no-op on every frontend.
-    fn drop_community_entry(&self, id: &str, end: HoldEnd) {
-        let announced = end == HoldEnd::Left
-            && self
-                .ctx
-                .communities
-                .map()
-                .read()
-                .get(id)
-                .is_some_and(|state| state.departing);
-        self.ctx.communities.remove(id);
-        if !announced {
-            self.ctx.publish_event(end.event(id));
-        }
-    }
-
     /// Gossip our departure (or our quit's hint) to the mesh before the
     /// teardown, every peer's send awaited
     /// ([`Self::send_to_mesh_awaited`]).

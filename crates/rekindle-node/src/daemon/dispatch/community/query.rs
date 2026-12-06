@@ -110,6 +110,12 @@ pub(crate) async fn handle_info(
     }
     let membership = match ctx.resolve_community(anchor) {
         Ok(m) => m,
+        Err(e @ IpcResponse::Error { code: 404, .. }) => {
+            return match ctx.communities.withdrawn_target(anchor) {
+                Some((_, reason)) => IpcResponse::error(409, reason),
+                None => e,
+            };
+        }
         Err(e) => return e,
     };
     let mut detail = held_detail(ctx, &membership);
@@ -209,23 +215,26 @@ pub(crate) async fn handle_members(
     if !state.can_query() {
         return state_error(state, "query");
     }
-    let withdrawn = || {
+    let withdrawn = |reason| {
         IpcResponse::ok(&CommunityContentRead::<CommunityMemberView>::Withdrawn {
-            withdrawn: "Members are unavailable because the join was refused.".into(),
+            withdrawn: format!("Members are unavailable. {reason}"),
         })
     };
     let membership = match ctx.resolve_community(anchor) {
         Ok(m) => m,
-        Err(IpcResponse::Error { code: 404, .. }) if ctx.communities.is_withdrawn(anchor) => {
-            return withdrawn();
+        Err(e @ IpcResponse::Error { code: 404, .. }) => {
+            return ctx
+                .communities
+                .withdrawn_target(anchor)
+                .map_or(e, |(_, reason)| withdrawn(reason));
         }
         Err(e) => return e,
     };
     let result = crate::daemon::dispatch::adapter(ctx)
         .community_members(&membership.anchor)
         .await;
-    if ctx.communities.is_withdrawn(&membership.anchor) {
-        return withdrawn();
+    if let Some(reason) = ctx.communities.withdrawn_reason(&membership.anchor) {
+        return withdrawn(reason);
     }
     match result {
         Ok(members) => IpcResponse::ok(&CommunityContentRead::Rows(members)),
