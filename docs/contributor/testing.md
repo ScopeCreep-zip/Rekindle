@@ -233,7 +233,7 @@ handshake. Look for `[cross] <step> ok|fail at=<UTC ms> took=<ms> <detail>` in e
 terminal and screenshots under `e2e/app/out/shots/` on each machine.
 
 Every message, request, post and edit carries its sender's send time
-(` t=<epoch ms>`). The receiving machine measures each hop from that
+(`t=<epoch ms>`, after a space). The receiving machine measures each hop from that
 time and prints `[latency] <hop> <ms> deadline=<ms> target=350ms`
 (`e2e/app/cross-latency.ts`). Both machines must keep NTP time. The
 deadlines are fail lines above the 50–350 ms delivery target
