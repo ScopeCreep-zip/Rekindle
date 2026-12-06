@@ -448,18 +448,18 @@ impl View for ChannelWatchView {
                     );
                 }
             }
-            CommandResult::CommunityMembersLoaded { community, members } => {
-                if community == self.community {
-                    use crate::components::peer_list::PeerEntry;
-                    self.message_list.set_names(
-                        members
-                            .iter()
-                            .map(|m| (m.pseudonym_key.clone(), m.display_name.clone()))
-                            .collect(),
-                    );
-                    self.peer_list
-                        .set_members(members.into_iter().map(PeerEntry::from).collect());
-                }
+            CommandResult::CommunityMembersLoaded { community, members }
+                if community == self.community =>
+            {
+                use crate::components::peer_list::PeerEntry;
+                self.message_list.set_names(
+                    members
+                        .iter()
+                        .map(|m| (m.pseudonym_key.clone(), m.display_name.clone()))
+                        .collect(),
+                );
+                self.peer_list
+                    .set_members(members.into_iter().map(PeerEntry::from).collect());
             }
             _ => {}
         }

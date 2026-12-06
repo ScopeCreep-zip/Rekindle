@@ -80,7 +80,7 @@ pub(crate) fn imported(outcome: Outcome) -> Imported {
         Outcome::Passed(i) => i,
         Outcome::Draft(d) => {
             assert!(d.unsettled.is_none(), "unsettled: {:?}", d.unsettled);
-            assert!(!d.failures.is_empty());
+            assert_ne!(d.failures.len(), 0);
             d.suggested.expect("a draft with every failure suggested")
         }
     }
@@ -140,7 +140,7 @@ fn a_minimal_theme_validates_with_its_dialog_pairs_measured() {
     validate::run(&i.canonical.bytes).unwrap();
     let package = crate::package::read(&i.canonical.bytes).unwrap();
     let m = crate::manifest::parse(&package).unwrap();
-    assert!(!m.variants.is_empty());
+    assert_ne!(m.variants.len(), 0);
     for v in &m.variants {
         let base = Base::of(v.base, v.contrast);
         let file = package.get(&v.tokens).unwrap();

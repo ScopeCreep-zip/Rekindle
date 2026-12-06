@@ -283,7 +283,7 @@ impl HostFriends {
 
 /// How long a paced or missed code-slot roll waits before it is attempted
 /// again (plan RV2e).
-pub(crate) const CODE_ROLL_RETRY: std::time::Duration = std::time::Duration::from_secs(60 * 60);
+pub(crate) const CODE_ROLL_RETRY: std::time::Duration = std::time::Duration::from_hours(1);
 
 /// Roll our code's slot `slot` that took a write, within the roll budget;
 /// a paced or missed roll is attempted again after [`CODE_ROLL_RETRY`],

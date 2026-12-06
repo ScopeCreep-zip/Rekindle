@@ -22,6 +22,7 @@
 mod attach;
 mod busy;
 mod clock;
+mod fault_state;
 mod faults;
 mod flight;
 mod idle;

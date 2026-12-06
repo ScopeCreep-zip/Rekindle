@@ -531,7 +531,7 @@ impl View for DmInboxView {
             }
 
             self.threads
-                .sort_by(|a, b| b.last_message_at.cmp(&a.last_message_at));
+                .sort_by_key(|row| std::cmp::Reverse(row.last_message_at));
         }
         Ok(())
     }
@@ -544,7 +544,7 @@ impl View for DmInboxView {
         if let CommandResult::DmInboxLoaded { threads } = result {
             self.threads = threads;
             self.threads
-                .sort_by(|a, b| b.last_message_at.cmp(&a.last_message_at));
+                .sort_by_key(|row| std::cmp::Reverse(row.last_message_at));
             if !self.threads.is_empty() && self.thread_list_state.selected().is_none() {
                 self.thread_list_state.select(Some(0));
             }

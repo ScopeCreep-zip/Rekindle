@@ -297,26 +297,22 @@ impl CommunityStore {
     /// S7d-keys.9), so a ring move that finished after the leave's
     /// `release_watch_ring` leaks no lease.
     pub fn take_leases(&self, community_id: &str) -> (CommunityLeases, Vec<LeaseId>) {
-        self.map
-            .write()
-            .get_mut(community_id)
-            .map(|c| {
-                (
-                    std::mem::take(&mut c.leases),
-                    std::mem::take(&mut c.watch_ring)
-                        .into_values()
-                        .chain(std::mem::take(&mut c.removal_watch).into_values())
-                        .chain(c.key_drop.take().map(|(_, lease)| lease))
-                        .chain(c.own_record_watch.take().map(|(_, lease)| lease))
-                        .chain(
-                            std::mem::take(&mut c.join_inboxes)
-                                .into_values()
-                                .map(|watch| watch.lease()),
-                        )
-                        .collect(),
-                )
-            })
-            .unwrap_or_default()
+        self.map.write().get_mut(community_id).map_or_default(|c| {
+            (
+                std::mem::take(&mut c.leases),
+                std::mem::take(&mut c.watch_ring)
+                    .into_values()
+                    .chain(std::mem::take(&mut c.removal_watch).into_values())
+                    .chain(c.key_drop.take().map(|(_, lease)| lease))
+                    .chain(c.own_record_watch.take().map(|(_, lease)| lease))
+                    .chain(
+                        std::mem::take(&mut c.join_inboxes)
+                            .into_values()
+                            .map(|watch| watch.lease()),
+                    )
+                    .collect(),
+            )
+        })
     }
 
     /// The community's segment descriptors (empty for an unknown one).

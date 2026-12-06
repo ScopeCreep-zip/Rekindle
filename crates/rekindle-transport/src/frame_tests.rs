@@ -51,7 +51,7 @@ fn empty_payload_roundtrip() {
     let frame = encode(TypeId::CommunityLeave, &[]).unwrap();
     let (tid, payload) = decode(&frame).unwrap();
     assert_eq!(tid, TypeId::CommunityLeave);
-    assert!(payload.is_empty());
+    assert_eq!(payload.len(), 0);
 }
 
 #[test]

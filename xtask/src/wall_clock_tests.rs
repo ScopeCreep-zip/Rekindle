@@ -69,5 +69,8 @@ fn ignores_test_code() {
     let src = "use std::time::Instant;
                    #[cfg(test)] mod tests { fn t() { std::time::Instant::now(); } }
                    #[test] fn t2() { Instant::now(); }";
-    assert!(scan("crates/x/src/a.rs", src).is_empty());
+    assert_eq!(
+        scan("crates/x/src/a.rs", src),
+        [] as [std::string::String; 0]
+    );
 }

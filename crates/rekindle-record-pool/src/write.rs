@@ -12,7 +12,10 @@ use tokio::sync::{oneshot, Mutex as AsyncMutex};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
-use super::{durable::WriteBudget, Admit, RecordPool};
+use super::{
+    durable::{ScopedWrite, WriteBudget},
+    Admit, RecordPool,
+};
 
 const WRITE_FAILURE_THRESHOLD: u32 = 2;
 const BACKOFF_BASE_MS: u64 = 250;
@@ -34,6 +37,7 @@ pub(super) enum WriteMode {
     Plain,
     Republished,
     Durable,
+    Scoped(Arc<ScopedWrite>),
     Initial(Arc<WriteBudget>),
     Repush(Arc<WriteBudget>),
 }
@@ -181,11 +185,22 @@ impl RecordPool {
             if *admit == Admit::Draining {
                 return Err(PortError::Closed);
             }
-            let stop = self.waits.lock().clone();
+            let scoped = match &mode {
+                WriteMode::Scoped(scoped) => Some(Arc::clone(scoped)),
+                WriteMode::Repush(budget) => budget.scoped.clone(),
+                _ => None,
+            };
+            let stop = scoped
+                .as_ref()
+                .map_or_else(|| self.waits.lock().clone(), |scoped| scoped.stop.clone());
             let (mode, durable, enqueue) = match mode {
-                WriteMode::Durable => {
-                    let (budget, result, enqueue) =
-                        self.begin_durable((key.clone(), subkey), data.clone(), writer.clone());
+                WriteMode::Durable | WriteMode::Scoped(_) => {
+                    let (budget, result, enqueue) = self.begin_durable(
+                        (key.clone(), subkey),
+                        data.clone(),
+                        writer.clone(),
+                        scoped,
+                    );
                     (
                         WriteMode::Initial(Arc::clone(&budget)),
                         Some((budget, result)),
@@ -238,11 +253,18 @@ impl RecordPool {
     ) -> Result<SetOutcome, PortError> {
         tokio::select! {
             biased;
-            result = result.wait_for(Option::is_some) => {
+            result = result.wait_for(|outcome| {
+                outcome.as_ref().is_some_and(|outcome| {
+                    budget.scoped.is_none()
+                        || !matches!(outcome, Ok(SetOutcome::Offline | SetOutcome::Unconfirmed))
+                })
+            }) => {
                 result.ok().and_then(|outcome| outcome.clone()).unwrap_or(Err(PortError::Closed))
             }
             () = stop.cancelled() => Err(PortError::Closed),
-            () = tokio::time::sleep_until(budget.deadline) => Ok(SetOutcome::Unconfirmed),
+            () = tokio::time::sleep_until(budget.deadline), if budget.scoped.is_none() => {
+                Ok(SetOutcome::Unconfirmed)
+            },
         }
     }
 

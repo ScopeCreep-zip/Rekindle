@@ -40,7 +40,9 @@ fn sheet_value(e: &TokenEntry, value: &rekindle_types::dto::skin::TokenValue) ->
     let value = css_value(e, value)?;
     let Some(hex) = value.strip_prefix('#').filter(|hex| {
         hex.as_bytes()
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .all(|pair| pair[0] == pair[1])
     }) else {
         return Some(value);

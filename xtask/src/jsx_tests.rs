@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn generics_and_comparisons_are_not_tags() {
     let src = "const a = b < c; const [x] = createSignal<Stage>(\"intro\"); type T = Record<string, number>;";
-    assert!(elements(src).is_empty());
+    assert_eq!(elements(src).len(), 0);
     let text = "<p>Key fingerprint <code>ab</code></p>";
     assert_eq!(elements(text).len(), 2);
     let nested = "<div class=\"a\"><div>inner</div>tail</div>";
@@ -17,7 +17,7 @@ fn classes_come_from_static_and_expression_values() {
     let els = elements(src);
     assert_eq!(els[0].classes(), vec!["sec-review-fact", "x"]);
     assert_eq!(els[1].classes(), vec!["sec-a", "sec-b"]);
-    assert!(els[2].classes().is_empty());
+    assert_eq!(els[2].classes(), [] as [std::string::String; 0]);
     assert!(els[0].class_is_static() && !els[1].class_is_static());
     assert!(els[1].class_has_template() && !els[0].class_has_template());
 }

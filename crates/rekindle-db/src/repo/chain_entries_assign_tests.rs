@@ -45,7 +45,7 @@ fn a_hinted_row_that_fails_still_lands_and_the_next_takes_the_following_seq() {
     );
     assert_eq!(landed(&conn, OWNER, "bob", (1, 1), 10).unwrap(), 1);
     assert!(has_landed(&conn, OWNER, "bob", 4).unwrap());
-    assert!(pending(&conn, OWNER, "bob").unwrap().is_empty());
+    assert_eq!(pending(&conn, OWNER, "bob").unwrap().len(), 0);
 }
 
 /// A seq is sealed once: a re-hint's fresh framing never replaces the

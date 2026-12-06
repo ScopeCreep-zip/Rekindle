@@ -46,7 +46,7 @@
 //!
 //! The republish is also where an identical re-push's landedness is
 //! checked (DHT1). Veilid answers `Ok(None)` for a set at consensus and for
-//! a fanout below it (fork `e1158844` `set_value.rs:306-308`; the
+//! a fanout below it (stock 0.5.8 `set_value.rs:306-308`; the
 //! `set_dht_value` doc: "a failed network fanout does not error"), and an
 //! identical value keeps its seq (`set_value.rs:353-366`), so the set's return
 //! and the local seq say nothing about whether that re-push reached the
@@ -92,11 +92,11 @@ use super::{set_failed, write::WriteMode, RecordPool};
 /// The first re-send's wait after the write.
 const FIRST: Duration = Duration::from_secs(60);
 /// The longest wait between two re-sends.
-const CAP: Duration = Duration::from_secs(30 * 60);
+const CAP: Duration = Duration::from_mins(30);
 /// How far ahead a due record's other entries join its round.
 const JOIN: Duration = Duration::from_secs(60);
 /// How long after the write re-sends go on.
-const WINDOW: Duration = Duration::from_secs(24 * 60 * 60);
+const WINDOW: Duration = Duration::from_hours(24);
 
 /// The wait before re-send `sent + 1`, after `sent` re-sends: 60 s,
 /// doubling, capped at 30 min.

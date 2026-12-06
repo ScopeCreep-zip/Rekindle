@@ -98,7 +98,7 @@ async fn nothing_is_sealed_before_the_recipient_announced_a_session_key() {
     )
     .await;
     alice.settle().await;
-    assert!(alice.take_calls().is_empty());
+    assert_eq!(alice.take_calls(), [] as [(std::string::String, u64); 0]);
 }
 
 /// A key from a sender not on our roster for the channel session is

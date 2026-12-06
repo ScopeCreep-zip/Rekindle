@@ -163,10 +163,16 @@ pub async fn expand_community_segment<D: GovernanceRuntimeDeps>(
         segments: vec![new_gov_record.lease, new_reg_record.lease],
         ..Default::default()
     };
+    let deadline = tokio::time::Instant::now() + crate::join_gate::JoinPhase::ClaimSlot.budget();
     for lease in [new_gov_record.lease, new_reg_record.lease] {
-        if let Err(e) =
-            crate::records::publish_created(deps, lease, &slot_seed.0, slot_range_start).await
-        {
+        let published = tokio::time::timeout_at(
+            deadline,
+            crate::records::publish_created(deps, lease, &slot_seed.0, slot_range_start),
+        )
+        .await
+        .map_err(|_| GovernanceRuntimeError::Adapter("publishing the new segment timed out".into()))
+        .and_then(|outcome| outcome);
+        if let Err(e) = published {
             crate::records::release_all(deps, &leases).await;
             return Err(e);
         }

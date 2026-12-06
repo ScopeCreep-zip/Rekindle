@@ -59,6 +59,7 @@ fn test_verify_strict_rejects_malleable_signatures() {
     use curve25519_dalek::scalar::Scalar;
     use curve25519_dalek::traits::IsIdentity;
     use ed25519_dalek::Verifier;
+    use rand::RngCore as _;
     use sha2::{Digest, Sha512};
     use std::ops::Neg;
 
@@ -81,7 +82,7 @@ fn test_verify_strict_rejects_malleable_signatures() {
         h.update(r.compress().as_bytes());
         h.update(a.compress().as_bytes());
         h.update(message);
-        Scalar::from_hash(h)
+        Scalar::from_bytes_mod_order_wide(&h.finalize().into())
     }
 
     let message1: &[u8] = b"Send 100 USD to Alice";
@@ -96,11 +97,14 @@ fn test_verify_strict_rejects_malleable_signatures() {
     let mut rng = rand::rngs::OsRng;
     let (s, r) = loop {
         let s_candidate = {
-            let mut cand = Scalar::random(&mut rng);
-            while cand == Scalar::ZERO {
-                cand = Scalar::random(&mut rng);
+            let mut bytes = [0; 64];
+            loop {
+                rng.fill_bytes(&mut bytes);
+                let candidate = Scalar::from_bytes_mod_order_wide(&bytes);
+                if candidate != Scalar::ZERO {
+                    break candidate;
+                }
             }
-            cand
         };
         let r_candidate = s_candidate * ED25519_BASEPOINT_POINT + pubkey_point.neg();
         let k1 = compute_challenge(message1, &pubkey_point, &r_candidate);

@@ -48,7 +48,7 @@ fn directive(policy: &str, name: &str) -> Option<String> {
 
 #[test]
 fn csp_is_declared() {
-    assert!(!csp().trim().is_empty(), "CSP must not be empty");
+    assert_ne!(csp().trim().len(), 0, "CSP must not be empty");
 }
 
 #[test]

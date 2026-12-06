@@ -62,7 +62,7 @@ fn unregister_dm_stops_delivery() {
     reg.unregister_dm("peerA");
 
     reg.send_dm("peerA", dm_frame("peerA", 2));
-    assert!(log.lock().is_empty(), "no delivery after unregister");
+    assert_eq!(log.lock().len(), 0, "no delivery after unregister");
 }
 
 #[test]
@@ -76,7 +76,7 @@ fn dm_frames_route_only_to_their_own_peer() {
     reg.send_dm("peerA", dm_frame("peerA", 1));
 
     assert_eq!(log_a.lock().len(), 1);
-    assert!(log_b.lock().is_empty(), "peerB channel untouched");
+    assert_eq!(log_b.lock().len(), 0, "peerB channel untouched");
 }
 
 fn community_frame(seq: u32) -> CommunityVideoFrameMsg {
@@ -148,10 +148,7 @@ fn unregister_clears_pending_buffer() {
     reg.unregister_community("comm1");
     let (channel, log) = recording_channel::<CommunityVideoFrameMsg>();
     reg.register_community("comm1".into(), channel);
-    assert!(
-        log.lock().is_empty(),
-        "stale pending frames must not replay"
-    );
+    assert_eq!(log.lock().len(), 0, "stale pending frames must not replay");
 }
 
 #[test]
@@ -198,12 +195,14 @@ fn a_destroyed_windows_channels_are_dropped() {
         stream_id_hex: "ab12".into(),
         jpeg_b64: "Zm9v".into(),
     });
-    assert!(
-        gone_log.lock().is_empty(),
+    assert_eq!(
+        gone_log.lock().len(),
+        0,
         "the destroyed window's DM channel was dropped"
     );
-    assert!(
-        preview_log.lock().is_empty(),
+    assert_eq!(
+        preview_log.lock().len(),
+        0,
         "its self-view channel was dropped"
     );
     assert_eq!(kept_log.lock().len(), 1, "another window's channel stays");

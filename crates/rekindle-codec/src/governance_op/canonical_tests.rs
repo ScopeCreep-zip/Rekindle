@@ -52,7 +52,7 @@ fn under_each_limit<T>(
 fn canonical_refuses_a_reader_past_its_traversal_limit() {
     let op = op_with_deps();
     let reference = op_unsigned_bytes(&op).unwrap();
-    assert!(!reference.is_empty());
+    assert_ne!(reference, [] as [u8; 0]);
     let results = under_each_limit(&op, |root| root.ok().map(canonical));
     let refused = results.iter().flatten().filter(|r| r.is_err()).count();
     assert!(refused > 0, "some limit reads the root but not the op");

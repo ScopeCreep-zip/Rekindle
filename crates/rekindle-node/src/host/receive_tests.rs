@@ -224,7 +224,7 @@ async fn a_request_from_an_accepted_friend_reopens_only_a_missing_session() {
     accepted(&host, owner, bob.public_key_bytes()).await;
     let mut events = host.ctx.journal.subscribe(None);
     let request = sealed_request(&bob, owner, [8; 16], now_ms());
-    assert!(call(&host, &request).await.is_empty(), "receipted");
+    assert_eq!(call(&host, &request).await.len(), 0, "receipted");
     assert_eq!(mentions(&drain(&mut events).await, "HandshakeFailed"), 1);
 
     let (dir, theirs) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
@@ -232,7 +232,7 @@ async fn a_request_from_an_accepted_friend_reopens_only_a_missing_session() {
     let bob = HostFriends::of(&other.ctx).local_party().unwrap().identity;
     let mut events = host.ctx.journal.subscribe(None);
     let request = sealed_request(&bob, owner, [9; 16], now_ms());
-    assert!(call(&host, &request).await.is_empty(), "receipted");
+    assert_eq!(call(&host, &request).await.len(), 0, "receipted");
     assert_eq!(
         mentions(&drain(&mut events).await, "Handshake"),
         0,
@@ -361,10 +361,7 @@ async fn a_friends_key_is_stored_and_a_removal_rotates_ours() {
         .await
         .unwrap();
     assert_eq!(current.map(|(epoch, _)| epoch), Some(2));
-    assert!(
-        theirs_kept.is_empty(),
-        "the removed friend's key is cleared"
-    );
+    assert_eq!(theirs_kept.len(), 0, "the removed friend's key is cleared");
 }
 
 /// Plan E2.5 (MSR): a `StreamRecord` is kept from an accepted friend only;
@@ -424,7 +421,7 @@ async fn a_stream_record_is_kept_from_an_accepted_friend_only() {
     };
     set_state(rekindle_types::friend::FriendshipState::PendingOut).await;
     send('A').await;
-    assert!(held().await.is_empty(), "ignored from a pending friend");
+    assert_eq!(held().await.len(), 0, "ignored from a pending friend");
     set_state(rekindle_types::friend::FriendshipState::Accepted).await;
     send('B').await;
     assert_eq!(

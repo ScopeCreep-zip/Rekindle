@@ -52,7 +52,7 @@ fn test_overuse() {
         delay_variation(
             duration_ms(17),
             duration_ms(5),
-            remote_recv_time_base + Duration::from_micros(25_000),
+            remote_recv_time_base + Duration::from_millis(25),
         ),
         now + duration_ms(600),
     );

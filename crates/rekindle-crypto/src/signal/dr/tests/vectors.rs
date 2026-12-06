@@ -40,7 +40,7 @@ use cbc::cipher::block_padding::NoPadding;
 use cbc::cipher::{BlockEncryptMut, KeyIvInit};
 use ed25519_dalek::VerifyingKey;
 use hkdf::Hkdf;
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
 
 use super::super::kdf::{kdf_ck, kdf_rk, message_keys, open, seal};
@@ -93,7 +93,7 @@ fn nist_sp800_38a_f_2_5_cbc_aes256_encrypt() {
 #[test]
 fn rfc4231_hmac_sha256_cases_1_and_2() {
     let mac = |key: &[u8], data: &[u8]| {
-        let mut m = <Hmac<Sha256> as Mac>::new_from_slice(key).unwrap();
+        let mut m = Hmac::<Sha256>::new_from_slice(key).unwrap();
         m.update(data);
         hex::encode(m.finalize().into_bytes())
     };

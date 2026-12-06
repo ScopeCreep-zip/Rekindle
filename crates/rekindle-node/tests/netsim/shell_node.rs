@@ -148,20 +148,33 @@ impl InboundHandler for ShellInbound {
 
     async fn on_gossip_forward(&self, _envelope: &SignedEnvelope) {}
 
-    async fn on_head_advanced(&self, community_id: &str, sender: &str, hint: &[u8]) -> bool {
-        self.host().is_some_and(|host| {
-            host.governance()
-                .ingest_head_advanced(community_id, sender, hint)
+    fn on_head_advanced(
+        &self,
+        community_id: &str,
+        sender: &str,
+        hint: &[u8],
+    ) -> impl std::future::Future<Output = bool> {
+        std::future::ready({
+            self.host().is_some_and(|host| {
+                host.governance()
+                    .ingest_head_advanced(community_id, sender, hint)
+            })
         })
     }
 
-    async fn on_call(&self, _sender: Option<&str>, request: InboundCall) -> CallResponse {
-        match request {
-            InboundCall::CommunityMekTransfer(transfer) => self.mek_transfer(&transfer),
-            _ => CallResponse::Rejected {
-                reason: "answered in src-tauri until F1".into(),
-            },
-        }
+    fn on_call(
+        &self,
+        _sender: Option<&str>,
+        request: InboundCall,
+    ) -> impl std::future::Future<Output = CallResponse> {
+        std::future::ready({
+            match request {
+                InboundCall::CommunityMekTransfer(transfer) => self.mek_transfer(&transfer),
+                _ => CallResponse::Rejected {
+                    reason: "answered in src-tauri until F1".into(),
+                },
+            }
+        })
     }
 
     async fn on_value_change(&self, record: &str, subkeys: Vec<u32>, first: Option<Vec<u8>>) {
@@ -176,7 +189,7 @@ impl InboundHandler for ShellInbound {
             .await;
     }
 
-    async fn on_event(&self, event: TransportEvent) {
+    fn on_event(&self, event: TransportEvent) -> impl std::future::Future<Output = ()> {
         if let (
             Some(host),
             TransportEvent::AttachmentChanged {
@@ -188,6 +201,7 @@ impl InboundHandler for ShellInbound {
             host.friend_presence()
                 .network_changed(public_internet_ready);
         }
+        std::future::ready(())
     }
 }
 

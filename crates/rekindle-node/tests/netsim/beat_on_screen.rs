@@ -18,7 +18,7 @@ use crate::ring_census::member_watchers;
 use crate::watch_ring::creator_record;
 
 /// The 15-minute rule, one inspection period and the expiry's 30 s check.
-const STALE_BOUND: Duration = Duration::from_secs(15 * 60 + 5 * 60 + 60);
+const STALE_BOUND: Duration = Duration::from_mins(21);
 
 fn shown(community: &Community, reader: usize, member: &str) -> BeatState {
     community.nodes[reader]
@@ -95,7 +95,7 @@ async fn a_member_on_screen_outside_the_ring_stays_live_and_expires() {
         "on screen, node {reader} reads the creator's beat at once"
     );
     // Beating on: still online half an hour later.
-    tokio::time::sleep(Duration::from_secs(30 * 60)).await;
+    tokio::time::sleep(Duration::from_mins(30)).await;
     assert_eq!(shown(&community, reader, &creator), BeatState::Online);
     // The creator's beats stop reaching anyone: offline at expiry.
     community.sim.fault(Fault::Partition {
@@ -121,7 +121,7 @@ async fn a_member_on_screen_outside_the_ring_stays_live_and_expires() {
             reader,
             &creator,
             BeatState::Online,
-            Duration::from_secs(13 * 60 + 60)
+            Duration::from_mins(14)
         )
         .await,
         "node {reader} shows the creator online on its next beat"

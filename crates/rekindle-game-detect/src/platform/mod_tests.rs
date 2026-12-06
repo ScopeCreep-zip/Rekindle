@@ -27,7 +27,7 @@ fn app_bundle_yields_bundle_name() {
 #[cfg(target_os = "macos")]
 #[test]
 fn non_bundle_path_yields_nothing() {
-    assert!(alternate_lookup_names("ls", Some("/bin/ls"), &[]).is_empty());
+    assert_eq!(alternate_lookup_names("ls", Some("/bin/ls"), &[]).len(), 0);
 }
 
 #[cfg(target_os = "linux")]
@@ -64,17 +64,15 @@ fn exe_and_bare_spellings_are_paired() {
 #[test]
 fn a_scan_holds_no_proc_stat_files() {
     fn held_stat_files() -> usize {
-        std::fs::read_dir("/proc/self/fd")
-            .map(|dir| {
-                dir.filter_map(Result::ok)
-                    .filter_map(|e| std::fs::read_link(e.path()).ok())
-                    .filter(|target| {
-                        let t = target.to_string_lossy();
-                        t.starts_with("/proc/") && t.ends_with("/stat")
-                    })
-                    .count()
-            })
-            .unwrap_or(0)
+        std::fs::read_dir("/proc/self/fd").map_or(0, |dir| {
+            dir.filter_map(Result::ok)
+                .filter_map(|e| std::fs::read_link(e.path()).ok())
+                .filter(|target| {
+                    let t = target.to_string_lossy();
+                    t.starts_with("/proc/") && t.ends_with("/stat")
+                })
+                .count()
+        })
     }
     let _scan = crate::test_support::process_scan();
     let mut sys = super::process_table();

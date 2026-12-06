@@ -190,6 +190,17 @@ impl RecordPort for MemPort {
         Ok(SetOutcome::Landed)
     }
 
+    async fn set_and_wait(
+        &self,
+        lease: LeaseId,
+        subkey: u32,
+        data: Vec<u8>,
+        writer: Option<&str>,
+        _: bool,
+    ) -> Result<SetOutcome, PortError> {
+        self.set(lease, subkey, data, writer).await
+    }
+
     async fn set_republished(
         &self,
         lease: LeaseId,

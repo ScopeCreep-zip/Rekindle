@@ -199,7 +199,7 @@ impl<W: Clone> LeaseTable<W> {
     /// The subkeys the record is watched on (empty: not watched).
     #[must_use]
     pub fn watched(&self, key: &str) -> SubkeySet {
-        self.by_key.get(key).map(Entry::watched).unwrap_or_default()
+        self.by_key.get(key).map_or_default(Entry::watched)
     }
 
     /// One live borrower of this record.

@@ -34,5 +34,5 @@ fn a_revisit_moves_the_row_and_the_oldest_past_the_cap_goes() {
     remove(&conn, OWNER, 11, "5.6.7.8:1").unwrap();
     assert_eq!(list(&conn, OWNER).unwrap().len(), cap - 1);
     clear(&conn, OWNER).unwrap();
-    assert!(list(&conn, OWNER).unwrap().is_empty());
+    assert_eq!(list(&conn, OWNER).unwrap().len(), 0);
 }

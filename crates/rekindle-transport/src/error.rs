@@ -345,7 +345,7 @@ impl From<rekindle_records::port::PortError> for TransportError {
                 peer: "<port>".into(),
                 reason,
             },
-            P::Send(reason) => Self::SendFailed {
+            P::Send(reason) | P::LocalRouteLost(reason) => Self::SendFailed {
                 target: "<port>".into(),
                 reason,
             },

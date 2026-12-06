@@ -32,7 +32,7 @@ async fn turning_auto_away_off_restores_the_status_it_replaced_at_once() {
         SessionStatus::Online,
         "restored at once, not at the idle stage's next tick"
     );
-    assert!(presence.view().idle != IdleState::AutoAway);
+    assert_ne!(presence.view().idle, IdleState::AutoAway);
 }
 
 #[tokio::test]

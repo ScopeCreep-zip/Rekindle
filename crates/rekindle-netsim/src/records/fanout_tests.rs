@@ -97,8 +97,7 @@ async fn race(seed: u64) -> (Option<Vec<u8>>, Option<Vec<u8>>, Vec<u8>, Vec<u8>)
         sim.net.inner.lock().nodes[node]
             .local
             .get(&(record.key.clone(), 0))
-            .map(|v| v.data.clone())
-            .unwrap_or_default()
+            .map_or_default(|v| v.data.clone())
     };
     (
         ra.unwrap().map(|v| v.data),
@@ -324,7 +323,7 @@ fn conflicts_in_the_window_keep_the_reserve_out() {
     let reach: Vec<usize> = (0..replicas.len()).collect();
     let done = super::fanout::set_now(&schema, &mut replicas, &reach, 0, &cipher(0, b"v", 2));
     assert!(!done.consensus, "accepted {}", done.accepted);
-    assert!(done.stored.is_empty(), "{:?}", done.stored);
+    assert_eq!(done.stored.len(), 0, "{:?}", done.stored);
     assert!(replicas[10..].iter().all(|r| r.values[0].is_none()));
 }
 

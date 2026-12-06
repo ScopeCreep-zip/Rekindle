@@ -24,5 +24,5 @@ fn allows_the_router_entry_points() {
                 channel.send(envelope);
             }
         ";
-    assert!(scan("f.rs", ok).is_empty());
+    assert_eq!(scan("f.rs", ok), [] as [std::string::String; 0]);
 }

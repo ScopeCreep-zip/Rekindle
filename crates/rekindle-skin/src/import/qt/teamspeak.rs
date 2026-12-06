@@ -55,7 +55,7 @@ pub fn read(tree: &Tree) -> Result<Read, ImportError> {
 
     let mut read = Read::new(Front::TeamSpeak3);
     if let Some(package) = tree.get(&format!("{root}package.ini")) {
-        let entries = std::str::from_utf8(package).map(ini).unwrap_or_default();
+        let entries = std::str::from_utf8(package).map_or_default(ini);
         let value = |key: &str| entries.iter().find(|(_, k, _)| k == key).map(|(.., v)| v);
         let name = value("Name").cloned();
         read.authors.extend(value("Author").cloned());

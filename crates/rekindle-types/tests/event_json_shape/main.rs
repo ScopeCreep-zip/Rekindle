@@ -348,13 +348,15 @@ fn check_family(tag: &str) {
         "{tag}: distinct sampled variants must equal NAMES.len()"
     );
     let missing: Vec<&&str> = declared.difference(&seen).collect();
-    assert!(
-        missing.is_empty(),
+    assert_eq!(
+        missing.len(),
+        0,
         "{tag}: variants without a sample: {missing:?}"
     );
     let undeclared: Vec<&&str> = seen.difference(&declared).collect();
-    assert!(
-        undeclared.is_empty(),
+    assert_eq!(
+        undeclared.len(),
+        0,
         "{tag}: match arms missing from NAMES: {undeclared:?}"
     );
 
@@ -484,8 +486,9 @@ fn every_key_is_camel_case() {
     for (id, value) in serialized_samples() {
         json::collect_bad_keys(&value, &format!("[{id}] $"), &mut bad);
     }
-    assert!(
-        bad.is_empty(),
+    assert_eq!(
+        bad.len(),
+        0,
         "keys that are not camelCase:\n{}",
         bad.join("\n")
     );

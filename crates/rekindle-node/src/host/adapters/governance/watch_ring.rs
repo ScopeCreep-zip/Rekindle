@@ -211,12 +211,11 @@ impl HostGovernance {
             .map()
             .write()
             .get_mut(community_id)
-            .map(|c| {
+            .map_or_default(|c| {
                 (std::mem::take(&mut c.watch_ring).into_values())
                     .chain(c.own_record_watch.take().map(|(_, lease)| lease))
                     .collect()
-            })
-            .unwrap_or_default();
+            });
         if let Ok(node) = self.transport() {
             for lease in leases {
                 dht_writes::release(&node, lease).await;

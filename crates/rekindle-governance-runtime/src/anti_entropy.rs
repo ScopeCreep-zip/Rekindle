@@ -48,17 +48,14 @@ pub enum Sweep {
 /// creator's, in record order. A gossiped op is merged only once read at
 /// its locator (lead ruling 2026-11-26 item 1), so every op log is swept.
 fn member_records<D: GovernanceRuntimeDeps>(deps: &D, community_id: &str) -> Vec<String> {
-    let mut records: BTreeSet<String> = deps
-        .governance_state(community_id)
-        .map(|s| {
-            let devices = (s.members.keys())
-                .flat_map(|p| crate::watch_ring::device_records(&s, community_id, p));
-            (s.members.values())
-                .map(|m| m.member_record.clone())
-                .chain(devices)
-                .collect()
-        })
-        .unwrap_or_default();
+    let mut records: BTreeSet<String> = deps.governance_state(community_id).map_or_default(|s| {
+        let devices =
+            (s.members.keys()).flat_map(|p| crate::watch_ring::device_records(&s, community_id, p));
+        (s.members.values())
+            .map(|m| m.member_record.clone())
+            .chain(devices)
+            .collect()
+    });
     if let Some(cert) = deps.genesis_cert(community_id) {
         records.insert(cert.creator_member_record);
     }

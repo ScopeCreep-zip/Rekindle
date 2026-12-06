@@ -48,6 +48,26 @@ pub fn device_list(record_key: &str, device_id: &str) -> Result<Vec<u8>, FriendE
 /// Our record is not open yet, or a write failed outright: the error names
 /// every subkey that failed (the event names what was written).
 pub async fn publish(host: &dyn FriendHost, values: Vec<Publish>) -> Result<(), FriendError> {
+    publish_with_limit(host, values, PREKEY_WRITE_BATCH).await
+}
+
+/// Publish later unlock slots while leaving room for a foreground prekey
+/// head and one-time slot to be read in parallel.
+///
+/// # Errors
+/// As for [`publish`].
+pub async fn publish_later(host: &dyn FriendHost, values: Vec<Publish>) -> Result<(), FriendError> {
+    let limit = rekindle_types::config::APP_DHT_CONCURRENCY
+        .saturating_sub(2)
+        .max(1);
+    publish_with_limit(host, values, limit as usize).await
+}
+
+async fn publish_with_limit(
+    host: &dyn FriendHost,
+    values: Vec<Publish>,
+    limit: usize,
+) -> Result<(), FriendError> {
     if values.is_empty() {
         return Ok(());
     }
@@ -65,7 +85,7 @@ pub async fn publish(host: &dyn FriendHost, values: Vec<Publish>) -> Result<(), 
             };
             (subkey, result)
         })
-        .buffer_unordered(PREKEY_WRITE_BATCH)
+        .buffer_unordered(limit)
         .collect()
         .await;
     let mut written = Written::default();

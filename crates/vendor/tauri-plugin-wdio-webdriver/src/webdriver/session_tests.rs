@@ -178,7 +178,7 @@ fn switching_windows_updates_context_and_generation_together() {
     assert_eq!(session.switch_to_window("child-right".to_string()), Ok(()));
 
     assert_eq!(session.current_window, "child-right");
-    assert!(session.frame_context.is_empty());
+    assert_eq!(session.frame_context.len(), 0);
     assert_eq!(session.browsing_context_generation, 1);
 }
 

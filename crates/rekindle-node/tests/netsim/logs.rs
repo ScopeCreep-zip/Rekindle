@@ -101,8 +101,7 @@ pub fn counts() -> BTreeMap<Option<usize>, Counts> {
     RUN.with(|run| {
         run.borrow()
             .as_ref()
-            .map(|Run(tally, _)| tally.lock().clone())
-            .unwrap_or_default()
+            .map_or_default(|Run(tally, _)| tally.lock().clone())
     })
 }
 
@@ -120,17 +119,14 @@ pub fn logged(node: usize, needles: &[&str]) -> Vec<String> {
 /// The captured events `keep` picks, each as `node …: text`.
 fn lines(keep: impl Fn(Option<usize>, Level, &str) -> bool) -> Vec<String> {
     RUN.with(|run| {
-        run.borrow()
-            .as_ref()
-            .map(|Run(_, lines)| {
-                lines
-                    .lock()
-                    .iter()
-                    .filter(|(node, level, text)| keep(*node, *level, text))
-                    .map(|(node, _, text)| format!("node {node:?}: {text}"))
-                    .collect()
-            })
-            .unwrap_or_default()
+        run.borrow().as_ref().map_or_default(|Run(_, lines)| {
+            lines
+                .lock()
+                .iter()
+                .filter(|(node, level, text)| keep(*node, *level, text))
+                .map(|(node, _, text)| format!("node {node:?}: {text}"))
+                .collect()
+        })
     })
 }
 

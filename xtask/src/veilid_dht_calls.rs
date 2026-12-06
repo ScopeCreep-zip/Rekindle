@@ -1,6 +1,8 @@
 //! `check-veilid-dht-calls`: every Veilid DHT and private-route call has
 //! one owner (plan C7.11).
 //!
+//! - App routing contexts come from the shared explicit safety constructor.
+//!   The Veilid default is reserved for its internal route pool.
 //! - DHT record calls (`open_dht_record`, `get_dht_value`, …) run only in
 //!   the record pool's Veilid backend, `rekindle-protocol/src/dht/backend.rs`
 //!   (plan E2.B): the pool calls it through `rekindle_records::port::
@@ -43,6 +45,16 @@ struct Rule {
 
 const RULES: &[Rule] = &[
     Rule {
+        methods: &["routing_context", "with_safety"],
+        owners: &["crates/rekindle-protocol/src/dht/backend.rs"],
+        why: "app routing contexts use the shared explicit safety selection",
+    },
+    Rule {
+        methods: &["with_default_safety"],
+        owners: &[],
+        why: "app traffic must never switch to Veilid's default safety",
+    },
+    Rule {
         methods: &[
             "create_dht_record",
             "open_dht_record",
@@ -64,11 +76,12 @@ const RULES: &[Rule] = &[
         why: "peer routes are imported only by RouteImports",
     },
     Rule {
-        methods: &[
-            "new_private_route",
-            "new_custom_private_route",
-            "release_private_route",
-        ],
+        methods: &["new_private_route"],
+        owners: &[],
+        why: "Rekindle receive routes require an explicit hop depth",
+    },
+    Rule {
+        methods: &["new_custom_private_route", "release_private_route"],
         owners: &[
             "crates/rekindle-protocol/src/own_routes.rs",
             "src-tauri/src/services/relay/offer.rs",

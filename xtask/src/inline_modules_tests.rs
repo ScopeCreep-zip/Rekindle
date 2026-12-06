@@ -24,7 +24,7 @@ fn flags_an_inline_module_with_its_line() {
 fn allows_a_body_of_only_include_items() {
     let src =
         "pub mod foo_capnp {\n    include!(concat!(env!(\"OUT_DIR\"), \"/foo_capnp.rs\"));\n}\n";
-    assert!(paths(src).is_empty());
+    assert_eq!(paths(src), [] as [std::string::String; 0]);
 }
 
 #[test]
@@ -67,5 +67,5 @@ fn flags_a_module_inside_a_function() {
 #[test]
 fn ignores_declarations_strings_and_comments() {
     let src = "#[path = \"a_tests.rs\"]\nmod tests;\n// mod x { }\nconst S: &str = \"mod y { }\";\nconst R: &str = r#\"mod z { }\"#;\n/* mod w { } */\n";
-    assert!(paths(src).is_empty());
+    assert_eq!(paths(src), [] as [std::string::String; 0]);
 }

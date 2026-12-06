@@ -168,8 +168,7 @@ impl VoiceSignalingDeps for VoiceSignalingAdapter {
     fn online_voice_members(&self, community_id: &str) -> Vec<(String, Vec<u8>)> {
         // Roster ∩ `M`/6 ∩ beat present, from the Host (plan E3.4 S4).
         crate::state_helpers::host_governance(&self.state)
-            .map(|governance| governance.reachable_members(community_id))
-            .unwrap_or_default()
+            .map_or_default(|governance| governance.reachable_members(community_id))
     }
 
     fn decode_channel_id(&self, channel_id: &str) -> Option<[u8; 16]> {

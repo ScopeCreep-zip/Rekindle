@@ -216,7 +216,7 @@ impl StreamKind {
             Self::FriendHandshake | Self::MekTransfer => {
                 return OutboxRetry::Backoff {
                     base: Duration::from_secs(2),
-                    cap: Duration::from_secs(900),
+                    cap: Duration::from_mins(15),
                     floor: HANDSHAKE_RETRY_FLOOR,
                 }
             }

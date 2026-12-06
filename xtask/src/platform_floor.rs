@@ -44,13 +44,12 @@ const GLOBAL_CSS: &str = "src/styles/global.css";
 fn depends(conf: &serde_json::Value, format: &str) -> Vec<String> {
     conf.pointer(&format!("/bundle/linux/{format}/depends"))
         .and_then(serde_json::Value::as_array)
-        .map(|a| {
+        .map_or_default(|a| {
             a.iter()
                 .filter_map(serde_json::Value::as_str)
                 .map(str::to_string)
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 /// The floor problems of the bundle config.
@@ -145,8 +144,7 @@ fn declared_layers(src: &str) -> Vec<String> {
     text.split(';')
         .map(str::trim)
         .find_map(|stmt| stmt.strip_prefix("@layer "))
-        .map(|names| names.split(',').map(|n| n.trim().to_string()).collect())
-        .unwrap_or_default()
+        .map_or_default(|names| names.split(',').map(|n| n.trim().to_string()).collect())
 }
 
 /// Every layer name in the order a stylesheet first opens it.

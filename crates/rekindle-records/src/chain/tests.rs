@@ -39,7 +39,7 @@ async fn reads_only_after_the_cursor() {
         seqs(&read_after(&port, &key, 3).await.unwrap()),
         vec![4, 5, 6]
     );
-    assert!(read_after(&port, &key, 6).await.unwrap().entries.is_empty());
+    assert_eq!(read_after(&port, &key, 6).await.unwrap().entries.len(), 0);
     let empty = participant().await;
     assert_eq!(
         read_after(&empty.0, &empty.1, 0).await.unwrap(),
@@ -197,7 +197,7 @@ fn page_runs_fill_each_page_in_order() {
     assert!(runs.len() > 1, "large entries span pages");
     assert_eq!(runs.concat(), large, "in order, each entry once");
     for run in &runs {
-        assert!(!run.is_empty());
+        assert_ne!(run.len(), 0);
     }
 
     assert!(matches!(

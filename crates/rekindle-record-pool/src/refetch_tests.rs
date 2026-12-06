@@ -51,7 +51,7 @@ async fn an_inflated_inspect_seq_drives_one_get_not_one_per_inspect() {
         "one fetch for the unconfirmed claim"
     );
     // Past every window, the same claim is still never fetched again.
-    tokio::time::advance(Duration::from_secs(4 * 3600)).await;
+    tokio::time::advance(Duration::from_hours(4)).await;
     read_changed_n(&pool, lease, 2).await;
     assert_eq!(fetches(&dht, &key), 1, "the same claim, never again");
 }

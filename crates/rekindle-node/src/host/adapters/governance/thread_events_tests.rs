@@ -48,7 +48,7 @@ fn a_merged_thread_create_is_announced_once() {
     assert!(!thread.archived);
 
     // The same state merged again adds no thread.
-    assert!(thread_creations(C, &next, &next, 1_001).is_empty());
+    assert_eq!(thread_creations(C, &next, &next, 1_001).len(), 0);
 }
 
 #[test]
@@ -60,5 +60,5 @@ fn a_thread_already_known_is_not_announced() {
         .get_mut(&ThreadId([9; 16]))
         .expect("thread")
         .archived = Some(stamp(5));
-    assert!(thread_creations(C, &prev, &next, 1_000).is_empty());
+    assert_eq!(thread_creations(C, &prev, &next, 1_000).len(), 0);
 }

@@ -88,7 +88,7 @@ async fn a_partially_written_op_is_readable_while_pending_and_lands_once() {
     let list = IpcRequest::Community(CommunityRequest::Channels(ChannelRequest::ChannelList {
         community: community.anchor.clone(),
     }));
-    let converged = eventually(&community.sim, Duration::from_secs(900), || async {
+    let converged = eventually(&community.sim, Duration::from_mins(15), || async {
         listed(&community, &list, "partial").await == vec![1, 1, 1]
     })
     .await;
@@ -109,7 +109,7 @@ async fn a_partially_written_op_is_readable_while_pending_and_lands_once() {
             .count();
         (head, held)
     };
-    let landed = eventually(&community.sim, Duration::from_secs(900), || async {
+    let landed = eventually(&community.sim, Duration::from_mins(15), || async {
         let (head, held) = head_landed();
         head >= read && held >= 5
     })

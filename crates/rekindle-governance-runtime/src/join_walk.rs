@@ -62,8 +62,7 @@ pub struct WalkedSet {
 fn in_the_cut(snap: &CutSnapshot, joiner: &PseudonymKey) -> bool {
     let merged = (snap.cut.authors.values()).any(|op| op.author == joiner.0);
     let ours: std::collections::BTreeSet<[u8; 32]> = (snap.state.devices.member(joiner))
-        .map(|md| md.elements().into_iter().map(|e| e.device_key).collect())
-        .unwrap_or_default();
+        .map_or_default(|md| md.elements().into_iter().map(|e| e.device_key).collect());
     merged || snap.cut.unmerged.keys().any(|key| ours.contains(key))
 }
 

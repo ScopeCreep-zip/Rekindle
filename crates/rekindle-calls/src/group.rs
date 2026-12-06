@@ -21,7 +21,7 @@
 
 use aes_gcm::{
     aead::{Aead, KeyInit},
-    Aes256Gcm, Key, Nonce,
+    Aes256Gcm,
 };
 use hkdf::Hkdf;
 use rand::RngCore;
@@ -96,10 +96,10 @@ pub fn wrap_call_key(
     peer_arr.copy_from_slice(recipient_x25519_pub);
 
     let wrap_key = derive_wrap_key(initiator_secret, &peer_arr)?;
-    let cipher = Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(&wrap_key));
+    let cipher = Aes256Gcm::new((&wrap_key).into());
     let nonce = nonce_for(call_id, recipient_pubkey);
     let ciphertext = cipher
-        .encrypt(Nonce::from_slice(&nonce), call_key.as_slice())
+        .encrypt((&nonce).into(), call_key.as_slice())
         .map_err(|e| GroupKeyError::Aead(e.to_string()))?;
 
     // Layout: nonce || ciphertext (which already includes the 16-byte tag).
@@ -129,7 +129,7 @@ pub fn unwrap_call_key(
     peer_arr.copy_from_slice(initiator_x25519_pub);
 
     let wrap_key = derive_wrap_key(our_secret, &peer_arr)?;
-    let cipher = Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(&wrap_key));
+    let cipher = Aes256Gcm::new((&wrap_key).into());
 
     let (nonce_bytes, ciphertext) = wrapped.split_at(12);
     let expected_nonce = nonce_for(call_id, our_pubkey);
@@ -139,7 +139,7 @@ pub fn unwrap_call_key(
         ));
     }
     let plaintext = cipher
-        .decrypt(Nonce::from_slice(nonce_bytes), ciphertext)
+        .decrypt((&expected_nonce).into(), ciphertext)
         .map_err(|e| GroupKeyError::Aead(e.to_string()))?;
     if plaintext.len() != 32 {
         return Err(GroupKeyError::Aead(format!(

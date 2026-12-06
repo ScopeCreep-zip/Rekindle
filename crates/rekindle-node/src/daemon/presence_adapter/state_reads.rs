@@ -91,8 +91,7 @@ impl DaemonPresenceAdapter {
         self.ctx
             .communities
             .governance_state(community_id)
-            .map(|s| s.bans.iter().map(|p| hex::encode(p.0)).collect())
-            .unwrap_or_default()
+            .map_or_default(|s| s.bans.iter().map(|p| hex::encode(p.0)).collect())
     }
 
     /// The daemon publishes no profile fields of its own — no avatar,

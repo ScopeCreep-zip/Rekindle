@@ -25,7 +25,7 @@ fn an_invite_is_held_and_taken_only_by_its_inviter() {
         take_invite(&conn, OWNER, "VLD0:anchor", &"a".repeat(64)).unwrap(),
         Some(invite_at(6))
     );
-    assert!(invites(&conn, OWNER).unwrap().is_empty());
+    assert_eq!(invites(&conn, OWNER).unwrap().len(), 0);
     put_invite(&conn, OWNER, &invite_at(7)).unwrap();
     let a = "a".repeat(64);
     assert_eq!(
@@ -57,5 +57,5 @@ fn the_sweep_takes_every_pending_co_creator_once() {
         take_all_pending(&conn, OWNER).unwrap(),
         vec![("VLD0:x".to_string(), b)]
     );
-    assert!(take_all_pending(&conn, OWNER).unwrap().is_empty());
+    assert_eq!(take_all_pending(&conn, OWNER).unwrap().len(), 0);
 }

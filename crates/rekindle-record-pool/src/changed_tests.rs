@@ -80,7 +80,10 @@ async fn a_hinted_read_or_an_unwatched_subkey_publishes_nothing() {
     pool.read_hinted(lease, &[1]).await.unwrap();
     dht.write_remote(&key, 0, b"card", "bea");
     pool.get(lease, 0, true).await.unwrap();
-    assert!(dht.published().is_empty());
+    assert_eq!(
+        dht.published(),
+        [] as [rekindle_records::port::ValueChange; 0]
+    );
 }
 
 /// Lead decision (61): two reads of one watched subkey in flight together
@@ -118,7 +121,7 @@ async fn a_seq_a_watch_report_already_handed_is_not_republished() {
     assert!(pool.on_value_change(&report).held);
     let read = pool.get(lease, 1, true).await.unwrap().expect("the post");
     assert_eq!(read.seq, 0);
-    assert!(dht.published().is_empty(), "the report handed seq 0");
+    assert_eq!(dht.published().len(), 0, "the report handed seq 0");
 
     // A later seq is past the ledger: published.
     dht.write_remote(&key, 1, b"edit", "bea");

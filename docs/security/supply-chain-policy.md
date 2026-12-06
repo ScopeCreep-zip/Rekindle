@@ -34,7 +34,7 @@ must answer:
   unanswered issues are not piling up.
 - **Is the license MIT-compatible?** Permissive licenses only:
   MIT, MIT-0, Apache-2.0, BSD-2/3, ISC, Zlib, 0BSD, Unicode-DFS-2016,
-  Unicode-3.0, CC0-1.0, MPL-2.0, BSL-1.0, Unlicense. The full
+  Unicode-3.0, CC0-1.0, MPL-2.0, BSL-1.0, Unlicense, BlueOak-1.0.0. The full
   allowlist lives in [`../../deny.toml`](../../deny.toml).
 - **Does the crate handle secrets, ciphertext, or signatures?** If
   yes, an additional `crypto-reviewed` `cargo-vet` audit is required
@@ -104,6 +104,12 @@ MIT-0 was added on 2026-11-26 (lead decision): it is OSI-approved and is MIT
 without the attribution condition, so strictly more permissive than MIT and
 compatible with Rekindle's MIT OR Apache-2.0 licence. It first entered through Stylelint's
 `@csstools/*` dependencies (FE-LINT).
+
+BlueOak-1.0.0 was added on 2026-12-03 (lead decision): the Blue Oak Model License
+1.0.0 is OSI-approved and permissive, with an express patent grant and no copyleft
+terms, so it is compatible with Rekindle's MIT OR Apache-2.0 licence. It entered
+when glob, minimatch, lru-cache, path-scurry and graceful-fs (dev tooling under
+@wdio/cli) relicensed to it; none of them is bundled into the shipped app.
 
 Copyleft licenses (GPL, AGPL, LGPL) are not on the allowlist.
 "Custom" or "non-standard" licenses are not on the allowlist.

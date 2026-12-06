@@ -52,8 +52,9 @@ async fn a_member_who_is_no_friend_gets_each_post_over_the_fast_path() {
         }))
         .await;
     tokio::time::sleep(MESSAGE.max * 4).await;
-    assert!(
-        !crate::logs::logged(2, &["we have not answered the group's invite"]).is_empty(),
+    assert_ne!(
+        crate::logs::logged(2, &["we have not answered the group's invite"]).len(),
+        0,
         "Bea's accept reached Cat before Cat accepted"
     );
     nodes[2]
@@ -84,5 +85,5 @@ async fn a_member_who_is_no_friend_gets_each_post_over_the_fast_path() {
         .into_iter()
         .filter(|l| l.contains("GroupContent"))
         .collect();
-    assert!(dropped.is_empty(), "no hint was dropped: {dropped:?}");
+    assert_eq!(dropped.len(), 0, "no hint was dropped: {dropped:?}");
 }

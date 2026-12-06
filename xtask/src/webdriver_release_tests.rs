@@ -56,15 +56,16 @@ fn nothing_in_the_workspace_reaches_the_driver() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let meta = crate::cargo_meta::Metadata::load(&root).unwrap();
     assert!(meta.build_graph("rekindle-desktop").contains("rekindle-db"));
-    assert!(
-        graph_problems(&meta).is_empty(),
+    assert_eq!(
+        graph_problems(&meta).len(),
+        0,
         "{:?}",
         graph_problems(&meta)
     );
     let host = std::fs::read_to_string(root.join("src-tauri/Cargo.toml")).unwrap();
     let host = host.parse::<toml_edit::DocumentMut>().unwrap();
     let problems = feature_problems(&meta, &host);
-    assert!(problems.is_empty(), "{problems:?}");
+    assert_eq!(problems.len(), 0, "{problems:?}");
 }
 
 /// A release build of this gate holds the route as its needle and is not a
@@ -83,7 +84,7 @@ fn the_release_scan_skips_its_own_binary_only() {
     std::fs::write(release.join("rekindle-desktop"), &held).unwrap();
     let shipped = release_binary_problems(&fake, &meta);
     std::fs::remove_dir_all(&fake).unwrap();
-    assert!(own_only.is_empty(), "{own_only:?}");
+    assert_eq!(own_only.len(), 0, "{own_only:?}");
     assert_eq!(
         shipped,
         vec!["target/release/rekindle-desktop holds /wdio/eval".to_owned()]

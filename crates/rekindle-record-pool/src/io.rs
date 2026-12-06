@@ -16,17 +16,15 @@ use rekindle_records::port::PortError;
 
 /// How the pool reports a set that failed: `TryAgain` is a write short of consensus that Veilid
 /// errors on (offline before the fanout, an outbound error, or a fanout below consensus at the max
-/// seq: fork `e1158844` `set_value.rs:248-255,276-290,306-308`); nothing was stored locally or
-/// queued. A fanout below consensus otherwise answers `Ok(None)` ([`RecordPool::set`]). Anything
-/// else is the error.
+/// seq: stock 0.5.8 `set_value.rs:248-255,276-290,306-308`); nothing was stored locally or
+/// queued. A fanout below consensus otherwise answers `Ok(None)` ([`RecordPool::set`]).
 ///
 /// # Errors
 /// Every kind but `TryAgain`, as [`to_port`](crate::to_port).
 pub fn set_failed(e: &DhtCallError) -> Result<SetOutcome, PortError> {
-    if e.kind == DhtErrorKind::TryAgain {
-        Ok(SetOutcome::Offline)
-    } else {
-        Err(to_port(e))
+    match e.kind {
+        DhtErrorKind::TryAgain => Ok(SetOutcome::Offline),
+        _ => Err(to_port(e)),
     }
 }
 
@@ -36,8 +34,11 @@ pub fn set_failed(e: &DhtCallError) -> Result<SetOutcome, PortError> {
 const CONTESTED_ROUNDS: u32 = 2;
 
 impl RecordPool {
-    /// Read a subkey; `force_refresh` asks the network rather than the local
-    /// copy.
+    /// Read a subkey. Even with `force_refresh`, a cached value or `None`
+    /// can come back without a network answer. Use [`Self::read_newest`]
+    /// for a transactional freshness check, or network inspection to
+    /// verify a known sequence. If freshness cannot be established,
+    /// treat the result as unconfirmed.
     ///
     /// # Errors
     /// The lease is not held, or the read failed within the retry budget.
@@ -255,18 +256,27 @@ impl RecordPool {
             }) {
                 return Ok(SetOutcome::Unconfirmed);
             }
-            let result = match above {
-                None => {
-                    self.backend
-                        .set(key, subkey, data.clone(), writer.as_ref())
-                        .await
-                }
-                Some(min) => {
-                    self.backend
-                        .set_above(key, subkey, data.clone(), writer.as_ref(), min)
-                        .await
-                }
-            };
+            let (write_key, payload, write_as, write_stop) =
+                (key.to_owned(), data.clone(), writer.clone(), stop.clone());
+            let result = self
+                .run("dht set", move |backend| async move {
+                    if write_stop.is_cancelled() {
+                        return Err(DhtCallError::shutdown());
+                    }
+                    match above {
+                        None => {
+                            backend
+                                .set(&write_key, subkey, payload, write_as.as_ref())
+                                .await
+                        }
+                        Some(min) => {
+                            backend
+                                .set_above(&write_key, subkey, payload, write_as.as_ref(), min)
+                                .await
+                        }
+                    }
+                })
+                .await;
             if !matches!(&result, Err(error) if error.kind == DhtErrorKind::Timeout) {
                 history.forget_timeout(subkey);
             }
@@ -306,8 +316,8 @@ impl RecordPool {
                 // `None` is ours at consensus *or* a fanout that ended below
                 // it: under `AllowOffline(false)` the offline handler bails
                 // `TryAgain` before writing or queuing, and `set_value` turns
-                // that into `Ok(None)` unless the write closes the subkey (fork
-                // `e1158844` `set_value.rs:731-738` →
+                // that into `Ok(None)` unless the write closes the subkey (stock
+                // 0.5.8 `set_value.rs:731-738` →
                 // `local_record_store_interface.rs:61-62`, then
                 // `set_value.rs:306-308`). Only a landing writes the local copy
                 // (`set_value.rs:741-746`), so the local seq tells them apart.
@@ -338,12 +348,17 @@ impl RecordPool {
                     if budget.is_some_and(WriteBudget::expired) {
                         return Ok(SetOutcome::Unconfirmed);
                     }
-                    Ok(history
+                    match history
                         .confirm_timeout(self, key, subkey, data, signer.as_deref())
                         .await
-                        .ok()
-                        .flatten()
-                        .unwrap_or(SetOutcome::Unconfirmed))
+                    {
+                        Ok(Some(outcome)) => Ok(outcome),
+                        _ if budget.is_some_and(|budget| budget.scoped.is_some()) => {
+                            Err(PortError::Timeout(e.to_string()))
+                        }
+                        _ if budget.is_some() => Ok(SetOutcome::Unconfirmed),
+                        _ => Err(to_port(&e)),
+                    }
                 }
                 Err(e) => set_failed(&e),
             };
@@ -400,12 +415,19 @@ impl RecordPool {
     pub(super) async fn reopen_with_writer(&self, id: LeaseId) -> Result<(), PortError> {
         let (key, _) = self.lookup(id)?;
         let writer = self.table.lock().writer(&key).cloned();
-        let lock = self.key_lock(&key);
-        let _serial = lock.lock().await;
-        self.run_retrying("dht rehydrate open", move |backend| {
-            let (k, w) = (key.clone(), writer.clone());
-            async move { backend.open(&k, w.as_ref(), OpenIntent::Hold).await }
-        })
+        let serial = self.key_lock(&key).lock_owned().await;
+        self.run_retrying_with(
+            "dht rehydrate open",
+            move |backend| {
+                let (k, w) = (key.clone(), writer.clone());
+                async move { backend.open(&k, w.as_ref(), OpenIntent::Hold).await }
+            },
+            None,
+            &crate::retry::ReadBudget {
+                deadline: tokio::time::Instant::now() + crate::RETRY_BUDGET,
+                serial: Some(std::sync::Arc::new(serial)),
+            },
+        )
         .await
         .map(drop)
         .map_err(|e| to_port(&e))

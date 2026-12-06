@@ -177,8 +177,7 @@ impl HostGovernance {
             .map()
             .read()
             .get(community)
-            .map(|c| c.head_hints.frontiers())
-            .unwrap_or_default()
+            .map_or_default(|c| c.head_hints.frontiers())
     }
 
     /// Claim `record`'s frontier catch-up under the communities write

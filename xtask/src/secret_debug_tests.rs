@@ -70,7 +70,7 @@ fn accepts_a_redacted_implementation() {
         }
     "#,
     );
-    assert!(findings(&[module]).is_empty());
+    assert_eq!(findings(&[module]).len(), 0);
 }
 
 #[test]

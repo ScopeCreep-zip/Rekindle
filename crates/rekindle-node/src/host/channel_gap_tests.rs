@@ -103,10 +103,11 @@ async fn an_unreached_departure_head_is_a_gap_row_until_a_read_reaches_it() {
         "a read below the head closes nothing"
     );
     let got = channel_events(&mut events).await;
-    assert!(got.is_empty(), "nothing closed, nothing heard: {got:?}");
+    assert_eq!(got.len(), 0, "nothing closed, nothing heard: {got:?}");
     channel.close_outbox_gap("c1", &AUTHOR, 4).await;
-    assert!(
-        gaps(&host, &owner).await.is_empty(),
+    assert_eq!(
+        gaps(&host, &owner).await.len(),
+        0,
         "a read that reached the head closes it"
     );
     let got = channel_events(&mut events).await;

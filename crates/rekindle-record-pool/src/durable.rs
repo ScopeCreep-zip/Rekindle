@@ -13,6 +13,7 @@ use rekindle_records::lease::LeaseId;
 use rekindle_records::port::{OpenIntent, PortError, SetOutcome, Settled, UnsentWrite, WriterKey};
 use tokio::sync::watch;
 use tokio::time::Instant;
+use tokio_util::sync::CancellationToken;
 
 use super::{write::WriteMode, RecordPool};
 
@@ -27,14 +28,16 @@ pub(super) struct WriteBudget {
     pub(super) deadline: Instant,
     remaining: AtomicU32,
     background: AtomicBool,
+    pub(super) scoped: Option<Arc<ScopedWrite>>,
 }
 
 impl WriteBudget {
-    fn new() -> Arc<Self> {
+    fn new(scoped: Option<Arc<ScopedWrite>>) -> Arc<Self> {
         Arc::new(Self {
             deadline: Instant::now() + DURABLE_ELAPSED,
             remaining: AtomicU32::new(DURABLE_ATTEMPTS),
             background: AtomicBool::new(false),
+            scoped,
         })
     }
 
@@ -55,7 +58,7 @@ impl WriteBudget {
             || !self.expired()
                 && self
                     .remaining
-                    .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |left| {
+                    .try_update(Ordering::Relaxed, Ordering::Relaxed, |left| {
                         left.checked_sub(1)
                     })
                     .is_ok()
@@ -65,6 +68,33 @@ impl WriteBudget {
 type Outcome = Result<SetOutcome, PortError>;
 type Completion = watch::Sender<Option<Outcome>>;
 pub(super) type DurableWait = watch::Receiver<Option<Outcome>>;
+
+pub(super) struct ScopedWrite {
+    lease: LeaseId,
+    pub(super) stop: CancellationToken,
+    republish: bool,
+}
+
+struct HeldWait<'a> {
+    pool: &'a RecordPool,
+    slot: (String, u32),
+    scoped: Arc<ScopedWrite>,
+}
+
+impl Drop for HeldWait<'_> {
+    fn drop(&mut self) {
+        self.scoped.stop.cancel();
+        let mut held = self.pool.held.lock();
+        if held
+            .get(&self.slot)
+            .and_then(|entry| entry.budget.scoped.as_ref())
+            .is_some_and(|scoped| Arc::ptr_eq(scoped, &self.scoped))
+        {
+            held.remove(&self.slot);
+        }
+        self.pool.held_changed.notify_one();
+    }
+}
 
 /// A durable write that has not landed yet.
 pub(super) struct HeldWrite {
@@ -136,20 +166,49 @@ impl RecordPool {
             .await
     }
 
+    /// Hold the caller's lease through settlement. The caller bounds this
+    /// wait with its command deadline. Dropping it cancels further sends and
+    /// removes only this write from the held queue.
+    pub(super) async fn set_and_wait(
+        &self,
+        lease: LeaseId,
+        subkey: u32,
+        data: Vec<u8>,
+        writer: Option<WriterKey>,
+        republish: bool,
+    ) -> Outcome {
+        let (key, _) = self.lookup(lease)?;
+        let scoped = Arc::new(ScopedWrite {
+            lease,
+            stop: self.write_stop()?.child_token(),
+            republish,
+        });
+        let _wait = HeldWait {
+            pool: self,
+            slot: (key, subkey),
+            scoped: Arc::clone(&scoped),
+        };
+        self.submit_write(lease, subkey, data, writer, WriteMode::Scoped(scoped))
+            .await
+    }
+
     pub(super) fn begin_durable(
         &self,
         slot: (String, u32),
         data: Vec<u8>,
         writer: Option<WriterKey>,
+        scoped: Option<Arc<ScopedWrite>>,
     ) -> (Arc<WriteBudget>, DurableWait, bool) {
         let mut held = self.held.lock();
-        if let Some(entry) = held
-            .get(&slot)
-            .filter(|entry| entry.data == data && entry.writer == writer)
-        {
+        if let Some(entry) = held.get(&slot).filter(|entry| {
+            scoped.is_none()
+                && entry.budget.scoped.is_none()
+                && entry.data == data
+                && entry.writer == writer
+        }) {
             return (Arc::clone(&entry.budget), entry.done.subscribe(), false);
         }
-        let budget = WriteBudget::new();
+        let budget = WriteBudget::new(scoped);
         let (done, result) = watch::channel(None);
         let entry = HeldWrite {
             data,
@@ -185,6 +244,14 @@ impl RecordPool {
         else {
             return;
         };
+        let result = match result {
+            Err(PortError::Timeout(_) | PortError::LocalRouteLost(_))
+                if budget.scoped.is_some() =>
+            {
+                Ok(SetOutcome::Unconfirmed)
+            }
+            result => result,
+        };
         match &result {
             Err(PortError::Closed) if self.repush_stop.is_cancelled() => return,
             Ok(SetOutcome::Offline | SetOutcome::Unconfirmed) | Err(PortError::Unreachable(_)) => {
@@ -197,6 +264,9 @@ impl RecordPool {
                     budget.background.store(true, Ordering::Relaxed);
                     entry.done.send_replace(Some(Ok(outcome)));
                 }
+                if budget.scoped.is_some() && entry.due.is_none() {
+                    tracing::warn!(record = %slot.0, subkey = slot.1, "initial record write held");
+                }
                 entry.due = Some(Instant::now() + backoff(entry.retries));
                 entry.retries = entry.retries.saturating_add(1);
                 self.held_changed.notify_one();
@@ -208,10 +278,15 @@ impl RecordPool {
         let landed = matches!(result, Ok(SetOutcome::Landed | SetOutcome::Unchanged));
         // Keep the slot locked through publication so a replacement cannot
         // get ahead of this write's settlement.
-        if landed || matches!(result, Ok(SetOutcome::Unconfirmed)) || entry.due.is_some() {
+        if landed || entry.due.is_some() {
             self.publish_settled(slot, landed);
         }
-        if landed {
+        if landed
+            && budget
+                .scoped
+                .as_ref()
+                .is_none_or(|write| write.republish && !write.stop.is_cancelled())
+        {
             self.republish_after(&slot.0, slot.1, entry.data, entry.writer);
         }
         entry.done.send_replace(Some(result));
@@ -264,6 +339,7 @@ impl RecordPool {
     pub fn take_held(&self) -> Vec<UnsentWrite> {
         std::mem::take(&mut *self.held.lock())
             .into_iter()
+            .filter(|(_, write)| write.budget.scoped.is_none())
             .map(|((record_key, subkey), write)| UnsentWrite {
                 record_key,
                 subkey,
@@ -283,7 +359,7 @@ impl RecordPool {
                 tracing::warn!(record = %write.record_key, "dropping an unsent write with a bad key");
                 continue;
             }
-            let budget = WriteBudget::new();
+            let budget = WriteBudget::new(None);
             budget.background.store(true, Ordering::Relaxed);
             self.held
                 .lock()
@@ -348,7 +424,7 @@ impl RecordPool {
                 .filter_map(|((key, _), write)| {
                     Some((
                         key.clone(),
-                        write.writer.is_some(),
+                        write.writer.is_some() || write.budget.scoped.is_some(),
                         write.due?,
                         (!write.budget.background()).then_some(write.budget.deadline),
                     ))
@@ -439,26 +515,34 @@ impl RecordPool {
             }
             // No writer of its own and not held writable (yet):
             // `wake_held` re-schedules it.
-            if writer.is_none() && !self.writable(&slot.0) {
+            if budget.scoped.is_none() && writer.is_none() && !self.writable(&slot.0) {
                 continue;
             }
-            let pushed = match self.acquire(&slot.0, None, OpenIntent::Hold).await {
-                Ok(lease) => {
-                    let outcome = self
-                        .submit_write(
-                            lease,
-                            slot.1,
-                            data.clone(),
-                            writer.clone(),
-                            WriteMode::Repush(Arc::clone(&budget)),
-                        )
-                        .await;
-                    self.release(lease).await;
-                    outcome
-                }
-                Err(e) => Err(e),
+            let mode = WriteMode::Repush(Arc::clone(&budget));
+            let pushed = if let Some(scoped) = &budget.scoped {
+                self.submit_write(scoped.lease, slot.1, data, writer, mode)
+                    .await
+            } else {
+                self.push_held(&slot, data, writer, mode).await
             };
             self.finish_durable(&slot, &budget, pushed);
+        }
+    }
+
+    async fn push_held(
+        &self,
+        slot: &(String, u32),
+        data: Vec<u8>,
+        writer: Option<WriterKey>,
+        mode: WriteMode,
+    ) -> Outcome {
+        match self.acquire(&slot.0, None, OpenIntent::Hold).await {
+            Ok(lease) => {
+                let outcome = self.submit_write(lease, slot.1, data, writer, mode).await;
+                self.release(lease).await;
+                outcome
+            }
+            Err(error) => Err(error),
         }
     }
 }

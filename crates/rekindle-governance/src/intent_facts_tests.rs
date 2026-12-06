@@ -56,7 +56,7 @@ fn the_last_admin_and_the_sole_member_are_told() {
         leave_escalations(&state, &key(1), &members, 0),
         vec![Escalation::LastAdmin]
     );
-    assert!(leave_escalations(&state, &key(2), &members, 0).is_empty());
+    assert_eq!(leave_escalations(&state, &key(2), &members, 0).len(), 0);
     assert_eq!(
         leave_escalations(&state, &key(1), &[key(1)], 0),
         vec![Escalation::SoleMember]
@@ -64,7 +64,7 @@ fn the_last_admin_and_the_sole_member_are_told() {
 
     let role = admin_role(&mut state);
     state.role_assignments.insert(key(2), HashSet::from([role]));
-    assert!(leave_escalations(&state, &key(1), &members, 0).is_empty());
+    assert_eq!(leave_escalations(&state, &key(1), &members, 0).len(), 0);
     assert_eq!(role_holders(&state, &role), 1);
 
     state.bans.insert(key(2));
@@ -90,7 +90,10 @@ fn a_channel_with_history_or_readers_is_not_empty() {
             members: 1
         }]
     );
-    assert!(channel_delete_escalations(&state, &channel, &[], 0).is_empty());
+    assert_eq!(
+        channel_delete_escalations(&state, &channel, &[], 0).len(),
+        0
+    );
 }
 
 #[test]
@@ -106,8 +109,9 @@ fn a_forward_to_other_readers_names_both_audiences() {
         channel: &channel,
         members,
     };
-    assert!(
-        forward_escalations(audience(&everyone), audience(&[key(1)])).is_empty(),
+    assert_eq!(
+        forward_escalations(audience(&everyone), audience(&[key(1)])).len(),
+        0,
         "only the creator reads either channel"
     );
 
@@ -118,7 +122,10 @@ fn a_forward_to_other_readers_names_both_audiences() {
         channel: &channel,
         members,
     };
-    assert!(forward_escalations(audience(&everyone), audience(&everyone)).is_empty());
+    assert_eq!(
+        forward_escalations(audience(&everyone), audience(&everyone)).len(),
+        0
+    );
     assert_eq!(
         forward_escalations(audience(&everyone), audience(&[key(1)])),
         vec![Escalation::CrossAudience {

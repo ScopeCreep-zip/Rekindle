@@ -230,7 +230,7 @@ async fn a_waiting_post_is_not_settled_with_its_channels_stream_and_is_released_
         posts.waiting(Some("c1")).await.unwrap(),
         [first, second.clone()]
     );
-    assert!(posts.waiting(Some("c2")).await.unwrap().is_empty());
+    assert_eq!(posts.waiting(Some("c2")).await.unwrap().len(), 0);
     assert!(posts.release("m2").await.unwrap());
     assert!(!posts.release("m2").await.unwrap(), "released once");
     assert_eq!(post_state(&outbox, "m2").await, Some(SendState::Queued));

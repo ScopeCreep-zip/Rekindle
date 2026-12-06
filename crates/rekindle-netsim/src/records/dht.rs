@@ -390,6 +390,19 @@ impl DhtBackend for SimDht {
             return Ok(local);
         }
         self.net.count_app_get(self.node, key, subkey);
+        if self
+            .net
+            .inner
+            .lock()
+            .faults
+            .evicted_gets
+            .remove(&(self.node, key.to_owned()))
+        {
+            return Err(error(
+                DhtErrorKind::LocalRouteLost,
+                "Internal: safety route not in cache",
+            ));
+        }
         let span = || self.read_span(key, Some(&[subkey]));
         let _slot = self.network(span, key, &[subkey]).await?;
         let mut inner = self.net.inner.lock();

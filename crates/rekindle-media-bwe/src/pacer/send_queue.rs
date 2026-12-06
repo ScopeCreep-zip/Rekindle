@@ -101,7 +101,7 @@ impl<T> SendQueue<T> {
         let packet = self.queue.pop_front()?;
 
         // Must be timestamped
-        assert!(packet.timestamp != not_happening());
+        assert_ne!(packet.timestamp, not_happening());
 
         let queue_time = now - packet.timestamp;
         self.total.decrease(now, packet.size, queue_time);
@@ -204,9 +204,9 @@ impl TotalQueue {
             self.queue_time += from_last * usize_as_u32(self.unsent_count);
             self.last = Some(now);
         } else {
-            assert!(self.unsent_count == 0);
-            assert!(self.unsent_size == 0);
-            assert!(self.queue_time == Duration::ZERO);
+            assert_eq!(self.unsent_count, 0);
+            assert_eq!(self.unsent_size, 0);
+            assert_eq!(self.queue_time, Duration::ZERO);
         }
     }
 
@@ -226,7 +226,7 @@ impl TotalQueue {
         self.queue_time -= queue_time;
 
         if self.unsent_count == 0 {
-            assert!(self.unsent_size == 0);
+            assert_eq!(self.unsent_size, 0);
             self.queue_time = Duration::ZERO;
             self.last = None;
         }

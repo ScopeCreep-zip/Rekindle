@@ -208,7 +208,7 @@ fn out_of_bounds_lowest_lamport_entry_is_not_the_genesis() {
             state.metadata.as_ref().expect("meta").stamp,
             creators_meta.stamp()
         );
-        assert!(state.timeouts.is_empty());
+        assert_eq!(state.timeouts.len(), 0);
         assert_eq!(slowmode_of(&state), None);
     }
 }

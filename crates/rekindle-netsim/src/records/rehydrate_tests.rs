@@ -232,7 +232,7 @@ async fn a_push_short_of_consensus_stays_queued_until_the_cut_heals() {
     assert!(pending(&sim.net.inner.lock(), 0));
     tick(&sim);
     assert!(copies(&sim, &key, 0) >= 5);
-    assert!(sim.net.inner.lock().nodes[0].pushes.is_empty());
+    assert_eq!(sim.net.inner.lock().nodes[0].pushes.len(), 0);
 }
 
 /// The stores holding `key` at subkey 0.
@@ -321,7 +321,7 @@ async fn a_rehydration_of_a_record_not_held_locally_is_dropped() {
     }
     tick(&sim);
     let inner = sim.net.inner.lock();
-    assert!(inner.nodes[0].rehydrations.is_empty());
+    assert_eq!(inner.nodes[0].rehydrations.len(), 0);
     assert!(!inner.nodes[0].rehydration_checked.contains_key(&theirs));
     assert!(!inner.nodes[0].rehydration_checked.contains_key(&ghost));
 }

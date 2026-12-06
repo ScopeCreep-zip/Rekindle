@@ -31,7 +31,7 @@ pub fn own_frontier(
     me: Option<&PseudonymKey>,
 ) -> Frontier {
     let merged = merge::merge(cert, &set.ops);
-    let fork = me.map(|me| own_fork(set, held, me)).unwrap_or_default();
+    let fork = me.map_or_default(|me| own_fork(set, held, me));
     fit_fork_proof(Frontier {
         heads: frontier_refs(cert, &merged, set),
         roster_checksum: roster_checksum(&merged),

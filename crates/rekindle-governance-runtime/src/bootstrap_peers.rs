@@ -31,8 +31,8 @@
 //! (ADR 0011), and any member that merges our `MemberJoined` delivers the
 //! community key (D16). So past the cap the join stands and the DHT rebuild
 //! proceeds. The cap is one Veilid answer wait per member asked
-//! (`rekindle_types::config::answer_wait`: 6 s at our 3-hop floor,
-//! veilid-core 0.5.8 `rpc_processor/mod.rs:109-116,1993`), 24 s.
+//! (`rekindle_types::config::answer_wait`: 7 s at the four-hop safety depth,
+//! veilid-core 0.5.8 `rpc_processor/mod.rs:109-116,1993`), 28 s.
 //!
 //! **Refusals.** Only the inviter's NAK withdraws the join: it minted the
 //! invite, so its merge always holds the invite op our `MemberJoined`
@@ -52,9 +52,7 @@ use std::time::Duration;
 use rekindle_codec::community::envelope::{CommunityEnvelope, ControlPayload};
 use rekindle_governance::state::GovernanceState;
 use rekindle_records::port::RecordPort;
-use rekindle_types::config::{
-    answer_wait, SafetyProfile, SequencingPreference, StabilityPreference, ANONYMITY_HOP_FLOOR,
-};
+use rekindle_types::config::answer_wait;
 use rekindle_types::governance::OpRef;
 use rekindle_types::id::PseudonymKey;
 
@@ -67,16 +65,11 @@ use rekindle_presence::community::beat_is_live;
 pub const MAX_BOOTSTRAP_PEERS: usize = 4;
 
 /// The total time a joiner spends asking members after a partial inviter:
-/// one Veilid answer wait at our hop floor per member it may ask (see the
+/// one Veilid answer wait at the safety depth per member it may ask (see the
 /// module docs).
 #[must_use]
 pub fn bootstrap_peers_cap() -> Duration {
-    let floor = SafetyProfile {
-        hop_count: ANONYMITY_HOP_FLOOR,
-        stability: StabilityPreference::default(),
-        sequencing: SequencingPreference::default(),
-    };
-    answer_wait(&floor) * u32::try_from(MAX_BOOTSTRAP_PEERS).unwrap_or(u32::MAX)
+    answer_wait() * u32::try_from(MAX_BOOTSTRAP_PEERS).unwrap_or(u32::MAX)
 }
 
 /// A member a joiner may ask: its pseudonym, its member record and that

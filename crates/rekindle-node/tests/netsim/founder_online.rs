@@ -10,7 +10,7 @@ use crate::harness::{eventually, Community};
 use crate::moderation::listed;
 
 /// One beat period (`BEAT_PERIOD_MS`, 5 minutes).
-const BEAT_PERIOD: Duration = Duration::from_secs(5 * 60);
+const BEAT_PERIOD: Duration = Duration::from_mins(5);
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn a_joiner_lists_the_founder_online_from_her_beats() {

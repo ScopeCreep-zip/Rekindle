@@ -29,7 +29,7 @@ pub struct CoCreatorAcceptance {
 /// the anchor key is known, so co-creators can derive their pseudonyms
 /// for it while the creator collects their acceptances. `A`'s one-time
 /// owner key lives only here, in memory, until [`finish_community`](crate::origin::finish_community)
-/// signs the cert with it or [`release_reserved`] drops it.
+/// lands the cert or [`release_reserved`] drops it.
 pub struct ReservedCommunity {
     pub(crate) slot_seed: SlotSeed,
     pub(crate) records: OriginRecords,
@@ -64,7 +64,13 @@ impl ReservedCommunity {
 pub async fn reserve_community<D: GovernanceRuntimeDeps>(
     deps: &D,
 ) -> Result<ReservedCommunity, GovernanceRuntimeError> {
-    let deadline = tokio::time::Instant::now() + CREATE_DEADLINE;
+    reserve_until(deps, tokio::time::Instant::now() + CREATE_DEADLINE).await
+}
+
+pub(crate) async fn reserve_until<D: GovernanceRuntimeDeps>(
+    deps: &D,
+    deadline: tokio::time::Instant,
+) -> Result<ReservedCommunity, GovernanceRuntimeError> {
     let slot_seed = SlotSeed::generate_with(deps.rng().as_ref());
     let mut member_pubkeys = Vec::with_capacity(SLOTS_PER_SEGMENT as usize);
     for i in 0..SLOTS_PER_SEGMENT {
@@ -83,6 +89,10 @@ pub async fn reserve_community<D: GovernanceRuntimeDeps>(
     .await
     .unwrap_or_else(|_| Err(timed_out()));
     if let Err(e) = made {
+        tracing::warn!(
+            timed_out = matches!(e, GovernanceRuntimeError::CreateTimedOut(_)),
+            "community create failed during reservation"
+        );
         for record in created {
             deps.release_record(record.lease).await;
         }

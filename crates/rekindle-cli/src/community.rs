@@ -237,30 +237,27 @@ pub async fn dispatch(
             if mode.is_structured() {
                 return format::print_structured(&value, mode);
             }
-            let rows = value
-                .as_array()
-                .map(|arr| {
-                    arr.iter()
-                        .map(|p| {
-                            vec![
-                                rekindle_client::fmt::abbreviate_key(
-                                    p.get("requester_pseudonym_hex")
-                                        .and_then(|v| v.as_str())
-                                        .unwrap_or("?"),
-                                ),
-                                p.get("display_name")
+            let rows = value.as_array().map_or_default(|arr| {
+                arr.iter()
+                    .map(|p| {
+                        vec![
+                            rekindle_client::fmt::abbreviate_key(
+                                p.get("requester_pseudonym_hex")
                                     .and_then(|v| v.as_str())
-                                    .unwrap_or("?")
-                                    .to_string(),
-                                p.get("status")
-                                    .and_then(|v| v.as_str())
-                                    .unwrap_or("pending")
-                                    .to_string(),
-                            ]
-                        })
-                        .collect::<Vec<_>>()
-                })
-                .unwrap_or_default();
+                                    .unwrap_or("?"),
+                            ),
+                            p.get("display_name")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("?")
+                                .to_string(),
+                            p.get("status")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("pending")
+                                .to_string(),
+                        ]
+                    })
+                    .collect::<Vec<_>>()
+            });
             table::print_table(&["Pseudonym", "Name", "Status"], &rows, mode)
         }
         CommunityCmd::PublishSuccessor { .. }

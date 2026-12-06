@@ -34,7 +34,7 @@ async fn a_stored_set_is_a_whole_record_and_reconciles_to_its_bytes() {
     let local = local_prekeys(&bob.db, &bob.local.owner()).await.unwrap();
     assert!(local.head.is_some());
     assert_eq!(local.slots.len(), 100);
-    assert!(plan_maintenance(1_000, &local).is_empty());
+    assert_eq!(plan_maintenance(1_000, &local).len(), 0);
     assert_eq!(
         published_values(&bob.db, &bob.local).await.unwrap(),
         expected,
@@ -55,7 +55,7 @@ async fn maintenance_mints_an_empty_record_whole() {
     assert_eq!(published.len(), 101);
     assert_eq!(published[0].subkey, 0);
     let local = local_prekeys(&bob.db, &bob.local.owner()).await.unwrap();
-    assert!(plan_maintenance(bob.local.now_ms, &local).is_empty());
+    assert_eq!(plan_maintenance(bob.local.now_ms, &local).len(), 0);
     assert_eq!(
         published_values(&bob.db, &bob.local).await.unwrap(),
         published

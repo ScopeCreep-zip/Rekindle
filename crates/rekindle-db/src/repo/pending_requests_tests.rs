@@ -72,5 +72,5 @@ fn a_second_request_replaces_the_first_and_old_ones_expire() {
         ("bob", 9)
     );
     delete(&conn, OWNER, "bob").unwrap();
-    assert!(list(&conn, OWNER).unwrap().is_empty());
+    assert_eq!(list(&conn, OWNER).unwrap().len(), 0);
 }

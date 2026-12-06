@@ -62,6 +62,9 @@ async fn write_cover_route_released_during_set() {
     let second = async {
         wait_for_set(&sim, &key).await;
         nodes[0].ports.routes.release_own_class(RouteClass::General);
+        // Graceful release drains pending replies. Kill the retired route
+        // to stage an actual loss while the backend write is in flight.
+        sim.fault(Fault::RouteDeath { node: 0 });
         assert!(!sim.net.inner.lock().routes.contains_key(&route));
         // One more attempt takes the stale route and completes the cluster.
         sim.net.inner.lock().nodes[0].write_fault = Some(WriteFault::Route(route));
@@ -195,7 +198,7 @@ async fn write_cover_durable_reply_loss_exhausts_confirmation_budget() {
     sim.net.inner.lock().nodes[0].write_fault = None;
     assert_eq!(pool.get(lease, 0, true).await.unwrap().unwrap().data, [41]);
     assert!(settled.recv().await.unwrap().landed);
-    assert!(pool.held_writes().is_empty());
+    assert_eq!(pool.held_writes(), [] as [(String, u32); 0]);
     assert_eq!(sim.app_sets_at(0, &key, 0), 4);
 }
 
@@ -218,7 +221,7 @@ async fn write_cover_durable_caller_timeout_keeps_the_attempt() {
     let retried = pool.set_durable(lease, 0, vec![42], None).await;
     assert_eq!(retried.unwrap(), SetOutcome::Landed);
     assert!(settled.try_recv().unwrap().landed);
-    assert!(pool.held_writes().is_empty());
+    assert_eq!(pool.held_writes(), [] as [(String, u32); 0]);
     assert_eq!(sim.app_sets_at(0, &key, 0), 1);
 }
 
@@ -241,7 +244,7 @@ async fn write_cover_durable_elapsed_budget_keeps_the_attempt_until_it_settles()
     assert!(sim.is_setting(0, &key, 0));
     assert_eq!(pool.held_writes(), [(key.clone(), 0)]);
     assert!(settled.recv().await.unwrap().landed);
-    assert!(pool.held_writes().is_empty());
+    assert_eq!(pool.held_writes(), [] as [(String, u32); 0]);
     assert_eq!(sim.app_sets_at(0, &key, 0), 1);
     assert_eq!(pool.get(lease, 0, true).await.unwrap().unwrap().data, [43]);
 }

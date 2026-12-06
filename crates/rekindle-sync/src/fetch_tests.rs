@@ -20,7 +20,7 @@ fn queue_is_fifo() {
 
     assert_eq!(queue.pop().unwrap().record_key, "a");
     assert_eq!(queue.pop().unwrap().record_key, "b");
-    assert!(queue.is_empty());
+    assert_eq!(queue.len(), 0);
 }
 
 #[test]
