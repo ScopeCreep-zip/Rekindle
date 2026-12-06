@@ -48,7 +48,7 @@ fn an_unknown_address_or_a_bad_path_is_the_hosts_refusal() {
     }));
     assert_eq!(r.status(), StatusCode::NOT_FOUND);
     assert_eq!(header_of(&r, header::CACHE_CONTROL), "no-store");
-    assert!(r.body().is_empty());
+    assert_eq!(r.body().len(), 0);
     let odd = response(Err(CommandError::Failed {
         code: 200,
         message: String::new(),
