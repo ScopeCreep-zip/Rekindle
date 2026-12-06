@@ -33,6 +33,8 @@ pub enum SetOutcome {
     /// replicas that took a partial value keep it: a replica writes the
     /// subkey when the set arrives, whatever the fanout ends on, and nothing
     /// takes it back (`inbound_set_value`, `set_value.rs:909-923`).
+    /// A timed-out write also reports this outcome when a read has yet to
+    /// confirm it.
     Offline,
     /// The write settled on another value (newer, or a rival at our seq
     /// that won the tally), returned here. A settled value whose data and

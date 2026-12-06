@@ -217,3 +217,21 @@ impl Netsim {
         values
     }
 }
+
+impl crate::network::Network {
+    /// The node's live record sessions.
+    pub(crate) fn pools(
+        &self,
+        node: usize,
+    ) -> Vec<std::sync::Arc<rekindle_record_pool::RecordPool>> {
+        let mut inner = self.inner.lock();
+        let Some(slot) = inner.nodes.get_mut(node) else {
+            return Vec::new();
+        };
+        slot.pools.retain(|p| p.strong_count() > 0);
+        slot.pools
+            .iter()
+            .filter_map(std::sync::Weak::upgrade)
+            .collect()
+    }
+}

@@ -184,10 +184,9 @@ impl OwnRecords {
                 tokio::join!(prekeys, this.profile(pool, &stored, &route_blob, name));
             // The account, read by no one else, is written beside the
             // device list rather than with the first writes: those already
-            // fill Veilid's 16 concurrent DHT operations (11 prekey writes,
-            // the profile's 3 fields, the mailbox route and the friend
-            // list), and one more would wait a whole set latency for a slot
-            // ahead of the record the profile names.
+            // fill the DHT concurrency budget, and one more could wait
+            // a whole set latency for a slot ahead of the record the
+            // profile names.
             let device_list = async {
                 if let Some((record, _)) = &profile {
                     this.device_list(pool, &record.key, &device_list).await;

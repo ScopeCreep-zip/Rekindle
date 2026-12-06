@@ -18,7 +18,7 @@ use crate::operations::friend::{state, FriendError, FriendHost};
 
 /// The DHT operations kept free for the rest of the node while our
 /// prekey writes run: Veilid admits `max_concurrent_dht_operations` network
-/// operations at once (`dht.max_concurrent_operations`, 16 by default), and
+/// operations at once (`dht.max_concurrent_operations`, 4 by default), and
 /// the 90 later slots must leave room for our status write, our watches and
 /// a friend's record reads. Twelve concurrent prekey writes still put the
 /// head and the ten first-contact slots (`split_first_contact`) on the

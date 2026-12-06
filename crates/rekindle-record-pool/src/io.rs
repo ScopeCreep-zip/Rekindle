@@ -6,8 +6,13 @@ use rekindle_records::port::{
     WriterKey,
 };
 
-use super::{range, to_port, RecordPool};
+use super::{
+    range, to_port,
+    write::{WriteHistory, WriteMode},
+    RecordPool,
+};
 use rekindle_records::port::PortError;
+use tokio_util::sync::CancellationToken;
 
 /// How the pool reports a set that failed: `TryAgain` is a write short of consensus that Veilid
 /// errors on (offline before the fanout, an outbound error, or a fanout below consensus at the max
@@ -113,13 +118,9 @@ impl RecordPool {
     }
 
     async fn local_seq(&self, key: &str, subkey: u32) -> Result<Option<u32>, DhtCallError> {
-        let k = key.to_string();
         let report = self
-            .run("dht local seq", move |backend| async move {
-                backend
-                    .inspect(&k, Some(&[subkey]), ReportScope::Local)
-                    .await
-            })
+            .backend
+            .inspect(key, Some(&[subkey]), ReportScope::Local)
             .await?;
         Ok(report.local_seqs.first().copied().flatten())
     }
@@ -145,27 +146,37 @@ impl RecordPool {
         let Some(signer) = signer else {
             return Ok(false);
         };
-        let k = key.to_string();
-        let local = self
-            .run("dht local get", move |backend| async move {
-                backend.get(&k, subkey, false).await
-            })
-            .await?;
+        let local = self.backend.get(key, subkey, false).await?;
         Ok(local.is_some_and(|v| v.data == data && v.writer == signer))
     }
 
     /// Write a subkey, with `writer` when it differs from the lease's.
-    /// The size is checked before Veilid sees the value (R8).
+    /// The size is checked before Veilid sees the value (R8). Writes to
+    /// distinct subkeys are kept in order. A newer pending write to the
+    /// same subkey replaces the older one.
     ///
     /// # Errors
     /// The lease is not held, the value is too large, or Veilid failed in a
-    /// way that is not a network outcome.
+    /// way that is not a network outcome. A replaced write returns
+    /// [`PortError::NotStored`].
     pub async fn set(
         &self,
         id: LeaseId,
         subkey: u32,
         data: Vec<u8>,
         writer: Option<WriterKey>,
+    ) -> Result<SetOutcome, PortError> {
+        self.submit_write(id, subkey, data, writer, WriteMode::Plain)
+            .await
+    }
+
+    pub(super) async fn submit_write(
+        &self,
+        id: LeaseId,
+        subkey: u32,
+        data: Vec<u8>,
+        writer: Option<WriterKey>,
+        mode: WriteMode,
     ) -> Result<SetOutcome, PortError> {
         let (key, opened) = self.lookup(id)?;
         if writer.is_none() && self.table.lock().writer(&key).is_none() {
@@ -178,31 +189,55 @@ impl RecordPool {
                 cap: opened.key_cap,
             });
         }
-        let before = self
-            .local_seq(&key, subkey)
+        self.queue_write(key, id, subkey, data, writer, mode).await
+    }
+
+    pub(super) async fn write_value(
+        &self,
+        key: &str,
+        subkey: u32,
+        data: Vec<u8>,
+        writer: Option<WriterKey>,
+        history: &mut WriteHistory,
+        stop: &CancellationToken,
+    ) -> Result<SetOutcome, PortError> {
+        let signer = self.signer(key, writer.as_ref());
+        match history
+            .confirm_timeout(self, key, subkey, &data, signer.as_deref())
             .await
-            .map_err(|e| to_port(&e))?;
-        let signer = self.signer(&key, writer.as_ref());
+        {
+            Ok(Some(outcome)) => return Ok(outcome),
+            Ok(None) => {}
+            Err(_) => return Ok(SetOutcome::Offline),
+        }
+        let before = self.local_seq(key, subkey).await.map_err(|e| to_port(&e))?;
         // Only a subkey with a local copy is compared: veilid-core's get
         // with no local value goes to the network even without
         // `force_refresh` (0.5.8 `get_value.rs:159-171`), a full fanout online and
         // `TryAgain` offline.
         let identical = before.is_some()
             && self
-                .is_local_copy(&key, subkey, &data, signer.as_deref())
+                .is_local_copy(key, subkey, &data, signer.as_deref())
                 .await
                 .map_err(|e| to_port(&e))?;
         let mut above: Option<u32> = None;
         for round in 0..=CONTESTED_ROUNDS {
-            let (k, d, w) = (key.clone(), data.clone(), writer.clone());
-            let result = self
-                .run("dht set", move |backend| async move {
-                    match above {
-                        None => backend.set(&k, subkey, d, w.as_ref()).await,
-                        Some(min) => backend.set_above(&k, subkey, d, w.as_ref(), min).await,
-                    }
-                })
-                .await;
+            if stop.is_cancelled() {
+                return Err(PortError::Closed);
+            }
+            history.forget_timeout(subkey);
+            let result = match above {
+                None => {
+                    self.backend
+                        .set(key, subkey, data.clone(), writer.as_ref())
+                        .await
+                }
+                Some(min) => {
+                    self.backend
+                        .set_above(key, subkey, data.clone(), writer.as_ref(), min)
+                        .await
+                }
+            };
             return match result {
                 // Veilid 0.5.8 returns the value the set settled on whenever it
                 // differs from ours *or* some node holds a rival at its seq
@@ -233,7 +268,7 @@ impl RecordPool {
                         seq = settled.seq,
                         "dht set: our value is still contested after writing above it"
                     );
-                    self.moved(&key, subkey, before).await
+                    self.moved(key, subkey, before).await
                 }
                 Ok(Some(rival)) => Ok(SetOutcome::Superseded(rival)),
                 // `None` is ours at consensus *or* a fanout that ended below
@@ -250,11 +285,35 @@ impl RecordPool {
                 // or a network read (a missed write stores nothing), and it
                 // stays `Unchanged`, never `Landed`.
                 Ok(None) if identical && above.is_none() => Ok(SetOutcome::Unchanged),
-                Ok(None) => self.landed_or_missed(&key, subkey, before).await,
+                Ok(None) => self.landed_or_missed(key, subkey, before).await,
+                Err(e) if e.kind == DhtErrorKind::Timeout => {
+                    let seq = before.map_or(0, |seq| {
+                        if identical {
+                            seq
+                        } else {
+                            seq.saturating_add(1)
+                        }
+                    });
+                    history.note_timeout(
+                        subkey,
+                        &data,
+                        signer.as_deref(),
+                        seq.max(above.unwrap_or(0)),
+                    );
+                    if stop.is_cancelled() {
+                        return Err(PortError::Closed);
+                    }
+                    Ok(history
+                        .confirm_timeout(self, key, subkey, &data, signer.as_deref())
+                        .await
+                        .ok()
+                        .flatten()
+                        .unwrap_or(SetOutcome::Offline))
+                }
                 Err(e) => set_failed(&e),
             };
         }
-        self.moved(&key, subkey, before).await
+        self.moved(key, subkey, before).await
     }
 
     /// For a set Veilid answered `Ok(None)`: `Landed` when the local seq

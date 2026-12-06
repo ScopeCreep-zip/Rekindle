@@ -448,3 +448,6 @@ async fn settle(net: &Network) {
         }
     }
 }
+
+#[cfg(test)]
+mod write_cover_tests;

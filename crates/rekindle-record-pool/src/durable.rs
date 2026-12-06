@@ -39,14 +39,14 @@
 use rekindle_records::port::OpenIntent;
 use std::collections::BTreeMap;
 use std::sync::atomic::Ordering;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use rekindle_records::lease::LeaseId;
 use rekindle_records::port::WriterKey;
 use tokio::time::Instant;
 
-use super::RecordPool;
+use super::{write::WriteMode, RecordPool};
 use rekindle_records::port::PortError;
 use rekindle_records::port::SetOutcome;
 
@@ -83,6 +83,7 @@ use rekindle_records::port::{Settled, UnsentWrite};
 /// logout export run in one order on every run (the netsim's seed fixes its
 /// trace, plan C9.3).
 pub(super) type HeldWrites = BTreeMap<(String, u32), HeldWrite>;
+pub(super) type PendingWrites = BTreeMap<(String, u32), Weak<()>>;
 
 fn backoff(attempts: u32) -> Duration {
     REPUSH_MIN
@@ -122,9 +123,27 @@ impl RecordPool {
         data: Vec<u8>,
         writer: Option<WriterKey>,
     ) -> Result<SetOutcome, PortError> {
-        let (key, _) = self.lookup(id)?;
-        let slot = (key, subkey);
-        let outcome = match self.set(id, subkey, data.clone(), writer.clone()).await {
+        self.submit_write(id, subkey, data, writer, WriteMode::Durable)
+            .await
+    }
+
+    pub(super) fn finish_durable(
+        &self,
+        slot: (String, u32),
+        request: &Arc<()>,
+        data: Vec<u8>,
+        writer: Option<WriterKey>,
+        result: Result<SetOutcome, PortError>,
+    ) -> Result<SetOutcome, PortError> {
+        let mut pending = self.durable_pending.lock();
+        if pending
+            .get(&slot)
+            .is_none_or(|latest| latest.as_ptr() != Arc::as_ptr(request))
+        {
+            return result;
+        }
+        pending.remove(&slot);
+        let outcome = match result {
             Ok(outcome) => outcome,
             // Logout released the wait: the write may or may not land, so
             // it is held like a miss (and persisted at logout, C7.6h).
@@ -168,6 +187,17 @@ impl RecordPool {
             subkey: slot.1,
             landed: !matches!(outcome, SetOutcome::Superseded(_)),
         });
+    }
+
+    pub(super) fn repush_is_current(&self, key: &str, subkey: u32, data: &[u8]) -> bool {
+        let slot = (key.to_owned(), subkey);
+        let pending = self.durable_pending.lock();
+        pending.get(&slot).and_then(Weak::upgrade).is_none()
+            && self
+                .held
+                .lock()
+                .get(&slot)
+                .is_some_and(|entry| entry.data == data)
     }
 
     /// Hold a write as the latest wanted value for its slot, and wake the
@@ -336,7 +366,15 @@ impl RecordPool {
             }
             let pushed = match self.acquire(&slot.0, None, OpenIntent::Hold).await {
                 Ok(lease) => {
-                    let outcome = self.set(lease, slot.1, data.clone(), writer.clone()).await;
+                    let outcome = self
+                        .submit_write(
+                            lease,
+                            slot.1,
+                            data.clone(),
+                            writer.clone(),
+                            WriteMode::Repush,
+                        )
+                        .await;
                     self.release(lease).await;
                     outcome
                 }

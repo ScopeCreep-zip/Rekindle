@@ -27,6 +27,8 @@ impl SimDht {
                 .entry((key.to_owned(), subkey))
                 .or_default() += 1;
         }
+        #[cfg(test)]
+        let fault = self.net.inner.lock().nodes[self.node].write_fault.take();
         let opened = self.opened(key)?;
         let writer = writer
             .map(|w| w.keypair().clone())
@@ -59,6 +61,12 @@ impl SimDht {
         if let Some(stall) = stall {
             tokio::time::sleep(stall).await;
         }
+        #[cfg(test)]
+        if let Some(crate::write_cover_tests::WriteFault::Route(route)) = &fault {
+            if !self.net.inner.lock().routes.contains_key(route) {
+                return Err(try_again());
+            }
+        }
         let _slot = self.net.latency.slot(self.node, key, &[subkey]).await;
         // An outbound error: the same handler bails `TryAgain` first
         // (`set_value.rs:276-290`).
@@ -82,7 +90,17 @@ impl SimDht {
         // the fanout reached (`set_value.rs:296-305`, no online check after
         // it), and the lanes the node lost are already missing from it.
         let fanout = fanout::run(&self.net, self.node, (key, subkey), &ours, accepting).await;
-        fanout::commit(&self.net, self.node, (key, subkey), &ours, &fanout)
+        let result = fanout::commit(&self.net, self.node, (key, subkey), &ours, &fanout);
+        #[cfg(test)]
+        if matches!(fault, Some(crate::write_cover_tests::WriteFault::LoseReply)) && result.is_ok()
+        {
+            // The replicas committed, but the setter never got the reply.
+            self.net.inner.lock().nodes[self.node]
+                .local
+                .remove(&(key.to_owned(), subkey));
+            return Err(error(DhtErrorKind::Timeout, "set reply lost after commit"));
+        }
+        result
     }
 
     /// Counts a set that asks for the local copy again (the first branch

@@ -11,7 +11,10 @@ use std::sync::Arc;
 
 use futures::future::BoxFuture;
 use rekindle_lifecycle::SessionScope;
+use rekindle_records::port::{DhtBackend, DhtCallError};
 use tokio_util::sync::CancellationToken;
+
+use super::{Admit, RecordPool};
 
 /// What a call's task does with a result its caller no longer waits for.
 pub(super) type Unclaimed<C, T> = fn(C, T) -> BoxFuture<'static, ()>;
@@ -49,6 +52,54 @@ where
         biased;
         result = rx => result.unwrap_or(Err(released)),
         () = waits.cancelled() => Err(released),
+    }
+}
+
+impl RecordPool {
+    /// Run one Veilid call as a task on the pool's scope and wait for it.
+    /// Giving up on the wait never drops the call.
+    pub(crate) async fn run<T, F, Fut>(
+        &self,
+        name: &'static str,
+        call: F,
+    ) -> Result<T, DhtCallError>
+    where
+        T: Send + 'static,
+        F: FnOnce(Arc<dyn DhtBackend>) -> Fut,
+        Fut: Future<Output = Result<T, DhtCallError>> + Send + 'static,
+    {
+        self.run_with(name, call, None).await
+    }
+
+    /// [`run`](Self::run), with what the task does with a result whose
+    /// caller left ([`handover`]).
+    pub(super) async fn run_with<T, F, Fut>(
+        &self,
+        name: &'static str,
+        call: F,
+        unclaimed: Option<super::Unclaimed<T>>,
+    ) -> Result<T, DhtCallError>
+    where
+        T: Send + 'static,
+        F: FnOnce(Arc<dyn DhtBackend>) -> Fut,
+        Fut: Future<Output = Result<T, DhtCallError>> + Send + 'static,
+    {
+        if *self.admit.lock() == Admit::Draining {
+            return Err(DhtCallError::shutdown());
+        }
+        let waits = self.waits.lock().clone();
+        let backend = Arc::clone(&self.backend);
+        let fut = call(Arc::clone(&backend));
+        handover(
+            &self.scope,
+            name,
+            backend,
+            fut,
+            unclaimed,
+            &waits,
+            DhtCallError::shutdown(),
+        )
+        .await
     }
 }
 

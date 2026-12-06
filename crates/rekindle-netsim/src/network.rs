@@ -199,6 +199,10 @@ pub(crate) struct NodeSlot {
     /// The sets the node's app asked for (`DhtPort::set`), for a scenario
     /// that a stall starts no burst of writes.
     pub app_sets: u64,
+    #[cfg(test)]
+    pub write_fault: Option<crate::write_cover_tests::WriteFault>,
+    #[cfg(test)]
+    pub peak_record_sets: HashMap<String, u32>,
     pub app_sets_at: HashMap<(String, u32), u64>,
     /// Of [`Self::app_sets`], those that asked for the local copy again at
     /// its seq (a same-seq re-send, such as the pool's own-write
@@ -261,6 +265,10 @@ impl NodeSlot {
             app_network_inspects: HashMap::new(),
             app_gets: HashMap::new(),
             app_sets: 0,
+            #[cfg(test)]
+            write_fault: None,
+            #[cfg(test)]
+            peak_record_sets: HashMap::new(),
             app_sets_at: HashMap::new(),
             app_resends: 0,
             app_calls: 0,
@@ -573,16 +581,6 @@ impl Network {
             .map(|p| p.due)
             .chain(inner.next_tick)
             .min()
-    }
-
-    /// The node's live record sessions.
-    pub(crate) fn pools(&self, node: usize) -> Vec<Arc<RecordPool>> {
-        let mut inner = self.inner.lock();
-        let Some(slot) = inner.nodes.get_mut(node) else {
-            return Vec::new();
-        };
-        slot.pools.retain(|p| p.strong_count() > 0);
-        slot.pools.iter().filter_map(Weak::upgrade).collect()
     }
 }
 

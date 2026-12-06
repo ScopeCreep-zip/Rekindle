@@ -19,7 +19,9 @@
 //!   `set_value.rs:306-308`); the pool tells them apart by the local seq
 //!   (only a landing writes it, `set_value.rs:741-746`) and reports the miss
 //!   `Offline`, as it does Veilid's `TryAgain`. Writes
-//!   are not retried here: the outbox owns durability (D22).
+//!   run one at a time per record, with clustered failures paced by backoff.
+//!   A timeout is checked against the network before any resend. The
+//!   outbox owns durability (D22).
 //! - **One retry layer.** Opens, reads and inspects retry `TryAgain`,
 //!   `KeyNotFound` and `TransactionNotFound`, waiting for
 //!   `public_internet_ready`, within a 30 s budget (VeilidChat
@@ -66,6 +68,7 @@ pub mod test_support;
 #[cfg(test)]
 mod tests;
 mod watch;
+mod write;
 
 /// Bound on compare-and-swap rounds for a read-merge-write whose write keeps
 /// coming back `Superseded`: the channel append and the friend-inbox append.
@@ -93,6 +96,7 @@ use rekindle_records::port::PortError;
 use rekindle_records::port::{
     DhtBackend, DhtCallError, DhtErrorKind, OpenIntent, RecordDescriptor, RecordSchema, WriterKey,
 };
+use rekindle_utils::random::{OsRandom, RandomSource};
 use tokio_util::sync::CancellationToken;
 
 /// How long a read, open or inspect keeps retrying before it reports the
@@ -148,6 +152,8 @@ pub struct RecordPool {
     table: Mutex<LeaseTable<WriterKey>>,
     records: Mutex<HashMap<String, OpenRecord>>,
     key_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    writes: Mutex<HashMap<String, Arc<write::RecordWrites>>>,
+    write_random: Arc<dyn RandomSource>,
     rearm: Mutex<HashMap<String, watch::Rearm>>,
     /// Inspect seqs no forced get confirmed, per open record (`refetch.rs`,
     /// threat model D8).
@@ -156,6 +162,7 @@ pub struct RecordPool {
     unarmed: Mutex<std::collections::HashSet<String>>,
     /// Durable writes that missed, held for re-push (`durable.rs`).
     held: Mutex<durable::HeldWrites>,
+    durable_pending: Mutex<durable::PendingWrites>,
     held_changed: tokio::sync::Notify,
     /// Every durable write that settled (`durable.rs`, plan C7.13).
     settled: tokio::sync::broadcast::Sender<rekindle_records::port::Settled>,
@@ -224,6 +231,19 @@ impl RecordPool {
         closer: Arc<RecordCloser>,
         changes: ChangeSink,
     ) -> Arc<Self> {
+        Self::new_with_rng(backend, scope, ready, closer, changes, Arc::new(OsRandom))
+    }
+
+    /// Create a pool with a supplied random source for write backoff.
+    #[must_use]
+    pub fn new_with_rng(
+        backend: Arc<dyn DhtBackend>,
+        scope: Arc<SessionScope>,
+        ready: tokio::sync::watch::Receiver<bool>,
+        closer: Arc<RecordCloser>,
+        changes: ChangeSink,
+        write_random: Arc<dyn RandomSource>,
+    ) -> Arc<Self> {
         Arc::new_cyclic(|this| Self {
             this: this.clone(),
             backend,
@@ -232,10 +252,13 @@ impl RecordPool {
             table: Mutex::new(LeaseTable::default()),
             records: Mutex::new(HashMap::new()),
             key_locks: Mutex::new(HashMap::new()),
+            writes: Mutex::new(HashMap::new()),
+            write_random,
             rearm: Mutex::new(HashMap::new()),
             unconfirmed: Mutex::new(refetch::Unconfirmed::default()),
             unarmed: Mutex::new(std::collections::HashSet::new()),
             held: Mutex::new(durable::HeldWrites::new()),
+            durable_pending: Mutex::new(durable::PendingWrites::new()),
             held_changed: tokio::sync::Notify::new(),
             settled: tokio::sync::broadcast::channel(256).0,
             repush_started: std::sync::atomic::AtomicBool::new(false),
@@ -259,7 +282,8 @@ impl RecordPool {
     /// re-push task stops. The calls in flight run on to completion on the
     /// pool's scope. Held writes stay held ([`held_writes`](Self::held_writes)).
     pub fn drain(&self) {
-        *self.admit.lock() = Admit::Draining;
+        let mut admit = self.admit.lock();
+        *admit = Admit::Draining;
         self.waits.lock().cancel();
         self.repush_stop.cancel();
     }
@@ -272,52 +296,6 @@ impl RecordPool {
             *admit = Admit::Teardown;
             *self.waits.lock() = CancellationToken::new();
         }
-    }
-
-    /// Run one Veilid call as a task on the pool's scope and wait for it.
-    /// Giving up on the wait never drops the call.
-    pub(crate) async fn run<T, F, Fut>(
-        &self,
-        name: &'static str,
-        call: F,
-    ) -> Result<T, DhtCallError>
-    where
-        T: Send + 'static,
-        F: FnOnce(Arc<dyn DhtBackend>) -> Fut,
-        Fut: Future<Output = Result<T, DhtCallError>> + Send + 'static,
-    {
-        self.run_with(name, call, None).await
-    }
-
-    /// [`run`](Self::run), with what the task does with a result whose
-    /// caller left ([`call::handover`]).
-    async fn run_with<T, F, Fut>(
-        &self,
-        name: &'static str,
-        call: F,
-        unclaimed: Option<Unclaimed<T>>,
-    ) -> Result<T, DhtCallError>
-    where
-        T: Send + 'static,
-        F: FnOnce(Arc<dyn DhtBackend>) -> Fut,
-        Fut: Future<Output = Result<T, DhtCallError>> + Send + 'static,
-    {
-        if *self.admit.lock() == Admit::Draining {
-            return Err(DhtCallError::shutdown());
-        }
-        let waits = self.waits.lock().clone();
-        let backend = Arc::clone(&self.backend);
-        let fut = call(Arc::clone(&backend));
-        call::handover(
-            &self.scope,
-            name,
-            backend,
-            fut,
-            unclaimed,
-            &waits,
-            DhtCallError::shutdown(),
-        )
-        .await
     }
 
     /// [`run`](Self::run) inside the one retry layer: transient errors
@@ -573,8 +551,7 @@ impl RecordPool {
     /// record once the pool's calls in flight have finished; returns at once
     /// with how many records it handed over (plan C7.6i).
     pub fn end(&self) -> usize {
-        *self.admit.lock() = Admit::Draining;
-        self.repush_stop.cancel();
+        self.drain();
         self.table.lock().clear();
         self.rearm.lock().clear();
         self.unconfirmed.lock().clear();

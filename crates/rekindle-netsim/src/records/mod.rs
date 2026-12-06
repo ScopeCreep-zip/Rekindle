@@ -151,12 +151,13 @@ impl RecordStore for FakeRecords {
                 false,
             );
         });
-        let pool = RecordPool::new(
+        let pool = RecordPool::new_with_rng(
             Arc::new(backend),
             scope,
             ready,
             Arc::clone(&self.closer),
             changes,
+            self.rng.clone(),
         );
         if let Some(slot) = self.net.inner.lock().nodes.get_mut(self.node) {
             slot.pools.push(Arc::downgrade(&pool));
@@ -341,10 +342,20 @@ pub(crate) struct Setting<'a> {
 impl<'a> Setting<'a> {
     pub(crate) fn new(net: &'a Network, node: usize, key: &str, subkey: u32) -> Self {
         let at = (key.to_string(), subkey);
-        *net.inner.lock().nodes[node]
-            .setting
-            .entry(at.clone())
-            .or_default() += 1;
+        let mut inner = net.inner.lock();
+        let slot = &mut inner.nodes[node];
+        *slot.setting.entry(at.clone()).or_default() += 1;
+        #[cfg(test)]
+        {
+            let in_flight = slot
+                .setting
+                .iter()
+                .filter(|((record, _), _)| record == key)
+                .map(|(_, count)| count)
+                .sum();
+            let peak = slot.peak_record_sets.entry(key.to_owned()).or_default();
+            *peak = (*peak).max(in_flight);
+        }
         Self { net, node, at }
     }
 }

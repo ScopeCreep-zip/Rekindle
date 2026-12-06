@@ -49,7 +49,7 @@ fn defaults_preserve_pre_upgrade_behavior() {
         rekindle_types::config::ANONYMITY_HOP_FLOOR,
         "the pool and our inbound routes take the send hop count (plan RV1)"
     );
-    assert_eq!(vc.network.dht.max_concurrent_operations, 16);
+    assert_eq!(vc.network.dht.max_concurrent_operations, 4);
     assert_eq!(vc.network.dht.remote_max_records, 65_536);
     assert_eq!(
         vc.capabilities.disable,
