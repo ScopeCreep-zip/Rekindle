@@ -105,6 +105,23 @@ pub(crate) async fn on_rejected(host: &dyn FriendHost, peer: &str) -> bool {
     true
 }
 
+/// Whether `to`'s refusal of our group key (`GroupDmAccept`: a newcomer's
+/// first key, or a rotation's resend) holds only for now, because `to` is
+/// on the roster of a group we hold. A newcomer's accept can reach a
+/// member who is not its friend before the creator's `GroupDmRosterGrow`
+/// does (plan E7.2 G8, trunk-defect 20); that member's admission refuses
+/// a sender on no roster it holds, and the grow puts us on one. The row is
+/// attempted again. It ends at a refusal once `to` is off every roster we
+/// hold (its leave, its decline, our block) or at the row's deadline. The
+/// key still goes only to members of our signed roster, as it did at first.
+pub(crate) async fn key_refused_for_now(host: &dyn FriendHost, to: &str, kind: DmTypeId) -> bool {
+    if kind != DmTypeId::GroupDmAccept || member_profile(host, to).await.is_none() {
+        return false;
+    }
+    tracing::info!("a group member refused our key before its roster named us — attempted again");
+    true
+}
+
 /// Whether `kind` opens a session with a group member who is not a
 /// friend: a pairwise group control kind on the first-payload allowlist.
 #[must_use]

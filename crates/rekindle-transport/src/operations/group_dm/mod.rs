@@ -32,7 +32,9 @@ pub use inbound::apply;
 pub(crate) use inbound::on_stream_record;
 pub(crate) use pairwise::member_profile;
 pub use pairwise::GroupFirstContact;
-pub(crate) use pairwise::{drop_sessions, member_bundle, opens_member_session};
+pub(crate) use pairwise::{
+    drop_sessions, key_refused_for_now, member_bundle, opens_member_session,
+};
 pub use review::{key_changes, send_reviewed};
 pub use view::{find, list, mark_read, messages};
 #[path = "mod_first_contact.rs"]

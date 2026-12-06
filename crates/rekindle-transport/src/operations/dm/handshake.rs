@@ -546,6 +546,9 @@ pub(super) async fn attempt_call(
         }
         Answered::Rejected => Attempt::Superseded(format!("{kind:?} prekeys refused by {to}")),
         Answered::Refused => {
+            if crate::operations::group_dm::key_refused_for_now(host, to, kind).await {
+                return Attempt::Deferred;
+            }
             if matches!(kind, DmTypeId::FriendAccept | DmTypeId::SessionResetAccept) {
                 crate::operations::prekeys::refused(host, to, kind);
             }
