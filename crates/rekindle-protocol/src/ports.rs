@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use rekindle_records::port::{
     check_message_len, AppCallId, AppMessagePort, NodeLifecycle, PeerTarget, PortError, PortEvent,
-    PortSet, RecordPort, RecordStore, RouteClass, RoutePort, RouteState,
+    RecordPort, RecordStore, RouteClass, RoutePort, RouteState,
 };
 use rekindle_route::ordered_watch::Follow;
 use rekindle_route::own_routes::OwnRoutes;
@@ -21,8 +21,7 @@ use veilid_core::{
 use crate::dht::backend::{app_routing_context, VeilidDht};
 use crate::dht::pool::{value_change, ChangeSink, RecordCloser, RecordPool};
 use crate::dht::route_imports::RouteImports;
-use crate::error::ProtocolError;
-use crate::node::{log_dropped, startup, veilid_update_name, NodeConfig, UPDATE_QUEUE};
+use crate::node::log_dropped;
 use crate::own_routes::VeilidRouteAllocator;
 
 /// A session's record pool per unlock, over the node's API.
@@ -529,58 +528,9 @@ pub fn to_port_event(update: VeilidUpdate) -> Option<PortEvent> {
     })
 }
 
-/// A node this process starts, as ports.
-pub struct VeilidPorts;
-
-impl VeilidPorts {
-    /// Start Veilid (the one startup path, shared with
-    /// `RekindleNode::start`) and build its ports: record sessions under the
-    /// DHT safety profile `dht`, routes and route allocation gated on
-    /// `ready` (`public_internet_ready`), messages, and the node's own
-    /// lifecycle. `wall` is the clock port's wall time (milliseconds since
-    /// the epoch), which stamps when an own route class went down. Updates
-    /// arrive mapped, on a bounded channel; a full channel drops the event
-    /// rather than block the core thread.
-    ///
-    /// # Errors
-    /// Veilid failed to start or attach.
-    pub async fn start(
-        config: &NodeConfig,
-        dht: SafetyProfile,
-        ready: Follow<bool>,
-        wall: rekindle_records::port::WallMs,
-    ) -> Result<(PortSet, mpsc::Receiver<PortEvent>), ProtocolError> {
-        let (event_tx, event_rx) = mpsc::channel::<PortEvent>(UPDATE_QUEUE);
-        let changes = update_queue_sink(event_tx.clone());
-        let api = startup(
-            config,
-            Arc::new(move |update| {
-                let label = veilid_update_name(&update);
-                if let Some(event) = to_port_event(update) {
-                    if event_tx.try_send(event).is_err() {
-                        log_dropped(label);
-                    }
-                }
-            }),
-        )
-        .await?;
-        let own = OwnRoutes::new(VeilidRouteAllocator::new(api.clone()), ready.clone(), wall);
-        let imports = Arc::new(RouteImports::new(api.clone()));
-        let ports = PortSet {
-            records: Arc::new(VeilidRecords::new(
-                api.clone(),
-                dht,
-                ready,
-                RecordCloser::new(),
-                changes,
-            )),
-            routes: Arc::new(VeilidRoutes::new(imports, own)),
-            messages: Arc::new(VeilidMessages::new(api.clone())),
-            lifecycle: Some(Arc::new(VeilidLifecycle::new(api))),
-        };
-        Ok((ports, event_rx))
-    }
-}
+#[path = "ports_start.rs"]
+mod start;
+pub use start::VeilidPorts;
 
 #[cfg(test)]
 #[path = "ports_tests.rs"]

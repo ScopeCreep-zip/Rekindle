@@ -73,7 +73,6 @@
 mod safety_selection;
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -193,16 +192,11 @@ impl CacheEntry {
 pub struct FakeAllocator {
     node: usize,
     net: Arc<Network>,
-    next: AtomicU64,
 }
 
 impl FakeAllocator {
     pub(crate) fn new(node: usize, net: Arc<Network>) -> Self {
-        Self {
-            node,
-            net,
-            next: AtomicU64::new(0),
-        }
+        Self { node, net }
     }
 }
 
@@ -249,9 +243,10 @@ impl FakeAllocator {
             }
         }
         tokio::time::sleep(route_test_duration(&self.net, self.node, class)).await;
-        let n = self.next.fetch_add(1, Ordering::SeqCst);
-        let id = format!("n{}-{}{n}", self.node, class_tag(class));
         let mut inner = self.net.inner.lock();
+        let next_id = &mut inner.nodes[self.node].next_route_id;
+        let id = format!("n{}-{}{next_id}", self.node, class_tag(class));
+        *next_id += 1;
         if inner.faults.dht_offline.contains(&self.node)
             || inner.faults.not_ready.contains(&self.node)
             || inner

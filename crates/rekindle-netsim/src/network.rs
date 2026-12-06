@@ -143,6 +143,8 @@ pub(crate) struct NodeSlot {
     /// The generation of Veilid's own value-changed route for the node's
     /// watches: a route death starts a new one ([`crate::records::watches`]).
     pub route_epoch: u64,
+    /// Keep route identities distinct across simulated process restarts.
+    pub next_route_id: u64,
     /// The node's queued rehydrations, by record key (Veilid's
     /// `rehydration_requests`, [`crate::records`]' rehydration).
     pub rehydrations: BTreeSet<String>,
@@ -193,6 +195,7 @@ impl NodeSlot {
             setting: HashMap::new(),
             skew_ms: 0,
             route_epoch: 0,
+            next_route_id: 0,
             rehydrations: BTreeSet::new(),
             pushes: BTreeMap::new(),
             nonces: HashMap::new(),
