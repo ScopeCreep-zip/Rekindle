@@ -435,7 +435,10 @@ pub fn check_in(
         let target = n
             .target
             .map_or_else(|| hit_area(*b, (w, h)), |t| super::target::outer(*b, t));
-        if n.interactive() && !text_sized(n) && (!sized || !inside(target, w, h)) {
+        if n.interactive()
+            && !text_sized(n)
+            && (w < HIT || h < HIT || !sized || !inside(target, w, h))
+        {
             return Err(bad(
                 &at,
                 "rule 5: an interactive node with a 24x24 target in the window",

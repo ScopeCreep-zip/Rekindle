@@ -363,8 +363,8 @@ pub fn tree_css(
     // whole window less the outsets every root node is laid in.
     let to = tree.outsets;
     let mut out = format!(
-        "  {root} > .skin-tree {{\n    display: block; position: absolute; top: {}px; right: {}px; bottom: {}px; left: {}px;\n  }}\n",
-        to.top, to.right, to.bottom, to.left
+        "  {root} > .skin-tree {{\n    display: block; position: absolute; top: {}px; right: {}px; bottom: {}px; left: {}px; width: calc(min(100%, var(--skin-viewport-width, 100%)) - {}px);\n  }}\n",
+        to.top, to.right, to.bottom, to.left, i32::from(to.left) + i32::from(to.right)
     );
     for (i, n) in tree.root.iter().enumerate() {
         node(&mut out, (n, &tree.root[..i]), &ctx)?;

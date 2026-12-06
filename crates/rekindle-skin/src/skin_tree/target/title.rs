@@ -137,7 +137,7 @@ fn menu_targets(
 pub(super) fn distribute(
     area: &mut [[i32; 4]],
     live: &[(&SkinNode, [i32; 4])],
-    window: (i32, i32),
+    frame: [i32; 4],
     views: &[[i32; 4]],
 ) {
     // A popup menu rail can carry the same actions as a titlebar menu but
@@ -145,6 +145,17 @@ pub(super) fn distribute(
     if !live.iter().any(|(node, _)| window_control(node)) {
         return;
     }
-    window_row(area, live, window);
-    menu_targets(area, live, window, views);
+    let [left, top, width, height] = frame;
+    let local = |[x, y, w, h]: [i32; 4]| [x - left, y - top, w, h];
+    let placed: Vec<_> = live.iter().map(|&(node, art)| (node, local(art))).collect();
+    let views: Vec<_> = views.iter().copied().map(local).collect();
+    for rect in area.iter_mut() {
+        *rect = local(*rect);
+    }
+    window_row(area, &placed, (width, height));
+    menu_targets(area, &placed, (width, height), &views);
+    for rect in area {
+        rect[0] += left;
+        rect[1] += top;
+    }
 }

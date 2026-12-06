@@ -1,26 +1,28 @@
 //! Plan SK12: the served boxes no target grows over, the views (the app's
-//! content) and every served text box, and the cut that keeps a target out
-//! of them (used by `target::targets`); and the places of a button bar's
+//! content), chat slot and served text. Also the places of a button bar's
 //! grid, which a row the Host composed leaves taken ([`Grid`]).
 
 use std::collections::BTreeMap;
 
-use rekindle_types::dto::skin_tree::{NodeRole, SkinNode, SkinTree};
+use rekindle_types::dto::skin_tree::{NodeRole, SkinNode, SkinTree, SlotKey};
 
 use super::target::side;
 use super::validate::overlap;
 
-/// The boxes of `tree` laid in `window` no target grows over: the views
-/// (`true`) and every served text box (its rows, at least one).
-pub(super) fn boxes(tree: &SkinTree, window: (i32, i32)) -> Vec<(&str, [i32; 4], bool)> {
+/// Boxes that constrain target growth: views (`true`), chat area and text.
+/// A text box has at least one pixel of height.
+pub(super) fn boxes(tree: &SkinTree, window: (i32, i32)) -> Vec<(&SkinNode, [i32; 4], bool)> {
     tree.boxes(window.0, window.1)
         .into_iter()
         .filter_map(|(n, b)| {
             if n.role == NodeRole::Views {
-                Some((n.id.as_str(), b, true))
+                Some((n, b, true))
+            } else if n.role == NodeRole::Slot(SlotKey::ChatArea) {
+                // Preserve any authored overlap. The shell insets its transcript for it.
+                Some((n, b, false))
             } else {
                 let text = super::text_box::draws_text(n) && b[2] > 0;
-                text.then_some((n.id.as_str(), [b[0], b[1], b[2], b[3].max(1)], false))
+                text.then_some((n, [b[0], b[1], b[2], b[3].max(1)], false))
             }
         })
         .collect()

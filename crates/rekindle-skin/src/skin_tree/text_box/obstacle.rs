@@ -21,6 +21,7 @@ pub(in crate::skin_tree) struct Obstacle {
     /// A blocking node, which [`super::usable`] already counts among its
     /// siblings.
     pub(super) blocker: bool,
+    pub(super) role: NodeRole,
     pub(in crate::skin_tree) b: [i32; 4],
     /// The node's own box ([`super::extent`] for a blocker), before [`super::reach`]
     /// grows it over its target (see [`on_line`]).
@@ -92,6 +93,7 @@ pub(super) fn obstacles(
                 up: up.to_vec(),
                 shows,
                 blocker,
+                role: n.role,
                 b: reached,
                 art,
             });
@@ -123,6 +125,10 @@ pub(super) fn stops(
             let sibling_blocker = !siblings && o.blocker && o.up == up;
             !(kin || apart || sibling_blocker)
         })
-        .map(|o| on_line(o.b, o.art, n.fit.is_some()))
+        .map(|o| on_line(o.b, o.art, keeps_line(n, o.role)))
         .collect()
+}
+
+pub(super) fn keeps_line(n: &SkinNode, stop: NodeRole) -> bool {
+    n.fit.is_some() && !(n.role == NodeRole::ChatTitle && matches!(stop, NodeRole::WindowButton(_)))
 }

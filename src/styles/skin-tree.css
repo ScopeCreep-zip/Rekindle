@@ -20,6 +20,14 @@
     color: var(--color-xfire-text);
   }
 
+  /* The authored community frame and tree are viewport boxes. Contain
+   * visual overflow at the tree so it cannot enlarge the frame's scroll
+   * extent. Focus and scrollIntoView move the panes inside the tree. */
+  .app-frame[data-skin-window="community"],
+  .app-frame[data-skin-window="community"] > .skin-tree {
+    overflow: clip;
+  }
+
   /* A node with no pointer trigger takes no press: one laid over a control
    * (Xfire Classic's tab text, TabNormalText, over its TabNormalButton,
    * which carries the press) let the click die on the text. Presses fall
@@ -66,11 +74,22 @@
     outline-offset: -2px;
   }
 
-  /* N2: a menu title's label over the pack's menu art. */
-  .skin-menu {
+  /* Text-sized menu captions contribute their intrinsic width. Their
+   * press parts and bitmap covers retain their authored positions. */
+  .skin-menu,
+  .skin-tree [data-skin-role="menuTitle"]:has(> .skin-node-label:not([data-cover], .skin-node-glyph)) {
     display: flex;
     align-items: center;
     justify-content: center;
+  }
+
+  .skin-tree [data-skin-role="menuTitle"] > .skin-node-label:not([data-cover], .skin-node-glyph) {
+    position: relative;
+    inset: auto;
+    width: auto;
+    height: auto;
+    min-inline-size: 0;
+    max-inline-size: 100%;
   }
 
   /* N1: the name, in the field's box. */
@@ -91,6 +110,7 @@
    * window's controls (plan SK13/SK15). */
   [data-skin-role="chatTitle"] > .skin-chat-title {
     max-inline-size: var(--field-max-width, none);
+    margin-inline: var(--chat-title-left, 0) var(--chat-title-right, 0);
   }
   /* A flex item shrinks below its text only with min-width: 0, so a long
    * name ellipsizes inside the pack's name box instead of running off. */
@@ -260,6 +280,7 @@
   /* Words in the source tab's measured style (plan SK15), laid in the
    * Host's text box; its cover, a sibling, hides the copied word. */
   .skin-node-label[data-styled] {
+    z-index: 2;
     inset: auto;
     left: var(--label-x);
     top: var(--label-y);
@@ -313,22 +334,30 @@
   }
 
   .skin-node-label-text {
+    min-inline-size: 0;
     max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
+  .skin-tree [data-skin-role^="tab:"] > .skin-node-label:not(.skin-node-glyph) {
+    overflow: hidden;
+  }
+
+  .skin-tree [data-skin-role^="tab:"] > .skin-node-label > .skin-node-label-text {
+    display: block;
+  }
+
   /* Words cut short read in full while their control has keyboard focus (plan
    * SK14; the title tooltip does hover): a node's label, the control being
    * the node or inside it (a text-drawn pack's menu title presses on its
-   * Part child), and our name in its field, over the neighbours they cross
+   * Part child), over the neighbours they cross
    * in a served label's own pair (accent.text on bg.secondary, the cover's). */
   .skin-tree [data-skin-node]:is(:focus-visible, :has(:focus-visible)) > .skin-node-label {
     z-index: 2;
   }
-  .skin-tree [data-skin-node]:not([data-skin-role^="tab:"]):is(:focus-visible, :has(:focus-visible)) > .skin-node-label .skin-node-label-text,
-  .skin-name:is(:focus-visible, :has(:focus-visible)) .skin-name-text {
+  .skin-tree [data-skin-node]:not([data-skin-role^="tab:"]):is(:focus-visible, :has(:focus-visible)) > .skin-node-label .skin-node-label-text {
     max-width: none;
     overflow: visible;
     text-overflow: clip;
@@ -404,6 +433,13 @@
   }
   /* The Host reserves room for the strip and the transcript. Extra panels
    * such as a running lobby can scroll with the conversation below it. */
+  .skin-tree [data-skin-role="slot:chatArea"] > .skin-slot-mount {
+    position: absolute;
+    inset: var(--chat-area-insets, 0);
+    width: auto;
+    height: auto;
+  }
+
   .skin-tree [data-skin-role="slot:chatArea"] > .skin-slot-mount:has(.game-lobby-title, .game-lobby-error) {
     overflow-y: auto;
   }

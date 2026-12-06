@@ -32,15 +32,20 @@ const NodeLabelView: Component<{ label: NodeLabel }> = (props) => {
   // fallback sans was 72 px in Onyx's, Simple X's and Space Cowboy's 68 px tabs at 10 px).
   const [fit, setFit] = createSignal<number | undefined>(undefined);
   const fitText = (el: HTMLSpanElement): void => {
-    const step = (size: number): void => {
-      const floor = props.label.style ? 1 : LABEL_FLOOR_PX;
-      if (!el.isConnected || el.scrollWidth <= el.clientWidth + 0.5 || size <= floor) return;
-      setFit(size - 1);
-      queueMicrotask(() => step(size - 1));
-    };
     const measure = (): void => {
-      setFit(undefined);
-      queueMicrotask(() => step(props.label.style?.sizePx ?? LABEL_PX));
+      const available = el.parentElement?.clientWidth;
+      if (!el.isConnected || !available) return;
+      const size = Number.parseFloat(getComputedStyle(el).fontSize);
+      if (!(size > 0)) return;
+      const cover = props.label.cover;
+      const normal =
+        props.label.style?.sizePx ?? Math.min(LABEL_PX, cover ? cover[3] - 2 : LABEL_PX);
+      const range = el.ownerDocument.createRange();
+      range.selectNodeContents(el);
+      const width = range.getBoundingClientRect().width;
+      const floor = props.label.style ? 1 : Math.min(LABEL_FLOOR_PX, normal);
+      const fitted = Math.max(floor, Math.floor(((available + 0.5) * size) / width));
+      setFit(fitted < normal ? fitted : undefined);
     };
     const ro = new ResizeObserver(measure);
     ro.observe(el.parentElement ?? el);

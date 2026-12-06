@@ -33,7 +33,7 @@ TabHeader TabStrip
     TabServerButton Tab(Servers) target [0, -2, 44, 22] art [0, 2, 44, 20] Spacing
   TabDownloadText ViewTitle(Files) label "Downloads"
     TabDownloadButton Tab(Files) target [0, -2, 61, 22] art [0, 2, 61, 20] Spacing
-  TabDownloadText.Communities Tab(Communities) label "Communities" style 9px 400 var(--color-xfire-menubar-text) Centre box [6, 0, 56, 15] target [0, -4, 70, 19] art [0, 4, 70, 15] Spacing
+  TabDownloadText.Communities Tab(Communities) label "Communities" style 9px 400 var(--color-xfire-menubar-text) Centre box [6, 0, 56, 15] target [0, -4, 72, 19] art [0, 4, 72, 15] Spacing
     TabDownloadButton.Communities Part
 Bottom Decor target [0, 0, 361, 170] art [0, 0, 361, 170] Frame
 AdArea Decor
