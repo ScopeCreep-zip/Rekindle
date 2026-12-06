@@ -62,7 +62,7 @@ impl SimDht {
         let _slot = self.net.latency.slot(self.node, key, &[subkey]).await;
         // An outbound error: the same handler bails `TryAgain` first
         // (`set_value.rs:276-290`).
-        if self.fault_try_again() {
+        if self.fault_write_try_again(key, subkey) || self.fault_try_again() {
             tokio::time::sleep(
                 self.net
                     .latency
@@ -83,6 +83,22 @@ impl SimDht {
         // it), and the lanes the node lost are already missing from it.
         let fanout = fanout::run(&self.net, self.node, (key, subkey), &ours, accepting).await;
         fanout::commit(&self.net, self.node, (key, subkey), &ours, &fanout)
+    }
+
+    fn fault_write_try_again(&self, key: &str, subkey: u32) -> bool {
+        let mut inner = self.net.inner.lock();
+        let record = inner.records.get(key);
+        let fired = inner
+            .faults
+            .write_try_again
+            .iter()
+            .filter(|(node, of)| *node == self.node && of.selects(self.node, key, subkey, record))
+            .cloned()
+            .collect::<Vec<_>>();
+        for fault in &fired {
+            inner.faults.write_try_again.remove(fault);
+        }
+        !fired.is_empty()
     }
 
     /// Counts a set that asks for the local copy again (the first branch

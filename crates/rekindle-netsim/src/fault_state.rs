@@ -20,6 +20,7 @@ pub(crate) struct Faults {
     pub(crate) paused_watch_placement: HashSet<(usize, String)>,
     /// Per node: how many more DHT calls answer "try again".
     pub try_again: HashMap<usize, u32>,
+    pub write_try_again: HashSet<(usize, crate::faults::Writes)>,
     /// Nodes whose DHT calls all fail, as with no connection.
     pub dht_offline: HashSet<usize>,
     /// The node's sets that land below consensus, and how many replicas

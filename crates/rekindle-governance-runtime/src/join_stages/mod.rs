@@ -288,7 +288,7 @@ async fn claim_in_candidate<D: GovernanceRuntimeDeps>(
         // discarding veilid's return value, which is what made two
         // joiners able to both believe they had claimed one slot.
         let write_outcome = deps
-            .set_registry_claim(lease, local_subkey, presence_bytes, &slot_kp_str)
+            .set_registry_slot_and_wait(lease, local_subkey, presence_bytes, &slot_kp_str)
             .await?;
         if write_outcome.is_some() {
             tracing::debug!(

@@ -90,11 +90,10 @@ pub(super) async fn write(
     }
 }
 
-/// Seed the fresh log from its already stored signed op rows. Its head
-/// names only settled pages. No outbox work survives a failed creation.
-/// The in-progress page's lease belongs to the enclosing create, so a
+/// Seed a fresh log from its already stored signed op rows. Its head
+/// names only settled pages. The caller owns the in-progress page's lease, so a
 /// deadline can cancel the wait and still release the one-time writer.
-pub(super) async fn write_log(
+pub(crate) async fn write_log(
     port: &dyn RecordPort,
     member: LeaseId,
     pending_page: &mut Option<LeaseId>,
@@ -128,7 +127,7 @@ pub(super) async fn write_log(
             last_seq: first_seq + run.len() as u64 - 1,
         });
     }
-    let newest = pages.last().cloned().ok_or("genesis op log is empty")?;
+    let newest = pages.last().cloned().ok_or("initial op log is empty")?;
     let head = chain::encode_chain_head(&ChainHead {
         newest,
         retired_through: 0,

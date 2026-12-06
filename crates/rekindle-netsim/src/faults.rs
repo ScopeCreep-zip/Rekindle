@@ -15,6 +15,8 @@ use crate::records::GET_COUNT;
 pub enum Fault {
     /// The node's next `calls` DHT calls answer "try again".
     TryAgain { node: usize, calls: u32 },
+    /// The next selected set answers "try again" before fanout.
+    WriteTryAgainOnce { node: usize, of: Writes },
     /// Every DHT call of the node fails (or stops failing): no connection.
     DhtOffline { node: usize, offline: bool },
     /// Every set by the node that `of` selects lands below consensus (no
@@ -49,9 +51,8 @@ pub enum Fault {
     /// stale read or a set below consensus follows from which replicas a
     /// side reaches; `records` notes the placement).
     Partition { a: Vec<usize>, b: Vec<usize> },
-    /// Every partition and offline DHT ends, and every attached node whose
-    /// public internet was not ready is ready again; the record pools' own
-    /// timers re-push their held writes.
+    /// Clear partitions, DHT write failures and offline DHT faults. Attached
+    /// nodes become ready again, and the record pools re-push held writes.
     Heal,
     /// This fraction (per mille) of app messages and calls is dropped.
     DropMessages { per_mille: u32 },
@@ -354,6 +355,10 @@ impl Netsim {
             Fault::TryAgain { node, calls } => {
                 self.net.inner.lock().faults.try_again.insert(node, calls);
             }
+            Fault::WriteTryAgainOnce { node, of } => {
+                let mut inner = self.net.inner.lock();
+                inner.faults.write_try_again.insert((node, of));
+            }
             Fault::DhtOffline { node, offline } => {
                 toggle(&mut self.net.inner.lock().faults.dht_offline, node, offline);
             }
@@ -551,6 +556,7 @@ impl Netsim {
             inner.faults.partitions.clear();
             inner.faults.dht_offline.clear();
             inner.faults.write_limits.clear();
+            inner.faults.write_try_again.clear();
             let mut nodes: Vec<usize> = inner.faults.not_ready.iter().copied().collect();
             nodes.sort_unstable();
             nodes

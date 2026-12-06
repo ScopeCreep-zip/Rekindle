@@ -262,9 +262,9 @@ pub trait GovernanceRuntimeDeps: Send + Sync + 'static {
         writer: Option<zeroize::Zeroizing<String>>,
     ) -> Result<Option<Vec<u8>>, GovernanceRuntimeError>;
 
-    /// A registry claim that waits for the held write to settle. A newer
-    /// value is returned to the joiner's existing slot-contention loop.
-    async fn set_registry_claim(
+    /// Write a registry slot and wait for settlement. Return a newer value
+    /// to the caller for handling as a write conflict.
+    async fn set_registry_slot_and_wait(
         &self,
         lease: LeaseId,
         subkey: u32,
@@ -275,13 +275,13 @@ pub trait GovernanceRuntimeDeps: Send + Sync + 'static {
             .record_port()?
             .set_and_wait(lease, subkey, value, Some(writer), false)
             .await
-            .map_err(|e| GovernanceRuntimeError::Adapter(format!("registry claim: {e}")))?;
+            .map_err(|e| GovernanceRuntimeError::Adapter(format!("registry slot: {e}")))?;
         match outcome {
             rekindle_records::port::SetOutcome::Superseded(value) => Ok(Some(value.data)),
             other => other
                 .require_stored(subkey)
                 .map(|()| None)
-                .map_err(|e| GovernanceRuntimeError::Adapter(format!("registry claim: {e}"))),
+                .map_err(|e| GovernanceRuntimeError::Adapter(format!("registry slot: {e}"))),
         }
     }
 

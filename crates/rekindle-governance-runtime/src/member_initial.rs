@@ -69,11 +69,11 @@ pub async fn publish_own_record<F>(
     profile: &OwnProfile,
     hpke_secret: &[u8; 32],
     publish_ops: F,
+    deadline: tokio::time::Instant,
 ) -> Result<(), String>
 where
     F: Future<Output = Result<(), String>>,
 {
-    let deadline = tokio::time::Instant::now() + rekindle_types::config::NETWORK_ANSWER_DEADLINE;
     let lease = tokio::time::timeout_at(
         deadline,
         port.acquire(own.record, Some(own.writer), OpenIntent::Hold),

@@ -92,9 +92,16 @@ async fn the_card_lands_before_op_zero_and_the_beat_after() {
             .is_none());
         append_op_once(port, &key, &writer, op).await.map(drop)
     };
-    publish_own_record(port, &own, &profile(), &[9; 32], publish_ops)
-        .await
-        .unwrap();
+    publish_own_record(
+        port,
+        &own,
+        &profile(),
+        &[9; 32],
+        publish_ops,
+        tokio::time::Instant::now() + rekindle_types::config::NETWORK_ANSWER_DEADLINE,
+    )
+    .await
+    .unwrap();
     let member = MemberRecordRef {
         community_id: JOINED_COMMUNITY,
         pseudonym: &pseudonym,

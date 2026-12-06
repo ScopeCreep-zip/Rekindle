@@ -30,7 +30,7 @@ use rekindle_types::dht_layout::member_record;
 use tokio::time::Instant;
 
 #[path = "origin_writes.rs"]
-mod writes;
+pub(crate) mod writes;
 use writes::{owner_signing_key, write_genesis};
 
 use crate::origin_reserve::{
