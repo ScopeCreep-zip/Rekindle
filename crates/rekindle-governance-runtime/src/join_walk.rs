@@ -22,15 +22,18 @@
 //! op citing it (the removal among them), and the re-join would restart
 //! our chain at seq 0, an equivocation every reader drops.
 
+use std::collections::BTreeSet;
+
 use rekindle_governance::checkpoint::CutSnapshot;
 use rekindle_governance::merge::{self, MergeOutcome};
+use rekindle_governance::op::VerifiedOp;
 use rekindle_types::governance::{Frontier, GenesisCert};
 use rekindle_types::id::PseudonymKey;
 
 use crate::deps::GovernanceRuntimeDeps;
 use crate::error::GovernanceRuntimeError;
 use crate::hint_chain::{verified_hints, Asker};
-use crate::hinted_walk::{equivocates, gather, resume_newest};
+use crate::hinted_walk::{equivocates, gather, in_cut, resume_newest};
 use crate::op_log::{self, fetch_held, HeldOp, VerifiedSet, WalkLogCache};
 use crate::op_walk;
 use crate::partial::PartialJoin;
@@ -52,6 +55,20 @@ pub struct WalkedSet {
     /// The hint resumed from: the community is partial from it until its
     /// backfill ends (plan E3.2 S7c.8 (1)); `None` after a full walk.
     pub partial: Option<PartialJoin>,
+}
+
+/// A frontier head is required even when no walked op cites it as a dep.
+fn include_unresolved_heads(set: &mut VerifiedSet, frontier: &Frontier, cut: Option<&CutSnapshot>) {
+    let verified: BTreeSet<_> = set.ops.iter().map(VerifiedOp::hash).collect();
+    set.missing.extend(
+        frontier
+            .heads
+            .iter()
+            .filter(|head| {
+                !verified.contains(&head.op_hash) && !cut.is_some_and(|snap| in_cut(snap, head))
+            })
+            .cloned(),
+    );
 }
 
 /// Whether `joiner` has an op in `snap`'s cut, merged or not. The cut
@@ -89,8 +106,16 @@ async fn full_walk<D: GovernanceRuntimeDeps>(
     frontier: &Frontier,
     own: Vec<HeldOp>,
 ) -> Result<WalkedSet, GovernanceRuntimeError> {
-    let held = op_walk::walk_seeded(deps, anchor, &frontier.heads, own).await?;
-    let set = op_log::verify_held_with(deps, anchor, &held);
+    let held = op_walk::walk_seeded_with(
+        deps,
+        anchor,
+        &frontier.heads,
+        own,
+        &WalkLogCache::reaching(),
+    )
+    .await?;
+    let mut set = op_log::verify_held_with(deps, anchor, &held);
+    include_unresolved_heads(&mut set, frontier, None);
     let merged = merge::merge_outcome(cert, &set.ops);
     let hint = merged.hints.latest().map(|h| h.digest);
     Ok(WalkedSet {
@@ -131,7 +156,7 @@ pub async fn walk_for_join<D: GovernanceRuntimeDeps>(
         .filter(|h| !in_the_cut(&h.snapshot, &joiner))
         .collect();
     let snapshots: Vec<CutSnapshot> = hints.iter().map(|h| h.snapshot.clone()).collect();
-    let logs = WalkLogCache::default();
+    let logs = WalkLogCache::reaching();
     let logs = &logs;
     let resumed = resume_newest(cert, &snapshots, frontier, |index| {
         let snap = &snapshots[index];
@@ -159,12 +184,14 @@ pub async fn walk_for_join<D: GovernanceRuntimeDeps>(
         fetched = resumed.gathered.held.len(),
         "join resumed from a checkpoint"
     );
+    let mut set = VerifiedSet {
+        ops: resumed.gathered.rest,
+        ..VerifiedSet::default()
+    };
+    include_unresolved_heads(&mut set, frontier, Some(&snapshots[resumed.index]));
     Ok(WalkedSet {
         held: resumed.gathered.held,
-        set: VerifiedSet {
-            ops: resumed.gathered.rest,
-            ..VerifiedSet::default()
-        },
+        set,
         merged: resumed.outcome,
         hint: Some(link.digest),
         resumed_at: Some(link.height),

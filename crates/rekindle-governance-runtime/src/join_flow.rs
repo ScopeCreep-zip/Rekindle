@@ -511,13 +511,11 @@ pub async fn run_join_stages<D: GovernanceRuntimeDeps>(
     })
 }
 
-/// A walk that left a cited dep unfetched is not the community's history:
-/// its merge would judge the invite (and every later check) on a partial
-/// op set, so the join fails naming the first missing op's author record
-/// and seq, never a silent partial merge.
+/// Refuse to judge an invite from a walk that missed a required op.
+/// The error carries the first missing op's locator.
 ///
 /// # Errors
-/// [`GovernanceRuntimeError::HistoryIncomplete`] when `set` misses a dep.
+/// [`GovernanceRuntimeError::HistoryIncomplete`] when `set` misses a dep or head.
 pub(crate) fn refuse_incomplete(
     set: &crate::op_log::VerifiedSet,
 ) -> Result<(), GovernanceRuntimeError> {
