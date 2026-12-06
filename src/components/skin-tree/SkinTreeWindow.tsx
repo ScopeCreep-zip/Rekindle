@@ -246,7 +246,7 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
     },
     // Why it is disabled, in the Host's words (plan CR1): the reason the
     // window's served `disabledReasons` gives for the trigger's cause; the
-    // shell dims only a node with no disabled art of its own (`shell`).
+    // shell supplies a colour treatment when the pack supplies no disabled art.
     get "aria-describedby"() {
       return actionRefusal() ? "skin-community-action-reason" : undefined;
     },
@@ -270,6 +270,7 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
     onDblClick: (e: MouseEvent) => fire("doubleClick", e),
     onContextMenu: (e: MouseEvent) => fire("rightClick", e),
   };
+  const disabledColour = () => pressable() && disabled() && n().disabledBy !== "pack";
   // The same attributes (getters kept, so they stay reactive) plus a
   // button's role, focus, name and keyboard press.
   const buttonAttrs: Record<string, unknown> = Object.defineProperties(
@@ -290,6 +291,10 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
       enumerable: true,
     },
     class: { get: () => "skin-tree-button", enumerable: true },
+    "data-skin-disabled-colour": {
+      get: () => (disabledColour() ? "" : undefined),
+      enumerable: true,
+    },
     onKeyDown: {
       value: (e: KeyboardEvent) => {
         if ((e.key === "Enter" || e.key === " ") && !disabled()) {
@@ -306,6 +311,9 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
     <>
       <Children node={n()} />
       <Show when={n().label}>{(label) => <NodeLabelView label={label()} />}</Show>
+      <Show when={disabledColour() && !n().label && press()}>
+        {(action) => <NodeLabelView label={{ text: tree.label(action()) }} />}
+      </Show>
     </>
   );
   const menuOf = (): EngineMenu | undefined => {
@@ -570,15 +578,10 @@ const SkinTreeWindow: Component<{
             const v = pageView(props.shell.root, a.arg.group, a.arg.page);
             if (v) return `Show ${v.replace(/([A-Z])/g, " $1").toLowerCase()}`;
           }
-          return actionLabel(a);
+          return actionLabel(a, props.shell.window);
         },
       }}
     >
-      {/* Whether this window's signal sets have started arriving: the
-       *  pack's state art is applied from them, so the real-app suite
-       *  waits for "live" before reading a button's state. The set itself,
-       *  as the Host served it (its true flags and what it cannot do), so
-       *  a node's state can be read against the signals that drove it. */}
       <div
         class="skin-tree"
         data-skin-signals={skinSignals() ? "live" : "none"}

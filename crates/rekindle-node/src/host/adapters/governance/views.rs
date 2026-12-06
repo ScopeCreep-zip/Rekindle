@@ -457,7 +457,7 @@ impl HostGovernance {
             let held = self.ctx.communities.map().read();
             self.project(held.get(id)?, self.ctx.clock.now_secs(), shown.as_deref())
         };
-        view.withdrawn = Some(withdrawal);
+        super::hold_end::project_withdrawal(&mut view, withdrawal);
         view.op_publications = op_publications(&self.ctx, id).await;
         Some(view)
     }

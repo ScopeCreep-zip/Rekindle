@@ -171,7 +171,7 @@ test("the Host withdrawal ends the open window's key wait even if another key st
   assert.deepEqual(communityState.communities[community].keyStatus, status);
 
   const op = "11".repeat(32);
-  const refusal = "Posting is disabled because the join was refused.";
+  const refusal = `Posting is disabled. ${reasonText}`;
   const verdict = {
     governance: {
       opPublication: {
@@ -345,19 +345,20 @@ test("refreshing the channel table keeps the Host's posting refusal", async () =
 });
 
 test("skin buttons retain their roles and describe the Host's withdrawal refusal", () => {
-  const reason = "This action is unavailable because the join was refused.";
+  const reason = "This invite has already been used. Ask for a new invite.";
   const buttons = [
     ["Call", "hostVoiceChat"],
     ["Mute", "muteSelf"],
     ["Join", "joinFriend"],
     ["Profile", "viewProfile"],
+    ["Unmute", "unmuteSelf"],
     ["Close", "close"],
   ];
   setSkinSignals({
     disabledReasons: {},
     cannot: [],
     communityActionRefusal: {
-      actions: buttons.slice(0, 4).map(([, kind]) => ({ kind })),
+      actions: buttons.slice(0, 5).map(([, kind]) => ({ kind })),
       reason,
     },
   });
@@ -369,7 +370,8 @@ test("skin buttons retain their roles and describe the Host's withdrawal refusal
         root: buttons.map(([label, kind]) => ({
           id: kind,
           role: { kind: "button" },
-          label: { text: label },
+          label: kind === "unmuteSelf" ? undefined : { text: label },
+          disabledBy: kind === "unmuteSelf" ? "pack" : "shell",
           triggers: [{ on: { kind: "click" }, run: { kind } }],
         })),
       },
@@ -386,9 +388,88 @@ test("skin buttons retain their roles and describe the Host's withdrawal refusal
       continue;
     }
     assert.match(button, /aria-disabled="true"/);
+    assert.match(button, /class="skin-tree-button\s*"/);
+    if (kind === "unmuteSelf") {
+      assert.match(button, /data-disabled-by="pack"/);
+      assert.doesNotMatch(button, /data-skin-disabled-colour/);
+    } else {
+      assert.match(button, /data-skin-disabled-colour/);
+    }
     assert.ok(button.includes(`title="${reason}"`));
     const id = button.match(/aria-describedby="([^"]+)"/)?.[1];
     assert.ok(id, `${label} needs a description`);
     assert.match(html, new RegExp(`id="${id}"[^>]*>${reason}`));
   }
+});
+
+test("withdrawn controls remain rendered with the Host's reason and Leave stays enabled", async () => {
+  const [{ default: Main }, { default: Sidebar }, { default: Right }, { deniedFor }] =
+    await Promise.all([
+      vite.ssrLoadModule("/src/windows/community_window/CommunityMainPane.tsx"),
+      vite.ssrLoadModule("/src/windows/community_window/CommunitySidebar.tsx"),
+      vite.ssrLoadModule("/src/windows/community_window/CommunityRightPanel.tsx"),
+      vite.ssrLoadModule("/src/utils/denied.ts"),
+    ]);
+  const reason = "This invite has already been used. Ask for a new invite.";
+  const channel = { id: "general", name: "General", type: "text" };
+  const community = {
+    id: "community",
+    name: "Hall",
+    channels: [channel],
+    categories: [],
+    members: [],
+    roles: [],
+    membersState: { withdrawn: reason },
+    withdrawn: { reasonText: reason },
+  };
+  const vm = {
+    activeCommunity: () => community,
+    activeChannel: () => channel,
+    selectedCommunityId: () => community.id,
+    selectedChannelId: () => channel.id,
+    joinWithdrawn: () => reason,
+    denied: (cap) => deniedFor(community, cap),
+    showServers: () => false,
+    showEvents: () => false,
+    shouldShowWelcome: () => false,
+    channelHeaderIcon: () => "chat",
+    editingTopic: () => false,
+    rightPanel: () => "members",
+    pins: () => [],
+    activeThreadCount: () => 0,
+    replyTo: () => null,
+    editState: () => null,
+    canBypassSlowmode: () => false,
+    isForumChannel: () => false,
+    isStageChannel: () => false,
+    isVoiceChannel: () => false,
+    gameServers: () => [],
+    sidebarServersExpanded: () => false,
+    sidebarEventsExpanded: () => false,
+  };
+  for (const id of Object.keys(viewStore.communityState.communities)) {
+    viewStore.setCommunityState("communities", id, undefined);
+  }
+  viewStore.setCommunityState("communities", community.id, community);
+  viewStore.setCommunityState("withdrawnChannelMessages", channel.id, reason);
+  const main = renderToString(() => Main({ vm }));
+  const sidebar = renderToString(() => Sidebar({ vm }));
+  const right = renderToString(() => Right({ vm }));
+  for (const [html, tag, selector] of [
+    [main, "button", "channel-topic"],
+    [sidebar, "button", "community-settings-btn"],
+    [sidebar, "button", "channel-create-category-btn"],
+    [right, "input", "member-search-input"],
+  ]) {
+    const control = html.match(new RegExp(`<${tag}[^>]*class="[^"]*${selector}[^"]*"[^>]*>`))?.[0];
+    assert.ok(control, selector);
+    assert.match(control, /aria-disabled="true"/, selector);
+    assert.ok(control.includes(`title="${reason}"`), selector);
+    assert.match(control, /aria-describedby="join-withdrawn"/, selector);
+  }
+  const leave = sidebar.match(
+    /<button[^>]*class="community-leave-btn"[^>]*>[^<]*(?:<!--.*?-->)? Leave<\/button>/
+  )?.[0];
+  assert.ok(leave, "Leave remains present");
+  assert.doesNotMatch(leave, /disabled/);
 });

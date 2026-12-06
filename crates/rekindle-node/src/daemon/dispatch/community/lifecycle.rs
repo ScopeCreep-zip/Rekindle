@@ -155,11 +155,24 @@ pub(crate) async fn handle_leave(
     state: DaemonState,
     anchor: &str,
 ) -> IpcResponse {
-    if !state.can_write() {
+    if !state.can_query() {
         return state_error(state, "write");
     }
     let membership = match ctx.resolve_community(anchor) {
-        Ok(m) => m,
+        Ok(m) if state.can_write() => m,
+        Ok(_) => return state_error(state, "write"),
+        Err(e @ IpcResponse::Error { code: 404, .. }) => {
+            if let Some((id, _)) = ctx.communities.withdrawn_target(anchor) {
+                if adapter(ctx).leave_withdrawn(&id).await {
+                    return IpcResponse::ok(&serde_json::json!({ "left": id }));
+                }
+            }
+            return if state.can_write() {
+                e
+            } else {
+                state_error(state, "write")
+            };
+        }
         Err(e) => return e,
     };
     match adapter(ctx).leave(&membership).await {

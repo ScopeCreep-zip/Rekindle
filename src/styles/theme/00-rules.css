@@ -249,6 +249,18 @@
     background: color-mix(in srgb, var(--color-xfire-accent) 12%, var(--color-xfire-bg-secondary));
   }
 
+  .skin-tree .skin-tree-button[data-skin-role][aria-disabled="true"][data-skin-disabled-colour] > .skin-node-label,
+  .skin-tree .skin-tree-button[data-skin-role][aria-disabled="true"][data-skin-disabled-colour] > .skin-node-label .skin-node-label-text {
+    color: var(--color-xfire-text-disabled);
+    background-color: var(--color-xfire-bg-secondary);
+  }
+
+  .community-window :is(button, input)[aria-disabled="true"][aria-describedby="join-withdrawn"] {
+    color: var(--color-xfire-text-disabled);
+    background-color: var(--color-xfire-bg-secondary);
+    cursor: not-allowed;
+  }
+
   .form-btn-secondary:disabled,
   .skin-row-btn:disabled {
     color: var(--color-xfire-text-disabled);

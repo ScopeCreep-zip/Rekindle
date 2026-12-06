@@ -20,6 +20,7 @@ import GovernancePublicationStatus from "../../components/community/GovernancePu
 import StagePanel from "../../components/community/StagePanel";
 import WelcomeScreen from "../../components/community/WelcomeScreen";
 import { communityState } from "../../stores/community.store";
+import { communityControl } from "../../utils/denied";
 import CallStage from "./CallStage";
 import ChannelChat from "./ChannelChat";
 import type { CommunityVm } from "./useCommunityWindow";
@@ -29,8 +30,7 @@ import type { CommunityVm } from "./useCommunityWindow";
 /// composer). Reactive driven entirely off the `vm` view model.
 const CommunityMainPane: Component<{ vm: CommunityVm }> = (props) => {
   const vm = props.vm;
-  const hasWithdrawnHistory = () =>
-    communityState.withdrawnChannelMessages[vm.selectedChannelId()] !== undefined;
+  const unavailable = vm.joinWithdrawn;
   // The inline topic editor. Opening it replaces the focused topic button, so
   // focus moves into its input rather than falling to the body (WCAG 2.4.3;
   // WAI-ARIA APG "Developing a Keyboard Interface", focus is never lost when
@@ -43,7 +43,7 @@ const CommunityMainPane: Component<{ vm: CommunityVm }> = (props) => {
   const closeTopic = (save: boolean, refocus: boolean): void => {
     if (topicClosed) return;
     topicClosed = true;
-    if (save)
+    if (save && vm.denied("setTopic") === null)
       handleSetChannelTopic(vm.selectedCommunityId(), vm.selectedChannelId(), vm.topicDraft());
     vm.setEditingTopic(false);
     if (refocus) queueMicrotask(() => topicButton?.focus());
@@ -93,7 +93,7 @@ const CommunityMainPane: Component<{ vm: CommunityVm }> = (props) => {
                   may not edit says why, in the Host's words. */}
                     <Show when={true}>
                       <Show
-                        when={vm.editingTopic()}
+                        when={vm.editingTopic() && vm.denied("setTopic") === null}
                         fallback={
                           <button
                             ref={(el) => {
@@ -101,9 +101,7 @@ const CommunityMainPane: Component<{ vm: CommunityVm }> = (props) => {
                             }}
                             type="button"
                             class={`channel-topic ${vm.denied("setTopic") === null ? "channel-topic-editable" : "channel-topic-denied"}`}
-                            title={vm.denied("setTopic") ?? undefined}
-                            aria-disabled={vm.denied("setTopic") !== null ? "true" : undefined}
-                            aria-description={vm.denied("setTopic") ?? undefined}
+                            {...communityControl(vm.denied("setTopic"), undefined, unavailable())}
                             onClick={() => {
                               if (vm.denied("setTopic") === null) {
                                 vm.setTopicDraft(vm.activeChannel()?.topic ?? "");
@@ -155,7 +153,8 @@ const CommunityMainPane: Component<{ vm: CommunityVm }> = (props) => {
                         type="button"
                         class={`action-bar-btn header-add-btn ${vm.rightPanel() === "pins" ? "header-btn-active" : ""}`}
                         onClick={vm.handleTogglePins}
-                        title="Pinned Messages"
+                        aria-label="Pinned Messages"
+                        {...communityControl(unavailable(), "Pinned Messages", unavailable())}
                       >
                         <SkinGlyph name="pin" />
                         <Show when={vm.pins().length > 0}>
@@ -166,10 +165,11 @@ const CommunityMainPane: Component<{ vm: CommunityVm }> = (props) => {
                         type="button"
                         class={`action-bar-btn header-add-btn ${vm.rightPanel() === "threadList" || vm.rightPanel() === "thread" ? "header-btn-active" : ""}`}
                         onClick={vm.handleToggleThreadList}
-                        title="Threads"
+                        aria-label="Threads"
+                        {...communityControl(unavailable(), "Threads", unavailable())}
                       >
                         <SkinGlyph name="thread" />
-                        <Show when={vm.activeThreadCount() > 0}>
+                        <Show when={!unavailable() && vm.activeThreadCount() > 0}>
                           <span class="channel-header-badge">{vm.activeThreadCount()}</span>
                         </Show>
                       </button>
@@ -190,13 +190,13 @@ const CommunityMainPane: Component<{ vm: CommunityVm }> = (props) => {
                     </span>
                   </div>
                   <Show
-                    when={vm.isForumChannel() && !hasWithdrawnHistory()}
+                    when={vm.isForumChannel() && !unavailable()}
                     fallback={
                       <Show
-                        when={vm.isStageChannel() && !hasWithdrawnHistory()}
+                        when={vm.isStageChannel() && !unavailable()}
                         fallback={
                           <Show
-                            when={vm.isVoiceChannel() && !hasWithdrawnHistory()}
+                            when={vm.isVoiceChannel() && !unavailable()}
                             fallback={<ChannelChat vm={vm} />}
                           >
                             <CallStage vm={vm} />

@@ -248,6 +248,7 @@
 .community-leave-btn:hover	text	var(--color-xfire-danger-text)	--color-xfire-busy 25% over --color-xfire-bg-dark	1.0	false
 .community-sidebar-header	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
 .community-unread-badge	text	var(--color-xfire-accent-fg)	--color-xfire-accent	1.0	false
+.community-window :is(button, input)[aria-disabled="true"][aria-describedby="join-withdrawn"]	text	var(--color-xfire-text-disabled)	--color-xfire-bg-secondary	1.0	false
 .confirm-dialog-body	text	var(--color-xfire-text)	--color-xfire-bg-panel	1.0	false
 .consent-dialog-error	text	var(--color-xfire-danger-text)	--color-xfire-bg-panel	1.0	false
 .context-menu-header	text	var(--color-xfire-text-dim)	--color-xfire-bg-panel	1.0	false
@@ -803,6 +804,8 @@
 .skin-status-paused-text	text	var(--color-xfire-danger-text)	--color-xfire-danger 30% over --color-xfire-bg-dark	1.0	false
 .skin-token-id	text	var(--color-xfire-text)	--color-xfire-bg-dark	1.0	false
 .skin-tree	text	var(--color-xfire-text)	--color-xfire-bg-dark	1.0	false
+.skin-tree .skin-tree-button[data-skin-role][aria-disabled="true"][data-skin-disabled-colour] > .skin-node-label	text	var(--color-xfire-text-disabled)	--color-xfire-bg-secondary	1.0	false
+.skin-tree .skin-tree-button[data-skin-role][aria-disabled="true"][data-skin-disabled-colour] > .skin-node-label .skin-node-label-text	text	var(--color-xfire-text-disabled)	--color-xfire-bg-secondary	1.0	false
 .skin-tree [data-skin-node]:is(:focus-visible, :has(:focus-visible)) > .skin-node-label .skin-node-label-text	text	var(--color-xfire-accent-text)	--color-xfire-bg-secondary	1.0	false
 .skin-tree-button:focus-visible	boundary	var(--color-xfire-focus-outline)	--color-xfire-bg-dark	1.0	true
 .skin-tree-button:focus-visible	boundary	var(--color-xfire-focus-outline)	--color-xfire-titlebar-end	1.0	true

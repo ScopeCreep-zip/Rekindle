@@ -13,6 +13,7 @@ import CommunityList from "../../components/community/CommunityList";
 import VoicePanel from "../../components/voice/VoicePanel";
 import { commands } from "../../ipc/commands";
 import { voiceState } from "../../stores/voice.store";
+import { communityControl } from "../../utils/denied";
 import type { CommunityVm } from "./useCommunityWindow";
 
 /// Left navigation rail: community list, channel list, collapsible game
@@ -20,6 +21,7 @@ import type { CommunityVm } from "./useCommunityWindow";
 /// community-level search / leave actions.
 const CommunitySidebar: Component<{ vm: CommunityVm }> = (props) => {
   const vm = props.vm;
+  const unavailable = vm.joinWithdrawn;
   return (
     <div class="community-sidebar">
       <div class="community-sidebar-header">
@@ -57,9 +59,10 @@ const CommunitySidebar: Component<{ vm: CommunityVm }> = (props) => {
           <span class="header-btn-group">
             <button
               type="button"
-              class="action-bar-btn header-add-btn"
+              class="action-bar-btn header-add-btn community-settings-btn"
               onClick={() => vm.setShowSettings(true)}
-              title="Community Settings"
+              aria-label="Community Settings"
+              {...communityControl(unavailable(), "Community Settings", unavailable())}
             >
               <SkinGlyph name="settings" />
             </button>
@@ -68,10 +71,8 @@ const CommunitySidebar: Component<{ vm: CommunityVm }> = (props) => {
               type="button"
               class="action-bar-btn header-add-btn"
               onClick={() => vm.setShowCreateChannel(true)}
-              disabled={vm.denied("manageChannels") !== null}
-              title={vm.denied("manageChannels") ?? "Create Channel"}
+              {...communityControl(vm.denied("manageChannels"), "Create Channel", unavailable())}
               aria-label="Create Channel"
-              aria-description={vm.denied("manageChannels") ?? undefined}
             >
               <SkinGlyph name="plus-box" />
             </button>
@@ -85,6 +86,7 @@ const CommunitySidebar: Component<{ vm: CommunityVm }> = (props) => {
           selectedId={vm.selectedChannelId()}
           communityId={vm.selectedCommunityId()}
           manageDenied={vm.denied("manageChannels")}
+          membershipDenied={unavailable()}
           onSelect={vm.handleSelectChannel}
           onVoiceJoin={(channelId) => handleJoinVoice(channelId, vm.selectedCommunityId())}
           onRename={(channelId, currentName) => vm.setRenameTarget({ channelId, currentName })}
@@ -119,6 +121,7 @@ const CommunitySidebar: Component<{ vm: CommunityVm }> = (props) => {
                 <button
                   type="button"
                   class="sidebar-server-join-btn"
+                  {...communityControl(unavailable(), "Join", unavailable())}
                   onClick={() => {
                     const id = parseInt(server.gameId, 10);
                     if (!Number.isNaN(id))
@@ -132,6 +135,7 @@ const CommunitySidebar: Component<{ vm: CommunityVm }> = (props) => {
             <button
               type="button"
               class="sidebar-section-more"
+              {...communityControl(unavailable(), "All servers", unavailable())}
               onClick={() => {
                 vm.setShowServers(true);
                 vm.setShowEvents(false);
@@ -162,6 +166,7 @@ const CommunitySidebar: Component<{ vm: CommunityVm }> = (props) => {
             <button
               type="button"
               class="sidebar-section-more"
+              {...communityControl(unavailable(), "All events", unavailable())}
               onClick={() => {
                 vm.setShowEvents(true);
                 vm.setShowServers(false);
@@ -187,7 +192,11 @@ const CommunitySidebar: Component<{ vm: CommunityVm }> = (props) => {
           <button
             type="button"
             class="community-leave-btn"
-            title="Search this community (Cmd/Ctrl+F or Cmd/Ctrl+K searches the open channel)"
+            {...communityControl(
+              unavailable(),
+              "Search this community (Cmd/Ctrl+F or Cmd/Ctrl+K searches the open channel)",
+              unavailable()
+            )}
             aria-label="Search community"
             onClick={() => {
               vm.setSearchInitialChannel(null);
@@ -199,8 +208,6 @@ const CommunitySidebar: Component<{ vm: CommunityVm }> = (props) => {
           <button
             type="button"
             class="community-leave-btn"
-            disabled={vm.activeCommunity()?.withdrawn != null}
-            aria-describedby={vm.joinWithdrawn() ? "join-withdrawn" : undefined}
             onClick={() => void handleLeaveCommunity(vm.selectedCommunityId())}
           >
             <SkinGlyph name="logout" /> Leave

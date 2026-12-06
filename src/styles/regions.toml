@@ -186,6 +186,9 @@
 # ground's text (as `.status-bar`); the name edit and banner paint their own.
 '.skin-tree' = { on = ["--color-xfire-bg-dark"] }
 '.skin-node-label' = { on = ["--color-xfire-bg-secondary", "--color-xfire-bg-dark"] }
+'.community-window :is(button, input)[aria-disabled="true"][aria-describedby="join-withdrawn"]' = { on = ["--color-xfire-bg-secondary"] }
+'.skin-tree .skin-tree-button[data-skin-role][aria-disabled="true"][data-skin-disabled-colour] > .skin-node-label' = { on = ["--color-xfire-bg-secondary"] }
+'.skin-tree .skin-tree-button[data-skin-role][aria-disabled="true"][data-skin-disabled-colour] > .skin-node-label .skin-node-label-text' = { on = ["--color-xfire-bg-secondary"] }
 '.skin-name-text' = { on = ["--color-xfire-titlebar-start", "--color-xfire-titlebar-end"] }
 # Cut-short words read in full on keyboard focus (plan SK14): on their own
 # ground, the cover's pair (accent.text on bg.secondary).

@@ -2,6 +2,7 @@ import { ContextMenu } from "@kobalte/core/context-menu";
 import { type Component, createMemo, createSignal, For, type JSX, Show } from "solid-js";
 import type { Category, Channel, Member } from "../../stores/community.store";
 import { voiceState } from "../../stores/voice.store";
+import { communityControl } from "../../utils/denied";
 import { rovingList } from "../../utils/roving_list";
 import type { GlyphName } from "../common/glyph_art";
 import SkinGlyph from "../common/SkinGlyph";
@@ -17,6 +18,7 @@ interface ChannelListProps {
   communityId: string;
   /** Why we may not manage channels, in the Host's words, or null (never-hide). */
   manageDenied: string | null;
+  membershipDenied: string | null;
   onSelect: (id: string) => void;
   onVoiceJoin?: (id: string) => void;
   onRename?: (channelId: string, currentName: string) => void;
@@ -108,6 +110,7 @@ const ChannelList: Component<ChannelListProps> = (props) => {
             class="context-menu-item"
             disabled={props.manageDenied !== null}
             title={props.manageDenied ?? undefined}
+            aria-describedby={props.membershipDenied ? "join-withdrawn" : undefined}
             onSelect={() => props.onRename?.(channel.id, channel.name)}
           >
             <SkinGlyph name="pencil" class="context-menu-icon" />
@@ -117,6 +120,7 @@ const ChannelList: Component<ChannelListProps> = (props) => {
             class="context-menu-item context-menu-item-danger"
             disabled={props.manageDenied !== null}
             title={props.manageDenied ?? undefined}
+            aria-describedby={props.membershipDenied ? "join-withdrawn" : undefined}
             onSelect={() => props.onDelete?.(channel.id)}
           >
             <SkinGlyph name="delete" class="context-menu-icon" />
@@ -125,6 +129,9 @@ const ChannelList: Component<ChannelListProps> = (props) => {
           <Show when={props.onSetNotification}>
             <ContextMenu.Item
               class="context-menu-item"
+              disabled={props.membershipDenied !== null}
+              title={props.membershipDenied ?? undefined}
+              aria-describedby={props.membershipDenied ? "join-withdrawn" : undefined}
               onSelect={() => props.onSetNotification!(channel.id, "all")}
             >
               <SkinGlyph name="bell" class="context-menu-icon" />
@@ -132,6 +139,9 @@ const ChannelList: Component<ChannelListProps> = (props) => {
             </ContextMenu.Item>
             <ContextMenu.Item
               class="context-menu-item"
+              disabled={props.membershipDenied !== null}
+              title={props.membershipDenied ?? undefined}
+              aria-describedby={props.membershipDenied ? "join-withdrawn" : undefined}
               onSelect={() => props.onSetNotification!(channel.id, "mentions")}
             >
               <SkinGlyph name="bell" class="context-menu-icon" />
@@ -139,6 +149,9 @@ const ChannelList: Component<ChannelListProps> = (props) => {
             </ContextMenu.Item>
             <ContextMenu.Item
               class="context-menu-item"
+              disabled={props.membershipDenied !== null}
+              title={props.membershipDenied ?? undefined}
+              aria-describedby={props.membershipDenied ? "join-withdrawn" : undefined}
               onSelect={() => props.onSetNotification!(channel.id, "nothing")}
             >
               <SkinGlyph name="bell" class="context-menu-icon" />
@@ -193,8 +206,8 @@ const ChannelList: Component<ChannelListProps> = (props) => {
             <button
               type="button"
               class="channel-voice-join-btn"
-              title="Join Voice"
-              aria-label={`Join voice channel ${channel.name}`}
+              {...communityControl(props.membershipDenied, "Join Voice", props.membershipDenied)}
+              aria-label="Join voice channel"
               onClick={(e) => {
                 e.stopPropagation();
                 props.onVoiceJoin?.(channel.id);
@@ -239,6 +252,7 @@ const ChannelList: Component<ChannelListProps> = (props) => {
                           class="context-menu-item"
                           disabled={props.manageDenied !== null}
                           title={props.manageDenied ?? undefined}
+                          aria-describedby={props.membershipDenied ? "join-withdrawn" : undefined}
                           onSelect={() => props.onRenameCategory?.(cat().id, cat().name)}
                         >
                           <SkinGlyph name="pencil" class="context-menu-icon" />
@@ -248,6 +262,7 @@ const ChannelList: Component<ChannelListProps> = (props) => {
                           class="context-menu-item context-menu-item-danger"
                           disabled={props.manageDenied !== null}
                           title={props.manageDenied ?? undefined}
+                          aria-describedby={props.membershipDenied ? "join-withdrawn" : undefined}
                           onSelect={() => props.onDeleteCategory?.(cat().id)}
                         >
                           <SkinGlyph name="delete" class="context-menu-icon" />
@@ -272,10 +287,8 @@ const ChannelList: Component<ChannelListProps> = (props) => {
           type="button"
           class="channel-create-category-btn"
           onClick={() => props.onCreateCategory?.()}
-          disabled={props.manageDenied !== null}
-          title={props.manageDenied ?? "Create Category"}
+          {...communityControl(props.manageDenied, "Create Category", props.membershipDenied)}
           aria-label="Create Category"
-          aria-description={props.manageDenied ?? undefined}
         >
           <SkinGlyph name="plus-box" /> Category
         </button>

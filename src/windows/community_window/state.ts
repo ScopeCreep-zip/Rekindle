@@ -6,7 +6,7 @@ import type { Message } from "../../stores/chat.store";
 import type { ScheduledEvent, Thread } from "../../stores/community.store";
 import { communityState } from "../../stores/community.store";
 import { voiceState } from "../../stores/voice.store";
-import { channelDeniedFor, deniedFor } from "../../utils/denied";
+import { channelDeniedFor, deniedFor, withdrawnActionReason } from "../../utils/denied";
 import { formatEventCountdown as formatTimeUntilEvent } from "../../utils/time";
 
 export type RightPanel = "members" | "pins" | "threadList" | "thread" | null;
@@ -188,7 +188,7 @@ export function createCommunityWindowState() {
   /// community stays as read-only history.
   const ownRemoval = createMemo(() => activeCommunity()?.removed ?? null);
   /// A join the inviter refused after it returned (plan JW): the Host's words.
-  const joinWithdrawn = createMemo(() => activeCommunity()?.withdrawn?.reasonText ?? null);
+  const joinWithdrawn = createMemo(() => withdrawnActionReason(activeCommunity()));
   const leftReason = createMemo(() => communityState.leftPostingReasons[selectedCommunityId()]);
   /** The Host's labels for the governance writes it holds (S7d-keys.10). */
   const catchUpPending = createMemo(() => activeCommunity()?.catchUp?.pending ?? []);

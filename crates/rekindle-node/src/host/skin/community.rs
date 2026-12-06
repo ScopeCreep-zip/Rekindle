@@ -127,7 +127,7 @@ pub(crate) async fn load(
 pub(crate) struct CommunityRead {
     pub community: String,
     pub view: Option<SkinCommunity>,
-    pub withdrawn: bool,
+    pub withdrawn_reason: Option<String>,
     pub channel: Option<String>,
     pub server: Option<String>,
 }
@@ -149,14 +149,12 @@ pub(crate) fn read(
     Some(CommunityRead {
         community: community.clone(),
         view: view(community),
-        withdrawn: false,
+        withdrawn_reason: None,
         channel: channel.clone(),
         server: server.clone(),
     })
 }
 
-pub(crate) const WITHDRAWN_ACTION: &str =
-    "This action is unavailable because the join was refused.";
 pub(crate) const NOT_MEMBER: &str = "You're not a member of this community.";
 pub(crate) const NO_VOICE: &str = "This community has no voice channel.";
 pub(crate) const IN_VOICE: &str = "You're already in this voice channel. Press Leave to hang up.";
@@ -337,9 +335,12 @@ pub(crate) fn map(action: &A, read: &CommunityRead) -> Option<Result<Mapped, Ipc
     let shell = |op| Ok(Mapped::Run(SkinRun::Shell(op)));
     let refused = |why: &str| Err(IpcResponse::error(409, why.to_owned()));
     let view = read.view.as_ref();
+    if *action == A::LeaveCommunity && read.withdrawn_reason.is_some() {
+        return Some(row(action, Some(&read.community)));
+    }
     if MEMBER_ACTIONS.contains(action) {
-        if read.withdrawn {
-            return Some(refused(WITHDRAWN_ACTION));
+        if let Some(reason) = &read.withdrawn_reason {
+            return Some(refused(reason));
         }
         if view.is_none() {
             return Some(refused(NOT_MEMBER));

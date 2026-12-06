@@ -67,9 +67,43 @@ fn withdrawal_of(
     reason: rekindle_types::join_refusal::JoinRefusal,
     op: [u8; 32],
 ) -> CommunityWithdrawalView {
+    let reason_text = reason.withdrawn_text();
     CommunityWithdrawalView {
-        reason_text: reason.withdrawn_text(),
+        posting_disabled_reason: format!("Posting is disabled. {reason_text}"),
+        reason_text,
         op: hex::encode(op),
-        posting_disabled_reason: "Posting is disabled because the join was refused.".into(),
     }
+}
+
+impl super::HostGovernance {
+    /// Dismiss the retained withdrawal locally, serialized with re-joins.
+    pub(crate) async fn leave_withdrawn(&self, id: &str) -> bool {
+        let lock = self.ctx.community_joins.of(id);
+        let _joining = lock.lock().await;
+        if !self.ctx.communities.dismiss_withdrawn(id) {
+            return false;
+        }
+        self.ctx.publish_event(HoldEnd::Left.event(id));
+        true
+    }
+}
+
+/// The retained window uses one refusal for every action requiring membership.
+/// The denial map also carries it for controls that read specific permissions.
+pub(super) fn project_withdrawal(
+    view: &mut rekindle_types::dto::community::CommunityView,
+    withdrawal: CommunityWithdrawalView,
+) {
+    use rekindle_types::dto::community_capability::{ChannelCapability, CommunityCapability};
+    view.denied = CommunityCapability::ALL
+        .into_iter()
+        .map(|cap| (cap, withdrawal.reason_text.clone()))
+        .collect();
+    for channel in &mut view.channels {
+        channel.denied = ChannelCapability::ALL
+            .into_iter()
+            .map(|cap| (cap, withdrawal.reason_text.clone()))
+            .collect();
+    }
+    view.withdrawn = Some(withdrawal);
 }
