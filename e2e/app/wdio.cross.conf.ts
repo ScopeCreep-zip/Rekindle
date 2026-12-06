@@ -1,8 +1,8 @@
 import { base } from "./base.conf.ts";
-import { crossEnvironment } from "./cross-env.ts";
+import { crossBatonTimeout } from "./cross-env.ts";
 import { APP_CAPABILITY, type AppCapability } from "./launcher.ts";
 
-const { batonTimeout } = crossEnvironment();
+const batonTimeout = crossBatonTimeout();
 
 export const config: WebdriverIO.Config = {
   ...base,

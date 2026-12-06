@@ -44,7 +44,7 @@ export function stamped(text: string): string {
 }
 
 /** The send time a stamped body carries. */
-export function stampOf(body: string): number | undefined {
+function stampOf(body: string): number | undefined {
   const match = STAMP.exec(body);
   return match ? Number(match[1]) : undefined;
 }
@@ -63,7 +63,7 @@ export function latencyBreaches(): readonly string[] {
  * machine was already looking before the deadline ran out; otherwise the
  * sample says nothing and is logged as such.
  */
-export function judge(
+function judge(
   name: string,
   times: { sent: number; watching: number; seen: number },
   deadline: number
