@@ -13,6 +13,7 @@ import { NET_WAIT_MS, WAIT_MS, byText, gone, press, resolveIntent, shown, switch
 import { BUDDY, openSettings, setValue } from "../../../walk/nav.ts";
 import { type Peer, startFleet, stopFleet } from "../../fleet.ts";
 import { createCommunity, createIdentity, importAndKeepSkin, newUser, openChat, openCommunity, openOutgoingCallWindow, pressShowVoice, skinShown, type User } from "../../journeys.ts";
+import { shot } from "../../shots.ts";
 import { SHOW_VOICE_PACK, showVoicePack } from "../../skin-pack.ts";
 import { befriendFleet } from "../../social.ts";
 
@@ -47,6 +48,8 @@ describe("Show Voice in a call and in a voice channel", function () {
     await openChat(browser, "Bea");
     await openOutgoingCallWindow(browser, "Bea");
     await shown(browser, ".active-call-controls");
+    // The call window closes on Hang up, before the end-of-test shots.
+    await shot(`call-${SHOW_VOICE_PACK.name}-open`);
     await press(browser, await shown(browser, '[aria-label="Hang up"]'));
     await waitUntil(async () => !(await browser.getWindowHandles()).some((h) => h.startsWith("call-")), NET_WAIT_MS, "the call window stayed open after Hang up");
   });
