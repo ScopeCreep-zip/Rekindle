@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use crate::state::{AppState, NodeHandle};
+use rekindle_protocol::error::ProtocolError;
 use tauri::Manager;
 use tokio::sync::mpsc;
 use veilid_core::VeilidUpdate;
@@ -9,12 +10,14 @@ use veilid_core::VeilidUpdate;
 pub async fn initialize_node(
     app_handle: &tauri::AppHandle,
     state: &AppState,
-) -> Result<mpsc::Receiver<VeilidUpdate>, String> {
+) -> Result<mpsc::Receiver<VeilidUpdate>, ProtocolError> {
     // Created here, after the layout check at boot (`setup.rs`).
     let storage_dir = app_handle
         .state::<rekindle_db::paths::DataRoot>()
         .create_veilid_dir()
-        .map_err(|e| format!("failed to create Veilid's storage directory: {e}"))?;
+        .map_err(|e| {
+            ProtocolError::NodeStartup(format!("failed to create Veilid's storage directory: {e}"))
+        })?;
 
     let config = rekindle_protocol::node::NodeConfig {
         storage_dir: storage_dir.to_string_lossy().into_owned(),
@@ -26,9 +29,7 @@ pub async fn initialize_node(
         veilid: rekindle_types::config::VeilidStartupOptions::default(),
     };
 
-    let mut node = rekindle_protocol::RekindleNode::start(config)
-        .await
-        .map_err(|e| format!("failed to start veilid node: {e}"))?;
+    let mut node = rekindle_protocol::RekindleNode::start(config).await?;
 
     let update_rx = node.take_update_receiver();
     let api = node.api().clone();

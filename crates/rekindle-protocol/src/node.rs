@@ -1,11 +1,12 @@
 use std::sync::Arc;
 
 use tokio::sync::mpsc;
-use tracing::info;
+use tracing::{info, warn};
 use veilid_core::{RoutingContext, VeilidAPI, VeilidUpdate};
 
 use crate::error::ProtocolError;
 use crate::veilid_config::{build_veilid_config, VeilidStartupOptions};
+use rekindle_types::error::RoutePurgeFailed;
 
 /// Configuration for starting a Rekindle node.
 #[derive(Debug, Clone)]
@@ -52,9 +53,10 @@ impl RekindleNode {
     ///
     /// This will:
     /// 1. Initialize Veilid with the given config
-    /// 2. Attach to the P2P network
-    /// 3. Create a `RoutingContext` for DHT / messaging
-    /// 4. Return the node together with a `VeilidUpdate` receiver
+    /// 2. Purge saved private routes
+    /// 3. Attach to the P2P network
+    /// 4. Create a `RoutingContext` for DHT / messaging
+    /// 5. Return the node together with a `VeilidUpdate` receiver
     pub async fn start(config: NodeConfig) -> Result<Self, ProtocolError> {
         let (update_tx, update_rx) = mpsc::channel::<VeilidUpdate>(UPDATE_QUEUE);
         let api = startup(
@@ -169,16 +171,15 @@ async fn start_detached(
     // can reuse either. The command saves only the route store
     // (veilid-core 0.5.8 veilid_api/debug.rs:1769-1777 and
     // routing_table/route_spec_store/mod.rs:245-263).
-    let error = match api.debug("purge routes".into()).await {
+    let reason = match api.debug("purge routes".into()).await {
         Ok(response) if response == "Routes purged" => return Ok(api),
-        Ok(response) => response,
-        Err(error) => error.to_string(),
+        Ok(_) => "unexpected debug response",
+        Err(_) => "debug command failed",
     };
-
+    let error = RoutePurgeFailed;
+    warn!(reason, %error, "Veilid route purge failed");
     api.shutdown().await;
-    Err(ProtocolError::NodeStartup(format!(
-        "purging saved routes: {error}"
-    )))
+    Err(error.into())
 }
 
 #[cfg(test)]

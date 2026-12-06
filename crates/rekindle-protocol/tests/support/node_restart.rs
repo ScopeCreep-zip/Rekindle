@@ -130,6 +130,62 @@ async fn route_is_allocated(api: &VeilidAPI, route: &RouteId) -> bool {
 }
 
 #[tokio::test]
+async fn stock_purge_routes_confirms_success_and_preserves_local_dht_value() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = build_veilid_config(
+        "rekindle-stock-purge",
+        "stock-purge",
+        dir.path().to_str().unwrap(),
+        &VeilidStartupOptions::default(),
+    );
+    config.network.routing_table.bootstrap.clear();
+
+    let api = stock_start(&config).await;
+    assert_eq!(
+        api.get_state().await.unwrap().attachment.state,
+        AttachmentState::Detached
+    );
+    let ctx = api.routing_context().unwrap();
+    let record = ctx
+        .create_dht_record(CRYPTO_KIND_VLD0, DHTSchema::dflt(1).unwrap(), None)
+        .await
+        .unwrap();
+    assert_eq!(
+        ctx.set_dht_value(record.key(), 0, PAYLOAD.to_vec(), None)
+            .await
+            .unwrap(),
+        None
+    );
+    ctx.close_dht_record(record.key()).await.unwrap();
+
+    assert_eq!(
+        api.debug("purge routes".into()).await.unwrap(),
+        "Routes purged"
+    );
+
+    let opened = ctx
+        .open_dht_record(
+            record.key(),
+            None,
+            Some(OpenDHTRecordOptions {
+                rehydrate: Some(false),
+            }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(opened.owner(), record.owner());
+    assert_eq!(
+        ctx.get_dht_value(record.key(), 0, false)
+            .await
+            .unwrap()
+            .unwrap()
+            .data(),
+        PAYLOAD
+    );
+    api.shutdown().await;
+}
+
+#[tokio::test]
 async fn restart_purges_released_routes_before_attach_and_keeps_dht_values() {
     let dir = tempfile::tempdir().unwrap();
     let mut config = build_veilid_config(

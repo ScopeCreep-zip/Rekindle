@@ -106,12 +106,21 @@ async fn dht_refusals_keep_their_kind_and_classify() {
 #[tokio::test]
 async fn startup_rejects_purge_error_text_and_shuts_down() {
     let name = "errors-purge";
-    let start = RekindleNode::start(node_config(name)).await;
-    assert!(matches!(
-        start,
-        Err(ProtocolError::NodeStartup(message))
-            if message.starts_with("purging saved routes: unsupported under mock-api: 'purge routes'")
-    ));
+    let mock = attach_mock(name, Arc::new(|_| {}))
+        .await
+        .expect("mock startup");
+    let response = mock.debug("purge routes".into()).await.expect("mock reply");
+    assert!(response.starts_with("unsupported under mock-api: 'purge routes'"));
+    mock.shutdown().await;
+
+    let Err(error) = RekindleNode::start(node_config(name)).await else {
+        panic!("startup accepted the mock's unsupported purge response");
+    };
+    assert!(matches!(error, ProtocolError::RoutePurgeFailed(_)));
+    assert_eq!(
+        error.to_string(),
+        "Could not clear saved Veilid routes before connecting to the network"
+    );
     let api = attach_mock(name, Arc::new(|_| {}))
         .await
         .expect("failed startup released the node");
