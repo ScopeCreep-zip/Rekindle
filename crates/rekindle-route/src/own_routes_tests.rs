@@ -325,7 +325,7 @@ async fn a_signal_storm_spends_the_budget_and_the_class_stays_down() {
 
 /// Plan RV1: an unlock whose budget is empty releases the live route it
 /// cannot pay for; a relay offer is refused.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_empty_budget_refuses_and_releases() {
     let fake = Arc::new(Fake::new(many(5)));
     let (routes, _ready) = owner(&fake, true);
@@ -333,6 +333,12 @@ async fn an_empty_budget_refuses_and_releases() {
     settle().await;
     let saved = attach(&routes, 0);
     assert_eq!(saved.lock().len(), 0);
+    assert!(
+        fake.released.lock().is_empty(),
+        "budget pause must drain live routes"
+    );
+    tokio::time::sleep(rekindle_types::config::RETIRED_ROUTE_DRAIN).await;
+    tokio::task::yield_now().await;
     assert_eq!(*fake.released.lock(), vec![1]);
     assert_eq!(*routes.paused().borrow(), Some(RoutePauseCause::Exhausted));
     assert!(!routes.spend_external(), "no relay route past the cap");
@@ -367,7 +373,7 @@ async fn a_budget_seeded_empty_refuses_the_first_allocation() {
 /// routes are released before they are published, every class stays down
 /// with the cause `Unreadable`, no route is drawn and no relay is offered
 /// (fail-closed and visible, never a full budget in its place).
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_unreadable_budget_keeps_every_class_down_and_says_why() {
     let fake = Arc::new(Fake::new(many(5)));
     let (routes, _ready) = owner(&fake, true);
@@ -377,6 +383,9 @@ async fn an_unreadable_budget_keeps_every_class_down_and_says_why() {
     assert_eq!(*routes.paused().borrow(), Some(RoutePauseCause::Unreadable));
     assert_eq!(routes.id(RouteClass::General), None);
     assert_eq!(routes.id(RouteClass::Media), None);
+    assert!(fake.released.lock().is_empty());
+    tokio::time::sleep(rekindle_types::config::RETIRED_ROUTE_DRAIN).await;
+    tokio::task::yield_now().await;
     assert_eq!(fake.released.lock().len(), 2);
     assert!(!routes.spend_external());
     routes.want_all();

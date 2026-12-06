@@ -333,6 +333,76 @@ async fn retired_route_answers_drain() {
 }
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn explicitly_released_route_answers_drain() {
+    let (sim, mut nodes) = Netsim::nodes(2, 126);
+    let _pump = sim.start();
+    let target = route_to_1(&sim, &mut nodes).await;
+    let (caller, callee) = nodes.split_at_mut(1);
+    assert_reply_survives_retirement(&sim, &caller[0], &mut callee[0], &target, |callee| {
+        callee.ports.routes.release_own_class(RouteClass::General);
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn relay_replacement_answers_drain_after_ack() {
+    use rekindle_route::budget::RouteBudget;
+
+    let (sim, mut nodes) = Netsim::nodes(2, 127);
+    let _pump = sim.start();
+    attached(&mut nodes[0]).await;
+    attached(&mut nodes[1]).await;
+    let owner = OwnRoutes::new(
+        FakeAllocator::new(1, Arc::clone(&sim.net)),
+        sim.net.inner.lock().nodes[1].ready.follower(),
+        Arc::new(|| 1),
+    );
+    owner.attach_budget(
+        RouteBudget::seeded(2, 1).state(),
+        Arc::new(|| 1),
+        Arc::new(|_| {}),
+    );
+    let session = rekindle_lifecycle::SessionScope::new("relay test", Arc::new(|_| {}));
+    let (old, blob) = owner.allocate_relay(&session).await.unwrap();
+    let replacement = owner.allocate_relay(&session).await.unwrap();
+    let target = nodes[0].ports.routes.import(&blob).unwrap();
+    let (caller, callee) = nodes.split_at_mut(1);
+    assert_reply_survives_retirement(&sim, &caller[0], &mut callee[0], &target, |_| {
+        // The peer has acknowledged the replacement. The old route still owes a reply.
+        owner.retire_relay(old);
+    })
+    .await;
+    assert!(sim.net.inner.lock().routes.contains_key(&replacement.0));
+}
+
+async fn assert_reply_survives_retirement(
+    sim: &Netsim,
+    caller: &Node,
+    callee: &mut Node,
+    target: &PeerTarget,
+    retire: impl FnOnce(&Node),
+) {
+    let respond = async {
+        loop {
+            if let PortEvent::AppCall { call_id, .. } = recv(callee).await {
+                retire(callee);
+                callee.ports.messages.reply(call_id, vec![2]).await.unwrap();
+                break;
+            }
+        }
+    };
+    let profile = SafetyProfile::default_rpc();
+    let (answer, ()) = tokio::join!(
+        caller.ports.messages.call(target, &profile, vec![1]),
+        respond
+    );
+    assert_eq!(answer.expect("pending reply survives retirement"), [2]);
+    tokio::time::sleep(rekindle_types::config::RETIRED_ROUTE_DRAIN).await;
+    sim.quiesce().await;
+    assert!(!sim.net.inner.lock().routes.contains_key(target.as_str()));
+}
+
+#[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn receive_routes_never_carry_sends() {
     use crate::network::RouteEntry;
     use crate::routes::RouteOrdering;

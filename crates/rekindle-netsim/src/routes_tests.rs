@@ -343,7 +343,7 @@ async fn a_silent_death_ends_by_release_or_by_tests_once_the_network_is_proven()
     );
     let media_id = crate::routes::route_id(&media).unwrap();
     nodes[0].ports.routes.release_own_class(RouteClass::Media);
-    tokio::time::sleep(Duration::from_secs(2)).await;
+    tokio::time::sleep(rekindle_types::config::RETIRED_ROUTE_DRAIN + Duration::from_secs(2)).await;
     assert!(
         !sim.net.inner.lock().faults.loopback.contains_key(&media_id),
         "a released silent route leaves no run"
@@ -448,7 +448,10 @@ async fn an_importer_hears_dead_remote_once_the_owner_releases_the_route() {
         "a live route passes its tests"
     );
     nodes[1].ports.routes.release_own_class(RouteClass::General);
-    let cadence = crate::loopback::ROUTE_MIN_IDLE + crate::RPC_TIMEOUT + Duration::from_secs(2);
+    let cadence = rekindle_types::config::RETIRED_ROUTE_DRAIN
+        + crate::loopback::ROUTE_MIN_IDLE
+        + crate::RPC_TIMEOUT
+        + Duration::from_secs(2);
     assert_eq!(
         dead_remote_within(&mut nodes[0], cadence).await,
         vec![target.as_str().to_string()]

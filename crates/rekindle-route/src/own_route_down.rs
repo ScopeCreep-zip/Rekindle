@@ -41,6 +41,14 @@ pub const SLOW_BACKOFF: Duration = Duration::from_secs(60);
 /// Veilid's reason for a route that failed its test (`api.rs:835`).
 const FAILED_TEST: &str = "failed to test";
 
+pub(crate) fn failed_test_streak(previous: u32, reason: &str) -> u32 {
+    if reason.contains(FAILED_TEST) {
+        previous.saturating_add(1)
+    } else {
+        0
+    }
+}
+
 #[derive(Default)]
 struct Track {
     /// When the class went down: the monotonic instant and the epoch ms.
@@ -115,11 +123,7 @@ impl Downs {
         let (at, since_ms) = *track.since.get_or_insert_with(|| (now, (self.wall)()));
         let down = now.saturating_duration_since(at);
         track.attempts = track.attempts.saturating_add(1);
-        if reason.contains(FAILED_TEST) {
-            track.failed_tests = track.failed_tests.saturating_add(1);
-        } else {
-            track.failed_tests = 0;
-        }
+        track.failed_tests = failed_test_streak(track.failed_tests, reason);
         let note = matches!(track.attempts, 3 | 10)
             || (track.attempts > 10
                 && track

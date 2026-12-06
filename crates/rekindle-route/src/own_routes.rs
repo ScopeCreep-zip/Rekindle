@@ -22,6 +22,8 @@
 //! for the next login: a route is never shared by two identities, which
 //! would link them.
 
+#[path = "relay_routes.rs"]
+mod relay_routes;
 #[path = "retired_routes.rs"]
 mod retired_routes;
 
@@ -73,6 +75,10 @@ pub trait RouteAllocator: Send + Sync + 'static {
 const BACKOFF_MIN: Duration = Duration::from_millis(500);
 const BACKOFF_MAX: Duration = Duration::from_secs(15);
 
+fn next_backoff(backoff: Duration) -> Duration {
+    backoff.saturating_mul(2).min(BACKOFF_MAX)
+}
+
 /// A live route and when it landed.
 struct Live<Id> {
     id: Id,
@@ -80,10 +86,7 @@ struct Live<Id> {
     at: tokio::time::Instant,
 }
 
-struct Retired<Id> {
-    live: Live<Id>,
-    drain_until: Option<tokio::time::Instant>,
-}
+use retired_routes::Retired;
 
 struct Slot<Id> {
     class: RouteClass,
@@ -139,6 +142,7 @@ pub struct OwnRoutes<A: RouteAllocator> {
     scope: Arc<SessionScope>,
     backoff_min: Duration,
     slots: PerClass<Slot<A::Id>>,
+    retiring_relays: Mutex<Vec<Retired<A::Id>>>,
 }
 
 /// Every class, in the order a pass over them takes.
@@ -179,6 +183,7 @@ impl<A: RouteAllocator> OwnRoutes<A> {
             ),
             backoff_min,
             slots: PerClass::new(Slot::new),
+            retiring_relays: Mutex::default(),
         })
     }
 
@@ -252,12 +257,9 @@ impl<A: RouteAllocator> OwnRoutes<A> {
     /// Veilid reported these routes dead (`RouteChange.dead_routes`): forget
     /// ours among them, without releasing, and allocate a replacement.
     pub fn on_dead(self: &Arc<Self>, dead: &[A::Id]) {
+        self.forget_dead_retiring(dead);
         for class in CLASSES {
             let slot = self.slot(class);
-            // Veilid released a dead retiring route itself.
-            slot.retiring
-                .lock()
-                .retain(|entry| !dead.contains(&entry.live.id));
             let died = {
                 let mut current = slot.current.lock();
                 let hit = current.as_ref().is_some_and(|live| dead.contains(&live.id));
@@ -285,18 +287,17 @@ impl<A: RouteAllocator> OwnRoutes<A> {
     /// [`Self::release_retired`] (O4).
     pub fn replace(self: &Arc<Self>, class: RouteClass) {
         let slot = self.slot(class);
-        let Some(old) = slot.current.lock().take() else {
+        let mut current = slot.current.lock();
+        let Some(old) = current.take() else {
             return;
         };
+        self.hold_for_replacement(class, old.id.clone());
+        drop(current);
         self.death(class, DeathCause::Rotated, &old).log();
         tracing::info!(
             ?class,
             "own route rotated on evidence; allocating a replacement"
         );
-        slot.retiring.lock().push(Retired {
-            live: old,
-            drain_until: None,
-        });
         self.downs.lost(class, false);
         slot.after_loss();
         self.start(class);
@@ -331,7 +332,7 @@ impl<A: RouteAllocator> OwnRoutes<A> {
     /// Unlock: the identity's new-route budget `state`, read with `wall`
     /// and persisted through `save`. Each class's live route is about to be
     /// published, so each spends a token now; a class the budget cannot pay
-    /// for is released and stays down.
+    /// for retires and the class stays down.
     pub fn attach_budget(
         self: &Arc<Self>,
         state: RouteBudgetState,
@@ -347,7 +348,7 @@ impl<A: RouteAllocator> OwnRoutes<A> {
     }
 
     /// Unlock with a stored budget that could not be read: no class is
-    /// paid for, so each live route is released before it is published and
+    /// paid for, so each live route retires without being published and
     /// every class stays down, its cause `Unreadable` (fail-closed).
     pub fn attach_unreadable_budget(self: &Arc<Self>) {
         self.accounts.attach_unreadable();
@@ -368,13 +369,11 @@ impl<A: RouteAllocator> OwnRoutes<A> {
         self.accounts.spend_external()
     }
 
-    /// The class cannot be paid for: its live route (if any) is released,
+    /// The class cannot be paid for: its live route (if any) retires,
     /// and it stays down (`Allocating`) with the pause shown.
-    fn pause(&self, class: RouteClass) {
+    fn pause(self: &Arc<Self>, class: RouteClass) {
         let slot = self.slot(class);
-        if let Some(live) = slot.current.lock().take() {
-            self.alloc.release(&live.id);
-        }
+        self.drain_live_class(class);
         slot.state.send_replace(RouteState::Allocating);
         let cause = self.accounts.mark_paused();
         tracing::warn!(
@@ -384,34 +383,30 @@ impl<A: RouteAllocator> OwnRoutes<A> {
         );
     }
 
-    /// How many retired routes of `class` are still allocated.
-    #[must_use]
-    pub fn retiring(&self, class: RouteClass) -> usize {
-        self.slot(class).retiring.lock().len()
-    }
-
-    /// Release every live route and stop wanting them (logout, exit). An
-    /// allocation in flight releases its route when it lands.
+    /// Release every live route and stop wanting them (logout, exit).
     pub fn release_all(&self) {
         for class in CLASSES {
-            self.release(class);
+            let slot = self.slot(class);
+            slot.wanted.store(false, Ordering::SeqCst);
+            if let Some(live) = slot.current.lock().take() {
+                self.alloc.release(&live.id);
+            }
+            self.release_retiring_now(Some(class));
+            self.reset_released_class(class);
         }
+        self.release_retiring_now(None);
     }
 
-    /// Release the class's live route and stop wanting it. An allocation in
-    /// flight releases its route when it lands.
-    pub fn release(&self, class: RouteClass) {
-        let slot = self.slot(class);
-        slot.wanted.store(false, Ordering::SeqCst);
-        if let Some(live) = slot.current.lock().take() {
-            self.alloc.release(&live.id);
-        }
-        let retired = std::mem::take(&mut *slot.retiring.lock());
-        for entry in retired {
-            self.alloc.release(&entry.live.id);
-        }
+    /// Stop wanting the class and allow its live routes to finish replies.
+    pub fn release(self: &Arc<Self>, class: RouteClass) {
+        self.slot(class).wanted.store(false, Ordering::SeqCst);
+        self.drain_live_class(class);
+        self.reset_released_class(class);
+    }
+
+    fn reset_released_class(&self, class: RouteClass) {
         self.downs.reset(class);
-        slot.state.send_replace(RouteState::Idle);
+        self.slot(class).state.send_replace(RouteState::Idle);
     }
 
     /// Node shutdown (app exit): stop allocating and release every route.
@@ -536,7 +531,7 @@ impl<A: RouteAllocator> OwnRoutes<A> {
                         at: tokio::time::Instant::now(),
                     });
                     if let Some(old) = replaced {
-                        self.alloc.release(&old.id);
+                        self.hold_for_replacement(class, old.id);
                     }
                     let down_s = self.downs.up(class).map(|d| d.as_secs());
                     tracing::info!(class = ?slot.class, blob_len = blob.len(), ?down_s, "own route allocated");
@@ -565,7 +560,7 @@ impl<A: RouteAllocator> OwnRoutes<A> {
                     {
                         return;
                     }
-                    backoff = backoff.saturating_mul(2).min(BACKOFF_MAX);
+                    backoff = next_backoff(backoff);
                 }
                 Err(AllocError::Fatal(reason)) => {
                     tracing::warn!(?class, %reason, live_up, "own route allocation failed");

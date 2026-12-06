@@ -4,7 +4,12 @@
 //! the route blob to the friend in a `RelayOffer` (0x0130) by `app_call`,
 //! answered with a `RelayOfferAck` (0x0132) frame.
 
+use std::collections::HashMap;
 use std::sync::Arc;
+
+use parking_lot::Mutex;
+use rekindle_route::own_routes::{AllocError, OwnRoutes};
+use veilid_core::RouteId;
 
 use rekindle_codec::capnp_codec::direct::{DirectBody, RelayOffer, RelayOfferAck, RelayWithdraw};
 
@@ -15,14 +20,25 @@ use crate::db_helpers::db_call;
 use crate::state::AppState;
 use crate::state_helpers;
 
-/// What becomes of the relay route a new offer replaces (plan C7.9f).
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Replaced {
-    /// It is live: release it, or it leaks one route per re-volunteer.
-    Release,
-    /// Veilid reported it dead and already dropped it: releasing it again
-    /// is an `InvalidArgument` Veilid logs at ERROR.
-    Dead,
+type RelayRouteOwner = OwnRoutes<rekindle_protocol::own_routes::VeilidRouteAllocator>;
+type PendingRoutes = tokio::sync::Mutex<Vec<String>>;
+
+/// Serialize offers and revokes for each peer. Keep earlier IDs until an
+/// ACK establishes which route the peer has persisted.
+#[derive(Default)]
+pub(crate) struct RelayOffers {
+    peers: Mutex<HashMap<(String, String), Arc<PendingRoutes>>>,
+}
+
+impl RelayOffers {
+    fn pending(&self, owner: &str, friend: &str) -> Arc<PendingRoutes> {
+        Arc::clone(
+            self.peers
+                .lock()
+                .entry((owner.to_owned(), friend.to_owned()))
+                .or_default(),
+        )
+    }
 }
 
 /// Volunteer to relay messages to `friend_public_key` (Carol → Bob).
@@ -30,7 +46,7 @@ enum Replaced {
 /// 1. Allocate a fresh Veilid private route distinct from our personal one.
 /// 2. Persist `(friend_public_key → route_id, blob)` so the inbound
 ///    `RelayEnvelope` dispatcher knows which friend is the intended target;
-///    a route this replaces is released.
+///    the route this replaces stays live while the peer persists the offer.
 /// 3. Send a `RelayOffer` by `app_call` so Bob can publish the blob in
 ///    his pool; his `RelayOfferAck` says whether he did.
 pub async fn volunteer_relay(
@@ -38,7 +54,7 @@ pub async fn volunteer_relay(
     pool: &Db,
     friend_public_key: &str,
 ) -> Result<(), String> {
-    offer_relay(state, pool, friend_public_key, Replaced::Release).await
+    offer_relay(state, pool, friend_public_key, None).await
 }
 
 /// Veilid reported these local routes dead (`RouteChange`): each friend
@@ -63,8 +79,7 @@ pub async fn on_dead_relay_routes(state: &Arc<AppState>, pool: &Db, dead: &[veil
         Ok(rows
             .into_iter()
             .filter(|(_, route_id)| dead_ids.contains(route_id))
-            .map(|(friend, _)| friend)
-            .collect::<Vec<String>>())
+            .collect::<Vec<_>>())
     })
     .await;
     let friends = match friends {
@@ -74,9 +89,9 @@ pub async fn on_dead_relay_routes(state: &Arc<AppState>, pool: &Db, dead: &[veil
             return;
         }
     };
-    for friend in friends {
-        match offer_relay(state, pool, &friend, Replaced::Dead).await {
-            Ok(()) => tracing::info!(friend = %friend, "relay route died; re-volunteered"),
+    for (friend, dead_id) in friends {
+        match offer_relay(state, pool, &friend, Some(&dead_id)).await {
+            Ok(()) => tracing::info!(friend = %friend, "dead relay route handled"),
             Err(e) => {
                 tracing::warn!(friend = %friend, error = %e, "relay route died; re-volunteer failed");
             }
@@ -88,33 +103,36 @@ async fn offer_relay(
     state: &Arc<AppState>,
     pool: &Db,
     friend_public_key: &str,
-    replaced: Replaced,
+    dead_id: Option<&str>,
 ) -> Result<(), String> {
-    let api =
-        state_helpers::veilid_api(state).ok_or_else(|| "veilid api unavailable".to_string())?;
+    let routes = state_helpers::own_routes(state).ok_or("own routes unavailable")?;
+    let session = state_helpers::login_scope(state).ok_or("no identity")?;
+    let host = state_helpers::friend_host(state)?;
     let owner_key = state_helpers::owner_key_or_default(state);
     if owner_key.is_empty() {
         return Err("no identity".into());
     }
-    // A relay offer's route leaves the device: it spends from the
-    // identity's new-route budget, and an empty one offers nothing (plan
-    // RV1, threat model L2 bounded exposure).
-    let transport = state
-        .transport
-        .read()
-        .clone()
-        .ok_or_else(|| "transport not started".to_string())?;
-    if !transport.routes().spend_budget() {
-        return Err("new-route budget spent; relay offer paused".into());
+    let pending = state.relay_offers.pending(&owner_key, friend_public_key);
+    let mut pending = pending.lock().await;
+    if let Some(dead_id) = dead_id {
+        pending.retain(|id| id != dead_id);
+        if current_relay_id(pool, &owner_key, friend_public_key)
+            .await?
+            .as_deref()
+            != Some(dead_id)
+        {
+            return Ok(());
+        }
     }
-    let route = api
-        .new_custom_private_route(rekindle_protocol::own_routes::private_route_spec(
-            rekindle_records::port::RouteClass::General,
-        ))
-        .await
-        .map_err(|e| format!("allocate relay offer route: {e}"))?;
-    let route_id = route.route_id.to_string();
-    let route_blob = route.blob;
+    let (id, route_blob) = routes.allocate_relay(&session).await.map_err(|error| {
+        let (AllocError::TryAgain(reason) | AllocError::Fatal(reason)) = error;
+        format!("allocate relay offer route: {reason}")
+    })?;
+    if session.token().is_cancelled() {
+        routes.retire_relay(id);
+        return Err("relay offer stopped with the session".into());
+    }
+    let route_id = id.to_string();
 
     let pseudonym = owner_key.clone();
     let friend = friend_public_key.to_string();
@@ -123,15 +141,8 @@ async fn offer_relay(
     let now = crate::db::timestamp_now();
     // Read the route this replaces and upsert in ONE db_call, so a
     // concurrent offer cannot slip between and leak the id read.
-    let old_route_id: Option<String> = db_call(pool, move |conn| {
-        let old: Option<String> = conn
-            .query_row(
-                "SELECT relay_route_id FROM strand_relay_volunteered \
-                 WHERE owner_key = ?1 AND friend_public_key = ?2",
-                rusqlite::params![&pseudonym, &friend],
-                |row| row.get(0),
-            )
-            .optional()?;
+    let stored: Result<Option<String>, String> = db_call(pool, move |conn| {
+        let old = relay_id(conn, &pseudonym, &friend)?;
         conn.execute(
             "INSERT INTO strand_relay_volunteered (owner_key, friend_public_key, relay_route_id, relay_route_blob, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5)
@@ -143,11 +154,17 @@ async fn offer_relay(
         )?;
         Ok(old)
     })
-    .await?;
-    if replaced == Replaced::Release {
-        if let Some(old) = old_route_id.filter(|old| *old != route_id) {
-            release_relay_route(&api, &old);
+    .await;
+    let old_route_id = match stored {
+        Ok(old) => old,
+        Err(error) => {
+            routes.retire_relay(id);
+            return Err(error);
         }
+    };
+    if let Some(old) = old_route_id.filter(|old| *old != route_id && Some(old.as_str()) != dead_id)
+    {
+        pending.push(old);
     }
 
     let body = DirectBody::RelayOffer(RelayOffer {
@@ -158,15 +175,20 @@ async fn offer_relay(
     // reply. If the friend's pool persist failed (disk full, schema
     // mismatch) we surface the error rather than silently leaving the
     // friend without our route.
-    let reply = rekindle_transport::operations::dm::send_to_peer_call(
-        state_helpers::friend_host(state)?.as_ref(),
-        friend_public_key,
-        &body,
-    )
-    .await
-    .map_err(|e| e.to_string())?;
+    let reply = session
+        .token()
+        .run_until_cancelled(rekindle_transport::operations::dm::send_to_peer_call(
+            host.as_ref(),
+            friend_public_key,
+            &body,
+        ))
+        .await
+        .ok_or("relay offer acknowledgement unconfirmed: session ended")?
+        .map_err(|e| format!("relay offer acknowledgement unconfirmed: {e}"))?;
     match reply.map(|opened| opened.body) {
-        Some(DirectBody::RelayOfferAck(RelayOfferAck { ok: true, .. })) => Ok(()),
+        Some(DirectBody::RelayOfferAck(RelayOfferAck { ok: true, .. })) => {
+            retire_routes(&routes, std::mem::take(&mut *pending))
+        }
         Some(DirectBody::RelayOfferAck(RelayOfferAck { ok: false, reason })) => {
             Err(if reason.is_empty() {
                 "friend rejected RelayOffer".to_string()
@@ -175,10 +197,10 @@ async fn offer_relay(
             })
         }
         Some(other) => Err(format!(
-            "unexpected RelayOffer reply: {:?}",
+            "relay offer acknowledgement unconfirmed, unexpected reply: {:?}",
             other.type_id()
         )),
-        None => Err("friend sent no RelayOfferAck".to_string()),
+        None => Err("relay offer acknowledgement unconfirmed: no RelayOfferAck".to_string()),
     }
 }
 
@@ -192,6 +214,9 @@ pub async fn revoke_relay(
     if owner_key.is_empty() {
         return Err("no identity".into());
     }
+    let routes = state_helpers::own_routes(state).ok_or("own routes unavailable")?;
+    let pending = state.relay_offers.pending(&owner_key, friend_public_key);
+    let mut pending = pending.lock().await;
     let pseudonym_for_payload = owner_key.clone();
     let pseudonym = owner_key;
     let friend = friend_public_key.to_string();
@@ -199,14 +224,7 @@ pub async fn revoke_relay(
     // in two calls can race a concurrent revoke and leak the very id it
     // was about to read.
     let route_id: Option<String> = db_call(pool, move |conn| {
-        let existing: Option<String> = conn
-            .query_row(
-                "SELECT relay_route_id FROM strand_relay_volunteered \
-                 WHERE owner_key = ?1 AND friend_public_key = ?2",
-                rusqlite::params![&pseudonym, &friend],
-                |row| row.get(0),
-            )
-            .optional()?;
+        let existing = relay_id(conn, &pseudonym, &friend)?;
         conn.execute(
             "DELETE FROM strand_relay_volunteered WHERE owner_key = ?1 AND friend_public_key = ?2",
             rusqlite::params![pseudonym, friend],
@@ -215,17 +233,8 @@ pub async fn revoke_relay(
     })
     .await?;
 
-    // The route outlives the row unless we say so. `release_private_route`
-    // is local with no network round-trip; an unknown or already-released
-    // id returns InvalidArgument, which is not worth failing a revoke
-    // over — but silently leaking one route per volunteer/revoke cycle is.
-    if let Some(id) = route_id {
-        if let Some(api) = state_helpers::veilid_api(state) {
-            release_relay_route(&api, &id);
-        } else {
-            tracing::debug!(route_id = %id, "relay route not released — api unavailable");
-        }
-    }
+    pending.extend(route_id);
+    retire_routes(&routes, std::mem::take(&mut *pending))?;
 
     let body = DirectBody::RelayWithdraw(RelayWithdraw {
         relay_pseudonym: pseudonym_for_payload,
@@ -244,16 +253,41 @@ pub async fn revoke_relay(
     Ok(())
 }
 
-/// Release a live relay route by its stored id.
-fn release_relay_route(api: &veilid_core::VeilidAPI, id: &str) {
-    match id.parse::<veilid_core::RouteId>() {
-        Ok(parsed) => {
-            if let Err(e) = api.release_private_route(parsed) {
-                tracing::debug!(route_id = %id, error = %e, "relay route release");
+async fn current_relay_id(pool: &Db, owner: &str, friend: &str) -> Result<Option<String>, String> {
+    let owner = owner.to_owned();
+    let friend = friend.to_owned();
+    db_call(pool, move |conn| relay_id(conn, &owner, &friend)).await
+}
+
+fn relay_id(
+    conn: &rusqlite::Connection,
+    owner: &str,
+    friend: &str,
+) -> rusqlite::Result<Option<String>> {
+    conn.query_row(
+        "SELECT relay_route_id FROM strand_relay_volunteered \
+         WHERE owner_key = ?1 AND friend_public_key = ?2",
+        rusqlite::params![owner, friend],
+        |row| row.get(0),
+    )
+    .optional()
+}
+
+fn retire_routes(routes: &Arc<RelayRouteOwner>, ids: Vec<String>) -> Result<(), String> {
+    let mut invalid = false;
+    for id in ids {
+        match id.parse::<RouteId>() {
+            Ok(id) => routes.retire_relay(id),
+            Err(error) => {
+                tracing::warn!(%error, "stored relay route id unreadable");
+                invalid = true;
             }
         }
-        Err(e) => tracing::debug!(route_id = %id, error = %e, "relay route id unreadable"),
     }
+    if invalid {
+        return Err("relay route retirement unconfirmed: stored route ID unreadable".into());
+    }
+    Ok(())
 }
 
 /// List friends we've volunteered to relay for. Used by the buddy-list
