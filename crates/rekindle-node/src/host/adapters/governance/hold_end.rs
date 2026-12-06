@@ -1,5 +1,7 @@
 //! Community departure reasons and their subscription events.
 
+use rekindle_types::dto::community::CommunityWithdrawalView;
+
 /// Why our hold of a community ends, which names the one event every
 /// frontend hears when its store entry goes (one event per cause).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,13 +36,40 @@ impl HoldEnd {
                         .then(|| "You left this community.".into()),
                 }
             }
-            Self::JoinWithdrawn(reason, op) => MembershipEvent::JoinWithdrawn {
-                community,
-                reason,
-                reason_text: reason.withdrawn_text(),
-                op: hex::encode(op),
-                posting_disabled_reason: "Posting is disabled because the join was refused.".into(),
-            },
+            Self::JoinWithdrawn(reason, op) => {
+                let CommunityWithdrawalView {
+                    reason_text,
+                    op,
+                    posting_disabled_reason,
+                } = withdrawal_of(reason, op);
+                MembershipEvent::JoinWithdrawn {
+                    community,
+                    reason,
+                    reason_text,
+                    op,
+                    posting_disabled_reason,
+                }
+            }
         })
+    }
+
+    /// A withdrawn join in the Host's words: what `JoinWithdrawn` says and
+    /// the kept view carries (plan JW). `None` for every other end.
+    pub(super) fn withdrawal(self) -> Option<CommunityWithdrawalView> {
+        match self {
+            Self::JoinWithdrawn(reason, op) => Some(withdrawal_of(reason, op)),
+            Self::Left | Self::JoinRefusedAtOnce | Self::ForgetAfterRemoval => None,
+        }
+    }
+}
+
+fn withdrawal_of(
+    reason: rekindle_types::join_refusal::JoinRefusal,
+    op: [u8; 32],
+) -> CommunityWithdrawalView {
+    CommunityWithdrawalView {
+        reason_text: reason.withdrawn_text(),
+        op: hex::encode(op),
+        posting_disabled_reason: "Posting is disabled because the join was refused.".into(),
     }
 }

@@ -42,6 +42,7 @@ pub type CommunityMap = Arc<RwLock<HashMap<String, CommunityState>>>;
 mod cards;
 mod locks;
 mod removal;
+mod withdrawn;
 
 #[must_use]
 pub fn new_map() -> CommunityMap {
@@ -95,6 +96,9 @@ pub struct CommunityStore {
     /// Every community's unlock barrier and the governance writes it holds
     /// (plan E3.2 S7d-keys.8).
     barriers: Arc<rekindle_governance_runtime::unlock_barrier::UnlockBarriers>,
+    /// Withdrawn joins' last views, kept for the session (plan JW).
+    withdrawn:
+        Arc<parking_lot::Mutex<BTreeMap<String, rekindle_types::dto::community::CommunityView>>>,
     pub(crate) member_routes_changed: Arc<tokio::sync::Notify>,
     pub(crate) member_history_changed: Arc<tokio::sync::Notify>,
 }
@@ -120,6 +124,7 @@ impl CommunityStore {
             card_refreshes: Arc::default(),
             held_changes: Arc::default(),
             barriers: Arc::default(),
+            withdrawn: Arc::default(),
             member_routes_changed: Arc::default(),
             member_history_changed: Arc::default(),
         }
@@ -483,6 +488,7 @@ impl CommunityStore {
         registry_owner_keypair: Option<&str>,
     ) {
         self.write(&membership.anchor, |c| {
+            self.withdrawn.lock().remove(&membership.anchor);
             c.name.clone_from(&membership.community_name);
             c.my_pseudonym_key = Some(membership.pseudonym_key.clone());
             c.member_registry_key =

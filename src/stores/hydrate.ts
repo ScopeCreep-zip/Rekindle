@@ -74,7 +74,7 @@ export async function hydrateState(): Promise<void> {
       const current = communityState.communities[id];
       if (current?.withdrawn || communityState.leftPostingReasons[id]) {
         delete snapshot[id];
-      } else if (current && deviceReEnrolMark(id) !== (marks.get(id) ?? 0)) {
+      } else if (current && !row.withdrawn && deviceReEnrolMark(id) !== (marks.get(id) ?? 0)) {
         row.catchUp = current.catchUp;
         row.deviceReEnrol = current.deviceReEnrol;
       }
@@ -88,6 +88,7 @@ export async function hydrateState(): Promise<void> {
     );
     // Hydrate members for each community (fire-and-forget, parallel)
     for (const c of details) {
+      if (!snapshot[c.id] || c.withdrawn) continue;
       commands
         .getCommunityMembers(c.id)
         .then((members) => {

@@ -18,6 +18,8 @@ pub use shell_local::SHELL_LOCAL;
 pub enum HostCall {
     /// One `IpcRequest`, by its `name()`.
     Request(&'static str),
+    /// A request selected by the invoking window.
+    WindowRequest(&'static str, &'static str),
 }
 
 /// `(Tauri command, how it reaches the Host)`.
@@ -244,7 +246,10 @@ pub const HOST_CALLS: &[(&str, HostCall)] = &[
     ("join_community", HostCall::Request("CommunityJoin")),
     ("get_co_creation", HostCall::Request("CoCreationSnapshot")),
     ("get_communities", HostCall::Request("CommunityList")),
-    ("get_community_details", HostCall::Request("CommunityViews")),
+    (
+        "get_community_details",
+        HostCall::WindowRequest("CommunityViews", "CommunityWindowViews"),
+    ),
     (
         "get_community_members",
         HostCall::Request("CommunityMembers"),

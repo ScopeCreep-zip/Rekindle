@@ -167,15 +167,21 @@ fn held_detail(
 }
 
 /// Every joined community as its window renders it (plan E3.1 D1b).
-pub(crate) async fn handle_views(ctx: &DaemonContext, state: DaemonState) -> IpcResponse {
+pub(crate) async fn handle_views(
+    ctx: &DaemonContext,
+    state: DaemonState,
+    community_window: bool,
+) -> IpcResponse {
     if !state.can_query() {
         return state_error(state, "query");
     }
-    IpcResponse::ok(
-        &crate::daemon::dispatch::adapter(ctx)
-            .community_views()
-            .await,
-    )
+    let governance = crate::daemon::dispatch::adapter(ctx);
+    let views = if community_window {
+        governance.community_window_views().await
+    } else {
+        governance.community_views().await
+    };
+    IpcResponse::ok(&views)
 }
 
 /// The held co-creator invites and our pending creations (plan E3.2

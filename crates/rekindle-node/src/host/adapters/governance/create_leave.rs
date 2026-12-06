@@ -419,14 +419,14 @@ impl HostGovernance {
         self.forget_left_community(id, end).await
     }
 
-    /// The local half of [`Self::forget_community`], once its records are
-    /// released: keys, queued key transfers (awaited, so none is attempted
-    /// after the leave), bootstrap answers, waiting posts, store entry and
-    /// stored membership; `end` names the event its frontends hear.
+    /// The local half of [`Self::forget_community`]: forget the keys, queued
+    /// key transfers, bootstrap answers, waiting posts and stored membership.
+    /// `end` names the event frontends hear when the store entry goes.
     pub(crate) async fn forget_left_community(&self, id: &str, end: HoldEnd) -> Result<(), String> {
         if !self.ctx.communities.map().read().contains_key(id) {
             return Ok(());
         }
+        let withdrawn = self.withdrawal_view(id, end).await;
         self.forget_join_inbox_owners(id).await;
         let cancelled = crate::host::session::forget_membership(
             &self.ctx.session,
@@ -438,9 +438,12 @@ impl HostGovernance {
         .map_err(|e| format!("community left but not forgotten: {e}"))?;
         self.finish_cancelled_work(id, cancelled, MEMBERSHIP_ENDED);
         self.forget_keys(id);
+        if let Some(view) = withdrawn {
+            self.ctx.communities.keep_withdrawn(view);
+        }
         self.drop_community_entry(id, end);
         self.audit_left(id);
-        tracing::info!(community = %id, "left community");
+        tracing::info!("left community");
         Ok(())
     }
 

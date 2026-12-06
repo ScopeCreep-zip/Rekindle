@@ -205,6 +205,7 @@ fn lifecycle_request_samples() -> Vec<LifecycleRequest> {
         CoCreationSnapshot,
         CommunityList,
         CommunityViews,
+        CommunityWindowViews,
         CommunityMembers { anchor: "anchor".into() },
         CommunityInfo { anchor: "anchor".into() },
         CommunityUpdateInfo {

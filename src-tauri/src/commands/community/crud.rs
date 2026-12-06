@@ -6,6 +6,7 @@ use tauri::State;
 use crate::host_call;
 
 use crate::state::SharedState;
+use crate::window_labels::WindowKind;
 use rekindle_types::dto::community::{
     CoCreationSnapshot, CommunityCreated, CommunityJoined, CommunityView,
 };
@@ -22,17 +23,20 @@ pub async fn get_communities(
     .await
 }
 
-/// Every joined community as its window renders it
-/// (`IpcRequest::Community(CommunityRequest::CommunityViews)`).
+/// The Host snapshot for the invoking window.
 #[tauri::command]
 pub async fn get_community_details(
+    window: tauri::WebviewWindow,
     state: State<'_, SharedState>,
 ) -> Result<Done<Vec<CommunityView>>, CommandError> {
+    let request = if WindowKind::of_label(window.label()) == Some(WindowKind::Community) {
+        LifecycleRequest::CommunityWindowViews
+    } else {
+        LifecycleRequest::CommunityViews
+    };
     host_call::call(
         &state,
-        IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityViews,
-        )),
+        IpcRequest::Community(CommunityRequest::Lifecycle(request)),
     )
     .await
 }

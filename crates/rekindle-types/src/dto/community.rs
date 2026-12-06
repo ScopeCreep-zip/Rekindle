@@ -120,6 +120,17 @@ pub struct CommunityJoined {
     pub pending: bool,
 }
 
+/// A withdrawn join (plan JW), in the Host's words: what
+/// `MembershipEvent::JoinWithdrawn` carried.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommunityWithdrawalView {
+    pub reason_text: String,
+    /// The refused `MemberJoined` (hex).
+    pub op: String,
+    pub posting_disabled_reason: String,
+}
+
 /// A joined community as its window renders it: channels, categories,
 /// roles and our own standing in it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -195,6 +206,14 @@ pub struct CommunityView {
     /// read-only history, and the window names who removed us.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub removed: Option<crate::display::CommunityRemovalDisplay>,
+    /// Set when the inviter withdrew our join after it returned (plan JW,
+    /// `MembershipEvent::JoinWithdrawn`): the Host has left and forgotten
+    /// the community, and lists its last view, marked so, for the rest of
+    /// the session. A window opened before or during the withdrawal
+    /// shows it in place; the buddy list never lists it (ADR 0013: a
+    /// window that hydrates after the event still reads it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub withdrawn: Option<CommunityWithdrawalView>,
     /// Where each of our governance ops not yet landed stands (its hash,
     /// hex): what a window opened after their `Pending` events reads at
     /// load (ADR 0013: a new window hydrates, nothing is replayed); later

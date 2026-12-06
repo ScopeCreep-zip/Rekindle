@@ -54,6 +54,7 @@ pub(super) fn check_lifecycle(request: &LifecycleRequest) -> Checked {
 LifecycleRequest::CommunityList
         | LifecycleRequest::CoCreationSnapshot
         | LifecycleRequest::CommunityViews
+        | LifecycleRequest::CommunityWindowViews
         | LifecycleRequest::CommunityDeviceReEnrol {} => Ok(()),
 LifecycleRequest::CommunityCreate {
             name: community_name,

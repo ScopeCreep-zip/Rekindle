@@ -32,14 +32,20 @@ fn every_command_is_in_exactly_one_table() {
     }
     assert_eq!(seen.len(), 0, "not registered in invoke.rs: {seen:?}");
 
-    for (command, HostCall::Request(request)) in HOST_CALLS {
-        assert!(
-            rekindle_types::intent::kind_of(request).is_some(),
-            "{command}: {request} is not in COMMAND_TABLE"
-        );
-        assert!(
-            request.starts_with(|c: char| c.is_ascii_uppercase()),
-            "{command}: {request} is not an IpcRequest name"
-        );
+    for (command, call) in HOST_CALLS {
+        let requests = match call {
+            HostCall::Request(request) => std::slice::from_ref(request),
+            HostCall::WindowRequest(first, second) => &[*first, *second],
+        };
+        for request in requests {
+            assert!(
+                rekindle_types::intent::kind_of(request).is_some(),
+                "{command}: {request} is not in COMMAND_TABLE"
+            );
+            assert!(
+                request.starts_with(|c: char| c.is_ascii_uppercase()),
+                "{command}: {request} is not an IpcRequest name"
+            );
+        }
     }
 }
