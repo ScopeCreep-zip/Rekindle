@@ -8,6 +8,7 @@ fn kicked(reason: Option<&str>) -> SubscriptionEvent {
         removed_by: Some("b".repeat(64)),
         removed_by_name: Some("Ann".into()),
         reason: reason.map(str::to_owned),
+        posting_disabled_reason: None,
     })
 }
 
@@ -30,6 +31,7 @@ fn a_kick_streams_its_remover_and_reason() {
 fn our_forget_streams_a_line() {
     let event = SubscriptionEvent::Membership(MembershipEvent::Forgotten {
         community: "c".repeat(64),
+        posting_disabled_reason: None,
     });
     let line = render(&event).expect("a forget is a community event");
     assert!(line.ends_with(": we no longer belong to it"), "{line}");
@@ -50,6 +52,7 @@ fn a_ban_names_the_remover_key_without_a_card() {
         removed_by: Some("b".repeat(64)),
         removed_by_name: None,
         reason: None,
+        posting_disabled_reason: None,
     });
     let line = render(&event).expect("a ban is a community event");
     assert!(line.ends_with("was banned by bbbbbbbb…bbbb"), "{line}");

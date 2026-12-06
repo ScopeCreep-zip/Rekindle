@@ -58,6 +58,7 @@ async fn current(host: &dyn FriendHost) -> Result<Option<String>, FriendError> {
 /// # Errors
 /// The inbox could not be created, opened, kept or published.
 pub async fn issue(host: &dyn FriendHost) -> Result<(), FriendError> {
+    let _gate = host.stores().code_inbox_gate.lock().await;
     if current(host).await?.is_some() {
         return Ok(());
     }
@@ -67,20 +68,20 @@ pub async fn issue(host: &dyn FriendHost) -> Result<(), FriendError> {
 /// A fresh slot for our current token: created, put on the network, held
 /// and watched, published in our profile, then recorded; the slot it
 /// replaces is released and its owner keypair forgotten.
+/// The caller holds the code inbox gate.
 ///
 /// # Errors
 /// The slot could not be created, opened, kept or published.
-pub(crate) async fn roll(host: &dyn FriendHost) -> Result<(), FriendError> {
+pub(super) async fn roll(host: &dyn FriendHost) -> Result<(), FriendError> {
     roll_for(host, &token(host).await?).await
 }
 
-/// [`roll`] for `token`: a token rotation rolls the slot to the new token's
-/// writer before the token is stored, so a stored token always has its
-/// slot.
+/// Replace the slot for `token` while holding the code inbox gate. A token
+/// rotation rolls the slot to the new token's writer before storing it.
 ///
 /// # Errors
 /// As [`roll`].
-pub(crate) async fn roll_for(
+pub(super) async fn roll_for(
     host: &dyn FriendHost,
     token: &FriendRequestToken,
 ) -> Result<(), FriendError> {
@@ -130,6 +131,9 @@ pub async fn landed(
     record_key: &str,
     spend: impl FnOnce() -> bool,
 ) -> CodeRoll {
+    // A catch-up read and a live notification can both see the same
+    // write. Check the current slot under the gate before spending.
+    let _gate = host.stores().code_inbox_gate.lock().await;
     match current(host).await {
         Ok(Some(key)) if key == record_key => {
             if !spend() {

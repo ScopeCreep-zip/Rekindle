@@ -29,7 +29,7 @@ use crate::host::adapters::friends::HostFriends;
 #[derive(Default)]
 pub struct OutboxSlot {
     pub(super) current: RwLock<Option<Arc<Outbox<HostOutbox>>>>,
-    pub(super) senders: Arc<Senders>,
+    pub(in crate::host::adapters) senders: Arc<Senders>,
     pub(super) governance_waiters: Arc<super::governance_op::OpWaiters>,
     /// Held across one release of the posts waiting for a key (plan E3.2
     /// S7l, F9-1), so two releases (a key install and a send queued behind a

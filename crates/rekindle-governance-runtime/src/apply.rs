@@ -432,6 +432,15 @@ async fn write_signed<D: GovernanceRuntimeDeps>(
     // future.
     let announce_successors = {
         let installed = merge::merge(&cert, &ops);
+        if let GovernanceEntry::ChannelCreated { channel_id, .. } = &entry {
+            if !installed.channels.contains_key(channel_id) {
+                tracing::warn!(
+                    operation = ?PendingGovKind::ChannelCreated,
+                    reason = "absent_after_merge",
+                    "signed channel create is absent from the merged channel list"
+                );
+            }
+        }
         deps.set_governance_state(community_id, installed.clone());
         Box::pin(async move { crate::successor::announce(deps, community_id, &installed).await })
     };

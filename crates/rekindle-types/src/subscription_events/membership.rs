@@ -90,6 +90,10 @@ pub enum MembershipEvent {
         /// What the user is told, in the Host's words
         /// ([`crate::join_refusal::JoinRefusal::withdrawn_text`]).
         reason_text: String,
+        /// The refused MemberJoined, whose publication verdict this replaces.
+        op: String,
+        /// Short reason for the closed composer in the retained window.
+        posting_disabled_reason: String,
     },
     /// The name on a member's verified card (`M`/0, signed by the
     /// pseudonym, its owner pinned to the member's `MemberJoined`), on the
@@ -124,7 +128,12 @@ pub enum MembershipEvent {
     /// reaches every frontend holding the community list after the
     /// community's own subscription state is torn down. A frontend drops
     /// the community; one it does not list is a no-op.
-    Forgotten { community: String },
+    Forgotten {
+        community: String,
+        /// A voluntary departure's terminal posting denial, in the Host's words.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        posting_disabled_reason: Option<String>,
+    },
     /// A member was removed by an operator.
     /// Triggered by: the desktop's gossip `Kick` notice
     /// (`control_moderation.rs`), until the merged `MemberRemoved` is the
@@ -150,6 +159,8 @@ pub enum MembershipEvent {
         /// removal whose reason exceeds `key_format::MAX_NOTE_LEN`, as for
         /// a mod report.
         reason: Option<String>,
+        /// The composer gate, sent to the removed member.
+        posting_disabled_reason: Option<String>,
     },
     /// A member was banned (permanent removal, cannot rejoin).
     /// Triggered by: the Host, once per ban, when the merged governance
@@ -168,6 +179,8 @@ pub enum MembershipEvent {
         /// removal whose reason exceeds `key_format::MAX_NOTE_LEN`, as for
         /// a mod report.
         reason: Option<String>,
+        /// The composer gate, sent to the removed member.
+        posting_disabled_reason: Option<String>,
     },
     /// A member was unbanned.
     /// Triggered by: the Host, when the merged governance lifts the ban

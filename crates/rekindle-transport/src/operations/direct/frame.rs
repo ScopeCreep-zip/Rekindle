@@ -209,7 +209,7 @@ async fn known_init(
 
 /// A sealed frame: it opens to us ([`open_presession`]), and it was not
 /// seen before.
-fn open_sealed(
+pub(super) fn open_sealed(
     host: &dyn FriendHost,
     sender: [u8; 32],
     sender_hex: String,

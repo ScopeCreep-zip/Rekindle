@@ -144,7 +144,8 @@ CREATE TABLE IF NOT EXISTS route_budget (
 -- Plan E2.6: a group DM (3-8 members, no governance). `group_id` is the
 -- 16 random bytes the creator minted, in hex; `roster` is the signed
 -- invite's member list (JSON array of
--- `rekindle_types::group_dm::GroupDmRosterMember`)
+-- `rekindle_types::group_dm::GroupDmRosterMember`, including each
+-- admission's membership generation)
 -- and `epoch` our own sending key's current epoch.
 CREATE TABLE IF NOT EXISTS group_dms (
     owner_key TEXT NOT NULL REFERENCES identity (public_key) ON DELETE CASCADE,
@@ -1044,6 +1045,9 @@ CREATE TABLE IF NOT EXISTS community_invites (
     -- joiner fetches+decrypts secrets directly (chiral §12), without
     -- depending on the InviteCreated governance entry being visible.
     secrets_record_key TEXT NOT NULL DEFAULT '',
+    -- This device's durable join discovery record, while held.
+    join_inbox_key TEXT,
+    join_inbox_invite_id TEXT,
     max_uses INTEGER NOT NULL DEFAULT 0,
     expires_at INTEGER,
     created_at INTEGER NOT NULL,

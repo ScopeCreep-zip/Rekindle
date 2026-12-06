@@ -41,7 +41,7 @@ export function useSlowmode(props: MessageInputProps) {
     () => Boolean(props.disabled) || (cooldownActive() && !props.editMode)
   );
   const effectiveDisabledMessage = createMemo(() => {
-    if (cooldownActive() && !props.editMode) return cooldownLabel();
+    if (!props.disabled && cooldownActive() && !props.editMode) return cooldownLabel();
     return props.disabledMessage ?? "You cannot send messages here";
   });
 

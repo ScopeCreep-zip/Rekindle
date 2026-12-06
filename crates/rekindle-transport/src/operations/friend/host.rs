@@ -42,6 +42,8 @@ pub type CreatorAnswer = Option<([u8; 32], [u8; 64])>;
 /// identity, cleared at lock.
 #[derive(Default)]
 pub struct FriendStores {
+    /// Serializes local group-DM membership and key changes.
+    pub group_membership_gate: tokio::sync::Mutex<()>,
     /// The co-creators' answers to our reserved creations (plan E3.2
     /// S7s.3), by anchor then co-creator: `Some((pseudonym, signature))`
     /// for a verified accept, `None` for a decline. Memory only, like the
@@ -82,6 +84,9 @@ pub struct FriendStores {
     /// One gate per peer around our participant record's check-and-create
     /// (plan E2.5, MSR): one creator, the others await its record.
     pub participant_gates: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    /// Serializes code inbox replacement with its current-slot check and
+    /// with token rotation.
+    pub(super) code_inbox_gate: tokio::sync::Mutex<()>,
     /// The watch opens that failed, retried on the maintenance tick until
     /// they open (plan E2.6).
     pub watch_retries: Mutex<super::watch_retry::WatchRetries>,

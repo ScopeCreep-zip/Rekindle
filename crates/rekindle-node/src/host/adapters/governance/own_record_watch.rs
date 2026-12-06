@@ -177,8 +177,12 @@ impl HostGovernance {
             Err(GovernanceRuntimeError::OwnKeyRetired { .. }) => {
                 self.note_retirement_after_rebuild(community_id);
             }
-            Err(error) => {
-                tracing::debug!(community_id, record, %error, "own record change not read");
+            Err(_) => {
+                tracing::warn!(
+                    operation = "own_governance_head",
+                    reason = "sync_failed",
+                    "own governance head change could not be applied"
+                );
             }
         }
     }

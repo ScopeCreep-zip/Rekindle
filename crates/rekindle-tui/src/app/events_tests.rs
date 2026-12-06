@@ -61,6 +61,7 @@ async fn our_forget_drops_the_community_from_the_dashboard() {
         let action = app.subscription_event_to_action(SubscriptionEvent::Membership(
             MembershipEvent::Forgotten {
                 community: "a".into(),
+                posting_disabled_reason: None,
             },
         ));
         assert!(matches!(action, Some(Action::Render)));
@@ -92,6 +93,8 @@ async fn our_withdrawn_join_drops_the_community_from_the_dashboard() {
             community: "a".into(),
             reason: JoinRefusal::InviteUsedUp,
             reason_text: JoinRefusal::InviteUsedUp.withdrawn_text(),
+            op: "11".repeat(32),
+            posting_disabled_reason: "Posting is disabled because the join was refused.".into(),
         },
     ));
     assert!(matches!(action, Some(Action::Render)));

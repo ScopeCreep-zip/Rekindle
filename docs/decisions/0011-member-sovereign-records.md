@@ -35,6 +35,22 @@
   `app_call` carries. Only `K_M(p)` writes it; a joiner watches its inviter's subkey 7 only until it holds a key,
   tries each entry (another joiner's fails the unwrap quietly) and installs through the call path's own receive;
   a delivered key leaves the drop.
+- **Amended 2026-11-27** (plan E3.2 JI1): each invite has an SMPL join inbox
+  with one owner subkey and a writer authorized only for that invite's
+  bounded slots. Decrypted invite secrets contain the record key, writer
+  credential and slot count. Only the minting device holds the owner and
+  watches those slots. A joiner writes a locator for its signed
+  `MemberJoined`, sealed to the inviter with HPKE Base and bound to the
+  invite id. It uses the community pseudonym used for key delivery, under
+  a separate HPKE domain. The inviter fetches the member record and admits
+  its op through the existing bootstrap validation. The minter reads once
+  when the watch is armed, coalesces changes, and reads once more before
+  retirement at revoke, expiry or exhaustion. When both parties are
+  online and a write races remote watch installation, the bootstrap
+  outbox row delivers the join. A write stored while the inviter is
+  offline is read when it next arms the watch. The active-invite quota
+  caps the minter at eight extra watches. The member-record watch
+  bound remains five.
 
 ## Context and problem statement
 
@@ -153,6 +169,9 @@ signature verifies. *(Amended 2026-10-24, ADR 0022: the inner signature is the d
 
 **Discovery.**
 
+- The inviter's watched join inbox adds discovery beside gossip,
+  the bootstrap call, and its outbox row. The inbox provides the new
+  member's record key directly, so peers never scan for unknown records.
 - Op dependencies carry locators (`OpRef`), so any op is fetchable without a directory.
 - Checkpoint ops list directory pages of about 170 members each. *(Amended 2026-10-24, plan S7c: 128 members
   each, so a page is a complete subtree of one RFC 9162 tree; each entry names the member's record and owner.)*
@@ -220,11 +239,17 @@ one subkey.
 - **Note (plan decision 67, item 3, 2026-11-26): the group rendezvous record.** A group DM's
   durable first-contact path between members who are not friends is a creator-minted
   `SMPL(o_cnt 1, members = 8 one-time writers, m_cnt 8)` record, 65 subkeys, subkey `1 + 8i + j`
-  = member i's first contact to member j (`dht_layout::group_rendezvous`). It is the one
-  record here that is not member-sovereign: its creator mints every writer. Bound: only W_i
+  = member i's first contact to member j (`dht_layout::group_rendezvous`). Its creator
+  mints every writer. Bound: only W_i
   writes row i (veilid-core 0.5.8 `derivation.rs:191-235`), the sender of an entry is proven by
   its signed `PreKeyInit` and the roster, and the creator can only junk-write (deny the durable
   copy), never forge; the `app_call` copy remains. See threat model D9.
+
+- **Join inbox writer scope (JI1).** A single-use link carries one exclusive writer
+  capability (D17). A multi-use link shares that capability among its holders.
+  A holder can jam that invite's offline discovery, while R9 continues to rule out
+  a shared community-wide doorbell. The minter reports observed jamming and the
+  user can revoke the invite and mint a replacement. See threat model I16 and I17.
 
 - `.claude/plans/standards-remediation/evidence/slot-integrity.md` — design, watch and size
   budgets, rejected alternatives
