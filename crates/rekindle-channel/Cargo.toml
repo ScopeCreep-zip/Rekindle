@@ -17,11 +17,8 @@ hex = { workspace = true }
 parking_lot = { workspace = true }
 regex = "1.13.1"
 rekindle-codec = { path = "../rekindle-codec" }
-rekindle-crypto = { path = "../rekindle-crypto" }
-rekindle-gossip = { path = "../rekindle-gossip" }
 rekindle-governance = { path = "../rekindle-governance" }
 rekindle-image = { path = "../rekindle-image" }
-rekindle-mek-rotation = { path = "../rekindle-mek-rotation" }
 rekindle-records = { path = "../rekindle-records" }
 rekindle-secrets = { path = "../rekindle-secrets" }
 rekindle-types = { path = "../rekindle-types" }

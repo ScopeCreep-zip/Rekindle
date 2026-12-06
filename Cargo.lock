@@ -6823,11 +6823,9 @@ name = "rekindle-audit"
 version = "0.1.0"
 dependencies = [
  "blake3",
- "hex",
  "serde",
  "serde_json",
  "thiserror 2.0.20",
- "tracing",
  "zeroize",
 ]
 
@@ -6868,11 +6866,8 @@ dependencies = [
  "parking_lot",
  "regex",
  "rekindle-codec",
- "rekindle-crypto",
- "rekindle-gossip",
  "rekindle-governance",
  "rekindle-image",
- "rekindle-mek-rotation",
  "rekindle-records",
  "rekindle-secrets",
  "rekindle-types",
@@ -7667,7 +7662,6 @@ dependencies = [
  "futures",
  "hex",
  "hkdf 0.13.0",
- "indexmap 2.14.2",
  "parking_lot",
  "postcard",
  "proptest",
