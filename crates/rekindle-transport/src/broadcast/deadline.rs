@@ -44,6 +44,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use rekindle_protocol::ports::retry_local_port_selection;
 use rekindle_records::port::{AppCallId, AppMessagePort, PeerTarget, PortError};
 use rekindle_types::config::SafetyProfile;
 use rekindle_types::message::CALL_TIMEOUT_MS;
@@ -142,33 +143,13 @@ async fn sent_within(
         .unwrap_or_else(|_| {
             warn!(
                 deadline_ms = deadline.as_millis(),
-                "app_message not dispatched at our deadline: send failed"
+                "app_message unresolved at our deadline: dispatch unconfirmed"
             );
             Err(PortError::Send(format!(
-                "app message not dispatched after {} ms",
+                "app message unresolved after {} ms (dispatch unconfirmed)",
                 deadline.as_millis()
             )))
         })
-}
-
-/// Only a confirmed pre-dispatch loss is eligible for one more selection.
-async fn retry_local_route<T, F>(
-    message: Vec<u8>,
-    attempt: impl Fn(Vec<u8>) -> F,
-) -> Result<T, PortError>
-where
-    F: std::future::Future<Output = Result<T, PortError>>,
-{
-    match attempt(message.clone()).await {
-        Err(PortError::LocalRouteLost(reason)) => {
-            debug!(%reason, "retrying after a local route release before dispatch");
-            attempt(message).await.map_err(|error| match error {
-                PortError::LocalRouteLost(reason) => PortError::Send(reason),
-                other => other,
-            })
-        }
-        result => result,
-    }
 }
 
 #[async_trait::async_trait]
@@ -179,7 +160,7 @@ impl AppMessagePort for Bounded {
         profile: &SafetyProfile,
         message: Vec<u8>,
     ) -> Result<(), PortError> {
-        sent_within(retry_local_route(message, |payload| {
+        sent_within(retry_local_port_selection(message, |payload| {
             self.inner.send(target, profile, payload)
         }))
         .await
@@ -191,7 +172,7 @@ impl AppMessagePort for Bounded {
         profile: &SafetyProfile,
         message: Vec<u8>,
     ) -> Result<Vec<u8>, PortError> {
-        within(retry_local_route(message, |payload| {
+        within(retry_local_port_selection(message, |payload| {
             self.inner.call(target, profile, payload)
         }))
         .await

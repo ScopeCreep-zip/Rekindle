@@ -45,27 +45,86 @@ async fn a_call_that_never_resolves_times_out_at_the_deadline() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_send_that_never_dispatches_fails_at_its_deadline() {
+async fn local_route_send_deadline_reports_unconfirmed() {
     let port = Bounded::wrap(Arc::new(Hung));
     let target = PeerTarget::new("route".into());
     let profile = SafetyProfile::default_text();
     let started = tokio::time::Instant::now();
     let sent = port.send(&target, &profile, vec![1]).await;
-    assert!(matches!(sent, Err(PortError::Send(ref m)) if m.contains("not dispatched")));
+    assert!(matches!(sent, Err(PortError::Send(ref m)) if m.contains("unconfirmed")));
     assert_eq!(started.elapsed(), app_message_deadline());
 }
 
-#[tokio::test]
-async fn local_route_retry_replays_the_bytes_once_and_converts_second_failure() {
-    use std::cell::Cell;
+struct Scripted {
+    results: parking_lot::Mutex<std::collections::VecDeque<Result<(), PortError>>>,
+}
 
-    let attempts = Cell::new(0);
-    let result = retry_local_route(vec![1, 2], |bytes| {
-        assert_eq!(bytes, [1, 2]);
-        attempts.set(attempts.get() + 1);
-        std::future::ready(Err::<(), _>(PortError::LocalRouteLost("released".into())))
-    })
-    .await;
-    assert_eq!(attempts.get(), 2);
-    assert_eq!(result, Err(PortError::Send("released".into())));
+impl Scripted {
+    fn attempt(
+        &self,
+        target: &PeerTarget,
+        profile: &SafetyProfile,
+        payload: &[u8],
+    ) -> Result<(), PortError> {
+        assert_eq!(target.as_str(), "peer-import");
+        assert_eq!(profile.stability, SafetyProfile::default_text().stability);
+        assert_eq!(profile.sequencing, SafetyProfile::default_text().sequencing);
+        assert_eq!(payload, [1, 2]);
+        self.results.lock().pop_front().expect("unexpected attempt")
+    }
+}
+
+#[async_trait::async_trait]
+impl AppMessagePort for Scripted {
+    async fn send(
+        &self,
+        target: &PeerTarget,
+        profile: &SafetyProfile,
+        message: Vec<u8>,
+    ) -> Result<(), PortError> {
+        self.attempt(target, profile, &message)
+    }
+
+    async fn call(
+        &self,
+        target: &PeerTarget,
+        profile: &SafetyProfile,
+        message: Vec<u8>,
+    ) -> Result<Vec<u8>, PortError> {
+        self.attempt(target, profile, &message)?;
+        Ok(message)
+    }
+
+    async fn reply(&self, _: AppCallId, _: Vec<u8>) -> Result<(), PortError> {
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn local_route_retry_applies_at_send_and_call_entry_points() {
+    let lost = PortError::LocalRouteLost("released".into());
+    let timeout = PortError::Timeout("reply not received".into());
+    for (results, expected) in [
+        (vec![Err(lost.clone()), Ok(())], Ok(())),
+        (
+            vec![Err(lost.clone()), Err(lost.clone())],
+            Err(PortError::Send("released".into())),
+        ),
+        (vec![Err(timeout.clone())], Err(timeout)),
+    ] {
+        let inner = Arc::new(Scripted {
+            results: parking_lot::Mutex::new(results.clone().into()),
+        });
+        let port = Bounded::wrap(inner.clone());
+        let target = PeerTarget::new("peer-import".into());
+        let profile = SafetyProfile::default_text();
+        assert_eq!(port.send(&target, &profile, vec![1, 2]).await, expected);
+        assert!(inner.results.lock().is_empty());
+        *inner.results.lock() = results.into();
+        assert_eq!(
+            port.call(&target, &profile, vec![1, 2]).await,
+            expected.map(|()| vec![1, 2])
+        );
+        assert!(inner.results.lock().is_empty());
+    }
 }

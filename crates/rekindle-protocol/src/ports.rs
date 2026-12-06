@@ -284,7 +284,7 @@ fn send_error(e: &VeilidAPIError) -> PortError {
 }
 
 /// Exact stock 0.5.8 errors from route_assemble and route_compile.
-fn local_route_lost(error: &VeilidAPIError) -> bool {
+pub(crate) fn local_route_lost(error: &VeilidAPIError) -> bool {
     matches!(
         error,
         VeilidAPIError::Internal { message } if matches!(
@@ -293,25 +293,64 @@ fn local_route_lost(error: &VeilidAPIError) -> bool {
                 | "Internal: route id does not exist"
                 | "Internal: safety route not in cache"
         )
+    ) || matches!(
+        error,
+        // veilid-core 0.5.8 routing_table/route_spec_store/route_compile.rs:444
+        VeilidAPIError::TryAgain { message } if message == "safety route id missing, try again later"
     )
 }
 
-/// Published Veilid wraps these local assembly failures in Internal
-/// before dispatch. Re-run selection once with the original application
-/// payload and the same peer import. A timeout may have delivered.
-async fn retry_local_selection<T, F>(
+async fn retry_local_route<T, E, F>(
     message: Vec<u8>,
     attempt: impl Fn(Vec<u8>) -> F,
-) -> Result<T, VeilidAPIError>
+    local_loss: impl FnOnce(&E) -> bool,
+) -> Result<T, E>
 where
-    F: std::future::Future<Output = Result<T, VeilidAPIError>> + Send,
+    F: std::future::Future<Output = Result<T, E>>,
 {
     let result = attempt(message.clone()).await;
-    if result.as_ref().is_err_and(local_route_lost) {
+    if result.as_ref().is_err_and(local_loss) {
+        tracing::debug!("retrying after a local route release before dispatch");
         attempt(message).await
     } else {
         result
     }
+}
+
+/// Reselect once after stock Veilid confirms a local failure before dispatch.
+/// The attempt uses the same peer route and payload. A timeout may have delivered.
+///
+/// # Errors
+/// Veilid's error from the final attempt.
+pub async fn retry_local_selection<T, F>(
+    message: Vec<u8>,
+    attempt: impl Fn(Vec<u8>) -> F,
+) -> Result<T, VeilidAPIError>
+where
+    F: std::future::Future<Output = Result<T, VeilidAPIError>>,
+{
+    retry_local_route(message, attempt, local_route_lost).await
+}
+
+/// Apply the same pre-dispatch retry to a port that reports local route loss.
+///
+/// # Errors
+/// The final port error, with exhausted local route loss reported as a send failure.
+pub async fn retry_local_port_selection<T, F>(
+    message: Vec<u8>,
+    attempt: impl Fn(Vec<u8>) -> F,
+) -> Result<T, PortError>
+where
+    F: std::future::Future<Output = Result<T, PortError>>,
+{
+    retry_local_route(message, attempt, |error| {
+        matches!(error, PortError::LocalRouteLost(_))
+    })
+    .await
+    .map_err(|error| match error {
+        PortError::LocalRouteLost(reason) => PortError::Send(reason),
+        other => other,
+    })
 }
 
 /// Run a routed `app_message` with one reselection for a local failure
@@ -361,9 +400,16 @@ impl AppMessagePort for VeilidMessages {
         check_message_len(&message)?;
         let ctx = self.context(profile)?;
         let route = route_id(target.as_str())?;
-        ctx.app_message(Target::RouteId(route), message)
-            .await
-            .map_err(|error| send_error(&error))
+        retry_local_port_selection(message, |payload| {
+            let route = route.clone();
+            let ctx = &ctx;
+            async move {
+                ctx.app_message(Target::RouteId(route), payload)
+                    .await
+                    .map_err(|error| send_error(&error))
+            }
+        })
+        .await
     }
 
     async fn call(
@@ -375,9 +421,16 @@ impl AppMessagePort for VeilidMessages {
         check_message_len(&message)?;
         let ctx = self.context(profile)?;
         let route = route_id(target.as_str())?;
-        ctx.app_call(Target::RouteId(route), message)
-            .await
-            .map_err(|error| send_error(&error))
+        retry_local_port_selection(message, |payload| {
+            let route = route.clone();
+            let ctx = &ctx;
+            async move {
+                ctx.app_call(Target::RouteId(route), payload)
+                    .await
+                    .map_err(|error| send_error(&error))
+            }
+        })
+        .await
     }
 
     async fn reply(&self, call_id: AppCallId, message: Vec<u8>) -> Result<(), PortError> {

@@ -125,6 +125,28 @@ async fn local_assembly_failure_reselects_once_with_the_identical_payload() {
 }
 
 #[tokio::test]
+async fn local_route_symmetric_compile_loss_reselects() {
+    use std::cell::Cell;
+    use veilid_core::VeilidAPIError;
+
+    let attempts = Cell::new(0);
+    let answer = super::retry_local_selection(vec![7], |payload| {
+        assert_eq!(payload, [7]);
+        attempts.set(attempts.get() + 1);
+        std::future::ready(if attempts.get() == 1 {
+            Err(VeilidAPIError::try_again(
+                "safety route id missing, try again later",
+            ))
+        } else {
+            Ok(())
+        })
+    })
+    .await;
+    assert_eq!(answer, Ok(()), "local compile loss must reselect");
+    assert_eq!(attempts.get(), 2);
+}
+
+#[tokio::test]
 async fn a_call_timeout_and_missing_peer_import_keep_their_existing_recovery_paths() {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
