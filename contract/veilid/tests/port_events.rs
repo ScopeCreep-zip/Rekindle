@@ -16,7 +16,7 @@ use rekindle_protocol::ports::{to_port_event, VeilidPorts};
 use rekindle_records::port::{DhtBackend, OpenIntent, PortEvent, RecordSchema, RouteClass};
 use rekindle_route::ordered_watch::Follow;
 use rekindle_types::config::SafetyProfile;
-use rekindle_veilid_contract::{node_config, profile, start_node, EVENT_WAIT};
+use rekindle_veilid_contract::{attach_mock, profile, start_node, EVENT_WAIT};
 use tokio::sync::watch;
 use veilid_core::{
     OperationId, Target, VeilidLog, VeilidLogLevel, VeilidRouteChange, VeilidStateNetwork,
@@ -24,17 +24,17 @@ use veilid_core::{
 };
 
 /// `Attachment` maps with the attached flag; `Shutdown` maps; both through
-/// the channel `VeilidPorts::start` installs. The mock emits an attachment
+/// the channel `VeilidPorts::start_with` installs. The mock emits an attachment
 /// on attach and detach (`api.rs:409-420`, `:453-461`) and `Shutdown` last
 /// (`core_context.rs:228-229`).
 #[tokio::test]
 async fn attachment_and_shutdown_map_through_the_ports() {
     let (_ready_tx, ready) = watch::channel(true);
-    let (ports, mut events) = VeilidPorts::start(
-        &node_config("events-ports"),
+    let (ports, mut events) = VeilidPorts::start_with(
         profile(),
         Follow::shared(ready),
         Arc::new(|| 0),
+        |callback| attach_mock("events-ports", callback),
     )
     .await
     .expect("ports");

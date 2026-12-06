@@ -148,15 +148,42 @@ pub(crate) async fn startup(
         &config.storage_dir,
         &config.veilid,
     );
-    let api = veilid_core::api_startup(callback, veilid_config)
-        .await
-        .map_err(|e| ProtocolError::NodeStartup(e.to_string()))?;
+    let api = start_detached(veilid_config, callback).await?;
     api.attach()
         .await
         .map_err(|e| ProtocolError::AttachFailed(e.to_string()))?;
     info!("rekindle node started and attached");
     Ok(api)
 }
+
+async fn start_detached(
+    config: veilid_core::VeilidConfig,
+    callback: veilid_core::UpdateCallback,
+) -> Result<VeilidAPI, ProtocolError> {
+    let api = veilid_core::api_startup(callback, config)
+        .await
+        .map_err(|error| ProtocolError::NodeStartup(error.to_string()))?;
+
+    // Veilid reloads allocated routes without their publication and release
+    // flags. Purge both app routes and the automatic pool before selection
+    // can reuse either. The command saves only the route store
+    // (veilid-core 0.5.8 veilid_api/debug.rs:1769-1777 and
+    // routing_table/route_spec_store/mod.rs:245-263).
+    let error = match api.debug("purge routes".into()).await {
+        Ok(response) if response == "Routes purged" => return Ok(api),
+        Ok(response) => response,
+        Err(error) => error.to_string(),
+    };
+
+    api.shutdown().await;
+    Err(ProtocolError::NodeStartup(format!(
+        "purging saved routes: {error}"
+    )))
+}
+
+#[cfg(test)]
+#[path = "../tests/support/node_restart.rs"]
+mod restart_tests;
 
 /// Log an update the full channel dropped. During shutdown Veilid emits
 /// many "Other" events, which are safe to drop, so those log at debug.
