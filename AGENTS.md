@@ -34,7 +34,7 @@ pnpm walk                              # journey walk
 ## Where the truth lives
 
 | Question | Source |
-|---|---|
+| --- | --- |
 | What is done, what is next, the landing queue | the lead's plan, `.claude/plans/standards-remediation/00-integration-plan.md` (§3.0 landing order, §4 prerequisites; local, not in the repository) |
 | Open pull requests and their state | `gh pr list` (never a list kept in a file) |
 | Decisions | `docs/decisions/` (index: `README.md`). An accepted ADR wins over every other document |
