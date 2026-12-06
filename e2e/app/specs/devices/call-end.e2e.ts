@@ -19,7 +19,6 @@
 // The freeze stops the whole of bob's app (its Host and node run in it); it
 // is a process this suite launched, found by the port its driver listens on.
 
-import { execFileSync } from "node:child_process";
 import { multiRemoteBrowser } from "@wdio/globals";
 import type { Browser } from "webdriverio";
 import { NET_WAIT_MS, WAIT_MS, press, shown, switchTo, waitForHandle, waitUntil } from "../../../walk/helpers.ts";
@@ -28,13 +27,10 @@ import { acceptRequest, createIdentity, friendCode, friendRow, newUser, openChat
 
 const app = (name: "alice" | "bob" | "carol"): Browser => multiRemoteBrowser.getInstance(name) as unknown as Browser;
 
-/** The pid of the app whose driver listens on `b`'s port. */
+/** The pid of `b`'s app, as the launcher that spawned it reports it. */
 function pidOf(b: Browser): number {
-  const port = b.options.port;
-  if (!port) throw new Error("the session has no port");
-  const out = execFileSync("lsof", ["-nP", `-iTCP:${port}`, "-sTCP:LISTEN", "-t"], { encoding: "utf8" }).trim().split("\n")[0];
-  const pid = Number(out);
-  if (!Number.isInteger(pid) || pid <= 0) throw new Error(`no process listens on port ${port}`);
+  const pid = (b.requestedCapabilities as Record<string, unknown>)["rekindle:pid"];
+  if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0) throw new Error("the launcher handed no rekindle:pid capability");
   return pid;
 }
 
