@@ -8,7 +8,7 @@
 //     the Host's mentionEveryone reason, and picking it inserts nothing.
 
 import { browser, expect } from "@wdio/globals";
-import { byText, NET_WAIT_MS, shown } from "../../../walk/helpers.ts";
+import { byText, NET_WAIT_MS, shown, WAIT_MS, waitUntil } from "../../../walk/helpers.ts";
 import {
   type Peer,
   peerCreateCommunity,
@@ -27,6 +27,19 @@ import {
 } from "../../journeys.ts";
 import { expectPostingDisabled } from "../../posting.ts";
 import { shot } from "../../shots.ts";
+
+/**
+ * Type `text` into the composer `box`, which must then hold it before
+ * anything waits on what typing shows. Plan E7.14 (proof-run protocol): keys
+ * that never land (input focus on the test machine) fail here, in their own
+ * words, instead of as a mention-popover failure a product bug would print.
+ */
+async function typeInComposer(box: Awaited<ReturnType<typeof shown>>, text: string): Promise<void> {
+  await browser.keys(text.split(""));
+  await waitUntil(async () => ((await box.getValue()) ?? "").endsWith(text), WAIT_MS, "").catch(async () => {
+    throw new Error(`the composer did not take the typed keys: it holds ${JSON.stringify(await box.getValue().catch(() => "unreadable"))}`);
+  });
+}
 
 const COMMUNITY = `Denial Hall ${Date.now() % 100000}`;
 const QUIET = "quiet";
@@ -129,7 +142,7 @@ describe("a channel's denials are the Host's (PN1)", function () {
       NET_WAIT_MS
     );
     await box.click();
-    await browser.keys("@ev".split(""));
+    await typeInComposer(box, "@ev");
     const row = await byText(browser, ".mention-popover-row", "@everyone", NET_WAIT_MS);
     const reason = ((await (await row.$(".mention-popover-reason")).getText()) ?? "").trim();
     const disabled = await row.getAttribute("aria-disabled");

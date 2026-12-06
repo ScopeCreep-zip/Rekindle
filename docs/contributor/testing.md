@@ -275,6 +275,40 @@ Launch the Mac half from the owner's terminal with microphone access
 under TCC. Bob needs a microphone and webcam on Linux. The Mac never
 opens a camera.
 
+### Proof runs and known failures (`pnpm test:app:proof`)
+
+A proof run classifies its own failures by a rule written down before the
+run (plan E7.14, proof-run protocol), never case by case:
+
+```bash
+pnpm test:app:proof                         # solo, peers, native, budget
+pnpm test:app:proof devices devices-peers   # the camera/microphone configs
+REKINDLE_PROOF_BASELINE=<sha> pnpm test:app:proof   # also: did a new failure's spec change since <sha>
+```
+
+`e2e/app/proof-run.ts` runs each spec file as its own `wdio run`, on one
+build. A failed spec is checked against `e2e/app/known-intermittent.json`,
+the registry of known failures: each entry names the spec, the case, the
+stable part of the real error text (a regular expression), the cause, the
+plan step or branch that owns the fix, the platform and the rate seen.
+
+- Every failure matches an entry: **known**. It stays red in the report,
+  listed with each entry's owner, and is not rerun. An entry marked
+  `cascade` also covers the spec's later failures in that run.
+- Any failure no entry names: the spec reruns three times at once, in
+  place. A rerun that fails again is **new: repeated** and blocks. Three
+  passes are **new: intermittent 3/3 pass**: the failure needs a registry
+  entry, with its cause and owner, before the proof is signed.
+
+WebdriverIO's `specFileRetries` is not used: it reruns any failure and
+hides the first. Each attempt keeps its own evidence (`out/keep/<run>/<spec>/try-<n>/`;
+a rerun's shots go under `out/shots/try-<n>/`). The run ends with one
+`[proof] summary {json}` line (passed, known by entry, new: repeated,
+new: intermittent), also kept in `e2e/app/out/proof/<run>/summary.json`,
+and exits non-zero when any failure is new. `cargo xtask check` refuses an
+entry whose spec file or case title does not exist, or that has no owner.
+Remove an entry when its owner's fix lands.
+
 ### Not in CI
 
 The real-app suite needs a desktop session (a window server and a

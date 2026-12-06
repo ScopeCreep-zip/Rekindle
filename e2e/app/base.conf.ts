@@ -10,6 +10,7 @@ import type { Browser } from "webdriverio";
 import { keepDir } from "./keep.ts";
 import { RekindleAppLauncher } from "./launcher.ts";
 import { machineState, refuseLockedSession } from "./machine.ts";
+import { recordResult } from "./proof-results.ts";
 import { shotAllWindows, shotsFor } from "./shots.ts";
 import { timingAfter, timingBefore, timingTest } from "./timing.ts";
 
@@ -92,7 +93,9 @@ export const base = {
   },
   // Every test's end state as screenshots of each window it left open, on a
   // pass as on a failure (shots.ts: a green assertion alone validates nothing).
-  async afterTest(test: { title: string }, _context: unknown, result: { passed: boolean }) {
+  async afterTest(test: { title: string; file?: string }, _context: unknown, result: { passed: boolean; error?: unknown }) {
+    // For proof-run.ts's classification (proof-results.ts), before anything here can throw.
+    recordResult(test.file, test.title, result.passed, result.error);
     await shotAllWindows();
     if (!result.passed) {
       // The machine as the test failed: a session that locked after the
@@ -108,10 +111,12 @@ export const base = {
   async afterHook(
     test: { title?: string; parent?: string; file?: string } | undefined,
     _context: unknown,
-    result: { passed?: boolean; error?: unknown }
+    result: { passed?: boolean; error?: unknown },
+    hookName?: string
   ) {
     if (result.passed !== false && !result.error) return;
     const title = test?.title ?? "hook";
+    recordResult(test?.file, `"${hookName ?? "hook"}" hook: ${title}`, false, result.error);
     shotsFor(test?.file ?? "hook", test?.parent ?? "hook", title);
     await shotAllWindows();
     console.log(`[machine] at failure of "${title}": ${machineState()}`);

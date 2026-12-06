@@ -74,6 +74,8 @@ pub(crate) enum Command {
     CheckNoManagedDb,
     /// Verify secret-shaped test literals come from rekindle-test-fixtures (owner 2026-11-26).
     CheckTestFixtures,
+    /// Verify every known real-app failure names a real spec, case and owner (plan E7.14).
+    CheckKnownIntermittent,
     /// Verify session work spawns through a `SessionScope`, not bare `tokio::spawn`.
     CheckBareSpawn,
     /// Verify code the netsim runs reads no wall clock (`Instant::now`, `SystemTime::now`, …).

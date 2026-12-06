@@ -12,9 +12,12 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { browser } from "@wdio/globals";
 import type { Browser } from "webdriverio";
+import { attemptTry } from "./keep.ts";
 import { decodePng, encodePng, type Rgba } from "./png.ts";
 
-const SHOTS = path.join(import.meta.dirname, "out", "shots");
+// A rerun of proof-run.ts (keep.ts attemptTry) keeps its shots apart, so
+// the first failure's shots stay where they were taken.
+const SHOTS = path.join(import.meta.dirname, "out", "shots", ...(attemptTry() > 0 ? [`try-${attemptTry()}`] : []));
 
 /** The checked-out commit the app was built from, once per run. */
 const SHA = (() => {

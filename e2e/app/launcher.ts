@@ -26,7 +26,7 @@ import type { Capabilities, Services } from "@wdio/types";
 import { SevereServiceError } from "webdriverio";
 import { build, cargoTargetDir, launch, type App } from "../walk/launch.ts";
 import { bringToFront } from "../walk/mac-front.ts";
-import { keepDir, pruneKept } from "./keep.ts";
+import { attemptTry, keepDir, pruneKept, runName } from "./keep.ts";
 
 /**
  * Stop `app` and keep its log in the run's folder (keep.ts), passing or
@@ -212,7 +212,8 @@ export class RekindleAppLauncher implements Services.ServiceInstance {
       return;
     }
     const spec = specs.map((s) => path.basename(s).replace(/\.e2e\.ts$/, "")).join("+") || cid;
-    const failed = path.join(import.meta.dirname, "out", "failed", spec, path.basename(keepDir()));
+    const retry = attemptTry() > 0 ? [`try-${attemptTry()}`] : [];
+    const failed = path.join(import.meta.dirname, "out", "failed", spec, runName(), ...retry);
     await Promise.all(apps.map((app) => stopAndKeepLog(app, failed)));
     console.log(`[failed] worker ${cid} (${spec}) exited ${exitCode}${signal ? ` by ${signal}` : ""}: each app's data root and log are kept in ${failed}`);
   }

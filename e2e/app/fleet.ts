@@ -23,6 +23,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { NET_WAIT_MS, waitUntil } from "../walk/helpers.ts";
 import { cargoTargetDir } from "../walk/launch.ts";
+import { attemptSegments, runName } from "./keep.ts";
 
 const run = promisify(execFile);
 
@@ -78,8 +79,12 @@ function fingerprint(publicKey: string): string {
 }
 let exitHooked = false;
 
-/** Where a run keeps each peer's logs (e2e/app/out/keep/fleet/<run start>/<peer>/, ignored by git). */
-const KEEP_LOGS = path.join(import.meta.dirname, "out", "keep", "fleet", new Date().toISOString().replace(/[:.]/g, "-"));
+/**
+ * Where a run keeps each peer's logs (e2e/app/out/keep/fleet/<run>/<peer>/,
+ * ignored by git): the run's own name (keep.ts), so every spec run of one
+ * proof (proof-run.ts) lands in one folder, each attempt in its own.
+ */
+const KEEP_LOGS = path.join(import.meta.dirname, "out", "keep", "fleet", runName(), ...attemptSegments());
 
 /**
  * Copy a stopping peer's daemon and CLI logs out of its HOME before the

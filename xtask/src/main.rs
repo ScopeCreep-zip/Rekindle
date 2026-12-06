@@ -153,6 +153,7 @@ mod inline_modules;
 mod intent_table;
 mod jsx;
 mod key_erasure;
+mod known_intermittent;
 mod literals;
 mod log_scrub;
 mod motion;
@@ -285,6 +286,10 @@ fn dispatch(cmd: &Command) -> Result<()> {
                 (
                     "test-fixtures",
                     Box::new(|| test_fixtures::check_test_fixtures(&root)),
+                ),
+                (
+                    "known-intermittent",
+                    Box::new(|| known_intermittent::check_known_intermittent(&root)),
                 ),
                 (
                     "bare-spawn",
@@ -425,6 +430,7 @@ fn dispatch(cmd: &Command) -> Result<()> {
         Command::CheckSqlite => sqlite::check_sqlite(&root),
         Command::CheckNoManagedDb => no_managed_db::check_no_managed_db(&root),
         Command::CheckTestFixtures => test_fixtures::check_test_fixtures(&root),
+        Command::CheckKnownIntermittent => known_intermittent::check_known_intermittent(&root),
         Command::CheckBareSpawn => bare_spawn::check_bare_spawn(&root),
         Command::CheckWallClock => wall_clock::check_wall_clock(&root),
         Command::CheckIntentTable => intent_table::check_intent_table(&root),
