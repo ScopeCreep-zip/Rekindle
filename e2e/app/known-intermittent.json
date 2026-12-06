@@ -74,6 +74,18 @@
       "confirmed": true
     },
     {
+      "id": "show-voice-stale-panel",
+      "spec": "devices/show-voice.e2e.ts",
+      "test": "in a 1:1 call, Show Voice brings the call window forward",
+      "signature": "^\\.active-call-panel-header not displayed after \\d+ ms$",
+      "cause": "The spec waits for .active-call-panel-header in the chat- window; the panel mounts only in the call- window.",
+      "owner": "wt/e2e-call-end (trunk-defect 8)",
+      "platform": "linux",
+      "rate": "seen on the 2026-12-06 trunk-line proofs (Linux)",
+      "cascade": false,
+      "confirmed": true
+    },
+    {
       "id": "stage-audience-row-clipped",
       "spec": "devices/stage-request-denied.e2e.ts",
       "test": "Request to speak is disabled with the reason where requestToSpeak is denied",
@@ -98,14 +110,14 @@
       "confirmed": true
     },
     {
-      "id": "join-withdrawn-list-hydrate",
+      "id": "join-withdrawn-view-missing",
       "spec": "solo/join-withdrawn.e2e.ts",
       "test": "Ari unlocks: his retried join is refused, the community leaves his list and the Host's words show once",
-      "signature": "^the Host lists no community named Refusal Hall",
-      "cause": "The refusal round trip finishes during unlock, before the community list hydrates, so the withdrawn community has already left the list.",
-      "owner": "trunk slice of 28e4bd241 (trunk-defect 6)",
+      "signature": "^(the Host lists no community named Refusal Hall|the community window never showed the withdrawal in place|Expect \\$\\(`textarea\\.message-input-field`\\) to be displayed)",
+      "cause": "Trunk has no withdrawn-community view: depending on when the refusal round trip lands during unlock, the community has already left the list, the open community window never shows the withdrawal in place, or the composer is gone instead of disabled.",
+      "owner": "wt/join-withdrawn-view",
       "platform": "linux",
-      "rate": "seen on the 2026-12-06 trunk-line proofs (Linux)",
+      "rate": "seen with each of the three texts on the 2026-12-06 trunk-line proofs (Linux)",
       "cascade": false,
       "confirmed": true
     },
