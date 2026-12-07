@@ -59,6 +59,7 @@ pub fn handle(
         message_id: req.message_id,
         sender_clearance: req.sender_clearance,
         payload: asked,
+        reply_within: std::time::Duration::from_millis(u64::from(req.reply_timeout_ms)),
         answer: Answer::to(delivery, answers.clone()),
     };
     router.on_request(info, request).inspect_err(|_| pending_requests.forget(delivery))?;
@@ -171,6 +172,7 @@ mod tests {
                 assert_eq!(delivered.len(), 1);
                 assert_eq!(delivered[0].sender_clearance, clearance);
                 assert_eq!(delivered[0].payload, &b"ask"[..]);
+                assert_eq!(delivered[0].reply_within, std::time::Duration::from_secs(60), "the reply time its sender stated");
             }
             // The recording application echoes what it was asked.
             let OutboundFrame::Datagram { kind: DatagramKind::Reply, payload } = answer(&mut queue) else {

@@ -23,6 +23,7 @@ pub struct CapturedRequest {
     pub message_id: uuid::Uuid,
     pub sender_clearance: Clearance,
     pub payload: Bytes,
+    pub reply_within: std::time::Duration,
 }
 
 #[derive(Debug, Clone)]
@@ -288,11 +289,11 @@ impl FrameRouter for MockRouter {
     /// `reject_requests` is set, reject it; or, while
     /// `leave_requests_unanswered` is set, keep its answer.
     fn on_request(&self, info: &ConnectionInfo, request: Request) -> Delivery {
-        let Request { message_id, sender_clearance, payload, answer } = request;
+        let Request { message_id, sender_clearance, payload, reply_within, answer } = request;
         if let Some(reason) = *self.refuse_deliveries.lock() {
             return Err(answer.refuse(reason));
         }
-        Self::record(&self.requests, CapturedRequest { info: info.clone(), message_id, sender_clearance, payload: payload.clone() });
+        Self::record(&self.requests, CapturedRequest { info: info.clone(), message_id, sender_clearance, payload: payload.clone(), reply_within });
         if *self.leave_requests_unanswered.lock() {
             self.unanswered.lock().push(answer);
             return Ok(());

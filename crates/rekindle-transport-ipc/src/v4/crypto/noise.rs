@@ -103,7 +103,46 @@ pub fn build_prologue(
 /// private half is left behind by the conversion.
 pub struct StaticKeypair(snow::Keypair);
 
+/// The bytes of an X25519 key: each half of a static keypair is this long.
+pub const KEY_LEN: usize = 32;
+
+/// A half given for a static keypair that is not a key's length.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NotAKey {
+    /// Which half: `"private"` or `"public"`.
+    pub half: &'static str,
+    /// Its length, in bytes.
+    pub len: usize,
+}
+
+impl std::fmt::Display for NotAKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "the {} half is {} bytes, and a key is {KEY_LEN}", self.half, self.len)
+    }
+}
+
+impl std::error::Error for NotAKey {}
+
 impl StaticKeypair {
+    /// The keypair whose halves are `private` and `public`, as an
+    /// application read them from where it keeps them. It takes the
+    /// private half's allocation over: the conversion leaves no copy of
+    /// it, and it is wiped with the keypair. This is how a crate that does
+    /// not build against this crate's own `snow` makes one.
+    ///
+    /// # Errors
+    ///
+    /// [`NotAKey`] for a half of another length. The private half given
+    /// is wiped before it is let go of.
+    pub fn from_halves(mut private: Vec<u8>, public: Vec<u8>) -> Result<Self, NotAKey> {
+        let wrong = [("private", private.len()), ("public", public.len())].into_iter().find(|(_, len)| *len != KEY_LEN);
+        if let Some((half, len)) = wrong {
+            zeroize::Zeroize::zeroize(private.as_mut_slice());
+            return Err(NotAKey { half, len });
+        }
+        Ok(Self(snow::Keypair { private, public }))
+    }
+
     /// Wipe the private half where it lies. Its length is kept: a wiped
     /// key is 32 zero bytes, not an empty one.
     fn wipe(&mut self) {
@@ -232,6 +271,18 @@ mod tests {
         assert_eq!(keypair.private, [0; 32]);
         assert_eq!(keypair.public, public, "the public half is no secret");
         assert!(!format!("{keypair:?}").contains("private"), "its private half is not printed");
+    }
+
+    #[test]
+    fn a_keypair_is_made_from_its_two_halves_and_from_nothing_shorter_or_longer() {
+        let generated = generate_keypair().unwrap();
+        let made = StaticKeypair::from_halves(generated.private.clone(), generated.public.clone()).unwrap();
+        assert_eq!((&made.private, &made.public), (&generated.private, &generated.public));
+
+        let short = StaticKeypair::from_halves(vec![7; KEY_LEN - 1], generated.public.clone()).unwrap_err();
+        assert_eq!(short, NotAKey { half: "private", len: KEY_LEN - 1 });
+        let long = StaticKeypair::from_halves(generated.private.clone(), vec![7; KEY_LEN + 1]).unwrap_err();
+        assert_eq!(long, NotAKey { half: "public", len: KEY_LEN + 1 });
     }
 
     #[test]

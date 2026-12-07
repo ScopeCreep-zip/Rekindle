@@ -84,6 +84,13 @@ pub struct Request {
     pub sender_clearance: Clearance,
     /// What it asks: a view of the frame's decrypted buffer.
     pub payload: Bytes,
+    /// How long the requester said it waits for the answer, counted from
+    /// now, when the application is given the request: past it the
+    /// session answers for the application (`FailureCode::ReplyTimeout`)
+    /// and an answer given after is not sent. It is the bound on whatever
+    /// the application does to answer, a call of its own to another peer
+    /// included.
+    pub reply_within: std::time::Duration,
     /// The one way to answer it.
     pub answer: Answer,
 }
