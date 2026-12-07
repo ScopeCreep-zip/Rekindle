@@ -161,12 +161,18 @@ impl WatchState {
             .fold(self.established, u64::max)
     }
 
+    /// When the next fallback inspection is due (node clock µs): the
+    /// reference plus the interval (`:347-359`, `:362-367`).
+    pub(crate) fn next_fallback(&self) -> u64 {
+        self.reference().saturating_add(self.interval())
+    }
+
     /// `needs_fallback_inspect` (`:347-359`).
     fn needs(&self, at: u64) -> bool {
         if self.not_before.is_some_and(|t| at < t) {
             return false;
         }
-        at >= self.reference().saturating_add(self.interval())
+        at >= self.next_fallback()
     }
 
     /// `pushed_since_fallback` (`:404-409`).

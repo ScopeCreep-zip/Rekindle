@@ -118,10 +118,18 @@ async fn receive_from(
     let opened = match frame::open(host, bytes).await {
         Ok(opened) => opened,
         Err(dropped) => {
+            if let Dropped::Duplicate { from, .. } = &dropped {
+                // A copy of an entry our chain diff opened first: its hint
+                // arrived over our route after all (plan RV1).
+                if let Ok(node) = host.node() {
+                    node.liveness().hinted(from);
+                }
+            }
             by_message(host, dropped, &digest);
             return Routed::Handled;
         }
     };
+    opened_debug(host, &opened, "message");
     if member.is_some_and(|m| m != opened.sender_hex) {
         // No name or key: the scrub rule.
         tracing::warn!("refusing a rendezvous entry from a member the plan does not give its row");
@@ -240,6 +248,22 @@ async fn apply_first_contact_reply(
     }
 }
 
+/// The frame `opened` from a peer, by `path` (`message` or `chain`): the
+/// peer's log tag, its kind, its seqs and its send time, so a proof can
+/// check the chain evidence rule (no key or name).
+fn opened_debug(host: &dyn FriendHost, opened: &Opened, path: &'static str) {
+    tracing::debug!(
+        peer = %rekindle_utils::log_scrub::tag(&opened.sender_hex),
+        path,
+        kind = ?opened.type_id,
+        stream_seq = opened.stream_seq,
+        chain_seq = opened.chain_seq,
+        sent_at_ms = opened.sent_at_ms,
+        opened_at_ms = host.clock().now_ms(),
+        "frame opened from a peer"
+    );
+}
+
 /// What became of one entry of a writer's chain ([`receive_entry`]).
 pub enum EntryFate {
     /// Its content is received, decrypted and stored, or it was judged (a
@@ -273,6 +297,7 @@ pub async fn receive_entry(host: &dyn FriendHost, writer: &str, datagram: &[u8])
             return EntryFate::Held;
         }
     };
+    opened_debug(host, &opened, "chain");
     if opened.held && opened.sender_hex == writer {
         held::keep(host, opened).await;
         return EntryFate::Pending;
@@ -282,6 +307,14 @@ pub async fn receive_entry(host: &dyn FriendHost, writer: &str, datagram: &[u8])
         tracing::warn!(from = %writer, by = %opened.sender_hex, "dropping a chain entry by another sender");
         frame::processed(host, &opened);
         return EntryFate::Held;
+    }
+    // Opened here first: no message brought it, so it is evidence its hint
+    // was lost on our route when recent enough (plan RV1 refined; a copy a
+    // hint already brought is the ratchet's duplicate, judged above).
+    if let Ok(node) = host.node() {
+        let sent_age = host.clock().now_ms().saturating_sub(opened.sent_at_ms);
+        node.liveness()
+            .chain_entry(writer, std::time::Duration::from_millis(sent_age));
     }
     match handlers::apply(host, opened).await {
         handlers::Applied::Done(true) | handlers::Applied::Refused => EntryFate::Held,
