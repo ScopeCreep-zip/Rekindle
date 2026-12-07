@@ -198,8 +198,7 @@ impl CalibratedSession {
             provenance: Provenance {
                 timestamp_ns: std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
-                    .map(|d| d.as_nanos() as u64)
-                    .unwrap_or(0),
+                    .map_or(0, |since| u64::try_from(since.as_nanos()).unwrap_or(u64::MAX)),
                 grammar_version: GRAMMAR_VERSION.to_owned(),
                 harness_version: env!("CARGO_PKG_VERSION").to_owned(),
                 cpu_model: self.platform.cpu_model.clone(),
@@ -373,20 +372,21 @@ impl CalibratedSession {
                 .and_then(|c| serde_json::from_str::<serde_json::Value>(&c).ok());
 
             let sample_count = sample_json.as_ref()
-                .and_then(|v| v["iters"].as_array().map(|a| a.len() as u32))
+                .and_then(|v| v["iters"].as_array())
+                .and_then(|samples| u32::try_from(samples.len()).ok())
                 .unwrap_or(point.dispersion.samples);
 
             let sampling_mode = sample_json.as_ref()
                 .and_then(|v| v["sampling_mode"].as_str())
-                .map(|s| s.to_owned());
+                .map(str::to_owned);
 
             let raw_iters = sample_json.as_ref()
                 .and_then(|v| v["iters"].as_array())
-                .map(|arr| arr.iter().filter_map(|v| v.as_f64()).collect::<Vec<_>>());
+                .map(|arr| arr.iter().filter_map(serde_json::Value::as_f64).collect::<Vec<_>>());
 
             let raw_times = sample_json.as_ref()
                 .and_then(|v| v["times"].as_array())
-                .map(|arr| arr.iter().filter_map(|v| v.as_f64()).collect::<Vec<_>>());
+                .map(|arr| arr.iter().filter_map(serde_json::Value::as_f64).collect::<Vec<_>>());
 
             // Read change/estimates.json for run-over-run regression data.
             // criterion writes fractional change ratios: new_mean/base_mean - 1.0
@@ -411,7 +411,7 @@ impl CalibratedSession {
             point.dispersion.ci_lower = ci_lower;
             point.dispersion.ci_upper = ci_upper;
             point.dispersion.samples = sample_count;
-            point.dispersion.estimator = estimator.to_owned();
+            estimator.clone_into(&mut point.dispersion.estimator);
             point.slope_ns = slope_ns;
             point.mean_ns = mean_ns;
             point.median_ns = median_ns;
@@ -490,15 +490,9 @@ impl CalibratedSession {
 /// followed by `?` (conditions) or end-of-string.
 fn is_dep_satisfied(established_key: &str, dep_operation: &str) -> bool {
     // Find the operation portion: after "osc:<quantity>/"
-    let after_scheme = match established_key.strip_prefix("osc:") {
-        Some(rest) => rest,
-        None => return false,
-    };
+    let Some(after_scheme) = established_key.strip_prefix("osc:") else { return false };
     // Skip the quantity token to find the operation
-    let after_quantity = match after_scheme.find('/') {
-        Some(slash) => &after_scheme[slash + 1..],
-        None => return false,
-    };
+    let Some((_, after_quantity)) = after_scheme.split_once('/') else { return false };
     // The operation is everything before `?` (conditions) or `@` (substrate)
     let op_end = after_quantity.find('?')
         .or_else(|| after_quantity.find('@'))
@@ -535,11 +529,11 @@ fn make_filename_safe(s: &str) -> String {
 /// Format a byte size as an IEC magnitude string for OSC identifiers.
 /// 1024 → "1k", 65536 → "64k", 1048576 → "1m", 64 → "64".
 pub fn fmt_mag(bytes: usize) -> String {
-    if bytes >= 1024 * 1024 * 1024 && bytes % (1024 * 1024 * 1024) == 0 {
+    if bytes >= 1024 * 1024 * 1024 && bytes.is_multiple_of(1024 * 1024 * 1024) {
         format!("{}g", bytes / (1024 * 1024 * 1024))
-    } else if bytes >= 1024 * 1024 && bytes % (1024 * 1024) == 0 {
+    } else if bytes >= 1024 * 1024 && bytes.is_multiple_of(1024 * 1024) {
         format!("{}m", bytes / (1024 * 1024))
-    } else if bytes >= 1024 && bytes % 1024 == 0 {
+    } else if bytes >= 1024 && bytes.is_multiple_of(1024) {
         format!("{}k", bytes / 1024)
     } else {
         format!("{bytes}")
@@ -713,7 +707,7 @@ pub fn calibrated_bench<F>(
     group.throughput(throughput);
     group.bench_function(
         criterion::BenchmarkId::new(crit_fn, crit_param),
-        |b| b.iter_custom(|iters| body(iters)),
+        |b| b.iter_custom(&mut body),
     );
     session.record_with_coords(
         &id, 0.0, 0.0, 0.0, sample_count, "criterion.pending_backfill",
@@ -728,8 +722,9 @@ pub fn calibrated_bench<F>(
 /// barrier-gated by `iter_custom`, joined when `bench_function` returns.
 ///
 /// `worker_fn` receives the per-thread iteration count. Thread spawn and
-/// join are outside the timed region. Timing uses `elapsed.mul_f64()` to
-/// scale for the actual work performed (no u32 truncation).
+/// join are outside the timed region. The elapsed time is scaled, in whole
+/// nanoseconds, from the work performed (the per-thread count rounds up)
+/// to the iterations asked for.
 pub fn bench_contended<W>(
     group: &mut criterion::BenchmarkGroup<'_, criterion::measurement::WallTime>,
     bench_name: &str,
@@ -750,18 +745,17 @@ pub fn bench_contended<W>(
         let running = Arc::new(AtomicBool::new(true));
 
         let handles: Vec<_> = (0..thread_count).map(|_| {
-            let g = Arc::clone(&go);
-            let d = Arc::clone(&done);
-            let it = Arc::clone(&iterations);
-            let r = Arc::clone(&running);
-            let w = Arc::clone(&worker);
+            let go = Arc::clone(&go);
+            let done = Arc::clone(&done);
+            let iterations = Arc::clone(&iterations);
+            let running = Arc::clone(&running);
+            let worker = Arc::clone(&worker);
             std::thread::spawn(move || {
                 loop {
-                    g.wait();
-                    if !r.load(Ordering::Acquire) { d.wait(); break; }
-                    let n = it.load(Ordering::Acquire);
-                    w(n);
-                    d.wait();
+                    go.wait();
+                    if !running.load(Ordering::Acquire) { done.wait(); break; }
+                    worker(iterations.load(Ordering::Acquire));
+                    done.wait();
                 }
             })
         }).collect();
@@ -774,7 +768,9 @@ pub fn bench_contended<W>(
             done.wait();
             let elapsed = start.elapsed();
             let actual = per_thread * thread_count as u64;
-            elapsed.mul_f64(iters as f64 / actual as f64)
+            // No iterations asked for: none were run, and none are timed.
+            let scaled = (elapsed.as_nanos() * u128::from(iters)).checked_div(u128::from(actual)).unwrap_or(0);
+            std::time::Duration::from_nanos(u64::try_from(scaled).unwrap_or(u64::MAX))
         });
 
         running.store(false, Ordering::Release);
@@ -812,7 +808,7 @@ mod tests {
         let result = session.check_deps(&id);
         assert!(result.is_err());
         let diag = result.unwrap_err();
-        assert!(!diag.missing.is_empty());
+        assert_ne!(diag.missing, [] as [String; 0]);
     }
 
     #[test]
@@ -857,7 +853,7 @@ mod tests {
 
         // mem.copy's dependencies field should be empty (it's a primitive)
         let copy_record = &session.records()[2];
-        assert!(copy_record.dependencies.is_empty());
+        assert_eq!(copy_record.dependencies, [] as [String; 0]);
     }
 
     #[test]

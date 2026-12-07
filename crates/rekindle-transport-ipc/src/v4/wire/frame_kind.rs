@@ -21,26 +21,20 @@ wire_enum! {
         Pong               = 0x06,
         Ack                = 0x07,
         Nack               = 0x08,
+        /// The session's credit for transfers, and the window each starts
+        /// with: what holds a sender back (`stream::flow_control`).
         Credit             = 0x09,
-        Backpressure       = 0x0A,
-        BackpressureClear  = 0x0B,
-        RotateInit         = 0x0C,
-        RotateCommit       = 0x0D,
-        Revoke             = 0x0E,
-        ChannelError       = 0x0F,
-        Subscribe          = 0x10,
-        SubscribeAck       = 0x11,
-        SubscribeDeny      = 0x12,
-        Unsubscribe        = 0x13,
-        UnsubscribeAck     = 0x14,
-        ConditionsUpdate   = 0x15,
-        CapabilitiesQuery  = 0x16,
-        CapabilitiesReply  = 0x17,
-        Quiesce            = 0x18,
-        QuiesceAck         = 0x19,
-        Resume             = 0x1A,
-        ResumeAck          = 0x1B,
-        SidechannelCredit  = 0x1C,
+        RotateInit         = 0x0A,
+        RotateCommit       = 0x0B,
+        Revoke             = 0x0C,
+        ChannelError       = 0x0D,
+        /// Registers a subscription, or replaces the one of the same id:
+        /// its topics and conditions are restated whole.
+        Subscribe          = 0x0E,
+        SubscribeAck       = 0x0F,
+        SubscribeDeny      = 0x10,
+        Unsubscribe        = 0x11,
+        UnsubscribeAck     = 0x12,
     }
 }
 
@@ -48,19 +42,27 @@ wire_enum! {
     /// Stream (Class S) frame kinds on the Data Lane.
     StreamKind: UnknownKind {
         Open       = 0x01,
+        /// A chunk of a transfer's content. A chunk the receiver cannot
+        /// take is refused by STREAM_NACK, and one the sender cannot
+        /// supply ends the transfer by STREAM_RESET: no chunk stands in
+        /// for content.
         Payload    = 0x02,
-        Fault      = 0x03,
-        Fin        = 0x04,
-        Ack        = 0x05,
-        Nack       = 0x06,
-        Reset      = 0x07,
-        Cancel     = 0x08,
-        CancelAck  = 0x09,
-        Resume     = 0x0A,
-        ResumeDeny = 0x0B,
-        Credit     = 0x0C,
-        Reference  = 0x0D,
-        Sack       = 0x0E,
+        Ack        = 0x03,
+        Nack       = 0x04,
+        /// The sender ends a transfer for good.
+        Reset      = 0x05,
+        /// The sender stops sending a transfer, which its receiver keeps
+        /// suspended.
+        Cancel     = 0x06,
+        /// What the receiver holds of a transfer: its answer to a CANCEL
+        /// and to a RESUME it takes.
+        Held       = 0x07,
+        /// The sender continues a suspended transfer.
+        Resume     = 0x08,
+        /// The receiver does not continue it, and why.
+        ResumeDeny = 0x09,
+        Credit     = 0x0A,
+        Reference  = 0x0B,
     }
 }
 
@@ -78,11 +80,14 @@ wire_enum! {
 wire_enum! {
     /// Audit (Class A) frame kinds on the Audit Lane.
     AuditKind: UnknownKind {
+        /// A statement of the sender's outbound chain.
         Checkpoint = 0x01,
+        /// Asks for a checkpoint now.
         Query      = 0x02,
-        Proof      = 0x03,
-        Gap        = 0x04,
-        Replay     = 0x05,
+        /// Names sequences the sender has not chained.
+        Gap        = 0x03,
+        /// The link inputs a gap named.
+        Replay     = 0x04,
     }
 }
 
@@ -190,12 +195,12 @@ impl FrameType {
     }
 
     /// The lane task that handles the frame: its wire lane, except the
-    /// Channel frames whose state the Data lane owns (stream credit and
-    /// backpressure).
+    /// Channel frame whose state the Data lane owns (the session's credit
+    /// for transfers).
     #[must_use]
     pub fn processing_lane(self) -> Lane {
         match self {
-            Self::Channel(ChannelKind::Credit | ChannelKind::Backpressure | ChannelKind::BackpressureClear) => Lane::Data,
+            Self::Channel(ChannelKind::Credit) => Lane::Data,
             other => other.wire_lane(),
         }
     }
@@ -247,17 +252,10 @@ mod tests {
     }
 
     #[test]
-    fn only_stream_credit_and_backpressure_leave_their_wire_lane() {
+    fn only_the_sessions_credit_leaves_its_wire_lane() {
         let rerouted: Vec<FrameType> = FrameType::all().filter(|frame| frame.processing_lane() != frame.wire_lane()).collect();
-        assert_eq!(
-            rerouted,
-            [
-                FrameType::Channel(ChannelKind::Credit),
-                FrameType::Channel(ChannelKind::Backpressure),
-                FrameType::Channel(ChannelKind::BackpressureClear),
-            ]
-        );
-        assert!(rerouted.iter().all(|frame| frame.processing_lane() == Lane::Data));
+        assert_eq!(rerouted, [FrameType::Channel(ChannelKind::Credit)]);
+        assert_eq!(FrameType::Channel(ChannelKind::Credit).processing_lane(), Lane::Data);
     }
 
     fn round_trips<K: Copy + PartialEq + std::fmt::Debug + TryFrom<u8, Error = UnknownKind>>(all: &[K], byte: fn(K) -> u8) {

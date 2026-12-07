@@ -89,6 +89,7 @@ impl std::error::Error for BulkError {
 
 /// The use of a process's bulk buffers so far ([`BulkResources::stats`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct BulkStats {
     pub send: PoolStats,
     pub recv: PoolStats,

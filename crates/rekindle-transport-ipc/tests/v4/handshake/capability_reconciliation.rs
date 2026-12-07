@@ -10,7 +10,7 @@ fn caps(capabilities: CapabilityBits) -> HandshakeConfig {
 
 #[tokio::test]
 async fn the_active_set_is_the_intersection_on_both_sides() {
-    let dialler = CapabilityBits::MANDATORY_V1 | CapabilityBits::SHARED_ARENA | CapabilityBits::DEDUP_CACHE;
+    let dialler = CapabilityBits::MANDATORY_V1 | CapabilityBits::SHARED_ARENA | CapabilityBits::RESUME;
     let listener = CapabilityBits::MANDATORY_V1 | CapabilityBits::SHARED_ARENA;
     let (d, l) = Handshake::new(caps(dialler), caps(listener)).run().await.established();
     assert_eq!(d.active_capabilities, listener);
@@ -19,11 +19,11 @@ async fn the_active_set_is_the_intersection_on_both_sides() {
 
 #[tokio::test]
 async fn an_optional_bit_is_active_only_when_both_advertise_it() {
-    let with = CapabilityBits::MANDATORY_V1 | CapabilityBits::QUIESCENCE;
+    let with = CapabilityBits::MANDATORY_V1 | CapabilityBits::RESUME;
     let (d, _) = Handshake::new(caps(with), caps(CapabilityBits::MANDATORY_V1)).run().await.established();
-    assert!(!d.active_capabilities.contains(CapabilityBits::QUIESCENCE));
+    assert!(!d.active_capabilities.contains(CapabilityBits::RESUME));
     let (d, _) = Handshake::new(caps(with), caps(with)).run().await.established();
-    assert!(d.active_capabilities.contains(CapabilityBits::QUIESCENCE));
+    assert!(d.active_capabilities.contains(CapabilityBits::RESUME));
 }
 
 #[tokio::test]

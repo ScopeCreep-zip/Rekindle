@@ -5,12 +5,17 @@ use std::path::Path;
 #[allow(unused_imports)]
 pub use rekindle_transport_ipc::fixture::{
     IpcFixture, IpcFixtureConfig, BoundServer, MockRouter, ReplyRouter,
-    payload, get_rss_bytes, handshake_config, init_tracing, observed,
+    payload, handshake_config, init_tracing, observed,
     TEST_TIMEOUT,
 };
 use rekindle_transport_ipc::v4::client::{ClientError, IpcClient};
 use rekindle_transport_ipc::v4::router::ConnectionPhase;
 use rekindle_transport_ipc::v4::session::admission::{AdmissionAudit, AdmissionEvent};
+
+/// The clearance the fixture's sessions agree, and the level these tests
+/// send at unless a test is of another.
+#[allow(dead_code)]
+pub const LEVEL: rekindle_transport_ipc::v4::wire::clearance::Clearance = rekindle_transport_ipc::v4::wire::clearance::Clearance::Internal;
 
 /// Connect a server+client pair with default test config.
 pub async fn connected_pair() -> IpcFixture {
@@ -32,7 +37,11 @@ pub async fn connected_pair_with_config(config: IpcFixtureConfig) -> IpcFixture 
 ///
 /// When the dial does not end within the deadline.
 #[allow(dead_code)]
-pub async fn connect(path: &Path, server: &[u8; 32], client: &snow::Keypair) -> Result<IpcClient, ClientError> {
+pub async fn connect(
+    path: &Path,
+    server: &[u8; 32],
+    client: &rekindle_transport_ipc::v4::crypto::noise::StaticKeypair,
+) -> Result<IpcClient, ClientError> {
     tokio::time::timeout(
         TEST_TIMEOUT,
         IpcClient::connect(path, server, client, IpcFixtureConfig::for_test().to_session_config(), handshake_config()),
@@ -101,10 +110,22 @@ pub async fn settles(holds: impl FnMut() -> bool) -> bool {
 ///
 /// # Panics
 ///
-/// Naming `what`, when it does not.
+/// Naming `what`, when it does not, with what the process was doing
+/// instead: how much was recorded while the wait lasted (nothing at all,
+/// or everything but what was waited for), and the use of its bulk
+/// buffers, where a session that has stopped is most often stopped.
 #[allow(dead_code)]
 pub async fn eventually(what: &str, holds: impl FnMut() -> bool) {
-    assert!(settles(holds).await, "{what} within the deadline");
+    let before = observed().count();
+    if settles(holds).await {
+        return;
+    }
+    let recorded = observed().count() - before;
+    let buffers = rekindle_transport_ipc::v4::bulk::BulkResources::process().stats();
+    panic!(
+        "{what} within the deadline; {recorded} other things were recorded by this process's tests while it waited; \
+         the process's bulk buffers: {buffers:?}"
+    );
 }
 
 /// Wait until the server's application has been told that `count` inbound
@@ -151,6 +172,142 @@ pub async fn arena_writes(f: &IpcFixture, count: usize, within: std::time::Durat
         }
     }
     writes
+}
+
+/// The bytes of every chunk but the last of a hand-written transfer.
+#[allow(dead_code)]
+pub const CHUNK: u32 = 100;
+
+/// The fixture's server end as a peer that writes its stream frames by
+/// hand: as the wire carries them (the connection's own outbound queue
+/// and encoder), in whatever order and shape a test needs, including the
+/// shapes a faulty or hostile sender produces.
+#[allow(dead_code)]
+pub struct Peer(rekindle_transport_ipc::v4::wire::outbound::OutboundSender);
+
+#[allow(dead_code)]
+impl Peer {
+    pub fn of(fixture: &IpcFixture) -> Self {
+        Self(fixture.outbound_tx())
+    }
+
+    /// Send `frame` as it is.
+    pub fn frame(&self, frame: rekindle_transport_ipc::v4::wire::outbound::OutboundFrame) {
+        self.0.send(frame).expect("the server's connection is open");
+    }
+
+    pub fn send(
+        &self,
+        stream_id: u8,
+        kind: rekindle_transport_ipc::v4::wire::frame_kind::StreamKind,
+        chunk_index: u32,
+        payload: rekindle_transport_ipc::v4::wire::outbound::StreamPayload,
+    ) {
+        self.frame(rekindle_transport_ipc::v4::wire::outbound::OutboundFrame::Data { stream_id, kind, chunk_index, payload });
+    }
+
+    /// STREAM_OPEN announcing `transfer` as it is.
+    pub fn open(&self, stream_id: u8, transfer: &Transfer) {
+        self.open_stating(stream_id, transfer, transfer.total_bytes(), transfer.content_hash());
+    }
+
+    /// STREAM_OPEN of `transfer` announcing `total_bytes` in chunks of
+    /// [`CHUNK`] and `content_hash`, whatever the transfer then sends.
+    pub fn open_stating(&self, stream_id: u8, transfer: &Transfer, total_bytes: u64, content_hash: [u8; 32]) {
+        use rekindle_transport_ipc::v4::stream::inbound::Announced;
+        use rekindle_transport_ipc::v4::wire::clearance::Clearance;
+        let announced = Announced::new(total_bytes, CHUNK, content_hash).expect("a test transfer's chunks are counted by a u32");
+        self.frame(rekindle_transport_ipc::v4::wire::outbound::OutboundFrame::stream_open(
+            stream_id,
+            transfer.id,
+            announced,
+            Clearance::Internal,
+        ));
+    }
+
+    pub fn chunk(&self, stream_id: u8, transfer: &Transfer, index: u32) {
+        use rekindle_transport_ipc::v4::wire::frame_kind::StreamKind;
+        use rekindle_transport_ipc::v4::wire::outbound::Payload;
+        let chunk = &transfer.chunks[usize::try_from(index).expect("a chunk index is a usize")];
+        self.send(stream_id, StreamKind::Payload, index, Payload::copy_of(chunk));
+    }
+
+    /// STREAM_CANCEL: the sender stops `transfer`.
+    pub fn cancel(&self, stream_id: u8, transfer: &Transfer) {
+        self.frame(rekindle_transport_ipc::v4::wire::outbound::OutboundFrame::stream_cancel(stream_id, transfer.id));
+    }
+
+    /// STREAM_RESUME: the sender continues `transfer` on `stream_id`,
+    /// restating what its OPEN announced.
+    pub fn resume(&self, stream_id: u8, transfer: &Transfer) {
+        self.frame(rekindle_transport_ipc::v4::wire::outbound::OutboundFrame::stream_resume(stream_id, transfer.id, transfer.announced()));
+    }
+
+    /// STREAM_RESET: the sender ends `transfer` for good, for `reason`.
+    pub fn reset(&self, stream_id: u8, transfer: &Transfer, reason: rekindle_transport_ipc::v4::wire::failure::FailureCode) {
+        self.frame(rekindle_transport_ipc::v4::wire::outbound::OutboundFrame::stream_reset(stream_id, transfer.id, reason));
+    }
+}
+
+/// A transfer's content, chunked as its sender chunks it.
+#[allow(dead_code)]
+pub struct Transfer {
+    pub id: uuid::Uuid,
+    pub chunks: Vec<Vec<u8>>,
+}
+
+#[allow(dead_code)]
+impl Transfer {
+    /// `count` chunks of [`CHUNK`] bytes, chunk `i` filled with `fill + i`.
+    pub fn new(count: u8, fill: u8) -> Self {
+        Self::of_lengths(fill, &vec![CHUNK; usize::from(count)])
+    }
+
+    /// A chunk of each of `lengths`, chunk `i` filled with `fill + i`.
+    pub fn of_lengths(fill: u8, lengths: &[u32]) -> Self {
+        let chunks = (0u8..)
+            .zip(lengths)
+            .map(|(i, len)| vec![fill.wrapping_add(i); usize::try_from(*len).expect("a test chunk's length")])
+            .collect();
+        Self { id: uuid::Uuid::now_v7(), chunks }
+    }
+
+    pub fn chunk_count(&self) -> u32 {
+        u32::try_from(self.chunks.len()).expect("a test transfer's chunks fit u32")
+    }
+
+    pub fn total_bytes(&self) -> u64 {
+        self.chunks.iter().map(|chunk| u64::try_from(chunk.len()).expect("a test chunk's length")).sum()
+    }
+
+    pub fn content(&self) -> Vec<u8> {
+        self.chunks.concat()
+    }
+
+    /// The Merkle root a sender states: BLAKE3 over the chunk digests.
+    pub fn content_hash(&self) -> [u8; 32] {
+        let mut root = blake3::Hasher::new();
+        for chunk in &self.chunks {
+            root.update(blake3::hash(chunk).as_bytes());
+        }
+        *root.finalize().as_bytes()
+    }
+
+    /// What the transfer's STREAM_OPEN announces of it, in chunks of
+    /// [`CHUNK`].
+    pub fn announced(&self) -> rekindle_transport_ipc::v4::stream::inbound::Announced {
+        rekindle_transport_ipc::v4::stream::inbound::Announced::new(self.total_bytes(), CHUNK, self.content_hash())
+            .expect("a test transfer's chunks are counted by a u32")
+    }
+}
+
+/// The next whole inbound transfer `f`'s client receives.
+#[allow(dead_code)]
+pub async fn received(f: &IpcFixture) -> (u8, Result<Vec<u8>, rekindle_transport_ipc::v4::client::BulkError>) {
+    tokio::time::timeout(TEST_TIMEOUT, f.recv_bulk())
+        .await
+        .expect("a transfer ends within the deadline")
+        .expect("the connection is open")
 }
 
 /// The phases the server's router was told of, in order.

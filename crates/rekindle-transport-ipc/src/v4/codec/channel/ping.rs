@@ -11,7 +11,8 @@ pub struct PingPayload {
     pub sender_epoch_ns: u64,
     /// The sender's progress over the receiver's sequences: it has chained
     /// every one below this (0 before it has chained any). The receiver
-    /// releases its retained packets below it (`audit::retention`).
+    /// keeps the link inputs of its packets below it no longer
+    /// (`audit::replay`).
     pub remote_next_seq: u64,
 }
 

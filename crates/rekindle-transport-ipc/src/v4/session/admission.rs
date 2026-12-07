@@ -230,7 +230,7 @@ pub trait AdmissionAudit: Send + Sync + 'static {
     fn record(&self, event: &AdmissionEvent);
 }
 
-impl<A: AdmissionAudit + ?Sized> AdmissionAudit for Arc<A> {
+impl<T: AdmissionAudit + ?Sized> AdmissionAudit for Arc<T> {
     fn record(&self, event: &AdmissionEvent) {
         (**self).record(event);
     }
@@ -469,7 +469,7 @@ pub enum AtQuota {
 pub struct Quota {
     policy: Arc<dyn PeerAdmission>,
     max_sessions: u32,
-    at_quota: AtQuota,
+    when_full: AtQuota,
     tally: Arc<Tally>,
 }
 
@@ -477,14 +477,14 @@ impl Quota {
     /// A quota refusing diallers at `max_sessions`.
     #[must_use]
     pub fn new(policy: Arc<dyn PeerAdmission>, max_sessions: u32) -> Self {
-        Self { policy, max_sessions, at_quota: AtQuota::Refuse, tally: Tally::new() }
+        Self { policy, max_sessions, when_full: AtQuota::Refuse, tally: Tally::new() }
     }
 
     /// A quota whose newest session supersedes the oldest at
     /// `max_sessions`.
     #[must_use]
     pub fn superseding(policy: Arc<dyn PeerAdmission>, max_sessions: u32) -> Self {
-        Self { policy, max_sessions, at_quota: AtQuota::Supersede, tally: Tally::new() }
+        Self { policy, max_sessions, when_full: AtQuota::Supersede, tally: Tally::new() }
     }
 
     /// The sessions `key` holds under this quota now.
@@ -498,7 +498,7 @@ impl std::fmt::Debug for Quota {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Quota")
             .field("max_sessions", &self.max_sessions)
-            .field("at_quota", &self.at_quota)
+            .field("when_full", &self.when_full)
             .field("tally", &self.tally)
             .finish_non_exhaustive()
     }
@@ -511,7 +511,7 @@ impl PeerAdmission for Quota {
             Some(principal) => SlotKey::Principal(Arc::clone(principal)),
             None => SlotKey::Peer(request.peer_id),
         };
-        let slot = match self.at_quota {
+        let slot = match self.when_full {
             AtQuota::Refuse => self.tally.try_hold(key, self.max_sessions),
             AtQuota::Supersede => self.tally.hold_superseding(key, self.max_sessions),
         }
@@ -887,15 +887,15 @@ impl PeerAdmission for Registry {
         if !request.peers.same_uid() {
             return Err(Refusal::UidDisallowed);
         }
-        if let Some((name, registration)) = self.lookup(request.remote_static) {
-            if registration.not_after.is_some_and(|end| end <= request.now) {
-                return Err(Refusal::Expired);
-            }
-            return Ok(Admitted::new(registration.clearance, Some(name)));
+        // Decided under the read lock from the two fields the decision
+        // reads: the registration is not copied out for it.
+        let entries = self.entries.read();
+        let registered = entries.by_key.get(request.remote_static).and_then(|name| Some((name, entries.by_name.get(name)?)));
+        match registered {
+            Some((_, registration)) if registration.not_after.is_some_and(|end| end <= request.now) => Err(Refusal::Expired),
+            Some((name, registration)) => Ok(Admitted::new(registration.clearance, Some(Arc::clone(name)))),
+            None => self.unregistered.map(|clearance| Admitted::new(clearance, None)).ok_or(Refusal::Unregistered),
         }
-        self.unregistered
-            .map(|clearance| Admitted::new(clearance, None))
-            .ok_or(Refusal::Unregistered)
     }
 }
 

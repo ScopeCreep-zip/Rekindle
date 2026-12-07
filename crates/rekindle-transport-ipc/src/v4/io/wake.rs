@@ -104,11 +104,11 @@ impl ReadWake {
         let mut taken = [0u8; 64];
         loop {
             match (&self.raised).read(&mut taken) {
+                // A full read: more may be left.
                 Ok(read) if read == taken.len() => {}
-                Ok(_) => return,
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-                // Nothing left: lowered.
-                Err(_) => return,
+                // A short read, or nothing left to read: lowered.
+                Ok(_) | Err(_) => return,
             }
         }
     }

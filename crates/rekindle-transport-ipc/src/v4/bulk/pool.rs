@@ -22,6 +22,16 @@
 //! Buffers are made as they are first needed, up to the pool's count, so a
 //! process that never moves bulk data holds none.
 //!
+//! # Whose memory
+//!
+//! A buffer is a mapping of its own ([`Region`]), not the allocator's: it
+//! carries a transfer's plaintext, and on Linux it is kept out of core
+//! dumps (`MADV_DONTDUMP`) and out of forked children (`MADV_DONTFORK`).
+//! That advice is the kernel's record of a whole mapping, so it is sound
+//! only on one nothing else shares or is later handed. Left out of a
+//! child, a buffer is also never made copy-on-write by a fork, so a write
+//! to it after one still faults nothing in.
+//!
 //! # Whose turn
 //!
 //! Every taker of a pool waits in one place, a task that awaits and a read
@@ -41,14 +51,20 @@
 //! lets go of it. With one pool, buffers held for sending could leave the
 //! read task none to read the acknowledgements into.
 
+use std::alloc::{handle_alloc_error, Layout};
 use std::collections::VecDeque;
 use std::future::Future;
-use std::ops::Deref;
+use std::io;
+use std::mem::MaybeUninit;
+use std::ops::{Deref, DerefMut, Range};
 use std::pin::Pin;
+use std::ptr::{self, NonNull};
+use std::slice;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::task::{Context, Poll, Waker};
 
+use bytes::Bytes;
 use zeroize::Zeroize;
 
 use super::class::{Class, Ledger, Policy, PolicyError};
@@ -129,7 +145,7 @@ struct Pool {
 struct Turns {
     /// The buffers not in use: each resident, empty, of the pool's
     /// capacity.
-    free: Vec<Vec<u8>>,
+    free: Vec<Region>,
     /// Every taker that waits or holds a grant it has not collected, by
     /// place.
     takers: Vec<Taker>,
@@ -147,7 +163,7 @@ struct Taker {
     /// Woken when the taker is granted a buffer.
     waker: Option<Waker>,
     /// The buffer granted, until the taker collects it.
-    granted: Option<Vec<u8>>,
+    granted: Option<Region>,
 }
 
 impl Turns {
@@ -169,7 +185,7 @@ impl Turns {
 
     /// A free buffer for a taker of `class` that has not waited, if there
     /// is one it may take: by the invariant, nobody it would pass waits.
-    fn take_free(&mut self, class: Class) -> Option<Vec<u8>> {
+    fn take_free(&mut self, class: Class) -> Option<Region> {
         if !self.ledger.may_take(class) {
             return None;
         }
@@ -182,15 +198,12 @@ impl Turns {
     /// `waker`.
     fn wait(&mut self, class: Class, waker: Waker) -> usize {
         let taker = Taker { waker: Some(waker), granted: None };
-        let place = match self.vacant.pop() {
-            Some(place) => {
-                self.takers[place] = taker;
-                place
-            }
-            None => {
-                self.takers.push(taker);
-                self.takers.len() - 1
-            }
+        let place = if let Some(place) = self.vacant.pop() {
+            self.takers[place] = taker;
+            place
+        } else {
+            self.takers.push(taker);
+            self.takers.len() - 1
         };
         let waiting = &mut self.waiting[class.index()];
         if waiting.is_empty() {
@@ -204,7 +217,7 @@ impl Turns {
     /// taker of the class whose turn it is, whose waker is returned to be
     /// woken once the lock is let go; with none that may take it, it is
     /// free for whoever may next.
-    fn grant(&mut self, buffer: Vec<u8>) -> Option<Waker> {
+    fn grant(&mut self, buffer: Region) -> Option<Waker> {
         let waiting = &self.waiting;
         let Some(class) = self.ledger.next(|class| !waiting[class.index()].is_empty()) else {
             self.free.push(buffer);
@@ -219,7 +232,7 @@ impl Turns {
     /// The taker at `place` waits no longer: its place is vacant, and a
     /// buffer it was granted and never collected is returned, held by
     /// nobody.
-    fn leave(&mut self, class: Class, place: usize) -> Option<Vec<u8>> {
+    fn leave(&mut self, class: Class, place: usize) -> Option<Region> {
         self.waiting[class.index()].retain(|waiting| *waiting != place);
         let taker = std::mem::take(&mut self.takers[place]);
         self.vacant.push(place);
@@ -232,6 +245,7 @@ impl Turns {
 
 /// A pool's use so far ([`WireBufPool::stats`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct PoolStats {
     pub shape: PoolShape,
     pub policy: Policy,
@@ -247,13 +261,175 @@ pub struct PoolStats {
     pub waiting: [usize; Class::ALL.len()],
 }
 
-/// A buffer of `capacity` bytes with every page written once.
-fn resident(capacity: usize) -> Vec<u8> {
-    let mut buffer = Vec::with_capacity(capacity);
-    for page in buffer.spare_capacity_mut().chunks_mut(TOUCH_STRIDE) {
-        page[0].write(0);
+/// One buffer's memory: a private anonymous mapping the pool makes, which
+/// is unmapped only when whatever holds it last is dropped with its pool
+/// (the module's "Whose memory").
+///
+/// Invariant: `base` is the start of a mapping of at least `capacity`
+/// bytes that nothing else points into, readable and writable, and its
+/// first `len` bytes are initialised. A region of no capacity maps
+/// nothing.
+struct Region {
+    base: NonNull<u8>,
+    capacity: usize,
+    len: usize,
+}
+
+// SAFETY: a region owns its mapping outright, as a `Vec` owns its
+// allocation: no other pointer into it exists, so it may be moved to
+// another thread.
+#[allow(unsafe_code)]
+unsafe impl Send for Region {}
+// SAFETY: what a shared reference to a region gives is its initialised
+// contents as a `&[u8]`, which any number of threads may read.
+#[allow(unsafe_code)]
+unsafe impl Sync for Region {}
+
+/// What the kernel is told of a buffer's mapping on Linux, and what a
+/// refusal leaves undone.
+#[cfg(target_os = "linux")]
+const ADVICE: [(libc::c_int, &str); 2] =
+    [(libc::MADV_DONTDUMP, "kept out of core dumps"), (libc::MADV_DONTFORK, "kept out of forked children")];
+
+impl Region {
+    /// A region of `capacity` bytes, empty, every page of it written once.
+    /// Maps memory and faults all of it in: for the thread that builds a
+    /// pool or a worker, never an I/O task.
+    ///
+    /// With no memory to map, the process ends as it does when an
+    /// allocation fails: a pool cannot go on short of its count.
+    #[allow(unsafe_code)]
+    fn resident(capacity: usize) -> Self {
+        // SAFETY: a new mapping at an address the kernel chooses, of no
+        // file: no memory in use is touched. Checked for `MAP_FAILED`.
+        let mapped = unsafe {
+            libc::mmap(
+                ptr::null_mut(),
+                capacity,
+                libc::PROT_READ | libc::PROT_WRITE,
+                libc::MAP_PRIVATE | libc::MAP_ANON,
+                -1,
+                0,
+            )
+        };
+        if mapped == libc::MAP_FAILED {
+            tracing::error!(capacity, error = %io::Error::last_os_error(), "buffer pool: no memory to map a buffer");
+            handle_alloc_error(Layout::from_size_align(capacity, 1).unwrap_or(Layout::new::<u8>()));
+        }
+        #[cfg(target_os = "linux")]
+        for (advice, undone) in ADVICE {
+            // SAFETY: the range is the whole of the mapping just made.
+            if unsafe { libc::madvise(mapped, capacity, advice) } != 0 {
+                // The buffer serves as it is; what it lacks is said once,
+                // where it is made.
+                tracing::warn!(capacity, error = %io::Error::last_os_error(), undone, "buffer pool: a buffer's mapping was refused advice");
+            }
+        }
+        let base = NonNull::new(mapped.cast::<u8>()).expect("the kernel places no mapping at address zero");
+        let mut region = Self { base, capacity, len: 0 };
+        for page in region.spare_capacity_mut().chunks_mut(TOUCH_STRIDE) {
+            page[0].write(0);
+        }
+        region
     }
-    buffer
+
+    fn room(&self) -> usize {
+        self.capacity - self.len
+    }
+
+    /// What is left of the mapping after its contents.
+    #[allow(unsafe_code)]
+    fn spare_capacity_mut(&mut self) -> &mut [MaybeUninit<u8>] {
+        // SAFETY: `len <= capacity`, so the range lies within the mapping
+        // this region alone points into, borrowed mutably for as long as
+        // the slice lives; `MaybeUninit` asks nothing of what is there.
+        unsafe { slice::from_raw_parts_mut(self.base.as_ptr().add(self.len).cast(), self.room()) }
+    }
+
+    /// Take the first `written` bytes of the spare capacity as contents.
+    ///
+    /// # Safety
+    ///
+    /// Those bytes are initialised, and `written` is no more than
+    /// [`Self::room`].
+    #[allow(unsafe_code)]
+    unsafe fn advance(&mut self, written: usize) {
+        self.len += written;
+    }
+
+    /// Append `bytes`.
+    ///
+    /// # Panics
+    ///
+    /// When they do not fit.
+    #[allow(unsafe_code)]
+    fn extend_from_slice(&mut self, bytes: &[u8]) {
+        let spare = &mut self.spare_capacity_mut()[..bytes.len()];
+        // SAFETY: `spare` is `bytes.len()` writable bytes of this region's
+        // mapping, which `bytes`, borrowed from elsewhere, cannot overlap.
+        unsafe { ptr::copy_nonoverlapping(bytes.as_ptr(), spare.as_mut_ptr().cast::<u8>(), bytes.len()) };
+        // SAFETY: the bytes just copied in.
+        unsafe { self.advance(bytes.len()) };
+    }
+
+    /// Append `len` zero bytes.
+    ///
+    /// # Panics
+    ///
+    /// When they do not fit.
+    #[allow(unsafe_code)]
+    fn extend_zeroed(&mut self, len: usize) {
+        for byte in &mut self.spare_capacity_mut()[..len] {
+            byte.write(0);
+        }
+        // SAFETY: the bytes just written.
+        unsafe { self.advance(len) };
+    }
+
+    /// Empty it: the mapping stays.
+    fn clear(&mut self) {
+        self.len = 0;
+    }
+}
+
+/// A region that maps nothing: what is left in a buffer's place when its
+/// memory goes back to the pool.
+impl Default for Region {
+    fn default() -> Self {
+        Self { base: NonNull::dangling(), capacity: 0, len: 0 }
+    }
+}
+
+impl Deref for Region {
+    type Target = [u8];
+    #[allow(unsafe_code)]
+    fn deref(&self) -> &[u8] {
+        // SAFETY: the first `len` bytes of the mapping are initialised and
+        // nothing writes them while the region is borrowed.
+        unsafe { slice::from_raw_parts(self.base.as_ptr(), self.len) }
+    }
+}
+
+impl DerefMut for Region {
+    #[allow(unsafe_code)]
+    fn deref_mut(&mut self) -> &mut [u8] {
+        // SAFETY: as `deref`, borrowed mutably.
+        unsafe { slice::from_raw_parts_mut(self.base.as_ptr(), self.len) }
+    }
+}
+
+impl Drop for Region {
+    #[allow(unsafe_code)]
+    fn drop(&mut self) {
+        if self.capacity == 0 {
+            return;
+        }
+        // SAFETY: the mapping this region made, whole, which nothing else
+        // points into; it is not used again.
+        if unsafe { libc::munmap(self.base.as_ptr().cast(), self.capacity) } != 0 {
+            tracing::warn!(capacity = self.capacity, error = %io::Error::last_os_error(), "buffer pool: a buffer's mapping was not unmapped");
+        }
+    }
 }
 
 impl WireBufPool {
@@ -317,10 +493,10 @@ impl WireBufPool {
     /// Make one of the buffers not yet made, if any is left to make.
     fn make_one(&self) {
         let pool = &self.0;
-        if pool.unmade.try_update(Ordering::AcqRel, Ordering::Acquire, |unmade| unmade.checked_sub(1)).is_err() {
+        if !super::update(&pool.unmade, |unmade| unmade.checked_sub(1)) {
             return;
         }
-        let buffer = resident(pool.shape.capacity);
+        let buffer = Region::resident(pool.shape.capacity);
         pool.made.fetch_add(1, Ordering::Relaxed);
         self.free(buffer, None);
     }
@@ -328,7 +504,7 @@ impl WireBufPool {
     /// A resident, empty buffer is free, let go of by a taker of
     /// `held_by` if any held it: to the taker whose turn it is, or to the
     /// free list. The one way a buffer becomes free.
-    fn free(&self, buffer: Vec<u8>, held_by: Option<Class>) {
+    fn free(&self, buffer: Region, held_by: Option<Class>) {
         let woken = {
             let mut turns = self.0.turns.lock();
             if let Some(class) = held_by {
@@ -363,9 +539,9 @@ impl WireBufPool {
 
     /// `buffer`, out of the free list or a grant and counted as held by
     /// `class`, as what the taker holds.
-    fn hand_out(&self, buffer: Vec<u8>, class: Class) -> WireBuf {
+    fn hand_out(&self, buffer: Region, class: Class) -> WireBuf {
         self.0.taken.fetch_add(1, Ordering::Relaxed);
-        WireBuf { inner: Some(buffer), class, pool: self.clone() }
+        WireBuf { inner: buffer, class, pool: self.clone() }
     }
 
     fn fits(&self, len: usize) {
@@ -402,13 +578,9 @@ impl WireBufPool {
         buffer.map(|buffer| self.hand_out(buffer, class))
     }
 
-    fn release(&self, mut buffer: Vec<u8>, class: Class) {
-        let shape = self.0.shape;
-        // A buffer that was grown is another allocation than the one this
-        // pool made resident.
-        assert!(buffer.capacity() >= shape.capacity, "a pooled buffer keeps its allocation");
-        if shape.wipe {
-            buffer.as_mut_slice().zeroize();
+    fn release(&self, mut buffer: Region, class: Class) {
+        if self.0.shape.wipe {
+            buffer.zeroize();
         }
         buffer.clear();
         self.free(buffer, Some(class));
@@ -447,19 +619,16 @@ impl Future for Acquire<'_> {
             return Poll::Pending;
         };
         let taker = &mut turns.takers[place];
-        match taker.granted.take() {
-            Some(buffer) => {
-                turns.vacant.push(place);
-                drop(turns);
-                self.place = None;
-                Poll::Ready(pool.hand_out(buffer, class))
+        if let Some(buffer) = taker.granted.take() {
+            turns.vacant.push(place);
+            drop(turns);
+            self.place = None;
+            Poll::Ready(pool.hand_out(buffer, class))
+        } else {
+            if !taker.waker.as_ref().is_some_and(|waker| waker.will_wake(cx.waker())) {
+                taker.waker = Some(cx.waker().clone());
             }
-            None => {
-                if !taker.waker.as_ref().is_some_and(|waker| waker.will_wake(cx.waker())) {
-                    taker.waker = Some(cx.waker().clone());
-                }
-                Poll::Pending
-            }
+            Poll::Pending
         }
     }
 }
@@ -483,25 +652,98 @@ impl std::fmt::Debug for WireBufPool {
 
 /// A buffer of a [`WireBufPool`], empty when taken. It returns to its pool
 /// when dropped, on whichever thread drops it.
+///
+/// It is filled within the room its pool made resident and never beyond:
+/// its memory is a mapping of fixed size, so whoever holds it, an I/O
+/// task included, allocates nothing through it. What is in it is a slice
+/// ([`Deref`], [`DerefMut`]); it is filled by appending
+/// ([`Self::extend_from_slice`], [`Self::extend_zeroed`]) or by a read
+/// into what is left of it ([`Self::spare_capacity_mut`],
+/// [`Self::advance`]).
 pub struct WireBuf {
-    inner: Option<Vec<u8>>,
+    inner: Region,
     /// The class of the taker it is held for.
     class: Class,
     pool: WireBufPool,
 }
 
 impl WireBuf {
-    /// The buffer, to fill. It has room for what it was taken for; growing
-    /// it beyond its pool's buffer size is a bug its return panics on.
-    pub fn inner_mut(&mut self) -> &mut Vec<u8> {
-        self.inner.as_mut().expect("a WireBuf holds its buffer until it is dropped")
+    /// How many more bytes fit.
+    #[must_use]
+    pub fn room(&self) -> usize {
+        self.inner.room()
+    }
+
+    /// The room for `more` bytes, which the buffer was taken with.
+    ///
+    /// # Panics
+    ///
+    /// When they do not fit: a pooled buffer is not grown.
+    fn has_room_for(&self, more: usize) {
+        let room = self.room();
+        assert!(more <= room, "{more} bytes do not fit a pooled buffer with {room} left");
+    }
+
+    /// Append `bytes`.
+    ///
+    /// # Panics
+    ///
+    /// When they do not fit.
+    pub fn extend_from_slice(&mut self, bytes: &[u8]) {
+        self.has_room_for(bytes.len());
+        self.inner.extend_from_slice(bytes);
+    }
+
+    /// Append `len` zero bytes: room for what is written there later.
+    ///
+    /// # Panics
+    ///
+    /// When they do not fit.
+    pub fn extend_zeroed(&mut self, len: usize) {
+        self.has_room_for(len);
+        self.inner.extend_zeroed(len);
+    }
+
+    /// What is left of the buffer after its contents, to be written by a
+    /// read; [`Self::advance`] then takes what was written as contents.
+    pub fn spare_capacity_mut(&mut self) -> &mut [MaybeUninit<u8>] {
+        self.inner.spare_capacity_mut()
+    }
+
+    /// Take the first `written` bytes of the spare capacity as contents.
+    ///
+    /// # Safety
+    ///
+    /// Those bytes were written since [`Self::spare_capacity_mut`] gave
+    /// them out, and `written` is no more than it gave.
+    #[allow(unsafe_code)]
+    pub unsafe fn advance(&mut self, written: usize) {
+        // SAFETY: the caller's: the bytes are initialised and within the
+        // room.
+        unsafe { self.inner.advance(written) };
     }
 }
 
 impl Deref for WireBuf {
     type Target = [u8];
     fn deref(&self) -> &[u8] {
-        self.inner.as_ref().expect("a WireBuf holds its buffer until it is dropped")
+        &self.inner
+    }
+}
+
+impl DerefMut for WireBuf {
+    fn deref_mut(&mut self) -> &mut [u8] {
+        &mut self.inner
+    }
+}
+
+/// Appending byte by byte or from a slice's iterator, as a `Vec<u8>` is
+/// appended to: what seals a packet in place appends its tag to either.
+impl<'a> Extend<&'a u8> for WireBuf {
+    fn extend<I: IntoIterator<Item = &'a u8>>(&mut self, bytes: I) {
+        for byte in bytes {
+            self.extend_from_slice(slice::from_ref(byte));
+        }
     }
 }
 
@@ -513,13 +755,86 @@ impl AsRef<[u8]> for WireBuf {
 
 impl Drop for WireBuf {
     fn drop(&mut self) {
-        if let Some(buffer) = self.inner.take() {
-            self.pool.release(buffer, self.class);
+        // What is left in its place maps nothing.
+        let buffer = std::mem::take(&mut self.inner);
+        self.pool.release(buffer, self.class);
+    }
+}
+
+/// A transfer chunk's plaintext: the part of its packet's pooled buffer
+/// the chunk was decrypted in. The read task received the packet's body
+/// into the buffer and a worker opened it there, so the bytes an
+/// application reads were written once, by the kernel, and transformed in
+/// place. The buffer returns to its pool when this is dropped.
+pub struct PooledPlaintext {
+    buf: WireBuf,
+    plaintext: Range<usize>,
+}
+
+impl PooledPlaintext {
+    /// The plaintext at `plaintext` within `buf`.
+    ///
+    /// # Panics
+    ///
+    /// When `plaintext` is not within `buf`.
+    #[must_use]
+    pub fn new(buf: WireBuf, plaintext: Range<usize>) -> Self {
+        assert!(plaintext.start <= plaintext.end && plaintext.end <= buf.len(), "the plaintext lies within its buffer");
+        Self { buf, plaintext }
+    }
+}
+
+impl Deref for PooledPlaintext {
+    type Target = [u8];
+    fn deref(&self) -> &[u8] {
+        &self.buf[self.plaintext.clone()]
+    }
+}
+
+/// A chunk's plaintext as the reassembly, the delivery and the application
+/// hold it: in the pooled buffer it was received into, or as a view of the
+/// buffer of a frame opened on the read task. Either is a slice
+/// ([`Deref`]); dropping it returns a pooled buffer to its pool and lets a
+/// frame's buffer go.
+pub enum PlaintextBuf {
+    /// Opened by a worker in its pooled buffer.
+    Pooled(PooledPlaintext),
+    /// An inline frame's decrypted buffer, shared, not copied.
+    Owned(Bytes),
+}
+
+impl Deref for PlaintextBuf {
+    type Target = [u8];
+    fn deref(&self) -> &[u8] {
+        match self {
+            Self::Pooled(pooled) => pooled,
+            Self::Owned(bytes) => bytes,
+        }
+    }
+}
+
+impl AsRef<[u8]> for PlaintextBuf {
+    fn as_ref(&self) -> &[u8] {
+        self
+    }
+}
+
+impl PlaintextBuf {
+    /// The same bytes in a buffer no pool waits for: a copy of a pooled
+    /// chunk, whose buffer returns to its pool; an inline frame's buffer as
+    /// it is. For a chunk that is to be kept for an unbounded time, which
+    /// must not keep the read task from its next buffer.
+    #[must_use]
+    pub fn detached(self) -> Self {
+        match self {
+            Self::Pooled(pooled) => Self::Owned(Bytes::copy_from_slice(&pooled)),
+            owned @ Self::Owned(_) => owned,
         }
     }
 }
 
 static_assertions::assert_impl_all!(WireBuf: Send);
+static_assertions::assert_impl_all!(PlaintextBuf: Send);
 static_assertions::assert_impl_all!(WireBufPool: Send, Sync);
 static_assertions::assert_impl_all!(Acquire<'static>: Send);
 
@@ -618,7 +933,8 @@ mod tests {
     #[test]
     fn a_buffer_returns_to_its_pool_as_the_same_allocation() {
         let (pool, mut first) = one_held();
-        first.inner_mut().extend_from_slice(&[7; 64]);
+        first.extend_from_slice(&[7; 64]);
+        assert_eq!(first.room(), 0);
         let address = first.as_ptr();
         assert!(pool.try_acquire(1, Class::Bulk).is_none(), "the pool's one buffer is taken");
         drop(first);
@@ -633,7 +949,7 @@ mod tests {
     fn a_pool_that_held_plaintext_hands_none_of_it_on() {
         let pool = shaped(1, 1, true);
         let mut held = pool.try_acquire(64, Class::Bulk).expect("free");
-        held.inner_mut().extend_from_slice(&[0xAA; 64]);
+        held.extend_from_slice(&[0xAA; 64]);
         drop(held);
 
         let mut again = pool.try_acquire(64, Class::Bulk).expect("free again");
@@ -641,9 +957,53 @@ mod tests {
         // wiped on its return; reading them is what the test is for.
         #[allow(unsafe_code)]
         unsafe {
-            again.inner_mut().set_len(64);
+            again.advance(64);
         }
         assert_eq!(&again[..], &[0; 64]);
+    }
+
+    /// A pooled buffer is filled within its room and never grown: what
+    /// does not fit is a bug where it is appended, on whatever thread.
+    #[test]
+    #[should_panic(expected = "do not fit a pooled buffer")]
+    fn appending_beyond_a_pooled_buffers_room_is_refused() {
+        let (_pool, mut held) = one_held();
+        held.extend_zeroed(60);
+        held.extend(&[1u8; 4]);
+        assert_eq!((held.len(), held.room()), (64, 0));
+        held.extend_from_slice(&[0]);
+    }
+
+    /// The kernel's own record of the mapping a buffer lies in
+    /// (`/proc/self/smaps`, `VmFlags`): `dd`, left out of a core dump, and
+    /// `dc`, not copied to a forked child. A buffer of the allocator's
+    /// would lie in the heap's mapping, which has neither.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_buffer_is_a_mapping_kept_out_of_core_dumps_and_forked_children() {
+        let (_pool, held) = one_held();
+        let address = held.as_ptr().addr();
+
+        let mappings = std::fs::read_to_string("/proc/self/smaps").expect("the process's mappings");
+        let mut within = false;
+        let flags = mappings
+            .lines()
+            .find_map(|line| {
+                if let Some(flags) = line.strip_prefix("VmFlags:") {
+                    return within.then_some(flags);
+                }
+                let bounds = line.split_whitespace().next().and_then(|range| range.split_once('-'));
+                if let Some((Ok(low), Ok(high))) =
+                    bounds.map(|(low, high)| (usize::from_str_radix(low, 16), usize::from_str_radix(high, 16)))
+                {
+                    within = (low..high).contains(&address);
+                }
+                None
+            })
+            .expect("the buffer lies in a mapping the kernel lists");
+        let flags: Vec<&str> = flags.split_whitespace().collect();
+        assert!(flags.contains(&"dd"), "left out of a core dump: {flags:?}");
+        assert!(flags.contains(&"dc"), "not copied to a forked child: {flags:?}");
     }
 
     #[test]

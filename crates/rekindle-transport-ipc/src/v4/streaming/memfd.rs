@@ -6,7 +6,7 @@
 
 use std::ffi::CString;
 use std::io;
-use std::os::unix::io::{AsRawFd, FromRawFd, OwnedFd, RawFd};
+use std::os::unix::io::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
 
 // ── Error types ─────────────────────────────────────────────────
 
@@ -44,22 +44,6 @@ impl std::fmt::Display for MemfdError {
 }
 
 impl std::error::Error for MemfdError {}
-
-// ── MADV_POPULATE_WRITE ─────────────────────────────────────────
-//
-// CRITICAL: This is 23, NOT 22.
-// 22 is MADV_POPULATE_READ which only read-faults pages.
-// Read-faulted pages still incur a write fault on first slot write,
-// adding up to 30ms of latency on first frame for a 12 MiB slot.
-// Available since Linux 5.14.
-const MADV_POPULATE_WRITE: i32 = 23;
-
-// Compile-time check: when the libc crate exports MADV_POPULATE_WRITE,
-// this assertion activates and verifies our constant matches.
-// Remove the #[cfg(any())] gate when libc adds the constant.
-#[cfg(any())]
-const _: () = assert!(MADV_POPULATE_WRITE == libc::MADV_POPULATE_WRITE,
-    "MADV_POPULATE_WRITE value mismatch with libc");
 
 // ── memfd creation ──────────────────────────────────────────────
 
@@ -121,8 +105,11 @@ pub fn create_arena_memfd(name: &str, size: u64) -> Result<OwnedFd, MemfdError> 
     };
 
     if size > 0 {
+        // A size no file offset counts is one no file has.
+        let length = libc::off_t::try_from(size)
+            .map_err(|_| MemfdError::TruncateFailed(io::Error::from(io::ErrorKind::InvalidInput)))?;
         // SAFETY: owned.as_raw_fd() is a valid memfd. ftruncate sets its size.
-        if unsafe { libc::ftruncate(owned.as_raw_fd(), size as libc::off_t) } != 0 {
+        if unsafe { libc::ftruncate(owned.as_raw_fd(), length) } != 0 {
             return Err(MemfdError::TruncateFailed(io::Error::last_os_error()));
         }
     }
@@ -161,20 +148,21 @@ pub fn create_arena_memfd(name: &str, size: u64) -> Result<OwnedFd, MemfdError> 
 ///
 /// # Safety
 ///
-/// `fd` must be a valid open file descriptor suitable for MAP_SHARED
-/// mapping (e.g., a memfd). `size` must be > 0 and must not exceed
-/// the file's actual size.
-pub unsafe fn map_shared(fd: RawFd, size: usize) -> Result<*mut u8, MemfdError> {
+/// `size` must not exceed the file's size, and the file must be sealed
+/// against shrinking: a page of the mapping beyond the file's end faults
+/// with SIGBUS when touched.
+pub unsafe fn map_shared(fd: BorrowedFd<'_>, size: usize) -> Result<*mut u8, MemfdError> {
     assert!(size > 0, "map_shared: size must be > 0");
 
-    // SAFETY: mmap with MAP_SHARED on a valid fd. Checked for MAP_FAILED.
+    // SAFETY: mmap of a new region the kernel places, over a descriptor
+    // open for the borrow. Checked for MAP_FAILED.
     let ptr = unsafe {
         libc::mmap(
             std::ptr::null_mut(),
             size,
             libc::PROT_READ | libc::PROT_WRITE,
             libc::MAP_SHARED,
-            fd,
+            fd.as_raw_fd(),
             0,
         )
     };
@@ -204,8 +192,10 @@ pub unsafe fn map_shared(fd: RawFd, size: usize) -> Result<*mut u8, MemfdError> 
 /// stay mapped for the duration of the call.
 pub unsafe fn make_resident(ptr: *mut u8, size: usize) {
     let ptr = ptr.cast::<libc::c_void>();
+    // Write faults, not read faults (`MADV_POPULATE_READ`): a page faulted
+    // in for reading faults again at its first write. Linux 5.14.
     // SAFETY: ptr is a valid mmap'd region of size bytes.
-    let rc = unsafe { libc::madvise(ptr, size, MADV_POPULATE_WRITE) };
+    let rc = unsafe { libc::madvise(ptr, size, libc::MADV_POPULATE_WRITE) };
     if rc != 0 {
         let err = io::Error::last_os_error();
         if err.raw_os_error() == Some(libc::ENOSYS) {
@@ -220,7 +210,8 @@ pub unsafe fn make_resident(ptr: *mut u8, size: usize) {
     // Force THP collapse (Linux 6.1+). More reliable than MADV_HUGEPAGE alone
     // for shmem-backed pages where khugepaged may not collapse proactively.
     // Best-effort — EINVAL on kernels < 6.1 or configs without THP for shmem.
-    const MADV_COLLAPSE: i32 = 25;
+    // The kernel's value: libc names it for glibc targets only.
+    const MADV_COLLAPSE: libc::c_int = 25;
     if size >= 2 * 1024 * 1024 {
         // SAFETY: ptr is a valid mmap'd region of size bytes.
         let rc = unsafe { libc::madvise(ptr, size, MADV_COLLAPSE) };
@@ -241,9 +232,9 @@ pub unsafe fn make_resident(ptr: *mut u8, size: usize) {
 ///
 /// Rejects if `F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_SEAL` are not set.
 /// Prevents the owner from resizing the arena after the peer has mapped it.
-pub fn verify_arena_seals(fd: RawFd) -> Result<(), MemfdError> {
-    // SAFETY: fd is a valid file descriptor. F_GET_SEALS returns an int.
-    let seals = unsafe { libc::fcntl(fd, libc::F_GET_SEALS) };
+pub fn verify_arena_seals(fd: BorrowedFd<'_>) -> Result<(), MemfdError> {
+    // SAFETY: fd is open for the borrow. F_GET_SEALS returns an int.
+    let seals = unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_GET_SEALS) };
     if seals < 0 {
         return Err(MemfdError::SealQueryFailed(io::Error::last_os_error()));
     }
@@ -260,25 +251,30 @@ pub fn verify_arena_seals(fd: RawFd) -> Result<(), MemfdError> {
 }
 
 /// Verify a memfd's size matches expected, before mapping.
-pub fn verify_fd_size(fd: RawFd, expected: u64) -> Result<(), MemfdError> {
-    // SAFETY: fstat on a valid fd. stat is zeroed before use.
+pub fn verify_fd_size(fd: BorrowedFd<'_>, expected: u64) -> Result<(), MemfdError> {
+    // SAFETY: `stat` is plain data; all-zero is a valid value of it.
     let mut stat: libc::stat = unsafe { std::mem::zeroed() };
-    if unsafe { libc::fstat(fd, &mut stat) } != 0 {
+    // SAFETY: fd is open for the borrow; `stat` is the struct fstat fills.
+    if unsafe { libc::fstat(fd.as_raw_fd(), &raw mut stat) } != 0 {
         return Err(MemfdError::FstatFailed(io::Error::last_os_error()));
     }
-    if stat.st_size as u64 != expected {
-        return Err(MemfdError::SizeMismatch {
-            expected,
-            actual: stat.st_size as u64,
-        });
+    // A negative size is no size the arena could have.
+    let actual = u64::try_from(stat.st_size).unwrap_or(u64::MAX);
+    if actual != expected {
+        return Err(MemfdError::SizeMismatch { expected, actual });
     }
     Ok(())
 }
 
 /// Get the system page size.
+///
+/// # Panics
+///
+/// When the system reports none, which no Linux does.
 pub fn page_size() -> usize {
     // SAFETY: sysconf is always safe to call with _SC_PAGESIZE.
-    unsafe { libc::sysconf(libc::_SC_PAGESIZE) as usize }
+    let size = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
+    usize::try_from(size).expect("the system has a page size")
 }
 
 /// Round `size` up to the next page boundary.

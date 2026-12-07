@@ -27,8 +27,8 @@ pub enum RotationError {
     Keygen,
     /// The peer's public key is not one X25519 agrees with.
     PeerKeyInvalid,
-    /// The session is not established (it is closing or quiesced), so no
-    /// rotation starts.
+    /// The session is not established (it is closing), so no rotation
+    /// starts.
     SessionNotEstablished,
     /// The peer did not answer our ROTATE_INIT with its ROTATE_COMMIT in
     /// time; the session ends.
@@ -63,14 +63,15 @@ struct Pending {
 pub struct Generation {
     pub keys: DerivedKeys,
     rotation_id: uuid::Uuid,
-    generation: u64,
+    /// Which generation this is: one for the first rotation's.
+    number: u64,
 }
 
 impl Generation {
     /// What re-anchors the audit chain of the direction `keys` are of.
     #[must_use]
     pub fn rekey(&self, keys: &DirectionKeys) -> Rekey {
-        Rekey { audit_key: AuditKey::new(&keys.audit), rotation_id: self.rotation_id, generation: self.generation }
+        Rekey { audit_key: AuditKey::new(&keys.audit), rotation_id: self.rotation_id, generation: self.number }
     }
 }
 
@@ -121,9 +122,9 @@ impl RotationCoordinator {
         Ok(share)
     }
 
-    /// Abandon the rotation this side initiated: the generation is
+    /// Withdraw the rotation this side initiated: the generation is
     /// unchanged.
-    pub fn abandon(&mut self) {
+    pub fn withdraw(&mut self) {
         self.pending = None;
     }
 
@@ -182,14 +183,14 @@ impl RotationCoordinator {
 
         let next = agree_ephemeral(
             private,
-            &UnparsedPublicKey::new(&X25519, peer_public),
+            UnparsedPublicKey::new(&X25519, peer_public),
             RotationError::PeerKeyInvalid,
             |agreed| Ok(self.secret.rotated(agreed, &context)),
         )?;
         self.secret = next;
         self.generation = init.generation;
         tracing::debug!(generation = self.generation, rotation_id = %init.rotation_id, "key generation advanced");
-        Ok(Generation { keys: DerivedKeys::derive(&self.secret), rotation_id: init.rotation_id, generation: self.generation })
+        Ok(Generation { keys: DerivedKeys::derive(&self.secret), rotation_id: init.rotation_id, number: self.generation })
     }
 }
 

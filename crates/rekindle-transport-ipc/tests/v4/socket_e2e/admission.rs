@@ -23,21 +23,21 @@ use super::harness::*;
 
 /// A server bound at `<tempdir>/<name>` under `admission` (the default
 /// same-user admission when `None`), with its public key.
-async fn server(
+fn server(
     dir: &Path,
     name: &str,
-    config: IpcFixtureConfig,
+    config: &IpcFixtureConfig,
     admission: Option<Arc<dyn PeerAdmission>>,
 ) -> (BoundServer, std::path::PathBuf, [u8; 32]) {
-    let (bound, path, public, _) = audited_server(dir, name, config, admission).await;
+    let (bound, path, public, _) = audited_server(dir, name, config, admission);
     (bound, path, public)
 }
 
 /// [`server`], with the record of its admission decisions.
-async fn audited_server(
+fn audited_server(
     dir: &Path,
     name: &str,
-    config: IpcFixtureConfig,
+    config: &IpcFixtureConfig,
     admission: Option<Arc<dyn PeerAdmission>>,
 ) -> (BoundServer, std::path::PathBuf, [u8; 32], Arc<Recorded>) {
     init_tracing();
@@ -50,7 +50,7 @@ async fn audited_server(
         Some(admission) => server_config.with_admission(admission),
         None => server_config,
     };
-    let bound = IpcFixture::bind_server(&path, keypair, server_config).await;
+    let bound = IpcFixture::bind_server(&path, keypair, server_config);
     (bound, path, public, audit)
 }
 
@@ -100,18 +100,19 @@ async fn a_registered_peers_requests_carry_its_principal_peer_id_and_credentials
     let registry = Registry::new(None);
     registry.register("daemon-wm", key_of(&client_keys), Clearance::Internal, 0);
     let (server, path, public) =
-        server(dir.path(), "registered.sock", IpcFixtureConfig::for_test(), Some(Arc::new(registry))).await;
+        server(dir.path(), "registered.sock", &IpcFixtureConfig::for_test(), Some(Arc::new(registry)));
 
     let client = connect(&path, &public, &client_keys).await.expect("registered key connects");
-    client.send_request(b"who", TEST_TIMEOUT).await.expect("request delivered");
+    client.send_request(b"who", LEVEL, TEST_TIMEOUT).await.expect("request delivered");
 
-    let requests = server.router.requests.lock();
-    assert_eq!(requests.len(), 1);
-    let info = &requests[0].info;
-    assert_eq!(info.principal.as_deref(), Some("daemon-wm"));
-    assert_eq!(info.peer_id, peer_id_of(&client_keys.public));
-    assert_this_process(info.peer_credentials);
-    drop(requests);
+    {
+        let requests = server.router.requests.lock();
+        assert_eq!(requests.len(), 1);
+        let info = &requests[0].info;
+        assert_eq!(info.principal.as_deref(), Some("daemon-wm"));
+        assert_eq!(info.peer_id, peer_id_of(&client_keys.public));
+        assert_this_process(info.peer_credentials);
+    }
     client.shutdown().await;
 }
 
@@ -119,9 +120,9 @@ async fn a_registered_peers_requests_carry_its_principal_peer_id_and_credentials
 async fn an_unregistered_key_is_refused_and_nothing_is_delivered() {
     let dir = tempfile::tempdir().unwrap();
     let (server, path, public) = server(
-        dir.path(), "unregistered.sock", IpcFixtureConfig::for_test(),
+        dir.path(), "unregistered.sock", &IpcFixtureConfig::for_test(),
         Some(Arc::new(Registry::new(None))),
-    ).await;
+    );
 
     assert_unanswered(connect(&path, &public, &generate_keypair().unwrap()).await);
     assert!(server.router.state_changes.lock().is_empty());
@@ -133,7 +134,7 @@ async fn a_peer_over_its_quota_is_refused_until_its_session_ends() {
     let dir = tempfile::tempdir().unwrap();
     let quota = Quota::new(Arc::new(SameUid { clearance: Clearance::TopSecret }), 1);
     let (_server, path, public, audit) =
-        audited_server(dir.path(), "quota.sock", IpcFixtureConfig::for_test(), Some(Arc::new(quota))).await;
+        audited_server(dir.path(), "quota.sock", &IpcFixtureConfig::for_test(), Some(Arc::new(quota)));
     let client_keys = generate_keypair().unwrap();
 
     let first = connect(&path, &public, &client_keys).await.expect("first session admitted");
@@ -155,7 +156,7 @@ async fn a_peer_over_its_quota_is_refused_until_its_session_ends() {
 async fn a_user_over_its_connection_limit_is_refused_at_accept() {
     let dir = tempfile::tempdir().unwrap();
     let config = IpcFixtureConfig { max_connections_per_uid: Some(1), ..IpcFixtureConfig::for_test() };
-    let (_server, path, public, audit) = audited_server(dir.path(), "per-uid.sock", config, None).await;
+    let (_server, path, public, audit) = audited_server(dir.path(), "per-uid.sock", &config, None);
 
     let first = connect(&path, &public, &generate_keypair().unwrap()).await.expect("first connection");
     // A second connection of the same user is over the limit, closed at
@@ -175,7 +176,7 @@ async fn a_user_over_its_connection_limit_is_refused_at_accept() {
 #[tokio::test]
 async fn a_stalled_dialler_does_not_hold_the_accept_loop() {
     let dir = tempfile::tempdir().unwrap();
-    let (_server, path, public) = server(dir.path(), "stall.sock", IpcFixtureConfig::for_test(), None).await;
+    let (_server, path, public) = server(dir.path(), "stall.sock", &IpcFixtureConfig::for_test(), None);
 
     // Connected, never writes msg1: its handshake waits out its own
     // deadline. It is first in the listener's backlog, so it is accepted
@@ -214,13 +215,13 @@ async fn one_listener_admits_each_peer_under_its_own_class() {
         .to_server_config()
         .with_admission(Arc::new(classed))
         .with_audit(Arc::clone(&audit) as Arc<dyn AdmissionAudit>);
-    let _server = IpcFixture::bind_server(&path, server_keys, config).await;
+    let _server = IpcFixture::bind_server(&path, server_keys, config);
 
     let mut clients = Vec::new();
     for keys in [&camera_keys, &archive_keys, &other_keys] {
         let client = connect(&path, &public, keys).await.expect("a registered key connects");
         // The admission is on record before any frame reaches the router.
-        client.send_request(b"ping", TEST_TIMEOUT).await.expect("request delivered");
+        client.send_request(b"ping", LEVEL, TEST_TIMEOUT).await.expect("request delivered");
         clients.push(client);
     }
 
@@ -261,7 +262,7 @@ async fn every_admission_decision_is_recorded_before_the_dialler_sees_it() {
         .to_server_config()
         .with_admission(Arc::new(registry))
         .with_audit(Arc::clone(&audit) as Arc<dyn AdmissionAudit>);
-    let _server = IpcFixture::bind_server(&path, server_keys, config).await;
+    let _server = IpcFixture::bind_server(&path, server_keys, config);
 
     // Refused by the policy: recorded with the key's peer id.
     let stranger = generate_keypair().unwrap();
@@ -276,7 +277,7 @@ async fn every_admission_decision_is_recorded_before_the_dialler_sees_it() {
 
     // Admitted: recorded with principal, clearance and peer id.
     let client = connect(&path, &public, &client_keys).await.expect("registered key connects");
-    client.send_request(b"ping", TEST_TIMEOUT).await.expect("request delivered");
+    client.send_request(b"ping", LEVEL, TEST_TIMEOUT).await.expect("request delivered");
     {
         let events = audit.0.lock();
         assert_eq!(events.len(), 2);
@@ -321,7 +322,7 @@ async fn every_admission_decision_is_recorded_before_the_dialler_sees_it() {
 #[tokio::test]
 async fn a_dialler_sends_nothing_to_a_listener_of_a_user_it_does_not_accept() {
     let dir = tempfile::tempdir().unwrap();
-    let (server, path, public) = server(dir.path(), "listener-uid.sock", IpcFixtureConfig::for_test(), None).await;
+    let (server, path, public) = server(dir.path(), "listener-uid.sock", &IpcFixtureConfig::for_test(), None);
     let own = PeerCredentials::local().uid;
     let session = IpcFixtureConfig::for_test().to_session_config();
     let keys = generate_keypair().unwrap();

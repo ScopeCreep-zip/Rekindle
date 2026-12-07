@@ -1,81 +1,90 @@
-//! DATAGRAM_PUBLISH handler — topic-filtered delivery with conditions evaluation.
+//! DATAGRAM_PUBLISH handler: an event the peer published to this end.
+//!
+//! The peer publishes an event to this end only because a subscription of
+//! this end's asked for its topic, and it evaluated that subscription's
+//! conditions before sending (`topics::Publisher`). What the event is for
+//! is therefore the subscriber's to say: the application is handed the
+//! topic, the event's sequence on it, and the payload, and matches them to
+//! the subscriptions it holds.
 
 use bytes::Bytes;
 
 use crate::v4::codec::datagram::publish as codec;
-use crate::v4::conditions::evaluator::{evaluate, EvalContext};
-use crate::v4::handlers::channel::subscribe::SubscriptionRegistry;
 use crate::v4::handlers::HandlerError;
 use crate::v4::router::{ConnectionInfo, FrameRouter};
 use crate::v4::wire::clearance::Clearance;
-use crate::v4::wire::outbound::OutboundFrame;
 
-/// The seconds of the UTC day that have passed at `time`.
-fn secs_since_midnight(time: crate::v4::clock::WallTime) -> u32 {
-    const NANOS_PER_SEC: u64 = 1_000_000_000;
-    const SECS_PER_DAY: u64 = 86_400;
-    u32::try_from(time.as_nanos() / NANOS_PER_SEC % SECS_PER_DAY).expect("fewer seconds than a day has fit a u32")
-}
-
+/// Hand the event to the application. Returning `Ok` is what acknowledges
+/// it (`channel::deliveries`).
+///
+/// # Errors
+///
+/// Why the event is refused: undecodable, above the session's clearance,
+/// or not taken by the application.
 pub fn handle(
-    subscriptions: &SubscriptionRegistry,
     agreed_clearance: Clearance,
     router: &dyn FrameRouter,
     info: &ConnectionInfo,
-    outbound: &mut Vec<OutboundFrame>,
     payload: &Bytes,
 ) -> Result<(), HandlerError> {
     let publish = codec::decode(payload)?;
-    let event = payload.slice_ref(publish.application_payload);
 
     // A publisher may only emit at or below the clearance its session agreed.
     if publish.sender_clearance > agreed_clearance {
         return Err(HandlerError::ClearanceInsufficient);
     }
 
-    if subscriptions.count() == 0 {
-        // Client mode: deliver unconditionally.
-        router.on_publish(
-            info,
-            uuid::Uuid::nil(),
-            &publish.topic_hash,
-            publish.event_seq,
-            event,
-        )?;
-    } else {
-        // Server mode: match against transport-level subscriptions.
-        let matching_subs = subscriptions.subscriptions_for_topic(&publish.topic_hash);
+    let event = payload.slice_ref(publish.application_payload);
+    router.on_publish(info, &publish.topic_hash, publish.event_seq, publish.sender_clearance, event)?;
+    Ok(())
+}
 
-        let eval_ctx = EvalContext {
-            sender_peer_id: &info.peer_id,
-            sender_clearance: agreed_clearance,
-            frame_body_len: u32::try_from(payload.len()).unwrap_or(u32::MAX),
-            topic_hash: Some(&publish.topic_hash),
-            transfer_id: None,
-            chunk_index: None,
-            wall_clock_secs_since_midnight: secs_since_midnight(crate::v4::clock::wall_now()),
-            event_priority: None,
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fixture::MockRouter;
+    use crate::v4::dispatch::test_helpers::make_test_connection_info;
+    use crate::v4::wire::failure::FailureCode;
+
+    const TOPIC: [u8; 32] = [7; 32];
+
+    fn publish(topic_hash: [u8; 32]) -> Bytes {
+        let publish = codec::DatagramPublishPayload {
+            message_id: uuid::Uuid::from_u128(3),
+            topic_hash,
+            event_seq: 11,
+            event_timestamp_ns: 0,
+            sender_clearance: Clearance::Internal,
+            application_payload: b"event",
         };
-
-        for sub_id in &matching_subs {
-            let conditions = subscriptions.conditions(sub_id);
-            let passes = match conditions {
-                Some(cond) if !cond.is_empty() => {
-                    evaluate(cond, &eval_ctx, 16).unwrap_or(false)
-                }
-                _ => true,
-            };
-
-            if passes {
-                router.on_publish(
-                    info, *sub_id, &publish.topic_hash,
-                    publish.event_seq, event.clone(),
-                )?;
-            }
-        }
+        let mut buf = Vec::new();
+        codec::encode(&publish, &mut buf);
+        buf.into()
     }
 
-    outbound.push(OutboundFrame::ack(publish.message_id));
+    #[test]
+    fn an_event_reaches_the_application_with_its_topic_and_sequence() {
+        let router = MockRouter::new();
+        handle(Clearance::Internal, &*router, &make_test_connection_info(), &publish(TOPIC)).unwrap();
+        let delivered = router.publishes.lock();
+        assert_eq!(delivered.len(), 1);
+        assert_eq!((delivered[0].topic_hash, delivered[0].event_seq, &delivered[0].payload[..]), (TOPIC, 11, &b"event"[..]));
+        assert_eq!(delivered[0].sender_clearance, Clearance::Internal, "with the level it was published at");
+    }
 
-    Ok(())
+    #[test]
+    fn an_event_above_the_sessions_clearance_is_refused_undelivered() {
+        let router = MockRouter::new();
+        let refused = handle(Clearance::Public, &*router, &make_test_connection_info(), &publish(TOPIC));
+        assert!(matches!(refused, Err(HandlerError::ClearanceInsufficient)), "{refused:?}");
+        assert!(router.publishes.lock().is_empty());
+    }
+
+    #[test]
+    fn an_event_the_application_does_not_take_is_refused_with_its_code() {
+        let router = MockRouter::new();
+        *router.refuse_deliveries.lock() = Some(FailureCode::RouteDenied);
+        let refused = handle(Clearance::Internal, &*router, &make_test_connection_info(), &publish(TOPIC));
+        assert!(matches!(refused, Err(HandlerError::Refused(FailureCode::RouteDenied))), "{refused:?}");
+    }
 }

@@ -17,9 +17,9 @@ async fn a_dialler_holding_the_wrong_listener_key_is_refused_and_delivers_nothin
     init_tracing();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("wrong-key.sock");
-    let server = IpcFixture::bind_server(&path, generate_keypair().unwrap(), IpcFixtureConfig::for_test().to_server_config()).await;
+    let server = IpcFixture::bind_server(&path, generate_keypair().unwrap(), IpcFixtureConfig::for_test().to_server_config());
 
-    let another: [u8; 32] = generate_keypair().unwrap().public.try_into().unwrap();
+    let another: [u8; 32] = generate_keypair().unwrap().public.as_slice().try_into().unwrap();
     let dialled = connect(&path, &another, &generate_keypair().unwrap()).await;
 
     assert!(matches!(&dialled, Err(ClientError::Handshake(_))), "{:?}", dialled.err());

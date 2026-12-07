@@ -11,12 +11,16 @@ workspace = true
 
 [features]
 default = []
-bench-harness = ["dep:criterion"]
+# The fixture a test or bench stands a connected pair up with (`fixture`,
+# `v4::dispatch::test_helpers`). Off in a build of the transport itself:
+# the library carries no test double and neither of the fixture's
+# dependencies. This crate's own tests and benches turn it on through the
+# dev-dependency on itself below.
+test-support = ["dep:tempfile", "dep:tracing-subscriber"]
+bench-harness = ["dep:criterion", "test-support"]
 
 [dependencies]
-rekindle-types = { path = "../rekindle-types" }
 rekindle-aead  = { path = "../rekindle-aead", features = ["aegis"] }
-rekindle-hash  = { path = "../rekindle-hash", features = ["sha256-mb"] }
 rekindle-transport-buff = { path = "../rekindle-transport-buff", features = ["tokio"] }
 crossbeam       = "0.8"
 crossbeam-utils = "0.8"
@@ -44,36 +48,19 @@ subtle      = "2"
 static_assertions = "1"
 bitflags = "2"
 libc        = "0.2"
-tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
-tempfile    = "3"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"], optional = true }
+tempfile    = { version = "3", optional = true }
 criterion   = { version = "0.7", optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 io-uring = { git = "https://github.com/usrbinkat/io-uring", rev = "82eac08" }
 
 [dev-dependencies]
-tokio = { workspace = true, features = ["test-util", "macros", "rt-multi-thread"] }
+rekindle-transport-ipc = { path = ".", features = ["test-support"] }
+tokio ={ workspace = true, features = ["test-util", "macros", "rt-multi-thread"] }
 criterion = "0.7"
 futures = "0.3"
 walkdir = "2"
-
-[[bench]]
-name = "v3_crypto_primitives"
-path = "benches/v3/crypto_primitives.rs"
-harness = false
-required-features = ["bench-harness"]
-
-[[bench]]
-name = "v3_socket_e2e"
-path = "benches/v3/socket_e2e.rs"
-harness = false
-required-features = ["bench-harness"]
-
-[[bench]]
-name = "v3_calibrated_floors"
-path = "benches/v3/calibrated_floors.rs"
-harness = false
-required-features = ["bench-harness"]
 
 [[bench]]
 name = "v4_streaming"

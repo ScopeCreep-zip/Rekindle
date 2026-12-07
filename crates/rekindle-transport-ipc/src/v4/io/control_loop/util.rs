@@ -9,9 +9,10 @@ use crate::v4::session::state::SessionState;
 /// Map a SessionOutcome to the application-visible ConnectionPhase.
 pub(crate) fn outcome_to_phase(outcome: &SessionOutcome) -> ConnectionPhase {
     match outcome {
-        SessionOutcome::Closed { .. } => ConnectionPhase::Closed,
-        SessionOutcome::HeartbeatTimeout { .. } => ConnectionPhase::Dead,
-        SessionOutcome::EnvelopeMacFailed { .. }
+        // Ended as a close was asked for, answered or not.
+        SessionOutcome::Closed { .. } | SessionOutcome::DrainTimeout { .. } => ConnectionPhase::Closed,
+        SessionOutcome::HeartbeatTimeout { .. }
+        | SessionOutcome::EnvelopeMacFailed { .. }
         | SessionOutcome::HeaderMacFailed { .. }
         | SessionOutcome::AeadVerificationFailed { .. }
         | SessionOutcome::ReplayDetected { .. }
@@ -23,13 +24,14 @@ pub(crate) fn outcome_to_phase(outcome: &SessionOutcome) -> ConnectionPhase {
         | SessionOutcome::FrameMalformed { .. }
         | SessionOutcome::ChannelError { .. }
         | SessionOutcome::HandlerFatal { .. }
-        | SessionOutcome::NonceExhausted => ConnectionPhase::Dead,
-        SessionOutcome::AuditChainDivergence { .. } => ConnectionPhase::Dead,
-        SessionOutcome::SubstrateReadFailed { .. }
-        | SessionOutcome::ConnectionLost => ConnectionPhase::Dead,
-        SessionOutcome::QuiescenceTimeout { .. } => ConnectionPhase::Closed,
-        SessionOutcome::RotationTimeout => ConnectionPhase::Dead,
-        SessionOutcome::DrainTimeout { .. } => ConnectionPhase::Closed,
+        | SessionOutcome::NonceExhausted
+        | SessionOutcome::AuditChainDivergence { .. }
+        | SessionOutcome::SubstrateReadFailed { .. }
+        | SessionOutcome::SubstrateWriteFailed { .. }
+        | SessionOutcome::SendStalled { .. }
+        | SessionOutcome::WorkerPanicked { .. }
+        | SessionOutcome::ConnectionLost
+        | SessionOutcome::RotationTimeout => ConnectionPhase::Dead,
     }
 }
 
@@ -37,7 +39,7 @@ pub(crate) fn outcome_to_phase(outcome: &SessionOutcome) -> ConnectionPhase {
 pub(crate) fn state_to_phase(state: SessionState) -> ConnectionPhase {
     match state {
         SessionState::Pending | SessionState::Handshaking => ConnectionPhase::Handshaking,
-        SessionState::Established | SessionState::Quiesced => ConnectionPhase::Established,
+        SessionState::Established => ConnectionPhase::Established,
         SessionState::Draining => ConnectionPhase::Draining,
         SessionState::Closed => ConnectionPhase::Closed,
     }
@@ -59,6 +61,9 @@ pub(crate) fn terminate(
         ?old_phase, ?new_phase, ?outcome,
         "terminate: firing on_connection_state_change",
     );
+    // Why first, then that: whoever is told the session is over can
+    // already be told how.
+    router.on_session_ended(info, &outcome);
     router.on_connection_state_change(info, old_phase, new_phase);
     outcome
 }

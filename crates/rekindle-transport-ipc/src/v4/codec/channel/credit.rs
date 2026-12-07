@@ -1,29 +1,27 @@
-//! CHANNEL_CREDIT codec.
+//! CHANNEL_CREDIT codec: a session's receiver grants its sender a higher
+//! limit, and states the window every transfer starts with
+//! (`stream::flow_control`).
 //!
-//! Layout (24): scope (u8) | lane_or_stream_id (u8) | reserved (2) |
-//! credit_bytes (u32) | credit_frames (u32) | reserved (4) |
-//! credit_generation (u64).
+//! Layout (16): session_chunk_limit (u64) | stream_window_chunks (u32) |
+//! reserved (4).
 
 use crate::v4::codec::{decode_exact, CodecError};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CreditPayload {
-    pub scope: u8,
-    pub lane_or_stream_id: u8,
-    pub credit_bytes: u32,
-    pub credit_frames: u32,
-    pub credit_generation: u64,
+    /// How many chunks, of every transfer together, the sender may send
+    /// in the session.
+    pub session_chunk_limit: u64,
+    /// How many chunks of a transfer its sender may send before the
+    /// transfer's first STREAM_CREDIT.
+    pub stream_window_chunks: u32,
 }
 
 /// Append the CREDIT to `buf`.
 pub fn encode(p: &CreditPayload, buf: &mut Vec<u8>) {
-    buf.push(p.scope);
-    buf.push(p.lane_or_stream_id);
-    buf.extend_from_slice(&[0u8; 2]);
-    buf.extend_from_slice(&p.credit_bytes.to_le_bytes());
-    buf.extend_from_slice(&p.credit_frames.to_le_bytes());
+    buf.extend_from_slice(&p.session_chunk_limit.to_le_bytes());
+    buf.extend_from_slice(&p.stream_window_chunks.to_le_bytes());
     buf.extend_from_slice(&[0u8; 4]);
-    buf.extend_from_slice(&p.credit_generation.to_le_bytes());
 }
 
 /// # Errors
@@ -31,18 +29,25 @@ pub fn encode(p: &CreditPayload, buf: &mut Vec<u8>) {
 /// A `CodecError` for a payload that is not exactly one CREDIT.
 pub fn decode(buf: &[u8]) -> Result<CreditPayload, CodecError> {
     decode_exact(buf, |r| {
-        let scope = r.u8("scope")?;
-        let lane_or_stream_id = r.u8("lane_or_stream_id")?;
-        r.reserved("credit_reserved", 2)?;
-        let credit_bytes = r.u32("credit_bytes")?;
-        let credit_frames = r.u32("credit_frames")?;
+        let session_chunk_limit = r.u64("session_chunk_limit")?;
+        let stream_window_chunks = r.u32("stream_window_chunks")?;
         r.reserved("credit_reserved", 4)?;
-        Ok(CreditPayload {
-            scope,
-            lane_or_stream_id,
-            credit_bytes,
-            credit_frames,
-            credit_generation: r.u64("credit_generation")?,
-        })
+        Ok(CreditPayload { session_chunk_limit, stream_window_chunks })
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_grant_round_trips_and_its_reserved_bytes_are_zero() {
+        let credit = CreditPayload { session_chunk_limit: 1 << 40, stream_window_chunks: 9 };
+        let mut buf = Vec::new();
+        encode(&credit, &mut buf);
+        assert_eq!(buf.len(), 16);
+        assert_eq!(decode(&buf), Ok(credit));
+        buf[15] = 1;
+        assert!(decode(&buf).is_err());
+    }
 }

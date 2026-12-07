@@ -147,10 +147,7 @@ pub fn evaluate(
             established.iter()
                 .find(|(id, _)| {
                     id.contains(&format!("/{}", rule.bound_op))
-                        && match &subject_size {
-                            Some(s) => extract_condition(id, "size").as_deref() == Some(s),
-                            None => true,
-                        }
+                        && subject_size.is_none_or(|size| extract_condition(id, "size") == Some(size))
                 })
                 .map(|(_, v)| *v)
         };

@@ -18,7 +18,6 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 
-use crate::v4::audit::chain::LinkInput;
 use crate::v4::audit::replay_filter::ReplayFilter;
 use crate::v4::codec::envelope::{self, EnvelopeInfo, EnvelopeError};
 use crate::v4::codec::header::{self, StreamHeaderInfo};
@@ -28,7 +27,7 @@ use crate::v4::wire::envelope::flags as env_flags;
 use crate::v4::wire::lane::Lane;
 
 /// Every possible failure from the inbound pipeline.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
 pub enum DecodeError {
     EnvelopeMacFailed,
     WireVersionUnsupported(u8),
@@ -68,8 +67,29 @@ impl From<EnvelopeError> for DecodeError {
 pub struct DecodedFrame {
     pub envelope: EnvelopeInfo,
     pub header: Option<StreamHeaderInfo>,
-    /// The frame's plaintext: a view of the buffer its body arrived in.
+    /// The frame's plaintext: a view of the buffer its body arrived in,
+    /// which is scrubbed when the last view of it is let go
+    /// ([`Scrubbed`]).
     pub plaintext: Bytes,
+}
+
+/// The buffer a frame's body arrived in and was opened in: scrubbed when
+/// dropped, which is when the last holder of the frame's plaintext (a
+/// handler, the application's router, whatever the application kept a
+/// payload in) lets go of it. What a peer sends may be a secret, and is
+/// not left in memory the allocator hands out again.
+struct Scrubbed(Vec<u8>);
+
+impl AsRef<[u8]> for Scrubbed {
+    fn as_ref(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+impl Drop for Scrubbed {
+    fn drop(&mut self) {
+        zeroize::Zeroize::zeroize(&mut self.0);
+    }
 }
 
 /// Inbound frame verification and decryption.
@@ -132,10 +152,7 @@ impl FrameDecoder {
         Ok(info)
     }
 
-    /// Authenticate a 32-byte envelope with the keys of the epoch it names,
-    /// changing nothing: no replay filter, no epoch tracking. The live path
-    /// ([`Self::verify_envelope`]) and a replayed packet's verification
-    /// ([`Self::verify_replayed`]) both start here.
+    /// Authenticate a 32-byte envelope with the keys of the epoch it names.
     ///
     /// # Errors
     ///
@@ -155,34 +172,6 @@ impl FrameDecoder {
             tracing::error!(epoch, current = self.current_epoch, ?error, "envelope refused");
             error.into()
         })
-    }
-
-    /// Verify a whole packet the peer replays (AUDIT_REPLAY) exactly as the
-    /// live path would have, under the keys of the epoch its envelope
-    /// names: envelope MAC, then header MAC and AEAD. The replay filter and
-    /// sequence order are not applied; a replayed packet carries its
-    /// original, older sequence. Gives the packet's envelope and its audit
-    /// link, taken over the bytes that verified.
-    ///
-    /// The packet stays in the replay frame it arrived in, so its body is
-    /// copied once to be opened; the plaintext is dropped. A replayed frame
-    /// repairs the chain, it is not delivered again.
-    ///
-    /// # Errors
-    ///
-    /// `BodyTooShort` for bytes shorter than an envelope or a body other
-    /// than the length its envelope names; the first check the packet
-    /// fails otherwise.
-    pub fn verify_replayed(&self, packet: &[u8]) -> Result<(EnvelopeInfo, LinkInput), DecodeError> {
-        let short = || DecodeError::BodyTooShort { lane: Lane::Audit, body_len: packet.len() };
-        let (envelope_bytes, body) = packet.split_first_chunk::<ENVELOPE_LEN>().ok_or_else(short)?;
-        let info = self.authenticate_envelope(envelope_bytes)?;
-        if u32::try_from(body.len()).ok() != Some(info.body_len) {
-            return Err(short());
-        }
-        let link = LinkInput::of_frame(&info, envelope_bytes, body);
-        self.open(envelope_bytes, &info, &mut body.to_vec())?;
-        Ok((info, link))
     }
 
     /// Verify and decrypt `body` where it lies: the frame's stream header,
@@ -223,10 +212,12 @@ impl FrameDecoder {
         &self,
         envelope_bytes: &[u8; ENVELOPE_LEN],
         envelope_info: &EnvelopeInfo,
-        mut body: Vec<u8>,
+        body: Vec<u8>,
     ) -> Result<DecodedFrame, DecodeError> {
-        let (header, plaintext) = self.open(envelope_bytes, envelope_info, &mut body)?;
-        Ok(DecodedFrame { envelope: *envelope_info, header, plaintext: Bytes::from(body).slice(plaintext) })
+        // Its buffer's from here, whichever way this returns.
+        let mut body = Scrubbed(body);
+        let (header, plaintext) = self.open(envelope_bytes, envelope_info, &mut body.0)?;
+        Ok(DecodedFrame { envelope: *envelope_info, header, plaintext: Bytes::from_owner(body).slice(plaintext) })
     }
 
     /// One-shot: verify envelope + decode body.

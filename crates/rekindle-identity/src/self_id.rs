@@ -194,7 +194,7 @@ impl SelfIdentity {
         let dh_public = originated.dh_public;
         let x25519_seed = blake3::derive_key(derivation_tags::DH_FROM_SEED, originated.seed.expose());
         let network = NetworkAddr::new(profile_key)?;
-        let social = SocialProfile::with_cached_name(display_name.map(|s| s.to_owned()));
+        let social = SocialProfile::with_cached_name(display_name.map(str::to_owned));
 
         Ok(OriginationResult {
             originated,
@@ -238,9 +238,14 @@ impl SelfIdentity {
     }
 
     /// Convenience: the current rotation epoch.
-    /// At origination this is ORIGIN (0).
+    /// At origination this is ORIGIN (0), and nothing here rotates an
+    /// identity: every `SelfIdentity` is at its origin epoch.
+    #[expect(
+        clippy::unused_self,
+        reason = "an identity's epoch is the identity's, asked of it; no SelfIdentity records a rotation, so every one answers ORIGIN"
+    )]
     pub fn epoch(&self) -> RotationEpoch {
-        RotationEpoch::ORIGIN // TODO: track rotation epoch in SelfIdentity
+        RotationEpoch::ORIGIN
     }
 
     // ── Own verification state ─────────────────────────────────

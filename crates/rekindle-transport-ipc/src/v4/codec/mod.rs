@@ -34,8 +34,86 @@ pub enum CodecError {
     Invalid { field: &'static str, value: u64 },
     /// A text field is not UTF-8.
     InvalidUtf8 { field: &'static str },
-    /// `field` is `len` long, more than its length prefix can carry.
+    /// `field` is `len` long, more than its length prefix or its type
+    /// carries.
     TooLong { field: &'static str, len: usize },
+}
+
+/// The text a refusal or an error carries for whoever is told why: UTF-8,
+/// at most [`Detail::MAX`] bytes. Longer text is cut at a character
+/// boundary when the detail is made, so a frame carrying one always
+/// encodes, and a decoded one is never longer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Detail<'a>(&'a str);
+
+impl<'a> Detail<'a> {
+    /// The most bytes a detail carries.
+    pub const MAX: usize = 1024;
+
+    /// `text`, or as much of its start as a detail carries.
+    #[must_use]
+    pub fn of(text: &'a str) -> Self {
+        let mut end = text.len().min(Self::MAX);
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        Self(&text[..end])
+    }
+
+    #[must_use]
+    pub fn as_str(self) -> &'a str {
+        self.0
+    }
+
+    /// The length prefix: a detail's length fits it by `MAX`.
+    fn len_prefix(self) -> [u8; 4] {
+        u32::try_from(self.0.len()).expect("a detail is at most Detail::MAX bytes").to_le_bytes()
+    }
+}
+
+impl std::fmt::Display for Detail<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.0)
+    }
+}
+
+/// The bytes of one hash in a [`HashList`].
+pub const HASH_LEN: usize = 32;
+
+/// A list of 32-byte hashes as a frame carries it: the hashes end to end.
+/// It borrows either way, the frame it was decoded from or the sender's
+/// own array, so neither side allocates for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct HashList<'a>(&'a [u8]);
+
+impl<'a> HashList<'a> {
+    /// The list of `hashes`.
+    #[must_use]
+    pub fn of(hashes: &'a [[u8; HASH_LEN]]) -> Self {
+        Self(hashes.as_flattened())
+    }
+
+    /// How many hashes the list holds.
+    #[must_use]
+    pub fn len(self) -> usize {
+        self.0.len() / HASH_LEN
+    }
+
+    #[must_use]
+    pub fn is_empty(self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// The hashes, in order.
+    pub fn iter(self) -> impl ExactSizeIterator<Item = [u8; HASH_LEN]> + 'a {
+        self.0.chunks_exact(HASH_LEN).map(|hash| hash.try_into().expect("chunks of HASH_LEN bytes"))
+    }
+
+    /// The list's bytes, as a frame carries them.
+    #[must_use]
+    pub fn as_bytes(self) -> &'a [u8] {
+        self.0
+    }
 }
 
 impl std::fmt::Display for CodecError {
@@ -141,29 +219,14 @@ impl<'a> Reader<'a> {
         aead::from_wire_code(byte).ok_or(CodecError::Invalid { field, value: u64::from(byte) })
     }
 
-    /// A `u32` failure code.
+    /// A `u32` failure code. Every value is one (`wire::failure`): a frame
+    /// is not refused for a code this end has no name for.
     ///
     /// # Errors
     ///
-    /// `Truncated`, or `Invalid` for an unknown code.
+    /// `Truncated`.
     pub fn failure_code(&mut self, field: &'static str) -> Result<crate::v4::wire::failure::FailureCode, CodecError> {
-        let value = self.u32(field)?;
-        crate::v4::wire::failure::FailureCode::try_from(value)
-            .map_err(|_| CodecError::Invalid { field, value: u64::from(value) })
-    }
-
-    /// A `u32` reason: zero for none, else a failure code.
-    ///
-    /// # Errors
-    ///
-    /// `Truncated`, or `Invalid` for an unknown non-zero code.
-    pub fn reason(&mut self, field: &'static str) -> Result<Option<crate::v4::wire::failure::FailureCode>, CodecError> {
-        match self.u32(field)? {
-            0 => Ok(None),
-            value => crate::v4::wire::failure::FailureCode::try_from(value)
-                .map(Some)
-                .map_err(|_| CodecError::Invalid { field, value: u64::from(value) }),
-        }
+        self.u32(field).map(crate::v4::wire::failure::FailureCode::from)
     }
 
     /// A 16-byte UUID.
@@ -204,6 +267,28 @@ impl<'a> Reader<'a> {
     /// `Truncated`, or `InvalidUtf8`.
     pub fn text(&mut self, field: &'static str, len: u64) -> Result<&'a str, CodecError> {
         std::str::from_utf8(self.sized(field, len)?).map_err(|_| CodecError::InvalidUtf8 { field })
+    }
+
+    /// `len` bytes of a [`Detail`].
+    ///
+    /// # Errors
+    ///
+    /// `TooLong` beyond `Detail::MAX`, `Truncated`, or `InvalidUtf8`.
+    pub fn detail(&mut self, field: &'static str, len: u32) -> Result<Detail<'a>, CodecError> {
+        let len = u64::from(len);
+        if len > Detail::MAX as u64 {
+            return Err(CodecError::TooLong { field, len: usize::try_from(len).unwrap_or(usize::MAX) });
+        }
+        self.text(field, len).map(Detail)
+    }
+
+    /// `count` hashes of `field`, left where they lie.
+    ///
+    /// # Errors
+    ///
+    /// `Truncated` when fewer remain.
+    pub fn hashes(&mut self, field: &'static str, count: u32) -> Result<HashList<'a>, CodecError> {
+        self.sized(field, u64::from(count) * HASH_LEN as u64).map(HashList)
     }
 
     /// A wire `count` of `element_len`-byte elements of `field`, checked to
@@ -273,29 +358,14 @@ pub fn decode_exact<'a, T>(
     }
 }
 
-/// Read a payload's leading fields with `read`, leaving the rest undecoded:
-/// for a field needed where the whole payload is not (the id a refusal
-/// names, the request a reply answers).
-///
-/// # Errors
-///
-/// What `read` returns.
-pub fn decode_prefix<'a, T>(
-    payload: &'a [u8],
-    read: impl FnOnce(&mut Reader<'a>) -> Result<T, CodecError>,
-) -> Result<T, CodecError> {
-    read(&mut Reader { rest: payload })
-}
-
 /// Append a failure code's wire value.
 pub(crate) fn write_failure_code(buf: &mut Vec<u8>, code: crate::v4::wire::failure::FailureCode) {
     buf.extend_from_slice(&u32::from(code).to_le_bytes());
 }
 
-/// Append a reason: zero for none, else the failure code's wire value (no
-/// failure code is zero).
-pub(crate) fn write_reason(buf: &mut Vec<u8>, reason: Option<crate::v4::wire::failure::FailureCode>) {
-    buf.extend_from_slice(&reason.map_or(0, u32::from).to_le_bytes());
+/// Append a detail's `u32` length prefix.
+pub(crate) fn write_detail_len(buf: &mut Vec<u8>, detail: Detail<'_>) {
+    buf.extend_from_slice(&detail.len_prefix());
 }
 
 /// Append `len` as a little-endian `u32` length prefix of `field`.
@@ -347,12 +417,28 @@ mod tests {
     }
 
     #[test]
+    fn a_detail_is_cut_at_a_character_boundary_and_a_longer_one_is_refused() {
+        assert_eq!(Detail::of("why").as_str(), "why");
+        // A two-byte character straddling the bound is left out whole.
+        let long = format!("{}é", "a".repeat(Detail::MAX - 1));
+        assert_eq!(Detail::of(&long).as_str(), &long[..Detail::MAX - 1]);
+
+        let within = "b".repeat(Detail::MAX);
+        let len = u32::try_from(within.len()).unwrap();
+        assert_eq!(decode_exact(within.as_bytes(), |r| r.detail("detail", len)).map(Detail::as_str), Ok(within.as_str()));
+        assert_eq!(
+            decode_exact(long.as_bytes(), |r| r.detail("detail", len + 1)),
+            Err(CodecError::TooLong { field: "detail", len: Detail::MAX + 1 })
+        );
+    }
+
+    #[test]
     fn an_oversize_length_is_refused_not_panicked() {
         let mut buf = Vec::new();
         assert_eq!(
             write_u16_len(&mut buf, "topic", usize::from(u16::MAX) + 1),
             Err(CodecError::TooLong { field: "topic", len: usize::from(u16::MAX) + 1 })
         );
-        assert!(buf.is_empty());
+        assert_eq!(buf, [0u8; 0]);
     }
 }

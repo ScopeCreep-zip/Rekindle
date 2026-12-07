@@ -5,7 +5,7 @@
 //! ```text
 //! read task (io_uring)
 //!   ├─► lane::control::run  — Channel + Datagram, heartbeat, lifecycle
-//!   ├─► lane::data::run     — Stream, bulk decrypt, FIN tracking
+//!   ├─► lane::data::run     — Stream, bulk decrypt, transfer credit
 //!   ├─► lane::audit::run    — Audit
 //!   └─► lane::handoff::run  — Streaming (arena, DMA-BUF)
 //!         │
@@ -18,13 +18,12 @@
 
 pub(crate) mod audit_reorder;
 pub(crate) mod audit_merge;
-pub(crate) mod fin;
 pub(crate) mod heartbeat;
 pub(crate) mod util;
 pub(crate) mod shared_state;
 pub(crate) mod lane;
 
-use crate::v4::io::lane_channels::PlaintextBuf;
+use crate::v4::stream::flow_control::{EndHeld, HeldBuf};
 use crate::v4::wire::constants::ENVELOPE_LEN;
 use crate::v4::wire::frame_class::FrameClass;
 use crate::v4::wire::frame_kind::{ChannelKind, FrameType, UnknownFrameType};
@@ -108,26 +107,53 @@ pub struct VerifiedFrame {
     /// The frame's inbound audit link (`LinkInput::of_frame`), taken by the
     /// read task while the wire bytes are in cache.
     pub audit_link: crate::v4::audit::chain::LinkInput,
-    /// The links of the packets an AUDIT_REPLAY carries, each verified by
-    /// the read task, which alone holds the keys
-    /// (`audit::replay::verified_links`); none for every other frame.
-    pub replayed: Option<std::sync::Arc<[crate::v4::audit::chain::LinkInput]>>,
 }
 
-pub enum ReadSignal {
-    Frame(VerifiedFrame),
-    Finished(SessionOutcome),
-}
 
 /// Inbound bulk delivery, from the Data lane to the application's bulk
 /// channel: a transfer's chunks in index order, then exactly one end,
-/// `Complete` or `Failed`.
+/// `Complete` or `Failed`. Between its chunks and its end a transfer may
+/// be `Suspended`, any number of times: its chunks then go on from where
+/// they stopped, on whichever stream its sender continues it, or its end
+/// is `Failed` when nobody continues it in time.
+///
+/// The channel has no capacity of its own, so the Data lane never waits
+/// on the application; what it holds is bounded by what each signal
+/// carries. A chunk is held against its sender's credit until dropped
+/// (`stream::flow_control`), so no more are queued than the session's
+/// window and the early chunks of its streams; an end counts against the
+/// transfers the session opens until it is dropped
+/// (`config::Queues::inbound_transfers`).
 pub enum BulkDataSignal {
-    Chunk { stream_id: u8, chunk_index: u32, data: PlaintextBuf },
-    Complete { stream_id: u8, transfer_id: uuid::Uuid, total_bytes: u64, total_chunks: u32 },
+    /// A chunk of the transfer `transfer_id`, announced as
+    /// `announced_bytes` in all: what its application needs to make room
+    /// for the whole of it once. A transfer continued after a suspension
+    /// goes on at the chunk after the last it delivered, and its stream
+    /// may be another than before.
+    Chunk { stream_id: u8, transfer_id: uuid::Uuid, chunk_index: u32, announced_bytes: u64, data: HeldBuf },
+    Complete { stream_id: u8, transfer_id: uuid::Uuid, total_bytes: u64, total_chunks: u32, end: EndHeld },
+    /// The transfer was interrupted (its sender stopped, or the session
+    /// ended) and is kept for its sender to continue: `held` is what was
+    /// delivered of it, which its application keeps to have the transfer
+    /// when it completes. Not an end: the transfer's chunks go on, or its
+    /// `Failed` follows.
+    Suspended { stream_id: u8, transfer_id: uuid::Uuid, held: crate::v4::stream::resume::Held },
     /// The transfer ended without completing; the chunks delivered for it
     /// are not the transfer.
-    Failed { stream_id: u8, transfer_id: uuid::Uuid, reason: &'static str },
+    Failed { stream_id: u8, transfer_id: uuid::Uuid, reason: &'static str, end: EndHeld },
+}
+
+impl BulkDataSignal {
+    /// The stream whose transfer the signal is a step of.
+    #[must_use]
+    pub fn stream_id(&self) -> u8 {
+        match self {
+            Self::Chunk { stream_id, .. }
+            | Self::Complete { stream_id, .. }
+            | Self::Suspended { stream_id, .. }
+            | Self::Failed { stream_id, .. } => *stream_id,
+        }
+    }
 }
 
 /// Write task error.
@@ -142,16 +168,17 @@ impl From<std::io::Error> for WriteError {
 
 // ── Per-lane inbound channels for read task demux ──────────────
 
-pub const CONTROL_CHANNEL_CAPACITY: usize = 64;
-pub const DATA_CHANNEL_CAPACITY: usize = 256;
-pub const AUDIT_CHANNEL_CAPACITY: usize = 64;
-pub const HANDOFF_CHANNEL_CAPACITY: usize = 1024;
-
+/// The read task's ends of the lanes' inbound channels. Every lane learns
+/// that the read task has ended the same way, by its channel closing after
+/// the last frame; why it ended is the Control lane's to judge, and is
+/// left for it in `ended` before the channels close.
 pub struct LaneInboundChannels {
-    pub control_tx: tokio::sync::mpsc::Sender<ReadSignal>,
-    pub data_tx: tokio::sync::mpsc::Sender<ReadSignal>,
-    pub audit_tx: tokio::sync::mpsc::Sender<ReadSignal>,
-    pub handoff_tx: tokio::sync::mpsc::Sender<ReadSignal>,
+    pub control_tx: tokio::sync::mpsc::Sender<VerifiedFrame>,
+    pub data_tx: tokio::sync::mpsc::Sender<VerifiedFrame>,
+    pub audit_tx: tokio::sync::mpsc::Sender<VerifiedFrame>,
+    pub handoff_tx: tokio::sync::mpsc::Sender<VerifiedFrame>,
+    /// Why the read task ended, when the reason is the session's.
+    pub ended: tokio::sync::oneshot::Sender<SessionOutcome>,
 }
 
 pub struct LaneInboundReceivers {
@@ -159,24 +186,35 @@ pub struct LaneInboundReceivers {
     pub data_rx: LaneInbox,
     pub audit_rx: LaneInbox,
     pub handoff_rx: LaneInbox,
+    /// Why the read task ended: there by the time the Control lane's inbox
+    /// has closed, or never (the read task ended because a lane did).
+    pub read_ended: tokio::sync::oneshot::Receiver<SessionOutcome>,
 }
 
 /// A lane's end of its inbound channel. Taking a frame makes room in the
 /// channel, and the lane ending closes it: the read task, which may hold
 /// frames for the lane or wait on it, is told of both (`io::wake`).
 pub struct LaneInbox {
-    frames: tokio::sync::mpsc::Receiver<ReadSignal>,
+    frames: tokio::sync::mpsc::Receiver<VerifiedFrame>,
     wake: std::sync::Arc<super::wake::ReadWake>,
 }
 
 impl LaneInbox {
-    /// The next of the lane's frames, or the read task's end; `None` once
-    /// the read task has gone. Cancel-safe: nothing is awaited after the
-    /// frame is taken.
-    pub async fn recv(&mut self) -> Option<ReadSignal> {
+    /// The next of the lane's frames; `None` once the read task has ended
+    /// and every frame it delivered is taken. Cancel-safe: nothing is
+    /// awaited after the frame is taken.
+    pub async fn recv(&mut self) -> Option<VerifiedFrame> {
         let signal = self.frames.recv().await;
         self.wake.raise();
         signal
+    }
+
+    /// Whether no frame waits to be taken now. The read task may deliver
+    /// one the next instant: this says what the lane has in hand, not
+    /// what the peer has sent.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.frames.is_empty()
     }
 }
 
@@ -188,19 +226,24 @@ impl Drop for LaneInbox {
     }
 }
 
-/// The four lanes' inbound channels; `wake` is the read task's.
-pub(crate) fn create_lane_inbound_channels(wake: &std::sync::Arc<super::wake::ReadWake>) -> (LaneInboundChannels, LaneInboundReceivers) {
+/// The four lanes' inbound channels, each of its depth in `opened`
+/// (`config::Queues::opened`); `wake` is the read task's.
+pub(crate) fn create_lane_inbound_channels(
+    wake: &std::sync::Arc<super::wake::ReadWake>,
+    opened: crate::v4::config::PerLane,
+) -> (LaneInboundChannels, LaneInboundReceivers) {
     let channel = |capacity| {
         let (tx, frames) = tokio::sync::mpsc::channel(capacity);
         (tx, LaneInbox { frames, wake: std::sync::Arc::clone(wake) })
     };
-    let (control_tx, control_rx) = channel(CONTROL_CHANNEL_CAPACITY);
-    let (data_tx, data_rx) = channel(DATA_CHANNEL_CAPACITY);
-    let (audit_tx, audit_rx) = channel(AUDIT_CHANNEL_CAPACITY);
-    let (handoff_tx, handoff_rx) = channel(HANDOFF_CHANNEL_CAPACITY);
+    let (control_tx, control_rx) = channel(opened.control);
+    let (data_tx, data_rx) = channel(opened.data);
+    let (audit_tx, audit_rx) = channel(opened.audit);
+    let (handoff_tx, handoff_rx) = channel(opened.handoff);
+    let (ended, read_ended) = tokio::sync::oneshot::channel();
 
     (
-        LaneInboundChannels { control_tx, data_tx, audit_tx, handoff_tx },
-        LaneInboundReceivers { control_rx, data_rx, audit_rx, handoff_rx },
+        LaneInboundChannels { control_tx, data_tx, audit_tx, handoff_tx, ended },
+        LaneInboundReceivers { control_rx, data_rx, audit_rx, handoff_rx, read_ended },
     )
 }

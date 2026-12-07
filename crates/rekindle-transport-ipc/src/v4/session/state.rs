@@ -7,7 +7,6 @@ pub enum SessionState {
     Pending,
     Handshaking,
     Established,
-    Quiesced,
     Draining,
     Closed,
 }
@@ -18,9 +17,6 @@ pub enum SessionEvent {
     HelloAckValid,
     GoodbyeSent,
     GoodbyeReceived,
-    QuiesceAcked,
-    QuiescenceTimeout,
-    ResumeAcked,
     HeartbeatTimeout,
     AeadFailed,
     EmacFailed,
@@ -47,7 +43,6 @@ impl SessionEvent {
         &[
             Self::SubstrateConnected, Self::HelloAckValid,
             Self::GoodbyeSent, Self::GoodbyeReceived,
-            Self::QuiesceAcked, Self::QuiescenceTimeout, Self::ResumeAcked,
             Self::HeartbeatTimeout, Self::AeadFailed, Self::EmacFailed,
             Self::HeaderMacFailed, Self::SubstrateEof, Self::SubstrateError,
             Self::ChannelErrorReceived, Self::ReplayDetected,
@@ -74,7 +69,8 @@ impl std::fmt::Display for SessionTransitionError {
 }
 
 impl SessionState {
-    pub fn is_terminal(&self) -> bool {
+    #[must_use]
+    pub fn is_terminal(self) -> bool {
         matches!(self, Self::Closed)
     }
 
@@ -102,14 +98,15 @@ impl SessionState {
         match (self, event) {
             (S::Pending, E::SubstrateConnected) => Ok(S::Handshaking),
 
-            (S::Handshaking, E::HelloAckValid) | (S::Quiesced, E::ResumeAcked) => Ok(S::Established),
+            (S::Handshaking, E::HelloAckValid) => Ok(S::Established),
 
-            (S::Established, E::GoodbyeSent | E::GoodbyeReceived) => Ok(S::Draining),
-            // Bidirectional shutdown: we sent GOODBYE (→ Draining), then
-            // receive the peer's GOODBYE. Stay in Draining — both sides
-            // have now sent GOODBYE, awaiting mutual GOODBYE_ACK.
-            (S::Draining, E::GoodbyeReceived) => Ok(S::Draining),
-            (S::Established, E::QuiesceAcked) => Ok(S::Quiesced),
+            // A GOODBYE either way starts the drain. One received while
+            // draining (this end said GOODBYE first, then the peer did)
+            // leaves it draining: both have said it, and each awaits the
+            // other's GOODBYE_ACK.
+            (S::Established, E::GoodbyeSent | E::GoodbyeReceived) | (S::Draining, E::GoodbyeReceived) => {
+                Ok(S::Draining)
+            }
 
             (S::Handshaking, E::HandshakeTimeout | E::HandshakeNoiseFailed
                 | E::PeerUnregistered | E::CapabilityMismatch
@@ -118,7 +115,6 @@ impl SessionState {
                 | E::HeaderMacFailed | E::SubstrateEof | E::SubstrateError
                 | E::ChannelErrorReceived | E::ReplayDetected | E::AuditChainDivergence
                 | E::FrameClassUnknown | E::LaneUnknown | E::ReservedBitSet)
-            | (S::Quiesced, E::QuiescenceTimeout | E::SubstrateEof | E::SubstrateError)
             | (S::Draining, E::BothGoodbyeAcked | E::DrainTimeout) => Ok(S::Closed),
 
             _ => Err(err()),
@@ -136,16 +132,16 @@ enum Standing {
     Liveness,
     /// Closes the session: GOODBYE and its acknowledgement.
     Closing,
-    /// Quiesces the session: QUIESCE and its acknowledgement.
-    Quiescing,
-    /// Resumes a quiesced session: RESUME and its acknowledgement.
-    Resuming,
     /// Acknowledges frames already sent: CHANNEL_ACK.
     Acknowledgement,
     /// Commits the audit chain: AUDIT_CHECKPOINT.
     Checkpoint,
     /// Opens a stream: STREAM_OPEN.
     StreamOpen,
+    /// Grants credit for transfers: CHANNEL_CREDIT, STREAM_CREDIT. A
+    /// receiver grants whenever its application lets go of what it holds,
+    /// whatever the session is doing.
+    Credit,
     /// Everything a session carries once established.
     Traffic,
 }
@@ -159,13 +155,9 @@ fn standing(frame: FrameType) -> Standing {
             C::Hello | C::HelloAck => Standing::Handshake,
             C::Ping | C::Pong => Standing::Liveness,
             C::Goodbye | C::GoodbyeAck => Standing::Closing,
-            C::Quiesce | C::QuiesceAck => Standing::Quiescing,
-            C::Resume | C::ResumeAck => Standing::Resuming,
             C::Ack => Standing::Acknowledgement,
+            C::Credit => Standing::Credit,
             C::Nack
-            | C::Credit
-            | C::Backpressure
-            | C::BackpressureClear
             | C::RotateInit
             | C::RotateCommit
             | C::Revoke
@@ -174,31 +166,24 @@ fn standing(frame: FrameType) -> Standing {
             | C::SubscribeAck
             | C::SubscribeDeny
             | C::Unsubscribe
-            | C::UnsubscribeAck
-            | C::ConditionsUpdate
-            | C::CapabilitiesQuery
-            | C::CapabilitiesReply
-            | C::SidechannelCredit => Standing::Traffic,
+            | C::UnsubscribeAck => Standing::Traffic,
         },
         FrameType::Stream(kind) => match kind {
             StreamKind::Open => Standing::StreamOpen,
+            StreamKind::Credit => Standing::Credit,
             StreamKind::Payload
-            | StreamKind::Fault
-            | StreamKind::Fin
             | StreamKind::Ack
             | StreamKind::Nack
             | StreamKind::Reset
             | StreamKind::Cancel
-            | StreamKind::CancelAck
+            | StreamKind::Held
             | StreamKind::Resume
             | StreamKind::ResumeDeny
-            | StreamKind::Credit
-            | StreamKind::Reference
-            | StreamKind::Sack => Standing::Traffic,
+            | StreamKind::Reference => Standing::Traffic,
         },
         FrameType::Audit(kind) => match kind {
             AuditKind::Checkpoint => Standing::Checkpoint,
-            AuditKind::Query | AuditKind::Proof | AuditKind::Gap | AuditKind::Replay => Standing::Traffic,
+            AuditKind::Query | AuditKind::Gap | AuditKind::Replay => Standing::Traffic,
         },
         FrameType::Datagram(_) | FrameType::Handoff(_) => Standing::Traffic,
     }
@@ -214,13 +199,9 @@ impl SessionState {
             Self::Pending | Self::Closed => false,
             Self::Handshaking => standing == F::Handshake,
             Self::Established => standing != F::Handshake,
-            Self::Quiesced => match standing {
-                F::Liveness | F::Resuming => true,
-                F::Handshake | F::Closing | F::Quiescing | F::Acknowledgement | F::Checkpoint | F::StreamOpen | F::Traffic => false,
-            },
             Self::Draining => match standing {
-                F::Liveness | F::Acknowledgement | F::Closing | F::Checkpoint => true,
-                F::Handshake | F::Quiescing | F::Resuming | F::StreamOpen | F::Traffic => false,
+                F::Liveness | F::Acknowledgement | F::Closing | F::Checkpoint | F::Credit => true,
+                F::Handshake | F::StreamOpen | F::Traffic => false,
             },
         }
     }
@@ -237,8 +218,8 @@ mod tests {
 
     #[test]
     fn nothing_is_taken_before_the_handshake_or_after_the_close() {
-        assert!(taken(SessionState::Pending).is_empty());
-        assert!(taken(SessionState::Closed).is_empty());
+        assert_eq!(taken(SessionState::Pending), Vec::new());
+        assert_eq!(taken(SessionState::Closed), Vec::new());
     }
 
     #[test]
@@ -251,29 +232,15 @@ mod tests {
     }
 
     #[test]
-    fn a_key_rotation_is_traffic_refused_once_the_session_is_closing_or_quiesced() {
+    fn a_key_rotation_is_traffic_refused_once_the_session_is_closing() {
         for rotation in [FrameType::Channel(ChannelKind::RotateInit), FrameType::Channel(ChannelKind::RotateCommit)] {
             assert!(SessionState::Established.allows(rotation));
             assert!(!SessionState::Draining.allows(rotation));
-            assert!(!SessionState::Quiesced.allows(rotation));
         }
     }
 
     #[test]
-    fn a_quiesced_session_takes_heartbeats_and_its_resume() {
-        assert_eq!(
-            taken(SessionState::Quiesced),
-            [
-                FrameType::Channel(ChannelKind::Ping),
-                FrameType::Channel(ChannelKind::Pong),
-                FrameType::Channel(ChannelKind::Resume),
-                FrameType::Channel(ChannelKind::ResumeAck),
-            ]
-        );
-    }
-
-    #[test]
-    fn a_draining_session_takes_heartbeats_acknowledgements_goodbyes_and_checkpoints() {
+    fn a_draining_session_takes_heartbeats_acknowledgements_credit_goodbyes_and_checkpoints() {
         assert_eq!(
             taken(SessionState::Draining),
             [
@@ -282,6 +249,8 @@ mod tests {
                 FrameType::Channel(ChannelKind::Ping),
                 FrameType::Channel(ChannelKind::Pong),
                 FrameType::Channel(ChannelKind::Ack),
+                FrameType::Channel(ChannelKind::Credit),
+                FrameType::Stream(StreamKind::Credit),
                 FrameType::Audit(AuditKind::Checkpoint),
             ]
         );

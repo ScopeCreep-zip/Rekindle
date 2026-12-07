@@ -148,7 +148,7 @@ struct Sent {
     /// taken, when its first send was submitted (`NEVER` between buffers)
     /// and when the socket last took any of it.
     buffer_len: AtomicU64,
-    buffer_sent: AtomicU64,
+    buffer_taken: AtomicU64,
     buffer_started: AtomicU64,
     last_send: AtomicU64,
 }
@@ -182,7 +182,7 @@ impl IoProgress {
                 bytes: zero(),
                 buffers: zero(),
                 buffer_len: zero(),
-                buffer_sent: zero(),
+                buffer_taken: zero(),
                 buffer_started: never(),
                 last_send: at_setup(),
             }),
@@ -196,29 +196,29 @@ impl IoProgress {
     /// The read task runs on the calling thread, from now.
     pub fn reading_on_this_thread(&self) {
         self.0.reader.store(current_thread(), Ordering::Release);
-        self.0.reader_started.store(self.now(), Ordering::Release);
+        self.0.reader_started.store(Self::now(), Ordering::Release);
     }
 
     /// The write task runs on the calling thread, from now.
     pub fn writing_on_this_thread(&self) {
         self.0.writer.store(current_thread(), Ordering::Release);
-        self.0.writer_started.store(self.now(), Ordering::Release);
+        self.0.writer_started.store(Self::now(), Ordering::Release);
     }
 
     /// `at` as the fields hold an instant: its nanosecond count, below the
     /// value that stands for a time that has not happened.
-    fn at(&self, at: Instant) -> u64 {
+    fn at(at: Instant) -> u64 {
         at.as_nanos().min(NEVER - 1)
     }
 
     /// The instant a task records its own progress at: the I/O tasks are
     /// where this connection meets the clock.
-    fn now(&self) -> u64 {
-        self.at(crate::v4::clock::now())
+    fn now() -> u64 {
+        Self::at(crate::v4::clock::now())
     }
 
     /// How long ago `at` was; `None` for a time that has not happened.
-    fn ago(&self, now: u64, at: &AtomicU64) -> Option<Duration> {
+    fn ago(now: u64, at: &AtomicU64) -> Option<Duration> {
         match at.load(Ordering::Acquire) {
             NEVER => None,
             at => Some(Duration::from_nanos(now.saturating_sub(at))),
@@ -232,7 +232,7 @@ impl IoProgress {
         let rx = &self.0.rx;
         rx.reads.fetch_add(1, Ordering::Relaxed);
         rx.bytes.fetch_add(bytes as u64, Ordering::Relaxed);
-        rx.last_read.store(self.now(), Ordering::Release);
+        rx.last_read.store(Self::now(), Ordering::Release);
     }
 
     /// The envelope of packet `session_seq` verified; its body of
@@ -243,13 +243,13 @@ impl IoProgress {
         rx.packet_body_len.store(u64::from(body_len), Ordering::Relaxed);
         rx.packet_started_at_bytes.store(rx.bytes.load(Ordering::Relaxed), Ordering::Relaxed);
         rx.packet_buffer_ready.store(NEVER, Ordering::Relaxed);
-        rx.packet_started.store(self.now(), Ordering::Release);
+        rx.packet_started.store(Self::now(), Ordering::Release);
     }
 
     /// The buffer the arriving packet's body is received into has been
     /// obtained: what follows is waiting on the socket.
     pub fn body_buffer_ready(&self) {
-        self.0.rx.packet_buffer_ready.store(self.now(), Ordering::Release);
+        self.0.rx.packet_buffer_ready.store(Self::now(), Ordering::Release);
     }
 
     /// The packet that was arriving is whole and handed on.
@@ -262,7 +262,7 @@ impl IoProgress {
     /// The read task starts (`true`) or stops waiting for the bulk
     /// pipeline to admit a packet it has read.
     pub fn waiting_for_admission(&self, waiting: bool) {
-        let at = if waiting { self.now() } else { NEVER };
+        let at = if waiting { Self::now() } else { NEVER };
         self.0.rx.admission_wait.store(at, Ordering::Release);
     }
 
@@ -272,8 +272,8 @@ impl IoProgress {
     pub fn buffer_started(&self, len: usize) {
         let tx = &self.0.tx;
         tx.buffer_len.store(len as u64, Ordering::Relaxed);
-        tx.buffer_sent.store(0, Ordering::Relaxed);
-        tx.buffer_started.store(self.now(), Ordering::Release);
+        tx.buffer_taken.store(0, Ordering::Relaxed);
+        tx.buffer_started.store(Self::now(), Ordering::Release);
     }
 
     /// A send that offered `offered` bytes of the buffer completed, and
@@ -285,8 +285,8 @@ impl IoProgress {
             tx.short_sends.fetch_add(1, Ordering::Relaxed);
         }
         tx.bytes.fetch_add(taken as u64, Ordering::Relaxed);
-        tx.buffer_sent.fetch_add(taken as u64, Ordering::Relaxed);
-        tx.last_send.store(self.now(), Ordering::Release);
+        tx.buffer_taken.fetch_add(taken as u64, Ordering::Relaxed);
+        tx.last_send.store(Self::now(), Ordering::Release);
     }
 
     /// The buffer being written is all written.
@@ -307,14 +307,14 @@ impl IoProgress {
     /// How long before `now` the peer last sent anything.
     #[must_use]
     pub fn since_received(&self, now: Instant) -> Duration {
-        Duration::from_nanos(self.at(now).saturating_sub(self.0.rx.last_read.load(Ordering::Acquire)))
+        Duration::from_nanos(Self::at(now).saturating_sub(self.0.rx.last_read.load(Ordering::Acquire)))
     }
 
     /// Everything recorded, as of `now`.
     #[must_use]
     pub fn snapshot(&self, at: Instant) -> Snapshot {
         let since_received = self.since_received(at);
-        let now = self.at(at);
+        let now = Self::at(at);
         let (rx, tx) = (&self.0.rx, &self.0.tx);
         let load = |field: &AtomicU64| field.load(Ordering::Relaxed);
         let rx_bytes = load(&rx.bytes);
@@ -330,22 +330,22 @@ impl IoProgress {
             reads: load(&rx.reads),
             bytes_received: rx_bytes,
             packets_received: load(&rx.packets),
-            arriving: self.ago(now, &rx.packet_started).map(|for_| Arriving {
+            arriving: Self::ago(now, &rx.packet_started).map(|for_| Arriving {
                 session_seq: load(&rx.packet_seq),
                 body_len: load(&rx.packet_body_len),
                 received: rx_bytes.saturating_sub(load(&rx.packet_started_at_bytes)),
-                buffer_ready_for: self.ago(now, &rx.packet_buffer_ready),
+                buffer_ready_for: Self::ago(now, &rx.packet_buffer_ready),
                 for_,
             }),
-            waiting_for_admission: self.ago(now, &rx.admission_wait),
+            waiting_for_admission: Self::ago(now, &rx.admission_wait),
             since_sent: Duration::from_nanos(now.saturating_sub(tx.last_send.load(Ordering::Acquire))),
             sends: load(&tx.sends),
             short_sends: load(&tx.short_sends),
             bytes_sent: load(&tx.bytes),
             buffers_sent: load(&tx.buffers),
-            sending: self.ago(now, &tx.buffer_started).map(|for_| Sending {
+            sending: Self::ago(now, &tx.buffer_started).map(|for_| Sending {
                 len: load(&tx.buffer_len),
-                sent: load(&tx.buffer_sent),
+                sent: load(&tx.buffer_taken),
                 for_,
             }),
             reader: Thread::of(self.0.reader.load(Ordering::Acquire)),

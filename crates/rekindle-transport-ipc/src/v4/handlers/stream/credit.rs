@@ -1,23 +1,14 @@
-//! STREAM_CREDIT handler — per-stream credit replenishment.
+//! STREAM_CREDIT handler — the receiver of our outbound transfer on the
+//! stream grants it a higher limit: the sender waiting for credit sends
+//! on (`bulk::send`).
 
-use std::collections::HashMap;
-
+use crate::v4::bulk::send::Granter;
 use crate::v4::codec::header::StreamHeaderInfo;
 use crate::v4::codec::stream::credit as codec;
 use crate::v4::handlers::HandlerError;
-use crate::v4::stream::flow_control::CreditTracker;
 
-pub fn handle(
-    stream_credits: &mut HashMap<u8, CreditTracker>,
-    header: &StreamHeaderInfo,
-    payload: &[u8],
-) -> Result<(), HandlerError> {
-    let credit = codec::decode(payload)
-        ?;
-
-    if let Some(tracker) = stream_credits.get_mut(&header.stream_id) {
-        tracker.replenish(credit.chunks, credit.generation);
-    }
-
+pub fn handle(in_flight: &Granter, header: &StreamHeaderInfo, payload: &[u8]) -> Result<(), HandlerError> {
+    let credit = codec::decode(payload)?;
+    in_flight.granted(header.stream_id, credit.transfer_id, credit.chunk_limit);
     Ok(())
 }

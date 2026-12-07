@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use crate::v4::crypto::noise::{build_prologue, generate_keypair};
+use crate::v4::crypto::noise::{build_prologue, generate_keypair, StaticKeypair};
 use crate::v4::session::admission::{PeerAdmission, PeerPair, SameUid};
 use crate::v4::session::handshake::{
     dialler_handshake, listener_handshake, HandshakeConfig, HandshakeError, HandshakeResult,
@@ -31,7 +31,7 @@ enum Listener<'a> {
 /// One handshake: each side runs on its own end of a duplex stream, which
 /// it drops when it returns. The prologue is `build_prologue` of the peers.
 pub struct Handshake<'a> {
-    dialler_keypair: snow::Keypair,
+    dialler_keypair: StaticKeypair,
     dialler: HandshakeConfig,
     dialled_key: Option<Vec<u8>>,
     listener: Listener<'a>,
@@ -83,7 +83,7 @@ impl<'a> Handshake<'a> {
 
     /// The dialler's static keypair, in place of a fresh one.
     #[must_use]
-    pub fn dialler_keypair(mut self, keypair: snow::Keypair) -> Self {
+    pub fn dialler_keypair(mut self, keypair: StaticKeypair) -> Self {
         self.dialler_keypair = keypair;
         self
     }
@@ -152,7 +152,6 @@ impl Sides {
     /// # Panics
     ///
     /// For a silent listener.
-    #[must_use]
     pub fn answered(self) -> (Result<HandshakeResult, HandshakeError>, Result<HandshakeResult, HandshakeError>) {
         (self.dialler, self.listener.expect("the listener answered"))
     }

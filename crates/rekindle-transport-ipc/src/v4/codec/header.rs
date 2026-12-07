@@ -6,7 +6,7 @@
 use crate::v4::wire::constants::{STREAM_HEADER_LEN, HEADER_MAC_LEN};
 use crate::v4::wire::frame_class::FrameClass;
 use crate::v4::wire::frame_kind::StreamKind;
-use crate::v4::wire::header::{offsets, flags};
+use crate::v4::wire::header::offsets;
 
 /// Domain-level stream header fields extracted after HeaderMAC verification.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -14,7 +14,6 @@ pub struct StreamHeaderInfo {
     pub frame_class: FrameClass,
     pub frame_kind: StreamKind,
     pub stream_id: u8,
-    pub header_flags: u8,
     pub chunk_index: u32,
     pub nonce: u64,
 }
@@ -34,7 +33,6 @@ pub fn build_header(info: &StreamHeaderInfo, header_key: &[u8; 32]) -> [u8; STRE
     buf[offsets::FRAME_CLASS] = info.frame_class as u8;
     buf[offsets::FRAME_KIND] = info.frame_kind as u8;
     buf[offsets::STREAM_ID] = info.stream_id;
-    buf[offsets::HEADER_FLAGS] = info.header_flags;
     buf[offsets::CHUNK_INDEX..offsets::CHUNK_INDEX + 4]
         .copy_from_slice(&info.chunk_index.to_le_bytes());
     buf[offsets::NONCE..offsets::NONCE + 8].copy_from_slice(&info.nonce.to_le_bytes());
@@ -62,9 +60,9 @@ pub fn parse_header(
     let frame_kind = StreamKind::try_from(buf[offsets::FRAME_KIND])
         .map_err(|e| HeaderError::FrameKindInvalid(e.0))?;
 
-    let header_flags = buf[offsets::HEADER_FLAGS];
-    if header_flags & flags::RESERVED_MASK != 0 {
-        return Err(HeaderError::ReservedBitSet(header_flags));
+    let reserved = buf[offsets::RESERVED];
+    if reserved != 0 {
+        return Err(HeaderError::ReservedBitSet(reserved));
     }
 
     let chunk_index = u32::from_le_bytes([
@@ -89,19 +87,9 @@ pub fn parse_header(
         frame_class,
         frame_kind,
         stream_id: buf[offsets::STREAM_ID],
-        header_flags,
         chunk_index,
         nonce,
     })
-}
-
-impl StreamHeaderInfo {
-    /// Whether the FIN_FOLLOWS flag is set — signals this is the last
-    /// chunk and the receiver should verify + ACK immediately without
-    /// waiting for a separate STREAM_FIN frame.
-    pub fn fin_follows(&self) -> bool {
-        self.header_flags & flags::FIN_FOLLOWS != 0
-    }
 }
 
 fn compute_header_mac(input: &[u8], key: &[u8; 32]) -> [u8; HEADER_MAC_LEN] {

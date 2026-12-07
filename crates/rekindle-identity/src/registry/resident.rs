@@ -93,7 +93,8 @@ impl core::fmt::Debug for ResidentIdentity {
             .field("peer", &self.peer)
             .field("epoch", &self.epoch)
             .field("persona_cache_size", &self.persona_cache.len())
-            .finish()
+            // The locator record and the personas themselves are left out.
+            .finish_non_exhaustive()
     }
 }
 

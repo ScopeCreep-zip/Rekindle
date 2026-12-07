@@ -120,9 +120,9 @@ mod tests {
     #[test]
     fn auto_detect_produces_valid() {
         let s = Substrate::auto_detect();
-        assert!(!s.arch().is_empty());
-        assert!(!s.os().is_empty());
-        assert!(!s.runtime().is_empty());
+        assert_ne!(s.arch(), "");
+        assert_ne!(s.os(), "");
+        assert_ne!(s.runtime(), "");
         assert!(Substrate::parse(&s.canonical()).is_some());
     }
 }

@@ -1,15 +1,17 @@
 //! Resident memory of a session under sustained transfers.
 //!
 //! Resident memory is the process's, so this is the only test of its
-//! binary: nothing else allocates while it measures.
+//! binary: nothing else allocates while it measures. It is read from
+//! `/proc`, so the test is Linux's.
+#![cfg(target_os = "linux")]
 
 use std::time::{Duration, Instant};
 
 use rekindle_transport_ipc::fixture::{get_rss_bytes, init_tracing, payload, IpcFixture, IpcFixtureConfig};
 use rekindle_transport_ipc::v4::bulk::{BulkConfig, BulkResources};
 
-/// Many transfers on one session hold no more memory than a fixed margin
-/// over the retention bound: nothing accumulates per transfer.
+/// Many transfers on one session hold no more memory than a fixed margin:
+/// nothing accumulates per transfer.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn sustained_transfers_do_not_accumulate_memory() {
     /// Room for the runtime and allocator slack.
@@ -25,8 +27,6 @@ async fn sustained_transfers_do_not_accumulate_memory() {
     })
     .expect("the default policies divide the default resources");
     let config = IpcFixtureConfig {
-        retention_max_bytes: Some(4 * 1024 * 1024),
-        retention_max_frames: Some(64),
         bulk: Some(std::sync::Arc::clone(&bulk)),
         ..IpcFixtureConfig::for_test()
     };

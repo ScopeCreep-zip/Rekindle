@@ -5,7 +5,7 @@
 //! ```text
 //! read task (io_uring, std::thread)
 //!   ├─► control::run  — Channel (0x01) + Datagram (0x03), heartbeat, lifecycle
-//!   ├─► data::run     — Stream (0x02), bulk decrypt, FIN tracking
+//!   ├─► data::run     — Stream (0x02), bulk decrypt, transfer credit
 //!   ├─► audit::run    — Audit (0x04)
 //!   └─► handoff::run  — Handoff/Streaming (0x05)
 //!         │
@@ -13,8 +13,8 @@
 //! ```
 //!
 //! Each lane task owns its subsystem state exclusively. No sharing, no
-//! locking on the per-frame hot path. Cross-lane state (session_state,
-//! shutting_down, capabilities) is in `SharedSessionState` behind a
+//! locking on the per-frame hot path. The one cross-lane state, the
+//! session's, is in `SharedSessionState` behind a
 //! `parking_lot::RwLock`. Audit chain current links are in
 //! `SharedAuditLinks` behind `AtomicU64` arrays (RCU pattern).
 //!
@@ -74,7 +74,7 @@
 //!    to sequential chain output — must be identical.
 //!
 //! 3. Session state transitions are atomic and visible to all lanes.
-//!    Validated by: Control lane sets shutting_down=true in
+//!    Validated by: Control lane moves the session to Draining in
 //!    SharedSessionState. Data lane's next frame gate check rejects
 //!    STREAM_OPEN. Handoff lane's next frame gate check rejects
 //!    ArenaSetup. No stale state window.
@@ -109,13 +109,14 @@ use std::sync::Arc;
 use tokio::sync::mpsc;
 
 use crate::v4::audit::chain::LinkInput;
+use crate::v4::codec::channel::error::Cause;
 use crate::v4::handlers::HandlerError;
 use crate::v4::io::encode::FrameEncoder;
 use crate::v4::io::control_loop::Unidentified;
-use crate::v4::io::lane_channels::{BulkFrame, LaneChannels};
+use crate::v4::io::lane_channels::{LaneChannels, Sealed};
 use crate::v4::wire::frame_kind::FrameType;
 use crate::v4::wire::lane::Lane;
-use crate::v4::wire::outbound::{OutboundFrame, Payload};
+use crate::v4::wire::outbound::{OutboundFrame, Queued};
 
 use super::audit_merge::ChainInput;
 use super::shared_state::SessionStateHandle;
@@ -123,9 +124,39 @@ use super::VerifiedFrame;
 
 // ── LaneShutdown ────────────────────────────────────────────────
 
-/// Returned when a channel is closed — the lane task must break.
+/// Why a lane cannot go on sending: the lane task must end.
 #[must_use]
-pub struct LaneShutdown;
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LaneShutdown {
+    /// A channel the lane sends on is closed: the audit chains, the write
+    /// task, or the application's delivery has gone.
+    Closed,
+    /// The write task took nothing from `Lane`'s channel within the send
+    /// stall deadline (`config::Deadlines::send_stall`): the peer has
+    /// stopped reading.
+    Stalled(Lane),
+}
+
+impl LaneShutdown {
+    /// What a failed send to the write task on `lane` means for the lane.
+    pub(crate) fn of_send(error: &crate::v4::io::lane_channels::SendError, lane: Lane) -> Self {
+        use crate::v4::io::lane_channels::SendError;
+        match error {
+            SendError::Stalled => Self::Stalled(lane),
+            SendError::ChannelClosed => Self::Closed,
+        }
+    }
+
+    /// How the session ends when a lane ends this way.
+    #[must_use]
+    pub fn outcome(self) -> crate::v4::io::read_task::SessionOutcome {
+        use crate::v4::io::read_task::SessionOutcome;
+        match self {
+            Self::Closed => SessionOutcome::ConnectionLost,
+            Self::Stalled(lane) => SessionOutcome::SendStalled { lane },
+        }
+    }
+}
 
 // ── FrameLoop — commodity infrastructure ────────────────────────
 //
@@ -165,15 +196,15 @@ impl FrameLoop {
     }
 
     /// Encoder reference — used by lane-specific operations that need
-    /// to encode outbound frames outside process_frame (e.g., Data
-    /// lane FIN emission, Control lane sequenced outbound).
+    /// to encode outbound frames outside process_frame (e.g., Control
+    /// lane sequenced outbound).
     pub fn encoder(&self) -> &Arc<FrameEncoder> {
         &self.encoder
     }
 
     /// Audit merge sender — used by lane tasks that need to send
-    /// outbound audit LinkInputs outside process_frame (e.g., Control
-    /// lane sequenced outbound, Data lane FIN emission).
+    /// audit LinkInputs outside process_frame (e.g., Control lane
+    /// sequenced outbound, the Data lane's chunks).
     pub fn audit_tx(&self) -> &mpsc::Sender<ChainInput> {
         &self.audit_tx
     }
@@ -184,14 +215,22 @@ impl FrameLoop {
     ///
     /// A refused frame (`HandlerError` not session-fatal) drops whatever
     /// its handler queued and answers the peer with a refusal carrying the
-    /// error's failure code (`refusal`); the session continues. A
-    /// session-fatal error answers with a CHANNEL_ERROR, which ends the
+    /// error's failure code: a STREAM_NACK naming the transfer and the
+    /// chunk for a stream frame, otherwise a CHANNEL_NACK naming the frame and, when it is a
+    /// delivery, its number (`delivery`, which only the Control lane has
+    /// to give); the session continues. A session-fatal error
+    /// answers with a CHANNEL_ERROR naming the frame, which ends the
     /// peer's session, and ends the lane (`LaneExit::Fatal`). Either way
     /// the frame's inbound audit link is emitted: the peer chained it.
     ///
     /// The dispatch step is synchronous, so the frame's effects are all
     /// applied before the first `.await`.
-    pub async fn handle_frame<F>(&mut self, frame: VerifiedFrame, dispatch: F) -> Result<(), LaneExit>
+    pub async fn handle_frame<F>(
+        &mut self,
+        frame: VerifiedFrame,
+        delivery: Option<std::num::NonZeroU64>,
+        dispatch: F,
+    ) -> Result<Handled, LaneExit>
     where
         F: FnOnce(FrameParts<'_>, &mut Vec<OutboundFrame>) -> Result<(), HandlerError>,
     {
@@ -201,18 +240,27 @@ impl FrameLoop {
         let refused = self.dispatch(&frame, dispatch).err();
         if let Some(error) = &refused {
             self.outbound.clear();
+            let cause = Cause { session_seq: frame.envelope.session_seq, frame: frame.frame_type.ok() };
             if error.is_session_fatal() {
-                tracing::error!(%error, session_seq = frame.envelope.session_seq, "session-fatal frame");
-                self.outbound.extend(OutboundFrame::channel_error(error.failure_code(), &error.to_string()));
+                tracing::error!(%error, session_seq = cause.session_seq, "session-fatal frame");
+                self.outbound.push(error.channel_error(cause));
             } else {
-                tracing::warn!(%error, session_seq = frame.envelope.session_seq, "frame refused");
-                self.outbound.extend(refusal(&frame, error));
+                tracing::warn!(%error, session_seq = cause.session_seq, "frame refused");
+                self.outbound.push(match &frame.header {
+                    // A stream frame's payload is its whole plaintext.
+                    Some(h) => {
+                        let transfer_id = crate::v4::codec::stream::transfer_id(h.frame_kind, &frame.plaintext);
+                        error.stream_nack(h.stream_id, transfer_id, h.chunk_index)
+                    }
+                    None => error.nack(delivery, cause),
+                });
             }
         }
-        self.drain_and_emit_audit(inbound_link).await.map_err(|LaneShutdown| LaneExit::Closed)?;
+        self.drain_and_emit_audit(inbound_link).await.map_err(LaneExit::Shutdown)?;
         match refused {
             Some(error) if error.is_session_fatal() => Err(LaneExit::Fatal(error)),
-            _ => Ok(()),
+            Some(_) => Ok(Handled::Refused),
+            None => Ok(Handled::Applied),
         }
     }
 
@@ -234,35 +282,34 @@ impl FrameLoop {
     async fn encode_and_chain(&self, frame: OutboundFrame) -> Result<(Lane, Vec<u8>), LaneShutdown> {
         let encoded = self.encoder.encode(frame);
         tracing::debug!(session_seq = encoded.session_seq, lane = ?encoded.lane, "frame_loop: outbound frame encoded");
-        self.audit_tx.send(ChainInput::Outbound(encoded.link)).await.map_err(|_| LaneShutdown)?;
+        self.audit_tx.send(ChainInput::Outbound(encoded.link)).await.map_err(|_| LaneShutdown::Closed)?;
         Ok((encoded.lane, encoded.into_wire_bytes()))
     }
 
     /// Encode `frame`, send its outbound audit link, then its wire bytes on
     /// its lane's channel: the send path for every frame a lane originates.
-    pub async fn emit(&mut self, frame: OutboundFrame) -> Result<(), LaneShutdown> {
+    pub async fn emit(&self, frame: OutboundFrame) -> Result<(), LaneShutdown> {
         let (lane, wire) = self.encode_and_chain(frame).await?;
-        self.lane_channels.send_with_retry(lane, wire).await.map_err(|_| LaneShutdown)
+        self.to_write_task(lane, Sealed::of_lane(wire)).await
     }
 
-    /// Like [`Self::emit`], but the wire bytes go on the bulk channel: a
-    /// STREAM_FIN must follow its transfer's chunks, which take that
-    /// channel.
-    pub async fn emit_after_bulk(
-        &self,
-        frame: OutboundFrame,
-        bulk_wire_tx: &crossbeam::channel::Sender<BulkFrame>,
-    ) -> Result<(), LaneShutdown> {
-        let (_, wire) = self.encode_and_chain(frame).await?;
-        bulk_wire_tx.send(BulkFrame::Plain(wire)).map_err(|_| LaneShutdown)
+    /// [`Self::emit`] for a frame the application queued: its packet
+    /// carries the frame's share of the send window to the write task.
+    pub async fn emit_queued(&self, queued: Queued) -> Result<(), LaneShutdown> {
+        let (lane, wire) = self.encode_and_chain(queued.frame).await?;
+        self.to_write_task(lane, Sealed::charged(wire, queued.charge)).await
+    }
+
+    /// Hand `packet` to the write task on `lane`'s channel, waiting for
+    /// room in it.
+    async fn to_write_task(&self, lane: Lane, packet: Sealed) -> Result<(), LaneShutdown> {
+        self.lane_channels.send_when_room(lane, packet).await.map_err(|error| LaneShutdown::of_send(&error, lane))
     }
 
     /// Send `inbound_link`, then emit every queued outbound frame.
     async fn drain_and_emit_audit(&mut self, inbound_link: LinkInput) -> Result<(), LaneShutdown> {
         // Send inbound audit LinkInput — NEVER try_send
         if self.audit_tx.capacity() == 0 {
-            crate::v4::bulk::counters::DIAG_AUDIT_TX_BACKPRESSURE
-                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             tracing::warn!(
                 session_seq = inbound_link.session_seq,
                 "frame_loop: audit_tx backpressure — capacity at zero"
@@ -275,24 +322,62 @@ impl FrameLoop {
         self.audit_tx
             .send(ChainInput::Inbound(inbound_link))
             .await
-            .map_err(|_| LaneShutdown)?;
+            .map_err(|_| LaneShutdown::Closed)?;
 
-        for frame_out in std::mem::take(&mut self.outbound) {
-            self.emit(frame_out).await?;
+        // The buffer is taken for the drain and put back emptied, so the
+        // room it has grown to serves the next frame. After a failed send
+        // the rest is dropped unsent: the lane is ending.
+        let mut outbound = std::mem::take(&mut self.outbound);
+        let mut sent = Ok(());
+        for frame in outbound.drain(..) {
+            if sent.is_ok() {
+                sent = self.emit(frame).await;
+            }
         }
-        Ok(())
+        self.outbound = outbound;
+        sent
     }
+}
+
+/// What became of a frame its lane handled and goes on after.
+#[must_use]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Handled {
+    /// Its effect is applied.
+    Applied,
+    /// It was refused, and its sender told.
+    Refused,
 }
 
 /// Why a lane ended its loop.
 #[derive(Debug)]
 pub enum LaneExit {
-    /// A channel the lane sends on is closed.
-    Closed,
+    /// The lane cannot go on sending.
+    Shutdown(LaneShutdown),
     /// A frame's effect could not be applied and the session cannot
     /// continue without it.
     Fatal(HandlerError),
 }
+
+impl LaneExit {
+    /// How the session ends when a lane ends this way.
+    #[must_use]
+    pub fn outcome(self) -> crate::v4::io::read_task::SessionOutcome {
+        use crate::v4::io::read_task::SessionOutcome;
+        match self {
+            Self::Shutdown(shutdown) => shutdown.outcome(),
+            Self::Fatal(error) => SessionOutcome::HandlerFatal { code: error.failure_code(), detail: error.to_string() },
+        }
+    }
+}
+
+/// Why a lane other than Control ended, when the reason is its own: a
+/// frame it could not apply, a channel it sends on gone, a worker's
+/// failure. `None` when it ended because the read task did, which the
+/// Control lane, told how, judges. A reason given here is the session's
+/// (`io::connection::spawn_lanes`): the Control lane ends the session
+/// with it, and the application is told it.
+pub type LaneEnd = Option<crate::v4::io::read_task::SessionOutcome>;
 
 // ── Frame parts ─────────────────────────────────────────────────
 
@@ -311,8 +396,6 @@ pub struct FrameParts<'a> {
     /// The frame's envelope session_seq: its place in the peer's send
     /// order.
     pub session_seq: u64,
-    /// An AUDIT_REPLAY's verified links (`VerifiedFrame::replayed`).
-    pub replayed: Option<&'a Arc<[LinkInput]>>,
 }
 
 impl<'a> FrameParts<'a> {
@@ -338,45 +421,7 @@ impl<'a> FrameParts<'a> {
             buffer: &frame.plaintext,
             header: frame.header.as_ref(),
             session_seq: frame.envelope.session_seq,
-            replayed: frame.replayed.as_ref(),
         })
     }
 }
 
-/// The peer's answer to a refused `frame`, carrying the error's failure
-/// code: a STREAM_NACK naming the chunk for a stream frame, a CHANNEL_NACK
-/// naming the frame's session sequence otherwise. Neither ends the session.
-fn refusal(frame: &VerifiedFrame, error: &HandlerError) -> Option<OutboundFrame> {
-    match &frame.header {
-        Some(h) => stream_nack(h.stream_id, h.chunk_index, error),
-        None => {
-            let detail = error.to_string();
-            // Naming the refused datagram's message id lets its sender's
-            // waiter resolve at once; any other frame is named by its
-            // session sequence alone (the nil id).
-            let rejected_message_id = FrameParts::of(frame)
-                .ok()
-                .and_then(|parts| match parts.frame {
-                    FrameType::Datagram(kind) => {
-                        crate::v4::codec::datagram::message_id(kind, parts.payload).ok().flatten()
-                    }
-                    FrameType::Channel(_) | FrameType::Stream(_) | FrameType::Audit(_) | FrameType::Handoff(_) => None,
-                })
-                .unwrap_or_else(uuid::Uuid::nil);
-            let nack = crate::v4::codec::channel::nack::NackPayload {
-                reason_code: error.failure_code(),
-                rejected_message_id,
-                session_seq_rejected: frame.envelope.session_seq,
-                detail,
-            };
-            let payload = Payload::try_write(|buf| crate::v4::codec::channel::nack::encode(&nack, buf)).ok()?;
-            Some(OutboundFrame::Channel { kind: crate::v4::wire::frame_kind::ChannelKind::Nack, payload })
-        }
-    }
-}
-
-/// A STREAM_NACK refusing chunk `chunk_index` of `stream_id` with
-/// `error`'s failure code.
-pub(crate) fn stream_nack(stream_id: u8, chunk_index: u32, error: &HandlerError) -> Option<OutboundFrame> {
-    OutboundFrame::stream_nack(stream_id, chunk_index, error.failure_code(), error.to_string()).ok()
-}

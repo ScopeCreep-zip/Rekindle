@@ -20,52 +20,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crossbeam_utils::CachePadded;
 
-// Global leak-diagnosis counters. Zero-cost fetch_add(Relaxed).
-// Accessible from any thread without passing references.
-pub static DIAG_SEND_PLAINTEXT_BYTES: AtomicU64 = AtomicU64::new(0);
-pub static DIAG_RECV_PLAINTEXT_BYTES: AtomicU64 = AtomicU64::new(0);
-pub static DIAG_RETENTION_STORED_BYTES: AtomicU64 = AtomicU64::new(0);
-pub static DIAG_RETENTION_STORED_FRAMES: AtomicU64 = AtomicU64::new(0);
-pub static DIAG_RECV_DELIVERED_BYTES: AtomicU64 = AtomicU64::new(0);
-pub static DIAG_RECV_DELIVERED_FRAMES: AtomicU64 = AtomicU64::new(0);
-// Audit DispatchQueue diagnostics
-pub static DIAG_AUDIT_OUTBOUND_PUSHES: AtomicU64 = AtomicU64::new(0);
-pub static DIAG_AUDIT_OUTBOUND_PUSH_FAILURES: AtomicU64 = AtomicU64::new(0);
-pub static DIAG_AUDIT_INBOUND_PUSHES: AtomicU64 = AtomicU64::new(0);
-pub static DIAG_AUDIT_INBOUND_PUSH_FAILURES: AtomicU64 = AtomicU64::new(0);
-pub static DIAG_AUDIT_OUTBOUND_POPS: AtomicU64 = AtomicU64::new(0);
-pub static DIAG_AUDIT_INBOUND_POPS: AtomicU64 = AtomicU64::new(0);
-/// audit_tx channel at zero capacity when a lane task attempted .send().
-/// Non-zero means audit_merge is falling behind lane task throughput.
-/// Under sustained contention (8×4K120fps + bulk), investigate tokio
-/// task scheduling — audit_merge may be starved.
-pub static DIAG_AUDIT_TX_BACKPRESSURE: AtomicU64 = AtomicU64::new(0);
-/// Bulk decrypt chunks dropped because early_bulk_chunks buffer was full
-/// (64 entries). STREAM_OPEN never arrived before 64 chunks accumulated.
-/// Non-zero indicates protocol ordering violation or extremely large
-/// burst-before-open. Investigate chunk_size vs reassembler creation timing.
-pub static DIAG_EARLY_BULK_CHUNKS_DROPPED: AtomicU64 = AtomicU64::new(0);
-
-/// Reset all global diagnostic counters to zero. Called at the start of
-/// pressure tests to isolate measurements from prior tests in the same
-/// process. Uses Relaxed ordering — counters are diagnostic, not synchronization.
-pub fn reset_all_diagnostics() {
-    DIAG_SEND_PLAINTEXT_BYTES.store(0, Ordering::Relaxed);
-    DIAG_RECV_PLAINTEXT_BYTES.store(0, Ordering::Relaxed);
-    DIAG_RETENTION_STORED_BYTES.store(0, Ordering::Relaxed);
-    DIAG_RETENTION_STORED_FRAMES.store(0, Ordering::Relaxed);
-    DIAG_RECV_DELIVERED_BYTES.store(0, Ordering::Relaxed);
-    DIAG_RECV_DELIVERED_FRAMES.store(0, Ordering::Relaxed);
-    DIAG_AUDIT_OUTBOUND_PUSHES.store(0, Ordering::Relaxed);
-    DIAG_AUDIT_OUTBOUND_PUSH_FAILURES.store(0, Ordering::Relaxed);
-    DIAG_AUDIT_INBOUND_PUSHES.store(0, Ordering::Relaxed);
-    DIAG_AUDIT_INBOUND_PUSH_FAILURES.store(0, Ordering::Relaxed);
-    DIAG_AUDIT_OUTBOUND_POPS.store(0, Ordering::Relaxed);
-    DIAG_AUDIT_INBOUND_POPS.store(0, Ordering::Relaxed);
-    DIAG_AUDIT_TX_BACKPRESSURE.store(0, Ordering::Relaxed);
-    DIAG_EARLY_BULK_CHUNKS_DROPPED.store(0, Ordering::Relaxed);
-}
-
 pub struct BulkCounters {
     // Write task
     pub frames_sent: CachePadded<AtomicU64>,
@@ -100,12 +54,16 @@ pub struct BulkCounters {
     // Audit chains
     /// AUDIT_CHECKPOINTs of the outbound chain sent.
     pub audit_checkpoints_sent: CachePadded<AtomicU64>,
-    /// The peer's AUDIT_CHECKPOINTs compared with the inbound chain and
-    /// found to agree. One that differs ends the session.
+    /// What the peer stated of a chain (an AUDIT_CHECKPOINT, a
+    /// STREAM_ACK), compared with this end's and found to agree. One that differs ends the session.
     pub audit_checkpoints_verified: CachePadded<AtomicU64>,
+    // Control lane
+    /// Key rotations an end of a session installed: one for each end of
+    /// each rotation, whichever end began it.
+    pub key_rotations: CachePadded<AtomicU64>,
     /// Raised at every session event counted ([`Self::event`]): the
-    /// heartbeat's and the audit chains' counters. The per-packet
-    /// counters do not raise it.
+    /// heartbeat's, the audit chains' and the rotations' counters. The
+    /// per-packet counters do not raise it.
     events: tokio::sync::Notify,
 }
 
@@ -130,6 +88,7 @@ impl BulkCounters {
             memory_pressure_waits: CachePadded::new(AtomicU64::new(0)),
             audit_checkpoints_sent: CachePadded::new(AtomicU64::new(0)),
             audit_checkpoints_verified: CachePadded::new(AtomicU64::new(0)),
+            key_rotations: CachePadded::new(AtomicU64::new(0)),
             events: tokio::sync::Notify::new(),
         })
     }
@@ -195,6 +154,7 @@ impl BulkCounters {
             memory_pressure_waits: self.memory_pressure_waits.load(Ordering::Relaxed),
             audit_checkpoints_sent: self.audit_checkpoints_sent.load(Ordering::Acquire),
             audit_checkpoints_verified: self.audit_checkpoints_verified.load(Ordering::Acquire),
+            key_rotations: self.key_rotations.load(Ordering::Acquire),
         }
     }
 }
@@ -205,7 +165,9 @@ impl std::fmt::Debug for BulkCounters {
     }
 }
 
+/// What a session has counted so far ([`BulkCounters::snapshot`]).
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct CounterSnapshot {
     pub frames_sent: u64,
     pub frames_received: u64,
@@ -222,4 +184,5 @@ pub struct CounterSnapshot {
     pub memory_pressure_waits: u64,
     pub audit_checkpoints_sent: u64,
     pub audit_checkpoints_verified: u64,
+    pub key_rotations: u64,
 }

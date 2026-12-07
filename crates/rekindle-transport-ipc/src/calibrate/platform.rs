@@ -124,7 +124,7 @@ mod tests {
     #[test]
     fn detect_produces_non_empty() {
         let info = PlatformInfo::detect();
-        assert!(!info.cpu_model.is_empty());
-        assert!(!info.kernel.is_empty());
+        assert_ne!(info.cpu_model, "");
+        assert_ne!(info.kernel, "");
     }
 }

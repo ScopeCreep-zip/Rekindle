@@ -27,12 +27,12 @@ pub struct EnvelopeInfo {
 }
 
 impl EnvelopeInfo {
-    /// Extract the key epoch from the flags field (bit 4). Returns 0 or 1.
+    /// Extract the key epoch from the flags field (`flags::KEY_EPOCH`). Returns 0 or 1.
     /// The epoch bit is authenticated by EMAC inclusion — an attacker who
     /// flips it causes EMAC failure before this method is ever called.
     #[inline]
     pub fn key_epoch(&self) -> u8 {
-        if self.flags & flags::KEY_EPOCH != 0 { 1 } else { 0 }
+        u8::from(self.flags & flags::KEY_EPOCH != 0)
     }
 }
 
@@ -47,7 +47,7 @@ pub enum EnvelopeError {
     WireVersionUnsupported(u8),
     /// Lane byte is not a recognized Lane value.
     LaneUnknown(u8),
-    /// Reserved flag bits (4-15) are not zero.
+    /// Reserved flag bits (`flags::RESERVED_MASK`) are not zero.
     ReservedBitSet(u16),
     /// body_len exceeds the per-lane maximum.
     FrameTooLarge { lane: Lane, body_len: u32, max: u32 },

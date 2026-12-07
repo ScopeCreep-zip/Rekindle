@@ -15,8 +15,8 @@ fn planes_hold_exactly_the_planes_given() {
     // Packed BGRA: one plane.
     let bgra = [plane(3840 * 4, 0)];
     assert_eq!(Planes::new(&bgra).unwrap().as_slice(), bgra);
-    assert!(Planes::new(&[]).unwrap().as_slice().is_empty());
-    assert!(Planes::default().as_slice().is_empty());
+    assert_eq!(Planes::new(&[]).unwrap().as_slice(), [] as [DmaBufPlane; 0]);
+    assert_eq!(Planes::default().as_slice(), [] as [DmaBufPlane; 0]);
 }
 
 #[test]

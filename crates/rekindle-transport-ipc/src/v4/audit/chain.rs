@@ -68,6 +68,35 @@ impl LinkInput {
     }
 }
 
+/// What one end states of a chain: its link when every packet below
+/// `next_seq` was chained. The sender of a direction and its receiver hold
+/// the same chain, so a statement by either is compared with the other's
+/// chain at that position ([`AuditChain::link_at`]), wherever it is
+/// carried: an AUDIT_CHECKPOINT, a STREAM_ACK.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Statement {
+    pub next_seq: u64,
+    pub link: [u8; 32],
+}
+
+impl Statement {
+    /// A statement's bytes on the wire: next_seq (u64) | link (32).
+    pub(crate) const LEN: usize = 40;
+
+    /// Append the statement.
+    pub(crate) fn write(self, buf: &mut Vec<u8>) {
+        buf.extend_from_slice(&self.next_seq.to_le_bytes());
+        buf.extend_from_slice(&self.link);
+    }
+
+    /// # Errors
+    ///
+    /// `Truncated`.
+    pub(crate) fn read(r: &mut crate::v4::codec::Reader<'_>) -> Result<Self, crate::v4::codec::CodecError> {
+        Ok(Self { next_seq: r.u64("audit_next_seq")?, link: r.array("audit_link")? })
+    }
+}
+
 /// A chain's MAC key. Wiped when dropped; never printed.
 #[derive(zeroize::ZeroizeOnDrop)]
 pub struct AuditKey([u8; 32]);
@@ -180,6 +209,12 @@ impl AuditChain {
     #[must_use]
     pub fn next_seq(&self) -> u64 {
         self.next_seq
+    }
+
+    /// What this end states of the chain now.
+    #[must_use]
+    pub fn statement(&self) -> Statement {
+        Statement { next_seq: self.next_seq, link: self.current }
     }
 
     #[must_use]

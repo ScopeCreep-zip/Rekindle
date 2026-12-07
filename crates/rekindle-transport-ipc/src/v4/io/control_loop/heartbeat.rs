@@ -1,9 +1,12 @@
-//! Heartbeat state machine — owns timer and miss-count lifecycle.
+//! Heartbeat state machine — owns when its PINGs and their answers are due.
 //!
 //! Two-generation nonce model: ControlState is the SOLE AUTHORITY
 //! for nonce state (last_ping_nonce, previous_ping_nonce). HeartbeatState
-//! owns ONLY timer state (the outstanding PING's send time and the timer
-//! of its answer window).
+//! owns ONLY the heartbeat's times: when the next PING is due, and the
+//! outstanding PING's send time and the end of its answer window. It
+//! holds no timer: the Control lane waits on the earliest of everything
+//! it has to do by time ([`HeartbeatState::ping_due`],
+//! [`HeartbeatState::answer_due`]) and asks at that instant what is due.
 //!
 //! A PONG is valid if it matches either the current or previous nonce
 //! generation in ControlState. Stale PONGs (previous generation) reset
@@ -31,14 +34,11 @@
 //! moment (`IoProgress::snapshot`): what was arriving, what was being
 //! sent, and for how long.
 
-use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
-use tokio::time::Sleep;
-
 use crate::v4::bulk::counters::BulkCounters;
-use crate::v4::clock::{timer_at, Instant};
+use crate::v4::clock::Instant;
 use crate::v4::handlers::channel::pong::{verify_and_apply, PongOutcome};
 use crate::v4::handlers::HandlerError;
 use crate::v4::io::control_loop::lane::state::ControlState;
@@ -86,39 +86,58 @@ impl RoundTrip {
 /// All heartbeat-related state for one connection.
 /// Nonce state lives exclusively in ControlState — not duplicated here.
 pub(crate) struct HeartbeatState {
+    /// How long the peer may be silent before it is sent a PING, and how
+    /// often that is looked at.
+    interval: Duration,
     /// The configured answer window.
     timeout: Duration,
     progress: IoProgress,
     round_trip: RoundTrip,
-    /// When the outstanding PING was sent; `None` with none outstanding.
-    ping_sent_at: Option<Instant>,
-    /// The timer of the outstanding PING's answer window. Set by
-    /// [`Self::ping_sent`] and waited on only while a PING is outstanding
-    /// ([`Self::answer_overdue`]): with none, what it is set to means
-    /// nothing.
-    answer_timer: Pin<Box<Sleep>>,
+    /// When the peer's silence is next looked at.
+    ping_due: Instant,
+    /// The PING awaiting its answer; `None` with none outstanding.
+    outstanding: Option<Outstanding>,
     counters: Arc<BulkCounters>,
 }
 
+/// A PING sent and not yet answered.
+#[derive(Debug, Clone, Copy)]
+struct Outstanding {
+    sent: Instant,
+    /// The end of its answer window.
+    due: Instant,
+}
+
 impl HeartbeatState {
-    pub fn new(timeout: Duration, counters: Arc<BulkCounters>, progress: IoProgress) -> Self {
+    /// The heartbeat of a session whose lanes start at `now`: the peer's
+    /// silence is first looked at one `interval` later.
+    pub fn new(now: Instant, interval: Duration, timeout: Duration, counters: Arc<BulkCounters>, progress: IoProgress) -> Self {
         Self {
+            interval,
             timeout,
             progress,
             round_trip: RoundTrip::default(),
-            ping_sent_at: None,
-            answer_timer: Box::pin(tokio::time::sleep(Duration::ZERO)),
+            ping_due: now + interval,
+            outstanding: None,
             counters,
         }
     }
 
-    /// Completes when the outstanding PING's answer window has passed;
-    /// never while no PING is outstanding.
-    pub async fn answer_overdue(&mut self) {
-        if self.ping_sent_at.is_none() {
-            return std::future::pending().await;
-        }
-        self.answer_timer.as_mut().await;
+    /// When the peer's silence is next looked at, and a PING sent if it
+    /// has lasted the interval.
+    pub fn ping_due(&self) -> Instant {
+        self.ping_due
+    }
+
+    /// The peer's silence was looked at at `now`: next, one interval on.
+    pub fn looked(&mut self, now: Instant) {
+        self.ping_due = now + self.interval;
+    }
+
+    /// When the outstanding PING's answer window ends; `None` while no
+    /// PING is outstanding.
+    pub fn answer_due(&self) -> Option<Instant> {
+        self.outstanding.map(|ping| ping.due)
     }
 
     /// How long before `now` the peer last sent anything.
@@ -137,7 +156,7 @@ impl HeartbeatState {
     }
 
     pub fn awaiting_pong(&self) -> bool {
-        self.ping_sent_at.is_some()
+        self.outstanding.is_some()
     }
 
     /// How long a PING's answer is waited for: the configured window, and
@@ -160,16 +179,14 @@ impl HeartbeatState {
     /// A PING was sent at `now`: its answer is due within the answer
     /// window from then.
     pub fn ping_sent(&mut self, now: Instant) {
-        self.ping_sent_at = Some(now);
-        let due = timer_at(now + self.answer_window(now));
-        self.answer_timer.as_mut().reset(due);
+        self.outstanding = Some(Outstanding { sent: now, due: now + self.answer_window(now) });
     }
 
     /// Stop waiting for the outstanding PING's answer: its window passed
     /// (it is then a miss or excused, the Control lane's decision), or its
     /// answer arrived.
     pub fn cancel_pong_timer(&mut self) {
-        self.ping_sent_at = None;
+        self.outstanding = None;
     }
 
     /// Access counters for the control lane's timeout handler.
@@ -200,8 +217,8 @@ impl HeartbeatState {
             PongOutcome::Accepted => {
                 self.counters.event(&self.counters.heartbeat_pongs_accepted);
                 // The answer to the outstanding PING: a round trip sample.
-                if let Some(sent_at) = self.ping_sent_at {
-                    self.round_trip.update(now.saturating_duration_since(sent_at));
+                if let Some(ping) = self.outstanding {
+                    self.round_trip.update(now.saturating_duration_since(ping.sent));
                     tracing::debug!(round_trip = ?self.round_trip, "PONG accepted");
                 }
                 self.cancel_pong_timer();
@@ -257,13 +274,19 @@ mod tests {
         assert!(round_trip.probe_timeout().expect("sampled") > before + 100 * MS);
     }
 
-    #[tokio::test]
-    async fn the_first_answer_has_until_the_setup_deadline() {
+    /// A heartbeat looking every second, with an answer window of 200 ms.
+    fn heartbeat(start: Instant) -> HeartbeatState {
+        HeartbeatState::new(start, 1000 * MS, 200 * MS, BulkCounters::new(), IoProgress::new(start))
+    }
+
+    #[test]
+    fn the_first_answer_has_until_the_setup_deadline() {
         let start = Instant::from_nanos(1_000);
-        let mut heartbeat = HeartbeatState::new(200 * MS, BulkCounters::new(), IoProgress::new(start));
+        let mut heartbeat = heartbeat(start);
         // With no round trip measured, what is left of the setup deadline.
         assert_eq!(heartbeat.answer_window(start), HANDSHAKE_DEADLINE);
-        assert_eq!(heartbeat.answer_window(start + 1000 * MS), HANDSHAKE_DEADLINE - 1000 * MS);
+        let a_second_less = HANDSHAKE_DEADLINE.checked_sub(1000 * MS).expect("the setup deadline is more than a second");
+        assert_eq!(heartbeat.answer_window(start + 1000 * MS), a_second_less);
         // Never less than the configured window, however old the session.
         assert_eq!(heartbeat.answer_window(start + HANDSHAKE_DEADLINE), 200 * MS);
         assert_eq!(heartbeat.answer_window(start + 10 * HANDSHAKE_DEADLINE), 200 * MS);
@@ -272,10 +295,10 @@ mod tests {
         assert_eq!(heartbeat.answer_window(start), 200 * MS);
     }
 
-    #[tokio::test]
-    async fn the_answer_window_is_the_configured_one_until_the_round_trip_exceeds_a_third_of_it() {
+    #[test]
+    fn the_answer_window_is_the_configured_one_until_the_round_trip_exceeds_a_third_of_it() {
         let start = Instant::from_nanos(1_000);
-        let mut heartbeat = HeartbeatState::new(200 * MS, BulkCounters::new(), IoProgress::new(start));
+        let mut heartbeat = heartbeat(start);
 
         for _ in 0..64 {
             heartbeat.round_trip.update(10 * MS);
@@ -295,17 +318,31 @@ mod tests {
         assert_eq!(heartbeat.answer_window(start), HANDSHAKE_DEADLINE);
     }
 
-    #[tokio::test]
-    async fn a_ping_arms_its_answer_at_the_window_and_remembers_when_it_was_sent() {
+    #[test]
+    fn a_pings_answer_is_due_at_the_end_of_its_window_and_only_while_it_is_outstanding() {
         let start = Instant::from_nanos(1_000);
-        let mut heartbeat = HeartbeatState::new(200 * MS, BulkCounters::new(), IoProgress::new(start));
+        let mut heartbeat = heartbeat(start);
         assert!(!heartbeat.awaiting_pong());
+        assert_eq!(heartbeat.answer_due(), None);
         heartbeat.round_trip.update(10 * MS);
         let sent = start + 50 * MS;
         heartbeat.ping_sent(sent);
         assert!(heartbeat.awaiting_pong());
-        assert_eq!(heartbeat.answer_timer.deadline(), timer_at(sent + 200 * MS));
+        assert_eq!(heartbeat.answer_due(), Some(sent + 200 * MS));
         heartbeat.cancel_pong_timer();
         assert!(!heartbeat.awaiting_pong());
+        assert_eq!(heartbeat.answer_due(), None);
+    }
+
+    #[test]
+    fn the_peers_silence_is_looked_at_an_interval_after_it_last_was() {
+        let start = Instant::from_nanos(1_000);
+        let mut heartbeat = heartbeat(start);
+        assert_eq!(heartbeat.ping_due(), start + 1000 * MS);
+        // Looked at late: the next look is an interval from then, not a
+        // run of looks to catch up.
+        let late = start + 3500 * MS;
+        heartbeat.looked(late);
+        assert_eq!(heartbeat.ping_due(), late + 1000 * MS);
     }
 }

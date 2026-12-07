@@ -33,7 +33,7 @@ pub fn handle(
     let fds = pending_arena_fds.take().or_else(|| {
         sidechannel?.recv_arena_fds().inspect_err(|error| tracing::warn!(%error, "ArenaSetup: arena fds not received")).ok()
     });
-    let status = import(imported, fds, &setup);
+    let status = import(imported, fds, setup);
     outbound.push(OutboundFrame::Handoff {
         kind: HandoffKind::ArenaAck,
         payload: Payload::write(|buf| arena_ack::encode(status, buf)),
@@ -47,7 +47,7 @@ pub fn handle(
 fn import(
     imported: &mut Vec<Arc<SharedArena>>,
     fds: Option<(std::os::unix::io::OwnedFd, std::os::unix::io::OwnedFd)>,
-    setup: &codec::ArenaSetupPayload,
+    setup: codec::ArenaSetupPayload,
 ) -> ArenaAckStatus {
     let Some((arena_fd, states_fd)) = fds else {
         tracing::warn!("ArenaSetup without pending fds");

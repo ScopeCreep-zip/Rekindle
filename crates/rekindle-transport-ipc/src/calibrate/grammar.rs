@@ -84,16 +84,11 @@ impl OscId {
         }
 
         // Scheme: must be "osc:"
-        let rest = match s.strip_prefix("osc:") {
-            Some(r) => r,
-            None => {
-                return if s.contains(':') {
-                    let scheme = &s[..s.find(':').unwrap()];
-                    Err(ParseError::InvalidScheme(scheme.to_owned()))
-                } else {
-                    Err(ParseError::MissingScheme)
-                };
-            }
+        let Some(rest) = s.strip_prefix("osc:") else {
+            return Err(match s.split_once(':') {
+                Some((scheme, _)) => ParseError::InvalidScheme(scheme.to_owned()),
+                None => ParseError::MissingScheme,
+            });
         };
 
         // Split off substrate (@... at the end)
@@ -145,7 +140,7 @@ impl OscId {
             for domain in operation.domains() {
                 for (key, value) in &conditions {
                     condition::validate(key, value, domain)
-                        .map_err(|e| ParseError::InvalidCondition(e))?;
+                        .map_err(ParseError::InvalidCondition)?;
                 }
             }
             for req in quantity.required_conditions() {

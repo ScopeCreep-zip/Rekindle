@@ -13,7 +13,6 @@
 //! outbound_tx (created in phase 1), and the lane tasks need the router
 //! (provided in phase 2).
 
-use std::collections::HashMap;
 use std::future::Future;
 use std::sync::Arc;
 
@@ -22,18 +21,17 @@ use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
 use crate::v4::audit::chain::{AuditChain, AuditKey};
-use crate::v4::audit::retention::{RetentionBuffer, RetentionConfig};
 use crate::v4::bulk::counters::BulkCounters;
 use crate::v4::bulk::send::BulkSender;
+use crate::v4::client::send::{Calls, SendState};
+use crate::v4::client::ClientPhase;
 use crate::v4::config::SessionConfig;
+use crate::v4::handlers::stream::transfer::Bodies;
+use crate::v4::router::Answers;
 use crate::v4::crypto::keys::{DerivedKeys, EpochSecret};
-use crate::v4::dedup::cache::{ReceiverCache, SenderCache};
 use crate::v4::codec::aead::AeadAlgorithm;
-use crate::v4::handlers::channel::pending_requests::PendingRequestTracker;
 use crate::v4::handlers::channel::rotate::KeyRotation;
-use crate::v4::handlers::channel::subscribe::SubscriptionRegistry;
 use crate::v4::io::control_loop::audit_merge::{AuditMerge, ChainInput};
-use crate::v4::io::control_loop::fin::PendingFin;
 use crate::v4::io::control_loop::lane::data::DataCommand;
 use crate::v4::io::control_loop::lane::state::{
     AuditState, ControlState, DataState, HandoffState,
@@ -48,9 +46,6 @@ use crate::v4::io::progress::IoProgress;
 use crate::v4::io::read_task::{InboundPath, ReadHalt};
 use crate::v4::router::{ConnectionInfo, FrameRouter};
 use crate::v4::session::SessionRole;
-use crate::v4::stream::flow_control::BackpressureState;
-use crate::v4::stream::inbound::InboundTransfers;
-use crate::v4::stream::resume::ResumeRegistry;
 use crate::v4::wire::capability::CapabilityBits;
 use crate::v4::wire::clearance::Clearance;
 use crate::v4::bulk::Class;
@@ -109,14 +104,26 @@ pub struct ArenaBootstrap {
     pub sidechannel: Option<Arc<SideChannel>>,
 }
 
+/// Room for the write task's failures. It reports one: a write error is
+/// fatal to the stream, and the task ends at its first.
+const WRITE_ERRORS: usize = 1;
+
 // ── Phase 1 output ──────────────────────────────────────────────
 
 pub struct ConnectionPrepared {
+    /// What this end sends with, and the calls it awaits answers to
+    /// (`client::send`): the one of its session, for a dialler's client
+    /// and a listener's handle alike. Its `calls` are what the session's
+    /// router settles from.
+    pub(crate) send: Arc<SendState>,
     pub outbound_tx: OutboundSender,
     pub command_tx: mpsc::Sender<ControlCommand>,
     pub bulk_sender: BulkSender,
+    /// Publishes this end's events to the peer, where it subscribed to
+    /// their topics (`topics`).
+    pub publisher: crate::v4::topics::Publisher,
     /// The Data lane's commands, for the application to abandon an inbound
-    /// transfer (`DataCommand::AbandonInbound`).
+    /// transfer or forget a suspended one (`DataCommand`).
     pub data_command_tx: mpsc::Sender<DataCommand>,
     pub read_halt: ReadHalt,
     pub read_handle: std::thread::JoinHandle<()>,
@@ -131,7 +138,6 @@ pub struct ConnectionPrepared {
     outbound_rx: OutboundReceiver,
     command_rx: mpsc::Receiver<ControlCommand>,
     write_error_rx: mpsc::Receiver<WriteError>,
-    pending_fin_rx: mpsc::Receiver<PendingFin>,
     data_command_rx: mpsc::Receiver<DataCommand>,
     audit_merge_tx: mpsc::Sender<ChainInput>,
     audit_merge_rx: mpsc::Receiver<ChainInput>,
@@ -140,7 +146,9 @@ pub struct ConnectionPrepared {
     encoder: Arc<FrameEncoder>,
     counters: Arc<BulkCounters>,
     shared: SessionStateHandle,
-    audit_links: Arc<SharedAuditLinks>,
+    /// The audit chains' published positions, for a handle on the
+    /// connection to state them.
+    pub audit_links: Arc<SharedAuditLinks>,
     pub connection_info: ConnectionInfo,
     progress: IoProgress,
     outbound_chain: AuditChain,
@@ -151,8 +159,9 @@ pub struct ConnectionPrepared {
         crate::v4::bulk::recv::BulkDecryptResult,
         rekindle_transport_buff::adapters::tokio::TokioWake,
     >>,
-    pub bulk_data_rx: Option<mpsc::Receiver<BulkDataSignal>>,
-    bulk_data_tx: mpsc::Sender<BulkDataSignal>,
+    /// The application's end of the bulk channel: what the Data lane
+    /// delivers of inbound transfers (`BulkDataSignal`).
+    pub bulk_data_rx: Option<mpsc::UnboundedReceiver<BulkDataSignal>>,
     control_state: ControlState,
     data_state: DataState,
     handoff_state: HandoffState,
@@ -169,6 +178,8 @@ pub struct ConnectionRuntime {
     pub bulk_sender: BulkSender,
     /// Cancelled when the first lane task returns: the session is ending.
     pub lane_cancel: CancellationToken,
+    /// How the session ended, once the Control lane has judged it.
+    pub outcome: tokio::sync::watch::Receiver<Option<crate::v4::io::read_task::SessionOutcome>>,
     /// The lane tasks and the audit merge. Dropping the runtime aborts
     /// them; [`shutdown_connection`] awaits them.
     lanes: JoinSet<()>,
@@ -197,28 +208,31 @@ pub fn prepare_connection(
     let read_wake = crate::v4::io::wake::ReadWake::new().expect("a connection has two descriptors for its read task's wake");
 
     // Channels
-    let (lane_channels, bulk_wire_sender, lane_receivers) = LaneChannels::new(queues.lane);
+    // The bulk channel holds every send buffer the process has: a chunk
+    // on it is in one, so the workers, which cannot wait, never find it
+    // full.
+    let (lane_channels, bulk_wire_tx, lane_receivers) =
+        LaneChannels::new(queues.sealed, bulk.send.stats().shape.count, config.deadlines.send_stall);
     let (inbound_lane_senders, inbound_lane_receivers) =
-        control_loop::create_lane_inbound_channels(&read_wake);
-    let (write_error_tx, write_error_rx) = mpsc::channel::<WriteError>(queues.write_errors);
-    let (outbound_tx, outbound_rx) = OutboundSender::queue(queues.outbound);
+        control_loop::create_lane_inbound_channels(&read_wake, queues.opened);
+    let (write_error_tx, write_error_rx) = mpsc::channel::<WriteError>(WRITE_ERRORS);
+    let (outbound_tx, outbound_rx) = OutboundSender::queue(queues.outbound_bytes, queues.outbound_reserve_bytes);
     let (command_tx, command_rx) = mpsc::channel::<ControlCommand>(queues.commands);
-    let (pending_fin_tx, pending_fin_rx) = mpsc::channel::<PendingFin>(queues.pending_fins);
     let (sent_chunk_queue, sent_chunk_wake) =
         crate::v4::bulk::new_sent_chunk_queue(queues.sealed_chunks(bulk.workers.threads()));
-    let (bulk_data_tx, bulk_data_rx) = mpsc::channel::<BulkDataSignal>(queues.delivery);
-    let (audit_merge_tx, audit_merge_rx) = mpsc::channel::<ChainInput>(queues.lane);
+    // Without a depth: what it holds is bounded by what its signals carry
+    // (`BulkDataSignal`), and the Data lane never waits on it.
+    let (bulk_data_tx, bulk_data_rx) = mpsc::unbounded_channel::<BulkDataSignal>();
+    let (audit_merge_tx, audit_merge_rx) = mpsc::channel::<ChainInput>(queues.links());
     let (data_command_tx, data_command_rx) = mpsc::channel::<DataCommand>(queues.data_commands);
 
     // BulkSender
-    let bulk_crossbeam_tx = bulk_wire_sender.into_crossbeam_sender();
     let bulk_sender = BulkSender::new(
         Arc::clone(&params.encoder),
         bulk.workers.clone(),
-        bulk_crossbeam_tx,
+        bulk_wire_tx,
         Arc::clone(&sent_chunk_queue),
         command_tx.clone(),
-        pending_fin_tx,
         bulk.send.clone(),
         params.class,
     );
@@ -242,9 +256,7 @@ pub fn prepare_connection(
 
     // Shared state
     let shared: SessionStateHandle = Arc::new(parking_lot::RwLock::new(SharedSessionState {
-        shutting_down: false,
         session_state: crate::v4::session::state::SessionState::Established,
-        capabilities: params.active_capabilities,
     }));
 
     let chain = |direction: crate::v4::crypto::keys::DirectionKeys| {
@@ -268,19 +280,36 @@ pub fn prepare_connection(
     let progress = IoProgress::new(crate::v4::clock::now());
     let read_halt = ReadHalt::new(Arc::clone(&params.owned_fd));
 
-    // Our retained outbound packets: the write task retains, the Control
-    // lane releases what the peer has chained, the Audit lane replays from
-    // it, STREAM_SACK releases acknowledged chunks.
-    // Retained bulk packets keep their send buffers: at most half the send
-    // pool, so retention never leaves the sender none to send from.
-    let retention = Arc::new(parking_lot::Mutex::new(RetentionBuffer::new(RetentionConfig {
-        max_pooled: config.retention_config.max_pooled.min(bulk.send.count() / 2).max(1),
-        ..config.retention_config.clone()
-    })));
+    // The peer's subscriptions to this end's events: the Control lane
+    // registers them, the publisher reads them.
+    let peer_interest = crate::v4::handlers::channel::subscribe::PeerInterest::new(config.max_subscriptions);
+    let publisher = crate::v4::topics::Publisher::new(
+        peer_interest.clone(),
+        outbound_tx.clone(),
+        params.agreed_clearance,
+        params.local_peer_id,
+    );
 
-    // Per-lane state — all fields aligned with state.rs definitions
-    let control_state = ControlState {
-        rotation: KeyRotation::new(
+    // What this end sends with, for either role: its calls to the peer
+    // and the record their answers are settled from. Made once, here; a
+    // dialler's client and a listener's handle are both given it, and so
+    // is the Control lane, for the answers this end owes.
+    let send = Arc::new(SendState {
+        outbound_tx: outbound_tx.clone(),
+        command_tx: command_tx.clone(),
+        bulk_sender: bulk_sender.clone(),
+        calls: Calls::new(Arc::new(parking_lot::Mutex::new(ClientPhase::Ready)), config.max_pending_requests),
+        agreed_clearance: params.agreed_clearance,
+        drain: config.deadlines.drain,
+        transfer: config.deadlines.transfer,
+    });
+    // The message bodies the peer sends ahead of the datagrams that name
+    // them: the Data lane holds them, the Control lane takes them.
+    let bodies = Bodies::default();
+
+    // Per-lane state, each from its one constructor (`lane::state`).
+    let control_state = ControlState::new(
+        KeyRotation::new(
             params.secret,
             params.role,
             params.agreed_aead,
@@ -289,45 +318,37 @@ pub fn prepare_connection(
             epoch_installer,
             config.deadlines.rotation_commit,
         ),
-        pending_requests: PendingRequestTracker::new(config.max_pending_requests),
-        subscriptions: SubscriptionRegistry::new(config.max_subscriptions),
-        send_seq: 0, // overwritten from encoder.current_session_seq() before GOODBYE
-        last_ping_nonce: None, previous_ping_nonce: None,
-        last_pong_received: None, heartbeat_miss_count: 0,
-        peer_next_seq: 0, released_below: 0, retention: Arc::clone(&retention),
-        peer_final_session_seq: None,
-        local_goodbye_sent: false,
-        peer_error: None,
-        quiescence_deadline: None, drain_deadline: None,
-        agreed_clearance: params.agreed_clearance,
-        active_capabilities: params.active_capabilities,
-        audit_links: Arc::clone(&audit_links),
-        data_command_tx: data_command_tx.clone(),
-        config: Arc::clone(&config),
-    };
+        peer_interest,
+        Answers::of(Arc::clone(&send)),
+        bodies.clone(),
+        Arc::clone(&audit_links),
+        audit_merge_tx.clone(),
+        params.agreed_clearance,
+        Arc::clone(&config),
+    );
 
-    let data_state = DataState {
-        inbound: InboundTransfers::new(config.reassembler_window),
-        stream_credits: HashMap::new(),
-        lane_credit_bytes: HashMap::new(), backpressure: BackpressureState::new(),
-        sent_chunks: HashMap::new(), outbound_in_flight: bulk_sender.in_flight(),
-        resume_registry: ResumeRegistry::new(),
-        sender_cache: SenderCache::new(config.sender_cache_config.clone()),
-        receiver_cache: ReceiverCache::new(config.receiver_cache_config.clone()),
-        pending_bulk: Vec::new(),
-        pending_fins: HashMap::new(),
-        pending_outbound: Vec::new(),
-        retention: Arc::clone(&retention),
-        audit_links: Arc::clone(&audit_links),
-        agreed_clearance: params.agreed_clearance,
-        active_capabilities: params.active_capabilities,
-        config: Arc::clone(&config),
-    };
+    let data_state = DataState::new(
+        bulk_sender.granter(),
+        bulk_data_tx,
+        Arc::clone(&audit_links),
+        audit_merge_tx.clone(),
+        // Whose transfers this session keeps when they are interrupted,
+        // and continues: the peer Noise authenticated.
+        crate::v4::stream::resume::Session {
+            peer: params.remote_peer_id,
+            id: params.session_id,
+            clearance: params.agreed_clearance,
+        },
+        params.active_capabilities,
+        Arc::clone(&config),
+        bodies,
+    );
 
     #[cfg(target_os = "linux")]
     let handoff_state = HandoffState {
         offered: arena.offered,
         imported: Vec::new(),
+        proved: Vec::new(),
         sidechannel: arena.sidechannel,
         pending_arena_fds: arena.pending_fds,
         conn_id: params.conn_id,
@@ -338,12 +359,7 @@ pub fn prepare_connection(
         HandoffState { conn_id: params.conn_id }
     };
 
-    let audit_state = AuditState {
-        retention: Arc::clone(&retention),
-        verified_proofs: HashMap::new(),
-        audit_links: Arc::clone(&audit_links),
-        chains: audit_merge_tx.clone(),
-    };
+    let audit_state = AuditState { chains: audit_merge_tx.clone() };
 
     // The read and write tasks, each on its own OS thread.
     let conn_id = params.conn_id;
@@ -356,14 +372,16 @@ pub fn prepare_connection(
     let (read_handle, write_handle) = spawn_io(
         &params.owned_fd, &params.thread_name_prefix, conn_id,
         inbound, read_halt.clone(),
-        lane_receivers, retention, Arc::clone(&config.counters), progress.clone(), write_error_tx,
+        lane_receivers, Arc::clone(&config.counters), progress.clone(), write_error_tx,
     );
 
     ConnectionPrepared {
+        send,
         bulk_data_rx: Some(bulk_data_rx),
         outbound_tx: outbound_tx.clone(),
         command_tx: command_tx.clone(),
         bulk_sender,
+        publisher,
         data_command_tx,
         read_halt,
         read_handle, write_handle,
@@ -373,7 +391,7 @@ pub fn prepare_connection(
         remote_peer_id: params.remote_peer_id,
         agreed_clearance: params.agreed_clearance,
         active_capabilities: params.active_capabilities,
-        outbound_rx, command_rx, write_error_rx, pending_fin_rx,
+        outbound_rx, command_rx, write_error_rx,
         data_command_rx,
         audit_merge_tx, audit_merge_rx,
         lane_channels, inbound_lane_receivers,
@@ -383,7 +401,7 @@ pub fn prepare_connection(
         progress,
         outbound_chain, inbound_chain,
         sent_chunk_queue, sent_chunk_wake,
-        recv_result_queue, bulk_data_tx,
+        recv_result_queue,
         control_state, data_state, handoff_state, audit_state,
         config, decrypt_pipeline,
     }
@@ -399,7 +417,6 @@ fn spawn_io(
     inbound: InboundPath,
     read_halt: ReadHalt,
     lanes: crate::v4::io::lane_channels::LaneReceivers,
-    retention: Arc<parking_lot::Mutex<RetentionBuffer>>,
     counters: Arc<BulkCounters>,
     progress: IoProgress,
     write_error_tx: mpsc::Sender<WriteError>,
@@ -413,7 +430,7 @@ fn spawn_io(
         let fd = stream.as_raw_fd();
         (
             move || {
-                crate::v4::io::uring_write_task::run(fd, lanes, retention, counters, progress, write_error_tx);
+                crate::v4::io::uring_write_task::run(fd, lanes, counters, progress, write_error_tx);
                 drop(write_stream);
             },
             move || {
@@ -429,7 +446,7 @@ fn spawn_io(
         // write, and an empty one a read, instead of failing them.
         stream.set_nonblocking(false).expect("connection socket set to blocking mode");
         (
-            move || crate::v4::io::write_task::run(write_stream, lanes, retention, counters, progress, write_error_tx),
+            move || crate::v4::io::write_task::run(write_stream, lanes, counters, progress, write_error_tx),
             move || crate::v4::io::read_task::run(read_stream, inbound, read_halt),
         )
     };
@@ -456,25 +473,26 @@ pub fn spawn_lanes(
     // Destructure prepared — each field is moved exactly once.
     // This prevents use-after-move when spawning multiple async tasks.
     let ConnectionPrepared {
-        outbound_tx, command_tx, bulk_sender, data_command_tx: _,
+        send: _,
+        outbound_tx, command_tx, bulk_sender, publisher: _, data_command_tx: _,
         read_halt, read_handle, write_handle, owned_fd,
         conn_id: _, session_id: _, remote_peer_id: _,
         agreed_clearance: _, active_capabilities: _,
         outbound_rx, command_rx, write_error_rx,
-        pending_fin_rx, data_command_rx,
+        data_command_rx,
         audit_merge_tx, audit_merge_rx,
         lane_channels, inbound_lane_receivers,
         encoder, counters, shared, audit_links,
         connection_info, progress,
         outbound_chain, inbound_chain,
         sent_chunk_queue, sent_chunk_wake,
-        recv_result_queue, bulk_data_rx: _, bulk_data_tx,
+        recv_result_queue, bulk_data_rx: _,
         control_state, data_state, handoff_state, audit_state,
         config, decrypt_pipeline,
     } = prepared;
 
     let control_loop::LaneInboundReceivers {
-        control_rx, data_rx, audit_rx, handoff_rx,
+        control_rx, data_rx, audit_rx, handoff_rx, read_ended,
     } = inbound_lane_receivers;
 
     let make_frame_loop = || {
@@ -484,59 +502,82 @@ pub fn spawn_lanes(
     let mut lanes = JoinSet::new();
     use crate::v4::io::control_loop::lane;
 
-    spawn_lane(
+    // Why the session ended: the first reason any lane gives. A lane
+    // other than Control that ends for a reason of its own gives it
+    // here, the Control lane ends the session with it, and gives it
+    // again as its own outcome; a session the Control lane ends gives
+    // only that.
+    let (outcome_tx, outcome) = tokio::sync::watch::channel(None);
+    let ends = Ends { first: Arc::new(outcome_tx), any: lane_cancel.clone() };
+
+    ends.spawn(
         &mut lanes,
-        &lane_cancel,
         lane::handoff::run(handoff_rx, handoff_state, make_frame_loop(), Arc::clone(&router), connection_info.clone()),
     );
-    spawn_lane(&mut lanes, &lane_cancel, lane::audit::run(audit_rx, audit_state, make_frame_loop()));
-    spawn_lane(
+    ends.spawn(&mut lanes, lane::audit::run(audit_rx, audit_state, make_frame_loop()));
+    ends.spawn(
         &mut lanes,
-        &lane_cancel,
         lane::data::run(
             data_rx, data_state, make_frame_loop(), Arc::clone(&router), connection_info.clone(),
-            recv_result_queue, sent_chunk_queue, sent_chunk_wake,
-            pending_fin_rx, data_command_rx,
-            bulk_data_tx,
+            recv_result_queue, decrypt_pipeline.clone(), sent_chunk_queue, sent_chunk_wake,
+            data_command_rx,
         ),
     );
     let control = lane::control::run(
         control_rx, control_state, make_frame_loop(), router, connection_info,
-        write_error_rx, outbound_rx, command_rx, Arc::clone(&counters), progress,
+        write_error_rx, outbound_rx, command_rx, Arc::clone(&counters), progress, outcome.clone(), read_ended,
     );
-    spawn_lane(&mut lanes, &lane_cancel, async move {
+    ends.spawn(&mut lanes, async move {
         let outcome = control.await;
         tracing::debug!(?outcome, "control lane ended");
+        Some(outcome)
     });
 
-    spawn_lane(
-        &mut lanes,
-        &lane_cancel,
-        AuditMerge::new(
-            audit_merge_rx, outbound_chain, inbound_chain,
-            config.deadlines.reorder_stall, config.checkpoint_config,
-            lane_channels, encoder, audit_links, decrypt_pipeline, bulk_sender.pipeline(), counters,
-        )
-        .run(),
+    let merge = AuditMerge::new(
+        audit_merge_rx, outbound_chain, inbound_chain,
+        config.deadlines.reorder_stall, config.checkpoint_config,
+        lane_channels, encoder, audit_links, decrypt_pipeline, bulk_sender.pipeline(), counters,
     );
+    ends.spawn(&mut lanes, merge.run());
 
     ConnectionRuntime {
         outbound_tx, command_tx, bulk_sender,
-        lane_cancel, lanes, read_halt,
+        lane_cancel, outcome, lanes, read_halt,
         read_handle, write_handle, owned_fd,
         flush: config.deadlines.flush,
     }
 }
 
-/// Run `lane` as one of the connection's tasks; `ended` is cancelled when
-/// it returns, so the first lane to end is seen by whoever holds the
-/// session.
-fn spawn_lane(lanes: &mut JoinSet<()>, ended: &CancellationToken, lane: impl Future<Output = ()> + Send + 'static) {
-    let ended = ended.clone();
-    lanes.spawn(async move {
-        lane.await;
-        ended.cancel();
-    });
+/// How a connection's lane tasks tell of their ends.
+struct Ends {
+    /// Why the session ended: the first reason a lane gives, never
+    /// replaced. Held only by the lane tasks, so that once they have all
+    /// gone, whoever waits on it finds no reason is coming.
+    first: Arc<tokio::sync::watch::Sender<control_loop::lane::LaneEnd>>,
+    /// Cancelled when any lane task returns.
+    any: CancellationToken,
+}
+
+impl Ends {
+    /// Run `lane` as one of the connection's tasks. When it returns, its
+    /// reason, if it has one and no lane gave one before it, becomes the
+    /// session's; then the lane is seen to have ended, so whoever is
+    /// woken by that finds the reason already there.
+    fn spawn(&self, lanes: &mut JoinSet<()>, lane: impl Future<Output = control_loop::lane::LaneEnd> + Send + 'static) {
+        let (first, any) = (Arc::clone(&self.first), self.any.clone());
+        lanes.spawn(async move {
+            if let Some(reason) = lane.await {
+                first.send_if_modified(|given| {
+                    let is_first = given.is_none();
+                    if is_first {
+                        *given = Some(reason);
+                    }
+                    is_first
+                });
+            }
+            any.cancel();
+        });
+    }
 }
 
 /// End a connection: stop the read task, wait for every lane task to

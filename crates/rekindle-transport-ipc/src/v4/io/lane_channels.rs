@@ -2,184 +2,104 @@
 //!
 //! Five channels: Control > Audit > Handoff > Data (lifecycle) > Bulk (payload).
 //!
-//! All five channels are crossbeam bounded. `send()` is sync `try_send()` —
-//! non-blocking, safe from async context on every platform. The callers
-//! (control loop, drain_outbound) never `.await` on lane sends. The
-//! `SendError` enum is the stable contract — callers match on `ChannelFull`
-//! vs `ChannelClosed` and never know the underlying channel implementation.
+//! All five channels are crossbeam bounded: the write task is a thread
+//! and waits on the five together (`select!`). A lane, which is a task, sends with
+//! [`LaneChannels::send_when_room`]: a channel with no room is a state it
+//! leaves by an event, the write task taking a frame ([`LaneReceivers::
+//! made_room`]), never by the passing of time. The wait is bounded
+//! (`config::Deadlines::send_stall`): a write task that takes nothing for
+//! that long is writing to a peer that has stopped reading.
 //!
-//! On Linux (io_uring): the uring write task consumes crossbeam receivers
-//! directly via `Select::new()`. Zero bridge threads on the write path.
+//! A small frame travels as a [`Sealed`] packet, with the share of the
+//! connection's send window the application was charged for it
+//! (`wire::outbound::Charge`), which the write task gives back when the
+//! packet is written.
 //!
-//! The bulk channel carries `BulkFrame` — either a pooled `WireBuf` (payload
-//! chunks, returning to its pool on Drop, `bulk::pool`) or a plain `Vec<u8>` (FIN and
-//! other lifecycle frames). The write task Derefs to `&[u8]` regardless of
-//! variant. Small-frame channels carry `Vec<u8>`.
+//! The bulk channel carries transfers' sealed chunks, each in the pooled
+//! send buffer it was sealed in (`bulk::pool::WireBuf`), which returns to
+//! its pool when the write task lets it go. Nothing else takes that
+//! channel. Small-frame channels carry `Vec<u8>`.
 //!
 //! Shutdown sequence:
 //! 1. Control loop exits → `LaneChannels` dropped → crossbeam senders dropped
 //! 2. Write task's crossbeam `recv()` returns `Err(Disconnected)`
 //! 3. Write task exits → socket closed → peer gets EOF
 
-use std::ops::Deref;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
 
 use crate::v4::bulk::pool::WireBuf;
+use crate::v4::config::PerLane;
 use crate::v4::wire::lane::Lane;
-
-// ---------------------------------------------------------------------------
-// PooledPlaintext — a bulk chunk opened in the buffer it was received into
-// ---------------------------------------------------------------------------
-
-/// A bulk chunk's plaintext: the part of its packet's pooled buffer the
-/// chunk was decrypted in. The read task received the packet's body into
-/// the buffer and a worker opened it there, so the bytes an application
-/// reads were written once, by the kernel, and transformed in place. The
-/// buffer returns to its pool when this is dropped.
-pub struct PooledPlaintext {
-    buf: WireBuf,
-    plaintext: std::ops::Range<usize>,
-}
-
-impl PooledPlaintext {
-    /// The plaintext at `plaintext` within `buf`.
-    ///
-    /// # Panics
-    ///
-    /// When `plaintext` is not within `buf`.
-    #[must_use]
-    pub fn new(buf: WireBuf, plaintext: std::ops::Range<usize>) -> Self {
-        assert!(plaintext.start <= plaintext.end && plaintext.end <= buf.len(), "the plaintext lies within its buffer");
-        Self { buf, plaintext }
-    }
-}
-
-impl Deref for PooledPlaintext {
-    type Target = [u8];
-    fn deref(&self) -> &[u8] {
-        &self.buf[self.plaintext.clone()]
-    }
-}
-
-// ---------------------------------------------------------------------------
-// PlaintextBuf — the pipeline buffer type for decrypted chunk data
-// ---------------------------------------------------------------------------
-
-/// A decrypted plaintext buffer: a bulk chunk in its pooled buffer, or a
-/// view of the buffer of a frame decrypted inline.
-///
-/// The reassembler, delivery pipeline, and application all see `&[u8]`
-/// via Deref. When the application drops the chunk, a pooled buffer cycles
-/// back to the freelist and an inline frame's buffer is freed.
-pub enum PlaintextBuf {
-    /// From the bulk decrypt pipeline — its buffer returns to the pool on
-    /// Drop.
-    Pooled(PooledPlaintext),
-    /// An inline frame's decrypted buffer, shared, not copied.
-    Owned(bytes::Bytes),
-}
-
-impl Deref for PlaintextBuf {
-    type Target = [u8];
-    fn deref(&self) -> &[u8] {
-        match self {
-            Self::Pooled(pooled) => pooled,
-            Self::Owned(bytes) => bytes,
-        }
-    }
-}
-
-impl AsRef<[u8]> for PlaintextBuf {
-    fn as_ref(&self) -> &[u8] {
-        self
-    }
-}
-
-impl PlaintextBuf {
-    /// Length of the plaintext.
-    pub fn len(&self) -> usize {
-        self.deref().len()
-    }
-
-    /// Whether the buffer is empty.
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
-
-    /// The same bytes in a buffer no pool waits for: a copy of a pooled
-    /// chunk, whose buffer returns to its pool; an inline frame's buffer as
-    /// it is. For a chunk that is to be kept for an unbounded time, which
-    /// must not keep the read task from its next buffer.
-    #[must_use]
-    pub fn detached(self) -> Self {
-        match self {
-            Self::Pooled(pooled) => Self::Owned(bytes::Bytes::copy_from_slice(&pooled)),
-            owned @ Self::Owned(_) => owned,
-        }
-    }
-}
-
-static_assertions::assert_impl_all!(PlaintextBuf: Send);
-
-// ---------------------------------------------------------------------------
-// BulkFrame — the bulk channel payload type
-// ---------------------------------------------------------------------------
-
-/// A frame on the bulk wire channel. Either a pooled wire buffer (payload
-/// chunks from BulkSender) or a plain Vec<u8> (FIN and other lifecycle
-/// frames). The write task Derefs to `&[u8]` regardless of variant.
-pub enum BulkFrame {
-    /// Payload chunk — self-returning to the wire buffer freelist on Drop.
-    Pooled(WireBuf),
-    /// Lifecycle frame (FIN, CANCEL) — plain bytes, dropped normally.
-    Plain(Vec<u8>),
-}
-
-impl Deref for BulkFrame {
-    type Target = [u8];
-    fn deref(&self) -> &[u8] {
-        match self {
-            Self::Pooled(wb) => wb,
-            Self::Plain(v) => v,
-        }
-    }
-}
-
-impl AsRef<[u8]> for BulkFrame {
-    fn as_ref(&self) -> &[u8] {
-        match self {
-            Self::Pooled(wb) => wb.as_ref(),
-            Self::Plain(v) => v,
-        }
-    }
-}
-
-static_assertions::assert_impl_all!(BulkFrame: Send);
+use crate::v4::wire::outbound::Charge;
 
 // ---------------------------------------------------------------------------
 // SendError
 // ---------------------------------------------------------------------------
 
+/// A small frame's sealed packet on its way to the write task.
+pub struct Sealed {
+    packet: Vec<u8>,
+    charge: Option<Charge>,
+}
+
+impl Sealed {
+    /// The packet of a frame the application queued, with the share of
+    /// the send window it was charged.
+    #[must_use]
+    pub(crate) fn charged(packet: Vec<u8>, charge: Charge) -> Self {
+        Self { packet, charge: Some(charge) }
+    }
+
+    /// The packet of a frame a lane originated: it was charged nothing.
+    #[must_use]
+    pub fn of_lane(packet: Vec<u8>) -> Self {
+        Self { packet, charge: None }
+    }
+
+    /// The packet, and the charge to hold until it is written.
+    pub(crate) fn into_parts(self) -> (Vec<u8>, Option<Charge>) {
+        (self.packet, self.charge)
+    }
+
+    /// The packet's bytes on the wire.
+    fn len(&self) -> usize {
+        self.packet.len()
+    }
+}
+
 /// Errors from lane channel send operations.
 #[derive(Debug)]
 pub enum SendError {
-    /// The write task is alive but behind — channel at capacity.
-    ChannelFull,
+    /// The write task took nothing from the lane's channel within the
+    /// send stall deadline.
+    Stalled,
     /// The write task has exited — all receivers dropped.
     ChannelClosed,
 }
 
-impl<T> From<crossbeam::channel::TrySendError<T>> for SendError {
-    fn from(e: crossbeam::channel::TrySendError<T>) -> Self {
-        match e {
-            crossbeam::channel::TrySendError::Full(_) => Self::ChannelFull,
-            crossbeam::channel::TrySendError::Disconnected(_) => Self::ChannelClosed,
-        }
+/// What a lane waiting for room in its channel waits on.
+#[derive(Default)]
+struct Room {
+    /// Lanes waiting, or about to.
+    waiting: AtomicUsize,
+    made: tokio::sync::Notify,
+}
+
+/// One lane's wait, counted while it lasts.
+struct Waiting<'room>(&'room Room);
+
+impl<'room> Waiting<'room> {
+    fn on(room: &'room Room) -> Self {
+        room.waiting.fetch_add(1, Ordering::SeqCst);
+        Self(room)
     }
 }
 
-impl<T> From<crossbeam::channel::SendError<T>> for SendError {
-    fn from(_: crossbeam::channel::SendError<T>) -> Self {
-        Self::ChannelClosed
+impl Drop for Waiting<'_> {
+    fn drop(&mut self) {
+        self.0.waiting.fetch_sub(1, Ordering::SeqCst);
     }
 }
 
@@ -195,117 +115,382 @@ impl<T> From<crossbeam::channel::SendError<T>> for SendError {
 /// increments — no allocation, no contention.
 #[derive(Clone)]
 pub struct LaneChannels {
-    control_tx: crossbeam::channel::Sender<Vec<u8>>,
-    audit_tx: crossbeam::channel::Sender<Vec<u8>>,
-    handoff_tx: crossbeam::channel::Sender<Vec<u8>>,
-    data_tx: crossbeam::channel::Sender<Vec<u8>>,
+    control_tx: crossbeam::channel::Sender<Sealed>,
+    audit_tx: crossbeam::channel::Sender<Sealed>,
+    handoff_tx: crossbeam::channel::Sender<Sealed>,
+    data_tx: crossbeam::channel::Sender<Sealed>,
+    room: Arc<Room>,
+    stall: Duration,
 }
 
-/// Bulk-frame sender — cloned into rayon workers via BulkSender.
-#[derive(Clone)]
-pub struct BulkWireSender {
-    crossbeam_tx: crossbeam::channel::Sender<BulkFrame>,
+/// The bulk channel's sending end: the workers that seal chunks send each
+/// in its buffer and never wait (`bulk::send`). The channel holds every
+/// send buffer the process has, so a worker never finds it full.
+pub type BulkWireSender = crossbeam::channel::Sender<WireBuf>;
+
+/// The most bytes of small frames a write task takes to write together.
+/// Frames beyond it stay in their channels for the next write, so one
+/// write's buffer is bounded whatever the lanes have queued.
+const MAX_COALESCE_BYTES: usize = 256 * 1024;
+
+/// What a write task writes next ([`LaneReceivers::next`]).
+pub(crate) enum Next {
+    /// Small frames, each already given to the task, to write together.
+    Small,
+    /// One transfer's chunk, written from its own buffer.
+    Bulk(WireBuf),
+    /// The Control lane has ended: nothing more is to be written.
+    Closed,
 }
 
-impl BulkWireSender {
-    /// Non-blocking send. Returns immediately on Full or Closed.
-    /// Rayon workers MUST NOT block — a blocked worker starves the pool.
-    /// The inflight_sem ensures at most `rayon_workers × 2` items are
-    /// in-flight simultaneously, so the channel should never be full
-    /// unless the write task is dead.
-    pub fn send(&self, frame: BulkFrame) -> Result<(), SendError> {
-        self.crossbeam_tx
-            .try_send(frame)
-            .map_err(Into::into)
-    }
-
-    /// Extract the underlying crossbeam sender.
-    pub fn into_crossbeam_sender(self) -> crossbeam::channel::Sender<BulkFrame> {
-        self.crossbeam_tx
-    }
-}
-
-/// Receiver side — owned by the write task.
+/// Receiver side — owned by the write task. What is written next, and in
+/// what order, is decided here, once, for both write tasks
+/// ([`Self::next`]); a write task is only how the bytes reach the socket.
+///
+/// A lane other than Control may end before the session does. Its channel
+/// is then one that never delivers (`crossbeam::channel::never`): the set
+/// waited on stays these five, a fixed set the wait registers on its own
+/// stack, and an ended lane is simply never ready. Taking what is next
+/// allocates nothing.
 pub struct LaneReceivers {
-    pub control_rx: crossbeam::channel::Receiver<Vec<u8>>,
-    pub audit_rx: crossbeam::channel::Receiver<Vec<u8>>,
-    pub handoff_rx: crossbeam::channel::Receiver<Vec<u8>>,
-    pub data_rx: crossbeam::channel::Receiver<Vec<u8>>,
-    pub bulk_rx: crossbeam::channel::Receiver<BulkFrame>,
+    control_rx: crossbeam::channel::Receiver<Sealed>,
+    audit_rx: crossbeam::channel::Receiver<Sealed>,
+    handoff_rx: crossbeam::channel::Receiver<Sealed>,
+    data_rx: crossbeam::channel::Receiver<Sealed>,
+    bulk_rx: crossbeam::channel::Receiver<WireBuf>,
+    room: Arc<Room>,
 }
 
+impl LaneReceivers {
+    /// The write task has taken frames from the small-frame channels:
+    /// whichever lanes wait for room look again. Called after the frames
+    /// are taken. With no lane waiting it costs one atomic load.
+    fn made_room(&self) {
+        if self.room.waiting.load(Ordering::SeqCst) > 0 {
+            self.room.made.notify_waiters();
+        }
+    }
+
+    /// Take what is to be written next, waiting while nothing is.
+    ///
+    /// Small frames come first: every one waiting, up to
+    /// [`MAX_COALESCE_BYTES`], is given to `take` in the order it is to be
+    /// written. A frame taken from a channel is given before any taken
+    /// after it from the same channel; between channels Control's are
+    /// given first, then Audit's, Handoff's and Data's. A chunk is taken
+    /// only when no small frame waits. After a wait, the frame that ended
+    /// it is given first: it left its channel before anything taken after.
+    pub(crate) fn next(&mut self, mut take: impl FnMut(Sealed)) -> Next {
+        loop {
+            if self.take_small(None, &mut take) {
+                return Next::Small;
+            }
+            if let Ok(chunk) = self.bulk_rx.try_recv() {
+                return Next::Bulk(chunk);
+            }
+            match self.wait() {
+                Woke::Small(frame) => {
+                    self.take_small(Some(frame), &mut take);
+                    return Next::Small;
+                }
+                Woke::Bulk(chunk) => return Next::Bulk(chunk),
+                Woke::Closed => return Next::Closed,
+                // A lane other than Control ended: look again without it.
+                Woke::LaneEnded => {}
+            }
+        }
+    }
+
+    /// Give `take` the frame `first`, then every small frame waiting, up
+    /// to the coalescing bound; whether any was given. The lanes waiting
+    /// for room are told it was made.
+    fn take_small(&self, first: Option<Sealed>, take: &mut impl FnMut(Sealed)) -> bool {
+        let mut bytes = 0;
+        let mut any = false;
+        let mut give = |frame: Sealed| {
+            bytes += frame.len();
+            any = true;
+            take(frame);
+            bytes < MAX_COALESCE_BYTES
+        };
+        let mut room_left = first.is_none_or(&mut give);
+        for rx in [&self.control_rx, &self.audit_rx, &self.handoff_rx, &self.data_rx] {
+            while room_left {
+                match rx.try_recv() {
+                    Ok(frame) => room_left = give(frame),
+                    Err(_) => break,
+                }
+            }
+        }
+        if any {
+            self.made_room();
+        }
+        any
+    }
+
+    /// Block until a channel has something or loses its last sender. A
+    /// channel other than Control's that lost it never delivers from then
+    /// on.
+    fn wait(&mut self) -> Woke {
+        /// A channel whose lane has ended.
+        enum Ended {
+            Audit,
+            Handoff,
+            Data,
+            Bulk,
+        }
+
+        let ended = crossbeam::select! {
+            recv(self.control_rx) -> frame => return frame.map_or(Woke::Closed, Woke::Small),
+            recv(self.audit_rx) -> frame => match frame {
+                Ok(frame) => return Woke::Small(frame),
+                Err(_) => Ended::Audit,
+            },
+            recv(self.handoff_rx) -> frame => match frame {
+                Ok(frame) => return Woke::Small(frame),
+                Err(_) => Ended::Handoff,
+            },
+            recv(self.data_rx) -> frame => match frame {
+                Ok(frame) => return Woke::Small(frame),
+                Err(_) => Ended::Data,
+            },
+            recv(self.bulk_rx) -> chunk => match chunk {
+                Ok(chunk) => return Woke::Bulk(chunk),
+                Err(_) => Ended::Bulk,
+            },
+        };
+        match ended {
+            Ended::Audit => self.audit_rx = crossbeam::channel::never(),
+            Ended::Handoff => self.handoff_rx = crossbeam::channel::never(),
+            Ended::Data => self.data_rx = crossbeam::channel::never(),
+            Ended::Bulk => self.bulk_rx = crossbeam::channel::never(),
+        }
+        Woke::LaneEnded
+    }
+
+    /// Let go of every chunk still queued, so its buffer returns to its
+    /// pool now: a write task that has ended writes none of them, and the
+    /// channel itself lives for as long as a worker holds its other end.
+    pub(crate) fn discard_chunks(&self) {
+        while self.bulk_rx.try_recv().is_ok() {}
+    }
+}
+
+/// What ended a write task's wait.
+enum Woke {
+    Small(Sealed),
+    Bulk(WireBuf),
+    Closed,
+    LaneEnded,
+}
 
 impl LaneChannels {
-    /// Create all five channels as crossbeam bounded.
-    pub fn new(capacity: usize) -> (Self, BulkWireSender, LaneReceivers) {
-        let (control_tx, control_rx) = crossbeam::channel::bounded(capacity);
-        let (audit_tx, audit_rx) = crossbeam::channel::bounded(capacity);
-        let (handoff_tx, handoff_rx) = crossbeam::channel::bounded(capacity);
-        let (data_tx, data_rx) = crossbeam::channel::bounded(capacity);
-        let (bulk_tx, bulk_rx) = crossbeam::channel::bounded(capacity);
+    /// The five channels: each lane's holding its depth in `sealed`
+    /// packets (`config::Queues::sealed`), the bulk channel `bulk` chunks
+    /// (as many as the process has send buffers: every chunk is in one).
+    /// A lane waits at most `stall` for room in its own.
+    pub fn new(sealed: PerLane, bulk: usize, stall: Duration) -> (Self, BulkWireSender, LaneReceivers) {
+        let (control_tx, control_rx) = crossbeam::channel::bounded(sealed.control);
+        let (audit_tx, audit_rx) = crossbeam::channel::bounded(sealed.audit);
+        let (handoff_tx, handoff_rx) = crossbeam::channel::bounded(sealed.handoff);
+        let (data_tx, data_rx) = crossbeam::channel::bounded(sealed.data);
+        let (bulk_tx, bulk_rx) = crossbeam::channel::bounded(bulk);
+        let room = Arc::new(Room::default());
 
         (
-            Self { control_tx, audit_tx, handoff_tx, data_tx },
-            BulkWireSender { crossbeam_tx: bulk_tx },
-            LaneReceivers { control_rx, audit_rx, handoff_rx, data_rx, bulk_rx },
+            Self { control_tx, audit_tx, handoff_tx, data_tx, room: Arc::clone(&room), stall },
+            bulk_tx,
+            LaneReceivers {
+                control_rx,
+                audit_rx,
+                handoff_rx,
+                data_rx,
+                bulk_rx,
+                room,
+            },
         )
     }
 
-    /// Send pre-encoded wire bytes to the correct lane channel.
-    pub fn send(&self, lane: Lane, wire_bytes: Vec<u8>) -> Result<(), SendError> {
-        match lane {
-            Lane::Control => self.control_tx.try_send(wire_bytes)?,
-            Lane::Audit => self.audit_tx.try_send(wire_bytes)?,
-            Lane::Handoff => self.handoff_tx.try_send(wire_bytes)?,
-            Lane::Data => self.data_tx.try_send(wire_bytes)?,
-        }
-        Ok(())
-    }
-
-    /// Send with short async backpressure.
+    /// Hand `packet` to the write task on `lane`'s channel, waiting for
+    /// room in it.
     ///
-    /// Retries up to 5 times with exponential backoff (10µs → 160µs, ~310µs total).
-    /// If the write task cannot drain one slot in ~310µs, it is dead or fatally
-    /// behind — return ChannelFull and let the control loop terminate the session.
-    pub async fn send_with_retry(
-        &self,
-        lane: Lane,
-        wire_bytes: Vec<u8>,
-    ) -> Result<(), SendError> {
+    /// The wait follows the one protocol that misses no event: the lane
+    /// is counted as waiting and registered for the write task's signal,
+    /// tries again, and only then waits. Room made before it registered
+    /// is found by that try; room made after raises the signal.
+    ///
+    /// # Errors
+    ///
+    /// `ChannelClosed` when the write task has ended; `Stalled` when it
+    /// made no room for this packet within the send stall deadline.
+    pub async fn send_when_room(&self, lane: Lane, packet: Sealed) -> Result<(), SendError> {
+        use crossbeam::channel::TrySendError;
+
         let tx = match lane {
             Lane::Control => &self.control_tx,
             Lane::Audit => &self.audit_tx,
             Lane::Handoff => &self.handoff_tx,
             Lane::Data => &self.data_tx,
         };
-
-        let mut bytes = wire_bytes;
-        match tx.try_send(bytes) {
+        let mut packet = match tx.try_send(packet) {
             Ok(()) => return Ok(()),
-            Err(crossbeam::channel::TrySendError::Disconnected(_)) => {
-                return Err(SendError::ChannelClosed);
+            Err(TrySendError::Disconnected(_)) => return Err(SendError::ChannelClosed),
+            Err(TrySendError::Full(returned)) => returned,
+        };
+
+        let room = &*self.room;
+        let _waiting = Waiting::on(room);
+        let sent = async move {
+            loop {
+                let made = room.made.notified();
+                tokio::pin!(made);
+                made.as_mut().enable();
+                packet = match tx.try_send(packet) {
+                    Ok(()) => return Ok(()),
+                    Err(TrySendError::Disconnected(_)) => return Err(SendError::ChannelClosed),
+                    Err(TrySendError::Full(returned)) => returned,
+                };
+                made.await;
             }
-            Err(crossbeam::channel::TrySendError::Full(returned)) => {
-                bytes = returned;
-            }
+        };
+        tokio::time::timeout(self.stall, sent).await.unwrap_or_else(|_| {
+            tracing::warn!(?lane, stall = ?self.stall, "the write task made no room: the peer has stopped reading");
+            Err(SendError::Stalled)
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::future::Future;
+    use std::task::{Context, Poll, Waker};
+
+    use super::*;
+
+    fn packet(byte: u8) -> Sealed {
+        Sealed::of_lane(vec![byte])
+    }
+
+    /// Under a runtime whose clock does not run: the wait's deadline is
+    /// armed on it, and never reached here.
+    #[tokio::test(start_paused = true)]
+    async fn a_lane_with_no_room_waits_for_the_write_task_and_no_longer() {
+        let (lanes, _bulk, receivers) = LaneChannels::new(PerLane::all(1), 1, Duration::from_secs(3600));
+        let mut context = Context::from_waker(Waker::noop());
+
+        let mut first = std::pin::pin!(lanes.send_when_room(Lane::Control, packet(1)));
+        assert!(matches!(first.as_mut().poll(&mut context), Poll::Ready(Ok(()))), "room: sent at once");
+
+        let mut second = std::pin::pin!(lanes.send_when_room(Lane::Control, packet(2)));
+        assert!(second.as_mut().poll(&mut context).is_pending(), "no room: it waits");
+        receivers.made_room();
+        assert!(second.as_mut().poll(&mut context).is_pending(), "a signal with no room made is checked, not trusted");
+
+        assert_eq!(receivers.control_rx.try_recv().map(|sealed| sealed.into_parts().0).ok(), Some(vec![1]));
+        receivers.made_room();
+        assert!(matches!(second.as_mut().poll(&mut context), Poll::Ready(Ok(()))), "room made: sent");
+        assert_eq!(receivers.control_rx.try_recv().map(|sealed| sealed.into_parts().0).ok(), Some(vec![2]));
+    }
+
+    #[test]
+    fn room_made_before_a_lane_registers_is_found() {
+        let (lanes, _bulk, receivers) = LaneChannels::new(PerLane::all(1), 1, Duration::from_secs(3600));
+        let mut context = Context::from_waker(Waker::noop());
+        let mut first = std::pin::pin!(lanes.send_when_room(Lane::Audit, packet(1)));
+        assert!(first.as_mut().poll(&mut context).is_ready());
+
+        // The write task takes the frame and signals before the next
+        // sender has been polled at all: nobody was waiting to hear it.
+        let mut second = std::pin::pin!(lanes.send_when_room(Lane::Audit, packet(2)));
+        assert!(receivers.audit_rx.try_recv().is_ok());
+        receivers.made_room();
+        assert!(matches!(second.as_mut().poll(&mut context), Poll::Ready(Ok(()))));
+    }
+
+    #[test]
+    fn a_lane_is_told_when_the_write_task_has_ended() {
+        let (lanes, _bulk, receivers) = LaneChannels::new(PerLane::all(1), 1, Duration::from_secs(3600));
+        let mut context = Context::from_waker(Waker::noop());
+        drop(receivers);
+        let mut sent = std::pin::pin!(lanes.send_when_room(Lane::Data, packet(1)));
+        assert!(matches!(sent.as_mut().poll(&mut context), Poll::Ready(Err(SendError::ChannelClosed))));
+    }
+
+    /// The frames a write task is given by one `next`, by their first byte.
+    fn taken(receivers: &mut LaneReceivers) -> (Vec<u8>, Next) {
+        let mut frames = Vec::new();
+        let next = receivers.next(|frame| frames.push(frame.into_parts().0[0]));
+        (frames, next)
+    }
+
+    #[test]
+    fn small_frames_are_written_control_first_and_a_chunk_only_when_none_waits() {
+        let (lanes, bulk, mut receivers) = LaneChannels::new(PerLane::all(4), 1, Duration::from_secs(3600));
+        let pool = crate::v4::bulk::pool::test_pool(1, crate::v4::bulk::Policy::default());
+        let chunk = pool.try_acquire(1, crate::v4::bulk::Class::default()).expect("the pool's one buffer");
+        assert!(bulk.try_send(chunk).is_ok(), "the bulk channel has room");
+        for (tx, byte) in [(&lanes.data_tx, 1), (&lanes.handoff_tx, 2), (&lanes.audit_tx, 3), (&lanes.control_tx, 4), (&lanes.control_tx, 5)] {
+            assert!(tx.try_send(packet(byte)).is_ok(), "room");
         }
 
-        let mut backoff_us = 10u64;
-        for _ in 0..5 {
-            tokio::time::sleep(std::time::Duration::from_micros(backoff_us)).await;
-            match tx.try_send(bytes) {
-                Ok(()) => return Ok(()),
-                Err(crossbeam::channel::TrySendError::Disconnected(_)) => {
-                    return Err(SendError::ChannelClosed);
-                }
-                Err(crossbeam::channel::TrySendError::Full(returned)) => {
-                    bytes = returned;
-                    backoff_us *= 2;
-                }
-            }
-        }
+        let (frames, next) = taken(&mut receivers);
+        assert!(matches!(next, Next::Small));
+        assert_eq!(frames, [4, 5, 3, 2, 1], "Control's in their order, then Audit's, Handoff's, Data's");
+        assert!(matches!(taken(&mut receivers), (frames, Next::Bulk(_)) if frames.is_empty()), "no small frame waits: the chunk");
 
-        tracing::debug!("lane channel stalled — write task did not drain after 5 retries (~310µs)");
-        Err(SendError::ChannelFull)
+        // A lane other than Control ending ends nothing; Control's does.
+        let LaneChannels { control_tx, audit_tx, handoff_tx, data_tx, .. } = lanes;
+        drop((audit_tx, handoff_tx, data_tx, bulk));
+        assert!(control_tx.try_send(packet(6)).is_ok(), "room");
+        assert!(matches!(taken(&mut receivers), (frames, Next::Small) if frames == [6]));
+        drop(control_tx);
+        assert!(matches!(taken(&mut receivers), (frames, Next::Closed) if frames.is_empty()));
+    }
+
+    #[test]
+    fn one_write_takes_no_more_small_frames_than_its_bound() {
+        let (lanes, _bulk, mut receivers) = LaneChannels::new(PerLane::all(4), 1, Duration::from_secs(3600));
+        // Each frame alone reaches the bound: the next stays for the next write.
+        for byte in [1, 2] {
+            assert!(lanes.control_tx.try_send(Sealed::of_lane(vec![byte; MAX_COALESCE_BYTES])).is_ok(), "room");
+        }
+        assert!(matches!(taken(&mut receivers), (frames, Next::Small) if frames == [1]));
+        assert!(matches!(taken(&mut receivers), (frames, Next::Small) if frames == [2]));
+    }
+
+    /// What a write task does for every write, it does without the
+    /// allocator: frames are handed on as they are, and a wait registers
+    /// on the task's own stack.
+    #[test]
+    fn taking_what_is_written_next_allocates_nothing() {
+        use crate::v4::io::allocations;
+
+        let (lanes, bulk, mut receivers) = LaneChannels::new(PerLane::all(4), 1, Duration::from_secs(3600));
+        for (tx, byte) in [(&lanes.control_tx, 1), (&lanes.audit_tx, 2), (&lanes.data_tx, 3)] {
+            assert!(tx.try_send(packet(byte)).is_ok(), "room");
+        }
+        let mut taken = Vec::with_capacity(4);
+        let (allocated, next) = allocations::during(|| receivers.next(|frame| taken.push(frame)));
+        assert!(matches!(next, Next::Small) && taken.len() == 3);
+        assert_eq!(allocated, 0, "small frames are taken as they are");
+
+        // Every lane ends with nothing queued: each ending is found by a
+        // wait, and the last of them, Control's, ends the task.
+        drop((lanes, bulk));
+        let (allocated, next) = allocations::during(|| receivers.next(|_| unreachable!("nothing is queued")));
+        assert!(matches!(next, Next::Closed));
+        assert_eq!(allocated, 0, "a wait registers its channels on the stack");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_write_task_that_makes_no_room_within_the_deadline_is_stalled() {
+        let stall = Duration::from_secs(5);
+        let (lanes, _bulk, _receivers) = LaneChannels::new(PerLane::all(1), 1, stall);
+        lanes.send_when_room(Lane::Handoff, packet(1)).await.expect("room");
+
+        let started = tokio::time::Instant::now();
+        let stalled = lanes.send_when_room(Lane::Handoff, packet(2)).await;
+        assert!(matches!(stalled, Err(SendError::Stalled)), "{stalled:?}");
+        assert_eq!(started.elapsed(), stall, "at the deadline, to the instant");
     }
 }

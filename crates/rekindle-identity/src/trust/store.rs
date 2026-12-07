@@ -65,7 +65,7 @@ impl IdentityStatusChange {
     /// Per matrix-rust-sdk RoomIdentityState: significant changes are
     /// violations and their resolution. Insignificant: Pinned→Verified.
     pub fn is_significant(&self) -> bool {
-        use TrustState::*;
+        use TrustState::{Pinned, Verified};
         !matches!(
             (self.old_state, self.new_state),
             (Pinned, Verified) | (Verified, Pinned)
@@ -141,9 +141,7 @@ impl TrustStore {
 
             if let Some(anchor_root) = self.head_to_anchor_get(&root) {
                 tracing::trace!(root = ?&root.as_bytes()[..4], "resolve: Arm 1 (read) head in index");
-                let state = self.records.get(&anchor_root)
-                    .map(|r| r.state)
-                    .unwrap_or(TrustState::Pinned);
+                let state = self.records.get(&anchor_root).map_or(TrustState::Pinned, |r| r.state);
                 return (PeerRef::anchor(anchor_root), state);
             }
             if let Some(entry) = self.records.get(&root) {
@@ -160,9 +158,7 @@ impl TrustStore {
         // Re-check Arm 1 under write lock — a concurrent rotation may have landed.
         if let Some(anchor_root) = self.head_to_anchor_get(&root) {
             tracing::trace!(root = ?&root.as_bytes()[..4], "resolve: Arm 1 (write re-check) head in index");
-            let state = self.records.get(&anchor_root)
-                .map(|r| r.state)
-                .unwrap_or(TrustState::Pinned);
+            let state = self.records.get(&anchor_root).map_or(TrustState::Pinned, |r| r.state);
             return (PeerRef::anchor(anchor_root), state);
         }
         // Re-check Arm 2 under write lock — a concurrent first-contact may have landed.
@@ -272,10 +268,10 @@ impl TrustStore {
 
             let old_head = entry.pinned_root;
             let (new_head, new_epoch) = chain.head();
-            let grace_until = Hlc::new(
-                now.physical_ns + ROTATION_GRACE.as_nanos() as u64,
-                0,
-            );
+            // A grace that ends beyond the last instant an HLC counts ends
+            // at that instant.
+            let grace_ns = u64::try_from(ROTATION_GRACE.as_nanos()).unwrap_or(u64::MAX);
+            let grace_until = Hlc::new(now.physical_ns.saturating_add(grace_ns), 0);
 
             entry.advance_rotation(new_head, new_epoch, grace_until, chain.len() as u64);
 

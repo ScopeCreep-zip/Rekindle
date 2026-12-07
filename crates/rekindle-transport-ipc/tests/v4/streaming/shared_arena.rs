@@ -14,13 +14,19 @@
 #[cfg(target_os = "linux")]
 mod tests {
     use std::sync::Arc;
-    use rekindle_transport_ipc::v4::streaming::shared_arena::{
-        SharedArena, SharedMemRef, SlotRelease,
-    };
+    use rekindle_transport_ipc::v4::streaming::shared_arena::SharedArena;
+    use rekindle_transport_ipc::v4::streaming::{SharedMemRef, SlotData, SlotRelease};
 
     fn make_arena(slot_size: usize, slot_count: usize, integrity: bool) -> SharedArena {
         SharedArena::create(slot_size, slot_count, integrity)
             .expect("arena creation must not fail with valid parameters")
+    }
+
+    /// What a reader is given of the slot `shmref` names, copied out;
+    /// `None` when the arena refuses the ref.
+    fn read(arena: &SharedArena, shmref: &SharedMemRef) -> Option<Vec<u8>> {
+        let mut proved = Vec::new();
+        arena.read(shmref, &mut proved).map(SlotData::to_vec)
     }
 
     // ── Construction ────────────────────────────────────────────────
@@ -63,8 +69,16 @@ mod tests {
         guard.write_from_slice(&[0xAA; 1024]);
         let shmref = guard.release(0, 1024);
 
-        let data = arena.read_ref(&shmref).expect("read_ref");
+        // Without integrity nothing is copied: the reader is given where
+        // the bytes lie, and its proof buffer is not touched.
+        let mut proved = vec![7u8; 3];
+        let data = arena.read(&shmref, &mut proved).expect("a published slot is read");
+        assert!(matches!(data, SlotData::Shared(_)), "{data:?}");
+        let data = arena.published(&shmref).expect("a published slot");
+        assert_eq!(proved, [7; 3]);
         let arena_base = arena.arena_base_ptr();
+        // SAFETY: the arena is one mapping of `slot_size * slot_count`
+        // bytes from its base; one past its last byte is in bounds.
         let arena_end = unsafe { arena_base.add(arena.slot_size() * arena.slot_count()) };
 
         assert!(
@@ -80,20 +94,48 @@ mod tests {
 
         // Verify the data is exactly at the expected offset within the arena
         let expected_offset = shmref.slot as usize * arena.slot_size() + shmref.offset as usize;
-        let actual_offset = unsafe { data.as_ptr().offset_from(arena_base) } as usize;
-        assert_eq!(actual_offset, expected_offset, "data must be at slot offset in mmap");
+        // SAFETY: both pointers are into the arena's one mapping, as the
+        // two assertions above established.
+        let actual_offset = unsafe { data.as_ptr().offset_from(arena_base) };
+        assert_eq!(usize::try_from(actual_offset), Ok(expected_offset), "data must be at slot offset in mmap");
     }
 
     #[test]
     fn read_ref_data_matches_written_payload() {
         let arena = make_arena(4096, 4, true);
-        let payload: Vec<u8> = (0..1024).map(|i| (i % 251) as u8).collect();
+        let payload: Vec<u8> = (0u8..=250).cycle().take(1024).collect();
         let mut guard = arena.try_acquire().expect("acquire");
         guard.write_from_slice(&payload);
         let shmref = guard.release(0, payload.len());
 
-        let data = arena.read_ref(&shmref).expect("read_ref");
+        let data = read(&arena, &shmref).expect("content matching its digest is read");
         assert_eq!(data, payload.as_slice(), "read data must exactly match written payload");
+    }
+
+    /// With integrity, what the reader is given is the copy the digest was
+    /// proved against: the writing process changing the slot afterwards
+    /// does not change what was read.
+    #[test]
+    fn what_is_read_under_integrity_is_the_copy_that_was_proved() {
+        let arena = make_arena(4096, 4, true);
+        let mut guard = arena.try_acquire().expect("acquire");
+        guard.write_from_slice(b"frame");
+        let shmref = guard.release(0, 5);
+
+        let mut proved = Vec::new();
+        let data = arena.read(&shmref, &mut proved).expect("content matching its digest is read");
+        let SlotData::Proved(copy) = data else { panic!("a proved copy, not {data:?}") };
+        assert_eq!(copy, b"frame");
+
+        // SAFETY: the slot is `slot_size` bytes inside the arena's
+        // mapping, which is mapped writable and shared: writing it is what
+        // the writing process does, and nothing here holds a reference to
+        // those bytes (`copy` is the proved copy, outside the arena).
+        unsafe {
+            let slot = arena.arena_base_ptr().cast_mut().add(shmref.slot as usize * arena.slot_size());
+            std::ptr::copy_nonoverlapping(b"FRAME".as_ptr(), slot, 5);
+        }
+        assert_eq!(copy, b"frame");
     }
 
     // ── BLAKE3 integrity ────────────────────────────────────────────
@@ -127,8 +169,8 @@ mod tests {
         let shmref = guard.release(0, 1024);
 
         let stripped = SharedMemRef { digest: None, ..shmref };
-        assert!(arena.read_ref(&stripped).is_none());
-        assert!(arena.read_ref(&shmref).is_some(), "the ref with its digest still reads");
+        assert!(read(&arena, &stripped).is_none());
+        assert!(read(&arena, &shmref).is_some(), "the ref with its digest still reads");
     }
 
     #[test]
@@ -139,15 +181,17 @@ mod tests {
         let shmref = guard.release(0, 1024);
 
         // Corrupt one byte at a page-interior offset
+        // SAFETY: offset 500 of the slot is inside the arena's writable,
+        // shared mapping, and nothing here holds a reference to it.
         unsafe {
-            let ptr = (arena.arena_base_ptr() as *mut u8).add(
+            let ptr = arena.arena_base_ptr().cast_mut().add(
                 shmref.slot as usize * arena.slot_size() + 500,
             );
             assert_eq!(*ptr, 0xAA, "precondition: byte was 0xAA");
             *ptr = 0xFF;
         }
 
-        assert!(arena.read_ref(&shmref).is_none(),
+        assert!(read(&arena, &shmref).is_none(),
             "corrupted payload must fail integrity check");
     }
 
@@ -159,14 +203,17 @@ mod tests {
         let shmref = guard.release(0, 8192);
 
         // Corrupt at the 4096 page boundary — simulates stale TLB
+        // SAFETY: offset 4096 of an 8192-byte slot is inside the arena's
+        // writable, shared mapping, and nothing here holds a reference to
+        // it.
         unsafe {
-            let ptr = (arena.arena_base_ptr() as *mut u8).add(
+            let ptr = arena.arena_base_ptr().cast_mut().add(
                 shmref.slot as usize * arena.slot_size() + 4096,
             );
             *ptr = 0x00;
         }
 
-        assert!(arena.read_ref(&shmref).is_none(),
+        assert!(read(&arena, &shmref).is_none(),
             "page-boundary corruption must fail integrity check");
     }
 
@@ -186,11 +233,11 @@ mod tests {
         guard.write_from_slice(&[0x42; 10]);
         let shmref = guard.release(0, 10);
         assert_eq!((shmref.slot, shmref.generation, shmref.length), (slot, generation, 10));
-        assert!(arena.read_ref(&shmref).is_some(), "IN_FLIGHT slot must be readable");
+        assert!(read(&arena, &shmref).is_some(), "IN_FLIGHT slot must be readable");
 
         // IN_FLIGHT → FREE(gen+1)
-        assert!(arena.return_slot(&SlotRelease::from(&shmref)));
-        assert!(arena.read_ref(&shmref).is_none(), "FREE slot must not be readable");
+        assert!(arena.return_slot(SlotRelease::from(&shmref)));
+        assert!(read(&arena, &shmref).is_none(), "FREE slot must not be readable");
 
         // Verify generation incremented
         let guard2 = arena.try_acquire().expect("must re-acquire");
@@ -229,7 +276,7 @@ mod tests {
         let mut g = arena.try_acquire().expect("acquire");
         g.write_from_slice(&[1]);
         let shmref = g.release(0, 1);
-        assert!(arena.return_slot(&SlotRelease::from(&shmref)));
+        assert!(arena.return_slot(SlotRelease::from(&shmref)));
 
         let g = arena.try_acquire().expect("acquire gen 1");
         assert_eq!(g.generation(), 1);
@@ -245,7 +292,7 @@ mod tests {
             arena_id: 0, slot: 999, generation: 0,
             offset: 0, length: 100, digest: None,
         };
-        assert!(arena.read_ref(&bad).is_none());
+        assert!(read(&arena, &bad).is_none());
     }
 
     #[test]
@@ -255,7 +302,7 @@ mod tests {
             arena_id: 0, slot: 0, generation: 0,
             offset: 0, length: 100, digest: None,
         };
-        assert!(arena.read_ref(&fake).is_none(), "FREE slot must reject read");
+        assert!(read(&arena, &fake).is_none(), "FREE slot must reject read");
     }
 
     #[test]
@@ -266,7 +313,7 @@ mod tests {
             arena_id: 0, slot: guard.slot_index(), generation: guard.generation(),
             offset: 0, length: 100, digest: None,
         };
-        assert!(arena.read_ref(&fake).is_none(), "ACQUIRED slot must reject read");
+        assert!(read(&arena, &fake).is_none(), "ACQUIRED slot must reject read");
         drop(guard);
     }
 
@@ -277,7 +324,7 @@ mod tests {
         let mut g = arena.try_acquire().expect("acquire");
         g.write_from_slice(&[0xAA; 64]);
         let shmref_gen0 = g.release(0, 64);
-        assert!(arena.return_slot(&SlotRelease::from(&shmref_gen0)));
+        assert!(arena.return_slot(SlotRelease::from(&shmref_gen0)));
 
         // Re-acquire, release at gen1
         let mut g2 = arena.try_acquire().expect("re-acquire");
@@ -285,7 +332,7 @@ mod tests {
         let _shmref_gen1 = g2.release(0, 64);
 
         // Stale gen0 ref must fail
-        assert!(arena.read_ref(&shmref_gen0).is_none());
+        assert!(read(&arena, &shmref_gen0).is_none());
     }
 
     #[test]
@@ -296,7 +343,7 @@ mod tests {
         let shmref = g.release(0, 100);
 
         let bad = SharedMemRef { offset: u32::MAX, length: 1, ..shmref };
-        assert!(arena.read_ref(&bad).is_none());
+        assert!(read(&arena, &bad).is_none());
     }
 
     #[test]
@@ -306,8 +353,9 @@ mod tests {
         g.write_from_slice(&[0xFF; 100]);
         let shmref = g.release(0, 100);
 
-        let bad = SharedMemRef { length: arena.slot_size() as u32 + 1, ..shmref };
-        assert!(arena.read_ref(&bad).is_none());
+        let beyond = u32::try_from(arena.slot_size()).expect("a test slot's size") + 1;
+        let bad = SharedMemRef { length: beyond, ..shmref };
+        assert!(read(&arena, &bad).is_none());
     }
 
     #[test]
@@ -318,14 +366,14 @@ mod tests {
         let shmref = g.release(0, 32);
 
         let release = SlotRelease::from(&shmref);
-        assert!(arena.return_slot(&release), "first return must succeed");
-        assert!(!arena.return_slot(&release), "double return must fail");
+        assert!(arena.return_slot(release), "first return must succeed");
+        assert!(!arena.return_slot(release), "double return must fail");
     }
 
     #[test]
     fn return_slot_rejects_out_of_bounds_slot() {
         let arena = make_arena(4096, 4, false);
-        assert!(!arena.return_slot(&SlotRelease { arena_id: 0, slot: 999, generation: 0 }));
+        assert!(!arena.return_slot(SlotRelease { arena_id: 0, slot: 999, generation: 0 }));
     }
 
     // ── Slot exhaustion and backpressure ─────────────────────────────
@@ -348,7 +396,7 @@ mod tests {
         let shmref = g.release(0, 1);
         assert!(arena.try_acquire().is_none(), "slot busy");
 
-        assert!(arena.return_slot(&SlotRelease::from(&shmref)));
+        assert!(arena.return_slot(SlotRelease::from(&shmref)));
         assert!(arena.try_acquire().is_some(), "slot must be free after return");
     }
 
@@ -390,7 +438,7 @@ mod tests {
         arena.reclaim_all_inflight();
 
         // The stale ref must fail — generation was incremented
-        assert!(arena.read_ref(&shmref).is_none(),
+        assert!(read(&arena, &shmref).is_none(),
             "stale ref must fail after reclaim (generation incremented)");
     }
 
@@ -414,7 +462,7 @@ mod tests {
                     g.write_from_slice(&[thread_id; 1]);
                     let shmref = g.release(0, 1);
                     // Return slot immediately
-                    a.return_slot(&SlotRelease::from(&shmref));
+                    a.return_slot(SlotRelease::from(&shmref));
                     Some(idx)
                 } else {
                     None
@@ -427,7 +475,7 @@ mod tests {
             .collect();
 
         assert_eq!(slots.len(), 4, "all 4 threads must acquire exactly 1 slot");
-        slots.sort();
+        slots.sort_unstable();
         slots.dedup();
         assert_eq!(slots.len(), 4, "no duplicate slot indices");
 
@@ -442,23 +490,23 @@ mod tests {
         let arena = Arc::new(make_arena(4096, 8, true));
         let iterations = 100;
 
-        let handles: Vec<_> = (0..4).map(|thread_id| {
+        let handles: Vec<_> = (0..4u8).map(|thread_id| {
             let a = Arc::clone(&arena);
             std::thread::spawn(move || {
-                let pattern = thread_id as u8;
+                let pattern = thread_id;
                 for _ in 0..iterations {
                     if let Some(mut g) = a.try_acquire() {
                         let payload = vec![pattern; 256];
                         g.write_from_slice(&payload);
                         let shmref = g.release(0, 256);
 
-                        if let Some(data) = a.read_ref(&shmref) {
+                        if let Some(data) = read(&a, &shmref) {
                             // Verify our pattern wasn't corrupted by another thread
                             assert!(data.iter().all(|&b| b == pattern),
                                 "thread {thread_id}: data corruption detected");
                         }
 
-                        a.return_slot(&SlotRelease::from(&shmref));
+                        a.return_slot(SlotRelease::from(&shmref));
                     }
                     // If try_acquire returns None, frame dropped — acceptable
                 }
@@ -492,8 +540,8 @@ mod tests {
         let mut guards: Vec<_> = (0..4)
             .map(|_| arena.try_acquire().expect("acquire"))
             .collect();
-        for (i, g) in guards.iter_mut().enumerate() {
-            g.write_from_slice(&[i as u8; 1]);
+        for (i, g) in (0u8..).zip(guards.iter_mut()) {
+            g.write_from_slice(&[i; 1]);
         }
 
         // Release all
@@ -502,14 +550,14 @@ mod tests {
             .collect();
 
         // Read all — verify each has correct data
-        for (i, r) in refs.iter().enumerate() {
-            let data = arena.read_ref(r).expect("read_ref");
-            assert_eq!(data[0], i as u8, "slot {i} has wrong data");
+        for (i, r) in (0u8..).zip(refs.iter()) {
+            let data = read(&arena, r).expect("a published slot is read");
+            assert_eq!(data[0], i, "slot {i} has wrong data");
         }
 
         // Return all
         for r in &refs {
-            assert!(arena.return_slot(&SlotRelease::from(r)));
+            assert!(arena.return_slot(SlotRelease::from(r)));
         }
 
         // All 4 slots free
@@ -533,10 +581,13 @@ mod tests {
         assert_ne!(arena_raw, states_raw, "arena and states must be different fds");
 
         // fstat must succeed on both
+        // SAFETY: `stat` is a plain C struct, valid zeroed, that `fstat`
+        // writes through the pointer it is given; both descriptors are the
+        // arena's own and open.
         unsafe {
             let mut stat: libc::stat = std::mem::zeroed();
-            assert_eq!(libc::fstat(arena_raw, &mut stat), 0, "fstat on arena_fd must succeed");
-            assert_eq!(libc::fstat(states_raw, &mut stat), 0, "fstat on states_fd must succeed");
+            assert_eq!(libc::fstat(arena_raw, &raw mut stat), 0, "fstat on arena_fd must succeed");
+            assert_eq!(libc::fstat(states_raw, &raw mut stat), 0, "fstat on states_fd must succeed");
         }
     }
 }

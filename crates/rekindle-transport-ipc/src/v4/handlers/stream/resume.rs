@@ -1,68 +1,46 @@
-//! STREAM_RESUME handler — evaluate resume request, reopen stream.
+//! STREAM_RESUME and STREAM_RESUME_DENY handlers.
+//!
+//! A RESUME is the peer continuing a transfer this end keeps suspended
+//! (`Inbound::resume`): answered with where to continue (STREAM_HELD) or
+//! why not (STREAM_RESUME_DENY), never both and never neither.
+//!
+//! A RESUME_DENY is the peer's answer to this end's own RESUME: the
+//! sender waiting to continue is told why it cannot (`bulk::send`), and
+//! sends the transfer anew if it still wants it sent.
 
-use std::collections::HashMap;
-use std::sync::Arc;
-
+use crate::v4::bulk::send::Granter;
 use crate::v4::codec::header::StreamHeaderInfo;
 use crate::v4::codec::stream::resume as codec;
 use crate::v4::codec::stream::resume_deny as deny_codec;
-use crate::v4::config::SessionConfig;
 use crate::v4::handlers::stream::transfer::Inbound;
 use crate::v4::handlers::HandlerError;
-use crate::v4::stream::flow_control::CreditTracker;
-use crate::v4::stream::resume::{evaluate_resume_request, ResumeDecision, ResumeDenialReason, ResumeRegistry};
-use crate::v4::wire::failure::FailureCode;
-use crate::v4::wire::frame_kind::StreamKind;
-use crate::v4::wire::outbound::{OutboundFrame, Payload};
+use crate::v4::router::{ConnectionInfo, FrameRouter};
 
+/// # Errors
+///
+/// `Codec` for a payload that is no STREAM_RESUME; what continuing the
+/// transfer gives (`Inbound::resume`).
 pub fn handle(
     inbound: &mut Inbound<'_>,
-    stream_credits: &mut HashMap<u8, CreditTracker>,
-    resume_registry: &ResumeRegistry,
-    config: &Arc<SessionConfig>,
+    router: &dyn FrameRouter,
+    info: &ConnectionInfo,
     header: &StreamHeaderInfo,
     payload: &[u8],
     session_seq: u64,
 ) -> Result<(), HandlerError> {
     let resume = codec::decode(payload)?;
+    inbound.resume(router, info, header.stream_id, resume.transfer_id, resume.announced, session_seq, crate::v4::clock::now())
+}
 
-    let decision = evaluate_resume_request(
-        resume_registry, crate::v4::clock::now(), resume.transfer_id,
-        resume.anchor_audit_link, resume.anchor_content_hash,
-    );
-
-    match decision {
-        ResumeDecision::Accepted { from } => {
-            inbound.begin(header.stream_id, resume.transfer_id, from, None, session_seq)?;
-            stream_credits.insert(
-                header.stream_id,
-                CreditTracker::new(config.initial_stream_credit_chunks, config.initial_lane_credit_bytes),
-            );
-            Ok(())
-        }
-        ResumeDecision::Denied(reason) => {
-            let outbound = &mut *inbound.outbound;
-            let deny = deny_codec::StreamResumeDenyPayload {
-                transfer_id: resume.transfer_id,
-                reason_code: match &reason {
-                    ResumeDenialReason::TransferIdUnknown => FailureCode::TransferIdUnknown,
-                    ResumeDenialReason::ResumeWindowExpired => FailureCode::ResumeWindowExpired,
-                    ResumeDenialReason::AuditAnchorMismatch => FailureCode::AuditAnchorMismatch,
-                    ResumeDenialReason::ContentAnchorMismatch => FailureCode::ContentAnchorMismatch,
-                },
-            };
-            outbound.push(OutboundFrame::Data {
-                stream_id: header.stream_id,
-                kind: StreamKind::ResumeDeny,
-                chunk_index: 0,
-                payload: Payload::write(|buf| deny_codec::encode(&deny, buf)),
-            });
-            Err(match reason {
-                ResumeDenialReason::TransferIdUnknown => HandlerError::TransferIdUnknown(resume.transfer_id),
-                ResumeDenialReason::ResumeWindowExpired => HandlerError::ResumeWindowExpired,
-                ResumeDenialReason::AuditAnchorMismatch => HandlerError::AuditAnchorMismatch,
-                ResumeDenialReason::ContentAnchorMismatch => HandlerError::ContentAnchorMismatch,
-            })
-        }
+/// # Errors
+///
+/// `Codec` for a payload that is no STREAM_RESUME_DENY.
+pub fn denied(in_flight: &Granter, header: &StreamHeaderInfo, payload: &[u8]) -> Result<(), HandlerError> {
+    let deny = deny_codec::decode(payload)?;
+    tracing::info!(stream_id = header.stream_id, transfer_id = %deny.transfer_id, reason = ?deny.reason_code, "STREAM_RESUME_DENY received");
+    if !in_flight.resume_denied(header.stream_id, deny.transfer_id, deny.reason_code) {
+        // Its sender gave the resume up before the answer came.
+        tracing::debug!(stream_id = header.stream_id, transfer_id = %deny.transfer_id, "STREAM_RESUME_DENY for no resume awaited: dropped");
     }
+    Ok(())
 }

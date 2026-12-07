@@ -1,80 +1,45 @@
-//! AUDIT_GAP handler — the peer names sequences of ours it has not
-//! chained; answer with the packets we sent under them, from our
-//! retention (`audit::retention`).
+//! AUDIT_GAP handler — the peer's chain of what this end sends waits on a
+//! run of sequences, and states itself below them. The chains' owner,
+//! which keeps their link inputs (`audit::replay::Sent`), compares the
+//! statement with this end's outbound chain, then answers with the inputs
+//! (AUDIT_REPLAY), or ends the session when it no longer keeps them
+//! (`ChainInput::PeerGap`).
 
-use crate::v4::audit::replay::replay_packets;
-use crate::v4::audit::retention::RetentionBuffer;
-use crate::v4::codec::audit::gap as gap_codec;
-use crate::v4::codec::audit::replay as replay_codec;
+use tokio::sync::mpsc;
+
+use crate::v4::codec::audit::gap as codec;
 use crate::v4::handlers::HandlerError;
-use crate::v4::wire::frame_kind::AuditKind;
-use crate::v4::wire::outbound::{OutboundFrame, Payload};
+use crate::v4::io::control_loop::audit_merge::ChainInput;
 
-pub fn handle(
-    retention: &RetentionBuffer,
-    outbound: &mut Vec<OutboundFrame>,
-    payload: &[u8],
-) -> Result<(), HandlerError> {
-    let gap = gap_codec::decode(payload)?;
-    // A gap naming a sequence no longer retained can never close: the
-    // peer's chain cannot be completed.
-    let packets = replay_packets(retention, &gap.missing)
-        .map_err(|unfillable| HandlerError::GapUnfillable { missing: unfillable.missing_seqs.len() })?;
-    // The retained packets are written once, from retention into the
-    // REPLAY's own packet.
-    let replay = replay_codec::AuditReplayPayload { gap_id: gap.gap_id, packets };
-    let payload = Payload::try_write(|buf| replay_codec::encode(&replay, buf))?;
-    outbound.push(OutboundFrame::Audit { kind: AuditKind::Replay, payload });
-
+/// # Errors
+///
+/// `Codec` for a payload that is no GAP.
+pub fn handle(chains: &mpsc::Sender<ChainInput>, payload: &[u8]) -> Result<(), HandlerError> {
+    let asked = codec::decode(payload)?;
+    // A gap that cannot be queued is not answered now: the peer asks
+    // again each stall interval while its gap stays open.
+    if chains.try_send(ChainInput::PeerGap { stated: asked.stated(), gap: asked.gap }).is_err() {
+        tracing::warn!(gap_start = asked.gap.start(), gap_end = asked.gap.end(), "gap not answered: the audit chains' queue is full");
+    }
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::v4::audit::gap::MissingBitmap;
-    use crate::v4::audit::retention::{tests::packet, RetentionConfig};
-    use crate::v4::io::lane_channels::BulkFrame;
-
-    fn gap(start: u64, end: u64) -> Vec<u8> {
-        let gap = gap_codec::AuditGapPayload {
-            gap_id: uuid::Uuid::from_u128(5),
-            gap_detected_ns: 0,
-            expected_chain_link: [0; 32],
-            missing: MissingBitmap::all_missing(start, end).unwrap(),
-        };
-        let mut buf = Vec::new();
-        gap_codec::encode(&gap, &mut buf);
-        buf
-    }
-
-    fn retained(seqs: std::ops::Range<u64>) -> RetentionBuffer {
-        let mut retention = RetentionBuffer::new(RetentionConfig::default());
-        for seq in seqs {
-            retention.retain(BulkFrame::Plain(packet(seq, 48)));
-        }
-        retention
-    }
+    use crate::v4::audit::chain::Statement;
+    use crate::v4::audit::gap::Gap;
 
     #[test]
-    fn a_gap_is_answered_with_our_retained_packets_in_order() {
-        let retention = retained(0..10);
-        let mut outbound = Vec::new();
-        handle(&retention, &mut outbound, &gap(3, 5)).unwrap();
-        let [OutboundFrame::Audit { kind: AuditKind::Replay, payload }] = outbound.as_slice() else {
-            panic!("one REPLAY expected, {} frames queued", outbound.len());
+    fn a_gap_reaches_the_chains_with_its_range_and_what_it_states_below_it() {
+        let asked = codec::AuditGapPayload { link: [7; 32], gap: Gap::new(3, 5).unwrap() };
+        let mut payload = Vec::new();
+        codec::encode(&asked, &mut payload);
+        let (chains, mut taken) = mpsc::channel(1);
+        handle(&chains, &payload).unwrap();
+        let Ok(ChainInput::PeerGap { stated, gap }) = taken.try_recv() else {
+            panic!("the gap was not queued for the chains");
         };
-        let replay = replay_codec::decode(payload).unwrap();
-        assert_eq!(replay.packets, [packet(3, 48), packet(4, 48), packet(5, 48)]);
-    }
-
-    #[test]
-    fn a_gap_naming_a_released_packet_is_unfillable() {
-        let mut retention = retained(0..10);
-        retention.release_below(4);
-        let mut outbound = Vec::new();
-        let refused = handle(&retention, &mut outbound, &gap(3, 5));
-        assert!(matches!(refused, Err(HandlerError::GapUnfillable { missing: 1 })), "{refused:?}");
-        assert!(outbound.is_empty());
+        assert_eq!((stated, gap), (Statement { next_seq: 3, link: [7; 32] }, asked.gap));
     }
 }

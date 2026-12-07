@@ -152,7 +152,7 @@ impl CapabilitySet {
                     // 2-element array: [5, max_depth]
                     encode::array_head(buf, 2);
                     encode::unsigned(buf, 5);
-                    encode::unsigned(buf, *max_depth as u64);
+                    encode::unsigned(buf, u64::from(*max_depth));
                 }
                 Capability::Custom(name) => {
                     // 2-element array: [15, name_string]

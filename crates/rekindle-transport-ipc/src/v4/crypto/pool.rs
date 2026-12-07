@@ -41,10 +41,7 @@ fn detect_physical_cores() -> Vec<usize> {
     }
 
     if physical_cores.is_empty() {
-        let n = std::thread::available_parallelism()
-            .map(|n| n.get().min(4))
-            .unwrap_or(2);
-        (0..n).collect()
+        assumed_cores()
     } else {
         physical_cores
     }
@@ -52,10 +49,15 @@ fn detect_physical_cores() -> Vec<usize> {
 
 #[cfg(not(target_os = "linux"))]
 fn detect_physical_cores() -> Vec<usize> {
-    let n = std::thread::available_parallelism()
-        .map(|n| n.get().min(4))
-        .unwrap_or(2);
-    (0..n).collect()
+    assumed_cores()
+}
+
+/// The cores taken to exist where the topology cannot be read: as many as
+/// the process may run on in parallel, at most four, and two when even
+/// that is unknown.
+fn assumed_cores() -> Vec<usize> {
+    let cores = std::thread::available_parallelism().map_or(2, |parallel| parallel.get().min(4));
+    (0..cores).collect()
 }
 
 /// Cached physical core IDs. Computed once per process.
@@ -179,7 +181,7 @@ mod tests {
 
     #[test]
     fn detect_cores_nonempty() {
-        assert!(!detect_physical_cores().is_empty());
+        assert_ne!(detect_physical_cores(), Vec::<usize>::new());
     }
 
     #[test]

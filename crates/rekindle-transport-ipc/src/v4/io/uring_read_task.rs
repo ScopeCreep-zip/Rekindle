@@ -47,7 +47,7 @@ const TAG_WAKE: u64 = 3;
 /// Read packets from `fd` until end of stream, a refused packet or
 /// `halt`. Runs on its own OS thread.
 pub(crate) fn run(fd: RawFd, path: InboundPath, halt: ReadHalt) {
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
         let mut path = path;
         let end = run_inner(fd, &mut path, &halt);
         path.finish(end);
@@ -114,7 +114,7 @@ impl Incoming {
     /// does not move while the Recv is in flight.
     fn receive(&mut self, sq: &mut io_uring::squeue::SubmissionQueue<'_>, fd: types::Fixed) {
         let missing = self.missing();
-        let spare = self.body.buffer().spare_capacity_mut();
+        let spare = self.body.spare_capacity_mut();
         assert!(spare.len() >= missing, "a body buffer has room for its whole body");
         push_recv(sq, fd, spare.as_mut_ptr().cast(), missing, TAG_BODY);
     }
@@ -122,10 +122,9 @@ impl Incoming {
     /// The Recv queued by [`Self::receive`] completed with `read` bytes.
     fn received(&mut self, read: usize) {
         assert!(read <= self.missing(), "a Recv completes with at most the bytes it asked for");
-        let buffer = self.body.buffer();
         // SAFETY: the kernel wrote `read` bytes at the start of the spare
         // capacity, which `receive` named; `read` is within it (asserted).
-        unsafe { buffer.set_len(buffer.len() + read) };
+        unsafe { self.body.advance(read) };
     }
 }
 

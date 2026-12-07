@@ -1,26 +1,17 @@
 //! DMA-BUF pass-through for GPU-to-GPU frame transfer (Tier 3).
 //!
-//! A buffer crosses as two things: its descriptor (and an optional fence's)
-//! on the sidechannel, queued first, and a [`DmaBufRef`] on the connection
-//! describing it. The receiver takes the descriptors when the DmaBufRef
-//! arrives and hands both to the application; each sidechannel message
-//! states its [`role`] and the payload id of the DmaBufRef it belongs to.
+//! A buffer crosses as two things: its descriptor (with its fence's, when
+//! it has one) in one message on the sidechannel, queued first, and a
+//! [`DmaBufRef`] on the connection describing it. The receiver takes the
+//! descriptors when the DmaBufRef arrives and hands both to the
+//! application; the sidechannel message names the payload id of the
+//! DmaBufRef it belongs to (`sidechannel::SideChannel::send_buffer_fds`).
 //!
 //! GPU import and export are the application's: this crate carries the
 //! buffer and its description.
 
 /// The most planes a pixel format has here.
 pub const MAX_PLANES: usize = 4;
-
-/// What a descriptor on the sidechannel is (`FdTag::flags`).
-pub mod role {
-    /// A DMA-BUF with no fence.
-    pub const BUFFER: u8 = 0x01;
-    /// A DMA-BUF whose fence follows in the next message.
-    pub const BUFFER_FENCED: u8 = 0x02;
-    /// The fence of the DMA-BUF before it.
-    pub const FENCE: u8 = 0x03;
-}
 
 /// Per-plane layout descriptor for multi-planar pixel formats.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -82,7 +73,7 @@ pub struct DmaBufRef {
     pub modifier: u64,
     pub planes: Planes,
     /// Names this buffer among those in flight: its descriptors on the
-    /// sidechannel carry the same id (`FdTag::payload_id`).
+    /// sidechannel are sent under the same id.
     pub payload_id: u8,
 }
 

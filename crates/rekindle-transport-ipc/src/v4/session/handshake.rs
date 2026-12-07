@@ -33,7 +33,7 @@ use crate::v4::codec::aead::{AeadAlgorithm, AeadError};
 use crate::v4::codec::channel::{hello, hello_ack};
 use crate::v4::crypto::keys::{DerivedKeys, EpochSecret};
 use crate::v4::crypto::noise::{
-    build_initiator, build_responder, NoiseError,
+    build_initiator, build_responder, NoiseError, StaticKeypair,
 };
 use crate::v4::session::admission::{
     peer_id_of, AdmissionRequest, Holds, PeerAdmission, PeerPair, Refusal,
@@ -555,16 +555,26 @@ async fn write_noise_msg<W: AsyncWrite + Unpin>(
     Ok(())
 }
 
+/// A buffer the handshake reads or writes a message in, wiped when it is
+/// let go of: what passes through the handshake (the Noise messages, the
+/// payloads they open to, the HELLO exchange) is left in no freed memory.
+type Wiped = zeroize::Zeroizing<Vec<u8>>;
+
+/// A wiped buffer of `len` zero bytes.
+fn wiped(len: usize) -> Wiped {
+    zeroize::Zeroizing::new(vec![0u8; len])
+}
+
 async fn read_noise_msg<R: AsyncRead + Unpin>(
     reader: &mut R,
-) -> Result<Vec<u8>, HandshakeError> {
+) -> Result<Wiped, HandshakeError> {
     let mut len_buf = [0u8; 4];
     reader.read_exact(&mut len_buf).await?;
     let len = u32::from_le_bytes(len_buf) as usize;
     if len > MAX_NOISE_MESSAGE {
         return Err(HandshakeError::NoiseMessageTooLarge { len });
     }
-    let mut buf = vec![0u8; len];
+    let mut buf = wiped(len);
     reader.read_exact(&mut buf).await?;
     Ok(buf)
 }
@@ -577,7 +587,7 @@ async fn write_encrypted<W: AsyncWrite + Unpin>(
     plaintext: &[u8],
 ) -> Result<(), HandshakeError> {
     let n = nonce.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let mut buf = vec![0u8; plaintext.len() + 16];
+    let mut buf = wiped(plaintext.len() + 16);
     let len = transport.write_message(n, plaintext, &mut buf).map_err(noise("hello seal"))?;
     write_noise_msg(writer, &buf[..len]).await
 }
@@ -587,10 +597,10 @@ async fn read_encrypted<R: AsyncRead + Unpin>(
     reader: &mut R,
     transport: &snow::StatelessTransportState,
     nonce: &AtomicU64,
-) -> Result<Vec<u8>, HandshakeError> {
+) -> Result<Wiped, HandshakeError> {
     let ciphertext = read_noise_msg(reader).await?;
     let n = nonce.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let mut buf = vec![0u8; ciphertext.len()];
+    let mut buf = wiped(ciphertext.len());
     let len = transport.read_message(n, &ciphertext, &mut buf).map_err(noise("hello open"))?;
     buf.truncate(len);
     Ok(buf)
@@ -598,14 +608,14 @@ async fn read_encrypted<R: AsyncRead + Unpin>(
 
 // ── Dialler-side handshake ────────────────────────────────────────
 
-/// Run the dialler (initiator) side of the v3 handshake.
+/// Run the dialler (initiator) side of the handshake.
 ///
 /// Returns a `HandshakeResult` with ready-to-use `encoder` (d2l direction)
 /// and `decoder` (l2d direction). The caller splits the stream AFTER this
 /// returns and passes encoder/decoder to the write/read tasks.
 pub async fn dialler_handshake<S: AsyncRead + AsyncWrite + Unpin>(
     stream: &mut S,
-    local_keypair: &snow::Keypair,
+    local_keypair: &StaticKeypair,
     remote_public_key: &[u8],
     config: HandshakeConfig,
     prologue: &[u8],
@@ -614,13 +624,13 @@ pub async fn dialler_handshake<S: AsyncRead + AsyncWrite + Unpin>(
         let mut hs = build_initiator(&local_keypair.private, remote_public_key, prologue)?;
 
         // Noise msg1: dialler → listener
-        let mut msg1_buf = vec![0u8; MAX_NOISE_MESSAGE];
+        let mut msg1_buf = wiped(MAX_NOISE_MESSAGE);
         let msg1_len = hs.write_message(&[], &mut msg1_buf).map_err(noise("msg1 write"))?;
         write_noise_msg(stream, &msg1_buf[..msg1_len]).await?;
 
         // Noise msg2: listener → dialler
         let msg2 = read_noise_msg(stream).await?;
-        let mut payload_buf = vec![0u8; MAX_NOISE_MESSAGE];
+        let mut payload_buf = wiped(MAX_NOISE_MESSAGE);
         hs.read_message(&msg2, &mut payload_buf).map_err(noise("msg2 read"))?;
 
         // The Noise transport seals the HELLO exchange.
@@ -642,7 +652,7 @@ pub async fn dialler_handshake<S: AsyncRead + AsyncWrite + Unpin>(
             dialler_epoch_ns: crate::v4::clock::wall_now().as_nanos(),
             dialler_handshake_hash: hash,
         };
-        let mut hello_bytes = Vec::new();
+        let mut hello_bytes = wiped(0);
         hello::encode(&hello_payload, &mut hello_bytes);
         write_encrypted(stream, &transport, &send_nonce, &hello_bytes).await?;
 
@@ -710,7 +720,7 @@ pub async fn dialler_handshake<S: AsyncRead + AsyncWrite + Unpin>(
 
 // ── Listener-side handshake ───────────────────────────────────────
 
-/// Run the listener (responder) side of the v3 handshake.
+/// Run the listener (responder) side of the handshake.
 ///
 /// After Noise msg1 authenticates the dialler's static key, `admission`
 /// decides on it from that key and `peers`, before msg2 is written: a
@@ -723,7 +733,7 @@ pub async fn dialler_handshake<S: AsyncRead + AsyncWrite + Unpin>(
 /// and `decoder` (d2l direction), and the admission's principal.
 pub async fn listener_handshake<S: AsyncRead + AsyncWrite + Unpin>(
     stream: &mut S,
-    local_keypair: &snow::Keypair,
+    local_keypair: &StaticKeypair,
     config: HandshakeConfig,
     admission: &dyn PeerAdmission,
     peers: PeerPair,
@@ -734,7 +744,7 @@ pub async fn listener_handshake<S: AsyncRead + AsyncWrite + Unpin>(
 
         // Noise msg1: dialler → listener
         let msg1 = read_noise_msg(stream).await?;
-        let mut payload_buf = vec![0u8; MAX_NOISE_MESSAGE];
+        let mut payload_buf = wiped(MAX_NOISE_MESSAGE);
         hs.read_message(&msg1, &mut payload_buf).map_err(noise("msg1 read"))?;
 
         // Admission on the authenticated key, before any response.
@@ -748,7 +758,7 @@ pub async fn listener_handshake<S: AsyncRead + AsyncWrite + Unpin>(
         })?;
 
         // Noise msg2: listener → dialler
-        let mut msg2_buf = vec![0u8; MAX_NOISE_MESSAGE];
+        let mut msg2_buf = wiped(MAX_NOISE_MESSAGE);
         let msg2_len = hs.write_message(&[], &mut msg2_buf).map_err(noise("msg2 write"))?;
         write_noise_msg(stream, &msg2_buf[..msg2_len]).await?;
 
@@ -805,7 +815,7 @@ pub async fn listener_handshake<S: AsyncRead + AsyncWrite + Unpin>(
             listener_epoch_ns: crate::v4::clock::wall_now().as_nanos(),
             listener_handshake_hash: hash,
         };
-        let mut ack_bytes = Vec::new();
+        let mut ack_bytes = wiped(0);
         hello_ack::encode(&ack_payload, &mut ack_bytes);
         write_encrypted(stream, &transport, &send_nonce, &ack_bytes).await?;
 
@@ -862,5 +872,25 @@ mod tests {
             HandshakeError::InvalidCredentials(CredentialError::Prologue(PrologueError::PidZero { which: "local" }))
         ));
         assert_eq!(refused.code(), crate::v4::wire::failure::FailureCode::HandshakeInvalidCredentials);
+    }
+
+    /// What the handshake reads a message into, and what it makes to seal
+    /// or open one in, is a buffer that wipes itself when it is let go of.
+    /// A buffer cannot be looked at after it is dropped, so the property
+    /// is held here by the type each is: one that is not a wiping buffer
+    /// does not build this test.
+    #[tokio::test]
+    async fn the_handshakes_buffers_wipe_themselves_when_let_go_of() {
+        let (mut near, mut far) = tokio::io::duplex(64);
+        write_noise_msg(&mut far, b"a noise message").await.unwrap();
+        let mut read: zeroize::Zeroizing<Vec<u8>> = read_noise_msg(&mut near).await.unwrap();
+        assert_eq!(&read[..], b"a noise message");
+        let made: zeroize::Zeroizing<Vec<u8>> = wiped(8);
+        assert_eq!(&made[..], [0; 8]);
+
+        // What the drop of either does, done to one that can still be
+        // looked at.
+        zeroize::Zeroize::zeroize(&mut read);
+        assert!(read.is_empty());
     }
 }

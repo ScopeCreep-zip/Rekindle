@@ -28,13 +28,13 @@ type Factory = Box<dyn Fn(ConnectionHandle) -> ReplyRouter + Send + Sync>;
 
 fn replying() -> Factory {
     let router = MockRouter::new();
-    Box::new(move |conn_handle| ReplyRouter { router: Arc::clone(&router), conn_handle })
+    Box::new(move |_handle| ReplyRouter { router: Arc::clone(&router) })
 }
 
-async fn bind(path: &Path, config: ServerConfig) -> (Result<IpcServer<Factory, ReplyRouter>, ServerError>, [u8; 32]) {
+fn bind(path: &Path, config: ServerConfig) -> (Result<IpcServer<Factory, ReplyRouter>, ServerError>, [u8; 32]) {
     let keypair = generate_keypair().unwrap();
     let public: [u8; 32] = keypair.public.clone().try_into().unwrap();
-    (IpcServer::bind(path, keypair, replying(), config).await, public)
+    (IpcServer::bind(path, keypair, replying(), config), public)
 }
 
 #[tokio::test]
@@ -43,7 +43,7 @@ async fn binding_refuses_a_path_that_is_not_a_socket_and_leaves_it() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("bus.sock");
     std::fs::write(&path, b"keep").unwrap();
-    let (bound, _) = bind(&path, server_config()).await;
+    let (bound, _) = bind(&path, server_config());
     assert!(matches!(bound, Err(ServerError::NotASocket { .. })), "{:?}", bound.err());
     assert_eq!(std::fs::read(&path).unwrap(), b"keep");
 }
@@ -53,15 +53,15 @@ async fn binding_refuses_a_socket_a_listener_answers_on() {
     init_tracing();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("bus.sock");
-    let (first, public) = bind(&path, server_config()).await;
+    let (first, public) = bind(&path, server_config());
     let first = Arc::new(first.unwrap());
     let running = Arc::clone(&first);
     let task = tokio::spawn(async move { running.run().await });
-    let (second, _) = bind(&path, server_config()).await;
+    let (second, _) = bind(&path, server_config());
     assert!(matches!(second, Err(ServerError::AlreadyActive { .. })), "{:?}", second.err());
     // The first server still answers.
     let client = connect(&path, &public, &generate_keypair().unwrap()).await.expect("connects");
-    client.send_request(b"still", TEST_TIMEOUT).await.unwrap();
+    client.send_request(b"still", LEVEL, TEST_TIMEOUT).await.unwrap();
     client.shutdown().await;
     first.cancel_token().cancel();
     task.await.unwrap().unwrap();
@@ -76,11 +76,11 @@ async fn binding_replaces_a_stale_socket_and_creates_a_private_parent() {
     std::fs::create_dir_all(&parent).unwrap();
     // A socket left by a process that exited: present, refusing connections.
     drop(std::os::unix::net::UnixListener::bind(&path).unwrap());
-    let (bound, _) = bind(&path, server_config()).await;
+    let (bound, _) = bind(&path, server_config());
     drop(bound.expect("a stale socket is replaced"));
 
     let fresh = dir.path().join("fresh/runtime/bus.sock");
-    let (bound, _) = bind(&fresh, server_config()).await;
+    let (bound, _) = bind(&fresh, server_config());
     let server = bound.unwrap();
     let mode = std::fs::metadata(fresh.parent().unwrap()).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode & 0o077, 0, "a created parent is private: {mode:o}");
@@ -97,11 +97,11 @@ async fn dropping_a_server_leaves_a_successors_socket_in_place() {
     init_tracing();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("bus.sock");
-    let (first, _) = bind(&path, server_config()).await;
+    let (first, _) = bind(&path, server_config());
     let first = first.unwrap();
     // The path is taken over: the first socket removed, another bound.
     std::fs::remove_file(&path).unwrap();
-    let (second, _) = bind(&path, server_config()).await;
+    let (second, _) = bind(&path, server_config());
     let second = second.unwrap();
     drop(first);
     assert!(path.exists(), "the successor's socket survives the first server's drop");
@@ -114,12 +114,12 @@ async fn shutdown_ends_live_sessions_and_joins_their_tasks() {
     init_tracing();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("bus.sock");
-    let (server, public) = bind(&path, server_config()).await;
+    let (server, public) = bind(&path, server_config());
     let server = Arc::new(server.unwrap());
     let running = Arc::clone(&server);
     let task = tokio::spawn(async move { running.run().await });
     let client = connect(&path, &public, &generate_keypair().unwrap()).await.expect("connects");
-    client.send_request(b"live", TEST_TIMEOUT).await.unwrap();
+    client.send_request(b"live", LEVEL, TEST_TIMEOUT).await.unwrap();
     assert_eq!(server.connection_count(), 1);
 
     server.cancel_token().cancel();
@@ -137,7 +137,7 @@ async fn a_panicking_connection_task_is_reported_by_run() {
     let keypair = generate_keypair().unwrap();
     let public: [u8; 32] = keypair.public.clone().try_into().unwrap();
     let factory = |_handle: ConnectionHandle| -> ReplyRouter { panic!("router factory failed") };
-    let server = Arc::new(IpcServer::bind(&path, keypair, factory, server_config()).await.unwrap());
+    let server = Arc::new(IpcServer::bind(&path, keypair, factory, server_config()).unwrap());
     let running = Arc::clone(&server);
     let task = tokio::spawn(async move { running.run().await });
     // The dialler completes its handshake; the server's task panics after.
@@ -164,16 +164,16 @@ async fn a_restarted_peer_supersedes_its_predecessors_session() {
     let config = server_config()
         .with_admission(Arc::new(quota) as Arc<dyn PeerAdmission>)
         .with_audit(Arc::clone(&audit) as Arc<dyn AdmissionAudit>);
-    let (server, public) = bind(&path, config).await;
+    let (server, public) = bind(&path, config);
     let server = Arc::new(server.unwrap());
     let running = Arc::clone(&server);
     let task = tokio::spawn(async move { running.run().await });
     let peer_keys = generate_keypair().unwrap();
 
     let predecessor = connect(&path, &public, &peer_keys).await.expect("connects");
-    predecessor.send_request(b"first", TEST_TIMEOUT).await.unwrap();
+    predecessor.send_request(b"first", LEVEL, TEST_TIMEOUT).await.unwrap();
     let restarted = connect(&path, &public, &peer_keys).await.expect("connects");
-    restarted.send_request(b"second", TEST_TIMEOUT).await.unwrap();
+    restarted.send_request(b"second", LEVEL, TEST_TIMEOUT).await.unwrap();
 
     assert!(delivery_ends(&predecessor).await, "the predecessor's session ends");
     {
@@ -187,7 +187,7 @@ async fn a_restarted_peer_supersedes_its_predecessors_session() {
             .expect("the supersession is on record");
         assert_eq!(superseded.conn_id, admitted[0]);
     }
-    restarted.send_request(b"still", TEST_TIMEOUT).await.unwrap();
+    restarted.send_request(b"still", LEVEL, TEST_TIMEOUT).await.unwrap();
     restarted.shutdown().await;
     server.cancel_token().cancel();
     task.await.unwrap().unwrap();

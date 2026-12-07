@@ -8,7 +8,7 @@ use rekindle_transport_ipc::v4::session::handshake::{HandshakeConfig, HandshakeE
 async fn a_dialler_dialling_another_key_is_refused_at_msg1_and_never_established() {
     let other = generate_keypair().unwrap();
     let (d, l) = Handshake::new(HandshakeConfig::default(), HandshakeConfig::default())
-        .dialling(other.public)
+        .dialling(other.public.clone())
         .run()
         .await
         .answered();

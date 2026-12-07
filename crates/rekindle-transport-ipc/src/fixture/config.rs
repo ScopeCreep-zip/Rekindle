@@ -3,6 +3,9 @@
 use std::time::Duration;
 
 use crate::v4::config::{ServerConfig, SessionConfig};
+use crate::v4::session::handshake::HandshakeConfig;
+use crate::v4::wire::capability::CapabilityBits;
+use crate::v4::wire::clearance::Clearance;
 
 /// Timeout for bench operations — generous to survive sustained iteration load.
 pub const BENCH_TIMEOUT: Duration = Duration::from_secs(60);
@@ -20,18 +23,29 @@ pub struct IpcFixtureConfig {
     pub heartbeat_interval_ms: u64,
     pub heartbeat_miss_limit: u32,
     pub heartbeat_response_timeout_ms: u64,
-    pub max_connections: Option<usize>,
+    /// Most connections the server holds at once
+    /// (`SessionConfig::max_connections`); `None` for the transport's
+    /// default.
+    pub max_connections: Option<u32>,
     pub max_connections_per_uid: Option<u32>,
     pub worker_threads: usize,
     pub warmup_count: usize,
-    pub retention_max_bytes: Option<usize>,
-    pub retention_max_frames: Option<usize>,
     /// Most requests either end holds taken and unanswered; `None` for the
     /// transport's default.
     pub max_pending_requests: Option<usize>,
+    /// Most subscriptions either end registers for its peer; `None` for
+    /// the transport's default.
+    pub max_subscriptions: Option<usize>,
     /// The bulk workers and buffers both ends run on; `None` for the
     /// process's own.
     pub bulk: Option<std::sync::Arc<crate::v4::bulk::BulkResources>>,
+    /// The receive windows of both ends (`SessionConfig::receive_windows`);
+    /// `None` for those derived from the receive buffers.
+    pub receive_windows: Option<crate::v4::stream::flow_control::Windows>,
+    /// How both ends keep the transfers interrupted on them
+    /// (`stream::resume`), with RESUME negotiated; `None` for sessions
+    /// that do not negotiate it and keep none.
+    pub resume: Option<crate::v4::stream::resume::ResumeConfig>,
 }
 
 impl IpcFixtureConfig {
@@ -46,10 +60,11 @@ impl IpcFixtureConfig {
             max_connections_per_uid: None,
             worker_threads: 4,
             warmup_count: 0,
-            retention_max_bytes: None,
-            retention_max_frames: None,
             max_pending_requests: None,
+            max_subscriptions: None,
             bulk: None,
+            receive_windows: None,
+            resume: None,
         }
     }
 
@@ -65,10 +80,11 @@ impl IpcFixtureConfig {
             max_connections_per_uid: None,
             worker_threads: super::phys_cores(),
             warmup_count: 5,
-            retention_max_bytes: None,
-            retention_max_frames: None,
             max_pending_requests: None,
+            max_subscriptions: None,
             bulk: None,
+            receive_windows: None,
+            resume: None,
         }
     }
 
@@ -77,34 +93,48 @@ impl IpcFixtureConfig {
     pub fn to_server_config(&self) -> ServerConfig {
         let mut config = ServerConfig::new();
         config.session = self.to_session_config();
-        config.handshake = super::handshake_config();
+        config.handshake = self.to_handshake_config();
         config
+    }
+
+    /// What either end of a fixture's sessions proposes at its handshake:
+    /// the capabilities every test and bench runs with, and RESUME when
+    /// the fixture keeps interrupted transfers.
+    pub fn to_handshake_config(&self) -> HandshakeConfig {
+        let mut capabilities = CapabilityBits::MANDATORY_V1 | CapabilityBits::AEAD_AEGIS128L | CapabilityBits::SHARED_ARENA;
+        if self.resume.is_some() {
+            capabilities |= CapabilityBits::RESUME;
+        }
+        HandshakeConfig::new(capabilities, Clearance::Internal)
     }
 
     /// Convert to the transport's SessionConfig, counting into a set of
     /// its own: what a test waits on in it is its own sessions' doing,
     /// whatever else runs in the process.
     pub fn to_session_config(&self) -> SessionConfig {
-        let mut c = SessionConfig::default();
-        c.counters = crate::v4::bulk::counters::BulkCounters::new();
-        c.heartbeat_interval_ms = self.heartbeat_interval_ms;
-        c.heartbeat_miss_limit = self.heartbeat_miss_limit;
-        c.heartbeat_response_timeout_ms = self.heartbeat_response_timeout_ms;
+        let mut c = SessionConfig {
+            counters: crate::v4::bulk::counters::BulkCounters::new(),
+            heartbeat_interval_ms: self.heartbeat_interval_ms,
+            heartbeat_miss_limit: self.heartbeat_miss_limit,
+            heartbeat_response_timeout_ms: self.heartbeat_response_timeout_ms,
+            max_connections_per_uid: self.max_connections_per_uid,
+            receive_windows: self.receive_windows,
+            ..SessionConfig::default()
+        };
         if let Some(max_connections) = self.max_connections {
-            c.max_connections = u32::try_from(max_connections).unwrap_or(u32::MAX);
-        }
-        c.max_connections_per_uid = self.max_connections_per_uid;
-        if let Some(max_bytes) = self.retention_max_bytes {
-            c.retention_config.max_bytes = max_bytes;
-        }
-        if let Some(max_frames) = self.retention_max_frames {
-            c.retention_config.max_frames = max_frames;
+            c.max_connections = max_connections;
         }
         if let Some(max_pending) = self.max_pending_requests {
             c.max_pending_requests = max_pending;
         }
+        if let Some(max_subscriptions) = self.max_subscriptions {
+            c.max_subscriptions = max_subscriptions;
+        }
         if let Some(bulk) = &self.bulk {
             c.bulk = std::sync::Arc::clone(bulk);
+        }
+        if let Some(resume) = self.resume {
+            c.suspended = crate::v4::stream::resume::Suspended::new(resume);
         }
         c
     }

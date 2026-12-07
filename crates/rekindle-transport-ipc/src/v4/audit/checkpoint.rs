@@ -92,7 +92,8 @@ mod tests {
         tracker.frame_processed(START);
         // A later packet does not restart the wait of the first.
         tracker.frame_processed(START + 9 * MS);
-        assert!(!tracker.is_due(START + (10 * MS - Duration::from_nanos(1))));
+        let just_short = (10 * MS).checked_sub(Duration::from_nanos(1)).expect("ten milliseconds are more than a nanosecond");
+        assert!(!tracker.is_due(START + just_short));
         assert!(tracker.is_due(START + 10 * MS));
         // Covered: the next packet's wait starts with it.
         tracker.checkpoint_emitted();

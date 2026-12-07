@@ -169,14 +169,14 @@ impl CalibrationPoint {
         json_str(&mut out, "unit", &self.unit); out.push(',');
         json_num(&mut out, "ci_lower", self.dispersion.ci_lower); out.push(',');
         json_num(&mut out, "ci_upper", self.dispersion.ci_upper); out.push(',');
-        json_num(&mut out, "samples", self.dispersion.samples as f64); out.push(',');
+        json_count(&mut out, "samples", u64::from(self.dispersion.samples)); out.push(',');
         json_str(&mut out, "estimator", &self.dispersion.estimator); out.push(',');
         json_str(&mut out, "arch", &self.substrate.arch); out.push(',');
         json_str(&mut out, "os", &self.substrate.os); out.push(',');
         json_str(&mut out, "runtime", &self.substrate.runtime); out.push(',');
         json_str(&mut out, "cpu_model", &self.provenance.cpu_model); out.push(',');
         json_str(&mut out, "kernel", &self.provenance.kernel); out.push(',');
-        json_num(&mut out, "timestamp_ns", self.provenance.timestamp_ns as f64); out.push(',');
+        json_count(&mut out, "timestamp_ns", self.provenance.timestamp_ns); out.push(',');
         json_str(&mut out, "grammar_version", &self.provenance.grammar_version); out.push(',');
         json_bool(&mut out, "trusted", self.is_trusted());
 
@@ -280,10 +280,19 @@ fn json_str(out: &mut String, key: &str, value: &str) {
 }
 
 fn json_num(out: &mut String, key: &str, value: f64) {
-    out.push('"');
-    out.push_str(key);
-    out.push_str("\":");
-    out.push_str(&format!("{value}"));
+    json_display(out, key, value);
+}
+
+/// A whole number, written with every digit: a nanosecond timestamp has
+/// more of them than an `f64` holds.
+fn json_count(out: &mut String, key: &str, value: u64) {
+    json_display(out, key, value);
+}
+
+/// `"key":value`, the value as it displays.
+fn json_display(out: &mut String, key: &str, value: impl std::fmt::Display) {
+    use std::fmt::Write;
+    write!(out, "\"{key}\":{value}").expect("writing to a String does not fail");
 }
 
 fn json_bool(out: &mut String, key: &str, value: bool) {
@@ -323,7 +332,7 @@ mod tests {
                 estimator: "criterion.mean".to_owned(),
             },
             provenance: Provenance {
-                timestamp_ns: 1717430400_000_000_000,
+                timestamp_ns: 1_717_430_400_000_000_000,
                 grammar_version: "0.1.0".to_owned(),
                 harness_version: "0.1.0".to_owned(),
                 cpu_model: "i5-9300H".to_owned(),
@@ -358,6 +367,16 @@ mod tests {
         assert!(!line.contains('\n'));
         assert!(line.starts_with('{'));
         assert!(line.ends_with('}'));
+    }
+
+    #[test]
+    fn a_timestamp_is_written_with_every_digit() {
+        let mut point = sample_point();
+        // One more than a power of two no `f64` can hold exactly.
+        point.provenance.timestamp_ns = (1 << 60) + 1;
+        let line = point.to_jsonl();
+        assert!(line.contains("\"timestamp_ns\":1152921504606846977,"), "{line}");
+        assert!(line.contains("\"samples\":20,"), "{line}");
     }
 
     #[test]

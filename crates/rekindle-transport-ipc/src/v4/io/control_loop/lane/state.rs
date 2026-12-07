@@ -5,36 +5,32 @@
 //! each handler. A handler cannot access state outside its parameter
 //! list — the compiler enforces isolation.
 //!
+//! Each has one constructor, which a connection and a test both build it
+//! with: a session's lane state is what its constructor makes of the
+//! session's configuration and handles, nowhere restated.
+//!
 //! Shared concerns live in their owning tasks:
 //! - `session_state` → `SharedSessionState` (RwLock, Control lane writes)
-//! - `recv_next_seq` → `SharedAuditLinks` (audit_merge publishes)
-//! - Checkpoint cadence → audit_merge (both directions)
-//! - Gap detection → audit_merge (inbound reorder stall)
+//! - the chains, their positions and what is kept of them → audit_merge
+//!   (`SharedAuditLinks` publishes the positions)
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::v4::clock::Instant;
 
 use tokio::sync::mpsc;
 
-use parking_lot::Mutex;
-
-use crate::v4::audit::retention::RetentionBuffer;
-use crate::v4::audit::VerifiedProof;
 use crate::v4::config::SessionConfig;
-use crate::v4::dedup::cache::{ReceiverCache, SenderCache};
+use crate::v4::handlers::channel::deliveries::{Received, Unacknowledged};
 use crate::v4::handlers::channel::pending_requests::PendingRequestTracker;
 use crate::v4::handlers::channel::rotate::KeyRotation;
-use crate::v4::handlers::channel::subscribe::SubscriptionRegistry;
+use crate::v4::handlers::channel::subscribe::PeerInterest;
+use crate::v4::handlers::stream::transfer::{Bodies, Inbound, Keeping};
 use crate::v4::io::control_loop::audit_merge::ChainInput;
-use crate::v4::io::control_loop::fin::PendingFin;
-use crate::v4::io::control_loop::lane::data::DataCommand;
 use crate::v4::io::control_loop::shared_state::SharedAuditLinks;
 use crate::v4::io::control_loop::BulkDataSignal;
-use crate::v4::stream::flow_control::{BackpressureState, CreditTracker};
 use crate::v4::stream::inbound::InboundTransfers;
-use crate::v4::stream::resume::ResumeRegistry;
+use crate::v4::stream::resume::Session;
 use crate::v4::wire::capability::CapabilityBits;
 use crate::v4::wire::clearance::Clearance;
 use crate::v4::wire::outbound::OutboundFrame;
@@ -61,6 +57,11 @@ pub struct HandoffState {
     /// ArenaWrite frames are read from them.
     #[cfg(target_os = "linux")]
     pub imported: Vec<Arc<SharedArena>>,
+    /// Where a slot's content is copied to be proved against its digest
+    /// (`SharedArena::read`), kept from one slot to the next: its
+    /// allocation is made once, at the largest slot proved.
+    #[cfg(target_os = "linux")]
+    pub proved: Vec<u8>,
     #[cfg(target_os = "linux")]
     pub sidechannel: Option<Arc<SideChannel>>,
     #[cfg(target_os = "linux")]
@@ -68,46 +69,112 @@ pub struct HandoffState {
     pub conn_id: u64,
 }
 
-/// Data lane: Stream (0x02) frames + rerouted Credit/Backpressure.
+/// Data lane: Stream (0x02) frames + the rerouted CHANNEL_CREDIT.
 pub struct DataState {
     /// Every open inbound transfer (`stream::inbound`): the one record of
-    /// which streams carry one.
+    /// which streams carry one, and of the credit granted to the peer.
     pub inbound: InboundTransfers,
-    pub stream_credits: HashMap<u8, CreditTracker>,
-    pub lane_credit_bytes: HashMap<u8, u32>,
-    pub backpressure: BackpressureState,
-    /// Our outbound chunks not yet acknowledged, `(stream_id, chunk_index)`
-    /// to the session_seq of the packet that carried each: STREAM_SACK and
-    /// STREAM_ACK release those packets from `retention`.
-    pub sent_chunks: HashMap<(u8, u32), u64>,
     /// Our transfers being dispatched, the one record of which streams
-    /// carry one outbound: STREAM_NACK stops the refused one.
-    pub outbound_in_flight: crate::v4::bulk::send::InFlight,
-    pub resume_registry: ResumeRegistry,
-    pub sender_cache: SenderCache,
-    pub receiver_cache: ReceiverCache,
-    /// Inbound chunks and transfer ends for the application's bulk
-    /// channel, in the order they happened.
-    pub pending_bulk: Vec<BulkDataSignal>,
-    /// Our transfers' owed STREAM_FINs, by stream.
-    pub pending_fins: HashMap<u8, PendingFin>,
+    /// carry one outbound: the peer's answer to one (STREAM_ACK,
+    /// STREAM_NACK) ends it, the peer's credit frames raise their limits,
+    /// and every one stops when this state is dropped.
+    pub outbound_in_flight: crate::v4::bulk::send::Granter,
+    /// The application's bulk channel: inbound chunks and transfer ends,
+    /// in the order they happened. Sending never waits.
+    pub deliveries: mpsc::UnboundedSender<BulkDataSignal>,
     pub pending_outbound: Vec<OutboundFrame>,
-    /// Our retained outbound packets (`audit::retention`): STREAM_SACK
-    /// and STREAM_ACK release acknowledged chunks.
-    pub retention: Arc<Mutex<RetentionBuffer>>,
-    /// The audit chains' current links: STREAM_ACK and resume state carry
-    /// the inbound one.
+    /// The audit chains' positions: STREAM_ACK states the inbound one.
     pub audit_links: Arc<SharedAuditLinks>,
-    pub agreed_clearance: Clearance,
+    /// The audit chains' task: what the peer states of a chain in a
+    /// STREAM_ACK goes there to be compared.
+    pub chains: mpsc::Sender<ChainInput>,
+    /// The session, as its interrupted transfers are kept under
+    /// (`stream::resume`): its peer, its id, the clearance it agreed.
+    pub session: Session,
     pub active_capabilities: CapabilityBits,
+    /// The session's configuration; the record of suspended transfers it
+    /// shares with the others made from it is `config.suspended`.
     pub config: Arc<SessionConfig>,
+    /// The session's held message bodies: filled here, by the transfers
+    /// on body streams, and taken by the Control lane's datagrams.
+    pub bodies: Bodies,
+}
+
+impl DataState {
+    /// The Data lane's state at the start of `session`: no transfer open
+    /// either way, granting under the receive windows of `config`,
+    /// holding message bodies in `bodies`.
+    #[must_use]
+    pub fn new(
+        outbound_in_flight: crate::v4::bulk::send::Granter,
+        deliveries: mpsc::UnboundedSender<BulkDataSignal>,
+        audit_links: Arc<SharedAuditLinks>,
+        chains: mpsc::Sender<ChainInput>,
+        session: Session,
+        active_capabilities: CapabilityBits,
+        config: Arc<SessionConfig>,
+        bodies: Bodies,
+    ) -> Self {
+        Self {
+            bodies,
+            inbound: InboundTransfers::new(config.reassembler_window, config.windows(), config.queues.inbound_transfers),
+            outbound_in_flight,
+            deliveries,
+            pending_outbound: Vec::new(),
+            audit_links,
+            chains,
+            session,
+            active_capabilities,
+            config,
+        }
+    }
+
+    /// The inbound transfer steps for what the lane does outside a frame's
+    /// dispatch (a bulk chunk, an abandonment, a suspended transfer's
+    /// time, the session's end): their answers are queued on
+    /// `pending_outbound`.
+    pub fn transfers(&mut self) -> Inbound<'_> {
+        let Self { inbound, deliveries, pending_outbound, audit_links, session, active_capabilities, config, bodies, .. } = self;
+        Inbound {
+            bodies,
+            transfers: inbound,
+            bulk: deliveries,
+            outbound: pending_outbound,
+            chain: audit_links.inbound.load(),
+            keeping: Keeping {
+                suspended: &config.suspended,
+                session: *session,
+                negotiated: active_capabilities.contains(CapabilityBits::RESUME),
+            },
+        }
+    }
 }
 
 /// Control lane: Channel (0x01) + Datagram (0x03) frames.
 pub struct ControlState {
     pub rotation: KeyRotation,
+    /// Our deliveries the peer has yet to answer
+    /// (`handlers::channel::deliveries`): its CHANNEL_ACK and CHANNEL_NACK
+    /// settle them, and while it is full the lane sends no further frame
+    /// of the application's.
+    pub unacknowledged: Unacknowledged,
+    /// The peer's deliveries, counted, and the acknowledgement owed for
+    /// those the application took.
+    pub received: Received,
+    /// The peer's requests the application took and has yet to answer:
+    /// what this end owes an answer, and until when.
     pub pending_requests: PendingRequestTracker,
-    pub subscriptions: SubscriptionRegistry,
+    /// How the answer to a request is sent when the application gives it
+    /// (`router::Answer`): on the session's own outbound queue, so the
+    /// lane sends it in order with everything else the application sends,
+    /// and only if it is owed; its body first, when it is beyond a frame.
+    pub answers: crate::v4::router::Answers,
+    /// The session's held message bodies: what a datagram naming its
+    /// body takes its payload from (`handlers::stream::transfer`).
+    pub bodies: Bodies,
+    /// The peer's subscriptions to this end's events: registered here,
+    /// read by whoever publishes to the peer (`topics::Publisher`).
+    pub subscriptions: PeerInterest,
     pub send_seq: u64,
     pub last_ping_nonce: Option<u64>,
     pub previous_ping_nonce: Option<u64>,
@@ -116,31 +183,82 @@ pub struct ControlState {
     /// The peer's last report (PING, PONG) of its progress: it has chained
     /// every sequence of ours below this.
     pub peer_next_seq: u64,
-    /// The sequence below which `retention` has been released.
+    /// The progress last passed on to the chains.
     pub released_below: u64,
-    /// Our retained outbound packets (`audit::retention`).
-    pub retention: Arc<Mutex<RetentionBuffer>>,
     pub peer_final_session_seq: Option<u64>,
     pub local_goodbye_sent: bool,
     /// The CHANNEL_ERROR the peer ended the session with, if it sent one.
-    pub peer_error: Option<crate::v4::codec::channel::error::ErrorPayload>,
-    pub quiescence_deadline: Option<Instant>,
+    pub peer_error: Option<crate::v4::handlers::channel::error::PeerError>,
     pub drain_deadline: Option<Instant>,
     pub agreed_clearance: Clearance,
-    pub active_capabilities: CapabilityBits,
     pub audit_links: Arc<SharedAuditLinks>,
-    /// The Data lane's commands: CHANNEL_REVOKE forwards there.
-    pub data_command_tx: mpsc::Sender<DataCommand>,
+    /// The audit chains' task: the peer's progress goes there
+    /// (`ChainInput::PeerChained`).
+    pub chains: mpsc::Sender<ChainInput>,
     pub config: Arc<SessionConfig>,
 }
 
 impl ControlState {
-    /// Release the retained packets the peer has reported chained, once per
-    /// advance of its progress.
+    /// The Control lane's state at a session's start: nothing sent,
+    /// nothing received, the peer's subscriptions kept in `subscriptions`,
+    /// the answers to its requests sent through `answers`, the bodies of
+    /// its larger messages taken from `bodies`, under the bounds of
+    /// `config`.
+    #[must_use]
+    pub fn new(
+        rotation: KeyRotation,
+        subscriptions: PeerInterest,
+        answers: crate::v4::router::Answers,
+        bodies: Bodies,
+        audit_links: Arc<SharedAuditLinks>,
+        chains: mpsc::Sender<ChainInput>,
+        agreed_clearance: Clearance,
+        config: Arc<SessionConfig>,
+    ) -> Self {
+        Self {
+            bodies,
+            rotation,
+            // A request sent is either not yet acknowledged or refused
+            // (at most the window of them) or taken and awaiting its
+            // answer (at most as many as the peer takes unanswered, which
+            // is this end's own bound when both run one configuration):
+            // a peer that keeps to that never has one forgotten.
+            unacknowledged: Unacknowledged::new(
+                config.queues.unanswered,
+                config.queues.unanswered.saturating_add(config.max_pending_requests),
+            ),
+            received: Received::default(),
+            pending_requests: PendingRequestTracker::new(config.max_pending_requests),
+            answers,
+            subscriptions,
+            // Set from the encoder's sequence when this end says GOODBYE.
+            send_seq: 0,
+            last_ping_nonce: None,
+            previous_ping_nonce: None,
+            last_pong_received: None,
+            heartbeat_miss_count: 0,
+            peer_next_seq: 0,
+            released_below: 0,
+            peer_final_session_seq: None,
+            local_goodbye_sent: false,
+            peer_error: None,
+            drain_deadline: None,
+            agreed_clearance,
+            audit_links,
+            chains,
+            config,
+        }
+    }
+
+    /// Tell the chains of the peer's progress, once per advance of it: the
+    /// link inputs of what it has chained are kept for it no longer
+    /// (`audit::replay`). A report the chains' queue has no room for is
+    /// made again with the peer's next.
     pub fn release_acknowledged(&mut self) {
-        if self.peer_next_seq > self.released_below {
-            let released = self.retention.lock().release_below(self.peer_next_seq);
-            tracing::trace!(below = self.peer_next_seq, released, "control lane: retention released");
+        if self.peer_next_seq > self.released_below
+            && self.chains.try_send(ChainInput::PeerChained { below: self.peer_next_seq }).is_ok()
+        {
+            tracing::trace!(below = self.peer_next_seq, "control lane: the peer's progress passed to the chains");
             self.released_below = self.peer_next_seq;
         }
     }
@@ -148,11 +266,7 @@ impl ControlState {
 
 /// Audit lane: Audit (0x04) frames.
 pub struct AuditState {
-    /// Our retained outbound packets (`audit::retention`): AUDIT_GAP
-    /// replays from it.
-    pub retention: Arc<Mutex<RetentionBuffer>>,
-    pub verified_proofs: HashMap<uuid::Uuid, VerifiedProof>,
-    pub audit_links: Arc<SharedAuditLinks>,
-    /// The audit chains' task: the peer's checkpoints and replays go there.
+    /// The audit chains' task: the peer's checkpoints, queries, gaps and
+    /// replays go there.
     pub chains: mpsc::Sender<ChainInput>,
 }

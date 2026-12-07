@@ -103,7 +103,7 @@ pub fn validate(key: &str, value: &str, op_domain: &str) -> Result<(), String> {
 /// Canonicalize a `+`-joined compound value: sort sub-values by byte order.
 pub fn canonicalize_compound(s: &str) -> String {
     let mut parts: Vec<&str> = s.split('+').collect();
-    parts.sort();
+    parts.sort_unstable();
     parts.dedup();
     parts.join("+")
 }

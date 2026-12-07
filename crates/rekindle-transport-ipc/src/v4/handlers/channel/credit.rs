@@ -1,34 +1,15 @@
-//! CHANNEL_CREDIT handler — applies credit updates to Data lane state.
+//! CHANNEL_CREDIT handler — the peer grants our outbound transfers a
+//! higher session limit and states the window each starts with.
 //!
-//! Rerouted from Control lane to Data lane by wire::lane::processing_lane.
-//! Credit frames modify stream_credits and lane_credit_bytes which are
-//! owned exclusively by the Data lane task.
+//! Handled by the Data lane (`FrameType::processing_lane`), which holds
+//! the session's outbound transfers.
 
-use std::collections::HashMap;
-
+use crate::v4::bulk::send::Granter;
 use crate::v4::codec::channel::credit as codec;
 use crate::v4::handlers::HandlerError;
-use crate::v4::stream::flow_control::CreditTracker;
 
-pub fn handle(
-    stream_credits: &mut HashMap<u8, CreditTracker>,
-    lane_credit_bytes: &mut HashMap<u8, u32>,
-    payload: &[u8],
-) -> Result<(), HandlerError> {
-    let credit = codec::decode(payload)
-        ?;
-
-    match credit.scope {
-        0x01 => {
-            lane_credit_bytes.insert(credit.lane_or_stream_id, credit.credit_bytes);
-        }
-        0x02 => {
-            if let Some(tracker) = stream_credits.get_mut(&credit.lane_or_stream_id) {
-                tracker.replenish(credit.credit_frames, credit.credit_generation);
-            }
-        }
-        _ => {}
-    }
-
+pub fn handle(in_flight: &Granter, payload: &[u8]) -> Result<(), HandlerError> {
+    let credit = codec::decode(payload)?;
+    in_flight.granted_session(credit.session_chunk_limit, credit.stream_window_chunks);
     Ok(())
 }

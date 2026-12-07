@@ -57,7 +57,7 @@ async fn a_silent_peer_is_reported_degraded_then_dead() {
         heartbeat_miss_limit: 3,
         ..IpcFixtureConfig::for_test()
     };
-    let server = IpcFixture::bind_server(&path, keypair, config.to_server_config()).await;
+    let server = IpcFixture::bind_server(&path, keypair, config.to_server_config());
 
     let mut stream = tokio::net::UnixStream::connect(&path).await.expect("connects");
     let (_, prologue) = bind_credentials(&stream, PeerCredentials::local()).expect("credentials bind");

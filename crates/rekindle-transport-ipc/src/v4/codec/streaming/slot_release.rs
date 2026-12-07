@@ -7,7 +7,7 @@ pub const WIRE_SIZE: usize = 7;
 
 /// Append a SlotRelease to `buf`: `WIRE_SIZE` bytes.
 #[inline]
-pub fn encode(release: &SlotRelease, buf: &mut Vec<u8>) {
+pub fn encode(release: SlotRelease, buf: &mut Vec<u8>) {
     buf.push(release.arena_id);
     buf.extend_from_slice(&release.slot.to_le_bytes());
     buf.extend_from_slice(&release.generation.to_le_bytes());

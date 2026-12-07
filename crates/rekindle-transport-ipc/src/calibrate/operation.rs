@@ -22,7 +22,7 @@ impl OperationPath {
             return None;
         }
         let mut operands: Vec<String> = s.split('+')
-            .map(|op| op.to_ascii_lowercase())
+            .map(str::to_ascii_lowercase)
             .filter(|op| !op.is_empty())
             .collect();
         if operands.is_empty() {
@@ -59,7 +59,7 @@ impl OperationPath {
         let mut domains: Vec<&str> = self.operands.iter()
             .filter_map(|op| op.split('.').next())
             .collect();
-        domains.sort();
+        domains.sort_unstable();
         domains.dedup();
         domains
     }

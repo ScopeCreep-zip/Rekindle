@@ -69,6 +69,17 @@ pub(crate) fn connection_ring(task: &str, fd: std::os::unix::io::RawFd, entries:
     ring
 }
 
+/// Tell the Control lane its connection's write task failed with `error`,
+/// for both write tasks. A write task reports once and ends, and the
+/// channel holds one report (`connection::WRITE_ERRORS`), so the report is
+/// refused only when the lanes are already gone: the session has ended and
+/// nobody is left to tell.
+pub(crate) fn report_write_error(errors: &tokio::sync::mpsc::Sender<control_loop::WriteError>, error: std::io::Error) {
+    if let Err(unreported) = errors.try_send(control_loop::WriteError::Io(error)) {
+        tracing::debug!(%unreported, "write task: its failure has nobody left to tell");
+    }
+}
+
 /// The message a panic carried: its `&str` or `String` payload.
 pub(crate) fn panic_message(payload: &(dyn std::any::Any + Send)) -> &str {
     payload
@@ -88,4 +99,81 @@ pub(crate) fn abort_on_panic(task: &str, payload: &(dyn std::any::Any + Send)) -
         format_args!("FATAL: {task} panicked on thread {:?}: {message}. Aborting.\n", thread.name().unwrap_or("unnamed")),
     );
     std::process::abort()
+}
+
+/// The library's unit tests run on an allocator that counts, per thread,
+/// the allocations it is asked for: a test of a path that must not
+/// allocate (what an I/O task does for every packet) measures it
+/// ([`allocations::during`]) and requires none.
+#[cfg(test)]
+pub(crate) mod allocations {
+    use std::alloc::{GlobalAlloc, Layout, System};
+    use std::cell::Cell;
+
+    thread_local! {
+        /// This thread's allocations so far. Initialised without code and
+        /// dropped without any, so the allocator may touch it at any time
+        /// in a thread's life.
+        static MADE: Cell<u64> = const { Cell::new(0) };
+    }
+
+    fn count() {
+        // A thread whose locals are gone is past anything a test measures.
+        let _ = MADE.try_with(|made| made.set(made.get() + 1));
+    }
+
+    /// The system allocator, counting what it is asked to allocate.
+    pub(crate) struct Counting;
+
+    // SAFETY: every request goes to the system allocator unchanged, which
+    // upholds the trait's contract; the count touches no memory of the
+    // allocator's and allocates nothing.
+    #[allow(unsafe_code)]
+    unsafe impl GlobalAlloc for Counting {
+        unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+            count();
+            // SAFETY: the caller's contract, passed on.
+            unsafe { System.alloc(layout) }
+        }
+
+        unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+            count();
+            // SAFETY: the caller's contract, passed on.
+            unsafe { System.alloc_zeroed(layout) }
+        }
+
+        unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+            count();
+            // SAFETY: the caller's contract, passed on.
+            unsafe { System.realloc(ptr, layout, new_size) }
+        }
+
+        unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+            // SAFETY: the caller's contract, passed on.
+            unsafe { System.dealloc(ptr, layout) }
+        }
+    }
+
+    #[global_allocator]
+    static ALLOCATOR: Counting = Counting;
+
+    /// Run `work` and say how many allocations this thread made while it
+    /// ran, with what it returned.
+    pub(crate) fn during<R>(work: impl FnOnce() -> R) -> (u64, R) {
+        let before = MADE.get();
+        let returned = work();
+        (MADE.get() - before, returned)
+    }
+
+    #[test]
+    fn an_allocation_is_counted_on_the_thread_that_makes_it_and_nothing_else_is() {
+        let (made, kept) = during(|| Vec::<u8>::with_capacity(64));
+        assert_eq!(made, 1);
+        let (made, ()) = during(|| drop(kept));
+        assert_eq!(made, 0, "a release is not an allocation");
+        let (made, ()) = during(|| std::thread::spawn(|| drop(vec![0u8; 64])).join().expect("the thread ran"));
+        // Spawning allocates here; what the other thread allocated is its own.
+        let (again, sum) = during(|| (0..64u64).sum::<u64>());
+        assert!(made >= 1 && again == 0 && sum == 2016);
+    }
 }

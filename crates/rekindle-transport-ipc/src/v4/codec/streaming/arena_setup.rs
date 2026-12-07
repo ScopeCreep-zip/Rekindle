@@ -20,7 +20,7 @@ pub struct ArenaSetupPayload {
 }
 
 /// Append the ArenaSetup to `buf`.
-pub fn encode(setup: &ArenaSetupPayload, buf: &mut Vec<u8>) {
+pub fn encode(setup: ArenaSetupPayload, buf: &mut Vec<u8>) {
     buf.extend_from_slice(&setup.slot_size.to_le_bytes());
     buf.extend_from_slice(&setup.slot_count.to_le_bytes());
     buf.push(setup.integrity);

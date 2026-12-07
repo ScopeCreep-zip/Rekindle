@@ -33,6 +33,7 @@
 
 pub mod handle;
 pub mod arena;
+mod delivery;
 
 pub use handle::ConnectionHandle;
 
@@ -48,6 +49,7 @@ use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
 use crate::v4::bulk::counters::BulkCounters;
+use crate::v4::client::send::Calls;
 use crate::v4::config::{SessionConfig, ServerConfig};
 use crate::v4::io::connection::{self, ConnectionParams};
 use crate::v4::router::FrameRouter;
@@ -94,8 +96,10 @@ struct Shared<F> {
     handshake_config: HandshakeConfig,
     admission: Arc<dyn PeerAdmission>,
     audit: Option<Arc<dyn AdmissionAudit>>,
-    keypair: snow::Keypair,
+    keypair: crate::v4::crypto::noise::StaticKeypair,
     local_creds: PeerCredentials,
+    /// The server's live sessions, for an event published to all of them.
+    topics: crate::v4::topics::Topics,
 }
 
 impl<F> Shared<F> {
@@ -236,9 +240,21 @@ where
     F: Fn(ConnectionHandle) -> R + Send + Sync + 'static,
     R: FrameRouter,
 {
-    pub async fn bind(
+    /// Bind the listening socket at `path`, readable and writable by its
+    /// owner alone. Nothing is accepted until [`Self::run`].
+    ///
+    /// # Errors
+    ///
+    /// `AlreadyActive` when a listener answers at `path`; `Bind` when the
+    /// socket cannot be bound or its mode set.
+    ///
+    /// # Panics
+    ///
+    /// Outside a Tokio runtime: the listener registers with the runtime's
+    /// reactor as it is bound.
+    pub fn bind(
         path: &Path,
-        keypair: snow::Keypair,
+        keypair: crate::v4::crypto::noise::StaticKeypair,
         router_factory: F,
         server_config: ServerConfig,
     ) -> Result<Self, ServerError> {
@@ -275,6 +291,7 @@ where
                 audit: server_config.audit,
                 keypair,
                 local_creds: PeerCredentials::local(),
+                topics: crate::v4::topics::Topics::default(),
             }),
             next_conn_id: AtomicU64::new(1),
             conn_semaphore: Arc::new(Semaphore::new(max_connections)),
@@ -361,17 +378,17 @@ where
             };
             let uid_slot = match self.shared.config.max_connections_per_uid {
                 None => None,
-                Some(max) => match self.uid_tally.try_hold(SlotKey::Uid(peer_creds.uid), max) {
-                    Some(slot) => Some(slot),
-                    None => {
+                Some(max) => {
+                    let Some(slot) = self.uid_tally.try_hold(SlotKey::Uid(peer_creds.uid), max) else {
                         tracing::warn!(
                             conn_id, peer_pid = ?peer_creds.pid, peer_uid = peer_creds.uid, max,
                             "per-user connection limit reached, refusing",
                         );
-                        self.shared.record(conn_id, Some(peer_creds),None, Decision::UserLimit { max });
+                        self.shared.record(conn_id, Some(peer_creds), None, Decision::UserLimit { max });
                         continue;
-                    }
-                },
+                    };
+                    Some(slot)
+                }
             };
 
             tracing::info!(conn_id, peer_pid = ?peer_creds.pid, peer_uid = peer_creds.uid, "client connected");
@@ -411,6 +428,12 @@ where
     }
     /// What the server's sessions count into (`SessionConfig::counters`).
     pub fn counters(&self) -> &Arc<BulkCounters> { &self.shared.config.counters }
+    /// The server's live sessions as a publisher: an event published
+    /// through it goes to every session whose peer subscribed to its
+    /// topic (`topics::Topics::publish`). A handle: it may be cloned and
+    /// kept, and outlives no session.
+    #[must_use]
+    pub fn topics(&self) -> crate::v4::topics::Topics { self.shared.topics.clone() }
 }
 
 /// One connection, from its handshake to its session's end. Everything it
@@ -558,9 +581,15 @@ where
         crate::v4::streaming::send::StreamingSender::new(Some(offered), 0, sidechannel, prepared.outbound_tx.clone())
     });
 
+    // This end's calls to the peer and the record they are settled from:
+    // what a dialler's client has, the session's one of each
+    // (`ConnectionPrepared::send`).
+    let calls = Arc::clone(&prepared.send.calls);
     let conn_handle = ConnectionHandle {
         outbound_tx: prepared.outbound_tx.clone(),
         bulk_sender: prepared.bulk_sender.clone(),
+        publisher: prepared.publisher.clone(),
+        calls: Arc::clone(&prepared.send),
         #[cfg(target_os = "linux")]
         streaming_sender,
         conn_id, session_id,
@@ -569,39 +598,24 @@ where
         peer_credentials: peer_creds,
         agreed_clearance, active_capabilities,
         data_command_tx: prepared.data_command_tx.clone(),
+        audit_links: Arc::clone(&prepared.audit_links),
     };
     let router: Arc<R> = Arc::new((shared.router_factory)(conn_handle));
     setup.stage("router made", now());
 
-    let bulk_data_rx = prepared.bulk_data_rx.take()
-        .expect("bulk_data_rx already taken");
-    let bridge_router = Arc::clone(&router);
-    let bridge_info = prepared.connection_info.clone();
-    tokio::spawn(async move {
-        let mut bulk_data_rx = bulk_data_rx;
-        while let Some(signal) = bulk_data_rx.recv().await {
-            match signal {
-                crate::v4::io::control_loop::BulkDataSignal::Chunk { stream_id, chunk_index, data } => {
-                    crate::v4::bulk::counters::DIAG_RECV_DELIVERED_BYTES
-                        .fetch_add(data.len() as u64, std::sync::atomic::Ordering::Relaxed);
-                    crate::v4::bulk::counters::DIAG_RECV_DELIVERED_FRAMES
-                        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    bridge_router.on_bulk_chunk(&bridge_info, stream_id, chunk_index, &data);
-                }
-                // A transfer's end is told here, in the queue's order:
-                // after every chunk of it the application is given.
-                crate::v4::io::control_loop::BulkDataSignal::Complete { stream_id, transfer_id, total_bytes, total_chunks } => {
-                    bridge_router.on_bulk_complete(&bridge_info, stream_id, transfer_id, total_bytes, total_chunks);
-                }
-                crate::v4::io::control_loop::BulkDataSignal::Failed { stream_id, transfer_id, reason } => {
-                    bridge_router.on_bulk_failed(&bridge_info, stream_id, transfer_id, reason);
-                }
-            }
-        }
-    });
+    // Inbound transfers reach the router stream by stream (`delivery`).
+    let bulk_data_rx = prepared.bulk_data_rx.take().expect("a prepared connection has its bulk channel");
+    let delivery_router: Arc<dyn FrameRouter> = router.clone();
+    tokio::spawn(delivery::run(bulk_data_rx, delivery_router, prepared.connection_info.clone()));
 
-    // Phase 2: spawn lane tasks with the real router
-    let runtime = connection::spawn_lanes(prepared, router);
+    // Among the server's live sessions from here to this task's end: an
+    // event published to all of them reaches this one's peer once it has
+    // subscribed, which it can only do once the lanes run.
+    let live_session = shared.topics.live(conn_id, prepared.publisher.clone());
+
+    // Phase 2: spawn lane tasks with the real router, behind the settling
+    // of this end's calls.
+    let runtime = connection::spawn_lanes(prepared, Arc::new(Settling { calls, application: router }));
     setup.stage("lanes spawned", now());
     setup.finish(conn_id);
 
@@ -616,13 +630,229 @@ where
         tracing::info!(conn_id, "session superseded by a newer session of its peer");
         shared.record(conn_id, Some(peer_creds),Some(remote_peer_id), Decision::Superseded);
     }
-    tracing::info!(conn_id, "session ended");
+    let outcome = runtime.outcome.clone();
+    // Ending: published to no longer.
+    drop(live_session);
     connection::shutdown_connection(runtime).await;
+    // Every lane has returned: the reason, if any gave one, is final.
+    tracing::info!(conn_id, outcome = ?*outcome.borrow(), "session ended");
     drop(owned_fd);
     // Released, then recorded: from the record on, a dialler that waited
     // for any of it is admitted.
     drop((holds, uid_slot, permit, live));
     shared.record(conn_id, Some(peer_creds), Some(remote_peer_id), Decision::Ended);
+}
+
+/// A listener's router as its session's lanes have it: every frame goes
+/// to the application's router, as it would without this; an answer of
+/// the peer's to a call of this end's (`ConnectionHandle::request_reply`,
+/// `send_request`, `send_bulk`) also settles whoever waits for it, and the
+/// session's end releases every waiter left. The application's router is
+/// told of an answer whether or not a call awaited it.
+struct Settling<R> {
+    calls: Arc<Calls>,
+    application: Arc<R>,
+}
+
+impl<R: FrameRouter> FrameRouter for Settling<R> {
+    fn on_request(&self, info: &crate::v4::router::ConnectionInfo, request: crate::v4::router::Request) -> crate::v4::router::Delivery {
+        self.application.on_request(info, request)
+    }
+
+    fn on_notify(
+        &self,
+        info: &crate::v4::router::ConnectionInfo,
+        message_id: uuid::Uuid,
+        sender_clearance: crate::v4::wire::clearance::Clearance,
+        payload: bytes::Bytes,
+    ) -> crate::v4::router::Delivery {
+        self.application.on_notify(info, message_id, sender_clearance, payload)
+    }
+
+    fn on_publish(
+        &self,
+        info: &crate::v4::router::ConnectionInfo,
+        topic_hash: &[u8; 32],
+        event_seq: u32,
+        sender_clearance: crate::v4::wire::clearance::Clearance,
+        payload: bytes::Bytes,
+    ) -> crate::v4::router::Delivery {
+        self.application.on_publish(info, topic_hash, event_seq, sender_clearance, payload)
+    }
+
+    fn on_subscribed(
+        &self,
+        info: &crate::v4::router::ConnectionInfo,
+        subscription_id: uuid::Uuid,
+        topics: &mut dyn Iterator<Item = [u8; 32]>,
+    ) {
+        self.application.on_subscribed(info, subscription_id, topics);
+    }
+
+    fn on_subscription_refused(&self, info: &crate::v4::router::ConnectionInfo, subscription_id: uuid::Uuid, reason: FailureCode) {
+        self.application.on_subscription_refused(info, subscription_id, reason);
+    }
+
+    fn on_unsubscribed(&self, info: &crate::v4::router::ConnectionInfo, subscription_id: uuid::Uuid) {
+        self.application.on_unsubscribed(info, subscription_id);
+    }
+
+    fn on_reply(
+        &self,
+        info: &crate::v4::router::ConnectionInfo,
+        message_id: uuid::Uuid,
+        correlation_id: uuid::Uuid,
+        status_phase: u32,
+        payload: bytes::Bytes,
+    ) {
+        self.calls.answered(correlation_id, status_phase, &payload);
+        self.application.on_reply(info, message_id, correlation_id, status_phase, payload);
+    }
+
+    fn on_reject(&self, info: &crate::v4::router::ConnectionInfo, rejected_message_id: uuid::Uuid, reason_code: FailureCode, detail: &str) {
+        self.calls.rejected(rejected_message_id, reason_code, detail);
+        self.application.on_reject(info, rejected_message_id, reason_code, detail);
+    }
+
+    fn on_bulk_complete(&self, info: &crate::v4::router::ConnectionInfo, stream_id: u8, transfer_id: uuid::Uuid, total_bytes: u64, total_chunks: u32) {
+        self.application.on_bulk_complete(info, stream_id, transfer_id, total_bytes, total_chunks);
+    }
+
+    fn on_bulk_failed(&self, info: &crate::v4::router::ConnectionInfo, stream_id: u8, transfer_id: uuid::Uuid, reason: &str) {
+        self.application.on_bulk_failed(info, stream_id, transfer_id, reason);
+    }
+
+    fn on_bulk_suspended(
+        &self,
+        info: &crate::v4::router::ConnectionInfo,
+        stream_id: u8,
+        transfer_id: uuid::Uuid,
+        held: crate::v4::stream::resume::Held,
+    ) {
+        self.application.on_bulk_suspended(info, stream_id, transfer_id, held);
+    }
+
+    fn on_bulk_resume(
+        &self,
+        info: &crate::v4::router::ConnectionInfo,
+        stream_id: u8,
+        transfer_id: uuid::Uuid,
+        held: crate::v4::stream::resume::Held,
+    ) -> crate::v4::router::Delivery {
+        self.application.on_bulk_resume(info, stream_id, transfer_id, held)
+    }
+
+    fn on_bulk_held(
+        &self,
+        info: &crate::v4::router::ConnectionInfo,
+        stream_id: u8,
+        transfer_id: uuid::Uuid,
+        held: crate::v4::stream::resume::Held,
+    ) {
+        self.application.on_bulk_held(info, stream_id, transfer_id, held);
+    }
+
+    fn on_bulk_acknowledged(
+        &self,
+        info: &crate::v4::router::ConnectionInfo,
+        stream_id: u8,
+        transfer_id: uuid::Uuid,
+        total_bytes: u64,
+        total_chunks: u32,
+    ) {
+        self.calls.transfer_acknowledged(stream_id, transfer_id, total_bytes, total_chunks);
+        // A message's body is the session's own transfer: the application
+        // sent a message, and is told of that message.
+        if !crate::v4::wire::constants::carries_a_body(stream_id) {
+            self.application.on_bulk_acknowledged(info, stream_id, transfer_id, total_bytes, total_chunks);
+        }
+    }
+
+    fn on_bulk_refused(
+        &self,
+        info: &crate::v4::router::ConnectionInfo,
+        stream_id: u8,
+        transfer_id: Option<uuid::Uuid>,
+        reason_code: FailureCode,
+        chunk_index: u32,
+        detail: &str,
+    ) {
+        self.calls.transfer_refused(stream_id, transfer_id, reason_code, chunk_index, detail);
+        if !crate::v4::wire::constants::carries_a_body(stream_id) {
+            self.application.on_bulk_refused(info, stream_id, transfer_id, reason_code, chunk_index, detail);
+        }
+    }
+
+    fn on_bulk_reference(
+        &self,
+        info: &crate::v4::router::ConnectionInfo,
+        stream_id: u8,
+        transfer_id: uuid::Uuid,
+        content_hash: &[u8; 32],
+        total_bytes: u64,
+    ) -> crate::v4::router::Delivery {
+        self.application.on_bulk_reference(info, stream_id, transfer_id, content_hash, total_bytes)
+    }
+
+    fn on_content_revoked(&self, info: &crate::v4::router::ConnectionInfo, content_hash: &[u8; 32]) {
+        self.application.on_content_revoked(info, content_hash);
+    }
+
+    fn on_bulk_chunk(
+        &self,
+        info: &crate::v4::router::ConnectionInfo,
+        stream_id: u8,
+        transfer_id: uuid::Uuid,
+        chunk_index: u32,
+        data: crate::v4::stream::flow_control::HeldBuf,
+    ) {
+        self.application.on_bulk_chunk(info, stream_id, transfer_id, chunk_index, data);
+    }
+
+    /// The application's router is told the messages acknowledged, and
+    /// this end's waiters on them are settled: the ids are read once, for
+    /// both.
+    fn on_ack(&self, info: &crate::v4::router::ConnectionInfo, message_ids: &mut dyn Iterator<Item = uuid::Uuid>) {
+        let mut settled = message_ids.inspect(|id| self.calls.acknowledged(&mut std::iter::once(*id)));
+        self.application.on_ack(info, &mut settled);
+        // Those the application's router did not take from the iterator.
+        settled.for_each(drop);
+    }
+
+    fn on_connection_state_change(
+        &self,
+        info: &crate::v4::router::ConnectionInfo,
+        old_phase: crate::v4::router::ConnectionPhase,
+        new_phase: crate::v4::router::ConnectionPhase,
+    ) {
+        self.application.on_connection_state_change(info, old_phase, new_phase);
+    }
+
+    /// Every caller is told, with how the session ended, before the
+    /// application is told the end.
+    fn on_session_ended(&self, info: &crate::v4::router::ConnectionInfo, outcome: &crate::v4::io::read_task::SessionOutcome) {
+        self.calls.session_ended(outcome);
+        self.application.on_session_ended(info, outcome);
+    }
+
+    fn on_arena_write(
+        &self,
+        info: &crate::v4::router::ConnectionInfo,
+        shmref: &crate::v4::streaming::SharedMemRef,
+        data: crate::v4::streaming::SlotData<'_>,
+    ) {
+        self.application.on_arena_write(info, shmref, data);
+    }
+
+    fn on_dmabuf_ref(
+        &self,
+        info: &crate::v4::router::ConnectionInfo,
+        dmabuf: &crate::v4::streaming::dmabuf::DmaBufRef,
+        buffer: std::os::unix::io::OwnedFd,
+        fence: Option<std::os::unix::io::OwnedFd>,
+    ) {
+        self.application.on_dmabuf_ref(info, dmabuf, buffer, fence);
+    }
 }
 
 impl<F, R> Drop for IpcServer<F, R>

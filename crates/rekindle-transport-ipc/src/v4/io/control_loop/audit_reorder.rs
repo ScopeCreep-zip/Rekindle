@@ -26,7 +26,7 @@ use rekindle_transport_buff::ReorderRing;
 
 use crate::v4::audit::chain::LinkInput;
 use crate::v4::clock::Instant;
-use crate::v4::audit::gap::{MissingBitmap, MAX_GAP_SEQS};
+use crate::v4::audit::gap::{Gap, MAX_GAP_SEQS};
 
 /// Sliding-window reorder buffer for audit chain LinkInputs.
 pub(crate) struct AuditReorderBuffer {
@@ -153,13 +153,12 @@ impl AuditReorderBuffer {
         self.ring.gap_range().is_some_and(|(start, end)| (start..=end).contains(&seq))
     }
 
-    /// The contiguous run of missing seqs at the head of the buffer, every
-    /// one missing; `None` when nothing is buffered or next_expected is
-    /// present. The ring finds it within its window, so it is a gap a
-    /// `MissingBitmap` holds.
-    pub fn gap(&self) -> Option<MissingBitmap> {
+    /// The run of missing seqs at the head of the buffer, from the one it
+    /// waits on to the last before the first it holds; `None` when nothing
+    /// is held. The ring finds it within its window, so it is a `Gap`.
+    pub fn gap(&self) -> Option<Gap> {
         let (start, end) = self.ring.gap_range()?;
-        Some(MissingBitmap::all_missing(start, end).expect("the ring finds gaps within its window, MAX_GAP_SEQS"))
+        Some(Gap::new(start, end).expect("the ring finds gaps within its window, MAX_GAP_SEQS"))
     }
 
     /// How long, at `now`, the sequence at the head has been waited on;

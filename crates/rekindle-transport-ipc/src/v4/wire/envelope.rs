@@ -39,20 +39,18 @@ pub mod offsets {
     pub const EMAC_INPUT_LEN: usize = 16;
 }
 
-/// Envelope flag bits.
+/// Envelope flag bits. One is defined: what a session is doing (closing,
+/// owing a checkpoint) is said by the frame that does it, never by a bit
+/// on every packet.
 pub mod flags {
-    pub const SHUTDOWN_INITIATED: u16    = 1 << 0;
-    pub const QUIESCENCE_REQUESTED: u16  = 1 << 1;
-    pub const BATCH_BOUNDARY: u16        = 1 << 2;
-    pub const AUDIT_CHECKPOINT_DUE: u16  = 1 << 3;
     /// Key epoch toggle — 0 = even generation, 1 = odd generation.
     /// Set by the encoder after key rotation. The decoder reads this
     /// bit from the plaintext envelope flags (before EMAC verification)
     /// to select the correct key set. Authenticated by EMAC inclusion.
-    pub const KEY_EPOCH: u16             = 1 << 4;
+    pub const KEY_EPOCH: u16             = 1 << 0;
 
     /// Mask of all defined flag bits. Bits outside this mask are reserved.
-    pub const DEFINED_MASK: u16 = 0x001F;
+    pub const DEFINED_MASK: u16 = KEY_EPOCH;
 
     /// Mask of reserved bits that must be zero.
     pub const RESERVED_MASK: u16 = !DEFINED_MASK;

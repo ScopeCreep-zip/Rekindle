@@ -19,7 +19,7 @@ pub fn handle(offered: &[OfferedArena], payload: &[u8]) -> Result<(), HandlerErr
         .get(usize::from(release.arena_id))
         .ok_or(HandlerError::ArenaUnknown { arena_id: release.arena_id })?;
 
-    if !arena.return_slot(&release) {
+    if !arena.return_slot(release) {
         tracing::warn!(
             arena_id = release.arena_id,
             slot = release.slot,

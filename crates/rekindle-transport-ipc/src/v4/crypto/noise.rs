@@ -82,23 +82,69 @@ pub fn build_prologue(
         return Err(PrologueError::PidZero { which: "remote" });
     }
 
-    let s = match (local.pid, remote.pid) {
-        (Some(local_pid), Some(remote_pid)) => {
-            let (local, remote) = ((local_pid, local.uid), (remote_pid, remote.uid));
-            let ((lower_pid, lower_uid), (higher_pid, higher_uid)) = (local.min(remote), local.max(remote));
-            format!("{PROLOGUE_PREFIX}{lower_pid}:{lower_uid}:{higher_pid}:{higher_uid}")
-        }
-        _ => {
-            let (lower_uid, higher_uid) = (local.uid.min(remote.uid), local.uid.max(remote.uid));
-            format!("{PROLOGUE_PREFIX}-:{lower_uid}:-:{higher_uid}")
-        }
+    let prologue = if let (Some(local_pid), Some(remote_pid)) = (local.pid, remote.pid) {
+        let (local, remote) = ((local_pid, local.uid), (remote_pid, remote.uid));
+        let ((lower_pid, lower_uid), (higher_pid, higher_uid)) = (local.min(remote), local.max(remote));
+        format!("{PROLOGUE_PREFIX}{lower_pid}:{lower_uid}:{higher_pid}:{higher_uid}")
+    } else {
+        let (lower_uid, higher_uid) = (local.uid.min(remote.uid), local.uid.max(remote.uid));
+        format!("{PROLOGUE_PREFIX}-:{lower_uid}:-:{higher_uid}")
     };
-    Ok(s.into_bytes())
+    Ok(prologue.into_bytes())
+}
+
+/// An end's Noise IK static keypair, as a session is given it: the private
+/// half is wiped when this is dropped, however it is dropped. `snow`'s own
+/// keypair leaves it in freed memory.
+///
+/// It reads as the keypair it holds (`public`, `private`). An application
+/// that keeps its key in a file or a keyring makes one from what it read
+/// (`From<snow::Keypair>`), which takes the bytes over: no copy of the
+/// private half is left behind by the conversion.
+pub struct StaticKeypair(snow::Keypair);
+
+impl StaticKeypair {
+    /// Wipe the private half where it lies. Its length is kept: a wiped
+    /// key is 32 zero bytes, not an empty one.
+    fn wipe(&mut self) {
+        zeroize::Zeroize::zeroize(self.0.private.as_mut_slice());
+    }
+}
+
+impl std::ops::Deref for StaticKeypair {
+    type Target = snow::Keypair;
+
+    fn deref(&self) -> &snow::Keypair {
+        &self.0
+    }
+}
+
+impl From<snow::Keypair> for StaticKeypair {
+    fn from(keypair: snow::Keypair) -> Self {
+        Self(keypair)
+    }
+}
+
+impl Drop for StaticKeypair {
+    fn drop(&mut self) {
+        self.wipe();
+    }
+}
+
+/// The public half only.
+impl std::fmt::Debug for StaticKeypair {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StaticKeypair").field("public", &self.0.public).finish_non_exhaustive()
+    }
 }
 
 /// Generate a Noise IK X25519 static keypair using the aws-lc-rs resolver.
-pub fn generate_keypair() -> Result<snow::Keypair, NoiseError> {
-    noise_builder(NOISE_PARAMS).generate_keypair().map_err(NoiseError::Keygen)
+///
+/// # Errors
+///
+/// `Keygen` when the resolver cannot generate one.
+pub fn generate_keypair() -> Result<StaticKeypair, NoiseError> {
+    noise_builder(NOISE_PARAMS).generate_keypair().map(StaticKeypair).map_err(NoiseError::Keygen)
 }
 
 /// A builder step's refusal, named.
@@ -173,6 +219,19 @@ mod tests {
         let from_dialler = build_prologue(dialler, listener).unwrap();
         assert_eq!(from_dialler, build_prologue(listener, dialler).unwrap());
         assert_eq!(from_dialler, b"RTI-IPC-v1:7:42:7:43");
+    }
+
+    #[test]
+    fn a_static_keypairs_private_half_is_wiped_where_it_lies() {
+        let mut keypair = generate_keypair().unwrap();
+        let public = keypair.public.clone();
+        assert_eq!(keypair.private.len(), 32);
+        assert_ne!(keypair.private, [0; 32], "a generated key is not all zero");
+        // What its drop does.
+        keypair.wipe();
+        assert_eq!(keypair.private, [0; 32]);
+        assert_eq!(keypair.public, public, "the public half is no secret");
+        assert!(!format!("{keypair:?}").contains("private"), "its private half is not printed");
     }
 
     #[test]

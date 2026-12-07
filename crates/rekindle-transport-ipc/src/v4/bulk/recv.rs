@@ -29,18 +29,15 @@ use crate::v4::codec::envelope::EnvelopeInfo;
 use crate::v4::codec::header;
 use crate::v4::io::encode::EpochKeys;
 use crate::v4::bulk::class::Class;
-use crate::v4::bulk::pool::{WireBuf, WireBufPool};
+use crate::v4::bulk::pool::{PlaintextBuf, PooledPlaintext, WireBuf, WireBufPool};
 use crate::v4::bulk::workers::Workers;
 use crate::v4::io::wake::ReadWake;
-use crate::v4::io::lane_channels::{PlaintextBuf, PooledPlaintext};
 use crate::v4::wire::constants::{ENVELOPE_LEN, STREAM_HEADER_LEN};
 use crate::v4::wire::frame_kind::StreamKind;
 
-/// A decrypted chunk ready for reassembly, OR a fatal error from a rayon worker.
-pub enum BulkDecryptResult {
-    Chunk(DecryptedChunk),
-    Fatal(RecvDispatchError),
-}
+/// What a worker made of one packet: the chunk, opened and ready for
+/// reassembly, or why the session cannot go on without it.
+pub type BulkDecryptResult = Result<DecryptedChunk, RecvDispatchError>;
 
 /// A decrypted chunk ready for reassembly.
 pub struct DecryptedChunk {
@@ -48,7 +45,6 @@ pub struct DecryptedChunk {
     pub chunk_index: u32,
     pub plaintext: PlaintextBuf,
     pub kind: StreamKind,
-    pub header_flags: u8,
     pub link_input: LinkInput,
     pub chunk_digest: [u8; 32],
     /// The chunk's place in the result queue, freed when the Data lane has
@@ -205,9 +201,9 @@ impl BulkReceiver {
     /// sender back.
     #[must_use]
     pub fn try_admit(&self, bytes: u64) -> Option<Admitted> {
-        self.in_flight
-            .try_update(Ordering::AcqRel, Ordering::Acquire, |held| (held < MAX_IN_FLIGHT).then_some(held + 1))
-            .ok()?;
+        if !super::update(&self.in_flight, |held| (held < MAX_IN_FLIGHT).then_some(held + 1)) {
+            return None;
+        }
         if self.budget.try_reserve(bytes) {
             Some(Admitted {
                 in_flight: Arc::clone(&self.in_flight),
@@ -238,21 +234,33 @@ impl BulkReceiver {
     /// outcome reaches the Data lane on the result queue, where `admitted`
     /// keeps it a place.
     pub fn dispatch(&self, admitted: Admitted, info: EnvelopeInfo, envelope: [u8; ENVELOPE_LEN], keys: Arc<EpochKeys>, body: WireBuf) {
+        self.on_a_worker(admitted, info.session_seq, move || open_chunk(&info, &envelope, &keys, body));
+    }
+
+    /// Run `open` for the packet at `session_seq` on a worker and hand the
+    /// Data lane its outcome, whatever it is: the chunk, why it did not
+    /// open, or that the worker panicked opening it. `admitted` is the
+    /// packet's place until the Data lane has the outcome.
+    fn on_a_worker(
+        &self,
+        admitted: Admitted,
+        session_seq: u64,
+        open: impl FnOnce() -> BulkDecryptResult + Send + 'static,
+    ) {
         let result_queue = Arc::clone(&self.result_queue);
-        let session_seq = info.session_seq;
         self.workers.spawn(self.class, move || {
             // Caught here, not by the workers: a chunk that is not opened
             // must still be reported to the Data lane.
-            let opened = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| open_chunk(&info, &envelope, &keys, body)));
-            let result = match opened {
-                Ok(Ok(chunk)) => BulkDecryptResult::Chunk(DecryptedChunk { admitted: Some(admitted), ..chunk }),
+            let opened = std::panic::catch_unwind(std::panic::AssertUnwindSafe(open));
+            let result: BulkDecryptResult = match opened {
+                Ok(Ok(chunk)) => Ok(DecryptedChunk { admitted: Some(admitted), ..chunk }),
                 Ok(Err(error)) => {
                     tracing::error!(session_seq, %error, "bulk_recv: chunk refused");
-                    BulkDecryptResult::Fatal(error)
+                    Err(error)
                 }
                 Err(panic) => {
                     tracing::error!(session_seq, panic = crate::v4::io::panic_message(&*panic), "bulk_recv: decrypt worker panicked");
-                    BulkDecryptResult::Fatal(RecvDispatchError::WorkerPanic)
+                    Err(RecvDispatchError::WorkerPanic)
                 }
             };
             deliver(&result_queue, session_seq, result);
@@ -287,7 +295,6 @@ fn open_chunk(
 
     let len = body.len();
     let (header_bytes, sealed) = body
-        .inner_mut()
         .split_first_chunk_mut::<STREAM_HEADER_LEN>()
         .ok_or(RecvDispatchError::FrameTooShort { len })?;
     let header = header::parse_header(header_bytes, &keys.header_key).map_err(|_| RecvDispatchError::HeaderMacFailed)?;
@@ -303,9 +310,42 @@ fn open_chunk(
         chunk_index: header.chunk_index,
         plaintext: PlaintextBuf::Pooled(plaintext),
         kind: header.frame_kind,
-        header_flags: header.header_flags,
         link_input,
         chunk_digest,
         admitted: None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::v4::bulk::{BulkConfig, BulkResources};
+
+    /// A worker that panics opening a packet loses the packet, not the
+    /// report of it: the Data lane is handed the loss under the packet's
+    /// sequence, and the packet's place in the pipeline is free again.
+    #[test]
+    fn a_worker_that_panics_reports_the_packet_lost_and_frees_its_place() {
+        let bulk = BulkResources::new(&BulkConfig { workers: 2, ..BulkConfig::default() }).expect("the default policies divide two workers");
+        let results = Arc::new(DispatchQueue::new(MAX_IN_FLIGHT, TokioWake::new()));
+        let wake = ReadWake::new().expect("a test has descriptors for a wake");
+        let receiver =
+            BulkReceiver::new(bulk.workers.clone(), Arc::clone(&results), bulk.recv.clone(), Class::default(), 1 << 20, Arc::clone(&wake));
+        let pipeline = receiver.pipeline();
+
+        let admitted = receiver.try_admit(64).expect("an empty pipeline has a place");
+        assert!(!pipeline.is_idle());
+        receiver.on_a_worker(admitted, 9, || panic!("a worker's failure"));
+
+        // The place is freed after the outcome is handed over, and the
+        // freeing raises the wake.
+        wake.want(true);
+        while !pipeline.is_idle() {
+            wake.wait();
+        }
+        let (session_seq, outcome) = results.pop().expect("the outcome is with the Data lane's queue");
+        assert_eq!(session_seq, 9);
+        assert!(matches!(outcome, Err(RecvDispatchError::WorkerPanic)));
+        assert!(receiver.try_admit(64).is_some(), "the place is free for the next packet");
+    }
 }

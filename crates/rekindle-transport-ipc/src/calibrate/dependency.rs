@@ -40,7 +40,7 @@ impl DependencyGraph {
 
     /// Dependencies of a `+`-composed operation: union of operand deps,
     /// minus the operands themselves.
-    pub fn composed_deps<'a>(&self, operands: &'a [String]) -> BTreeSet<&str> {
+    pub fn composed_deps(&self, operands: &[String]) -> BTreeSet<&str> {
         let mut deps = BTreeSet::new();
         for op in operands {
             deps.extend(self.transitive_deps(op));
@@ -155,9 +155,9 @@ mod tests {
     #[test]
     fn primitives_have_no_deps() {
         let g = DependencyGraph::seeded();
-        assert!(g.direct_deps("mem.read").is_empty());
-        assert!(g.direct_deps("sync.atomic").is_empty());
-        assert!(g.direct_deps("io.nop").is_empty());
+        assert_eq!(g.direct_deps("mem.read"), [] as [&str; 0]);
+        assert_eq!(g.direct_deps("sync.atomic"), [] as [&str; 0]);
+        assert_eq!(g.direct_deps("io.nop"), [] as [&str; 0]);
     }
 
     #[test]
@@ -217,7 +217,7 @@ mod tests {
     #[test]
     fn unknown_op_has_no_deps() {
         let g = DependencyGraph::seeded();
-        assert!(g.direct_deps("nonexistent").is_empty());
+        assert_eq!(g.direct_deps("nonexistent"), [] as [&str; 0]);
         assert!(g.transitive_deps("nonexistent").is_empty());
     }
 }

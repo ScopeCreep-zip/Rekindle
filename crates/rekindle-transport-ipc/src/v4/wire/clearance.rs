@@ -1,46 +1,34 @@
 //! Clearance tiers — sensitivity classification on Peers and Frames.
 
-/// Ordered sensitivity tiers. Higher numeric value = higher clearance.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[repr(u8)]
-pub enum Clearance {
-    Unclassified = 0x00,
-    Public       = 0x01,
-    Internal     = 0x02,
-    Confidential = 0x03,
-    Restricted   = 0x04,
-    Secret       = 0x05,
-    TopSecret    = 0x06,
-}
-
-impl Clearance {
-    pub const ALL: [Clearance; 7] = [
-        Self::Unclassified,
-        Self::Public,
-        Self::Internal,
-        Self::Confidential,
-        Self::Restricted,
-        Self::Secret,
-        Self::TopSecret,
-    ];
-}
-
+/// A byte that names no clearance.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UnknownClearance(pub u8);
 
-impl TryFrom<u8> for Clearance {
-    type Error = UnknownClearance;
+wire_enum! {
+    /// Ordered sensitivity tiers, declared lowest first: a higher value is
+    /// a higher clearance, and the order of the tiers is their order here.
+    #[derive(PartialOrd, Ord)]
+    Clearance: UnknownClearance {
+        Unclassified = 0x00,
+        Public       = 0x01,
+        Internal     = 0x02,
+        Confidential = 0x03,
+        Restricted   = 0x04,
+        Secret       = 0x05,
+        TopSecret    = 0x06,
+    }
+}
 
-    fn try_from(value: u8) -> Result<Self, Self::Error> {
-        match value {
-            0x00 => Ok(Self::Unclassified),
-            0x01 => Ok(Self::Public),
-            0x02 => Ok(Self::Internal),
-            0x03 => Ok(Self::Confidential),
-            0x04 => Ok(Self::Restricted),
-            0x05 => Ok(Self::Secret),
-            0x06 => Ok(Self::TopSecret),
-            other => Err(UnknownClearance(other)),
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_tiers_order_as_their_bytes_do_and_no_other_byte_is_one() {
+        assert!(Clearance::ALL.is_sorted_by(|lower, higher| lower < higher && (*lower as u8) < (*higher as u8)));
+        for tier in Clearance::ALL {
+            assert_eq!(Clearance::try_from(*tier as u8), Ok(*tier));
         }
+        assert_eq!(Clearance::try_from(0x07), Err(UnknownClearance(0x07)));
     }
 }

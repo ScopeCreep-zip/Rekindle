@@ -9,8 +9,4 @@ pub mod revoke;
 pub mod subscribe;
 pub mod unsubscribe;
 pub mod ack;
-pub mod backpressure;
 pub mod error;
-pub mod sidechannel_credit;
-pub mod capabilities;
-pub mod quiesce;

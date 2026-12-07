@@ -1,6 +1,6 @@
-//! Pressure tests — sustained concurrent workloads that simulate
-//! real application patterns: SpiritStream + Rekindle + OpenSesame
-//! running simultaneously on the same transport.
+//! Pressure tests: sustained concurrent workloads of every kind the
+//! transport carries (requests, transfers, streamed frames, rotations)
+//! running together on one session.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -10,8 +10,8 @@ use rekindle_transport_ipc::v4::router::ConnectionPhase;
 
 use super::harness::*;
 
-/// Sustained control plane under bulk transfer load.
-/// Simulates Rekindle file sync + daemon RPC simultaneously.
+/// Sustained control plane under bulk transfer load: transfers and
+/// requests on one session at once.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn control_plane_under_bulk_pressure() {
     let f = connected_pair().await;
@@ -31,11 +31,24 @@ async fn control_plane_under_bulk_pressure() {
         })
     };
 
-    // Concurrently send control plane requests
-    for i in 0..100u32 {
-        f.send_request(&i.to_le_bytes(), TEST_TIMEOUT).await
-            .unwrap_or_else(|e| panic!("request {i} failed during bulk pressure: {e:?}"));
-    }
+    // Concurrently send control plane requests, while the application
+    // takes the transfers: a sender sends on as its receiver reads.
+    let requests = async {
+        for i in 0..100u32 {
+            f.send_request(&i.to_le_bytes(), TEST_TIMEOUT).await
+                .unwrap_or_else(|e| panic!("request {i} failed during bulk pressure: {e:?}"));
+        }
+    };
+    let transfers = async {
+        for i in 0..5u8 {
+            let (_, content) = tokio::time::timeout(Duration::from_secs(30), f.recv_bulk())
+                .await
+                .unwrap_or_else(|_| panic!("transfer {i} not received"))
+                .expect("the session is live");
+            assert_eq!(content.expect("the transfer completes").len(), 4 * 1024 * 1024);
+        }
+    };
+    tokio::join!(requests, transfers);
 
     bulk_handle.await.expect("bulk task must not panic");
 
@@ -136,13 +149,76 @@ async fn a_rotation_begun_during_a_transfer_completes_with_it() {
     // given every chunk, in index order: what it was given, in the order
     // it was given it, is the content.
     transfers_completed(&f.router, 1).await;
-    let chunks = f.router.bulk_chunks.lock();
-    let indexes: Vec<u32> = chunks.iter().map(|chunk| chunk.chunk_index).collect();
-    assert_eq!(indexes, [0, 1, 2], "every chunk, once, in index order, before the completion");
-    let content: Vec<u8> = chunks.iter().flat_map(|chunk| chunk.data.iter().copied()).collect();
-    assert!(content == data, "the content arrives whole across the rotation");
-    drop(chunks);
+    {
+        let chunks = f.router.bulk_chunks.lock();
+        let indexes: Vec<u32> = chunks.iter().map(|chunk| chunk.chunk_index).collect();
+        assert_eq!(indexes, [0, 1, 2], "every chunk, once, in index order, before the completion");
+        let content: Vec<u8> = chunks.iter().flat_map(|chunk| chunk.data.iter().copied()).collect();
+        assert!(content == data, "the content arrives whole across the rotation");
+    }
     f.send_request(b"post-rotation-bulk-alive", TEST_TIMEOUT).await.expect("requests are carried after both");
+}
+
+/// A peer that completes the handshake and then reads nothing, its socket
+/// held open: what this end sends fills the socket, then the Control
+/// lane's channel to the write task, and the lane's wait for room ends at
+/// its deadline. The application is told the session ended for that, on
+/// that lane.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_session_whose_peer_stops_reading_ends_as_stalled_on_the_lane_that_waited() {
+    use rekindle_transport_ipc::v4::client::IpcClient;
+    use rekindle_transport_ipc::v4::crypto::noise::generate_keypair;
+    use rekindle_transport_ipc::v4::io::read_task::SessionOutcome;
+    use rekindle_transport_ipc::v4::session::admission::{PeerPair, SameUid};
+    use rekindle_transport_ipc::v4::session::handshake::{bind_credentials, listener_handshake, HandshakeConfig};
+    use rekindle_transport_ipc::v4::socket::PeerCredentials;
+    use rekindle_transport_ipc::v4::wire::capability::CapabilityBits;
+    use rekindle_transport_ipc::v4::wire::clearance::Clearance;
+    use rekindle_transport_ipc::v4::wire::lane::Lane;
+
+    init_tracing();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("deaf.sock");
+    let listener = tokio::net::UnixListener::bind(&path).expect("the peer binds");
+    let keypair = generate_keypair().unwrap();
+    let public: [u8; 32] = keypair.public.clone().try_into().unwrap();
+
+    let deaf = tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.expect("the peer accepts");
+        let local = PeerCredentials::local();
+        let (remote, prologue) = bind_credentials(&stream, local).expect("credentials bind");
+        // Without shared-memory streaming: the dialler waits for nothing
+        // of the peer's after the handshake.
+        let config = HandshakeConfig::new(CapabilityBits::MANDATORY_V1, Clearance::Internal);
+        let admit = SameUid { clearance: Clearance::Internal };
+        listener_handshake(&mut stream, &keypair, config, &admit, PeerPair { local, remote }, &prologue)
+            .await
+            .expect("the handshake completes");
+        stream
+    });
+
+    let mut session = IpcFixtureConfig::for_test().to_session_config();
+    session.deadlines.send_stall = Duration::from_millis(200);
+    let client = IpcClient::connect(&path, &public, &generate_keypair().unwrap(), session, handshake_config())
+        .await
+        .expect("the dialler connects");
+    let _held_open = deaf.await.expect("the peer's handshake ran");
+
+    // Sent until the session takes no more.
+    let notify = vec![0x5A; 32 * 1024];
+    let flood = async { while client.send_notify(&notify, LEVEL).await.is_ok() {} };
+    let ended = async {
+        tokio::select! {
+            biased;
+            outcome = client.closed() => outcome,
+            () = flood => client.closed().await,
+        }
+    };
+    let outcome = tokio::time::timeout(Duration::from_secs(10), ended).await.expect("the session ends");
+    assert!(
+        matches!(outcome, SessionOutcome::SendStalled { lane: Lane::Control }),
+        "ended for the stall on the lane that waited: {outcome:?}",
+    );
 }
 
 /// Multiple clients sending bulk transfers simultaneously.
@@ -159,8 +235,8 @@ async fn multi_client_concurrent_bulk() {
 
     let (r1, r2, r3) = tokio::join!(
         f.send_bulk(0, &payload, Duration::from_secs(15)),
-        client2.send_bulk(0, payload.clone(), Duration::from_secs(15)),
-        client3.send_bulk(0, payload.clone(), Duration::from_secs(15)),
+        client2.send_bulk(0, uuid::Uuid::now_v7(), payload.clone(), Duration::from_secs(15)),
+        client3.send_bulk(0, uuid::Uuid::now_v7(), payload.clone(), Duration::from_secs(15)),
     );
 
     assert!(r1.is_ok(), "client 1 bulk must succeed: {r1:?}");
@@ -168,24 +244,23 @@ async fn multi_client_concurrent_bulk() {
     assert!(r3.is_ok(), "client 3 bulk must succeed: {r3:?}");
 
     transfers_completed(&f.router, 3).await;
-    let completes = f.router.bulk_completes.lock();
-    assert_eq!(completes.len(), 3, "all 3 client bulk transfers must complete");
+    assert_eq!(f.router.bulk_completes.lock().len(), 3, "all 3 client bulk transfers must complete");
 
     client2.shutdown().await;
     client3.shutdown().await;
 }
 
-/// Sustained mixed workload — the full SpiritStream + Rekindle scenario.
-/// Streaming frames + bulk transfers + control plane + key rotation.
+/// Sustained mixed workload: streamed frames, bulk transfers, requests
+/// and a key rotation on one session.
 #[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn full_mixed_workload() {
     init_tracing();
     let f = connected_pair().await;
 
-    let sender = match f.streaming_sender() {
-        Some(s) => s,
-        None => { eprintln!("SHARED_ARENA not negotiated — skipping"); return; }
+    let Some(sender) = f.streaming_sender() else {
+        tracing::warn!("SHARED_ARENA not negotiated: nothing is shown");
+        return;
     };
 
     let frame_data = payload(128 * 1024);
@@ -242,9 +317,7 @@ async fn full_mixed_workload() {
     bulk.await.expect("bulk task must complete");
 
     // Verify all paths delivered
-    let requests = f.router.requests.lock();
-    assert_eq!(requests.len(), 100, "all 100 requests must arrive under mixed load");
-    drop(requests);
+    assert_eq!(f.router.requests.lock().len(), 100, "all 100 requests must arrive under mixed load");
 
     // The server sent them: it hears the client's STREAM_ACKs, each some
     // time after its transfer was dispatched.

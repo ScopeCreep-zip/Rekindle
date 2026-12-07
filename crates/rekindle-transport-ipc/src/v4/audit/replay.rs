@@ -1,180 +1,160 @@
-//! AUDIT_REPLAY — the retained packets answering a peer's AUDIT_GAP, and
-//! the verification of the packets a peer replays.
+//! What this end keeps of its outbound chain to answer a peer's AUDIT_GAP.
 //!
-//! A replayed packet is accepted only when it is valid and was asked for:
-//! the read task, which alone holds the keys, verifies every one
-//! ([`verified_links`]), and the inbound chain takes only the links of
-//! sequences it is missing (`audit_reorder`).
+//! A peer's AUDIT_GAP names sequences of ours it has not chained. Its
+//! chain is repaired with what a chain is made of: the link inputs of the
+//! packets sent under those sequences (`audit::chain::LinkInput`), which
+//! the chains' owner keeps here as it chains them. No packet is kept or
+//! sent again: the session's stream delivered every one, and what the peer
+//! lacks is a link, not the bytes.
+//!
+//! The peer reports in every PING and PONG (`remote_next_seq`) the
+//! sequence below which it has chained everything; no gap it names can lie
+//! below it, so the inputs below it are let go ([`Sent::release_below`]).
+//! No more are kept than one gap can name (`audit::gap::MAX_GAP_SEQS`); a
+//! gap naming one let go is unfillable.
+//!
+//! A replay is taken on its sender's word, as every frame of the session
+//! is: the frame carrying it is authenticated, and the inputs are not
+//! verified one by one. What verifies them is the chain: a link input
+//! other than the true one gives a link other than the one its sender
+//! holds, and the next statement of the chain compared shows it
+//! (`io::control_loop::audit_merge`), which the receiver of a replay asks
+//! for at once.
 
-use crate::v4::codec::audit::replay as codec;
-use crate::v4::codec::CodecError;
-use crate::v4::io::decode::{DecodeError, FrameDecoder};
+use std::collections::VecDeque;
 
 use super::chain::LinkInput;
-use super::gap::MissingBitmap;
-use super::retention::RetentionBuffer;
+use super::gap::{Gap, MAX_GAP_SEQS};
 
-/// Sequences a gap names that are no longer retained: the peer's gap
-/// cannot be filled.
+/// Sequences a gap names that are no longer kept: the peer's gap cannot
+/// be filled.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Unfillable {
     pub missing_seqs: Vec<u64>,
 }
 
-/// The retained packets of every sequence `missing` names, in order,
-/// borrowed from `retention`.
-///
-/// # Errors
-///
-/// `Unfillable` naming every sequence no longer retained.
-pub fn replay_packets<'r>(
-    retention: &'r RetentionBuffer,
-    missing: &MissingBitmap,
-) -> Result<Vec<&'r [u8]>, Unfillable> {
-    let mut packets = Vec::new();
-    let mut unfillable = Vec::new();
-    for seq in missing.missing_seqs() {
-        match retention.get(seq) {
-            Some(packet) => packets.push(packet),
-            None => unfillable.push(seq),
+/// A count of inputs kept, as a distance in sequences.
+fn count(inputs: usize) -> u64 {
+    u64::try_from(inputs).expect("no more inputs are kept than MAX_GAP_SEQS")
+}
+
+/// The link inputs of the packets this end has chained outbound and the
+/// peer may still name in a gap, in sequence order with none skipped.
+#[derive(Debug, Default)]
+pub struct Sent {
+    /// The sequence of the oldest input kept; of the next to be chained
+    /// when none is.
+    first: u64,
+    inputs: VecDeque<LinkInput>,
+}
+
+impl Sent {
+    /// The packet `link` describes was chained, next in order.
+    pub fn chained(&mut self, link: LinkInput) {
+        if self.inputs.is_empty() {
+            self.first = link.session_seq;
         }
-    }
-    if unfillable.is_empty() {
-        Ok(packets)
-    } else {
-        Err(Unfillable { missing_seqs: unfillable })
-    }
-}
-
-/// Why an AUDIT_REPLAY's packets were not taken.
-#[derive(Debug)]
-pub enum ReplayRefused {
-    /// The payload is not one REPLAY.
-    Malformed(CodecError),
-    /// The packet at `index` is not one the peer sent in this session.
-    Unverified { index: usize, error: DecodeError },
-}
-
-impl std::fmt::Display for ReplayRefused {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Malformed(error) => write!(f, "malformed replay: {error}"),
-            Self::Unverified { index, error } => write!(f, "replayed packet {index} does not verify: {error:?}"),
+        debug_assert_eq!(link.session_seq, self.first + count(self.inputs.len()), "a chain advances one sequence at a time");
+        if self.inputs.len() == MAX_GAP_SEQS {
+            self.inputs.pop_front();
+            self.first += 1;
         }
+        self.inputs.push_back(link);
     }
-}
 
-/// The audit links of the packets the AUDIT_REPLAY `payload` carries, each
-/// verified as the live path would have verified it
-/// ([`FrameDecoder::verify_replayed`]).
-///
-/// # Errors
-///
-/// `ReplayRefused` at the first packet that does not verify: none of the
-/// replay is taken.
-pub fn verified_links(payload: &[u8], decoder: &FrameDecoder) -> Result<Vec<LinkInput>, ReplayRefused> {
-    let replay = codec::decode(payload).map_err(ReplayRefused::Malformed)?;
-    replay
-        .packets
-        .iter()
-        .enumerate()
-        .map(|(index, packet)| match decoder.verify_replayed(packet) {
-            Ok((_, link)) => Ok(link),
-            Err(error) => Err(ReplayRefused::Unverified { index, error }),
-        })
-        .collect()
+    /// Let go of every input below `next_seq`: the peer has chained them.
+    pub fn release_below(&mut self, next_seq: u64) {
+        let released = usize::try_from(next_seq.saturating_sub(self.first)).unwrap_or(usize::MAX).min(self.inputs.len());
+        self.inputs.drain(..released);
+        self.first += count(released);
+    }
+
+    /// How many inputs are kept.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.inputs.len()
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.inputs.is_empty()
+    }
+
+    /// The input kept for `session_seq`.
+    fn get(&self, session_seq: u64) -> Option<LinkInput> {
+        let at = usize::try_from(session_seq.checked_sub(self.first)?).ok()?;
+        self.inputs.get(at).copied()
+    }
+
+    /// The inputs of the sequences of `gap` that this end has chained, in
+    /// order. A sequence it has yet to chain is left out: the peer asks
+    /// again while its gap stays open.
+    ///
+    /// # Errors
+    ///
+    /// `Unfillable` naming every sequence let go.
+    pub fn replay(&self, gap: Gap) -> Result<Vec<LinkInput>, Unfillable> {
+        let mut links = Vec::new();
+        let mut let_go = Vec::new();
+        for seq in gap.seqs() {
+            match self.get(seq) {
+                Some(link) => links.push(link),
+                None if seq < self.first => let_go.push(seq),
+                None => {}
+            }
+        }
+        if let_go.is_empty() { Ok(links) } else { Err(Unfillable { missing_seqs: let_go }) }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fixture::FramePipeline;
-    use crate::v4::crypto::keys::{DerivedKeys, EpochSecret};
-    use crate::v4::wire::constants::ENVELOPE_LEN;
-    use crate::v4::wire::frame_kind::{DatagramKind, StreamKind};
-    use crate::v4::wire::outbound::{OutboundFrame, Payload};
 
-    /// Packets one end sent, with the link each put in its outbound chain.
-    fn sent(pipeline: &FramePipeline) -> Vec<(Vec<u8>, LinkInput)> {
-        let frames = [
-            OutboundFrame::Datagram { kind: DatagramKind::Notify, payload: Payload::copy_of(b"small") },
-            OutboundFrame::Data {
-                stream_id: 3,
-                kind: StreamKind::Payload,
-                chunk_index: 0,
-                payload: Payload::copy_of(&[7; 300]),
-            },
-        ];
-        frames
-            .into_iter()
-            .map(|frame| {
-                let encoded = pipeline.encode(frame);
-                let link = encoded.link;
-                (encoded.into_wire_bytes(), link)
-            })
-            .collect()
+    fn link(session_seq: u64) -> LinkInput {
+        LinkInput { session_seq, key_epoch: 0, envelope_hash: [1; 32], header_hash: [0; 32], ciphertext_hash: [2; 32] }
     }
 
-    fn pipeline(secret: u8) -> FramePipeline {
-        FramePipeline::new(&DerivedKeys::derive(&EpochSecret::new([secret; 32])))
+    fn sent(seqs: std::ops::Range<u64>) -> Sent {
+        let mut sent = Sent::default();
+        seqs.map(link).for_each(|link| sent.chained(link));
+        sent
     }
 
-    fn replay_of(packets: &[&[u8]]) -> Vec<u8> {
-        let replay = codec::AuditReplayPayload { gap_id: uuid::Uuid::from_u128(1), packets: packets.to_vec() };
-        let mut buf = Vec::new();
-        codec::encode(&replay, &mut buf).expect("a small replay encodes");
-        buf
+    fn replayed(sent: &Sent, start: u64, end: u64) -> Result<Vec<u64>, Unfillable> {
+        sent.replay(Gap::new(start, end).unwrap()).map(|links| links.iter().map(|link| link.session_seq).collect())
     }
 
     #[test]
-    fn replayed_packets_give_the_links_their_sender_chained() {
-        let pipeline = pipeline(9);
-        let sent = sent(&pipeline);
-        let packets: Vec<&[u8]> = sent.iter().map(|(packet, _)| packet.as_slice()).collect();
-
-        let links = verified_links(&replay_of(&packets), pipeline.decoder()).expect("authentic packets verify");
-        assert_eq!(links, sent.iter().map(|(_, link)| *link).collect::<Vec<_>>());
+    fn a_gap_is_answered_with_the_inputs_chained_under_its_sequences_in_order() {
+        let sent = sent(0..10);
+        assert_eq!(replayed(&sent, 3, 5), Ok(vec![3, 4, 5]));
+        // Not yet chained here: left out, not refused.
+        assert_eq!(replayed(&sent, 8, 11), Ok(vec![8, 9]));
     }
 
     #[test]
-    fn a_replay_is_verified_again_after_its_packets_were_first_received() {
-        // The replay filter refuses a sequence twice on the live path; a
-        // replay carries sequences already seen there.
-        let mut pipeline = pipeline(9);
-        let sent = sent(&pipeline);
-        for (packet, _) in &sent {
-            pipeline.receive(packet).expect("the live path takes each packet once");
-        }
-        let packets: Vec<&[u8]> = sent.iter().map(|(packet, _)| packet.as_slice()).collect();
-        assert!(verified_links(&replay_of(&packets), pipeline.decoder()).is_ok());
+    fn a_gap_naming_an_input_let_go_is_unfillable() {
+        let mut sent = sent(0..10);
+        sent.release_below(4);
+        assert_eq!(sent.len(), 6);
+        assert_eq!(replayed(&sent, 3, 5), Err(Unfillable { missing_seqs: vec![3] }));
+        assert_eq!(replayed(&sent, 4, 5), Ok(vec![4, 5]));
+        // A report of progress already acted on, or beyond what is kept.
+        sent.release_below(2);
+        assert_eq!(sent.len(), 6);
+        sent.release_below(99);
+        assert!(sent.is_empty());
+        sent.chained(link(10));
+        assert_eq!(replayed(&sent, 10, 10), Ok(vec![10]));
     }
 
     #[test]
-    fn a_replay_with_one_altered_packet_is_refused_whole() {
-        let pipeline = pipeline(9);
-        let sent = sent(&pipeline);
-        // One byte altered in turn: the envelope, the stream header, the
-        // ciphertext, the tag.
-        let last = sent[1].0.len() - 1;
-        for at in [8, ENVELOPE_LEN + 4, ENVELOPE_LEN + 40, last] {
-            let mut altered = sent[1].0.clone();
-            altered[at] ^= 1;
-            let refused = verified_links(&replay_of(&[&sent[0].0, &altered]), pipeline.decoder());
-            assert!(matches!(refused, Err(ReplayRefused::Unverified { index: 1, .. })), "byte {at}: {refused:?}");
-        }
-    }
-
-    #[test]
-    fn packets_sealed_under_other_keys_are_refused() {
-        let (ours, theirs) = (pipeline(9), pipeline(8));
-        let sent = sent(&theirs);
-        let refused = verified_links(&replay_of(&[&sent[0].0]), ours.decoder());
-        assert!(matches!(refused, Err(ReplayRefused::Unverified { index: 0, .. })), "{refused:?}");
-    }
-
-    #[test]
-    fn bytes_that_are_not_one_replay_are_refused() {
-        let pipeline = pipeline(9);
-        assert!(matches!(verified_links(&[0; 7], pipeline.decoder()), Err(ReplayRefused::Malformed(_))));
+    fn no_more_is_kept_than_one_gap_can_name() {
+        let kept = u64::try_from(MAX_GAP_SEQS).unwrap();
+        let sent = sent(0..kept + 3);
+        assert_eq!(sent.len(), MAX_GAP_SEQS);
+        assert_eq!(replayed(&sent, 2, 3), Err(Unfillable { missing_seqs: vec![2] }));
+        assert_eq!(replayed(&sent, 3, 4), Ok(vec![3, 4]));
     }
 }

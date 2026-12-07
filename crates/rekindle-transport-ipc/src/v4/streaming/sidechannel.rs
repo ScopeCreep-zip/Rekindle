@@ -214,20 +214,20 @@ fn recv(socket: BorrowedFd<'_>, data: &mut [u8]) -> Result<Received, SideChannel
 
 // ── The pair ────────────────────────────────────────────────────
 
-/// What accompanies a tagged descriptor: which stream and payload it
-/// belongs to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct FdTag {
-    pub stream_id: u8,
-    pub flags: u8,
-    pub payload_size: u64,
-    pub payload_id: u32,
+/// A DMA-BUF's descriptors as they cross: the buffer's, and its fence's
+/// when it has one.
+#[derive(Debug)]
+pub struct BufferFds {
+    pub buffer: OwnedFd,
+    pub fence: Option<OwnedFd>,
 }
-
-const TAG_LEN: usize = 14;
 
 /// The message kind byte of an arena's two memfds.
 const ARENA_FDS: u8 = 0x01;
+/// The message kind byte of a DMA-BUF's descriptors; the buffer's payload
+/// id follows it.
+const BUFFER_FDS: u8 = 0x02;
+const BUFFER_MESSAGE_LEN: usize = 2;
 
 /// One end of the pair.
 pub struct SideChannel {
@@ -269,44 +269,44 @@ impl SideChannel {
         Ok((SideChannel { fd: one }, SideChannel { fd: other }))
     }
 
-    /// Send `fd` with its `tag`.
+    /// Send the descriptors of the DMA-BUF `payload_id` names (its
+    /// `DmaBufRef::payload_id`): the buffer's, and its fence's when it has
+    /// one, as one message, so their receiver gets both or neither.
     ///
     /// # Errors
     ///
-    /// `WouldBlock` when the pair's queue is full; `SendFailed`.
-    pub fn send_tagged_fd(&self, tag: &FdTag, fd: BorrowedFd<'_>) -> Result<(), SideChannelError> {
-        let mut data = [0u8; TAG_LEN];
-        data[0] = tag.stream_id;
-        data[1] = tag.flags;
-        data[2..10].copy_from_slice(&tag.payload_size.to_le_bytes());
-        data[10..14].copy_from_slice(&tag.payload_id.to_le_bytes());
-        send(self.as_fd(), &data, &[fd])
+    /// `WouldBlock` when the pair's queue is full; `SendFailed`. Nothing
+    /// was queued either way.
+    pub fn send_buffer_fds(&self, payload_id: u8, buffer: BorrowedFd<'_>, fence: Option<BorrowedFd<'_>>) -> Result<(), SideChannelError> {
+        let message = [BUFFER_FDS, payload_id];
+        match fence {
+            Some(fence) => send(self.as_fd(), &message, &[buffer, fence]),
+            None => send(self.as_fd(), &message, &[buffer]),
+        }
     }
 
-    /// Receive one tagged descriptor.
+    /// Receive the next DMA-BUF's descriptors, and the payload id they
+    /// were sent for.
     ///
     /// # Errors
     ///
-    /// `WouldBlock` when none is queued; `InvalidTag` or `WrongFdCount` for
-    /// a message that is not one tag with one descriptor.
-    pub fn recv_tagged_fd(&self) -> Result<(FdTag, OwnedFd), SideChannelError> {
-        let mut data = [0u8; TAG_LEN];
-        let received = recv(self.as_fd(), &mut data)?;
-        if received.len != TAG_LEN {
+    /// `WouldBlock` when none is queued; `UnexpectedTag`, `InvalidTag` or
+    /// `WrongFdCount` for a message that is not a buffer's descriptor with
+    /// at most its fence's.
+    pub fn recv_buffer_fds(&self) -> Result<(u8, BufferFds), SideChannelError> {
+        let mut message = [0u8; BUFFER_MESSAGE_LEN];
+        let received = recv(self.as_fd(), &mut message)?;
+        if received.len != BUFFER_MESSAGE_LEN {
             return Err(SideChannelError::InvalidTag);
         }
-        let [fd] = received.exactly()?;
-        let (payload_size, payload_id) = (data[2..10].try_into(), data[10..14].try_into());
-        let (Ok(payload_size), Ok(payload_id)) = (payload_size, payload_id) else {
-            return Err(SideChannelError::InvalidTag);
-        };
-        let tag = FdTag {
-            stream_id: data[0],
-            flags: data[1],
-            payload_size: u64::from_le_bytes(payload_size),
-            payload_id: u32::from_le_bytes(payload_id),
-        };
-        Ok((tag, fd))
+        let [kind, payload_id] = message;
+        if kind != BUFFER_FDS {
+            return Err(SideChannelError::UnexpectedTag(kind));
+        }
+        match received.fds {
+            [Some(buffer), fence] => Ok((payload_id, BufferFds { buffer, fence })),
+            [None, _] => Err(SideChannelError::WrongFdCount { expected: 1, actual: 0 }),
+        }
     }
 
     /// Send an arena's two memfds as one message: its receiver gets both or
@@ -409,17 +409,23 @@ mod tests {
     }
 
     #[test]
-    fn a_tagged_descriptor_arrives_with_its_tag_and_close_on_exec() {
+    fn a_buffers_descriptors_arrive_together_named_and_close_on_exec() {
         let (ours, theirs) = SideChannel::create_pair().unwrap();
-        let tag = FdTag { stream_id: 3, flags: 1, payload_size: 77, payload_id: 9 };
-        let fd = memfd();
-        ours.send_tagged_fd(&tag, fd.as_fd()).unwrap();
-        let (received_tag, received) = theirs.recv_tagged_fd().unwrap();
-        assert_eq!(received_tag, tag);
-        // SAFETY: F_GETFD reads the descriptor's flags.
-        #[allow(unsafe_code)]
-        let flags = unsafe { libc::fcntl(received.as_raw_fd(), libc::F_GETFD) };
-        assert_ne!(flags & libc::FD_CLOEXEC, 0);
+        let (buffer, fence) = (memfd(), memfd());
+        ours.send_buffer_fds(9, buffer.as_fd(), Some(fence.as_fd())).unwrap();
+        ours.send_buffer_fds(10, buffer.as_fd(), None).unwrap();
+
+        let (payload_id, fenced) = theirs.recv_buffer_fds().unwrap();
+        assert_eq!(payload_id, 9);
+        let fence = fenced.fence.expect("the fence came with its buffer");
+        for received in [&fenced.buffer, &fence] {
+            // SAFETY: F_GETFD reads the descriptor's flags.
+            #[allow(unsafe_code)]
+            let flags = unsafe { libc::fcntl(received.as_raw_fd(), libc::F_GETFD) };
+            assert_ne!(flags & libc::FD_CLOEXEC, 0);
+        }
+        let (payload_id, bare) = theirs.recv_buffer_fds().unwrap();
+        assert_eq!((payload_id, bare.fence.is_none()), (10, true));
     }
 
     #[test]
@@ -437,9 +443,12 @@ mod tests {
         // An arena message with one descriptor.
         send(ours.as_fd(), &[ARENA_FDS], &[fd.as_fd()]).unwrap();
         assert!(matches!(theirs.recv_arena_fds(), Err(SideChannelError::WrongFdCount { expected: 2, actual: 1 })));
-        // A tag with two.
-        send(ours.as_fd(), &[0; TAG_LEN], &[fd.as_fd(), fd.as_fd()]).unwrap();
-        assert!(matches!(theirs.recv_tagged_fd(), Err(SideChannelError::WrongFdCount { expected: 1, actual: 2 })));
+        // A buffer's message with none, and an arena's where a buffer's
+        // is expected.
+        send(ours.as_fd(), &[BUFFER_FDS, 1], &[]).unwrap();
+        assert!(matches!(theirs.recv_buffer_fds(), Err(SideChannelError::WrongFdCount { expected: 1, actual: 0 })));
+        send(ours.as_fd(), &[ARENA_FDS, 1], &[fd.as_fd()]).unwrap();
+        assert!(matches!(theirs.recv_buffer_fds(), Err(SideChannelError::UnexpectedTag(ARENA_FDS))));
     }
 
     #[tokio::test]

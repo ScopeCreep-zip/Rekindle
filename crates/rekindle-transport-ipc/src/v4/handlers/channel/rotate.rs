@@ -140,6 +140,18 @@ impl KeyRotation {
         Ok(share_frame(ChannelKind::RotateInit, &init))
     }
 
+    /// The key epoch in force: it changes at each rotation installed
+    /// ([`Self::settle`]).
+    pub(crate) fn epoch(&self) -> u8 {
+        self.epoch
+    }
+
+    /// When the peer's COMMIT to the rotation this side initiated is due;
+    /// `None` with none awaiting one.
+    pub(crate) fn commit_due(&self) -> Option<Instant> {
+        self.initiated.as_ref().map(|initiated| initiated.deadline)
+    }
+
     /// Whether the peer's COMMIT to our ROTATE_INIT is overdue at `now`.
     /// An overdue rotation resolves its caller with `CommitTimeout`; the
     /// session is the caller's to end.
@@ -159,7 +171,7 @@ impl KeyRotation {
     /// stage the next epoch.
     ///
     /// When both ends initiated, the dialler passes the listener's
-    /// ROTATE_INIT over; the listener abandons its own rotation and answers
+    /// ROTATE_INIT over; the listener withdraws its own rotation and answers
     /// the dialler's, which completes its caller's too.
     ///
     /// # Errors
@@ -176,8 +188,8 @@ impl KeyRotation {
                 return Ok(());
             }
             (Some(ours), SessionRole::Listener) => {
-                tracing::info!(rotation_id = %init.rotation_id, "simultaneous rotation: ours abandoned for the peer's");
-                self.coordinator.abandon();
+                tracing::info!(rotation_id = %init.rotation_id, "simultaneous rotation: ours withdrawn for the peer's");
+                self.coordinator.withdraw();
                 ours.done
             }
             (None, _) => None,
@@ -409,11 +421,13 @@ mod tests {
         dialler.rotation.initiate(STARTED,Some(done)).unwrap();
         let commit_deadline = crate::v4::config::Deadlines::default().rotation_commit;
         let due = STARTED + commit_deadline;
+        assert_eq!(dialler.rotation.commit_due(), Some(due));
         assert!(!dialler.rotation.timed_out(STARTED));
         assert!(!dialler.rotation.timed_out(Instant::from_nanos(due.as_nanos() - 1)), "one nanosecond early");
         assert!(dialler.rotation.timed_out(due));
         assert!(matches!(rotated.await, Ok(Err(RotationError::CommitTimeout))));
         assert!(!dialler.rotation.timed_out(due + commit_deadline), "reported once");
+        assert_eq!(dialler.rotation.commit_due(), None);
     }
 
     #[tokio::test]

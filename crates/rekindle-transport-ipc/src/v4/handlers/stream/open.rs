@@ -1,23 +1,22 @@
-//! STREAM_OPEN handler — open an inbound transfer.
-
-use std::collections::HashMap;
-use std::sync::Arc;
+//! STREAM_OPEN handler — open an inbound transfer, held from its first
+//! chunk to its end to what the OPEN announces of it
+//! (`stream::inbound::Announced`).
 
 use crate::v4::codec::header::StreamHeaderInfo;
 use crate::v4::codec::stream::open as codec;
-use crate::v4::config::SessionConfig;
 use crate::v4::handlers::stream::transfer::Inbound;
 use crate::v4::handlers::HandlerError;
-use crate::v4::stream::flow_control::CreditTracker;
-use crate::v4::stream::inbound::Expectation;
 use crate::v4::stream::reassembler::Progress;
 use crate::v4::wire::clearance::Clearance;
 
+/// # Errors
+///
+/// `Codec` for a payload that is no STREAM_OPEN; `ClearanceInsufficient`
+/// for a transfer above the session's clearance; what opening it gives
+/// (`Inbound::begin`).
 pub fn handle(
     inbound: &mut Inbound<'_>,
-    stream_credits: &mut HashMap<u8, CreditTracker>,
     agreed_clearance: Clearance,
-    config: &Arc<SessionConfig>,
     header: &StreamHeaderInfo,
     payload: &[u8],
     session_seq: u64,
@@ -28,18 +27,5 @@ pub fn handle(
         return Err(HandlerError::ClearanceInsufficient);
     }
 
-    // A transfer of at most one chunk has no STREAM_FIN (its one chunk
-    // carries FIN_FOLLOWS; an empty one has none): its OPEN states what its
-    // completion must prove.
-    let expected = (open.expected_chunk_count <= 1).then_some(Expectation {
-        chunks: open.expected_chunk_count,
-        total_bytes: open.expected_total_bytes,
-        content_hash: open.content_hash,
-    });
-    inbound.begin(header.stream_id, open.transfer_id, Progress::start(), expected, session_seq)?;
-    stream_credits.insert(
-        header.stream_id,
-        CreditTracker::new(config.initial_stream_credit_chunks, config.initial_lane_credit_bytes),
-    );
-    Ok(())
+    inbound.begin(header.stream_id, open.transfer_id, Progress::start(), open.announced, session_seq)
 }

@@ -1,6 +1,7 @@
 //! Bulk transfer pipeline tests — forces the complete
 //! STREAM_OPEN → rayon encrypt → STREAM_PAYLOAD → reassembler →
-//! content hash verify → STREAM_FIN → STREAM_ACK cycle over a real socket.
+//! content hash verify at the last announced chunk → STREAM_ACK cycle
+//! over a real socket.
 
 use std::time::Duration;
 
@@ -150,11 +151,158 @@ async fn bulk_cancel_and_reuse_stream_id() {
     f.send_bulk(5, &payload, TEST_TIMEOUT).await
         .expect("initial transfer must succeed");
 
-    f.cancel_bulk(5).await;
+    f.cancel_bulk(5);
 
     let payload2 = vec![0xEE; 1024];
     let result = f.send_bulk(5, &payload2, TEST_TIMEOUT).await;
     assert!(result.is_ok(), "recycled stream_id must succeed: {result:?}");
+}
+
+/// Two chunks: a chunk carries at most 16 MiB.
+const TWO_CHUNKS: usize = 20 * 1024 * 1024;
+
+/// A pair whose ends each grant a transfer one chunk at a time: a
+/// transfer of two chunks waits for its second until the receiving
+/// application lets go of its first.
+async fn pair_granting_one_chunk() -> IpcFixture {
+    use rekindle_transport_ipc::v4::stream::flow_control::Windows;
+    connected_pair_with_config(IpcFixtureConfig {
+        receive_windows: Some(Windows { session_chunks: 1, stream_chunks: 1 }),
+        ..IpcFixtureConfig::for_test()
+    })
+    .await
+}
+
+/// How the listener stops a transfer it is waiting on.
+#[derive(Clone, Copy)]
+enum Stopped {
+    /// `cancel_bulk`: the sender stops sending it.
+    Cancelled,
+    /// `abandon_bulk`: the sender ends it for good.
+    Abandoned,
+}
+
+/// The listener sends a transfer of two chunks to a dialler whose
+/// application keeps the first, stops it as `how` while its send waits
+/// for the second chunk's credit, and sends another on the same stream.
+/// The waiting send ends at once as cancelled, the dialler's application
+/// is told the transfer's one end with `told`, and the stream is free.
+async fn the_listener_stops_a_transfer_it_waits_on(how: Stopped, told: &str) {
+    use rekindle_transport_ipc::v4::client::BulkError;
+    use rekindle_transport_ipc::v4::wire::failure::FailureCode;
+
+    let f = pair_granting_one_chunk().await;
+    let listener = f.listener();
+    let transfer = uuid::Uuid::now_v7();
+    let sending = listener.send_bulk(4, transfer, bytes::Bytes::from(vec![0x6D; TWO_CHUNKS]), Duration::from_secs(60));
+    tokio::pin!(sending);
+
+    // The dialler's application takes the first chunk and keeps it.
+    let first = tokio::select! {
+        ended = &mut sending => panic!("the transfer cannot end before its second chunk has credit: {ended:?}"),
+        chunk = f.recv_bulk_chunk() => chunk.expect("the session is live"),
+    };
+    assert_eq!((first.stream_id, first.transfer_id, first.chunk_seq), (4, transfer, 0));
+
+    match how {
+        Stopped::Cancelled => listener.cancel_bulk(4),
+        Stopped::Abandoned => listener.abandon_bulk(4, transfer, FailureCode::Application(5)),
+    }
+    let ended = tokio::time::timeout(TEST_TIMEOUT, &mut sending).await.expect("the waiting send ends when its transfer is stopped");
+    assert!(matches!(ended, Err(BulkError::Cancelled)), "{ended:?}");
+
+    drop(first);
+    let end = tokio::time::timeout(TEST_TIMEOUT, f.recv_bulk_chunk()).await.expect("the transfer's end is told").expect("the session is live");
+    assert_eq!((end.transfer_id, end.is_last(), end.failure()), (transfer, true, Some(told)));
+
+    // The stream carries the next transfer.
+    let next = bytes::Bytes::from(payload(2048));
+    let (sent, received) = tokio::join!(listener.send_bulk(4, uuid::Uuid::now_v7(), next.clone(), TEST_TIMEOUT), f.recv_bulk());
+    sent.expect("the next transfer on the stream is acknowledged");
+    let (stream_id, content) = received.expect("the session is live");
+    assert_eq!((stream_id, content.expect("it completes")), (4, next.to_vec()));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_transfer_the_listener_cancels_while_its_send_waits_ends_for_both_applications() {
+    the_listener_stops_a_transfer_it_waits_on(Stopped::Cancelled, "cancelled by the sender").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_transfer_the_listener_abandons_while_its_send_waits_ends_for_both_applications() {
+    the_listener_stops_a_transfer_it_waits_on(Stopped::Abandoned, "reset by the sender").await;
+}
+
+/// The same from the dialler: its transfer of two chunks waits on a
+/// listener whose application is held inside its delivery of the first;
+/// stopped as `how`, the waiting send ends at once as cancelled and the
+/// listener's application is told the transfer failed with `told`.
+async fn the_dialler_stops_a_transfer_it_waits_on(how: Stopped, told: &str) {
+    use rekindle_transport_ipc::v4::client::BulkError;
+    use rekindle_transport_ipc::v4::wire::failure::FailureCode;
+
+    let f = pair_granting_one_chunk().await;
+    let held = f.router.hold_bulk_chunks();
+    let transfer = uuid::Uuid::now_v7();
+    let content = vec![0x3C; TWO_CHUNKS];
+    let sending = f.send_bulk_as(6, transfer, &content, Duration::from_secs(60));
+    tokio::pin!(sending);
+
+    tokio::select! {
+        ended = &mut sending => panic!("the transfer cannot end before its second chunk has credit: {ended:?}"),
+        () = eventually("the listener's application is given the first chunk", || !f.router.bulk_chunks.lock().is_empty()) => {}
+    }
+    match how {
+        Stopped::Cancelled => f.cancel_bulk(6),
+        Stopped::Abandoned => f.abandon_bulk(6, transfer, FailureCode::Application(5)),
+    }
+    let ended = tokio::time::timeout(TEST_TIMEOUT, &mut sending).await.expect("the waiting send ends when its transfer is stopped");
+    assert!(matches!(ended, Err(BulkError::Cancelled)), "{ended:?}");
+
+    // The listener's application is let out of its delivery, and told.
+    drop(held);
+    eventually("the listener's application is told the transfer's end", || !f.router.bulk_failures.lock().is_empty()).await;
+    {
+        let failures = f.router.bulk_failures.lock();
+        assert_eq!((failures[0].stream_id, failures[0].transfer_id, failures[0].reason.as_str()), (6, transfer, told));
+    }
+    assert_eq!(f.router.bulk_completes.lock().len(), 0, "a stopped transfer does not complete");
+
+    f.send_bulk(6, &payload(2048), TEST_TIMEOUT).await.expect("the stream carries the next transfer");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_transfer_the_dialler_cancels_while_its_send_waits_ends_for_both_applications() {
+    the_dialler_stops_a_transfer_it_waits_on(Stopped::Cancelled, "cancelled by the sender").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_transfer_the_dialler_abandons_while_its_send_waits_ends_for_both_applications() {
+    the_dialler_stops_a_transfer_it_waits_on(Stopped::Abandoned, "reset by the sender").await;
+}
+
+/// A caller that stops waiting on a transfer (its send dropped before the
+/// answer) holds its stream no longer: the next transfer on it is sent.
+#[tokio::test]
+async fn a_send_given_up_on_leaves_its_stream_free_for_the_next() {
+    use rekindle_transport_ipc::v4::client::BulkError;
+
+    let f = connected_pair().await;
+    let first = payload(100 * 1024);
+
+    // Polled once, which enters its waiter, and dropped unanswered. Polled
+    // by hand: a timer of no length is not due until the runtime's clock
+    // next turns, and a transfer this small can be answered before that.
+    {
+        let sending = f.send_bulk(7, &first, TEST_TIMEOUT);
+        tokio::pin!(sending);
+        assert!(futures::poll!(&mut sending).is_pending(), "the first send is dropped before it is answered");
+    }
+
+    let second = payload(2048);
+    let next = f.send_bulk(7, &second, TEST_TIMEOUT).await;
+    assert!(!matches!(next, Err(BulkError::StreamBusy)), "the stream is held by a send nobody waits on");
+    assert_eq!(next.expect("the next transfer is acknowledged").bytes_transferred, 2048);
 }
 
 /// One chunk, but large enough for the receiver's bulk decrypt path.
@@ -170,6 +318,19 @@ async fn a_single_chunk_above_the_bulk_decrypt_threshold_completes() {
     let completes = f.router.bulk_completes.lock();
     assert_eq!(completes.len(), 1);
     assert_eq!((completes[0].total_bytes, completes[0].total_chunks), (data.len() as u64, 1));
+}
+
+/// A transfer sent with no deadline of its caller's has the one the
+/// session gives a transfer of its size.
+#[tokio::test]
+async fn a_transfer_given_the_deadline_of_its_size_is_acknowledged() {
+    use rekindle_transport_ipc::v4::client::TransferDeadline;
+
+    let f = connected_pair().await;
+    let data = payload(100 * 1024);
+
+    let delivered = f.send_bulk(0, &data, TransferDeadline::ForItsSize).await.expect("acknowledged");
+    assert_eq!((delivered.bytes_transferred, delivered.chunks), (data.len() as u64, 1));
 }
 
 /// A stream number is free again as soon as its transfer ends, in each

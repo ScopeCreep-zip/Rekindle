@@ -8,7 +8,7 @@
 //! 5. Asserts EVERY field individually (not struct equality — catches silent default fields)
 //! 6. Tests boundary values (0, MAX, typical production values)
 
-use rekindle_transport_ipc::v4::streaming::shared_arena::{SharedMemRef, SlotRelease};
+use rekindle_transport_ipc::v4::streaming::{SharedMemRef, SlotRelease};
 use rekindle_transport_ipc::v4::streaming::dmabuf::{DmaBufPlane, DmaBufRef, Planes};
 use rekindle_transport_ipc::v4::codec::streaming::{
     arena_write, slot_release, arena_setup, arena_ack, dmabuf_ref,
@@ -31,7 +31,7 @@ fn dmabuf_bytes(dmabuf: &DmaBufRef) -> Vec<u8> {
 }
 
 /// An ArenaSetup as its codec writes it.
-fn setup_bytes(setup: &arena_setup::ArenaSetupPayload) -> Vec<u8> {
+fn setup_bytes(setup: arena_setup::ArenaSetupPayload) -> Vec<u8> {
     let mut buf = Vec::new();
     arena_setup::encode(setup, &mut buf);
     buf
@@ -137,7 +137,7 @@ fn slot_release_is_7_bytes() {
 fn slot_release_roundtrip() {
     let original = SlotRelease { arena_id: 2, slot: 7, generation: 42 };
     let mut buf = Vec::new();
-    slot_release::encode(&original, &mut buf);
+    slot_release::encode(original, &mut buf);
     assert_eq!(buf.len(), slot_release::WIRE_SIZE);
     let decoded = slot_release::decode(&buf).unwrap();
 
@@ -163,7 +163,7 @@ fn arena_setup_roundtrip() {
     let original = arena_setup::ArenaSetupPayload {
         slot_size: 16_777_216, slot_count: 8, integrity: 1,
     };
-    let buf = setup_bytes(&original);
+    let buf = setup_bytes(original);
     assert_eq!(buf.len(), arena_setup::WIRE_SIZE);
     let decoded = arena_setup::decode(&buf).unwrap();
 
@@ -177,7 +177,7 @@ fn arena_setup_integrity_zero() {
     let original = arena_setup::ArenaSetupPayload {
         slot_size: 4096, slot_count: 4, integrity: 0,
     };
-    let decoded = arena_setup::decode(&setup_bytes(&original)).unwrap();
+    let decoded = arena_setup::decode(&setup_bytes(original)).unwrap();
     assert_eq!(decoded.integrity, 0);
 }
 
@@ -224,7 +224,7 @@ fn dmabuf_ref_nv12_4k_roundtrip() {
     let planes = [DmaBufPlane { stride: 3840, offset: 0 }, DmaBufPlane { stride: 3840, offset: 3840 * 2160 }];
     let original = DmaBufRef {
         pts: 1_000_000_000, width: 3840, height: 2160,
-        fourcc: 0x3231564E, modifier: 0,
+        fourcc: 0x3231_564E, modifier: 0,
         planes: Planes::new(&planes).unwrap(),
         payload_id: 42,
     };
@@ -235,7 +235,7 @@ fn dmabuf_ref_nv12_4k_roundtrip() {
     assert_eq!(decoded.pts, 1_000_000_000, "pts mismatch");
     assert_eq!(decoded.width, 3840, "width mismatch");
     assert_eq!(decoded.height, 2160, "height mismatch");
-    assert_eq!(decoded.fourcc, 0x3231564E, "fourcc mismatch");
+    assert_eq!(decoded.fourcc, 0x3231_564E, "fourcc mismatch");
     assert_eq!(decoded.modifier, 0, "modifier mismatch");
     assert_eq!(decoded.planes.as_slice(), planes, "planes mismatch");
     assert_eq!(decoded.payload_id, 42, "payload_id mismatch");
@@ -246,7 +246,7 @@ fn dmabuf_ref_tiled_bgra_roundtrip() {
     let planes = [DmaBufPlane { stride: 7680, offset: 0 }];
     let original = DmaBufRef {
         pts: u64::MAX, width: 1920, height: 1080,
-        fourcc: 0x34324241,
+        fourcc: 0x3432_4241,
         modifier: 0x0100_0000_0000_0001, // I915_FORMAT_MOD_X_TILED
         planes: Planes::new(&planes).unwrap(),
         payload_id: 0,
@@ -254,7 +254,7 @@ fn dmabuf_ref_tiled_bgra_roundtrip() {
     let decoded = dmabuf_ref::decode(&dmabuf_bytes(&original)).unwrap();
 
     assert_eq!(decoded.pts, u64::MAX, "pts MAX mismatch");
-    assert_eq!(decoded.fourcc, 0x34324241, "fourcc mismatch");
+    assert_eq!(decoded.fourcc, 0x3432_4241, "fourcc mismatch");
     assert_eq!(decoded.modifier, 0x0100_0000_0000_0001, "modifier mismatch");
     assert_eq!(decoded.planes.as_slice(), planes, "planes mismatch");
 }

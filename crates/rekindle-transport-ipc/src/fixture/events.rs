@@ -13,13 +13,25 @@ use std::time::Duration;
 
 /// A signal that something observable has happened.
 #[derive(Debug, Default)]
-pub struct Events(tokio::sync::Notify);
+pub struct Events {
+    signal: tokio::sync::Notify,
+    count: std::sync::atomic::AtomicU64,
+}
 
 impl Events {
     /// Something a waiting test may be looking for has happened. Called
     /// after it is recorded.
     pub fn happened(&self) {
-        self.0.notify_waiters();
+        self.count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.signal.notify_waiters();
+    }
+
+    /// How many things have happened so far: for a wait that ended at
+    /// its deadline to say whether nothing happened at all, or everything
+    /// but what it waited for.
+    #[must_use]
+    pub fn count(&self) -> u64 {
+        self.count.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// Wait until `holds`, looking again after everything that happens;
@@ -27,7 +39,7 @@ impl Events {
     pub async fn until(&self, within: Duration, mut holds: impl FnMut() -> bool) -> bool {
         let deadline = tokio::time::Instant::now() + within;
         loop {
-            let happened = self.0.notified();
+            let happened = self.signal.notified();
             tokio::pin!(happened);
             // Registered before the look: what happens between the look
             // and the wait is not missed.

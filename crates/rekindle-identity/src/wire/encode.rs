@@ -19,6 +19,14 @@ const MAJOR_BYTES: u8 = 2;    // major 2
 const MAJOR_TEXT: u8 = 3;     // major 3
 const MAJOR_ARRAY: u8 = 4;    // major 4
 
+/// The additional information (lower 5 bits of the initial byte) that
+/// says the argument follows in 1, 2, 4 or 8 bytes (RFC 8949 §3). A
+/// value below the first of them is the argument itself.
+const ARGUMENT_1_BYTE: u8 = 0x18;
+const ARGUMENT_2_BYTES: u8 = 0x19;
+const ARGUMENT_4_BYTES: u8 = 0x1a;
+const ARGUMENT_8_BYTES: u8 = 0x1b;
+
 /// Encode the CBOR head (major type + argument) using minimal width.
 ///
 /// RFC 8949 §4.2.1: the argument is encoded in the shortest form that
@@ -36,20 +44,20 @@ const MAJOR_ARRAY: u8 = 4;    // major 4
 pub fn head(buf: &mut Vec<u8>, major: u8, value: u64) {
     let mt = major << 5;
     if let Ok(byte) = u8::try_from(value) {
-        if byte <= 23 {
+        if byte < ARGUMENT_1_BYTE {
             buf.push(mt | byte);
         } else {
-            buf.push(mt | 24);
+            buf.push(mt | ARGUMENT_1_BYTE);
             buf.push(byte);
         }
     } else if let Ok(short) = u16::try_from(value) {
-        buf.push(mt | 25);
+        buf.push(mt | ARGUMENT_2_BYTES);
         buf.extend_from_slice(&short.to_be_bytes());
     } else if let Ok(word) = u32::try_from(value) {
-        buf.push(mt | 26);
+        buf.push(mt | ARGUMENT_4_BYTES);
         buf.extend_from_slice(&word.to_be_bytes());
     } else {
-        buf.push(mt | 27);
+        buf.push(mt | ARGUMENT_8_BYTES);
         buf.extend_from_slice(&value.to_be_bytes());
     }
 }

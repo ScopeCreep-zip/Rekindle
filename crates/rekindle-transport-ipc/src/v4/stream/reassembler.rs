@@ -1,15 +1,15 @@
 //! ReorderRing-based per-stream chunk reassembly with Merkle content hash.
 //!
-//! Zero per-item allocation in the steady state. The ReorderRing replaces
-//! the prior BTreeMap implementation that allocated per out-of-order chunk
-//! (the ~50 MB throughput knee).
+//! No allocation per chunk: a chunk held out of order lies in the ring's
+//! own slots, and a chunk delivered is handed to its taker, never
+//! collected.
 //!
 //! Merkle aggregator: BLAKE3(digest_0 || digest_1 || ... || digest_N).
 //! Content hash verification compares the aggregated root against the sender's hash.
 
 use rekindle_transport_buff::{PublishError, ReorderRing};
 
-use crate::v4::io::lane_channels::PlaintextBuf;
+use crate::v4::bulk::pool::PlaintextBuf;
 
 /// A chunk payload with its pre-computed BLAKE3 digest.
 /// The digest is computed on the rayon worker while data is L1-hot.
@@ -28,19 +28,25 @@ pub enum ChunkRefused {
     /// The chunk's stream is not open and holds as many early chunks as
     /// allowed (`stream::inbound`).
     EarlyOverflow { chunk_index: u32 },
-    /// The transfer was stated to have `chunks` chunks (its final size);
+    /// The transfer's OPEN announced `chunks` chunks (`stream::inbound`);
     /// this chunk lies at or beyond that end.
     BeyondEnd { chunk_index: u32, chunks: u32 },
-    /// A second statement of the transfer's end disagrees with the first.
-    EndChanged { stated: u32, now: u32 },
+    /// The chunk is not the `expected` bytes its place in the transfer
+    /// has: the announced chunk size, or for the last chunk the remainder.
+    WrongLength { chunk_index: u32, expected: u32 },
     /// The chunk was sent before the OPEN (or RESUME) of the transfer now
     /// on its stream: it belongs to an earlier transfer.
     Stale { chunk_index: u32 },
+    /// The chunk is one more of its transfer than the `limit` its sender
+    /// was granted (`stream::flow_control`).
+    BeyondCredit { chunk_index: u32, limit: u64 },
+    /// The chunk is one more of the session than the `limit` its sender
+    /// was granted.
+    SessionOverrun { chunk_index: u32, limit: u64 },
 }
 
 impl ChunkRefused {
-    /// The chunk index the refusal names; 0 for a changed end, which names
-    /// no chunk.
+    /// The chunk the refusal names.
     #[must_use]
     pub fn chunk_index(self) -> u32 {
         match self {
@@ -48,8 +54,10 @@ impl ChunkRefused {
             | Self::Duplicate { chunk_index }
             | Self::EarlyOverflow { chunk_index }
             | Self::BeyondEnd { chunk_index, .. }
-            | Self::Stale { chunk_index } => chunk_index,
-            Self::EndChanged { .. } => 0,
+            | Self::WrongLength { chunk_index, .. }
+            | Self::Stale { chunk_index }
+            | Self::BeyondCredit { chunk_index, .. }
+            | Self::SessionOverrun { chunk_index, .. } => chunk_index,
         }
     }
 }
@@ -86,7 +94,7 @@ impl std::fmt::Debug for Progress {
             .field("next_chunk", &self.next_chunk)
             .field("bytes", &self.bytes)
             .field("content_hash", &hex::encode(&self.content_hash()[..8]))
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -126,18 +134,21 @@ impl Reassembler {
         }
     }
 
-    /// Insert a chunk with its digest; the chunks now deliverable, a
-    /// contiguous run in index order.
+    /// Insert a chunk with its digest. The chunks now deliverable, a
+    /// contiguous run in index order, are each given to `deliver`: nothing
+    /// is collected, so a chunk taken allocates nothing.
     ///
     /// # Errors
     ///
-    /// `OutsideWindow` or `Duplicate`; the chunk is not taken.
+    /// `OutsideWindow` or `Duplicate`; the chunk is not taken and nothing
+    /// is delivered.
     pub fn insert_with_digest(
         &mut self,
         chunk_index: u32,
         data: PlaintextBuf,
         digest: [u8; 32],
-    ) -> Result<Vec<(u32, PlaintextBuf)>, ChunkRefused> {
+        mut deliver: impl FnMut(u32, PlaintextBuf),
+    ) -> Result<(), ChunkRefused> {
         let seq = u64::from(chunk_index);
         // Below the delivered run: the sender repeated a chunk already
         // delivered. The transfer is intact.
@@ -146,12 +157,11 @@ impl Reassembler {
         }
         let entry = ChunkEntry { data, digest };
         let Self { ring, delivered_bytes, digest_aggregator, .. } = self;
-        let mut delivered = Vec::new();
         let mut accept = |seq: u64, entry: ChunkEntry| {
             *delivered_bytes += entry.data.len() as u64;
             digest_aggregator.update(&entry.digest);
             let index = u32::try_from(seq).expect("ring sequences are chunk indices");
-            delivered.push((index, entry.data));
+            deliver(index, entry.data);
         };
         // Fast path: in-order delivery when nothing is buffered.
         match ring.try_deliver_direct(seq, entry) {
@@ -163,7 +173,7 @@ impl Reassembler {
             },
         }
         ring.drain_contiguous(&mut accept);
-        Ok(delivered)
+        Ok(())
     }
 
     /// The next chunk index to deliver: every chunk below it is delivered.
@@ -177,9 +187,8 @@ impl Reassembler {
         self.ring.stored_count()
     }
 
-    /// The chunks held above [`Self::next_expected`], in index order: the
-    /// gap blocks of a selective acknowledgement. Scans the reorder window
-    /// only while something is held.
+    /// The chunks held above [`Self::next_expected`], in index order.
+    /// Scans the reorder window only while something is held.
     pub fn held(&self) -> impl Iterator<Item = u32> + '_ {
         let start = self.ring.next_deliver();
         let end = if self.ring.has_buffered() { self.ring.window_high() } else { start };
@@ -206,16 +215,13 @@ impl Reassembler {
         self.ring.next_deliver() >= u64::from(total_chunks) && !self.ring.has_buffered()
     }
 
-    /// Verify the Merkle content hash against the sender's hash.
-    /// All-zero hash skips verification (streaming generation, hash unknown).
+    /// Verify the Merkle content hash against the sender's hash. Every
+    /// transfer is verified: no value of the hash stands for "unknown".
     ///
     /// # Errors
     ///
     /// `Mismatch` with both roots.
     pub fn verify_content_hash(&self, expected: &[u8; 32]) -> Result<(), ContentHashError> {
-        if expected == &[0u8; 32] {
-            return Ok(());
-        }
         let computed = *self.digest_aggregator.finalize().as_bytes();
         if &computed == expected {
             Ok(())
@@ -252,8 +258,9 @@ mod tests {
     }
 
     fn insert(r: &mut Reassembler, index: u32) -> Result<Vec<u32>, ChunkRefused> {
-        let (data, digest) = chunk(index as u8);
-        r.insert_with_digest(index, data, digest).map(|delivered| delivered.into_iter().map(|(i, _)| i).collect())
+        let (data, digest) = chunk(u8::try_from(index).expect("a test's chunk index is a byte"));
+        let mut delivered = Vec::new();
+        r.insert_with_digest(index, data, digest, |delivered_index, _| delivered.push(delivered_index)).map(|()| delivered)
     }
 
     #[test]

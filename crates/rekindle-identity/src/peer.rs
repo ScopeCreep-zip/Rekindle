@@ -243,7 +243,9 @@ impl core::fmt::Debug for PeerId {
             .field("root", &self.crypto.root)
             .field("network.profile", &self.network.profile.display_form())
             .field("version", &self.version)
-            .finish()
+            // The anchor is the root, shown above; the social profile is
+            // advisory and left out.
+            .finish_non_exhaustive()
     }
 }
 

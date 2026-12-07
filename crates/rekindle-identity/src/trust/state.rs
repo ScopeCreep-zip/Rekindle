@@ -46,21 +46,32 @@ pub enum TrustEvent {
 /// Compute the next state given current state, the latch, and an event.
 ///
 /// Returns `(new_state, new_latch)`. The latch is `true` if it was
-/// already set OR if this transition sets it. It is NEVER cleared
-/// by any transition.
+/// already set OR if this transition sets it. Only a withdrawal of
+/// verification clears it.
+///
+/// Each outcome is one arm, and the events and states that lead to it
+/// are that arm's patterns: two arms never state the same outcome.
 pub fn transition(
     current: TrustState,
     previously_verified: bool,
     event: TrustEvent,
 ) -> (TrustState, bool) {
     match (current, event) {
-        // ── RootObserved (first contact) ─────────────────────
-        (_, TrustEvent::RootObserved) => {
+        // Pinned, the latch as it was: first contact, and a violation of
+        // either kind the user acknowledges without verifying again.
+        (_, TrustEvent::RootObserved)
+        | (TrustState::PinViolation | TrustState::VerificationViolation, TrustEvent::UserAcknowledged) => {
             (TrustState::Pinned, previously_verified)
         }
 
-        // ── UnexplainedRootChange ────────────────────────────
-        (_, TrustEvent::UnexplainedRootChange) => {
+        // A violation, at the level the latch says: a root changed with
+        // no rotation proof, a revocation, or a death. A death is
+        // terminal; `TrustState` models no dead state because the caller
+        // removes the record, and the violation is its signal to.
+        (
+            _,
+            TrustEvent::UnexplainedRootChange | TrustEvent::RevocationReceived | TrustEvent::DeathReceived,
+        ) => {
             if previously_verified {
                 (TrustState::VerificationViolation, true)
             } else {
@@ -68,67 +79,26 @@ pub fn transition(
             }
         }
 
-        // ── RotationProofVerified ────────────────────────────
-        // Valid rotation: head advances, grace window opens.
-        // State stays the same (Pinned remains Pinned, Verified remains Verified).
-        (state, TrustEvent::RotationProofVerified) => {
-            (state, previously_verified)
+        // Verified: the latch is SET.
+        (_, TrustEvent::VerificationSucceeded) => (TrustState::Verified, true),
+
+        // Pinned, the latch CLEARED. Per matrix-rust-sdk:
+        // withdraw_verification() calls pin() first, then clears the
+        // latch. The user is saying "I no longer hold this peer to the
+        // verified standard." Future violations are pin-level.
+        (TrustState::VerificationViolation | TrustState::Verified, TrustEvent::VerificationWithdrawn) => {
+            (TrustState::Pinned, false)
         }
 
-        // ── VerificationSucceeded ────────────────────────────
-        (_, TrustEvent::VerificationSucceeded) => {
-            (TrustState::Verified, true) // latch SET
-        }
-
-        // ── UserAcknowledged ─────────────────────────────────
-        (TrustState::PinViolation, TrustEvent::UserAcknowledged) => {
-            (TrustState::Pinned, previously_verified)
-        }
-        (TrustState::VerificationViolation, TrustEvent::UserAcknowledged) => {
-            // User acknowledges but does NOT re-verify — drops to Pinned.
-            // Latch REMAINS set (previously_verified persists).
-            (TrustState::Pinned, previously_verified)
-        }
-        // Acknowledging in other states is a no-op
-        (state, TrustEvent::UserAcknowledged) => {
-            (state, previously_verified)
-        }
-
-        // ── VerificationWithdrawn ────────────────────────────
-        // Per matrix-rust-sdk: withdraw_verification() calls pin() first,
-        // then clears the latch. The user is saying "I no longer hold this
-        // peer to the verified standard." Future violations are pin-level.
-        (TrustState::VerificationViolation, TrustEvent::VerificationWithdrawn) => {
-            (TrustState::Pinned, false) // latch CLEARED
-        }
-        (TrustState::Verified, TrustEvent::VerificationWithdrawn) => {
-            (TrustState::Pinned, false) // latch CLEARED
-        }
-        (state, TrustEvent::VerificationWithdrawn) => {
-            (state, previously_verified) // no-op in other states
-        }
-
-        // ── RevocationReceived ───────────────────────────────
-        (_, TrustEvent::RevocationReceived) => {
-            if previously_verified {
-                (TrustState::VerificationViolation, true)
-            } else {
-                (TrustState::PinViolation, false)
-            }
-        }
-
-        // ── DeathReceived ────────────────────────────────────
-        // Terminal — we don't model a Dead state in TrustState
-        // because the TrustRecord is removed from the store.
-        // The caller handles teardown.
-        (_, TrustEvent::DeathReceived) => {
-            // Return PinViolation as a signal; the caller removes the record.
-            if previously_verified {
-                (TrustState::VerificationViolation, true)
-            } else {
-                (TrustState::PinViolation, false)
-            }
-        }
+        // Nothing changes: a valid rotation (the head advances and the
+        // grace window opens, in the record; Pinned remains Pinned,
+        // Verified remains Verified), and an acknowledgement or a
+        // withdrawal in a state that has nothing to acknowledge or
+        // withdraw.
+        (
+            state,
+            TrustEvent::RotationProofVerified | TrustEvent::UserAcknowledged | TrustEvent::VerificationWithdrawn,
+        ) => (state, previously_verified),
     }
 }
 

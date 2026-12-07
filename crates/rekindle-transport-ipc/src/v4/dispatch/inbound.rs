@@ -13,8 +13,9 @@
 //! `wire::frame_kind`, does not compile until its arm is here.
 
 use crate::v4::codec::header::StreamHeaderInfo;
-use crate::v4::handlers::stream::transfer::Inbound;
+use crate::v4::handlers::stream::transfer::{Inbound, Keeping};
 use crate::v4::handlers::{self, HandlerError};
+use crate::v4::wire::capability::CapabilityBits;
 use crate::v4::io::control_loop::lane::state::{
     AuditState, ControlState, DataState, HandoffState,
 };
@@ -44,7 +45,7 @@ pub fn dispatch_handoff(
     match kind {
         #[cfg(target_os = "linux")]
         HandoffKind::ArenaWrite => handlers::streaming::arena_write::handle(
-            &state.imported, router, info, outbound, payload,
+            &state.imported, &mut state.proved, router, info, outbound, payload,
         ),
         #[cfg(target_os = "linux")]
         HandoffKind::SlotRelease => handlers::streaming::slot_release::handle(&state.offered, payload),
@@ -79,20 +80,11 @@ pub fn dispatch_data(
     outbound: &mut Vec<OutboundFrame>,
     parts: FrameParts<'_>,
 ) -> Result<(), HandlerError> {
-    let FrameParts { frame, payload, header, session_seq, buffer, replayed: _ } = parts;
+    let FrameParts { frame, payload, header, session_seq, buffer } = parts;
     match frame {
-        // Channel frames whose state the Data lane owns, sent here by
-        // `FrameType::processing_lane`; they carry no stream header.
-        FrameType::Channel(ChannelKind::Credit) => {
-            handlers::channel::credit::handle(&mut state.stream_credits, &mut state.lane_credit_bytes, payload)
-        }
-        FrameType::Channel(ChannelKind::Backpressure) => {
-            handlers::channel::backpressure::handle_assert(&mut state.backpressure, payload)
-        }
-        FrameType::Channel(ChannelKind::BackpressureClear) => {
-            handlers::channel::backpressure::handle_clear(&mut state.backpressure);
-            Ok(())
-        }
+        // The Channel frame whose state the Data lane owns, sent here by
+        // `FrameType::processing_lane`; it carries no stream header.
+        FrameType::Channel(ChannelKind::Credit) => handlers::channel::credit::handle(&state.outbound_in_flight, payload),
         FrameType::Stream(kind) => {
             let h = header.ok_or(HandlerError::MissingStreamHeader)?;
             dispatch_stream(state, router, info, outbound, h, kind, buffer, session_seq)
@@ -117,51 +109,41 @@ fn dispatch_stream(
     payload: &bytes::Bytes,
     session_seq: u64,
 ) -> Result<(), HandlerError> {
-    let DataState {
-        inbound, stream_credits, sent_chunks, outbound_in_flight, resume_registry, receiver_cache,
-        pending_bulk, retention, audit_links,
-        agreed_clearance, active_capabilities, config, ..
-    } = state;
-    let inbound_link = audit_links.inbound_link.load();
-    let mut transfer = Inbound {
-        transfers: inbound,
-        bulk: pending_bulk,
-        outbound,
-        inbound_link,
-        sack_stride: config.sack_stride_chunks,
+    let DataState { inbound, outbound_in_flight, deliveries, audit_links, chains, session, active_capabilities, config, bodies, .. } = state;
+    let keeping = Keeping {
+        suspended: &config.suspended,
+        session: *session,
+        negotiated: active_capabilities.contains(CapabilityBits::RESUME),
     };
+    let mut transfer = Inbound { transfers: inbound, bulk: deliveries, outbound, chain: audit_links.inbound.load(), keeping, bodies };
     match kind {
-        StreamKind::Open => {
-            handlers::stream::open::handle(&mut transfer, stream_credits, *agreed_clearance, config, h, payload, session_seq)
-        }
-        StreamKind::Payload | StreamKind::Fault => handlers::stream::payload::handle(&mut transfer, h, payload, session_seq),
-        StreamKind::Fin => handlers::stream::fin::handle(&mut transfer, h, payload, session_seq),
-        StreamKind::Resume => {
-            handlers::stream::resume::handle(&mut transfer, stream_credits, resume_registry, config, h, payload, session_seq)
-        }
+        // The peer's transfers to this end.
+        StreamKind::Open => handlers::stream::open::handle(&mut transfer, session.clearance, h, payload, session_seq),
+        StreamKind::Payload => handlers::stream::payload::handle(&mut transfer, h, payload, session_seq),
+        StreamKind::Resume => handlers::stream::resume::handle(&mut transfer, router, info, h, payload, session_seq),
         StreamKind::Reset => handlers::stream::reset::handle(&mut transfer, h, payload),
-        StreamKind::Cancel => handlers::stream::cancel::handle(
-            &mut transfer, resume_registry, *active_capabilities, config, h, payload,
-        ),
-        StreamKind::Ack => handlers::stream::ack::handle(sent_chunks, &mut retention.lock(), router, info, h, payload),
-        StreamKind::Sack => handlers::stream::sack::handle(sent_chunks, &mut retention.lock(), h, payload),
-        StreamKind::Nack => handlers::stream::nack::handle(
-            outbound_in_flight, sent_chunks, &mut retention.lock(), router, info, h, payload,
-        ),
-        StreamKind::Credit => handlers::stream::credit::handle(stream_credits, h, payload),
-        StreamKind::Reference => handlers::stream::reference::handle(receiver_cache, transfer.outbound, h, payload),
-        StreamKind::CancelAck | StreamKind::ResumeDeny => Ok(()),
+        StreamKind::Cancel => handlers::stream::cancel::handle(&mut transfer, h, payload),
+        StreamKind::Reference => handlers::stream::reference::handle(&mut transfer, router, info, h, payload),
+        // The peer's answers to this end's own.
+        StreamKind::Ack => handlers::stream::ack::handle(outbound_in_flight, chains, router, info, h, payload),
+        StreamKind::Nack => handlers::stream::nack::handle(outbound_in_flight, router, info, h, payload),
+        StreamKind::Credit => handlers::stream::credit::handle(outbound_in_flight, h, payload),
+        StreamKind::Held => handlers::stream::held::handle(outbound_in_flight, router, info, h, payload),
+        StreamKind::ResumeDeny => handlers::stream::resume::denied(outbound_in_flight, h, payload),
     }
 }
 
 // ── Control lane ────────────────────────────────────────────────
 
+/// `delivery` is the frame's number when it is a delivery
+/// (`handlers::channel::deliveries`), counted by the lane as it arrived.
 pub fn dispatch_control(
     state: &mut ControlState,
     shared: &SessionStateHandle,
     router: &dyn FrameRouter,
     info: &ConnectionInfo,
     outbound: &mut Vec<OutboundFrame>,
+    delivery: Option<std::num::NonZeroU64>,
     parts: FrameParts<'_>,
 ) -> Result<(), HandlerError> {
     let payload = parts.payload;
@@ -169,9 +151,7 @@ pub fn dispatch_control(
         FrameType::Channel(kind) => dispatch_channel(state, shared, router, info, outbound, kind, payload),
         // A datagram's handler hands the application a view of the frame's
         // buffer, so it takes the payload as one.
-        FrameType::Datagram(kind) => {
-            dispatch_datagram(state, router, info, outbound, kind, &parts.buffer.slice_ref(payload))
-        }
+        FrameType::Datagram(kind) => dispatch_datagram(state, router, info, kind, delivery, &parts.buffer.slice_ref(payload)),
         frame @ (FrameType::Stream(_) | FrameType::Audit(_) | FrameType::Handoff(_)) => {
             Err(HandlerError::LaneMismatch { frame, lane: Lane::Control })
         }
@@ -188,14 +168,17 @@ fn dispatch_channel(
     payload: &[u8],
 ) -> Result<(), HandlerError> {
     match kind {
-        // The handshake is over before any lane runs.
-        ChannelKind::Hello | ChannelKind::HelloAck => Err(HandlerError::FrameDisallowedInState),
+        // The handshake is over before any lane runs, and the Control lane
+        // applies a PONG to its heartbeat state in its own frame path
+        // (`HeartbeatState::handle_pong`): none of the three reaches here.
+        ChannelKind::Hello | ChannelKind::HelloAck | ChannelKind::Pong => Err(HandlerError::FrameDisallowedInState),
         ChannelKind::Goodbye => handlers::channel::goodbye::handle(
             shared, outbound,
             &mut state.peer_final_session_seq,
             &mut state.local_goodbye_sent,
             &mut state.drain_deadline,
             state.send_seq,
+            state.config.deadlines.drain,
             payload,
         ),
         ChannelKind::GoodbyeAck => handlers::channel::goodbye_ack::handle(
@@ -210,91 +193,58 @@ fn dispatch_channel(
             state.audit_links.recv_next_seq.load(std::sync::atomic::Ordering::Acquire),
             payload,
         ),
-        // The Control lane applies a PONG to its heartbeat state in its
-        // frame path (`HeartbeatState::handle_pong`); it never reaches here.
-        ChannelKind::Pong => Err(HandlerError::FrameDisallowedInState),
-        ChannelKind::Ack => handlers::channel::ack::handle(router, info, payload),
-        ChannelKind::Nack => handlers::channel::nack::handle(router, info, payload),
+        ChannelKind::Ack => handlers::channel::ack::handle(&mut state.unacknowledged, router, info, payload),
+        ChannelKind::Nack => handlers::channel::nack::handle(&mut state.unacknowledged, router, info, payload),
         // The Data lane's, by `FrameType::processing_lane`.
-        ChannelKind::Credit | ChannelKind::Backpressure | ChannelKind::BackpressureClear => {
-            Err(HandlerError::LaneMismatch { frame: FrameType::Channel(kind), lane: Lane::Control })
-        }
+        ChannelKind::Credit => Err(HandlerError::LaneMismatch { frame: FrameType::Channel(kind), lane: Lane::Control }),
         ChannelKind::RotateInit => state.rotation.on_init(outbound, payload),
         ChannelKind::RotateCommit => state.rotation.on_commit(payload),
-        ChannelKind::Revoke => handlers::channel::revoke::handle(
-            &mut state.subscriptions,
-            &state.data_command_tx,
-            payload,
-        ),
+        ChannelKind::Revoke => handlers::channel::revoke::handle(router, info, payload),
         ChannelKind::ChannelError => handlers::channel::error::handle(shared, &mut state.peer_error, payload),
-        ChannelKind::Subscribe => handlers::channel::subscribe::handle(
-            &mut state.subscriptions,
-            outbound,
-            payload,
-        ),
-        ChannelKind::SubscribeAck
-        | ChannelKind::SubscribeDeny
-        | ChannelKind::UnsubscribeAck
-        | ChannelKind::ConditionsUpdate
-        | ChannelKind::CapabilitiesQuery
-        | ChannelKind::CapabilitiesReply
-        | ChannelKind::QuiesceAck
-        | ChannelKind::ResumeAck
-        | ChannelKind::SidechannelCredit => Ok(()),
-        ChannelKind::Unsubscribe => handlers::channel::unsubscribe::handle(
-            &mut state.subscriptions,
-            outbound,
-            payload,
-        ),
-        ChannelKind::Quiesce => handlers::channel::quiesce::handle_quiesce(
-            shared, outbound,
-            &mut state.quiescence_deadline,
-            payload,
-        ),
-        ChannelKind::Resume => handlers::channel::quiesce::handle_resume(
-            shared, outbound,
-            &mut state.quiescence_deadline,
-            payload,
-        ),
+        // The peer's subscriptions to this end's events, and its answers
+        // to this end's own.
+        ChannelKind::Subscribe => handlers::channel::subscribe::handle(&mut state.subscriptions.registry(), outbound, payload),
+        ChannelKind::SubscribeAck => handlers::channel::subscribe::acknowledged(router, info, payload),
+        ChannelKind::SubscribeDeny => handlers::channel::subscribe::refused(router, info, payload),
+        ChannelKind::Unsubscribe => handlers::channel::unsubscribe::handle(&mut state.subscriptions.registry(), outbound, payload),
+        ChannelKind::UnsubscribeAck => handlers::channel::unsubscribe::acknowledged(router, info, payload),
     }
 }
 
+/// A datagram's handler queues no answer: a delivery (REQUEST, NOTIFY,
+/// PUBLISH) is answered by the Control lane from what its handler
+/// returns (`handlers::channel::deliveries`), and the others need none.
+/// The peer's answers to this end's requests (REPLY, REJECT) are held to
+/// the record of what this end sent, as its acknowledgements and refusals
+/// are, before the application is told.
 fn dispatch_datagram(
     state: &mut ControlState,
     router: &dyn FrameRouter,
     info: &ConnectionInfo,
-    outbound: &mut Vec<OutboundFrame>,
     kind: DatagramKind,
+    delivery: Option<std::num::NonZeroU64>,
     payload: &bytes::Bytes,
 ) -> Result<(), HandlerError> {
     match kind {
-        DatagramKind::Request => handlers::datagram::request::handle(
-            &mut state.pending_requests,
-            router, info, outbound,
-            payload,
-        ),
-        DatagramKind::Reply => handlers::datagram::reply::handle(router, info, payload),
-        DatagramKind::Notify => handlers::datagram::notify::handle(
-            router, info, outbound,
-            payload,
-        ),
-        DatagramKind::Publish => handlers::datagram::publish::handle(
-            &state.subscriptions,
-            state.agreed_clearance,
-            router, info, outbound,
-            payload,
-        ),
-        DatagramKind::Reject => handlers::datagram::reject::handle(router, info, payload),
+        DatagramKind::Request => {
+            // A request is a delivery, and the lane numbers every one: a
+            // request with no number did not come through the lane.
+            let delivery = delivery.ok_or(HandlerError::FrameDisallowedInState)?;
+            handlers::datagram::request::handle(&mut state.pending_requests, &state.answers, &state.bodies, router, info, delivery, payload)
+        }
+        DatagramKind::Reply => handlers::datagram::reply::handle(&mut state.unacknowledged, &state.bodies, router, info, payload),
+        DatagramKind::Notify => handlers::datagram::notify::handle(&state.bodies, router, info, payload),
+        DatagramKind::Publish => handlers::datagram::publish::handle(state.agreed_clearance, router, info, payload),
+        DatagramKind::Reject => handlers::datagram::reject::handle(&mut state.unacknowledged, router, info, payload),
     }
 }
 
 // ── Audit lane ──────────────────────────────────────────────────
 
-pub fn dispatch_audit(
-    state: &mut AuditState,
-    outbound: &mut Vec<OutboundFrame>,
-    parts: FrameParts<'_>,
-) -> Result<(), HandlerError> {
+/// Every Audit frame's effect is the chains' owner's to apply
+/// (`io::control_loop::audit_merge`), which also sends what answers it:
+/// the Audit lane queues none.
+pub fn dispatch_audit(state: &mut AuditState, parts: FrameParts<'_>) -> Result<(), HandlerError> {
     let payload = parts.payload;
     let kind = match parts.frame {
         FrameType::Audit(kind) => kind,
@@ -304,14 +254,8 @@ pub fn dispatch_audit(
     };
     match kind {
         AuditKind::Checkpoint => handlers::audit::checkpoint::handle(&state.chains, payload),
-        AuditKind::Query => handlers::audit::query::handle(
-            &state.audit_links, outbound, payload,
-        ),
-        AuditKind::Proof => handlers::audit::proof::handle(&mut state.verified_proofs, payload),
-        AuditKind::Gap => {
-            let retention = state.retention.lock();
-            handlers::audit::gap::handle(&retention, outbound, payload)
-        }
-        AuditKind::Replay => handlers::audit::replay::handle(&state.chains, parts.replayed),
+        AuditKind::Query => handlers::audit::query::handle(&state.chains, payload),
+        AuditKind::Gap => handlers::audit::gap::handle(&state.chains, payload),
+        AuditKind::Replay => handlers::audit::replay::handle(&state.chains, payload),
     }
 }

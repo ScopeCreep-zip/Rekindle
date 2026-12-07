@@ -23,27 +23,28 @@
 //! than a lost connection.
 
 use std::collections::VecDeque;
+use std::mem::MaybeUninit;
 use std::os::unix::net::UnixStream;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::v4::bulk::counters::BulkCounters;
+use crate::v4::bulk::pool::WireBuf;
 use crate::v4::bulk::recv::BulkReceiver;
 use crate::v4::codec::envelope::EnvelopeInfo;
-use crate::v4::io::control_loop::{LaneInboundChannels, ReadSignal, VerifiedFrame};
+use crate::v4::io::control_loop::{LaneInboundChannels, VerifiedFrame};
 use crate::v4::io::progress::IoProgress;
 use crate::v4::io::decode::{DecodeError, FrameDecoder};
 use crate::v4::io::epoch_gate::{Answer, EpochGate};
 use crate::v4::io::wake::ReadWake;
 use crate::v4::wire::constants::ENVELOPE_LEN;
-use crate::v4::wire::failure::FailureCode;
-use crate::v4::wire::frame_kind::{AuditKind, FrameType};
 use crate::v4::wire::lane::Lane;
 
 /// Overflow depth at which a lane's backpressure is logged.
 const OVERFLOW_WARN_THRESHOLD: usize = 64;
 
-#[derive(Debug)]
+/// How a session ended.
+#[derive(Debug, Clone)]
 pub enum SessionOutcome {
     Closed { peer_initiated: bool },
     HeartbeatTimeout { last_ping_at: u64 },
@@ -52,15 +53,29 @@ pub enum SessionOutcome {
     AeadVerificationFailed { session_seq: u64 },
     AuditChainDivergence { checkpoint_seq: u64 },
     SubstrateReadFailed { detail: String },
+    /// The write task's write to the socket failed.
+    SubstrateWriteFailed { detail: String },
+    /// A lane waited the send stall deadline for the write task to take
+    /// a packet from its channel: the peer has stopped reading.
+    SendStalled { lane: Lane },
+    /// A bulk worker panicked opening the packet at `session_seq`: the
+    /// packet, part of a reliable stream, is lost.
+    WorkerPanicked { session_seq: u64 },
     ConnectionLost,
-    QuiescenceTimeout { duration_ms: u64 },
     RotationTimeout,
-    /// The peer ended the session with a CHANNEL_ERROR.
-    ChannelError { code: crate::v4::wire::failure::FailureCode, message: String },
+    /// The peer ended the session with a CHANNEL_ERROR: its code, the
+    /// frame of ours it is about when the peer named one, and its text.
+    ChannelError {
+        code: crate::v4::wire::failure::FailureCode,
+        cause: Option<crate::v4::codec::channel::error::Cause>,
+        message: String,
+    },
     /// A frame's effect that keeps the audit chain or the keys consistent
     /// could not be applied (`HandlerError::is_session_fatal`).
     HandlerFatal { code: crate::v4::wire::failure::FailureCode, detail: String },
     DrainTimeout { local_goodbye_sent: bool, peer_goodbye_received: bool, active_streams: usize },
+    /// An epoch's keys sealed their whole budget (`io::encode`) with no
+    /// rotation to the next.
     NonceExhausted,
     WireVersionUnsupported { received: u8 },
     LaneUnknown { received: u8 },
@@ -87,7 +102,9 @@ pub(crate) fn decode_error_to_outcome(e: DecodeError, fallback_seq: u64) -> Sess
             SessionOutcome::FrameMalformed { lane, body_len }
         }
         DecodeError::HeaderMacFailed => SessionOutcome::HeaderMacFailed { session_seq: fallback_seq },
-        DecodeError::AeadVerificationFailed => {
+        // A packet of an epoch this end holds no keys for is one it
+        // cannot open: the same end as one that does not open.
+        DecodeError::AeadVerificationFailed | DecodeError::UnknownEpoch { .. } => {
             SessionOutcome::AeadVerificationFailed { session_seq: fallback_seq }
         }
         DecodeError::BodyTooShort { lane, .. } => {
@@ -95,9 +112,6 @@ pub(crate) fn decode_error_to_outcome(e: DecodeError, fallback_seq: u64) -> Sess
         }
         DecodeError::ReplayDetected { session_seq } => {
             SessionOutcome::ReplayDetected { session_seq }
-        }
-        DecodeError::UnknownEpoch { .. } => {
-            SessionOutcome::AeadVerificationFailed { session_seq: fallback_seq }
         }
     }
 }
@@ -158,15 +172,35 @@ pub(crate) enum Body {
     /// A frame opened on the read task; the buffer becomes its plaintext.
     Inline(Vec<u8>),
     /// A bulk chunk, opened on the decrypt pool in this pooled buffer.
-    Bulk(crate::v4::bulk::pool::WireBuf),
+    Bulk(WireBuf),
 }
 
 impl Body {
-    /// The buffer, to append received bytes to.
-    pub fn buffer(&mut self) -> &mut Vec<u8> {
+    /// What is left of the buffer after the bytes received so far, for
+    /// the next read to write; [`Self::advance`] then counts what it
+    /// wrote as received. The buffer was made with room for the whole
+    /// body and is not grown, so this does not move between the two.
+    pub fn spare_capacity_mut(&mut self) -> &mut [MaybeUninit<u8>] {
         match self {
-            Self::Inline(buffer) => buffer,
-            Self::Bulk(pooled) => pooled.inner_mut(),
+            Self::Inline(buffer) => buffer.spare_capacity_mut(),
+            Self::Bulk(pooled) => pooled.spare_capacity_mut(),
+        }
+    }
+
+    /// Count the first `read` bytes of the spare capacity as received.
+    ///
+    /// # Safety
+    ///
+    /// A read wrote those bytes since [`Self::spare_capacity_mut`] gave
+    /// them out, and `read` is no more than it gave.
+    #[allow(unsafe_code)]
+    pub unsafe fn advance(&mut self, read: usize) {
+        match self {
+            // SAFETY: the caller's: the bytes were written and lie within
+            // the buffer's capacity.
+            Self::Inline(buffer) => unsafe { buffer.set_len(buffer.len() + read) },
+            // SAFETY: the caller's, as `WireBuf::advance` asks it.
+            Self::Bulk(pooled) => unsafe { pooled.advance(read) },
         }
     }
 
@@ -191,7 +225,7 @@ pub(crate) struct InboundPath {
     epoch_gate: EpochGate,
     lanes: LaneInboundChannels,
     /// Frames for a lane whose channel was full, per lane (`slot`).
-    overflow: [VecDeque<ReadSignal>; 4],
+    overflow: [VecDeque<VerifiedFrame>; 4],
     /// This task's wake. Wanted exactly while the task holds frames for a
     /// full lane or is waiting on it.
     wake: Arc<ReadWake>,
@@ -268,7 +302,7 @@ impl InboundPath {
         self.progress.received(bytes);
     }
 
-    fn sender(&self, lane: Lane) -> &tokio::sync::mpsc::Sender<ReadSignal> {
+    fn sender(&self, lane: Lane) -> &tokio::sync::mpsc::Sender<VerifiedFrame> {
         match lane {
             Lane::Control => &self.lanes.control_tx,
             Lane::Data => &self.lanes.data_tx,
@@ -416,33 +450,16 @@ impl InboundPath {
             ReadEnd::Outcome(decode_error_to_outcome(error, info.session_seq))
         })?;
         let frame_type = crate::v4::io::control_loop::identify(decoded.header.as_ref(), &decoded.plaintext);
-        // A replay's packets are verified here, where the keys are: an
-        // unverified one would put a link the peer never sent in the chain.
-        let replayed = match frame_type {
-            Ok(FrameType::Audit(AuditKind::Replay)) => {
-                let payload = &decoded.plaintext[crate::v4::wire::outbound::CLASS_AND_KIND_LEN..];
-                let links = crate::v4::audit::replay::verified_links(payload, &self.decoder).map_err(|refused| {
-                    tracing::error!(%refused, session_seq = info.session_seq, "read task: replay refused");
-                    ReadEnd::Outcome(SessionOutcome::HandlerFatal {
-                        code: FailureCode::AuditReplayGraftingFailed,
-                        detail: refused.to_string(),
-                    })
-                })?;
-                Some(links.into())
-            }
-            Ok(_) | Err(_) => None,
-        };
         let frame = VerifiedFrame {
             envelope_bytes: *envelope,
             envelope: decoded.envelope,
             frame_type,
-            replayed,
             header: decoded.header,
             plaintext: decoded.plaintext,
             audit_link,
         };
         let rotation = frame.is_rotation();
-        self.deliver(frame.processing_lane(), ReadSignal::Frame(frame))?;
+        self.deliver(frame.processing_lane(), frame)?;
         if rotation { self.await_rotation() } else { Ok(()) }
     }
 
@@ -468,17 +485,17 @@ impl InboundPath {
         Ok(admitted)
     }
 
-    /// Deliver `signal` to `lane`, behind any frames already held for it.
-    fn deliver(&mut self, lane: Lane, signal: ReadSignal) -> Result<(), ReadEnd> {
+    /// Deliver `frame` to `lane`, behind any frames already held for it.
+    fn deliver(&mut self, lane: Lane, frame: VerifiedFrame) -> Result<(), ReadEnd> {
         let held = &self.overflow[slot(lane)];
         if !held.is_empty() {
-            self.hold(lane, signal);
+            self.hold(lane, frame);
             return Ok(());
         }
-        match self.sender(lane).try_send(signal) {
+        match self.sender(lane).try_send(frame) {
             Ok(()) => Ok(()),
-            Err(tokio::sync::mpsc::error::TrySendError::Full(signal)) => {
-                self.hold(lane, signal);
+            Err(tokio::sync::mpsc::error::TrySendError::Full(frame)) => {
+                self.hold(lane, frame);
                 Ok(())
             }
             Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => {
@@ -488,12 +505,12 @@ impl InboundPath {
         }
     }
 
-    fn hold(&mut self, lane: Lane, signal: ReadSignal) {
+    fn hold(&mut self, lane: Lane, frame: VerifiedFrame) {
         // Wanted from the first frame held: the lane raises the wake with
         // every frame it takes, and the task drains again when woken.
         self.wake.want(true);
         let held = &mut self.overflow[slot(lane)];
-        held.push_back(signal);
+        held.push_back(frame);
         if held.len() == OVERFLOW_WARN_THRESHOLD {
             tracing::warn!(?lane, depth = held.len(), "read task: lane channel backpressure — holding frames");
         }
@@ -512,11 +529,11 @@ impl InboundPath {
     /// this returns raises it.
     pub fn drain_overflow(&mut self) {
         for lane in Lane::ALL.iter().copied() {
-            while let Some(signal) = self.overflow[slot(lane)].pop_front() {
-                match self.sender(lane).try_send(signal) {
+            while let Some(frame) = self.overflow[slot(lane)].pop_front() {
+                match self.sender(lane).try_send(frame) {
                     Ok(()) => {}
-                    Err(tokio::sync::mpsc::error::TrySendError::Full(signal)) => {
-                        self.overflow[slot(lane)].push_front(signal);
+                    Err(tokio::sync::mpsc::error::TrySendError::Full(frame)) => {
+                        self.overflow[slot(lane)].push_front(frame);
                         break;
                     }
                     Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => {
@@ -531,12 +548,20 @@ impl InboundPath {
         }
     }
 
-    /// Tell the Control lane why the read task stopped. Blocks until the
-    /// Control lane takes it: the reason must arrive, and no frame is read
-    /// after it.
-    pub fn finish(&self, end: ReadEnd) {
+    /// End the read task: leave the Control lane why it stopped, then
+    /// close every lane's channel. The reason is left first, so a lane
+    /// that finds its channel closed finds the reason there. Frames held
+    /// for a lane whose channel had no room are moved on first, waiting
+    /// on the lanes for the room: no frame read is lost with the task.
+    pub fn finish(mut self, end: ReadEnd) {
+        // A lane that has ended takes no more: its frames are dropped by
+        // `drain_overflow`, so this ends.
+        self.wait_until(|path| {
+            path.drain_overflow();
+            (!path.has_overflow()).then_some(())
+        });
         if let ReadEnd::Outcome(outcome) = end {
-            if self.lanes.control_tx.blocking_send(ReadSignal::Finished(outcome)).is_err() {
+            if self.lanes.ended.send(outcome).is_err() {
                 tracing::debug!("read task: Control lane closed, end reason not delivered");
             }
         }
@@ -576,7 +601,7 @@ fn run_inner(stream: &UnixStream, path: &mut InboundPath, halt: &ReadHalt) -> Re
             Ok(body) => body,
             Err(end) => return end,
         };
-        if let Err(end) = reader.append(body.buffer(), info.body_len as usize, path, halt) {
+        if let Err(end) = reader.append(&mut body, info.body_len as usize, path, halt) {
             return end;
         }
         if let Err(end) = path.packet(&envelope, info, body) {
@@ -634,15 +659,15 @@ impl Reader<'_> {
     /// capacity: nothing is zeroed first. Held frames keep moving as in
     /// [`Self::fill`].
     #[allow(unsafe_code)]
-    fn append(&self, buf: &mut Vec<u8>, len: usize, path: &mut InboundPath, halt: &ReadHalt) -> Result<(), ReadEnd> {
+    fn append(&self, body: &mut Body, len: usize, path: &mut InboundPath, halt: &ReadHalt) -> Result<(), ReadEnd> {
         use std::os::fd::AsRawFd;
-        while buf.len() < len {
+        while body.len() < len {
             self.ready(path);
-            let wanted = len - buf.len();
-            let room = buf.spare_capacity_mut();
+            let wanted = len - body.len();
+            let room = body.spare_capacity_mut();
             assert!(room.len() >= wanted, "a body buffer has room for its whole body");
             // SAFETY: `room` is `wanted` or more writable bytes owned by
-            // `buf`, which is not touched while the call runs; the kernel
+            // `body`, which is not touched while the call runs; the kernel
             // writes at most `wanted` of them.
             let read = unsafe { libc::read(self.stream.as_raw_fd(), room.as_mut_ptr().cast(), wanted) };
             match usize::try_from(read) {
@@ -650,7 +675,7 @@ impl Reader<'_> {
                 Ok(read) => {
                     // SAFETY: the kernel wrote `read` bytes, at most
                     // `wanted`, at the start of the spare capacity.
-                    unsafe { buf.set_len(buf.len() + read) };
+                    unsafe { body.advance(read) };
                     path.received(read);
                 }
                 Err(_) => {

@@ -10,14 +10,16 @@ use std::os::unix::io::BorrowedFd;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use crate::v4::wire::outbound::{OutboundFrame, OutboundSender, Payload, SendFrameError};
+use crate::v4::config::SessionConfig;
+use crate::v4::wire::outbound::{OutboundFrame, OutboundRoom, OutboundSender, Payload, SendFrameError};
 use crate::v4::wire::frame_kind::HandoffKind;
+use crate::v4::wire::lane::Lane;
 
-use super::dmabuf::{role, DmaBufRef};
-use super::shared_arena::{SharedArena, SharedMemRef};
-use super::sidechannel::SideChannel;
+use super::dmabuf::DmaBufRef;
+use super::shared_arena::{ArenaError, SharedArena, SlotGuard};
+use super::sidechannel::{SideChannel, SideChannelError};
 use super::tier;
-use super::TransferTier;
+use super::{SharedMemRef, SlotRelease, TransferTier};
 
 /// An arena this end writes and has offered to the peer. The peer imports
 /// it at its ArenaSetup and answers ArenaAck; an arena the peer refused
@@ -31,6 +33,33 @@ pub struct OfferedArena {
     changed: Arc<tokio::sync::Notify>,
 }
 
+/// Why an arena was not offered: the session streams inline.
+#[derive(Debug)]
+pub enum OfferError {
+    /// The arena could not be made.
+    Create(ArenaError),
+    /// Its descriptors could not be queued for the peer.
+    Queue(SideChannelError),
+}
+
+impl std::fmt::Display for OfferError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Create(error) => write!(f, "arena not created: {error}"),
+            Self::Queue(error) => write!(f, "arena descriptors not queued: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for OfferError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Create(error) => Some(error),
+            Self::Queue(error) => Some(error),
+        }
+    }
+}
+
 impl OfferedArena {
     /// Offer `arena`. Its pages are made resident from here, off the
     /// calling task: the offer does not wait for them.
@@ -39,6 +68,21 @@ impl OfferedArena {
         let arena = Arc::new(arena);
         arena.make_resident_off_executor();
         Self { arena, refused: Arc::new(AtomicBool::new(false)), changed: Arc::new(tokio::sync::Notify::new()) }
+    }
+
+    /// Make the arena this end writes, as `config` shapes it, and queue
+    /// its descriptors on `sidechannel` for the peer: the one way either
+    /// end of a session offers an arena. Its ArenaSetup follows once the
+    /// connection can send ([`Self::setup`]).
+    ///
+    /// # Errors
+    ///
+    /// Why not; the session then streams inline.
+    pub fn offer(config: &SessionConfig, sidechannel: &SideChannel) -> std::result::Result<Self, OfferError> {
+        let arena = SharedArena::create(config.arena_slot_size, config.arena_slot_count, config.arena_integrity_check)
+            .map_err(OfferError::Create)?;
+        sidechannel.send_arena_fds(arena.arena_fd(), arena.states_fd()).map_err(OfferError::Queue)?;
+        Ok(Self::new(arena))
     }
 
     #[must_use]
@@ -56,7 +100,7 @@ impl OfferedArena {
     /// The peer is done with the slot `release` names (SlotRelease): it is
     /// free for the next frame. Whether the slot was in flight under that
     /// generation; a release that names no such slot changes nothing.
-    pub fn return_slot(&self, release: &super::shared_arena::SlotRelease) -> bool {
+    pub fn return_slot(&self, release: SlotRelease) -> bool {
         let returned = self.arena.return_slot(release);
         if returned {
             self.changed.notify_waiters();
@@ -88,7 +132,7 @@ impl OfferedArena {
         };
         Some(OutboundFrame::Handoff {
             kind: HandoffKind::ArenaSetup,
-            payload: Payload::write(|buf| codec::encode(&setup, buf)),
+            payload: Payload::write(|buf| codec::encode(setup, buf)),
         })
     }
 }
@@ -110,7 +154,7 @@ pub enum StreamingSendError {
     /// Payload exceeds arena slot size.
     PayloadTooLarge { payload_len: usize, slot_size: usize },
     /// Sidechannel fd send failed.
-    SideChannelFailed(super::sidechannel::SideChannelError),
+    SideChannelFailed(SideChannelError),
     /// No sidechannel available — SHARED_ARENA not negotiated or sidechannel not established.
     NoSideChannel,
 }
@@ -213,16 +257,13 @@ impl StreamingSender {
     /// `AllSlotsBusy`, and with no room in the session's outbound queue
     /// `OutboundFull`, and the caller drops the frame, as a live source
     /// does ([`Self::send_frame_when_free`] to wait instead).
-    pub async fn send_frame(
-        &self,
-        payload: &[u8],
-    ) -> Result<StreamingSendResult> {
+    pub fn send_frame(&self, payload: &[u8]) -> Result<StreamingSendResult> {
         let Some(arena) = self.arena_for(payload)? else {
             return Ok(StreamingSendResult::UseInline);
         };
         // Room for the slot's description first: a slot published and
         // never described is held by a peer that does not know of it.
-        let room = self.outbound_tx.try_reserve()?;
+        let room = self.outbound_tx.try_reserve(Lane::Handoff)?;
         let slot = arena.try_acquire().ok_or(StreamingSendError::AllSlotsBusy)?;
         self.publish(arena, slot, room, payload)
     }
@@ -254,7 +295,7 @@ impl StreamingSender {
         };
         // The slot is held, not yet published: dropped, it is free again,
         // so waiting for room here loses nothing.
-        let room = self.outbound_tx.reserve().await?;
+        let room = self.outbound_tx.reserve(Lane::Handoff).await?;
         // Refused while this waited: the slot goes back unpublished.
         let Some(arena) = self.usable_arena() else {
             return Ok(StreamingSendResult::UseInline);
@@ -286,8 +327,8 @@ impl StreamingSender {
     fn publish(
         &self,
         arena: &SharedArena,
-        mut slot: super::shared_arena::SlotGuard<'_>,
-        room: crate::v4::wire::outbound::OutboundRoom<'_>,
+        mut slot: SlotGuard<'_>,
+        room: OutboundRoom<'_>,
         payload: &[u8],
     ) -> Result<StreamingSendResult> {
         slot.write_from_slice(payload);
@@ -315,7 +356,9 @@ impl StreamingSender {
     /// `fence_fd`: optional sync_file fd for explicit GPU fence synchronization.
     ///   Pass None for implicit sync (DRM driver handles it).
     /// `metadata`: frame dimensions, pixel format, plane layout.
-    pub async fn send_dmabuf(
+    ///
+    /// Never waits, as [`Self::send_frame`] does not.
+    pub fn send_dmabuf(
         &self,
         dmabuf_fd: BorrowedFd<'_>,
         fence_fd: Option<BorrowedFd<'_>>,
@@ -326,21 +369,13 @@ impl StreamingSender {
 
         // Room for the description first: descriptors passed and never
         // described are held by a peer that cannot place them.
-        let room = self.outbound_tx.try_reserve()?;
+        let room = self.outbound_tx.try_reserve(Lane::Handoff)?;
 
         // The descriptors are queued on the sidechannel before the
-        // description is sent, each naming the buffer it belongs to.
-        let tagged = |flags| super::sidechannel::FdTag {
-            stream_id: self.arena_id,
-            flags,
-            payload_size: 0,
-            payload_id: u32::from(metadata.payload_id),
-        };
-        let buffer_role = if fence_fd.is_some() { role::BUFFER_FENCED } else { role::BUFFER };
-        sc.send_tagged_fd(&tagged(buffer_role), dmabuf_fd).map_err(StreamingSendError::SideChannelFailed)?;
-        if let Some(fence) = fence_fd {
-            sc.send_tagged_fd(&tagged(role::FENCE), fence).map_err(StreamingSendError::SideChannelFailed)?;
-        }
+        // description is sent, as one message naming the buffer: queued
+        // whole or not at all, so a failure here leaves the receiver
+        // nothing it was not told of.
+        sc.send_buffer_fds(metadata.payload_id, dmabuf_fd, fence_fd).map_err(StreamingSendError::SideChannelFailed)?;
 
         // Send DmaBufRef metadata via Handoff lane (encrypted control channel)
         let description = OutboundFrame::Handoff {

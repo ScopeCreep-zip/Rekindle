@@ -14,11 +14,14 @@
 //!
 //! Each epoch's use of its keys is counted against the cipher's
 //! confidentiality budget ([`KEY_BUDGET_BLOCKS`]): `rekey_due` completes
-//! when half of it is spent, so the session rotates before the rest is.
+//! when half of it is spent, so the session rotates before the rest is,
+//! and `key_budget_spent` when all of it is, at which the session ends: no
+//! key seals beyond its budget for want of a rotation.
 //!
 //! Nonce exhaustion calls std::process::abort() — uncatchable by rayon's
 //! panic handler. AES-GCM nonce reuse is catastrophic and unrecoverable.
 
+use std::ops::DerefMut;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
@@ -110,6 +113,8 @@ pub struct FrameEncoder {
     epoch_blocks: AtomicU64,
     /// Woken once per epoch, when half its key budget is spent.
     rekey: tokio::sync::Notify,
+    /// Woken once per epoch, when its whole key budget is spent.
+    spent: tokio::sync::Notify,
 }
 
 impl FrameEncoder {
@@ -121,6 +126,7 @@ impl FrameEncoder {
             session_seq: AtomicU64::new(0),
             epoch_blocks: AtomicU64::new(0),
             rekey: tokio::sync::Notify::new(),
+            spent: tokio::sync::Notify::new(),
         }
     }
 
@@ -144,6 +150,27 @@ impl FrameEncoder {
     /// budget: the session is due a key rotation.
     pub async fn rekey_due(&self) {
         self.rekey.notified().await;
+    }
+
+    /// Whether the current epoch's keys have sealed half their budget or
+    /// more: a rotation is due, and stays due until one installs the next
+    /// epoch.
+    #[must_use]
+    pub fn is_rekey_due(&self) -> bool {
+        self.epoch_blocks.load(Ordering::Acquire) >= KEY_BUDGET_BLOCKS / 2
+    }
+
+    /// Completes when an epoch's keys have sealed their whole budget.
+    /// Whoever it wakes looks again ([`Self::is_key_budget_spent`]): a
+    /// rotation may have installed the next epoch meanwhile.
+    pub async fn key_budget_spent(&self) {
+        self.spent.notified().await;
+    }
+
+    /// Whether the current epoch's keys have sealed their whole budget.
+    #[must_use]
+    pub fn is_key_budget_spent(&self) -> bool {
+        self.epoch_blocks.load(Ordering::Acquire) >= KEY_BUDGET_BLOCKS
     }
 
     /// The next packet's sequence and the keys it is sealed under, taken
@@ -171,6 +198,10 @@ impl FrameEncoder {
             tracing::info!(epoch = state.epoch, "FrameEncoder: half the key budget spent, rotation due");
             self.rekey.notify_one();
         }
+        if before < KEY_BUDGET_BLOCKS && before + blocks >= KEY_BUDGET_BLOCKS {
+            tracing::error!(epoch = state.epoch, "FrameEncoder: the epoch's key budget is spent");
+            self.spent.notify_one();
+        }
         (seq, state)
     }
 
@@ -183,7 +214,7 @@ impl FrameEncoder {
         match frame {
             OutboundFrame::Data { stream_id, kind, chunk_index, payload } => {
                 let mut wire = payload.into_packet();
-                let seal = self.stream_seal(stream_id, kind, chunk_index, 0, wire.len() - STREAM_HEADROOM);
+                let seal = self.stream_seal(stream_id, kind, chunk_index, wire.len() - STREAM_HEADROOM);
                 let (session_seq, link) = (seal.session_seq, seal.seal(&mut wire));
                 EncodedFrame { session_seq, lane: Lane::Data, link, wire_bytes: wire }
             }
@@ -225,10 +256,10 @@ impl FrameEncoder {
     /// Begin a stream packet of `payload_len` plaintext bytes: its sequence
     /// is taken and its envelope and header built now, in the caller's
     /// order; [`StreamSeal::seal`] finishes it, on any thread.
-    pub fn stream_seal(&self, stream_id: u8, kind: StreamKind, chunk_index: u32, header_flags: u8, payload_len: usize) -> StreamSeal {
+    pub fn stream_seal(&self, stream_id: u8, kind: StreamKind, chunk_index: u32, payload_len: usize) -> StreamSeal {
         let (seq, state) = self.sequence(payload_len);
         let header = header::build_header(
-            &StreamHeaderInfo { frame_class: FrameClass::Stream, frame_kind: kind, stream_id, header_flags, chunk_index, nonce: seq },
+            &StreamHeaderInfo { frame_class: FrameClass::Stream, frame_kind: kind, stream_id, chunk_index, nonce: seq },
             &state.keys.header_key,
         );
         let info = EnvelopeInfo {
@@ -269,11 +300,18 @@ impl StreamSeal {
     /// and header are written into the room, the plaintext is sealed where
     /// it lies and the tag appended. The packet's audit link.
     ///
+    /// `wire` is whatever the packet lies in: a small frame's own buffer,
+    /// or a transfer chunk's pooled one, which has room for the tag and is
+    /// not grown by it.
+    ///
     /// # Panics
     ///
     /// When `wire` is not the room and the plaintext length the seal was
     /// begun for.
-    pub fn seal(self, wire: &mut Vec<u8>) -> LinkInput {
+    pub fn seal<W>(self, wire: &mut W) -> LinkInput
+    where
+        W: DerefMut<Target = [u8]> + for<'tag> Extend<&'tag u8>,
+    {
         assert_eq!(
             aead::data_body_len(wire.len().saturating_sub(STREAM_HEADROOM)),
             self.info.body_len as usize,
@@ -282,7 +320,7 @@ impl StreamSeal {
         wire[..ENVELOPE_LEN].copy_from_slice(&self.envelope);
         wire[ENVELOPE_LEN..STREAM_HEADROOM].copy_from_slice(&self.header);
         let tag = self.keys.cipher.seal_in_place(self.session_seq, &self.envelope, Some(&self.header), &mut wire[STREAM_HEADROOM..]);
-        wire.extend_from_slice(&tag);
+        wire.extend(&tag);
         LinkInput::of_frame(&self.info, &self.envelope, &wire[ENVELOPE_LEN..])
     }
 }
@@ -309,24 +347,38 @@ mod tests {
         let before = encoder.encode(notify());
         assert_eq!(encoder.install_next_epoch(keys(2)), 1);
         let after = encoder.encode(notify());
-        let chunk = encoder.stream_seal(0, StreamKind::Payload, 0, 0, 4);
+        let chunk = encoder.stream_seal(0, StreamKind::Payload, 0, 4);
         let mut wire = vec![0; STREAM_HEADROOM + 4];
         assert_eq!((before.link.key_epoch, after.link.key_epoch, chunk.seal(&mut wire).key_epoch), (0, 1, 1));
         assert_eq!((before.session_seq, after.session_seq), (0, 1));
         assert_eq!(wire.len(), StreamSeal::wire_len(4));
     }
 
-    #[tokio::test]
-    async fn a_rotation_is_due_once_half_the_key_budget_is_spent() {
+    /// Whether `waited` completes when polled once.
+    fn is_ready(waited: impl std::future::Future<Output = ()>) -> bool {
+        use std::task::{Context, Waker};
+        std::pin::pin!(waited).poll(&mut Context::from_waker(Waker::noop())).is_ready()
+    }
+
+    #[test]
+    fn a_rotation_is_due_at_half_the_key_budget_and_the_budget_spent_at_all_of_it() {
         let encoder = FrameEncoder::new(keys(1));
         let half_in_bytes = usize::try_from(KEY_BUDGET_BLOCKS / 2 * 16).unwrap();
         let _ = encoder.sequence(half_in_bytes - 64);
-        assert!(tokio::time::timeout(std::time::Duration::from_millis(20), encoder.rekey_due()).await.is_err());
+        assert!(!encoder.is_rekey_due() && !is_ready(encoder.rekey_due()));
         let _ = encoder.sequence(64);
-        tokio::time::timeout(std::time::Duration::from_secs(1), encoder.rekey_due()).await.expect("due");
+        assert!(encoder.is_rekey_due() && is_ready(encoder.rekey_due()));
+        // Told once; due until the next epoch is installed.
+        assert!(encoder.is_rekey_due() && !is_ready(encoder.rekey_due()));
+
+        let _ = encoder.sequence(half_in_bytes - 160);
+        assert!(!encoder.is_key_budget_spent() && !is_ready(encoder.key_budget_spent()));
+        let _ = encoder.sequence(64);
+        assert!(encoder.is_key_budget_spent() && is_ready(encoder.key_budget_spent()));
+
         // The next epoch starts a fresh budget.
         encoder.install_next_epoch(keys(2));
         let _ = encoder.sequence(64);
-        assert!(tokio::time::timeout(std::time::Duration::from_millis(20), encoder.rekey_due()).await.is_err());
+        assert!(!encoder.is_rekey_due() && !encoder.is_key_budget_spent() && !is_ready(encoder.rekey_due()));
     }
 }

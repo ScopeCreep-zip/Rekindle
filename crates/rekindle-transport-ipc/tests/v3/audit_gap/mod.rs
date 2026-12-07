@@ -1,2 +1,0 @@
-mod detection;
-mod bitmap;

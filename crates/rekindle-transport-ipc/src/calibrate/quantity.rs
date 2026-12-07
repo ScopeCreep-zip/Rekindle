@@ -92,6 +92,6 @@ mod tests {
     #[test]
     fn cost_requires_res() {
         assert_eq!(Quantity::Cost.required_conditions(), &["res"]);
-        assert!(Quantity::Bw.required_conditions().is_empty());
+        assert_eq!(Quantity::Bw.required_conditions(), [] as [&str; 0]);
     }
 }

@@ -7,13 +7,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::v4::audit::checkpoint::CheckpointConfig;
-use crate::v4::audit::retention::RetentionConfig;
 use crate::v4::bulk::counters::BulkCounters;
 use crate::v4::bulk::BulkResources;
-use crate::v4::dedup::cache::{ReceiverCacheConfig, SenderCacheConfig};
 use crate::v4::session::admission::{AdmissionAudit, PeerAdmission, SameUid};
 use crate::v4::session::handshake::HandshakeConfig;
-use crate::v4::stream::resume::ResumeConfig;
+use crate::v4::stream::flow_control::Windows;
+use crate::v4::stream::resume::Suspended;
 use crate::v4::wire::clearance::Clearance;
 
 /// How long a session waits for what is owed it before it acts on the
@@ -38,6 +37,14 @@ pub struct Deadlines {
     /// to a peer that has stopped reading, before the socket is shut
     /// under them.
     pub flush: Duration,
+    /// How long a lane waits for the write task to take a frame from the
+    /// lane's full channel. The write task takes none while the peer
+    /// reads nothing, so past this the peer has stopped reading and the
+    /// session ends.
+    pub send_stall: Duration,
+    /// What a transfer sent with no deadline of its caller's is given
+    /// (`client::TransferDeadline::ForItsSize`).
+    pub transfer: TransferPace,
 }
 
 impl Default for Deadlines {
@@ -47,65 +54,249 @@ impl Default for Deadlines {
             drain: Duration::from_secs(5),
             reorder_stall: Duration::from_millis(500),
             flush: Duration::from_secs(2),
+            send_stall: Duration::from_secs(5),
+            transfer: TransferPace::default(),
         }
     }
 }
 
-/// How many items each of a session's queues holds before whoever fills
-/// it waits or is refused. Every queue between two of a session's tasks
-/// is one of these: none is unbounded.
+/// How long a transfer is given, as a function of its size: the slowest
+/// pace at which a receiver is still taken to be receiving it, and the
+/// least any transfer is given whatever its size. One deadline for every
+/// size is too short for a large transfer or too long for a small one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TransferPace {
+    /// What the smallest transfer is given: the receiver's application
+    /// has this long to take a transfer that costs no time to send.
+    pub least: Duration,
+    /// The pace below which a transfer is given up on.
+    pub bytes_a_second: std::num::NonZeroU64,
+}
+
+impl Default for TransferPace {
+    /// A minute at least, and a mebibyte a second.
+    fn default() -> Self {
+        Self { least: Duration::from_secs(60), bytes_a_second: std::num::NonZeroU64::new(1 << 20).expect("a mebibyte is not zero") }
+    }
+}
+
+impl TransferPace {
+    /// The deadline of a transfer of `bytes`: the time they take at the
+    /// pace, and never under the least.
+    #[must_use]
+    pub fn deadline_for(&self, bytes: u64) -> Duration {
+        self.least.max(Duration::from_secs(bytes.div_ceil(self.bytes_a_second.get())))
+    }
+}
+
+/// The workload a session's default queues are sized for
+/// (`io::control_loop::lane`, "Capacity model"): this many media streams
+/// each way at once.
+pub const TARGET_STREAMS: usize = 8;
+
+/// The frame rate of each of [`TARGET_STREAMS`], in frames a second.
+pub const TARGET_FRAME_RATE: usize = 120;
+
+/// The Handoff lane's frames a second each way under the target
+/// workload: a description of every frame one end streams, and a release
+/// of every frame the other does.
+pub const TARGET_HANDOFF_FRAMES_A_SECOND: usize = TARGET_STREAMS * TARGET_FRAME_RATE * 2;
+
+/// The Control lane's frames a second each way beside those streams:
+/// requests, their answers, acknowledgements, heartbeats.
+pub const TARGET_CONTROL_FRAMES_A_SECOND: usize = 200;
+
+/// The Audit lane's frames a second each way beside those streams:
+/// checkpoints and their proofs.
+pub const TARGET_AUDIT_FRAMES_A_SECOND: usize = 100;
+
+/// The transfers one direction of a session carries at once: one for each
+/// value of a stream number.
+pub const STREAM_NUMBERS: usize = u8::MAX as usize + 1;
+
+/// The chunks of one transfer a receiver holds out of order
+/// (`SessionConfig::reassembler_window`): a sender has no use for more of
+/// one transfer's chunks in flight than that.
+pub const REASSEMBLER_WINDOW: usize = 256;
+
+/// The depth that takes half a second of `frames_a_second`: how long a
+/// lane's taker may stall, under the target workload, before whoever
+/// fills its queue is held back. Rounded up to a power of two.
+#[must_use]
+pub const fn half_a_second_of(frames_a_second: usize) -> usize {
+    (frames_a_second / 2).next_power_of_two()
+}
+
+/// A depth for each of a session's four lanes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PerLane {
+    pub control: usize,
+    pub data: usize,
+    pub audit: usize,
+    pub handoff: usize,
+}
+
+impl PerLane {
+    /// `depth` for every lane.
+    #[must_use]
+    pub const fn all(depth: usize) -> Self {
+        Self { control: depth, data: depth, audit: depth, handoff: depth }
+    }
+
+    /// The four depths together.
+    #[must_use]
+    pub const fn total(&self) -> usize {
+        self.control + self.data + self.audit + self.handoff
+    }
+
+    /// What each lane holds of the target workload in half a second
+    /// ([`half_a_second_of`]). The Data lane's small frames are a
+    /// transfer's chunks below the bulk threshold and its
+    /// acknowledgements, of which one transfer has at most its
+    /// reassembly window in flight.
+    #[must_use]
+    pub const fn of_target_workload() -> Self {
+        Self {
+            control: half_a_second_of(TARGET_CONTROL_FRAMES_A_SECOND),
+            data: REASSEMBLER_WINDOW,
+            audit: half_a_second_of(TARGET_AUDIT_FRAMES_A_SECOND),
+            handoff: half_a_second_of(TARGET_HANDOFF_FRAMES_A_SECOND),
+        }
+    }
+}
+
+/// How much each of a session's queues holds before whoever fills it
+/// waits or is refused. Every queue between two of a session's tasks is
+/// bounded by one of these, in items or in bytes. Each field says who
+/// fills the queue and what a full one does; a depth trades memory held
+/// for how long the filler runs ahead of the taker, and none changes what
+/// is delivered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Queues {
-    /// Each lane's sealed frames for the write task, each lane's opened
-    /// frames from the read task's side of the audit merge, the links for
-    /// the audit merge, and the sealed chunks for the Data lane. The last
-    /// holds every chunk a sender has with the workers at once
-    /// (`bulk::send::SEALING_PER_WORKER` per worker thread), which
-    /// [`Self::sealed_chunks`] ensures.
-    pub lane: usize,
-    /// Frames the application has handed the session to send and the
-    /// Control lane has not yet sealed. While it is full an application
-    /// that may wait is held back, and a router on one of the session's
-    /// own lanes is refused (`wire::outbound::OutboundSender`).
-    pub outbound: usize,
-    /// Commands to the Control lane: sequenced sends and key rotations.
+    /// Frames the read task has opened for each lane and the lane has not
+    /// yet taken. The read task fills them; with one full of frames it
+    /// holds for that lane it stops reading until the lane takes one
+    /// (`io::wake`), so the peer is held back by the kernel's buffer. An
+    /// item is a frame's plaintext, at most its lane's largest body.
+    /// Default: [`PerLane::of_target_workload`].
+    pub opened: PerLane,
+    /// Each lane's sealed packets the write task has not yet taken. A
+    /// lane with no room for a packet waits for the write task
+    /// (`Deadlines::send_stall`). An item is a packet, at most its lane's
+    /// largest. Default: the same as `opened`, since what this end seals
+    /// on a lane is what its peer opens on it.
+    pub sealed: PerLane,
+    /// The session's send window: the bytes of the packets of frames the
+    /// application has handed the session and the session has not yet
+    /// written. While it is full an application that may wait is held
+    /// back, and a router on one of the session's own lanes is refused
+    /// (`wire::outbound::OutboundSender`). It is the most memory one
+    /// session holds for what its application sends ahead of the peer's
+    /// reading, so a process serving many sessions sets it with their
+    /// number in mind. Never less than one packet of the largest lane,
+    /// whatever is set.
+    pub outbound_bytes: u32,
+    /// Beside the send window, for the packets of senders that may not
+    /// wait (a router answering on one of the session's own lanes): they
+    /// take from the window while it has room and nobody waits for it,
+    /// and from this otherwise, so an application waiting to send does
+    /// not have the lanes' answers refused. Default: an answer at the
+    /// Control lane's largest for every frame that lane holds opened.
+    pub outbound_reserve_bytes: u32,
+    /// Deliveries (requests, notifications, publishes) this end has sent
+    /// and the peer has yet to acknowledge or refuse
+    /// (`handlers::channel::deliveries`). With as many unanswered the
+    /// Control lane sends no further frame of the application's until an
+    /// answer arrives, so the frames wait in the send window and the
+    /// application is held back by it. An item is a 16-byte message id.
+    /// Default: what the peer's Control lane holds opened and this end's
+    /// holds sealed together, so a peer no further behind than its own
+    /// inbox holds nothing back.
+    pub unanswered: usize,
+    /// Commands to the Control lane: a transfer's STREAM_OPEN, sent in
+    /// order with the lane's own frames, and key rotations. Whoever asks
+    /// waits for room; the default, one for each stream number and one
+    /// rotation, is every command a session can have waiting, so none
+    /// does.
     pub commands: usize,
-    /// Transfers whose chunks are all dispatched and whose STREAM_FIN the
-    /// Data lane has yet to send.
-    pub pending_fins: usize,
-    /// Commands to the Data lane.
+    /// Commands to the Data lane: an application abandoning an inbound
+    /// transfer or forgetting a suspended one. Whoever asks waits for
+    /// room. Default: one of each for every stream number.
     pub data_commands: usize,
-    /// Received chunks and transfer ends on their way to the application.
-    pub delivery: usize,
-    /// Inbound frames a client's application has yet to take.
+    /// The peer's transfers open at once, counting each one ended until
+    /// the application has taken its end. The peer fills it by opening
+    /// transfers; a STREAM_OPEN beyond it is refused
+    /// (`StreamIdExhausted`), and the application's taking an end makes
+    /// room. It bounds the ends queued for the application; the chunks
+    /// queued are bounded by the credit the peer is granted
+    /// (`stream::flow_control::Windows`), so the queue itself has no depth
+    /// and the Data lane never waits on it. Default: one for each stream
+    /// number, so only an application that leaves ends untaken has the
+    /// peer refused.
+    pub inbound_transfers: usize,
+    /// Inbound frames a client's application has yet to take. The lanes
+    /// fill it and cannot wait: a request that finds no room is refused
+    /// to its sender (`BackpressureExhausted`), and the application's
+    /// reading makes room. Default: what the two lanes that fill it,
+    /// Control and Handoff, hold opened together, so an application
+    /// half a second behind under the target workload refuses nothing.
     pub inbound: usize,
-    /// The write task's failures for the Control lane: the first ends the
-    /// session.
-    pub write_errors: usize,
+    /// Events one of a client's subscriptions holds for its application
+    /// (`client::Subscription`). The Control lane fills it and cannot
+    /// wait: an event that finds no room is not kept for that
+    /// subscription, which is told how many it missed with the next it
+    /// takes. Default: what the Control lane holds opened, so a
+    /// subscriber half a second behind under the target workload misses
+    /// none.
+    pub events: usize,
 }
 
 impl Default for Queues {
     fn default() -> Self {
+        let lanes = PerLane::of_target_workload();
         Self {
-            lane: 256,
-            outbound: 1024,
-            commands: 64,
-            pending_fins: 64,
-            data_commands: 64,
-            delivery: 64,
-            inbound: 256,
-            write_errors: 4,
+            opened: lanes,
+            sealed: lanes,
+            // One Data-lane frame at its largest being sealed, and one
+            // behind it.
+            outbound_bytes: 2 * crate::v4::wire::constants::MAX_BODY_LEN_DATA,
+            outbound_reserve_bytes: u32::try_from(lanes.control)
+                .unwrap_or(u32::MAX)
+                .saturating_mul(crate::v4::wire::outbound::packet_len(crate::v4::wire::constants::MAX_BODY_LEN_CONTROL)),
+            unanswered: lanes.control * 2,
+            commands: STREAM_NUMBERS + 1,
+            data_commands: 2 * STREAM_NUMBERS,
+            inbound_transfers: STREAM_NUMBERS,
+            inbound: lanes.control + lanes.handoff,
+            events: lanes.control,
         }
     }
 }
 
 impl Queues {
+    /// How many deliveries taken from the peer this end lets go
+    /// unacknowledged while more of its frames wait to be handled: half
+    /// what its Control lane holds opened. With nothing waiting, whatever
+    /// is owed is acknowledged at once. Never less than one.
+    #[must_use]
+    pub fn acknowledgement_stride(&self) -> u64 {
+        u64::try_from(self.opened.control / 2).unwrap_or(u64::MAX).max(1)
+    }
+
+    /// The room for audit links on their way to the audit merge: one for
+    /// every frame a lane has opened or sealed and not yet chained, which
+    /// is at most what the lanes' queues hold. A lane with no room waits.
+    #[must_use]
+    pub const fn links(&self) -> usize {
+        self.opened.total() + self.sealed.total()
+    }
+
     /// The room for sealed chunks on their way to the Data lane: the
     /// lane's depth, and never less than one sender has with `workers`
-    /// worker threads at once.
+    /// worker threads at once (`bulk::send::SEALING_PER_WORKER` each).
     #[must_use]
     pub fn sealed_chunks(&self, workers: usize) -> usize {
-        self.lane.max(workers * crate::v4::bulk::send::SEALING_PER_WORKER)
+        self.sealed.data.max(workers * crate::v4::bulk::send::SEALING_PER_WORKER)
     }
 }
 
@@ -114,17 +305,20 @@ impl Queues {
 #[derive(Debug, Clone)]
 pub struct SessionConfig {
     pub checkpoint_config: CheckpointConfig,
-    pub retention_config: RetentionConfig,
     pub deadlines: Deadlines,
     pub queues: Queues,
     /// The kernel's send and receive buffer asked for on the session's
     /// socket, in bytes.
     pub socket_buffer_bytes: u32,
-    pub initial_stream_credit_chunks: u32,
-    pub initial_lane_credit_bytes: u32,
-    pub resume_config: ResumeConfig,
-    pub sender_cache_config: SenderCacheConfig,
-    pub receiver_cache_config: ReceiverCacheConfig,
+    /// The peer's transfers kept suspended for it to continue
+    /// (`stream::resume`), when the session negotiates RESUME. The record
+    /// is shared by every session made with this configuration or a clone
+    /// of it, and outlives each: a server's sessions share its one, and a
+    /// dialler that connects again with the configuration it used before
+    /// is asked to continue what its last session was sent. Built with
+    /// `Suspended::new` to keep for another time or count than the
+    /// default.
+    pub suspended: Suspended,
     /// Bytes per arena slot. Page-aligned upward. Default: 16 MiB.
     /// Must fit in u32 for the ArenaSetup wire format.
     pub arena_slot_size: usize,
@@ -160,24 +354,39 @@ pub struct SessionConfig {
     pub bulk_decrypt_threshold: u32,
     /// Reassembler window size. Must be power of two.
     pub reassembler_window: usize,
-    /// Delivered inbound chunks between STREAM_SACKs: the sender releases
-    /// the acknowledged chunks' packets from its retention.
-    pub sack_stride_chunks: u32,
+    /// How many chunks the peer may send ahead of this end's application:
+    /// of the session together, and of one transfer
+    /// (`stream::flow_control`). A chunk counts until the application
+    /// lets go of it, so the session's window is the most receive buffers
+    /// this session's application can hold at once: a process serving
+    /// many sessions sets it with their number and its receive buffers
+    /// (`BulkConfig::recv_buffers`) in mind. Whatever is set is fitted to
+    /// what a session can grant ([`Windows::fitted`]). `None`: derived
+    /// from the process's receive buffers ([`Windows::of`]).
+    pub receive_windows: Option<Windows>,
+}
+
+impl SessionConfig {
+    /// The windows this session's receiver grants under: the ones set, or
+    /// those derived from the process's receive buffers, fitted either way
+    /// to what its reassembly takes.
+    #[must_use]
+    pub fn windows(&self) -> Windows {
+        match self.receive_windows {
+            Some(chosen) => chosen.fitted(self.reassembler_window),
+            None => Windows::of(self.bulk.recv.count(), self.reassembler_window),
+        }
+    }
 }
 
 impl Default for SessionConfig {
     fn default() -> Self {
         Self {
             checkpoint_config: CheckpointConfig::default(),
-            retention_config: RetentionConfig::default(),
             deadlines: Deadlines::default(),
             queues: Queues::default(),
             socket_buffer_bytes: 262_144,
-            initial_stream_credit_chunks: 64,
-            initial_lane_credit_bytes: 1_048_576,
-            resume_config: ResumeConfig::default(),
-            sender_cache_config: SenderCacheConfig::default(),
-            receiver_cache_config: ReceiverCacheConfig::default(),
+            suspended: Suspended::default(),
             arena_slot_size: 16 * 1024 * 1024,
             arena_slot_count: 8,
             arena_integrity_check: true,
@@ -192,8 +401,8 @@ impl Default for SessionConfig {
             bulk: BulkResources::process(),
             counters: BulkCounters::process(),
             bulk_decrypt_threshold: 4096,
-            reassembler_window: 256,
-            sack_stride_chunks: 4,
+            reassembler_window: REASSEMBLER_WINDOW,
+            receive_windows: None,
         }
     }
 }
@@ -249,5 +458,19 @@ impl ServerConfig {
 impl Default for ServerConfig {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_transfers_deadline_grows_with_its_size_from_the_least() {
+        let pace = TransferPace { least: Duration::from_secs(10), bytes_a_second: std::num::NonZeroU64::new(100).unwrap() };
+        assert_eq!(pace.deadline_for(0), Duration::from_secs(10), "nothing to send is given the least");
+        assert_eq!(pace.deadline_for(1000), Duration::from_secs(10), "what the least covers at the pace");
+        assert_eq!(pace.deadline_for(1001), Duration::from_secs(11), "a byte more is a second more");
+        assert_eq!(pace.deadline_for(u64::MAX), Duration::from_secs(u64::MAX.div_ceil(100)));
     }
 }

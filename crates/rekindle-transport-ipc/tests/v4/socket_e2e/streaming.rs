@@ -104,9 +104,9 @@ async fn a_dmabuf_reaches_the_diallers_application_with_its_descriptors() {
         payload_id: 1,
     };
     let bare = DmaBufRef { payload_id: 2, ..fenced };
-    let with_fence = sender.send_dmabuf(buffer.as_fd(), Some(fence.as_fd()), &fenced).await;
+    let with_fence = sender.send_dmabuf(buffer.as_fd(), Some(fence.as_fd()), &fenced);
     assert!(matches!(with_fence, Ok(StreamingSendResult::SentViaDmaBuf)), "{with_fence:?}");
-    let without = sender.send_dmabuf(buffer.as_fd(), None, &bare).await;
+    let without = sender.send_dmabuf(buffer.as_fd(), None, &bare);
     assert!(matches!(without, Ok(StreamingSendResult::SentViaDmaBuf)), "{without:?}");
 
     let mut delivered = Vec::new();
@@ -131,7 +131,7 @@ async fn a_dmabuf_reaches_the_diallers_application_with_its_descriptors() {
 async fn a_small_payload_is_left_to_the_inline_tier() {
     let f = connected_pair().await;
     let sender = listener_sender(&f).await;
-    let result = sender.send_frame(&[0xAA; 1024]).await.expect("send_frame");
+    let result = sender.send_frame(&[0xAA; 1024]).expect("send_frame");
     assert!(matches!(result, StreamingSendResult::UseInline), "{result:?}");
 }
 

@@ -76,23 +76,14 @@ fn prepare(config: &SessionConfig, conn_id: u64) -> Option<(ArenaBootstrap, crat
     use std::sync::Arc;
 
     use crate::v4::streaming::send::OfferedArena;
-    use crate::v4::streaming::shared_arena::SharedArena;
     use crate::v4::streaming::sidechannel::SideChannel;
 
     let (listener_end, dialler_end) = SideChannel::create_pair()
         .inspect_err(|error| tracing::warn!(conn_id, %error, "sidechannel: not created, streaming inline"))
         .ok()?;
-    let arena = SharedArena::create(config.arena_slot_size, config.arena_slot_count, config.arena_integrity_check)
-        .inspect_err(|error| tracing::warn!(conn_id, %error, "arena: not created, streaming inline"))
+    let offered = OfferedArena::offer(config, &listener_end)
+        .inspect_err(|error| tracing::warn!(conn_id, %error, "streaming inline"))
         .ok()?;
-    listener_end
-        .send_arena_fds(arena.arena_fd(), arena.states_fd())
-        .inspect_err(|error| tracing::warn!(conn_id, %error, "arena: fds not queued, streaming inline"))
-        .ok()?;
-    let bootstrap = ArenaBootstrap {
-        offered: vec![OfferedArena::new(arena)],
-        pending_fds: None,
-        sidechannel: Some(Arc::new(listener_end)),
-    };
+    let bootstrap = ArenaBootstrap { offered: vec![offered], pending_fds: None, sidechannel: Some(Arc::new(listener_end)) };
     Some((bootstrap, dialler_end))
 }

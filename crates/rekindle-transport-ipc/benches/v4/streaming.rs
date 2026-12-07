@@ -24,12 +24,12 @@ use criterion::{
 };
 
 #[cfg(target_os = "linux")]
-use rekindle_transport_ipc::v4::streaming::shared_arena::{
-    SharedArena, SharedMemRef, SlotRelease,
-    NV12_4K_FRAME_SIZE, BGRA_4K_FRAME_SIZE,
-};
+use rekindle_transport_ipc::v4::streaming::shared_arena::SharedArena;
 #[cfg(target_os = "linux")]
 use rekindle_transport_ipc::v4::streaming::tier;
+#[cfg(target_os = "linux")]
+use rekindle_transport_ipc::v4::streaming::{BGRA_4K_FRAME_SIZE, NV12_4K_FRAME_SIZE};
+use rekindle_transport_ipc::v4::streaming::{SharedMemRef, SlotRelease};
 
 use rekindle_transport_ipc::v4::streaming::dmabuf::{DmaBufPlane, DmaBufRef, Planes};
 use rekindle_transport_ipc::v4::codec::streaming::{
@@ -57,12 +57,12 @@ fn make_arena(slot_size: usize, slot_count: usize, integrity: bool) -> SharedAre
 
 #[cfg(target_os = "linux")]
 fn make_payload(size: usize) -> Vec<u8> {
-    (0..size).map(|i| (i % 251) as u8).collect()
+    (0u8..=250).cycle().take(size).collect()
 }
 
 // ── shared_mem_roundtrip ────────────────────────────────────────
 //
-// Full cycle: acquire → memcpy → publish → read_ref → return_slot.
+// Full cycle: acquire → memcpy → publish → read → return_slot.
 // Measures the complete IPC transit time for a single frame.
 // Pass threshold: < 1.5ms for 4K NV12 (spec §1.4).
 
@@ -88,11 +88,11 @@ fn shared_mem_roundtrip(c: &mut Criterion) {
                 let shmref = guard.release(0, size);
 
                 // Reader: validate → read → return
-                let data = arena.read_ref(&shmref).expect("read_ref valid");
+                let data = arena.published(&shmref).expect("the slot is published");
                 black_box(data.len());
 
                 // Writer: reclaim slot
-                assert!(arena.return_slot(&SlotRelease::from(&shmref)));
+                assert!(arena.return_slot(SlotRelease::from(&shmref)));
             });
         });
     }
@@ -127,9 +127,9 @@ fn shared_mem_throughput(c: &mut Criterion) {
                     let mut guard = arena.try_acquire().expect("slot available");
                     guard.write_from_slice(&payload);
                     let shmref = guard.release(0, size);
-                    let data = arena.read_ref(&shmref).expect("read_ref valid");
+                    let data = arena.published(&shmref).expect("the slot is published");
                     black_box(data.len());
-                    arena.return_slot(&SlotRelease::from(&shmref));
+                    arena.return_slot(SlotRelease::from(&shmref));
                 }
             });
         });
@@ -177,7 +177,7 @@ fn shared_mem_concurrent(c: &mut Criterion) {
         let arena = Arc::new(make_arena(FRAME_4K_NV12, slot_count, false));
         let payload = make_payload(FRAME_4K_NV12);
 
-        group.throughput(Throughput::Bytes(FRAME_4K_NV12 as u64 * 60 * num_streams as u64));
+        group.throughput(Throughput::Bytes(FRAME_4K_NV12 as u64 * 60 * u64::from(num_streams)));
         group.bench_with_input(
             BenchmarkId::from_parameter(format!("{num_streams}_streams")),
             &num_streams,
@@ -191,9 +191,9 @@ fn shared_mem_concurrent(c: &mut Criterion) {
                                 if let Some(mut guard) = arena.try_acquire() {
                                     guard.write_from_slice(&payload);
                                     let shmref = guard.release(0, FRAME_4K_NV12);
-                                    let data = arena.read_ref(&shmref).expect("read_ref");
+                                    let data = arena.published(&shmref).expect("the slot is published");
                                     black_box(data.len());
-                                    arena.return_slot(&SlotRelease::from(&shmref));
+                                    arena.return_slot(SlotRelease::from(&shmref));
                                 }
                             }
                         })
@@ -240,10 +240,10 @@ fn shared_mem_drop_rate(c: &mut Criterion) {
                                     Some(mut guard) => {
                                         guard.write_from_slice(&payload);
                                         let shmref = guard.release(0, 4096);
-                                        if let Some(data) = arena.read_ref(&shmref) {
+                                        if let Some(data) = arena.published(&shmref) {
                                             black_box(data.len());
                                         }
-                                        arena.return_slot(&SlotRelease::from(&shmref));
+                                        arena.return_slot(SlotRelease::from(&shmref));
                                     }
                                     None => {
                                         drops.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -256,10 +256,11 @@ fn shared_mem_drop_rate(c: &mut Criterion) {
 
                     let total = attempts.load(std::sync::atomic::Ordering::Relaxed);
                     let dropped = drops.load(std::sync::atomic::Ordering::Relaxed);
-                    let pct = if total > 0 { (dropped as f64 / total as f64) * 100.0 } else { 0.0 };
+                    // In hundredths of a percent, from the counts as they are.
+                    let hundredths = dropped.saturating_mul(10_000).checked_div(total).unwrap_or(0);
                     tracing::info!(
                         streams = n, total, dropped,
-                        drop_pct = format_args!("{pct:.2}%"),
+                        drop_pct = format_args!("{}.{:02}%", hundredths / 100, hundredths % 100),
                         "drop rate measurement"
                     );
                     black_box(dropped);
@@ -272,8 +273,9 @@ fn shared_mem_drop_rate(c: &mut Criterion) {
 
 // ── integrity_overhead ──────────────────────────────────────────
 //
-// Compare roundtrip time with and without BLAKE3 integrity checking.
-// Quantifies the cost of the optional digest computation.
+// Compare roundtrip time with and without BLAKE3 integrity checking, as a
+// reader pays it (`SharedArena::read`): with integrity on, the writer's
+// digest, the copy out of the slot, and the proof of the copy.
 
 #[cfg(target_os = "linux")]
 fn integrity_overhead(c: &mut Criterion) {
@@ -294,13 +296,17 @@ fn integrity_overhead(c: &mut Criterion) {
                 BenchmarkId::new(label, suffix),
                 &size,
                 |b, _| {
+                    // The reader's buffer for the copy a digest is proved
+                    // against, kept from one slot to the next as a lane
+                    // keeps it.
+                    let mut proved = Vec::new();
                     b.iter(|| {
                         let mut guard = arena.try_acquire().expect("slot available");
                         guard.write_from_slice(&payload);
                         let shmref = guard.release(0, size);
-                        let data = arena.read_ref(&shmref).expect("read_ref valid");
+                        let data = arena.read(&shmref, &mut proved).expect("the slot's content is read");
                         black_box(data.len());
-                        arena.return_slot(&SlotRelease::from(&shmref));
+                        arena.return_slot(SlotRelease::from(&shmref));
                     });
                 },
             );
@@ -364,7 +370,7 @@ fn codec_roundtrip_bench(c: &mut Criterion) {
         let mut buf = Vec::with_capacity(slot_release::WIRE_SIZE);
         b.iter(|| {
             buf.clear();
-            slot_release::encode(&release, &mut buf);
+            slot_release::encode(release, &mut buf);
             let decoded = slot_release::decode(&buf).unwrap();
             black_box(decoded);
         });
@@ -381,7 +387,7 @@ fn codec_roundtrip_bench(c: &mut Criterion) {
         let mut buf = Vec::with_capacity(arena_setup::WIRE_SIZE);
         b.iter(|| {
             buf.clear();
-            arena_setup::encode(&setup, &mut buf);
+            arena_setup::encode(setup, &mut buf);
             let decoded = arena_setup::decode(&buf).unwrap();
             black_box(decoded);
         });
@@ -407,7 +413,7 @@ fn codec_roundtrip_bench(c: &mut Criterion) {
             pts: 1_000_000_000,
             width: 3840,
             height: 2160,
-            fourcc: 0x3231564E,
+            fourcc: 0x3231_564E,
             modifier: 0,
             planes: Planes::new(&planes).expect("two planes"),
             payload_id: 1,
@@ -522,9 +528,9 @@ fn generation_churn(c: &mut Criterion) {
                 let mut guard = arena.try_acquire().expect("slot available");
                 guard.write_from_slice(&payload);
                 let shmref = guard.release(0, 4096);
-                let data = arena.read_ref(&shmref).expect("read_ref");
-                black_box(data[0]);
-                arena.return_slot(&SlotRelease::from(&shmref));
+                let data = arena.published(&shmref).expect("the slot is published");
+                black_box(data.as_ptr());
+                arena.return_slot(SlotRelease::from(&shmref));
             }
         });
     });

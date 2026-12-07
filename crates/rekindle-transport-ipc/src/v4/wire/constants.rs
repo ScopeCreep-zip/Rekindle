@@ -1,4 +1,4 @@
-//! Protocol-level constants for the v3 wire format.
+//! Protocol-level constants of the wire format.
 //!
 //! Every constant here defines a byte-level property of the wire format.
 //! Changes to any value are wire-incompatible and require a wire version bump.
@@ -72,6 +72,45 @@ pub const MAX_BODY_LEN_AUDIT: u32 = 1024 * 1024;
 pub const MIN_BODY_LEN_HANDOFF: u32 = 18;
 /// Handoff Lane default maximum.
 pub const MAX_BODY_LEN_HANDOFF: u32 = 4 * 1024;
+
+// ── Messages larger than a Control frame ──────────────────────────
+
+/// The most bytes one message (a request, a notification, a reply)
+/// carries: what one Data chunk holds. A message that fits a Control frame
+/// rides in its datagram; a larger one is sent first, as a transfer of one
+/// chunk on a body stream, and its datagram names that transfer
+/// (`codec::datagram::Body`).
+#[expect(clippy::cast_possible_truncation, reason = "asserted, at compile time, to fit")]
+pub const MAX_MESSAGE_LEN: u32 = {
+    assert!(STREAM_HEADER_LEN + AEAD_TAG_LEN < 1 << 16);
+    MAX_BODY_LEN_DATA - (STREAM_HEADER_LEN + AEAD_TAG_LEN) as u32
+};
+
+/// How many streams carry message bodies: the most bodies one end sends
+/// at once.
+pub const BODY_STREAMS: u8 = 16;
+
+/// The first of the stream numbers that carry message bodies; every one
+/// from it up does, and nothing else. A transfer on one is the session's
+/// own: an application's is refused there, and none is given to an
+/// application.
+pub const FIRST_BODY_STREAM: u8 = u8::MAX - (BODY_STREAMS - 1);
+
+/// Whether a transfer on `stream_id` is a message's body.
+#[must_use]
+pub const fn carries_a_body(stream_id: u8) -> bool {
+    stream_id >= FIRST_BODY_STREAM
+}
+
+// ── Transfer credit before any grant ──────────────────────────────
+
+/// The chunks a session's sender may send before the receiver's first
+/// CHANNEL_CREDIT. Every receiver takes this many, whatever its window.
+pub const INITIAL_SESSION_CREDIT_CHUNKS: u64 = 1;
+
+/// The chunks of one transfer a sender may send before the receiver's
+/// first CHANNEL_CREDIT has stated the window its transfers start with.
+pub const INITIAL_STREAM_CREDIT_CHUNKS: u32 = 1;
 
 /// UCred prologue prefix bound into the Noise handshake hash.
 pub const PROLOGUE_PREFIX: &str = "RTI-IPC-v1:";

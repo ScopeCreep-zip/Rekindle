@@ -1,51 +1,118 @@
-//! Data lane task — Stream (0x02) frames + bulk decrypt + FIN lifecycle.
+//! Data lane task — Stream (0x02) frames + bulk decrypt + transfer credit.
 //!
 //! select! arms:
-//! - ReadSignal::Frame — inline stream frames (open/fin/ack/payload/...)
-//!   + rerouted credit/backpressure frames from Control lane
+//! - the inbox — inline stream frames (open/ack/payload/...) and the
+//!   peer's CHANNEL_CREDIT, rerouted from the Control lane
 //! - BulkDecrypted — rayon-decrypted chunks → the inbound transfer
 //!   (`handlers::stream::transfer`) → delivery; inbound audit link
 //!   forwarded to audit_merge
-//! - SentChunk — our sealed bulk chunks: the packet that carried each is
-//!   recorded (`DataState::sent_chunks`) and its link forwarded to
+//! - SentChunk — our sealed bulk chunks: the link of each is forwarded to
 //!   audit_merge
-//! - PendingFin — BulkSender signals when to emit STREAM_FIN
-//! - DataCommand — resume/dedup revocations from the Control lane; the
-//!   application abandoning an inbound transfer
-//! - outbound_next_seq watch — FIN readiness
+//! - DataCommand — the application abandoning an inbound transfer, or
+//!   forgetting a suspended one
+//! - released — the application let go of chunks: credit is granted
+//! - a suspended transfer's time — the first of the transfers this
+//!   session keeps suspended has gone uncontinued for as long as they are
+//!   kept: it ends as failed (`stream::resume`)
 //!
-//! FIN readiness reads from SharedAuditLinks.outbound_next_seq — published
-//! by audit_merge after every outbound chain drain. No local reorder buffer.
+//! A transfer has no frame of this lane's to end it: it ends at the last
+//! chunk its OPEN announced (`stream::inbound`), and its sender's
+//! registration at the peer's answer (`bulk::send::Granter::answered`).
+//!
+//! The lane waits on nothing an application controls. What it delivers
+//! goes on a channel without a depth (`BulkDataSignal`), bounded by the
+//! credit it has granted the peer: an application that does not read
+//! holds back the transfers it does not read, by their senders running
+//! out of credit, and nothing else of the session.
+//!
+//! The task returns why it ended when the reason is its own
+//! (`lane::LaneEnd`): a frame it could not apply, a chunk a worker did
+//! not open, a channel it sends on gone or stalled. It returns nothing
+//! when its inbox closed, which is the read task's end and the Control
+//! lane's to judge. Then it first takes what the read task had already
+//! handed the workers, so that what was received is delivered; and
+//! however it ends, every inbound transfer still open is suspended for a
+//! later session to continue, or ends as failed for the application when
+//! it is not kept.
 
 use std::sync::Arc;
 
 use tokio::sync::mpsc;
 
-use crate::v4::bulk::recv::BulkDecryptResult;
+use crate::v4::bulk::recv::{BulkDecryptResult, Pipeline};
 use crate::v4::bulk::SentChunkQueue;
-use crate::v4::handlers::stream::transfer::Inbound;
-use crate::v4::io::control_loop::fin::PendingFin;
-use crate::v4::io::control_loop::{BulkDataSignal, ReadSignal};
+use crate::v4::codec::channel::credit as session_credit;
+use crate::v4::codec::stream::credit as transfer_credit;
+use crate::v4::io::read_task::SessionOutcome;
 use crate::v4::router::{ConnectionInfo, FrameRouter};
-use crate::v4::wire::frame_kind::StreamKind;
+use crate::v4::stream::inbound::Grant;
+use crate::v4::codec::channel::error::Cause;
+use crate::v4::wire::frame_kind::{ChannelKind, FrameType, StreamKind};
 use crate::v4::wire::outbound::{OutboundFrame, Payload};
 
 use super::state::DataState;
-use super::{FrameLoop, LaneShutdown};
+use super::{FrameLoop, LaneExit, LaneShutdown};
 
-/// What the Data lane is told to do by others: the Control lane's revoke
-/// handler, and the application.
+/// What the application tells the Data lane to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DataCommand {
-    /// The peer revoked a transfer's resume state.
-    RevokeResume(uuid::Uuid),
-    /// The peer revoked a content hash from the dedup caches.
-    RevokeContentHash([u8; 32]),
     /// The application no longer wants the inbound transfer on the stream:
     /// it ends as failed locally and the sender is told (STREAM_NACK,
     /// `ReceiverAbandoned`), as QUIC's STOP_SENDING.
     AbandonInbound { stream_id: u8 },
+    /// The application no longer holds what it was given of the suspended
+    /// transfer: it is kept no longer and ends as failed. Its sender is
+    /// told when it next tries to continue it (STREAM_RESUME_DENY).
+    ForgetSuspended { transfer_id: uuid::Uuid },
 }
+
+/// The connection's lanes have ended: nothing more can be asked of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ConnectionClosed;
+
+impl std::fmt::Display for ConnectionClosed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("connection closed")
+    }
+}
+
+impl std::error::Error for ConnectionClosed {}
+
+/// Abandon the peer's inbound transfer on `stream_id`, for the application
+/// of either end: the transfer ends as failed for it, after whatever of it
+/// is already queued, and the peer is told (STREAM_NACK,
+/// `ReceiverAbandoned`), so it stops sending. Nothing happens when no
+/// transfer is open on the stream.
+///
+/// # Errors
+///
+/// `ConnectionClosed` when the connection's lanes have ended.
+pub async fn abandon_inbound(commands: &mpsc::Sender<DataCommand>, stream_id: u8) -> Result<(), ConnectionClosed> {
+    commands.send(DataCommand::AbandonInbound { stream_id }).await.map_err(|_| ConnectionClosed)
+}
+
+/// Forget the peer's suspended transfer `transfer_id`, for the application
+/// of either end: it is kept no longer, and ends as failed for the
+/// application of the session that suspended it. Nothing happens when
+/// nothing is kept of it.
+///
+/// # Errors
+///
+/// `ConnectionClosed` when the connection's lanes have ended.
+pub async fn forget_suspended(commands: &mpsc::Sender<DataCommand>, transfer_id: uuid::Uuid) -> Result<(), ConnectionClosed> {
+    commands.send(DataCommand::ForgetSuspended { transfer_id }).await.map_err(|_| ConnectionClosed)
+}
+
+/// Completes at `at`; never, with nothing to wait for.
+async fn reached(at: Option<crate::v4::clock::Instant>) {
+    match at {
+        Some(at) => tokio::time::sleep_until(crate::v4::clock::timer_at(at)).await,
+        None => std::future::pending().await,
+    }
+}
+
+type DecryptedQueue =
+    rekindle_transport_buff::DispatchQueue<BulkDecryptResult, rekindle_transport_buff::adapters::tokio::TokioWake>;
 
 pub async fn run(
     mut rx: crate::v4::io::control_loop::LaneInbox,
@@ -53,138 +120,175 @@ pub async fn run(
     mut frame_loop: FrameLoop,
     router: Arc<dyn FrameRouter>,
     info: ConnectionInfo,
-    bulk_decrypted_queue: Arc<rekindle_transport_buff::DispatchQueue<BulkDecryptResult, rekindle_transport_buff::adapters::tokio::TokioWake>>,
+    bulk_decrypted_queue: Arc<DecryptedQueue>,
+    decrypt_pipeline: Pipeline,
     sent_chunk_queue: SentChunkQueue,
     sent_chunk_wake: rekindle_transport_buff::adapters::tokio::TokioWake,
-    mut pending_fin_rx: mpsc::Receiver<PendingFin>,
     mut data_command_rx: mpsc::Receiver<DataCommand>,
-    bulk_data_tx: mpsc::Sender<BulkDataSignal>,
-) {
-    let bulk_decrypt_wake = bulk_decrypted_queue.wake_sink().clone();
-    let mut outbound_seq_watch = state.audit_links.outbound_seq_watch_rx.clone();
+) -> super::LaneEnd {
     tracing::debug!("data lane: task started");
+    let end = serve(
+        &mut rx, &mut state, &mut frame_loop, router.as_ref(), &info,
+        &bulk_decrypted_queue, &sent_chunk_queue, &sent_chunk_wake,
+        &mut data_command_rx,
+    )
+    .await;
+    if end.is_none() {
+        take_what_was_read(&mut state, &mut frame_loop, &bulk_decrypted_queue, &decrypt_pipeline, &sent_chunk_queue).await;
+    }
+    session_ended(&mut state);
+    tracing::debug!(?end, "data lane: task exiting");
+    end
+}
+
+/// The lane's loop: until its inbox closes (`None`) or it ends for a
+/// reason of its own.
+async fn serve(
+    rx: &mut crate::v4::io::control_loop::LaneInbox,
+    state: &mut DataState,
+    frame_loop: &mut FrameLoop,
+    router: &dyn FrameRouter,
+    info: &ConnectionInfo,
+    bulk_decrypted_queue: &DecryptedQueue,
+    sent_chunk_queue: &SentChunkQueue,
+    sent_chunk_wake: &rekindle_transport_buff::adapters::tokio::TokioWake,
+    data_command_rx: &mut mpsc::Receiver<DataCommand>,
+) -> super::LaneEnd {
+    let bulk_decrypt_wake = bulk_decrypted_queue.wake_sink().clone();
+    let released = Arc::clone(state.inbound.released());
+
+    // The session's first grant: its window, and the window each of the
+    // peer's transfers starts with.
+    if let Err(shutdown) = drain_after(state, frame_loop).await {
+        tracing::debug!(?shutdown, "data lane: first grant not sent — exiting");
+        return Some(shutdown.outcome());
+    }
 
     loop {
+        // Looked at anew each turn: a frame or a command of the turn
+        // before may have suspended a transfer, continued one or
+        // forgotten one.
+        let suspended_until = state.transfers().next_expiry();
         tokio::select! {
             biased;
 
-            signal = rx.recv() => {
-                match signal {
-                    Some(ReadSignal::Frame(frame)) => {
-                        tracing::debug!(session_seq = frame.envelope.session_seq, "data lane: inline frame received");
-                        let handled = frame_loop
-                            .handle_frame(frame, |parts, outbound| {
-                                crate::v4::dispatch::inbound::dispatch_data(
-                                    &mut state, router.as_ref(), &info, outbound, parts,
-                                )
-                            })
-                            .await;
-                        if let Err(exit) = handled {
-                            tracing::debug!(?exit, "data lane: exiting");
-                            break;
-                        }
-                        if drain_bulk_deliveries(&mut state, &bulk_data_tx).await.is_err() {
-                            tracing::debug!("data lane: bulk_data_tx closed — exiting");
-                            break;
-                        }
-                    }
-                    Some(ReadSignal::Finished(outcome)) => {
-                        tracing::info!(?outcome, "data lane: read task finished — shutting down");
-                        break;
-                    }
-                    None => {
-                        tracing::debug!("data lane: rx channel closed — exiting");
-                        break;
-                    }
+            frame = rx.recv() => {
+                let Some(frame) = frame else {
+                    tracing::debug!("data lane: the read task ended");
+                    return None;
+                };
+                tracing::debug!(session_seq = frame.envelope.session_seq, "data lane: inline frame received");
+                let handled = frame_loop
+                    .handle_frame(frame, None, |parts, outbound| {
+                        crate::v4::dispatch::inbound::dispatch_data(state, router, info, outbound, parts)
+                    })
+                    .await;
+                if let Err(exit) = handled {
+                    tracing::debug!(?exit, "data lane: exiting");
+                    return Some(exit.outcome());
+                }
+                if let Err(shutdown) = drain_after(state, frame_loop).await {
+                    tracing::debug!(?shutdown, "data lane: drain after a frame failed — exiting");
+                    return Some(shutdown.outcome());
                 }
             }
 
             () = bulk_decrypt_wake.notified() => {
                 while let Some((session_seq, result)) = bulk_decrypted_queue.pop() {
                     tracing::debug!(session_seq, "data lane: bulk decrypt result");
-                    if handle_bulk_decrypted(&mut state, result, &frame_loop).await.is_err() {
-                        tracing::debug!("data lane: bulk decrypt fatal — exiting");
-                        return;
+                    if let Err(outcome) = handle_bulk_decrypted(state, session_seq, result, frame_loop).await {
+                        tracing::debug!(?outcome, "data lane: bulk decrypt fatal — exiting");
+                        return Some(outcome);
                     }
                 }
-                if drain_bulk_deliveries(&mut state, &bulk_data_tx).await.is_err()
-                    || drain_pending_outbound(&mut state, &mut frame_loop).await.is_err()
-                {
-                    tracing::debug!("data lane: drain after bulk decrypt failed — exiting");
-                    return;
+                if let Err(shutdown) = drain_after(state, frame_loop).await {
+                    tracing::debug!(?shutdown, "data lane: drain after bulk decrypt failed — exiting");
+                    return Some(shutdown.outcome());
                 }
             }
 
             () = sent_chunk_wake.notified() => {
-                while let Some((_, sent)) = sent_chunk_queue.pop() {
-                    crate::v4::bulk::counters::DIAG_AUDIT_OUTBOUND_POPS
-                        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    state.sent_chunks.insert((sent.stream_id, sent.chunk_index), sent.link.session_seq);
-                    // `sent.sealing` is let go after this send: the chunk
-                    // is in the sealing pipeline until its link is with
-                    // the chains.
-                    if frame_loop.audit_tx()
-                        .send(crate::v4::io::control_loop::audit_merge::ChainInput::Outbound(sent.link))
-                        .await
-                        .is_err()
-                    {
-                        tracing::error!("data lane: audit_tx closed during sent-chunk forward");
-                        return;
-                    }
-                }
-                if emit_ready_fins(&mut state, &frame_loop).await.is_err() {
-                    tracing::debug!("data lane: emit_ready_fins fatal — exiting");
-                    return;
-                }
-            }
-
-            Some(pf) = pending_fin_rx.recv() => {
-                tracing::debug!(stream_id = pf.stream_id, chunk_count = pf.chunk_count, last_chunk_seq = pf.last_chunk_seq, "data lane: PendingFin received");
-                state.pending_fins.insert(pf.stream_id, pf);
-                if emit_ready_fins(&mut state, &frame_loop).await.is_err() {
-                    tracing::debug!("data lane: emit_ready_fins fatal after PendingFin — exiting");
-                    return;
+                if let Err(shutdown) = forward_sent_chunks(frame_loop, sent_chunk_queue).await {
+                    tracing::debug!(?shutdown, "data lane: sent chunks not forwarded — exiting");
+                    return Some(shutdown.outcome());
                 }
             }
 
             Some(command) = data_command_rx.recv() => {
                 match command {
-                    DataCommand::RevokeResume(transfer_id) => {
-                        tracing::debug!(%transfer_id, "data lane: resume revocation applied");
-                        state.resume_registry.remove(transfer_id);
-                    }
-                    DataCommand::RevokeContentHash(hash) => {
-                        tracing::debug!(hash = %hex::encode(&hash[..8]), "data lane: content hash revocation applied");
-                        state.sender_cache.remove(&hash);
-                        state.receiver_cache.remove(&hash);
-                    }
-                    DataCommand::AbandonInbound { stream_id } => {
-                        abandon_inbound(&mut state, stream_id);
-                        if drain_bulk_deliveries(&mut state, &bulk_data_tx).await.is_err()
-                            || drain_pending_outbound(&mut state, &mut frame_loop).await.is_err()
-                        {
-                            tracing::debug!("data lane: drain after abandonment failed — exiting");
-                            return;
-                        }
-                    }
+                    DataCommand::AbandonInbound { stream_id } => state.transfers().abandon(stream_id),
+                    DataCommand::ForgetSuspended { transfer_id } => state.transfers().forget(transfer_id),
+                }
+                if let Err(shutdown) = drain_after(state, frame_loop).await {
+                    tracing::debug!(?shutdown, "data lane: drain after the application's command failed — exiting");
+                    return Some(shutdown.outcome());
                 }
             }
 
-            Ok(()) = outbound_seq_watch.changed() => {
-                outbound_seq_watch.borrow_and_update();
-                if !state.pending_fins.is_empty() && emit_ready_fins(&mut state, &frame_loop).await.is_err() {
-                    tracing::debug!("data lane: emit_ready_fins fatal after watch — exiting");
-                    break;
+            // A transfer kept suspended has gone uncontinued for as long
+            // as it is kept.
+            () = reached(suspended_until) => {
+                state.transfers().expire(crate::v4::clock::now());
+            }
+
+            // The application let go of chunks: what that makes due is
+            // granted.
+            () = released.changed() => {
+                if let Err(shutdown) = drain_after(state, frame_loop).await {
+                    tracing::debug!(?shutdown, "data lane: grant not sent — exiting");
+                    return Some(shutdown.outcome());
                 }
             }
 
             else => {
                 tracing::debug!("data lane: all channels closed — exiting");
-                break;
+                return None;
             }
         }
     }
-    tracing::debug!("data lane: task exiting");
+}
+
+/// The read task has ended and the inbox is empty. The chunks it handed
+/// the workers before it ended are still taken, each as it is opened, so
+/// that a transfer whose last chunk was received completes and what was
+/// received is delivered ahead of the session's end. Sends that find
+/// their channel gone end it early: the session is over either way.
+async fn take_what_was_read(
+    state: &mut DataState,
+    frame_loop: &mut FrameLoop,
+    bulk_decrypted_queue: &DecryptedQueue,
+    decrypt_pipeline: &Pipeline,
+    sent_chunk_queue: &SentChunkQueue,
+) {
+    let opened = bulk_decrypted_queue.wake_sink().clone();
+    loop {
+        while let Some((session_seq, result)) = bulk_decrypted_queue.pop() {
+            if let Err(outcome) = handle_bulk_decrypted(state, session_seq, result, frame_loop).await {
+                tracing::debug!(?outcome, "data lane: a chunk read before the end was not taken");
+                return;
+            }
+        }
+        // Every packet in the pipeline has its place until this lane has
+        // taken its result: idle, nothing more is coming.
+        if decrypt_pipeline.is_idle() {
+            break;
+        }
+        opened.notified().await;
+    }
+    let settled = async {
+        forward_sent_chunks(frame_loop, sent_chunk_queue).await?;
+        drain_after(state, frame_loop).await
+    };
+    if let Err(shutdown) = settled.await {
+        tracing::debug!(?shutdown, "data lane: what the last chunks owed was not sent");
+    }
+}
+
+/// The lane is ending: every inbound transfer still open is suspended for
+/// a later session to continue, or ends as failed for the application
+/// when it is not kept; either after whatever of it is queued.
+fn session_ended(state: &mut DataState) {
+    state.transfers().session_ended(crate::v4::clock::now());
 }
 
 // ── Bulk decrypt handling ───────────────────────────────────────
@@ -194,117 +298,148 @@ pub async fn run(
 /// STREAM_NACK; the session continues. The chunk's place in the decrypt
 /// pipeline and its bytes in the pending-bytes budget are held until its
 /// link is with the audit chains, and freed on return.
+///
+/// # Errors
+///
+/// How the session ends when the packet at `session_seq` was not opened
+/// ([`not_opened`]), when the chunk is one the peer had no credit for
+/// (answered with a CHANNEL_ERROR first), or when the audit chains are
+/// gone.
 async fn handle_bulk_decrypted(
     state: &mut DataState,
+    session_seq: u64,
     result: BulkDecryptResult,
-    frame_loop: &FrameLoop,
-) -> Result<(), LaneShutdown> {
-    let chunk = match result {
-        BulkDecryptResult::Chunk(chunk) => chunk,
-        BulkDecryptResult::Fatal(e) => {
-            tracing::error!(error = %e, "handle_bulk_decrypted: FATAL — session terminating");
-            return Err(LaneShutdown);
+    frame_loop: &mut FrameLoop,
+) -> Result<(), SessionOutcome> {
+    let chunk = result.map_err(|error| {
+        tracing::error!(session_seq, %error, "handle_bulk_decrypted: FATAL — session terminating");
+        not_opened(session_seq, &error)
+    })?;
+    let (stream_id, chunk_index, kind, inbound_link) = (chunk.stream_id, chunk.chunk_index, chunk.kind, chunk.link_input);
+
+    let mut transfer = state.transfers();
+    let fatal = match transfer.bulk_chunk(stream_id, chunk_index, chunk.plaintext, chunk.chunk_digest, inbound_link.session_seq) {
+        Ok(()) => None,
+        Err(error) if error.is_session_fatal() => Some(error),
+        // A chunk its transfer refuses is answered where it is refused,
+        // naming the transfer (`Inbound::refuse`); an error that reaches
+        // here names none.
+        Err(error) => {
+            tracing::warn!(stream_id, chunk_index, %error, "bulk chunk refused");
+            transfer.outbound.push(error.stream_nack(stream_id, None, chunk_index));
+            None
         }
     };
-    if chunk.kind == StreamKind::Fin {
-        tracing::error!(stream_id = chunk.stream_id, "BUG: FIN frame reached bulk decrypt path — bulk_threshold too low");
-        return Err(LaneShutdown);
-    }
-    let (stream_id, chunk_index, inbound_link) = (chunk.stream_id, chunk.chunk_index, chunk.link_input);
-
-    let DataState { inbound, pending_bulk, pending_outbound, audit_links, config, .. } = state;
-    let mut transfer = Inbound {
-        transfers: inbound,
-        bulk: pending_bulk,
-        outbound: pending_outbound,
-        inbound_link: audit_links.inbound_link.load(),
-        sack_stride: config.sack_stride_chunks,
-    };
-    if let Err(error) = transfer.bulk_chunk(stream_id, chunk_index, chunk.plaintext, chunk.chunk_digest, inbound_link.session_seq) {
-        tracing::warn!(stream_id, chunk_index, %error, "bulk chunk refused");
-        transfer.outbound.extend(super::stream_nack(stream_id, chunk_index, &error));
-    }
     frame_loop.audit_tx()
         .send(crate::v4::io::control_loop::audit_merge::ChainInput::Inbound(inbound_link))
         .await
-        .map_err(|_| LaneShutdown)
+        .map_err(|_| LaneShutdown::Closed.outcome())?;
+    let Some(error) = fatal else { return Ok(()) };
+    // As a session-fatal inline frame is answered (`FrameLoop::
+    // handle_frame`): the peer is told why its session ends.
+    tracing::error!(%error, session_seq, "session-fatal bulk chunk");
+    let cause = Cause { session_seq, frame: Some(FrameType::Stream(kind)) };
+    if let Err(shutdown) = frame_loop.emit(error.channel_error(cause)).await {
+        tracing::debug!(?shutdown, "data lane: CHANNEL_ERROR not sent");
+    }
+    Err(LaneExit::Fatal(error).outcome())
 }
 
-/// The application abandons the inbound transfer on `stream_id`
-/// (`DataCommand::AbandonInbound`).
-fn abandon_inbound(state: &mut DataState, stream_id: u8) {
-    let DataState { inbound, pending_bulk, pending_outbound, audit_links, config, .. } = state;
-    let mut transfer = Inbound {
-        transfers: inbound,
-        bulk: pending_bulk,
-        outbound: pending_outbound,
-        inbound_link: audit_links.inbound_link.load(),
-        sack_stride: config.sack_stride_chunks,
-    };
-    if let Err(error) = transfer.abandon(stream_id) {
-        tracing::error!(stream_id, %error, "data lane: abandonment's STREAM_NACK not encoded");
+/// How the session ends when a worker did not open the bulk packet at
+/// `session_seq`: as it ends when the read task fails the same check on
+/// a packet it opens itself. A packet of a reliable, authenticated stream
+/// that does not verify is not one the peer sent.
+fn not_opened(session_seq: u64, error: &crate::v4::bulk::recv::RecvDispatchError) -> SessionOutcome {
+    use crate::v4::bulk::recv::RecvDispatchError;
+    match error {
+        RecvDispatchError::FrameTooShort { len } => SessionOutcome::FrameMalformed {
+            lane: crate::v4::wire::lane::Lane::Data,
+            body_len: u32::try_from(*len).unwrap_or(u32::MAX),
+        },
+        RecvDispatchError::HeaderMacFailed => SessionOutcome::HeaderMacFailed { session_seq },
+        RecvDispatchError::AeadFailed => SessionOutcome::AeadVerificationFailed { session_seq },
+        RecvDispatchError::WorkerPanic => SessionOutcome::WorkerPanicked { session_seq },
     }
 }
 
-// ── FIN emission ────────────────────────────────────────────────
+// ── Sent chunks ─────────────────────────────────────────────────
 
-/// Emit STREAM_FIN for every outbound transfer whose chunks have all
-/// entered the outbound audit chain, unless it was stopped (cancelled,
-/// refused): then it owes none. A FIN goes on the bulk channel, after its
-/// transfer's chunks; the transfer's registration ends with it.
-async fn emit_ready_fins(state: &mut DataState, frame_loop: &FrameLoop) -> Result<(), LaneShutdown> {
-    let chain_next = state.audit_links.outbound_next_seq.load(std::sync::atomic::Ordering::Acquire);
-    let ready: Vec<u8> = state
-        .pending_fins
-        .iter()
-        .filter(|(_, fin)| chain_next > fin.last_chunk_seq || fin.stopped.load(std::sync::atomic::Ordering::Acquire))
-        .map(|(stream_id, _)| *stream_id)
-        .collect();
-    for stream_id in ready {
-        let Some(completed) = state.pending_fins.remove(&stream_id) else { continue };
-        state.outbound_in_flight.end(stream_id, &completed.stopped);
-        if completed.stopped.load(std::sync::atomic::Ordering::Acquire) {
-            tracing::info!(stream_id, "data lane: transfer stopped, its STREAM_FIN dropped");
-            continue;
+/// Forward the link of every chunk sealed since the last call to the
+/// outbound chain.
+async fn forward_sent_chunks(frame_loop: &FrameLoop, sent_chunk_queue: &SentChunkQueue) -> Result<(), LaneShutdown> {
+    while let Some((_, sent)) = sent_chunk_queue.pop() {
+        // `sent.sealing` is let go after this send: the chunk is in the
+        // sealing pipeline until its link is with the chains.
+        frame_loop
+            .audit_tx()
+            .send(crate::v4::io::control_loop::audit_merge::ChainInput::Outbound(sent.link))
+            .await
+            .map_err(|_| LaneShutdown::Closed)?;
+    }
+    Ok(())
+}
+
+// ── What a step owes the peer ───────────────────────────────────
+
+/// The frame that carries `grant`.
+fn grant_frame(grant: Grant) -> OutboundFrame {
+    match grant {
+        Grant::Session { chunk_limit, stream_window_chunks } => {
+            let credit = session_credit::CreditPayload { session_chunk_limit: chunk_limit, stream_window_chunks };
+            OutboundFrame::Channel {
+                kind: ChannelKind::Credit,
+                payload: Payload::write(|buf| session_credit::encode(&credit, buf)),
+            }
         }
-        let fin = crate::v4::codec::stream::fin::StreamFinPayload {
-            total_bytes: completed.total_bytes,
-            fault_count: 0,
-            final_content_hash: completed.content_hash,
-            final_audit_link: state.audit_links.outbound_link.load(),
-        };
-        let frame = OutboundFrame::Data {
-            stream_id,
-            kind: StreamKind::Fin,
-            chunk_index: completed.chunk_count,
-            payload: Payload::write(|buf| crate::v4::codec::stream::fin::encode(&fin, buf)),
-        };
-        tracing::info!(stream_id, chunk_count = completed.chunk_count, last_chunk_seq = completed.last_chunk_seq, chain_next, "data lane: emitting STREAM_FIN");
-        frame_loop.emit_after_bulk(frame, &completed.bulk_wire_tx).await?;
+        Grant::Transfer { stream_id, transfer_id, chunk_limit } => {
+            let credit = transfer_credit::StreamCreditPayload { transfer_id, chunk_limit };
+            OutboundFrame::Data {
+                stream_id,
+                kind: StreamKind::Credit,
+                chunk_index: 0,
+                payload: Payload::write(|buf| transfer_credit::encode(&credit, buf)),
+            }
+        }
+    }
+}
+
+/// What a step of the lane owes the peer after it: its answers, then the
+/// credit the application's reading has made due.
+///
+/// # Errors
+///
+/// `Closed` when the application has dropped its end of the bulk channel
+/// (nothing delivered would be taken); otherwise why a frame was not
+/// sent.
+async fn drain_after(state: &mut DataState, frame_loop: &mut FrameLoop) -> Result<(), LaneShutdown> {
+    if state.deliveries.is_closed() {
+        return Err(LaneShutdown::Closed);
+    }
+    let DataState { inbound, pending_outbound, .. } = state;
+    inbound.grants_due(|grant| pending_outbound.push(grant_frame(grant)));
+    for frame in pending_outbound.drain(..) {
+        frame_loop.emit(frame).await?;
     }
     Ok(())
 }
 
-// ── Bulk delivery drain ─────────────────────────────────────────
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::v4::bulk::recv::RecvDispatchError;
+    use crate::v4::wire::lane::Lane;
 
-async fn drain_bulk_deliveries(
-    state: &mut DataState,
-    bulk_data_tx: &mpsc::Sender<BulkDataSignal>,
-) -> Result<(), LaneShutdown> {
-    for signal in std::mem::take(&mut state.pending_bulk) {
-        bulk_data_tx.send(signal).await.map_err(|_| LaneShutdown)?;
+    #[test]
+    fn every_way_a_worker_fails_to_open_a_packet_ends_the_session_as_itself() {
+        let ended = |error| not_opened(7, &error);
+        assert!(matches!(
+            ended(RecvDispatchError::FrameTooShort { len: 12 }),
+            SessionOutcome::FrameMalformed { lane: Lane::Data, body_len: 12 }
+        ));
+        assert!(matches!(ended(RecvDispatchError::HeaderMacFailed), SessionOutcome::HeaderMacFailed { session_seq: 7 }));
+        assert!(matches!(ended(RecvDispatchError::AeadFailed), SessionOutcome::AeadVerificationFailed { session_seq: 7 }));
+        // A panic names the packet it lost, and is not reported as any
+        // verification's failure.
+        assert!(matches!(ended(RecvDispatchError::WorkerPanic), SessionOutcome::WorkerPanicked { session_seq: 7 }));
     }
-    Ok(())
-}
-
-// ── Outbound wire frame drain ───────────────────────────────────
-
-async fn drain_pending_outbound(
-    state: &mut DataState,
-    frame_loop: &mut FrameLoop,
-) -> Result<(), LaneShutdown> {
-    for frame_out in std::mem::take(&mut state.pending_outbound) {
-        frame_loop.emit(frame_out).await?;
-    }
-    Ok(())
 }
