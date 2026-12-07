@@ -323,13 +323,15 @@ impl RecordPool {
             // would only miss. It settles `Offline` at once, unattempted,
             // which hands it to the background re-push (`durable.rs`), and
             // the re-push sends it at the ready edge.
-            if Self::pending_durable(state) && !*self.ready.borrow() {
-                let request = state.queue.lock().pending.take();
-                if let Some(request) = request {
+            if !*self.ready.borrow() {
+                // Checked and taken under one lock, so a plain write queued
+                // in between is never the one settled unattempted.
+                let held = Self::take_pending_durable(state);
+                if let Some(request) = held {
                     tracing::debug!("durable write held: network not ready");
                     self.complete_write(key, request, Ok(SetOutcome::Offline));
+                    continue;
                 }
-                continue;
             }
             // Keep pending writes replaceable throughout the cooldown.
             let waited = history.wait(&stop).await;
@@ -375,14 +377,12 @@ impl RecordPool {
         }
     }
 
-    /// Whether the subkey's pending write is a durable one.
-    fn pending_durable(state: &RecordWrites) -> bool {
-        state
-            .queue
-            .lock()
+    /// The subkey's pending write, taken if it is a durable one.
+    fn take_pending_durable(state: &RecordWrites) -> Option<Request> {
+        let mut queue = state.queue.lock();
+        queue
             .pending
-            .as_ref()
-            .is_some_and(|next| matches!(next.mode, WriteMode::Initial(_) | WriteMode::Repush(_)))
+            .take_if(|next| matches!(next.mode, WriteMode::Initial(_) | WriteMode::Repush(_)))
     }
 
     fn complete_write(&self, key: &str, request: Request, result: Result<SetOutcome, PortError>) {

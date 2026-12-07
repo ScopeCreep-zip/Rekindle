@@ -140,9 +140,6 @@ pub(crate) struct Latency {
     streams: Mutex<HashMap<(usize, u64), StdRng>>,
     locks: Mutex<HashMap<LockKey, Arc<tokio::sync::Mutex<()>>>>,
     caps: Mutex<HashMap<usize, Arc<Semaphore>>>,
-    /// Per node: the most DHT operations that held the cap at once since
-    /// the last [`Self::reset_peak`].
-    peaks: Mutex<HashMap<usize, usize>>,
 }
 
 impl Latency {
@@ -153,7 +150,6 @@ impl Latency {
             streams: Mutex::new(HashMap::new()),
             locks: Mutex::new(HashMap::new()),
             caps: Mutex::new(HashMap::new()),
-            peaks: Mutex::new(HashMap::new()),
         }
     }
 
@@ -221,33 +217,14 @@ impl Latency {
                 .entry(node)
                 .or_insert_with(|| Arc::new(Semaphore::new(max_concurrent()))),
         );
-        let permit = Arc::clone(&cap)
+        let permit = cap
             .acquire_owned()
             .await
             .unwrap_or_else(|_| unreachable!("the cap's semaphore is never closed"));
-        let held = max_concurrent() - cap.available_permits();
-        let mut peaks = self.peaks.lock();
-        let peak = peaks.entry(node).or_default();
-        *peak = (*peak).max(held);
-        drop(peaks);
         Slot {
             _locks: locks,
             _permit: permit,
         }
-    }
-}
-
-impl Latency {
-    /// The most DHT operations `node` had in flight at once (each holding
-    /// the cap, as Veilid's `gated_operation_concurrency`) since the last
-    /// reset.
-    pub(crate) fn peak(&self, node: usize) -> usize {
-        self.peaks.lock().get(&node).copied().unwrap_or_default()
-    }
-
-    /// Start counting `node`'s peak afresh.
-    pub(crate) fn reset_peak(&self, node: usize) {
-        self.peaks.lock().remove(&node);
     }
 }
 

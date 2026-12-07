@@ -91,6 +91,10 @@ impl Drop for HeldWait<'_> {
             .is_some_and(|scoped| Arc::ptr_eq(scoped, &self.scoped))
         {
             held.remove(&self.slot);
+            // A waiter on the held writes wakes on `settled` alone
+            // (`settled`'s doc): a write that leaves unlanded is settled
+            // too, under the lock, as `finish_durable` does.
+            self.pool.publish_settled(&self.slot, false);
         }
         self.pool.held_changed.notify_one();
     }
@@ -277,10 +281,12 @@ impl RecordPool {
         let entry = held.remove(slot).expect("current durable write");
         let landed = matches!(result, Ok(SetOutcome::Landed | SetOutcome::Unchanged));
         // Keep the slot locked through publication so a replacement cannot
-        // get ahead of this write's settlement.
-        if landed || entry.due.is_some() {
-            self.publish_settled(slot, landed);
-        }
+        // get ahead of this write's settlement. Every write that leaves
+        // the held set settles, a first attempt's hard failure too: a
+        // waiter on the held writes wakes on `settled` alone. Only a
+        // replacement (`begin_durable`) settles nothing, as the slot stays
+        // held by the newer write.
+        self.publish_settled(slot, landed);
         if landed
             && budget
                 .scoped

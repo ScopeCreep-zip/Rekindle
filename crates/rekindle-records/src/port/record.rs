@@ -155,7 +155,8 @@ impl RecordReport {
     }
 }
 
-/// A durable write that settled. `landed` is false on failure or exhaustion.
+/// A durable write that left the pool's held writes. `landed` is false on
+/// failure, exhaustion, or a dropped wait.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settled {
     pub record_key: String,
