@@ -17,6 +17,7 @@ mod behind_key_repair;
 mod bootstrap_nak;
 mod call_end_receipt;
 mod card_game_policy;
+mod chain_ahead_evidence;
 mod channel_delete_container_not_empty;
 mod channel_edit_both_ways;
 mod channel_focus;

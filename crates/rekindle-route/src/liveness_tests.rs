@@ -184,6 +184,44 @@ fn a_chain_ahead_of_its_hints_rotates() {
     );
 }
 
+/// Plan RV1 refined: an entry the chain brought first is evidence only
+/// when it was sent on a route the friend held and reached us within its
+/// hint's deadline; a late one, or one sent while the route was young,
+/// is not, and a hint in time clears one that counts.
+#[test]
+fn only_a_recent_entry_on_an_old_route_is_chain_evidence() {
+    let start = Instant::now();
+    let mut rules = InboundLiveness::new(start);
+    let now = at(start, REPORT_ROTATE_AGE.as_secs() + 600);
+    rules.chain_entry("friend", HINT_WINDOW + Duration::from_secs(1), now);
+    assert!(
+        !rules.chain_ahead(now + HINT_WINDOW),
+        "reached us later than its hint's deadline: a late DHT path"
+    );
+    rules.chain_entry("friend", Duration::from_secs(2), now);
+    assert!(!rules.chain_ahead(now), "the hint may still come");
+    assert!(
+        rules.chain_ahead(now + HINT_WINDOW),
+        "the hint of a fresh entry never came"
+    );
+    let mut hinted = InboundLiveness::new(start);
+    hinted.chain_entry("friend", Duration::from_secs(2), now);
+    hinted.hinted("friend", now + Duration::from_secs(1));
+    assert!(!hinted.chain_ahead(now + HINT_WINDOW), "its hint came");
+    let mut young = InboundLiveness::new(start);
+    let early = at(start, REPORT_ROTATE_AGE.as_secs() + 5);
+    young.chain_entry("friend", Duration::from_secs(10), early);
+    assert!(
+        !young.chain_ahead(early + HINT_WINDOW),
+        "sent while the friend may have held the old blob"
+    );
+    young.chain_entry("friend", Duration::from_secs(4), early);
+    assert!(
+        young.chain_ahead(early + HINT_WINDOW),
+        "sent once the route was old enough"
+    );
+}
+
 /// Plan RV2, the sixth evidence source: a durable first contact whose call
 /// copy never arrives over the route within the window rotates it, once
 /// per peer cooldown; a call copy before or after it, or a route too young

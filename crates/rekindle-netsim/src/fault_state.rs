@@ -56,6 +56,9 @@ pub(crate) struct Faults {
     /// How long a call to each node's routes is stuck before it is sent
     /// ([`crate::Fault::CallStalls`]).
     pub call_stall: HashMap<usize, std::time::Duration>,
+    /// How much longer an app message to each node's routes takes on its
+    /// way ([`crate::Fault::MessageDelays`]).
+    pub message_delay: HashMap<usize, std::time::Duration>,
     /// Nodes an app message to whose route is never dispatched
     /// ([`crate::Fault::SendHangs`]).
     pub send_hung: HashSet<usize>,

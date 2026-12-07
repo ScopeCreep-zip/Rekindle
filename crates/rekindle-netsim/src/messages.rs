@@ -164,7 +164,8 @@ impl FakeMessages {
             return std::future::pending().await;
         }
         // Fire and forget: a dropped message still "sent".
-        let delay = self.net.latency.draw(self.node, latency::MESSAGE);
+        let slow = self.net.inner.lock().faults.message_delay.get(&to).copied();
+        let delay = self.net.latency.draw(self.node, latency::MESSAGE) + slow.unwrap_or_default();
         self.net.send_after(
             self.node,
             to,

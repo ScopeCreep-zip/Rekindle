@@ -17,7 +17,7 @@ use crate::harness::{eventually, start, SimNode};
 use crate::pair::{befriend, key, send, talk};
 use crate::watch_fallback::profile_key;
 
-async fn delivered(node: &SimNode, peer: &str, body: &str) -> bool {
+pub(crate) async fn delivered(node: &SimNode, peer: &str, body: &str) -> bool {
     let history: Vec<rekindle_types::dto::dm::DmMessage> = serde_json::from_value(
         node.ok(rekindle_ipc::protocol::IpcRequest::DmHistory {
             peer_key: peer.to_string(),

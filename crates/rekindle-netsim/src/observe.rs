@@ -119,6 +119,20 @@ impl Netsim {
             .map(|s| std::time::Duration::from_micros(s.interval()))
     }
 
+    /// How long until node `node`'s next fallback inspection of `key` is
+    /// due, on its own clock (0.5.8 `outbound_watch_state.rs:347-367`):
+    /// zero when one is due now; `None` before the watch is established.
+    #[must_use]
+    pub fn fallback_due_in(&self, node: usize, key: &str) -> Option<std::time::Duration> {
+        let now = self.net.node_now_us(node);
+        let inner = self.net.inner.lock();
+        inner.nodes[node]
+            .outbound
+            .states
+            .get(key)
+            .map(|s| std::time::Duration::from_micros(s.next_fallback().saturating_sub(now)))
+    }
+
     /// How many subkeys node `node`'s Veilid left out of a range-only
     /// report of `key` because the app had not read them from the network
     /// since they were last reported (0.5.8 report marks,

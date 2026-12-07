@@ -69,6 +69,11 @@ pub async fn accept(host: &dyn FriendHost, public_key: &str) -> Result<(), Frien
         })
     })
     .await?;
+    tracing::debug!(
+        peer = %rekindle_utils::log_scrub::tag(public_key),
+        at_ms = now,
+        "friend accept committed"
+    );
 
     if let (Some(blob), Ok(node)) = (answer.route_blob.as_ref(), host.node()) {
         if !blob.is_empty() {

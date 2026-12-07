@@ -51,5 +51,12 @@
     "vite": "^6.4.6",
     "vite-plugin-solid": "^2.0.0",
     "webdriverio": "10.2.0"
+  },
+  "pnpm": {
+    "overrides": {
+      "mocha>glob": "^14.0.6",
+      "mocha>minimatch": "^11.0.10",
+      "readdir-glob>minimatch": "^11.0.10"
+    }
   }
 }
