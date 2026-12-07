@@ -1,6 +1,6 @@
-//! Live A/B finding 64 and the 2026-10-24 register: Jon's `DmAck`s are
-//! never queued (`dm::ack`). A lost one is covered by his next, cumulative
-//! ack (its `through`, his cursor on Ida's chain); with none to come, Ida
+//! Live A/B finding 64 and the 2026-10-24 register: Jon's `DmAck`s can
+//! be lost after the transport accepts them. His next cumulative
+//! ack covers them (its `through`, his cursor on Ida's chain). With none to come, Ida
 //! asks again: her landed row is hinted again (framed afresh, not appended
 //! again) after its first re-ask wait, Jon, who already holds the message,
 //! acknowledges it again, and the row settles delivered.

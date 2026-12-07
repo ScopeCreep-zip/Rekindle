@@ -324,7 +324,7 @@ impl StreamSender for HandshakeSender {
             return AttemptOutcome::Wedged(format!("not a handshake stream: {}", row.stream));
         };
         let landed = row.state == SendState::Sent;
-        outcome(handshake::attempt(&self.0, peer, &row.payload, landed).await)
+        outcome(handshake::attempt(&self.0, peer, &row.client_id, &row.payload, landed).await)
     }
 }
 

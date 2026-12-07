@@ -38,7 +38,7 @@ fn the_publish_and_import_lines_tag_one_blob_alike() {
         "{published}"
     );
     assert!(
-        imported.contains("peer route blob imported for a call"),
+        imported.contains("peer route blob imported peer="),
         "{imported}"
     );
     assert_eq!(field(published, "blob"), field(imported, "blob"), "{out}");
@@ -55,8 +55,8 @@ fn the_publish_and_import_lines_tag_one_blob_alike() {
 }
 
 /// A community-envelope call names the route instance it went to, on its
-/// send and on its timeout, with the tags the publisher's line and a 1:1
-/// call's import line carry (live finding AB1).
+/// send and on its timeout, with the tags the publisher's line and the shared 1:1
+/// import line carry (live finding AB1).
 #[test]
 fn an_envelope_call_and_its_timeout_tag_the_route_instance() {
     let blob = b"one route blob".to_vec();
