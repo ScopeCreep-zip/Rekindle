@@ -1,9 +1,7 @@
 //! The `friend_handshake:<peer>` outbox stream (plan E2.5, D22). It
-//! stores pairwise controls such as friend requests, session resets and
-//! group membership changes. A row settles on send, on its call receipt
-//! ([`receipted`]), or on a peer response ([`awaits_answer`]), according to
-//! its kind. An invite's redemption writes to the invite's request inbox
-//! ([`enqueue_inbox`]).
+//! stores pairwise controls, including DM receipts. A row settles on send,
+//! on its call receipt ([`receipted`]), or on a peer response ([`awaits_answer`]).
+//! Invite redemptions write to the invite's request inbox ([`enqueue_inbox`]).
 
 use rekindle_codec::capnp_codec::direct::{DirectBody, DmFrame, DmTypeId};
 use rekindle_types::subscription_events::{FriendEvent, SubscriptionEvent};
@@ -14,7 +12,9 @@ use crate::operations::friend::{FriendError, FriendHost};
 use crate::operations::prekeys::Rejection;
 
 mod departure;
+mod receipt;
 pub(crate) use departure::enqueue_departure;
+pub(super) use receipt::enqueue as enqueue_receipt;
 
 pub use super::handshake_order::{
     restore_first_contacts, settle_first_contact, takes_over, waits_for,
@@ -418,11 +418,10 @@ fn answered(
     }
 }
 
-/// One attempt of a handshake row to `to`: a request or a first contact ([`receipted`]) goes by
-/// `app_call` (also by its write into the requester's reply inbox or the code's slot: RV2, RV2e),
-/// over the cached route or one refreshed from their profile, again until its receipt comes back,
-/// a judged refusal ends it ([`answered`]) or its deadline passes; any other frame goes once.
-pub async fn attempt(host: &dyn FriendHost, to: &str, payload: &[u8]) -> Attempt {
+/// Attempt a control row to `to`. Receipted rows retry until the reply, a
+/// judged refusal, or their deadline. Other rows settle once sent unless
+/// they await a peer response.
+pub async fn attempt(host: &dyn FriendHost, to: &str, client_id: &str, payload: &[u8]) -> Attempt {
     let framed: Framed = match serde_json::from_slice(payload) {
         Ok(framed) => framed,
         Err(e) => return Attempt::Wedged(format!("payload: {e}")),
@@ -464,6 +463,9 @@ pub async fn attempt(host: &dyn FriendHost, to: &str, payload: &[u8]) -> Attempt
         }
         Framed::Pending { type_id, body } => {
             return super::group_first_contact::attempt_pending(host, to, *type_id, body).await;
+        }
+        Framed::Receipt { type_id, body } => {
+            return receipt::attempt(host, to, client_id, *type_id, body).await;
         }
         Framed::Departure {
             type_id,

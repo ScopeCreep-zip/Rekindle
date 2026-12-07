@@ -23,7 +23,7 @@ use rekindle_utils::RandomSource;
 
 use rekindle_sync::stream::DM_STREAM;
 
-use super::{client_id_text, receipts, send};
+use super::{client_id_text, handshake, receipts};
 use crate::operations::direct::frame::Opened;
 use crate::operations::friend::{state, FriendHost};
 
@@ -324,13 +324,7 @@ async fn flush(host: &dyn FriendHost, peer: &str) {
         }
     }
     for body in &bodies {
-        // Never queued: an ack that does not leave is asked for again by
-        // the peer's resend, and a marker is sent again with the next read.
-        match send::send_once(host, peer, body).await {
-            Ok(true) => {}
-            Ok(false) => tracing::debug!(to = %peer, "no route — receipt dropped"),
-            Err(e) => tracing::debug!(to = %peer, error = %e, "receipt not sent"),
-        }
+        handshake::enqueue_receipt(host, peer, body).await;
     }
 }
 
