@@ -274,7 +274,7 @@ impl Flow<'_> {
                 if let Some(art) = &r.art {
                     one(
                         i32::from(art.normal.width).max(size::TARGET),
-                        i32::from(art.normal.height).clamp(size::TARGET, size::EDIT.1),
+                        i32::from(art.normal.height).clamp(size::TARGET, size::SEND_ART_MAX),
                     )
                 } else {
                     mount(self.window, n, avail)

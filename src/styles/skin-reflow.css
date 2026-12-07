@@ -234,9 +234,8 @@
    * Alloy's group history 6 px, Simple X's lobby bar cut to 8 px, no pane
    * at all on Symbiosis (Accessible)). The transcript's block size is its
    * flex basis, so its messages never grow it (dp47) yet it asks that much
-   * of the column; the mount, the slot and the content section each keep
-   * what their parts ask (a basis of 0 asked nothing), and the body scrolls
-   * only below that. */
+   * of the column; the content section keeps the Host's budget for it
+   * (below), which counts these parts. */
   .skin-reflow [data-skin-role="slot:chatArea"] > .skin-slot-mount > .chat-message-area {
     flex: 1 1 auto;
     block-size: 64px; /* TRANSCRIPT_MINIMUM (shape/sizing.rs) */
@@ -247,12 +246,24 @@
     flex: 1 1 auto;
   }
 
-  .skin-reflow-section[data-reflow-section="content"]
-    > [data-skin-role="slot:chatArea"]:has(> .skin-slot-mount > .chat-message-area),
+  /* A conversation's content section keeps the block size the Host
+   * budgets for it (`--reflow-content-min`, the served budget's content
+   * row, set by `ReflowLayout`), never the engine's intrinsic size of the
+   * column: WebKitGTK sized the group header's wrapping actions as two
+   * lines in that pass (+28 px), so the section laid 178 px against its
+   * 164 px budget at 412 px and the body scrolled. No fallback: a window
+   * served no budget shows it. The section still grows past its minimum
+   * with its content; the slot keeps none of its own (min 0 above). */
   .skin-reflow-section[data-reflow-section="content"]:has(
       > [data-skin-role="slot:chatArea"] > .skin-slot-mount > .chat-message-area
     ) {
-    min-block-size: min-content;
+    min-block-size: var(--reflow-content-min);
+  }
+
+  /* An opened lobby card (its title or error) can outgrow the budgeted
+   * column; the conversation then scrolls in its slot rather than cut it. */
+  .skin-reflow [data-skin-role="slot:chatArea"] > .skin-slot-mount:has(.game-lobby-title, .game-lobby-error) {
+    overflow-y: auto;
   }
 
   .skin-reflow-section[data-reflow-section="content"] > [data-skin-node] {
@@ -321,7 +332,7 @@
   /* An Info launcher retains its full image inside the Host's worded
    * target. Its words still size the target and name it for accessibility. */
   .skin-reflow [data-skin-role="slot:chatSend"][data-reflow-art] {
-    min-block-size: clamp(24px, var(--reflow-art-h), 36px);
+    min-block-size: clamp(24px, var(--reflow-art-h), 50px); /* SEND_ART_MAX */
     background-size: auto min(100%, var(--reflow-art-h));
   }
 
