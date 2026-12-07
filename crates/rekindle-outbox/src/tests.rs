@@ -48,6 +48,7 @@ struct Store {
     settled: Vec<(String, i64, String, SendState)>,
     attempted: Vec<String>,
     outcomes: VecDeque<AttemptOutcome>,
+    attempt_hold: Option<Arc<tokio::sync::Notify>>,
     /// The stream seqs our chain records as landed (`on_chain`).
     chain: HashSet<i64>,
     /// How many appends started, and what holds each until notified.
@@ -386,13 +387,16 @@ impl OutboxDeps for Fake {
             .collect())
     }
     async fn attempt(&self, row: &OutboxRow) -> AttemptOutcome {
-        let hangs = {
+        let (hangs, hold) = {
             let mut s = self.store.lock();
             s.attempted.push(row.client_id.clone());
-            s.hang.contains(&row.stream)
+            (s.hang.contains(&row.stream), s.attempt_hold.clone())
         };
         if hangs {
             std::future::pending::<()>().await;
+        }
+        if let Some(hold) = hold {
+            hold.notified().await;
         }
         let mut s = self.store.lock();
         s.outcomes.pop_front().unwrap_or(AttemptOutcome::Sent)

@@ -2,6 +2,36 @@
 
 use super::*;
 
+#[tokio::test]
+async fn an_in_flight_deferral_keeps_only_its_own_stream_wake() {
+    let o = outbox();
+    let kind = StreamKind::FriendHandshake;
+    o.enqueue(entry(kind, "bob", "reset"), ()).await.unwrap();
+    o.enqueue(entry(kind, "carol", "other"), ()).await.unwrap();
+    script(&o, [AttemptOutcome::Deferred, AttemptOutcome::Deferred]);
+    let hold = Arc::new(tokio::sync::Notify::new());
+    o.deps().store.lock().attempt_hold = Some(Arc::clone(&hold));
+    let mut pass = Box::pin(o.pump());
+    assert!(futures::poll!(&mut pass).is_pending());
+    assert_eq!(o.deps().store.lock().attempted.len(), 2);
+
+    // The reset's stored schedule is still due while the call is in flight.
+    assert_eq!(o.bring_forward(kind, "bob").await.unwrap(), 0);
+    hold.notify_waiters();
+    pass.await.unwrap();
+    let reset = o.deps().row("reset").await.unwrap().unwrap();
+    assert_eq!((reset.next_at, reset.attempts), (1_000, 1));
+    let other = o.deps().row("other").await.unwrap().unwrap();
+    assert!(other.next_at > 1_000);
+
+    o.deps().store.lock().attempt_hold = None;
+    script(&o, [AttemptOutcome::Deferred]);
+    o.pump().await.unwrap();
+    let reset = o.deps().row("reset").await.unwrap().unwrap();
+    assert_eq!(reset.attempts, 2);
+    assert!(reset.next_at > 1_000, "the next failure backs off");
+}
+
 /// A handshake row backing off after unanswered calls is due at once when
 /// the peer's route changes, with its attempts kept; without
 /// [`Outbox::bring_forward`] it waits its backoff and the pass skips it.
