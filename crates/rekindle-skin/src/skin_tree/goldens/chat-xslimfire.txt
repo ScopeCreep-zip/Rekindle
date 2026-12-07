@@ -1,9 +1,9 @@
 ChatTitleBar TitleBar target [0, 0, 255, 165] art [0, 0, 255, 165] Frame
   XfireLogo Logo label "Rekindle" cover [0, 0, 67, 19] glyph RekindleWordmark
   ChatUserNameField Group
-    ChatUserNameText ChatTitle inset [0, 38]
-  CloseBox WindowButton(Close) target [-5, 0, 24, 24] art [5, 0, 9, 5] Size
-  MinimizeBox WindowButton(Minimize) target [-18, 0, 24, 24] art [18, 0, 9, 5] Size
+    ChatUserNameText ChatTitle
+  CloseBox WindowButton(Close) target [-1, 0, 24, 24] art [1, 0, 9, 5] Size
+  MinimizeBox WindowButton(Minimize) target [-14, 0, 24, 24] art [14, 0, 9, 5] Size
 ChatMenuBar MenuBar
   SystemMenuText MenuTitle label "System"
     SystemMenuTextT Part label "System"
@@ -18,7 +18,7 @@ ChatBaseBoard Group
   SendChatButton Slot(ChatSend)
   ChatTypingMessage Slot(TypingNotice)
 ChatMiddleRow Decor
-InfoViewButton Button target [-8, 0, 24, 54] art [8, 0, 16, 54] Size
+InfoViewButton Button target [-2, 0, 18, 54] art [2, 0, 16, 54] Spacing
 ChatArea Slot(ChatArea)
 ChatEdit Slot(ChatEdit)
 ResizeTopLeft Button target [0, 0, 24, 24] art [0, 0, 8, 8] Size

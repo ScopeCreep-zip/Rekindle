@@ -76,7 +76,10 @@ test("a viewport that disagrees with the served snapshot shows the same skin ref
   assert.equal(layout.layoutModeFor(snapshot(1), viewport), "authored");
   assert.equal(layout.layoutModeFor(snapshot(1), { ...viewport, width: 368.4 }), "authored");
   assert.equal(layout.layoutModeFor(snapshot(1), { ...viewport, width: 369 }), "reflowed");
-  assert.equal(layout.layoutModeFor(snapshot(1), { ...viewport, devicePixelRatio: 1.25 }), "reflowed");
+  assert.equal(
+    layout.layoutModeFor(snapshot(1), { ...viewport, devicePixelRatio: 1.25 }),
+    "reflowed"
+  );
   assert.equal(layout.layoutModeFor(snapshot(1, "reflowed"), viewport), "reflowed");
 });
 
@@ -136,9 +139,11 @@ test("a measured resize that breaks agreement routes to reflow with no native re
   document.documentElement.clientWidth = 340;
   native.resize();
   assert.equal(layout.skinLayoutMode(), "reflowed");
+  assert.equal(layout.skinLayoutWidth(), 340);
   document.documentElement.clientWidth = 368;
   native.resize();
   assert.equal(layout.skinLayoutMode(), "authored");
+  assert.equal(layout.skinLayoutWidth(), 368);
   assert.equal(
     native.requests.some((r) => r.type === "resize"),
     false

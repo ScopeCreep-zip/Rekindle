@@ -2,13 +2,16 @@ import {
   type Component,
   children,
   createContext,
+  createEffect,
   createSignal,
   type JSX,
+  onCleanup,
   Show,
   useContext,
 } from "solid-js";
 import { Portal } from "solid-js/web";
 import type { SlotKey } from "../../ipc/commands/dto_skin_tree";
+import { fitChatArea } from "./chat_area";
 
 /**
  * The places a skin tree lays for the shell's own content (plan SK17-2, the
@@ -62,6 +65,11 @@ export function useSlotRegister():
 export const SlotMount: Component<{ slot: SlotKey; children: JSX.Element }> = (props) => {
   const slots = useContext(SlotContext);
   const target = (): HTMLElement | undefined => slots?.target(props.slot);
+  createEffect(() => {
+    if (props.slot !== "chatArea") return;
+    const el = target();
+    if (el) onCleanup(fitChatArea(el));
+  });
   const part = children(() => props.children);
   return (
     <Show when={target()} fallback={part()}>

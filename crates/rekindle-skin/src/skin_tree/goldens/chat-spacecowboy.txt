@@ -10,7 +10,7 @@ Bottom Decor target [0, 0, 300, 57] art [0, 0, 300, 57] Frame
 BottomRight Decor target [0, 0, 24, 57] art [0, 0, 24, 57] Frame
 MainTitleBar TitleBar
   Logo Logo label "Rekindle" cover [0, 0, 16, 16] glyph RekindleMarkSmall target [-4, -7, 24, 24] art [4, 7, 16, 16] Size
-  Title ChatTitle inset [0, 64]
+  Title ChatTitle
 MenuBar MenuBar
   XfireMenuText MenuTitle label "Rekindle"
     FileMenu Part target [0, -3, 52, 24] art [0, 3, 52, 18] Size

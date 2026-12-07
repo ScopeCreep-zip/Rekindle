@@ -17,7 +17,7 @@ import { createStore, produce } from "solid-js/store";
 import { Dynamic } from "solid-js/web";
 import { handleOpenDocs, openSettingsTab } from "../../actions/app_menu.actions";
 import { dispatchSkinAction, registerShellRunner } from "../../actions/skin.actions";
-import { skinLayoutMode } from "../../hooks/skin_layout";
+import { skinLayoutMode, skinLayoutWidth } from "../../hooks/skin_layout";
 import { shownSkin } from "../../hooks/useSkin";
 import type { SkinSignalSet } from "../../ipc/commands/dto_skin_run";
 import type {
@@ -33,6 +33,7 @@ import type {
 import { skinSignals } from "../../stores/skin-signals.store";
 import { actionLabel } from "../../utils/skin_action_words";
 import AdArea from "./AdArea";
+import ChatTitle from "./ChatTitle";
 import NodeLabelView, { ServedLabel } from "./NodeLabelView";
 import { nodeRefusal } from "./node_refusal";
 import {
@@ -362,10 +363,9 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
       {/* The chat window's title in the pack's font and colour: the
        *  conversation title the Host serves this window, never pack words. */}
       <Match when={role().kind === "chatTitle"}>
-        <div {...attrs} title={tree.chatTitle()}>
+        <ChatTitle attrs={attrs} title={tree.chatTitle()}>
           {children()}
-          <span class="skin-chat-title">{tree.chatTitle()}</span>
-        </div>
+        </ChatTitle>
       </Match>
       <Match when={role().kind === "view" && viewKey() === "friends"}>
         <div {...attrs}>
@@ -536,7 +536,10 @@ const SkinTreeWindow: Component<{
       : undefined;
   });
   createEffect(on(flow, () => queueMicrotask(() => restoreUi(place))));
-  // The tree's signal state, as the real-app suite reads it, in both modes.
+  const viewportWidth = () => {
+    const width = skinLayoutWidth();
+    return props.shell.popup || width === undefined ? undefined : `${width}px`;
+  };
   const signalAttrs = (): Record<string, string> => ({
     "data-skin-signals": skinSignals() ? "live" : "none",
     "data-skin-signal-on": signalFlags(skinSignals()),
@@ -573,7 +576,11 @@ const SkinTreeWindow: Component<{
       <Show
         when={flow()}
         fallback={
-          <div class="skin-tree" {...signalAttrs()}>
+          <div
+            class="skin-tree"
+            style={{ "--skin-viewport-width": viewportWidth() }}
+            {...signalAttrs()}
+          >
             <For each={props.shell.root}>{(node) => <SkinNodeView node={node} />}</For>
           </div>
         }

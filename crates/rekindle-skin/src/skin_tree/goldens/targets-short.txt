@@ -15,7 +15,7 @@ stealthx Main popup MainMenuPopup: FileMenu art [2, 10, 110, 25] target [2, 10, 
 stealthx Main popup MainMenuPopup: ToolsMenu art [2, 31, 110, 25] target [2, 31, 110, 21]
 stealthx Main popup MainMenuPopup: TabNormalButton art [2, 93, 110, 25] target [2, 93, 110, 21]
 stealthx Main popup MainMenuPopup: TabServerButton art [2, 114, 110, 25] target [2, 114, 110, 21]
-stealthx Main popup MainMenuPopup: TabDownloadText.Communities art [2, 160, 109, 16] target [2, 160, 109, 16]
+stealthx Main popup MainMenuPopup: TabDownloadText.Communities art [2, 160, 110, 16] target [2, 160, 110, 16]
 stealthx Main popup MainMenuPopup: AddFriendButton art [2, 176, 110, 21] target [2, 176, 110, 21]
 stealthx Main popup MainMenuPopup: ChatButton art [2, 197, 110, 21] target [2, 197, 110, 21]
 stealthx Main popup MainMenuPopup: GameButton1 art [2, 218, 110, 21] target [2, 218, 110, 21]

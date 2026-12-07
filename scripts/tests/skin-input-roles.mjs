@@ -37,3 +37,11 @@ test("a typing-notice mount cannot take a pointer press over a pack control", ()
     /\[data-skin-role="slot:typingNotice"\]\s*>\s*\.skin-slot-mount\s*\{[^}]*pointer-events:\s*none/
   );
 });
+
+test("authored community frame and tree clip without becoming scroll containers", () => {
+  const css = readFileSync(new URL("../../src/styles/skin-tree.css", import.meta.url), "utf8");
+  assert.match(
+    css,
+    /\.app-frame\[data-skin-window="community"\],\s*\.app-frame\[data-skin-window="community"\] > \.skin-tree\s*\{[^}]*overflow:\s*clip/
+  );
+});

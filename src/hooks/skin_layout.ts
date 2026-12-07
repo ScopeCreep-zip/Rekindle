@@ -19,11 +19,20 @@ import type {
  */
 type Mode = SkinLayoutSnapshot["mode"];
 
-const [mode, setMode] = createSignal<Mode>("authored");
+const [layout, setLayout] = createSignal<{ mode: Mode; width?: number }>({ mode: "authored" });
+
+/** The viewport width paired with the committed layout. */
+export function skinLayoutWidth(): number | undefined {
+  return layout().width;
+}
 
 /** How this window lays its skin now: authored, or reflowed. */
 export function skinLayoutMode(): Mode {
-  return mode();
+  return layout().mode;
+}
+
+function lay(mode: Mode, viewport: SkinViewport): void {
+  setLayout({ mode, width: viewport.width });
 }
 
 /** The newest snapshot this window has seen, from the event or a reply. */
@@ -80,8 +89,16 @@ function offer(snapshot: SkinLayoutSnapshot | null): void {
 /** Lay the committed skin out for `snapshot` (no decode, no relink), then acknowledge it. */
 function relayout(snapshot: SkinLayoutSnapshot): void {
   const viewport = measureViewport();
-  setMode(layoutModeFor(snapshot, viewport));
-  acknowledge(snapshot, viewport);
+  lay(layoutModeFor(snapshot, viewport), viewport);
+  acknowledgeAfterLayout(snapshot, viewport);
+}
+
+function acknowledgeAfterLayout(snapshot: SkinLayoutSnapshot, viewport: SkinViewport): void {
+  queueMicrotask(() => {
+    if (latest === snapshot && committedHref === snapshot.key.skinContentKey) {
+      acknowledge(snapshot, viewport);
+    }
+  });
 }
 
 function acknowledge(snapshot: SkinLayoutSnapshot, viewport: SkinViewport): void {
@@ -138,7 +155,8 @@ export async function snapshotFor(
  */
 export function commitLayout(href: string, snapshot: SkinLayoutSnapshot | null): void {
   committedHref = href;
-  setMode(snapshot ? layoutModeFor(snapshot, measureViewport()) : "authored");
+  const viewport = measureViewport();
+  lay(snapshot ? layoutModeFor(snapshot, viewport) : "authored", viewport);
 }
 
 /** After the DOM commit: acknowledge the committed snapshot, and catch up a newer revision. */
@@ -181,11 +199,9 @@ export function followSkinLayout(): () => void {
     if (stopped || !snapshot || snapshot.key.skinContentKey !== committedHref) return;
     const viewport = measureViewport();
     const next = layoutModeFor(snapshot, viewport);
-    // A measurement that changes the mode is a DOM commit of its own.
-    if (next !== mode()) {
-      setMode(next);
-      acknowledge(snapshot, viewport);
-    }
+    const changedMode = next !== skinLayoutMode();
+    if (changedMode || viewport.width !== skinLayoutWidth()) lay(next, viewport);
+    if (changedMode) acknowledgeAfterLayout(snapshot, viewport);
     void commands
       .skinLayout({ type: "observe", key: snapshot.key, viewport })
       .then((reply) => {

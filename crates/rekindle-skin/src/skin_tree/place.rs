@@ -37,7 +37,7 @@ use rekindle_types::dto::skin_tree_role::ViewKey;
 const C: ViewKey = ViewKey::Communities;
 const WORDS: &str = C.title();
 
-fn find_mut<'a>(
+pub(super) fn find_mut<'a>(
     nodes: &'a mut [SkinNode],
     f: &dyn Fn(&SkinNode) -> bool,
 ) -> Option<&'a mut SkinNode> {
@@ -303,7 +303,7 @@ fn pack_row(strip: &mut SkinNode) {
 
 /// `span` grown to `[start, start + size)` in a parent `len` long, its
 /// anchor kept (a centred strip stays centred as the window grows).
-fn regrow(span: NodeSpan, len: i32, start: i32, size: i32) -> NodeSpan {
+pub(super) fn regrow(span: NodeSpan, len: i32, start: i32, size: i32) -> NodeSpan {
     let NodeSpan::Fixed { at, .. } = span else {
         return span;
     };
@@ -558,7 +558,7 @@ pub fn communities(layout: &mut WindowLayout) {
 /// main tree (`popup` `None`), whose minimum width grows by a run past a
 /// stretching strip, or in a popup, which keeps its own size (StealthX's
 /// rail grows its fixed `TabHeader` down).
-fn fit_placed(
+pub(super) fn fit_placed(
     layout: &mut WindowLayout,
     popup: Option<&str>,
     id: Option<&str>,
