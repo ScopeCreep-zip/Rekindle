@@ -205,7 +205,7 @@ impl HostGovernance {
                 if let Some(view) = barrier.view() {
                     self.emit_catch_up(community_id, view);
                 }
-                self.raise_re_enrol(community_id).await;
+                self.raise_re_enrol().await;
             }
             Ok(None) => {}
             Err(GovernanceRuntimeError::OwnKeyRetired { .. }) => {

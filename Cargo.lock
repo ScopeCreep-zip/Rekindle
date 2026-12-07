@@ -11362,6 +11362,7 @@ dependencies = [
  "rekindle-skin",
  "rekindle-test-fixtures",
  "rekindle-types",
+ "rekindle-utils",
  "semver",
  "serde",
  "serde_json",
