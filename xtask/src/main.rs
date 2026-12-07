@@ -175,6 +175,7 @@ mod test_code;
 mod test_fixtures;
 mod theme_literals;
 mod veilid_boundary;
+mod veilid_deviations;
 mod veilid_dht_calls;
 mod veilid_parity;
 mod walk;

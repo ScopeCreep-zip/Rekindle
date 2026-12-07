@@ -7,6 +7,8 @@ use anyhow::{ensure, Context, Result};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
+use crate::veilid_deviations::{self, Deviations};
+
 const REFERENCE: &str = "contract/veilid/upstream/v0.5.8.lock";
 const DIGEST: &str = "e092ff9661fb46fef32ca7733affecf0f4890a72e7a207e17f5935afae5d0083";
 const CORE_DIGEST: &str = "9ffd7c725d8ceba0b22a8a84d12783448c0d3ec7d4ec92d7c44f6fc089da29e8";
@@ -80,6 +82,14 @@ impl Lock {
         Ok(index)
     }
 
+    fn versions(&self, name: &str) -> Vec<semver::Version> {
+        self.package
+            .iter()
+            .filter(|pkg| pkg.name == name)
+            .filter_map(|pkg| semver::Version::parse(&pkg.version).ok())
+            .collect()
+    }
+
     fn veilid_graph(&self) -> Result<BTreeSet<usize>> {
         let mut seen = BTreeSet::new();
         let mut pending = vec![self.resolve("veilid-core")?];
@@ -118,8 +128,15 @@ fn reference(root: &Path) -> Result<Lock> {
 /// Follow the packaged edges enabled in the project lock. Cargo records a
 /// union of feature edges, so an edge enabled only by another workspace
 /// dependency (or by mock-api) has no packaged version to compare.
-fn compare_graph(file: &str, stock: &Lock, project: &Lock, print_align: bool) -> Result<()> {
+fn compare_graph(
+    file: &str,
+    stock: &Lock,
+    project: &Lock,
+    deviations: &Deviations,
+    print_align: bool,
+) -> Result<()> {
     let mut seen = BTreeSet::new();
+    let mut used = BTreeSet::new();
     let mut pending = vec![(
         stock.resolve("veilid-core")?,
         project.resolve("veilid-core")?,
@@ -131,7 +148,12 @@ fn compare_graph(file: &str, stock: &Lock, project: &Lock, print_align: bool) ->
         }
         let expected = &stock.package[expected_id];
         let actual = &project.package[actual_id];
-        if actual.version != expected.version
+        let deviation = (actual.source == expected.source)
+            .then(|| deviations.find(&actual.name, &expected.version, &actual.version))
+            .flatten();
+        if let Some(index) = deviation {
+            used.insert(index);
+        } else if actual.version != expected.version
             || actual.source != expected.source
             || actual.checksum != expected.checksum
         {
@@ -176,6 +198,7 @@ fn compare_graph(file: &str, stock: &Lock, project: &Lock, print_align: bool) ->
             }
         }
     }
+    failures += deviations.unused(file, &used);
     ensure!(
         failures == 0,
         "{failures} Veilid dependency parity failures ({DIGEST})"
@@ -183,12 +206,22 @@ fn compare_graph(file: &str, stock: &Lock, project: &Lock, print_align: bool) ->
     Ok(())
 }
 
+/// The recorded security deviations, validated against `stock` today.
+fn deviations(root: &Path, stock: &Lock) -> Result<Deviations> {
+    Deviations::load(
+        root,
+        &|name| stock.versions(name),
+        veilid_deviations::today(),
+    )
+}
+
 pub(crate) fn check(root: &Path, print_align: bool) -> Result<()> {
     let stock = reference(root)?;
+    let deviations = deviations(root, &stock)?;
     let mut failures = 0;
     for file in LOCKS {
         let project = parse(&read(root, file)?, file)?;
-        if let Err(error) = compare_graph(file, &stock, &project, print_align) {
+        if let Err(error) = compare_graph(file, &stock, &project, &deviations, print_align) {
             eprintln!("{file}: {error:#}");
             failures += 1;
         }

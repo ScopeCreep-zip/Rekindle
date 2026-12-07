@@ -32,6 +32,7 @@ fn the_packaged_reference_rejects_resolved_drift() {
         LOCKS[1],
         "Cargo.toml",
         "contract/veilid/Cargo.toml",
+        veilid_deviations::FILE,
     ] {
         let dest = root.join(file);
         std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
@@ -46,6 +47,11 @@ fn the_packaged_reference_rejects_resolved_drift() {
             "name = \"chacha20\"\nversion = \"0.10.2\"",
         ),
         (LOCKS[0], CORE_DIGEST, ""),
+        (
+            LOCKS[1],
+            "name = \"serde_json\"\nversion = \"1.0.157\"",
+            "name = \"serde_json\"\nversion = \"1.0.158\"",
+        ),
         (
             LOCKS[0],
             "name = \"veilid-core\"\nversion = \"0.5.8\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"",
@@ -65,6 +71,7 @@ fn the_packaged_reference_rejects_resolved_drift() {
 fn workspace_can_resolve_an_independent_copy() {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
     let stock = reference(repo).unwrap();
+    let deviations = deviations(repo, &stock).unwrap();
     let mut project: Lock = parse(&read(repo, LOCKS[0]).unwrap(), LOCKS[0]).unwrap();
     let old = project.resolve("capnp 0.26.2").unwrap();
     for dep in project
@@ -89,8 +96,8 @@ fn workspace_can_resolve_an_independent_copy() {
         project.package.len() - 1
     };
     project.package[copy].checksum = Some("unrelated alternate copy".into());
-    compare_graph(LOCKS[0], &stock, &project, false).unwrap();
+    compare_graph(LOCKS[0], &stock, &project, &deviations, false).unwrap();
 
     project.package[old].checksum = Some("wrong packaged checksum".into());
-    assert!(compare_graph(LOCKS[0], &stock, &project, false).is_err());
+    assert!(compare_graph(LOCKS[0], &stock, &project, &deviations, false).is_err());
 }

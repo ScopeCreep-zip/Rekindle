@@ -16,6 +16,18 @@ handled in `deny.toml` with reachability analysis. Run the dependency
 audit independently on both lockfiles.
 [Veilid release and lockfile reference](../../contract/veilid/upstream/README.md)
 
+One exception: a crate in Veilid's graph may resolve to a newer release
+than the packaged lock when that release fixes a RustSec advisory, lies
+inside the packaged version's semver range, and is recorded in
+[`security-deviations.toml`](../../contract/veilid/security-deviations.toml)
+with its advisory ids and a review-by date. A library's `Cargo.lock` does
+not bind its dependents, Veilid's manifest accepts the patch release, and
+RustSec's remedy is the upgrade; a possibly peer-reachable crash is not kept
+for the sake of parity. The parity check fails on an entry without an
+advisory id, outside that range, no longer resolved, overtaken by the
+packaged lock, or past its review date. The first entry is serde_json
+1.0.151 → 1.0.157 for RUSTSEC-2026-0649 and RUSTSEC-2026-0650.
+
 The shared [startup builder](../../crates/rekindle-protocol/src/veilid_config.rs#L26)
 sets `default_route_hop_count` to two for Veilid's internal pool. Stock
 0.5.8 derives safe and unsafe depths of two and four
