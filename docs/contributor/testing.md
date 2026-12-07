@@ -255,11 +255,17 @@ Mac half also starts a headless peer, Cara (`rekindled` driven by the
 others' posts. Cara then leaves and rejoins. Bob and Cara exchange
 messages without a friendship between them.
 
-For the separate 1:1 voice run, set the same roles and fresh
-directories, then run `pnpm exec wdio run e2e/app/wdio.cross-devices.conf.ts`
-on both machines. Transfer its `alice-friend-code` baton as above.
+For the separate calls run, set the same roles and fresh directories,
+then run `pnpm exec wdio run e2e/app/wdio.cross-devices.conf.ts` on both
+machines. It has two parts, each with fresh identities. The first is a
+1:1 voice call each way: Alice calls, Bob answers, both show the call
+connected and Alice hangs up; then Bob calls and Alice declines.
+Transfer its `alice-friend-code` baton as above. The second is a
+community voice channel that both join, where Bob starts his webcam and
+Alice sees a decoded frame. Transfer its `community-invite` baton.
 Launch the Mac half from the owner's terminal with microphone access
-under TCC. Bob needs a microphone on Linux. The run uses voice only.
+under TCC. Bob needs a microphone and webcam on Linux. The Mac never
+opens a camera.
 
 ### Not in CI
 
