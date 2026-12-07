@@ -7,6 +7,7 @@
 
 import { browser, expect } from "@wdio/globals";
 import {
+  byText,
   gone,
   NET_WAIT_MS,
   resolveIntent,
@@ -17,7 +18,15 @@ import {
 import { inBuddy } from "../../../walk/nav.ts";
 import { isAlice, peer, step, user } from "../../cross.ts";
 import { DEADLINE_MS, PEER_PACE_MS, seeStamped, stamped } from "../../cross-latency.ts";
-import { type Peer, peerAcceptGroup, peerSendGroup, startFleet, stopFleet } from "../../fleet.ts";
+import {
+  type Peer,
+  peerAcceptGroup,
+  peerReviewed,
+  peerSendGroup,
+  startFleet,
+  stopFleet,
+} from "../../fleet.ts";
+import { appRoster, inviteGroupMember } from "../../group-journeys.ts";
 import { createGroup, friendRow, friendsView, openGroup } from "../../journeys.ts";
 import { befriendFleet } from "../../social.ts";
 
@@ -25,6 +34,11 @@ const GROUP = "Cross-device Group";
 const FROM_ALICE = "Alice in the cross-device group";
 const FROM_BOB = "Bob in the cross-device group";
 const FROM_CARA = "Cara in the cross-device group";
+const FIRST_CARA_POST_SEEN = "Bob saw Cara's first cross-device group post";
+const DEPARTURE_SEEN = "Bob saw Cara leave the cross-device group";
+const CARA_REJOINED = "Cara after rejoining the cross-device group";
+const BOB_REPLY = "Bob to Cara after she rejoined";
+const REPLY_SEEN = "Alice confirmed Cara received Bob's reply";
 
 const inviteCard = `article[aria-label="Invite to ${GROUP}"]`;
 const composer = `[role="combobox"][aria-label="Message ${GROUP}"]`;
@@ -104,4 +118,44 @@ describe("cross-device group DM of three", function () {
       return `saw ${peer}'s post (${alice}), posted, and saw Cara's (${cara})`;
     });
   }
+
+  step("group-cara-leaves", async () => {
+    if (isAlice) {
+      await see(FIRST_CARA_POST_SEEN);
+      await peerReviewed(fleet[0], ["group", "leave", groupId]);
+    } else {
+      await send(FIRST_CARA_POST_SEEN);
+    }
+    await appRoster(browser, GROUP, ["You", peer]);
+    return `saw only ${peer} and self on the roster after Cara left`;
+  });
+
+  step("group-cara-rejoins-and-posts", async () => {
+    if (isAlice) {
+      await see(DEPARTURE_SEEN);
+      await inviteGroupMember(browser, user, "Cara");
+      expect(await peerAcceptGroup(fleet[0], GROUP)).toBe(groupId);
+      // Cara accepts and posts without waiting for Bob to see Alice's roster grow.
+      await peerSendGroup(fleet[0], groupId, stamped(CARA_REJOINED));
+      const cara = await see(CARA_REJOINED);
+      await appRoster(browser, GROUP, ["You", peer, "Cara"]);
+      return `reinvited Cara and saw her back on the roster and posting (${cara})`;
+    }
+    await send(DEPARTURE_SEEN);
+    const cara = await see(CARA_REJOINED);
+    return `saw Cara's post from outside the friend list after she rejoined (${cara})`;
+  });
+
+  step("group-cara-receives-bobs-reply", async () => {
+    if (isAlice) {
+      const bob = await see(BOB_REPLY);
+      await caraReceived(fleet[0], groupId, BOB_REPLY);
+      await send(REPLY_SEEN);
+      return `saw Bob's reply (${bob}) and confirmed Cara received it`;
+    }
+    await send(BOB_REPLY);
+    await byText(browser, message(BOB_REPLY), BOB_REPLY, NET_WAIT_MS);
+    const confirmed = await see(REPLY_SEEN);
+    return `posted a reply to Cara and saw Alice's confirmation (${confirmed})`;
+  });
 });

@@ -22,17 +22,40 @@
 import { execFileSync } from "node:child_process";
 import { multiRemoteBrowser } from "@wdio/globals";
 import type { Browser } from "webdriverio";
-import { NET_WAIT_MS, WAIT_MS, press, shown, switchTo, waitForHandle, waitUntil } from "../../../walk/helpers.ts";
+import {
+  NET_WAIT_MS,
+  press,
+  shown,
+  switchTo,
+  WAIT_MS,
+  waitForHandle,
+  waitUntil,
+} from "../../../walk/helpers.ts";
 import { BUDDY } from "../../../walk/nav.ts";
-import { acceptRequest, createIdentity, friendCode, friendRow, newUser, openChat, pendingRequest, requestFriend, type User } from "../../journeys.ts";
+import { call, connected, rings } from "../../call-journeys.ts";
+import {
+  acceptRequest,
+  createIdentity,
+  friendCode,
+  friendRow,
+  newUser,
+  openChat,
+  pendingRequest,
+  requestFriend,
+} from "../../journeys.ts";
 
-const app = (name: "alice" | "bob" | "carol"): Browser => multiRemoteBrowser.getInstance(name) as unknown as Browser;
+const app = (name: "alice" | "bob" | "carol"): Browser =>
+  multiRemoteBrowser.getInstance(name) as unknown as Browser;
 
 /** The pid of the app whose driver listens on `b`'s port. */
 function pidOf(b: Browser): number {
   const port = b.options.port;
   if (!port) throw new Error("the session has no port");
-  const out = execFileSync("lsof", ["-nP", `-iTCP:${port}`, "-sTCP:LISTEN", "-t"], { encoding: "utf8" }).trim().split("\n")[0];
+  const out = execFileSync("lsof", ["-nP", `-iTCP:${port}`, "-sTCP:LISTEN", "-t"], {
+    encoding: "utf8",
+  })
+    .trim()
+    .split("\n")[0];
   const pid = Number(out);
   if (!Number.isInteger(pid) || pid <= 0) throw new Error(`no process listens on port ${port}`);
   return pid;
@@ -41,38 +64,9 @@ function pidOf(b: Browser): number {
 /** The toasts `b`'s buddy list shows. */
 async function toasts(b: Browser): Promise<string[]> {
   await switchTo(b, BUDDY);
-  return (await b.execute(() => Array.from(document.querySelectorAll(".toast-item")).map((t) => (t.textContent ?? "").trim()))) as string[];
-}
-
-/** What `b`'s current window says when a call does not start: its alerts, statuses and toasts. */
-async function windowSays(b: Browser): Promise<string> {
   return (await b.execute(() =>
-    Array.from(document.querySelectorAll("[role=alert], [role=status], .toast-item"))
-      .map((el) => el.textContent?.trim() ?? "")
-      .filter(Boolean)
-      .join(" | "),
-  )) as string;
-}
-
-/** In the DM window `b` is on, start a voice call with `peer`. */
-async function call(b: Browser, peer: User): Promise<void> {
-  await press(b, await shown(b, `[aria-label="Start voice call with ${peer.displayName}"]`, NET_WAIT_MS));
-}
-
-/** `b`'s buddy list shows the incoming-call modal from `from`. */
-async function rings(b: Browser, from: User, timeout = NET_WAIT_MS): Promise<void> {
-  await switchTo(b, BUDDY);
-  const modal = await shown(b, ".incoming-call-modal", timeout).catch(async () => {
-    throw new Error(`no incoming call from ${from.displayName} rang; the buddy list says: ${(await windowSays(b)) || "nothing"}`);
-  });
-  await waitUntil(async () => (await modal.getText()).includes(from.displayName), WAIT_MS, `the ringing call is not from ${from.displayName}`);
-}
-
-/** Wait for the active call panel in the current window. */
-async function connected(b: Browser): Promise<void> {
-  await shown(b, ".active-call-panel", NET_WAIT_MS).catch(async () => {
-    throw new Error(`the call never connected; the window says: ${(await windowSays(b)) || "nothing"}`);
-  });
+    Array.from(document.querySelectorAll(".toast-item")).map((t) => (t.textContent ?? "").trim())
+  )) as string[];
 }
 
 describe("a call ends with the peer unreachable, the peer can be called again, a third caller hears busy", function () {
@@ -94,8 +88,15 @@ describe("a call ends with the peer unreachable, the peer can be called again, a
   });
 
   it("creates the three users; bob and carol are alice's friends", async () => {
-    await Promise.all([createIdentity(app("alice"), alice), createIdentity(app("bob"), bob), createIdentity(app("carol"), carol)]);
-    for (const [b, user] of [[app("bob"), bob], [app("carol"), carol]] as const) {
+    await Promise.all([
+      createIdentity(app("alice"), alice),
+      createIdentity(app("bob"), bob),
+      createIdentity(app("carol"), carol),
+    ]);
+    for (const [b, user] of [
+      [app("bob"), bob],
+      [app("carol"), carol],
+    ] as const) {
       const hello = `call test from ${user.displayName}`;
       await requestFriend(b, user, await friendCode(app("alice")), hello);
       await pendingRequest(app("alice"), hello);
@@ -108,8 +109,8 @@ describe("a call ends with the peer unreachable, the peer can be called again, a
   it("alice calls bob and bob answers", async () => {
     await openChat(app("bob"), alice.displayName);
     await openChat(app("alice"), bob.displayName);
-    await call(app("alice"), bob);
-    await rings(app("bob"), alice);
+    await call(app("alice"), bob.displayName);
+    await rings(app("bob"), alice.displayName);
     await press(app("bob"), await shown(app("bob"), ".incoming-call-accept"));
     await connected(app("alice"));
     await waitForHandle(app("bob"), (h) => h.startsWith("chat-"), WAIT_MS);
@@ -117,10 +118,17 @@ describe("a call ends with the peer unreachable, the peer can be called again, a
 
   it("carol calls alice during the call and is told busy", async () => {
     await openChat(app("carol"), alice.displayName);
-    await call(app("carol"), alice);
-    await waitUntil(async () => (await toasts(app("carol"))).some((t) => t.includes("Call declined: busy")), NET_WAIT_MS, "carol was never told busy");
+    await call(app("carol"), alice.displayName);
+    await waitUntil(
+      async () => (await toasts(app("carol"))).some((t) => t.includes("Call declined: busy")),
+      NET_WAIT_MS,
+      "carol was never told busy"
+    );
     // Alice's call with bob is untouched.
-    await switchTo(app("alice"), (await app("alice").getWindowHandles()).find((h) => h.startsWith("chat-")) ?? "");
+    await switchTo(
+      app("alice"),
+      (await app("alice").getWindowHandles()).find((h) => h.startsWith("chat-")) ?? ""
+    );
     await connected(app("alice"));
   });
 
@@ -128,12 +136,18 @@ describe("a call ends with the peer unreachable, the peer can be called again, a
     const a = app("alice");
     const open = await a.getWindowHandles();
     await press(a, await shown(a, '[aria-label="Pop out call"]'));
-    await a.switchToWindow(await waitForHandle(a, (h) => h.startsWith("call-") && !open.includes(h), WAIT_MS));
+    await a.switchToWindow(
+      await waitForHandle(a, (h) => h.startsWith("call-") && !open.includes(h), WAIT_MS)
+    );
     bobPid = pidOf(app("bob"));
     process.kill(bobPid, "SIGSTOP");
     await press(a, await shown(a, '[aria-label="Hang up"]'));
     // Local first (CE1 (d)): no wait on the frozen peer.
-    await waitUntil(async () => !(await a.getWindowHandles()).some((h) => h.startsWith("call-")), WAIT_MS, "the call window stayed open after Hang up with the peer unreachable");
+    await waitUntil(
+      async () => !(await a.getWindowHandles()).some((h) => h.startsWith("call-")),
+      WAIT_MS,
+      "the call window stayed open after Hang up with the peer unreachable"
+    );
   });
 
   it("bob, resumed, rings when alice calls again", async () => {
@@ -141,8 +155,8 @@ describe("a call ends with the peer unreachable, the peer can be called again, a
     bobPid = 0;
     const a = app("alice");
     await switchTo(a, (await a.getWindowHandles()).find((h) => h.startsWith("chat-")) ?? "");
-    await call(a, bob);
-    await rings(app("bob"), alice);
+    await call(a, bob.displayName);
+    await rings(app("bob"), alice.displayName);
     await press(app("bob"), await shown(app("bob"), ".incoming-call-decline"));
   });
 });

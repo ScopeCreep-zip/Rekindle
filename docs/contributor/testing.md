@@ -252,13 +252,14 @@ community channel and member list. On this revision, edit and delete
 run on channel posts. The group DM has three members, the minimum: the
 Mac half also starts a headless peer, Cara (`rekindled` driven by the
 `rekindle` CLI, as in `fleet.ts`), and Alice, Bob and Cara each see the
-others' posts.
+others' posts. Cara then leaves and rejoins. Bob and Cara exchange
+messages without a friendship between them.
 
-For the separate voice and Bob webcam run, set the same roles and fresh
+For the separate 1:1 voice run, set the same roles and fresh
 directories, then run `pnpm exec wdio run e2e/app/wdio.cross-devices.conf.ts`
-on both machines. Transfer its `community-invite` baton as above.
+on both machines. Transfer its `alice-friend-code` baton as above.
 Launch the Mac half from the owner's terminal with microphone access
-under TCC. Bob needs a microphone and webcam on Linux.
+under TCC. Bob needs a microphone on Linux. The run uses voice only.
 
 ### Not in CI
 
