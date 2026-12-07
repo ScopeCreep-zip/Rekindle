@@ -430,10 +430,14 @@ impl RecordPool {
                     ))
                 })
                 .collect();
+            // Before the node is ready a held write is never sent (it would
+            // only miss): only a budget's deadline is due, and the ready
+            // edge below makes everything held due at once.
+            let network_ready = *ready.borrow();
             let next_due = held
                 .into_iter()
                 .filter_map(|(key, own_writer, due, deadline)| {
-                    if own_writer || self.writable(&key) {
+                    if network_ready && (own_writer || self.writable(&key)) {
                         deadline.map_or(Some(due), |deadline| Some(due.min(deadline)))
                     } else {
                         deadline
@@ -479,7 +483,10 @@ impl RecordPool {
         }
     }
 
-    /// Re-push every held write that is due, one at a time.
+    /// Re-push every held write that is due, the slots side by side: at
+    /// the ready edge everything held is due at once, and one slot's set
+    /// never waits behind another's (each slot keeps its own queue; Veilid
+    /// bounds the sets in flight, `acquire_gated_set`).
     async fn repush_due(&self) {
         let now = Instant::now();
         let due: Vec<DuePush> = self
@@ -494,39 +501,45 @@ impl RecordPool {
                 budget: Arc::clone(&w.budget),
             })
             .collect();
-        for DuePush {
+        let mut pushes: futures::stream::FuturesUnordered<_> =
+            due.into_iter().map(|due| self.repush_one(due)).collect();
+        while futures::StreamExt::next(&mut pushes).await.is_some() {}
+    }
+
+    async fn repush_one(
+        &self,
+        DuePush {
             slot,
             data,
             writer,
             budget,
-        } in due
-        {
-            // Drain stops the re-push before its next write; what is left
-            // stays held.
-            if self.repush_stop.is_cancelled() {
-                return;
-            }
-            if budget.exhausted() {
-                self.finish_durable(&slot, &budget, Ok(SetOutcome::Unconfirmed));
-                continue;
-            }
-            if !self.durable_is_current(&slot.0, slot.1, &budget) {
-                continue;
-            }
-            // No writer of its own and not held writable (yet):
-            // `wake_held` re-schedules it.
-            if budget.scoped.is_none() && writer.is_none() && !self.writable(&slot.0) {
-                continue;
-            }
-            let mode = WriteMode::Repush(Arc::clone(&budget));
-            let pushed = if let Some(scoped) = &budget.scoped {
-                self.submit_write(scoped.lease, slot.1, data, writer, mode)
-                    .await
-            } else {
-                self.push_held(&slot, data, writer, mode).await
-            };
-            self.finish_durable(&slot, &budget, pushed);
+        }: DuePush,
+    ) {
+        // Drain stops the re-push before a write starts; what is left stays
+        // held.
+        if self.repush_stop.is_cancelled() {
+            return;
         }
+        if budget.exhausted() {
+            self.finish_durable(&slot, &budget, Ok(SetOutcome::Unconfirmed));
+            return;
+        }
+        if !self.durable_is_current(&slot.0, slot.1, &budget) {
+            return;
+        }
+        // No writer of its own and not held writable (yet): `wake_held`
+        // re-schedules it.
+        if budget.scoped.is_none() && writer.is_none() && !self.writable(&slot.0) {
+            return;
+        }
+        let mode = WriteMode::Repush(Arc::clone(&budget));
+        let pushed = if let Some(scoped) = &budget.scoped {
+            self.submit_write(scoped.lease, slot.1, data, writer, mode)
+                .await
+        } else {
+            self.push_held(&slot, data, writer, mode).await
+        };
+        self.finish_durable(&slot, &budget, pushed);
     }
 
     async fn push_held(

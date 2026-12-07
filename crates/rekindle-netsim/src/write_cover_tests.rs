@@ -186,6 +186,7 @@ async fn write_cover_timeout_landed_without_resend() {
 async fn write_cover_durable_reply_loss_exhausts_confirmation_budget() {
     let (sim, nodes) = Netsim::nodes(2, 604);
     let _pump = sim.start();
+    crate::tests::until_ready(&sim, 0).await;
     let (pool, lease, key) = record(&nodes[0]).await;
     let mut settled = pool.settled();
     sim.net.inner.lock().nodes[0].write_fault = Some(WriteFault::LoseAllReplies);
@@ -206,6 +207,7 @@ async fn write_cover_durable_reply_loss_exhausts_confirmation_budget() {
 async fn write_cover_durable_caller_timeout_keeps_the_attempt() {
     let (sim, nodes) = Netsim::nodes(2, 605);
     let _pump = sim.start();
+    crate::tests::until_ready(&sim, 0).await;
     let (pool, lease, key) = record(&nodes[0]).await;
     stall(&sim);
     let mut settled = pool.settled();
@@ -229,6 +231,7 @@ async fn write_cover_durable_caller_timeout_keeps_the_attempt() {
 async fn write_cover_durable_elapsed_budget_keeps_the_attempt_until_it_settles() {
     let (sim, nodes) = Netsim::nodes(2, 606);
     let _pump = sim.start();
+    crate::tests::until_ready(&sim, 0).await;
     let (pool, lease, key) = record(&nodes[0]).await;
     let mut settled = pool.settled();
     sim.fault(Fault::WriteStalls {

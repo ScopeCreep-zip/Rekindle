@@ -18,8 +18,10 @@
 //! Plan KA1 (amends VU decision 7, D4): the inspect-and-fetch covers only
 //! the subkeys no armed watch of this node covers; a watched subkey's
 //! changes arrive through its watch, so the keepalive never inspects a
-//! watched subkey. A separate watch timer handles stalled notifications.
-//! The keepalive skips records the Host marked immutable
+//! watched subkey: a lost push comes back through Veilid's own fallback
+//! inspection (30 s doubling to `max_watch_inspect_interval_ms`, 0.5.8
+//! `outbound_watch_state.rs:7`, `:151-168`). The keepalive skips records
+//! the Host marked immutable
 //! (`RecordPort::mark_immutable`: the anchor after its GenesisCert, a sealed
 //! DFLT(1) page, ADR 0011). The `Hold` re-open runs for every record.
 //!

@@ -102,15 +102,15 @@ impl RecordPool {
             .get_mut(key)
             .ok_or(PortError::LeaseNotHeld(id.0))?
             .mutability = Mutability::Immutable;
-        self.watch_activity.lock().remove(key);
         Ok(())
     }
 
     /// The leased record's subkeys no armed watch of this node covers: all
     /// of them while the record is unwatched or Veilid has not accepted its
     /// watch, none when an armed watch covers every subkey. An armed watch
-    /// covers changes for those subkeys. The watch silence check runs
-    /// separately from keepalive. An immutable record has none.
+    /// delivers each change to its subkeys (0.5.8 `storage_manager/watch_value.rs:2080`
+    /// `inbound_value_changed`), so nothing app-side inspects those (D4,
+    /// plan KA1 amending VU decision 7). An immutable record has none.
     ///
     /// # Errors
     /// The lease is not held.
@@ -138,29 +138,20 @@ impl RecordPool {
                 // The bool records only that the desired watch state was
                 // accepted locally, never that a node granted it (V20), so it
                 // is not read: a refused watch shows up as a dead-watch update.
-                let result = self
-                    .run("dht watch", move |backend| async move {
-                        backend.watch(&k, Some(&set), None, None).await
-                    })
-                    .await
-                    .map(drop)
-                    .map_err(|e| to_port(&e));
-                if result.is_ok() {
-                    self.start_watch_inspect(key);
-                } else {
-                    self.watch_activity.lock().remove(key);
-                }
-                result
-            }
-            WatchPlan::Cancel => {
-                self.watch_activity.lock().remove(key);
-                self.run("dht cancel watch", move |backend| async move {
-                    backend.cancel_watch(&k, None).await
+                self.run("dht watch", move |backend| async move {
+                    backend.watch(&k, Some(&set), None, None).await
                 })
                 .await
                 .map(drop)
                 .map_err(|e| to_port(&e))
             }
+            WatchPlan::Cancel => self
+                .run("dht cancel watch", move |backend| async move {
+                    backend.cancel_watch(&k, None).await
+                })
+                .await
+                .map(drop)
+                .map_err(|e| to_port(&e)),
         }
     }
 
@@ -179,13 +170,6 @@ impl RecordPool {
             value: change.value.clone(),
         };
         self.note_report(change);
-        if report.watch_died {
-            self.watch_activity.lock().remove(&name);
-        } else if change.count != super::changed::READ_CHANGE_COUNT
-            && change.subkeys.iter().any(|subkey| watched.contains(subkey))
-        {
-            self.note_watch_activity(&name);
-        }
         if !report.held || !report.watch_died || watched.is_empty() {
             return report;
         }

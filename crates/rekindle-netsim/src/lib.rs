@@ -59,7 +59,7 @@ use std::sync::Arc;
 use rekindle_records::port::{PortEvent, PortSet, RecordValue};
 use tokio::sync::mpsc;
 
-pub use attach::ATTACH_STEP;
+pub use attach::{ATTACH_STEP, READY_ROUND_TRIP};
 pub use busy::{db_call, db_queued, on_sim_thread, DbCall};
 pub use clock::{SimClock, SimRandom, SIM_EPOCH_MS};
 pub use faults::{Fault, Records, Writes};
@@ -453,6 +453,3 @@ async fn settle(net: &Network) {
 
 #[cfg(test)]
 mod write_cover_tests;
-
-#[cfg(test)]
-mod watch_stall_tests;

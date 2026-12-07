@@ -110,8 +110,6 @@ pub(crate) struct NodeSlot {
     #[cfg(test)]
     pub write_fault: Option<crate::write_cover_tests::WriteFault>,
     #[cfg(test)]
-    pub stall_watch_catchup: bool,
-    #[cfg(test)]
     pub peak_record_sets: HashMap<String, u32>,
     pub app_sets_at: HashMap<(String, u32), u64>,
     /// Of [`Self::app_sets`], those that asked for the local copy again at
@@ -179,8 +177,6 @@ impl NodeSlot {
             app_sets: 0,
             #[cfg(test)]
             write_fault: None,
-            #[cfg(test)]
-            stall_watch_catchup: false,
             #[cfg(test)]
             peak_record_sets: HashMap::new(),
             app_sets_at: HashMap::new(),

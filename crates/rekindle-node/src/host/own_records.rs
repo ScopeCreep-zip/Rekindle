@@ -249,6 +249,19 @@ impl OwnRecords {
             tracing::warn!("own records: the profile or the mailbox was not published");
             return Some(Err("the profile or the mailbox could not be written".into()));
         }
+        // Held means on the network: a write that missed is held by the
+        // pool until it lands (FC3's wait stays up until then).
+        let records: Vec<String> = [keys.profile, keys.friend_list, keys.mailbox]
+            .into_iter()
+            .flatten()
+            .chain(
+                self.prekey_lease
+                    .lock()
+                    .and_then(|lease| pool.key_of(lease)),
+            )
+            .collect();
+        stop.run_until_cancelled(super::own_records_landed::landed(pool, &records))
+            .await?;
         tracing::info!("own records held");
         Some(Ok(()))
     }
@@ -317,12 +330,7 @@ impl OwnRecords {
                         display_name.as_bytes().to_vec(),
                     )
                     .await?;
-                    if outcome.missed() {
-                        tracing::warn!(
-                            ?outcome,
-                            "own records: new profile not stored at consensus"
-                        );
-                    }
+                    super::own_records_landed::missed(&self.transport, &outcome, "new profile");
                     Ok((lease, key, owner))
                 },
             )
@@ -342,10 +350,9 @@ impl OwnRecords {
             };
             let publication = profile::publish_profile_fields(pool, &held.key, fields).await;
             match publication.fields {
-                Ok(outcome) if outcome.missed() => {
-                    tracing::warn!(?outcome, "own records: profile fields not all stored");
+                Ok(outcome) => {
+                    super::own_records_landed::missed(&self.transport, &outcome, "profile fields");
                 }
-                Ok(_) => {}
                 Err(e) => tracing::warn!(error = %e, "own records: profile fields not written"),
             }
             Some(publication.route_landed)
@@ -360,10 +367,9 @@ impl OwnRecords {
             return;
         }
         match profile::publish_device_list(pool, profile_key, list).await {
-            Ok(outcome) if outcome.missed() => {
-                tracing::warn!(?outcome, "own records: device list not stored at consensus");
+            Ok(outcome) => {
+                super::own_records_landed::missed(&self.transport, &outcome, "device list");
             }
-            Ok(_) => {}
             Err(e) => tracing::warn!(error = %e, "own records: device list not written"),
         }
     }
@@ -382,9 +388,11 @@ impl OwnRecords {
                 |key, owner| async move { friends::open_friend_list(pool, &key, &owner).await },
                 || async move {
                     let (lease, key, owner, outcome) = friends::create_friend_list(pool).await?;
-                    if outcome.missed() {
-                        tracing::warn!(?outcome, "own records: empty friend list not stored");
-                    }
+                    super::own_records_landed::missed(
+                        &self.transport,
+                        &outcome,
+                        "empty friend list",
+                    );
                     Ok((lease, key, owner))
                 },
             )
@@ -416,9 +424,7 @@ impl OwnRecords {
                         now_ms,
                     )
                     .await?;
-                    if outcome.missed() {
-                        tracing::warn!(?outcome, "own records: account header not stored");
-                    }
+                    super::own_records_landed::missed(&self.transport, &outcome, "account header");
                     Ok((record.lease(), record.record_key(), owner))
                 },
             )

@@ -319,6 +319,18 @@ impl RecordPool {
                 };
                 next.stop.clone()
             };
+            // A durable write is never sent before the node is ready: it
+            // would only miss. It settles `Offline` at once, unattempted,
+            // which hands it to the background re-push (`durable.rs`), and
+            // the re-push sends it at the ready edge.
+            if Self::pending_durable(state) && !*self.ready.borrow() {
+                let request = state.queue.lock().pending.take();
+                if let Some(request) = request {
+                    tracing::debug!("durable write held: network not ready");
+                    self.complete_write(key, request, Ok(SetOutcome::Offline));
+                }
+                continue;
+            }
             // Keep pending writes replaceable throughout the cooldown.
             let waited = history.wait(&stop).await;
             let request = {
@@ -361,6 +373,16 @@ impl RecordPool {
             };
             self.complete_write(key, request, result);
         }
+    }
+
+    /// Whether the subkey's pending write is a durable one.
+    fn pending_durable(state: &RecordWrites) -> bool {
+        state
+            .queue
+            .lock()
+            .pending
+            .as_ref()
+            .is_some_and(|next| matches!(next.mode, WriteMode::Initial(_) | WriteMode::Repush(_)))
     }
 
     fn complete_write(&self, key: &str, request: Request, result: Result<SetOutcome, PortError>) {

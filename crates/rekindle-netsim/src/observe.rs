@@ -134,6 +134,19 @@ impl Netsim {
             .unwrap_or(0)
     }
 
+    /// The most DHT operations node `node` had in flight at once since
+    /// [`Self::reset_dht_peak`]: each holds the node's cap
+    /// (`APP_DHT_CONCURRENCY`, Veilid's `max_concurrent_operations`).
+    #[must_use]
+    pub fn dht_peak(&self, node: usize) -> usize {
+        self.net.latency.peak(node)
+    }
+
+    /// Count node `node`'s [`Self::dht_peak`] afresh from now.
+    pub fn reset_dht_peak(&self, node: usize) {
+        self.net.latency.reset_peak(node);
+    }
+
     /// How many sets node `node`'s app has asked for, of any record.
     #[must_use]
     pub fn app_sets(&self, node: usize) -> u64 {

@@ -69,7 +69,6 @@ pub mod test_support;
 #[cfg(test)]
 mod tests;
 mod watch;
-mod watch_stall;
 mod write;
 
 /// Bound on compare-and-swap rounds for a read-merge-write whose write keeps
@@ -172,7 +171,6 @@ pub struct RecordPool {
     writes: Mutex<HashMap<(String, u32), Arc<write::RecordWrites>>>,
     write_random: Arc<dyn RandomSource>,
     rearm: Mutex<HashMap<String, watch::Rearm>>,
-    watch_activity: Mutex<watch_stall::WatchActivity>,
     /// Inspect seqs no forced get confirmed, per open record (`refetch.rs`,
     /// threat model D8).
     unconfirmed: Mutex<refetch::Unconfirmed>,
@@ -277,7 +275,6 @@ impl RecordPool {
             writes: Mutex::new(HashMap::new()),
             write_random,
             rearm: Mutex::new(HashMap::new()),
-            watch_activity: Mutex::new(HashMap::new()),
             unconfirmed: Mutex::new(refetch::Unconfirmed::default()),
             unarmed: Mutex::new(std::collections::HashSet::new()),
             held: Mutex::new(durable::HeldWrites::new()),
@@ -521,7 +518,6 @@ impl RecordPool {
             return;
         }
         self.rearm.lock().remove(name);
-        self.watch_activity.lock().remove(name);
         self.unconfirmed.lock().forget(name);
         self.unarmed.lock().remove(name);
         self.forget_handed(name);
@@ -552,7 +548,6 @@ impl RecordPool {
         self.drain();
         self.table.lock().clear();
         self.rearm.lock().clear();
-        self.watch_activity.lock().clear();
         self.unconfirmed.lock().clear();
         self.unarmed.lock().clear();
         self.handed.lock().clear();

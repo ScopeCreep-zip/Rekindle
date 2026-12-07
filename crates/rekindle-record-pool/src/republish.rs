@@ -200,15 +200,6 @@ impl RecordPool {
         self.republish.changed.notify_one();
     }
 
-    pub(super) fn has_republish(&self, key: &str) -> bool {
-        self.republish
-            .entries
-            .lock()
-            .range((key.to_owned(), 0)..)
-            .next()
-            .is_some_and(|((record, _), _)| record == key)
-    }
-
     /// Own writes being re-sent, by (record key, subkey).
     #[must_use]
     pub fn republishing(&self) -> Vec<(String, u32)> {
@@ -353,13 +344,7 @@ impl RecordPool {
             Ok(lease) => lease,
             Err(found) => return due.into_iter().map(|d| (d.done(false), found)).collect(),
         };
-        let mut subkeys: Vec<u32> = due.iter().map(|d| d.subkey).collect();
-        let stalled = self.stalled_watch(key);
-        if let Some((_, watched)) = &stalled {
-            subkeys.extend(watched);
-            subkeys.sort_unstable();
-            subkeys.dedup();
-        }
+        let subkeys: Vec<u32> = due.iter().map(|d| d.subkey).collect();
         let k = key.to_owned();
         // Get scope: the fanout a reader's get uses, counting
         // `get_value_count` holders, starting from nothing local (0.5.8
@@ -371,11 +356,6 @@ impl RecordPool {
                     .await
             })
             .await;
-        if let (Ok(report), Some((watch_lease, watched))) = (&report, stalled) {
-            self.note_watch_activity(key);
-            self.read_inspected(watch_lease, report, Some(&watched))
-                .await;
-        }
         let mut out = Vec::with_capacity(due.len());
         for d in due {
             let found = match &report {

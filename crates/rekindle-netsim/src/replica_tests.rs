@@ -127,6 +127,8 @@ async fn an_identical_re_push_below_consensus_stays_unchanged() {
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn a_durable_write_below_consensus_is_held_and_lands_on_the_re_push() {
     let (sim, nodes) = Netsim::nodes(3, 45);
+    let _pump = sim.start();
+    crate::tests::until_ready(&sim, 0).await;
     let pool = nodes[0].ports.records.start_session().unwrap();
     let (lease, key, _) = pool
         .create(&RecordSchema::Dflt { owner_subkeys: 2 }, None)

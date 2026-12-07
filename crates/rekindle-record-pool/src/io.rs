@@ -64,21 +64,6 @@ impl RecordPool {
         force_refresh: bool,
         publish: bool,
     ) -> Result<Option<RecordValue>, PortError> {
-        self.get_with_publish_floor(id, subkey, force_refresh, publish, None)
-            .await
-    }
-
-    /// Apply the local sequence captured by a stalled watch inspection
-    /// before publishing. Its unauthenticated claim can overstate the seq
-    /// the signed read actually returns.
-    pub(super) async fn get_with_publish_floor(
-        &self,
-        id: LeaseId,
-        subkey: u32,
-        force_refresh: bool,
-        publish: bool,
-        local: Option<u32>,
-    ) -> Result<Option<RecordValue>, PortError> {
         let (key, _) = self.lookup(id)?;
         let k = key.clone();
         let value = self
@@ -88,7 +73,7 @@ impl RecordPool {
             })
             .await
             .map_err(|e| to_port(&e))?;
-        if let Some(value) = value.as_ref().filter(|value| Some(value.seq) > local) {
+        if let Some(value) = value.as_ref() {
             self.hand_read(&key, subkey, value, publish);
         }
         Ok(value)
