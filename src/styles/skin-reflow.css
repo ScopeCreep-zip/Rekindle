@@ -5,7 +5,13 @@
  * none of the authored placement, tile or frame rules apply. The palette
  * is the pack's (its sheet's tokens); the art is each node's served piece at
  * its intrinsic size, in a box never smaller than 24 x 24 CSS px (WCAG 2.2
- * 2.5.8); one vertical scroll reveals every control and its focus ring. */
+ * 2.5.8); one vertical scroll reveals every control and its focus ring.
+ *
+ * The Host budgets this flow in CSS px (`rekindle-skin`'s
+ * `skin_tree/reflow_rows_size.rs`), and the sizes below mirror its
+ * constants. They are written in px, never rem: the app's root font is
+ * 12 px (`global.css`), so a rem here is 12 px, not the 16 px the budget
+ * counts, and every rem-sized box laid at three quarters of its budget. */
 @layer components {
   /* The frame: the window's edge in the pack's tokens, its resize grips
    * and the scrolling body. */
@@ -151,9 +157,12 @@
     align-items: flex-end;
   }
 
+  /* The composer field (`EDIT`): its basis, and its block size is the
+   * textarea's two rows (rows=2: 2 x 18 px lines, 6 px padding and a 1 px
+   * border each side), so the field never lays taller than its budget. */
   .skin-reflow [data-skin-role="slot:chatEdit"] {
-    flex: 1 1 10rem;
-    min-block-size: 3rem;
+    flex: 1 1 160px;
+    min-block-size: 50px;
   }
 
   .skin-reflow [data-skin-role="slot:typingNotice"] {
@@ -203,7 +212,7 @@
     flex: 1 1 0;
     flex-direction: column;
     align-items: stretch;
-    min-block-size: 6rem;
+    min-block-size: 96px; /* CONTENT_MIN */
   }
 
   /* A native view's slot (the transcript) is a column its shell part
@@ -230,8 +239,8 @@
    * only below that. */
   .skin-reflow [data-skin-role="slot:chatArea"] > .skin-slot-mount > .chat-message-area {
     flex: 1 1 auto;
-    block-size: 4rem;
-    min-block-size: 4rem;
+    block-size: 64px; /* TRANSCRIPT_MINIMUM (shape/sizing.rs) */
+    min-block-size: 64px;
   }
 
   .skin-reflow [data-skin-role="slot:chatArea"] > .skin-slot-mount:has(> .chat-message-area) {
@@ -296,7 +305,7 @@
   }
 
   .skin-reflow .community-main {
-    min-block-size: 12rem;
+    min-block-size: 144px;
   }
 
   /* A node's served art, at its intrinsic size, centred in its target. */
@@ -312,7 +321,7 @@
   /* An Info launcher retains its full image inside the Host's worded
    * target. Its words still size the target and name it for accessibility. */
   .skin-reflow [data-skin-role="slot:chatSend"][data-reflow-art] {
-    min-block-size: clamp(24px, var(--reflow-art-h), 3rem);
+    min-block-size: clamp(24px, var(--reflow-art-h), 36px);
     background-size: auto min(100%, var(--reflow-art-h));
   }
 
@@ -462,7 +471,7 @@
     position: static;
     inset: auto;
     flex: 1 1 auto;
-    min-block-size: 10rem;
+    min-block-size: 160px; /* VIEW_MIN */
   }
 
   /* A node with neither art nor a label of its own: the Host's flow label. */
@@ -491,7 +500,7 @@
 
   /* The pack's drag strip stays the window's grip, the width the title band leaves. */
   .skin-reflow [data-skin-role="drag"] {
-    flex: 1 1 4rem;
+    flex: 1 1 64px; /* DRAG_BASIS */
     min-block-size: 24px;
   }
 
