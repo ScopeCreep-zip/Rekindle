@@ -14,13 +14,17 @@ impl<D: OutboxDeps> Outbox<D> {
     /// attempts (the backoff resumes where it was if this one fails too),
     /// and wake the engine; how many rows moved. A row that already landed
     /// (`sent`, awaiting its ack) keeps its re-ask: the peer holds it.
+    /// A queued attempt already in flight sees this wake if it defers.
     ///
     /// # Errors
     /// The storage failed.
     pub async fn bring_forward(&self, kind: StreamKind, scope: &str) -> Result<usize, OutboxError> {
+        let stream = kind.stream(scope);
+        let _schedule = self.attempting.schedule.lock().await;
+        self.attempting.wake_stream(&stream);
         let now = self.now();
         let mut moved = 0;
-        for row in self.deps.stream_rows(&kind.stream(scope)).await? {
+        for row in self.deps.stream_rows(&stream).await? {
             if row.state != SendState::Queued || row.next_at <= now {
                 continue;
             }
