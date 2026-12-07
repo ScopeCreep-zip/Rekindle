@@ -74,7 +74,7 @@ rekindle-voice = { path = "../crates/rekindle-voice" }
 # rekindle-cli and rekindle-node); waves migrate services through
 # transport flow by flow.
 async-trait = "0.1"
-ed25519-dalek = "2"
+ed25519-dalek = "3"
 futures.workspace = true
 rekindle-transport = { path = "../crates/rekindle-transport" }
 
@@ -86,7 +86,7 @@ notify-rust = "4"
 # The panic shortcut on a Wayland session (plan E7.1, `portal_shortcuts.rs`):
 # the GlobalShortcuts portal over the session bus. The same zbus 5 notify-rust
 # already brings in; no new crate.
-zbus = "5"
+zbus = "6"
 # tauri-plugin-window-state removed — causes infinite windowDidMove loop on macOS
 # with prevent_exit(), see tauri#11489
 
@@ -112,12 +112,12 @@ tracing-subscriber = { workspace = true }
 # conflicts with veilid-core 0.5.3's sqlite chain). package-renamed so all
 # `tokio_rusqlite::` references compile unchanged.
 argon2 = "0.6"
-base64 = "0.22"
+base64 = "0.23"
 blake3 = "1"
 hex = "0.4"
 image = { version = "0.25", default-features = false, features = [ "webp", "png", "jpeg", "gif" ] }
 indexmap = "2"
-rand = "0.8"
+rand = "0.10"
 regex = "1"
 tokio_rusqlite = { package = "rekindle-asql", path = "../crates/rekindle-asql" }
 uuid = { version = "1", features = [ "v4" ] }
@@ -127,14 +127,14 @@ zeroize = "1"
 # pairing flow. SVG output keeps the frontend dep-free (it just
 # `innerHTML`s the string into a <div>), per "all business logic in
 # Rust" CLAUDE.md guidance.
-qrcode = { version = "0.14", default-features = false, features = [ "svg" ] }
+qrcode = { version = "0.15", default-features = false, features = [ "svg" ] }
 # Architecture §17.2 quiet hours — IANA timezone database for DST-aware
 # local-time computation. The previous schema stored a static UTC
 # offset which silently broke twice a year; chrono-tz resolves the
 # correct offset for any (zone, instant) pair so the resolver in
 # `is_quiet_hours_active` honors DST transitions automatically.
 chrono = { version = "0.4", default-features = false, features = [ "clock", "std" ] }
-chrono-tz = "0.9"
+chrono-tz = "0.10"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # Host-app AVCapture authorization (platform.rs) — WKWebView mints its

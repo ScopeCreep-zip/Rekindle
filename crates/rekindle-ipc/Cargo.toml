@@ -15,7 +15,7 @@ webdriver-test = [ "rekindle-types/webdriver-test" ]
 [dependencies]
 async-trait = "0.1"
 blake3 = "1"
-dirs = "6"
+dirs = "7"
 parking_lot = { workspace = true }
 postcard = { version = "1", default-features = false, features = [ "use-std" ] }
 rekindle-events = { path = "../rekindle-events" }

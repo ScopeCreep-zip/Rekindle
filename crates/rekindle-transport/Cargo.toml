@@ -61,12 +61,12 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 
 # Crypto
-aes-gcm = "0.10"
+aes-gcm = "0.11"
 blake3 = "1"
-ed25519-dalek = { version = "2", features = [ "rand_core", "zeroize" ] }
-hkdf = "0.12"
+ed25519-dalek = { version = "3", features = [ "rand_core", "zeroize" ] }
+hkdf = "0.13"
 rand = { workspace = true }
-sha2 = "0.10"
+sha2 = "0.11"
 zeroize = { version = "1", features = [ "derive" ] }
 
 # Data structures
@@ -76,7 +76,7 @@ parking_lot = { workspace = true }
 
 # The safety number's scannable form as a QR code (plan E2.3); matrix
 # only, no renderer: every frontend draws the modules itself.
-qrcode = { version = "0.14", default-features = false }
+qrcode = { version = "0.15", default-features = false }
 
 # Identity generation
 uuid = { version = "1", features = [ "v4", "v7", "fast-rng" ] }
