@@ -262,9 +262,8 @@ impl InboundLiveness {
         self.ahead.remove(peer);
     }
 
-    /// Friend `peer`'s DM chain showed a new entry at `now` (its watch
-    /// fired): ahead of their hints unless one arrived within
-    /// [`HINT_WINDOW`].
+    /// Friend `peer`'s DM chain showed at `now` an entry no hint carried:
+    /// ahead of their hints unless one arrived within [`HINT_WINDOW`].
     pub fn chain_changed(&mut self, peer: &str, now: Instant) {
         let hinted = self
             .hints
@@ -273,6 +272,27 @@ impl InboundLiveness {
         if !hinted {
             self.ahead.entry(peer.to_owned()).or_insert(now);
         }
+    }
+
+    /// Friend `peer`'s chain brought us at `now` an entry we had not
+    /// received by message, sent `sent_age` before by their clock (plan
+    /// RV1 refined, the 2026-12-06 tally: 46 of 47 chain-ahead rotations
+    /// followed a report of entries already held). Only the entry is
+    /// evidence, never the report that named it: a watch change, Veilid's
+    /// reconcile or fallback inspection, a watch re-arm or the pool's own
+    /// read of entries a hint already brought applies nothing. It counts
+    /// when it was sent while the route was old enough for the friend to
+    /// hold its blob ([`REPORT_ROTATE_AGE`]) and reached us through the
+    /// chain within [`HINT_WINDOW`] of its sending, its hint's deadline:
+    /// an older one came by a late DHT path (a fallback inspection, a
+    /// catch-up after our network returned), which says nothing about the
+    /// route. Its hint may still arrive and clear it ([`Self::hinted`]).
+    pub fn chain_entry(&mut self, peer: &str, sent_age: Duration, now: Instant) {
+        let route_age = now.saturating_duration_since(self.came_up);
+        if sent_age > HINT_WINDOW || route_age < REPORT_ROTATE_AGE.saturating_add(sent_age) {
+            return;
+        }
+        self.chain_changed(peer, now);
     }
 
     /// Whether a friend's DM chain has run ahead of its hints at `now`: an

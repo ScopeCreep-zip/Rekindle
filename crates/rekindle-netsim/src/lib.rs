@@ -37,6 +37,7 @@ mod routes;
 mod sleep;
 mod trace;
 mod watch_census;
+mod write_faults;
 
 #[cfg(test)]
 mod attach_tests;

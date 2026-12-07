@@ -21,17 +21,27 @@ use super::{Outbox, DEADLINE_REASON, KEY_DID_NOT_ARRIVE};
 use crate::deps::{AttemptOutcome, OutboxDeps, OutboxError, OutboxRow, RowUpdate};
 use crate::stream::StreamKind;
 
-/// The streams with an attempt running.
+/// The streams with an attempt running and the wakes observed during each run.
 #[derive(Default)]
-pub(crate) struct Attempting(Mutex<BTreeSet<String>>);
+pub(crate) struct Attempting {
+    generations: Mutex<BTreeMap<String, u64>>,
+    /// Serialize bringing rows forward with storing queued deferrals.
+    pub(super) schedule: tokio::sync::Mutex<()>,
+}
 
 impl Attempting {
     pub(crate) fn streams(&self) -> BTreeSet<String> {
-        self.0.lock().clone()
+        self.generations.lock().keys().cloned().collect()
+    }
+
+    pub(super) fn wake_stream(&self, stream: &str) {
+        if let Some(generation) = self.generations.lock().get_mut(stream) {
+            *generation += 1;
+        }
     }
 
     fn release(&self, stream: &str) {
-        self.0.lock().remove(stream);
+        self.generations.lock().remove(stream);
     }
 }
 
@@ -41,6 +51,13 @@ pub(crate) struct Run<'a> {
     stream: String,
     rows: Vec<OutboxRow>,
     attempting: &'a Attempting,
+}
+
+impl Run<'_> {
+    fn wake_generation(&self) -> u64 {
+        // The claim stays in the map until this run drops it.
+        self.attempting.generations.lock()[&self.stream]
+    }
 }
 
 impl Drop for Run<'_> {
@@ -65,17 +82,22 @@ impl<D: OutboxDeps> Outbox<D> {
         for row in self.select_due(due, self.now()).await? {
             streams.entry(row.stream.clone()).or_default().push(row);
         }
-        let mut claimed = self.attempting.0.lock();
+        let mut claimed = self.attempting.generations.lock();
         Ok(streams
             .into_iter()
-            .filter(|(stream, _)| claimed.insert(stream.clone()))
-            .map(|(stream, mut rows)| {
+            .filter_map(|(stream, mut rows)| {
+                let std::collections::btree_map::Entry::Vacant(entry) =
+                    claimed.entry(stream.clone())
+                else {
+                    return None;
+                };
+                entry.insert(0);
                 rows.sort_by_key(|row| row.stream_seq);
-                Run {
+                Some(Run {
                     stream,
                     rows,
                     attempting: &self.attempting,
-                }
+                })
             })
             .collect())
     }
@@ -100,6 +122,7 @@ impl<D: OutboxDeps> Outbox<D> {
     /// one write for them (E2.B F2); its chain appends go to its stream's
     /// appender, together. Then its stream is released and the pump woken.
     pub(crate) async fn attempt_run(&self, run: Run<'_>) -> Result<(), OutboxError> {
+        let wake_generation = run.wake_generation();
         // A prefix: the rows past the first that stayed behind were not
         // attempted and keep their schedule.
         let outcomes = self.deps.attempt_stream(&run.rows).await;
@@ -147,13 +170,38 @@ impl<D: OutboxDeps> Outbox<D> {
                 }
                 continue;
             }
-            self.settle_attempt(row, outcome, sent_at).await?;
+            if outcome == AttemptOutcome::Deferred && row.state == SendState::Queued {
+                self.defer_queued(&run, row, wake_generation, sent_at)
+                    .await?;
+            } else {
+                self.settle_attempt(row, outcome, sent_at).await?;
+            }
         }
         self.appends.hand(jobs, sent_at);
         self.appends.call(calls, sent_at);
         drop(run);
         self.wake();
         Ok(())
+    }
+
+    async fn defer_queued(
+        &self,
+        run: &Run<'_>,
+        row: &OutboxRow,
+        wake_generation: u64,
+        sent_at: i64,
+    ) -> Result<(), OutboxError> {
+        // Keep the generation check and schedule write together. A wake
+        // that acquires the lock later will see the stored backoff itself.
+        let _schedule = self.attempting.schedule.lock().await;
+        if run.wake_generation() != wake_generation {
+            return self
+                .deps
+                .reschedule_queued(&row.client_id, row.attempts.saturating_add(1), self.now())
+                .await;
+        }
+        self.settle_attempt(row, AttemptOutcome::Deferred, sent_at)
+            .await
     }
 
     /// Fail the rows past their deadline at `now` (a post that waited for

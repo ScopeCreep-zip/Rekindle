@@ -32,6 +32,7 @@ use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
 use super::HostGovernance;
+use crate::host::backend_hold::{self, HoldOutcome, HoldRefused};
 
 /// The request the review commits.
 fn re_enrol_request() -> IpcRequest {
@@ -72,14 +73,13 @@ struct HeldCommunity {
 }
 
 impl HostGovernance {
-    /// Raise the backend-originated `ReEnrolDevice` review, found in
-    /// `community`.
-    pub(super) async fn raise_re_enrol(&self, community: &str) {
+    /// Raise the device-wide backend-originated `ReEnrolDevice` review.
+    pub(super) async fn raise_re_enrol(&self) {
         let _re_enrol = self.ctx.device_re_enrol.lock().await;
         if self.require_no_held_re_enrol().is_err() {
             return;
         }
-        let raised = crate::host::backend_hold::raise(
+        let raised = backend_hold::raise(
             &self.ctx,
             re_enrol_request(),
             None,
@@ -88,9 +88,16 @@ impl HostGovernance {
         )
         .await;
         match raised {
-            Ok(()) => tracing::info!(community, "device re-enrolment review raised"),
+            Ok(HoldOutcome::Created) => tracing::info!("device re-enrolment review raised"),
+            Ok(HoldOutcome::Replaced) => tracing::info!("device re-enrolment review replaced"),
+            Ok(HoldOutcome::Unchanged) => {}
             Err(refused) => {
-                tracing::warn!(community, ?refused, "device re-enrolment review not raised");
+                let reason = match refused {
+                    HoldRefused::Locked => "identity locked",
+                    HoldRefused::Select(_) => "selection failed",
+                    HoldRefused::Gate(_) => "gate refused",
+                };
+                tracing::warn!(reason, "device re-enrolment review not raised");
             }
         }
     }
@@ -98,11 +105,10 @@ impl HostGovernance {
     /// [`Self::raise_re_enrol`] on `community`'s scope (from a sync path).
     pub(super) fn spawn_re_enrol_review(&self, community: &str) {
         let governance = self.clone();
-        let found = community.to_owned();
         self.ctx.community_scope(community).spawn_or_drop(
             "device re-enrolment review",
             async move {
-                governance.raise_re_enrol(&found).await;
+                governance.raise_re_enrol().await;
             },
         );
     }

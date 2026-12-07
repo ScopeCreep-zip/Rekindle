@@ -54,7 +54,8 @@ jobs:
             MPL-2.0,
             OpenSSL,
             BSL-1.0,
-            Unlicense
+            Unlicense,
+            BlueOak-1.0.0
           # caniuse-lite is browserslist's build-time browser-support data
           # (dev only: vite-plugin-solid > @babel/core > browserslist), under
           # CC-BY-4.0. It is never bundled into the shipped app, so the

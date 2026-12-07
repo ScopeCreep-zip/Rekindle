@@ -1,0 +1,49 @@
+#!/bin/sh
+# Refuse to publish personal data. For every commit this push would add:
+#   - each author, committer and Co-authored-by address must be a GitHub no-reply address
+#     (or GitHub's noreply@github.com), the same rule as CI's "No personal addresses" step;
+#   - no added line may contain your global git address or this machine's hostname.
+# The sensitive values are read at run time and never printed.
+# Enable once per clone: git config core.hooksPath scripts/git-hooks
+# (docs/contributor/development.md, Commit Identity).
+remote="$1"
+z=0000000000000000000000000000000000000000
+allowed='^([0-9]+\+)?[A-Za-z0-9-]+(\[bot\])?@users\.noreply\.github\.com$|^noreply@github\.com$'
+personal=$(git config --global user.email 2>/dev/null)
+host=$(scutil --get LocalHostName 2>/dev/null || hostname -s 2>/dev/null)
+fail=0
+while read -r lref lsha _rref rsha; do
+    [ "$lsha" = "$z" ] && continue
+    if [ "$rsha" = "$z" ]; then
+        set -- "$lsha" --not "--remotes=$remote"
+    else
+        set -- "$rsha..$lsha"
+    fi
+    bad=$(
+        {
+            git log --format='%h author %ae%n%h committer %ce' "$@"
+            git log --format='%h%x09%(trailers:key=Co-authored-by,valueonly,separator=%x09)' "$@" \
+                | awk -F'\t' '{ for (i = 2; i <= NF; i++) if (match($i, /<[^>]*>/)) print $1, "co-author", substr($i, RSTART + 1, RLENGTH - 2) }'
+        } | while read -r sha role addr; do
+            printf '%s\n' "$addr" | grep -qE "$allowed" || echo "  $sha $role"
+        done | sort -u
+    )
+    if [ -n "$bad" ]; then
+        echo "pre-push: $lref has commits whose address is not a GitHub no-reply address:" >&2
+        echo "$bad" >&2
+        fail=1
+    fi
+    for v in "$personal" "$host"; do
+        [ -n "$v" ] || continue
+        hits=$(git log -p --format='commit %h' "$@" \
+            | awk -v v="$v" 'BEGIN { v = tolower(v) } /^commit / { c = $2 } /^\+/ && index(tolower($0), v) { print "  " c }' \
+            | sort -u)
+        if [ -n "$hits" ]; then
+            echo "pre-push: $lref adds a line holding your personal address or hostname in:" >&2
+            echo "$hits" >&2
+            fail=1
+        fi
+    done
+done
+[ "$fail" -eq 0 ] || echo "pre-push: refused. See docs/contributor/development.md, Commit Identity." >&2
+exit "$fail"
