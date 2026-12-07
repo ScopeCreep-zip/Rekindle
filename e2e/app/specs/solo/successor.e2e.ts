@@ -80,7 +80,7 @@ describe("a re-created community is offered to its members", function () {
     expect(await row.getText()).toContain(PEERS_TOWN);
     await shot("follow-offered");
     await (await row.$("button=Follow")).click();
-    expect(await resolveIntent(browser, { passphrase: me.passphrase, appearMs: 5000 })).toBe("committed");
+    expect(await resolveIntent(browser, { passphrase: me.passphrase, appearMs: 5000, late: false })).toBe("committed");
     await waitUntil(
       async () => !(await (await browser.$(".pending-item*=moved to a new community")).isExisting()),
       NET_WAIT_MS,
@@ -102,7 +102,7 @@ describe("a re-created community is offered to its members", function () {
 
     await communitySettings(browser, "Overview");
     await (await byText(browser, ".modal-container button", "Re-create community")).click();
-    expect(await resolveIntent(browser, { passphrase: me.passphrase, appearMs: 5000 })).toBe("committed");
+    expect(await resolveIntent(browser, { passphrase: me.passphrase, appearMs: 5000, late: false })).toBe("committed");
     await byText(browser, ".modal-container .settings-value", "Re-created:", NET_WAIT_MS);
     await shot("recreated-in-settings");
 

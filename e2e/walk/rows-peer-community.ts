@@ -193,7 +193,7 @@ export const PEER_COMMUNITY_ROWS: Row[] = [
     title: "Member menu > Timeout 5 minutes",
     async run({ b, s, shot }) {
       await subItem(b, "Timeout", "5 minutes", s.communityName);
-      const outcome = await resolveIntent(b, { passphrase: s.passphrase, appearMs: 3000 });
+      const outcome = await resolveIntent(b, { passphrase: s.passphrase, appearMs: 3000, late: false });
       await shot();
       if (outcome !== "committed") throw new Error(`timeout intent ${outcome}`);
     },

@@ -7,6 +7,7 @@ import {
   configFile,
   DEFAULT_CONFIGS,
   parseArgs,
+  plan,
   SETS,
   select,
 } from "../../e2e/app/proof-select.ts";
@@ -80,4 +81,49 @@ test("a bad command line is refused", () => {
   assert.throws(() => parseArgs(["--spec"]), /--spec needs a value/);
   assert.throws(() => parseArgs(["--set", "everything"]), /no spec set named everything/);
   assert.throws(() => parseArgs(["--only", "x"]), /unknown option --only/);
+});
+
+test("a pattern may be written as the spec's file", () => {
+  for (const pattern of [
+    "friend-dm.e2e.ts",
+    "peers/friend-dm.e2e.ts",
+    "e2e/app/specs/peers/friend-dm.e2e.ts",
+    "./e2e/app/specs/peers/friend-dm.e2e.ts",
+  ])
+    assert.deepEqual(
+      select("peers", peers, parseArgs(["peers", "--spec", pattern])),
+      ["peers/friend-dm.e2e.ts"],
+      pattern
+    );
+});
+
+test("a run that would cover nothing is refused before it starts", () => {
+  const found = new Map([["peers", peers]]);
+  assert.throws(() => plan(parseArgs(["peers", "--spec", "friend"]), found), /matches no spec/);
+  assert.throws(
+    () => plan(parseArgs(["peers", "--spec", "friend-dm", "--spec", "nothing-*"]), found),
+    /--spec nothing-\* matches no spec/
+  );
+  assert.throws(() => plan(parseArgs(["peers"]), new Map([["peers", []]])), /no spec is selected/);
+});
+
+test("a set refuses a config it doesn't list", () => {
+  assert.throws(
+    () => select("native", ["native/a.e2e.ts"], parseArgs(["native", "--set", "network"])),
+    /set network has no specs for native/
+  );
+});
+
+test("the plan keeps the configs' order and each config's specs", () => {
+  const found = new Map([
+    ["peers", peers],
+    ["budget", ["budget/route-paused.e2e.ts"]],
+  ]);
+  assert.deepEqual(
+    plan(parseArgs(["budget", "peers", "--spec", "*-dm", "--spec", "route-*"]), found),
+    [
+      ["budget", ["budget/route-paused.e2e.ts"]],
+      ["peers", ["peers/friend-dm.e2e.ts"]],
+    ]
+  );
 });

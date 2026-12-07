@@ -184,7 +184,7 @@ export async function skinShown(b: Browser, href: string): Promise<void> {
     throw new Error(
       now.opening
         ? `the window never showed the applied skin: still hidden behind data-skin-opening (sheet ${now.href || "none"}); ${pipeline}`
-        : `the window never showed the applied skin (shows ${now.href || "no sheet"}); ${pipeline}`,
+        : `the window never showed the applied skin (shows ${now.href || "no sheet"})\n${pipeline}`,
     );
   });
 }

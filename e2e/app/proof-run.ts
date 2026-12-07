@@ -20,12 +20,12 @@
 //   pnpm test:app:proof                       solo, peers, native, budget (pnpm test:app's configs)
 //   pnpm test:app:proof devices devices-peers the cross-device configs
 //   pnpm test:app:proof --set network         the network proof's specs (proof-select.ts)
-//   pnpm test:app:proof peers --spec friend-dm --spec group-*   only the matching specs
+//   pnpm test:app:proof peers --spec friend-dm --spec 'group-*'   only the matching specs
 //   REKINDLE_PROOF_BASELINE=<sha> pnpm test:app:proof   also says whether a new failure's spec changed since <sha>
 //
 // The summary is printed last as one `[proof] summary {json}` line and kept
 // in e2e/app/out/proof/<run>/summary.json. Exit 0 unless a failure is new.
-// An interrupt (SIGINT or SIGTERM) stops the spec in flight with its app and
+// An interrupt (SIGINT, SIGTERM or SIGHUP) stops the spec in flight with its app and
 // fleet, and the summary of what finished is still written; the run then
 // exits 130.
 
@@ -42,7 +42,7 @@ import {
   rerunVerdict,
 } from "./proof-classify.ts";
 import type { Recorded } from "./proof-results.ts";
-import { configFile, parseArgs, select } from "./proof-select.ts";
+import { configFile, parseArgs, plan } from "./proof-select.ts";
 
 const APP = import.meta.dirname;
 const ROOT = path.resolve(APP, "..", "..");
@@ -138,8 +138,10 @@ async function attempt(config: string, spec: string, n: number, out: string): Pr
     REKINDLE_APP_RESULTS: results,
     ...(built ? { REKINDLE_APP_NO_BUILD: "1" } : {}),
   });
-  // The first run built the app (launcher.ts onPrepare); the rest reuse it.
-  built = true;
+  // The first run that got as far as a test built the app (launcher.ts
+  // onPrepare); the rest reuse it. A run with no test recorded may be a
+  // failed build, so the next one builds again.
+  if (existsSync(results)) built = true;
   const recorded: Recorded[] = existsSync(results)
     ? readFileSync(results, "utf8")
         .split("\n")
@@ -183,6 +185,8 @@ interface Summary {
   }[];
   newRepeated: { spec: string; changedSinceBaseline: boolean | null; failures: Failure[] }[];
   newIntermittent: { spec: string; changedSinceBaseline: boolean | null; failures: Failure[] }[];
+  /** A new failure whose reruns the interrupt cut short: failed, with no verdict yet. */
+  unfinished: { spec: string; reruns: boolean[]; failures: Failure[] }[];
 }
 
 /**
@@ -219,9 +223,16 @@ async function runSpec(
   }
   const changed = changedSince(spec);
   const passes: boolean[] = [];
-  for (let n = 1; n <= RERUNS && !interrupted; n++)
-    passes.push((await attempt(config, spec, n, out)).passed);
-  if (interrupted) return;
+  for (let n = 1; n <= RERUNS && !interrupted; n++) {
+    const rerun = await attempt(config, spec, n, out);
+    // A rerun the interrupt cut short has no result.
+    if (!interrupted) passes.push(rerun.passed);
+  }
+  if (interrupted) {
+    // The first failure is still reported, with the reruns that finished.
+    summary.unfinished.push({ spec: name, reruns: passes, failures: first.failures });
+    return;
+  }
   const outcome = rerunVerdict(passes);
   console.log(
     `[proof] ${name}: ${outcome} (reruns ${passes.map((p) => (p ? "pass" : "fail")).join(", ")})`
@@ -248,21 +259,23 @@ async function main(): Promise<void> {
     known: [],
     newRepeated: [],
     newIntermittent: [],
+    unfinished: [],
   };
+  // The whole run is decided before its first spec, so a mistake in the
+  // command stops it here and never after some configs have run.
   const selection = parseArgs(process.argv.slice(2));
-  process.on("SIGINT", interrupt);
-  process.on("SIGTERM", interrupt);
-  configs: for (const name of selection.configs) {
-    const config = configPath(name);
-    const found = await specsOf(config);
-    const chosen = new Set(select(name, found.map(specName), selection));
-    // A named set fixes the order; otherwise the config's own.
-    const order = [...chosen]
-      .map((s) => found.find((f) => specName(f) === s))
-      .filter((f) => f !== undefined);
-    for (const spec of order) {
+  const files = new Map<string, string[]>();
+  for (const name of selection.configs) files.set(name, await specsOf(configPath(name)));
+  const names = new Map([...files].map(([name, found]) => [name, found.map(specName)]));
+  const planned = plan(selection, names);
+  // wdio runs in its own session, so a closed terminal has to be passed on too.
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, interrupt);
+  configs: for (const [name, specs] of planned) {
+    const found = files.get(name) ?? [];
+    for (const wanted of specs) {
       if (interrupted) break configs;
-      await runSpec(config, spec, out, registry, summary);
+      const spec = found.find((f) => specName(f) === wanted);
+      if (spec !== undefined) await runSpec(configPath(name), spec, out, registry, summary);
     }
   }
   summary.interrupted = interrupted;
@@ -287,6 +300,10 @@ async function main(): Promise<void> {
   for (const r of summary.newIntermittent)
     console.log(
       `[proof]   new: intermittent ${r.spec} (needs a registry entry): ${r.failures.map((f) => `${f.test}: ${f.error.split("\n")[0]}`).join(" | ")}`
+    );
+  for (const r of summary.unfinished)
+    console.log(
+      `[proof]   new, reruns cut short ${r.spec}: ${r.failures.map((f) => `${f.test}: ${f.error.split("\n")[0]}`).join(" | ")}`
     );
   if (interrupted)
     console.log("[proof] interrupted: the summary covers only the specs that finished");

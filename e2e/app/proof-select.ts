@@ -5,7 +5,7 @@
 //   pnpm test:app:proof                      every spec of solo, peers, native, budget
 //   pnpm test:app:proof solo peers           those configs (`solo` is wdio.conf.ts)
 //   pnpm test:app:proof --set network        the network proof's specs, in its order
-//   pnpm test:app:proof peers --spec friend-dm --spec group-*
+//   pnpm test:app:proof peers --spec friend-dm --spec 'group-*'
 //                                            only the specs whose name matches
 
 /** pnpm test:app's configs, in its order. */
@@ -118,14 +118,20 @@ export function configFile(name: string): string {
 const short = (spec: string): string =>
   spec.slice(spec.lastIndexOf("/") + 1).replace(/\.e2e\.ts$/, "");
 
-/** Whether `pattern` (`*` stands for any text) matches the spec's short name or its full name. */
+/**
+ * Whether `pattern` (`*` stands for any text) matches the spec's short name
+ * or its name under e2e/app/specs. A pattern may be written as the file is
+ * (`e2e/app/specs/peers/friend-dm.e2e.ts`): the folder prefix and `.e2e.ts`
+ * are dropped before it is compared.
+ */
 function matchesPattern(spec: string, pattern: string): boolean {
-  const body = pattern
+  const plain = pattern.replace(/^(\.\/)?(e2e\/app\/)?(specs\/)?/, "").replace(/\.e2e\.ts$/, "");
+  const body = plain
     .split("*")
     .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
     .join(".*");
   const re = new RegExp(`^${body}$`);
-  return re.test(short(spec)) || re.test(spec) || re.test(spec.replace(/\.e2e\.ts$/, ""));
+  return re.test(short(spec)) || re.test(spec.replace(/\.e2e\.ts$/, ""));
 }
 
 /**
@@ -133,13 +139,14 @@ function matchesPattern(spec: string, pattern: string): boolean {
  * (`specs`, as names under e2e/app/specs): the named set's specs for that
  * config in the set's order, then only those a `--spec` pattern matches.
  *
- * @throws when the set names a spec the config doesn't have.
+ * @throws when the set doesn't list the config, or names a spec the config doesn't have.
  */
 export function select(config: string, specs: readonly string[], selection: Selection): string[] {
   let chosen = [...specs];
   if (selection.set !== null) {
     const wanted = SETS[selection.set].find(([name]) => configFile(name) === configFile(config));
-    chosen = (wanted?.[1] ?? []).map((name) => {
+    if (wanted === undefined) throw new Error(`set ${selection.set} has no specs for ${config}`);
+    chosen = wanted[1].map((name) => {
       const spec = specs.find((s) => short(s) === name);
       if (spec === undefined)
         throw new Error(`set ${selection.set} names ${name}, which ${config} doesn't run`);
@@ -148,4 +155,27 @@ export function select(config: string, specs: readonly string[], selection: Sele
   }
   if (selection.patterns.length === 0) return chosen;
   return chosen.filter((spec) => selection.patterns.some((p) => matchesPattern(spec, p)));
+}
+
+/**
+ * The whole run, decided before its first spec: each config with the specs
+ * it runs, in order. `found` gives each config's specs as its globs found
+ * them. A run that would cover nothing, or a pattern that names no spec, is
+ * a mistake in the command, never a run that passes with nothing proved.
+ *
+ * @throws when a `--spec` pattern matches no spec, or no spec is selected.
+ */
+export function plan(
+  selection: Selection,
+  found: ReadonlyMap<string, readonly string[]>
+): [config: string, specs: string[]][] {
+  const run = selection.configs.map(
+    (config) => [config, select(config, found.get(config) ?? [], selection)] as [string, string[]]
+  );
+  const all = run.flatMap(([, specs]) => specs);
+  for (const pattern of selection.patterns)
+    if (!all.some((spec) => matchesPattern(spec, pattern)))
+      throw new Error(`--spec ${pattern} matches no spec of ${selection.configs.join(", ")}`);
+  if (all.length === 0) throw new Error(`no spec is selected from ${selection.configs.join(", ")}`);
+  return run;
 }

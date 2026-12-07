@@ -13,6 +13,7 @@ import { machineState, refuseLockedSession } from "./machine.ts";
 import { recordResult } from "./proof-results.ts";
 import { shotAllWindows, shotsFor } from "./shots.ts";
 import { timingAfter, timingBefore, timingTest } from "./timing.ts";
+import { forgetLateReviews } from "../walk/helpers.ts";
 
 /** The driver's script bound per session (see `before`). */
 const SCRIPT_TIMEOUT_MS = 90_000;
@@ -80,6 +81,8 @@ export const base = {
   },
   // Each command's duration, printed when slow or timed out (timing.ts).
   beforeTest(test: { title: string; parent: string; file: string }) {
+    // A review left unanswered by the test before is not this test's to answer.
+    forgetLateReviews();
     // A session can lock mid-run: each test is refused once it does.
     refuseLockedSession(`before "${test.title}"`);
     timingTest(test.title);
