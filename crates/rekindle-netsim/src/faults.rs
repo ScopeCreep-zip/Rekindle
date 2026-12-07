@@ -3,11 +3,13 @@
 
 use std::num::NonZeroUsize;
 
-use rekindle_records::port::{RecordSchema, RouteClass};
+use rekindle_records::port::RouteClass;
 
 use super::{pair, toggle, Netsim, PortEvent};
-use crate::network::{Faults, LaggingGets, NetRecord};
+use crate::network::LaggingGets;
 use crate::records::GET_COUNT;
+
+pub use crate::write_faults::{Records, Writes};
 
 /// A fault to put in force (plan C9.3).
 #[derive(Debug, Clone)]
@@ -95,6 +97,14 @@ pub enum Fault {
     /// `send_envelope`, none bounded: Veilid 0.5.8 `rpc_processor/mod.rs:2196-2269`).
     /// The message is lost; only the sender's own deadline ends the send.
     SendHangs { node: usize, hangs: bool },
+    /// An app message to the node's routes takes `extra` longer on its way
+    /// once the first hop has taken it (a slow route's hops): the send has
+    /// returned (Veilid 0.5.8 `rpc_processor/mod.rs:2262-2320`), the
+    /// message arrives late. `None` ends it.
+    MessageDelays {
+        node: usize,
+        extra: Option<std::time::Duration>,
+    },
     /// The node's clock runs this far from simulated true time.
     ClockSkew { node: usize, ms: i64 },
     /// The node is a modified client: every set it makes of a subkey of
@@ -282,84 +292,6 @@ pub enum Fault {
     ReplicaChurn { key: String, count: usize },
 }
 
-/// Which of a node's sets [`Fault::WriteFails`] or [`Fault::WritePartial`]
-/// refuses: the network refusing that writer's sets, chosen by what they
-/// write.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum Writes {
-    /// Every set of this record.
-    Record(String),
-    /// Every set of this subkey in the records `record` selects (any
-    /// record when `None`): a record the node creates mid-scenario (a
-    /// joiner's member record) is covered before its key is known.
-    Subkey {
-        subkey: u32,
-        record: Option<Records>,
-    },
-}
-
-/// Which records a [`Writes::Subkey`] covers.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum Records {
-    /// This record only.
-    Key(String),
-    /// The records the writing node created with this many owner subkeys
-    /// and no members (`DFLT(n)`): a joiner's own member record is
-    /// `DFLT(8)`, and the channel, presence and other records it writes
-    /// are not.
-    CreatedDflt(u16),
-}
-
-impl Writes {
-    pub(crate) fn selects(
-        &self,
-        node: usize,
-        key: &str,
-        subkey: u32,
-        record: Option<&NetRecord>,
-    ) -> bool {
-        match self {
-            Self::Record(selected) => selected == key,
-            Self::Subkey {
-                subkey: selected,
-                record: of,
-            } => {
-                *selected == subkey
-                    && match of {
-                        None => true,
-                        Some(Records::Key(selected)) => selected == key,
-                        Some(Records::CreatedDflt(subkeys)) => record.is_some_and(|r| {
-                            r.creator == node
-                                && r.schema
-                                    == (RecordSchema::Dflt {
-                                        owner_subkeys: *subkeys,
-                                    })
-                        }),
-                    }
-            }
-        }
-    }
-}
-
-impl Faults {
-    /// How many replicas take `node`'s set of `key`/`subkey`: `None` when
-    /// no write fault selects it, else the fewest any selecting fault
-    /// allows (`0` for [`Fault::WriteFails`]).
-    pub(crate) fn accepting(
-        &self,
-        node: usize,
-        key: &str,
-        subkey: u32,
-        record: Option<&NetRecord>,
-    ) -> Option<usize> {
-        self.write_limits
-            .iter()
-            .filter(|((n, of), _)| *n == node && of.selects(node, key, subkey, record))
-            .map(|(_, accepting)| *accepting)
-            .min()
-    }
-}
-
 impl Netsim {
     /// Put `fault` in force.
     pub fn fault(&self, fault: Fault) {
@@ -444,6 +376,13 @@ impl Netsim {
             }
             Fault::SendHangs { node, hangs } => {
                 toggle(&mut self.net.inner.lock().faults.send_hung, node, hangs);
+            }
+            Fault::MessageDelays { node, extra } => {
+                let delays = &mut self.net.inner.lock().faults.message_delay;
+                match extra {
+                    Some(extra) => delays.insert(node, extra),
+                    None => delays.remove(&node),
+                };
             }
             Fault::ClockSkew { node, ms } => {
                 if let Some(clock) = self.clocks.lock().get(node) {

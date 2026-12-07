@@ -295,3 +295,48 @@ async fn an_entry_whose_hint_was_lost_still_rotates_the_route() {
         "the entry reached Ada through the chain"
     );
 }
+
+/// How much longer Bo's hint to Ada takes on its way in the outrun case:
+/// past the watch's report of his write (`latency::SET` then
+/// `latency::WATCH`), inside the hint window.
+const HINT_STALL: Duration = Duration::from_secs(10);
+
+/// Ada's route replaced since `before`.
+fn rotated(sim: &Netsim, before: &[Vec<u8>]) -> bool {
+    let now = sim.route_blobs(0);
+    !now.is_empty() && now.iter().all(|b| !before.contains(b))
+}
+
+/// The watch outruns the hint: Bo's message to Ada takes [`HINT_STALL`]
+/// longer on its way (a slow route), so her watch reports his write and
+/// her diff opens the entry first; the message then arrives, a copy of an
+/// entry she opened, within [`HINT_WINDOW`]. It came over her route, so it
+/// is the hint, and her route is not rotated. Its counterpart, a hint that
+/// never arrives, is [`an_entry_whose_hint_was_lost_still_rotates_the_route`].
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_watch_that_outruns_its_hint_rotates_nothing() {
+    let (sim, nodes, _) = watched_friends(163).await;
+    let (ada, bo) = (key(&nodes[0]), key(&nodes[1]));
+    sleep(REPORT_ROTATE_AGE).await;
+    let before = sim.route_blobs(0);
+    sim.fault(Fault::MessageDelays {
+        node: 0,
+        extra: Some(HINT_STALL),
+    });
+    send(&nodes[1], &ada, "stalled hint").await;
+    assert!(
+        eventually(&sim, HINT_STALL, || holds_message(
+            &nodes[0],
+            &bo,
+            "stalled hint"
+        ))
+        .await,
+        "the entry reached Ada through the chain before its hint"
+    );
+    sleep(HINT_WINDOW * 2 + SETTLE).await;
+    sim.quiesce().await;
+    assert!(
+        !rotated(&sim, &before),
+        "a hint that arrived after the chain, inside the window, rotated nothing"
+    );
+}
