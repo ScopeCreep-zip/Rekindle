@@ -85,7 +85,7 @@ async fn hint_then_inspect(
     let (ada, bo) = (key(&nodes[0]), key(&nodes[1]));
     let room = HINT_WINDOW + Duration::from_secs(10);
     assert!(
-        eventually(sim, Duration::from_secs(900), || {
+        eventually(sim, Duration::from_mins(15), || {
             let due = sim.fallback_due_in(0, chain);
             async move { due.is_some_and(|d| d >= room) }
         })
