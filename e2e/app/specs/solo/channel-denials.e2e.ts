@@ -36,9 +36,11 @@ import { shot } from "../../shots.ts";
  */
 async function typeInComposer(box: Awaited<ReturnType<typeof shown>>, text: string): Promise<void> {
   await browser.keys(text.split(""));
-  await waitUntil(async () => ((await box.getValue()) ?? "").endsWith(text), WAIT_MS, "").catch(async () => {
-    throw new Error(`the composer did not take the typed keys: it holds ${JSON.stringify(await box.getValue().catch(() => "unreadable"))}`);
-  });
+  await waitUntil(
+    async () => ((await box.getValue()) ?? "").endsWith(text),
+    WAIT_MS,
+    "the composer did not take the typed keys"
+  );
 }
 
 const COMMUNITY = `Denial Hall ${Date.now() % 100000}`;

@@ -18,7 +18,7 @@
 // unstable tests). Every attempt keeps its own evidence (keep.ts).
 //
 //   pnpm test:app:proof                       solo, peers, native, budget (pnpm test:app's configs)
-//   pnpm test:app:proof devices devices-peers the cross-device configs
+//   pnpm test:app:proof devices devices-peers the camera/microphone configs
 //   pnpm test:app:proof --set network         the network proof's specs (proof-select.ts)
 //   pnpm test:app:proof peers --spec friend-dm --spec 'group-*'   only the matching specs
 //   REKINDLE_PROOF_BASELINE=<sha> pnpm test:app:proof   also says whether a new failure's spec changed since <sha>
@@ -54,14 +54,24 @@ function configPath(name: string): string {
   return path.join(APP, configFile(name));
 }
 
-/** The spec files a config runs: its `specs` globs, relative to the config, in name order. */
+/** The spec files a config runs, relative to the config, in name order. */
 async function specsOf(config: string): Promise<string[]> {
-  const mod = (await import(config)) as { config: { specs?: string[] } };
+  const mod = (await import(config)) as {
+    config: { specs?: (string | string[])[]; exclude?: string[] };
+  };
+  const cwd = path.dirname(config);
   const globs = mod.config.specs ?? [];
-  return globs
-    .flatMap((g) =>
-      globSync(g, { cwd: path.dirname(config) }).map((f) => path.resolve(path.dirname(config), f))
-    )
+  const files = globs.flatMap((glob) => {
+    if (Array.isArray(glob))
+      throw new Error(
+        `${path.basename(config)} shares a worker across specs. Run it directly through WebdriverIO.`
+      );
+    return globSync(glob, { cwd });
+  });
+  const excluded = new Set((mod.config.exclude ?? []).flatMap((glob) => globSync(glob, { cwd })));
+  return [...new Set(files)]
+    .filter((file) => !excluded.has(file))
+    .map((file) => path.resolve(cwd, file))
     .sort();
 }
 
@@ -242,6 +252,12 @@ async function runSpec(
 }
 
 async function main(): Promise<void> {
+  // Plan every config before starting a worker or creating its evidence.
+  const selection = parseArgs(process.argv.slice(2));
+  const files = new Map<string, string[]>();
+  for (const name of selection.configs) files.set(name, await specsOf(configPath(name)));
+  const names = new Map([...files].map(([name, found]) => [name, found.map(specName)]));
+  const planned = plan(selection, names);
   const registry: KnownEntry[] = loadRegistry();
   const run = runName();
   const out = path.join(APP, "out", "proof", run);
@@ -261,13 +277,6 @@ async function main(): Promise<void> {
     newIntermittent: [],
     unfinished: [],
   };
-  // The whole run is decided before its first spec, so a mistake in the
-  // command stops it here and never after some configs have run.
-  const selection = parseArgs(process.argv.slice(2));
-  const files = new Map<string, string[]>();
-  for (const name of selection.configs) files.set(name, await specsOf(configPath(name)));
-  const names = new Map([...files].map(([name, found]) => [name, found.map(specName)]));
-  const planned = plan(selection, names);
   // wdio runs in its own session, so a closed terminal has to be passed on too.
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, interrupt);
   configs: for (const [name, specs] of planned) {
@@ -312,4 +321,11 @@ async function main(): Promise<void> {
   else process.exitCode = count.newRepeated + count.newIntermittent > 0 ? 1 : 0;
 }
 
-await main();
+try {
+  await main();
+} catch (e) {
+  // A mistake in the command (an unknown set, a pattern that names no spec)
+  // is one line, not a stack trace.
+  console.error(`[proof] refused: ${e instanceof Error ? e.message : String(e)}`);
+  process.exitCode = 2;
+}

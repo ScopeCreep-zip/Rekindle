@@ -283,11 +283,14 @@ run (plan E7.14, proof-run protocol), never case by case:
 ```bash
 pnpm test:app:proof                         # solo, peers, native, budget
 pnpm test:app:proof devices devices-peers   # the camera/microphone configs
+pnpm test:app:proof --set network
+pnpm test:app:proof peers --spec 'group-*'
 REKINDLE_PROOF_BASELINE=<sha> pnpm test:app:proof   # also: did a new failure's spec change since <sha>
 ```
 
-`e2e/app/proof-run.ts` runs each spec file as its own `wdio run`, on one
-build. A failed spec is checked against `e2e/app/known-intermittent.json`,
+`e2e/app/proof-run.ts` runs each selected spec file as its own `wdio run`, on one
+build. Use the two-device commands above for suites whose specs share a worker.
+A failed spec is checked against `e2e/app/known-intermittent.json`,
 the registry of known failures: each entry names the spec, the case, the
 stable part of the real error text (a regular expression), the cause, the
 plan step or branch that owns the fix, the platform and the rate seen.

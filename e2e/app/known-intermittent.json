@@ -64,7 +64,7 @@
     {
       "id": "call-layout-stale-panel",
       "spec": "devices/call-layout.e2e.ts",
-      "test": "an outgoing voice call, popped out, at each size",
+      "test": "the dedicated window for an outgoing voice call at each size",
       "signature": "^the call never started; the window says: ",
       "cause": "The spec waits for .active-call-panel-header in the chat- window; the panel mounts only in the call- window.",
       "owner": "wt/e2e-call-end (trunk-defect 8)",
@@ -76,7 +76,7 @@
     {
       "id": "show-voice-stale-panel",
       "spec": "devices/show-voice.e2e.ts",
-      "test": "in a 1:1 call, Show Voice brings the call window forward",
+      "test": "in an outgoing 1:1 call, Show Voice opens the call window",
       "signature": "^\\.active-call-panel-header not displayed after \\d+ ms$",
       "cause": "The spec waits for .active-call-panel-header in the chat- window; the panel mounts only in the call- window.",
       "owner": "wt/e2e-call-end (trunk-defect 8)",
