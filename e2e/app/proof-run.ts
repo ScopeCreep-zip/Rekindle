@@ -19,12 +19,17 @@
 //
 //   pnpm test:app:proof                       solo, peers, native, budget (pnpm test:app's configs)
 //   pnpm test:app:proof devices devices-peers the cross-device configs
+//   pnpm test:app:proof --set network         the network proof's specs (proof-select.ts)
+//   pnpm test:app:proof peers --spec friend-dm --spec group-*   only the matching specs
 //   REKINDLE_PROOF_BASELINE=<sha> pnpm test:app:proof   also says whether a new failure's spec changed since <sha>
 //
 // The summary is printed last as one `[proof] summary {json}` line and kept
 // in e2e/app/out/proof/<run>/summary.json. Exit 0 unless a failure is new.
+// An interrupt (SIGINT or SIGTERM) stops the spec in flight with its app and
+// fleet, and the summary of what finished is still written; the run then
+// exits 130.
 
-import { execFileSync, spawnSync } from "node:child_process";
+import { type ChildProcess, execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, globSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { runName } from "./keep.ts";
@@ -37,18 +42,16 @@ import {
   rerunVerdict,
 } from "./proof-classify.ts";
 import type { Recorded } from "./proof-results.ts";
+import { configFile, parseArgs, select } from "./proof-select.ts";
 
 const APP = import.meta.dirname;
 const ROOT = path.resolve(APP, "..", "..");
 const WDIO = path.join(ROOT, "node_modules", ".bin", "wdio");
 
-/** pnpm test:app's configs, in its order. */
-const DEFAULT_CONFIGS = ["conf", "peers", "native", "budget"];
-
-/** `wdio.<name>.conf.ts` (`conf` is wdio.conf.ts), or a config path as given. */
+/** `wdio.<name>.conf.ts` (`solo` is wdio.conf.ts), or a config path as given. */
 function configPath(name: string): string {
   if (name.endsWith(".ts")) return path.resolve(name);
-  return path.join(APP, name === "conf" ? "wdio.conf.ts" : `wdio.${name}.conf.ts`);
+  return path.join(APP, configFile(name));
 }
 
 /** The spec files a config runs: its `specs` globs, relative to the config, in name order. */
@@ -73,22 +76,67 @@ interface Attempt {
 
 let built = process.env.REKINDLE_APP_NO_BUILD === "1";
 
+/** The wdio run in flight, and whether the proof run was told to stop. */
+let running: ChildProcess | null = null;
+let interrupted = false;
+
+/** How long a stopped wdio run has to close its app and fleet before it is killed. */
+const STOP_GRACE_MS = 15_000;
+
+/**
+ * Stop the spec in flight. wdio runs in its own process group (the app, its
+ * helper and the fleet are its descendants), so the signal reaches all of
+ * them; whatever is left after the grace period is killed.
+ */
+function interrupt(): void {
+  if (interrupted) return;
+  interrupted = true;
+  const child = running;
+  if (child?.pid === undefined) return;
+  const group = -child.pid;
+  console.log("[proof] interrupted: stopping the spec in flight");
+  try {
+    process.kill(group, "SIGTERM");
+  } catch {
+    return;
+  }
+  setTimeout(() => {
+    try {
+      process.kill(group, "SIGKILL");
+    } catch {
+      // The group already ended.
+    }
+  }, STOP_GRACE_MS).unref();
+}
+
+/** One `wdio run`, in its own process group; the exit code, or the signal's name. */
+function wdio(args: string[], env: NodeJS.ProcessEnv): Promise<number | string> {
+  return new Promise((resolve) => {
+    const child = spawn(WDIO, args, { cwd: ROOT, stdio: "inherit", env, detached: true });
+    running = child;
+    child.on("error", (e) => {
+      running = null;
+      resolve(String(e));
+    });
+    child.on("exit", (code, signal) => {
+      running = null;
+      resolve(code ?? signal ?? "unknown");
+    });
+  });
+}
+
 /** Run one spec file once under `config`, as attempt `n` (0 the first run). */
-function attempt(config: string, spec: string, n: number, out: string): Attempt {
+async function attempt(config: string, spec: string, n: number, out: string): Promise<Attempt> {
   const name = specName(spec);
   const stem = name.replace(/\.e2e\.ts$/, "").replace(/\//g, "-");
   const results = path.join(out, `${stem}.try-${n}.jsonl`);
   console.log(`[proof] ${name} ${n === 0 ? "run" : `rerun ${n} of ${RERUNS}`}`);
-  const run = spawnSync(WDIO, ["run", config, "--spec", spec], {
-    cwd: ROOT,
-    stdio: "inherit",
-    env: {
-      ...process.env,
-      REKINDLE_APP_RUN: runName(),
-      REKINDLE_APP_ATTEMPT: `${stem}/try-${n}`,
-      REKINDLE_APP_RESULTS: results,
-      ...(built ? { REKINDLE_APP_NO_BUILD: "1" } : {}),
-    },
+  const status = await wdio(["run", config, "--spec", spec], {
+    ...process.env,
+    REKINDLE_APP_RUN: runName(),
+    REKINDLE_APP_ATTEMPT: `${stem}/try-${n}`,
+    REKINDLE_APP_RESULTS: results,
+    ...(built ? { REKINDLE_APP_NO_BUILD: "1" } : {}),
   });
   // The first run built the app (launcher.ts onPrepare); the rest reuse it.
   built = true;
@@ -102,12 +150,12 @@ function attempt(config: string, spec: string, n: number, out: string): Attempt 
   const failures = recorded
     .filter((r) => !r.passed)
     .map((r) => ({ spec: name, test: r.test, error: r.error }));
-  const passed = run.status === 0 && failures.length === 0;
+  const passed = status === 0 && failures.length === 0;
   if (!passed && failures.length === 0)
     failures.push({
       spec: name,
       test: "(spec run)",
-      error: `wdio exited ${run.status ?? run.signal} with no failed test recorded`,
+      error: `wdio exited ${status} with no failed test recorded`,
     });
   return { passed, failures };
 }
@@ -122,6 +170,8 @@ function changedSince(spec: string): boolean | null {
 
 interface Summary {
   run: string;
+  /** Whether the run was stopped before every selected spec had run. */
+  interrupted: boolean;
   head: string;
   baseline: string | null;
   platform: string;
@@ -135,6 +185,51 @@ interface Summary {
   newIntermittent: { spec: string; changedSinceBaseline: boolean | null; failures: Failure[] }[];
 }
 
+/**
+ * Run one spec and file it in `summary` by the rule: passed, known (not
+ * rerun), or new, which reruns it `RERUNS` times at once. A spec or a rerun
+ * the interrupt cut short is left out: it has no verdict.
+ */
+async function runSpec(
+  config: string,
+  spec: string,
+  out: string,
+  registry: KnownEntry[],
+  summary: Summary
+): Promise<void> {
+  const name = specName(spec);
+  const first = await attempt(config, spec, 0, out);
+  if (interrupted) return;
+  if (first.passed) {
+    summary.passed.push(name);
+    return;
+  }
+  const verdict = classify(first.failures, registry, process.platform);
+  if (verdict.kind === "known") {
+    const entries = verdict.entries.map((e) => ({
+      id: e.id,
+      owner: e.owner,
+      confirmed: e.confirmed,
+    }));
+    console.log(
+      `[proof] ${name}: known (${entries.map((e) => `${e.id}, owner ${e.owner}`).join("; ")}); not rerun`
+    );
+    summary.known.push({ spec: name, entries, failures: first.failures });
+    return;
+  }
+  const changed = changedSince(spec);
+  const passes: boolean[] = [];
+  for (let n = 1; n <= RERUNS && !interrupted; n++)
+    passes.push((await attempt(config, spec, n, out)).passed);
+  if (interrupted) return;
+  const outcome = rerunVerdict(passes);
+  console.log(
+    `[proof] ${name}: ${outcome} (reruns ${passes.map((p) => (p ? "pass" : "fail")).join(", ")})`
+  );
+  const row = { spec: name, changedSinceBaseline: changed, failures: first.failures };
+  (outcome === "new: repeated" ? summary.newRepeated : summary.newIntermittent).push(row);
+}
+
 async function main(): Promise<void> {
   const registry: KnownEntry[] = loadRegistry();
   const run = runName();
@@ -142,6 +237,7 @@ async function main(): Promise<void> {
   mkdirSync(out, { recursive: true });
   const summary: Summary = {
     run,
+    interrupted: false,
     head: execFileSync("git", ["rev-parse", "--short", "HEAD"], {
       cwd: ROOT,
       encoding: "utf8",
@@ -153,39 +249,23 @@ async function main(): Promise<void> {
     newRepeated: [],
     newIntermittent: [],
   };
-  const configs = process.argv.slice(2);
-  for (const name of configs.length > 0 ? configs : DEFAULT_CONFIGS) {
+  const selection = parseArgs(process.argv.slice(2));
+  process.on("SIGINT", interrupt);
+  process.on("SIGTERM", interrupt);
+  configs: for (const name of selection.configs) {
     const config = configPath(name);
-    for (const spec of await specsOf(config)) {
-      const first = attempt(config, spec, 0, out);
-      if (first.passed) {
-        summary.passed.push(specName(spec));
-        continue;
-      }
-      const verdict = classify(first.failures, registry, process.platform);
-      if (verdict.kind === "known") {
-        const entries = verdict.entries.map((e) => ({
-          id: e.id,
-          owner: e.owner,
-          confirmed: e.confirmed,
-        }));
-        console.log(
-          `[proof] ${specName(spec)}: known (${entries.map((e) => `${e.id}, owner ${e.owner}`).join("; ")}); not rerun`
-        );
-        summary.known.push({ spec: specName(spec), entries, failures: first.failures });
-        continue;
-      }
-      const changed = changedSince(spec);
-      const passes: boolean[] = [];
-      for (let n = 1; n <= RERUNS; n++) passes.push(attempt(config, spec, n, out).passed);
-      const outcome = rerunVerdict(passes);
-      console.log(
-        `[proof] ${specName(spec)}: ${outcome} (reruns ${passes.map((p) => (p ? "pass" : "fail")).join(", ")})`
-      );
-      const row = { spec: specName(spec), changedSinceBaseline: changed, failures: first.failures };
-      (outcome === "new: repeated" ? summary.newRepeated : summary.newIntermittent).push(row);
+    const found = await specsOf(config);
+    const chosen = new Set(select(name, found.map(specName), selection));
+    // A named set fixes the order; otherwise the config's own.
+    const order = [...chosen]
+      .map((s) => found.find((f) => specName(f) === s))
+      .filter((f) => f !== undefined);
+    for (const spec of order) {
+      if (interrupted) break configs;
+      await runSpec(config, spec, out, registry, summary);
     }
   }
+  summary.interrupted = interrupted;
   writeFileSync(path.join(out, "summary.json"), `${JSON.stringify(summary, null, 2)}\n`);
   const count = {
     passed: summary.passed.length,
@@ -208,8 +288,11 @@ async function main(): Promise<void> {
     console.log(
       `[proof]   new: intermittent ${r.spec} (needs a registry entry): ${r.failures.map((f) => `${f.test}: ${f.error.split("\n")[0]}`).join(" | ")}`
     );
+  if (interrupted)
+    console.log("[proof] interrupted: the summary covers only the specs that finished");
   console.log(`[proof] summary ${JSON.stringify(summary)}`);
-  process.exitCode = count.newRepeated + count.newIntermittent > 0 ? 1 : 0;
+  if (interrupted) process.exitCode = 130;
+  else process.exitCode = count.newRepeated + count.newIntermittent > 0 ? 1 : 0;
 }
 
 await main();

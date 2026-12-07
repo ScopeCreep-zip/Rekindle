@@ -11,7 +11,7 @@
 
 import { browser, expect } from "@wdio/globals";
 import { byText, resolveIntent, shown, switchTo, waitUntil } from "../../../walk/helpers.ts";
-import { SETTINGS, openSettings } from "../../../walk/nav.ts";
+import { openSettings, SETTINGS } from "../../../walk/nav.ts";
 import { createIdentity, newUser, type User } from "../../journeys.ts";
 import { shot } from "../../shots.ts";
 import { ACCESSIBLE_VARIANT, builtinPacks } from "../../skin-pack.ts";
@@ -19,7 +19,9 @@ import { ACCESSIBLE_VARIANT, builtinPacks } from "../../skin-pack.ts";
 const PACKS = builtinPacks().filter((p) => p.file !== ACCESSIBLE_VARIANT.file);
 
 async function inUse(): Promise<string> {
-  return ((await browser.execute(() => document.querySelector(".skin-row-shown .skin-name")?.textContent?.trim() ?? "")) as string);
+  return (await browser.execute(
+    () => document.querySelector(".skin-row-shown .skin-name")?.textContent?.trim() ?? ""
+  )) as string;
 }
 
 describe("skin switches in a row: does every one apply? (probe)", function () {
@@ -50,39 +52,80 @@ describe("skin switches in a row: does every one apply? (probe)", function () {
         await (await browser.$(radio)).click();
         // The review: when it appears, if it does, up to 10 s.
         let reviewMs = -1;
-        await waitUntil(async () => {
-          if (await browser.$(".intent-dialog").isDisplayed().catch(() => false)) {
-            reviewMs = Date.now() - t0;
-            return true;
-          }
-          return false;
-        }, 1_500, "").catch(() => undefined);
-        const title = reviewMs >= 0
-          ? ((await browser.execute(() => document.querySelector(".intent-dialog")?.textContent?.replace(/\s+/g, " ").trim().slice(0, 120) ?? "")) as string)
-          : "";
-        const outcome = reviewMs >= 0 ? await resolveIntent(browser, { passphrase: me.passphrase, appearMs: 1000 }) : "none";
-        const applied = await waitUntil(async () => (await inUse()) === pack.name, 30_000, "").then(() => true, () => false);
+        await waitUntil(
+          async () => {
+            if (
+              await browser
+                .$(".intent-dialog")
+                .isDisplayed()
+                .catch(() => false)
+            ) {
+              reviewMs = Date.now() - t0;
+              return true;
+            }
+            return false;
+          },
+          1_500,
+          ""
+        ).catch(() => undefined);
+        const title =
+          reviewMs >= 0
+            ? ((await browser.execute(
+                () =>
+                  document
+                    .querySelector(".intent-dialog")
+                    ?.textContent?.replace(/\s+/g, " ")
+                    .trim()
+                    .slice(0, 120) ?? ""
+              )) as string)
+            : "";
+        const outcome =
+          reviewMs >= 0
+            ? await resolveIntent(browser, {
+                passphrase: me.passphrase,
+                appearMs: 1000,
+                late: false,
+              })
+            : "none";
+        const applied = await waitUntil(async () => (await inUse()) === pack.name, 30_000, "").then(
+          () => true,
+          () => false
+        );
         const appliedMs = Date.now() - t0;
         let state = "";
         if (!applied) {
           state = (await browser.execute((name: string) => {
-            const row = Array.from(document.querySelectorAll(".skin-row")).find((r) => r.querySelector(".skin-name")?.textContent?.trim() === name);
+            const row = Array.from(document.querySelectorAll(".skin-row")).find(
+              (r) => r.querySelector(".skin-name")?.textContent?.trim() === name
+            );
             const r = row?.querySelector<HTMLInputElement>("input[type=radio]");
             return JSON.stringify({
               radioChecked: r?.checked ?? null,
               lateReview: !!document.querySelector(".intent-dialog"),
-              shown: document.querySelector(".skin-row-shown .skin-name")?.textContent?.trim() ?? "",
-              toasts: Array.from(document.querySelectorAll(".toast-item")).map((t) => t.textContent?.trim()).slice(0, 3),
+              shown:
+                document.querySelector(".skin-row-shown .skin-name")?.textContent?.trim() ?? "",
+              toasts: Array.from(document.querySelectorAll(".toast-item"))
+                .map((t) => t.textContent?.trim())
+                .slice(0, 3),
             });
           }, pack.name)) as string;
           missed.push(`#${n} ${pack.file}`);
           await shot(`missed-${n}-${pack.file}`);
           // A late review left open is answered, so the next switch starts clean.
-          if (await browser.$(".intent-dialog").isDisplayed().catch(() => false)) {
-            console.log(`[cadence] #${n} late review answered: ${await resolveIntent(browser, { passphrase: me.passphrase, appearMs: 500 })}`);
+          if (
+            await browser
+              .$(".intent-dialog")
+              .isDisplayed()
+              .catch(() => false)
+          ) {
+            console.log(
+              `[cadence] #${n} late review answered: ${await resolveIntent(browser, { passphrase: me.passphrase, appearMs: 500 })}`
+            );
           }
         }
-        console.log(`[cadence] round ${round} #${n} ${before} -> ${pack.name}: review ${reviewMs} ms (${title || "none"}), outcome ${outcome}, applied ${applied} after ${appliedMs} ms ${state}`);
+        console.log(
+          `[cadence] round ${round} #${n} ${before} -> ${pack.name}: review ${reviewMs} ms (${title || "none"}), outcome ${outcome}, applied ${applied} after ${appliedMs} ms ${state}`
+        );
       }
     }
     console.log(`[cadence] missed: ${JSON.stringify(missed)}`);

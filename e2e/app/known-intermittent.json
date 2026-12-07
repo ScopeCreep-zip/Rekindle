@@ -170,14 +170,14 @@
       "confirmed": true
     },
     {
-      "id": "group-dm-rejoin-epoch",
+      "id": "group-dm-rejoin-accept-refused",
       "spec": "peers/group-dm-departure.e2e.ts",
       "test": "Cara can leave with Bob offline, then rejoin and chat with him",
       "signature": "never received \"Cara after rejoining\"",
-      "cause": "Cara's rejoin accept was built on the pre-leave epoch 0; Alice refused it at epoch 1, so Bob never learned of Cara and dropped her messages.",
-      "owner": "E2.6 group DMs (trunk-defect 20)",
+      "cause": "A newcomer's accept reaches a non-friend member before the creator's roster grow, is refused (NotOnRoster) and its handshake row ends for good, so that member never holds the newcomer's key (traced on trunk 5d2b1d6b0; not an epoch defect).",
+      "owner": "wt/group-dm-grow-newcomer-key (E2.6; trunk-defect 20)",
       "platform": "linux",
-      "rate": "1 run on 6273a01d1 (Linux); passed on the two earlier heads",
+      "rate": "2 fails in 5 on 6273a01d1 (Linux, 2026-12-06); trunk passed 3/3 in the real app; a netsim reproduces it on trunk's code",
       "cascade": false,
       "confirmed": true
     },
@@ -226,6 +226,30 @@
       "owner": "E7.14 proof-run harness",
       "platform": "linux",
       "rate": "1 run on 6273a01d1 (Linux); passed on the two earlier heads",
+      "cascade": false,
+      "confirmed": false
+    },
+    {
+      "id": "group-voice-offer-not-resent",
+      "spec": "peers/group-voice.e2e.ts",
+      "test": "Bob calls the group from his Call tab; Alice's window shows Join",
+      "signature": "^Alice's group window never drew Join \\(ChatButtonAnswerCall\\)$",
+      "cause": "GroupCallOffer is one one-way message, sent before the caller holds a usable route to the member ('no usable route … for GroupCallOffer'); the start still reports ok and nothing re-sends it, so the invitee never rings. The Join and Leave cases after it fail from it.",
+      "owner": "E4.2 (trunk-defects 3, 12 and 24; message-recovery audit gap 1)",
+      "platform": "linux",
+      "rate": "1 fail then 3/3 reruns pass on trunk daddd7488 (2026-12-06 runner trial, Linux)",
+      "cascade": true,
+      "confirmed": true
+    },
+    {
+      "id": "chat-tree-alloy-sheet-not-applied",
+      "spec": "solo/chat-tree.e2e.ts",
+      "test": "alloy: the skin's close button closes the 1:1 and group windows",
+      "signature": "^the window never showed the applied skin \\(shows no sheet\\)$",
+      "cause": "The chat window does not get the applied skin's sheet for Alloy on trunk; it passed on the skin line (#84's branch).",
+      "owner": "#83 (skin lane; trunk-defect 22)",
+      "platform": "linux",
+      "rate": "2/2 on trunk daddd7488 (2026-12-06 runner trial, Linux)",
       "cascade": false,
       "confirmed": false
     }

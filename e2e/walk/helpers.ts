@@ -104,12 +104,18 @@ export function xpathString(text: string): string {
  */
 export async function shown(b: Browser, selector: string, timeout = WAIT_MS): Promise<El> {
   const deadline = Date.now() + timeout;
-  while (true) {
-    for (const el of await b.$$(selector)) {
-      if (await displayedNow(el)) return el as unknown as El;
+  const late = claimLateReviews();
+  try {
+    while (true) {
+      await answerLateReviews(late);
+      for (const el of await b.$$(selector)) {
+        if (await displayedNow(el)) return el as unknown as El;
+      }
+      if (Date.now() >= deadline) throw new Error(`${selector} not displayed after ${timeout} ms`);
+      await sleep(100);
     }
-    if (Date.now() >= deadline) throw new Error(`${selector} not displayed after ${timeout} ms`);
-    await sleep(100);
+  } finally {
+    dropLateReviews(late);
   }
 }
 
@@ -173,13 +179,19 @@ export async function byText(
   timeout = WAIT_MS
 ): Promise<El> {
   const deadline = Date.now() + timeout;
-  while (Date.now() < deadline) {
-    await settleAnimations(b);
-    for (const el of await b.$$(selector)) {
-      if ((await el.isDisplayed()) && (await el.getText()).includes(text))
-        return el as unknown as El;
+  const late = claimLateReviews();
+  try {
+    while (Date.now() < deadline) {
+      await answerLateReviews(late);
+      await settleAnimations(b);
+      for (const el of await b.$$(selector)) {
+        if ((await el.isDisplayed()) && (await el.getText()).includes(text))
+          return el as unknown as El;
+      }
+      await sleep(200);
     }
-    await sleep(200);
+  } finally {
+    dropLateReviews(late);
   }
   throw new Error(`no ${selector} containing "${text}" after ${timeout} ms`);
 }
@@ -299,9 +311,15 @@ export async function waitUntil(
   msg: string
 ): Promise<void> {
   const deadline = Date.now() + timeout;
-  while (Date.now() < deadline) {
-    if (await cond().catch(() => false)) return;
-    await sleep(250);
+  const late = claimLateReviews();
+  try {
+    while (Date.now() < deadline) {
+      await answerLateReviews(late);
+      if (await cond().catch(() => false)) return;
+      await sleep(250);
+    }
+  } finally {
+    dropLateReviews(late);
   }
   throw new Error(msg);
 }
@@ -360,19 +378,113 @@ export async function switchTo(b: Browser, label: string, timeout = WAIT_MS): Pr
 export type IntentOutcome = "none" | "committed" | "cancelled";
 
 /**
+ * A review a caller allowed for that had not shown when its window closed.
+ * The Host raises a review when the command reaches it, and that can take
+ * longer than any fixed wait (a skin import's review showed 2.5 to 4.6 s
+ * after the click on an idle machine, and later under load). The waits in
+ * this module answer it when it shows, as the caller would have. Only the
+ * caller's next wait does so (`shown`, `byText` or `waitUntil`, the wait for
+ * the command's outcome): it claims the pending reviews when it starts and
+ * drops them when it ends, so a review a later step raises on purpose is
+ * never answered for it.
+ */
+interface LateReview {
+  b: Browser;
+  /** The window the command was sent from, where its review opens. */
+  handle: string;
+  passphrase: string;
+  cancel: boolean;
+  /** The window `resolveIntent` gave it, for the log. */
+  waitedMs: number;
+  askedAt: number;
+}
+
+const lateReviews: LateReview[] = [];
+
+/** How long after its command a review is still answered. */
+const LATE_REVIEW_MS = NET_WAIT_MS;
+
+/** The late reviews pending when a wait starts: that wait's to answer, and to drop when it ends. */
+function claimLateReviews(): LateReview[] {
+  return [...lateReviews];
+}
+
+function dropLateReviews(mine: readonly LateReview[]): void {
+  for (const late of mine) {
+    const at = lateReviews.indexOf(late);
+    if (at >= 0) lateReviews.splice(at, 1);
+  }
+}
+
+/** Leave a review that hasn't shown yet for the caller's next wait to answer. */
+async function rememberLateReview(
+  b: Browser,
+  opts: { passphrase: string; cancel?: boolean },
+  waitedMs: number,
+  askedAt: number
+): Promise<void> {
+  const handle = await b.getWindowHandle().catch(() => "");
+  if (handle === "") return;
+  lateReviews.push({
+    b,
+    handle,
+    passphrase: opts.passphrase,
+    cancel: opts.cancel ?? false,
+    waitedMs,
+    askedAt,
+  });
+}
+
+/** Answer any of `mine` that has now shown in the window its caller was in. */
+async function answerLateReviews(mine: readonly LateReview[]): Promise<void> {
+  for (const late of mine) {
+    if (!lateReviews.includes(late)) continue;
+    const forget = () => dropLateReviews([late]);
+    if (Date.now() - late.askedAt > LATE_REVIEW_MS) {
+      forget();
+      continue;
+    }
+    const here = await late.b.getWindowHandle().catch(() => "");
+    if (here !== late.handle) continue;
+    const dialog = await late.b.$(".intent-dialog");
+    if (!(await dialog.isDisplayed().catch(() => false))) continue;
+    forget();
+    const outcome = await resolveIntent(late.b, {
+      passphrase: late.passphrase,
+      cancel: late.cancel,
+      appearMs: 0,
+      late: false,
+    });
+    console.log(
+      `[intent] a review shown ${Date.now() - late.askedAt} ms after its command (window allowed ${late.waitedMs} ms) was answered late: ${outcome}`
+    );
+  }
+}
+
+/**
  * ADR 0019: a reviewed command shows the `IntentDialog`
  * (components/common/IntentDialog.tsx). When it appears, either cancel it
  * or give the proof it asks for (acknowledge box, typed subject, or
  * passphrase) and commit.
+ *
+ * `appearMs` is how long this call waits for the review. A review that
+ * shows after it is still answered by this module's later waits, unless
+ * `late` is false (a caller asserting that no review is raised, or timing
+ * one itself).
  */
 export async function resolveIntent(
   b: Browser,
-  opts: { passphrase: string; cancel?: boolean; appearMs?: number }
+  opts: { passphrase: string; cancel?: boolean; appearMs?: number; late?: boolean }
 ): Promise<IntentOutcome> {
+  // A new command's review is this call's to answer, not an earlier call's.
+  dropLateReviews(lateReviews.filter((late) => late.b === b));
+  const askedAt = Date.now();
+  const waitedMs = opts.appearMs ?? 3000;
   const dialog = await b.$(".intent-dialog");
   try {
-    await dialog.waitForDisplayed({ timeout: opts.appearMs ?? 3000 });
+    await dialog.waitForDisplayed({ timeout: waitedMs });
   } catch {
+    if (opts.late !== false) await rememberLateReview(b, opts, waitedMs, askedAt);
     return "none";
   }
   if (opts.cancel) {
@@ -400,29 +512,36 @@ export async function resolveIntent(
   });
   const here = await b.getWindowHandle();
   await commit.click();
-  // A committed logout closes the window the dialog is in; polling it then
-  // fails with "No window could be found" (the hang in walk 2, after B1).
-  // A committed invite, friend request or accept is held in the dialog,
-  // saying "Publishing your identity…", until our records are (FC3); the
-  // dialog then closes, or names a failed publish.
+  await committed(b, here);
+  return "committed";
+}
+
+/**
+ * Once a committed review's dialog has closed. A committed logout closes the
+ * window the dialog is in; polling it then fails with "No window could be
+ * found" (the hang in walk 2, after B1). A committed invite, friend request
+ * or accept is held in the dialog, saying "Publishing your identity…", until
+ * our records are (FC3); the dialog then closes, or names a failed publish.
+ */
+async function committed(b: Browser, here: string): Promise<void> {
   const windowClosed = async () => {
     const handles = await b.getWindowHandles().catch(() => null);
     return handles !== null && !handles.includes(here);
   };
   const deadline = Date.now() + NET_WAIT_MS;
   for (;;) {
-    if (await windowClosed()) return "committed";
+    if (await windowClosed()) return;
     // The owner can close after the handle check, while WebKit is answering
     // the DOM query. Check the handles again if the query fails.
     try {
-      if (!(await (await b.$(".intent-dialog")).isDisplayed())) return "committed";
+      if (!(await (await b.$(".intent-dialog")).isDisplayed())) return;
     } catch {
-      if (await windowClosed()) return "committed";
+      if (await windowClosed()) return;
     }
     const note = await ownRecordsNote(b).catch(() => "");
     if (note.startsWith(PUBLISH_FAILED)) throw new Error(`intent dialog after commit: ${note}`);
     if (Date.now() >= deadline) {
-      if (await windowClosed()) return "committed";
+      if (await windowClosed()) return;
       throw new Error(`intent dialog stayed open after commit${note ? ` saying "${note}"` : ""}`);
     }
     await sleep(250);
