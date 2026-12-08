@@ -1,10 +1,10 @@
 // Run with node --experimental-transform-types --test scripts/tests/device-notice-tone.mjs.
 // Linux #83 (states, finding 3): the healthy "This device is enrolled." read
-// red. The Host sends this device's standing as a status kind
-// (`deviceStatus`: "enrolled" | "needsReenrol"); only the standing that needs
-// action takes the error role (the notice's `community-device-needs-reenrol`
-// class, set from that kind). An enrolled device's notice, and the Host's
-// reason beside a disabled button, are neutral.
+// red. The Host projects the device notice with its tone (`notice.tone`,
+// "danger" only while re-enrolment is needed; an enrolled device gets no
+// notice); only that tone takes the error role (the notice's
+// `community-device-needs-reenrol` class). The Host's reason beside a
+// disabled button is neutral and never decides the role.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -42,9 +42,9 @@ test("the notice's own colour is neutral, the error role only for needsReenrol",
   );
 });
 
-test("the error role follows the Host's status kind, not the reason text", () => {
+test("the error role follows the Host's notice tone, not the reason text", () => {
   const rule = /"community-device-needs-reenrol":([^,}]*(?:,(?!\s*\})[^,}]*)*)/.exec(tsx)?.[1];
   assert.ok(rule, "the notice never takes the needs-reenrol class");
-  assert.match(rule, /\.deviceStatus === "needsReenrol"/);
-  assert.match(rule, /disabledReason === null/);
+  assert.match(rule, /\.tone\) === "danger"/);
+  assert.doesNotMatch(rule, /[rR]eason/);
 });
