@@ -110,26 +110,23 @@ async fn list(client: &DaemonClient, status: Option<&str>, mode: OutputMode) -> 
             .unwrap_or_default()
             .to_string()
     };
-    let rows = value
-        .as_array()
-        .map(|arr| {
-            arr.iter()
-                .filter(|f| status.is_none_or(|s| s == "all" || text(f, "status") == s))
-                .map(|f| {
-                    let name = f
-                        .get("nickname")
-                        .and_then(|v| v.as_str())
-                        .map_or_else(|| text(f, "displayName"), str::to_string);
-                    vec![
-                        rekindle_utils::text::sanitize_for_display(&name),
-                        text(f, "status"),
-                        rekindle_client::fmt::abbreviate_key(&text(f, "publicKey")),
-                        text(f, "friendshipState"),
-                    ]
-                })
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
+    let rows = value.as_array().map_or_default(|arr| {
+        arr.iter()
+            .filter(|f| status.is_none_or(|s| s == "all" || text(f, "status") == s))
+            .map(|f| {
+                let name = f
+                    .get("nickname")
+                    .and_then(|v| v.as_str())
+                    .map_or_else(|| text(f, "displayName"), str::to_string);
+                vec![
+                    rekindle_utils::text::sanitize_for_display(&name),
+                    text(f, "status"),
+                    rekindle_client::fmt::abbreviate_key(&text(f, "publicKey")),
+                    text(f, "friendshipState"),
+                ]
+            })
+            .collect::<Vec<_>>()
+    });
     table::print_table(&["Name", "Status", "Key", "Friendship"], &rows, mode)
 }
 

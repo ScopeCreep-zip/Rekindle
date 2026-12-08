@@ -57,7 +57,7 @@ async fn a_change_missed_in_a_sleep_arrives_on_waking_before_the_fallback() {
         .await;
     let ceiling = Some(Duration::from_secs(300));
     assert!(
-        eventually(&sim, Duration::from_secs(1800), || async {
+        eventually(&sim, Duration::from_mins(30), || async {
             sim.fallback_interval(1, &profile) == ceiling
         })
         .await,

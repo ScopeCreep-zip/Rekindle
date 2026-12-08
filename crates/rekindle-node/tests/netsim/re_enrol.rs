@@ -395,7 +395,7 @@ async fn a_solo_members_original_device_learns_its_re_enrolment_from_its_own_rec
                 .len(),
             1
         );
-        assert!(gov.mesh_peers(&community.anchor).is_empty());
+        assert_eq!(gov.mesh_peers(&community.anchor).len(), 0);
     }
     assert!(review(&community, 0).is_none());
 
@@ -417,7 +417,7 @@ async fn a_solo_members_original_device_learns_its_re_enrolment_from_its_own_rec
         rekindle_records::chain::read_log_with_retirement(&*port, &old_record, 0)
             .await
             .unwrap();
-    assert!(!old_log.entries.is_empty(), "the old log stays reachable");
+    assert_ne!(old_log.entries.len(), 0, "the old log stays reachable");
     let pointer = pointer.expect("the old GOV_HEAD has a retirement pointer");
     assert_eq!(pointer.successor_key, community_key(&community, 1));
     assert_ne!(pointer.successor_record, old_record);

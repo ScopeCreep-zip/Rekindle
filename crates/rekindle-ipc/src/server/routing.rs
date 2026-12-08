@@ -114,7 +114,7 @@ async fn route_message(
                     conn.last_token_refill
                         .store(now_ms, std::sync::atomic::Ordering::Relaxed);
                 }
-                let prev = conn.rate_tokens.fetch_update(
+                let prev = conn.rate_tokens.try_update(
                     std::sync::atomic::Ordering::Relaxed,
                     std::sync::atomic::Ordering::Relaxed,
                     |t| if t > 0 { Some(t - 1) } else { None },

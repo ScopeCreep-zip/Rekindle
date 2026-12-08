@@ -102,5 +102,5 @@ fn a_database_written_by_the_openssl_build_opens_and_verifies() {
         .unwrap()
         .collect::<Result<_, _>>()
         .unwrap();
-    assert!(errors.is_empty(), "{errors:?}");
+    assert_eq!(errors.len(), 0, "{errors:?}");
 }

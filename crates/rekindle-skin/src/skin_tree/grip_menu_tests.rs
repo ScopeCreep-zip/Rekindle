@@ -81,7 +81,7 @@ fn a_strip_with_any_other_trigger_still_cuts_the_grip() {
     let (node, g) = served(&l);
     assert_eq!(g.holes, vec![[10, 0, 180, 20]]);
     assert_eq!(g.laid.rule, TargetRule::Short);
-    assert!(g.takes.is_empty());
+    assert_eq!(g.takes.len(), 0);
     assert!(!node.triggers.contains(&tool));
 }
 

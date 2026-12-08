@@ -11,5 +11,5 @@ fn a_hold_is_kept_once_and_cascades_with_its_community() {
     assert_eq!(load(&conn, OWNER).unwrap(), vec![("c".to_owned(), id)]);
     conn.execute("DELETE FROM communities WHERE id = 'c'", [])
         .unwrap();
-    assert!(load(&conn, OWNER).unwrap().is_empty());
+    assert_eq!(load(&conn, OWNER).unwrap().len(), 0);
 }

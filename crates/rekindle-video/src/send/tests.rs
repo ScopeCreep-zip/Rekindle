@@ -200,7 +200,7 @@ fn first_frame_emits_initial_topology_change() {
         &small_request(false),
     )
     .expect("build happy path");
-    assert!(!frame.envelopes.is_empty(), "at least one fragment");
+    assert_ne!(frame.envelopes.len(), 0, "at least one fragment");
     assert_eq!(
         frame.media_bytes,
         small_request(false).encoded_payload.len()
@@ -259,8 +259,9 @@ fn second_frame_same_stream_skips_initial_topology() {
         topology_count, 1,
         "TopologyChange fires exactly once per stream"
     );
-    assert!(
-        !frame2.envelopes.is_empty(),
+    assert_ne!(
+        frame2.envelopes.len(),
+        0,
         "second build produces at least 1 fragment"
     );
 }

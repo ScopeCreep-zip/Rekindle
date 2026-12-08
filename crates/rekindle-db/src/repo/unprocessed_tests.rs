@@ -52,7 +52,7 @@ fn a_corrupt_row_is_quarantined_and_the_rest_replay() {
     assert_eq!(take_for_replay(&conn, &OWNER, 11).unwrap().len(), 1);
     let later = 10 + i64::try_from(UNPROCESSED_MAX_AGE.as_millis()).unwrap() + 1;
     delete(&conn, &OWNER, &key(0)).unwrap();
-    assert!(take_for_replay(&conn, &OWNER, later).unwrap().is_empty());
+    assert_eq!(take_for_replay(&conn, &OWNER, later).unwrap().len(), 0);
     assert_eq!(quarantined(&conn), 0);
 }
 
@@ -117,5 +117,5 @@ fn stale_and_exhausted_rows_are_dropped_at_replay() {
     for _ in 1..MAX_UNPROCESSED_ATTEMPTS {
         assert_eq!(take_for_replay(&conn, &OWNER, now).unwrap().len(), 1);
     }
-    assert!(take_for_replay(&conn, &OWNER, now).unwrap().is_empty());
+    assert_eq!(take_for_replay(&conn, &OWNER, now).unwrap().len(), 0);
 }

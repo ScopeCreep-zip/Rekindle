@@ -100,7 +100,7 @@ async fn an_unanswered_record_call_is_retried_never_settled() {
         let row = s.rows.iter().find(|r| r.client_id == "record").unwrap();
         assert_eq!(row.state, SendState::Sent);
         assert!(row.next_at > 1_000, "due again after the short retry");
-        assert!(s.settled.is_empty(), "an unanswered call settles nothing");
+        assert_eq!(s.settled.len(), 0, "an unanswered call settles nothing");
         assert!(s.changes.last().unwrap().retry.is_some(), "shown retrying");
     };
     tokio::select! {

@@ -89,7 +89,7 @@ fn a_closed_gap_absorbs_the_seqs_applied_past_it() {
     assert_eq!(get(&conn, OWNER, "dm", "w").unwrap(), 1);
     assert_eq!(step(&conn, OWNER, "dm", "w", 2, 3).unwrap(), 1);
     assert_eq!(get(&conn, OWNER, "dm", "w").unwrap(), 3);
-    assert!(remembered(&conn, "w").is_empty(), "passed seqs go");
+    assert_eq!(remembered(&conn, "w").len(), 0, "passed seqs go");
     assert_eq!(get(&conn, OWNER, "dm", "x").unwrap(), 0, "per writer");
 }
 
@@ -104,7 +104,7 @@ fn a_duplicate_below_the_cursor_is_a_no_op() {
     assert_eq!(step(&conn, OWNER, "dm", "w", 2, 2).unwrap(), 3);
     assert_eq!(step(&conn, OWNER, "dm", "w", 3, 2).unwrap(), 3);
     assert_eq!(get(&conn, OWNER, "dm", "w").unwrap(), 3);
-    assert!(remembered(&conn, "w").is_empty());
+    assert_eq!(remembered(&conn, "w").len(), 0);
 }
 
 /// The remembered seqs are rows: a restart (a new connection on the
@@ -126,10 +126,7 @@ fn a_restart_keeps_the_remembered_seqs() {
     assert_eq!(get(&conn, OWNER, "dm", "w").unwrap(), 3, "4 is still a gap");
     assert_eq!(remembered(&conn, "w"), [5]);
     reset(&conn, OWNER, "dm", "w").unwrap();
-    assert!(
-        remembered(&conn, "w").is_empty(),
-        "a new chain forgets them"
-    );
+    assert_eq!(remembered(&conn, "w").len(), 0, "a new chain forgets them");
 }
 
 /// A record that replaces the held one is a new chain: the cursor

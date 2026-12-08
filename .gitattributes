@@ -26,6 +26,7 @@
 
 # Lockfiles — text but binary-diff in PR review (large + machine-generated).
 Cargo.lock     text eol=lf -diff merge=binary
+contract/veilid/upstream/v0.5.8.lock text eol=lf -diff merge=binary
 pnpm-lock.yaml text eol=lf -diff merge=binary
 flake.lock     text eol=lf -diff merge=binary
 

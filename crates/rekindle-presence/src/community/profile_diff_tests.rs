@@ -27,7 +27,7 @@ fn empty_discovered_yields_no_changes() {
     let prior: HashMap<String, MemberProfileSnapshot> = HashMap::new();
     let outcome = compute_profile_diff(&prior, &[]);
     assert!(!outcome.changed);
-    assert!(outcome.updates.is_empty());
+    assert_eq!(outcome.updates.len(), 0);
 }
 
 #[test]
@@ -39,7 +39,7 @@ fn unchanged_row_is_not_flagged() {
     prior.insert(pk_hex.clone(), snapshot(Some("alice"), Some("hi")));
     let outcome = compute_profile_diff(&prior, &[row(1, Some("alice"), Some("hi"))]);
     assert!(!outcome.changed);
-    assert!(outcome.updates.is_empty());
+    assert_eq!(outcome.updates.len(), 0);
 }
 
 #[test]

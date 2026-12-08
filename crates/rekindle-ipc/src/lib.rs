@@ -51,6 +51,7 @@ pub mod media_channel;
 pub mod message;
 pub mod noise;
 pub mod noise_keys;
+mod noise_resolver;
 pub mod protocol;
 pub mod registry;
 pub mod server;

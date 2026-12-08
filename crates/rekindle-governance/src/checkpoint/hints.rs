@@ -224,7 +224,7 @@ fn count(
             });
         }
     }
-    usable.sort_by(|a, b| (a.height, a.round, a.digest).cmp(&(b.height, b.round, b.digest)));
+    usable.sort_by_key(|a| (a.height, a.round, a.digest));
     usable
 }
 

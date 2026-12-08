@@ -31,9 +31,7 @@ impl CommunityPresenceDeps for PresenceAdapter {
 
     /// The Host's (plan E3.4 S8-pre ruling); no session without one.
     fn self_session(&self, community_id: &str) -> rekindle_types::presence::MemberSession {
-        (self.state.host.current())
-            .map(|host| host.own_community_session(community_id))
-            .unwrap_or_default()
+        (self.state.host.current()).map_or_default(|host| host.own_community_session(community_id))
     }
 
     /// The Host's consent; default-deny without one.
@@ -41,9 +39,7 @@ impl CommunityPresenceDeps for PresenceAdapter {
         &self,
         community_id: &str,
     ) -> rekindle_types::presence::PresenceSharingPolicy {
-        (self.state.host.current())
-            .map(|host| host.presence_policy(community_id))
-            .unwrap_or_default()
+        (self.state.host.current()).map_or_default(|host| host.presence_policy(community_id))
     }
 
     fn scope(&self) -> std::sync::Arc<rekindle_lifecycle::SessionScope> {
@@ -175,9 +171,9 @@ impl CommunityPresenceDeps for PresenceAdapter {
                 seq: newer.seq,
                 data: newer.data,
             }),
-            missed @ SetOutcome::Offline => Err(PresenceError::Dht(format!(
-                "presence not stored ({missed:?})"
-            ))),
+            missed @ (SetOutcome::Offline | SetOutcome::Unconfirmed) => Err(PresenceError::Dht(
+                format!("presence not stored ({missed:?})"),
+            )),
         }
     }
 

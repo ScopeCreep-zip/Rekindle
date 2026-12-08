@@ -252,7 +252,7 @@ fn every_builtin_validates_and_serves_a_balanced_sheet() {
 fn a_served_shell_carries_the_registry_menus() {
     use rekindle_types::dto::skin_action::{EngineMenu, MenuEntry};
     let registry = MenuRegistry::rekindle();
-    assert!(!registry.menus.is_empty());
+    assert_ne!(registry.menus.len(), 0);
     let mut linked = Vec::new();
     for pack in &builtin::PACKS {
         let c = validate::run(pack.bytes).unwrap();

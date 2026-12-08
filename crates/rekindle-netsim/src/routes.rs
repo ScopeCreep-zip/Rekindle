@@ -69,8 +69,10 @@
 //!   Veilid's `DurationRecorder` dropped unfinished logs an error
 //!   (`logging/duration_recorder.rs:84-90`).
 
+#[path = "safety_selection.rs"]
+mod safety_selection;
+
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -133,10 +135,10 @@ pub enum RouteOrdering {
 
 impl RouteOrdering {
     /// The ordering our allocator asks for `class`, as
-    /// `rekindle-protocol` `own_routes.rs` (`media_private_spec`) asks it: General is `new_private_route`,
-    /// whose default spec is PreferOrdered (Veilid 0.5.8
-    /// `veilid_api/types/safety.rs:16-17`,
-    /// `api.rs:763-765`); Media is PreferUnordered (plan VU decision 2). A preference names the route's one ordering
+    /// `rekindle-protocol` `own_routes.rs` (`private_route_spec`) asks it:
+    /// General uses PreferOrdered (the Veilid 0.5.8 default in
+    /// `veilid_api/types/safety.rs:16-17`), and Media uses PreferUnordered
+    /// (plan VU decision 2). A preference names the route's one ordering
     /// (`safety.rs:24-29` `preferred_ordering`). The netsim cannot link that
     /// crate (ADR 0014), so this follows it by hand.
     #[must_use]
@@ -190,16 +192,11 @@ impl CacheEntry {
 pub struct FakeAllocator {
     node: usize,
     net: Arc<Network>,
-    next: AtomicU64,
 }
 
 impl FakeAllocator {
     pub(crate) fn new(node: usize, net: Arc<Network>) -> Self {
-        Self {
-            node,
-            net,
-            next: AtomicU64::new(0),
-        }
+        Self { node, net }
     }
 }
 
@@ -220,9 +217,8 @@ impl RouteAllocator for FakeAllocator {
         self.net.inner.lock().routes.remove(id);
     }
 
-    /// The simulated network does not model a route's hops.
     fn hop_count(&self, _class: RouteClass) -> Option<usize> {
-        None
+        Some(usize::from(rekindle_types::config::RECEIVE_ROUTE_HOP_COUNT))
     }
 }
 
@@ -247,9 +243,10 @@ impl FakeAllocator {
             }
         }
         tokio::time::sleep(route_test_duration(&self.net, self.node, class)).await;
-        let n = self.next.fetch_add(1, Ordering::SeqCst);
-        let id = format!("n{}-{}{n}", self.node, class_tag(class));
         let mut inner = self.net.inner.lock();
+        let next_id = &mut inner.nodes[self.node].next_route_id;
+        let id = format!("n{}-{}{next_id}", self.node, class_tag(class));
+        *next_id += 1;
         if inner.faults.dht_offline.contains(&self.node)
             || inner.faults.not_ready.contains(&self.node)
             || inner
@@ -269,6 +266,8 @@ impl FakeAllocator {
             RouteEntry {
                 node: self.node,
                 ordering,
+                hops: rekindle_types::config::RECEIVE_ROUTE_HOP_COUNT,
+                published: true,
             },
         );
         let blob = blob_of(&id);
@@ -411,8 +410,8 @@ impl RoutePort for FakeRoutes {
         self.own.replace(class);
     }
 
-    fn release_retired_own(&self, class: RouteClass) {
-        self.own.release_retired(class);
+    fn release_retired_own(&self, class: RouteClass, replacement: &[u8]) {
+        self.own.release_retired(class, replacement);
     }
 
     fn on_dead_own(&self, dead: &[String]) {
@@ -577,23 +576,6 @@ impl Network {
     pub(crate) fn answered(&self, node: usize) {
         if let Some(slot) = self.inner.lock().nodes.get_mut(node) {
             slot.pool_reply_valid = Some(tokio::time::Instant::now());
-        }
-    }
-
-    /// `node` asks an unpinned question: Veilid selects its pool reply
-    /// route, allocating a new one when the last was released
-    /// ([`ROUTE_MIN_IDLE`](crate::loopback::ROUTE_MIN_IDLE) past its last
-    /// validity); a new route is tested on the next tick
-    /// (Veilid 0.5.8 `private_route_management.rs:119-121`, never tested), so it counts
-    /// as valid from now.
-    pub(crate) fn select_pool_reply(&self, node: usize) {
-        if let Some(slot) = self.inner.lock().nodes.get_mut(node) {
-            let released = slot
-                .pool_reply_valid
-                .is_none_or(|valid| valid.elapsed() >= crate::loopback::ROUTE_MIN_IDLE);
-            if released {
-                slot.pool_reply_valid = Some(tokio::time::Instant::now());
-            }
         }
     }
 }

@@ -104,7 +104,7 @@ async fn large_and_empty_frames() {
     assert_eq!(read_frame(&mut server, &mut sr).await, large);
 
     client.write_frame(&mut cw, b"").await.unwrap();
-    assert!(read_frame(&mut server, &mut sr).await.is_empty());
+    assert_eq!(read_frame(&mut server, &mut sr).await, [] as [u8; 0]);
 }
 
 /// Both ends run the I/O loops' shape — a reader task feeding a
@@ -242,4 +242,128 @@ fn assembler_enforces_the_authenticated_length() {
         FrameAssembler::default().push(b"ab"),
         Err(IpcError::InvalidChunkHeader { got: 2 })
     ));
+}
+
+#[test]
+fn resolver_keeps_legacy_noise_ik_handshake_and_transport_bytes() {
+    use curve25519_dalek::montgomery::MontgomeryPoint;
+
+    let client = [1; 32];
+    let server = [2; 32];
+    let public = MontgomeryPoint::mul_base_clamped(server).to_bytes();
+    let prologue = b"Rekindle resolver interoperability";
+    let mut initiator = crate::noise_resolver::builder()
+        .unwrap()
+        .local_private_key(&client)
+        .unwrap()
+        .remote_public_key(&public)
+        .unwrap()
+        .fixed_ephemeral_key_for_testing_only(&[3; 32])
+        .prologue(prologue)
+        .unwrap()
+        .build_initiator()
+        .unwrap();
+    let mut responder = crate::noise_resolver::builder()
+        .unwrap()
+        .local_private_key(&server)
+        .unwrap()
+        .fixed_ephemeral_key_for_testing_only(&[4; 32])
+        .prologue(prologue)
+        .unwrap()
+        .build_responder()
+        .unwrap();
+
+    // Recorded from the original Snow default resolver with Dalek 4.1.3.
+    let mut frame = [0; 256];
+    let mut clear = [0; 256];
+    let n = initiator.write_message(b"first", &mut frame).unwrap();
+    assert_eq!(
+        hex::encode(&frame[..n]),
+        concat!(
+            "5dfedd3b6bd47f6fa28ee15d969d5bb0ea53774d488bdaf9df1c6e0124b3ef224",
+            "391bcfef3f1b0f051873c2103356110f8056ef928c4354783347c74dc7b71b7c",
+            "d532576800578aa53e98c490ba24c24896b8812e2a2845a90b0779b827cabcf98af27eda0"
+        )
+    );
+    let n = responder.read_message(&frame[..n], &mut clear).unwrap();
+    assert_eq!(&clear[..n], b"first");
+
+    let n = responder.write_message(b"second", &mut frame).unwrap();
+    assert_eq!(
+        hex::encode(&frame[..n]),
+        "ac01b2209e86354fb853237b5de0f4fab13c7fcbf433a61c019369617fecf10bda88fdc9defa564320602ba284a17a1f2a2290a6c429"
+    );
+    let n = initiator.read_message(&frame[..n], &mut clear).unwrap();
+    assert_eq!(&clear[..n], b"second");
+
+    let mut transport = initiator.into_transport_mode().unwrap();
+    let n = transport.write_message(b"transport", &mut frame).unwrap();
+    assert_eq!(
+        hex::encode(&frame[..n]),
+        "628d0a12cae9ba282d599dccf4de6a5259ada7d01f07ceeeaf"
+    );
+}
+
+/// Published Cacophony Noise IK vector distributed in snow's tests/vectors/cacophony.txt.
+#[test]
+fn cacophony_noise_ik_transcript_matches() {
+    let decode = |bytes| hex::decode(bytes).unwrap();
+    let prologue = decode("4a6f686e2047616c74");
+    let client = decode("e61ef9919cde45dd5f82166404bd08e38bceb5dfdfded0a34c8df7ed542214d1");
+    let server = decode("4a3acbfdb163dec651dfa3194dece676d437029c62a408b4c5ea9114246e4893");
+    let server_public = decode("31e0303fd6418d2f8c0e78b91f22e8caed0fbe48656dcf4767e4834f701b8f62");
+    let client_ephemeral =
+        decode("893e28b9dc6ca8d611ab664754b8ceb7bac5117349a4439a6b0569da977c464a");
+    let server_ephemeral =
+        decode("bbdb4cdbd309f1a1f2e1456967fe288cadd6f712d65dc7b7793d5e63da6b375b");
+    let mut initiator = crate::noise_resolver::builder()
+        .unwrap()
+        .local_private_key(&client)
+        .unwrap()
+        .remote_public_key(&server_public)
+        .unwrap()
+        .fixed_ephemeral_key_for_testing_only(&client_ephemeral)
+        .prologue(&prologue)
+        .unwrap()
+        .build_initiator()
+        .unwrap();
+    let mut responder = crate::noise_resolver::builder()
+        .unwrap()
+        .local_private_key(&server)
+        .unwrap()
+        .fixed_ephemeral_key_for_testing_only(&server_ephemeral)
+        .prologue(&prologue)
+        .unwrap()
+        .build_responder()
+        .unwrap();
+
+    let mut frame = [0; 256];
+    let mut clear = [0; 256];
+    let messages = [
+        ("4c756477696720766f6e204d69736573", "ca35def5ae56cec33dc2036731ab14896bc4c75dbb07a61f879f8e3afa4c79440b03ddc7aac5123d06a1b23b71670e32e76c28239a7ca4ac8f784de7e44c1adbfc6e83fef7352a58d9d56157400c0a737b1d171ce368229c7b752ac25b8faf4eca690f6d896f543be02c996ab2b86b76"),
+        ("4d757272617920526f746862617264", "95ebc60d2b1fa672c1f46a8aa265ef51bfe38e7ccb39ec5be34069f144808843d9b5a8927f0ac9655ef76833bc7e5561f42e691ac8404efd6fbd6308b6a27c"),
+    ];
+    for (index, (payload, expected)) in messages.into_iter().enumerate() {
+        let (sender, recipient) = if index == 0 {
+            (&mut initiator, &mut responder)
+        } else {
+            (&mut responder, &mut initiator)
+        };
+        let n = sender.write_message(&decode(payload), &mut frame).unwrap();
+        assert_eq!(&frame[..n], decode(expected));
+        let n = recipient.read_message(&frame[..n], &mut clear).unwrap();
+        assert_eq!(&clear[..n], decode(payload));
+    }
+    assert_eq!(
+        initiator.get_handshake_hash(),
+        decode("48f3cb8bc9319da4ba1e9933991b1c4ed4034f1f126a76d3a1fbcfd7f94248d4")
+    );
+    let mut transport = initiator.into_transport_mode().unwrap();
+    let n = transport
+        .write_message(&decode("462e20412e20486179656b"), &mut frame)
+        .unwrap();
+    assert_eq!(
+        &frame[..n],
+        decode("2c256ed08fcd08c2980f954ee4beaccb61c9581340f5dd2fd1cf3b")
+    );
 }

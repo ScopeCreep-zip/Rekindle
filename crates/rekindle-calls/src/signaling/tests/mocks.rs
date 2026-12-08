@@ -398,7 +398,7 @@ pub(super) fn seed_call(deps: &MockDeps, call_id: &str, peer_hex: &str, status: 
 /// Set up an Outgoing CallState in the registry — what `start_dm_call`
 /// would have done before this peer's `CallAccept` arrives.
 pub(super) fn seed_outgoing_call(deps: &MockDeps, call_id: &str, peer_hex: &str, kind: CallKind) {
-    let my_secret = StaticSecret::random_from_rng(rand::rngs::OsRng);
+    let my_secret = StaticSecret::random();
     deps.registry.insert(CallState {
         call_id: call_id.to_string(),
         peer_pubkey: peer_hex.to_string(),
@@ -414,6 +414,6 @@ pub(super) fn seed_outgoing_call(deps: &MockDeps, call_id: &str, peer_hex: &str,
 }
 
 pub(super) fn peer_x25519_pub_bytes() -> [u8; 32] {
-    let secret = StaticSecret::random_from_rng(rand::rngs::OsRng);
+    let secret = StaticSecret::random();
     PublicKey::from(&secret).to_bytes()
 }

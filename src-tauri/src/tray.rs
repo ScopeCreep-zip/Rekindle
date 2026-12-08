@@ -59,8 +59,7 @@ pub fn setup_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     )?;
 
     TrayIconBuilder::with_id(TRAY_ID)
-        .icon(Image::from_bytes(TrayIcon::LoggedOut.bytes())?)
-        .icon_as_template(TrayIcon::LoggedOut.is_template())
+        .icon_templated(Image::from_bytes(TrayIcon::LoggedOut.bytes())?)
         .tooltip("Rekindle")
         .menu(&menu)
         .show_menu_on_left_click(false)
@@ -163,11 +162,13 @@ pub fn show_status(app: &tauri::AppHandle, status: Option<SessionStatus>) {
             return;
         }
     };
-    if let Err(e) = tray.set_icon(Some(image)) {
+    let result = if icon.is_template() {
+        tray.set_icon_templated(Some(image))
+    } else {
+        tray.set_icon(Some(image))
+    };
+    if let Err(e) = result {
         tracing::warn!(error = %e, "tray icon not set");
-    }
-    if let Err(e) = tray.set_icon_as_template(icon.is_template()) {
-        tracing::warn!(error = %e, "tray icon template flag not set");
     }
 }
 

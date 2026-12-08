@@ -354,5 +354,5 @@ async fn ended_sessions_leave_no_egress_driver_running() {
         crate::session::shutdown_voice(&joiner, &VoiceShutdownOpts::FULL).await;
         drop(transport);
     }
-    assert!(login.is_empty(), "still running: {:?}", login.running());
+    assert_eq!(login.len(), 0, "still running: {:?}", login.running());
 }

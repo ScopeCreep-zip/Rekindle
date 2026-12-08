@@ -19,6 +19,7 @@ use super::HostGovernance;
 pub(super) async fn run(host: HostGovernance, stop: CancellationToken) {
     let mut ticks =
         tokio::time::interval_at(tokio::time::Instant::now() + SWEEP_PERIOD, SWEEP_PERIOD);
+    ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut clocks: BTreeMap<String, CheckpointClock> = BTreeMap::new();
     let mut offline = false;
     while stop.run_until_cancelled(ticks.tick()).await.is_some() {

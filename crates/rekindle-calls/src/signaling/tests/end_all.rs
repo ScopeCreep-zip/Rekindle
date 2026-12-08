@@ -20,15 +20,18 @@ async fn ending_the_session_ends_every_call() {
         kind: 0,
         participants: vec!["aa".repeat(32), "dd".repeat(32)],
         accepted: std::collections::HashSet::new(),
-        our_x25519_secret: Some(StaticSecret::random_from_rng(rand::rngs::OsRng)),
+        our_x25519_secret: Some(StaticSecret::random()),
         call_key: Some([0xAA; 32]),
         status: GroupCallStatus::Outgoing,
     });
 
     crate::signaling::end_all_calls(deps.as_ref(), "signed out").await;
 
-    assert!(deps.registry.list_all().is_empty());
-    assert!(deps.group_registry.list_ids().is_empty());
+    assert_eq!(deps.registry.list_all().len(), 0);
+    assert_eq!(
+        deps.group_registry.list_ids(),
+        [] as [std::string::String; 0]
+    );
     let events = deps.emitted_events();
     let ended: Vec<&str> = events
         .iter()
@@ -53,5 +56,5 @@ async fn ending_the_session_ends_every_call() {
 async fn ending_with_no_calls_is_a_no_op() {
     let deps = MockDeps::new();
     crate::signaling::end_all_calls(deps.as_ref(), "signed out").await;
-    assert!(deps.emitted_events().is_empty());
+    assert_eq!(deps.emitted_events().len(), 0);
 }

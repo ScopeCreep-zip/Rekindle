@@ -134,9 +134,9 @@ pub fn unretired(sim: &rekindle_netsim::Netsim, reader: usize) -> Vec<String> {
 
 /// Talk until a watched change of `a`'s chain reaches `b` and return the
 /// unretired records it names ([`unretired`]). `b`'s watch on the chain is
-/// placed once `a`'s participant record (a StreamRecord row, behind the
-/// first message's ack) reaches him; an entry landing before that is read
-/// by his hint diff and reported by no change. On Veilid 0.5.8 a set lands
+/// placed when `a`'s `StreamRecord` (the row naming her participant
+/// record) reaches him; an entry landing before that is read by his hint
+/// diff and reported by no change. On Veilid 0.5.8 a set lands
 /// in 0.33-1.42 s, as fast as or faster than the hint (app message
 /// 0.2-0.9 s), so which round's entry is the first one watched is a race;
 /// each round's change comes at the replica's next watch tick. Four rounds
@@ -157,6 +157,48 @@ pub async fn talk_until_watched(sim: &Netsim, a: &SimNode, b: &SimNode) -> Vec<S
     panic!(
         "no watched change of node {}'s chain reached node {} in four rounds",
         a.index, b.index
+    );
+}
+
+/// Talk until `b` holds a watch, on at least one replica, of `a`'s chain
+/// to him, and return its record: the one unretired chain record whose
+/// `HEAD` `b` watches. A placed watch, not a delivered change: `b` may
+/// already hold each head value when the replica's push arrives, and
+/// Veilid drops a push not newer than the local copy (0.5.8
+/// `watch_value.rs:2080-2263`). Four rounds without one fail here; two
+/// such records fail too, rather than one being picked by order.
+pub async fn watched_chain(sim: &Netsim, a: &SimNode, b: &SimNode) -> String {
+    let reader = b.index;
+    let held = || {
+        sim.watched_by(reader)
+            .into_keys()
+            .filter(|k| chain_mark(sim, k) == Some(0))
+            .filter(|k| {
+                sim.watched_subkeys(reader, k)
+                    .contains(&rekindle_types::dht_layout::dm_participant::HEAD)
+            })
+            .collect::<Vec<String>>()
+    };
+    for round in 0..4 {
+        talk(sim, a, b, &format!("watched {round}")).await;
+        if eventually(sim, Duration::from_secs(15), || {
+            let found = !held().is_empty();
+            async move { found }
+        })
+        .await
+        {
+            let mut keys = held();
+            assert_eq!(
+                keys.len(),
+                1,
+                "node {reader} watches exactly one unretired chain: {keys:?}"
+            );
+            return keys.remove(0);
+        }
+    }
+    panic!(
+        "node {} held no watch of node {}'s chain in four rounds",
+        b.index, a.index
     );
 }
 

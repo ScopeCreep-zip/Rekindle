@@ -33,5 +33,5 @@ fn select_recipients_includes_silent_audience() {
 fn select_recipients_drops_invalid_hex() {
     let me = vec![0u8; 32];
     let recipients = select_recipients(&["not-hex".to_string(), hex::encode(&me)], &me);
-    assert!(recipients.is_empty(), "self filtered + invalid dropped");
+    assert_eq!(recipients.len(), 0, "self filtered + invalid dropped");
 }

@@ -31,9 +31,7 @@ pub(crate) fn check_file_sizes(root: &Path) -> Result<()> {
         ("contract", &["rs"][..]),
     ] {
         for path in walk_source_files(&root.join(subdir), exts)? {
-            let lines = std::fs::read_to_string(&path)
-                .map(|s| s.lines().count())
-                .unwrap_or(0);
+            let lines = std::fs::read_to_string(&path).map_or(0, |s| s.lines().count());
             if lines <= MAX_LINES {
                 continue;
             }

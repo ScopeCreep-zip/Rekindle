@@ -6,11 +6,14 @@
 use rekindle_governance::checkpoint::{CutIndex, CutOp, CutSnapshot};
 use rekindle_governance::state::GovernanceState;
 use rekindle_secrets::ed25519_dalek::SigningKey;
-use rekindle_types::governance::{GovernanceEntry, GovernanceOp, OpHash};
+use rekindle_types::governance::{
+    Frontier, GovernanceEntry, GovernanceOp, OpHash, OpRef, RosterChecksum,
+};
 use rekindle_types::id::PseudonymKey;
 
-use super::in_the_cut;
+use super::{in_the_cut, include_unresolved_heads};
 use crate::device_signer::first_endorsement;
+use crate::op_log::VerifiedSet;
 
 const ANCHOR: &str = "VLD0:anchor";
 const DEVICE: [u8; 32] = [8; 32];
@@ -93,4 +96,46 @@ fn an_unmerged_key_is_matched_when_p_endorsed_it() {
         &snap(GovernanceState::default(), cut),
         &joiner()
     ));
+}
+
+#[test]
+fn an_unfetched_frontier_head_is_required_unless_the_cut_covers_it() {
+    let head = OpRef {
+        op_hash: OpHash([4; 32]),
+        author: joiner(),
+        device_key: device_key(),
+        author_record: "VLD0:m".into(),
+        author_seq: 0,
+    };
+    let mut cut = CutIndex::default();
+    cut.authors.insert(
+        head.device_key,
+        CutOp {
+            hash: head.op_hash,
+            author: head.author.0,
+            device_key: head.device_key,
+            seq: head.author_seq,
+        },
+    );
+    let newer = OpRef {
+        op_hash: OpHash([5; 32]),
+        author_seq: 1,
+        ..head.clone()
+    };
+    let frontier = Frontier {
+        heads: vec![head.clone(), newer.clone()],
+        roster_checksum: RosterChecksum([0; 32]),
+        fork_proof: Vec::new(),
+        fork_refs: Vec::new(),
+    };
+    let mut full = VerifiedSet::default();
+    include_unresolved_heads(&mut full, &frontier, None);
+    assert_eq!(full.missing, vec![head, newer.clone()]);
+    let mut resumed = VerifiedSet::default();
+    include_unresolved_heads(
+        &mut resumed,
+        &frontier,
+        Some(&snap(GovernanceState::default(), cut)),
+    );
+    assert_eq!(resumed.missing, vec![newer]);
 }

@@ -94,10 +94,10 @@ fn an_unsent_start_leaves_no_session_and_waits_until_taken_or_ended() {
     assert_eq!(sessions.input(dm("b"), 1_000), Input::Started);
     sessions.unsent(dm("b"), None);
     assert_eq!(sessions.take_waiting(|_| true), vec![dm("b")]);
-    assert!(sessions.take_waiting(|_| true).is_empty());
+    assert_eq!(sessions.take_waiting(|_| true).len(), 0);
     sessions.unsent(dm("c"), None);
     assert!(!sessions.end(&dm("c")));
-    assert!(sessions.take_waiting(|_| true).is_empty());
+    assert_eq!(sessions.take_waiting(|_| true).len(), 0);
 }
 
 #[test]

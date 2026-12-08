@@ -12,6 +12,7 @@ use std::time::Duration;
 
 use rekindle_netsim::{latency, Fault, Netsim};
 use rekindle_route::liveness::{HINT_WINDOW, REPORT_ROTATE_AGE};
+use rekindle_types::config::RETIRED_ROUTE_DRAIN;
 use rekindle_types::dht_layout::dm_participant;
 use rekindle_types::dht_layout::profile::ROUTE_BLOB;
 use rekindle_types::message::DM_ACK_DELAY_MAX_MS;
@@ -19,7 +20,7 @@ use tokio::time::sleep;
 
 use crate::harness::{eventually, start, SimNode};
 use crate::pair::{
-    accept, befriend, holds_message, is_accepted_friend, key, request, send, talk_until_watched,
+    accept, befriend, holds_message, is_accepted_friend, key, request, send, watched_chain,
 };
 use crate::requester_route_bounds::{republish, MARGIN};
 use crate::route_liveness::delivered;
@@ -53,8 +54,7 @@ async fn watched_friends(seed: u64) -> (Netsim, Vec<SimNode>, String) {
         node.unlock_new_identity(name).await;
     }
     befriend(&sim, &nodes[0], &nodes[1]).await;
-    let chains = talk_until_watched(&sim, &nodes[1], &nodes[0]).await;
-    let chain = chains.first().expect("Bo's chain to Ada").clone();
+    let chain = watched_chain(&sim, &nodes[1], &nodes[0]).await;
     (sim, nodes, chain)
 }
 
@@ -85,7 +85,7 @@ async fn hint_then_inspect(
     let (ada, bo) = (key(&nodes[0]), key(&nodes[1]));
     let room = HINT_WINDOW + Duration::from_secs(10);
     assert!(
-        eventually(sim, Duration::from_secs(900), || {
+        eventually(sim, Duration::from_mins(15), || {
             let due = sim.fallback_due_in(0, chain);
             async move { due.is_some_and(|d| d >= room) }
         })
@@ -269,12 +269,17 @@ async fn a_read_that_finds_a_held_entry_rotates_nothing() {
 /// lands and Ada's watch reports it. The entry reaches her only through
 /// the chain, so its hint was lost on her route, which is rotated within
 /// today's bound: the watch's report, one hint window, one evidence tick.
+/// The replacement is on the network by then; the old route stays
+/// allocated for [`RETIRED_ROUTE_DRAIN`] so calls in flight on it can
+/// still answer, and is released after.
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn an_entry_whose_hint_was_lost_still_rotates_the_route() {
     let (sim, nodes, _) = watched_friends(157).await;
     let (ada, bo) = (key(&nodes[0]), key(&nodes[1]));
+    let profile = profile_key(&nodes[0]).await;
     sleep(REPORT_ROTATE_AGE).await;
     let before = sim.route_blobs(0);
+    let published = sim.network_get(&profile, ROUTE_BLOB).map(|v| v.seq);
     sim.fault(Fault::DropFrom {
         node: 1,
         per_mille: 1000,
@@ -283,12 +288,20 @@ async fn an_entry_whose_hint_was_lost_still_rotates_the_route() {
     let bound = latency::SET.max + latency::WATCH.max + HINT_WINDOW + EVIDENCE_TICK + MARGIN;
     assert!(
         eventually(&sim, bound, || {
+            let now = sim.network_get(&profile, ROUTE_BLOB).map(|v| v.seq);
+            async move { now > published }
+        })
+        .await,
+        "an entry whose hint was lost published Ada's replacement route within the bound"
+    );
+    assert!(
+        eventually(&sim, RETIRED_ROUTE_DRAIN + MARGIN, || {
             let now = sim.route_blobs(0);
             let replaced = !now.is_empty() && now.iter().all(|b| !before.contains(b));
             async move { replaced }
         })
         .await,
-        "an entry whose hint was lost rotated Ada's route within the bound"
+        "Ada's old route was released once its drain ended"
     );
     assert!(
         holds_message(&nodes[0], &bo, "by chain only").await,

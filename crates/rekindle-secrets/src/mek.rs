@@ -81,10 +81,10 @@ pub fn wrap_mek(
 
     let mut nonce_bytes = [0u8; 12];
     rand::rngs::OsRng.fill_bytes(&mut nonce_bytes);
-    let nonce = Nonce::from_slice(&nonce_bytes);
+    let nonce = Nonce::from(nonce_bytes);
 
     let ciphertext = cipher
-        .encrypt(nonce, mek_wire_bytes)
+        .encrypt(&nonce, mek_wire_bytes)
         .map_err(|e| CryptoError::Encryption(format!("AES-GCM encrypt: {e}")))?;
 
     let mut output = Vec::with_capacity(12 + ciphertext.len());
@@ -206,7 +206,9 @@ fn unwrap_mek_v1(
     let cipher = Aes256Gcm::new_from_slice(&wrapping_key[..])
         .map_err(|e| CryptoError::Decryption(format!("AES-GCM init: {e}")))?;
 
-    let nonce = Nonce::from_slice(&wrapped_mek[..12]);
+    let nonce = (&wrapped_mek[..12])
+        .try_into()
+        .map_err(|_| CryptoError::Decryption("invalid AES-GCM nonce".into()))?;
     cipher
         .decrypt(nonce, &wrapped_mek[12..])
         .map_err(|e| CryptoError::Decryption(format!("AES-GCM decrypt: {e}")))

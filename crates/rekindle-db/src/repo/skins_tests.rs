@@ -59,5 +59,5 @@ fn the_checks_refuse_a_bad_hash_origin_or_size() {
         ..skin(HASH)
     };
     assert!(insert(&conn, OWNER, &oversize).is_err(), "over 16 MiB");
-    assert!(list(&conn, OWNER).unwrap().is_empty());
+    assert_eq!(list(&conn, OWNER).unwrap().len(), 0);
 }

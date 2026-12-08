@@ -149,7 +149,7 @@ pub trait RoutePort: Send + Sync {
     /// Want our route of `class`: allocate it unless live or allocating.
     fn want_own_class(&self, class: RouteClass);
 
-    /// Release our route of `class` and stop wanting it.
+    /// Stop wanting our route of `class` and drain its outstanding replies.
     fn release_own_class(&self, class: RouteClass);
 
     /// Rotate our live route of `class`, which the evidence shows dead
@@ -160,9 +160,8 @@ pub trait RoutePort: Send + Sync {
     /// service, until [`release_retired_own`](Self::release_retired_own).
     fn replace_own_class(&self, class: RouteClass);
 
-    /// Release the routes of `class` that a replacement retired, once the
-    /// replacement is published (O4).
-    fn release_retired_own(&self, class: RouteClass);
+    /// Start draining retired routes once this replacement is published.
+    fn release_retired_own(&self, class: RouteClass, replacement: &[u8]);
 
     /// Our routes the network reported dead, by id text: forget them
     /// without releasing, and allocate replacements.

@@ -322,7 +322,7 @@ fn fit_history_ad<D: CommunityPresenceDeps>(
     if ranges.is_empty() {
         return None;
     }
-    ranges.sort_by(|a, b| b.newest_lamport.cmp(&a.newest_lamport));
+    ranges.sort_by_key(|row| std::cmp::Reverse(row.newest_lamport));
     let mut probe = presence.clone();
     let mut fitted = None;
     let mut fitted_count = 0;

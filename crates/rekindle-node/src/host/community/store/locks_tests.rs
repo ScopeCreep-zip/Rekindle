@@ -45,7 +45,7 @@ fn take_leases_takes_the_watch_ring() {
         .insert("record".to_owned(), LeaseId(7));
     let (_, ring) = store.take_leases("c");
     assert_eq!(ring, vec![LeaseId(7)]);
-    assert!(store.map().read()["c"].watch_ring.is_empty());
+    assert_eq!(store.map().read()["c"].watch_ring.len(), 0);
 }
 
 /// Leave drops the community's locks and follow-up state with it.

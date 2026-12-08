@@ -151,9 +151,7 @@ pub fn cmd_status_offline(mode: OutputMode) -> anyhow::Result<()> {
             rekindle_client::fmt::format_bytes(size)
         )
     });
-    let registry_exists = helpers::registry_path()
-        .map(|p| p.exists())
-        .unwrap_or(false);
+    let registry_exists = helpers::registry_path().is_ok_and(|p| p.exists());
 
     if mode.is_structured() {
         let value = serde_json::json!({
@@ -194,39 +192,33 @@ pub async fn dispatch(
             if mode.is_structured() {
                 return format::print_structured(&value, mode);
             }
-            let peers = value
-                .as_array()
-                .map(|arr| {
-                    arr.iter()
-                        .map(|p| {
-                            vec![
-                                p.get("key_short")
-                                    .and_then(|v| v.as_str())
-                                    .unwrap_or("?")
-                                    .to_string(),
-                                p.get("has_route")
-                                    .and_then(serde_json::Value::as_bool)
-                                    .map_or(
-                                        "?".into(),
-                                        |b| if b { "yes".into() } else { "no".into() },
-                                    ),
-                                p.get("failure_count")
-                                    .and_then(serde_json::Value::as_u64)
-                                    .map_or("0".into(), |n| n.to_string()),
-                                p.get("circuit_open")
-                                    .and_then(serde_json::Value::as_bool)
-                                    .map_or("no".into(), |b| {
-                                        if b {
-                                            "OPEN".into()
-                                        } else {
-                                            "closed".into()
-                                        }
-                                    }),
-                            ]
-                        })
-                        .collect::<Vec<_>>()
-                })
-                .unwrap_or_default();
+            let peers = value.as_array().map_or_default(|arr| {
+                arr.iter()
+                    .map(|p| {
+                        vec![
+                            p.get("key_short")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("?")
+                                .to_string(),
+                            p.get("has_route")
+                                .and_then(serde_json::Value::as_bool)
+                                .map_or("?".into(), |b| if b { "yes".into() } else { "no".into() }),
+                            p.get("failure_count")
+                                .and_then(serde_json::Value::as_u64)
+                                .map_or("0".into(), |n| n.to_string()),
+                            p.get("circuit_open")
+                                .and_then(serde_json::Value::as_bool)
+                                .map_or("no".into(), |b| {
+                                    if b {
+                                        "OPEN".into()
+                                    } else {
+                                        "closed".into()
+                                    }
+                                }),
+                        ]
+                    })
+                    .collect::<Vec<_>>()
+            });
             table::print_table(&["Peer", "Route", "Failures", "Circuit"], &peers, mode)
         }
         NetworkCmd::Status | NetworkCmd::Routes { .. } | NetworkCmd::Config => {

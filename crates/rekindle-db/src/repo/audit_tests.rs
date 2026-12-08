@@ -114,7 +114,7 @@ fn deleting_the_identity_deletes_its_chain() {
     store(&conn, OWNER, &mut chain(7), 3);
     conn.execute("DELETE FROM identity WHERE public_key = ?1", [OWNER])
         .unwrap();
-    assert!(load_all(&conn, OWNER).unwrap().is_empty());
+    assert_eq!(load_all(&conn, OWNER).unwrap().len(), 0);
 }
 
 #[test]

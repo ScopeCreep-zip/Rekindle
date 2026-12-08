@@ -22,8 +22,7 @@ async fn op_set(community: &Community, i: usize) -> BTreeSet<OpHash> {
     (community.nodes[i].host.governance())
         .governance_ops(&community.anchor)
         .await
-        .map(|held| held.into_iter().map(|op| op.hash).collect())
-        .unwrap_or_default()
+        .map_or_default(|held| held.into_iter().map(|op| op.hash).collect())
 }
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]

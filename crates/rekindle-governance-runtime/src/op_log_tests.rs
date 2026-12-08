@@ -386,8 +386,9 @@ fn a_quarantined_op_raises_one_governance_op_quarantined_event() {
     );
 
     let kept = held(&ours, "m".into(), bytes, OpFate::Quarantined);
-    assert!(
-        crate::quarantine::newly_quarantined("A", &[kept], &outcome).is_empty(),
+    assert_eq!(
+        crate::quarantine::newly_quarantined("A", &[kept], &outcome).len(),
+        0,
         "already held quarantined: shown once"
     );
 }
@@ -421,7 +422,7 @@ fn our_own_fork_goes_out_as_the_frontiers_fork_proof() {
     let (right, right_bytes) = build(&base, "c", 7);
     let me = first.author().clone();
     let clean = own_frontier(&cert, &base, std::slice::from_ref(&held_first), Some(&me));
-    assert!(clean.fork_proof.is_empty(), "no fork, no proof");
+    assert_eq!(clean.fork_proof.len(), 0, "no fork, no proof");
     let held_all = [
         held_first,
         held(&left, "m".into(), left_bytes.clone(), OpFate::Applied),
@@ -441,12 +442,14 @@ fn our_own_fork_goes_out_as_the_frontiers_fork_proof() {
         "the proof survives the wire"
     );
     let other = PseudonymKey([9; 32]);
-    assert!(own_frontier(&cert, &set, &held_all, Some(&other))
-        .fork_proof
-        .is_empty());
-    assert!(own_frontier(&cert, &set, &held_all, None)
-        .fork_proof
-        .is_empty());
+    assert_eq!(
+        own_frontier(&cert, &set, &held_all, Some(&other)).fork_proof,
+        [] as [std::vec::Vec<u8>; 0]
+    );
+    assert_eq!(
+        own_frontier(&cert, &set, &held_all, None).fork_proof,
+        [] as [std::vec::Vec<u8>; 0]
+    );
 }
 
 /// Two fork ops near the op bound never fit one frontier subkey beside the

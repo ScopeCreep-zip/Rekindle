@@ -152,7 +152,9 @@ async fn write_empty_slot(
         match pool.set(lease, slot, row.sealed.clone(), None).await {
             Ok(SetOutcome::Superseded(_)) => continue,
             Ok(SetOutcome::Landed | SetOutcome::Unchanged) => {}
-            Ok(SetOutcome::Offline) | Err(_) => return AttemptOutcome::Deferred,
+            Ok(SetOutcome::Offline | SetOutcome::Unconfirmed) | Err(_) => {
+                return AttemptOutcome::Deferred
+            }
         }
         match pool.get(lease, slot, true).await {
             Ok(Some(value)) if value.data == row.sealed => return AttemptOutcome::Sent,

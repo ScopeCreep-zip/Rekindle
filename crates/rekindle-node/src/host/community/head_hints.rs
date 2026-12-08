@@ -163,7 +163,7 @@ impl HeadHints {
                 },
             );
         } else {
-            self.frontiers.set_minimum(record, None);
+            self.frontiers.clear_minimum(record);
         }
         tracing::debug!(
             record_tag = %tag(record),

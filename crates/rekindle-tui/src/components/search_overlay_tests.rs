@@ -80,7 +80,7 @@ fn no_match_shows_empty() {
     overlay.open(SearchMode::QuickSwitch, test_items());
     overlay.query = "zzzzz".into();
     overlay.refresh_filter();
-    assert!(overlay.filtered_indices.is_empty());
+    assert_eq!(overlay.filtered_indices, [] as [usize; 0]);
 }
 
 #[test]
@@ -89,8 +89,8 @@ fn close_clears_state() {
     overlay.open(SearchMode::QuickSwitch, test_items());
     overlay.close();
     assert!(!overlay.visible);
-    assert!(overlay.items.is_empty());
-    assert!(overlay.query.is_empty());
+    assert_eq!(overlay.items.len(), 0);
+    assert_eq!(overlay.query, "");
 }
 
 #[test]

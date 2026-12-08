@@ -10,12 +10,12 @@ description = "Veilid networking layer and message serialization for Rekindle"
 workspace = true
 
 [dependencies]
-async-trait = "0.1"
-base64 = "0.22"
-ed25519-dalek = { version = "2", features = [ "rand_core" ] }
+async-trait = "0.1.92"
+base64 = "0.23.1"
+ed25519-dalek = { version = "=3.0.0", features = [ "rand_core" ] }
 futures = { workspace = true }
-hex = "0.4"
-hkdf = "0.12"
+hex = "0.4.3"
+hkdf = "0.13.0"
 parking_lot = { workspace = true }
 rand = "0.8"
 rekindle-codec = { path = "../rekindle-codec" }
@@ -29,25 +29,27 @@ rekindle-types = { path = "../rekindle-types" }
 rekindle-utils = { path = "../rekindle-utils", features = [ "retry" ] }
 serde = { workspace = true }
 serde_json = { workspace = true }
-sha2 = "0.10"
+sha2 = "0.11.0"
 thiserror = { workspace = true }
 tokio = { workspace = true }
-tokio-util = "0.7"
+tokio-util = "0.7.19"
 tracing = { workspace = true }
 # `app-lifecycle` (plan VU decision 5): while attached, Veilid holds an App
 # Nap / power-throttling guard so a hidden tray app's ticks do not stall
 # (veilid-core `attachment_manager/mod.rs:603-620`). Features unify, so the
 # desktop and `rekindled` both get it.
-veilid-core = { version = "0.5", default-features = true, features = [ "app-lifecycle" ] }
+veilid-core = { workspace = true, features = [ "app-lifecycle" ] }
 
 
-zeroize = "1"
+zeroize = "1.9.0"
 
 [dev-dependencies]
 proptest = "1"
+tempfile = "3"
 # `tests/log_scrub_veilid.rs` checks the log scrubber against the real
 # Display/Debug output of veilid-core key types (this crate is one of the
 # two allowed to depend on veilid-core).
 rekindle-utils = { path = "../rekindle-utils", features = [ "log-scrub" ] }
 # Channel posts and the profile driven through a real pool (plan VU1).
 rekindle-record-pool = { path = "../rekindle-record-pool", features = [ "test-support" ] }
+tokio = { workspace = true, features = [ "test-util" ] }

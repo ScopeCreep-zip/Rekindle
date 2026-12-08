@@ -160,6 +160,7 @@ async fn try_claim_in_candidates<D: GovernanceRuntimeDeps>(
     }
     candidates.sort_by_key(|c| c.segment_index);
 
+    let deadline = tokio::time::Instant::now() + crate::join_gate::JoinPhase::ClaimSlot.budget();
     let mut last_full_segment: Option<u32> = None;
     for candidate in &candidates {
         let lease = match deps
@@ -176,9 +177,15 @@ async fn try_claim_in_candidates<D: GovernanceRuntimeDeps>(
                 continue;
             }
         };
-        let attempt = claim_in_candidate(deps, ctx, slot_seed_bytes, candidate, lease).await;
+        let attempt = tokio::time::timeout_at(
+            deadline,
+            claim_in_candidate(deps, ctx, slot_seed_bytes, candidate, lease),
+        )
+        .await;
         deps.release_record(lease).await;
-        let (claimed_slot, segment_full) = attempt?;
+        let (claimed_slot, segment_full) = attempt.map_err(|_| {
+            GovernanceRuntimeError::Adapter("claiming a registry slot timed out".into())
+        })??;
         if segment_full {
             last_full_segment = Some(candidate.segment_index);
         }
@@ -281,12 +288,7 @@ async fn claim_in_candidate<D: GovernanceRuntimeDeps>(
         // discarding veilid's return value, which is what made two
         // joiners able to both believe they had claimed one slot.
         let write_outcome = deps
-            .set_dht_value(
-                lease,
-                local_subkey,
-                presence_bytes,
-                Some(zeroize::Zeroizing::new(slot_kp_str.clone())),
-            )
+            .set_registry_slot_and_wait(lease, local_subkey, presence_bytes, &slot_kp_str)
             .await?;
         if write_outcome.is_some() {
             tracing::debug!(
@@ -380,8 +382,7 @@ async fn auto_expand_and_retry<D: GovernanceRuntimeDeps>(
     loop {
         new_segments = deps
             .governance_state(community_id)
-            .map(|gov| gov.segments)
-            .unwrap_or_default();
+            .map_or_default(|gov| gov.segments);
         let max_seg = new_segments
             .iter()
             .map(|s| s.segment_index)

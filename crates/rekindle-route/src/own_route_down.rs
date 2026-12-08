@@ -1,7 +1,7 @@
 //! A route class's outage (plan RV1g, F9 A1/A3/A4): when the class went
 //! down, how its replacements fail, and what the shells and peers are told.
 //!
-//! veilid-core 0.5.8 (the pinned fork, ADR 0017): a new route is tested
+//! veilid-core 0.5.8 (ADR 0025): a new route is tested
 //! before it is handed out, and one that fails its test is `TryAgain`
 //! ("allocated route failed to test", `veilid_api/api.rs:829-836`). That is
 //! retried for ever (never a stop); after [`SLOW_AFTER_FAILED_TESTS`] in a
@@ -40,6 +40,14 @@ pub const SLOW_BACKOFF: Duration = Duration::from_secs(60);
 
 /// Veilid's reason for a route that failed its test (`api.rs:835`).
 const FAILED_TEST: &str = "failed to test";
+
+pub(crate) fn failed_test_streak(previous: u32, reason: &str) -> u32 {
+    if reason.contains(FAILED_TEST) {
+        previous.saturating_add(1)
+    } else {
+        0
+    }
+}
 
 #[derive(Default)]
 struct Track {
@@ -115,11 +123,7 @@ impl Downs {
         let (at, since_ms) = *track.since.get_or_insert_with(|| (now, (self.wall)()));
         let down = now.saturating_duration_since(at);
         track.attempts = track.attempts.saturating_add(1);
-        if reason.contains(FAILED_TEST) {
-            track.failed_tests = track.failed_tests.saturating_add(1);
-        } else {
-            track.failed_tests = 0;
-        }
+        track.failed_tests = failed_test_streak(track.failed_tests, reason);
         let note = matches!(track.attempts, 3 | 10)
             || (track.attempts > 10
                 && track

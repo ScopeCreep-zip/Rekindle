@@ -29,7 +29,7 @@ use tokio::sync::Notify;
 use crate::deps::{AttemptOutcome, OutboxDeps, OutboxError, OutboxRow};
 use crate::engine::Outbox;
 use crate::state::is_unsettled;
-use crate::stream::DM_APPEND_DEADLINE;
+use crate::stream::{StreamKind, DM_APPEND_DEADLINE};
 use rekindle_types::message::SendState;
 
 /// One row's append, handed off by a pass.
@@ -264,6 +264,11 @@ impl<D: OutboxDeps> Outbox<D> {
     /// now is settled by it, and a row no longer `queued` (landed by the
     /// tick or a restart's reconcile, or gone) is left as it is.
     async fn settle_append(&self, job: &Job, outcome: AttemptOutcome) -> Result<(), OutboxError> {
+        // The DM hint already counted this attempt and scheduled its next
+        // send at hand-off. An offline append leaves that schedule intact.
+        if job.row.kind == StreamKind::Dm && outcome == AttemptOutcome::Deferred {
+            return Ok(());
+        }
         match self.deps.row(&job.row.client_id).await? {
             Some(row) if row.state == SendState::Queued => {
                 self.settle_attempt(&row, outcome, job.sent_at).await

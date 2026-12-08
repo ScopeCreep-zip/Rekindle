@@ -88,12 +88,12 @@ async fn an_unreadable_far_cert_is_offered_once_it_reads() {
         Err::<GenesisCert, _>(GovernanceRuntimeError::GenesisCertMissing(anchor))
     };
     let first = judge(OLD_ANCHOR, &state, &judgements, missing).await;
-    assert!(first.is_empty(), "nothing to offer before the cert reads");
+    assert_eq!(first.len(), 0, "nothing to offer before the cert reads");
     let reads = |_: String| async { Ok(linked_cert()) };
     let second = judge(OLD_ANCHOR, &state, &judgements, reads).await;
     assert_eq!(offered(&second), ["VLD0:new"], "offered once it reads");
     let third = judge(OLD_ANCHOR, &state, &judgements, reads).await;
-    assert!(third.is_empty(), "an offered successor is offered once");
+    assert_eq!(third.len(), 0, "an offered successor is offered once");
 }
 
 /// Decision (31): a cert that reads and fails a rule is refused and never
@@ -106,9 +106,10 @@ async fn a_far_cert_that_fails_a_rule_is_not_read_again() {
     let broken = |anchor: String| async move {
         Err::<GenesisCert, _>(GovernanceRuntimeError::Crypto(format!("{anchor}: bad sig")))
     };
-    assert!(judge(OLD_ANCHOR, &state, &judgements, broken)
-        .await
-        .is_empty());
+    assert_eq!(
+        judge(OLD_ANCHOR, &state, &judgements, broken).await.len(),
+        0
+    );
     let unlinked = |_: String| async {
         Ok(rekindle_governance::fixture::cert(
             &PseudonymKey([5; 32]),
@@ -117,20 +118,21 @@ async fn a_far_cert_that_fails_a_rule_is_not_read_again() {
     };
     let mut state2 = GovernanceState::default();
     successor(&mut state2, 2, Some("VLD0:other"));
-    assert!(judge(OLD_ANCHOR, &state2, &judgements, unlinked)
-        .await
-        .is_empty());
-    let reads = |_: String| async { Ok(linked_cert()) };
-    assert!(
-        judge(OLD_ANCHOR, &state, &judgements, reads)
+    assert_eq!(
+        judge(OLD_ANCHOR, &state2, &judgements, unlinked)
             .await
-            .is_empty(),
+            .len(),
+        0
+    );
+    let reads = |_: String| async { Ok(linked_cert()) };
+    assert_eq!(
+        judge(OLD_ANCHOR, &state, &judgements, reads).await.len(),
+        0,
         "a cert that failed a rule is not read again"
     );
-    assert!(
-        judge(OLD_ANCHOR, &state2, &judgements, reads)
-            .await
-            .is_empty(),
+    assert_eq!(
+        judge(OLD_ANCHOR, &state2, &judgements, reads).await.len(),
+        0,
         "nor one that did not link back"
     );
 }
@@ -167,7 +169,7 @@ async fn an_offer_is_kept_for_the_snapshot() {
     let mut state = GovernanceState::default();
     successor(&mut state, 1, Some("VLD0:a"));
     let judgements = SuccessorJudgements::default();
-    assert!(judgements.offers().is_empty());
+    assert_eq!(judgements.offers().len(), 0);
     let read = |_: String| async { Ok::<_, GovernanceRuntimeError>(linked_cert()) };
     let events = judge(OLD_ANCHOR, &state, &judgements, read).await;
     assert_eq!(offered(&events), ["VLD0:a"]);

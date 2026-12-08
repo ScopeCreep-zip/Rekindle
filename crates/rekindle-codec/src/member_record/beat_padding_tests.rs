@@ -12,7 +12,7 @@ fn pack_list(bytes: &[u8]) -> usize {
 /// one nonzero byte, which packs to 2 bytes a word.
 fn packed_cost(padding: &[u8]) -> usize {
     let mut reference = vec![0u8; padding.len()];
-    for word in reference.chunks_exact_mut(8) {
+    for word in reference.as_chunks_mut::<8>().0 {
         word[0] = 0x5a;
     }
     pack_list(padding) + 2 * (padding.len() / 8) - pack_list(&reference)

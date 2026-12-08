@@ -124,7 +124,7 @@ pub async fn set_leased_str(
             data: newer.data,
         })),
         SetOutcome::Landed | SetOutcome::Unchanged => Ok(None),
-        missed @ SetOutcome::Offline => Err(TransportError::DhtError {
+        missed @ (SetOutcome::Offline | SetOutcome::Unconfirmed) => Err(TransportError::DhtError {
             reason: format!("set: not stored ({missed:?})"),
         }),
     }
@@ -152,7 +152,7 @@ pub async fn set_own_leased_str(
             data: newer.data,
         })),
         SetOutcome::Landed | SetOutcome::Unchanged => Ok(None),
-        missed @ SetOutcome::Offline => Err(TransportError::DhtError {
+        missed @ (SetOutcome::Offline | SetOutcome::Unconfirmed) => Err(TransportError::DhtError {
             reason: format!("set: not stored ({missed:?})"),
         }),
     }

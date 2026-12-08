@@ -11,10 +11,12 @@
 use crate::deps::GovernanceRuntimeDeps;
 use crate::device_signer::{device_op_key, OpSigner};
 use crate::error::GovernanceRuntimeError;
+use crate::unlock_barrier::RestoreDetected;
 
 /// Our op record `record` of `community_id` changed: receive the entries
 /// above this device's signed head, rebuild when one was stored, and check
-/// the merged state for a retirement of our key.
+/// the merged state for a retirement of our key. An authenticated advance
+/// beyond our locally signed head also detects a restore after unlock.
 ///
 /// # Errors
 /// [`GovernanceRuntimeError::OwnKeyRetired`] when the merged device set
@@ -24,7 +26,7 @@ pub async fn own_record_changed<D: GovernanceRuntimeDeps>(
     deps: &D,
     community_id: &str,
     record: &str,
-) -> Result<(), GovernanceRuntimeError> {
+) -> Result<Option<RestoreDetected>, GovernanceRuntimeError> {
     let key = device_op_key(deps, community_id, false)?
         .verifying_key()
         .to_bytes();
@@ -35,7 +37,20 @@ pub async fn own_record_changed<D: GovernanceRuntimeDeps>(
             .await
             .map_err(|e| GovernanceRuntimeError::Adapter(format!("own op log: {e}")))?;
     let mut stored = false;
+    let mut ahead = None;
     for entry in read.entries {
+        if let Ok(decoded) = rekindle_codec::governance_op::decode_op(&entry.ciphertext) {
+            if decoded.op.device_key == key
+                && rekindle_governance::op::op_signature_holds(
+                    community_id,
+                    &key,
+                    &decoded.unsigned,
+                    &decoded.op.sig,
+                )
+            {
+                ahead = ahead.max(Some(decoded.op.seq));
+            }
+        }
         let received =
             crate::op_receive::store_received_op(deps, community_id, entry.ciphertext).await?;
         stored |= received.is_some();
@@ -52,5 +67,19 @@ pub async fn own_record_changed<D: GovernanceRuntimeDeps>(
     let me = crate::op_log::own_member(deps, community_id, &state)?;
     // A local cutover may have installed a new key during the network read.
     let device = device_op_key(deps, community_id, false)?;
-    OpSigner::checked(community_id, &state, me.pseudonym, &device).map(|_| ())
+    OpSigner::checked(community_id, &state, me.pseudonym, &device)?;
+    let Some(last_seq) = ahead else {
+        return Ok(None);
+    };
+    // An append of our own may have landed after the read began.
+    let local_head = deps.op_store().signed_here_head(community_id, &key).await?;
+    let current = device_op_key(deps, community_id, false)?
+        .verifying_key()
+        .to_bytes();
+    Ok(
+        (key == current && Some(last_seq) > local_head).then_some(RestoreDetected {
+            last_seq,
+            local_head,
+        }),
+    )
 }

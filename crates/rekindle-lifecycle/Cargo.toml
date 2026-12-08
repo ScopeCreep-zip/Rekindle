@@ -10,12 +10,12 @@ description = "9-state application lifecycle FSM + TransportGuard RAII for Rekin
 workspace = true
 
 [dependencies]
-futures-util = { version = "0.3", default-features = false, features = [ "std" ] }
+futures-util = { version = "0.3.34", default-features = false, features = [ "std" ] }
 parking_lot = { workspace = true }
 serde = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = [ "sync", "macros", "time", "rt" ] }
-tokio-util = { version = "0.7", features = [ "rt" ] }
+tokio-util = { version = "0.7.19", features = [ "rt" ] }
 tracing = { workspace = true }
 
 [dev-dependencies]

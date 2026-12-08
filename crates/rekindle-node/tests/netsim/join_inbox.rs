@@ -3,8 +3,9 @@
 use std::time::Duration;
 
 use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, LifecycleRequest};
-use rekindle_netsim::{Fault, RELEASES_PEER_ROUTE};
+use rekindle_netsim::{Fault, Records, Writes, RELEASES_PEER_ROUTE};
 use rekindle_records::port::{OpenIntent, RouteClass};
+use rekindle_types::dht_layout::join_inbox::{OPENED, OWNER_SUBKEY, OWNER_SUBKEY_COUNT};
 use rekindle_types::invite::JoinInboxCapability;
 
 use crate::harness::{eventually, Community};
@@ -126,7 +127,7 @@ async fn join_inbox_route_dead() {
     let before = releases();
     community.sim.fault(Fault::CallStalls {
         node: inviter,
-        stall: Some(Duration::from_secs(24 * 3600)),
+        stall: Some(Duration::from_hours(24)),
     });
     community.sim.fault(Fault::RemoteTestLost {
         importer: joiner,
@@ -185,6 +186,47 @@ pub(super) async fn inbox_capability(community: &Community, url: &str) -> JoinIn
         .unwrap()
         .join_inbox
         .unwrap()
+}
+
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn invite_issuance_settles_first_offline_inbox_and_secrets_writes() {
+    use rekindle_types::invite::InviteLink;
+
+    let mut community = Community::create(2, 7943).await;
+    for (subkey, record) in [
+        (OWNER_SUBKEY, Records::CreatedSmpl(OWNER_SUBKEY_COUNT)),
+        (0, Records::CreatedDflt(1)),
+    ] {
+        community.sim.fault(Fault::WriteTryAgainOnce {
+            node: 0,
+            of: Writes::Subkey {
+                subkey,
+                record: Some(record),
+            },
+        });
+    }
+    let link = community.invite().await;
+    let inbox = inbox_capability(&community, &link).await.record_key;
+    let invite = InviteLink::parse(&link).expect("the issued invite");
+    let secrets = invite.secrets_record_key.as_str();
+    let held = crate::logs::warned("initial record write held");
+    for (key, subkey) in [(inbox.as_str(), OWNER_SUBKEY), (secrets, 0)] {
+        assert!(
+            held.iter().any(|line| line.contains(key)),
+            "{key} was held after the first Offline set"
+        );
+        assert!(community.sim.app_sets_at(0, key, subkey) >= 2);
+        assert!(community.sim.network_get(key, subkey).is_some());
+    }
+    assert_eq!(
+        community
+            .sim
+            .network_get(&inbox, OWNER_SUBKEY)
+            .unwrap()
+            .data,
+        OPENED
+    );
+    community.join_with(1, link).await;
 }
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]

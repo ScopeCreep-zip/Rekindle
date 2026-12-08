@@ -97,7 +97,7 @@ fn a_box_smaller_than_its_caps_crops_them() {
     ]);
     let d = draw(&p, 16, 4);
     assert_eq!(of(&d, PieceSlot::Right), vec![([6, 0, 10, 4], (0, 0))]);
-    assert!(of(&d, PieceSlot::Middle).is_empty());
+    assert_eq!(of(&d, PieceSlot::Middle).len(), 0);
     let d = draw(&p, 8, 4);
     assert_eq!(of(&d, PieceSlot::Left), vec![([0, 0, 8, 4], (0, 0))]);
     assert_eq!(of(&d, PieceSlot::Right), vec![([0, 0, 8, 4], (2, 0))]);

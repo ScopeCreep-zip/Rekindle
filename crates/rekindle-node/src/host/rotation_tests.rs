@@ -118,11 +118,14 @@ async fn a_signed_identity_rotation_moves_the_friend_only_when_accepted() {
         } else {
             assert!(row.verified);
         }
-        assert!(HostFriends::of(&host.ctx)
-            .stores()
-            .pending_rotations
-            .lock()
-            .is_empty());
+        assert_eq!(
+            HostFriends::of(&host.ctx)
+                .stores()
+                .pending_rotations
+                .lock()
+                .len(),
+            0
+        );
     }
     assert_eq!(DmTypeId::IdentityRotated.as_u16(), 0x0108);
 }

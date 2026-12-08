@@ -56,5 +56,5 @@ async fn the_memory_notice_reaches_a_frontend_that_connects_after_the_unlock() {
     assert!(is_memory_notice(&standing[0].event));
     // The next session starts without it.
     host.ctx.journal.begin();
-    assert!(host.standing().is_empty());
+    assert_eq!(host.standing().len(), 0);
 }

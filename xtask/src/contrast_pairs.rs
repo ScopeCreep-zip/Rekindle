@@ -171,8 +171,7 @@ fn inputs(root: &Path) -> Result<Inputs> {
     let sec_rules = pair_model::sec_text_rules(&sheets);
     let sec_dark = pair_model::sec_bases(&global)
         .first()
-        .map(|(_, t)| t.clone())
-        .unwrap_or_default();
+        .map_or_default(|(_, t)| t.clone());
     let structure = pair_model::structure(&sheets, &map, &model, &defaults, &sec_dark);
     Ok(Inputs {
         text: rows(rules.iter(), &map, &alpha, "text"),

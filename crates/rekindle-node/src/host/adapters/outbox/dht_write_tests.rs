@@ -223,3 +223,22 @@ async fn an_unsent_write_survives_lock_and_unlock_and_lands_once() {
         (3, &[1, 2, 3][..])
     );
 }
+
+#[test]
+fn saved_confirmation_budget_does_not_discard_an_unsent_payload() {
+    let mut payload = Vec::new();
+    payload.extend_from_slice(&2u32.to_be_bytes());
+    payload.extend_from_slice(&0u16.to_be_bytes()); // Version marker.
+    payload.extend_from_slice(&0u32.to_be_bytes()); // Exhausted attempts.
+    payload.extend_from_slice(&0u64.to_be_bytes()); // Elapsed deadline.
+    payload.extend_from_slice(&3u16.to_be_bytes());
+    payload.extend_from_slice(b"keyvalue");
+    assert_eq!(
+        decode(&payload),
+        Some(UnsentWrite {
+            record_key: "key".into(),
+            subkey: 2,
+            data: b"value".to_vec(),
+        })
+    );
+}

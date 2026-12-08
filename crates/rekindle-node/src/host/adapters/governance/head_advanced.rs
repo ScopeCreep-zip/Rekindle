@@ -286,7 +286,8 @@ impl HostGovernance {
             }
             read.map(|(seq, _)| seq)
         } else if hint.subkey == ROUTES {
-            self.read_member_routes(community_id, record, lease).await
+            self.read_member_routes(community_id, record, lease, Some(hint.seq))
+                .await
         } else if hint.subkey == GOV_HEAD
             && self.community_of_own_record(record).as_deref() == Some(community_id)
         {

@@ -62,7 +62,7 @@ pub const RECEIPT_LOST_REPEATS: u32 = 2;
 /// one day over [`crate::budget::BUDGET_DAILY_REFILL`], so one peer can
 /// spend at most one budget token per refill.
 pub const REPORT_PEER_COOLDOWN: Duration =
-    match Duration::from_secs(24 * 60 * 60).checked_div(crate::budget::BUDGET_DAILY_REFILL) {
+    match Duration::from_hours(24).checked_div(crate::budget::BUDGET_DAILY_REFILL) {
         Some(gap) => gap,
         // A compile error: the refill is a nonzero constant.
         None => panic!("BUDGET_DAILY_REFILL is zero"),
