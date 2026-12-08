@@ -74,6 +74,9 @@ const MemberRoleAssignments: Component<Props> = (props) => {
                       }}
                     />
                     {role.name}
+                    <Show when={refusal()}>
+                      {(reason) => <span class="settings-hint-inline"> — {reason()}</span>}
+                    </Show>
                   </label>
                 );
               }}

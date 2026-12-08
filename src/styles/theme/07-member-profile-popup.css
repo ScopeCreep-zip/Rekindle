@@ -427,6 +427,13 @@
     position: relative;
   }
 
+  /* A role the Host refuses keeps the primitives' disabled look, which the
+   * rule above would otherwise override. */
+  .role-picker-checkbox:disabled {
+    border-color: var(--color-xfire-text-disabled);
+    cursor: not-allowed;
+  }
+
   .role-picker-checkbox:checked {
     background: var(--color-xfire-accent);
     border-color: var(--color-xfire-accent);

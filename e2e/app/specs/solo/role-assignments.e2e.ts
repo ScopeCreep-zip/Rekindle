@@ -75,7 +75,11 @@ describe("Member roles editor", function () {
     await shot("member-menu-roles");
     await press(browser, rolesItem);
     const roleOption = await byText(browser, ".settings-role-picker .role-picker-item", role);
-    // Records how the editor draws any role the Host refuses for this member.
+    // The Host refuses Owner here (a grant must rank below the writer's own
+    // highest role); the editor draws the box disabled with the Host's reason.
+    const owner = await byText(browser, ".settings-role-picker .role-picker-item", "Owner");
+    expect(await (await owner.$("input")).isEnabled()).toBe(false);
+    expect(await (await owner.$(".settings-hint-inline")).isDisplayed()).toBe(true);
     await shot("roles-editor-open");
     expect(await (await roleOption.$("input")).isSelected()).toBe(false);
     await (await roleOption.$("input")).click();
