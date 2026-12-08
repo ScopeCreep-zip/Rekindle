@@ -27,13 +27,18 @@ const CommunityRightPanel: Component<{ vm: CommunityVm }> = (props) => {
       <div class="right-panel">
         <Switch>
           <Match when={vm.rightPanel() === "members"}>
-            <MemberList
-              members={vm.activeCommunity()!.members}
-              state={vm.activeCommunity()!.membersState}
-              communityId={vm.selectedCommunityId()}
-              roles={vm.activeCommunity()!.roles}
-              myPseudonymKey={vm.activeCommunity()?.myPseudonymKey ?? null}
-            />
+            <Show when={vm.activeCommunity()}>
+              {(community) => (
+                <MemberList
+                  members={community().members}
+                  state={community().membersState}
+                  communityId={vm.selectedCommunityId()}
+                  roles={community().roles}
+                  onOpenRoles={vm.openMemberRoles}
+                  myPseudonymKey={community().myPseudonymKey}
+                />
+              )}
+            </Show>
           </Match>
           <Match when={vm.rightPanel() === "pins"}>
             <PinnedMessagesPanel

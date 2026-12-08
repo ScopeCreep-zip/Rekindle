@@ -22,6 +22,7 @@ import WelcomeTab from "./settings/WelcomeTab";
 interface CommunitySettingsModalProps {
   isOpen: boolean;
   community: Community;
+  initialMember: string | null;
   onClose: () => void;
 }
 
@@ -42,6 +43,7 @@ type TabId =
 
 const CommunitySettingsModal: Component<CommunitySettingsModalProps> = (props) => {
   const [activeTab, setActiveTab] = createSignal<TabId>("overview");
+  const [roleMember, setRoleMember] = createSignal<string | null>(null);
   const [confirmAction, setConfirmAction] = createSignal<ConfirmOptions | null>(null);
 
   // The backend's base flags (plan E3.2 S9).
@@ -90,7 +92,8 @@ const CommunitySettingsModal: Component<CommunitySettingsModalProps> = (props) =
 
   createEffect(() => {
     if (props.isOpen) {
-      setActiveTab("overview");
+      setRoleMember(props.initialMember);
+      setActiveTab(props.initialMember ? "roles" : "overview");
       setConfirmAction(null);
     }
   });
@@ -134,6 +137,10 @@ const CommunitySettingsModal: Component<CommunitySettingsModalProps> = (props) =
           <MembersTab
             community={props.community}
             manageDenied={deniedFor(props.community, "manageCommunity")}
+            onOpenRoles={(member) => {
+              setRoleMember(member);
+              setActiveTab("roles");
+            }}
           />
         </Show>
         <Show when={activeTab() === "invites"}>
@@ -144,7 +151,7 @@ const CommunitySettingsModal: Component<CommunitySettingsModalProps> = (props) =
           />
         </Show>
         <Show when={activeTab() === "roles"}>
-          <RolesTab community={props.community} />
+          <RolesTab community={props.community} initialMember={roleMember()} />
         </Show>
         <Show when={activeTab() === "bans"}>
           <BansTab communityId={props.community.id} canBan={canBan()} />
