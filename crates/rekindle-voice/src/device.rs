@@ -199,7 +199,85 @@ fn listed(device: &cpal::Device, default_id: Option<&str>) -> Option<ListedDevic
     })
 }
 
-/// Enumerate all available audio input and output devices.
+/// Which of a host's devices a settings list may offer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ListRule {
+    /// The host lists endpoints only: its own input and output lists.
+    HostLists,
+    /// cpal's PipeWire host lists every node it can open (cpal 0.18.2
+    /// `host/pipewire/device.rs`): three synthetic defaults with no factory
+    /// (`sink_default` as Duplex, `input_default`, `output_default`), each
+    /// `Audio/Sink` as Duplex (an input on it records what plays to the
+    /// sink), each `Audio/Source` as Input, and other applications' streams
+    /// (`Stream/Output/Audio` as Output, `Stream/Input/Audio` as Input),
+    /// which carry no `factory.name`. A device a person picks is a node a
+    /// factory made (`api.alsa.pcm.*`, `api.bluez5.*`, a virtual sink):
+    /// sinks are the outputs, sources the inputs. The "System Default"
+    /// choice stands for the synthetic defaults.
+    PipeWireNodes,
+}
+
+/// What [`ListRule`] reads from one host device.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct HostEntry {
+    direction: cpal::DeviceDirection,
+    /// PipeWire's `factory.name`, which cpal reports as the driver.
+    driver: Option<String>,
+}
+
+impl ListRule {
+    fn of(host: &cpal::Host) -> Self {
+        if is_pipewire(host) {
+            Self::PipeWireNodes
+        } else {
+            Self::HostLists
+        }
+    }
+
+    /// Whether `entry` belongs in the `direction` list.
+    fn keeps(self, direction: &DeviceDirection, entry: &HostEntry) -> bool {
+        match self {
+            Self::HostLists => true,
+            Self::PipeWireNodes => {
+                entry.driver.is_some()
+                    && match direction {
+                        DeviceDirection::Input => entry.direction == cpal::DeviceDirection::Input,
+                        DeviceDirection::Output => entry.direction == cpal::DeviceDirection::Duplex,
+                    }
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn is_pipewire(host: &cpal::Host) -> bool {
+    host.id() == cpal::HostId::PipeWire
+}
+
+#[cfg(not(target_os = "linux"))]
+fn is_pipewire(_host: &cpal::Host) -> bool {
+    false
+}
+
+fn host_entry(device: &cpal::Device) -> Option<HostEntry> {
+    let description = device.description().ok()?;
+    Some(HostEntry {
+        direction: description.direction(),
+        driver: description.driver().map(str::to_owned),
+    })
+}
+
+/// The devices a settings list offers for `direction`.
+fn listable_devices(host: &cpal::Host, direction: &DeviceDirection) -> Vec<cpal::Device> {
+    let rule = ListRule::of(host);
+    direction
+        .devices(host)
+        .into_iter()
+        .filter(|device| host_entry(device).is_some_and(|entry| rule.keeps(direction, &entry)))
+        .collect()
+}
+
+/// Enumerate the audio input and output devices a person can choose.
 pub fn enumerate_audio_devices() -> EnumeratedDevices {
     let host = cpal::default_host();
     let default_input = DeviceDirection::Input
@@ -211,15 +289,17 @@ pub fn enumerate_audio_devices() -> EnumeratedDevices {
         .as_ref()
         .and_then(device_id);
     EnumeratedDevices {
-        input_devices: DeviceDirection::Input
-            .devices(&host)
+        input_devices: listable_devices(&host, &DeviceDirection::Input)
             .iter()
             .filter_map(|d| listed(d, default_input.as_deref()).map(|l| (l, max_input_channels(d))))
             .collect(),
-        output_devices: DeviceDirection::Output
-            .devices(&host)
+        output_devices: listable_devices(&host, &DeviceDirection::Output)
             .iter()
             .filter_map(|d| listed(d, default_output.as_deref()))
             .collect(),
     }
 }
+
+#[cfg(test)]
+#[path = "device_tests.rs"]
+mod tests;
