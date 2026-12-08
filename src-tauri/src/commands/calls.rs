@@ -105,8 +105,7 @@ pub async fn dm_peer_video_decode_codecs(
         .list_all()
         .into_iter()
         .find(|c| c.peer_pubkey == peer_public_key)
-        .map(|c| c.peer_video_decode_codecs.clone())
-        .unwrap_or_default())
+        .map_or_default(|c| c.peer_video_decode_codecs.clone()))
 }
 
 /// W13.7 — receiver declines. Drop CallState, fire CallDecline.

@@ -119,6 +119,20 @@ impl Netsim {
             .map(|s| std::time::Duration::from_micros(s.interval()))
     }
 
+    /// How long until node `node`'s next fallback inspection of `key` is
+    /// due, on its own clock (0.5.8 `outbound_watch_state.rs:347-367`):
+    /// zero when one is due now; `None` before the watch is established.
+    #[must_use]
+    pub fn fallback_due_in(&self, node: usize, key: &str) -> Option<std::time::Duration> {
+        let now = self.net.node_now_us(node);
+        let inner = self.net.inner.lock();
+        inner.nodes[node]
+            .outbound
+            .states
+            .get(key)
+            .map(|s| std::time::Duration::from_micros(s.next_fallback().saturating_sub(now)))
+    }
+
     /// How many subkeys node `node`'s Veilid left out of a range-only
     /// report of `key` because the app had not read them from the network
     /// since they were last reported (0.5.8 report marks,
@@ -215,5 +229,23 @@ impl Netsim {
             .collect();
         values.sort();
         values
+    }
+}
+
+impl crate::network::Network {
+    /// The node's live record sessions.
+    pub(crate) fn pools(
+        &self,
+        node: usize,
+    ) -> Vec<std::sync::Arc<rekindle_record_pool::RecordPool>> {
+        let mut inner = self.inner.lock();
+        let Some(slot) = inner.nodes.get_mut(node) else {
+            return Vec::new();
+        };
+        slot.pools.retain(|p| p.strong_count() > 0);
+        slot.pools
+            .iter()
+            .filter_map(std::sync::Weak::upgrade)
+            .collect()
     }
 }

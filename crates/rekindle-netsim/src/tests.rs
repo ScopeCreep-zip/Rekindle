@@ -25,6 +25,15 @@ pub(crate) async fn recv(node: &mut Node) -> PortEvent {
         .expect("open")
 }
 
+/// Wait until `node` has heard it is ready (after `start`: the attach
+/// steps' last update), as a scenario on a ready node needs: a durable
+/// write is never sent before (the pool holds it for the ready edge).
+pub(crate) async fn until_ready(sim: &Netsim, node: usize) {
+    while !sim.net.inner.lock().nodes[node].ready.get() {
+        tokio::time::sleep(crate::ATTACH_STEP).await;
+    }
+}
+
 /// Take `node`'s attachment updates up to AttachedFull (after `start`).
 pub(crate) async fn attached(node: &mut Node) {
     while !matches!(recv(node).await, PortEvent::Attachment { state, .. } if state == "attached_full")
@@ -178,6 +187,8 @@ async fn a_watcher_hears_another_node_s_write() {
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn an_offline_durable_write_is_held_and_the_pool_re_pushes_it() {
     let (sim, nodes) = Netsim::nodes(1, 7);
+    let _pump = sim.start();
+    until_ready(&sim, 0).await;
     let pool = nodes[0].ports.records.start_session().unwrap();
     let mut settled = pool.settled();
     let (lease, key, _) = pool
@@ -205,7 +216,7 @@ async fn an_offline_durable_write_is_held_and_the_pool_re_pushes_it() {
         .unwrap()
         .unwrap();
     assert!(landed.landed);
-    assert!(pool.held_writes().is_empty());
+    assert_eq!(pool.held_writes(), [] as [(std::string::String, u32); 0]);
     assert_eq!(sim.network_get(&key, 0).unwrap().data, b"held");
 }
 
@@ -345,7 +356,7 @@ async fn the_creator_s_owner_key_rewrites_and_a_crash_loses_held_writes() {
         SetOutcome::Offline
     );
     sim.lose_held(0);
-    assert!(pool.held_writes().is_empty());
+    assert_eq!(pool.held_writes(), [] as [(std::string::String, u32); 0]);
     sim.fault(Fault::Heal);
     assert_eq!(sim.network_get(&key, 1), None);
 }

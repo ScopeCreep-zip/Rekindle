@@ -82,7 +82,7 @@ impl GameDetector {
         self.system.refresh_processes_specifics(
             sysinfo::ProcessesToUpdate::All,
             true,
-            sysinfo::ProcessRefreshKind::new().with_exe(sysinfo::UpdateKind::OnlyIfNotSet),
+            sysinfo::ProcessRefreshKind::nothing().with_exe(sysinfo::UpdateKind::OnlyIfNotSet),
         );
         let table: Vec<(sysinfo::Pid, String, Option<String>)> = self
             .system
@@ -125,17 +125,14 @@ impl GameDetector {
         self.system.refresh_processes_specifics(
             sysinfo::ProcessesToUpdate::Some(&[pid]),
             true,
-            sysinfo::ProcessRefreshKind::new().with_cmd(sysinfo::UpdateKind::OnlyIfNotSet),
+            sysinfo::ProcessRefreshKind::nothing().with_cmd(sysinfo::UpdateKind::OnlyIfNotSet),
         );
-        self.system
-            .process(pid)
-            .map(|p| {
-                p.cmd()
-                    .iter()
-                    .map(|s| s.to_string_lossy().to_string())
-                    .collect()
-            })
-            .unwrap_or_default()
+        self.system.process(pid).map_or_default(|p| {
+            p.cmd()
+                .iter()
+                .map(|s| s.to_string_lossy().to_string())
+                .collect()
+        })
     }
 
     /// Scan in a task of `scope` until it shuts down, publishing every

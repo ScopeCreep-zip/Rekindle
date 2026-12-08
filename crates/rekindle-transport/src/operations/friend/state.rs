@@ -57,8 +57,7 @@ pub(crate) fn friends(host: &dyn FriendHost) -> Vec<FriendState> {
     host.session()
         .read()
         .as_ref()
-        .map(|s| s.friends.values().cloned().collect())
-        .unwrap_or_default()
+        .map_or_default(|s| s.friends.values().cloned().collect())
 }
 
 /// A friend's friendship state, as the projection holds it.

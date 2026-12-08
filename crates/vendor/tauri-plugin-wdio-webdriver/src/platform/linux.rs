@@ -120,7 +120,7 @@ pub fn register_webview_handlers<R: Runtime>(webview: &tauri::Webview<R>) {
         // Connect to the script-dialog signal to intercept JS dialogs
         webview.connect_script_dialog(move |_webview, dialog| {
             let dialog_type = dialog.dialog_type();
-            let message = dialog.message().map(|s| s.to_string()).unwrap_or_default();
+            let message = dialog.message().map_or_default(|text| text.to_string());
 
             // Map WebKitGTK dialog type to our AlertType
             let alert_type = match dialog_type {

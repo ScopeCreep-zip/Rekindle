@@ -211,8 +211,7 @@ pub(crate) async fn download(
         total: 0,
         dest_name: dest
             .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default(),
+            .map_or_default(|n| n.to_string_lossy().into_owned()),
         dest_path: dest.to_string_lossy().into_owned(),
         started_at: ctx.clock.now_ms_i64(),
         finished_at: None,

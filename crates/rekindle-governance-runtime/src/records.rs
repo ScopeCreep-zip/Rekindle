@@ -51,14 +51,11 @@ pub(crate) async fn publish_created<D: GovernanceRuntimeDeps>(
     let last = rekindle_types::dht_layout::SLOTS_PER_SEGMENT - 1;
     let slot = rekindle_secrets::derive::derive_slot_keypair(slot_seed, slot_range_start + last)
         .map_err(|e| GovernanceRuntimeError::Crypto(format!("derive publish slot: {e}")))?;
-    let writer = deps.format_writer_keypair(slot.verifying_key().to_bytes(), slot.to_bytes());
+    let writer = zeroize::Zeroizing::new(
+        deps.format_writer_keypair(slot.verifying_key().to_bytes(), slot.to_bytes()),
+    );
     match deps
-        .set_dht_value(
-            lease,
-            last,
-            Vec::new(),
-            Some(zeroize::Zeroizing::new(writer)),
-        )
+        .set_registry_slot_and_wait(lease, last, Vec::new(), &writer)
         .await?
     {
         None => Ok(()),

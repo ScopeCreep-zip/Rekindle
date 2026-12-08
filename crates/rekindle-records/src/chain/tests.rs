@@ -1,7 +1,9 @@
 //! The chain over an in-memory [`RecordPort`]: records are maps of subkeys,
 //! writes need the record's owner keypair.
 
-use rekindle_codec::capnp_codec::chain::{encode_chain_page, ChainHead, ChainPage};
+use rekindle_codec::capnp_codec::chain::{
+    encode_chain_head, encode_chain_page, ChainHead, ChainPage,
+};
 use rekindle_types::dht_layout::dm_participant;
 
 use super::{append, head, local_pages_after, read_after, retire_through, ChainError, PagePointer};
@@ -39,11 +41,40 @@ async fn reads_only_after_the_cursor() {
         seqs(&read_after(&port, &key, 3).await.unwrap()),
         vec![4, 5, 6]
     );
-    assert!(read_after(&port, &key, 6).await.unwrap().entries.is_empty());
+    assert_eq!(read_after(&port, &key, 6).await.unwrap().entries.len(), 0);
     let empty = participant().await;
     assert_eq!(
         read_after(&empty.0, &empty.1, 0).await.unwrap(),
         super::ChainRead::default()
+    );
+}
+
+#[tokio::test]
+async fn a_known_chain_seq_bounds_gap_reads() {
+    let (port, key, owner) = participant().await;
+    let old = append(&port, &key, &owner, &entries(1..=2)).await.unwrap();
+    let new = append(&port, &key, &owner, &entries(3..=4)).await.unwrap();
+    let head = dm_participant::HEAD;
+    port.overwrite(&key, head, encode_chain_head(&unretired(old)).unwrap());
+    port.write_transactional(&key, head, encode_chain_head(&unretired(new)).unwrap());
+
+    let read = super::read_log_reaching(&port, &key, head, 0, 2)
+        .await
+        .unwrap();
+    assert_eq!((read.last_seq, port.newest_reads()), (2, 0));
+    let read = super::read_log_reaching(&port, &key, head, 2, 4)
+        .await
+        .unwrap();
+    assert_eq!(
+        (seqs(&read), read.last_seq, port.newest_reads()),
+        (vec![3, 4], 4, 1)
+    );
+    let read = super::read_log_reaching(&port, &key, head, 1, 5)
+        .await
+        .unwrap();
+    assert_eq!(
+        (seqs(&read), read.last_seq, port.newest_reads()),
+        (vec![2], 2, 1 + super::GAP_READS)
     );
 }
 
@@ -197,7 +228,7 @@ fn page_runs_fill_each_page_in_order() {
     assert!(runs.len() > 1, "large entries span pages");
     assert_eq!(runs.concat(), large, "in order, each entry once");
     for run in &runs {
-        assert!(!run.is_empty());
+        assert_ne!(run.len(), 0);
     }
 
     assert!(matches!(
@@ -367,4 +398,31 @@ async fn an_append_whose_own_head_moved_is_refused() {
     let kept = head(&port, &key).await.unwrap().unwrap();
     assert_eq!(kept, won.newest, "the head the other append wrote stays");
     assert_ne!(kept, first);
+}
+
+#[tokio::test]
+async fn a_traced_gap_read_reports_its_reads_and_head_seq() {
+    let (port, key, owner) = participant().await;
+    let old = append(&port, &key, &owner, &entries(1..=2)).await.unwrap();
+    let new = append(&port, &key, &owner, &entries(3..=4)).await.unwrap();
+    let head = dm_participant::HEAD;
+    port.overwrite(&key, head, encode_chain_head(&unretired(old)).unwrap());
+    port.write_transactional(&key, head, encode_chain_head(&unretired(new)).unwrap());
+
+    let direct = super::read_log_reaching_traced(&port, &key, head, 0, 2)
+        .await
+        .unwrap();
+    assert_eq!((direct.reads, direct.head_seq), (1, None));
+    let gap = super::read_log_reaching_traced(&port, &key, head, 2, 4)
+        .await
+        .unwrap();
+    assert_eq!((gap.read.last_seq, gap.reads), (4, 2));
+    assert!(gap.head_seq.is_some());
+    let short = super::read_log_reaching_traced(&port, &key, head, 1, 5)
+        .await
+        .unwrap();
+    assert_eq!(
+        (short.read.last_seq, short.reads, short.head_seq),
+        (2, 1 + super::GAP_READS, None)
+    );
 }

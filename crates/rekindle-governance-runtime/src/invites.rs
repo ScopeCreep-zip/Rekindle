@@ -129,7 +129,9 @@ pub async fn create_invite<D: GovernanceRuntimeDeps>(
     ));
     let code_hash = rekindle_secrets::invite::hash_invite_code(&code);
 
-    let (join_capability, join_inbox) = join_inbox::mint(deps, max_uses).await?;
+    // The inbox, secrets and InviteCreated share the same command network
+    // deadline (OpLanding::invite_landed, NETWORK_ANSWER_DEADLINE).
+    let (join_capability, join_inbox) = join_inbox::mint(deps, max_uses, landing).await?;
     let secrets = InviteSecrets {
         anchor: community_id.to_string(),
         inviter_member_record,
@@ -143,8 +145,7 @@ pub async fn create_invite<D: GovernanceRuntimeDeps>(
         community_name: gov_state
             .metadata
             .as_ref()
-            .map(|m| m.name.clone())
-            .unwrap_or_default(),
+            .map_or_default(|m| m.name.clone()),
     };
     let secrets_json =
         zeroize::Zeroizing::new(serde_json::to_vec(&secrets).map_err(|e| {
@@ -157,12 +158,7 @@ pub async fn create_invite<D: GovernanceRuntimeDeps>(
         base64::engine::general_purpose::STANDARD.encode(&encrypted)
     };
 
-    let secrets_record_key = tokio::time::timeout(
-        landing.remaining(),
-        publish_invite_secrets(deps, &encrypted_b64),
-    )
-    .await
-    .map_err(|_| apply::invite_timed_out())??;
+    let secrets_record_key = publish_invite_secrets(deps, &encrypted_b64, landing).await?;
 
     let expires_at = expires_in_seconds.map(|s| deps.clock().now_secs() + s);
     // The link is handed out only once its op and our frontier are on `M`

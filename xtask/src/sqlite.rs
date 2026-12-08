@@ -77,8 +77,7 @@ fn driver_dependencies(root: &Path) -> Result<Vec<String>> {
         let rel_dir = manifest
             .parent()
             .and_then(|d| d.strip_prefix(root).ok())
-            .map(|d| d.display().to_string())
-            .unwrap_or_default();
+            .map_or_default(|d| d.display().to_string());
         if allowed(&rel_dir) {
             continue;
         }

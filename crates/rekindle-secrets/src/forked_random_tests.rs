@@ -55,3 +55,22 @@ fn captured_state_cannot_regenerate_earlier_output() {
     *copy.0.lock() = rng.0.lock().clone();
     assert_eq!(draw(&copy), draw(&rng));
 }
+
+#[test]
+fn seeded_draws_match_the_previous_chacha20_release() {
+    let generator = ForkedRandom::from_seed(&[7; 32]);
+    assert_eq!(
+        hex::encode(draw(&generator)),
+        concat!(
+            "f400927857aaf64114f561baacb379708c79a1dc1476ab573216a4020764bde545",
+            "c143dbb9609c22ab855d60925a997603d78a3f20d154abd8ddfa6974eedf6b"
+        )
+    );
+    assert_eq!(
+        hex::encode(draw(&generator)),
+        concat!(
+            "1ea84ac87634734e7360b7adbff6c5dc7ba0ad7120fb7f955b7d790b8966c9f018",
+            "a75aadedf414a84b1a06d605be7de703ad5ffb4809e55088e6effdcd291cb1"
+        )
+    );
+}

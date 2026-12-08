@@ -87,14 +87,20 @@ fn encode(write: &UnsentWrite) -> Option<Vec<u8>> {
 
 fn decode(payload: &[u8]) -> Option<UnsentWrite> {
     let subkey = u32::from_be_bytes(payload.get(..4)?.try_into().ok()?);
-    let len = usize::from(u16::from_be_bytes(payload.get(4..6)?.try_into().ok()?));
-    let record_key = std::str::from_utf8(payload.get(6..6 + len)?)
-        .ok()?
-        .to_owned();
+    // An earlier format put a zero length before the confirmation budget.
+    // Recover the payload even if its original caller's budget expired.
+    let rest = match payload.get(4..6)? {
+        [0, 0] => payload.get(18..)?,
+        _ => payload.get(4..)?,
+    };
+    let len = usize::from(u16::from_be_bytes(rest.get(..2)?.try_into().ok()?));
+    if len == 0 {
+        return None;
+    }
     Some(UnsentWrite {
-        record_key,
+        record_key: std::str::from_utf8(rest.get(2..2 + len)?).ok()?.to_owned(),
         subkey,
-        data: payload.get(6 + len..)?.to_vec(),
+        data: rest.get(2 + len..)?.to_vec(),
     })
 }
 

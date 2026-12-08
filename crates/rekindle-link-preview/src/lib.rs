@@ -165,7 +165,17 @@ pub fn redirect_allowed(previous: usize, next: &Url) -> Result<(), LinkPreviewEr
 /// neither the environment nor the OS can route a fetch around the
 /// resolver.
 fn preview_client() -> Result<reqwest::Client, LinkPreviewError> {
+    let mut roots = rustls::RootCertStore::empty();
+    roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    let tls = rustls::ClientConfig::builder_with_provider(Arc::new(
+        rustls::crypto::ring::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .map_err(|error| LinkPreviewError::Http(error.to_string()))?
+    .with_root_certificates(roots)
+    .with_no_client_auth();
     reqwest::Client::builder()
+        .tls_backend_preconfigured(tls)
         .no_proxy()
         .timeout(REQUEST_TIMEOUT)
         .user_agent(USER_AGENT)

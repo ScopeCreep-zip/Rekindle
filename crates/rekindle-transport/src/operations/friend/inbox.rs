@@ -157,7 +157,7 @@ pub(crate) async fn reply_slot(
         Ok(SetOutcome::Superseded(_)) => Some(Attempt::Wedged(
             "the reply inbox holds another owner's value".to_owned(),
         )),
-        Ok(outcome @ SetOutcome::Offline) => {
+        Ok(outcome @ (SetOutcome::Offline | SetOutcome::Unconfirmed)) => {
             tracing::debug!(
                 ?outcome,
                 "reply inbox not on the network yet — request deferred"

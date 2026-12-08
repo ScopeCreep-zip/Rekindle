@@ -20,12 +20,14 @@ fn offer_with_id(eid: [u8; 16], chunk_count: u32) -> AttachmentOffer {
 async fn no_expressions_is_no_op() {
     let deps = MockDeps::new("c1", "11111111111111111111111111111111");
     eager_fetch_missing(&deps, "c1").await;
-    assert!(
-        deps.calls.lock().events.is_empty(),
+    assert_eq!(
+        deps.calls.lock().events.len(),
+        0,
         "no events when nothing to fetch"
     );
-    assert!(
-        deps.calls.lock().app_calls.is_empty(),
+    assert_eq!(
+        deps.calls.lock().app_calls.len(),
+        0,
         "no app_calls without candidates"
     );
 }
@@ -36,8 +38,8 @@ async fn no_online_peers_skips_fetch() {
     // One incomplete expression but no online peers.
     deps.expressions = vec![([4u8; 16], offer_with_id([4u8; 16], 2))];
     eager_fetch_missing(&deps, "c1").await;
-    assert!(deps.calls.lock().app_calls.is_empty(), "skip without peers");
-    assert!(deps.calls.lock().events.is_empty(), "no events emitted");
+    assert_eq!(deps.calls.lock().app_calls.len(), 0, "skip without peers");
+    assert_eq!(deps.calls.lock().events.len(), 0, "no events emitted");
 }
 
 #[tokio::test]
@@ -60,8 +62,9 @@ async fn fully_cached_expression_is_skipped_from_candidates() {
     let mut deps = deps;
     deps.expressions = vec![(eid, offer_with_id(eid, 2))];
     eager_fetch_missing(&deps, "c1").await;
-    assert!(
-        deps.calls.lock().app_calls.is_empty(),
+    assert_eq!(
+        deps.calls.lock().app_calls.len(),
+        0,
         "no fetch attempted for fully-cached expression"
     );
 }

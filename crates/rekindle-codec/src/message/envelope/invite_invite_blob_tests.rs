@@ -102,7 +102,7 @@ fn verify_rejects_pre_b11_blob_missing_issued_at() {
     let err = verify_invite_blob(&blob).expect_err("pre-B11 blob must be rejected");
     // The error message hints at the version mismatch instead of
     // showing the raw cryptographic error.
-    assert!(err.contains("older app version"), "got: {err}",);
+    assert!(err.contains("older app version"), "got: {err}");
 }
 
 #[test]
@@ -141,7 +141,7 @@ fn check_recency_rejects_zero_issued_at() {
     blob.issued_at = 0;
     let err = check_invite_recency(&blob, 1_715_000_000_000, 7 * 24 * 3600)
         .expect_err("issued_at=0 must be rejected");
-    assert!(err.contains("missing issued_at"), "got: {err}",);
+    assert!(err.contains("missing issued_at"), "got: {err}");
 }
 
 /// The worst-case friend invite fits the OS deep-link cap: a 64-char

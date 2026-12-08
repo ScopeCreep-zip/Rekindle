@@ -9,7 +9,7 @@
 // - Busy (CE1 (c)): while alice and bob are in a call, carol calls alice;
 //   alice's Host declines "busy" and carol is told "Call declined: busy".
 // - Hang up with the route down (CE1 (d), (a)): bob's app is frozen
-//   (SIGSTOP: no packet, no answer), alice hangs up from the popped-out call
+//   (SIGSTOP: no packet, no answer), alice hangs up from the dedicated call
 //   window, and the window closes at once: the call ends locally first and
 //   its CallEnd waits in the outbox.
 // - Re-call the stuck peer (CE1 (c)): bob is resumed (SIGCONT); alice calls
@@ -17,9 +17,8 @@
 //   taken the queued CallEnd or still holds the old call (a stale call with
 //   the same peer is superseded before ringing).
 // The freeze stops the whole of bob's app (its Host and node run in it); it
-// is a process this suite launched, found by the port its driver listens on.
+// is a process this suite launched, identified by the launcher's PID capability.
 
-import { execFileSync } from "node:child_process";
 import { multiRemoteBrowser } from "@wdio/globals";
 import type { Browser } from "webdriverio";
 import {
@@ -47,17 +46,14 @@ import {
 const app = (name: "alice" | "bob" | "carol"): Browser =>
   multiRemoteBrowser.getInstance(name) as unknown as Browser;
 
-/** The pid of the app whose driver listens on `b`'s port. */
+/** The pid of `b`'s app, as the launcher that spawned it reports it. */
 function pidOf(b: Browser): number {
-  const port = b.options.port;
-  if (!port) throw new Error("the session has no port");
-  const out = execFileSync("lsof", ["-nP", `-iTCP:${port}`, "-sTCP:LISTEN", "-t"], {
-    encoding: "utf8",
-  })
-    .trim()
-    .split("\n")[0];
-  const pid = Number(out);
-  if (!Number.isInteger(pid) || pid <= 0) throw new Error(`no process listens on port ${port}`);
+  const pid = (
+    (b as unknown as WebdriverIO.Browser).requestedCapabilities as Record<string, unknown>
+  )["rekindle:pid"];
+  if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0) {
+    throw new Error("the launcher handed no rekindle:pid capability");
+  }
   return pid;
 }
 
@@ -75,6 +71,7 @@ describe("a call ends with the peer unreachable, the peer can be called again, a
   const bob = newUser("bob");
   const carol = newUser("carol");
   let bobPid = 0;
+  let aliceCall = "";
 
   after(() => {
     // Never leave bob's app frozen.
@@ -109,10 +106,11 @@ describe("a call ends with the peer unreachable, the peer can be called again, a
   it("alice calls bob and bob answers", async () => {
     await openChat(app("bob"), alice.displayName);
     await openChat(app("alice"), bob.displayName);
+    const before = await app("alice").getWindowHandles();
     await call(app("alice"), bob.displayName);
     await rings(app("bob"), alice.displayName);
     await press(app("bob"), await shown(app("bob"), ".incoming-call-accept"));
-    await connected(app("alice"));
+    aliceCall = await connected(app("alice"), (h) => h.startsWith("call-") && !before.includes(h));
     await waitForHandle(app("bob"), (h) => h.startsWith("chat-"), WAIT_MS);
   });
 
@@ -129,16 +127,12 @@ describe("a call ends with the peer unreachable, the peer can be called again, a
       app("alice"),
       (await app("alice").getWindowHandles()).find((h) => h.startsWith("chat-")) ?? ""
     );
-    await connected(app("alice"));
+    await connected(app("alice"), (h) => h === aliceCall);
   });
 
   it("with bob's app frozen, alice hangs up from the call window and it closes at once", async () => {
     const a = app("alice");
-    const open = await a.getWindowHandles();
-    await press(a, await shown(a, '[aria-label="Pop out call"]'));
-    await a.switchToWindow(
-      await waitForHandle(a, (h) => h.startsWith("call-") && !open.includes(h), WAIT_MS)
-    );
+    await switchTo(a, aliceCall);
     bobPid = pidOf(app("bob"));
     process.kill(bobPid, "SIGSTOP");
     await press(a, await shown(a, '[aria-label="Hang up"]'));

@@ -6,8 +6,8 @@ fn matches_default_is_empty_and_not_any() {
     assert!(!m.is_any());
     assert!(!m.everyone);
     assert!(!m.here);
-    assert!(m.roles.is_empty());
-    assert!(m.members.is_empty());
+    assert_eq!(m.roles, [] as [std::string::String; 0]);
+    assert_eq!(m.members, [] as [std::string::String; 0]);
 }
 
 #[test]
@@ -43,7 +43,7 @@ fn scan_basic_tokens() {
 #[test]
 fn scan_ignores_email_address() {
     let tokens = scan_raw_tokens("send to foo@bar.com please");
-    assert!(tokens.is_empty());
+    assert_eq!(tokens, [] as [std::string::String; 0]);
 }
 
 #[test]
@@ -82,7 +82,7 @@ fn scan_double_at_skips() {
 #[test]
 fn scan_empty_token_skipped() {
     let tokens = scan_raw_tokens("@ @  @");
-    assert!(tokens.is_empty());
+    assert_eq!(tokens, [] as [std::string::String; 0]);
 }
 
 #[test]

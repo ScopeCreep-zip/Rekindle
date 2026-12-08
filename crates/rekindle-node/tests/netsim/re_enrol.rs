@@ -59,11 +59,16 @@ async fn re_enrol_barrier_and_own_key_retired_share_one_review() {
     let (community, backup) = solo_creator_and_restored_copy(7032).await;
     let copy_review = wait_for_review(&community, 1).await;
     let original = &community.nodes[0];
+    let raised =
+        || crate::logs::logged(original.index, &["device re-enrolment review raised"]).len();
+    let before = raised();
     original.ok(IpcRequest::Lock).await;
     crate::data_root::restore(&community.sim, original, &backup);
+    let review_events = original.events().await;
     crate::devices::unlock(&community, 0).await;
 
     let first = wait_for_review(&community, 0).await;
+    assert_eq!(raised() - before, 1, "the barrier raised a review");
     let governance = original.host.governance();
     assert!(matches!(
         governance.unlock_barrier(&community.anchor).phase(),
@@ -96,6 +101,20 @@ async fn re_enrol_barrier_and_own_key_retired_share_one_review() {
         "the original's own-record watch reported its key's retirement"
     );
     tokio::time::sleep(Duration::from_secs(1)).await;
+
+    assert_eq!(
+        raised() - before,
+        1,
+        "the own-key-retired producer kept the barrier's review"
+    );
+    assert_eq!(
+        review_events.matching(|event| matches!(
+            event,
+            SubscriptionEvent::IntentPending { review, .. } if review.kind == IntentKind::ReEnrolDevice
+        )),
+        1,
+        "both producers published one review"
+    );
 
     let SubscriptionEvent::HeldReviews(held) = original.host.held_reviews() else {
         panic!("expected the held set");
@@ -376,7 +395,7 @@ async fn a_solo_members_original_device_learns_its_re_enrolment_from_its_own_rec
                 .len(),
             1
         );
-        assert!(gov.mesh_peers(&community.anchor).is_empty());
+        assert_eq!(gov.mesh_peers(&community.anchor).len(), 0);
     }
     assert!(review(&community, 0).is_none());
 
@@ -398,7 +417,7 @@ async fn a_solo_members_original_device_learns_its_re_enrolment_from_its_own_rec
         rekindle_records::chain::read_log_with_retirement(&*port, &old_record, 0)
             .await
             .unwrap();
-    assert!(!old_log.entries.is_empty(), "the old log stays reachable");
+    assert_ne!(old_log.entries.len(), 0, "the old log stays reachable");
     let pointer = pointer.expect("the old GOV_HEAD has a retirement pointer");
     assert_eq!(pointer.successor_key, community_key(&community, 1));
     assert_ne!(pointer.successor_record, old_record);

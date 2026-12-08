@@ -46,7 +46,7 @@ async fn a_blocked_sender_is_receipted_silently_and_nothing_is_kept() {
         .await
         .unwrap();
     let frame = sealed_request(&bob, owner, [8; 16], now_ms());
-    assert!(super::direct_tests::call(&host, &frame).await.is_empty());
+    assert_eq!(super::direct_tests::call(&host, &frame).await.len(), 0);
     assert_eq!(super::direct_tests::requests(&host, owner).await, 0);
     assert_eq!(super::direct_tests::received_events(&mut events).await, 0);
 }
@@ -105,8 +105,9 @@ async fn an_ignored_prekey_rejection_is_refused_once_and_its_replay_is_a_duplica
     .unwrap();
     let nak = direct::NAK.to_vec();
     assert_eq!(super::direct_tests::call(&host, &frame).await, nak);
-    assert!(
-        super::direct_tests::call(&host, &frame).await.is_empty(),
+    assert_eq!(
+        super::direct_tests::call(&host, &frame).await.len(),
+        0,
         "a replay of a refused rejection is a duplicate"
     );
 }

@@ -46,9 +46,9 @@ pub fn print_table(headers: &[&str], rows: &[Vec<String>], mode: OutputMode) -> 
 
             // Use UTF-8 borders by default, ASCII if terminal doesn't support Unicode
             if rekindle_client::term::use_unicode() {
-                table.load_preset(comfy_table::presets::UTF8_FULL);
+                table.load_style(comfy_table::presets::UTF8_FULL);
             } else {
-                table.load_preset(comfy_table::presets::ASCII_FULL);
+                table.load_style(comfy_table::presets::ASCII_FULL);
             }
 
             // When piped or in non-TTY context, comfy-table disables styling.

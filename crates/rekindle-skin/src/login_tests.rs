@@ -10,7 +10,7 @@ fn the_login_copy_keeps_no_identifying_field_or_sound_and_still_validates() {
     let m = crate::manifest::parse(&pkg).unwrap();
     assert_eq!(m.id, LOGIN_ID);
     assert_eq!(m.name, LOGIN_NAME);
-    assert!(m.description.is_empty());
+    assert_eq!(m.description.len(), 0);
     assert!(m.source.is_none() && m.author.is_none() && m.signature.is_none());
     assert!(m.sounds.is_empty());
     assert!(pkg.files().all(|(name, _)| !name.starts_with("sounds/")));

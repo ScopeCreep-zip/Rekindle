@@ -1,6 +1,7 @@
 # 0017 — veilid-core is built from a minimal pinned fork until upstream carries our fixes
 
 - **Status:** Accepted (owner request 2026-10-07; recorded as an ADR by owner ruling O4, 2026-10-15)
+- **Stock migration:** [0025](0025-public-veilid.md) supersedes this sourcing policy on cutover.
 - **Date:** 2026-10-15
 - **Plan step:** C7.21 (`.claude/plans/standards-remediation/00-integration-plan.md`, v2.2)
 - **Amends:** [0001](0001-veilid-as-transport.md) (Veilid is the transport; it said nothing about how

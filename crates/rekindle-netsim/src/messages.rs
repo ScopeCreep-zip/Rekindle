@@ -3,23 +3,11 @@
 //! ([`crate::latency::MESSAGE`]); a call's reply travels back one more
 //! latency later, who gives up after Veilid's reply timeout.
 //!
-//! Every send and call is unpinned, as `VeilidMessages` sends (plan RV1):
-//! its safety route is a pool route of the send's hop count, floor-clamped
-//! (Veilid 0.5.8 `route_select.rs:119-124`), and a call's reply route is a
-//! pool route Veilid selects to match it (`rpc_processor/destination.rs`
-//! `:487-520`). The fork holds the selected reply route only through its
-//! assembly (`_held_reply_route`), so nothing holds it while the question is
-//! out. A pool route of the default hop count (`default_route_hop_count`,
-//! [`ANONYMITY_HOP_FLOOR`] in Rekindle's config) is kept and kept alive by
-//! the 10 s loopback keepalive (`private_route_management.rs:7`, `:143-150`);
-//! an automatic route of any other length is released by the management
-//! task the first time it needs testing (`:115-137`, the
-//! `else if v.is_automatic()` arm): once [`ROUTE_MIN_IDLE`] has passed since
-//! it was last known valid (`route_stats.rs:144-158`). An answer that reaches
-//! a released route is dropped (`route_validate.rs:22-33`), so the caller
-//! times out ([`FakeMessages::reply_route_gone`]); any reply also crosses
-//! the network as a message does: lost to a partition, a detached caller,
-//! or the drop fault ([`Network::lost_in_transit`]).
+//! Ordinary sends and unpinned replies use the four-hop pool. A manual
+//! receive route can only match the ordinary selector when its hop count
+//! and ordering match and its published bit is clear. An answer uses
+//! the incoming route as its preferred route while it is still allocated.
+//! Loss in transit leaves the caller waiting for Veilid's answer deadline.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -28,11 +16,10 @@ use std::time::Duration;
 use rekindle_records::port::{
     check_message_len, AppCallId, AppMessagePort, PeerTarget, PortError, PortEvent,
 };
-use rekindle_types::config::{SafetyProfile, SequencingPreference, ANONYMITY_HOP_FLOOR};
+use rekindle_types::config::{SafetyProfile, SequencingPreference};
 use tokio::sync::oneshot;
 
 use crate::latency;
-use crate::loopback::ROUTE_MIN_IDLE;
 use crate::network::{Network, RouteEntry};
 use crate::routes::RouteOrdering;
 
@@ -40,17 +27,8 @@ use crate::routes::RouteOrdering;
 /// Veilid 0.5.8 `veilid_config.rs:944`).
 pub const RPC_TIMEOUT: Duration = Duration::from_millis(5_000);
 
-/// The reply deadline of an app call over `profile`'s safety route:
-/// Veilid 0.5.8's `get_safety_selection_timeout`
-/// (`rpc_processor/mod.rs:1985-1994`) is `routed_timeout`
-/// (`:107-117`): the RPC timeout plus 10% of it (500 ms) per hop past 4 of
-/// twice the safety hop count, with the hop count floor-clamped as our
-/// transport sends it.
-#[must_use]
-pub fn call_timeout(profile: &SafetyProfile) -> Duration {
-    let hops = u32::from(profile.hop_count.max(ANONYMITY_HOP_FLOOR));
-    RPC_TIMEOUT + Duration::from_millis(500) * (hops * 2).saturating_sub(4)
-}
+/// The reply deadline uses the production safety selection's hop count.
+pub use rekindle_types::config::answer_wait as call_timeout;
 
 /// What a detached node's sends answer: its RPC processor is shut down
 /// (Veilid 0.5.8 `rpc_app_message.rs:18`, `rpc_app_call.rs:18`, `:165`: `TryAgain`
@@ -84,6 +62,24 @@ pub struct FakeMessages {
 impl FakeMessages {
     pub(crate) fn new(node: usize, net: Arc<Network>) -> Self {
         Self { node, net }
+    }
+
+    /// Consume an eviction between selection and assembly, before dispatch.
+    fn pool_route_evicted(&self) -> bool {
+        let mut inner = self.net.inner.lock();
+        let Some(remaining) = inner.faults.pool_evictions.get_mut(&self.node) else {
+            return false;
+        };
+        *remaining -= 1;
+        if *remaining == 0 {
+            inner.faults.pool_evictions.remove(&self.node);
+        }
+        let hops = rekindle_types::config::SAFETY_ROUTE_HOP_COUNT;
+        inner.trace.push(
+            self.node,
+            format!("local pool route evicted at {hops} hops"),
+        );
+        true
     }
 
     /// Whether this node's automatic pool routes fail end to end
@@ -120,6 +116,12 @@ impl FakeMessages {
                 "no connection: route {} could not be resolved",
                 target.as_str()
             )));
+        }
+        self.net.select_safety(self.node, profile);
+        if self.pool_route_evicted() {
+            return Err(PortError::LocalRouteLost(
+                "local safety route evicted before dispatch".into(),
+            ));
         }
         if self.net.first_hop_failed(self.node) {
             // Our side: the port keeps the peer's route (`rekindle-protocol`
@@ -162,7 +164,8 @@ impl FakeMessages {
             return std::future::pending().await;
         }
         // Fire and forget: a dropped message still "sent".
-        let delay = self.net.latency.draw(self.node, latency::MESSAGE);
+        let slow = self.net.inner.lock().faults.message_delay.get(&to).copied();
+        let delay = self.net.latency.draw(self.node, latency::MESSAGE) + slow.unwrap_or_default();
         self.net.send_after(
             self.node,
             to,
@@ -195,7 +198,7 @@ impl FakeMessages {
         }
         let Some(to) = self.route_owner(target, profile)? else {
             // Into a released route: no answer comes back.
-            tokio::time::sleep(call_timeout(profile)).await;
+            tokio::time::sleep(call_timeout()).await;
             return Err(PortError::Timeout("app call timed out".into()));
         };
         if self.net.inner.lock().faults.hung.contains(&to) {
@@ -213,11 +216,11 @@ impl FakeMessages {
             inner.next_call += 1;
             let id = inner.next_call;
             if !inner.faults.unanswered.contains(&to) {
-                inner.calls.insert(id, tx);
+                inner.calls.insert(id, (target.as_str().to_owned(), tx));
             }
             id
         };
-        self.net.select_pool_reply(self.node);
+        self.net.select_pool_reply(self.node, profile);
         let leg = || self.net.latency.draw(self.node, latency::MESSAGE);
         let (there, back) = (leg(), leg());
         self.net.send_after(
@@ -235,7 +238,7 @@ impl FakeMessages {
         // The reply travels back over the question's reply route: `back`
         // after the callee answers, all within Veilid's reply timeout; a
         // lost reply leaves the caller waiting out the timeout.
-        let answered = tokio::time::timeout(call_timeout(profile), async {
+        let answered = tokio::time::timeout(call_timeout(), async {
             let reply = rx.await;
             // An answer lost past the callee's first hop
             // ([`crate::Fault::AnswerLost`]): the callee answered.
@@ -245,7 +248,7 @@ impl FakeMessages {
                     || self.net.lost_in_transit(&inner, to, self.node)
             };
             tokio::time::sleep(back).await;
-            if lost_on_the_way || self.reply_route_gone(profile) {
+            if lost_on_the_way || self.pool_failing() {
                 return std::future::pending().await;
             }
             reply
@@ -258,23 +261,6 @@ impl FakeMessages {
             self.net.inner.lock().calls.remove(&call_id);
             Err(PortError::Timeout("app call timed out".into()))
         }
-    }
-
-    /// Whether our pool reply route is gone as the answer reaches it: the
-    /// node's pool routes fail ([`crate::Fault::PoolRoutesFail`]), or the
-    /// route is not of the default hop count and has been released
-    /// ([`ROUTE_MIN_IDLE`] past its last validity).
-    fn reply_route_gone(&self, profile: &SafetyProfile) -> bool {
-        let inner = self.net.inner.lock();
-        let default_length = profile.hop_count.max(ANONYMITY_HOP_FLOOR)
-            == rekindle_types::config::VeilidStartupOptions::default().route_hop_count;
-        inner.faults.pool_failing.contains(&self.node)
-            || (!default_length
-                && inner
-                    .nodes
-                    .get(self.node)
-                    .and_then(|s| s.pool_reply_valid)
-                    .is_none_or(|valid| valid.elapsed() >= ROUTE_MIN_IDLE))
     }
 }
 
@@ -306,10 +292,17 @@ impl AppMessagePort for FakeMessages {
             if inner.faults.detached.contains(&self.node) {
                 return Err(not_started());
             }
-            inner.calls.remove(&call_id.0)
+            let call = inner.calls.remove(&call_id.0);
+            if call
+                .as_ref()
+                .is_some_and(|(route, _)| !inner.routes.contains_key(route))
+            {
+                return Err(PortError::Send("preferred reply route was released".into()));
+            }
+            call
         };
         match tx {
-            Some(tx) => {
+            Some((_, tx)) => {
                 let _ = tx.send(message);
                 Ok(())
             }

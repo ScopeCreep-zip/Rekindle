@@ -115,10 +115,10 @@ pub fn encrypt_invite_secrets(invite_code: &str, plaintext: &[u8]) -> Result<Vec
 
     let mut nonce_bytes = [0u8; 12];
     rand::rngs::OsRng.fill_bytes(&mut nonce_bytes);
-    let nonce = Nonce::from_slice(&nonce_bytes);
+    let nonce = Nonce::from(nonce_bytes);
 
     let ciphertext = cipher
-        .encrypt(nonce, plaintext)
+        .encrypt(&nonce, plaintext)
         .map_err(|e| CryptoError::Encryption(e.to_string()))?;
 
     let mut output = Vec::with_capacity(12 + ciphertext.len());
@@ -141,7 +141,9 @@ pub fn decrypt_invite_secrets(invite_code: &str, encrypted: &[u8]) -> Result<Vec
     let cipher =
         Aes256Gcm::new_from_slice(&key).map_err(|e| CryptoError::Decryption(e.to_string()))?;
 
-    let nonce = Nonce::from_slice(&encrypted[..12]);
+    let nonce = (&encrypted[..12])
+        .try_into()
+        .map_err(|_| CryptoError::Decryption("invalid AES-GCM nonce".into()))?;
     cipher
         .decrypt(nonce, &encrypted[12..])
         .map_err(|e| CryptoError::Decryption(e.to_string()))

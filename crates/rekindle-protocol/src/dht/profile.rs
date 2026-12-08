@@ -125,8 +125,8 @@ pub async fn publish_device_list(
 /// Write one subkey of our own profile. Needs the session's writable lease
 /// (taken at login by [`create_profile`] or [`open_profile`]): the write is
 /// signed by that lease's writer, and fails if there is none. Durable: a
-/// write that misses consensus is held and re-pushed by the pool until it
-/// lands (`RecordPort::set_durable`).
+/// write that misses consensus is held for background retries
+/// (`RecordPort::set_durable`).
 ///
 /// # Errors
 /// The record could not be reached, or the write failed outright.

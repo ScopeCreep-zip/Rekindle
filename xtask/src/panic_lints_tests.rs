@@ -7,7 +7,7 @@ const ATTR: &str = "cfg_attr(not(test), deny(clippy::indexing_slicing, \
 #[test]
 fn a_crate_attribute_holds() {
     let src = format!("#![{ATTR}]\npub mod a;\n");
-    assert!(root_findings(&src).unwrap().is_empty());
+    assert_eq!(root_findings(&src).unwrap(), [] as [std::string::String; 0]);
 }
 
 #[test]
@@ -17,7 +17,7 @@ fn a_module_macro_beside_generated_modules_holds() {
          macro_rules! g {{ ($x:ident) => {{ pub mod $x {{ include!(concat!(env!(\"OUT_DIR\"), \"/x.rs\")); }} }}; }}\n\
          m!(a);\nm!(b);\ng!(x_capnp);\n"
     );
-    assert!(root_findings(&src).unwrap().is_empty());
+    assert_eq!(root_findings(&src).unwrap(), [] as [std::string::String; 0]);
 }
 
 #[test]
@@ -33,13 +33,13 @@ fn a_bare_module_fails() {
 #[test]
 fn a_missing_lint_fails() {
     let src = "#![cfg_attr(not(test), deny(clippy::indexing_slicing, clippy::unwrap_used))]\npub mod a;\n";
-    assert!(!root_findings(src).unwrap().is_empty());
+    assert_ne!(root_findings(src).unwrap(), [] as [std::string::String; 0]);
 }
 
 #[test]
 fn a_lint_denied_in_tests_only_fails() {
     let src = "#![deny(clippy::indexing_slicing)]\npub mod a;\n";
-    assert!(!root_findings(src).unwrap().is_empty());
+    assert_ne!(root_findings(src).unwrap(), [] as [std::string::String; 0]);
 }
 
 #[test]
@@ -64,10 +64,9 @@ fn lowering_a_lint_anywhere_fails() {
             .len(),
         1
     );
-    assert!(
-        lowered_in("#[allow(clippy::all, clippy::pedantic)]\nmod g {}\n")
-            .unwrap()
-            .is_empty()
+    assert_eq!(
+        lowered_in("#[allow(clippy::all, clippy::pedantic)]\nmod g {}\n").unwrap(),
+        [] as [std::string::String; 0]
     );
     assert_eq!(
         lowered_in("macro_rules! m { () => { #[allow(clippy::panic)] mod x; }; }\n")

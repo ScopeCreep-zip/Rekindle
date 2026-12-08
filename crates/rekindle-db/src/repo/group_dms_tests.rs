@@ -88,7 +88,7 @@ fn chains_are_kept_by_member_and_go_with_the_group() {
     );
     assert_eq!(delete_chain(&conn, OWNER, G, &a).unwrap(), 1);
     delete(&conn, OWNER, G).unwrap();
-    assert!(chains(&conn, OWNER, G).unwrap().is_empty(), "cascade");
+    assert_eq!(chains(&conn, OWNER, G).unwrap().len(), 0, "cascade");
 }
 
 #[test]

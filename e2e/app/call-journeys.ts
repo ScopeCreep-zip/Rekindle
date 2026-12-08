@@ -1,5 +1,13 @@
 import type { Browser } from "webdriverio";
-import { NET_WAIT_MS, press, shown, switchTo, WAIT_MS, waitUntil } from "../walk/helpers.ts";
+import {
+  NET_WAIT_MS,
+  press,
+  shown,
+  switchTo,
+  WAIT_MS,
+  waitForHandle,
+  waitUntil,
+} from "../walk/helpers.ts";
 import { BUDDY } from "../walk/nav.ts";
 
 /** What `b`'s current window says when a call does not start: its alerts, statuses and toasts. */
@@ -35,11 +43,19 @@ export async function rings(b: Browser, from: string, timeout = NET_WAIT_MS): Pr
   );
 }
 
-/** Wait for the active call panel in the current window. */
-export async function connected(b: Browser): Promise<void> {
-  await shown(b, ".active-call-panel", NET_WAIT_MS).catch(async () => {
-    throw new Error(
-      `the call never connected; the window says: ${(await windowSays(b)) || "nothing"}`
-    );
-  });
+/** Wait for the active panel in the Host's call window, then restore the previous window. */
+export async function connected(b: Browser, match: (handle: string) => boolean): Promise<string> {
+  const previous = await b.getWindowHandle();
+  const handle = await waitForHandle(b, match, NET_WAIT_MS);
+  await switchTo(b, handle);
+  try {
+    await shown(b, ".active-call-panel", NET_WAIT_MS).catch(async () => {
+      throw new Error(
+        `the call never connected; the window says: ${(await windowSays(b)) || "nothing"}`
+      );
+    });
+    return handle;
+  } finally {
+    if (handle !== previous) await switchTo(b, previous);
+  }
 }

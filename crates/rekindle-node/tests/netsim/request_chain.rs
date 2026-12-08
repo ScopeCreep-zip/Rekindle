@@ -37,8 +37,9 @@ async fn untouched_by_bea(sim: &rekindle_netsim::Netsim, chain: &str) {
         sim.network_get(chain, dm_participant::HEAD).is_some(),
         "Ari published his chain's HEAD before his request went"
     );
-    assert!(
-        sim.watched_subkeys(1, chain).is_empty(),
+    assert_eq!(
+        sim.watched_subkeys(1, chain).len(),
+        0,
         "Bea's node holds no watch on a chain she never consented to"
     );
     assert_eq!(

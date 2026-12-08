@@ -52,7 +52,9 @@ e2e/app/out/
 # AI tooling config (local only)
 # ------------------------------------------------------------
 CLAUDE.md
-.claude/
+.claude/*
+# Shared agent rules are tracked: AGENTS.md at the root, and the area rules it points to.
+!.claude/rules/
 .mcp.json
 
 # ------------------------------------------------------------

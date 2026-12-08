@@ -70,8 +70,9 @@ async fn a_replacement_chains_lost_first_burst_arrives_well_before_the_first_re_
         sim.app_calls(0) > calls,
         "the announcement was attempted during loss"
     );
-    assert!(
-        sim.watched_subkeys(1, &replacement).is_empty(),
+    assert_eq!(
+        sim.watched_subkeys(1, &replacement).len(),
+        0,
         "Jon has never subscribed to the replacement chain"
     );
     assert!(

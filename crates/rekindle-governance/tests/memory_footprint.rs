@@ -55,8 +55,7 @@ fn synthetic_state() -> GovernanceState {
             exclusion_group: None,
         },
     ));
-    let mut lamport: u64 = 3;
-    for i in 0..(ENTRY_COUNT - 2) {
+    for (lamport, i) in (3..).zip(0..(ENTRY_COUNT - 2)) {
         let author_byte = u8::try_from(i % 50).unwrap_or(0).wrapping_add(1);
         entries.push(at(
             lamport,
@@ -65,7 +64,6 @@ fn synthetic_state() -> GovernanceState {
                 role_id: RoleId([0u8; 16]),
             },
         ));
-        lamport += 1;
     }
     let subkeys = vec![(creator.clone(), entries)];
     merge_entries(&creator, &subkeys)

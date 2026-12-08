@@ -15,12 +15,12 @@ async fn publish_writes_empty_last_slot_under_its_derived_writer() {
     let mut deps = MockGovernanceRuntimeDeps::new();
     deps.expect_format_writer_keypair()
         .returning(|public, _| hex::encode(public));
-    deps.expect_set_dht_value()
+    deps.expect_set_registry_slot_and_wait()
         .withf(move |lease, subkey, value, writer| {
             *lease == LeaseId(7)
                 && *subkey == 254
                 && value.is_empty()
-                && writer.as_ref().map(|key| key.as_str()) == Some(hex::encode(expected).as_str())
+                && writer == hex::encode(expected)
         })
         .times(1)
         .returning(|_, _, _, _| Ok(None));
@@ -35,7 +35,7 @@ async fn publish_conflict_is_an_error() {
     let mut deps = MockGovernanceRuntimeDeps::new();
     deps.expect_format_writer_keypair()
         .returning(|_, _| "kp".to_string());
-    deps.expect_set_dht_value()
+    deps.expect_set_registry_slot_and_wait()
         .returning(|_, _, _, _| Ok(Some(vec![1])));
     assert!(matches!(
         publish_created(&deps, LeaseId(1), &[0u8; 32], 0).await,

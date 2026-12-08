@@ -169,7 +169,7 @@ fn rule_fingerprint(governance: &GovernanceState) -> Vec<([u8; 16], OpStamp)> {
         .iter()
         .map(|(rule_id, rule)| (*rule_id, rule.stamp))
         .collect::<Vec<_>>();
-    fingerprint.sort_by(|a, b| a.0.cmp(&b.0));
+    fingerprint.sort_by_key(|a| a.0);
     fingerprint
 }
 

@@ -79,7 +79,7 @@ fn every_mismatch_is_reported() {
         &names(&["Lock"]),
         &names(&["login", "Lock"]),
     );
-    assert!(ok.is_empty());
+    assert_eq!(ok, [] as [std::string::String; 0]);
     let new_command = compare(
         &names(&["login", "kick"]),
         &names(&["Lock"]),

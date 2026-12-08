@@ -1,5 +1,7 @@
 use super::render;
-use rekindle_types::subscription_events::{MembershipEvent, SubscriptionEvent};
+use rekindle_types::dto::community::DeviceStatus;
+use rekindle_types::dto::community_capability::{DeviceReEnrolBlock, DeviceReEnrolControl};
+use rekindle_types::subscription_events::{GovernanceEvent, MembershipEvent, SubscriptionEvent};
 
 fn kicked(reason: Option<&str>) -> SubscriptionEvent {
     SubscriptionEvent::Membership(MembershipEvent::Kicked {
@@ -91,4 +93,24 @@ fn other_events_are_not_shown() {
         count: 1,
     };
     assert!(render(&event).is_none());
+}
+
+#[test]
+fn device_catch_up_shows_the_hosts_posting_reason() {
+    let render_catch_up = |status, blocked| {
+        let event = SubscriptionEvent::Governance(GovernanceEvent::CatchUp {
+            community: "c".repeat(64),
+            catching_up: false,
+            pending: Vec::new(),
+            device_re_enrol: DeviceReEnrolControl::new(status, blocked),
+        });
+        render(&event).expect("catch-up is a community event")
+    };
+    assert!(render_catch_up(DeviceStatus::NeedsReenrol, None)
+        .ends_with("caught up. Re-enrol this device to post here."));
+    assert!(
+        render_catch_up(DeviceStatus::NeedsReenrol, Some(DeviceReEnrolBlock::Held))
+            .ends_with("caught up. You can post here once the waiting re-enrolment catches up.")
+    );
+    assert!(render_catch_up(DeviceStatus::Enrolled, None).ends_with(": caught up"));
 }

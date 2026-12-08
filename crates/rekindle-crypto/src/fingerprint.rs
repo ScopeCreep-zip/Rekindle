@@ -140,14 +140,15 @@ fn iterated(iterations: u32, stable_id: &[u8], key: &[u8]) -> [u8; 64] {
 /// One side's 30 digits: six 5-byte big-endian chunks, each mod 100000.
 fn side_digits(fingerprint: &[u8; 64]) -> String {
     use std::fmt::Write;
-    fingerprint[..DIGITS_PER_SIDE].chunks_exact(5).fold(
-        String::with_capacity(DIGITS_PER_SIDE),
-        |mut out, chunk| {
+    fingerprint[..DIGITS_PER_SIDE]
+        .as_chunks::<5>()
+        .0
+        .iter()
+        .fold(String::with_capacity(DIGITS_PER_SIDE), |mut out, chunk| {
             let value = chunk.iter().fold(0u64, |acc, &b| (acc << 8) | u64::from(b));
             write!(out, "{:05}", value % 100_000).expect("writing to a String");
             out
-        },
-    )
+        })
 }
 
 /// Both sides' digits, the lower string first.

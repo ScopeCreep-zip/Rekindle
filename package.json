@@ -26,7 +26,7 @@
   },
   "dependencies": {
     "@kobalte/core": "^0.13.11",
-    "@tauri-apps/api": "^2.12.1",
+    "@tauri-apps/api": "^2.13.0",
     "qr-scanner": "^1.4.2",
     "solid-js": "^1.9.20"
   },
@@ -44,6 +44,7 @@
     "axe-core": "4.14.0",
     "dependency-cruiser": "^18.2.0",
     "expect-webdriverio": "8.1.0",
+    "jsdom": "29.1.1",
     "knip": "^6.39.0",
     "stylelint": "18.0.0",
     "stylelint-config-standard": "41.0.0",
@@ -52,5 +53,12 @@
     "vite": "^6.4.6",
     "vite-plugin-solid": "^2.0.0",
     "webdriverio": "10.2.0"
+  },
+  "pnpm": {
+    "overrides": {
+      "mocha>glob": "^14.0.6",
+      "mocha>minimatch": "^11.0.10",
+      "readdir-glob>minimatch": "^11.0.10"
+    }
   }
 }

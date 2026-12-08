@@ -189,8 +189,9 @@ fn a_second_device_s_ops_past_its_own_cut_resume_as_the_full_merge() {
     let b1 = op_on(&who(8), [4; 32], 1, &[&b0], 4, meta("b1"));
     let all = vec![c0, j, k.clone(), b0, b1];
     let full = merge_outcome(&c, &all);
-    assert!(
-        full.equivocators.is_empty(),
+    assert_eq!(
+        full.equivocators.len(),
+        0,
         "two devices' seq 0 ops are no fork"
     );
     let (snap, power, rest) = split(&c, &all, &[&k]);

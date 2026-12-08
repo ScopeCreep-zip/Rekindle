@@ -64,11 +64,11 @@ pub fn encrypt_subkey(
     let cipher = Aes256Gcm::new_from_slice(&sync_key.0).map_err(|e| format!("aes init: {e}"))?;
     let mut nonce_bytes = [0u8; NONCE_LEN];
     rand::rngs::OsRng.fill_bytes(&mut nonce_bytes);
-    let nonce = Nonce::from_slice(&nonce_bytes);
+    let nonce = Nonce::from(nonce_bytes);
     let aad = subkey_aad(subkey_index);
     let ciphertext = cipher
         .encrypt(
-            nonce,
+            &nonce,
             Payload {
                 msg: plaintext,
                 aad: &aad,
@@ -91,7 +91,9 @@ pub fn decrypt_subkey(
     }
     let (nonce_bytes, ciphertext) = blob.split_at(NONCE_LEN);
     let cipher = Aes256Gcm::new_from_slice(&sync_key.0).map_err(|e| format!("aes init: {e}"))?;
-    let nonce = Nonce::from_slice(nonce_bytes);
+    let nonce = nonce_bytes
+        .try_into()
+        .map_err(|_| "invalid AES-GCM nonce")?;
     let aad = subkey_aad(subkey_index);
     cipher
         .decrypt(
@@ -134,9 +136,9 @@ impl PairingKey {
         let cipher = Aes256Gcm::new_from_slice(&self.0).map_err(|e| format!("aes init: {e}"))?;
         let mut nonce_bytes = [0u8; NONCE_LEN];
         rand::rngs::OsRng.fill_bytes(&mut nonce_bytes);
-        let nonce = Nonce::from_slice(&nonce_bytes);
+        let nonce = Nonce::from(nonce_bytes);
         let ciphertext = cipher
-            .encrypt(nonce, master_secret)
+            .encrypt(&nonce, master_secret)
             .map_err(|e| format!("encrypt: {e}"))?;
         Ok((ciphertext, nonce_bytes))
     }
@@ -150,7 +152,9 @@ impl PairingKey {
             return Err(format!("expected {NONCE_LEN}-byte nonce"));
         }
         let cipher = Aes256Gcm::new_from_slice(&self.0).map_err(|e| format!("aes init: {e}"))?;
-        let nonce = Nonce::from_slice(nonce_bytes);
+        let nonce = nonce_bytes
+            .try_into()
+            .map_err(|_| "invalid AES-GCM nonce")?;
         cipher
             .decrypt(nonce, ciphertext)
             .map_err(|e| format!("decrypt: {e}"))

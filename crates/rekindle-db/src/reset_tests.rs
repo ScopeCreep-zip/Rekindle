@@ -17,18 +17,23 @@ fn a_fresh_root_is_stamped_then_current() {
 }
 
 #[test]
-fn a_root_for_another_version_is_swept_and_the_rest_survives() {
+fn the_stock_veilid_cutover_resets_the_previous_layout() {
     let dir = tempfile::tempdir().unwrap();
     let root = root(dir.path());
     std::fs::create_dir_all(root.state.join("veilid")).unwrap();
     std::fs::create_dir_all(&root.config).unwrap();
     std::fs::write(root.identity_db("pk"), b"db").unwrap();
-    std::fs::write(root.layout_version(), "1").unwrap();
+    std::fs::write(root.identity_vault("pk"), b"vault").unwrap();
+    let old_route_store = root.veilid().join("old-route-state");
+    std::fs::write(&old_route_store, b"old route storage").unwrap();
+    std::fs::write(root.layout_version(), "168").unwrap();
     std::fs::write(root.config.join("config.toml"), b"user").unwrap();
     std::fs::write(root.data.join("rekindle.lock"), b"").unwrap();
     assert_eq!(apply(&root).unwrap(), LayoutCheck::Mismatch);
     assert!(!root.identity_db("pk").exists());
-    assert!(!root.state.join("veilid").exists());
+    assert!(!root.identity_vault("pk").exists());
+    assert!(!old_route_store.exists());
+    assert!(!root.veilid().exists());
     assert!(
         root.config.join("config.toml").exists(),
         "user config survives"

@@ -7,7 +7,7 @@ import {
   onMount,
   Show,
 } from "solid-js";
-import { subscribeGroupDmEvents, type UnlistenFn } from "../../ipc/channels";
+import { eventStreamLive, subscribeGroupDmEvents, type UnlistenFn } from "../../ipc/channels";
 import { commands, type LobbyRefusal, type LobbyVerdict, type LobbyView } from "../../ipc/commands";
 import { authState } from "../../stores/auth.store";
 import { errorMessage } from "../../utils/error";
@@ -33,8 +33,8 @@ const refusal = (v: LobbyVerdict): string | null => (v.allowed ? null : REFUSAL[
  * through the Host, whose review names the server; nothing launches by
  * itself. The host may name the server Launch uses (blank: the server
  * our game reports). With no lobby the group offers Host a game lobby (the Host picks
- * the game we are shown in). `lobby_get` on mount, then the `groupDm`
- * `lobby` event.
+ * the game we are shown in). The card subscribes to the `groupDm` lobby event
+ * and reads its initial snapshot once the stream is live.
  */
 const GameLobbyCard: Component<{ groupId: string; memberNames: Record<string, string> }> = (
   props
@@ -50,26 +50,45 @@ const GameLobbyCard: Component<{ groupId: string; memberNames: Record<string, st
   );
   const label = (key: string): string =>
     props.memberNames[key] ?? (key === authState.publicKey ? "You" : "A member");
+  const launchServer = ({ state, hostKey }: LobbyView): string | undefined =>
+    state.kind === "launched" && hostKey !== authState.publicKey ? state.server : undefined;
   const reasonId = (action: string): string => `lobby-${action}-reason-${props.groupId}`;
 
   let unlisten: UnlistenFn | undefined;
+  let disposed = false;
+  let receivedEvent = false;
   onMount(async () => {
-    unlisten = await subscribeGroupDmEvents((event) => {
-      if ("lobby" in event && event.lobby.groupId === props.groupId) setLobby(event.lobby.lobby);
-    });
+    const groupId = props.groupId;
     try {
-      setLobby(await commands.lobbyGet(props.groupId));
+      const stop = await subscribeGroupDmEvents((event) => {
+        if (!disposed && "lobby" in event && event.lobby.groupId === groupId) {
+          receivedEvent = true;
+          setLobby(event.lobby.lobby);
+        }
+      });
+      if (disposed) {
+        stop();
+        return;
+      }
+      unlisten = stop;
+      await eventStreamLive();
+      if (disposed || receivedEvent) return;
+      const snapshot = await commands.lobbyGet(groupId);
+      if (!disposed && !receivedEvent) setLobby(snapshot);
     } catch (e) {
-      setError(errorMessage(e));
+      if (!disposed && !receivedEvent) setError(errorMessage(e));
     }
   });
-  onCleanup(() => unlisten?.());
+  onCleanup(() => {
+    disposed = true;
+    unlisten?.();
+  });
 
-  /** Run a lobby command; its answer is the lobby as the Host now holds it. */
-  async function act(run: () => Promise<LobbyView | null>): Promise<void> {
+  /** A write acknowledges the action. The Host sends the lobby view on the event stream. */
+  async function act(run: () => Promise<unknown>): Promise<void> {
     setError(null);
     try {
-      setLobby(await run());
+      await run();
     } catch (e) {
       setError(errorMessage(e));
     }
@@ -88,7 +107,7 @@ const GameLobbyCard: Component<{ groupId: string; memberNames: Record<string, st
     action: string;
     text: string;
     verdict: LobbyVerdict;
-    run: () => Promise<LobbyView | null>;
+    run: () => Promise<unknown>;
   }> = (b) => (
     <>
       <button
@@ -128,7 +147,7 @@ const GameLobbyCard: Component<{ groupId: string; memberNames: Record<string, st
               <span class="game-lobby-host">hosted by {label(view().hostKey)}</span>
             </div>
             <ul class="game-lobby-members" aria-label="In the lobby">
-              <For each={view().members}>
+              <For each={[view().hostKey, ...view().members]}>
                 {(key) => <li class="game-lobby-member">{label(key)}</li>}
               </For>
             </ul>
@@ -169,13 +188,7 @@ const GameLobbyCard: Component<{ groupId: string; memberNames: Record<string, st
                 />
               </Show>
             </div>
-            <Show
-              when={
-                view().state.kind === "launched" && view().hostKey !== authState.publicKey
-                  ? (view().state as { server: string }).server
-                  : null
-              }
-            >
+            <Show when={launchServer(view())}>
               {(server) => (
                 <div class="game-lobby-launched" role="status">
                   <span>The game is on at {server()}</span>

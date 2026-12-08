@@ -103,7 +103,13 @@ pub(super) async fn code_request(
     to: &str,
     framed: &super::send::Framed,
     datagram: &[u8],
+    landed: bool,
 ) -> Option<Attempt> {
+    // A request marked sent already landed in the code slot. Retry the
+    // receipt path without using another of the peer's one-time slots.
+    if landed {
+        return None;
+    }
     let (key, writer) = crate::operations::friend::code_inbox::slot(host, to, framed).await?;
     let kind = DmTypeId::FriendRequest;
     Some(attempt_as(host, to, datagram, &key, &writer, kind).await)
@@ -136,8 +142,14 @@ async fn attempt_as(
         if let (Some(called), Some(written)) = (&called, &written) {
             return match written {
                 Attempt::Sent => {
-                    tracing::info!("first contact landed in the requester's reply inbox");
-                    Attempt::Sent
+                    tracing::info!(?kind, "first contact landed in the durable inbox");
+                    // The code's slot has our request, but only a receipt
+                    // or an authenticated accept proves the peer opened it.
+                    if kind == DmTypeId::FriendRequest {
+                        Attempt::Awaiting
+                    } else {
+                        Attempt::Sent
+                    }
                 }
                 Attempt::Wedged(why) => {
                     if why != INBOX_TAKEN {

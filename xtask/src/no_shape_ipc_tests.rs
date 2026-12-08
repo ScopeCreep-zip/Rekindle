@@ -37,7 +37,7 @@ fn allows_ordinary_commands_and_non_commands() {
             pub async fn import_skin_region(region: String, fit: RegionFit) {}
             pub fn apply_shape(window: &WebviewWindow, rects: &[Rect]) {}
         ";
-    assert!(scan("f.rs", ok).is_empty(), "{:?}", scan("f.rs", ok));
+    assert_eq!(scan("f.rs", ok).len(), 0, "{:?}", scan("f.rs", ok));
 }
 
 #[test]

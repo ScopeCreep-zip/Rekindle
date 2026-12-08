@@ -26,13 +26,13 @@ fn a_failure_is_due_after_its_backoff_until_it_settles() {
     let rng = OsRandom;
     let mut retries = WatchRetries::default();
     retries.failed("rec", profile("ann"), 1_000, &rng);
-    assert!(retries.due(1_000 + FIRST_DELAY_MS / 2 - 1).is_empty());
+    assert_eq!(retries.due(1_000 + FIRST_DELAY_MS / 2 - 1).len(), 0);
     assert_eq!(
         retries.due(1_000 + FIRST_DELAY_MS),
         vec![("rec".to_string(), profile("ann"))]
     );
     retries.failed("rec", profile("ann"), 50_000, &rng);
-    assert!(retries.due(50_000 + FIRST_DELAY_MS - 1).is_empty());
+    assert_eq!(retries.due(50_000 + FIRST_DELAY_MS - 1).len(), 0);
     assert_eq!(retries.due(50_000 + 2 * FIRST_DELAY_MS).len(), 1);
     retries.settled("rec");
     assert!(!retries.is_pending("rec"));

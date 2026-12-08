@@ -42,14 +42,20 @@ fn a_member_whose_beats_stop_turns_offline_locally() {
         }
     );
     assert_eq!(view.next_expiry(), Some(PERIOD_START + BEAT_LIVENESS_MS));
-    assert!(view.expire(PERIOD_START + BEAT_LIVENESS_MS - 1).is_empty());
+    assert_eq!(
+        view.expire(PERIOD_START + BEAT_LIVENESS_MS - 1),
+        [] as [std::string::String; 0]
+    );
     assert_eq!(view.shown(MEMBER), BeatState::Online);
     assert_eq!(
         view.expire(PERIOD_START + BEAT_LIVENESS_MS),
         vec![MEMBER.to_owned()]
     );
     assert_eq!(view.shown(MEMBER), BeatState::Offline);
-    assert!(view.expire(PERIOD_START + 2 * BEAT_LIVENESS_MS).is_empty());
+    assert_eq!(
+        view.expire(PERIOD_START + 2 * BEAT_LIVENESS_MS),
+        [] as [std::string::String; 0]
+    );
     assert_eq!(view.next_expiry(), None);
 }
 

@@ -343,6 +343,7 @@ this order, within systemd's `TimeoutStopSec=15`:
 | --- | --- | --- |
 | 0 | stop requested | not restarted (clean exit) |
 | 1 | startup failed: transport, audit log, node lock | restarted (`on-failure`) |
+| 5 | Veilid could not confirm the saved-route purge before attach | restarted (`on-failure`) |
 | 70 `EX_SOFTWARE` | a handler panicked | restarted from fresh state |
 | 75 `EX_TEMPFAIL` | identity destroyed or data wiped | restarted empty (`RestartForceExitStatus=75`) |
 | 78 `EX_CONFIG` | unparsable policy; a bus key that cannot be generated or published | not restarted (`RestartPreventExitStatus=78`) |

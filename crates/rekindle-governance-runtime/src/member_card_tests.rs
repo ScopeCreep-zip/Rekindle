@@ -276,9 +276,16 @@ async fn an_invisible_member_publishes_its_record_without_a_beat() {
             now_ms: 1_000,
             route: Vec::new(),
         };
-        super::publish_own_record(&*pool, &own, &profile, &[3; 32], async { Ok(()) })
-            .await
-            .expect("published");
+        super::publish_own_record(
+            &*pool,
+            &own,
+            &profile,
+            &[3; 32],
+            async { Ok(()) },
+            tokio::time::Instant::now() + rekindle_types::config::NETWORK_ANSWER_DEADLINE,
+        )
+        .await
+        .expect("published");
         assert!(dht.value(&record, member_record::CARD).is_some());
         assert_eq!(
             dht.value(&record, member_record::BEAT).is_some(),

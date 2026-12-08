@@ -578,9 +578,9 @@ opt-level = 3
   process credentials to the encrypted channel — see
   [`../architecture/daemon-cli.md`](../architecture/daemon-cli.md).
 
-**Library.** [`snow`](https://github.com/mcginty/snow), pinned to a
-specific git revision to avoid lockfile drift on a cryptographic
-dependency.
+**Library.** Published [Snow 0.10.3](https://crates.io/crates/snow/0.10.3),
+with the IPC resolver selecting Rekindle's workspace Curve25519 and BLAKE2s
+implementations.
 
 ## 11. Veilid transport (Layer 1) — `XChaCha20-Poly1305` end-to-end-ish
 

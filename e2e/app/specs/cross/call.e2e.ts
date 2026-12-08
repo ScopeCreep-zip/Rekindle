@@ -1,13 +1,5 @@
 import { browser } from "@wdio/globals";
-import {
-  byText,
-  gone,
-  NET_WAIT_MS,
-  press,
-  shown,
-  waitForHandle,
-  waitUntil,
-} from "../../../walk/helpers.ts";
+import { byText, gone, NET_WAIT_MS, press, shown, waitUntil } from "../../../walk/helpers.ts";
 import { inBuddy } from "../../../walk/nav.ts";
 import { call, connected, rings, voiceCallButton } from "../../call-journeys.ts";
 import { isAlice, openPeerDm, peer, sendSignal, step, waitForSignal } from "../../cross.ts";
@@ -21,9 +13,11 @@ async function voiceRings(): Promise<void> {
 }
 
 describe("cross-device 1:1 voice calls", () => {
+  let beforeCall: string[];
   let callWindow: string;
 
   step("voice-alice-calls-bob-rings", async () => {
+    beforeCall = await browser.getWindowHandles();
     if (isAlice) {
       await openPeerDm();
       await call(browser, peer);
@@ -36,15 +30,11 @@ describe("cross-device 1:1 voice calls", () => {
 
   step("voice-bob-answers-both-connected", async () => {
     if (!isAlice) await press(browser, await shown(browser, ".incoming-call-accept"));
-    callWindow = await waitForHandle(
+    callWindow = await connected(
       browser,
-      (handle) => handle.startsWith("call-"),
-      NET_WAIT_MS
-    ).catch(() => {
-      throw new Error(`the connected call window with ${peer} never opened`);
-    });
+      (handle) => handle.startsWith("call-") && !beforeCall.includes(handle)
+    );
     await browser.switchToWindow(callWindow);
-    await connected(browser);
     await byText(browser, ".active-call-peer-name", peer);
     await byText(browser, ".active-call-kind", "voice");
     return `saw the active voice call with ${peer}`;

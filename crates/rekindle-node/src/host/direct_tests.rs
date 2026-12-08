@@ -401,17 +401,14 @@ async fn a_receipted_request_is_stored_once() {
     let bob = rekindle_crypto::Identity::generate();
 
     let first = sealed_request(&bob, owner, [4; 16], now_ms());
-    assert!(call(&host, &first).await.is_empty(), "receipted");
+    assert_eq!(call(&host, &first).await.len(), 0, "receipted");
     assert_eq!(requests(&host, owner).await, 1, "stored before the answer");
 
-    assert!(call(&host, &first).await.is_empty(), "a copy is receipted");
+    assert_eq!(call(&host, &first).await.len(), 0, "a copy is receipted");
     let resealed = sealed_request(&bob, owner, [4; 16], now_ms() + 1);
-    assert!(call(&host, &resealed).await.is_empty(), "so is a re-seal");
+    assert_eq!(call(&host, &resealed).await.len(), 0, "so is a re-seal");
     let again = sealed_request(&bob, owner, [5; 16], now_ms());
-    assert!(
-        call(&host, &again).await.is_empty(),
-        "the same request again"
-    );
+    assert_eq!(call(&host, &again).await.len(), 0, "the same request again");
 
     assert_eq!(requests(&host, owner).await, 1);
     assert_eq!(received_events(&mut events).await, 1, "one event");
@@ -445,6 +442,6 @@ async fn a_request_whose_store_fails_is_told_to_retry_and_its_retry_lands() {
     })
     .await
     .unwrap();
-    assert!(call(&host, &frame).await.is_empty(), "the retry lands");
+    assert_eq!(call(&host, &frame).await.len(), 0, "the retry lands");
     assert_eq!(requests(&host, owner).await, 1);
 }

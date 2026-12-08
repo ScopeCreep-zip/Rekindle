@@ -13,7 +13,7 @@ fn an_invite_moves_through_its_states() {
     mark_accepted(&conn, OWNER, "a").unwrap();
     assert!(cancel(&conn, OWNER, "b").unwrap());
     assert!(!admits_request(&conn, OWNER, "b", "x", 0).unwrap());
-    assert!(open(&conn, OWNER).unwrap().is_empty());
+    assert_eq!(open(&conn, OWNER).unwrap().len(), 0);
     insert(&conn, OWNER, "c", "rekindle://c", "inbox-c", 0).unwrap();
     assert_eq!(
         pending_inboxes(&conn, OWNER).unwrap(),
@@ -23,7 +23,7 @@ fn an_invite_moves_through_its_states() {
         expire(&conn, OWNER, INVITE_EXPIRY_MS + 1).unwrap(),
         vec!["inbox-c".to_string()]
     );
-    assert!(pending_inboxes(&conn, OWNER).unwrap().is_empty());
+    assert_eq!(pending_inboxes(&conn, OWNER).unwrap().len(), 0);
     assert_eq!(
         inbox_of(&conn, OWNER, "c").unwrap().as_deref(),
         Some("inbox-c")

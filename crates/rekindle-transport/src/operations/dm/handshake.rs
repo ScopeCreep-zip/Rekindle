@@ -1,9 +1,7 @@
 //! The `friend_handshake:<peer>` outbox stream (plan E2.5, D22). It
-//! stores pairwise controls such as friend requests, session resets and
-//! group membership changes. A row settles on send, on its call receipt
-//! ([`receipted`]), or on a peer response ([`awaits_answer`]), according to
-//! its kind. An invite's redemption writes to the invite's request inbox
-//! ([`enqueue_inbox`]).
+//! stores pairwise controls, including DM receipts. A row settles on send,
+//! on its call receipt ([`receipted`]), or on a peer response ([`awaits_answer`]).
+//! Invite redemptions write to the invite's request inbox ([`enqueue_inbox`]).
 
 use rekindle_codec::capnp_codec::direct::{DirectBody, DmFrame, DmTypeId};
 use rekindle_types::subscription_events::{FriendEvent, SubscriptionEvent};
@@ -14,7 +12,13 @@ use crate::operations::friend::{FriendError, FriendHost};
 use crate::operations::prekeys::Rejection;
 
 mod departure;
+mod inbox;
+mod receipt;
 pub(crate) use departure::enqueue_departure;
+pub(super) use inbox::attempt_inbox;
+pub(crate) use inbox::refuses;
+pub use inbox::{enqueue_inbox, INBOX_TAKEN};
+pub(super) use receipt::enqueue as enqueue_receipt;
 
 pub use super::handshake_order::{
     restore_first_contacts, settle_first_contact, takes_over, waits_for,
@@ -171,28 +175,6 @@ pub async fn enqueue_frame(
     commit(host, to, client_id(host, frame.type_id), encode(&framed)?).await
 }
 
-/// Commit an invite's redemption to our handshake stream to `to`, the
-/// inviter: `frame` (our sealed request) written into the inbox
-/// `record_key` as its one-time `writer` by the outbox. It returns once
-/// the row is stored.
-///
-/// # Errors
-/// The row could not be stored.
-pub async fn enqueue_inbox(
-    host: &dyn FriendHost,
-    to: &str,
-    record_key: &str,
-    writer: &str,
-    frame: Vec<u8>,
-) -> Result<String, FriendError> {
-    let payload = encode(&Framed::Inbox {
-        record_key: record_key.to_owned(),
-        writer: writer.to_owned(),
-        frame,
-    })?;
-    commit(host, to, client_id(host, DmTypeId::FriendRequest), payload).await
-}
-
 /// Commit a first contact of `kind` that waits for `to`'s prekey record
 /// (live finding L-FR3): attempted with the stream's backoff, and brought
 /// forward when their profile names a new device list
@@ -209,67 +191,6 @@ pub async fn enqueue_first_contact(
         first_type_id: kind.as_u16(),
     })?;
     commit(host, to, client_id(host, kind), payload).await
-}
-
-/// The reason an inbox write fails with when the inbox already holds
-/// another requester's request.
-pub const INBOX_TAKEN: &str = "the invite was already used";
-
-/// One write of an invite's redemption: stored (or already ours, which the
-/// pool reports as `Landed` or `Unchanged` even over a rival) settles it
-/// `sent`; a miss is attempted again; an inbox holding another value
-/// fails it visibly ([`INBOX_TAKEN`]), as does a write the schema or
-/// writer refuses ([`refuses`]); any other error is attempted again.
-pub(super) async fn attempt_inbox(
-    host: &dyn FriendHost,
-    record_key: &str,
-    writer: &str,
-    frame: &[u8],
-) -> Attempt {
-    use rekindle_records::port::SetOutcome;
-    let Ok(Ok(records)) = host.node().map(|node| node.require_records()) else {
-        tracing::debug!("inbox write deferred: the node or its record port is not up");
-        return Attempt::Deferred;
-    };
-    let subkey = rekindle_types::dht_layout::request_inbox::REQUEST;
-    match records
-        .write_once(record_key, subkey, frame.to_vec(), Some(writer))
-        .await
-    {
-        Ok(SetOutcome::Landed | SetOutcome::Unchanged) => Attempt::Sent,
-        Ok(SetOutcome::Superseded(_)) => Attempt::Wedged(INBOX_TAKEN.to_owned()),
-        Ok(outcome @ SetOutcome::Offline) => {
-            tracing::debug!(?outcome, "inbox write deferred");
-            Attempt::Deferred
-        }
-        Err(e) if refuses(&e) => Attempt::Wedged(format!("inbox write refused: {e}")),
-        Err(e) => {
-            tracing::debug!(error = %e, "inbox write missed — attempted again");
-            Attempt::Deferred
-        }
-    }
-}
-
-/// Whether an inbox write's error refuses it for good: the schema or the
-/// writer (Veilid's "wrong writer" is an `InvalidArgument`
-/// (`storage_manager/schema.rs` `check_subkey_value_data`), which the pool
-/// reports as `Dht` because it is not transient (`dht/pool/mod.rs`
-/// `transient`; the netsim's `SimDht` refuses the same way, plan E2.B S3),
-/// or a value that can never be written. The network's misses, a closed pool
-/// and the node not being ready are attempted again.
-pub(crate) fn refuses(e: &rekindle_records::port::PortError) -> bool {
-    use rekindle_records::port::PortError;
-    matches!(
-        e,
-        PortError::Dht(_)
-            | PortError::NotWritable(_)
-            | PortError::SubkeyTooLarge { .. }
-            | PortError::MessageTooLarge { .. }
-            | PortError::KeyText(_)
-            | PortError::Codec(_)
-            | PortError::TooLargeToEncode(_)
-            | PortError::Crypto(_)
-    )
 }
 
 /// A handshake row framed now and committed later ([`commit_framed`]):
@@ -421,8 +342,16 @@ fn answered(
 /// One attempt of a handshake row to `to`: a request or a first contact ([`receipted`]) goes by
 /// `app_call` (also by its write into the requester's reply inbox or the code's slot: RV2, RV2e),
 /// over the cached route or one refreshed from their profile, again until its receipt comes back,
-/// a judged refusal ends it ([`answered`]) or its deadline passes; any other frame goes once.
-pub async fn attempt(host: &dyn FriendHost, to: &str, payload: &[u8]) -> Attempt {
+/// a judged refusal ends it ([`answered`]) or its deadline passes. Other rows settle once sent
+/// unless they await a peer response. `landed` skips the durable copy of a code request that
+/// already reached its slot.
+pub async fn attempt(
+    host: &dyn FriendHost,
+    to: &str,
+    client_id: &str,
+    payload: &[u8],
+    landed: bool,
+) -> Attempt {
     let framed: Framed = match serde_json::from_slice(payload) {
         Ok(framed) => framed,
         Err(e) => return Attempt::Wedged(format!("payload: {e}")),
@@ -465,6 +394,9 @@ pub async fn attempt(host: &dyn FriendHost, to: &str, payload: &[u8]) -> Attempt
         Framed::Pending { type_id, body } => {
             return super::group_first_contact::attempt_pending(host, to, *type_id, body).await;
         }
+        Framed::Receipt { type_id, body } => {
+            return receipt::attempt(host, to, client_id, *type_id, body).await;
+        }
         Framed::Departure {
             type_id,
             body,
@@ -492,7 +424,7 @@ pub async fn attempt(host: &dyn FriendHost, to: &str, payload: &[u8]) -> Attempt
         Err(e) => return Attempt::Wedged(e.to_string()),
     };
     if let Some(done) =
-        super::first_contact_durable::code_request(host, to, &framed, &datagram).await
+        super::first_contact_durable::code_request(host, to, &framed, &datagram, landed).await
     {
         return done;
     }

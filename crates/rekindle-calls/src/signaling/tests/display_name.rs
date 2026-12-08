@@ -102,7 +102,7 @@ async fn group_accept_from_non_invitee_ignored() {
         kind: 0,
         participants: vec![initiator, p1],
         accepted: std::collections::HashSet::new(),
-        our_x25519_secret: Some(StaticSecret::random_from_rng(rand::rngs::OsRng)),
+        our_x25519_secret: Some(StaticSecret::random()),
         call_key: Some([0xAA; 32]),
         status: GroupCallStatus::Outgoing,
     });

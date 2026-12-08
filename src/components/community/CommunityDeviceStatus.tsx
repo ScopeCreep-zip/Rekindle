@@ -1,24 +1,15 @@
 import { batch, type Component, createSignal, Show } from "solid-js";
+import type { DeviceReEnrolNotice } from "../../ipc/channels/community_governance_events";
 import { commands } from "../../ipc/commands";
 import { isCommandError } from "../../ipc/commands/dto";
 import { communityState, setCommunityState } from "../../stores/community.store";
 import { applyDeviceReEnrolRead, deviceReEnrolMark } from "../../stores/device_reenrol.store";
 import { errorMessage } from "../../utils/error";
 
-/**
- * This device's standing in the community (plan E3.2, ADR 0022 rule 4,
- * S7d-keys.10): the Host's re-enrol control (`deviceReEnrol`), shown in the
- * community's main pane and in Community Settings. The Host supplies
- * its label and the explanation, with a disabled reason taking precedence.
- * The button is never hidden: it is disabled whenever the Host gives a
- * reason (an enrolled device; a re-enrolment already waiting for catch-up),
- * and the reason is shown beside it. A press enrols through the Host's
- * review (`CommunityDeviceEnrol`, TrustChanging), then reads the Host's
- * view again; a press the Host refuses shows the Host's message.
- *
- * `notice`: the main pane's placement; otherwise the Settings row.
- */
-const CommunityDeviceStatus: Component<{ communityId: string; notice?: boolean }> = (props) => {
+/** The Host's device notice in the main pane or the control in Settings. */
+const CommunityDeviceStatus: Component<{ communityId: string; notice?: DeviceReEnrolNotice }> = (
+  props
+) => {
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   // Both places can be open in one window: each names its own elements.
@@ -28,9 +19,11 @@ const CommunityDeviceStatus: Component<{ communityId: string; notice?: boolean }
     const row = communityState.communities[props.communityId];
     return row?.withdrawn ? null : row?.deviceReEnrol;
   };
+  const actionAvailable = (): boolean =>
+    props.notice ? props.notice.actionAvailable : control()?.disabledReason === null;
 
   async function enrol(): Promise<void> {
-    if (control()?.disabledReason !== null || busy()) return;
+    if (!actionAvailable() || busy()) return;
     setBusy(true);
     setError(null);
     const mark = deviceReEnrolMark(props.communityId);
@@ -52,20 +45,21 @@ const CommunityDeviceStatus: Component<{ communityId: string; notice?: boolean }
   return (
     <Show when={control()}>
       {(c) => {
-        const disabled = (): boolean => busy() || c().disabledReason !== null;
+        const text = (): string =>
+          props.notice ? props.notice.text : (c().disabledReason ?? c().statusText);
+        const disabled = (): boolean => busy() || !actionAvailable();
         return (
           <div class="community-device-status">
             <span
               class="community-device-notice"
               classList={{
                 "community-device-needs-reenrol":
-                  c().disabledReason === null &&
-                  communityState.communities[props.communityId]?.deviceStatus === "needsReenrol",
+                  (props.notice ? props.notice.tone : c().notice?.tone) === "danger",
               }}
               role="status"
               id={statusId()}
             >
-              {c().disabledReason ?? c().statusText}
+              {text()}
             </span>
             <button
               type="button"
@@ -73,8 +67,8 @@ const CommunityDeviceStatus: Component<{ communityId: string; notice?: boolean }
               disabled={disabled()}
               aria-disabled={disabled()}
               aria-busy={busy()}
-              aria-describedby={c().disabledReason === null ? undefined : statusId()}
-              title={c().disabledReason ?? undefined}
+              aria-describedby={actionAvailable() ? undefined : statusId()}
+              title={actionAvailable() ? undefined : text()}
               onClick={() => void enrol()}
             >
               {c().label}

@@ -59,7 +59,7 @@ async fn idle_members_write_their_presence_about_once_a_minute() {
     let registry = registry_key(&community).await;
     // Past the poll's start-up burst (one tick, then six at 5 s) and the
     // join's own writes.
-    tokio::time::sleep(Duration::from_secs(3 * 60)).await;
+    tokio::time::sleep(Duration::from_mins(3)).await;
     assert!(
         rows_written(&community, &registry) >= 2,
         "both members' rows landed in the registry"

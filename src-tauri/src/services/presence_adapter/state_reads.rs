@@ -74,15 +74,13 @@ pub(super) fn presence_credentials(
 }
 
 pub(super) fn governance_bans(state: &Arc<AppState>, community_id: &str) -> HashSet<String> {
-    state_helpers::governance_state(state, community_id)
-        .map(|gov_state| {
-            gov_state
-                .bans
-                .iter()
-                .map(|pseudo| hex::encode(pseudo.0))
-                .collect()
-        })
-        .unwrap_or_default()
+    state_helpers::governance_state(state, community_id).map_or_default(|gov_state| {
+        gov_state
+            .bans
+            .iter()
+            .map(|pseudo| hex::encode(pseudo.0))
+            .collect()
+    })
 }
 
 pub(super) fn segment_descriptors(

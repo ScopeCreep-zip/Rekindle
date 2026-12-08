@@ -1,11 +1,41 @@
 # Development Guide
 
+## Commit Identity
+
+This repository is public, so every address on a commit (author, committer and any
+`Co-authored-by` trailer) is published with it, and stays in clones and forks. Commit with your
+GitHub no-reply address, never a personal, work or machine address. The Lint job "Secrets
+(gitleaks)" fails a pull request whose commits carry any other address.
+
+1. On GitHub, open Settings → Emails and turn on **Keep my email addresses private** and
+   **Block command line pushes that expose my email**. That page shows your no-reply address,
+   `<id>+<login>@users.noreply.github.com`.
+2. Set it for this repository (or globally, if you want it everywhere):
+
+   ```bash
+   git config user.name "<your GitHub login>"
+   git config user.email "<id>+<login>@users.noreply.github.com"
+   ```
+
+3. Check before you commit: `git var GIT_AUTHOR_IDENT` and `git var GIT_COMMITTER_IDENT` both
+   show the no-reply address. Don't override it with `git -c user.email=…` or the
+   `GIT_AUTHOR_EMAIL` / `GIT_COMMITTER_EMAIL` variables. A tool or script that commits for you
+   reads the repository's own `git config user.*`.
+
+4. Turn on the pre-push hook once per clone: `git config core.hooksPath scripts/git-hooks`.
+   It refuses a push whose new commits carry any other address, or add a line holding your
+   global git address or your machine's hostname (a config file, a pasted log, a path).
+
+If a commit already carries another address, re-author it before you push, for example
+`git commit --amend --reset-author --no-edit` for the last commit, or `git rebase -r <base>
+--exec 'git commit --amend --reset-author --no-edit'` for a branch that is not yet shared.
+
 ## Environment Setup
 
 ### Konductor (Recommended on Linux)
 
 [Konductor](https://github.com/braincraftio/konductor) is a Nix flake providing
-a reproducible development environment. Its `frontend` devshell includes all
+a reproducible development environment. Rekindle's `frontend` devshell includes
 dependencies for Tauri 2 development.
 
 **Prerequisites:** Nix package manager with flakes enabled.
@@ -23,25 +53,25 @@ The `frontend` shell provides:
 
 | Tool | Purpose |
 | ------ | --------- |
-| Rust 1.92+ | Backend compilation (cargo, clippy, rust-analyzer) |
+| Rust 1.100.1 | Backend compilation (cargo, clippy, rust-analyzer) |
 | Node.js 22 | Frontend tooling |
 | pnpm | Package management |
-| GTK / WebKitGTK | Tauri 2 Linux dependencies |
+| GTK 3.24+, WebKitGTK 4.1 (2.40+), JavaScriptCoreGTK 4.1, libsoup 3 | Tauri 2 Linux dependencies |
 | OpenSSL | TLS support |
 | Cap'n Proto compiler | Build-time schema generation |
 | 13 linters | Code quality (hermetic configs) |
 | 8 formatters | Code formatting (hermetic configs) |
 
-The Konductor `frontend` shell is Linux-only (x86_64-linux) due to
-GTK/WebKitGTK dependencies. macOS and Windows users should use manual setup.
+Use the `frontend` shell on Linux and manual setup on macOS and Windows.
 
 ### Manual Setup (macOS / Non-Nix)
 
 **Rust:**
 
 ```bash
-curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-rustup default stable
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- --default-toolchain none
+# From the checkout, rustup selects Rust 1.100.1 via rust-toolchain.toml.
+rustup show
 ```
 
 **Node.js:**
@@ -65,11 +95,14 @@ sudo apt install capnproto
 
 **Tauri 2 System Dependencies:**
 
-Linux (Debian/Ubuntu):
+Linux (Debian/Ubuntu) requires WebKitGTK 4.1 version 2.40 or later,
+its matching JavaScriptCoreGTK 4.1, GTK 3.24 or later, and libsoup 3.
+Ubuntu 24.04 also supplies the PipeWire headers required by the audio backend.
 
 ```bash
 sudo apt update
-sudo apt install libwebkit2gtk-4.1-dev build-essential curl wget file \
+sudo apt install libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev \
+  libgtk-3-dev libsoup-3.0-dev pkg-config build-essential curl wget file \
   libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
 ```
 

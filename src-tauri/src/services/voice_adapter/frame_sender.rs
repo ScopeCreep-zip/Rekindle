@@ -14,9 +14,10 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use rekindle_protocol::dht::route_imports::RouteImports;
+use rekindle_protocol::ports::retry_local_selection;
 use rekindle_types::message::MessageClass;
 use rekindle_voice::{VoiceError, VoiceFrameSender};
-use veilid_core::{RoutingContext, Target, VeilidAPI, VeilidAPIError};
+use veilid_core::{RouteId, RoutingContext, Target, VeilidAPI, VeilidAPIError};
 
 /// Forget the peer's route in the shared importer only when the send's
 /// error shows **their** route unusable (`rekindle_protocol::ports::
@@ -46,7 +47,7 @@ impl VeilidVoiceFrameSender {
         })
     }
 
-    /// Build the voice routing context: a 3-hop Tor-class Safe route
+    /// Build the voice routing context: a four-hop Tor-class Safe route
     /// (sender hidden behind an ephemeral route id) with `LowLatency`
     /// stability and PreferUnordered sequencing ([`MessageClass::Voice`],
     /// plan VU decision 2: media keeps UDP, to the peer's Media route,
@@ -57,12 +58,11 @@ impl VeilidVoiceFrameSender {
     /// latency, and Unsafe routing is gated behind veilid-core's
     /// `footgun-nodeid-target` feature, which we never enable.
     fn build_voice_routing_context(api: &VeilidAPI) -> Result<RoutingContext, VoiceError> {
-        api.routing_context()
-            .map_err(|e| VoiceError::Transport(format!("routing context: {e}")))?
-            .with_safety(rekindle_protocol::dht::pool::safety_selection(
-                &rekindle_route::profile::profile_for_class(MessageClass::Voice),
-            ))
-            .map_err(|e| VoiceError::Transport(format!("with_safety: {e}")))
+        rekindle_protocol::dht::backend::app_routing_context(
+            api,
+            &rekindle_route::profile::profile_for_class(MessageClass::Voice),
+        )
+        .map_err(|e| VoiceError::Transport(e.to_string()))
     }
 }
 
@@ -73,18 +73,33 @@ impl VoiceFrameSender for VeilidVoiceFrameSender {
             .route_imports
             .get_or_import(route_blob)
             .map_err(|e| VoiceError::Transport(format!("import route: {e}")))?;
-        match self
-            .routing_context
-            .app_message(Target::RouteId(route_id.clone()), data)
-            .await
-        {
-            Ok(()) => Ok(()),
-            Err(e) => {
-                forget_if_peer_side(&e, || {
-                    self.route_imports.invalidate_after_send_failure(&route_id);
-                });
-                Err(VoiceError::Transport(format!("app_message: {e}")))
-            }
+        send_imported_frame(
+            &route_id,
+            data,
+            |route, payload| {
+                self.routing_context
+                    .app_message(Target::RouteId(route), payload)
+            },
+            || self.route_imports.invalidate_after_send_failure(&route_id),
+        )
+        .await
+    }
+}
+
+async fn send_imported_frame<F>(
+    route: &RouteId,
+    data: Vec<u8>,
+    send: impl Fn(RouteId, Vec<u8>) -> F,
+    forget: impl FnOnce(),
+) -> Result<(), VoiceError>
+where
+    F: std::future::Future<Output = Result<(), VeilidAPIError>>,
+{
+    match retry_local_selection(data, |payload| send(route.clone(), payload)).await {
+        Ok(()) => Ok(()),
+        Err(e) => {
+            forget_if_peer_side(&e, forget);
+            Err(VoiceError::Transport(format!("app_message: {e}")))
         }
     }
 }

@@ -198,8 +198,9 @@ async fn the_authors_delete_wins_and_is_final() {
     apply(&host, &AUTHOR, &[edit("after", 8), delete]).await;
     apply(&host, &AUTHOR, &[edit("later", 9)]).await;
 
-    assert!(
-        reload(&host, &owner).await.is_empty(),
+    assert_eq!(
+        reload(&host, &owner).await.len(),
+        0,
         "E3: deleted for members"
     );
     let got = channel_events(&mut events).await;

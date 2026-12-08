@@ -74,13 +74,13 @@ impl BobKeys {
         Self {
             identity: Identity::generate(),
             spk_id: 31,
-            spk: StaticSecret::random_from_rng(rand::rngs::OsRng),
+            spk: StaticSecret::random(),
             pq_lr_id: 32,
             pq_last_resort: MlKemSecret::generate().0,
             one_time: (0..count)
                 .map(|i| OneTime {
                     opk_id: 100 + i,
-                    opk: StaticSecret::random_from_rng(rand::rngs::OsRng),
+                    opk: StaticSecret::random(),
                     pq_id: 200 + i,
                     pq: MlKemSecret::generate().0,
                 })

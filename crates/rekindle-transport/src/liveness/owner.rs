@@ -135,7 +135,7 @@ pub(crate) async fn run_publisher(
                 Some(landed) => {
                     live.published(Instant::now());
                     if landed {
-                        live.routes.release_retired_own(RouteClass::General);
+                        live.routes.release_retired_own(RouteClass::General, &blob);
                         break;
                     }
                     if !heal {

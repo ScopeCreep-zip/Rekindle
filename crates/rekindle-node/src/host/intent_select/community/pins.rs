@@ -60,8 +60,7 @@ pub(super) fn selection(
             s.escalations.push(Escalation::Attachment(AttachmentFacts {
                 file_name: path
                     .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_default(),
+                    .map_or_default(|n| n.to_string_lossy().into_owned()),
                 size_bytes,
                 metadata_removed: false,
             }));

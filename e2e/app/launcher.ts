@@ -118,6 +118,11 @@ function connect(where: string, caps: AppCaps, conn: Connection, app: App): void
   // peer (fleet.ts startClone; plan E3.2 S7d-keys.10): an extension
   // capability (W3C "rekindle:" prefix), read back from requestedCapabilities.
   (caps as Record<string, unknown>)["rekindle:dataRoot"] = app.dataRoot;
+  // The app's own process id, for a spec that freezes or resumes the app
+  // (call-end): the launcher spawned it, so nothing has to be looked up by
+  // port (`lsof` on the driver port finds no listener on Linux).
+  if (app.child.pid === undefined) throw new Error(`${where}: the app has no process id`);
+  (caps as Record<string, unknown>)["rekindle:pid"] = app.child.pid;
   conn.hostname = "127.0.0.1";
   conn.port = app.port;
   conn.protocol = "http";

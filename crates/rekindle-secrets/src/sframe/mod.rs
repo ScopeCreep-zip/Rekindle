@@ -14,7 +14,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use aes_gcm::aead::{Aead, KeyInit, Payload};
-use aes_gcm::{Aes256Gcm, Key, Nonce};
+use aes_gcm::Aes256Gcm;
 use hkdf::Hkdf;
 use rekindle_types::domains::VOICE_SENDER_KEY;
 use sha2::Sha512;
@@ -189,9 +189,9 @@ pub fn seal(
     let mut aad = Vec::with_capacity(frame.len() + metadata.len());
     aad.extend_from_slice(&frame);
     aad.extend_from_slice(metadata);
-    let ciphertext = Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(key.key.as_ref()))
+    let ciphertext = Aes256Gcm::new((&*key.key).into())
         .encrypt(
-            Nonce::from_slice(&nonce(&key.salt, ctr)),
+            (&nonce(&key.salt, ctr)).into(),
             Payload {
                 msg: plaintext,
                 aad: &aad,
@@ -209,9 +209,9 @@ pub fn open(key: &SframeKey, frame: &[u8], metadata: &[u8]) -> Result<Vec<u8>, S
     let mut aad = Vec::with_capacity(header.len() + metadata.len());
     aad.extend_from_slice(header);
     aad.extend_from_slice(metadata);
-    Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(key.key.as_ref()))
+    Aes256Gcm::new((&*key.key).into())
         .decrypt(
-            Nonce::from_slice(&nonce(&key.salt, ctr)),
+            (&nonce(&key.salt, ctr)).into(),
             Payload {
                 msg: ciphertext,
                 aad: &aad,

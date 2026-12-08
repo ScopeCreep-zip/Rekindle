@@ -104,6 +104,9 @@ impl SimDht {
         let mut inner = self.net.inner.lock();
         stores::touch(&mut inner, key, &accepters);
         super::super::outbound::read_back(&mut inner, self.node, key, subkey);
+        if let Some(value) = inner.faults.take_lagging_get(self.node, key, subkey) {
+            return Ok(Some(value));
+        }
         let Some(record) = inner.records.get(key) else {
             return Ok(None);
         };

@@ -2,34 +2,29 @@
 //! `RoutingContext` (plan E2.B, seam design 2026-10-21). The only code that
 //! makes Veilid DHT record calls (`cargo xtask check-veilid-dht-calls`).
 //!
-//! It converts and nothing else: schemas, keys and keypairs from their text,
-//! values, inspect reports and value changes to the port's types, and every
-//! `VeilidAPIError` to a [`DhtCallError`] of the same kind with Veilid's own text.
-//! What the errors mean (retry, offline, closed) is the pool's.
+//! It installs the app's safety profile when creating or opening records.
+//! Veilid selects a route per operation from that stored profile. Set
+//! outcomes and write durability belong to the record pool.
 
 use rekindle_records::port::{
     DhtBackend, DhtCallError, DhtErrorKind, OpenIntent, PortError, RecordDescriptor, RecordReport,
     RecordSchema, RecordValue, ReportScope, ValueChange, WriterKey,
 };
 use rekindle_secrets::record_writer::RecordWriterSecret;
-use rekindle_types::config::{
-    SafetyProfile, SequencingPreference, StabilityPreference, ANONYMITY_HOP_FLOOR,
-};
+use rekindle_types::config::{SafetyProfile, SequencingPreference, StabilityPreference};
 use veilid_core::{
     AllowOffline, BareMemberId, DHTRecordDescriptor, DHTRecordReport, DHTReportScope, DHTSchema,
     DHTSchemaSMPLMember, KeyPair, OpenDHTRecordOptions, RecordKey, RoutingContext, SafetySelection,
     SafetySpec, Sequencing, SetDHTValueOptions, Stability, Timestamp, ValueData, ValueSeqNum,
-    ValueSubkeyRangeSet, VeilidAPIError, VeilidValueChange, CRYPTO_KIND_VLD0,
+    ValueSubkeyRangeSet, VeilidAPI, VeilidAPIError, VeilidValueChange, CRYPTO_KIND_VLD0,
 };
 
-use crate::ProtocolError;
-
 /// The one mapping from a data class's profile to a Veilid safety
-/// selection (V19). Always Safe, never below [`ANONYMITY_HOP_FLOOR`].
+/// selection (V19). Always Safe, with the app’s effective pool depth.
 pub fn safety_selection(profile: &SafetyProfile) -> SafetySelection {
     SafetySelection::Safe(SafetySpec {
         preferred_route: None,
-        hop_count: usize::from(profile.hop_count.max(ANONYMITY_HOP_FLOOR)),
+        hop_count: usize::from(rekindle_types::config::SAFETY_ROUTE_HOP_COUNT),
         stability: match profile.stability {
             StabilityPreference::LowLatency => Stability::LowLatency,
             StabilityPreference::Reliable => Stability::Reliable,
@@ -40,6 +35,20 @@ pub fn safety_selection(profile: &SafetyProfile) -> SafetySelection {
             SequencingPreference::EnsureOrdered => Sequencing::EnsureOrdered,
         },
     })
+}
+
+/// Construct a routing context for app traffic with explicit safety.
+///
+/// # Errors
+/// The node is unavailable or refuses the safety selection.
+pub fn app_routing_context(
+    api: &VeilidAPI,
+    profile: &SafetyProfile,
+) -> Result<RoutingContext, PortError> {
+    api.routing_context()
+        .map_err(|e| PortError::Node(format!("routing context: {e}")))?
+        .with_safety(safety_selection(profile))
+        .map_err(|e| PortError::Routing(format!("safety: {e}")))
 }
 
 /// A Veilid error as the backend reports it: the same kind, Veilid's text.
@@ -66,6 +75,18 @@ pub fn dht_error(e: &VeilidAPIError) -> DhtCallError {
         kind,
         message: e.to_string(),
     }
+}
+
+/// The error from a DHT read, inspect or open.
+#[must_use]
+pub fn read_error(error: &VeilidAPIError) -> DhtCallError {
+    if crate::ports::local_route_lost(error) {
+        return DhtCallError {
+            kind: DhtErrorKind::LocalRouteLost,
+            message: error.to_string(),
+        };
+    }
+    dht_error(error)
 }
 
 fn parse_error(message: String) -> DhtCallError {
@@ -213,16 +234,15 @@ pub struct VeilidDht {
 }
 
 impl VeilidDht {
-    /// A backend over `rc` with the safety selection pinned from `profile`,
-    /// so no record is ever re-opened at Veilid's 1-hop default (V19).
+    /// Open and create records with the app safety profile, including for
+    /// Veilid's record rehydration and background writes. Leave the route
+    /// ID unset so the selector can reuse a matching pool route without
+    /// waiting for a custom allocation and test.
     ///
     /// # Errors
     /// The routing context cannot take the safety selection.
-    pub fn new(rc: &RoutingContext, profile: &SafetyProfile) -> Result<Self, ProtocolError> {
-        let rc = rc
-            .clone()
-            .with_safety(safety_selection(profile))
-            .map_err(|e| ProtocolError::RoutingError(format!("pool safety selection: {e}")))?;
+    pub fn new(api: &VeilidAPI, profile: &SafetyProfile) -> Result<Self, PortError> {
+        let rc = app_routing_context(api, profile)?;
         Ok(Self { rc })
     }
 }
@@ -294,7 +314,7 @@ impl DhtBackend for VeilidDht {
             .open_dht_record(record_key(key)?, writer, Some(open_options(intent)))
             .await
             .map(|d| descriptor(&d))
-            .map_err(|e| dht_error(&e))
+            .map_err(|e| read_error(&e))
     }
 
     async fn close(&self, key: &str) -> Result<(), DhtCallError> {
@@ -314,7 +334,7 @@ impl DhtBackend for VeilidDht {
             .get_dht_value(record_key(key)?, subkey, force_refresh)
             .await
             .map(|v| v.as_ref().map(record_value))
-            .map_err(|e| dht_error(&e))
+            .map_err(|e| read_error(&e))
     }
 
     async fn get_newest(
@@ -328,12 +348,12 @@ impl DhtBackend for VeilidDht {
             .api()
             .transact_dht_records(vec![key.clone()], None)
             .await
-            .map_err(|e| dht_error(&e))?;
+            .map_err(|e| read_error(&e))?;
         let read = tx.get(key, subkey).await;
         // Read-only: nothing to commit (0.5.8 `dht_transaction.rs:169`).
         let rolled_back = tx.rollback().await;
-        let value = read.map_err(|e| dht_error(&e))?;
-        rolled_back.map_err(|e| dht_error(&e))?;
+        let value = read.map_err(|e| read_error(&e))?;
+        rolled_back.map_err(|e| read_error(&e))?;
         Ok(value.as_ref().map(record_value))
     }
 
@@ -368,7 +388,7 @@ impl DhtBackend for VeilidDht {
             .inspect_dht_record(record_key(key)?, range(subkeys), scope(report_scope))
             .await
             .map(|r| record_report(&r))
-            .map_err(|e| dht_error(&e))
+            .map_err(|e| read_error(&e))
     }
 
     async fn watch(

@@ -36,8 +36,7 @@ pub fn encoder_kbps(state: &AppState) -> u32 {
         .voice_engine
         .lock()
         .as_ref()
-        .map(|h| *h.media.allocator().subscribe().borrow())
-        .unwrap_or_default();
+        .map_or_default(|h| *h.media.allocator().subscribe().borrow());
     kbps_for(allocation)
 }
 

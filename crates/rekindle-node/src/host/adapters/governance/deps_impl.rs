@@ -110,7 +110,16 @@ impl GovernanceRuntimeDeps for HostGovernance {
         self.insert_community_impl(community);
     }
 
-    fn member_record_published(&self, community: &str, record: &str, route: &[u8]) {
+    fn member_record_published(
+        &self,
+        community: &str,
+        record: &str,
+        route: &[u8],
+        pages: &[rekindle_codec::capnp_codec::chain::PagePointer],
+    ) {
+        for page in pages {
+            self.ctx.communities.note_own_op_page(community, page);
+        }
         self.finish_member_record(community, record, route);
     }
 

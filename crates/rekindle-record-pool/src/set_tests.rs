@@ -151,7 +151,7 @@ async fn a_chain_append_onto_contested_subkeys_is_stored() {
 }
 
 /// DHT1 (E2.5 durable `dht_write`): Veilid answers `Ok(None)` for a set
-/// whose fanout ends below consensus and stores nothing (fork `e1158844`
+/// whose fanout ends below consensus and stores nothing (stock 0.5.8
 /// `set_value.rs:731-738` → `local_record_store_interface.rs:61-62`, then
 /// `set_value.rs:306-308`). The local seq did not move, so a plain set sees
 /// the miss and `set_durable` holds it until the re-push lands.

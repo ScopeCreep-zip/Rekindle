@@ -22,5 +22,5 @@ fn allows_the_handle_and_other_state() {
                 let k: tauri::State<'_, KeystoreHandle> = app.state();
             }
         ";
-    assert!(scan("x.rs", good).is_empty());
+    assert_eq!(scan("x.rs", good), [] as [std::string::String; 0]);
 }

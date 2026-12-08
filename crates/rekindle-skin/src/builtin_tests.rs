@@ -23,6 +23,37 @@ fn every_pack_is_canonical_and_the_default_is_one() {
     assert!(by_address(&"0".repeat(64)).is_none());
 }
 
+#[test]
+fn every_pack_meets_device_notice_text_contrast() {
+    use crate::registry::{resolve, Base, ENTRIES};
+    use crate::{access, manifest, package, tokens};
+
+    for pack in &PACKS {
+        let pkg = package::read(pack.bytes).unwrap();
+        for variant in manifest::parse(&pkg).unwrap().variants {
+            let base = Base::of(variant.base, variant.contrast);
+            let palette =
+                tokens::parse(&variant.tokens, pkg.get(&variant.tokens).unwrap()).unwrap();
+            let measurements = access::measured(base, &resolve(ENTRIES, base, &palette));
+            for (tone, selector) in [
+                ("normal", ".community-device-notice"),
+                (
+                    "danger",
+                    ".community-device-notice.community-device-needs-reenrol",
+                ),
+            ] {
+                let rule = format!("1.4.3 {selector}");
+                let pair = measurements
+                    .iter()
+                    .find(|pair| pair.rule == rule && pair.ground == "bg.dark")
+                    .unwrap_or_else(|| panic!("{} {base:?} has no {tone} notice pair", pack.id));
+                assert_eq!(pair.required_x100, 450);
+                assert!(pair.passes(), "{} {base:?}: {pair:?}", pack.id);
+            }
+        }
+    }
+}
+
 /// Xfire's own packs, first in [`PACKS`]; the rest are fan skins.
 const XFIRE_OWN: usize = 3;
 

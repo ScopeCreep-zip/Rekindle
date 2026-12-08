@@ -274,10 +274,18 @@ export interface KeyStatus {
   sinceMs: number | null;
 }
 
-/** The Host's re-enrol button. A non-null reason disables it. */
+/** The Host's main-pane notice while this device needs re-enrolment. */
+export interface DeviceReEnrolNotice {
+  text: string;
+  tone: "normal" | "danger";
+  actionAvailable: boolean;
+}
+
+/** The Host's re-enrol control. A non-null reason disables it in Settings. */
 export interface DeviceReEnrolControl {
   postingDisabledReason: string | null;
   label: string;
   statusText: string;
   disabledReason: string | null;
+  notice: DeviceReEnrolNotice | null;
 }

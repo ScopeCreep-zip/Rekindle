@@ -119,7 +119,7 @@ impl OwnRecords {
             .scope()
             .spawn_or_drop("publish prekeys", async move {
                 let _writes = writes;
-                if let Err(e) = prekeys::publish(&host, later).await {
+                if let Err(e) = prekeys::publish_later(&host, later).await {
                     tracing::warn!(error = %e, "prekey slots not published");
                 }
             });
@@ -209,12 +209,17 @@ pub(crate) async fn replace_for_re_enrol(
     let seed = zeroize::Zeroizing::new(ctx.identity_secret().ok_or("the identity is locked")?);
     let node = friends.node().map_err(|e| e.to_string())?;
     let pool = node.require_records().map_err(|e| e.to_string())?;
-    let profile = ctx
+    let (profile, profile_owner) = ctx
         .session
         .read()
         .as_ref()
-        .map(|session| session.identity.profile_dht_key.clone())
-        .filter(|key| !key.is_empty())
+        .filter(|session| !session.identity.profile_dht_key.is_empty())
+        .map(|session| {
+            (
+                session.identity.profile_dht_key.clone(),
+                session.identity.profile_owner_keypair.clone(),
+            )
+        })
         .ok_or("the profile record is not held")?;
     let db = ctx.db.current().map_err(|e| e.to_string())?;
     let identity = rekindle_crypto::Identity::from_secret_bytes(&seed);
@@ -292,9 +297,21 @@ pub(crate) async fn replace_for_re_enrol(
         pool.release(old).await;
     }
     let list = device_list(&key, &device_id).map_err(|e| e.to_string())?;
-    rekindle_protocol::dht::profile::publish_device_list(pool.as_ref(), &profile, &list)
+    // The re-enrolment may run while a restored session is reopening its
+    // records. Use the projected owner to hold the destination writable
+    // through this publication.
+    let profile_lease = pool
+        .acquire(
+            &profile,
+            profile_owner.as_deref().map(String::as_str),
+            rekindle_records::port::OpenIntent::Hold,
+        )
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|error| error.to_string())?;
+    let published =
+        rekindle_protocol::dht::profile::publish_device_list(pool.as_ref(), &profile, &list).await;
+    pool.release(profile_lease).await;
+    published.map_err(|error| error.to_string())?;
     if let Err(error) = rekindle_transport::operations::prekeys::publish(&friends, later).await {
         tracing::warn!(%error, "remaining prekeys will be reconciled by maintenance");
     }

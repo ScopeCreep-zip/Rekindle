@@ -5,7 +5,7 @@ fn onboarding_config_default() {
     let config = OnboardingConfigDto::default();
     assert!(!config.enabled);
     assert_eq!(config.mode, OnboardingModeDto::Default);
-    assert!(config.questions.is_empty());
+    assert_eq!(config.questions.len(), 0);
 }
 
 #[test]
@@ -72,8 +72,8 @@ fn onboarding_mode_serde() {
 #[test]
 fn welcome_screen_default() {
     let screen = WelcomeScreenDto::default();
-    assert!(screen.description.is_empty());
-    assert!(screen.channels.is_empty());
+    assert_eq!(screen.description.len(), 0);
+    assert_eq!(screen.channels.len(), 0);
 }
 
 #[test]

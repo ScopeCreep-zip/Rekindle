@@ -7,7 +7,7 @@ fn has(hits: &[String], text: &str) -> bool {
 #[test]
 fn the_sec_layer_reads_and_declares_only_reserved_tokens() {
     let ok = "@layer sec {\n  :root { --sec-commit-bg: #1565a8; }\n  .sec-btn-commit { background: var(--sec-commit-bg); }\n}\n.qr { background: var(--sec-qr-backing); }";
-    assert!(scan("a.css", ok).is_empty(), "{:?}", scan("a.css", ok));
+    assert_eq!(scan("a.css", ok).len(), 0, "{:?}", scan("a.css", ok));
     let themed = "@layer sec {\n  .sec-btn-commit { color: var(--color-xfire-text); }\n}";
     let hits = scan("a.css", themed);
     assert_eq!(hits.len(), 1);
@@ -57,7 +57,7 @@ fn a_security_rule_that_fades_or_hides_fails() {
         assert!(hits[0].contains(why), "{decl}: {hits:?}");
     }
     let ok = "@layer sec { :where([class^=\"sec-\"]) { opacity: 1; visibility: visible; } .sec-review { display: flex; } }";
-    assert!(scan("a.css", ok).is_empty(), "{:?}", scan("a.css", ok));
+    assert_eq!(scan("a.css", ok).len(), 0, "{:?}", scan("a.css", ok));
 }
 
 #[test]
@@ -76,5 +76,5 @@ fn a_focus_ring_without_its_own_ground_fails() {
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert!(hits[0].contains("own (`box-shadow"), "{hits:?}");
     let grounded = "@layer sec { .sec-btn-commit:focus-visible { outline: 2px solid var(--sec-focus); box-shadow: 0 0 0 6px var(--sec-focus-ground); } }";
-    assert!(scan("a.css", grounded).is_empty());
+    assert_eq!(scan("a.css", grounded), [] as [std::string::String; 0]);
 }

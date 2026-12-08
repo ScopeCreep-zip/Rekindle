@@ -3,17 +3,21 @@
 
 use std::num::NonZeroUsize;
 
-use rekindle_records::port::{RecordSchema, RouteClass};
+use rekindle_records::port::RouteClass;
 
 use super::{pair, toggle, Netsim, PortEvent};
-use crate::network::{Faults, LaggingGets, NetRecord};
+use crate::fault_state::LaggingGets;
 use crate::records::GET_COUNT;
+
+pub use crate::write_faults::{Records, Writes};
 
 /// A fault to put in force (plan C9.3).
 #[derive(Debug, Clone)]
 pub enum Fault {
     /// The node's next `calls` DHT calls answer "try again".
     TryAgain { node: usize, calls: u32 },
+    /// The next selected set answers "try again" before fanout.
+    WriteTryAgainOnce { node: usize, of: Writes },
     /// Every DHT call of the node fails (or stops failing): no connection.
     DhtOffline { node: usize, offline: bool },
     /// Every set by the node that `of` selects lands below consensus (no
@@ -36,7 +40,7 @@ pub enum Fault {
     /// fewer is below consensus. With
     /// `AllowOffline(false)` the writer stores and queues nothing locally
     /// (`local_record_store_interface.rs:61-62`) and hears `Ok(None)`
-    /// (fork `e1158844` `set_value.rs:731-738` then `:306-308`), while a
+    /// (stock 0.5.8 `set_value.rs:731-738` then `:306-308`), while a
     /// reader whose fanout reaches an accepting replica sees the value.
     WritePartial {
         node: usize,
@@ -48,9 +52,8 @@ pub enum Fault {
     /// stale read or a set below consensus follows from which replicas a
     /// side reaches; `records` notes the placement).
     Partition { a: Vec<usize>, b: Vec<usize> },
-    /// Every partition and offline DHT ends, and every attached node whose
-    /// public internet was not ready is ready again; the record pools' own
-    /// timers re-push their held writes.
+    /// Clear partitions, DHT write failures and offline DHT faults. Attached
+    /// nodes become ready again, and the record pools re-push held writes.
     Heal,
     /// This fraction (per mille) of app messages and calls is dropped.
     DropMessages { per_mille: u32 },
@@ -95,6 +98,14 @@ pub enum Fault {
     /// `send_envelope`, none bounded: Veilid 0.5.8 `rpc_processor/mod.rs:2196-2269`).
     /// The message is lost; only the sender's own deadline ends the send.
     SendHangs { node: usize, hangs: bool },
+    /// An app message to the node's routes takes `extra` longer on its way
+    /// once the first hop has taken it (a slow route's hops): the send has
+    /// returned (Veilid 0.5.8 `rpc_processor/mod.rs:2262-2320`), the
+    /// message arrives late. `None` ends it.
+    MessageDelays {
+        node: usize,
+        extra: Option<std::time::Duration>,
+    },
     /// The node's clock runs this far from simulated true time.
     ClockSkew { node: usize, ms: i64 },
     /// The node is a modified client: every set it makes of a subkey of
@@ -108,8 +119,8 @@ pub enum Fault {
         key: String,
         min_seqnum: Option<u32>,
     },
-    /// The next `count` network gets reach only replicas at the currently stored
-    /// value, even if the writer reaches other replicas before those gets.
+    /// The next `count` network gets, including transactional gets, see the
+    /// current value even if the writer reaches newer replicas before those reads.
     GetsFromLaggingReplica {
         node: usize,
         key: String,
@@ -197,6 +208,11 @@ pub enum Fault {
     /// the route lives, nobody hears `dead_routes`, and the next send goes
     /// out on the recompiled route ([`routes`](crate::routes)).
     RouteLinkFailure { node: usize },
+    /// Evict the next `attempts` local pool routes selected for app sends
+    /// or calls. The eviction happens before the payload is dispatched.
+    PoolRouteEvicted { node: usize, attempts: u32 },
+    /// Peer-info change clears the published bit on each allocated route.
+    PeerInfoChanged { node: usize },
     /// The node's automatic pool routes stop carrying traffic end to end
     /// (or carry it again), while its own allocated routes (General, Media,
     /// `Sending`) are unaffected: the live case of the 2026-11-19 Linux
@@ -236,7 +252,7 @@ pub enum Fault {
     /// (or no longer does), while ordered sends and route tests to it, and
     /// unordered sends to its Unordered (Media) route, arrive. Veilid chooses
     /// and proves a private route's hops on that route's one ordering alone
-    /// (0.5.8 fork `route_allocate.rs:580-588`, the pair probe `:897-936`)
+    /// (0.5.8 `route_allocate.rs:580-588`, the pair probe `:897-936`)
     /// and tests it on that ordering (loopback `tasks/ping_validator.rs`
     /// `:673-676`, the remote test PreferOrdered `:692-697`). A routed
     /// operation carries the *sender's* sequencing and every hop filters the
@@ -282,90 +298,16 @@ pub enum Fault {
     ReplicaChurn { key: String, count: usize },
 }
 
-/// Which of a node's sets [`Fault::WriteFails`] or [`Fault::WritePartial`]
-/// refuses: the network refusing that writer's sets, chosen by what they
-/// write.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum Writes {
-    /// Every set of this record.
-    Record(String),
-    /// Every set of this subkey in the records `record` selects (any
-    /// record when `None`): a record the node creates mid-scenario (a
-    /// joiner's member record) is covered before its key is known.
-    Subkey {
-        subkey: u32,
-        record: Option<Records>,
-    },
-}
-
-/// Which records a [`Writes::Subkey`] covers.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum Records {
-    /// This record only.
-    Key(String),
-    /// The records the writing node created with this many owner subkeys
-    /// and no members (`DFLT(n)`): a joiner's own member record is
-    /// `DFLT(8)`, and the channel, presence and other records it writes
-    /// are not.
-    CreatedDflt(u16),
-}
-
-impl Writes {
-    pub(crate) fn selects(
-        &self,
-        node: usize,
-        key: &str,
-        subkey: u32,
-        record: Option<&NetRecord>,
-    ) -> bool {
-        match self {
-            Self::Record(selected) => selected == key,
-            Self::Subkey {
-                subkey: selected,
-                record: of,
-            } => {
-                *selected == subkey
-                    && match of {
-                        None => true,
-                        Some(Records::Key(selected)) => selected == key,
-                        Some(Records::CreatedDflt(subkeys)) => record.is_some_and(|r| {
-                            r.creator == node
-                                && r.schema
-                                    == (RecordSchema::Dflt {
-                                        owner_subkeys: *subkeys,
-                                    })
-                        }),
-                    }
-            }
-        }
-    }
-}
-
-impl Faults {
-    /// How many replicas take `node`'s set of `key`/`subkey`: `None` when
-    /// no write fault selects it, else the fewest any selecting fault
-    /// allows (`0` for [`Fault::WriteFails`]).
-    pub(crate) fn accepting(
-        &self,
-        node: usize,
-        key: &str,
-        subkey: u32,
-        record: Option<&NetRecord>,
-    ) -> Option<usize> {
-        self.write_limits
-            .iter()
-            .filter(|((n, of), _)| *n == node && of.selects(node, key, subkey, record))
-            .map(|(_, accepting)| *accepting)
-            .min()
-    }
-}
-
 impl Netsim {
     /// Put `fault` in force.
     pub fn fault(&self, fault: Fault) {
         match fault {
             Fault::TryAgain { node, calls } => {
                 self.net.inner.lock().faults.try_again.insert(node, calls);
+            }
+            Fault::WriteTryAgainOnce { node, of } => {
+                let mut inner = self.net.inner.lock();
+                inner.faults.write_try_again.insert((node, of));
             }
             Fault::DhtOffline { node, offline } => {
                 toggle(&mut self.net.inner.lock().faults.dht_offline, node, offline);
@@ -445,6 +387,13 @@ impl Netsim {
             Fault::SendHangs { node, hangs } => {
                 toggle(&mut self.net.inner.lock().faults.send_hung, node, hangs);
             }
+            Fault::MessageDelays { node, extra } => {
+                let delays = &mut self.net.inner.lock().faults.message_delay;
+                match extra {
+                    Some(extra) => delays.insert(node, extra),
+                    None => delays.remove(&node),
+                };
+            }
             Fault::ClockSkew { node, ms } => {
                 if let Some(clock) = self.clocks.lock().get(node) {
                     clock.set_skew_ms(ms);
@@ -513,6 +462,20 @@ impl Netsim {
             Fault::RouteLinkFailure { node } => {
                 self.net.inner.lock().faults.link_failure.insert(node);
             }
+            Fault::PeerInfoChanged { node } => {
+                let mut inner = self.net.inner.lock();
+                for route in inner.routes.values_mut().filter(|route| route.node == node) {
+                    route.published = false;
+                }
+            }
+            Fault::PoolRouteEvicted { node, attempts } => {
+                let mut inner = self.net.inner.lock();
+                if attempts == 0 {
+                    inner.faults.pool_evictions.remove(&node);
+                } else {
+                    inner.faults.pool_evictions.insert(node, attempts);
+                }
+            }
             Fault::PoolRoutesFail { node, failing } => {
                 toggle(
                     &mut self.net.inner.lock().faults.pool_failing,
@@ -550,6 +513,7 @@ impl Netsim {
             inner.faults.partitions.clear();
             inner.faults.dht_offline.clear();
             inner.faults.write_limits.clear();
+            inner.faults.write_try_again.clear();
             let mut nodes: Vec<usize> = inner.faults.not_ready.iter().copied().collect();
             nodes.sort_unstable();
             nodes

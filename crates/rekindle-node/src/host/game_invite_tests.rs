@@ -112,7 +112,7 @@ async fn invites_go_only_to_friends_for_a_shared_shown_game() {
     let stranger = Identity::generate().public_key_bytes();
     let (answer, _) = run(&host, invite(stranger)).await;
     assert!(refused(&answer), "a stranger gets none: {answer:?}");
-    assert!(invite_rows(&host, owner).await.is_empty(), "nothing left");
+    assert_eq!(invite_rows(&host, owner).await.len(), 0, "nothing left");
 
     let (answer, _) = run(&host, invite(bob)).await;
     assert!(matches!(answer, IpcResponse::Ok { .. }), "{answer:?}");
@@ -195,5 +195,5 @@ async fn favourites_say_which_an_invite_may_name() {
     let IpcResponse::Ok { data, .. } = answer else {
         panic!("{answer:?}");
     };
-    assert!(data.as_array().unwrap().is_empty());
+    assert_eq!(data.as_array().unwrap().len(), 0);
 }

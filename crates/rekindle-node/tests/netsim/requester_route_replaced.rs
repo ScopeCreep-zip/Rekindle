@@ -108,7 +108,7 @@ pub async fn published_route(sim: &Netsim, node: &SimNode) -> (String, Option<Ve
         .as_str()
         .unwrap_or_default()
         .to_string();
-    assert!(!profile.is_empty(), "a profile record");
+    assert_ne!(profile.len(), 0, "a profile record");
     let blob = sim.network_get(&profile, ROUTE_BLOB).map(|v| v.data);
     (profile, blob)
 }

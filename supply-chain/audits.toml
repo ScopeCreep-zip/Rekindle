@@ -38,7 +38,7 @@ implies = "safe-to-deploy"
 # notes = "Reviewed by <maintainer-handle> on YYYY-MM-DD; no concerns."
 
 [[audits.region]]
-who = "radicalkjax <k1104jackson@hotmail.com>"
+who = "radicalkjax <45526840+radicalkjax@users.noreply.github.com>"
 criteria = "safe-to-deploy"
 version = "4.0.1"
 notes = """

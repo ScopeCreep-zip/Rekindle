@@ -233,20 +233,22 @@ impl InboundHandler for DaemonHandler {
     /// one ingest (plan GI3, the desktop's relay calls it too): the
     /// community gate, the member gate, the sender's rate limit, then the
     /// hint's own signature; the verified read runs after, off the relay.
-    async fn on_head_advanced(
+    fn on_head_advanced(
         &self,
         community_id: &str,
         sender_pseudonym: &str,
         hint: &[u8],
-    ) -> bool {
-        let Some(ctx) = self.host.get().and_then(std::sync::Weak::upgrade) else {
-            return false;
-        };
-        crate::host::adapters::governance::HostGovernance::new(ctx).ingest_head_advanced(
-            community_id,
-            sender_pseudonym,
-            hint,
-        )
+    ) -> impl std::future::Future<Output = bool> {
+        std::future::ready({
+            let Some(ctx) = self.host.get().and_then(std::sync::Weak::upgrade) else {
+                return std::future::ready(false);
+            };
+            crate::host::adapters::governance::HostGovernance::new(ctx).ingest_head_advanced(
+                community_id,
+                sender_pseudonym,
+                hint,
+            )
+        })
     }
 
     async fn on_call(&self, _sender_pseudonym: Option<&str>, request: InboundCall) -> CallResponse {
@@ -420,7 +422,7 @@ impl InboundHandler for DaemonHandler {
         }
     }
 
-    async fn on_event(&self, event: TransportEvent) {
+    fn on_event(&self, event: TransportEvent) -> impl std::future::Future<Output = ()> {
         debug!(event = ?std::mem::discriminant(&event), "handler: on_event");
         // The friends' network-ready trigger (plan E2.5), subscribers or not.
         if let (
@@ -462,7 +464,7 @@ impl InboundHandler for DaemonHandler {
                         .as_ref()
                         .and_then(std::sync::Weak::upgrade)
                     else {
-                        return;
+                        return std::future::ready(());
                     };
                     let shared = transport.shared();
                     let (general_route, media_route) = self.route_status();
@@ -485,6 +487,7 @@ impl InboundHandler for DaemonHandler {
                 }
             }
         }
+        std::future::ready(())
     }
 }
 

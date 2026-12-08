@@ -101,7 +101,7 @@ async fn an_unanswered_call_times_out_and_a_partition_drops() {
         .call(&target, &profile, vec![1])
         .await
         .is_err());
-    assert!(started.elapsed() >= call_timeout(&profile));
+    assert!(started.elapsed() >= call_timeout());
     sim.fault(Fault::Partition {
         a: vec![0],
         b: vec![1],
@@ -162,7 +162,7 @@ async fn a_lost_answer_reaches_the_callee_and_times_the_caller_out() {
         let answer = call.await.unwrap();
         if lost {
             assert!(matches!(answer, Err(PortError::Timeout(_))), "{answer:?}");
-            assert!(started.elapsed() >= call_timeout(&profile));
+            assert!(started.elapsed() >= call_timeout());
             sim.fault(Fault::AnswerLost {
                 node: 1,
                 lost: false,
@@ -190,7 +190,7 @@ async fn route_death_reaches_the_owner_only() {
     let PortEvent::RouteChange { dead, .. } = recv(&mut nodes[1]).await else {
         panic!("expected a route change");
     };
-    assert!(!dead.is_empty());
+    assert_ne!(dead, [] as [std::string::String; 0]);
     // The importer hears nothing: its sends are lost.
     assert!(nodes[0].events.try_recv().is_err());
     // The owner forgets the dead route and allocates a new one, as the
