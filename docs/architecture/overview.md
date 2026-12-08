@@ -53,6 +53,8 @@ process layout, not protocol. See
 [`decisions/0001-veilid-as-transport.md`](../decisions/0001-veilid-as-transport.md)
 for the dual-boundary rationale, and
 [`crates.md`](crates.md) for how each Veilid boundary stays isolated.
+See [`veilid-usage.md`](veilid-usage.md) for Rekindle's Veilid traffic,
+configuration and departures from Veilid's application conventions.
 
 ## Layer Responsibilities
 
