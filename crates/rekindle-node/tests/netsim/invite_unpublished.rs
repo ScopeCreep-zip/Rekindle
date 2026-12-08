@@ -90,7 +90,7 @@ async fn no_invite_link_until_its_op_is_on_the_dht() {
     // invite is listed by the inviter, and the joiner, walking both
     // revokes from the DHT, lists the same.
     let ours = ids(community.nodes[0].ok(invite_list(&community)).await);
-    assert!(ours.is_empty(), "both invites are revoked: {ours:?}");
+    assert_eq!(ours.len(), 0, "both invites are revoked: {ours:?}");
     let agree = eventually(&community.sim, Duration::from_secs(300), || async {
         ids(community.nodes[1].ok(invite_list(&community)).await) == ours
     })
@@ -135,7 +135,7 @@ async fn a_governance_command_answers_pending_within_the_bound() {
     let list = IpcRequest::Community(CommunityRequest::Channels(ChannelRequest::ChannelList {
         community: community.anchor.clone(),
     }));
-    let landed = eventually(&community.sim, Duration::from_secs(900), || async {
+    let landed = eventually(&community.sim, Duration::from_mins(15), || async {
         community.nodes[1]
             .call(list.clone())
             .await

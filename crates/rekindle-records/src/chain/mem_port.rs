@@ -20,6 +20,9 @@ struct Mem {
     leases: HashMap<u64, (String, Option<String>)>,
     /// Values the network holds newer than the local copy (another writer's).
     remote: HashMap<(String, u32), Vec<u8>>,
+    /// Values only a transactional read reaches.
+    transactional: HashMap<(String, u32), Vec<u8>>,
+    newest_reads: usize,
     /// A read that goes to the network never answers (an unwritten subkey's
     /// fanout running to its timeout, on an internet that stays unready).
     stall_network: bool,
@@ -42,6 +45,10 @@ impl MemPort {
         self.0.lock().network_reads
     }
 
+    pub(super) fn newest_reads(&self) -> usize {
+        self.0.lock().newest_reads
+    }
+
     pub(super) fn records(&self) -> usize {
         self.0.lock().records.len()
     }
@@ -54,6 +61,13 @@ impl MemPort {
     /// The network holds `data` at `key`/`subkey`, newer than our copy.
     pub(super) fn write_remote(&self, key: &str, subkey: u32, data: Vec<u8>) {
         self.0.lock().remote.insert((key.to_owned(), subkey), data);
+    }
+
+    pub(super) fn write_transactional(&self, key: &str, subkey: u32, data: Vec<u8>) {
+        self.0
+            .lock()
+            .transactional
+            .insert((key.to_owned(), subkey), data);
     }
 
     /// Our copy of `key`/`subkey` becomes `data` at the next create.
@@ -190,6 +204,17 @@ impl RecordPort for MemPort {
         Ok(SetOutcome::Landed)
     }
 
+    async fn set_and_wait(
+        &self,
+        lease: LeaseId,
+        subkey: u32,
+        data: Vec<u8>,
+        writer: Option<&str>,
+        _: bool,
+    ) -> Result<SetOutcome, PortError> {
+        self.set(lease, subkey, data, writer).await
+    }
+
     async fn set_republished(
         &self,
         lease: LeaseId,
@@ -266,8 +291,24 @@ impl RecordPort for MemPort {
         Err(unused())
     }
 
-    async fn read_newest(&self, _: LeaseId, _: u32) -> Result<Option<RecordValue>, PortError> {
-        Err(unused())
+    async fn read_newest(
+        &self,
+        lease: LeaseId,
+        subkey: u32,
+    ) -> Result<Option<RecordValue>, PortError> {
+        let mut mem = self.0.lock();
+        let key = Self::leased(&mem, lease)?;
+        mem.newest_reads += 1;
+        let (owner, subkeys) = &mem.records[&key];
+        Ok(mem
+            .transactional
+            .get(&(key.clone(), subkey))
+            .or(subkeys[subkey as usize].as_ref())
+            .map(|data| RecordValue {
+                seq: 0,
+                data: data.clone(),
+                writer: owner.clone(),
+            }))
     }
 
     async fn watch(&self, _: LeaseId, _: &[u32]) -> Result<(), PortError> {

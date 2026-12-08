@@ -237,8 +237,7 @@ pub async fn flush_peer_reliability(state: &AppState, pool: &rekindle_db::Db) {
         .identity
         .read()
         .as_ref()
-        .map(|id| id.public_key.clone())
-        .unwrap_or_default();
+        .map_or_default(|id| id.public_key.clone());
     if owner_key.is_empty() {
         return;
     }

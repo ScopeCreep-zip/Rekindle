@@ -60,8 +60,7 @@ fn macro_name(m: &syn::Macro) -> String {
     m.path
         .segments
         .last()
-        .map(|s| s.ident.to_string())
-        .unwrap_or_default()
+        .map_or_default(|s| s.ident.to_string())
 }
 
 /// What is missing at a lib root's source (empty when the lints hold).

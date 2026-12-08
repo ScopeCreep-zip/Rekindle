@@ -126,14 +126,7 @@ pub const NOISE_PARAMS: &str = "Noise_IK_25519_ChaChaPoly_BLAKE2s";
 
 /// Generate a new X25519 static keypair for Noise IK.
 pub fn generate_keypair() -> Result<ZeroizingKeypair> {
-    let builder =
-        snow::Builder::new(
-            NOISE_PARAMS
-                .parse()
-                .map_err(|e| IpcError::HandshakeFailed {
-                    reason: format!("invalid Noise params: {e}"),
-                })?,
-        );
+    let builder = crate::noise_resolver::builder()?;
     let keypair = builder
         .generate_keypair()
         .map_err(|e| IpcError::HandshakeFailed {

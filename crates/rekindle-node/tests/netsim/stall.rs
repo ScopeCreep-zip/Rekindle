@@ -70,8 +70,9 @@ async fn a_stall_is_no_edge_and_starts_no_write_burst() {
         sim.fault(Fault::Stall { node: 0, ms: 3_000 });
         sim.quiesce().await;
     }
-    assert!(
-        attachment_edges(&events).is_empty(),
+    assert_eq!(
+        attachment_edges(&events).len(),
+        0,
         "a re-sent attachment is no network change"
     );
     assert_eq!(sim.app_new_sets(0), new_sets, "a stall causes no new write");

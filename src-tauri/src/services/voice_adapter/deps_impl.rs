@@ -368,8 +368,7 @@ impl VoiceSessionDeps for VoiceAdapter {
             .voice_engine
             .lock()
             .as_ref()
-            .map(|h| (h.channel_id.clone(), h.community_id.clone()))
-            .unwrap_or_default()
+            .map_or_default(|h| (h.channel_id.clone(), h.community_id.clone()))
     }
 
     fn send_community_envelope(

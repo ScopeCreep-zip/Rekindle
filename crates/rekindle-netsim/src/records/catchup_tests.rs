@@ -34,7 +34,10 @@ async fn watched(sim: &Netsim, nodes: &mut [Node]) -> (String, SimDht, SimDht) {
         b.get(&key, subkey, true).await.unwrap();
     }
     assert!(b.watch(&key, None, None, None).await.unwrap());
-    assert!(heard(sim, nodes, 1).await.is_empty());
+    assert_eq!(
+        heard(sim, nodes, 1).await,
+        [] as [rekindle_records::port::ValueChange; 0]
+    );
     (key, a, b)
 }
 
@@ -64,7 +67,10 @@ async fn a_reattached_node_hears_the_changes_it_missed() {
     });
     a.set(&key, 1, vec![1], None).await.unwrap();
     a.set(&key, 2, vec![2], None).await.unwrap();
-    assert!(heard(&sim, &mut nodes, 1).await.is_empty());
+    assert_eq!(
+        heard(&sim, &mut nodes, 1).await,
+        [] as [rekindle_records::port::ValueChange; 0]
+    );
     sim.fault(Fault::Detach {
         node: 1,
         detached: false,
@@ -84,7 +90,10 @@ async fn dht_back_online_with_nothing_newer_reports_nothing() {
     let (_key, _a, _b) = watched(&sim, &mut nodes).await;
     for offline in [true, false] {
         sim.fault(Fault::DhtOffline { node: 1, offline });
-        assert!(heard(&sim, &mut nodes, 1).await.is_empty());
+        assert_eq!(
+            heard(&sim, &mut nodes, 1).await,
+            [] as [rekindle_records::port::ValueChange; 0]
+        );
     }
 }
 
@@ -156,7 +165,10 @@ async fn the_fallback_backs_off_from_30_s_to_300_s_while_it_finds_nothing() {
     let (key, _a, _b) = watched(&sim, &mut nodes).await;
     let mut fired = Vec::new();
     for _ in 0..1_400 {
-        assert!(step(&sim, &mut nodes, 1).await.is_empty());
+        assert_eq!(
+            step(&sim, &mut nodes, 1).await,
+            [] as [rekindle_records::port::ValueChange; 0]
+        );
         let last = state(&sim, &key).last_fallback;
         if last.is_some() && fired.last() != Some(&last) {
             fired.push(last);
@@ -172,6 +184,47 @@ async fn the_fallback_backs_off_from_30_s_to_300_s_while_it_finds_nothing() {
     assert_eq!(state(&sim, &key).interval(), 300_000_000);
 }
 
+/// Fork-cover item 3 on stock: a push lost while the node is awake comes
+/// back through Veilid's own fallback inspection, by the next one due
+/// under the backed-off interval (30 s doubling to
+/// `max_watch_inspect_interval_ms`, 0.5.8 `outbound_watch_state.rs:7`,
+/// `:151-168`, `:347-359`). Nothing app-side inspects for it.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_push_lost_while_awake_surfaces_at_the_next_fallback_inspection() {
+    let (sim, mut nodes) = Netsim::nodes(2, 29);
+    let (key, a, _b) = watched(&sim, &mut nodes).await;
+    for _ in 0..200 {
+        step(&sim, &mut nodes, 1).await;
+    }
+    let interval_s = state(&sim, &key).interval() / 1_000_000;
+    sim.fault(Fault::DropValueChanges {
+        node: 1,
+        key: key.clone(),
+        drop: true,
+    });
+    a.set(&key, 1, vec![7], None).await.unwrap();
+    let mut waited_s = 0;
+    let changes = loop {
+        let changes = step(&sim, &mut nodes, 1).await;
+        waited_s += 1;
+        if !changes.is_empty() {
+            break changes;
+        }
+        assert!(
+            waited_s <= interval_s + 1,
+            "the lost push surfaced by the next fallback inspection ({interval_s} s)"
+        );
+    };
+    assert_eq!(changes.len(), 1, "{changes:?}");
+    assert_eq!(changes[0].subkeys, vec![1]);
+    assert_eq!(
+        changes[0].value.as_ref().map(|v| v.data.clone()),
+        Some(vec![7])
+    );
+    // Productive: the backoff resets to 30 s.
+    assert_eq!(state(&sim, &key).interval(), 30_000_000);
+}
+
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn a_push_lost_in_a_sleep_surfaces_at_the_fallback_on_the_wall_clock() {
     let (sim, mut nodes) = Netsim::nodes(2, 27);
@@ -184,10 +237,7 @@ async fn a_push_lost_in_a_sleep_surfaces_at_the_fallback_on_the_wall_clock() {
         asleep: true,
     });
     a.set(&key, 0, vec![9], None).await.unwrap();
-    assert!(
-        step(&sim, &mut nodes, 1).await.is_empty(),
-        "the push is lost"
-    );
+    assert_eq!(step(&sim, &mut nodes, 1).await.len(), 0, "the push is lost");
     sim.fault(Fault::Sleep {
         node: 1,
         asleep: false,
@@ -316,11 +366,11 @@ async fn an_offline_node_s_owed_rehint_waits_for_its_return() {
     sim.net.tick_watches();
     {
         let inner = sim.net.inner.lock();
-        assert!(!inner.nodes[1].outbound.rehints.is_empty());
+        assert_ne!(inner.nodes[1].outbound.rehints.len(), 0);
         assert!(!super::catchup::pending(&inner, 1, now), "no work offline");
     }
     sim.net.inner.lock().faults.dht_offline.remove(&1);
     assert!(super::catchup::pending(&sim.net.inner.lock(), 1, now));
     sim.net.tick_watches();
-    assert!(sim.net.inner.lock().nodes[1].outbound.rehints.is_empty());
+    assert_eq!(sim.net.inner.lock().nodes[1].outbound.rehints.len(), 0);
 }

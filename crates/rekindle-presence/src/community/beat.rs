@@ -39,9 +39,9 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 /// The shortest delay to a community's next beat (2.5 min).
-pub const BEAT_DELAY_MIN: Duration = Duration::from_millis(150_000);
+pub const BEAT_DELAY_MIN: Duration = Duration::from_secs(150);
 /// The longest delay to a community's next beat (7.5 min).
-pub const BEAT_DELAY_MAX: Duration = Duration::from_millis(450_000);
+pub const BEAT_DELAY_MAX: Duration = Duration::from_secs(450);
 /// How often the engine looks for a community joined or left between beats:
 /// a joined community's first scheduled beat is drawn within this of the
 /// join's own beat, so it falls well inside the 15-minute liveness.

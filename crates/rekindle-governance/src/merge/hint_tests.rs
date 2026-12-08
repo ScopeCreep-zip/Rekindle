@@ -245,7 +245,7 @@ fn a_timeout_never_lowers_the_majority() {
         outcome.hints.usable.iter().all(|h| h.height != 2),
         "2 of 4 in every round"
     );
-    assert!(outcome.quarantined.is_empty());
+    assert_eq!(outcome.quarantined.len(), 0);
 }
 
 #[test]
@@ -360,8 +360,8 @@ fn two_cuts_at_one_height_are_both_usable_hints() {
         w.vote(4, 205, &b, 1),
     ];
     let outcome = w.merged(&votes);
-    assert!(outcome.hints.equivocations.is_empty());
-    assert!(outcome.quarantined.is_empty());
+    assert_eq!(outcome.hints.equivocations.len(), 0);
+    assert_eq!(outcome.quarantined.len(), 0);
     assert!(outcome.hints.is_usable(2, 0, &checkpoint_digest(&a)));
     assert!(outcome.hints.is_usable(2, 1, &checkpoint_digest(&b)));
     assert_eq!(outcome.hints.selected(2).map(|h| h.round), Some(0));

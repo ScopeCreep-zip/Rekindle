@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
+use rekindle_types::error::RoutePurgeFailed;
+
 use crate::{ClientError, DaemonClient};
 
 /// How long a start may take before the bus answers.
@@ -121,6 +123,9 @@ pub async fn start_detached(opts: &SpawnOpts) -> Result<Started, ClientError> {
             exited = child
                 .try_wait()
                 .map_err(|e| ClientError::Spawn(format!("rekindled (pid {pid}): {e}")))?;
+            if exited.is_some_and(route_purge_failed) {
+                return Err(RoutePurgeFailed.into());
+            }
         }
         if answering().await {
             // Ours exited because another frontend's start won the lock.
@@ -164,12 +169,18 @@ pub fn run_foreground(daemon_path: &Path) -> Result<(), ClientError> {
         })?;
         if status.success() {
             Ok(())
+        } else if route_purge_failed(status) {
+            Err(RoutePurgeFailed.into())
         } else {
             Err(ClientError::Spawn(format!(
                 "rekindled exited with {status}"
             )))
         }
     }
+}
+
+fn route_purge_failed(status: ExitStatus) -> bool {
+    status.code() == Some(i32::from(RoutePurgeFailed::DAEMON_EXIT_CODE))
 }
 
 /// A command that outlives this process: no inherited stdio, and its own

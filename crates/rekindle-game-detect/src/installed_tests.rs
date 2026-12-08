@@ -81,7 +81,7 @@ fn layouts_name_each_os_steam_root() {
     assert!(SteamLayout::Linux
         .roots(home, None)
         .contains(&PathBuf::from("/home/u/.local/share/Steam")));
-    assert!(SteamLayout::Windows.roots(home, None).is_empty());
+    assert_eq!(SteamLayout::Windows.roots(home, None).len(), 0);
     assert_eq!(
         SteamLayout::Windows.roots(home, Some(Path::new("C:/PF86"))),
         vec![PathBuf::from("C:/PF86/Steam")]
@@ -110,13 +110,19 @@ fn installed_games_join_steam_and_played_minus_hidden() {
         installed_games(&db(), &steam, &BTreeSet::new(), &[13], &[11, 13]),
         vec![10, 12]
     );
-    assert!(installed_games(&db(), &BTreeSet::new(), &BTreeSet::new(), &[], &[]).is_empty());
+    assert_eq!(
+        installed_games(&db(), &BTreeSet::new(), &BTreeSet::new(), &[], &[]).len(),
+        0
+    );
 }
 
 #[test]
 fn a_missing_steam_root_is_empty() {
     let home = tempfile::tempdir().unwrap();
-    assert!(steam_app_ids(&SteamLayout::Linux.roots(home.path(), None)).is_empty());
+    assert_eq!(
+        steam_app_ids(&SteamLayout::Linux.roots(home.path(), None)).len(),
+        0
+    );
 }
 
 /// The OS's own Chess (plan E7.15 CH1, id 6200) is in the installed list
@@ -132,10 +138,7 @@ fn native_chess_is_installed_when_its_path_exists() {
         system: root.path().to_path_buf(),
     };
     for layout in [SteamLayout::MacOs, SteamLayout::Linux, SteamLayout::Windows] {
-        assert!(
-            native_installed(&db, layout, &apps).is_empty(),
-            "{layout:?}"
-        );
+        assert_eq!(native_installed(&db, layout, &apps).len(), 0, "{layout:?}");
     }
     let contents = root.path().join("System/Applications/Chess.app/Contents");
     std::fs::create_dir_all(&contents).unwrap();
@@ -150,7 +153,7 @@ fn native_chess_is_installed_when_its_path_exists() {
             vec![6200]
         );
     }
-    assert!(native_installed(&db, SteamLayout::Windows, &apps).is_empty());
+    assert_eq!(native_installed(&db, SteamLayout::Windows, &apps).len(), 0);
 }
 
 /// Chess is detected from each OS's process name: `Chess` (macOS) and

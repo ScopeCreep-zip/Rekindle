@@ -9,21 +9,23 @@
 //! semantics that are easy to misread (`evidence/c7-pool-research.md` §2–§3):
 //!
 //! - **Anonymity.** Its backend's routing context is Safe with
-//!   `hop_count ≥ ANONYMITY_HOP_FLOOR` (`rekindle_protocol::dht::backend::VeilidDht`), and
+//!   `SAFETY_ROUTE_HOP_COUNT` (four hops) (`rekindle_protocol::dht::backend::VeilidDht`), and
 //!   every record goes through it, so no record is ever re-opened at
 //!   Veilid's 1-hop default (V19).
 //! - **Honest writes.** `set` passes `allow_offline: false` and reports a
 //!   [`SetOutcome`]. veilid returns `Ok(None)` for ours at consensus and
-//!   for a fanout below it, which stores nothing (fork `e1158844`
+//!   for a fanout below it, which stores nothing (stock 0.5.8
 //!   `set_value.rs:731-738` → `local_record_store_interface.rs:61-62`, then
 //!   `set_value.rs:306-308`); the pool tells them apart by the local seq
 //!   (only a landing writes it, `set_value.rs:741-746`) and reports the miss
 //!   `Offline`, as it does Veilid's `TryAgain`. Writes
-//!   are not retried here: the outbox owns durability (D22).
+//!   run one at a time per subkey, with clustered failures paced by backoff.
+//!   A timeout is checked against the network before any resend. The
+//!   outbox owns durability (D22).
 //! - **One retry layer.** Opens, reads and inspects retry `TryAgain`,
-//!   `KeyNotFound` and `TransactionNotFound`, waiting for
-//!   `public_internet_ready`, within a 30 s budget (VeilidChat
-//!   `DHTRetryStrategy`). Nothing above the pool retries.
+//!   `KeyNotFound`, `TransactionNotFound` and confirmed local route loss within
+//!   a 30 s budget. Retries wait one second or wake early when
+//!   `public_internet_ready` turns true. Nothing above the pool retries.
 //! - **One watch-death owner.** [`RecordPool::on_value_change`] re-arms a
 //!   dead watch while a lease still watches it, with backoff and
 //!   forgiveness. The return value of `watch_dht_values` is never read
@@ -59,6 +61,7 @@ mod refetch_tests;
 mod republish;
 #[cfg(test)]
 mod republish_tests;
+mod retry;
 #[cfg(test)]
 mod set_tests;
 #[cfg(any(test, feature = "test-support"))]
@@ -66,6 +69,7 @@ pub mod test_support;
 #[cfg(test)]
 mod tests;
 mod watch;
+mod write;
 
 /// Bound on compare-and-swap rounds for a read-merge-write whose write keeps
 /// coming back `Superseded`: the channel append and the friend-inbox append.
@@ -93,13 +97,12 @@ use rekindle_records::port::PortError;
 use rekindle_records::port::{
     DhtBackend, DhtCallError, DhtErrorKind, OpenIntent, RecordDescriptor, RecordSchema, WriterKey,
 };
+use rekindle_utils::random::{OsRandom, RandomSource};
+use retry::{retry_expired, ReadBudget};
 use tokio_util::sync::CancellationToken;
 
-/// How long a read, open or inspect keeps retrying before it reports the
-/// last transient error (VeilidChat `kDefaultDHTRetryTimeout`).
+/// The total foreground wait for a read, open or inspect, including retries.
 pub const RETRY_BUDGET: Duration = Duration::from_secs(30);
-/// Wait between retries while the node already reports readiness.
-const RETRY_DELAY: Duration = Duration::from_secs(1);
 #[derive(Debug, Clone)]
 pub(crate) struct OpenRecord {
     pub(crate) key_cap: usize,
@@ -124,19 +127,37 @@ enum Admit {
 }
 
 /// What a call's task does with a result its caller no longer waits for.
-type Unclaimed<T> = call::Unclaimed<Arc<dyn DhtBackend>, T>;
+type Unclaimed<T> = call::Unclaimed<CallContext, T>;
+
+struct CallContext {
+    backend: Arc<dyn DhtBackend>,
+    // Keep an unclaimed open serialized until its backend call and cleanup finish.
+    _serial: Option<Arc<tokio::sync::OwnedMutexGuard<()>>>,
+}
 
 /// An open or create nobody claimed: close it, so the record does not stay
 /// open in Veilid (writer key, watches) without a lease.
-fn close_unclaimed(
-    backend: Arc<dyn DhtBackend>,
+fn close_unclaimed(context: CallContext, descriptor: RecordDescriptor) -> BoxFuture<'static, ()> {
+    Box::pin(async move {
+        let key = descriptor.key;
+        if let Err(e) = context.backend.close(&key).await {
+            tracing::debug!(record = %key, error = %e, "closing an unclaimed record failed");
+        }
+        drop(context);
+    })
+}
+
+/// An unclaimed writer upgrade must leave the existing leases read-only.
+fn restore_unclaimed_upgrade(
+    context: CallContext,
     descriptor: RecordDescriptor,
 ) -> BoxFuture<'static, ()> {
     Box::pin(async move {
         let key = descriptor.key;
-        if let Err(e) = backend.close(&key).await {
-            tracing::debug!(record = %key, error = %e, "closing an unclaimed record failed");
+        if let Err(e) = context.backend.open(&key, None, OpenIntent::Check).await {
+            tracing::warn!(record = %key, error = %e, "restoring an unclaimed writer upgrade failed");
         }
+        drop(context);
     })
 }
 
@@ -147,14 +168,15 @@ pub struct RecordPool {
     ready: tokio::sync::watch::Receiver<bool>,
     table: Mutex<LeaseTable<WriterKey>>,
     records: Mutex<HashMap<String, OpenRecord>>,
-    key_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    writes: Mutex<HashMap<(String, u32), Arc<write::RecordWrites>>>,
+    write_random: Arc<dyn RandomSource>,
     rearm: Mutex<HashMap<String, watch::Rearm>>,
     /// Inspect seqs no forced get confirmed, per open record (`refetch.rs`,
     /// threat model D8).
     unconfirmed: Mutex<refetch::Unconfirmed>,
     /// Watched records Veilid has not accepted a watch on (`watch.rs`).
     unarmed: Mutex<std::collections::HashSet<String>>,
-    /// Durable writes that missed, held for re-push (`durable.rs`).
+    /// Pending durable writes (`durable.rs`).
     held: Mutex<durable::HeldWrites>,
     held_changed: tokio::sync::Notify,
     /// Every durable write that settled (`durable.rs`, plan C7.13).
@@ -189,17 +211,23 @@ impl std::fmt::Debug for RecordPool {
 pub(crate) fn transient(e: &DhtCallError) -> bool {
     matches!(
         e.kind,
-        DhtErrorKind::TryAgain | DhtErrorKind::KeyNotFound | DhtErrorKind::TransactionNotFound
+        DhtErrorKind::TryAgain
+            | DhtErrorKind::KeyNotFound
+            | DhtErrorKind::TransactionNotFound
+            | DhtErrorKind::LocalRouteLost
     )
 }
 
 /// How the pool reports a backend error to its callers: `Shutdown` is
-/// [`PortError::Closed`], a transient kind is [`PortError::Unreachable`],
-/// anything else [`PortError::Dht`].
+/// [`PortError::Closed`], local route loss is [`PortError::LocalRouteLost`],
+/// and other transient kinds are [`PortError::Unreachable`]. Other failures
+/// are [`PortError::Dht`].
 #[must_use]
 pub fn to_port(e: &DhtCallError) -> PortError {
     if e.kind == DhtErrorKind::Shutdown {
         PortError::Closed
+    } else if e.kind == DhtErrorKind::LocalRouteLost {
+        PortError::LocalRouteLost(e.to_string())
     } else if transient(e) {
         PortError::Unreachable(e.to_string())
     } else {
@@ -224,6 +252,19 @@ impl RecordPool {
         closer: Arc<RecordCloser>,
         changes: ChangeSink,
     ) -> Arc<Self> {
+        Self::new_with_random(backend, scope, ready, closer, changes, Arc::new(OsRandom))
+    }
+
+    /// Create a pool with supplied randomness for backoff.
+    #[must_use]
+    pub fn new_with_random(
+        backend: Arc<dyn DhtBackend>,
+        scope: Arc<SessionScope>,
+        ready: tokio::sync::watch::Receiver<bool>,
+        closer: Arc<RecordCloser>,
+        changes: ChangeSink,
+        write_random: Arc<dyn RandomSource>,
+    ) -> Arc<Self> {
         Arc::new_cyclic(|this| Self {
             this: this.clone(),
             backend,
@@ -231,7 +272,8 @@ impl RecordPool {
             ready,
             table: Mutex::new(LeaseTable::default()),
             records: Mutex::new(HashMap::new()),
-            key_locks: Mutex::new(HashMap::new()),
+            writes: Mutex::new(HashMap::new()),
+            write_random,
             rearm: Mutex::new(HashMap::new()),
             unconfirmed: Mutex::new(refetch::Unconfirmed::default()),
             unarmed: Mutex::new(std::collections::HashSet::new()),
@@ -259,7 +301,8 @@ impl RecordPool {
     /// re-push task stops. The calls in flight run on to completion on the
     /// pool's scope. Held writes stay held ([`held_writes`](Self::held_writes)).
     pub fn drain(&self) {
-        *self.admit.lock() = Admit::Draining;
+        let mut admit = self.admit.lock();
+        *admit = Admit::Draining;
         self.waits.lock().cancel();
         self.repush_stop.cancel();
     }
@@ -289,8 +332,6 @@ impl RecordPool {
         self.run_with(name, call, None).await
     }
 
-    /// [`run`](Self::run), with what the task does with a result whose
-    /// caller left ([`call::handover`]).
     async fn run_with<T, F, Fut>(
         &self,
         name: &'static str,
@@ -302,89 +343,11 @@ impl RecordPool {
         F: FnOnce(Arc<dyn DhtBackend>) -> Fut,
         Fut: Future<Output = Result<T, DhtCallError>> + Send + 'static,
     {
-        if *self.admit.lock() == Admit::Draining {
-            return Err(DhtCallError::shutdown());
-        }
-        let waits = self.waits.lock().clone();
-        let backend = Arc::clone(&self.backend);
-        let fut = call(Arc::clone(&backend));
-        call::handover(
-            &self.scope,
-            name,
-            backend,
-            fut,
-            unclaimed,
-            &waits,
-            DhtCallError::shutdown(),
-        )
-        .await
-    }
-
-    /// [`run`](Self::run) inside the one retry layer: transient errors
-    /// retry after readiness (or a 1 s pause when already ready), until
-    /// [`RETRY_BUDGET`].
-    pub(crate) async fn run_retrying<T, F, Fut>(
-        &self,
-        name: &'static str,
-        call: F,
-    ) -> Result<T, DhtCallError>
-    where
-        T: Send + 'static,
-        F: Fn(Arc<dyn DhtBackend>) -> Fut,
-        Fut: Future<Output = Result<T, DhtCallError>> + Send + 'static,
-    {
-        self.run_retrying_with(name, call, None).await
-    }
-
-    /// [`run_retrying`](Self::run_retrying) with an [`Unclaimed`] handler
-    /// for each attempt.
-    async fn run_retrying_with<T, F, Fut>(
-        &self,
-        name: &'static str,
-        call: F,
-        unclaimed: Option<Unclaimed<T>>,
-    ) -> Result<T, DhtCallError>
-    where
-        T: Send + 'static,
-        F: Fn(Arc<dyn DhtBackend>) -> Fut,
-        Fut: Future<Output = Result<T, DhtCallError>> + Send + 'static,
-    {
-        let deadline = tokio::time::Instant::now() + RETRY_BUDGET;
-        let mut ready = self.ready.clone();
-        loop {
-            match self.run_with(name, &call, unclaimed).await {
-                Err(e) if transient(&e) && tokio::time::Instant::now() < deadline => {
-                    tracing::debug!(name, error = %e, "transient DHT failure; retrying");
-                    let wait = async {
-                        if *ready.borrow() {
-                            tokio::time::sleep(RETRY_DELAY).await;
-                        } else {
-                            let _ = ready.wait_for(|r| *r).await;
-                        }
-                    };
-                    let waits = self.waits.lock().clone();
-                    // Biased, the stop first: a drain at the instant the
-                    // retry falls due ends the call, not one more attempt.
-                    let stopped = tokio::select! {
-                        biased;
-                        () = waits.cancelled() => true,
-                        _ = tokio::time::timeout_at(deadline, wait) => false,
-                    };
-                    if stopped {
-                        return Err(DhtCallError::shutdown());
-                    }
-                }
-                other => return other,
-            }
-        }
+        self.run_attempt(name, call, unclaimed, None).await
     }
 
     pub(crate) fn key_lock(&self, key: &str) -> Arc<tokio::sync::Mutex<()>> {
-        self.key_locks
-            .lock()
-            .entry(key.to_string())
-            .or_default()
-            .clone()
+        self.closer.key_lock(key)
     }
 
     pub(crate) fn lookup(&self, id: LeaseId) -> Result<(String, OpenRecord), PortError> {
@@ -434,22 +397,27 @@ impl RecordPool {
         intent: OpenIntent,
     ) -> Result<LeaseId, PortError> {
         let name = key.to_string();
-        let lock = self.key_lock(&name);
-        let _serial = lock.lock().await;
+        let deadline = tokio::time::Instant::now() + RETRY_BUDGET;
+        let serial = tokio::time::timeout_at(deadline, async {
+            let serial = self.key_lock(&name).lock_owned().await;
+            // A close from an ended session would undo the new open.
+            self.closer.wait_closed(&name).await;
+            serial
+        })
+        .await
+        .map_err(|_| to_port(&retry_expired("dht open", DhtErrorKind::Timeout)))?;
+        let serial = Arc::new(serial);
         let (id, plan) = self.table.lock().acquire(&name, writer);
-        let (open_with, intent) = match &plan {
+        let (open_with, intent, unclaimed): (_, _, Unclaimed<RecordDescriptor>) = match &plan {
             OpenPlan::AlreadyOpen => return Ok(id),
-            OpenPlan::Open { writer } => (writer.clone(), intent),
-            OpenPlan::Upgrade { writer } => (Some(writer.clone()), OpenIntent::Hold),
+            OpenPlan::Open { writer } => (writer.clone(), intent, close_unclaimed),
+            OpenPlan::Upgrade { writer } => (
+                Some(writer.clone()),
+                OpenIntent::Hold,
+                restore_unclaimed_upgrade,
+            ),
         };
-        // An ended session may still be closing this record: opening it now
-        // would be undone by that close.
-        self.closer.wait_closed(&name).await;
         let k = key.to_string();
-        // A first open whose caller left closes itself; an upgrade re-opens
-        // a record the table still holds, which shutdown closes.
-        let unclaimed: Option<Unclaimed<RecordDescriptor>> =
-            matches!(plan, OpenPlan::Open { .. }).then_some(close_unclaimed);
         match self
             .run_retrying_with(
                 "dht open",
@@ -457,7 +425,11 @@ impl RecordPool {
                     let (k, w) = (k.clone(), open_with.clone());
                     async move { backend.open(&k, w.as_ref(), intent).await }
                 },
-                unclaimed,
+                Some(unclaimed),
+                &ReadBudget {
+                    deadline,
+                    serial: Some(Arc::clone(&serial)),
+                },
             )
             .await
         {
@@ -573,8 +545,7 @@ impl RecordPool {
     /// record once the pool's calls in flight have finished; returns at once
     /// with how many records it handed over (plan C7.6i).
     pub fn end(&self) -> usize {
-        *self.admit.lock() = Admit::Draining;
-        self.repush_stop.cancel();
+        self.drain();
         self.table.lock().clear();
         self.rearm.lock().clear();
         self.unconfirmed.lock().clear();

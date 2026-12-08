@@ -118,5 +118,5 @@ async fn a_set_in_flight_is_an_offline_subkey() {
     assert_eq!(during.offline_subkeys, vec![1]);
     set.await.unwrap().unwrap();
     let after = a.inspect(&key, None, ReportScope::Local).await.unwrap();
-    assert!(after.offline_subkeys.is_empty());
+    assert_eq!(after.offline_subkeys, [] as [u32; 0]);
 }

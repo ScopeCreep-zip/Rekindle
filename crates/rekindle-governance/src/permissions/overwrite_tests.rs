@@ -147,8 +147,9 @@ fn a_malformed_target_is_refused_and_never_stored() {
     ));
     assert!(!validate_write(&key(1), &debug, &state));
     apply_entry(&key(1), &debug, crate::fixture::stamp(2), &mut state);
-    assert!(
-        state.overwrites.is_empty(),
+    assert_eq!(
+        state.overwrites.len(),
+        0,
         "the merge drops a target that is not canonical"
     );
 }

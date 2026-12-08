@@ -256,7 +256,7 @@ fn fts5_triggers_keep_index_in_sync_on_delete() {
     conn.execute("DELETE FROM messages WHERE message_id = 'm1'", [])
         .expect("delete");
     let post = search_messages_table(&conn, "owner_pk", &match_expr, &req).unwrap();
-    assert!(post.is_empty(), "FTS5 trigger should remove deleted rows");
+    assert_eq!(post.len(), 0, "FTS5 trigger should remove deleted rows");
 }
 
 #[test]
@@ -287,7 +287,7 @@ fn fts5_search_perf_5k_messages_within_budget() {
     let hits = search_messages_table(&conn, "owner_pk", &match_expr, &req).unwrap();
     let elapsed = started.elapsed();
 
-    assert!(!hits.is_empty(), "should find at least one row");
+    assert_ne!(hits.len(), 0, "should find at least one row");
     assert!(
         elapsed.as_millis() < 500,
         "FTS5 search over 5k rows took {elapsed:?} — exceeds 500ms regression budget"

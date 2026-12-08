@@ -1,5 +1,5 @@
 //! Plan RV1 (owner decision 2026-11-22; threat model L2 bounded exposure):
-//! a send's safety route is Veilid's pool route of the default hop count,
+//! a send's safety route is Veilid's pool route of the explicit app safety depth,
 //! never one of ours, and every new route of ours spends from the
 //! identity's persisted budget, so a storm of route deaths, forced or
 //! forged, stops at the cap with the class down and the pause shown.
@@ -7,7 +7,8 @@
 use std::time::Duration;
 
 use rekindle_codec::ingress::{LIVENESS_PROBE_LEN, LIVENESS_TAG};
-use rekindle_netsim::Fault;
+use rekindle_db::repo::route_budget::{self, BudgetKind};
+use rekindle_netsim::{Fault, FORGETS_PEER_ROUTE, RELEASES_PEER_ROUTE};
 use rekindle_records::port::{RouteClass, RoutePauseCause, RouteState};
 use rekindle_route::budget::BUDGET_CAPACITY;
 use rekindle_route::liveness::REPORT_ROTATE_AGE;
@@ -71,14 +72,14 @@ fn told_exhausted(e: &SubscriptionEvent) -> bool {
 /// Ada's sends ride Veilid's pool routes: sends 45 s apart (past the 30 s a
 /// pool route of another hop count lives untested, the netsim's
 /// `ROUTE_MIN_IDLE`, Veilid 0.5.8 `route_stats.rs:144-158`) are all
-/// delivered, so the routes are of the default hop count, kept by the
+/// delivered, so the routes are of the app safety depth, kept by the
 /// keepalive; when her pool routes fail and her own routes are healthy, her
 /// send is not delivered (neither a route nor her DM chain write carries it),
 /// no app message or call of hers reaches Bo over a route, and her own
 /// routes are untouched (no own route is a safety route); once the pool
 /// heals the send is delivered.
 #[tokio::test(flavor = "current_thread", start_paused = true)]
-async fn sends_ride_tested_pool_routes_at_the_default_hop_count() {
+async fn sends_ride_tested_pool_routes_at_the_safety_hop_count() {
     let (sim, nodes) = friends(131).await;
     let bo = key(&nodes[1]);
     for i in 0..4 {
@@ -160,7 +161,7 @@ async fn a_forced_death_storm_spends_the_budget_and_the_class_stays_down() {
         tokio::time::sleep(Duration::from_secs(5)).await;
     }
     tokio::time::sleep(Duration::from_secs(60)).await;
-    assert!(sim.route_blobs(0).is_empty(), "nothing drawn past the cap");
+    assert_eq!(sim.route_blobs(0).len(), 0, "nothing drawn past the cap");
     assert_eq!(
         *nodes[0].routes.own_state(RouteClass::General).borrow(),
         RouteState::Allocating
@@ -190,4 +191,63 @@ async fn a_probe_storm_rotates_nothing() {
     assert_eq!(paused(&nodes[0]), None);
     assert_eq!(nodes[0].routes.own_id(RouteClass::General), general);
     assert_eq!(sim.route_blobs(0).len(), drawn, "no route drawn");
+}
+
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn selected_route_released_before_use() {
+    let (sim, nodes) = friends(134).await;
+    let ada = key(&nodes[0]);
+    let bo = key(&nodes[1]);
+    let routes = sim.route_blobs(0);
+    let budget_spend = persisted_route_spend(&nodes[0]).await;
+    let invalidations = invalidated_peer_routes(&sim);
+    sim.fault(Fault::PoolRouteEvicted {
+        node: 0,
+        attempts: 1,
+    });
+    let body = "during local route selection";
+    send(&nodes[0], &bo, body).await;
+    assert!(eventually(&sim, LIMIT, || delivered(&nodes[0], &bo, body)).await);
+    let history: Vec<rekindle_types::dto::dm::DmMessage> = serde_json::from_value(
+        nodes[1]
+            .ok(rekindle_ipc::protocol::IpcRequest::DmHistory {
+                peer_key: ada,
+                limit: 100,
+                before: None,
+            })
+            .await,
+    )
+    .unwrap();
+    assert_eq!(history.iter().filter(|m| m.body == body).count(), 1);
+    assert_eq!(
+        sim.trace()
+            .of(0)
+            .filter(|e| *e == "local pool route evicted at 4 hops")
+            .count(),
+        1
+    );
+    assert_eq!(sim.route_blobs(0), routes);
+    assert_eq!(invalidated_peer_routes(&sim), invalidations);
+    assert_eq!(persisted_route_spend(&nodes[0]).await, budget_spend);
+    assert!(paused(&nodes[0]).is_none());
+}
+
+async fn persisted_route_spend(node: &SimNode) -> u32 {
+    let owner = key(node);
+    let (_, _, _, spent) = node
+        .db
+        .current()
+        .expect("unlocked database")
+        .call(move |conn| route_budget::load(conn, &owner, BudgetKind::Routes))
+        .await
+        .expect("read the identity route budget")
+        .expect("the unlocked identity has a route budget");
+    spent
+}
+
+fn invalidated_peer_routes(sim: &rekindle_netsim::Netsim) -> usize {
+    sim.trace()
+        .of(0)
+        .filter(|event| [FORGETS_PEER_ROUTE, RELEASES_PEER_ROUTE].contains(event))
+        .count()
 }

@@ -13,8 +13,8 @@
 //! from the inviter's op log with the gap read `read_log_reaching` (plan
 //! E3.3 D23: the head from the newest value a transaction's node set holds).
 //! No wait and no repeated read: an op the gap read does not reach either is
-//! an error that names the stale read, never `InviteUnknown`, which stays the
-//! answer of a frontier that met the minimum.
+//! an error that names the stale read. `InviteUnknown` requires a complete
+//! walk with no matching invite.
 
 use rekindle_records::port::OpenIntent;
 use rekindle_types::dht_layout::member_record;

@@ -33,7 +33,7 @@ pub fn channel_read_roster(
         .filter(|m| compute_permissions(m, Some(channel), state, 0) & VIEW_CHANNELS != 0)
         .cloned()
         .collect();
-    roster.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+    roster.sort_unstable_by_key(|a| a.0);
     roster.dedup();
     roster
 }

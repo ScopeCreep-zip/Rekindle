@@ -60,7 +60,7 @@ async fn a_queued_key_settles_unsent_when_the_recipient_leaves() {
     alice.settle().await;
 
     assert_eq!(alice.queued(), 0);
-    assert!(alice.take_calls().is_empty());
+    assert_eq!(alice.take_calls(), [] as [(std::string::String, u64); 0]);
 }
 
 /// A key a rotation replaced before it was delivered settles without

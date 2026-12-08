@@ -36,7 +36,7 @@ fn dedup_cache_clear() {
     let mut cache = DedupCache::new(10);
     cache.check_and_insert("c", "s", "msg");
     cache.clear();
-    assert!(cache.is_empty());
+    assert_eq!(cache.len(), 0);
     // Previously seen message is now new
     assert!(!cache.check_and_insert("c", "s", "msg"));
 }

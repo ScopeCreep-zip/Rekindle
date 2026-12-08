@@ -49,7 +49,10 @@ async fn watched(sim: &Netsim, nodes: &mut [Node]) -> (String, SimDht, SimDht) {
     }
     assert!(b.watch(&key, None, None, None).await.unwrap());
     for _ in 0..8 {
-        assert!(tick(sim, nodes, 1).await.is_empty());
+        assert_eq!(
+            tick(sim, nodes, 1).await,
+            [] as [rekindle_records::port::ValueChange; 0]
+        );
     }
     (key, a, b)
 }
@@ -82,7 +85,10 @@ async fn a_range_hint_on_an_unread_subkey_waits_for_a_network_read() {
     assert_eq!(sim.unread_marks(1, &key), vec![2, 3]);
     // A local read leaves the mark: nothing owed, a later range still drops 3.
     b.get(&key, 3, false).await.unwrap();
-    assert!(tick(&sim, &mut nodes, 1).await.is_empty());
+    assert_eq!(
+        tick(&sim, &mut nodes, 1).await,
+        [] as [rekindle_records::port::ValueChange; 0]
+    );
     // A network read of 3 consumes it and owes one re-hint of 3
     // (`watch_value.rs:2275-2320`), then 3 is news again.
     b.get(&key, 3, true).await.unwrap();
@@ -100,7 +106,10 @@ async fn a_range_hint_on_an_unread_subkey_waits_for_a_network_read() {
     assert_eq!(heard.len(), 1, "{heard:?}");
     assert_eq!(heard[0].subkeys, vec![2]);
     b.get(&key, 2, true).await.unwrap();
-    assert!(tick(&sim, &mut nodes, 1).await.is_empty());
+    assert_eq!(
+        tick(&sim, &mut nodes, 1).await,
+        [] as [rekindle_records::port::ValueChange; 0]
+    );
     a.set(&key, 2, vec![3], None).await.unwrap();
     a.set(&key, 3, vec![3], None).await.unwrap();
     let heard = tick(&sim, &mut nodes, 1).await;

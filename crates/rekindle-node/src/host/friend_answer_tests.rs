@@ -91,7 +91,7 @@ async fn a_cancelled_request_takes_its_request_row_with_it() {
         .call(move |conn| rekindle_db::repo::outbox::prefix_rows(conn, &o, &stream))
         .await
         .unwrap();
-    assert!(left.is_empty(), "{left:?}");
+    assert_eq!(left.len(), 0, "{left:?}");
     assert_eq!(stored(&host, owner).await, 0);
 }
 
@@ -147,8 +147,9 @@ async fn a_cancel_whose_outbox_is_gone_after_the_commit_leaves_no_row() {
         .iter()
         .filter(|row| row.stream.ends_with(&bob))
         .collect();
-    assert!(
-        to_bob.is_empty(),
+    assert_eq!(
+        to_bob.len(),
+        0,
         "every row to Bob went with the cancel: {to_bob:?}"
     );
     assert!(left

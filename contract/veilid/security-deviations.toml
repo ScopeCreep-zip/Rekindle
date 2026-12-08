@@ -1,0 +1,14 @@
+# Security deviations from the packaged veilid-core 0.5.8 lock (ADR 0025).
+# Each entry lets one crate in Veilid's resolved graph sit at a newer patch
+# release, inside the packaged version's semver range, because that release
+# fixes the listed RustSec advisories. `cargo xtask check-veilid-parity`
+# fails once an entry is stale: the lock no longer resolves `resolved`, the
+# packaged lock has moved, or `review_by` has passed.
+
+[[deviation]]
+crate = "serde_json"
+packaged = "1.0.151"
+resolved = "1.0.157"
+# RawValue from a Map skips validation; a crafted Value overflows the stack.
+advisories = ["RUSTSEC-2026-0649", "RUSTSEC-2026-0650"]
+review_by = "2027-03-01"

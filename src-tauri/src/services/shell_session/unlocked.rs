@@ -50,6 +50,19 @@ pub(super) async fn run(
     // The network stages need a window to report to and a node.
     let staged = match app {
         Some(app) if state.transport.read().is_some() => {
+            let (relay_state, relay_pool, relay_owner) =
+                (Arc::clone(state), pool.clone(), owner.to_owned());
+            scope
+                .spawn_with_token("restore relay offers", move |stop| async move {
+                    services::relay::offer::restore_offers(
+                        relay_state,
+                        relay_pool,
+                        relay_owner,
+                        stop,
+                    )
+                    .await;
+                })
+                .map_err(|e| e.to_string())?;
             network_stages(state, app, &pool, scope).map_err(|e| e.to_string())
         }
         _ => Ok(()),

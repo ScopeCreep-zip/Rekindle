@@ -308,8 +308,7 @@ impl HostGovernance {
                     creator_pseudonym: merged
                         .creator_pseudonym
                         .as_ref()
-                        .map(|p| hex::encode(p.0))
-                        .unwrap_or_default(),
+                        .map_or_default(|p| hex::encode(p.0)),
                     start_time: merged.start_time,
                     end_time: merged.end_time,
                     channel_id: merged.channel_id.map(|c| hex::encode(c.0)),

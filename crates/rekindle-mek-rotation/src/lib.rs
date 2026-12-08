@@ -46,4 +46,4 @@ pub use election::{
 pub use error::MekRotationError;
 pub use event::MekRotationEvent;
 pub use provider::{MekHistory, MekKeyProvider};
-pub use rotate::{rotate_mek_on_request, rotate_text_mek_for_departure};
+pub use rotate::{prepare_manual_rotation, rotate_mek_on_request, rotate_text_mek_for_departure};

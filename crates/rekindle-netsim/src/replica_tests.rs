@@ -86,7 +86,7 @@ async fn a_partial_set_comes_back_as_our_own_stale_value() {
 /// An identical re-push is `Unchanged` whether or not it reaches consensus
 /// (DHT1, correcting VU2 item 15). Veilid re-sends the stored bytes at their
 /// seq (0.5.8 `set_value.rs:353-366`) and, short of consensus with
-/// `AllowOffline(false)`, answers `Ok(None)` (fork `e1158844`
+/// `AllowOffline(false)`, answers `Ok(None)` (stock 0.5.8
 /// `set_value.rs:731-738` → `local_record_store_interface.rs:61-62`, then
 /// `:306-308`), as it does at consensus, and the local seq moves in
 /// neither case. The value is already ours (it landed first), never a
@@ -127,6 +127,8 @@ async fn an_identical_re_push_below_consensus_stays_unchanged() {
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn a_durable_write_below_consensus_is_held_and_lands_on_the_re_push() {
     let (sim, nodes) = Netsim::nodes(3, 45);
+    let _pump = sim.start();
+    crate::tests::until_ready(&sim, 0).await;
     let pool = nodes[0].ports.records.start_session().unwrap();
     let (lease, key, _) = pool
         .create(&RecordSchema::Dflt { owner_subkeys: 2 }, None)
@@ -163,7 +165,7 @@ async fn a_durable_write_below_consensus_is_held_and_lands_on_the_re_push() {
         (event.record_key, event.subkey, event.landed),
         (key.clone(), 1, true)
     );
-    assert!(pool.held_writes().is_empty());
+    assert_eq!(pool.held_writes(), [] as [(std::string::String, u32); 0]);
     assert_eq!(sim.network_get(&key, 1).unwrap().data, b"op");
 }
 

@@ -2,6 +2,16 @@
 
 use thiserror::Error;
 
+/// The node could not confirm that Veilid cleared saved private routes.
+#[derive(Debug, Error)]
+#[error("Could not clear saved Veilid routes before connecting to the network")]
+pub struct RoutePurgeFailed;
+
+impl RoutePurgeFailed {
+    /// Daemon exit status recognized by frontends that launch it.
+    pub const DAEMON_EXIT_CODE: u8 = 5;
+}
+
 /// Errors from cryptographic operations (rekindle-secrets).
 #[derive(Debug, Error)]
 pub enum CryptoError {

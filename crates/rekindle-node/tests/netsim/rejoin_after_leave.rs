@@ -10,6 +10,8 @@ use std::time::Duration;
 use rekindle_governance_runtime::deps::GovernanceRuntimeDeps;
 use rekindle_ipc::protocol::LifecycleRequest;
 use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, MemberRequest};
+use rekindle_netsim::{Fault, Records, Writes};
+use rekindle_types::dht_layout::member_record;
 use rekindle_types::id::PseudonymKey;
 
 use crate::harness::{eventually, Community};
@@ -27,12 +29,11 @@ async fn members(community: &Community, i: usize) -> Vec<String> {
         .await
         .ok()
         .and_then(|v| v.as_array().cloned())
-        .map(|rows| {
+        .map_or_default(|rows| {
             rows.iter()
                 .filter_map(|r| r["pseudonymKey"].as_str().map(str::to_owned))
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 async fn all_list(community: &Community, who: &str, listed: bool, nodes: &[usize]) -> bool {
@@ -99,6 +100,64 @@ async fn a_member_that_left_rejoins_and_posts() {
     );
 }
 
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn community_rejoin_recovers_from_first_mirror_write_offline() {
+    let mut community = Community::of(3, 443).await;
+    let bea = community.pseudonym(1).await;
+    leave(&community, 1, &bea).await;
+    let link = community.invite().await;
+    community.sim.fault(Fault::WriteTryAgainOnce {
+        node: 1,
+        of: Writes::Subkey {
+            subkey: 0,
+            record: Some(Records::CreatedDflt(1)),
+        },
+    });
+    community.join_with(1, link).await;
+    assert_eq!(community.pseudonym(1).await, bea);
+    assert!(all_list(&community, &bea, true, &[0, 2]).await);
+
+    let state = community.nodes[0]
+        .host
+        .governance()
+        .governance_state(&community.anchor)
+        .expect("the inviter holds governance");
+    let record = &state.members[&PseudonymKey::from_hex_lossy(&bea)].member_record;
+    let head = community
+        .sim
+        .network_get(record, member_record::GOV_HEAD)
+        .expect("the fresh member record holds a governance head");
+    let head = rekindle_codec::capnp_codec::chain::decode_chain_head(&head.data)
+        .expect("decode the governance head")
+        .expect("a page pointer");
+    let mut page = head.newest;
+    loop {
+        let value = community
+            .sim
+            .network_get(&page.page_key, 0)
+            .expect("the governance page landed");
+        let decoded = rekindle_codec::capnp_codec::chain::decode_chain_page(&value.data)
+            .expect("decode the governance page");
+        match decoded.prev {
+            Some(prev) => page = prev,
+            None => break,
+        }
+    }
+    assert_eq!(page.first_seq, 1);
+    assert_eq!(community.sim.app_sets_at(1, &page.page_key, 0), 2);
+
+    community
+        .post(0, "welcome back")
+        .await
+        .expect("owner posts");
+    assert!(community.reads(1, "welcome back", LIMIT).await);
+    community
+        .post(1, "back again")
+        .await
+        .expect("rejoiner posts");
+    assert!(community.reads(0, "back again", LIMIT).await);
+}
+
 /// Node `i` leaves; every other member of nodes 0 and 2 stops listing it.
 async fn leave(community: &Community, i: usize, who: &str) {
     community.nodes[i]
@@ -126,14 +185,13 @@ fn outbox_heads(community: &Community, reader: usize, departed: &str) -> Vec<(St
                 .get(&PseudonymKey::from_hex_lossy(departed))
                 .cloned()
         })
-        .map(|heads| {
+        .map_or_default(|heads| {
             (heads.into_iter())
                 .flat_map(|(record, held)| {
                     held.into_iter().map(move |(seq, _)| (record.clone(), seq))
                 })
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 /// A/B finding F8-1 (2026-11-17): the owner kicks a member right after it

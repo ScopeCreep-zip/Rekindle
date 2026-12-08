@@ -169,7 +169,10 @@ fn disappearing_shows_the_countdown_and_notice_and_drops_expired() {
         },
     ))
     .unwrap();
-    assert!(view.message_lines().1.is_empty());
+    assert_eq!(
+        view.message_lines().1,
+        [] as [ratatui::prelude::Line<'_>; 0]
+    );
 }
 
 #[test]

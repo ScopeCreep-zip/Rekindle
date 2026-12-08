@@ -36,12 +36,11 @@ async fn held_keys(community: &Community, i: usize) -> Vec<(Value, Value)> {
         .mek_list(i)
         .await
         .as_array()
-        .map(|keys| {
+        .map_or_default(|keys| {
             keys.iter()
                 .map(|k| (k["channel_id"].clone(), k["generation"].clone()))
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 /// The creator bans a member: the third member's list loses it, the ban

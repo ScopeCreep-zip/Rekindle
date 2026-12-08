@@ -25,8 +25,9 @@ async fn recover_behind_meks_asks_only_for_a_held_key_behind() {
         c.my_pseudonym_key = Some("me".into());
     }
     let governance = host.governance();
-    assert!(
-        governance.behind_meks().is_empty(),
+    assert_eq!(
+        governance.behind_meks().len(),
+        0,
         "no key held: the joiner waits for the inviter's push"
     );
 
@@ -41,10 +42,7 @@ async fn recover_behind_meks_asks_only_for_a_held_key_behind() {
         "generation 2 is behind 3"
     );
     rekindle_mek_rotation::ChannelMekCache::insert(&cache, "c1", KeyScope::Community, at(3));
-    assert!(
-        governance.behind_meks().is_empty(),
-        "the current key is held"
-    );
+    assert_eq!(governance.behind_meks().len(), 0, "the current key is held");
     governance.recover_behind_meks();
     host.shutdown().await.unwrap();
 }
@@ -142,8 +140,9 @@ async fn the_joiner_s_key_is_a_committed_row_until_the_joiner_departs() {
     );
 
     governance.forget_member("c1", &joiner).await;
-    assert!(
-        rows().await.is_empty(),
+    assert_eq!(
+        rows().await.len(),
+        0,
         "the joiner's departure discards its row"
     );
     host.shutdown().await.unwrap();

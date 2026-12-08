@@ -38,7 +38,7 @@ const EXPIRY_EVERY: u64 = 6;
 const STALE_TICK: Duration = Duration::from_secs(30);
 /// The prekey maintenance's tick: its rules run in days (B1), and a
 /// consumed slot is refilled at once by the accept that used it (B8).
-const PREKEY_TICK: Duration = Duration::from_secs(60 * 60);
+const PREKEY_TICK: Duration = Duration::from_hours(1);
 
 /// Start the task in `scope` (the unlock's).
 ///

@@ -10,7 +10,7 @@
 
 use aes_gcm::{
     aead::{Aead, KeyInit, Payload},
-    Aes256Gcm, Nonce,
+    Aes256Gcm,
 };
 use rekindle_types::error::CryptoError;
 use rekindle_utils::random::RandomSource;
@@ -51,7 +51,7 @@ pub fn seal_member_record_field(
     let aad = at.to_bytes();
     let ciphertext = cipher
         .encrypt(
-            Nonce::from_slice(&nonce),
+            (&nonce).into(),
             Payload {
                 msg: plaintext,
                 aad: &aad,
@@ -78,7 +78,9 @@ pub fn open_member_record_field(
     let aad = at.to_bytes();
     cipher
         .decrypt(
-            Nonce::from_slice(&sealed[..12]),
+            (&sealed[..12])
+                .try_into()
+                .map_err(|_| CryptoError::Decryption("invalid AES-GCM nonce".into()))?,
             Payload {
                 msg: &sealed[12..],
                 aad: &aad,

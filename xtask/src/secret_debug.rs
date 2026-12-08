@@ -183,7 +183,10 @@ impl SecretIndex {
 
     fn record(&mut self, module: &[String], item: &Item) {
         if let Item::Impl(item) = item {
-            if let Some((None, tr, _)) = &item.trait_ {
+            if item.modifiers.polarity.is_some() {
+                return;
+            }
+            if let Some((tr, _)) = &item.trait_ {
                 if zeroize_trait(&self.resolve(module, &segments(tr))) {
                     if let Some(ty) = self.impl_target(module, item) {
                         self.zeroized.insert(ty);
@@ -281,7 +284,7 @@ impl<'ast> Visit<'ast> for StoredTypes<'_> {
         visit::visit_type_path(self, ty);
     }
 
-    fn visit_type_bare_fn(&mut self, _ty: &'ast syn::TypeBareFn) {}
+    fn visit_type_fn_ptr(&mut self, _ty: &'ast syn::TypeFnPtr) {}
 }
 
 fn declaration(item: &Item) -> Option<(&syn::Ident, &[Attribute])> {
@@ -349,9 +352,10 @@ fn finding(
     secrets: &BTreeSet<&Symbol>,
 ) -> Option<(Symbol, &'static str)> {
     if let Item::Impl(item) = item {
-        let (None, tr, _) = item.trait_.as_ref()? else {
+        let (tr, _) = item.trait_.as_ref()?;
+        if item.modifiers.polarity.is_some() {
             return None;
-        };
+        }
         let target = index.impl_target(module, item)?;
         return (secrets.contains(&target)
             && (tr.is_ident("Debug") || debug_trait(&index.resolve(module, &segments(tr))))

@@ -1,7 +1,7 @@
 # Veilid 0.5.4 → 0.5.7 gap audit
 
 > **Historical (2026-11-15).** This document describes the 0.5.3/0.5.4 → 0.5.7 upgrade. Rekindle now pins
-> veilid-core 0.5.8 plus two fixes from the fork (ADR 0017, rev `e1158844`); the 0.5.8 analysis is
+> stock veilid-core 0.5.8 under [ADR 0025](../decisions/0025-public-veilid.md); the historical 0.5.8 analysis is
 > `.claude/plans/standards-remediation/evidence/veilid-0.5.8/` (synthesis and slice reports 1–6) and plan step VU.
 > Line citations here are 0.5.7's.
 
@@ -329,7 +329,7 @@ suggestive but not proof.
 | Per-node RPC stats removed from `PeerStats` | No usage found |
 | `footgun` → `footgun-nodeid-target` | Never enabled. Only stale comments reference it: `broadcast/node.rs:827`, `frame_sender.rs:41` |
 | `TransactionNotFound` added to `VeilidAPIError` | Needs a classification decision (§1.6) |
-| MSRV 1.89.0 | Fine — toolchain pinned at 1.92.0 |
+| MSRV 1.89.0 | Compatible with the 1.92.0 toolchain used at the time of this audit. See `rust-toolchain.toml` for the active pin. |
 | capnp 0.25 → 0.26 (0.5.6) | Transitive |
 | sqlite chain moves | `crates/rekindle-asql` exists *solely* because upstream tokio-rusqlite hard-pins rusqlite 0.37, which conflicts with veilid-core 0.5.3's sqlite chain. `4cd4dc8` unified on rusqlite 0.39 and dropped tokio-rusqlite entirely — check whether `rekindle-asql`'s vendoring is still needed |
 

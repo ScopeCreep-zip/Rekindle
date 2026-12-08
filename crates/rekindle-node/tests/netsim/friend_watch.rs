@@ -139,10 +139,9 @@ async fn a_participant_record_received_mid_session_is_watched() {
     // His watch on the chain is held once a watched change of it reached
     // him (F8); which entry is the first watched is a race on 0.5.8's
     // timing (`talk_until_watched`).
-    assert!(
-        !talk_until_watched(&sim, &nodes[0], &nodes[1])
-            .await
-            .is_empty(),
+    assert_ne!(
+        talk_until_watched(&sim, &nodes[0], &nodes[1]).await.len(),
+        0,
         "a change of the writer's chain reached the reader"
     );
     let (ora, pim) = (key(&nodes[0]), key(&nodes[1]));
@@ -196,10 +195,9 @@ async fn missed_while_shut(cut: Fault) {
     // His watch on the chain is held once a watched change of it reached
     // him (F8); which entry is the first watched is a race on 0.5.8's
     // timing (`talk_until_watched`).
-    assert!(
-        !talk_until_watched(&sim, &nodes[0], &nodes[1])
-            .await
-            .is_empty(),
+    assert_ne!(
+        talk_until_watched(&sim, &nodes[0], &nodes[1]).await.len(),
+        0,
         "a change of the writer's chain reached the reader"
     );
     let (kim, lev) = (key(&nodes[0]), key(&nodes[1]));

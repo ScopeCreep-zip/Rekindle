@@ -156,7 +156,7 @@ async fn unknown_identities_are_not_found_and_delete_removes_everything() {
         !f.root.identity_files(&pk).exists(),
         "the file cache goes too"
     );
-    assert!(list(&f.root).unwrap().is_empty());
+    assert_eq!(list(&f.root).unwrap().len(), 0);
     assert!(matches!(
         delete(&f.root, &f.attempts, &pk, PASSPHRASE, 4),
         Err(IdentityError::NotFound)
@@ -441,7 +441,7 @@ async fn remove_needs_no_passphrase_and_a_missing_identity_is_not_found() {
     lock(&f.stores()).await;
     std::fs::create_dir_all(f.root.identity_files(&pk)).unwrap();
     remove(&f.root, &pk).unwrap();
-    assert!(list(&f.root).unwrap().is_empty());
+    assert_eq!(list(&f.root).unwrap().len(), 0);
     assert!(!f.root.identity_vault(&pk).exists());
     assert!(!f.root.identity_files(&pk).exists());
     assert!(matches!(remove(&f.root, &pk), Err(IdentityError::NotFound)));

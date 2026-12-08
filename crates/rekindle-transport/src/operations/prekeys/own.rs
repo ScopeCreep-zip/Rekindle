@@ -16,21 +16,9 @@ use futures::stream::{self, StreamExt};
 
 use crate::operations::friend::{state, FriendError, FriendHost};
 
-/// The DHT operations kept free for the rest of the node while our
-/// prekey writes run: Veilid admits `max_concurrent_dht_operations` network
-/// operations at once (`dht.max_concurrent_operations`, 16 by default), and
-/// the 90 later slots must leave room for our status write, our watches and
-/// a friend's record reads. Twelve concurrent prekey writes still put the
-/// head and the ten first-contact slots (`split_first_contact`) on the
-/// network in one set latency.
-const DHT_HEADROOM: u32 = 4;
-
-/// How many of our prekey writes run at once: the node's DHT operation cap
-/// less [`DHT_HEADROOM`], and at least one.
-fn write_concurrency() -> usize {
-    let cap = rekindle_types::config::VeilidStartupOptions::default().max_concurrent_dht_operations;
-    usize::try_from(cap.saturating_sub(DHT_HEADROOM).max(1)).unwrap_or(1)
-}
+/// Prekey writes queued at once. This admits the initial head and ten
+/// slots as one batch. The backend limits concurrent network operations.
+const PREKEY_WRITE_BATCH: usize = 12;
 
 /// The profile's subkey 5: this device's entry naming `record_key` (one
 /// entry until E5.3 binds devices).
@@ -60,6 +48,26 @@ pub fn device_list(record_key: &str, device_id: &str) -> Result<Vec<u8>, FriendE
 /// Our record is not open yet, or a write failed outright: the error names
 /// every subkey that failed (the event names what was written).
 pub async fn publish(host: &dyn FriendHost, values: Vec<Publish>) -> Result<(), FriendError> {
+    publish_with_limit(host, values, PREKEY_WRITE_BATCH).await
+}
+
+/// Publish later unlock slots while leaving room for a foreground prekey
+/// head and one-time slot to be read in parallel.
+///
+/// # Errors
+/// As for [`publish`].
+pub async fn publish_later(host: &dyn FriendHost, values: Vec<Publish>) -> Result<(), FriendError> {
+    let limit = rekindle_types::config::APP_DHT_CONCURRENCY
+        .saturating_sub(2)
+        .max(1);
+    publish_with_limit(host, values, limit as usize).await
+}
+
+async fn publish_with_limit(
+    host: &dyn FriendHost,
+    values: Vec<Publish>,
+    limit: usize,
+) -> Result<(), FriendError> {
     if values.is_empty() {
         return Ok(());
     }
@@ -77,13 +85,16 @@ pub async fn publish(host: &dyn FriendHost, values: Vec<Publish>) -> Result<(), 
             };
             (subkey, result)
         })
-        .buffer_unordered(write_concurrency())
+        .buffer_unordered(limit)
         .collect()
         .await;
     let mut written = Written::default();
     let mut failed = Vec::new();
     for (subkey, result) in outcomes {
         match result {
+            Ok(rekindle_records::port::SetOutcome::Unconfirmed) => {
+                failed.push((subkey, format!("subkey {subkey}: unconfirmed")));
+            }
             Ok(held) => {
                 if held.missed() {
                     tracing::debug!(subkey, ?held, "prekey write held for re-push");
@@ -131,7 +142,7 @@ pub async fn publish_landed(
         .map(|Publish { subkey, value }| async move {
             (subkey, record::write_once(pool, lease, subkey, value).await)
         })
-        .buffer_unordered(write_concurrency())
+        .buffer_unordered(PREKEY_WRITE_BATCH)
         .collect()
         .await;
     let mut written = Written::default();

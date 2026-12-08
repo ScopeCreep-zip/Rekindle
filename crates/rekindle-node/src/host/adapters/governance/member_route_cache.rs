@@ -178,10 +178,20 @@ impl HostGovernance {
         community: &str,
         record: &str,
         lease: LeaseId,
+        reported: Option<u64>,
     ) -> Option<u64> {
         let (author, binding) = self.resolve_binding(community, record, true)?;
         if self.record_port().ok()?.owner_of(lease).ok()? != binding.owner {
             return None;
+        }
+        let lock = self.route_read_lock(community, record)?;
+        let _reading = lock.lock().await;
+        // A watch of a version already known dead leaves its network re-read
+        // to the caller resolving that route. A higher report still refreshes it.
+        if let (Some(reported), Some(held)) = (reported, self.held_route(community, record)) {
+            if reported <= held.seq {
+                return Some(held.seq);
+            }
         }
         let (seq, bytes) = self.read_hinted_value(lease, ROUTES).await.ok().flatten()?;
         let at = RecordScope {
@@ -206,14 +216,20 @@ impl HostGovernance {
         seen.map(|_| seq)
     }
 
-    pub(super) async fn ring_route_moved(&self, community: &str, record: &str) {
+    pub(super) async fn ring_route_moved(
+        &self,
+        community: &str,
+        record: &str,
+        reported: Option<u64>,
+    ) {
         let lease = {
             let map = self.ctx.communities.map().read();
             map.get(community)
                 .and_then(|c| c.watch_ring.get(record).copied())
         };
         if let Some(lease) = lease {
-            self.read_member_routes(community, record, lease).await;
+            self.read_member_routes(community, record, lease, reported)
+                .await;
         }
     }
 

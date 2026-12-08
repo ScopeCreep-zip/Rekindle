@@ -64,7 +64,10 @@ fn leaves_include_only_modules_alone() {
         "pub mod foo_capnp {\n    include!(concat!(env!(\"OUT_DIR\"), \"/foo_capnp.rs\"));\n}\n";
     let out = outline_source(src, "lib").expect("outlines");
     assert_eq!(out.parent, src);
-    assert!(out.files.is_empty());
+    assert_eq!(
+        out.files,
+        [] as [(std::string::String, std::string::String); 0]
+    );
 }
 
 #[test]

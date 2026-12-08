@@ -125,8 +125,14 @@ async fn empty_peers_enqueues_instead_of_dropping() {
     // Spawned supervisor is short-circuited; enqueue happened synchronously.
     let st = deps.state.lock();
     assert_eq!(st.pending_queue.len(), 1);
-    assert!(st.sent_payloads.is_empty());
-    assert!(st.reliability.is_empty());
+    assert_eq!(
+        st.sent_payloads,
+        [] as [(std::vec::Vec<u8>, std::vec::Vec<u8>); 0]
+    );
+    assert_eq!(
+        st.reliability,
+        [] as [(std::string::String, std::string::String, bool); 0]
+    );
 }
 
 /// A send before the overlay is built (just joined, no presence poll
@@ -138,7 +144,10 @@ async fn missing_overlay_enqueues_for_the_drain() {
     send_to_mesh_raw(Arc::clone(&deps), "c1", fake_signed(b"hello")).unwrap();
     let st = deps.state.lock();
     assert_eq!(st.pending_queue.len(), 1);
-    assert!(st.sent_payloads.is_empty());
+    assert_eq!(
+        st.sent_payloads,
+        [] as [(std::vec::Vec<u8>, std::vec::Vec<u8>); 0]
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -250,7 +259,15 @@ async fn failure_with_no_fresh_route_records_nothing_extra() {
     let st = deps.state.lock();
     assert_eq!(st.sent_payloads.len(), 1);
     assert_eq!(st.reliability, vec![("c1".into(), "carol".into(), false)]);
-    assert!(st.route_updates.is_empty());
+    assert_eq!(
+        st.route_updates,
+        [] as [(
+            std::string::String,
+            std::string::String,
+            std::string::String,
+            std::vec::Vec<u8>
+        ); 0]
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -294,7 +311,7 @@ async fn channel_peers_send_reaches_every_peer_with_ttl_zero() {
         assert_eq!(signed.ttl, 0, "directed media must not be relayable");
         assert_eq!(signed.community_id, "c1");
     }
-    assert!(st.pending_queue.is_empty());
+    assert_eq!(st.pending_queue.len(), 0);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -309,11 +326,15 @@ async fn channel_peers_send_with_empty_roster_drops_instead_of_queueing() {
         .await
         .expect("empty roster is not an error");
     let st = deps.state.lock();
-    assert!(
-        st.pending_queue.is_empty(),
+    assert_eq!(
+        st.pending_queue.len(),
+        0,
         "live media is dropped, never deferred to the pending-mesh queue"
     );
-    assert!(st.sent_payloads.is_empty());
+    assert_eq!(
+        st.sent_payloads,
+        [] as [(std::vec::Vec<u8>, std::vec::Vec<u8>); 0]
+    );
 }
 
 /// Two sends of identical content are two messages: each signs a fresh

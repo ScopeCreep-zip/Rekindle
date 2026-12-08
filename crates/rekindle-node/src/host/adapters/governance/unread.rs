@@ -87,8 +87,7 @@ impl HostGovernance {
             .map()
             .read()
             .get(community_id)
-            .map(|c| c.channels.iter().map(|ch| ch.id.clone()).collect())
-            .unwrap_or_default();
+            .map_or_default(|c| c.channels.iter().map(|ch| ch.id.clone()).collect());
         let mut out = Vec::with_capacity(channels.len());
         for channel_id in channels {
             let unread = self.channel_unread(community_id, &channel_id).await?;

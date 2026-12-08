@@ -46,7 +46,7 @@ async fn a_live_inviter_route_whose_test_ping_was_lost_is_probed_and_the_join_la
     let before = released();
     community.sim.fault(Fault::CallStalls {
         node: inviter,
-        stall: Some(Duration::from_secs(24 * 3600)),
+        stall: Some(Duration::from_hours(24)),
     });
     community.sim.fault(Fault::RemoteTestLost {
         importer: joiner,

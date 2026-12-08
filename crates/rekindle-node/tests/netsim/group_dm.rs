@@ -319,10 +319,17 @@ async fn retired_stretch_at(seed: u64) -> [u8; 32] {
         eventually(&sim, LIMIT, || async { retired(&sim, &keys) }).await,
         "Ann's group chain is retired"
     );
+    // Let the storage tick deliver Cid's pending watch report before
+    // starting Bea's reattachment. Bea stays detached through the retire.
+    tokio::time::sleep(Duration::from_secs(1) + rekindle_netsim::latency::MESSAGE.max).await;
+    sim.quiesce().await;
     sim.fault(Fault::Detach {
         node: 1,
         detached: false,
     });
+    // Finish delivering the queued attachment levels before the new
+    // write can race their delivery in the network pump.
+    sim.quiesce().await;
     send(&nodes[0], &gid, "once more").await;
     let gap = || async {
         history(&nodes[1], &gid)

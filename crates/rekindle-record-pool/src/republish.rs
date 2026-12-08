@@ -46,7 +46,7 @@
 //!
 //! The republish is also where an identical re-push's landedness is
 //! checked (DHT1). Veilid answers `Ok(None)` for a set at consensus and for
-//! a fanout below it (fork `e1158844` `set_value.rs:306-308`; the
+//! a fanout below it (stock 0.5.8 `set_value.rs:306-308`; the
 //! `set_dht_value` doc: "a failed network fanout does not error"), and an
 //! identical value keeps its seq (`set_value.rs:353-366`), so the set's return
 //! and the local seq say nothing about whether that re-push reached the
@@ -87,16 +87,16 @@ use rekindle_records::port::{
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
-use super::{set_failed, RecordPool};
+use super::{set_failed, write::WriteMode, RecordPool};
 
 /// The first re-send's wait after the write.
 const FIRST: Duration = Duration::from_secs(60);
 /// The longest wait between two re-sends.
-const CAP: Duration = Duration::from_secs(30 * 60);
+const CAP: Duration = Duration::from_mins(30);
 /// How far ahead a due record's other entries join its round.
 const JOIN: Duration = Duration::from_secs(60);
 /// How long after the write re-sends go on.
-const WINDOW: Duration = Duration::from_secs(24 * 60 * 60);
+const WINDOW: Duration = Duration::from_hours(24);
 
 /// The wait before re-send `sent + 1`, after `sent` re-sends: 60 s,
 /// doubling, capped at 30 min.
@@ -160,12 +160,8 @@ impl RecordPool {
         data: Vec<u8>,
         writer: Option<WriterKey>,
     ) -> Result<SetOutcome, PortError> {
-        let (key, _) = self.lookup(id)?;
-        let outcome = self.set(id, subkey, data.clone(), writer.clone()).await?;
-        if matches!(outcome, SetOutcome::Landed | SetOutcome::Unchanged) {
-            self.republish_after(&key, subkey, data, writer);
-        }
-        Ok(outcome)
+        self.submit_write(id, subkey, data, writer, WriteMode::Republished)
+            .await
     }
 
     /// Re-send `data`, which just stored on `key`'s `subkey`, from 60 s on.
@@ -387,21 +383,55 @@ impl RecordPool {
     async fn resend(&self, key: &str, subkey: u32, data: Vec<u8>, writer: WriterKey) -> Resent {
         let key = key.to_owned();
         let cancelled = Arc::clone(&self.republish.cancelled);
+        let (Ok(stop), Some(pool)) = (self.write_stop(), self.this.upgrade()) else {
+            return Resent::Missed;
+        };
+        let state = self.record_writes(&key, subkey);
         let result = self
             .run("dht republish", move |backend| async move {
-                // Only the bytes our copy holds at its seq: any other value
-                // would be written at the next seq, over a newer write.
+                let mut history = state.history.lock().await;
+                history.wait(&stop).await?;
+                // Only resend the current local copy, after waiting for any
+                // active write that could replace it.
                 let local = backend.get(&key, subkey, false).await?;
-                if !local.is_some_and(|v| v.data == data && v.writer == writer.public) {
+                let Some(local) = local.filter(|v| v.data == data && v.writer == writer.public)
+                else {
                     return Ok(Resent::Superseded);
-                }
+                };
                 if cancelled.lock().contains(&(key.clone(), subkey)) {
                     return Ok(Resent::Superseded);
                 }
-                let settled = backend
-                    .set(&key, subkey, data.clone(), Some(&writer))
-                    .await?;
-                Ok(match settled {
+                let signer = Some(writer.public.as_str());
+                match history
+                    .confirm_timeout(&pool, &key, subkey, &data, signer)
+                    .await
+                {
+                    Ok(Some(outcome)) => {
+                        history.record_result(false, pool.write_random.as_ref());
+                        return Ok(if matches!(outcome, SetOutcome::Superseded(_)) {
+                            Resent::Superseded
+                        } else {
+                            Resent::Sent
+                        });
+                    }
+                    Ok(None) => {}
+                    Err(_) => {
+                        history.record_result(true, pool.write_random.as_ref());
+                        return Ok(Resent::Missed);
+                    }
+                }
+                if stop.is_cancelled() {
+                    return Ok(Resent::Missed);
+                }
+                history.forget_timeout(subkey);
+                let settled = backend.set(&key, subkey, data.clone(), Some(&writer)).await;
+                history.record_result(settled.is_err(), pool.write_random.as_ref());
+                if let Err(error) = &settled {
+                    if error.kind == rekindle_records::port::DhtErrorKind::Timeout {
+                        history.note_timeout(subkey, &data, signer, local.seq);
+                    }
+                }
+                Ok(match settled? {
                     Some(v) if v.data != data || v.writer != writer.public => Resent::Superseded,
                     _ => Resent::Sent,
                 })
@@ -409,6 +439,7 @@ impl RecordPool {
             .await;
         match result {
             Ok(resent) => resent,
+            Err(e) if e.kind == rekindle_records::port::DhtErrorKind::Timeout => Resent::Missed,
             Err(e) => match set_failed(&e) {
                 Ok(_) | Err(PortError::Unreachable(_) | PortError::Closed) => Resent::Missed,
                 Err(_) => Resent::Refused,

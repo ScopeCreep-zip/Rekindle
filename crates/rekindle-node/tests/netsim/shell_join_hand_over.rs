@@ -98,7 +98,7 @@ async fn a_shell_join_hands_the_records_to_the_shell() {
         link: String::new(),
     };
     let link = community.invite().await;
-    assert!(shell.0.lock().is_empty(), "{:?}", shell.0.lock());
+    assert_eq!(shell.0.lock().len(), 0, "{:?}", shell.0.lock());
     community.nodes[1]
         .ok(IpcRequest::Community(CommunityRequest::Lifecycle(
             LifecycleRequest::CommunityJoin { invite: link },

@@ -11,6 +11,8 @@
 //! check stops signing at once and is told to the user once a session.
 
 use rekindle_governance_runtime::event::GovernanceRuntimeEvent;
+use rekindle_governance_runtime::unlock_barrier::BarrierPhase;
+use rekindle_governance_runtime::watch_ring::{ring_successors, RING_K};
 use rekindle_governance_runtime::{GovernanceRuntimeDeps, GovernanceRuntimeError};
 use rekindle_records::port::OpenIntent;
 use rekindle_transport::broadcast::dht_writes::{self, LeaseId};
@@ -81,15 +83,11 @@ impl HostGovernance {
                 return;
             }
         };
-        // A refused watch stays set in the pool, which re-arms it (D4).
-        if let Err(e) = dht_writes::watch_leased(node, lease, &[GOV_HEAD]).await {
-            tracing::debug!(community_id, record, error = %e, "own record watch not yet set");
-        }
         let surplus: Option<LeaseId> = {
             let mut map = self.ctx.communities.map().write();
             match map.get_mut(community_id) {
                 Some(c) if c.own_record_watch.is_none() => {
-                    c.own_record_watch = Some((record, lease));
+                    c.own_record_watch = Some((record.clone(), lease));
                     None
                 }
                 _ => Some(lease),
@@ -97,6 +95,11 @@ impl HostGovernance {
         };
         if let Some(lease) = surplus {
             dht_writes::release(node, lease).await;
+            return;
+        }
+        // A refused watch stays set in the pool, which re-arms it (D4).
+        if let Err(e) = dht_writes::watch_leased(node, lease, &[GOV_HEAD]).await {
+            tracing::debug!(community_id, record, error = %e, "own record watch not yet set");
         }
     }
 
@@ -173,7 +176,38 @@ impl HostGovernance {
         )
         .await
         {
-            Ok(()) => {}
+            Ok(Some(fact)) => {
+                let barrier = self.ctx.communities.unlock_barriers().of(community_id);
+                match barrier.phase() {
+                    BarrierPhase::Restored(_) => return,
+                    BarrierPhase::Passed => {}
+                    BarrierPhase::CatchingUp => {
+                        // A known ring must answer before a catching-up
+                        // device can finish its unlock barrier.
+                        let solo = self.me_in(community_id).is_some_and(|me| {
+                            self.governance_state_impl(community_id)
+                                .is_some_and(|state| {
+                                    ring_successors(community_id, &state, &me, RING_K).is_empty()
+                                })
+                        });
+                        if !solo {
+                            barrier.poke();
+                            return;
+                        }
+                    }
+                }
+                let previous_route = self
+                    .own_route_keys(community_id)
+                    .ok()
+                    .map(|keys| keys.record);
+                barrier.complete(Some(BarrierPhase::Restored(fact)));
+                self.update_route_publication(community_id, previous_route.as_deref());
+                if let Some(view) = barrier.view() {
+                    self.emit_catch_up(community_id, view);
+                }
+                self.raise_re_enrol().await;
+            }
+            Ok(None) => {}
             Err(GovernanceRuntimeError::OwnKeyRetired { .. }) => {
                 self.note_retirement_after_rebuild(community_id);
             }

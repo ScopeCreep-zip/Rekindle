@@ -210,7 +210,10 @@ fn a_status_opens_under_the_friends_key_only() {
     change(&seal(&PresenceKey::new(1, [4; 32]), "alice", 2, &offline).unwrap());
     change(&seal(&key, "alice", 4, &offline).unwrap());
     change(&seal(&key, "bob", 2, &offline).unwrap());
-    assert!(deps.state.lock().calls_set_offline.is_empty());
+    assert_eq!(
+        deps.state.lock().calls_set_offline,
+        [] as [(std::string::String, i64); 0]
+    );
     change(&seal(&key, "alice", 2, &offline).unwrap());
     assert_eq!(deps.state.lock().calls_set_offline.len(), 1);
 }
@@ -228,8 +231,9 @@ async fn watching_a_friend_holds_the_watch_and_reads_presence_once() {
         .await
         .unwrap()
         .expect("the record opened");
-    assert!(
-        deps.state.lock().calls_fetch_subkey.is_empty(),
+    assert_eq!(
+        deps.state.lock().calls_fetch_subkey.len(),
+        0,
         "the watch itself reads nothing"
     );
     presence_read.await;
@@ -338,8 +342,9 @@ async fn a_status_that_arrived_before_the_key_is_shown_once_the_key_lands() {
         .unwrap()
         .expect("the record opened")
         .await;
-    assert!(
-        deps.state.lock().calls_set_status.is_empty(),
+    assert_eq!(
+        deps.state.lock().calls_set_status.len(),
+        0,
         "no key yet: nothing is shown"
     );
     deps.state

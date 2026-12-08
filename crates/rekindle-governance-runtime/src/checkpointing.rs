@@ -15,6 +15,9 @@ use rekindle_types::governance::{Checkpoint, OpRef};
 use rekindle_types::id::PseudonymKey;
 use rekindle_types::key_format::vld0_key_bytes;
 
+use tokio::time::Instant;
+
+use crate::anti_entropy::SWEEP_PERIOD;
 use crate::deps::GovernanceRuntimeDeps;
 use crate::error::GovernanceRuntimeError;
 use crate::op_log::{frontier_refs, op_record, verify_held_with};
@@ -22,9 +25,9 @@ use crate::op_log::{frontier_refs, op_record, verify_held_with};
 /// One community's local trigger clocks, kept by the caller between ticks.
 #[derive(Debug, Default)]
 pub struct CheckpointClock {
-    /// The op count at the last tick: unchanged means one `SWEEP_PERIOD`
-    /// passed with no newer op.
-    ops_seen: Option<usize>,
+    /// When we first observed the current op count. A sweep delayed by DHT
+    /// work can finish immediately before the next scheduled sweep.
+    ops_seen: Option<(usize, Instant)>,
     /// Our latest endorsement (height, round) and whether it was already
     /// ours at the previous tick (true once we wrote it), so at this tick
     /// it has waited one `SWEEP_PERIOD`.
@@ -69,7 +72,14 @@ pub async fn tick<D: GovernanceRuntimeDeps>(
         community_id,
         &deps.op_store().governance_ops(community_id).await?,
     );
-    let quiet = clock.ops_seen.replace(set.ops.len()) == Some(set.ops.len());
+    let now = Instant::now();
+    let quiet = match clock.ops_seen {
+        Some((count, since)) if count == set.ops.len() => now.duration_since(since) >= SWEEP_PERIOD,
+        _ => {
+            clock.ops_seen = Some((set.ops.len(), now));
+            false
+        }
+    };
     let outcome = merge_outcome(&cert, &set.ops);
     let replay = Replay {
         cert: &cert,

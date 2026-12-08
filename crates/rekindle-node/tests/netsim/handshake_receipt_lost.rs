@@ -28,7 +28,7 @@ use crate::pair::{accept, is_accepted_friend, key, talk, LIMIT};
 
 /// How long the lost receipts go on after the rotation: many re-sends,
 /// well inside Ann's cooldown for Rae.
-const AFTER_ROTATION: Duration = Duration::from_secs(30 * 60);
+const AFTER_ROTATION: Duration = Duration::from_mins(30);
 
 /// The rows of `from`'s requests that `node` holds.
 async fn requests_from(node: &SimNode, from: &str) -> usize {

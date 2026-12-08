@@ -11,14 +11,14 @@ workspace = true
 
 [dependencies]
 rekindle-types = { path = "../rekindle-types" }
-zeroize = "1"
+zeroize = "1.9.0"
 # Tier 5 (downward edge). Reuses `parse_and_classify_row` — the W26
 # signature verify + ban filter that decides whether a registry row
 # represents a real member — so slot reclamation and presence polling
 # cannot drift on what "occupied" means.
-async-trait = "0.1"
-base64 = "0.22"
-blake3 = "1"
+async-trait = "0.1.92"
+base64 = "0.23.1"
+blake3 = "1.8.7"
 futures = { workspace = true }
 hex = { workspace = true }
 parking_lot = { workspace = true }
@@ -39,7 +39,7 @@ tracing = { workspace = true }
 
 [dev-dependencies]
 # The member record's writes driven through a real pool (plan VU1).
-mockall = "0.13"
+mockall = "0.15"
 rekindle-governance = { path = "../rekindle-governance", features = [ "fixture" ] }
 rekindle-record-pool = { path = "../rekindle-record-pool", features = [ "test-support" ] }
 rekindle-types = { path = "../rekindle-types", features = [ "fixture" ] }

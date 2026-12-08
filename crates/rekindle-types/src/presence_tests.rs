@@ -60,7 +60,7 @@ fn default_presence_is_online() {
     let p = MemberPresence::default();
     assert_eq!(p.status, "online");
     assert!(!p.in_call);
-    assert!(p.route_blob.is_empty());
+    assert_eq!(p.route_blob.len(), 0);
     assert_eq!(p.session.status, SessionStatus::Online);
     assert!(p.session.location.is_none());
     assert!(p.session_extras_encrypted.is_none());

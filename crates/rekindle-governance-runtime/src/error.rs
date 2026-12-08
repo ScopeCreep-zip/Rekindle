@@ -208,7 +208,7 @@ pub enum GovernanceRuntimeError {
     /// the invite: the join may be tried again once the op is on the
     /// network.
     #[error(
-        "This community's history is incomplete on the network (the op at seq {author_seq} of member record {author_record} cannot be fetched); try again later."
+        "This community's history is incomplete on the network (an op at seq {author_seq} cannot be fetched); try again later."
     )]
     HistoryIncomplete {
         author_record: String,

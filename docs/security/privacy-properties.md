@@ -48,18 +48,15 @@ into Veilid.
 | ----------- | --------- | ----------- | ------------------ |
 | 0 (`Unsafe`) | ~50 ms | None — sender's node id visible to the first relay | **Never** (also gated behind veilid-core's `footgun` feature, which we do not enable) |
 | 1 | ~100 ms | One relay links both ends — not real anonymity | No |
-| 2 | ~150 ms | No single node knows both ends | No |
-| 3 (`ANONYMITY_HOP_FLOOR`) | ~200 ms | Strong — Tor-class | **Every path** |
+| 2 | ~150 ms | No single node knows both ends | Veilid's own automatic pool |
+| 3 (`ANONYMITY_HOP_FLOOR`) | ~200 ms | Strong — Tor-class | App receive routes |
+| 4 (`MAX_ROUTE_HOP_COUNT`) | Network-dependent | Above the three-hop floor | App-originated safety routes |
 
-Rekindle routes **every** traffic type — voice and video included —
-through a 3-hop Tor-class `SafetySelection::Safe` route. `hop_count` is
-a single uniform anonymity floor (`rekindle_types::config::ANONYMITY_HOP_FLOOR`),
-never lowered per traffic type; the transport builder clamps any
-configured value up to it. Voice keeps `LowLatency` stability — the
-lowest-latency variant *within* the anonymous floor — rather than
-exposing the sender's identity for speed. A single relay (1 hop) already
-links both call ends, so it is not an acceptable floor on a
-vulnerable-user platform.
+Rekindle requests four hops from Veilid's `SafetySelection::Safe` pool
+for each type of app-originated traffic, including voice and video. Voice
+uses `LowLatency` stability at the same depth. For a reply to an
+incoming private-routed call, Veilid derives its safety selection from
+the route the call arrived on.
 
 ### 1.3 Receiver anonymity (private routes)
 
@@ -76,14 +73,15 @@ receiver is the route's **depth**:
 - At **1 hop** those are the same node: every caller holding our blob
   can name the one node that knows our IP. This is Tor's
   "NonAnonymous" single-onion configuration.
-- At **3 hops** the blob names only the entry; locating the owner needs
-  all three hops or end-to-end correlation across them.
+- At **3 hops** the blob names only the entry, which is separated from
+  the relay adjacent to the owner.
 
-**Today Rekindle's inbound routes are 1 hop** (Veilid's
-`default_route_hop_count`). The target, plan Phase RH, is 3 hops on
-both route classes, set per route through `PrivateSpec.hop_count`,
-with the hop adjacent to us pinned so loss alone never redraws it
-(threat model L2).
+General, Media, and relay-offer routes each request three hops through
+`PrivateSpec.hop_count`. Veilid matches hop depth exactly for ordinary
+safety selection. A receive route stays outside the two- and four-hop
+cells when Veilid clears its publication flag. Rekindle limits how often a
+route can be replaced through the persisted new-route budget (threat
+model L2). These routes can share relay nodes.
 
 Routes expire (~120 s of inactivity); the presence service periodically
 refreshes route blobs in the registry, which doubles as a liveness

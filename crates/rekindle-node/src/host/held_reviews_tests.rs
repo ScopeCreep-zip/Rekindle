@@ -66,7 +66,7 @@ async fn a_held_review_is_handed_to_a_later_subscriber_until_it_is_resolved() {
     for commit in [true, false] {
         let dir = tempfile::tempdir().unwrap();
         let (host, _ann, bob) = ann_and_bob(&dir).await;
-        assert!(held(&host).is_empty(), "nothing held yet");
+        assert_eq!(held(&host).len(), 0, "nothing held yet");
 
         let (first, hold_id) = raise(&host, &bob).await;
         assert_eq!(hold_id, Some(first), "the live event names its hold");
@@ -83,7 +83,7 @@ async fn a_held_review_is_handed_to_a_later_subscriber_until_it_is_resolved() {
         };
         let answer = host.call(Caller::shell(), answer).await;
         assert!(!matches!(answer, IpcResponse::Error { .. }), "{answer:?}");
-        assert!(held(&host).is_empty(), "resolved (commit: {commit})");
+        assert_eq!(held(&host).len(), 0, "resolved (commit: {commit})");
         assert!(!host.holds_review(first, first));
     }
 }
@@ -98,5 +98,5 @@ async fn the_lock_drops_the_held_set() {
         host.call(Caller::shell(), IpcRequest::Lock).await,
         IpcResponse::Ok { .. }
     ));
-    assert!(held(&host).is_empty());
+    assert_eq!(held(&host).len(), 0);
 }

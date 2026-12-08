@@ -27,7 +27,7 @@ async fn a_channel_post_stream_settles_from_its_write_settle() {
         .unwrap();
     assert_eq!(failed.len(), 1);
     let s = o.deps().store.lock();
-    assert!(s.rows.is_empty());
+    assert_eq!(s.rows.len(), 0);
     let states: Vec<_> = s.settled.iter().map(|e| (e.2.as_str(), e.3)).collect();
     assert_eq!(
         states,
