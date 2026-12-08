@@ -259,31 +259,93 @@ fn project_locks(root: &Path) -> Result<Vec<ProjectLock>> {
         .collect()
 }
 
-fn write_ignores(root: &Path, stock: &Lock) -> Result<()> {
+/// The first release outside `version`'s Cargo-compatible line, or `None` for
+/// a `0.0.z` release, whose line holds that release alone.
+fn next_line(version: &semver::Version) -> Option<semver::Version> {
+    match (version.major, version.minor) {
+        (0, 0) => None,
+        (0, minor) => Some(semver::Version::new(0, minor + 1, 0)),
+        (major, _) => Some(semver::Version::new(major + 1, 0, 0)),
+    }
+}
+
+/// One Dependabot ignore: a dependency only Veilid's graph reaches is ignored
+/// outright; a dependency Rekindle also declares keeps its major updates and
+/// loses only the releases above the version Veilid's graph resolves to in its
+/// compatible line (a recorded deviation's resolved version included).
+enum Ignore<'a> {
+    All(&'a str),
+    Above(&'a str, BTreeSet<semver::Version>),
+}
+
+fn render(ignores: &[Ignore<'_>]) -> Result<String> {
     use std::fmt::Write as _;
+    let mut block = String::from("\n");
+    for ignore in ignores {
+        match ignore {
+            Ignore::All(name) => writeln!(block, "      - dependency-name: \"{name}\"")?,
+            Ignore::Above(name, versions) => {
+                let ranges: Vec<_> = versions
+                    .iter()
+                    .filter_map(|v| next_line(v).map(|end| format!("\">{v}, <{end}\"")))
+                    .collect();
+                if !ranges.is_empty() {
+                    writeln!(block, "      - dependency-name: \"{name}\"")?;
+                    writeln!(block, "        versions: [{}]", ranges.join(", "))?;
+                }
+            }
+        }
+    }
+    Ok(block)
+}
+
+/// The generated block between the markers, from the root lock (the one
+/// Dependabot updates) and both workspaces' declarations.
+fn expected_ignores(root: &Path, stock: &Lock) -> Result<String> {
     let locks = project_locks(root)?;
     let packaged: BTreeSet<_> = stock.package.iter().map(|p| p.name.as_str()).collect();
     let active = active_names(&locks);
     let declared = crate::dependency_freshness::rust_declarations(root)?;
     let direct: BTreeSet<_> = declared.keys().map(|(name, _)| name.as_str()).collect();
-    let names: BTreeSet<_> = locks[0]
-        .1
+    let (_, lock, reached) = &locks[0];
+    let names: BTreeSet<_> = lock
         .package
         .iter()
         .map(|p| p.name.as_str())
-        .filter(|name| packaged.contains(name) && active.contains(name) && !direct.contains(name))
+        .filter(|name| packaged.contains(name) && active.contains(name))
         .collect();
-    let config = read(root, DEPENDABOT)?;
+    let ignores: Vec<_> = names
+        .into_iter()
+        .map(|name| {
+            if !direct.contains(name) {
+                return Ok(Ignore::All(name));
+            }
+            let versions = reached
+                .iter()
+                .map(|&index| &lock.package[index])
+                .filter(|pkg| pkg.name == name)
+                .map(|pkg| semver::Version::parse(&pkg.version))
+                .collect::<Result<_, _>>()?;
+            Ok(Ignore::Above(name, versions))
+        })
+        .collect::<Result<_>>()?;
+    render(&ignores)
+}
+
+fn split_ignores(config: &str) -> Result<(&str, &str, &str)> {
     let (before, rest) = config
         .split_once(BEGIN)
         .context("missing Dependabot begin marker")?;
-    let (_, after) = rest
+    let (block, after) = rest
         .split_once(END)
         .context("missing Dependabot end marker")?;
-    let mut expected = String::from("\n");
-    for name in names {
-        writeln!(expected, "      - dependency-name: \"{name}\"")?;
-    }
+    Ok((before, block, after))
+}
+
+pub(crate) fn generate_ignores(root: &Path) -> Result<()> {
+    let expected = expected_ignores(root, &reference(root)?)?;
+    let config = read(root, DEPENDABOT)?;
+    let (before, _, after) = split_ignores(&config)?;
     std::fs::write(
         root.join(DEPENDABOT),
         format!("{before}{BEGIN}{expected}{END}{after}"),
@@ -291,8 +353,19 @@ fn write_ignores(root: &Path, stock: &Lock) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn generate_ignores(root: &Path) -> Result<()> {
-    write_ignores(root, &reference(root)?)
+/// Fail when the Dependabot block differs from what the locks generate.
+pub(crate) fn check_ignores(root: &Path) -> Result<()> {
+    let expected = expected_ignores(root, &reference(root)?)?;
+    compare_ignores(&read(root, DEPENDABOT)?, &expected)
+}
+
+fn compare_ignores(config: &str, expected: &str) -> Result<()> {
+    let (_, block, _) = split_ignores(config)?;
+    ensure!(
+        block == expected,
+        "{DEPENDABOT}: the veilid-parity ignores are stale; run `cargo xtask gen-veilid-ignores`"
+    );
+    Ok(())
 }
 
 #[cfg(test)]
