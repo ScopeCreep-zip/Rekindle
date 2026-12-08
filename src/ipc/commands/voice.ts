@@ -1,5 +1,11 @@
-import { invoke } from "../invoke";
-import type { ActiveCall, AudioDevices, MissedCallRow } from "./types";
+import { hostInvoke, invoke } from "../invoke";
+import type {
+  ActiveCall,
+  AudioDevices,
+  MediaDeviceChoice,
+  MediaDevicePreferences,
+  MissedCallRow,
+} from "./types";
 
 export const voiceCommands = {
   // Voice
@@ -60,9 +66,11 @@ export const voiceCommands = {
       targetPseudonym,
       deafened,
     }),
+  getMediaDevicePreferences: () =>
+    hostInvoke<MediaDevicePreferences>("get_media_device_preferences"),
+  setMediaDevice: (choice: MediaDeviceChoice) =>
+    hostInvoke<MediaDevicePreferences>("set_media_device", { choice }),
   listAudioDevices: () => invoke<AudioDevices>("list_audio_devices"),
-  setAudioDevices: (inputDevice: string | null, outputDevice: string | null) =>
-    invoke<void>("set_audio_devices", { inputDevice, outputDevice }),
   /** Save the input channels to capture on `device` (0-based; [] = all). */
   setInputChannels: (device: string, channels: number[]) =>
     invoke<void>("set_input_channels", { device, channels }),

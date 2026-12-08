@@ -110,6 +110,8 @@ pub(crate) const TAURI_ACCOUNT_ROWS: &[(&str, Option<IntentKind>)] = &[
     ),
     ("list_push_relay_registrations", None),
     ("get_preferences", None),
+    ("get_media_device_preferences", None),
+    ("set_media_device", Some(IntentKind::SetPreferences)),
     ("set_preferences", Some(IntentKind::SetPreferences)),
     ("check_for_updates", None),
     ("show_buddy_list", None),

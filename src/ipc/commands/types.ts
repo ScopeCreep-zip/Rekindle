@@ -256,6 +256,16 @@ export interface Preferences {
   keepActivityLog: boolean;
 }
 
+export type MediaDeviceChoice =
+  | { input: { id: string | null } }
+  | { output: { id: string | null } }
+  | { camera: { id: string | null; label: string | null } };
+
+export type MediaDevicePreferences = Pick<
+  Preferences,
+  "inputDevice" | "outputDevice" | "inputChannels" | "videoDeviceId" | "videoDeviceLabel"
+>;
+
 /** What a feed entry says (`rekindle_types::activity::ActivityKind`). */
 export type ActivityKind =
   | { type: "startedGame"; data: { friend: string; gameId: number; server: string | null } }

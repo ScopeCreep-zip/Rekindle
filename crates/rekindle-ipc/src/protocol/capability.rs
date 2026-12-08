@@ -218,6 +218,8 @@ impl IpcRequest {
             | Self::SetAutoAway { .. }
             // And whether we keep a log of what friends did.
             | Self::SetKeepActivityLog { .. }
+            | Self::MediaDevicesGet
+            | Self::SetMediaDevice { .. }
             | Self::GameHide { .. }
             | Self::GameUnhide { .. }
             | Self::ProfileSetAvatar { .. }

@@ -63,6 +63,14 @@ impl From<&PolicyFieldCmd> for PresencePolicyField {
 /// The identity's settings.
 #[derive(Subcommand)]
 pub enum SettingsCmd {
+    /// Read the saved audio input, audio output and camera.
+    MediaDevices,
+    /// Select an audio input by device ID. Omit the ID for system default.
+    InputDevice { id: Option<String> },
+    /// Select an audio output by device ID. Omit the ID for system default.
+    OutputDevice { id: Option<String> },
+    /// Select a camera by label. Omit the label for system default.
+    Camera { label: Option<String> },
     /// DM read receipts: friends see what we read only when both sides turn
     /// them on, and never while we are Invisible (off by default).
     ReadReceipts {

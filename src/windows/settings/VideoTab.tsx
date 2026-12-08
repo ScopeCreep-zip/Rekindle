@@ -1,8 +1,7 @@
 import { type Component, createSignal, onMount, Show } from "solid-js";
-import FormField from "../../components/common/FormField";
-import SettingsSelect from "../../components/common/SettingsSelect";
+import DeviceRadioGroup from "../../components/common/DeviceRadioGroup";
+import { useMediaDevicePreferences } from "../../hooks/useMediaDevicePreferences";
 import { commands } from "../../ipc/commands";
-import { setSettingsState, settingsState } from "../../stores/settings.store";
 
 /** One camera choice: the webview deviceId when the webview path lists
  *  it, and the label both paths resolve by. */
@@ -12,11 +11,7 @@ interface CameraOption {
 }
 
 const VideoTab: Component = () => {
-  // Plan §Failure 2 — the persisted selection lives on
-  // `settingsState.selectedVideoDeviceId/Label` and on
-  // `Preferences.videoDeviceId/videoDeviceLabel`. The LABEL is the
-  // stable key — WebKit deviceIds are origin/data-store salted and
-  // rotate across reinstalls.
+  const media = useMediaDevicePreferences();
   const [cameras, setCameras] = createSignal<CameraOption[]>([]);
   const [videoEnumError, setVideoEnumError] = createSignal<string | null>(null);
   const [native, setNative] = createSignal(false);
@@ -81,54 +76,55 @@ const VideoTab: Component = () => {
     }
   }
 
-  onMount(() => {
-    void refreshDevices();
-    commands
-      .getPreferences()
-      .then((prefs) => {
-        setSettingsState("selectedVideoDeviceId", prefs.videoDeviceId);
-        setSettingsState("selectedVideoDeviceLabel", prefs.videoDeviceLabel);
-      })
-      .catch((e) => {
-        console.error("Failed to load video preferences:", e);
-      });
-  });
+  onMount(() => void refreshDevices());
 
-  // The backend saves the choice and moves a running camera to it.
-  function choose(option: CameraOption | null): void {
-    setSettingsState("selectedVideoDeviceId", option?.deviceId ?? null);
-    setSettingsState("selectedVideoDeviceLabel", option?.label ?? null);
-    commands.setVideoDevice(option?.deviceId ?? null, option?.label ?? null).catch((e) => {
-      console.error("Failed to set the camera:", e);
+  /** The option key: deviceId on the webview path, label on native. */
+  const keyOf = (option: CameraOption): string =>
+    option.deviceId === null ? `label:${option.label}` : `id:${option.deviceId}`;
+  const choices = () => [...new Map(cameras().map((camera) => [keyOf(camera), camera])).values()];
+
+  function choose(key: string): void {
+    const camera = choices().find((c) => keyOf(c) === key);
+    if (key !== "" && !camera) return;
+    void media.select({
+      camera: {
+        id: camera?.deviceId ?? null,
+        label: camera?.label ?? null,
+      },
     });
   }
 
-  /** The option key: deviceId on the webview path, label on native. */
-  const keyOf = (option: CameraOption): string => option.deviceId ?? `label:${option.label}`;
-
-  const selectedKey = (): string => {
-    const id = settingsState.selectedVideoDeviceId;
-    const label = settingsState.selectedVideoDeviceLabel;
-    const match = cameras().find(
-      (c) => (id !== null && c.deviceId === id) || (label !== null && c.label === label)
-    );
-    return match ? keyOf(match) : "";
+  const selectedKey = (id: string | null, label: string | null): string => {
+    if (id === null && label === null) return "";
+    const match =
+      choices().find((c) => id !== null && c.deviceId === id) ??
+      choices().find((c) => c.label === label);
+    return match ? keyOf(match) : "saved";
   };
 
   return (
     <>
       <div class="settings-section-title">Camera</div>
-      <FormField label="Camera Device" labelId="settings-camera-label">
-        <SettingsSelect
-          labelledBy="settings-camera-label"
-          value={selectedKey()}
-          onChange={(key) => choose(cameras().find((c) => keyOf(c) === key) ?? null)}
-          options={[
-            { value: "", label: "System Default" },
-            ...cameras().map((c) => ({ value: keyOf(c), label: c.label })),
-          ]}
-        />
-      </FormField>
+      <Show when={media.error()}>
+        {(text) => (
+          <div class="settings-hint" role="alert">
+            {text()}
+          </div>
+        )}
+      </Show>
+      <Show when={media.preferences()}>
+        {(prefs) => (
+          <DeviceRadioGroup
+            id="settings-camera-label"
+            label="Camera Device"
+            selected={selectedKey(prefs().videoDeviceId, prefs().videoDeviceLabel)}
+            selectedLabel={prefs().videoDeviceLabel ?? prefs().videoDeviceId ?? undefined}
+            devices={choices().map((c) => ({ value: keyOf(c), label: c.label }))}
+            busy={media.busy()}
+            choose={choose}
+          />
+        )}
+      </Show>
       <Show when={cameras().length === 0 || videoEnumError()}>
         <button type="button" class="form-button" onClick={() => void refreshDevices()}>
           Request camera access / refresh devices

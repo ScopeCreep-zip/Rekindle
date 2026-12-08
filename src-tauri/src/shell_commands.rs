@@ -2,9 +2,9 @@
 //! `invoke.rs` is in exactly one table. `HOST_CALLS` reach the Host through
 //! `HostApi` (`host_call::call`); `SHELL_LOCAL` is the shell's own (windows,
 //! the tray, OS dialogs, the OS opener and launcher, deep-link reception,
-//! autostart, the event subscription); `PENDING_PORT` names the step that
-//! moves each remaining command onto the Host. F1 requires `PENDING_PORT`
-//! empty. The test below keeps the tables true to `invoke.rs` and the
+//! autostart, the event subscription); `PENDING_PORT` (in `pending`) names
+//! the step that moves each remaining command onto the Host. F1 requires
+//! `PENDING_PORT` empty. The test below keeps the tables true to `invoke.rs` and the
 //! command table.
 
 mod shell_local;
@@ -153,6 +153,11 @@ pub const HOST_CALLS: &[(&str, HostCall)] = &[
     ("set_avatar", HostCall::Request("ProfileSetAvatar")),
     ("get_avatar", HostCall::Request("AvatarGet")),
     ("get_skin", HostCall::Request("SkinGet")),
+    (
+        "get_media_device_preferences",
+        HostCall::Request("MediaDevicesGet"),
+    ),
+    ("set_media_device", HostCall::Request("SetMediaDevice")),
     ("list_skins", HostCall::Request("SkinList")),
     ("import_skin", HostCall::Request("SkinImport")),
     ("remove_skin", HostCall::Request("SkinRemove")),
@@ -473,111 +478,8 @@ pub const HOST_CALLS: &[(&str, HostCall)] = &[
     ("list_expressions", HostCall::Request("Expressions")),
 ];
 
-/// `(Tauri command, the step that ports it)`.
-pub const PENDING_PORT: &[(&str, &str)] = &[
-    // E2.6 — the SMPL group-DM path (E2.3 deleted its 1:1 half) is replaced
-    // by the group DM requests.
-    // E3.1 — communities.
-    ("rotate_mek", "E3.5"),
-    // Search reads both histories: it moves with the last of them.
-    // E3.2 — plate gates.
-    ("expand_community_segment", "E3.2"),
-    // E4.1 — voice, calls, video.
-    ("accept_dm_call", "E4.1"),
-    ("accept_group_call", "E4.1"),
-    ("decline_dm_call", "E4.1"),
-    ("decline_group_call", "E4.1"),
-    ("dm_peer_video_decode_codecs", "E4.1"),
-    ("end_dm_call", "E4.1"),
-    ("end_group_call", "E4.1"),
-    ("get_active_call", "E4.1"),
-    ("get_missed_calls", "E4.1"),
-    ("mute_caller_temp", "E4.1"),
-    ("send_call_media_state", "E4.1"),
-    ("send_call_reaction", "E4.1"),
-    ("start_dm_call", "E4.1"),
-    ("start_group_call", "E4.1"),
-    ("get_stage_hand_raises", "E4.1"),
-    ("join_voice_channel", "E4.1"),
-    ("leave_voice", "E4.1"),
-    ("list_audio_devices", "E4.1"),
-    ("request_to_speak", "E4.1"),
-    ("respond_to_speak_request", "E4.1"),
-    ("server_deafen_member", "E4.1"),
-    ("server_mute_member", "E4.1"),
-    ("set_audio_devices", "E4.1"),
-    ("set_deafen", "E4.1"),
-    ("set_input_channels", "E4.1"),
-    ("set_mute", "E4.1"),
-    ("set_voice_mode", "E4.1"),
-    ("play_soundboard", "E4.1"),
-    ("upload_soundboard_sound", "E4.1"),
-    ("register_dm_video_channel", "E4.1"),
-    ("unregister_dm_video_channel", "E4.1"),
-    ("send_dm_video_frame", "E4.1"),
-    ("register_community_video_channel", "E4.1"),
-    ("unregister_community_video_channel", "E4.1"),
-    ("send_video_frame", "E4.1"),
-    ("send_video_keyframe_request", "E4.1"),
-    ("default_media_capabilities", "E4.1"),
-    ("derive_video_stream_id", "E4.1"),
-    ("force_native_keyframes", "E4.1"),
-    ("list_native_video_devices", "E4.1"),
-    ("native_video_active", "E4.1"),
-    ("native_video_capture_available", "E4.1"),
-    ("notify_video_topology_change", "E4.1"),
-    ("register_native_preview_channel", "E4.1"),
-    ("unregister_native_preview_channel", "E4.1"),
-    ("report_local_video_capabilities", "E4.1"),
-    ("report_media_capture_error", "E4.1"),
-    ("report_video_decoder_status", "E4.1"),
-    ("report_video_encoder_status", "E4.1"),
-    ("report_video_render_facts", "E4.1"),
-    ("set_video_device", "E4.1"),
-    ("start_native_video", "E4.1"),
-    ("stop_native_video", "E4.1"),
-    // E5.1 — link previews.
-    ("fetch_link_preview", "E5.1"),
-    ("get_link_previews_enabled", "E5.1"),
-    ("set_link_previews_enabled", "E5.1"),
-    // E5.2 — sync, relays, notification prefs, analytics, diagnostics.
-    ("ensure_personal_sync_record", "E5.2"),
-    ("read_paired_devices", "E5.2"),
-    ("write_paired_devices", "E5.2"),
-    ("read_sync_manifest", "E5.2"),
-    ("write_sync_manifest", "E5.2"),
-    ("read_sync_preferences", "E5.2"),
-    ("write_sync_preferences", "E5.2"),
-    ("run_background_sync", "E5.2"),
-    ("list_received_relay_offers", "E5.2"),
-    ("list_volunteered_relay_friends", "E5.2"),
-    ("revoke_relay", "E5.2"),
-    ("volunteer_relay", "E5.2"),
-    ("list_push_relay_registrations", "E5.2"),
-    ("register_with_push_relay", "E5.2"),
-    ("unregister_with_push_relay", "E5.2"),
-    ("set_channel_notification_level", "E5.2"),
-    ("get_do_not_disturb", "E5.2"),
-    ("set_do_not_disturb", "E5.2"),
-    ("get_notification_sound", "E5.2"),
-    ("set_notification_sound", "E5.2"),
-    ("get_quiet_hours", "E5.2"),
-    ("set_quiet_hours", "E5.2"),
-    ("get_community_analytics", "E5.2"),
-    ("debug_gossip_state", "E5.2"),
-    ("vault_diagnostics", "E5.2"),
-    // E5.3 — pairing.
-    ("accept_pairing_code", "E5.3"),
-    ("generate_pairing_qr_svg", "E5.3"),
-    ("start_pairing_session", "E5.3"),
-    // E5.7 — the transport handler owns attachment state.
-    ("get_network_status", "E5.7"),
-    // E6.8 — preferences.
-    ("get_preferences", "E6.8"),
-    ("set_preferences", "E6.8"),
-    // E7.4 — the updater.
-    ("check_for_updates", "E7.4"),
-];
+#[path = "shell_commands_pending.rs"]
+pub mod pending;
 
 /// The `generate_handler!` parser `build.rs` and the capability test use.
 #[cfg(test)]

@@ -286,6 +286,12 @@ pub(super) fn request_samples() -> Vec<IpcRequest> {
         AgentRevoke { name: "name".into() },
         PolicyReload,
         PermissionCatalogue,
+        MediaDevicesGet,
+        SetMediaDevice {
+            choice: rekindle_types::preferences::MediaDeviceChoice::Input {
+                id: Some("mic".into()),
+            },
+        },
         #[cfg(all(feature = "webdriver-test", debug_assertions))]
         WebdriverPostSkippingLocalPermission {
             channel: "channel".into(),

@@ -15,11 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use super::message::AgentType;
 use rekindle_types::passphrase::Passphrase;
-
-// ── Subscription filter (re-exported from rekindle-types) ──────────────
-pub use rekindle_types::subscription_events::{
-    EventCategory, SubscriptionFilter, MAX_FILTERS_PER_CONNECTION,
-};
+use rekindle_types::preferences::MediaDeviceChoice;
 
 // ── IPC Request ─────────────────────────────────────────────────────────
 
@@ -568,6 +564,11 @@ pub enum IpcRequest {
     WebdriverHoldGovernanceOps { community: String },
     #[cfg(all(feature = "webdriver-test", debug_assertions))]
     WebdriverReleaseGovernanceOps { community: String },
+
+    /// Read the saved media device selections.
+    MediaDevicesGet,
+    /// Set one local capture or playback preference.
+    SetMediaDevice { choice: MediaDeviceChoice },
 }
 
 mod capability;
@@ -582,17 +583,5 @@ mod transfer;
 #[cfg(test)]
 mod variant_names;
 
-pub use capability::AgentCapability;
-pub use community::{
-    ActivityRequest, AuditRequest, ChannelMessageRequest, ChannelRequest, CommunityRequest,
-    ExpressionRequest, LifecycleRequest, MemberRequest, PinRequest, RichRequest, SettingsRequest,
-    UnreadRequest,
-};
-pub use group_dm::GroupDmRequest;
-pub use lane::Lane;
-pub use lobby::LobbyRequest;
-pub use rekindle_types::dto::infoview::InfoviewSubject;
-pub use servers::ServersRequest;
-pub use transfer::TransferRequest;
-
-pub use response::{BusPayload, IpcResponse};
+mod exports;
+pub use exports::*;
