@@ -252,6 +252,37 @@ fn every_served_budget_is_the_body_its_floor_was_decided_from() {
         let budget = shell.reflow.as_ref().unwrap().budget.clone().unwrap();
         let need = super::usable_height(&flow, shell.window, shell.floor_width);
         let held = i32::from(budget.height) + 2 * flow.inset();
+        // The shortfall lands in the content row and nowhere else: the
+        // row holds the content minimum with its padding, and the body's
+        // overhead (its padding and the gaps between rows) is the flow's.
+        use rekindle_types::dto::skin_reflow::ReflowSection;
+        let (_, content_h) = crate::shape::content_minimum(shell.window);
+        let row = |rows: &[(ReflowSection, i32)]| {
+            rows.iter()
+                .find(|r| r.0 == ReflowSection::Content)
+                .map_or(0, |r| r.1)
+        };
+        let served_rows: Vec<(ReflowSection, i32)> = budget
+            .sections
+            .iter()
+            .map(|r| (r.section, i32::from(r.height)))
+            .collect();
+        let raw = flow.budget(i32::from(shell.floor_width));
+        let overhead =
+            |h: i32, rows: &[(ReflowSection, i32)]| h - rows.iter().map(|r| r.1).sum::<i32>();
+        if row(&served_rows) < i32::from(content_h) + 2 * super::size::SECTION_PAD
+            || overhead(i32::from(budget.height), &served_rows)
+                != overhead(raw.height, &raw.sections)
+        {
+            drift.push(format!(
+                "{pack} {:?}: content row {} (minimum {} + padding), overhead {} vs the flow's {}",
+                shell.window,
+                row(&served_rows),
+                content_h,
+                overhead(i32::from(budget.height), &served_rows),
+                overhead(raw.height, &raw.sections)
+            ));
+        }
         if need.map(i32::from) != Some(held) || need != Some(shell.floor_height) {
             drift.push(format!(
                 "{pack} {:?}: floor {}x{}, usable {need:?}, budget body {} (+{} inset)",
