@@ -36,6 +36,7 @@ const CommunityList: Component<CommunityListProps> = (props) => {
           <ContextMenu>
             <ContextMenu.Trigger
               as="div"
+              title={community.name}
               class={`community-item ${props.selectedId === community.id ? "community-item-selected" : ""}`}
               onClick={() => props.onSelect(community.id)}
               onKeyDown={(e: KeyboardEvent) => {

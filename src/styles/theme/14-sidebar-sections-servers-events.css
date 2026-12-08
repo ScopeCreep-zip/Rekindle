@@ -243,6 +243,18 @@
     overflow-wrap: anywhere;
   }
 
+  /* A community's name stays on one line and ends in an ellipsis; the row
+   * carries the name in full as its title. The list is a 140 px scroll box
+   * (`.community-list`), and a long unbroken name wrapped into a row taller
+   * than the box, which could never be seen whole: its focus ring was cut
+   * (Linux, skins-a11y: 161 x 44 of a 161 x 186 row). */
+  .community-sidebar .community-name {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-line-clamp: 1;
+    -webkit-box-orient: vertical;
+  }
+
   .community-icon {
     width: 20px;
     height: 20px;
