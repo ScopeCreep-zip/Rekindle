@@ -622,3 +622,115 @@ pub trait FrameRouter: Send + Sync + 'static {
         fence: Option<std::os::unix::io::OwnedFd>,
     );
 }
+
+/// A shared router is a router: an application whose connections share
+/// one router hands each a handle on it (a listener's factory returns
+/// `Arc::clone(&router)`), and needs no router of its own making that
+/// only passes every callback on.
+impl<R: FrameRouter + ?Sized> FrameRouter for Arc<R> {
+    fn on_request(&self, info: &ConnectionInfo, request: Request) -> Delivery {
+        (**self).on_request(info, request)
+    }
+
+    fn on_notify(&self, info: &ConnectionInfo, message_id: uuid::Uuid, sender_clearance: Clearance, payload: Bytes) -> Delivery {
+        (**self).on_notify(info, message_id, sender_clearance, payload)
+    }
+
+    fn on_publish(&self, info: &ConnectionInfo, topic_hash: &[u8; 32], event_seq: u32, sender_clearance: Clearance, payload: Bytes) -> Delivery {
+        (**self).on_publish(info, topic_hash, event_seq, sender_clearance, payload)
+    }
+
+    fn on_subscribed(&self, info: &ConnectionInfo, subscription_id: uuid::Uuid, topics: &mut dyn Iterator<Item = [u8; 32]>) {
+        (**self).on_subscribed(info, subscription_id, topics);
+    }
+
+    fn on_subscription_refused(&self, info: &ConnectionInfo, subscription_id: uuid::Uuid, reason: FailureCode) {
+        (**self).on_subscription_refused(info, subscription_id, reason);
+    }
+
+    fn on_unsubscribed(&self, info: &ConnectionInfo, subscription_id: uuid::Uuid) {
+        (**self).on_unsubscribed(info, subscription_id);
+    }
+
+    fn on_reply(&self, info: &ConnectionInfo, message_id: uuid::Uuid, correlation_id: uuid::Uuid, status_phase: u32, payload: Bytes) {
+        (**self).on_reply(info, message_id, correlation_id, status_phase, payload);
+    }
+
+    fn on_reject(&self, info: &ConnectionInfo, rejected_message_id: uuid::Uuid, reason_code: FailureCode, detail: &str) {
+        (**self).on_reject(info, rejected_message_id, reason_code, detail);
+    }
+
+    fn on_bulk_complete(&self, info: &ConnectionInfo, stream_id: u8, transfer_id: uuid::Uuid, total_bytes: u64, total_chunks: u32) {
+        (**self).on_bulk_complete(info, stream_id, transfer_id, total_bytes, total_chunks);
+    }
+
+    fn on_bulk_failed(&self, info: &ConnectionInfo, stream_id: u8, transfer_id: uuid::Uuid, reason: &str) {
+        (**self).on_bulk_failed(info, stream_id, transfer_id, reason);
+    }
+
+    fn on_bulk_suspended(&self, info: &ConnectionInfo, stream_id: u8, transfer_id: uuid::Uuid, held: crate::v4::stream::resume::Held) {
+        (**self).on_bulk_suspended(info, stream_id, transfer_id, held);
+    }
+
+    fn on_bulk_resume(&self, info: &ConnectionInfo, stream_id: u8, transfer_id: uuid::Uuid, held: crate::v4::stream::resume::Held) -> Delivery {
+        (**self).on_bulk_resume(info, stream_id, transfer_id, held)
+    }
+
+    fn on_bulk_held(&self, info: &ConnectionInfo, stream_id: u8, transfer_id: uuid::Uuid, held: crate::v4::stream::resume::Held) {
+        (**self).on_bulk_held(info, stream_id, transfer_id, held);
+    }
+
+    fn on_bulk_acknowledged(&self, info: &ConnectionInfo, stream_id: u8, transfer_id: uuid::Uuid, total_bytes: u64, total_chunks: u32) {
+        (**self).on_bulk_acknowledged(info, stream_id, transfer_id, total_bytes, total_chunks);
+    }
+
+    fn on_bulk_refused(
+        &self,
+        info: &ConnectionInfo,
+        stream_id: u8,
+        transfer_id: Option<uuid::Uuid>,
+        reason_code: FailureCode,
+        chunk_index: u32,
+        detail: &str,
+    ) {
+        (**self).on_bulk_refused(info, stream_id, transfer_id, reason_code, chunk_index, detail);
+    }
+
+    fn on_bulk_reference(&self, info: &ConnectionInfo, stream_id: u8, transfer_id: uuid::Uuid, content_hash: &[u8; 32], total_bytes: u64) -> Delivery {
+        (**self).on_bulk_reference(info, stream_id, transfer_id, content_hash, total_bytes)
+    }
+
+    fn on_content_revoked(&self, info: &ConnectionInfo, content_hash: &[u8; 32]) {
+        (**self).on_content_revoked(info, content_hash);
+    }
+
+    fn on_bulk_chunk(&self, info: &ConnectionInfo, stream_id: u8, transfer_id: uuid::Uuid, chunk_index: u32, data: HeldBuf) {
+        (**self).on_bulk_chunk(info, stream_id, transfer_id, chunk_index, data);
+    }
+
+    fn on_ack(&self, info: &ConnectionInfo, message_ids: &mut dyn Iterator<Item = uuid::Uuid>) {
+        (**self).on_ack(info, message_ids);
+    }
+
+    fn on_connection_state_change(&self, info: &ConnectionInfo, old_phase: ConnectionPhase, new_phase: ConnectionPhase) {
+        (**self).on_connection_state_change(info, old_phase, new_phase);
+    }
+
+    fn on_session_ended(&self, info: &ConnectionInfo, outcome: &crate::v4::io::read_task::SessionOutcome) {
+        (**self).on_session_ended(info, outcome);
+    }
+
+    fn on_arena_write(&self, info: &ConnectionInfo, shmref: &SharedMemRef, data: SlotData<'_>) {
+        (**self).on_arena_write(info, shmref, data);
+    }
+
+    fn on_dmabuf_ref(
+        &self,
+        info: &ConnectionInfo,
+        dmabuf: &crate::v4::streaming::dmabuf::DmaBufRef,
+        buffer: std::os::unix::io::OwnedFd,
+        fence: Option<std::os::unix::io::OwnedFd>,
+    ) {
+        (**self).on_dmabuf_ref(info, dmabuf, buffer, fence);
+    }
+}

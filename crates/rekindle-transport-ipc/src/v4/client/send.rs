@@ -42,9 +42,73 @@ pub(crate) enum Taken {
     Answered,
 }
 
-pub(crate) struct AckWaiter {
-    pub tx: oneshot::Sender<Result<Taken, SendError>>,
+/// Whoever waits to hear that the peer's application took a request
+/// (`send_request`), as [`ReplySender`] is whoever waits for its answer.
+type TakenSender = oneshot::Sender<Result<Taken, SendError>>;
+
+/// What a call that sends a request and waits is told when it does not get
+/// what it waited for. `send_request` and `request_reply` wait for
+/// different things and name their errors apart; the errors say the same
+/// things, and the one path both calls take ([`SendState::ask`]) says them
+/// through this.
+trait AskError: From<BodyNotSent> + From<SendFrameError> + std::fmt::Debug {
+    /// The session ended, before the call or while it waited.
+    fn session_ended(ended: Ended) -> Self;
+    /// The request was to be sent above the session's clearance.
+    fn above_clearance(level: Clearance, session: Clearance) -> Self;
+    /// What was waited for did not come in the time the caller gave.
+    fn timed_out() -> Self;
 }
+
+impl AskError for SendError {
+    fn session_ended(ended: Ended) -> Self {
+        Self::SessionEnded(ended)
+    }
+
+    fn above_clearance(level: Clearance, session: Clearance) -> Self {
+        Self::AboveClearance { level, session }
+    }
+
+    fn timed_out() -> Self {
+        Self::AckTimeout
+    }
+}
+
+impl AskError for RequestReplyError {
+    fn session_ended(ended: Ended) -> Self {
+        Self::SessionEnded(ended)
+    }
+
+    fn above_clearance(level: Clearance, session: Clearance) -> Self {
+        Self::AboveClearance { level, session }
+    }
+
+    fn timed_out() -> Self {
+        Self::Timeout
+    }
+}
+
+/// Why a waiter was not entered in its table.
+#[derive(Debug)]
+enum NotEntered {
+    /// The table holds a waiter under the key already.
+    Occupied,
+    /// The session takes no more calls, and ended so if its lanes have
+    /// said how.
+    SessionEnded(Ended),
+}
+
+impl From<NotEntered> for BulkError {
+    fn from(not_entered: NotEntered) -> Self {
+        match not_entered {
+            NotEntered::Occupied => Self::StreamBusy,
+            NotEntered::SessionEnded(ended) => Self::SessionEnded(ended),
+        }
+    }
+}
+
+/// Where the receiver's answer to a transfer arrives for whoever sent it.
+type TransferAnswer = oneshot::Receiver<Result<BulkDelivered, BulkError>>;
 
 pub(crate) struct BulkWaiter {
     /// The transfer awaited: its STREAM_ACK resolves the waiter, its
@@ -54,8 +118,9 @@ pub(crate) struct BulkWaiter {
     pub started_at: Instant,
 }
 
-/// A waiter's place in its table: given up when its asker stops waiting,
-/// however it stops (answered, refused, timed out, or its future dropped).
+/// A waiter's place in its table ([`Calls::enter`]): given up when its
+/// asker stops waiting, however it stops (answered, refused, timed out, or
+/// its future dropped).
 struct Entered<'table, K: Eq + std::hash::Hash, V, Own: Fn(&V) -> bool> {
     table: &'table Mutex<HashMap<K, V>>,
     key: K,
@@ -73,6 +138,11 @@ impl<K: Eq + std::hash::Hash, V, Own: Fn(&V) -> bool> Drop for Entered<'_, K, V,
     }
 }
 
+/// A transfer's waiter's place among the session's calls, by its stream
+/// number ([`SendState::awaiting_transfer`]): `Own` tells whether the table
+/// still holds this transfer there.
+type TransferPlace<'table, Own> = Entered<'table, u8, BulkWaiter, Own>;
+
 /// This end's calls the peer has yet to answer, each with whoever waits
 /// for its answer: the one record an answer of the peer's is matched
 /// against, for a dialler (`IpcClient`) and a listener
@@ -83,7 +153,7 @@ impl<K: Eq + std::hash::Hash, V, Own: Fn(&V) -> bool> Drop for Entered<'_, K, V,
 /// [`Self::session_ended`] releases every waiter left.
 pub(crate) struct Calls {
     /// Deliveries awaiting the peer's acknowledgement (`send_request`).
-    acks: Mutex<HashMap<uuid::Uuid, AckWaiter>>,
+    acks: Mutex<HashMap<uuid::Uuid, TakenSender>>,
     /// Requests awaiting the peer's application's answer (`request_reply`).
     replies: Mutex<HashMap<uuid::Uuid, ReplySender>>,
     /// Transfers awaiting the receiver's answer, by stream.
@@ -275,6 +345,43 @@ impl Calls {
         self.ended.lock().clone()
     }
 
+    /// Enter `waiter` in `table` under `key`, for an answer of the peer's
+    /// to find: the one way a call comes to await one. What is returned
+    /// is the waiter's place, given up when dropped if `own` still says
+    /// the table holds this waiter there.
+    ///
+    /// The look at the key, the look at the session's phase and the entry
+    /// are one hold of the table's lock: a session that ended closed its
+    /// phase before it emptied the table ([`Self::session_ended`]), so a
+    /// waiter is entered before the end and released by it, or refused.
+    ///
+    /// # Errors
+    ///
+    /// `Occupied` when the table holds a waiter under `key`;
+    /// `SessionEnded` when the session takes no more calls.
+    fn enter<'table, K, V, Own>(
+        &self,
+        table: &'table Mutex<HashMap<K, V>>,
+        key: K,
+        waiter: V,
+        own: Own,
+    ) -> Result<Entered<'table, K, V, Own>, NotEntered>
+    where
+        K: Eq + std::hash::Hash + Copy,
+        Own: Fn(&V) -> bool,
+    {
+        let mut pending = table.lock();
+        if pending.contains_key(&key) {
+            return Err(NotEntered::Occupied);
+        }
+        if !self.phase.lock().can_send() {
+            return Err(NotEntered::SessionEnded(self.ended()));
+        }
+        pending.insert(key, waiter);
+        drop(pending);
+        Ok(Entered { table, key, own })
+    }
+
     /// The asker of `request` stopped waiting after the request was sent:
     /// its answer, if one comes, is recognised and reaches nobody.
     fn gave_up(&self, request: uuid::Uuid) {
@@ -299,7 +406,7 @@ impl Calls {
         for id in message_ids {
             if let Some(waiter) = acks.remove(&id) {
                 // An asker that stopped waiting has no use for it.
-                let _ = waiter.tx.send(Ok(Taken::Acknowledged));
+                let _ = waiter.send(Ok(Taken::Acknowledged));
             }
         }
     }
@@ -320,7 +427,7 @@ impl Calls {
             return true;
         }
         if let Some(waiter) = self.acks.lock().remove(&request) {
-            let _ = waiter.tx.send(Ok(Taken::Answered));
+            let _ = waiter.send(Ok(Taken::Answered));
             return true;
         }
         false
@@ -346,7 +453,7 @@ impl Calls {
             return true;
         }
         if let Some(waiter) = self.acks.lock().remove(&message) {
-            let _ = waiter.tx.send(Err(SendError::Rejected { reason_code, detail: detail.to_owned() }));
+            let _ = waiter.send(Err(SendError::Rejected { reason_code, detail: detail.to_owned() }));
             return true;
         }
         false
@@ -393,7 +500,7 @@ impl Calls {
         *self.phase.lock() = ClientPhase::Closed;
         let ended = Some(self.ended.lock().get_or_insert_with(|| outcome.clone()).clone());
         for (_, waiter) in self.acks.lock().drain() {
-            let _ = waiter.tx.send(Err(SendError::SessionEnded(ended.clone())));
+            let _ = waiter.send(Err(SendError::SessionEnded(ended.clone())));
         }
         for (_, asker) in self.replies.lock().drain() {
             let _ = asker.send(Err(RequestReplyError::SessionEnded(ended.clone())));
@@ -526,159 +633,122 @@ impl SendState {
         Ok(Carried { frame: build(Body::Transfer(named.transfer_id())), named: Some(named) })
     }
 
+    /// Await the receiver's answer to the transfer `transfer_id` on
+    /// `stream_id`: its waiter's place among the session's calls
+    /// ([`Calls::enter`]; a stream number is used again, so the place is
+    /// this transfer's only while the table holds this transfer there),
+    /// and where the answer arrives.
+    ///
+    /// # Errors
+    ///
+    /// `StreamBusy` when a transfer is awaited on the stream already;
+    /// `SessionEnded` when the session takes no more calls.
+    fn awaiting_transfer(
+        &self,
+        stream_id: u8,
+        transfer_id: uuid::Uuid,
+    ) -> Result<(TransferPlace<'_, impl Fn(&BulkWaiter) -> bool>, TransferAnswer), BulkError> {
+        let (tx, answered) = oneshot::channel();
+        let waiter = BulkWaiter { transfer_id, tx, started_at: clock::now() };
+        let own = move |held: &BulkWaiter| held.transfer_id == transfer_id;
+        let entered = self.calls.enter(&self.calls.bulk, stream_id, waiter, own).inspect_err(|not_entered| {
+            tracing::error!(stream_id, %transfer_id, ?not_entered, "transfer: not awaited");
+        })?;
+        Ok((entered, answered))
+    }
+
     /// An application's transfer is not sent on a stream that carries
     /// message bodies.
     fn not_reserved(stream_id: u8) -> Result<(), BulkError> {
         if carries_a_body(stream_id) { Err(BulkError::StreamReserved { stream_id }) } else { Ok(()) }
     }
 
+    /// Send the peer the request `payload` at `level` and wait up to
+    /// `within` for what `table` awaits of it: the one path of every call
+    /// that sends a request and waits (`call`, for its messages).
+    ///
+    /// `within` covers the whole of it: a payload beyond a frame sent
+    /// ahead as its body, the wait for room in the session's outbound
+    /// queue, and the wait for what the peer says. It is also the reply
+    /// time the request states to the peer.
+    ///
+    /// `answer_is_nobodys` says, of what the call was told, whether the
+    /// peer's answer to the request may still come with nobody to take it
+    /// (the call waited only for the request to be taken): the request is
+    /// then recorded as given up on, so that answer is recognised and
+    /// reaches nobody. A call whose time passes, or whose future is
+    /// dropped, after its request was sent is recorded the same way.
+    async fn ask<A, E: AskError>(
+        &self,
+        call: &'static str,
+        table: &Mutex<HashMap<uuid::Uuid, oneshot::Sender<Result<A, E>>>>,
+        payload: &[u8],
+        level: Clearance,
+        within: Duration,
+        answer_is_nobodys: impl FnOnce(&Result<A, E>) -> bool,
+    ) -> Result<A, E> {
+        if !self.calls.phase.lock().can_send() {
+            return Err(E::session_ended(self.calls.ended()));
+        }
+        let level = self.at(level).map_err(|session| E::above_clearance(level, session))?;
+
+        let message_id = uuid::Uuid::now_v7();
+        tracing::debug!(call, %message_id, payload_len = payload.len(), ?within, "request: entered");
+
+        let (tell, told) = oneshot::channel();
+        let _entered = self.calls.enter(table, message_id, tell, |_: &oneshot::Sender<Result<A, E>>| true).map_err(|not_entered| {
+            match not_entered {
+                NotEntered::SessionEnded(ended) => E::session_ended(ended),
+                NotEntered::Occupied => unreachable!("request {message_id} was made for this call and is awaited by no other"),
+            }
+        })?;
+
+        let waited = tokio::time::timeout(within, async {
+            let request = |body: Body<'_>| OutboundFrame::request(message_id, within, level, body);
+            let carried = self.carried(DatagramKind::Request, payload, within, request).await?;
+            carried.queue(&self.outbound_tx).await?;
+            tracing::debug!(call, %message_id, "request: queued");
+            // Sent: from here an answer may come, awaited or not.
+            let mut awaiting = Awaiting { calls: &self.calls, request: message_id, ended: false };
+            // A waiter let go of unanswered was let go of by the session's
+            // end.
+            let told = told.await.unwrap_or_else(|_| Err(E::session_ended(self.calls.ended())));
+            awaiting.ended = !answer_is_nobodys(&told);
+            told
+        })
+        .await;
+
+        let ended = waited.unwrap_or_else(|_| Err(E::timed_out()));
+        if let Err(error) = &ended {
+            tracing::error!(call, %message_id, ?error, "request: not sent, refused, or not answered in time");
+        }
+        ended
+    }
+
+    /// Send the peer the request `payload` and wait up to `ack_timeout`
+    /// for its application to take it ([`Self::ask`]). The call awaits no
+    /// answer: one that follows the request's acknowledgement is nobody's.
+    /// A request the peer answers before it acknowledges is taken by that
+    /// answer (`Taken::Answered`), and none follows.
     pub async fn send_request(
         &self,
         payload: &[u8],
         level: Clearance,
         ack_timeout: Duration,
     ) -> Result<SendDelivered, SendError> {
-        let phase = *self.calls.phase.lock();
-        if !phase.can_send() {
-            tracing::error!(?phase, "send_request: phase not sendable");
-            return Err(SendError::SessionEnded(self.calls.ended()));
-        }
-        let level = self.at(level).map_err(|session| SendError::AboveClearance { level, session })?;
-
-        let message_id = uuid::Uuid::now_v7();
-        tracing::debug!(
-            %message_id,
-            payload_len = payload.len(),
-            timeout = ?ack_timeout,
-            "send_request: entered"
-        );
-
-        let (ack_tx, ack_rx) = oneshot::channel();
-        {
-            // Under the table's lock: a session that ended has closed the
-            // phase before it emptied the table (`Calls::session_ended`).
-            let mut pending = self.calls.acks.lock();
-            if !self.calls.phase.lock().can_send() {
-                return Err(SendError::SessionEnded(self.calls.ended()));
-            }
-            pending.insert(message_id, AckWaiter { tx: ack_tx });
-        }
-        let _entered = Entered { table: &self.calls.acks, key: message_id, own: |_: &AckWaiter| true };
-
-        // The caller's timeout covers the whole of it: a payload beyond a
-        // frame sent ahead as its body, the wait for room in the
-        // session's outbound queue, and the wait for the ACK.
-        let acknowledged = tokio::time::timeout(ack_timeout, async {
-            let request = |body: Body<'_>| OutboundFrame::request(message_id, ack_timeout, level, body);
-            let carried = match self.carried(DatagramKind::Request, payload, ack_timeout, request).await {
-                Ok(carried) => carried,
-                Err(not_sent) => {
-                    tracing::error!(%message_id, ?not_sent, "send_request: its body not sent");
-                    return Ok(Err(SendError::from(not_sent)));
-                }
-            };
-            if let Err(error) = carried.queue(&self.outbound_tx).await {
-                tracing::error!(%message_id, %error, "send_request: not queued");
-                return Ok(Err(SendError::from(error)));
-            }
-            tracing::debug!(%message_id, "send_request: queued, awaiting ACK");
-            // Sent: from here an answer may come, and this call awaits
-            // none. Unless the peer refuses the request or the session
-            // ends, its answer is nobody's, whenever it comes.
-            let mut awaiting = Awaiting { calls: &self.calls, request: message_id, ended: false };
-            let acknowledged = ack_rx.await;
-            awaiting.ended = !matches!(acknowledged, Ok(Ok(Taken::Acknowledged)));
-            acknowledged
-        })
-        .await;
-
-        match acknowledged {
-            Ok(Ok(Ok(taken))) => {
-                tracing::debug!(%message_id, ?taken, "send_request: taken by the peer's application");
-                Ok(SendDelivered)
-            }
-            Ok(Ok(Err(send_err))) => {
-                tracing::error!(%message_id, error = ?send_err, "send_request: not sent, or refused by the peer");
-                Err(send_err)
-            }
-            Ok(Err(_)) => {
-                tracing::error!(%message_id, "send_request: ack channel closed");
-                Err(SendError::SessionEnded(self.calls.ended()))
-            }
-            Err(_) => {
-                tracing::error!(%message_id, timeout = ?ack_timeout, "send_request: ACK timeout");
-                Err(SendError::AckTimeout)
-            }
-        }
+        let acknowledged = |told: &Result<Taken, SendError>| matches!(told, Ok(Taken::Acknowledged));
+        self.ask("send_request", &self.calls.acks, payload, level, ack_timeout, acknowledged).await.map(|_taken| SendDelivered)
     }
 
+    /// Ask the peer `payload` and wait up to `reply_timeout` for its
+    /// application's answer ([`Self::ask`]).
     pub async fn request_reply(
         &self,
         payload: &[u8],
         level: Clearance,
         reply_timeout: Duration,
     ) -> Result<ReplyPayload, RequestReplyError> {
-        let phase = *self.calls.phase.lock();
-        if !phase.can_send() {
-            tracing::error!(?phase, "request_reply: phase not sendable");
-            return Err(RequestReplyError::SessionEnded(self.calls.ended()));
-        }
-        let level = self.at(level).map_err(|session| RequestReplyError::AboveClearance { level, session })?;
-
-        let message_id = uuid::Uuid::now_v7();
-        tracing::debug!(%message_id, payload_len = payload.len(), timeout = ?reply_timeout, "request_reply: entered");
-
-        let (reply_tx, reply_rx) = oneshot::channel();
-        {
-            // Under the table's lock: a session that ended has closed the
-            // phase before it emptied the table (`Calls::session_ended`).
-            let mut pending = self.calls.replies.lock();
-            if !self.calls.phase.lock().can_send() {
-                return Err(RequestReplyError::SessionEnded(self.calls.ended()));
-            }
-            pending.insert(message_id, reply_tx);
-        }
-        let _entered = Entered { table: &self.calls.replies, key: message_id, own: |_: &ReplySender| true };
-
-        // The caller's timeout covers the whole of it: a payload beyond a
-        // frame sent ahead as its body, the wait for room in the
-        // session's outbound queue, and the wait for the reply.
-        let replied = tokio::time::timeout(reply_timeout, async {
-            let request = |body: Body<'_>| OutboundFrame::request(message_id, reply_timeout, level, body);
-            let carried = match self.carried(DatagramKind::Request, payload, reply_timeout, request).await {
-                Ok(carried) => carried,
-                Err(not_sent) => {
-                    tracing::error!(%message_id, ?not_sent, "request_reply: its body not sent");
-                    return Ok(Err(RequestReplyError::from(not_sent)));
-                }
-            };
-            if let Err(error) = carried.queue(&self.outbound_tx).await {
-                tracing::error!(%message_id, %error, "request_reply: not queued");
-                return Ok(Err(RequestReplyError::from(error)));
-            }
-            // Sent: from here an answer may come, awaited or not.
-            let mut awaiting = Awaiting { calls: &self.calls, request: message_id, ended: false };
-            let answer = reply_rx.await;
-            awaiting.ended = true;
-            answer
-        })
-        .await;
-
-        match replied {
-            Ok(Ok(Ok(reply))) => Ok(reply),
-            Ok(Ok(Err(error))) => {
-                tracing::error!(%message_id, ?error, "request_reply: not sent, or refused by the peer");
-                Err(error)
-            }
-            Ok(Err(_)) => {
-                tracing::error!(%message_id, "request_reply: reply channel closed");
-                Err(RequestReplyError::SessionEnded(self.calls.ended()))
-            }
-            Err(_) => {
-                tracing::error!(%message_id, timeout = ?reply_timeout, "request_reply: reply timeout");
-                Err(RequestReplyError::Timeout)
-            }
-        }
+        self.ask("request_reply", &self.calls.replies, payload, level, reply_timeout, |_| false).await
     }
 
     pub async fn send_notify(&self, payload: &[u8], level: Clearance) -> Result<(), ClientError> {
@@ -796,23 +866,7 @@ impl SendState {
         }
         tracing::debug!(stream_id, ?phase, "send_bulk: phase OK");
 
-        let (result_tx, result_rx) = oneshot::channel();
-        {
-            // One hold of the table's lock for the look and the entry; and
-            // under it, the phase: a session that ended has closed the phase
-            // before it emptied the table (`Calls::session_ended`).
-            let mut pending = self.calls.bulk.lock();
-            if pending.contains_key(&stream_id) {
-                tracing::error!(stream_id, "send_bulk: stream_id already busy — returning StreamBusy");
-                return Err(BulkError::StreamBusy);
-            }
-            if !self.calls.phase.lock().can_send() {
-                return Err(self.ended());
-            }
-            pending.insert(stream_id, BulkWaiter { transfer_id, tx: result_tx, started_at: clock::now() });
-        }
-        let _entered =
-            Entered { table: &self.calls.bulk, key: stream_id, own: move |waiter: &BulkWaiter| waiter.transfer_id == transfer_id };
+        let (_entered, result_rx) = self.awaiting_transfer(stream_id, transfer_id)?;
         tracing::debug!(stream_id, "send_bulk: waiter registered");
 
         // The caller's timeout covers the whole of it: the dispatch, which
@@ -896,19 +950,7 @@ impl SendState {
             return Err(self.ended());
         }
         let transfer_id = uuid::Uuid::now_v7();
-        let (result_tx, result_rx) = oneshot::channel();
-        {
-            let mut pending = self.calls.bulk.lock();
-            if pending.contains_key(&stream_id) {
-                return Err(BulkError::StreamBusy);
-            }
-            if !self.calls.phase.lock().can_send() {
-                return Err(self.ended());
-            }
-            pending.insert(stream_id, BulkWaiter { transfer_id, tx: result_tx, started_at: clock::now() });
-        }
-        let _entered =
-            Entered { table: &self.calls.bulk, key: stream_id, own: move |waiter: &BulkWaiter| waiter.transfer_id == transfer_id };
+        let (_entered, result_rx) = self.awaiting_transfer(stream_id, transfer_id)?;
         let answered = tokio::time::timeout(ack_timeout, async {
             self.bulk_sender
                 .refer(stream_id, transfer_id, content_hash, total_bytes, self.agreed_clearance)
@@ -975,7 +1017,7 @@ impl SendState {
 
     pub(crate) async fn send_goodbye(&self) -> Result<(), ClientError> {
         tracing::debug!("send_goodbye: entered");
-        let goodbye = OutboundFrame::goodbye(FailureCode::NoError, self.drain, 0);
+        let goodbye = OutboundFrame::goodbye(FailureCode::NoError, self.drain);
         let result = self.outbound_tx.send_when_room(goodbye).await;
         if let Err(error) = &result {
             tracing::error!(%error, "send_goodbye: not queued");
@@ -1041,7 +1083,7 @@ mod tests {
         let (ack_tx, mut ack_rx) = oneshot::channel();
         let (reply_tx, mut reply_rx) = oneshot::channel();
         let (bulk_tx, mut bulk_rx) = oneshot::channel();
-        calls.acks.lock().insert(uuid::Uuid::from_u128(1), AckWaiter { tx: ack_tx });
+        calls.acks.lock().insert(uuid::Uuid::from_u128(1), ack_tx);
         calls.replies.lock().insert(uuid::Uuid::from_u128(2), reply_tx);
         calls.bulk.lock().insert(3, BulkWaiter { transfer_id: uuid::Uuid::from_u128(3), tx: bulk_tx, started_at: clock::now() });
         assert!(calls.ended().is_none());

@@ -24,6 +24,13 @@
 //! A key rotation re-anchors each chain at its first packet of the next
 //! epoch (`audit::chain`); the Control lane announces the rotation here
 //! before any such packet exists (`ChainInput::Rekey`).
+//!
+//! The chains send packets of their own (checkpoints, gap requests,
+//! replays, queries) only while the session is established
+//! (`AuditMerge::originate`). A closing end sends what its close needs
+//! and nothing else: the peer refuses everything but a checkpoint from
+//! then on, and may be gone before a packet sent to it is written. What
+//! arrives is chained and compared to the last.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -44,12 +51,13 @@ use crate::v4::codec::audit::gap as gap_codec;
 use crate::v4::codec::audit::replay as replay_codec;
 use crate::v4::io::encode::FrameEncoder;
 use crate::v4::io::lane_channels::LaneChannels;
+use crate::v4::session::state::SessionState;
 use crate::v4::wire::failure::FailureCode;
 use crate::v4::wire::frame_kind::AuditKind;
 use crate::v4::wire::outbound::{OutboundFrame, Payload};
 
 use super::audit_reorder::AuditReorderBuffer;
-use super::shared_state::SharedAuditLinks;
+use super::shared_state::{SessionStateHandle, SharedAuditLinks};
 
 /// How many of the peer's checkpoints wait for the inbound chain to reach
 /// them; the oldest is dropped for a newer one.
@@ -163,6 +171,9 @@ pub struct AuditMerge {
     /// The outbound chain's link inputs the peer may still ask for
     /// (`audit::replay`).
     sent: Sent,
+    /// The session's state, which the Control lane writes: the chains
+    /// send packets of their own only while it is established.
+    session: SessionStateHandle,
     lane_channels: LaneChannels,
     encoder: Arc<FrameEncoder>,
     links: Arc<SharedAuditLinks>,
@@ -181,6 +192,7 @@ impl AuditMerge {
         inbound_chain: AuditChain,
         max_stall: Duration,
         checkpoints: CheckpointConfig,
+        session: SessionStateHandle,
         lane_channels: LaneChannels,
         encoder: Arc<FrameEncoder>,
         links: Arc<SharedAuditLinks>,
@@ -196,6 +208,7 @@ impl AuditMerge {
             own_checkpoints: HashSet::new(),
             waiting: Vec::new(),
             sent: Sent::default(),
+            session,
             lane_channels,
             encoder,
             links,
@@ -280,8 +293,9 @@ impl AuditMerge {
                 // What was filled is the peer's word: its statement of the
                 // chain, asked for now, is what shows the word true.
                 if filled {
-                    let link = self.send(OutboundFrame::audit_query()).await?;
-                    self.place_outbound(now, link)?;
+                    if let Some(link) = self.originate(OutboundFrame::audit_query()).await? {
+                        self.place_outbound(now, link)?;
+                    }
                 }
                 Ok(())
             }
@@ -303,8 +317,10 @@ impl AuditMerge {
                 tracing::info!(gap_start = gap.start(), gap_end = gap.end(), replayed = links.len(), "audit_merge: answering the peer's gap");
                 let payload = Payload::try_write(|buf| replay_codec::encode(&links, buf))
                     .expect("a gap's links number at most MAX_GAP_SEQS, which a u32 counts");
-                let link = self.send(OutboundFrame::Audit { kind: AuditKind::Replay, payload }).await?;
-                self.place_outbound(now, link)
+                match self.originate(OutboundFrame::Audit { kind: AuditKind::Replay, payload }).await? {
+                    Some(link) => self.place_outbound(now, link),
+                    None => Ok(()),
+                }
             }
             ChainInput::PeerChained { below } => {
                 self.sent.release_below(below);
@@ -430,14 +446,13 @@ impl AuditMerge {
     /// Send an AUDIT_CHECKPOINT of the outbound chain.
     async fn checkpoint(&mut self, now: Instant) -> Result<(), ChainFailure> {
         let stated = self.outbound.chain.statement();
+        let checkpoint = OutboundFrame::Audit {
+            kind: AuditKind::Checkpoint,
+            payload: Payload::write(|buf| checkpoint_codec::encode(stated, buf)),
+        };
+        let Some(link) = self.originate(checkpoint).await? else { return Ok(()) };
+        tracing::debug!(next_seq = stated.next_seq, "audit_merge: checkpoint emitted");
         self.cadence.checkpoint_emitted();
-        tracing::debug!(next_seq = stated.next_seq, "audit_merge: emitting checkpoint");
-        let link = self
-            .send(OutboundFrame::Audit {
-                kind: AuditKind::Checkpoint,
-                payload: Payload::write(|buf| checkpoint_codec::encode(stated, buf)),
-            })
-            .await?;
         self.own_checkpoints.insert(link.session_seq);
         self.counters.event(&self.counters.audit_checkpoints_sent);
         self.place_outbound(now, link)
@@ -467,8 +482,31 @@ impl AuditMerge {
         // waits on, which is where the gap starts: the request states it.
         debug_assert_eq!(gap.start(), self.inbound.chain.next_seq(), "a chain waits on the sequence after the last it chained");
         let asked = gap_codec::AuditGapPayload { link: self.inbound.chain.current_link(), gap };
-        let link = self.send(OutboundFrame::Audit { kind: AuditKind::Gap, payload: Payload::write(|buf| gap_codec::encode(&asked, buf)) }).await?;
-        self.place_outbound(now, link)
+        let asking = OutboundFrame::Audit { kind: AuditKind::Gap, payload: Payload::write(|buf| gap_codec::encode(&asked, buf)) };
+        match self.originate(asking).await? {
+            Some(link) => self.place_outbound(now, link),
+            None => Ok(()),
+        }
+    }
+
+    /// Send a packet of the chains' own, `frame`, while the session is
+    /// established; its link, for the outbound chain. `None`, and nothing
+    /// sealed or sent, once the session is closing (the module's last
+    /// paragraph): no sequence is taken, so the outbound chain waits on
+    /// nothing.
+    ///
+    /// The Control lane may begin the close between this look at the
+    /// session's state and the write: a packet sent in that window is one
+    /// the peer still takes (a checkpoint) or refuses by name, and a write
+    /// of it to a peer already gone ends the session as the close it is
+    /// (`lane::control`).
+    async fn originate(&self, frame: OutboundFrame) -> Result<Option<LinkInput>, ChainFailure> {
+        let session_state = self.session.read().session_state;
+        if session_state != SessionState::Established {
+            tracing::trace!(?session_state, "audit_merge: nothing of the chains' own is sent by a session not established");
+            return Ok(None);
+        }
+        self.send(frame).await.map(Some)
     }
 
     /// Seal `frame` and hand its packet to the write task; its link, for

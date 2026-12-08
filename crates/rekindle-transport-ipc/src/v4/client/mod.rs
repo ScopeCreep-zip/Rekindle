@@ -331,8 +331,6 @@ impl IpcClient {
         let session_id = hr.session_id;
         let agreed_clearance = hr.agreed_clearance;
         let active_capabilities = hr.active_capabilities;
-        let remote_peer_id = hr.remote_peer_id;
-        let encoder = Arc::new(hr.encoder);
 
         // Shared-memory streaming: the listener's offer of a sidechannel,
         // with its arena's fds queued on it, then this end's own arena for
@@ -369,26 +367,11 @@ impl IpcClient {
         let std_stream = stream.into_std().map_err(ClientError::Connect)?;
         let owned_fd = Arc::new(std_stream);
 
-        // Phase 1: prepare connection
-        let mut prepared = connection::prepare_connection(
-            ConnectionParams {
-                owned_fd: Arc::clone(&owned_fd),
-                encoder, decoder: hr.decoder,
-                secret: hr.secret,
-                keys: hr.keys, handshake_hash: hr.handshake_hash,
-                role: SessionRole::Dialler,
-                agreed_aead: hr.agreed_aead,
-                session_id, conn_id: 0,
-                local_peer_id: hr.local_peer_id, remote_peer_id,
-                principal: None,
-                peer_credentials: peer_creds,
-                agreed_clearance, active_capabilities,
-                class: hr.class,
-                config: config.clone(),
-                thread_name_prefix: "rti-v4-client".into(),
-            },
-            arena_bootstrap,
-        );
+        // Phase 1: prepare connection. A dialler's handshake took no
+        // quota slots: what comes back with the parameters holds none.
+        let (params, _) =
+            ConnectionParams::of(owned_fd, hr, SessionRole::Dialler, 0, peer_creds, config.clone(), "rti-v4-client");
+        let mut prepared = connection::prepare_connection(params, arena_bootstrap);
         setup.stage("prepared, I/O threads spawned", now());
 
         // Construct client router + send/recv state using outbound_tx from prepared
@@ -451,15 +434,9 @@ impl IpcClient {
 
         #[cfg(target_os = "linux")]
         let streaming_sender = offered.map(|offered| {
-            // The session's first outbound frame: its queue is empty.
-            let queued = offered.setup().map(|setup| send_state.outbound_tx.send(setup));
-            if !matches!(queued, Some(Ok(()))) {
-                tracing::warn!(?queued, "client arena: ArenaSetup not sent, streaming inline");
-                offered.refuse();
-            }
-            crate::v4::streaming::send::StreamingSender::new(
-                Some(offered), 0, client_sidechannel.clone(), send_state.outbound_tx.clone(),
-            )
+            // Before the client is handed to its application, so the
+            // arena's ArenaSetup precedes anything the application sends.
+            crate::v4::streaming::send::StreamingSender::announcing(offered, client_sidechannel.clone(), send_state.outbound_tx.clone())
         });
 
         Ok(Self {

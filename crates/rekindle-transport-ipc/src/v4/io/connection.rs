@@ -90,6 +90,43 @@ pub struct ConnectionParams {
     pub thread_name_prefix: String,
 }
 
+impl ConnectionParams {
+    /// What a session runs on, from the handshake that agreed it: the one
+    /// place a handshake's result becomes a connection's parameters, for a
+    /// dialler and a listener alike. `stream` is the socket the handshake
+    /// ran on; `conn_id` and `thread_name_prefix` are the caller's names
+    /// for the connection and its I/O threads.
+    ///
+    /// The quota slots the admission took (a listener's; a dialler's are
+    /// none) are handed back: they are held for the session's life by
+    /// whoever runs it, and released when dropped.
+    #[must_use]
+    pub fn of(
+        stream: Arc<std::os::unix::net::UnixStream>,
+        handshake: crate::v4::session::handshake::HandshakeResult,
+        role: SessionRole,
+        conn_id: u64,
+        peer_credentials: crate::v4::socket::PeerCredentials,
+        config: SessionConfig,
+        thread_name_prefix: &str,
+    ) -> (Self, crate::v4::session::admission::Holds) {
+        let crate::v4::session::handshake::HandshakeResult {
+            session_id, local_peer_id, remote_peer_id, principal, holds,
+            active_capabilities, agreed_clearance, agreed_aead, class,
+            handshake_hash, secret, keys, encoder, decoder,
+        } = handshake;
+        let params = Self {
+            owned_fd: stream,
+            encoder: Arc::new(encoder),
+            decoder, secret, keys, handshake_hash, role, agreed_aead,
+            session_id, conn_id, local_peer_id, remote_peer_id, principal,
+            peer_credentials, agreed_clearance, active_capabilities, class, config,
+            thread_name_prefix: thread_name_prefix.to_owned(),
+        };
+        (params, holds)
+    }
+}
+
 /// What a connection starts with of shared-memory streaming; the default
 /// is none of it, which is all a target without it can hold.
 #[derive(Default)]
@@ -536,7 +573,7 @@ pub fn spawn_lanes(
     let merge = AuditMerge::new(
         audit_merge_rx, outbound_chain, inbound_chain,
         config.deadlines.reorder_stall, config.checkpoint_config,
-        lane_channels, encoder, audit_links, decrypt_pipeline, bulk_sender.pipeline(), counters,
+        shared, lane_channels, encoder, audit_links, decrypt_pipeline, bulk_sender.pipeline(), counters,
     );
     ends.spawn(&mut lanes, merge.run());
 

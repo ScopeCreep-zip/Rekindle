@@ -218,15 +218,22 @@ pub struct StreamingSender {
 }
 
 impl StreamingSender {
-    /// A sender writing `arena`, which the peer knows as `arena_id`: its
-    /// place among the arenas this end offered.
-    pub fn new(
-        arena: Option<OfferedArena>,
-        arena_id: u8,
-        sidechannel: Option<Arc<SideChannel>>,
-        outbound_tx: OutboundSender,
-    ) -> Self {
-        Self { arena, arena_id, sidechannel, outbound_tx }
+    /// The sender of a session that offered `offered`, the first arena of
+    /// this end's (the peer knows it as arena 0): announces it to the peer
+    /// (ArenaSetup) on `outbound_tx`, the session's own queue, before
+    /// anything can be written to it, and returns the sender that writes
+    /// it. The one way either end of a session begins streaming.
+    ///
+    /// An arena whose announcement is not queued is refused here and
+    /// carries nothing: the session streams inline.
+    #[must_use]
+    pub fn announcing(offered: OfferedArena, sidechannel: Option<Arc<SideChannel>>, outbound_tx: OutboundSender) -> Self {
+        let queued = offered.setup().map(|setup| outbound_tx.send(setup));
+        if !matches!(queued, Some(Ok(()))) {
+            tracing::warn!(?queued, "arena: ArenaSetup not sent, streaming inline");
+            offered.refuse();
+        }
+        Self { arena: Some(offered), arena_id: 0, sidechannel, outbound_tx }
     }
 
     /// The arena frames go to, unless the peer refused it.

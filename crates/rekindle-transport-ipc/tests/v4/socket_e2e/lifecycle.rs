@@ -27,35 +27,81 @@ async fn graceful_shutdown() {
 /// minute away, and its session closes at the drain's deadline.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_goodbye_never_answered_ends_the_session_at_the_drains_deadline() {
-    use rekindle_transport_ipc::v4::session::handshake::{bind_credentials, dialler_handshake};
-    use rekindle_transport_ipc::v4::socket::PeerCredentials;
     use rekindle_transport_ipc::v4::wire::failure::FailureCode;
     use rekindle_transport_ipc::v4::wire::outbound::OutboundFrame;
 
-    init_tracing();
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("undrained.sock");
-    let keypair = generate_keypair().unwrap();
-    let public: [u8; 32] = keypair.public.clone().try_into().unwrap();
-    // Nothing but the drain's deadline is due within the test's wait.
-    let quiet = IpcFixtureConfig { heartbeat_interval_ms: 60_000, ..IpcFixtureConfig::for_test() };
-    let mut config = quiet.to_server_config();
     let drain = Duration::from_millis(300);
-    config.session.deadlines.drain = drain;
-    let server = IpcFixture::bind_server(&path, keypair, config);
-
-    let mut stream = tokio::net::UnixStream::connect(&path).await.expect("connects");
-    let (_, prologue) = bind_credentials(&stream, PeerCredentials::local()).expect("credentials bind");
-    dialler_handshake(&mut stream, &generate_keypair().unwrap(), &public, handshake_config(), &prologue)
-        .await
-        .expect("the handshake completes");
-    assert!(settles(|| !server.connections.lock().is_empty()).await, "the listener holds the connection");
+    let (_dir, server, peer) = closing_listener(drain).await;
     let listener = server.connections.lock()[0].clone();
 
-    listener.outbound_tx.send(OutboundFrame::goodbye(FailureCode::NoError, drain, 0)).expect("the session is open");
+    listener.outbound_tx.send(OutboundFrame::goodbye(FailureCode::NoError, drain)).expect("the session is open");
 
     assert!(reached(&server.router, ConnectionPhase::Closed).await, "{:?}", phases(&server.router));
-    drop(stream);
+    drop(peer);
+}
+
+/// A listener whose session with a hand-dialled peer does nothing by time
+/// but end its drain, `drain` after a GOODBYE: its heartbeat is a minute
+/// away. A checkpoint of its chain is due with every packet it sends, so
+/// what it does and does not checkpoint is seen at once and not after an
+/// interval. The directory holds its socket.
+async fn closing_listener(drain: Duration) -> (tempfile::TempDir, BoundServer, HandDialled) {
+    init_tracing();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("closing.sock");
+    let keypair = generate_keypair().unwrap();
+    let public: [u8; 32] = keypair.public.clone().try_into().unwrap();
+    let quiet = IpcFixtureConfig { heartbeat_interval_ms: 60_000, ..IpcFixtureConfig::for_test() };
+    let mut config = quiet.to_server_config();
+    config.session.deadlines.drain = drain;
+    config.session.checkpoint_config.max_frames = 1;
+    let server = IpcFixture::bind_server(&path, keypair, config);
+    let peer = HandDialled::to(&path, &public).await;
+    assert!(settles(|| !server.connections.lock().is_empty()).await, "the listener holds the connection");
+    (dir, server, peer)
+}
+
+/// The end that says GOODBYE first is sent the acknowledgement of its own
+/// before the peer's GOODBYE. Its close is complete when it has taken
+/// both, in that order, and it then hangs up itself: its peer here keeps
+/// its socket open and its drain is a minute away, so nothing but the
+/// exchange ends the session within the test's wait. From its GOODBYE on
+/// it sends its acknowledgement of the peer's and nothing else, though
+/// each packet it sends is owed a checkpoint at once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_end_that_says_goodbye_first_closes_by_the_exchange_and_sends_nothing_but_its_close() {
+    use rekindle_transport_ipc::v4::io::read_task::SessionOutcome;
+    use rekindle_transport_ipc::v4::wire::failure::FailureCode;
+    use rekindle_transport_ipc::v4::wire::frame_kind::{ChannelKind, FrameType};
+    use rekindle_transport_ipc::v4::wire::outbound::OutboundFrame;
+
+    let drain = Duration::from_secs(60);
+    let (_dir, server, mut peer) = closing_listener(drain).await;
+    let listener = server.connections.lock()[0].clone();
+    let goodbye = FrameType::Channel(ChannelKind::Goodbye);
+
+    listener.outbound_tx.send(OutboundFrame::goodbye(FailureCode::NoError, drain)).expect("the session is open");
+    // Whatever an established session sent of its own comes first.
+    while tokio::time::timeout(TEST_TIMEOUT, peer.next()).await.expect("the listener's GOODBYE arrives") != Some(goodbye) {}
+
+    // The peer answers as the answering end does: the acknowledgement,
+    // then its own.
+    peer.send(OutboundFrame::goodbye_ack()).await;
+    peer.send(OutboundFrame::goodbye(FailureCode::NoError, drain)).await;
+
+    eventually("the listener's session ends", || !server.router.session_ends.lock().is_empty()).await;
+    {
+        let ends = server.router.session_ends.lock();
+        assert!(matches!(&ends[0].1, SessionOutcome::Closed { peer_initiated: true }), "{:?}", ends[0].1);
+    }
+    assert_eq!(phases(&server.router).last(), Some(&ConnectionPhase::Closed));
+
+    // Everything the listener sent after its GOODBYE, to its hanging up.
+    let mut after = Vec::new();
+    while let Some(frame) = tokio::time::timeout(TEST_TIMEOUT, peer.next()).await.expect("the listener hangs up once closed") {
+        after.push(frame);
+    }
+    assert_eq!(after, [FrameType::Channel(ChannelKind::GoodbyeAck)]);
 }
 
 #[tokio::test]

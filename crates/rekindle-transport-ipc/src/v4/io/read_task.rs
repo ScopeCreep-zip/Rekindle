@@ -86,6 +86,32 @@ pub enum SessionOutcome {
     ReplayDetected { session_seq: u64 },
 }
 
+impl SessionOutcome {
+    /// How the session ended when a read of its socket failed with
+    /// `error`.
+    pub(crate) fn read_failed(error: &std::io::Error) -> Self {
+        Self::io_failed(error, |detail| Self::SubstrateReadFailed { detail })
+    }
+
+    /// How the session ended when a write to its socket failed with
+    /// `error`.
+    pub(crate) fn write_failed(error: &std::io::Error) -> Self {
+        Self::io_failed(error, |detail| Self::SubstrateWriteFailed { detail })
+    }
+
+    /// The peer's end of the socket gone is one fact under one name,
+    /// whichever task meets it and however the kernel reports it: end of
+    /// stream to a read, `EPIPE` to a write, `ECONNRESET` to either when
+    /// the peer closed with bytes of this end's unread. Any other error
+    /// is the failure of the task that met it.
+    fn io_failed(error: &std::io::Error, failed: impl FnOnce(String) -> Self) -> Self {
+        match error.kind() {
+            std::io::ErrorKind::BrokenPipe | std::io::ErrorKind::ConnectionReset => Self::ConnectionLost,
+            _ => failed(error.to_string()),
+        }
+    }
+}
+
 pub(crate) fn decode_error_to_outcome(e: DecodeError, fallback_seq: u64) -> SessionOutcome {
     match e {
         DecodeError::EnvelopeMacFailed => SessionOutcome::EnvelopeMacFailed { session_seq: fallback_seq },
@@ -692,5 +718,24 @@ impl Reader<'_> {
 
 #[cfg(not(target_os = "linux"))]
 fn failed(error: std::io::Error) -> ReadEnd {
-    ReadEnd::Outcome(SessionOutcome::SubstrateReadFailed { detail: error.to_string() })
+    ReadEnd::Outcome(SessionOutcome::read_failed(&error))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The peer's end of the socket gone is the connection lost, to a read
+    /// and to a write alike; any other error is its own task's failure.
+    #[test]
+    fn the_peers_end_gone_is_the_connection_lost_whichever_task_meets_it() {
+        for gone in [libc::EPIPE, libc::ECONNRESET] {
+            let error = std::io::Error::from_raw_os_error(gone);
+            assert!(matches!(SessionOutcome::read_failed(&error), SessionOutcome::ConnectionLost), "read, errno {gone}");
+            assert!(matches!(SessionOutcome::write_failed(&error), SessionOutcome::ConnectionLost), "write, errno {gone}");
+        }
+        let other = std::io::Error::from_raw_os_error(libc::EIO);
+        assert!(matches!(SessionOutcome::read_failed(&other), SessionOutcome::SubstrateReadFailed { .. }));
+        assert!(matches!(SessionOutcome::write_failed(&other), SessionOutcome::SubstrateWriteFailed { .. }));
+    }
 }

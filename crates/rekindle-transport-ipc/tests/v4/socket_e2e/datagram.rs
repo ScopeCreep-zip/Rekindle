@@ -24,7 +24,7 @@ async fn request_reply_returns_payload() {
     let result = f.request_reply(b"echo-me", TEST_TIMEOUT).await
         .expect("request_reply must succeed");
 
-    // ReplyRouter echoes the request payload back
+    // The fixture's router echoes the request payload back
     assert_eq!(result.payload, b"echo-me".as_slice());
 }
 

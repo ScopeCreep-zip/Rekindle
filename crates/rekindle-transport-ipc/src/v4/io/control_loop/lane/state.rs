@@ -175,7 +175,6 @@ pub struct ControlState {
     /// The peer's subscriptions to this end's events: registered here,
     /// read by whoever publishes to the peer (`topics::Publisher`).
     pub subscriptions: PeerInterest,
-    pub send_seq: u64,
     pub last_ping_nonce: Option<u64>,
     pub previous_ping_nonce: Option<u64>,
     pub last_pong_received: Option<Instant>,
@@ -185,8 +184,15 @@ pub struct ControlState {
     pub peer_next_seq: u64,
     /// The progress last passed on to the chains.
     pub released_below: u64,
-    pub peer_final_session_seq: Option<u64>,
+    /// The peer's GOODBYE was taken.
+    pub peer_said_goodbye: bool,
+    /// This end's GOODBYE was sent, by its application or in answer to
+    /// the peer's.
     pub local_goodbye_sent: bool,
+    /// The peer acknowledged this end's GOODBYE. With the peer's own
+    /// GOODBYE taken, the close is complete, whichever of the two came
+    /// first (`handlers::channel::goodbye_ack::complete`).
+    pub local_goodbye_acked: bool,
     /// The CHANNEL_ERROR the peer ended the session with, if it sent one.
     pub peer_error: Option<crate::v4::handlers::channel::error::PeerError>,
     pub drain_deadline: Option<Instant>,
@@ -231,16 +237,15 @@ impl ControlState {
             pending_requests: PendingRequestTracker::new(config.max_pending_requests),
             answers,
             subscriptions,
-            // Set from the encoder's sequence when this end says GOODBYE.
-            send_seq: 0,
             last_ping_nonce: None,
             previous_ping_nonce: None,
             last_pong_received: None,
             heartbeat_miss_count: 0,
             peer_next_seq: 0,
             released_below: 0,
-            peer_final_session_seq: None,
+            peer_said_goodbye: false,
             local_goodbye_sent: false,
+            local_goodbye_acked: false,
             peer_error: None,
             drain_deadline: None,
             agreed_clearance,

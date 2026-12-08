@@ -82,11 +82,9 @@ pub async fn run(
         tokio::select! {
             biased;
 
-            Some(e) = write_error_rx.recv() => {
-                tracing::error!(error = ?e, "control lane: write task failed — fatal");
-                return terminate(router.as_ref(), &info, &frame_loop, SessionOutcome::SubstrateWriteFailed {
-                    detail: format!("{e:?}"),
-                });
+            Some(WriteError::Io(error)) = write_error_rx.recv() => {
+                let outcome = gone(&frame_loop, "the write task", SessionOutcome::write_failed(&error));
+                return terminate(router.as_ref(), &info, &frame_loop, outcome);
             }
 
             // Another lane ended for a reason of its own: that is why the
@@ -94,7 +92,7 @@ pub async fn run(
             Ok(()) = lane_ended.changed() => {
                 let reason = lane_ended.borrow_and_update().clone();
                 if let Some(outcome) = reason {
-                    tracing::error!(?outcome, "control lane: another lane ended the session");
+                    let outcome = gone(&frame_loop, "another lane", outcome);
                     return terminate(router.as_ref(), &info, &frame_loop, outcome);
                 }
             }
@@ -108,16 +106,8 @@ pub async fn run(
                 // is lost.
                 let Some(frame) = frame else {
                     let outcome = read_ended.try_recv().unwrap_or(SessionOutcome::ConnectionLost);
-                    tracing::info!(?outcome, "control lane: read task finished");
-                    let session_state = frame_loop.shared().read().session_state;
-                    let final_outcome = match (&outcome, session_state) {
-                        (SessionOutcome::ConnectionLost, SessionState::Draining) => {
-                            tracing::debug!("control lane: ConnectionLost during Draining → treating as Closed");
-                            SessionOutcome::Closed { peer_initiated: true }
-                        }
-                        _ => outcome,
-                    };
-                    return terminate(router.as_ref(), &info, &frame_loop, final_outcome);
+                    let outcome = gone(&frame_loop, "the read task", outcome);
+                    return terminate(router.as_ref(), &info, &frame_loop, outcome);
                 };
                 tracing::debug!(
                     session_seq = frame.envelope.session_seq,
@@ -281,11 +271,7 @@ pub async fn run(
                         let _ = frame_loop.shared().write().session_state.apply(SessionEvent::GoodbyeSent);
                         state.local_goodbye_sent = true;
                         state.drain_deadline = Some(crate::v4::clock::now() + state.config.deadlines.drain);
-                        state.send_seq = frame_loop.encoder().current_session_seq();
-                        tracing::info!(
-                            send_seq = state.send_seq,
-                            "control lane: GOODBYE state applied, drain deadline set"
-                        );
+                        tracing::info!("control lane: GOODBYE state applied, drain deadline set");
                     }
                 }
 
@@ -453,7 +439,11 @@ async fn handle_heartbeat_tick(
 ) -> Option<SessionOutcome> {
     let interval_ms = state.config.heartbeat_interval_ms;
     let now = crate::v4::clock::now();
-    if heartbeat.since_received(now) >= Duration::from_millis(interval_ms) && !heartbeat.awaiting_pong() {
+    // A PING asks whether an established session's peer is still there. A
+    // closing session does not ask: its drain deadline bounds it, and its
+    // peer may have hung up already.
+    let established = frame_loop.shared().read().session_state == SessionState::Established;
+    if established && heartbeat.since_received(now) >= Duration::from_millis(interval_ms) && !heartbeat.awaiting_pong() {
         let nonce = crate::v4::io::control_loop::util::rand_nonce();
         let recv_next = state.audit_links.recv_next_seq.load(std::sync::atomic::Ordering::Acquire);
         tracing::debug!(nonce, recv_next_seq = recv_next, "control lane: emitting PING");
@@ -536,7 +526,7 @@ fn check_deadlines(
             drop(s);
             return Some(terminate(router, info, frame_loop, SessionOutcome::DrainTimeout {
                 local_goodbye_sent: state.local_goodbye_sent,
-                peer_goodbye_received: state.peer_final_session_seq.is_some(),
+                peer_goodbye_received: state.peer_said_goodbye,
                 active_streams: 0,
             }));
         }
@@ -560,8 +550,34 @@ fn terminal_outcome(state: &mut ControlState, frame_loop: &FrameLoop) -> Option<
     tracing::debug!(?session_state, "control lane: terminal state reached");
     Some(match state.peer_error.take() {
         Some(error) => SessionOutcome::ChannelError { code: error.code, cause: error.cause, message: error.message },
-        None => SessionOutcome::Closed { peer_initiated: state.peer_final_session_seq.is_some() },
+        None => SessionOutcome::Closed { peer_initiated: state.peer_said_goodbye },
     })
+}
+
+/// How the session ends when one of its tasks ends with `outcome`: a
+/// session that was closing when its connection was lost has closed.
+/// Once an end has said GOODBYE the peer's end of the socket going is the
+/// close's last step, and whichever task meets it first, reading or
+/// writing, has met the same thing. Any other outcome stands.
+fn closing(session_state: SessionState, outcome: SessionOutcome) -> SessionOutcome {
+    match (outcome, session_state) {
+        (SessionOutcome::ConnectionLost, SessionState::Draining) => SessionOutcome::Closed { peer_initiated: true },
+        (outcome, _) => outcome,
+    }
+}
+
+/// [`closing`] for the session as it stands, said in the log at the level
+/// of what happened: a close and a peer gone are how sessions end; the
+/// rest are failures. `found` is the task that ended.
+fn gone(frame_loop: &FrameLoop, found: &'static str, outcome: SessionOutcome) -> SessionOutcome {
+    let session_state = frame_loop.shared().read().session_state;
+    let outcome = closing(session_state, outcome);
+    match &outcome {
+        SessionOutcome::Closed { .. } => tracing::debug!(found, ?session_state, ?outcome, "control lane: the session closed"),
+        SessionOutcome::ConnectionLost => tracing::info!(found, ?session_state, "control lane: the peer is gone"),
+        failed => tracing::error!(found, ?session_state, outcome = ?failed, "control lane: a task of the session failed"),
+    }
+    outcome
 }
 
 fn terminate(
@@ -595,6 +611,20 @@ mod tests {
         let answer = start + SECOND;
         assert_eq!(earliest(ping, [Some(answer), Some(drain), Some(start + 30 * SECOND)]), answer);
         assert_eq!(earliest(ping, [None, None, Some(start + 30 * SECOND)]), ping, "a later deadline does not delay it");
+    }
+
+    /// The connection lost while the session closes is the close, whether
+    /// the read task or the write task met it; lost at any other time, or
+    /// ended any other way, it is what it was.
+    #[test]
+    fn a_connection_lost_while_closing_is_the_close_and_nothing_else_is() {
+        let lost_writing = SessionOutcome::write_failed(&std::io::Error::from_raw_os_error(libc::EPIPE));
+        assert!(matches!(closing(SessionState::Draining, lost_writing.clone()), SessionOutcome::Closed { peer_initiated: true }));
+        assert!(matches!(closing(SessionState::Draining, SessionOutcome::ConnectionLost), SessionOutcome::Closed { peer_initiated: true }));
+        assert!(matches!(closing(SessionState::Established, lost_writing), SessionOutcome::ConnectionLost));
+        let failed = SessionOutcome::write_failed(&std::io::Error::from_raw_os_error(libc::EIO));
+        assert!(matches!(closing(SessionState::Draining, failed), SessionOutcome::SubstrateWriteFailed { .. }));
+        assert!(matches!(closing(SessionState::Draining, SessionOutcome::RotationTimeout), SessionOutcome::RotationTimeout));
     }
 
     /// An answer not sent, whose body was: the peer is told to let go of

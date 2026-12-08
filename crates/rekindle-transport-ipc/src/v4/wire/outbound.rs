@@ -466,30 +466,26 @@ impl OutboundFrame {
 
     /// A CHANNEL_GOODBYE: this end closes the session, for `reason`
     /// (`NoError` for an orderly close), and gives its end `drain` (as
-    /// many milliseconds as the frame counts, at most);
-    /// `final_session_seq` is this end's sequence as it closes, zero from
-    /// an application, which does not hold it. The Control lane that
-    /// sends an application's starts this end's own drain
+    /// many milliseconds as the frame counts, at most). The Control lane
+    /// that sends an application's starts this end's own drain
     /// (`config::Deadlines::drain`).
     #[must_use]
-    pub fn goodbye(reason: FailureCode, drain: Duration, final_session_seq: u64) -> Self {
-        Self::closing(ChannelKind::Goodbye, reason, drain, final_session_seq)
+    pub fn goodbye(reason: FailureCode, drain: Duration) -> Self {
+        Self::closing(ChannelKind::Goodbye, reason, drain)
     }
 
-    /// A CHANNEL_GOODBYE_ACK: this end has taken the peer's GOODBYE, at
-    /// its own sequence `final_session_seq`.
+    /// A CHANNEL_GOODBYE_ACK: this end has taken the peer's GOODBYE.
     #[must_use]
-    pub fn goodbye_ack(final_session_seq: u64) -> Self {
-        Self::closing(ChannelKind::GoodbyeAck, FailureCode::NoError, Duration::ZERO, final_session_seq)
+    pub fn goodbye_ack() -> Self {
+        Self::closing(ChannelKind::GoodbyeAck, FailureCode::NoError, Duration::ZERO)
     }
 
     /// The two frames of a close share one layout.
-    fn closing(kind: ChannelKind, reason: FailureCode, drain: Duration, final_session_seq: u64) -> Self {
+    fn closing(kind: ChannelKind, reason: FailureCode, drain: Duration) -> Self {
         use crate::v4::codec::channel::goodbye;
         let closing = goodbye::GoodbyePayload {
             reason,
             drain_timeout_ms: u32::try_from(drain.as_millis()).unwrap_or(u32::MAX),
-            final_session_seq,
         };
         Self::Channel { kind, payload: Payload::write(|buf| goodbye::encode(&closing, buf)) }
     }

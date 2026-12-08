@@ -172,19 +172,24 @@ fn dispatch_channel(
         // applies a PONG to its heartbeat state in its own frame path
         // (`HeartbeatState::handle_pong`): none of the three reaches here.
         ChannelKind::Hello | ChannelKind::HelloAck | ChannelKind::Pong => Err(HandlerError::FrameDisallowedInState),
-        ChannelKind::Goodbye => handlers::channel::goodbye::handle(
-            shared, outbound,
-            &mut state.peer_final_session_seq,
-            &mut state.local_goodbye_sent,
-            &mut state.drain_deadline,
-            state.send_seq,
-            state.config.deadlines.drain,
-            payload,
-        ),
+        // Each half of a close is recorded by its handler, and either may
+        // be the one that completes it (`goodbye_ack::complete`).
+        ChannelKind::Goodbye => {
+            handlers::channel::goodbye::handle(
+                shared, outbound,
+                &mut state.peer_said_goodbye,
+                &mut state.local_goodbye_sent,
+                &mut state.drain_deadline,
+                state.config.deadlines.drain,
+                payload,
+            )?;
+            handlers::channel::goodbye_ack::complete(shared, state.local_goodbye_acked, state.peer_said_goodbye)
+        }
         ChannelKind::GoodbyeAck => handlers::channel::goodbye_ack::handle(
             shared,
             state.local_goodbye_sent,
-            state.peer_final_session_seq,
+            &mut state.local_goodbye_acked,
+            state.peer_said_goodbye,
             payload,
         ),
         ChannelKind::Ping => handlers::channel::ping::handle(

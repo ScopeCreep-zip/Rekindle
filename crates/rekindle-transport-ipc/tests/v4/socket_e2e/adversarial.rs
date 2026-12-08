@@ -61,11 +61,8 @@ async fn a_client_that_vanishes_leaves_the_listener_serving_others() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_peer_that_answers_a_request_never_sent_has_its_session_ended() {
     use rekindle_transport_ipc::v4::io::read_task::SessionOutcome;
-    use rekindle_transport_ipc::v4::session::handshake::{bind_credentials, dialler_handshake};
-    use rekindle_transport_ipc::v4::socket::PeerCredentials;
     use rekindle_transport_ipc::v4::wire::failure::FailureCode;
     use rekindle_transport_ipc::v4::wire::outbound::OutboundFrame;
-    use tokio::io::AsyncWriteExt;
 
     init_tracing();
     let dir = tempfile::tempdir().unwrap();
@@ -74,16 +71,11 @@ async fn a_peer_that_answers_a_request_never_sent_has_its_session_ended() {
     let public: [u8; 32] = keypair.public.clone().try_into().unwrap();
     let server = IpcFixture::bind_server(&path, keypair, IpcFixtureConfig::for_test().to_server_config());
 
-    let mut stream = tokio::net::UnixStream::connect(&path).await.expect("connects");
-    let (_, prologue) = bind_credentials(&stream, PeerCredentials::local()).expect("credentials bind");
-    let session = dialler_handshake(&mut stream, &generate_keypair().unwrap(), &public, handshake_config(), &prologue)
-        .await
-        .expect("the handshake completes");
+    let mut peer = HandDialled::to(&path, &public).await;
 
     // The listener has sent this peer no delivery: none is numbered one.
     let never_sent = std::num::NonZeroU64::new(1).expect("one is not zero");
-    let unasked = session.encoder.encode(OutboundFrame::reply(never_sent, 0, b"unasked"));
-    stream.write_all(unasked.wire_bytes()).await.expect("the peer writes its frame");
+    peer.send(OutboundFrame::reply(never_sent, 0, b"unasked")).await;
 
     eventually("the listener ends the session", || !server.router.session_ends.lock().is_empty()).await;
     {
@@ -95,7 +87,7 @@ async fn a_peer_that_answers_a_request_never_sent_has_its_session_ended() {
         );
     }
     assert!(server.router.replies.lock().is_empty(), "the application is not given an answer to what it never asked");
-    drop(stream);
+    drop(peer);
 }
 
 #[tokio::test]

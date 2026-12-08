@@ -493,12 +493,10 @@ where
         clearance = ?hr.agreed_clearance, class = ?hr.class, "peer admitted",
     );
     let class = hr.class;
-    let holds = hr.holds;
     let session_id = hr.session_id;
     let active_capabilities = hr.active_capabilities;
     let agreed_clearance = hr.agreed_clearance;
     let remote_peer_id = hr.remote_peer_id;
-    let encoder = Arc::new(hr.encoder);
 
     // Shared-memory streaming: the sidechannel and this end's arena.
     let arena_bootstrap = match arena::bootstrap(&stream, &config, active_capabilities, conn_id).await {
@@ -536,49 +534,18 @@ where
     );
     let owned_fd = Arc::new(std_stream);
 
-    // Phase 1: prepare connection
-    let mut prepared = connection::prepare_connection(
-        ConnectionParams {
-            owned_fd: Arc::clone(&owned_fd),
-            encoder: Arc::clone(&encoder),
-            decoder: hr.decoder,
-            secret: hr.secret,
-            keys: hr.keys,
-            handshake_hash: hr.handshake_hash,
-            role: SessionRole::Listener,
-            agreed_aead: hr.agreed_aead,
-            session_id,
-            conn_id,
-            local_peer_id: hr.local_peer_id,
-            remote_peer_id,
-            principal: principal.clone(),
-            peer_credentials: peer_creds,
-            agreed_clearance,
-            active_capabilities,
-            class,
-            config,
-            thread_name_prefix: "rti-v4".into(),
-        },
-        arena_bootstrap,
-    );
+    // Phase 1: prepare connection. The admission's quota slots are held
+    // from here to this task's end.
+    let (params, holds) =
+        ConnectionParams::of(Arc::clone(&owned_fd), hr, SessionRole::Listener, conn_id, peer_creds, config, "rti-v4");
+    let mut prepared = connection::prepare_connection(params, arena_bootstrap);
     setup.stage("prepared, I/O threads spawned", now());
 
-    // The arena's ArenaSetup is the connection's first outbound frame: it
+    // The arena is announced before the router exists, so its ArenaSetup
     // precedes anything the application's router sends.
     #[cfg(target_os = "linux")]
-    if let Some(offered) = &offered {
-        let queued = offered.setup().map(|setup| prepared.outbound_tx.send(setup));
-        if !matches!(queued, Some(Ok(()))) {
-            tracing::warn!(conn_id, ?queued, "arena: ArenaSetup not sent, streaming inline");
-            offered.refuse();
-        }
-    }
-
-    // Construct StreamingSender + ConnectionHandle + router
-    // using outbound_tx from prepared (breaks circular dep)
-    #[cfg(target_os = "linux")]
     let streaming_sender = offered.map(|offered| {
-        crate::v4::streaming::send::StreamingSender::new(Some(offered), 0, sidechannel, prepared.outbound_tx.clone())
+        crate::v4::streaming::send::StreamingSender::announcing(offered, sidechannel, prepared.outbound_tx.clone())
     });
 
     // This end's calls to the peer and the record they are settled from:

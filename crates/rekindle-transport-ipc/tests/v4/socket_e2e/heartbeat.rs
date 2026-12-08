@@ -4,8 +4,6 @@ use std::time::Duration;
 
 use rekindle_transport_ipc::v4::crypto::noise::generate_keypair;
 use rekindle_transport_ipc::v4::router::ConnectionPhase;
-use rekindle_transport_ipc::v4::session::handshake::{bind_credentials, dialler_handshake};
-use rekindle_transport_ipc::v4::socket::PeerCredentials;
 
 use super::harness::*;
 
@@ -59,11 +57,7 @@ async fn a_silent_peer_is_reported_degraded_then_dead() {
     };
     let server = IpcFixture::bind_server(&path, keypair, config.to_server_config());
 
-    let mut stream = tokio::net::UnixStream::connect(&path).await.expect("connects");
-    let (_, prologue) = bind_credentials(&stream, PeerCredentials::local()).expect("credentials bind");
-    dialler_handshake(&mut stream, &generate_keypair().unwrap(), &public, handshake_config(), &prologue)
-        .await
-        .expect("the handshake completes");
+    let peer = HandDialled::to(&path, &public).await;
 
     // From here the peer is silent: no read, no PONG, the socket open. A
     // peer never heard has the setup deadline for its first answer, then
@@ -74,5 +68,5 @@ async fn a_silent_peer_is_reported_degraded_then_dead() {
     let degraded = seen.iter().position(|phase| *phase == ConnectionPhase::Degraded);
     let dead = seen.iter().position(|phase| *phase == ConnectionPhase::Dead);
     assert!(matches!((degraded, dead), (Some(degraded), Some(dead)) if degraded < dead), "{seen:?}");
-    drop(stream);
+    drop(peer);
 }

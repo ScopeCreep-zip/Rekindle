@@ -4,7 +4,7 @@ use std::path::Path;
 
 #[allow(unused_imports)]
 pub use rekindle_transport_ipc::fixture::{
-    IpcFixture, IpcFixtureConfig, BoundServer, MockRouter, ReplyRouter,
+    IpcFixture, IpcFixtureConfig, BoundServer, MockRouter,
     payload, handshake_config, init_tracing, observed,
     TEST_TIMEOUT,
 };
@@ -172,6 +172,104 @@ pub async fn arena_writes(f: &IpcFixture, count: usize, within: std::time::Durat
         }
     }
     writes
+}
+
+/// A peer that dials a listener honestly and from then on does only what a
+/// test has it do: it reads when told to, writes the frames it is given,
+/// and keeps its socket open until dropped. For what no end of this
+/// transport does of itself: silence, an answer nobody asked for, a close
+/// left half done.
+#[allow(dead_code)]
+pub struct HandDialled {
+    stream: tokio::net::UnixStream,
+    session: rekindle_transport_ipc::v4::session::handshake::HandshakeResult,
+    /// This peer's end of the listener's sidechannel, when the listener
+    /// gave it one: held open as the socket is.
+    #[cfg(target_os = "linux")]
+    _sidechannel: Option<rekindle_transport_ipc::v4::streaming::sidechannel::SideChannel>,
+}
+
+#[allow(dead_code)]
+impl HandDialled {
+    /// Dial the listener at `path` holding the key `listener`, under a key
+    /// of this peer's own and the fixture's handshake configuration, and
+    /// take what a listener sends a dialler before its first frame: its
+    /// offer of a sidechannel, when the session negotiated shared-memory
+    /// streaming (`streaming::sidechannel::offer_over_stream`). What this
+    /// peer reads next is a packet.
+    ///
+    /// # Panics
+    ///
+    /// When the dial or the handshake fails, or the listener's offer does
+    /// not arrive.
+    pub async fn to(path: &Path, listener: &[u8; 32]) -> Self {
+        use rekindle_transport_ipc::v4::crypto::noise::generate_keypair;
+        use rekindle_transport_ipc::v4::session::handshake::{bind_credentials, dialler_handshake};
+        use rekindle_transport_ipc::v4::socket::PeerCredentials;
+
+        let mut stream = tokio::net::UnixStream::connect(path).await.expect("connects");
+        let (_, prologue) = bind_credentials(&stream, PeerCredentials::local()).expect("credentials bind");
+        let keypair = generate_keypair().expect("a keypair");
+        let session = dialler_handshake(&mut stream, &keypair, listener, handshake_config(), &prologue)
+            .await
+            .expect("the handshake completes");
+        #[cfg(target_os = "linux")]
+        let sidechannel = {
+            use rekindle_transport_ipc::v4::streaming::sidechannel::accept_from_stream;
+            use rekindle_transport_ipc::v4::wire::capability::CapabilityBits;
+
+            if session.active_capabilities.contains(CapabilityBits::SHARED_ARENA) {
+                accept_from_stream(&stream).await.expect("the listener says whether it offers a sidechannel")
+            } else {
+                None
+            }
+        };
+        Self {
+            stream,
+            session,
+            #[cfg(target_os = "linux")]
+            _sidechannel: sidechannel,
+        }
+    }
+
+    /// Seal `frame` as this peer's next packet and write it.
+    ///
+    /// # Panics
+    ///
+    /// When the listener's end of the socket is gone.
+    pub async fn send(&mut self, frame: rekindle_transport_ipc::v4::wire::outbound::OutboundFrame) {
+        use tokio::io::AsyncWriteExt;
+        let sealed = self.session.encoder.encode(frame);
+        self.stream.write_all(sealed.wire_bytes()).await.expect("the peer writes its frame");
+    }
+
+    /// The type of the next frame the listener sent, read and opened as
+    /// its packets are; `None` once the listener has closed its end with
+    /// nothing more sent. Waits for one or the other.
+    ///
+    /// # Panics
+    ///
+    /// When what arrives is not a packet of the session's, or ends inside
+    /// one.
+    pub async fn next(&mut self) -> Option<rekindle_transport_ipc::v4::wire::frame_kind::FrameType> {
+        use rekindle_transport_ipc::v4::wire::constants::ENVELOPE_LEN;
+        use tokio::io::AsyncReadExt;
+
+        let mut envelope = [0u8; ENVELOPE_LEN];
+        // The stream ends between packets or not at all: the first read of
+        // an envelope tells the two apart.
+        let first = self.stream.read(&mut envelope).await.expect("the listener's end is read");
+        if first == 0 {
+            return None;
+        }
+        self.stream.read_exact(&mut envelope[first..]).await.expect("an envelope arrives whole");
+        let info = self.session.decoder.verify_envelope(&envelope).expect("the listener's envelope verifies");
+        let mut body = vec![0u8; usize::try_from(info.body_len).expect("a body's length is a usize")];
+        self.stream.read_exact(&mut body).await.expect("a packet's body follows its envelope");
+        let frame = self.session.decoder.decode_body(&envelope, &info, body).expect("the listener's packet opens");
+        let identified = rekindle_transport_ipc::v4::io::control_loop::identify(frame.header.as_ref(), &frame.plaintext);
+        Some(identified.expect("the listener sends frames of types this end knows"))
+    }
 }
 
 /// The bytes of every chunk but the last of a hand-written transfer.

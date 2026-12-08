@@ -24,14 +24,14 @@ fn server_config() -> ServerConfig {
     IpcFixtureConfig::for_test().to_server_config()
 }
 
-type Factory = Box<dyn Fn(ConnectionHandle) -> ReplyRouter + Send + Sync>;
+type Factory = Box<dyn Fn(ConnectionHandle) -> Arc<MockRouter> + Send + Sync>;
 
 fn replying() -> Factory {
     let router = MockRouter::new();
-    Box::new(move |_handle| ReplyRouter { router: Arc::clone(&router) })
+    Box::new(move |_handle| Arc::clone(&router))
 }
 
-fn bind(path: &Path, config: ServerConfig) -> (Result<IpcServer<Factory, ReplyRouter>, ServerError>, [u8; 32]) {
+fn bind(path: &Path, config: ServerConfig) -> (Result<IpcServer<Factory, Arc<MockRouter>>, ServerError>, [u8; 32]) {
     let keypair = generate_keypair().unwrap();
     let public: [u8; 32] = keypair.public.clone().try_into().unwrap();
     (IpcServer::bind(path, keypair, replying(), config), public)
@@ -136,7 +136,7 @@ async fn a_panicking_connection_task_is_reported_by_run() {
     let path = dir.path().join("bus.sock");
     let keypair = generate_keypair().unwrap();
     let public: [u8; 32] = keypair.public.clone().try_into().unwrap();
-    let factory = |_handle: ConnectionHandle| -> ReplyRouter { panic!("router factory failed") };
+    let factory = |_handle: ConnectionHandle| -> Arc<MockRouter> { panic!("router factory failed") };
     let server = Arc::new(IpcServer::bind(&path, keypair, factory, server_config()).unwrap());
     let running = Arc::clone(&server);
     let task = tokio::spawn(async move { running.run().await });

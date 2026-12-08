@@ -188,7 +188,11 @@ fn run_inner(fd: RawFd, path: &mut InboundPath, halt: &ReadHalt) -> ReadEnd {
             let read = match usize::try_from(cqe.result()) {
                 Ok(0) => return ReadEnd::Outcome(halt.end_of_stream()),
                 Ok(read) => read,
-                Err(_) => return substrate(format!("io_uring recv errno={} tag={tag}", -cqe.result())),
+                Err(_) => {
+                    let error = std::io::Error::from_raw_os_error(-cqe.result());
+                    tracing::debug!(fd, tag, %error, "uring read task: recv failed");
+                    return ReadEnd::Outcome(SessionOutcome::read_failed(&error));
+                }
             };
             path.received(read);
 

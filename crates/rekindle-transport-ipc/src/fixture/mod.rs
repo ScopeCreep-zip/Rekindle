@@ -22,7 +22,7 @@ pub use config::{IpcFixtureConfig, BENCH_TIMEOUT, TEST_TIMEOUT};
 pub use events::{observed, Events};
 pub use handshake::{Handshake, Sides};
 pub use pipeline::{FramePipeline, PipelineFrame, ReceiveError};
-pub use router::{HeldDeliveries, MockRouter, ReplyRouter};
+pub use router::{HeldDeliveries, MockRouter};
 
 use std::path::Path;
 use std::sync::Arc;
@@ -117,7 +117,7 @@ impl IpcFixture {
                     listening_ref.notify_one();
                 }
                 drop(slot);
-                ReplyRouter { router: Arc::clone(&shared_router_ref) }
+                Arc::clone(&shared_router_ref)
             },
             server_config,
         );
@@ -225,7 +225,7 @@ impl IpcFixture {
             move |conn_handle: ConnectionHandle| {
                 connections_ref.lock().push(conn_handle);
                 observed().happened();
-                ReplyRouter { router: Arc::clone(&shared_router_ref) }
+                Arc::clone(&shared_router_ref)
             },
             server_config,
         );
