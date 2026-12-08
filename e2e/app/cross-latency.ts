@@ -36,7 +36,10 @@ export const DEADLINE_MS = {
 
 const TARGET_MS = 350;
 const SKEW_MS = 100;
-const STAMP = / t=(\d{13})\b/;
+// No boundary after the digits: the driver reads an element's `textContent`,
+// where a stamped body runs straight into what follows it (a pending
+// request's "Accept"), and a stamp is always the first 13 digits.
+const STAMP = / t=(\d{13})/;
 
 /** `text` stamped with this machine's send time. */
 export function stamped(text: string): string {

@@ -18,6 +18,7 @@ import {
   friendRow,
   requestFriend,
 } from "../../journeys.ts";
+import { machineState } from "../../machine.ts";
 
 const REQUEST = "Cross-device friend request";
 
@@ -25,6 +26,23 @@ describe("cross-device friends", () => {
   step("identity", async () => {
     await createIdentity(browser, user);
     return `created ${user.displayName}`;
+  });
+
+  // The direct chats send read receipts only from a window with system
+  // focus, and no desktop lets a test take the front: macOS leaves an app
+  // launched from a background session behind the one in use. A person
+  // clicks the app once; the run waits for that here, before any hop is
+  // timed, and says so, instead of timing out at the first DM step.
+  step("foreground", async () => {
+    const focused = () => browser.execute(() => document.hasFocus());
+    if (await focused()) return "the app's window has focus";
+    console.log(`[cross-attention] click the app's window on this machine ${machineState()}`);
+    await waitUntil(focused, batonTimeout, "").catch(() => {
+      throw new Error(
+        `The app's window never took focus (waited ${batonTimeout} ms); click it once after launch. ${machineState()}`
+      );
+    });
+    return "the app's window took focus after a click";
   });
 
   step("friend-code", async () => {
@@ -48,9 +66,12 @@ describe("cross-device friends", () => {
         REQUEST,
         DEADLINE_MS.request,
         batonTimeout
-      ).catch(() => {
+      ).catch((error: unknown) => {
+        // The cause stays in the message: a request that arrived unreadable
+        // is not a request that never arrived.
+        const cause = error instanceof Error ? error.message : String(error);
         throw new Error(
-          `No request arrived after publishing baton "${FRIEND_CODE}" (${batonTimeout} ms)`
+          `No request judged after publishing baton "${FRIEND_CODE}" (waited up to ${batonTimeout} ms): ${cause}`
         );
       });
       await acceptRequest(browser, user, REQUEST);

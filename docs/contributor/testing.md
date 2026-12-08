@@ -213,7 +213,13 @@ Run `pnpm test:app:cross` from the same revision on the Mac and Linux
 desktop. The Mac runs Alice and Linux runs Bob. Each starts one real
 desktop app with a fresh identity on the live Veilid network. Keep the
 desktop sessions unlocked and leave the app windows in the foreground
-so the direct chats can send read receipts.
+so the direct chats can send read receipts. After each identity the run
+checks that its app's window has system focus. An app started from a
+background session does not get it on macOS: the run prints
+`[cross-attention]` and waits, up to the baton timeout, for a person to
+click the app's window once. Leave that machine alone until the run ends.
+On Linux the run's app uses X11 (XWayland on a Wayland session), where a
+new window takes focus by itself.
 
 ```bash
 export REKINDLE_CROSS_ROLE=mac  # use linux on Bob's machine
