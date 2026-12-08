@@ -12,6 +12,7 @@ import type { Browser } from "webdriverio";
 import { WAIT_MS, sleep, waitUntil } from "../walk/helpers.ts";
 import { type Findings, checkGeometry, treeFitIn } from "./geometry.ts";
 import type { TreeFit } from "./geometry-page.ts";
+import { shotOf } from "./shots.ts";
 
 export interface Size {
   width: number;
@@ -295,16 +296,19 @@ const OUT_DIR = path.join(import.meta.dirname, "out", "layout");
 
 /**
  * The window `b` is in, at each of `w`'s sizes: a screenshot as evidence
- * (e2e/app/out/layout/) and the geometry checks as the pass/fail. Returns
+ * (e2e/app/out/layout/, and the test's own shots folder, named by window,
+ * `pack` when given, and size: a window the test closes afterwards has no
+ * end-of-test shot) and the geometry checks as the pass/fail. Returns
  * findings keyed by size and check; `{}` when every size passes.
  */
-export async function checkWindow(b: Browser, w: WindowCase, opts: { withData: boolean; allow?: string[] }): Promise<Findings> {
+export async function checkWindow(b: Browser, w: WindowCase, opts: { withData: boolean; allow?: string[]; pack?: string }): Promise<Findings> {
   mkdirSync(OUT_DIR, { recursive: true });
   const found: Findings = {};
   const fits: [string, TreeFit][] = [];
   for (const [sizeName, size] of await sizesIn(b, w)) {
     await sizeWindow(b, size);
     await b.saveScreenshot(path.join(OUT_DIR, `${w.name}-${sizeName}-${opts.withData ? "data" : "empty"}.png`));
+    await shotOf(b, [w.name, opts.pack, sizeName, opts.withData ? "data" : "empty"].filter(Boolean).join("-"));
     const fit = await treeFitIn(b, ".app-frame");
     if (fit) fits.push([`${sizeName} ${size.width}x${size.height}`, fit]);
     const findings = await checkGeometry(b, ".app-frame", {
