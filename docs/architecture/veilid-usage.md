@@ -123,18 +123,27 @@ match stock defaults. The daemon honours its legacy fallback switch.
 - **Dropped updates (status: to be removed).** Our full 4,096-entry queue
   drops route and watch notifications. Veilid emits the callbacks and
   runs its fallback independently of app queue loss. [Queue][startup]
-- **Hop counts (status: question for Veilid).** Three receive and four
-  safety hops are our anonymity choice. Veilid supports explicit depths.
-  Pool separation relies on internal exact-depth matching. [Safety][safety]
-- **Write verification (status: question for Veilid).** We disable offline
-  writes, hold writes for replay, and verify uncertain writes with fresh
-  reads and local sequence numbers. Veilid can defer writes by default
-  and reports conflicting values. [Set options][set] · [Verification][writes]
-- **DHT storage (status: question for Veilid).** Veilid normally serves
-  records for others. Our app nodes disable serving. It will become the
-  user's choice. [Capability config][config]
-- **Testing (status: question for Veilid).** Our real-app runs use public
-  bootstrap. Veilid documents independent test networks.
+- **Hop counts (status: within the API; pool setting to be removed).**
+  Veilid lets an application choose a depth per route: `SafetySpec` and
+  `PrivateSpec` carry `hop_count`, where zero means the configured default,
+  and `default_route_hop_count` is a public setting. Three receive and four
+  safety hops are our choice inside that. What departs is why we set the
+  default to two: to keep our own routes out of Veilid's pool, which leans
+  on how the pool matches depths internally. [Safety][safety]
+- **Write handling (status: to be removed).** Veilid's `set_dht_value`
+  already queues a write for a later flush when the node is offline or the
+  fanout fails, and a record report lists the subkeys still to be flushed.
+  We switch that off (`allow_offline` false) and hold, replay and verify
+  writes ourselves. [Set options][set] · [Verification][writes]
+- **DHT storage (status: to become the user's choice).** Disabling the
+  storage capability is a documented setting, and Veilid's own chat app
+  ships with it off and lets the user turn it on. Ours is off with no
+  setting. [Capability config][config]
+- **Testing (status: to be moved off the public network).** Veilid ships a
+  virtual network for applications (the `virtual-network` feature and its
+  VirtualRouter simulator) and documents isolated networks joined by a
+  network key. We use neither: our simulator replaces Veilid with our own
+  in-memory ports, and our real-app runs use the public bootstrap.
 
 ## Testing on the network
 
@@ -144,15 +153,15 @@ community. That accounts for ten base identity records, three founding
 records, one joiner record, plus pages and invites. Each node requests two
 receive routes. Suite totals vary by fixture. Teardown stops nodes and removes
 local state or keeps failure artifacts. No teardown purges public DHT
-records. [Veilid's guidance][dev-network] advises an isolated network.
-Moving the real-app runs there is unresolved.
+records. [Veilid's guidance][dev-network] advises an isolated network, and
+the runs have not been moved to one yet.
 
 ## Questions for the Veilid developers
 
-1. What depths should apps use for receive and safety routes?
-2. How should apps verify a write with offline writes disabled?
-3. What defaults should intermittently connected apps use for serving the DHT?
-4. What isolated setup should exercise real routing, watches and DHT writes?
+None are listed yet. Each of the points above was first written as a
+question, and the Veilid source or its documentation answered every one.
+A question goes here only after the source has been read and does not
+answer it.
 
 [pin]: ../../Cargo.toml#L120
 [lock]: ../../Cargo.lock#L10309
