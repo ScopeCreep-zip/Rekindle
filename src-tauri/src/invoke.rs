@@ -248,7 +248,6 @@ macro_rules! community_commands {
         commands::community::native_video_active,
         commands::community::start_native_video,
         commands::community::stop_native_video,
-        commands::community::set_video_device,
         commands::community::force_native_keyframes,
         commands::community::notify_video_topology_change,
         commands::community::register_community_video_channel,
@@ -297,7 +296,6 @@ macro_rules! voice_commands {
         commands::voice::set_mute,
         commands::voice::set_deafen,
         commands::voice::list_audio_devices,
-        commands::voice::set_audio_devices,
         commands::voice::set_input_channels,
         commands::voice::set_voice_mode,
         commands::voice::server_mute_member,
@@ -435,6 +433,8 @@ macro_rules! push_relay_commands {
 macro_rules! settings_commands {
     ($next:ident [$($done:tt)*] $($rest:ident)*) => { $next!([$($done)*
         commands::settings::get_preferences,
+        commands::settings::get_media_device_preferences,
+        commands::settings::set_media_device,
         commands::settings::set_preferences,
         commands::settings::set_read_receipts_enabled,
         commands::settings::set_share_game_totals,

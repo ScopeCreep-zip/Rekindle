@@ -194,6 +194,8 @@ impl IpcRequest {
 
             Self::VoiceJoin { .. } => ("VoiceJoin", Write, Authenticated),
             Self::VoiceLeave => ("VoiceLeave", Write, Authenticated),
+            Self::MediaDevicesGet => ("MediaDevicesGet", Query, Authenticated),
+            Self::SetMediaDevice { .. } => ("SetMediaDevice", Write, Authenticated),
 
             Self::NetworkStatus => ("NetworkStatus", Query, Authenticated),
             Self::NetworkPeers => ("NetworkPeers", Query, Authenticated),

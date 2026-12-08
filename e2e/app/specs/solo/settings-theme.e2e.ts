@@ -137,10 +137,19 @@ describe("Settings follows the theme's dialog roles (ST1)", function () {
       found.push(...notes.mismatched);
       found.push(...(await openList("settings-notification-content-label")));
       await tab("Audio");
-      found.push(...(await openList("settings-input-device-label")));
-      found.push(...(await openList("settings-output-device-label")));
+      await shown(
+        browser,
+        '[role="radiogroup"][aria-labelledby^="settings-input-device-label-"] input:checked'
+      );
+      await shown(
+        browser,
+        '[role="radiogroup"][aria-labelledby^="settings-output-device-label-"] input:checked'
+      );
       await tab("Video");
-      found.push(...(await openList("settings-camera-label")));
+      await shown(
+        browser,
+        '[role="radiogroup"][aria-labelledby="settings-camera-label"] input:checked'
+      );
       await shot(`${pack.file}-settings-video`);
       // The timezone select is disabled while quiet hours are off, so its
       // list stays shut: its closed trigger is the disabled text.

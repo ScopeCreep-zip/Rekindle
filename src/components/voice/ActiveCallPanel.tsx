@@ -1,20 +1,12 @@
-import {
-  type Component,
-  createEffect,
-  createMemo,
-  createSignal,
-  createUniqueId,
-  onCleanup,
-  Show,
-} from "solid-js";
+import { type Component, createEffect, createMemo, createSignal, onCleanup, Show } from "solid-js";
 import { handleEndDmCall } from "../../actions/calls.actions";
 import { commands } from "../../ipc/commands";
 import type { CallEntry } from "../../stores/calls.store";
 import { friendsState } from "../../stores/friends.store";
-import { setSettingsState, settingsState } from "../../stores/settings.store";
 import { setVoiceState, voiceState } from "../../stores/voice.store";
 import { initials } from "../../utils/initials";
 import SkinGlyph from "../common/SkinGlyph";
+import AudioDeviceChoices from "./AudioDeviceChoices";
 import ReactionFloater from "./ReactionFloater";
 import ReactionsTray from "./ReactionsTray";
 import VideoCallPanel from "./VideoCallPanel";
@@ -29,7 +21,7 @@ interface ActiveCallPanelProps {
 // hooks an existing backend command:
 //   - mute/deafen      → commands.setMute / setDeafen
 //   - voice mode       → commands.setVoiceMode (PTT vs voice activity)
-//   - device pickers   → commands.setAudioDevices
+//   - device pickers   → commands.setMediaDevice
 //   - hangup           → handleEndDmCall
 //   - camera toggle    → flips voiceState.cameraOn; VideoCallPanel mounts
 //   - speaking ring    → reads from voiceState.participants
@@ -37,6 +29,7 @@ interface ActiveCallPanelProps {
 //   - quality bars     → reads voiceState.connectionQuality (populated by
 //                        the backend's ConnectionQuality voice event)
 const ActiveCallPanel: Component<ActiveCallPanelProps> = (props) => {
+  const [showDevices, setShowDevices] = createSignal(false);
   const [now, setNow] = createSignal(Date.now());
   let interval: ReturnType<typeof setInterval> | undefined;
 
@@ -61,8 +54,6 @@ const ActiveCallPanel: Component<ActiveCallPanelProps> = (props) => {
 
   const isVideoCall = createMemo(() => props.call.kind === "video");
 
-  const microphoneId = createUniqueId();
-  const speakersId = createUniqueId();
   const peerSpeaking = createMemo(
     () =>
       voiceState.participants.find((p) => p.publicKey === props.call.peerKey)?.isSpeaking ?? false
@@ -139,24 +130,6 @@ const ActiveCallPanel: Component<ActiveCallPanelProps> = (props) => {
     const next = !voiceState.screenShareOn;
     setVoiceState("screenShareOn", next);
     void pingMediaState(!voiceState.isMuted, voiceState.cameraOn, next);
-  }
-
-  async function pickInputDevice(deviceName: string): Promise<void> {
-    setSettingsState("selectedInputDevice", deviceName || null);
-    try {
-      await commands.setAudioDevices(deviceName || null, settingsState.selectedOutputDevice);
-    } catch (e) {
-      console.error("setAudioDevices(input) failed:", e);
-    }
-  }
-
-  async function pickOutputDevice(deviceName: string): Promise<void> {
-    setSettingsState("selectedOutputDevice", deviceName || null);
-    try {
-      await commands.setAudioDevices(settingsState.selectedInputDevice, deviceName || null);
-    } catch (e) {
-      console.error("setAudioDevices(output) failed:", e);
-    }
   }
 
   return (
@@ -290,37 +263,17 @@ const ActiveCallPanel: Component<ActiveCallPanelProps> = (props) => {
         />
       </Show>
 
-      <details class="active-call-devices">
+      <details
+        class="active-call-devices"
+        onToggle={(event) => setShowDevices(event.currentTarget.open)}
+      >
         <summary class="active-call-devices-summary">
           <SkinGlyph name="phone" />
           Audio devices
         </summary>
-        <div class="active-call-device-row">
-          <label for={microphoneId}>Microphone</label>
-          <select
-            id={microphoneId}
-            value={settingsState.selectedInputDevice ?? ""}
-            onChange={(e) => void pickInputDevice(e.currentTarget.value)}
-          >
-            <option value="">System default</option>
-            {settingsState.inputDevices.map((d) => (
-              <option value={d.name}>{d.name}</option>
-            ))}
-          </select>
-        </div>
-        <div class="active-call-device-row">
-          <label for={speakersId}>Speakers</label>
-          <select
-            id={speakersId}
-            value={settingsState.selectedOutputDevice ?? ""}
-            onChange={(e) => void pickOutputDevice(e.currentTarget.value)}
-          >
-            <option value="">System default</option>
-            {settingsState.outputDevices.map((d) => (
-              <option value={d.name}>{d.name}</option>
-            ))}
-          </select>
-        </div>
+        <Show when={showDevices()}>
+          <AudioDeviceChoices />
+        </Show>
       </details>
     </div>
   );

@@ -149,6 +149,11 @@ pub const HOST_CALLS: &[(&str, HostCall)] = &[
     ("set_avatar", HostCall::Request("ProfileSetAvatar")),
     ("get_avatar", HostCall::Request("AvatarGet")),
     ("get_skin", HostCall::Request("SkinGet")),
+    (
+        "get_media_device_preferences",
+        HostCall::Request("MediaDevicesGet"),
+    ),
+    ("set_media_device", HostCall::Request("SetMediaDevice")),
     ("list_skins", HostCall::Request("SkinList")),
     ("import_skin", HostCall::Request("SkinImport")),
     ("remove_skin", HostCall::Request("SkinRemove")),
@@ -516,7 +521,6 @@ pub const PENDING_PORT: &[(&str, &str)] = &[
     ("respond_to_speak_request", "E4.1"),
     ("server_deafen_member", "E4.1"),
     ("server_mute_member", "E4.1"),
-    ("set_audio_devices", "E4.1"),
     ("set_deafen", "E4.1"),
     ("set_input_channels", "E4.1"),
     ("set_mute", "E4.1"),
@@ -544,7 +548,6 @@ pub const PENDING_PORT: &[(&str, &str)] = &[
     ("report_video_decoder_status", "E4.1"),
     ("report_video_encoder_status", "E4.1"),
     ("report_video_render_facts", "E4.1"),
-    ("set_video_device", "E4.1"),
     ("start_native_video", "E4.1"),
     ("stop_native_video", "E4.1"),
     // E5.1 — link previews.
