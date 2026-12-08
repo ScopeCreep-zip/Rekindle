@@ -495,6 +495,7 @@ impl FriendHost for HostFriends {
         };
         crate::host::backend_hold::raise(&self.ctx, action, cancel, kind, same_hold)
             .await
+            .map(|_| ())
             .map_err(|refused| match refused {
                 HoldRefused::Locked => FriendError::Locked,
                 HoldRefused::Select(why) => FriendError::Failed(why),

@@ -1,29 +1,24 @@
 // Plan E7.2 A (contract A): the skin's Show Voice brings forward what the
-// user is talking in. In a 1:1 call it raises the call window; in a community
-// voice channel it shows that channel, in a closed community window (opened
-// on `?channel=`) and in an open one (CommunityFocusChannel). Both open the
-// microphone, so this runs on Linux under wdio.devices.conf.ts and refuses on
-// macOS before anything opens it (a TCC check nothing here may trigger). The
+// user is talking in. In an outgoing 1:1 call it opens the call window. In a
+// community voice channel it shows that channel, in a closed community window
+// (opened on `?channel=`) and in an open one (CommunityFocusChannel). Joining
+// voice opens the microphone, so this runs on Linux under wdio.devices.conf.ts
+// and refuses on macOS before anything opens it. The
 // case with neither is specs/solo/show-voice.e2e.ts. The button is a pack
 // derived from Symbiosis (skin-pack.ts showVoicePack), imported through
 // Settings → Import.
 
 import { browser, expect } from "@wdio/globals";
-import { NET_WAIT_MS, WAIT_MS, byText, doubleClick, gone, press, resolveIntent, shown, switchTo, typeInto, waitForHandle, waitUntil } from "../../../walk/helpers.ts";
+import { NET_WAIT_MS, WAIT_MS, byText, gone, press, resolveIntent, shown, switchTo, typeInto, waitUntil } from "../../../walk/helpers.ts";
 import { BUDDY, openSettings, setValue } from "../../../walk/nav.ts";
 import { type Peer, startFleet, stopFleet } from "../../fleet.ts";
-import { createCommunity, createIdentity, friendRow, friendsView, importAndKeepSkin, newUser, openCommunity, skinShown, type User } from "../../journeys.ts";
+import { createCommunity, createIdentity, importAndKeepSkin, newUser, openChat, openCommunity, skinShown, type User } from "../../journeys.ts";
+import { openOutgoingCallWindow, pressShowVoice } from "../../journeys_calls.ts";
+import { shot } from "../../shots.ts";
 import { SHOW_VOICE_PACK, showVoicePack } from "../../skin-pack.ts";
 import { befriendFleet } from "../../social.ts";
 
 const VOICE = "Lounge";
-
-/** Press the pack's Show Voice button in the buddy list. */
-async function pressShowVoice(): Promise<void> {
-  await switchTo(browser, BUDDY);
-  await friendsView(browser);
-  await press(browser, await shown(browser, `[data-skin-node="${SHOW_VOICE_PACK.node}"]`, NET_WAIT_MS));
-}
 
 /** The selected channel's name in the community window `browser` is in. */
 async function selectedChannel(): Promise<string> {
@@ -50,17 +45,12 @@ describe("Show Voice in a call and in a voice channel", function () {
     await stopFleet(peers);
   });
 
-  it("in a 1:1 call, Show Voice brings the call window forward", async () => {
-    const before = await browser.getWindowHandles();
-    await doubleClick(browser, await friendRow(browser, "Bea"));
-    await browser.switchToWindow(await waitForHandle(browser, (h) => h.startsWith("chat-") && !before.includes(h)));
-    await press(browser, await shown(browser, '[aria-label="Start voice call with Bea"]', NET_WAIT_MS));
-    await shown(browser, ".active-call-panel-header", WAIT_MS * 3);
-    const open = await browser.getWindowHandles();
-    await pressShowVoice();
-    const call = await waitForHandle(browser, (h) => h.startsWith("call-") && !open.includes(h), NET_WAIT_MS);
-    await browser.switchToWindow(call);
+  it("in an outgoing 1:1 call, Show Voice opens the call window", async () => {
+    await openChat(browser, "Bea");
+    await openOutgoingCallWindow(browser, "Bea");
     await shown(browser, ".active-call-controls");
+    // The call window closes on Hang up, before the end-of-test shots.
+    await shot(`call-${SHOW_VOICE_PACK.name}-open`);
     await press(browser, await shown(browser, '[aria-label="Hang up"]'));
     await waitUntil(async () => !(await browser.getWindowHandles()).some((h) => h.startsWith("call-")), NET_WAIT_MS, "the call window stayed open after Hang up");
   });
@@ -90,14 +80,14 @@ describe("Show Voice in a call and in a voice channel", function () {
       break;
     }
     await waitUntil(async () => (await selectedChannel()) !== VOICE, WAIT_MS, "the text channel never became selected");
-    await pressShowVoice();
+    await pressShowVoice(browser);
     await browser.switchToWindow(community);
     await waitUntil(async () => (await selectedChannel()) === VOICE, NET_WAIT_MS, `the open window never showed ${VOICE}`);
 
     // A closed window: Show Voice opens it on the voice channel (?channel=).
     await browser.closeWindow();
     await switchTo(browser, BUDDY);
-    await pressShowVoice();
+    await pressShowVoice(browser);
     // The window re-opens under its label (it keeps it across a close).
     await switchTo(browser, community, NET_WAIT_MS);
     await waitUntil(async () => (await selectedChannel()) === VOICE, NET_WAIT_MS, `the new window never opened on ${VOICE}`);

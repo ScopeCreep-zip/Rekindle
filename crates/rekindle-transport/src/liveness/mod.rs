@@ -152,12 +152,13 @@ impl Liveness {
         }
     }
 
-    /// Friend `peer`'s DM chain showed a new entry (its watch fired): the
-    /// owner task rotates our General route if the hint it should have
-    /// carried does not arrive ([`rekindle_route::liveness::HINT_WINDOW`]).
-    pub fn chain_changed(&self, peer: &str) {
+    /// Friend `peer`'s chain brought an entry we had not received by
+    /// message, sent `sent_age` ago by their clock: the owner task rotates
+    /// our General route if it counts and the hint it should have carried
+    /// does not arrive ([`InboundLiveness::chain_entry`]).
+    pub fn chain_entry(&self, peer: &str, sent_age: Duration) {
         if let Some(state) = self.general.lock().as_mut() {
-            state.rules.chain_changed(peer, Instant::now());
+            state.rules.chain_entry(peer, sent_age, Instant::now());
         }
     }
 

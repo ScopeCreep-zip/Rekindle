@@ -379,17 +379,13 @@ pub fn on_hint(host: &dyn FriendHost, peer: &str) {
 }
 
 /// `peer`'s participant record `record` changed (its watch fired): diff it
-/// when it is the record we hold for them.
+/// when it is the record we hold for them. The change itself is no
+/// evidence against our route: it may name entries a hint already
+/// brought; an entry the diff opens first is (plan RV1 refined,
+/// `direct::receive_entry`).
 pub async fn on_watch_change(host: &dyn FriendHost, peer: &str, record: &str) {
     match peer_record(host, Some(peer)).await.as_deref() {
-        Ok([(_, held)]) if held == record => {
-            // A new entry: evidence against our route if its hint never
-            // arrives (plan RV1).
-            if let Ok(node) = host.node() {
-                node.liveness().chain_changed(peer);
-            }
-            diff(host, peer).await;
-        }
+        Ok([(_, held)]) if held == record => diff(host, peer).await,
         _ => tracing::debug!(peer = %peer, "change on a record we do not read"),
     }
 }

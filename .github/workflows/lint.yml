@@ -223,7 +223,7 @@ jobs:
           node-version: "22"
 
       - name: markdownlint-cli2
-        uses: DavidAnson/markdownlint-cli2-action@696eb3f2509270d7b882d2aa68347bc676e7af34 # v25.0.0
+        uses: DavidAnson/markdownlint-cli2-action@3ce8f712b5d8f31acd8e201be6d97e3d2bb23eb7 # v25.1.0
         with:
           config: .markdownlint-cli2.yaml
           globs: "**/*.md"
@@ -296,7 +296,7 @@ jobs:
           args: -color -config-file .actionlint.yaml
 
       - name: zizmor
-        uses: zizmorcore/zizmor-action@45d7276c9ca790aabd705e31ca99c6185c3e76dd # v0.8.1
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
         with:
           advanced-security: false
           # Read ignore rules from .zizmor.yml.
@@ -439,6 +439,43 @@ jobs:
             exit 1
           fi
           echo "no agent attribution in $range"
+
+      # No personal addresses (owner 2026-12-04): this repository is public, so every address on a
+      # commit (author, committer, Co-authored-by) is published with it. Each address in this
+      # event's own commits must be a GitHub no-reply address (<id>+<login>@users.noreply.github.com,
+      # which GitHub gives every account) or GitHub's own merge identity (noreply@github.com). A
+      # personal, work or machine address (user@host.local, user@localhost) fails here before it is
+      # merged. docs/contributor/development.md, "Commit identity", says how to set the no-reply one.
+      # A failing address is never printed, so the log does not republish it.
+      - name: No personal addresses in the new commits
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          MQ_BASE: ${{ github.event.merge_group.base_sha }}
+          MQ_HEAD: ${{ github.event.merge_group.head_sha }}
+        run: |
+          case "$EVENT" in
+            pull_request) range="$PR_BASE..$PR_HEAD" ;;
+            merge_group) range="$MQ_BASE..$MQ_HEAD" ;;
+            *) echo "::error::Unsupported commit identity event"; exit 1 ;;
+          esac
+          allowed='^([0-9]+\+)?[A-Za-z0-9-]+(\[bot\])?@users\.noreply\.github\.com$|^noreply@github\.com$'
+          bad=$(
+            {
+              git log --format='%h author %ae%n%h committer %ce' "$range"
+              git log --format='%h%x09%(trailers:key=Co-authored-by,valueonly,separator=%x09)' "$range" \
+                | awk -F'\t' '{ for (i = 2; i <= NF; i++) if (match($i, /<[^>]*>/)) print $1, "co-author", substr($i, RSTART + 1, RLENGTH - 2) }'
+            } | while read -r sha role addr; do
+              printf '%s\n' "$addr" | grep -qE "$allowed" || echo "$sha $role"
+            done
+          )
+          if [ -n "$bad" ]; then
+            echo "::error::Commits in $range carry an address that is not a GitHub no-reply address (docs/contributor/development.md, Commit identity):"
+            echo "$bad" | sort -u
+            exit 1
+          fi
+          echo "every address in $range is a GitHub no-reply address"
 
       # Keep a classifier failure visible under the existing required names.
       - name: Require the lint plan

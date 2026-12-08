@@ -24,6 +24,14 @@ pub(crate) enum HoldRefused {
     Gate(String),
 }
 
+/// How the backend review changed the held set.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HoldOutcome {
+    Created,
+    Unchanged,
+    Replaced,
+}
+
 /// Hold `action` (with `cancel`, run on Cancel) under `kind` and announce
 /// it. An unchanged selection for the same action keeps its hold. A changed
 /// selection replaces the older hold without running its cancel, provided
@@ -37,7 +45,7 @@ pub(crate) async fn raise(
     cancel: Option<IpcRequest>,
     kind: IntentKind,
     same: fn(&IpcRequest, &IpcRequest) -> bool,
-) -> Result<(), HoldRefused> {
+) -> Result<HoldOutcome, HoldRefused> {
     let owner = IntentOwner {
         conn: None,
         identity: ctx.require_owner().map_err(|_| HoldRefused::Locked)?,
@@ -55,7 +63,7 @@ pub(crate) async fn raise(
         .hold_backend(owner, selection, action, cancel, same, ctx.clock.now_ms())
         .map_err(|e| HoldRefused::Gate(e.to_string()))?
     else {
-        return Ok(());
+        return Ok(HoldOutcome::Unchanged);
     };
     if replaced {
         ctx.publish_event(SubscriptionEvent::HeldReviews(super::held_reviews_of(ctx)));
@@ -64,7 +72,11 @@ pub(crate) async fn raise(
     // resumes) is handed the held set instead (`Host::held_reviews`).
     let hold_id = Some(review.intent_id);
     ctx.publish_event(SubscriptionEvent::IntentPending { review, hold_id });
-    Ok(())
+    Ok(if replaced {
+        HoldOutcome::Replaced
+    } else {
+        HoldOutcome::Created
+    })
 }
 
 #[cfg(test)]

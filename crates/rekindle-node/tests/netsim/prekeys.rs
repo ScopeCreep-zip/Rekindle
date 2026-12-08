@@ -225,6 +225,106 @@ async fn a_session_reset_request_retries_after_route_death() {
     );
 }
 
+/// A profile watch sees the replacement route while the reset is in
+/// flight. Drop both calls of that attempt, including its inline reroute,
+/// so only a new outbox attempt can deliver the reset.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_session_reset_request_keeps_the_route_wake_while_in_flight() {
+    let (sim, mut nodes) = start(2, 32).await;
+    nodes[0].unlock_new_identity("Dee").await;
+    nodes[1].unlock_new_identity("Bea").await;
+    let (dee, bea) = (&nodes[0], &nodes[1]);
+    befriend(&sim, dee, bea).await;
+    drain_friendship_streams(&sim, dee, bea).await;
+    let (profile, old_route) = published_route(&sim, bea).await;
+    let transport = dee.host.friend_host().node().expect("Dee's transport");
+    let peer = key(bea);
+    assert!(
+        eventually(&sim, LIMIT, || async {
+            old_route.is_some() && route::cached(&transport, &peer) == old_route
+        })
+        .await,
+        "Dee cached Bea's original route"
+    );
+    let events = bea.events().await;
+    let reset_reviews = || {
+        events.matching(|event| {
+            matches!(event, SubscriptionEvent::IntentPending { review, .. }
+            if review.kind == IntentKind::AcceptSessionReset)
+        })
+    };
+    let owner = key(dee);
+    let stream = format!("friend_handshake:{peer}");
+    let db = dee.db.current().expect("Dee's database");
+    let reset_row = || async {
+        let (owner, stream) = (owner.clone(), stream.clone());
+        db.call(move |conn| rekindle_db::repo::outbox::stream_rows(conn, &owner, &stream))
+            .await
+            .expect("Dee's handshake rows")
+            .into_iter()
+            .find(|row| row.client_id.starts_with("SessionResetRequest:"))
+    };
+    let calls_before = sim.app_calls(dee.index);
+    sim.fault(Fault::DropFrom {
+        node: dee.index,
+        per_mille: 1000,
+    });
+    dee.ok(IpcRequest::SessionResetStart {
+        public_key: peer.clone(),
+    })
+    .await;
+    assert!(
+        eventually(&sim, LIMIT, || async {
+            sim.app_calls(dee.index) > calls_before
+        })
+        .await,
+        "the reset called the original route"
+    );
+    let first = reset_row().await.expect("the in-flight reset row");
+    assert_eq!(first.attempts, 0);
+
+    bea.routes.replace_own_class(RouteClass::General);
+    assert!(
+        eventually(&sim, Duration::from_secs(4), || async {
+            let published = sim.network_get(&profile, ROUTE_BLOB).map(|v| v.data);
+            published.is_some()
+                && published != old_route
+                && route::cached(&transport, &peer) == published
+        })
+        .await,
+        "Dee's profile watch cached the new route before the old call timed out"
+    );
+    assert_eq!(sim.app_calls(dee.index), calls_before + 1);
+    assert!(
+        eventually(&sim, LIMIT, || async {
+            sim.app_calls(dee.index) > calls_before + 1
+        })
+        .await,
+        "the inline call on the replacement route was also dropped"
+    );
+    sim.fault(Fault::DropFrom {
+        node: dee.index,
+        per_mille: 0,
+    });
+    assert_eq!(reset_reviews(), 0);
+    assert!(
+        eventually(&sim, LIMIT, || async {
+            reset_row()
+                .await
+                .is_none_or(|row| row.client_id == first.client_id && row.attempts == 1)
+        })
+        .await,
+        "the first attempt deferred, or the same row already reached Bea"
+    );
+    assert!(
+        eventually(&sim, Duration::from_secs(2), || async {
+            reset_reviews() == 1 && reset_row().await.is_none()
+        })
+        .await,
+        "the in-flight route wake retried the reset before its backoff"
+    );
+}
+
 /// Let the friendship's chain traffic finish. Unanswered DM hints
 /// could independently probe or rotate a route during the reset.
 async fn drain_friendship_streams(sim: &Netsim, dee: &SimNode, bea: &SimNode) {

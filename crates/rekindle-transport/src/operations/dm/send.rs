@@ -86,6 +86,12 @@ pub enum Framed {
         #[serde(with = "rekindle_types::base64_bytes")]
         body: Vec<u8>,
     },
+    /// A DM receipt's body, framed when the outbox attempts it.
+    Receipt {
+        type_id: u16,
+        #[serde(with = "rekindle_types::base64_bytes")]
+        body: Vec<u8>,
+    },
     /// A local departure's body and the recipient's signed profile,
     /// retained after we discard the roster.
     Departure {
@@ -342,8 +348,7 @@ pub(crate) async fn stream_frame(
     frame::ratchet_frame_at(host, to, body, hint_for(type_id), at, sent_at_ms).await
 }
 
-/// Send `body` to `to` once: a receipt the peer's resend
-/// asks for again (`DmAck`, plan E2.5). Whether it left this device.
+/// Attempt a queued receipt (`DmAck` or `ReadUpTo`): whether it left this device.
 ///
 /// # Errors
 /// The frame could not be built or is over the cap.
@@ -572,6 +577,7 @@ pub(super) fn datagram_of(
         Framed::Inbox { .. }
         | Framed::FirstContact { .. }
         | Framed::Pending { .. }
+        | Framed::Receipt { .. }
         | Framed::Departure { .. } => Err(FriendError::Invalid(
             "an inbox write or a frame waiting for its session is not sent over a route".into(),
         )),

@@ -2,10 +2,11 @@ use rekindle_ipc::protocol::IpcRequest;
 use rekindle_types::intent::IntentKind;
 use rekindle_types::subscription_events::{StreamFrame, SubscriptionEvent};
 
+use super::HoldOutcome;
 use crate::host::reinitiate_tests::ann_and_bob;
 use crate::host::{held_reviews_of, Host};
 
-async fn raise(host: &Host, peer: &str) {
+async fn raise(host: &Host, peer: &str) -> HoldOutcome {
     super::raise(
         &host.ctx,
         IpcRequest::SessionReinitiate {
@@ -24,7 +25,7 @@ async fn raise(host: &Host, peer: &str) {
         },
     )
     .await
-    .unwrap();
+    .unwrap()
 }
 
 #[tokio::test]
@@ -32,9 +33,9 @@ async fn identical_raises_keep_the_id_and_publish_once() {
     let dir = tempfile::tempdir().unwrap();
     let (host, _, bob) = ann_and_bob(&dir).await;
     let before = host.ctx.journal.head();
-    raise(&host, &bob).await;
+    assert_eq!(raise(&host, &bob).await, HoldOutcome::Created);
     let first = held_reviews_of(&host.ctx);
-    raise(&host, &bob).await;
+    assert_eq!(raise(&host, &bob).await, HoldOutcome::Unchanged);
 
     let raised: Vec<_> = host
         .ctx
@@ -62,7 +63,7 @@ async fn identical_raises_keep_the_id_and_publish_once() {
 async fn a_changed_selection_publishes_the_replacement_set() {
     let dir = tempfile::tempdir().unwrap();
     let (host, ann, bob) = ann_and_bob(&dir).await;
-    raise(&host, &bob).await;
+    assert_eq!(raise(&host, &bob).await, HoldOutcome::Created);
     let first = held_reviews_of(&host.ctx);
     let peer = bob.clone();
     host.ctx
@@ -76,7 +77,7 @@ async fn a_changed_selection_publishes_the_replacement_set() {
         .unwrap();
 
     let before = host.ctx.journal.head();
-    raise(&host, &bob).await;
+    assert_eq!(raise(&host, &bob).await, HoldOutcome::Replaced);
     let latest = held_reviews_of(&host.ctx);
     assert_eq!(latest.len(), 1);
     assert_ne!(latest[0].hold_id, first[0].hold_id);
