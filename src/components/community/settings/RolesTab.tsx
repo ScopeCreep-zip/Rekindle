@@ -14,10 +14,12 @@ import { colorIntToHex, hexToColorInt } from "../../../utils/color";
 import FormField from "../../common/FormField";
 import SkinGlyph from "../../common/SkinGlyph";
 import RoleTag from "../RoleTag";
+import MemberRoleAssignments from "./MemberRoleAssignments";
 import PermissionCheckboxList from "./PermissionCheckboxList";
 
 interface RolesTabProps {
   community: Community;
+  initialMember: string | null;
 }
 
 const RolesTab: Component<RolesTabProps> = (props) => {
@@ -65,7 +67,7 @@ const RolesTab: Component<RolesTabProps> = (props) => {
     if (!name) return;
     setCreatingRole(true);
     try {
-      await handleCreateRole(
+      const created = await handleCreateRole(
         props.community.id,
         name,
         hexToColorInt(newRoleColor()),
@@ -74,6 +76,7 @@ const RolesTab: Component<RolesTabProps> = (props) => {
         newRoleMentionable(),
         newRoleSelfAssignable()
       );
+      if (created === null) return;
       setNewRoleName("");
       setNewRoleColor("#000000");
       setNewRolePerms(0n);
@@ -91,7 +94,7 @@ const RolesTab: Component<RolesTabProps> = (props) => {
     if (id === null) return;
     setSavingRole(true);
     try {
-      await handleEditRole(
+      const edited = await handleEditRole(
         props.community.id,
         id,
         editRoleName().trim() || null,
@@ -102,23 +105,22 @@ const RolesTab: Component<RolesTabProps> = (props) => {
         editRoleMentionable(),
         editRoleSelfAssignable()
       );
+      if (!edited) return;
       addToast("Role updated", "success");
       setEditingRoleId(null);
-    } catch (e) {
-      const msg = typeof e === "string" ? e : "Failed to save role";
-      addToast(msg, "error");
     } finally {
       setSavingRole(false);
     }
   }
 
-  function deleteRole(roleId: string): void {
-    void handleDeleteRole(props.community.id, roleId);
-    if (editingRoleId() === roleId) setEditingRoleId(null);
+  async function deleteRole(roleId: string): Promise<void> {
+    const deleted = await handleDeleteRole(props.community.id, roleId);
+    if (deleted && editingRoleId() === roleId) setEditingRoleId(null);
   }
 
   return (
     <div class="settings-section">
+      <MemberRoleAssignments community={props.community} initialMember={props.initialMember} />
       <div class="settings-hint">
         Roles are ordered by position. Higher position = more authority. Click a role to edit it.
       </div>
@@ -155,7 +157,7 @@ const RolesTab: Component<RolesTabProps> = (props) => {
                     <button
                       type="button"
                       class="form-btn-danger"
-                      onClick={() => deleteRole(role.id)}
+                      onClick={() => void deleteRole(role.id)}
                       title="Delete Role"
                     >
                       <SkinGlyph name="delete" />

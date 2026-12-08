@@ -1,15 +1,12 @@
 import { type Component, createSignal, For, Show } from "solid-js";
 import {
-  handleAssignRole,
   handleBanMember,
   handleExpandCommunitySegment,
   handleRemoveCommunityMember,
   handleRemoveTimeout,
   handleTimeoutMember,
-  handleUnassignRole,
 } from "../../../actions/community.actions";
 import type { Community, Member, Role } from "../../../stores/community.store";
-import { EVERYONE_ROLE_ID } from "../../../stores/community.store";
 import SkinGlyph from "../../common/SkinGlyph";
 import StatusDot from "../../status/StatusDot";
 import GovernancePublicationStatus from "../GovernancePublicationStatus";
@@ -17,6 +14,7 @@ import RoleTag from "../RoleTag";
 
 interface MembersTabProps {
   community: Community;
+  onOpenRoles: (member: string) => void;
   /** Why we may not expand the community, in the Host's words, or null (never-hide). */
   manageDenied: string | null;
 }
@@ -25,7 +23,6 @@ const SLOTS_PER_SEGMENT = 255;
 const MAX_SEGMENTS = 8;
 
 const MembersTab: Component<MembersTabProps> = (props) => {
-  const [rolePickerTarget, setRolePickerTarget] = createSignal<string | null>(null);
   const [searchQuery, setSearchQuery] = createSignal("");
 
   const filteredMembers = () => {
@@ -33,14 +30,6 @@ const MembersTab: Component<MembersTabProps> = (props) => {
     if (!q) return props.community.members;
     return props.community.members.filter((m) => m.displayName.toLowerCase().includes(q));
   };
-
-  function toggleMemberRole(pseudonymKey: string, roleId: string, has: boolean): void {
-    if (has) {
-      handleUnassignRole(props.community.id, pseudonymKey, roleId);
-    } else {
-      handleAssignRole(props.community.id, pseudonymKey, roleId);
-    }
-  }
 
   function memberAllRoles(member: Member): Role[] {
     return member.roleIds
@@ -168,13 +157,9 @@ const MembersTab: Component<MembersTabProps> = (props) => {
                 disabled={member.moderation.manageRoles !== null}
                 title={member.moderation.manageRoles ?? undefined}
                 aria-description={member.moderation.manageRoles ?? undefined}
-                onClick={() =>
-                  setRolePickerTarget(
-                    rolePickerTarget() === member.pseudonymKey ? null : member.pseudonymKey
-                  )
-                }
+                onClick={() => props.onOpenRoles(member.pseudonymKey)}
               >
-                <SkinGlyph name="shield" /> Roles
+                <SkinGlyph name="shield" /> Roles…
               </button>
               <Show
                 when={!member.timeoutUntil}
@@ -234,30 +219,6 @@ const MembersTab: Component<MembersTabProps> = (props) => {
                 <SkinGlyph name="ban" /> Ban
               </button>
             </div>
-            <Show when={rolePickerTarget() === member.pseudonymKey}>
-              <div class="role-picker-list settings-role-picker">
-                <For
-                  each={props.community.roles
-                    .filter((r) => r.id !== EVERYONE_ROLE_ID)
-                    .sort((a, b) => b.position - a.position)}
-                >
-                  {(role) => {
-                    const has = () => member.roleIds.includes(role.id);
-                    return (
-                      <label class={`role-picker-item ${has() ? "role-picker-item-active" : ""}`}>
-                        <input
-                          type="checkbox"
-                          class="role-picker-checkbox"
-                          checked={has()}
-                          onChange={() => toggleMemberRole(member.pseudonymKey, role.id, has())}
-                        />
-                        {role.name}
-                      </label>
-                    );
-                  }}
-                </For>
-              </div>
-            </Show>
           </div>
         )}
       </For>

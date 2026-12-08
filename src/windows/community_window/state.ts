@@ -33,6 +33,17 @@ export function createCommunityWindowState() {
   const [showCreateChannel, setShowCreateChannel] = createSignal(false);
   const [showJoinCommunity, setShowJoinCommunity] = createSignal(false);
   const [showSettings, setShowSettings] = createSignal(false);
+  const [settingsMember, setSettingsMember] = createSignal<string | null>(null);
+
+  function openMemberRoles(member: string): void {
+    setSettingsMember(member);
+    setShowSettings(true);
+  }
+
+  function closeSettings(): void {
+    setShowSettings(false);
+    setSettingsMember(null);
+  }
   const [showCreateCategory, setShowCreateCategory] = createSignal(false);
   const [showCreateEvent, setShowCreateEvent] = createSignal(false);
   const [showEvents, setShowEvents] = createSignal(false);
@@ -253,6 +264,9 @@ export function createCommunityWindowState() {
     showJoinCommunity,
     setShowJoinCommunity,
     showSettings,
+    settingsMember,
+    openMemberRoles,
+    closeSettings,
     setShowSettings,
     showCreateCategory,
     setShowCreateCategory,

@@ -12,13 +12,17 @@
 use std::fmt;
 
 use rekindle_governance::state::GovernanceState;
+use rekindle_governance::validate::target::{moderation_refusal, TargetAction};
+use rekindle_governance::validate::validate_write;
 use rekindle_governance_runtime::roles::{self, ExclusionGroupEdit, RoleSnapshotPatch};
 use rekindle_governance_runtime::GovernanceRuntimeError;
 use rekindle_skin::role_tag::SkinGrounds;
 use rekindle_types::display::RoleDisplay;
-use rekindle_types::id::RoleId;
+use rekindle_types::governance::GovernanceEntry;
+use rekindle_types::id::{PseudonymKey, RoleId};
 use rekindle_types::permissions::MANAGE_ROLES;
 
+use super::capability_words::{joined_pseudonym, moderation_words, require_permissions};
 use super::HostGovernance;
 
 /// The longest exclusion-group slug (architecture §19.4).
@@ -168,6 +172,45 @@ pub fn self_assignable(governance: &GovernanceState, role_id: RoleId) -> Result<
     }
 }
 
+/// The same decision serves the member roster and admits a grant or revocation
+/// before the governance writer can queue it. The DAG checks it again at signing.
+pub(super) fn check_role_change(
+    state: &GovernanceState,
+    me: &PseudonymKey,
+    target: &PseudonymKey,
+    role_id: RoleId,
+    grant: bool,
+    now_secs: u64,
+) -> Result<(), RoleRefusal> {
+    let denied = |reason| RoleRefusal::Failed(GovernanceRuntimeError::PermissionRequired(reason));
+    require_permissions(me, None, state, now_secs, MANAGE_ROLES).map_err(denied)?;
+    if !state.roles.contains_key(&role_id) || role_id == RoleId::EVERYONE {
+        return Err(RoleRefusal::UnknownRole(role_id));
+    }
+    if let Some(refusal) =
+        moderation_refusal(me, target, TargetAction::ManageRoles, state).filter(|_| me != target)
+    {
+        return Err(denied(moderation_words(refusal)));
+    }
+    let entry = if grant {
+        GovernanceEntry::RoleAssignment {
+            target: target.clone(),
+            role_id,
+        }
+    } else {
+        GovernanceEntry::RoleUnassignment {
+            target: target.clone(),
+            role_id,
+        }
+    };
+    if !validate_write(me, &entry, state) {
+        return Err(denied(
+            "Your role cannot change this assignment.".to_owned(),
+        ));
+    }
+    Ok(())
+}
+
 impl HostGovernance {
     /// The community's live roles.
     #[must_use]
@@ -231,32 +274,39 @@ impl HostGovernance {
         Ok(roles::delete_role(self, community_id, role_id).await?)
     }
 
-    /// Grant `member` a role (additive).
+    /// Grant or remove a role through the existing governance writer.
     ///
     /// # Errors
-    /// Not permitted, or the write failed.
-    pub async fn role_assign(
+    /// The assignment is refused, or the write failed.
+    pub async fn role_grant(
         &self,
         community_id: &str,
         member: &str,
         role_id: RoleId,
+        grant: bool,
     ) -> Result<(), RoleRefusal> {
-        self.require_permission_impl(community_id, MANAGE_ROLES)?;
-        Ok(roles::assign_role(self, community_id, member, role_id).await?)
-    }
-
-    /// Take a role from `member`.
-    ///
-    /// # Errors
-    /// Not permitted, or the write failed.
-    pub async fn role_unassign(
-        &self,
-        community_id: &str,
-        member: &str,
-        role_id: RoleId,
-    ) -> Result<(), RoleRefusal> {
-        self.require_permission_impl(community_id, MANAGE_ROLES)?;
-        Ok(roles::unassign_role(self, community_id, member, role_id).await?)
+        let governance = self
+            .governance_state_impl(community_id)
+            .ok_or(RoleRefusal::NotAMember)?;
+        let me = self
+            .community_membership_impl(community_id)
+            .and_then(|m| joined_pseudonym(m.my_pseudonym_hex.as_deref()?))
+            .ok_or(RoleRefusal::NotAMember)?;
+        let target = joined_pseudonym(member).ok_or(RoleRefusal::NotAMember)?;
+        check_role_change(
+            &governance,
+            &me,
+            &target,
+            role_id,
+            grant,
+            self.ctx.clock.now_secs(),
+        )?;
+        if grant {
+            roles::assign_role(self, community_id, member, role_id).await?;
+        } else {
+            roles::unassign_role(self, community_id, member, role_id).await?;
+        }
+        Ok(())
     }
 
     /// Take (`take`) or drop a self-assignable role ourselves.
