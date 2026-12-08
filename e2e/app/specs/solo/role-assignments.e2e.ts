@@ -98,8 +98,16 @@ describe("Member roles editor", function () {
       "the role editor did not receive the revocation"
     );
     await closeModal(browser);
+    // A member with no role keeps the Host's display role ("member") as
+    // its tag, so the check is that no tag names the revoked role.
     await waitUntil(
-      async () => !(await browser.$(`${rowSelector} .role-tag`).isExisting()),
+      async () => {
+        const names: string[] = [];
+        for (const tag of await browser.$$(`${rowSelector} .role-tag`)) {
+          names.push(await tag.getText());
+        }
+        return !names.includes(role);
+      },
       NET_WAIT_MS,
       "the roster kept the revoked role"
     );

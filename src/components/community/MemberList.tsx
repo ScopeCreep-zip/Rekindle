@@ -180,6 +180,7 @@ const MemberList: Component<MemberListProps> = (props) => {
           {/* Never-hide: drawn always, disabled with this member's reason. */}
           <ContextMenu.Item
             class="context-menu-item"
+            data-menu-id="member.roles"
             disabled={mod().manageRoles !== null}
             title={mod().manageRoles ?? undefined}
             onSelect={() => props.onOpenRoles(member.pseudonymKey)}
