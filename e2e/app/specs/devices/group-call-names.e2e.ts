@@ -239,7 +239,7 @@ describe("a group call names its members as the Host serves them (VN2)", functio
     const callText = (await a.execute(() =>
       Array.from(
         document.querySelectorAll(
-          ".group-call-incoming-banner, .group-call-grid, .active-call-panel"
+          ".group-call-incoming-banner, .group-call-panel"
         )
       )
         .map((el) => el.textContent ?? "")
