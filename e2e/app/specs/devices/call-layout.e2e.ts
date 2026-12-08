@@ -46,6 +46,29 @@ describe("call window", () => {
     await shown(browser, ".active-call-controls");
     await shot("call-audio-devices-open");
 
+    // Only real devices are offered: none of cpal's synthetic PipeWire
+    // defaults and no other application's stream (defect 49).
+    const labels: string[] = [];
+    for (const label of await browser.$$(".active-call-devices[open] .settings-option")) {
+      labels.push(await label.getText());
+    }
+    expect(labels.filter((l) => /^(default_sink|default_input|default_output|unknown)\b/.test(l))).toEqual([]);
+
+    // A choice made in the call window is the Host's: it is still checked
+    // after the row is closed and reopened, which reloads it.
+    const output = '.active-call-devices[open] [role="radiogroup"][aria-labelledby^="settings-output-device-label-"]';
+    const checkedOutput = async () => (await browser.$(`${output} input[type="radio"]:checked`)).getValue();
+    const pick = await shown(browser, `${output} input[type="radio"]:not([value=""]):enabled`);
+    const id = await pick.getValue();
+    await pick.click();
+    await waitUntil(async () => (await checkedOutput()) === id, NET_WAIT_MS, "the call window's output choice did not stick");
+    const summary = await shown(browser, ".active-call-devices-summary");
+    await press(browser, summary);
+    await waitUntil(async () => !(await browser.$(".active-call-devices[open]").isExisting()), NET_WAIT_MS, "the device row did not close");
+    await press(browser, summary);
+    await waitUntil(async () => (await checkedOutput()) === id, NET_WAIT_MS, "the call window lost the output choice on reopening");
+    await shot("call-output-choice-kept");
+
     await press(browser, await shown(browser, '[aria-label="Hang up"]'));
     await waitUntil(async () => !(await browser.getWindowHandles()).some((h) => h.startsWith("call-")), NET_WAIT_MS, "the call window stayed open after Hang up");
   }).timeout(900_000);
