@@ -726,6 +726,8 @@
 # The reflowed window's controls (ADR 0024): on the pack's ground.
 '.skin-reflow [data-skin-node]:focus-visible' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-secondary"] }
 '.skin-menu:focus-visible' = { on = ["--color-xfire-titlebar-start", "--color-xfire-titlebar-end", "--color-xfire-bg-dark"] }
+# The same ring, drawn above the title's raised label: on the title's grounds and on the label's fill.
+'.skin-tree .skin-menu:focus-visible::after' = { on = ["--color-xfire-titlebar-start", "--color-xfire-titlebar-end", "--color-xfire-bg-dark", "--color-xfire-bg-secondary"] }
 '.skin-status-list:focus-visible' = { on = ["--color-xfire-bg-status", "--color-xfire-bg-dark"] }
 '.skin-name-edit:focus-visible' = { on = ["--color-xfire-titlebar-start", "--color-xfire-titlebar-end", "--color-xfire-bg-dark"] }
 '.skin-status-edit:focus-visible' = { on = ["--color-xfire-bg-status", "--color-xfire-bg-dark"] }

@@ -357,6 +357,20 @@
   .skin-tree [data-skin-node]:is(:focus-visible, :has(:focus-visible)) > .skin-node-label {
     z-index: 2;
   }
+
+  /* A menu title's ring, drawn above that raised label: the label is filled
+   * while its control has keyboard focus, and it covered the title's own
+   * inset ring on three sides (Linux #83, Symbiosis's XfireMenu: a thin bar
+   * under "Rekindle" was all that showed; open-size "no indicator"). */
+  .skin-tree .skin-menu:focus-visible::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    outline: 2px solid var(--color-xfire-focus-outline);
+    outline-offset: -2px;
+    pointer-events: none;
+  }
   .skin-tree [data-skin-node]:not([data-skin-role^="tab:"]):is(:focus-visible, :has(:focus-visible)) > .skin-node-label .skin-node-label-text {
     max-width: none;
     overflow: visible;
