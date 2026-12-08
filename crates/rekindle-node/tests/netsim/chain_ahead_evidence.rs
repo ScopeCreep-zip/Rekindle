@@ -20,7 +20,7 @@ use tokio::time::sleep;
 
 use crate::harness::{eventually, start, SimNode};
 use crate::pair::{
-    accept, befriend, holds_message, is_accepted_friend, key, request, send, talk_until_watched,
+    accept, befriend, holds_message, is_accepted_friend, key, request, send, watched_chain,
 };
 use crate::requester_route_bounds::{republish, MARGIN};
 use crate::route_liveness::delivered;
@@ -54,8 +54,7 @@ async fn watched_friends(seed: u64) -> (Netsim, Vec<SimNode>, String) {
         node.unlock_new_identity(name).await;
     }
     befriend(&sim, &nodes[0], &nodes[1]).await;
-    let chains = talk_until_watched(&sim, &nodes[1], &nodes[0]).await;
-    let chain = chains.first().expect("Bo's chain to Ada").clone();
+    let chain = watched_chain(&sim, &nodes[1], &nodes[0]).await;
     (sim, nodes, chain)
 }
 
