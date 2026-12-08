@@ -48,9 +48,12 @@ describe("cross-device friends", () => {
         REQUEST,
         DEADLINE_MS.request,
         batonTimeout
-      ).catch(() => {
+      ).catch((error: unknown) => {
+        // The cause stays in the message: a request that arrived unreadable
+        // is not a request that never arrived.
+        const cause = error instanceof Error ? error.message : String(error);
         throw new Error(
-          `No request arrived after publishing baton "${FRIEND_CODE}" (${batonTimeout} ms)`
+          `No request judged after publishing baton "${FRIEND_CODE}" (waited up to ${batonTimeout} ms): ${cause}`
         );
       });
       await acceptRequest(browser, user, REQUEST);
