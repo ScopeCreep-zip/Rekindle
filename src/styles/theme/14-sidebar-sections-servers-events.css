@@ -248,6 +248,14 @@
    * (`.community-list`), and a long unbroken name wrapped into a row taller
    * than the box, which could never be seen whole: its focus ring was cut
    * (Linux, skins-a11y: 161 x 44 of a 161 x 186 row). */
+  /* The list keeps its rows' height: it was the sidebar's only part allowed
+   * to shrink, so a full sidebar squeezed it below one row and its scroll
+   * box cut the selected row's ring (Linux #83, SpaceCowboy at 777 x 701:
+   * 23 px for a 34 px list). The sidebar scrolls instead. */
+  .community-sidebar .community-list {
+    flex-shrink: 0;
+  }
+
   .community-sidebar .community-name {
     display: -webkit-box;
     overflow: hidden;
