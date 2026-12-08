@@ -31,7 +31,7 @@ import {
   waitUntil,
 } from "../../../walk/helpers.ts";
 import { BUDDY } from "../../../walk/nav.ts";
-import { START_VOICE } from "../../chat_call_controls.ts";
+import { startVoiceControl } from "../../chat_call_controls.ts";
 import {
   acceptRequest,
   createIdentity,
@@ -74,7 +74,7 @@ async function windowSays(b: Browser): Promise<string> {
 
 /** In the DM window `b` is on, start a voice call. */
 async function call(b: Browser): Promise<void> {
-  await press(b, await shown(b, START_VOICE, NET_WAIT_MS));
+  await press(b, await startVoiceControl(b));
 }
 
 /** `b`'s buddy list shows the incoming-call modal from `from`. */

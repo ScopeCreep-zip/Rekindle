@@ -4,7 +4,7 @@
 import type { Browser } from "webdriverio";
 import { NET_WAIT_MS, WAIT_MS, press, shown, switchTo, waitForHandle } from "../walk/helpers.ts";
 import { BUDDY } from "../walk/nav.ts";
-import { START_VOICE } from "./chat_call_controls.ts";
+import { startVoiceControl } from "./chat_call_controls.ts";
 import { friendsView } from "./journeys.ts";
 import { SHOW_VOICE_PACK } from "./skin-pack.ts";
 
@@ -18,7 +18,7 @@ export async function pressShowVoice(b: Browser): Promise<void> {
 /** Start in the peer's DM and use Show Voice to open the still-outgoing call. */
 export async function openOutgoingCallWindow(b: Browser, peer: string): Promise<void> {
   const chat = await b.getWindowHandle();
-  await press(b, await shown(b, START_VOICE, NET_WAIT_MS));
+  await press(b, await startVoiceControl(b));
   await switchTo(b, BUDDY);
   try {
     await shown(b, ".outgoing-call-panel", WAIT_MS * 3);
