@@ -67,7 +67,7 @@ fn from_bytes_refuses_an_unreduced_encapsulation_key() {
 
 #[test]
 fn distinct_keypairs_have_distinct_public_keys() {
-    // Sanity: OsRng-driven keypair generation produces unique keys.
+    // Sanity: SysRng-driven keypair generation produces unique keys.
     let (_, a) = MlKemSecret::generate();
     let (_, b) = MlKemSecret::generate();
     assert_ne!(a.as_bytes(), b.as_bytes());

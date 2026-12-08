@@ -24,7 +24,7 @@ use aes_gcm::{
     Aes256Gcm,
 };
 use hkdf::Hkdf;
-use rand::RngCore;
+use rand::Rng;
 use rekindle_types::domains;
 use sha2::Sha256;
 use thiserror::Error;
@@ -48,7 +48,7 @@ pub enum GroupKeyError {
 #[must_use]
 pub fn generate_call_key() -> [u8; 32] {
     let mut key = [0u8; 32];
-    rand::rngs::OsRng.fill_bytes(&mut key);
+    rand::rand_core::UnwrapErr(rand::rngs::SysRng).fill_bytes(&mut key);
     key
 }
 

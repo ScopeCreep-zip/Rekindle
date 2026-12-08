@@ -5,7 +5,7 @@
 //! decode dispatch the watch loop uses to map a raw subkey
 //! plaintext into a typed payload.
 
-use rand::RngCore;
+use rand::Rng;
 use rekindle_types::cross_device_sync::{
     DeviceList, ReadState, SyncManifest, SyncPreferences, SUBKEY_DEVICE_LIST, SUBKEY_MANIFEST,
     SUBKEY_PREFERENCES, SUBKEY_READ_STATE,
@@ -17,7 +17,7 @@ use rekindle_types::cross_device_sync::{
 #[must_use]
 pub fn generate_device_id() -> String {
     let mut bytes = [0u8; 16];
-    rand::rngs::OsRng.fill_bytes(&mut bytes);
+    rand::rand_core::UnwrapErr(rand::rngs::SysRng).fill_bytes(&mut bytes);
     hex::encode(bytes)
 }
 

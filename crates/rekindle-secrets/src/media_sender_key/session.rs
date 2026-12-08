@@ -16,7 +16,7 @@
 //! the sender, the signature does.
 
 use ed25519_dalek::{Signature, VerifyingKey};
-use rand::RngCore;
+use rand::Rng;
 use rekindle_types::domains;
 use rekindle_types::error::CryptoError;
 use zeroize::Zeroizing;
@@ -39,7 +39,7 @@ impl SessionKey {
     #[must_use]
     pub fn fresh() -> Self {
         let mut secret = Zeroizing::new([0u8; 32]);
-        rand::rngs::OsRng.fill_bytes(secret.as_mut());
+        rand::rand_core::UnwrapErr(rand::rngs::SysRng).fill_bytes(secret.as_mut());
         let public = hpke::public_key(&secret);
         Self { secret, public }
     }

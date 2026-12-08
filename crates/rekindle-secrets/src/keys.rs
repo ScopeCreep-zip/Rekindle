@@ -7,7 +7,7 @@ use aes_gcm::{
     aead::{Aead, AeadInOut, KeyInit, Payload},
     Aes256Gcm, Nonce,
 };
-use rand::RngCore;
+use rand::Rng;
 use rekindle_types::error::CryptoError;
 use rekindle_utils::random::RandomSource;
 use zeroize::ZeroizeOnDrop;
@@ -164,7 +164,7 @@ impl MediaEncryptionKey {
             .map_err(|e| CryptoError::Encryption(e.to_string()))?;
 
         let mut nonce_bytes = [0u8; 12];
-        rand::rngs::OsRng.fill_bytes(&mut nonce_bytes);
+        rand::rand_core::UnwrapErr(rand::rngs::SysRng).fill_bytes(&mut nonce_bytes);
         let nonce = Nonce::from(nonce_bytes);
 
         let ciphertext = cipher
@@ -249,7 +249,7 @@ impl MediaEncryptionKey {
             .map_err(|e| CryptoError::Encryption(e.to_string()))?;
 
         let mut nonce_bytes = [0u8; 12];
-        rand::rngs::OsRng.fill_bytes(&mut nonce_bytes);
+        rand::rand_core::UnwrapErr(rand::rngs::SysRng).fill_bytes(&mut nonce_bytes);
         let nonce = Nonce::from(nonce_bytes);
 
         let mut buffer = plaintext.to_vec();
@@ -293,7 +293,7 @@ impl CallKey {
     /// Generate a random call key.
     pub fn generate() -> Self {
         let mut bytes = [0u8; 32];
-        rand::rngs::OsRng.fill_bytes(&mut bytes);
+        rand::rand_core::UnwrapErr(rand::rngs::SysRng).fill_bytes(&mut bytes);
         Self(bytes)
     }
 }

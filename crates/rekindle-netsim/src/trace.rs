@@ -1,6 +1,6 @@
 //! The run's trace: what each node saw, in order, as semantic events
 //! (event kinds and their endpoints, never wire bytes: those carry AEAD
-//! nonces from `OsRng`, plan C9.2). Two runs with one seed have one trace.
+//! nonces from `SysRng`, plan C9.2). Two runs with one seed have one trace.
 
 /// Ordered `(node, event)` entries.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

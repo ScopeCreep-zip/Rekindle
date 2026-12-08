@@ -10,13 +10,13 @@
 //! sender`: a ciphertext is bound to its group, its epoch and its sender,
 //! so one member's entry cannot be replayed as another's, into another
 //! group, or across a rotation. The epoch travels in the clear beside it
-//! (`GroupContent.epoch`). The nonce is random (`OsRng`); one key seals at
+//! (`GroupContent.epoch`). The nonce is random (`SysRng`); one key seals at
 //! most one member's messages for one epoch, far below GCM's random-nonce
 //! bound. A value that does not open is dropped; there is no plaintext form.
 
 use aes_gcm::aead::{Aead, KeyInit, Payload};
 use aes_gcm::Aes256Gcm;
-use rand::RngCore;
+use rand::Rng;
 use rekindle_types::domains;
 use rekindle_types::error::CryptoError;
 use rekindle_utils::RandomSource;
@@ -102,7 +102,7 @@ pub fn seal(
     let cipher =
         Aes256Gcm::new_from_slice(&key.key).map_err(|e| CryptoError::Encryption(e.to_string()))?;
     let mut nonce = [0u8; NONCE_LEN];
-    rand::rngs::OsRng.fill_bytes(&mut nonce);
+    rand::rand_core::UnwrapErr(rand::rngs::SysRng).fill_bytes(&mut nonce);
     let ct = cipher
         .encrypt(
             (&nonce).into(),

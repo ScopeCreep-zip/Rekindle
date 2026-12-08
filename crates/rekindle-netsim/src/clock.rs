@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 
 use parking_lot::Mutex;
 use rand::rngs::StdRng;
-use rand::{RngCore, SeedableRng};
+use rand::{Rng, SeedableRng};
 use rekindle_utils::{Clock, RandomSource};
 
 /// The simulated epoch: 2027-01-15T08:00:00Z, so every run starts at the
@@ -83,7 +83,7 @@ impl SimRandom {
     }
 }
 
-impl rand::CryptoRng for SimRandom {}
+rekindle_utils::crypto_rng_by_fill!(SimRandom);
 
 impl RandomSource for SimRandom {
     fn fill(&self, dest: &mut [u8]) {

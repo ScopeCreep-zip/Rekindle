@@ -49,7 +49,7 @@ impl std::fmt::Debug for ForkedRandom {
     }
 }
 
-impl rand::CryptoRng for ForkedRandom {}
+rekindle_utils::crypto_rng_by_fill!(ForkedRandom);
 
 impl RandomSource for ForkedRandom {
     fn fill(&self, dest: &mut [u8]) {

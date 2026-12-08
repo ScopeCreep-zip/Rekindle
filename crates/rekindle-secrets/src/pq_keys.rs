@@ -22,7 +22,7 @@ use libcrux_ml_kem::mlkem768::{
     portable::{decapsulate, encapsulate, generate_key_pair, validate_public_key},
     MlKem768Ciphertext, MlKem768KeyPair, MlKem768PrivateKey, MlKem768PublicKey,
 };
-use rand::RngCore;
+use rand::Rng;
 use zeroize::Zeroizing;
 
 /// Byte length of an ML-KEM-768 public key (also the on-wire size).
@@ -61,12 +61,12 @@ pub struct EncapsulationOutput {
 }
 
 impl MlKemSecret {
-    /// Generate a fresh ML-KEM-768 keypair using `OsRng` for the 64-byte
+    /// Generate a fresh ML-KEM-768 keypair using `SysRng` for the 64-byte
     /// `(d, z)` seed. Returns the secret + public halves.
     #[must_use]
     pub fn generate() -> (Self, MlKemPublic) {
         let mut seed = zeroize::Zeroizing::new([0u8; ML_KEM_KEYGEN_SEED_BYTES]);
-        rand::rngs::OsRng.fill_bytes(&mut *seed);
+        rand::rand_core::UnwrapErr(rand::rngs::SysRng).fill_bytes(&mut *seed);
         Self::from_seed(&seed)
     }
 
@@ -190,12 +190,12 @@ impl MlKemPublic {
         // The encapsulation seed `m` determines the shared secret (FIPS
         // 203 §6.2), so it is wiped like one.
         let mut rnd = Zeroizing::new([0u8; libcrux_ml_kem::ENCAPS_SEED_SIZE]);
-        rand::rngs::OsRng.fill_bytes(&mut *rnd);
+        rand::rand_core::UnwrapErr(rand::rngs::SysRng).fill_bytes(&mut *rnd);
         self.encapsulate_with_seed(&rnd)
     }
 
     /// FIPS 203's `ML-KEM.Encaps_internal(ek, m)` (§6.2) with the caller's
-    /// 32-byte `m`. Private: production draws `m` from `OsRng` in
+    /// 32-byte `m`. Private: production draws `m` from `SysRng` in
     /// [`Self::encapsulate`]; the known-answer tests (`pq_keys_kat.rs`)
     /// pass NIST's `m` through the same path.
     fn encapsulate_with_seed(

@@ -149,7 +149,7 @@ fn bundle_handouts_complete_independently() {
         })
         .collect();
     let mut order: Vec<usize> = (0..alices.len()).collect();
-    order.shuffle(&mut rand::rngs::OsRng);
+    order.shuffle(&mut rand::rand_core::UnwrapErr(rand::rngs::SysRng));
     for &i in &order {
         let (mut a, init) = inits[i].clone();
         let empty = SessionRecord::new(alices[i].public_key_bytes());

@@ -15,7 +15,7 @@ use std::time::Duration;
 use parking_lot::Mutex;
 use rand::rngs::StdRng;
 use rand::seq::SliceRandom;
-use rand::{Rng, SeedableRng};
+use rand::{RngExt, SeedableRng};
 use rekindle_record_pool::RecordPool;
 use rekindle_records::port::{PortEvent, RecordSchema, RecordValue};
 use tokio::sync::{mpsc, oneshot, Notify};
@@ -363,7 +363,7 @@ impl Network {
             .faults
             .drop_per_mille
             .max(inner.faults.drop_from.get(&from).copied().unwrap_or(0));
-        per_mille > 0 && self.order.lock().gen_range(0..1000) < per_mille
+        per_mille > 0 && self.order.lock().random_range(0..1000) < per_mille
     }
 
     /// Deliver what is in flight, in an order drawn from the seed. The

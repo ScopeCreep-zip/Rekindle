@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use parking_lot::Mutex;
 use rand::rngs::StdRng;
-use rand::{RngCore, SeedableRng};
+use rand::{Rng, SeedableRng};
 use rekindle_codec::capnp_codec::identity::{decode_opk_slot, decode_prekey_head};
 use rekindle_crypto::signal::prekey_record::mint_set;
 use rekindle_crypto::signal::PreKeyBundle;
@@ -31,7 +31,7 @@ impl Seeded {
     }
 }
 
-impl rand::CryptoRng for Seeded {}
+rekindle_utils::crypto_rng_by_fill!(Seeded);
 
 impl RandomSource for Seeded {
     fn fill(&self, dest: &mut [u8]) {

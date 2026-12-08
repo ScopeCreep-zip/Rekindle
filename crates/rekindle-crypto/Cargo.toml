@@ -24,7 +24,7 @@ hkdf = "0.13.0"
 # KDF_CK and ENCRYPT's tag of the spec Double Ratchet (`signal::dr`):
 # HMAC-SHA256, DR rev. 4 §7.2.
 hmac = "0.13.0"
-rand = "0.8"
+rand = "0.10"
 # The prekey record values (`PrekeyRecordHead`, `OpkSlot`) are the codec's
 # Cap'n Proto DTOs (plan E2.4).
 rekindle-codec = { path = "../rekindle-codec" }

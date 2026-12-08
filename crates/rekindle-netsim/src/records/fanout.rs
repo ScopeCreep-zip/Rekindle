@@ -480,7 +480,7 @@ pub(crate) async fn run(
 /// `value_tally.rs:37-45`).
 ///
 /// The value's bytes stay out: the application seals what it stores with an
-/// `OsRng` nonce (`rekindle-secrets` `mek.rs:83`, `group_dm.rs:107`), so the
+/// `SysRng` nonce (`rekindle-secrets` `mek.rs:83`, `group_dm.rs:107`), so the
 /// same seed writes other bytes each run, and wire bytes never steer the
 /// trace (`network.rs` delivery). The rest still names one set: rivals at a
 /// seq come from other nodes or writers (the node is in the stream's seed),

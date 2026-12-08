@@ -73,7 +73,7 @@ use std::time::Duration;
 
 use parking_lot::Mutex;
 use rand::rngs::StdRng;
-use rand::{Rng, SeedableRng};
+use rand::{RngExt, SeedableRng};
 use tokio::sync::{OwnedMutexGuard, OwnedSemaphorePermit, Semaphore};
 
 /// A uniform duration range.
@@ -248,7 +248,11 @@ fn op_stream(key: &str, subkeys: &[u32]) -> u64 {
 /// A duration uniform over `span`.
 fn uniform(rng: &mut StdRng, span: Span) -> Duration {
     let (lo, hi) = (span.min.as_micros(), span.max.as_micros());
-    let micros = if hi > lo { rng.gen_range(lo..=hi) } else { lo };
+    let micros = if hi > lo {
+        rng.random_range(lo..=hi)
+    } else {
+        lo
+    };
     Duration::from_micros(u64::try_from(micros).unwrap_or(u64::MAX))
 }
 

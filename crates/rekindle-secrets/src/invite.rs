@@ -10,7 +10,7 @@ use aes_gcm::{
 };
 use ed25519_dalek::{Signer, SigningKey, VerifyingKey};
 use hkdf::Hkdf;
-use rand::RngCore;
+use rand::Rng;
 use rekindle_types::domains;
 use rekindle_types::error::CryptoError;
 use sha2::Sha256;
@@ -114,7 +114,7 @@ pub fn encrypt_invite_secrets(invite_code: &str, plaintext: &[u8]) -> Result<Vec
         Aes256Gcm::new_from_slice(&key).map_err(|e| CryptoError::Encryption(e.to_string()))?;
 
     let mut nonce_bytes = [0u8; 12];
-    rand::rngs::OsRng.fill_bytes(&mut nonce_bytes);
+    rand::rand_core::UnwrapErr(rand::rngs::SysRng).fill_bytes(&mut nonce_bytes);
     let nonce = Nonce::from(nonce_bytes);
 
     let ciphertext = cipher

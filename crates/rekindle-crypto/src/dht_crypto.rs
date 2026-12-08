@@ -38,11 +38,11 @@ impl DhtRecordKey {
         use chacha20poly1305::aead::{Aead, KeyInit};
         use chacha20poly1305::XChaCha20Poly1305;
         use chacha20poly1305::XNonce;
-        use rand::RngCore as _;
+        use rand::Rng as _;
 
         let cipher = XChaCha20Poly1305::new((&self.key).into());
         let mut nonce_bytes = [0u8; NONCE_LEN];
-        rand::rngs::OsRng.fill_bytes(&mut nonce_bytes);
+        rand::rand_core::UnwrapErr(rand::rngs::SysRng).fill_bytes(&mut nonce_bytes);
         let nonce = XNonce::from(nonce_bytes);
 
         let ciphertext = cipher

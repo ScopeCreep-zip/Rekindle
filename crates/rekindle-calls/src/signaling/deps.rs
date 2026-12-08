@@ -191,11 +191,14 @@ pub trait CallSignalingDeps: Send + Sync + 'static {
     );
 
     /// Pure helper exposed via trait so callers don't need to
-    /// reach into `OsRng`: generate a fresh hex-encoded call id
+    /// reach into `SysRng`: generate a fresh hex-encoded call id
     /// (16 random bytes). The crate's `start_dm_call` uses this.
     fn fresh_call_id(&self) -> String {
         let mut buf = [0u8; 16];
-        rand::RngCore::fill_bytes(&mut rand::rngs::OsRng, &mut buf);
+        rand::Rng::fill_bytes(
+            &mut rand::rand_core::UnwrapErr(rand::rngs::SysRng),
+            &mut buf,
+        );
         hex::encode(buf)
     }
 

@@ -10,7 +10,7 @@
 //! pump ([`Netsim::start`]) lets every task run until it waits, then
 //! delivers the events in flight in an order drawn from the seed, and
 //! records each delivery in the [`Trace`]. Wire bytes never enter the trace:
-//! they carry AEAD nonces from `OsRng` (plan C9.2).
+//! they carry AEAD nonces from `SysRng` (plan C9.2).
 //!
 //! Veilid's latency is part of the model, always (plan E2.B, [`latency`]):
 //! every DHT call and app message costs simulated time from a calibrated,
