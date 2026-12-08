@@ -71,8 +71,12 @@ describe("Member roles editor", function () {
         })
       );
     }, row);
-    await press(browser, await byText(browser, '[data-menu-id="member.roles"]', "Roles…"));
+    const rolesItem = await byText(browser, '[data-menu-id="member.roles"]', "Roles…");
+    await shot("member-menu-roles");
+    await press(browser, rolesItem);
     const roleOption = await byText(browser, ".settings-role-picker .role-picker-item", role);
+    // Records how the editor draws any role the Host refuses for this member.
+    await shot("roles-editor-open");
     expect(await (await roleOption.$("input")).isSelected()).toBe(false);
     await (await roleOption.$("input")).click();
     await resolveIntent(browser, { passphrase: user.passphrase });
@@ -85,6 +89,7 @@ describe("Member roles editor", function () {
 
     await closeModal(browser);
     await byText(browser, `${rowSelector} .role-tag`, role, NET_WAIT_MS);
+    await shot("roster-role-tag");
     await communitySettings(browser, "Members");
     const memberName = await (await shown(browser, `${rowSelector} .member-name`)).getText();
     const memberRow = await byText(browser, ".settings-member-row", memberName);
