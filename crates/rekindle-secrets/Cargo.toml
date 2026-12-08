@@ -30,7 +30,7 @@ libcrux-ml-kem = { workspace = true }
 parking_lot = { workspace = true }
 # `forked_random`: ChaCha20 with fast-key erasure, the cipher state wiped on
 # drop (audit C-1).
-chacha20 = { version = "=0.10.1", features = [ "legacy", "zeroize" ] }
+chacha20 = { version = "=0.10.2", features = [ "legacy", "zeroize" ] }
 rand = { workspace = true }
 # `friend_token`: the request token's base32 spelling and its
 # constant-time comparison (plan E2.5, D17).
