@@ -59,11 +59,16 @@ async fn re_enrol_barrier_and_own_key_retired_share_one_review() {
     let (community, backup) = solo_creator_and_restored_copy(7032).await;
     let copy_review = wait_for_review(&community, 1).await;
     let original = &community.nodes[0];
+    let raised =
+        || crate::logs::logged(original.index, &["device re-enrolment review raised"]).len();
+    let before = raised();
     original.ok(IpcRequest::Lock).await;
     crate::data_root::restore(&community.sim, original, &backup);
+    let review_events = original.events().await;
     crate::devices::unlock(&community, 0).await;
 
     let first = wait_for_review(&community, 0).await;
+    assert_eq!(raised() - before, 1, "the barrier raised a review");
     let governance = original.host.governance();
     assert!(matches!(
         governance.unlock_barrier(&community.anchor).phase(),
@@ -96,6 +101,20 @@ async fn re_enrol_barrier_and_own_key_retired_share_one_review() {
         "the original's own-record watch reported its key's retirement"
     );
     tokio::time::sleep(Duration::from_secs(1)).await;
+
+    assert_eq!(
+        raised() - before,
+        1,
+        "the own-key-retired producer kept the barrier's review"
+    );
+    assert_eq!(
+        review_events.matching(|event| matches!(
+            event,
+            SubscriptionEvent::IntentPending { review, .. } if review.kind == IntentKind::ReEnrolDevice
+        )),
+        1,
+        "both producers published one review"
+    );
 
     let SubscriptionEvent::HeldReviews(held) = original.host.held_reviews() else {
         panic!("expected the held set");

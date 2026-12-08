@@ -21,10 +21,12 @@ const config: KnipConfig = {
     "src/main.tsx",
     // Plan E7.14: WebdriverIO loads the real-app specs by the config's glob.
     "e2e/app/specs/**/*.e2e.ts",
+    "scripts/tests/*.mjs",
   ],
   project: [
     "src/**/*.{ts,tsx,css}",
     "e2e/**/*.ts",
+    "scripts/tests/**/*.mjs",
   ],
   ignoreDependencies: [
     // WebdriverIO loads `runner: "local"` as @wdio/local-runner by name;

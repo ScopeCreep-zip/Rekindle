@@ -121,6 +121,9 @@ pub(crate) struct Faults {
     /// Nodes an app message to whose route is never dispatched
     /// ([`crate::Fault::SendHangs`]).
     pub send_hung: HashSet<usize>,
+    /// How much longer an app message to each node's routes takes on its
+    /// way ([`crate::Fault::MessageDelays`]).
+    pub message_delay: HashMap<usize, std::time::Duration>,
     /// Nodes whose next send fails at its own route's first hop.
     pub link_failure: HashSet<usize>,
     /// Own routes dead from outside, by route id ([`crate::Fault::OutsideDead`]).
