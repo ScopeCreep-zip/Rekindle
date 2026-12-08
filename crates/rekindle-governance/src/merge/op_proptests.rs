@@ -399,7 +399,7 @@ fn an_invite_without_a_use_cap_is_refused() {
         outcome.refused.contains(&c1.hash()),
         "max_uses 0 is not unlimited"
     );
-    assert!(outcome.state.invites.is_empty());
+    assert_eq!(outcome.state.invites.len(), 0);
     assert!(
         !outcome.state.members.contains_key(&pk(2)),
         "no live invite"

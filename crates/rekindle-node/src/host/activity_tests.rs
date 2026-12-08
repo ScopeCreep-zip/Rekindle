@@ -200,7 +200,7 @@ async fn unfriending_and_blocking_purge_their_entries() {
     db.call(move |conn| rekindle_db::repo::friends::block(conn, &o, &c, "Carol", 3))
         .await
         .unwrap();
-    assert!(feed(&host).await.is_empty());
+    assert_eq!(feed(&host).await.len(), 0);
 }
 
 #[tokio::test]
@@ -214,9 +214,9 @@ async fn turning_the_log_off_clears_it_and_stores_nothing_until_on() {
 
     let (answer, _) = run(&host, IpcRequest::SetKeepActivityLog { enabled: false }).await;
     assert!(matches!(answer, IpcResponse::Ok { .. }), "{answer:?}");
-    assert!(feed(&host).await.is_empty(), "off clears the feed");
+    assert_eq!(feed(&host).await.len(), 0, "off clears the feed");
     change(&host, next.clone(), base.clone()).await;
-    assert!(feed(&host).await.is_empty(), "off stores nothing");
+    assert_eq!(feed(&host).await.len(), 0, "off stores nothing");
 
     let (answer, _) = run(&host, IpcRequest::SetKeepActivityLog { enabled: true }).await;
     assert!(matches!(answer, IpcResponse::Ok { .. }), "{answer:?}");

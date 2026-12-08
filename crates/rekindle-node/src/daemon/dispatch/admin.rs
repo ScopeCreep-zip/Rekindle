@@ -158,7 +158,6 @@ pub(crate) fn handle_policy_reload(ctx: &DaemonContext) -> IpcResponse {
 
     IpcResponse::ok(&serde_json::json!({
         "reloaded": true,
-        "min_hop_count": policy.min_hop_count,
         "max_gossip_ttl": policy.max_gossip_ttl,
     }))
 }

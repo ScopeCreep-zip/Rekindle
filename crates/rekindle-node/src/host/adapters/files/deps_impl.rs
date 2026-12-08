@@ -91,14 +91,13 @@ impl FilesDeps for HostFiles {
     }
 
     fn governance_pinned_attachments(&self, community_id: &str) -> Vec<Uuid> {
-        let mut pinned: Vec<Uuid> = (self.gov.governance_state(community_id))
-            .map(|gov| {
+        let mut pinned: Vec<Uuid> =
+            (self.gov.governance_state(community_id)).map_or_default(|gov| {
                 gov.pinned_attachments
                     .iter()
                     .map(|b| Uuid::from_bytes(*b))
                     .collect()
-            })
-            .unwrap_or_default();
+            });
         pinned.sort_unstable();
         pinned
     }
@@ -108,13 +107,11 @@ impl FilesDeps for HostFiles {
         community_id: &str,
     ) -> Vec<([u8; 16], AttachmentOffer)> {
         let mut expressions: Vec<([u8; 16], AttachmentOffer)> =
-            (self.gov.governance_state(community_id))
-                .map(|gov| {
-                    (gov.expressions.iter())
-                        .filter_map(|(id, expr)| expr.attachment.clone().map(|a| (*id, a)))
-                        .collect()
-                })
-                .unwrap_or_default();
+            (self.gov.governance_state(community_id)).map_or_default(|gov| {
+                (gov.expressions.iter())
+                    .filter_map(|(id, expr)| expr.attachment.clone().map(|a| (*id, a)))
+                    .collect()
+            });
         expressions.sort_unstable_by_key(|(id, _)| *id);
         expressions
     }

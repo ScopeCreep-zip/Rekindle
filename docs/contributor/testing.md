@@ -83,8 +83,8 @@ per-node generator. A set waits for consensus (~13.5 s, measured live), a
 read that finds no value runs to the fanout's 10 s deadline, a read of a
 held value takes 1–3 s, a message 0.2–0.8 s one way. Calls on one
 `(record, subkey)` serialize, calls on different subkeys overlap, and a
-node runs at most `VeilidStartupOptions::max_concurrent_dht_operations`
-DHT calls at once. An offline DHT fails at once, as Veilid's
+node runs at most four network DHT calls at once, the app startup ceiling. An
+offline DHT fails at once, as Veilid's
 `dht_is_online()` check does. Scenarios run on paused tokio time, so the
 waits cost no wall time; a scenario's `eventually` limit is simulated
 time and must allow what a real network needs. The calibration table,

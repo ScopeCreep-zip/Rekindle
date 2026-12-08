@@ -346,8 +346,7 @@ impl DaemonContext {
             .read()
             .as_ref()
             .and_then(|s| s.community(community_id))
-            .map(|m| m.pseudonym_key.clone())
-            .unwrap_or_default()
+            .map_or_default(|m| m.pseudonym_key.clone())
     }
 
     /// The unlocked Ed25519 secret, or `None` while locked.
@@ -363,8 +362,7 @@ impl DaemonContext {
         self.session
             .read()
             .as_ref()
-            .map(|s| s.identity.display_name.clone())
-            .unwrap_or_default()
+            .map_or_default(|s| s.identity.display_name.clone())
     }
 
     /// Journal one `SubscriptionEvent` for every subscriber (plan D3.2),

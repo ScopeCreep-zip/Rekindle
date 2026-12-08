@@ -4,7 +4,7 @@ use crate::repo::fixture::{self, OWNER};
 #[test]
 fn hide_and_unhide_are_idempotent_and_listed() {
     let conn = fixture::conn();
-    assert!(list(&conn, OWNER).unwrap().is_empty());
+    assert_eq!(list(&conn, OWNER).unwrap().len(), 0);
     hide(&conn, OWNER, 4181).unwrap();
     hide(&conn, OWNER, 4181).unwrap();
     hide(&conn, OWNER, 12).unwrap();

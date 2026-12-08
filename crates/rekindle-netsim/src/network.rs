@@ -9,7 +9,6 @@
 
 use rekindle_secrets::record_writer::RecordWriterSecret;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::num::NonZeroUsize;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
@@ -22,6 +21,7 @@ use rekindle_records::port::{PortEvent, RecordSchema, RecordValue};
 use tokio::sync::{mpsc, oneshot, Notify};
 
 use crate::busy::Busy;
+pub(crate) use crate::fault_state::Faults;
 use rekindle_route::ordered_watch::OrderedWatch;
 
 use crate::latency::Latency;
@@ -53,6 +53,8 @@ pub(crate) struct NetRecord {
 pub(crate) struct RouteEntry {
     pub node: usize,
     pub ordering: crate::routes::RouteOrdering,
+    pub hops: u8,
+    pub published: bool,
 }
 
 /// An event in flight.
@@ -69,103 +71,6 @@ struct Pending {
     /// An app message or call: lost when its receiver is detached on
     /// arrival.
     droppable: bool,
-}
-
-/// A replica value served to the next few gets of one subkey.
-#[derive(Debug)]
-pub(crate) struct LaggingGets {
-    pub value: RecordValue,
-    pub remaining: NonZeroUsize,
-}
-
-/// Faults in force (plan C9.3).
-#[derive(Debug, Default)]
-pub(crate) struct Faults {
-    pub(crate) paused_watch_placement: HashSet<(usize, String)>,
-    /// Per node: how many more DHT calls answer "try again".
-    pub try_again: HashMap<usize, u32>,
-    /// Nodes whose DHT calls all fail, as with no connection.
-    pub dht_offline: HashSet<usize>,
-    /// The node's sets that land below consensus, and how many replicas
-    /// still take each (`0` for [`crate::Fault::WriteFails`]).
-    pub write_stalls: HashMap<(usize, crate::faults::Writes), std::time::Duration>,
-    pub write_limits: HashMap<(usize, crate::faults::Writes), usize>,
-    /// Detached nodes: no watch change, app message or call reaches them,
-    /// and they send none.
-    pub detached: HashSet<usize>,
-    /// Attached nodes whose public internet is not ready: their DHT calls
-    /// answer "try again" and no watch is placed (Veilid 0.5.8's storage
-    /// manager gates on `RoutingDomainReadyEvent`, `storage_manager/mod.rs:1096-1113`).
-    pub not_ready: HashSet<usize>,
-    /// Unordered node pairs that cannot reach each other: no app message
-    /// or call passes, and neither reaches the replicas beside the other.
-    pub partitions: HashSet<(usize, usize)>,
-    /// Per mille of app messages and calls dropped.
-    pub drop_per_mille: u32,
-    /// Per mille of the app messages, calls and call answers each node
-    /// sends that are dropped ([`crate::Fault::DropFrom`]); read only by
-    /// [`Network::lost_in_transit`], never by the DHT model.
-    pub drop_from: HashMap<usize, u32>,
-    pub lagging_gets: HashMap<(usize, String, u32), LaggingGets>,
-    pub drop_value_changes: HashSet<(usize, String)>,
-    /// Nodes whose app calls are never answered (the caller times out).
-    pub unanswered: HashSet<usize>,
-    /// Nodes whose answers to app calls are lost on the reply route after
-    /// the handler ran and answered ([`crate::Fault::AnswerLost`]).
-    pub answer_lost: HashSet<usize>,
-    /// Nodes a call to whose route never resolves ([`crate::Fault::CallHangs`]).
-    pub hung: HashSet<usize>,
-    /// How long a call to each node's routes is stuck before it is sent
-    /// ([`crate::Fault::CallStalls`]).
-    pub call_stall: HashMap<usize, std::time::Duration>,
-    /// Nodes an app message to whose route is never dispatched
-    /// ([`crate::Fault::SendHangs`]).
-    pub send_hung: HashSet<usize>,
-    /// How much longer an app message to each node's routes takes on its
-    /// way ([`crate::Fault::MessageDelays`]).
-    pub message_delay: HashMap<usize, std::time::Duration>,
-    /// Nodes whose next send fails at its own route's first hop.
-    pub link_failure: HashSet<usize>,
-    /// Own routes dead from outside, by route id ([`crate::Fault::OutsideDead`]).
-    pub outside_dead: HashSet<String>,
-    /// (importer, route id): the importer's next remote route test of the
-    /// route loses its answer ([`crate::Fault::RemoteTestLost`]).
-    pub test_lost: HashSet<(usize, String)>,
-    /// The (node, class) whose allocations fail their route test
-    /// ([`crate::Fault::AllocationTestFails`]).
-    pub allocation_test_fails: HashSet<(usize, rekindle_records::port::RouteClass)>,
-    /// Nodes whose automatic pool routes fail end to end
-    /// ([`crate::Fault::PoolRoutesFail`]).
-    pub pool_failing: HashSet<usize>,
-    /// A modified client's `min_seqnum` for its sets of a record
-    /// ([`crate::Fault::MinSeqnum`]), by (node, key).
-    pub min_seqnums: HashMap<(usize, String), u32>,
-    /// Nodes on a network that blocks UDP ([`crate::Fault::UdpBlocked`]).
-    pub udp_blocked: HashSet<usize>,
-    /// Nodes whose Ordered routes lose unordered sends
-    /// ([`crate::Fault::UnprovenUnorderedHops`]).
-    pub unproven_unordered: HashSet<usize>,
-    /// Own routes failing their loopback tests, by route id
-    /// ([`crate::loopback`]).
-    pub loopback: HashMap<String, crate::loopback::LoopbackRun>,
-    /// Attached nodes whose public internet turned ready but has not yet
-    /// proven it by a round trip ([`crate::attach`]).
-    pub ready_pending: HashSet<usize>,
-    /// Nodes whose process is suspended ([`crate::Fault::Sleep`]).
-    pub asleep: HashSet<usize>,
-    /// Nodes whose online detector says Offline since a
-    /// [`crate::Fault::RouteSilentDeath`]: their loopback failures are
-    /// deferred, not counted, until a round trip proves the network again
-    /// ([`crate::loopback`]).
-    pub detector_offline: HashSet<usize>,
-}
-
-impl Faults {
-    /// The `min_seqnum` the node passes on its sets of `key` (0.5.8
-    /// `set_value.rs:384-386`), 0 when it passes none.
-    pub(crate) fn min_seqnum(&self, node: usize, key: &str) -> u32 {
-        (self.min_seqnums.get(&(node, key.to_string()))).map_or(0, |seq| *seq)
-    }
 }
 
 /// Each node's side of the network.
@@ -202,6 +107,10 @@ pub(crate) struct NodeSlot {
     /// The sets the node's app asked for (`DhtPort::set`), for a scenario
     /// that a stall starts no burst of writes.
     pub app_sets: u64,
+    #[cfg(test)]
+    pub write_fault: Option<crate::write_cover_tests::WriteFault>,
+    #[cfg(test)]
+    pub peak_record_sets: HashMap<String, u32>,
     pub app_sets_at: HashMap<(String, u32), u64>,
     /// Of [`Self::app_sets`], those that asked for the local copy again at
     /// its seq (a same-seq re-send, such as the pool's own-write
@@ -232,6 +141,8 @@ pub(crate) struct NodeSlot {
     /// The generation of Veilid's own value-changed route for the node's
     /// watches: a route death starts a new one ([`crate::records::watches`]).
     pub route_epoch: u64,
+    /// Keep route identities distinct across simulated process restarts.
+    pub next_route_id: u64,
     /// The node's queued rehydrations, by record key (Veilid's
     /// `rehydration_requests`, [`crate::records`]' rehydration).
     pub rehydrations: BTreeSet<String>,
@@ -264,6 +175,10 @@ impl NodeSlot {
             app_network_inspects: HashMap::new(),
             app_gets: HashMap::new(),
             app_sets: 0,
+            #[cfg(test)]
+            write_fault: None,
+            #[cfg(test)]
+            peak_record_sets: HashMap::new(),
             app_sets_at: HashMap::new(),
             app_resends: 0,
             app_calls: 0,
@@ -276,6 +191,7 @@ impl NodeSlot {
             setting: HashMap::new(),
             skew_ms: 0,
             route_epoch: 0,
+            next_route_id: 0,
             rehydrations: BTreeSet::new(),
             pushes: BTreeMap::new(),
             nonces: HashMap::new(),
@@ -295,7 +211,7 @@ pub(crate) struct Inner {
     pub nodes: Vec<NodeSlot>,
     pending: Vec<Pending>,
     ranks: HashMap<(usize, usize), u64>,
-    pub calls: HashMap<u64, oneshot::Sender<Vec<u8>>>,
+    pub calls: HashMap<u64, (String, oneshot::Sender<Vec<u8>>)>,
     pub next_call: u64,
     pub faults: Faults,
     pub trace: Trace,
@@ -576,16 +492,6 @@ impl Network {
             .map(|p| p.due)
             .chain(inner.next_tick)
             .min()
-    }
-
-    /// The node's live record sessions.
-    pub(crate) fn pools(&self, node: usize) -> Vec<Arc<RecordPool>> {
-        let mut inner = self.inner.lock();
-        let Some(slot) = inner.nodes.get_mut(node) else {
-            return Vec::new();
-        };
-        slot.pools.retain(|p| p.strong_count() > 0);
-        slot.pools.iter().filter_map(Weak::upgrade).collect()
     }
 }
 

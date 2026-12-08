@@ -28,29 +28,26 @@ pub async fn dispatch(
             if mode.is_structured() {
                 return format::print_structured(&value, mode);
             }
-            let rows = value
-                .as_array()
-                .map(|arr| {
-                    arr.iter()
-                        .map(|ch| {
-                            vec![
-                                ch.get("name")
-                                    .and_then(|v| v.as_str())
-                                    .unwrap_or("?")
-                                    .to_string(),
-                                ch.get("kind")
-                                    .and_then(|v| v.as_str())
-                                    .unwrap_or("text")
-                                    .to_string(),
-                                ch.get("topic")
-                                    .and_then(|v| v.as_str())
-                                    .unwrap_or("")
-                                    .to_string(),
-                            ]
-                        })
-                        .collect::<Vec<_>>()
-                })
-                .unwrap_or_default();
+            let rows = value.as_array().map_or_default(|arr| {
+                arr.iter()
+                    .map(|ch| {
+                        vec![
+                            ch.get("name")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("?")
+                                .to_string(),
+                            ch.get("kind")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("text")
+                                .to_string(),
+                            ch.get("topic")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("")
+                                .to_string(),
+                        ]
+                    })
+                    .collect::<Vec<_>>()
+            });
             table::print_table(&["Name", "Kind", "Topic"], &rows, mode)
         }
         ChannelCmd::Create {

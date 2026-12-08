@@ -103,7 +103,7 @@ fn classic_v3_fills_the_buddy_list_and_chat_surfaces() {
         [RegionState::Down, RegionState::Selected]
     );
     assert_eq!(states(&m, "chat.call-button"), [RegionState::Hover]);
-    assert!(states(&m, "chat.call-button-active").is_empty());
+    assert_eq!(states(&m, "chat.call-button-active").len(), 0);
     assert_eq!(
         m.regions["chat.call-button"].text_backing.as_deref(),
         Some("bg.panel")

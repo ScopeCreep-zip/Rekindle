@@ -60,7 +60,7 @@ fn re_sent_calls_rotate_once_per_peer_cooldown() {
     );
     let cooled = at(start, 63) + REPORT_PEER_COOLDOWN;
     assert_eq!(route.receipt_lost(cooled).as_deref(), Some("ada"));
-    assert_eq!(REPORT_PEER_COOLDOWN, Duration::from_secs(2 * 60 * 60));
+    assert_eq!(REPORT_PEER_COOLDOWN, Duration::from_hours(2));
 }
 
 #[test]

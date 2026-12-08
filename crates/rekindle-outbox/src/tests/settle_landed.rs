@@ -28,7 +28,7 @@ async fn a_row_settled_landed_frees_its_stream() {
         o.deps().store.lock().published.last(),
         Some(&("stale".into(), SendState::Sent))
     );
-    assert!(o.settle_landed(&["stale".into()]).await.unwrap().is_empty());
+    assert_eq!(o.settle_landed(&["stale".into()]).await.unwrap().len(), 0);
     o.pump().await.unwrap();
     assert_eq!(o.deps().store.lock().attempted, ["stale", "next"]);
 }

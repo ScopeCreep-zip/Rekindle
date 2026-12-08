@@ -95,6 +95,17 @@ impl RecordPort for RecordPool {
         RecordPool::set_durable_as(self, lease, subkey, data, writer).await
     }
 
+    async fn set_and_wait(
+        &self,
+        lease: LeaseId,
+        subkey: u32,
+        data: Vec<u8>,
+        writer: Option<&str>,
+        republish: bool,
+    ) -> Result<SetOutcome, PortError> {
+        RecordPool::set_and_wait(self, lease, subkey, data, self.writer(writer)?, republish).await
+    }
+
     async fn set_republished(
         &self,
         lease: LeaseId,

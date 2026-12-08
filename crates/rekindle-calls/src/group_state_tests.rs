@@ -9,7 +9,7 @@ fn debug_redacts_secret_and_key() {
         kind: 0,
         participants: vec!["p1".into(), "p2".into()],
         accepted: HashSet::new(),
-        our_x25519_secret: Some(StaticSecret::random_from_rng(rand::rngs::OsRng)),
+        our_x25519_secret: Some(StaticSecret::random()),
         call_key: Some([0xAB; 32]),
         status: GroupCallStatus::Outgoing,
     };

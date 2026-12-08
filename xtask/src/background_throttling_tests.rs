@@ -10,7 +10,10 @@ const GOOD: &str = r"
 
 #[test]
 fn base_builder_with_throttle_passes() {
-    assert!(source_problems(WINDOWS_RS, GOOD).unwrap().is_empty());
+    assert_eq!(
+        source_problems(WINDOWS_RS, GOOD).unwrap(),
+        [] as [std::string::String; 0]
+    );
 }
 
 #[test]
@@ -39,7 +42,10 @@ const BY_KIND: &str = r"
 
 #[test]
 fn a_policy_by_kind_of_throttle_and_disabled_passes() {
-    assert!(source_problems(WINDOWS_RS, BY_KIND).unwrap().is_empty());
+    assert_eq!(
+        source_problems(WINDOWS_RS, BY_KIND).unwrap(),
+        [] as [std::string::String; 0]
+    );
 }
 
 #[test]
@@ -66,11 +72,11 @@ fn builder_outside_base_builder_fails() {
 #[test]
 fn conf_windows_need_throttle() {
     let empty = serde_json::json!({"app": {"windows": []}});
-    assert!(conf_problems(&empty).is_empty());
+    assert_eq!(conf_problems(&empty), [] as [std::string::String; 0]);
     let bad = serde_json::json!({"app": {"windows": [{"label": "x"}]}});
     assert_eq!(conf_problems(&bad).len(), 1);
     let good = serde_json::json!({"app": {"windows": [
         {"label": "x", "backgroundThrottling": "throttle"}
     ]}});
-    assert!(conf_problems(&good).is_empty());
+    assert_eq!(conf_problems(&good), [] as [std::string::String; 0]);
 }

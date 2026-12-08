@@ -7,7 +7,7 @@ fn flags_bare_blocking_work_in_the_host_only() {
     assert_eq!(hits.len(), 2, "{hits:?}");
     assert!(hits[0].contains("run_blocking"), "{hits:?}");
     let (hits, _) = scan("src-tauri/src/a.rs", src);
-    assert!(hits.is_empty(), "{hits:?}");
+    assert_eq!(hits.len(), 0, "{hits:?}");
 }
 
 #[test]
@@ -27,7 +27,10 @@ fn ignores_owned_spawns_and_test_code() {
             #[tokio::test]
             async fn t2() { tokio::spawn(async {}); }
         ";
-    assert!(scan("src-tauri/src/x.rs", src).0.is_empty());
+    assert_eq!(
+        scan("src-tauri/src/x.rs", src).0,
+        [] as [std::string::String; 0]
+    );
 }
 
 #[test]

@@ -59,8 +59,9 @@ async fn a_member_that_left_sends_nothing_for_the_community() {
         &after[at_teardown..]
     );
     let missing = crate::logs::warned("overlay missing");
-    assert!(
-        missing.is_empty(),
+    assert_eq!(
+        missing.len(),
+        0,
         "no send looks for the left community's overlay: {missing:#?}"
     );
 }

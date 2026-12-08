@@ -46,7 +46,7 @@ fn an_own_ground_must_be_declared() {
     assert_eq!(found.len(), 1, "{found:?}");
     assert!(found[0].contains("on `--color-k` is not the background"));
     let ok = MAP_TEXT.replace("\"--color-k\"", "\"--color-p\"");
-    assert!(problems(css, &ok).is_empty());
+    assert_eq!(problems(css, &ok), [] as [std::string::String; 0]);
 }
 
 #[test]
@@ -55,7 +55,7 @@ fn a_hover_ground_must_be_declared_in_on_hover() {
     let found = problems(css, MAP_TEXT);
     assert!(found[0].contains("list it in `on_hover`"), "{found:?}");
     let ok = MAP_TEXT.replace("] }", "], on_hover = [\"--color-w 10% over --color-k\"] }");
-    assert!(problems(css, &ok).is_empty());
+    assert_eq!(problems(css, &ok), [] as [std::string::String; 0]);
 }
 
 #[test]

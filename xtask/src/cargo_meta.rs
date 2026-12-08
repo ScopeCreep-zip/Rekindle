@@ -96,8 +96,7 @@ impl Metadata {
             .nodes
             .iter()
             .find(|n| Some(n.id.as_str()) == id)
-            .map(|n| n.features.clone())
-            .unwrap_or_default()
+            .map_or_default(|n| n.features.clone())
     }
 
     /// The workspace members.

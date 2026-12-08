@@ -164,6 +164,28 @@ pub async fn rotate_mek_on_request<D: MekDistributeDeps>(
     community_id: &str,
     scope: KeyScope,
 ) -> Result<(), MekRotationError> {
+    let rotation = prepare_manual_rotation(deps, community_id, scope)?;
+    rotation.distribute(deps, community_id).await?;
+    rotation.install(deps, community_id).await?;
+    rotation.announce(deps, community_id)
+}
+
+/// A manual rotation ready to install locally and distribute to members.
+pub struct ManualRotation {
+    author: rekindle_types::id::PseudonymKey,
+    scope: KeyScope,
+    key: MediaEncryptionKey,
+}
+
+/// Validate the initiator and mint the next generation without network I/O.
+///
+/// # Errors
+/// The community has no local pseudonym or the initiator lacks permission.
+pub fn prepare_manual_rotation<D: MekDistributeDeps>(
+    deps: &D,
+    community_id: &str,
+    scope: KeyScope,
+) -> Result<ManualRotation, MekRotationError> {
     // Resolved before any work: the bump entry has to name a real
     // pseudonym, and a placeholder would merge as though an unrelated
     // member had departed.
@@ -176,8 +198,6 @@ pub async fn rotate_mek_on_request<D: MekDistributeDeps>(
     if !deps.may_rotate(community_id, &me) {
         return Err(MekRotationError::NotPermitted);
     }
-    let me_hex = pseudonym_hex(&me);
-
     let new_generation = deps.cache().current_generation(community_id, scope) + 1;
 
     // Provenance is what makes two admins rotating at the same
@@ -191,39 +211,71 @@ pub async fn rotate_mek_on_request<D: MekDistributeDeps>(
     let new_mek = MediaEncryptionKey::generate_with(new_generation, deps.rng().as_ref())
         .with_provenance(me.0, rank);
 
-    // Excluding nobody: everyone online is still a member.
-    let recipients = deps.online_recipients(community_id, None).await;
-    // As a departure rotation: an unreached member asks for the key.
-    distribute_mek(deps, community_id, scope, &new_mek, &recipients).await?;
+    Ok(ManualRotation {
+        author: me,
+        scope,
+        key: new_mek,
+    })
+}
 
-    install_minted(deps, community_id, scope, &new_mek)?;
-
-    // Stamp the community generation so peers that were offline during
-    // the distribution can tell their cached key is stale. A channel key's
-    // generation is its own and is not a governance fact.
-    if scope == KeyScope::Community {
-        deps.write_governance_entry(
-            community_id,
-            GovernanceEntry::MEKGenerationBump {
-                generation: new_generation,
-                // No departure triggered this, so the field names the
-                // initiator rather than an uninvolved member who would
-                // otherwise look like they had left.
-                trigger_departed: me,
-                cascade_skipped: Vec::new(),
-            },
-        )
-        .await?;
+impl ManualRotation {
+    /// Install the local key and queue its community generation bump.
+    ///
+    /// # Errors
+    /// The key could not be installed or the bump could not be queued.
+    pub async fn install<D: MekDistributeDeps>(
+        &self,
+        deps: &D,
+        community_id: &str,
+    ) -> Result<(), MekRotationError> {
+        install_minted(deps, community_id, self.scope, &self.key)?;
+        if self.scope == KeyScope::Community {
+            deps.write_governance_entry(
+                community_id,
+                GovernanceEntry::MEKGenerationBump {
+                    generation: self.key.generation(),
+                    // A manual rotation names its author in the trigger field.
+                    trigger_departed: self.author.clone(),
+                    cascade_skipped: Vec::new(),
+                },
+            )
+            .await?;
+        }
+        Ok(())
     }
 
-    deps.send_to_mesh(
-        community_id,
-        &CommunityEnvelope::control(ControlPayload::MEKRotated {
-            channel_id: scope.wire_channel(),
-            new_generation,
-            rotator_pseudonym: Some(me_hex),
-        }),
-    )
+    /// Push the key to each reachable member.
+    ///
+    /// # Errors
+    /// The signing identity or transfer payload could not be obtained.
+    pub async fn distribute<D: MekDistributeDeps>(
+        &self,
+        deps: &D,
+        community_id: &str,
+    ) -> Result<(), MekRotationError> {
+        let recipients = deps.online_recipients(community_id, None).await;
+        distribute_mek(deps, community_id, self.scope, &self.key, &recipients).await?;
+        Ok(())
+    }
+
+    /// Announce the new generation on the mesh.
+    ///
+    /// # Errors
+    /// The transport could not queue the announcement.
+    pub fn announce<D: MekDistributeDeps>(
+        &self,
+        deps: &D,
+        community_id: &str,
+    ) -> Result<(), MekRotationError> {
+        deps.send_to_mesh(
+            community_id,
+            &CommunityEnvelope::control(ControlPayload::MEKRotated {
+                channel_id: self.scope.wire_channel(),
+                new_generation: self.key.generation(),
+                rotator_pseudonym: Some(pseudonym_hex(&self.author)),
+            }),
+        )
+    }
 }
 
 /// Install and persist a key this node just minted and distributed. A

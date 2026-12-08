@@ -17,7 +17,7 @@ use rekindle_types::presence::SessionStatus;
 use crate::harness::{eventually, Community};
 
 /// The 15-minute rule plus the expiry's 30 s check and SimDht latency.
-const STALE_BOUND: Duration = Duration::from_secs(15 * 60 + 60);
+const STALE_BOUND: Duration = Duration::from_mins(16);
 
 fn shown(community: &Community, reader: usize, member: &str) -> BeatState {
     community.nodes[reader]

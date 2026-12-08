@@ -592,5 +592,5 @@ fn a_drag_area_over_a_tab_centre_is_reported() {
     let edge = [("TopLeft", [0, 0, 83, 128], vec![[10, 25, 40, 5]])];
     assert_eq!(tab_centres_taken(&tabs, &edge).len(), 1);
     let cut = [("TopLeft", [0, 0, 83, 128], vec![[10, 10, 40, 20]])];
-    assert!(tab_centres_taken(&tabs, &cut).is_empty());
+    assert_eq!(tab_centres_taken(&tabs, &cut).len(), 0);
 }

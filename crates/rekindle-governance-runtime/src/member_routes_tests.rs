@@ -38,9 +38,16 @@ async fn a_joiner_reads_the_inviters_route_after_it_was_replaced() {
         now_ms: 1_000,
         route: b"route-A".to_vec(),
     };
-    publish_own_record(&*pool, &own, &profile, &[3; 32], async { Ok(()) })
-        .await
-        .unwrap();
+    publish_own_record(
+        &*pool,
+        &own,
+        &profile,
+        &[3; 32],
+        async { Ok(()) },
+        tokio::time::Instant::now() + rekindle_types::config::NETWORK_ANSWER_DEADLINE,
+    )
+    .await
+    .unwrap();
     let read = read_member_route(&*pool, "community", &record, &inviter, RoutePin::Invite).await;
     assert_eq!(read.unwrap().as_deref(), Some(&b"route-A"[..]));
 

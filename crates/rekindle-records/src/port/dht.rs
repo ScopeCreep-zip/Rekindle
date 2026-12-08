@@ -118,8 +118,7 @@ impl OpenIntent {
     }
 }
 
-/// The kind of a DHT failure, one for one with veilid-core's
-/// `VeilidAPIError` (0.5.8 `veilid_api/types/error.rs:132-220`).
+/// The kind of a DHT failure as seen by the record pool.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DhtErrorKind {
     NotInitialized,
@@ -131,6 +130,8 @@ pub enum DhtErrorKind {
     Shutdown,
     KeyNotFound,
     Internal,
+    /// Our safety or reply route disappeared before the read was dispatched.
+    LocalRouteLost,
     Unimplemented,
     ParseError,
     InvalidArgument,
@@ -223,7 +224,7 @@ pub trait DhtBackend: Send + Sync {
     /// differs from ours or when some node holds a rival at its seq, so it
     /// can be ours (Veilid 0.5.8 `set_value.rs:753-760`). The pool tells
     /// the two apart ([`SetOutcome`]). `None` is ours at consensus, or a
-    /// fanout that ended below it and stored nothing (fork `e1158844`
+    /// fanout that ended below it and stored nothing (stock 0.5.8
     /// `set_value.rs:731-738` → `local_record_store_interface.rs:61-62`, then
     /// `set_value.rs:306-308`): only a landing writes the local copy
     /// (`set_value.rs:741-746`). [`DhtErrorKind::TryAgain`] is offline before

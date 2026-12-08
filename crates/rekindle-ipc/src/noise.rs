@@ -28,7 +28,6 @@ use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 
 use super::error::{IpcError, Result};
 use super::framing::{read_noise_message, write_noise_message, MAX_APP_FRAME, MAX_NOISE_MESSAGE};
-use super::noise_keys::NOISE_PARAMS;
 
 /// AEAD tag length (ChaChaPoly).
 const TAG_LEN: usize = 16;
@@ -252,14 +251,7 @@ where
 {
     let prologue = build_prologue(peer.local_uid, peer.remote_uid, peer.socket_path);
 
-    let mut handshake =
-        snow::Builder::new(
-            NOISE_PARAMS
-                .parse()
-                .map_err(|e| IpcError::HandshakeFailed {
-                    reason: format!("invalid Noise params: {e}"),
-                })?,
-        )
+    let mut handshake = crate::noise_resolver::builder()?
         .local_private_key(&server_keypair.private)
         .map_err(|e| IpcError::HandshakeFailed {
             reason: format!("Noise builder: {e}"),
@@ -358,14 +350,7 @@ where
 {
     let prologue = build_prologue(peer.local_uid, peer.remote_uid, peer.socket_path);
 
-    let mut handshake =
-        snow::Builder::new(
-            NOISE_PARAMS
-                .parse()
-                .map_err(|e| IpcError::HandshakeFailed {
-                    reason: format!("invalid Noise params: {e}"),
-                })?,
-        )
+    let mut handshake = crate::noise_resolver::builder()?
         .local_private_key(&client_keypair.private)
         .map_err(|e| IpcError::HandshakeFailed {
             reason: format!("Noise builder: {e}"),

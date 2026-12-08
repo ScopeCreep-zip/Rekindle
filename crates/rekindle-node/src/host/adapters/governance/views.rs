@@ -111,8 +111,7 @@ fn own_card_view(
         .my_pseudonym_key
         .as_deref()
         .map(PseudonymKey::from_hex_lossy)
-        .map(|me| super::community_profile::shown_name(card.display_name.clone(), &me))
-        .unwrap_or_default();
+        .map_or_default(|me| super::community_profile::shown_name(card.display_name.clone(), &me));
     (shown, card.display_name, card.custom_status)
 }
 
@@ -254,16 +253,12 @@ struct RosterOverlay {
 }
 
 fn overlay(c: &CommunityState) -> RosterOverlay {
-    let last_active = c
-        .gossip
-        .as_ref()
-        .map(|g| {
-            g.online_members
-                .iter()
-                .map(|(pk, m)| (pk.clone(), m.last_active))
-                .collect()
-        })
-        .unwrap_or_default();
+    let last_active = c.gossip.as_ref().map_or_default(|g| {
+        g.online_members
+            .iter()
+            .map(|(pk, m)| (pk.clone(), m.last_active))
+            .collect()
+    });
     let mut profiles: HashMap<String, CommunityMemberView> = c
         .member_profiles
         .iter()
@@ -472,8 +467,7 @@ impl HostGovernance {
             .map()
             .read()
             .get(community)
-            .map(overlay)
-            .unwrap_or_default();
+            .map_or_default(overlay);
         let owner = self
             .ctx
             .require_owner()

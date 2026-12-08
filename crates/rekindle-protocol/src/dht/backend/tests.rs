@@ -1,6 +1,6 @@
 use rekindle_records::port::{PortError, RecordSchema, SchemaMember, SetOutcome};
 use rekindle_types::config::{
-    SafetyProfile, SequencingPreference, StabilityPreference, ANONYMITY_HOP_FLOOR,
+    SafetyProfile, SequencingPreference, StabilityPreference, SAFETY_ROUTE_HOP_COUNT,
 };
 use veilid_core::{
     BarePublicKey, BareSecretKey, KeyPair, PublicKey, SafetySelection, Sequencing, Stability,
@@ -79,22 +79,61 @@ fn schemas_keep_their_subkey_counts() {
 }
 
 #[test]
-fn the_safety_selection_never_drops_below_the_anonymity_floor() {
-    let mut profile = SafetyProfile::default_dht();
-    profile.hop_count = 1;
-    let SafetySelection::Safe(spec) = safety_selection(&profile) else {
-        panic!("always Safe");
+fn the_safety_selection_uses_the_four_hop_pool() {
+    let profile = SafetyProfile {
+        stability: StabilityPreference::LowLatency,
+        sequencing: SequencingPreference::NoPreference,
     };
-    assert_eq!(spec.hop_count, usize::from(ANONYMITY_HOP_FLOOR));
-    profile.hop_count = 5;
-    profile.stability = StabilityPreference::LowLatency;
-    profile.sequencing = SequencingPreference::NoPreference;
     let SafetySelection::Safe(spec) = safety_selection(&profile) else {
-        panic!("always Safe");
+        panic!("expected a safety route");
     };
-    assert_eq!(spec.hop_count, 5);
+    assert_eq!(spec.hop_count, usize::from(SAFETY_ROUTE_HOP_COUNT));
     assert_eq!(spec.stability, Stability::LowLatency);
     assert_eq!(spec.sequencing, Sequencing::PreferUnordered);
+    assert!(spec.preferred_route.is_none());
+}
+
+#[tokio::test]
+async fn app_contexts_use_explicit_safety_above_the_pool_default() {
+    use rekindle_types::config::{VeilidStartupOptions, ANONYMITY_HOP_FLOOR};
+
+    let dir = std::env::temp_dir().join(format!("rekindle-safety-{}", std::process::id()));
+    let config = crate::veilid_config::build_veilid_config(
+        "rekindle",
+        "safety-test",
+        dir.to_str().unwrap(),
+        &VeilidStartupOptions::default(),
+    );
+    let pool_depth = usize::from(config.network.rpc.default_route_hop_count);
+    let api = veilid_core::api_startup(std::sync::Arc::new(|_| {}), config)
+        .await
+        .unwrap();
+    let profiles = [
+        SafetyProfile::default_text(),
+        SafetyProfile::default_voice(),
+        SafetyProfile::default_rpc(),
+        SafetyProfile::default_dht(),
+    ];
+    let selections = profiles
+        .each_ref()
+        .map(|profile| super::app_routing_context(&api, profile).unwrap().safety());
+    let dht_selection = super::VeilidDht::new(&api, &profiles[3])
+        .unwrap()
+        .rc
+        .safety();
+    api.shutdown().await;
+    std::fs::remove_dir_all(dir).unwrap();
+
+    assert_eq!(dht_selection, selections[3]);
+    for (profile, selection) in profiles.iter().zip(selections) {
+        assert_eq!(selection, safety_selection(profile));
+        let SafetySelection::Safe(spec) = selection else {
+            panic!("app context must select a safety route");
+        };
+        assert!(spec.hop_count >= usize::from(ANONYMITY_HOP_FLOOR));
+        assert_eq!(spec.hop_count, 4);
+        assert_ne!(spec.hop_count, pool_depth);
+    }
 }
 
 /// Every Veilid error kind, once.

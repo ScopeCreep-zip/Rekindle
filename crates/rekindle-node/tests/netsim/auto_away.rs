@@ -28,20 +28,20 @@ async fn a_node_set_idle_goes_away_by_the_auto_away_rule() {
     sim.set_idle(0, true);
     let idle_from = tokio::time::Instant::now();
     assert!(
-        !harness::eventually(&sim, Duration::from_secs(9 * 60), || async {
+        !harness::eventually(&sim, Duration::from_mins(9), || async {
             status(node).await == SessionStatus::Away
         })
         .await,
         "away before the 10 minute threshold"
     );
     assert!(
-        harness::eventually(&sim, Duration::from_secs(2 * 60), || async {
+        harness::eventually(&sim, Duration::from_mins(2), || async {
             status(node).await == SessionStatus::Away
         })
         .await,
         "not away within a tick of the threshold"
     );
-    assert!(idle_from.elapsed() >= Duration::from_secs(10 * 60));
+    assert!(idle_from.elapsed() >= Duration::from_mins(10));
 
     sim.set_idle(0, false);
     assert!(

@@ -33,14 +33,12 @@ pub fn debug_gossip_state_inner(
 ) -> Result<GossipDiagnostics, String> {
     // The fan-out targets are the Host's mesh (plan E3.4 S5): the roster's
     // live members by their `M`/6 routes.
-    let peer_keys: Vec<String> = state_helpers::host_governance(state)
-        .map(|host| {
-            host.mesh_peers(&community_id)
-                .into_iter()
-                .map(|p| p.pseudonym_key)
-                .collect()
-        })
-        .unwrap_or_default();
+    let peer_keys: Vec<String> = state_helpers::host_governance(state).map_or_default(|host| {
+        host.mesh_peers(&community_id)
+            .into_iter()
+            .map(|p| p.pseudonym_key)
+            .collect()
+    });
     let communities = state.communities.read();
     let cs = communities
         .get(&community_id)

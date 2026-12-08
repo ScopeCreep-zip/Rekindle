@@ -10,7 +10,7 @@ use crate::harness::{eventually, Community};
 
 /// Two ad checks (`AD_CHECK`, 150 s: one may pass before node 1 holds the
 /// community key or the post) and the forced read at SimDht latency.
-const BOUND: Duration = Duration::from_secs(6 * 60);
+const BOUND: Duration = Duration::from_mins(6);
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn a_members_history_ad_is_read_from_its_member_record() {

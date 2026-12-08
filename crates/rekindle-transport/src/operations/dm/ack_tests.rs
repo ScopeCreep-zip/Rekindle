@@ -64,7 +64,7 @@ fn the_read_marker_shares_the_flush_and_is_held_while_invisible() {
     assert_eq!(held.read_up_to, Some(6));
     assert_eq!(held.seqs.unwrap().into_iter().collect::<Vec<_>>(), [7]);
     assert_eq!(acks.take("bob", false), None, "sent once");
-    assert!(acks.held_peers().is_empty());
+    assert_eq!(acks.held_peers().len(), 0);
 }
 
 #[test]

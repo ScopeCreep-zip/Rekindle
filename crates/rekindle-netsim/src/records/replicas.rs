@@ -1,5 +1,5 @@
 //! A record's replicas on the simulated DHT (plan E2.B slice S4, M6; plan
-//! VU2 items 2 and 9), after veilid-core 0.5.8 (Rekindle's fork, ADR 0017;
+//! VU2 items 2 and 9), after veilid-core 0.5.8 (ADR 0025;
 //! `veilid-core/src`):
 //!
 //! - every record has [`CANDIDATES`] stores, the closest nodes a fanout

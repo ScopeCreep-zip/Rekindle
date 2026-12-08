@@ -293,8 +293,10 @@ async fn a_general_route_dead_from_outside_is_rotated_on_evidence() {
     let (sim, nodes) = friends(127).await;
     let ada = key(&nodes[0]);
     let bo = key(&nodes[1]);
-    let before = sim.route_blobs(0);
-    assert!(!before.is_empty());
+    let before = nodes[0]
+        .routes
+        .own_id(RouteClass::General)
+        .expect("Ada has a General route");
     sim.fault(Fault::OutsideDead {
         node: 0,
         class: RouteClass::General,
@@ -305,8 +307,10 @@ async fn a_general_route_dead_from_outside_is_rotated_on_evidence() {
     }
     assert!(
         eventually(&sim, worst_detection() + republish() + MARGIN, || {
-            let now = sim.route_blobs(0);
-            let replaced = !now.is_empty() && now.iter().all(|b| !before.contains(b));
+            let replaced = nodes[0]
+                .routes
+                .own_id(RouteClass::General)
+                .is_some_and(|current| current != before);
             async move { replaced }
         })
         .await,

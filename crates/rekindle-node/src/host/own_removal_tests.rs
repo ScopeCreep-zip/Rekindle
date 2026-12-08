@@ -156,7 +156,7 @@ async fn forget_deletes_only_a_community_we_were_removed_from() {
         .call(move |conn| rekindle_db::repo::communities::load_all(conn, &owner))
         .await
         .unwrap();
-    assert!(rows.is_empty(), "community row gone");
+    assert_eq!(rows.len(), 0, "community row gone");
     host.shutdown().await.unwrap();
 }
 

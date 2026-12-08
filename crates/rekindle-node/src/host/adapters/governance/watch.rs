@@ -95,7 +95,10 @@ impl HostGovernance {
             self.read_channel_outbox(&community, record).await;
         }
         if subkeys.contains(&ROUTES) {
-            self.ring_route_moved(&community, record).await;
+            let reported = seqs
+                .as_ref()
+                .and_then(|s| s.get(ROUTES as usize).copied().flatten());
+            self.ring_route_moved(&community, record, reported).await;
         }
         let head_seq = seqs
             .as_ref()
@@ -174,8 +177,7 @@ impl HostGovernance {
             .map()
             .read()
             .get(community)
-            .map(|c| c.head_hints.frontiers())
-            .unwrap_or_default()
+            .map_or_default(|c| c.head_hints.frontiers())
     }
 
     /// Claim `record`'s frontier catch-up under the communities write

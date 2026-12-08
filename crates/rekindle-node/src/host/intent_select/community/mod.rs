@@ -290,8 +290,7 @@ pub(super) fn roster(
 ) -> Vec<rekindle_types::id::PseudonymKey> {
     ctx.communities
         .governance_state(community_id)
-        .map(|state| state.counted_members().cloned().collect())
-        .unwrap_or_default()
+        .map_or_default(|state| state.counted_members().cloned().collect())
 }
 
 pub(super) fn pseudonym(hex_key: &str) -> Option<rekindle_types::id::PseudonymKey> {

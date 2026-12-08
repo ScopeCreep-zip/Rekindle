@@ -4,7 +4,7 @@
 //! All implement `ZeroizeOnDrop` — memory is scrubbed when the value drops.
 
 use aes_gcm::{
-    aead::{generic_array::GenericArray, Aead, AeadInPlace, KeyInit, Payload},
+    aead::{Aead, AeadInOut, KeyInit, Payload},
     Aes256Gcm, Nonce,
 };
 use rand::RngCore;
@@ -165,10 +165,10 @@ impl MediaEncryptionKey {
 
         let mut nonce_bytes = [0u8; 12];
         rand::rngs::OsRng.fill_bytes(&mut nonce_bytes);
-        let nonce = Nonce::from_slice(&nonce_bytes);
+        let nonce = Nonce::from(nonce_bytes);
 
         let ciphertext = cipher
-            .encrypt(nonce, plaintext)
+            .encrypt(&nonce, plaintext)
             .map_err(|e| CryptoError::Encryption(e.to_string()))?;
 
         let mut output = Vec::with_capacity(12 + ciphertext.len());
@@ -186,7 +186,9 @@ impl MediaEncryptionKey {
         let cipher = Aes256Gcm::new_from_slice(&self.key)
             .map_err(|e| CryptoError::Decryption(e.to_string()))?;
 
-        let nonce = Nonce::from_slice(&data[..12]);
+        let nonce = (&data[..12])
+            .try_into()
+            .map_err(|_| CryptoError::Decryption("invalid AES-GCM nonce".into()))?;
         cipher
             .decrypt(nonce, &data[12..])
             .map_err(|e| CryptoError::Decryption(e.to_string()))
@@ -248,7 +250,7 @@ impl MediaEncryptionKey {
 
         let mut nonce_bytes = [0u8; 12];
         rand::rngs::OsRng.fill_bytes(&mut nonce_bytes);
-        let nonce = GenericArray::clone_from_slice(&nonce_bytes);
+        let nonce = Nonce::from(nonce_bytes);
 
         let mut buffer = plaintext.to_vec();
         cipher
@@ -268,7 +270,9 @@ impl MediaEncryptionKey {
         }
         let cipher = Aes256Gcm::new_from_slice(&self.key)
             .map_err(|e| CryptoError::Decryption(e.to_string()))?;
-        let nonce = Nonce::from_slice(&data[..12]);
+        let nonce = (&data[..12])
+            .try_into()
+            .map_err(|_| CryptoError::Decryption("invalid AES-GCM nonce".into()))?;
         cipher
             .decrypt(
                 nonce,

@@ -209,8 +209,7 @@ pub fn popup_opener(label: &str) -> Option<&str> {
 #[must_use]
 pub fn peer_labels(peer_key: &str) -> Vec<String> {
     key_format::public_key_hex(peer_key)
-        .map(|pk| vec![chat_label(&pk), profile_label(&pk)])
-        .unwrap_or_default()
+        .map_or_default(|pk| vec![chat_label(&pk), profile_label(&pk)])
 }
 
 /// The group-mode chat window for a group conversation named by an event

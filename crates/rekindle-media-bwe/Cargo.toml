@@ -16,4 +16,4 @@ workspace = true
 tracing = { workspace = true }
 
 [dev-dependencies]
-fastrand = "2"
+fastrand = "2.5.0"

@@ -215,7 +215,7 @@ async fn an_accept_is_listed_a_decline_omitted_and_the_creation_waits_for_both()
         eventually(&sim, LIMIT, || async { finished(&ann_seen, &anchor, true) }).await,
         "Ann is told the co-creation finished"
     );
-    assert!(snapshot(ann).await.creations.is_empty(), "nothing pending");
+    assert_eq!(snapshot(ann).await.creations.len(), 0, "nothing pending");
     let set = creators(&info(ann, &anchor).await);
     assert_eq!(set.len(), 2, "the cert lists Ann and Bob only: {set:?}");
     assert!(
@@ -513,12 +513,11 @@ async fn a_two_creator_transfer_links_the_co_creator_through_the_community() {
     assert!(done, "Cat's accept completes once Bob linked");
     let new_anchor = found.into_inner();
     let offered = eventually(&sim, Duration::from_secs(300), || async {
-        (bob.call(lifecycle(LifecycleRequest::CommunitySuccessors {
+        bob.call(lifecycle(LifecycleRequest::CommunitySuccessors {
             anchor: anchor.clone(),
         }))
         .await
-        .ok())
-        .is_some_and(|v| v.to_string().contains(&new_anchor))
+        .is_ok_and(|v| v.to_string().contains(&new_anchor))
     })
     .await;
     assert!(offered, "Bob is offered the successor");

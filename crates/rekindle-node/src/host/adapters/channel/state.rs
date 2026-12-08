@@ -19,8 +19,7 @@ impl HostChannel {
     pub(super) fn my_role_ids_impl(&self, community_id: &str) -> Vec<rekindle_types::id::RoleId> {
         let map = self.ctx().communities.map().read();
         map.get(community_id)
-            .map(|c| c.my_role_ids.clone())
-            .unwrap_or_default()
+            .map_or_default(|c| c.my_role_ids.clone())
     }
 
     pub(super) fn my_pseudonym_impl(&self, community_id: &str) -> Option<String> {
@@ -96,8 +95,7 @@ impl HostChannel {
         let mut roles = community
             .governance_state
             .as_ref()
-            .map(crate::host::adapters::governance::projection::member_role_ids)
-            .unwrap_or_default();
+            .map_or_default(crate::host::adapters::governance::projection::member_role_ids);
         MemberMentionView {
             display_name: (community.member_profiles.get(pseudonym_hex))
                 .and_then(|p| p.display_name.clone()),
@@ -117,8 +115,7 @@ impl HostChannel {
         let mut roles = community
             .governance_state
             .as_ref()
-            .map(crate::host::adapters::governance::projection::member_role_ids)
-            .unwrap_or_default();
+            .map_or_default(crate::host::adapters::governance::projection::member_role_ids);
         (community.member_profiles.iter())
             .map(|(pseudonym, profile)| {
                 let view = MemberMentionView {
@@ -132,17 +129,15 @@ impl HostChannel {
 
     pub(super) fn community_roles_impl(&self, community_id: &str) -> Vec<RoleSnapshot> {
         let map = self.ctx().communities.map().read();
-        map.get(community_id)
-            .map(|c| {
-                (c.roles.iter())
-                    .map(|r| RoleSnapshot {
-                        id: r.id,
-                        name: r.name.clone(),
-                        mentionable: r.mentionable,
-                    })
-                    .collect()
-            })
-            .unwrap_or_default()
+        map.get(community_id).map_or_default(|c| {
+            (c.roles.iter())
+                .map(|r| RoleSnapshot {
+                    id: r.id,
+                    name: r.name.clone(),
+                    mentionable: r.mentionable,
+                })
+                .collect()
+        })
     }
 
     /// Our effective permissions from merged governance, at the Host's clock.

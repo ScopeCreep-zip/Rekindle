@@ -507,4 +507,9 @@
     font-size: 10px;
   }
 
+  .community-main > .community-device-status {
+    padding-inline: var(--community-channel-padding-inline);
+    background: var(--color-xfire-bg-dark);
+  }
+
 }

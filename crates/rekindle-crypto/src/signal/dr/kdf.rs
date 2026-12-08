@@ -14,7 +14,7 @@ use aes::Aes256;
 use cbc::cipher::block_padding::Pkcs7;
 use cbc::cipher::{BlockDecryptMut, BlockEncryptMut, KeyIvInit};
 use hkdf::Hkdf;
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use rekindle_types::domains;
 use sha2::Sha256;
 use zeroize::Zeroizing;
@@ -101,8 +101,7 @@ fn iv(keys: &[u8; MESSAGE_KEYS_LEN]) -> &[u8] {
 /// The HMAC over `ad ‖ ciphertext` under the MAC key (§7.2: "the
 /// associated_data prepended to the ciphertext").
 fn tag_mac(keys: &[u8; MESSAGE_KEYS_LEN], ad: &[u8], ciphertext: &[u8]) -> Hmac<Sha256> {
-    let mut mac =
-        <Hmac<Sha256> as Mac>::new_from_slice(&keys[32..64]).expect("HMAC takes any key length");
+    let mut mac = Hmac::<Sha256>::new_from_slice(&keys[32..64]).expect("HMAC takes any key length");
     mac.update(ad);
     mac.update(ciphertext);
     mac
@@ -113,7 +112,7 @@ fn refused() -> CryptoError {
 }
 
 fn hmac(key: &[u8; 32], constant: u8) -> Key {
-    let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(key).expect("HMAC takes any key length");
+    let mut mac = Hmac::<Sha256>::new_from_slice(key).expect("HMAC takes any key length");
     mac.update(&[constant]);
     Zeroizing::new(mac.finalize().into_bytes().into())
 }

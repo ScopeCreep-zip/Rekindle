@@ -92,7 +92,7 @@ async fn channel_history_read() {
         .history(1, Some(oldest), 100)
         .await
         .expect("an older page");
-    assert!(!older.is_empty(), "there are older messages");
+    assert_ne!(older.len(), 0, "there are older messages");
     assert!(
         older
             .iter()

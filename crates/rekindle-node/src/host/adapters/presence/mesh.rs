@@ -139,8 +139,7 @@ impl HostGovernance {
             let mut map = self.ctx.communities.map().write();
             map.get_mut(community)
                 .and_then(|c| c.gossip.as_mut())
-                .map(|g| std::mem::take(&mut g.pending_mesh_broadcasts))
-                .unwrap_or_default()
+                .map_or_default(|g| std::mem::take(&mut g.pending_mesh_broadcasts))
                 .into()
         };
         if held.is_empty() {

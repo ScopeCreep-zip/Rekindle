@@ -293,11 +293,10 @@ fn the_page_boundaries_are_complete_subtrees() {
         dir.page(DIR_COMMUNITY, 1, 0).unwrap().path,
         vec![pages[1], pages[2]]
     );
-    assert!(directory(128)
-        .page(DIR_COMMUNITY, 1, 0)
-        .unwrap()
-        .path
-        .is_empty());
+    assert_eq!(
+        directory(128).page(DIR_COMMUNITY, 1, 0).unwrap().path.len(),
+        0
+    );
 }
 
 #[test]

@@ -61,7 +61,7 @@ fn a_failing_pair_blocks_export_and_its_suggestion_fixes_it() {
     let r = report(&d).unwrap();
     assert!(!r.exportable);
     let bad: Vec<_> = r.pairs.iter().filter(|p| !p.pass).collect();
-    assert!(!bad.is_empty());
+    assert_ne!(bad.len(), 0);
     let first = bad[0];
     assert_eq!(first.fg, "accent.text");
     assert!(first.ratio_x100 < first.required_x100);

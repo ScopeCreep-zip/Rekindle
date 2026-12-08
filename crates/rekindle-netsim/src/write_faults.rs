@@ -4,7 +4,7 @@
 
 use rekindle_records::port::RecordSchema;
 
-use crate::network::{Faults, NetRecord};
+use crate::network::NetRecord;
 
 /// Which of a node's sets [`Fault::WriteFails`] or [`Fault::WritePartial`]
 /// refuses: the network refusing that writer's sets, chosen by what they
@@ -32,6 +32,8 @@ pub enum Records {
     /// `DFLT(8)`, and the channel, presence and other records it writes
     /// are not.
     CreatedDflt(u16),
+    /// The writing node's SMPL records with this many owner subkeys.
+    CreatedSmpl(u16),
 }
 
 impl Writes {
@@ -59,27 +61,12 @@ impl Writes {
                                         owner_subkeys: *subkeys,
                                     })
                         }),
+                        Some(Records::CreatedSmpl(subkeys)) => record.is_some_and(|r| {
+                            r.creator == node
+                                && matches!(r.schema, RecordSchema::Smpl { owner_subkeys, .. } if owner_subkeys == *subkeys)
+                        }),
                     }
             }
         }
-    }
-}
-
-impl Faults {
-    /// How many replicas take `node`'s set of `key`/`subkey`: `None` when
-    /// no write fault selects it, else the fewest any selecting fault
-    /// allows (`0` for [`Fault::WriteFails`]).
-    pub(crate) fn accepting(
-        &self,
-        node: usize,
-        key: &str,
-        subkey: u32,
-        record: Option<&NetRecord>,
-    ) -> Option<usize> {
-        self.write_limits
-            .iter()
-            .filter(|((n, of), _)| *n == node && of.selects(node, key, subkey, record))
-            .map(|(_, accepting)| *accepting)
-            .min()
     }
 }

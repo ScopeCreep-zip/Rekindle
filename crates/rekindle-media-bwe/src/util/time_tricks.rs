@@ -6,7 +6,7 @@ use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
 pub(crate) fn not_happening() -> Instant {
-    const YEARS_100: Duration = Duration::from_secs(60 * 60 * 24 * 365 * 100);
+    const YEARS_100: Duration = Duration::from_hours(876_000);
     static FUTURE: LazyLock<Instant> = LazyLock::new(|| Instant::now() + YEARS_100);
     *FUTURE
 }

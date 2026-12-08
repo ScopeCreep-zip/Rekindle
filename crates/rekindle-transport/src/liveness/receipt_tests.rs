@@ -84,7 +84,7 @@ impl RoutePort for OneRoute {
         self.replaces.fetch_add(1, Ordering::SeqCst);
         *self.id.lock() += 1;
     }
-    fn release_retired_own(&self, _class: RouteClass) {}
+    fn release_retired_own(&self, _class: RouteClass, _replacement: &[u8]) {}
     fn on_dead_own(&self, _dead: &[String]) {}
     fn renew_own(&self) {}
     fn release_own(&self) {}

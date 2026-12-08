@@ -51,12 +51,20 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install cargo-deny
+      - name: Audit workspace lock
         uses: EmbarkStudios/cargo-deny-action@81891abc19297b21343b15ef67dc61e4aea74fda # v2.1.4
         with:
           command: check
-          # All four sub-checks. The deny.toml config drives behaviour.
-          arguments: --workspace --all-features
+          arguments: --locked --workspace --all-features
+
+      - name: Audit the isolated Veilid contract lock
+        if: ${{ !cancelled() }}
+        uses: EmbarkStudios/cargo-deny-action@81891abc19297b21343b15ef67dc61e4aea74fda # v2.1.4
+        with:
+          command: check
+          manifest-path: contract/veilid/Cargo.toml
+          # cargo-deny 0.22 takes --config before the check subcommand.
+          arguments: --locked --workspace --all-features --config deny.toml
 
   pnpm-audit:
     name: pnpm audit

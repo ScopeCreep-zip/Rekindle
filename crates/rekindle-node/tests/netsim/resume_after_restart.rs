@@ -81,6 +81,6 @@ async fn a_member_resumes_its_community_after_a_restart() {
     );
     for early in ["not held writable", "our_route_blob is None"] {
         let seen = crate::logs::warned(early);
-        assert!(seen.is_empty(), "an early write warned: {seen:#?}");
+        assert_eq!(seen.len(), 0, "an early write warned: {seen:#?}");
     }
 }

@@ -468,14 +468,12 @@ impl HostChannel {
             Ingested::Undecryptable if self.entry_waits_for_key(community_id, generation) => {
                 return Ok(Held::Pending);
             }
-            Ingested::Undecryptable => {
-                if !self.store_undecryptable(post.clone()).await? {
-                    tracing::debug!(
-                        community_id,
-                        channel_id,
-                        "outbox post of a key from before ours"
-                    );
-                }
+            Ingested::Undecryptable if !self.store_undecryptable(post.clone()).await? => {
+                tracing::debug!(
+                    community_id,
+                    channel_id,
+                    "outbox post of a key from before ours"
+                );
             }
             // `Withheld`: we may not view its channel; the cursor passes it
             // and the merge that opens the channel re-reads every outbox

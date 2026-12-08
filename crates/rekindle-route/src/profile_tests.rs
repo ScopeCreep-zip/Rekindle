@@ -1,12 +1,5 @@
 use super::*;
-use rekindle_types::config::{SequencingPreference, StabilityPreference, ANONYMITY_HOP_FLOOR};
-
-const CLASSES: [MessageClass; 4] = [
-    MessageClass::Text,
-    MessageClass::Voice,
-    MessageClass::Rpc,
-    MessageClass::Dht,
-];
+use rekindle_types::config::{SequencingPreference, StabilityPreference};
 
 /// 1:1 control traffic is reliable and ordered (plan VU decision 2).
 #[test]
@@ -38,16 +31,4 @@ fn rpc_and_dht_rows_are_ordered() {
     let dht = profile_for_class(MessageClass::Dht);
     assert_eq!(dht.stability, StabilityPreference::Reliable);
     assert_eq!(dht.sequencing, SequencingPreference::PreferOrdered);
-}
-
-/// Every class routes at the anonymity floor, voice included.
-#[test]
-fn every_class_is_at_the_anonymity_floor() {
-    for class in CLASSES {
-        assert_eq!(
-            profile_for_class(class).hop_count,
-            ANONYMITY_HOP_FLOOR,
-            "{class:?} must route at the 3-hop Tor-class anonymity floor",
-        );
-    }
 }

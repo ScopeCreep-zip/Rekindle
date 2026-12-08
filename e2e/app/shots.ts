@@ -147,6 +147,13 @@ export async function shot(name: string, only?: readonly string[]): Promise<void
   }
 }
 
+/** Session `b`'s current window as `<user>-<name>.png` in the test's folder: a state only that session
+ *  shows and the test then leaves (a window at one size, a call window it goes on to close). */
+export async function shotOf(b: Browser, name: string): Promise<void> {
+  const user = sessions().find(([, session]) => session === b)?.[0] ?? "app";
+  await save(b, user, `${user}-${slug(name)}.png`);
+}
+
 /**
  * Every window each user's app has open, as `<user>-<window>.png`, then back to
  * the window the test left current (the next test starts where this one ended).

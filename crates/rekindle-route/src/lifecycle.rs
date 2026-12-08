@@ -21,4 +21,4 @@ pub const ROUTE_WATCHDOG_INTERVAL: Duration = Duration::from_secs(30);
 /// a timer; their blobs stay valid until dead-remote-route events or
 /// send failures invalidate them. This guards against silently-dead
 /// entries only.
-pub const PEER_ROUTE_CACHE_MAX_AGE: Duration = Duration::from_secs(900);
+pub const PEER_ROUTE_CACHE_MAX_AGE: Duration = Duration::from_mins(15);

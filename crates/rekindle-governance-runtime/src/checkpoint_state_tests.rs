@@ -31,8 +31,9 @@ fn chunks_cover_the_snapshot_and_stop_at_its_end() {
     let offset = u32::try_from(2 * SNAPSHOT_CHUNK_MAX).unwrap();
     assert_eq!(chunk_at(&s, offset).unwrap().bytes.len(), 1234);
     assert!(chunk_at(&s, u32::try_from(s.len()).unwrap()).is_err());
-    assert!(
-        chunk_at(&[], 0).unwrap().bytes.is_empty(),
+    assert_eq!(
+        chunk_at(&[], 0).unwrap().bytes.len(),
+        0,
         "an empty snapshot is one empty chunk"
     );
 }

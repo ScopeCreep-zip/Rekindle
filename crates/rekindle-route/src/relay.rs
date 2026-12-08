@@ -129,7 +129,7 @@ pub fn rank_candidates(target_pubkey: &str, candidates: Vec<Vec<u8>>) -> Vec<Vec
             (*hasher.finalize().as_bytes(), blob)
         })
         .collect();
-    scored.sort_by(|a, b| a.0.cmp(&b.0));
+    scored.sort_by_key(|a| a.0);
     scored.into_iter().map(|(_, blob)| blob).collect()
 }
 

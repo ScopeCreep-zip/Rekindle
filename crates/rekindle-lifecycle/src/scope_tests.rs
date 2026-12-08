@@ -20,7 +20,7 @@ async fn running_counts_tasks_by_name() {
     tokio::task::yield_now().await;
     assert_eq!(scope.running(), vec![("a", 2), ("b", 1)]);
     scope.shutdown(Duration::from_secs(1)).await.unwrap();
-    assert!(scope.running().is_empty());
+    assert_eq!(scope.running().len(), 0);
 }
 
 /// A task runs in the span it was spawned in.
@@ -50,7 +50,7 @@ async fn shutdown_ends_every_task_and_refuses_new_ones() {
     }
     assert_eq!(scope.len(), 3);
     scope.shutdown(Duration::from_secs(1)).await.unwrap();
-    assert!(scope.is_empty());
+    assert_eq!(scope.len(), 0);
     assert_eq!(scope.spawn("late", async {}), Err(ScopeClosed("late")));
 }
 
@@ -114,7 +114,7 @@ async fn overdue_tasks_are_aborted_and_named() {
         scope.shutdown(Duration::from_millis(50)).await,
         Err(StuckTasks(vec!["stubborn"]))
     );
-    assert!(scope.is_empty());
+    assert_eq!(scope.len(), 0);
     tokio::time::sleep(Duration::from_millis(400)).await;
     assert!(
         !resumed.load(Ordering::Acquire),
@@ -178,7 +178,7 @@ async fn a_parent_aborts_overdue_child_tasks() {
         parent.shutdown(Duration::from_millis(50)).await,
         Err(StuckTasks(vec!["media"]))
     );
-    assert!(call.is_empty());
+    assert_eq!(call.len(), 0);
 }
 
 #[tokio::test]

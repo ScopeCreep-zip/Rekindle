@@ -491,7 +491,10 @@ async fn forum_post_storage_fault_rolls_back_then_retry_commits_once() {
         forum_posts::counts(&db, &community.anchor).await.unwrap(),
         before
     );
-    assert!(titles(&community, 0, &forum).await.is_empty());
+    assert_eq!(
+        titles(&community, 0, &forum).await,
+        [] as [std::string::String; 0]
+    );
     community.sim.quiesce().await;
     assert!(!events.any(|event| matches!(
         event,

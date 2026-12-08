@@ -39,3 +39,14 @@ fn short_ciphertext_rejected() {
     let key = DhtRecordKey::derive_account_key(&[1u8; 32]);
     assert!(key.decrypt(&[0u8; 10]).is_err());
 }
+
+#[test]
+fn opens_an_account_record_written_with_xchacha20poly1305_0_10() {
+    let key = DhtRecordKey::derive_account_key(&[7; 32]);
+    let ciphertext = hex::decode(concat!(
+        "050505050505050505050505050505050505050505050505",
+        "914e501ecfdd4a01e16721ba8600ebfc15f4d43a7b1690e7bc51e7c3c24fed0db15b"
+    ))
+    .unwrap();
+    assert_eq!(key.decrypt(&ciphertext).unwrap(), b"hello rekindle DHT");
+}
