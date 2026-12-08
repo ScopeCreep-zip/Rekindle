@@ -298,13 +298,19 @@ fn governance(event: &GovernanceEvent) -> String {
         GovernanceEvent::CatchUp {
             catching_up,
             pending,
+            device_re_enrol,
             ..
         } => {
-            if *catching_up {
+            let mut text = if *catching_up {
                 format!("catching up ({} governance writes held)", pending.len())
             } else {
                 "caught up".into()
+            };
+            if let Some(reason) = &device_re_enrol.posting_disabled_reason {
+                text.push_str(". ");
+                text.push_str(&sanitize_for_display(reason));
             }
+            text
         }
         GovernanceEvent::OpPublication { op, state, .. } => {
             let op = abbreviate_key(op);

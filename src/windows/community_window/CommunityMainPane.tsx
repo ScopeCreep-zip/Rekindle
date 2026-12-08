@@ -52,8 +52,10 @@ const CommunityMainPane: Component<{ vm: CommunityVm }> = (props) => {
       <Show when={vm.activeCommunity()}>
         {(community) => <GovernancePublicationStatus communityId={community().id} />}
       </Show>
-      <Show when={vm.activeCommunity()}>
-        {(community) => <CommunityDeviceStatus communityId={community().id} notice />}
+      <Show when={vm.activeCommunity()?.deviceReEnrol?.notice}>
+        {(notice) => (
+          <CommunityDeviceStatus communityId={vm.selectedCommunityId()} notice={notice()} />
+        )}
       </Show>
       <Show when={vm.showServers() && vm.activeCommunity()}>
         <GameServerList
