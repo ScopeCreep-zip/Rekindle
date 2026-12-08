@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 use super::invoke_commands;
+use super::pending::PENDING_PORT;
 use super::*;
 
 /// Every registered command is in exactly one table, every table row is

@@ -2,7 +2,7 @@ use tauri::State;
 
 use crate::services::voice_runtime::{
     build_voice_session_deps, build_voice_signaling_deps, join_voice_channel_inner,
-    list_audio_devices_inner, persist_audio_device_prefs, server_mute_member_inner, AudioDevices,
+    list_audio_devices_inner, server_mute_member_inner, AudioDevices,
 };
 use crate::state::SharedState;
 
@@ -74,29 +74,6 @@ pub async fn set_deafen(
 #[tauri::command]
 pub fn list_audio_devices() -> AudioDevices {
     list_audio_devices_inner()
-}
-
-/// Set the preferred audio devices for voice calls.
-///
-/// Persists the selection to preferences. If a voice call is active, performs
-/// a hot-swap by restarting capture/playback with the new devices (~100ms interruption).
-#[tauri::command]
-pub async fn set_audio_devices(
-    input_device: Option<String>,
-    output_device: Option<String>,
-    app: tauri::AppHandle,
-    state: State<'_, SharedState>,
-) -> Result<(), String> {
-    persist_audio_device_prefs(
-        state.inner(),
-        input_device.as_deref(),
-        output_device.as_deref(),
-    )
-    .await?;
-    let deps = build_voice_session_deps(&app, state.inner())?;
-    rekindle_voice::session::change_audio_devices(&deps, input_device, output_device)
-        .await
-        .map_err(|e| e.to_string())
 }
 
 /// Save the input-channel choice for input `device` (0-based channel

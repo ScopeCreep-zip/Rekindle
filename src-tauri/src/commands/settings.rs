@@ -1,7 +1,7 @@
 use rekindle_ipc::protocol::IpcRequest;
 use rekindle_types::dto::{CommandError, Done};
 use rekindle_types::passphrase::Passphrase;
-use rekindle_types::preferences::Preferences;
+use rekindle_types::preferences::{MediaDeviceChoice, Preferences};
 use serde::{Deserialize, Serialize};
 use tauri::State;
 use tauri_plugin_autostart::ManagerExt as _;
@@ -47,7 +47,58 @@ pub async fn set_preferences(
     state: State<'_, SharedState>,
 ) -> Result<(), String> {
     apply_auto_start(&app, prefs.auto_start)?;
-    crate::services::preferences::update(state.inner(), |stored| *stored = prefs.prefs).await
+    crate::services::preferences::update(state.inner(), move |stored| {
+        let mut prefs = prefs.prefs;
+        // Media device choices and input channels have their own commands.
+        prefs.input_device = stored.input_device.take();
+        prefs.output_device = stored.output_device.take();
+        prefs.video_device_id = stored.video_device_id.take();
+        prefs.video_device_label = stored.video_device_label.take();
+        prefs.input_channels = std::mem::take(&mut stored.input_channels);
+        *stored = prefs;
+    })
+    .await
+}
+
+/// The device choices persisted by the Host.
+#[tauri::command]
+pub async fn get_media_device_preferences(
+    state: State<'_, SharedState>,
+) -> Result<Done<Preferences>, CommandError> {
+    host_call::call(&state, IpcRequest::MediaDevicesGet).await
+}
+
+/// Persist a choice through the Host and apply it to the desktop's
+/// in-process capture or playback session.
+#[tauri::command]
+pub async fn set_media_device(
+    choice: MediaDeviceChoice,
+    app: tauri::AppHandle,
+    state: State<'_, SharedState>,
+) -> Result<Done<Preferences>, CommandError> {
+    let _serial = state.media_device_change.lock().await;
+    let camera = matches!(choice, MediaDeviceChoice::Camera { .. });
+    let served: Done<Preferences> =
+        host_call::call(&state, IpcRequest::SetMediaDevice { choice }).await?;
+    let prefs = &served.value;
+    *state.preferences.write() = prefs.clone();
+    if camera {
+        crate::services::native_video::switch_device(
+            state.inner(),
+            prefs.video_device_label.clone(),
+        );
+    } else {
+        let deps = crate::services::voice_runtime::build_voice_session_deps(&app, state.inner())
+            .map_err(CommandError::internal)?;
+        rekindle_voice::session::change_audio_devices(
+            &deps,
+            prefs.input_device.clone(),
+            prefs.output_device.clone(),
+        )
+        .await
+        .map_err(|e| CommandError::internal(e.to_string()))?;
+    }
+    Ok(served)
 }
 
 /// Turn DM read receipts on or off (`IpcRequest::SetReadReceiptsEnabled`, a
