@@ -154,6 +154,7 @@ mod rejoin_after_leave;
 mod rejoin_by_gossip;
 mod remote_route_test;
 mod removal_ack;
+mod removed_chain_writer;
 mod republish_inspect;
 mod request_chain;
 mod requester_route_bounds;

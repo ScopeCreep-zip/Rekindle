@@ -68,6 +68,16 @@ pub(super) async fn writer(
     }
     let owner = session_owner(host)?;
     let db = host.db()?;
+    // Nothing for a friend we are removing or have forgotten (decision 67
+    // item 2): an entry appended after the removal fails here.
+    let (o, p) = (owner.clone(), peer.to_string());
+    let takes = db
+        .call(move |conn| rekindle_db::repo::friends::takes_participant_record(conn, &o, &p))
+        .await
+        .map_err(|e| FriendError::Failed(format!("read friendship: {e}")))?;
+    if !takes {
+        return Err(not_a_friend());
+    }
     let pool = host
         .node()?
         .require_records()
@@ -98,7 +108,10 @@ pub(super) async fn writer(
         .await
         .map_err(|e| FriendError::Failed(format!("store participant record: {e}")))?;
     if !kept {
-        return Err(FriendError::NotFound(format!("no friend row for {peer}")));
+        // The row ended while the record was made: the writer saved above
+        // names nothing stored, so it goes too.
+        forget(host, peer);
+        return Err(not_a_friend());
     }
     tracing::info!(peer = %peer, "dm participant record created");
     Ok(ParticipantWriter {
@@ -108,10 +121,17 @@ pub(super) async fn writer(
     })
 }
 
-/// Forget our record for `peer`: its writer goes from the vault with the
-/// peer's row (decision 67 item 2: a request's chain record, named before
-/// any consent, is never written again once the request ends unanswered).
-/// The record itself holds no lease of ours: each write releases it.
+/// No participant record is made for a conversation that is not a sent
+/// request or an accepted friendship.
+fn not_a_friend() -> FriendError {
+    FriendError::NotFound("not a friend: no dm participant record is made".into())
+}
+
+/// Forget our record for `peer`: its writer goes from the vault when the
+/// peer's row does (decision 67 item 2: a request's chain record, named
+/// before any consent, is never written again once the request ends
+/// unanswered; a removed friend's goes at the removal). The record itself
+/// holds no lease of ours: each write releases it.
 pub(super) fn forget(host: &HostFriends, peer: &str) {
     if let Some(vault) = host.ctx().vault.lock().as_ref() {
         if let Err(e) = owner_keys::forget_participant_owner(vault, peer) {

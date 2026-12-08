@@ -55,6 +55,8 @@ pub async fn block(host: &dyn FriendHost, public_key: &str) -> Result<(), Friend
     // Watching the presence of someone the user cut off is the worse half
     // of not blocking at all.
     host.unwatch_friend(public_key).await;
+    // Their row went with the block: so does our chain to them.
+    host.forget_participant_writer(public_key);
     rotate::rotate_profile_key(host).await?;
     presence_key::rotate(host, public_key).await?;
     host.publish(SubscriptionEvent::Friend(FriendEvent::Removed {

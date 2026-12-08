@@ -4,7 +4,7 @@
 //! vulnerable user's node does not follow a stranger's record because he
 //! asked), and the requester forgets the record's writer when the request
 //! ends unanswered or the friend is removed, as a removed friend's records
-//! are released (`unwatch_friend`).
+//! are released (`FriendHost::forget_participant_writer`).
 
 use std::time::Duration;
 

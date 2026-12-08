@@ -87,6 +87,8 @@ pub(crate) async fn on_unfriended(host: &dyn FriendHost, sender: &str) -> bool {
     }
     state::take(host, sender);
     host.unwatch_friend(sender).await;
+    // Their row is gone, and the ack is receipted, not on our chain.
+    host.forget_participant_writer(sender);
     if let Err(e) = presence_key::rotate(host, sender).await {
         tracing::warn!(error = %e, "presence key not rotated after peer unfriended us");
     }

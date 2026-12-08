@@ -192,6 +192,8 @@ pub async fn accept(host: &dyn FriendHost, peer: &str, reviewed: &str) -> Result
     }
     let new_hex = hex::encode(new_key);
     host.unwatch_friend(peer).await;
+    // The old key's conversation ended; the new key gets its own record.
+    host.forget_participant_writer(peer);
     if let Some(mut friend) = state::take(host, peer) {
         friend.public_key.clone_from(&new_hex);
         friend.mailbox_dht_key = None;

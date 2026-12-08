@@ -191,6 +191,7 @@ pub async fn cancel(host: &dyn FriendHost, public_key: &str) -> Result<(), Frien
     // Their records are released as a removed friend's are, our chain
     // record's writer with them (decision 67 item 2).
     host.unwatch_friend(public_key).await;
+    host.forget_participant_writer(public_key);
     host.sync_reply_inboxes().await;
     super::list_record::queued(host, "a cancel");
     host.publish(SubscriptionEvent::Friend(FriendEvent::Removed {
@@ -226,6 +227,7 @@ pub async fn expire_stale_requests(host: &dyn FriendHost) -> Result<(), FriendEr
         state::take(host, public_key);
         state::echo_failed(host, public_key, failed.clone(), "the request expired");
         host.unwatch_friend(public_key).await;
+        host.forget_participant_writer(public_key);
         host.publish(SubscriptionEvent::Friend(FriendEvent::Removed {
             peer_key: public_key.clone(),
         }));

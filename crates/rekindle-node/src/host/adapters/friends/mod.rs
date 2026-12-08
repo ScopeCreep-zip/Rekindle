@@ -324,13 +324,16 @@ impl FriendHost for HostFriends {
         // Releasing the friend's lease closes the record, which is what
         // ends its watch; the key-to-friend mapping is the projection's.
         watch::release_participant(self, peer).await;
-        participant::forget(self, peer);
         self.ctx.friend_stores.watch_retries.lock().forget(peer);
         let lease = self.ctx.friend_watches.leases.lock().remove(peer);
         let pool = self.node().ok().and_then(|node| node.records());
         if let (Some(lease), Some(pool)) = (lease, pool) {
             pool.release(lease).await;
         }
+    }
+
+    fn forget_participant_writer(&self, peer: &str) {
+        participant::forget(self, peer);
     }
 
     async fn keep_request_inbox(

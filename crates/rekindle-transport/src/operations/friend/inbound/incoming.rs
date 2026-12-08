@@ -211,6 +211,9 @@ pub(crate) async fn on_friend_request(
                 return Err(FriendError::Failed("stale friend row not forgotten".into()));
             }
             state::take(host, req.sender_hex);
+            // The ended friendship's chain goes with its row: an accept
+            // makes the new friendship its own record.
+            host.forget_participant_writer(req.sender_hex);
             tracing::info!(from = %req.sender_hex,
                 "received friend request from Removing peer — treating as new request");
         }

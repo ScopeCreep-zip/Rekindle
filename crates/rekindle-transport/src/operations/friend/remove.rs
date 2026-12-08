@@ -1,6 +1,10 @@
 //! Removing a friend: they are told (`Unfriended`, an outbox row that waits
 //! for their `UnfriendedAck`), the row stays `Removing` while that row is
-//! unsettled, and the outbox's settle event forgets them (plan E2.5). A
+//! unsettled, and the outbox's settle event forgets them (plan E2.5). Our
+//! chain record's writer goes at the removal (decision 67 item 2), and no
+//! record is made for them after it: an entry handed to the chain before
+//! the removal and appended after it finds no writer and fails, as the
+//! removal fails what is queued to them. A
 //! friend we hold no session with cannot be told, since no frame can be
 //! made for them: they are forgotten here, with no `Unfriended` (live A/B
 //! finding 69).
@@ -93,9 +97,11 @@ async fn forget_untold(host: &dyn FriendHost, public_key: &str) -> Result<(), Fr
     presence_key::rotate(host, public_key).await
 }
 
-/// Stop watching the removed `public_key` and publish the friend list
-/// without them, off the caller's path.
+/// Forget our chain record's writer for the removed `public_key` (their
+/// `Unfriended` goes by route, never on the chain), then stop watching
+/// them and publish the friend list without them, off the caller's path.
 fn cleanup(host: &dyn FriendHost, public_key: &str) {
+    host.forget_participant_writer(public_key);
     let owned = host.owned();
     let peer = public_key.to_string();
     host.scope()
@@ -122,6 +128,9 @@ pub async fn forget_removed(host: &dyn FriendHost) -> Result<(), FriendError> {
     .await?;
     for public_key in forgotten {
         state::take(host, &public_key);
+        // Forgotten at the removal already; again here for a removal
+        // that a restart cut short before its cleanup ran.
+        host.forget_participant_writer(&public_key);
         tracing::debug!(public_key = %public_key, "forgot removed friend");
     }
     Ok(())

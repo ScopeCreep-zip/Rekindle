@@ -51,8 +51,10 @@ struct Store {
     attempt_hold: Option<Arc<tokio::sync::Notify>>,
     /// The stream seqs our chain records as landed (`on_chain`).
     chain: HashSet<i64>,
-    /// How many appends started, and what holds each until notified.
+    /// How many appends started, how many frames they carried, and what
+    /// holds each until notified.
     appends: usize,
+    appended_frames: usize,
     hold: Option<Arc<tokio::sync::Notify>>,
     /// How many calls started ([`OutboxDeps::call`]), what holds each until
     /// notified, and their scripted outcomes (`Sent`, a receipt, when none).
@@ -334,6 +336,7 @@ impl OutboxDeps for Fake {
         let hold = {
             let mut s = self.store.lock();
             s.appends += 1;
+            s.appended_frames += f.len();
             s.hold.clone()
         };
         if let Some(hold) = hold {
@@ -456,6 +459,7 @@ mod deadline;
 mod ack_order;
 
 mod depends;
+mod ended_rows;
 mod fake_acks;
 mod forward;
 mod independence;

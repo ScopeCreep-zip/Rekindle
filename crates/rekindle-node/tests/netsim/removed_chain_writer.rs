@@ -1,0 +1,243 @@
+//! Defect 53: a conversation that ended makes no new dm chain record, and
+//! a chain entry whose row ended is not appended (decision 67 item 2).
+//!
+//! Found under rand 0.10's sampler (seed 225 of `request_chain`): an entry
+//! Ari handed to the appender before he removed Bea ran after the removal
+//! had failed and deleted its row; its append found no writer (forgotten
+//! at the removal) and made a new record, saved its writer, and named it
+//! to Bea. With the writer still held, the same append wrote an entry the
+//! user was shown failed onto the chain Bea reads.
+
+use std::time::Duration;
+
+use rekindle_ipc::protocol::IpcRequest;
+use rekindle_netsim::{Fault, Writes};
+use rekindle_types::dht_layout::dm_participant;
+use rekindle_types::subscription_events::FriendEvent;
+
+use crate::group_dm::own_chain;
+use crate::harness::{eventually, start, SimNode};
+use crate::pair::{accept, befriend, is_accepted_friend, key, request, send, talk, LIMIT};
+
+/// Long enough for a stalled append, and every attempt behind it, to run.
+const SETTLE: Duration = Duration::from_secs(300);
+
+fn chain(nodes: &[SimNode], of: usize, to: usize) -> Option<String> {
+    own_chain(&nodes[of], &key(&nodes[to]))
+}
+
+/// The newest seq on the chain record `key` (0 when it holds none).
+fn chain_last(sim: &rekindle_netsim::Netsim, key: &str) -> u64 {
+    sim.network_get(key, dm_participant::HEAD)
+        .and_then(|head| {
+            rekindle_codec::capnp_codec::chain::decode_chain_head(&head.data).expect("a chain head")
+        })
+        .map_or(0, |head| head.newest.last_seq)
+}
+
+async fn remove(nodes: &[SimNode], of: usize, whom: usize) {
+    nodes[of]
+        .ok(IpcRequest::FriendRemove {
+            public_key: key(&nodes[whom]),
+        })
+        .await;
+}
+
+/// Ari (0) and Bea (1) are friends; Ari's chain record for her.
+async fn friends(seed: u64) -> (rekindle_netsim::Netsim, Vec<SimNode>, String) {
+    let (sim, mut nodes) = start(2, seed).await;
+    for (node, name) in nodes.iter_mut().zip(["Ari", "Bea"]) {
+        node.unlock_new_identity(name).await;
+    }
+    befriend(&sim, &nodes[0], &nodes[1]).await;
+    let held = chain(&nodes, 0, 1).expect("Ari's chain to Bea");
+    (sim, nodes, held)
+}
+
+/// The order seed 225 reached, forced: Ari's first message is appending
+/// (its write stalled) and his second waits behind it on the appender when
+/// he removes Bea. The running append is never cancelled and may land; the
+/// waiting one, failed by the removal, is never appended, and no record is
+/// made. (Bea may have both messages already: each one's hint went at its
+/// hand-off, before the removal.)
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn an_entry_handed_off_before_a_removal_is_not_appended_after_it() {
+    let (sim, nodes, held) = friends(531).await;
+    let bea = key(&nodes[1]);
+    let before = chain_last(&sim, &held);
+    sim.fault(Fault::WriteStalls {
+        node: 0,
+        of: Writes::Record(held.clone()),
+        stall: Duration::from_secs(60),
+    });
+    send(&nodes[0], &bea, "in flight").await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    send(&nodes[0], &bea, "handed off").await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    remove(&nodes, 0, 1).await;
+    assert_eq!(chain(&nodes, 0, 1), None, "the writer went at the removal");
+    sim.fault(Fault::Heal);
+    tokio::time::sleep(SETTLE).await;
+    assert_eq!(
+        chain(&nodes, 0, 1),
+        None,
+        "no record was made for a removed friend"
+    );
+    assert!(
+        chain_last(&sim, &held) <= before + 1,
+        "only the running append landed: the entry waiting behind it, failed \
+         by the removal, was not appended to the chain Bea reads"
+    );
+    assert!(
+        eventually(&sim, LIMIT, || async {
+            !is_accepted_friend(&nodes[1], &key(&nodes[0])).await
+        })
+        .await,
+        "Bea heard the removal"
+    );
+}
+
+/// Ari removes Bea while nothing reaches her and restarts before she
+/// hears it: unlocked again, his `Unfriended` goes, and his writer stays
+/// forgotten; no record is made for her across the restart.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_removal_across_a_restart_makes_no_record() {
+    let (sim, mut nodes, _held) = friends(532).await;
+    let (ari, bea) = (key(&nodes[0]), key(&nodes[1]));
+    sim.fault(Fault::DropMessages { per_mille: 1000 });
+    remove(&nodes, 0, 1).await;
+    let ari_node = nodes.remove(0).restart(&sim, Duration::from_secs(30)).await;
+    nodes.insert(0, ari_node);
+    nodes[0]
+        .ok(IpcRequest::Unlock {
+            identity: ari.clone(),
+            passphrase: crate::harness::PASSPHRASE.into(),
+        })
+        .await;
+    assert_eq!(
+        own_chain(&nodes[0], &bea),
+        None,
+        "forgotten across the restart"
+    );
+    sim.fault(Fault::DropMessages { per_mille: 0 });
+    assert!(
+        eventually(&sim, LIMIT * 4, || async {
+            !is_accepted_friend(&nodes[1], &ari).await
+        })
+        .await,
+        "Bea heard the removal sent after the unlock"
+    );
+    tokio::time::sleep(SETTLE).await;
+    assert_eq!(own_chain(&nodes[0], &bea), None, "and none was made");
+}
+
+/// Once the removal ended, Ari asks Bea again: the new request makes a
+/// fresh record, then and only then.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_friend_added_again_gets_a_fresh_record() {
+    let (sim, nodes, held) = friends(533).await;
+    let ari = key(&nodes[0]);
+    remove(&nodes, 0, 1).await;
+    assert!(
+        eventually(&sim, LIMIT, || async {
+            !is_accepted_friend(&nodes[1], &ari).await
+        })
+        .await,
+        "Bea heard the removal"
+    );
+    tokio::time::sleep(SETTLE).await;
+    assert_eq!(chain(&nodes, 0, 1), None, "nothing between the two");
+    request(&sim, &nodes[0], &nodes[1]).await;
+    let fresh = chain(&nodes, 0, 1).expect("the new request named a record");
+    assert_ne!(fresh, held, "a fresh record, not the ended friendship's");
+    accept(&nodes[1], &nodes[0]).await;
+    let bea = key(&nodes[1]);
+    assert!(
+        eventually(&sim, LIMIT, || is_accepted_friend(&nodes[0], &bea)).await,
+        "the new friendship stands"
+    );
+    talk(&sim, &nodes[0], &nodes[1], "again").await;
+    assert_eq!(chain(&nodes, 0, 1), Some(fresh), "and its chain carries it");
+}
+
+/// Ari removes Bea while nothing reaches her; she asks him again before
+/// she hears it. His stale row goes with the ended friendship's writer,
+/// and his accept makes the new friendship its own record.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_request_from_a_friend_being_removed_starts_a_fresh_record() {
+    let (sim, nodes, held) = friends(534).await;
+    let (ari, bea) = (key(&nodes[0]), key(&nodes[1]));
+    sim.fault(Fault::DropMessages { per_mille: 1000 });
+    remove(&nodes, 0, 1).await;
+    tokio::time::sleep(Duration::from_secs(60)).await;
+    request(&sim, &nodes[1], &nodes[0]).await;
+    assert_eq!(
+        own_chain(&nodes[0], &bea),
+        None,
+        "no writer of the ended friendship is held while her request waits"
+    );
+    accept(&nodes[0], &nodes[1]).await;
+    sim.fault(Fault::DropMessages { per_mille: 0 });
+    assert!(
+        eventually(&sim, LIMIT * 4, || is_accepted_friend(&nodes[1], &ari)).await,
+        "Bea holds the new friendship"
+    );
+    let fresh = own_chain(&nodes[0], &bea).expect("the accept named a record");
+    assert_ne!(fresh, held, "a fresh record, not the ended friendship's");
+}
+
+fn rotated(event: &FriendEvent) -> Option<&str> {
+    match event {
+        FriendEvent::ProfileKeyRotated { peer_key, .. } => Some(peer_key),
+        _ => None,
+    }
+}
+
+/// Ari (0) is friends with Bea (1) and Cal (2), then blocks Cal: his
+/// writer for Cal goes with Cal's row, and his profile key rotates (the
+/// block's `rotate_profile_key`), which Bea hears. Bea's watch of his
+/// profile moves; her chain to him does not: her writer and record stay,
+/// and her next message goes on the chain he already reads. Before the
+/// split, `unwatch_friend` dropped her writer here, and her next message
+/// made a new record and sent Ari its key on every rotation.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_block_forgets_its_writer_and_a_profile_rotation_keeps_the_others() {
+    let (sim, mut nodes) = start(3, 535).await;
+    for (node, name) in nodes.iter_mut().zip(["Ari", "Bea", "Cal"]) {
+        node.unlock_new_identity(name).await;
+    }
+    befriend(&sim, &nodes[1], &nodes[0]).await;
+    befriend(&sim, &nodes[2], &nodes[0]).await;
+    assert!(chain(&nodes, 0, 2).is_some(), "Ari's chain to Cal");
+    let bea_chain = chain(&nodes, 1, 0).expect("Bea's chain to Ari");
+    let ari = key(&nodes[0]);
+    let bea_events = nodes[1].events().await;
+    nodes[0]
+        .ok(IpcRequest::FriendBlock {
+            public_key: key(&nodes[2]),
+        })
+        .await;
+    assert_eq!(
+        chain(&nodes, 0, 2),
+        None,
+        "the block forgot Ari's writer for Cal"
+    );
+    assert!(
+        eventually(&sim, LIMIT, || async {
+            bea_events.count(&ari, rotated) > 0
+        })
+        .await,
+        "Bea heard Ari's profile key rotate"
+    );
+    assert_eq!(
+        chain(&nodes, 1, 0),
+        Some(bea_chain.clone()),
+        "the rotation kept Bea's writer"
+    );
+    talk(&sim, &nodes[1], &nodes[0], "after the rotation").await;
+    assert_eq!(
+        chain(&nodes, 1, 0),
+        Some(bea_chain),
+        "her message went on the chain Ari already reads"
+    );
+}

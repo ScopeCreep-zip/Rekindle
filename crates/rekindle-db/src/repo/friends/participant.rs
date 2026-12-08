@@ -4,8 +4,29 @@
 
 use rusqlite::{params, Connection, OptionalExtension as _};
 
+/// Whether the conversation with `public_key` takes a participant record
+/// of ours: a request we sent or an accepted friend. A friend we are
+/// removing gets none (decision 67 item 2): nothing is made for them once
+/// the friendship ended.
+///
+/// # Errors
+/// The query failed.
+pub fn takes_participant_record(
+    conn: &Connection,
+    owner_key: &str,
+    public_key: &str,
+) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM friends WHERE owner_key = ?1 AND public_key = ?2 \
+           AND friendship_state IN ('pending_out', 'accepted'))",
+        params![owner_key, public_key],
+        |row| row.get(0),
+    )
+}
+
 /// Store our participant record for the conversation with `public_key`.
-/// Whether a friend row took it.
+/// Whether a friend row took it: only one that
+/// [`takes_participant_record`].
 ///
 /// A new record is a new chain, numbered from 1: the `chain_entries` of
 /// the record it replaces (an ended friendship's, or the one before an
@@ -25,6 +46,7 @@ pub fn set_participant_record_key(
     let changed = tx.execute(
         "UPDATE friends SET participant_record_key = ?3, dm_chain_head = 0 \
          WHERE owner_key = ?1 AND public_key = ?2 \
+           AND friendship_state IN ('pending_out', 'accepted') \
            AND participant_record_key IS NOT ?3",
         params![owner_key, public_key, record_key],
     )?;

@@ -210,7 +210,31 @@ impl<D: OutboxDeps> Outbox<D> {
         }
     }
 
-    async fn append_run(&self, stream: String, jobs: Vec<Job>) {
+    async fn append_run(&self, stream: String, handed: Vec<Job>) {
+        // A row that ended after its hand-off (failed by a removal or a
+        // leave, discarded, past its deadline) is not appended: its frame
+        // would land on a chain the ended conversation's peer still reads,
+        // after the user was shown it failed (defect 53). As `call_run`,
+        // the row is read first.
+        let mut jobs = Vec::with_capacity(handed.len());
+        let mut ended = Vec::new();
+        for job in handed {
+            match self.deps.row(&job.row.client_id).await {
+                Ok(Some(row)) if is_unsettled(row.state) => jobs.push(job),
+                Ok(_) => ended.push(job),
+                Err(e) => {
+                    tracing::warn!(error = %e, stream = %stream, "handed-off row not read; appended");
+                    jobs.push(job);
+                }
+            }
+        }
+        if jobs.is_empty() {
+            let gate = self.appends.gate.lock().await;
+            self.appends.finish(&stream, &ended, false);
+            drop(gate);
+            self.wake();
+            return;
+        }
         let frames: Vec<(Vec<u8>, i64)> = jobs
             .iter()
             .map(|job| (job.frame.clone(), job.row.stream_seq))
@@ -218,6 +242,7 @@ impl<D: OutboxDeps> Outbox<D> {
         let kind = jobs[0].row.kind;
         let outcomes = self.deps.append(kind, &stream, &frames).await;
         let gate = self.appends.gate.lock().await;
+        self.appends.finish(&stream, &ended, false);
         let stopped = outcomes.len() < jobs.len()
             || outcomes
                 .iter()

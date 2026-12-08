@@ -128,3 +128,62 @@ async fn a_record_made_offline_is_on_the_network_before_its_key_is_sent() {
         "its HEAD is the empty head"
     );
 }
+
+fn saved_writer(friends: &HostFriends, peer: &str) -> Option<String> {
+    saved(friends, peer).unwrap().map(|entry| entry.record_key)
+}
+
+/// A friend we hold no session with is removed untold, at once
+/// (`forget_untold`): our writer goes with the row, and no record is made
+/// for them after it (defect 53).
+#[tokio::test]
+async fn removing_a_friend_with_no_session_forgets_the_writer_and_makes_none() {
+    let dir = tempfile::tempdir().unwrap();
+    let peer = hex::encode(rekindle_crypto::Identity::generate().public_key_bytes());
+    let (_sim, host) = host_on_sim(&dir, &peer).await;
+    let friends = HostFriends::of(&host.ctx);
+    let ours = writer(&friends, &peer).await.unwrap();
+    assert_eq!(saved_writer(&friends, &peer), Some(ours.record_key));
+    // The removal itself; the intent gate in front of it is not under test.
+    rekindle_transport::operations::friend::remove(&friends, &peer)
+        .await
+        .unwrap();
+    assert_eq!(saved_writer(&friends, &peer), None, "the writer went");
+    assert!(
+        matches!(writer(&friends, &peer).await, Err(FriendError::NotFound(_))),
+        "no record is made for a forgotten friend"
+    );
+    assert_eq!(saved_writer(&friends, &peer), None, "and none was saved");
+}
+
+/// A friend we are removing gets no record: `writer` refuses before it
+/// creates or saves anything, so an entry appended after the removal
+/// fails (defect 53).
+#[tokio::test]
+async fn a_removing_friend_gets_no_record() {
+    let dir = tempfile::tempdir().unwrap();
+    let peer = hex::encode(rekindle_crypto::Identity::generate().public_key_bytes());
+    let (_sim, host) = host_on_sim(&dir, &peer).await;
+    let friends = HostFriends::of(&host.ctx);
+    let owner = host.ctx.require_owner().unwrap();
+    let p = peer.clone();
+    host.ctx
+        .db
+        .current()
+        .unwrap()
+        .call(move |conn| {
+            rekindle_db::repo::friends::set_state(
+                conn,
+                &owner,
+                &p,
+                rekindle_types::friend_store::FriendshipState::Removing,
+            )
+        })
+        .await
+        .unwrap();
+    assert!(matches!(
+        writer(&friends, &peer).await,
+        Err(FriendError::NotFound(_))
+    ));
+    assert_eq!(saved_writer(&friends, &peer), None, "nothing was saved");
+}

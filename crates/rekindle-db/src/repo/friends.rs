@@ -23,7 +23,7 @@ pub(crate) use nickname::rekey as rekey_nickname;
 pub use nickname::{for_previous_key, set_nickname, PREVIOUS_KEY_SUFFIX};
 pub use participant::{
     participant_record_key, peer_participant_record_key, set_participant_record_key,
-    set_peer_participant_record_key,
+    set_peer_participant_record_key, takes_participant_record,
 };
 pub use presence::{clear_presence_key, presence_keys, set_presence_key};
 pub use records::{active_records, record, record_by_profile_key, records};

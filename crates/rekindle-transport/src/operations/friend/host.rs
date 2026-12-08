@@ -305,7 +305,14 @@ pub trait FriendHost: Send + Sync {
     /// is on (plan E2.5): a record replacing the one held re-watches.
     async fn watch_participant(&self, peer: &str, record_key: &str);
     /// Stop watching a friend's profile record (removal, block, rotation).
+    /// Our chain record's writer stays: see
+    /// [`FriendHost::forget_participant_writer`].
     async fn unwatch_friend(&self, peer: &str);
+    /// Forget our dm chain record's writer for `peer` (decision 67 item 2):
+    /// their request or friendship ended (cancel, expiry, removal, block,
+    /// their removal of us, an identity rotation's old key). After it no
+    /// record is made for them until a new request or accept.
+    fn forget_participant_writer(&self, peer: &str);
     /// Hold an invite's request inbox (plan E2.5, D17): keep its owner
     /// keypair in the vault, and watch its writer's subkey on `lease`.
     async fn keep_request_inbox(
