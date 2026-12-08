@@ -358,6 +358,10 @@ fn dispatch(cmd: &Command) -> Result<()> {
                     Box::new(|| veilid_parity::check(&root, false)),
                 ),
                 (
+                    "veilid-dependabot-ignores",
+                    Box::new(|| veilid_parity::check_ignores(&root)),
+                ),
+                (
                     "tauri-release-line",
                     Box::new(|| dependency_freshness::check_tauri(&root)),
                 ),
