@@ -303,7 +303,7 @@ async fn append_runs(
     // waits for one write at most and refuses every later one.
     let port = crate::operations::friend::gated(
         host,
-        crate::operations::friend::Chain::Group(group_id.to_string()),
+        crate::operations::friend::WrittenChain::Group(group_id.to_string()),
         &ours.record_key,
     )?;
     let stream = stream_name(group_id);

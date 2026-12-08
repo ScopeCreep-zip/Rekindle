@@ -24,14 +24,14 @@ use super::{state, ParticipantGate};
 
 /// Whose chain a write is to.
 #[derive(Debug, Clone)]
-pub enum Chain {
+pub enum WrittenChain {
     /// Our dm chain to this peer (64 hex).
     Peer(String),
     /// Our chain in this group (32 hex).
     Group(String),
 }
 
-impl Chain {
+impl WrittenChain {
     /// The key of its gate.
     #[must_use]
     pub fn gate_key(&self) -> &str {
@@ -47,7 +47,7 @@ impl Chain {
 /// The node or its pool is not up.
 pub(crate) fn gated(
     host: &dyn FriendHost,
-    chain: Chain,
+    chain: WrittenChain,
     record_key: &str,
 ) -> Result<Arc<dyn RecordPort>, FriendError> {
     Ok(Arc::new(GatedPort {
@@ -67,18 +67,18 @@ pub(crate) fn gated(
 /// The read failed.
 async fn goes_on(
     host: &dyn FriendHost,
-    chain: &Chain,
+    chain: &WrittenChain,
     record_key: &str,
 ) -> Result<bool, FriendError> {
     match chain {
-        Chain::Peer(peer) => {
+        WrittenChain::Peer(peer) => {
             let (owner, peer, key) = (state::owner(host)?, peer.clone(), record_key.to_string());
             state::db_call!(host, "read friendship", move |conn| {
                 rekindle_db::repo::friends::writes_participant_record(conn, &owner, &peer, &key)
             })
             .await
         }
-        Chain::Group(group_id) => {
+        WrittenChain::Group(group_id) => {
             let id = crate::operations::group_dm::parse_group_id(group_id)?;
             let held = host
                 .group_dm()?
@@ -98,7 +98,7 @@ async fn goes_on(
 struct GatedPort {
     host: Arc<dyn FriendHost>,
     inner: Arc<dyn RecordPort>,
-    chain: Chain,
+    chain: WrittenChain,
     record_key: String,
 }
 

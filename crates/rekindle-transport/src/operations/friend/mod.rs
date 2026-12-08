@@ -47,7 +47,7 @@ pub use blocked::{block, is_blocked, list as blocked, unblock};
 pub use edit::{create_group, delete_group, move_to_group, rename_group, set_nickname};
 pub use error::FriendError;
 pub(crate) use gated_port::gated;
-pub use gated_port::Chain;
+pub use gated_port::WrittenChain;
 pub use host::{
     BackendHold, CreatorAnswer, FriendHost, FriendStores, OwnRecordsStage, OwnRecordsWatch,
 };
