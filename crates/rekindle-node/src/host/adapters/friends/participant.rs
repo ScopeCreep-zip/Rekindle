@@ -133,11 +133,34 @@ fn not_a_friend() -> FriendError {
 /// before any consent, is never written again once the request ends
 /// unanswered; a removed friend's goes at the removal). The record itself
 /// holds no lease of ours: each write releases it.
-pub(super) fn forget(host: &HostFriends, peer: &str) {
-    if let Some(vault) = host.ctx().vault.lock().as_ref() {
-        if let Err(e) = owner_keys::forget_participant_owner(vault, peer) {
-            tracing::warn!(error = %e, "dm participant owner keypair not forgotten");
+///
+/// The pool's re-sends of that record's landed writes go first (finding
+/// 1 of the second #113 review): a republish carries the writer it was
+/// given and takes no gate, so after the ending it would write the chain
+/// again for up to its window. `conversation` is a peer's key or, for a
+/// group chain, the group's id (the vault variant is shared).
+pub(super) fn forget(host: &HostFriends, conversation: &str) {
+    let guard = host.ctx().vault.lock();
+    let Some(vault) = guard.as_ref() else {
+        return;
+    };
+    match owner_keys::load_participant_owner(vault, conversation) {
+        Ok(Some(entry)) => {
+            if let Ok(pool) = host.node().and_then(|node| {
+                node.require_records()
+                    .map_err(|e| FriendError::NotReady(format!("records: {e}")))
+            }) {
+                let subkeys: Vec<u32> =
+                    (0..u32::from(rekindle_types::dht_layout::dm_participant::SUBKEY_COUNT))
+                        .collect();
+                pool.cancel_republish(&entry.record_key, &subkeys);
+            }
         }
+        Ok(None) => return,
+        Err(e) => tracing::warn!(error = %e, "dm participant owner keypair not read"),
+    }
+    if let Err(e) = owner_keys::forget_participant_owner(vault, conversation) {
+        tracing::warn!(error = %e, "dm participant owner keypair not forgotten");
     }
 }
 

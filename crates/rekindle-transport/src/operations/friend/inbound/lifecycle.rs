@@ -74,9 +74,14 @@ pub(crate) async fn on_unfriended(host: &dyn FriendHost, sender: &str) -> bool {
     // after, it found no session and was never sent, so the peer re-sent
     // its Unfriended until the deadline).
     let ack = dm::handshake::frame_now(host, sender, &DirectBody::UnfriendedAck).await;
+    // Under our chain's gate (defect 53): a write in flight lands first,
+    // none after their removal of us, and our writer goes in the same hold.
+    let gate = crate::operations::friend::ParticipantGate::lock(host, sender).await;
     if !state::write_unfriended(host, sender).await {
         return false;
     }
+    host.forget_participant_writer(gate.peer());
+    drop(gate);
     match ack {
         Ok(ack) => {
             if let Err(e) = dm::handshake::commit_framed(host, sender, ack).await {
@@ -86,9 +91,8 @@ pub(crate) async fn on_unfriended(host: &dyn FriendHost, sender: &str) -> bool {
         Err(e) => tracing::warn!(to = %sender, error = %e, "UnfriendedAck not framed"),
     }
     state::take(host, sender);
-    host.unwatch_friend(sender).await;
     // Their row is gone, and the ack is receipted, not on our chain.
-    crate::operations::friend::forget_ended(host, sender).await;
+    host.unwatch_friend(sender).await;
     if let Err(e) = presence_key::rotate(host, sender).await {
         tracing::warn!(error = %e, "presence key not rotated after peer unfriended us");
     }

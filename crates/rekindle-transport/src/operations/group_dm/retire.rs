@@ -13,7 +13,7 @@ use rekindle_records::port::RecordPort;
 
 use super::content::stream_name;
 use crate::operations::dm::stream::ParticipantWriter;
-use crate::operations::friend::inbox::records;
+use crate::operations::friend::{gated, Chain};
 use crate::operations::friend::{state, FriendHost};
 
 /// Retire our chain in `group_id` (32 hex) through its newest entry older
@@ -67,13 +67,17 @@ pub async fn retire_quiet(host: &dyn FriendHost) {
         Ok(groups) => groups,
         Err(e) => return tracing::debug!(error = %e, "groups not read for retire"),
     };
-    let Ok(port) = records(host) else {
-        return;
-    };
     for group in groups {
         let gid = group_id_hex(&group.group_id);
         match host.held_group_chain_writer(&gid).await {
-            Ok(Some(ours)) => retire(host, &gid, &ours, port.as_ref()).await,
+            // Gated (defect 53): a group left since the list was read gets
+            // no write.
+            Ok(Some(ours)) => {
+                let Ok(port) = gated(host, Chain::Group(gid.clone()), &ours.record_key) else {
+                    return;
+                };
+                retire(host, &gid, &ours, port.as_ref()).await;
+            }
             Ok(None) => {}
             Err(e) => tracing::debug!(group = %gid, error = %e, "group chain owner unreadable"),
         }

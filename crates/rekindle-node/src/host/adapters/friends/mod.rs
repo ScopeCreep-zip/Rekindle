@@ -235,8 +235,9 @@ impl FriendHost for HostFriends {
     async fn group_chain_writer(
         &self,
         group_id: &str,
+        of_held_group: bool,
     ) -> Result<rekindle_transport::operations::dm::stream::ParticipantWriter, FriendError> {
-        super::group_dm::chain::writer(self, group_id).await
+        super::group_dm::chain::writer(self, group_id, of_held_group).await
     }
 
     async fn held_group_chain_writer(

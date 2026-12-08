@@ -132,7 +132,7 @@ pub async fn create(
     };
     let group_id = rekindle_dm::group::new_group_id(host.rng());
     let gid = rekindle_dm::group::group_id_hex(&group_id);
-    let chain = host.group_chain_writer(&gid).await?;
+    let chain = host.group_chain_writer(&gid, false).await?;
     let deps = host.group_dm()?;
     let mint = mint_rendezvous(host, &gid).await?;
     let created = rekindle_dm::create(
@@ -290,7 +290,7 @@ fn friend_members(
 /// No such invite, the chain record, storage, or a member's row.
 pub async fn accept(host: &dyn FriendHost, group_id: &str) -> Result<(), FriendError> {
     let id = parse_group_id(group_id)?;
-    let chain = host.group_chain_writer(group_id).await?;
+    let chain = host.group_chain_writer(group_id, false).await?;
     let deps = host.group_dm()?;
     let out = rekindle_dm::accept(deps.as_ref(), &id, &chain.record_key)
         .await
@@ -347,6 +347,9 @@ pub async fn leave(host: &dyn FriendHost, group_id: &str) -> Result<(), FriendEr
     let out = rekindle_dm::leave(deps.as_ref(), &id)
         .await
         .map_err(|e| friend_error(&e))?;
+    // Our chain in it goes with it, its re-sends cancelled (decision 67
+    // item 2): the vault entry shares the dm variant, keyed by group id.
+    host.forget_participant_writer(gate.peer());
     drop(gate);
     tracing::info!(recipients = out.to.len(), "group DM left locally");
     // The group is gone: our column's watch goes with its row, and, as its

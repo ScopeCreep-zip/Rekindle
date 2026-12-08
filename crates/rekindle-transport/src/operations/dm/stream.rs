@@ -18,6 +18,8 @@ use rekindle_codec::capnp_codec::direct::{DirectBody, StreamRecord};
 use rekindle_records::chain::{self, ChainEntry};
 use rekindle_records::port::RecordPort;
 use rekindle_sync::stream::{Held, SinkError, StreamSink, DM_STREAM};
+
+use crate::operations::friend::{gated, Chain};
 use rekindle_types::subscription_events::{ChannelMessageEvent, SubscriptionEvent};
 
 use crate::operations::direct;
@@ -74,11 +76,11 @@ async fn append_runs(
     if ours.created {
         send_record(host, to, &ours.record_key).await?;
     }
-    let port = records(host)?;
-    // Held until the write returns (defect 53): a removal waits for it, and
-    // a write after a removal finds the conversation ended and writes
-    // nothing, a sealed entry of a failed row included.
-    let _gate = crate::operations::friend::open_participant_gate(host, to).await?;
+    // Each write takes the conversation's gate and checks under it that
+    // this record is still the one the conversation writes (defect 53): an
+    // ending waits for one write at most, and refuses every later one, a
+    // sealed entry of a failed row included.
+    let port = gated(host, Chain::Peer(to.to_string()), &ours.record_key)?;
     super::chain_seq::append_assigned(host, port.as_ref(), &ours, to, frames, landed).await?;
     retire(host, to, &ours, port.as_ref()).await;
     Ok(())
@@ -185,16 +187,12 @@ pub async fn retire_quiet(host: &dyn FriendHost) {
         Ok(peers) => peers,
         Err(e) => return tracing::debug!(error = %e, "chain peers not read"),
     };
-    let Ok(port) = records(host) else {
-        return;
-    };
     for peer in peers.iter().filter(|p| state::is_accepted(host, p)) {
         match host.held_participant_writer(peer).await {
             Ok(Some(ours)) => {
-                // Read again under the gate: a friend removed since the
-                // list was read gets no write (defect 53).
-                let Ok(_gate) = crate::operations::friend::open_participant_gate(host, peer).await
-                else {
+                // Every write gated (defect 53): a friend removed since the
+                // list was read gets none.
+                let Ok(port) = gated(host, Chain::Peer(peer.clone()), &ours.record_key) else {
                     continue;
                 };
                 // A sealed entry whose row left (a deadline, a wedge) still
@@ -316,8 +314,7 @@ pub async fn publish(host: &dyn FriendHost, to: &str, record_key: &str) -> Resul
     if ours.record_key != record_key {
         return Ok(());
     }
-    let _gate = crate::operations::friend::open_participant_gate(host, to).await?;
-    let port = records(host)?;
+    let port = gated(host, Chain::Peer(to.to_string()), record_key)?;
     chain::publish_participant(port.as_ref(), record_key, &ours.writer)
         .await
         .map_err(|e| FriendError::NotReady(format!("participant record not on the network: {e}")))

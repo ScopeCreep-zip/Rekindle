@@ -24,7 +24,6 @@ use crate::operations::dm::stream as dm_stream;
 use crate::operations::dm::{
     client_id_text, hint_for, mint_client_id, parse_client_id, send_to_peer,
 };
-use crate::operations::friend::inbox::records;
 use crate::operations::friend::{state, FriendError, FriendHost};
 
 /// The outbox stream of a group (`group_dm:<group_id>`), also the
@@ -296,16 +295,17 @@ async fn append_runs(
     landed: &mut usize,
 ) -> Result<(), FriendError> {
     let group = held(host, id).await?;
-    let ours = host.group_chain_writer(group_id).await?;
+    let ours = host.group_chain_writer(group_id, true).await?;
     if ours.created {
         announce(host, &group, &ours.record_key).await?;
     }
-    // Held until the write returns, with the group read again under it
-    // (defect 53): a leave waits for it, and a write after a leave finds
-    // the group gone and writes nothing.
-    let _gate = crate::operations::friend::ParticipantGate::lock(host, group_id).await;
-    held(host, id).await?;
-    let port = records(host)?;
+    // Each write gated to this group and this chain (defect 53): a leave
+    // waits for one write at most and refuses every later one.
+    let port = crate::operations::friend::gated(
+        host,
+        crate::operations::friend::Chain::Group(group_id.to_string()),
+        &ours.record_key,
+    )?;
     let stream = stream_name(group_id);
     dm_stream::append_noted(host, port.as_ref(), &ours, &stream, frames, landed).await?;
     super::retire::retire(host, group_id, &ours, port.as_ref()).await;

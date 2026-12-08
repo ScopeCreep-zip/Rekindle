@@ -23,7 +23,7 @@ pub(crate) use nickname::rekey as rekey_nickname;
 pub use nickname::{for_previous_key, set_nickname, PREVIOUS_KEY_SUFFIX};
 pub use participant::{
     participant_record_key, peer_participant_record_key, set_participant_record_key,
-    set_peer_participant_record_key, takes_participant_record,
+    set_peer_participant_record_key, takes_participant_record, writes_participant_record,
 };
 pub use presence::{clear_presence_key, presence_keys, set_presence_key};
 pub use records::{active_records, record, record_by_profile_key, records};
@@ -185,6 +185,25 @@ pub fn delete(conn: &Connection, owner_key: &str, public_key: &str) -> rusqlite:
     crate::repo::stream_cursors::reset(conn, owner_key, "dm", public_key)
 }
 
+/// Our requests still unanswered that were sent before `cutoff`, in key
+/// order (the order their gates are taken in).
+///
+/// # Errors
+/// The query failed.
+pub fn pending_out_before(
+    conn: &Connection,
+    owner_key: &str,
+    cutoff: i64,
+) -> rusqlite::Result<Vec<String>> {
+    conn.prepare(
+        "SELECT public_key FROM friends \
+         WHERE owner_key = ?1 AND friendship_state = 'pending_out' AND added_at < ?2 \
+         ORDER BY public_key",
+    )?
+    .query_map(params![owner_key, cutoff], |row| row.get(0))?
+    .collect()
+}
+
 /// Delete the outgoing requests sent before `cutoff`; their keys, each
 /// with the rows to them the expiry failed in the same transaction.
 ///
@@ -196,14 +215,7 @@ pub fn delete_pending_out_before(
     cutoff: i64,
 ) -> rusqlite::Result<Vec<(String, Vec<super::outbox::Row>)>> {
     changes::atomically(conn, |conn| {
-        let expired: Vec<String> = conn
-            .prepare(
-                "SELECT public_key FROM friends \
-                 WHERE owner_key = ?1 AND friendship_state = 'pending_out' AND added_at < ?2",
-            )?
-            .query_map(params![owner_key, cutoff], |row| row.get(0))?
-            .collect::<rusqlite::Result<Vec<String>>>()?;
-        expired
+        pending_out_before(conn, owner_key, cutoff)?
             .into_iter()
             .map(|public_key| {
                 let failed = changes::cancel_request(conn, owner_key, &public_key)?;

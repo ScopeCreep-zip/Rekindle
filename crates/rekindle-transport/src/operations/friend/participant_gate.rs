@@ -1,10 +1,8 @@
-//! The gate around our dm chain to one peer (decision 67 item 2, defect
-//! 53). Every write of the chain holds it from the moment it checks that
-//! the conversation goes on until its write returns, and every change that
-//! ends the conversation holds it while it forgets our writer and commits.
-//! So a removal waits for a write already running, and a write that starts
-//! after the removal finds the conversation ended and writes nothing: no
-//! entry lands on a removed friend's chain, and no record is made for them.
+//! The gate around our chain to one peer or group (decision 67 item 2,
+//! defect 53). Each write of the chain holds it for that one write
+//! ([`super::gated_port`]), and every change that ends the conversation
+//! holds it while it commits and forgets our writer. So an ending waits for
+//! at most the one write in flight, and every write after it is refused.
 
 use std::sync::Arc;
 
@@ -48,27 +46,6 @@ impl ParticipantGate {
             rekindle_db::repo::friends::takes_participant_record(conn, &owner, &peer)
         })
         .await
-    }
-}
-
-/// The gate for `peer`, held, once their conversation is read to go on:
-/// the caller writes our chain to them while it holds it.
-///
-/// # Errors
-/// They are not a sent request or an accepted friend (nothing is written
-/// to them), or the read failed (nothing is written; the outbox attempts
-/// the row again).
-pub(crate) async fn open(
-    host: &dyn FriendHost,
-    peer: &str,
-) -> Result<ParticipantGate, FriendError> {
-    let gate = ParticipantGate::lock(host, peer).await;
-    if gate.takes_record(host).await? {
-        Ok(gate)
-    } else {
-        Err(FriendError::NotFound(
-            "not a friend: nothing is written to our chain to them".into(),
-        ))
     }
 }
 

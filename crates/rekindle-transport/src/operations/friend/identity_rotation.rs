@@ -175,10 +175,18 @@ pub async fn accept(host: &dyn FriendHost, peer: &str, reviewed: &str) -> Result
     let new_key = reviewed_pending(host, peer, reviewed)?;
     let (owner, old) = verification::keys(host, peer)?;
     let now = host.clock().now_ms_i64();
+    // Under the old key's chain gate (defect 53): a write in flight lands
+    // first, none after the move, and the old conversation's writer goes in
+    // the same hold.
+    let gate = super::ParticipantGate::lock(host, peer).await;
     let moved = state::db_call!(host, "move rotated friend", move |conn| {
         rekindle_db::repo::peer_rekey::rotate_peer(conn, &owner, &old, &new_key, now)
     })
     .await?;
+    if moved {
+        host.forget_participant_writer(gate.peer());
+    }
+    drop(gate);
     {
         // Only the rotation moved: one that replaced it during the move
         // is a key the user has not reviewed, so it stays for its review.
@@ -192,8 +200,6 @@ pub async fn accept(host: &dyn FriendHost, peer: &str, reviewed: &str) -> Result
     }
     let new_hex = hex::encode(new_key);
     host.unwatch_friend(peer).await;
-    // The old key's conversation ended; the new key gets its own record.
-    crate::operations::friend::forget_ended(host, peer).await;
     if let Some(mut friend) = state::take(host, peer) {
         friend.public_key.clone_from(&new_hex);
         friend.mailbox_dht_key = None;

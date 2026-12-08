@@ -75,13 +75,14 @@ async fn friends(seed: u64) -> (rekindle_netsim::Netsim, Vec<SimNode>, String) {
     (sim, nodes, held)
 }
 
-/// The order seed 225 reached, forced: Ari's first message is appending
-/// (its write stalled) and his second was handed off behind it when he
-/// removes Bea. Each precondition is observed: both hints reached Bea (each
-/// goes at its hand-off) while the chain still holds neither entry. The
-/// removal waits for the running append (it commits under the chain's
-/// gate), so that entry is on the chain when the removal returns; the
-/// second, failed by the removal, is never appended, and no record is made.
+/// The order seed 225 reached, forced: Ari's first message is appending,
+/// its `HEAD` write in flight (stalled, so its page holds that entry only),
+/// and his second was handed off behind it when he removes Bea. Each
+/// precondition is observed: the `HEAD` set is in flight, and Bea holds
+/// both hints (each goes at its hand-off). The removal waits for that one
+/// write (it commits under the chain's gate): while it is in flight Ari's
+/// queued row is not failed. After it nothing is written to the record,
+/// a re-send included (its set count stays), and no record is made.
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn an_entry_handed_off_before_a_removal_is_not_appended_after_it() {
     let (sim, nodes, held) = friends(531).await;
@@ -93,6 +94,13 @@ async fn an_entry_handed_off_before_a_removal_is_not_appended_after_it() {
         stall: Duration::from_secs(20),
     });
     send(&nodes[0], &bea, "in flight").await;
+    assert!(
+        eventually(&sim, Duration::from_secs(10), || async {
+            sim.is_setting(0, &held, dm_participant::HEAD)
+        })
+        .await,
+        "the first append is at its HEAD write, its page written"
+    );
     send(&nodes[0], &bea, "handed off").await;
     for body in ["in flight", "handed off"] {
         assert!(
@@ -106,37 +114,42 @@ async fn an_entry_handed_off_before_a_removal_is_not_appended_after_it() {
     assert_eq!(
         chain_last(&sim, &held),
         before,
-        "the first append is still writing"
+        "the HEAD write is still in flight"
     );
-    // The removal fails Ari's queued rows in its own transaction: while the
-    // running append is stalled, it has not committed (it waits under the
-    // gate), so nothing lands on the chain after the removal committed.
     tokio::join!(remove(&nodes, 0, 1), async {
         tokio::time::sleep(Duration::from_secs(5)).await;
-        assert_eq!(chain_last(&sim, &held), before, "still writing");
+        assert!(
+            sim.is_setting(0, &held, dm_participant::HEAD),
+            "still writing"
+        );
         assert!(
             !own_failed(&nodes[0], &bea, "handed off").await,
-            "the removal did not commit while an append to Bea was writing"
+            "the removal did not commit while a write to Bea's chain was in flight"
         );
     });
     assert_eq!(
         chain_last(&sim, &held),
         before + 1,
-        "the removal waited for the running append, which landed the first entry only"
+        "the write in flight landed the first entry only"
     );
     assert_eq!(chain(&nodes, 0, 1), None, "the writer went at the removal");
+    let sets = sim.app_sets_at(0, &held, dm_participant::HEAD);
     sim.fault(Fault::Heal);
     tokio::time::sleep(SETTLE).await;
     assert_eq!(
-        chain(&nodes, 0, 1),
-        None,
-        "no record was made for a removed friend"
+        sim.app_sets_at(0, &held, dm_participant::HEAD),
+        sets,
+        "nothing was written to the chain after the removal, no re-send either"
     );
     assert_eq!(
         chain_last(&sim, &held),
         before + 1,
-        "the entry handed off behind it, failed by the removal, was not \
-         appended to the chain Bea reads"
+        "the second entry never landed"
+    );
+    assert_eq!(
+        chain(&nodes, 0, 1),
+        None,
+        "no record was made for a removed friend"
     );
     assert!(
         eventually(&sim, LIMIT, || async {
@@ -349,11 +362,50 @@ async fn a_leave_waits_for_its_running_append_and_writes_nothing_after() {
         before + 1,
         "the running append landed"
     );
+    assert_eq!(
+        own_chain(&nodes[0], &gid),
+        None,
+        "the leave forgot Ann's group chain writer"
+    );
+    let sets = sim.app_sets_at(0, &held, dm_participant::HEAD);
     sim.fault(Fault::Heal);
     tokio::time::sleep(SETTLE).await;
     assert_eq!(
+        sim.app_sets_at(0, &held, dm_participant::HEAD),
+        sets,
+        "nothing was written to the group chain after the leave, no re-send either"
+    );
+    assert_eq!(
         chain_last(&sim, &held),
         before + 1,
-        "and nothing after the leave"
+        "and nothing landed after it"
+    );
+    assert_eq!(
+        own_chain(&nodes[0], &gid),
+        None,
+        "and no chain was made for the left group"
+    );
+}
+
+/// The pool re-sends a landed `HEAD` the network lost, with the writer it
+/// kept and no gate (finding 1 of the second #113 review). Ari and Bea
+/// talk, so his chain's `HEAD` landed and is kept for re-sending; he
+/// removes her, and the record's replicas are then replaced by empty ones.
+/// The removal cancelled the re-sends: nothing is written to the chain.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn an_ending_cancels_the_pools_resends_of_its_chain() {
+    let (sim, nodes, held) = friends(538).await;
+    talk(&sim, &nodes[0], &nodes[1], "landed").await;
+    remove(&nodes, 0, 1).await;
+    let sets = sim.app_sets_at(0, &held, dm_participant::HEAD);
+    sim.fault(Fault::ReplicaChurn {
+        key: held.clone(),
+        count: 20,
+    });
+    tokio::time::sleep(SETTLE).await;
+    assert_eq!(
+        sim.app_sets_at(0, &held, dm_participant::HEAD),
+        sets,
+        "the removed chain's HEAD was not re-sent"
     );
 }

@@ -241,10 +241,14 @@ pub trait FriendHost: Send + Sync {
     fn group_dm(&self) -> Result<Arc<dyn rekindle_dm::GroupDmDeps>, FriendError>;
     /// Our group chain for `group_id` (32 hex) and its owner keypair
     /// (plan E2.6), made single-flight when none is saved; the keypair is
-    /// in the vault before the key is returned.
+    /// in the vault before the key is returned. With `of_held_group`, one
+    /// is made only for a group we hold, read under the chain's gate, so
+    /// nothing is made for a group left meanwhile (defect 53); a group
+    /// being created or accepted is not stored yet and passes `false`.
     async fn group_chain_writer(
         &self,
         group_id: &str,
+        of_held_group: bool,
     ) -> Result<crate::operations::dm::stream::ParticipantWriter, FriendError>;
     /// Keep the eight writers of `group_id`'s (32 hex) rendezvous record we
     /// minted (plan decision 67 item 3) in the vault.
@@ -308,14 +312,15 @@ pub trait FriendHost: Send + Sync {
     /// Our chain record's writer stays: see
     /// [`FriendHost::forget_participant_writer`].
     async fn unwatch_friend(&self, peer: &str);
-    /// Forget our dm chain record's writer for `peer` (decision 67 item 2):
-    /// their request or friendship ended (cancel, expiry, removal, block,
-    /// their removal of us, an identity rotation's old key). After it no
-    /// record is made for them until a new request or accept. Called with
-    /// `peer`'s [`super::ParticipantGate`] held and their conversation
-    /// ended: by an ending under that gate, or through
-    /// [`super::forget_ended`].
-    fn forget_participant_writer(&self, peer: &str);
+    /// Forget our chain record's writer for `conversation` (decision 67
+    /// item 2), a peer's key or a group's id: the request, friendship or
+    /// group ended (cancel, expiry, removal, block, their removal of us, an
+    /// identity rotation's old key, a leave). The pool's re-sends of that
+    /// record are cancelled with it. After it no record is made for a peer
+    /// until a new request or accept. Called with the conversation's
+    /// [`super::ParticipantGate`] held and the conversation ended: by an
+    /// ending under that gate, or through [`super::forget_ended`].
+    fn forget_participant_writer(&self, conversation: &str);
     /// Hold an invite's request inbox (plan E2.5, D17): keep its owner
     /// keypair in the vault, and watch its writer's subkey on `lease`.
     async fn keep_request_inbox(

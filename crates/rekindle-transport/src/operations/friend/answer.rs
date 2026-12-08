@@ -180,18 +180,22 @@ pub async fn cancel(host: &dyn FriendHost, public_key: &str) -> Result<(), Frien
     // Our `FriendRequest` row goes with the request, in its commit
     // (finding 70), not at the next add.
     let list = super::list_record::list_write(host);
+    // Under our chain's gate (defect 53): a write in flight lands first,
+    // and none after the cancel; the writer goes in the same hold.
+    let gate = super::ParticipantGate::lock(host, public_key).await;
     let failed = state::db_call!(host, "cancel the request", move |conn| {
         rekindle_db::repo::friends::changing_list(conn, &owner, list, |conn| {
             rekindle_db::repo::friends::cancel_request(conn, &owner, &pk)
         })
     })
     .await?;
+    host.forget_participant_writer(gate.peer());
+    drop(gate);
     state::take(host, public_key);
     state::echo_failed(host, public_key, failed, "the request was cancelled");
-    // Their records are released as a removed friend's are, our chain
-    // record's writer with them (decision 67 item 2).
+    // Their records are released as a removed friend's are (our chain
+    // record's writer went with the commit, decision 67 item 2).
     host.unwatch_friend(public_key).await;
-    crate::operations::friend::forget_ended(host, public_key).await;
     host.sync_reply_inboxes().await;
     super::list_record::queued(host, "a cancel");
     host.publish(SubscriptionEvent::Friend(FriendEvent::Removed {
@@ -213,6 +217,18 @@ pub async fn expire_stale_requests(host: &dyn FriendHost) -> Result<(), FriendEr
     let owner = state::owner(host)?;
     let cutoff = host.clock().now_ms_i64() - REQUEST_LIFETIME_MS;
     let list = super::list_record::list_write(host);
+    // Each expiring request's chain gate is held across the commit and its
+    // writer's forget (defect 53), taken in key order; no other path holds
+    // two of them.
+    let (o, c) = (owner.clone(), cutoff);
+    let expiring = state::db_call!(host, "read stale requests", move |conn| {
+        rekindle_db::repo::friends::pending_out_before(conn, &o, c)
+    })
+    .await?;
+    let mut gates = Vec::with_capacity(expiring.len());
+    for peer in &expiring {
+        gates.push(super::ParticipantGate::lock(host, peer).await);
+    }
     let (incoming, outgoing) = state::db_call!(host, "expire stale requests", move |conn| {
         let incoming =
             rekindle_db::repo::pending_requests::delete_received_before(conn, &owner, cutoff)?;
@@ -220,6 +236,12 @@ pub async fn expire_stale_requests(host: &dyn FriendHost) -> Result<(), FriendEr
         Ok((incoming, outgoing))
     })
     .await?;
+    for gate in &gates {
+        if outgoing.iter().any(|(peer, _)| peer == gate.peer()) {
+            host.forget_participant_writer(gate.peer());
+        }
+    }
+    drop(gates);
     if incoming > 0 {
         tracing::info!(deleted = incoming, "expired stale incoming friend requests");
     }
@@ -227,7 +249,6 @@ pub async fn expire_stale_requests(host: &dyn FriendHost) -> Result<(), FriendEr
         state::take(host, public_key);
         state::echo_failed(host, public_key, failed.clone(), "the request expired");
         host.unwatch_friend(public_key).await;
-        crate::operations::friend::forget_ended(host, public_key).await;
         host.publish(SubscriptionEvent::Friend(FriendEvent::Removed {
             peer_key: public_key.clone(),
         }));
