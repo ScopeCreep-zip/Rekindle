@@ -2,8 +2,6 @@
 //! `commands/voice.rs`. Hosts:
 //! * `list_audio_devices_inner` — pure DTO mapping over
 //!   `rekindle_voice::device::enumerate_audio_devices`.
-//! * `persist_audio_device_prefs` — write the user's selected devices to
-//!   the unlocked identity's preferences (`services::preferences`).
 //! * `apply_stage_audience_gate` — force-mute when joining a Stage channel
 //!   as an audience member (not on the speaker list).
 //!
@@ -58,22 +56,6 @@ pub fn list_audio_devices_inner() -> AudioDevices {
     }
 }
 
-pub async fn persist_audio_device_prefs(
-    state: &SharedState,
-    input_device: Option<&str>,
-    output_device: Option<&str>,
-) -> Result<(), String> {
-    let (input, output) = (
-        input_device.map(str::to_string),
-        output_device.map(str::to_string),
-    );
-    crate::services::preferences::update(state, |prefs| {
-        prefs.input_device = input;
-        prefs.output_device = output;
-    })
-    .await
-}
-
 /// Persist the input-channel choice for input `device` (plan C7.24b). The
 /// channels must exist on the connected device; an empty choice clears the
 /// entry, so the device averages all its channels again.
@@ -96,7 +78,7 @@ pub async fn persist_input_channels(
         ));
     }
     let device = device.to_string();
-    crate::services::preferences::update(state, |prefs| {
+    crate::services::preferences::update(state, move |prefs| {
         if channels.is_empty() {
             prefs.input_channels.remove(&device);
         } else {

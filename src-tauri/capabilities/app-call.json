@@ -7,6 +7,8 @@
   ],
   "permissions": [
     "allow-get-preferences",
+    "allow-get-media-device-preferences",
+    "allow-list-audio-devices",
     "allow-native-video-capture-available",
     "allow-open-chat-window",
     "allow-report-local-video-capabilities",
@@ -19,7 +21,7 @@
     "allow-get-active-call",
     "allow-end-dm-call",
     "allow-send-call-media-state",
-    "allow-set-audio-devices",
+    "allow-set-media-device",
     "allow-set-input-channels",
     "allow-set-voice-mode",
     "allow-open-call-window",

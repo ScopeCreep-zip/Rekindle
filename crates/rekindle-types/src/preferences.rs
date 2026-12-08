@@ -7,6 +7,23 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+/// One local capture or playback preference. Null selects the system
+/// default. The bus uses postcard, which requires external tagging.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MediaDeviceChoice {
+    Input {
+        id: Option<String>,
+    },
+    Output {
+        id: Option<String>,
+    },
+    Camera {
+        id: Option<String>,
+        label: Option<String>,
+    },
+}
+
 /// Every preference a host keeps for the identity.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

@@ -1,5 +1,5 @@
 import { createStore } from "solid-js/store";
-import type { AudioDeviceInfo, NotificationContent } from "../ipc/commands";
+import type { NotificationContent } from "../ipc/commands";
 
 export interface SettingsState {
   notifications: boolean;
@@ -13,24 +13,6 @@ export interface SettingsState {
    *  default; explicit consent gate per the vulnerable-user threat
    *  model. Per-friend, never network-wide. */
   autoVolunteerRelayForNewFriends: boolean;
-  /** Architecture §32 W26 + plan §Failure 1 — enumerated input devices
-   *  for the Settings → Audio dropdowns. Hydrated by `listAudioDevices`. */
-  inputDevices: AudioDeviceInfo[];
-  outputDevices: AudioDeviceInfo[];
-  /** Persisted device id selected by the user. `null` means "system
-   *  default" — the backend's `resolve_device` falls back accordingly
-   *  (cpal `default_input_device`/`default_output_device`). */
-  selectedInputDevice: string | null;
-  selectedOutputDevice: string | null;
-  /** Input channels captured per input device (0-based); a device without
-   *  an entry averages all its channels. `undefined` deletes an entry
-   *  (Solid stores merge objects, so removal is by `undefined`). */
-  inputChannels: Record<string, number[] | undefined>;
-  /** Plan §Failure 2 — `videoDeviceId` from `Preferences`. Persisted
-   *  through the same path as audio. WebView enumerates camera devices
-   *  client-side so the dropdown lives entirely in the frontend. */
-  selectedVideoDeviceId: string | null;
-  selectedVideoDeviceLabel: string | null;
   /** W12.2 — gates the synthesized ring on incoming calls and the
    *  ringback on outgoing calls. Independent from `soundEnabled`
    *  (which only covers message notification sounds) so the user can
@@ -55,13 +37,6 @@ const [settingsState, setSettingsState] = createStore<SettingsState>({
   showGameActivity: true,
   autoAwayMinutes: 10,
   autoVolunteerRelayForNewFriends: false,
-  inputDevices: [],
-  outputDevices: [],
-  selectedInputDevice: null,
-  selectedOutputDevice: null,
-  inputChannels: {},
-  selectedVideoDeviceId: null,
-  selectedVideoDeviceLabel: null,
   ringtoneEnabled: true,
   ringtoneVolume: 0.4,
   inCallDndAutoEnable: true,
