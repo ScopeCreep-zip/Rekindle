@@ -1,4 +1,4 @@
-import { type Component, createResource, createUniqueId, For, Show } from "solid-js";
+import { type Component, createResource, createUniqueId, For, Show, Suspense } from "solid-js";
 import { useMediaDevicePreferences } from "../../hooks/useMediaDevicePreferences";
 import { type AudioDeviceInfo, commands } from "../../ipc/commands";
 import { errorMessage } from "../../utils/error";
@@ -51,57 +51,68 @@ const AudioDeviceChoices: Component<{ showChannels?: boolean }> = (props) => {
           </div>
         )}
       </Show>
-      <Show when={devices()}>
-        {(hardware) => (
-          <Show when={media.preferences()}>
-            {(prefs) => (
-              <>
-                <DeviceRadioGroup
-                  id={`settings-input-device-label-${id}`}
-                  label="Input Device"
-                  selected={prefs().inputDevice ?? ""}
-                  devices={options(hardware().inputDevices)}
-                  busy={media.busy()}
-                  choose={(value) => void media.select({ input: { id: value || null } })}
-                />
-                <Show when={props.showChannels && input()}>
-                  {(device) => (
-                    <Show when={device().channels > 1}>
-                      <FormField label="Input Channels">
-                        <For each={Array.from({ length: device().channels }, (_, i) => i)}>
-                          {(index) => (
-                            <label class="settings-option">
-                              <input
-                                type="checkbox"
-                                checked={
-                                  prefs().inputChannels[device().id]?.includes(index) ?? true
-                                }
-                                onClick={(event) => {
-                                  event.preventDefault();
-                                  void toggleChannel(device(), index);
-                                }}
-                              />
-                              <span class="buddy-name">Input {index + 1}</span>
-                            </label>
-                          )}
-                        </For>
-                      </FormField>
-                    </Show>
-                  )}
-                </Show>
-                <DeviceRadioGroup
-                  id={`settings-output-device-label-${id}`}
-                  label="Output Device"
-                  selected={prefs().outputDevice ?? ""}
-                  devices={options(hardware().outputDevices)}
-                  busy={media.busy()}
-                  choose={(value) => void media.select({ output: { id: value || null } })}
-                />
-              </>
-            )}
-          </Show>
-        )}
-      </Show>
+      {/* Its own boundary: mounted after the window rendered (the call panel's
+          collapsed row), reading the resources would otherwise suspend the
+          window's root boundary and blank the whole window. */}
+      <Suspense
+        fallback={
+          <div class="settings-hint" role="status">
+            Loading devices…
+          </div>
+        }
+      >
+        <Show when={devices()}>
+          {(hardware) => (
+            <Show when={media.preferences()}>
+              {(prefs) => (
+                <>
+                  <DeviceRadioGroup
+                    id={`settings-input-device-label-${id}`}
+                    label="Input Device"
+                    selected={prefs().inputDevice ?? ""}
+                    devices={options(hardware().inputDevices)}
+                    busy={media.busy()}
+                    choose={(value) => void media.select({ input: { id: value || null } })}
+                  />
+                  <Show when={props.showChannels && input()}>
+                    {(device) => (
+                      <Show when={device().channels > 1}>
+                        <FormField label="Input Channels">
+                          <For each={Array.from({ length: device().channels }, (_, i) => i)}>
+                            {(index) => (
+                              <label class="settings-option">
+                                <input
+                                  type="checkbox"
+                                  checked={
+                                    prefs().inputChannels[device().id]?.includes(index) ?? true
+                                  }
+                                  onClick={(event) => {
+                                    event.preventDefault();
+                                    void toggleChannel(device(), index);
+                                  }}
+                                />
+                                <span class="buddy-name">Input {index + 1}</span>
+                              </label>
+                            )}
+                          </For>
+                        </FormField>
+                      </Show>
+                    )}
+                  </Show>
+                  <DeviceRadioGroup
+                    id={`settings-output-device-label-${id}`}
+                    label="Output Device"
+                    selected={prefs().outputDevice ?? ""}
+                    devices={options(hardware().outputDevices)}
+                    busy={media.busy()}
+                    choose={(value) => void media.select({ output: { id: value || null } })}
+                  />
+                </>
+              )}
+            </Show>
+          )}
+        </Show>
+      </Suspense>
     </>
   );
 };
