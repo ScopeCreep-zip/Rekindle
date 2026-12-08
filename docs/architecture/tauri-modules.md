@@ -30,12 +30,6 @@ The `.setup()` hook. Initialises the database pool, opens the vault,
 starts the Veilid node, spawns the event dispatch loop, registers
 global shortcuts, and installs the deep-link handler.
 
-D4 item 6 makes both hosts wait for the exact `Routes purged` reply to
-`purge routes` before attaching (veilid-core 0.5.8,
-`src/veilid_api/debug.rs:1769–1777` and
-`src/routing_table/route_spec_store/mod.rs:245–263`).
-The held death-mark case remains uncovered by the restart test.
-
 ### `invoke.rs`
 
 Houses `tauri::generate_handler![...]` listing every command function

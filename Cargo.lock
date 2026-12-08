@@ -987,12 +987,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "bytesize"
-version = "2.7.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7354288c522e7e980fafd2075d63d1285794c3a6a16cdd492f189ea406e5f18b"
-
-[[package]]
 name = "cairo-rs"
 version = "0.22.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7463,7 +7457,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.11.0",
- "tempfile",
  "thiserror 2.0.20",
  "tokio",
  "tokio-util",
@@ -10315,12 +10308,10 @@ dependencies = [
  "async-trait",
  "async-tungstenite",
  "bosion",
- "bytesize",
  "capnp",
  "capnpc",
  "cfg-if",
  "ciborium",
- "clap",
  "data-encoding",
  "directories",
  "enumset",

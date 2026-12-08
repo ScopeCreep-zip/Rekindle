@@ -26,7 +26,7 @@ rekindle-route = { path = "../../crates/rekindle-route" }
 rekindle-types = { path = "../../crates/rekindle-types" }
 tokio = { version = "1.53.3", features = ["full"] }
 # Match the root release. The `mock-api` feature serves API calls in process.
-veilid-core = { version = "=0.5.8", default-features = true, features = ["mock-api"] }
+veilid-core = { version = "=0.5.8", default-features = false, features = ["enable-crypto-vld0", "rt-tokio", "backtrace", "mock-api"] }
 
 [lints.rust]
 warnings = "deny"
