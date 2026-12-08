@@ -1,6 +1,8 @@
 use super::*;
 use crate::dto::community::DeviceStatus;
-use crate::dto::community_capability::{DeviceReEnrolControl, DEVICE_RE_ENROL_HELD};
+use crate::dto::community_capability::{
+    DeviceReEnrolBlock, DeviceReEnrolControl, DEVICE_RE_ENROL_HELD,
+};
 use crate::subscription_events::GovernanceEvent;
 
 fn view() -> CatchUpView {
@@ -30,7 +32,7 @@ fn the_catch_up_event_is_camel_case_on_the_wire() {
         pending: view.pending,
         device_re_enrol: DeviceReEnrolControl::new(
             DeviceStatus::NeedsReenrol,
-            Some(DEVICE_RE_ENROL_HELD),
+            Some(DeviceReEnrolBlock::Held),
         ),
     };
     let golden = serde_json::json!({"catchUp": {
@@ -39,8 +41,13 @@ fn the_catch_up_event_is_camel_case_on_the_wire() {
         "deviceReEnrol": {
             "label": "Re-enrol this device",
             "statusText": "This device can't post here until it is enrolled again.",
-            "postingDisabledReason": "Re-enrol this device to post here.",
+            "postingDisabledReason": "You can post here once the waiting re-enrolment catches up.",
             "disabledReason": DEVICE_RE_ENROL_HELD,
+            "notice": {
+                "text": DEVICE_RE_ENROL_HELD,
+                "tone": "normal",
+                "actionAvailable": false,
+            },
         },
         "pending": [{
             "opId": "h1",
@@ -51,6 +58,9 @@ fn the_catch_up_event_is_camel_case_on_the_wire() {
         }],
     }});
     assert_eq!(serde_json::to_value(&event).unwrap(), golden);
+    let bytes = postcard::to_allocvec(&event).unwrap();
+    let received = postcard::from_bytes::<GovernanceEvent>(&bytes).unwrap();
+    assert_eq!(serde_json::to_value(received).unwrap(), golden);
     let clear = GovernanceEvent::CatchUp {
         community: "c1".into(),
         catching_up: false,
@@ -66,8 +76,13 @@ fn the_catch_up_event_is_camel_case_on_the_wire() {
             "deviceReEnrol": {
                 "label": "Re-enrol this device",
                 "statusText": "This device can't post here until it is enrolled again.",
-            "postingDisabledReason": "Re-enrol this device to post here.",
+                "postingDisabledReason": "Re-enrol this device to post here.",
                 "disabledReason": null,
+                "notice": {
+                    "text": "This device can't post here until it is enrolled again.",
+                    "tone": "danger",
+                    "actionAvailable": true,
+                },
             },
         }})
     );
