@@ -4,9 +4,9 @@
 //!
 //! Published veilid-core 0.5.8 route behavior:
 //! - `RouteChange.dead_routes` lists routes that died **or were released**
-//!   (`veilid_api/types/veilid_state.rs:272-278`), so a dead route is forgotten, never
-//!   released: releasing an id Veilid no longer knows is `InvalidArgument`,
-//!   logged at ERROR (`veilid_api/api.rs:894-920`).
+//!   (`veilid_api/types/veilid_state.rs:272-278`), so the live owner forgets it.
+//!   The registry retains its row until startup verifies Veilid no longer
+//!   knows the id.
 //! - Allocation returns `TryAgain` until PublicInternet peer info is
 //!   published, with too few nodes, or when the new route fails its test
 //!   (`route_allocate.rs:170-176,212`, `api.rs:831-839`). A route that
@@ -22,11 +22,15 @@
 //! for the next login: a route is never shared by two identities, which
 //! would link them.
 
+use std::future::Future;
+
 use async_trait::async_trait;
 use rekindle_records::port::RouteClass;
 use rekindle_route::own_routes::{AllocError, RouteAllocator};
 use rekindle_types::config::RECEIVE_ROUTE_HOP_COUNT;
-use veilid_core::VeilidAPIError;
+use veilid_core::{RouteBlob, RouteId, VeilidAPI, VeilidAPIError, VeilidAPIResult};
+
+use crate::own_route_registry;
 
 /// Keep app-owned receive routes outside the automatic pool's depths.
 /// General and relay offers use Veilid's default ordering and stability.
@@ -43,13 +47,37 @@ pub fn private_route_spec(class: RouteClass) -> veilid_core::PrivateSpec {
 }
 
 pub struct VeilidRouteAllocator {
-    api: veilid_core::VeilidAPI,
+    api: VeilidAPI,
 }
 
 impl VeilidRouteAllocator {
     #[must_use]
-    pub fn new(api: veilid_core::VeilidAPI) -> Self {
+    pub fn new(api: VeilidAPI) -> Self {
         Self { api }
+    }
+
+    pub(crate) fn release_id(api: &VeilidAPI, id: RouteId) -> VeilidAPIResult<()> {
+        api.release_private_route(id)
+    }
+
+    pub(crate) async fn allocate_with(
+        &self,
+        allocate: impl Future<Output = VeilidAPIResult<RouteBlob>>,
+    ) -> Result<(RouteId, Vec<u8>), AllocError> {
+        let table = own_route_registry::open(&self.api)
+            .await
+            .map_err(|_| AllocError::Fatal("could not open the own route registry".into()))?;
+        let route = allocate.await.map_err(allocation_error)?;
+        if own_route_registry::record(&table, &route.route_id)
+            .await
+            .is_err()
+        {
+            self.release(&route.route_id);
+            return Err(AllocError::Fatal(
+                "could not record the allocated route".into(),
+            ));
+        }
+        Ok((route.route_id, route.blob))
     }
 }
 
@@ -73,14 +101,11 @@ fn allocation_error(error: VeilidAPIError) -> AllocError {
 
 #[async_trait]
 impl RouteAllocator for VeilidRouteAllocator {
-    type Id = veilid_core::RouteId;
+    type Id = RouteId;
 
     async fn allocate(&self, class: RouteClass) -> Result<(Self::Id, Vec<u8>), AllocError> {
-        self.api
-            .new_custom_private_route(private_route_spec(class))
+        self.allocate_with(self.api.new_custom_private_route(private_route_spec(class)))
             .await
-            .map(|route| (route.route_id, route.blob))
-            .map_err(allocation_error)
     }
 
     fn hop_count(&self, _class: RouteClass) -> Option<usize> {
@@ -91,8 +116,8 @@ impl RouteAllocator for VeilidRouteAllocator {
     }
 
     fn release(&self, id: &Self::Id) {
-        if let Err(e) = self.api.release_private_route(id.clone()) {
-            tracing::debug!(route = %id, error = %e, "releasing own route failed");
+        if Self::release_id(&self.api, id.clone()).is_err() {
+            tracing::debug!("releasing own route failed");
         }
     }
 }

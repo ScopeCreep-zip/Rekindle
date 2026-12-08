@@ -5,6 +5,8 @@ use tracing::info;
 use veilid_core::{RoutingContext, VeilidAPI, VeilidUpdate};
 
 use crate::error::ProtocolError;
+use crate::own_route_registry;
+use crate::own_routes::VeilidRouteAllocator;
 use crate::veilid_config::{build_veilid_config, VeilidStartupOptions};
 
 /// Configuration for starting a Rekindle node.
@@ -138,6 +140,19 @@ pub(crate) async fn startup(
     callback: veilid_core::UpdateCallback,
 ) -> Result<VeilidAPI, ProtocolError> {
     info!(namespace = %config.app_namespace, "starting rekindle node");
+    let api = start_detached(config, callback, VeilidRouteAllocator::release_id).await?;
+    api.attach()
+        .await
+        .map_err(|e| ProtocolError::AttachFailed(e.to_string()))?;
+    info!("rekindle node started and attached");
+    Ok(api)
+}
+
+pub(crate) async fn start_detached(
+    config: &NodeConfig,
+    callback: veilid_core::UpdateCallback,
+    release: impl FnMut(&VeilidAPI, veilid_core::RouteId) -> veilid_core::VeilidAPIResult<()>,
+) -> Result<VeilidAPI, ProtocolError> {
     // The shared builder is the single translation of tuning knobs into
     // `VeilidConfig`; knob rationale (UPnP history, route-hop policy,
     // ProtectedStore workaround) lives on `VeilidStartupOptions` and in
@@ -155,10 +170,10 @@ pub(crate) async fn startup(
     let api = veilid_core::api_startup(callback, veilid_config)
         .await
         .map_err(|error| ProtocolError::NodeStartup(error.to_string()))?;
-    api.attach()
-        .await
-        .map_err(|e| ProtocolError::AttachFailed(e.to_string()))?;
-    info!("rekindle node started and attached");
+    if let Err(error) = own_route_registry::recover(&api, release).await {
+        api.shutdown().await;
+        return Err(error);
+    }
     Ok(api)
 }
 

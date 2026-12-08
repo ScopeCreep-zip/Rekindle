@@ -5,6 +5,9 @@ pub enum ProtocolError {
     #[error("failed to start veilid node: {0}")]
     NodeStartup(String),
 
+    #[error("failed to recover previous own routes: {0}")]
+    OwnRouteRecovery(&'static str),
+
     #[error("failed to attach to network: {0}")]
     AttachFailed(String),
 
@@ -175,6 +178,7 @@ impl From<ProtocolError> for rekindle_records::port::PortError {
             | ProtocolError::AttachFailed(m)
             | ProtocolError::Network(m)
             | ProtocolError::Internal(m) => Self::Node(m),
+            error @ ProtocolError::OwnRouteRecovery(_) => Self::Node(error.to_string()),
             ProtocolError::NodeNotInitialized => Self::Node("node not initialized".into()),
             ProtocolError::Serialization(m) => Self::Codec(format!("serialization: {m}")),
             ProtocolError::TooLargeToEncode(len) => Self::TooLargeToEncode(len),
