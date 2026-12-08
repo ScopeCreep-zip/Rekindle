@@ -187,3 +187,95 @@ async fn a_removing_friend_gets_no_record() {
     ));
     assert_eq!(saved_writer(&friends, &peer), None, "nothing was saved");
 }
+
+/// A forget that runs late (expiry awaits the unwatch before it) keeps a
+/// writer the conversation holds again by then: `forget_ended` forgets
+/// under the gate only a conversation that ended, so a re-request's fresh
+/// writer is never deleted by the earlier ending's forget (finding 3).
+#[tokio::test]
+async fn a_late_forget_keeps_the_writer_of_a_conversation_that_goes_on() {
+    use rekindle_transport::operations::friend::forget_ended;
+    let dir = tempfile::tempdir().unwrap();
+    let peer = hex::encode(rekindle_crypto::Identity::generate().public_key_bytes());
+    let (_sim, host) = host_on_sim(&dir, &peer).await;
+    let friends = HostFriends::of(&host.ctx);
+    let ours = writer(&friends, &peer).await.unwrap();
+    forget_ended(&friends, &peer).await;
+    assert_eq!(
+        saved_writer(&friends, &peer),
+        Some(ours.record_key),
+        "an accepted friend's writer stays"
+    );
+    let (owner, p) = (host.ctx.require_owner().unwrap(), peer.clone());
+    host.ctx
+        .db
+        .current()
+        .unwrap()
+        .call(move |conn| {
+            rekindle_db::repo::friends::set_state(
+                conn,
+                &owner,
+                &p,
+                rekindle_types::friend_store::FriendshipState::Removing,
+            )
+        })
+        .await
+        .unwrap();
+    forget_ended(&friends, &peer).await;
+    assert_eq!(saved_writer(&friends, &peer), None, "an ended one's goes");
+}
+
+/// A writer left in the vault after its friend's row went (a crash between
+/// the row's delete and the forget, a forget a locked vault skipped, a
+/// creation whose store failed after the save) is forgotten when the
+/// outbox starts (`sweep`); a friend's writer and a group chain's stay
+/// (finding 3).
+#[tokio::test]
+async fn the_sweep_forgets_only_the_writers_of_ended_conversations() {
+    let dir = tempfile::tempdir().unwrap();
+    let gone = hex::encode(rekindle_crypto::Identity::generate().public_key_bytes());
+    let (_sim, host) = host_on_sim(&dir, &gone).await;
+    let friends = HostFriends::of(&host.ctx);
+    let kept = hex::encode(rekindle_crypto::Identity::generate().public_key_bytes());
+    let (owner, k) = (host.ctx.require_owner().unwrap(), kept.clone());
+    let db = host.ctx.db.current().unwrap();
+    db.call(move |conn| rekindle_db::repo::friends::insert_accepted(conn, &owner, &k, "Cy", 2))
+        .await
+        .unwrap();
+    let left = writer(&friends, &gone).await.unwrap();
+    let friend = writer(&friends, &kept).await.unwrap();
+    let group = hex::encode([7u8; 16]);
+    {
+        let guard = host.ctx.vault.lock();
+        let entry = OwnerEntry {
+            record_key: left.record_key.clone(),
+            keypair: left.writer.clone(),
+        };
+        owner_keys::persist_participant_owner(guard.as_ref().unwrap(), &group, &entry).unwrap();
+    }
+    let (owner, g) = (host.ctx.require_owner().unwrap(), gone.clone());
+    db.call(move |conn| rekindle_db::repo::friends::forget(conn, &owner, &g))
+        .await
+        .unwrap();
+    assert_eq!(
+        saved_writer(&friends, &gone),
+        Some(left.record_key.clone()),
+        "left behind"
+    );
+    sweep(&friends).await;
+    assert_eq!(
+        saved_writer(&friends, &gone),
+        None,
+        "the ended conversation's went"
+    );
+    assert_eq!(
+        saved_writer(&friends, &kept),
+        Some(friend.record_key),
+        "the friend's stays"
+    );
+    assert_eq!(
+        saved_writer(&friends, &group),
+        Some(left.record_key),
+        "the group chain's stays"
+    );
+}

@@ -311,7 +311,10 @@ pub trait FriendHost: Send + Sync {
     /// Forget our dm chain record's writer for `peer` (decision 67 item 2):
     /// their request or friendship ended (cancel, expiry, removal, block,
     /// their removal of us, an identity rotation's old key). After it no
-    /// record is made for them until a new request or accept.
+    /// record is made for them until a new request or accept. Called with
+    /// `peer`'s [`super::ParticipantGate`] held and their conversation
+    /// ended: by an ending under that gate, or through
+    /// [`super::forget_ended`].
     fn forget_participant_writer(&self, peer: &str);
     /// Hold an invite's request inbox (plan E2.5, D17): keep its owner
     /// keypair in the vault, and watch its writer's subkey on `lease`.

@@ -300,6 +300,11 @@ async fn append_runs(
     if ours.created {
         announce(host, &group, &ours.record_key).await?;
     }
+    // Held until the write returns, with the group read again under it
+    // (defect 53): a leave waits for it, and a write after a leave finds
+    // the group gone and writes nothing.
+    let _gate = crate::operations::friend::ParticipantGate::lock(host, group_id).await;
+    held(host, id).await?;
     let port = records(host)?;
     let stream = stream_name(group_id);
     dm_stream::append_noted(host, port.as_ref(), &ours, &stream, frames, landed).await?;

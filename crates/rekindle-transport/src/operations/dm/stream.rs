@@ -75,6 +75,10 @@ async fn append_runs(
         send_record(host, to, &ours.record_key).await?;
     }
     let port = records(host)?;
+    // Held until the write returns (defect 53): a removal waits for it, and
+    // a write after a removal finds the conversation ended and writes
+    // nothing, a sealed entry of a failed row included.
+    let _gate = crate::operations::friend::open_participant_gate(host, to).await?;
     super::chain_seq::append_assigned(host, port.as_ref(), &ours, to, frames, landed).await?;
     retire(host, to, &ours, port.as_ref()).await;
     Ok(())
@@ -187,6 +191,12 @@ pub async fn retire_quiet(host: &dyn FriendHost) {
     for peer in peers.iter().filter(|p| state::is_accepted(host, p)) {
         match host.held_participant_writer(peer).await {
             Ok(Some(ours)) => {
+                // Read again under the gate: a friend removed since the
+                // list was read gets no write (defect 53).
+                let Ok(_gate) = crate::operations::friend::open_participant_gate(host, peer).await
+                else {
+                    continue;
+                };
                 // A sealed entry whose row left (a deadline, a wedge) still
                 // lands (finding 71 refined), with no later message to carry
                 // it. While the stream's appender is busy or a row of it is
@@ -306,6 +316,7 @@ pub async fn publish(host: &dyn FriendHost, to: &str, record_key: &str) -> Resul
     if ours.record_key != record_key {
         return Ok(());
     }
+    let _gate = crate::operations::friend::open_participant_gate(host, to).await?;
     let port = records(host)?;
     chain::publish_participant(port.as_ref(), record_key, &ours.writer)
         .await

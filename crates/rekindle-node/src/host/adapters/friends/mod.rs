@@ -84,6 +84,12 @@ pub struct HostFriends {
 }
 
 impl HostFriends {
+    /// Forget the saved dm writers of conversations that ended
+    /// (`participant::sweep`).
+    pub(crate) async fn sweep_participant_writers(&self) {
+        participant::sweep(self).await;
+    }
+
     /// Spend one of the code slot's roll tokens (plan RV2e).
     /// A spend is saved at once; with no budget attached nothing is spent.
     pub(super) fn spend_code_roll(&self) -> bool {

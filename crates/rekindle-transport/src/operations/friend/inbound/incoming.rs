@@ -213,7 +213,7 @@ pub(crate) async fn on_friend_request(
             state::take(host, req.sender_hex);
             // The ended friendship's chain goes with its row: an accept
             // makes the new friendship its own record.
-            host.forget_participant_writer(req.sender_hex);
+            crate::operations::friend::forget_ended(host, req.sender_hex).await;
             tracing::info!(from = %req.sender_hex,
                 "received friend request from Removing peer — treating as new request");
         }

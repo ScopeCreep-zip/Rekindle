@@ -1,10 +1,12 @@
 //! Removing a friend: they are told (`Unfriended`, an outbox row that waits
 //! for their `UnfriendedAck`), the row stays `Removing` while that row is
 //! unsettled, and the outbox's settle event forgets them (plan E2.5). Our
-//! chain record's writer goes at the removal (decision 67 item 2), and no
-//! record is made for them after it: an entry handed to the chain before
-//! the removal and appended after it finds no writer and fails, as the
-//! removal fails what is queued to them. A
+//! chain record's writer goes at the removal (decision 67 item 2), and
+//! nothing is written to their chain after it: the removal commits under
+//! the chain's gate ([`ParticipantGate`]), so an append already writing
+//! finishes first, and one after it finds the conversation ended and
+//! writes nothing (defect 53), as the removal fails what is queued to
+//! them. A
 //! friend we hold no session with cannot be told, since no frame can be
 //! made for them: they are forgotten here, with no `Unfriended` (live A/B
 //! finding 69).
@@ -15,6 +17,7 @@ use rekindle_types::subscription_events::{FriendEvent, SubscriptionEvent};
 
 use super::error::FriendError;
 use super::host::FriendHost;
+use super::ParticipantGate;
 use super::{list_record, presence_key, state};
 use crate::operations::dm;
 
@@ -30,6 +33,7 @@ pub async fn remove(host: &dyn FriendHost, public_key: &str) -> Result<(), Frien
     // D-1): the row keeps the friend's routing information until it
     // settles, across a restart too.
     let payload = dm::handshake::payload(host, public_key, &DirectBody::Unfriended).await?;
+    let gate = ParticipantGate::lock(host, public_key).await;
     // Our pending messages to them fail in the same transaction.
     let failed = host
         .outbox()?
@@ -40,6 +44,8 @@ pub async fn remove(host: &dyn FriendHost, public_key: &str) -> Result<(), Frien
             list_record::list_write(host),
         )
         .await?;
+    host.forget_participant_writer(gate.peer());
+    drop(gate);
     host.audit(
         rekindle_audit::AuditKind::FriendRemoved,
         serde_json::json!({ "peer_public_key": public_key }),
@@ -76,12 +82,15 @@ async fn has_session(host: &dyn FriendHost, public_key: &str) -> Result<bool, Fr
 async fn forget_untold(host: &dyn FriendHost, public_key: &str) -> Result<(), FriendError> {
     let (owner, peer) = (state::owner(host)?, public_key.to_string());
     let list = super::list_record::list_write(host);
+    let gate = ParticipantGate::lock(host, public_key).await;
     let failed = state::db_call!(host, "forget a friend with no session", move |conn| {
         rekindle_db::repo::friends::changing_list(conn, &owner, list, |conn| {
             rekindle_db::repo::friends::forget(conn, &owner, &peer)
         })
     })
     .await?;
+    host.forget_participant_writer(gate.peer());
+    drop(gate);
     state::echo_failed(host, public_key, failed, "the friend was removed");
     state::take(host, public_key);
     host.audit(
@@ -97,11 +106,10 @@ async fn forget_untold(host: &dyn FriendHost, public_key: &str) -> Result<(), Fr
     presence_key::rotate(host, public_key).await
 }
 
-/// Forget our chain record's writer for the removed `public_key` (their
-/// `Unfriended` goes by route, never on the chain), then stop watching
-/// them and publish the friend list without them, off the caller's path.
+/// Stop watching the removed `public_key` and publish the friend list
+/// without them, off the caller's path. (Their `Unfriended` goes by route,
+/// never on the chain.)
 fn cleanup(host: &dyn FriendHost, public_key: &str) {
-    host.forget_participant_writer(public_key);
     let owned = host.owned();
     let peer = public_key.to_string();
     host.scope()
@@ -128,9 +136,9 @@ pub async fn forget_removed(host: &dyn FriendHost) -> Result<(), FriendError> {
     .await?;
     for public_key in forgotten {
         state::take(host, &public_key);
-        // Forgotten at the removal already; again here for a removal
-        // that a restart cut short before its cleanup ran.
-        host.forget_participant_writer(&public_key);
+        // Forgotten at the removal already; again here, only if they were
+        // not added again since, for a vault that was locked then.
+        super::forget_ended(host, &public_key).await;
         tracing::debug!(public_key = %public_key, "forgot removed friend");
     }
     Ok(())

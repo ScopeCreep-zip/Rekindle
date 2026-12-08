@@ -139,6 +139,7 @@ async fn publish_states(
     stop: CancellationToken,
 ) {
     forget_removed(&friends).await;
+    friends.sweep_participant_writers().await;
     loop {
         // Biased, stop first: a lock beside a queued change publishes
         // nothing more (the rows hold the states).

@@ -12,6 +12,7 @@
 use rekindle_transport::operations::dm::stream::ParticipantWriter;
 use rekindle_transport::operations::friend::{session_owner, FriendError, FriendHost};
 use rekindle_vault::typed::owner_keys::{self, OwnerEntry};
+use rekindle_vault::VaultKey;
 
 use super::HostFriends;
 
@@ -137,6 +138,40 @@ pub(super) fn forget(host: &HostFriends, peer: &str) {
         if let Err(e) = owner_keys::forget_participant_owner(vault, peer) {
             tracing::warn!(error = %e, "dm participant owner keypair not forgotten");
         }
+    }
+}
+
+/// Forget every saved dm writer whose conversation ended (decision 67 item
+/// 2), each under its gate and only when ended
+/// ([`rekindle_transport::operations::friend::forget_ended`]): one that a
+/// failed creation left after saving it, one a locked vault kept at its
+/// ending, or one whose removal a restart cut short after the friend's row
+/// went. Run when the outbox starts, after an unlock. Group chains share
+/// the vault variant and are named by a 32-hex group id; a peer by 64 hex.
+pub(super) async fn sweep(host: &HostFriends) {
+    let peers: Vec<String> = {
+        let guard = host.ctx().vault.lock();
+        let Some(vault) = guard.as_ref() else {
+            return;
+        };
+        let probe = VaultKey::DmParticipantOwner {
+            conversation: String::new(),
+        };
+        match vault.list(probe.namespace()) {
+            Ok(keys) => keys
+                .into_iter()
+                .filter_map(|k| match k {
+                    VaultKey::DmParticipantOwner { conversation } if conversation.len() == 64 => {
+                        Some(conversation)
+                    }
+                    _ => None,
+                })
+                .collect(),
+            Err(e) => return tracing::warn!(error = %e, "dm participant writers not listed"),
+        }
+    };
+    for peer in peers {
+        rekindle_transport::operations::friend::forget_ended(host, &peer).await;
     }
 }
 

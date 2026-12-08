@@ -340,9 +340,14 @@ pub async fn decline(host: &dyn FriendHost, group_id: &str) -> Result<(), Friend
 /// No such group, storage, or a member's row.
 pub async fn leave(host: &dyn FriendHost, group_id: &str) -> Result<(), FriendError> {
     let deps = host.group_dm()?;
-    let out = rekindle_dm::leave(deps.as_ref(), &parse_group_id(group_id)?)
+    let id = parse_group_id(group_id)?;
+    // Under the group chain's gate: an append already writing finishes
+    // first, and none starts after the group is gone (defect 53).
+    let gate = crate::operations::friend::ParticipantGate::lock(host, group_id).await;
+    let out = rekindle_dm::leave(deps.as_ref(), &id)
         .await
         .map_err(|e| friend_error(&e))?;
+    drop(gate);
     tracing::info!(recipients = out.to.len(), "group DM left locally");
     // The group is gone: our column's watch goes with its row, and, as its
     // creator, the writers we minted (plan decision 67 item 3).

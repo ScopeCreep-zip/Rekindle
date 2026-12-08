@@ -23,6 +23,7 @@ mod invites;
 pub(crate) use invites::published_identity;
 mod list;
 mod list_record;
+mod participant_gate;
 pub(crate) mod presence_key;
 mod qr;
 mod remove;
@@ -53,6 +54,8 @@ pub use invites::{
 };
 pub use list::{friends, pending};
 pub use list_record::write as write_friend_list;
+pub(crate) use participant_gate::open as open_participant_gate;
+pub use participant_gate::{forget_ended, ParticipantGate};
 pub use remove::{forget_removed, remove};
 pub use rotate::{notify_profile_key_rotated, rotate_profile_key};
 pub use state::{label, relationship_name, short_key};
