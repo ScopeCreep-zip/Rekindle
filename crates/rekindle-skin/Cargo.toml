@@ -26,35 +26,35 @@ hound = "3.5"
 quick-xml = "0.42"
 # The Winamp importer inflates its legacy archive (MIT; already in the tree
 # through png). Deflate is inflated only there.
-miniz_oxide = "0.8"
+miniz_oxide = "0.9"
 rekindle-image = { path = "../rekindle-image" }
 # The Mumble/TeamSpeak importer rasterises SVG icons at import (MIT OR
 # Apache-2.0): no text, no system fonts, no raster-image decoders, no
 # svgz; every image href refused by our resolver (plan E7.7.3 item 5).
-resvg = { version = "0.45.1", default-features = false }
+resvg = { version = "0.50.0", default-features = false }
 # The same XML reader usvg uses, for the SVG pre-scan (node count, text and
 # reference refusal) before anything is rasterised (MIT OR Apache-2.0).
 rekindle-types = { path = "../rekindle-types" }
-roxmltree = "0.20"
+roxmltree = "0.21"
 serde = { workspace = true }
 serde_json = { workspace = true }
-spdx = "0.10"
+spdx = "0.13"
 # The helper process's typed failure.
 thiserror = { workspace = true }
 # Sound decoders: WAV (PCM), Ogg Vorbis and FLAC only, pure Rust (MPL-2.0).
-symphonia = { version = "0.5", default-features = false, features = [ "wav", "pcm", "ogg", "vorbis", "flac" ] }
+symphonia = { version = "0.6", default-features = false, features = [ "wav", "pcm", "ogg", "vorbis", "flac" ] }
 unicode-normalization = "0.1.25"
 
 # The helper's own OS caps through a safe setrlimit (MIT): RLIMIT_AS and
 # RLIMIT_CPU on Linux, RLIMIT_CPU on macOS (plan E7.7.1 "Helper process").
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
-rlimit = "0.11"
+rlimit = "0.12"
 
 # The Host's macOS footprint watchdog reads the helper's `ri_phys_footprint`
 # through libproc's safe `pidrusage` (MIT; plan E7.7.1 "Helper process",
 # d4 §2.2): macOS has no usable hard memory cap.
 [target.'cfg(target_os = "macos")'.dependencies]
-libproc = "0.14.11"
+libproc = "0.15.0"
 
 [[bin]]
 name = "rekindle-skin-helper"
