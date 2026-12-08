@@ -25,33 +25,18 @@ pub mod macos;
 #[cfg(target_os = "linux")]
 pub mod linux;
 
-/// A process table for one scan. `sysinfo` keeps a `/proc` file open per
-/// indexed process and thread on Linux, up to half `RLIMIT_NOFILE`, to
-/// speed up later refreshes (`sysinfo` 0.32.1 `lib.rs:113-118`). A scan
-/// here builds a fresh table each time, so that cache buys nothing, and it
-/// pushed the app past 1,024 descriptors within seconds of start (1,195
-/// thread and 362 process stat files on the Linux machine, 2026-11-17),
-/// where the vendored libdbus's `select()`-based `_dbus_poll` overflows its
-/// stack `fd_set` and the process aborts ("stack smashing detected"). The
-/// limit is set to 0 once, before the first refresh, as `sysinfo` requires.
-pub(crate) fn process_table() -> sysinfo::System {
-    static NO_HELD_FILES: std::sync::Once = std::sync::Once::new();
-    NO_HELD_FILES.call_once(|| {
-        // `false` off Linux, where nothing is held; nothing to report.
-        let _ = sysinfo::set_open_files_limit(0);
-    });
-    sysinfo::System::new()
-}
+mod process_table;
+pub(crate) use process_table::ProcessTable;
 
 /// List all running process names on the current platform.
 pub fn list_process_names() -> Vec<String> {
-    let mut sys = process_table();
-    sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
-
-    sys.processes()
-        .values()
-        .map(|p| p.name().to_string_lossy().to_string())
-        .collect()
+    ProcessTable::new().with_scan(|sys| {
+        sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+        sys.processes()
+            .values()
+            .map(|p| p.name().to_string_lossy().to_string())
+            .collect()
+    })
 }
 
 /// Get the executable path for a process.
@@ -65,11 +50,11 @@ pub fn list_process_names() -> Vec<String> {
 /// (the Windows copy credited `CreateToolhelp32Snapshot`, which
 /// `sysinfo` uses internally but this code does not name).
 pub fn get_process_path(pid: u32) -> Option<String> {
-    let mut sys = process_table();
-    sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
-    let sysinfo_pid = sysinfo::Pid::from_u32(pid);
-    sys.process(sysinfo_pid)
-        .and_then(|p| p.exe().map(|e| e.to_string_lossy().to_string()))
+    ProcessTable::new().with_scan(|sys| {
+        sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+        sys.process(sysinfo::Pid::from_u32(pid))
+            .and_then(|p| p.exe().map(|e| e.to_string_lossy().to_string()))
+    })
 }
 
 /// List running process names with their full executable paths.
@@ -78,16 +63,17 @@ pub fn get_process_path(pid: u32) -> Option<String> {
 /// than [`list_process_names`] alone. Same story as
 /// [`get_process_path`] — one cross-platform implementation, not two.
 pub fn list_processes_with_paths() -> Vec<(String, Option<String>)> {
-    let mut sys = process_table();
-    sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
-    sys.processes()
-        .values()
-        .map(|p| {
-            let name = p.name().to_string_lossy().to_string();
-            let path = p.exe().map(|e| e.to_string_lossy().to_string());
-            (name, path)
-        })
-        .collect()
+    ProcessTable::new().with_scan(|sys| {
+        sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+        sys.processes()
+            .values()
+            .map(|p| {
+                let name = p.name().to_string_lossy().to_string();
+                let path = p.exe().map(|e| e.to_string_lossy().to_string());
+                (name, path)
+            })
+            .collect()
+    })
 }
 
 /// Whether a process of this name names its game only in its arguments,

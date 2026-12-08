@@ -419,6 +419,9 @@ pub struct MemberModeration {
     /// `RoleAssignment` / `RoleUnassignment` of a role the member cannot
     /// self-assign.
     pub manage_roles: Option<String>,
+    /// Verdict for toggling each explicit role on this member.
+    #[serde(default)]
+    pub role_changes: Vec<RoleChangeView>,
     /// Server mute (`MUTE_MEMBERS`, rank-strict); no governance entry.
     pub mute: Option<String>,
     /// Server deafen (`DEAFEN_MEMBERS`, rank-strict); no governance entry.
@@ -434,10 +437,20 @@ impl MemberModeration {
             ban: Some(reason.to_owned()),
             timeout: Some(reason.to_owned()),
             manage_roles: Some(reason.to_owned()),
+            role_changes: Vec::new(),
             mute: Some(reason.to_owned()),
             deafen: Some(reason.to_owned()),
         }
     }
+}
+
+/// The Host's verdict for toggling one role on a member's current roster row.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoleChangeView {
+    pub role_id: String,
+    /// The Host's reason, or null when the change is allowed.
+    pub denied: Option<String>,
 }
 
 /// The member-list group a member falls under (Discord's member list): a

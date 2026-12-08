@@ -207,6 +207,74 @@ TCC grants device access to the launching app and refuses an app a
 Claude session launched. The suite never raises a permission prompt,
 and a refused device fails the spec loudly; it is never skipped.
 
+### Two devices
+
+Run `pnpm test:app:cross` from the same revision on the Mac and Linux
+desktop. The Mac runs Alice and Linux runs Bob. Each starts one real
+desktop app with a fresh identity on the live Veilid network. Keep the
+desktop sessions unlocked and leave the app windows in the foreground
+so the direct chats can send read receipts. On macOS the launcher hands
+the app the front itself (an app started from a background session does
+not get it otherwise). After each identity the run checks that its app's
+window has system focus; if it does not, for example because someone is
+using the machine, it prints `[cross-attention]` and waits, up to the baton
+timeout, for the window to be clicked. Leave that machine alone until the
+run ends.
+On Linux the run's app uses X11 (XWayland on a Wayland session), where a
+new window takes focus by itself.
+
+```bash
+export REKINDLE_CROSS_ROLE=mac  # use linux on Bob's machine
+export REKINDLE_CROSS_BATONS="$(mktemp -d)"
+pnpm test:app:cross
+```
+
+On each run Alice's agent sends Bob's agent the values from
+`[cross-baton] <name>=<value>` for `alice-friend-code` and
+`community-invite`. Bob's agent writes just the value to a temporary
+file in its local `$REKINDLE_CROSS_BATONS` directory and renames it
+to `<name>` when complete. Use a fresh directory on each machine
+for each run. A missing baton fails after 10 minutes by default
+(`REKINDLE_CROSS_BATON_TIMEOUT_MS` overrides the wait). The apps
+coordinate live actions via `cross-step` DMs after the friend
+handshake. Look for `[cross] <step> ok|fail at=<UTC ms> took=<ms> <detail>` in each
+terminal and screenshots under `e2e/app/out/shots/` on each machine.
+
+Every message, request, post and edit carries its sender's send time
+(`t=<epoch ms>`, after a space). The receiving machine measures each hop from that
+time and prints `[latency] <hop> <ms> deadline=<ms> target=350ms`
+(`e2e/app/cross-latency.ts`). Both machines must keep NTP time. The
+deadlines are fail lines above the 50–350 ms delivery target
+(`docs/architecture/communities-overview.md`): a friend request 15 s,
+presence 10 s, a DM 5 s, a Delivered 15 s (the DmAck waits 2–10 s on
+purpose), a post or edit 10 s, and a group message 5 s. A hop over its
+deadline is a product defect. The run keeps going and its last step,
+`latency-verdict`, fails on any breach. Moments no message carries (a
+deletion seen, a Read) print `[cross-mark] <name> t=<UTC>` on both
+machines for the lead to pair. Waits for the other machine's own UI
+steps and for the agents' baton relay aren't network time, and no
+deadline covers them.
+
+The suite checks friend presence, DMs and their receipts, and the
+community channel and member list. On this revision, edit and delete
+run on channel posts. The group DM has three members, the minimum: the
+Mac half also starts a headless peer, Cara (`rekindled` driven by the
+`rekindle` CLI, as in `fleet.ts`), and Alice, Bob and Cara each see the
+others' posts. Cara then leaves and rejoins. Bob and Cara exchange
+messages without a friendship between them.
+
+For the separate calls run, set the same roles and fresh directories,
+then run `pnpm exec wdio run e2e/app/wdio.cross-devices.conf.ts` on both
+machines. It has two parts, each with fresh identities. The first is a
+1:1 voice call each way: Alice calls, Bob answers, both show the call
+connected and Alice hangs up; then Bob calls and Alice declines.
+Transfer its `alice-friend-code` baton as above. The second is a
+community voice channel that both join, where Bob starts his webcam and
+Alice sees a decoded frame. Transfer its `community-invite` baton.
+Launch the Mac half from the owner's terminal with microphone access
+under TCC. Bob needs a microphone and webcam on Linux. The Mac never
+opens a camera.
+
 ### Not in CI
 
 The real-app suite needs a desktop session (a window server and a
