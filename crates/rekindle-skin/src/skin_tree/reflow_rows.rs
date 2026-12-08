@@ -459,23 +459,50 @@ pub struct Budget {
 }
 
 /// The budget the Host serves at `width` ([`ReflowBudget`]), for the
-/// shell's drift check against the laid body.
+/// shell's drift check against the laid body. Its content row is raised
+/// to the Host's content minimum ([`content_short`]), as the floor is
+/// decided from ([`usable_height`]): the served budget describes the body
+/// the floor holds, so a window at its floor lays its budget exactly
+/// (Linux #83: Classic's community budgeted 122 px of content while its
+/// floor, 667 px tall, laid 508).
 #[must_use]
-pub fn served(flow: &Flow<'_>, width: u16) -> ReflowBudget {
+pub fn served(
+    flow: &Flow<'_>,
+    window: rekindle_types::dto::skin::SkinWindow,
+    width: u16,
+) -> ReflowBudget {
     let b = flow.budget(i32::from(width));
+    let short = content_short(&b, window);
     let px = |v: i32| u16::try_from(v.max(0)).unwrap_or(u16::MAX);
     ReflowBudget {
         width,
-        height: px(b.height),
+        height: px(b.height + short),
         sections: b
             .sections
             .iter()
             .map(|&(section, h)| ReflowRow {
                 section,
-                height: px(h),
+                height: px(if section == ReflowSection::Content {
+                    h + short
+                } else {
+                    h
+                }),
             })
             .collect(),
     }
+}
+
+/// How far the budget's content section falls below the Host's
+/// [`content_minimum`](crate::shape::content_minimum) height for `window`
+/// (with its section padding), 0 where it holds it.
+fn content_short(b: &Budget, window: rekindle_types::dto::skin::SkinWindow) -> i32 {
+    let (_, content_h) = crate::shape::content_minimum(window);
+    let content = b
+        .sections
+        .iter()
+        .find(|s| s.0 == ReflowSection::Content)
+        .map_or(0, |s| s.1);
+    (i32::from(content_h) + 2 * size::SECTION_PAD - content).max(0)
 }
 
 /// Whether the tabs stand on one row (they never wrap, lead ruling).
@@ -496,7 +523,7 @@ pub fn usable_height(
     window: rekindle_types::dto::skin::SkinWindow,
     width: u16,
 ) -> Option<u16> {
-    let (content_w, content_h) = crate::shape::content_minimum(window);
+    let (content_w, _) = crate::shape::content_minimum(window);
     let room = 2 * (flow.inset() + size::BODY_PAD + size::SECTION_PAD);
     if i32::from(width) - room < i32::from(content_w) {
         return None;
@@ -505,13 +532,7 @@ pub fn usable_height(
     if !b.cut.is_empty() || !tabs_on_one_row(&b) {
         return None;
     }
-    let content = b
-        .sections
-        .iter()
-        .find(|s| s.0 == ReflowSection::Content)
-        .map_or(0, |s| s.1);
-    let short = (i32::from(content_h) + 2 * size::SECTION_PAD - content).max(0);
-    u16::try_from(b.height + short + 2 * flow.inset()).ok()
+    u16::try_from(b.height + content_short(&b, window) + 2 * flow.inset()).ok()
 }
 
 /// One pack's window floor (lead ruling on PR 54 item 2): the smallest

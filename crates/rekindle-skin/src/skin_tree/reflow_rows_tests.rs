@@ -39,7 +39,11 @@ fn every_builtin_flow_is_usable_at_its_floor_below_its_authored_minimum() {
         let reflow = shell.reflow.as_ref().unwrap();
         assert_eq!(
             reflow.budget,
-            Some(super::served(&flow_at(&shell), shell.floor_width))
+            Some(super::served(
+                &flow_at(&shell),
+                shell.window,
+                shell.floor_width
+            ))
         );
         let (fw, fh) = (shell.floor_width, shell.floor_height);
         if (fw, fh) == (shell.min_width, shell.min_height) {
@@ -229,4 +233,35 @@ fn classic_compact_title_budget_counts_only_drawn_borders() {
         "{budget:?}"
     );
     assert!(budget.sections.contains(&(ReflowSection::Content, 168)));
+}
+
+/// Linux #83: Classic's reflowed community window, at its 782 x 667
+/// floor, laid 508 px of content against a served budget of 122 px: the
+/// floor was decided from the body raised to the Host's content minimum
+/// ([`super::usable_height`]) while the budget left that out. Every
+/// built-in window whose floor is below its authored minimum serves a
+/// budget that is exactly the body its floor holds.
+#[test]
+fn every_served_budget_is_the_body_its_floor_was_decided_from() {
+    let mut drift = Vec::new();
+    for (pack, shell) in shells() {
+        if (shell.floor_width, shell.floor_height) == (shell.min_width, shell.min_height) {
+            continue;
+        }
+        let flow = flow_at(&shell);
+        let budget = shell.reflow.as_ref().unwrap().budget.clone().unwrap();
+        let need = super::usable_height(&flow, shell.window, shell.floor_width);
+        let held = i32::from(budget.height) + 2 * flow.inset();
+        if need.map(i32::from) != Some(held) || need != Some(shell.floor_height) {
+            drift.push(format!(
+                "{pack} {:?}: floor {}x{}, usable {need:?}, budget body {} (+{} inset)",
+                shell.window,
+                shell.floor_width,
+                shell.floor_height,
+                budget.height,
+                2 * flow.inset()
+            ));
+        }
+    }
+    assert_eq!(drift, Vec::<String>::new());
 }

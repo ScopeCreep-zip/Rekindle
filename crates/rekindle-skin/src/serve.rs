@@ -285,7 +285,8 @@ fn shells(
                         let flow =
                             crate::skin_tree::reflow_rows::flow_of(t.window, reflow, &shell.root);
                         let floor = crate::skin_tree::reflow_rows::pack_floor(t.window, min, &flow);
-                        let budget = crate::skin_tree::reflow_rows::served(&flow, floor.0);
+                        let budget =
+                            crate::skin_tree::reflow_rows::served(&flow, t.window, floor.0);
                         (shell.floor_width, shell.floor_height) = floor;
                         if let Some(r) = shell.reflow.as_mut() {
                             r.budget = Some(budget);
