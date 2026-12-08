@@ -9,8 +9,13 @@ import {
   waitUntil,
 } from "../../../walk/helpers.ts";
 import { closeModal } from "../../../walk/nav.ts";
-import { type Peer, startFleet, stopFleet } from "../../fleet.ts";
-import { peerJoinCommunity, peerOwnPseudonym } from "../../fleet_community.ts";
+import {
+  type Peer,
+  peerJoinCommunity,
+  peerOwnPseudonym,
+  startFleet,
+  stopFleet,
+} from "../../fleet.ts";
 import {
   communitySettings,
   createCommunity,
