@@ -14,6 +14,7 @@ import {
 } from "../../../walk/helpers.ts";
 import { inBuddy } from "../../../walk/nav.ts";
 import { type Peer, peerAcceptGroup, peerSendGroup, startFleet, stopFleet } from "../../fleet.ts";
+import { appRoster, inviteGroupMember } from "../../group-journeys.ts";
 import {
   acceptRequest,
   createGroup,
@@ -45,22 +46,6 @@ async function acceptInvite(app: Browser, user: User, group: string): Promise<vo
     "committed"
   );
   await gone(app, inviteCard(group), NET_WAIT_MS);
-}
-
-async function appRoster(app: Browser, group: string, labels: string[]): Promise<void> {
-  const expected = [...labels].sort();
-  await waitUntil(
-    async () => {
-      const items = await app.$$(`ul[aria-label="Members of ${group}"] > li`);
-      const actual = (await items.map((item) => item.getText())).sort();
-      return (
-        actual.length === expected.length &&
-        actual.every((label, index) => label === expected[index])
-      );
-    },
-    NET_WAIT_MS * 2,
-    `${group} never displayed the roster ${labels.join(", ")}`
-  );
 }
 
 interface GroupView {
@@ -204,27 +189,12 @@ describe("a group DM survives a departure while a non-friend is offline", functi
       await gone(caraApp, inviteCard(group));
       await shot("02-remaining-members-exchange-messages");
 
-      const invite = await shown(aliceApp, '//button[normalize-space(.)="Invite…"]');
-      expect(await invite.getAttribute("aria-disabled")).toBeNull();
       expect(
         await (await shown(aliceApp, '//button[normalize-space(.)="Rename"]')).getAttribute(
           "aria-disabled"
         )
       ).toBeNull();
-      await invite.click();
-      const picker = `[role="dialog"] fieldset[aria-label="Friends to invite"]`;
-      const checkbox = await shown(
-        aliceApp,
-        `//fieldset[@aria-label="Friends to invite"]//label[span[normalize-space(.)="${cara.displayName}"]]/input[@type="checkbox"]`,
-        NET_WAIT_MS
-      );
-      await checkbox.waitForEnabled({ timeout: NET_WAIT_MS });
-      await checkbox.click();
-      await (await shown(aliceApp, '[role="dialog"] button[type="submit"]')).click();
-      expect(
-        await resolveIntent(aliceApp, { passphrase: alice.passphrase, appearMs: NET_WAIT_MS })
-      ).toBe("committed");
-      await gone(aliceApp, picker, NET_WAIT_MS);
+      await inviteGroupMember(aliceApp, alice, cara.displayName);
       await acceptInvite(caraApp, cara, group);
       await openGroup(caraApp, group);
       expect(await caraApp.getWindowHandle()).toBe(`chat-g${groupId}`);

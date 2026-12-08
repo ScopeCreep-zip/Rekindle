@@ -101,3 +101,46 @@ fn workspace_can_resolve_an_independent_copy() {
     project.package[old].checksum = Some("wrong packaged checksum".into());
     assert!(compare_graph(LOCKS[0], &stock, &project, &deviations, false).is_err());
 }
+
+#[test]
+fn a_declared_dependency_keeps_majors_and_loses_releases_above_veilids_line() {
+    let v = |s| semver::Version::parse(s).unwrap();
+    assert_eq!(next_line(&v("1.53.3")), Some(v("2.0.0")));
+    assert_eq!(next_line(&v("0.26.2")), Some(v("0.27.0")));
+    assert_eq!(next_line(&v("0.6.0-rc.8")), Some(v("0.7.0")));
+    assert_eq!(next_line(&v("0.0.3")), None);
+    let block = render(&[
+        Ignore::All("libc"),
+        Ignore::Above("getrandom", BTreeSet::from([v("0.2.17"), v("0.3.4")])),
+        Ignore::Above("tiny", BTreeSet::from([v("0.0.3")])),
+        Ignore::Above("tokio", BTreeSet::from([v("1.53.3")])),
+    ])
+    .unwrap();
+    assert_eq!(
+        block,
+        "\n      - dependency-name: \"libc\"\
+         \n      - dependency-name: \"getrandom\"\
+         \n        versions: [\">0.2.17, <0.3.0\", \">0.3.4, <0.4.0\"]\
+         \n      - dependency-name: \"tokio\"\
+         \n        versions: [\">1.53.3, <2.0.0\"]\n"
+    );
+}
+
+#[test]
+fn the_dependabot_block_matches_the_locks_and_drift_fails() {
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let expected = expected_ignores(repo, &reference(repo).unwrap()).unwrap();
+    let config = read(repo, DEPENDABOT).unwrap();
+    compare_ignores(&config, &expected).unwrap();
+    for (from, to) in [
+        ("versions: [\">1.", "versions: [\">9."),
+        ("      - dependency-name: \"libc\"\n", ""),
+    ] {
+        assert!(config.contains(from), "{DEPENDABOT} must contain {from}");
+        let drifted = config.replacen(from, to, 1);
+        assert!(
+            compare_ignores(&drifted, &expected).is_err(),
+            "drift must fail: {from}"
+        );
+    }
+}
