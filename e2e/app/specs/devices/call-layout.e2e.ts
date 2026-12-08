@@ -8,7 +8,8 @@ import { browser, expect } from "@wdio/globals";
 import { NET_WAIT_MS, press, shown, switchTo, waitUntil } from "../../../walk/helpers.ts";
 import { BUDDY, openSettings } from "../../../walk/nav.ts";
 import { type Peer, peerRequestFriend, startFleet, stopFleet } from "../../fleet.ts";
-import { acceptRequest, createIdentity, friendCode, importAndKeepSkin, newUser, openChat, openOutgoingCallWindow, pendingRequest, skinShown } from "../../journeys.ts";
+import { acceptRequest, createIdentity, friendCode, importAndKeepSkin, newUser, openChat, pendingRequest, skinShown } from "../../journeys.ts";
+import { openOutgoingCallWindow } from "../../journeys_calls.ts";
 import { SHOW_VOICE_PACK, showVoicePack } from "../../skin-pack.ts";
 import { CALL, checkWindow } from "../../windows.ts";
 
