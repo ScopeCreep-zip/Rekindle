@@ -74,13 +74,13 @@ fn a_scan_holds_no_proc_stat_files() {
                 .count()
         })
     }
-    let _scan = crate::test_support::process_scan();
-    let mut sys = super::process_table();
-    sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
-    assert!(!sys.processes().is_empty(), "the scan found processes");
-    assert_eq!(
-        held_stat_files(),
-        0,
-        "the table keeps /proc stat files open"
-    );
+    super::ProcessTable::new().with_scan(|sys| {
+        sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+        assert!(!sys.processes().is_empty(), "the scan found processes");
+        assert_eq!(
+            held_stat_files(),
+            0,
+            "the table keeps /proc stat files open"
+        );
+    });
 }

@@ -25,7 +25,7 @@ pub struct GameDetector {
     database: GameDatabase,
     scan_interval: Duration,
     current_game: Option<DetectedGame>,
-    system: sysinfo::System,
+    system: platform::ProcessTable,
     /// The Host's clock port (plan C9.2): it stamps a game's start.
     clock: Arc<dyn Clock>,
 }
@@ -36,7 +36,7 @@ impl GameDetector {
             database,
             scan_interval,
             current_game: None,
-            system: crate::platform::process_table(),
+            system: platform::ProcessTable::new(),
             clock,
         }
     }
@@ -77,22 +77,21 @@ impl GameDetector {
     /// `refresh_processes` loads no argv, so reading `.cmd()` after it
     /// always gave nothing (plan E7.2, 2026-10-24).
     pub fn scan_once(&mut self) -> Option<DetectedGame> {
-        // `remove_dead_processes: true`: `self.system` outlives the scan,
-        // so without it an exited game stayed "running" all session.
-        self.system.refresh_processes_specifics(
-            sysinfo::ProcessesToUpdate::All,
-            true,
-            sysinfo::ProcessRefreshKind::nothing().with_exe(sysinfo::UpdateKind::OnlyIfNotSet),
-        );
-        let table: Vec<(sysinfo::Pid, String, Option<String>)> = self
-            .system
-            .processes()
-            .iter()
-            .map(|(pid, p)| {
-                let exe = p.exe().map(|e| e.to_string_lossy().to_string());
-                (*pid, p.name().to_string_lossy().to_string(), exe)
-            })
-            .collect();
+        let table: Vec<_> = self.system.with_scan(|sys| {
+            // Remove dead processes because the table outlives this scan.
+            sys.refresh_processes_specifics(
+                sysinfo::ProcessesToUpdate::All,
+                true,
+                sysinfo::ProcessRefreshKind::nothing().with_exe(sysinfo::UpdateKind::OnlyIfNotSet),
+            );
+            sys.processes()
+                .iter()
+                .map(|(pid, p)| {
+                    let exe = p.exe().map(|e| e.to_string_lossy().to_string());
+                    (*pid, p.name().to_string_lossy().to_string(), exe)
+                })
+                .collect()
+        });
 
         for (pid, proc_name, exe_path) in table {
             let by_name = self.resolve_entry(&proc_name, exe_path.as_deref(), &[]);
@@ -122,16 +121,18 @@ impl GameDetector {
 
     /// One candidate's command line: refreshed for that PID alone.
     fn command_line(&mut self, pid: sysinfo::Pid) -> Vec<String> {
-        self.system.refresh_processes_specifics(
-            sysinfo::ProcessesToUpdate::Some(&[pid]),
-            true,
-            sysinfo::ProcessRefreshKind::nothing().with_cmd(sysinfo::UpdateKind::OnlyIfNotSet),
-        );
-        self.system.process(pid).map_or_default(|p| {
-            p.cmd()
-                .iter()
-                .map(|s| s.to_string_lossy().to_string())
-                .collect()
+        self.system.with_scan(|sys| {
+            sys.refresh_processes_specifics(
+                sysinfo::ProcessesToUpdate::Some(&[pid]),
+                true,
+                sysinfo::ProcessRefreshKind::nothing().with_cmd(sysinfo::UpdateKind::OnlyIfNotSet),
+            );
+            sys.process(pid).map_or_default(|p| {
+                p.cmd()
+                    .iter()
+                    .map(|s| s.to_string_lossy().to_string())
+                    .collect()
+            })
         })
     }
 
