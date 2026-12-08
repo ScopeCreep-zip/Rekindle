@@ -537,3 +537,61 @@ fn role_editor_serves_only_permitted_role_changes() {
         Some("You need the Manage Roles permission.")
     );
 }
+
+#[test]
+fn the_role_editor_never_offers_a_change_the_validator_refuses() {
+    use rekindle_governance::validate::validate_write;
+    use rekindle_types::governance::GovernanceEntry;
+    use rekindle_types::id::{PseudonymKey, RoleId};
+    let gov = hierarchy();
+    let people = [1u8, 5, 6, 9].map(|b| PseudonymKey([b; 32]));
+    for writer in &people {
+        for target in people.iter().filter(|t| *t != writer) {
+            let (flags, _) = moderation_of(&gov, Some(writer), target, 0);
+            for change in &flags.role_changes {
+                let role_id = *gov
+                    .roles
+                    .keys()
+                    .find(|id| id.to_hex() == change.role_id)
+                    .unwrap();
+                let held = gov
+                    .role_assignments
+                    .get(target)
+                    .is_some_and(|roles| roles.contains(&role_id));
+                let entry = if held {
+                    GovernanceEntry::RoleUnassignment {
+                        target: target.clone(),
+                        role_id,
+                    }
+                } else {
+                    GovernanceEntry::RoleAssignment {
+                        target: target.clone(),
+                        role_id,
+                    }
+                };
+                if change.denied.is_none() {
+                    assert!(
+                        validate_write(writer, &entry, &gov),
+                        "offered a change the validator refuses: {writer:?} on {target:?}"
+                    );
+                }
+            }
+        }
+    }
+    // A seated creator passes validation (decision (53)), the top role included.
+    let (creator, _) = moderation_of(&gov, Some(&people[0]), &people[3], 0);
+    let top = RoleId([5; 16]).to_hex();
+    let verdict = |flags: &MemberModeration| {
+        flags
+            .role_changes
+            .iter()
+            .find(|r| r.role_id == top)
+            .unwrap()
+            .denied
+            .clone()
+    };
+    assert_eq!(verdict(&creator), None);
+    // The admin cannot grant its own rank (it must rank strictly below).
+    let (admin, _) = moderation_of(&gov, Some(&people[1]), &people[3], 0);
+    assert!(verdict(&admin).is_some());
+}

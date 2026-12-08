@@ -24,8 +24,13 @@ const MemberRoleAssignments: Component<Props> = (props) => {
       .filter((r) => r.id !== EVERYONE_ROLE_ID)
       .sort((a, b) => b.position - a.position);
 
-  const refusalFor = (member: Member, role: Role) =>
-    member.moderation.roleChanges.find((change) => change.roleId === role.id)?.denied;
+  // The Host projects a verdict for every role except @everyone, unless the
+  // whole menu is refused (yourself, a join not finished): then roleChanges
+  // is empty and manageRoles carries the reason.
+  const refusalFor = (member: Member, role: Role): string | null => {
+    const change = member.moderation.roleChanges.find((c) => c.roleId === role.id);
+    return change ? change.denied : member.moderation.manageRoles;
+  };
 
   async function toggle(member: Member, role: Role): Promise<void> {
     if (saving() || refusalFor(member, role) !== null) return;
