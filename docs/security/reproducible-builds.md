@@ -20,7 +20,7 @@ plan, the pieces in place, and the work still required.
 
 | Piece | Where |
 | ------- | ------- |
-| Pinned Rust toolchain | [`../../rust-toolchain.toml`](../../rust-toolchain.toml) — `channel = "1.92.0"` |
+| Pinned Rust toolchain | [`../../rust-toolchain.toml`](../../rust-toolchain.toml) — `channel = "1.94.1"` |
 | Pinned Cargo lockfile | [`../../Cargo.lock`](../../Cargo.lock) committed |
 | Pinned npm/pnpm lockfile | [`../../pnpm-lock.yaml`](../../pnpm-lock.yaml) committed |
 | Pinned Nix flake | [`../../flake.lock`](../../flake.lock) committed; `flake.nix` provides the hermetic dev shell |

@@ -139,6 +139,6 @@ async fn a_prekey_init_row_is_the_first_contact_a_presence_key_waits_for() {
     let stores = FriendStores::default();
     mark(&stores, "peer", "PreKeyInit:00");
     assert!(stores.unsettled_first_contacts.lock().contains("peer"));
-    assert!(waits_for("PreKeyInit:00").is_empty());
+    assert_eq!(waits_for("PreKeyInit:00").len(), 0);
     assert!(waits_for("FriendsKey:00").contains(&"PreKeyInit:".to_owned()));
 }

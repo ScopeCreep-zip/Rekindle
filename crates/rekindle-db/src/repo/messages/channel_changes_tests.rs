@@ -105,7 +105,7 @@ fn a_tombstone_is_final_and_purges_the_revisions() {
         !store_edit(&conn, &edit("alice", "after", 9)).unwrap(),
         "E3: an edit after the tombstone is refused"
     );
-    assert!(shown(&conn).is_empty(), "a deleted message is not shown");
+    assert_eq!(shown(&conn).len(), 0, "a deleted message is not shown");
     assert_eq!(
         channel::held(&conn, OWNER, "ch", "m1").unwrap(),
         Some(HeldMessage::Deleted),
@@ -118,7 +118,7 @@ fn a_tombstone_is_final_and_purges_the_revisions() {
             |r| r.get(0),
         )
         .unwrap();
-    assert!(body.is_empty(), "every revision is purged");
+    assert_eq!(body.len(), 0, "every revision is purged");
     assert!(!tombstone(&conn, OWNER, "ch", "m1", "alice", 300).unwrap());
 }
 
@@ -163,9 +163,10 @@ fn a_moderators_delete_after_the_authors_changes_nothing() {
     seed(&conn);
     assert!(tombstone(&conn, OWNER, "ch", "m1", "alice", 200).unwrap());
     assert!(!admin_tombstone(&conn, &removal("mod")).unwrap());
-    assert!(channel::page(&conn, OWNER, "ch", None, 10)
-        .unwrap()
-        .is_empty());
+    assert_eq!(
+        channel::page(&conn, OWNER, "ch", None, 10).unwrap().len(),
+        0
+    );
 }
 
 #[test]

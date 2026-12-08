@@ -96,7 +96,7 @@ fn the_watch_is_the_union_and_the_last_watcher_cancels_it() {
     assert_eq!(table.set_watch(a, set(&[0, 1])), WatchPlan::Unchanged);
     assert_eq!(table.set_watch(b, SubkeySet::new()), WatchPlan::Unchanged);
     assert_eq!(table.set_watch(a, SubkeySet::new()), WatchPlan::Cancel);
-    assert!(table.watched("k").is_empty());
+    assert_eq!(table.watched("k").len(), 0);
 }
 
 #[test]
@@ -228,7 +228,7 @@ fn community_merge_keeps_one_lease_per_record() {
         key_of,
     );
     assert_eq!(second.surplus, vec![LeaseId(3), LeaseId(99)]);
-    assert!(second.added.is_empty());
+    assert_eq!(second.added.len(), 0);
     assert_eq!(held.anchor, Some(LeaseId(1)));
     assert_eq!(held.all().count(), 3);
 }

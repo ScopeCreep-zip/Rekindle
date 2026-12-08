@@ -93,11 +93,7 @@ impl ChunkCache {
         for attach_entry in outer {
             let attach_entry = attach_entry
                 .map_err(|e| FilesError::io(config.root_dir.display().to_string(), e))?;
-            if !attach_entry
-                .file_type()
-                .map(|t| t.is_dir())
-                .unwrap_or(false)
-            {
+            if !attach_entry.file_type().is_ok_and(|t| t.is_dir()) {
                 continue;
             }
             let attach_path = attach_entry.path();
@@ -127,8 +123,7 @@ impl ChunkCache {
         let scope_dir = config
             .root_dir
             .file_name()
-            .map(|n| n.as_encoded_bytes().to_vec())
-            .unwrap_or_default();
+            .map_or_default(|n| n.as_encoded_bytes().to_vec());
         Ok(Self {
             config,
             scope_dir,
@@ -331,7 +326,7 @@ fn walk_chunks(
         let Ok(chunk_index) = stem.parse::<u32>() else {
             continue;
         };
-        let len = chunk_entry.metadata().map(|m| m.len()).unwrap_or(0);
+        let len = chunk_entry.metadata().map_or(0, |m| m.len());
         existing.push((name, chunk_index, len));
         count += 1;
         bytes = bytes.saturating_add(len);

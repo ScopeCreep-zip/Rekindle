@@ -289,17 +289,15 @@ impl FriendListView {
         let nickname = friend
             .nickname
             .as_ref()
-            .map(|n| format!(" ({})", helpers::sanitize_for_display(n)))
-            .unwrap_or_default();
+            .map_or_default(|n| format!(" ({})", helpers::sanitize_for_display(n)));
         let last_seen = friend
             .last_seen_at
             .and_then(|ms| u64::try_from(ms).ok())
-            .map(|ms| {
+            .map_or_default(|ms| {
                 let now_ms = rekindle_utils::timestamp_ms();
                 let elapsed = std::time::Duration::from_millis(now_ms.saturating_sub(ms));
                 format!("  {}", helpers::format_duration_ago(elapsed))
-            })
-            .unwrap_or_default();
+            });
         let pending = if friend.identity_pin_mismatch {
             // A trust alert (plan E2.4, B3): nothing is sent to them.
             " [identity key mismatch]"
@@ -312,11 +310,9 @@ impl FriendListView {
         } else {
             ""
         };
-        let playing = friend
-            .game_info
-            .as_ref()
-            .map(|g| format!("  playing {}", helpers::sanitize_for_display(&g.game_name)))
-            .unwrap_or_default();
+        let playing = friend.game_info.as_ref().map_or_default(|g| {
+            format!("  playing {}", helpers::sanitize_for_display(&g.game_name))
+        });
         ListItem::new(Line::from(vec![
             Span::raw(format!("   {glyph} {text_label} ")),
             Span::styled(format!("{name}{nickname}"), Style::new().bold()),

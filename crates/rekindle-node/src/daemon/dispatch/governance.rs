@@ -18,13 +18,12 @@ pub(crate) fn role_displays(
 ) -> Vec<rekindle_types::display::RoleDisplay> {
     ctx.communities
         .governance_state(community_id)
-        .map(|g| {
+        .map_or_default(|g| {
             crate::host::adapters::governance::role_ops::role_displays(
                 &g,
                 ctx.skin.grounds.get().as_deref(),
             )
         })
-        .unwrap_or_default()
 }
 
 /// A role id from a request: the full 16 bytes as hex (plan E3.2 S9).

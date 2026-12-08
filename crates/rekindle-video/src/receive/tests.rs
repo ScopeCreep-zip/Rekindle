@@ -105,12 +105,14 @@ fn forged_fragment_signature_is_dropped_before_reassembly() {
     let (sender_hex, payload) = signed_fragment(&deps, &[9u8; 32], true);
     handle_video_payload(&deps, &reassembly, "c1", &sender_hex, payload, 0);
     let calls = deps.calls.lock();
-    assert!(
-        calls.events.is_empty(),
+    assert_eq!(
+        calls.events.len(),
+        0,
         "forged fragment signature must never produce an event"
     );
-    assert!(
-        calls.key_requests.is_empty(),
+    assert_eq!(
+        calls.key_requests.len(),
+        0,
         "forged fragments must not trigger key requests either"
     );
 }
@@ -125,7 +127,7 @@ fn mismatched_sender_pseudonym_is_dropped() {
     let (_real_sender, payload) = signed_fragment(&deps, &[9u8; 32], false);
     let other_sender = hex::encode([8u8; 32]);
     handle_video_payload(&deps, &reassembly, "c1", &other_sender, payload, 0);
-    assert!(deps.calls.lock().events.is_empty());
+    assert_eq!(deps.calls.lock().events.len(), 0);
 }
 
 #[test]
@@ -222,8 +224,9 @@ fn payload_for_other_channel_is_dropped() {
         },
         0,
     );
-    assert!(
-        deps.calls.lock().events.is_empty(),
+    assert_eq!(
+        deps.calls.lock().events.len(),
+        0,
         "payload for a channel we're not in must not produce events"
     );
 }
@@ -250,8 +253,9 @@ fn payload_with_no_active_session_is_dropped() {
         },
         0,
     );
-    assert!(
-        deps.calls.lock().events.is_empty(),
+    assert_eq!(
+        deps.calls.lock().events.len(),
+        0,
         "no active session means no video consumption"
     );
 }
@@ -280,8 +284,9 @@ fn fragment_for_other_channel_never_reaches_reassembly() {
         }),
         0,
     );
-    assert!(
-        deps.calls.lock().events.is_empty(),
+    assert_eq!(
+        deps.calls.lock().events.len(),
+        0,
         "single-fragment frame for another channel must not be reassembled or emitted"
     );
 }

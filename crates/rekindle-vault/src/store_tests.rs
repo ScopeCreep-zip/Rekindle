@@ -1,6 +1,24 @@
 use super::*;
 use tempfile::TempDir;
 
+#[test]
+fn opens_an_entry_encrypted_with_aes_gcm_0_10() {
+    // Ciphertext plus tag produced by the previous provider from these inputs.
+    let ciphertext = [
+        0x16, 0xa7, 0x95, 0x02, 0x09, 0xb2, 0xc2, 0xc7, 0xdf, 0xbc, 0x6d, 0xb9, 0x45, 0x2c, 0x96,
+        0xea, 0x64, 0xd5, 0x17, 0xcc, 0x6d, 0xa2, 0xf6, 0x9c, 0x0e, 0xa7, 0x2d, 0x38, 0x83, 0x9c,
+        0xb5, 0xa2, 0xc9, 0x3b,
+    ];
+    let opened = open_aes_gcm(
+        &[0x31; 32],
+        b"legacy vault namespace and key",
+        &[0x42; 12],
+        &ciphertext,
+    )
+    .unwrap();
+    assert_eq!(opened.as_slice(), b"legacy vault entry");
+}
+
 fn fresh_path() -> (TempDir, PathBuf) {
     let dir = TempDir::new().unwrap();
     let path = dir.path().join("alice.vault");

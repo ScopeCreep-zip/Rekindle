@@ -304,7 +304,7 @@ async fn pinned(ctx: &DaemonContext, anchor: &str) -> Result<InfoviewSection, Ip
             Err(e) => return Err(runtime_refused(&e, "channel pins")),
         }
     }
-    pins.sort_by(|a, b| b.pinned_at.cmp(&a.pinned_at));
+    pins.sort_by_key(|row| std::cmp::Reverse(row.pinned_at));
     pins.truncate(PINS);
     Ok(InfoviewSection::Pinned { pins })
 }

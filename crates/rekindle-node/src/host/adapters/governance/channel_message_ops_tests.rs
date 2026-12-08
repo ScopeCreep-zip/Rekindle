@@ -172,7 +172,7 @@ fn every_reader_applies_a_delete_of_a_lower_authors_post_to_that_author_only() {
 fn no_reader_applies_a_delete_of_a_higher_authors_post() {
     use super::super::channel_messages::removed_by;
     let state = merged_delete(1);
-    assert!(state.admin_deletes.is_empty(), "M1: the merge refuses it");
+    assert_eq!(state.admin_deletes.len(), 0, "M1: the merge refuses it");
     let channel = MODERATED_CHANNEL.to_hex();
     assert_eq!(
         removed_by(&state, &channel, REMOVED_POST, &hex::encode(key(1).0)),

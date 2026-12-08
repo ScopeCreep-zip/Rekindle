@@ -18,10 +18,10 @@ fn a_held_review_keeps_its_publication_id_until_consumed() {
         ids(&gate.held_reviews(&ME, 0)),
         vec![(first.intent_id, first.intent_id)]
     );
-    assert!(gate.held_reviews(&who(2), 0).is_empty(), "another owner's");
+    assert_eq!(gate.held_reviews(&who(2), 0).len(), 0, "another owner's");
     assert!(!gate.holds_review(first.intent_id, first.intent_id, &who(2), 0));
     assert!(!gate.holds_review(first.intent_id, first.intent_id, &ME, 10));
-    assert!(gate.held_reviews(&ME, 10).is_empty(), "expired");
+    assert_eq!(gate.held_reviews(&ME, 10).len(), 0, "expired");
 
     let mut changed = initial;
     changed.facts = vec![Fact::MessagesDeleted { count: 11 }];
@@ -54,13 +54,13 @@ fn a_held_review_keeps_its_publication_id_until_consumed() {
         ),
         Ok(Gate::Run("original"))
     ));
-    assert!(gate.held_reviews(&ME, 2).is_empty(), "committed");
+    assert_eq!(gate.held_reviews(&ME, 2).len(), 0, "committed");
 
     let cancelled = gate
         .hold(ME, changed.clone(), "cancel", None, 10, 2)
         .unwrap();
     gate.cancel(cancelled.intent_id, &ME).unwrap();
-    assert!(gate.held_reviews(&ME, 2).is_empty(), "cancelled");
+    assert_eq!(gate.held_reviews(&ME, 2).len(), 0, "cancelled");
 
     gate.hold(ME, changed.clone(), "replace", None, 10, 2)
         .unwrap();

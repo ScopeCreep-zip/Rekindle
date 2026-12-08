@@ -4,6 +4,9 @@ pub mod random;
 pub mod text;
 pub mod time;
 
+#[cfg(target_os = "linux")]
+pub mod process_limits;
+
 #[cfg(feature = "retry")]
 pub mod retry;
 

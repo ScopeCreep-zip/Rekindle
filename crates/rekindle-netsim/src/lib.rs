@@ -22,6 +22,7 @@
 mod attach;
 mod busy;
 mod clock;
+mod fault_state;
 mod faults;
 mod flight;
 mod idle;
@@ -59,7 +60,7 @@ use std::sync::Arc;
 use rekindle_records::port::{PortEvent, PortSet, RecordValue};
 use tokio::sync::mpsc;
 
-pub use attach::ATTACH_STEP;
+pub use attach::{ATTACH_STEP, READY_ROUND_TRIP};
 pub use busy::{db_call, db_queued, on_sim_thread, DbCall};
 pub use clock::{SimClock, SimRandom, SIM_EPOCH_MS};
 pub use faults::{Fault, Records, Writes};
@@ -173,6 +174,7 @@ impl Netsim {
                 index,
                 Arc::clone(&self.net),
                 Arc::clone(rng),
+                Arc::new(SimRandom::new(self.seed ^ 0x6468_745f_7772_6974, index)),
             )),
             routes: Arc::new(FakeRoutes::new(index, Arc::clone(&self.net), own)),
             messages: Arc::new(FakeMessages::new(index, Arc::clone(&self.net))),
@@ -449,3 +451,6 @@ async fn settle(net: &Network) {
         }
     }
 }
+
+#[cfg(test)]
+mod write_cover_tests;

@@ -18,6 +18,29 @@ pub(crate) async fn own_blob(node: &Node) -> Vec<u8> {
     node.ports.routes.available_own(RouteClass::General).await
 }
 
+/// A process restart keeps the DHT but drops the old route table before
+/// bringing up the new node. A replacement must have a fresh identity.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn restart_discards_saved_routes_and_allocates_fresh_ids() {
+    let (sim, nodes) = Netsim::nodes(2, 27);
+    let _pump = sim.start();
+    let old = own_blob(&nodes[0]).await;
+    let peer = own_blob(&nodes[1]).await;
+    assert!(live(&sim, &old));
+
+    sim.terminate_node(0);
+    assert!(live(&sim, &old), "the model kept the saved route");
+    let restarted = sim.start_node(0);
+    assert!(
+        !live(&sim, &old),
+        "the restarted node purges its saved routes"
+    );
+    assert!(live(&sim, &peer), "the peer's store belongs to the peer");
+    let fresh = own_blob(&restarted).await;
+    assert_ne!(fresh, old);
+    assert!(live(&sim, &fresh));
+}
+
 /// A dead route's blob still imports, and a message sent to it is lost
 /// without an error; the importer hears nothing of the death.
 #[tokio::test(flavor = "current_thread", start_paused = true)]
@@ -343,7 +366,7 @@ async fn a_silent_death_ends_by_release_or_by_tests_once_the_network_is_proven()
     );
     let media_id = crate::routes::route_id(&media).unwrap();
     nodes[0].ports.routes.release_own_class(RouteClass::Media);
-    tokio::time::sleep(Duration::from_secs(2)).await;
+    tokio::time::sleep(rekindle_types::config::RETIRED_ROUTE_DRAIN + Duration::from_secs(2)).await;
     assert!(
         !sim.net.inner.lock().faults.loopback.contains_key(&media_id),
         "a released silent route leaves no run"
@@ -440,14 +463,18 @@ async fn an_importer_hears_dead_remote_once_the_owner_releases_the_route() {
     attached(&mut nodes[0]).await;
     attached(&mut nodes[1]).await;
     let target = nodes[0].ports.routes.import(&blob).unwrap();
-    assert!(
+    assert_eq!(
         dead_remote_within(&mut nodes[0], Duration::from_secs(90))
             .await
-            .is_empty(),
+            .len(),
+        0,
         "a live route passes its tests"
     );
     nodes[1].ports.routes.release_own_class(RouteClass::General);
-    let cadence = crate::loopback::ROUTE_MIN_IDLE + crate::RPC_TIMEOUT + Duration::from_secs(2);
+    let cadence = rekindle_types::config::RETIRED_ROUTE_DRAIN
+        + crate::loopback::ROUTE_MIN_IDLE
+        + crate::RPC_TIMEOUT
+        + Duration::from_secs(2);
     assert_eq!(
         dead_remote_within(&mut nodes[0], cadence).await,
         vec![target.as_str().to_string()]
@@ -477,10 +504,11 @@ async fn an_outside_dead_route_is_released_by_its_importer_but_not_while_blame_i
         node: 1,
         class: RouteClass::General,
     });
-    assert!(
+    assert_eq!(
         dead_remote_within(&mut nodes[0], Duration::from_secs(120))
             .await
-            .is_empty(),
+            .len(),
+        0,
         "deferred while the importer's blame is suppressed"
     );
     assert!(live(&sim, &blob), "the owner still holds it");

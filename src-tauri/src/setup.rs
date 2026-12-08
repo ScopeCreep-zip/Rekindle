@@ -213,7 +213,7 @@ pub fn run(app: &tauri::App, state: &SharedState) -> Result<(), Box<dyn std::err
             }
             Err(e) => {
                 tracing::error!(error = %e, "failed to start Veilid node at app startup");
-                exit_with_error(&app_handle_clone, &e);
+                exit_with_error(&app_handle_clone, &e.to_string());
             }
         }
     });

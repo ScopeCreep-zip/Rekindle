@@ -64,7 +64,10 @@ async fn one_changed_subkey_carries_its_value_stored_before_the_report() {
     assert!(b.watch(&key, None, None, None).await.unwrap());
     // The establishing inspection runs at the watch's first tick (it finds
     // nothing newer), before the writes land.
-    assert!(tick(&sim, &mut nodes, 1).await.is_empty());
+    assert_eq!(
+        tick(&sim, &mut nodes, 1).await,
+        [] as [rekindle_records::port::ValueChange; 0]
+    );
     a.set(&key, 2, b"news".to_vec(), None).await.unwrap();
     let heard = tick(&sim, &mut nodes, 1).await;
     let first = heard.first().expect("a change");
@@ -77,7 +80,10 @@ async fn one_changed_subkey_carries_its_value_stored_before_the_report() {
     assert_eq!(heard.len(), 1, "{heard:?}");
     // A same-data re-push stores nothing and marks nothing.
     a.set(&key, 2, b"news".to_vec(), None).await.unwrap();
-    assert!(tick(&sim, &mut nodes, 1).await.is_empty());
+    assert_eq!(
+        tick(&sim, &mut nodes, 1).await,
+        [] as [rekindle_records::port::ValueChange; 0]
+    );
 }
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]
@@ -87,14 +93,17 @@ async fn several_changed_subkeys_are_a_range_with_no_value() {
     b.watch(&key, None, None, None).await.unwrap();
     // The establishing inspection runs at the watch's first tick (it finds
     // nothing newer), before the writes land.
-    assert!(tick(&sim, &mut nodes, 1).await.is_empty());
+    assert_eq!(
+        tick(&sim, &mut nodes, 1).await,
+        [] as [rekindle_records::port::ValueChange; 0]
+    );
     a.set(&key, 1, b"x".to_vec(), None).await.unwrap();
     a.set(&key, 3, b"y".to_vec(), None).await.unwrap();
     // A set returns at consensus; its RPCs still in flight land after
     // (`records/fanout.rs`, 0.5.8 `fanout_call.rs:466-471,624-626`).
     tokio::time::sleep(crate::latency::SET_RPC.max).await;
     let heard = tick(&sim, &mut nodes, 1).await;
-    assert!(!heard.is_empty());
+    assert_ne!(heard, [] as [rekindle_records::port::ValueChange; 0]);
     for change in &heard {
         assert_eq!(
             (change.subkeys.as_slice(), &change.value),
@@ -271,7 +280,10 @@ async fn expiration_is_checked_clamped_and_ends_the_watch() {
     assert_eq!(err.unwrap_err().kind, DhtErrorKind::InvalidArgument);
     let at = sim.net.now_us() + 20_000_000;
     assert!(b.watch(&key, None, Some(at), None).await.unwrap());
-    assert!(tick(&sim, &mut nodes, 1).await.is_empty());
+    assert_eq!(
+        tick(&sim, &mut nodes, 1).await,
+        [] as [rekindle_records::port::ValueChange; 0]
+    );
     tokio::time::advance(Duration::from_secs(20)).await;
     let heard = tick(&sim, &mut nodes, 1).await;
     assert!(heard.len() == 1 && dead(&heard[0]), "{heard:?}");
@@ -308,7 +320,10 @@ async fn death_is_empty_subkeys_count_zero_no_value() {
     b.watch(&key, None, None, None).await.unwrap();
     sim.net.inner.lock().faults.detached.insert(1);
     a.set(&key, 1, b"z".to_vec(), None).await.unwrap();
-    assert!(tick(&sim, &mut nodes, 1).await.is_empty());
+    assert_eq!(
+        tick(&sim, &mut nodes, 1).await,
+        [] as [rekindle_records::port::ValueChange; 0]
+    );
 }
 
 /// What node `i`'s trace gained since it held `from` entries.
@@ -376,10 +391,16 @@ async fn a_watch_cancelled_offline_dies_back_online() {
     let (sim, mut nodes) = Netsim::nodes(2, 19);
     let (key, _a, b) = seeded(&sim, &nodes).await;
     b.watch(&key, Some(&[1]), None, None).await.unwrap();
-    assert!(tick(&sim, &mut nodes, 1).await.is_empty());
+    assert_eq!(
+        tick(&sim, &mut nodes, 1).await,
+        [] as [rekindle_records::port::ValueChange; 0]
+    );
     sim.net.inner.lock().faults.dht_offline.insert(1);
     assert!(!b.cancel_watch(&key, Some(&[1])).await.unwrap());
-    assert!(tick(&sim, &mut nodes, 1).await.is_empty());
+    assert_eq!(
+        tick(&sim, &mut nodes, 1).await,
+        [] as [rekindle_records::port::ValueChange; 0]
+    );
     {
         let inner = sim.net.inner.lock();
         assert!(!crate::network::Network::watch_work(

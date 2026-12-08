@@ -10,8 +10,18 @@ use std::process::ExitCode;
 
 use clap::Parser;
 
+fn main() -> ExitCode {
+    #[cfg(target_os = "linux")]
+    if let Err(error) = rekindle_utils::process_limits::cap_descriptors_below_fd_setsize() {
+        return fail(&anyhow::anyhow!(
+            "cannot bound file descriptors for libdbus: {error}"
+        ));
+    }
+    start()
+}
+
 #[tokio::main]
-async fn main() -> ExitCode {
+async fn start() -> ExitCode {
     // Before anything holds a secret (plan E7.1, roadmap 5.1).
     if let Err(e) = rekindle_node::host::hardening::forbid_core_dumps() {
         return fail(&anyhow::anyhow!("cannot forbid core dumps: {e}"));
@@ -70,7 +80,7 @@ async fn run() -> anyhow::Result<rekindle_node::daemon::shutdown::ExitReason> {
 
 /// Report a fatal error on stderr — the one channel a supervisor or the
 /// launching `rekindle node start` sees — and exit non-zero: `EX_CONFIG`
-/// for a fault a restart cannot fix, 1 otherwise.
+/// for a config fault, a dedicated status for the route purge, 1 otherwise.
 fn fail(error: &anyhow::Error) -> ExitCode {
     // A closed stderr leaves nothing else to report to.
     let _ = writeln!(std::io::stderr(), "rekindled: {error:#}");
@@ -79,6 +89,13 @@ fn fail(error: &anyhow::Error) -> ExitCode {
         .is_some()
     {
         ExitCode::from(rekindle_node::host::ConfigFault::EXIT_CODE)
+    } else if matches!(
+        error.downcast_ref::<rekindle_transport::error::TransportError>(),
+        Some(rekindle_transport::error::TransportError::RoutePurgeFailed(
+            _
+        ))
+    ) {
+        ExitCode::from(rekindle_types::error::RoutePurgeFailed::DAEMON_EXIT_CODE)
     } else {
         ExitCode::FAILURE
     }

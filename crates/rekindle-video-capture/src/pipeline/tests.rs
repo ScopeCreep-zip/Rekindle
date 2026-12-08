@@ -267,7 +267,7 @@ fn constraints_land_the_dell_on_a_mode_it_supports() {
         device.intersect_with_mode(&constraints, gst::CapsIntersectMode::First),
         constraints.intersect_with_mode(&device, gst::CapsIntersectMode::First),
     ] {
-        assert!(!allowed.is_empty());
+        assert_ne!(allowed.len(), 0);
         let fixed = avf_fixate(allowed);
         let s = fixed.structure(0).unwrap();
         assert!(!fixed.features(0).unwrap().is_any());

@@ -270,5 +270,5 @@ fn a_pseudonym_signed_op_is_effective() {
     let set = [c0.clone(), renamed.clone()];
     let out = merge_outcome(&cert(&pk(1), AdmissionMode::Open), &set);
     assert!(out.applied.contains(&renamed.hash()));
-    assert!(out.pending.is_empty());
+    assert_eq!(out.pending.len(), 0);
 }

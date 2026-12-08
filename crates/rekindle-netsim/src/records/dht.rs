@@ -55,7 +55,6 @@ pub(crate) mod transaction;
 mod write;
 
 use rekindle_secrets::record_writer::RecordWriterSecret;
-use std::num::NonZeroUsize;
 use std::{collections::BTreeSet, sync::Arc};
 
 use rekindle_records::port::{
@@ -306,11 +305,11 @@ impl DhtBackend for SimDht {
         owner: Option<&WriterKey>,
     ) -> Result<RecordDescriptor, DhtCallError> {
         // Local: no fanout and no online check (`create_record.rs`).
-        let _slot = self
+        let delay = self
             .net
             .latency
-            .dht(self.node, latency::CREATE, "", &[])
-            .await;
+            .draw_op(self.node, latency::CREATE, "", &[]);
+        tokio::time::sleep(delay).await;
         super::validate_schema(schema)
             .map_err(|m| error(DhtErrorKind::InvalidArgument, format!("schema: {m}")))?;
         let count = schema.subkey_count();
@@ -390,16 +389,32 @@ impl DhtBackend for SimDht {
             return Ok(local);
         }
         self.net.count_app_get(self.node, key, subkey);
+        if self
+            .net
+            .inner
+            .lock()
+            .faults
+            .evicted_gets
+            .remove(&(self.node, key.to_owned()))
+        {
+            return Err(error(
+                DhtErrorKind::LocalRouteLost,
+                "Internal: safety route not in cache",
+            ));
+        }
         let span = || self.read_span(key, Some(&[subkey]));
         let _slot = self.network(span, key, &[subkey]).await?;
         let mut inner = self.net.inner.lock();
-        let at = (self.node, key.to_owned(), subkey);
-        if let Some(mut lagging) = inner.faults.lagging_gets.remove(&at) {
-            let value = lagging.value.clone();
-            if let Some(remaining) = NonZeroUsize::new(lagging.remaining.get() - 1) {
-                lagging.remaining = remaining;
-                inner.faults.lagging_gets.insert(at, lagging);
-            }
+        #[cfg(test)]
+        if force_refresh
+            && matches!(
+                inner.nodes[self.node].write_fault,
+                Some(crate::write_cover_tests::WriteFault::LoseAllReplies)
+            )
+        {
+            return Err(error(DhtErrorKind::Timeout, "verification reply lost"));
+        }
+        if let Some(value) = inner.faults.take_lagging_get(self.node, key, subkey) {
             return Ok(local
                 .into_iter()
                 .chain([value])

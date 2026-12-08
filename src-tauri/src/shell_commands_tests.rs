@@ -30,7 +30,7 @@ fn every_command_is_in_exactly_one_table() {
             command.name()
         );
     }
-    assert!(seen.is_empty(), "not registered in invoke.rs: {seen:?}");
+    assert_eq!(seen.len(), 0, "not registered in invoke.rs: {seen:?}");
 
     for (command, HostCall::Request(request)) in HOST_CALLS {
         assert!(

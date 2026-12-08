@@ -155,8 +155,9 @@ fn a_merged_leave_of_another_member_is_the_one_departure_rotated() {
         names,
         names,
     );
-    assert!(
-        departures_to_rotate(&own, Some(&key(1))).is_empty(),
+    assert_eq!(
+        departures_to_rotate(&own, Some(&key(1))).len(),
+        0,
         "our own leave rotates nothing of ours"
     );
     let join = member_transitions(
@@ -166,7 +167,7 @@ fn a_merged_leave_of_another_member_is_the_one_departure_rotated() {
         names,
         names,
     );
-    assert!(departures_to_rotate(&join, Some(&key(2))).is_empty());
+    assert_eq!(departures_to_rotate(&join, Some(&key(2))).len(), 0);
 }
 
 #[test]
@@ -210,7 +211,7 @@ fn a_departure_learnt_in_catch_up_of_a_member_never_shown_announces_nothing() {
     let prev = with(&[1]);
     let mut next = with(&[1]);
     next.op_log_records.insert(key(2), "log".into());
-    assert!(transitions(&prev, &next, None) == json(Vec::new()));
+    assert_eq!(transitions(&prev, &next, None), json(Vec::new()));
 }
 
 /// Plan E3.2 S9: a joiner first held pending under `ApprovalRequired` is

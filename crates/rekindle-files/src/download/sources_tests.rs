@@ -190,8 +190,9 @@ async fn the_attempt_fails_cleanly_when_every_source_fails() {
         "{err:?}"
     );
     assert_eq!(deps.calls.lock().app_calls.len(), 2, "every source asked");
-    assert!(
-        deps.calls.lock().posts_queued.is_empty(),
+    assert_eq!(
+        deps.calls.lock().posts_queued.len(),
+        0,
         "nothing advertised"
     );
 }

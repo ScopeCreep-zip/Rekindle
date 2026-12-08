@@ -38,32 +38,14 @@ unsound = "all"
 # dependency-audit.md), review by 2027-02-20, or as soon as a compatible
 # patched release exists, whichever comes first.
 ignore = [
-    # glib 0.18.5 (Linux only, via gtk/webkit2gtk 0.18 <- tauri/wry/tao).
-    # Affected: `glib::VariantStrIter` (Variant::array_iter_str). Not
-    # reachable: no crate in our tree calls it (grep of gtk 0.18.2, gio
-    # 0.18.4, gdk 0.18.2, webkit2gtk 2.0.2 sources: only glib itself
-    # defines it); our only glib use is `Cast` in src-tauri/src/platform.rs.
-    # Fixed in glib 0.20, which tauri's GTK 3 stack cannot take.
-    # Re-checked 2026-11-27 (GHSA-wrw7-89jp-8q8g): no call to
-    # `array_iter_str`/`VariantStrIter` in gtk 0.18, gio 0.18, gdk 0.18,
-    # webkit2gtk 2, tao, wry, muda or our crates (src-tauri/src/platform.rs:168
-    # imports only `Cast`).
-    { id = "RUSTSEC-2024-0429", reason = "glib: VariantStrIter is never called in our tree; gtk-rs 0.18 is pinned by tauri/wry's GTK 3 stack (review by 2027-02-20)" },
-    # curve25519-dalek, both copies. RUSTSEC-2026-0620 (2026-11-29): incorrect scalar multiplication on
-    # the AVX-512 backend only. Not reachable in either copy, per the advisory's own table:
-    # - 5.0.0 (veilid-core-optimized -> ed25519-dalek 3, x25519-dalek 3, hpke; exactly the version
-    #   Veilid's own Cargo.lock at the pinned fork rev e1158844 ships, kept as Veilid has it, ADR 0017):
-    #   AVX-512 needs --cfg curve25519_dalek_backend="avx512" or target_feature=+avx512ifma,+avx512vl /
-    #   target-cpu=native;
-    # - 4.1.3 (ed25519-dalek 2.2 <- rekindle-crypto, -secrets, -protocol, -transport, -voice, -desktop;
-    #   snow 0.10 <- rekindle-ipc, -node; x25519-dalek 2.0.1): AVX-512 needs a NIGHTLY build with runtime
-    #   avx512ifma/avx512vl selection.
-    # We build on stable 1.92.0 (rust-toolchain.toml) and set no backend cfg, target_feature or target-cpu
-    # (Cargo.toml, .cargo/config.toml, CI workflows), so the serial/AVX2 backends are used; x25519's
-    # x-only multiplication is unaffected per the advisory. 4.x has no patched release. Cleared when our
-    # crates align on Veilid's own versions (ed25519-dalek 3.0.0 / x25519-dalek 3.0.0 / curve25519-dalek
-    # from Veilid's lock) and Veilid's pin moves to a patched curve25519-dalek: plan items.
-    { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek AVX-512 backend only: 5.0.0 (Veilid's locked version, kept as Veilid ships it) needs the avx512 cfg or target features, 4.1.3 needs nightly runtime selection; we build on stable 1.92 with neither (review by 2027-02-20)" },
+    { id = "RUSTSEC-2026-0382", reason = "rustls-webpki 0.103.15: stock Veilid WSS is disabled; the preview client uses webpki-roots 1.0.12, which excludes the emSign ECC Root CA - G3 trust anchor (review by 2027-02-20)" },
+    { id = "RUSTSEC-2026-0349", reason = "rustls 0.23.43: stock Veilid WSS is disabled; the preview client uses the ring provider with classical key exchange, so no hybrid share can be downgraded (review by 2027-02-20)" },
+    { id = "RUSTSEC-2026-0348", reason = "rustls 0.23.43: rustls/brotli is not enabled; the preview client enables Brotli for HTTP bodies only (review by 2027-02-20)" },
+    { id = "RUSTSEC-2026-0346", reason = "rustls 0.23.43: neither the preview client nor stock Veilid formats client session values; their HTTP and transport error logs contain no ClientSessionValue debug output (review by 2027-02-20)" },
+    { id = "RUSTSEC-2026-0285", reason = "rustls 0.23.43: stock Veilid disables WSS by default; preview TLS still authenticates the full transcript, though an authenticated origin can send a misframed handshake (review by 2027-02-20)" },
+    { id = "RUSTSEC-2026-0385", reason = "ctutils 0.4.2: AES-GCM verifies byte-slice tags through CtEq, not mask generation or u128 compares; the project targets 64-bit platforms and does not call these mask methods directly (review by 2027-02-20)" },
+    { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek 5.0.0: released x86 builds use the default AVX2/serial selection and neither AVX-512 target flags nor the AVX-512 cfg; other targets cannot compile that backend (review by 2027-02-20)" },
+    { crate = "chacha20@0.10.1", reason = "Veilid 0.5.8 packaged lock; x86 and x86_64 compile the software backend, excluding the SSE2 backend with the SSE4.1 instruction (review by 2027-03-01)" },
     # pin-project-lite 0.2.17: yanked, no advisory. 0.2.19 (2026-12-02) made its macro reject four
     # kinds of invalid pin_project! input and every release to 0.2.18 was yanked; valid input expands
     # identically. No Rekindle crate uses pin_project!; async-lock rwlock/raw.rs, the one dependency
@@ -83,7 +65,7 @@ ignore = [
     # 0.1.0) is gone: ratatui-core 0.1.2 takes lru 0.18.5 (patched >= 0.18.2).
     { id = "RUSTSEC-2026-0253", reason = "lru 0.7.8 via reed-solomon-erasure 6.0.0 (latest): key Vec<usize> and value Arc<Matrix> cannot panic on drop and the crate never calls pop (core.rs:349/704/728); no patched release takes lru >= 0.18.2 (review by 2027-02-20)" },
     # libsqlite3-sys 0.37.0 (bundled SQLCipher; via rusqlite 0.39, ours and
-    # veilid-core 0.5.8's keyvaluedb-sqlite -> async-sqlite, ADR 0017).
+    # veilid-core 0.5.8's keyvaluedb-sqlite -> async-sqlite, ADR 0025).
     # SQLite < 3.54.0 can return uninitialized page-cache memory when it
     # opens a database with a sibling -wal of a different page size. We use
     # WAL (rekindle-db/src/open.rs), and exploiting it needs write access to
@@ -103,14 +85,12 @@ ignore = [
     # report now uses postcard, our wire codec), `atty` (clap 3 came only
     # from nnnoiseless's default `bin` CLI feature, now off). Each entry
     # below has no maintained drop-in today; the reason names who pulls it.
-    { id = "RUSTSEC-2026-0150", reason = "audiopus_sys: libopus build crate under opus 0.3 (rekindle-voice, rekindle-files); libopus itself is maintained; advisory is the CMake 4 build break, not a defect in code; replacing the Opus binding is its own media-engine slice (ADR 0015) (review by 2027-02-20)" },
+    # RustSec withdrew RUSTSEC-2024-0410 through RUSTSEC-2024-0420 after
+    # gtk3-rs maintenance resumed. The GTK 3 bindings (gtk 0.19) use glib
+    # 0.22, outside the affected range of RUSTSEC-2024-0429.
     { id = "RUSTSEC-2026-0543", reason = "chrono: our direct use (quiet hours, CLI/TUI/xtask timestamps) moves to a maintained time crate in its own slice with chrono-tz; no safe upgrade exists (review by 2027-02-20)" },
     { id = "RUSTSEC-2026-0555", reason = "chrono-tz: quiet-hours IANA zones in src-tauri; replaced together with chrono in its own slice; no safe upgrade exists (review by 2027-02-20)" },
-    { id = "RUSTSEC-2026-0559", reason = "chrono-tz-build: build-time only, under chrono-tz 0.9; goes with it (review by 2027-02-20)" },
-    { id = "RUSTSEC-2024-0384", reason = "instant: via parking_lot 0.11 <- reed-solomon-erasure 6 (rekindle-video FEC, latest release); on native targets it is std::time::Instant (review by 2027-02-20)" },
-    { id = "RUSTSEC-2024-0436", reason = "paste: build-time proc-macro under veilid-core's pinned tree (netlink, macro_rules_attribute; ADR 0017 forbids bumping it here) (review by 2027-02-20)" },
-    { id = "RUSTSEC-2026-0441", reason = "pin-utils: via futures-util 0.3 (the whole async stack); a one-macro crate with no open defect; goes when futures-util drops it (review by 2027-02-20)" },
-    { id = "RUSTSEC-2024-0370", reason = "proc-macro-error: build-time proc-macro under glib-macros/gtk3-macros 0.18, pinned by tauri/wry's GTK 3 stack (Linux only) (review by 2027-02-20)" },
+    { id = "RUSTSEC-2024-0436", reason = "paste: build-time proc-macro under veilid-core's pinned tree (netlink, macro_rules_attribute; ADR 0025 preserves the packaged lock) (review by 2027-02-20)" },
     { id = "RUSTSEC-2026-0173", reason = "proc-macro-error2: build-time proc-macro under hax-lib-macros <- libcrux-ml-kem 0.0.12 (pinned for RUSTSEC-2026-0212, KAT-tested) (review by 2027-02-20)" },
     { id = "RUSTSEC-2026-0371", reason = "zbus_names: folded into zbus upstream; zbus 5 is ours (os_notify, portal_shortcuts) and notify-rust's/tauri plugins'; all move together on the next zbus release they take (review by 2027-02-20)" },
     { id = "RUSTSEC-2026-0370", reason = "zvariant: folded into zbus upstream; moves with zbus 5 as above (review by 2027-02-20)" },
@@ -286,19 +266,7 @@ skip-tree = [
 unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = [ "https://github.com/rust-lang/crates.io-index" ]
-allow-git = [
-    # Pinned git deps already in Cargo.toml. Keep this list in sync
-    # with `[patch.crates-io]` and any `git = "..."` entries.
-    "https://github.com/mcginty/snow",
-    # veilid-core 0.5.8 + the route drain and route pool fixes (branch
-    # rekindle/v0.5.8-route-pool, rev e1158844), until a Veilid release
-    # carries them (ADR 0017, root Cargo.toml [patch.crates-io]).
-    "https://github.com/radicalkjax/veilid.git",
-    # libdbus-sys at dbus-rs commit dd78d826 (HAVE_POLL in the vendored
-    # build, upstream PR #523) until a release carries it (plan E7.13 W7,
-    # root Cargo.toml [patch.crates-io]).
-    "https://github.com/diwic/dbus-rs",
-]
+allow-git = [  ]
 
 [sources.allow-org]
 # No org-level allowlists. Per-repo allowance is more auditable.

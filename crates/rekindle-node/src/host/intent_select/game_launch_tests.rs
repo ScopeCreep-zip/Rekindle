@@ -313,5 +313,5 @@ async fn installed_games_read_no_steam_library_with_detection_off() {
         .call(move |c| rekindle_db::repo::preferences::set_game_detection_enabled(c, &o, false))
         .await
         .unwrap();
-    assert!(installed(&host).await.is_empty(), "detection off");
+    assert_eq!(installed(&host).await.len(), 0, "detection off");
 }

@@ -39,6 +39,7 @@ pub struct AppState {
     /// into this; receive paths go through existing src-tauri services
     /// until those services migrate flow-by-flow.
     pub transport: Arc<RwLock<Option<Arc<rekindle_transport::TransportNode>>>>,
+    pub(crate) relay_offers: crate::services::relay::offer::RelayOffers,
     /// The unlocked identity's session projection (`host::session`), the
     /// host's own (`HostStores::session`) and the adopted node's. `None`
     /// while locked.
@@ -242,6 +243,7 @@ impl Default for AppState {
             communities: rekindle_node::host::community::new_map(),
             node: Arc::new(RwLock::new(None)),
             transport: Arc::new(RwLock::new(None)),
+            relay_offers: crate::services::relay::offer::RelayOffers::default(),
             transport_session: Arc::new(parking_lot::RwLock::new(None)),
             db: Arc::new(rekindle_db::DbHandle::default()),
             identity_attempts: Arc::new(rekindle_idempotency::attempts::AttemptLimiter::default()),

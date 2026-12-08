@@ -168,6 +168,7 @@ impl DaemonMekAdapter {
 pub async fn run_worker(ctx: Arc<DaemonContext>, mut rx: MekRotationReceiver) {
     tracing::info!("MEK rotation worker started");
     let mut rotated = rotated::RotatedDepartures::default();
+    let mut deliveries = std::collections::BTreeMap::new();
     while let Some(Some(request)) = ctx.shutdown.run_until(rx.recv()).await {
         // A rotation belongs to the unlock that queued it: dropped while
         // locked, and cut off when a lock starts (it needs the signing key).
@@ -184,7 +185,8 @@ pub async fn run_worker(ctx: Arc<DaemonContext>, mut rx: MekRotationReceiver) {
         let community = &request.community_id;
         let outcome = match &request.kind {
             MekRotationKind::Manual { scope } => {
-                rekindle_mek_rotation::rotate_mek_on_request(&adapter, community, *scope).await
+                let tail = deliveries.entry(community.clone()).or_insert(None);
+                queue_manual(adapter, community, *scope, &unlock, tail).await
             }
             MekRotationKind::Kick {
                 kicker_pseudonym_hex,
@@ -200,6 +202,9 @@ pub async fn run_worker(ctx: Arc<DaemonContext>, mut rx: MekRotationReceiver) {
                 target_pseudonym_hex: departed,
                 ..
             } => {
+                if let Some(Some(delivery)) = deliveries.remove(community) {
+                    let _ = delivery.await;
+                }
                 let membership = membership_of(&ctx, community, departed);
                 let generation = rekindle_mek_rotation::ChannelMekCache::current_generation(
                     adapter.cache.as_ref(),
@@ -235,6 +240,35 @@ pub async fn run_worker(ctx: Arc<DaemonContext>, mut rx: MekRotationReceiver) {
         }
     }
     tracing::info!("MEK rotation worker stopped");
+}
+
+/// Queue the governance bump before route resolution or transfer. Keep
+/// transfers ordered independently so a slow peer cannot delay the next
+/// local rotation or let a later generation overtake an earlier transfer.
+async fn queue_manual(
+    adapter: DaemonMekAdapter,
+    community: &str,
+    scope: rekindle_types::channel_keys::KeyScope,
+    unlock: &Arc<rekindle_lifecycle::SessionScope>,
+    tail: &mut Option<tokio::sync::oneshot::Receiver<()>>,
+) -> Result<(), rekindle_mek_rotation::MekRotationError> {
+    let rotation = rekindle_mek_rotation::prepare_manual_rotation(&adapter, community, scope)?;
+    rotation.install(&adapter, community).await?;
+    let previous = tail.take();
+    let (done, completion) = tokio::sync::oneshot::channel();
+    *tail = Some(completion);
+    let community = community.to_owned();
+    unlock.spawn_or_drop("manual MEK delivery", async move {
+        if let Some(previous) = previous {
+            let _ = previous.await;
+        }
+        let result = rotation.distribute(&adapter, &community).await;
+        if let Err(error) = result.and_then(|()| rotation.announce(&adapter, &community)) {
+            tracing::debug!(%community, %error, "manual MEK delivery failed");
+        }
+        let _ = done.send(());
+    });
+    Ok(())
 }
 
 /// Whether `kicker` holds KICK_MEMBERS under the merged governance: gossip

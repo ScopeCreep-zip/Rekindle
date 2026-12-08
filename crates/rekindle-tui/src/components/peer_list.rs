@@ -116,11 +116,7 @@ impl PeerList {
 
             let (glyph, _label) = presence_indicator(&member.status, self.use_unicode);
             let name = helpers::sanitize_for_display(&member.display_name);
-            let role_badge = member
-                .role
-                .as_ref()
-                .map(|r| format!(" [{r}]"))
-                .unwrap_or_default();
+            let role_badge = member.role.as_ref().map_or_default(|r| format!(" [{r}]"));
 
             let key_short = helpers::abbreviate_key(&member.key);
             let line = Line::from(vec![

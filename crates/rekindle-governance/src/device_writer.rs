@@ -61,8 +61,7 @@ pub fn endorse(
 ) -> Result<DeviceEndorsement, DeviceWriteError> {
     // A BTreeSet iterates in the strict ascending order `well_formed` asks.
     let extends: Vec<_> = held
-        .map(MemberDevices::elements)
-        .unwrap_or_default()
+        .map_or_default(MemberDevices::elements)
         .into_iter()
         .collect();
     if extends.len() > MAX_DEVICE_SET_ELEMENTS {
@@ -101,13 +100,10 @@ pub fn endorse_first(
     device_key: [u8; 32],
     record: DeviceRecord,
 ) -> DeviceEndorsement {
-    let above = (prior
-        .map(MemberDevices::elements)
-        .unwrap_or_default()
-        .iter())
-    .map(|e| e.incarnation)
-    .max()
-    .unwrap_or(0);
+    let above = (prior.map_or_default(MemberDevices::elements).iter())
+        .map(|e| e.incarnation)
+        .max()
+        .unwrap_or(0);
     let mut e = DeviceEndorsement {
         device_key,
         incarnation: above + 1,

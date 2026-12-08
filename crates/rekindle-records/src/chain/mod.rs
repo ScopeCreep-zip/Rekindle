@@ -31,6 +31,7 @@ mod logged_tests;
 #[cfg(test)]
 mod mem_port;
 mod page;
+mod reaching;
 mod retirement;
 #[cfg(test)]
 mod tests;
@@ -38,6 +39,7 @@ mod tests;
 pub use create::{create_participant, publish_participant};
 use local::own_head_at;
 pub use local::{local_newest_entry, local_pages_after};
+pub use reaching::{read_log_reaching, read_log_reaching_traced, ReachingRead, GAP_READS};
 pub use rekindle_codec::capnp_codec::chain::PagePointer;
 use rekindle_codec::capnp_codec::chain::{ChainHead, ChainPage};
 use rekindle_types::dht_layout::dm_participant;
@@ -465,50 +467,6 @@ async fn read_unretired(
         last_seq,
         retired_gap: None,
     })
-}
-
-/// Gap reads ([`RecordPort::read_newest_once`]) [`read_log_reaching`] runs
-/// before it leaves a known head unreached.
-pub const GAP_READS: usize = 3;
-
-/// [`read_log_after`] for a reader that knows the chain reaches
-/// `at_least` (a departure recorded that head, plan E3.3 D23): when the read
-/// stops below it, a get having settled on an older head that the closest
-/// replicas still agree on (0.5.8 `get_value.rs:49-88`), the head is read
-/// from the newest value a transaction's node set holds, up to
-/// [`GAP_READS`] times. The read returned can still stop short; the caller
-/// keeps the gap open.
-///
-/// # Errors
-/// As [`read_log_after`]; a failed gap read only counts against the
-/// bound.
-pub async fn read_log_reaching(
-    port: &dyn RecordPort,
-    record: &str,
-    head_subkey: u32,
-    cursor: u64,
-    at_least: u64,
-) -> Result<ChainRead, ChainError> {
-    let read = read_log_after(port, record, head_subkey, cursor).await?;
-    if read.last_seq >= at_least {
-        return Ok(read);
-    }
-    for _ in 0..GAP_READS {
-        let Ok(Some(value)) = port.read_newest_once(record, head_subkey).await else {
-            continue;
-        };
-        let Some(newest) = page::decode_head(&value.data)?.map(|h| h.newest) else {
-            continue;
-        };
-        if newest.last_seq >= at_least {
-            return Ok(ChainRead {
-                last_seq: newest.last_seq,
-                entries: walk_down(port, Some(newest), cursor).await?,
-                retired_gap: None,
-            });
-        }
-    }
-    Ok(read)
 }
 
 /// The entries above `floor`, in sequence order, walking back from

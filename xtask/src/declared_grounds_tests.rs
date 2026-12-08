@@ -51,7 +51,7 @@ fn a_complete_true_map_passes() {
         ),
     ]);
     let problems = compare(&text_token_selectors(&sheets()), &m, &tokens());
-    assert!(problems.is_empty(), "{problems:?}");
+    assert_eq!(problems.len(), 0, "{problems:?}");
 }
 
 #[test]

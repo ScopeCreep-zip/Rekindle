@@ -37,15 +37,13 @@ rustflags = [
     "link-arg=-Wl,-rpath,/Library/Frameworks/GStreamer.framework/Versions/1.0/lib",
 ]
 
+# Veilid locks chacha20 0.10.1. Its SSE2 backend uses an SSE4.1 instruction.
+[target.'cfg(any(target_arch = "x86", target_arch = "x86_64"))']
+rustflags = ["--cfg", 'chacha20_backend="soft"']
+
 [target.x86_64-pc-windows-msvc]
 # Static link the VC runtime to avoid requiring redistributables
 rustflags = ["-C", "target-feature=+crt-static"]
 
 [target.aarch64-pc-windows-msvc]
 rustflags = ["-C", "target-feature=+crt-static"]
-
-[net]
-# The patched veilid-core 0.5.8 (root Cargo.toml [patch.crates-io], branch
-# rekindle/v0.5.8-route-pool at e1158844, ADR 0017) is a private GitHub repository: fetch git dependencies with the git CLI so its
-# credentials (credential helper / gh) are used.
-git-fetch-with-cli = true

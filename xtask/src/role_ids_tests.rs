@@ -34,7 +34,7 @@ fn allows_reads_wire_fields_and_derived_names() {
                 view
             }
         "#;
-    assert!(scan("f.rs", ok).is_empty(), "{:?}", scan("f.rs", ok));
+    assert_eq!(scan("f.rs", ok).len(), 0, "{:?}", scan("f.rs", ok));
     assert!(!names_role_column("member_role_ids"));
     assert!(!names_role_column("role_ids_of"));
     assert!(names_role_column("SET my_role_ids = ?1"));

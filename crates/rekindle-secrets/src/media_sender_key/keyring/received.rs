@@ -76,8 +76,8 @@ impl Received {
     ) -> Result<Vec<Candidate>, MissingKey> {
         let keys = self.by_sender.get(sender);
         let mut held: Vec<&(u64, Zeroizing<[u8; 32]>)> =
-            keys.map(|k| k.iter().collect()).unwrap_or_default();
-        held.sort_by(|a, b| b.0.cmp(&a.0));
+            keys.map_or_default(|k| k.iter().collect());
+        held.sort_by_key(|a| std::cmp::Reverse(a.0));
         let mut seen = HashSet::new();
         let mut out = Vec::new();
         for (index, _) in &held {

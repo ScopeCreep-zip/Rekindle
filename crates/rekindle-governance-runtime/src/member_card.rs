@@ -25,6 +25,7 @@ use rekindle_codec::member_record::{
 };
 use rekindle_governance::device_judge::{judge_key, KeyJudgement, KeyRefusal};
 use rekindle_governance::state::GovernanceState;
+use rekindle_records::lease::LeaseId;
 use rekindle_records::port::{OpenIntent, RecordPort, RecordValue, SetOutcome};
 use rekindle_secrets::ed25519_dalek::SigningKey;
 use rekindle_types::dht_layout::member_record;
@@ -60,7 +61,7 @@ pub struct OwnRecord<'a> {
 }
 
 impl OwnRecord<'_> {
-    fn scope(&self) -> RecordScope<'_> {
+    pub(crate) fn scope(&self) -> RecordScope<'_> {
         RecordScope {
             community_id: self.community_id,
             member_record: self.record,
@@ -97,7 +98,7 @@ pub struct OwnCardText {
 }
 
 /// Our card: `text` and the HPKE key, cross-signed.
-fn own_card(text: &OwnCardText, hpke_secret: &[u8; 32]) -> MemberCard {
+pub(super) fn own_card(text: &OwnCardText, hpke_secret: &[u8; 32]) -> MemberCard {
     MemberCard {
         display_name: text.display_name.clone(),
         bio: None,
@@ -176,16 +177,7 @@ async fn write_subkey_seq(
     };
     let stored = match written {
         Ok(SetOutcome::Landed | SetOutcome::Unchanged) => {
-            match port.get(lease, subkey, false).await {
-                Ok(Some(value)) if value.data == expected => Ok(u64::from(value.seq)),
-                Ok(Some(value)) => Err(SubkeyWriteError::Superseded(value)),
-                Ok(None) => Err(SubkeyWriteError::Failed(format!(
-                    "member record subkey {subkey} not in the local copy"
-                ))),
-                Err(error) => Err(SubkeyWriteError::Failed(format!(
-                    "read back member record subkey {subkey}: {error}"
-                ))),
-            }
+            read_written_subkey(port, lease, subkey, &expected).await
         }
         Ok(SetOutcome::Superseded(value)) => Err(SubkeyWriteError::Superseded(value)),
         Ok(other) => Err(SubkeyWriteError::Failed(format!(
@@ -197,6 +189,24 @@ async fn write_subkey_seq(
     };
     port.release(lease).await;
     stored
+}
+
+async fn read_written_subkey(
+    port: &dyn RecordPort,
+    lease: LeaseId,
+    subkey: u32,
+    expected: &[u8],
+) -> Result<u64, SubkeyWriteError> {
+    match port.get(lease, subkey, false).await {
+        Ok(Some(value)) if value.data == expected => Ok(u64::from(value.seq)),
+        Ok(Some(value)) => Err(SubkeyWriteError::Superseded(value)),
+        Ok(None) => Err(SubkeyWriteError::Failed(format!(
+            "member record subkey {subkey} not in the local copy"
+        ))),
+        Err(error) => Err(SubkeyWriteError::Failed(format!(
+            "read back member record subkey {subkey}: {error}"
+        ))),
+    }
 }
 
 /// Write our card (`M`/0) saying `text`.
@@ -225,14 +235,9 @@ pub async fn write_beat(
     own: &OwnRecord<'_>,
     profile: &OwnProfile,
 ) -> Result<(), String> {
-    let beat = OwnBeat {
-        seq: profile.beat_seq,
-        state: profile.status.into(),
-        now_ms: profile.now_ms,
-        voice_channel: None,
-        extras: None,
-    };
-    write_own_beat(port, own, &beat).await.map(drop)
+    write_own_beat(port, own, &first_beat(profile))
+        .await
+        .map(drop)
 }
 
 /// One beat of ours, as the beat engine writes it (plan E3.4 S2).
@@ -258,54 +263,38 @@ pub async fn write_own_beat(
     own: &OwnRecord<'_>,
     beat: &OwnBeat,
 ) -> Result<u64, String> {
-    let beat = PresenceBeat {
-        seq: beat.seq,
-        state: beat.state,
-        voice_channel: beat.voice_channel.clone(),
-        beat_number: beat_number_at(beat.now_ms),
-        extras: beat.extras.clone(),
-    };
-    let bytes = beat
-        .encode(own.scope(), own.pseudonym)
-        .map_err(|e| format!("presence beat: {e}"))?;
+    let bytes = encode_beat(own, beat)?;
     write_subkey_seq(port, own, member_record::BEAT, bytes, Rewrite::EveryBeat)
         .await
         .map_err(|error| error.to_string())
 }
 
-/// Publish our member record in §4.4's order: the card (`M`/0, so the
-/// record is openable) and our routes (`M`/6, so the record is reachable
-/// once an op names it), then `publish_ops`, which appends our ops to `M`/2
-/// and writes `M`/3, then the beat (`M`/1). An Invisible member writes no
-/// beat at all (plan E3.4 "Constant rate"): its record shows nothing of its
-/// presence until it picks a visible status.
-///
-/// # Errors
-/// A step failed; nothing after it is written.
-pub async fn publish_own_record<F>(
-    port: &dyn RecordPort,
-    own: &OwnRecord<'_>,
-    profile: &OwnProfile,
-    hpke_secret: &[u8; 32],
-    publish_ops: F,
-) -> Result<(), String>
-where
-    F: Future<Output = Result<(), String>>,
-{
-    // A new member's card names nobody (plan E3.4 S6): a name is set per
-    // community, later, with `CommunitySetDisplayName`.
-    write_card(port, own, &OwnCardText::default(), hpke_secret).await?;
-    if !profile.route.is_empty() {
-        crate::member_routes::write_routes(port, own, &profile.route, profile.now_ms)
-            .await
-            .map_err(|error| error.to_string())?;
+pub(super) fn first_beat(profile: &OwnProfile) -> OwnBeat {
+    OwnBeat {
+        seq: profile.beat_seq,
+        state: profile.status.into(),
+        now_ms: profile.now_ms,
+        voice_channel: None,
+        extras: None,
     }
-    publish_ops.await?;
-    if profile.status == SessionStatus::Invisible {
-        return Ok(());
-    }
-    write_beat(port, own, profile).await
 }
+
+pub(super) fn encode_beat(own: &OwnRecord<'_>, beat: &OwnBeat) -> Result<Vec<u8>, String> {
+    PresenceBeat {
+        seq: beat.seq,
+        state: beat.state,
+        voice_channel: beat.voice_channel.clone(),
+        beat_number: beat_number_at(beat.now_ms),
+        extras: beat.extras.clone(),
+    }
+    .encode(own.scope(), own.pseudonym)
+    .map_err(|e| format!("presence beat: {e}"))
+}
+
+#[path = "member_initial.rs"]
+mod initial;
+pub(crate) use initial::publish_initial_record;
+pub use initial::publish_own_record;
 
 /// A member's record as their `MemberJoined` names it.
 #[derive(Clone, Copy)]

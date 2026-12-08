@@ -109,7 +109,7 @@ async fn a_detached_node_neither_sends_nor_receives() {
         messages.call(&target, &profile, vec![3]).await,
         Err(PortError::Timeout(_))
     ));
-    assert!(started.elapsed() >= call_timeout(&profile));
+    assert!(started.elapsed() >= call_timeout());
     sim.quiesce().await;
     while let Ok(event) = nodes[1].events.try_recv() {
         assert!(
@@ -264,16 +264,6 @@ async fn a_reply_to_an_expired_call_is_ignored() {
     ));
 }
 
-#[test]
-fn the_call_timeout_follows_veilid_s_hop_rule() {
-    let mut profile = SafetyProfile::default_dht();
-    profile.hop_count = 0;
-    // Floor 3 hops: 5 s + 500 ms × (6 − 4).
-    assert_eq!(call_timeout(&profile), Duration::from_secs(6));
-    profile.hop_count = 4;
-    assert_eq!(call_timeout(&profile), Duration::from_secs(7));
-}
-
 /// A stall's re-sent attachment wakes no readiness waiter, so a held write
 /// keeps its backoff: the ready watch moves only on a changed readiness, as
 /// `rekindle-transport` `SharedState::set_attachment` sends it (plan VU4,
@@ -305,4 +295,162 @@ async fn a_stall_wakes_no_held_write() {
     }
     assert!(!ready_rx.has_changed().unwrap(), "no readiness edge");
     assert_eq!(sim.app_sets(0), sets, "no re-push burst per stall");
+}
+
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn retired_route_answers_drain() {
+    let (sim, mut nodes) = Netsim::nodes(2, 125);
+    let _pump = sim.start();
+    let target = route_to_1(&sim, &mut nodes).await;
+    let (caller, callee) = nodes.split_at_mut(1);
+    let respond = async {
+        loop {
+            if let PortEvent::AppCall { call_id, .. } = recv(&mut callee[0]).await {
+                let routes = &callee[0].ports.routes;
+                routes.replace_own_class(RouteClass::General);
+                let replacement = routes.available_own(RouteClass::General).await;
+                routes.release_retired_own(RouteClass::General, &replacement);
+                assert!(sim.net.inner.lock().routes.contains_key(target.as_str()));
+                callee[0]
+                    .ports
+                    .messages
+                    .reply(call_id, vec![2])
+                    .await
+                    .unwrap();
+                break;
+            }
+        }
+    };
+    let profile = SafetyProfile::default_rpc();
+    let (answer, ()) = tokio::join!(
+        caller[0].ports.messages.call(&target, &profile, vec![1]),
+        respond
+    );
+    assert_eq!(answer.unwrap(), [2]);
+    tokio::time::sleep(rekindle_types::config::RETIRED_ROUTE_DRAIN).await;
+    sim.quiesce().await;
+    assert!(!sim.net.inner.lock().routes.contains_key(target.as_str()));
+}
+
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn explicitly_released_route_answers_drain() {
+    let (sim, mut nodes) = Netsim::nodes(2, 126);
+    let _pump = sim.start();
+    let target = route_to_1(&sim, &mut nodes).await;
+    let (caller, callee) = nodes.split_at_mut(1);
+    assert_reply_survives_retirement(&sim, &caller[0], &mut callee[0], &target, |callee| {
+        callee.ports.routes.release_own_class(RouteClass::General);
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn relay_replacement_answers_drain_after_ack() {
+    use rekindle_route::budget::RouteBudget;
+
+    let (sim, mut nodes) = Netsim::nodes(2, 127);
+    let _pump = sim.start();
+    attached(&mut nodes[0]).await;
+    attached(&mut nodes[1]).await;
+    let owner = OwnRoutes::new(
+        FakeAllocator::new(1, Arc::clone(&sim.net)),
+        sim.net.inner.lock().nodes[1].ready.follower(),
+        Arc::new(|| 1),
+    );
+    owner.attach_budget(
+        RouteBudget::seeded(2, 1).state(),
+        Arc::new(|| 1),
+        Arc::new(|_| {}),
+    );
+    let session = rekindle_lifecycle::SessionScope::new("relay test", Arc::new(|_| {}));
+    let (old, blob) = owner.allocate_relay(&session).await.unwrap();
+    let replacement = owner.allocate_relay(&session).await.unwrap();
+    let target = nodes[0].ports.routes.import(&blob).unwrap();
+    let (caller, callee) = nodes.split_at_mut(1);
+    assert_reply_survives_retirement(&sim, &caller[0], &mut callee[0], &target, |_| {
+        // The peer has acknowledged the replacement. The old route still owes a reply.
+        owner.retire_relay(old);
+    })
+    .await;
+    assert!(sim.net.inner.lock().routes.contains_key(&replacement.0));
+}
+
+async fn assert_reply_survives_retirement(
+    sim: &Netsim,
+    caller: &Node,
+    callee: &mut Node,
+    target: &PeerTarget,
+    retire: impl FnOnce(&Node),
+) {
+    let respond = async {
+        loop {
+            if let PortEvent::AppCall { call_id, .. } = recv(callee).await {
+                retire(callee);
+                callee.ports.messages.reply(call_id, vec![2]).await.unwrap();
+                break;
+            }
+        }
+    };
+    let profile = SafetyProfile::default_rpc();
+    let (answer, ()) = tokio::join!(
+        caller.ports.messages.call(target, &profile, vec![1]),
+        respond
+    );
+    assert_eq!(answer.expect("pending reply survives retirement"), [2]);
+    tokio::time::sleep(rekindle_types::config::RETIRED_ROUTE_DRAIN).await;
+    sim.quiesce().await;
+    assert!(!sim.net.inner.lock().routes.contains_key(target.as_str()));
+}
+
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn receive_routes_never_carry_sends() {
+    use crate::network::RouteEntry;
+    use crate::routes::RouteOrdering;
+    use rekindle_types::config::{RECEIVE_ROUTE_HOP_COUNT, SAFETY_ROUTE_HOP_COUNT};
+
+    let (sim, mut nodes) = Netsim::nodes(2, 126);
+    let _pump = sim.start();
+    route_to_1(&sim, &mut nodes).await;
+    nodes[0].ports.routes.want_own();
+    for class in [RouteClass::General, RouteClass::Media] {
+        nodes[0].ports.routes.available_own(class).await;
+    }
+    sim.net.inner.lock().routes.insert(
+        "relay-offer".into(),
+        RouteEntry {
+            node: 0,
+            ordering: RouteOrdering::Ordered,
+            hops: RECEIVE_ROUTE_HOP_COUNT,
+            published: true,
+        },
+    );
+    sim.fault(Fault::PeerInfoChanged { node: 0 });
+
+    for i in 0..1_000 {
+        let profile = if i % 2 == 0 {
+            SafetyProfile::default_text()
+        } else {
+            SafetyProfile::default_voice()
+        };
+        sim.net.select_safety(0, &profile);
+        sim.net.select_pool_reply(0, &profile);
+    }
+    assert!(!sim
+        .trace()
+        .of(0)
+        .any(|e| e.starts_with("manual route selected")));
+    // A manual route at the safety depth would be selected after this
+    // event, even though Veilid treats it as a receive route.
+    sim.net
+        .inner
+        .lock()
+        .routes
+        .get_mut("relay-offer")
+        .unwrap()
+        .hops = SAFETY_ROUTE_HOP_COUNT;
+    sim.net.select_safety(0, &SafetyProfile::default_text());
+    assert!(sim
+        .trace()
+        .of(0)
+        .any(|e| e == "manual route selected for safety: relay-offer"));
 }

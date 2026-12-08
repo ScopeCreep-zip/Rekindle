@@ -22,10 +22,10 @@ workspace = true
 # Features for rusqlite are supplied by the CONSUMER crates' own direct
 # rusqlite dependency (cargo unifies features across the graph), so this
 # stays featureless — it only needs the `Connection`/`close` API surface.
-crossbeam-channel = "0.5"
-rusqlite = "0.39"
-tokio = { version = "1", features = [ "sync" ] }
+crossbeam-channel = "0.5.16"
+rusqlite = "0.39.0"
+tokio = { version = "1.53.3", features = [ "sync" ] }
 
 [dev-dependencies]
-rusqlite = { version = "0.39", features = [ "bundled" ] }
-tokio = { version = "1", features = [ "full" ] }
+rusqlite = { version = "0.39.0", features = [ "bundled" ] }
+tokio = { version = "1.53.3", features = [ "full" ] }

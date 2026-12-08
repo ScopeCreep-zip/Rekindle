@@ -205,7 +205,7 @@ async fn an_unendorsed_device_key_is_refused_not_written_to_the_member_record() 
         matches!(written, Err(GovernanceRuntimeError::DeviceUnendorsed(ref c)) if c == HELD_IN),
         "{written:?}"
     );
-    assert!(held.is_empty(), "nothing stored for an unendorsed key");
+    assert_eq!(held.len(), 0, "nothing stored for an unendorsed key");
 }
 
 /// A write by `device` while the unlock barrier catches up (plan E3.2
@@ -233,7 +233,7 @@ async fn an_unendorsed_device_write_is_refused_at_the_call_never_held() {
         matches!(written, Err(GovernanceRuntimeError::DeviceUnendorsed(ref c)) if c == HELD_IN),
         "{written:?}"
     );
-    assert!(held.is_empty(), "nothing stored for an unendorsed key");
+    assert_eq!(held.len(), 0, "nothing stored for an unendorsed key");
     let (endorsed, _) = write_catching_up(SECOND_DEVICE).await;
     assert!(
         matches!(endorsed, Ok(OpOutcome::Held { .. })),

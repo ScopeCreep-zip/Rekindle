@@ -59,17 +59,21 @@ pub async fn write_routes(
     blob: &[u8],
     now_ms: u64,
 ) -> Result<(), SubkeyWriteError> {
-    let at = RecordScope {
-        community_id: own.community_id,
-        member_record: own.record,
-    };
-    let bytes = MemberRoutes {
+    let bytes = encode_routes(own, blob, now_ms)?;
+    write_republished_subkey(port, own, member_record::ROUTES, bytes).await
+}
+
+pub(crate) fn encode_routes(
+    own: &OwnRecord<'_>,
+    blob: &[u8],
+    now_ms: u64,
+) -> Result<Vec<u8>, SubkeyWriteError> {
+    MemberRoutes {
         general: blob.to_vec(),
         issued_at: now_ms,
     }
-    .encode(at, own.pseudonym)
-    .map_err(|e| SubkeyWriteError::Failed(format!("member routes: {e}")))?;
-    write_republished_subkey(port, own, member_record::ROUTES, bytes).await
+    .encode(own.scope(), own.pseudonym)
+    .map_err(|e| SubkeyWriteError::Failed(format!("member routes: {e}")))
 }
 
 /// A member's current general route blob, read from `M(member)`/6 (forced)

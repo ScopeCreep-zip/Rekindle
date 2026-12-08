@@ -17,7 +17,7 @@ const GOOD: &str = r#"const D = () => {
 #[test]
 fn the_reviewed_shape_passes() {
     let hits = scan("D.tsx", GOOD);
-    assert!(hits.is_empty(), "{hits:?}");
+    assert_eq!(hits.len(), 0, "{hits:?}");
 }
 
 #[test]

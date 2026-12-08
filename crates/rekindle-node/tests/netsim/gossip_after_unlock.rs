@@ -26,8 +26,9 @@ async fn no_gossip_send_runs_before_the_overlay_after_an_unlock() {
         .await;
     tokio::time::sleep(Duration::from_secs(60)).await;
     let missing = crate::logs::warned("overlay missing");
-    assert!(
-        missing.is_empty(),
+    assert_eq!(
+        missing.len(),
+        0,
         "gossip ran before its overlay: {missing:#?}"
     );
     assert!(

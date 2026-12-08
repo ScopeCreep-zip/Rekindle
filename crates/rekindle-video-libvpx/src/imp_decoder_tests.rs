@@ -47,7 +47,7 @@ fn round_trip(codec: Codec) -> (usize, RawFrame) {
         .expect("encode must not error")
         .expect("realtime encoder emits the first frame (lag=0)");
     assert!(encoded.keyframe, "first encoded frame must be a keyframe");
-    assert!(!encoded.payload.is_empty(), "encoded payload non-empty");
+    assert_ne!(encoded.payload.len(), 0, "encoded payload non-empty");
 
     let mut dec = LibvpxDecoder::new(codec).expect("decoder construction");
     assert_eq!(dec.codec(), codec);

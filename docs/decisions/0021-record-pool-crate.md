@@ -49,7 +49,7 @@ paused clock drives it.
 ## Port contracts after Veilid 0.5.8 (amendment 2026-11-15)
 
 Veilid 0.5.8 changed four contracts below the `DhtBackend` port. The port stays Veilid-free; each change is
-recorded here because the netsim's `SimDht` must honour it too (citations are the 0.5.8 fork tree).
+recorded here because the netsim's `SimDht` must honour it too (current citations refer to the packaged 0.5.8 tree; see [0025](0025-public-veilid.md)).
 
 - **Open intent (plan VU decision 1, built at VU3).** `DhtBackend::open(key, writer, intent: OpenIntent)`, with
   `OpenIntent { Hold, Check }` in `rekindle-records/src/port/dht.rs`. `Hold` (own records, the keepalive, the

@@ -47,13 +47,12 @@ pub(super) fn read_member_profile_snapshot(
         .communities
         .read()
         .get(community_id)
-        .map(|c| {
+        .map_or_default(|c| {
             c.member_profiles
                 .iter()
                 .map(|(k, v)| (k.clone(), snapshot_to_crate(v)))
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 pub(super) fn apply_member_profile_updates(

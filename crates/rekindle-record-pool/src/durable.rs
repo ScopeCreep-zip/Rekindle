@@ -1,58 +1,104 @@
-//! The one owner of missed own-record writes (plan C7, the C7.4-run item).
+//! Durable own-record retries with bounded foreground confirmation.
 //!
-//! With `allow_offline: false` Veilid stores and queues nothing for a write
-//! that misses consensus (V20), so before this a missed profile field or
-//! route blob stayed missing until the next login. A **durable** write
-//! ([`RecordPool::set_durable`]) that misses is held here as the latest
-//! wanted value for its (record, subkey) and re-pushed with backoff, and at
-//! once when the network turns ready, until it lands, is `Unchanged`, or a
-//! newer value is found on the network (`Superseded`, which the next
-//! durable write settles). A newer durable write replaces a held one. This
-//! is Signal's job queue and Matrix's unsent-event queue: retry until
-//! acknowledged. It is not a second call-retry layer: `run_retrying` covers
-//! transient errors within one call, this carries a write across calls.
-//!
-//! Present-tense writes (presence heartbeats, slot claims) use plain
-//! [`RecordPool::set`] and are never held: a heartbeat landing late would
-//! tell readers we were reachable when we were not.
-//!
-//! Held writes outlive the session (plan C7.6h): logout exports them
-//! ([`RecordPool::take_held`]) for the host to persist, and the next login
-//! of the same identity restores them ([`RecordPool::restore_held`]). The
-//! writer is always the record's own lease (every durable write targets a
-//! record the session holds writable), so no key is held or persisted.
-//!
-//! A held write is re-pushed only while it can be written: it carries its own
-//! writer ([`RecordPool::set_durable_as`]: a member slot of a record whose
-//! sticky writer is another key), or the session holds its record writable.
-//! Opened without its writer the record cannot take the write (Veilid:
-//! "value is not writable"). A held write's writer is kept in memory only,
-//! beside the lease table's, and never persisted: a restored write has none
-//! and waits until the session's own open of its record (`acquire` with the
-//! writer), which makes it due at once ([`RecordPool::wake_held`]).
-//!
-//! Every settle is published ([`RecordPool::settled`]): a write that landed,
-//! or one the network superseded with a newer value. A writer whose page
-//! merges (a channel slot) learns there that its held value was replaced
-//! and its entries did not land (plan C7.13).
+//! The pool owns each payload from admission through settlement. Callers
+//! can stop waiting without dropping a backend operation or its retries.
+//! Drain preserves unfinished payloads for the next login.
 
-use rekindle_records::port::OpenIntent;
 use std::collections::BTreeMap;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
 use rekindle_records::lease::LeaseId;
-use rekindle_records::port::WriterKey;
+use rekindle_records::port::{OpenIntent, PortError, SetOutcome, Settled, UnsentWrite, WriterKey};
+use tokio::sync::watch;
 use tokio::time::Instant;
+use tokio_util::sync::CancellationToken;
 
-use super::RecordPool;
-use rekindle_records::port::PortError;
-use rekindle_records::port::SetOutcome;
+use super::{write::WriteMode, RecordPool};
 
 /// First and longest wait before re-pushing a held write.
 const REPUSH_MIN: Duration = Duration::from_secs(2);
 const REPUSH_MAX: Duration = Duration::from_secs(60);
+
+const DURABLE_ATTEMPTS: u32 = 4;
+const DURABLE_ELAPSED: Duration = Duration::from_secs(60);
+
+pub(super) struct WriteBudget {
+    pub(super) deadline: Instant,
+    remaining: AtomicU32,
+    background: AtomicBool,
+    pub(super) scoped: Option<Arc<ScopedWrite>>,
+}
+
+impl WriteBudget {
+    fn new(scoped: Option<Arc<ScopedWrite>>) -> Arc<Self> {
+        Arc::new(Self {
+            deadline: Instant::now() + DURABLE_ELAPSED,
+            remaining: AtomicU32::new(DURABLE_ATTEMPTS),
+            background: AtomicBool::new(false),
+            scoped,
+        })
+    }
+
+    pub(super) fn background(&self) -> bool {
+        self.background.load(Ordering::Relaxed)
+    }
+
+    pub(super) fn expired(&self) -> bool {
+        !self.background() && Instant::now() >= self.deadline
+    }
+
+    fn exhausted(&self) -> bool {
+        !self.background() && (self.expired() || self.remaining.load(Ordering::Relaxed) == 0)
+    }
+
+    fn start_attempt(&self) -> bool {
+        self.background()
+            || !self.expired()
+                && self
+                    .remaining
+                    .try_update(Ordering::Relaxed, Ordering::Relaxed, |left| {
+                        left.checked_sub(1)
+                    })
+                    .is_ok()
+    }
+}
+
+type Outcome = Result<SetOutcome, PortError>;
+type Completion = watch::Sender<Option<Outcome>>;
+pub(super) type DurableWait = watch::Receiver<Option<Outcome>>;
+
+pub(super) struct ScopedWrite {
+    lease: LeaseId,
+    pub(super) stop: CancellationToken,
+    republish: bool,
+}
+
+struct HeldWait<'a> {
+    pool: &'a RecordPool,
+    slot: (String, u32),
+    scoped: Arc<ScopedWrite>,
+}
+
+impl Drop for HeldWait<'_> {
+    fn drop(&mut self) {
+        self.scoped.stop.cancel();
+        let mut held = self.pool.held.lock();
+        if held
+            .get(&self.slot)
+            .and_then(|entry| entry.budget.scoped.as_ref())
+            .is_some_and(|scoped| Arc::ptr_eq(scoped, &self.scoped))
+        {
+            held.remove(&self.slot);
+            // A waiter on the held writes wakes on `settled` alone
+            // (`settled`'s doc): a write that leaves unlanded is settled
+            // too, under the lock, as `finish_durable` does.
+            self.pool.publish_settled(&self.slot, false);
+        }
+        self.pool.held_changed.notify_one();
+    }
+}
 
 /// A durable write that has not landed yet.
 pub(super) struct HeldWrite {
@@ -60,8 +106,10 @@ pub(super) struct HeldWrite {
     /// The write's own writer, when not the record's sticky one. In memory
     /// only.
     writer: Option<WriterKey>,
-    attempts: u32,
-    due: Instant,
+    retries: u32,
+    due: Option<Instant>,
+    budget: Arc<WriteBudget>,
+    done: Completion,
 }
 
 impl std::fmt::Debug for HeldWrite {
@@ -75,9 +123,8 @@ struct DuePush {
     slot: (String, u32),
     data: Vec<u8>,
     writer: Option<WriterKey>,
+    budget: Arc<WriteBudget>,
 }
-
-use rekindle_records::port::{Settled, UnsentWrite};
 
 /// Held writes by (record key, subkey), in key order: re-pushes and the
 /// logout export run in one order on every run (the netsim's seed fixes its
@@ -91,11 +138,8 @@ fn backoff(attempts: u32) -> Duration {
 }
 
 impl RecordPool {
-    /// [`set`](Self::set) for state that must reach the network eventually
-    /// (profile fields, route blobs, the friend list, the account header).
-    /// A miss is held and re-pushed until it lands; a newer durable write
-    /// to the same subkey replaces it. The outcome returned is this
-    /// attempt's.
+    /// Write own-record state with a bounded wait for confirmation. A newer durable write
+    /// to the same slot replaces the old payload.
     ///
     /// # Errors
     /// As [`set`](Self::set).
@@ -122,36 +166,136 @@ impl RecordPool {
         data: Vec<u8>,
         writer: Option<WriterKey>,
     ) -> Result<SetOutcome, PortError> {
-        let (key, _) = self.lookup(id)?;
-        let slot = (key, subkey);
-        let outcome = match self.set(id, subkey, data.clone(), writer.clone()).await {
-            Ok(outcome) => outcome,
-            // Logout released the wait: the write may or may not land, so
-            // it is held like a miss (and persisted at logout, C7.6h).
-            Err(PortError::Closed) => {
-                self.hold(slot, data, writer);
-                return Err(PortError::Closed);
-            }
-            Err(e) => return Err(e),
+        self.submit_write(id, subkey, data, writer, WriteMode::Durable)
+            .await
+    }
+
+    /// Hold the caller's lease through settlement. The caller bounds this
+    /// wait with its command deadline. Dropping it cancels further sends and
+    /// removes only this write from the held queue.
+    pub(super) async fn set_and_wait(
+        &self,
+        lease: LeaseId,
+        subkey: u32,
+        data: Vec<u8>,
+        writer: Option<WriterKey>,
+        republish: bool,
+    ) -> Outcome {
+        let (key, _) = self.lookup(lease)?;
+        let scoped = Arc::new(ScopedWrite {
+            lease,
+            stop: self.write_stop()?.child_token(),
+            republish,
+        });
+        let _wait = HeldWait {
+            pool: self,
+            slot: (key, subkey),
+            scoped: Arc::clone(&scoped),
         };
-        match outcome {
-            SetOutcome::Offline => {
-                self.hold(slot, data, writer);
-            }
-            // Returned to the caller, whose next write settles the slot
-            // (a merging writer's compare-and-swap); published only from a
-            // re-push, which has no caller.
-            SetOutcome::Superseded(_) => {
-                self.held.lock().remove(&slot);
-            }
-            SetOutcome::Landed | SetOutcome::Unchanged => {
-                self.held.lock().remove(&slot);
-                self.publish_settled(&slot, &outcome);
-                // Stored may be one side of a split: re-sent (OW1).
-                self.republish_after(&slot.0, slot.1, data, writer);
-            }
+        self.submit_write(lease, subkey, data, writer, WriteMode::Scoped(scoped))
+            .await
+    }
+
+    pub(super) fn begin_durable(
+        &self,
+        slot: (String, u32),
+        data: Vec<u8>,
+        writer: Option<WriterKey>,
+        scoped: Option<Arc<ScopedWrite>>,
+    ) -> (Arc<WriteBudget>, DurableWait, bool) {
+        let mut held = self.held.lock();
+        if let Some(entry) = held.get(&slot).filter(|entry| {
+            scoped.is_none()
+                && entry.budget.scoped.is_none()
+                && entry.data == data
+                && entry.writer == writer
+        }) {
+            return (Arc::clone(&entry.budget), entry.done.subscribe(), false);
         }
-        Ok(outcome)
+        let budget = WriteBudget::new(scoped);
+        let (done, result) = watch::channel(None);
+        let entry = HeldWrite {
+            data,
+            writer,
+            retries: 0,
+            due: None,
+            budget: Arc::clone(&budget),
+            done,
+        };
+        let subkey = slot.1;
+        if let Some(old) = held.insert(slot, entry) {
+            old.done.send_replace(Some(Err(PortError::NotStored {
+                subkey,
+                outcome: "replaced by a newer durable write".into(),
+            })));
+        }
+        drop(held);
+        self.start_repush();
+        self.held_changed.notify_one();
+        (budget, result, true)
+    }
+
+    pub(super) fn finish_durable(
+        &self,
+        slot: &(String, u32),
+        budget: &Arc<WriteBudget>,
+        result: Result<SetOutcome, PortError>,
+    ) {
+        let mut held = self.held.lock();
+        let Some(entry) = held
+            .get_mut(slot)
+            .filter(|e| Arc::ptr_eq(&e.budget, budget))
+        else {
+            return;
+        };
+        let result = match result {
+            Err(PortError::Timeout(_) | PortError::LocalRouteLost(_))
+                if budget.scoped.is_some() =>
+            {
+                Ok(SetOutcome::Unconfirmed)
+            }
+            result => result,
+        };
+        match &result {
+            Err(PortError::Closed) if self.repush_stop.is_cancelled() => return,
+            Ok(SetOutcome::Offline | SetOutcome::Unconfirmed) | Err(PortError::Unreachable(_)) => {
+                let handoff = match result {
+                    Ok(SetOutcome::Offline) => Some(SetOutcome::Offline),
+                    _ if budget.exhausted() => Some(SetOutcome::Unconfirmed),
+                    _ => None,
+                };
+                if let Some(outcome) = handoff {
+                    budget.background.store(true, Ordering::Relaxed);
+                    entry.done.send_replace(Some(Ok(outcome)));
+                }
+                if budget.scoped.is_some() && entry.due.is_none() {
+                    tracing::warn!(record = %slot.0, subkey = slot.1, "initial record write held");
+                }
+                entry.due = Some(Instant::now() + backoff(entry.retries));
+                entry.retries = entry.retries.saturating_add(1);
+                self.held_changed.notify_one();
+                return;
+            }
+            _ => {}
+        }
+        let entry = held.remove(slot).expect("current durable write");
+        let landed = matches!(result, Ok(SetOutcome::Landed | SetOutcome::Unchanged));
+        // Keep the slot locked through publication so a replacement cannot
+        // get ahead of this write's settlement. Every write that leaves
+        // the held set settles, a first attempt's hard failure too: a
+        // waiter on the held writes wakes on `settled` alone. Only a
+        // replacement (`begin_durable`) settles nothing, as the slot stays
+        // held by the newer write.
+        self.publish_settled(slot, landed);
+        if landed
+            && budget
+                .scoped
+                .as_ref()
+                .is_none_or(|write| write.republish && !write.stop.is_cancelled())
+        {
+            self.republish_after(&slot.0, slot.1, entry.data, entry.writer);
+        }
+        entry.done.send_replace(Some(result));
     }
 
     /// Writes that settled from now on (plan C7.13). A receiver that lags
@@ -162,28 +306,31 @@ impl RecordPool {
         self.settled.subscribe()
     }
 
-    fn publish_settled(&self, slot: &(String, u32), outcome: &SetOutcome) {
+    fn publish_settled(&self, slot: &(String, u32), landed: bool) {
         let _ = self.settled.send(Settled {
             record_key: slot.0.clone(),
             subkey: slot.1,
-            landed: !matches!(outcome, SetOutcome::Superseded(_)),
+            landed,
         });
     }
 
-    /// Hold a write as the latest wanted value for its slot, and wake the
-    /// re-push task (started on first use; never after drain).
-    fn hold(&self, slot: (String, u32), data: Vec<u8>, writer: Option<WriterKey>) {
-        self.held.lock().insert(
-            slot,
-            HeldWrite {
-                data,
-                writer,
-                attempts: 0,
-                due: Instant::now() + REPUSH_MIN,
-            },
-        );
-        self.start_repush();
-        self.held_changed.notify_one();
+    pub(super) fn durable_is_current(&self, key: &str, subkey: u32, budget: &WriteBudget) -> bool {
+        self.held
+            .lock()
+            .get(&(key.to_owned(), subkey))
+            .is_some_and(|entry| std::ptr::eq(entry.budget.as_ref(), budget))
+    }
+
+    pub(super) fn start_durable_attempt(
+        &self,
+        key: &str,
+        subkey: u32,
+        budget: &WriteBudget,
+    ) -> bool {
+        let held = self.held.lock();
+        held.get(&(key.to_owned(), subkey)).is_some_and(|entry| {
+            std::ptr::eq(entry.budget.as_ref(), budget) && budget.start_attempt()
+        })
     }
 
     /// Writes held for re-push, by (record key, subkey).
@@ -198,6 +345,7 @@ impl RecordPool {
     pub fn take_held(&self) -> Vec<UnsentWrite> {
         std::mem::take(&mut *self.held.lock())
             .into_iter()
+            .filter(|(_, write)| write.budget.scoped.is_none())
             .map(|((record_key, subkey), write)| UnsentWrite {
                 record_key,
                 subkey,
@@ -217,8 +365,22 @@ impl RecordPool {
                 tracing::warn!(record = %write.record_key, "dropping an unsent write with a bad key");
                 continue;
             }
-            self.hold((write.record_key, write.subkey), write.data, None);
+            let budget = WriteBudget::new(None);
+            budget.background.store(true, Ordering::Relaxed);
+            self.held
+                .lock()
+                .entry((write.record_key, write.subkey))
+                .or_insert_with(|| HeldWrite {
+                    data: write.data,
+                    writer: None,
+                    retries: 0,
+                    due: Some(Instant::now() + REPUSH_MIN),
+                    budget,
+                    done: watch::channel(None).0,
+                });
         }
+        self.start_repush();
+        self.held_changed.notify_one();
     }
 
     /// Whether the session holds `record` writable (its lease has a writer).
@@ -232,8 +394,8 @@ impl RecordPool {
         let now = Instant::now();
         let mut woke = false;
         for ((key, _), write) in self.held.lock().iter_mut() {
-            if key == record {
-                write.due = now;
+            if key == record && write.due.is_some() {
+                write.due = Some(now);
                 woke = true;
             }
         }
@@ -261,16 +423,32 @@ impl RecordPool {
         loop {
             // Only writable records' writes can be due; the others wait for
             // `wake_held`.
-            let held: Vec<(String, bool, Instant)> = self
+            let held: Vec<_> = self
                 .held
                 .lock()
                 .iter()
-                .map(|((key, _), write)| (key.clone(), write.writer.is_some(), write.due))
+                .filter_map(|((key, _), write)| {
+                    Some((
+                        key.clone(),
+                        write.writer.is_some() || write.budget.scoped.is_some(),
+                        write.due?,
+                        (!write.budget.background()).then_some(write.budget.deadline),
+                    ))
+                })
                 .collect();
+            // Before the node is ready a held write is never sent (it would
+            // only miss): only a budget's deadline is due, and the ready
+            // edge below makes everything held due at once.
+            let network_ready = *ready.borrow();
             let next_due = held
                 .into_iter()
-                .filter(|(key, own_writer, _)| *own_writer || self.writable(key))
-                .map(|(_, _, due)| due)
+                .filter_map(|(key, own_writer, due, deadline)| {
+                    if network_ready && (own_writer || self.writable(&key)) {
+                        deadline.map_or(Some(due), |deadline| Some(due.min(deadline)))
+                    } else {
+                        deadline
+                    }
+                })
                 .min();
             // Biased: the stops first, then readiness, then the due time,
             // and the held set's change last. Every new write notifies
@@ -289,7 +467,9 @@ impl RecordPool {
                         // Back online: everything held is due now.
                         let now = Instant::now();
                         for write in self.held.lock().values_mut() {
-                            write.due = now;
+                            if write.due.is_some() {
+                                write.due = Some(now);
+                            }
                         }
                     }
                     continue;
@@ -309,77 +489,79 @@ impl RecordPool {
         }
     }
 
-    /// Re-push every held write that is due, one at a time.
+    /// Re-push every held write that is due, the slots side by side: at
+    /// the ready edge everything held is due at once, and one slot's set
+    /// never waits behind another's (each slot keeps its own queue; Veilid
+    /// bounds the sets in flight, `acquire_gated_set`).
     async fn repush_due(&self) {
         let now = Instant::now();
         let due: Vec<DuePush> = self
             .held
             .lock()
             .iter()
-            .filter(|(_, w)| w.due <= now)
+            .filter(|(_, w)| w.due.is_some_and(|due| due <= now || w.budget.expired()))
             .map(|(slot, w)| DuePush {
                 slot: slot.clone(),
                 data: w.data.clone(),
                 writer: w.writer.clone(),
+                budget: Arc::clone(&w.budget),
             })
             .collect();
-        for DuePush { slot, data, writer } in due {
-            // Drain stops the re-push before its next write; what is left
-            // stays held.
-            if self.repush_stop.is_cancelled() {
-                return;
+        let mut pushes: futures::stream::FuturesUnordered<_> =
+            due.into_iter().map(|due| self.repush_one(due)).collect();
+        while futures::StreamExt::next(&mut pushes).await.is_some() {}
+    }
+
+    async fn repush_one(
+        &self,
+        DuePush {
+            slot,
+            data,
+            writer,
+            budget,
+        }: DuePush,
+    ) {
+        // Drain stops the re-push before a write starts; what is left stays
+        // held.
+        if self.repush_stop.is_cancelled() {
+            return;
+        }
+        if budget.exhausted() {
+            self.finish_durable(&slot, &budget, Ok(SetOutcome::Unconfirmed));
+            return;
+        }
+        if !self.durable_is_current(&slot.0, slot.1, &budget) {
+            return;
+        }
+        // No writer of its own and not held writable (yet): `wake_held`
+        // re-schedules it.
+        if budget.scoped.is_none() && writer.is_none() && !self.writable(&slot.0) {
+            return;
+        }
+        let mode = WriteMode::Repush(Arc::clone(&budget));
+        let pushed = if let Some(scoped) = &budget.scoped {
+            self.submit_write(scoped.lease, slot.1, data, writer, mode)
+                .await
+        } else {
+            self.push_held(&slot, data, writer, mode).await
+        };
+        self.finish_durable(&slot, &budget, pushed);
+    }
+
+    async fn push_held(
+        &self,
+        slot: &(String, u32),
+        data: Vec<u8>,
+        writer: Option<WriterKey>,
+        mode: WriteMode,
+    ) -> Outcome {
+        match self.acquire(&slot.0, None, OpenIntent::Hold).await {
+            Ok(lease) => {
+                let outcome = self.submit_write(lease, slot.1, data, writer, mode).await;
+                self.release(lease).await;
+                outcome
             }
-            // No writer of its own and not held writable (yet):
-            // `wake_held` re-schedules it.
-            if writer.is_none() && !self.writable(&slot.0) {
-                continue;
-            }
-            let pushed = match self.acquire(&slot.0, None, OpenIntent::Hold).await {
-                Ok(lease) => {
-                    let outcome = self.set(lease, slot.1, data.clone(), writer.clone()).await;
-                    self.release(lease).await;
-                    outcome
-                }
-                Err(e) => Err(e),
-            };
-            let mut held = self.held.lock();
-            // A newer durable write replaced this one meanwhile: it is the
-            // one to keep, whatever happened to the older value.
-            let Some(entry) = held.get_mut(&slot) else {
-                continue;
-            };
-            if entry.data != data {
-                continue;
-            }
-            match pushed {
-                // A miss, an unreachable record or a logout: try again later.
-                Ok(SetOutcome::Offline) | Err(PortError::Unreachable(_) | PortError::Closed) => {
-                    entry.attempts = entry.attempts.saturating_add(1);
-                    entry.due = Instant::now() + backoff(entry.attempts);
-                }
-                // Veilid refused the write itself (schema, size, writer): no
-                // re-push can land it. Settle it as not landed, so its
-                // writer learns (a channel's pending messages fail visibly).
-                Err(error) => {
-                    tracing::warn!(record = %slot.0, subkey = slot.1, %error, "held write refused; dropping it");
-                    held.remove(&slot);
-                    let _ = self.settled.send(Settled {
-                        record_key: slot.0.clone(),
-                        subkey: slot.1,
-                        landed: false,
-                    });
-                }
-                Ok(outcome) => {
-                    tracing::debug!(record = %slot.0, subkey = slot.1, ?outcome, "held write settled");
-                    held.remove(&slot);
-                    self.publish_settled(&slot, &outcome);
-                    if matches!(outcome, SetOutcome::Landed | SetOutcome::Unchanged) {
-                        drop(held);
-                        // A re-push that stored is re-sent like any own write (OW1).
-                        self.republish_after(&slot.0, slot.1, data, writer);
-                    }
-                }
-            }
+            Err(error) => Err(error),
         }
     }
 }

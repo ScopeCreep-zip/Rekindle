@@ -34,6 +34,9 @@ pub enum PortError {
     Routing(String),
     #[error("message send failed: {0}")]
     Send(String),
+    /// Our safety or reply route was released before dispatch.
+    #[error("local route lost before dispatch: {0}")]
+    LocalRouteLost(String),
     /// The **peer's** target route is unusable (not resolvable): forget it
     /// and re-import the peer's current blob. A failure on our own side
     /// (our safety route's first hop, our node's state) is `Send` and keeps

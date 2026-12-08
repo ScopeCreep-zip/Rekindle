@@ -16,8 +16,13 @@ use tokio_util::sync::CancellationToken;
 /// What a call's task does with a result its caller no longer waits for.
 pub(super) type Unclaimed<C, T> = fn(C, T) -> BoxFuture<'static, ()>;
 
-/// Spawn `fut` on `scope` and wait for its result, or for `waits` to be
-/// cancelled. `released` is the error a released (or refused) wait gets.
+pub(super) struct Wait<'a, E> {
+    pub(super) stop: &'a CancellationToken,
+    pub(super) released: E,
+    pub(super) deadline: Option<(tokio::time::Instant, E)>,
+}
+
+/// Spawn `fut` on `scope` and wait for its result, cancellation or deadline. `released` is the error a released (or refused) wait gets.
 /// `ctx` is handed to `unclaimed` with a result nobody claimed.
 pub(super) async fn handover<C, T, E, Fut>(
     scope: &Arc<SessionScope>,
@@ -25,8 +30,7 @@ pub(super) async fn handover<C, T, E, Fut>(
     ctx: C,
     fut: Fut,
     unclaimed: Option<Unclaimed<C, T>>,
-    waits: &CancellationToken,
-    released: E,
+    wait: Wait<'_, E>,
 ) -> Result<T, E>
 where
     C: Send + 'static,
@@ -34,22 +38,47 @@ where
     E: Clone + Send + 'static,
     Fut: Future<Output = Result<T, E>> + Send + 'static,
 {
-    let (tx, rx) = tokio::sync::oneshot::channel();
+    let (tx, mut rx) = tokio::sync::oneshot::channel();
+    let deadline = wait.deadline.clone();
     let spawned = scope.spawn(name, async move {
-        if let Err(Ok(value)) = tx.send(fut.await) {
-            if let Some(handle) = unclaimed {
-                handle(ctx, value).await;
+        if let Some((at, error)) = &deadline {
+            if tokio::time::Instant::now() >= *at {
+                let _ = tx.send(Err(error.clone()));
+                return;
             }
+        }
+        let result = fut.await;
+        let unclaimed_value = match deadline {
+            Some((at, error)) if tokio::time::Instant::now() >= at => {
+                let _ = tx.send(Err(error));
+                result.ok()
+            }
+            _ => tx.send(result).err().and_then(Result::ok),
+        };
+        if let (Some(value), Some(handle)) = (unclaimed_value, unclaimed) {
+            handle(ctx, value).await;
         }
     });
     if spawned.is_err() {
-        return Err(released);
+        return Err(wait.released);
     }
-    tokio::select! {
+    let expired = async {
+        let Some((at, error)) = wait.deadline else {
+            return std::future::pending().await;
+        };
+        tokio::time::sleep_until(at).await;
+        error
+    };
+    let stop = tokio::select! {
         biased;
-        result = rx => result.unwrap_or(Err(released)),
-        () = waits.cancelled() => Err(released),
-    }
+        result = &mut rx => return result.unwrap_or(Err(wait.released)),
+        () = wait.stop.cancelled() => wait.released,
+        error = expired => error,
+    };
+    // If a result was already handed over concurrently, retrieving it
+    // here keeps a successful open from escaping its unclaimed handler.
+    rx.close();
+    rx.try_recv().unwrap_or(Err(stop))
 }
 
 #[cfg(test)]

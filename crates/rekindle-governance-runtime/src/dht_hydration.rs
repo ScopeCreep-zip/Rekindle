@@ -228,8 +228,7 @@ async fn install_rebuild<D: GovernanceRuntimeDeps>(
 ) -> Option<Vec<String>> {
     let previous_bans = deps
         .governance_state(community_id)
-        .map(|gov| gov.bans)
-        .unwrap_or_default();
+        .map_or_default(|gov| gov.bans);
     let gov_state = match crate::op_log::rebuild_ops(deps, community_id).await {
         Ok(state) => state,
         Err(error) => {

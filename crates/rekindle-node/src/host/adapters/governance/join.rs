@@ -58,6 +58,8 @@ impl HostGovernance {
         if let Some(joined) = self.already_joined(&id).await {
             return Ok(joined);
         }
+        let deadline =
+            tokio::time::Instant::now() + rekindle_types::config::NETWORK_ANSWER_DEADLINE;
         let outcome = rekindle_governance_runtime::join_flow::run_join_stages(self, link)
             .await
             .map_err(|e| match e {
@@ -121,9 +123,9 @@ impl HostGovernance {
         // then `M` in §4.4's order.
         self.store_join_ops(&id, &outcome).await?;
         rekindle_governance_runtime::rebuild_governance(self, &id).await;
-        self.mirror_own_chain(&id, &outcome).await?;
+        self.mirror_own_chain(&id, &outcome, deadline).await?;
         let joined_queued = self
-            .publish_joined_record(&id, &outcome)
+            .publish_joined_record(&id, &outcome, deadline)
             .await
             .map_err(|e| format!("community joined, member record not published: {e}"))?;
         self.store_own_member_row(&id, &pseudonym, joined_at)
@@ -364,6 +366,7 @@ impl HostGovernance {
         &self,
         community: &str,
         outcome: &rekindle_governance_runtime::join_flow::JoinStagesOutcome,
+        deadline: tokio::time::Instant,
     ) -> Result<bool, String> {
         use rekindle_governance_runtime::deps::GovernanceRuntimeDeps as _;
         use rekindle_governance_runtime::member_card::{publish_own_record, OwnProfile, OwnRecord};
@@ -416,6 +419,7 @@ impl HostGovernance {
             &profile,
             &outcome.member.hpke_secret,
             publish_ops,
+            deadline,
         )
         .await?;
         self.finish_member_record(community, own.record, &profile.route);
@@ -433,12 +437,13 @@ impl HostGovernance {
     /// then settled ([`GovernanceOps::settle_mirrored`](crate::host::adapters::outbox::GovernanceOps::settle_mirrored)).
     ///
     /// # Errors
-    /// An earlier op of ours was not walked, an append failed, or the
+    /// An earlier op of ours was not walked, a DHT write failed, or the
     /// outbox did not settle the rows.
     async fn mirror_own_chain(
         &self,
         community: &str,
         outcome: &rekindle_governance_runtime::join_flow::JoinStagesOutcome,
+        deadline: tokio::time::Instant,
     ) -> Result<(), String> {
         let joined = &outcome.joined;
         if joined.seq == 0 {
@@ -452,24 +457,17 @@ impl HostGovernance {
                 "community re-join failed: our earlier ops are not all readable".to_string()
             })?;
         let entries: Vec<Vec<u8>> = own.iter().map(|op| op.encoded.clone()).collect();
-        let writer = self.member_record_writer(community)?;
-        let pool = self
-            .transport()
-            .map_err(|e| e.to_string())?
-            .require_records()
-            .map_err(|e| format!("record pool: {e}"))?;
-        let runs = rekindle_records::chain::page_runs(&entries)
-            .map_err(|e| format!("community re-join failed: {e}"))?;
-        for run in runs {
-            let page = rekindle_records::chain::append_at(
-                &*pool,
-                &outcome.member.record_key,
-                rekindle_types::dht_layout::member_record::GOV_HEAD,
-                &writer,
-                run,
-            )
-            .await
-            .map_err(|e| format!("community re-join failed, op log not written: {e}"))?;
+        use rekindle_governance_runtime::deps::GovernanceRuntimeDeps as _;
+        let port = self.record_port().map_err(|e| e.to_string())?;
+        let pages = rekindle_governance_runtime::join_flow::write_mirrored_log(
+            &*port,
+            &outcome.member,
+            &entries,
+            deadline,
+        )
+        .await
+        .map_err(|e| format!("community re-join failed, op log not written: {e}"))?;
+        for page in pages {
             self.ctx.communities.note_own_op_page(community, &page);
         }
         // Rows of these ops still queued were aimed at the record this

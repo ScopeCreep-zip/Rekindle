@@ -10,7 +10,7 @@ license.workspace = true
 workspace = true
 
 [dependencies]
-async-trait = "0.1"
+async-trait = "0.1.92"
 hex = { workspace = true }
 parking_lot = { workspace = true }
 rekindle-codec = { path = "../rekindle-codec" }

@@ -269,9 +269,7 @@ impl SessionJournal {
     pub fn subscribe(&self, from: Option<Cursor>) -> EventStream {
         let ring = self.ring.read();
         let live = self.live.subscribe();
-        let first = from
-            .map(|from| replay_from(&ring, from))
-            .unwrap_or_default();
+        let first = from.map_or_default(|from| replay_from(&ring, from));
         EventStream {
             source: Source::Journal {
                 first: first.into(),

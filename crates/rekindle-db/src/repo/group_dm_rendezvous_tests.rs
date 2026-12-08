@@ -53,5 +53,5 @@ fn a_place_is_stored_replaced_and_goes_with_its_group() {
     conn.execute("DELETE FROM group_dms WHERE group_id = ?1", [&gid])
         .expect("leave");
     assert_eq!(get(&conn, OWNER, &gid).expect("get"), None);
-    assert!(all(&conn, OWNER).expect("all").is_empty());
+    assert_eq!(all(&conn, OWNER).expect("all").len(), 0);
 }

@@ -15,7 +15,7 @@ fn refuses_to_commit_a_frame_after_the_original_window_is_removed() {
     );
 
     assert_eq!(result, Err(FrameContextCommitError::WindowMissing));
-    assert!(session.frame_context.is_empty());
+    assert_eq!(session.frame_context.len(), 0);
 }
 
 #[test]
@@ -31,7 +31,7 @@ fn prioritizes_a_removed_window_over_a_changed_browsing_context() {
     );
 
     assert_eq!(result, Err(FrameContextCommitError::WindowMissing));
-    assert!(session.frame_context.is_empty());
+    assert_eq!(session.frame_context.len(), 0);
 }
 
 #[test]
@@ -75,7 +75,7 @@ fn clears_frame_context_when_switching_to_top_level() {
     let result = commit_frame_context(&mut session, generation, true, FrameContextMutation::Clear);
 
     assert_eq!(result, Ok(()));
-    assert!(session.frame_context.is_empty());
+    assert_eq!(session.frame_context.len(), 0);
 }
 
 #[test]

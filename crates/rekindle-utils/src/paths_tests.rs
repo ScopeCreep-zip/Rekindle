@@ -15,7 +15,7 @@ fn under_lays_every_directory_out_below_the_base() {
 fn a_contained_root_wipes_only_webview_stores_below_its_base() {
     let base = std::path::Path::new("/tmp/walk-root");
     let dirs = super::DataRoot::under(base).webview.dirs();
-    assert!(!dirs.is_empty());
+    assert_ne!(dirs.len(), 0);
     for dir in &dirs {
         assert!(dir.starts_with(base), "{}", dir.display());
     }
