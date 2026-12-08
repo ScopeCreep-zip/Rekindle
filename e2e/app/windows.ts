@@ -16,6 +16,7 @@ import type { TreeFit } from "./geometry-page.ts";
 import { type AppCapability, DISPLAY_CAPABILITY } from "./launcher.ts";
 import { compactFindings } from "./reflow_faults.ts";
 import type { Size, WindowCase } from "./window_cases.ts";
+import { shotOf } from "./shots.ts";
 
 export function sizes(w: WindowCase): [string, Size][] {
   const large = {
@@ -499,13 +500,15 @@ const OUT_DIR = path.join(import.meta.dirname, "out", "layout");
 
 /**
  * The window `b` is in, at each of `w`'s sizes: a screenshot as evidence
- * (e2e/app/out/layout/) and the geometry checks as the pass/fail. Returns
+ * (e2e/app/out/layout/, and the test's own shots folder, named by window,
+ * `pack` when given, and size: a window the test closes afterwards has no
+ * end-of-test shot) and the geometry checks as the pass/fail. Returns
  * findings keyed by size and check; `{}` when every size passes.
  */
 export async function checkWindow(
   b: Browser,
   w: WindowCase,
-  opts: { withData: boolean; allow?: string[] }
+  opts: { withData: boolean; allow?: string[]; pack?: string }
 ): Promise<Findings> {
   mkdirSync(OUT_DIR, { recursive: true });
   const found: Findings = {};
@@ -514,6 +517,10 @@ export async function checkWindow(
     await sizeWindow(b, size);
     await b.saveScreenshot(
       path.join(OUT_DIR, `${w.name}-${sizeName}-${opts.withData ? "data" : "empty"}.png`)
+    );
+    await shotOf(
+      b,
+      [w.name, opts.pack, sizeName, opts.withData ? "data" : "empty"].filter(Boolean).join("-")
     );
     const fit = await treeFitIn(b, ".app-frame");
     if (fit) fits.push([`${sizeName} ${size.width}x${size.height}`, fit]);

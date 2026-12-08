@@ -125,14 +125,24 @@ export async function importAndKeepSkin(b: Browser, user: User, bytes: Buffer, n
   await (await byText(b, ".form-tab", "Appearance")).click();
   await pickNextFile(b, `${name}.rkskin`, "application/octet-stream", bytes.toString("base64"));
   await (await byText(b, "button.form-btn-secondary", "Import skin")).click();
-  await resolveIntent(b, { passphrase: user.passphrase, appearMs: 3000 });
+  const clicked = Date.now();
   const listed = async (): Promise<boolean> =>
     (await b.execute((n: string) => Array.from(document.querySelectorAll(".skin-row .skin-name")).some((e) => e.textContent?.trim() === n), name)) as boolean;
+  // The Host raises the import's review when it has read the pack, which
+  // has taken longer than any fixed wait (the review came after a single
+  // 3 s wait and the import was then never committed): it is answered
+  // whenever it shows, until the pack is listed.
   await waitUntil(
     async () => {
       const error = await b.$(".skin-error");
       if ((await error.isExisting()) && (await error.isDisplayed())) throw new Error(`the import was refused: ${await error.getText()}`);
-      return listed();
+      if (await listed()) return true;
+      const review = await b.$(".intent-dialog");
+      if ((await review.isExisting()) && (await review.isDisplayed())) {
+        console.log(`[skin import] ${name}: review shown ${Date.now() - clicked} ms after Import`);
+        await resolveIntent(b, { passphrase: user.passphrase, appearMs: 1000 });
+      }
+      return false;
     },
     NET_WAIT_MS,
     `${name} was never listed`,
