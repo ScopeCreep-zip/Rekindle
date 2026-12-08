@@ -293,8 +293,7 @@ impl Flow<'_> {
         self.sections
             .iter()
             .find(|(s, _)| *s == section)
-            .map(|(_, ns)| ns.iter().filter_map(|n| self.item(n, avail)).collect())
-            .unwrap_or_default()
+            .map_or_default(|(_, ns)| ns.iter().filter_map(|n| self.item(n, avail)).collect())
     }
 
     /// The window's inset on each side: its grip zone, else its border.

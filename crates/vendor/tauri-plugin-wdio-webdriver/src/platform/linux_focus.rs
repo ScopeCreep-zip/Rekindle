@@ -38,7 +38,7 @@
 
 use std::time::Duration;
 
-use gdkx11::{functions::x11_get_server_time, X11Window};
+use gdkx11::{x11_get_server_time, X11Window};
 use gtk::prelude::{Cast, GtkWindowExt, WidgetExt};
 use tauri::{Runtime, WebviewWindow};
 use tokio::sync::oneshot;

@@ -413,7 +413,10 @@ fn combat_serves_menu_words_and_paged_console_captions() {
         let label = title.label.as_ref().unwrap();
         assert_eq!(label.text, words);
         assert_eq!(label.cover, None);
-        assert!(title.triggers.is_empty());
+        assert_eq!(
+            title.triggers,
+            Vec::<rekindle_types::dto::skin_action::NodeTrigger>::new()
+        );
         let part = title.children.iter().find(|part| part.id == id).unwrap();
         assert_eq!(part.role, NodeRole::Part);
         assert!(part
@@ -444,7 +447,10 @@ fn combat_serves_menu_words_and_paged_console_captions() {
         let caption = &console.children[page];
         assert_eq!(caption.id, id);
         assert_eq!(caption.role, NodeRole::ViewTitle(view));
-        assert!(caption.triggers.is_empty());
+        assert_eq!(
+            caption.triggers,
+            Vec::<rekindle_types::dto::skin_action::NodeTrigger>::new()
+        );
         assert_eq!(caption.label.as_ref().unwrap().text, words);
         assert_eq!(
             flow.iter()
@@ -508,7 +514,10 @@ fn xslimfire_serves_both_authored_menu_text_layers() {
                 .find(|n| n.id == format!("{stem}TextT"))
                 .unwrap();
             assert_eq!(layer.role, NodeRole::Part);
-            assert!(layer.triggers.is_empty());
+            assert_eq!(
+                layer.triggers,
+                Vec::<rekindle_types::dto::skin_action::NodeTrigger>::new()
+            );
             assert_eq!(layer.label.as_ref().unwrap().text, words);
         }
     }

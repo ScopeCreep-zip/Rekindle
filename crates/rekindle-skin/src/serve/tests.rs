@@ -512,7 +512,10 @@ fn alternate_files_share_one_projection() {
         assert_eq!(body(bytes, address, file).unwrap().unwrap().bytes, png);
     }
     assert!(body(bytes, address, File::Stylesheet).unwrap().is_some());
-    assert!(!super::frames(bytes, address).unwrap().is_empty());
+    assert_ne!(
+        super::frames(bytes, address).unwrap(),
+        Vec::<rekindle_types::dto::skin_library::SkinWindowFrame>::new()
+    );
     assert_eq!(
         super::projection::ALTERNATE_BUILDS.load(Ordering::Relaxed),
         1
