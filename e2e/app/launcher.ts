@@ -24,7 +24,8 @@ import { copyFileSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import type { Capabilities, Services } from "@wdio/types";
 import { SevereServiceError } from "webdriverio";
-import { build, launch, type App } from "../walk/launch.ts";
+import { build, cargoTargetDir, launch, type App } from "../walk/launch.ts";
+import { bringToFront } from "../walk/mac-front.ts";
 import { keepDir, pruneKept } from "./keep.ts";
 
 /**
@@ -64,6 +65,13 @@ export interface AppCapability {
    * config needs (`REKINDLE_ROUTE_BUDGET_CAPACITY`, wdio.budget.conf.ts).
    */
   env?: Record<string, string>;
+  /**
+   * The app must be the front application, so its windows have system focus
+   * (the two-device run's read receipts). macOS leaves an app started from a
+   * background session behind the one in use; the launcher hands it the
+   * front (`mac-front.ts`). Elsewhere it changes nothing.
+   */
+  foreground?: true;
 }
 
 /**
@@ -123,6 +131,9 @@ function connect(where: string, caps: AppCaps, conn: Connection, app: App): void
   // port (`lsof` on the driver port finds no listener on Linux).
   if (app.child.pid === undefined) throw new Error(`${where}: the app has no process id`);
   (caps as Record<string, unknown>)["rekindle:pid"] = app.child.pid;
+  if (wanted.foreground && process.platform === "darwin") {
+    bringToFront(app.child.pid, path.join(cargoTargetDir(), "debug", "wdio-front"));
+  }
   conn.hostname = "127.0.0.1";
   conn.port = app.port;
   conn.protocol = "http";
