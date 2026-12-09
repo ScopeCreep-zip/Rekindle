@@ -108,6 +108,19 @@ async fn receipt_and_hint_use_the_same_blob_immediately_after_a_failed_test() {
         "the next send re-imported the blob once"
     );
 
+    assert_eq!(
+        crate::logs::logged(
+            bob.index,
+            &[
+                "dispatch after re-importing peer route reported dead by Veilid",
+                "succeeded=true"
+            ],
+        )
+        .len(),
+        1,
+        "the receipt reported the outcome of its post-eviction dispatch"
+    );
+
     // Prevent Bob's DHT append so Alice can only see the next message via its hint.
     sim.fault(Fault::DhtOffline {
         node: bob.index,

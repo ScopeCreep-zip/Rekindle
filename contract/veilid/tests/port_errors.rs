@@ -213,3 +213,26 @@ fn dht_errors_keep_their_kind_for_any_message() {
         assert!(matches!(to_port(&mapped), PortError::Dht(_)));
     }
 }
+
+#[tokio::test]
+async fn a_delayed_death_report_survives_send_failure_invalidation() {
+    let local = start_node("death-after-send-failure").await;
+    let peer = start_node("delayed-death-peer").await;
+    let imports = rekindle_protocol::dht::route_imports::RouteImports::new(local.api.clone());
+    let blob = peer
+        .api
+        .new_custom_private_route(private_route_spec(RouteClass::General))
+        .await
+        .expect("route")
+        .blob;
+    let id = imports.get_or_import(&blob).expect("import");
+    imports.invalidate_after_send_failure(&id);
+    assert_eq!(
+        imports.on_dead_remote(std::slice::from_ref(&id)),
+        vec![blob.clone()],
+        "the send failure must not erase the association before RouteChange"
+    );
+    assert_eq!(imports.get_or_import(&blob).expect("re-import"), id);
+    assert!(imports.take_reimported(&id));
+    assert!(!imports.take_reimported(&id));
+}

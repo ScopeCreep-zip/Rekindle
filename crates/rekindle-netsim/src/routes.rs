@@ -72,7 +72,6 @@
 #[path = "safety_selection.rs"]
 mod safety_selection;
 
-use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -303,7 +302,7 @@ pub struct FakeRoutes {
     /// The port's imports by route id, as production's `RouteImports`
     /// (`rekindle-protocol` `dht/route_imports.rs`): a blob imported once is
     /// not imported again until forgotten.
-    imports: Mutex<HashMap<String, Vec<u8>>>,
+    imports: Mutex<rekindle_route::peer_imports::PeerImports<String>>,
 }
 
 impl FakeRoutes {
@@ -312,7 +311,7 @@ impl FakeRoutes {
             node,
             net,
             own,
-            imports: Mutex::new(HashMap::new()),
+            imports: Mutex::new(rekindle_route::peer_imports::PeerImports::default()),
         }
     }
 }
@@ -348,30 +347,37 @@ pub(crate) fn route_id(blob: &[u8]) -> Option<String> {
 impl RoutePort for FakeRoutes {
     fn import(&self, blob: &[u8]) -> Result<PeerTarget, PortError> {
         let id = route_id(blob).ok_or_else(|| PortError::Routing("not a route blob".into()))?;
-        let mut imports = self.imports.lock();
-        if !imports.contains_key(&id) {
+        let id = self.imports.lock().get_or_import(blob, || {
             self.net.import_route(self.node, &id);
-            imports.insert(id.clone(), blob.to_vec());
-        }
+            Ok::<_, PortError>(id)
+        })?;
         Ok(PeerTarget::imported(id, blob))
     }
 
     fn on_dead_remote(&self, dead: &[PeerTarget]) -> Vec<Vec<u8>> {
         let mut imports = self.imports.lock();
         dead.iter()
-            .filter_map(|t| imports.remove(t.as_str()))
+            .filter_map(|t| imports.reported_dead(&t.as_str().to_owned()))
             .collect()
     }
 
     fn invalidate_after_send_failure(&self, target: &PeerTarget) {
         // Forgotten, not released (as production). Traced, so a scenario
         // can tell a peer's route forgotten from one kept.
-        self.imports.lock().remove(target.as_str());
+        self.imports
+            .lock()
+            .forget_after_failure(&target.as_str().to_owned());
         self.net
             .inner
             .lock()
             .trace
             .push(self.node, FORGETS_PEER_ROUTE.to_string());
+    }
+
+    fn take_reimported(&self, target: &PeerTarget) -> bool {
+        self.imports
+            .lock()
+            .take_reimported(&target.as_str().to_owned())
     }
 
     fn own_blob(&self, class: RouteClass) -> Option<Vec<u8>> {

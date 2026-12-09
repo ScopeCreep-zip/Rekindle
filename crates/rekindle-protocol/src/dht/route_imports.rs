@@ -13,9 +13,8 @@
 //! (`ping_validator.rs:731-745`) and a second release is an ERROR (plan
 //! C7.9e, amending C7.2's single release).
 
-use std::collections::{HashMap, HashSet};
-
 use parking_lot::Mutex;
+use rekindle_route::peer_imports::PeerImports;
 use veilid_core::{RouteId, VeilidAPI};
 
 use crate::ProtocolError;
@@ -24,15 +23,7 @@ use crate::ProtocolError;
 #[derive(Debug)]
 pub struct RouteImports {
     api: VeilidAPI,
-    cache: Mutex<Imports>,
-}
-
-#[derive(Debug, Default)]
-struct Imports {
-    by_blob: HashMap<Vec<u8>, RouteId>,
-    by_id: HashMap<RouteId, Vec<u8>>,
-    evicted: HashSet<RouteId>,
-    reimported: HashSet<RouteId>,
+    cache: Mutex<PeerImports<RouteId>>,
 }
 
 impl RouteImports {
@@ -40,7 +31,7 @@ impl RouteImports {
     pub fn new(api: VeilidAPI) -> Self {
         Self {
             api,
-            cache: Mutex::new(Imports::default()),
+            cache: Mutex::new(PeerImports::default()),
         }
     }
 
@@ -49,20 +40,11 @@ impl RouteImports {
     /// # Errors
     /// The blob is not a valid route.
     pub fn get_or_import(&self, blob: &[u8]) -> Result<RouteId, ProtocolError> {
-        let mut cache = self.cache.lock();
-        if let Some(id) = cache.by_blob.get(blob) {
-            return Ok(id.clone());
-        }
-        let id = self
-            .api
-            .import_remote_private_route(blob.to_vec())
-            .map_err(|e| ProtocolError::RoutingError(format!("import route: {e}")))?;
-        cache.by_blob.insert(blob.to_vec(), id.clone());
-        cache.by_id.insert(id.clone(), blob.to_vec());
-        if cache.evicted.remove(&id) {
-            cache.reimported.insert(id.clone());
-        }
-        Ok(id)
+        self.cache.lock().get_or_import(blob, || {
+            self.api
+                .import_remote_private_route(blob.to_vec())
+                .map_err(|e| ProtocolError::RoutingError(format!("import route: {e}")))
+        })
     }
 
     /// Veilid reported these imported routes dead (`RouteChange`): forget
@@ -71,26 +53,17 @@ impl RouteImports {
     pub fn on_dead_remote(&self, dead: &[RouteId]) -> Vec<Vec<u8>> {
         let mut cache = self.cache.lock();
         dead.iter()
-            .filter_map(|id| {
-                let blob = cache.by_id.remove(id)?;
-                cache.by_blob.remove(&blob);
-                cache.reimported.remove(id);
-                cache.evicted.insert(id.clone());
-                Some(blob)
-            })
+            .filter_map(|id| cache.reported_dead(id))
             .collect()
     }
 
     /// Forget the cached id after a failed dispatch. Veilid owns the import's eviction.
     pub fn invalidate_after_send_failure(&self, id: &RouteId) {
-        let mut cache = self.cache.lock();
-        if let Some(blob) = cache.by_id.remove(id) {
-            cache.by_blob.remove(&blob);
-        }
+        self.cache.lock().forget_after_failure(id);
     }
 
     /// Claim the log for the first dispatch after re-import.
     pub fn take_reimported(&self, id: &RouteId) -> bool {
-        self.cache.lock().reimported.remove(id)
+        self.cache.lock().take_reimported(id)
     }
 }

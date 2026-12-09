@@ -6,6 +6,7 @@ pub mod ordered_watch;
 pub mod own_route_accounts;
 pub mod own_route_down;
 pub mod own_routes;
+pub mod peer_imports;
 mod per_class;
 pub mod profile;
 pub mod relay;
