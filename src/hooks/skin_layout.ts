@@ -159,14 +159,22 @@ export function commitLayout(href: string, snapshot: SkinLayoutSnapshot | null):
   lay(snapshot ? layoutModeFor(snapshot, viewport) : "authored", viewport);
 }
 
-/** After the DOM commit: acknowledge the committed snapshot, and catch up a newer revision. */
-export function committedLayout(snapshot: SkinLayoutSnapshot | null): void {
+/** Install native input for the mounted layout before the window can reveal. */
+export async function committedLayout(
+  snapshot: SkinLayoutSnapshot | null,
+  signal: AbortSignal
+): Promise<void> {
   if (!snapshot) return;
-  acknowledge(snapshot, measureViewport());
-  // A revision that arrived while the commit ran is laid out now (compared
-  // by key: the same snapshot from another reply is not a newer one).
-  if (latest && !sameKey(latest.key, snapshot.key) && latest.key.skinContentKey === committedHref) {
-    relayout(latest);
+  const href = snapshot.key.skinContentKey;
+  let current = snapshot;
+  while (!signal.aborted) {
+    if (latest?.key.skinContentKey === href) current = latest;
+    const viewport = measureViewport();
+    lay(layoutModeFor(current, viewport), viewport);
+    const reply = await commands.skinLayout({ type: "acknowledge", key: current.key, viewport });
+    if (signal.aborted) return;
+    offer(reply);
+    if (!latest || latest.key.skinContentKey !== href || sameKey(latest.key, current.key)) return;
   }
 }
 

@@ -6,16 +6,9 @@
 //! over its whole rectangle whatever its alpha (research §4). The visible
 //! shape already comes from alpha (tao 0.37.1 `macos/window.rs:542-557`
 //! `setOpaque(false)` + wry's transparent WKWebView). Input follows the
-//! silhouette through Tauri's safe API only: `cursor_position` and
-//! `set_ignore_cursor_events` (tauri 2.12.1 `webview_window.rs:2025,2260`;
-//! tao `macos/util/async.rs:258-262` → `setIgnoresMouseEvents`). No
-//! `unsafe`.
-//!
-//! The tracker is one task per shaped window, owned by the window: it ends
-//! when the window is destroyed (its token is cancelled from the window's
-//! `Destroyed` event) and then gives the window its input back. While the
-//! window is hidden it reads no cursor and keeps input on; Tauri has no
-//! hide event, so a hidden window is noticed on the next idle tick.
+//! silhouette by sampling Tauri's cursor position and applying input on
+//! the AppKit thread. The tracker ends when the window is destroyed and
+//! checks visibility again on the same turn as sampling the pointer.
 //!
 //! **Edge-tick limitation (recorded in plan SK0):** the state changes at
 //! most once per [`CURSOR_TICK`], so a click within one tick of crossing the
@@ -26,9 +19,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
+use objc2::{msg_send, runtime::AnyObject};
 use parking_lot::Mutex;
 use tauri::WebviewWindow;
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, Notify};
 use tokio_util::sync::CancellationToken;
 
 use super::geometry::{local_point, Silhouette};
@@ -74,9 +68,14 @@ fn sample(window: &WebviewWindow) -> Result<((f64, f64), (u32, u32)), String> {
 /// Set click-through to `want`, recording it in `ignoring` (shared by the
 /// tracker and the shaper, so neither acts on a stale state).
 pub(super) fn set(window: &WebviewWindow, ignoring: &AtomicBool, want: bool) -> Result<(), String> {
-    window
-        .set_ignore_cursor_events(want)
-        .map_err(|e| e.to_string())?;
+    let native = window
+        .ns_window()
+        .map_err(|error| error.to_string())?
+        .cast::<AnyObject>();
+    // SAFETY: callers are on the main thread and own the live window.
+    unsafe {
+        let _: () = msg_send![native, setIgnoresMouseEvents: want];
+    }
     ignoring.store(want, Ordering::Relaxed);
     Ok(())
 }
@@ -98,20 +97,21 @@ pub(super) fn start(
     window: WebviewWindow,
     current: Arc<Mutex<Option<Silhouette>>>,
     ignoring: Arc<AtomicBool>,
+    wake: Arc<Notify>,
     stop: CancellationToken,
 ) {
     tauri::async_runtime::spawn(async move {
         loop {
-            let visible = window.is_visible().unwrap_or(false);
             let (done, turn) = oneshot::channel();
             let target = window.clone();
             let current = Arc::clone(&current);
             let ignoring = Arc::clone(&ignoring);
             if let Err(error) = window.run_on_main_thread(move || {
                 if super::super::skin_load::is_staged(&target) {
-                    let _ = done.send(());
+                    let _ = done.send(false);
                     return;
                 }
+                let visible = target.is_visible().unwrap_or(false);
                 let shape = current.lock();
                 let want = visible
                     && shape.as_ref().is_some_and(|silhouette| {
@@ -123,15 +123,18 @@ pub(super) fn start(
                         tracing::debug!(%error, label = target.label(), "cursor toggle failed");
                     }
                 }
-                let _ = done.send(());
+                let _ = done.send(visible);
             }) {
                 tracing::debug!(%error, label = window.label(), "cursor turn failed");
                 break;
             }
-            tokio::select! {
+            let visible = tokio::select! {
                 () = stop.cancelled() => break,
-                _ = turn => {}
-            }
+                result = turn => match result {
+                    Ok(visible) => visible,
+                    Err(_) => break,
+                },
+            };
             let tick = if visible {
                 CURSOR_TICK
             } else {
@@ -140,10 +143,8 @@ pub(super) fn start(
             tokio::select! {
                 () = stop.cancelled() => break,
                 () = tokio::time::sleep(tick) => {}
+                () = wake.notified() => {}
             }
-        }
-        if ignoring.load(Ordering::Relaxed) {
-            let _ = set(&window, &ignoring, false);
         }
     });
 }

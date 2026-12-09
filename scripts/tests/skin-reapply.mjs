@@ -60,6 +60,7 @@ const imports = {
     }
     export function committedLayout(snapshot) {
       fixture.order.push("acknowledge " + (snapshot?.key.skinContentKey ?? "none"));
+      return fixture.holdAcknowledgement;
     }
   `,
 };
@@ -238,7 +239,7 @@ test("a buddy list shows its delivery timeout even if it never received the appl
   assert.equal(fixture.alerts[0]?.textContent, failure.notice);
 });
 
-test("a framed window commits its sheet only with the layout of the same skin, then acknowledges", async () => {
+test("a framed window commits its sheet only with the layout of the same skin, and acknowledges before reveal", async () => {
   await openDocument("layout-pairing", "buddy-list");
   let release;
   fixture.snapshotFor = (href) =>
@@ -262,7 +263,23 @@ test("a framed window commits its sheet only with the layout of the same skin, t
     sheet: nextSkin.tokensHref,
     media: undefined,
   });
-  assert.deepEqual(fixture.order.slice(-2), ["finish", `acknowledge ${nextSkin.tokensHref}`]);
+  assert.deepEqual(fixture.order.slice(-2), [`acknowledge ${nextSkin.tokensHref}`, "finish"]);
+});
+
+test("a framed window cannot reveal until native has installed input", async () => {
+  await openDocument("input-before-reveal", "buddy-list");
+  let release;
+  fixture.holdAcknowledgement = new Promise((resolve) => { release = resolve; });
+  try {
+    await apply(nextSkin);
+    assert.equal(fixture.finishes.length, 1);
+    release();
+    await flush();
+    assert.deepEqual(fixture.finishes.at(-1), ["2", nextSkin.tokensHref]);
+  } finally {
+    release();
+    delete fixture.holdAcknowledgement;
+  }
 });
 
 test("a buddy list can finish opening when its tree reflows before mounting", async () => {

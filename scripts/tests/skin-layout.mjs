@@ -106,7 +106,7 @@ test("an acknowledgement's reply never acknowledges again", async () => {
   native.reply = snapshot(2);
   native.onLayout(snapshot(2));
   layout.commitLayout(href, snapshot(2));
-  layout.committedLayout(snapshot(2));
+  await layout.committedLayout(snapshot(2), new AbortController().signal);
   await flush();
   await flush();
   const acks = native.requests.filter((r) => r.type === "acknowledge");

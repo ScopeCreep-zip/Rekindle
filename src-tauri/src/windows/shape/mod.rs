@@ -60,6 +60,8 @@ struct Shaped {
     current: Arc<Mutex<Option<Silhouette>>>,
     #[cfg(target_os = "macos")]
     ignoring: Arc<AtomicBool>,
+    #[cfg(target_os = "macos")]
+    cursor_wake: Arc<tokio::sync::Notify>,
 }
 
 enum Delivery {
@@ -206,12 +208,17 @@ fn scoped(window: &WebviewWindow) -> Option<Arc<Shaped>> {
         .cloned()
 }
 
-/// AppKit reveal restored input directly, so the tracker starts from that state.
+/// Install input for the committed silhouette before AppKit makes it visible.
 #[cfg(target_os = "macos")]
-pub(super) fn reset_cursor_tracking(window: &WebviewWindow) {
-    if let Some(shaped) = scoped(window) {
-        shaped.ignoring.store(false, Ordering::Relaxed);
-    }
+pub(super) fn prepare_cursor_for_reveal(window: &WebviewWindow) -> Result<(), String> {
+    let shaped = scoped(window).ok_or_else(|| "missing window shape state".to_owned())?;
+    let current = shaped.current.lock();
+    match current.as_ref() {
+        Some(shape) => macos::apply_now(window, shape, &shaped.ignoring),
+        None => macos::set(window, &shaped.ignoring, false),
+    }?;
+    shaped.cursor_wake.notify_one();
+    Ok(())
 }
 
 fn send(window: &WebviewWindow, event: &WebviewEvent) {
@@ -349,6 +356,8 @@ pub fn attach(window: &WebviewWindow, frame: Option<SkinWindow>) {
         current: Arc::new(Mutex::new(None)),
         #[cfg(target_os = "macos")]
         ignoring: Arc::new(AtomicBool::new(false)),
+        #[cfg(target_os = "macos")]
+        cursor_wake: Arc::new(tokio::sync::Notify::new()),
     });
     let app = window.app_handle();
     registry(app)
@@ -360,6 +369,7 @@ pub fn attach(window: &WebviewWindow, frame: Option<SkinWindow>) {
         window.clone(),
         Arc::clone(&scoped.current),
         Arc::clone(&scoped.ignoring),
+        Arc::clone(&scoped.cursor_wake),
         scoped.tasks.token(),
     );
 

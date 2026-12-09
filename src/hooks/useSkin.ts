@@ -232,11 +232,16 @@ async function applySkin(skin: SkinApplied, frame: SkinShell["window"] | undefin
   });
   let attemptId: string | null = null;
   let href: string | null = null;
-  let snapshot: SkinLayoutSnapshot | null = null;
   try {
     attemptId = await commands.startSkinApply(serial, skin.id, skin.tokensHref, expired);
     if (attemptId === null || attempt.signal.aborted) return;
-    snapshot = await untilAborted(commitSkin(skin, shown, frame, attempt.signal), attempt.signal);
+    const snapshot = await untilAborted(
+      commitSkin(skin, shown, frame, attempt.signal),
+      attempt.signal
+    );
+    if (!attempt.signal.aborted && snapshot) {
+      await untilAborted(committedLayout(snapshot, attempt.signal), attempt.signal);
+    }
     if (!attempt.signal.aborted) {
       href = skin.tokensHref;
       skinError?.remove();
@@ -268,8 +273,6 @@ async function applySkin(skin: SkinApplied, frame: SkinShell["window"] | undefin
     attempt.abort();
     if (attemptId !== null) await commands.finishSkinApply(attemptId, href);
   }
-  // After the DOM commit: native may tighten the window's input region.
-  if (href !== null) committedLayout(snapshot);
 }
 
 /**
