@@ -364,6 +364,10 @@ impl CallSignalingDeps for CallsAdapter {
         );
     }
 
+    fn follow_accepted_call(&self) {
+        self.state.review_focus.lock().discard_return();
+    }
+
     fn present_active_call(&self, call_id: &str) {
         if let Err(e) = crate::windows::open_call_window(&self.app_handle, call_id) {
             tracing::warn!(error = %e, "could not open the call window");

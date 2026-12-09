@@ -19,6 +19,7 @@ use crate::state::{CallKind, CallState, CallStatus};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum MockEvent {
     PreStage,
+    FollowAcceptedCall,
     StartVoiceSession {
         call_id: String,
         kind: CallKind,
@@ -37,7 +38,7 @@ pub(super) struct MockState {
     /// ordering: PreStage MUST precede StartVoiceSession).
     call_log: Vec<MockEvent>,
     emitted: Vec<CallSignalEvent>,
-    start_voice_session_result: Result<(), CallError>,
+    pub(super) start_voice_session_result: Result<(), CallError>,
     /// Every body handed to `send_to_peer`, with its peer.
     pub(super) sent: Vec<(String, DirectBody)>,
     /// Every `CallEnd` committed to the outbox: (peer, body, deadline).
@@ -48,6 +49,7 @@ pub(super) struct MockState {
     pub(super) settled: Vec<(String, bool)>,
     /// When set, `commit_call_end` never completes (a send that hangs).
     pub(super) commit_hangs: bool,
+    pub(super) send_hangs: bool,
     pub(super) shutdowns: usize,
     pub(super) now_ms: u64,
     pub(super) last_inbound_ms: Option<u64>,
@@ -64,6 +66,7 @@ impl Default for MockState {
             sent: Vec::new(),
             committed: Vec::new(),
             commit_hangs: false,
+            send_hangs: false,
             invites: Vec::new(),
             settled: Vec::new(),
             shutdowns: 0,
@@ -253,7 +256,14 @@ impl CallSignalingDeps for MockDeps {
         vec!["vp9".to_string()]
     }
     async fn send_to_peer(&self, peer: &str, body: DirectBody) -> Result<(), CallError> {
-        self.state.lock().sent.push((peer.to_string(), body));
+        let hangs = {
+            let mut state = self.state.lock();
+            state.sent.push((peer.to_string(), body));
+            state.send_hangs
+        };
+        if hangs {
+            std::future::pending::<()>().await;
+        }
         Ok(())
     }
     async fn commit_call_end(
@@ -332,6 +342,12 @@ impl CallSignalingDeps for MockDeps {
     }
     fn persist_missed_call(&self, _: &str, _: &str, _: CallKind, _: u64) {}
     fn surface_window_for_call(&self, _: &str, _: u64) {}
+    fn follow_accepted_call(&self) {
+        self.state
+            .lock()
+            .call_log
+            .push(MockEvent::FollowAcceptedCall);
+    }
     fn present_active_call(&self, _: &str) {}
     fn emit_event(&self, event: CallSignalEvent) {
         let mut s = self.state.lock();

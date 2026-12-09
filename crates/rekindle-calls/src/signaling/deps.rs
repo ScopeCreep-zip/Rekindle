@@ -20,7 +20,7 @@ use rekindle_types::subscription_events::CallParticipant;
 use crate::error::CallError;
 use crate::signaling::event::CallSignalEvent;
 use crate::signaling::registry::{CallRegistry, GroupCallRegistry};
-use crate::state::CallKind;
+use crate::{CallKind, CallStatus, GroupCallStatus};
 
 #[async_trait]
 pub trait CallSignalingDeps: Send + Sync + 'static {
@@ -219,6 +219,10 @@ pub trait CallSignalingDeps: Send + Sync + 'static {
     /// transition.
     fn surface_window_for_call(&self, call_id: &str, expires_at_ms: u64);
 
+    /// The local user accepted a ring and voice started. Give the active
+    /// call controls priority over any queued return to a displaced window.
+    fn follow_accepted_call(&self);
+
     /// Show the controls of a 1:1 call that just connected, on either
     /// side. The desktop opens the call's own window; a TUI would raise
     /// its call pane. Best-effort, like `surface_window_for_call`.
@@ -229,6 +233,12 @@ pub trait CallSignalingDeps: Send + Sync + 'static {
     /// Tauri payload and calls `event_emit::emit_live` or
     /// `emit_journaled` as appropriate.
     fn emit_event(&self, event: CallSignalEvent);
+}
+
+/// Whether either signaling registry still holds the incoming offer.
+#[must_use]
+pub fn ring_is_incoming(direct: Option<CallStatus>, group: Option<GroupCallStatus>) -> bool {
+    direct == Some(CallStatus::Incoming) || group == Some(GroupCallStatus::Incoming)
 }
 
 /// The name shown for a DM call peer.

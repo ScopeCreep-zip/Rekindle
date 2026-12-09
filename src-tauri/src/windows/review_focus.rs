@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use rekindle_calls::{group_state::GroupCallStatus, CallStatus};
+use rekindle_calls::signaling::deps::ring_is_incoming;
 use rekindle_node::host::review_focus::{ReviewFocus, Update};
 use rekindle_types::subscription_events::SubscriptionEvent;
 use tauri::{AppHandle, Manager, WindowEvent};
@@ -46,21 +46,25 @@ pub(crate) fn ring(app: &AppHandle, state: &SharedState, call_id: String, expire
     );
     on_main(app, state, move |app, state| {
         raise(app, state, move |state| {
-            expires_at_ms > rekindle_utils::timestamp_ms() && incoming(state, &call_id)
+            state
+                .review_focus
+                .lock()
+                .ring_pending(&call_id, rekindle_utils::timestamp_ms(), |id| {
+                    incoming(state, id)
+                })
         });
     });
 }
 
 fn incoming(state: &AppState, call_id: &str) -> bool {
-    state
-        .active_calls
-        .get(call_id)
-        .is_some_and(|call| call.status == CallStatus::Incoming)
-        || state
+    ring_is_incoming(
+        state.active_calls.get(call_id).map(|call| call.status),
+        state
             .group_calls
             .lock()
             .get(call_id)
-            .is_some_and(|call| call.status == GroupCallStatus::Incoming)
+            .map(|call| call.status),
+    )
 }
 
 fn on_main(
@@ -143,7 +147,12 @@ fn restore(app: &AppHandle, state: &SharedState) {
         let buddy_focused = buddy
             .as_ref()
             .is_some_and(|window| window.is_focused().unwrap_or(false));
-        finish_return(&mut state.review_focus.lock(), &label, waiting, buddy_focused)
+        finish_return(
+            &mut state.review_focus.lock(),
+            &label,
+            waiting,
+            buddy_focused,
+        )
     });
 }
 

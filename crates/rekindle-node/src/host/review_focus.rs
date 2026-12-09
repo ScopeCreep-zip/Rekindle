@@ -55,6 +55,23 @@ impl ReviewFocus {
         self.rings.insert(call_id, expires_at_ms);
     }
 
+    /// Whether the signaling engine's request can still surface Buddy.
+    #[must_use]
+    pub fn ring_pending(
+        &self,
+        call_id: &str,
+        now: u64,
+        incoming: impl FnOnce(&str) -> bool,
+    ) -> bool {
+        self.rings
+            .get(call_id)
+            .is_some_and(|until| *until > now && incoming(call_id))
+    }
+
+    pub fn discard_return(&mut self) {
+        self.origin = None;
+    }
+
     /// Keep only rings whose deadline and signaling state still permit an answer.
     pub fn rings_waiting(&mut self, now: u64, incoming: impl Fn(&str) -> bool) -> bool {
         self.rings.retain(|id, until| *until > now && incoming(id));

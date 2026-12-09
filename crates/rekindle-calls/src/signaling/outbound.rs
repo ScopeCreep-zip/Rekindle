@@ -152,8 +152,14 @@ pub(super) async fn accept_dm_call_untraced<D: CallSignalingDeps + ?Sized>(
 
     // Start voice BEFORE sending the accept so we're ready for the
     // caller's first packets.
-    if let Err(e) = deps.start_voice_session(call_id, &peer_pubkey, kind).await {
-        registry.remove(call_id);
+    if deps
+        .start_voice_session(call_id, &peer_pubkey, kind)
+        .await
+        .is_err()
+    {
+        if let Some(call) = registry.remove(call_id) {
+            publish_closed_ring(deps, &call);
+        }
         deps.shutdown_voice_session(call_id).await;
         // Tell the caller we couldn't accept.
         let _ = deps
@@ -161,12 +167,14 @@ pub(super) async fn accept_dm_call_untraced<D: CallSignalingDeps + ?Sized>(
                 &peer_pubkey,
                 DirectBody::CallDecline(CallClosed {
                     call_id: call_id.to_string(),
-                    reason: format!("voice session failed: {e}"),
+                    reason: "voice session startup failed".into(),
                 }),
             )
             .await;
-        return Err(CallError::Session(format!("voice session failed: {e}")));
+        return Err(CallError::Session("voice session startup failed".into()));
     }
+
+    deps.follow_accepted_call();
 
     // Voice up. Fire CallAccept (caller will derive matching key).
     let accept = DirectBody::CallAccept(CallAccept {
@@ -213,11 +221,15 @@ pub(super) async fn decline_dm_call_untraced<D: CallSignalingDeps + ?Sized>(
     call_id: &str,
     reason: Option<String>,
 ) -> Result<(), CallError> {
-    let peer_pubkey = deps
+    let call = deps
         .registry()
         .remove(call_id)
-        .map(|c| c.peer_pubkey.clone())
         .ok_or_else(|| CallError::CallNotFound(call_id.to_string()))?;
+    if matches!(call.status, CallStatus::Incoming | CallStatus::Connecting) {
+        publish_closed_ring(deps, &call);
+    }
+    let peer_pubkey = call.peer_pubkey.clone();
+    drop(call);
     let _ = deps
         .send_to_peer(
             &peer_pubkey,
@@ -228,6 +240,16 @@ pub(super) async fn decline_dm_call_untraced<D: CallSignalingDeps + ?Sized>(
         )
         .await;
     Ok(())
+}
+
+/// Publish local ring removal before shutdown or peer notification can wait.
+fn publish_closed_ring(deps: &(impl CallSignalingDeps + ?Sized), call: &CallState) {
+    deps.emit_event(CallSignalEvent::CallEnded {
+        call_id: call.call_id.clone(),
+        peer_public_key: call.peer_pubkey.clone(),
+        reason: String::new(),
+        voice_was_up: false,
+    });
 }
 
 /// Hangup (or cancel-while-dialing), in any state (Outgoing / Incoming /
@@ -386,9 +408,12 @@ pub(super) async fn accept_group_call_untraced<D: CallSignalingDeps + ?Sized>(
             "group call is not in Incoming state".into(),
         ));
     }
-    registry.set_status(call_id, GroupCallStatus::Active);
-
     let our_ed_pubkey = deps.owner_key()?;
+    registry.set_status(call_id, GroupCallStatus::Active);
+    deps.emit_event(CallSignalEvent::GroupCallConnected {
+        call_id: call_id.to_string(),
+        group_id: snapshot.group_id,
+    });
     let payload = DirectBody::GroupCallAccept(GroupCallMember {
         call_id: call_id.to_string(),
         pubkey: our_ed_pubkey,
@@ -396,11 +421,6 @@ pub(super) async fn accept_group_call_untraced<D: CallSignalingDeps + ?Sized>(
     if let Err(e) = deps.send_to_peer(&snapshot.initiator_pubkey, payload).await {
         tracing::warn!(call = %call_id, error = %e, "GroupCallAccept send failed");
     }
-
-    deps.emit_event(CallSignalEvent::GroupCallConnected {
-        call_id: call_id.to_string(),
-        group_id: snapshot.group_id.clone(),
-    });
     Ok(())
 }
 
@@ -416,6 +436,12 @@ pub(super) async fn decline_group_call_untraced<D: CallSignalingDeps + ?Sized>(
         .remove(call_id)
         .ok_or_else(|| CallError::CallNotFound(call_id.to_string()))?;
     let initiator = removed.initiator_pubkey.clone();
+    if removed.status == GroupCallStatus::Incoming {
+        deps.emit_event(CallSignalEvent::GroupCallEnded {
+            call_id: call_id.to_string(),
+            reason: String::new(),
+        });
+    }
     drop(removed);
     let _ = deps
         .send_to_peer(
