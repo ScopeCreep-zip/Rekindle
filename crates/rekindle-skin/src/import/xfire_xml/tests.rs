@@ -80,19 +80,17 @@ fn imports_validates_and_is_byte_identical() {
     let a = import(&t, "fixture", None).unwrap();
     let b = import(&t, "fixture", None).unwrap();
     assert_eq!(a, b);
-    // #101010 is every window's ground too (`bg.dark` follows `bg.primary`,
-    // plan E7.7.7 e777n): white on the online chip (`status.online` 60% over
-    // it) is 4.44:1, under D4's 4.5:1, and the walk records darkening the
-    // skin's `bg.primary` to #0d0d0d.
-    let c = a.changes.first().unwrap();
-    assert_eq!(
-        (c.token.as_str(), c.rule.as_str(), c.ground.as_str()),
-        ("bg.primary", "D4", "status.online 60.0% over bg.dark")
+    // Until roles slice 2 item 6 the registry's online green under white
+    // text (D4, 4.44:1 over #101010) darkened the skin's `bg.primary`. Its
+    // presence tones are now derived from its own colours, settled with
+    // them and recorded in the NOTICE, so its ground stays as written.
+    assert!(
+        !a.changes.iter().any(|c| c.token == "bg.primary"),
+        "{:#?}",
+        a.changes
     );
-    assert_eq!(
-        (c.original, c.new, c.before_x100, c.required_x100),
-        ([16, 16, 16], [13, 13, 13], 444, 450)
-    );
+    assert!(a.notice.contains("\nDerived roles (the source names none"));
+    assert!(a.notice.contains("\n  status.online: #"), "{}", a.notice);
     let again = validate::run(&a.canonical.bytes).unwrap();
     assert_eq!(again.bytes, a.canonical.bytes);
     assert!(a

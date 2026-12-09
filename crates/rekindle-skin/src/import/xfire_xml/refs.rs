@@ -22,12 +22,18 @@
 //! [`NEUTRAL_SPREAD`]) the selection text's hue is the accent; a
 //! selection with no hue in either (Alloy's grey on black) names none. The
 //! accent is the selection's chromatic colour (the text's hue when the
-//! ground is neutral), on `accent.fill` and `accent.text`. The walk moves
-//! lightness only, so a hue the danger rules refuse as a fill (D1-D3: a red
-//! accent, or one deutan vision confuses with danger red) leaves
-//! `accent.fill` at the base, recorded in the `NOTICE`, and the hue on
-//! `accent.text`. Every value then goes through the import's pair-model
-//! walk like any other token.
+//! ground is neutral), on `accent.fill` and `accent.text`. A hue that reads as danger as
+//! a fill (D1-D3: a red accent, or one deutan vision confuses with red at
+//! its lightness, [`pack_roles::hue_reads_as_danger`]; against the pack's
+//! own danger fill when it names one) is kept off `accent.fill`, recorded
+//! in the `NOTICE`, and stays on `accent.text`. The fill is then the pack's
+//! authored selection ground, when it is neutral or its hue passes (Space
+//! Cowboy's and Total Chaos's near-black selection under red and green
+//! text), as it is when the selection has no hue at all. The selection
+//! text is `selection.text`, the text Xfire drew on that ground. A role
+//! still missing is derived from the pack's colours
+//! ([`pack_roles::derive`]). Every value then goes through the import's
+//! pair-model walk like any other token.
 
 use std::collections::BTreeMap;
 
@@ -38,8 +44,7 @@ use super::super::walk;
 use super::colours::absolute;
 use super::{descendants, ColourRow};
 use crate::access;
-use crate::registry::{entry_in, Base, ENTRIES};
-use rekindle_types::dto::skin::{SkinBase, SkinContrast};
+use crate::registry::pack_roles;
 
 /// A selection ground whose channels spread less than this is neutral.
 pub const NEUTRAL_SPREAD: i16 = 24;
@@ -55,12 +60,18 @@ pub const COMPONENT_ROLES: &[(&[&str], &str, &str)] = &[
     (LISTS, "text.color_selected", "list.selection.bg"),
     (LISTS, "text.color_selectedtext", "list.selection.text"),
     (LISTS, "text.color_nonfocus", "list.selection.bg-inactive"),
-    (&["ChatArea", "GroupChatArea"], "colorgroup", "bg.panel"),
-    (&["ChatArea", "GroupChatArea"], "color", "bg.panel"),
+    (&["ChatArea", "GroupChatArea"], "colorgroup", "bg.chat"),
+    (&["ChatArea", "GroupChatArea"], "color", "bg.chat"),
     (&["ChatEdit", "GroupChatEdit"], "colorgroup", "bg.input"),
     (&["ChatEdit", "GroupChatEdit"], "color", "bg.input"),
-    (INFO, "colorgroup", "bg.secondary"),
-    (INFO, "color", "bg.secondary"),
+    (INFO, "colorgroup", "profile.bg"),
+    (INFO, "color", "profile.bg"),
+    (INFO, "text.color", "profile.text"),
+    (INFO, "text.color_friend", "profile.friend-text"),
+    (INFO, "text.color_offline", "profile.offline-text"),
+    (INFO, "text.color_hyperlink", "profile.link"),
+    // Xfire draws its links in the InfoView's hyperlink colour: a pack that
+    // names no link colour of its own links in that one everywhere.
     (INFO, "text.color_hyperlink", "link"),
     (&["StatusEdit", "Status"], "text.background", "bg.status"),
     (&["StatusEdit", "Status"], "text.color", "text.status"),
@@ -143,15 +154,25 @@ fn is(list: &[&str], name: &str) -> bool {
     list.iter().any(|n| n.eq_ignore_ascii_case(name))
 }
 
-fn role(r: &Ref) -> Option<&'static str> {
+/// Every role `r` sets (an InfoView hyperlink sets two).
+fn roles(r: &Ref) -> impl Iterator<Item = &'static str> + '_ {
     COMPONENT_ROLES
         .iter()
-        .find(|(cs, a, _)| is(cs, &r.component) && r.attr.eq_ignore_ascii_case(a))
+        .filter(|(cs, a, _)| is(cs, &r.component) && r.attr.eq_ignore_ascii_case(a))
         .map(|(_, _, t)| *t)
 }
 
-/// The accent references, `(token, ref)`: the first list's selection.
-fn accent<'r>(refs: &'r [Ref], rows: &[ColourRow]) -> Vec<(&'static str, &'r Ref)> {
+/// Whether a channel spread marks `c` as having a hue.
+fn has_hue(c: &ColourRow) -> bool {
+    let (hi, lo) = (c.value.iter().max(), c.value.iter().min());
+    hi.zip(lo).is_some_and(|(h, l)| h - l >= NEUTRAL_SPREAD)
+}
+
+/// The accent references, `(token, ref, fallback)`, from the first list's
+/// selection: its chromatic colour on `accent.fill` and `accent.text`; its
+/// ground on `accent.fill` as the fallback, when the selection has no hue
+/// or its hue is refused there; and its text on `selection.text`.
+fn accent<'r>(refs: &'r [Ref], rows: &[ColourRow]) -> Vec<(&'static str, &'r Ref, bool)> {
     let pick = |attr: &str| {
         refs.iter().find(|r| {
             is(LISTS, &r.component)
@@ -160,32 +181,30 @@ fn accent<'r>(refs: &'r [Ref], rows: &[ColourRow]) -> Vec<(&'static str, &'r Ref
         })
     };
     let (ground, text) = (pick("text.color_selected"), pick("text.color_selectedtext"));
-    let chromatic = |r: &&Ref| {
-        rows.iter().find(|c| c.name == r.colour).is_some_and(|c| {
-            let (hi, lo) = (c.value.iter().max(), c.value.iter().min());
-            hi.zip(lo).is_some_and(|(h, l)| h - l >= NEUTRAL_SPREAD)
-        })
-    };
+    let chromatic = |r: &&Ref| rows.iter().any(|c| c.name == r.colour && has_hue(c));
     let hue = ground.filter(chromatic).or_else(|| text.filter(chromatic));
-    [("accent.fill", hue), ("accent.text", hue)]
-        .into_iter()
-        .filter_map(|(t, r)| r.map(|r| (t, r)))
-        .collect()
+    let fallback = ground.filter(|g| hue.is_none_or(|h| h.colour != g.colour));
+    [
+        ("accent.fill", hue, false),
+        ("accent.fill", fallback, true),
+        ("accent.text", hue, false),
+        ("selection.text", text, false),
+    ]
+    .into_iter()
+    .filter_map(|(t, r, f)| r.map(|r| (t, r, f)))
+    .collect()
 }
 
-/// The danger fill the accent must stay apart from (D1-D3): the skin's,
-/// else the registry's (one value on every base).
-fn danger(tokens: &BTreeMap<String, TokenValue>) -> [u8; 3] {
-    let registry = || {
-        entry_in(ENTRIES, "danger.fill").map(|e| {
-            e.defaults
-                .on(Base::of(SkinBase::Dark, SkinContrast::Standard))
-                .value()
-        })
-    };
-    match tokens.get("danger.fill").cloned().or_else(registry) {
-        Some(TokenValue::Color { r, g, b, .. }) => [r, g, b],
-        _ => unreachable!("the registry holds the colour danger.fill"),
+/// Whether `rgb` as the accent fill would read as danger (D1-D3): against
+/// the pack's danger fill when it names one, else by its hue alone
+/// ([`pack_roles::hue_reads_as_danger`]); a neutral ground never does by
+/// hue (a derived danger takes a lightness apart from it).
+fn reads_as_danger(tokens: &BTreeMap<String, TokenValue>, rgb: [u8; 3], neutral: bool) -> bool {
+    match tokens.get("danger.fill") {
+        Some(TokenValue::Color { r, g, b, .. }) => {
+            !access::danger_failures([*r, *g, *b], rgb).is_empty()
+        }
+        _ => !neutral && pack_roles::hue_reads_as_danger(rgb),
     }
 }
 
@@ -199,19 +218,24 @@ pub fn apply(
 ) -> Vec<RefsApplied> {
     let named: Vec<String> = tokens.keys().cloned().collect();
     let mut out = Vec::new();
-    let found = accent(refs, rows)
-        .into_iter()
-        .chain(refs.iter().filter_map(|r| role(r).map(|t| (t, r))));
-    for (token, r) in found {
+    let found = accent(refs, rows).into_iter().chain(
+        refs.iter()
+            .flat_map(|r| roles(r).map(move |t| (t, r, false))),
+    );
+    for (token, r, fallback) in found {
         let Some(row) = rows.iter().find(|c| c.name == r.colour) else {
             continue;
         };
+        // The selection ground stands in only when the fill is still unset.
+        if fallback && tokens.contains_key(token) {
+            continue;
+        }
         let kept = if named.iter().any(|n| n == token) {
             Some("its role-named colour wins")
         } else if tokens.contains_key(token) {
             Some("an earlier reference set it")
         } else if let Ok(rgb) = absolute(&row.name, "a referenced colour", row.value) {
-            if token == "accent.fill" && !access::danger_failures(danger(tokens), rgb).is_empty() {
+            if token == "accent.fill" && reads_as_danger(tokens, rgb, !has_hue(row)) {
                 out.push(RefsApplied {
                     reference: r.clone(),
                     token,
@@ -229,9 +253,6 @@ pub fn apply(
             token,
             kept,
         });
-    }
-    if let Some(chat_ground) = tokens.get("bg.panel").cloned() {
-        tokens.insert("bg.chat".to_owned(), chat_ground);
     }
     out
 }

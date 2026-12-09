@@ -317,24 +317,18 @@ fn a_placement_with_no_art_takes_the_pack_logo_palette() {
     assert_eq!(out["mark.popup.word"], colour(0x0063_6363));
 }
 
-/// Prints each built-in's measured tones (`--nocapture`), for review.
+/// What the shell reads: every built-in's served stylesheet declares each
+/// placement's tones as the pack stores them.
 #[test]
-fn print_the_builtin_tones() {
-    for pack in packs() {
-        let m = measure(&pack.manifest, &pack.files).unwrap();
-        let art = MarkArt::of(&pack.manifest, &pack.files);
-        println!("{}", pack.id);
-        for (placement, p) in &m.by_placement {
-            let hex: Vec<String> = p
-                .tones()
-                .iter()
-                .map(|[r, g, b]| format!("#{r:02x}{g:02x}{b:02x}"))
-                .collect();
-            println!(
-                "  {placement:6} {} {:?}",
-                hex.join(" "),
-                art.images[placement]
-            );
+fn every_builtin_serves_its_stored_mark_tones() {
+    for (pack, b) in packs().iter().zip(PACKS.iter()) {
+        let c = crate::validate::run(b.bytes).unwrap();
+        let address = blake3::hash(&c.bytes).to_hex().to_string();
+        let css = crate::serve::stylesheet(&c.bytes, &address).unwrap().css;
+        for e in mark::MARK {
+            let [r, g, b] = rgb(&pack.tokens[e.id]);
+            let want = format!("{}: #{r:02x}{g:02x}{b:02x};", e.css);
+            assert!(css.contains(&want), "builtin:{} serves no {want}", pack.id);
         }
     }
 }

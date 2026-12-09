@@ -272,6 +272,10 @@ pub(super) const BASE: &[TokenEntry] = &[
         c4("#a0a0a0", "#545454", "#ffffff", "#000000"),
         TEXT,
     ),
+    // The fills, links, muted text and the text on fills below are pack
+    // roles: a pack that does not name one is served it from its own
+    // colours (`super::pack_roles`), so these defaults reach only the
+    // registry's own token skin (PR #54 item 12b).
     row("accent.fill", "--color-xfire-accent", c1("#167bc0"), NONE),
     row(
         "accent.text",
@@ -279,7 +283,7 @@ pub(super) const BASE: &[TokenEntry] = &[
         c4("#3491d8", "#0a5a9c", "#8cc4ff", "#0b4f8a"),
         TEXT,
     ),
-    fixed(row(
+    row(
         "accent.fg",
         "--color-xfire-accent-fg",
         c1("#ffffff"),
@@ -287,9 +291,9 @@ pub(super) const BASE: &[TokenEntry] = &[
             on: &["accent.fill"],
             min_ratio_x100: 450,
         }],
-    )),
+    ),
     row("danger.fill", "--color-xfire-danger", c1("#df3337"), NONE),
-    fixed(row(
+    row(
         "danger.fg",
         "--color-xfire-danger-fg",
         c1("#ffffff"),
@@ -297,14 +301,14 @@ pub(super) const BASE: &[TokenEntry] = &[
             on: &["danger.fill"],
             min_ratio_x100: 450,
         }],
-    )),
+    ),
     row(
         "danger.text",
         "--color-xfire-danger-text",
         c4("#ff5955", "#b00019", "#ff8a80", "#8a0000"),
         TEXT,
     ),
-    fixed(row(
+    row(
         "text.on-fill",
         "--color-xfire-text-on-fill",
         c1("#ffffff"),
@@ -312,7 +316,7 @@ pub(super) const BASE: &[TokenEntry] = &[
             on: &["accent.fill", "danger.fill", "success.fill"],
             min_ratio_x100: 450,
         }],
-    )),
+    ),
     same_as(
         row(
             "text.base",
@@ -475,6 +479,20 @@ pub(super) const BASE: &[TokenEntry] = &[
         "--color-xfire-scrim",
         c1("#000000"),
         NONE,
+    )),
+    // Text on a scrim over a call's video (a tile's name, badge and
+    // label): the frame beneath is any colour, so the text is the same
+    // white on every skin, as the scrim is black (its worst ground is a
+    // white frame under the scrim, `regions.toml`). Not the text on a pack's
+    // fills, which is the pack's ([`super::pack_roles`]).
+    fixed(row(
+        "scrim.text",
+        "--color-xfire-scrim-text",
+        c1("#ffffff"),
+        &[Constraint {
+            on: &["scrim.fill"],
+            min_ratio_x100: 450,
+        }],
     )),
     fixed(row(
         "scrim.danger-text",

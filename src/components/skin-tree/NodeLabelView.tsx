@@ -2,6 +2,8 @@ import { type Component, createSignal, type JSX, onCleanup, Show } from "solid-j
 import { Dynamic } from "solid-js/web";
 import type { NodeGlyph, NodeLabel, ReflowNode } from "../../ipc/commands/dto_skin_tree";
 import { BrandGlyph } from "./BrandGlyphs";
+import COMMUNITIES from "./communities-glyph.json";
+import { faceVars } from "./glyphFaces";
 
 /**
  * The words the Host serves on a node it placed (plan SK2-N4d): over the
@@ -68,6 +70,15 @@ const NodeLabelView: Component<{ label: NodeLabel }> = (props) => {
         }
       : undefined;
   };
+  // The copied art's colours per state (item 12c, T12): on the cover, the glyph and the words.
+  const faces = (): JSX.CSSProperties | undefined =>
+    props.label.faces ? faceVars(props.label.faces) : undefined;
+  const hasFaces = (): "" | undefined => (props.label.faces ? "" : undefined);
+  // BL22: words beside an icon the copied art draws at its start.
+  const span = (): JSX.CSSProperties | undefined => {
+    const s = props.label.wordsSpan;
+    return s ? { "--label-x": `${s[0]}px`, "--label-w": `${s[1]}px` } : undefined;
+  };
   return (
     <Show
       when={props.label.glyph}
@@ -78,8 +89,15 @@ const NodeLabelView: Component<{ label: NodeLabel }> = (props) => {
             <span
               class="skin-node-label"
               data-cover={props.label.cover ? "" : undefined}
+              data-faces={hasFaces()}
+              data-span={props.label.wordsSpan ? "" : undefined}
               data-tight={fit() === undefined ? undefined : ""}
-              style={{ ...box(), "--label-fit": fit() === undefined ? undefined : `${fit()}px` }}
+              style={{
+                ...box(),
+                ...span(),
+                ...faces(),
+                "--label-fit": fit() === undefined ? undefined : `${fit()}px`,
+              }}
               aria-hidden="true"
             >
               <span class="skin-node-label-text" ref={fitText}>
@@ -91,15 +109,23 @@ const NodeLabelView: Component<{ label: NodeLabel }> = (props) => {
           {(words) => (
             <>
               <Show when={props.label.cover}>
-                <span class="skin-node-label" data-cover="" style={box()} aria-hidden="true" />
+                <span
+                  class="skin-node-label"
+                  data-cover=""
+                  data-faces={hasFaces()}
+                  style={{ ...box(), ...faces() }}
+                  aria-hidden="true"
+                />
               </Show>
               <span
                 class="skin-node-label"
                 data-styled=""
                 data-align={props.label.style?.align}
+                data-faces={hasFaces()}
                 data-tight={fit() === undefined ? undefined : ""}
                 style={{
                   ...words(),
+                  ...faces(),
                   "--label-fit": fit() === undefined ? undefined : `${fit()}px`,
                 }}
                 aria-hidden="true"
@@ -117,7 +143,8 @@ const NodeLabelView: Component<{ label: NodeLabel }> = (props) => {
         <span
           class="skin-node-label skin-node-glyph"
           data-cover={props.label.cover ? "" : undefined}
-          style={box()}
+          data-faces={hasFaces()}
+          style={{ ...box(), ...faces() }}
           title={props.label.text}
         >
           <NodeGlyphView glyph={glyph()} />
@@ -162,29 +189,32 @@ const WindowGlyph: Component<{ d: string }> = (props) => (
   </svg>
 );
 
-/** The community mark (plan SK3): three people, in the current colour. */
+/** A polygon's `points`, from the shared drawing's `[x, y]` pairs. */
+const points = (poly: number[][]): string => poly.map((p) => p.join(",")).join(" ");
+
+/**
+ * The community mark (item 12c): a meeting hall, a wide hipped roof on two posts over its
+ * door, a symbol no built-in strip draws and no figure (`glyph_distinct_tests.rs` holds
+ * its silhouette and outline apart from every strip icon, `glyph_motif_tests.rs` keeps
+ * people out of it), drawn from `communities-glyph.json`, the polygons the Host's tests
+ * rasterise. Its view box is the drawing's own wide box, so it fills a wide cover. The
+ * roof takes the copied icon's ink, the posts and door its shade
+ * (`--face-ink`/`--face-shade`, measured per state by the Host).
+ */
 const CommunitiesGlyph: Component = () => (
-  <svg class="skin-node-glyph-svg" viewBox="0 0 24 24" aria-hidden="true">
-    <circle cx="12" cy="7" r="3.2" fill="currentColor" />
-    <path d="M6.5 19c0-3.2 2.5-5.6 5.5-5.6s5.5 2.4 5.5 5.6z" fill="currentColor" />
-    <circle cx="5" cy="9.5" r="2.3" fill="currentColor" opacity="0.8" />
-    <path
-      d="M1 18.5c0-2.4 1.8-4.2 4-4.2 1 0 1.9.3 2.6.9-1.2 1-2 2.3-2.3 3.8z"
-      fill="currentColor"
-      opacity="0.8"
-    />
-    <circle cx="19" cy="9.5" r="2.3" fill="currentColor" opacity="0.8" />
-    <path
-      d="M23 18.5c0-2.4-1.8-4.2-4-4.2-1 0-1.9.3-2.6.9 1.2 1 2 2.3 2.3 3.8z"
-      fill="currentColor"
-      opacity="0.8"
-    />
+  <svg class="skin-node-glyph-svg" viewBox={COMMUNITIES.viewBox.join(" ")} aria-hidden="true">
+    {COMMUNITIES.ink.map((poly) => (
+      <polygon class="rk-glyph-ink" points={points(poly)} />
+    ))}
+    {COMMUNITIES.shade.map((poly) => (
+      <polygon class="rk-glyph-shade" points={points(poly)} />
+    ))}
   </svg>
 );
 
 /**
- * Each built-in glyph's drawing (plan SK3, BR): the community icon in the
- * current colour, the Rekindle marks in theirs, centred in the node's box
+ * Each built-in glyph's drawing (plan SK3, BR): the community hall in its
+ * measured faces, the Rekindle marks in theirs, centred in the node's box
  * with their aspect kept. A `Record` over every `NodeGlyph`, so a variant the
  * Host adds without a drawing fails tsc rather than rendering nothing.
  */

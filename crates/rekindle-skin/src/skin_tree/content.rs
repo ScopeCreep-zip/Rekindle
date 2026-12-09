@@ -335,6 +335,8 @@ fn mark(nodes: &mut [SkinNode], id: &str) {
             cover: None,
             glyph: Some(NodeGlyph::RekindleMarkSmall),
             style: None,
+            faces: None,
+            words_span: None,
         });
     }
 }

@@ -23,6 +23,8 @@ pub mod dim;
 pub(crate) mod direct_chat_toolbar;
 pub mod disabled;
 mod fit;
+pub mod glyph_face;
+mod glyph_ink;
 pub(crate) mod grip_names;
 pub mod import;
 mod import_sizing;
@@ -58,6 +60,7 @@ pub(crate) mod triggers;
 pub mod validate;
 pub(crate) mod view_title;
 pub mod wired;
+pub mod words_span;
 
 #[cfg(test)]
 mod anchor_moving_tests;

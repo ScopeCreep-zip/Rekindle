@@ -45,6 +45,11 @@ const fn is_input(role: NodeRole) -> bool {
 /// own Disabled art, or its Normal art where the pack draws none.
 const REFUSED: &str = "[data-state=\"disabled\"]:not([data-state-cause=\"windowInactive\"])";
 
+/// The shell's mark on the `Tab` whose view shows (T11, SkinTreeWindow
+/// `data-selected`), unless the tab is disabled: its Selected art, else its
+/// Down art ([`super::state_art::state_set`]), drawn over hover and down.
+const SELECTED: &str = "[data-selected]:not([data-state=\"disabled\"])";
+
 /// What every node's rule reads: the window's root selector, its package
 /// images and base, and each node's box in the smallest window.
 struct Ctx<'a> {
@@ -241,7 +246,12 @@ fn input_area(sel: &str, n: &SkinNode, t: NodeTarget) -> String {
     )
 }
 
-fn node(out: &mut String, (n, prev): (&SkinNode, &[SkinNode]), ctx: &Ctx<'_>) -> Option<()> {
+fn node(
+    out: &mut String,
+    (n, prev): (&SkinNode, &[SkinNode]),
+    ctx: &Ctx<'_>,
+    in_tab: bool,
+) -> Option<()> {
     let (root, images, base) = (ctx.root, ctx.images, ctx.base);
     let text = text_sized(n);
     let sel = format!("{root} [data-skin-node=\"{}\"]", n.id);
@@ -325,13 +335,41 @@ fn node(out: &mut String, (n, prev): (&SkinNode, &[SkinNode]), ctx: &Ctx<'_>) ->
             None => {}
         }
     }
+    // T11: a tab's chosen look while its view shows (the shell's
+    // `data-selected` on the `Tab` node), on the tab or its art part.
+    if let Some(set) = n
+        .paint_art()
+        .and_then(|a| super::state_art::state_set(a, RegionState::Selected))
+        .filter(|_| in_tab || matches!(n.role, NodeRole::Tab(_)))
+    {
+        let chosen = if matches!(n.role, NodeRole::Tab(_)) {
+            format!("{sel}{SELECTED}")
+        } else {
+            format!("{root} {SELECTED} [data-skin-node=\"{}\"]", n.id)
+        };
+        let (main, over) = layers(set, images, base, outer)?;
+        let _ = writeln!(out, "  {chosen} {{\n    {main}\n  }}");
+        match over {
+            Some(over) => {
+                let _ = writeln!(out, "  {chosen}::after {{\n    {over}\n  }}");
+            }
+            None if normal_after => {
+                let _ = writeln!(
+                    out,
+                    "  {chosen}::after {{\n    background-image: none;\n  }}"
+                );
+            }
+            None => {}
+        }
+    }
     if n.role == NodeRole::RoomName {
         // The room field has no input listener. Let the refused field's
         // Host-provided reason remain available through its title tooltip.
         let _ = writeln!(out, "  {sel}{REFUSED} {{ pointer-events: auto; }}");
     }
+    let tab = in_tab || matches!(n.role, NodeRole::Tab(_));
     for (i, c) in n.children.iter().enumerate() {
-        node(out, (c, &n.children[..i]), ctx)?;
+        node(out, (c, &n.children[..i]), ctx, tab)?;
     }
     Some(())
 }
@@ -367,7 +405,7 @@ pub fn tree_css(
         to.top, to.right, to.bottom, to.left, i32::from(to.left) + i32::from(to.right)
     );
     for (i, n) in tree.root.iter().enumerate() {
-        node(&mut out, (n, &tree.root[..i]), &ctx)?;
+        node(&mut out, (n, &tree.root[..i]), &ctx, false)?;
     }
     Some(out)
 }
@@ -375,3 +413,7 @@ pub fn tree_css(
 #[cfg(test)]
 #[path = "css_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "selected_tests.rs"]
+mod selected_tests;

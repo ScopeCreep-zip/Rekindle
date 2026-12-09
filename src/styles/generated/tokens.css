@@ -274,6 +274,12 @@
   initial-value: #000;
 }
 
+@property --color-xfire-scrim-text {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #fff;
+}
+
 @property --color-xfire-scrim-danger-text {
   syntax: "<color>";
   inherits: true;
@@ -334,126 +340,6 @@
   initial-value: 28px;
 }
 
-@property --color-xfire-titlebar-start {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: #0f1a3a;
-}
-
-@property --color-xfire-titlebar-end {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: #1a2a5e;
-}
-
-@property --color-xfire-input-bg {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: #1e1e1e;
-}
-
-@property --color-xfire-input-text {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: #e7e7e7;
-}
-
-@property --color-xfire-input-selection-bg {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: #167bc0;
-}
-
-@property --color-xfire-input-selection-bg-inactive {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: #3a3a3a;
-}
-
-@property --color-xfire-selection-text {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: #fff;
-}
-
-@property --color-xfire-list-selection-bg {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: #167bc0;
-}
-
-@property --color-xfire-list-selection-bg-inactive {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: #167bc0;
-}
-
-@property --color-xfire-list-selection-text {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: #fff;
-}
-
-@property --color-xfire-menubar-bg {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: #0a0a0a;
-}
-
-@property --color-xfire-menubar-text {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: #8fb9d7;
-}
-
-@property --color-xfire-progress-bg {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: #1e1e1e;
-}
-
-@property --color-xfire-progress-fill {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: #167bc0;
-}
-
-@property --color-xfire-progress-outline {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: #6b6b6b;
-}
-
-@property --color-xfire-progress-text {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: #e7e7e7;
-}
-
-@property --color-xfire-scrollbar-track {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: #0a0a0a;
-}
-
-@property --color-xfire-scrollbar-thumb {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: #7d7d7d;
-}
-
-@property --color-xfire-tooltip-bg {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: #1a1a1a;
-}
-
-@property --color-xfire-tooltip-text {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: #e7e7e7;
-}
-
 @theme {
   --color-xfire-bg-dark: #0a0a0a;
   --color-xfire-bg-panel: #1e1e1e;
@@ -500,6 +386,7 @@
   --tint-fill-soft: 50%;
   --color-xfire-shadow: #000;
   --color-xfire-scrim: #000;
+  --color-xfire-scrim-text: #fff;
   --color-xfire-scrim-danger-text: #ff5955;
   --color-xfire-video-backing: #000;
   --color-xfire-overlay: #fff;
@@ -512,26 +399,6 @@
   --font-family-xfire: "Segoe UI", "Tahoma", sans-serif;
   --font-family-icons: "Symbols Nerd Font Mono";
   --chrome-height: 28px;
-  --color-xfire-titlebar-start: #0f1a3a;
-  --color-xfire-titlebar-end: #1a2a5e;
-  --color-xfire-input-bg: #1e1e1e;
-  --color-xfire-input-text: #e7e7e7;
-  --color-xfire-input-selection-bg: #167bc0;
-  --color-xfire-input-selection-bg-inactive: #3a3a3a;
-  --color-xfire-selection-text: #fff;
-  --color-xfire-list-selection-bg: #167bc0;
-  --color-xfire-list-selection-bg-inactive: #167bc0;
-  --color-xfire-list-selection-text: #fff;
-  --color-xfire-menubar-bg: #0a0a0a;
-  --color-xfire-menubar-text: #8fb9d7;
-  --color-xfire-progress-bg: #1e1e1e;
-  --color-xfire-progress-fill: #167bc0;
-  --color-xfire-progress-outline: #6b6b6b;
-  --color-xfire-progress-text: #e7e7e7;
-  --color-xfire-scrollbar-track: #0a0a0a;
-  --color-xfire-scrollbar-thumb: #7d7d7d;
-  --color-xfire-tooltip-bg: #1a1a1a;
-  --color-xfire-tooltip-text: #e7e7e7;
 }
 
 @layer xfire-defaults {
@@ -579,19 +446,5 @@
     --color-xfire-mention-everyone: #9a3a00;
     --color-xfire-mention-role: #5a32b8;
     --color-xfire-mention-self: #a3261b;
-    --color-xfire-titlebar-start: #dbe7f6;
-    --color-xfire-titlebar-end: #c3d6ef;
-    --color-xfire-input-bg: #fff;
-    --color-xfire-input-text: #1a1a1a;
-    --color-xfire-input-selection-bg-inactive: #d4d4d4;
-    --color-xfire-menubar-bg: #fff;
-    --color-xfire-menubar-text: #0d4363;
-    --color-xfire-progress-bg: #fff;
-    --color-xfire-progress-outline: #767676;
-    --color-xfire-progress-text: #1a1a1a;
-    --color-xfire-scrollbar-track: #fff;
-    --color-xfire-scrollbar-thumb: #737373;
-    --color-xfire-tooltip-bg: #fff;
-    --color-xfire-tooltip-text: #1a1a1a;
   }
 }

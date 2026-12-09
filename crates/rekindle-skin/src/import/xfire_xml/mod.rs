@@ -60,7 +60,7 @@ use super::walk::{self, settle};
 use super::xfire_ini::lookup;
 use super::{tree_hash, Control, ImportError, Imported, Tree};
 use crate::colour;
-use crate::output::{token_file, zip};
+use crate::output::zip;
 use crate::package::MANIFEST;
 use crate::registry::Base;
 use colours::{absolute, parse_attrs, parse_rgba, target_in, Target};
@@ -523,11 +523,9 @@ pub fn import(
     let build = |tokens: &BTreeMap<String, TokenValue>| {
         let mut files = control_files.clone();
         files.insert(MANIFEST.to_owned(), manifest_json.clone());
-        let mut tokens = tokens.clone();
-        tokens.extend(marks.tokens(&tokens));
         files.insert(
             TOKENS.to_owned(),
-            token_file(TOKENS, &tokens).map_err(ImportError::Refused)?,
+            marks.token_file(tokens).map_err(ImportError::Refused)?,
         );
         if let Some(png) = &frame_png {
             files.insert(FRAME_IMAGE.to_owned(), png.clone());
@@ -535,6 +533,7 @@ pub fn import(
         zip(&files).map_err(ImportError::Refused)
     };
     let mut tokens = super::dialog_roles::with_art(read.tokens.clone(), &read.controls, None);
+    let named: std::collections::BTreeSet<String> = tokens.keys().cloned().collect();
     let (settled, changes) = settle(&mut tokens, base, build)?;
     let canonical = match settled {
         walk::WalkResult::Passed(c) => c,
@@ -547,6 +546,7 @@ pub fn import(
     };
     let mut notice = notice::render(id, &read, &source, authorship, &changes);
     notice.push_str(&layout_changes);
+    super::notice::derived(&mut notice, &named, &tokens);
     Ok(Imported {
         canonical,
         notice,

@@ -94,7 +94,7 @@ fn plate(src: &RgbaImage) -> Option<RgbaImage> {
     if dark <= src.pixels().len() / 2 {
         return None;
     }
-    let foreground = super::cover::differing(src, usize::try_from(src.width()).ok()?);
+    let foreground = super::cover::differing(src);
     let mut out = src.clone();
     for (p, is_foreground) in out.pixels_mut().zip(foreground) {
         if is_foreground {

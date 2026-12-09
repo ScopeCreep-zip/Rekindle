@@ -381,7 +381,7 @@
   .buddy-group-header {
     padding: 4px 12px;
     font-weight: 700;
-    color: var(--color-xfire-text-dim);
+    color: var(--color-xfire-text-secondary);
     font-size: 11px;
     text-transform: uppercase;
     letter-spacing: 0.05em;
@@ -393,9 +393,10 @@
     min-width: 0;
   }
 
-  /* A friend group's header as the window's selection (plan E7.15 IV5): the rows' selection tint. */
+  /* A friend group's header as the window's selection (plan E7.15 IV5): the rows' selection. */
   .buddy-group-header-selected {
-    background-color: color-mix(in srgb, var(--color-xfire-accent) 30%, transparent);
+    background-color: var(--color-xfire-accent);
+    color: var(--color-xfire-selection-text);
   }
 
   .buddy-group-count {
@@ -412,11 +413,6 @@
     flex: 1;
   }
 
-  .buddy-item-selected {
-    background: color-mix(in srgb, var(--color-xfire-accent) 30%, transparent);
-  }
-
-
   .buddy-name-offline {
     color: var(--color-xfire-offline-text);
   }
@@ -432,7 +428,7 @@
 
   .buddy-status-message {
     font-size: 10px;
-    color: var(--color-xfire-text-dim);
+    color: var(--color-xfire-text);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

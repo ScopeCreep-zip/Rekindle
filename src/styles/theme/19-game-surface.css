@@ -58,6 +58,13 @@
 }
 
 @layer components {
+  /* A group's "Online" / "Offline" sections (plan E7.2). */
+  .buddy-subgroup-header {
+    padding: 2px 12px 2px 24px;
+    font-size: 10px;
+    color: var(--color-xfire-text-secondary);
+  }
+
   /* Bios (plan E7.2): the editor's count and a friend's bio, kept as
      written (line breaks shown, long words wrapped). */
   .bio-count {

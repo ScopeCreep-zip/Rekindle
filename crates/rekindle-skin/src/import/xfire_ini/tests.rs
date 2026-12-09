@@ -108,37 +108,32 @@ fn tree() -> Tree {
 #[path = "background_art_tests.rs"]
 mod background_art_tests;
 
-/// The fixture's list ground, #101010, is also every window's ground
-/// (`bg.dark` follows `bg.primary`, plan E7.7.7 e777n). White on the online
-/// chip (`status.online` 60% over it) measures 4.44:1 there, under D4's
-/// 4.5:1, so the walk settles it by darkening the skin's `bg.primary` to
-/// #0d0d0d. A settled change is a draft carrying the suggestion for the
-/// author to confirm (`import::conclude`), never a silent pass: this
-/// returns that suggestion after checking the repair and that the pack as
-/// written fails.
+/// The fixture's friend text, #b7b8b8, is also its title strip's label
+/// (`titlebar.text`), and on the strip's end it measures 3.43:1, under
+/// 1.4.3's 4.5:1, so the walk lightens the pack's label to #d9dbda. (Until
+/// roles slice 2 item 6 the fixture failed first on the registry's online
+/// green under white text, D4; its presence tones are now derived from its
+/// own colours and settled with them, so no registry colour fails.) A
+/// settled change is a draft carrying the suggestion for the author to
+/// confirm (`import::conclude`), never a silent pass: this returns that
+/// suggestion after checking the repair and that the pack as written fails.
 pub(super) fn settled(o: Outcome) -> Imported {
     let Outcome::Draft(d) = o else {
-        panic!("#101010 under the online chip passed as written");
+        panic!("#b7b8b8 on the title strip passed as written");
     };
     assert!(d.unsettled.is_none(), "{:?}", d.unsettled);
-    let c = d.failures.first().unwrap();
+    let c = d
+        .failures
+        .iter()
+        .find(|c| c.token == "titlebar.text")
+        .unwrap_or_else(|| panic!("no move of titlebar.text: {:#?}", d.failures));
     assert_eq!(
-        (
-            c.token.as_str(),
-            c.rule.as_str(),
-            c.fg.as_str(),
-            c.ground.as_str()
-        ),
-        (
-            "bg.primary",
-            "D4",
-            "text.on-fill",
-            "status.online 60.0% over bg.dark"
-        )
+        (c.rule.as_str(), c.fg.as_str(), c.ground.as_str()),
+        ("1.4.3 .xfire-titlebar-btn", "titlebar.text", "titlebar.end")
     );
     assert_eq!(
         (c.original, c.new, c.before_x100, c.required_x100),
-        ([16, 16, 16], [13, 13, 13], 444, 450)
+        ([183, 184, 184], [217, 219, 218], 343, 450)
     );
     assert!(validate::run(&d.package).is_err());
     d.suggested.unwrap()
@@ -485,9 +480,12 @@ fn the_sections_naming_a_colour_give_its_role_and_the_accent() {
     let glow = walk::color([116, 226, 248]);
     assert_eq!(r.tokens["accent.fill"], glow);
     assert_eq!(r.tokens["accent.text"], glow);
+    // `[InfoView]`'s colours are the InfoView's own roles; its hyperlink
+    // is the pack's link too, which names no other.
+    assert_eq!(r.tokens["profile.link"], glow);
     assert_eq!(r.tokens["link"], glow);
-    assert_eq!(r.tokens["bg.panel"], walk::color([37, 37, 37]));
-    assert_eq!(r.tokens["bg.secondary"], walk::color([0, 0, 0]));
+    assert_eq!(r.tokens["bg.chat"], walk::color([37, 37, 37]));
+    assert_eq!(r.tokens["profile.bg"], walk::color([0, 0, 0]));
     // `BuddyViewBG` names the list ground's role itself: it wins over `Base`.
     assert_eq!(r.tokens["bg.primary"], walk::color([16, 16, 16]));
     assert!(r
@@ -575,4 +573,13 @@ fn rgba_forms_with_one_reading_are_normalised_and_recorded() {
         import(&t, FOLDER, "fixture", None),
         Err(ImportError::BadColour { .. })
     ));
+}
+
+/// Fail-without: the chat view's colour moved to `bg.chat`, `bg.panel` was
+/// unset when the base was chosen, and Alloy's light grey panes were
+/// validated on the dark base (its import refused at `bg.dark`).
+#[test]
+fn the_base_follows_the_chat_view_ground_when_no_panel_is_named() {
+    let t = BTreeMap::from([("bg.chat".to_owned(), walk::color([153, 153, 153]))]);
+    assert_eq!(crate::import::base_of(&t).1, crate::registry::Base::Light);
 }

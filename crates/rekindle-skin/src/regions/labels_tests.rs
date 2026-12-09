@@ -100,19 +100,24 @@ fn each_builtin_bands_only_the_labelled_slots_its_art_fails() {
     // band behind its text row), `bare` one with none. Xfire Classic's
     // header art keeps every band (its
     // worst pixels under the label rows, over a white desktop or its light
-    // fill, are 1.00-4.06:1 under its label colours).
+    // fill, are 1.00-4.06:1 under its label colours). The worst pixels
+    // moved with the pack roles each pack now derives (PR #54 item 12b):
+    // the walks settle the label colours against those fills, and again
+    // with the semantic hue band and the derived links (roles slice 2 items
+    // 1 and 2: Alloy's grounds, Simple X's and XGlow's links), and with the
+    // body roles each pack now derives (item 6).
     let want = [
-        "symbiosis: buddylist.actionbar=306:kept buddylist.group-header=800:bare buddylist.infobar=132:kept buddylist.menubar=836:bare chat.group-header=680:bare chat.input=327:kept chat.toolbar=326:kept community.category-header=800:bare community.channel-header=301:kept community.member-group-header=800:bare community.sidebar-header=142:kept statusbar=600:bare",
-        "xfire-classic: buddylist.actionbar=100:kept buddylist.group-header=244:kept buddylist.infobar=124:kept buddylist.menubar=100:kept chat.group-header=200:kept chat.toolbar=100:kept community.category-header=306:kept community.channel-header=100:kept community.member-group-header=271:kept community.sidebar-header=124:kept statusbar=406:kept",
-        "combat: buddylist.group-header=1049:bare buddylist.infobar=100:kept chat.group-header=102:kept chat.toolbar=110:kept community.category-header=200:kept community.channel-header=151:kept community.member-group-header=1049:bare community.sidebar-header=102:kept",
-        "onyx: buddylist.actionbar=208:kept buddylist.group-header=350:kept buddylist.menubar=350:kept community.category-header=385:kept community.member-group-header=367:kept statusbar=123:kept",
-        "spacecowboy: buddylist.group-header=1008:bare community.category-header=1008:bare community.member-group-header=1008:bare statusbar=123:kept",
-        "stealthx: buddylist.group-header=742:bare buddylist.menubar=520:bare chat.group-header=501:bare community.category-header=742:bare community.member-group-header=742:bare",
-        "total-chaos: buddylist.actionbar=100:kept buddylist.group-header=807:bare buddylist.menubar=100:kept community.category-header=807:bare community.member-group-header=807:bare",
-        "xslimfire: buddylist.group-header=962:bare chat.group-header=773:bare community.category-header=962:bare community.member-group-header=962:bare statusbar=447:kept",
-        "alloy: buddylist.group-header=642:bare buddylist.infobar=451:bare community.category-header=642:bare community.member-group-header=642:bare community.sidebar-header=504:bare statusbar=100:kept",
-        "simple-x: buddylist.group-header=224:kept buddylist.infobar=100:kept community.category-header=271:kept community.member-group-header=244:kept community.sidebar-header=100:kept statusbar=1008:bare",
-        "xglow: buddylist.group-header=1052:bare community.category-header=1052:bare community.member-group-header=1052:bare",
+        "symbiosis: buddylist.actionbar=306:kept buddylist.group-header=945:bare buddylist.infobar=132:kept buddylist.menubar=986:bare chat.group-header=802:bare chat.input=327:kept chat.toolbar=410:kept community.category-header=945:bare community.channel-header=301:kept community.member-group-header=945:bare community.sidebar-header=142:kept statusbar=600:bare",
+        "xfire-classic: buddylist.actionbar=100:kept buddylist.group-header=283:kept buddylist.infobar=128:kept buddylist.menubar=100:kept chat.group-header=232:kept chat.toolbar=100:kept community.category-header=355:kept community.channel-header=100:kept community.member-group-header=314:kept community.sidebar-header=128:kept statusbar=470:bare",
+        "combat: buddylist.group-header=1099:bare buddylist.infobar=100:kept chat.group-header=107:kept chat.toolbar=127:kept community.category-header=191:kept community.channel-header=200:kept community.member-group-header=1099:bare community.sidebar-header=135:kept",
+        "onyx: buddylist.actionbar=241:kept buddylist.group-header=302:kept buddylist.menubar=302:kept community.category-header=331:kept community.member-group-header=316:kept statusbar=160:kept",
+        "spacecowboy: buddylist.group-header=861:bare community.category-header=861:bare community.member-group-header=861:bare statusbar=194:kept",
+        "stealthx: buddylist.group-header=697:bare buddylist.menubar=488:bare chat.group-header=470:bare community.category-header=697:bare community.member-group-header=697:bare",
+        "total-chaos: buddylist.actionbar=100:kept buddylist.group-header=895:bare buddylist.menubar=102:kept community.category-header=895:bare community.member-group-header=895:bare",
+        "xslimfire: buddylist.group-header=867:bare chat.group-header=697:bare community.category-header=867:bare community.member-group-header=867:bare statusbar=447:kept",
+        "alloy: buddylist.group-header=544:bare buddylist.infobar=451:bare community.category-header=544:bare community.member-group-header=544:bare community.sidebar-header=544:bare statusbar=100:kept",
+        "simple-x: buddylist.group-header=222:kept buddylist.infobar=122:kept community.category-header=269:kept community.member-group-header=243:kept community.sidebar-header=162:kept statusbar=1001:bare",
+        "xglow: buddylist.group-header=1711:bare community.category-header=1711:bare community.member-group-header=1711:bare",
     ];
     assert_eq!(got, want);
 }

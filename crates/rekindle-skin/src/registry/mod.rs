@@ -9,16 +9,21 @@
 //! registrations), the TS types, the TUI palettes and a JSON Schema for
 //! external editors; `cargo xtask check` fails when they are stale. A skin
 //! may omit a token, which then takes the default of its base (or its
-//! derivation, when the skin sets the token it derives from); the defaults
-//! themselves pass the constraints in this crate's tests.
+//! derivation, when the skin sets the token it derives from), except a
+//! pack role ([`pack_roles`]), which is derived from the skin's own
+//! colours; the defaults themselves pass the constraints in this crate's
+//! tests.
 //!
 //! Security-surface tokens (`--sec-*`) are absent: they live only in
 //! `@layer sec` of `global.css` and no skin reaches them (plan E7.7.0).
 
+pub mod body_roles;
 pub mod dialog;
 pub mod dialog_walk;
 mod fonts;
 pub mod mark;
+pub mod pack_link;
+pub mod pack_roles;
 mod slots;
 mod table;
 
@@ -37,10 +42,10 @@ const BASE_AND_TITLE: [TokenEntry; table::BASE.len() + 2] =
 
 /// Every row: the base table, then the dialog roles, then the mark's
 /// colours ([`mark::MARK`]).
-pub const ENTRIES: &[TokenEntry] = &EVERY_ROW;
+pub static ENTRIES: &[TokenEntry] = &EVERY_ROW;
 const BASE_THEN_DIALOG: [TokenEntry; table::BASE.len() + DIALOG.len()] =
     concat(table::BASE, DIALOG);
-const EVERY_ROW: [TokenEntry; BASE_THEN_DIALOG.len() + mark::MARK.len()] =
+static EVERY_ROW: [TokenEntry; BASE_THEN_DIALOG.len() + mark::MARK.len()] =
     concat(&BASE_THEN_DIALOG, &mark::MARK);
 
 const fn concat<const N: usize>(a: &[TokenEntry], b: &[TokenEntry]) -> [TokenEntry; N] {
@@ -309,24 +314,40 @@ pub fn entry_in<'a>(table: &'a [TokenEntry], id: &str) -> Option<&'a TokenEntry>
 }
 
 /// Every token of `table` on `base` as a package serves it: what
-/// [`resolve_unwalked`] gives, and, when `table` serves the dialog roles and
-/// the skin lacks some, those roles derived from the skin's colours and
-/// settled by the dialog walk ([`dialog_walk::settle`], only the lacking
-/// roles movable: derived roles are ours, not the pack's; lead round 4 b).
-/// A role the walk cannot settle is served as derived, and the validator
-/// refuses its pair. `skin` holds only ids of `table` (what
-/// [`crate::tokens::parse`] returns).
+/// [`resolve_unwalked`] gives, after the roles the skin lacks are served
+/// from its own colours. The pack roles ([`pack_roles`]: fills, links,
+/// muted text and the text on fills) are derived from the skin's grounds
+/// and text; when `table` serves the dialog roles, the dialog roles it lacks
+/// are derived from the skin's colours too; and both are settled by the
+/// dialog walk ([`dialog_walk::settle`], only the lacking roles movable:
+/// derived roles are ours, not the pack's; lead round 4 b). A role the walk
+/// cannot settle is served as derived, and the validator refuses its pair.
+/// `skin` holds only ids of `table` (what [`crate::tokens::parse`] returns).
 #[must_use]
 pub fn resolve<'a>(
     table: &'a [TokenEntry],
     base: Base,
     skin: &BTreeMap<String, TokenValue>,
 ) -> Vec<(&'a TokenEntry, TokenValue)> {
-    let lacking: BTreeSet<&str> = dialog::roles().filter(|r| !skin.contains_key(*r)).collect();
-    if lacking.is_empty() || !DIALOG.iter().all(|d| table.contains(d)) {
-        return resolve_unwalked(table, base, skin);
-    }
     let mut tokens = skin.clone();
+    let packed = pack_roles::PACK_ROLES
+        .iter()
+        .all(|r| entry_in(table, r).is_some());
+    let derived: BTreeSet<&str> = if packed {
+        // The body roles (`body_roles`) are derived at import only: the
+        // package carries them, so the validator measures what it serves.
+        pack_roles::derive(&mut tokens, base).into_iter().collect()
+    } else {
+        BTreeSet::new()
+    };
+    let dialogs = DIALOG.iter().all(|d| table.contains(d));
+    let lacking: BTreeSet<&str> = dialog::roles()
+        .filter(|r| dialogs && !skin.contains_key(*r))
+        .chain(derived)
+        .collect();
+    if lacking.is_empty() || !dialogs {
+        return resolve_unwalked(table, base, &tokens);
+    }
     dialog::fill(&mut tokens, base);
     dialog_walk::settle(&mut tokens, base, &|id| lacking.contains(id));
     resolve_unwalked(table, base, &tokens)

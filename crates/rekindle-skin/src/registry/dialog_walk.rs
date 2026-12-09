@@ -27,7 +27,8 @@
 //! breaks a pair that passed before it: a role drawn on two grounds (XGlow's
 //! `selection.text` on `accent.fill` and on the hovered primary button's
 //! darker ground) settles at the colour both accept, never alternating
-//! between one pair's smallest move and the other's. The base walk
+//! between one pair's smallest move and the other's, and never takes the
+//! danger fill into the accent's (D1-D3). The base walk
 //! (`import::walk`) never crosses and never reduces chroma. Each walk has
 //! its own limit of [`MAX_CHANGES`].
 
@@ -37,7 +38,7 @@ use std::convert::Infallible;
 use rekindle_types::dto::skin::TokenValue;
 
 use super::{resolve_unwalked, Base, ENTRIES};
-use crate::access::{self, scaled, Measured};
+use crate::access::{self, scaled, semantic, Measured};
 use crate::colour;
 use crate::lightness;
 
@@ -105,6 +106,18 @@ fn rgb_of(tokens: &BTreeMap<String, TokenValue>, base: Base, id: &str) -> Option
         })
 }
 
+/// Whether the danger fill stays apart from the accent fill (D1-D3): a
+/// move that breaks it, as one that breaks a passing pair, is refused.
+fn danger_apart(tokens: &BTreeMap<String, TokenValue>, base: Base) -> bool {
+    match (
+        rgb_of(tokens, base, "danger.fill"),
+        rgb_of(tokens, base, "accent.fill"),
+    ) {
+        (Some(d), Some(a)) => access::danger_failures(d, a).is_empty(),
+        _ => true,
+    }
+}
+
 /// The movable sides of `m`, each with the colour it moves away from: the
 /// text, then the parts of its ground.
 fn sides(m: &Measured, movable: &dyn Fn(&str) -> bool) -> Vec<(String, [u8; 3])> {
@@ -169,20 +182,44 @@ fn first_move(
             };
             let away = colour::luminance(original) >= colour::luminance(*other);
             let mut trial = tokens.clone();
+            let apart = danger_apart(tokens, base);
+            let partner = super::pack_link::partner(token).and_then(|p| rgb_of(tokens, base, p));
             let mut passes = |c: [u8; 3]| {
+                if !semantic::holds(token, c)
+                    || partner.is_some_and(|o| !super::pack_link::step_keeps_apart(original, c, o))
+                {
+                    return false;
+                }
                 trial.insert(token.clone(), lightness::color(c));
                 let after = pairs(&trial, base);
                 after.iter().any(|p| same(p, m) && p.passes())
                     && after
                         .iter()
                         .all(|p| p.passes() || !passing.contains(&key(p)))
+                    && (!apart || danger_apart(&trial, base))
             };
-            let walked = if reduce {
-                reduced(original, away != cross, passes)
-            } else {
-                lightness::walk(original, away != cross, |c| Ok::<_, Infallible>(passes(c)))
-                    .ok()
-                    .flatten()
+            let up = away != cross;
+            let walked = match (reduce, semantic::bound(token, original, up)) {
+                // A semantic role keeps its chroma and stays in its band.
+                (true, semantic::HueBound::To(_)) | (_, semantic::HueBound::Stuck) => None,
+                (true, semantic::HueBound::Free) => reduced(original, up, passes),
+                (false, semantic::HueBound::Free) => {
+                    match partner.and_then(|o| super::pack_link::apart_end(original, o, up)) {
+                        Some(end) => {
+                            lightness::walk_to(original, end, |c| Ok::<_, Infallible>(passes(c)))
+                                .ok()
+                                .flatten()
+                        }
+                        None => lightness::walk(original, up, |c| Ok::<_, Infallible>(passes(c)))
+                            .ok()
+                            .flatten(),
+                    }
+                }
+                (false, semantic::HueBound::To(end)) => {
+                    lightness::walk_to(original, end, |c| Ok::<_, Infallible>(passes(c)))
+                        .ok()
+                        .flatten()
+                }
             };
             if let Some(new) = walked {
                 return Some((token.clone(), original, new));

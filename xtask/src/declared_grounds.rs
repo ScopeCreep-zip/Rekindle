@@ -31,6 +31,8 @@ pub(crate) const MAP: &str = "src/styles/regions.toml";
 pub(crate) const TOKEN_FILE: &str = "src/styles/global.css";
 /// The registry tokens `global.css` imports (`cargo xtask gen-skin-registry`).
 pub(crate) const GENERATED_TOKENS: &str = "src/styles/generated/tokens.css";
+/// The dialog roles' half of the generated registry tokens.
+pub(crate) const GENERATED_DIALOG_TOKENS: &str = "src/styles/generated/tokens-dialog.css";
 
 /// One rule's text colour, as written, for one of its selectors.
 pub(crate) struct TextRule {
@@ -253,7 +255,12 @@ pub(crate) fn read_inputs(root: &Path) -> Result<(Vec<(String, String)>, String,
             .map(|(_, src)| src.clone())
             .ok_or_else(|| anyhow!("{file} not found"))
     };
-    let global = format!("{}\n{}", find(GENERATED_TOKENS)?, find(TOKEN_FILE)?);
+    let global = format!(
+        "{}\n{}\n{}",
+        find(GENERATED_TOKENS)?,
+        find(GENERATED_DIALOG_TOKENS)?,
+        find(TOKEN_FILE)?
+    );
     let map_text =
         std::fs::read_to_string(root.join(MAP)).with_context(|| format!("reading {MAP}"))?;
     Ok((sheets, global, map_text))

@@ -453,7 +453,7 @@
     bottom: 4px;
     left: 4px;
     background: color-mix(in srgb, var(--color-xfire-scrim) 60%, transparent);
-    color: var(--color-xfire-text-on-fill);
+    color: var(--color-xfire-scrim-text);
     font-size: 10px;
     padding: 1px 5px;
     border-radius: 3px;

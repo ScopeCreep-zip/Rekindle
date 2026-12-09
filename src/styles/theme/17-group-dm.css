@@ -104,7 +104,7 @@
   .group-chat-member {
     display: block;
     font-size: 11px;
-    color: var(--color-xfire-text-dim);
+    max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

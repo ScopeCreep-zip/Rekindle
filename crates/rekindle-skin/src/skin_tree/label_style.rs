@@ -55,7 +55,8 @@ use rekindle_types::dto::skin_tree_role::ViewKey;
 
 use crate::package::Package;
 
-use super::cover::{each_root, picture_frame, seen, ICON_TOLERANCE};
+use super::cover::{picture_frame, seen, ICON_TOLERANCE};
+use super::glyph_face::{each_root_cached, faces, FrameCache, Icon};
 
 /// Tahoma's cap height and em, font units (OS/2 table).
 const CAP_UNITS: u32 = 1489;
@@ -385,21 +386,25 @@ fn measure(
     Ok(Some(measured))
 }
 
-fn walk(nodes: &mut [SkinNode], package: &Package<'_>) -> Result<(), SkinError> {
+fn walk(nodes: &mut [SkinNode], frames: &mut FrameCache<'_, '_>) -> Result<(), SkinError> {
     for n in nodes {
         if n.role == NodeRole::Tab(ViewKey::Communities) {
             if let Some(label) = n.label.as_ref().filter(|l| l.glyph.is_none()) {
-                let measured = match label.cover {
-                    Some(cover) => measure(n, package, label, cover)?,
+                let mut measured = match label.cover {
+                    Some(cover) => measure(n, frames.package(), label, cover)?,
                     None => None,
-                };
-                n.label = Some(measured.unwrap_or_else(|| NodeLabel {
+                }
+                .unwrap_or_else(|| NodeLabel {
                     style: inset_style(n, label),
                     ..label.clone()
-                }));
+                });
+                if let Some(cover) = measured.cover {
+                    measured.faces = faces(n, cover, &Icon::Word, frames)?;
+                }
+                n.label = Some(measured);
             }
         }
-        walk(&mut n.children, package)?;
+        walk(&mut n.children, frames)?;
     }
     Ok(())
 }
@@ -410,5 +415,5 @@ fn walk(nodes: &mut [SkinNode], package: &Package<'_>) -> Result<(), SkinError> 
 /// # Errors
 /// The clone's picture missing from the package or not decoding.
 pub fn worded(layout: &mut WindowLayout, package: &Package<'_>) -> Result<(), SkinError> {
-    each_root(layout, |root| walk(root, package))
+    each_root_cached(layout, package, walk)
 }

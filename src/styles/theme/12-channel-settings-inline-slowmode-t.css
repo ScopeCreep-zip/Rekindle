@@ -72,10 +72,16 @@
   .message-link-preview-title {
     font-size: 13px;
     font-weight: 600;
-    color: var(--color-xfire-text-primary);
+    color: var(--color-xfire-chat-peer-link);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  /* A link's title in its sender's link colour (`ChatOtherHyperLinkCG`,
+   * `ChatPersonalHyperLinkCG`). */
+  .chat-message-own .message-link-preview-title {
+    color: var(--color-xfire-chat-self-link);
   }
 
   .message-link-preview-description {

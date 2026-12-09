@@ -256,6 +256,8 @@ fn rule_5_a_text_sized_menu_is_sized_at_render() {
         cover: None,
         glyph: None,
         style: None,
+        faces: None,
+        words_span: None,
     });
     t.push(title);
     assert_eq!(checked(t.clone(), &BTreeMap::new()), Ok(()));

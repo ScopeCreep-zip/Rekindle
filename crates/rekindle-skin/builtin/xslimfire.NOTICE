@@ -30,9 +30,9 @@ Colours (57 defined)
   ChatMainCG RGBA(0,0,0,0) -> dropped: not an Xfire colour name
   ChatMainDeactivatedCG RGBA(0,0,0,0) -> dropped: not an Xfire colour name
   ChatOtherCG RGBA(2,100,180,0) -> dropped: not an Xfire colour name
-  ChatOtherTextCG RGBA(2,100,180,0) -> not mapped: no registry role chat.peer.text yet
+  ChatOtherTextCG RGBA(2,100,180,0) -> token chat.peer.text
   ChatPersonalCG RGBA(121,121,121,0) -> dropped: not an Xfire colour name
-  ChatPersonalTextCG RGBA(121,121,121,0) -> not mapped: no registry role chat.self.text yet
+  ChatPersonalTextCG RGBA(121,121,121,0) -> token chat.self.text
   ChatViewCG RGBA(19,19,19,0) -> dropped: not an Xfire colour name
   FriendsFavoritesText RGBA(106,106,106,0) -> dropped: not an Xfire colour name
   HeaderColor RGBA(0,0,0,0) -> dropped: not an Xfire colour name
@@ -68,26 +68,35 @@ Colours (57 defined)
   TooltipTextCG RGBA(2,100,180,0) -> dropped: not an Xfire colour name
   TypingNotificationCG RGBA(2,100,180,0) -> dropped: not an Xfire colour name
   UserNameBkCG RGBA(0,0,0,0) -> dropped: not an Xfire colour name
-  UserNameCG RGBA(121,121,121,0) -> not mapped: no registry role self.name yet
+  UserNameCG RGBA(121,121,121,0) -> token self.name
   VentCG RGBA(0,0,0,0) -> dropped: not an Xfire colour name
   VoiceTalkingShift RGBA(0,0,0,0) -> dropped: not an Xfire colour name
-Colour roles by reference (16)
+Colour roles by reference (25)
   [BuddyView] text.color_selectedtext=BuddyViewSelectedText -> token accent.fill
   [BuddyView] text.color_selectedtext=BuddyViewSelectedText -> token accent.text
+  [BuddyView] text.color_selectedtext=BuddyViewSelectedText -> token selection.text
   [StatusEdit] text.background=StatusBackgroundCG -> bg.status kept: its role-named colour wins
   [StatusEdit] text.color=StatusCG -> token text.status
   [BuddyView] color=BuddyViewBG -> token bg.primary
   [BuddyView] text.color_nonfocus=BuddyViewNonFocus -> token list.selection.bg-inactive
   [BuddyView] text.color_selected=BuddyViewSelected -> token list.selection.bg
   [BuddyView] text.color_selectedtext=BuddyViewSelectedText -> token list.selection.text
-  [ChatArea] color=ChatViewCG -> token bg.panel
+  [ChatArea] color=ChatViewCG -> token bg.chat
   [ChatEdit] color=ChatViewCG -> token bg.input
-  [GroupChatArea] color=ChatViewCG -> bg.panel kept: an earlier reference set it
+  [GroupChatArea] color=ChatViewCG -> bg.chat kept: an earlier reference set it
   [GroupChatEdit] color=ChatViewCG -> bg.input kept: an earlier reference set it
-  [InfoInfoView] color=InfoViewBG -> token bg.secondary
+  [InfoInfoView] color=InfoViewBG -> token profile.bg
+  [InfoInfoView] text.color=InfoViewText -> token profile.text
+  [InfoInfoView] text.color_friend=InfoViewFriendText -> token profile.friend-text
+  [InfoInfoView] text.color_hyperlink=InfoViewHyperlink -> token profile.link
   [InfoInfoView] text.color_hyperlink=InfoViewHyperlink -> token link
-  [GroupChatInfoView] color=InfoViewBG -> bg.secondary kept: an earlier reference set it
+  [InfoInfoView] text.color_offline=InfoViewOfflineText -> token profile.offline-text
+  [GroupChatInfoView] color=InfoViewBG -> profile.bg kept: an earlier reference set it
+  [GroupChatInfoView] text.color=InfoViewText -> profile.text kept: an earlier reference set it
+  [GroupChatInfoView] text.color_friend=InfoViewFriendText -> profile.friend-text kept: an earlier reference set it
+  [GroupChatInfoView] text.color_hyperlink=InfoViewHyperlink -> profile.link kept: an earlier reference set it
   [GroupChatInfoView] text.color_hyperlink=InfoViewHyperlink -> link kept: an earlier reference set it
+  [GroupChatInfoView] text.color_offline=InfoViewOfflineText -> profile.offline-text kept: an earlier reference set it
 
 Regions
   window.frame: the nine-piece frame of the chat window layout xSLIMFIREchatwindow.xml: the top and bottom rows' typed pieces and a vertically resizing tile's sides, 252x256 px, nine-slice 54/125/37/125
@@ -216,20 +225,98 @@ Dropped
   layout tiles: 0
   sounds, strings, popups, other bitmaps and the in-game overlay (XIG) are not read.
 
-Contrast changes (minimal Oklab-lightness walk) (10 made)
+Contrast changes (minimal Oklab-lightness walk) (44 made)
+  text.primary: #6a6a6a -> #7d7d7d (1.4.3 text.primary on bg.dark: 3.43:1 -> 4.51:1, required 4.50:1)
   accent.text: #0264b4 -> #2d80d2 (1.4.3 accent.text on bg.dark: 3.08:1 -> 4.53:1, required 4.50:1)
+  text.disabled: #6e6e6e -> #7d7d7d (1.4.3 text.disabled on bg.dark: 3.64:1 -> 4.51:1, required 4.50:1)
   text.status: #6a6a6a -> #7d7d7d (1.4.3 text.status on bg.dark: 3.43:1 -> 4.51:1, required 4.50:1)
   link: #0264b4 -> #2d80d2 (1.4.3 link on bg.dark: 3.08:1 -> 4.53:1, required 4.50:1)
-  bg.primary: #131313 -> #0d0d0d (D4 text.on-fill on status.online 60.0% over bg.dark: 4.33:1 -> passes, required 4.50:1)
-  accent.text: #2d80d2 -> #3184d6 (1.4.3 .action-bar-btn hovered accent.text on accent.fill 15% over bg.dark: 4.30:1 -> passes, required 4.50:1)
-  accent.text: #3184d6 -> #388bdd (1.4.3 .announcement-icon accent.text on accent.fill 25% over bg.dark: 4.13:1 -> passes, required 4.50:1)
-  bg.primary: #0d0d0d -> #0d0d0c (1.4.3 .channel-voice-join-btn text.on-fill on status.online tint.fill over bg.dark: 4.49:1 -> passes, required 4.50:1)
-  danger.text: #ff5955 -> #ff5d58 (1.4.3 .removal-banner danger.text on status.busy 30% over bg.dark: 4.40:1 -> passes, required 4.50:1)
+  titlebar.text: #7d7d7d -> #838383 (1.4.3 titlebar.text on titlebar.start: 4.15:1 -> 3.00:1, required 4.50:1)
+  titlebar.text: #838383 -> #949494 (1.4.3 titlebar.text on titlebar.end: 3.60:1 -> 5.03:1, required 4.50:1)
+  text.base: #7d7d7d -> #909090 (1.4.3 text.base on accent.fill 30.0% over bg.dark: 3.52:1 -> passes, required 4.50:1)
+  accent.text: #2d80d2 -> #3184d6 (1.4.3 .account-create-btn hovered accent.text on accent.fill 8% over bg.dark: 4.31:1 -> passes, required 4.50:1)
+  accent.text: #3184d6 -> #3588da (1.4.3 .action-bar-btn hovered accent.text on accent.fill 15% over bg.dark: 4.30:1 -> passes, required 4.50:1)
+  accent.text: #3588da -> #3c8fe1 (1.4.3 .announcement-icon accent.text on accent.fill 25% over bg.dark: 4.12:1 -> passes, required 4.50:1)
+  text.base: #909090 -> #9f9f9f (1.4.3 .avatar-upload-btn hovered text.base on overlay 15% over bg.dark: 3.76:1 -> passes, required 4.50:1)
+  text.primary: #7d7d7d -> #929292 (1.4.3 .event-card-title text.primary on bg.secondary: 3.54:1 -> 6.74:1, required 4.50:1)
+  text.base: #9f9f9f -> #a5a5a5 (1.4.3 .menu-bar-item:focus-visible text.base on overlay 8% over overlay 10% over bg.dark: 4.19:1 -> passes, required 4.50:1)
+  text.base: #a5a5a5 -> #b1b1b0 (1.4.3 .menu-bar-item[data-expanded] text.base on overlay 12% over overlay 10% over bg.dark: 3.94:1 -> passes, required 4.50:1)
+  text.disabled: #7d7d7d -> #828281 (1.4.3 .stage-panel-request-btn:disabled text.disabled on accent.fill 16% over bg.tertiary: 4.24:1 -> passes, required 4.50:1)
+  titlebar.text: #949494 -> #dadada (1.4.3 .xfire-titlebar-btn titlebar.text on titlebar.end: 2.52:1 -> 10.93:1, required 4.50:1)
+  text.base: #b1b1b0 -> #b6b6b4 (1.4.11 body icon text.base on bg.dark: 2.90:1 -> 9.14:1, required 3.00:1)
+  danger.text: #b33738 -> #d25351 (1.4.3 danger.text on bg.dark: 3.11:1 -> 4.50:1, required 4.50:1)
+  status.ingame-text: #0264b4 -> #2d80d2 (1.4.3 status.ingame-text on bg.dark: 3.08:1 -> 4.53:1, required 4.50:1)
+  mention.self: #b33738 -> #d25351 (1.4.3 mention.self on bg.dark: 3.11:1 -> 4.50:1, required 4.50:1)
+  danger.text: #d25351 -> #e1615d (1.4.3 .account-bubble-delete:hover danger.text on status.busy 15% over bg.dark: 3.79:1 -> passes, required 4.50:1)
+  mention.everyone: #b48700 -> #bd8f17 (1.4.3 .chat-mention-everyone mention.everyone on mention.everyone 22% over bg.chat: 4.17:1 -> passes, required 4.50:1)
+  mention.role: #2d80d2 -> #4496e9 (1.4.3 .chat-mention-role mention.role on mention.role 20% over bg.chat: 3.62:1 -> passes, required 4.50:1)
+  mention.self: #d25351 -> #ff7b76 (1.4.3 .chat-mention-self mention.self on mention.self 28% over bg.dark: 3.24:1 -> passes, required 4.50:1)
+  danger.text: #e1615d -> #ef6d68 (1.4.3 .community-leave-btn:hover danger.text on status.busy 25% over bg.dark: 3.87:1 -> passes, required 4.50:1)
+  selection.text: #0264b4 -> #99ebff (1.4.3 selection.text on accent.fill: 1.00:1 -> 4.50:1, required 4.50:1)
   list.selection.text: #0264b4 -> #2b7ed0 (1.4.3 list.selection.text on list.selection.bg: 3.15:1 -> 4.52:1, required 4.50:1)
-  menubar.text: #0264b4 -> #287cce (1.4.3 menubar.text on menubar.bg: 3.22:1 -> 4.50:1, required 4.50:1)
+  self.name: #797979 -> #7d7d7d (1.4.3 self.name on bg.dark: 4.26:1 -> 4.51:1, required 4.50:1)
+  profile.text: #797979 -> #7d7d7d (1.4.3 profile.text on bg.panel: 4.26:1 -> 4.51:1, required 4.50:1)
+  profile.friend-text: #797979 -> #7d7d7d (1.4.3 profile.friend-text on bg.panel: 4.26:1 -> 4.51:1, required 4.50:1)
+  profile.offline-text: #797979 -> #7d7d7d (1.4.3 profile.offline-text on bg.panel: 4.26:1 -> 4.51:1, required 4.50:1)
+  profile.link: #0264b4 -> #2277c8 (1.4.3 profile.link on profile.bg: 3.48:1 -> 4.54:1, required 4.50:1)
+  profile.link: #2277c8 -> #2c80d1 (1.4.3 profile.link on bg.panel: 4.01:1 -> 4.52:1, required 4.50:1)
+  chat.self.text: #797979 -> #7d7d7d (1.4.3 chat.self.text on bg.chat: 4.26:1 -> 4.51:1, required 4.50:1)
+  chat.peer.text: #0264b4 -> #2d80d2 (1.4.3 chat.peer.text on bg.chat: 3.08:1 -> 4.53:1, required 4.50:1)
+  menubar.text: #0264b4 -> #2d80d2 (1.4.3 menubar.text on menubar.bg: 3.08:1 -> 4.53:1, required 4.50:1)
+  status.ingame: #0264b4 -> #2d80d2 (1.4.3 .game-server-join-btn bg.base on status.ingame: 3.08:1 -> 4.53:1, required 4.50:1)
+  status.offline-text: #808080 -> #878787 (1.4.3 .invite-status-badge status.offline-text on status.offline 12% over bg.panel: 4.12:1 -> 4.53:1, required 4.50:1)
+  status.away-text: #b48700 -> #c69927 (1.4.3 .network-banner status.away-text on status.away 30% over bg.dark: 3.61:1 -> 4.51:1, required 4.50:1)
+  danger.text: #ef6d68 -> #f7756f (1.4.3 .removal-banner danger.text on status.busy 30% over bg.dark: 4.13:1 -> 4.52:1, required 4.50:1)
+  text.dim: #79a3cb -> #84afd7 (1.4.3 .thread-list-item-meta text.dim on bg.dark: 4.01:1 -> 4.51:1, required 4.50:1)
+  status.away-text: #c69927 -> #cd9f30 (1.4.3 .timeout-indicator status.away-text on status.away 34% over bg.dark: 4.18:1 -> 4.50:1, required 4.50:1)
+  titlebar.end: #26313a -> #263039 (1.4.3 .xfire-titlebar-btn titlebar.text on titlebar.end: 4.47:1 -> 4.50:1, required 4.50:1)
 
 Layout changes (1 made)
   Main MenuBar: Z 0 -> 2 (above MainTitleBar)
+
+Derived roles (the source names none; derived from its colours) (42)
+  accent.fg: #ffffff
+  bg.panel: #131313
+  bg.secondary: #000000
+  chat.peer.link: #2d80d2
+  chat.peer.name: #79a3cb
+  chat.self.link: #2d80d2
+  chat.self.name: #b6b6b4
+  danger.fg: #ffffff
+  danger.fill: #b33738
+  danger.text: #f7756f
+  input.bg: #131313
+  input.selection.bg: #0264b4
+  input.selection.bg-inactive: #0c3353
+  input.text: #b6b6b4
+  mention.everyone: #bd8f17
+  mention.role: #4496e9
+  mention.self: #ff7b76
+  menubar.bg: #131313
+  progress.bg: #131313
+  progress.fill: #0264b4
+  progress.outline: #656564
+  progress.text: #b6b6b4
+  scrollbar.thumb: #656564
+  scrollbar.track: #131313
+  status.away: #b48700
+  status.away-text: #cd9f30
+  status.busy: #df605d
+  status.ingame: #2d80d2
+  status.ingame-text: #2d80d2
+  status.offline: #808080
+  status.offline-text: #878787
+  status.online: #53a540
+  status.online-text: #53a540
+  success.fill: #2a7e0f
+  text.base: #b6b6b4
+  text.dim: #84afd7
+  text.disabled: #828281
+  text.on-fill: #ffffff
+  text.primary: #929292
+  titlebar.text: #dadada
+  tooltip.bg: #000000
+  tooltip.text: #b6b6b4
 
 Source corrections (our copy of the pack source differs from the author's)
   xSLIMFIREpopups.xml:5 MainInfoViewPopup X: "MainRightOuterEdge.RIGHT-15" -> "ResizeRight.RIGHT-15". xSLIMFIRE's main window has no MainRightOuterEdge tile (Xfire's own loader refuses a missing anchor tile: "XML Skin matching component (%ws) not found"); its right outer edge tile is ResizeRight (xSLIMFIREmainwindow.xml:38, JustX=RIGHT ResizeY=100). Plan SK2 lead decision 54.

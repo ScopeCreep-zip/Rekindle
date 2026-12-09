@@ -39,7 +39,7 @@ TabsContainer Decor
   ButtonPicturesTab Tab(Pictures)
   TabSeparator5 Decor
   ButtonVideosTab Tab(Videos)
-  ButtonVideosTab.Communities Tab(Communities) label "Communities" cover [14, 15, 18, 17] glyph Communities
+  ButtonVideosTab.Communities Tab(Communities) label "Communities" cover [14, 15, 18, 17] glyph Communities normal #FFFFFF #FFFFFF on #504C47..#3E3D3C hover #FFFFFF #FFFFFF on #C65500..#964400 down #FFFFFF #FFFFFF on #F18B00..#D67100 disabled #FFFFFF #FFFFFF on #504C47..#3E3D3C selected #414141 #FFFFFF on #F18B00..#D67100
   TabSeparator6 Decor
 ButtonNotificationsTab Tab(Notifications)
   ButtonNotificationsTabControl ButtonBar

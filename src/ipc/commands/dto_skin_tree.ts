@@ -2,6 +2,10 @@
 /// plan SK2-S2): the served component tree's ids, roles and nesting. It
 /// carries no box: every position is the Host's emitted rule.
 
+import type { NodeGlyph, NodeLabel } from "./dto_skin_label";
+
+export type { GlyphFaces, NodeGlyph, NodeLabel } from "./dto_skin_label";
+
 import type { SessionStatus } from "./types";
 
 export type ViewKey =
@@ -12,8 +16,7 @@ export type ViewKey =
   | "chatRooms"
   | "pictures"
   | "videos"
-  | "notifications"
-  | "communities";
+  | "notifications";
 
 export type Edge =
   | "top"
@@ -363,49 +366,6 @@ interface NodeInset {
   /** An InfoView's: px the controls over its top reach into it; its content starts below them. */
   top?: number;
 }
-
-/** A Host-placed node's words (`NodeLabel`, plan SK2-N4d). */
-export interface NodeLabel {
-  /** The words to draw: "Communities" for N4. */
-  text: string;
-  /** [x, y, width, height] in px of the node's own box: the copied art's baked-in word on a
-   *  tab, a renamed menu title's usable box (the node less its drawn frame, plan SK5); the
-   *  label covers it and lays its text in it. Absent when the art carries no word. */
-  cover?: [number, number, number, number];
-  /** A built-in glyph drawn instead of text (an icon tab, plan SK3), centred in `cover`
-   *  (the source icon's box); `text` is then its accessible name and tooltip. */
-  glyph?: NodeGlyph;
-  /** The source tab's word style (plan SK15), measured from its art: the words drawn at
-   *  `sizePx`/`weight`/`color`, laid in `textBox` (not filled; `cover` hides the copied word).
-   *  Absent: the shell's label style. */
-  style?: LabelStyle;
-}
-
-/** `LabelStyle`: a source tab's word style (plan SK15). */
-interface LabelStyle {
-  sizePx: number;
-  weight: number;
-  /** `#RRGGBB`. */
-  color: string;
-  /** How the words sit in `textBox`, as the source word sits in its art. */
-  align: "start" | "centre";
-  /** [x, y, width, height] in px of the node's own box the words are laid in. */
-  textBox: [number, number, number, number];
-}
-
-/** The built-in glyphs the shell draws (`NodeGlyph`). */
-/** `communities`: the icon tab N4 places; `rekindle`: the app mark on a renamed, icon-sized
- *  menu title (plan SK5, XGlow's 24x22 file menu) and the brand mark over a pack's logo in a box
- *  at most 2:1; `rekindleWordmark`: the brand wordmark (flame and word) over a pack's logo or
- *  Xfire decor in a wider box, its cover the whole art box (design `br`). */
-export type NodeGlyph =
-  | "communities"
-  | "rekindle"
-  | "rekindleWordmark"
-  | "rekindleMarkSmall"
-  | "windowClose"
-  | "windowMinimize"
-  | "windowMaximize";
 
 /** `MenuItem`: an actionable item of an engine menu. */
 export interface MenuItem {

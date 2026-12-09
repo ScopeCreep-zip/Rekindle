@@ -57,7 +57,7 @@ use rekindle_types::dto::skin::{
 
 use crate::colour;
 use crate::output::Canonical;
-use crate::registry::{dialog, Base};
+use crate::registry::{body_roles, dialog, pack_roles, Base};
 
 /// A legacy tree: relative `/`-separated paths to file bytes.
 pub type Tree = BTreeMap<String, Vec<u8>>;
@@ -206,10 +206,12 @@ impl Control {
     }
 }
 
-/// The base an imported palette is validated on: light when `bg.panel` is
-/// light (relative luminance above 0.179), else dark.
+/// The base an imported palette is validated on: light when `bg.panel`
+/// (else the chat view's ground, `bg.chat`, which seeds it) is light
+/// (relative luminance above 0.179), else dark.
 pub(crate) fn base_of(tokens: &BTreeMap<String, TokenValue>) -> (SkinBase, Base) {
-    let ground = tokens.get("bg.panel").and_then(|v| match v {
+    let panel = tokens.get("bg.panel").or_else(|| tokens.get("bg.chat"));
+    let ground = panel.and_then(|v| match v {
         TokenValue::Color { r, g, b, .. } => Some([*r, *g, *b]),
         _ => None,
     });
@@ -235,12 +237,17 @@ pub(crate) fn conclude(
     let package = build(&tokens)?;
     let named: BTreeSet<String> = tokens.keys().cloned().collect();
     let (settled, changes) = walk::settle(&mut tokens, base, build)?;
-    // Lead round 4 b: a dialog role the pack does not name is ours, derived
-    // and settled as `registry::resolve` settles it at load; its move is
-    // recorded in the NOTICE but is no failure of the pack's colours.
+    // Lead round 4 b: a dialog or pack role the pack does not name is ours,
+    // derived and settled as `registry::resolve` settles it at load; its
+    // move is recorded in the NOTICE but is no failure of the pack's colours.
     let failures: Vec<walk::Change> = changes
         .iter()
-        .filter(|c| named.contains(&c.token) || !dialog::is_role(&c.token))
+        .filter(|c| {
+            named.contains(&c.token)
+                || !(dialog::is_role(&c.token)
+                    || pack_roles::is_role(&c.token)
+                    || body_roles::is_role(&c.token))
+        })
         .cloned()
         .collect();
     let canonical = match settled {
@@ -254,8 +261,10 @@ pub(crate) fn conclude(
             })));
         }
     };
+    let mut text = notice(&changes);
+    self::notice::derived(&mut text, &named, &tokens);
     let imported = Imported {
-        notice: notice(&changes),
+        notice: text,
         canonical,
         changes,
     };

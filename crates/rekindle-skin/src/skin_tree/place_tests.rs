@@ -393,6 +393,8 @@ fn an_art_label_clone_carries_its_own_label() {
             cover: Some(cover),
             glyph: None,
             style: _,
+            faces: _,
+            words_span: None,
         }) = &clone.label
         else {
             panic!("{id}: {:?}", clone.label);
@@ -466,13 +468,16 @@ fn clone_shell_label(id: &str) -> Option<NodeLabel> {
 #[test]
 fn an_icon_tab_clone_carries_a_glyph_over_the_copied_icon() {
     let label = clone_shell_label("symbiosis");
+    // Its faces, the copied art's colours per state, are glyph_face_tests'.
     assert_eq!(
-        label,
+        label.clone().map(|l| NodeLabel { faces: None, ..l }),
         Some(NodeLabel {
             text: "Communities".to_owned(),
             cover: Some([14, 15, 18, 17]),
             glyph: Some(NodeGlyph::Communities),
             style: None,
+            faces: None,
+            words_span: None,
         })
     );
     let [x, y, w, h] = label.and_then(|l| l.cover).unwrap();
@@ -484,8 +489,9 @@ fn an_icon_tab_clone_carries_a_glyph_over_the_copied_icon() {
 /// Spacecowboy's words over its 3-slice part with none; neither a glyph.
 #[test]
 fn a_worded_tab_clone_keeps_its_words() {
+    // Its faces, the copied art's colours per state, are glyph_face_tests'.
     assert_eq!(
-        clone_shell_label("xslimfire"),
+        clone_shell_label("xslimfire").map(|l| NodeLabel { faces: None, ..l }),
         Some(NodeLabel {
             text: "Communities".to_owned(),
             cover: Some([22, 5, 22, 8]),
@@ -497,6 +503,8 @@ fn a_worded_tab_clone_keeps_its_words() {
                 align: LabelAlign::Centre,
                 text_box: [2, 3, 61, 12],
             }),
+            faces: None,
+            words_span: None,
         })
     );
     assert_eq!(
@@ -512,6 +520,8 @@ fn a_worded_tab_clone_keeps_its_words() {
                 align: LabelAlign::Centre,
                 text_box: [6, 0, 56, 19],
             }),
+            faces: None,
+            words_span: None,
         })
     );
 }

@@ -44,7 +44,7 @@ pub fn run(bytes: &[u8]) -> Result<Canonical, SkinError> {
 /// # Errors
 /// The first rule the package breaks, naming the entry.
 pub fn run_on(bytes: &[u8], table: &[TokenEntry]) -> Result<Canonical, SkinError> {
-    let checked = check(bytes, table, PngEncoding::Canonical)?;
+    let checked = check(bytes, table, PngEncoding::Canonical, &|_| false)?;
     output::package(
         &checked.manifest,
         &checked.tokens,
@@ -53,9 +53,16 @@ pub fn run_on(bytes: &[u8], table: &[TokenEntry]) -> Result<Canonical, SkinError
     )
 }
 
-/// Test a candidate's rules before encoding PNGs and writing the final pack.
-pub(crate) fn check_trial(bytes: &[u8], table: &[TokenEntry]) -> Result<(), SkinError> {
-    check(bytes, table, PngEncoding::Trial).map(|_| ())
+/// Test a candidate's rules before encoding PNGs and writing the final
+/// pack, passing over every refusal `skip` names: the import's base walk
+/// leaves the pairs of the roles it derives after it to the dialog walk
+/// (`import::walk::settle`).
+pub(crate) fn check_trial(
+    bytes: &[u8],
+    table: &[TokenEntry],
+    skip: &dyn Fn(&SkinRule) -> bool,
+) -> Result<(), SkinError> {
+    check(bytes, table, PngEncoding::Trial, skip).map(|_| ())
 }
 
 struct Checked {
@@ -65,7 +72,12 @@ struct Checked {
     sounds: BTreeMap<String, Vec<u8>>,
 }
 
-fn check(bytes: &[u8], table: &[TokenEntry], png: PngEncoding) -> Result<Checked, SkinError> {
+fn check(
+    bytes: &[u8],
+    table: &[TokenEntry],
+    png: PngEncoding,
+    skip: &dyn Fn(&SkinRule) -> bool,
+) -> Result<Checked, SkinError> {
     let package = package::read(bytes)?;
     let manifest = manifest::parse(&package)?;
     let mut parsed = BTreeMap::new();
@@ -88,9 +100,18 @@ fn check(bytes: &[u8], table: &[TokenEntry], png: PngEncoding) -> Result<Checked
         let skin = parsed.get(&v.tokens).ok_or_else(|| missing(&v.tokens))?;
         let base = Base::of(v.base, v.contrast);
         let resolved = resolve(table, base, skin);
-        access::validate(&v.tokens, base, &resolved)?;
-        regions::validate(&served, &images, &resolved)?;
-        access::icons::validate(&served, &images, base, &resolved)?;
+        if let Some(rule) = access::failures(base, &resolved)
+            .into_iter()
+            .find(|r| !skip(r))
+        {
+            return Err(SkinError::new(&v.tokens, rule));
+        }
+        let kept = |r: Result<(), SkinError>| match r {
+            Err(e) if skip(&e.rule) => Ok(()),
+            r => r,
+        };
+        kept(regions::validate(&served, &images, &resolved))?;
+        kept(access::icons::validate(&served, &images, base, &resolved))?;
     }
     Ok(Checked {
         manifest,

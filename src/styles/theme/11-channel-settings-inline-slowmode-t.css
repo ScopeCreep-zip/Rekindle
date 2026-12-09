@@ -166,7 +166,7 @@
 
   .call-stage-tile-name {
     background: color-mix(in srgb, var(--color-xfire-scrim) 60%, transparent);
-    color: var(--color-xfire-text-on-fill);
+    color: var(--color-xfire-scrim-text);
     font-size: 11px;
     padding: 1px 6px;
     border-radius: 3px;
@@ -177,7 +177,7 @@
 
   .call-stage-tile-badge {
     background: color-mix(in srgb, var(--color-xfire-scrim) 60%, transparent);
-    color: var(--color-xfire-text-on-fill);
+    color: var(--color-xfire-scrim-text);
     font-size: 11px;
     padding: 1px 4px;
     border-radius: 3px;

@@ -16,7 +16,7 @@ CenterConsole Group
     Knob02 Knob(Servers)
     Knob03 Knob(Files)
     Knob04 Knob(Servers)
-    Knob03.Communities Knob(Communities)
+    Knob03.Communities Knob(Communities) label "Communities" cover [18, 20, 14, 9] glyph Communities normal #BCBCBC #B5B5B5 on #505050..#424242 hover #BCBCBC #B5B5B5 on #505050..#424242 down #BCBCBC #B5B5B5 on #505050..#424242 disabled #BCBCBC #B5B5B5 on #505050..#424242 selected #BCBCBC #B5B5B5 on #505050..#424242
   DownloadBlink Lamp(Files) (page art)
     WhiteBlinkNoAnimation Part
     RedBlinker Part
@@ -24,6 +24,7 @@ CenterConsole Group
     BuddyText ViewTitle(Friends) label "Friends"
     ServerText ViewTitle(Servers) label "Servers"
     DownloadText ViewTitle(Files) label "Downloads"
+    DownloadText.Communities ViewTitle(Communities) label "Communities"
 MainTabbedArea Views
   BuddyView View(Friends)
   ServerView View(Servers)

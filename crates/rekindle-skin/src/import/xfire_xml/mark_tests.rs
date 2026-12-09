@@ -82,11 +82,11 @@ fn classics_mark_follows_its_theme_logo_shift() {
         .iter()
         .find(|p| p.id == "xfire-classic")
         .unwrap();
-    let p = crate::package::read(shipped.bytes).unwrap();
-    let t = crate::tokens::parse("tokens.json", p.get("tokens.json").unwrap()).unwrap();
+    let package = crate::package::read(shipped.bytes).unwrap();
+    let stored = crate::tokens::parse("tokens.json", package.get("tokens.json").unwrap()).unwrap();
     let [r, g, b] = blue["main"].word;
     assert_eq!(
-        t.get("mark.main.word"),
+        stored.get("mark.main.word"),
         Some(&TokenValue::Color { r, g, b, a: 255 })
     );
 }

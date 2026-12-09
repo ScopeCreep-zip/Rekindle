@@ -18,18 +18,18 @@ Licence
 
 Colours (63 defined)
   ChatEditBGCG RGBA(20,20,20,0) -> token bg.input
-  ChatOtherHyperLinkCG RGBA(15,104,150,0) -> not mapped: no registry role chat.peer.link yet
-  ChatOtherNameCG RGBA(143,185,215,0) -> not mapped: no registry role chat.peer.name yet
-  ChatOtherTextCG RGBA(143,185,215,0) -> not mapped: no registry role chat.peer.text yet
-  ChatPersonalHyperLinkCG RGBA(15,104,150,0) -> not mapped: no registry role chat.self.link yet
-  ChatPersonalNameCG RGBA(231,231,231,0) -> not mapped: no registry role chat.self.name yet
-  ChatPersonalTextCG RGBA(231,231,231,0) -> not mapped: no registry role chat.self.text yet
+  ChatOtherHyperLinkCG RGBA(15,104,150,0) -> token chat.peer.link
+  ChatOtherNameCG RGBA(143,185,215,0) -> token chat.peer.name
+  ChatOtherTextCG RGBA(143,185,215,0) -> token chat.peer.text
+  ChatPersonalHyperLinkCG RGBA(15,104,150,0) -> token chat.self.link
+  ChatPersonalNameCG RGBA(231,231,231,0) -> token chat.self.name
+  ChatPersonalTextCG RGBA(231,231,231,0) -> token chat.self.text
   ChatTitleCG RGBA(255,255,255,0) -> token titlebar.text
-  ChatViewBGCG RGBA(30,30,30,0) -> token bg.panel
+  ChatViewBGCG RGBA(30,30,30,0) -> token bg.chat
   DisabledTextCG RGBA(180,180,180,0) -> token text.disabled
   HeaderTextCG RGBA(255,255,255,0) -> token text.secondary
-  InfoViewBGCG RGBA(20,20,20,0) -> token bg.secondary
-  InfoViewTextCG RGBA(255,255,255,0) -> not mapped: no registry role profile.text yet
+  InfoViewBGCG RGBA(20,20,20,0) -> token profile.bg
+  InfoViewTextCG RGBA(255,255,255,0) -> token profile.text
   FriendNameCG RGBA(255,255,255,0) -> token text.primary
   LinkTextCG RGBA(15,104,150,0) -> token link
   ListBGCG RGBA(10,10,10,0) -> token bg.primary
@@ -61,7 +61,7 @@ Colours (63 defined)
   TextFieldTextHighlightInactiveCG RGBA(0,109,166,0) -> token input.selection.bg-inactive
   ToolTipBGCG RGBA(56,56,56,0) -> token tooltip.bg
   ToolTipTextCG RGBA(231,231,231,0) -> token tooltip.text
-  UserNameCG RGBA(255,255,255,0) -> not mapped: no registry role self.name yet
+  UserNameCG RGBA(255,255,255,0) -> token self.name
   UserTypingMessageCG RGBA(255,255,255,0) -> not mapped: no registry role chat.typing.text yet
   XfireLogoCG RGBA(0,0,0,0) -> image shift (baked)
   XfireLogoDownCG RGBA(0,0,0,0) -> image shift (baked)
@@ -80,23 +80,32 @@ Colours (63 defined)
   XIGSystemDialogTitleCG RGBA(56,56,56,0) -> dropped: in-game overlay (E7.5 research)
   XIGWebTabActiveTextCG RGBA(255,255,255,0) -> dropped: in-game overlay (E7.5 research)
   XIGWebTabInActiveTextCG RGBA(127,127,127,0) -> dropped: in-game overlay (E7.5 research)
-Colour roles by reference (16)
+Colour roles by reference (25)
   [XfireView] text.color_selected=ListColorSelectedCG -> accent.fill kept: its role-named colour wins
   [XfireView] text.color_selected=ListColorSelectedCG -> token accent.text
+  [XfireView] text.color_selectedtext=ListColorSelectedTextCG -> selection.text kept: its role-named colour wins
   [XfireView] color=ListBGCG -> bg.primary kept: its role-named colour wins
   [XfireView] text.color_nonfocus=ListColorSelectedDiabledCG -> token list.selection.bg-inactive
   [XfireView] text.color_selected=ListColorSelectedCG -> token list.selection.bg
   [XfireView] text.color_selectedtext=ListColorSelectedTextCG -> token list.selection.text
   [Status] text.background=StatusBackgroundCG -> bg.status kept: its role-named colour wins
   [Status] text.color=StatusTextCG -> text.status kept: its role-named colour wins
-  [ChatArea] color=ChatViewBGCG -> bg.panel kept: its role-named colour wins
+  [ChatArea] color=ChatViewBGCG -> bg.chat kept: its role-named colour wins
   [ChatEdit] color=ChatEditBGCG -> bg.input kept: its role-named colour wins
-  [GroupChatArea] color=ChatViewBGCG -> bg.panel kept: its role-named colour wins
+  [GroupChatArea] color=ChatViewBGCG -> bg.chat kept: its role-named colour wins
   [GroupChatEdit] color=ChatEditBGCG -> bg.input kept: its role-named colour wins
-  [MainInfoViewContent] color=InfoViewBGCG -> bg.secondary kept: its role-named colour wins
+  [MainInfoViewContent] color=InfoViewBGCG -> profile.bg kept: its role-named colour wins
+  [MainInfoViewContent] text.color=InfoViewTextCG -> profile.text kept: its role-named colour wins
+  [MainInfoViewContent] text.color_friend=ListFriendTextCG -> token profile.friend-text
+  [MainInfoViewContent] text.color_hyperlink=LinkTextCG -> token profile.link
   [MainInfoViewContent] text.color_hyperlink=LinkTextCG -> link kept: its role-named colour wins
-  [ChatInfoViewContent] color=InfoViewBGCG -> bg.secondary kept: its role-named colour wins
+  [MainInfoViewContent] text.color_offline=ListOfflineTextCG -> token profile.offline-text
+  [ChatInfoViewContent] color=InfoViewBGCG -> profile.bg kept: its role-named colour wins
+  [ChatInfoViewContent] text.color=InfoViewTextCG -> profile.text kept: its role-named colour wins
+  [ChatInfoViewContent] text.color_friend=ListFriendTextCG -> profile.friend-text kept: an earlier reference set it
+  [ChatInfoViewContent] text.color_hyperlink=LinkTextCG -> profile.link kept: an earlier reference set it
   [ChatInfoViewContent] text.color_hyperlink=LinkTextCG -> link kept: its role-named colour wins
+  [ChatInfoViewContent] text.color_offline=ListOfflineTextCG -> profile.offline-text kept: an earlier reference set it
 
 Regions
   window.frame: the nine-piece frame of Components/ChatWindow.xml, 126x126 px, nine-slice 13/13/13/13
@@ -457,12 +466,11 @@ Dropped
   layout tiles: 0
   sounds, strings, popups, other bitmaps and the in-game overlay (XIG) are not read.
 
-Contrast changes (minimal Oklab-lightness walk) (20 made)
+Contrast changes (minimal Oklab-lightness walk) (53 made)
   accent.text: #177cc1 -> #1a7ec3 (1.4.3 accent.text on bg.dark: 4.42:1 -> 4.54:1, required 4.50:1)
   accent.text: #1a7ec3 -> #2183c8 (1.4.3 accent.text on bg.secondary: 4.22:1 -> 4.51:1, required 4.50:1)
   accent.text: #2183c8 -> #2b8bd0 (1.4.3 accent.text on bg.panel: 4.08:1 -> 4.53:1, required 4.50:1)
   accent.text: #2b8bd0 -> #2d8dd2 (1.4.3 accent.text on bg.tertiary: 4.42:1 -> 4.54:1, required 4.50:1)
-  accent.fill: #177cc1 -> #167bc0 (1.4.3 accent.fg on accent.fill: 4.47:1 -> 4.53:1, required 4.50:1)
   status.offline-text: #7d7d7d -> #7e7e7e (1.4.3 status.offline-text on bg.secondary: 4.47:1 -> 4.53:1, required 4.50:1)
   status.offline-text: #7e7e7e -> #858585 (1.4.3 status.offline-text on bg.panel: 4.10:1 -> 4.51:1, required 4.50:1)
   status.offline-text: #858585 -> #878787 (1.4.3 status.offline-text on bg.tertiary: 4.41:1 -> 4.53:1, required 4.50:1)
@@ -470,14 +478,72 @@ Contrast changes (minimal Oklab-lightness walk) (20 made)
   link: #2f7faf -> #3585b5 (1.4.3 link on bg.secondary: 4.18:1 -> 4.53:1, required 4.50:1)
   link: #3585b5 -> #3c8cbc (1.4.3 link on bg.panel: 4.10:1 -> 4.50:1, required 4.50:1)
   link: #3c8cbc -> #3e8ebe (1.4.3 link on bg.tertiary: 4.39:1 -> 4.51:1, required 4.50:1)
-  accent.text: #2d8dd2 -> #3191d6 (1.4.3 .announcement-icon accent.text on accent.fill 25% over bg.dark: 4.32:1 -> passes, required 4.50:1)
-  status.offline-text: #878787 -> #909090 (1.4.3 .buddy-handshake-retrying status.offline-text on accent.fill 30% over bg.dark: 4.02:1 -> passes, required 4.50:1)
-  accent.text: #3191d6 -> #3292d7 (1.4.3 .chat-mention accent.text on accent.fill 9% over bg.chat: 4.48:1 -> passes, required 4.50:1)
+  accent.text: #2d8dd2 -> #3191d6 (1.4.3 .announcement-icon accent.text on accent.fill 25% over bg.dark: 4.31:1 -> passes, required 4.50:1)
+  accent.text: #3191d6 -> #3292d7 (1.4.3 .chat-mention accent.text on accent.fill 9% over bg.chat: 4.47:1 -> passes, required 4.50:1)
+  accent.fill: #177cc1 -> #167bc0 (1.4.3 accent.fg on accent.fill: 4.47:1 -> 4.53:1, required 4.50:1)
+  danger.text: #c34646 -> #cc4f4e (1.4.3 danger.text on bg.dark: 4.03:1 -> 4.52:1, required 4.50:1)
+  danger.text: #cc4f4e -> #d25453 (1.4.3 danger.text on bg.secondary: 4.20:1 -> 4.50:1, required 4.50:1)
+  danger.text: #d25453 -> #db5c5a (1.4.3 danger.text on bg.panel: 4.07:1 -> 4.51:1, required 4.50:1)
+  danger.text: #db5c5a -> #dd5e5b (1.4.3 danger.text on bg.tertiary: 4.41:1 -> 4.52:1, required 4.50:1)
+  status.ingame-text: #177cc1 -> #1a7ec3 (1.4.3 status.ingame-text on bg.dark: 4.42:1 -> 4.54:1, required 4.50:1)
+  status.ingame-text: #1a7ec3 -> #2183c8 (1.4.3 status.ingame-text on bg.secondary: 4.22:1 -> 4.51:1, required 4.50:1)
+  status.ingame-text: #2183c8 -> #2b8bd0 (1.4.3 status.ingame-text on bg.panel: 4.08:1 -> 4.53:1, required 4.50:1)
+  status.ingame-text: #2b8bd0 -> #2d8dd2 (1.4.3 status.ingame-text on bg.tertiary: 4.42:1 -> 4.54:1, required 4.50:1)
+  status.offline: #525252 -> #5d5d5d (1.4.11 status.offline on bg.dark: 2.53:1 -> 3.00:1, required 3.00:1)
+  status.offline: #5d5d5d -> #696969 (1.4.11 status.offline on bg.panel: 2.53:1 -> 3.03:1, required 3.00:1)
+  mention.self: #c34646 -> #cc4f4e (1.4.3 mention.self on bg.dark: 4.03:1 -> 4.52:1, required 4.50:1)
+  mention.self: #cc4f4e -> #d25453 (1.4.3 mention.self on bg.secondary: 4.20:1 -> 4.50:1, required 4.50:1)
+  mention.self: #d25453 -> #db5c5a (1.4.3 mention.self on bg.panel: 4.07:1 -> 4.51:1, required 4.50:1)
+  mention.self: #db5c5a -> #dd5e5b (1.4.3 mention.self on bg.tertiary: 4.41:1 -> 4.52:1, required 4.50:1)
+  danger.text: #dd5e5b -> #e0605d (1.4.3 .account-bubble-delete:hover danger.text on status.busy 15% over bg.dark: 4.37:1 -> passes, required 4.50:1)
+  mention.role: #3e8ebe -> #59a8d9 (1.4.3 .chat-mention-role mention.role on mention.role 20% over bg.chat: 3.53:1 -> passes, required 4.50:1)
+  mention.self: #dd5e5b -> #f16f6b (1.4.3 .chat-mention-self mention.self on mention.self 28% over bg.dark: 3.88:1 -> passes, required 4.50:1)
+  mention.self: #f16f6b -> #ff9a93 (1.4.3 .chat-mention-self mention.self on mention.self 28% over bg.panel: 3.65:1 -> passes, required 4.50:1)
+  danger.text: #e0605d -> #f5736e (1.4.3 .community-leave-btn:hover danger.text on status.busy 25% over bg.dark: 3.58:1 -> passes, required 4.50:1)
+  bg.base: #0a0a0a -> #060606 (1.4.3 .game-server-join-btn bg.base on status.ingame: 4.42:1 -> 4.52:1, required 4.50:1)
+  status.offline-text: #878787 -> #8d8d8d (1.4.3 .invite-status-badge status.offline-text on status.offline 12% over bg.panel: 4.15:1 -> passes, required 4.50:1)
+  danger.text: #f5736e -> #ff7f79 (1.4.3 .removal-banner danger.text on status.busy 30% over bg.dark: 3.98:1 -> passes, required 4.50:1)
+  status.offline: #696969 -> #6a6a6a (1.4.11 .status-dot-offline status.offline on accent.fill 30% over bg.dark: 2.63:1 -> passes, required 3.00:1)
+  status.offline-text: #8d8d8d -> #8e8e8e (1.4.3 .invite-status-badge status.offline-text on status.offline 12% over bg.panel: 4.49:1 -> passes, required 4.50:1)
+  status.offline: #6a6a6a -> #727272 (1.4.11 .status-dot-offline status.offline on accent.fill 30% over bg.dark: 2.67:1 -> passes, required 3.00:1)
+  status.offline-text: #8e8e8e -> #8f8f8f (1.4.3 .invite-status-badge status.offline-text on status.offline 12% over bg.panel: 4.49:1 -> passes, required 4.50:1)
+  status.away-text: #e5ad00 -> #f3ba26 (1.4.3 .timeout-indicator status.away-text on status.away 34% over bg.panel: 3.91:1 -> passes, required 4.50:1)
+  status.offline: #727272 -> #737373 (S3 status.offline on accent.fill 30.0% over bg.dark: 2.99:1 -> passes, required 3.00:1)
   list.selection.bg: #177cc1 -> #167bc0 (1.4.3 list.selection.text on list.selection.bg: 4.47:1 -> 4.53:1, required 4.50:1)
+  profile.offline-text: #7d7d7d -> #7e7e7e (1.4.3 profile.offline-text on profile.bg: 4.47:1 -> 4.53:1, required 4.50:1)
+  profile.offline-text: #7e7e7e -> #858585 (1.4.3 profile.offline-text on bg.panel: 4.10:1 -> 4.51:1, required 4.50:1)
+  profile.link: #0f6896 -> #3685b4 (1.4.3 profile.link on profile.bg: 3.01:1 -> 4.53:1, required 4.50:1)
+  profile.link: #3685b4 -> #3e8cbb (1.4.3 profile.link on bg.panel: 4.10:1 -> 4.50:1, required 4.50:1)
+  chat.self.link: #0f6896 -> #3685b4 (1.4.3 chat.self.link on bg.secondary: 3.01:1 -> 4.53:1, required 4.50:1)
+  chat.peer.link: #0f6896 -> #3685b4 (1.4.3 chat.peer.link on bg.secondary: 3.01:1 -> 4.53:1, required 4.50:1)
   progress.fill: #8fb9d7 -> #b6e2ff (1.4.11 progress.fill on progress.bg: 1.97:1 -> 3.00:1, required 3.00:1)
   progress.bg: #7d7d7d -> #686868 (1.4.3 progress.text on progress.bg: 3.32:1 -> 4.50:1, required 4.50:1)
   titlebar.end: #4c4c4c -> #3d3d3d (1.4.11 .skin-menu:focus-visible boundary focus-outline on titlebar.end: 2.37:1 -> 3.00:1, required 3.00:1)
   titlebar.start: #4c4c4c -> #3d3d3d (1.4.11 .skin-menu:focus-visible boundary focus-outline on titlebar.start: 2.37:1 -> 3.00:1, required 3.00:1)
+
+Derived roles (the source names none; derived from its colours) (22)
+  accent.fg: #ffffff
+  bg.base: #060606
+  bg.panel: #1e1e1e
+  bg.secondary: #141414
+  danger.fg: #ffffff
+  danger.fill: #c34646
+  danger.text: #ff7f79
+  mention.everyone: #e5ad00
+  mention.role: #59a8d9
+  mention.self: #ff9a93
+  scrollbar.thumb: #747474
+  status.away: #e5ad00
+  status.away-text: #f3ba26
+  status.busy: #ff948f
+  status.ingame: #177cc1
+  status.ingame-text: #2d8dd2
+  status.offline: #737373
+  status.online: #7bcf69
+  status.online-text: #7bcf69
+  success.fill: #32861c
+  text.dim: #99c9eb
+  text.on-fill: #ffffff
 
 Source corrections (our copy of the pack source differs from the author's)
   Popups.xml:71 ChatInfoBackground IndentLeft: "MainInfoLeftSide.Width" -> "ChatInfoLeftSide.Width". The chat window's InfoView popup names the main window's popup's left side, a tile of another popup; its own ChatInfoLeftSide (Popups.xml:70) is the same InfoViewLeftSide component, the width the line means.

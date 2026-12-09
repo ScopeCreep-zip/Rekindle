@@ -175,7 +175,7 @@ const Section: Component<{ section: InfoviewSection }> = (props) => (
                 {(row) => (
                   <li class="infoview-row">
                     <span class="infoview-text">
-                      {friendName(row.friend)}: {row.gameName}
+                      <span class="infoview-friend">{friendName(row.friend)}</span>: {row.gameName}
                       {row.serverInfo ? ` (${row.serverInfo})` : ""}
                     </span>
                     <span class="infoview-meta">{formatDuration(row.elapsedSeconds)}</span>
@@ -191,7 +191,7 @@ const Section: Component<{ section: InfoviewSection }> = (props) => (
     <Match when={props.section.type === "friendHeader" && props.section}>
       {(s) => (
         <section class="infoview-section" aria-label={friendName(s().friend)}>
-          <div class="infoview-section-title">{friendName(s().friend)}</div>
+          <div class="infoview-section-title infoview-friend">{friendName(s().friend)}</div>
           <Show when={s().friend.nickname}>
             <div class="infoview-meta">{s().friend.displayName}</div>
           </Show>
@@ -226,8 +226,11 @@ const Section: Component<{ section: InfoviewSection }> = (props) => (
             {s().online.length} online, {s().offline.length} offline
           </div>
           <ul class="infoview-list">
-            <For each={[...s().online, ...s().offline]}>
-              {(f) => <li class="infoview-row infoview-text">{friendName(f)}</li>}
+            <For each={s().online}>
+              {(f) => <li class="infoview-row infoview-friend">{friendName(f)}</li>}
+            </For>
+            <For each={s().offline}>
+              {(f) => <li class="infoview-row infoview-offline">{friendName(f)}</li>}
             </For>
           </ul>
         </section>

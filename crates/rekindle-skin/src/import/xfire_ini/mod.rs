@@ -62,7 +62,7 @@ use super::xfire_xml::refs::{self, Ref};
 use super::xfire_xml::title as xtitle;
 use super::xfire_xml::{bitmap, ColourRow};
 use super::{base_of, conclude, tree_hash, Control, ImportError, Outcome, Tree};
-use crate::output::{token_file, zip};
+use crate::output::zip;
 use crate::package::MANIFEST;
 use frame::read_frame;
 pub use frame::{Frame, Shape, FRAME, MIDDLE_FRAME, OUTER_FRAME, SHAPES};
@@ -578,11 +578,9 @@ pub fn import(
     let marks = super::mark_palette::measure(&manifest, &files).map_err(ImportError::Refused)?;
     let build = |tokens: &BTreeMap<String, TokenValue>| {
         let mut files = files.clone();
-        let mut tokens = tokens.clone();
-        tokens.extend(marks.tokens(&tokens));
         files.insert(
             TOKENS.to_owned(),
-            token_file(TOKENS, &tokens).map_err(ImportError::Refused)?,
+            marks.token_file(tokens).map_err(ImportError::Refused)?,
         );
         zip(&files).map_err(ImportError::Refused)
     };

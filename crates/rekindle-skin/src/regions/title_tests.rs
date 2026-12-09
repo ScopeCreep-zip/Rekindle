@@ -109,11 +109,13 @@ fn xslimfire_measures_its_title_on_the_cropped_strip() {
     // The importer crops `MainTitleBar` to its 37 title rows
     // (`import/xfire_xml/title_rows.rs`); measured on the whole 106-row
     // art, the status bar's rows squashed under the title gave 2.08:1.
-    // The title rows' own light art gives 1.27:1 under white text, below
-    // SC 1.4.3's 4.5:1, so the label keeps its backing.
+    // The title rows' own light art gives 1.12:1 under its label, below
+    // SC 1.4.3's 4.5:1, so the label keeps its backing. (1.27:1 under the
+    // registry's white until roles slice 2 item 6: the label now derives
+    // from the pack's own text, #6a6a6a, walked to #dadada on its strip.)
     let (g, css) = builtin_title("xslimfire");
     let g = g.expect("a titlebar strip");
-    assert_eq!(g.worst_x100, 127, "{g:?}");
+    assert_eq!(g.worst_x100, 112, "{g:?}");
     assert!(!g.bare(), "{g:?}");
     assert!(css.contains(&band_property(TITLE_REGION)), "{css}");
 }

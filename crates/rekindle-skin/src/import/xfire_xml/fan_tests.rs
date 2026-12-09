@@ -212,11 +212,12 @@ fn the_components_naming_a_colour_give_its_role_and_the_accent() {
     let r = read(&t).unwrap();
     for (token, rgb) in [
         ("bg.primary", [1, 2, 3]),
-        ("bg.panel", [4, 5, 6]),
+        ("bg.chat", [4, 5, 6]),
         ("bg.input", [7, 8, 9]),
-        ("bg.secondary", [10, 11, 12]),
+        ("profile.bg", [10, 11, 12]),
         ("accent.fill", [114, 255, 0]),
         ("accent.text", [114, 255, 0]),
+        ("profile.link", [2, 100, 180]),
         ("link", [2, 100, 180]),
         ("bg.status", [13, 14, 15]),
         ("text.status", [204, 204, 204]),
@@ -232,14 +233,15 @@ fn the_components_naming_a_colour_give_its_role_and_the_accent() {
     let r = read(&t).unwrap();
     assert_eq!(r.tokens["accent.fill"], walk::color([20, 90, 160]));
     assert_eq!(r.tokens["accent.text"], walk::color([20, 90, 160]));
-    // Space Cowboy's red: a red fill would read as danger (D3), so the
-    // fill keeps the base and the hue stays on the accent text.
+    // Space Cowboy's red: a red fill would read as danger (D1), so the
+    // hue stays on the accent text and the fill is the pack's authored
+    // selection ground, neutral, as Xfire drew its selection.
     let red = String::from_utf8(t["themes.xml"].clone())
         .unwrap()
         .replace("RGBA(20,90,160,0)", "RGBA(25,25,25,0)")
         .replace("RGBA(114,255,0,0)", "RGBA(185,0,0,0)");
     t.insert("themes.xml".into(), red.into_bytes());
     let r = read(&t).unwrap();
-    assert!(!r.tokens.contains_key("accent.fill"));
+    assert_eq!(r.tokens["accent.fill"], walk::color([25, 25, 25]));
     assert_eq!(r.tokens["accent.text"], walk::color([185, 0, 0]));
 }

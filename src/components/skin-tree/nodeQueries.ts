@@ -11,6 +11,7 @@ import type {
   ShellNode,
   SkinAction,
   SkinEvent,
+  ViewKey,
 } from "../../ipc/commands/dto_skin_tree";
 
 /**
@@ -194,4 +195,13 @@ export function drawnLabel(
   if (!label || (served && served.show !== "text" && served.show !== "icon")) return undefined;
   if (served?.show === "text") return { text: served.label ?? label.text };
   return label;
+}
+
+/**
+ * Whether `n` is the tab of the tree's shown view `view` (T11): the one tab that draws its
+ * chosen look, the Host's `[data-selected]` rule (its Selected art, else its Down art: Xfire's
+ * sticky tab buttons), and its glyph's selected face. Every other tab draws its own state.
+ */
+export function selectedTab(n: ShellNode, view: ViewKey): boolean {
+  return n.role.kind === "tab" && n.role.key === view;
 }
