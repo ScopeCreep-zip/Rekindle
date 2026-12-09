@@ -174,8 +174,7 @@ impl MenuRegistry {
                     let nodes = trees
                         .iter()
                         .find(|(m, _)| *m == canon)
-                        .map(|(_, n)| n.clone())
-                        .unwrap_or_default();
+                        .map_or_default(|(_, nodes)| nodes.clone());
                     EngineMenuItems::of(menu, nodes)
                 })
                 .collect()
@@ -183,7 +182,7 @@ impl MenuRegistry {
         let (shared, group) = scopes(window);
         Self {
             menus: scoped(shared),
-            group: group.map(scoped).unwrap_or_default(),
+            group: group.map_or_default(scoped),
         }
     }
 
