@@ -24,12 +24,12 @@ async function openPackMenu(menu: "file" | "tool" | "help", node?: string): Prom
   await shown(browser, ".menu-dropdown");
 }
 
-async function openCascade(title: string, item: string): Promise<void> {
+async function openCascade(title: string, item?: string): Promise<void> {
   const trigger = await byText(browser, ".menu-cascade", title);
   expect(await trigger.getAttribute("aria-expanded")).toBe("false");
   await press(browser, trigger);
   expect(await trigger.getAttribute("aria-expanded")).toBe("true");
-  await byText(browser, ".menu-dropdown-item", item);
+  if (item) await byText(browser, ".menu-dropdown-item", item);
 }
 
 async function closeMenu(): Promise<void> {
@@ -70,6 +70,9 @@ describe("classic menu cascades in pack chrome", function () {
       if (await present(browser, authoredAdd)) {
         expect(await (await shown(browser, authoredAdd)).isDisplayed()).toBe(true);
         await openPackMenu("file");
+        if (await present(browser, '[data-menu-id="file.friends"]')) {
+          await openCascade("Friends");
+        }
         expect(await present(browser, '[data-menu-id="file.friends.addFriend"]')).toBe(false);
       } else {
         await openPackMenu("file");
