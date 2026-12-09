@@ -17,6 +17,7 @@ use super::skin_reveal::Show;
 pub(super) trait Revealable {
     fn label(&self) -> &str;
     fn show(&self) -> tauri::Result<()>;
+    fn show_in_background(&self) -> tauri::Result<()>;
     fn unminimize(&self) -> tauri::Result<()>;
     fn set_focus(&self) -> tauri::Result<()>;
 }
@@ -29,6 +30,15 @@ impl<R: tauri::Runtime> Revealable for tauri::WebviewWindow<R> {
     fn show(&self) -> tauri::Result<()> {
         tauri::WebviewWindow::<R>::show(self)
     }
+    fn show_in_background(&self) -> tauri::Result<()> {
+        let window = self.clone();
+        self.run_on_main_thread(move || {
+            if let Err(error) = show_in_background(&window) {
+                tracing::warn!(%error, label = label(window.label()), "background show failed");
+            }
+        })
+    }
+
     fn unminimize(&self) -> tauri::Result<()> {
         tauri::WebviewWindow::<R>::unminimize(self)
     }
@@ -52,17 +62,59 @@ pub(super) fn reveal(window: &impl Revealable) {
     }
 }
 
+#[cfg(target_os = "linux")]
+fn show_in_background<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) -> tauri::Result<()> {
+    use gtk::prelude::{GtkWindowExt, WidgetExt};
+
+    let widget = window.gtk_window()?;
+    widget.set_accept_focus(false);
+    widget.set_focus_on_map(false);
+    widget.show_all();
+    widget.set_accept_focus(true);
+    widget.set_focus_on_map(true);
+    Ok(())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn show_in_background<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) -> tauri::Result<()> {
+    window.set_focusable(false)?;
+    let shown = window.show();
+    let restored = window.set_focusable(true);
+    shown.and(restored)
+}
+
+pub(super) fn label(label: &str) -> &'static str {
+    crate::window_labels::WindowKind::of_label(label)
+        .map_or("unknown", crate::window_labels::WindowKind::pattern)
+}
+
 pub(super) fn show_skinned(window: &impl Revealable, show: Show, staged: bool) {
     match show {
         Show::InPlace => tracing::debug!(label = window.label(), "keep skin window in place"),
-        Show::First if !staged => {
-            tracing::debug!(label = window.label(), "show first skinned window");
-            if let Err(error) = window.show() {
-                tracing::warn!(%error, window = window.label(), "first skinned show failed");
+        Show::First | Show::Background => {
+            let label = label(window.label());
+            tracing::debug!(
+                label,
+                ?show,
+                staged,
+                activation = "none",
+                "reveal first window"
+            );
+            // GTK's staged first show already mapped with the intended focus
+            // policy. Expose only removes the allocation stage.
+            if staged {
+                return;
+            }
+            let result = if show == Show::Background {
+                window.show_in_background()
+            } else {
+                window.show()
+            };
+            if let Err(error) = result {
+                tracing::warn!(%error, label, "first show failed");
             }
         }
-        // A staged GTK window first mapped without focus.
-        Show::First | Show::Raise => reveal(window),
+        Show::Raise => reveal(window),
     }
 }
 

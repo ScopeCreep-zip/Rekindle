@@ -7,6 +7,7 @@ pub(super) const LOAD_LIMIT: Duration = Duration::from_secs(10);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Show {
     First,
+    Background,
     Raise,
     InPlace,
 }
@@ -37,7 +38,9 @@ impl SkinRevealGate {
     pub(super) fn request(&mut self, now: Instant, show: Show) -> Option<Instant> {
         if let Some((_, pending)) = &mut self.pending {
             // A document load must preserve a first show or an explicit raise.
-            if show == Show::Raise || (show == Show::First && *pending == Show::InPlace) {
+            if (show == Show::Raise && *pending != Show::First)
+                || (*pending == Show::InPlace && show != Show::InPlace)
+            {
                 *pending = show;
             }
             return None;
@@ -47,8 +50,16 @@ impl SkinRevealGate {
         Some(end)
     }
 
+    #[cfg(test)]
     pub(super) fn pending_reveal(&self) -> bool {
-        self.pending.is_some_and(|(_, show)| show != Show::InPlace)
+        self.pending_show().is_some()
+    }
+
+    #[cfg(any(target_os = "linux", test))]
+    pub(super) fn pending_show(&self) -> Option<Show> {
+        self.pending
+            .map(|(_, show)| show)
+            .filter(|show| *show != Show::InPlace)
     }
 
     pub(super) fn failed(&self) -> bool {

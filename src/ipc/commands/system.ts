@@ -180,8 +180,8 @@ export const systemCommands = {
   quitApp: () => invoke<void>("quit_app"),
   // Window titles are resolved by the backend from its own state. One chat
   // window: 1:1 with a peer, or a group DM by its group id (plan E2.6).
-  openChatWindow: (publicKey: string) =>
-    invoke<void>("open_chat_window", { target: { peer: publicKey } }),
+  openChatWindow: (publicKey: string, callReason?: string) =>
+    invoke<void>("open_chat_window", { target: { peer: publicKey }, callReason }),
   openGroupChatWindow: (groupId: string) =>
     invoke<void>("open_chat_window", { target: { group: groupId } }),
   openSettingsWindow: (tab?: SettingsTab) =>

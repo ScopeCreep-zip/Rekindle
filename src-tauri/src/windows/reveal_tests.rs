@@ -22,6 +22,10 @@ impl Revealable for Fake {
         self.calls.lock().push("unminimize");
         Ok(())
     }
+    fn show_in_background(&self) -> tauri::Result<()> {
+        self.calls.lock().push("show without activation");
+        Ok(())
+    }
     fn set_focus(&self) -> tauri::Result<()> {
         self.calls.lock().push("focus");
         Ok(())
@@ -47,14 +51,26 @@ fn a_passive_skin_load_makes_no_native_window_calls() {
 }
 
 #[test]
-fn a_hidden_skin_window_first_shows_and_focuses_if_gtk_staged_it() {
+fn an_unstaged_first_skin_window_maps_once() {
     let window = Fake::default();
     show_skinned(&window, Show::First, false);
     assert_eq!(*window.calls.lock(), ["show"]);
+}
 
-    let staged = Fake::default();
-    show_skinned(&staged, Show::First, true);
-    assert_eq!(*staged.calls.lock(), ["show", "unminimize", "focus"]);
+#[test]
+fn a_staged_first_show_does_not_map_restore_or_activate_again() {
+    let window = Fake::default();
+    show_skinned(&window, Show::First, true);
+    assert!(window.calls.lock().is_empty());
+}
+
+#[test]
+fn background_first_show_never_requests_activation() {
+    let window = Fake::default();
+    show_skinned(&window, Show::Background, true);
+    assert!(window.calls.lock().is_empty());
+    show_skinned(&window, Show::Background, false);
+    assert_eq!(*window.calls.lock(), ["show without activation"]);
 }
 
 #[test]
@@ -62,4 +78,8 @@ fn explicitly_raising_a_skin_window_shows_restores_then_focuses_it() {
     let window = Fake::default();
     show_skinned(&window, Show::Raise, false);
     assert_eq!(*window.calls.lock(), ["show", "unminimize", "focus"]);
+
+    let staged = Fake::default();
+    show_skinned(&staged, Show::Raise, true);
+    assert_eq!(*staged.calls.lock(), ["show", "unminimize", "focus"]);
 }

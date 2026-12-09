@@ -163,14 +163,20 @@ fn enqueue(window: &WebviewWindow, load: &Arc<Load>) {
 
 fn update(window: &WebviewWindow, load: &Arc<Load>) {
     let mut state = load.state.lock();
-    let needs_staging = state.gate.pending_reveal() && !state.staged && hidden(window);
+    #[cfg(target_os = "linux")]
+    let stage = state
+        .gate
+        .pending_show()
+        .filter(|_| !state.staged && hidden(window));
     let effect = state.gate.poll(Instant::now());
     if effect == SkinRevealEffect::Wait {
-        if needs_staging {
+        #[cfg(target_os = "linux")]
+        if let Some(show) = stage {
             state.staged = true;
             drop(state);
-            #[cfg(target_os = "linux")]
-            prepare_allocation(window);
+            if !prepare_allocation(window, show) {
+                load.state.lock().staged = false;
+            }
         }
         return;
     }
@@ -202,7 +208,7 @@ fn update(window: &WebviewWindow, load: &Arc<Load>) {
             }
             // The in-place error goes to the document. Opening a native
             // modal for a background reload can steal focus even without a reveal.
-            if show != Show::InPlace {
+            if matches!(show, Show::First | Show::Raise) {
                 show_timeout_dialog(window, load);
             }
         }
@@ -281,34 +287,46 @@ pub(crate) fn is_revealed(window: &WebviewWindow) -> bool {
     !staged && window.is_visible().unwrap_or(false)
 }
 
+#[cfg(target_os = "linux")]
 fn hidden(window: &WebviewWindow) -> bool {
     !window.is_visible().unwrap_or(false) || window.is_minimized().unwrap_or(false)
 }
 
-/// GTK needs a mapped toplevel for allocation. Stage the transparent window
-/// with GTK input disabled and the accept-focus hint off until reveal.
+/// GTK needs a mapped toplevel for allocation. A first show uses the normal
+/// map-time focus policy while opacity is zero. GTK must be able to select
+/// the webview at map time, which requires a sensitive widget.
 ///
 /// Keep the taskbar hint at its default throughout staging. GTK puts the X11
 /// hint in the initial window state, but changing it once mapped requires an
 /// EWMH client message that Smithay's XWM can ignore. Native GTK Wayland has
 /// no taskbar hint. A taskbar may list the window during allocation.
 #[cfg(target_os = "linux")]
-fn prepare_allocation(window: &WebviewWindow) {
+fn prepare_allocation(window: &WebviewWindow, show: Show) -> bool {
+    use gtk::prelude::WidgetExt;
+
     match window.gtk_window() {
         Ok(widget) => {
-            set_allocation_staged(&widget, true);
-            log_window(
-                window.show(),
-                window,
-                "map transparent GTK window for allocation",
+            set_allocation_staged(&widget, true, show);
+            tracing::debug!(
+                label = super::reveal::label(window.label()),
+                ?show,
+                activation = "none",
+                "map transparent GTK window for allocation"
             );
-            log_window(
-                window.unminimize(),
-                window,
-                "restore transparent GTK window for allocation",
-            );
+            widget.show_all();
+            if show == Show::Raise {
+                log_window(
+                    window.unminimize(),
+                    window,
+                    "restore GTK window for allocation",
+                );
+            }
+            true
         }
-        Err(error) => tracing::warn!(%error, label = window.label(), "GTK window unavailable"),
+        Err(error) => {
+            tracing::warn!(%error, label = super::reveal::label(window.label()), "GTK window unavailable");
+            false
+        }
     }
 }
 
@@ -316,7 +334,7 @@ fn expose(window: &WebviewWindow, show: Show, staged: bool) {
     #[cfg(target_os = "linux")]
     if staged {
         if let Ok(widget) = window.gtk_window() {
-            set_allocation_staged(&widget, false);
+            set_allocation_staged(&widget, false, show);
         }
     }
     super::reveal::show_skinned(window, show, staged);

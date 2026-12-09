@@ -7,6 +7,7 @@ use rekindle_types::key_format;
 use rekindle_types::subscription_events::{FriendEvent, SubscriptionEvent, SystemEvent};
 use tauri::{AppHandle, Manager};
 
+use super::OpenMode;
 use crate::state::SharedState;
 use crate::window_labels as labels;
 
@@ -43,12 +44,16 @@ fn peer_key_changed(app: &AppHandle, state: &SharedState, old: &str, new: &str) 
         let peer = new.as_str().to_owned();
         if chat {
             let target = super::ChatTarget::Peer(peer.clone());
-            if let Err(e) = super::open_chat_window(&app, &state, &db, &target).await {
+            if let Err(e) =
+                super::open_chat_window(&app, &state, &db, &target, OpenMode::Background).await
+            {
                 tracing::warn!(error = %e, "reopening the chat for a rotated key failed");
             }
         }
         if profile {
-            if let Err(e) = super::open_profile_window(&app, &state, &db, &peer).await {
+            if let Err(e) =
+                super::open_profile_window(&app, &state, &db, &peer, OpenMode::Background).await
+            {
                 tracing::warn!(error = %e, "reopening the profile for a rotated key failed");
             }
         }

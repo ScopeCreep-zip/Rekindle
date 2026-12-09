@@ -214,6 +214,24 @@ fn finish(
     builder: WebviewWindowBuilder<'_, Wry, AppHandle>,
     kind: WindowKind,
 ) -> Result<WebviewWindow, String> {
+    finish_with_focus(builder, kind, OpenMode::Foreground)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum OpenMode {
+    Foreground,
+    Background,
+}
+
+fn finish_with_focus(
+    builder: WebviewWindowBuilder<'_, Wry, AppHandle>,
+    kind: WindowKind,
+    mode: OpenMode,
+) -> Result<WebviewWindow, String> {
+    let show = match mode {
+        OpenMode::Foreground => skin_reveal::Show::First,
+        OpenMode::Background => skin_reveal::Show::Background,
+    };
     first_show::open(builder, |window| {
         let frame = frame_of_label(window.label());
         skin_load::prepare(window);
@@ -222,19 +240,27 @@ fn finish(
             crate::platform::enable_webview_media_capture(window);
         }
         if frame.is_some() {
-            skin_load::request(window, skin_reveal::Show::First);
+            skin_load::request(window, show);
+        } else if mode == OpenMode::Background {
+            reveal::show_skinned(window, show, false);
         }
-        frame.is_none()
+        frame.is_none() && mode == OpenMode::Foreground
     })
 }
 
 /// Show, restore and focus an existing window ([`reveal_window`]). Returns
 /// false when `label` is not open.
 fn raise(app: &AppHandle, label: &str) -> bool {
+    already_open(app, label, OpenMode::Foreground)
+}
+
+fn already_open(app: &AppHandle, label: &str, mode: OpenMode) -> bool {
     let Some(window) = app.get_webview_window(label) else {
         return false;
     };
-    reveal_window(&window);
+    if mode == OpenMode::Foreground {
+        reveal_window(&window);
+    }
     true
 }
 
@@ -323,12 +349,13 @@ pub async fn open_chat_window(
     state: &SharedState,
     pool: &Db,
     target: &ChatTarget,
+    mode: OpenMode,
 ) -> Result<(), String> {
     let (label, path, title, selection) = match target {
         ChatTarget::Peer(peer) => {
             let peer = key_format::public_key_hex(peer).map_err(|e| invalid("peer key", &e))?;
             let label = labels::chat_label(&peer);
-            if raise(app, &label) {
+            if already_open(app, &label, mode) {
                 return Ok(());
             }
             let title = titles::chat(state, pool, &peer).await;
@@ -342,7 +369,7 @@ pub async fn open_chat_window(
             let group = labels::GroupIdHex::parse(group)
                 .ok_or_else(|| "invalid group id: not 32 lowercase hex".to_owned())?;
             let label = labels::group_chat_label(&group);
-            if raise(app, &label) {
+            if already_open(app, &label, mode) {
                 return Ok(());
             }
             (
@@ -354,7 +381,7 @@ pub async fn open_chat_window(
         }
     };
     let builder = base_builder(app, WindowKind::Chat, &label, path)?.title(title);
-    finish(builder, WindowKind::Chat)?;
+    finish_with_focus(builder, WindowKind::Chat, mode)?;
     crate::skin_windows::opened(app, &label, None, selection);
     Ok(())
 }
@@ -472,15 +499,15 @@ pub fn surface_buddy_list(app: &AppHandle) {
 /// Wave 12 W12.7 — pop the active call out into its own window. It mounts
 /// the same `<CallController />` (see `main.tsx`) on the `/call` route, and
 /// renders from the same `callsState` as every other window.
-pub fn open_call_window(app: &AppHandle, call: &str) -> Result<(), String> {
+pub fn open_call_window(app: &AppHandle, call: &str, mode: OpenMode) -> Result<(), String> {
     let call = key_format::call_id(call).map_err(|e| invalid("call id", &e))?;
     let label = labels::call_label(&call);
-    if raise(app, &label) {
+    if already_open(app, &label, mode) {
         return Ok(());
     }
     let builder =
         base_builder(app, WindowKind::Call, &label, format!("/call?id={call}"))?.title("Call");
-    finish(builder, WindowKind::Call).map(drop)
+    finish_with_focus(builder, WindowKind::Call, mode).map(drop)
 }
 
 /// The 1:1 call is over: destroy its window (plan CL2).
@@ -535,10 +562,11 @@ pub async fn open_profile_window(
     state: &SharedState,
     pool: &Db,
     peer: &str,
+    mode: OpenMode,
 ) -> Result<(), String> {
     let peer = key_format::public_key_hex(peer).map_err(|e| invalid("peer key", &e))?;
     let label = labels::profile_label(&peer);
-    if raise(app, &label) {
+    if already_open(app, &label, mode) {
         return Ok(());
     }
     let title = titles::profile(state, pool, &peer).await;
@@ -549,7 +577,7 @@ pub async fn open_profile_window(
         format!("/profile?key={peer}"),
     )?
     .title(title);
-    finish(builder, WindowKind::Profile).map(drop)
+    finish_with_focus(builder, WindowKind::Profile, mode).map(drop)
 }
 
 #[cfg(test)]

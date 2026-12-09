@@ -36,6 +36,29 @@ fn initial_document_start_preserves_the_first_show_after_gtk_maps() {
 }
 
 #[test]
+fn a_second_open_during_a_user_first_show_preserves_map_time_focus() {
+    let now = Instant::now();
+    let mut gate = SkinRevealGate::default();
+    gate.request(now, Show::First);
+    gate.request(now, Show::Raise);
+    gate.commit("skin://initial".into(), now);
+    assert_eq!(gate.poll(now), SkinRevealEffect::Skinned(Show::First));
+    assert_eq!(gate.poll(now), SkinRevealEffect::Wait);
+}
+
+#[test]
+fn background_first_show_stays_passive_when_its_document_starts() {
+    let now = Instant::now();
+    let mut gate = SkinRevealGate::default();
+    gate.request(now, Show::Background);
+    gate.request(now, Show::for_document(true, false).unwrap());
+    assert_eq!(gate.pending_show(), Some(Show::Background));
+    gate.commit("skin://initial".into(), now);
+    assert_eq!(gate.poll(now), SkinRevealEffect::Skinned(Show::Background));
+    assert_eq!(gate.poll(now), SkinRevealEffect::Wait);
+}
+
+#[test]
 fn explicit_raise_takes_priority_during_reload() {
     let now = Instant::now();
     let mut gate = SkinRevealGate::default();

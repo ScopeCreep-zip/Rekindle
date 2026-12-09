@@ -5,7 +5,7 @@ use tauri_plugin_opener::OpenerExt;
 
 use crate::state::SharedState;
 use crate::window_labels;
-use crate::windows::{self, ChatTarget};
+use crate::windows::{self, ChatTarget, OpenMode};
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -73,11 +73,18 @@ pub async fn quit_app(app: tauri::AppHandle) {
 #[tauri::command]
 pub async fn open_chat_window(
     target: ChatTarget,
+    call_reason: Option<String>,
     app: tauri::AppHandle,
     state: State<'_, SharedState>,
 ) -> Result<(), String> {
     let pool = state.db.current()?;
-    windows::open_chat_window(&app, state.inner(), &pool, &target).await
+    // Call setup can open a chat on either side of the call. Only the
+    // caller's own start, or a direct open command, takes focus.
+    let mode = match call_reason.as_deref() {
+        None | Some("call-started") => OpenMode::Foreground,
+        Some(_) => OpenMode::Background,
+    };
+    windows::open_chat_window(&app, state.inner(), &pool, &target, mode).await
 }
 
 /// Open the settings window, optionally to a specific tab.
@@ -166,13 +173,20 @@ pub async fn open_profile_window(
     state: State<'_, SharedState>,
 ) -> Result<(), String> {
     let pool = state.db.current()?;
-    windows::open_profile_window(&app, state.inner(), &pool, &public_key).await
+    windows::open_profile_window(
+        &app,
+        state.inner(),
+        &pool,
+        &public_key,
+        OpenMode::Foreground,
+    )
+    .await
 }
 
 /// Wave 12 W12.7 — pop the active call into its own webview window.
 #[tauri::command]
 pub async fn open_call_window(call_id: String, app: tauri::AppHandle) -> Result<(), String> {
-    windows::open_call_window(&app, &call_id)
+    windows::open_call_window(&app, &call_id, OpenMode::Foreground)
 }
 
 /// Open an https link in the system browser (`IpcRequest::LinkOpen`): the

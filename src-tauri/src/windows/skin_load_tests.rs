@@ -14,6 +14,7 @@ const HREF: &str = "skin://same-skin";
 struct AllocationWindow {
     sensitive: Cell<bool>,
     accept_focus: Cell<bool>,
+    focus_on_map: Cell<bool>,
     opacity: Cell<f64>,
     skip_taskbar: bool,
 }
@@ -30,6 +31,10 @@ impl AllocationWidget for AllocationWindow {
     fn set_opacity(&self, opacity: f64) {
         self.opacity.set(opacity);
     }
+
+    fn set_focus_on_map(&self, focus_on_map: bool) {
+        self.focus_on_map.set(focus_on_map);
+    }
 }
 
 #[test]
@@ -37,21 +42,47 @@ fn staged_then_revealed_window_keeps_its_taskbar_entry() {
     let window = AllocationWindow {
         sensitive: Cell::new(true),
         accept_focus: Cell::new(true),
+        focus_on_map: Cell::new(true),
         opacity: Cell::new(1.0),
         skip_taskbar: false,
     };
 
-    set_allocation_staged(&window, true);
+    set_allocation_staged(&window, true, Show::Background);
     assert!(!window.sensitive.get());
     assert!(!window.accept_focus.get());
+    assert!(!window.focus_on_map.get());
     assert_eq!(window.opacity.get().to_bits(), 0.0_f64.to_bits());
     assert!(!window.skip_taskbar);
 
-    set_allocation_staged(&window, false);
+    set_allocation_staged(&window, false, Show::Background);
     assert!(window.sensitive.get());
     assert!(window.accept_focus.get());
+    assert!(window.focus_on_map.get());
     assert_eq!(window.opacity.get().to_bits(), 1.0_f64.to_bits());
     assert!(!window.skip_taskbar);
+}
+
+#[test]
+fn a_user_opened_window_is_focus_eligible_at_map_and_reveal() {
+    let window = AllocationWindow {
+        sensitive: Cell::new(true),
+        accept_focus: Cell::new(true),
+        focus_on_map: Cell::new(true),
+        opacity: Cell::new(1.0),
+        skip_taskbar: false,
+    };
+
+    set_allocation_staged(&window, true, Show::First);
+    assert!(window.sensitive.get());
+    assert!(window.accept_focus.get());
+    assert!(window.focus_on_map.get());
+    assert_eq!(window.opacity.get().to_bits(), 0.0_f64.to_bits());
+
+    set_allocation_staged(&window, false, Show::First);
+    assert!(window.sensitive.get());
+    assert!(window.accept_focus.get());
+    assert!(window.focus_on_map.get());
+    assert_eq!(window.opacity.get().to_bits(), 1.0_f64.to_bits());
 }
 
 fn begin(state: &mut State, now: Instant) -> String {
