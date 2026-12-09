@@ -347,7 +347,7 @@ Dropped
   layout tiles: 0
   sounds, strings, popups, other bitmaps and the in-game overlay (XIG) are not read.
 
-Contrast changes (minimal Oklab-lightness walk) (24 made)
+Contrast changes (minimal Oklab-lightness walk) (25 made)
   accent.text: #1e498c -> #4e7cc3 (1.4.3 accent.text on bg.dark: 2.15:1 -> 4.51:1, required 4.50:1)
   accent.text: #4e7cc3 -> #5584cb (1.4.3 accent.text on bg.tertiary: 4.05:1 -> 4.50:1, required 4.50:1)
   text.clan: #4678e1 -> #4d80e9 (1.4.3 text.clan on bg.tertiary: 4.09:1 -> 4.53:1, required 4.50:1)
@@ -364,6 +364,7 @@ Contrast changes (minimal Oklab-lightness walk) (24 made)
   danger.text: #e26460 -> #f67570 (1.4.3 .community-leave-btn:hover danger.text on status.busy 25% over bg.dark: 3.64:1 -> passes, required 4.50:1)
   titlebar.start: #b4b4b4 -> #767676 (1.4.3 titlebar.text on titlebar.start: 2.07:1 -> 4.54:1, required 4.50:1)
   titlebar.end: #b5b5b5 -> #767676 (1.4.3 titlebar.text on titlebar.end: 2.05:1 -> 4.54:1, required 4.50:1)
+  menu.bg: #aeaeae -> #b3b3b3 (1.4.3 menu.text-disabled on menu.bg: 4.25:1 -> 4.50:1, required 4.50:1)
   progress.fill: #1e498c -> #345fa4 (1.4.11 progress.fill on progress.bg: 2.15:1 -> 3.00:1, required 3.00:1)
   status.ingame: #345fa4 -> #4f7cc3 (1.4.3 .game-server-join-btn bg.base on status.ingame: 3.00:1 -> 4.52:1, required 4.50:1)
   danger.text: #f67570 -> #ff817b (1.4.3 .removal-banner danger.text on status.busy 30% over bg.dark: 4.00:1 -> 4.52:1, required 4.50:1)
@@ -373,7 +374,7 @@ Contrast changes (minimal Oklab-lightness walk) (24 made)
   titlebar.end: #4a4a4a -> #484848 (1.4.3 .xfire-titlebar-btn titlebar.text on titlebar.end: 4.39:1 -> 4.50:1, required 4.50:1)
   titlebar.start: #4a4a4a -> #484848 (1.4.3 .xfire-titlebar-btn titlebar.text on titlebar.start: 4.39:1 -> 4.50:1, required 4.50:1)
 
-Derived roles (the source names none; derived from its colours) (33)
+Derived roles (the source names none; derived from its colours) (36)
   accent.fg: #ffffff
   bg.panel: #081020
   bg.secondary: #081020
@@ -389,6 +390,9 @@ Derived roles (the source names none; derived from its colours) (33)
   mention.everyone: #dda700
   mention.role: #209bff
   mention.self: #f67671
+  menu.bg: #b3b3b3
+  menu.text: #000000
+  menu.text-disabled: #464646
   progress.bg: #081020
   progress.fill: #345fa4
   progress.outline: #787c84

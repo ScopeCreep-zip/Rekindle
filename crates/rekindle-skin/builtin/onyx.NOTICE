@@ -222,7 +222,7 @@ Dropped
   layout tiles: 0
   sounds, strings, popups, other bitmaps and the in-game overlay (XIG) are not read.
 
-Contrast changes (minimal Oklab-lightness walk) (29 made)
+Contrast changes (minimal Oklab-lightness walk) (30 made)
   accent.text: #0264b4 -> #2277c8 (1.4.3 accent.text on bg.dark: 3.48:1 -> 4.54:1, required 4.50:1)
   accent.text: #2277c8 -> #287cce (1.4.3 accent.text on bg.tertiary: 4.20:1 -> 4.50:1, required 4.50:1)
   link: #0264b4 -> #2277c8 (1.4.3 link on bg.dark: 3.48:1 -> 4.54:1, required 4.50:1)
@@ -246,6 +246,7 @@ Contrast changes (minimal Oklab-lightness walk) (29 made)
   profile.friend-text: #0264b4 -> #2277c8 (1.4.3 profile.friend-text on profile.bg: 3.48:1 -> 4.54:1, required 4.50:1)
   profile.offline-text: #666666 -> #757575 (1.4.3 profile.offline-text on profile.bg: 3.65:1 -> 4.55:1, required 4.50:1)
   profile.link: #0264b4 -> #2277c8 (1.4.3 profile.link on profile.bg: 3.48:1 -> 4.54:1, required 4.50:1)
+  menu.bg: #222222 -> #212121 (1.4.3 menu.text-disabled on menu.bg: 4.48:1 -> 4.54:1, required 4.50:1)
   status.ingame: #0264b4 -> #2277c8 (1.4.3 .game-server-join-btn bg.base on status.ingame: 3.48:1 -> 4.54:1, required 4.50:1)
   status.offline-text: #7a7a7a -> #7b7b7b (1.4.3 .invite-status-badge status.offline-text on status.offline 12% over bg.panel: 4.47:1 -> 4.54:1, required 4.50:1)
   danger.text: #e1615d -> #e96964 (1.4.3 .removal-banner danger.text on status.busy 30% over bg.dark: 4.11:1 -> 4.52:1, required 4.50:1)
@@ -258,7 +259,7 @@ Layout changes (3 made)
   Main DownArrow: Z 20 -> 26 (above MainTitleBar)
   Chat TopButtonBar: Z 20 -> 26 (above MainTitleBar)
 
-Derived roles (the source names none; derived from its colours) (45)
+Derived roles (the source names none; derived from its colours) (48)
   accent.fg: #ffffff
   bg.panel: #000000
   bg.primary: #000000
@@ -279,6 +280,9 @@ Derived roles (the source names none; derived from its colours) (45)
   mention.everyone: #bd8e00
   mention.role: #3184d6
   mention.self: #e56461
+  menu.bg: #212121
+  menu.text: #cccccc
+  menu.text-disabled: #888888
   progress.bg: #000000
   progress.fill: #0264b4
   progress.outline: #666666

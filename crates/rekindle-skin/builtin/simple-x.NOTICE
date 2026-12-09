@@ -204,7 +204,7 @@ Contrast changes (minimal Oklab-lightness walk) (16 made)
   list.selection.bg: #666666 -> #757575 (1.4.3 list.selection.text on list.selection.bg: 3.65:1 -> 4.55:1, required 4.50:1)
   list.selection.bg-inactive: #666666 -> #757575 (1.4.3 list.selection.text on list.selection.bg-inactive: 3.65:1 -> 4.55:1, required 4.50:1)
 
-Derived roles (the source names none; derived from its colours) (39)
+Derived roles (the source names none; derived from its colours) (42)
   accent.fg: #ffffff
   accent.text: #ffffff
   bg.panel: #000000
@@ -223,6 +223,9 @@ Derived roles (the source names none; derived from its colours) (39)
   mention.everyone: #dca600
   mention.role: #828282
   mention.self: #e56461
+  menu.bg: #000000
+  menu.text: #ffffff
+  menu.text-disabled: #999999
   menubar.bg: #000000
   progress.bg: #000000
   progress.fill: #666666

@@ -195,7 +195,7 @@ Contrast changes (minimal Oklab-lightness walk) (45 made)
 Layout changes (1 made)
   Main Status: Z 0 -> 2 (above Bottom)
 
-Derived roles (the source names none; derived from its colours) (58)
+Derived roles (the source names none; derived from its colours) (61)
   accent.fg: #ffffff
   bg.panel: #1d1d1d
   bg.secondary: #121112
@@ -218,6 +218,9 @@ Derived roles (the source names none; derived from its colours) (58)
   mention.everyone: #dba613
   mention.role: #46b9c0
   mention.self: #ff9791
+  menu.bg: #1d1d1d
+  menu.text: #89f7ff
+  menu.text-disabled: #5ea0a5
   menubar.bg: #1d1d1d
   menubar.text: #89f7ff
   profile.bg: #121112

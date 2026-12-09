@@ -223,7 +223,7 @@ Contrast changes (minimal Oklab-lightness walk) (37 made)
   titlebar.end: #b7b7b6 -> #b9b9b7 (1.4.3 .xfire-titlebar-btn titlebar.text on titlebar.end: 4.47:1 -> 4.51:1, required 4.50:1)
   titlebar.start: #a1a1a1 -> #b9b9b9 (1.4.3 .xfire-titlebar-btn titlebar.text on titlebar.start: 3.98:1 -> 4.51:1, required 4.50:1)
 
-Derived roles (the source names none; derived from its colours) (42)
+Derived roles (the source names none; derived from its colours) (45)
   accent.fg: #ffffff
   accent.text: #000000
   bg.panel: #c8c8c8
@@ -242,6 +242,9 @@ Derived roles (the source names none; derived from its colours) (42)
   mention.everyone: #1d0700
   mention.role: #000847
   mention.self: #450000
+  menu.bg: #cccccb
+  menu.text: #000000
+  menu.text-disabled: #525251
   menubar.bg: #cccccb
   progress.bg: #c8c8c8
   progress.fill: #6f6f6f

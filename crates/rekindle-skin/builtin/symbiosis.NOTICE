@@ -466,7 +466,7 @@ Dropped
   layout tiles: 0
   sounds, strings, popups, other bitmaps and the in-game overlay (XIG) are not read.
 
-Contrast changes (minimal Oklab-lightness walk) (53 made)
+Contrast changes (minimal Oklab-lightness walk) (54 made)
   accent.text: #177cc1 -> #1a7ec3 (1.4.3 accent.text on bg.dark: 4.42:1 -> 4.54:1, required 4.50:1)
   accent.text: #1a7ec3 -> #2183c8 (1.4.3 accent.text on bg.secondary: 4.22:1 -> 4.51:1, required 4.50:1)
   accent.text: #2183c8 -> #2b8bd0 (1.4.3 accent.text on bg.panel: 4.08:1 -> 4.53:1, required 4.50:1)
@@ -516,12 +516,13 @@ Contrast changes (minimal Oklab-lightness walk) (53 made)
   profile.link: #3685b4 -> #3e8cbb (1.4.3 profile.link on bg.panel: 4.10:1 -> 4.50:1, required 4.50:1)
   chat.self.link: #0f6896 -> #3685b4 (1.4.3 chat.self.link on bg.secondary: 3.01:1 -> 4.53:1, required 4.50:1)
   chat.peer.link: #0f6896 -> #3685b4 (1.4.3 chat.peer.link on bg.secondary: 3.01:1 -> 4.53:1, required 4.50:1)
+  menu.bg: #1a1a1a -> #030303 (1.4.3 menu.text-disabled on menu.bg: 3.81:1 -> 4.52:1, required 4.50:1)
   progress.fill: #8fb9d7 -> #b6e2ff (1.4.11 progress.fill on progress.bg: 1.97:1 -> 3.00:1, required 3.00:1)
   progress.bg: #7d7d7d -> #686868 (1.4.3 progress.text on progress.bg: 3.32:1 -> 4.50:1, required 4.50:1)
   titlebar.end: #4c4c4c -> #3d3d3d (1.4.11 .skin-menu:focus-visible boundary focus-outline on titlebar.end: 2.37:1 -> 3.00:1, required 3.00:1)
   titlebar.start: #4c4c4c -> #3d3d3d (1.4.11 .skin-menu:focus-visible boundary focus-outline on titlebar.start: 2.37:1 -> 3.00:1, required 3.00:1)
 
-Derived roles (the source names none; derived from its colours) (22)
+Derived roles (the source names none; derived from its colours) (25)
   accent.fg: #ffffff
   bg.base: #060606
   bg.panel: #1e1e1e
@@ -532,6 +533,9 @@ Derived roles (the source names none; derived from its colours) (22)
   mention.everyone: #e5ad00
   mention.role: #59a8d9
   mention.self: #ff9a93
+  menu.bg: #030303
+  menu.text: #8fb9d7
+  menu.text-disabled: #60798b
   scrollbar.thumb: #747474
   status.away: #e5ad00
   status.away-text: #f3ba26

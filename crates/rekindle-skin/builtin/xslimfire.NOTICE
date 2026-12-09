@@ -225,7 +225,7 @@ Dropped
   layout tiles: 0
   sounds, strings, popups, other bitmaps and the in-game overlay (XIG) are not read.
 
-Contrast changes (minimal Oklab-lightness walk) (44 made)
+Contrast changes (minimal Oklab-lightness walk) (46 made)
   text.primary: #6a6a6a -> #7d7d7d (1.4.3 text.primary on bg.dark: 3.43:1 -> 4.51:1, required 4.50:1)
   accent.text: #0264b4 -> #2d80d2 (1.4.3 accent.text on bg.dark: 3.08:1 -> 4.53:1, required 4.50:1)
   text.disabled: #6e6e6e -> #7d7d7d (1.4.3 text.disabled on bg.dark: 3.64:1 -> 4.51:1, required 4.50:1)
@@ -263,6 +263,8 @@ Contrast changes (minimal Oklab-lightness walk) (44 made)
   chat.self.text: #797979 -> #7d7d7d (1.4.3 chat.self.text on bg.chat: 4.26:1 -> 4.51:1, required 4.50:1)
   chat.peer.text: #0264b4 -> #2d80d2 (1.4.3 chat.peer.text on bg.chat: 3.08:1 -> 4.53:1, required 4.50:1)
   menubar.text: #0264b4 -> #2d80d2 (1.4.3 menubar.text on menubar.bg: 3.08:1 -> 4.53:1, required 4.50:1)
+  menu.text: #0264b4 -> #52a3f8 (1.4.6 menu.text on menu.bg: 3.08:1 -> 7.03:1, required 7.00:1)
+  menu.text-disabled: #094474 -> #4b81b5 (1.4.3 menu.text-disabled on menu.bg: 1.84:1 -> 4.51:1, required 4.50:1)
   status.ingame: #0264b4 -> #2d80d2 (1.4.3 .game-server-join-btn bg.base on status.ingame: 3.08:1 -> 4.53:1, required 4.50:1)
   status.offline-text: #808080 -> #878787 (1.4.3 .invite-status-badge status.offline-text on status.offline 12% over bg.panel: 4.12:1 -> 4.53:1, required 4.50:1)
   status.away-text: #b48700 -> #c69927 (1.4.3 .network-banner status.away-text on status.away 30% over bg.dark: 3.61:1 -> 4.51:1, required 4.50:1)
@@ -274,7 +276,7 @@ Contrast changes (minimal Oklab-lightness walk) (44 made)
 Layout changes (1 made)
   Main MenuBar: Z 0 -> 2 (above MainTitleBar)
 
-Derived roles (the source names none; derived from its colours) (42)
+Derived roles (the source names none; derived from its colours) (45)
   accent.fg: #ffffff
   bg.panel: #131313
   bg.secondary: #000000
@@ -292,6 +294,9 @@ Derived roles (the source names none; derived from its colours) (42)
   mention.everyone: #bd8f17
   mention.role: #4496e9
   mention.self: #ff7b76
+  menu.bg: #131313
+  menu.text: #52a3f8
+  menu.text-disabled: #4b81b5
   menubar.bg: #131313
   progress.bg: #131313
   progress.fill: #0264b4
