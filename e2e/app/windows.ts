@@ -396,6 +396,15 @@ async function innerSize(b: Browser): Promise<Size> {
  */
 const OFF_SCREEN = { x: -16_000, y: -16_000 };
 
+/** The display requested by the config, before any inherited platform defaults. */
+export function requestedDisplay(b: Browser): AppCapability["display"] | undefined {
+  const caps =
+    (b as unknown as { requestedCapabilities?: Record<string, unknown> }).requestedCapabilities ??
+    {};
+  // `rekindle:app` is consumed by the launcher; it keeps the display here.
+  return caps[DISPLAY_CAPABILITY] as AppCapability["display"] | undefined;
+}
+
 /**
  * Whether the session's app runs as a native Wayland client: it cannot
  * resize or place its own window (xdg-shell), so a spec skips its resize
@@ -408,11 +417,7 @@ const OFF_SCREEN = { x: -16_000, y: -16_000 };
  * at its opened size (Linux on ce462eace).
  */
 export function nativeWayland(b: Browser): boolean {
-  const caps =
-    (b as unknown as { requestedCapabilities?: Record<string, unknown> }).requestedCapabilities ??
-    {};
-  // `rekindle:app` is consumed by the launcher; it keeps the display here.
-  const display = caps[DISPLAY_CAPABILITY] as AppCapability["display"] | undefined;
+  const display = requestedDisplay(b);
   const native =
     process.platform === "linux" &&
     Boolean(process.env.WAYLAND_DISPLAY) &&

@@ -18,8 +18,8 @@ export const config: WebdriverIO.Config = {
   ...base,
   specs: [
     "./specs/solo/**/*.e2e.ts",
-    // The native run keeps the Wayland windowing checks. Run the same
-    // focus audit through XWayland when native activation is refused.
+    // The native config owns opening-size and Wayland maximize assertions.
+    // Run the keyboard focus companion through XWayland.
     ...(process.platform === "linux" && process.env.WAYLAND_DISPLAY
       ? ["./specs/native/open-size.e2e.ts"]
       : []),

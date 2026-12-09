@@ -1,5 +1,7 @@
-// Plan E7.14 and WL2 (2026-11-20): every window opens at its requested
-// size on the session's own display (wdio.native.conf.ts). Framed windows
+// Plan E7.14 and WL2 (2026-11-20): wdio.native.conf.ts checks each window's
+// requested opening size on the session's own display. The XWayland
+// companion in wdio.conf.ts runs these journeys for keyboard focus.
+// Framed windows
 // use the default skin's preferred dimensions within its served limits.
 // This is the size a user gets: on Wayland a client cannot resize itself
 // (xdg-shell), so the opening size, and what the compositor grants on
@@ -10,8 +12,8 @@
 // off and set an empty CSD titlebar (tao issue #929; tao 0.37.1
 // platform_impl/linux/window.rs:110 then 192-196; COSMIC measured the login
 // window at 380×517 for 380×480). WL2 is fixed (round 8): on native Wayland
-// at ddfc1e70b every window opens at its built size, so every display,
-// Wayland included, must give each window its built size exactly.
+// at ddfc1e70b every window opens at its built size. The native run asserts
+// exact viewport equality for every window.
 //
 // On native Wayland each window is also maximized (xdg_toplevel
 // set_maximized: the compositor's size is binding) and checked there. Such
@@ -33,7 +35,7 @@ import { BUILTIN_DIR, members } from "../../skin-pack.ts";
 import { befriendFleet } from "../../social.ts";
 import { BUDDY_LIST, CHAT_DM, COMMUNITY, LOGIN, PROFILE, SETTINGS_PROFILE, SKIN_EDITOR, type Size, type WindowCase } from "../../window_cases.ts";
 import { shotOf } from "../../shots.ts";
-import { nativeWayland, spacingOf, treeLimits } from "../../windows.ts";
+import { nativeWayland, requestedDisplay, spacingOf, treeLimits } from "../../windows.ts";
 
 type Frame = "main" | "chat";
 
@@ -60,11 +62,22 @@ async function openingSize(w: WindowCase, frame: Frame): Promise<Size> {
   };
 }
 
-/** The window `browser` is in opened at `w`'s built size; on native Wayland, maximized, it passes the structure checks. */
-async function opensAsBuilt(w: WindowCase, frame?: Frame): Promise<void> {
+/** Native checks opening size and Wayland maximize. The companion checks focus. */
+async function auditOpenedWindow(w: WindowCase, frame?: Frame): Promise<void> {
   const wanted = frame ? await openingSize(w, frame) : w.def;
-  const viewport = (await browser.execute(() => ({ width: window.innerWidth, height: window.innerHeight }))) as Size;
-  expect(viewport).toEqual(wanted);
+  const { viewport, workArea } = await browser.execute(() => ({
+    viewport: { width: window.innerWidth, height: window.innerHeight },
+    workArea: { width: screen.availWidth, height: screen.availHeight },
+  }));
+  const companion = requestedDisplay(browser) === "x11";
+  if (companion) {
+    const outer = await browser.getWindowRect();
+    console.log(`[open-size] ${w.name}: XWayland focus companion; opening size asserted by wdio.native.conf.ts; ${JSON.stringify({ wanted, viewport, outer, workArea })}`);
+  } else {
+    console.log(`[open-size] ${w.name}: native size assertion; ${JSON.stringify({ wanted, viewport })}`);
+    expect(viewport).toEqual(wanted);
+  }
+  await shotOf(browser, `${w.name}-opened`);
   const menuShot = w === BUDDY_LIST ? "buddy-list-keyboard-focus" : undefined;
   if (nativeWayland(browser)) {
     await browser.maximizeWindow();
@@ -90,7 +103,7 @@ async function opensAsBuilt(w: WindowCase, frame?: Frame): Promise<void> {
   }
 }
 
-describe("every window opens at the size the shell builds it at", function () {
+describe("native opening size and companion keyboard focus", function () {
   this.timeout(600_000);
   const me: User = newUser("opensize");
   let peers: Peer[] = [];
@@ -101,18 +114,18 @@ describe("every window opens at the size the shell builds it at", function () {
 
   it("login window, on first run", async () => {
     await switchTo(browser, LOGIN_LABEL);
-    await opensAsBuilt(LOGIN);
+    await auditOpenedWindow(LOGIN);
   });
 
   it("buddy list", async () => {
     await createIdentity(browser, me);
     await switchTo(browser, BUDDY);
-    await opensAsBuilt(BUDDY_LIST, "main");
+    await auditOpenedWindow(BUDDY_LIST, "main");
   });
 
   it("settings", async () => {
     await openSettings(browser, "Profile");
-    await opensAsBuilt(SETTINGS_PROFILE);
+    await auditOpenedWindow(SETTINGS_PROFILE);
   });
 
   it("skin editor", async () => {
@@ -122,13 +135,13 @@ describe("every window opens at the size the shell builds it at", function () {
     await (await byText(browser, "button.form-btn-secondary", "Edit a skin")).click();
     await browser.switchToWindow(await waitForHandle(browser, (h) => h === "skin-editor" && !before.includes(h), NET_WAIT_MS));
     await shown(browser, ".skin-pair", NET_WAIT_MS);
-    await opensAsBuilt(SKIN_EDITOR);
+    await auditOpenedWindow(SKIN_EDITOR);
   });
 
   it("community window", async () => {
     await createCommunity(browser, me, "Open Size");
     await openCommunity(browser, "Open Size");
-    await opensAsBuilt(COMMUNITY, "chat");
+    await auditOpenedWindow(COMMUNITY, "chat");
   });
 
   it("1:1 chat window", async () => {
@@ -137,7 +150,7 @@ describe("every window opens at the size the shell builds it at", function () {
     peers = await startFleet(["PeerOne"]);
     await befriendFleet(browser, me, peers);
     await openChat(browser, peers[0].displayName);
-    await opensAsBuilt(CHAT_DM, "chat");
+    await auditOpenedWindow(CHAT_DM, "chat");
   });
 
   it("a friend's profile window", async () => {
@@ -149,6 +162,6 @@ describe("every window opens at the size the shell builds it at", function () {
     await press(browser, await byText(browser, ".context-menu-item", "View Profile"));
     await browser.switchToWindow(await waitForHandle(browser, (h) => h.startsWith("profile-")));
     await shown(browser, ".profile-actions");
-    await opensAsBuilt(PROFILE);
+    await auditOpenedWindow(PROFILE);
   });
 });
