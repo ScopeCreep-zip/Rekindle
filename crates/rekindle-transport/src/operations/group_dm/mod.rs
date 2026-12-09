@@ -345,9 +345,14 @@ async fn send_departure(
 /// No such invite, storage, or a recipient's row.
 pub async fn decline(host: &dyn FriendHost, group_id: &str) -> Result<(), FriendError> {
     let deps = host.group_dm()?;
+    // Under the group's gate (finding 5 of the fourth #113 review): an
+    // accept checks the invite, makes its chain and accepts under it, so
+    // a decline never consumes the invite between its check and its chain.
+    let gate = crate::operations::friend::ParticipantGate::lock(host, group_id).await;
     let out = rekindle_dm::decline(deps.as_ref(), &parse_group_id(group_id)?)
         .await
         .map_err(|e| friend_error(&e))?;
+    drop(gate);
     tracing::info!(
         recipients = out.to.len(),
         "group DM invite declined locally"

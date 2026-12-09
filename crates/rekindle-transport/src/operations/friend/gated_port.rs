@@ -7,8 +7,11 @@
 //! after it is refused. Reads pass through ungated.
 //!
 //! Every write of a chain goes through it: a sealed page, a `HEAD`, a
-//! retirement mark, the empty `HEAD` a record is published with. A page a
-//! refused `HEAD` never names is never read (readers start from `HEAD`).
+//! retirement mark, the empty `HEAD` a record is published with. So do the
+//! steps before a write: a page's creation and a writable open (finding 1
+//! of the fourth #113 review), so nothing is made or opened to write after
+//! an ending. A page a refused `HEAD` never names is never read (readers
+//! start from `HEAD`). Read-only opens pass through.
 
 use std::sync::Arc;
 
@@ -127,6 +130,10 @@ impl RecordPort for GatedPort {
         writer: Option<&str>,
         intent: OpenIntent,
     ) -> Result<LeaseId, PortError> {
+        if writer.is_none() {
+            return self.inner.acquire(key, None, intent).await;
+        }
+        let _gate = self.hold().await?;
         self.inner.acquire(key, writer, intent).await
     }
 
@@ -135,6 +142,7 @@ impl RecordPort for GatedPort {
         schema: &RecordSchema,
         owner: Option<&str>,
     ) -> Result<(LeaseId, String, zeroize::Zeroizing<String>), PortError> {
+        let _gate = self.hold().await?;
         self.inner.create(schema, owner).await
     }
 

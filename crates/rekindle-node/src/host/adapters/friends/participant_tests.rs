@@ -429,9 +429,18 @@ async fn a_block_across_an_accept_leaves_no_friendship() {
     );
     let mut blocking = Box::pin(rekindle_transport::operations::friend::block(&friends, &cy));
     // Long enough for a block that waits on nothing to commit; one that
-    // waits on the accept's gate stays waiting.
-    let _ = tokio::time::timeout(Duration::from_secs(2), &mut blocking).await;
-    let _ = tokio::join!(accepting, blocking);
+    // waits on the accept's gate stays waiting (the order is forced).
+    assert!(
+        tokio::time::timeout(Duration::from_secs(2), &mut blocking)
+            .await
+            .is_err(),
+        "the block waits on the accept's gate"
+    );
+    // Both finish: neither an accept failing early nor a block that never
+    // ran can pass for the order.
+    let (accepted, blocked_out) = tokio::join!(accepting, blocking);
+    accepted.expect("the accept, which went first, applies");
+    blocked_out.expect("the block applies after it");
     let (owner, c) = (host.ctx.require_owner().unwrap(), cy.clone());
     let (friend, blocked) = host
         .ctx

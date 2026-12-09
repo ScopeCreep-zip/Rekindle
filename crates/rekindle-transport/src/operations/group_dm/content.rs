@@ -123,6 +123,10 @@ pub async fn send(
     body: &str,
     reply_to: Option<&str>,
 ) -> Result<String, FriendError> {
+    // The group's gate across the membership check and the enqueue (I6,
+    // finding 4 of the fourth #113 review): a leave takes the same gate
+    // and fails the rows queued before it, so no post is queued after it.
+    let gate = crate::operations::friend::ParticipantGate::lock(host, group_id).await;
     held(host, &parse_group_id(group_id)?).await?;
     let reply_to = reply_to.map(parse_client_id).transpose()?;
     let owner = state::owner(host)?;
@@ -151,6 +155,7 @@ pub async fn send(
         expire_seconds,
     };
     host.outbox()?.enqueue_group(group_id, dm).await?;
+    drop(gate);
     if expire_seconds > 0 {
         crate::operations::dm::disappearing::wake(host);
     }

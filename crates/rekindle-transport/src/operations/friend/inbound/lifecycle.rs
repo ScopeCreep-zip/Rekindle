@@ -82,7 +82,7 @@ pub(crate) async fn on_unfriended(host: &dyn FriendHost, sender: &str) -> bool {
     match state::write_unfriended(host, sender).await {
         state::Written::Applied => {}
         state::Written::Unchanged => {
-            tracing::debug!(from = %sender, "Unfriended for a friendship that already ended");
+            tracing::debug!("Unfriended for a friendship that already ended");
             return true;
         }
         state::Written::Failed => return false,
@@ -163,8 +163,9 @@ pub(super) async fn accept_crossing_request(
     match stored {
         Ok(Some(())) => {}
         Ok(None) => {
-            tracing::info!(peer = %req.sender_hex,
-                "cross-request auto-accept: our request is no longer waiting; not answering");
+            tracing::info!(
+                "cross-request auto-accept: our request is no longer waiting; not answering"
+            );
             return;
         }
         Err(e) => {

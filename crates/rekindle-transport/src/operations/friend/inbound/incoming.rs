@@ -214,8 +214,9 @@ pub(crate) async fn on_friend_request(
             match state::write_forget_removing(host, req.sender_hex).await {
                 state::Written::Applied => {}
                 state::Written::Unchanged => {
-                    tracing::debug!(from = %req.sender_hex,
-                        "the removal ended under the gate — request left to its next retry");
+                    tracing::debug!(
+                        "the removal ended under the gate — request left to its next retry"
+                    );
                     return Ok(());
                 }
                 state::Written::Failed => {
@@ -297,8 +298,7 @@ pub(crate) async fn on_friend_accept(host: &dyn FriendHost, a: &IncomingFriendAc
     match stored {
         Ok(Some(())) => {}
         Ok(None) => {
-            tracing::info!(from = %a.sender_hex,
-                "ignoring FriendAccept — no request of ours to them is waiting");
+            tracing::info!("ignoring FriendAccept — no request of ours to them is waiting");
             return true;
         }
         Err(e) => {
