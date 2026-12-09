@@ -51,7 +51,7 @@ TabHeader TabStrip
   TabNormalButton Tab(Friends) target [0, -2, 65, 24] art [0, 2, 65, 19] Size
   TabServerButton Tab(Servers) target [0, -3, 65, 24] art [0, 3, 65, 18] Size
   TabDownloadButton Tab(Files) target [0, -3, 65, 24] art [0, 3, 65, 18] Size
-  TabDownloadButton.Communities Tab(Communities) label "Communities" cover [22, 5, 22, 8] style 8px 700 #1F76BD Centre box [2, 3, 61, 12] target [0, -3, 65, 24] art [0, 3, 65, 18] Size
+  TabDownloadButton.Communities Tab(Communities) label "Communities" cover [22, 5, 22, 8] normal #3587D9 #0264B4 on #1D1D1D..#000000 hover #3587D9 #0264B4 on #1D1D1D..#000000 down #FF0000 #FF0000 on #1D1D1D..#000000 disabled #0264B4 #0264B4 on #1D1D1D..#000000 selected #FF2B1F #FF0000 on #1D1D1D..#000000 style 8px 700 #1F76BD Centre box [2, 3, 61, 12] target [0, -3, 65, 24] art [0, 3, 65, 18] Size
 TabbedControl Views
   BuddyView View(Friends)
     BvBk1 Part

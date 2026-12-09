@@ -47,11 +47,17 @@ fn walk(nodes: &mut [SkinNode], frames: &mut FrameCache<'_, '_>) -> Result<(), S
         let plain = n.role == NodeRole::Tab(ViewKey::Communities)
             && n.label
                 .as_ref()
-                .is_some_and(|l| l.cover.is_none() && l.glyph.is_none() && l.style.is_none());
+                .is_some_and(|l| l.cover.is_none() && l.glyph.is_none());
         if plain {
             let at = beside(n, frames)?;
             if let Some(l) = n.label.as_mut() {
                 l.words_span = at;
+                if let (Some(style), Some([start, width])) = (&mut l.style, at) {
+                    let [x, y, across, height] = style.text_box;
+                    let left = x.max(start);
+                    let end = x.saturating_add(across).min(start.saturating_add(width));
+                    style.text_box = [left, y, end.saturating_sub(left), height];
+                }
             }
         }
         walk(&mut n.children, frames)?;

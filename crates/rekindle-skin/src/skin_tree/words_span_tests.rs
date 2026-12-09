@@ -41,7 +41,7 @@ fn worded_clones_keep_their_words_off_the_copied_icon() {
             clones(root, &mut found);
             for n in found {
                 let label = n.label.as_ref().unwrap();
-                let plain = label.cover.is_none() && label.glyph.is_none() && label.style.is_none();
+                let plain = label.cover.is_none() && label.glyph.is_none();
                 let icon = state_frame(n, &package, RegionState::Normal)
                     .unwrap()
                     .and_then(|(f, dx, _)| icon_box(&f).map(|b| (b, dx)));
@@ -61,6 +61,11 @@ fn worded_clones_keep_their_words_off_the_copied_icon() {
                             n.id
                         );
                         assert_eq!(start + width, w, "{} {}", b.id, n.id);
+                        if let Some(style) = &label.style {
+                            let [left, _, across, _] = style.text_box;
+                            assert!(left >= start, "{} {}", b.id, n.id);
+                            assert!(across > 0 && left + across <= w, "{} {}", b.id, n.id);
+                        }
                         beside.push(b.id);
                     }
                     (true, Some(_), None) => {

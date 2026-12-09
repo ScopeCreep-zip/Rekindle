@@ -29,7 +29,7 @@ TabHeader TabStrip
     TabNormalButton Tab(Friends) target [0, -2, 87, 24] art [0, 2, 87, 20] Size
     TabServerButton Tab(Servers) target [0, -2, 87, 24] art [0, 2, 87, 20] Size
     TabDownloadButton Tab(Files) target [0, -2, 87, 24] art [0, 2, 87, 20] Size
-    TabDownloadButton.Communities Tab(Communities) label "COMMUNITIES" cover [8, 4, 71, 12] style 9px 700 var(--color-xfire-menubar-text) Centre box [8, 0, 71, 20] target [0, -4, 87, 24] art [0, 4, 87, 20] Size
+    TabDownloadButton.Communities Tab(Communities) label "COMMUNITIES" cover [8, 4, 71, 12] normal #000000 #000000 on #999999..#999999 hover #000000 #000000 on #999999..#999999 down #000000 #000000 on #999999..#999999 disabled #000000 #000000 on #999999..#999999 selected #000000 #000000 on #999999..#999999 style 9px 700 var(--color-xfire-menubar-text) Centre box [8, 0, 71, 20] target [0, -4, 87, 24] art [0, 4, 87, 20] Size
 Bottom Decor target [0, 0, 376, 170] art [0, 0, 376, 170] Frame
 AdArea Decor
   AdView AdArea

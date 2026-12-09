@@ -19,7 +19,7 @@ Content Group
     TabNormalButton Tab(Friends) target [0, -3, 74, 22] art [0, 3, 74, 17] Spacing
     TabServerButton Tab(Servers) target [0, -3, 74, 22] art [0, 3, 74, 17] Spacing
     TabDownloadButton Tab(Files) target [0, -3, 74, 22] art [0, 3, 74, 17] Spacing
-    TabDownloadButton.Communities Tab(Communities) label "Communities" cover [7, 3, 60, 11] style 10px 400 var(--color-xfire-menubar-text) Centre box [7, 0, 60, 17] target [0, -3, 74, 22] art [0, 3, 74, 17] Spacing
+    TabDownloadButton.Communities Tab(Communities) label "Communities" cover [7, 3, 60, 11] normal #DDE2D1 #53644F on #576851..#5D6459 hover #DDE2D1 #53644F on #576851..#5D6459 down #78925E #0E2715 on #000000..#050E08 disabled #6F7364 #53644F on #576851..#5D6459 selected #D4F0B8 #0E2715 on #000000..#050E08 style 10px 400 var(--color-xfire-menubar-text) Centre box [7, 0, 60, 17] target [0, -3, 74, 22] art [0, 3, 74, 17] Spacing
   StatusEdit StatusText target [0, -2, 348, 22] art [0, 2, 348, 20] Spacing
   DownArrow StatusList target [-3, -2, 24, 22] art [3, 2, 18, 18] Spacing
   TabbedControl Views
