@@ -1972,14 +1972,14 @@
       {
         "items": [
           {
-            "label": "Contents…",
+            "label": "Documentation",
             "run": {
               "arg": "help",
               "kind": "showView"
             }
           },
           {
-            "label": "Report a Bug…",
+            "label": "Report Bug",
             "run": {
               "kind": "reportBug"
             }
@@ -1998,7 +1998,7 @@
           {
             "id": "help.contents",
             "kind": "action",
-            "label": "Contents…",
+            "label": "Documentation",
             "run": {
               "arg": "help",
               "kind": "showView"
@@ -2007,7 +2007,7 @@
           {
             "id": "help.reportBug",
             "kind": "action",
-            "label": "Report a Bug…",
+            "label": "Report Bug",
             "run": {
               "kind": "reportBug"
             }
@@ -2376,14 +2376,14 @@
       {
         "items": [
           {
-            "label": "Contents…",
+            "label": "Documentation",
             "run": {
               "arg": "help",
               "kind": "showView"
             }
           },
           {
-            "label": "Report a Bug…",
+            "label": "Report Bug",
             "run": {
               "kind": "reportBug"
             }
@@ -2402,7 +2402,7 @@
           {
             "id": "help.contents",
             "kind": "action",
-            "label": "Contents…",
+            "label": "Documentation",
             "run": {
               "arg": "help",
               "kind": "showView"
@@ -2411,7 +2411,7 @@
           {
             "id": "help.reportBug",
             "kind": "action",
-            "label": "Report a Bug…",
+            "label": "Report Bug",
             "run": {
               "kind": "reportBug"
             }
@@ -2701,14 +2701,14 @@
       {
         "items": [
           {
-            "label": "Contents…",
+            "label": "Documentation",
             "run": {
               "arg": "help",
               "kind": "showView"
             }
           },
           {
-            "label": "Report a Bug…",
+            "label": "Report Bug",
             "run": {
               "kind": "reportBug"
             }
@@ -2727,7 +2727,7 @@
           {
             "id": "help.contents",
             "kind": "action",
-            "label": "Contents…",
+            "label": "Documentation",
             "run": {
               "arg": "help",
               "kind": "showView"
@@ -2736,7 +2736,7 @@
           {
             "id": "help.reportBug",
             "kind": "action",
-            "label": "Report a Bug…",
+            "label": "Report Bug",
             "run": {
               "kind": "reportBug"
             }
@@ -3060,14 +3060,14 @@
       {
         "items": [
           {
-            "label": "Contents…",
+            "label": "Documentation",
             "run": {
               "arg": "help",
               "kind": "showView"
             }
           },
           {
-            "label": "Report a Bug…",
+            "label": "Report Bug",
             "run": {
               "kind": "reportBug"
             }
@@ -3086,7 +3086,7 @@
           {
             "id": "help.contents",
             "kind": "action",
-            "label": "Contents…",
+            "label": "Documentation",
             "run": {
               "arg": "help",
               "kind": "showView"
@@ -3095,7 +3095,7 @@
           {
             "id": "help.reportBug",
             "kind": "action",
-            "label": "Report a Bug…",
+            "label": "Report Bug",
             "run": {
               "kind": "reportBug"
             }
@@ -3477,14 +3477,14 @@
       {
         "items": [
           {
-            "label": "Contents…",
+            "label": "Documentation",
             "run": {
               "arg": "help",
               "kind": "showView"
             }
           },
           {
-            "label": "Report a Bug…",
+            "label": "Report Bug",
             "run": {
               "kind": "reportBug"
             }
@@ -3503,7 +3503,7 @@
           {
             "id": "help.contents",
             "kind": "action",
-            "label": "Contents…",
+            "label": "Documentation",
             "run": {
               "arg": "help",
               "kind": "showView"
@@ -3512,7 +3512,7 @@
           {
             "id": "help.reportBug",
             "kind": "action",
-            "label": "Report a Bug…",
+            "label": "Report Bug",
             "run": {
               "kind": "reportBug"
             }
@@ -3815,14 +3815,14 @@
       {
         "items": [
           {
-            "label": "Contents…",
+            "label": "Documentation",
             "run": {
               "arg": "help",
               "kind": "showView"
             }
           },
           {
-            "label": "Report a Bug…",
+            "label": "Report Bug",
             "run": {
               "kind": "reportBug"
             }
@@ -3841,7 +3841,7 @@
           {
             "id": "help.contents",
             "kind": "action",
-            "label": "Contents…",
+            "label": "Documentation",
             "run": {
               "arg": "help",
               "kind": "showView"
@@ -3850,7 +3850,7 @@
           {
             "id": "help.reportBug",
             "kind": "action",
-            "label": "Report a Bug…",
+            "label": "Report Bug",
             "run": {
               "kind": "reportBug"
             }
@@ -4028,9 +4028,61 @@
         {
           "items": [
             {
+              "label": "Add Friend…",
+              "run": {
+                "kind": "addFriend"
+              }
+            },
+            {
+              "label": "New Chat…",
+              "run": {
+                "kind": "newChat"
+              }
+            },
+            {
+              "label": "New Group…",
+              "run": {
+                "kind": "newGroup"
+              }
+            },
+            {
+              "label": "Create Community…",
+              "run": {
+                "kind": "createCommunity"
+              }
+            },
+            {
+              "label": "Join Community…",
+              "run": {
+                "kind": "joinCommunity"
+              }
+            },
+            {
               "label": "Notifications",
               "run": {
                 "kind": "openNotifications"
+              }
+            },
+            {
+              "apart": true,
+              "label": "Profile",
+              "run": {
+                "arg": "profile",
+                "kind": "showSettings"
+              }
+            },
+            {
+              "label": "Privacy",
+              "run": {
+                "arg": "privacy",
+                "kind": "showSettings"
+              }
+            },
+            {
+              "label": "About",
+              "run": {
+                "arg": "about",
+                "kind": "showSettings"
               }
             },
             {
@@ -4058,12 +4110,106 @@
           "menu": "file",
           "nodes": [
             {
+              "id": "file.friends",
+              "items": [
+                {
+                  "actsOn": "window",
+                  "id": "file.friends.addFriend",
+                  "kind": "action",
+                  "label": "Add Friend…",
+                  "needs": "addFriend",
+                  "run": {
+                    "kind": "addFriend"
+                  }
+                },
+                {
+                  "id": "file.friends.newChat",
+                  "kind": "action",
+                  "label": "New Chat…",
+                  "run": {
+                    "kind": "newChat"
+                  }
+                },
+                {
+                  "id": "file.friends.newGroup",
+                  "kind": "action",
+                  "label": "New Group…",
+                  "run": {
+                    "kind": "newGroup"
+                  }
+                }
+              ],
+              "kind": "submenu",
+              "label": "Friends"
+            },
+            {
+              "id": "file.communities",
+              "items": [
+                {
+                  "id": "file.communities.create",
+                  "kind": "action",
+                  "label": "Create Community…",
+                  "run": {
+                    "kind": "createCommunity"
+                  }
+                },
+                {
+                  "id": "file.communities.join",
+                  "kind": "action",
+                  "label": "Join Community…",
+                  "run": {
+                    "kind": "joinCommunity"
+                  }
+                }
+              ],
+              "kind": "submenu",
+              "label": "Communities"
+            },
+            {
               "id": "file.notifications",
               "kind": "action",
               "label": "Notifications",
               "run": {
                 "kind": "openNotifications"
               }
+            },
+            {
+              "id": "file.sep.account",
+              "kind": "separator"
+            },
+            {
+              "id": "file.profile",
+              "kind": "action",
+              "label": "Profile",
+              "run": {
+                "arg": "profile",
+                "kind": "showSettings"
+              }
+            },
+            {
+              "id": "file.account",
+              "items": [
+                {
+                  "id": "file.account.privacy",
+                  "kind": "action",
+                  "label": "Privacy",
+                  "run": {
+                    "arg": "privacy",
+                    "kind": "showSettings"
+                  }
+                },
+                {
+                  "id": "file.account.about",
+                  "kind": "action",
+                  "label": "About",
+                  "run": {
+                    "arg": "about",
+                    "kind": "showSettings"
+                  }
+                }
+              ],
+              "kind": "submenu",
+              "label": "Account"
             },
             {
               "id": "file.sep.session",
@@ -4103,59 +4249,21 @@
         {
           "items": [
             {
-              "label": "Add Friend…",
-              "run": {
-                "kind": "addFriend"
-              }
-            },
-            {
-              "label": "New Chat…",
-              "run": {
-                "kind": "newChat"
-              }
-            },
-            {
-              "label": "New Group…",
-              "run": {
-                "kind": "newGroup"
-              }
-            },
-            {
-              "label": "Create Community…",
-              "run": {
-                "kind": "createCommunity"
-              }
-            },
-            {
-              "label": "Join Community…",
-              "run": {
-                "kind": "joinCommunity"
-              }
-            },
-            {
-              "apart": true,
-              "label": "Options…",
+              "label": "Options",
               "run": {
                 "arg": "application",
                 "kind": "showSettings"
               }
             },
             {
-              "label": "Profile…",
+              "label": "Alert Preferences",
               "run": {
-                "arg": "profile",
+                "arg": "notifications",
                 "kind": "showSettings"
               }
             },
             {
-              "label": "Privacy…",
-              "run": {
-                "arg": "privacy",
-                "kind": "showSettings"
-              }
-            },
-            {
-              "label": "Audio…",
+              "label": "Audio",
               "run": {
                 "arg": "audio",
                 "kind": "showSettings"
@@ -4163,7 +4271,7 @@
             },
             {
               "apart": true,
-              "label": "Manage Skins…",
+              "label": "Skins",
               "run": {
                 "arg": "appearance",
                 "kind": "showSettings"
@@ -4186,93 +4294,38 @@
           "menu": "tool",
           "nodes": [
             {
-              "actsOn": "window",
-              "id": "tools.addFriend",
-              "kind": "action",
-              "label": "Add Friend…",
-              "needs": "addFriend",
-              "run": {
-                "kind": "addFriend"
-              }
-            },
-            {
-              "id": "tools.newChat",
-              "kind": "action",
-              "label": "New Chat…",
-              "run": {
-                "kind": "newChat"
-              }
-            },
-            {
-              "id": "tools.newGroup",
-              "kind": "action",
-              "label": "New Group…",
-              "run": {
-                "kind": "newGroup"
-              }
-            },
-            {
-              "id": "tools.communities",
-              "items": [
-                {
-                  "id": "tools.communities.create",
-                  "kind": "action",
-                  "label": "Create Community…",
-                  "run": {
-                    "kind": "createCommunity"
-                  }
-                },
-                {
-                  "id": "tools.communities.join",
-                  "kind": "action",
-                  "label": "Join Community…",
-                  "run": {
-                    "kind": "joinCommunity"
-                  }
-                }
-              ],
-              "kind": "submenu",
-              "label": "Communities"
-            },
-            {
-              "id": "tools.sep.options",
-              "kind": "separator"
-            },
-            {
               "id": "tools.options",
               "kind": "action",
-              "label": "Options…",
+              "label": "Options",
               "run": {
                 "arg": "application",
                 "kind": "showSettings"
               }
             },
             {
-              "id": "tools.profile",
-              "kind": "action",
-              "label": "Profile…",
-              "run": {
-                "arg": "profile",
-                "kind": "showSettings"
-              }
-            },
-            {
-              "id": "tools.privacy",
-              "kind": "action",
-              "label": "Privacy…",
-              "run": {
-                "arg": "privacy",
-                "kind": "showSettings"
-              }
-            },
-            {
-              "id": "tools.audio",
-              "kind": "action",
-              "label": "Audio…",
-              "run": {
-                "arg": "audio",
-                "kind": "showSettings"
-              }
+              "id": "tools.preferences",
+              "items": [
+                {
+                  "id": "tools.preferences.notifications",
+                  "kind": "action",
+                  "label": "Alert Preferences",
+                  "run": {
+                    "arg": "notifications",
+                    "kind": "showSettings"
+                  }
+                },
+                {
+                  "id": "tools.preferences.audio",
+                  "kind": "action",
+                  "label": "Audio",
+                  "run": {
+                    "arg": "audio",
+                    "kind": "showSettings"
+                  }
+                }
+              ],
+              "kind": "submenu",
+              "label": "Preferences"
             },
             {
               "id": "tools.sep.skin",
@@ -4295,7 +4348,7 @@
                 {
                   "id": "tools.skin.manage",
                   "kind": "action",
-                  "label": "Manage Skins…",
+                  "label": "Skins",
                   "run": {
                     "arg": "appearance",
                     "kind": "showSettings"
@@ -4330,14 +4383,14 @@
         {
           "items": [
             {
-              "label": "Contents…",
+              "label": "Documentation",
               "run": {
                 "arg": "help",
                 "kind": "showView"
               }
             },
             {
-              "label": "Report a Bug…",
+              "label": "Report Bug",
               "run": {
                 "kind": "reportBug"
               }
@@ -4356,7 +4409,7 @@
             {
               "id": "help.contents",
               "kind": "action",
-              "label": "Contents…",
+              "label": "Documentation",
               "run": {
                 "arg": "help",
                 "kind": "showView"
@@ -4365,7 +4418,7 @@
             {
               "id": "help.reportBug",
               "kind": "action",
-              "label": "Report a Bug…",
+              "label": "Report Bug",
               "run": {
                 "kind": "reportBug"
               }
@@ -4528,59 +4581,21 @@
         {
           "items": [
             {
-              "label": "Add Friend…",
-              "run": {
-                "kind": "addFriend"
-              }
-            },
-            {
-              "label": "New Chat…",
-              "run": {
-                "kind": "newChat"
-              }
-            },
-            {
-              "label": "New Group…",
-              "run": {
-                "kind": "newGroup"
-              }
-            },
-            {
-              "label": "Create Community…",
-              "run": {
-                "kind": "createCommunity"
-              }
-            },
-            {
-              "label": "Join Community…",
-              "run": {
-                "kind": "joinCommunity"
-              }
-            },
-            {
-              "apart": true,
-              "label": "Options…",
+              "label": "Options",
               "run": {
                 "arg": "application",
                 "kind": "showSettings"
               }
             },
             {
-              "label": "Profile…",
+              "label": "Alert Preferences",
               "run": {
-                "arg": "profile",
+                "arg": "notifications",
                 "kind": "showSettings"
               }
             },
             {
-              "label": "Privacy…",
-              "run": {
-                "arg": "privacy",
-                "kind": "showSettings"
-              }
-            },
-            {
-              "label": "Audio…",
+              "label": "Audio",
               "run": {
                 "arg": "audio",
                 "kind": "showSettings"
@@ -4588,7 +4603,7 @@
             },
             {
               "apart": true,
-              "label": "Manage Skins…",
+              "label": "Skins",
               "run": {
                 "arg": "appearance",
                 "kind": "showSettings"
@@ -4611,93 +4626,38 @@
           "menu": "cwActions",
           "nodes": [
             {
-              "actsOn": "window",
-              "id": "tools.addFriend",
-              "kind": "action",
-              "label": "Add Friend…",
-              "needs": "addFriend",
-              "run": {
-                "kind": "addFriend"
-              }
-            },
-            {
-              "id": "tools.newChat",
-              "kind": "action",
-              "label": "New Chat…",
-              "run": {
-                "kind": "newChat"
-              }
-            },
-            {
-              "id": "tools.newGroup",
-              "kind": "action",
-              "label": "New Group…",
-              "run": {
-                "kind": "newGroup"
-              }
-            },
-            {
-              "id": "tools.communities",
-              "items": [
-                {
-                  "id": "tools.communities.create",
-                  "kind": "action",
-                  "label": "Create Community…",
-                  "run": {
-                    "kind": "createCommunity"
-                  }
-                },
-                {
-                  "id": "tools.communities.join",
-                  "kind": "action",
-                  "label": "Join Community…",
-                  "run": {
-                    "kind": "joinCommunity"
-                  }
-                }
-              ],
-              "kind": "submenu",
-              "label": "Communities"
-            },
-            {
-              "id": "tools.sep.options",
-              "kind": "separator"
-            },
-            {
               "id": "tools.options",
               "kind": "action",
-              "label": "Options…",
+              "label": "Options",
               "run": {
                 "arg": "application",
                 "kind": "showSettings"
               }
             },
             {
-              "id": "tools.profile",
-              "kind": "action",
-              "label": "Profile…",
-              "run": {
-                "arg": "profile",
-                "kind": "showSettings"
-              }
-            },
-            {
-              "id": "tools.privacy",
-              "kind": "action",
-              "label": "Privacy…",
-              "run": {
-                "arg": "privacy",
-                "kind": "showSettings"
-              }
-            },
-            {
-              "id": "tools.audio",
-              "kind": "action",
-              "label": "Audio…",
-              "run": {
-                "arg": "audio",
-                "kind": "showSettings"
-              }
+              "id": "tools.preferences",
+              "items": [
+                {
+                  "id": "tools.preferences.notifications",
+                  "kind": "action",
+                  "label": "Alert Preferences",
+                  "run": {
+                    "arg": "notifications",
+                    "kind": "showSettings"
+                  }
+                },
+                {
+                  "id": "tools.preferences.audio",
+                  "kind": "action",
+                  "label": "Audio",
+                  "run": {
+                    "arg": "audio",
+                    "kind": "showSettings"
+                  }
+                }
+              ],
+              "kind": "submenu",
+              "label": "Preferences"
             },
             {
               "id": "tools.sep.skin",
@@ -4720,7 +4680,7 @@
                 {
                   "id": "tools.skin.manage",
                   "kind": "action",
-                  "label": "Manage Skins…",
+                  "label": "Skins",
                   "run": {
                     "arg": "appearance",
                     "kind": "showSettings"
@@ -4755,14 +4715,14 @@
         {
           "items": [
             {
-              "label": "Contents…",
+              "label": "Documentation",
               "run": {
                 "arg": "help",
                 "kind": "showView"
               }
             },
             {
-              "label": "Report a Bug…",
+              "label": "Report Bug",
               "run": {
                 "kind": "reportBug"
               }
@@ -4781,7 +4741,7 @@
             {
               "id": "help.contents",
               "kind": "action",
-              "label": "Contents…",
+              "label": "Documentation",
               "run": {
                 "arg": "help",
                 "kind": "showView"
@@ -4790,7 +4750,7 @@
             {
               "id": "help.reportBug",
               "kind": "action",
-              "label": "Report a Bug…",
+              "label": "Report Bug",
               "run": {
                 "kind": "reportBug"
               }
@@ -4874,59 +4834,21 @@
         {
           "items": [
             {
-              "label": "Add Friend…",
-              "run": {
-                "kind": "addFriend"
-              }
-            },
-            {
-              "label": "New Chat…",
-              "run": {
-                "kind": "newChat"
-              }
-            },
-            {
-              "label": "New Group…",
-              "run": {
-                "kind": "newGroup"
-              }
-            },
-            {
-              "label": "Create Community…",
-              "run": {
-                "kind": "createCommunity"
-              }
-            },
-            {
-              "label": "Join Community…",
-              "run": {
-                "kind": "joinCommunity"
-              }
-            },
-            {
-              "apart": true,
-              "label": "Options…",
+              "label": "Options",
               "run": {
                 "arg": "application",
                 "kind": "showSettings"
               }
             },
             {
-              "label": "Profile…",
+              "label": "Alert Preferences",
               "run": {
-                "arg": "profile",
+                "arg": "notifications",
                 "kind": "showSettings"
               }
             },
             {
-              "label": "Privacy…",
-              "run": {
-                "arg": "privacy",
-                "kind": "showSettings"
-              }
-            },
-            {
-              "label": "Audio…",
+              "label": "Audio",
               "run": {
                 "arg": "audio",
                 "kind": "showSettings"
@@ -4934,7 +4856,7 @@
             },
             {
               "apart": true,
-              "label": "Manage Skins…",
+              "label": "Skins",
               "run": {
                 "arg": "appearance",
                 "kind": "showSettings"
@@ -4957,93 +4879,38 @@
           "menu": "gcActions",
           "nodes": [
             {
-              "actsOn": "window",
-              "id": "tools.addFriend",
-              "kind": "action",
-              "label": "Add Friend…",
-              "needs": "addFriend",
-              "run": {
-                "kind": "addFriend"
-              }
-            },
-            {
-              "id": "tools.newChat",
-              "kind": "action",
-              "label": "New Chat…",
-              "run": {
-                "kind": "newChat"
-              }
-            },
-            {
-              "id": "tools.newGroup",
-              "kind": "action",
-              "label": "New Group…",
-              "run": {
-                "kind": "newGroup"
-              }
-            },
-            {
-              "id": "tools.communities",
-              "items": [
-                {
-                  "id": "tools.communities.create",
-                  "kind": "action",
-                  "label": "Create Community…",
-                  "run": {
-                    "kind": "createCommunity"
-                  }
-                },
-                {
-                  "id": "tools.communities.join",
-                  "kind": "action",
-                  "label": "Join Community…",
-                  "run": {
-                    "kind": "joinCommunity"
-                  }
-                }
-              ],
-              "kind": "submenu",
-              "label": "Communities"
-            },
-            {
-              "id": "tools.sep.options",
-              "kind": "separator"
-            },
-            {
               "id": "tools.options",
               "kind": "action",
-              "label": "Options…",
+              "label": "Options",
               "run": {
                 "arg": "application",
                 "kind": "showSettings"
               }
             },
             {
-              "id": "tools.profile",
-              "kind": "action",
-              "label": "Profile…",
-              "run": {
-                "arg": "profile",
-                "kind": "showSettings"
-              }
-            },
-            {
-              "id": "tools.privacy",
-              "kind": "action",
-              "label": "Privacy…",
-              "run": {
-                "arg": "privacy",
-                "kind": "showSettings"
-              }
-            },
-            {
-              "id": "tools.audio",
-              "kind": "action",
-              "label": "Audio…",
-              "run": {
-                "arg": "audio",
-                "kind": "showSettings"
-              }
+              "id": "tools.preferences",
+              "items": [
+                {
+                  "id": "tools.preferences.notifications",
+                  "kind": "action",
+                  "label": "Alert Preferences",
+                  "run": {
+                    "arg": "notifications",
+                    "kind": "showSettings"
+                  }
+                },
+                {
+                  "id": "tools.preferences.audio",
+                  "kind": "action",
+                  "label": "Audio",
+                  "run": {
+                    "arg": "audio",
+                    "kind": "showSettings"
+                  }
+                }
+              ],
+              "kind": "submenu",
+              "label": "Preferences"
             },
             {
               "id": "tools.sep.skin",
@@ -5066,7 +4933,7 @@
                 {
                   "id": "tools.skin.manage",
                   "kind": "action",
-                  "label": "Manage Skins…",
+                  "label": "Skins",
                   "run": {
                     "arg": "appearance",
                     "kind": "showSettings"
@@ -5101,14 +4968,14 @@
         {
           "items": [
             {
-              "label": "Contents…",
+              "label": "Documentation",
               "run": {
                 "arg": "help",
                 "kind": "showView"
               }
             },
             {
-              "label": "Report a Bug…",
+              "label": "Report Bug",
               "run": {
                 "kind": "reportBug"
               }
@@ -5127,7 +4994,7 @@
             {
               "id": "help.contents",
               "kind": "action",
-              "label": "Contents…",
+              "label": "Documentation",
               "run": {
                 "arg": "help",
                 "kind": "showView"
@@ -5136,7 +5003,7 @@
             {
               "id": "help.reportBug",
               "kind": "action",
-              "label": "Report a Bug…",
+              "label": "Report Bug",
               "run": {
                 "kind": "reportBug"
               }
