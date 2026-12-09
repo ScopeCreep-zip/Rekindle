@@ -1,7 +1,8 @@
 //! Community departure reasons and their subscription events.
 
 use rekindle_types::dto::community::{
-    CommunityWithdrawalView, WithdrawalAction, WithdrawalControls,
+    CommunityWithdrawalView, WithdrawalAction, WithdrawalControls, WITHDRAWN_ACTION,
+    WITHDRAWN_POSTING,
 };
 use rekindle_types::dto::community_capability::{ChannelCapability, CommunityCapability};
 
@@ -74,15 +75,15 @@ fn withdrawal_of(
 ) -> CommunityWithdrawalView {
     let reason_text = reason.withdrawn_text();
     CommunityWithdrawalView {
-        posting_disabled_reason: format!("Posting is disabled. {reason_text}"),
+        posting_disabled_reason: WITHDRAWN_POSTING.into(),
         controls: WithdrawalControls {
             community: CommunityCapability::ALL
                 .into_iter()
-                .map(|cap| (cap, reason_text.clone()))
+                .map(|cap| (cap, WITHDRAWN_ACTION.into()))
                 .collect(),
             channel: ChannelCapability::ALL
                 .into_iter()
-                .map(|cap| (cap, reason_text.clone()))
+                .map(|cap| (cap, WITHDRAWN_ACTION.into()))
                 .collect(),
             actions: [
                 WithdrawalAction::Settings,
@@ -95,7 +96,7 @@ fn withdrawal_of(
                 WithdrawalAction::ViewThreads,
             ]
             .into_iter()
-            .map(|action| (action, reason_text.clone()))
+            .map(|action| (action, WITHDRAWN_ACTION.into()))
             .collect(),
         },
         reason_text,

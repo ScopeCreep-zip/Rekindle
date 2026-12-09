@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use rekindle_types::dto::community::CommunityView;
+use rekindle_types::dto::community::{CommunityView, WITHDRAWN_ACTION};
 
 use super::CommunityStore;
 
@@ -16,13 +16,8 @@ impl CommunityStore {
     pub(in crate::host) fn withdrawn_reasons(&self) -> BTreeMap<String, String> {
         self.withdrawn
             .lock()
-            .values()
-            .filter_map(|view| {
-                Some((
-                    view.id.clone(),
-                    view.withdrawn.as_ref()?.reason_text.clone(),
-                ))
-            })
+            .keys()
+            .map(|id| (id.clone(), WITHDRAWN_ACTION.into()))
             .collect()
     }
 

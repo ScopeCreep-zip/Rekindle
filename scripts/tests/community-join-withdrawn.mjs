@@ -192,7 +192,7 @@ test("the Host withdrawal ends the open window's key wait even if another key st
   assert.deepEqual(communityState.communities[community].keyStatus, status);
 
   const op = "11".repeat(32);
-  const refusal = `Posting is disabled. ${reasonText}`;
+  const refusal = "Posting is disabled because the join was refused.";
   const verdict = {
     governance: {
       opPublication: {

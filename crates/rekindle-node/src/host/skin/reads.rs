@@ -217,7 +217,10 @@ pub(crate) async fn load(
                     let mut read =
                         super::community::read(selection.as_ref(), |id| views.get(id).cloned());
                     if let Some(read) = &mut read {
-                        read.withdrawn_reason = ctx.communities.withdrawn_reason(community);
+                        read.withdrawn_reason = ctx
+                            .communities
+                            .withdrawn_reason(community)
+                            .map(|_| rekindle_types::dto::community::WITHDRAWN_ACTION.into());
                     }
                     read
                 }

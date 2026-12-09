@@ -2,6 +2,12 @@
 
 use serde::{Deserialize, Serialize};
 
+/// The banner explains the refusal once. Related controls and panels describe their own state.
+pub const WITHDRAWN_ACTION: &str = "This action is unavailable because the join was refused.";
+pub const WITHDRAWN_POSTING: &str = "Posting is disabled because the join was refused.";
+pub const WITHDRAWN_MEMBERS: &str = "Members are unavailable because the join was refused.";
+pub const WITHDRAWN_MESSAGES: &str = "Messages are unavailable because the join was refused.";
+
 /// A withdrawn join (plan JW), in the Host's words: what
 /// `MembershipEvent::JoinWithdrawn` carried.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

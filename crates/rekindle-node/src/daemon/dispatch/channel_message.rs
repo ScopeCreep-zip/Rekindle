@@ -182,9 +182,9 @@ pub(crate) async fn handle_read(
     if !state.can_query() {
         return state_error(state, "query");
     }
-    let withdrawn = |reason| {
+    let withdrawn = || {
         IpcResponse::ok(&CommunityContentRead::<ChannelMessageView>::Withdrawn {
-            withdrawn: format!("Messages are unavailable. {reason}"),
+            withdrawn: rekindle_types::dto::community::WITHDRAWN_MESSAGES.into(),
         })
     };
     let (community_id, channel, before, limit) = match request {
@@ -197,7 +197,10 @@ pub(crate) async fn handle_read(
                 return ctx
                     .communities
                     .withdrawn_channel_reason(&channel)
-                    .map_or_else(|| IpcResponse::error(404, "Channel not found."), withdrawn);
+                    .map_or_else(
+                        || IpcResponse::error(404, "Channel not found."),
+                        |_| withdrawn(),
+                    );
             };
             (community_id, channel, None, limit)
         }
@@ -212,7 +215,7 @@ pub(crate) async fn handle_read(
                 return ctx
                     .communities
                     .withdrawn_target(&community)
-                    .map_or(e, |(_, reason)| withdrawn(reason));
+                    .map_or(e, |_| withdrawn());
             }
             Err(e) => return e,
         },
@@ -222,8 +225,8 @@ pub(crate) async fn handle_read(
     let result = channel_adapter
         .history(&community_id, &channel, before, limit)
         .await;
-    if let Some(reason) = ctx.communities.withdrawn_reason(&community_id) {
-        return withdrawn(reason);
+    if ctx.communities.withdrawn_reason(&community_id).is_some() {
+        return withdrawn();
     }
     use rekindle_channel::error::ChannelError;
     match result {

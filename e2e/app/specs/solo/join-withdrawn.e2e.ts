@@ -60,10 +60,10 @@ const COMMUNITY = `Refusal Hall ${Date.now() % 100000}`;
 /** The Host's words for an invite whose one use is taken. */
 const USED_UP = "This invite has already been used";
 const WITHDRAWAL = `${USED_UP}. Ask for a new invite.`;
-const ACTION_REASON = WITHDRAWAL;
-const POSTING_REASON = `Posting is disabled. ${WITHDRAWAL}`;
-const MEMBERS_REASON = `Members are unavailable. ${WITHDRAWAL}`;
-const MESSAGES_REASON = `Messages are unavailable. ${WITHDRAWAL}`;
+const ACTION_REASON = "This action is unavailable because the join was refused.";
+const POSTING_REASON = "Posting is disabled because the join was refused.";
+const MEMBERS_REASON = "Members are unavailable because the join was refused.";
+const MESSAGES_REASON = "Messages are unavailable because the join was refused.";
 
 async function expectWithdrawalBanner(): Promise<void> {
   await waitUntil(
@@ -96,10 +96,52 @@ async function expectWithdrawnPanels(): Promise<void> {
     await expect(control).toHaveAttribute("aria-disabled", "true");
     await expect(control).toHaveAttribute("title", ACTION_REASON);
     await expect(control).toHaveAttribute("aria-describedby", "join-withdrawn");
-    await expect(await browser.$("#join-withdrawn")).toHaveText(ACTION_REASON);
+    await expect(await browser.$("#join-withdrawn")).toHaveText(WITHDRAWAL);
   }
   await expect(await browser.$("button.community-leave-btn=Leave")).toBeEnabled();
   await expectPostingDisabled(POSTING_REASON);
+}
+
+async function expectRetainedWithdrawal(): Promise<void> {
+  await browser.pause(5000);
+  const kept = await browser.execute(
+    (n: string, refusal: string) => {
+      // The composer exposes its disabled reason in attributes as well as visible text.
+      const surface = [
+        document.body.innerText,
+        ...Array.from(
+          document.querySelectorAll("[placeholder], [title], [aria-description]")
+        ).flatMap((element) =>
+          ["placeholder", "title", "aria-description"].map(
+            (name) => element.getAttribute(name) ?? ""
+          )
+        ),
+      ];
+      return {
+        banner: document.querySelector(".removal-banner-text")?.textContent ?? "",
+        refusalCount: surface.reduce((count, text) => count + text.split(refusal).length - 1, 0),
+        keyPending: document.querySelector(".key-pending-notice:not(.catch-up-notice)") !== null,
+        redundantVerdict: Array.from(
+          document.querySelectorAll(".governance-publication-failed")
+        ).some((line) => line.textContent?.includes("the community's converged state refuses it")),
+        held: Array.from(document.querySelectorAll(".community-sidebar .community-item")).some(
+          (row) => (row.textContent ?? "").includes(n)
+        ),
+      };
+    },
+    COMMUNITY.slice(0, 24),
+    USED_UP
+  );
+  expect(kept.banner).toBe(WITHDRAWAL);
+  expect(kept.refusalCount).toBe(1);
+  expect(kept.keyPending).toBe(false);
+  expect(kept.redundantVerdict).toBe(false);
+  await expect(await browser.$(".community-device-status")).not.toExist();
+  await expect(await browser.$(".catch-up-op=Leave")).not.toExist();
+  expect(await browser.$$("button.community-leave-btn=Leave")).toHaveLength(1);
+  await expect(await browser.$("button.community-leave-btn=Leave")).toBeEnabled();
+  await expectPostingDisabled(POSTING_REASON);
+  expect(kept.held).toBe(true);
 }
 
 const TOOLBAR_ROLES = [
@@ -279,10 +321,14 @@ describe("a join the inviter refuses after it returned is withdrawn, in the Host
     await browser.switchToWindow(liveWindow);
     await expectWithdrawalBanner();
     await expectWithdrawnPanels();
+    if (!nativeWayland(browser)) await layAuthored(browser, "original withdrawn community");
+    await skinLayoutShown(browser, "authored", "original withdrawn community");
     await expectWithdrawnToolbar(true);
     await shot("withdrawn-from-open-window");
     expect(await toasts(browser)).not.toContain("Failed to load messages");
     expect(await toasts(browser)).not.toContain("Failed to load members");
+    await expectRetainedWithdrawal();
+    await shot("withdrawn-in-place-later");
     await browser.closeWindow();
     await browser.switchToWindow(buddy);
 
@@ -305,38 +351,10 @@ describe("a join the inviter refuses after it returned is withdrawn, in the Host
     await expectWithdrawnPanels();
     await shot("withdrawn-in-place");
     await shot("withdrawn-panels-and-controls");
-    await browser.pause(5000);
-    const kept = await browser.execute(
-      (n: string) => {
-        return {
-          banner: document.querySelector(".removal-banner-text")?.textContent ?? "",
-          refusalCount: document.querySelectorAll(".removal-banner-text").length,
-          keyPending: document.querySelector(".key-pending-notice:not(.catch-up-notice)") !== null,
-          redundantVerdict: Array.from(
-            document.querySelectorAll(".governance-publication-failed")
-          ).some((line) =>
-            line.textContent?.includes("the community's converged state refuses it")
-          ),
-          held: Array.from(document.querySelectorAll(".community-sidebar .community-item")).some(
-            (row) => (row.textContent ?? "").includes(n)
-          ),
-        };
-      },
-      COMMUNITY.slice(0, 24)
-    );
-    await shot("withdrawn-in-place-later");
-    expect(kept.banner).toBe(WITHDRAWAL);
+    await expectRetainedWithdrawal();
     expect(await toasts(browser)).not.toContain("Failed to load messages");
     expect(await toasts(browser)).not.toContain("Failed to load members");
-    expect(kept.refusalCount).toBe(1);
-    expect(kept.keyPending).toBe(false);
-    expect(kept.redundantVerdict).toBe(false);
-    await expect(await browser.$(".community-device-status")).not.toExist();
-    await expect(await browser.$(".catch-up-op=Leave")).not.toExist();
-    expect(await browser.$$("button.community-leave-btn=Leave")).toHaveLength(1);
-    await expect(await browser.$("button.community-leave-btn=Leave")).toBeEnabled();
-    await expectPostingDisabled(POSTING_REASON);
-    expect(kept.held).toBe(true);
+    await shot("withdrawn-reopened-later");
     await browser.switchToWindow(buddy);
     await communitiesTab(browser);
     let seen: string[] = [];

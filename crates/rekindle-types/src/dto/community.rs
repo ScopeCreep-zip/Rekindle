@@ -5,7 +5,10 @@
 use serde::{Deserialize, Serialize};
 
 mod withdrawal;
-pub use withdrawal::{CommunityWithdrawalView, WithdrawalAction, WithdrawalControls};
+pub use withdrawal::{
+    CommunityWithdrawalView, WithdrawalAction, WithdrawalControls, WITHDRAWN_ACTION,
+    WITHDRAWN_MEMBERS, WITHDRAWN_MESSAGES, WITHDRAWN_POSTING,
+};
 
 pub use super::community_co_creation::{
     CoCreationSnapshot, CoCreatorState, HeldCreatorInvite, PendingCoCreation,

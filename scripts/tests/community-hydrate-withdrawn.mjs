@@ -5,8 +5,8 @@ import { createServer } from "vite";
 
 const id = "withdrawn-community";
 const reasonText = "This invite has already been used. Ask for a new invite.";
-const membersReason = `Members are unavailable. ${reasonText}`;
-const messagesReason = `Messages are unavailable. ${reasonText}`;
+const membersReason = "Members are unavailable because the join was refused.";
+const messagesReason = "Messages are unavailable because the join was refused.";
 const channel = "general";
 const stubRoot = "https://community-hydrate.test/";
 const stubs = {
@@ -43,7 +43,7 @@ const stubs = {
           reasonText: ${JSON.stringify(reasonText)},
           op: "11".repeat(32),
           controls: { community: {}, channel: {}, actions: {} },
-          postingDisabledReason: ${JSON.stringify(`Posting is disabled. ${reasonText}`)},
+          postingDisabledReason: ${JSON.stringify("Posting is disabled because the join was refused.")},
         },
       }],
       getCommunityMembers: async (community) => community === "readmitted-community" && Array.isArray(snapshot) && !snapshot[0]?.withdrawn ? [] : withdrawn(${JSON.stringify(membersReason)}),

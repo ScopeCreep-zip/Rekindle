@@ -215,9 +215,9 @@ pub(crate) async fn handle_members(
     if !state.can_query() {
         return state_error(state, "query");
     }
-    let withdrawn = |reason| {
+    let withdrawn = || {
         IpcResponse::ok(&CommunityContentRead::<CommunityMemberView>::Withdrawn {
-            withdrawn: format!("Members are unavailable. {reason}"),
+            withdrawn: rekindle_types::dto::community::WITHDRAWN_MEMBERS.into(),
         })
     };
     let membership = match ctx.resolve_community(anchor) {
@@ -226,15 +226,19 @@ pub(crate) async fn handle_members(
             return ctx
                 .communities
                 .withdrawn_target(anchor)
-                .map_or(e, |(_, reason)| withdrawn(reason));
+                .map_or(e, |_| withdrawn());
         }
         Err(e) => return e,
     };
     let result = crate::daemon::dispatch::adapter(ctx)
         .community_members(&membership.anchor)
         .await;
-    if let Some(reason) = ctx.communities.withdrawn_reason(&membership.anchor) {
-        return withdrawn(reason);
+    if ctx
+        .communities
+        .withdrawn_reason(&membership.anchor)
+        .is_some()
+    {
+        return withdrawn();
     }
     match result {
         Ok(members) => IpcResponse::ok(&CommunityContentRead::Rows(members)),

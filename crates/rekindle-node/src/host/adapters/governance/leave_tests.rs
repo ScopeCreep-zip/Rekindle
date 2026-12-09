@@ -150,7 +150,7 @@ async fn a_window_loading_after_a_withdrawal_still_reads_it() {
     assert_eq!(withdrawn.op, hex::encode([3; 32]));
     assert_eq!(
         withdrawn.posting_disabled_reason,
-        "Posting is disabled. This invite has already been used. Ask for a new invite."
+        "Posting is disabled because the join was refused."
     );
 
     host.ctx.communities.install_membership(&membership, None);
@@ -248,14 +248,14 @@ async fn assert_withdrawal(cause: JoinRefusal, wording: &str) {
     for (request, reason) in [
         (
             members_request("c1"),
-            format!("Members are unavailable. {wording}"),
+            "Members are unavailable because the join was refused.".to_owned(),
         ),
         (
             history(ChannelMessageRequest::ChannelMessages {
                 channel: CHANNEL.into(),
                 limit: 50,
             }),
-            format!("Messages are unavailable. {wording}"),
+            "Messages are unavailable because the join was refused.".to_owned(),
         ),
         (
             history(ChannelMessageRequest::ChannelMessagesBefore {
@@ -264,7 +264,7 @@ async fn assert_withdrawal(cause: JoinRefusal, wording: &str) {
                 before_timestamp: 1,
                 limit: 50,
             }),
-            format!("Messages are unavailable. {wording}"),
+            "Messages are unavailable because the join was refused.".to_owned(),
         ),
     ] {
         let response = host
@@ -284,16 +284,23 @@ async fn assert_withdrawal(cause: JoinRefusal, wording: &str) {
     assert_eq!(withdrawal.reason_text, wording);
     assert_eq!(
         withdrawal.posting_disabled_reason,
-        format!("Posting is disabled. {wording}")
+        "Posting is disabled because the join was refused."
     );
     use rekindle_types::dto::community_capability::{ChannelCapability, CommunityCapability};
+    let action = "This action is unavailable because the join was refused.";
     for capability in CommunityCapability::ALL {
-        assert_eq!(views[0].denied[&capability], wording);
+        assert_eq!(views[0].denied[&capability], action);
     }
     for capability in ChannelCapability::ALL {
-        assert_eq!(views[0].channels[0].denied[&capability], wording);
+        assert_eq!(views[0].channels[0].denied[&capability], action);
     }
-    assert_eq!(withdrawn_action_reason(&host).await, wording);
+    assert_eq!(withdrawal.controls.actions.len(), 8);
+    assert!(withdrawal
+        .controls
+        .actions
+        .values()
+        .all(|reason| reason == action));
+    assert_eq!(withdrawn_action_reason(&host).await, action);
     let info = host
         .call(
             Caller::shell(),
