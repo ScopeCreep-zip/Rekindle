@@ -70,6 +70,7 @@ fn chat_trees_match_their_goldens() {
         ("alloy", include_str!("goldens/chat-alloy.txt")),
         ("simple-x", include_str!("goldens/chat-simple-x.txt")),
         ("xglow", include_str!("goldens/chat-xglow.txt")),
+        ("total-chaos", include_str!("goldens/chat-total-chaos.txt")),
         (
             "xfire-classic",
             include_str!("goldens/chat-xfire-classic.txt"),
@@ -89,6 +90,36 @@ fn chat_trees_match_their_goldens() {
         "chat trees differ from their goldens:\n{}",
         wrong.join("\n")
     );
+}
+
+#[test]
+fn total_chaos_chat_uses_the_packs_stacked_frame_and_conversation_slots() {
+    let layout = chat_layout("total-chaos");
+    assert!(layout.tiles.is_empty(), "the tree draws the frame rows");
+    let tree = layout.tree.as_ref().unwrap();
+    let minimum = min_window(&layout);
+    assert!(minimum.0 >= 470 && minimum.1 >= 380);
+    for (w, h) in [minimum, (900, 650)] {
+        let boxes = tree.boxes(w, h);
+        let row = |id| boxes.iter().find(|(node, _)| node.id == id).unwrap().1;
+        let title = row("ChatMainTitleBar");
+        let middle = row("ChatMiddle");
+        let bottom = row("ChatBottom");
+        assert_eq!(title[1] + title[3], middle[1]);
+        assert_eq!(middle[1] + middle[3], bottom[1]);
+        for key in [SlotKey::ChatArea, SlotKey::ChatEdit] {
+            let bounds = one(tree, w, h, NodeRole::Slot(key), "total-chaos");
+            assert_eq!(bounds[0] - middle[0], 50);
+            assert_eq!(middle[0] + middle[2] - bounds[0] - bounds[2], 50);
+            assert!(bounds[3] > 0);
+        }
+        let area = row("ChatArea");
+        let edit = row("ChatEdit");
+        assert_eq!(edit[1], area[1] + area[3] + 1);
+        assert_eq!(edit[1] + edit[3], bottom[1] - 6);
+        one(tree, w, h, NodeRole::Slot(SlotKey::ChatSend), "total-chaos");
+    }
+    assert!(layout.popups.contains_key("ChatInfoPopup"));
 }
 
 /// The title strip at the pack's own coordinates: Onyx's `MainTitleBar`

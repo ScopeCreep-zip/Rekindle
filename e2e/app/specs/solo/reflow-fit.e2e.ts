@@ -1,7 +1,8 @@
 import { browser, expect } from "@wdio/globals";
-import { shown } from "../../../walk/helpers.ts";
-import { type Peer, startFleet, stopFleet } from "../../fleet.ts";
-import { createIdentity, newUser, type User } from "../../journeys.ts";
+import { NET_WAIT_MS, shown, waitUntil } from "../../../walk/helpers.ts";
+import { type Peer, peerSendDm, startFleet, stopFleet } from "../../fleet.ts";
+import { createIdentity, newUser, seesMessage, type User } from "../../journeys.ts";
+import { painted } from "../../painted.ts";
 import { floorBelowMin, wearFirstBuiltin } from "../../pack-roles.ts";
 import { budgetDrift, budgetFaults } from "../../reflow_budget.ts";
 import { compactFindings } from "../../reflow_faults.ts";
@@ -20,12 +21,13 @@ describe("compact skin layout", function () {
   this.timeout(600_000);
   let peers: Peer[] = [];
   let windows: SkinWindow[] = [];
+  let publicKey = "";
   const user: User = { ...newUser("reflow-fit"), displayName: "Ari" };
 
   before(async () => {
     await createIdentity(browser, user);
     peers = await startFleet(["Cara", "Dan"]);
-    await befriendFleet(browser, user, peers);
+    publicKey = await befriendFleet(browser, user, peers);
     windows = await openSkinWindows(browser, user, {
       group: "Reflow group",
       community: "Reflow community",
@@ -34,6 +36,39 @@ describe("compact skin layout", function () {
 
   after(async () => {
     await stopFleet(peers);
+  });
+
+  it("paints a full message line in Symbiosis at 407×301", async function () {
+    if (nativeWayland(browser)) this.skip();
+    const chat = windows.find((window) => window.label === "chat");
+    if (!chat) throw new Error("No direct chat window");
+    await browser.switchToWindow(chat.handle);
+    const text = "A message in the short chat window";
+    await peerSendDm(peers[0], publicKey, text);
+    await seesMessage(browser, user, text);
+    await sizeWindow(browser, { width: 407, height: 301 });
+    const body = ".chat-message .chat-message-body";
+    await waitUntil(
+      async () => browser.execute((selector, expected) => {
+        const message = document.querySelector(selector);
+        const pane = message?.closest(".chat-message-area")?.getBoundingClientRect();
+        if (!message || !pane || message.textContent !== expected) return false;
+        const range = document.createRange();
+        range.selectNodeContents(message);
+        const line = range.getBoundingClientRect();
+        return (
+          line.height > 0 &&
+          line.top >= Math.max(0, pane.top) &&
+          line.bottom <= Math.min(pane.bottom, innerHeight) &&
+          line.left >= Math.max(0, pane.left) &&
+          line.right <= Math.min(pane.right, innerWidth)
+        );
+      }, body, text),
+      NET_WAIT_MS,
+      "the full message line did not fit in the 407×301 chat"
+    );
+    await shot("symbiosis-chat-407x301");
+    expect((await painted(browser, body)).changed).toBeGreaterThan(20);
   });
 
   // Linux skc37: the reflowed community window stacked its sidebar, channel

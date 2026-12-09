@@ -33,6 +33,7 @@ import {
 import { decodePng } from "../../png.ts";
 import { shot } from "../../shots.ts";
 import { builtinPacks } from "../../skin-pack.ts";
+import { totalChaosChat } from "../../total-chaos-chat.ts";
 import { befriendFleet } from "../../social.ts";
 import { CHAT_DM, type Size } from "../../window_cases.ts";
 import { layAuthored, nativeWayland, sizeWindowServed } from "../../windows.ts";
@@ -517,6 +518,27 @@ describe("a pack's chat tree draws the chat window, the chat in its slots", func
       }
     });
   }
+
+  it("Total Chaos fits the composer, sends and toggles its InfoView", async () => {
+    const pack = builtinPacks().find((candidate) => candidate.file === "total-chaos");
+    if (!pack) throw new Error("No Total Chaos built-in");
+    const href = await applySkin(browser, me, pack.name);
+    for (const [handle, title, kind, text] of [
+      [dm, "Bea", "dm", "hey, up for a game"],
+      [group, GROUP, "group", undefined],
+    ] as const) {
+      await switchTo(browser, handle);
+      await skinShown(browser, href);
+      if (!(await layAuthored(browser, `Total Chaos ${kind} chat tree`))) continue;
+      await sizeTo(CHAT_DM.def);
+      await treeLaid(handle, title, text);
+      await shot(`total-chaos-${kind}-default`);
+      await sizeTo(CHAT_DM.min);
+      await treeLaid(handle, title, text);
+      await shot(`total-chaos-${kind}-minimum`);
+      await totalChaosChat(handle, kind, me);
+    }
+  });
 
   // Lead (inactive close): a skin's close button closes every window it
   // frames. The Host answers its press with ShellOp::Close, which a chat

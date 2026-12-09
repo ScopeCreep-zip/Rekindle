@@ -24,7 +24,7 @@ import {
   controlsOutOfReach,
   markNodes,
   marksUnbranded,
-  packPopupNames,
+  packPopups,
   popupMarkFindings,
   unopenedLaunches,
 } from "../../brand_marks.ts";
@@ -361,13 +361,14 @@ describe("no Xfire branding where the user sees", function () {
       // while open and checked the same way.
       const checked = new Set<string>();
       const opened = new Set<string>();
+      const expected = packPopups(pack.file);
       for (const w of windows) {
         await browser.switchToWindow(w.handle);
         await skinShown(browser, href);
         if (!(await servesTree(browser))) continue;
-        found.push(...(await popupMarkFindings(w, pack.file, marks, checked, opened)));
+        found.push(...(await popupMarkFindings(w, pack.file, marks, checked, expected, opened)));
       }
-      for (const name of packPopupNames(pack.file)) {
+      for (const name of expected.keys()) {
         if (!checked.has(name)) found.push(`No launcher opened the manifest popup ${name}`);
       }
       found.push(...(await unopenedLaunches(windows, opened)));
