@@ -145,7 +145,7 @@ fn help(prefix: &str, pack: &str, site: Option<&PackUrl>) -> Vec<MenuNode> {
         nodes.push(sep(&format!("{prefix}.sep.site")));
         nodes.push(act(
             &format!("{prefix}.site"),
-            &format!("{pack} website"),
+            &format!("{pack}'s website"),
             A::LaunchUrl(site.clone()),
         ));
     }

@@ -12,21 +12,33 @@ use crate::{builtin, manifest, package, validate};
 /// Design §2.6 and plan item 14: a pressed menu's items come from the
 /// served shell, so every shell a built-in serves carries Rekindle's menus
 /// for its window kind, with the pack's own controls' actions left out
-/// (plan SK10: "<pack> website" in Help when the pack declares a link and
+/// (plan SK10: "<pack>'s website" in Help when the pack declares a link and
 /// draws no control for it), and every menu one of its controls opens has
 /// items.
 #[test]
 fn a_served_shell_carries_its_windows_menus() {
     use rekindle_types::dto::skin_action::EngineMenu;
+    let mut linked = BTreeSet::new();
     for pack in &builtin::PACKS {
         let c = validate::run(pack.bytes).unwrap();
         let m = manifest::served(&package::read(&c.bytes).unwrap()).unwrap();
+        let link = pack_link(&m);
+        if let Some(site) = &link {
+            linked.insert(pack.id);
+            assert!(
+                !crate::skin_tree::brand::is_xfire_url(&site.url),
+                "{}",
+                pack.id
+            );
+            if pack.id == "total-chaos" {
+                assert_eq!(site.url, "http://www.totalchaos.org.uk/");
+            }
+        }
         let sheet = stylesheet(&c.bytes, &c.address()).unwrap();
         assert!(!sheet.shells.is_empty(), "{}", pack.id);
         for shell in &sheet.shells {
             let owns = crate::skin_tree::owners::owns(&shell.root);
-            let want =
-                MenuRegistry::for_window(shell.window, &m.name, pack_link(&m).as_ref(), &owns);
+            let want = MenuRegistry::for_window(shell.window, &m.name, link.as_ref(), &owns);
             assert_eq!(shell.menus, want, "{} {:?}", pack.id, shell.window);
             for menu in &owns.opens {
                 assert!(
@@ -41,10 +53,11 @@ fn a_served_shell_carries_its_windows_menus() {
                 .items(EngineMenu::Help)
                 .iter()
                 .find_map(|i| match &i.run {
-                    SkinAction::LaunchUrl(u) => Some(u.url.clone()),
+                    SkinAction::LaunchUrl(u) => Some((i.label.clone(), u.url.clone())),
                     _ => None,
                 });
-            if let Some(url) = site {
+            if let Some((label, url)) = site {
+                assert_eq!(label, format!("{}'s website", m.name));
                 assert!(!crate::skin_tree::brand::is_xfire_url(&url), "{}", pack.id);
                 assert!(
                     !owns.runs.contains(&SkinAction::LaunchUrl(PackUrl { url })),
@@ -54,6 +67,7 @@ fn a_served_shell_carries_its_windows_menus() {
             }
         }
     }
+    assert_eq!(linked, BTreeSet::from(["spacecowboy", "total-chaos"]));
 }
 
 /// The audit's naming defects: a buddy list's close box never runs (and

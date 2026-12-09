@@ -143,7 +143,7 @@ fn notifications_is_listed_once_in_the_buddy_list() {
         })
         .collect();
     assert_eq!(named, [EngineMenu::File]);
-    assert!(reg.nodes(EngineMenu::Tool) != reg.nodes(EngineMenu::File));
+    assert_ne!(reg.nodes(EngineMenu::Tool), reg.nodes(EngineMenu::File));
 }
 
 /// Xfire's resources' shapes: Status is one radio group (207); the
@@ -169,7 +169,7 @@ fn menus_follow_the_recovered_xfire_shapes() {
     assert!(!group.contains(&SkinAction::HostVoiceChat));
 }
 
-/// Plan SK10: a pack that declares a link gets "<pack> website" in Help
+/// Plan SK10: a pack that declares a link gets "<pack>'s website" in Help
 /// unless one of its own controls runs that link already.
 #[test]
 fn a_packs_link_is_in_help_unless_the_pack_draws_it() {
