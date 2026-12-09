@@ -66,7 +66,7 @@ await gone(browser, '[data-testid="old-send"]');
 fn the_allowlist_needs_a_reason_and_goes_stale() {
     let src = "document.querySelector('[data-popper-positioner]');";
     let allow = [("attr:data-popper-positioner", "Kobalte sets it")];
-    assert!(hits(src, &allow).is_empty());
+    assert_eq!(hits(src, &allow), Vec::<String>::new());
     let h = hits("", &allow);
     assert!(
         h.iter().any(|x| x.contains("no e2e selector names it")),

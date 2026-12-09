@@ -66,7 +66,10 @@ fn an_unreached_kind_fails_unless_exempt_with_a_reason() {
     assert_eq!(h.len(), 1, "{h:?}");
     assert!(h[0].contains("kind:group-chat"), "{h:?}");
     let exempt = [("kind:group-chat", "no fleet here")];
-    assert!(inventory().unreached_with(&spec(&src), &exempt).is_empty());
+    assert_eq!(
+        inventory().unreached_with(&spec(&src), &exempt),
+        Vec::<String>::new()
+    );
     let silent = [("kind:group-chat", " ")];
     let h = inventory().unreached_with(&spec(&src), &silent);
     assert!(h.iter().any(|x| x.contains("gives no reason")), "{h:?}");

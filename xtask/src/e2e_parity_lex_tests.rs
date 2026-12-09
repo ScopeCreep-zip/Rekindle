@@ -13,7 +13,7 @@ fn strings_templates_comments_and_regexes() {
     let src = "// \"no\"\nconst a = 'x\\'y'; /* [\"no\"] */ const r = /[\\w\"]+/g; const t = `a${f(\"in\")}b`;";
     assert_eq!(strs(src), ["x\\'y", "a\u{0}b", "in"]);
     let toks = tokens("a / b / c");
-    assert!(toks.iter().filter(|t| t.is('/')).count() == 2);
+    assert_eq!(toks.iter().filter(|t| t.is('/')).count(), 2);
 }
 
 #[test]
