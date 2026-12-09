@@ -75,7 +75,7 @@ fn symbiosis_frame_keeps_its_content_insets_and_info_view_tab_cut() {
     // `MainWindow.xml:125`): top 185 + 51 + 1 = 237, right 5 + the Infoview
     // strip's 13 px outset = 18, bottom 91, left 5.
     assert!(css.contains(
-        "  .app-frame[data-skin-window=\"main\"] {\n    border: 0;\n    border-radius: 0;\n    border-image: none;\n    position: relative;\n    isolation: isolate;\n    padding: 237px 18px 91px 5px;\n    background: var(--color-xfire-bg-dark) content-box;\n"
+        "  :where(:root:is([data-window=\"buddy-list\"])) .app-frame[data-skin-window=\"main\"] {\n    border: 0;\n    border-radius: 0;\n    border-image: none;\n    position: relative;\n    isolation: isolate;\n    padding: 237px 18px 91px 5px;\n    background: var(--color-xfire-bg-dark) content-box;\n"
     ));
     // The tree paints the tab flush with the window's right edge.
     let main = m
@@ -141,7 +141,7 @@ fn xfire_classic_pads_the_content_to_its_side_edges() {
     let css = frame_css(&m, &files, BASE).unwrap();
     assert!(
         css.contains(
-            "  .app-frame[data-skin-window=\"main\"] {\n    border: 0;\n    border-radius: 0;\n    border-image: none;\n    position: relative;\n    isolation: isolate;\n    padding: 162px 28px 89px 16px;\n"
+            "  :where(:root:is([data-window=\"buddy-list\"])) .app-frame[data-skin-window=\"main\"] {\n    border: 0;\n    border-radius: 0;\n    border-image: none;\n    position: relative;\n    isolation: isolate;\n    padding: 162px 28px 89px 16px;\n"
         ),
         "{css}"
     );

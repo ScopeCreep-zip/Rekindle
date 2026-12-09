@@ -2,6 +2,8 @@ use super::{reveal, show_skinned, Revealable, Show};
 use parking_lot::Mutex;
 
 /// A window that records the calls a reveal makes.
+const LABEL: &str = "test-window";
+
 #[derive(Default)]
 struct Fake {
     calls: Mutex<Vec<&'static str>>,
@@ -9,7 +11,7 @@ struct Fake {
 
 impl Revealable for Fake {
     fn label(&self) -> &str {
-        "test-window"
+        LABEL
     }
 
     fn show(&self) -> tauri::Result<()> {
