@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use rekindle_calls::{group_state::GroupCallStatus, CallStatus};
-use rekindle_node::host::review_focus::Update;
+use rekindle_node::host::review_focus::{ReviewFocus, Update};
 use rekindle_types::subscription_events::SubscriptionEvent;
 use tauri::{AppHandle, Manager, WindowEvent};
 
@@ -137,9 +137,13 @@ fn restore(app: &AppHandle, state: &SharedState) {
         return;
     };
     let state = Arc::clone(state);
+    let buddy = app.get_webview_window(BUDDY_LIST);
     reveal_when(&window, move || {
         let waiting = review_waiting(&state);
-        state.review_focus.lock().returning_to(&label, waiting)
+        let buddy_focused = buddy
+            .as_ref()
+            .is_some_and(|window| window.is_focused().unwrap_or(false));
+        finish_return(&mut state.review_focus.lock(), &label, waiting, buddy_focused)
     });
 }
 
@@ -152,4 +156,24 @@ pub(crate) fn window_event(window: &tauri::Window, event: &WindowEvent) {
             state.review_focus.lock().closed(window.label());
         }
     }
+}
+
+fn finish_return(focus: &mut ReviewFocus, label: &str, waiting: bool, buddy_focused: bool) -> bool {
+    if !buddy_focused {
+        focus.closed(label);
+        return false;
+    }
+    focus.returning_to(label, waiting)
+}
+
+#[cfg(test)]
+#[test]
+fn queued_return_does_not_retake_focus_after_buddy_loses_it() {
+    let mut focus = ReviewFocus::default();
+    focus.raised(Some("chat".into()));
+    assert!(!finish_return(&mut focus, "chat", false, false));
+    assert_eq!(focus.return_target(false), None);
+
+    focus.raised(Some("chat".into()));
+    assert!(finish_return(&mut focus, "chat", false, true));
 }
