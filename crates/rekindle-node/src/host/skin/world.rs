@@ -31,9 +31,10 @@ pub(crate) async fn load_world(ctx: &DaemonContext) -> SkinWorld {
     world.status = Some(own.status);
     world.records_held = ctx.friend_stores.own_records.get()
         == rekindle_transport::operations::friend::OwnRecordsStage::Held;
-    match super::serve::resolved(ctx).await {
-        Ok(skin) => world.skin = Some(skin),
-        Err(_) => tracing::warn!("skin signals: skin choice unread"),
+    if let Ok(skin) = super::serve::resolved(ctx).await {
+        world.skin = Some(skin);
+    } else {
+        tracing::warn!("skin signals: skin choice unread");
     }
     let (Ok(db), Ok(owner)) = (ctx.require_db(), ctx.require_owner()) else {
         return world;
