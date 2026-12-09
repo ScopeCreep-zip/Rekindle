@@ -39,7 +39,7 @@ popup MainMenuPopup
         TabServerButton Tab(Servers) target [0, 0, 110, 21] art [0, 0, 110, 25] Short
       TabDownloadText ViewTitle(Files) label "Downloads"
         TabDownloadButton Tab(Files)
-      TabDownloadText.Communities Tab(Communities) label "Communities" words [31, 78] style 11px 400 var(--color-xfire-menubar-text) Centre box [31, 0, 68, 21] target [0, 0, 110, 16] art [0, 0, 110, 16] Short
+      TabDownloadText.Communities Tab(Communities) label "Communities" words [31, 79] style 11px 400 var(--color-xfire-menubar-text) Centre box [31, 0, 68, 21] target [0, 0, 110, 16] art [0, 0, 110, 16] Short
         TabDownloadButton.Communities Part
     ButtonArea ButtonBar
       FriendsButtons ButtonRow(Friends)

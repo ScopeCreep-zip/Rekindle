@@ -168,12 +168,11 @@ pub fn place(manifest: &mut SkinManifest, package: &Package<'_>) -> Result<Made,
         crate::skin_tree::community_row::row(main);
         crate::skin_tree::cover::glyphs(main, package)?;
         crate::skin_tree::label_style::worded(main, package)?;
-        crate::skin_tree::words_span::serve(main, package)?;
     }
     let mut measured = crate::skin_tree::disabled::Measured::default();
     // The pack's Xfire-mark images, from every window before any is branded.
     let marks = crate::skin_tree::brand::Marks::of(manifest.windows.values(), package);
-    for layout in manifest.windows.values_mut() {
+    for (&window, layout) in &mut manifest.windows {
         crate::skin_tree::titles::menus(layout, package)?;
         // The mark baked into the art under a branded box, filled before
         // the brand pass drops the logo's own art over it.
@@ -188,6 +187,9 @@ pub fn place(manifest: &mut SkinManifest, package: &Package<'_>) -> Result<Made,
         crate::skin_tree::text_box::lay(layout);
         crate::skin_tree::place_hold::serve(layout);
         crate::skin_tree::inset::fields(layout);
+        if window == rekindle_types::dto::skin::SkinWindow::Main {
+            crate::skin_tree::words_span::serve(layout, package)?;
+        }
         crate::skin_tree::target::nodes(layout);
         crate::skin_tree::disabled::nodes(layout, package, &mut measured)?;
     }
