@@ -196,9 +196,6 @@
 # Cut-short words read in full on keyboard focus (plan SK14): on their own
 # ground, the cover's pair (accent.text on bg.secondary).
 '.skin-tree [data-skin-node]:not([data-skin-role^="tab:"]):is(:focus-visible, :has(:focus-visible)) > .skin-node-label .skin-node-label-text' = { on = ["--color-xfire-bg-secondary"] }
-# The title strip's Rekindle mark (plan BR): its word in titlebar.text on the
-# strip, as `.xfire-titlebar-text`.
-'.xfire-titlebar-logo' = { on = ["--color-xfire-titlebar-start", "--color-xfire-titlebar-end"] }
 '.skin-name-edit' = { on = ["--color-xfire-bg-input"] }
 '.skin-status-edit' = { on = ["--color-xfire-bg-status"] }
 '.skin-status-edit::placeholder' = { on = ["--color-xfire-bg-status"] }

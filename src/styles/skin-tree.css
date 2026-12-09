@@ -314,23 +314,79 @@
     height: 100%;
     padding: 1px;
   }
-  /* The Rekindle mark (plan BR) keeps its own colours; its word takes the
-   * label's colour (accent.text on the cover's bg.secondary, a checked
-   * pair), so it reads on a light skin as on a dark one. */
-  .skin-node-glyph-brand [id="rk-word"] {
-    fill: currentcolor;
+  /* The Rekindle mark (plan BR, item 12a) draws its shape in the pack's
+   * colours: each placement's `mark.*` tones, measured by the Host from the
+   * logo art the mark replaces (`import/mark_palette.rs`), set the drawing's
+   * `--mark-*` tones, which its stops and word take (`BrandGlyphs.tsx`).
+   * A logo in the buddy list is `main`; in a conversation, room or
+   * Community window `chat`; in a popup `popup`; on a renamed menu title
+   * `menu`; in the title strip `title`. The word is logotype, outside WCAG
+   * 1.4.3's contrast minimum. */
+  .skin-node-glyph-brand {
+    --mark-start: var(--color-xfire-mark-main-start);
+    --mark-mid: var(--color-xfire-mark-main-mid);
+    --mark-end: var(--color-xfire-mark-main-end);
+    --mark-highlight: var(--color-xfire-mark-main-highlight);
+    --mark-shadow: var(--color-xfire-mark-main-shadow);
+    --mark-word: var(--color-xfire-mark-main-word);
   }
-  /* The title strip's logo (plan BR) draws the mark in its served box; its
-   * word takes the strip's text colour (titlebar.text on the strip, the
-   * pair the title text already uses). The drawing takes no press, so a
-   * press lands on the drag region itself (Tauri drags only from it). */
-  .xfire-titlebar-logo {
-    color: var(--color-xfire-titlebar-text);
+  :where(:root:is([data-window="chat"], [data-window="group-chat"], [data-window="community"]))
+    .skin-node-glyph-brand {
+    --mark-start: var(--color-xfire-mark-chat-start);
+    --mark-mid: var(--color-xfire-mark-chat-mid);
+    --mark-end: var(--color-xfire-mark-chat-end);
+    --mark-highlight: var(--color-xfire-mark-chat-highlight);
+    --mark-shadow: var(--color-xfire-mark-chat-shadow);
+    --mark-word: var(--color-xfire-mark-chat-word);
   }
+  :where(:root[data-window="popup"]) .skin-node-glyph-brand {
+    --mark-start: var(--color-xfire-mark-popup-start);
+    --mark-mid: var(--color-xfire-mark-popup-mid);
+    --mark-end: var(--color-xfire-mark-popup-end);
+    --mark-highlight: var(--color-xfire-mark-popup-highlight);
+    --mark-shadow: var(--color-xfire-mark-popup-shadow);
+    --mark-word: var(--color-xfire-mark-popup-word);
+  }
+  [data-skin-role="menuTitle"] .skin-node-glyph-brand {
+    --mark-start: var(--color-xfire-mark-menu-start);
+    --mark-mid: var(--color-xfire-mark-menu-mid);
+    --mark-end: var(--color-xfire-mark-menu-end);
+    --mark-highlight: var(--color-xfire-mark-menu-highlight);
+    --mark-shadow: var(--color-xfire-mark-menu-shadow);
+    --mark-word: var(--color-xfire-mark-menu-word);
+  }
+  /* The title strip's logo (plan BR) draws the mark in its served box. The
+   * drawing takes no press, so a press lands on the drag region itself
+   * (Tauri drags only from it). */
   .xfire-titlebar-logo > .skin-node-glyph-brand {
+    --mark-start: var(--color-xfire-mark-title-start);
+    --mark-mid: var(--color-xfire-mark-title-mid);
+    --mark-end: var(--color-xfire-mark-title-end);
+    --mark-highlight: var(--color-xfire-mark-title-highlight);
+    --mark-shadow: var(--color-xfire-mark-title-shadow);
+    --mark-word: var(--color-xfire-mark-title-word);
+
     display: block;
     padding: 0;
     pointer-events: none;
+  }
+  .skin-node-glyph-brand .rk-tone-start {
+    stop-color: var(--mark-start);
+  }
+  .skin-node-glyph-brand .rk-tone-mid {
+    stop-color: var(--mark-mid);
+  }
+  .skin-node-glyph-brand .rk-tone-end {
+    stop-color: var(--mark-end);
+  }
+  .skin-node-glyph-brand .rk-tone-highlight {
+    stop-color: var(--mark-highlight);
+  }
+  .skin-node-glyph-brand .rk-tone-shadow {
+    stop-color: var(--mark-shadow);
+  }
+  .skin-node-glyph-brand .rk-word {
+    fill: var(--mark-word);
   }
 
   .skin-node-label-text {
