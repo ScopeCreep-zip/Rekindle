@@ -2,7 +2,8 @@ import { browser } from "@wdio/globals";
 import { rightMenu } from "../../src/components/skin-tree/nodeQueries.ts";
 import type { ShellNode } from "../../src/ipc/commands/dto_skin_tree";
 import { gone, present, press, shown } from "../walk/helpers.ts";
-import { type PackBrand, servedBrandShell, windowBrandFindings } from "./brand_marks.ts";
+import { servedBrandShell, windowBrandFindings } from "./brand_marks.ts";
+import type { PackBrand } from "./brand_pack.ts";
 import { shot } from "./shots.ts";
 
 export async function menuEvidence(

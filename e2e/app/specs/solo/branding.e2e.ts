@@ -23,17 +23,14 @@ import {
 } from "../../../walk/nav.ts";
 import {
   controlsOutOfReach,
-  markNodes,
   marksUnbranded,
-  type PackBrand,
-  packBrand,
-  packPopupNames,
   popupMarkFindings,
   unopenedLaunches,
   windowBrandFindings,
 } from "../../brand_marks.ts";
 import { contextMenuFindings, menuEvidence } from "../../brand_menus.ts";
 import { skinLoadDialogLabels, trayLabels } from "../../brand_native.ts";
+import { markNodes, type PackBrand, packBrand, packPopupNames } from "../../brand_pack.ts";
 import { appWindowKinds, openAuxiliaryWindows, withCallWindow } from "../../brand_windows.ts";
 import { type Peer, startFleet, stopFleet } from "../../fleet.ts";
 import {

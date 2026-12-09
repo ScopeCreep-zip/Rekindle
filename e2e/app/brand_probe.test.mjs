@@ -1,11 +1,23 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { JSDOM } from "jsdom";
 import { imageDigest } from "./brand_digest.ts";
+import { packBrand } from "./brand_pack.ts";
 import { inspectFrameBrand } from "./brand_probe.ts";
+import { BUILTIN_DIR, members } from "./skin-pack.ts";
 
 test("a Community frame serving original pack art fails the branding probe", () => {
-  const digest = imageDigest(Buffer.from("original frame logo"));
+  const file = "xfire-classic.rkskin";
+  const zip = members(readFileSync(`${BUILTIN_DIR}/${file}`), file);
+  const manifest = JSON.parse(zip.get("manifest.json").toString("utf8"));
+  const titleBar = manifest.windows.chat.tree.root.find((node) => node.role.kind === "titleBar");
+  const authored = titleBar.children.find((node) => node.id === "TheChatX");
+  const digest = imageDigest(zip.get(authored.art.normal.middle.image));
+  const brand = packBrand("xfire-classic");
+  const ids = brand.expected("community");
+  assert.ok(ids.includes(authored.id));
+  assert.ok(brand.forbidden.includes(digest));
   const url = `skin://localhost/package/${digest}.png`;
   const dom = new JSDOM(`<main data-skin-frame="community">
     <div data-skin-node="TheChatX" style='background-image:url("${url}")'></div>
@@ -28,7 +40,7 @@ test("a Community frame serving original pack art fails the branding probe", () 
   const probe = Function(...Object.keys(globals), `return (${inspectFrameBrand.toString()})`);
   try {
     const inspect = probe(...Object.values(globals));
-    const { findings } = inspect(["TheChatX"], [digest]);
+    const { findings } = inspect(ids, brand.forbidden);
     assert.ok(findings.includes("TheChatX draws no visible Rekindle mark"));
     assert.ok(findings.includes(`TheChatX paints original pack branding (${digest})`));
     assert.ok(findings.includes(`img paints original pack branding (${digest})`));
@@ -38,11 +50,11 @@ test("a Community frame serving original pack art fails the branding probe", () 
     logo.innerHTML =
       '<span class="skin-node-label"><svg class="skin-node-glyph-brand"></svg></span>';
     win.document.querySelector("img").remove();
-    assert.deepEqual(inspect(["TheChatX"], [digest]), { findings: [], glyphs: [0] });
+    assert.deepEqual(inspect(ids, brand.forbidden), { findings: [], glyphs: [0] });
     const requirements = { nodes: ["TheChatX"], titleStrip: false };
     logo.remove();
     assert.ok(
-      inspect(["TheChatX"], [digest], "body", requirements).findings.includes(
+      inspect(ids, brand.forbidden, "body", requirements).findings.includes(
         "authored mark node TheChatX is missing or hidden"
       )
     );
