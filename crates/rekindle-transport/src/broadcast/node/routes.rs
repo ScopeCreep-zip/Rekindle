@@ -24,9 +24,9 @@ impl TransportNode {
         self.ports
             .routes
             .import(route_blob)
-            .map_err(|error| TransportError::RouteImportFailed {
-                peer: String::new(),
-                reason: error.to_string(),
+            .map_err(|_| TransportError::RouteImportFailed {
+                peer: "the peer".into(),
+                reason: "invalid or unavailable route".into(),
             })
     }
 
@@ -42,7 +42,7 @@ impl TransportNode {
             .messages
             .send(&target, self.config.safety.for_class(class), payload)
             .await
-            .map_err(|error| crate::broadcast::send::send_failure(&target, error))
+            .map_err(|error| crate::broadcast::send::send_failure(&error))
     }
 }
 

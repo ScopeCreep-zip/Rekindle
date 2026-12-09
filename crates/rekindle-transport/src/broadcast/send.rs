@@ -14,17 +14,38 @@ use crate::crypto::envelope::{sign_payload, Addressing};
 use crate::error::{Result, TransportError};
 use crate::frame::{self, TypeId};
 
-/// Map a dispatch error after the bounded port has handled the local import.
-pub(crate) fn send_failure(target: &PeerTarget, e: PortError) -> TransportError {
-    let target = target.as_str().to_string();
-    match e {
-        PortError::RouteUnusable(reason) => TransportError::RouteUnusable { target, reason },
-        PortError::Timeout(reason) => TransportError::Timeout { target, reason },
-        PortError::Unreachable(reason) => TransportError::TryAgain { target, reason },
-        PortError::Send(reason) | PortError::Routing(reason) => {
-            TransportError::SendFailed { target, reason }
+/// Classify a dispatch failure using messages safe for logs and callers.
+/// The port's source errors can contain private route identifiers.
+pub(crate) fn send_failure(error: &PortError) -> TransportError {
+    let target = "the peer".to_owned();
+    match error {
+        PortError::RouteUnusable(_) => TransportError::RouteUnusable {
+            target,
+            reason: "no connection".into(),
+        },
+        PortError::Timeout(_) => TransportError::Timeout {
+            target,
+            reason: "outcome unknown".into(),
+        },
+        PortError::Unreachable(_) => TransportError::TryAgain {
+            target,
+            reason: "dispatch temporarily unavailable".into(),
+        },
+        PortError::Routing(_) | PortError::Send(_) | PortError::LocalRouteLost(_) => {
+            TransportError::SendFailed {
+                target,
+                reason: "dispatch rejected".into(),
+            }
         }
-        other => other.into(),
+        PortError::MessageTooLarge { len, max } => TransportError::PayloadTooLarge {
+            size: *len,
+            max: *max,
+        },
+        PortError::Closed => TransportError::NotStarted,
+        _ => TransportError::SendFailed {
+            target,
+            reason: "dispatch failed".into(),
+        },
     }
 }
 
@@ -71,7 +92,7 @@ impl Sender {
         self.messages
             .send(target, profile, message)
             .await
-            .map_err(|e| send_failure(target, e))
+            .map_err(|error| send_failure(&error))
     }
 }
 
@@ -134,7 +155,7 @@ impl AppCaller {
                 frame_bytes,
             )
             .await
-            .map_err(|e| send_failure(target, e))?;
+            .map_err(|error| send_failure(&error))?;
 
         debug!(
             type_id = type_id as u8,
@@ -163,7 +184,7 @@ impl AppCaller {
         self.messages
             .call(target, profile, message)
             .await
-            .map_err(|e| send_failure(target, e))
+            .map_err(|error| send_failure(&error))
     }
 
     /// `app_call` a bare, unframed Cap'n Proto `CommunityEnvelope`.
@@ -217,7 +238,7 @@ impl AppCaller {
                         reason,
                     );
                 }
-                send_failure(target, e)
+                send_failure(&e)
             })?;
 
         debug!(
@@ -255,6 +276,10 @@ impl AppCaller {
                 data,
             )
             .await
-            .map_err(|e| send_failure(&target, e))
+            .map_err(|error| send_failure(&error))
     }
 }
+
+#[cfg(test)]
+#[path = "send_tests.rs"]
+mod tests;
