@@ -51,6 +51,13 @@ ignore = [
     # identically. No Rekindle crate uses pin_project!; async-lock rwlock/raw.rs, the one dependency
     # using project_replace with PinnedDrop, puts them on separate types.
     { crate = "pin-project-lite@0.2.17", reason = "Veilid's locked version (veilid-core 0.5.8 and fork e1158844 pin 0.2.17; kept as Veilid ships it). Yanked 2026-12-02 with every release to 0.2.18 when 0.2.19's macro began rejecting invalid pin_project! input; no advisory; valid input expands identically. No Rekindle crate uses pin_project!, and the one dependency using project_replace with PinnedDrop (async-lock rwlock/raw.rs) puts them on separate types. Review by 2027-03-01" },
+    # serde, serde_core and serde_derive 1.0.229: yanked 2026-12-08, no advisory and no yank message.
+    # 1.0.230 (the same day) removes an #[automatically_derived] attribute from the inherent impls the
+    # derive emits and aligns serde's rust-version with serde_derive's; neither changes what a derive
+    # serialises. The workspace builds without warnings on the pinned toolchain with 1.0.229.
+    { crate = "serde@1.0.229", reason = "Veilid's locked version (veilid-core 0.5.8 pins 1.0.229; kept as Veilid ships it). Yanked 2026-12-08 for derive attribute and rust-version metadata fixed in 1.0.230; no behaviour change for serialised data (review when Veilid's lock moves, or by 2027-02-20)" },
+    { crate = "serde_core@1.0.229", reason = "Veilid's locked version; serde 1.0.229 requires serde_core =1.0.229. Yanked with serde 1.0.229 on 2026-12-08 (review with serde)" },
+    { crate = "serde_derive@1.0.229", reason = "Veilid's locked version; yanked with serde 1.0.229 on 2026-12-08; 1.0.230 drops #[automatically_derived] from derived inherent impls (review with serde)" },
     # lru 0.7.8 (via reed-solomon-erasure 6.0.0, the latest release, which
     # pins lru ^0.7.8 <- rekindle-video FEC, in the desktop app). Advisory:
     # `LruCache::pop()` is not panic-safe; UB needs a key whose `Drop`

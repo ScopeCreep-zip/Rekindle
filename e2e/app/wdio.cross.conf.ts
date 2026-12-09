@@ -21,8 +21,13 @@ export const config: WebdriverIO.Config = {
     {
       // X11 on Linux, as the device specs run: a Wayland compositor gives a
       // window the test opens no system focus, and the direct chats send
-      // read receipts only from a focused window. No effect on macOS.
-      [APP_CAPABILITY]: { window: "login", display: "x11" } satisfies AppCapability,
+      // read receipts only from a focused window. On macOS the launcher
+      // hands the app the front (`foreground`).
+      [APP_CAPABILITY]: {
+        window: "login",
+        display: "x11",
+        foreground: true,
+      } satisfies AppCapability,
     } as WebdriverIO.Capabilities,
   ],
 };
