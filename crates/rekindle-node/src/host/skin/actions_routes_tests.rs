@@ -63,8 +63,9 @@ fn every_built_in_skin_routes_its_notifications_control_to_the_inbox() {
         if pack.id == "symbiosis" {
             assert_eq!(own.as_deref(), Some("ButtonNotificationsTab"));
         }
-        assert!(
-            item.is_some() != own.is_some(),
+        assert_ne!(
+            item.is_some(),
+            own.is_some(),
             "{}: the inbox needs exactly one owner (menu {}, pack {:?})",
             pack.id,
             item.is_some(),

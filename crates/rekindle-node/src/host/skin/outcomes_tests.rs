@@ -108,7 +108,7 @@ fn every_rows_outcome_is_what_the_action_table_answers() {
             }
             Ok(Mapped::Run(SkinRun::NotBuiltYet { message, .. })) => {
                 assert_eq!(declared, O::ShowsRefusal, "{action:?}");
-                assert!(!message.is_empty());
+                assert_ne!(message, "");
             }
             Ok(Mapped::Run(other)) => panic!("{action:?}: {other:?}"),
             Ok(Mapped::Request(_)) => assert!(
