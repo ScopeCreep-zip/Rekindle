@@ -29,10 +29,6 @@ const PACKS = [
   "total-chaos",
   "xfire-classic",
 ];
-/** The window whose frame a pack's community window wears (SKW1): its chat
- *  window's, or its buddy list's where the pack ships no chat window (Total
- *  Chaos, whose group chat has no pack frame either: a known finding). */
-const FRAME_SOURCE: Record<string, "chat" | "buddy-list"> = { "total-chaos": "buddy-list" };
 const GROUP = `Art Squad ${Date.now() % 100000}`;
 const COMMUNITY = `Art Hall ${Date.now() % 100000}`;
 
@@ -103,17 +99,12 @@ describe("skinned windows keep their pack art (SB1)", function () {
       // the pack's frame, the one its chat window draws (today the pack's
       // ChatWindow is every chat-like window's source): the same title strip,
       // window buttons and menus with the same art, and never a default title bar.
-      const from = FRAME_SOURCE[file] ?? "chat";
+      // Every pack ships a chat window, so every pack is held to the same rule.
+      const from = "chat";
       const source = frames[from];
       expect(source.nodes.length).toBeGreaterThan(0);
       expect(source.defaultTitlebar).toBe(false);
-      // A pack with no chat window draws no chat frame for its group chat
-      // (logged, not compared); its community window still wears its frame.
-      const compared = from === "chat" ? ["group-chat", "community"] : ["community"];
-      if (from !== "chat")
-        console.log(
-          `[frame] ${file}: no pack chat window; the community window is compared to the buddy list's frame, the group chat not`
-        );
+      const compared = ["group-chat", "community"];
       // Evidence first (lead): for every node whose art differs from the
       // source's, what each window serves on it, the buddy list included
       // (is the art another window's, or another state's?).
