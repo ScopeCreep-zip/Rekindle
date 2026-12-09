@@ -12,7 +12,7 @@ import {
   WAIT_MS,
   waitUntil,
 } from "../../../walk/helpers.ts";
-import { BUDDY, LOGIN, openSettings, SETTINGS } from "../../../walk/nav.ts";
+import { BUDDY, LOGIN, openAddFriend, openSettings, SETTINGS } from "../../../walk/nav.ts";
 import {
   controlsOutOfReach,
   markNodes,
@@ -319,11 +319,7 @@ async function dialogFindings(file: string, brand: PackBrand): Promise<string[]>
   await friendsView(browser);
   const dialog = '[role="dialog"]';
   // Shared Modal and the app-wide shortcuts dialog both portal outside the frame.
-  const addFriend = await shown(
-    browser,
-    '[aria-label="Add Friend"], [data-skin-action="addFriend"]'
-  );
-  await press(browser, addFriend);
+  await openAddFriend(browser);
   await shown(browser, dialog);
   await shot(`${file}-add-friend-dialog`);
   findings.push(...(await windowBrandFindings(brand, { scope: dialog })));
