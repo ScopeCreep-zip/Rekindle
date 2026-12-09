@@ -65,6 +65,38 @@
     opacity: 0.7;
   }
 
+  .community-member-menu {
+    box-sizing: border-box;
+    min-inline-size: min(9rem, var(--kb-popper-content-available-width, calc(100vw - 8px)));
+    max-inline-size: var(--kb-popper-content-available-width, calc(100vw - 8px));
+    max-block-size: var(--kb-popper-content-available-height, calc(100dvh - 8px));
+    overflow: auto;
+    font-family: var(--font-family-xfire);
+  }
+
+  .community-member-menu .context-menu-item {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-block-size: 24px;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
+  .community-submenu-arrow {
+    margin-inline-start: auto;
+  }
+
+  .member-role-choice {
+    min-block-size: 24px;
+    overflow-wrap: anywhere;
+  }
+
+  .member-role-choice:focus-within {
+    outline: 2px solid var(--color-xfire-focus-outline);
+    outline-offset: -2px;
+  }
+
   /* Toast notifications */
   .toast-container {
     display: flex;

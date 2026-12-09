@@ -731,6 +731,7 @@
 '.skin-status-edit:focus-visible' = { on = ["--color-xfire-bg-status", "--color-xfire-bg-dark"] }
 '.form-input' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
 '.form-select' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel"] }
+'.member-role-choice:focus-within' = { on = ["--color-xfire-bg-panel"] }
 # Settings' drop-down (plan ST1): the trigger's outline on the Settings
 # grounds, and the inset ring of the focused row, which is the highlighted
 # (accent) row.

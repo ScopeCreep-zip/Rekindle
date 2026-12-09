@@ -67,6 +67,8 @@ const MemberList: Component<MemberListProps> = (props) => {
   const [searchQuery, setSearchQuery] = createSignal("");
   const [openProfileFor, setOpenProfileFor] = createSignal<string | null>(null);
   const [editingProfile, setEditingProfile] = createSignal(false);
+  const [menuPadding, setMenuPadding] = createSignal(4);
+  let memberList: HTMLDivElement;
 
   // "Edit profile" in our popout: the popout closes and the editor opens in
   // its own dialog. Focus goes to our row (the popout's trigger) first, so
@@ -74,11 +76,15 @@ const MemberList: Component<MemberListProps> = (props) => {
   // (WCAG 2.4.3), not to the vanished popout button.
   function editOwnProfile(pseudonymKey: string): void {
     setOpenProfileFor(null);
+    focusMemberRow(pseudonymKey);
+    setEditingProfile(true);
+  }
+
+  function focusMemberRow(pseudonymKey: string): void {
     const row = document.querySelector<HTMLElement>(
       `.member-item[data-pseudonym="${CSS.escape(pseudonymKey)}"]`
     );
     if (row) focusAs(row, keyboardLast());
-    setEditingProfile(true);
   }
   const [blocked, setBlocked] = createSignal<Set<string>>(new Set());
   const onScreen = useMembersOnScreen(() => props.communityId);
@@ -175,34 +181,55 @@ const MemberList: Component<MemberListProps> = (props) => {
     // re-reads, so the menu follows the verdicts as they change.
     const mod = () => member.moderation;
     const voiceChannelId = () => memberVoiceChannelId(member);
+    let openRolesAfterClose = false;
 
     return (
       <ContextMenu.Portal>
-        <ContextMenu.Content class="context-menu">
+        <ContextMenu.Content
+          class="context-menu community-member-menu"
+          aria-label="Member actions"
+          onCloseAutoFocus={(event) => {
+            if (!openRolesAfterClose) return;
+            openRolesAfterClose = false;
+            event.preventDefault();
+            focusMemberRow(member.pseudonymKey);
+            props.onOpenRoles(member.pseudonymKey);
+          }}
+        >
           {/* Never-hide: drawn always, disabled with this member's reason. */}
           <ContextMenu.Item
             class="context-menu-item"
             data-menu-id="member.roles"
             disabled={mod().manageRoles !== null}
             title={mod().manageRoles ?? undefined}
-            onSelect={() => props.onOpenRoles(member.pseudonymKey)}
+            aria-description={mod().manageRoles ?? undefined}
+            onSelect={() => {
+              openRolesAfterClose = true;
+            }}
           >
             <SkinGlyph name="shield" class="context-menu-icon" />
             Roles…
           </ContextMenu.Item>
 
           {/* Never-hide. */}
-          <ContextMenu.Sub>
+          <ContextMenu.Sub fitViewport overflowPadding={menuPadding()}>
             <ContextMenu.SubTrigger
               class="context-menu-item"
               disabled={mod().timeout !== null}
               title={mod().timeout ?? undefined}
+              aria-description={mod().timeout ?? undefined}
             >
               <SkinGlyph name="timeout" class="context-menu-icon" />
               Timeout
+              <span class="community-submenu-arrow" aria-hidden="true">
+                ›
+              </span>
             </ContextMenu.SubTrigger>
             <ContextMenu.Portal>
-              <ContextMenu.SubContent class="context-menu">
+              <ContextMenu.SubContent
+                class="context-menu community-member-menu"
+                aria-label="Timeout duration"
+              >
                 <For each={TIMEOUT_PRESETS}>
                   {(t) => (
                     <ContextMenu.Item
@@ -355,7 +382,16 @@ const MemberList: Component<MemberListProps> = (props) => {
 
     return (
       <Show when={!isSelf()} fallback={popover()}>
-        <ContextMenu>
+        <ContextMenu
+          fitViewport
+          overflowPadding={menuPadding()}
+          onOpenChange={(open) => {
+            if (open) {
+              const rightInset = window.innerWidth - memberList.getBoundingClientRect().right;
+              setMenuPadding(Math.max(4, Math.ceil(rightInset) + 4));
+            }
+          }}
+        >
           <ContextMenu.Trigger as="div">{popover()}</ContextMenu.Trigger>
           {memberMenu(member)}
         </ContextMenu>
@@ -367,6 +403,7 @@ const MemberList: Component<MemberListProps> = (props) => {
     <div
       class="member-list"
       ref={(list) => {
+        memberList = list;
         rovingList(".member-item")(list);
         onScreen(list);
       }}

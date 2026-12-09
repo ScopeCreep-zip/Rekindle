@@ -468,6 +468,7 @@
 .member-list-header	text	var(--color-xfire-text-dim)	--color-xfire-bg-panel	1.0	false
 .member-list-loading	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
 .member-list-loading	text	var(--color-xfire-text-dim)	--color-xfire-bg-panel	1.0	false
+.member-role-choice:focus-within	boundary	var(--color-xfire-focus-outline)	--color-xfire-bg-panel	1.0	true
 .member-search-input	text	var(--color-xfire-text)	--color-xfire-bg-input	1.0	false
 .mention-popover-reason	text	var(--color-xfire-text-secondary)	--color-xfire-accent 25% over --color-xfire-bg-secondary	1.0	false
 .mention-popover-reason	text	var(--color-xfire-text-secondary)	--color-xfire-bg-secondary	1.0	false

@@ -1,6 +1,7 @@
 import { browser, expect } from "@wdio/globals";
 import {
   byText,
+  gone,
   NET_WAIT_MS,
   press,
   resolveIntent,
@@ -8,7 +9,8 @@ import {
   typeInto,
   waitUntil,
 } from "../../../walk/helpers.ts";
-import { closeModal } from "../../../walk/nav.ts";
+import { closeModal, openSettings } from "../../../walk/nav.ts";
+import { contextMenu } from "../../../walk/rows-community.ts";
 import {
   type Peer,
   peerJoinCommunity,
@@ -17,12 +19,14 @@ import {
   stopFleet,
 } from "../../fleet.ts";
 import {
+  applySkin,
   communitySettings,
   createCommunity,
   createIdentity,
   createInvite,
   newUser,
   openCommunity,
+  skinShown,
 } from "../../journeys.ts";
 import { shot } from "../../shots.ts";
 
@@ -40,8 +44,11 @@ describe("Member roles editor", function () {
   it("opens Roles… on a member and renders grants and revocations from the Host", async () => {
     const user = newUser("role-editor");
     await createIdentity(browser, user);
+    await openSettings(browser, "Appearance");
+    const skin = await applySkin(browser, user, "Total Chaos");
     await createCommunity(browser, user, community);
     await openCommunity(browser, community);
+    await skinShown(browser, skin);
     const invite = await createInvite(browser, user, 1);
     peers = await startFleet(["Bea"]);
     await peerJoinCommunity(peers[0], invite);
@@ -58,6 +65,26 @@ describe("Member roles editor", function () {
     await closeModal(browser);
 
     const row = await shown(browser, rowSelector);
+    await contextMenu(browser, row, "Timeout");
+    const submenu = '[aria-label="Timeout duration"]';
+    await shown(browser, submenu);
+    const fits = await browser.execute((selector) => {
+      const menu = document.querySelector(selector);
+      const rect = menu?.getBoundingClientRect();
+      const rail = document.querySelector(".member-list")?.getBoundingClientRect();
+      return (
+        !!menu && !!rect && !!rail &&
+        rect.left >= 0 && rect.top >= 0 &&
+        rect.right <= rail.right + 1 && rect.bottom <= innerHeight + 1 &&
+        menu.scrollHeight <= menu.clientHeight + 1
+      );
+    }, submenu);
+    await shot("timeout-submenu");
+    expect(fits).toBe(true);
+    await browser.keys("Escape");
+    await browser.keys("Escape");
+    await gone(browser, ".community-member-menu");
+
     await browser.execute((el) => {
       const target = el as HTMLElement;
       const box = target.getBoundingClientRect();
@@ -74,13 +101,31 @@ describe("Member roles editor", function () {
     const rolesItem = await byText(browser, '[data-menu-id="member.roles"]', "Roles…");
     await shot("member-menu-roles");
     await press(browser, rolesItem);
-    const roleOption = await byText(browser, ".settings-role-picker .role-picker-item", role);
     // A seated creator passes validation (decision (53)), Owner included, so
     // the Host offers Owner here: enabled, with no refusal drawn.
     const owner = await byText(browser, ".settings-role-picker .role-picker-item", "Owner");
     expect(await (await owner.$("input")).isEnabled()).toBe(true);
     expect(await owner.$(".settings-hint-inline").isExisting()).toBe(false);
     await shot("roles-editor-open");
+    const search = await shown(browser, '.member-role-editor input[type="search"]');
+    await typeInto(search, "unmatched");
+    await byText(browser, ".settings-role-picker [role=status]", "No matching roles");
+    await shot("roles-no-matches");
+    await typeInto(search, "raid");
+    const roleOption = await byText(browser, ".settings-role-picker .member-role-choice", role);
+    expect(await browser.$$(".member-role-choice")).toHaveLength(1);
+    await search.click();
+    await browser.keys("Tab");
+    await waitUntil(
+      async () =>
+        browser.execute(() => {
+          const choice = document.activeElement?.closest(".member-role-choice");
+          return !!choice && getComputedStyle(choice).outlineStyle === "solid";
+        }),
+      NET_WAIT_MS,
+      "the filtered role did not receive keyboard focus with a visible outline"
+    );
+    await shot("roles-search");
     expect(await (await roleOption.$("input")).isSelected()).toBe(false);
     await (await roleOption.$("input")).click();
     await resolveIntent(browser, { passphrase: user.passphrase });
@@ -92,6 +137,11 @@ describe("Member roles editor", function () {
     await shot("roles-editor-assigned");
 
     await closeModal(browser);
+    await waitUntil(
+      async () => browser.execute((key) => document.activeElement?.getAttribute("data-pseudonym") === key, member),
+      NET_WAIT_MS,
+      "closing the editor did not return focus to its member"
+    );
     await byText(browser, `${rowSelector} .role-tag`, role, NET_WAIT_MS);
     await shot("roster-role-tag");
     await communitySettings(browser, "Members");

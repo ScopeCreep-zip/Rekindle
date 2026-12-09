@@ -1,4 +1,4 @@
-import { type Component, createSignal, createUniqueId, For, Show } from "solid-js";
+import { type Component, createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
 import { handleAssignRole, handleUnassignRole } from "../../../actions/community.actions";
 import {
   type Community,
@@ -16,13 +16,17 @@ interface Props {
 
 const MemberRoleAssignments: Component<Props> = (props) => {
   const label = createUniqueId();
+  const searchLabel = createUniqueId();
+  const [query, setQuery] = createSignal("");
   const [memberKey, setMemberKey] = createSignal(props.initialMember ?? "");
   const [saving, setSaving] = createSignal(false);
   const member = () => props.community.members.find((m) => m.pseudonymKey === memberKey());
-  const roles = () =>
-    props.community.roles
-      .filter((r) => r.id !== EVERYONE_ROLE_ID)
+  const roles = createMemo(() => {
+    const search = query().trim().toLowerCase();
+    return props.community.roles
+      .filter((role) => role.id !== EVERYONE_ROLE_ID && role.name.toLowerCase().includes(search))
       .sort((a, b) => b.position - a.position);
+  });
 
   // The Host projects a verdict for every role except @everyone, unless the
   // whole menu is refused (yourself, a join not finished): then roleChanges
@@ -49,7 +53,10 @@ const MemberRoleAssignments: Component<Props> = (props) => {
         <SettingsSelect
           labelledBy={label}
           value={memberKey()}
-          onChange={setMemberKey}
+          onChange={(key) => {
+            setMemberKey(key);
+            setQuery("");
+          }}
           options={props.community.members.map((m) => ({
             value: m.pseudonymKey,
             label: m.displayName,
@@ -58,34 +65,50 @@ const MemberRoleAssignments: Component<Props> = (props) => {
       </FormField>
       <Show when={member()}>
         {(selected) => (
-          <div class="role-picker-list settings-role-picker">
-            <For each={roles()}>
-              {(role) => {
-                const has = () => selected().roleIds.includes(role.id);
-                const refusal = () => refusalFor(selected(), role);
-                return (
-                  <label class={`role-picker-item ${has() ? "role-picker-item-active" : ""}`}>
-                    <input
-                      type="checkbox"
-                      class="role-picker-checkbox"
-                      checked={has()}
-                      disabled={refusal() !== null}
-                      aria-disabled={saving() || refusal() !== null}
-                      title={refusal() ?? selected().moderation.manageRoles ?? undefined}
-                      aria-description={refusal() ?? selected().moderation.manageRoles ?? undefined}
-                      onClick={(event) => {
-                        event.preventDefault();
-                        void toggle(selected(), role);
-                      }}
-                    />
-                    {role.name}
-                    <Show when={refusal()}>
-                      {(reason) => <span class="settings-hint-inline"> — {reason()}</span>}
-                    </Show>
-                  </label>
-                );
-              }}
-            </For>
+          <div class="member-role-editor">
+            <FormField label="Search roles" controlId={searchLabel}>
+              <input
+                id={searchLabel}
+                class="form-input"
+                type="search"
+                value={query()}
+                onInput={(event) => setQuery(event.currentTarget.value)}
+              />
+            </FormField>
+            <div class="role-picker-list settings-role-picker" aria-busy={saving()}>
+              <For each={roles()} fallback={<p role="status">No matching roles</p>}>
+                {(role) => {
+                  const has = () => selected().roleIds.includes(role.id);
+                  const refusal = () => refusalFor(selected(), role);
+                  return (
+                    <label
+                      class="role-picker-item member-role-choice"
+                      classList={{ "role-picker-item-active": has() }}
+                    >
+                      <input
+                        type="checkbox"
+                        class="role-picker-checkbox"
+                        checked={has()}
+                        disabled={refusal() !== null}
+                        aria-disabled={saving() || refusal() !== null}
+                        title={refusal() ?? selected().moderation.manageRoles ?? undefined}
+                        aria-description={
+                          refusal() ?? selected().moderation.manageRoles ?? undefined
+                        }
+                        onClick={(event) => {
+                          event.preventDefault();
+                          void toggle(selected(), role);
+                        }}
+                      />
+                      {role.name}
+                      <Show when={refusal()}>
+                        {(reason) => <span class="settings-hint-inline"> — {reason()}</span>}
+                      </Show>
+                    </label>
+                  );
+                }}
+              </For>
+            </div>
           </div>
         )}
       </Show>
