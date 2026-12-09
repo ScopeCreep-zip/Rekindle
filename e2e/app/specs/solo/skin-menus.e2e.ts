@@ -25,7 +25,7 @@ async function openPackMenu(menu: "file" | "tool" | "help", node?: string): Prom
 }
 
 async function openCascade(title: string, item: string): Promise<void> {
-  const trigger = await byText(browser, ".menu-submenu-trigger", title);
+  const trigger = await byText(browser, ".menu-cascade", title);
   expect(await trigger.getAttribute("aria-expanded")).toBe("false");
   await press(browser, trigger);
   expect(await trigger.getAttribute("aria-expanded")).toBe("true");
@@ -33,6 +33,9 @@ async function openCascade(title: string, item: string): Promise<void> {
 }
 
 async function closeMenu(): Promise<void> {
+  if (await present(browser, '.menu-cascade[aria-expanded="true"]')) {
+    await browser.keys(Key.Escape);
+  }
   await browser.keys(Key.Escape);
   await gone(browser, ".menu-dropdown");
 }
@@ -58,8 +61,21 @@ describe("classic menu cascades in pack chrome", function () {
     it(`${file}: opens Rekindle and Tools cascades from the chrome`, async () => {
       await showPack(file);
       await openPackMenu("file");
-      await openCascade("Friends", "Add Friend…");
+      await openCascade("Account", "Privacy");
       await shot(`${file}-rekindle-cascade`);
+      // Add Friend has exactly one owner. On packs that draw the button, its
+      // action lives on that control. Otherwise it lives in the Friends cascade.
+      await closeMenu();
+      const authoredAdd = '[data-skin-action="addFriend"]';
+      if (await present(browser, authoredAdd)) {
+        expect(await (await shown(browser, authoredAdd)).isDisplayed()).toBe(true);
+        await openPackMenu("file");
+        expect(await present(browser, '[data-menu-id="file.friends.addFriend"]')).toBe(false);
+      } else {
+        await openPackMenu("file");
+        await openCascade("Friends", "Add Friend…");
+        await shot(`${file}-friends-cascade`);
+      }
       await closeMenu();
       await openPackMenu("tool");
       await openCascade("Skin", "Skins");

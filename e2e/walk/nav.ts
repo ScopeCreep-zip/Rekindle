@@ -196,8 +196,10 @@ export async function menu(b: Browser, trigger: string, item: string): Promise<v
   }
   await shown(b, ".menu-dropdown");
   const cascade = skinned ? CASCADE[`${trigger}:${item}`] : undefined;
-  if (cascade) await press(b, await byText(b, ".menu-submenu-trigger", cascade));
-  const choice = await byText(b, ".menu-dropdown-item", item).catch(async (e: unknown) => {
+  if (cascade) await press(b, await byText(b, ".menu-cascade", cascade));
+  const label =
+    skinned && trigger === "Tools" && item === "Notifications" ? "Alert Preferences" : item;
+  const choice = await byText(b, ".menu-dropdown-item", label).catch(async (e: unknown) => {
     // What opened instead: every open dropdown's items, and the title pressed.
     const open = (await b.execute(() =>
       Array.from(document.querySelectorAll(".menu-dropdown")).map((d) =>

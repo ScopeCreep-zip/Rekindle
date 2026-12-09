@@ -15,6 +15,11 @@ use super::skin_action::{
 use super::skin_menu_node::{live, MenuNode, MenuNodeBase, MenuRadioOption, TargetKind};
 use crate::presence::SessionStatus;
 
+#[path = "skin_menu_main.rs"]
+mod main;
+
+use main::{main_file, main_tools};
+
 /// The window a menu is scoped to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum MenuScope {
@@ -131,14 +136,10 @@ fn help(prefix: &str, pack: &str, site: Option<&PackUrl>) -> Vec<MenuNode> {
     let mut nodes = vec![
         act(
             &format!("{prefix}.contents"),
-            "Contents…",
+            "Documentation",
             A::ShowView(EngineView::Help),
         ),
-        act(
-            &format!("{prefix}.reportBug"),
-            "Report a Bug…",
-            A::ReportBug,
-        ),
+        act(&format!("{prefix}.reportBug"), "Report Bug", A::ReportBug),
     ];
     if let Some(site) = site {
         nodes.push(sep(&format!("{prefix}.sep.site")));
@@ -155,99 +156,6 @@ fn help(prefix: &str, pack: &str, site: Option<&PackUrl>) -> Vec<MenuNode> {
         A::ShowSettings(SkinSettingsTab::About),
     ));
     nodes
-}
-
-/// The buddy list's Rekindle menu (111 "Xfire"): the inbox (Xfire's
-/// Activity Report), the session, and Exit.
-fn main_file() -> Vec<MenuNode> {
-    vec![
-        act("file.notifications", "Notifications", A::OpenNotifications),
-        sep("file.sep.session"),
-        act("file.logOff", "Log Off", A::LogOff),
-        act("file.close", "Close", A::Close),
-        sep("file.sep.exit"),
-        danger(act("file.exit", "Exit", A::Quit)),
-    ]
-}
-
-/// The buddy list's Tools (111): adding people, the rooms Communities
-/// stand in for, Options, the skin choice, and the group call.
-fn main_tools() -> Vec<MenuNode> {
-    vec![
-        on(
-            "tools.addFriend",
-            "Add Friend…",
-            A::AddFriend,
-            TargetKind::Window,
-            Some(Capability::AddFriend),
-        ),
-        act("tools.newChat", "New Chat…", A::NewChat),
-        act("tools.newGroup", "New Group…", A::NewGroup),
-        cascade(
-            "tools.communities",
-            "Communities",
-            vec![
-                act(
-                    "tools.communities.create",
-                    "Create Community…",
-                    A::CreateCommunity,
-                ),
-                act(
-                    "tools.communities.join",
-                    "Join Community…",
-                    A::JoinCommunity,
-                ),
-            ],
-        ),
-        sep("tools.sep.options"),
-        act(
-            "tools.options",
-            "Options…",
-            A::ShowSettings(SkinSettingsTab::Application),
-        ),
-        act(
-            "tools.profile",
-            "Profile…",
-            A::ShowSettings(SkinSettingsTab::Profile),
-        ),
-        act(
-            "tools.privacy",
-            "Privacy…",
-            A::ShowSettings(SkinSettingsTab::Privacy),
-        ),
-        act(
-            "tools.audio",
-            "Audio…",
-            A::ShowSettings(SkinSettingsTab::Audio),
-        ),
-        sep("tools.sep.skin"),
-        cascade(
-            "tools.skin",
-            "Skin",
-            vec![
-                MenuNode::RadioGroup {
-                    id: live::SKIN.to_owned(),
-                    label: "Skin".to_owned(),
-                    selected: None,
-                    options: Vec::new(),
-                    refusal: None,
-                },
-                sep("tools.skin.sep.manage"),
-                act(
-                    "tools.skin.manage",
-                    "Manage Skins…",
-                    A::ShowSettings(SkinSettingsTab::Appearance),
-                ),
-            ],
-        ),
-        sep("tools.sep.calls"),
-        act(
-            "tools.groupCall",
-            "Start Group Call…",
-            A::HostGroupVoiceChat,
-        ),
-        act("tools.shortcuts", "Keyboard Shortcuts", A::ShowShortcuts),
-    ]
 }
 
 /// A conversation's session menu (1233 "XFire"): its log, then the
