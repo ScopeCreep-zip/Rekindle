@@ -33,12 +33,8 @@ import {
   windowBrandFindings,
 } from "../../brand_marks.ts";
 import { contextMenuFindings, menuEvidence } from "../../brand_menus.ts";
-import {
-  appWindowKinds,
-  openAuxiliaryWindows,
-  trayLabels,
-  withCallWindow,
-} from "../../brand_windows.ts";
+import { skinLoadDialogLabels, trayLabels } from "../../brand_native.ts";
+import { appWindowKinds, openAuxiliaryWindows, withCallWindow } from "../../brand_windows.ts";
 import { type Peer, startFleet, stopFleet } from "../../fleet.ts";
 import {
   applySkin,
@@ -452,6 +448,10 @@ describe("no Xfire branding where the user sees", function () {
     expect(labels).toContain("Show Rekindle");
     expect(labels).toContain("Quit Rekindle");
     expect(labels.filter((label) => /xfire/i.test(label))).toEqual([]);
+  });
+
+  it("native skin-load error dialogs use Rekindle branding", () => {
+    expect(skinLoadDialogLabels().filter((label) => /xfire/i.test(label))).toEqual([]);
   });
 
   for (const pack of builtinPacks()) {

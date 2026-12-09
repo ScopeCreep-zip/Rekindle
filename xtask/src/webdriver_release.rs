@@ -46,6 +46,7 @@ const NEEDLES: &[&[u8]] = &[
     b"webdriver-post-skipping-local-permission",
     b"/wdio/hold-governance-ops",
     b"/wdio/release-governance-ops",
+    b"/wdio/native-caption",
 ];
 const AID_PACKAGES: [&str; 5] = [
     HOST,

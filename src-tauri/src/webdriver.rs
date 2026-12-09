@@ -23,7 +23,7 @@ use std::sync::{Arc, OnceLock};
 
 use axum::extract::State;
 use axum::routing::post;
-use axum::{Json, Router};
+use axum::{http::StatusCode, Json, Router};
 use rekindle_db::paths::DataRoot;
 use rekindle_ipc::protocol::{IpcRequest, IpcResponse};
 use rekindle_ipc::{Caller, HostApi};
@@ -65,17 +65,42 @@ pub fn plugin<R: Runtime>() -> TauriPlugin<R> {
         .and_then(|p| p.parse::<u16>().ok())
         .filter(|p| *p != 0)
         .expect("TAURI_WEBDRIVER_PORT must name the walk's loopback port");
-    tauri_plugin_wdio_webdriver::init_with_routes(port, governance_routes)
+    tauri_plugin_wdio_webdriver::init_with_routes(port, test_routes)
 }
 
-fn governance_routes<R: Runtime>(app: AppHandle<R>) -> Router {
+fn test_routes<R: Runtime>(app: AppHandle<R>) -> Router {
     Router::new()
+        .route("/wdio/native-caption", post(native_caption::<R>))
         .route("/wdio/hold-governance-ops", post(hold_governance_ops::<R>))
         .route(
             "/wdio/release-governance-ops",
             post(release_governance_ops::<R>),
         )
         .with_state(app)
+}
+
+#[derive(Deserialize)]
+struct CaptionWindow {
+    label: String,
+}
+
+// The W3C Title command reads document.title. Use the native window on
+// this authenticated test-only route, without returning its caption.
+async fn native_caption<R: Runtime>(
+    State(app): State<AppHandle<R>>,
+    Json(CaptionWindow { label }): Json<CaptionWindow>,
+) -> Result<Json<bool>, StatusCode> {
+    let window = app
+        .get_webview_window(&label)
+        .ok_or(StatusCode::NOT_FOUND)?;
+    let title = window
+        .title()
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(Json(legacy_caption(&title)))
+}
+
+fn legacy_caption(title: &str) -> bool {
+    title.to_ascii_lowercase().contains("xfire")
 }
 
 #[derive(Deserialize)]

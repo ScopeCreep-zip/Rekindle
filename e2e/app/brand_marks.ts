@@ -15,6 +15,7 @@ import { press, sleep, WAIT_MS, waitUntil } from "../walk/helpers.ts";
 import { imageDigest } from "./brand_digest.ts";
 import type { SkinShell } from "../../src/ipc/commands/dto_skin_tree";
 import { inspectFrameBrand, skinActionFindings } from "./brand_probe.ts";
+import { nativeCaptionFindings } from "./brand_windows.ts";
 import { voiceControlFindings, voiceControls } from "./chat_call_controls.ts";
 import { infoviewFindings } from "./infoview_checks.ts";
 import { painted } from "./painted.ts";
@@ -181,6 +182,7 @@ export async function windowBrandFindings(
     }
   );
   if (shell) findings.push(...skinActionFindings(shell));
+  if (scope === "body") findings.push(...(await nativeCaptionFindings()));
   // Use a unique test attribute for the existing single-element pixel probe.
   // Keep its assignment outside the captured window's appearance.
   for (const index of glyphs) {

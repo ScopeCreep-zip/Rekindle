@@ -13,22 +13,6 @@ export function appWindowKinds(): string[] {
   return kinds;
 }
 
-/** The WebDriver session sees webviews. Read the app's native tray constructors. */
-export function trayLabels(): string[] {
-  const source = readFileSync(new URL("../../src-tauri/src/tray.rs", import.meta.url), "utf8");
-  const setup = source.slice(0, source.indexOf("const TRAY_ID:"));
-  const labels = Array.from(
-    setup.matchAll(
-      /MenuItem::with_id\(\s*app,\s*"[^"]+",\s*"([^"]+)"|Submenu::with_items\(\s*app,\s*"([^"]+)"|\.tooltip\("([^"]+)"\)/g
-    ),
-    (m) => m[1] ?? m[2] ?? m[3]
-  );
-  const constructors = setup.match(/MenuItem::with_id\(|Submenu::with_items\(|\.tooltip\(/g);
-  if (!labels.length || labels.length !== constructors?.length)
-    throw new Error("Could not read every native tray label");
-  return labels;
-}
-
 /** The same shell commands used to open these auxiliary windows from the app. */
 function invoke(command: string, args: Record<string, unknown>): Promise<unknown> {
   return browser.execute(
@@ -101,4 +85,21 @@ export async function withCallWindow(
     await switchTo(browser, BUDDY);
     await invoke("end_dm_call", { callId, reason: null });
   }
+}
+
+/** Read the native caption through the test driver's authenticated loopback route. */
+export async function nativeCaptionFindings(): Promise<string[]> {
+  const { port, headers: driverHeaders } = browser.options;
+  if (!port) throw new Error("the WebDriver session has no port");
+  const headers = new Headers(driverHeaders);
+  headers.set("Content-Type", "application/json");
+  const response = await fetch(`http://127.0.0.1:${port}/wdio/native-caption`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ label: await browser.getWindowHandle() }),
+  });
+  if (!response.ok) throw new Error(`native caption probe failed with HTTP ${response.status}`);
+  const legacy: unknown = await response.json();
+  if (typeof legacy !== "boolean") throw new Error("unexpected native caption probe result");
+  return legacy ? ["native caption contains the legacy product name"] : [];
 }
