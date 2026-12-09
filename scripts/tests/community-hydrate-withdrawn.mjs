@@ -23,6 +23,8 @@ const stubs = {
   commands: `
     let failure;
     let snapshot;
+    let history;
+    export function nextHistory(value) { history = value; }
     export function nextSnapshot(value) { snapshot = value; }
     export function resetFailure() { failure = undefined; }
     export function failReads(message) { failure = message; }
@@ -44,7 +46,7 @@ const stubs = {
         },
       }],
       getCommunityMembers: async (community) => community === "readmitted-community" && Array.isArray(snapshot) && !snapshot[0]?.withdrawn ? [] : withdrawn(${JSON.stringify(membersReason)}),
-      getChannelMessages: async () => withdrawn(${JSON.stringify(messagesReason)}),
+      getChannelMessages: async () => history ?? withdrawn(${JSON.stringify(messagesReason)}),
       listExpressions: async () => [],
       listAutoModRules: async () => [],
     };
@@ -74,6 +76,7 @@ let failReads;
 let resetFailure;
 let nextSnapshot;
 let membership;
+let nextHistory;
 
 before(async () => {
   vite = await createServer({
@@ -110,7 +113,7 @@ before(async () => {
     "/src/actions/community/messages.ts"
   ));
   ({ toasts } = await import(`${stubRoot}toasts`));
-  ({ failReads, resetFailure, nextSnapshot } = await import(`${stubRoot}commands`));
+  ({ failReads, resetFailure, nextSnapshot, nextHistory } = await import(`${stubRoot}commands`));
   ({ reduceSubscriptionMembership: membership } = await vite.ssrLoadModule(
     "/src/handlers/community/dispatcher_members.ts"
   ));
@@ -183,4 +186,26 @@ test("readmission replaces the retained row and rejects older hydration", async 
   await hydration;
   assert.equal(communityState.communities[community]?.withdrawn, null);
   assert.equal(communityState.communities[community]?.name, "Readmitted");
+});
+
+test("late live history preserves a newer withdrawal reply", async () => {
+  let resolve;
+  nextHistory(new Promise((done) => { resolve = done; }));
+  const late = loadMessages(channel, 50);
+  nextHistory({ withdrawn: messagesReason });
+  await loadMessages(channel, 50);
+  resolve([]);
+  await late;
+  assert.equal(communityState.withdrawnChannelMessages[channel], messagesReason);
+});
+
+test("late withdrawn history preserves a newer live reply", async () => {
+  let resolve;
+  nextHistory(new Promise((done) => { resolve = done; }));
+  const late = loadMessages(channel, 50);
+  nextHistory([]);
+  await loadMessages(channel, 50);
+  resolve({ withdrawn: messagesReason });
+  await late;
+  assert.equal(communityState.withdrawnChannelMessages[channel], undefined);
 });

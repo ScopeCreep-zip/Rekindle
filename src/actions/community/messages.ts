@@ -105,12 +105,24 @@ export async function handleRetryChannelMessage(
   }
 }
 
+// History reads share an order per channel, including pagination. A late
+// reply must not restore history or a refusal superseded by a newer reply.
+let historyRead = 0;
+const appliedHistoryReads = new Map<string, number>();
+
+function applyHistoryRead(channelId: string, read: number): boolean {
+  if (read < (appliedHistoryReads.get(channelId) ?? 0)) return false;
+  appliedHistoryReads.set(channelId, read);
+  return true;
+}
+
 export async function handleLoadOlderMessages(
   communityId: string,
   channelId: string,
   beforeTimestamp: number,
   limit: number = 50
 ): Promise<boolean> {
+  const read = ++historyRead;
   try {
     const messages = await commands.getOlderChannelMessages(
       communityId,
@@ -119,8 +131,12 @@ export async function handleLoadOlderMessages(
       limit
     );
     if (!Array.isArray(messages)) {
+      if (!applyHistoryRead(channelId, read)) return true;
       markMessagesWithdrawn(channelId, messages.withdrawn);
       return false;
+    }
+    if (communityState.withdrawnChannelMessages[channelId] || !applyHistoryRead(channelId, read)) {
+      return true;
     }
     if (messages.length === 0) return false;
     const mapped = transformMessages(messages);
@@ -140,10 +156,12 @@ function markMessagesWithdrawn(channelId: string, reason: string): void {
 }
 
 export async function handleLoadChannelMessages(channelId: string, limit: number): Promise<void> {
+  const read = ++historyRead;
   try {
     const mark = readMark();
     setCommunityState("channelMessages", channelId, (rows) => rows ?? []);
     const messages = await commands.getChannelMessages(channelId, limit);
+    if (!applyHistoryRead(channelId, read)) return;
     if (!Array.isArray(messages)) {
       markMessagesWithdrawn(channelId, messages.withdrawn);
       return;
@@ -154,6 +172,7 @@ export async function handleLoadChannelMessages(channelId: string, limit: number
       mergeRead(existing ?? [], mapped, (m) => eventAfter(m.serverMessageId, mark))
     );
   } catch {
+    if (read < (appliedHistoryReads.get(channelId) ?? 0)) return;
     console.error("Failed to load channel messages");
     addToast("Failed to load messages", "error");
   }

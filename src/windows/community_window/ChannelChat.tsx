@@ -41,9 +41,13 @@ const ChannelChat: Component<{ vm: CommunityVm }> = (props) => {
       <Show
         when={!vm.joinWithdrawn() && !withdrawn()}
         fallback={
-          <div class="empty-placeholder community-messages-withdrawn" role="status">
-            {withdrawn()}
-          </div>
+          <Show when={withdrawn()}>
+            {(reason) => (
+              <div class="empty-placeholder community-messages-withdrawn" role="status">
+                {reason()}
+              </div>
+            )}
+          </Show>
         }
       >
         <MessageList
