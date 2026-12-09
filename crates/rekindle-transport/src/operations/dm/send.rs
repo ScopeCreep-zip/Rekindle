@@ -317,6 +317,27 @@ pub(super) async fn route_send_datagram(
     Ok(false)
 }
 
+/// Send a chain hint over the held route. Publication discovery runs
+/// beside the stream, so the next hint and the append can proceed.
+pub(super) async fn route_send_hint(
+    host: &dyn FriendHost,
+    to: &str,
+    datagram: &[u8],
+) -> Result<bool, FriendError> {
+    use super::route_health::Refresh;
+    let node = host.node()?;
+    let reason = match route::cached_route(&node, to) {
+        Some((blob, target)) => match node.sender().send_direct(&target, datagram.to_vec()).await {
+            Ok(()) => return Ok(true),
+            Err(error) if error.retryable_dispatch() => Refresh::Failed(blob),
+            Err(error) => return Err(FriendError::Failed(format!("app_message: {error}"))),
+        },
+        None => Refresh::Missing,
+    };
+    super::route_health::refresh_in_background(host, to, reason);
+    Ok(false)
+}
+
 /// `body` framed as the entry `at` of our outbox stream (and chain) to `to`
 /// (plan E2.5): a ratchet message carrying the seqs the peer's `DmAck` names and
 /// `sent_at_ms`, when the entry was written (E2.B F3),

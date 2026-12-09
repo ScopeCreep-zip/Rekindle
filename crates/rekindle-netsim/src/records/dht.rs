@@ -404,6 +404,17 @@ impl DhtBackend for SimDht {
         }
         let span = || self.read_span(key, Some(&[subkey]));
         let _slot = self.network(span, key, &[subkey]).await?;
+        let stall = self
+            .net
+            .inner
+            .lock()
+            .faults
+            .get_stall
+            .get(&(self.node, key.to_owned(), subkey))
+            .copied();
+        if let Some(stall) = stall {
+            tokio::time::sleep(stall).await;
+        }
         let mut inner = self.net.inner.lock();
         #[cfg(test)]
         if force_refresh

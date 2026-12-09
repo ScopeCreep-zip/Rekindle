@@ -20,20 +20,39 @@ pub(crate) fn before_hints(host: &dyn FriendHost, to: &str) {
         if unreachable {
             reachability(host, to, false);
         }
-        let owned = host.owned();
-        let to = to.to_owned();
-        host.scope()
-            .spawn_or_drop("refresh suspected peer publication", async move {
-                let Ok(node) = owned.node() else { return };
-                node.liveness()
-                    .resolve(&to, false, || async {
-                        route::fetch_from_profile(owned.as_ref(), &to)
-                            .await
-                            .is_some()
-                    })
-                    .await;
-            });
+        refresh_in_background(host, to, Refresh::Suspected);
     }
+}
+
+pub(super) enum Refresh {
+    Suspected,
+    Missing,
+    Failed(Vec<u8>),
+}
+
+/// Share the existing single-flight and pacing with inline route resolution.
+pub(super) fn refresh_in_background(host: &dyn FriendHost, to: &str, reason: Refresh) {
+    let owned = host.owned();
+    let to = to.to_owned();
+    host.scope()
+        .spawn_or_drop("refresh peer publication", async move {
+            let Ok(node) = owned.node() else { return };
+            let outcome = node
+                .liveness()
+                .resolve(&to, false, || async {
+                    route::fetch_from_profile(owned.as_ref(), &to)
+                        .await
+                        .is_some_and(
+                            |fresh| !matches!(&reason, Refresh::Failed(blob) if *blob == fresh),
+                        )
+                })
+                .await;
+            if matches!(reason, Refresh::Missing)
+                && matches!(outcome, crate::liveness::resolve::Resolve::Led(false))
+            {
+                crate::operations::relay::probe_friends_for_status(owned.as_ref(), &to).await;
+            }
+        });
 }
 
 /// A send of `kind` to `to` left over the fast path.

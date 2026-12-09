@@ -214,3 +214,35 @@ async fn a_general_route_dead_from_outside_is_rotated_on_evidence() {
         }
     }
 }
+
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_failed_hint_does_not_hold_the_next_hint_or_the_chain_append() {
+    use crate::pair::holds_message;
+    let (sim, nodes) = settled_friends().await;
+    let (ada, bo) = (key(&nodes[0]), key(&nodes[1]));
+    let profile = profile_key(&nodes[0]).await;
+    let reads = || sim.app_gets_at(1, &profile, ROUTE_BLOB);
+    let before = reads();
+    let stall = Duration::from_secs(30);
+    sim.fault(Fault::GetStalls {
+        node: 1,
+        key: profile.clone(),
+        subkey: ROUTE_BLOB,
+        stall,
+    });
+    sim.fault(Fault::SendTryAgainOnce { node: 1 });
+    send(&nodes[1], &ada, "failed hint, durable entry").await;
+    assert!(
+        eventually(&sim, Duration::from_secs(3), || async { reads() > before }).await,
+        "the failed hint started refreshing the profile"
+    );
+    send(&nodes[1], &ada, "next hint").await;
+    assert!(
+        eventually(&sim, Duration::from_secs(8), || async {
+            holds_message(&nodes[0], &bo, "next hint").await
+                && holds_message(&nodes[0], &bo, "failed hint, durable entry").await
+        })
+        .await,
+        "the next hint and the durable entry arrive while the profile read is still stalled"
+    );
+}

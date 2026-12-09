@@ -152,6 +152,18 @@ impl FakeMessages {
     ) -> Result<(), PortError> {
         check_message_len(&message)?;
         self.net.awake(self.node).await;
+        if self
+            .net
+            .inner
+            .lock()
+            .faults
+            .send_try_again
+            .remove(&self.node)
+        {
+            return Err(PortError::Unreachable(
+                "dispatch temporarily unavailable".into(),
+            ));
+        }
         let Some(to) = self.route_owner(target, profile)? else {
             // Dispatched into a released route: lost, and still "sent".
             return Ok(());

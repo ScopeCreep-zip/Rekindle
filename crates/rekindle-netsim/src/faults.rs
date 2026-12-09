@@ -16,6 +16,15 @@ pub use crate::write_faults::{Records, Writes};
 pub enum Fault {
     /// The node's next `calls` DHT calls answer "try again".
     TryAgain { node: usize, calls: u32 },
+    /// The next app message from the node fails before dispatch with TryAgain.
+    SendTryAgainOnce { node: usize },
+    /// Add latency to network gets of one replica value.
+    GetStalls {
+        node: usize,
+        key: String,
+        subkey: u32,
+        stall: std::time::Duration,
+    },
     /// The next selected set answers "try again" before fanout.
     WriteTryAgainOnce { node: usize, of: Writes },
     /// Every DHT call of the node fails (or stops failing): no connection.
@@ -303,6 +312,22 @@ impl Netsim {
         match fault {
             Fault::TryAgain { node, calls } => {
                 self.net.inner.lock().faults.try_again.insert(node, calls);
+            }
+            Fault::SendTryAgainOnce { node } => {
+                self.net.inner.lock().faults.send_try_again.insert(node);
+            }
+            Fault::GetStalls {
+                node,
+                key,
+                subkey,
+                stall,
+            } => {
+                self.net
+                    .inner
+                    .lock()
+                    .faults
+                    .get_stall
+                    .insert((node, key, subkey), stall);
             }
             Fault::WriteTryAgainOnce { node, of } => {
                 let mut inner = self.net.inner.lock();
