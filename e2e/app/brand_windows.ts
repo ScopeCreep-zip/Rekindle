@@ -28,24 +28,19 @@ function invoke(command: string, args: Record<string, unknown>): Promise<unknown
 }
 
 /** Find a newly opened window by the kind its mounted webview reports. */
-export async function reachWindow(kind: string, before: string[]): Promise<string> {
-  let handle = "";
+async function reachWindow(kind: string, before: string[]): Promise<void> {
   await waitUntil(
     async () => {
       for (const candidate of await browser.getWindowHandles()) {
         if (before.includes(candidate)) continue;
         await browser.switchToWindow(candidate);
-        if ((await windowKind()) === kind) {
-          handle = candidate;
-          return true;
-        }
+        if ((await windowKind()) === kind) return true;
       }
       return false;
     },
     NET_WAIT_MS,
     `no mounted ${kind} window`
   );
-  return handle;
 }
 
 export async function openAuxiliaryWindows(publicKey: string): Promise<void> {
