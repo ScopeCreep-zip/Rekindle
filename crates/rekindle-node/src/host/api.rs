@@ -109,13 +109,12 @@ impl super::Host {
         intent_id: rekindle_types::intent::IntentId,
     ) -> bool {
         self.ctx.require_owner().is_ok_and(|identity| {
-            let owner = IntentOwner {
-                conn: None,
-                identity,
-            };
-            self.ctx
-                .intents
-                .holds_review(hold_id, intent_id, &owner, self.ctx.clock.now_ms())
+            let now = self.ctx.clock.now_ms();
+            IntentOwner::buddy_list(identity).iter().any(|owner| {
+                self.ctx
+                    .intents
+                    .holds_review(hold_id, intent_id, owner, now)
+            })
         })
     }
 

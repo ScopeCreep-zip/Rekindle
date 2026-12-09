@@ -192,15 +192,14 @@ pub(crate) fn held_reviews_of(
     ctx.require_owner().map_or_else(
         |_| Vec::new(),
         |identity| {
-            let owner = IntentOwner {
-                conn: None,
-                identity,
-            };
-            ctx.intents
-                .held_reviews(&owner, ctx.clock.now_ms())
-                .into_iter()
+            let now = ctx.clock.now_ms();
+            let mut held: Vec<_> = IntentOwner::buddy_list(identity)
+                .iter()
+                .flat_map(|owner| ctx.intents.held_reviews(owner, now))
                 .map(|(hold_id, review)| HeldReview { review, hold_id })
-                .collect()
+                .collect();
+            held.sort_by_key(|entry| entry.hold_id);
+            held
         },
     )
 }

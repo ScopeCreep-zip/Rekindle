@@ -28,6 +28,26 @@ use rekindle_ipc::{Caller, ConnId};
 pub struct IntentOwner {
     pub conn: Option<ConnId>,
     pub identity: String,
+    pub(super) external_link: bool,
+}
+
+impl IntentOwner {
+    /// System reviews and unsolicited links share a presentation surface,
+    /// but must have independent admission budgets.
+    pub(super) fn buddy(identity: String, external_link: bool) -> Self {
+        Self {
+            conn: None,
+            identity,
+            external_link,
+        }
+    }
+
+    pub(super) fn buddy_list(identity: String) -> [Self; 2] {
+        [
+            Self::buddy(identity.clone(), false),
+            Self::buddy(identity, true),
+        ]
+    }
 }
 
 impl GateOwner for IntentOwner {
@@ -271,6 +291,7 @@ fn identity_of(ctx: &DaemonContext, request: &IpcRequest) -> String {
 fn owner_of(ctx: &DaemonContext, caller: &Caller, request: &IpcRequest) -> IntentOwner {
     IntentOwner {
         conn: Some(caller.conn),
+        external_link: false,
         identity: identity_of(ctx, request),
     }
 }
@@ -280,6 +301,7 @@ fn owner_of(ctx: &DaemonContext, caller: &Caller, request: &IpcRequest) -> Inten
 fn provisional_owner(ctx: &DaemonContext, caller: &Caller) -> IntentOwner {
     IntentOwner {
         conn: Some(caller.conn),
+        external_link: false,
         identity: ctx.require_owner().unwrap_or_default(),
     }
 }

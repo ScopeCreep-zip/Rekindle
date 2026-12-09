@@ -108,3 +108,31 @@ async fn a_changed_selection_publishes_the_replacement_set() {
     assert_eq!(*hold_id, Some(latest[0].hold_id));
     assert_eq!(review.intent_id, latest[0].review.intent_id);
 }
+
+#[tokio::test]
+async fn invite_links_cannot_fill_the_security_review_budget() {
+    let dir = tempfile::tempdir().unwrap();
+    let (host, _, bob) = ann_and_bob(&dir).await;
+    let invite = |token: &str| IpcRequest::FriendAddFromCode {
+        code: format!("rekindle://add/{bob}/VLD0:{}/{token}", "a".repeat(43)),
+        message: String::new(),
+    };
+    let token = || rekindle_secrets::friend_token::mint(&rekindle_utils::OsRandom).to_string();
+    let first = invite(&token());
+    super::deep_link(&host.ctx, first.clone()).await.unwrap();
+    let initial = held_reviews_of(&host.ctx);
+    for _ in 1..16 {
+        super::deep_link(&host.ctx, first.clone()).await.unwrap();
+    }
+    let repeated = held_reviews_of(&host.ctx);
+    assert_eq!(raise(&host, &bob).await, HoldOutcome::Created);
+    assert_eq!(repeated, initial);
+    assert!(host.holds_review(initial[0].hold_id, initial[0].review.intent_id));
+
+    for _ in 1..16 {
+        super::deep_link(&host.ctx, invite(&token())).await.unwrap();
+    }
+    assert!(super::deep_link(&host.ctx, invite(&token())).await.is_err());
+    let another = hex::encode(rekindle_crypto::Identity::generate().public_key_bytes());
+    assert_eq!(raise(&host, &another).await, HoldOutcome::Created);
+}

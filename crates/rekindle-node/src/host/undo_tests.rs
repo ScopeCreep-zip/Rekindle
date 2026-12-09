@@ -4,6 +4,7 @@ use rekindle_types::presence::SessionStatus;
 
 fn owner(conn: u64) -> IntentOwner {
     IntentOwner {
+        external_link: false,
         conn: Some(ConnId::Bus(conn)),
         identity: "me".into(),
     }

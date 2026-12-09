@@ -50,10 +50,7 @@ pub(crate) async fn raise(
     kind: IntentKind,
     same: fn(&IpcRequest, &IpcRequest) -> bool,
 ) -> Result<HoldOutcome, HoldRefused> {
-    let owner = IntentOwner {
-        conn: None,
-        identity: ctx.require_owner().map_err(|_| HoldRefused::Locked)?,
-    };
+    let owner = IntentOwner::buddy(ctx.require_owner().map_err(|_| HoldRefused::Locked)?, false);
     let selection = crate::host::intent_select::select(ctx, &action, kind)
         .await
         .map_err(|e| HoldRefused::Select(format!("{e:?}")))?;
@@ -102,23 +99,54 @@ pub(super) async fn deep_link(ctx: &DaemonContext, request: IpcRequest) -> Resul
     if ctx.require_owner()? != identity {
         return Err(IpcResponse::error(409, "the identity changed"));
     }
-    let owner = IntentOwner {
-        conn: None,
-        identity,
-    };
+    let owner = IntentOwner::buddy(identity, true);
+    let now = ctx.clock.now_ms();
+    if ctx
+        .intents
+        .held_reviews(&owner, now)
+        .iter()
+        .any(|(_, review)| {
+            ctx.intents
+                .held_action(review.intent_id, &owner)
+                .is_some_and(|held| same_link(&held, &request))
+        })
+    {
+        return Ok(());
+    }
     let review = ctx
         .intents
-        .hold(
-            owner,
-            selection,
-            request,
-            None,
-            INTENT_TTL_MS,
-            ctx.clock.now_ms(),
-        )
+        .hold(owner, selection, request, None, INTENT_TTL_MS, now)
         .map_err(|e| super::gate::gate_error(&e))?;
     publish_pending(ctx, review);
     Ok(())
+}
+
+fn same_link(a: &IpcRequest, b: &IpcRequest) -> bool {
+    match (a, b) {
+        (
+            IpcRequest::FriendAddFromCode {
+                code: a,
+                message: am,
+            },
+            IpcRequest::FriendAddFromCode {
+                code: b,
+                message: bm,
+            },
+        ) => a == b && am == bm,
+        (
+            IpcRequest::FriendAddFromInvite { invite: a },
+            IpcRequest::FriendAddFromInvite { invite: b },
+        )
+        | (
+            IpcRequest::Community(CommunityRequest::Lifecycle(LifecycleRequest::CommunityJoin {
+                invite: a,
+            })),
+            IpcRequest::Community(CommunityRequest::Lifecycle(LifecycleRequest::CommunityJoin {
+                invite: b,
+            })),
+        ) => a == b,
+        _ => false,
+    }
 }
 
 fn publish_pending(ctx: &DaemonContext, review: IntentReview) {
