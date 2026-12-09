@@ -70,7 +70,14 @@ async function opensAsBuilt(w: WindowCase, frame?: Frame): Promise<void> {
     // The containers the window draws as its skin lays it maximized: a tree
     // draws none of the app's own bars (`spacingOf`).
     const spacing = spacingOf(w, await skinLayoutOf(browser), false);
-    const found = await checkGeometry(browser, ".app-frame", { spacing, panes: w.panes ?? [], overlapAllow: w.overlapAllow, onScreen: true, focus: { nativeWayland: true, menuShot } });
+    const found = await checkGeometry(browser, ".app-frame", {
+      spacing,
+      panes: w.panes ?? [],
+      overlapAllow: w.overlapAllow,
+      onScreen: true,
+      focus: { menuShot },
+      allowFocusRefusal: true,
+    });
     expect(found).toEqual({});
   } else {
     const focus = await auditFocus(browser, ".app-frame", OVERLAYS, { menuShot });

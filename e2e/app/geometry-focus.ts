@@ -8,9 +8,15 @@ type FocusAudit =
   | { status: "not measurable here"; reason: string };
 
 export interface FocusOptions {
-  nativeWayland?: boolean;
   menuShot?: string;
 }
+
+type AuditDocument = Document & {
+  geometryFocus?: { listeners: AbortController; start: HTMLElement };
+};
+
+const GTK_FOCUS_REFUSAL =
+  /The selected GTK window did not take keyboard focus when presented[^\n]*?(?= when running "|$)/;
 
 /** Use the driver's native keyboard path. Linux presents the selected
  * toplevel and waits for GTK keyboard focus. On Mac the launcher gives the
@@ -21,44 +27,46 @@ export async function auditFocus(
   skip: string[],
   options: FocusOptions = {}
 ): Promise<FocusAudit> {
-  await b.execute(() => {
-    const documentState = document as Document & { geometryTab?: AbortController };
-    const tab = new AbortController();
-    documentState.geometryTab = tab;
-    document.documentElement.removeAttribute("data-geometry-tab");
-    document.addEventListener(
-      "keydown",
-      (event) => {
-        if (event.key === "Tab" && event.isTrusted && document.hasFocus()) {
-          document.documentElement.setAttribute("data-geometry-tab", "");
-        }
-      },
-      { capture: true, signal: tab.signal }
-    );
-    // Focusing an inactive tab for the audit must keep the current panel.
-    const keepTab = (event: Event): void => {
-      if (
-        event.target instanceof Element &&
-        event.target.matches('[role="tab"][aria-selected="false"]')
-      ) {
-        event.stopPropagation();
-      }
-    };
-    document.addEventListener("focus", keepTab, { capture: true, signal: tab.signal });
-    document.addEventListener("focusin", keepTab, { capture: true, signal: tab.signal });
-  });
   try {
+    await b.execute(() => {
+      const listeners = new AbortController();
+      const start = document.createElement("span");
+      // Start before the app's tab order, with a DOM target even when the
+      // selected webview opens with body focus. GTK can use a bare Tab for
+      // widget traversal. The driver's native Tab establishes keyboard modality.
+      start.tabIndex = -1;
+      start.style.position = "fixed";
+      start.style.opacity = "0";
+      (document as AuditDocument).geometryFocus = { listeners, start };
+      document.documentElement.removeAttribute("data-geometry-tab");
+      document.addEventListener(
+        "keydown",
+        (event) => {
+          if (event.key === "Tab" && event.isTrusted && document.hasFocus()) {
+            document.documentElement.setAttribute("data-geometry-tab", "");
+          }
+        },
+        { capture: true, signal: listeners.signal }
+      );
+      // Focusing an inactive tab for the audit must keep the current panel.
+      const keepTab = (event: Event): void => {
+        if (
+          event.target instanceof Element &&
+          event.target.matches('[role="tab"][aria-selected="false"]')
+        ) {
+          event.stopPropagation();
+        }
+      };
+      document.addEventListener("focus", keepTab, { capture: true, signal: listeners.signal });
+      document.addEventListener("focusin", keepTab, { capture: true, signal: listeners.signal });
+      document.body.prepend(start);
+      start.focus({ preventScroll: true });
+    });
     try {
       await b.keys(Key.Tab);
     } catch (error) {
-      if (
-        options.nativeWayland &&
-        String(error).includes(
-          "The selected GTK window did not take keyboard focus when presented"
-        ) &&
-        !(await b.execute(() => document.hasFocus()))
-      ) {
-        const reason = "native Wayland refused keyboard focus; audited on X11 by wdio.conf.ts";
+      const reason = String(error).match(GTK_FOCUS_REFUSAL)?.[0];
+      if (reason && !(await b.execute(() => document.hasFocus()))) {
         console.log(`[focus] not measurable here (${reason})`);
         return { status: "not measurable here", reason };
       }
@@ -74,6 +82,7 @@ export async function auditFocus(
     );
 
     const reading = (await b.execute(`
+      document.geometryFocus.start.remove();
       var __name = function (fn) { return fn; };
       (${geometryLib.toString()})();
       var root = document.querySelector(${JSON.stringify(rootSelector)});
@@ -90,9 +99,10 @@ export async function auditFocus(
     return { status: "measured", ...reading };
   } finally {
     await b.execute(() => {
-      const documentState = document as Document & { geometryTab?: AbortController };
-      documentState.geometryTab?.abort();
-      delete documentState.geometryTab;
+      const documentState = document as AuditDocument;
+      documentState.geometryFocus?.listeners.abort();
+      documentState.geometryFocus?.start.remove();
+      delete documentState.geometryFocus;
       document.documentElement.removeAttribute("data-geometry-tab");
       (document.activeElement as HTMLElement | null)?.blur();
     });

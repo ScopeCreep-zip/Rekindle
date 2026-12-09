@@ -89,6 +89,8 @@ export interface GeometryOptions {
    */
   onScreen?: boolean;
   focus?: FocusOptions;
+  /** Native Wayland's opening-size run has a required X11 companion. */
+  allowFocusRefusal?: boolean;
 }
 
 /** How the window's skin tree sits in it (`treeFit`), or null when it lays none. */
@@ -150,6 +152,7 @@ export async function checkGeometry(b: Browser, rootSelector: string, opts: Geom
   record("composer controls off one centre line", await inPage(b, rootSelector, composerMisaligned, CENTRE_TOLERANCE), []);
   const focus = await auditFocus(b, rootSelector, skip, opts.focus);
   if (focus.status === "measured") record("focus indicators", focus.findings, []);
+  else if (!opts.allowFocusRefusal) found["focus indicators"] = focus.reason;
   record(`titlebar button under ${MIN_TARGET}x${MIN_TARGET}`, await inPage(b, rootSelector, titlebarTargetsSmall, MIN_TARGET), []);
   return found;
 }
