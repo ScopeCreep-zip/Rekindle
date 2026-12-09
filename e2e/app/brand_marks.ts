@@ -78,7 +78,7 @@ export async function windowBrandFindings(
       document.querySelectorAll(".skin-node-glyph-brand")[i]?.setAttribute("data-brand-probe", "");
     }, index);
     try {
-      const ink = await painted(browser, "[data-brand-probe]");
+      const ink = await painted(browser, "[data-brand-probe]", true);
       if (ink.changed === 0) findings.push(`Rekindle glyph ${index + 1} paints no visible ink`);
     } finally {
       await browser.execute(() =>
