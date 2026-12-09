@@ -5,6 +5,8 @@
 
 #[cfg(test)]
 mod accept_forward_tests;
+#[cfg(test)]
+mod transition_race_tests;
 pub(crate) mod activity;
 #[cfg(test)]
 mod activity_tests;

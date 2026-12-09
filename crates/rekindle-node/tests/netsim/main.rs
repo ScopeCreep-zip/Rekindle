@@ -186,6 +186,7 @@ mod stall;
 mod successors;
 mod transfer_resume;
 mod transfers;
+mod transition_races;
 mod udp_blocked;
 mod unproven_unordered_hops;
 mod voice_beats;

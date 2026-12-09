@@ -4,6 +4,7 @@ use rekindle_ipc::protocol::IpcRequest;
 use rekindle_ipc::{Caller, HostApi};
 
 use super::*;
+use crate::host::transition_race_tests::reviewed;
 use crate::host::{claim, Host, HostConfig, HostStores, TransportSource};
 
 /// A host on one simulated node, with an identity unlocked and `peer`
@@ -73,7 +74,12 @@ async fn concurrent_first_sends_create_one_record() {
         .await
         .unwrap()
         .is_none());
-    let (a, b) = tokio::join!(writer(&friends, &peer), writer(&friends, &peer));
+    // Each racer holds the conversation's gate, as every caller must.
+    let gated = || async {
+        let gate = ParticipantGate::lock(&friends, &peer).await;
+        writer(&friends, &gate).await
+    };
+    let (a, b) = tokio::join!(gated(), gated());
     let (a, b) = (a.unwrap(), b.unwrap());
     assert_eq!(a.record_key, b.record_key);
     assert_eq!(usize::from(a.created) + usize::from(b.created), 1);
@@ -103,7 +109,11 @@ async fn a_record_made_offline_is_on_the_network_before_its_key_is_sent() {
         node: 0,
         offline: true,
     });
-    let created = writer(&friends, &peer).await.unwrap();
+    let created = {
+        let gate = ParticipantGate::lock(&friends, &peer).await;
+        writer(&friends, &gate).await
+    }
+    .unwrap();
     assert!(created.created);
     assert!(
         rekindle_transport::operations::dm::stream::publish(&friends, &peer, &created.record_key)
@@ -142,7 +152,11 @@ async fn removing_a_friend_with_no_session_forgets_the_writer_and_makes_none() {
     let peer = hex::encode(rekindle_crypto::Identity::generate().public_key_bytes());
     let (_sim, host) = host_on_sim(&dir, &peer).await;
     let friends = HostFriends::of(&host.ctx);
-    let ours = writer(&friends, &peer).await.unwrap();
+    let ours = {
+        let gate = ParticipantGate::lock(&friends, &peer).await;
+        writer(&friends, &gate).await
+    }
+    .unwrap();
     assert_eq!(saved_writer(&friends, &peer), Some(ours.record_key));
     // The removal itself; the intent gate in front of it is not under test.
     rekindle_transport::operations::friend::remove(&friends, &peer)
@@ -150,7 +164,13 @@ async fn removing_a_friend_with_no_session_forgets_the_writer_and_makes_none() {
         .unwrap();
     assert_eq!(saved_writer(&friends, &peer), None, "the writer went");
     assert!(
-        matches!(writer(&friends, &peer).await, Err(FriendError::NotFound(_))),
+        matches!(
+            {
+                let gate = ParticipantGate::lock(&friends, &peer).await;
+                writer(&friends, &gate).await
+            },
+            Err(FriendError::NotFound(_))
+        ),
         "no record is made for a forgotten friend"
     );
     assert_eq!(saved_writer(&friends, &peer), None, "and none was saved");
@@ -172,17 +192,19 @@ async fn a_removing_friend_gets_no_record() {
         .current()
         .unwrap()
         .call(move |conn| {
-            rekindle_db::repo::friends::set_state(
-                conn,
-                &owner,
-                &p,
-                rekindle_types::friend_store::FriendshipState::Removing,
-            )
+            conn.execute(
+                "UPDATE friends SET friendship_state = 'removing' WHERE owner_key = ?1 AND public_key = ?2",
+                (&owner, &p),
+                )
+                .map(drop)
         })
         .await
         .unwrap();
     assert!(matches!(
-        writer(&friends, &peer).await,
+        {
+            let gate = ParticipantGate::lock(&friends, &peer).await;
+            writer(&friends, &gate).await
+        },
         Err(FriendError::NotFound(_))
     ));
     assert_eq!(saved_writer(&friends, &peer), None, "nothing was saved");
@@ -199,7 +221,11 @@ async fn a_late_forget_keeps_the_writer_of_a_conversation_that_goes_on() {
     let peer = hex::encode(rekindle_crypto::Identity::generate().public_key_bytes());
     let (_sim, host) = host_on_sim(&dir, &peer).await;
     let friends = HostFriends::of(&host.ctx);
-    let ours = writer(&friends, &peer).await.unwrap();
+    let ours = {
+        let gate = ParticipantGate::lock(&friends, &peer).await;
+        writer(&friends, &gate).await
+    }
+    .unwrap();
     forget_ended(&friends, &peer).await;
     assert_eq!(
         saved_writer(&friends, &peer),
@@ -212,12 +238,11 @@ async fn a_late_forget_keeps_the_writer_of_a_conversation_that_goes_on() {
         .current()
         .unwrap()
         .call(move |conn| {
-            rekindle_db::repo::friends::set_state(
-                conn,
-                &owner,
-                &p,
-                rekindle_types::friend_store::FriendshipState::Removing,
-            )
+            conn.execute(
+                "UPDATE friends SET friendship_state = 'removing' WHERE owner_key = ?1 AND public_key = ?2",
+                (&owner, &p),
+                )
+                .map(drop)
         })
         .await
         .unwrap();
@@ -228,8 +253,8 @@ async fn a_late_forget_keeps_the_writer_of_a_conversation_that_goes_on() {
 /// A writer left in the vault after its friend's row went (a crash between
 /// the row's delete and the forget, a forget a locked vault skipped, a
 /// creation whose store failed after the save) is forgotten when the
-/// outbox starts (`sweep`); a friend's writer and a group chain's stay
-/// (finding 3).
+/// outbox starts (`sweep`), as is a left group's; a friend's writer and a
+/// held group chain's stay (finding 3, #113 invariant I4).
 #[tokio::test]
 async fn the_sweep_forgets_only_the_writers_of_ended_conversations() {
     let dir = tempfile::tempdir().unwrap();
@@ -242,17 +267,46 @@ async fn the_sweep_forgets_only_the_writers_of_ended_conversations() {
     db.call(move |conn| rekindle_db::repo::friends::insert_accepted(conn, &owner, &k, "Cy", 2))
         .await
         .unwrap();
-    let left = writer(&friends, &gone).await.unwrap();
-    let friend = writer(&friends, &kept).await.unwrap();
-    let group = hex::encode([7u8; 16]);
+    let left = {
+        let gate = ParticipantGate::lock(&friends, &gone).await;
+        writer(&friends, &gate).await
+    }
+    .unwrap();
+    let friend = {
+        let gate = ParticipantGate::lock(&friends, &kept).await;
+        writer(&friends, &gate).await
+    }
+    .unwrap();
+    // A group we hold, and one we left (its row gone, its writer not).
+    let (group, gone_group) = (hex::encode([7u8; 16]), hex::encode([8u8; 16]));
     {
         let guard = host.ctx.vault.lock();
         let entry = OwnerEntry {
             record_key: left.record_key.clone(),
             keypair: left.writer.clone(),
         };
-        owner_keys::persist_participant_owner(guard.as_ref().unwrap(), &group, &entry).unwrap();
+        for id in [&group, &gone_group] {
+            owner_keys::persist_participant_owner(guard.as_ref().unwrap(), id, &entry).unwrap();
+        }
     }
+    let (owner, held) = (host.ctx.require_owner().unwrap(), group.clone());
+    db.call(move |conn| {
+        rekindle_db::repo::group_dms::insert(
+            conn,
+            &owner,
+            &rekindle_db::repo::group_dms::GroupDmRow {
+                group_id: held,
+                name: "held".into(),
+                roster: Vec::new(),
+                epoch: 0,
+                created_at: 1,
+                origin_peer: None,
+                favourite: false,
+            },
+        )
+    })
+    .await
+    .unwrap();
     let (owner, g) = (host.ctx.require_owner().unwrap(), gone.clone());
     db.call(move |conn| rekindle_db::repo::friends::forget(conn, &owner, &g))
         .await
@@ -276,6 +330,129 @@ async fn the_sweep_forgets_only_the_writers_of_ended_conversations() {
     assert_eq!(
         saved_writer(&friends, &group),
         Some(left.record_key),
-        "the group chain's stays"
+        "the held group chain's stays"
     );
+    assert_eq!(
+        saved_writer(&friends, &gone_group),
+        None,
+        "a left group's went (I4)"
+    );
+}
+
+/// Expiry across a late insert (finding 7 of the third #113 review): a
+/// stale request of ours stored after the expiry read its due requests
+/// (whose gates it then holds) is not expired under no gate. The database
+/// runs its calls in order, so the insert lands between the expiry's read
+/// and its delete every time; the request waits for the next tick.
+#[tokio::test]
+async fn an_expiry_expires_only_the_requests_it_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let peer = hex::encode(rekindle_crypto::Identity::generate().public_key_bytes());
+    let (_sim, host) = host_on_sim(&dir, &peer).await;
+    let friends = HostFriends::of(&host.ctx);
+    let late = hex::encode(rekindle_crypto::Identity::generate().public_key_bytes());
+    let db = host.ctx.db.current().unwrap();
+    let (owner, l) = (host.ctx.require_owner().unwrap(), late.clone());
+    let insert = db.call(move |conn| {
+        rekindle_db::repo::friends::insert_pending_out(conn, &owner, &l, "Late", 1).map(drop)
+    });
+    let (expired, inserted) = tokio::join!(
+        rekindle_transport::operations::friend::expire_stale_requests(&friends),
+        insert
+    );
+    expired.unwrap();
+    inserted.unwrap();
+    let (owner, l) = (host.ctx.require_owner().unwrap(), late.clone());
+    let kept = db
+        .call(move |conn| rekindle_db::repo::friends::is_pending_out(conn, &owner, &l))
+        .await
+        .unwrap();
+    assert!(
+        kept,
+        "the request stored after the read was not expired without its gate"
+    );
+}
+
+/// `peer`'s friend request, held for our answer.
+async fn hold_request(host: &Host, peer: &str) {
+    let (owner, p) = (host.ctx.require_owner().unwrap(), peer.to_string());
+    host.ctx
+        .db
+        .current()
+        .unwrap()
+        .call(move |conn| {
+            let request = rekindle_db::repo::pending_requests::Incoming {
+                public_key: &p,
+                display_name: "Cy",
+                message: "hi",
+                received_at: 1,
+                profile_dht_key: "",
+                route_blob: &[],
+                mailbox_dht_key: "",
+                invite_id: None,
+                reply_inbox_key: "r",
+                reply_writer: "w",
+                chain_record_key: "",
+            };
+            rekindle_db::repo::pending_requests::upsert(conn, &owner, &request).map(drop)
+        })
+        .await
+        .unwrap();
+}
+
+/// Block across an accept (defect 65): we answer a held request with an
+/// accept and a block at once, in both orders. The database runs its calls
+/// in order, so with the block first its commit lands between the accept's
+/// read of the request and the accept's own commit every time. Whichever
+/// order, the block wins: they are blocked and not a friend.
+#[tokio::test]
+async fn a_block_across_an_accept_leaves_no_friendship() {
+    let dir = tempfile::tempdir().unwrap();
+    let peer = hex::encode(rekindle_crypto::Identity::generate().public_key_bytes());
+    let (_sim, host) = host_on_sim(&dir, &peer).await;
+    for block_first in [false, true] {
+        let cy = hex::encode(rekindle_crypto::Identity::generate().public_key_bytes());
+        hold_request(&host, &cy).await;
+        let accept = reviewed(
+            &host,
+            IpcRequest::FriendAccept {
+                public_key: cy.clone(),
+            },
+        )
+        .await;
+        let block = reviewed(
+            &host,
+            IpcRequest::FriendBlock {
+                public_key: cy.clone(),
+            },
+        )
+        .await;
+        let (accept, block) = (
+            host.call(Caller::shell(), accept),
+            host.call(Caller::shell(), block),
+        );
+        if block_first {
+            let _ = tokio::join!(block, accept);
+        } else {
+            let _ = tokio::join!(accept, block);
+        }
+        let (owner, c) = (host.ctx.require_owner().unwrap(), cy.clone());
+        let (friend, blocked) = host
+            .ctx
+            .db
+            .current()
+            .unwrap()
+            .call(move |conn| {
+                Ok((
+                    rekindle_db::repo::friends::load_all(conn, &owner)?
+                        .into_iter()
+                        .any(|f| f.public_key == c),
+                    rekindle_db::repo::blocked::is_blocked(conn, &owner, &c)?,
+                ))
+            })
+            .await
+            .unwrap();
+        assert!(blocked, "blocked (block first: {block_first})");
+        assert!(!friend, "not a friend (block first: {block_first})");
+    }
 }
