@@ -49,7 +49,7 @@ pub async fn block(host: &dyn FriendHost, public_key: &str) -> Result<(), Friend
     })
     .await?;
     // Their row went with the block: so does our chain to them.
-    host.forget_participant_writer(gate.peer());
+    host.forget_participant_writer(&gate);
     drop(gate);
     state::echo_failed(host, public_key, failed, "the user was blocked");
 

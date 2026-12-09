@@ -165,9 +165,10 @@ impl FriendStores {
         self.own_records.send_replace(OwnRecordsStage::Pending);
     }
 
-    /// The gate around our participant record for `peer`.
+    /// The gate around our participant record for `peer`; held only
+    /// through [`super::ParticipantGate::lock`], the one way to hold it.
     #[must_use]
-    pub fn participant_gate(&self, peer: &str) -> Arc<tokio::sync::Mutex<()>> {
+    pub(super) fn participant_gate(&self, peer: &str) -> Arc<tokio::sync::Mutex<()>> {
         Arc::clone(
             self.participant_gates
                 .lock()
@@ -219,12 +220,14 @@ pub trait FriendHost: Send + Sync {
     /// # Errors
     /// `Locked` while no identity is unlocked.
     fn outbox(&self) -> Result<Arc<dyn crate::operations::dm::outbox::DmOutbox>, FriendError>;
-    /// Our dm participant record for the conversation with `peer` and its
-    /// owner keypair (plan E2.5, MSR), created when none is stored: the
-    /// keypair is saved to the vault before the record key is stored.
+    /// Our dm participant record for the conversation `gate` holds and
+    /// its owner keypair (plan E2.5, MSR), created when none is stored and
+    /// the conversation takes one: the keypair is saved to the vault before
+    /// the record key is stored. The gate is the caller's, held across the
+    /// check and the creation (defect 53, I3).
     async fn participant_writer(
         &self,
-        peer: &str,
+        gate: &super::ParticipantGate,
     ) -> Result<crate::operations::dm::stream::ParticipantWriter, FriendError>;
     /// Our stored participant record for `peer` and its saved writer, when
     /// both are held; never creates one.
@@ -239,7 +242,7 @@ pub trait FriendHost: Send + Sync {
     /// # Errors
     /// `Locked` while no identity is unlocked.
     fn group_dm(&self) -> Result<Arc<dyn rekindle_dm::GroupDmDeps>, FriendError>;
-    /// Our group chain for `group_id` (32 hex) and its owner keypair
+    /// Our group chain for the group `gate` holds (32 hex) and its owner keypair
     /// (plan E2.6), made single-flight when none is saved; the keypair is
     /// in the vault before the key is returned. With `of_held_group`, one
     /// is made only for a group we hold, read under the chain's gate, so
@@ -247,7 +250,7 @@ pub trait FriendHost: Send + Sync {
     /// being created or accepted is not stored yet and passes `false`.
     async fn group_chain_writer(
         &self,
-        group_id: &str,
+        gate: &super::ParticipantGate,
         of_held_group: bool,
     ) -> Result<crate::operations::dm::stream::ParticipantWriter, FriendError>;
     /// Keep the eight writers of `group_id`'s (32 hex) rendezvous record we
@@ -318,9 +321,16 @@ pub trait FriendHost: Send + Sync {
     /// identity rotation's old key, a leave). The pool's re-sends of that
     /// record are cancelled with it. After it no record is made for a peer
     /// until a new request or accept. Called with the conversation's
-    /// [`super::ParticipantGate`] held and the conversation ended: by an
-    /// ending under that gate, or through [`super::forget_ended`].
-    fn forget_participant_writer(&self, conversation: &str);
+    /// [`super::ParticipantGate`] held (`gate`) and the conversation
+    /// ended: by an ending under that gate, or through
+    /// [`super::forget_ended`].
+    fn forget_participant_writer(&self, gate: &super::ParticipantGate);
+    /// The record key of the writer saved for the gate's conversation (a
+    /// peer's dm chain or a group's), whatever its friendship or group
+    /// row says: what [`super::forget_ended`] checks the conversation
+    /// against (#113 invariant I4). `None` when none is saved or the vault
+    /// is locked.
+    fn saved_writer_key(&self, gate: &super::ParticipantGate) -> Option<String>;
     /// Hold an invite's request inbox (plan E2.5, D17): keep its owner
     /// keypair in the vault, and watch its writer's subkey on `lease`.
     async fn keep_request_inbox(

@@ -49,20 +49,30 @@ impl ParticipantGate {
     }
 }
 
-/// Forget our writer for `peer` once their conversation no longer takes a
-/// record (decision 67 item 2): a request cancelled or expired, a block,
-/// their removal of us, a rotated key's old conversation, a removal that a
-/// restart cut short, or a writer left in the vault by a creation that
-/// failed after saving it. Under the gate, and only when the conversation
-/// ended: a request or re-add made since the ending keeps the fresh writer
-/// it made (the forget is keyed by peer, not by record).
-pub async fn forget_ended(host: &dyn FriendHost, peer: &str) {
-    let gate = ParticipantGate::lock(host, peer).await;
-    match gate.takes_record(host).await {
-        Ok(false) => host.forget_participant_writer(gate.peer()),
+/// Forget our writer for `conversation` (a peer, 64 hex, or a group, 32
+/// hex) once its conversation no longer writes the record that writer
+/// owns (decision 67 item 2, #113 invariant I4): a request cancelled or
+/// expired, a block, their removal of us, a rotated key's old
+/// conversation, a leave, a removal or leave that a restart cut short, a
+/// writer left in the vault by a creation that failed after saving it, or
+/// one whose record is no longer the conversation's. Under the gate, with
+/// the check every chain write passes (`gated_port::goes_on`): a request,
+/// re-add or rejoin made since keeps the writer it made.
+pub async fn forget_ended(host: &dyn FriendHost, conversation: &str) {
+    let gate = ParticipantGate::lock(host, conversation).await;
+    let Some(record_key) = host.saved_writer_key(&gate) else {
+        return;
+    };
+    let chain = if conversation.len() == 64 {
+        super::WrittenChain::Peer(conversation.to_string())
+    } else {
+        super::WrittenChain::Group(conversation.to_string())
+    };
+    match super::gated_port::goes_on(host, &chain, &record_key).await {
+        Ok(false) => host.forget_participant_writer(&gate),
         Ok(true) => {}
         Err(e) => {
-            tracing::warn!(error = %e, "dm participant writer not forgotten: friendship unreadable");
+            tracing::warn!(error = %e, "chain writer not forgotten: its conversation is unreadable");
         }
     }
 }

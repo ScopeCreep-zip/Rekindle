@@ -26,15 +26,18 @@ use crate::operations::dm;
 /// # Errors
 /// The removal could not be stored.
 pub async fn remove(host: &dyn FriendHost, public_key: &str) -> Result<(), FriendError> {
+    // The conversation's gate before anything is read (I1): their removal
+    // of us, a block or a re-add lands wholly before or after this one.
+    let gate = ParticipantGate::lock(host, public_key).await;
     if !has_session(host, public_key).await? {
-        return forget_untold(host, public_key).await;
+        return forget_untold(host, gate).await;
     }
     // The state and the `Unfriended` row are one transaction (plan audit
     // D-1): the row keeps the friend's routing information until it
     // settles, across a restart too.
     let payload = dm::handshake::payload(host, public_key, &DirectBody::Unfriended).await?;
-    let gate = ParticipantGate::lock(host, public_key).await;
-    // Our pending messages to them fail in the same transaction.
+    // Our pending messages to them fail in the same transaction; only a
+    // friendship that goes on is removed (I2).
     let failed = host
         .outbox()?
         .enqueue_removal(
@@ -43,8 +46,9 @@ pub async fn remove(host: &dyn FriendHost, public_key: &str) -> Result<(), Frien
             payload,
             list_record::list_write(host),
         )
-        .await?;
-    host.forget_participant_writer(gate.peer());
+        .await?
+        .ok_or_else(super::outcome::not_a_friend)?;
+    host.forget_participant_writer(&gate);
     drop(gate);
     host.audit(
         rekindle_audit::AuditKind::FriendRemoved,
@@ -79,17 +83,19 @@ async fn has_session(host: &dyn FriendHost, public_key: &str) -> Result<bool, Fr
 /// Remove `public_key`, whom no frame can reach (we hold no session with
 /// them): their row and request go at once, nothing queued to them stays,
 /// and nobody is told.
-async fn forget_untold(host: &dyn FriendHost, public_key: &str) -> Result<(), FriendError> {
+async fn forget_untold(host: &dyn FriendHost, gate: ParticipantGate) -> Result<(), FriendError> {
+    let public_key = gate.peer().to_string();
+    let public_key = public_key.as_str();
     let (owner, peer) = (state::owner(host)?, public_key.to_string());
     let list = super::list_record::list_write(host);
-    let gate = ParticipantGate::lock(host, public_key).await;
     let failed = state::db_call!(host, "forget a friend with no session", move |conn| {
-        rekindle_db::repo::friends::changing_list(conn, &owner, list, |conn| {
+        rekindle_db::repo::friends::changing_list_when(conn, &owner, list, |conn| {
             rekindle_db::repo::friends::forget(conn, &owner, &peer)
         })
     })
-    .await?;
-    host.forget_participant_writer(gate.peer());
+    .await?
+    .ok_or_else(super::outcome::not_a_friend)?;
+    host.forget_participant_writer(&gate);
     drop(gate);
     state::echo_failed(host, public_key, failed, "the friend was removed");
     state::take(host, public_key);

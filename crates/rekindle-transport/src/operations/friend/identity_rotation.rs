@@ -184,7 +184,7 @@ pub async fn accept(host: &dyn FriendHost, peer: &str, reviewed: &str) -> Result
     })
     .await?;
     if moved {
-        host.forget_participant_writer(gate.peer());
+        host.forget_participant_writer(&gate);
     }
     drop(gate);
     {

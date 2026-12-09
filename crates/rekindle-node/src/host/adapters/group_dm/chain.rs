@@ -6,7 +6,7 @@
 //! for a 1:1 chain) before the key leaves us.
 
 use rekindle_transport::operations::dm::stream::ParticipantWriter;
-use rekindle_transport::operations::friend::{FriendError, FriendHost};
+use rekindle_transport::operations::friend::{FriendError, FriendHost, ParticipantGate};
 use rekindle_vault::typed::owner_keys::{self, OwnerEntry};
 
 use crate::host::adapters::friends::HostFriends;
@@ -43,11 +43,10 @@ pub(crate) fn held(
 /// group is not held.
 pub(crate) async fn writer(
     host: &HostFriends,
-    group_id: &str,
+    gate: &ParticipantGate,
     of_held_group: bool,
 ) -> Result<ParticipantWriter, FriendError> {
-    let gate = host.stores().participant_gate(group_id);
-    let _one = gate.lock().await;
+    let group_id = gate.peer();
     if let Some(entry) = saved(host, group_id)? {
         return Ok(ParticipantWriter {
             record_key: entry.record_key,

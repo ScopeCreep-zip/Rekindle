@@ -16,8 +16,8 @@ mod reply;
 pub(crate) use changes::atomically;
 pub use changes::{
     accept_request, accept_with_records, add_by_code, block, cancel_request, changing_list,
-    expire_pending_out, forget, forget_removed, mark_removing, reject_request,
-    replace_with_invited, unfriended, RecordKeys,
+    changing_list_when, expire_pending_out, forget, forget_removed, forget_removing, mark_removing,
+    reject_request, replace_with_invited, unfriended, RecordKeys,
 };
 pub use listing::{added_at, open_handshake_or_friend};
 pub(crate) use nickname::rekey as rekey_nickname;
@@ -205,24 +205,38 @@ pub fn pending_out_before(
     .collect()
 }
 
-/// Delete the outgoing requests sent before `cutoff`; their keys, each
-/// with the rows to them the expiry failed in the same transaction.
+/// Delete the outgoing requests among `keys` (read by
+/// [`pending_out_before`], whose gates the caller holds) that are still
+/// unanswered and were sent before `cutoff`; their keys, each with the
+/// rows to them the expiry failed in the same transaction. A request
+/// stored after the read is not among `keys`, so it is never expired
+/// without its gate (finding 7 of the third #113 review).
 ///
 /// # Errors
 /// The query or a delete failed.
 pub fn delete_pending_out_before(
     conn: &Connection,
     owner_key: &str,
+    keys: &[String],
     cutoff: i64,
 ) -> rusqlite::Result<Vec<(String, Vec<super::outbox::Row>)>> {
     changes::atomically(conn, |conn| {
-        pending_out_before(conn, owner_key, cutoff)?
-            .into_iter()
-            .map(|public_key| {
-                let failed = changes::cancel_request(conn, owner_key, &public_key)?;
-                Ok((public_key, failed))
-            })
-            .collect()
+        let mut expired = Vec::new();
+        for public_key in keys {
+            let before: bool = conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM friends WHERE owner_key = ?1 AND public_key = ?2 \
+                 AND friendship_state = 'pending_out' AND added_at < ?3)",
+                params![owner_key, public_key, cutoff],
+                |row| row.get(0),
+            )?;
+            if !before {
+                continue;
+            }
+            if let Some(failed) = changes::cancel_request(conn, owner_key, public_key)? {
+                expired.push((public_key.clone(), failed));
+            }
+        }
+        Ok(expired)
     })
 }
 
@@ -309,11 +323,14 @@ pub fn set(
     Ok(())
 }
 
-/// Set the friend's friendship state.
+/// Set the friend's state as it stands, for a test's fixture: every
+/// transition the Host makes is a [`transition`] from the states it may
+/// leave (#113 invariant I2).
 ///
 /// # Errors
 /// The write failed.
-pub fn set_state(
+#[cfg(test)]
+pub(crate) fn set_state(
     conn: &Connection,
     owner_key: &str,
     public_key: &str,
@@ -324,6 +341,85 @@ pub fn set_state(
         params![state.as_str(), owner_key, public_key],
     )?;
     Ok(())
+}
+
+/// Move the friend to `to` from one of the states it may leave for it
+/// (`from`), as one compare-and-set (#113 invariant I2); whether it moved.
+/// A friend in any other state, or none, is left as it is.
+///
+/// # Errors
+/// The write failed.
+pub fn transition(
+    conn: &Connection,
+    owner_key: &str,
+    public_key: &str,
+    from: &[FriendshipState],
+    to: FriendshipState,
+) -> rusqlite::Result<bool> {
+    let changed = conn.execute(
+        &format!(
+            "UPDATE friends SET friendship_state = ?1 \
+             WHERE owner_key = ?2 AND public_key = ?3 AND friendship_state IN ({})",
+            states_in(from)
+        ),
+        params![to.as_str(), owner_key, public_key],
+    )?;
+    Ok(changed > 0)
+}
+
+/// Delete the friend only from one of `from`; whether it was deleted.
+///
+/// # Errors
+/// The write failed.
+pub fn delete_from(
+    conn: &Connection,
+    owner_key: &str,
+    public_key: &str,
+    from: &[FriendshipState],
+) -> rusqlite::Result<bool> {
+    let changed = conn.execute(
+        &format!(
+            "DELETE FROM friends WHERE owner_key = ?1 AND public_key = ?2 \
+             AND friendship_state IN ({})",
+            states_in(from)
+        ),
+        params![owner_key, public_key],
+    )?;
+    if changed == 0 {
+        return Ok(false);
+    }
+    // The friendship's dm cursor ends with it, as in [`delete`].
+    crate::repo::stream_cursors::reset(conn, owner_key, "dm", public_key)?;
+    Ok(true)
+}
+
+/// The friend's stored state, when there is a row.
+///
+/// # Errors
+/// The query failed.
+pub fn stored_state(
+    conn: &Connection,
+    owner_key: &str,
+    public_key: &str,
+) -> rusqlite::Result<Option<FriendshipState>> {
+    let state: Option<String> = conn
+        .query_row(
+            "SELECT friendship_state FROM friends WHERE owner_key = ?1 AND public_key = ?2",
+            params![owner_key, public_key],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(state.and_then(|s| s.parse().ok()))
+}
+
+/// `states` as an SQL list of their fixed names (`'pending_out', ...`):
+/// the enum's own literals, never input.
+fn states_in(states: &[FriendshipState]) -> String {
+    states
+        .iter()
+        .map(|s| format!("'{}'", s.as_str()))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// Set the profile and/or mailbox record keys; `None` keeps the stored one.

@@ -65,7 +65,7 @@ pub(crate) fn gated(
 ///
 /// # Errors
 /// The read failed.
-async fn goes_on(
+pub(super) async fn goes_on(
     host: &dyn FriendHost,
     chain: &WrittenChain,
     record_key: &str,

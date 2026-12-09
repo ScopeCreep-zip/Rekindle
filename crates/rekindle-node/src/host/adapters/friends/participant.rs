@@ -10,7 +10,9 @@
 //! names a record a reader finds.
 
 use rekindle_transport::operations::dm::stream::ParticipantWriter;
-use rekindle_transport::operations::friend::{session_owner, FriendError, FriendHost};
+use rekindle_transport::operations::friend::{
+    session_owner, FriendError, FriendHost, ParticipantGate,
+};
 use rekindle_vault::typed::owner_keys::{self, OwnerEntry};
 use rekindle_vault::VaultKey;
 
@@ -60,10 +62,9 @@ pub(super) async fn held(
 /// record exactly once.
 pub(super) async fn writer(
     host: &HostFriends,
-    peer: &str,
+    gate: &ParticipantGate,
 ) -> Result<ParticipantWriter, FriendError> {
-    let gate = host.stores().participant_gate(peer);
-    let _one = gate.lock().await;
+    let peer = gate.peer();
     if let Some(ours) = held(host, peer).await? {
         return Ok(ours);
     }
@@ -164,13 +165,27 @@ pub(super) fn forget(host: &HostFriends, conversation: &str) {
     }
 }
 
-/// Forget every saved dm writer whose conversation ended (decision 67 item
-/// 2), each under its gate and only when ended
-/// ([`rekindle_transport::operations::friend::forget_ended`]): one that a
-/// failed creation left after saving it, one a locked vault kept at its
-/// ending, or one whose removal a restart cut short after the friend's row
-/// went. Run when the outbox starts, after an unlock. Group chains share
-/// the vault variant and are named by a 32-hex group id; a peer by 64 hex.
+/// The record key of the writer saved for `conversation`, if any.
+pub(super) fn saved_key(host: &HostFriends, conversation: &str) -> Option<String> {
+    let guard = host.ctx().vault.lock();
+    let vault = guard.as_ref()?;
+    match owner_keys::load_participant_owner(vault, conversation) {
+        Ok(entry) => entry.map(|e| e.record_key),
+        Err(e) => {
+            tracing::warn!(error = %e, "dm participant owner keypair not read");
+            None
+        }
+    }
+}
+
+/// Forget every saved chain writer whose conversation ended or no longer
+/// writes its record (decision 67 item 2, #113 invariant I4), each under
+/// its gate ([`rekindle_transport::operations::friend::forget_ended`]): one
+/// that a failed creation left after saving it, one a locked vault kept at
+/// its ending, one whose removal or leave a restart cut short after the
+/// row went, or one whose record key is no longer the conversation's.
+/// Run when the outbox starts, after an unlock. Group chains share the
+/// vault variant and are named by a 32-hex group id; a peer by 64 hex.
 pub(super) async fn sweep(host: &HostFriends) {
     let peers: Vec<String> = {
         let guard = host.ctx().vault.lock();
@@ -184,7 +199,9 @@ pub(super) async fn sweep(host: &HostFriends) {
             Ok(keys) => keys
                 .into_iter()
                 .filter_map(|k| match k {
-                    VaultKey::DmParticipantOwner { conversation } if conversation.len() == 64 => {
+                    VaultKey::DmParticipantOwner { conversation }
+                        if matches!(conversation.len(), 32 | 64) =>
+                    {
                         Some(conversation)
                     }
                     _ => None,

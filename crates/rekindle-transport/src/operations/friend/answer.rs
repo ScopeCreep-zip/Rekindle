@@ -21,7 +21,7 @@ async fn pending_request(
         rekindle_db::repo::pending_requests::answer(conn, &owner, &pk)
     })
     .await?
-    .ok_or_else(|| FriendError::NotFound(format!("no pending request from {public_key}")))
+    .ok_or_else(super::outcome::no_longer_pending)
 }
 
 /// Accept the pending request from `public_key`: the friend is stored
@@ -33,6 +33,10 @@ async fn pending_request(
 /// The request could not be read, or the friend not stored.
 pub async fn accept(host: &dyn FriendHost, public_key: &str) -> Result<(), FriendError> {
     let owner = state::owner(host)?;
+    // The conversation's gate before the read (I1): a block, an expiry or
+    // their removal takes it too, so none lands between the read and the
+    // commit, and the commit is a compare-and-set besides (I2).
+    let gate = super::ParticipantGate::lock(host, public_key).await;
     let answer = pending_request(host, public_key).await?;
     // The name their request carried (plan audit U-7).
     let display_name = answer
@@ -55,20 +59,25 @@ pub async fn accept(host: &dyn FriendHost, public_key: &str) -> Result<(), Frien
     let reply = answer.reply.clone();
     let list = super::list_record::list_write(host);
     let ended = state::db_call!(host, "store accepted friend", move |conn| {
-        rekindle_db::repo::friends::changing_list(conn, &ok, list, |conn| {
+        rekindle_db::repo::friends::changing_list_when(conn, &ok, list, |conn| {
             let keys = rekindle_db::repo::friends::RecordKeys {
                 profile: profile_key.as_deref(),
                 mailbox: mailbox_key.as_deref(),
             };
-            let ended = rekindle_db::repo::friends::accept_request(conn, &ok, &pk, &dn, now, keys)?;
+            let Some(ended) =
+                rekindle_db::repo::friends::accept_request(conn, &ok, &pk, &dn, now, keys)?
+            else {
+                return Ok(None);
+            };
             // Their reply inbox, for our first contact (plan RV2).
             if let Some((key, writer)) = &reply {
                 rekindle_db::repo::friends::set_peer_reply(conn, &ok, &pk, key, writer)?;
             }
-            Ok(ended)
+            Ok(Some(ended))
         })
     })
-    .await?;
+    .await?
+    .ok_or_else(super::outcome::no_longer_pending)?;
     tracing::debug!(
         peer = %rekindle_utils::log_scrub::tag(public_key),
         at_ms = now,
@@ -100,6 +109,9 @@ pub async fn accept(host: &dyn FriendHost, public_key: &str) -> Result<(), Frien
             ));
         }
     }
+    // Released before our accept is sent: its append takes the gate per
+    // write (`GatedPort`).
+    drop(gate);
     // The friendship is stored: every window shows them now (plan E2.6,
     // GC3: the New Group picker missed a friend whose accept was still
     // opening the session below, a DHT read that can take minutes).
@@ -171,25 +183,22 @@ pub async fn reject(host: &dyn FriendHost, public_key: &str) -> Result<(), Frien
 /// `Conflict` when no request of ours to them is pending.
 pub async fn cancel(host: &dyn FriendHost, public_key: &str) -> Result<(), FriendError> {
     let owner = state::owner(host)?;
-    if state::friendship(host, public_key) != Some(FriendshipState::PendingOut) {
-        return Err(FriendError::Conflict(
-            "Not a pending outbound request".to_string(),
-        ));
-    }
     let pk = public_key.to_string();
     // Our `FriendRequest` row goes with the request, in its commit
     // (finding 70), not at the next add.
     let list = super::list_record::list_write(host);
-    // Under our chain's gate (defect 53): a write in flight lands first,
-    // and none after the cancel; the writer goes in the same hold.
+    // Under our chain's gate (defect 53, I1): a write in flight lands
+    // first, and none after the cancel; the writer goes in the same hold.
+    // The cancel applies only to our request still waiting (I2).
     let gate = super::ParticipantGate::lock(host, public_key).await;
     let failed = state::db_call!(host, "cancel the request", move |conn| {
-        rekindle_db::repo::friends::changing_list(conn, &owner, list, |conn| {
+        rekindle_db::repo::friends::changing_list_when(conn, &owner, list, |conn| {
             rekindle_db::repo::friends::cancel_request(conn, &owner, &pk)
         })
     })
-    .await?;
-    host.forget_participant_writer(gate.peer());
+    .await?
+    .ok_or_else(super::outcome::no_longer_pending)?;
+    host.forget_participant_writer(&gate);
     drop(gate);
     state::take(host, public_key);
     state::echo_failed(host, public_key, failed, "the request was cancelled");
@@ -225,6 +234,7 @@ pub async fn expire_stale_requests(host: &dyn FriendHost) -> Result<(), FriendEr
         rekindle_db::repo::friends::pending_out_before(conn, &o, c)
     })
     .await?;
+    let keys = expiring.clone();
     let mut gates = Vec::with_capacity(expiring.len());
     for peer in &expiring {
         gates.push(super::ParticipantGate::lock(host, peer).await);
@@ -232,13 +242,16 @@ pub async fn expire_stale_requests(host: &dyn FriendHost) -> Result<(), FriendEr
     let (incoming, outgoing) = state::db_call!(host, "expire stale requests", move |conn| {
         let incoming =
             rekindle_db::repo::pending_requests::delete_received_before(conn, &owner, cutoff)?;
-        let outgoing = rekindle_db::repo::friends::expire_pending_out(conn, &owner, cutoff, list)?;
+        // Exactly the requests read above, whose gates are held: one
+        // stored after the read waits for the next tick (finding 7).
+        let outgoing =
+            rekindle_db::repo::friends::expire_pending_out(conn, &owner, &keys, cutoff, list)?;
         Ok((incoming, outgoing))
     })
     .await?;
     for gate in &gates {
         if outgoing.iter().any(|(peer, _)| peer == gate.peer()) {
-            host.forget_participant_writer(gate.peer());
+            host.forget_participant_writer(gate);
         }
     }
     drop(gates);

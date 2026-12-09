@@ -72,7 +72,12 @@ async fn append_runs(
     frames: &[(Vec<u8>, i64)],
     landed: &mut usize,
 ) -> Result<(), FriendError> {
-    let ours = host.participant_writer(to).await?;
+    // Made, if none is held, under the conversation's gate (I3); released
+    // before the append, whose every write takes the gate itself.
+    let ours = {
+        let gate = crate::operations::friend::ParticipantGate::lock(host, to).await;
+        host.participant_writer(&gate).await?
+    };
     if ours.created {
         send_record(host, to, &ours.record_key).await?;
     }

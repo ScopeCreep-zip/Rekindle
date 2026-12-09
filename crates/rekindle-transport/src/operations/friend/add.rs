@@ -33,6 +33,16 @@ async fn check_addable(
     Ok(())
 }
 
+/// What storing an added friend found, in its one database call.
+enum Stored {
+    /// Their request is held: we accept it instead.
+    Held,
+    /// Stored, with the rows of an ended friendship it failed.
+    Ended(Vec<rekindle_db::repo::outbox::Row>),
+    /// A friendship goes on (its stored state): nothing changed.
+    GoesOn(Option<FriendshipState>),
+}
+
 /// They asked first and their request is held: both of us asked, the
 /// crossing seen from our side (`accept_crossing_request` is the same case
 /// when ours went first), so we accept theirs, once. A request of ours
@@ -103,18 +113,33 @@ pub async fn add(
     // handshake rows: one transaction, read against their held request in
     // the same database call (a request stored after the check above).
     let list = super::list_record::list_write(host);
+    // Under the conversation's gate (I1), from no friendship or one we are
+    // removing only (I2): a request already sent or an accepted friend is
+    // told so and changes nothing.
+    let gate = super::ParticipantGate::lock(host, public_key).await;
     let stored = state::db_call!(host, "store friend", move |conn| {
         if rekindle_db::repo::pending_requests::answer(conn, &ok, &pk)?.is_some() {
-            return Ok(None);
+            return Ok(Stored::Held);
         }
-        rekindle_db::repo::friends::changing_list(conn, &ok, list, |conn| {
+        let added = rekindle_db::repo::friends::changing_list_when(conn, &ok, list, |conn| {
             rekindle_db::repo::friends::add_by_code(conn, &ok, &pk, &dn, now, &prof)
+        })?;
+        Ok(match added {
+            Some(ended) => Stored::Ended(ended),
+            None => Stored::GoesOn(rekindle_db::repo::friends::stored_state(conn, &ok, &pk)?),
         })
-        .map(Some)
     })
     .await?;
-    let Some(ended) = stored else {
-        return accept_held(host, public_key).await;
+    let ended = match stored {
+        Stored::Ended(ended) => ended,
+        Stored::Held => {
+            drop(gate);
+            return accept_held(host, public_key).await;
+        }
+        Stored::GoesOn(Some(FriendshipState::Accepted)) => {
+            return Err(super::outcome::already_friends())
+        }
+        Stored::GoesOn(_) => return Err(super::outcome::request_already_sent()),
     };
     let mut friend = FriendState::new(
         public_key.to_string(),
@@ -124,6 +149,8 @@ pub async fn add(
     friend.dht_record_key = Some(code.profile_key.as_str().to_string());
     state::put(host, friend);
     state::echo_failed(host, public_key, ended, "superseded by a new friendship");
+    // Released before our request names its chain: that takes the gate.
+    drop(gate);
     super::list_record::queued(host, "our request");
     super::request::remember_reply(host, public_key, &request).await?;
     let request = super::request::named_chain(host, public_key, request).await?;
@@ -178,20 +205,18 @@ pub async fn from_invite(host: &dyn FriendHost, link: &str) -> Result<(), Friend
     }
     invites::published_identity(host).await?;
 
-    if state::take(host, &blob.public_key).is_some() {
-        if let Ok(node) = host.node() {
-            dm::route::invalidate(&node, &blob.public_key);
-        }
-    }
     let now = host.clock().now_ms_i64();
     let (ok, pk, dn) = (owner, blob.public_key.clone(), blob.display_name.clone());
     let (profile_key, mailbox_key) = (blob.profile_dht_key.clone(), blob.mailbox_dht_key.clone());
     let list = super::list_record::list_write(host);
+    // Under the conversation's gate (I1); an accepted friend's invite
+    // changes nothing and says so (T2, I2).
+    let gate = super::ParticipantGate::lock(host, &blob.public_key).await;
     let stored = state::db_call!(host, "store invited friend", move |conn| {
         if rekindle_db::repo::pending_requests::answer(conn, &ok, &pk)?.is_some() {
-            return Ok(None);
+            return Ok(Stored::Held);
         }
-        rekindle_db::repo::friends::changing_list(conn, &ok, list, |conn| {
+        let replaced = rekindle_db::repo::friends::changing_list_when(conn, &ok, list, |conn| {
             rekindle_db::repo::friends::replace_with_invited(
                 conn,
                 &ok,
@@ -201,13 +226,27 @@ pub async fn from_invite(host: &dyn FriendHost, link: &str) -> Result<(), Friend
                 &profile_key,
                 &mailbox_key,
             )
+        })?;
+        Ok(match replaced {
+            Some(ended) => Stored::Ended(ended),
+            None => Stored::GoesOn(Some(FriendshipState::Accepted)),
         })
-        .map(Some)
     })
     .await?;
-    let Some(ended) = stored else {
-        return accept_held(host, &blob.public_key).await;
+    let ended = match stored {
+        Stored::Ended(ended) => ended,
+        Stored::Held => {
+            drop(gate);
+            return accept_held(host, &blob.public_key).await;
+        }
+        Stored::GoesOn(_) => return Err(super::outcome::already_friends()),
     };
+    // The earlier friendship's projection and route go with its row.
+    if state::take(host, &blob.public_key).is_some() {
+        if let Ok(node) = host.node() {
+            dm::route::invalidate(&node, &blob.public_key);
+        }
+    }
     let mut friend = FriendState::new(
         blob.public_key.clone(),
         blob.display_name.clone(),
@@ -222,6 +261,7 @@ pub async fn from_invite(host: &dyn FriendHost, link: &str) -> Result<(), Friend
         ended,
         "superseded by a new friendship",
     );
+    drop(gate);
     super::list_record::queued(host, "an invite");
 
     setup_invite_contact(host, &blob).await;

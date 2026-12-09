@@ -318,7 +318,10 @@ async fn append_runs(
     landed: &mut usize,
 ) -> Result<(), FriendError> {
     let group = held(host, id).await?;
-    let ours = host.group_chain_writer(group_id, true).await?;
+    let ours = {
+        let gate = crate::operations::friend::ParticipantGate::lock(host, group_id).await;
+        host.group_chain_writer(&gate, true).await?
+    };
     if ours.created {
         announce(host, &group, &ours.record_key).await?;
     }

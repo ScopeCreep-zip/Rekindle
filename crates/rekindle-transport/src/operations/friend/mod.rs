@@ -24,6 +24,7 @@ pub(crate) use invites::published_identity;
 mod gated_port;
 mod list;
 mod list_record;
+mod outcome;
 mod participant_gate;
 pub(crate) mod presence_key;
 mod qr;

@@ -82,7 +82,8 @@ pub(crate) async fn named_chain(
     mut request: DirectBody,
 ) -> Result<DirectBody, FriendError> {
     if let DirectBody::FriendRequest(r) = &mut request {
-        r.chain_record_key = host.participant_writer(to).await?.record_key;
+        let gate = super::ParticipantGate::lock(host, to).await;
+        r.chain_record_key = host.participant_writer(&gate).await?.record_key;
     }
     Ok(request)
 }
