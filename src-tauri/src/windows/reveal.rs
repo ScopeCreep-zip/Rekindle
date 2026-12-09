@@ -54,25 +54,31 @@ pub fn reveal_window(window: &tauri::WebviewWindow) {
     }
 }
 
+pub(super) type RevealPermit = Box<dyn FnOnce() -> bool + Send>;
+
+pub(super) trait ReviewRevealable: Revealable {
+    fn framed(&self) -> bool;
+    fn request_skin_raise(&self, permit: RevealPermit);
+}
+
+impl ReviewRevealable for tauri::WebviewWindow {
+    fn framed(&self) -> bool {
+        super::skin_load::framed(self)
+    }
+
+    fn request_skin_raise(&self, permit: RevealPermit) {
+        super::skin_load::request_guarded(self, permit);
+    }
+}
+
 /// Apply the same native reveal, checking again after a framed window's
 /// asynchronous skin handshake.
 pub(super) fn reveal_when(
-    window: &tauri::WebviewWindow,
+    window: &impl ReviewRevealable,
     permit: impl FnOnce() -> bool + Send + 'static,
 ) {
-    guarded_reveal(window, super::skin_load::framed(window), permit, |permit| {
-        super::skin_load::request_guarded(window, Box::new(permit));
-    });
-}
-
-fn guarded_reveal<P: FnOnce() -> bool>(
-    window: &impl Revealable,
-    framed: bool,
-    permit: P,
-    request_skin_raise: impl FnOnce(P),
-) {
-    if framed {
-        request_skin_raise(permit);
+    if window.framed() {
+        window.request_skin_raise(Box::new(permit));
     } else if permit() {
         reveal(window);
     }

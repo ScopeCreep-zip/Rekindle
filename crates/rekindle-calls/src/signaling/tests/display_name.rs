@@ -86,6 +86,10 @@ async fn handle_incoming_invite_arms_incoming_timeout() {
     assert_eq!(peer_pubkey, "bb".repeat(32));
     assert_eq!(kind, CallKind::Audio);
     assert_eq!(expires_at_ms, 12_345_678);
+    assert_eq!(
+        deps.with(|state| state.surfaced_rings.clone()),
+        [("call-incoming-1".into(), 12_345_678)]
+    );
 }
 
 #[tokio::test]

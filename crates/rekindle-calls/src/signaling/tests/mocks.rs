@@ -50,6 +50,7 @@ pub(super) struct MockState {
     /// When set, `commit_call_end` never completes (a send that hangs).
     pub(super) commit_hangs: bool,
     pub(super) send_hangs: bool,
+    pub(super) surfaced_rings: Vec<(String, u64)>,
     pub(super) shutdowns: usize,
     pub(super) now_ms: u64,
     pub(super) last_inbound_ms: Option<u64>,
@@ -67,6 +68,7 @@ impl Default for MockState {
             committed: Vec::new(),
             commit_hangs: false,
             send_hangs: false,
+            surfaced_rings: Vec::new(),
             invites: Vec::new(),
             settled: Vec::new(),
             shutdowns: 0,
@@ -341,7 +343,12 @@ impl CallSignalingDeps for MockDeps {
         self.state.lock().call_log.push(MockEvent::PreStage);
     }
     fn persist_missed_call(&self, _: &str, _: &str, _: CallKind, _: u64) {}
-    fn surface_window_for_call(&self, _: &str, _: u64) {}
+    fn surface_window_for_call(&self, call_id: &str, expires_at_ms: u64) {
+        self.state
+            .lock()
+            .surfaced_rings
+            .push((call_id.to_owned(), expires_at_ms));
+    }
     fn follow_accepted_call(&self) {
         self.state
             .lock()

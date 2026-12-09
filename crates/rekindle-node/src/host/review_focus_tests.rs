@@ -67,5 +67,6 @@ fn an_expired_or_answered_ring_no_longer_blocks_return() {
     focus.ring("answered".into(), 200);
     focus.ring("incoming".into(), 300);
     assert!(focus.rings_waiting(100, |id| id != "answered"));
+    assert!(!focus.ring_pending("answered", 100, |_| true));
     assert!(!focus.rings_waiting(300, |_| true));
 }

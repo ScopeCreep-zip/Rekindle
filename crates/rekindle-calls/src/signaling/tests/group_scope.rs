@@ -169,8 +169,13 @@ async fn a_call_in_one_of_two_same_member_groups_rings_with_its_own_group_id() {
     );
     let (to, offer) = offers(&alice).pop().expect("one offer");
     assert_eq!(to, b);
+    let DirectBody::GroupCallOffer(ring) = &offer else {
+        panic!("expected a group call offer");
+    };
+    let attention = (ring.call_id.clone(), ring.expires_at_ms);
     handle_group_call_payload(&*bob, &a, offer).await;
     assert_eq!(incoming_group(&bob), vec![Some("g2".to_owned())]);
+    assert_eq!(bob.with(|state| state.surfaced_rings.clone()), [attention]);
     let (caller, participants) = incoming_names(&bob);
     assert_eq!(caller, "Alice");
     assert_eq!(

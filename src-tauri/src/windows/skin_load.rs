@@ -16,6 +16,7 @@ use tauri::{AppHandle, Manager, WebviewWindow, WindowEvent};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tokio_util::sync::CancellationToken;
 
+use super::reveal::RevealPermit;
 use super::skin_reveal::{Show, SkinRevealEffect};
 use crate::state::SharedState;
 
@@ -131,18 +132,16 @@ pub(super) fn request(window: &WebviewWindow, show: Show) {
     request_show(window, show, None);
 }
 
-type Permit = Box<dyn FnOnce() -> bool + Send>;
-
 struct GuardedRaise {
     ordinary: Option<Show>,
-    permits: Vec<Permit>,
+    permits: Vec<RevealPermit>,
 }
 
-pub(super) fn request_guarded(window: &WebviewWindow, permit: Permit) {
+pub(super) fn request_guarded(window: &WebviewWindow, permit: RevealPermit) {
     request_show(window, Show::Raise, Some(permit));
 }
 
-fn request_show(window: &WebviewWindow, show: Show, permit: Option<Permit>) {
+fn request_show(window: &WebviewWindow, show: Show, permit: Option<RevealPermit>) {
     let load = load(window);
     if load.closing.load(Ordering::Relaxed) {
         return;
