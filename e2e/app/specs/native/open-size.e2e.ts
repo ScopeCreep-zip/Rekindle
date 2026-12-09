@@ -27,12 +27,14 @@ import { BUDDY, LOGIN as LOGIN_LABEL, SETTINGS, openSettings } from "../../../wa
 import { type Peer, startFleet, stopFleet } from "../../fleet.ts";
 import { checkGeometry } from "../../geometry.ts";
 import { createCommunity, createIdentity, friendRow, friendsView, newUser, openChat, openCommunity, type User } from "../../journeys.ts";
+import { shotOf } from "../../shots.ts";
 import { BUILTIN_DIR, members } from "../../skin-pack.ts";
 import { befriendFleet } from "../../social.ts";
 import { BUDDY_LIST, CHAT_DM, COMMUNITY, LOGIN, PROFILE, SETTINGS_PROFILE, SKIN_EDITOR, type Size, type WindowCase } from "../../window_cases.ts";
 import { nativeWayland, skinLayoutOf, spacingOf, treeLimits } from "../../windows.ts";
 
 type Frame = "main" | "chat";
+type WindowFrame = Frame | "community";
 
 const pack = path.join(BUILTIN_DIR, "symbiosis.rkskin");
 const manifest = members(readFileSync(pack), pack).get("manifest.json");
@@ -57,8 +59,26 @@ async function openingSize(w: WindowCase, frame: Frame): Promise<Size> {
   };
 }
 
+/** Capture the first frame the driver can inspect, before resize or maximize. */
+async function openingFrame(name: string, frame: WindowFrame): Promise<void> {
+  await waitUntil(
+    async () => browser.execute((kind) => {
+      const root = document.documentElement;
+      const sheet = document.querySelector<HTMLLinkElement>("link#rekindle-skin");
+      const frame = document.querySelector(`.app-frame[data-skin-frame="${kind}"]`);
+      return !root.hasAttribute("data-skin-opening") && !!sheet?.sheet &&
+        !!frame?.querySelector(":is(.skin-tree, .skin-reflow)") &&
+        !document.querySelector(".skin-load-error");
+    }, frame),
+    NET_WAIT_MS,
+    "the opening frame did not present a mounted skin"
+  );
+  await shotOf(browser, name);
+}
+
 /** The window `browser` is in opened at `w`'s built size; on native Wayland, maximized, it passes the structure checks. */
 async function opensAsBuilt(w: WindowCase, frame?: Frame): Promise<void> {
+  if (frame) await openingFrame(`opening-${w.name}`, w === COMMUNITY ? "community" : frame);
   const wanted = frame ? await openingSize(w, frame) : w.def;
   const viewport = (await browser.execute(() => ({ width: window.innerWidth, height: window.innerHeight }))) as Size;
   expect(viewport).toEqual(wanted);
@@ -120,6 +140,16 @@ describe("every window opens at the size the shell builds it at", function () {
     await befriendFleet(browser, me, peers);
     await openChat(browser, peers[0].displayName);
     await opensAsBuilt(CHAT_DM, "chat");
+    const original = await browser.getWindowHandle();
+    await browser.closeWindow();
+    await waitUntil(
+      async () => !(await browser.getWindowHandles()).includes(original),
+      NET_WAIT_MS,
+      "the original chat did not close"
+    );
+    await switchTo(browser, BUDDY);
+    await openChat(browser, peers[0].displayName);
+    await openingFrame("reopened-chat", "chat");
   });
 
   it("a friend's profile window", async () => {
