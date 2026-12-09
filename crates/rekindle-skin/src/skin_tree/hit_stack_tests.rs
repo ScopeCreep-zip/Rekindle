@@ -179,8 +179,8 @@ fn the_shells_takes_input_and_the_roles_agree() {
     }
 }
 
-/// A cut target is drawn by a pseudo-element while the button's own box
-/// stays at its artwork. A hit-test point can be rounded to a CSS pixel.
+/// Rounding to a CSS pixel must keep the centre inside the target. Check
+/// the artwork centre when a caption's target crosses an edge of its art.
 #[test]
 fn authored_conversation_caption_centres_reach_their_own_target() {
     let mut missed = Vec::new();

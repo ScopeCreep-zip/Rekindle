@@ -205,7 +205,7 @@ pub fn rules(
             continue;
         };
         let slot = i + 1;
-        let (main, over) = layers(&art.normal, images, base, "border-box")?;
+        let (main, over) = layers(&art.normal, images, base, "border-box", [0; 4])?;
         let sel = format!("{root} > :nth-child({slot})");
         let stack = t
             .stack

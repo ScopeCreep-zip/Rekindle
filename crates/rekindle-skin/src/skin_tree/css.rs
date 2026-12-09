@@ -5,8 +5,9 @@
 //! its normal, hover, down and disabled states; an interactive node smaller than 24×24 is its
 //! served target box (plan SK7, [`super::target`]: margins grow the box,
 //! a transparent border of the art's inset keeps the art, its children and
-//! its text at their own place and size); a resize grip, and a drag area
-//! with holes, keeps its art box and takes presses only on its `::before`,
+//! its text at their own place and size). Caption art that crosses a target
+//! edge is painted in an inert layer at its authored position. Resize grips
+//! and drag areas with holes keep their art boxes and take presses only on their `::before`,
 //! laid at its frame band or art box less the press boxes of the controls
 //! it would lie over (plan SK11, [`grip_band`], [`super::target::grips`]),
 //! so it takes no press over a control (lead decision 6); every node is
@@ -28,6 +29,7 @@ pub(crate) mod reflow_frame;
 
 use super::pieces::{self, Band};
 use super::span_css::{axis, target_len};
+use super::target::title::window_control;
 
 use super::validate::{stack_z, text_sized};
 use crate::regions::css::href;
@@ -55,21 +57,23 @@ struct Ctx<'a> {
     holes: BTreeMap<String, ([i32; 4], Vec<[i32; 4]>)>,
 }
 
-/// One state's background layers on the node itself and on its `::after`
-/// (the row band, spec A7), as declarations; `None` for an image `images`
+/// One state's background layers on the art box and its row band (spec
+/// A7), as declarations; `None` for an image `images`
 /// lacks. The node's own boxes are its border box (the whole box) and, when
 /// a side piece needs it, its content box inset by the corner rows (the
-/// column band); the `::after` is laid at the row band and inset by the
+/// column band); the row pseudo-element is laid at the row band and inset by the
 /// corner rows, so its content box is the middle band. Every layer is laid
 /// from its band's start or end ([`pieces::cell`]) and clipped to the band,
 /// exactly as [`pieces::draw`] lays it for the outline. `outer` is the box
 /// that is the art's whole box: the border box, or the padding box of a
-/// node grown to its target (its border is the art's inset, [`target`]).
+/// node grown to its target (its border is the art's inset, [`target_box`]).
+/// Signed insets place the row band when the art box also uses a pseudo-element.
 fn layers(
     set: &NodePieces,
     images: &BTreeMap<String, Vec<u8>>,
     base: &str,
     outer: &str,
+    [art_top, art_right, art_bottom, art_left]: [i32; 4],
 ) -> Option<(String, Option<String>)> {
     let [left, right, top, bottom] = pieces::insets(set);
     let has = |band: Band| set.keys().any(|s| pieces::cell(*s).band == band);
@@ -135,28 +139,52 @@ fn layers(
         if padded { bottom } else { 0 }
     );
     let over = after.then(|| {
+        let left = art_left + left;
+        let right = art_right + right;
+        let vertical = if art_top == 0 && art_bottom == 0 {
+            "top: 0; bottom: 0;".to_owned()
+        } else {
+            format!("top: {art_top}px; bottom: {art_bottom}px;")
+        };
         format!(
-            "content: \"\"; position: absolute; z-index: -1; pointer-events: none; box-sizing: border-box; left: {left}px; right: {right}px; top: 0; bottom: 0; padding-top: {top}px; padding-bottom: {bottom}px; {}",
+            "content: \"\"; position: absolute; z-index: -1; pointer-events: none; box-sizing: border-box; left: {left}px; right: {right}px; {vertical} padding-top: {top}px; padding-bottom: {bottom}px; {}",
             decls(&over)
         )
     });
     Some((main, over))
 }
 
-/// The declarations that make the node's box its served target box (plan
-/// SK7): margins grow it from where its axes lay its art, a fixed axis
-/// takes the target's length, and a transparent border of the art's inset
-/// keeps the art (drawn on the padding box), its children and its text at
-/// their own place and size.
-fn target(decls: &mut String, (n, prev): (&SkinNode, &[SkinNode]), t: NodeTarget) {
-    let [ax, ay, aw, ah] = t.art;
-    let right = t.area[2] - ax - aw;
-    let bottom = t.area[3] - ay - ah;
+/// Signed CSS insets from the target's edges to the authored art's edges.
+const fn art_inset(t: NodeTarget) -> [i32; 4] {
+    let [left, top, width, height] = t.art;
+    [
+        top,
+        t.area[2] - left - width,
+        t.area[3] - top - height,
+        left,
+    ]
+}
+
+/// Move each edge from the authored span to its served target edge. The
+/// margins also keep end-anchored and stretched spans at the right offsets.
+fn target_box(
+    decls: &mut String,
+    (n, prev): (&SkinNode, &[SkinNode]),
+    t: NodeTarget,
+    separate_art: bool,
+) {
+    let [top, right, bottom, left] = art_inset(t);
     let _ = write!(
         decls,
-        " box-sizing: border-box; margin: {}px {}px {}px {}px; border: solid transparent; border-width: {ay}px {right}px {bottom}px {ax}px;",
-        -ay, -right, -bottom, -ax
+        " box-sizing: border-box; margin: {}px {}px {}px {}px;",
+        -top, -right, -bottom, -left
     );
+    if !separate_art {
+        let _ = write!(
+            decls,
+            " border: solid transparent; border-width: {top}px {right}px {bottom}px {left}px;"
+        );
+    }
     for (span, x, prop, i) in [(&n.x, true, "width", 2), (&n.y, false, "height", 3)] {
         if let Some(l) = target_len(span, prev, x, (t.area[i], t.art[i])) {
             let _ = write!(decls, " {prop}: {l};");
@@ -205,8 +233,8 @@ fn grip_band(
 /// [`super::target`]), which no border can draw, as a border only grows the
 /// box.
 const fn cut(t: NodeTarget) -> bool {
-    let [ax, ay, aw, ah] = t.art;
-    ax < 0 || ay < 0 || t.area[2] - ax - aw < 0 || t.area[3] - ay - ah < 0
+    let [top, right, bottom, left] = art_inset(t);
+    top < 0 || right < 0 || bottom < 0 || left < 0
 }
 
 /// A cut press area (plan SK12): the node keeps its art box, which draws in
@@ -255,28 +283,48 @@ fn node(out: &mut String, (n, prev): (&SkinNode, &[SkinNode]), ctx: &Ctx<'_>) ->
         decls.push_str(" background-color: var(--color-xfire-bg-dark);");
     }
     let grip = n.frame_node();
-    let outer = match n.target {
-        Some(t) if !grip && !cut(t) => {
-            target(&mut decls, (n, prev), t);
-            "padding-box"
+    let caption = !grip && window_control(n);
+    let mut outer = "border-box";
+    let mut paint = None;
+    if let Some(t) = n.target.filter(|&t| !grip && (caption || !cut(t))) {
+        let separate_art = cut(t);
+        target_box(&mut decls, (n, prev), t, separate_art);
+        if separate_art {
+            paint = Some(art_inset(t));
+        } else {
+            outer = "padding-box";
         }
-        _ => "border-box",
+    }
+    let main_pseudo = if paint.is_some() { "::after" } else { "" };
+    let band_pseudo = if paint.is_some() {
+        "::before"
+    } else {
+        "::after"
     };
     let band = n.target.and_then(|t| {
         if grip {
             Some(grip_band(&sel, n, t, ctx.holes.get(&n.id)))
         } else {
-            cut(t).then(|| press_band(&sel, t))
+            (!caption && cut(t)).then(|| press_band(&sel, t))
         }
     });
     if band.is_some() {
         decls.push_str(" pointer-events: none;");
     }
-    let mut after = None;
+    let mut art_band = None;
     if let Some(art) = n.paint_art() {
-        let (main, over) = layers(&art.normal, images, base, outer)?;
-        let _ = write!(decls, " {main}");
-        after = over;
+        let (main, over) = layers(&art.normal, images, base, outer, paint.unwrap_or_default())?;
+        if let Some([top, right, bottom, left]) = paint {
+            // A negative inset lets paint cross an edge while the element
+            // and its focus outline stay at the Host's full target.
+            let _ = writeln!(
+                out,
+                "  {sel}{main_pseudo} {{\n    content: \"\"; position: absolute; z-index: -1; pointer-events: none; inset: {top}px {right}px {bottom}px {left}px; {main}\n  }}"
+            );
+        } else {
+            let _ = write!(decls, " {main}");
+        }
+        art_band = over;
     }
     let _ = writeln!(out, "  {sel} {{\n    {decls}\n  }}");
     if let Some(band) = band {
@@ -285,9 +333,9 @@ fn node(out: &mut String, (n, prev): (&SkinNode, &[SkinNode]), ctx: &Ctx<'_>) ->
     if let Some(t) = n.target.filter(|_| !grip && is_input(n.role)) {
         out.push_str(&input_area(&sel, n, t));
     }
-    let normal_after = after.is_some();
-    if let Some(over) = after {
-        let _ = writeln!(out, "  {sel}::after {{\n    {over}\n  }}");
+    let normal_band = art_band.is_some();
+    if let Some(over) = art_band {
+        let _ = writeln!(out, "  {sel}{band_pseudo} {{\n    {over}\n  }}");
     }
     let states = n.paint_art().into_iter().flat_map(|a| {
         a.states
@@ -310,16 +358,16 @@ fn node(out: &mut String, (n, prev): (&SkinNode, &[SkinNode]), ctx: &Ctx<'_>) ->
             .chain(a.refused.as_ref().map(|set| (REFUSED, set)))
     });
     for (pseudo, set) in states {
-        let (main, over) = layers(set, images, base, outer)?;
-        let _ = writeln!(out, "  {sel}{pseudo} {{\n    {main}\n  }}");
+        let (main, over) = layers(set, images, base, outer, paint.unwrap_or_default())?;
+        let _ = writeln!(out, "  {sel}{pseudo}{main_pseudo} {{\n    {main}\n  }}");
         match over {
             Some(over) => {
-                let _ = writeln!(out, "  {sel}{pseudo}::after {{\n    {over}\n  }}");
+                let _ = writeln!(out, "  {sel}{pseudo}{band_pseudo} {{\n    {over}\n  }}");
             }
-            None if normal_after => {
+            None if normal_band => {
                 let _ = writeln!(
                     out,
-                    "  {sel}{pseudo}::after {{\n    background-image: none;\n  }}"
+                    "  {sel}{pseudo}{band_pseudo} {{\n    background-image: none;\n  }}"
                 );
             }
             None => {}
@@ -375,3 +423,6 @@ pub fn tree_css(
 #[cfg(test)]
 #[path = "css_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod caption_tests;
