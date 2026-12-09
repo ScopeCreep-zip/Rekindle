@@ -203,6 +203,30 @@ async fn one_hosts_helper_cannot_change_the_builtins_another_host_serves() {
 }
 
 #[tokio::test]
+async fn importing_still_refuses_an_unavailable_helper() {
+    let dir = tempfile::tempdir().unwrap();
+    let host = offline_host(&dir).await;
+    create_ann(&host).await;
+    host.ctx
+        .skin
+        .helper
+        .set(rekindle_skin::helper::HelperOpts {
+            path: dir.path().join("missing-helper"),
+            timeout: rekindle_skin::helper::HELPER_TIMEOUT,
+            footprint_cap: rekindle_skin::helper::FOOTPRINT_BYTES,
+        })
+        .unwrap();
+    let (refused, _) = run(
+        &host,
+        IpcRequest::SkinImport {
+            bytes: builtin::PACKS[0].bytes.to_vec(),
+        },
+    )
+    .await;
+    assert!(matches!(refused, IpcResponse::Error { code: 500, .. }));
+}
+
+#[tokio::test]
 async fn skin_frames_match_the_embedded_layouts_without_a_helper() {
     let dir = tempfile::tempdir().unwrap();
     let host = offline_host(&dir).await;

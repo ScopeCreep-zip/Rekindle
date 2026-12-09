@@ -82,6 +82,24 @@ fn every_request_crosses_the_bus() {
     }
 }
 
+#[test]
+fn skin_search_with_its_rendered_view_crosses_the_bus() {
+    use crate::protocol::IpcRequest;
+    use rekindle_types::dto::skin_action::{EngineView, SkinAction};
+
+    let request = IpcRequest::RunSkinAction {
+        window: "buddy-list".into(),
+        node: "SearchButton".into(),
+        action: SkinAction::SearchFor,
+        view: Some(EngineView::Servers),
+    };
+    round_trip(
+        request.name(),
+        BusPayload::Request(Box::new(request)),
+        false,
+    );
+}
+
 fn golden_events() -> BTreeMap<String, Value> {
     serde_json::from_str(include_str!(
         "../../../rekindle-types/tests/golden/subscription_events.json"

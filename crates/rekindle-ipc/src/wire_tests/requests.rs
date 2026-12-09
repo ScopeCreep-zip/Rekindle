@@ -4,7 +4,7 @@ use rekindle_types::dto::local_search::LocalSearchScope;
 use rekindle_types::dto::skin::{
     OriginalLicence, RegionFit, SkinBase, SkinContrast, SkinCredits, TokenValue,
 };
-use rekindle_types::dto::skin_action::{EngineView, SkinAction};
+use rekindle_types::dto::skin_action::SkinAction;
 use rekindle_types::dto::skin_draft::{SkinDraft, SkinDraftRegion};
 use rekindle_types::dto::skin_library::SkinApplyFailure;
 use rekindle_types::dto::skin_run::SkinSelection;
@@ -245,8 +245,8 @@ pub(super) fn request_samples() -> Vec<IpcRequest> {
         RunSkinAction {
             window: "window".into(),
             node: "node".into(),
-            action: SkinAction::SearchFor,
-            view: Some(EngineView::Servers),
+            action: SkinAction::DragWindow,
+            view: None,
         },
         SkinSelectionSet {
             window: "window".into(),

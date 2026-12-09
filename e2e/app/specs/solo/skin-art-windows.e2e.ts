@@ -99,6 +99,9 @@ describe("skinned windows keep their pack art (SB1)", function () {
       // the pack's frame, the one its chat window draws (today the pack's
       // ChatWindow is every chat-like window's source): the same title strip,
       // window buttons and menus with the same art, and never a default title bar.
+      const buddy = frames["buddy-list"];
+      expect(buddy.nodes.length).toBeGreaterThan(0);
+      expect(buddy.defaultTitlebar).toBe(false);
       const source = frames.chat;
       expect(source.nodes.length).toBeGreaterThan(0);
       expect(source.defaultTitlebar).toBe(false);

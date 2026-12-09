@@ -125,6 +125,7 @@ describe("Member roles editor", function () {
     const rolesItem = await byText(browser, '[data-menu-id="member.roles"]', "Roles…");
     await shot("member-menu-roles");
     await press(browser, rolesItem);
+    await byText(browser, ".settings-role-picker .role-picker-item", role);
     // A seated creator passes validation (decision (53)), Owner included, so
     // the Host offers Owner here: enabled, with no refusal drawn.
     const owner = await byText(browser, ".settings-role-picker .role-picker-item", "Owner");

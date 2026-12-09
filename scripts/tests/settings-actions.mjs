@@ -56,6 +56,16 @@ test("a refused auto-away change shows the Host's words and leaves the shown val
   assert.equal(host.toasts[0].message, `Auto-away not changed: ${REFUSAL} — ${remediation}`);
 });
 
+test("a refused auto-away change also renders an Error's message", async () => {
+  reset(new Error(REFUSAL));
+  await actions.handleSetAutoAway(0);
+  assert.deepEqual(host.state, []);
+  assert.equal(host.toasts.length, 1);
+  assert.equal(host.toasts[0].type, "error");
+  assert.match(host.toasts[0].message, /^Auto-away not changed: /);
+  assert.ok(host.toasts[0].message.includes(REFUSAL), host.toasts[0].message);
+});
+
 test("an answered auto-away change shows what the Host stored, with no toast", async () => {
   reset();
   host.answer.setAutoAway = { autoAwayMinutes: 0 };

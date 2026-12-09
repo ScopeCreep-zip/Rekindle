@@ -218,6 +218,10 @@ fn the_import_helper_returns_the_embedded_default_unchanged() {
         helper::validate(pack.bytes, &gone),
         Err(HelperError::Spawn(_))
     ));
+    let first = builtin::find(builtin::DEFAULT).unwrap().1;
+    assert!(std::ptr::eq(first, pack));
+    let again = builtin::find(builtin::DEFAULT).unwrap().1;
+    assert!(std::ptr::eq(again, first));
     let embedded = builtin::by_address(builtin::address(index)).unwrap().1;
     assert!(std::ptr::eq(embedded, pack));
     assert!(builtin::find("builtin:nope").is_none());
