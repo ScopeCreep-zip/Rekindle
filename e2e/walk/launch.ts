@@ -114,7 +114,7 @@ export function build(): void {
     stdio: "inherit",
   });
   if (result.status !== 0) throw new Error(`build failed (exit ${result.status ?? result.signal})`);
-  // The Host runs every skin package through rekindle-skin-helper beside its
+  // The Host runs skin imports through rekindle-skin-helper beside its
   // own executable (rekindle-skin helper/mod.rs:98 beside_current_exe);
   // without it ST12's import was refused as "helper not found", not by the
   // helper's check of the package.

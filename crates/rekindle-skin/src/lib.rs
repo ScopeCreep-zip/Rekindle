@@ -2,10 +2,9 @@
 //! `.claude/plans/skins/01-recommendation.md` §2).
 //!
 //! A skin is a zip of declarative primitives (typed tokens, bitmap regions,
-//! icons, sound cues, variants) and nothing a webview runs. Every skin, the
-//! built-in ones included, passes this crate before a byte reaches a
-//! frontend; a refusal is a [`SkinError`] naming the entry and the rule, and
-//! nothing is partly applied.
+//! icons, sound cues, variants) and nothing a webview runs. The import
+//! validator reports a [`SkinError`] naming the entry and rule when it
+//! refuses a package. The embedded packages are validated in CI.
 //!
 //! * [`package::read`]: the outer size and the strict in-memory zip walk.
 //! * [`manifest::parse`]: `manifest.json` and its text rules.
@@ -27,8 +26,9 @@
 //! * [`helper`]: the Host's way in: [`helper::validate`] runs the pipeline
 //!   in `rekindle-skin-helper` (`src/bin/`), a separate, OS-capped process,
 //!   under a wall-clock deadline.
-//! * [`builtin`]: the embedded built-in packs, helper-validated on first
-//!   use per process; [`builtin::DEFAULT`] is Symbiosis.
+//! * [`builtin`]: embedded built-in packs, served directly at runtime. CI
+//!   checks that validation returns the committed bytes unchanged.
+//!   [`builtin::DEFAULT`] is Symbiosis.
 //! * [`import`]: legacy skin formats into a package that then passes
 //!   [`validate::run`] (plan E7.7.3).
 //! * [`registry`]: the closed token registry, and [`generate`], the
