@@ -39,6 +39,23 @@ test("a Community frame serving original pack art fails the branding probe", () 
       '<span class="skin-node-label"><svg class="skin-node-glyph-brand"></svg></span>';
     win.document.querySelector("img").remove();
     assert.deepEqual(inspect(["TheChatX"], [digest]), { findings: [], glyphs: [0] });
+    const requirements = { nodes: ["TheChatX"], titleStrip: false };
+    logo.remove();
+    assert.ok(
+      inspect(["TheChatX"], [digest], "body", requirements).findings.includes(
+        "authored mark node TheChatX is missing or hidden"
+      )
+    );
+    win.document.body.innerHTML =
+      '<span class="xfire-titlebar-logo" hidden><svg class="skin-node-glyph-brand"></svg></span>';
+    win.Element.prototype.checkVisibility = function () {
+      return !this.closest("[hidden]");
+    };
+    assert.ok(
+      inspect([], [], "body", { nodes: [], titleStrip: true }).findings.includes(
+        "title strip draws no visible Rekindle mark"
+      )
+    );
   } finally {
     win.close();
   }

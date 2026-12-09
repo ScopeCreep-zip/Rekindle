@@ -4,7 +4,12 @@ interface BrandProbe {
 }
 
 /** Runs in the webview. The glyph indices also identify the screenshot probes. */
-export function inspectFrameBrand(ids: string[], forbidden: string[], scope = "body"): BrandProbe {
+export function inspectFrameBrand(
+  ids: string[],
+  forbidden: string[],
+  scope = "body",
+  required = { nodes: [] as string[], titleStrip: false }
+): BrandProbe {
   const findings: string[] = [];
   const mark = ".skin-node-glyph-brand";
   const root = document.querySelector<HTMLElement>(scope);
@@ -33,6 +38,16 @@ export function inspectFrameBrand(ids: string[], forbidden: string[], scope = "b
     )
       findings.push(`${name}'s mark lies outside its box`);
   };
+  const nodes = Array.from(root.querySelectorAll<HTMLElement>("[data-skin-node]"));
+  for (const id of required.nodes) {
+    if (!nodes.some((node) => node.dataset.skinNode === id && visible(node) && laid(node)))
+      findings.push(`authored mark node ${id} is missing or hidden`);
+  }
+  if (required.titleStrip) {
+    const box = root.querySelector(".xfire-titlebar-logo");
+    if (!box || !visible(box) || !laid(box))
+      findings.push("title strip draws no visible Rekindle mark");
+  }
   const ownMark = `:scope > .skin-node-label ${mark}`;
   const authored = new Set(ids);
   const rejected = new Set(forbidden);

@@ -105,6 +105,8 @@ export function packBrand(file: string) {
   return {
     nodes,
     expected: (frame: string, popup?: string) => ids(treeFor(frame, popup)),
+    titleStrip: (frame: string) =>
+      layouts[frame]?.title?.parts?.some((p) => p.role === "logo") === true,
     forbiddenIn: (frame: string, popup?: string) => {
       const root = roots(treeFor(frame, popup));
       // The built-in projection's brand_baked pass fills two source pieces.
@@ -139,56 +141,67 @@ export async function windowBrandFindings(
       name: root?.getAttribute("data-skin-frame") ?? "",
       mode: root?.getAttribute("data-skin-layout"),
       popup: root?.getAttribute("data-skin-popup") ?? undefined,
-      visibleNodes: Array.from(document.querySelectorAll("[data-skin-node]"))
-        .filter((n) => n.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }))
-        .map((n) => n.getAttribute("data-skin-node")),
+      strip: root?.getAttribute("data-skin-window") ?? "",
+      tree: document.querySelector(".skin-tree, .skin-reflow") !== null,
     };
   });
+  const ownFrame = popupOwner ?? frame.name;
+  const expected = scope === "body" ? brand.expected(ownFrame, frame.popup) : [];
+  const { reflow, urls } =
+    scope === "body" && (ownFrame || frame.popup)
+      ? await browser.execute(
+          async (owner, popup) => {
+            type Node = {
+              triggers?: { run: { kind: string; arg?: { url?: string } } }[];
+              children?: Node[];
+            };
+            type Shell = {
+              window: string;
+              popup?: { name: string };
+              root: Node[];
+              reflow?: { nodes: { id: string; section: string; show: string }[] };
+            };
+            const { __TAURI_INTERNALS__: tauri } = window as unknown as {
+              __TAURI_INTERNALS__: {
+                invoke(cmd: string, args: unknown): Promise<{ value: { shells: Shell[] } }>;
+              };
+            };
+            const { value } = await tauri.invoke("get_skin", { id: null });
+            const shell = value.shells?.find(
+              (item) => item.window === owner && (item.popup?.name ?? null) === popup
+            );
+            const links = (nodes: Node[]): string[] =>
+              nodes.flatMap((node) => [
+                ...(node.triggers ?? []).flatMap(({ run }) =>
+                  run.kind === "launchUrl" && run.arg?.url && /xfire/i.test(run.arg.url)
+                    ? [run.arg.url]
+                    : []
+                ),
+                ...links(node.children ?? []),
+              ]);
+            return {
+              urls: links(shell?.root ?? []),
+              reflow:
+                shell?.reflow?.nodes
+                  .filter((node) => node.section !== "frame" && node.show === "icon")
+                  .map((node) => node.id) ?? [],
+            };
+          },
+          ownFrame,
+          frame.popup ?? null
+        )
+      : { reflow: [], urls: [] };
   const { findings, glyphs } = await browser.execute(
     inspectFrameBrand,
-    brand.nodes,
-    brand.forbiddenIn(popupOwner ?? frame.name, frame.popup),
-    scope
-  );
-  if (scope === "body" && (frame.popup || (frame.name && frame.mode !== "reflowed"))) {
-    for (const id of brand.expected(popupOwner ?? frame.name, frame.popup)) {
-      if (!frame.visibleNodes.includes(id))
-        findings.push(`authored mark node ${id} is missing or hidden`);
+    frame.mode === "reflowed" ? brand.nodes.filter((id) => reflow.includes(id)) : brand.nodes,
+    brand.forbiddenIn(ownFrame, frame.popup),
+    scope,
+    {
+      nodes: frame.mode === "reflowed" ? expected.filter((id) => reflow.includes(id)) : expected,
+      titleStrip: scope === "body" && !frame.tree && brand.titleStrip(frame.strip),
     }
-  }
-  if (scope === "body" && (frame.name || frame.popup)) {
-    const urls = await browser.execute(
-      async (owner, popup) => {
-        type Node = {
-          triggers?: { run: { kind: string; arg?: { url?: string } } }[];
-          children?: Node[];
-        };
-        type Shell = { window: string; popup?: { name: string }; root: Node[] };
-        const { __TAURI_INTERNALS__: tauri } = window as unknown as {
-          __TAURI_INTERNALS__: {
-            invoke(cmd: string, args: unknown): Promise<{ value: { shells: Shell[] } }>;
-          };
-        };
-        const { value } = await tauri.invoke("get_skin", { id: null });
-        const shell = value.shells?.find(
-          (item) => item.window === owner && (item.popup?.name ?? null) === popup
-        );
-        const links = (nodes: Node[]): string[] =>
-          nodes.flatMap((node) => [
-            ...(node.triggers ?? []).flatMap(({ run }) =>
-              run.kind === "launchUrl" && run.arg?.url && /xfire/i.test(run.arg.url)
-                ? [run.arg.url]
-                : []
-            ),
-            ...links(node.children ?? []),
-          ]);
-        return links(shell?.root ?? []);
-      },
-      popupOwner ?? frame.name,
-      frame.popup ?? null
-    );
-    findings.push(...urls.map((url) => `skin link points to ${url}`));
-  }
+  );
+  if (scope === "body") findings.push(...urls.map(() => "skin link points to the legacy site"));
   // Use a unique test attribute for the existing single-element pixel probe.
   // Keep its assignment outside the captured window's appearance.
   for (const index of glyphs) {
