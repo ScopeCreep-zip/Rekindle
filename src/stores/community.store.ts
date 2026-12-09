@@ -150,7 +150,6 @@ export interface Role {
 import type { communityCommands, DeviceStatus } from "../ipc/commands/community";
 // Declared once in the IPC layer, which mirrors the Rust contract.
 import type { SoundboardMeta } from "../ipc/commands/types";
-import { transformMember } from "../utils/transformers";
 
 export interface Expression {
   id: string;
@@ -446,6 +445,51 @@ function withdrawnFields(row: Community, withdrawn: CommunityWithdrawalView) {
     catchUp: null,
     deviceReEnrol: null,
     keyStatus: null,
+  };
+}
+
+/** Backend member DTO → store Member. */
+function transformMember(m: {
+  pseudonymKey: string;
+  displayName: string;
+  fingerprint: string;
+  customStatus?: string;
+  roleIds: string[];
+  displayRole: string;
+  status: string;
+  timeoutUntil: number | null;
+  gameInfo?: GameInfo | null;
+  bio?: string | null;
+  pronouns?: string | null;
+  themeColor?: number | null;
+  badges?: string[];
+  location?: MemberLocation | null;
+  lastActive?: number;
+  group: MemberGroup;
+  moderation: MemberModeration;
+  outranks: boolean;
+}): Member {
+  return {
+    // The Host's name, never empty: the card name, else the short
+    // fingerprint (plan E3.4 S6); the window computes no name.
+    pseudonymKey: m.pseudonymKey,
+    displayName: m.displayName,
+    fingerprint: m.fingerprint,
+    customStatus: m.customStatus ?? null,
+    roleIds: m.roleIds,
+    displayRole: m.displayRole,
+    status: m.status,
+    timeoutUntil: m.timeoutUntil ?? null,
+    gameInfo: m.gameInfo ?? null,
+    bio: m.bio ?? null,
+    pronouns: m.pronouns ?? null,
+    themeColor: m.themeColor ?? null,
+    badges: m.badges ?? [],
+    location: m.location ?? null,
+    lastActive: m.lastActive ?? 0,
+    group: m.group,
+    moderation: m.moderation,
+    outranks: m.outranks,
   };
 }
 

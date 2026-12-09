@@ -6,24 +6,16 @@ import type {
 } from "../ipc/channels/community_governance_events";
 import type { ExpressionInfo, FriendInfo, Message as IpcMessage } from "../ipc/commands";
 import type { DeviceStatus } from "../ipc/commands/community";
-import type { GameInfo, MemberGroup } from "../ipc/commands/dto";
+import type { GameInfo } from "../ipc/commands/dto";
 import type {
   ChannelDeniedCapabilities,
   CommunityWithdrawalView,
   DeniedCapabilities,
-  MemberModeration,
 } from "../ipc/commands/dto_capabilities";
 import type { DmMessage } from "../ipc/commands/dto_dm";
 import type { NotJoinableReason } from "../ipc/commands/types";
 import type { Message } from "../stores/chat.store";
-import type {
-  AutoModRule,
-  Channel,
-  Community,
-  Expression,
-  Member,
-  MemberLocation,
-} from "../stores/community.store";
+import type { AutoModRule, Channel, Community, Expression } from "../stores/community.store";
 import type { Friend } from "../stores/friends.store";
 
 /** Convert a single backend FriendInfo to a frontend Friend. */
@@ -382,51 +374,6 @@ export function transformCommunityMap(
     map[c.id] = transformCommunityDetail(c);
   }
   return map;
-}
-
-/** Backend member DTO → store Member. */
-export function transformMember(m: {
-  pseudonymKey: string;
-  displayName: string;
-  fingerprint: string;
-  customStatus?: string;
-  roleIds: string[];
-  displayRole: string;
-  status: string;
-  timeoutUntil: number | null;
-  gameInfo?: GameInfo | null;
-  bio?: string | null;
-  pronouns?: string | null;
-  themeColor?: number | null;
-  badges?: string[];
-  location?: MemberLocation | null;
-  lastActive?: number;
-  group: MemberGroup;
-  moderation: MemberModeration;
-  outranks: boolean;
-}): Member {
-  return {
-    // The Host's name, never empty: the card name, else the short
-    // fingerprint (plan E3.4 S6); the window computes no name.
-    pseudonymKey: m.pseudonymKey,
-    displayName: m.displayName,
-    fingerprint: m.fingerprint,
-    customStatus: m.customStatus ?? null,
-    roleIds: m.roleIds,
-    displayRole: m.displayRole,
-    status: m.status,
-    timeoutUntil: m.timeoutUntil ?? null,
-    gameInfo: m.gameInfo ?? null,
-    bio: m.bio ?? null,
-    pronouns: m.pronouns ?? null,
-    themeColor: m.themeColor ?? null,
-    badges: m.badges ?? [],
-    location: m.location ?? null,
-    lastActive: m.lastActive ?? 0,
-    group: m.group,
-    moderation: m.moderation,
-    outranks: m.outranks,
-  };
 }
 
 /** Minimal friendAdded event data → default Friend for store insertion. */

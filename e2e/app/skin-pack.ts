@@ -168,6 +168,31 @@ export function searchPack(): Buffer {
   });
 }
 
+/** An imported community layout whose action roles survive renamed nodes. */
+export const WITHDRAWAL_PACK_NAME = "Withdrawal Controls Test";
+
+export function withdrawalPack(): Buffer {
+  return derivedPack("symbiosis", "withdrawal-controls-test", WITHDRAWAL_PACK_NAME, (manifest) => {
+    const renames = new Map([
+      ["ChatButtonCall", "ImportedVoiceControl"],
+      ["ButtonMute", "ImportedMuteControl"],
+      ["ButtonJoinGame", "ImportedGameControl"],
+      ["ButtonInfo", "ImportedInfoControl"],
+    ]);
+    const rename = (value: unknown): unknown => {
+      if (typeof value === "string") return renames.get(value) ?? value;
+      if (Array.isArray(value)) return value.map(rename);
+      if (value !== null && typeof value === "object") {
+        return Object.fromEntries(
+          Object.entries(value).map(([key, entry]) => [renames.get(key) ?? key, rename(entry)])
+        );
+      }
+      return value;
+    };
+    manifest.windows = rename(manifest.windows);
+  });
+}
+
 /** The node `id` in `tree` (a manifest window's `tree`), anywhere under it. */
 function findNode(tree: unknown, id: string): Record<string, unknown> | undefined {
   if (Array.isArray(tree)) {

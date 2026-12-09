@@ -11,7 +11,15 @@
 // Each state a shot.
 
 import { browser, expect } from "@wdio/globals";
-import { byText, NET_WAIT_MS, shown, switchTo, waitUntil } from "../../../walk/helpers.ts";
+import {
+  byText,
+  NET_WAIT_MS,
+  resolveIntent,
+  shown,
+  switchTo,
+  waitUntil,
+} from "../../../walk/helpers.ts";
+import { openSettings } from "../../../walk/nav.ts";
 import {
   type Peer,
   peerCreateCommunity,
@@ -32,9 +40,21 @@ import {
   type User,
   unlock,
 } from "../../journeys.ts";
+import { applySkin, importAndKeepSkin, skinShown } from "../../journeys_skins.ts";
+import { floorBelowMin } from "../../pack-roles.ts";
 import { expectPostingDisabled } from "../../posting.ts";
 import { shot } from "../../shots.ts";
+import { builtinPacks, withdrawalPack, WITHDRAWAL_PACK_NAME } from "../../skin-pack.ts";
+import { squeezedSize } from "../../squeeze.ts";
 import { recordToasts, toasts } from "../../toasts.ts";
+import {
+  layAuthored,
+  nativeWayland,
+  sizeWindow,
+  skinLayoutOf,
+  skinLayoutShown,
+  treeLimits,
+} from "../../windows.ts";
 
 const COMMUNITY = `Refusal Hall ${Date.now() % 100000}`;
 /** The Host's words for an invite whose one use is taken. */
@@ -66,48 +86,6 @@ async function expectWithdrawnPanels(): Promise<void> {
     await expect(toast).not.toBeDisplayed();
   }
 
-  // These are the pack's bottom-bar actions. Profile opens community info.
-  for (const id of ["ChatButtonCall", "ButtonMute", "ButtonJoinGame", "ButtonInfo"]) {
-    const button = await shown(
-      browser,
-      `:is(.skin-tree, .skin-reflow) [data-skin-node="${id}"]`,
-      NET_WAIT_MS
-    );
-    await expect(button).toHaveAttribute("aria-disabled", "true");
-    await expect(button).toHaveAttribute("data-state", "disabled");
-    await expect(button).toHaveAttribute("title", ACTION_REASON);
-    expect(
-      await browser.execute((nodeId: string) => {
-        const node = document.querySelector(`[data-skin-node="${nodeId}"]`);
-        if (!(node instanceof HTMLElement)) throw new Error("Skin control missing");
-        if (node.dataset.disabledBy === "pack") {
-          const paint = () =>
-            [node, ...node.querySelectorAll("[data-skin-node]")].flatMap((part) =>
-              ["", "::before", "::after"].map(
-                (pseudo) => getComputedStyle(part, pseudo || null).backgroundImage
-              )
-            );
-          const disabled = paint();
-          node.removeAttribute("data-state");
-          const enabled = paint();
-          node.dataset.state = "disabled";
-          return disabled.some((image, index) => image !== enabled[index]);
-        }
-        const label = node.querySelector(".skin-node-label");
-        if (!label) throw new Error("Disabled skin control label missing");
-        const probe = document.createElement("span");
-        probe.style.color = "var(--color-xfire-text-disabled)";
-        node.append(probe);
-        const matches = getComputedStyle(label).color === getComputedStyle(probe).color;
-        probe.remove();
-        return matches && Number(getComputedStyle(node).opacity) === 1;
-      }, id)
-    ).toBe(true);
-    const descriptionId = await button.getAttribute("aria-describedby");
-    expect(descriptionId).toBeTruthy();
-    const description = await browser.$(`[id="${descriptionId}"]`);
-    expect(await description.getProperty("textContent")).toBe(ACTION_REASON);
-  }
   for (const selector of [
     ".channel-topic",
     ".community-settings-btn",
@@ -122,6 +100,126 @@ async function expectWithdrawnPanels(): Promise<void> {
   }
   await expect(await browser.$("button.community-leave-btn=Leave")).toBeEnabled();
   await expectPostingDisabled(POSTING_REASON);
+}
+
+const TOOLBAR_ROLES = [
+  ["hostVoiceChat", "voiceChat"],
+  ["muteSelf", "unmuteSelf"],
+  ["joinFriend", "joinGameLobby"],
+  ["profileFriend", "viewProfile"],
+];
+
+async function expectWithdrawnToolbar(requireRoles: boolean): Promise<void> {
+  const mode = await skinLayoutOf(browser);
+  expect(mode).toBeDefined();
+  const probe = await browser.execute(
+    (groups, authored, reason) => {
+      const root = document.querySelector(authored ? ".skin-tree" : ".skin-reflow");
+      if (!root) throw new Error("Community skin layout missing");
+      const visible = (node: Element) => node.checkVisibility({ checkVisibilityCSS: true });
+      const paint = (node: HTMLElement) =>
+        [node, ...node.querySelectorAll("[data-skin-node]")].flatMap((part) =>
+          ["", "::before", "::after"].map(
+            (pseudo) => getComputedStyle(part, pseudo || null).backgroundImage
+          )
+        );
+      const controls = [...root.querySelectorAll<HTMLElement>("[data-skin-action]")].filter(
+        (node) =>
+          visible(node) &&
+          (groups.flat().includes(node.dataset.skinAction ?? "") || node.title === reason)
+      );
+      const faults = [];
+      for (const node of controls) {
+        const role = node.dataset.skinAction;
+        const description = document.getElementById(node.getAttribute("aria-describedby") ?? "");
+        if (
+          node.getAttribute("aria-disabled") !== "true" ||
+          node.dataset.state !== "disabled" ||
+          node.title !== reason ||
+          description?.textContent !== reason
+        ) {
+          faults.push(`${role}: withdrawal verdict missing`);
+        }
+        if (node.dataset.disabledBy === "pack" && authored) {
+          const disabled = paint(node);
+          node.removeAttribute("data-state");
+          try {
+            if (!paint(node).some((image, index) => image !== disabled[index])) {
+              faults.push(`${role}: pack disabled art matches enabled art`);
+            }
+          } finally {
+            node.dataset.state = "disabled";
+          }
+        } else {
+          const label = node.querySelector<HTMLElement>(".skin-node-label, .skin-reflow-label");
+          if (!label) {
+            faults.push(`${role}: disabled label missing`);
+          } else {
+            const colourProbe = document.createElement("span");
+            colourProbe.style.color = "var(--color-xfire-text-disabled)";
+            node.append(colourProbe);
+            if (
+              getComputedStyle(label).color !== getComputedStyle(colourProbe).color ||
+              Number(getComputedStyle(node).opacity) !== 1
+            ) {
+              faults.push(`${role}: disabled treatment differs from the skin`);
+            }
+            colourProbe.remove();
+          }
+        }
+        const words = node.querySelector<HTMLElement>(".skin-node-label-text, .skin-reflow-label");
+        if (words?.textContent?.trim() && visible(words)) {
+          const range = document.createRange();
+          range.selectNodeContents(words);
+          const ink = range.getBoundingClientRect();
+          const box = node.getBoundingClientRect();
+          if (
+            ink.left < box.left - 1 ||
+            ink.right > box.right + 1 ||
+            ink.top < box.top - 1 ||
+            ink.bottom > box.bottom + 1 ||
+            ink.left < -1 ||
+            ink.right > innerWidth + 1 ||
+            ink.top < -1 ||
+            ink.bottom > innerHeight + 1
+          ) {
+            faults.push(`${role}: disabled label is clipped`);
+          }
+        }
+      }
+      return { faults, actions: controls.map((node) => node.dataset.skinAction ?? "") };
+    },
+    TOOLBAR_ROLES,
+    mode === "authored",
+    ACTION_REASON
+  );
+  expect(probe.faults).toEqual([]);
+  if (requireRoles) {
+    for (const alternatives of TOOLBAR_ROLES) {
+      expect(alternatives.some((role) => probe.actions.includes(role))).toBe(true);
+    }
+  }
+}
+
+async function captureWithdrawnLayouts(file: string, requireRoles = false): Promise<void> {
+  const check = async (required: boolean) => {
+    await expectWithdrawnPanels();
+    await expectWithdrawnToolbar(required);
+    await shot(`withdrawn-${file}-${await skinLayoutOf(browser)}`);
+  };
+  if (nativeWayland(browser)) {
+    await check(requireRoles);
+    return;
+  }
+  await layAuthored(browser, `withdrawn community in ${file}`);
+  await check(requireRoles);
+  const limits = await treeLimits(browser);
+  expect(limits).toBeDefined();
+  if (limits && floorBelowMin(limits)) {
+    await sizeWindow(browser, squeezedSize(limits));
+    await skinLayoutShown(browser, "reflowed", `withdrawn community in ${file}`);
+    await check(false);
+  }
 }
 
 describe("a join the inviter refuses after it returned is withdrawn, in the Host's words", function () {
@@ -181,6 +279,7 @@ describe("a join the inviter refuses after it returned is withdrawn, in the Host
     await browser.switchToWindow(liveWindow);
     await expectWithdrawalBanner();
     await expectWithdrawnPanels();
+    await expectWithdrawnToolbar(true);
     await shot("withdrawn-from-open-window");
     expect(await toasts(browser)).not.toContain("Failed to load messages");
     expect(await toasts(browser)).not.toContain("Failed to load members");
@@ -268,5 +367,39 @@ describe("a join the inviter refuses after it returned is withdrawn, in the Host
     // Never a second notice for the same withdrawal.
     await browser.pause(5000);
     expect((await toasts(browser)).filter((t) => t.includes(USED_UP))).toHaveLength(1);
+
+    await openSettings(browser, "Appearance");
+    for (const pack of builtinPacks()) {
+      const href = await applySkin(browser, me, pack.name);
+      await browser.switchToWindow(communityWindow);
+      await skinShown(browser, href);
+      await captureWithdrawnLayouts(pack.file);
+    }
+    const imported = await importAndKeepSkin(browser, me, withdrawalPack(), WITHDRAWAL_PACK_NAME);
+    await browser.switchToWindow(communityWindow);
+    await skinShown(browser, imported);
+    await captureWithdrawnLayouts("imported", true);
+
+    await (await shown(browser, "button.community-leave-btn=Leave", NET_WAIT_MS)).click();
+    await waitUntil(
+      async () => {
+        if (await (await browser.$(".intent-dialog")).isDisplayed()) {
+          await resolveIntent(browser, { passphrase: me.passphrase });
+        }
+        return (
+          !(await (await browser.$("#join-withdrawn")).isExisting()) &&
+          !(await browser.execute(
+            (n: string) =>
+              [...document.querySelectorAll(".community-item")].some((row) =>
+                row.textContent?.includes(n)
+              ),
+            COMMUNITY.slice(0, 24)
+          ))
+        );
+      },
+      NET_WAIT_MS,
+      "Leave did not dismiss the retained withdrawal"
+    );
+    await shot("withdrawn-dismissed");
   });
 });

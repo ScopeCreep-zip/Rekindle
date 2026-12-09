@@ -32,7 +32,6 @@ const stubs = {
   `,
   "../../utils/transformers": `
     export function transformChannel(channel) { return { ...channel, type: channel.channelType }; }
-    export function transformMember() {}
   `,
   "./community_reread": "export function rereadCommunity() {} export function withCommunity(_id, apply) { apply(); }",
   "./members_refresh": `

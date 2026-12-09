@@ -1,5 +1,5 @@
-import type { CommunityWithdrawalView } from "../commands/dto_capabilities";
 import type { SkinApplied } from "../commands/dto";
+import type { CommunityWithdrawalView } from "../commands/dto_capabilities";
 import type { Undecryptable } from "../commands/types";
 
 /**
