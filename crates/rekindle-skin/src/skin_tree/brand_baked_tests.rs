@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use rekindle_image::RgbaImage;
 use rekindle_types::dto::skin::SkinWindow;
-use rekindle_types::dto::skin_tree::{NodePieces, SkinNode, SkinTree};
+use rekindle_types::dto::skin_tree::{NodePieces, PieceSlot, SkinNode, SkinTree};
 
 use super::{alike, bakes, composite, ink};
 use crate::package::{self, Package};
@@ -159,4 +159,55 @@ fn no_builtin_paints_the_xfire_mark_under_a_branded_box() {
     }
     assert!(judged > 0, "the built-ins brand mark nodes");
     assert!(found.is_empty(), "{found:#?}");
+}
+
+#[test]
+fn a_renamed_reencoded_backing_still_loses_its_baked_mark() {
+    let alloy = builtin::PACKS
+        .iter()
+        .find(|pack| pack.id == "alloy")
+        .unwrap();
+    let canonical = validate::run(alloy.bytes).unwrap();
+    let package = package::read(&canonical.bytes).unwrap();
+    let mut raw = manifest::parse(&package).unwrap();
+    let layout = raw.windows.get_mut(&SkinWindow::Chat).unwrap();
+    let root = &mut layout.popups.get_mut("Infoskin").unwrap().tree.root;
+    let backing = root
+        .iter_mut()
+        .find(|node| node.id == "XfireTopRow")
+        .unwrap();
+    backing.id = "Backing".into();
+    let piece = backing
+        .art
+        .as_mut()
+        .unwrap()
+        .normal
+        .get_mut(&PieceSlot::TopRight)
+        .unwrap();
+    let original = package.get(&piece.image).unwrap();
+    let mut reencoded = original.to_vec();
+    // Insert a PNG tEXt chunk before IEND without altering decoded pixels.
+    let text = b"Comment\0fixture";
+    let at = reencoded.len() - 12;
+    let mut chunk = u32::try_from(text.len()).unwrap().to_be_bytes().to_vec();
+    chunk.extend_from_slice(b"tEXt");
+    chunk.extend_from_slice(text);
+    chunk.extend_from_slice(&crc32fast::hash(&chunk[4..]).to_be_bytes());
+    reencoded.splice(at..at, chunk);
+    assert_ne!(original, reencoded);
+    piece.image = "assets/renamed-backing.png".into();
+    let assets = std::collections::BTreeMap::from([(piece.image.clone(), reencoded)]);
+    let package = package.with_images(&assets);
+    let draft = layout.clone();
+    let marks = crate::skin_tree::brand::Marks::of([&draft], &package);
+    let mut measured = crate::skin_tree::disabled::Measured::default();
+    super::erase(layout, &marks, &package, &mut measured).unwrap();
+
+    let root = &layout.popups["Infoskin"].tree.root;
+    let backing = find(root, "Backing").unwrap();
+    let served = &backing.art.as_ref().unwrap().normal[&PieceSlot::TopRight].image;
+    assert!(
+        measured.made.contains_key(served),
+        "the backing kept its original pixels"
+    );
 }

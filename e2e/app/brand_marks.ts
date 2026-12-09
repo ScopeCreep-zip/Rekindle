@@ -107,20 +107,9 @@ export function packBrand(file: string) {
     expected: (frame: string, popup?: string) => ids(treeFor(frame, popup)),
     titleStrip: (frame: string) =>
       layouts[frame]?.title?.parts?.some((p) => p.role === "logo") === true,
-    forbiddenIn: (frame: string, popup?: string) => {
-      const root = roots(treeFor(frame, popup));
-      // The built-in projection's brand_baked pass fills two source pieces.
-      // These pieces are judged in the tree where they underlie a logo:
-      // Symbiosis also uses the InfoBar corner in chat, away from the mark.
-      const baked = root.flatMap((n) => {
-        if (n.id === "InfoBar" && roots({ root: n.children }).some(named))
-          return n.art?.normal?.topLeft?.image ?? [];
-        if (n.id === "XfireTopRow" && root.some((node) => node.id === "InfoLogo"))
-          return n.art?.normal?.topRight?.image ?? [];
-        return [];
-      });
-      return [...forbidden, ...baked.map(digest)];
-    },
+    // Baked marks are checked against decoded pixels in the importer's
+    // no_builtin_paints_the_xfire_mark_under_a_branded_box test.
+    forbidden,
   };
 }
 
@@ -194,7 +183,7 @@ export async function windowBrandFindings(
   const { findings, glyphs } = await browser.execute(
     inspectFrameBrand,
     frame.mode === "reflowed" ? brand.nodes.filter((id) => reflow.includes(id)) : brand.nodes,
-    brand.forbiddenIn(ownFrame, frame.popup),
+    brand.forbidden,
     scope,
     {
       nodes: frame.mode === "reflowed" ? expected.filter((id) => reflow.includes(id)) : expected,
