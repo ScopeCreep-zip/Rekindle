@@ -60,7 +60,9 @@ const FLAG_UTF8: u16 = 1 << 11;
 /// The DTCG `$value` of a re-emitted token.
 fn dtcg_value(e: &TokenEntry, v: &TokenValue) -> Option<Value> {
     Some(match (e.ty, v) {
-        (TokenType::Color, TokenValue::Color { .. }) => Value::String(emit::css_value(e, v)?),
+        (TokenType::Color | TokenType::OpaqueColor, TokenValue::Color { .. }) => {
+            Value::String(emit::css_value(e, v)?)
+        }
         (TokenType::Dimension { .. }, TokenValue::Dimension(px)) => {
             serde_json::json!({ "value": px, "unit": "px" })
         }

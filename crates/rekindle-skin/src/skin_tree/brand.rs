@@ -277,7 +277,7 @@ impl<'p> Marks<'p> {
 
     /// Whether `n` shows Xfire's mark: by its role or name, or by painting
     /// one of the pack's mark images.
-    pub(super) fn shown_by(&self, n: &SkinNode) -> bool {
+    pub(crate) fn shown_by(&self, n: &SkinNode) -> bool {
         branded(n) || self.of_node(n).any(|digest| self.digests.contains(&digest))
     }
 }

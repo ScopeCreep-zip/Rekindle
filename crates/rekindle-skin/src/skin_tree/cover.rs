@@ -83,7 +83,7 @@ pub(crate) fn icon_box(image: &RgbaImage) -> Option<[u16; 4]> {
 /// colour it stores (Alloy's `node-filemenu.png` keeps stray colour under
 /// zero alpha around its "XFIRE", which would otherwise differ from the
 /// ground and join the word to the edge).
-pub(super) const fn seen(p: [u8; 4]) -> [u8; 4] {
+pub(crate) const fn seen(p: [u8; 4]) -> [u8; 4] {
     if p[3] == 0 {
         [0; 4]
     } else {
@@ -92,7 +92,7 @@ pub(super) const fn seen(p: [u8; 4]) -> [u8; 4] {
 }
 
 /// Each pixel's difference from its row's ground (row-major).
-pub(super) fn differing(image: &RgbaImage, width: usize) -> Vec<bool> {
+pub(crate) fn differing(image: &RgbaImage, width: usize) -> Vec<bool> {
     let quarter = (width / 4).max(1);
     let mut out = Vec::with_capacity(width * image.rows().len());
     for pixels in image.rows() {

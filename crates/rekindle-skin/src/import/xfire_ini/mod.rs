@@ -575,11 +575,14 @@ pub fn import(
     for c in &read.controls {
         files.extend(c.files()?);
     }
+    let marks = super::mark_palette::measure(&manifest, &files).map_err(ImportError::Refused)?;
     let build = |tokens: &BTreeMap<String, TokenValue>| {
         let mut files = files.clone();
+        let mut tokens = tokens.clone();
+        tokens.extend(marks.tokens(&tokens));
         files.insert(
             TOKENS.to_owned(),
-            token_file(TOKENS, tokens).map_err(ImportError::Refused)?,
+            token_file(TOKENS, &tokens).map_err(ImportError::Refused)?,
         );
         zip(&files).map_err(ImportError::Refused)
     };

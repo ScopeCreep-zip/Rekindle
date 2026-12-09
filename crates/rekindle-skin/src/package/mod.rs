@@ -58,6 +58,18 @@ impl<'a> Package<'a> {
         }
     }
 
+    /// The files of a package being built (an importer's, before it is
+    /// archived), read as a package.
+    pub(crate) fn of_files(files: &'a BTreeMap<String, Vec<u8>>) -> Self {
+        Self {
+            archive: &[],
+            files: files
+                .iter()
+                .map(|(path, data)| (path.clone(), data.as_slice()))
+                .collect(),
+        }
+    }
+
     /// The data of the file `name`, if the package holds it.
     #[must_use]
     pub fn get(&self, name: &str) -> Option<&'a [u8]> {

@@ -27,7 +27,7 @@ fn defaults(base: Base) -> Vec<(&'static TokenEntry, rekindle_types::dto::skin::
 
 fn css_syntax(ty: TokenType) -> Option<&'static str> {
     match ty {
-        TokenType::Color => Some("<color>"),
+        TokenType::Color | TokenType::OpaqueColor => Some("<color>"),
         TokenType::Dimension { .. } => Some("<length>"),
         TokenType::Number { .. } => Some("<number>"),
         TokenType::Fraction { .. } => Some("<percentage>"),
@@ -248,6 +248,15 @@ fn value_schema(ty: TokenType) -> Value {
                 "components": { "type": "array", "minItems": 3, "maxItems": 3,
                                 "items": { "type": "number", "minimum": 0, "maximum": 1 } },
                 "alpha": { "type": "number", "minimum": 0, "maximum": 1 },
+                "hex": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" } } } ] }),
+        TokenType::OpaqueColor => json!({ "oneOf": [
+            { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+            { "type": "object", "additionalProperties": false, "required": ["colorSpace", "components"],
+              "properties": {
+                "colorSpace": { "const": "srgb" },
+                "components": { "type": "array", "minItems": 3, "maxItems": 3,
+                                "items": { "type": "number", "minimum": 0, "maximum": 1 } },
+                "alpha": { "const": 1 },
                 "hex": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" } } } ] }),
         TokenType::Dimension { min, max } => json!({
             "type": "object", "additionalProperties": false, "required": ["value", "unit"],
