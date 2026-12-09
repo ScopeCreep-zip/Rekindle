@@ -1,3 +1,4 @@
+import type { CommunityWithdrawalView } from "../commands/dto_capabilities";
 import type { SkinApplied } from "../commands/dto";
 import type { Undecryptable } from "../commands/types";
 
@@ -29,13 +30,7 @@ type MembershipEvent =
    * `reasonText` is the Host's words for the user; render it as given.
    */
   | {
-      joinWithdrawn: {
-        community: string;
-        reason: JoinRefusal;
-        reasonText: string;
-        op: string;
-        postingDisabledReason: string;
-      };
+      joinWithdrawn: CommunityWithdrawalView & { community: string; reason: JoinRefusal };
     }
   | {
       joinRequested: {

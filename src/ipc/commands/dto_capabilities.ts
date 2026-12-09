@@ -80,3 +80,25 @@ export interface PermissionGroup {
 export interface PermissionCatalogue {
   groups: PermissionGroup[];
 }
+
+export type WithdrawalAction =
+  | "settings"
+  | "joinVoice"
+  | "joinGameServer"
+  | "channelNotifications"
+  | "searchCommunity"
+  | "searchMembers"
+  | "viewPins"
+  | "viewThreads";
+
+/** The Host's view in both community snapshots and withdrawal events. */
+export interface CommunityWithdrawalView {
+  reasonText: string;
+  op: string;
+  postingDisabledReason: string;
+  controls: {
+    community: DeniedCapabilities;
+    channel: ChannelDeniedCapabilities;
+    actions: Partial<Record<WithdrawalAction, string>>;
+  };
+}

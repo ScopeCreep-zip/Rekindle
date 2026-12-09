@@ -34,7 +34,7 @@ const stubs = {
     export function transformChannel(channel) { return { ...channel, type: channel.channelType }; }
     export function transformMember() {}
   `,
-  "./community_reread": "export function withCommunity(_id, apply) { apply(); }",
+  "./community_reread": "export function rereadCommunity() {} export function withCommunity(_id, apply) { apply(); }",
   "./members_refresh": `
     export function refreshCommunityMembers() {}
     export function refreshForUnlistedMember() {}
@@ -188,7 +188,7 @@ test("the Host withdrawal ends the open window's key wait even if another key st
   const keyEvent = { governance: { keyStatus: { community, status } } };
   const reasonText = "This invite has already been used. Ask for a new invite.";
 
-  setCommunityState("communities", community, { id: community });
+  setCommunityState("communities", community, { id: community, channels: [] });
   reduceSubscriptionMembership(keyEvent);
   assert.deepEqual(communityState.communities[community].keyStatus, status);
 
@@ -214,6 +214,7 @@ test("the Host withdrawal ends the open window's key wait even if another key st
         reasonText,
         op,
         postingDisabledReason: refusal,
+        controls: { community: {}, channel: {}, actions: {} },
       },
     },
   });
@@ -487,7 +488,14 @@ test("withdrawn controls remain rendered with the Host's reason and Leave stays 
     members: [],
     roles: [],
     membersState: { withdrawn: reason },
-    withdrawn: { reasonText: reason },
+    denied: {},
+    withdrawn: {
+      reasonText: reason,
+      controls: {
+        community: { manageChannels: reason, setTopic: reason },
+        actions: { settings: reason, searchMembers: reason },
+      },
+    },
   };
   const vm = {
     activeCommunity: () => community,
@@ -496,6 +504,7 @@ test("withdrawn controls remain rendered with the Host's reason and Leave stays 
     selectedChannelId: () => channel.id,
     joinWithdrawn: () => reason,
     denied: (cap) => deniedFor(community, cap),
+    withdrawalDenied: (action) => community.withdrawn.controls.actions[action] ?? null,
     showServers: () => false,
     showEvents: () => false,
     shouldShowWelcome: () => false,
@@ -539,4 +548,56 @@ test("withdrawn controls remain rendered with the Host's reason and Leave stays 
   )?.[0];
   assert.ok(leave, "Leave remains present");
   assert.doesNotMatch(leave, /disabled/);
+});
+
+
+test("withdrawal preserves channel controls and local navigation", async () => {
+  const [{ default: Main }, { default: Sidebar }] = await Promise.all([
+    vite.ssrLoadModule("/src/windows/community_window/CommunityMainPane.tsx"),
+    vite.ssrLoadModule("/src/windows/community_window/CommunitySidebar.tsx"),
+  ]);
+  const reason = "Membership is required.";
+  const channel = { id: "retained-channel", name: "Retained channel", denied: {
+    createPublicThreads: reason, sendInThreads: reason,
+  } };
+  const community = { id: "retained", channels: [channel], categories: [], members: [] };
+  const vm = {
+    activeCommunity: () => community,
+    activeChannel: () => channel,
+    selectedCommunityId: () => community.id,
+    selectedChannelId: () => channel.id,
+    joinWithdrawn: () => reason,
+    withdrawalDenied: (action) => action === "joinVoice" ? reason : null,
+    denied: () => null,
+    showServers: () => false,
+    showEvents: () => false,
+    shouldShowWelcome: () => false,
+    channelHeaderIcon: () => "chat",
+    editingTopic: () => false,
+    rightPanel: () => "members",
+    pins: () => [],
+    activeThreadCount: () => 0,
+    replyTo: () => null,
+    editState: () => null,
+    canBypassSlowmode: () => false,
+    isForumChannel: () => channel.type === "forum",
+    isStageChannel: () => channel.type === "stage",
+    isVoiceChannel: () => false,
+    isConnectedToActiveStage: () => false,
+    activeVoiceChannelState: () => undefined,
+    canManageMessages: () => false,
+    requestToSpeakDenied: () => reason,
+    gameServers: () => [],
+    sidebarServerList: () => [],
+    sidebarServersExpanded: () => true,
+    sidebarEventsExpanded: () => false,
+  };
+  channel.type = "forum";
+  assert.match(renderToString(() => Main({ vm })), /class="forum-channel-new-post-btn"[^>]*disabled/);
+  channel.type = "stage";
+  assert.match(renderToString(() => Main({ vm })), /class="stage-panel-join-btn[^"]*"[^>]*disabled/);
+  const sidebar = renderToString(() => Sidebar({ vm }));
+  const allServers = sidebar.match(/<button[^>]*class="sidebar-section-more[^"]*"[^>]*>\s*All servers\s*<\/button>/)?.[0];
+  assert.ok(allServers);
+  assert.doesNotMatch(allServers, /disabled/);
 });

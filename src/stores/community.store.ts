@@ -13,6 +13,7 @@ import type {
 } from "../ipc/commands/dto";
 import type {
   ChannelDeniedCapabilities,
+  CommunityWithdrawalView,
   DeniedCapabilities,
   MemberModeration,
 } from "../ipc/commands/dto_capabilities";
@@ -273,7 +274,7 @@ export interface Community {
    *  stays as read-only history. */
   /** Set when the inviter refused our join after it returned (plan JW):
    *  the Host's words, shown in place in this community's window. */
-  withdrawn?: { reasonText: string; op: string; postingDisabledReason: string } | null;
+  withdrawn?: CommunityWithdrawalView | null;
   removed?: {
     postingDisabledReason?: string | null;
     banned: boolean;
@@ -395,7 +396,10 @@ const [communityState, setCommunityState] = createStore<CommunityState>({
 export { communityState, setCommunityState };
 
 // Keep membership notices even when the window's first snapshot is still in flight.
-const joinWithdrawals = new Map<string, { view: NonNullable<Community["withdrawn"]>; retain: boolean }>();
+const joinWithdrawals = new Map<
+  string,
+  { view: NonNullable<Community["withdrawn"]>; retain: boolean }
+>();
 
 export function recordJoinWithdrawal(
   id: string,
@@ -405,8 +409,9 @@ export function recordJoinWithdrawal(
   joinWithdrawals.set(id, { view, retain });
   if (!retain) {
     dropCommunity(id);
-  } else if (communityState.communities[id]) {
-    setCommunityState("communities", id, withdrawnFields(view));
+  } else {
+    const row = communityState.communities[id];
+    if (row) setCommunityState("communities", id, withdrawnFields(row, view));
   }
 }
 
@@ -430,11 +435,18 @@ export function recordSelfJoined(id: string): void {
 export function applyJoinWithdrawal(row: Community): Community | undefined {
   const notice = joinWithdrawals.get(row.id);
   if (!notice) return row;
-  return notice.retain ? { ...row, ...withdrawnFields(notice.view) } : undefined;
+  return notice.retain ? { ...row, ...withdrawnFields(row, notice.view) } : undefined;
 }
 
-function withdrawnFields(withdrawn: NonNullable<Community["withdrawn"]>) {
-  return { withdrawn, catchUp: null, deviceReEnrol: null, keyStatus: null };
+function withdrawnFields(row: Community, withdrawn: CommunityWithdrawalView) {
+  return {
+    withdrawn,
+    denied: withdrawn.controls.community,
+    channels: row.channels.map((channel) => ({ ...channel, denied: withdrawn.controls.channel })),
+    catchUp: null,
+    deviceReEnrol: null,
+    keyStatus: null,
+  };
 }
 
 /**

@@ -236,9 +236,9 @@ function applyMembershipNotice(m: MembershipEvent, notices: boolean): void {
   // shows the withdrawal in place (its banner, a closed composer), so the
   // user sees why rather than a window going blank.
   if ("joinWithdrawn" in m) {
-    const { community, reasonText, op, postingDisabledReason } = m.joinWithdrawn;
+    const { community, reasonText, op, postingDisabledReason, controls } = m.joinWithdrawn;
     resetJoinProgress();
-    recordJoinWithdrawal(community, { reasonText, op, postingDisabledReason }, !notices);
+    recordJoinWithdrawal(community, { reasonText, op, postingDisabledReason, controls }, !notices);
     if (notices) addToast(reasonText, "error");
     else refreshCommunityMembers(community);
     return;

@@ -1,9 +1,15 @@
-import type { ChannelCapability, CommunityCapability } from "../ipc/commands/dto_capabilities";
+import type {
+  ChannelCapability,
+  CommunityCapability,
+  WithdrawalAction,
+} from "../ipc/commands/dto_capabilities";
 import type { Community } from "../stores/community.store";
 
-/** The Host's refusal of membership-dependent actions on a withdrawn join. */
-export function withdrawnActionReason(c: Community | null | undefined): string | null {
-  return c?.withdrawn?.reasonText ?? null;
+export function withdrawalDenied(
+  c: Community | null | undefined,
+  action: WithdrawalAction
+): string | null {
+  return c?.withdrawn?.controls.actions[action] ?? null;
 }
 
 export function communityControl(
@@ -14,8 +20,8 @@ export function communityControl(
   return {
     disabled: reason !== null,
     "aria-disabled": reason !== null ? ("true" as const) : undefined,
-    "aria-describedby": withdrawal !== null ? "join-withdrawn" : undefined,
-    "aria-description": withdrawal === null ? (reason ?? undefined) : undefined,
+    "aria-describedby": reason !== null && withdrawal !== null ? "join-withdrawn" : undefined,
+    "aria-description": reason === withdrawal ? undefined : (reason ?? undefined),
     title: reason ?? label,
   };
 }
@@ -25,7 +31,8 @@ export function communityControl(
  * (never-hide: the control is drawn either way, disabled with this reason).
  */
 export function deniedFor(c: Community | undefined, cap: CommunityCapability): string | null {
-  return withdrawnActionReason(c) ?? c?.denied?.[cap] ?? null;
+  const denied = c?.withdrawn ? c.withdrawn.controls.community : c?.denied;
+  return denied?.[cap] ?? null;
 }
 
 /**
@@ -38,7 +45,8 @@ export function channelDeniedFor(
   cap: ChannelCapability
 ): string | null {
   if (!c || !channelId) return null;
-  return (
-    withdrawnActionReason(c) ?? c.channels.find((ch) => ch.id === channelId)?.denied?.[cap] ?? null
-  );
+  const denied = c.withdrawn
+    ? c.withdrawn.controls.channel
+    : c.channels.find((ch) => ch.id === channelId)?.denied;
+  return denied?.[cap] ?? null;
 }

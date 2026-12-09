@@ -1459,6 +1459,11 @@
     "membership": {
       "joinWithdrawn": {
         "community": "VLD0:ggggggggggggggggggggggggggggggggggggggggggg",
+        "controls": {
+          "actions": {},
+          "channel": {},
+          "community": {}
+        },
         "op": "1111111111111111111111111111111111111111111111111111111111111111",
         "postingDisabledReason": "Posting is disabled because the join was refused.",
         "reason": "INVITE_USED_UP",

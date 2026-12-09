@@ -1,5 +1,6 @@
 import { type Component, createMemo, For, Show } from "solid-js";
 import type { Channel, Member, VoiceChannelState } from "../../stores/community.store";
+import { communityControl } from "../../utils/denied";
 import SkinGlyph from "../common/SkinGlyph";
 
 interface StagePanelProps {
@@ -8,6 +9,8 @@ interface StagePanelProps {
   members: Member[];
   myPseudonymKey: string | null;
   isConnectedToChannel: boolean;
+  joinDenied: string | null;
+  withdrawal: string | null;
   onJoinStage: () => void;
   onLeaveStage: () => void;
   onRequestToSpeak: () => void;
@@ -65,7 +68,12 @@ const StagePanel: Component<StagePanelProps> = (props) => {
           <Show
             when={props.isConnectedToChannel}
             fallback={
-              <button type="button" class="stage-panel-join-btn" onClick={props.onJoinStage}>
+              <button
+                type="button"
+                class="stage-panel-join-btn"
+                onClick={props.onJoinStage}
+                {...communityControl(props.joinDenied, "Join stage", props.withdrawal)}
+              >
                 <SkinGlyph name="phone" />
                 Join stage
               </button>

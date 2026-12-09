@@ -1,10 +1,12 @@
 import { type Component, createMemo, createSignal, For, Show } from "solid-js";
+import type { ChannelDeniedCapabilities } from "../../ipc/commands/dto_capabilities";
 import type { Channel, Thread } from "../../stores/community.store";
 import { formatRelativeTime, messageCount } from "../../utils/formatting";
 import SkinGlyph from "../common/SkinGlyph";
 
 interface ForumChannelViewProps {
   channel: Channel;
+  denied: ChannelDeniedCapabilities | undefined;
   threads: Thread[];
   onOpenThread: (thread: Thread) => void;
   /** A pseudonym's display name (the window's member resolver). */
@@ -26,11 +28,11 @@ const ForumChannelView: Component<ForumChannelViewProps> = (props) => {
   const postDenied = (): string | null => {
     const lock = lockReason();
     if (lock !== null) return lock;
-    const denied = props.channel.denied ?? {};
+    const denied = props.denied ?? {};
     const reasons = [denied.createPublicThreads, denied.sendInThreads].filter(
       (r): r is string => !!r
     );
-    return reasons.length > 0 ? reasons.join(" ") : null;
+    return reasons.length > 0 ? [...new Set(reasons)].join(" ") : null;
   };
   const [title, setTitle] = createSignal("");
   const [body, setBody] = createSignal("");

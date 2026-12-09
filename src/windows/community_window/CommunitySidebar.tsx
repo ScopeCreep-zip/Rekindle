@@ -63,7 +63,11 @@ const CommunitySidebar: Component<{ vm: CommunityVm }> = (props) => {
               class="action-bar-btn header-add-btn community-settings-btn"
               onClick={() => vm.setShowSettings(true)}
               aria-label="Community Settings"
-              {...communityControl(unavailable(), "Community Settings", unavailable())}
+              {...communityControl(
+                vm.withdrawalDenied("settings"),
+                "Community Settings",
+                unavailable()
+              )}
             >
               <SkinGlyph name="settings" />
             </button>
@@ -87,7 +91,9 @@ const CommunitySidebar: Component<{ vm: CommunityVm }> = (props) => {
           selectedId={vm.selectedChannelId()}
           communityId={vm.selectedCommunityId()}
           manageDenied={vm.denied("manageChannels")}
-          membershipDenied={unavailable()}
+          withdrawal={unavailable()}
+          joinDenied={vm.withdrawalDenied("joinVoice")}
+          notificationsDenied={vm.withdrawalDenied("channelNotifications")}
           onSelect={vm.handleSelectChannel}
           onVoiceJoin={(channelId) => handleJoinVoice(channelId, vm.selectedCommunityId())}
           onRename={(channelId, currentName) => vm.setRenameTarget({ channelId, currentName })}
@@ -122,7 +128,11 @@ const CommunitySidebar: Component<{ vm: CommunityVm }> = (props) => {
                 <button
                   type="button"
                   class="sidebar-server-join-btn"
-                  {...communityControl(unavailable(), "Join", unavailable())}
+                  {...communityControl(
+                    vm.withdrawalDenied("joinGameServer"),
+                    "Join",
+                    unavailable()
+                  )}
                   onClick={() => {
                     const id = parseInt(server.gameId, 10);
                     if (!Number.isNaN(id))
@@ -136,7 +146,6 @@ const CommunitySidebar: Component<{ vm: CommunityVm }> = (props) => {
             <button
               type="button"
               class="sidebar-section-more"
-              {...communityControl(unavailable(), "All servers", unavailable())}
               onClick={() => {
                 vm.setShowServers(true);
                 vm.setShowEvents(false);
@@ -167,7 +176,6 @@ const CommunitySidebar: Component<{ vm: CommunityVm }> = (props) => {
             <button
               type="button"
               class="sidebar-section-more"
-              {...communityControl(unavailable(), "All events", unavailable())}
               onClick={() => {
                 vm.setShowEvents(true);
                 vm.setShowServers(false);
@@ -194,7 +202,7 @@ const CommunitySidebar: Component<{ vm: CommunityVm }> = (props) => {
             type="button"
             class="community-leave-btn"
             {...communityControl(
-              unavailable(),
+              vm.withdrawalDenied("searchCommunity"),
               "Search this community (Cmd/Ctrl+F or Cmd/Ctrl+K searches the open channel)",
               unavailable()
             )}

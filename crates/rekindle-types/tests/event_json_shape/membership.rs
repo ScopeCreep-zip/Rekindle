@@ -160,6 +160,7 @@ fn moderation() -> Vec<Sample> {
                     .withdrawn_text(),
                 op: "11".repeat(32),
                 posting_disabled_reason: "Posting is disabled because the join was refused.".into(),
+                controls: rekindle_types::dto::community::WithdrawalControls::default(),
             },
         ),
         ev(

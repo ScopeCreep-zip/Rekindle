@@ -9,6 +9,7 @@ import type { DeviceStatus } from "../ipc/commands/community";
 import type { GameInfo, MemberGroup } from "../ipc/commands/dto";
 import type {
   ChannelDeniedCapabilities,
+  CommunityWithdrawalView,
   DeniedCapabilities,
   MemberModeration,
 } from "../ipc/commands/dto_capabilities";
@@ -323,7 +324,7 @@ export function transformCommunityDetail(c: {
     byName: string | null;
     reason?: string | null;
   } | null;
-  withdrawn?: { reasonText: string; op: string; postingDisabledReason: string } | null;
+  withdrawn?: CommunityWithdrawalView | null;
   keyStatus?: KeyStatus | null;
   catchUp?: CatchUpView | null;
   denied?: DeniedCapabilities;

@@ -157,7 +157,11 @@ const CommunityMainPane: Component<{ vm: CommunityVm }> = (props) => {
                         class={`action-bar-btn header-add-btn ${vm.rightPanel() === "pins" ? "header-btn-active" : ""}`}
                         onClick={vm.handleTogglePins}
                         aria-label="Pinned Messages"
-                        {...communityControl(unavailable(), "Pinned Messages", unavailable())}
+                        {...communityControl(
+                          vm.withdrawalDenied("viewPins"),
+                          "Pinned Messages",
+                          unavailable()
+                        )}
                       >
                         <SkinGlyph name="pin" />
                         <Show when={vm.pins().length > 0}>
@@ -169,7 +173,11 @@ const CommunityMainPane: Component<{ vm: CommunityVm }> = (props) => {
                         class={`action-bar-btn header-add-btn ${vm.rightPanel() === "threadList" || vm.rightPanel() === "thread" ? "header-btn-active" : ""}`}
                         onClick={vm.handleToggleThreadList}
                         aria-label="Threads"
-                        {...communityControl(unavailable(), "Threads", unavailable())}
+                        {...communityControl(
+                          vm.withdrawalDenied("viewThreads"),
+                          "Threads",
+                          unavailable()
+                        )}
                       >
                         <SkinGlyph name="thread" />
                         <Show when={!unavailable() && vm.activeThreadCount() > 0}>
@@ -193,15 +201,12 @@ const CommunityMainPane: Component<{ vm: CommunityVm }> = (props) => {
                     </span>
                   </div>
                   <Show
-                    when={vm.isForumChannel() && !unavailable()}
+                    when={vm.isForumChannel()}
                     fallback={
                       <Show
-                        when={vm.isStageChannel() && !unavailable()}
+                        when={vm.isStageChannel()}
                         fallback={
-                          <Show
-                            when={vm.isVoiceChannel() && !unavailable()}
-                            fallback={<ChannelChat vm={vm} />}
-                          >
+                          <Show when={vm.isVoiceChannel()} fallback={<ChannelChat vm={vm} />}>
                             <CallStage vm={vm} />
                           </Show>
                         }
@@ -213,6 +218,8 @@ const CommunityMainPane: Component<{ vm: CommunityVm }> = (props) => {
                           myPseudonymKey={vm.activeCommunity()?.myPseudonymKey ?? null}
                           isConnectedToChannel={vm.isConnectedToActiveStage()}
                           canModerate={vm.canManageMessages()}
+                          joinDenied={vm.withdrawalDenied("joinVoice")}
+                          withdrawal={unavailable()}
                           requestToSpeakDenied={vm.requestToSpeakDenied()}
                           onJoinStage={() =>
                             void handleJoinVoice(vm.selectedChannelId(), vm.selectedCommunityId())
@@ -246,7 +253,15 @@ const CommunityMainPane: Component<{ vm: CommunityVm }> = (props) => {
                   >
                     <ForumChannelView
                       channel={vm.activeChannel()!}
-                      threads={communityState.channelThreads[vm.selectedChannelId()] ?? []}
+                      denied={
+                        vm.activeCommunity()?.withdrawn?.controls.channel ??
+                        vm.activeChannel()?.denied
+                      }
+                      threads={
+                        unavailable()
+                          ? []
+                          : (communityState.channelThreads[vm.selectedChannelId()] ?? [])
+                      }
                       onOpenThread={vm.handleOpenThread}
                       nameOf={vm.memberName}
                       onCreatePost={async (name, body, forumTag) => {

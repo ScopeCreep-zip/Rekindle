@@ -5,6 +5,7 @@ import CallControlBar from "../../components/voice/call_stage/CallControlBar";
 import ParticipantTile from "../../components/voice/call_stage/ParticipantTile";
 import { activePipeline } from "../../components/voice/call_stage/pipeline_store";
 import { useCallStage } from "../../components/voice/call_stage/useCallStage";
+import { communityControl } from "../../utils/denied";
 import ChannelChat from "./ChannelChat";
 import type { CommunityVm } from "./useCommunityWindow";
 
@@ -32,6 +33,11 @@ const CallStage: Component<{ vm: CommunityVm }> = (props) => {
             <button
               type="button"
               class="call-stage-join-btn"
+              {...communityControl(
+                vm.withdrawalDenied("joinVoice"),
+                "Join Voice",
+                vm.joinWithdrawn()
+              )}
               onClick={() => void handleJoinVoice(vm.selectedChannelId(), vm.selectedCommunityId())}
             >
               <SkinGlyph name="phone" /> Join Voice

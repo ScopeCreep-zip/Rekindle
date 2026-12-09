@@ -42,6 +42,7 @@ const stubs = {
         withdrawn: {
           reasonText: ${JSON.stringify(reasonText)},
           op: "11".repeat(32),
+          controls: { community: {}, channel: {}, actions: {} },
           postingDisabledReason: ${JSON.stringify(`Posting is disabled. ${reasonText}`)},
         },
       }],
@@ -161,6 +162,7 @@ test("withdrawal arriving before a live hydration reply stays visible", async ()
   await new Promise(setImmediate);
   membership({ membership: { joinWithdrawn: {
     community, reasonText, op: "11".repeat(32), postingDisabledReason: reasonText,
+    controls: { community: {}, channel: {}, actions: {} },
   } } });
   resolve([{ id: community, name: "Pending", channels: [] }]);
   await hydration;

@@ -30,7 +30,8 @@ const CommunityRightPanel: Component<{ vm: CommunityVm }> = (props) => {
             <Show when={vm.activeCommunity()}>
               {(community) => (
                 <MemberList
-                  membershipDenied={vm.joinWithdrawn()}
+                  membershipDenied={vm.withdrawalDenied("searchMembers")}
+                  withdrawal={vm.joinWithdrawn()}
                   members={community().members}
                   state={community().membersState}
                   communityId={vm.selectedCommunityId()}

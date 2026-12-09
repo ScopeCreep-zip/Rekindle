@@ -94,6 +94,7 @@ pub enum MembershipEvent {
         op: String,
         /// Short reason for the closed composer in the retained window.
         posting_disabled_reason: String,
+        controls: crate::dto::community::WithdrawalControls,
     },
     /// The name on a member's verified card (`M`/0, signed by the
     /// pseudonym, its owner pinned to the member's `MemberJoined`), on the

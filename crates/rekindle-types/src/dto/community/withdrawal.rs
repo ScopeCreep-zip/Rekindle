@@ -11,4 +11,28 @@ pub struct CommunityWithdrawalView {
     /// The refused `MemberJoined` (hex).
     pub op: String,
     pub posting_disabled_reason: String,
+    pub controls: WithdrawalControls,
+}
+
+/// Controls the Host denies in the retained community window.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WithdrawalControls {
+    pub community: super::super::community_capability::DeniedCapabilities,
+    pub channel: super::super::community_capability::ChannelDeniedCapabilities,
+    pub actions: std::collections::BTreeMap<WithdrawalAction, String>,
+}
+
+/// Membership-dependent controls outside the permission capability maps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum WithdrawalAction {
+    Settings,
+    JoinVoice,
+    JoinGameServer,
+    ChannelNotifications,
+    SearchCommunity,
+    SearchMembers,
+    ViewPins,
+    ViewThreads,
 }

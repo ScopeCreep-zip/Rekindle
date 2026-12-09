@@ -1,6 +1,9 @@
 //! Community departure reasons and their subscription events.
 
-use rekindle_types::dto::community::CommunityWithdrawalView;
+use rekindle_types::dto::community::{
+    CommunityWithdrawalView, WithdrawalAction, WithdrawalControls,
+};
+use rekindle_types::dto::community_capability::{ChannelCapability, CommunityCapability};
 
 /// Why our hold of a community ends, which names the one event every
 /// frontend hears when its store entry goes (one event per cause).
@@ -41,6 +44,7 @@ impl HoldEnd {
                     reason_text,
                     op,
                     posting_disabled_reason,
+                    controls,
                 } = withdrawal_of(reason, op);
                 MembershipEvent::JoinWithdrawn {
                     community,
@@ -48,6 +52,7 @@ impl HoldEnd {
                     reason_text,
                     op,
                     posting_disabled_reason,
+                    controls,
                 }
             }
         })
@@ -70,6 +75,29 @@ fn withdrawal_of(
     let reason_text = reason.withdrawn_text();
     CommunityWithdrawalView {
         posting_disabled_reason: format!("Posting is disabled. {reason_text}"),
+        controls: WithdrawalControls {
+            community: CommunityCapability::ALL
+                .into_iter()
+                .map(|cap| (cap, reason_text.clone()))
+                .collect(),
+            channel: ChannelCapability::ALL
+                .into_iter()
+                .map(|cap| (cap, reason_text.clone()))
+                .collect(),
+            actions: [
+                WithdrawalAction::Settings,
+                WithdrawalAction::JoinVoice,
+                WithdrawalAction::JoinGameServer,
+                WithdrawalAction::ChannelNotifications,
+                WithdrawalAction::SearchCommunity,
+                WithdrawalAction::SearchMembers,
+                WithdrawalAction::ViewPins,
+                WithdrawalAction::ViewThreads,
+            ]
+            .into_iter()
+            .map(|action| (action, reason_text.clone()))
+            .collect(),
+        },
         reason_text,
         op: hex::encode(op),
     }
@@ -119,16 +147,9 @@ pub(super) fn project_withdrawal(
     view: &mut rekindle_types::dto::community::CommunityView,
     withdrawal: CommunityWithdrawalView,
 ) {
-    use rekindle_types::dto::community_capability::{ChannelCapability, CommunityCapability};
-    view.denied = CommunityCapability::ALL
-        .into_iter()
-        .map(|cap| (cap, withdrawal.reason_text.clone()))
-        .collect();
+    view.denied.clone_from(&withdrawal.controls.community);
     for channel in &mut view.channels {
-        channel.denied = ChannelCapability::ALL
-            .into_iter()
-            .map(|cap| (cap, withdrawal.reason_text.clone()))
-            .collect();
+        channel.denied.clone_from(&withdrawal.controls.channel);
     }
     view.withdrawn = Some(withdrawal);
 }

@@ -1,7 +1,7 @@
 import { ContextMenu } from "@kobalte/core/context-menu";
 import { type Component, For, Show } from "solid-js";
 import { type Community, communityState } from "../../stores/community.store";
-import { withdrawnActionReason } from "../../utils/denied";
+import { withdrawalDenied } from "../../utils/denied";
 import { rovingList } from "../../utils/roving_list";
 import SkinGlyph from "../common/SkinGlyph";
 
@@ -55,8 +55,8 @@ const CommunityList: Component<CommunityListProps> = (props) => {
                 <Show when={props.onSettings}>
                   <ContextMenu.Item
                     class="context-menu-item"
-                    disabled={withdrawnActionReason(community) !== null}
-                    title={withdrawnActionReason(community) ?? undefined}
+                    disabled={withdrawalDenied(community, "settings") !== null}
+                    title={withdrawalDenied(community, "settings") ?? undefined}
                     onSelect={() => props.onSettings!(community.id)}
                   >
                     <SkinGlyph name="settings" class="context-menu-icon" />

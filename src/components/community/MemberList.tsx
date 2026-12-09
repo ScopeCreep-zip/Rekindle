@@ -42,6 +42,7 @@ interface MemberListProps {
   state: MembersState;
   communityId: string;
   membershipDenied: string | null;
+  withdrawal: string | null;
   roles: Role[];
   myPseudonymKey: string | null;
   onOpenRoles: (member: string) => void;
@@ -406,7 +407,7 @@ const MemberList: Component<MemberListProps> = (props) => {
           type="text"
           placeholder="Search..."
           aria-label="Search members"
-          {...communityControl(props.membershipDenied, "Search members", props.membershipDenied)}
+          {...communityControl(props.membershipDenied, "Search members", props.withdrawal)}
           value={searchQuery()}
           onInput={(e) => setSearchQuery(e.currentTarget.value)}
         />

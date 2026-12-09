@@ -187,7 +187,7 @@ export function useCommunityWindow() {
   }
 
   async function handleTogglePins(): Promise<void> {
-    if (s.joinWithdrawn()) return;
+    if (s.withdrawalDenied("viewPins")) return;
     if (rightPanel() === "pins") {
       setRightPanel("members");
       return;
@@ -197,7 +197,7 @@ export function useCommunityWindow() {
     if (!communityId || !channelId) return;
     const result = await handleGetChannelPins(communityId, channelId);
     if (
-      s.joinWithdrawn() ||
+      s.withdrawalDenied("viewPins") ||
       selectedCommunityId() !== communityId ||
       selectedChannelId() !== channelId
     )
@@ -381,7 +381,7 @@ export function useCommunityWindow() {
   });
 
   function searchShortcutHandler(e: KeyboardEvent): void {
-    if (s.leftReason() || s.joinWithdrawn()) return;
+    if (s.leftReason() || s.withdrawalDenied("searchCommunity")) return;
     // Architecture §23 — accept both Cmd/Ctrl-F (legacy chat-app
     // muscle memory) and Cmd/Ctrl-K (Slack/Linear-style command
     // palette key) so users land on the search overlay regardless of
