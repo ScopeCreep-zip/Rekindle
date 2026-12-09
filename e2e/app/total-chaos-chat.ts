@@ -3,11 +3,7 @@ import { gone, NET_WAIT_MS, press, shown, switchTo, typeInto, waitUntil } from "
 import { seesMessage, type User } from "./journeys.ts";
 import { shot } from "./shots.ts";
 
-export async function totalChaosChat(
-  handle: string,
-  kind: "dm" | "group",
-  user: User
-): Promise<void> {
+export async function expectChatFrameSeams(): Promise<void> {
   const geometry = await browser.execute(() => {
     const node = (id: string) =>
       document.querySelector(`[data-skin-node="${id}"]`)?.getBoundingClientRect();
@@ -33,6 +29,13 @@ export async function totalChaosChat(
     composerInset: 6,
     composerFits: true,
   });
+}
+
+export async function totalChaosChat(
+  handle: string,
+  kind: "dm" | "group",
+  user: User
+): Promise<void> {
   if (kind !== "dm") return;
 
   const popup = `popup-${handle}-ChatInfoPopup`;

@@ -26,6 +26,37 @@ export async function painted(b: Browser, selector: string): Promise<Painted> {
     return [r.left, r.top, r.right, r.bottom, window.innerWidth];
   }, selector)) as number[] | null;
   if (!box) throw new Error(`painted: no ${selector}`);
+  const images = await capture(b, selector);
+  return difference(box, ...images);
+}
+
+/** Paint for each non-space character in a message. */
+export async function paintedCharacters(b: Browser, selector: string): Promise<Painted[]> {
+  const boxes = await b.execute((sel) => {
+    const el = document.querySelector(sel);
+    if (!el) throw new Error("missing text to measure");
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    const result: number[][] = [];
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const text = node.textContent ?? "";
+      for (let i = 0; i < text.length; i++) {
+        if (/\s/.test(text[i])) continue;
+        range.setStart(node, i);
+        range.setEnd(node, i + 1);
+        const { left, top, right, bottom } = range.getBoundingClientRect();
+        result.push([left, top, right, bottom, innerWidth]);
+      }
+    }
+    return result;
+  }, selector);
+  const images = await capture(b, selector);
+  return boxes.map((box) => difference(box, ...images));
+}
+
+type Png = ReturnType<typeof decodePng>;
+
+async function capture(b: Browser, selector: string): Promise<[Png, Png]> {
   const shown = decodePng(Buffer.from(await b.takeScreenshot(), "base64"));
   await b.execute((sel: string) => {
     document.querySelector<HTMLElement>(sel)?.style.setProperty("visibility", "hidden");
@@ -38,6 +69,10 @@ export async function painted(b: Browser, selector: string): Promise<Painted> {
       document.querySelector<HTMLElement>(sel)?.style.removeProperty("visibility");
     }, selector);
   }
+  return [shown, hidden];
+}
+
+function difference(box: number[], shown: Png, hidden: Png): Painted {
   const scale = shown.width / box[4];
   const [x0, y0] = [
     Math.max(0, Math.floor(box[0] * scale)),

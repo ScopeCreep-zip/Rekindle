@@ -99,6 +99,49 @@ function writeZip(entries: Map<string, Buffer>): Buffer {
   return Buffer.concat([...parts, dirBytes, end]);
 }
 
+type Pieces = Record<string, { image: string }>;
+export interface PackNode {
+  id: string;
+  role?: { kind?: string };
+  art?: { normal?: Pieces; states?: Record<string, Pieces> };
+  children?: PackNode[];
+}
+type Tree = { root?: PackNode[] };
+interface PackManifest {
+  windows?: Record<string, { tree?: Tree; popups?: Record<string, { tree?: Tree }> }>;
+}
+
+export function packNodes(nodes: PackNode[]): PackNode[] {
+  return nodes.flatMap((n) => [n, ...packNodes(n.children ?? [])]);
+}
+
+export function readPack(file: string) {
+  const entry = `${file === ACCESSIBLE_VARIANT.file ? ACCESSIBLE_VARIANT.after : file}.rkskin`;
+  const zip = members(readFileSync(path.join(BUILTIN_DIR, entry)), entry);
+  const bytes = zip.get("manifest.json");
+  if (!bytes) throw new Error(`${entry}: no manifest.json`);
+  const manifest = JSON.parse(bytes.toString("utf8")) as PackManifest;
+  return { zip, windows: manifest.windows ?? {} };
+}
+
+/** The popup declarations for each launcher role, including InfoView requirements. */
+export function packPopups(file: string): Map<string, boolean> {
+  const { windows } = readPack(file);
+  const popups = new Map<string, boolean>();
+  const launchers = {
+    main: ["buddy-list"],
+    chat: ["chat", "group-chat"],
+    community: ["community"],
+  };
+  for (const [frame, roles] of Object.entries(launchers)) {
+    for (const [name, { tree }] of Object.entries(windows[frame]?.popups ?? {})) {
+      const infoView = packNodes(tree?.root ?? []).some((node) => node.role?.kind === "infoView");
+      for (const role of roles) popups.set(`${role}:${name}`, infoView);
+    }
+  }
+  return popups;
+}
+
 /**
  * A package derived from the built-in `file` for a spec to import through
  * Settings → Import (the real library path): its manifest, renamed `name`

@@ -2,7 +2,7 @@ import { browser, expect } from "@wdio/globals";
 import { NET_WAIT_MS, shown, waitUntil } from "../../../walk/helpers.ts";
 import { type Peer, peerSendDm, startFleet, stopFleet } from "../../fleet.ts";
 import { createIdentity, newUser, seesMessage, type User } from "../../journeys.ts";
-import { painted } from "../../painted.ts";
+import { painted, paintedCharacters } from "../../painted.ts";
 import { floorBelowMin, wearFirstBuiltin } from "../../pack-roles.ts";
 import { budgetDrift, budgetFaults } from "../../reflow_budget.ts";
 import { compactFindings } from "../../reflow_faults.ts";
@@ -56,7 +56,9 @@ describe("compact skin layout", function () {
         const range = document.createRange();
         range.selectNodeContents(message);
         const line = range.getBoundingClientRect();
+        const runs = Array.from(range.getClientRects());
         return (
+          runs.length > 0 && runs.every((run) => run.top === runs[0].top) &&
           line.height > 0 &&
           line.top >= Math.max(0, pane.top) &&
           line.bottom <= Math.min(pane.bottom, innerHeight) &&
@@ -69,6 +71,9 @@ describe("compact skin layout", function () {
     );
     await shot("symbiosis-chat-407x301");
     expect((await painted(browser, body)).changed).toBeGreaterThan(20);
+    const characters = await paintedCharacters(browser, body);
+    expect(characters).toHaveLength(text.replace(/\s/g, "").length);
+    expect(characters.every(({ changed }) => changed > 0)).toBe(true);
   });
 
   // Linux skc37: the reflowed community window stacked its sidebar, channel

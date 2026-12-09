@@ -8,33 +8,15 @@
 // rekindle-skin's `brand::branded`), or when it paints an image whose bytes
 // are one of those nodes' images, read from the built-in's own package.
 
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import { browser } from "@wdio/globals";
 import { press, sleep, WAIT_MS, waitUntil } from "../walk/helpers.ts";
 import { voiceControlFindings, voiceControls } from "./chat_call_controls.ts";
 import { infoviewFindings } from "./infoview_checks.ts";
 import { shot } from "./shots.ts";
-import { ACCESSIBLE_VARIANT, BUILTIN_DIR, members } from "./skin-pack.ts";
+import { type PackNode, packNodes, readPack } from "./skin-pack.ts";
 
 /** Xfire's mark decor by name (rekindle-skin `brand.rs` `XFIRE_DECOR`). */
 const XFIRE_DECOR = ["thex", "thexcover", "infologo", "logo2"];
-
-type Pieces = Record<string, { image: string }>;
-interface PackNode {
-  id: string;
-  role?: { kind?: string };
-  art?: { normal?: Pieces; states?: Record<string, Pieces> };
-  children?: PackNode[];
-}
-type Tree = { root?: PackNode[] };
-interface PackManifest {
-  windows?: Record<string, { tree?: Tree; popups?: Record<string, { tree?: Tree }> }>;
-}
-
-function flat(nodes: PackNode[]): PackNode[] {
-  return nodes.flatMap((n) => [n, ...flat(n.children ?? [])]);
-}
 
 /** The images `n`'s art paints, in every state. */
 function images(n: PackNode): string[] {
@@ -42,34 +24,12 @@ function images(n: PackNode): string[] {
   return sets.flatMap((s) => Object.values(s).map((p) => p.image));
 }
 
-function readPack(file: string) {
-  const entry = `${file === ACCESSIBLE_VARIANT.file ? ACCESSIBLE_VARIANT.after : file}.rkskin`;
-  const zip = members(readFileSync(path.join(BUILTIN_DIR, entry)), entry);
-  const bytes = zip.get("manifest.json");
-  if (!bytes) throw new Error(`${entry}: no manifest.json`);
-  const manifest = JSON.parse(bytes.toString("utf8")) as PackManifest;
-  return { zip, windows: Object.values(manifest.windows ?? {}) };
-}
-
-/** Each declared popup and whether its tree carries an InfoView. */
-export function packPopups(file: string): Map<string, boolean> {
-  const { windows } = readPack(file);
-  const popups = new Map<string, boolean>();
-  for (const window of windows) {
-    for (const [name, { tree }] of Object.entries(window.popups ?? {})) {
-      const infoView = flat(tree?.root ?? []).some((node) => node.role?.kind === "infoView");
-      popups.set(name, infoView || popups.get(name) === true);
-    }
-  }
-  return popups;
-}
-
 /** The ids of every node of the built-in `file` that shows Xfire's mark, in any window or popup. */
 export function markNodes(file: string): string[] {
   const { zip, windows } = readPack(file);
-  const all = windows.flatMap((w) =>
+  const all = Object.values(windows).flatMap((w) =>
     [w.tree, ...Object.values(w.popups ?? {}).map((p) => p.tree)].flatMap((t) =>
-      flat(t?.root ?? [])
+      packNodes(t?.root ?? [])
     )
   );
   const named = (n: PackNode): boolean =>
@@ -148,7 +108,7 @@ export async function marksUnbranded(ids: string[]): Promise<string[]> {
   }, ids)) as string[];
 }
 
-/** The pack popups a window's launchers open, by popup name (`data-skin-popup`), each checked once per pack. */
+/** Checks already made for a popup in a specific launcher role. */
 type Checked = Set<string>;
 
 /** The displayed launchers (`launchPopup` presses) of the current window, by node id. */
@@ -314,7 +274,7 @@ async function closeByLauncher(
  * pressing its displayed launcher as a user does, shot while open (a popup
  * closed by the test's end is in no end-of-test shot), its mark nodes
  * checked as `marksUnbranded` checks a window, then closed by the same
- * launcher. A popup already checked in this pack (Combat's In and Out
+ * launcher. A popup already checked for this launcher (Combat's In and Out
  * switches open one) is shot and closed, its marks not checked again; its
  * Infoview is checked once in each window that opens it (`infoview_checks`).
  */
@@ -360,7 +320,7 @@ export async function popupMarkFindings(
           document.querySelector(".app-frame[data-skin-popup]")?.getAttribute("data-skin-popup") ??
           ""
       )) as string;
-      if (expected.get(name)) {
+      if (expected.get(`${w.label}:${name}`)) {
         await waitUntil(
           async () => browser.execute(
             () => document.querySelector("[data-skin-role=infoView] .infoview-section") !== null
@@ -385,8 +345,8 @@ export async function popupMarkFindings(
         for (const f of await infoviewFindings(why, w.label))
           found.push(`${w.label} popup ${name}: ${f}`);
       }
-      if (!checked.has(name)) {
-        checked.add(name);
+      if (!checked.has(`${w.label}:${name}`)) {
+        checked.add(`${w.label}:${name}`);
         for (const f of await marksUnbranded(marks)) found.push(`${w.label} popup ${name}: ${f}`);
       }
     } catch (e) {

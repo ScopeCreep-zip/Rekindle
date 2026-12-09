@@ -24,7 +24,6 @@ import {
   controlsOutOfReach,
   markNodes,
   marksUnbranded,
-  packPopups,
   popupMarkFindings,
   unopenedLaunches,
 } from "../../brand_marks.ts";
@@ -34,7 +33,7 @@ import { floorBelowMin } from "../../pack-roles.ts";
 import { compactFindings } from "../../reflow_faults.ts";
 import { shot } from "../../shots.ts";
 import { openSkinWindows, type SkinWindow } from "../../skin_windows.ts";
-import { builtinPacks } from "../../skin-pack.ts";
+import { builtinPacks, packPopups } from "../../skin-pack.ts";
 import { befriendFleet } from "../../social.ts";
 import { squeezedSize } from "../../squeeze.ts";
 import { switchMark, switchOutcome } from "../../switch_log.ts";
@@ -369,7 +368,7 @@ describe("no Xfire branding where the user sees", function () {
         found.push(...(await popupMarkFindings(w, pack.file, marks, checked, expected, opened)));
       }
       for (const name of expected.keys()) {
-        if (!checked.has(name)) found.push(`No launcher opened the manifest popup ${name}`);
+        if (!opened.has(name)) found.push(`No launcher opened the manifest popup ${name}`);
       }
       found.push(...(await unopenedLaunches(windows, opened)));
       expect(found).toEqual([]);

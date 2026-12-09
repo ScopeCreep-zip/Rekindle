@@ -33,7 +33,7 @@ import {
 import { decodePng } from "../../png.ts";
 import { shot } from "../../shots.ts";
 import { builtinPacks } from "../../skin-pack.ts";
-import { totalChaosChat } from "../../total-chaos-chat.ts";
+import { expectChatFrameSeams, totalChaosChat } from "../../total-chaos-chat.ts";
 import { befriendFleet } from "../../social.ts";
 import { CHAT_DM, type Size } from "../../window_cases.ts";
 import { layAuthored, nativeWayland, sizeWindowServed } from "../../windows.ts";
@@ -532,9 +532,11 @@ describe("a pack's chat tree draws the chat window, the chat in its slots", func
       if (!(await layAuthored(browser, `Total Chaos ${kind} chat tree`))) continue;
       await sizeTo(CHAT_DM.def);
       await treeLaid(handle, title, text);
+      await expectChatFrameSeams();
       await shot(`total-chaos-${kind}-default`);
       await sizeTo(CHAT_DM.min);
       await treeLaid(handle, title, text);
+      await expectChatFrameSeams();
       await shot(`total-chaos-${kind}-minimum`);
       await totalChaosChat(handle, kind, me);
     }
