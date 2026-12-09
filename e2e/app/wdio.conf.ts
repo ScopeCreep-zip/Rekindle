@@ -16,6 +16,13 @@ import { APP_CAPABILITY, type AppCapability } from "./launcher.ts";
 
 export const config: WebdriverIO.Config = {
   ...base,
-  specs: ["./specs/solo/**/*.e2e.ts"],
-  capabilities: [{ [APP_CAPABILITY]: { window: "login", display: "x11" } satisfies AppCapability } as WebdriverIO.Capabilities],
+  specs: [
+    "./specs/solo/**/*.e2e.ts",
+    // The native run keeps the Wayland windowing checks. Run the same
+    // focus audit through XWayland when native activation is refused.
+    ...(process.platform === "linux" && process.env.WAYLAND_DISPLAY
+      ? ["./specs/native/open-size.e2e.ts"]
+      : []),
+  ],
+  capabilities: [{ [APP_CAPABILITY]: { window: "login", display: "x11", foreground: true } satisfies AppCapability } as WebdriverIO.Capabilities],
 };

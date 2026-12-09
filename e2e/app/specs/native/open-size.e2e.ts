@@ -26,6 +26,8 @@ import { NET_WAIT_MS, byText, press, shown, switchTo, waitForHandle, waitUntil }
 import { BUDDY, LOGIN as LOGIN_LABEL, SETTINGS, openSettings } from "../../../walk/nav.ts";
 import { type Peer, startFleet, stopFleet } from "../../fleet.ts";
 import { checkGeometry } from "../../geometry.ts";
+import { auditFocus } from "../../geometry-focus.ts";
+import { OVERLAYS } from "../../geometry-page.ts";
 import { createCommunity, createIdentity, friendRow, friendsView, newUser, openChat, openCommunity, type User } from "../../journeys.ts";
 import { BUILTIN_DIR, members } from "../../skin-pack.ts";
 import { befriendFleet } from "../../social.ts";
@@ -62,13 +64,19 @@ async function opensAsBuilt(w: WindowCase, frame?: Frame): Promise<void> {
   const wanted = frame ? await openingSize(w, frame) : w.def;
   const viewport = (await browser.execute(() => ({ width: window.innerWidth, height: window.innerHeight }))) as Size;
   expect(viewport).toEqual(wanted);
+  const menuShot = w === BUDDY_LIST ? "buddy-list-keyboard-focus" : undefined;
   if (nativeWayland(browser)) {
     await browser.maximizeWindow();
     // The containers the window draws as its skin lays it maximized: a tree
     // draws none of the app's own bars (`spacingOf`).
     const spacing = spacingOf(w, await skinLayoutOf(browser), false);
-    const found = await checkGeometry(browser, ".app-frame", { spacing, panes: w.panes ?? [], overlapAllow: w.overlapAllow, onScreen: true });
+    const found = await checkGeometry(browser, ".app-frame", { spacing, panes: w.panes ?? [], overlapAllow: w.overlapAllow, onScreen: true, focus: { nativeWayland: true, menuShot } });
     expect(found).toEqual({});
+  } else {
+    const focus = await auditFocus(browser, ".app-frame", OVERLAYS, { menuShot });
+    if (focus.status !== "measured") throw new Error(focus.reason);
+    expect(focus.findings).toEqual([]);
+    if (menuShot) expect(focus.menu).toBeDefined();
   }
 }
 

@@ -6,6 +6,7 @@
 
 import { isDeepStrictEqual } from "node:util";
 import type { Browser } from "webdriverio";
+import { auditFocus, type FocusOptions } from "./geometry-focus.ts";
 import {
   CENTRE_TOLERANCE,
   MIN_ELLIPSIS_CHARS,
@@ -28,7 +29,6 @@ import {
   FLEX_CONTRACT,
   OVERLAYS,
   flexContract,
-  focusIndicators,
   footerGap,
   geometryLib,
   horizontalOverflow,
@@ -88,6 +88,7 @@ export interface GeometryOptions {
    * ellipses. The structure checks still run.
    */
   onScreen?: boolean;
+  focus?: FocusOptions;
 }
 
 /** How the window's skin tree sits in it (`treeFit`), or null when it lays none. */
@@ -147,7 +148,8 @@ export async function checkGeometry(b: Browser, rootSelector: string, opts: Geom
   }
   record("titlebar title not bounded with an ellipsis", await inPage(b, rootSelector, titlebarTitleUnbounded, TITLE_SHARE), []);
   record("composer controls off one centre line", await inPage(b, rootSelector, composerMisaligned, CENTRE_TOLERANCE), []);
-  record("focus indicators", await inPage(b, rootSelector, focusIndicators, skip), []);
+  const focus = await auditFocus(b, rootSelector, skip, opts.focus);
+  if (focus.status === "measured") record("focus indicators", focus.findings, []);
   record(`titlebar button under ${MIN_TARGET}x${MIN_TARGET}`, await inPage(b, rootSelector, titlebarTargetsSmall, MIN_TARGET), []);
   return found;
 }
