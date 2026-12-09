@@ -241,6 +241,7 @@ impl IpcRequest {
             | Self::SkinExportSchema { .. }
             | Self::RunSkinAction { .. }
             | Self::SkinSelectionSet { .. }
+            | Self::SkinViewShown { .. }
             | Self::SkinApplyFailed { .. }
             | Self::AuditVerify
             | Self::AuditExport { .. }

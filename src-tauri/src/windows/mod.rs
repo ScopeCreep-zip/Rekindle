@@ -414,20 +414,16 @@ pub fn open_settings(app: &AppHandle, tab: Option<SettingsTab>) -> Result<(), St
     finish(builder, WindowKind::Settings).map(drop)
 }
 
-/// Open a community window, or the community browser when `community` is
-/// `None`, showing `channel` when one is named (plan E7.2 A): a new window
+/// Open `community`'s window, showing `channel` when one is named (plan E7.2 A): a new window
 /// reads it from its URL, an open one is told through
 /// `community-focus-channel` (as an open settings window switches tab).
 pub fn open_community_window(
     app: &AppHandle,
     state: &SharedState,
-    community: Option<&str>,
+    community: &str,
     channel: Option<&str>,
 ) -> Result<(), String> {
-    let community = community
-        .map(key_format::record_key)
-        .transpose()
-        .map_err(|e| invalid("community id", &e))?;
+    let community = key_format::record_key(community).map_err(|e| invalid("community id", &e))?;
     let channel = channel
         .map(|c| {
             ChannelId::from_hex(c)
@@ -435,7 +431,7 @@ pub fn open_community_window(
                 .ok_or_else(|| "invalid channel id".to_owned())
         })
         .transpose()?;
-    let label = labels::community_label(community.as_ref());
+    let label = labels::community_label(&community);
     if raise(app, &label) {
         if let Some(channel) = channel {
             crate::event_dispatch::emit(
@@ -448,19 +444,16 @@ pub fn open_community_window(
         }
         return Ok(());
     }
-    let path = match (&community, &channel) {
-        (Some(id), Some(ch)) => format!("/community?id={id}&channel={ch}"),
-        (Some(id), None) => format!("/community?id={id}"),
-        (None, _) => "/community".to_owned(),
+    let path = match &channel {
+        Some(ch) => format!("/community?id={community}&channel={ch}"),
+        None => format!("/community?id={community}"),
     };
     let builder = base_builder(app, WindowKind::Community, &label, path)?
-        .title(titles::community(state, community.as_ref()));
+        .title(titles::community(state, &community));
     finish(builder, WindowKind::Community)?;
     // A community window wears the pack's frame (plan SKW1) and follows the
-    // window's signals like a chat's; the browser (no community) wears none.
-    if community.is_some() {
-        crate::skin_windows::opened(app, &label, None, None);
-    }
+    // window's signals like a chat's.
+    crate::skin_windows::opened(app, &label, None, None);
     Ok(())
 }
 

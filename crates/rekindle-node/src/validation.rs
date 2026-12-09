@@ -523,6 +523,7 @@ IpcRequest::DisappearingSet { .. } | IpcRequest::DisappearingGet { .. } => group
         | IpcRequest::SkinExportSchema { .. }
         | IpcRequest::RunSkinAction { .. }
         | IpcRequest::SkinSelectionSet { .. }
+        | IpcRequest::SkinViewShown { .. }
         | IpcRequest::SkinApplyFailed { .. } => crate::host::skin::check(request),
         IpcRequest::GamePresenceSet {
             game_name,

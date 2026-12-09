@@ -4,7 +4,7 @@
 
 use rekindle_ipc::protocol::IpcRequest;
 use rekindle_types::dto::skin::RegionFit;
-use rekindle_types::dto::skin_action::SkinAction;
+use rekindle_types::dto::skin_action::{EngineView, SkinAction};
 use rekindle_types::dto::skin_draft::{SkinDraft, SkinDraftRegion, SkinDraftReport};
 use rekindle_types::dto::skin_library::{SkinApplied, SkinApplyFailure, SkinEntry, SkinLibrary};
 use rekindle_types::dto::skin_run::SkinSelection;
@@ -231,6 +231,20 @@ pub async fn set_skin_selection(
 ) -> Result<Done<()>, CommandError> {
     let window = window.label().to_owned();
     host_call::call(&state, IpcRequest::SkinSelectionSet { window, selection }).await
+}
+
+/// The view the calling skin window's tree shows now (plan SK2-N4): the
+/// Host records it by window label, so the pack popups this window
+/// launched show it (`SkinSignalSet::launcher_view`) and its `SearchFor`
+/// searches it.
+#[tauri::command]
+pub async fn skin_view_shown(
+    state: State<'_, SharedState>,
+    window: WebviewWindow,
+    view: EngineView,
+) -> Result<Done<()>, CommandError> {
+    let window = window.label().to_owned();
+    host_call::call(&state, IpcRequest::SkinViewShown { window, view }).await
 }
 
 /// The calling window could not apply `skin` (`useSkin.ts`: an image did

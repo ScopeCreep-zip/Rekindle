@@ -8,7 +8,7 @@
 //!
 //! Every window's document root (`<html>`, one per window) carries
 //! `data-window`, its window kind in kebab case (`login`, `buddy-list`, `settings`, `skin-editor`, `chat`,
-//! `group-chat`, `community`, `community-browser`, `call`, `profile`,
+//! `group-chat`, `community`, `call`, `profile`,
 //! `popup`). The skin layer's region, band and icon properties are set on
 //! the document roots of the skinned kinds, so they inherit everywhere in
 //! those windows, menus, context menus and dialogs portaled under `<body>`
@@ -27,14 +27,7 @@ pub const PACK_WINDOWS: [(&str, &[&str]); 4] = [
 ];
 
 /// The window kinds no pack component draws: theme tokens only.
-pub const UNSKINNED_WINDOWS: [&str; 6] = [
-    "login",
-    "settings",
-    "skin-editor",
-    "community-browser",
-    "call",
-    "profile",
-];
+pub const UNSKINNED_WINDOWS: [&str; 5] = ["login", "settings", "skin-editor", "call", "profile"];
 
 /// The window kinds the pack's art paints, in [`PACK_WINDOWS`] order.
 pub fn skinned_windows() -> impl Iterator<Item = &'static str> {

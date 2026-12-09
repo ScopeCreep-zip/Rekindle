@@ -125,18 +125,16 @@ fn a_window_the_skin_does_not_frame_keeps_its_rectangle() {
     assert_eq!(none, whole);
 }
 
-/// Plan SKW1: a community window with a community wears the community frame
-/// (composed from the pack's chat window); the community browser shares the
-/// Community kind but keeps its rectangle; the buddy list and a chat window
-/// keep theirs.
+/// Plan SKW1: a community window wears the community frame (composed from
+/// the pack's chat window); the buddy list wears the main frame and Settings
+/// keeps its rectangle.
 #[test]
-fn a_community_window_wears_the_community_frame_and_the_browser_none() {
+fn a_community_window_wears_the_community_frame() {
     assert_eq!(frame_of(WindowKind::Community), Some(SkinWindow::Community));
     assert_eq!(
         frame_of_label("community-0123456789abcdef"),
         Some(SkinWindow::Community)
     );
-    assert_eq!(frame_of_label("community-browser"), None);
     assert_eq!(frame_of_label("buddy-list"), Some(SkinWindow::Main));
     assert_eq!(frame_of_label("settings"), None);
 }

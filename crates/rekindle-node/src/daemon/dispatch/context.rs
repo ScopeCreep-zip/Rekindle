@@ -352,11 +352,14 @@ impl DaemonContext {
                     SkinRun::Shell(ShellOp::OpenPanel(ShellPanel::Notifications))
                 ) {
                     self.journal.acknowledge_alerts();
-                    self.skin.signals.poke();
                 }
                 let (run, elsewhere) =
                     crate::host::skin::actions::addressed(&self.skin.launchers, &window, run);
                 self.skin.views.record(&window, &run, elsewhere.as_ref());
+                // One poke, after the press's effects (an acknowledged
+                // inbox, an Always on Top flip, the view recorded): the
+                // launched popups show the view just recorded (plan SK2-N4).
+                self.skin.signals.poke();
                 if let Some((window, op)) = elsewhere {
                     self.publish_event(SubscriptionEvent::System(SystemEvent::SkinShell {
                         window,

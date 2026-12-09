@@ -65,7 +65,14 @@ fn sets(skin: &SkinState, inputs: &Inputs) -> BTreeMap<String, SkinSignalSet> {
         community_views: views(),
         ..SkinWorld::default()
     };
-    window_sets(inputs, &skin.selection, &skin.launchers, &world, |_| None)
+    window_sets(
+        inputs,
+        &skin.selection,
+        &skin.launchers,
+        &skin.views,
+        &world,
+        |_| None,
+    )
 }
 
 fn reason(set: &SkinSignalSet, c: C) -> Option<&str> {

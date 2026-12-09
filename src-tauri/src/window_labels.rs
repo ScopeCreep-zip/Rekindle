@@ -133,17 +133,13 @@ pub fn group_chat_label(group: &GroupIdHex) -> String {
     format!("chat-g{}", group.as_str())
 }
 
-/// `community-` + the first 16 characters of the community record key, or
-/// `community-browser` for the community browser.
+/// `community-` + the first 16 characters of the community record key.
 #[must_use]
-pub fn community_label(community: Option<&RecordKeyStr>) -> String {
-    match community {
-        Some(id) => format!(
-            "community-{}",
-            rekindle_utils::text::prefix(id.as_str(), 16)
-        ),
-        None => "community-browser".to_owned(),
-    }
+pub fn community_label(community: &RecordKeyStr) -> String {
+    format!(
+        "community-{}",
+        rekindle_utils::text::prefix(community.as_str(), 16)
+    )
 }
 
 /// `call-` + the first 12 hex digits of the call id.

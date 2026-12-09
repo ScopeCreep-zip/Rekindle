@@ -18,13 +18,7 @@ import { useCommunityWindow } from "./community_window/useCommunityWindow";
 
 const CommunityWindow: Component = () => {
   const vm = useCommunityWindow();
-  // The window's kind (plan SB1), as its label names it: the browser is the
-  // community window opened with no community (`/community`, no `id`).
-  const kind = new URLSearchParams(window.location.search).get("id")
-    ? "community"
-    : "community-browser";
-
-  setWindowKind(kind);
+  setWindowKind("community");
   // The Host drops the community row on leave. Keep its last title in this window.
   const title = createMemo(
     (previous: string) => vm.activeCommunity()?.name ?? (vm.leftReason() ? previous : "Community"),
@@ -41,11 +35,9 @@ const CommunityWindow: Component = () => {
       community window (plan SKW1: the pack's chat window). */}
       <div
         class="app-frame community-window"
-        data-skin-frame={kind === "community" ? "community" : undefined}
-        data-skin-window={
-          kind === "community" && skinLayoutMode() === "authored" ? "community" : undefined
-        }
-        data-skin-layout={kind === "community" ? skinLayoutMode() : undefined}
+        data-skin-frame="community"
+        data-skin-window={skinLayoutMode() === "authored" ? "community" : undefined}
+        data-skin-layout={skinLayoutMode()}
       >
         {/* Headless: keeps the community voice/video WebCodecs pipeline alive
         across channel navigation, publishing it to the main-pane CallStage. */}
@@ -60,10 +52,9 @@ const CommunityWindow: Component = () => {
         {/* A community window wears the pack's frame (plan SKW1): its title
         bar, window buttons, menus and borders, the community's name in its
         chatTitle node; the rails and messages mount into its chat area and
-        the composer into its edit slot. The browser, and a pack serving
-        none, keep the app's own titlebar. */}
+        the composer into its edit slot. A pack serving no frame uses the app's titlebar. */}
         <Show
-          when={kind === "community" ? skinShell("community") : undefined}
+          when={skinShell("community")}
           keyed
           fallback={<Titlebar title={title()} showMaximize />}
         >

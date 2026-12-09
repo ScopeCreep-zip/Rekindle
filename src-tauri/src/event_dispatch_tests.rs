@@ -63,7 +63,7 @@ fn a_direct_message_reaches_its_chat_window_only() {
     assert!(a.includes("buddy-list"));
     assert!(a.includes("chat-3f1a9c0b7e2d4f6a"));
     assert!(!a.includes("chat-0000000000000000"));
-    assert!(!a.includes("community-browser"));
+    assert!(!a.includes("community-0123456789abcdef"));
     let gap = sub(SubscriptionEvent::ChannelMessage(
         ChannelMessageEvent::DmHistoryGap {
             peer_key: PK.into(),
@@ -96,7 +96,7 @@ fn a_direct_message_reaches_its_chat_window_only() {
     assert!(own.includes("buddy-list"));
     assert!(own.includes("chat-3f1a9c0b7e2d4f6a"));
     assert!(!own.includes("chat-0000000000000000"));
-    assert!(!own.includes("community-browser"));
+    assert!(!own.includes("community-0123456789abcdef"));
 }
 
 #[test]
@@ -142,7 +142,7 @@ fn group_dms_reach_their_group_chat_window() {
     assert!(own.includes(&labels::conversation_label(GROUP).unwrap()));
     assert!(own.includes("buddy-list"));
     assert!(!own.includes("chat-3f1a9c0b7e2d4f6a"));
-    assert!(!own.includes("community-browser"));
+    assert!(!own.includes("community-0123456789abcdef"));
 }
 
 #[test]
@@ -154,7 +154,7 @@ fn joins_reach_every_community_window() {
             status: String::new(),
         },
     ));
-    assert!(a.includes("community-browser"));
+    assert!(a.includes("community-0123456789abcdef"));
     assert!(a.includes("buddy-list"));
     assert!(!a.includes("settings"));
 }
@@ -174,7 +174,7 @@ fn governance_op_quarantined_audience_golden() {
         },
     ));
     let a = event.audience();
-    assert!(a.includes("community-browser"));
+    assert!(a.includes("community-0123456789abcdef"));
     assert!(a.includes("buddy-list"));
     assert!(!a.includes("settings"));
     assert!(!a.includes("chat-3f1a9c0b7e2d4f6a"));
@@ -217,7 +217,7 @@ fn a_successor_link_request_reaches_the_buddy_list_as_the_offer_does() {
     ));
     for a in [&offer, &request] {
         assert!(a.includes("buddy-list"));
-        assert!(a.includes("community-browser"));
+        assert!(a.includes("community-0123456789abcdef"));
         assert!(!a.includes("settings"));
         assert!(!a.includes("chat-3f1a9c0b7e2d4f6a"));
     }
@@ -232,7 +232,7 @@ fn calls_reach_their_window_and_conversation_windows() {
     assert!(a.includes("call-0123456789ab"));
     assert!(!a.includes("call-ffffffffffff"));
     assert!(a.includes("chat-3f1a9c0b7e2d4f6a"));
-    assert!(!a.includes("community-browser"));
+    assert!(!a.includes("community-0123456789abcdef"));
     let voice = sub(SubscriptionEvent::Voice(VoiceEvent::LocalJoined {
         scope: VoiceScope::Dm {
             peer_key: PK.into(),
@@ -257,7 +257,7 @@ fn our_own_mute_reaches_the_buddy_list_call_and_chat_windows() {
     assert!(a.includes("buddy-list"));
     assert!(a.includes("call-0123456789ab"));
     assert!(a.includes("chat-3f1a9c0b7e2d4f6a"));
-    assert!(!a.includes("community-browser"));
+    assert!(!a.includes("community-0123456789abcdef"));
 }
 
 #[test]
@@ -318,16 +318,15 @@ fn a_skin_change_is_delivered_directly_only_to_unframed_windows() {
     }));
     assert_eq!(e.channel(), "skin-event");
     let audience = e.audience();
-    for label in [
-        "login",
-        "settings",
-        "community-browser",
-        "profile-x",
-        "call-0123456789ab",
-    ] {
+    for label in ["login", "settings", "profile-x", "call-0123456789ab"] {
         assert!(audience.includes(label), "{label}");
     }
-    for label in ["buddy-list", "chat-0123456789ab", "community-x"] {
+    for label in [
+        "buddy-list",
+        "chat-0123456789ab",
+        "community-x",
+        "community-0123456789abcdef",
+    ] {
         assert!(
             !audience.includes(label),
             "{label} waits for its native allocation"
@@ -419,7 +418,7 @@ fn a_stored_post_reaches_the_community_window_as_new() {
         },
     ));
     assert_eq!(e.channel(), "community-event");
-    assert!(e.audience().includes("community-browser"));
+    assert!(e.audience().includes("community-0123456789abcdef"));
     let payload = e.payload().expect("serializes");
     let post = &payload["channelMessage"]["new"];
     assert_eq!(post["channel"], GROUP);

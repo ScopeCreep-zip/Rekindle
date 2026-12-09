@@ -174,6 +174,7 @@ pub const HOST_CALLS: &[(&str, HostCall)] = &[
     ("export_skin_schema", HostCall::Request("SkinExportSchema")),
     ("run_skin_action", HostCall::Request("RunSkinAction")),
     ("set_skin_selection", HostCall::Request("SkinSelectionSet")),
+    ("skin_view_shown", HostCall::Request("SkinViewShown")),
     (
         "report_skin_apply_failed",
         HostCall::Request("SkinApplyFailed"),

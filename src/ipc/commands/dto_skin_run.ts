@@ -4,7 +4,7 @@
 
 import type { LocalSearchScope } from "./dto_local_search";
 import type { MenuLive } from "./dto_skin_menu";
-import type { Capability, EngineMenu, SkinAction } from "./dto_skin_tree";
+import type { Capability, EngineMenu, EngineView, SkinAction } from "./dto_skin_tree";
 import type { TransferTarget } from "./dto_transfer";
 
 type ArgOf<K extends SkinAction["kind"]> = Extract<SkinAction, { kind: K; arg: unknown }>["arg"];
@@ -27,6 +27,10 @@ export interface SkinSignalSet {
   /** The live values of the window's menus (`MenuLive`): bound into the served
    *  trees by `bindMenu` (`dto_skin_menu.ts`). */
   menu: MenuLive;
+  /** The view the window's launcher shows (a pack popup's, plan SK2-N4: the
+   *  last view its launcher reported, Friends until it reported one); null
+   *  for a window no other window launched. */
+  launcherView: EngineView | null;
 }
 
 /** `DisableSignal`: a Host-fired signal a pack trigger can pair with `SetState(Disabled)`. */

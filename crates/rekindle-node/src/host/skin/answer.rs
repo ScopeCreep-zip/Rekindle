@@ -30,7 +30,9 @@ impl OnTop {
 
 /// The router's answer to an admitted `RunSkinAction` (its run was
 /// resolved by [`super::actions::resolve`]; `HostApi::call` answers with it), and to
-/// `SkinSelectionSet`. An admitted `AlwaysOnTop` commits its flip.
+/// `SkinSelectionSet` and `SkinViewShown` (plan SK2-N4: the window's view,
+/// which its launched popups show). An admitted `AlwaysOnTop` commits its
+/// flip.
 pub(crate) fn answer(skin: &super::SkinState, request: IpcRequest) -> IpcResponse {
     match request {
         IpcRequest::RunSkinAction {
@@ -44,6 +46,10 @@ pub(crate) fn answer(skin: &super::SkinState, request: IpcRequest) -> IpcRespons
         IpcRequest::RunSkinAction { .. } => IpcResponse::ok(&()),
         IpcRequest::SkinSelectionSet { window, selection } => {
             skin.selection.set(&window, selection);
+            IpcResponse::ok(&())
+        }
+        IpcRequest::SkinViewShown { window, view } => {
+            skin.views.show(&window, view);
             IpcResponse::ok(&())
         }
         other => unreachable!("{} is not a skin action request", other.name()),

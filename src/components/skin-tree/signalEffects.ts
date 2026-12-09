@@ -52,7 +52,7 @@ export function initialTreeState(): TreeState {
 }
 
 /** The tree's view for an engine view, when the tree has views of that kind. */
-function viewOf(v: EngineView): ViewKey | undefined {
+export function viewOf(v: EngineView): ViewKey | undefined {
   switch (v) {
     case "friends":
     case "communities":
@@ -225,7 +225,7 @@ export function applyTreeOp(
 }
 
 /** Whether `list` holds the views node. */
-function holdsViews(list: ShellNode[]): boolean {
+export function holdsViews(list: ShellNode[]): boolean {
   return list.some((n) => n.role.kind === "views" || holdsViews(n.children ?? []));
 }
 

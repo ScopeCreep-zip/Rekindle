@@ -108,8 +108,25 @@ impl Views {
             (None, _) => return,
         };
         if let ShellOp::ShowView(view) = op {
-            self.0.lock().insert(shown_in.to_owned(), *view);
+            self.show(shown_in, *view);
         }
+    }
+
+    /// `window` shows `view` now: a `ShowView` the Host admitted
+    /// ([`Self::record`]), or a view the window's own tree switched to
+    /// (`IpcRequest::SkinViewShown`, plan SK2-N4).
+    pub(crate) fn show(&self, window: &str, view: EngineView) {
+        self.0.lock().insert(window.to_owned(), view);
+    }
+
+    /// The view `window` shows: the last one recorded for it, the buddy
+    /// list's Friends (the view it opens on) until one was.
+    pub(crate) fn get(&self, window: &str) -> EngineView {
+        self.0
+            .lock()
+            .get(window)
+            .copied()
+            .unwrap_or(EngineView::Friends)
     }
 
     /// What `SearchFor` pressed in `window` searches. A chat window
@@ -131,8 +148,7 @@ impl Views {
             };
             return Some(LocalSearchScope::Conversation { conversation_id });
         }
-        let shown = self.0.lock().get(launcher.unwrap_or(window)).copied();
-        match shown.unwrap_or(EngineView::Friends) {
+        match self.get(launcher.unwrap_or(window)) {
             EngineView::Servers => Some(LocalSearchScope::Servers),
             EngineView::Files => Some(LocalSearchScope::Files),
             EngineView::Videos | EngineView::Screenshots => None,

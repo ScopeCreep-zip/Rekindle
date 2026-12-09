@@ -386,11 +386,13 @@ pub(crate) const fn signal_reason(signal: DisableSignal) -> &'static str {
 
 /// Every known window's set, by label, judged on the selection the window
 /// shows (a popup's is its launcher's, `Launchers::selection_window`, plan
-/// E7.7 HSC1): `friend` looks a key up in the session.
+/// E7.7 HSC1): `friend` looks a key up in the session. A popup's set
+/// carries the view its launcher shows (`views`, plan SK2-N4).
 pub(crate) fn window_sets(
     inputs: &Inputs,
     selections: &super::actions::Selections,
     launchers: &super::actions::Launchers,
+    views: &super::actions::Views,
     world: &SkinWorld,
     friend: impl Fn(&str) -> Option<FriendState>,
 ) -> BTreeMap<String, SkinSignalSet> {
@@ -405,7 +407,8 @@ pub(crate) fn window_sets(
                 _ => None,
             };
             let selected = Selected::of(selection.as_ref(), f.as_ref());
-            let set = compute(&window, inputs, world, selected);
+            let mut set = compute(&window, inputs, world, selected);
+            set.launcher_view = launchers.of(&window).map(|l| views.get(&l));
             (window, set)
         })
         .collect()
@@ -418,11 +421,16 @@ pub(crate) struct SignalState {
     inputs: parking_lot::Mutex<Inputs>,
     last: parking_lot::Mutex<BTreeMap<String, SkinSignalSet>>,
     poke: tokio::sync::Notify,
+    /// What a test reads at each poke (`signals_probe`).
+    #[cfg(test)]
+    pub(crate) probe: super::signals_probe::PokeProbe,
 }
 
 impl SignalState {
     /// A selection or the focus changed: recompute.
     pub(crate) fn poke(&self) {
+        #[cfg(test)]
+        self.probe.run();
         self.poke.notify_one();
     }
 
@@ -468,6 +476,7 @@ pub(crate) fn changed(ctx: &DaemonContext, world: &SkinWorld) -> Vec<(String, Sk
             &inputs,
             &ctx.skin.selection,
             &ctx.skin.launchers,
+            &ctx.skin.views,
             world,
             |k| session.as_ref().and_then(|s| s.friends.get(k).cloned()),
         )

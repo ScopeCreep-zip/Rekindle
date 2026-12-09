@@ -30,6 +30,8 @@ mod community_tests;
 mod draft;
 pub(crate) mod failure;
 pub(crate) mod ids;
+#[cfg(test)]
+mod launcher_view_tests;
 mod launchers;
 #[cfg(test)]
 mod leave_tests;
@@ -48,6 +50,8 @@ pub(crate) mod rooms;
 pub(crate) mod serve;
 mod shown;
 pub(crate) mod signals;
+#[cfg(test)]
+mod signals_probe;
 #[cfg(test)]
 mod signals_tests;
 mod trial;

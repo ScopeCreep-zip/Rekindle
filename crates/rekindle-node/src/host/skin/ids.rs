@@ -101,7 +101,9 @@ pub(crate) fn check(request: &IpcRequest) -> Result<(), IpcResponse> {
             "skin node id longer than 256 bytes",
         )),
         // A window label is a name too (lead decision 48).
-        IpcRequest::RunSkinAction { window, .. } | IpcRequest::SkinSelectionSet { window, .. }
+        IpcRequest::RunSkinAction { window, .. }
+        | IpcRequest::SkinSelectionSet { window, .. }
+        | IpcRequest::SkinViewShown { window, .. }
             if window.is_empty() || window.len() > 64 =>
         {
             Err(IpcResponse::error(
@@ -138,6 +140,7 @@ pub(crate) fn check(request: &IpcRequest) -> Result<(), IpcResponse> {
         | IpcRequest::SkinDraftStart { id: None }
         | IpcRequest::RunSkinAction { .. }
         | IpcRequest::SkinSelectionSet { .. }
+        | IpcRequest::SkinViewShown { .. }
         | IpcRequest::SkinApplyFailed { .. } => Ok(()),
         IpcRequest::SkinGet { id: Some(id) } | IpcRequest::SkinDraftStart { id: Some(id) } => {
             parse(id)

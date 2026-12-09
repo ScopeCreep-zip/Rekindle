@@ -4,7 +4,7 @@
 //! window's own peer, lead decision 48) and its closing. Only the windows
 //! drawn from a skin tree carry signals: the buddy list, chat windows, a
 //! community window (plan SKW1: the pack's chat frame) and the pack popups
-//! they launch (plan SK2-A5). The community browser is no skin tree.
+//! they launch (plan SK2-A5).
 //!
 //! The shell announces its windows; the Host never enumerates them (ADR
 //! 0010). A window opened while a Host runs announces itself (`opened`);
@@ -20,8 +20,7 @@ use crate::state::SharedState;
 use crate::window_labels::WindowKind;
 
 /// Whether the window labelled `label` is drawn from a skin tree: the
-/// windows wearing a pack frame (`frame_of_label`, which leaves out the
-/// community browser) and the pack popups.
+/// windows wearing a pack frame (`frame_of_label`) and the pack popups.
 fn is_skin_window(label: &str) -> bool {
     crate::windows::frame_of_label(label).is_some()
         || matches!(WindowKind::of_label(label), Some(WindowKind::SkinPopup))

@@ -62,9 +62,6 @@ const REACH: Record<WindowKind, "opened" | "profile" | "settings" | Skipped> = {
   chat: "opened",
   "group-chat": "opened",
   community: "opened",
-  "community-browser": {
-    skip: "no control opens it (xtask e2e_parity_windows EXEMPT, kind:community-browser)",
-  },
   call: { skip: "a call needs a camera and microphone: the devices suites drive it" },
   profile: "profile",
   popup: { skip: "each popup is walked from the window whose launcher opens it (walkPopups)" },

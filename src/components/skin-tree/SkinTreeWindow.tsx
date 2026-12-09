@@ -31,6 +31,7 @@ import { skinSignals } from "../../stores/skin-signals.store";
 import { actionLabel } from "../../utils/skin_action_words";
 import AdArea from "./AdArea";
 import ChatTitle from "./ChatTitle";
+import { followShownView } from "./follow_view";
 import NodeLabelView, { ServedLabel } from "./NodeLabelView";
 import { nodeRefusal } from "./node_refusal";
 import {
@@ -503,6 +504,14 @@ const SkinTreeWindow: Component<{
     });
   });
 
+  followShownView(
+    props.shell.popup === undefined,
+    root,
+    () => state.view,
+    (v) => setState("view", v),
+    treeOp
+  );
+
   // The operations the Host hands back that act on this tree.
   onCleanup(registerShellRunner(treeRunner(treeOp, () => setNameEdits((c) => c + 1))));
 
@@ -522,6 +531,7 @@ const SkinTreeWindow: Component<{
     "data-skin-signals": skinSignals() ? "live" : "none",
     "data-skin-signal-on": signalFlags(skinSignals()),
     "data-skin-cannot": skinSignals()?.cannot.join(" ") ?? "",
+    "data-skin-shown-view": state.view,
   });
 
   return (
