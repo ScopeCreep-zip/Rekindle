@@ -249,11 +249,7 @@ impl RecordPool {
             return;
         };
         let result = match result {
-            Err(PortError::Timeout(_) | PortError::LocalRouteLost(_))
-                if budget.scoped.is_some() =>
-            {
-                Ok(SetOutcome::Unconfirmed)
-            }
+            Err(PortError::Timeout(_)) if budget.scoped.is_some() => Ok(SetOutcome::Unconfirmed),
             result => result,
         };
         match &result {

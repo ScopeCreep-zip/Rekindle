@@ -31,12 +31,10 @@ pub(crate) fn send_failure(error: &PortError) -> TransportError {
             target,
             reason: "dispatch temporarily unavailable".into(),
         },
-        PortError::Routing(_) | PortError::Send(_) | PortError::LocalRouteLost(_) => {
-            TransportError::SendFailed {
-                target,
-                reason: "dispatch rejected".into(),
-            }
-        }
+        PortError::Routing(_) | PortError::Send(_) => TransportError::SendFailed {
+            target,
+            reason: "dispatch rejected".into(),
+        },
         PortError::MessageTooLarge { len, max } => TransportError::PayloadTooLarge {
             size: *len,
             max: *max,

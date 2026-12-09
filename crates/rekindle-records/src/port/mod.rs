@@ -34,9 +34,6 @@ pub enum PortError {
     Routing(String),
     #[error("message send failed: {0}")]
     Send(String),
-    /// Our safety or reply route was released before dispatch.
-    #[error("local route lost before dispatch: {0}")]
-    LocalRouteLost(String),
     /// Veilid returned `NoConnection`: the target could not be resolved or
     /// a route selected for this dispatch could not connect.
     #[error("route unusable: {0}")]

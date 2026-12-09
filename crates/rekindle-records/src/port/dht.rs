@@ -130,8 +130,6 @@ pub enum DhtErrorKind {
     Shutdown,
     KeyNotFound,
     Internal,
-    /// Our safety or reply route disappeared before the read was dispatched.
-    LocalRouteLost,
     Unimplemented,
     ParseError,
     InvalidArgument,

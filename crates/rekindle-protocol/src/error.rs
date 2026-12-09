@@ -137,9 +137,7 @@ impl From<rekindle_records::port::PortError> for ProtocolError {
             PortError::Unreachable(m) => Self::DhtRecordUnreachable(m),
             PortError::Routing(m) => Self::RoutingError(m),
             // A lost call's outcome is unknown, as a failed send's is.
-            PortError::Send(m) | PortError::LocalRouteLost(m) | PortError::Timeout(m) => {
-                Self::SendFailed(m)
-            }
+            PortError::Send(m) | PortError::Timeout(m) => Self::SendFailed(m),
             PortError::RouteUnusable(m) => Self::RouteUnusable(m),
             PortError::MessageTooLarge { len, max } => Self::MessageTooLarge { len, max },
             PortError::SubkeyTooLarge { subkey, len, cap } => {

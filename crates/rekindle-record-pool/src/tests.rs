@@ -391,10 +391,10 @@ async fn a_refused_watch_is_not_recorded_as_set_and_the_pool_re_arms_it() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn local_route_loss_retries_open_within_budget() {
+async fn try_again_retries_open_within_budget() {
     let backend = Arc::new(TestDht {
         open_failures: 1,
-        open_failure_kind: Some(DhtErrorKind::LocalRouteLost),
+        open_failure_kind: Some(DhtErrorKind::TryAgain),
         ..TestDht::default()
     });
     let pool = pool_on(Arc::clone(&backend));
@@ -402,7 +402,7 @@ async fn local_route_loss_retries_open_within_budget() {
 
     pool.acquire(LEASED_RECORD, None, OpenIntent::Check)
         .await
-        .expect("open after local route loss");
+        .expect("open after TryAgain");
 
     assert_eq!(backend.opens.load(Ordering::SeqCst), 2);
     assert_eq!(started.elapsed(), Duration::from_secs(1));

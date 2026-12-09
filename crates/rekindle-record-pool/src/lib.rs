@@ -211,23 +211,17 @@ impl std::fmt::Debug for RecordPool {
 pub(crate) fn transient(e: &DhtCallError) -> bool {
     matches!(
         e.kind,
-        DhtErrorKind::TryAgain
-            | DhtErrorKind::KeyNotFound
-            | DhtErrorKind::TransactionNotFound
-            | DhtErrorKind::LocalRouteLost
+        DhtErrorKind::TryAgain | DhtErrorKind::KeyNotFound | DhtErrorKind::TransactionNotFound
     )
 }
 
 /// How the pool reports a backend error to its callers: `Shutdown` is
-/// [`PortError::Closed`], local route loss is [`PortError::LocalRouteLost`],
-/// and other transient kinds are [`PortError::Unreachable`]. Other failures
+/// [`PortError::Closed`], and transient kinds are [`PortError::Unreachable`]. Other failures
 /// are [`PortError::Dht`].
 #[must_use]
 pub fn to_port(e: &DhtCallError) -> PortError {
     if e.kind == DhtErrorKind::Shutdown {
         PortError::Closed
-    } else if e.kind == DhtErrorKind::LocalRouteLost {
-        PortError::LocalRouteLost(e.to_string())
     } else if transient(e) {
         PortError::Unreachable(e.to_string())
     } else {
