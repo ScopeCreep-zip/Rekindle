@@ -85,7 +85,7 @@ pub async fn handle_port_value_change(
     if let Some(host) = state.host.current() {
         if host
             .friend_presence()
-            .on_watched_change(&key, &subkeys, inline_value.as_deref())
+            .on_watched_change(&key, &subkeys, change.value.as_ref())
             .await
         {
             return;

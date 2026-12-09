@@ -246,3 +246,47 @@ async fn a_failed_hint_does_not_hold_the_next_hint_or_the_chain_append() {
         "the next hint and the durable entry arrive while the profile read is still stalled"
     );
 }
+
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_profile_refresh_cannot_roll_back_a_newer_watch_value() {
+    let (sim, nodes) = settled_friends().await;
+    let ada = key(&nodes[0]);
+    let profile = profile_key(&nodes[0]).await;
+    let mut publication = sim.network_get(&profile, ROUTE_BLOB).unwrap();
+    // An inline watch notification can arrive before the replica used by
+    // the next read has the new publication.
+    publication.seq += 1;
+    publication.data = b"new watched route".to_vec();
+    let watcher = nodes[1].host.friend_presence();
+    let subkeys = [ROUTE_BLOB];
+    {
+        let apply = watcher.on_watched_change(&profile, &subkeys, Some(&publication));
+        let mut apply = std::pin::pin!(apply);
+        assert!(futures::poll!(&mut apply).is_pending());
+    }
+    let friends = nodes[1].host.friend_host();
+    let transport = friends.node().unwrap();
+    assert_eq!(
+        route::cached(&transport, &ada),
+        Some(publication.data.clone())
+    );
+    route::fetch_from_profile(friends.as_ref(), &ada).await;
+    assert_eq!(
+        route::cached(&transport, &ada),
+        Some(publication.data.clone()),
+        "the lagging replica must not restore the retired route"
+    );
+    publication.seq += 1;
+    publication.data.clear();
+    assert!(
+        watcher
+            .on_watched_change(&profile, &subkeys, Some(&publication))
+            .await
+    );
+    assert_eq!(route::cached(&transport, &ada), None);
+    assert_eq!(
+        route::fetch_from_profile(friends.as_ref(), &ada).await,
+        None
+    );
+    assert_eq!(route::cached(&transport, &ada), None);
+}

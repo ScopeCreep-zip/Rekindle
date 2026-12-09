@@ -44,14 +44,8 @@ impl HostGovernance {
         let Ok(Some(value)) = port.read_once(record_key, subkey, true).await else {
             return;
         };
-        self.apply_relayed_value(
-            record_key,
-            subkey,
-            content_hash,
-            observer_pseudonym,
-            value.data,
-        )
-        .await;
+        self.apply_relayed_value(record_key, subkey, content_hash, observer_pseudonym, value)
+            .await;
     }
 
     /// Apply a relayed subkey `value` read from the network, only when it
@@ -66,9 +60,9 @@ impl HostGovernance {
         subkey: u32,
         content_hash: &str,
         observer_pseudonym: &str,
-        value: Vec<u8>,
+        value: rekindle_records::port::RecordValue,
     ) -> bool {
-        if blake3::hash(&value).to_hex().as_str() != content_hash {
+        if blake3::hash(&value.data).to_hex().as_str() != content_hash {
             tracing::debug!(record_key, subkey, observer = %observer_pseudonym, "watch relay: content hash mismatch, dropping");
             return false;
         }
@@ -78,7 +72,7 @@ impl HostGovernance {
                 .await;
         }
         if let Some(sub) = self.ctx.subscriptions.read().as_ref() {
-            sub.on_value_change(record_key, vec![subkey], Some(value));
+            sub.on_value_change(record_key, vec![subkey], Some(value.data));
         }
         true
     }

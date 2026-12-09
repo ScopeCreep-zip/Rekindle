@@ -388,7 +388,7 @@ impl InboundHandler for DaemonHandler {
         &self,
         record_key: &str,
         changed_subkeys: Vec<u32>,
-        first_value: Option<Vec<u8>>,
+        first_value: Option<rekindle_records::port::RecordValue>,
     ) {
         debug!(record_key, subkeys = ?changed_subkeys, "handler: on_value_change");
 
@@ -411,14 +411,18 @@ impl InboundHandler for DaemonHandler {
         };
         if !rebuilt {
             if let Some(host) = self.friends() {
-                host.on_watched_change(record_key, &changed_subkeys, first_value.as_deref())
+                host.on_watched_change(record_key, &changed_subkeys, first_value.as_ref())
                     .await;
             }
         }
 
         // Forward to SubscriptionManager for event emission
         if let Some(ref sub_mgr) = *self.subscriptions.read() {
-            sub_mgr.on_value_change(record_key, changed_subkeys, first_value);
+            sub_mgr.on_value_change(
+                record_key,
+                changed_subkeys,
+                first_value.map(|value| value.data),
+            );
         }
     }
 

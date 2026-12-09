@@ -106,14 +106,13 @@ impl FriendPresenceDeps for MockDeps {
             .calls_set_dht_key
             .push((dht_key.to_string(), friend_key.to_string()));
     }
-    fn cache_route_blob(&self, friend_key: &str, blob: Vec<u8>) {
-        self.state
-            .lock()
-            .routes
-            .insert(friend_key.to_string(), blob);
-    }
-    fn drop_route_blob(&self, friend_key: &str) {
-        self.state.lock().routes.remove(friend_key);
+    fn apply_route_publication(&self, friend_key: &str, _: &str, _: u32, blob: &[u8]) {
+        let mut state = self.state.lock();
+        if blob.is_empty() {
+            state.routes.remove(friend_key);
+        } else {
+            state.routes.insert(friend_key.to_string(), blob.to_vec());
+        }
     }
     fn prekeys_changed(&self, _: &str) {}
     async fn acquire_friend_record(
@@ -152,13 +151,13 @@ impl FriendPresenceDeps for MockDeps {
         dht_record_key: &str,
         subkey: u32,
         force_refresh: bool,
-    ) -> Option<Vec<u8>> {
+    ) -> Option<rekindle_records::port::RecordValue> {
         let mut st = self.state.lock();
         st.calls_fetch_subkey
             .push((dht_record_key.to_string(), subkey, force_refresh));
         st.subkey_bytes
             .get(&(dht_record_key.to_string(), subkey))
-            .cloned()
+            .map(|bytes| publication(0, bytes))
     }
     fn find_stale_friend_heartbeats(&self, threshold_ms: i64) -> Vec<String> {
         let mut st = self.state.lock();
@@ -179,12 +178,12 @@ fn an_empty_route_value_clears_the_cached_route() {
         }),
         ..Default::default()
     };
-    crate::handle_value_change(&deps, "dht1", &[6], b"route-blob");
+    crate::handle_value_change(&deps, "dht1", &[6], &publication(11, b"route-blob"));
     assert_eq!(
         deps.state.lock().routes.get("alice").map(Vec::as_slice),
         Some(&b"route-blob"[..])
     );
-    crate::handle_value_change(&deps, "dht1", &[6], &[]);
+    crate::handle_value_change(&deps, "dht1", &[6], &publication(12, &[]));
     assert_eq!(deps.state.lock().routes.get("alice"), None);
 }
 
@@ -204,7 +203,9 @@ fn a_status_opens_under_the_friends_key_only() {
         accepted: HashSet::from(["alice".to_string()]),
     };
     let offline = [3u8];
-    let change = |value: &[u8]| crate::friend::handle_value_change(&deps, "dht1", &[2], value);
+    let change = |value: &[u8]| {
+        crate::friend::handle_value_change(&deps, "dht1", &[2], &publication(0, value));
+    };
     change(&offline);
     change(&seal(&PresenceKey::new(2, [5; 32]), "alice", 2, &offline).unwrap());
     change(&seal(&PresenceKey::new(1, [4; 32]), "alice", 2, &offline).unwrap());
@@ -336,7 +337,7 @@ async fn a_status_that_arrived_before_the_key_is_shown_once_the_key_lands() {
         }),
         accepted: HashSet::from(["alice".to_string()]),
     });
-    crate::friend::handle_value_change(&*deps, "dht1", &[STATUS], &sealed);
+    crate::friend::handle_value_change(&*deps, "dht1", &[STATUS], &publication(0, &sealed));
     crate::watch_friend(Arc::clone(&deps), "alice", "dht1")
         .await
         .unwrap()
@@ -377,4 +378,12 @@ fn check_stale_presences_emits_for_accepted_only() {
         st.calls_emit[0],
         FriendPresenceEvent::FriendOffline { ref friend_key } if friend_key == "accepted-stale"
     ));
+}
+
+fn publication(seq: u32, data: &[u8]) -> rekindle_records::port::RecordValue {
+    rekindle_records::port::RecordValue {
+        seq,
+        data: data.to_vec(),
+        writer: String::new(),
+    }
 }

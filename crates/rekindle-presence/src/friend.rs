@@ -83,13 +83,14 @@ pub fn handle_value_change<D: FriendPresenceDeps>(
     deps: &D,
     dht_key: &str,
     subkeys: &[u32],
-    value: &[u8],
+    publication: &rekindle_records::port::RecordValue,
 ) {
     // Most watched records are not a friend's: no news.
     let Some(friend_key) = deps.friend_for_dht_key(dht_key) else {
         tracing::trace!(dht_key, "value change for a record that is no friend's");
         return;
     };
+    let value = publication.data.as_slice();
     for &subkey in subkeys {
         match subkey {
             0 => handle_name_change(deps, &friend_key, value),
@@ -104,7 +105,7 @@ pub fn handle_value_change<D: FriendPresenceDeps>(
                 }
             }
             5 => deps.prekeys_changed(&friend_key),
-            6 => handle_route_change(deps, &friend_key, value),
+            6 => deps.apply_route_publication(&friend_key, dht_key, publication.seq, value),
             other => tracing::trace!(subkey = other, "unhandled presence subkey change"),
         }
     }
@@ -214,18 +215,6 @@ fn handle_name_change<D: FriendPresenceDeps>(deps: &D, friend_key: &str, value: 
     }
 }
 
-/// A friend's profile subkey 6: their route blob, or empty while their
-/// route is down (plan RV2 F9 A3), which drops the one we cached.
-fn handle_route_change<D: FriendPresenceDeps>(deps: &D, friend_key: &str, value: &[u8]) {
-    if value.is_empty() {
-        tracing::debug!(friend = %friend_key, "friend route withdrawn");
-        deps.drop_route_blob(friend_key);
-    } else {
-        tracing::debug!(friend = %friend_key, "friend route blob updated");
-        deps.cache_route_blob(friend_key, value.to_vec());
-    }
-}
-
 /// A friend's profile subkey 4: the schema's packed Cap'n Proto
 /// `GameStatus` (`schemas/presence.capnp`), empty when no game (plan
 /// E1.1). A server address that is not a valid `host:port` is dropped on
@@ -320,7 +309,7 @@ pub async fn watch_friend<D: FriendPresenceDeps>(
             sealed,
         );
         if let Some(name) = name {
-            handle_name_change(&*deps, &friend_key, &name);
+            handle_name_change(&*deps, &friend_key, &name.data);
         }
     })))
 }

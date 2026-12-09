@@ -3,7 +3,7 @@
 
 use rekindle_records::port::PeerTarget;
 
-use crate::broadcast::node::TransportNode;
+use crate::broadcast::{node::TransportNode, peer_registry::PeerRegistry};
 use crate::operations::friend::{state, FriendHost};
 
 /// The peer's cached route blob while it is fresh; a stale one is dropped.
@@ -94,11 +94,44 @@ pub(super) async fn fetch_profile(
     if current != previous.as_deref() {
         return current.map(<[u8]>::to_vec);
     }
-    if node.liveness().observe(peer, &record, seq) == rekindle_route::liveness::Fetched::Stale {
+    apply_publication(&node, &mut registry, peer, &record, seq, &blob)?;
+    (!blob.is_empty()).then_some(blob)
+}
+
+/// Apply a versioned profile watch value. Returns whether an accepted
+/// publication replaced the held blob, or withdrew it.
+pub fn cache_profile_publication(
+    node: &TransportNode,
+    peer: &str,
+    record: &str,
+    seq: u32,
+    blob: &[u8],
+) -> Option<bool> {
+    apply_publication(node, &mut node.peers().write(), peer, record, seq, blob)
+}
+
+fn apply_publication(
+    node: &TransportNode,
+    registry: &mut PeerRegistry,
+    peer: &str,
+    record: &str,
+    seq: u32,
+    blob: &[u8],
+) -> Option<bool> {
+    // The watermark and the corresponding blob are updated while holding
+    // the peer registry lock, regardless of how the publication reached us.
+    if node.liveness().observe(peer, record, seq) == rekindle_route::liveness::Fetched::Stale {
         return None;
     }
-    registry.cache_route(peer, blob.clone());
-    Some(blob)
+    let current = registry.get_route(peer);
+    if blob.is_empty() {
+        let changed = current.is_some();
+        registry.invalidate_route(peer);
+        return Some(changed);
+    }
+    let changed = current != Some(blob);
+    registry.cache_route(peer, blob.to_vec());
+    Some(changed)
 }
 
 /// The profile record a peer's route is published on: a friend's, else
@@ -128,7 +161,6 @@ async fn read_profile_route_using(
     )
     .await
     .ok()?
-    .filter(|(blob, _)| !blob.is_empty())
     .map(|(blob, seq)| (profile_key, blob, seq))
 }
 

@@ -106,7 +106,13 @@ impl InboundHandler for Recorder {
         CallResponse::Ack
     }
 
-    async fn on_value_change(&self, _key: &str, _subkeys: Vec<u32>, _first: Option<Vec<u8>>) {}
+    async fn on_value_change(
+        &self,
+        _key: &str,
+        _subkeys: Vec<u32>,
+        _first: Option<rekindle_records::port::RecordValue>,
+    ) {
+    }
 
     async fn on_event(&self, _event: TransportEvent) {}
 }

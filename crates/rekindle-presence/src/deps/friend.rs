@@ -116,11 +116,8 @@ pub trait FriendPresenceDeps: Send + Sync + 'static {
     fn set_friend_dht_record_key(&self, friend_key: &str, dht_record_key: &str);
 
     // === Route and watch state ===
-    fn cache_route_blob(&self, friend_key: &str, blob: Vec<u8>);
-    /// Their profile's route subkey went empty (they withdrew a route
-    /// that is down, plan RV2 F9 A3): drop the route we cached for them,
-    /// so nothing is sent over the dead blob.
-    fn drop_route_blob(&self, friend_key: &str);
+    /// Apply a versioned route publication. Empty bytes withdraw the route.
+    fn apply_route_publication(&self, friend_key: &str, record: &str, seq: u32, blob: &[u8]);
     /// Their profile names a new device list (subkey 5): a first contact
     /// waiting for their prekey record is attempted now (live finding
     /// L-FR3; the watch drives it, no poll, D4).
@@ -157,14 +154,14 @@ pub trait FriendPresenceDeps: Send + Sync + 'static {
     // === Watch-change reads and the staleness timer (plan E2.5) ===
 
     /// Read one changed subkey of the friend's profile record (a watch
-    /// reported it; plan E2.5). Returns the raw bytes when the subkey has
+    /// reported it; plan E2.5). Returns the value when the subkey has
     /// a payload, `None` when it's empty or the read failed.
     async fn fetch_friend_dht_subkey(
         &self,
         dht_record_key: &str,
         subkey: u32,
         force_refresh: bool,
-    ) -> Option<Vec<u8>>;
+    ) -> Option<rekindle_records::port::RecordValue>;
 
     /// Friend keys whose `last_heartbeat_at` is older than
     /// `threshold_ms` (and aren't already Offline). The staleness timer

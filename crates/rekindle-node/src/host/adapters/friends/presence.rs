@@ -223,29 +223,17 @@ impl FriendPresenceDeps for HostFriends {
         });
     }
 
-    fn cache_route_blob(&self, friend_key: &str, blob: Vec<u8>) {
-        let changed = self.ctx().transport.read().as_ref().is_some_and(|node| {
-            let peers = node.peers();
-            let mut registry = peers.write();
-            let changed = registry.get_route(friend_key) != Some(blob.as_slice());
-            registry.cache_route(friend_key, blob);
-            changed
-        });
-        self.peer_heard(friend_key);
-        // Their watched profile names a route we did not hold: our rows to
-        // them waiting out a backoff go over it now (live finding L-FR2).
-        if changed {
-            rekindle_transport::operations::dm::route::reachable_again(
-                self,
-                friend_key,
-                "their profile route changed",
-            );
-        }
-    }
-
-    fn drop_route_blob(&self, friend_key: &str) {
-        if let Some(node) = self.ctx().transport.read().as_ref() {
-            node.peers().write().invalidate_route(friend_key);
+    fn apply_route_publication(&self, friend_key: &str, record: &str, seq: u32, blob: &[u8]) {
+        use rekindle_transport::operations::dm::route;
+        let change =
+            self.ctx().transport.read().as_ref().and_then(|node| {
+                route::cache_profile_publication(node, friend_key, record, seq, blob)
+            });
+        if let (Some(changed), false) = (change, blob.is_empty()) {
+            self.peer_heard(friend_key);
+            if changed {
+                route::reachable_again(self, friend_key, "their profile route changed");
+            }
         }
     }
 
@@ -322,18 +310,13 @@ impl FriendPresenceDeps for HostFriends {
         dht_record_key: &str,
         subkey: u32,
         force_refresh: bool,
-    ) -> Option<Vec<u8>> {
+    ) -> Option<rekindle_records::port::RecordValue> {
         let pool = self.records().ok()?;
-        let bytes = rekindle_protocol::dht::profile::read_profile_subkey(
-            pool.as_ref(),
-            dht_record_key,
-            subkey,
-            force_refresh,
-        )
-        .await
-        .ok()
-        .flatten()?;
-        (!bytes.is_empty()).then_some(bytes)
+        pool.read_once(dht_record_key, subkey, force_refresh)
+            .await
+            .ok()
+            .flatten()
+            .filter(|value| !value.data.is_empty())
     }
 
     fn find_stale_friend_heartbeats(&self, threshold_ms: i64) -> Vec<String> {

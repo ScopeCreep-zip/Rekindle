@@ -10,7 +10,7 @@
 //! re-opened on the maintenance tick with backoff; once it opens, what
 //! changed meanwhile is read (plan E2.6).
 
-use rekindle_records::port::OpenIntent;
+use rekindle_records::port::{OpenIntent, RecordValue};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
@@ -99,9 +99,7 @@ impl HostFriends {
             }
         };
         for (subkey, value) in read {
-            if !value.data.is_empty() {
-                rekindle_presence::handle_value_change(self, &profile, &[subkey], &value.data);
-            }
+            apply_profile_value(self, &profile, subkey, &value);
         }
     }
 
@@ -174,10 +172,11 @@ impl HostFriends {
         &self,
         record: &str,
         subkeys: &[u32],
-        inline: Option<&[u8]>,
+        inline: Option<&RecordValue>,
     ) -> bool {
-        if self.request_inbox_change(record, subkeys, inline)
-            || self.rendezvous_change(record, subkeys, inline)
+        let bytes = inline.map(|value| value.data.as_slice());
+        if self.request_inbox_change(record, subkeys, bytes)
+            || self.rendezvous_change(record, subkeys, bytes)
         {
             return true;
         }
@@ -199,18 +198,15 @@ impl HostFriends {
         // subkey, that one too, is read from the network, which clears
         // Veilid's report mark so its next change is reported even in a
         // coalesced push (`ValueChange`'s contract).
-        let first = subkeys
-            .first()
-            .copied()
-            .zip(inline.filter(|v| !v.is_empty()));
+        let first = subkeys.first().copied().zip(inline);
         if let Some((subkey, value)) = first {
-            rekindle_presence::handle_value_change(self, record, &[subkey], value);
+            apply_profile_value(self, record, subkey, value);
         }
         for (subkey, value) in read_hinted(self, lease, subkeys).await {
-            if first.is_some_and(|(s, v)| s == subkey && v == value.as_slice()) {
+            if first == Some((subkey, &value)) {
                 continue;
             }
-            rekindle_presence::handle_value_change(self, record, &[subkey], &value);
+            apply_profile_value(self, record, subkey, &value);
         }
         true
     }
@@ -245,23 +241,25 @@ async fn diff_participant(host: &HostFriends, key: &str, record: &str) {
     }
 }
 
+fn apply_profile_value(host: &HostFriends, record: &str, subkey: u32, value: &RecordValue) {
+    if !value.data.is_empty() || subkey == rekindle_types::dht_layout::profile::ROUTE_BLOB {
+        rekindle_presence::handle_value_change(host, record, &[subkey], value);
+    }
+}
+
 /// Every hinted subkey's value, read from the network through the
 /// friend's lease ([`RecordPort::read_hinted`](rekindle_records::port::RecordPort::read_hinted)).
 async fn read_hinted(
     host: &HostFriends,
     lease: Option<LeaseId>,
     subkeys: &[u32],
-) -> Vec<(u32, Vec<u8>)> {
+) -> Vec<(u32, RecordValue)> {
     let pool = host.node().ok().and_then(|node| node.records());
     let (false, Some(lease), Some(pool)) = (subkeys.is_empty(), lease, pool) else {
         return Vec::new();
     };
     match pool.read_hinted(lease, subkeys).await {
-        Ok(read) => read
-            .into_iter()
-            .map(|(s, v)| (s, v.data))
-            .filter(|(_, value)| !value.is_empty())
-            .collect(),
+        Ok(read) => read,
         Err(e) => {
             tracing::debug!(error = %e, "hinted friend subkeys not read");
             Vec::new()

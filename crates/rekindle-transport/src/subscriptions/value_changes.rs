@@ -44,9 +44,8 @@ impl ValueChanges {
         let (tx, mut rx) = mpsc::unbounded_channel::<ValueChange>();
         let worker = async move {
             while let Some(change) = rx.recv().await {
-                let first_value = change.value.map(|v| v.data);
                 handler
-                    .on_value_change(&change.key, change.subkeys, first_value)
+                    .on_value_change(&change.key, change.subkeys, change.value)
                     .await;
             }
         };

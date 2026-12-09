@@ -177,7 +177,12 @@ impl InboundHandler for ShellInbound {
         })
     }
 
-    async fn on_value_change(&self, record: &str, subkeys: Vec<u32>, first: Option<Vec<u8>>) {
+    async fn on_value_change(
+        &self,
+        record: &str,
+        subkeys: Vec<u32>,
+        first: Option<rekindle_records::port::RecordValue>,
+    ) {
         let Some(host) = self.host() else {
             return;
         };
@@ -185,7 +190,7 @@ impl InboundHandler for ShellInbound {
             return;
         }
         host.friend_presence()
-            .on_watched_change(record, &subkeys, first.as_deref())
+            .on_watched_change(record, &subkeys, first.as_ref())
             .await;
     }
 

@@ -67,11 +67,13 @@ impl InboundHandler for Gated {
         std::future::ready(CallResponse::Ack)
     }
 
-    async fn on_value_change(&self, key: &str, subkeys: Vec<u32>, first: Option<Vec<u8>>) {
+    async fn on_value_change(&self, key: &str, subkeys: Vec<u32>, first: Option<RecordValue>) {
         if let Ok(permit) = self.permits.acquire().await {
             permit.forget();
         }
-        self.applied.lock().push((key.to_owned(), subkeys, first));
+        self.applied
+            .lock()
+            .push((key.to_owned(), subkeys, first.map(|value| value.data)));
     }
 
     async fn on_event(&self, _event: TransportEvent) {}

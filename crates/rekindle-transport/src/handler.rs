@@ -139,7 +139,7 @@ pub trait InboundHandler: Send + Sync + 'static {
         &self,
         record_key: &str,
         changed_subkeys: Vec<u32>,
-        first_value: Option<Vec<u8>>,
+        first_value: Option<rekindle_records::port::RecordValue>,
     ) -> impl Future<Output = ()> + Send;
 
     /// A transport-level event occurred (network state, route death).
