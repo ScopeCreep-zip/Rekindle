@@ -60,13 +60,19 @@ describe("Symbiosis's group window: what its tree draws", function () {
       return out;
     })) as string[];
     for (const line of seen) console.log(`[gtree] ${line}`);
-    const roster = await browser.$(".group-chat-member");
-    const names = await roster.getText();
+    // The roster is a list with one item per member; its title carries every
+    // name in full, since an item may be cut with an ellipsis.
+    const names: string[] = [];
+    for (const member of await browser.$$(".group-chat-member")) {
+      names.push(await member.getText());
+      expect((await member.getCSSProperty("white-space")).value).toBe("nowrap");
+      expect((await member.getCSSProperty("text-overflow")).value).toBe("ellipsis");
+    }
     expect(names).toContain("Bea");
     expect(names).toContain("Cara");
-    expect(await (await browser.$(".group-chat-members")).getAttribute("title")).toBe(names);
-    expect((await roster.getCSSProperty("white-space")).value).toBe("nowrap");
-    expect((await roster.getCSSProperty("text-overflow")).value).toBe("ellipsis");
+    expect(await (await browser.$(".group-chat-members")).getAttribute("title")).toBe(
+      names.join(", ")
+    );
     await shot("group-window");
     expect(seen.length).toBeGreaterThan(0);
   });
