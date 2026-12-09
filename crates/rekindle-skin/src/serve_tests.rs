@@ -119,6 +119,8 @@ fn pack_of(bytes: &[u8]) -> Pack {
 // The imported Total Chaos chat and its popups add 22 distinct decodes.
 // State-specific Communities art adds decodes for the copied tabs in
 // Symbiosis, Total Chaos, xSLIMFIRE, Alloy and XGlow and for Combat's knob.
+// Measuring the copied icon's clearance for fitted tab labels adds one
+// decode each in Onyx, StealthX and Simple-X.
 // The decoded artwork remains independent of window size.
 const PINNED: [(&str, [u64; 8]); 11] = [
     ("symbiosis", [39220, 5793, 18529, 25, 0, 235_320, 125, 125]),
@@ -127,13 +129,13 @@ const PINNED: [(&str, [u64; 8]); 11] = [
         [705_960, 38376, 76028, 23, 0, 205_905, 104, 104],
     ),
     ("combat", [0, 62366, 81630, 14, 0, 137_270, 49, 49]),
-    ("onyx", [0, 660, 2496, 10, 0, 98050, 69, 69]),
+    ("onyx", [0, 660, 2496, 10, 0, 98050, 70, 70]),
     ("spacecowboy", [0, 3336, 6966, 6, 0, 58830, 68, 68]),
-    ("stealthx", [0, 3522, 5040, 6, 0, 58830, 95, 95]),
+    ("stealthx", [0, 3522, 5040, 6, 0, 58830, 96, 96]),
     ("total-chaos", [0, 715_159, 1_117_134, 51, 0, 68635, 84, 84]),
     ("xslimfire", [1_823_730, 10382, 31110, 9, 0, 68635, 66, 66]),
     ("alloy", [0, 526, 1734, 12, 0, 117_660, 65, 65]),
-    ("simple-x", [0, 4000, 8514, 12, 0, 117_660, 46, 46]),
+    ("simple-x", [0, 4000, 8514, 12, 0, 117_660, 47, 47]),
     ("xglow", [0, 32, 126, 3, 0, 29415, 40, 40]),
 ];
 
