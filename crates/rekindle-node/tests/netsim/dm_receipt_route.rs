@@ -121,6 +121,18 @@ async fn receipt_and_hint_use_the_same_blob_immediately_after_a_failed_test() {
         "the receipt reported the outcome of its post-eviction dispatch"
     );
 
+    let before_hint_release = released();
+    sim.fault(Fault::RemoteTestLost {
+        importer: bob.index,
+        owner: alice.index,
+        class: RouteClass::General,
+    });
+    assert!(
+        eventually(&sim, LIMIT, || async { released() > before_hint_release }).await,
+        "the import is independently evicted before the hint"
+    );
+    let imports_before_hint = sim.route_imports(bob.index);
+
     // Prevent Bob's DHT append so Alice can only see the next message via its hint.
     sim.fault(Fault::DhtOffline {
         node: bob.index,
@@ -135,6 +147,11 @@ async fn receipt_and_hint_use_the_same_blob_immediately_after_a_failed_test() {
         })
         .await,
         "the next DM hint arrives within the ordinary retry"
+    );
+    assert_eq!(
+        sim.route_imports(bob.index),
+        imports_before_hint + 1,
+        "the hint independently re-imported the publication"
     );
     sim.fault(Fault::DhtOffline {
         node: bob.index,
@@ -228,19 +245,36 @@ async fn unanswered_calls_to_an_unchanged_dead_route_follow_outbox_backoff() {
     };
     let policy = rekindle_outbox::StreamKind::FriendHandshake.unanswered_retry();
     let round = rekindle_transport::broadcast::deadline::app_call_deadline();
-    let bound = round * 2 + retry_step(policy, 1);
     assert!(
-        eventually(&sim, bound, || async { attempts().await >= 2 }).await,
-        "the outbox retained and retried the unanswered call"
+        eventually(&sim, round, || async { attempts().await == 1 }).await,
+        "the first call was attempted and deferred"
     );
-    assert_eq!(attempts().await, 2);
+    for prior in 1..=2 {
+        let upper = retry_step(policy, prior);
+        let rekindle_outbox::OutboxRetry::Backoff { floor, .. } = policy;
+        let lower = floor + upper.checked_sub(floor).expect("retry includes its floor") / 2;
+        // The attempt observer samples every 250 ms. Check dispatch has
+        // not started one sample before the earliest permitted retry.
+        tokio::time::sleep(lower.saturating_sub(Duration::from_millis(250))).await;
+        assert_eq!(sim.app_calls(dee.index) - calls, u64::from(prior));
+        assert!(
+            eventually(&sim, upper + round, || async {
+                attempts().await == prior + 1
+            })
+            .await,
+            "the outbox retried after the configured backoff"
+        );
+        assert_eq!(attempts().await, prior + 1);
+        assert_eq!(sim.app_calls(dee.index) - calls, u64::from(prior + 1));
+    }
+    assert_eq!(attempts().await, 3);
     assert_eq!(
         sim.app_calls(dee.index) - calls,
-        2,
+        3,
         "one call per outbox attempt"
     );
     assert!(
-        sim.route_imports(dee.index) - imports <= 2,
+        sim.route_imports(dee.index) - imports <= 3,
         "local imports stay bounded by the attempts"
     );
     assert_eq!(sim.network_get(&profile, ROUTE_BLOB).unwrap().data, blob);
@@ -284,4 +318,127 @@ async fn a_rejected_receipt_does_not_remain_queued_for_another_attempt() {
         "the rejected receipt was settled instead of deferred"
     );
     assert!(!has_state(alice, &bob_key, body, SendState::Delivered).await);
+}
+
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn delivery_receipt_stays_queued_after_a_retryable_dispatch_failure() {
+    let (sim, mut nodes) = start(2, 183).await;
+    for (node, name) in nodes.iter_mut().zip(["Alice", "Bob"]) {
+        node.unlock_new_identity(name).await;
+    }
+    let (alice, bob) = (&nodes[0], &nodes[1]);
+    let (alice_key, bob_key) = (key(alice), key(bob));
+    befriend(&sim, alice, bob).await;
+    for node in &nodes {
+        node.ok(IpcRequest::SetReadReceiptsEnabled { enabled: true })
+            .await;
+    }
+    send(alice, &bob_key, "warm up").await;
+    assert!(
+        eventually(&sim, LIMIT, || has_state(
+            alice,
+            &bob_key,
+            "warm up",
+            SendState::Delivered
+        ))
+        .await,
+        "Bob already imported Alice's route to return a receipt"
+    );
+
+    let body = "received before a transient receipt failure";
+    send(alice, &bob_key, body).await;
+    assert!(
+        eventually(&sim, LIMIT, || async {
+            message(bob, &alice_key, body).await.is_some()
+        })
+        .await,
+        "Bob received the message with Alice's return route still held"
+    );
+    // The original hint already arrived. Drop any re-hints from Alice so
+    // delivery after route recovery requires Bob to retry his own receipt.
+    sim.fault(Fault::DropFrom {
+        node: alice.index,
+        per_mille: 1000,
+    });
+    sim.fault(Fault::SendTryAgainOnce { node: bob.index });
+    assert!(
+        eventually(
+            &sim,
+            Duration::from_millis(DM_ACK_DELAY_MAX_MS) + Duration::from_secs(5),
+            || async {
+                !crate::logs::logged(
+                    bob.index,
+                    &["DM receipt deferred: no usable route", "DmAck"],
+                )
+                .is_empty()
+            }
+        )
+        .await,
+        "Bob's initial dispatch failure defers the receipt"
+    );
+    assert!(
+        !has_state(alice, &bob_key, body, SendState::Delivered).await,
+        "the first receipt was not delivered after TryAgain"
+    );
+    let db = bob.db.current().expect("Bob's unlocked database");
+    let owner = bob_key.clone();
+    let stream = format!("friend_handshake:{alice_key}");
+    let pending = db
+        .call(move |conn| rekindle_db::repo::outbox::stream_rows(conn, &owner, &stream))
+        .await
+        .expect("Bob's outbox rows");
+
+    // Veilid tells Alice to replace her route, and her profile publishes
+    // the new blob. DHT publication works independently of dropped hints.
+    sim.fault(Fault::RouteDeath { node: alice.index });
+    assert!(
+        eventually(&sim, LIMIT, || has_state(
+            alice,
+            &bob_key,
+            body,
+            SendState::Delivered
+        ))
+        .await,
+        "Bob's pending receipt reached Alice on the recovered route without Alice re-hinting"
+    );
+    assert!(
+        pending.iter().any(|row| {
+            row.client_id.starts_with("DmAck:")
+                && row.state == SendState::Queued
+                && row.attempts > 0
+        }),
+        "Bob's outbox persisted the deferred receipt"
+    );
+    assert!(
+        !crate::logs::logged(
+            bob.index,
+            &["DM receipt deferred: no usable route", "DmAck"]
+        )
+        .is_empty(),
+        "Bob logged the deferred DmAck at INFO or higher"
+    );
+
+    let rendered_through = message(bob, &alice_key, body)
+        .await
+        .expect("received DM")
+        .message_id;
+    assert!(
+        rendered_through.is_some(),
+        "the rendered message has a client id"
+    );
+    bob.ok(IpcRequest::DmMarkRead {
+        peer_key: alice_key,
+        rendered_through,
+    })
+    .await;
+    assert!(
+        eventually(&sim, LIMIT, || has_state(
+            alice,
+            &bob_key,
+            body,
+            SendState::Read
+        ))
+        .await,
+        "Alice sees Read after Bob renders the message"
+    );
 }

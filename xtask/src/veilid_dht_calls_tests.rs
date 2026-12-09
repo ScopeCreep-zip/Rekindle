@@ -65,3 +65,18 @@ fn an_owner_of_one_rule_is_not_an_owner_of_another() {
         "the importer never releases"
     );
 }
+
+#[test]
+fn flags_legacy_route_error_text_in_production_sources() {
+    let old = r#"e.to_string().contains("could not get remote private route")"#;
+    let source = "crates/rekindle-transport/src/send.rs";
+    assert_eq!(super::route_error_text_hits(source, old).len(), 1);
+    assert_eq!(
+        super::route_error_text_hits(source, "matches!(e, PortError::RouteUnusable(_))"),
+        [] as [String; 0]
+    );
+    assert_eq!(
+        super::route_error_text_hits("crates/rekindle-protocol/src/ports_tests.rs", old),
+        [] as [String; 0]
+    );
+}

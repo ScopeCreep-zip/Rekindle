@@ -36,13 +36,27 @@ async fn a_first_hop_failure_recompiles_and_keeps_delivering() {
             .count()
     };
     let forgot = forgets(&sim);
+    let imports = sim.route_imports(0);
     sim.fault(Fault::RouteLinkFailure { node: 0 });
     let body = "across the failed hop";
+    sim.fault(Fault::DhtOffline {
+        node: 0,
+        offline: true,
+    });
     send(&nodes[0], &xan, body).await;
     assert!(
         eventually(&sim, LIMIT, || holds_message(&nodes[1], &wes, body)).await,
         "Xan reads {body:?} after Wes's send failed at its first hop"
     );
+    assert_eq!(
+        sim.route_imports(0),
+        imports + 1,
+        "the delivered hint re-imported once"
+    );
+    sim.fault(Fault::DhtOffline {
+        node: 0,
+        offline: false,
+    });
     talk(&sim, &nodes[0], &nodes[1], "after").await;
     assert_eq!(
         sim.route_blobs(0),
@@ -52,7 +66,7 @@ async fn a_first_hop_failure_recompiles_and_keeps_delivering() {
     assert_eq!(
         forgets(&sim),
         forgot + 1,
-        "the NoConnection produced exactly one local re-import"
+        "the NoConnection forgot exactly one cached import"
     );
     let xan_warns = |c: &std::collections::BTreeMap<Option<usize>, logs::Counts>| {
         c.get(&Some(1)).copied().unwrap_or_default().warn

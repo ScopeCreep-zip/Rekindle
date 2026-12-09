@@ -236,10 +236,18 @@ async fn a_failed_hint_does_not_hold_the_next_hint_or_the_chain_append() {
         eventually(&sim, Duration::from_secs(3), || async { reads() > before }).await,
         "the failed hint started refreshing the profile"
     );
+    let delivered_hints = || {
+        sim.trace()
+            .of(0)
+            .filter(|event| *event == "0<-1 AppMessage")
+            .count()
+    };
+    let before_hint = delivered_hints();
     send(&nodes[1], &ada, "next hint").await;
     assert!(
         eventually(&sim, Duration::from_secs(8), || async {
-            holds_message(&nodes[0], &bo, "next hint").await
+            delivered_hints() > before_hint
+                && holds_message(&nodes[0], &bo, "next hint").await
                 && holds_message(&nodes[0], &bo, "failed hint, durable entry").await
         })
         .await,

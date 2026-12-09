@@ -226,8 +226,56 @@ fn names_veilid_core(rel: &str, src: &str) -> Vec<String> {
         .collect()
 }
 
+// Previously used as application retry predicates. Guard against these
+// literals coming back after each diagnostic has moved to a typed branch.
+const ROUTE_ERROR_TEXT: &[&str] = &[
+    "could not get remote private route",
+    "route key does not exist",
+    "route id does not exist",
+    "safety route not in cache",
+    "safety route id missing, try again later",
+    r#""Not attached""#,
+];
+
+fn route_error_text_hits(rel: &str, src: &str) -> Vec<String> {
+    if rel
+        .split('/')
+        .any(|part| part == "tests" || part == "tests.rs" || part.ends_with("_tests.rs"))
+    {
+        return Vec::new();
+    }
+    src.lines()
+        .enumerate()
+        .filter(|(_, line)| !line.trim_start().starts_with("//"))
+        .filter(|(_, line)| ROUTE_ERROR_TEXT.iter().any(|text| line.contains(text)))
+        .map(|(line, _)| {
+            format!(
+                "{rel}:{}  use the Veilid error variant instead of diagnostic text",
+                line + 1
+            )
+        })
+        .collect()
+}
+
+fn route_error_text_in_workspace(root: &Path) -> Result<Vec<String>> {
+    let mut hits = Vec::new();
+    for dir in ["crates", "src-tauri/src"] {
+        for path in walk_source_files(&root.join(dir), &["rs"])? {
+            let rel = path
+                .strip_prefix(root)
+                .unwrap_or(&path)
+                .display()
+                .to_string();
+            let source = std::fs::read_to_string(&path)?;
+            hits.extend(route_error_text_hits(&rel, &source));
+        }
+    }
+    Ok(hits)
+}
+
 pub(crate) fn check_veilid_dht_calls(root: &Path) -> Result<()> {
     let mut hits = veilid_free_hits(root)?;
+    hits.extend(route_error_text_in_workspace(root)?);
     for dir in veilid_linked_sources(root)? {
         for path in walk_source_files(&dir, &["rs"])? {
             let rel = path
@@ -248,7 +296,7 @@ pub(crate) fn check_veilid_dht_calls(root: &Path) -> Result<()> {
         println!("  ✗ {h}");
     }
     Err(anyhow!(
-        "{} Veilid DHT/route call(s) outside their owner, or Veilid in a port crate (plans C7.11, C9.1).",
+        "{} Veilid DHT/route call(s) outside their owner, Veilid in a port crate, or a legacy route error literal.",
         hits.len()
     ))
 }
