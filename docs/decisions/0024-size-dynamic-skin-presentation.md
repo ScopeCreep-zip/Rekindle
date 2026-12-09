@@ -29,4 +29,5 @@ A layout snapshot binds the surface incarnation, document epoch, skin content ke
 - Pack minima and size hints inform the initial preferred size. Live presentation supersedes SK4's pack-derived native constraints, retained generations, size refusals and deferred resizing.
 - Stable per-surface decoration policy replaces per-skin shadow margins, compensating resizes and paint holds. The compositor may temporarily receive input over transparent areas during a transition.
 - First reveal waits for document readiness and may wait for a valid surface under a bounded deadline. Real asset failures keep the per-delivery watchdog and per-window reporting.
+- On macOS, order a pending skin window into AppKit at zero opacity without taking focus or accepting mouse events. This gives WebKit a mapped surface while the skin and layout commit. Reveal restores opacity and input. The window remains in the staging state until then, even when AppKit already reports it as visible.
 - The shell preserves active tabs, semantic focus, drafts and scroll anchors while layout mode changes. The Host continues to own words, applicability and actions under ADR 0020.

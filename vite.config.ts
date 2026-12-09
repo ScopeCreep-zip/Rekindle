@@ -47,13 +47,14 @@ export default defineConfig({
         }
       : undefined,
     watch: {
-      ignored: ["**/src-tauri/**"],
+      ignored: ["**/src-tauri/**", "**/target/**"],
     },
     // Pre-transform entry point and hot paths on server start
     warmup: {
       clientFiles: [
         "./src/main.tsx",
         "./src/windows/LoginWindow.tsx",
+        "./src/windows/BuddyListWindow.tsx",
         "./src/stores/*.ts",
         "./src/ipc/*.ts",
         "./src/actions/auth.actions.ts",

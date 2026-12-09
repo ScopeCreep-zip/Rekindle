@@ -63,6 +63,10 @@ pub(super) fn apply(
     silhouette: Option<&Silhouette>,
 ) -> Result<(), String> {
     let mut current = scoped.current.lock();
+    if super::super::skin_load::is_staged(window) {
+        *current = silhouette.cloned();
+        return Ok(());
+    }
     if let Some(shape) = silhouette {
         super::macos::apply_now(window, shape, &scoped.ignoring)?;
     } else {

@@ -366,23 +366,32 @@ function waitForTree(
   shell: SkinShell | undefined,
   signal: AbortSignal
 ): Promise<void> {
-  const tree =
-    shell === undefined
-      ? ""
-      : skinLayoutMode() === "reflowed" && shell.reflow
-        ? " .skin-reflow"
-        : " .skin-tree";
-  const selector = `.app-frame[data-skin-frame="${frame}"]${tree}`;
-  if (document.querySelector(selector)) return Promise.resolve();
+  const hasTree = () => {
+    const tree =
+      shell === undefined
+        ? ""
+        : skinLayoutMode() === "reflowed" && shell.reflow
+          ? " .skin-reflow"
+          : " .skin-tree";
+    return document.querySelector(`.app-frame[data-skin-frame="${frame}"]${tree}`) !== null;
+  };
+  // Native can deliver a revised layout while the lazy window mounts.
+  if (signal.aborted || hasTree()) return Promise.resolve();
   return new Promise((resolve) => {
     const observer = new MutationObserver(() => {
-      if (document.querySelector(selector)) {
-        observer.disconnect();
-        resolve();
-      }
+      if (hasTree()) stop();
     });
-    observer.observe(document.body, { childList: true, subtree: true });
-    signal.addEventListener("abort", () => observer.disconnect(), { once: true });
+    const stop = () => {
+      observer.disconnect();
+      signal.removeEventListener("abort", stop);
+      resolve();
+    };
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributeFilter: ["class", "data-skin-frame"],
+    });
+    signal.addEventListener("abort", stop, { once: true });
   });
 }
 

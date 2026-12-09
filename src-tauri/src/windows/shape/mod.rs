@@ -206,6 +206,14 @@ fn scoped(window: &WebviewWindow) -> Option<Arc<Shaped>> {
         .cloned()
 }
 
+/// AppKit reveal restored input directly, so the tracker starts from that state.
+#[cfg(target_os = "macos")]
+pub(super) fn reset_cursor_tracking(window: &WebviewWindow) {
+    if let Some(shaped) = scoped(window) {
+        shaped.ignoring.store(false, Ordering::Relaxed);
+    }
+}
+
 fn send(window: &WebviewWindow, event: &WebviewEvent) {
     if let (Some(state), Some(envelope)) = (
         window.app_handle().try_state::<SharedState>(),
