@@ -4,7 +4,6 @@ use rekindle_ipc::protocol::IpcRequest;
 use rekindle_ipc::{Caller, HostApi};
 
 use super::*;
-use crate::host::transition_race_tests::reviewed;
 use crate::host::{claim, Host, HostConfig, HostStores, TransportSource};
 
 /// A host on one simulated node, with an identity unlocked and `peer`
@@ -400,59 +399,53 @@ async fn hold_request(host: &Host, peer: &str) {
         .unwrap();
 }
 
-/// Block across an accept (defect 65): we answer a held request with an
-/// accept and a block at once, in both orders. The database runs its calls
-/// in order, so with the block first its commit lands between the accept's
-/// read of the request and the accept's own commit every time. Whichever
-/// order, the block wins: they are blocked and not a friend.
+/// Block across an accept (defect 65), the window forced with no timing:
+/// the accept is polled once by hand, so its read of the request (its
+/// first database call) is queued; the block is then driven while the
+/// accept waits unpolled, and the accept finishes after. The database runs
+/// calls in order, so the accept's read always precedes the block. Before
+/// #113 the block committed at once and the accept then stored a friend
+/// from the request it had read; now the accept holds the conversation's
+/// gate from that read, the block waits for it, and the block wins.
 #[tokio::test]
 async fn a_block_across_an_accept_leaves_no_friendship() {
+    use std::future::Future as _;
+    use std::time::Duration;
     let dir = tempfile::tempdir().unwrap();
     let peer = hex::encode(rekindle_crypto::Identity::generate().public_key_bytes());
     let (_sim, host) = host_on_sim(&dir, &peer).await;
-    for block_first in [false, true] {
-        let cy = hex::encode(rekindle_crypto::Identity::generate().public_key_bytes());
-        hold_request(&host, &cy).await;
-        let accept = reviewed(
-            &host,
-            IpcRequest::FriendAccept {
-                public_key: cy.clone(),
-            },
-        )
-        .await;
-        let block = reviewed(
-            &host,
-            IpcRequest::FriendBlock {
-                public_key: cy.clone(),
-            },
-        )
-        .await;
-        let (accept, block) = (
-            host.call(Caller::shell(), accept),
-            host.call(Caller::shell(), block),
-        );
-        if block_first {
-            let _ = tokio::join!(block, accept);
-        } else {
-            let _ = tokio::join!(accept, block);
-        }
-        let (owner, c) = (host.ctx.require_owner().unwrap(), cy.clone());
-        let (friend, blocked) = host
-            .ctx
-            .db
-            .current()
-            .unwrap()
-            .call(move |conn| {
-                Ok((
-                    rekindle_db::repo::friends::load_all(conn, &owner)?
-                        .into_iter()
-                        .any(|f| f.public_key == c),
-                    rekindle_db::repo::blocked::is_blocked(conn, &owner, &c)?,
-                ))
-            })
-            .await
-            .unwrap();
-        assert!(blocked, "blocked (block first: {block_first})");
-        assert!(!friend, "not a friend (block first: {block_first})");
-    }
+    let friends = HostFriends::of(&host.ctx);
+    let cy = hex::encode(rekindle_crypto::Identity::generate().public_key_bytes());
+    hold_request(&host, &cy).await;
+    let mut accepting = Box::pin(rekindle_transport::operations::friend::accept(
+        &friends, &cy,
+    ));
+    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+    assert!(
+        accepting.as_mut().poll(&mut cx).is_pending(),
+        "the accept waits on its read of the request"
+    );
+    let mut blocking = Box::pin(rekindle_transport::operations::friend::block(&friends, &cy));
+    // Long enough for a block that waits on nothing to commit; one that
+    // waits on the accept's gate stays waiting.
+    let _ = tokio::time::timeout(Duration::from_secs(2), &mut blocking).await;
+    let _ = tokio::join!(accepting, blocking);
+    let (owner, c) = (host.ctx.require_owner().unwrap(), cy.clone());
+    let (friend, blocked) = host
+        .ctx
+        .db
+        .current()
+        .unwrap()
+        .call(move |conn| {
+            Ok((
+                rekindle_db::repo::friends::load_all(conn, &owner)?
+                    .into_iter()
+                    .any(|f| f.public_key == c),
+                rekindle_db::repo::blocked::is_blocked(conn, &owner, &c)?,
+            ))
+        })
+        .await
+        .unwrap();
+    assert!(blocked, "blocked");
+    assert!(!friend, "not a friend");
 }

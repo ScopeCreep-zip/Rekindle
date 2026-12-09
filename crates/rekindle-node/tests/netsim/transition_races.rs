@@ -28,7 +28,9 @@ async fn named(n: usize, seed: u64) -> (rekindle_netsim::Netsim, Vec<SimNode>) {
 /// presses Accept twice while the invite is pending (both reviews taken
 /// then), the first commits, she leaves, and the second commits after the
 /// leave. It finds no invite: it is refused, and no chain record or
-/// writer is made for a group she left.
+/// writer is made for a group she left. A regression guard: before #113
+/// the commit was refused as well; the transport now checks the invite
+/// under the group's gate before any chain is made.
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn a_group_accept_across_a_leave_makes_no_chain() {
     let (sim, nodes) = named(3, 603).await;
