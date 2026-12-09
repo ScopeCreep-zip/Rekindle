@@ -99,6 +99,7 @@ pub struct Flow<'a> {
     /// Whether the window has resize grips (its body is inset by them).
     pub grips: bool,
     tight: bool,
+    paged: std::collections::BTreeSet<&'a str>,
     /// The kept frame stacks the head sections and actions lie within.
     pub stacks: Option<rekindle_types::dto::skin_reflow::ReflowStacks>,
 }
@@ -158,6 +159,13 @@ pub fn flow_of<'a>(window: SkinWindow, reflow: &'a SkinReflow, root: &'a [ShellN
         served,
         grips,
         tight: reflow.tight,
+        paged: by_id
+            .values()
+            .filter_map(|(n, parent)| {
+                let group = n.control_group?;
+                (parent.and_then(|p| p.control_group) != Some(group)).then_some(n.id.as_str())
+            })
+            .collect(),
         stacks: reflow.stacks,
     }
 }
@@ -170,20 +178,19 @@ pub mod size;
 struct Item {
     w: i32,
     h: i32,
+    min_w: i32,
     whole_row: bool,
 }
 
-fn text_width(words: &str) -> i32 {
-    let chars = i32::try_from(words.chars().count()).unwrap_or(i32::MAX / 100);
-    (chars * size::ADVANCE_TENTHS + 9) / 10 + 2 * size::LABEL_PAD
-}
-
-/// Whether a Text node draws a box (`[role=button|menuitem|tab]`).
-fn bordered(n: &ShellNode) -> bool {
-    matches!(
-        kind(n).as_str(),
-        "button" | "tab" | "menuTitle" | "knob" | "windowButton"
-    ) || presses(n)
+/// Serve the same fixed item sizes the row calculation consumes.
+pub(crate) fn size_nodes(reflow: &mut SkinReflow, root: &[ShellNode]) {
+    let mut nodes = BTreeMap::new();
+    index(root, None, &mut nodes);
+    for node in &mut reflow.nodes {
+        node.extent = nodes
+            .get(node.id.as_str())
+            .and_then(|(n, _)| size::fixed_extent(n, node, reflow.tight));
+    }
 }
 
 /// Whether the node is hidden at rest: shown with another view than the
@@ -195,11 +202,16 @@ fn hidden(n: &ShellNode) -> bool {
         || kind(n) == "talkingState"
 }
 
+fn line_width(items: &[Item]) -> i32 {
+    items.iter().map(|i| i.w).sum::<i32>()
+        + size::GAP * i32::try_from(items.len().saturating_sub(1)).unwrap_or(0)
+}
+
 /// Greedy rows of `items` in `avail` px: their height (rows and gaps).
 fn rows(items: &[Item], avail: i32) -> (i32, usize) {
     let (mut height, mut line_w, mut line_h, mut count) = (0, 0, 0, 0usize);
     for it in items {
-        let w = it.w.min(avail);
+        let w = it.w;
         let fits = line_w > 0 && !it.whole_row && line_w + size::GAP + w <= avail;
         if fits {
             line_w += size::GAP + w;
@@ -222,30 +234,18 @@ impl Flow<'_> {
         if hidden(n) {
             return None;
         }
-        let words = r
-            .label
-            .clone()
-            .or_else(|| n.label.as_ref().map(|l| l.text.clone()))
-            .unwrap_or_default();
         let one = |w, h| {
             Some(Item {
                 w,
                 h,
+                min_w: w,
                 whole_row: false,
             })
         };
+        if let Some([w, h]) = r.extent {
+            return one(i32::from(w), i32::from(h));
+        }
         match r.show {
-            ReflowShow::None | ReflowShow::Cover => None,
-            ReflowShow::Text => {
-                let b = if bordered(n) { 2 * size::BORDER } else { 0 };
-                one(text_width(&words) + b, size::TARGET + b)
-            }
-            ReflowShow::Icon => {
-                let (w, h) = r.art.as_ref().map_or((0, 0), |a| {
-                    (i32::from(a.normal.width), i32::from(a.normal.height))
-                });
-                one(w.max(size::TARGET), h.max(size::TARGET))
-            }
             ReflowShow::Group => {
                 // A child standing in a section of its own (a window
                 // control in the title bar) is drawn there, not here.
@@ -258,37 +258,31 @@ impl Flow<'_> {
                 if kids.is_empty() {
                     return None;
                 }
-                // A paged group (a `ControlGroupId`: call, answer, cancel,
-                // leave) shows one page at a time, chosen by the app's
-                // state: it needs its largest page.
-                if n.control_group.is_some() {
-                    let w = kids.iter().map(|k| k.w).max().unwrap_or(0).min(avail);
-                    let h = kids.iter().map(|k| k.h).max().unwrap_or(0);
-                    return one(w, h);
+                let min_w = kids.iter().map(|k| k.min_w).max().unwrap_or(0);
+                // A pager shows one item at a time. A page that itself shares
+                // the pager's ID still lays all of its own controls.
+                if self.paged.contains(n.id.as_str()) {
+                    return Some(Item {
+                        w: kids.iter().map(|k| k.w).max().unwrap_or(0),
+                        h: kids.iter().map(|k| k.h).max().unwrap_or(0),
+                        min_w,
+                        whole_row: false,
+                    });
                 }
-                let natural = kids.iter().map(|k| k.w).sum::<i32>()
-                    + size::GAP * (i32::try_from(kids.len()).unwrap_or(1) - 1);
+                let natural = line_width(&kids);
+                if r.section == ReflowSection::Controls {
+                    return one(natural, kids.iter().map(|k| k.h).max().unwrap_or(0));
+                }
                 let w = natural.min(avail);
-                one(w, rows(&kids, w).0)
+                Some(Item {
+                    w,
+                    h: rows(&kids, w).0,
+                    min_w,
+                    whole_row: false,
+                })
             }
-            ReflowShow::Mount => {
-                if let Some(art) = &r.art {
-                    one(
-                        i32::from(art.normal.width).max(size::TARGET),
-                        i32::from(art.normal.height).clamp(size::TARGET, self.edit_height()),
-                    )
-                } else {
-                    mount(self.window, n, avail, self.tight)
-                }
-            }
-        }
-    }
-
-    fn edit_height(&self) -> i32 {
-        if self.tight {
-            size::TIGHT_EDIT
-        } else {
-            size::EDIT.1
+            ReflowShow::Mount => mount(self.window, n, avail, self.tight),
+            _ => None,
         }
     }
 
@@ -334,12 +328,17 @@ impl Flow<'_> {
         let controls_w = if controls.is_empty() {
             0
         } else {
-            controls.iter().map(|i| i.w).sum::<i32>()
-                + size::GAP * (i32::try_from(controls.len()).unwrap_or(1) - 1)
-                + 2 * size::SECTION_PAD
+            line_width(&controls) + 2 * size::SECTION_PAD
         };
         let title_w = body_w - controls_w;
-        let title = self.items(ReflowSection::Title, title_w - 2 * size::SECTION_PAD);
+        let title_avail = title_w - 2 * size::SECTION_PAD;
+        let title = self.items(ReflowSection::Title, title_avail);
+        if title.iter().any(|i| i.min_w > title_avail) {
+            cut.push(ReflowSection::Title);
+        }
+        if controls_w > body_w {
+            cut.push(ReflowSection::Controls);
+        }
         if !title.is_empty() || !controls.is_empty() {
             let (t, _) = rows(&title, title_w - 2 * size::SECTION_PAD);
             let c = controls.iter().map(|i| i.h).max().unwrap_or(0);
@@ -358,14 +357,10 @@ impl Flow<'_> {
             if items.is_empty() {
                 continue;
             }
-            if section != ReflowSection::Tabs {
-                cut.extend(items.iter().filter(|i| i.w > avail).map(|_| section));
+            if items.iter().any(|i| i.min_w > avail) {
+                cut.push(section);
             }
-            let (mut h, count) = if section == ReflowSection::Tabs {
-                // One row that scrolls across (`skin-reflow.css`): tabs
-                // never wrap, and a tab past the edge scrolls into view.
-                (items.iter().map(|i| i.h).max().unwrap_or(0), 1)
-            } else if section == ReflowSection::Content {
+            let (mut h, count) = if section == ReflowSection::Content {
                 let h = items.iter().map(|i| i.h).sum::<i32>()
                     + size::GAP * (i32::try_from(items.len()).unwrap_or(1) - 1);
                 (h, 1)
@@ -430,6 +425,7 @@ fn mount(window: SkinWindow, n: &ShellNode, avail: i32, tight: bool) -> Option<I
         Some(Item {
             w: avail,
             h,
+            min_w: 0,
             whole_row: true,
         })
     };
@@ -445,6 +441,7 @@ fn mount(window: SkinWindow, n: &ShellNode, avail: i32, tight: bool) -> Option<I
         NodeRole::Slot(SlotKey::TypingNotice) => whole(0),
         NodeRole::Slot(SlotKey::ChatEdit) => Some(Item {
             w: size::EDIT.0,
+            min_w: size::EDIT.0,
             h: if tight {
                 size::TIGHT_EDIT
             } else {
@@ -457,23 +454,13 @@ fn mount(window: SkinWindow, n: &ShellNode, avail: i32, tight: bool) -> Option<I
         } else {
             size::VIEW_MIN
         }),
-        // The compact status input has no border (skin-tree.css) and
-        // takes the same 24 px line as its picker.
-        NodeRole::StatusText => Some(Item {
-            w: text_width("Status"),
-            h: size::TARGET,
-            whole_row: false,
-        }),
-        _ if kind(n) == "drag" => Some(Item {
+        NodeRole::Drag => Some(Item {
             w: size::DRAG_BASIS,
+            min_w: size::TARGET,
             h: size::TARGET,
             whole_row: false,
         }),
-        _ => Some(Item {
-            w: text_width("Send") + 2 * size::BORDER,
-            h: size::TARGET + 2 * size::BORDER,
-            whole_row: false,
-        }),
+        _ => None,
     }
 }
 
@@ -538,12 +525,6 @@ fn content_short(b: &Budget, window: rekindle_types::dto::skin::SkinWindow) -> i
     (i32::from(content_h) + 2 * size::SECTION_PAD - content).max(0)
 }
 
-/// Whether the tabs stand on one row (they never wrap, lead ruling).
-#[must_use]
-pub fn tabs_on_one_row(b: &Budget) -> bool {
-    !b.wrapped.contains(&ReflowSection::Tabs)
-}
-
 /// The height a usable flow needs at this width, including content and
 /// grip insets. A usable flow keeps the aperture and every row in bounds.
 #[must_use]
@@ -566,7 +547,7 @@ pub fn usable_height(
         return None;
     }
     let b = flow.budget(i32::from(width));
-    if !b.cut.is_empty() || !tabs_on_one_row(&b) {
+    if !b.cut.is_empty() {
         return None;
     }
     u16::try_from(b.height + content_short(&b, window) + 2 * flow.inset()).ok()

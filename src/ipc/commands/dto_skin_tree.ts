@@ -571,6 +571,7 @@ export interface ReflowNode {
   art?: ReflowArt;
   /** The Host's sign for an Icon whose pack art is no compact icon. */
   glyph?: NodeGlyph;
+  extent?: [number, number];
 }
 
 export interface SkinReflow {

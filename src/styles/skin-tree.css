@@ -409,6 +409,44 @@
   .skin-tree [data-skin-role="slot:chatSend"] .message-input-send-label {
     display: none;
   }
+  .skin-reflow .message-input-send-btn {
+    white-space: nowrap;
+    inline-size: 100%;
+    block-size: 100%;
+    margin: 0;
+    padding: 0 4px;
+  }
+
+  /* A Send slot can carry complete artwork served by the Host. Its native
+   * button takes the whole hit target while the image supplies the label. */
+  .skin-reflow [data-skin-role^="slot:"] .message-input-send-btn {
+    border: 1px solid var(--color-xfire-border);
+    background: var(--color-xfire-bg-secondary);
+  }
+
+  .skin-reflow [data-skin-role="slot:chatSend"][data-reflow-art] .message-input-send-btn {
+    position: absolute;
+    inset: 0;
+    inline-size: 100%;
+    block-size: 100%;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+
+  .skin-reflow [data-skin-role="slot:chatSend"][data-reflow-art]:not(:has(.message-input-send-btn)) {
+    display: none;
+  }
+
+  .skin-reflow [data-skin-role="slot:chatSend"][data-reflow-art] .message-input-send-label {
+    display: none;
+  }
+
+  .skin-reflow [data-skin-role="slot:chatSend"][data-reflow-art]:has(.message-input-send-btn:disabled) {
+    background-image: var(--reflow-art-disabled, var(--reflow-art));
+  }
+
   /* A slot without a mounted composer has no Send control. */
   [data-skin-role="slot:chatSend"]:not(:has(> .skin-slot-mount > .message-input-send-btn)) {
     visibility: hidden;

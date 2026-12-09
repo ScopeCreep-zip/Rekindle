@@ -1,12 +1,15 @@
 import { browser, expect } from "@wdio/globals";
 import { shown } from "../../../walk/helpers.ts";
+import { openSettings } from "../../../walk/nav.ts";
 import { type Peer, startFleet, stopFleet } from "../../fleet.ts";
 import { createIdentity, newUser, type User } from "../../journeys.ts";
+import { applySkin, skinShown } from "../../journeys_skins.ts";
 import { floorBelowMin, wearFirstBuiltin } from "../../pack-roles.ts";
-import { budgetDrift, budgetFaults } from "../../reflow_budget.ts";
+import { budgetDrift, budgetFaults, floorClipFaults } from "../../reflow_budget.ts";
 import { compactFindings } from "../../reflow_faults.ts";
 import { shot } from "../../shots.ts";
 import { openSkinWindows, type SkinWindow } from "../../skin_windows.ts";
+import { builtinPacks } from "../../skin-pack.ts";
 import { befriendFleet } from "../../social.ts";
 import {
   nativeWayland,
@@ -117,20 +120,26 @@ describe("compact skin layout", function () {
   });
 
   /** The reflowed checks in the window `browser` is in, laid reflowed at viewport `size`. */
-  async function reflowedChecks(window: SkinWindow, size: { width: number; height: number }) {
+  async function reflowedChecks(
+    window: SkinWindow,
+    size: { width: number; height: number },
+    name = window.label
+  ) {
     const faults = await compactFindings(browser);
-    await shot(`${window.label}-compact`);
+    await shot(`${name}-compact`);
     // The Host decides the floor from its budget of the flow's rows
     // (`reflow_rows`); the laid body matches it at the floor width. Read
     // and logged before the compact faults are asserted, so a window whose
     // flow overflows its body says which row outgrew the budget (Linux #83:
     // Symbiosis's buddy list failed on its faults and logged no budget).
     const drift = await budgetDrift(browser);
-    if (drift) console.log(`[reflow-fit] ${window.label} budget ${JSON.stringify(drift)}`);
+    if (drift) console.log(`[reflow-fit] ${name} budget ${JSON.stringify(drift)}`);
     expect(faults).toEqual([]);
     if (!nativeWayland(browser)) {
       if (!drift) throw new Error(`${window.label}: no Host budget at ${size.width}`);
-      expect(budgetFaults(drift, window.label === "group-chat")).toEqual([]);
+      const exactContent = window.label === "group-chat" || window.label === "buddy-list";
+      expect(budgetFaults(drift, exactContent)).toEqual([]);
+      expect(await floorClipFaults(browser)).toEqual([]);
     }
   }
 
@@ -193,5 +202,27 @@ describe("compact skin layout", function () {
     // Where the spec sizes windows, every window was checked reflowed.
     // Nothing passes unchecked.
     expect([...reflowed].sort()).toEqual(windows.map((w) => w.label).sort());
+  });
+
+  it("fits every built-in buddy list at its served floor", async () => {
+    if (nativeWayland(browser)) {
+      console.log("[reflow-fit] native Wayland: buddy-list floors are checked on X11");
+      return;
+    }
+    const buddy = windows.find((w) => w.label === "buddy-list");
+    if (!buddy) throw new Error("no buddy list");
+    await openSettings(browser, "Appearance");
+    for (const pack of builtinPacks()) {
+      const href = await applySkin(browser, user, pack.name);
+      await browser.switchToWindow(buddy.handle);
+      await skinShown(browser, href);
+      const limits = await treeLimits(browser);
+      if (!limits) throw new Error(`${pack.name}: no buddy-list tree`);
+      await sizeWindow(browser, limits.floor);
+      await skinLayoutShown(browser, "reflowed", `${pack.name} at its buddy-list floor`);
+      const size = await viewport();
+      expect(size).toEqual(limits.floor);
+      await reflowedChecks(buddy, size, `${pack.file}-buddy-list`);
+    }
   });
 });

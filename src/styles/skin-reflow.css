@@ -37,11 +37,13 @@
     --reflow-grip-edge: 4px;
     /* Where the body starts inside the window: the frame's edge. */
     --reflow-edge: 1px;
+    --reflow-label-pad: 4px;
     --reflow-edit-height: 50px;
     --reflow-view-height: 160px;
   }
 
   .skin-reflow[data-reflow-tight] {
+    --reflow-label-pad: 2px;
     --reflow-edit-height: 34px;
     --reflow-view-height: 96px;
   }
@@ -140,24 +142,8 @@
     padding-block: 2px; /* TIGHT_TITLE_PAD */
   }
 
-  /* The tabs stand on one row that scrolls across, never wrapping (Linux
-   * crit49 T38: wrapped boxed tabs at the buddy list's floor); a focused
-   * tab scrolls into view (`scroll-margin`). The Host budgets the row as
-   * one (`rekindle_skin::skin_tree::reflow_rows`). */
-  /* Never shorter than its tabs: a scroll container's automatic minimum
-   * block size is 0, so in the body's column the row shrank under its tabs
-   * and the view below lay over them (Linux #83 x11: Symbiosis's buddy list
-   * at its 240 x 382 floor, XfireView over ButtonFriendsTab). Only the
-   * content section gives up room; the body scrolls below that. */
+  /* The Host counts wrapped tab rows. Keep the full strip above the view. */
   .skin-reflow-section[data-reflow-section="tabs"] {
-    flex: none;
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    overflow-y: hidden;
-    scrollbar-width: none;
-  }
-
-  .skin-reflow-section[data-reflow-section="tabs"] > * {
     flex: none;
   }
 
@@ -175,45 +161,12 @@
    * border each side), so the field never lays taller than its budget. */
   .skin-reflow [data-skin-role="slot:chatEdit"] {
     flex: 1 1 160px;
+    min-inline-size: 0;
     min-block-size: var(--reflow-edit-height);
   }
 
   .skin-reflow [data-skin-role="slot:typingNotice"] {
     flex-basis: 100%;
-  }
-
-  .skin-reflow .message-input-send-btn {
-    white-space: nowrap;
-  }
-
-  /* A Send slot can carry complete artwork served by the Host. Its native
-   * button takes the whole hit target while the image supplies the label. */
-  .skin-reflow [data-skin-role^="slot:"] .message-input-send-btn {
-    border: 1px solid var(--color-xfire-border);
-    background: var(--color-xfire-bg-secondary);
-  }
-
-  .skin-reflow [data-skin-role="slot:chatSend"][data-reflow-art] .message-input-send-btn {
-    position: absolute;
-    inset: 0;
-    inline-size: 100%;
-    block-size: 100%;
-    margin: 0;
-    padding: 0;
-    border: 0;
-    background: none;
-  }
-
-  .skin-reflow [data-skin-role="slot:chatSend"][data-reflow-art]:not(:has(.message-input-send-btn)) {
-    display: none;
-  }
-
-  .skin-reflow [data-skin-role="slot:chatSend"][data-reflow-art] .message-input-send-label {
-    display: none;
-  }
-
-  .skin-reflow [data-skin-role="slot:chatSend"][data-reflow-art]:has(.message-input-send-btn:disabled) {
-    background-image: var(--reflow-art-disabled, var(--reflow-art));
   }
 
   /* The window's content (its lists, the transcript) takes the room the
@@ -225,7 +178,7 @@
     flex: 1 1 0;
     flex-direction: column;
     align-items: stretch;
-    min-block-size: 96px; /* CONTENT_MIN */
+    min-block-size: var(--reflow-content-min);
   }
 
   /* A native view's slot (the transcript) is a column its shell part
@@ -259,20 +212,6 @@
     flex: 1 1 auto;
   }
 
-  /* A conversation's content section keeps the block size the Host
-   * budgets for it (`--reflow-content-min`, the served budget's content
-   * row, set by `ReflowLayout`), never the engine's intrinsic size of the
-   * column: WebKitGTK sized the group header's wrapping actions as two
-   * lines in that pass (+28 px), so the section laid 178 px against its
-   * 164 px budget at 412 px and the body scrolled. No fallback: a window
-   * served no budget shows it. The section still grows past its minimum
-   * with its content; the slot keeps none of its own (min 0 above). */
-  .skin-reflow-section[data-reflow-section="content"]:has(
-      > [data-skin-role="slot:chatArea"] > .skin-slot-mount > .chat-message-area
-    ) {
-    min-block-size: var(--reflow-content-min);
-  }
-
   /* An opened lobby card (its title or error) can outgrow the budgeted
    * column; the conversation then scrolls in its slot rather than cut it. */
   .skin-reflow [data-skin-role="slot:chatArea"] > .skin-slot-mount:has(.game-lobby-title, .game-lobby-error) {
@@ -288,6 +227,25 @@
     position: relative;
     max-inline-size: 100%;
     scroll-margin: 4px;
+  }
+
+  /* Fixed flow items use the Host's outer box. Only the enclosing
+   * section or group breaks a line, so captions never need to. */
+  .skin-reflow [data-skin-node][data-reflow-sized] {
+    box-sizing: border-box;
+    flex: none;
+    inline-size: var(--reflow-item-w);
+    min-inline-size: var(--reflow-item-w);
+    block-size: var(--reflow-item-h);
+    min-block-size: var(--reflow-item-h);
+    align-content: center;
+  }
+
+  .skin-reflow [data-skin-node][data-reflow-show="group"],
+  .skin-reflow .skin-menubar-lone {
+    flex: none;
+    inline-size: max-content;
+    max-inline-size: 100%;
   }
 
   /* The community's sidebar, channel and members stand side by side while
@@ -413,6 +371,10 @@
     min-inline-size: 0;
   }
 
+  .skin-reflow [data-reflow-section="controls"] [data-skin-node][data-reflow-show="group"] {
+    flex-wrap: nowrap;
+  }
+
   /* A group with no part shown draws nothing (its pack's paging or the
    * app's state hides each: Symbiosis's TabbedTalkingState, whose talking
    * art is off its page while no one talks), so it takes no box (Linux
@@ -503,7 +465,10 @@
     display: inline-flex;
     align-items: center;
     min-block-size: 24px;
-    padding-inline: 4px;
+    padding-inline: var(--reflow-label-pad);
+    font-size: 11px;
+    font-weight: 700;
+    white-space: nowrap;
     color: var(--color-xfire-text);
   }
 
@@ -514,6 +479,7 @@
   .skin-reflow
     [data-reflow-show="text"]:is(
       [role="button"],
+      [data-skin-role="menuTitle"],
       [role="menuitem"],
       [role="tab"],
       :has([data-reflow-show="cover"])
@@ -522,9 +488,18 @@
     background-color: var(--color-xfire-bg-secondary);
   }
 
+  .skin-reflow [data-reflow-show="text"] > .skin-node-label {
+    padding-inline: var(--reflow-label-pad);
+  }
+
+  .skin-reflow [data-reflow-show="text"] > .skin-node-label > .skin-node-label-text {
+    overflow: visible;
+  }
+
   /* The pack's drag strip stays the window's grip, the width the title band leaves. */
   .skin-reflow [data-skin-role="drag"] {
     flex: 1 1 64px; /* DRAG_BASIS */
+    min-inline-size: 24px;
     min-block-size: 24px;
   }
 

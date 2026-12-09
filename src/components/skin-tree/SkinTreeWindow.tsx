@@ -56,7 +56,7 @@ import {
 } from "./nodeQueries";
 import { InBar, PackContextMenu, PackMenu, PackMenuBar } from "./PackMenus";
 import ReflowLayout from "./ReflowLayout";
-import { artVars, flowOf } from "./reflow";
+import { flowOf, reflowVars } from "./reflow";
 import {
   applyTreeOp,
   fired,
@@ -81,7 +81,6 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
   const fx = () => tree.state.nodes[n().id];
   // Reflowed (ADR 0024): the Host's label and art for this node, drawn in flow.
   const served = () => tree.served()?.get(n().id);
-  const art = () => artVars(served()?.art);
   const label = () => drawnLabel(n().label, served());
   const visibleLabel = () => {
     const words = label();
@@ -190,16 +189,17 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
     get "data-state-cause"() {
       return refusal.cause();
     },
-    // The served inset keeps text clear of the pack's overlaid controls (SK5).
     get style() {
-      const inset = insetStyle(n());
-      return inset || art() ? { ...inset, ...art() } : undefined;
+      return reflowVars(served()) ?? insetStyle(n());
+    },
+    get "data-reflow-sized"() {
+      return served()?.extent ? "" : undefined;
     },
     get "data-reflow-show"() {
       return served()?.show;
     },
     get "data-reflow-art"() {
-      return art() ? "" : undefined;
+      return served()?.art ? "" : undefined;
     },
     get "aria-disabled"() {
       return disabled() ? "true" : undefined;

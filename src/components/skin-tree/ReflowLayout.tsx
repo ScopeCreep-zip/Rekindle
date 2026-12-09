@@ -35,7 +35,7 @@ const ReflowLayout: Component<{
   const stacks = (): JSX.CSSProperties => ({
     "--reflow-head": `${props.flow.stacks?.head ?? 0}px`,
     "--reflow-foot": `${props.flow.stacks?.foot ?? 0}px`,
-    // The Host's content budget: the conversation's minimum (skin-reflow.css).
+    // The Host's minimum for the scrolling content (skin-reflow.css).
     "--reflow-content-min":
       props.flow.contentMin === undefined ? undefined : `${props.flow.contentMin}px`,
   });

@@ -78,6 +78,7 @@ fn every_builtin_serves_its_community_window_in_its_chat_windows_frame() {
                 let (regular, tight) = if r.tight { (c, &*r) } else { (&*r, c) };
                 let mut expected = regular.clone();
                 super::reflow::tighten(&mut expected);
+                super::reflow_rows::size_nodes(&mut expected, &source_shell.root);
                 let tree = layout.tree.as_ref().unwrap();
                 let at = super::target::window(layout);
                 use super::css::reflow_frame::{extents, tight_tiles};

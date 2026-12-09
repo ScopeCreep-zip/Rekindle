@@ -30,7 +30,7 @@ fn flow_at(shell: &rekindle_types::dto::skin_tree::SkinShell) -> super::Flow<'_>
 /// shell serves its budget at its floor width; where the floor is below
 /// the pack's authored minimum, the reflowed flow, measured from its
 /// served rows, fits the floor with no outer scroll, no control cut and
-/// the tabs on one row, and stays usable at every width from the floor's
+/// no tab cut, and stays usable at every width from the floor's
 /// up to the authored minimum's at the floor's height.
 #[test]
 fn every_builtin_flow_is_usable_at_its_floor_below_its_authored_minimum() {
@@ -132,39 +132,39 @@ fn every_builtin_floor_is_pinned() {
 
 /// Each built-in window's floor of its authored minimum, in pack order.
 const PINNED: [&str; 33] = [
-    "symbiosis Main 240x382 of 368x555",
-    "symbiosis Chat 384x352 of 407x357",
+    "symbiosis Main 265x541 of 368x555",
+    "symbiosis Chat 384x350 of 407x357",
     "symbiosis Community 754x617 of 777x701",
-    "xfire-classic Main 268x412 of 371x430",
+    "xfire-classic Main 284x412 of 371x430",
     "xfire-classic Chat 412x323 of 435x341",
     "xfire-classic Community 782x667 of 805x771",
-    "combat Main 240x442 of 340x490",
-    "combat Chat 384x292 of 605x328",
+    "combat Main 249x465 of 340x490",
+    "combat Chat 384x320 of 605x328",
     "combat Community 782x673 of 975x758",
-    "onyx Main 271x314 of 388x320",
-    "onyx Chat 384x292 of 396x298",
+    "onyx Main 316x314 of 388x320",
+    "onyx Chat 388x292 of 396x298",
     "onyx Community 754x608 of 766x642",
-    "spacecowboy Main 240x530 of 345x555",
+    "spacecowboy Main 248x530 of 345x555",
     "spacecowboy Chat 412x329 of 438x370",
     "spacecowboy Community 782x673 of 808x714",
-    "stealthx Main 240x258 of 400x400",
-    "stealthx Chat 384x292 of 543x300",
-    "stealthx Community 754x608 of 913x608",
-    "total-chaos Main 284x372 of 470x380",
+    "stealthx Main 240x314 of 400x400",
+    "stealthx Chat 384x290 of 543x300",
+    "stealthx Community 754x606 of 913x608",
+    "total-chaos Main 289x372 of 470x380",
     "total-chaos Chat 412x340 of 480x380",
     "total-chaos Community 782x684 of 850x860",
-    "xslimfire Main 243x470 of 342x492",
+    "xslimfire Main 260x470 of 342x492",
     "xslimfire Chat 412x318 of 416x330",
     "xslimfire Community 754x608 of 786x659",
-    "alloy Main 240x404 of 376x430",
-    "alloy Chat 384x292 of 418x314",
+    "alloy Main 276x416 of 376x430",
+    "alloy Chat 402x292 of 418x314",
     "alloy Community 754x608 of 788x658",
-    "simple-x Main 358x254 of 374x270",
-    "simple-x Chat 384x299 of 419x304",
+    "simple-x Main 365x254 of 374x270",
+    "simple-x Chat 410x292 of 419x304",
     "simple-x Community 754x615 of 789x648",
-    "xglow Main 240x316 of 287x379",
-    "xglow Chat 384x292 of 407x348",
-    "xglow Community 754x608 of 777x675",
+    "xglow Main 240x372 of 287x379",
+    "xglow Chat 384x290 of 407x348",
+    "xglow Community 754x606 of 777x675",
 ];
 
 /// Linux crit49 T38: at the buddy list's floor the Communities tab stood
@@ -335,6 +335,36 @@ fn every_builtin_window_reflows_at_a_floor_that_keeps_its_controls() {
             {
                 faults.push(format!("{name}: {} is missing", n.id));
             }
+        }
+    }
+    assert!(faults.is_empty(), "{faults:#?}");
+}
+
+/// At the served floor, the tab strip has room for all of its items, including
+/// any wrapped rows. The old budget at 240 px served Symbiosis one 34 px row.
+#[test]
+fn every_builtin_reflow_floor_fits_its_full_tab_strip() {
+    use rekindle_types::dto::skin_reflow::ReflowSection;
+
+    let mut faults = Vec::new();
+    for (pack, shell) in shells() {
+        let flow = flow_at(&shell);
+        let width = i32::from(shell.floor_width);
+        let avail = width - 2 * (flow.inset() + super::size::BODY_PAD + super::size::SECTION_PAD);
+        let tabs = flow.items(ReflowSection::Tabs, avail);
+        let laid =
+            (!tabs.is_empty()).then(|| super::rows(&tabs, avail).0 + 2 * super::size::SECTION_PAD);
+        let budget = shell.reflow.as_ref().unwrap().budget.as_ref().unwrap();
+        let served = budget
+            .sections
+            .iter()
+            .find(|row| row.section == ReflowSection::Tabs)
+            .map(|row| i32::from(row.height));
+        if laid != served || tabs.iter().any(|tab| tab.w > avail) {
+            faults.push(format!(
+                "{pack} {:?} at {width}: tabs lay {laid:?} px in {avail} px of width, served {served:?}",
+                shell.window
+            ));
         }
     }
     assert!(faults.is_empty(), "{faults:#?}");

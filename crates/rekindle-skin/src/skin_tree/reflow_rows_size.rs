@@ -3,6 +3,11 @@
 //! never rem: the app's root font is 12 px (`global.css`), so a rem there
 //! is 12 px and would lay every such box at three quarters of its budget.
 
+use rekindle_types::dto::skin_reflow::{ReflowNode, ReflowShow};
+use rekindle_types::dto::skin_tree::ShellNode;
+
+use super::{kind, presses};
+
 /// A control's smallest box (`min-block-size: 24px`, WCAG 2.5.8).
 pub const TARGET: i32 = 24;
 /// A bordered Text control's border, each side.
@@ -18,10 +23,8 @@ pub const BODY_PAD: i32 = 4;
 pub const GRIP_ZONE: i32 = 8;
 /// A label's inline padding, each side (`padding-inline: 4px`).
 pub const LABEL_PAD: i32 = 4;
-/// The advance of one character of an 11 px label, rounded up for the
-/// widest face the shell may draw it in (DejaVu Sans where the skin's
-/// Segoe UI and Tahoma are absent).
-pub const ADVANCE_TENTHS: i32 = 66;
+/// The tighter layout keeps two pixels of breathing room around each caption.
+pub const TIGHT_LABEL_PAD: i32 = 2;
 /// The content section's floor (`min-block-size: 96px`).
 pub const CONTENT_MIN: i32 = 96;
 /// A view's list (`.skin-tree-view-content`, `min-block-size: 160px`).
@@ -38,3 +41,79 @@ pub const TIGHT_EDIT: i32 = 34;
 pub const TIGHT_TITLE_PAD: i32 = 2;
 /// Difference between the authored 380 px and the tight 352 px conversation.
 pub const TIGHT_CONVERSATION_REDUCTION: i32 = 28;
+
+fn text_width(words: &str, pad: i32) -> i32 {
+    use crate::skin_tree::label_style::{word_units, BOLD_WEIGHT};
+    // Reserve 25% above Tahoma Bold's advances for the other faces in the
+    // shell's font stack. Both kinds of compact label use this same face size.
+    let units = u64::from(word_units(words, BOLD_WEIGHT));
+    const SCALED_EM: u64 = 2048 * 4;
+    let advance = (units * 11 * 5).div_ceil(SCALED_EM);
+    i32::try_from(advance).expect("skin labels fit in i32") + 2 * pad
+}
+
+pub(super) fn fixed_extent(n: &ShellNode, r: &ReflowNode, tight: bool) -> Option<[u16; 2]> {
+    use rekindle_types::dto::skin_tree::{NodeRole, SlotKey};
+
+    let target = TARGET;
+    let label_pad = if tight { TIGHT_LABEL_PAD } else { LABEL_PAD };
+    let extent = match r.show {
+        ReflowShow::Text => {
+            let words = r
+                .label
+                .as_deref()
+                .or_else(|| n.label.as_ref().map(|l| l.text.as_str()))
+                .unwrap_or_default();
+            let border = if bordered(n) { 2 * BORDER } else { 0 };
+            [
+                text_width(words, label_pad).max(target) + border,
+                target + border,
+            ]
+        }
+        ReflowShow::Icon => {
+            if let Some(art) = &r.art {
+                [
+                    i32::from(art.normal.width).max(target),
+                    i32::from(art.normal.height).max(target),
+                ]
+            } else if let Some(cover) = n.label.as_ref().and_then(|l| l.cover) {
+                [
+                    i32::from(cover[2]).clamp(target, 48),
+                    i32::from(cover[3]).clamp(target, 48),
+                ]
+            } else {
+                [target, target]
+            }
+        }
+        ReflowShow::Mount => match n.role {
+            NodeRole::NameField => [88, target],
+            NodeRole::StatusText => [text_width("Connecting…", LABEL_PAD), target],
+            NodeRole::ChatTitle => [80, target],
+            NodeRole::Slot(SlotKey::InfoviewButton) => [text_width("Info view", label_pad), target],
+            NodeRole::Slot(SlotKey::ChatSend) => r.art.as_ref().map_or(
+                [
+                    text_width("Send", LABEL_PAD) + 2 * BORDER,
+                    target + 2 * BORDER,
+                ],
+                |art| {
+                    let edit = if tight { TIGHT_EDIT } else { EDIT.1 };
+                    [
+                        i32::from(art.normal.width).max(target),
+                        i32::from(art.normal.height).clamp(target, edit),
+                    ]
+                },
+            ),
+            _ => return None,
+        },
+        _ => return None,
+    };
+    Some(extent.map(|v| u16::try_from(v).unwrap_or(u16::MAX)))
+}
+
+/// Whether a Text node draws a box (`[role=button|menuitem|tab]`).
+fn bordered(n: &ShellNode) -> bool {
+    matches!(
+        kind(n).as_str(),
+        "button" | "tab" | "menuTitle" | "knob" | "windowButton"
+    ) || presses(n)
+}

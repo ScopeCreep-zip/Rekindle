@@ -66,6 +66,9 @@ pub struct ReflowNode {
     /// complete compact icon (a window control's close cross).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub glyph: Option<NodeGlyph>,
+    /// The outer size of a fixed flow item in CSS pixels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extent: Option<[u16; 2]>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

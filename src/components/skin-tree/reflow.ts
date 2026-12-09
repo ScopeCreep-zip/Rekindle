@@ -1,6 +1,5 @@
 import type {
   Edge,
-  ReflowArt,
   ReflowNode,
   ReflowSection,
   ReflowStacks,
@@ -167,20 +166,20 @@ const ART_STATES = [
   "muted",
 ] as const;
 
-/**
- * `art` as the custom properties the reflow sheet draws: each piece at its
- * intrinsic size (`--reflow-art-w/-h`), the normal image and every state
- * image the pack gives, and the refused image. Undefined for a node with
- * no art (it shows its Host label instead).
- */
-export function artVars(art: ReflowArt | undefined): Record<string, string> | undefined {
-  if (!art) return undefined;
+/** Apply the Host's fixed box and art, when this node is in reflow. */
+export function reflowVars(node: ReflowNode | undefined): Record<string, string> | undefined {
+  if (!node) return undefined;
+  const { art, extent } = node;
+  const vars: Record<string, string> = {};
+  if (extent) {
+    vars["--reflow-item-w"] = `${extent[0]}px`;
+    vars["--reflow-item-h"] = `${extent[1]}px`;
+  }
+  if (!art) return vars;
   const { normal } = art;
-  const vars: Record<string, string> = {
-    "--reflow-art": `url("${normal.image}")`,
-    "--reflow-art-w": `${normal.width}px`,
-    "--reflow-art-h": `${normal.height}px`,
-  };
+  vars["--reflow-art"] = `url("${normal.image}")`;
+  vars["--reflow-art-w"] = `${normal.width}px`;
+  vars["--reflow-art-h"] = `${normal.height}px`;
   for (const state of ART_STATES) {
     const piece = art.states[state];
     if (piece) vars[`--reflow-art-${state}`] = `url("${piece.image}")`;

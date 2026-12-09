@@ -355,6 +355,7 @@ fn walk(
             label,
             art,
             glyph,
+            extent: None,
         });
         walk(
             &node.children,

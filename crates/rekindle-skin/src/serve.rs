@@ -464,14 +464,16 @@ fn fit_reflow(
     images: &BTreeMap<String, Vec<u8>>,
 ) -> (rekindle_types::dto::skin_reflow::SkinReflow, (u16, u16)) {
     use crate::skin_tree::css::reflow_frame;
-    use crate::skin_tree::reflow_rows::{flow_of, pack_floor, served};
+    use crate::skin_tree::reflow_rows::{flow_of, pack_floor, served, size_nodes};
 
     let at = crate::skin_tree::target::window(layout);
     let mut reflow = crate::skin_tree::reflow::serve((tree, at), &layout.popups, base, images);
+    size_nodes(&mut reflow, &shell.root);
     let mut floor = pack_floor(window, min, &flow_of(window, &reflow, &shell.root));
     if floor == min {
         crate::skin_tree::reflow::tighten(&mut reflow);
         reflow.stacks = reflow_frame::extents(tree, &reflow_frame::tight_tiles(tree, at), at);
+        size_nodes(&mut reflow, &shell.root);
         floor = pack_floor(window, min, &flow_of(window, &reflow, &shell.root));
     }
     reflow.budget = Some(served(

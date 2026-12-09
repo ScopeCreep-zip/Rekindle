@@ -60,18 +60,51 @@ export async function budgetDrift(b: Browser): Promise<BudgetDrift | undefined> 
  * title, tabs and actions rows come from the pack's served nodes alone, so
  * they match in every window; the content and composer rows also hold the
  * app's state, and the budget is the busiest state (a group conversation),
- * so they match in the group chat and are at most the budget elsewhere. A
+ * so they match when the fullest layout is required and are at most the budget elsewhere. A
  * body taller than its budget is an outer scroll at the floor.
  */
-export function budgetFaults(drift: BudgetDrift, busiest: boolean): string[] {
+export function budgetFaults(drift: BudgetDrift, exactContent: boolean): string[] {
   const faults: string[] = [];
   for (const s of drift.sections) {
-    const exact = busiest || !["content", "composer"].includes(s.section);
+    const exact = exactContent || !["content", "composer"].includes(s.section);
     if (exact ? Math.abs(s.laid - s.served) > 1 : s.laid > s.served + 1)
       faults.push(`${s.section} laid ${s.laid} px, Host budget ${s.served} px at ${drift.width}`);
   }
   const { laid, served } = drift.body;
-  if (busiest ? Math.abs(laid - served) > 1 : laid > served + 1)
+  if (exactContent ? Math.abs(laid - served) > 1 : laid > served + 1)
     faults.push(`body laid ${laid} px, Host budget ${served} px at ${drift.width}`);
   return faults;
+}
+
+/** At the floor, the static chrome and its label ink are inside the visible body. */
+export async function floorClipFaults(b: Browser): Promise<string[]> {
+  return await b.execute(() => {
+    const body = document.querySelector(".skin-reflow-body");
+    if (!body) return ["Missing reflowed body"];
+    const port = body.getBoundingClientRect();
+    const outside = (box: DOMRect, bounds: DOMRect) =>
+      box.left < bounds.left - 1 ||
+      box.right > bounds.right + 1 ||
+      box.top < bounds.top - 1 ||
+      box.bottom > bounds.bottom + 1;
+    const faults: string[] = [];
+    const chrome = body.querySelectorAll(
+      ":is(.skin-reflow-head, .skin-reflow-foot, [data-reflow-section=composer]) [data-skin-node]"
+    );
+    for (const node of chrome) {
+      if (!node.checkVisibility()) continue;
+      const box = node.getBoundingClientRect();
+      const id = node.getAttribute("data-skin-node");
+      if (outside(box, port)) faults.push(`${id}: outside the body`);
+      if (!node.matches('[data-reflow-show="text"]:not([data-reflow-art])')) continue;
+      const label = node.querySelector(":scope > .skin-reflow-label, :scope > .skin-node-label");
+      if (!label) continue;
+      const ink = document.createRange();
+      ink.selectNodeContents(label.firstElementChild ?? label);
+      if (Array.from(ink.getClientRects()).some((rect) => outside(rect, box))) {
+        faults.push(`${id}: caption outside its control`);
+      }
+    }
+    return faults;
+  });
 }
