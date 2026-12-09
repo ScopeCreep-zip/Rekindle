@@ -56,7 +56,7 @@ export function inspectFrameBrand(
     /(?:skin:\/\/localhost|https?:\/\/skin\.localhost)\/[^/]+\/([a-f0-9]{64})\.[a-z]+/g;
   const legacy = /xfire/i;
   const words = (text: string | null | undefined, where: string) => {
-    if (text && legacy.test(text)) findings.push(`${where} "${text.trim().slice(0, 60)}"`);
+    if (text && legacy.test(text)) findings.push(`${where} contains the legacy product name`);
   };
   const art = (value: string, where: string) => {
     for (const match of value.matchAll(bitmap)) {
@@ -155,4 +155,38 @@ export function inspectFrameBrand(
     root.contains(el) && visible(el) && laid(el) ? [index] : []
   );
   return { findings, glyphs };
+}
+
+/** Check what the Host serves, including actions whose menus are closed. */
+export function skinActionFindings(
+  shell: import("../../src/ipc/commands/dto_skin_tree").SkinShell
+): string[] {
+  type Action = import("../../src/ipc/commands/dto_skin_tree").SkinAction;
+  type MenuEntry = import("../../src/ipc/commands/dto_skin_tree").MenuEntry;
+  type ShellNode = import("../../src/ipc/commands/dto_skin_tree").ShellNode;
+  const findings: string[] = [];
+  const checkLabel = (label: string) => {
+    if (/xfire/i.test(label)) findings.push("skin menu label contains the legacy product name");
+  };
+  const checkAction = (run: Action) => {
+    if (run.kind === "launchUrl" && /xfire/i.test(run.arg.url))
+      findings.push("skin link points to the legacy site");
+  };
+  const checkNodes = (nodes: ShellNode[]) => {
+    for (const node of nodes) {
+      for (const name of Object.values(node.menuNames ?? {})) checkLabel(name);
+      for (const { run } of node.triggers ?? []) checkAction(run);
+      checkNodes(node.children ?? []);
+    }
+  };
+  const checkMenu = (items: MenuEntry[]) => {
+    for (const item of items) {
+      checkLabel(item.label);
+      if ("items" in item) checkMenu(item.items);
+      else checkAction(item.run);
+    }
+  };
+  checkNodes(shell.root);
+  for (const menu of shell.menus.menus) checkMenu(menu.items);
+  return findings;
 }

@@ -13,7 +13,8 @@ import path from "node:path";
 import { browser } from "@wdio/globals";
 import { press, sleep, WAIT_MS, waitUntil } from "../walk/helpers.ts";
 import { imageDigest } from "./brand_digest.ts";
-import { inspectFrameBrand } from "./brand_probe.ts";
+import type { SkinShell } from "../../src/ipc/commands/dto_skin_tree";
+import { inspectFrameBrand, skinActionFindings } from "./brand_probe.ts";
 import { voiceControlFindings, voiceControls } from "./chat_call_controls.ts";
 import { infoviewFindings } from "./infoview_checks.ts";
 import { painted } from "./painted.ts";
@@ -119,6 +120,33 @@ export function markNodes(file: string): string[] {
 
 export type PackBrand = ReturnType<typeof packBrand>;
 
+/** The Host's shell for the current frame or popup. */
+export async function servedBrandShell(
+  owner?: string,
+  popup?: string
+): Promise<SkinShell | undefined> {
+  return browser.execute(
+    async (frame, name) => {
+      const root = document.querySelector(".app-frame");
+      const ownFrame = frame || root?.getAttribute("data-skin-frame");
+      const popupName = name || root?.getAttribute("data-skin-popup") || null;
+      if (!ownFrame && !popupName) return undefined;
+      const { __TAURI_INTERNALS__: tauri } = window as unknown as {
+        __TAURI_INTERNALS__: {
+          invoke(cmd: string, args: unknown): Promise<{ value: { shells?: SkinShell[] } }>;
+        };
+      };
+      const { value } = await tauri.invoke("get_skin", { id: null });
+      return value.shells?.find(
+        (item) =>
+          (!ownFrame || item.window === ownFrame) && (item.popup?.name ?? null) === popupName
+      );
+    },
+    owner ?? "",
+    popup ?? ""
+  );
+}
+
 /** Checks the whole current webview, even when it uses the app's own frame. */
 export async function windowBrandFindings(
   brand: PackBrand,
@@ -136,61 +164,23 @@ export async function windowBrandFindings(
   });
   const ownFrame = popupOwner ?? frame.name;
   const expected = scope === "body" ? brand.expected(ownFrame, frame.popup) : [];
-  const { reflow, urls } =
-    scope === "body" && (ownFrame || frame.popup)
-      ? await browser.execute(
-          async (owner, popup) => {
-            type Node = {
-              triggers?: { run: { kind: string; arg?: { url?: string } } }[];
-              children?: Node[];
-            };
-            type Shell = {
-              window: string;
-              popup?: { name: string };
-              root: Node[];
-              reflow?: { nodes: { id: string; section: string; show: string }[] };
-            };
-            const { __TAURI_INTERNALS__: tauri } = window as unknown as {
-              __TAURI_INTERNALS__: {
-                invoke(cmd: string, args: unknown): Promise<{ value: { shells: Shell[] } }>;
-              };
-            };
-            const { value } = await tauri.invoke("get_skin", { id: null });
-            const shell = value.shells?.find(
-              (item) => item.window === owner && (item.popup?.name ?? null) === popup
-            );
-            const links = (nodes: Node[]): string[] =>
-              nodes.flatMap((node) => [
-                ...(node.triggers ?? []).flatMap(({ run }) =>
-                  run.kind === "launchUrl" && run.arg?.url && /xfire/i.test(run.arg.url)
-                    ? [run.arg.url]
-                    : []
-                ),
-                ...links(node.children ?? []),
-              ]);
-            return {
-              urls: links(shell?.root ?? []),
-              reflow:
-                shell?.reflow?.nodes
-                  .filter((node) => node.section !== "frame" && node.show === "icon")
-                  .map((node) => node.id) ?? [],
-            };
-          },
-          ownFrame,
-          frame.popup ?? null
-        )
-      : { reflow: [], urls: [] };
+  const shell = scope === "body" ? await servedBrandShell(ownFrame, frame.popup) : undefined;
+  const reflow = new Set(
+    shell?.reflow?.nodes
+      .filter((node) => node.section !== "frame" && node.show === "icon")
+      .map((node) => node.id)
+  );
   const { findings, glyphs } = await browser.execute(
     inspectFrameBrand,
-    frame.mode === "reflowed" ? brand.nodes.filter((id) => reflow.includes(id)) : brand.nodes,
+    frame.mode === "reflowed" ? brand.nodes.filter((id) => reflow.has(id)) : brand.nodes,
     brand.forbidden,
     scope,
     {
-      nodes: frame.mode === "reflowed" ? expected.filter((id) => reflow.includes(id)) : expected,
+      nodes: frame.mode === "reflowed" ? expected.filter((id) => reflow.has(id)) : expected,
       titleStrip: scope === "body" && !frame.tree && brand.titleStrip(frame.strip),
     }
   );
-  if (scope === "body") findings.push(...urls.map(() => "skin link points to the legacy site"));
+  if (shell) findings.push(...skinActionFindings(shell));
   // Use a unique test attribute for the existing single-element pixel probe.
   // Keep its assignment outside the captured window's appearance.
   for (const index of glyphs) {

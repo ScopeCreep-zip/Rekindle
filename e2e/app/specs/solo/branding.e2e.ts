@@ -12,7 +12,15 @@ import {
   WAIT_MS,
   waitUntil,
 } from "../../../walk/helpers.ts";
-import { BUDDY, LOGIN, openAddFriend, openSettings, SETTINGS } from "../../../walk/nav.ts";
+import {
+  BUDDY,
+  LOGIN,
+  menu,
+  openAddFriend,
+  openSettings,
+  SETTINGS,
+  underTree,
+} from "../../../walk/nav.ts";
 import {
   controlsOutOfReach,
   markNodes,
@@ -24,6 +32,7 @@ import {
   unopenedLaunches,
   windowBrandFindings,
 } from "../../brand_marks.ts";
+import { contextMenuFindings, menuEvidence } from "../../brand_menus.ts";
 import {
   appWindowKinds,
   openAuxiliaryWindows,
@@ -115,13 +124,17 @@ async function menusShowXfire(brand?: PackBrand, evidence?: string): Promise<str
     await shown(browser, ".menu-dropdown");
     for (const found of await xfireShown()) out.push(`${action}: ${found}`);
     if (brand && evidence) {
-      await shot(`${evidence}-${action.replace(":", "-")}`);
-      const faults = await windowBrandFindings(brand, { scope: ".menu-dropdown" });
+      const faults = await menuEvidence(
+        ".menu-dropdown",
+        brand,
+        `${evidence}-${action.replace(":", "-")}`
+      );
       out.push(...faults.map((f) => `${action}: ${f}`));
     }
     await browser.keys("Escape");
     await sleep(300);
   }
+  if (brand && evidence) out.push(...(await contextMenuFindings(brand, evidence)));
   return out;
 }
 
@@ -322,6 +335,16 @@ async function dialogFindings(file: string, brand: PackBrand): Promise<string[]>
   await openAddFriend(browser);
   await shown(browser, dialog);
   await shot(`${file}-add-friend-dialog`);
+  findings.push(...(await windowBrandFindings(brand, { scope: dialog })));
+  await browser.keys("Escape");
+  await gone(browser, dialog);
+  if (await underTree(browser)) {
+    await menu(browser, "Rekindle", "New Chat…");
+  } else {
+    await press(browser, await shown(browser, '[aria-label="New Chat"]'));
+  }
+  await shown(browser, dialog);
+  await shot(`${file}-new-chat-dialog`);
   findings.push(...(await windowBrandFindings(brand, { scope: dialog })));
   await browser.keys("Escape");
   await gone(browser, dialog);
