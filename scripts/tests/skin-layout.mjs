@@ -38,15 +38,20 @@ registerHooks({
   },
 });
 
-globalThis.window = { devicePixelRatio: 1 };
-globalThis.document = { documentElement: { clientWidth: 368, clientHeight: 555 } };
-globalThis.ResizeObserver = class {
-  constructor(callback) {
+globalThis.window = {
+  devicePixelRatio: 1,
+  innerWidth: 368,
+  innerHeight: 555,
+  addEventListener(type, callback) {
+    assert.equal(type, "resize");
     native.resize = callback;
-  }
-  observe() {}
-  disconnect() {}
+  },
+  removeEventListener(type, callback) {
+    assert.equal(type, "resize");
+    if (native.resize === callback) native.resize = null;
+  },
 };
+globalThis.document = { documentElement: { clientWidth: 368, clientHeight: 555 } };
 
 const flush = () => new Promise(setImmediate);
 const href = "skin://classic/tokens.css";
@@ -65,6 +70,8 @@ const snapshot = (revision, mode = "authored", viewport = [368, 555]) => ({
 async function load(name) {
   native.requests.length = 0;
   native.reply = null;
+  window.innerWidth = 368;
+  window.innerHeight = 555;
   document.documentElement.clientWidth = 368;
   document.documentElement.clientHeight = 555;
   return import(`${module.href}?${name}`);
@@ -136,10 +143,12 @@ test("a measured resize that breaks agreement routes to reflow with no native re
   layout.followSkinLayout();
   native.onLayout(snapshot(7));
   layout.commitLayout(href, snapshot(7));
+  window.innerWidth = 340;
   document.documentElement.clientWidth = 340;
   native.resize();
   assert.equal(layout.skinLayoutMode(), "reflowed");
   assert.equal(layout.skinLayoutWidth(), 340);
+  window.innerWidth = 368;
   document.documentElement.clientWidth = 368;
   native.resize();
   assert.equal(layout.skinLayoutMode(), "authored");
@@ -148,4 +157,16 @@ test("a measured resize that breaks agreement routes to reflow with no native re
     native.requests.some((r) => r.type === "resize"),
     false
   );
+});
+
+test("the authored community floor uses the native viewport even when the root is 8px narrower", async () => {
+  const layout = await load("community-floor");
+  window.innerWidth = 777;
+  window.innerHeight = 701;
+  document.documentElement.clientWidth = 769;
+  document.documentElement.clientHeight = 701;
+  const floor = snapshot(8, "authored", [777, 701]);
+  layout.commitLayout(href, floor);
+  assert.equal(layout.skinLayoutWidth(), 777);
+  assert.equal(layout.skinLayoutMode(), "authored");
 });

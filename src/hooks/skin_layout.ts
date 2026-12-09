@@ -42,12 +42,11 @@ let committedHref: string | null = null;
 /** Waiters for a snapshot of a skin content key (an apply in flight). */
 const waiters = new Set<() => void>();
 
-/** The viewport-filling, untransformed element's size, and the device pixel ratio. */
+/** The webview viewport Native allocates, including any document scrollbar. */
 export function measureViewport(): SkinViewport {
-  const root = document.documentElement;
   return {
-    width: root.clientWidth,
-    height: root.clientHeight,
+    width: window.innerWidth,
+    height: window.innerHeight,
     devicePixelRatio: window.devicePixelRatio,
   };
 }
@@ -194,7 +193,7 @@ export function followSkinLayout(): () => void {
       if (!stopped) offer(snapshot);
     })
     .catch((error: unknown) => console.error("Skin layout query failed", error));
-  const resized = new ResizeObserver(() => {
+  const resized = (): void => {
     const snapshot = latest;
     if (stopped || !snapshot || snapshot.key.skinContentKey !== committedHref) return;
     const viewport = measureViewport();
@@ -208,11 +207,11 @@ export function followSkinLayout(): () => void {
         if (!stopped) offer(reply);
       })
       .catch((error: unknown) => console.error("Skin layout observation failed", error));
-  });
-  resized.observe(document.documentElement);
+  };
+  window.addEventListener("resize", resized);
   return () => {
     stopped = true;
-    resized.disconnect();
+    window.removeEventListener("resize", resized);
     void unsubscribe.then((unlisten) => unlisten());
   };
 }
