@@ -19,6 +19,7 @@ import { browser, expect } from "@wdio/globals";
 import { switchTo, WAIT_MS, waitUntil } from "../../../walk/helpers.ts";
 import { BUDDY, openSettings } from "../../../walk/nav.ts";
 import { applySkin, createIdentity, newUser, skinShown, type User } from "../../journeys.ts";
+import { defaultPack, widestBuddyList } from "../../pack-roles.ts";
 import { compactFindings } from "../../reflow_faults.ts";
 import { builtinPacks, switchSize } from "../../skin-pack.ts";
 import { squeezedSize } from "../../squeeze.ts";
@@ -31,6 +32,13 @@ import {
   skinLayoutShown,
   treeLimits,
 } from "../../windows.ts";
+
+/** The pack a new identity opens on (\`rekindle_skin::builtin::DEFAULT\`). */
+const HOME = defaultPack().file;
+/** The pack whose buddy list's authored minimum is widest: wider than the
+ *  default pack's served maximum, so switching between the two moves the
+ *  window across both limits. */
+const WIDE = widestBuddyList().file;
 
 const packName = (file: string): string => {
   const pack = builtinPacks().find((p) => p.file === file);
@@ -119,7 +127,7 @@ describe("a skin's window size (SK2-N4 fit)", function () {
       // window's actual size asks for (laysPerLimits), whichever outcome.
       // The identity opens on Symbiosis, so the first switch is away from it
       // (Linux skc41: applying the active skin is no switch, and logs none).
-      for (const file of ["total-chaos", "symbiosis", "total-chaos"]) {
+      for (const file of [WIDE, HOME, WIDE]) {
         await switchPack(me, file);
         await laysPerLimits(`${file} after its switch`);
       }
@@ -140,34 +148,34 @@ describe("a skin's window size (SK2-N4 fit)", function () {
     }
 
     // Symbiosis first: its default (333 x 555), laid authored.
-    await switchPack(me, "symbiosis");
-    expect(await laysPerLimits("Symbiosis at its default")).toBe("authored");
+    await switchPack(me, HOME);
+    expect(await laysPerLimits(`${HOME} at its default`)).toBe("authored");
 
     // Total Chaos lays a wider frame: the switch sizes the window to Total
     // Chaos's default, which lays it authored.
-    await switchPack(me, "total-chaos");
-    expect(await laysPerLimits("Total Chaos at its default")).toBe("authored");
+    await switchPack(me, WIDE);
+    expect(await laysPerLimits(`${WIDE} at its default`)).toBe("authored");
 
     // Below its served minimum (a user's resize, no switch): reflowed; at
     // its minimum, authored again.
     const limits = await treeLimits(browser);
-    if (!limits) throw new Error("Total Chaos lays no tree in the buddy list");
+    if (!limits) throw new Error(`${WIDE} lays no tree in the buddy list`);
     await sizeWindow(browser, squeezedSize(limits));
-    expect(await laysPerLimits("Total Chaos below its minimum")).toBe("reflowed");
+    expect(await laysPerLimits(`${WIDE} below its minimum`)).toBe("reflowed");
     await sizeWindow(browser, limits.min);
-    expect(await laysPerLimits("Total Chaos at its minimum")).toBe("authored");
+    expect(await laysPerLimits(`${WIDE} at its minimum`)).toBe("authored");
 
     // That window is wider than Symbiosis's served maximum (its buddy list's
     // ceiling, rekindle_skin `shape::max_size`). The switch to Symbiosis sizes
     // it to Symbiosis's default, so it lays authored; a resize above the
     // maximum then lays it reflowed.
-    await switchPack(me, "symbiosis");
-    expect(await laysPerLimits("Symbiosis switched to from a wider window")).toBe("authored");
+    await switchPack(me, HOME);
+    expect(await laysPerLimits(`${HOME} switched to from a wider window`)).toBe("authored");
     const symbiosis = await treeLimits(browser);
     const max = symbiosis?.max.width;
-    if (!symbiosis || max === undefined) throw new Error("Symbiosis serves no maximum width");
+    if (!symbiosis || max === undefined) throw new Error(`${HOME} serves no maximum width`);
     await sizeWindow(browser, { width: max + 60, height: symbiosis.min.height });
-    expect(await laysPerLimits("Symbiosis above its maximum")).toBe("reflowed");
+    expect(await laysPerLimits(`${HOME} above its maximum`)).toBe("reflowed");
 
     // Squeezed below its floor, the window is held at the floor
     // (`src-tauri` `windows/floor.rs`), where the skin lays reflowed; a
@@ -176,10 +184,10 @@ describe("a skin's window size (SK2-N4 fit)", function () {
     const floor = squeezedSize(symbiosis);
     const below = { width: floor.width - 40, height: floor.height - 80 };
     await sizeWindow(browser, floor, below);
-    expect(await laysPerLimits("Symbiosis squeezed below its floor")).toBe("reflowed");
+    expect(await laysPerLimits(`${HOME} squeezed below its floor`)).toBe("reflowed");
     const squeezed = await viewport();
-    const want = await switchPack(me, "total-chaos");
-    expect(await laysPerLimits("Total Chaos switched to from a squeezed window")).toBe("authored");
+    const want = await switchPack(me, WIDE);
+    expect(await laysPerLimits(`${WIDE} switched to from a squeezed window`)).toBe("authored");
     expect(want).not.toEqual(squeezed);
   });
 });

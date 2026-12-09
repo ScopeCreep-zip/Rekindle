@@ -30,11 +30,17 @@ import {
   type User,
 } from "../../journeys.ts";
 import { applySkin, skinShown } from "../../journeys_skins.ts";
+import { hasRole, laysWindow, packsWhere } from "../../pack-roles.ts";
 import { shot } from "../../shots.ts";
 import { builtinPacks } from "../../skin-pack.ts";
 import { layAuthored } from "../../windows.ts";
 
-const PACKS = ["symbiosis", "onyx", "combat", "alloy", "xslimfire", "simple-x", "spacecowboy"];
+/** Every pack that lays a buddy list: its selection-dependent controls are disabled with nothing selected. */
+const PACKS = packsWhere((file) => laysWindow(file, "main")).map((p) => p.file);
+/** Packs whose chat frame (which their community window wears, SKW1) lays its own close button. */
+const FRAMED_CLOSE = packsWhere((file) => hasRole(file, "chat", "windowButton:close")).map(
+  (p) => p.file
+);
 
 interface Disabled {
   node: string;
@@ -315,7 +321,7 @@ describe("a disabled node says why (CR1)", function () {
   // cause was a missing runner, never inactivity). Each pack's community
   // window is opened, its close pressed once, and it must close; the close
   // button's state at the press is logged.
-  for (const file of ["symbiosis", "alloy"]) {
+  for (const file of FRAMED_CLOSE) {
     it(`${file}: a community window's close button closes it`, async () => {
       const pack = builtinPacks().find((p) => p.file === file);
       if (!pack) throw new Error(`no built-in pack ${file}`);

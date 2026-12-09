@@ -8,6 +8,7 @@ import {
 import type { MenuNode } from "../../ipc/commands/dto_skin_menu";
 import { groupDmState } from "../../stores/group-dm.store";
 import { callHandler, type Handler, RowMenu } from "../menu/RowMenu";
+import { groupChatMenu } from "./row_menus";
 
 // The buddy list's group DMs (plan E2.6): invites we have not answered,
 // with Accept (reviewed by the Host, TrustChanging) and Decline, then the
@@ -28,28 +29,13 @@ const GroupDmList: Component = () => {
     if (err) setError(err);
   }
 
-  /** A group row's menu (plan item 14 (c)): open its chat, or leave it
-   *  (the Host reviews the leave). */
+  /** A group row's menu (plan item 14 (c), `row_menus.ts`). */
   function groupMenu(groupId: string): MenuNode<Handler>[] {
-    const target = { kind: "group" as const, id: groupId };
-    return [
-      {
-        kind: "action",
-        id: "groupChat.open",
-        label: "Open Chat",
-        target,
-        run: () => handleOpenGroupChat(groupId),
-      },
-      { kind: "separator", id: "groupChat.sep.leave" },
-      {
-        kind: "action",
-        id: "groupChat.leave",
-        label: "Leave Group",
-        danger: true,
-        target,
-        run: () => void run(handleLeaveGroupDm(groupId)),
-      },
-    ];
+    return groupChatMenu(
+      groupId,
+      () => handleOpenGroupChat(groupId),
+      () => void run(handleLeaveGroupDm(groupId))
+    );
   }
 
   return (

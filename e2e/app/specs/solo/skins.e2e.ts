@@ -121,7 +121,8 @@ describe("every built-in skin, applied for real", function () {
   this.timeout(1_800_000);
   const me: User = { ...newUser("skins") };
   let peers: Peer[] = [];
-  const handles: Record<string, string> = {};
+  /** Each window the spec opened, with the case its checks read, in the order opened. */
+  const opened: { handle: string; w: WindowCase }[] = [];
   const report: string[] = [];
 
   before(async () => {
@@ -134,7 +135,7 @@ describe("every built-in skin, applied for real", function () {
     await openChat(browser, peers[0].displayName);
     await seesMessage(browser, me, "are you on tonight");
     await typeAndSend(browser, ".message-input-field", "Yes, after nine. Bring the others.");
-    handles.dm = await browser.getWindowHandle();
+    opened.push({ handle: await browser.getWindowHandle(), w: CHAT_DM });
 
     const group = "Tonight's squad";
     await createGroup(
@@ -149,7 +150,7 @@ describe("every built-in skin, applied for real", function () {
     await openGroup(browser, group);
     await seesMessage(browser, me, "map pack");
     await typeAndSend(browser, ".message-input-field", "I have it, sending after dinner.");
-    handles.group = await browser.getWindowHandle();
+    opened.push({ handle: await browser.getWindowHandle(), w: CHAT_GROUP });
 
     await createCommunity(browser, me, "Skins Test Community");
     await openCommunity(browser, "Skins Test Community");
@@ -161,7 +162,7 @@ describe("every built-in skin, applied for real", function () {
       "Patch notes are pinned.",
     ])
       await postMessage(browser, me, m);
-    handles.community = await browser.getWindowHandle();
+    opened.push({ handle: await browser.getWindowHandle(), w: COMMUNITY });
 
     const row = await friendRow(browser, peers[1].displayName);
     await browser.execute(
@@ -180,8 +181,9 @@ describe("every built-in skin, applied for real", function () {
       row as unknown as HTMLElement
     );
     await press(browser, await byText(browser, ".context-menu-item", "View Profile"));
-    handles.profile = await waitForHandle(browser, (h) => h.startsWith("profile-"));
-    await browser.switchToWindow(handles.profile);
+    const profile = await waitForHandle(browser, (h) => h.startsWith("profile-"));
+    opened.push({ handle: profile, w: PROFILE });
+    await browser.switchToWindow(profile);
     await shown(browser, ".profile-actions");
 
     await openSettings(browser, "Appearance");
@@ -333,14 +335,9 @@ describe("every built-in skin, applied for real", function () {
     await check("buddy-list-communities", BUDDY_LIST);
     await friendsView(browser);
 
-    for (const [name, file, w] of [
-      ["dm", "chat-dm", CHAT_DM],
-      ["group", "chat-group", CHAT_GROUP],
-      ["community", "community", COMMUNITY],
-      ["profile", "profile", PROFILE],
-    ] as const) {
-      await browser.switchToWindow(handles[name]);
-      await check(file, w);
+    for (const { handle, w } of opened) {
+      await browser.switchToWindow(handle);
+      await check(w.name, w);
     }
     return found;
   }

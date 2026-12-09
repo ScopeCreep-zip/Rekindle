@@ -8,25 +8,25 @@ export function postSkippingLocalPermission(peer: Peer, channel: string, body: s
 
 /** Hold incoming governance ops for this community on the app under test. */
 export async function holdGovernanceOps(app: Browser, community: string): Promise<void> {
-  await governanceRequest(app, "hold-governance-ops", community);
+  await governanceRequest(app, "/wdio/hold-governance-ops", community);
 }
 
 /** Store the queued ops and start the app's usual governance rebuild. */
 export async function releaseGovernanceOps(app: Browser, community: string): Promise<number> {
-  const result = await governanceRequest(app, "release-governance-ops", community) as { released: number };
+  const result = await governanceRequest(app, "/wdio/release-governance-ops", community) as { released: number };
   return result.released;
 }
 
 async function governanceRequest(
   app: Browser,
-  operation: "hold-governance-ops" | "release-governance-ops",
+  operation: "/wdio/hold-governance-ops" | "/wdio/release-governance-ops",
   community: string,
 ): Promise<unknown> {
   const { port, headers: driverHeaders } = app.options;
   if (!port) throw new Error("the WebDriver session has no port");
   const headers = new Headers(driverHeaders);
   headers.set("Content-Type", "application/json");
-  const response = await fetch(`http://127.0.0.1:${port}/wdio/${operation}`, {
+  const response = await fetch(`http://127.0.0.1:${port}${operation}`, {
     method: "POST",
     headers,
     body: JSON.stringify({ community }),

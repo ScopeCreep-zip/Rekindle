@@ -10,6 +10,7 @@ import SkinGlyph from "../../components/common/SkinGlyph";
 import CategoryHeader from "../../components/community/CategoryHeader";
 import ChannelList from "../../components/community/ChannelList";
 import CommunityList from "../../components/community/CommunityList";
+import { uncategorizedMenu } from "../../components/community/row_menus";
 import { callHandler, RowMenu } from "../../components/menu/RowMenu";
 import VoicePanel from "../../components/voice/VoicePanel";
 import { commands } from "../../ipc/commands";
@@ -57,17 +58,9 @@ const CommunitySidebar: Component<{ vm: CommunityVm }> = (props) => {
       />
       <Show when={vm.activeCommunity()}>
         <RowMenu
-          attrs={{ class: "community-sidebar-header", tabIndex: 0 }}
+          attrs={{ class: "community-sidebar-header", tabIndex: 0, role: "group", "aria-label": "Channels" }}
           label="Channels"
-          nodes={[
-            {
-              kind: "action",
-              id: "category.create",
-              label: "Create Category…",
-              refusal: vm.denied("manageChannels"),
-              run: () => vm.setShowCreateCategory(true),
-            },
-          ]}
+          nodes={uncategorizedMenu(() => vm.setShowCreateCategory(true), vm.denied("manageChannels"))}
           run={callHandler}
         >
           <span class="community-sidebar-title">Channels</span>

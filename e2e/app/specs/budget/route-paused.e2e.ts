@@ -10,6 +10,7 @@ import { gone, NET_WAIT_MS, press, shown, switchTo, waitUntil } from "../../../w
 import { BUDDY, closeSettings, openSettings, SETTINGS, underTree } from "../../../walk/nav.ts";
 import { createIdentity, newUser, type User } from "../../journeys.ts";
 import { applySkin, skinShown } from "../../journeys_skins.ts";
+import { hasRole, packsWhere } from "../../pack-roles.ts";
 import { decodePng } from "../../png.ts";
 import { shot } from "../../shots.ts";
 import { builtinPacks } from "../../skin-pack.ts";
@@ -77,18 +78,9 @@ function changedIn(box: number[], served: Png, hidden: Png): number {
   return changed;
 }
 
-/** Every built-in pack that lays the buddy list's status field (XGlow's since TXZ). */
-const PACKS = [
-  "symbiosis",
-  "combat",
-  "onyx",
-  "alloy",
-  "xslimfire",
-  "simple-x",
-  "total-chaos",
-  "xfire-classic",
-  "xglow",
-];
+/** Every built-in pack that lays the buddy list's status field (its
+ *  `statusText` node; XGlow's since TXZ). */
+const PACKS = packsWhere((file) => hasRole(file, "main", "statusText")).map((p) => p.file);
 
 /** Typed text, while the field is edited, changes the field's pixels; the
  *  edit is then left (blur), which puts back the Host's stored message. */

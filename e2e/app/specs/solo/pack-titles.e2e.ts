@@ -7,7 +7,9 @@
 // names the trigger from the Host, with no name of its own (no ART_NAME).
 // xSLIMFIRE lays each menu title's words twice when authored (`*MenuText`
 // and its `*MenuTextT` second ink); reflowed, the words are drawn once and
-// every press part stays.
+// every press part stays. Each menubar the pack lays is drawn with its
+// titles inked inside its band, and a chat title node draws the
+// conversation's name (Linux T18, T20, T21; title_ink.ts).
 
 import { browser, expect } from "@wdio/globals";
 import { switchTo } from "../../../walk/helpers.ts";
@@ -15,9 +17,11 @@ import { BUDDY, closeSettings, openSettings, SETTINGS } from "../../../walk/nav.
 import { type Peer, startFleet, stopFleet } from "../../fleet.ts";
 import { createIdentity, newUser, openChat, type User } from "../../journeys.ts";
 import { applySkin, skinShown } from "../../journeys_skins.ts";
+import { hasRole, type PackWindowName, roleNodes, roleNodesWithin } from "../../pack-roles.ts";
 import { shot } from "../../shots.ts";
 import { builtinPacks } from "../../skin-pack.ts";
 import { befriendFleet } from "../../social.ts";
+import { chatTitleFaults, menuBandFaults } from "../../title_ink.ts";
 import {
   layAuthored,
   nativeWayland,
@@ -121,18 +125,33 @@ describe("a pack's menu and view titles draw the Host's words (s54combat)", func
     it(`${pack.file}: the buddy list's and chat window's titles show their words, each menu named by the Host`, async () => {
       const href = await apply(me, pack.file);
       const found: string[] = [];
-      const check = async (where: string): Promise<void> => {
+      const check = async (where: string, window: PackWindowName): Promise<void> => {
         if (!(await layAuthored(browser, `${pack.file} ${where} titles`))) return;
         const got = await titles();
         console.log(`[titles] ${pack.file} ${where}: ${JSON.stringify(got)}`);
         await shot(`${pack.file}-${where}-titles`);
         for (const b of got.blank) found.push(`${where}: blank title ${b}`);
         for (const u of got.unnamed) found.push(`${where}: unnamed menu ${u}`);
+        // Linux T20/T21: a pack's menubar drawn, its titles' words inked
+        // inside its band (by pixels, not by the DOM).
+        const bars = roleNodes(pack.file, window, "menuBar");
+        const inBars = roleNodesWithin(pack.file, window, "menuTitle", "menuBar");
+        const band = await menuBandFaults(browser, bars, inBars);
+        console.log(
+          `[titles] ${pack.file} ${where} menu bands ${JSON.stringify(bars)}: ${JSON.stringify(band)}`
+        );
+        for (const f of band) found.push(`${where}: ${f}`);
+        // Linux T18: a pack's chat title node draws the conversation's name.
+        if (window === "chat" && hasRole(pack.file, "chat", "chatTitle")) {
+          const title = await chatTitleFaults(browser, "Cara");
+          console.log(`[titles] ${pack.file} chat title: ${JSON.stringify(title)}`);
+          for (const f of title) found.push(`${where}: ${f}`);
+        }
       };
-      await check("buddy");
+      await check("buddy", "main");
       await openChat(browser, "Cara");
       await skinShown(browser, href);
-      await check("chat");
+      await check("chat", "chat");
       await browser.closeWindow();
       expect(found).toEqual([]);
     });

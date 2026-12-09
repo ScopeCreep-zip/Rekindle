@@ -12,20 +12,16 @@ import { switchTo } from "../../../walk/helpers.ts";
 import { BUDDY, openSettings } from "../../../walk/nav.ts";
 import { createIdentity, newUser, type User } from "../../journeys.ts";
 import { applySkin, showSkinView, skinShown } from "../../journeys_skins.ts";
+import { buttonRowViews, shippedPacks } from "../../pack-roles.ts";
 import { shot } from "../../shots.ts";
-import { builtinPacks } from "../../skin-pack.ts";
 
-/** Each pack's view whose own button row is checked (SR1: Alloy, Simple X
- *  and XGlow's Servers rows, Combat's Servers and Friends rows; Symbiosis's
- *  Servers row as CB2 left it). */
-const CASES = [
-  { file: "alloy", view: "servers" },
-  { file: "simple-x", view: "servers" },
-  { file: "xglow", view: "servers" },
-  { file: "combat", view: "servers" },
-  { file: "combat", view: "friends" },
-  { file: "symbiosis", view: "servers" },
-] as const;
+/** Every view, in every pack, whose own button row holds a button (SR1:
+ *  "every Xfire button works in every layout"; Alloy's, Simple X's and
+ *  XGlow's Servers rows and Combat's Servers and Friends rows were the
+ *  first found hidden), from each pack's served tree. */
+const CASES = shippedPacks().flatMap((pack) =>
+  buttonRowViews(pack.file).map((view) => ({ pack, view }))
+);
 
 interface RowReport {
   row: boolean;
@@ -48,10 +44,9 @@ describe("a view's own button row shows on its page (SR1)", function () {
     await createIdentity(browser, me);
   });
 
-  for (const { file, view } of CASES) {
+  for (const { pack, view } of CASES) {
+    const file = pack.file;
     it(`${file}: the ${view} row and its buttons are drawn in the ${view} view`, async () => {
-      const pack = builtinPacks().find((p) => p.file === file);
-      if (!pack) throw new Error(`no built-in pack ${file}`);
       await switchTo(browser, BUDDY);
       await openSettings(browser, "Appearance");
       const href = await applySkin(browser, me, pack.name);

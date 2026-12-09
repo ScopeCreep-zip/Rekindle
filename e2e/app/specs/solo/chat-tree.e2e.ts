@@ -3,7 +3,7 @@
 // chatTitle node, and the chat's own parts in its slots: the message list in
 // chatArea, the composer in chatEdit. A 1:1 window (with Bea, a fleet friend
 // who wrote first) and a group window (Bea and Cara) in each pack that lays
-// one (the XML packs: Onyx, xSLIMFIRE, Symbiosis, SpaceCowboy, StealthX), at
+// one (every pack whose package lays a chat window, `laysWindow`), at
 // the shell's default and minimum chat sizes; each state a shot.
 
 import { browser, expect } from "@wdio/globals";
@@ -30,6 +30,7 @@ import {
   skinShown,
   type User,
 } from "../../journeys.ts";
+import { hasRole, laysWindow, packsWhere } from "../../pack-roles.ts";
 import { decodePng } from "../../png.ts";
 import { shot } from "../../shots.ts";
 import { builtinPacks } from "../../skin-pack.ts";
@@ -37,16 +38,12 @@ import { befriendFleet } from "../../social.ts";
 import { CHAT_DM, type Size } from "../../window_cases.ts";
 import { layAuthored, nativeWayland, sizeWindowServed } from "../../windows.ts";
 
-const PACKS = [
-  "onyx",
-  "xslimfire",
-  "symbiosis",
-  "spacecowboy",
-  "stealthx",
-  "alloy",
-  "simple-x",
-  "combat",
-];
+/** Every pack that lays its own chat window as a tree. */
+const PACKS = packsWhere((file) => laysWindow(file, "chat")).map((p) => p.file);
+/** Packs whose chat frame lays its own close button. */
+const FRAMED_CLOSE = packsWhere((file) => hasRole(file, "chat", "windowButton:close")).map(
+  (p) => p.file
+);
 const GROUP = "Night Raid";
 
 /** The chatArea slot's box, each child's (the portals' wrappers), the list's and each message's (`[slot]` evidence). */
@@ -522,7 +519,7 @@ describe("a pack's chat tree draws the chat window, the chat in its slots", func
   // frames. The Host answers its press with ShellOp::Close, which a chat
   // window had no runner for. Each window is reopened under its label (a
   // window keeps its label across a close).
-  for (const file of ["symbiosis", "alloy"]) {
+  for (const file of FRAMED_CLOSE) {
     it(`${file}: the skin's close button closes the 1:1 and group windows`, async () => {
       const pack = builtinPacks().find((p) => p.file === file);
       if (!pack) throw new Error(`no built-in pack ${file}`);
