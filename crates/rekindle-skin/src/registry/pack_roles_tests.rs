@@ -17,7 +17,7 @@ fn rgb_at(t: &BTreeMap<String, TokenValue>, id: &str) -> [u8; 3] {
 #[test]
 fn a_skin_with_no_ground_has_no_seeds_and_keeps_the_registry() {
     let mut t = BTreeMap::from([("accent.text".to_owned(), colour(0x3c_98df))]);
-    assert!(derive(&mut t, Base::Dark).is_empty());
+    assert_eq!(derive(&mut t, Base::Dark), [] as [&str; 0]);
     assert_eq!(t.len(), 1);
 }
 
@@ -36,7 +36,10 @@ fn every_role_is_derived_from_a_ground_and_text_alone() {
     // No hue in the pack: a neutral raise of its text into its ground.
     assert_eq!(rgb_at(&t, "accent.fill"), mix([0xcc; 3], [0; 3], 250));
     let danger = rgb_at(&t, "danger.fill");
-    assert!(access::danger_failures(danger, rgb_at(&t, "accent.fill")).is_empty());
+    assert_eq!(
+        access::danger_failures(danger, rgb_at(&t, "accent.fill")),
+        [] as [rekindle_types::dto::skin::SkinRule; 0]
+    );
     assert!(is_green(rgb_at(&t, "success.fill")));
 }
 
