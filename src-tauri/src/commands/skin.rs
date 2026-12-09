@@ -211,6 +211,16 @@ pub async fn run_skin_action(
     action: SkinAction,
     view: Option<EngineView>,
 ) -> Result<Done<serde_json::Value>, CommandError> {
+    let label = window.label();
+    let opener = crate::window_labels::popup_opener(label);
+    let view = match (
+        opener.unwrap_or(label) == crate::window_labels::BUDDY_LIST,
+        view,
+    ) {
+        (true, None) => *state.buddy_skin_view.lock().await,
+        (true, view) => view,
+        (false, _) => None,
+    };
     host_call::call(
         &state,
         IpcRequest::RunSkinAction {
@@ -221,6 +231,24 @@ pub async fn run_skin_action(
         },
     )
     .await
+}
+
+/// Update the rendered buddy-list view shared by its keyboard and popup presses.
+#[tauri::command]
+pub async fn set_buddy_skin_view(
+    state: State<'_, SharedState>,
+    window: WebviewWindow,
+    view: Option<EngineView>,
+) -> Result<(), CommandError> {
+    if window.label() != crate::window_labels::BUDDY_LIST {
+        return Err(CommandError::Failed {
+            code: 403,
+            message: "Only the buddy list can report its rendered view".to_owned(),
+            remediation: None,
+        });
+    }
+    *state.buddy_skin_view.lock().await = view;
+    Ok(())
 }
 
 /// What the calling skin window has selected, kept by the Host by window

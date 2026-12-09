@@ -105,6 +105,9 @@ pub(crate) fn addressed(
             Some(BUDDY_LIST.to_owned())
         }
         ShellOp::ShowView(_) | ShellOp::GroupPage { .. } => launchers.of(window),
+        ShellOp::OpenSearch { .. } => launchers
+            .of(window)
+            .filter(|owner| owner == BUDDY_LIST || owner.starts_with("chat-")),
         _ => None,
     };
     match to {

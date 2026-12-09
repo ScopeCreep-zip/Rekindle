@@ -30,6 +30,7 @@ pub(crate) const TAURI_ACCOUNT_ROWS: &[(&str, Option<IntentKind>)] = &[
     // (plan SK2-A4); the rest are window operations, and a selection is
     // view state.
     ("run_skin_action", None),
+    ("set_buddy_skin_view", None),
     ("set_skin_selection", None),
     ("report_skin_apply_failed", None),
     // The Downloads view (plan E7.2 G12): each the Host request it sends.

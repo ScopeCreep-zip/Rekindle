@@ -1,12 +1,16 @@
 import { type Component, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import { callOps, friendOps, menuOps, muteOps, popupOps } from "../actions/shell_runners";
-import { registerShellRunner, sendSkinSelection } from "../actions/skin.actions";
+import {
+  registerShellRunner,
+  runAddressedShellOp,
+  sendSkinSelection,
+} from "../actions/skin.actions";
 import SkinFrame from "../components/common/SkinFrame";
 import { SlotProvider } from "../components/skin-tree/slots";
 import Titlebar from "../components/titlebar/Titlebar";
 import { skinLayoutMode } from "../hooks/skin_layout";
 import { useChatSearchChord } from "../hooks/useChatSearchChord";
-import { subscribeSkinSignals, type UnlistenFn } from "../ipc/channels";
+import { subscribeSkinShell, subscribeSkinSignals } from "../ipc/channels";
 import { setSkinSignals } from "../stores/skin-signals.store";
 import { setWindowKind } from "../utils/window_kind";
 import DirectChat from "./chat_window/DirectChat";
@@ -22,23 +26,25 @@ const ChatWindow: Component = () => {
   useChatSearchChord(group ? null : peer || null);
   // The Host's signals for this window (skin-signals:<label>): a chat
   // tree's state triggers read them, its talkingState among them.
-  let unlisten: UnlistenFn | undefined;
+  const unlisteners = [
+    subscribeSkinSignals(setSkinSignals),
+    subscribeSkinShell(runAddressedShellOp),
+  ];
   // The groups the chat trees serve (shell_runners): the File, Tool and
   // Help menus, a pack popup, the friend's profile, a call and mute. No
   // friend chat, room or download: no chat tree lays one.
   const unregister = [menuOps, popupOps, friendOps, callOps, muteOps].map((run) =>
     registerShellRunner(run)
   );
-  onMount(async () => {
+  onMount(() => {
     // A group window's selection is its group (as a 1:1 window's is its
     // friend, useChatSearchChord): the Host builds the group's call, and
     // its capabilities, from it (reads.rs group_call); without it a pack's
     // Call fell to the 1:1 path, drawn disabled with no friend selected.
     if (group) void sendSkinSelection({ kind: "group", arg: { groupId: group } });
-    unlisten = await subscribeSkinSignals(setSkinSignals);
   });
   onCleanup(() => {
-    unlisten?.();
+    for (const subscription of unlisteners) void subscription.then((off) => off());
     for (const off of unregister) off();
   });
 

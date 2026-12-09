@@ -278,6 +278,7 @@ const REKINDLE_ISOLATION_COMMANDS = Object.freeze([
   "set_automod_rule",
   "set_avatar",
   "set_bio",
+  "set_buddy_skin_view",
   "set_channel_forum_tags",
   "set_channel_notification_level",
   "set_channel_overwrite",

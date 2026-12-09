@@ -91,6 +91,7 @@ import {
 } from "../ipc/channels";
 import { commands } from "../ipc/commands";
 import type { ShellOp } from "../ipc/commands/dto_skin_run";
+import type { EngineView } from "../ipc/commands/dto_skin_tree";
 import { authState, setAuthState } from "../stores/auth.store";
 import { buddyListUI, setBuddyListUI, switchTab } from "../stores/buddylist-ui.store";
 import { hydrateState } from "../stores/hydrate";
@@ -98,7 +99,7 @@ import { setShortcutsHelpOpen } from "../stores/shortcuts_help.store";
 import { setSkinSignals } from "../stores/skin-signals.store";
 import { setWindowKind } from "../utils/window_kind";
 
-function handleKeyboardShortcuts(e: KeyboardEvent): void {
+function handleKeyboardShortcuts(e: KeyboardEvent, view: EngineView | undefined): void {
   if (e.altKey && e.key === "1") {
     e.preventDefault();
     switchTab("friends");
@@ -114,7 +115,7 @@ function handleKeyboardShortcuts(e: KeyboardEvent): void {
   } else if ((e.ctrlKey || e.metaKey) && e.key === "f") {
     e.preventDefault();
     if (skinShell("main")) {
-      void dispatchSkinAction("BuddySearch", { kind: "searchFor" });
+      void dispatchSkinAction("BuddySearch", { kind: "searchFor" }, view);
     } else {
       focusSearchInput();
     }
@@ -211,6 +212,12 @@ function runBuddyListOp(op: ShellOp): boolean {
 }
 
 const BuddyListWindow: Component = () => {
+  let visibleView: EngineView | undefined;
+  const handleKeys = (event: KeyboardEvent) => handleKeyboardShortcuts(event, visibleView);
+  const reportView = (view: EngineView | null): void => {
+    visibleView = view ?? undefined;
+    void commands.setBuddySkinView(view);
+  };
   const [networkAttached, setNetworkAttached] = createSignal(true);
   const unlisteners: Promise<UnlistenFn>[] = [];
   createEffect(() => {
@@ -284,14 +291,14 @@ const BuddyListWindow: Component = () => {
     // handleJoinVoice; see handlers/video.handlers.ts.
 
     // Keyboard shortcuts
-    document.addEventListener("keydown", handleKeyboardShortcuts);
+    document.addEventListener("keydown", handleKeys);
   });
 
   onCleanup(() => {
     for (const p of unlisteners) {
       p.then((unlisten) => unlisten());
     }
-    document.removeEventListener("keydown", handleKeyboardShortcuts);
+    document.removeEventListener("keydown", handleKeys);
   });
 
   return (
@@ -349,6 +356,7 @@ const BuddyListWindow: Component = () => {
       >
         {(shell) => (
           <SkinTreeWindow
+            onView={reportView}
             shell={shell}
             views={() => (
               <>

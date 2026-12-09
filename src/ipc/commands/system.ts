@@ -116,6 +116,7 @@ export const systemCommands = {
   // The window is the calling one, by label (lead decision 48).
   runSkinAction: (node: string, action: SkinAction, view?: EngineView) =>
     hostInvoke<unknown>("run_skin_action", { node, action, view }),
+  setBuddySkinView: (view: EngineView | null) => invoke<void>("set_buddy_skin_view", { view }),
   setSkinSelection: (selection: SkinSelection | null) =>
     hostInvoke<void>("set_skin_selection", { selection }),
   // This window could not apply `skin` and kept the one it shows; the

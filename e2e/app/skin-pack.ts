@@ -159,12 +159,18 @@ export const SEARCH_PACK = {
 
 export function searchPack(): Buffer {
   return derivedPack("symbiosis", "search-test", SEARCH_PACK.name, (m) => {
-    const tree = (m.windows as Record<string, { tree: unknown }>).main.tree;
+    const { tree, popups } = (m.windows as Record<string, {
+      tree: unknown;
+      popups: Record<string, { tree: unknown }>;
+    }>).main;
     for (const id of [SEARCH_PACK.friends, SEARCH_PACK.servers]) {
       const node = findNode(tree, id);
       if (!node) throw new Error(`symbiosis has no ${id}`);
       node.triggers = [{ on: { kind: "click" }, run: { kind: "searchFor" } }];
     }
+    const info = findNode(popups.MainInfoViewPopup.tree, "MainInfoViewButton");
+    if (!info) throw new Error("the search fixture has no InfoView control");
+    info.triggers = [{ on: { kind: "click" }, run: { kind: "downloadInfo" } }];
   });
 }
 

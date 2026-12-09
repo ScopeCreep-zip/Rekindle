@@ -70,6 +70,7 @@
     "allow-reset-signal-session",
     "allow-revoke-relay",
     "allow-run-skin-action",
+    "allow-set-buddy-skin-view",
     "allow-set-friend-nickname",
     "allow-set-nickname",
     "allow-set-skin-selection",

@@ -152,6 +152,33 @@ fn search_uses_the_view_shown_by_the_buddy_list_skin_tree() {
 }
 
 #[test]
+fn a_buddy_list_popup_resolves_search_and_downloads_against_its_launchers_live_view() {
+    let skin = SkinState::default();
+    show(&skin.views, "buddy-list", EngineView::Friends);
+    skin.launchers.set("popup-1", Some("buddy-list"));
+    assert_eq!(
+        search_action(&skin, "popup-1", A::SearchFor, Some(EngineView::Servers)),
+        open_search(LocalSearchScope::Servers)
+    );
+    let files = search_action(&skin, "popup-1", A::DownloadInfo, Some(EngineView::Files));
+    assert_eq!(files, open_search(LocalSearchScope::Files));
+    assert_eq!(
+        addressed(&skin.launchers, "popup-1", files),
+        (
+            SkinRun::Launcher {
+                window: "buddy-list".into()
+            },
+            Some((
+                "buddy-list".into(),
+                ShellOp::OpenSearch {
+                    scope: LocalSearchScope::Files
+                }
+            )),
+        )
+    );
+}
+
+#[test]
 fn search_for_searches_the_windows_recorded_view() {
     let skin = SkinState::default();
     // The buddy list opens on its friends.

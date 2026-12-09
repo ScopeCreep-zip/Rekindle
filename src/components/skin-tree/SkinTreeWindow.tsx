@@ -22,6 +22,7 @@ import { shownSkin } from "../../hooks/useSkin";
 import type { SkinSignalSet } from "../../ipc/commands/dto_skin_run";
 import type {
   EngineMenu,
+  EngineView,
   MenuEntry,
   MenuItem,
   ShellNode,
@@ -454,7 +455,7 @@ const SkinTreeWindow: Component<{
   chatTitle?: () => string;
   /** The Host's departure notice, when this window has received one. */
   leftReason?: () => string | undefined;
-  /** The window-only parts this window draws (none for a chat window). */
+  onView?: (view: EngineView | null) => void;
   pieces?: TreePieces;
 }> = (props) => {
   // ADR 0024 §2: the view, pages, focus and scroll survive a new root (a
@@ -466,7 +467,9 @@ const SkinTreeWindow: Component<{
   onCleanup(recordUi(place));
   const [nameEdits, setNameEdits] = createSignal(0);
   const root = (): ShellNode[] => props.shell.root;
-
+  const engineView = () => (state.view === "pictures" ? "screenshots" : state.view);
+  createEffect(() => props.onView?.(engineView()));
+  onCleanup(() => props.onView?.(null));
   const treeOp = (node: string, action: SkinAction, cause?: StateCause): boolean => {
     let done = false;
     setState(produce((s) => (done = applyTreeOp(s, node, action, root(), cause))));
@@ -476,9 +479,7 @@ const SkinTreeWindow: Component<{
   const run = (node: string, action: SkinAction): void => {
     if (actionRefusal(action) || treeOp(node, action)) return;
     const search = action.kind === "searchFor" || action.kind === "downloadInfo";
-    const view = state.view === "pictures" ? "screenshots" : state.view;
-    const mainSearch = search && props.shell.window === "main" && !props.shell.popup;
-    void dispatchSkinAction(node, action, mainSearch ? view : undefined);
+    void dispatchSkinAction(node, action, search && props.onView ? engineView() : undefined);
   };
 
   // The pack's state triggers, run on their events (a signal turning on,

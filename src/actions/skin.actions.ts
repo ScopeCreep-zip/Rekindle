@@ -11,7 +11,6 @@ import { commands } from "../ipc/commands";
 import { isCancelled } from "../ipc/commands/dto";
 import type { ShellOp, SkinRun, SkinSelection } from "../ipc/commands/dto_skin_run";
 import type { Edge, EngineView, SkinAction } from "../ipc/commands/dto_skin_tree";
-import type { TransferRow } from "../ipc/commands/dto_transfer";
 import { setLocalSearchScope } from "../stores/local_search.store";
 import { addToast } from "../stores/toast.store";
 import { errorMessage } from "../utils/error";
@@ -97,16 +96,6 @@ export function runAddressedShellOp(op: ShellOp): void {
   runShellOp(op, "");
 }
 
-/** The transfer list in one line: how many, and each one's name and state. */
-function transferSummary(rows: TransferRow[]): string {
-  if (rows.length === 0) return "No transfers";
-  const each = rows
-    .slice(0, 5)
-    .map((r) => `${r.destName} (${r.state})`)
-    .join(", ");
-  return `${rows.length} transfer${rows.length === 1 ? "" : "s"}: ${each}${rows.length > 5 ? ", …" : ""}`;
-}
-
 function isSkinRun(value: unknown): value is SkinRun {
   if (typeof value !== "object" || value === null || !("kind" in value)) return false;
   const kind = (value as { kind: unknown }).kind;
@@ -146,8 +135,10 @@ export async function dispatchSkinAction(
     return;
   }
   // Outside the Files view, Downloads' info answers with the transfer list.
-  if (action.kind === "downloadInfo" && Array.isArray(answer))
-    addToast(transferSummary(answer as TransferRow[]), "info");
+  if (action.kind === "downloadInfo" && Array.isArray(answer)) {
+    const count = answer.length;
+    addToast(count === 0 ? "No transfers" : `${count} transfer${count === 1 ? "" : "s"}`, "info");
+  }
 }
 
 /** This window's selection for its skin's selection-dependent actions and

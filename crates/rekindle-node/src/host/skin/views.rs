@@ -46,16 +46,17 @@ impl Views {
         selections: &Selections,
         view: Option<EngineView>,
     ) -> Option<LocalSearchScope> {
-        if let Some(chat) = window.strip_prefix("chat-") {
+        let owner = launcher.unwrap_or(window);
+        if let Some(chat) = owner.strip_prefix("chat-") {
             let conversation_id = match chat.strip_prefix('g') {
                 Some(group) => group.to_owned(),
-                None => selections.friend(window)?,
+                None => selections.friend(owner)?,
             };
             return Some(LocalSearchScope::Conversation { conversation_id });
         }
         let shown = view
-            .filter(|_| window == "buddy-list")
-            .or_else(|| self.0.lock().get(launcher.unwrap_or(window)).copied());
+            .filter(|_| owner == "buddy-list")
+            .or_else(|| self.0.lock().get(owner).copied());
         match shown.unwrap_or(EngineView::Friends) {
             EngineView::Servers => Some(LocalSearchScope::Servers),
             EngineView::Files => Some(LocalSearchScope::Files),

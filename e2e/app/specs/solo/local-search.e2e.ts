@@ -86,10 +86,36 @@ describe("the skin's Search opens a local search in the view's scope", function 
     await closeSearch();
   });
 
+  it("Mod+F searches the locally shown Servers view", async () => {
+    await showSkinView(browser, "servers");
+    await browser.keys([MOD_KEY, "f"]);
+    await shown(browser, ".local-search-input", NET_WAIT_MS);
+    expect((await (await browser.$(".modal-title")).getText()).trim()).toBe("Search servers");
+    await shot("servers-search-keyboard");
+    await closeSearch();
+  });
+
   it("on Files (Downloads' info) it opens the field scoped to files", async () => {
     await showSkinView(browser, "files");
     await searchOpens(SEARCH_PACK.files, "Search files");
     await shot("files-search");
     await closeSearch();
   });
+  it("Downloads Info in an open popup uses its launcher's current view", async () => {
+    await showSkinView(browser, "servers");
+    const toggle = '[data-skin-popup-target~="MainInfoViewPopup"]';
+    await press(browser, await shown(browser, toggle));
+    const popup = await waitForHandle(browser, (h) => h === "popup-buddy-list-MainInfoViewPopup");
+    await switchTo(browser, BUDDY);
+    await showSkinView(browser, "files");
+    await switchTo(browser, popup);
+    await press(browser, await shown(browser, '[data-skin-node="MainInfoViewButton"]'));
+    await switchTo(browser, BUDDY);
+    await shown(browser, ".local-search-input", NET_WAIT_MS);
+    expect((await (await browser.$(".modal-title")).getText()).trim()).toBe("Search files");
+    await shot("files-search-from-popup");
+    await closeSearch();
+    await press(browser, await shown(browser, toggle));
+  });
+
 });

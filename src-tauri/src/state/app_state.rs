@@ -138,6 +138,9 @@ pub struct AppState {
     /// `LinkOpen` reviews this shell asked for: their commit opens the URL
     /// the Host answers (`commands::intent::intent_commit`).
     pub pending_link_opens: Mutex<HashSet<rekindle_types::intent::IntentId>>,
+    /// The buddy list tree’s last rendered view.
+    pub(crate) buddy_skin_view:
+        tokio::sync::Mutex<Option<rekindle_types::dto::skin_action::EngineView>>,
     /// The open pack popups by window label, with the served placement
     /// they keep beside their launcher (`windows::popup`, plan SK2-A5).
     pub skin_popups: Mutex<HashMap<String, crate::windows::popup_place::OpenPopup>>,
@@ -280,6 +283,7 @@ impl Default for AppState {
             meks: Mutex::new(HashMap::new()),
             dispatch_loop_handle: RwLock::new(None),
             pending_link_opens: Mutex::new(HashSet::new()),
+            buddy_skin_view: tokio::sync::Mutex::new(None),
             skin_popups: Mutex::new(HashMap::new()),
             held_deep_link: Mutex::new(None),
             app_handle: RwLock::new(None),
