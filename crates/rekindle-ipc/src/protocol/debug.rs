@@ -373,15 +373,10 @@ impl IpcRequest {
                 .field("tokens", &draft.tokens.len())
                 .field("regions", &draft.regions.len())
                 .finish(),
-            Self::RunSkinAction {
-                window,
-                node,
-                action,
-            } => f
+            Self::RunSkinAction { window, node, .. } => f
                 .debug_struct("RunSkinAction")
-                .field("window", window)
+                .field("window_len", &window.len())
                 .field("node_len", &node.len())
-                .field("action", action)
                 .finish(),
             Self::SkinSelectionSet { window, selection } => f
                 .debug_struct("SkinSelectionSet")

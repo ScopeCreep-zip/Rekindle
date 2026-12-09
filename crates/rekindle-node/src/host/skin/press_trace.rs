@@ -1,12 +1,8 @@
 //! One info line per `RunSkinAction` the Host answers (finding OBS1): a
 //! real-app group-call run logged nothing a failed Cancel could be read
-//! from, and the window's script cannot trace its own IPC. The line names
-//! the window, the pressed node, the action, what the action mapped to
-//! (a feature request by name, or the run's kinds, e.g. `shell call
-//! leaveGroup`) and the answer (`ok`, `intent required`, or the refusal's
-//! code and text). Only kind names are written, never an action's or a
-//! run's arguments (ids, text); the log sink's scrub
-//! (`rekindle_utils::log_scrub`) tags any id a refusal's text carries.
+//! from, and the window's script cannot trace its own IPC. The line lists
+//! the action, the mapped request or run kinds, and the outcome or refusal
+//! code. It records only lengths for the window and node labels.
 
 use rekindle_ipc::protocol::{IpcRequest, IpcResponse};
 use rekindle_types::dto::skin_run::SkinRun;
@@ -14,8 +10,8 @@ use rekindle_types::dto::skin_run::SkinRun;
 /// A press, read before its request resolves.
 #[derive(Debug, Clone)]
 pub(crate) struct Press {
-    window: String,
-    node: String,
+    window_len: usize,
+    node_len: usize,
     action: String,
     /// The action's declared outcome (`outcomes::outcome`).
     declared: &'static str,
@@ -33,8 +29,8 @@ impl Press {
             return None;
         };
         Some(Self {
-            window: window.clone(),
-            node: node.clone(),
+            window_len: window.len(),
+            node_len: node.len(),
             action: kinds(serde_json::to_value(action).as_ref().ok()),
             declared: super::outcomes::outcome(action).name(),
         })
@@ -46,16 +42,12 @@ impl Press {
         let outcome = match answer {
             IpcResponse::Ok { .. } => "ok".to_owned(),
             IpcResponse::IntentRequired(_) => "intent required".to_owned(),
-            IpcResponse::Error { code, message, .. } => format!("refused {code}: {message}"),
-        };
-        let node = if self.node.is_empty() {
-            "-"
-        } else {
-            &self.node
+            IpcResponse::Error { code, .. } => format!("refused {code}"),
         };
         format!(
-            "skin action window={} node={node} action={} declared={} mapped={} outcome={outcome}",
-            self.window,
+            "skin action window_len={} node_len={} action={} declared={} mapped={} outcome={outcome}",
+            self.window_len,
+            self.node_len,
             self.action,
             self.declared,
             mapped.unwrap_or("-"),
