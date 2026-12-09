@@ -53,7 +53,9 @@ async function seen(b: Browser): Promise<string[]> {
 /** Alice's row on `b`'s buddy list, with the status its dot names. */
 async function aliceStatus(b: Browser, name: string): Promise<string> {
   return (await b.execute((n: string) => {
-    const row = Array.from(document.querySelectorAll(".buddy-item")).find((r) => (r.textContent ?? "").includes(n));
+    const row = Array.from(document.querySelectorAll(".buddy-item")).find((r) =>
+      (r.textContent ?? "").includes(n)
+    );
     return row?.querySelector("[role=img]")?.getAttribute("aria-label") ?? "no row";
   }, name)) as string;
 }
@@ -87,14 +89,19 @@ describe("a group invite reaches the invited buddy list (GV8 regression)", funct
     await inBuddy(b);
     let invite = false;
     await waitUntil(
-      async () => (invite = await (await b.$(`[aria-label="Accept invite to ${GROUP}"]`)).isDisplayed().catch(() => false)),
+      async () =>
+        (invite = await (await b.$(`[aria-label="Accept invite to ${GROUP}"]`))
+          .isDisplayed()
+          .catch(() => false)),
       NET_WAIT_MS,
-      "",
+      ""
     ).catch(() => undefined);
     const state = {
       invite,
       groupChats: (await b.execute(() =>
-        Array.from(document.querySelectorAll(".pending-header")).some((h) => (h.textContent ?? "").includes("Group Chats")),
+        Array.from(document.querySelectorAll(".pending-header")).some((h) =>
+          (h.textContent ?? "").includes("Group Chats")
+        )
       )) as boolean,
       alice: await aliceStatus(b, alice.displayName),
     };

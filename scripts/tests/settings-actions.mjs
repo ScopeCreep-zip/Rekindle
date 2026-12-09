@@ -28,7 +28,10 @@ const imports = {
 registerHooks({
   resolve(specifier, context, next) {
     if (context.parentURL?.split("?")[0] === module.href && Object.hasOwn(imports, specifier)) {
-      return { url: `data:text/javascript,${encodeURIComponent(imports[specifier])}`, shortCircuit: true };
+      return {
+        url: `data:text/javascript,${encodeURIComponent(imports[specifier])}`,
+        shortCircuit: true,
+      };
     }
     return next(specifier, context);
   },

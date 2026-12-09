@@ -6,9 +6,28 @@
 // still-open list must show Bea. Each state a shot.
 
 import { browser, expect } from "@wdio/globals";
-import { NET_WAIT_MS, byText, waitUntil } from "../../../walk/helpers.ts";
-import { type Peer, peerAssignRole, peerBan, peerCreateCommunity, peerCreateRole, peerInvite, peerJoinCommunity, peerMemberCount, peerOwnPseudonym, startFleet, stopFleet } from "../../fleet.ts";
-import { communitySettings, createIdentity, joinCommunity, newUser, openCommunity, type User } from "../../journeys.ts";
+import { byText, NET_WAIT_MS, waitUntil } from "../../../walk/helpers.ts";
+import {
+  type Peer,
+  peerAssignRole,
+  peerBan,
+  peerCreateCommunity,
+  peerCreateRole,
+  peerInvite,
+  peerJoinCommunity,
+  peerMemberCount,
+  peerOwnPseudonym,
+  startFleet,
+  stopFleet,
+} from "../../fleet.ts";
+import {
+  communitySettings,
+  createIdentity,
+  joinCommunity,
+  newUser,
+  openCommunity,
+  type User,
+} from "../../journeys.ts";
 import { ownCommunityPseudonym } from "../../journeys_members.ts";
 import { shot } from "../../shots.ts";
 
@@ -19,7 +38,9 @@ const BAN_MEMBERS = 1 << 6;
 /** The names Ari's open Bans tab lists. */
 async function bannedShown(): Promise<string[]> {
   return (await browser.execute(() =>
-    Array.from(document.querySelectorAll(".modal-container .settings-list-item .settings-list-name")).map((n) => (n.textContent ?? "").trim()),
+    Array.from(
+      document.querySelectorAll(".modal-container .settings-list-item .settings-list-name")
+    ).map((n) => (n.textContent ?? "").trim())
   )) as string[];
 }
 
@@ -37,7 +58,11 @@ describe("Settings → Bans shows a ban made while it is open (BansChanged)", fu
     anchor = await peerCreateCommunity(cara, COMMUNITY);
     await joinCommunity(browser, me, await peerInvite(cara, anchor, 1), COMMUNITY);
     await peerJoinCommunity(bea, await peerInvite(cara, anchor, 1));
-    await waitUntil(async () => (await peerMemberCount(cara, anchor)) >= 3, NET_WAIT_MS * 2, "Cara never counted three members");
+    await waitUntil(
+      async () => (await peerMemberCount(cara, anchor)) >= 3,
+      NET_WAIT_MS * 2,
+      "Cara never counted three members"
+    );
     mods = await peerCreateRole(cara, anchor, "Mods", BAN_MEMBERS);
     await openCommunity(browser, COMMUNITY);
   });
@@ -49,8 +74,12 @@ describe("Settings → Bans shows a ban made while it is open (BansChanged)", fu
   it("before the grant the Bans tab is listed, disabled with the Host's reason (never hidden)", async () => {
     await communitySettings(browser, "Overview");
     const tab = (await browser.execute(() => {
-      const t = Array.from(document.querySelectorAll<HTMLButtonElement>(".modal-container .form-tab")).find((b) => (b.textContent ?? "").trim() === "Bans");
-      return t ? { disabled: t.disabled, reason: t.getAttribute("aria-description") ?? t.title ?? "" } : null;
+      const t = Array.from(
+        document.querySelectorAll<HTMLButtonElement>(".modal-container .form-tab")
+      ).find((b) => (b.textContent ?? "").trim() === "Bans");
+      return t
+        ? { disabled: t.disabled, reason: t.getAttribute("aria-description") ?? t.title ?? "" }
+        : null;
     })) as { disabled: boolean; reason: string } | null;
     console.log(`[bans] Bans tab before the grant: ${JSON.stringify(tab)}`);
     expect(tab).not.toBeNull();
@@ -67,12 +96,14 @@ describe("Settings → Bans shows a ban made while it is open (BansChanged)", fu
       async () => {
         await communitySettings(browser, "Overview").catch(() => undefined);
         return (await browser.execute(() => {
-          const t = Array.from(document.querySelectorAll<HTMLButtonElement>(".modal-container .form-tab")).find((b) => (b.textContent ?? "").trim() === "Bans");
+          const t = Array.from(
+            document.querySelectorAll<HTMLButtonElement>(".modal-container .form-tab")
+          ).find((b) => (b.textContent ?? "").trim() === "Bans");
           return !!t && !t.disabled;
         })) as boolean;
       },
       NET_WAIT_MS,
-      "Ari's Bans tab never enabled (the Mods role did not arrive)",
+      "Ari's Bans tab never enabled (the Mods role did not arrive)"
     );
     // Bea joined by CLI and set no name in this community, so the Host's
     // ban list names her by her pseudonym's short form (moderation.rs
@@ -85,11 +116,16 @@ describe("Settings → Bans shows a ban made while it is open (BansChanged)", fu
     await peerBan(peers[0], anchor, bea);
     let shown: string[] = [];
     await waitUntil(
-      async () => (shown = await bannedShown()).includes(beaListed),
+      async () => {
+        shown = await bannedShown();
+        return shown.includes(beaListed);
+      },
       NET_WAIT_MS * 2,
-      "",
+      ""
     ).catch(() => {
-      throw new Error(`Ari's open ban list never showed Bea as ${beaListed} (shows ${JSON.stringify(shown)})`);
+      throw new Error(
+        `Ari's open ban list never showed Bea as ${beaListed} (shows ${JSON.stringify(shown)})`
+      );
     });
     await shot("bans-after-live");
   });

@@ -344,3 +344,46 @@ fn the_base_walk_never_reduces_chroma() {
     };
     assert!(semantic::holds("danger.text", [*r, *g, *b]), "{changes:?}");
 }
+
+#[test]
+fn the_colour_walk_checks_geometry_once_for_unchanged_art() {
+    use std::cell::Cell;
+
+    use crate::import::walk::{settle, WalkResult};
+    use crate::import::ImportError;
+    use crate::work::geometry_calls;
+
+    let source = include_bytes!("../builtin/total-chaos.rkskin");
+    let mut draft = from_package("total-chaos", source).unwrap();
+    "Test".clone_into(&mut draft.author);
+    let mut tokens = draft.tokens.clone();
+    tokens.insert("accent.text".to_owned(), color([0x2d, 0x6e, 0x00]));
+    let base = Base::of(draft.base, draft.contrast);
+    let assets = Assets {
+        source: Some(source.to_vec()),
+        regions: BTreeMap::new(),
+    };
+    let builds = Cell::new(0);
+    let build = |tokens: &BTreeMap<String, TokenValue>| {
+        builds.set(builds.get() + 1);
+        let mut draft = draft.clone();
+        draft.tokens = tokens.clone();
+        package(&draft, &assets)
+            .map(|candidate| candidate.bytes)
+            .map_err(ImportError::Refused)
+    };
+    let before = geometry_calls();
+    let (result, _) = settle(&mut tokens, base, build).unwrap();
+    let WalkResult::Passed(canonical) = result else {
+        panic!("{result:?}");
+    };
+    let after_walk = geometry_calls();
+    assert!(builds.get() > 3, "{}", builds.get());
+
+    crate::validate::run(&canonical.bytes).unwrap();
+    let after_one_check = geometry_calls();
+    let walk = std::array::from_fn::<_, 3, _>(|i| after_walk[i] - before[i]);
+    let one_check = std::array::from_fn::<_, 3, _>(|i| after_one_check[i] - after_walk[i]);
+    assert!(one_check.iter().all(|calls| *calls > 0), "{one_check:?}");
+    assert_eq!(walk, one_check, "targets, Apart and silhouettes");
+}

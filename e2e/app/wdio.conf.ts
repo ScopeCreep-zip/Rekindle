@@ -20,5 +20,9 @@ export const config: WebdriverIO.Config = {
   // The clickables walk presses every control of every pack (hours): its
   // own run, `pnpm test:app:clickables`, sets CLICKABLES=1 (plan item 15).
   exclude: process.env.CLICKABLES ? [] : ["./specs/solo/clickables.e2e.ts"],
-  capabilities: [{ [APP_CAPABILITY]: { window: "login", display: "x11" } satisfies AppCapability } as WebdriverIO.Capabilities],
+  capabilities: [
+    {
+      [APP_CAPABILITY]: { window: "login", display: "x11" } satisfies AppCapability,
+    } as WebdriverIO.Capabilities,
+  ],
 };

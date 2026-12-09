@@ -19,7 +19,9 @@ const SHOTS = path.join(import.meta.dirname, "out", "shots");
 /** The checked-out commit the app was built from, once per run. */
 const SHA = (() => {
   try {
-    return execSync("git rev-parse --short HEAD", { cwd: import.meta.dirname }).toString().trim();
+    return execSync("git rev-parse --short HEAD", { cwd: import.meta.dirname })
+      .toString()
+      .trim();
   } catch {
     return "unknown";
   }
@@ -39,7 +41,11 @@ const KEY = "__rekindleShotsCurrent";
 const holder = globalThis as unknown as Record<string, Current | undefined>;
 const current = (): Current => holder[KEY] ?? { spec: "spec", test: "test" };
 
-const slug = (s: string): string => s.replace(/[^\w-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 80) || "_";
+const slug = (s: string): string =>
+  s
+    .replace(/[^\w-]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 80) || "_";
 
 /** Name the test the following shots belong to: its spec file and its full title. */
 export function shotsFor(file: string, parent: string, title: string): void {
@@ -49,7 +55,10 @@ export function shotsFor(file: string, parent: string, title: string): void {
   // title keeps two long titles apart.
   const full = parent ? `${parent} ${title}` : title;
   const tag = createHash("sha256").update(full).digest("hex").slice(0, 6);
-  holder[KEY] = { spec: slug(path.basename(file).replace(/\.e2e\.ts$/, "")), test: `${slug(title).slice(0, 72)}-${tag}` };
+  holder[KEY] = {
+    spec: slug(path.basename(file).replace(/\.e2e\.ts$/, "")),
+    test: `${slug(title).slice(0, 72)}-${tag}`,
+  };
 }
 
 /** Every user's session: one standalone, or each multiremote instance by name. */
@@ -84,7 +93,8 @@ export function checkered(image: Rgba): Rgba {
       const i = (y * image.width + x) * 4;
       const board = (Math.floor(x / CHECK) + Math.floor(y / CHECK)) % 2 === 0 ? 204 : 153;
       const alpha = image.data[i + 3] / 255;
-      for (let k = 0; k < 3; k++) data[i + k] = Math.round(image.data[i + k] * alpha + board * (1 - alpha));
+      for (let k = 0; k < 3; k++)
+        data[i + k] = Math.round(image.data[i + k] * alpha + board * (1 - alpha));
       data[i + 3] = 255;
     }
   }
@@ -99,14 +109,20 @@ async function save(b: Browser, user: string, file: string): Promise<void> {
   mkdirSync(dir, { recursive: true });
   const window = await b.getWindowHandle().catch(() => "none");
   // The window's linked skin sheet (useSkin.ts LINK_ID): which skin it shows.
-  const skin = ((await b
-    .execute(() => document.getElementById("rekindle-skin")?.getAttribute("href") ?? "")
-    .catch(() => "")) as string) || "none";
+  const skin =
+    ((await b
+      .execute(() => document.getElementById("rekindle-skin")?.getAttribute("href") ?? "")
+      .catch(() => "")) as string) || "none";
   const raw = Buffer.from(await b.takeScreenshot(), "base64");
   writeFileSync(path.join(dir, file), raw);
-  writeFileSync(path.join(dir, file.replace(/\.png$/, ".checker.png")), encodePng(checkered(decodePng(raw))));
+  writeFileSync(
+    path.join(dir, file.replace(/\.png$/, ".checker.png")),
+    encodePng(checkered(decodePng(raw)))
+  );
   const index = path.join(dir, "index.json");
-  const entries: ShotEntry[] = existsSync(index) ? (JSON.parse(readFileSync(index, "utf8")) as ShotEntry[]) : [];
+  const entries: ShotEntry[] = existsSync(index)
+    ? (JSON.parse(readFileSync(index, "utf8")) as ShotEntry[])
+    : [];
   entries.push({ file, test: now.test, user, window, skin, sha: SHA });
   writeFileSync(index, `${JSON.stringify(entries, null, 2)}\n`);
 }
@@ -117,9 +133,10 @@ async function running(b: Browser): Promise<boolean> {
   return b.getWindowHandles().then(
     () => true,
     (e: unknown) => {
-      if (/ECONNREFUSED|ECONNRESET|invalid session id|session deleted/i.test(String(e))) return false;
+      if (/ECONNREFUSED|ECONNRESET|invalid session id|session deleted/i.test(String(e)))
+        return false;
       throw e;
-    },
+    }
   );
 }
 
@@ -167,7 +184,9 @@ export async function shotAllWindows(): Promise<void> {
         await b.switchToWindow(h);
         await save(b, user, `${user}-${slug(h)}.png`);
       } catch (e) {
-        console.log(`[shots] ${user}: window ${h} not saved: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
+        console.log(
+          `[shots] ${user}: window ${h} not saved: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`
+        );
       }
     }
     if (was && handles.includes(was)) await b.switchToWindow(was).catch(() => undefined);

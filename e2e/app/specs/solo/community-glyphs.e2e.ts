@@ -6,9 +6,25 @@
 // visible text in the icon font, and every glyph must draw.
 
 import { browser, expect } from "@wdio/globals";
-import { NET_WAIT_MS, gone, resolveIntent, shown, switchTo, typeInto } from "../../../walk/helpers.ts";
+import {
+  gone,
+  NET_WAIT_MS,
+  resolveIntent,
+  shown,
+  switchTo,
+  typeInto,
+} from "../../../walk/helpers.ts";
 import { BUDDY, openSettings, setValue } from "../../../walk/nav.ts";
-import { applySkin, createCommunity, createIdentity, newUser, openCommunity, postMessage, skinShown, type User } from "../../journeys.ts";
+import {
+  applySkin,
+  createCommunity,
+  createIdentity,
+  newUser,
+  openCommunity,
+  postMessage,
+  skinShown,
+  type User,
+} from "../../journeys.ts";
 import { builtinPacks } from "../../skin-pack.ts";
 
 /** What in the window `browser` is in still uses the icon font, or a glyph that draws nothing. */
@@ -17,21 +33,30 @@ async function glyphProblems(): Promise<string[]> {
     const out: string[] = [];
     const root = document.querySelector(".app-frame") ?? document.body;
     const left = root.querySelectorAll(".nf-icon");
-    if (left.length > 0) out.push(`${left.length} .nf-icon left (${Array.from(left).slice(0, 3).map((e) => e.className).join(" | ")})`);
+    if (left.length > 0)
+      out.push(
+        `${left.length} .nf-icon left (${Array.from(left)
+          .slice(0, 3)
+          .map((e) => e.className)
+          .join(" | ")})`
+      );
     // Visible text drawn in the icon font, whatever its class.
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
       const el = n.parentElement;
       if (!el || !(n.textContent ?? "").trim() || !el.checkVisibility()) continue;
-      if (/nerd/i.test(getComputedStyle(el).fontFamily)) out.push(`icon-font text in ${el.className || el.tagName}`);
+      if (/nerd/i.test(getComputedStyle(el).fontFamily))
+        out.push(`icon-font text in ${el.className || el.tagName}`);
     }
     for (const g of Array.from(root.querySelectorAll<HTMLElement>(".skin-glyph"))) {
       if (!g.checkVisibility()) continue;
       const r = g.getBoundingClientRect();
       if (r.width === 0 || r.height === 0) out.push(`${g.dataset.glyph} draws in an empty box`);
       else if (g.classList.contains("skin-glyph-served")) {
-        if (getComputedStyle(g).backgroundImage === "none") out.push(`${g.dataset.glyph} served but no image`);
-      } else if (!g.querySelector("svg path")?.getAttribute("d")) out.push(`${g.dataset.glyph} has no path`);
+        if (getComputedStyle(g).backgroundImage === "none")
+          out.push(`${g.dataset.glyph} served but no image`);
+      } else if (!g.querySelector("svg path")?.getAttribute("d"))
+        out.push(`${g.dataset.glyph} has no path`);
     }
     return out.slice(0, 12);
   })) as string[];

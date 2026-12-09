@@ -254,6 +254,8 @@ impl<'a> Apart<'a> {
     /// The views and pages of every node under `root`.
     #[must_use]
     pub fn new(root: &'a [SkinNode]) -> Self {
+        #[cfg(test)]
+        crate::work::add(&crate::work::APART, 1);
         let mut shown = BTreeMap::new();
         views_of(root, None, &mut shown);
         let mut pages = BTreeMap::new();

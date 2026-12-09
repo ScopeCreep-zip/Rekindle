@@ -124,7 +124,10 @@ describe("a channel post is admitted at its signed governance cut (CP1)", functi
     await peerPostChannel(cara, anchor, heldChannel, PENDING_BODY);
     let held = await rows();
     await waitUntil(
-      async () => (held = await rows()).some((r) => r.held === "pending"),
+      async () => {
+        held = await rows();
+        return held.some((r) => r.held === "pending");
+      },
       NET_WAIT_MS * 2,
       ""
     ).catch(() => undefined);
@@ -201,14 +204,18 @@ describe("a channel post is admitted at its signed governance cut (CP1)", functi
             last = `probe ${probes} refused otherwise: ${refusal.slice(0, 200)}`;
             return false;
           }
-          console.log(`[cp1] Bea's own Host refuses a normal send after ${probes} probe(s): ${refusal.slice(0, 160)}`);
+          console.log(
+            `[cp1] Bea's own Host refuses a normal send after ${probes} probe(s): ${refusal.slice(0, 160)}`
+          );
           return true;
         }
       },
       NET_WAIT_MS * 2,
       ""
     ).catch(() => {
-      throw new Error(`Bea's own Host never refused a normal send for the merged deny; last: ${last}`);
+      throw new Error(
+        `Bea's own Host never refused a normal send for the merged deny; last: ${last}`
+      );
     });
     await openCommunity(browser, COMMUNITY);
     await selectChannel(browser, "refused");
@@ -216,7 +223,10 @@ describe("a channel post is admitted at its signed governance cut (CP1)", functi
     await postSkippingLocalPermission(bea, refusedChannel, REFUSED_BODY);
     let seen = await rows();
     await waitUntil(
-      async () => (seen = await rows()).some((r) => r.held === "refused"),
+      async () => {
+        seen = await rows();
+        return seen.some((r) => r.held === "refused");
+      },
       NET_WAIT_MS * 2,
       ""
     ).catch(() => undefined);

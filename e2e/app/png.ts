@@ -51,7 +51,9 @@ export function decodePng(png: Buffer): Rgba {
       height = body.readUInt32BE(4);
       const [depth, type, , , interlace] = body.subarray(8, 13);
       if (depth !== 8 || !(type in CHANNELS) || interlace !== 0) {
-        throw new Error(`PNG is depth ${depth}, colour type ${type}, interlace ${interlace}: only 8-bit, not interlaced, is read`);
+        throw new Error(
+          `PNG is depth ${depth}, colour type ${type}, interlace ${interlace}: only 8-bit, not interlaced, is read`
+        );
       }
       colour = type;
     } else if (type === "PLTE") {
@@ -77,7 +79,18 @@ export function decodePng(png: Buffer): Rgba {
       const a = x >= bpp ? px[y * stride + x - bpp] : 0;
       const b = y > 0 ? px[(y - 1) * stride + x] : 0;
       const c = x >= bpp && y > 0 ? px[(y - 1) * stride + x - bpp] : 0;
-      const predictor = filter === 0 ? 0 : filter === 1 ? a : filter === 2 ? b : filter === 3 ? (a + b) >> 1 : filter === 4 ? paeth(a, b, c) : -1;
+      const predictor =
+        filter === 0
+          ? 0
+          : filter === 1
+            ? a
+            : filter === 2
+              ? b
+              : filter === 3
+                ? (a + b) >> 1
+                : filter === 4
+                  ? paeth(a, b, c)
+                  : -1;
       if (predictor < 0) throw new Error(`PNG row ${y} has filter ${filter}`);
       px[y * stride + x] = (line[x] + predictor) & 0xff;
     }
@@ -88,10 +101,19 @@ export function decodePng(png: Buffer): Rgba {
 
 /** Unfiltered 8-bit pixels of `colour` type as RGBA (§11.2.2, §11.3.2.1:
  *  tRNS gives a palette entry's alpha, or the one transparent grey or RGB). */
-function toRgba(px: Uint8Array, count: number, colour: number, palette: Buffer | null, trns: Buffer | null): Uint8Array {
+function toRgba(
+  px: Uint8Array,
+  count: number,
+  colour: number,
+  palette: Buffer | null,
+  trns: Buffer | null
+): Uint8Array {
   const out = new Uint8Array(count * 4);
   const clearGrey = colour === 0 && trns && trns.length >= 2 ? trns.readUInt16BE(0) : -1;
-  const clearRgb = colour === 2 && trns && trns.length >= 6 ? [trns.readUInt16BE(0), trns.readUInt16BE(2), trns.readUInt16BE(4)] : null;
+  const clearRgb =
+    colour === 2 && trns && trns.length >= 6
+      ? [trns.readUInt16BE(0), trns.readUInt16BE(2), trns.readUInt16BE(4)]
+      : null;
   for (let i = 0; i < count; i++) {
     let r: number, g: number, b: number, a: number;
     if (colour === 0) {
@@ -105,7 +127,8 @@ function toRgba(px: Uint8Array, count: number, colour: number, palette: Buffer |
       a = clearRgb && r === clearRgb[0] && g === clearRgb[1] && b === clearRgb[2] ? 0 : 255;
     } else {
       const k = px[i];
-      if (!palette || k * 3 + 2 >= palette.length) throw new Error(`PNG palette index ${k} outside PLTE`);
+      if (!palette || k * 3 + 2 >= palette.length)
+        throw new Error(`PNG palette index ${k} outside PLTE`);
       [r, g, b] = [palette[k * 3], palette[k * 3 + 1], palette[k * 3 + 2]];
       a = trns && k < trns.length ? trns[k] : 255;
     }
@@ -143,8 +166,14 @@ export function encodePng(image: Rgba): Buffer {
   ihdr.set([8, 6, 0, 0, 0], 8);
   const stride = image.width * 4;
   const raw = Buffer.alloc((stride + 1) * image.height);
-  for (let y = 0; y < image.height; y++) raw.set(image.data.subarray(y * stride, (y + 1) * stride), y * (stride + 1) + 1);
-  return Buffer.concat([SIGNATURE, chunk("IHDR", ihdr), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
+  for (let y = 0; y < image.height; y++)
+    raw.set(image.data.subarray(y * stride, (y + 1) * stride), y * (stride + 1) + 1);
+  return Buffer.concat([
+    SIGNATURE,
+    chunk("IHDR", ihdr),
+    chunk("IDAT", deflateSync(raw)),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
 }
 
 /** `image` laid over an opaque `backdrop` colour ([r, g, b]), as the screen composites it. */
@@ -152,7 +181,8 @@ export function over(image: Rgba, backdrop: [number, number, number]): Rgba {
   const data = new Uint8Array(image.data.length);
   for (let i = 0; i < data.length; i += 4) {
     const alpha = image.data[i + 3] / 255;
-    for (let k = 0; k < 3; k++) data[i + k] = Math.round(image.data[i + k] * alpha + backdrop[k] * (1 - alpha));
+    for (let k = 0; k < 3; k++)
+      data[i + k] = Math.round(image.data[i + k] * alpha + backdrop[k] * (1 - alpha));
     data[i + 3] = 255;
   }
   return { width: image.width, height: image.height, data };

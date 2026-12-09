@@ -5,7 +5,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-const { labelInName } = await import(new URL("../../e2e/app/label_in_name.ts", import.meta.url).href);
+const { labelInName } = await import(
+  new URL("../../e2e/app/label_in_name.ts", import.meta.url).href
+);
 
 test("a name led by the shown words meets 2.5.3 and its best practice", () => {
   // Onyx's, SpaceCowboy's and Total Chaos's Logo (served by rekindle-skin menu_names).

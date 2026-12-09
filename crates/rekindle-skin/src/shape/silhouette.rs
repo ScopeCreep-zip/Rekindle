@@ -266,6 +266,8 @@ pub fn silhouette(
     height: u32,
     scale: u32,
 ) -> Result<Vec<Rect>, ShapeError> {
+    #[cfg(test)]
+    crate::work::add(&crate::work::SILHOUETTES, 1);
     check_masks(layout, masks)?;
     let runs_of: Vec<Vec<Vec<(u32, u32)>>> = masks
         .iter()

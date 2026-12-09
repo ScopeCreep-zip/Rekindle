@@ -18,9 +18,16 @@ type Rgba = [number, number, number, number];
 /** A computed colour (`rgb()`, `rgba()` or `color(srgb …)`), channels 0-1. */
 function parse(css: string): Rgba {
   const srgb = css.match(/^color\(srgb ([\d.e-]+) ([\d.e-]+) ([\d.e-]+)(?: \/ ([\d.e-]+))?\)$/);
-  if (srgb) return [Number(srgb[1]), Number(srgb[2]), Number(srgb[3]), srgb[4] ? Number(srgb[4]) : 1];
+  if (srgb)
+    return [Number(srgb[1]), Number(srgb[2]), Number(srgb[3]), srgb[4] ? Number(srgb[4]) : 1];
   const rgb = css.match(/^rgba?\(([\d.]+), ([\d.]+), ([\d.]+)(?:, ([\d.]+))?\)$/);
-  if (rgb) return [Number(rgb[1]) / 255, Number(rgb[2]) / 255, Number(rgb[3]) / 255, rgb[4] ? Number(rgb[4]) : 1];
+  if (rgb)
+    return [
+      Number(rgb[1]) / 255,
+      Number(rgb[2]) / 255,
+      Number(rgb[3]) / 255,
+      rgb[4] ? Number(rgb[4]) : 1,
+    ];
   throw new Error(`unparsed colour ${css}`);
 }
 
@@ -72,18 +79,24 @@ describe("every select reads under every built-in skin", function () {
       await applySkin(browser, me, pack.name);
       await (await byText(browser, ".form-tab", "Application")).click();
       await shown(browser, "select.form-select");
-      const { base, painted } = (await browser.execute(PAINTED)) as { base: string; painted: Painted[] };
+      const { base, painted } = (await browser.execute(PAINTED)) as {
+        base: string;
+        painted: Painted[];
+      };
       expect(base === "dark" || base === "light").toBe(true);
       const selects = painted.filter((p) => !p.what.includes(" option "));
       expect(selects.length).toBeGreaterThan(0);
       const wrong: string[] = [];
       for (const p of painted) {
-        if (p.appearance !== "none") wrong.push(`${p.what}: appearance ${p.appearance}, not skin-drawn`);
-        if (p.scheme !== base) wrong.push(`${p.what}: color-scheme ${p.scheme}, the skin's base is ${base}`);
+        if (p.appearance !== "none")
+          wrong.push(`${p.what}: appearance ${p.appearance}, not skin-drawn`);
+        if (p.scheme !== base)
+          wrong.push(`${p.what}: color-scheme ${p.scheme}, the skin's base is ${base}`);
         const bg = parse(p.background);
         if (bg[3] !== 1) wrong.push(`${p.what}: ground ${p.background} is not opaque`);
         const ratio = contrast(parse(p.color), bg);
-        if (ratio < 4.5) wrong.push(`${p.what}: ${p.color} on ${p.background} is ${ratio.toFixed(2)}:1`);
+        if (ratio < 4.5)
+          wrong.push(`${p.what}: ${p.color} on ${p.background} is ${ratio.toFixed(2)}:1`);
       }
       expect(wrong).toEqual([]);
     });

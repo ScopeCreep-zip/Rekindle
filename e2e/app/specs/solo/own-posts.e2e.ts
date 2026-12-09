@@ -7,16 +7,30 @@
 
 import { browser, expect } from "@wdio/globals";
 import { sleep } from "../../../walk/helpers.ts";
-import { createCommunity, createIdentity, createTextChannel, newUser, openCommunity, postMessage, selectChannel } from "../../journeys.ts";
+import {
+  createCommunity,
+  createIdentity,
+  createTextChannel,
+  newUser,
+  openCommunity,
+  postMessage,
+  selectChannel,
+} from "../../journeys.ts";
 
-const POSTS = ["First post, nobody here yet.", "Second post, still alone.", "Third post, for the record."];
+const POSTS = [
+  "First post, nobody here yet.",
+  "Second post, still alone.",
+  "Third post, for the record.",
+];
 
 /** How many of the channel's rows show `text`. */
 async function rowsWith(text: string): Promise<number> {
   return (await browser.execute(
     (t: string) =>
-      Array.from(document.querySelectorAll(".community-main .chat-message")).filter((m) => (m.textContent ?? "").includes(t)).length,
-    text,
+      Array.from(document.querySelectorAll(".community-main .chat-message")).filter((m) =>
+        (m.textContent ?? "").includes(t)
+      ).length,
+    text
   )) as number;
 }
 

@@ -3,38 +3,80 @@
 
 import { expect } from "@wdio/globals";
 import type { Browser } from "webdriverio";
-import { CHANNEL_COMPOSER, NET_WAIT_MS, byText, doubleClick, gone, present, press, resolveIntent, shown, switchTo, typeAndSend, typeInto, untilPublished, communityWindowLabel, waitForHandle, waitUntil } from "../walk/helpers.ts";
-import { BUDDY, LOGIN, closeModal, inBuddy, menu, openAddFriend, setValue, submitJoin, underTree } from "../walk/nav.ts";
-import { servedSkinShown, showSkinView, skinViewShown } from "./journeys_skins.ts";
+import {
+  byText,
+  CHANNEL_COMPOSER,
+  communityWindowLabel,
+  doubleClick,
+  gone,
+  NET_WAIT_MS,
+  present,
+  press,
+  resolveIntent,
+  shown,
+  switchTo,
+  typeAndSend,
+  typeInto,
+  untilPublished,
+  waitForHandle,
+  waitUntil,
+} from "../walk/helpers.ts";
+import {
+  BUDDY,
+  closeModal,
+  inBuddy,
+  LOGIN,
+  menu,
+  openAddFriend,
+  setValue,
+  submitJoin,
+  underTree,
+} from "../walk/nav.ts";
 import { autoAwayOff } from "./auto_away.ts";
 import { communityListed } from "./community_rows.ts";
+import { formSubmit, reviewThenGone, submitModal } from "./journeys_modal.ts";
+import { whenConnected } from "./journeys_network.ts";
+import { servedSkinShown, showSkinView, skinViewShown } from "./journeys_skins.ts";
 import type { User } from "./user.ts";
 
-export { type User, newUser } from "./user.ts";
+export { whenSettled } from "./journeys_network.ts";
 export * from "./journeys_skins.ts";
+export { newUser, type User } from "./user.ts";
 
 /**
  * Create `user` on a first-run app: the Host makes the keys, vault and
  * database, Create waits for the Veilid node, and the buddy list opens
  * under the new name. Auto-away is then turned off unless `keepAutoAway`.
  */
-export async function createIdentity(b: Browser, user: User, opts: { keepAutoAway?: boolean } = {}): Promise<void> {
+export async function createIdentity(
+  b: Browser,
+  user: User,
+  opts: { keepAutoAway?: boolean } = {}
+): Promise<void> {
   await switchTo(b, LOGIN, NET_WAIT_MS);
   // First run opens the create form without the account picker
   // (LoginWindow.tsx); the button is there only once identities exist.
   const create = await b.$(".account-create-btn");
   if (await create.isDisplayed()) await create.click();
-  await typeInto(await shown(b, 'input[placeholder="Display Name (optional)"]', NET_WAIT_MS), user.displayName);
+  await typeInto(
+    await shown(b, 'input[placeholder="Display Name (optional)"]', NET_WAIT_MS),
+    user.displayName
+  );
   await typeInto(await shown(b, 'form.login-container input[type="password"]'), user.passphrase);
   const submit = await b.$('form.login-container button[type="submit"]');
-  await submit.waitForEnabled({ timeout: NET_WAIT_MS, timeoutMsg: "Create Identity stayed disabled (Connecting…)" });
+  await submit.waitForEnabled({
+    timeout: NET_WAIT_MS,
+    timeoutMsg: "Create Identity stayed disabled (Connecting…)",
+  });
   await submit.click();
   await resolveIntent(b, { passphrase: user.passphrase });
   await waitForHandle(b, (h) => h === BUDDY, NET_WAIT_MS);
   await inBuddy(b);
   // The name renders before the store hydrates ("Unknown" first, then the
   // name): the tree's name field, or the app's own bar.
-  const name = (await underTree(b)) ? '[data-skin-role="nameField"] .skin-name-text' : ".identity-bar-name";
+  const name = (await underTree(b))
+    ? '[data-skin-role="nameField"] .skin-name-text'
+    : ".identity-bar-name";
   await expect(b.$(name)).toHaveText(expect.stringContaining(user.displayName), { wait: 10_000 });
   // The auto-away spec (AA1) keeps it on, to watch it fire and be turned off.
   if (!opts.keepAutoAway) await autoAwayOff(b, user);
@@ -60,22 +102,37 @@ export async function friendCode(b: Browser): Promise<string> {
   try {
     code = (await (await shown(b, "output.sec-friend-code-url", NET_WAIT_MS)).getText()).trim();
   } catch (err) {
-    const status = await b.execute(() => document.querySelector(".add-friend-section .add-friend-code-status")?.textContent?.trim() ?? "");
-    throw new Error(`the Public Key tab showed no friend code${status ? `: "${status}"` : ""} (${err instanceof Error ? err.message : String(err)})`);
+    const status = await b.execute(
+      () =>
+        document
+          .querySelector(".add-friend-section .add-friend-code-status")
+          ?.textContent?.trim() ?? ""
+    );
+    throw new Error(
+      `the Public Key tab showed no friend code${status ? `: "${status}"` : ""} (${err instanceof Error ? err.message : String(err)})`
+    );
   }
   await closeAddFriend(b);
   return code;
 }
 
 /** `from` sends a friend request with `message` to the holder of `code`. */
-export async function requestFriend(b: Browser, from: User, code: string, message: string): Promise<void> {
+export async function requestFriend(
+  b: Browser,
+  from: User,
+  code: string,
+  message: string
+): Promise<void> {
   await inBuddy(b);
   await openAddFriend(b);
   await (await byText(b, ".form-tab", "Public Key")).click();
   await typeInto(await shown(b, 'input[aria-label="Friend code"]'), code);
   await typeInto(await shown(b, 'input[aria-label="Message (optional)"]'), message);
   const submit = await formSubmit(b, 'input[aria-label="Friend code"]');
-  await submit.waitForEnabled({ timeout: NET_WAIT_MS, timeoutMsg: "Send Friend Request stayed disabled" });
+  await submit.waitForEnabled({
+    timeout: NET_WAIT_MS,
+    timeoutMsg: "Send Friend Request stayed disabled",
+  });
   await submit.click();
   await resolveIntent(b, { passphrase: from.passphrase });
   // The send is held, the button disabled and the form saying "Publishing
@@ -99,7 +156,9 @@ export async function acceptRequest(b: Browser, user: User, message: string): Pr
   // wait for the review and require it committed. The 3 s default let a
   // review that came up later return "none" and stay open (r27 friend-dm,
   // Bob's Accept review unticked, Alice never listed).
-  expect(await resolveIntent(b, { passphrase: user.passphrase, appearMs: NET_WAIT_MS })).toBe("committed");
+  expect(await resolveIntent(b, { passphrase: user.passphrase, appearMs: NET_WAIT_MS })).toBe(
+    "committed"
+  );
 }
 
 /**
@@ -131,7 +190,10 @@ export async function communitiesView(b: Browser): Promise<void> {
  * accepted. Matching any row with the name passed while the request was
  * still pending (Linux shots, 2026-11-23).
  */
-export async function friendRow(b: Browser, name: string): Promise<Awaited<ReturnType<Browser["$"]>>> {
+export async function friendRow(
+  b: Browser,
+  name: string
+): Promise<Awaited<ReturnType<Browser["$"]>>> {
   await inBuddy(b);
   await friendsView(b);
   let found: Awaited<ReturnType<Browser["$"]>> | undefined;
@@ -140,7 +202,10 @@ export async function friendRow(b: Browser, name: string): Promise<Awaited<Retur
       for (const row of await b.$$(".buddy-item")) {
         if (!(await row.isDisplayed().catch(() => false))) continue;
         if (!(await row.getText().catch(() => "")).includes(name)) continue;
-        const pending = (await b.execute((el: HTMLElement) => el.closest(".buddy-group-pending") !== null, row as unknown as HTMLElement)) as boolean;
+        const pending = (await b.execute(
+          (el: HTMLElement) => el.closest(".buddy-group-pending") !== null,
+          row as unknown as HTMLElement
+        )) as boolean;
         if (pending) continue;
         found = row;
         return true;
@@ -148,7 +213,7 @@ export async function friendRow(b: Browser, name: string): Promise<Awaited<Retur
       return false;
     },
     NET_WAIT_MS,
-    `${name} was never listed as a friend (outside Awaiting Response)`,
+    `${name} was never listed as a friend (outside Awaiting Response)`
   );
   if (!found) throw new Error(`${name}: no friend row`);
   return found;
@@ -158,7 +223,9 @@ export async function friendRow(b: Browser, name: string): Promise<Awaited<Retur
 export async function openChat(b: Browser, name: string): Promise<void> {
   const before = await b.getWindowHandles();
   await doubleClick(b, await friendRow(b, name));
-  await b.switchToWindow(await waitForHandle(b, (h) => h.startsWith("chat-") && !before.includes(h), NET_WAIT_MS));
+  await b.switchToWindow(
+    await waitForHandle(b, (h) => h.startsWith("chat-") && !before.includes(h), NET_WAIT_MS)
+  );
   await shown(b, ".message-input-field", NET_WAIT_MS);
 }
 
@@ -167,107 +234,10 @@ export async function seesMessage(b: Browser, who: User, text: string): Promise<
   try {
     await byText(b, ".chat-message", text, NET_WAIT_MS);
   } catch (err) {
-    throw new Error(`${who.displayName}'s chat window: ${err instanceof Error ? err.message : String(err)}`);
+    throw new Error(
+      `${who.displayName}'s chat window: ${err instanceof Error ? err.message : String(err)}`
+    );
   }
-}
-
-/**
- * The Host accepts writes: a DHT write may land. Read from the Host's own
- * network state (`get_network_status`: attached, public internet ready, and
- * its lifecycle's `canWrite`), never inferred from text a window draws (our
- * presence can read Away or Appear Offline while attached or detached).
- */
-async function whenConnected(b: Browser): Promise<void> {
-  await inBuddy(b);
-  let last = "";
-  await waitUntil(
-    async () => {
-      const s = (await b.execute(async () => {
-        const w = window as unknown as { __TAURI_INTERNALS__?: { invoke: (cmd: string) => Promise<unknown> } };
-        return (await w.__TAURI_INTERNALS__!.invoke("get_network_status")) as { isAttached: boolean; publicInternetReady: boolean; canWrite: boolean };
-      })) as { isAttached: boolean; publicInternetReady: boolean; canWrite: boolean };
-      last = JSON.stringify(s);
-      return s.isAttached && s.publicInternetReady && s.canWrite;
-    },
-    NET_WAIT_MS,
-    "",
-  ).catch(() => {
-    throw new Error(`the Host never accepted writes (network status: ${last})`);
-  });
-}
-
-/**
- * The settled state a window's shot claims (lead, default-windows): the Host
- * accepts writes (as `whenConnected`) and our general route is available, so
- * the status field reads no "No Route" (`network.store.ts` networkLabel).
- * Read from `get_network_status`, never from the drawn words.
- */
-export async function whenSettled(b: Browser): Promise<void> {
-  await inBuddy(b);
-  let last = "";
-  await waitUntil(
-    async () => {
-      const s = (await b.execute(async () => {
-        const w = window as unknown as { __TAURI_INTERNALS__?: { invoke: (cmd: string) => Promise<unknown> } };
-        return (await w.__TAURI_INTERNALS__!.invoke("get_network_status")) as { isAttached: boolean; publicInternetReady: boolean; canWrite: boolean; generalRoute: string };
-      })) as { isAttached: boolean; publicInternetReady: boolean; canWrite: boolean; generalRoute: string };
-      last = JSON.stringify(s);
-      return s.isAttached && s.publicInternetReady && s.canWrite && s.generalRoute === "available";
-    },
-    NET_WAIT_MS,
-    "",
-  ).catch(() => {
-    throw new Error(`the Host never settled with a general route (network status: ${last})`);
-  });
-}
-
-/**
- * After a submit: the U1 review (ADR 0019) appears, then is committed, or
- * the form closes with none. The review can take seconds to appear on a
- * busy node (layout run 3: the 7th community's review came after the 3 s
- * the walk allowed and stayed uncommitted), so this waits for whichever
- * comes first, up to the network bound.
- */
-async function reviewThenGone(b: Browser, user: User, input: string): Promise<void> {
-  let review = false;
-  await waitUntil(
-    async () => (review = await (await b.$(".intent-dialog")).isDisplayed().catch(() => false)) || !(await present(b, input)),
-    NET_WAIT_MS,
-    `neither a review nor the form closing after submit (${input})`,
-  );
-  if (review) await resolveIntent(b, { passphrase: user.passphrase });
-  await gone(b, input, NET_WAIT_MS);
-}
-
-/**
- * The submit of the dialog form holding `input`. Another dialog can be open
- * over or under this one (the intent review is a `.modal-container` with
- * its own submit), and webdriverio's `$` refuses a selector matching two
- * (Linux, ddfc1e70b: StrictSelectorError in New Group).
- */
-async function formSubmit(b: Browser, input: string): Promise<Awaited<ReturnType<Browser["$"]>>> {
-  let submit: Awaited<ReturnType<Browser["$"]>> | undefined;
-  await waitUntil(
-    async () => {
-      for (const candidate of await b.$$('.modal-container button[type="submit"]')) {
-        const owns = await b.execute((btn: HTMLButtonElement, sel: string) => Boolean(btn.form?.querySelector(sel)), candidate as unknown as HTMLButtonElement, input);
-        if (owns) submit = candidate;
-      }
-      return submit !== undefined;
-    },
-    NET_WAIT_MS,
-    `no dialog submit whose form holds ${input}`,
-  );
-  if (!submit) throw new Error(`no dialog submit whose form holds ${input}`);
-  return submit;
-}
-
-/** Submit the open modal's form (Create waits for "Connected", CreateCommunityModal.tsx) and resolve its review. */
-async function submitModal(b: Browser, user: User, input: string): Promise<void> {
-  const submit = await formSubmit(b, input);
-  await submit.waitForEnabled({ timeout: NET_WAIT_MS, timeoutMsg: "the form's submit stayed disabled" });
-  await submit.click();
-  await reviewThenGone(b, user, input);
 }
 
 /** `user` creates community `name` from the buddy list's Communities tab, and it is listed. */
@@ -323,8 +293,11 @@ export async function openCommunity(b: Browser, name: string): Promise<void> {
 /** How many channel rows in the open community window show `name`. */
 export async function channelCount(b: Browser, name: string): Promise<number> {
   return (await b.execute(
-    (n: string) => Array.from(document.querySelectorAll(".channel-item")).filter((r) => (r.textContent ?? "").includes(n)).length,
-    name.slice(0, 24),
+    (n: string) =>
+      Array.from(document.querySelectorAll(".channel-item")).filter((r) =>
+        (r.textContent ?? "").includes(n)
+      ).length,
+    name.slice(0, 24)
   )) as number;
 }
 
@@ -338,7 +311,11 @@ export async function createTextChannel(b: Browser, user: User, name: string): P
   await (await shown(b, '[title="Create Channel"]')).click();
   await typeInto(await shown(b, 'input[placeholder="Channel name..."]'), name);
   await submitModal(b, user, 'input[placeholder="Channel name..."]');
-  await waitUntil(async () => (await channelCount(b, name)) === before + 1, NET_WAIT_MS, `#${name.slice(0, 24)} was never added (still ${before} rows)`);
+  await waitUntil(
+    async () => (await channelCount(b, name)) === before + 1,
+    NET_WAIT_MS,
+    `#${name.slice(0, 24)} was never added (still ${before} rows)`
+  );
 }
 
 /**
@@ -354,9 +331,10 @@ export async function setCommunityName(b: Browser, user: User, name: string): Pr
   await (await shown(b, ".my-name-section button[type=submit]")).click();
   await resolveIntent(b, { passphrase: user.passphrase, appearMs: 1500 });
   await waitUntil(
-    async () => ((await (await b.$("#my-name-hint")).getText().catch(() => "")) ?? "").includes(name),
+    async () =>
+      ((await (await b.$("#my-name-hint")).getText().catch(() => "")) ?? "").includes(name),
     NET_WAIT_MS,
-    `the community name never became ${name}`,
+    `the community name never became ${name}`
   );
   await closeModal(b);
 }
@@ -372,28 +350,40 @@ export async function setLocationSharing(b: Browser, user: User, share: boolean)
   // The location choice's own field: Privacy holds three selects (location,
   // activity, last seen), and an ambiguous selector fails WebdriverIO's
   // strict mode.
-  const select = '//div[contains(@class,"modal-container")]//div[contains(@class,"form-field")][.//label[contains(.,"Share which channel")]]//select';
+  const select =
+    '//div[contains(@class,"modal-container")]//div[contains(@class,"form-field")][.//label[contains(.,"Share which channel")]]//select';
   const value = share ? "members" : "none";
-  await (await shown(b, select)).waitForEnabled({ timeout: NET_WAIT_MS, timeoutMsg: "the location choice stayed disabled" });
+  await (await shown(b, select)).waitForEnabled({
+    timeout: NET_WAIT_MS,
+    timeoutMsg: "the location choice stayed disabled",
+  });
   if ((await (await b.$(select)).getValue()) !== value) {
     await setValue(b, select, value);
     // A presence-sharing change is reviewed (IntentKind::SetPresencePolicy,
     // trust-changing): wait for its review and require it committed; the
     // select stays disabled until the Host answers (PrivacyTab saving), and
     // a 1.5 s wait left the review unanswered (Linux, c18558272).
-    expect(await resolveIntent(b, { passphrase: user.passphrase, appearMs: NET_WAIT_MS })).toBe("committed");
+    expect(await resolveIntent(b, { passphrase: user.passphrase, appearMs: NET_WAIT_MS })).toBe(
+      "committed"
+    );
   }
   await waitUntil(
-    async () => (await (await b.$(select)).getValue()) === value && (await (await b.$(select)).isEnabled()),
+    async () =>
+      (await (await b.$(select)).getValue()) === value && (await (await b.$(select)).isEnabled()),
     NET_WAIT_MS,
-    `location sharing never read back ${value}`,
+    `location sharing never read back ${value}`
   );
   await closeModal(b);
 }
 
 /** A status as one's own status line names it (StatusPicker's labels), as a
  *  value; "Appear Offline" is what others see as offline. */
-const OWN_STATUS: Record<string, string> = { Online: "online", Away: "away", Busy: "busy", "Appear Offline": "offline" };
+const OWN_STATUS: Record<string, string> = {
+  Online: "online",
+  Away: "away",
+  Busy: "busy",
+  "Appear Offline": "offline",
+};
 
 /** A status dot's accessible name (StatusDot.tsx "Status: <label>"), as the same value. */
 export const DOT_STATUS: Record<string, string> = {
@@ -417,7 +407,7 @@ export async function ownStatusValue(b: Browser): Promise<string> {
     () =>
       document.querySelector(".status-picker .buddy-name")?.textContent?.trim() ||
       document.querySelector<HTMLInputElement>(".skin-status-edit")?.placeholder?.trim() ||
-      "",
+      ""
   )) as string;
   await b.switchToWindow(here);
   return OWN_STATUS[label] ?? `unread "${label}"`;
@@ -427,9 +417,10 @@ export async function ownStatusValue(b: Browser): Promise<string> {
 export async function selectChannel(b: Browser, name: string): Promise<void> {
   await (await byText(b, ".channel-item", name.slice(0, 24), NET_WAIT_MS)).click();
   await waitUntil(
-    async () => (await (await b.$(".community-channel-header-name")).getText()).startsWith(name.slice(0, 16)),
+    async () =>
+      (await (await b.$(".community-channel-header-name")).getText()).startsWith(name.slice(0, 16)),
     NET_WAIT_MS,
-    `the channel header did not name ${name.slice(0, 24)}`,
+    `the channel header did not name ${name.slice(0, 24)}`
   );
 }
 
@@ -441,7 +432,12 @@ export async function postMessage(b: Browser, user: User, text: string): Promise
 }
 
 /** `user` creates group `name` with the friends whose names start `members` (New Group, BottomActionBar). */
-export async function createGroup(b: Browser, user: User, name: string, members: string[]): Promise<void> {
+export async function createGroup(
+  b: Browser,
+  user: User,
+  name: string,
+  members: string[]
+): Promise<void> {
   await inBuddy(b);
   if (await underTree(b)) {
     await menu(b, "Rekindle", "New Group…");
@@ -458,23 +454,43 @@ export async function createGroup(b: Browser, user: User, name: string, members:
     let state = { found: false, disabled: true, reason: "" };
     await waitUntil(
       async () => {
-        state = (await b.execute((n: string) => {
-          const opt = Array.from(document.querySelectorAll("label.group-dm-picker-option")).find((l) => (l.querySelector(".buddy-name")?.textContent ?? "").includes(n));
-          const box = opt?.querySelector<HTMLInputElement>("input[type=checkbox]");
-          return { found: !!box, disabled: box?.disabled ?? true, reason: (opt?.querySelector(".group-dm-picker-reason")?.textContent ?? "").trim() };
-        }, m.slice(0, 24))) as typeof state;
+        state = (await b.execute(
+          (n: string) => {
+            const opt = Array.from(document.querySelectorAll("label.group-dm-picker-option")).find(
+              (l) => (l.querySelector(".buddy-name")?.textContent ?? "").includes(n)
+            );
+            const box = opt?.querySelector<HTMLInputElement>("input[type=checkbox]");
+            return {
+              found: !!box,
+              disabled: box?.disabled ?? true,
+              reason: (opt?.querySelector(".group-dm-picker-reason")?.textContent ?? "").trim(),
+            };
+          },
+          m.slice(0, 24)
+        )) as typeof state;
         return state.found && !state.disabled;
       },
       NET_WAIT_MS * 2,
-      "",
+      ""
     ).catch(() => {
-      throw new Error(state.found ? `${m} never became eligible for the group (the Host says: ${state.reason || "no reason"})` : `${m} is not in the New Group picker`);
+      throw new Error(
+        state.found
+          ? `${m} never became eligible for the group (the Host says: ${state.reason || "no reason"})`
+          : `${m} is not in the New Group picker`
+      );
     });
     await (await byText(b, "label.group-dm-picker-option", m.slice(0, 24))).click();
     await waitUntil(
-      async () => (await b.execute((n: string) => Array.from(document.querySelectorAll("label.group-dm-picker-option")).find((l) => (l.querySelector(".buddy-name")?.textContent ?? "").includes(n))?.querySelector<HTMLInputElement>("input[type=checkbox]")?.checked ?? false, m.slice(0, 24))) as boolean,
+      async () =>
+        (await b.execute(
+          (n: string) =>
+            Array.from(document.querySelectorAll("label.group-dm-picker-option"))
+              .find((l) => (l.querySelector(".buddy-name")?.textContent ?? "").includes(n))
+              ?.querySelector<HTMLInputElement>("input[type=checkbox]")?.checked ?? false,
+          m.slice(0, 24)
+        )) as boolean,
       NET_WAIT_MS,
-      `${m} was not ticked in the New Group picker`,
+      `${m} was not ticked in the New Group picker`
     );
   }
   await submitModal(b, user, "#new-group-name");
@@ -486,7 +502,9 @@ export async function openGroup(b: Browser, name: string): Promise<void> {
   await friendsView(b);
   const before = await b.getWindowHandles();
   await doubleClick(b, await byText(b, ".group-dm-row", name.slice(0, 24), NET_WAIT_MS));
-  await b.switchToWindow(await waitForHandle(b, (h) => h.startsWith("chat-g") && !before.includes(h), NET_WAIT_MS));
+  await b.switchToWindow(
+    await waitForHandle(b, (h) => h.startsWith("chat-g") && !before.includes(h), NET_WAIT_MS)
+  );
   await shown(b, ".message-input-field", NET_WAIT_MS);
 }
 
@@ -514,11 +532,16 @@ export async function createInvite(b: Browser, user: User, uses: number): Promis
   await setValue(b, ".invite-create-form .invite-max-uses select", String(choice));
   await (await byText(b, ".modal-container .form-btn-primary", "Create")).click();
   await resolveIntent(b, { passphrase: user.passphrase, appearMs: 3000 });
-  await waitUntil(async () => (await b.$$(".invite-link-display")).length > before, NET_WAIT_MS, "no new invite link shown");
+  await waitUntil(
+    async () => (await b.$$(".invite-link-display")).length > before,
+    NET_WAIT_MS,
+    "no new invite link shown"
+  );
   // The link is the read-only input's value (InvitesTab.tsx).
   const links = await b.$$(".invite-link-display input");
   const link = (await links[links.length - 1].getValue()).trim();
-  if (!link.startsWith("rekindle://invite/")) throw new Error(`the new invite shows no link: "${link.slice(0, 40)}"`);
+  if (!link.startsWith("rekindle://invite/"))
+    throw new Error(`the new invite shows no link: "${link.slice(0, 40)}"`);
   await (await shown(b, ".modal-container .modal-close-btn")).click();
   await gone(b, ".modal-container");
   return link;
@@ -529,7 +552,12 @@ export async function createInvite(b: Browser, user: User, uses: number): Promis
  * Community, JoinCommunityModal.tsx; a refusal fails with the Host's
  * reason, `submitJoin`), and community `name` is listed.
  */
-export async function joinCommunity(b: Browser, user: User, link: string, name: string): Promise<void> {
+export async function joinCommunity(
+  b: Browser,
+  user: User,
+  link: string,
+  name: string
+): Promise<void> {
   await whenConnected(b);
   await communitiesTab(b);
   if (await underTree(b)) await menu(b, "Rekindle", "Join Community…");
@@ -546,9 +574,10 @@ export async function logOut(b: Browser, user: User): Promise<void> {
   await resolveIntent(b, { passphrase: user.passphrase });
   await switchTo(b, LOGIN, NET_WAIT_MS);
   await waitUntil(
-    async () => (await (await shown(b, ".lock-name", NET_WAIT_MS)).getText()).trim() === user.displayName,
+    async () =>
+      (await (await shown(b, ".lock-name", NET_WAIT_MS)).getText()).trim() === user.displayName,
     NET_WAIT_MS,
-    `the unlock screen does not name ${user.displayName}`,
+    `the unlock screen does not name ${user.displayName}`
   );
 }
 
@@ -557,7 +586,10 @@ export async function unlock(b: Browser, user: User): Promise<void> {
   await switchTo(b, LOGIN, NET_WAIT_MS);
   await typeInto(await shown(b, 'form.login-container input[type="password"]'), user.passphrase);
   const submit = await b.$('form.login-container button[type="submit"]');
-  await submit.waitForEnabled({ timeout: NET_WAIT_MS, timeoutMsg: "Unlock stayed disabled (Connecting…)" });
+  await submit.waitForEnabled({
+    timeout: NET_WAIT_MS,
+    timeoutMsg: "Unlock stayed disabled (Connecting…)",
+  });
   await submit.click();
   await resolveIntent(b, { passphrase: user.passphrase, appearMs: 1500 });
   await inBuddy(b);

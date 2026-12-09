@@ -6,9 +6,23 @@
 // may be "Members — 0", and it settles on "Members — 1" with Ari's row.
 
 import { browser, expect } from "@wdio/globals";
-import { NET_WAIT_MS, byText, communityWindowLabel, doubleClick, shown, switchTo, waitUntil } from "../../../walk/helpers.ts";
+import {
+  byText,
+  communityWindowLabel,
+  doubleClick,
+  NET_WAIT_MS,
+  shown,
+  switchTo,
+  waitUntil,
+} from "../../../walk/helpers.ts";
 import { inBuddy } from "../../../walk/nav.ts";
-import { communitiesTab, createCommunity, createIdentity, newUser, type User } from "../../journeys.ts";
+import {
+  communitiesTab,
+  createCommunity,
+  createIdentity,
+  newUser,
+  type User,
+} from "../../journeys.ts";
 import { shot } from "../../shots.ts";
 
 const COMMUNITY = `Known Hall ${Date.now() % 100000}`;
@@ -23,13 +37,17 @@ describe("the member panel never claims 0 members for a community we're in", fun
     await inBuddy(browser);
     const label = await communityWindowLabel(browser, COMMUNITY);
     await communitiesTab(browser);
-    await doubleClick(browser, await byText(browser, ".community-item", COMMUNITY.slice(0, 24), NET_WAIT_MS));
+    await doubleClick(
+      browser,
+      await byText(browser, ".community-item", COMMUNITY.slice(0, 24), NET_WAIT_MS)
+    );
     await switchTo(browser, label, NET_WAIT_MS);
     // Every header the panel shows from here, in order.
     await browser.execute(() => {
       const seen: string[] = [];
       (window as unknown as { __headers: string[] }).__headers = seen;
-      const read = (): string => document.querySelector(".member-list-header")?.textContent?.trim() ?? "";
+      const read = (): string =>
+        document.querySelector(".member-list-header")?.textContent?.trim() ?? "";
       let last = read();
       if (last) seen.push(last);
       new MutationObserver(() => {
@@ -40,12 +58,16 @@ describe("the member panel never claims 0 members for a community we're in", fun
     });
     await shown(browser, ".member-list-header", NET_WAIT_MS);
     await waitUntil(
-      async () => (await (await browser.$(".member-list-header")).getText()).trim().toLowerCase() === "members — 1",
+      async () =>
+        (await (await browser.$(".member-list-header")).getText()).trim().toLowerCase() ===
+        "members — 1",
       NET_WAIT_MS,
-      "the member panel never showed Members — 1",
+      "the member panel never showed Members — 1"
     );
-    await shown(browser, '.member-item[data-pseudonym]', NET_WAIT_MS);
-    const seen = (await browser.execute(() => (window as unknown as { __headers?: string[] }).__headers ?? [])) as string[];
+    await shown(browser, ".member-item[data-pseudonym]", NET_WAIT_MS);
+    const seen = (await browser.execute(
+      () => (window as unknown as { __headers?: string[] }).__headers ?? []
+    )) as string[];
     console.log(`[known] headers shown: ${JSON.stringify(seen)}`);
     await shot("members-known");
     const zero = seen.filter((h) => /—\s*0$/.test(h));

@@ -10,24 +10,24 @@
 
 import { expect, multiRemoteBrowser } from "@wdio/globals";
 import type { Browser } from "webdriverio";
-import { NET_WAIT_MS, WAIT_MS, byText, waitUntil } from "../../../walk/helpers.ts";
+import { byText, NET_WAIT_MS, WAIT_MS, waitUntil } from "../../../walk/helpers.ts";
+import { consoleSeen, watchConsole } from "../../console.ts";
 import {
-  type User,
   channelCount,
-  DOT_STATUS,
   createCommunity,
   createIdentity,
   createInvite,
+  DOT_STATUS,
   joinCommunity,
   newUser,
   openCommunity,
   ownStatusValue,
   postMessage,
   selectChannel,
-  setLocationSharing,
   setCommunityName,
+  setLocationSharing,
+  type User,
 } from "../../journeys.ts";
-import { consoleSeen, watchConsole } from "../../console.ts";
 import { shot } from "../../shots.ts";
 
 /** How long a post may take to show in the other member's open channel. */
@@ -43,11 +43,14 @@ async function membersShow(b: Browser, name: string): Promise<void> {
   await waitUntil(
     async () =>
       (await b.execute(
-        (n: string) => Array.from(document.querySelectorAll(".member-item .member-name")).some((e) => (e.textContent ?? "").trim() === n),
-        name,
+        (n: string) =>
+          Array.from(document.querySelectorAll(".member-item .member-name")).some(
+            (e) => (e.textContent ?? "").trim() === n
+          ),
+        name
       )) as boolean,
     NET_WAIT_MS,
-    `the member list never showed ${name}`,
+    `the member list never showed ${name}`
   );
 }
 
@@ -63,7 +66,13 @@ async function membersShow(b: Browser, name: string): Promise<void> {
  * "1 member here" once both members share their locations with each other
  * (ChannelList.tsx membersHere: the count in words, never an unread number).
  */
-async function presenceRight(b: Browser, otherB: Browser, self: string, other: string, here: string | null = null): Promise<void> {
+async function presenceRight(
+  b: Browser,
+  otherB: Browser,
+  self: string,
+  other: string,
+  here: string | null = null
+): Promise<void> {
   let last = "";
   await waitUntil(
     async () => {
@@ -76,24 +85,35 @@ async function presenceRight(b: Browser, otherB: Browser, self: string, other: s
             const name = (el.querySelector(".member-name")?.textContent ?? "").trim();
             dots[name] = el.querySelector('[role="img"]')?.getAttribute("aria-label") ?? "";
           }
-          const row = Array.from(document.querySelectorAll(".channel-item")).find((r) => (r.querySelector(".channel-name")?.textContent ?? "").trim() === channel);
+          const row = Array.from(document.querySelectorAll(".channel-item")).find(
+            (r) => (r.querySelector(".channel-name")?.textContent ?? "").trim() === channel
+          );
           const badge = row?.querySelector(".channel-presence-badge");
-          const here = !row ? "no channel row" : badge ? (badge.getAttribute("title") ?? "no badge title") : null;
+          const here = !row
+            ? "no channel row"
+            : badge
+              ? (badge.getAttribute("title") ?? "no badge title")
+              : null;
           return { me: dots[me] ?? "no row", them: dots[them] ?? "no row", here };
         },
         self,
         other,
-        CHANNEL,
+        CHANNEL
       )) as { me: string; them: string; here: string | null };
       const faults: string[] = [];
-      if ((DOT_STATUS[seen.them] ?? seen.them) !== theirs) faults.push(`${other}'s row "${seen.them}", their own line ${theirs}`);
-      if ((DOT_STATUS[seen.me] ?? seen.me) !== mine) faults.push(`own row "${seen.me}", own line ${mine}`);
-      if (seen.here !== here) faults.push(`#${CHANNEL} badge: saw "${seen.here ?? "absent"}", expected "${here ?? "absent"}"`);
+      if ((DOT_STATUS[seen.them] ?? seen.them) !== theirs)
+        faults.push(`${other}'s row "${seen.them}", their own line ${theirs}`);
+      if ((DOT_STATUS[seen.me] ?? seen.me) !== mine)
+        faults.push(`own row "${seen.me}", own line ${mine}`);
+      if (seen.here !== here)
+        faults.push(
+          `#${CHANNEL} badge: saw "${seen.here ?? "absent"}", expected "${here ?? "absent"}"`
+        );
       last = faults.join("; ");
       return last === "";
     },
     NET_WAIT_MS,
-    `presence in ${self}'s community window`,
+    `presence in ${self}'s community window`
   ).catch(() => {
     throw new Error(`presence in ${self}'s community window: ${last}`);
   });
@@ -109,11 +129,15 @@ async function seesLive(b: Browser, text: string, sender: string): Promise<void>
   await waitUntil(
     async () =>
       (await b.execute(
-        (el: HTMLElement) => el.closest(".chat-message")?.querySelector(".chat-message-sender-other")?.textContent?.trim() ?? "",
-        message as unknown as HTMLElement,
+        (el: HTMLElement) =>
+          el
+            .closest(".chat-message")
+            ?.querySelector(".chat-message-sender-other")
+            ?.textContent?.trim() ?? "",
+        message as unknown as HTMLElement
       )) === sender,
     NET_WAIT_MS,
-    `"${text.slice(0, 24)}" never showed under ${sender}`,
+    `"${text.slice(0, 24)}" never showed under ${sender}`
   );
   // Viewing the channel marks it read (handleSelectChannel, and the Host's
   // count of a message in the viewed channel): the badge clears after that
@@ -122,7 +146,7 @@ async function seesLive(b: Browser, text: string, sender: string): Promise<void>
   await waitUntil(
     async () => !(await (await channel.$(".channel-unread-badge")).isExisting()),
     WAIT_MS,
-    `#${CHANNEL} still shows an unread badge while open`,
+    `#${CHANNEL} still shows an unread badge while open`
   );
   const seen = await consoleSeen(b);
   expect(seen).not.toBeNull();
@@ -137,10 +161,13 @@ async function opensWithHistory(b: Browser, text: string): Promise<void> {
     await selectChannel(b, CHANNEL);
     const shown = await byText(b, ".community-main .chat-message", text.slice(0, 40), WAIT_MS).then(
       () => true,
-      () => false,
+      () => false
     );
     if (shown) return;
-    if (Date.now() > deadline) throw new Error(`the channel's history never showed "${text}" in ${NET_WAIT_MS} ms of reopening`);
+    if (Date.now() > deadline)
+      throw new Error(
+        `the channel's history never showed "${text}" in ${NET_WAIT_MS} ms of reopening`
+      );
     await b.closeWindow();
   }
 }
@@ -163,7 +190,11 @@ describe("a community post reaches the other member live", () => {
     await openCommunity(a, COMMUNITY);
     // The genesis #general (origin.rs: every community starts with one), never
     // a second channel of the same name.
-    await waitUntil(async () => (await channelCount(a, CHANNEL)) === 1, NET_WAIT_MS, `the new community did not list one #${CHANNEL}`);
+    await waitUntil(
+      async () => (await channelCount(a, CHANNEL)) === 1,
+      NET_WAIT_MS,
+      `the new community did not list one #${CHANNEL}`
+    );
     await selectChannel(a, CHANNEL);
     // A post from before Bob joins, which his channel must show from its
     // history before any live post: then that load is over, and what follows
@@ -200,7 +231,12 @@ describe("a community post reaches the other member live", () => {
     const text = `live a→b ${Date.now()}`;
     await postMessage(multiRemoteBrowser.getInstance("alice"), alice, text);
     await seesLive(multiRemoteBrowser.getInstance("bob"), text, ALICE_NAME);
-    await presenceRight(multiRemoteBrowser.getInstance("bob"), multiRemoteBrowser.getInstance("alice"), BOB_NAME, ALICE_NAME);
+    await presenceRight(
+      multiRemoteBrowser.getInstance("bob"),
+      multiRemoteBrowser.getInstance("alice"),
+      BOB_NAME,
+      ALICE_NAME
+    );
     await shot("alice-post-at-bob");
   });
 
@@ -208,7 +244,12 @@ describe("a community post reaches the other member live", () => {
     const text = `live b→a ${Date.now()}`;
     await postMessage(multiRemoteBrowser.getInstance("bob"), bob, text);
     await seesLive(multiRemoteBrowser.getInstance("alice"), text, BOB_NAME);
-    await presenceRight(multiRemoteBrowser.getInstance("alice"), multiRemoteBrowser.getInstance("bob"), ALICE_NAME, BOB_NAME);
+    await presenceRight(
+      multiRemoteBrowser.getInstance("alice"),
+      multiRemoteBrowser.getInstance("bob"),
+      ALICE_NAME,
+      BOB_NAME
+    );
     await shot("bob-post-at-alice");
   });
 

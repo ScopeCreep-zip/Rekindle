@@ -9,11 +9,31 @@
 // Settings → Import.
 
 import { browser, expect } from "@wdio/globals";
-import { NET_WAIT_MS, WAIT_MS, byText, gone, press, resolveIntent, shown, switchTo, typeInto, waitUntil } from "../../../walk/helpers.ts";
+import {
+  byText,
+  gone,
+  NET_WAIT_MS,
+  press,
+  resolveIntent,
+  shown,
+  switchTo,
+  typeInto,
+  WAIT_MS,
+  waitUntil,
+} from "../../../walk/helpers.ts";
 import { BUDDY, openSettings, setValue } from "../../../walk/nav.ts";
 import { START_VOICE } from "../../chat_call_controls.ts";
 import { type Peer, startFleet, stopFleet } from "../../fleet.ts";
-import { createCommunity, createIdentity, importAndKeepSkin, newUser, openChat, openCommunity, skinShown, type User } from "../../journeys.ts";
+import {
+  createCommunity,
+  createIdentity,
+  importAndKeepSkin,
+  newUser,
+  openChat,
+  openCommunity,
+  skinShown,
+  type User,
+} from "../../journeys.ts";
 import { openOutgoingCallWindow, pressShowVoice } from "../../journeys_calls.ts";
 import { shot } from "../../shots.ts";
 import { SHOW_VOICE_PACK, showVoicePack } from "../../skin-pack.ts";
@@ -89,7 +109,11 @@ describe("Show Voice in a call and in a voice channel", function () {
       await c.click();
       break;
     }
-    await waitUntil(async () => (await selectedChannel()) !== VOICE, WAIT_MS, "the text channel never became selected");
+    await waitUntil(
+      async () => (await selectedChannel()) !== VOICE,
+      WAIT_MS,
+      "the text channel never became selected"
+    );
     await pressShowVoice(browser);
     await browser.switchToWindow(community);
     await waitUntil(

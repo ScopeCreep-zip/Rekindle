@@ -222,6 +222,8 @@ fn fit_in(
 /// target box and rule (see the module doc).
 #[must_use]
 pub fn targets(tree: &SkinTree, window: (i32, i32)) -> Vec<Laid> {
+    #[cfg(test)]
+    crate::work::add(&crate::work::TARGETS, 1);
     let apart = Apart::new(&tree.root);
     let boxes = tree.boxes(window.0, window.1);
     let live: Vec<(&SkinNode, [i32; 4])> = boxes

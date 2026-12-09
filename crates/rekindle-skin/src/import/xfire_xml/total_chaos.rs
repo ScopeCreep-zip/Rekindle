@@ -43,13 +43,9 @@ pub(crate) fn place(
     manifest: &mut SkinManifest,
     package: &Package<'_>,
 ) -> Result<Files, SkinError> {
-    if manifest.id != ID {
-        return Ok(Files::new());
-    }
-    let Some((_, pack)) = crate::builtin::find("builtin:total-chaos") else {
-        return Err(refuse("the registered Total Chaos archive"));
-    };
-    if !package.is_archive(pack.bytes) {
+    if !projects_layout(manifest, package)
+        .ok_or_else(|| refuse("the registered Total Chaos archive"))?
+    {
         return Ok(Files::new());
     }
     space_chat_caption(manifest);
@@ -120,6 +116,15 @@ fn space_chat_caption(manifest: &mut SkinManifest) {
             *offset = close + steps * stride;
         }
     }
+}
+
+/// Whether the archive takes the built-in layout projection.
+pub(crate) fn projects_layout(manifest: &SkinManifest, package: &Package<'_>) -> Option<bool> {
+    if manifest.id != ID {
+        return Some(false);
+    }
+    let (_, pack) = crate::builtin::find("builtin:total-chaos")?;
+    Some(package.is_archive(pack.bytes))
 }
 
 fn refuse(expected: &str) -> SkinError {

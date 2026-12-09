@@ -21,7 +21,9 @@ export interface Violation {
 
 /** Each axe violation in the window `b` is in: its rule id, impact and offending nodes. */
 export async function violations(b: Browser): Promise<Violation[]> {
-  const loaded = await b.execute(() => typeof (window as unknown as { axe?: unknown }).axe === "object");
+  const loaded = await b.execute(
+    () => typeof (window as unknown as { axe?: unknown }).axe === "object"
+  );
   if (!loaded) await b.execute(`${axe.source}; return true;`);
   const script = `return window.axe
   .run(document, { runOnly: { type: "tag", values: ${JSON.stringify(TAGS)} }, resultTypes: ["violations"] })

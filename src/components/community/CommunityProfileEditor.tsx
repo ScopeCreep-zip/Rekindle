@@ -1,4 +1,4 @@
-import { Component, createEffect, createSignal, Show, untrack } from "solid-js";
+import { type Component, createEffect, createSignal, Show, untrack } from "solid-js";
 import { handleUpdateCommunityProfile } from "../../actions/community.actions";
 import { commands } from "../../ipc/commands";
 import { asImageKind } from "../../ipc/commands/system";

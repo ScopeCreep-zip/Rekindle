@@ -15,7 +15,11 @@ export const config: WebdriverIO.Config = {
   specs: ["./specs/damage/**/*.e2e.ts"],
   capabilities: [
     {
-      [APP_CAPABILITY]: { window: "login", display: "native", env: { REKINDLE_WDIO_DAMAGE_NEXT_POST: "1" } } satisfies AppCapability,
+      [APP_CAPABILITY]: {
+        window: "login",
+        display: "native",
+        env: { REKINDLE_WDIO_DAMAGE_NEXT_POST: "1" },
+      } satisfies AppCapability,
     } as WebdriverIO.Capabilities,
   ],
 };

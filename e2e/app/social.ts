@@ -3,7 +3,7 @@
 
 import type { Browser } from "webdriverio";
 import { type Peer, peerRequestFriend } from "./fleet.ts";
-import { type User, acceptRequest, friendCode, friendRow, pendingRequest } from "./journeys.ts";
+import { acceptRequest, friendCode, friendRow, pendingRequest, type User } from "./journeys.ts";
 
 /**
  * Each peer sends the user a friend request by the user's friend code and

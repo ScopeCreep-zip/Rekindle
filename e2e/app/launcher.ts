@@ -24,7 +24,7 @@ import { copyFileSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import type { Capabilities, Services } from "@wdio/types";
 import { SevereServiceError } from "webdriverio";
-import { build, cargoTargetDir, launch, type App } from "../walk/launch.ts";
+import { type App, build, cargoTargetDir, launch } from "../walk/launch.ts";
 import { bringToFront } from "../walk/mac-front.ts";
 import { keepDir, pruneKept } from "./keep.ts";
 
@@ -35,7 +35,9 @@ import { keepDir, pruneKept } from "./keep.ts";
  * (finding C-COM1, 2026-11-19, lost its log that way).
  */
 async function stopAndKeepLog(app: App, failed?: string): Promise<void> {
-  await app.stop(failed === undefined ? undefined : path.join(failed, path.basename(app.log, ".log")));
+  await app.stop(
+    failed === undefined ? undefined : path.join(failed, path.basename(app.log, ".log"))
+  );
   const logs = path.join(keepDir(), "logs");
   mkdirSync(logs, { recursive: true });
   copyFileSync(app.log, path.join(logs, path.basename(app.log)));
@@ -165,7 +167,9 @@ export class RekindleAppLauncher implements Services.ServiceInstance {
       // compile, and the fleet ran a CLI and daemon of different builds);
       // only a SevereServiceError stops it (@wdio/cli 10.2.0 build/index.js
       // runServiceHook: any other error is logged with "Continue...").
-      throw new SevereServiceError(`the app build failed, so nothing is run: ${err instanceof Error ? err.message : String(err)}`);
+      throw new SevereServiceError(
+        `the app build failed, so nothing is run: ${err instanceof Error ? err.message : String(err)}`
+      );
     }
   }
 
@@ -178,9 +182,13 @@ export class RekindleAppLauncher implements Services.ServiceInstance {
   async onWorkerStart(cid: string, workerCaps: WebdriverIO.Capabilities): Promise<void> {
     // `Services.HookFunctions` types the argument as standalone; the runner
     // passes the worker's copy of either shape (@wdio/cli `startInstance`).
-    const caps = workerCaps as Capabilities.RequestedStandaloneCapabilities | Capabilities.RequestedMultiRemoteCapabilities;
+    const caps = workerCaps as
+      | Capabilities.RequestedStandaloneCapabilities
+      | Capabilities.RequestedMultiRemoteCapabilities;
     if ("alwaysMatch" in caps || "firstMatch" in caps) {
-      throw new Error(`worker ${cid}: give "${APP_CAPABILITY}" as plain capabilities, not alwaysMatch/firstMatch`);
+      throw new Error(
+        `worker ${cid}: give "${APP_CAPABILITY}" as plain capabilities, not alwaysMatch/firstMatch`
+      );
     }
     const apps: App[] = [];
     this.#apps.set(cid, apps);
@@ -191,7 +199,10 @@ export class RekindleAppLauncher implements Services.ServiceInstance {
       return;
     }
     for (const [name, instance] of Object.entries(caps as Record<string, Instance>)) {
-      const app = await launch(`wdio-${cid}-${name}`, displayEnv(`worker ${cid} instance ${name}`, instance.capabilities));
+      const app = await launch(
+        `wdio-${cid}-${name}`,
+        displayEnv(`worker ${cid} instance ${name}`, instance.capabilities)
+      );
       apps.push(app);
       connect(`worker ${cid} instance ${name}`, instance.capabilities, instance, app);
     }
@@ -204,7 +215,13 @@ export class RekindleAppLauncher implements Services.ServiceInstance {
    * that only the app's own files explain (round 9's "Channel closed"
    * mid-befriend) can still be traced; a passing worker's roots go.
    */
-  async onWorkerEnd(cid: string, exitCode: number, specs: string[], _retries: number, signal?: NodeJS.Signals | null): Promise<void> {
+  async onWorkerEnd(
+    cid: string,
+    exitCode: number,
+    specs: string[],
+    _retries: number,
+    signal?: NodeJS.Signals | null
+  ): Promise<void> {
     const apps = this.#apps.get(cid) ?? [];
     this.#apps.delete(cid);
     if (exitCode === 0) {
@@ -214,7 +231,9 @@ export class RekindleAppLauncher implements Services.ServiceInstance {
     const spec = specs.map((s) => path.basename(s).replace(/\.e2e\.ts$/, "")).join("+") || cid;
     const failed = path.join(import.meta.dirname, "out", "failed", spec, path.basename(keepDir()));
     await Promise.all(apps.map((app) => stopAndKeepLog(app, failed)));
-    console.log(`[failed] worker ${cid} (${spec}) exited ${exitCode}${signal ? ` by ${signal}` : ""}: each app's data root and log are kept in ${failed}`);
+    console.log(
+      `[failed] worker ${cid} (${spec}) exited ${exitCode}${signal ? ` by ${signal}` : ""}: each app's data root and log are kept in ${failed}`
+    );
   }
 
   async onComplete(): Promise<void> {

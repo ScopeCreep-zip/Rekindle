@@ -26,11 +26,34 @@ export interface Cut {
 }
 
 /** The silhouette `pack`'s `frame` cuts a `width × height` window to at `scale` per mille. */
-export function silhouette(pack: string, frame: "main" | "chat", width: number, height: number, scale: number): Cut {
+export function silhouette(
+  pack: string,
+  frame: "main" | "chat",
+  width: number,
+  height: number,
+  scale: number
+): Cut {
   const out = execFileSync(
     "cargo",
-    ["run", "-q", "-p", "xtask", "--", "skin-silhouette", "--pack", pack, "--window", frame, "--width", String(width), "--height", String(height), "--scale", String(scale)],
-    { cwd: REPO_ROOT, encoding: "utf8" },
+    [
+      "run",
+      "-q",
+      "-p",
+      "xtask",
+      "--",
+      "skin-silhouette",
+      "--pack",
+      pack,
+      "--window",
+      frame,
+      "--width",
+      String(width),
+      "--height",
+      String(height),
+      "--scale",
+      String(scale),
+    ],
+    { cwd: REPO_ROOT, encoding: "utf8" }
   );
   return JSON.parse(out) as Cut;
 }
@@ -46,17 +69,21 @@ export function disagreements(
   cut: Cut,
   columns?: [number, number][],
   log = 6,
-  rows?: [number, number][],
+  rows?: [number, number][]
 ): { outsideDrawn: number; insideClear: number; first: string[] } {
   const inside = new Uint8Array(img.width * img.height);
   for (const r of cut.rects ?? [{ x: 0, y: 0, width: img.width, height: img.height }]) {
-    for (let y = r.y; y < Math.min(r.y + r.height, img.height); y++) inside.fill(1, y * img.width + r.x, y * img.width + Math.min(r.x + r.width, img.width));
+    for (let y = r.y; y < Math.min(r.y + r.height, img.height); y++)
+      inside.fill(1, y * img.width + r.x, y * img.width + Math.min(r.x + r.width, img.width));
   }
   // A pixel counts when it lies in any listed band (columns or rows); with
   // no bands at all, every pixel counts.
-  const inBand = (v: number, bands: [number, number][]): boolean => bands.some(([from, to]) => v >= from && v < to);
+  const inBand = (v: number, bands: [number, number][]): boolean =>
+    bands.some(([from, to]) => v >= from && v < to);
   const counted = (x: number, y: number): boolean =>
-    (!columns && !rows) || (columns !== undefined && inBand(x, columns)) || (rows !== undefined && inBand(y, rows));
+    (!columns && !rows) ||
+    (columns !== undefined && inBand(x, columns)) ||
+    (rows !== undefined && inBand(y, rows));
   let outsideDrawn = 0;
   let insideClear = 0;
   const first: string[] = [];
@@ -68,7 +95,10 @@ export function disagreements(
     if (drawn === (inside[i] === 1)) continue;
     if (drawn) outsideDrawn++;
     else insideClear++;
-    if (first.length < log) first.push(`(${x},${Math.floor(i / img.width)}) alpha ${alpha} ${drawn ? "drawn outside" : "clear inside"}`);
+    if (first.length < log)
+      first.push(
+        `(${x},${Math.floor(i / img.width)}) alpha ${alpha} ${drawn ? "drawn outside" : "clear inside"}`
+      );
   }
   return { outsideDrawn, insideClear, first };
 }

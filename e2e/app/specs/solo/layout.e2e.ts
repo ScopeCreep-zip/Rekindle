@@ -8,9 +8,23 @@
 // than any window. Each window at its minimum, default and large size.
 
 import { browser, expect } from "@wdio/globals";
-import { NET_WAIT_MS, byText, shown, switchTo, waitForHandle } from "../../../walk/helpers.ts";
-import { LOGIN as LOGIN_LABEL, SETTINGS as SETTINGS_LABEL, expectOnlySelectedTab, openSettings } from "../../../walk/nav.ts";
-import { createCommunity, createIdentity, createTextChannel, newUser, openCommunity, postMessage, selectChannel, type User } from "../../journeys.ts";
+import { byText, NET_WAIT_MS, shown, switchTo, waitForHandle } from "../../../walk/helpers.ts";
+import {
+  expectOnlySelectedTab,
+  LOGIN as LOGIN_LABEL,
+  openSettings,
+  SETTINGS as SETTINGS_LABEL,
+} from "../../../walk/nav.ts";
+import {
+  createCommunity,
+  createIdentity,
+  createTextChannel,
+  newUser,
+  openCommunity,
+  postMessage,
+  selectChannel,
+  type User,
+} from "../../journeys.ts";
 import {
   BUDDY_LIST,
   BUDDY_LIST_COMMUNITIES,
@@ -22,11 +36,7 @@ import {
   SETTINGS_PROFILE,
   SKIN_EDITOR,
 } from "../../window_cases.ts";
-import {
-  checkWindow,
-  sizeWindow,
-  sizes,
-} from "../../windows.ts";
+import { checkWindow, sizes, sizeWindow } from "../../windows.ts";
 
 /** A name of exactly `n` characters with no spaces: the worst case for wrapping. */
 function longName(prefix: string, n = 64): string {
@@ -55,7 +65,11 @@ describe("layout of the real windows", () => {
     await expect(await checkWindow(browser, BUDDY_LIST, { withData: false })).toEqual({});
   });
 
-  for (const [tab, w] of [["Profile", SETTINGS_PROFILE], ["Privacy", SETTINGS_PRIVACY], ["Appearance", SETTINGS_APPEARANCE]] as const) {
+  for (const [tab, w] of [
+    ["Profile", SETTINGS_PROFILE],
+    ["Privacy", SETTINGS_PRIVACY],
+    ["Appearance", SETTINGS_APPEARANCE],
+  ] as const) {
     it(`settings, ${tab} tab`, async () => {
       await openSettings(browser, tab);
       await expectOnlySelectedTab(browser, tab);
@@ -70,7 +84,9 @@ describe("layout of the real windows", () => {
     await openSettings(browser, "Appearance");
     await (await shown(browser, '[aria-label="Credits for Symbiosis"]')).click();
     await shown(browser, ".skin-credits");
-    await expect(await checkWindow(browser, SETTINGS_APPEARANCE_CREDITS, { withData: true })).toEqual({});
+    await expect(
+      await checkWindow(browser, SETTINGS_APPEARANCE_CREDITS, { withData: true })
+    ).toEqual({});
   });
 
   it("skin editor window", async () => {
@@ -78,7 +94,9 @@ describe("layout of the real windows", () => {
     await switchTo(browser, SETTINGS_LABEL);
     const before = await browser.getWindowHandles();
     await (await byText(browser, "button.form-btn-secondary", "Edit a skin")).click();
-    await browser.switchToWindow(await waitForHandle(browser, (h) => h === "skin-editor" && !before.includes(h), NET_WAIT_MS));
+    await browser.switchToWindow(
+      await waitForHandle(browser, (h) => h === "skin-editor" && !before.includes(h), NET_WAIT_MS)
+    );
     await shown(browser, ".skin-pair", NET_WAIT_MS);
     await expect(await checkWindow(browser, SKIN_EDITOR, { withData: true })).toEqual({});
     // Plan E7.7.5 (moved from e2e/layout/skin-editor-licence.spec.ts): the
@@ -87,7 +105,9 @@ describe("layout of the real windows", () => {
     for (const [sizeName, size] of sizes(SKIN_EDITOR).filter(([n]) => n !== "large")) {
       await sizeWindow(browser, size);
       const m = await browser.execute(() => {
-        const el = document.querySelector<HTMLTextAreaElement>(".skin-editor-licence-field textarea");
+        const el = document.querySelector<HTMLTextAreaElement>(
+          ".skin-editor-licence-field textarea"
+        );
         if (!el) return null;
         const s = getComputedStyle(el);
         const meta = el.closest(".skin-editor-meta")!.getBoundingClientRect();
@@ -116,14 +136,17 @@ describe("layout of the real windows", () => {
   it("buddy list's Communities tab with 12 communities", async () => {
     await createCommunity(browser, me, community);
     for (let i = 1; i < 12; i++) await createCommunity(browser, me, `layout community ${i}`);
-    await expect(await checkWindow(browser, BUDDY_LIST_COMMUNITIES, { withData: true })).toEqual({});
+    await expect(await checkWindow(browser, BUDDY_LIST_COMMUNITIES, { withData: true })).toEqual(
+      {}
+    );
     // Twelve real community creates (each a DHT record set) outlast mocha's 300 s default.
   }).timeout(900_000);
 
   it("community window with 30 channels and 40 messages", async () => {
     await openCommunity(browser, community);
     await createTextChannel(browser, me, channel);
-    for (let i = 2; i < 30; i++) await createTextChannel(browser, me, `channel-${String(i).padStart(2, "0")}`);
+    for (let i = 2; i < 30; i++)
+      await createTextChannel(browser, me, `channel-${String(i).padStart(2, "0")}`);
     await selectChannel(browser, channel);
     await postMessage(browser, me, LONG_URL);
     await postMessage(browser, me, longName("unbroken_", 300));

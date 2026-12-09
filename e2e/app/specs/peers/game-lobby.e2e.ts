@@ -17,7 +17,15 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, multiRemoteBrowser } from "@wdio/globals";
 import type { Browser } from "webdriverio";
-import { NET_WAIT_MS, WAIT_MS, byText, resolveIntent, shown, switchTo, waitUntil } from "../../../walk/helpers.ts";
+import {
+  byText,
+  NET_WAIT_MS,
+  resolveIntent,
+  shown,
+  switchTo,
+  WAIT_MS,
+  waitUntil,
+} from "../../../walk/helpers.ts";
 import { BUDDY, closeSettings, openSettings, optionBox } from "../../../walk/nav.ts";
 import { type Peer, peerAcceptGroup, startFleet, stopFleet } from "../../fleet.ts";
 import {
@@ -39,16 +47,27 @@ const GROUP = "Lobby Night";
 const SERVER = "192.0.2.10:27015";
 
 /** Enable a setting and complete its Host review when required. */
-async function turnOn(b: Browser, tab: string, text: string, reviewPassphrase?: string): Promise<void> {
+async function turnOn(
+  b: Browser,
+  tab: string,
+  text: string,
+  reviewPassphrase?: string
+): Promise<void> {
   await openSettings(b, tab);
   const box = await optionBox(b, text);
   await box.waitForEnabled({ timeout: WAIT_MS, timeoutMsg: `"${text}" stayed disabled` });
   if (!(await box.isSelected())) {
     await box.click();
     if (reviewPassphrase !== undefined) {
-      expect(await resolveIntent(b, { passphrase: reviewPassphrase, appearMs: WAIT_MS })).toBe("committed");
+      expect(await resolveIntent(b, { passphrase: reviewPassphrase, appearMs: WAIT_MS })).toBe(
+        "committed"
+      );
     }
-    await waitUntil(async () => (await optionBox(b, text)).isSelected(), WAIT_MS, `"${text}" did not turn on`);
+    await waitUntil(
+      async () => (await optionBox(b, text)).isSelected(),
+      WAIT_MS,
+      `"${text}" did not turn on`
+    );
   }
   await closeSettings(b);
 }
@@ -56,7 +75,9 @@ async function turnOn(b: Browser, tab: string, text: string, reviewPassphrase?: 
 /** The card's button `text` in `b`'s group window, and the Host's refusal when it is disabled ("" when enabled). */
 async function lobbyButton(b: Browser, text: string): Promise<string> {
   const button = await byText(b, ".game-lobby-actions button", text, NET_WAIT_MS);
-  return (await button.getAttribute("aria-disabled")) === "true" ? ((await button.getAttribute("title")) ?? "?") : "";
+  return (await button.getAttribute("aria-disabled")) === "true"
+    ? ((await button.getAttribute("title")) ?? "?")
+    : "";
 }
 
 /** `b`'s card lists the members named `names`, in any order. */
@@ -64,12 +85,14 @@ async function membersShown(b: Browser, names: string[]): Promise<void> {
   await waitUntil(
     async () => {
       const shownNames = (await b.execute(() =>
-        Array.from(document.querySelectorAll(".game-lobby-member")).map((e) => (e.textContent ?? "").trim()),
+        Array.from(document.querySelectorAll(".game-lobby-member")).map((e) =>
+          (e.textContent ?? "").trim()
+        )
       )) as string[];
       return names.every((n) => shownNames.includes(n)) && shownNames.length === names.length;
     },
     NET_WAIT_MS,
-    `the lobby never listed exactly ${names.join(", ")}`,
+    `the lobby never listed exactly ${names.join(", ")}`
   );
 }
 
@@ -81,8 +104,9 @@ describe("a group's game lobby: host, join, launch through the review", function
   let game: ChildProcess | undefined;
   let gameDir = "";
 
-  before(function () {
-    if (process.platform !== "linux") throw new Error("Linux only: the stand-in game is a Linux process name the scanner resolves");
+  before(() => {
+    if (process.platform !== "linux")
+      throw new Error("Linux only: the stand-in game is a Linux process name the scanner resolves");
   });
 
   after(async () => {
@@ -128,12 +152,14 @@ describe("a group's game lobby: host, join, launch through the review", function
         async () =>
           (await b.execute(
             (who: string, g: string) =>
-              Array.from(document.querySelectorAll(".buddy-item")).some((r) => (r.textContent ?? "").includes(who) && (r.textContent ?? "").includes(g)),
+              Array.from(document.querySelectorAll(".buddy-item")).some(
+                (r) => (r.textContent ?? "").includes(who) && (r.textContent ?? "").includes(g)
+              ),
             alice.displayName,
-            GAME.name,
+            GAME.name
           )) as boolean,
         NET_WAIT_MS * 2,
-        `Bob never saw Alice playing ${GAME.name}`,
+        `Bob never saw Alice playing ${GAME.name}`
       );
     } finally {
       await switchTo(b, bobGroup);
@@ -144,7 +170,11 @@ describe("a group's game lobby: host, join, launch through the review", function
     const a = multiRemoteBrowser.getInstance("alice");
     await (await byText(a, ".game-lobby button", "Host a game lobby", NET_WAIT_MS)).click();
     await shown(a, ".game-lobby-title", NET_WAIT_MS);
-    await waitUntil(async () => (await (await a.$(".game-lobby-game")).getText()).includes(GAME.name), NET_WAIT_MS, "the card never named the game");
+    await waitUntil(
+      async () => (await (await a.$(".game-lobby-game")).getText()).includes(GAME.name),
+      NET_WAIT_MS,
+      "the card never named the game"
+    );
     expect(await lobbyButton(a, "Join")).toBe("You host this lobby");
     expect(await lobbyButton(a, "Launch")).toBe("No one else has joined yet");
     expect(await lobbyButton(a, "Stop Hosting")).toBe("");
@@ -165,10 +195,15 @@ describe("a group's game lobby: host, join, launch through the review", function
     const b = multiRemoteBrowser.getInstance("bob");
     await (await byText(b, ".game-lobby-actions button", "Join")).click();
     await resolveIntent(b, { passphrase: bob.passphrase, appearMs: 1500 });
-    const names = (forYou: boolean): string[] => (forYou ? ["You", bob.displayName] : [alice.displayName, "You"]);
+    const names = (forYou: boolean): string[] =>
+      forYou ? ["You", bob.displayName] : [alice.displayName, "You"];
     await membersShown(a, names(true));
     await membersShown(b, names(false));
-    await waitUntil(async () => (await lobbyButton(a, "Launch")) === "", NET_WAIT_MS, "Alice's Launch stayed refused after Bob joined");
+    await waitUntil(
+      async () => (await lobbyButton(a, "Launch")) === "",
+      NET_WAIT_MS,
+      "Alice's Launch stayed refused after Bob joined"
+    );
     expect(await lobbyButton(b, "Leave")).toBe("");
     await shot("joined");
   });
@@ -179,7 +214,11 @@ describe("a group's game lobby: host, join, launch through the review", function
     await field.setValue(SERVER);
     await (await byText(a, ".game-lobby-actions button", "Launch")).click();
     const review = await shown(a, ".intent-dialog", NET_WAIT_MS);
-    await waitUntil(async () => (await review.getText()).includes(SERVER), WAIT_MS, `the launch review did not name ${SERVER}`);
+    await waitUntil(
+      async () => (await review.getText()).includes(SERVER),
+      WAIT_MS,
+      `the launch review did not name ${SERVER}`
+    );
     await shot("launch-review");
     await resolveIntent(a, { passphrase: alice.passphrase, appearMs: 0 });
   });
@@ -187,7 +226,11 @@ describe("a group's game lobby: host, join, launch through the review", function
   it("Bob's card offers the game on that server, and nothing launched by itself", async () => {
     const b = multiRemoteBrowser.getInstance("bob");
     const launched = await shown(b, ".game-lobby-launched", NET_WAIT_MS);
-    await waitUntil(async () => (await launched.getText()).includes(SERVER), NET_WAIT_MS, `Bob's card never showed the game at ${SERVER}`);
+    await waitUntil(
+      async () => (await launched.getText()).includes(SERVER),
+      NET_WAIT_MS,
+      `Bob's card never showed the game at ${SERVER}`
+    );
     expect(await (await b.$(".intent-dialog")).isExisting()).toBe(false);
     await shot("launched");
   });
@@ -196,8 +239,14 @@ describe("a group's game lobby: host, join, launch through the review", function
     const b = multiRemoteBrowser.getInstance("bob");
     await (await byText(b, ".game-lobby-launched button", "Join the game")).click();
     const review = await shown(b, ".intent-dialog", NET_WAIT_MS);
-    await waitUntil(async () => (await review.getText()).includes(SERVER), WAIT_MS, `Bob's launch review did not name ${SERVER}`);
+    await waitUntil(
+      async () => (await review.getText()).includes(SERVER),
+      WAIT_MS,
+      `Bob's launch review did not name ${SERVER}`
+    );
     await shot("member-launch-review");
-    expect(await resolveIntent(b, { passphrase: bob.passphrase, cancel: true, appearMs: 0 })).toBe("cancelled");
+    expect(await resolveIntent(b, { passphrase: bob.passphrase, cancel: true, appearMs: 0 })).toBe(
+      "cancelled"
+    );
   });
 });

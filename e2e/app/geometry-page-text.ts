@@ -55,14 +55,16 @@ export function textClipped(rootEl: Element, skip: string[]): string[] {
   for (const el of Array.from(rootEl.querySelectorAll("*"))) {
     if (skipSel && el.closest(skipSel)) continue;
     if (el.closest("input, textarea, select, option") || !g.shown(el)) continue;
-    let x0 = Infinity, x1 = -Infinity;
+    let x0 = Infinity,
+      x1 = -Infinity;
     for (const n of Array.from(el.childNodes)) {
       if (n.nodeType !== Node.TEXT_NODE || !(n.textContent ?? "").trim()) continue;
       const range = document.createRange();
       range.selectNodeContents(n);
       for (const r of Array.from(range.getClientRects())) {
         if (r.width < 0.5 || r.height < 0.5) continue;
-        x0 = Math.min(x0, r.left); x1 = Math.max(x1, r.right);
+        x0 = Math.min(x0, r.left);
+        x1 = Math.max(x1, r.right);
       }
     }
     if (!(x1 > x0)) continue;
@@ -78,7 +80,9 @@ export function textClipped(rootEl: Element, skip: string[]): string[] {
         const [e0, e1] = padX(excused);
         if (e0 >= c0 - 1 && e1 <= c1 + 1) continue;
       } else if (excused === a) continue;
-      out.push(`${g.describe(el)} text [${Math.round(x0)}, ${Math.round(x1)}] cut by ${g.describe(a).slice(0, 40)} [${Math.round(c0)}, ${Math.round(c1)}]`);
+      out.push(
+        `${g.describe(el)} text [${Math.round(x0)}, ${Math.round(x1)}] cut by ${g.describe(a).slice(0, 40)} [${Math.round(c0)}, ${Math.round(c1)}]`
+      );
       x0 = -Infinity;
       break;
     }
@@ -88,7 +92,9 @@ export function textClipped(rootEl: Element, skip: string[]): string[] {
       const [e0, e1] = padX(excused);
       if (e0 >= -1 && e1 <= window.innerWidth + 1) continue;
     }
-    out.push(`${g.describe(el)} text [${Math.round(x0)}, ${Math.round(x1)}] cut by the window [0, ${window.innerWidth}]`);
+    out.push(
+      `${g.describe(el)} text [${Math.round(x0)}, ${Math.round(x1)}] cut by the window [0, ${window.innerWidth}]`
+    );
   }
   return out.slice(0, 12);
 }
@@ -101,7 +107,8 @@ export function panesScrollingSideways(rootEl: Element, panes: string[]): string
     // A selector that matches nothing would pass vacuously.
     if (found.length === 0) out.push(`${sel} matches nothing`);
     for (const p of found) {
-      if (p.scrollWidth > p.clientWidth + 1) out.push(`${sel} scrollWidth ${p.scrollWidth} > clientWidth ${p.clientWidth}`);
+      if (p.scrollWidth > p.clientWidth + 1)
+        out.push(`${sel} scrollWidth ${p.scrollWidth} > clientWidth ${p.clientWidth}`);
     }
   }
   return out;
@@ -119,21 +126,27 @@ export function badgesOutOfRow(rootEl: Element): string[] {
     if (!g.shown(el)) continue;
     const r = el.getBoundingClientRect();
     // A count is never truncated, not even to an ellipsis.
-    if (el.scrollWidth > el.clientWidth + 1) out.push(`${g.describe(el)} squeezed to ${el.clientWidth}px of ${el.scrollWidth}px`);
+    if (el.scrollWidth > el.clientWidth + 1)
+      out.push(`${g.describe(el)} squeezed to ${el.clientWidth}px of ${el.scrollWidth}px`);
     for (let a = el.parentElement; a && a !== document.documentElement; a = a.parentElement) {
       const s = getComputedStyle(a);
       if (s.position === "fixed") break;
       if (s.overflowX === "visible" && s.overflowY === "visible") continue;
       const c = a.getBoundingClientRect();
-      const left = c.left + a.clientLeft, right = left + a.clientWidth;
+      const left = c.left + a.clientLeft,
+        right = left + a.clientWidth;
       if (r.left < left - 0.5 || r.right > right + 0.5) {
-        out.push(`${g.describe(el)} [${r.left.toFixed(1)}, ${r.right.toFixed(1)}] cut by ${g.describe(a).slice(0, 40)} [${left.toFixed(1)}, ${right.toFixed(1)}]`);
+        out.push(
+          `${g.describe(el)} [${r.left.toFixed(1)}, ${r.right.toFixed(1)}] cut by ${g.describe(a).slice(0, 40)} [${left.toFixed(1)}, ${right.toFixed(1)}]`
+        );
         break;
       }
     }
-    if (r.left < -0.5 || r.right > window.innerWidth + 0.5) out.push(`${g.describe(el)} [${r.left.toFixed(1)}, ${r.right.toFixed(1)}] cut by the window`);
+    if (r.left < -0.5 || r.right > window.innerWidth + 0.5)
+      out.push(`${g.describe(el)} [${r.left.toFixed(1)}, ${r.right.toFixed(1)}] cut by the window`);
     const row = el.parentElement!.getBoundingClientRect();
-    if (r.top < row.top - 0.5 || r.bottom > row.bottom + 0.5) out.push(`${g.describe(el)} spills out of its row vertically`);
+    if (r.top < row.top - 0.5 || r.bottom > row.bottom + 0.5)
+      out.push(`${g.describe(el)} spills out of its row vertically`);
   }
   return out.slice(0, 12);
 }
@@ -146,7 +159,8 @@ export function placeholderText(rootEl: Element): string[] {
   const walker = document.createTreeWalker(rootEl, NodeFilter.SHOW_TEXT);
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
     const p = n.parentElement;
-    if (p && g.shown(p) && re.test(n.textContent ?? "")) out.push(`${g.describe(p)}: "${(n.textContent ?? "").trim().slice(0, 40)}"`);
+    if (p && g.shown(p) && re.test(n.textContent ?? ""))
+      out.push(`${g.describe(p)}: "${(n.textContent ?? "").trim().slice(0, 40)}"`);
   }
   for (const el of Array.from(rootEl.querySelectorAll("[aria-label], [title], [placeholder]"))) {
     for (const attr of ["aria-label", "title", "placeholder"]) {
@@ -168,13 +182,19 @@ export function timestampsOffLine(rootEl: Element): string[] {
     if (!g.shown(el)) continue;
     const range = document.createRange();
     range.selectNodeContents(el);
-    const tops = new Set(Array.from(range.getClientRects()).filter((r) => r.width > 0.5).map((r) => Math.round(r.top)));
+    const tops = new Set(
+      Array.from(range.getClientRects())
+        .filter((r) => r.width > 0.5)
+        .map((r) => Math.round(r.top))
+    );
     if (tops.size > 1) out.push(`${g.describe(el)} wraps over ${tops.size} lines`);
     let prev = el.previousElementSibling;
     while (prev && !g.shown(prev)) prev = prev.previousElementSibling;
     if (!prev) continue;
-    const a = el.getBoundingClientRect(), b = prev.getBoundingClientRect();
-    if (Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) < 1) out.push(`${g.describe(el)} sits on its own line under ${g.describe(prev)}`);
+    const a = el.getBoundingClientRect(),
+      b = prev.getBoundingClientRect();
+    if (Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) < 1)
+      out.push(`${g.describe(el)} sits on its own line under ${g.describe(prev)}`);
   }
   return out.slice(0, 12);
 }
@@ -189,7 +209,8 @@ export function timestampsOffLine(rootEl: Element): string[] {
 export function fieldsSqueezed(rootEl: Element, min: number): string[] {
   const g = (window as any).__geo;
   const out: string[] = [];
-  const sel = "input:not([type]), input[type=text], input[type=search], input[type=password], input[type=email], input[type=url], textarea, select";
+  const sel =
+    "input:not([type]), input[type=text], input[type=search], input[type=password], input[type=email], input[type=url], textarea, select";
   for (const el of Array.from(rootEl.querySelectorAll(sel)) as HTMLElement[]) {
     if (!g.shown(el)) continue;
     const w = el.getBoundingClientRect().width;
@@ -225,12 +246,23 @@ export function ellipsisIllegible(rootEl: Element, [skip, min]: [string[], numbe
     if (skipSel && el.closest(skipSel)) continue;
     if (el.closest("input, textarea, select, option") || !g.shown(el)) continue;
     const s = getComputedStyle(el);
-    if (s.textOverflow !== "ellipsis" || s.overflowX !== "hidden" || !s.whiteSpace.startsWith("nowrap")) continue;
+    if (
+      s.textOverflow !== "ellipsis" ||
+      s.overflowX !== "hidden" ||
+      !s.whiteSpace.startsWith("nowrap")
+    )
+      continue;
     if (el.scrollWidth <= el.clientWidth + 1) continue;
     const r = el.getBoundingClientRect();
     ctx.font = s.font;
-    const edge = r.left + el.clientLeft + el.clientWidth - parseFloat(s.paddingRight) - ctx.measureText("…").width;
-    let shown = 0, total = 0;
+    const edge =
+      r.left +
+      el.clientLeft +
+      el.clientWidth -
+      parseFloat(s.paddingRight) -
+      ctx.measureText("…").width;
+    let shown = 0,
+      total = 0;
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
       const text = n.textContent ?? "";
@@ -245,7 +277,9 @@ export function ellipsisIllegible(rootEl: Element, [skip, min]: [string[], numbe
       }
     }
     if (shown < Math.min(min, total)) {
-      out.push(`${g.describe(el)} shows ${shown} of ${total} letters/digits in ${el.clientWidth}px`);
+      out.push(
+        `${g.describe(el)} shows ${shown} of ${total} letters/digits in ${el.clientWidth}px`
+      );
     }
   }
   return out.slice(0, 12);
@@ -264,14 +298,20 @@ export function titlebarTitleUnbounded(rootEl: Element, share: number): string[]
       out.push(`${g.describe(bar)} has no visible title`);
       continue;
     }
-    const b = bar.getBoundingClientRect(), bs = getComputedStyle(bar);
+    const b = bar.getBoundingClientRect(),
+      bs = getComputedStyle(bar);
     const left = b.left + parseFloat(bs.paddingLeft);
-    const limit = left + (b.width - parseFloat(bs.paddingLeft) - parseFloat(bs.paddingRight)) * share;
+    const limit =
+      left + (b.width - parseFloat(bs.paddingLeft) - parseFloat(bs.paddingRight)) * share;
     const t = title.getBoundingClientRect();
-    if (t.right > limit + 1) out.push(`${g.describe(title)} ends at ${t.right.toFixed(1)}, past ${limit.toFixed(1)}`);
+    if (t.right > limit + 1)
+      out.push(`${g.describe(title)} ends at ${t.right.toFixed(1)}, past ${limit.toFixed(1)}`);
     const s = getComputedStyle(title);
     const cut = title.scrollWidth > title.clientWidth + 1;
-    const ellipsizes = s.textOverflow === "ellipsis" && s.overflowX === "hidden" && s.whiteSpace.startsWith("nowrap");
+    const ellipsizes =
+      s.textOverflow === "ellipsis" &&
+      s.overflowX === "hidden" &&
+      s.whiteSpace.startsWith("nowrap");
     if (cut && !ellipsizes) out.push(`${g.describe(title)} is cut without an ellipsis`);
   }
   return out;
@@ -294,7 +334,9 @@ export function composerMisaligned(rootEl: Element, tol: number): string[] {
     if (centres.length < 2) continue;
     const cs = centres.map((x) => x.c);
     if (Math.max(...cs) - Math.min(...cs) > tol) {
-      out.push(centres.map((x) => `${g.describe(x.el).slice(0, 32)} @${x.c.toFixed(1)}`).join(" | "));
+      out.push(
+        centres.map((x) => `${g.describe(x.el).slice(0, 32)} @${x.c.toFixed(1)}`).join(" | ")
+      );
     }
   }
   return out;
@@ -323,7 +365,10 @@ export function titlebarTargetsSmall(rootEl: Element, min: number): string[] {
  * ellipsis. Form fields and declared scrollers (`overflow-x: auto|scroll`)
  * scroll by design.
  */
-export function textOverflows(rootEl: Element, skip: string[]): { el: string; scrollWidth: number; clientWidth: number }[] {
+export function textOverflows(
+  rootEl: Element,
+  skip: string[]
+): { el: string; scrollWidth: number; clientWidth: number }[] {
   const g = (window as any).__geo;
   const out: { el: string; scrollWidth: number; clientWidth: number }[] = [];
   for (const { el } of g.candidates(rootEl, skip) as { el: HTMLElement }[]) {
@@ -333,7 +378,12 @@ export function textOverflows(rootEl: Element, skip: string[]): { el: string; sc
     // growing an 18 px button to 24 px, WCAG 2.5.8; a frame's ::after art).
     if ((el.textContent ?? "").trim() === "") continue;
     const s = getComputedStyle(el);
-    if (s.display.startsWith("inline") && s.display !== "inline-block" && s.display !== "inline-flex") continue;
+    if (
+      s.display.startsWith("inline") &&
+      s.display !== "inline-block" &&
+      s.display !== "inline-flex"
+    )
+      continue;
     if (s.overflowX === "auto" || s.overflowX === "scroll") continue;
     if (el.scrollWidth <= el.clientWidth + 1) continue;
     // What scrolls is a child's art, not words (textSpill).

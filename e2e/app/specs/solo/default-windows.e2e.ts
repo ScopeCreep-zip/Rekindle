@@ -5,7 +5,15 @@
 import { browser, expect } from "@wdio/globals";
 import { switchTo } from "../../../walk/helpers.ts";
 import { BUDDY } from "../../../walk/nav.ts";
-import { communitiesTab, createCommunity, createIdentity, newUser, openCommunity, type User, whenSettled } from "../../journeys.ts";
+import {
+  communitiesTab,
+  createCommunity,
+  createIdentity,
+  newUser,
+  openCommunity,
+  type User,
+  whenSettled,
+} from "../../journeys.ts";
 import { shot, shotAllWindows } from "../../shots.ts";
 
 const COMMUNITY = `Round Hall ${Date.now() % 100000}`;
@@ -25,8 +33,11 @@ describe("the default skin's buddy list and community window", function () {
     await whenSettled(browser);
     await communitiesTab(browser);
     const listed = (await browser.execute(
-      (n: string) => Array.from(document.querySelectorAll(".community-item")).some((r) => (r.textContent ?? "").includes(n)),
-      COMMUNITY,
+      (n: string) =>
+        Array.from(document.querySelectorAll(".community-item")).some((r) =>
+          (r.textContent ?? "").includes(n)
+        ),
+      COMMUNITY
     )) as boolean;
     await shot("buddy-list-communities");
     expect(listed).toBe(true);

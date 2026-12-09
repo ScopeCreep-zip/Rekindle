@@ -6,11 +6,27 @@
 
 import { randomBytes } from "node:crypto";
 import type { Browser } from "webdriverio";
-import { NET_WAIT_MS, Skip, WAIT_MS, byText, doubleClick, gone, press, resolveIntent, shown, switchTo, typeAndSend, typeInto, untilPublished, waitForHandle, waitUntil } from "./helpers.ts";
-import { pageLog, recordPage } from "./probe.ts";
+import {
+  byText,
+  doubleClick,
+  gone,
+  NET_WAIT_MS,
+  press,
+  resolveIntent,
+  Skip,
+  shown,
+  switchTo,
+  typeAndSend,
+  typeInto,
+  untilPublished,
+  WAIT_MS,
+  waitForHandle,
+  waitUntil,
+} from "./helpers.ts";
 import { keepIfFailed } from "./kept.ts";
-import { launch, openSession, renewSession, type App } from "./launch.ts";
+import { type App, launch, openSession, renewSession } from "./launch.ts";
 import { BUDDY, inBuddy, openAddFriend } from "./nav.ts";
+import { pageLog, recordPage } from "./probe.ts";
 import { createIdentity, type Row, type WalkState } from "./rows.ts";
 
 export interface Peer {
@@ -61,7 +77,9 @@ async function friendItem(b: Browser, name: string): Promise<Awaited<ReturnType<
 async function openChat(b: Browser, name: string): Promise<void> {
   const before = await b.getWindowHandles();
   await doubleClick(b, await friendItem(b, name));
-  await b.switchToWindow(await waitForHandle(b, (h) => h.startsWith("chat-") && !before.includes(h), NET_WAIT_MS));
+  await b.switchToWindow(
+    await waitForHandle(b, (h) => h.startsWith("chat-") && !before.includes(h), NET_WAIT_MS)
+  );
   await shown(b, ".message-input-field", NET_WAIT_MS);
 }
 
@@ -179,9 +197,15 @@ export const PEER_ROWS: Row[] = [
       await recordPage(p.b, [], ["typing"]);
       await (await shown(b, ".message-input-field")).addValue("typing…");
       try {
-        await waitUntil(async () => /typing/i.test(await (await p.b.$("body")).getText()), WAIT_MS * 2, "peer saw no typing indicator");
+        await waitUntil(
+          async () => /typing/i.test(await (await p.b.$("body")).getText()),
+          WAIT_MS * 2,
+          "peer saw no typing indicator"
+        );
       } catch (err) {
-        throw new Error(`${err instanceof Error ? err.message : String(err)}; walk: ${await pageLog(b)}; peer: ${await pageLog(p.b)}`);
+        throw new Error(
+          `${err instanceof Error ? err.message : String(err)}; walk: ${await pageLog(b)}; peer: ${await pageLog(p.b)}`
+        );
       }
       await p.b.saveScreenshot("e2e/walk/out/C7-peer.png");
       await shot();
@@ -196,10 +220,21 @@ export const PEER_ROWS: Row[] = [
       const p = needPeer();
       await b.closeWindow();
       const item = await friendItem(b, p.s.displayName);
-      await b.execute((node: HTMLElement) => {
-        const r = node.getBoundingClientRect();
-        node.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: r.x + 5, clientY: r.y + 5 }));
-      }, item as unknown as HTMLElement);
+      await b.execute(
+        (node: HTMLElement) => {
+          const r = node.getBoundingClientRect();
+          node.dispatchEvent(
+            new MouseEvent("contextmenu", {
+              bubbles: true,
+              cancelable: true,
+              button: 2,
+              clientX: r.x + 5,
+              clientY: r.y + 5,
+            })
+          );
+        },
+        item as unknown as HTMLElement
+      );
       await press(b, await byText(b, ".context-menu-item", "View Profile"));
       await b.switchToWindow(await waitForHandle(b, (h) => h.startsWith("profile-"), NET_WAIT_MS));
       await shown(b, ".profile-actions", NET_WAIT_MS);

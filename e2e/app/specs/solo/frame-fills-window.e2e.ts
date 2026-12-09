@@ -216,7 +216,9 @@ async function frameFills(file: string, label: string): Promise<void> {
   // window) leaves it the app's own rectangular layout: no pack frame to
   // reach its edges (Linux: tree [0,0,0,0], frame 0x0, edges drawn).
   if (!(await servesTree(browser))) {
-    console.log(`[frame] ${file} ${label}: the skin serves no tree for this window; no pack frame to check`);
+    console.log(
+      `[frame] ${file} ${label}: the skin serves no tree for this window; no pack frame to check`
+    );
     return;
   }
   for (const [x, y] of PAINTER_POINTS[`${file}-${label}`] ?? []) {

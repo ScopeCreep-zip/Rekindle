@@ -8,8 +8,25 @@
 
 import { browser } from "@wdio/globals";
 import { NET_WAIT_MS, waitUntil } from "../../../walk/helpers.ts";
-import { type Peer, peerAssignRole, peerCreateCommunity, peerCreateRole, peerInvite, peerMemberCount, peerUnassignRole, startFleet, stopFleet } from "../../fleet.ts";
-import { createIdentity, joinCommunity, newUser, openCommunity, selectChannel, type User } from "../../journeys.ts";
+import {
+  type Peer,
+  peerAssignRole,
+  peerCreateCommunity,
+  peerCreateRole,
+  peerInvite,
+  peerMemberCount,
+  peerUnassignRole,
+  startFleet,
+  stopFleet,
+} from "../../fleet.ts";
+import {
+  createIdentity,
+  joinCommunity,
+  newUser,
+  openCommunity,
+  selectChannel,
+  type User,
+} from "../../journeys.ts";
 import { ownCommunityPseudonym } from "../../journeys_members.ts";
 import { shot } from "../../shots.ts";
 
@@ -28,9 +45,14 @@ interface ControlState {
 async function control(): Promise<ControlState> {
   return (await browser.execute((sel: string) => {
     const el = document.querySelector<HTMLButtonElement>(sel);
-    if (!el || el.getBoundingClientRect().width === 0) return { drawn: false, disabled: false, reason: "" };
+    if (!el || el.getBoundingClientRect().width === 0)
+      return { drawn: false, disabled: false, reason: "" };
     const disabled = el.disabled || el.getAttribute("aria-disabled") === "true";
-    return { drawn: true, disabled, reason: disabled ? (el.getAttribute("aria-description") ?? el.title ?? "") : "" };
+    return {
+      drawn: true,
+      disabled,
+      reason: disabled ? (el.getAttribute("aria-description") ?? el.title ?? "") : "",
+    };
   }, CONTROL)) as ControlState;
 }
 
@@ -40,10 +62,12 @@ async function controlIs(enabled: boolean, what: string): Promise<ControlState> 
   await waitUntil(
     async () => {
       last = await control();
-      return last.drawn && (enabled ? !last.disabled : last.disabled && last.reason.trim().length > 0);
+      return (
+        last.drawn && (enabled ? !last.disabled : last.disabled && last.reason.trim().length > 0)
+      );
     },
     NET_WAIT_MS * 2,
-    "",
+    ""
   ).catch(() => {
     throw new Error(`${what}: the control is ${JSON.stringify(last)}`);
   });
@@ -63,7 +87,11 @@ describe("a role granted or taken back changes the open community window live", 
     peers = await startFleet(["Cara"]);
     anchor = await peerCreateCommunity(peers[0], COMMUNITY);
     await joinCommunity(browser, me, await peerInvite(peers[0], anchor, 1), COMMUNITY);
-    await waitUntil(async () => (await peerMemberCount(peers[0], anchor)) >= 2, NET_WAIT_MS * 2, "Cara never counted Ari");
+    await waitUntil(
+      async () => (await peerMemberCount(peers[0], anchor)) >= 2,
+      NET_WAIT_MS * 2,
+      "Cara never counted Ari"
+    );
     await openCommunity(browser, COMMUNITY);
     await selectChannel(browser, "general");
   });

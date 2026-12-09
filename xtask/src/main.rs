@@ -149,6 +149,7 @@ mod e2e_parity_literals;
 mod e2e_parity_outcomes;
 mod e2e_parity_selectors;
 mod e2e_parity_windows;
+mod e2e_parity_written;
 mod file_sizes;
 mod frontend_boundaries;
 mod frontend_duplication;

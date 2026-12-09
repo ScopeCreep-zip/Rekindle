@@ -2,7 +2,7 @@
 // Host opens for a 1:1 call (the active call panel mounts only there).
 
 import type { Browser } from "webdriverio";
-import { NET_WAIT_MS, WAIT_MS, press, shown, switchTo, waitForHandle } from "../walk/helpers.ts";
+import { NET_WAIT_MS, press, shown, switchTo, WAIT_MS, waitForHandle } from "../walk/helpers.ts";
 import { BUDDY } from "../walk/nav.ts";
 import { startVoiceControl } from "./chat_call_controls.ts";
 import { friendsView } from "./journeys.ts";
@@ -28,7 +28,7 @@ export async function openOutgoingCallWindow(b: Browser, peer: string): Promise<
       Array.from(document.querySelectorAll("[role=alert], [role=status]"))
         .map((el) => el.textContent?.trim() ?? "")
         .filter(Boolean)
-        .join(" | "),
+        .join(" | ")
     );
     throw new Error(`the call never started. The chat window says "${said || "nothing"}"`);
   }
@@ -37,7 +37,11 @@ export async function openOutgoingCallWindow(b: Browser, peer: string): Promise<
   // Show Voice can open the outgoing call in the same dedicated window.
   const before = await b.getWindowHandles();
   await pressShowVoice(b);
-  const call = await waitForHandle(b, (h) => h.startsWith("call-") && !before.includes(h), NET_WAIT_MS);
+  const call = await waitForHandle(
+    b,
+    (h) => h.startsWith("call-") && !before.includes(h),
+    NET_WAIT_MS
+  );
   await b.switchToWindow(call);
   await shown(b, ".active-call-panel-header", WAIT_MS * 3);
 }

@@ -26,15 +26,18 @@ export async function ownCommunityPseudonym(b: Browser): Promise<string> {
   await waitUntil(
     async () => {
       key = (await b.execute((name: string) => {
-        const rows = Array.from(document.querySelectorAll<HTMLElement>(".member-item[data-pseudonym]")).filter(
-          (row) => row.querySelector(".member-name")?.textContent?.replace(/\s+/g, " ").trim() === name,
+        const rows = Array.from(
+          document.querySelectorAll<HTMLElement>(".member-item[data-pseudonym]")
+        ).filter(
+          (row) =>
+            row.querySelector(".member-name")?.textContent?.replace(/\s+/g, " ").trim() === name
         );
         return rows.length === 1 ? (rows[0].dataset.pseudonym ?? "") : "";
       }, seenAs)) as string;
       return /^[0-9a-f]{64}$/i.test(key);
     },
     NET_WAIT_MS,
-    `no single member row shows "${seenAs}" (how the Overview says members see us) with a pseudonym`,
+    `no single member row shows "${seenAs}" (how the Overview says members see us) with a pseudonym`
   );
   return key;
 }

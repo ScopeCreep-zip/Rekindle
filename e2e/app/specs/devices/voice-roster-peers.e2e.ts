@@ -14,14 +14,33 @@
 
 import { multiRemoteBrowser } from "@wdio/globals";
 import type { Browser } from "webdriverio";
-import { NET_WAIT_MS, byText, gone, press, resolveIntent, shown, switchTo, typeInto, waitUntil } from "../../../walk/helpers.ts";
+import {
+  byText,
+  gone,
+  NET_WAIT_MS,
+  press,
+  resolveIntent,
+  shown,
+  switchTo,
+  typeInto,
+  waitUntil,
+} from "../../../walk/helpers.ts";
 import { BUDDY, menu, setValue, underTree } from "../../../walk/nav.ts";
 import { joinFromStage, voiceNames } from "../../../walk/rows-voice.ts";
 import { appLogPath, countInLog, RECONCILE_RESENT } from "../../host_log.ts";
+import {
+  createCommunity,
+  createIdentity,
+  createInvite,
+  joinCommunity,
+  newUser,
+  openCommunity,
+  type User,
+} from "../../journeys.ts";
 import { shot } from "../../shots.ts";
-import { createCommunity, createIdentity, createInvite, joinCommunity, newUser, openCommunity, type User } from "../../journeys.ts";
 
-const app = (name: "alice" | "bob"): Browser => multiRemoteBrowser.getInstance(name) as unknown as Browser;
+const app = (name: "alice" | "bob"): Browser =>
+  multiRemoteBrowser.getInstance(name) as unknown as Browser;
 
 const COMMUNITY = `Beat Hall ${Date.now() % 100000}`;
 const VOICE = "beat-call";
@@ -38,7 +57,9 @@ async function listed(b: Browser): Promise<number> {
 async function listsWithin(b: Browser, count: number, ms: number, what: string): Promise<number> {
   const from = Date.now();
   await waitUntil(async () => (await listed(b)) === count, ms, "").catch(async () => {
-    throw new Error(`${what}: after ${ms} ms Ari's voice panel lists ${await listed(b)} (${await voiceNames(b)}), not ${count}`);
+    throw new Error(
+      `${what}: after ${ms} ms Ari's voice panel lists ${await listed(b)} (${await voiceNames(b)}), not ${count}`
+    );
   });
   const took = Date.now() - from;
   console.log(`[beats] ${what}: ${count} listed after ${took} ms (${await voiceNames(b)})`);
@@ -102,25 +123,34 @@ describe("voice join, leave and quit reach the roster by beat, both members in r
     // never overwritten by "waiting for others".
     let status = "";
     await waitUntil(
-      async () => (status = ((await (await a.$(".voice-panel-status")).getText()) ?? "").trim()) === "Voice Connected",
+      async () => {
+        status = ((await (await a.$(".voice-panel-status")).getText()) ?? "").trim();
+        return status === "Voice Connected";
+      },
       NET_WAIT_MS,
-      "",
+      ""
     ).catch(() => {
       throw new Error(`Ari's voice status reads "${status}" while her panel lists both members`);
     });
     console.log(`[beats] Ari's voice status with both listed: ${status}`);
     // Cara is named as the member list names her (the Host's shown name,
     // contract VN1): never a raw 64-hex key, in the voice panel or on the stage.
-    const rawKeys = (await a.execute(() =>
-      Array.from(document.querySelectorAll(".voice-panel, .call-stage"))
-        .map((el) => el.textContent ?? "")
-        .join(" ")
-        .match(/[0-9a-f]{64}/gi) ?? [],
+    const rawKeys = (await a.execute(
+      () =>
+        Array.from(document.querySelectorAll(".voice-panel, .call-stage"))
+          .map((el) => el.textContent ?? "")
+          .join(" ")
+          .match(/[0-9a-f]{64}/gi) ?? []
     )) as string[];
     console.log(`[beats] raw keys in Ari's voice panel and stage: ${rawKeys.length}`);
     await shot("named-in-voice");
-    if (rawKeys.length > 0) throw new Error(`Ari's voice panel or stage names a member by a raw key (${rawKeys.length} found)`);
-    console.log(`[beats] Ari's presence reconcile re-sent her voice join ${countInLog(ariLog, RECONCILE_RESENT) - resentBefore} time(s) before Cara was listed`);
+    if (rawKeys.length > 0)
+      throw new Error(
+        `Ari's voice panel or stage names a member by a raw key (${rawKeys.length} found)`
+      );
+    console.log(
+      `[beats] Ari's presence reconcile re-sent her voice join ${countInLog(ariLog, RECONCILE_RESENT) - resentBefore} time(s) before Cara was listed`
+    );
 
     // 2. Cara leaves from her own control; Ari's panel drops her.
     await leaveVoice(c);
@@ -136,27 +166,38 @@ describe("voice join, leave and quit reach the roster by beat, both members in r
     // Host name, never her global name) with "(you)" added by the tile, and
     // its avatar's initials come from the name alone.
     const own = (await a.execute(() => {
-      const rows = Array.from(document.querySelectorAll(".member-item .member-name")).map((n) => (n.textContent ?? "").trim());
+      const rows = Array.from(document.querySelectorAll(".member-item .member-name")).map((n) =>
+        (n.textContent ?? "").trim()
+      );
       const tile = Array.from(document.querySelectorAll(".call-stage-tile")).find((t) =>
-        (t.querySelector(".call-stage-tile-name")?.textContent ?? "").includes("(you)"),
+        (t.querySelector(".call-stage-tile-name")?.textContent ?? "").includes("(you)")
       );
       return {
         rows,
-        label: (tile?.querySelector(".call-stage-tile-name")?.textContent ?? "").replace(/\s+/g, " ").trim(),
+        label: (tile?.querySelector(".call-stage-tile-name")?.textContent ?? "")
+          .replace(/\s+/g, " ")
+          .trim(),
         initials: (tile?.querySelector(".avatar")?.textContent ?? "").trim(),
       };
     })) as { rows: string[]; label: string; initials: string };
-    console.log(`[beats] Ari's own tile "${own.label}", initials "${own.initials}"; member rows ${JSON.stringify(own.rows)}`);
+    console.log(
+      `[beats] Ari's own tile "${own.label}", initials "${own.initials}"; member rows ${JSON.stringify(own.rows)}`
+    );
     const ownName = own.label.replace(/ \(you\)$/, "");
     if (!own.label.endsWith(" (you)") || !own.rows.includes(ownName)) {
-      throw new Error(`Ari's own tile reads "${own.label}", not a member row's name with "(you)" (rows ${JSON.stringify(own.rows)})`);
+      throw new Error(
+        `Ari's own tile reads "${own.label}", not a member row's name with "(you)" (rows ${JSON.stringify(own.rows)})`
+      );
     }
-    if (own.initials.includes("(")) throw new Error(`Ari's own avatar initials "${own.initials}" come from the "(you)" suffix`);
+    if (own.initials.includes("("))
+      throw new Error(`Ari's own avatar initials "${own.initials}" come from the "(you)" suffix`);
 
     // Cara's quit reaches the member list too: her row shows offline within
     // a bounded wait (the voice roster dropped her by beat above).
     const caraRow = (await a.execute(() => {
-      const names = Array.from(document.querySelectorAll(".member-item .member-name")).map((n) => (n.textContent ?? "").trim());
+      const names = Array.from(document.querySelectorAll(".member-item .member-name")).map((n) =>
+        (n.textContent ?? "").trim()
+      );
       return names;
     })) as string[];
     const quitAt = Date.now();
@@ -169,21 +210,32 @@ describe("voice join, leave and quit reach the roster by beat, both members in r
           const own = Array.from(document.querySelectorAll(".call-stage-tile-name"))
             .map((n) => (n.textContent ?? "").replace(/\s*\(you\)\s*$/, "").trim())
             .find((n) => n !== "");
-          const row = rows.find((r) => (r.querySelector(".member-name")?.textContent ?? "").trim() !== own);
-          return row?.querySelector("[role=img][aria-label^='Status:']")?.getAttribute("aria-label") ?? "";
+          const row = rows.find(
+            (r) => (r.querySelector(".member-name")?.textContent ?? "").trim() !== own
+          );
+          return (
+            row?.querySelector("[role=img][aria-label^='Status:']")?.getAttribute("aria-label") ??
+            ""
+          );
         })) as string;
         return caraStatus === "Status: Offline";
       },
       30_000,
-      "",
+      ""
     ).catch(() => {
-      throw new Error(`Cara's member row still reads "${caraStatus}" 30 s after her quit (rows ${JSON.stringify(caraRow)}): her quit beat never reached presence`);
+      throw new Error(
+        `Cara's member row still reads "${caraStatus}" 30 s after her quit (rows ${JSON.stringify(caraRow)}): her quit beat never reached presence`
+      );
     });
-    console.log(`[beats] Cara's member row offline ${Date.now() - quitAt} ms after the voice roster dropped her`);
+    console.log(
+      `[beats] Cara's member row offline ${Date.now() - quitAt} ms after the voice roster dropped her`
+    );
     // Only Ari's app: Cara's quit by design, and her app may still be
     // exiting (the session answers, then refuses mid-screenshot).
     await shot("after-quit", ["alice"]);
 
-    console.log(`[beats] join ${joinTook} ms, leave ${leaveTook} ms, quit ${quitTook} ms (bound ${BEAT_MS} ms)`);
+    console.log(
+      `[beats] join ${joinTook} ms, leave ${leaveTook} ms, quit ${quitTook} ms (bound ${BEAT_MS} ms)`
+    );
   });
 });

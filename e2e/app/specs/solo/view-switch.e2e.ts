@@ -27,7 +27,9 @@ const CASES = packsWhere((file) => switchedViews(file).length >= 2).map((p) => {
 async function views(): Promise<Record<string, boolean>> {
   return (await browser.execute(() => {
     const out: Record<string, boolean> = {};
-    for (const n of Array.from(document.querySelectorAll<HTMLElement>('[data-skin-role^="view:"]'))) {
+    for (const n of Array.from(
+      document.querySelectorAll<HTMLElement>('[data-skin-role^="view:"]')
+    )) {
       const key = (n.dataset.skinRole ?? "").slice("view:".length);
       const r = n.getBoundingClientRect();
       out[key] = out[key] || (n.closest("[hidden]") === null && r.width > 0 && r.height > 0);
@@ -60,7 +62,11 @@ describe("a pack's own view controls switch its views (round 34: Onyx's Servers 
         console.log(`[view] ${file} → ${stop}: ${JSON.stringify(shown)}`);
         await shot(`${file}-${stop}`);
         expect(shown[stop]).toBe(true);
-        expect(Object.entries(shown).filter(([k, v]) => v && k !== stop).map(([k]) => k)).toEqual([]);
+        expect(
+          Object.entries(shown)
+            .filter(([k, v]) => v && k !== stop)
+            .map(([k]) => k)
+        ).toEqual([]);
       }
     });
   }

@@ -25,4 +25,5 @@ export function countInLog(file: string, line: string): number {
 }
 
 /** The Host's presence reconcile re-sending our voice join to members missing from our roster (rekindle-voice roster_reconcile). */
-export const RECONCILE_RESENT = "presence reconcile: re-sent our voice join to members missing from our roster";
+export const RECONCILE_RESENT =
+  "presence reconcile: re-sent our voice join to members missing from our roster";

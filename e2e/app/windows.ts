@@ -15,8 +15,8 @@ import { checkGeometry, type Findings, treeFitIn } from "./geometry.ts";
 import type { TreeFit } from "./geometry-page.ts";
 import { type AppCapability, DISPLAY_CAPABILITY } from "./launcher.ts";
 import { compactFindings } from "./reflow_faults.ts";
-import type { Size, WindowCase } from "./window_cases.ts";
 import { shotOf } from "./shots.ts";
+import type { Size, WindowCase } from "./window_cases.ts";
 
 export function sizes(w: WindowCase): [string, Size][] {
   const large = {

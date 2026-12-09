@@ -11,7 +11,7 @@
 
 import { browser, expect } from "@wdio/globals";
 import { switchTo } from "../../../walk/helpers.ts";
-import { BUDDY, SETTINGS, inBuddy, menu, openSettings } from "../../../walk/nav.ts";
+import { BUDDY, inBuddy, menu, openSettings, SETTINGS } from "../../../walk/nav.ts";
 import { createIdentity, newUser, type User } from "../../journeys.ts";
 
 const b = browser;

@@ -8,9 +8,32 @@
 // group's member chains (E2.6), never an injected event.
 
 import { browser, expect } from "@wdio/globals";
-import { NET_WAIT_MS, doubleClick, resolveIntent, shown, typeAndSend, waitForHandle, waitUntil } from "../../../walk/helpers.ts";
-import { type Peer, peerAcceptGroup, peerSendDm, peerSendGroup, startFleet, stopFleet } from "../../fleet.ts";
-import { createGroup, createIdentity, friendRow, newUser, openGroup, seesMessage, type User } from "../../journeys.ts";
+import {
+  doubleClick,
+  NET_WAIT_MS,
+  resolveIntent,
+  shown,
+  typeAndSend,
+  waitForHandle,
+  waitUntil,
+} from "../../../walk/helpers.ts";
+import {
+  type Peer,
+  peerAcceptGroup,
+  peerSendDm,
+  peerSendGroup,
+  startFleet,
+  stopFleet,
+} from "../../fleet.ts";
+import {
+  createGroup,
+  createIdentity,
+  friendRow,
+  newUser,
+  openGroup,
+  seesMessage,
+  type User,
+} from "../../journeys.ts";
 import { befriendFleet } from "../../social.ts";
 
 const COMPOSER = ".message-input-field";
@@ -18,7 +41,9 @@ const COMPOSER = ".message-input-field";
 /** The lines the open chat window's announcer holds, in order. */
 async function announced(): Promise<string[]> {
   return (await browser.execute(() =>
-    Array.from(document.querySelectorAll(".chat-announcer p")).map((p) => (p.textContent ?? "").trim()),
+    Array.from(document.querySelectorAll(".chat-announcer p")).map((p) =>
+      (p.textContent ?? "").trim()
+    )
   )) as string[];
 }
 
@@ -44,7 +69,10 @@ async function focusComposer(): Promise<void> {
 
 /** Whether the composer still holds focus. */
 async function composerFocused(): Promise<boolean> {
-  return (await browser.execute((sel: string) => document.activeElement === document.querySelector(sel), COMPOSER)) as boolean;
+  return (await browser.execute(
+    (sel: string) => document.activeElement === document.querySelector(sel),
+    COMPOSER
+  )) as boolean;
 }
 
 /** The regex for one announcement: "<sender> at <time>: <body>" (message_announcement.ts). */
@@ -57,7 +85,9 @@ function line(sender: string, body: string): RegExp {
 async function openDm(friend: Peer): Promise<void> {
   const before = await browser.getWindowHandles();
   await doubleClick(browser, await friendRow(browser, friend.displayName));
-  await browser.switchToWindow(await waitForHandle(browser, (h) => h.startsWith("chat-") && !before.includes(h), NET_WAIT_MS));
+  await browser.switchToWindow(
+    await waitForHandle(browser, (h) => h.startsWith("chat-") && !before.includes(h), NET_WAIT_MS)
+  );
   await shown(browser, COMPOSER, NET_WAIT_MS);
 }
 
@@ -101,7 +131,11 @@ describe("a chat window announces new messages from others, not history or our o
     const fresh = `gg wp ${Date.now()}`;
     await peerSendDm(friend, myKey, fresh);
     await seesMessage(browser, me, fresh);
-    await waitUntil(async () => (await announced()).length > 0, NET_WAIT_MS, "the friend's new message was never announced");
+    await waitUntil(
+      async () => (await announced()).length > 0,
+      NET_WAIT_MS,
+      "the friend's new message was never announced"
+    );
     const lines = await announced();
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatch(line(friend.displayName, fresh));
@@ -111,7 +145,12 @@ describe("a chat window announces new messages from others, not history or our o
 
   it("the group chat announces a member's new message, not the group's history", async () => {
     const group = `Announced ${Date.now()}`;
-    await createGroup(browser, me, group, peers.map((p) => p.displayName));
+    await createGroup(
+      browser,
+      me,
+      group,
+      peers.map((p) => p.displayName)
+    );
     const id = await peerAcceptGroup(peers[0], group);
     await peerAcceptGroup(peers[1], group);
     const stored = `stored group line ${Date.now()}`;
@@ -129,7 +168,11 @@ describe("a chat window announces new messages from others, not history or our o
     const fresh = `hello group ${Date.now()}`;
     await peerSendGroup(peers[1], id, fresh);
     await seesMessage(browser, me, fresh);
-    await waitUntil(async () => (await announced()).length > 0, NET_WAIT_MS, "the member's new message was never announced");
+    await waitUntil(
+      async () => (await announced()).length > 0,
+      NET_WAIT_MS,
+      "the member's new message was never announced"
+    );
     const lines = await announced();
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatch(line(peers[1].displayName, fresh));

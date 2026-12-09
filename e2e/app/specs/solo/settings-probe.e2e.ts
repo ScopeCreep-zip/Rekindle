@@ -7,8 +7,8 @@
 // often and in what state.
 
 import { browser, expect } from "@wdio/globals";
-import { WAIT_MS, switchTo, waitUntil } from "../../../walk/helpers.ts";
-import { BUDDY, SETTINGS, closeSettings, menu } from "../../../walk/nav.ts";
+import { switchTo, WAIT_MS, waitUntil } from "../../../walk/helpers.ts";
+import { BUDDY, closeSettings, menu, SETTINGS } from "../../../walk/nav.ts";
 import { createIdentity, newUser, type User } from "../../journeys.ts";
 import { machineState } from "../../machine.ts";
 import { shot } from "../../shots.ts";
@@ -56,13 +56,15 @@ describe("Settings opens with its page (probe)", function () {
           return last !== null && last.tabs > 0;
         },
         WAIT_MS,
-        "",
+        ""
       ).then(
         () => true,
-        () => false,
+        () => false
       );
       if (!painted) blank += 1;
-      console.log(`[settings-probe] open ${i}: ${painted ? "painted" : "BLANK"} ${JSON.stringify(last)} machine ${machineState()}`);
+      console.log(
+        `[settings-probe] open ${i}: ${painted ? "painted" : "BLANK"} ${JSON.stringify(last)} machine ${machineState()}`
+      );
       await shot(`settings-open-${i}-${painted ? "painted" : "blank"}`);
       await closeSettings(browser);
     }

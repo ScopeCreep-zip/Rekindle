@@ -307,10 +307,15 @@ group) fails when the two drift (code in `xtask/src/e2e_parity*.rs`):
   value in an e2e selector literal (`$`, `$$`, `querySelector*`, `closest`,
   `matches`, the walk's `shown`/`gone`/`present`/`byText`, or any string
   with `[data-`) must exist under `src/` or in the Host's generators
-  (`crates/rekindle-skin/src`, `crates/rekindle-types/src/dto`). Attributes
-  a spec sets itself (`setAttribute`, `dataset.x =`) count as defined. The
-  reviewed `ALLOW` table in `xtask/src/e2e_parity_selectors.rs` holds names
-  only a dependency writes that no app source names (none today).
+  (`crates/rekindle-skin/src`, `crates/rekindle-types/src/dto`). A `data-*`
+  attribute exists only where the app *writes* it: a JSX attribute, a props
+  key or getter (`"data-x": …`, `get "data-x"()`), `setAttribute` /
+  `toggleAttribute`, or a `dataset.x =` assignment
+  (`xtask/src/e2e_parity_written.rs`). An app selector naming it (`[data-x]`,
+  served CSS) is a use, not a definition. Attributes a spec sets itself count
+  as defined. The reviewed `ALLOW` table in `xtask/src/e2e_parity_selectors.rs`
+  holds attributes only a dependency writes, each with its reason (Kobalte's
+  `data-highlighted` and `data-popper-positioner` today).
 - **(d) Every Host action has an outcome row.** Each `SkinAction` variant
   (`crates/rekindle-types/src/dto/skin_action.rs`) needs an arm of its own
   in `fn outcome` of `crates/rekindle-node/src/host/skin/outcomes.rs` (no

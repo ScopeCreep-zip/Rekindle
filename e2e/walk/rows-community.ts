@@ -6,9 +6,31 @@
 // (theme/10-thread-list-panel.css:120-132), so they are pressed in the page.
 
 import type { Browser } from "webdriverio";
-import { CHANNEL_COMPOSER, NET_WAIT_MS, Skip, WAIT_MS, byText, doubleClick, gone, present, press, resolveIntent, shown, sleep, switchTo, typeAndSend, typeInto, communityWindowLabel, waitUntil } from "./helpers.ts";
+import {
+  byText,
+  CHANNEL_COMPOSER,
+  communityWindowLabel,
+  doubleClick,
+  gone,
+  NET_WAIT_MS,
+  present,
+  press,
+  resolveIntent,
+  Skip,
+  shown,
+  sleep,
+  switchTo,
+  typeAndSend,
+  typeInto,
+  WAIT_MS,
+  waitUntil,
+} from "./helpers.ts";
 import { inBuddy, setValue } from "./nav.ts";
 import { pageLog, recordPage } from "./probe.ts";
+import { closeCommunityModal, openCommunitySettings } from "./rows-community-settings.ts";
+
+export { closeCommunityModal, openCommunitySettings } from "./rows-community-settings.ts";
+
 import type { Row } from "./rows.ts";
 
 const TEXT_CH = "walk-text";
@@ -33,13 +55,26 @@ export async function inCommunity(b: Browser, name: string): Promise<void> {
   await shown(b, ".community-sidebar", NET_WAIT_MS);
 }
 
-export async function contextMenu(b: Browser, el: Awaited<ReturnType<Browser["$"]>>, item: string): Promise<void> {
-  await b.execute((node: HTMLElement) => {
-    const r = node.getBoundingClientRect();
-    node.dispatchEvent(
-      new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: r.x + 5, clientY: r.y + 5 }),
-    );
-  }, el as unknown as HTMLElement);
+export async function contextMenu(
+  b: Browser,
+  el: Awaited<ReturnType<Browser["$"]>>,
+  item: string
+): Promise<void> {
+  await b.execute(
+    (node: HTMLElement) => {
+      const r = node.getBoundingClientRect();
+      node.dispatchEvent(
+        new MouseEvent("contextmenu", {
+          bubbles: true,
+          cancelable: true,
+          button: 2,
+          clientX: r.x + 5,
+          clientY: r.y + 5,
+        })
+      );
+    },
+    el as unknown as HTMLElement
+  );
   await shown(b, ".context-menu");
   await menuHasItems(b);
   await press(b, await byText(b, ".context-menu .context-menu-item", item));
@@ -50,11 +85,18 @@ export async function contextMenu(b: Browser, el: Awaited<ReturnType<Browser["$"
  * drawn with none is a failure to report, never one to wait out.
  */
 export async function menuHasItems(b: Browser): Promise<void> {
-  const count = await b.execute(() => document.querySelectorAll(".context-menu .context-menu-item").length);
+  const count = await b.execute(
+    () => document.querySelectorAll(".context-menu .context-menu-item").length
+  );
   if (count === 0) throw new Error("the context menu opened with no items");
 }
 
-async function modalSubmit(b: Browser, input: string, value: string, passphrase: string): Promise<void> {
+async function modalSubmit(
+  b: Browser,
+  input: string,
+  value: string,
+  passphrase: string
+): Promise<void> {
   await typeInto(await shown(b, input), value);
   // Create Community is disabled until the window's network store says
   // "Connected" (CreateCommunityModal.tsx, ee301271); each window's store
@@ -92,39 +134,18 @@ async function msgAction(b: Browser, text: string, label: string): Promise<void>
  */
 async function editView(b: Browser): Promise<string> {
   return b.execute(() => {
-    const bodies = Array.from(document.querySelectorAll(".community-main .chat-message")).map((m) => {
-      const c = m.cloneNode(true) as HTMLElement;
-      c.querySelectorAll(".chat-message-header, button").forEach((x) => x.remove());
-      return c.textContent?.trim().slice(0, 60);
-    });
+    const bodies = Array.from(document.querySelectorAll(".community-main .chat-message")).map(
+      (m) => {
+        const c = m.cloneNode(true) as HTMLElement;
+        c.querySelectorAll(".chat-message-header, button").forEach((x) => {
+          x.remove();
+        });
+        return c.textContent?.trim().slice(0, 60);
+      }
+    );
     const editing = !!document.querySelector(".community-main .message-input-editing");
     return `editing=${editing}; messages: ${bodies.join(" | ")}`;
   });
-}
-
-export async function openCommunitySettings(b: Browser, tab: string): Promise<void> {
-  if (!(await present(b, ".modal-container .form-tabs"))) {
-    await (await shown(b, '[title="Community Settings"]')).click();
-    await shown(b, ".modal-container .form-tabs");
-  }
-  await (await byText(b, ".modal-container .form-tab", tab)).click();
-  await waitUntil(async () => (await (await b.$(".modal-container .form-tab-active")).getText()).trim() === tab, WAIT_MS, `${tab} tab not active`);
-}
-
-export async function closeCommunityModal(b: Browser): Promise<void> {
-  if (await present(b, ".modal-container .modal-close-btn")) {
-    await (await shown(b, ".modal-container .modal-close-btn")).click();
-    await gone(b, ".modal-container").catch(async (e: Error) => {
-      // Name what is still open (walk 20 M87: four close buttons matched).
-      const open = await b.execute(() =>
-        Array.from(document.querySelectorAll(".modal-container"))
-          .filter((m) => (m as HTMLElement).offsetParent !== null)
-          .map((m) => m.querySelector("h2, h3, .modal-title")?.textContent?.trim() ?? "(untitled)")
-          .join(" | "),
-      );
-      throw new Error(`${e.message} (open: ${open})`);
-    });
-  }
 }
 
 export const COMMUNITY_ROWS: Row[] = [
@@ -136,7 +157,10 @@ export const COMMUNITY_ROWS: Row[] = [
       // Wrap the community window's Channel from here on, so a later row's
       // failure can name every index it was handed (probe.ts pageLog).
       await recordPage(b, [], []);
-      await press(b, await byText(b, ".community-list .community-name", s.communityName, NET_WAIT_MS));
+      await press(
+        b,
+        await byText(b, ".community-list .community-name", s.communityName, NET_WAIT_MS)
+      );
       await shown(b, ".channel-list", NET_WAIT_MS);
       await shot();
       return `channel list: ${(await (await b.$(".channel-list")).getText()).replace(/\s+/g, " ").slice(0, 80)}`;
@@ -162,7 +186,10 @@ export const COMMUNITY_ROWS: Row[] = [
     title: "Create channel: text and voice",
     async run({ b, s, shot }) {
       await inCommunity(b, s.communityName);
-      for (const [name, kind] of [[TEXT_CH, "text"], ["walk-voice", "voice"]] as const) {
+      for (const [name, kind] of [
+        [TEXT_CH, "text"],
+        ["walk-voice", "voice"],
+      ] as const) {
         await (await shown(b, '[title="Create Channel"]')).click();
         await typeInto(await shown(b, 'input[placeholder="Channel name..."]'), name);
         await setValue(b, ".modal-container select.form-select", kind);
@@ -182,7 +209,11 @@ export const COMMUNITY_ROWS: Row[] = [
       await inCommunity(b, s.communityName);
       await recordPage(b, [], []);
       await (await channel(b, TEXT_CH)).click();
-      await waitUntil(async () => (await (await b.$(".community-channel-header-name")).getText()) === TEXT_CH, WAIT_MS, "header did not name the channel");
+      await waitUntil(
+        async () => (await (await b.$(".community-channel-header-name")).getText()) === TEXT_CH,
+        WAIT_MS,
+        "header did not name the channel"
+      );
       await shot();
     },
   },
@@ -195,7 +226,11 @@ export const COMMUNITY_ROWS: Row[] = [
       await typeInto(await shown(b, ".channel-topic-header-input"), topic);
       await b.keys("Enter");
       await resolveIntent(b, { passphrase: s.passphrase, appearMs: 3000 });
-      await waitUntil(async () => (await (await b.$(".channel-topic")).getText()).includes(topic), NET_WAIT_MS, "topic not shown");
+      await waitUntil(
+        async () => (await (await b.$(".channel-topic")).getText()).includes(topic),
+        NET_WAIT_MS,
+        "topic not shown"
+      );
       await shot();
     },
   },
@@ -217,12 +252,18 @@ export const COMMUNITY_ROWS: Row[] = [
       const input = await shown(b, ".community-main .message-input-editing");
       await input.clearValue();
       await input.addValue(EDITED);
-      await recordPage(b, ["edit_channel_message", "get_channel_messages"], ['"edited"', "channelMessage"]);
+      await recordPage(
+        b,
+        ["edit_channel_message", "get_channel_messages"],
+        ['"edited"', "channelMessage"]
+      );
       const typed = await input.getValue();
       await b.keys("Enter");
       const outcome = await resolveIntent(b, { passphrase: s.passphrase, appearMs: 1500 });
       await lastMessage(b, EDITED).catch(async (e: Error) => {
-        throw new Error(`${e.message} (field before Enter: ${JSON.stringify(typed)}; intent ${outcome}; ${await editView(b)}; ${await pageLog(b)})`);
+        throw new Error(
+          `${e.message} (field before Enter: ${JSON.stringify(typed)}; intent ${outcome}; ${await editView(b)}; ${await pageLog(b)})`
+        );
       });
       await shot();
     },
@@ -268,21 +309,31 @@ export const COMMUNITY_ROWS: Row[] = [
       await (await byText(b, ".thread-list-item", THREAD)).click();
       await byText(b, ".thread-panel-title", THREAD, NET_WAIT_MS);
       // Walk 14: the reply never showed; record the send and the thread events.
-      await recordPage(b, ["send_thread_message", "get_thread_messages"], ["thread", "intentPending"]);
+      await recordPage(
+        b,
+        ["send_thread_message", "get_thread_messages"],
+        ["thread", "intentPending"]
+      );
       await typeInto(await shown(b, ".thread-panel .message-input-field"), "thread reply");
       await b.keys("Enter");
       const outcome = await resolveIntent(b, { passphrase: s.passphrase, appearMs: 1500 });
-      await byText(b, ".thread-panel-messages", "thread reply", NET_WAIT_MS).catch(async (e: Error) => {
-        const panel = (await (await b.$(".thread-panel")).getText().catch(() => "no panel")).replace(/\s+/g, " ").slice(0, 300);
-        const list = await b.execute(() => {
-          const el = document.querySelector(".thread-panel-messages");
-          if (!el) return "no list";
-          const r = el.getBoundingClientRect();
-          const style = getComputedStyle(el);
-          return `list ${Math.round(r.width)}x${Math.round(r.height)} display=${style.display} opacity=${style.opacity} children=${el.children.length} text="${(el.textContent ?? "").replace(/\s+/g, " ").slice(0, 200)}"`;
-        });
-        throw new Error(`${e.message} (intent ${outcome}; panel: ${panel}; ${list}; ${await pageLog(b)})`);
-      });
+      await byText(b, ".thread-panel-messages", "thread reply", NET_WAIT_MS).catch(
+        async (e: Error) => {
+          const panel = (await (await b.$(".thread-panel")).getText().catch(() => "no panel"))
+            .replace(/\s+/g, " ")
+            .slice(0, 300);
+          const list = await b.execute(() => {
+            const el = document.querySelector(".thread-panel-messages");
+            if (!el) return "no list";
+            const r = el.getBoundingClientRect();
+            const style = getComputedStyle(el);
+            return `list ${Math.round(r.width)}x${Math.round(r.height)} display=${style.display} opacity=${style.opacity} children=${el.children.length} text="${(el.textContent ?? "").replace(/\s+/g, " ").slice(0, 200)}"`;
+          });
+          throw new Error(
+            `${e.message} (intent ${outcome}; panel: ${panel}; ${list}; ${await pageLog(b)})`
+          );
+        }
+      );
       await shot();
     },
   },
@@ -305,10 +356,13 @@ export const COMMUNITY_ROWS: Row[] = [
       await waitUntil(
         async () => {
           const badge = await (await lastMessage(b, EDITED)).$(".thread-starter-badge");
-          return (await badge.isExisting()) && /\bthread-starter-archived\b/.test((await badge.getAttribute("class")) ?? "");
+          return (
+            (await badge.isExisting()) &&
+            /\bthread-starter-archived\b/.test((await badge.getAttribute("class")) ?? "")
+          );
         },
         NET_WAIT_MS,
-        "the starter's badge never showed the thread archived",
+        "the starter's badge never showed the thread archived"
       );
       await shot();
     },
@@ -339,11 +393,12 @@ export const COMMUNITY_ROWS: Row[] = [
       await resolveIntent(b, { passphrase: s.passphrase, appearMs: 3000 });
       await waitUntil(
         async () => {
-          for (const m of await b.$$(".community-main .chat-message")) if ((await m.getText()).includes(EDITED)) return false;
+          for (const m of await b.$$(".community-main .chat-message"))
+            if ((await m.getText()).includes(EDITED)) return false;
           return true;
         },
         NET_WAIT_MS,
-        "message still shown",
+        "message still shown"
       );
       await shot();
     },
@@ -357,7 +412,9 @@ export const COMMUNITY_ROWS: Row[] = [
       await b.keys("Enter");
       await sleep(2000);
       await shot();
-      const text = (await (await b.$(".search-panel")).getText()).replace(/\s+/g, " ").slice(0, 120);
+      const text = (await (await b.$(".search-panel")).getText())
+        .replace(/\s+/g, " ")
+        .slice(0, 120);
       await (await b.$(".search-panel-close")).click();
       await gone(b, ".search-panel");
       return `panel: ${text}`;
@@ -378,7 +435,12 @@ export const COMMUNITY_ROWS: Row[] = [
     title: "Channel menu > Rename",
     async run({ b, s, shot }) {
       await contextMenu(b, await channel(b, TEXT_CH), "Rename");
-      await modalSubmit(b, '.modal-container input[placeholder="Channel name..."]', RENAMED_CH, s.passphrase);
+      await modalSubmit(
+        b,
+        '.modal-container input[placeholder="Channel name..."]',
+        RENAMED_CH,
+        s.passphrase
+      );
       await channel(b, RENAMED_CH);
       await shot();
     },
@@ -389,7 +451,11 @@ export const COMMUNITY_ROWS: Row[] = [
     async run({ b, s, shot }) {
       await contextMenu(b, await channel(b, "walk-voice"), "Delete");
       await resolveIntent(b, { passphrase: s.passphrase, appearMs: 3000 });
-      await waitUntil(async () => !(await (await b.$(".channel-list")).getText()).includes("walk-voice"), NET_WAIT_MS, "walk-voice still listed");
+      await waitUntil(
+        async () => !(await (await b.$(".channel-list")).getText()).includes("walk-voice"),
+        NET_WAIT_MS,
+        "walk-voice still listed"
+      );
       await shot();
     },
   },
@@ -399,7 +465,9 @@ export const COMMUNITY_ROWS: Row[] = [
     async run({ b, shot }) {
       await shot();
       if (!(await present(b, ".sidebar-events-section .sidebar-section-more"))) {
-        throw new Error("no control opens the Events panel: CommunitySidebar.tsx:134 renders the section only when an upcoming event exists");
+        throw new Error(
+          "no control opens the Events panel: CommunitySidebar.tsx:134 renders the section only when an upcoming event exists"
+        );
       }
     },
   },
@@ -409,7 +477,9 @@ export const COMMUNITY_ROWS: Row[] = [
     async run({ b, shot }) {
       await shot();
       if (!(await present(b, ".sidebar-servers-section .sidebar-section-more"))) {
-        throw new Error("no control opens the game server list: CommunitySidebar.tsx:97,121 show it only with more than 3 servers");
+        throw new Error(
+          "no control opens the game server list: CommunitySidebar.tsx:97,121 show it only with more than 3 servers"
+        );
       }
     },
   },
@@ -418,7 +488,10 @@ export const COMMUNITY_ROWS: Row[] = [
     title: "Community settings: Overview save description",
     async run({ b, s, shot }) {
       await openCommunitySettings(b, "Overview");
-      await typeInto(await shown(b, 'textarea[placeholder="Community description..."]'), "walk description");
+      await typeInto(
+        await shown(b, 'textarea[placeholder="Community description..."]'),
+        "walk description"
+      );
       await (await byText(b, ".modal-container .form-btn-primary", "Save")).click();
       await resolveIntent(b, { passphrase: s.passphrase, appearMs: 3000 });
       await closeCommunityModal(b);
@@ -427,7 +500,11 @@ export const COMMUNITY_ROWS: Row[] = [
       // textarea from the stored community (OverviewTab.tsx:19-22,68-75);
       // `.settings-value` is the read-only fallback for non-admins.
       const desc = 'textarea[placeholder="Community description..."]';
-      await waitUntil(async () => (await (await shown(b, desc)).getValue()) === "walk description", NET_WAIT_MS, "reopened Overview does not show the saved description");
+      await waitUntil(
+        async () => (await (await shown(b, desc)).getValue()) === "walk description",
+        NET_WAIT_MS,
+        "reopened Overview does not show the saved description"
+      );
       await shot();
     },
   },
@@ -471,7 +548,11 @@ export const COMMUNITY_ROWS: Row[] = [
       await shot();
       await (await shown(b, ".automod-rule-delete-btn")).click();
       await resolveIntent(b, { passphrase: s.passphrase, appearMs: 3000 });
-      await waitUntil(async () => !(await present(b, ".automod-rule-delete-btn")), NET_WAIT_MS, "rule still listed after Delete");
+      await waitUntil(
+        async () => !(await present(b, ".automod-rule-delete-btn")),
+        NET_WAIT_MS,
+        "rule still listed after Delete"
+      );
       return "rule listed, then deleted";
     },
   },
@@ -492,7 +573,7 @@ export const COMMUNITY_ROWS: Row[] = [
           return n > 0 && (await rows[0].isDisplayed());
         },
         NET_WAIT_MS,
-        "no audit log entry shown",
+        "no audit log entry shown"
       );
       await shot();
       await closeCommunityModal(b);

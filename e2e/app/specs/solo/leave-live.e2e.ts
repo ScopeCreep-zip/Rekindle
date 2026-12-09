@@ -59,7 +59,9 @@ async function refusedMenuItems(frame: string): Promise<{ label: string; reason:
     await press(browser, await shown(browser, `${frame} [data-skin-action="${action}"]`));
     await shown(browser, ".menu-dropdown");
     const refused = (await browser.execute(() =>
-      Array.from(document.querySelectorAll<HTMLElement>(".menu-dropdown .menu-dropdown-item-disabled"))
+      Array.from(
+        document.querySelectorAll<HTMLElement>(".menu-dropdown .menu-dropdown-item-disabled")
+      )
         .filter((el) => el.checkVisibility())
         .map((el) => ({
           label: (el.textContent ?? "").trim(),

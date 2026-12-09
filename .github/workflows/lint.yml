@@ -82,7 +82,7 @@ jobs:
         id: frontend-install
 
       - name: Biome — check
-        run: pnpm exec biome check src/
+        run: pnpm exec biome check src/ e2e/ scripts/
 
       - name: Stylelint — CSS lint
         if: ${{ !cancelled() && steps.frontend-install.outcome == 'success' }}

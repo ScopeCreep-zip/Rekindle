@@ -24,10 +24,10 @@
 import { browser, expect } from "@wdio/globals";
 import { switchTo, waitUntil } from "../../../walk/helpers.ts";
 import { BUDDY, openSettings, SETTINGS } from "../../../walk/nav.ts";
+import { cropBox, doubledArt, frameRepeatsTreeArt, frameUnderBrand } from "../../art_faults.ts";
 import { createIdentity, newUser, type User } from "../../journeys.ts";
 import { applySkin, skinShown } from "../../journeys_skins.ts";
 import { decodePng } from "../../png.ts";
-import { cropBox, doubledArt, frameRepeatsTreeArt, frameUnderBrand } from "../../art_faults.ts";
 import { compactFindings } from "../../reflow_faults.ts";
 import { saveImage, shot } from "../../shots.ts";
 import { disagreements, silhouette } from "../../silhouette.ts";

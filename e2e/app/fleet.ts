@@ -18,7 +18,18 @@
 
 import { execFile, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { chmodSync, chownSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  chownSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import { NET_WAIT_MS, waitUntil } from "../walk/helpers.ts";
@@ -52,7 +63,9 @@ export interface Peer {
 const started = new Set<Peer>();
 
 /** What `Peer.review` saw: the command ran (its answer), or it was refused (what it printed). */
-type Reviewed = { ran: true; value: unknown } | { ran: false; refusal: { error?: { message?: string } } | null };
+type Reviewed =
+  | { ran: true; value: unknown }
+  | { ran: false; refusal: { error?: { message?: string } } | null };
 
 /**
  * The last JSON value a CLI run printed. A reviewed action prints its
@@ -79,7 +92,13 @@ function fingerprint(publicKey: string): string {
 let exitHooked = false;
 
 /** Where a run keeps each peer's logs (e2e/app/out/keep/fleet/<run start>/<peer>/, ignored by git). */
-const KEEP_LOGS = path.join(import.meta.dirname, "out", "keep", "fleet", new Date().toISOString().replace(/[:.]/g, "-"));
+const KEEP_LOGS = path.join(
+  import.meta.dirname,
+  "out",
+  "keep",
+  "fleet",
+  new Date().toISOString().replace(/[:.]/g, "-")
+);
 
 /**
  * Copy a stopping peer's daemon and CLI logs out of its HOME before the
@@ -89,9 +108,10 @@ const KEEP_LOGS = path.join(import.meta.dirname, "out", "keep", "fleet", new Dat
  * elsewhere.
  */
 function keepLogs(home: string, displayName: string): void {
-  const logs = process.platform === "darwin"
-    ? path.join(home, "Library", "Logs", "com.rekindle.app")
-    : path.join(home, ".local", "share", "com.rekindle.app", "logs");
+  const logs =
+    process.platform === "darwin"
+      ? path.join(home, "Library", "Logs", "com.rekindle.app")
+      : path.join(home, ".local", "share", "com.rekindle.app", "logs");
   if (!existsSync(logs)) return;
   cpSync(logs, path.join(KEEP_LOGS, displayName.slice(0, 24)), { recursive: true });
 }
@@ -108,14 +128,17 @@ function cliPath(): string {
  * `<XDG_DATA_HOME>/com.rekindle.app` elsewhere, rekindle-utils paths.rs).
  */
 function lockHolder(home: string): number | null {
-  const data = process.platform === "darwin"
-    ? path.join(home, "Library", "Application Support", "com.rekindle.app")
-    : path.join(home, ".local", "share", "com.rekindle.app");
+  const data =
+    process.platform === "darwin"
+      ? path.join(home, "Library", "Application Support", "com.rekindle.app")
+      : path.join(home, ".local", "share", "com.rekindle.app");
   const lock = path.join(data, "node.lock");
   if (!existsSync(lock)) return null;
   const pid = Number.parseInt(readFileSync(lock, "utf8").trim(), 10);
   if (!Number.isInteger(pid) || pid <= 1) return null;
-  const comm = spawnSync("ps", ["-p", String(pid), "-o", "comm="], { encoding: "utf8" }).stdout.trim();
+  const comm = spawnSync("ps", ["-p", String(pid), "-o", "comm="], {
+    encoding: "utf8",
+  }).stdout.trim();
   return path.basename(comm) === "rekindled" ? pid : null;
 }
 
@@ -133,7 +156,12 @@ async function endStray(home: string, displayName: string): Promise<boolean> {
   const keep = path.join(KEEP_LOGS, displayName.slice(0, 24));
   mkdirSync(keep, { recursive: true });
   if (process.platform === "darwin") {
-    await run("sample", [String(pid), "10", "-file", path.join(keep, "rekindled.sample.txt")]).catch(() => undefined);
+    await run("sample", [
+      String(pid),
+      "10",
+      "-file",
+      path.join(keep, "rekindled.sample.txt"),
+    ]).catch(() => undefined);
   }
   // A lock left by a daemon that has already exited (a peer `pause()` stopped)
   // names a pid that no longer runs: that daemon is gone, nothing to signal.
@@ -156,9 +184,18 @@ async function endStray(home: string, displayName: string): Promise<boolean> {
     }
   };
   signal("SIGTERM");
-  if (await waitUntil(gone, 30_000, "").then(() => true, () => false)) return true;
+  if (
+    await waitUntil(gone, 30_000, "").then(
+      () => true,
+      () => false
+    )
+  )
+    return true;
   signal("SIGKILL");
-  return waitUntil(gone, 10_000, "").then(() => true, () => false);
+  return waitUntil(gone, 10_000, "").then(
+    () => true,
+    () => false
+  );
 }
 
 function peerEnv(home: string): NodeJS.ProcessEnv {
@@ -193,7 +230,10 @@ function homeDataRoot(home: string): { data: string; config: string } {
     const both = path.join(home, "Library", "Application Support", "com.rekindle.app");
     return { data: both, config: both };
   }
-  return { data: path.join(home, ".local", "share", "com.rekindle.app"), config: path.join(home, ".config", "com.rekindle.app") };
+  return {
+    data: path.join(home, ".local", "share", "com.rekindle.app"),
+    config: path.join(home, ".config", "com.rekindle.app"),
+  };
 }
 
 /**
@@ -207,13 +247,18 @@ async function startPeer(displayName: string, seed?: PeerSeed): Promise<Peer> {
   writeFileSync(path.join(home, MARKER), "");
   const env = peerEnv(home);
   const passFile = path.join(home, "pass");
-  writeFileSync(passFile, seed ? seed.passphrase : randomBytes(18).toString("base64url"), { mode: 0o600 });
+  writeFileSync(passFile, seed ? seed.passphrase : randomBytes(18).toString("base64url"), {
+    mode: 0o600,
+  });
   chmodSync(passFile, 0o600);
   const exe = cliPath();
 
   const review = async (args: string[]): Promise<Reviewed> => {
     try {
-      const { stdout } = await run(exe, ["--format", "json", "--no-input", ...args], { env, maxBuffer: 16 * 1024 * 1024 });
+      const { stdout } = await run(exe, ["--format", "json", "--no-input", ...args], {
+        env,
+        maxBuffer: 16 * 1024 * 1024,
+      });
       // It asked no review: it has run, and this is its answer.
       return { ran: true, value: lastJson(stdout) };
     } catch (err) {
@@ -221,20 +266,26 @@ async function startPeer(displayName: string, seed?: PeerSeed): Promise<Peer> {
       // error (D3.4); a refusal before any review prints only the error.
       const out = ((err as { stdout?: string }).stdout ?? "").trim();
       const first = out.split("\n")[0] ?? "";
-      if (first.length > 1 && first.startsWith("{")) return { ran: false, refusal: JSON.parse(first) };
+      if (first.length > 1 && first.startsWith("{"))
+        return { ran: false, refusal: JSON.parse(first) };
       return { ran: false, refusal: out.startsWith("{") ? JSON.parse(out) : null };
     }
   };
 
   const cli = async (args: string[]): Promise<unknown> => {
     try {
-      const { stdout } = await run(exe, ["--format", "json", "--no-input", ...args], { env, maxBuffer: 16 * 1024 * 1024 });
+      const { stdout } = await run(exe, ["--format", "json", "--no-input", ...args], {
+        env,
+        maxBuffer: 16 * 1024 * 1024,
+      });
       return lastJson(stdout);
     } catch (err) {
       // The CLI prints a review line and then `{"error": {...}}` (D3.4); name its message.
       const out = (err as { stdout?: string }).stdout ?? "";
       const said = (lastJson(out) as { error?: { message?: string } } | null)?.error?.message;
-      throw new Error(`${displayName}: rekindle ${args.join(" ").slice(0, 80)} failed: ${said ?? (err instanceof Error ? err.message : String(err))}`);
+      throw new Error(
+        `${displayName}: rekindle ${args.join(" ").slice(0, 80)} failed: ${said ?? (err instanceof Error ? err.message : String(err))}`
+      );
     }
   };
 
@@ -247,16 +298,24 @@ async function startPeer(displayName: string, seed?: PeerSeed): Promise<Peer> {
   const attached = async (): Promise<void> => {
     await waitUntil(
       async () => {
-        const status = (await cli(["status"]).catch(() => null)) as { attachment?: string; public_internet_ready?: boolean } | null;
+        const status = (await cli(["status"]).catch(() => null)) as {
+          attachment?: string;
+          public_internet_ready?: boolean;
+        } | null;
         // Attached is not enough to write: the Host refuses a reviewed write
         // ("Not connected to the network yet") until the public internet is
         // ready (create_leave.rs NOT_CONNECTED, node.is_ready()), which the
         // daemon's status reports (StatusSnapshot.public_internet_ready).
-        const attachedEnough = ["AttachedGood", "AttachedStrong", "FullyAttached", "OverAttached"].includes(status?.attachment ?? "");
+        const attachedEnough = [
+          "AttachedGood",
+          "AttachedStrong",
+          "FullyAttached",
+          "OverAttached",
+        ].includes(status?.attachment ?? "");
         return attachedEnough && status?.public_internet_ready === true;
       },
       NET_WAIT_MS,
-      `peer ${displayName} never attached with the public internet ready`,
+      `peer ${displayName} never attached with the public internet ready`
     );
   };
   const peer: Peer = {
@@ -271,15 +330,26 @@ async function startPeer(displayName: string, seed?: PeerSeed): Promise<Peer> {
       await run(exe, ["--no-input", "node", "stop"], { env }).catch(() => undefined);
       // `node stop` only starts the shutdown; the daemon writes into its HOME
       // until it has exited, so the HOME goes once status says so.
-      await waitUntil(async () => !(await daemonRunning()), 30_000, `peer ${displayName} did not stop`).catch(() => undefined);
+      await waitUntil(
+        async () => !(await daemonRunning()),
+        30_000,
+        `peer ${displayName} did not stop`
+      ).catch(() => undefined);
       const ended = await endStray(home, displayName);
       keepLogs(home, displayName);
-      if (!ended) throw new Error(`peer ${displayName}: rekindled ${lockHolder(home)} outlived SIGKILL; its HOME ${home} is kept`);
+      if (!ended)
+        throw new Error(
+          `peer ${displayName}: rekindled ${lockHolder(home)} outlived SIGKILL; its HOME ${home} is kept`
+        );
       rmSync(home, { recursive: true, force: true });
     },
     async pause() {
       await run(exe, ["--no-input", "node", "stop"], { env });
-      await waitUntil(async () => !(await daemonRunning()), 30_000, `peer ${displayName} did not stop`);
+      await waitUntil(
+        async () => !(await daemonRunning()),
+        30_000,
+        `peer ${displayName} did not stop`
+      );
     },
     async resume() {
       await run(exe, ["--no-input", "node", "start"], { env });
@@ -293,7 +363,11 @@ async function startPeer(displayName: string, seed?: PeerSeed): Promise<Peer> {
       spawnSync(exe, ["--no-input", "node", "stop"], { env, timeout: 10_000 });
       const deadline = Date.now() + 10_000;
       while (Date.now() < deadline) {
-        const status = spawnSync(exe, ["--format", "json", "--no-input", "status"], { env, encoding: "utf8", timeout: 5_000 });
+        const status = spawnSync(exe, ["--format", "json", "--no-input", "status"], {
+          env,
+          encoding: "utf8",
+          timeout: 5_000,
+        });
         if (/"daemon":\s*"not running"/.test(status.stdout ?? "")) break;
       }
       // Here only synchronous work runs: a daemon still holding the lock is
@@ -328,7 +402,9 @@ async function startPeer(displayName: string, seed?: PeerSeed): Promise<Peer> {
     await run(exe, ["--no-input", "node", "start"], { env });
     const made = seed
       ? null
-      : ((await cli(["init", "--display-name", displayName, "--passphrase-file", passFile])) as { publicKey?: string } | null);
+      : ((await cli(["init", "--display-name", displayName, "--passphrase-file", passFile])) as {
+          publicKey?: string;
+        } | null);
     if (seed) await cli(["unlock", "--passphrase-file", passFile]);
     const list = (await cli(["identity", "list"])) as { publicKey: string }[];
     peer.publicKey = made?.publicKey ?? list[0]?.publicKey ?? "";
@@ -367,7 +443,11 @@ function sweepStaleHomes(): void {
     if (!name.startsWith(stem)) continue;
     const home = path.join(parent, name);
     if (!existsSync(path.join(home, MARKER))) continue;
-    const status = spawnSync(cliPath(), ["--format", "json", "--no-input", "status"], { env: peerEnv(home), encoding: "utf8", timeout: 10_000 });
+    const status = spawnSync(cliPath(), ["--format", "json", "--no-input", "status"], {
+      env: peerEnv(home),
+      encoding: "utf8",
+      timeout: 10_000,
+    });
     if (!/"daemon":\s*"not running"/.test(status.stdout ?? "")) continue;
     keepLogs(home, `stale-${name}`);
     rmSync(home, { recursive: true, force: true });
@@ -426,7 +506,7 @@ export async function peerAcceptGroup(peer: Peer, name: string): Promise<string>
       return id !== "";
     },
     NET_WAIT_MS,
-    `${peer.displayName} never saw the invite to ${name.slice(0, 24)}`,
+    `${peer.displayName} never saw the invite to ${name.slice(0, 24)}`
   );
   // Trust-changing (ADR 0019): confirmed by naming the group, as its review asks.
   await peer.cli([`--confirm=${name}`, "group", "accept", id]);
@@ -438,133 +518,4 @@ export async function peerSendGroup(peer: Peer, groupId: string, text: string): 
   await peer.cli(["group", "send", groupId, text]);
 }
 
-/**
- * `peer` joins by `invite`. The join is reviewed (ADR 0019) and confirmed by
- * the invite's 64-hex fingerprint its review prints (cli/community.rs
- * `Join`: "the 64 hex digits the review prints"); no inviter screen shows
- * that fingerprint to compare against, so, as a CLI user does, the peer
- * confirms the fingerprint its own review names.
- */
-export async function peerJoinCommunity(peer: Peer, invite: string): Promise<void> {
-  const reviewed = await peer.review(["community", "join", "--invite", invite]);
-  if (reviewed.ran) throw new Error(`${peer.displayName}: the join ran without the fingerprint review it must ask`);
-  const fingerprint = /--confirm=([0-9a-f ]{64,79})$/.exec(reviewed.refusal?.error?.message ?? "")?.[1];
-  if (!fingerprint) throw new Error(`${peer.displayName}: the join asked for no fingerprint (${JSON.stringify(reviewed.refusal).slice(0, 200)})`);
-  await peer.cli([`--confirm=${fingerprint}`, "community", "join", "--invite", invite]);
-}
-
-/** `peer` creates community `name` (reviewed: confirmed by its name, ADR 0019); its anchor key. */
-export async function peerCreateCommunity(peer: Peer, name: string): Promise<string> {
-  const made = (await peer.cli([`--confirm=${name}`, "community", "create", name])) as { anchor?: string } | null;
-  if (!made?.anchor) throw new Error(`${peer.displayName}: community create answered no anchor (${JSON.stringify(made).slice(0, 200)})`);
-  return made.anchor;
-}
-
-/** A `uses`-use invite link to community `anchor` from `peer`. */
-export async function peerInvite(peer: Peer, anchor: string, uses = 1): Promise<string> {
-  // Reviewed (ADR 0019): confirmed by the subject its review names.
-  const made = (await peerReviewed(peer, ["community", "invite", "create", "--community", anchor, "--max-uses", String(uses)])) as { url?: string } | null;
-  if (!made?.url) throw new Error(`${peer.displayName}: invite create answered no url (${JSON.stringify(made).slice(0, 200)})`);
-  return made.url;
-}
-
-/** How many members `peer`'s view of community `anchor` counts. */
-/** `peer`'s own pseudonym in community `anchor` (community info's `ourPseudonym`): what the CLI's member commands take. */
-export async function peerOwnPseudonym(peer: Peer, anchor: string): Promise<string> {
-  const info = (await peer.cli(["community", "info", "--community", anchor])) as { ourPseudonym?: string; our_pseudonym?: string } | null;
-  const key = info?.ourPseudonym ?? info?.our_pseudonym ?? "";
-  if (!/^[0-9a-f]{64}$/i.test(key)) throw new Error(`${peer.displayName}: community info served no pseudonym for ${anchor.slice(0, 16)}… (${JSON.stringify(info).slice(0, 200)})`);
-  return key;
-}
-
-export async function peerMemberCount(peer: Peer, anchor: string): Promise<number> {
-  const info = (await peer.cli(["community", "info", "--community", anchor])) as { member_count?: number; memberCount?: number } | null;
-  return info?.member_count ?? info?.memberCount ?? 0;
-}
-
-/**
- * `args` as `peer`, answering its review when it asks one (D3.4): the CLI
- * names the subject to confirm (`--confirm=<subject>`), as a CLI user reads
- * it from their own review. A command that asks none runs as is.
- */
-export async function peerReviewed(peer: Peer, args: string[]): Promise<unknown> {
-  // A command that asks no review has run once already: its answer, never a
-  // second run (that duplicated posts and invites). Otherwise the flag the
-  // CLI itself names; a refusal naming none is that refusal.
-  const reviewed = await peer.review(args);
-  if (reviewed.ran) return reviewed.value;
-  const message = reviewed.refusal?.error?.message ?? "";
-  const subject = /--confirm=(.+)$/.exec(message)?.[1]?.trim();
-  if (subject) return peer.cli([`--confirm=${subject}`, ...args]);
-  if (/pass --yes\b/.test(message)) return peer.cli(["--yes", ...args]);
-  throw new Error(`${peer.displayName}: ${args.join(" ")} was refused: ${message || JSON.stringify(reviewed.refusal).slice(0, 300)}`);
-}
-
-/** `peer` creates role `name` with permission bits `permissions` in community `anchor`; its role id. */
-export async function peerCreateRole(peer: Peer, anchor: string, name: string, permissions: number): Promise<string> {
-  const made = (await peerReviewed(peer, ["community", "role", "create", "--community", anchor, "--name", name, "--permissions", String(permissions)])) as Record<string, unknown> | null;
-  const id = (made?.roleId ?? made?.role_id ?? made?.id) as string | undefined;
-  if (!id) throw new Error(`${peer.displayName}: role create answered no id (${JSON.stringify(made).slice(0, 200)})`);
-  return id;
-}
-
-/** The CLI's member commands take the member's 64-hex pseudonym (the
- *  daemon refuses a display name: "invalid member pseudonym"). */
-function memberKey(member: string): string {
-  if (!/^[0-9a-f]{64}$/i.test(member)) throw new Error(`--member takes a member's 64-hex pseudonym, not "${member}"`);
-  return member;
-}
-
-/** `peer` gives member `member` (its 64-hex pseudonym) role `roleId` in community `anchor`. */
-export async function peerAssignRole(peer: Peer, anchor: string, member: string, roleId: string): Promise<void> {
-  await peerReviewed(peer, ["community", "role", "assign", "--community", anchor, "--member", memberKey(member), "--role-id", roleId]);
-}
-
-/** `peer` bans member `member` (its 64-hex pseudonym) from community `anchor`. */
-export async function peerBan(peer: Peer, anchor: string, member: string): Promise<void> {
-  await peerReviewed(peer, ["community", "ban", "--community", anchor, "--member", memberKey(member)]);
-}
-
-/** `peer` takes role `roleId` back from member `member` in community `anchor`. */
-export async function peerUnassignRole(peer: Peer, anchor: string, member: string, roleId: string): Promise<void> {
-  await peerReviewed(peer, ["community", "role", "unassign", "--community", anchor, "--member", memberKey(member), "--role-id", roleId]);
-}
-
-/** `peer` sends `text` to group `groupId` as a reply to the message whose client id is `replyTo` (CLI `--reply-to`, plan G-replies). */
-export async function peerReplyGroup(peer: Peer, groupId: string, text: string, replyTo: string): Promise<void> {
-  await peer.cli(["group", "send", groupId, text, "--reply-to", replyTo]);
-}
-
-/** `peer` kicks member `member` (its 64-hex pseudonym) from community `anchor`. */
-export async function peerKick(peer: Peer, anchor: string, member: string): Promise<void> {
-  await peerReviewed(peer, ["community", "kick", "--community", anchor, "--member", memberKey(member)]);
-}
-
-/** `peer` posts `text` in channel `channel` of community `community` (names or keys). */
-export async function peerPostChannel(peer: Peer, community: string, channel: string, text: string): Promise<void> {
-  await peer.cli(["channel", "send", "-c", community, "-C", channel, "-m", text]);
-}
-
-/** `peer`'s id for channel `name` in community `community` (`channel list`): the 32-hex id the voice and channel commands take. */
-export async function peerChannelId(peer: Peer, community: string, name: string): Promise<string> {
-  const channels = (await peer.cli(["channel", "list", "-c", community])) as { id: string; name: string }[] | null;
-  const id = (channels ?? []).find((c) => c.name === name)?.id;
-  if (!id) throw new Error(`${peer.displayName}: no channel named ${name} in ${community} (${JSON.stringify((channels ?? []).map((c) => c.name))})`);
-  return voiceChannelId(id);
-}
-
-/** `id` if it is a channel id (32 hex), else a refusal naming what was passed: the voice commands take ids, never names. */
-function voiceChannelId(id: string): string {
-  if (!/^[0-9a-f]{32}$/i.test(id)) throw new Error(`a voice channel is named by its 32-hex id, not "${id}" (resolve it with peerChannelId)`);
-  return id;
-}
-
-/** `peer` joins voice channel `channelId` (32 hex) of `community` by CLI, and stays joined. */
-export async function peerVoiceJoin(peer: Peer, community: string, channelId: string): Promise<void> {
-  await peer.cli(["voice", "join", "--community", community, "--channel", voiceChannelId(channelId)]);
-}
-
-/** `peer` leaves the voice channel it is in. */
-export async function peerVoiceLeave(peer: Peer): Promise<void> {
-  await peer.cli(["voice", "leave"]);
-}
+export * from "./fleet_community.ts";

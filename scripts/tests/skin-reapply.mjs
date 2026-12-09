@@ -243,7 +243,8 @@ test("a framed window commits its sheet only with the layout of the same skin, t
   let release;
   fixture.snapshotFor = (href) =>
     new Promise((resolve) => {
-      release = () => resolve({ key: { skinContentKey: href }, mode: "reflowed", viewport: [0, 0] });
+      release = () =>
+        resolve({ key: { skinContentKey: href }, mode: "reflowed", viewport: [0, 0] });
     });
   fixture.apply(nextSkin);
   await flush();
@@ -265,22 +266,25 @@ test("a framed window commits its sheet only with the layout of the same skin, t
   assert.deepEqual(fixture.order.slice(-2), ["finish", `acknowledge ${nextSkin.tokensHref}`]);
 });
 
-
 test("get_skin shows the backend's refusal and remediation", async () => {
   fixture.alerts.length = 0;
-  fixture.getSkin = () => Promise.reject({
-    type: "failed",
-    data: {
-      code: 500,
-      message: "skin helper: the validator could not start",
-      remediation: "Install the validator",
-    },
-  });
+  fixture.getSkin = () =>
+    Promise.reject({
+      type: "failed",
+      data: {
+        code: 500,
+        message: "skin helper: the validator could not start",
+        remediation: "Install the validator",
+      },
+    });
   try {
     const { useSkin } = await import(`${hook.href}?get-refused`);
     useSkin();
     await flush();
-    assert.equal(fixture.alerts[0]?.textContent, "skin helper: the validator could not start — Install the validator");
+    assert.equal(
+      fixture.alerts[0]?.textContent,
+      "skin helper: the validator could not start — Install the validator"
+    );
   } finally {
     delete fixture.getSkin;
   }

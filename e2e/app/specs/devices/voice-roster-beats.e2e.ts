@@ -12,12 +12,35 @@
 // voice opens the microphone: Linux only (no TCC prompt on the Mac).
 
 import { browser, expect } from "@wdio/globals";
-import { NET_WAIT_MS, byText, gone, resolveIntent, shown, typeInto, waitUntil } from "../../../walk/helpers.ts";
+import {
+  byText,
+  gone,
+  NET_WAIT_MS,
+  resolveIntent,
+  shown,
+  typeInto,
+  waitUntil,
+} from "../../../walk/helpers.ts";
 import { setValue } from "../../../walk/nav.ts";
 import { joinFromStage } from "../../../walk/rows-voice.ts";
-import { type Peer, peerChannelId, peerJoinCommunity, peerVoiceJoin, peerVoiceLeave, startFleet, stopFleet } from "../../fleet.ts";
+import {
+  type Peer,
+  peerChannelId,
+  peerJoinCommunity,
+  peerVoiceJoin,
+  peerVoiceLeave,
+  startFleet,
+  stopFleet,
+} from "../../fleet.ts";
 import { appLogPath, countInLog, RECONCILE_RESENT } from "../../host_log.ts";
-import { createCommunity, createIdentity, createInvite, newUser, openCommunity, type User } from "../../journeys.ts";
+import {
+  createCommunity,
+  createIdentity,
+  createInvite,
+  newUser,
+  openCommunity,
+  type User,
+} from "../../journeys.ts";
 import { shot } from "../../shots.ts";
 
 const COMMUNITY = `Beat Hall ${Date.now() % 100000}`;
@@ -63,9 +86,13 @@ describe("a CLI member's voice claim reaches the Host by beat (S8-pre, daemon ha
     const before = countInLog(log, RECONCILE_RESENT);
     const joinedAt = Date.now();
     await peerVoiceJoin(cara, COMMUNITY, voiceId);
-    await waitUntil(async () => countInLog(log, RECONCILE_RESENT) > before, ANNOUNCE_MS, "").catch(() => {
-      throw new Error(`Ari's Host did not re-announce to Cara within ${ANNOUNCE_MS / 1000} s of her CLI voice join (no "${RECONCILE_RESENT}" in ${log})`);
-    });
+    await waitUntil(async () => countInLog(log, RECONCILE_RESENT) > before, ANNOUNCE_MS, "").catch(
+      () => {
+        throw new Error(
+          `Ari's Host did not re-announce to Cara within ${ANNOUNCE_MS / 1000} s of her CLI voice join (no "${RECONCILE_RESENT}" in ${log})`
+        );
+      }
+    );
     const announceTook = Date.now() - joinedAt;
     console.log(`[beats] Ari's Host re-announced ${announceTook} ms after Cara's CLI voice join`);
     await shot("cara-joined-by-cli");
@@ -76,8 +103,13 @@ describe("a CLI member's voice claim reaches the Host by beat (S8-pre, daemon ha
     const settled = countInLog(log, RECONCILE_RESENT);
     await browser.pause(QUIET_MS);
     const after = countInLog(log, RECONCILE_RESENT);
-    console.log(`[beats] re-announces: ${settled - before} while Cara was in voice and settling, ${after - settled} in the ${QUIET_MS / 1000} s after`);
+    console.log(
+      `[beats] re-announces: ${settled - before} while Cara was in voice and settling, ${after - settled} in the ${QUIET_MS / 1000} s after`
+    );
 
-    expect({ announced: announceTook < ANNOUNCE_MS, quietAfterLeave: after - settled }).toEqual({ announced: true, quietAfterLeave: 0 });
+    expect({ announced: announceTook < ANNOUNCE_MS, quietAfterLeave: after - settled }).toEqual({
+      announced: true,
+      quietAfterLeave: 0,
+    });
   });
 });

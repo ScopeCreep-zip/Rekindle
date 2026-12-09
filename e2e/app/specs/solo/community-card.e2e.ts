@@ -6,8 +6,24 @@
 // and our profile shows the bio. The community never shows our identity name.
 
 import { browser, expect } from "@wdio/globals";
-import { NET_WAIT_MS, byText, press, resolveIntent, shown, typeInto, waitUntil } from "../../../walk/helpers.ts";
-import { createCommunity, createIdentity, logOut, newUser, openCommunity, unlock, type User } from "../../journeys.ts";
+import {
+  byText,
+  NET_WAIT_MS,
+  press,
+  resolveIntent,
+  shown,
+  typeInto,
+  waitUntil,
+} from "../../../walk/helpers.ts";
+import {
+  createCommunity,
+  createIdentity,
+  logOut,
+  newUser,
+  openCommunity,
+  type User,
+  unlock,
+} from "../../journeys.ts";
 
 const TOWN = "Card Town";
 const NAME = "Bea in Card Town";
@@ -40,7 +56,9 @@ describe("our card in a community (E3.4 S6)", function () {
     await press(browser, await byText(browser, ".modal-container .form-tab", "Overview"));
     await typeInto(await shown(browser, ".my-name-section input"), NAME);
     await press(browser, await shown(browser, '.my-name-section button[type="submit"]'));
-    expect(await resolveIntent(browser, { passphrase: me.passphrase, appearMs: 5000 })).toBe("none");
+    expect(await resolveIntent(browser, { passphrase: me.passphrase, appearMs: 5000 })).toBe(
+      "none"
+    );
     await byText(browser, ".my-name-section .settings-hint", `see you as ${NAME}`, NET_WAIT_MS);
     await browser.keys("Escape");
 
@@ -63,14 +81,14 @@ describe("our card in a community (E3.4 S6)", function () {
     expect(await row.getText()).toContain(STATUS);
     // The community never names us by our identity name.
     const names = (await browser.execute(() =>
-      Array.from(document.querySelectorAll(".member-name")).map((n) => (n.textContent ?? "").trim()),
+      Array.from(document.querySelectorAll(".member-name")).map((n) => (n.textContent ?? "").trim())
     )) as string[];
     expect(names).not.toContain(me.displayName);
     await press(browser, row);
     await waitUntil(
       async () => ((await (await browser.$(".profile-popup-bio")).getText()) ?? "").includes(BIO),
       NET_WAIT_MS,
-      "our bio did not come back after the restart",
+      "our bio did not come back after the restart"
     );
   });
 });

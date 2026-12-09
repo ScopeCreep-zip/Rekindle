@@ -5,8 +5,23 @@
 // name.
 
 import { multiRemoteBrowser } from "@wdio/globals";
-import { NET_WAIT_MS, byText, press, resolveIntent, shown, typeInto, waitUntil } from "../../../walk/helpers.ts";
-import { createCommunity, createIdentity, createInvite, joinCommunity, newUser, openCommunity } from "../../journeys.ts";
+import {
+  byText,
+  NET_WAIT_MS,
+  press,
+  resolveIntent,
+  shown,
+  typeInto,
+  waitUntil,
+} from "../../../walk/helpers.ts";
+import {
+  createCommunity,
+  createIdentity,
+  createInvite,
+  joinCommunity,
+  newUser,
+  openCommunity,
+} from "../../journeys.ts";
 
 const TOWN = "Name Town";
 const NAME = "Alice of Name Town";
@@ -29,9 +44,18 @@ describe("a member's community name reaches the others (E3.4 S6c)", function () 
 
     // Before the change Bob never sees Alice's identity name.
     const names = async (): Promise<string[]> =>
-      (await b.execute(() => Array.from(document.querySelectorAll(".member-name")).map((n) => (n.textContent ?? "").trim()))) as string[];
-    await waitUntil(async () => (await names()).length >= 2, NET_WAIT_MS, "Bob's member list did not list both members");
-    if ((await names()).includes(alice.displayName)) throw new Error("Bob saw Alice's identity name in the community");
+      (await b.execute(() =>
+        Array.from(document.querySelectorAll(".member-name")).map((n) =>
+          (n.textContent ?? "").trim()
+        )
+      )) as string[];
+    await waitUntil(
+      async () => (await names()).length >= 2,
+      NET_WAIT_MS,
+      "Bob's member list did not list both members"
+    );
+    if ((await names()).includes(alice.displayName))
+      throw new Error("Bob saw Alice's identity name in the community");
 
     await press(a, await shown(a, '[title="Community Settings"]'));
     await press(a, await byText(a, ".modal-container .form-tab", "Overview"));
@@ -39,6 +63,10 @@ describe("a member's community name reaches the others (E3.4 S6c)", function () 
     await press(a, await shown(a, '.my-name-section button[type="submit"]'));
     await resolveIntent(a, { passphrase: alice.passphrase, appearMs: 5000 });
 
-    await waitUntil(async () => (await names()).includes(NAME), NET_WAIT_MS, "Bob never saw the name Alice set");
+    await waitUntil(
+      async () => (await names()).includes(NAME),
+      NET_WAIT_MS,
+      "Bob never saw the name Alice set"
+    );
   });
 });

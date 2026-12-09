@@ -6,12 +6,32 @@
 // control has no stable attribute the note on its row says so.
 
 import type { Browser } from "webdriverio";
-import type { App } from "./launch.ts";
 import {
-  Key, MOD_KEY, NETWORK_LABEL, NET_WAIT_MS, Skip, WAIT_MS, byText, doubleClick, gone, identityBarState,
-  communityWindowLabel, present, press, resolveIntent, shown, sleep, switchTo, typeInto, untilPublished, waitForHandle, waitUntil, within,
+  byText,
+  communityWindowLabel,
+  doubleClick,
+  gone,
+  identityBarState,
+  Key,
+  MOD_KEY,
+  NET_WAIT_MS,
+  NETWORK_LABEL,
+  present,
+  press,
+  resolveIntent,
+  Skip,
+  shown,
+  sleep,
+  switchTo,
+  typeInto,
+  untilPublished,
+  WAIT_MS,
+  waitForHandle,
+  waitUntil,
+  within,
 } from "./helpers.ts";
-import { BUDDY, LOGIN, SETTINGS, closeModal, inBuddy, menu, openAddFriend } from "./nav.ts";
+import type { App } from "./launch.ts";
+import { BUDDY, closeModal, inBuddy, LOGIN, menu, openAddFriend, SETTINGS } from "./nav.ts";
 import { pageLog, recordPage } from "./probe.ts";
 
 export interface WalkState {
@@ -62,10 +82,16 @@ function settingsRow(id: string, item: string): Row {
 export async function createIdentity(b: Browser, s: WalkState): Promise<void> {
   await switchTo(b, LOGIN, NET_WAIT_MS);
   if (await present(b, ".account-create-btn")) await (await b.$(".account-create-btn")).click();
-  await typeInto(await shown(b, 'input[placeholder="Display Name (optional)"]', NET_WAIT_MS), s.displayName);
+  await typeInto(
+    await shown(b, 'input[placeholder="Display Name (optional)"]', NET_WAIT_MS),
+    s.displayName
+  );
   await typeInto(await shown(b, 'form.login-container input[type="password"]'), s.passphrase);
   const submit = await b.$('form.login-container button[type="submit"]');
-  await submit.waitForEnabled({ timeout: NET_WAIT_MS, timeoutMsg: "Create Identity stayed disabled (Connecting…)" });
+  await submit.waitForEnabled({
+    timeout: NET_WAIT_MS,
+    timeoutMsg: "Create Identity stayed disabled (Connecting…)",
+  });
   await submit.click();
   await resolveIntent(b, { passphrase: s.passphrase });
   await waitForHandle(b, (h) => h === BUDDY, NET_WAIT_MS);
@@ -73,9 +99,12 @@ export async function createIdentity(b: Browser, s: WalkState): Promise<void> {
   // The bar renders before the store hydrates ("Unknown" first, then the name).
   let name = "";
   await waitUntil(
-    async () => (name = await (await shown(b, ".identity-bar-name")).getText()).includes(s.displayName),
+    async () => {
+      name = await (await shown(b, ".identity-bar-name")).getText();
+      return name.includes(s.displayName);
+    },
     WAIT_MS,
-    "",
+    ""
   ).catch(() => {
     throw new Error(`identity bar shows "${name}" ${WAIT_MS} ms after the buddy list opened`);
   });
@@ -112,7 +141,9 @@ const BASE_ROWS: Row[] = [
     title: "Back (first run)",
     async run({ b }) {
       if (!(await present(b, "button.form-btn-secondary"))) {
-        throw new Skip("no Back on first run (LoginWindow.tsx:211 shows it only with identities); walked again after logout");
+        throw new Skip(
+          "no Back on first run (LoginWindow.tsx:211 shows it only with identities); walked again after logout"
+        );
       }
       await (await byText(b, "button.form-btn-secondary", "Back")).click();
       await shown(b, ".account-picker");
@@ -134,14 +165,25 @@ const BASE_ROWS: Row[] = [
       await (await shown(b, ".identity-bar-name")).click();
       const edit = await shown(b, ".identity-bar-edit");
       await typeInto(edit, next);
-      const probe = async (): Promise<string> => `${await identityBarState(b)}; ${await pageLog(b)}`;
-      await recordPage(b, ["set_nickname", "get_identity"], ["selfProfileChanged", "intentPending", "selfChanged"]);
+      const probe = async (): Promise<string> =>
+        `${await identityBarState(b)}; ${await pageLog(b)}`;
+      await recordPage(
+        b,
+        ["set_nickname", "get_identity"],
+        ["selfProfileChanged", "intentPending", "selfChanged"]
+      );
       const typed = await probe();
       await b.keys(Key.Enter);
       const entered = await probe();
       const outcome = await resolveIntent(b, { passphrase: s.passphrase, appearMs: 1500 });
-      await waitUntil(async () => (await (await b.$(".identity-bar-name")).getText()).includes(next), WAIT_MS, "name did not change").catch(async (e: Error) => {
-        throw new Error(`${e.message} (typed: ${typed}; after Enter: ${entered}; intent ${outcome}; now: ${await probe()})`);
+      await waitUntil(
+        async () => (await (await b.$(".identity-bar-name")).getText()).includes(next),
+        WAIT_MS,
+        "name did not change"
+      ).catch(async (e: Error) => {
+        throw new Error(
+          `${e.message} (typed: ${typed}; after Enter: ${entered}; intent ${outcome}; now: ${await probe()})`
+        );
       });
       s.displayName = next;
     },
@@ -151,7 +193,9 @@ const BASE_ROWS: Row[] = [
     title: "Copy own public key",
     async run({ b }) {
       await (await shown(b, ".identity-bar-key")).click();
-      throw new Skip("clicked; the UI shows no copied feedback (UserIdentityBar.tsx:101, buddy.actions.ts:127)");
+      throw new Skip(
+        "clicked; the UI shows no copied feedback (UserIdentityBar.tsx:101, buddy.actions.ts:127)"
+      );
     },
   },
   {
@@ -163,7 +207,11 @@ const BASE_ROWS: Row[] = [
       await typeInto(await shown(b, ".identity-bar-status-msg-edit"), msg);
       await b.keys(Key.Enter);
       await resolveIntent(b, { passphrase: s.passphrase, appearMs: 1500 });
-      await waitUntil(async () => (await (await b.$(".identity-bar-status-msg")).getText()).includes(msg), WAIT_MS, "status message did not change");
+      await waitUntil(
+        async () => (await (await b.$(".identity-bar-status-msg")).getText()).includes(msg),
+        WAIT_MS,
+        "status message did not change"
+      );
     },
   },
   {
@@ -173,18 +221,22 @@ const BASE_ROWS: Row[] = [
       const bell = await shown(b, ".notification-bell");
       if (!(await present(b, ".notification-panel"))) await bell.click();
       await shown(b, ".notification-panel");
-      if ((await bell.getAttribute("aria-expanded")) !== "true") throw new Error("bell aria-expanded is not true");
+      if ((await bell.getAttribute("aria-expanded")) !== "true")
+        throw new Error("bell aria-expanded is not true");
     },
   },
   {
     id: "B16",
     title: "Mark all notifications read",
     async run({ b }) {
-      if (!(await present(b, ".notification-panel"))) await (await b.$(".notification-bell")).click();
+      if (!(await present(b, ".notification-panel")))
+        await (await b.$(".notification-bell")).click();
       await shown(b, ".notification-panel");
       if (!(await present(b, ".notification-mark-all"))) {
         await (await b.$(".notification-bell")).click();
-        throw new Skip("no unread notifications, so no Mark all read button (NotificationCenter.tsx:62)");
+        throw new Skip(
+          "no unread notifications, so no Mark all read button (NotificationCenter.tsx:62)"
+        );
       }
       await (await b.$(".notification-mark-all")).click();
       await gone(b, ".notification-mark-all");
@@ -196,7 +248,9 @@ const BASE_ROWS: Row[] = [
     title: "Friends / Communities tabs, Alt+1 / Alt+2",
     async run({ b }) {
       const active = async (prefix: string): Promise<boolean> =>
-        ((await (await b.$(`.buddy-tab[title^="${prefix}"]`)).getAttribute("class")) ?? "").includes("buddy-tab-active");
+        (
+          (await (await b.$(`.buddy-tab[title^="${prefix}"]`)).getAttribute("class")) ?? ""
+        ).includes("buddy-tab-active");
       await (await shown(b, '.buddy-tab[title^="Communities"]')).click();
       await waitUntil(() => active("Communities"), WAIT_MS, "click did not activate Communities");
       await (await b.$(".buddy-search-input")).click();
@@ -215,13 +269,17 @@ const BASE_ROWS: Row[] = [
       await (await shown(b, ".identity-bar")).click();
       await b.keys([MOD_KEY, "f"]);
       await waitUntil(
-        async () => b.execute(() => document.activeElement?.classList.contains("buddy-search-input") ?? false),
+        async () =>
+          b.execute(
+            () => document.activeElement?.classList.contains("buddy-search-input") ?? false
+          ),
         WAIT_MS,
-        "Ctrl/Cmd+F did not focus the search input",
+        "Ctrl/Cmd+F did not focus the search input"
       );
       const input = await b.$(".buddy-search-input");
       await input.addValue("zzz-no-match");
-      if ((await input.getValue()) !== "zzz-no-match") throw new Error("search input did not take the text");
+      if ((await input.getValue()) !== "zzz-no-match")
+        throw new Error("search input did not take the text");
       await sleep(300);
       await input.clearValue();
       await input.addValue(" ");
@@ -233,7 +291,10 @@ const BASE_ROWS: Row[] = [
     title: "Dismiss pairing-link notice",
     async run({ b }) {
       const notice = '.sec-review[role="status"]';
-      if (!(await present(b, notice))) throw new Skip("notice not shown: only after a refused pairing link (PairingLinkNotice.tsx)");
+      if (!(await present(b, notice)))
+        throw new Skip(
+          "notice not shown: only after a refused pairing link (PairingLinkNotice.tsx)"
+        );
       await (await b.$(`${notice} .sec-btn-secondary`)).click();
       await gone(b, notice);
     },
@@ -242,11 +303,16 @@ const BASE_ROWS: Row[] = [
     id: "B45",
     title: "Collapse / expand a group",
     async run({ b }) {
-      if (!(await present(b, ".buddy-group-header"))) throw new Skip("no group: a fresh identity has no friends or outgoing requests");
+      if (!(await present(b, ".buddy-group-header")))
+        throw new Skip("no group: a fresh identity has no friends or outgoing requests");
       const header = await b.$(".buddy-group-header");
       const before = await header.getText();
       await header.click();
-      await waitUntil(async () => (await header.getText()) !== before, WAIT_MS, "group arrow did not toggle");
+      await waitUntil(
+        async () => (await header.getText()) !== before,
+        WAIT_MS,
+        "group arrow did not toggle"
+      );
       await header.click();
     },
   },
@@ -269,7 +335,11 @@ const BASE_ROWS: Row[] = [
       await generateInvite(ctx);
       const copy = await shown(b, ".add-friend-copy-btn");
       await copy.click();
-      await waitUntil(async () => (await copy.getText()).includes("Copied!"), 3000, "no Copied! feedback");
+      await waitUntil(
+        async () => (await copy.getText()).includes("Copied!"),
+        3000,
+        "no Copied! feedback"
+      );
       return "generated an invite first (B49) to have one to copy";
     },
   },
@@ -277,7 +347,8 @@ const BASE_ROWS: Row[] = [
     id: "B51",
     title: "Cancel current invite",
     async run({ b, s }) {
-      if (!(await present(b, ".add-friend-cancel-btn"))) throw new Error("no current invite (B50 failed)");
+      if (!(await present(b, ".add-friend-cancel-btn")))
+        throw new Error("no current invite (B50 failed)");
       await (await b.$(".add-friend-cancel-btn")).click();
       await resolveIntent(b, { passphrase: s.passphrase });
       await gone(b, ".add-friend-invite-result", NET_WAIT_MS);
@@ -296,7 +367,11 @@ const BASE_ROWS: Row[] = [
       const before = (await b.$$(".add-friend-invite-item")).length;
       await (await b.$(".invite-cancel-btn")).click();
       await resolveIntent(b, { passphrase: s.passphrase });
-      await waitUntil(async () => (await b.$$(".add-friend-invite-item")).length < before, NET_WAIT_MS, "list did not shrink");
+      await waitUntil(
+        async () => (await b.$$(".add-friend-invite-item")).length < before,
+        NET_WAIT_MS,
+        "list did not shrink"
+      );
       return `generated two invites; list ${before} -> fewer`;
     },
   },
@@ -317,7 +392,11 @@ const BASE_ROWS: Row[] = [
     async run({ b }) {
       const copy = await byText(b, ".sec-friend-code-actions button", "Copy code");
       await copy.click();
-      await waitUntil(async () => (await copy.getText()).includes("Copied!"), 3000, "no Copied! feedback");
+      await waitUntil(
+        async () => (await copy.getText()).includes("Copied!"),
+        3000,
+        "no Copied! feedback"
+      );
     },
   },
   {
@@ -328,7 +407,11 @@ const BASE_ROWS: Row[] = [
       const before = await url.getText();
       await (await byText(b, ".sec-friend-code-actions button", "New code")).click();
       await resolveIntent(b, { passphrase: s.passphrase });
-      await waitUntil(async () => (await (await b.$("output.sec-friend-code-url")).getText()) !== before, NET_WAIT_MS, "friend code did not change");
+      await waitUntil(
+        async () => (await (await b.$("output.sec-friend-code-url")).getText()) !== before,
+        NET_WAIT_MS,
+        "friend code did not change"
+      );
       await closeModal(b);
     },
   },
@@ -345,7 +428,7 @@ const BASE_ROWS: Row[] = [
       await waitUntil(
         async () => (await (await b.$(NETWORK_LABEL)).getText()).trim() === "Connected",
         NET_WAIT_MS,
-        "the network indicator never said Connected",
+        "the network indicator never said Connected"
       );
       // The Create Community button shows only on the Communities tab
       // (BottomActionBar.tsx:45-46).
@@ -353,7 +436,11 @@ const BASE_ROWS: Row[] = [
       await (await shown(b, '[aria-label="Create Community"]')).click();
       await typeInto(await shown(b, 'input[placeholder="Community name..."]'), s.communityName);
       // B60 failed twice with the create rejected 139 ms after its review (walk 14, 15): record who settled it.
-      await recordPage(b, ["create_community", "intent_commit", "intent_cancel"], ["community", "intentPending"]);
+      await recordPage(
+        b,
+        ["create_community", "intent_commit", "intent_cancel"],
+        ["community", "intentPending"]
+      );
       await (await b.$('.modal-container button[type="submit"]')).click();
       await resolveIntent(b, { passphrase: s.passphrase });
       await gone(b, 'input[placeholder="Community name..."]', NET_WAIT_MS);
@@ -393,15 +480,34 @@ const BASE_ROWS: Row[] = [
       // Each step has its own deadline, so a stuck call fails the row with
       // its name instead of running on into B9 after the row timeout.
       for (const label of ["Away", "Busy", "Appear Offline", "Online"]) {
-        const step = <T,>(name: string, work: Promise<T>): Promise<T> => within(work, 30_000, `${label}: ${name} did not return in 30 s`);
-        await step("press trigger", press(b, await step("find trigger", shown(b, ".status-picker"))));
+        const step = <T>(name: string, work: Promise<T>): Promise<T> =>
+          within(work, 30_000, `${label}: ${name} did not return in 30 s`);
+        await step(
+          "press trigger",
+          press(b, await step("find trigger", shown(b, ".status-picker")))
+        );
         await step("dropdown", shown(b, ".status-picker-dropdown"));
-        await step("press item", press(b, await step("find item", byText(b, ".status-picker-dropdown .context-menu-item", label))));
+        await step(
+          "press item",
+          press(
+            b,
+            await step("find item", byText(b, ".status-picker-dropdown .context-menu-item", label))
+          )
+        );
         await step("intent", resolveIntent(b, { passphrase: s.passphrase, appearMs: 1500 }));
         await step("dropdown closes", gone(b, ".status-picker-dropdown"));
-        await step("label", waitUntil(async () => (await statusLabel(b)).includes(label), WAIT_MS, `status did not show ${label}`).catch(async (e: Error) => {
-          throw new Error(`${e.message}; label shows "${await statusLabel(b)}" (${await pageLog(b)})`);
-        }));
+        await step(
+          "label",
+          waitUntil(
+            async () => (await statusLabel(b)).includes(label),
+            WAIT_MS,
+            `status did not show ${label}`
+          ).catch(async (e: Error) => {
+            throw new Error(
+              `${e.message}; label shows "${await statusLabel(b)}" (${await pageLog(b)})`
+            );
+          })
+        );
         seen.push(await step("read label", statusLabel(b)));
       }
       return `shown: ${seen.join(", ")}`;
@@ -425,7 +531,8 @@ const BASE_ROWS: Row[] = [
       await menu(b, "Help", "Documentation");
       await shown(b, ".intent-dialog", WAIT_MS);
       await shot();
-      if ((await resolveIntent(b, { passphrase: s.passphrase, cancel: true })) !== "cancelled") throw new Error("review not cancelled");
+      if ((await resolveIntent(b, { passphrase: s.passphrase, cancel: true })) !== "cancelled")
+        throw new Error("review not cancelled");
     },
   },
   {
@@ -435,7 +542,8 @@ const BASE_ROWS: Row[] = [
       await menu(b, "Help", "Report Bug");
       await shown(b, ".intent-dialog", WAIT_MS);
       await shot();
-      if ((await resolveIntent(b, { passphrase: s.passphrase, cancel: true })) !== "cancelled") throw new Error("review not cancelled");
+      if ((await resolveIntent(b, { passphrase: s.passphrase, cancel: true })) !== "cancelled")
+        throw new Error("review not cancelled");
     },
   },
   settingsRow("B2", "Profile"),
@@ -463,6 +571,17 @@ export async function allRows(): Promise<Row[]> {
   // minutes, which takes its voice permission (Linux walk at 832def39: M12,
   // M84, M85 failed "missing permission 0x100000000"), then M88 → M86 kick it.
   const voiceAt = PEER_COMMUNITY_ROWS.findIndex((r) => r.id === "M83");
-  const peerCommunity = [...PEER_COMMUNITY_ROWS.slice(0, voiceAt), ...VOICE_ROWS, ...PEER_COMMUNITY_ROWS.slice(voiceAt)];
-  return [...BASE_ROWS, ...SETTINGS_ROWS, ...COMMUNITY_ROWS, ...PEER_ROWS, ...peerCommunity, ...SESSION_ROWS];
+  const peerCommunity = [
+    ...PEER_COMMUNITY_ROWS.slice(0, voiceAt),
+    ...VOICE_ROWS,
+    ...PEER_COMMUNITY_ROWS.slice(voiceAt),
+  ];
+  return [
+    ...BASE_ROWS,
+    ...SETTINGS_ROWS,
+    ...COMMUNITY_ROWS,
+    ...PEER_ROWS,
+    ...peerCommunity,
+    ...SESSION_ROWS,
+  ];
 }

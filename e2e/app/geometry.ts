@@ -7,37 +7,37 @@
 import { isDeepStrictEqual } from "node:util";
 import type { Browser } from "webdriverio";
 import {
-  CENTRE_TOLERANCE,
-  MIN_ELLIPSIS_CHARS,
-  MIN_FIELD_WIDTH,
-  MIN_TARGET,
-  TITLE_SHARE,
+  FLEX_CONTRACT,
+  flexContract,
+  focusIndicators,
+  footerGap,
+  geometryLib,
+  horizontalOverflow,
+  OVERLAYS,
+  overlaps,
+  spacingOffScale,
+  type TreeFit,
+  targetsMet,
+  treeFit,
+} from "./geometry-page.ts";
+import {
   badgesOutOfRow,
+  CENTRE_TOLERANCE,
   composerMisaligned,
   ellipsisIllegible,
   fieldsSqueezed,
+  MIN_ELLIPSIS_CHARS,
+  MIN_FIELD_WIDTH,
+  MIN_TARGET,
   panesScrollingSideways,
   placeholderText,
+  TITLE_SHARE,
   textClipped,
   textOverflows,
   timestampsOffLine,
   titlebarTargetsSmall,
   titlebarTitleUnbounded,
 } from "./geometry-page-text.ts";
-import {
-  FLEX_CONTRACT,
-  OVERLAYS,
-  flexContract,
-  focusIndicators,
-  footerGap,
-  geometryLib,
-  horizontalOverflow,
-  overlaps,
-  spacingOffScale,
-  targetsMet,
-  type TreeFit,
-  treeFit,
-} from "./geometry-page.ts";
 import { reflowContract } from "./geometry-reflow.ts";
 
 /**
@@ -54,7 +54,12 @@ const PRELUDE = "var __name = function (fn) { return fn; };";
  * first element matching `rootSelector`, after installing the helpers.
  * Sent as a script body, so the page's CSP never meets an eval.
  */
-async function inPage<A, R>(b: Browser, rootSelector: string, check: (root: Element, arg: A) => R, arg: A): Promise<R> {
+async function inPage<A, R>(
+  b: Browser,
+  rootSelector: string,
+  check: (root: Element, arg: A) => R,
+  arg: A
+): Promise<R> {
   const script = `${PRELUDE}
 (${geometryLib.toString()})();
 var root = document.querySelector(${JSON.stringify(rootSelector)});
@@ -96,7 +101,11 @@ export async function treeFitIn(b: Browser, rootSelector: string): Promise<TreeF
 }
 
 /** Of `sels`, the skin tree controls meeting WCAG 2.5.8 at their press box (`targetsMet`). */
-export async function targetsMetIn(b: Browser, rootSelector: string, sels: string[]): Promise<string[]> {
+export async function targetsMetIn(
+  b: Browser,
+  rootSelector: string,
+  sels: string[]
+): Promise<string[]> {
   return inPage(b, rootSelector, targetsMet, sels);
 }
 
@@ -108,7 +117,11 @@ export type Findings = Record<string, unknown>;
  * root `rootSelector` (each window's `.app-frame`). Focus runs late: it
  * moves focus and scrolls each control into view.
  */
-export async function checkGeometry(b: Browser, rootSelector: string, opts: GeometryOptions): Promise<Findings> {
+export async function checkGeometry(
+  b: Browser,
+  rootSelector: string,
+  opts: GeometryOptions
+): Promise<Findings> {
   const skip = [...OVERLAYS, ...(opts.allow ?? [])];
   const found: Findings = {};
   const record = (name: string, value: unknown, ok: unknown): void => {
@@ -126,28 +139,75 @@ export async function checkGeometry(b: Browser, rootSelector: string, opts: Geom
   else {
     const flex = await inPage(b, rootSelector, flexContract, null);
     // A failing contract carries where the foot is (footerGap).
-    record("window flex contract", isDeepStrictEqual(flex, FLEX_CONTRACT) ? flex : { ...flex, foot: await inPage(b, rootSelector, footerGap, null) }, FLEX_CONTRACT);
+    record(
+      "window flex contract",
+      isDeepStrictEqual(flex, FLEX_CONTRACT)
+        ? flex
+        : { ...flex, foot: await inPage(b, rootSelector, footerGap, null) },
+      FLEX_CONTRACT
+    );
   }
-  record("horizontal overflow (px)", await inPage(b, rootSelector, horizontalOverflow, null), { document: 0, root: 0 });
-  if (!opts.onScreen) record("overlapping elements", await inPage(b, rootSelector, overlaps, [...skip, ...(opts.overlapAllow ?? [])]), []);
-  if (!opts.onScreen) record("text that neither fits nor ellipsizes", await inPage(b, rootSelector, textOverflows, skip), []);
-  if (!opts.onScreen) record("text clipped sideways without an ellipsis", await inPage(b, rootSelector, textClipped, skip), []);
-  record("content panes scrolling sideways", await inPage(b, rootSelector, panesScrollingSideways, opts.panes), []);
+  record("horizontal overflow (px)", await inPage(b, rootSelector, horizontalOverflow, null), {
+    document: 0,
+    root: 0,
+  });
+  if (!opts.onScreen)
+    record(
+      "overlapping elements",
+      await inPage(b, rootSelector, overlaps, [...skip, ...(opts.overlapAllow ?? [])]),
+      []
+    );
+  if (!opts.onScreen)
+    record(
+      "text that neither fits nor ellipsizes",
+      await inPage(b, rootSelector, textOverflows, skip),
+      []
+    );
+  if (!opts.onScreen)
+    record(
+      "text clipped sideways without an ellipsis",
+      await inPage(b, rootSelector, textClipped, skip),
+      []
+    );
+  record(
+    "content panes scrolling sideways",
+    await inPage(b, rootSelector, panesScrollingSideways, opts.panes),
+    []
+  );
   record("badges outside their row", await inPage(b, rootSelector, badgesOutOfRow, null), []);
   record("missing values shown as text", await inPage(b, rootSelector, placeholderText, null), []);
   record("timestamps off their line", await inPage(b, rootSelector, timestampsOffLine, null), []);
-  record("text fields squeezed", await inPage(b, rootSelector, fieldsSqueezed, MIN_FIELD_WIDTH), []);
+  record(
+    "text fields squeezed",
+    await inPage(b, rootSelector, fieldsSqueezed, MIN_FIELD_WIDTH),
+    []
+  );
   record("spacing off the grid", await inPage(b, rootSelector, spacingOffScale, opts.spacing), []);
   if (!opts.onScreen) {
     record(
       `ellipsized text showing fewer than ${MIN_ELLIPSIS_CHARS} letters or digits`,
-      await inPage(b, rootSelector, ellipsisIllegible, [OVERLAYS, MIN_ELLIPSIS_CHARS] as [string[], number]),
-      [],
+      await inPage(b, rootSelector, ellipsisIllegible, [OVERLAYS, MIN_ELLIPSIS_CHARS] as [
+        string[],
+        number,
+      ]),
+      []
     );
   }
-  record("titlebar title not bounded with an ellipsis", await inPage(b, rootSelector, titlebarTitleUnbounded, TITLE_SHARE), []);
-  record("composer controls off one centre line", await inPage(b, rootSelector, composerMisaligned, CENTRE_TOLERANCE), []);
+  record(
+    "titlebar title not bounded with an ellipsis",
+    await inPage(b, rootSelector, titlebarTitleUnbounded, TITLE_SHARE),
+    []
+  );
+  record(
+    "composer controls off one centre line",
+    await inPage(b, rootSelector, composerMisaligned, CENTRE_TOLERANCE),
+    []
+  );
   record("focus indicators", await inPage(b, rootSelector, focusIndicators, skip), []);
-  record(`titlebar button under ${MIN_TARGET}x${MIN_TARGET}`, await inPage(b, rootSelector, titlebarTargetsSmall, MIN_TARGET), []);
+  record(
+    `titlebar button under ${MIN_TARGET}x${MIN_TARGET}`,
+    await inPage(b, rootSelector, titlebarTargetsSmall, MIN_TARGET),
+    []
+  );
   return found;
 }

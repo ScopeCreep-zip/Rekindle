@@ -3,7 +3,9 @@ import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { hostLobby, mountLobbyRoute, peerKey } from "./fixtures/window-routes.mjs";
 
-test("the group lobby renders Host events across write acknowledgements", { timeout: 10_000 }, async (t) => {
+test("the group lobby renders Host events across write acknowledgements", {
+  timeout: 10_000,
+}, async (t) => {
   const route = await mountLobbyRoute(t);
   const { document } = route;
   await route.subscribed;
@@ -27,7 +29,8 @@ test("the group lobby renders Host events across write acknowledgements", { time
   route.finishSnapshot(null);
   await setImmediate();
   assert.equal(document.querySelector(".game-lobby-title"), title);
-  const members = () => [...document.querySelectorAll(".game-lobby-member")].map((row) => row.textContent);
+  const members = () =>
+    [...document.querySelectorAll(".game-lobby-member")].map((row) => row.textContent);
   assert.deepEqual(members(), ["You"]);
 
   route.emitLobby(null, "another-group");

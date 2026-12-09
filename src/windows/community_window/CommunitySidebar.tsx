@@ -58,9 +58,17 @@ const CommunitySidebar: Component<{ vm: CommunityVm }> = (props) => {
       />
       <Show when={vm.activeCommunity()}>
         <RowMenu
-          attrs={{ class: "community-sidebar-header", tabIndex: 0, role: "group", "aria-label": "Channels" }}
+          attrs={{
+            class: "community-sidebar-header",
+            tabIndex: 0,
+            role: "group",
+            "aria-label": "Channels",
+          }}
           label="Channels"
-          nodes={uncategorizedMenu(() => vm.setShowCreateCategory(true), vm.denied("manageChannels"))}
+          nodes={uncategorizedMenu(
+            () => vm.setShowCreateCategory(true),
+            vm.denied("manageChannels")
+          )}
           run={callHandler}
         >
           <span class="community-sidebar-title">Channels</span>

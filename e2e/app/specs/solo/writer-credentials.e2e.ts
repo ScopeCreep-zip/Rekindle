@@ -10,7 +10,7 @@
 // posts from the channel's history through her CLI.
 
 import { browser, expect } from "@wdio/globals";
-import { NET_WAIT_MS, byText, waitUntil } from "../../../walk/helpers.ts";
+import { byText, NET_WAIT_MS, waitUntil } from "../../../walk/helpers.ts";
 import { type Peer, peerJoinCommunity, startFleet, stopFleet } from "../../fleet.ts";
 import {
   createCommunity,
@@ -21,8 +21,8 @@ import {
   openCommunity,
   postMessage,
   selectChannel,
-  unlock,
   type User,
+  unlock,
 } from "../../journeys.ts";
 import { shot } from "../../shots.ts";
 
