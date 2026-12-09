@@ -210,11 +210,11 @@ pub fn tones(tokens: &mut BTreeMap<String, TokenValue>) -> Vec<&'static str> {
     let hue_of = |id: &str| rgb(tokens, id).map(|c| oklch(linear(c)).1);
     let online = pick(
         own("status.online"),
-        hue_of("success.fill").map(&ladder).unwrap_or_default(),
+        hue_of("success.fill").map_or_default(&ladder),
     );
     let busy = pick(
         own("status.busy"),
-        hue_of("danger.fill").map(&ladder).unwrap_or_default(),
+        hue_of("danger.fill").map_or_default(&ladder),
     );
     let away = pick(
         own("status.away").or_else(|| own_in(tokens, AWAY_SECTOR)),

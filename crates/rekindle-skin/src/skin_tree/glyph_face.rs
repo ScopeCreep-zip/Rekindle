@@ -179,7 +179,7 @@ fn dims(frame: &RgbaImage) -> (usize, usize) {
 /// The box `[left, top, width, height]` of the largest 8-connected run of
 /// `mask` in a `w`-wide image; `None` for an empty mask.
 pub(super) fn largest_run(mask: &[bool], width: usize) -> Option<[usize; 4]> {
-    let height = if width == 0 { 0 } else { mask.len() / width };
+    let height = mask.len().checked_div(width).unwrap_or_default();
     let mut seen = vec![false; mask.len()];
     let mut best: Option<(usize, [usize; 4])> = None;
     for start in 0..mask.len() {
