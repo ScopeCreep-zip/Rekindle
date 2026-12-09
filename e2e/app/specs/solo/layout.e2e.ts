@@ -11,6 +11,7 @@ import { browser, expect } from "@wdio/globals";
 import { NET_WAIT_MS, byText, shown, switchTo, waitForHandle } from "../../../walk/helpers.ts";
 import { LOGIN as LOGIN_LABEL, SETTINGS as SETTINGS_LABEL, expectOnlySelectedTab, openSettings } from "../../../walk/nav.ts";
 import { createCommunity, createIdentity, createTextChannel, newUser, openCommunity, postMessage, selectChannel, type User } from "../../journeys.ts";
+import { shot } from "../../shots.ts";
 import {
   BUDDY_LIST,
   BUDDY_LIST_COMMUNITIES,
@@ -24,8 +25,11 @@ import {
 } from "../../window_cases.ts";
 import {
   checkWindow,
+  nativeWayland,
   sizeWindow,
   sizes,
+  sizesIn,
+  skinLayoutShown,
 } from "../../windows.ts";
 
 /** A name of exactly `n` characters with no spaces: the worst case for wrapping. */
@@ -53,6 +57,62 @@ describe("layout of the real windows", () => {
   it("buddy list of a 64-character name", async () => {
     await createIdentity(browser, me);
     await expect(await checkWindow(browser, BUDDY_LIST, { withData: false })).toEqual({});
+  });
+
+  it("releases closed menubar focus to Minimize at the buddy list minimum", async function () {
+    if (nativeWayland(browser)) this.skip();
+    const minimum = (await sizesIn(browser, BUDDY_LIST)).find(([name]) => name === "min");
+    if (!minimum) throw new Error("Missing buddy list minimum");
+    await sizeWindow(browser, minimum[1]);
+    await skinLayoutShown(browser, "authored", "buddy list at its minimum");
+    const result = await browser.execute(() => {
+      const menu = document.querySelector<HTMLElement>(
+        '.skin-tree [role="menuitem"][tabindex="0"]'
+      );
+      const minimize = document.querySelector<HTMLElement>(
+        '.skin-tree [data-skin-action="minimize"]'
+      );
+      if (!menu || !minimize) throw new Error("Missing the menu title or Minimize");
+      const trace: string[] = [];
+      const record = (event: Event) => {
+        if (event.target === menu) trace.push(`${event.type} menu`);
+        if (event.target === minimize) trace.push(`${event.type} Minimize`);
+      };
+      document.addEventListener("focusin", record);
+      document.addEventListener("focusout", record);
+      try {
+        menu.focus();
+        const closed = menu.getAttribute("aria-expanded") === "false";
+        const started = document.activeElement === menu && menu.hasAttribute("data-highlighted");
+        let releasedOnExit = false;
+        menu.addEventListener(
+          "focusout",
+          () => {
+            releasedOnExit = !menu.hasAttribute("data-highlighted");
+          },
+          { once: true }
+        );
+        minimize.focus({ focusVisible: true } as FocusOptions);
+        return {
+          closed,
+          started,
+          releasedOnExit,
+          moved: document.activeElement === minimize,
+          trace,
+        };
+      } finally {
+        document.removeEventListener("focusin", record);
+        document.removeEventListener("focusout", record);
+      }
+    });
+    console.log("[minimum focus]", result);
+    await shot("buddy-list-minimize-focus");
+    expect(result).toMatchObject({
+      closed: true,
+      started: true,
+      releasedOnExit: true,
+      moved: true,
+    });
   });
 
   for (const [tab, w] of [["Profile", SETTINGS_PROFILE], ["Privacy", SETTINGS_PRIVACY], ["Appearance", SETTINGS_APPEARANCE]] as const) {

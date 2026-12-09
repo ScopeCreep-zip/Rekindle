@@ -1,5 +1,5 @@
 import { ContextMenu } from "@kobalte/core/context-menu";
-import { Menubar } from "@kobalte/core/menubar";
+import { Menubar, useMenubarContext } from "@kobalte/core/menubar";
 import { type Component, createContext, For, type JSX, Show, useContext } from "solid-js";
 import type { EngineMenu, MenuEntry, MenuItem } from "../../ipc/commands/dto_skin_tree";
 import { returnFocusToTrigger } from "../../utils/dialog_focus";
@@ -90,6 +90,15 @@ interface MenuProps {
 const Menu: Component<MenuProps> = (props) => {
   // Closing the menu puts focus back on its title, its ring a keyboard user's only.
   const back = returnFocusToTrigger();
+  const menubar = useMenubarContext();
+  const leave: JSX.EventHandler<HTMLElement, FocusEvent> = (event) => {
+    const bar = event.currentTarget.closest('[role="menubar"]');
+    if (!bar || (event.relatedTarget instanceof Node && bar.contains(event.relatedTarget))) return;
+    // An open menu's content is portaled. Let Kobalte handle its focus.
+    if (bar.querySelector('[role="menuitem"][aria-expanded="true"]')) return;
+    // Clear before the next control's focusin, which Kobalte uses to detect exit.
+    menubar.closeMenu();
+  };
   return (
     <Menubar.Menu>
       <Menubar.Trigger
@@ -97,6 +106,7 @@ const Menu: Component<MenuProps> = (props) => {
         class="skin-menu"
         {...props.attrs}
         aria-label={props.name}
+        on:focusout={leave}
       >
         {props.children}
       </Menubar.Trigger>
