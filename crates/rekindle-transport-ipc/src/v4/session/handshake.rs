@@ -33,7 +33,7 @@ use crate::v4::codec::aead::{AeadAlgorithm, AeadError};
 use crate::v4::codec::channel::{hello, hello_ack};
 use crate::v4::crypto::keys::{DerivedKeys, EpochSecret};
 use crate::v4::crypto::noise::{
-    build_initiator, build_responder, NoiseError, StaticKeypair,
+    build_initiator, build_responder, NoiseError, NoiseSuite, StaticKeypair,
 };
 use crate::v4::session::admission::{
     peer_id_of, AdmissionRequest, Holds, PeerAdmission, PeerPair, Refusal,
@@ -73,6 +73,11 @@ pub struct HandshakeConfig {
     /// How long the whole handshake may take, from the first message to
     /// the last. Default: [`HANDSHAKE_DEADLINE`].
     pub deadline: std::time::Duration,
+    /// The Noise protocol this end handshakes under: a listener's for
+    /// every dialler, a dialler's the one its listener states. Ends under
+    /// different suites do not complete a handshake. Default:
+    /// `NoiseSuite::default()`.
+    pub noise: NoiseSuite,
 }
 
 /// How long a handshake may take unless its configuration says otherwise:
@@ -116,7 +121,15 @@ impl HandshakeConfig {
             listener_uid: ListenerUid::Same,
             class: Class::default(),
             deadline: HANDSHAKE_DEADLINE,
+            noise: NoiseSuite::default(),
         }
+    }
+
+    /// Set the Noise protocol this end handshakes under.
+    #[must_use]
+    pub fn with_noise(mut self, noise: NoiseSuite) -> Self {
+        self.noise = noise;
+        self
     }
 
     /// Set the class of traffic this end's session carries.
@@ -388,7 +401,7 @@ struct Agreed {
 
 impl Agreed {
     fn of(mut hs: snow::HandshakeState) -> Result<Self, HandshakeError> {
-        let hash: [u8; 32] = hs.get_handshake_hash().try_into().expect("Noise_IK_25519_AESGCM_SHA256 hashes to 32 bytes");
+        let hash: [u8; 32] = hs.get_handshake_hash().try_into().expect("the hash of every NoiseSuite is 32 bytes");
         let split = zeroize::Zeroizing::new(hs.dangerously_get_raw_split());
         let secret = EpochSecret::of_handshake(&split, &hash);
         let transport = hs.into_stateless_transport_mode().map_err(noise("transport mode"))?;
@@ -621,7 +634,7 @@ pub async fn dialler_handshake<S: AsyncRead + AsyncWrite + Unpin>(
     prologue: &[u8],
 ) -> Result<HandshakeResult, HandshakeError> {
     tokio::time::timeout(config.deadline, async {
-        let mut hs = build_initiator(&local_keypair.private, remote_public_key, prologue)?;
+        let mut hs = build_initiator(config.noise, &local_keypair.private, remote_public_key, prologue)?;
 
         // Noise msg1: dialler → listener
         let mut msg1_buf = wiped(MAX_NOISE_MESSAGE);
@@ -740,7 +753,7 @@ pub async fn listener_handshake<S: AsyncRead + AsyncWrite + Unpin>(
     prologue: &[u8],
 ) -> Result<HandshakeResult, HandshakeError> {
     tokio::time::timeout(config.deadline, async {
-        let mut hs = build_responder(&local_keypair.private, prologue)?;
+        let mut hs = build_responder(config.noise, &local_keypair.private, prologue)?;
 
         // Noise msg1: dialler → listener
         let msg1 = read_noise_msg(stream).await?;
