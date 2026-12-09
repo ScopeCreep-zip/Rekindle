@@ -82,6 +82,23 @@ pub fn parse_inner(plain: &[u8]) -> Result<GroupContentInner, String> {
     })
 }
 
+/// The reason a row to a group we no longer hold settles with.
+const LEFT: &str = "You left this group";
+
+/// `Superseded` for each of `n` rows when the group read says we no longer
+/// hold it (we left; our leave also failed the rows it found, defect 57):
+/// such a row can never be sent, and it leaves its stream instead of
+/// wedging it, so a post after we are added again goes on. Only the read's
+/// `None` proves that; a failed read is `None` here and the attempt goes on
+/// to its own outcome.
+async fn left_group(host: &dyn FriendHost, id: &GroupId, n: usize) -> Option<Vec<Attempt>> {
+    let deps = host.group_dm().ok()?;
+    match deps.group(id).await {
+        Ok(None) => Some(vec![Attempt::Superseded(LEFT.to_string()); n]),
+        Ok(Some(_)) | Err(_) => None,
+    }
+}
+
 pub(super) async fn held(host: &dyn FriendHost, id: &GroupId) -> Result<GroupState, FriendError> {
     let deps = host.group_dm()?;
     deps.group(id)
@@ -196,6 +213,9 @@ pub async fn attempt(
                 .collect()
         }
     };
+    if let Some(left) = left_group(host, &id, rows.len()).await {
+        return left;
+    }
     let mut outcomes: Vec<Option<Attempt>> = Vec::with_capacity(rows.len());
     let (mut slots, mut frames, mut sealed) = (Vec::new(), Vec::new(), Vec::new());
     for row in rows {
@@ -240,6 +260,9 @@ pub async fn append_frames(
         Ok(id) => id,
         Err(e) => return vec![Attempt::Wedged(e.to_string())],
     };
+    if let Some(left) = left_group(host, &id, frames.len()).await {
+        return left;
+    }
     let (landed, appended) = append(host, &id, group_id, frames).await;
     dm_outbox::landing(frames.len(), landed, appended)
 }

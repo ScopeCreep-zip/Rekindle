@@ -204,6 +204,24 @@ pub fn delete(conn: &Connection, owner_key: &str, group_id: &str) -> rusqlite::R
     Ok(changed > 0)
 }
 
+/// Our membership of `group_id` ends (our leave): the group goes and our
+/// queued posts to it settle `failed` in the same transaction
+/// ([`crate::repo::outbox::fail_group`], defect 57); those rows, for the
+/// caller's echo.
+///
+/// # Errors
+/// A write failed; nothing is kept.
+pub fn end(
+    conn: &Connection,
+    owner_key: &str,
+    group_id: &str,
+) -> rusqlite::Result<Vec<crate::repo::outbox::Row>> {
+    crate::repo::friends::atomically(conn, |conn| {
+        delete(conn, owner_key, group_id)?;
+        crate::repo::outbox::fail_group(conn, owner_key, group_id)
+    })
+}
+
 fn key32(key: &[u8], index: usize) -> rusqlite::Result<[u8; 32]> {
     key.try_into().map_err(|_| {
         rusqlite::Error::FromSqlConversionFailure(

@@ -47,18 +47,41 @@ pub fn fail_to_peer(
 ) -> rusqlite::Result<Vec<Row>> {
     let mut failed = Vec::new();
     for kind in ended.kinds() {
-        let stream = format!("{kind}:{peer}");
-        for row in prefix_rows(conn, owner_key, &stream)? {
-            if row.stream != stream {
-                continue;
-            }
-            project(conn, owner_key, &row.client_id, SendState::Failed)?;
-            conn.execute(
-                "DELETE FROM outbox WHERE owner_key = ?1 AND client_id = ?2",
-                params![owner_key, row.client_id],
-            )?;
-            failed.push(row);
+        failed.extend(fail_stream(conn, owner_key, &format!("{kind}:{peer}"))?);
+    }
+    Ok(failed)
+}
+
+/// Settle every row of our stream to the group `group_id` `failed`, as
+/// [`fail_to_peer`] does for a friend's: our leave ends the group, and its
+/// queued posts go in the leave's own commit (defect 57), so none is
+/// attempted into a group we left and none holds back the stream when we
+/// are added again.
+///
+/// # Errors
+/// A read or write failed.
+pub fn fail_group(
+    conn: &Connection,
+    owner_key: &str,
+    group_id: &str,
+) -> rusqlite::Result<Vec<Row>> {
+    fail_stream(conn, owner_key, &format!("group_dm:{group_id}"))
+}
+
+/// Every row of exactly `stream`, projected `failed` onto its echo and
+/// deleted.
+fn fail_stream(conn: &Connection, owner_key: &str, stream: &str) -> rusqlite::Result<Vec<Row>> {
+    let mut failed = Vec::new();
+    for row in prefix_rows(conn, owner_key, stream)? {
+        if row.stream != stream {
+            continue;
         }
+        project(conn, owner_key, &row.client_id, SendState::Failed)?;
+        conn.execute(
+            "DELETE FROM outbox WHERE owner_key = ?1 AND client_id = ?2",
+            params![owner_key, row.client_id],
+        )?;
+        failed.push(row);
     }
     Ok(failed)
 }

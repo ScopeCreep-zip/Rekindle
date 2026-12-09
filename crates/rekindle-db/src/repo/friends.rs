@@ -13,6 +13,7 @@ mod participant;
 mod presence;
 mod records;
 mod reply;
+pub(crate) use changes::atomically;
 pub use changes::{
     accept_request, accept_with_records, add_by_code, block, cancel_request, changing_list,
     expire_pending_out, forget, forget_removed, mark_removing, reject_request,

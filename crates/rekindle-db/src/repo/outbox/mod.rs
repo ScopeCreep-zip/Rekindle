@@ -476,7 +476,7 @@ pub use forum_starters::{abandon_forum_starters, release_forum_starters};
 mod receipts;
 mod takeover;
 pub use ending::{
-    fail_to_peer, queue_friend_list, supersede, Ended, ListWrite, FRIEND_LIST_STREAM,
+    fail_group, fail_to_peer, queue_friend_list, supersede, Ended, ListWrite, FRIEND_LIST_STREAM,
 };
 pub use receipts::{
     deliver_chain_through, deliver_seq, land, note_ack, read_through, reschedule_queued, Landing,

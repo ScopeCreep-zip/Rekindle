@@ -210,9 +210,17 @@ impl GroupDmDeps for HostGroupDm {
 
     async fn delete_group(&self, group_id: &GroupId) -> Result<(), DmError> {
         let id = group_id_hex(group_id);
-        db!(self, "delete group", |c, o| group_dms::delete(c, o, &id))
-            .await
-            .map(|_| ())
+        // Our queued posts to it go in the same commit (defect 57): none is
+        // attempted into the group we left, and none holds back our stream
+        // to it when we are added again.
+        let failed = db!(self, "delete group", |c, o| group_dms::end(c, o, &id)).await?;
+        if !failed.is_empty() {
+            tracing::info!(
+                rows = failed.len(),
+                "queued group posts failed with our leave"
+            );
+        }
+        Ok(())
     }
 
     async fn put_sender_key(

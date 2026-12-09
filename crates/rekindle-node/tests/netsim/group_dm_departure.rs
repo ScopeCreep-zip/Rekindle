@@ -10,7 +10,7 @@ use rekindle_transport::operations::dm::{handshake, send_to_peer_call};
 use rekindle_transport::operations::group_dm::parse_group_id;
 use rekindle_types::dht_layout::prekeys::{slot_subkey, FIRST_SLOT, SLOT_COUNT};
 
-use crate::group_dm::{three_members, view};
+use crate::group_dm::{reads, send, three_members, view};
 use crate::group_dm_first_contact::invited;
 use crate::harness::{eventually, start, SimNode};
 use crate::pair::{key, LIMIT};
@@ -277,4 +277,134 @@ async fn group_dm_late_leave_preserves_readded_member() {
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn group_dm_late_decline_preserves_readded_member() {
     ignores_previous_admission(Departure::Decline).await;
+}
+
+/// Cat leaves and Ann adds her again; her post after the rejoin reaches
+/// Bea, who is not her friend, and Bea's reply reaches her (the cross
+/// run's group-cara-rejoins-and-posts, on 72eae1159: Bea never read it).
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_member_who_left_and_was_added_again_is_read_by_a_non_friend() {
+    let (sim, nodes, gid) = setup(Departure::Leave).await;
+    let cat = key(&nodes[2]);
+    nodes[2]
+        .ok(IpcRequest::GroupDm(Departure::Leave.request(gid.clone())))
+        .await;
+    withdrawn(&sim, &nodes, &gid).await;
+    nodes[0]
+        .ok(IpcRequest::GroupDm(GroupDmRequest::Invite {
+            group_id: gid.clone(),
+            members: vec![cat.clone()],
+        }))
+        .await;
+    assert!(eventually(&sim, LIMIT, || pending(&nodes[2], &gid)).await);
+    accept(&nodes[2], &gid).await;
+    send(&nodes[2], &gid, "Cat after rejoining").await;
+    for reader in &nodes[..2] {
+        assert!(
+            eventually(&sim, LIMIT * 2, || reads(
+                reader,
+                &gid,
+                "Cat after rejoining"
+            ))
+            .await,
+            "node {} reads Cat's post after her rejoin",
+            reader.index
+        );
+    }
+    send(&nodes[1], &gid, "Bea answers Cat").await;
+    assert!(
+        eventually(&sim, LIMIT * 2, || reads(
+            &nodes[2],
+            &gid,
+            "Bea answers Cat"
+        ))
+        .await,
+        "Cat reads Bea's reply after her rejoin"
+    );
+}
+
+/// As above, but Cat's first contact to Bea after the rejoin goes into a
+/// route that drops traffic from outside, and stays that way: Bea reads
+/// the durable copy Cat's first contact writes to her column of the
+/// group's rendezvous record (`dm::group_first_contact`), so her post
+/// reaches Bea with no call answered.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_rejoined_members_lost_first_contact_reaches_a_non_friend_by_the_rendezvous_record() {
+    let (sim, nodes, gid) = setup(Departure::Leave).await;
+    let cat = key(&nodes[2]);
+    nodes[2]
+        .ok(IpcRequest::GroupDm(Departure::Leave.request(gid.clone())))
+        .await;
+    withdrawn(&sim, &nodes, &gid).await;
+    nodes[0]
+        .ok(IpcRequest::GroupDm(GroupDmRequest::Invite {
+            group_id: gid.clone(),
+            members: vec![cat.clone()],
+        }))
+        .await;
+    assert!(eventually(&sim, LIMIT, || pending(&nodes[2], &gid)).await);
+    assert!(eventually(&sim, LIMIT, || roster_has(&nodes[1], &gid, &cat)).await);
+    sim.fault(Fault::OutsideDead {
+        node: 1,
+        class: RouteClass::General,
+    });
+    accept(&nodes[2], &gid).await;
+    send(&nodes[2], &gid, "Cat after rejoining").await;
+    assert!(
+        eventually(&sim, LIMIT * 2, || reads(
+            &nodes[1],
+            &gid,
+            "Cat after rejoining"
+        ))
+        .await,
+        "Bea reads Cat's post while her route takes nothing from outside"
+    );
+}
+
+/// A post still queued when its writer leaves is never attempted into
+/// the group it left, and does not hold back what the writer posts after
+/// being added again (defect 57 and the cross run's rejoin on 72eae1159).
+/// Cat's post waits on its chain append while her DHT is offline (its
+/// hint goes at once, while she is a member); she leaves, her DHT comes
+/// back, Ann adds her again and her next post reaches Ann and Bea. On
+/// trunk the queued row was first attempted after the leave and wedged
+/// the group's stream, so the post after the rejoin stayed queued.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_post_queued_at_a_leave_does_not_hold_back_the_posts_after_a_rejoin() {
+    let (sim, nodes, gid) = setup(Departure::Leave).await;
+    let cat = key(&nodes[2]);
+    sim.fault(Fault::DhtOffline {
+        node: 2,
+        offline: true,
+    });
+    send(&nodes[2], &gid, "Cat before leaving").await;
+    nodes[2]
+        .ok(IpcRequest::GroupDm(Departure::Leave.request(gid.clone())))
+        .await;
+    withdrawn(&sim, &nodes, &gid).await;
+    sim.fault(Fault::DhtOffline {
+        node: 2,
+        offline: false,
+    });
+    nodes[0]
+        .ok(IpcRequest::GroupDm(GroupDmRequest::Invite {
+            group_id: gid.clone(),
+            members: vec![cat.clone()],
+        }))
+        .await;
+    assert!(eventually(&sim, LIMIT, || pending(&nodes[2], &gid)).await);
+    accept(&nodes[2], &gid).await;
+    send(&nodes[2], &gid, "Cat after rejoining").await;
+    for reader in &nodes[..2] {
+        assert!(
+            eventually(&sim, LIMIT * 2, || reads(
+                reader,
+                &gid,
+                "Cat after rejoining"
+            ))
+            .await,
+            "node {} reads Cat's post after her rejoin",
+            reader.index
+        );
+    }
 }
