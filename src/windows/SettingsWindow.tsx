@@ -72,7 +72,11 @@ const SettingsWindow: Component = () => {
     });
   });
 
-  const attachRail = rovingList('[role="tab"]', { orientation: "vertical", preferSelected: true });
+  const attachRail = rovingList('[role="tab"]', {
+    orientation: "vertical",
+    preferSelected: true,
+    wrap: true,
+  });
   const chooseTab = (tab: SettingsTab) => {
     void selection.choose(tab).catch(() => console.error("Could not select the Settings tab"));
   };

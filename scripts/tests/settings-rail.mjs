@@ -16,7 +16,8 @@ test("Settings' tab rail is vertical and never wraps", () => {
   const win = src("windows/SettingsWindow.tsx");
   assert.match(win, /class="form-tabs settings-rail"/);
   assert.match(win, /aria-orientation="vertical"/);
-  assert.match(win, /rovingList\('\[role="tab"\]', \{ orientation: "vertical"/);
+  assert.match(win, /rovingList\('\[role="tab"\]', \{\s*orientation: "vertical"/);
+  assert.match(win, /rovingList\('\[role="tab"\]', \{[^}]*wrap: true/);
   const sheet = css("theme/01-form-primitives.css");
   const rail = /\.form-tabs\.settings-rail\s*\{([^}]*)\}/.exec(sheet)?.[1] ?? "";
   assert.match(rail, /flex-direction\s*:\s*column/);
