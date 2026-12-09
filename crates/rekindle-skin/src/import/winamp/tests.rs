@@ -271,18 +271,29 @@ fn cursors_and_region_txt_are_never_read() {
 
 #[test]
 fn an_unsettled_refusal_is_a_draft_with_no_suggestion() {
-    // Stock Winamp's #ffffff window text: on #404040 fixed danger.fg ends
-    // up failing on its fill; on a light window no lightness of
-    // text.primary passes on every ground. Neither is an error.
-    for bg in [[0x40; 3], [0xbd, 0xce, 0xd6]] {
-        let Outcome::Draft(d) = import(&skin_on([0xff; 3], bg), "w").unwrap() else {
-            panic!("#ffffff on {bg:?} fails")
-        };
-        let u = d.unsettled.as_ref().expect("an unsettled failure");
-        assert_ne!(u.why, "");
-        assert!(d.suggested.is_none());
-        assert!(validate::run(&d.package).is_err());
-    }
+    // No lightness of the primary text passes every ground on this palette.
+    let bg = [0xbd, 0xce, 0xd6];
+    let Outcome::Draft(d) = import(&skin_on([0xff; 3], bg), "w").unwrap() else {
+        panic!("#ffffff on {bg:?} fails")
+    };
+    let u = d.unsettled.as_ref().expect("an unsettled failure");
+    assert!(u.why.contains("no lightness of text.primary"), "{u:?}");
+    assert!(d.suggested.is_none());
+    assert!(validate::run(&d.package).is_err());
+}
+
+#[test]
+fn the_draft_for_white_on_dark_grey_has_a_valid_repair() {
+    // The derived danger tones can now settle this archived palette. The
+    // import still returns a draft so the original is refused until repaired.
+    let bg = [0x40; 3];
+    let Outcome::Draft(d) = import(&skin_on([0xff; 3], bg), "w").unwrap() else {
+        panic!("#ffffff on {bg:?} needs repair")
+    };
+    assert!(validate::run(&d.package).is_err());
+    assert!(d.unsettled.is_none());
+    let repaired = d.suggested.expect("the dark palette has a repair");
+    validate::run(&repaired.canonical.bytes).unwrap();
 }
 
 #[test]
