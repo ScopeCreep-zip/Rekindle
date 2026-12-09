@@ -291,10 +291,7 @@ fn every_ending_change_fails_its_rows_in_its_own_commit() {
         (
             "replace_with_invited",
             removing,
-            |c| {
-                replace_with_invited(c, OWNER, BOB, "Bob", 2, "p", "m")
-                    .map(|r| r.expect("the removal is replaced"))
-            },
+            |c| replace_with_invited(c, OWNER, BOB, "Bob", 2, "p", "m"),
             (0, 0),
         ),
         (

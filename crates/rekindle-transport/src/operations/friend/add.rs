@@ -209,14 +209,16 @@ pub async fn from_invite(host: &dyn FriendHost, link: &str) -> Result<(), Friend
     let (ok, pk, dn) = (owner, blob.public_key.clone(), blob.display_name.clone());
     let (profile_key, mailbox_key) = (blob.profile_dht_key.clone(), blob.mailbox_dht_key.clone());
     let list = super::list_record::list_write(host);
-    // Under the conversation's gate (I1); an accepted friend's invite
-    // changes nothing and says so (T2, I2).
+    // Under the conversation's gate (I1). The invite replaces any row,
+    // an accepted one included: it is how a friendship whose unfriend
+    // never reached us starts again.
     let gate = super::ParticipantGate::lock(host, &blob.public_key).await;
+    // `None`: their request is held, and the invite accepts it.
     let stored = state::db_call!(host, "store invited friend", move |conn| {
         if rekindle_db::repo::pending_requests::answer(conn, &ok, &pk)?.is_some() {
-            return Ok(Stored::Held);
+            return Ok(None);
         }
-        let replaced = rekindle_db::repo::friends::changing_list_when(conn, &ok, list, |conn| {
+        rekindle_db::repo::friends::changing_list(conn, &ok, list, |conn| {
             rekindle_db::repo::friends::replace_with_invited(
                 conn,
                 &ok,
@@ -226,20 +228,13 @@ pub async fn from_invite(host: &dyn FriendHost, link: &str) -> Result<(), Friend
                 &profile_key,
                 &mailbox_key,
             )
-        })?;
-        Ok(match replaced {
-            Some(ended) => Stored::Ended(ended),
-            None => Stored::GoesOn(Some(FriendshipState::Accepted)),
         })
+        .map(Some)
     })
     .await?;
-    let ended = match stored {
-        Stored::Ended(ended) => ended,
-        Stored::Held => {
-            drop(gate);
-            return accept_held(host, &blob.public_key).await;
-        }
-        Stored::GoesOn(_) => return Err(super::outcome::already_friends()),
+    let Some(ended) = stored else {
+        drop(gate);
+        return accept_held(host, &blob.public_key).await;
     };
     // The earlier friendship's projection and route go with its row.
     if state::take(host, &blob.public_key).is_some() {

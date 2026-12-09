@@ -443,6 +443,9 @@ pub fn forget_removed(conn: &Connection, owner_key: &str) -> rusqlite::Result<Ve
 
 /// Replace any row for the friend with a `pending_out` row carrying the
 /// record keys an invite named; the handshake rows it ended ([`end_removal`]).
+/// An accepted row is replaced too: their fresh invite is how a friendship
+/// whose unfriend never reached us starts again (netsim
+/// `refriend_after_removal`).
 ///
 /// # Errors
 /// A write failed; nothing is kept.
@@ -454,15 +457,8 @@ pub fn replace_with_invited(
     added_at: i64,
     profile_key: &str,
     mailbox_key: &str,
-) -> rusqlite::Result<Option<Vec<Row>>> {
+) -> rusqlite::Result<Vec<Row>> {
     atomically(conn, |conn| {
-        // From no friendship, one we are removing, or our own request
-        // (I2): an accepted friend's invite changes nothing (`None`). An
-        // invite starts a friend request (docs/security/overview.md
-        // "Invite Links"); it never re-keys a friendship that goes on.
-        if stored_state(conn, owner_key, public_key)? == Some(FriendshipState::Accepted) {
-            return Ok(None);
-        }
         replace_with_invited_rows(
             conn,
             owner_key,
@@ -472,7 +468,6 @@ pub fn replace_with_invited(
             profile_key,
             mailbox_key,
         )
-        .map(Some)
     })
 }
 

@@ -5,9 +5,9 @@
 
 use super::error::FriendError;
 
-/// An add or invite for someone already an accepted friend: nothing
-/// changes (T2; an invite starts a friend request, docs/security
-/// overview "Invite Links", and never re-keys a friendship that goes on).
+/// An add by friend code for someone already an accepted friend: nothing
+/// changes. (Their invite is different: it replaces the row, which is how
+/// a friendship whose unfriend never reached us starts again.)
 pub(crate) fn already_friends() -> FriendError {
     FriendError::Conflict("You are already friends".to_string())
 }
