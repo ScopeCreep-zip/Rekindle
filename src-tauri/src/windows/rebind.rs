@@ -56,14 +56,11 @@ fn peer_key_changed(app: &AppHandle, state: &SharedState, old: &str, new: &str) 
 }
 
 /// The shell's own reactions to a Host event, before it reaches the
-/// windows: a review the backend began is answered on the buddy list, so
-/// it is brought forward (never recreated, which would drop the review);
-/// a friend's rotated identity rebinds their windows (plan audit R-5); a
+/// windows: a friend's rotated identity rebinds their windows (plan audit R-5); a
 /// skin change delivers validated content to framed windows (ADR 0024) and
 /// re-places or closes the open pack popups (plan SK2-A5).
 pub fn follow_event(app: &AppHandle, state: &SharedState, event: &SubscriptionEvent) {
     match event {
-        SubscriptionEvent::IntentPending { .. } => super::surface_buddy_list(app),
         SubscriptionEvent::Friend(FriendEvent::KeyChanged { peer_key, new_key }) => {
             peer_key_changed(app, state, peer_key, new_key);
         }

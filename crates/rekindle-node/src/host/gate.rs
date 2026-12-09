@@ -88,9 +88,18 @@ pub(crate) async fn run(ctx: &DaemonContext, request: IpcRequest, caller: &Calle
     if let Some(refused) = crate::daemon::dispatch::shell::refusal(ctx, &request, caller) {
         return refused;
     }
-    match request {
+    let backend_answer = match &request {
+        IpcRequest::IntentCommit { intent_id, .. } | IpcRequest::IntentCancel { intent_id } => {
+            super::held_reviews_of(ctx)
+                .iter()
+                .any(|entry| entry.review.intent_id == *intent_id)
+                .then_some(*intent_id)
+        }
+        _ => None,
+    };
+    let answer = match request {
         IpcRequest::IntentCommit { intent_id, proof } => {
-            commit(ctx, caller, intent_id, proof).await
+            commit(ctx, caller, intent_id, proof, backend_answer.is_some()).await
         }
         IpcRequest::Undo { id } => {
             let caller_owner = provisional_owner(ctx, caller);
@@ -123,7 +132,11 @@ pub(crate) async fn run(ctx: &DaemonContext, request: IpcRequest, caller: &Calle
             }
         }
         other => begin(ctx, caller, other).await,
+    };
+    if let Some(intent_id) = backend_answer {
+        super::backend_hold::answered(ctx, intent_id);
     }
+    answer
 }
 
 async fn begin(ctx: &DaemonContext, caller: &Caller, request: IpcRequest) -> IpcResponse {
@@ -172,6 +185,7 @@ async fn commit(
     caller: &Caller,
     intent_id: IntentId,
     proof: IntentProof,
+    backend_review: bool,
 ) -> IpcResponse {
     let provisional = provisional_owner(ctx, caller);
     let Some(held) = ctx.intents.held_action(intent_id, &provisional) else {
@@ -186,7 +200,14 @@ async fn commit(
     };
     let fresh = match super::intent_select::select(ctx, &held, kind).await {
         Ok(selection) => selection,
-        Err(refused) => return refused,
+        Err(refused) => {
+            // The frontend dismisses a terminal refusal. Withdraw the
+            // backend hold too, without running its explicit decline action.
+            if backend_review {
+                let _ = ctx.intents.cancel(intent_id, &provisional);
+            }
+            return refused;
+        }
     };
     let owner = owner_of(ctx, caller, &held);
     let now_ms = ctx.clock.now_ms();
@@ -342,7 +363,7 @@ fn ran(
     }
 }
 
-fn gate_error(e: &GateError) -> IpcResponse {
+pub(super) fn gate_error(e: &GateError) -> IpcResponse {
     let code = match e {
         GateError::UnknownIntent => 404,
         // 401, never 403 (IJ3): the proof did not authenticate the commit,

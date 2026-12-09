@@ -310,7 +310,7 @@ pub async fn handle_incoming_group_invite<D: CallSignalingDeps + ?Sized>(
         expires_at_ms,
         group_id,
     });
-    deps.surface_window_for_call(call_id);
+    deps.surface_window_for_call(call_id, expires_at_ms);
 }
 
 /// Initiator side: a participant accepted. Updates the GroupCallState

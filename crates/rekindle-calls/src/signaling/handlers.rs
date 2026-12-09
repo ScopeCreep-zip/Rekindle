@@ -119,7 +119,7 @@ pub async fn handle_incoming_invite<D: CallSignalingDeps + ?Sized>(
         kind,
         expires_at_ms,
     });
-    deps.surface_window_for_call(call_id);
+    deps.surface_window_for_call(call_id, expires_at_ms);
 
     // Best-effort CallRinging ack so the caller's UI can flip
     // "Calling…" → "Ringing…". Failure logs but doesn't block.

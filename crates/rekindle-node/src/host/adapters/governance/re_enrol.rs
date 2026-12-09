@@ -411,9 +411,7 @@ impl HostGovernance {
         }
         self.prompt_session_resets().await?;
         if written.iter().all(|(_, result)| result.is_ok()) {
-            self.ctx.intents.retain_held(|owner, action| {
-                owner.conn.is_some() || !same_review(action, &re_enrol_request())
-            });
+            backend_hold::withdraw(&self.ctx, |action| same_review(action, &re_enrol_request()));
         }
         Ok(written)
     }

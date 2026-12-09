@@ -83,3 +83,28 @@ fn timely_readiness_survives_a_delayed_ui_turn() {
     gate.commit("skin://current".to_owned(), now);
     assert_eq!(gate.poll(end), SkinRevealEffect::Skinned(Show::First));
 }
+
+#[test]
+fn review_focus_rechecks_at_native_reveal_after_the_skin_is_ready() {
+    let now = Instant::now();
+    let mut gate = SkinRevealGate::default();
+    gate.request(now, Show::Raise);
+    assert_eq!(
+        gate.poll_with(now, |_| panic!("still waiting for the skin")),
+        SkinRevealEffect::Wait
+    );
+    gate.commit("skin://current".to_owned(), now);
+    assert_eq!(
+        gate.poll_with(now, |show| {
+            assert_eq!(show, Show::Raise);
+            None
+        }),
+        SkinRevealEffect::Skipped
+    );
+    assert_eq!(gate.poll(now), SkinRevealEffect::Wait);
+    gate.request(now, Show::Raise);
+    assert_eq!(
+        gate.poll_with(now, Some),
+        SkinRevealEffect::Skinned(Show::Raise)
+    );
+}

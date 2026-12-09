@@ -13,6 +13,7 @@ pub(super) enum Show {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum SkinRevealEffect {
     Wait,
+    Skipped,
     Skinned(Show),
     RevealAndReportTimeout(Show),
     Failed(Show),
@@ -43,6 +44,10 @@ impl SkinRevealGate {
         self.pending.is_some()
     }
 
+    pub(super) fn pending_show(&self) -> Option<Show> {
+        self.pending.map(|(_, show)| show)
+    }
+
     pub(super) fn failed(&self) -> bool {
         self.failed
     }
@@ -71,21 +76,32 @@ impl SkinRevealGate {
     }
 
     pub(super) fn poll(&mut self, now: Instant) -> SkinRevealEffect {
+        self.poll_with(now, Some)
+    }
+
+    pub(super) fn poll_with(
+        &mut self,
+        now: Instant,
+        permit: impl FnOnce(Show) -> Option<Show>,
+    ) -> SkinRevealEffect {
         let Some((end, show)) = self.pending else {
             return SkinRevealEffect::Wait;
         };
-        let effect = if self.failed {
+        if !self.failed && !self.ready_before(end) && now < end {
+            return SkinRevealEffect::Wait;
+        }
+        self.pending = None;
+        let Some(show) = permit(show) else {
+            return SkinRevealEffect::Skipped;
+        };
+        if self.failed {
             SkinRevealEffect::Failed(show)
         } else if self.ready_before(end) {
             SkinRevealEffect::Skinned(show)
-        } else if now >= end {
+        } else {
             self.failed = true;
             SkinRevealEffect::RevealAndReportTimeout(show)
-        } else {
-            return SkinRevealEffect::Wait;
-        };
-        self.pending = None;
-        effect
+        }
     }
 }
 

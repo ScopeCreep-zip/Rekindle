@@ -6,8 +6,12 @@
 //! re-initiation and identity-rotation holds and the community
 //! `ReEnrolDevice` review (plan E3.2 S7d-keys.10) share it.
 
-use rekindle_ipc::protocol::IpcRequest;
-use rekindle_types::intent::IntentKind;
+use std::sync::Arc;
+use std::time::Duration;
+
+use rekindle_idempotency::intent_gate::INTENT_TTL_MS;
+use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, IpcResponse, LifecycleRequest};
+use rekindle_types::intent::{Classified, IntentId, IntentKind, IntentReview};
 use rekindle_types::subscription_events::SubscriptionEvent;
 
 use crate::daemon::dispatch::DaemonContext;
@@ -68,15 +72,122 @@ pub(crate) async fn raise(
     if replaced {
         ctx.publish_event(SubscriptionEvent::HeldReviews(super::held_reviews_of(ctx)));
     }
-    // Live to the windows open now; a window that subscribes later (or
-    // resumes) is handed the held set instead (`Host::held_reviews`).
-    let hold_id = Some(review.intent_id);
-    ctx.publish_event(SubscriptionEvent::IntentPending { review, hold_id });
+    publish_pending(ctx, review);
     Ok(if replaced {
         HoldOutcome::Replaced
     } else {
         HoldOutcome::Created
     })
+}
+
+/// External links enter with no originating webview. Only the invite
+/// requests accepted by the shell's link parser can be held here.
+pub(super) async fn deep_link(ctx: &DaemonContext, request: IpcRequest) -> Result<(), IpcResponse> {
+    if !matches!(
+        request,
+        IpcRequest::Community(CommunityRequest::Lifecycle(
+            LifecycleRequest::CommunityJoin { .. }
+        )) | IpcRequest::FriendAddFromInvite { .. }
+            | IpcRequest::FriendAddFromCode { .. }
+    ) {
+        return Err(IpcResponse::error(400, "not an invite link"));
+    }
+    crate::validation::validate_request(&request)?;
+    let identity = ctx.require_owner()?;
+    let Some(Classified::Intent(kind)) = rekindle_types::intent::kind_of(request.name()) else {
+        return Err(IpcResponse::error(400, "unclassified invite link"));
+    };
+    let selection = super::intent_select::select(ctx, &request, kind).await?;
+    let _publication = ctx.backend_hold_publication.lock();
+    if ctx.require_owner()? != identity {
+        return Err(IpcResponse::error(409, "the identity changed"));
+    }
+    let owner = IntentOwner {
+        conn: None,
+        identity,
+    };
+    let review = ctx
+        .intents
+        .hold(
+            owner,
+            selection,
+            request,
+            None,
+            INTENT_TTL_MS,
+            ctx.clock.now_ms(),
+        )
+        .map_err(|e| super::gate::gate_error(&e))?;
+    publish_pending(ctx, review);
+    Ok(())
+}
+
+fn publish_pending(ctx: &DaemonContext, review: IntentReview) {
+    let hold_id = Some(review.intent_id);
+    ctx.publish_event(SubscriptionEvent::IntentPending { review, hold_id });
+    ctx.backend_hold_changed.notify_one();
+}
+
+/// Publish a change after an answer, including a refreshed review whose
+/// commit id changed while its publication id stayed the same.
+pub(super) fn answered(ctx: &DaemonContext, intent_id: IntentId) {
+    let _publication = ctx.backend_hold_publication.lock();
+    let held = super::held_reviews_of(ctx);
+    if held.iter().all(|entry| entry.review.intent_id != intent_id) {
+        ctx.publish_event(SubscriptionEvent::HeldReviews(held));
+        ctx.backend_hold_changed.notify_one();
+    }
+}
+
+/// Withdraw backend reviews whose action was answered through another path.
+pub(crate) fn withdraw(ctx: &DaemonContext, matches: impl Fn(&IpcRequest) -> bool) {
+    let _publication = ctx.backend_hold_publication.lock();
+    let Ok(identity) = ctx.require_owner() else {
+        return;
+    };
+    let before = super::held_reviews_of(ctx);
+    ctx.intents.retain_held(|owner, action| {
+        owner.conn.is_some() || owner.identity != identity || !matches(action)
+    });
+    let after = super::held_reviews_of(ctx);
+    if before != after {
+        ctx.publish_event(SubscriptionEvent::HeldReviews(after));
+        ctx.backend_hold_changed.notify_one();
+    }
+}
+
+/// Wake for the next held review's expiry even when nobody tries to answer it.
+pub(super) fn watch_expiry(ctx: &DaemonContext, scope: &Arc<rekindle_lifecycle::SessionScope>) {
+    let Some(ctx) = ctx.this.upgrade() else {
+        return;
+    };
+    scope.spawn_with_token_or_drop("backend review expiry", move |stop| async move {
+        loop {
+            let next = super::held_reviews_of(&ctx)
+                .into_iter()
+                .map(|held| held.review.expires_at_ms)
+                .min();
+            let expiry = async {
+                match next {
+                    Some(at) => {
+                        tokio::time::sleep(Duration::from_millis(
+                            at.saturating_sub(ctx.clock.now_ms()),
+                        ))
+                        .await;
+                    }
+                    None => std::future::pending().await,
+                }
+            };
+            tokio::select! {
+                () = stop.cancelled() => return,
+                () = ctx.backend_hold_changed.notified() => {}
+                () = expiry => {}
+            }
+            if next.is_some_and(|at| at <= ctx.clock.now_ms()) {
+                let _publication = ctx.backend_hold_publication.lock();
+                ctx.publish_event(SubscriptionEvent::HeldReviews(super::held_reviews_of(&ctx)));
+            }
+        }
+    });
 }
 
 #[cfg(test)]

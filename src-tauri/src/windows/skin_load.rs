@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::future::Future;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -30,12 +31,14 @@ use self::state::{Apply, Opening, State};
 struct Load {
     state: Mutex<State>,
     tasks: Arc<SessionScope>,
+    closing: AtomicBool,
 }
 
 impl Load {
     fn new() -> Self {
         Self {
             state: Mutex::default(),
+            closing: AtomicBool::new(false),
             tasks: SessionScope::new(
                 "skin window load",
                 Arc::new(|task| tracing::error!(task, "skin window task panicked")),
@@ -82,17 +85,23 @@ fn forget(window: &WebviewWindow, load: &Arc<Load>) {
 }
 
 fn current(window: &WebviewWindow, load: &Arc<Load>) -> bool {
-    registry(window.app_handle())
-        .0
-        .lock()
-        .get(window.label())
-        .is_some_and(|live| Arc::ptr_eq(live, load))
+    !load.closing.load(Ordering::Relaxed)
+        && registry(window.app_handle())
+            .0
+            .lock()
+            .get(window.label())
+            .is_some_and(|live| Arc::ptr_eq(live, load))
 }
 
 pub(super) fn prepare(window: &WebviewWindow) {
     let load = load(window);
     let target = window.clone();
     window.on_window_event(move |event| {
+        if matches!(event, WindowEvent::CloseRequested { .. })
+            && target.label() != crate::window_labels::BUDDY_LIST
+        {
+            load.closing.store(true, Ordering::Relaxed);
+        }
         if matches!(event, WindowEvent::Destroyed) {
             forget(&target, &load);
         }
@@ -119,8 +128,50 @@ pub(super) fn page_started(window: &WebviewWindow) {
 }
 
 pub(super) fn request(window: &WebviewWindow, show: Show) {
+    request_show(window, show, None);
+}
+
+type Permit = Box<dyn FnOnce() -> bool + Send>;
+
+struct GuardedRaise {
+    ordinary: Option<Show>,
+    permits: Vec<Permit>,
+}
+
+pub(super) fn request_guarded(window: &WebviewWindow, permit: Permit) {
+    request_show(window, Show::Raise, Some(permit));
+}
+
+fn request_show(window: &WebviewWindow, show: Show, permit: Option<Permit>) {
     let load = load(window);
-    if let Some(end) = load.state.lock().gate.request(Instant::now(), show) {
+    if load.closing.load(Ordering::Relaxed) {
+        return;
+    }
+    let end = {
+        let mut state = load.state.lock();
+        let pending = state.gate.pending_show();
+        match permit {
+            Some(permit) => {
+                if let Some(guarded) = &mut state.guarded_raise {
+                    guarded.permits.push(permit);
+                } else {
+                    state.guarded_raise = Some(GuardedRaise {
+                        ordinary: pending,
+                        permits: vec![permit],
+                    });
+                }
+            }
+            None => {
+                if let Some(guarded) = &mut state.guarded_raise {
+                    if guarded.ordinary.is_none() || show == Show::Raise {
+                        guarded.ordinary = Some(show);
+                    }
+                }
+            }
+        }
+        state.gate.request(Instant::now(), show)
+    };
+    if let Some(end) = end {
         let target = window.clone();
         let pending = Arc::downgrade(&load);
         let stop = load.tasks.token();
@@ -160,7 +211,24 @@ fn enqueue(window: &WebviewWindow, load: &Arc<Load>) {
 fn update(window: &WebviewWindow, load: &Arc<Load>) {
     let mut state = load.state.lock();
     let needs_staging = state.gate.pending() && !state.staged && hidden(window);
-    let effect = state.gate.poll(Instant::now());
+    let State {
+        gate,
+        guarded_raise,
+        ..
+    } = &mut *state;
+    let now = Instant::now();
+    let effect = if guarded_raise.is_some() {
+        gate.poll_with(now, |show| {
+            let guarded = guarded_raise.take().expect("guarded reveal");
+            if guarded.permits.into_iter().any(|permit| permit()) {
+                Some(show)
+            } else {
+                guarded.ordinary
+            }
+        })
+    } else {
+        gate.poll(now)
+    };
     if effect == SkinRevealEffect::Wait {
         if needs_staging {
             state.staged = true;
@@ -183,11 +251,21 @@ fn update(window: &WebviewWindow, load: &Arc<Load>) {
             // The live apply may already have reported the same timeout.
             state.timed_out.is_none().then_some(skin)
         }
-        SkinRevealEffect::Wait | SkinRevealEffect::Failed(_) => None,
+        SkinRevealEffect::Wait | SkinRevealEffect::Skipped | SkinRevealEffect::Failed(_) => None,
     };
     drop(state);
     match effect {
         SkinRevealEffect::Wait => unreachable!(),
+        SkinRevealEffect::Skipped =>
+        {
+            #[cfg(target_os = "linux")]
+            if staged {
+                log_window(window.hide(), window, "hide cancelled staged window");
+                if let Ok(widget) = window.gtk_window() {
+                    set_allocation_staged(&widget, false);
+                }
+            }
+        }
         SkinRevealEffect::Skinned(show) | SkinRevealEffect::Failed(show) => {
             expose(window, show, staged);
         }

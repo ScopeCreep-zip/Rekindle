@@ -97,6 +97,7 @@ pub struct AppState {
     pub event_dispatch: std::sync::Arc<crate::event_dispatch::EventDispatch>,
     /// Per-window event channels (`subscribe_events`).
     pub event_router: crate::event_router::WebviewRouter,
+    pub(crate) review_focus: Mutex<rekindle_node::host::review_focus::ReviewFocus>,
     /// The in-process host (plan D3.1), set once it has started.
     pub host: super::host_slot::HostSlot,
     /// The node's own routes (plan C7.9a): allocated at readiness, released
@@ -267,6 +268,7 @@ impl Default for AppState {
             ),
             event_dispatch: std::sync::Arc::new(crate::event_dispatch::EventDispatch::new()),
             event_router: crate::event_router::WebviewRouter::default(),
+            review_focus: Mutex::default(),
             host: super::host_slot::HostSlot::default(),
             own_routes: RwLock::new(None),
             network_strength: Arc::new(rekindle_events::strength::Strength::new(Arc::clone(

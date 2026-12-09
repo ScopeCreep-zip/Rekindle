@@ -21,7 +21,7 @@
 use std::sync::Arc;
 
 use rekindle_ipc::protocol::LifecycleRequest;
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, IpcResponse};
+use rekindle_ipc::protocol::{CommunityRequest, IpcRequest};
 use rekindle_types::invite::DeepLink;
 use tauri::{AppHandle, Manager};
 
@@ -44,8 +44,7 @@ pub fn handle_deep_link_url(app: &AppHandle, url: &str) {
     }
 }
 
-/// Classify `url` and hand what it asks for to the Host as the window
-/// (OS input reached the GUI, not a bus client); a pairing link is refused.
+/// Classify `url` and hand the invite to the Host's external review path.
 pub async fn submit(state: &AppState, url: &str) {
     let request = match DeepLink::parse(url) {
         Ok(DeepLink::CommunityInvite(link)) => IpcRequest::Community(CommunityRequest::Lifecycle(
@@ -70,23 +69,14 @@ pub async fn submit(state: &AppState, url: &str) {
             return;
         }
     };
-    let api = state.host.api().await;
-    match api.call(rekindle_ipc::Caller::shell(), request).await {
-        IpcResponse::IntentRequired(review) => {
-            if let Some(host) = state.host.current() {
-                host.publish(
-                    rekindle_types::subscription_events::SubscriptionEvent::IntentPending {
-                        review,
-                        hold_id: None,
-                    },
-                );
-            }
-        }
-        IpcResponse::Error { message, .. } => {
-            tracing::warn!(error = %message, "deep link: the Host refused it");
-        }
-        IpcResponse::Ok { .. } => {
-            tracing::warn!("deep link: an action ran without review");
-        }
+    if state
+        .host
+        .get()
+        .await
+        .review_deep_link(request)
+        .await
+        .is_err()
+    {
+        tracing::warn!("deep link: the Host refused it");
     }
 }

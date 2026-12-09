@@ -69,6 +69,7 @@ pub(crate) async fn run(
         }
     }
     let scope = begin_scope(ctx);
+    super::backend_hold::watch_expiry(ctx, &scope);
     // The outbox (plan E2.5, D22) before any stage that sends.
     if let Err(e) = ctx.outbox.start(ctx, &scope, &installed.view.public_key) {
         return fail(ctx, IpcResponse::error(500, format!("outbox: {e}"))).await;

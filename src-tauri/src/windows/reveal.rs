@@ -54,6 +54,30 @@ pub fn reveal_window(window: &tauri::WebviewWindow) {
     }
 }
 
+/// Apply the same native reveal, checking again after a framed window's
+/// asynchronous skin handshake.
+pub(super) fn reveal_when(
+    window: &tauri::WebviewWindow,
+    permit: impl FnOnce() -> bool + Send + 'static,
+) {
+    guarded_reveal(window, super::skin_load::framed(window), permit, |permit| {
+        super::skin_load::request_guarded(window, Box::new(permit));
+    });
+}
+
+fn guarded_reveal<P: FnOnce() -> bool>(
+    window: &impl Revealable,
+    framed: bool,
+    permit: P,
+    request_skin_raise: impl FnOnce(P),
+) {
+    if framed {
+        request_skin_raise(permit);
+    } else if permit() {
+        reveal(window);
+    }
+}
+
 #[cfg(test)]
 #[path = "reveal_tests.rs"]
 mod tests;

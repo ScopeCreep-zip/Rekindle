@@ -172,6 +172,7 @@ pub struct DaemonContext {
     pub intents: std::sync::Arc<crate::host::gate::HostGate>,
     /// Orders backend hold mutations and their live events.
     pub(crate) backend_hold_publication: parking_lot::Mutex<()>,
+    pub(crate) backend_hold_changed: tokio::sync::Notify,
     /// The undo offers of actions that ran (plan E1.1).
     pub undo: crate::host::undo::UndoCache,
     /// The host's one event journal (plan D3.2): every event a frontend

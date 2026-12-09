@@ -217,7 +217,7 @@ pub trait CallSignalingDeps: Send + Sync + 'static {
     /// Bring the incoming-call window to the front (or open it if
     /// closed). Best-effort; failure does not fail the signaling
     /// transition.
-    fn surface_window_for_call(&self, call_id: &str);
+    fn surface_window_for_call(&self, call_id: &str, expires_at_ms: u64);
 
     /// Show the controls of a 1:1 call that just connected, on either
     /// side. The desktop opens the call's own window; a TUI would raise

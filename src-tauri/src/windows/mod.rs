@@ -13,6 +13,7 @@ pub mod popup;
 pub mod popup_place;
 mod rebind;
 mod reveal;
+pub(crate) mod review_focus;
 mod shape;
 pub(crate) mod skin_load;
 mod skin_reveal;
@@ -462,25 +463,6 @@ pub fn open_community_window(
         crate::skin_windows::opened(app, &label, None, None);
     }
     Ok(())
-}
-
-/// Bring the buddy list forward for something the user must answer now:
-/// a ringing call, a session-reset request.
-///
-/// Shows and focuses the buddy list and requests critical user attention:
-/// the dock icon bounces (macOS), the taskbar entry flashes (Windows), or
-/// the window manager sets the urgency hint (Linux). Mirrors how
-/// Discord/Signal/Telegram make a ringing call unmistakable. Failures are
-/// logged and never abort the caller.
-pub fn surface_buddy_list(app: &AppHandle) {
-    let Some(window) = app.get_webview_window(labels::BUDDY_LIST) else {
-        tracing::debug!("surface_buddy_list: buddy-list window not found");
-        return;
-    };
-    if let Err(e) = window.request_user_attention(Some(tauri::UserAttentionType::Critical)) {
-        tracing::trace!(error = %e, "surface_buddy_list: user_attention failed");
-    }
-    reveal_window(&window);
 }
 
 /// Wave 12 W12.7 — pop the active call out into its own window. It mounts

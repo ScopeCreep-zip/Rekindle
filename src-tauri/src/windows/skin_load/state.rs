@@ -39,6 +39,7 @@ impl Drop for Apply {
 
 pub(super) struct State {
     pub(super) gate: SkinRevealGate,
+    pub(super) guarded_raise: Option<super::GuardedRaise>,
     pub(super) apply: Option<Apply>,
     pub(super) timed_out: Option<String>,
     pub(super) serial: u32,
@@ -50,6 +51,7 @@ impl Default for State {
     fn default() -> Self {
         Self {
             gate: SkinRevealGate::default(),
+            guarded_raise: None,
             apply: None,
             timed_out: None,
             serial: 0,

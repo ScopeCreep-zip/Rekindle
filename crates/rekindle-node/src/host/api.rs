@@ -12,6 +12,14 @@ use rekindle_types::subscription_events::{Cursor, SubscriptionEvent};
 use super::gate::IntentOwner;
 
 impl super::Host {
+    /// Hold a parsed OS invite for review on the buddy list.
+    ///
+    /// # Errors
+    /// The request is invalid, the identity is locked, or the gate refused it.
+    pub async fn review_deep_link(&self, request: IpcRequest) -> Result<(), IpcResponse> {
+        super::backend_hold::deep_link(&self.ctx, request).await
+    }
+
     /// Where the unlocked identity's own-records stage is (plan E2.5 FC3),
     /// for a window's first read; changes follow as
     /// `NetworkEvent::OwnRecordsChanged`.

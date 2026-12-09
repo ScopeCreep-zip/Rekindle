@@ -168,6 +168,7 @@ pub fn run() {
             skin_windows::on_window_event(window, event);
             windows::popup::on_window_event(window, event);
             windows::floor::on_window_event(window, event);
+            windows::review_focus::window_event(window, event);
             if let WindowEvent::Destroyed = event {
                 if let Some(state) = window.app_handle().try_state::<SharedState>() {
                     state.event_router.remove(window.label());

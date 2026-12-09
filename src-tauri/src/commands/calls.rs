@@ -117,10 +117,12 @@ pub async fn decline_dm_call(
     state: State<'_, SharedState>,
 ) -> Result<(), String> {
     let pool = state.db.current()?;
-    let adapter = build_adapter(app, &state, &pool);
+    let adapter = build_adapter(app.clone(), &state, &pool);
     rekindle_calls::signaling::decline_dm_call(adapter.as_ref(), &call_id, reason)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    reconcile_review_focus(&app, &state);
+    Ok(())
 }
 
 /// Hangup (or cancel-while-dialing). Removes CallState, fires CallEnd
@@ -238,10 +240,20 @@ pub async fn decline_group_call(
     state: State<'_, SharedState>,
 ) -> Result<(), String> {
     let pool = state.db.current()?;
-    let adapter = build_adapter(app, &state, &pool);
+    let adapter = build_adapter(app.clone(), &state, &pool);
     rekindle_calls::signaling::decline_group_call(adapter.as_ref(), &call_id, reason)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    reconcile_review_focus(&app, &state);
+    Ok(())
+}
+
+fn reconcile_review_focus(app: &tauri::AppHandle, state: &SharedState) {
+    crate::windows::review_focus::follow(
+        app,
+        state,
+        rekindle_node::host::review_focus::Update::Reconcile,
+    );
 }
 
 #[tauri::command]

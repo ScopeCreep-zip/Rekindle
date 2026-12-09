@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rekindle_lifecycle::SessionScope;
+use rekindle_node::host::review_focus::ReviewFocus;
 use rekindle_node::host::EndReason;
 use tauri::Manager as _;
 
@@ -24,6 +25,7 @@ const LEAVE_ON_END_WAIT: Duration = Duration::from_secs(3);
 /// send: leave calls and voice (→ E4.1), and flush the peer-reliability
 /// counters while the database is open (→ E3.1).
 pub(super) async fn ending(state: &SharedState, app: Option<&tauri::AppHandle>) {
+    *state.review_focus.lock() = ReviewFocus::default();
     if let Some(app) = app {
         leave_calls_and_voice(app, state).await;
     }

@@ -396,11 +396,23 @@ pub fn spawn_host_stream(app: AppHandle, state: &Arc<AppState>, host: Arc<Host>)
                             &sequenced.event,
                         );
                         crate::windows::follow_event(&app, &state, &sequenced.event);
+                        let focus =
+                            rekindle_node::host::review_focus::Update::for_event(&sequenced.event);
                         deliver_host_event(&app, &state, &host, sequenced.event, sequenced.cursor);
+                        if let Some(update) = focus {
+                            crate::windows::review_focus::follow(&app, &state, update);
+                        }
                     }
-                    StreamFrame::InvalidSession => state
-                        .event_router
-                        .deliver_all(&OutboundEnvelope::invalid_session()),
+                    StreamFrame::InvalidSession => {
+                        state
+                            .event_router
+                            .deliver_all(&OutboundEnvelope::invalid_session());
+                        crate::windows::review_focus::follow(
+                            &app,
+                            &state,
+                            rekindle_node::host::review_focus::Update::Reconcile,
+                        );
+                    }
                     StreamFrame::Resumed(_) => {}
                     // The stream ends here. After a wipe the GUI clears its
                     // webviews and exits (plan E7.1); any other stop is the

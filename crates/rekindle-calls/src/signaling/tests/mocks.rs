@@ -331,7 +331,7 @@ impl CallSignalingDeps for MockDeps {
         self.state.lock().call_log.push(MockEvent::PreStage);
     }
     fn persist_missed_call(&self, _: &str, _: &str, _: CallKind, _: u64) {}
-    fn surface_window_for_call(&self, _: &str) {}
+    fn surface_window_for_call(&self, _: &str, _: u64) {}
     fn present_active_call(&self, _: &str) {}
     fn emit_event(&self, event: CallSignalEvent) {
         let mut s = self.state.lock();

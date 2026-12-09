@@ -72,6 +72,7 @@ async fn a_held_review_is_handed_to_a_later_subscriber_until_it_is_resolved() {
         assert_eq!(hold_id, Some(first), "the live event names its hold");
         assert_eq!(held(&host), vec![(first, first)], "exactly one");
         assert!(host.holds_review(first, first));
+        let mut updates = host.subscribe(None).await.unwrap();
 
         let answer = if commit {
             IpcRequest::IntentCommit {
@@ -85,6 +86,16 @@ async fn a_held_review_is_handed_to_a_later_subscriber_until_it_is_resolved() {
         assert!(!matches!(answer, IpcResponse::Error { .. }), "{answer:?}");
         assert_eq!(held(&host).len(), 0, "resolved (commit: {commit})");
         assert!(!host.holds_review(first, first));
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while let Some(frame) = updates.next().await {
+                if let StreamFrame::Event(event) = frame {
+                    if matches!(event.event, SubscriptionEvent::HeldReviews(ref held) if held.is_empty()) {
+                        return;
+                    }
+                }
+            }
+            panic!("the Host did not publish settlement");
+        }).await.unwrap();
     }
 }
 

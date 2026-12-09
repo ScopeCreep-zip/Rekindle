@@ -355,8 +355,13 @@ impl CallSignalingDeps for CallsAdapter {
         });
     }
 
-    fn surface_window_for_call(&self, _call_id: &str) {
-        crate::windows::surface_buddy_list(&self.app_handle);
+    fn surface_window_for_call(&self, call_id: &str, expires_at_ms: u64) {
+        crate::windows::review_focus::ring(
+            &self.app_handle,
+            &self.state,
+            call_id.to_owned(),
+            expires_at_ms,
+        );
     }
 
     fn present_active_call(&self, call_id: &str) {
