@@ -1,4 +1,4 @@
-//! Bound the wait for the first document to commit its skin.
+//! Bound the wait for the current document to commit its skin.
 
 use std::time::{Duration, Instant};
 
@@ -8,6 +8,13 @@ pub(super) const LOAD_LIMIT: Duration = Duration::from_secs(10);
 pub(super) enum Show {
     First,
     Raise,
+    InPlace,
+}
+
+impl Show {
+    pub(super) fn for_document(visible: bool, minimized: bool) -> Option<Self> {
+        (visible || minimized).then_some(Self::InPlace)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,7 +36,8 @@ impl SkinRevealGate {
     /// Returns a deadline only for the first request in a pending reveal.
     pub(super) fn request(&mut self, now: Instant, show: Show) -> Option<Instant> {
         if let Some((_, pending)) = &mut self.pending {
-            if show == Show::Raise {
+            // A document load must preserve a first show or an explicit raise.
+            if show == Show::Raise || (show == Show::First && *pending == Show::InPlace) {
                 *pending = show;
             }
             return None;
@@ -39,8 +47,8 @@ impl SkinRevealGate {
         Some(end)
     }
 
-    pub(super) fn pending(&self) -> bool {
-        self.pending.is_some()
+    pub(super) fn pending_reveal(&self) -> bool {
+        self.pending.is_some_and(|(_, show)| show != Show::InPlace)
     }
 
     pub(super) fn failed(&self) -> bool {

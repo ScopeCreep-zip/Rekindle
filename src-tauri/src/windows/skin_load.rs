@@ -113,8 +113,12 @@ pub(super) fn page_started(window: &WebviewWindow) {
     }
     state.new_document();
     drop(state);
-    if framed(window) && window.is_visible().unwrap_or(false) {
-        request(window, Show::Raise);
+    if framed(window) {
+        let visible = window.is_visible().unwrap_or(false);
+        let minimized = window.is_minimized().unwrap_or(false);
+        if let Some(show) = Show::for_document(visible, minimized) {
+            request(window, show);
+        }
     }
 }
 
@@ -159,7 +163,7 @@ fn enqueue(window: &WebviewWindow, load: &Arc<Load>) {
 
 fn update(window: &WebviewWindow, load: &Arc<Load>) {
     let mut state = load.state.lock();
-    let needs_staging = state.gate.pending() && !state.staged && hidden(window);
+    let needs_staging = state.gate.pending_reveal() && !state.staged && hidden(window);
     let effect = state.gate.poll(Instant::now());
     if effect == SkinRevealEffect::Wait {
         if needs_staging {
@@ -192,13 +196,15 @@ fn update(window: &WebviewWindow, load: &Arc<Load>) {
             expose(window, show, staged);
         }
         SkinRevealEffect::RevealAndReportTimeout(show) => {
-            // The native error has its own close control even if the page
-            // is suspended or its entry module never ran.
             expose(window, show, staged);
             if let Some(skin) = report {
                 report_timeout(window, load, skin);
             }
-            show_timeout_dialog(window, load);
+            // The in-place error goes to the document. Opening a native
+            // modal for a background reload can steal focus even without a reveal.
+            if show != Show::InPlace {
+                show_timeout_dialog(window, load);
+            }
         }
     }
 }
@@ -313,12 +319,7 @@ fn expose(window: &WebviewWindow, show: Show, staged: bool) {
             set_allocation_staged(&widget, false);
         }
     }
-    // A staged GTK window first mapped without focus.
-    if staged || show == Show::Raise {
-        super::reveal::reveal(window);
-    } else {
-        log_window(window.show(), window, "first skinned show");
-    }
+    super::reveal::show_skinned(window, show, staged);
 }
 
 fn log_window(result: tauri::Result<()>, window: &WebviewWindow, action: &str) {

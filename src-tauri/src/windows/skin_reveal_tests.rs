@@ -2,6 +2,67 @@ use super::{Show, SkinRevealEffect, SkinRevealGate, LOAD_LIMIT};
 use std::time::Instant;
 
 #[test]
+fn visible_document_start_does_not_request_a_raise() {
+    let now = Instant::now();
+    let mut gate = SkinRevealGate::default();
+    gate.request(now, Show::for_document(true, false).unwrap());
+    gate.commit("skin://reloaded".into(), now);
+    assert_eq!(gate.poll(now), SkinRevealEffect::Skinned(Show::InPlace));
+}
+
+#[test]
+fn minimized_document_start_does_not_request_a_restore() {
+    let now = Instant::now();
+    // Platforms disagree on the visibility of a minimized window.
+    for visible in [true, false] {
+        let mut gate = SkinRevealGate::default();
+        gate.request(now, Show::for_document(visible, true).unwrap());
+        assert!(!gate.pending_reveal());
+        gate.commit("skin://reloaded".into(), now);
+        assert_eq!(gate.poll(now), SkinRevealEffect::Skinned(Show::InPlace));
+    }
+}
+
+#[test]
+fn initial_document_start_preserves_the_first_show_after_gtk_maps() {
+    let now = Instant::now();
+    let mut gate = SkinRevealGate::default();
+    assert_eq!(Show::for_document(false, false), None);
+    gate.request(now, Show::First);
+    gate.request(now, Show::for_document(true, false).unwrap());
+    assert!(gate.pending_reveal());
+    gate.commit("skin://initial".into(), now);
+    assert_eq!(gate.poll(now), SkinRevealEffect::Skinned(Show::First));
+}
+
+#[test]
+fn explicit_raise_takes_priority_during_reload() {
+    let now = Instant::now();
+    let mut gate = SkinRevealGate::default();
+    gate.request(now, Show::InPlace);
+    gate.request(now, Show::Raise);
+    gate.new_document();
+    gate.request(now, Show::InPlace);
+    assert!(gate.pending_reveal());
+    gate.commit("skin://reloaded".into(), now);
+    assert_eq!(gate.poll(now), SkinRevealEffect::Skinned(Show::Raise));
+}
+
+#[test]
+fn reload_timeout_retains_the_in_place_intent() {
+    let now = Instant::now();
+    let mut gate = SkinRevealGate::default();
+    let end = gate
+        .request(now, Show::for_document(true, false).unwrap())
+        .expect("reload arms a deadline");
+    assert_eq!(
+        gate.poll(end),
+        SkinRevealEffect::RevealAndReportTimeout(Show::InPlace)
+    );
+    assert!(gate.failed());
+}
+
+#[test]
 fn document_commit_reveals_without_native_geometry() {
     let now = Instant::now();
     let mut gate = SkinRevealGate::default();
