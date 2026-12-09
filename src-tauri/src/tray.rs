@@ -7,6 +7,7 @@ use tauri::{
     Manager,
 };
 
+use rekindle_node::host::settings_view::SettingsTab;
 use rekindle_types::presence::SessionStatus;
 
 use crate::state::SharedState;
@@ -68,7 +69,9 @@ pub fn setup_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             // The same path as the tray's left-click.
             Some(TrayAction::Show) => show_from_tray(app),
             Some(TrayAction::OpenSettings(tab)) => {
-                let _ = windows::open_settings(app, tab);
+                if let Err(error) = windows::open_settings(app, tab) {
+                    tracing::warn!(%error, "could not open Settings from tray");
+                }
             }
             Some(TrayAction::SetStatus(status)) => set_status_from_tray(app, status),
             None => {}
@@ -179,7 +182,7 @@ enum TrayAction {
     /// Reveal the buddy list (the left-click's action, for menu-only trays).
     Show,
     /// Open Settings, on a tab or where it was.
-    OpenSettings(Option<windows::SettingsTab>),
+    OpenSettings(Option<SettingsTab>),
     SetStatus(SessionStatus),
 }
 
@@ -191,7 +194,7 @@ impl TrayAction {
             "show" => Self::Show,
             "settings" => Self::OpenSettings(None),
             // "Set custom status…": the status message editor.
-            "status-message" => Self::OpenSettings(Some(windows::SettingsTab::Profile)),
+            "status-message" => Self::OpenSettings(Some(SettingsTab::Profile)),
             "status-online" => Self::SetStatus(SessionStatus::Online),
             "status-away" => Self::SetStatus(SessionStatus::Away),
             "status-busy" => Self::SetStatus(SessionStatus::Busy),

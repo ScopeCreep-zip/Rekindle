@@ -22,7 +22,7 @@
 
 use std::sync::Arc;
 
-use rekindle_node::host::Host;
+use rekindle_node::host::{settings_view::SettingsTabRequest, Host};
 use rekindle_types::dto::infoview::InfoviewEvent;
 use rekindle_types::key_format::record_key;
 use rekindle_types::subscription_events::{
@@ -37,7 +37,6 @@ use crate::channels::CommunityEvent;
 use crate::event_router::{Audience, OutboundEnvelope};
 use crate::state::{AppState, SharedState};
 use crate::window_labels::{self as labels, WindowKind};
-use crate::windows::SettingsTab;
 
 mod subscription_channel;
 
@@ -62,7 +61,7 @@ pub enum WebviewEvent {
     /// are accepted only in Settings (plan E3.1, U1).
     PairingLinkRefused,
     /// Switch the open settings window to a tab.
-    SettingsSwitchTab(SettingsTab),
+    SettingsSwitchTab(SettingsTabRequest),
     /// A community-window event in the desktop's legacy shape.
     Community(CommunityEvent),
     /// Show `channel` in the open community window labelled `window` (plan

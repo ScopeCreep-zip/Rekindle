@@ -104,6 +104,7 @@ pub(crate) mod servers;
 #[cfg(test)]
 mod servers_tests;
 pub mod session;
+pub mod settings_view;
 pub mod shell_hooks;
 pub(crate) mod skin;
 pub(crate) mod transfers;

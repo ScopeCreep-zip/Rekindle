@@ -223,22 +223,47 @@ export async function closeModal(b: Browser): Promise<void> {
   }
 }
 
-/**
- * Open Settings from Menu > Rekindle > Profile and select `tab` in its tab
- * rail (SettingsWindow.tsx:66-77): the menu names six of the ten tabs.
- */
+/** Read the Host revision once its tab is selected and owns the rail's tab stop. */
+async function settingsTab(b: Browser): Promise<{ tab: string; revision: number } | null> {
+  return b.execute(() => {
+    const rail = document.querySelector<HTMLElement>(".settings-rail");
+    const revision = rail?.dataset.settingsTabRevision;
+    const active = rail?.querySelector('.form-tab-active[aria-selected="true"][tabindex="0"]');
+    return revision !== undefined && active?.checkVisibility({ visibilityProperty: true })
+      ? { tab: active.textContent?.trim() ?? "", revision: Number(revision) }
+      : null;
+  });
+}
+
+/** Open Settings from Menu > Rekindle > Profile, then choose `tab` in its rail. */
 export async function openSettings(b: Browser, tab: string): Promise<void> {
+  const alreadyOpen = (await b.getWindowHandles()).includes(SETTINGS);
+  let previousRevision = -1;
+  if (alreadyOpen) {
+    await switchTo(b, SETTINGS);
+    await waitUntil(
+      async () => {
+        const previous = await settingsTab(b);
+        if (!previous) return false;
+        previousRevision = previous.revision;
+        return true;
+      },
+      WAIT_MS,
+      "the open Settings window never showed its current tab"
+    );
+  }
   await inBuddy(b);
   await menu(b, "Rekindle", "Profile");
   await switchTo(b, SETTINGS);
-  // The menu's choice reaches Settings as its tab (a new window's
-  // ?tab=profile; an open one's settings-switch-tab, delivered with no ack):
-  // wait for Profile first, so the switch does not land after `tab` was read
-  // as active (Linux skc46t: StealthX and XGlow, whose menu is in a pack
-  // popup, left Settings on Profile and the skin list never shown).
+  // A Profile already on screen does not acknowledge the new menu action.
+  let menuRevision = -1;
   await waitUntil(
-    async () =>
-      (await (await b.$(".form-tab-active")).getText().catch(() => "")).trim() === "Profile",
+    async () => {
+      const current = await settingsTab(b);
+      if (current?.tab !== "Profile" || current.revision <= previousRevision) return false;
+      menuRevision = current.revision;
+      return true;
+    },
     WAIT_MS,
     "the menu's Profile never reached Settings"
   );
@@ -260,39 +285,31 @@ export async function openSettings(b: Browser, tab: string): Promise<void> {
     throw e;
   });
   await tabEl.click();
-  // The menu's Profile can land after this click and take the tab back
-  // (applySkin's onAppearance, the same race): the tab is chosen again on
-  // every read until it is the active one, never clicked once and awaited.
   let active = "";
   await waitUntil(
     async () => {
-      active = (await (await b.$(".form-tab-active")).getText()).trim();
-      if (active === tab) return true;
-      await (await byText(b, ".form-tab", tab)).click();
-      return false;
+      const current = await settingsTab(b);
+      active = current?.tab ?? "";
+      return current !== null && active === tab && current.revision > menuRevision;
     },
     WAIT_MS,
     ""
   ).catch(() => {
     throw new Error(`Settings tab ${tab} did not become active (active: ${active || "none"})`);
   });
-  // Appearance lists the skins once the Host's library answers (and again
-  // after a reload): a shot or a press before then saw only Import and Edit
-  // (Linux skc45 chattree, bleed).
-  // An open window already on Profile passes the wait above with its switch
-  // still in flight, so the tab is chosen again until the list shows.
-  if (tab === "Appearance")
+  if (tab === "Appearance") {
     await waitUntil(
-      async () => {
-        if ((await (await b.$(".form-tab-active")).getText()).trim() !== tab)
-          await (await byText(b, ".form-tab", tab)).click();
-        // Every skin is a radio: present() reads all of them (webdriverio 10's
-        // `$` throws on a second match, skc47t).
-        return present(b, '.skin-list input[type="radio"]');
-      },
+      async () =>
+        (await settingsTab(b))?.tab === "Appearance" &&
+        // Every skin is a radio, so present() checks all matches.
+        (await present(b, '.skin-list input[type="radio"]')),
       NET_WAIT_MS,
       "Appearance never listed the skins"
     );
+  }
+  console.log(
+    `[settings] ${alreadyOpen ? "existing" : "new"} window selected menu Profile, then ${tab}`
+  );
 }
 
 /** One Settings tab as painted: its label, `aria-selected`, active class and underline colour. */

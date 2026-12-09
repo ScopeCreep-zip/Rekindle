@@ -31,6 +31,7 @@ import type {
   Preferences,
   QuickWipeState,
   SettingsTab,
+  SettingsTabRequest,
 } from "./types";
 
 /// The picture formats the Host accepts (`rekindle_types::ImageKind`,
@@ -185,6 +186,9 @@ export const systemCommands = {
     invoke<void>("open_chat_window", { target: { group: groupId } }),
   openSettingsWindow: (tab?: SettingsTab) =>
     invoke<void>("open_settings_window", { tab: tab ?? null }),
+  getSettingsTab: () => invoke<SettingsTabRequest>("get_settings_tab"),
+  selectSettingsTab: (tab: SettingsTab) =>
+    invoke<SettingsTabRequest>("select_settings_tab", { tab }),
   /// The skin editor, a Settings sub-window (plan E7.7.5).
   openSkinEditorWindow: () => invoke<void>("open_skin_editor_window"),
   /// Open, or close if open, the pack popup `popup` beside this skin window (plan SK2-A5).

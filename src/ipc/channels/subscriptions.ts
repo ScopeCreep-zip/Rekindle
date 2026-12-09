@@ -10,7 +10,7 @@ import type { ServersView } from "../commands/dto_servers";
 import type { ShellOp, SkinSignalSet } from "../commands/dto_skin_run";
 import type { SkinLayoutSnapshot } from "../commands/dto_skin_tree";
 import type { TransferEvent } from "../commands/dto_transfer";
-import type { SettingsTab } from "../commands/types";
+import type { SettingsTabRequest } from "../commands/types";
 import { Channel, invoke } from "../invoke";
 import type { ChatEvent, GroupDmEvent } from "./chat_events";
 import type { AnyCommunityEvent } from "./community_subscription_events";
@@ -540,6 +540,8 @@ export function subscribeCommunityFocusChannel(
 }
 
 /// The open settings window was asked to show a tab.
-export function subscribeSettingsTab(onTab: (tab: SettingsTab) => void): Promise<UnlistenFn> {
-  return on<SettingsTab>("settings-switch-tab", onTab);
+export function subscribeSettingsTab(
+  onTab: (request: SettingsTabRequest) => void
+): Promise<UnlistenFn> {
+  return on("settings-switch-tab", onTab);
 }

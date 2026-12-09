@@ -12,6 +12,8 @@ pub const SHELL_LOCAL: &[&str] = &[
     "open_chat_window",
     "open_community_window",
     "open_settings_window",
+    "get_settings_tab",
+    "select_settings_tab",
     "open_skin_editor_window",
     "open_skin_popup",
     "open_profile_window",

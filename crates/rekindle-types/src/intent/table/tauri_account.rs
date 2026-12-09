@@ -121,6 +121,8 @@ pub(crate) const TAURI_ACCOUNT_ROWS: &[(&str, Option<IntentKind>)] = &[
     ("open_external_url", Some(IntentKind::OpenExternalUrl)),
     ("open_chat_window", None),
     ("open_settings_window", None),
+    ("get_settings_tab", None),
+    ("select_settings_tab", None),
     ("open_skin_editor_window", None),
     // The Host already answered the pack's LaunchPopup (plan SK2-A5).
     ("open_skin_popup", None),

@@ -26,11 +26,13 @@ use std::future::Future;
 use std::sync::Arc;
 
 use rekindle_lifecycle::SessionScope;
+use rekindle_node::host::settings_view::{SettingsTab, SettingsTabRequest};
+use rekindle_node::host::Host;
 use rekindle_skin::shape::content_minimum;
 use rekindle_types::dto::skin::SkinWindow;
 use rekindle_types::id::ChannelId;
 use rekindle_types::key_format::{self, PublicKeyHex};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use tauri::utils::config::BackgroundThrottlingPolicy;
 use tauri::webview::{NewWindowResponse, PageLoadEvent};
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Wry};
@@ -38,39 +40,6 @@ use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 use crate::state::SharedState;
 use crate::window_labels::{self as labels, WindowKind};
 use rekindle_db::Db;
-
-/// A settings tab, as named by `src/windows/SettingsWindow.tsx`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum SettingsTab {
-    Profile,
-    Application,
-    Appearance,
-    Notifications,
-    Audio,
-    Video,
-    Privacy,
-    Devices,
-    Mobile,
-    About,
-}
-
-impl SettingsTab {
-    const fn as_str(self) -> &'static str {
-        match self {
-            Self::Profile => "profile",
-            Self::Application => "application",
-            Self::Appearance => "appearance",
-            Self::Notifications => "notifications",
-            Self::Audio => "audio",
-            Self::Video => "video",
-            Self::Privacy => "privacy",
-            Self::Devices => "devices",
-            Self::Mobile => "mobile",
-            Self::About => "about",
-        }
-    }
-}
 
 /// Size limits for one window kind: (inner, min inner).
 struct Size {
@@ -395,23 +364,40 @@ pub async fn open_chat_window(
 /// An open settings window switches tab through `settings-switch-tab`
 /// instead of being rebuilt, so unsaved edits survive.
 pub fn open_settings(app: &AppHandle, tab: Option<SettingsTab>) -> Result<(), String> {
-    if let Some(window) = app.get_webview_window(labels::SETTINGS) {
-        if let Some(tab) = tab {
-            crate::event_dispatch::emit(
-                app,
-                crate::event_dispatch::WebviewEvent::SettingsSwitchTab(tab),
-            );
-        }
+    let window = app.get_webview_window(labels::SETTINGS);
+    if let Some(tab) = tab.or_else(|| window.is_none().then(SettingsTab::default)) {
+        let state = app.state::<SharedState>();
+        let host = state
+            .host
+            .current()
+            .ok_or("Settings is unavailable while Rekindle starts")?;
+        request_settings_tab(&state, &host, tab);
+    }
+    if let Some(window) = window {
         reveal_window(&window);
         return Ok(());
     }
-    let path = match tab {
-        Some(tab) => format!("/settings?tab={}", tab.as_str()),
-        None => "/settings".to_owned(),
-    };
-    let builder = base_builder(app, WindowKind::Settings, labels::SETTINGS, path)?
-        .title("Rekindle - Settings");
+    let builder = base_builder(
+        app,
+        WindowKind::Settings,
+        labels::SETTINGS,
+        "/settings".into(),
+    )?
+    .title("Rekindle - Settings");
     finish(builder, WindowKind::Settings).map(drop)
+}
+
+pub(crate) fn request_settings_tab(
+    state: &SharedState,
+    host: &Host,
+    tab: SettingsTab,
+) -> SettingsTabRequest {
+    let request = host.select_settings_tab(tab);
+    crate::event_dispatch::emit_from_state(
+        state,
+        crate::event_dispatch::WebviewEvent::SettingsSwitchTab(request),
+    );
+    request
 }
 
 /// Open a community window, or the community browser when `community` is

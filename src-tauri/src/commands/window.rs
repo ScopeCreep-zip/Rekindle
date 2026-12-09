@@ -1,10 +1,11 @@
+use rekindle_node::host::settings_view::{SettingsTab, SettingsTabRequest};
 use serde::Serialize;
 use tauri::{Manager, State};
 use tauri_plugin_opener::OpenerExt;
 
 use crate::state::SharedState;
 use crate::window_labels;
-use crate::windows::{self, ChatTarget, SettingsTab};
+use crate::windows::{self, ChatTarget};
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -86,6 +87,22 @@ pub async fn open_settings_window(
     app: tauri::AppHandle,
 ) -> Result<(), String> {
     windows::open_settings(&app, tab)
+}
+
+/// Read the current Settings selection after subscribing for changes.
+#[tauri::command]
+pub async fn get_settings_tab(state: State<'_, SharedState>) -> Result<SettingsTabRequest, String> {
+    Ok(state.host.get().await.settings_tab())
+}
+
+/// Commit a rail selection in the Host's order of accepted requests.
+#[tauri::command]
+pub async fn select_settings_tab(
+    tab: SettingsTab,
+    state: State<'_, SharedState>,
+) -> Result<SettingsTabRequest, String> {
+    let host = state.host.get().await;
+    Ok(windows::request_settings_tab(&state, &host, tab))
 }
 
 /// Open the skin editor from Settings → Appearance (plan E7.7.5).

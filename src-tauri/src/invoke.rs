@@ -460,6 +460,8 @@ macro_rules! window_commands {
         commands::window::open_external_url,
         commands::window::open_chat_window,
         commands::window::open_settings_window,
+        commands::window::get_settings_tab,
+        commands::window::select_settings_tab,
         commands::window::open_skin_editor_window,
         commands::window::open_skin_popup,
         commands::window::open_community_window,

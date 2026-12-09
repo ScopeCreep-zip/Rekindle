@@ -105,6 +105,7 @@ describe("the Communities view's row: Open / Leave / New in every pack (CB1)", f
       if (!pack) throw new Error(`no built-in pack ${file}`);
       await switchTo(browser, BUDDY);
       await openSettings(browser, "Appearance");
+      await shot("settings-appearance");
       const href = await applySkin(browser, me, pack.name);
       await switchTo(browser, BUDDY);
       await skinShown(browser, href);
