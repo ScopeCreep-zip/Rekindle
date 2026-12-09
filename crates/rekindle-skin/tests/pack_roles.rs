@@ -238,23 +238,36 @@ fn colour_rule(sheet: &str, selector: &str) -> String {
     colour.trim().trim_end_matches(';').to_owned()
 }
 
-/// The enrolled notice ("This device is enrolled.") is a status, drawn in
-/// the status role, never danger: the Host's tone selects it
-/// (`rekindle_types` `NoticeTone`), the sheet paints the status tone with
-/// `text.dim`, and on every built-in that role is apart from danger by
-/// the accent's rule and reads 4.5:1 on the notice's grounds.
-/// Fail-without: the notice was `--color-xfire-danger-text` whatever its
-/// tone, and Space Cowboy's derived dim text (its red accent halfway to
-/// its grey) read as danger.
+/// The normal device notice uses the body role. The re-enrolment notice
+/// adds the danger class. Muted status text elsewhere must also stay apart
+/// from danger, including on Space Cowboy's red palette.
 #[test]
 fn the_enrolled_notice_is_status_text_apart_from_danger_on_every_builtin() {
     let sheet = include_str!("../../../src/styles/theme/13-bulk-message-delete-mod-selection-.css");
-    let status = colour_rule(sheet, ".community-device-notice[data-tone=\"status\"]");
-    assert_eq!(status, "var(--color-xfire-text-dim)");
+    assert_eq!(
+        colour_rule(sheet, ".community-device-notice"),
+        "var(--color-xfire-text)"
+    );
+    assert_eq!(
+        colour_rule(
+            sheet,
+            ".community-device-notice.community-device-needs-reenrol"
+        ),
+        "var(--color-xfire-danger-text)"
+    );
     let mut wrong = Vec::new();
     for pack in &builtin::PACKS {
         let (t, base) = variant_of(pack.id);
         let served = served(ENTRIES, base, &t);
+        let body = rgb(&served["text.base"]);
+        let danger = rgb(&served["danger.text"]);
+        assert_ne!(body, danger, "{}: body text and danger", pack.id);
+        for ground in ["bg.base", "bg.dark", "bg.panel"] {
+            let ratio = contrast(body, rgb(&served[ground]));
+            if ratio < 4.5 {
+                wrong.push(format!("{}: text.base on {ground} {ratio:.2}", pack.id));
+            }
+        }
         let dim = rgb(&served["text.dim"]);
         if !pack_roles::distinct_from_danger(dim) {
             wrong.push(format!("{}: text.dim {dim:?} reads as danger", pack.id));
