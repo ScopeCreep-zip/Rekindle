@@ -42,6 +42,7 @@ pub(crate) mod signals;
 #[cfg(test)]
 mod signals_tests;
 mod trial;
+mod views;
 mod world;
 
 use rekindle_db::repo::{preferences, skins};

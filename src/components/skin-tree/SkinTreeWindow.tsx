@@ -35,7 +35,7 @@ import { actionLabel } from "../../utils/skin_action_words";
 import AdArea from "./AdArea";
 import ChatTitle from "./ChatTitle";
 import NodeLabelView, { ServedLabel } from "./NodeLabelView";
-import { nodeRefusal } from "./node_refusal";
+import { communityActionRefusal, nodeRefusal } from "./node_refusal";
 import {
   actionAttr,
   drawnLabel,
@@ -472,14 +472,13 @@ const SkinTreeWindow: Component<{
     setState(produce((s) => (done = applyTreeOp(s, node, action, root(), cause))));
     return done;
   };
-  const actionRefusal = (action: SkinAction): string | undefined => {
-    const refusal = skinSignals()?.communityActionRefusal;
-    return refusal?.actions.some((blocked) => blocked.kind === action.kind)
-      ? (props.leftReason?.() ?? refusal.reason)
-      : undefined;
-  };
+  const actionRefusal = (action: SkinAction) => communityActionRefusal(action, props.leftReason);
   const run = (node: string, action: SkinAction): void => {
-    if (!actionRefusal(action) && !treeOp(node, action)) void dispatchSkinAction(node, action);
+    if (actionRefusal(action) || treeOp(node, action)) return;
+    const search = action.kind === "searchFor" || action.kind === "downloadInfo";
+    const view = state.view === "pictures" ? "screenshots" : state.view;
+    const mainSearch = search && props.shell.window === "main" && !props.shell.popup;
+    void dispatchSkinAction(node, action, mainSearch ? view : undefined);
   };
 
   // The pack's state triggers, run on their events (a signal turning on,

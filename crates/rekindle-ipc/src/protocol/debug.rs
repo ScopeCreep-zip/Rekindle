@@ -376,6 +376,7 @@ impl IpcRequest {
                 window,
                 node,
                 action,
+                ..
             } => f
                 .debug_struct("RunSkinAction")
                 .field("window", window)

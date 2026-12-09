@@ -1,11 +1,21 @@
 // Why a skin node is refused, and the Disabled art that says so (plan CR1).
 
 import { createMemo } from "solid-js";
-import type { ShellNode } from "../../ipc/commands/dto_skin_tree";
+import type { ShellNode, SkinAction } from "../../ipc/commands/dto_skin_tree";
 import { skinSignals } from "../../stores/skin-signals.store";
 import { isPointer } from "./nodeQueries";
 import type { TreeState } from "./signalEffects";
 import type { Tree } from "./tree_context";
+
+export function communityActionRefusal(
+  action: SkinAction,
+  leftReason?: () => string | undefined
+): string | undefined {
+  const refusal = skinSignals()?.communityActionRefusal;
+  return refusal?.actions.some((blocked) => blocked.kind === action.kind)
+    ? (leftReason?.() ?? refusal.reason)
+    : undefined;
+}
 
 export interface NodeRefusal {
   /** Not pressable: the Host refused it, or a signal drew its Disabled art. */

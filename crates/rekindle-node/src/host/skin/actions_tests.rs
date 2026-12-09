@@ -181,6 +181,7 @@ fn resolve_takes_the_selection_from_the_host() {
         window: "buddy-list".into(),
         node: "ChatButton".into(),
         action: A::ChatFriend,
+        view: None,
     };
     assert!(resolve(&skin, &Reads::default(), chat()).is_err());
     selections.set(
@@ -200,6 +201,7 @@ fn resolve_takes_the_selection_from_the_host() {
         window: "buddy-list".into(),
         node: "LogOff".into(),
         action: A::LogOff,
+        view: None,
     };
     assert!(matches!(
         resolve(&skin, &Reads::default(), logoff),

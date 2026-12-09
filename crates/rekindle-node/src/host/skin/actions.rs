@@ -23,6 +23,7 @@ use rekindle_types::game_server::{JoinSource, ServerAddress};
 pub(crate) use super::launchers::Launchers;
 use super::reads::Reads;
 use super::rooms::{self, Room};
+pub(crate) use super::views::Views;
 
 /// Each window's selection (`SkinSelectionSet`), by window label (lead
 /// decision 48): a chat window's is its own peer, the buddy list's its
@@ -83,69 +84,6 @@ impl Selections {
     /// The labels of the windows that have a selection.
     pub(crate) fn windows(&self) -> Vec<String> {
         self.0.lock().keys().cloned().collect()
-    }
-}
-
-/// Each window's current view, by window label (SK2-G §8): the last
-/// `ShowView` the Host admitted for it, recorded on the window that shows
-/// it (a view switch pressed in a popup is its launcher's, [`addressed`]).
-/// `SearchFor` searches what that view lists.
-#[derive(Debug, Default)]
-pub(crate) struct Views(parking_lot::Mutex<BTreeMap<String, EngineView>>);
-
-impl Views {
-    /// Record the view `run` shows: in `elsewhere`'s window when it was
-    /// handed on, else in `window`, the window pressed.
-    pub(crate) fn record(
-        &self,
-        window: &str,
-        run: &SkinRun,
-        elsewhere: Option<&(String, ShellOp)>,
-    ) {
-        let (shown_in, op) = match (elsewhere, run) {
-            (Some((to, op)), _) => (to.as_str(), op),
-            (None, SkinRun::Shell(op)) => (window, op),
-            (None, _) => return,
-        };
-        if let ShellOp::ShowView(view) = op {
-            self.0.lock().insert(shown_in.to_owned(), *view);
-        }
-    }
-
-    /// What `SearchFor` pressed in `window` searches. A chat window
-    /// (`chat-g<group id>`, or `chat-…` whose selection is its own peer,
-    /// lead decision 48) searches its conversation; any other window the
-    /// view it (or, for a popup, its `launcher`) shows, the buddy list's
-    /// Friends until a view was shown. `None` for a view with nothing local
-    /// to search yet (the pictures and videos, plan E7.2 G14).
-    pub(crate) fn scope(
-        &self,
-        window: &str,
-        launcher: Option<&str>,
-        selections: &Selections,
-    ) -> Option<LocalSearchScope> {
-        if let Some(chat) = window.strip_prefix("chat-") {
-            let conversation_id = match chat.strip_prefix('g') {
-                Some(group) => group.to_owned(),
-                None => selections.friend(window)?,
-            };
-            return Some(LocalSearchScope::Conversation { conversation_id });
-        }
-        let shown = self.0.lock().get(launcher.unwrap_or(window)).copied();
-        match shown.unwrap_or(EngineView::Friends) {
-            EngineView::Servers => Some(LocalSearchScope::Servers),
-            EngineView::Files => Some(LocalSearchScope::Files),
-            EngineView::Videos | EngineView::Screenshots => None,
-            EngineView::Home
-            | EngineView::Friends
-            | EngineView::Chats
-            | EngineView::ChatRooms
-            | EngineView::Notifications
-            | EngineView::Options
-            | EngineView::Help
-            | EngineView::InviteUsersToRoom
-            | EngineView::Communities => Some(LocalSearchScope::Friends),
-        }
     }
 }
 
@@ -286,7 +224,7 @@ pub(crate) fn map(
     match action {
         // Feature requests (the handlers' own requests, intent-gated).
         // The Downloads view (plan E7.2 G12, SK2-G §4): Xfire's Execute is
-        // a reveal; "Search for Files" lists our transfers.
+        // a reveal; "Search for Files" opens local transfer search.
         A::StartDownload => {
             let (attachment_id, target) = transfer_selected()?;
             transfer_request(TransferRequest::Start {
@@ -300,6 +238,9 @@ pub(crate) fn map(
         }),
         A::OpenDownload => transfer_request(TransferRequest::Open {
             attachment_id: transfer_selected()?.0,
+        }),
+        A::DownloadInfo if search == Some(&LocalSearchScope::Files) => shell(ShellOp::OpenSearch {
+            scope: LocalSearchScope::Files,
         }),
         A::DownloadInfo => transfer_request(TransferRequest::List),
         // SK2-G §8: the local search, scoped by the window's view.
@@ -552,7 +493,13 @@ pub(crate) fn resolve(
     reads: &Reads,
     request: IpcRequest,
 ) -> Result<Resolved, IpcResponse> {
-    let IpcRequest::RunSkinAction { window, action, .. } = &request else {
+    let IpcRequest::RunSkinAction {
+        window,
+        action,
+        view,
+        ..
+    } = &request
+    else {
         return Ok(Resolved::Request(request));
     };
     let selections = &skin.selection;
@@ -562,7 +509,9 @@ pub(crate) fn resolve(
     let server = selections.server(&at);
     let community = selections.community(&at);
     let launcher = skin.launchers.of(window);
-    let search = skin.views.scope(window, launcher.as_deref(), selections);
+    let search = skin
+        .views
+        .scope(window, launcher.as_deref(), selections, *view);
     let selected = Selected {
         friend: friend.as_deref(),
         transfer: transfer.as_ref(),
