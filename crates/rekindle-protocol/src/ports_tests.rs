@@ -86,3 +86,11 @@ fn send_error_uses_only_the_veilid_variant() {
         PortError::Timeout(_)
     ));
 }
+
+#[test]
+fn only_confirmed_detachment_turns_a_generic_failure_into_success() {
+    assert!(super::detach_result(Ok(()), false).is_ok());
+    assert!(super::detach_result(Err(VeilidAPIError::generic("Not attached")), true).is_ok());
+    assert!(super::detach_result(Err(VeilidAPIError::not_initialized()), true).is_err());
+    assert!(super::detach_result(Err(VeilidAPIError::generic("other")), false).is_err());
+}

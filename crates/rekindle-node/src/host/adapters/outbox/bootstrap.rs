@@ -37,6 +37,10 @@ fn decode(payload: &[u8]) -> Option<([u8; 32], &str)> {
     (!record.is_empty()).then_some((hash, record))
 }
 
+fn route_or_defer(route: Option<Vec<u8>>) -> Result<Vec<u8>, AttemptOutcome> {
+    route.ok_or(AttemptOutcome::Deferred)
+}
+
 /// Say an attempt that did not land (diag RC3, the AB1 `route_trace`
 /// pattern): at info, so a real-app log shows the row draining; the
 /// community id and the attempt number only, no name or content.
@@ -78,9 +82,12 @@ impl StreamSender for BootstrapSender {
         if governance.join_confirmed(community).await {
             return AttemptOutcome::Receipted;
         }
-        let Some(route) = read else {
-            not_landed(community, row, "the inviter's route was not read");
-            return AttemptOutcome::Deferred;
+        let route = match route_or_defer(read) {
+            Ok(route) => route,
+            Err(outcome) => {
+                not_landed(community, row, "the inviter's route was not read");
+                return outcome;
+            }
         };
         if !governance.holds_community(community) {
             return AttemptOutcome::Superseded(LEFT.to_owned());

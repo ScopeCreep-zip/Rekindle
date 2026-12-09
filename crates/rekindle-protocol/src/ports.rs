@@ -316,21 +316,24 @@ impl VeilidLifecycle {
 #[async_trait::async_trait]
 impl NodeLifecycle for VeilidLifecycle {
     async fn detach(&self) -> Result<(), PortError> {
-        match self.api.detach().await {
-            Ok(()) => Ok(()),
-            Err(VeilidAPIError::Generic { .. })
-                if self.api.get_state().await.is_ok_and(|state| {
-                    state.attachment.state == veilid_core::AttachmentState::Detached
-                }) =>
-            {
-                Ok(())
-            }
-            Err(error) => Err(PortError::Node(format!("detach: {error}"))),
-        }
+        let result = self.api.detach().await;
+        let detached = matches!(&result, Err(VeilidAPIError::Generic { .. }))
+            && self.api.get_state().await.is_ok_and(|state| {
+                state.attachment.state == veilid_core::AttachmentState::Detached
+            });
+        detach_result(result, detached)
     }
 
     async fn shutdown(&self) {
         self.api.clone().shutdown().await;
+    }
+}
+
+fn detach_result(result: Result<(), VeilidAPIError>, detached: bool) -> Result<(), PortError> {
+    match result {
+        Ok(()) => Ok(()),
+        Err(VeilidAPIError::Generic { .. }) if detached => Ok(()),
+        Err(error) => Err(PortError::Node(format!("detach: {error}"))),
     }
 }
 

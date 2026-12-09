@@ -282,6 +282,17 @@ async fn a_member_with_no_newer_route_is_unreachable_after_one_reread() {
         "no call after the re-read"
     );
     assert_eq!(cached(&community, y).await, None, "the dead route is gone");
+    assert!(community.nodes[0]
+        .host
+        .governance()
+        .reread_member_route(&community.anchor, &hex, old.as_deref().unwrap())
+        .await
+        .is_none());
+    assert_eq!(
+        sim.app_gets_at(0, &record, ROUTES) - gets,
+        1,
+        "mesh recovery shares the member call's read cap"
+    );
     let again = community.nodes[0]
         .host
         .governance()
@@ -550,5 +561,15 @@ async fn member_call_reread_rejects_a_late_read_after_the_successor_import_is_ev
         community.sim.app_gets_at(0, &record, ROUTES),
         before,
         "same publication works without a read"
+    );
+    community.sim.fault(Fault::OutsideDead {
+        node: 1,
+        class: RouteClass::General,
+    });
+    assert_eq!(caller.netsim_barrier_round(&community.anchor).await, None);
+    assert_eq!(
+        community.sim.app_gets_at(0, &record, ROUTES) - before,
+        1,
+        "the same failed device costs at most one read during the barrier"
     );
 }
