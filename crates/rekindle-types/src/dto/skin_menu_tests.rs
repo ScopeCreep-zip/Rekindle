@@ -50,6 +50,9 @@ fn every_engine_menu_has_items_in_every_window() {
     for window in WINDOWS {
         for owns in [ShellOwns::default(), every_menu_opened()] {
             let reg = MenuRegistry::for_window(window, "Pack", None, &owns);
+            for menu in EngineMenu::ALL {
+                assert_eq!(reg.menus.iter().filter(|m| m.menu == menu).count(), 1);
+            }
             for (menu, nodes) in trees(&reg, window) {
                 assert!(!nodes.is_empty(), "{window:?} {menu:?} is empty");
                 let mut all = Vec::new();
@@ -179,7 +182,16 @@ fn a_packs_link_is_in_help_unless_the_pack_draws_it() {
     let link = SkinAction::LaunchUrl(site.clone());
     let opened = every_menu_opened();
     let reg = MenuRegistry::for_window(SkinWindow::Main, "Total Chaos", Some(&site), &opened);
-    assert!(runs(reg.nodes(EngineMenu::Help)).contains(&link));
+    let plain = MenuRegistry::for_window(SkinWindow::Main, "Rekindle", None, &opened);
+    let with_link = reg.items(EngineMenu::Help);
+    let last = with_link.last().expect("the pack website in Help");
+    assert_eq!(last.label, "Total Chaos's website");
+    assert_eq!(last.run, link);
+    assert_eq!(with_link.len(), plain.items(EngineMenu::Help).len() + 1);
+    assert_eq!(
+        MenuRegistry::for_window(SkinWindow::Main, "Onyx", None, &opened),
+        plain
+    );
     let drawn = ShellOwns {
         runs: vec![link.clone()],
         ..opened

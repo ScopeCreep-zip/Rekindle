@@ -140,6 +140,12 @@ fn help(prefix: &str, pack: &str, site: Option<&PackUrl>) -> Vec<MenuNode> {
             A::ShowView(EngineView::Help),
         ),
         act(&format!("{prefix}.reportBug"), "Report Bug", A::ReportBug),
+        sep(&format!("{prefix}.sep.about")),
+        act(
+            &format!("{prefix}.about"),
+            "About Rekindle",
+            A::ShowSettings(SkinSettingsTab::About),
+        ),
     ];
     if let Some(site) = site {
         nodes.push(sep(&format!("{prefix}.sep.site")));
@@ -149,12 +155,6 @@ fn help(prefix: &str, pack: &str, site: Option<&PackUrl>) -> Vec<MenuNode> {
             A::LaunchUrl(site.clone()),
         ));
     }
-    nodes.push(sep(&format!("{prefix}.sep.about")));
-    nodes.push(act(
-        &format!("{prefix}.about"),
-        "About Rekindle",
-        A::ShowSettings(SkinSettingsTab::About),
-    ));
     nodes
 }
 
