@@ -136,3 +136,69 @@ async fn invite_links_cannot_fill_the_security_review_budget() {
     let another = hex::encode(rekindle_crypto::Identity::generate().public_key_bytes());
     assert_eq!(raise(&host, &another).await, HoldOutcome::Created);
 }
+
+#[tokio::test]
+async fn expiry_publishes_even_if_the_watcher_first_sees_an_expired_link() {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    struct Clock(AtomicU64);
+    impl rekindle_utils::Clock for Clock {
+        fn now_ms(&self) -> u64 {
+            self.0.load(Ordering::SeqCst)
+        }
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let clock = Arc::new(Clock(AtomicU64::new(1_000_000)));
+    let host = Host::start(crate::host::HostConfig {
+        root: crate::host::claim(rekindle_db::paths::DataRoot::under(dir.path())).unwrap(),
+        stores: crate::host::HostStores::default(),
+        transport: crate::host::TransportSource::Offline,
+        serve_bus: false,
+        clock: clock.clone(),
+        rng: Arc::new(rekindle_utils::OsRandom),
+        idle: Arc::new(rekindle_idle::OsIdle),
+        server_query: Arc::new(rekindle_game_detect::server_query::UdpServerQuery),
+        shell: None,
+    })
+    .await
+    .unwrap();
+    let (host, _) = crate::host::direct_tests::ann_on(host).await;
+    let peer = hex::encode(rekindle_crypto::Identity::generate().public_key_bytes());
+    let token = rekindle_secrets::friend_token::mint(&rekindle_utils::OsRandom);
+    let mut events = rekindle_ipc::HostApi::subscribe(host.as_ref(), None)
+        .await
+        .unwrap();
+    super::deep_link(
+        &host.ctx,
+        IpcRequest::FriendAddFromCode {
+            code: format!("rekindle://add/{peer}/VLD0:{}/{token}", "a".repeat(43)),
+            message: String::new(),
+        },
+    )
+    .await
+    .unwrap();
+    let published = held_reviews_of(&host.ctx);
+    assert_eq!(published.len(), 1);
+    // No yield between publishing the link and crossing its deadline on
+    // this single-threaded runtime. The watcher cannot have sampled it.
+    clock
+        .0
+        .store(published[0].review.expires_at_ms, Ordering::SeqCst);
+
+    tokio::time::timeout(Duration::from_secs(2), async {
+        let mut saw_pending = false;
+        while let Some(StreamFrame::Event(event)) = events.next().await {
+            match event.event {
+                SubscriptionEvent::IntentPending { .. } => saw_pending = true,
+                SubscriptionEvent::HeldReviews(held) if saw_pending && held.is_empty() => return,
+                _ => {}
+            }
+        }
+        panic!("the held-review stream ended");
+    })
+    .await
+    .expect("expiry must publish the cleared set");
+}

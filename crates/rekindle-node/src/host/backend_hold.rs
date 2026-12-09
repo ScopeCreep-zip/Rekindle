@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use rekindle_idempotency::intent_gate::INTENT_TTL_MS;
 use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, IpcResponse, LifecycleRequest};
-use rekindle_types::intent::{Classified, IntentId, IntentKind, IntentReview};
+use rekindle_types::intent::{Classified, HeldReview, IntentId, IntentKind, IntentReview};
 use rekindle_types::subscription_events::SubscriptionEvent;
 
 use crate::daemon::dispatch::DaemonContext;
@@ -55,7 +55,7 @@ pub(crate) async fn raise(
         .await
         .map_err(|e| HoldRefused::Select(format!("{e:?}")))?;
     // Keep concurrent raises' events in the same order as their gate changes.
-    let _publication = ctx.backend_hold_publication.lock();
+    let mut publication = ctx.backend_hold_publication.lock();
     if ctx.require_owner().map_err(|_| HoldRefused::Locked)? != owner.identity {
         return Err(HoldRefused::Locked);
     }
@@ -67,9 +67,9 @@ pub(crate) async fn raise(
         return Ok(HoldOutcome::Unchanged);
     };
     if replaced {
-        ctx.publish_event(SubscriptionEvent::HeldReviews(super::held_reviews_of(ctx)));
+        publish_held(ctx, &mut publication, super::held_reviews_of(ctx));
     }
-    publish_pending(ctx, review);
+    publish_pending(ctx, &mut publication, review);
     Ok(if replaced {
         HoldOutcome::Replaced
     } else {
@@ -95,7 +95,7 @@ pub(super) async fn deep_link(ctx: &DaemonContext, request: IpcRequest) -> Resul
         return Err(IpcResponse::error(400, "unclassified invite link"));
     };
     let selection = super::intent_select::select(ctx, &request, kind).await?;
-    let _publication = ctx.backend_hold_publication.lock();
+    let mut publication = ctx.backend_hold_publication.lock();
     if ctx.require_owner()? != identity {
         return Err(IpcResponse::error(409, "the identity changed"));
     }
@@ -117,7 +117,7 @@ pub(super) async fn deep_link(ctx: &DaemonContext, request: IpcRequest) -> Resul
         .intents
         .hold(owner, selection, request, None, INTENT_TTL_MS, now)
         .map_err(|e| super::gate::gate_error(&e))?;
-    publish_pending(ctx, review);
+    publish_pending(ctx, &mut publication, review);
     Ok(())
 }
 
@@ -149,26 +149,33 @@ fn same_link(a: &IpcRequest, b: &IpcRequest) -> bool {
     }
 }
 
-fn publish_pending(ctx: &DaemonContext, review: IntentReview) {
+fn publish_pending(ctx: &DaemonContext, next_expiry: &mut Option<u64>, review: IntentReview) {
+    let at = review.expires_at_ms;
+    *next_expiry = Some(next_expiry.map_or(at, |next| next.min(at)));
     let hold_id = Some(review.intent_id);
     ctx.publish_event(SubscriptionEvent::IntentPending { review, hold_id });
     ctx.backend_hold_changed.notify_one();
 }
 
+fn publish_held(ctx: &DaemonContext, next_expiry: &mut Option<u64>, held: Vec<HeldReview>) {
+    *next_expiry = held.iter().map(|entry| entry.review.expires_at_ms).min();
+    ctx.publish_event(SubscriptionEvent::HeldReviews(held));
+}
+
 /// Publish a change after an answer, including a refreshed review whose
 /// commit id changed while its publication id stayed the same.
 pub(super) fn answered(ctx: &DaemonContext, intent_id: IntentId) {
-    let _publication = ctx.backend_hold_publication.lock();
+    let mut publication = ctx.backend_hold_publication.lock();
     let held = super::held_reviews_of(ctx);
     if held.iter().all(|entry| entry.review.intent_id != intent_id) {
-        ctx.publish_event(SubscriptionEvent::HeldReviews(held));
+        publish_held(ctx, &mut publication, held);
         ctx.backend_hold_changed.notify_one();
     }
 }
 
 /// Withdraw backend reviews whose action was answered through another path.
 pub(crate) fn withdraw(ctx: &DaemonContext, matches: impl Fn(&IpcRequest) -> bool) {
-    let _publication = ctx.backend_hold_publication.lock();
+    let mut publication = ctx.backend_hold_publication.lock();
     let Ok(identity) = ctx.require_owner() else {
         return;
     };
@@ -178,7 +185,7 @@ pub(crate) fn withdraw(ctx: &DaemonContext, matches: impl Fn(&IpcRequest) -> boo
     });
     let after = super::held_reviews_of(ctx);
     if before != after {
-        ctx.publish_event(SubscriptionEvent::HeldReviews(after));
+        publish_held(ctx, &mut publication, after);
         ctx.backend_hold_changed.notify_one();
     }
 }
@@ -190,10 +197,13 @@ pub(super) fn watch_expiry(ctx: &DaemonContext, scope: &Arc<rekindle_lifecycle::
     };
     scope.spawn_with_token_or_drop("backend review expiry", move |stop| async move {
         loop {
-            let next = super::held_reviews_of(&ctx)
-                .into_iter()
-                .map(|held| held.review.expires_at_ms)
-                .min();
+            let next = {
+                let mut publication = ctx.backend_hold_publication.lock();
+                if publication.is_some_and(|at| at <= ctx.clock.now_ms()) {
+                    publish_held(&ctx, &mut publication, super::held_reviews_of(&ctx));
+                }
+                *publication
+            };
             let expiry = async {
                 match next {
                     Some(at) => {
@@ -209,10 +219,6 @@ pub(super) fn watch_expiry(ctx: &DaemonContext, scope: &Arc<rekindle_lifecycle::
                 () = stop.cancelled() => return,
                 () = ctx.backend_hold_changed.notified() => {}
                 () = expiry => {}
-            }
-            if next.is_some_and(|at| at <= ctx.clock.now_ms()) {
-                let _publication = ctx.backend_hold_publication.lock();
-                ctx.publish_event(SubscriptionEvent::HeldReviews(super::held_reviews_of(&ctx)));
             }
         }
     });

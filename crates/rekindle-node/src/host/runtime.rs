@@ -344,7 +344,7 @@ impl Host {
                 Arc::clone(&stores.attempts),
                 Arc::clone(&rng),
             )),
-            backend_hold_publication: parking_lot::Mutex::new(()),
+            backend_hold_publication: parking_lot::Mutex::default(),
             backend_hold_changed: tokio::sync::Notify::new(),
             rng,
             idle,
