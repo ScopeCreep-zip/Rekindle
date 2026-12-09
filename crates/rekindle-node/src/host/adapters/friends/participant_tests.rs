@@ -191,11 +191,12 @@ async fn a_removing_friend_gets_no_record() {
         .current()
         .unwrap()
         .call(move |conn| {
-            conn.execute(
-                "UPDATE friends SET friendship_state = 'removing' WHERE owner_key = ?1 AND public_key = ?2",
-                (&owner, &p),
-                )
-                .map(drop)
+            rekindle_db::repo::friends::set_state(
+                conn,
+                &owner,
+                &p,
+                rekindle_types::friend_store::FriendshipState::Removing,
+            )
         })
         .await
         .unwrap();
@@ -237,11 +238,12 @@ async fn a_late_forget_keeps_the_writer_of_a_conversation_that_goes_on() {
         .current()
         .unwrap()
         .call(move |conn| {
-            conn.execute(
-                "UPDATE friends SET friendship_state = 'removing' WHERE owner_key = ?1 AND public_key = ?2",
-                (&owner, &p),
-                )
-                .map(drop)
+            rekindle_db::repo::friends::set_state(
+                conn,
+                &owner,
+                &p,
+                rekindle_types::friend_store::FriendshipState::Removing,
+            )
         })
         .await
         .unwrap();

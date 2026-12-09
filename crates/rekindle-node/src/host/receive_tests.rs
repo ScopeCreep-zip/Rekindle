@@ -385,13 +385,7 @@ async fn a_stream_record_is_kept_from_an_accepted_friend_only() {
         }
         let db = host.ctx.db.current().unwrap();
         async move {
-            db.call(move |conn| {
-                conn.execute(
-                    "UPDATE friends SET friendship_state = ?1 WHERE owner_key = ?2 AND public_key = ?3",
-                    (state.as_str(), &o, &b),
-                )
-                .map(drop)
-            })
+            db.call(move |conn| rekindle_db::repo::friends::set_state(conn, &o, &b, state))
                 .await
                 .unwrap();
         }

@@ -227,13 +227,15 @@ pub fn accept_with_records(
     keys: RecordKeys<'_>,
 ) -> rusqlite::Result<bool> {
     atomically(conn, |conn| {
-        // Only from our request (I2, finding 2 of the third #113 review): a
-        // removal committed before their accept leaves it `removing`.
+        // Only from our request, or an accepted friendship their accept
+        // retries (our receipt was lost), I2, finding 2 of the third #113
+        // review: a removal committed before it leaves it `removing`, and
+        // one that ended leaves no row.
         if !transition(
             conn,
             owner_key,
             public_key,
-            &[FriendshipState::PendingOut],
+            &[FriendshipState::PendingOut, FriendshipState::Accepted],
             FriendshipState::Accepted,
         )? {
             return Ok(false);

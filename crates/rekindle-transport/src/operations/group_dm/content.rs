@@ -83,7 +83,7 @@ pub fn parse_inner(plain: &[u8]) -> Result<GroupContentInner, String> {
 }
 
 /// The reason a row to a group we no longer hold settles with.
-const LEFT: &str = "You left this group";
+const LEFT_GROUP: &str = "You left this group";
 
 /// `Superseded` for each of `n` rows when the group read says we no longer
 /// hold it (we left; our leave also failed the rows it found, defect 57):
@@ -94,7 +94,7 @@ const LEFT: &str = "You left this group";
 async fn left_group(host: &dyn FriendHost, id: &GroupId, n: usize) -> Option<Vec<Attempt>> {
     let deps = host.group_dm().ok()?;
     match deps.group(id).await {
-        Ok(None) => Some(vec![Attempt::Superseded(LEFT.to_string()); n]),
+        Ok(None) => Some(vec![Attempt::Superseded(LEFT_GROUP.to_string()); n]),
         Ok(Some(_)) | Err(_) => None,
     }
 }

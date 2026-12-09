@@ -49,12 +49,7 @@ async fn asked_again(
         .current()
         .unwrap()
         .call(move |conn| {
-            conn.execute(
-                "UPDATE friends SET friendship_state = 'pending_out' \
-                 WHERE owner_key = ?1 AND public_key = ?2",
-                (&o, &b),
-            )
-            .map(drop)
+            rekindle_db::repo::friends::set_state(conn, &o, &b, FriendshipState::PendingOut)
         })
         .await
         .unwrap();
@@ -80,12 +75,7 @@ async fn mid_removal(host: &Host, owner: [u8; 32], bob: [u8; 32]) {
         .current()
         .unwrap()
         .call(move |conn| {
-            conn.execute(
-                "UPDATE friends SET friendship_state = 'removing' \
-                 WHERE owner_key = ?1 AND public_key = ?2",
-                (&o, &b),
-            )
-            .map(drop)
+            rekindle_db::repo::friends::set_state(conn, &o, &b, FriendshipState::Removing)
         })
         .await
         .unwrap();

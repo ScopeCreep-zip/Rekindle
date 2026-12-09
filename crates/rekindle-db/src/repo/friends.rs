@@ -329,8 +329,8 @@ pub fn set(
 ///
 /// # Errors
 /// The write failed.
-#[cfg(test)]
-pub(crate) fn set_state(
+#[cfg(any(test, feature = "test-support"))]
+pub fn set_state(
     conn: &Connection,
     owner_key: &str,
     public_key: &str,
