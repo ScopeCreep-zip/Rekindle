@@ -214,9 +214,9 @@ pub trait CallSignalingDeps: Send + Sync + 'static {
 
     // --- UI ---
 
-    /// Bring the incoming-call window to the front (or open it if
-    /// closed). Best-effort; failure does not fail the signaling
-    /// transition.
+    /// Request attention for an incoming ring through its deadline.
+    /// The desktop surfaces the existing buddy list while the ring can
+    /// still be answered. Failure does not fail the signaling transition.
     fn surface_window_for_call(&self, call_id: &str, expires_at_ms: u64);
 
     /// The local user accepted a ring and voice started. Give the active
