@@ -31,8 +31,11 @@ pub(super) async fn handle(ctx: &DaemonContext, state: DaemonState, minutes: u32
     };
     let saved = db
         .call(move |conn| {
-            rekindle_db::repo::preferences::set_auto_away_minutes(conn, &owner, minutes)?;
-            rekindle_db::repo::preferences::load(conn, &owner)
+            let transaction = conn.transaction()?;
+            rekindle_db::repo::preferences::set_auto_away_minutes(&transaction, &owner, minutes)?;
+            let prefs = rekindle_db::repo::preferences::load(&transaction, &owner)?;
+            transaction.commit()?;
+            Ok(prefs)
         })
         .await;
     match saved {
@@ -40,6 +43,10 @@ pub(super) async fn handle(ctx: &DaemonContext, state: DaemonState, minutes: u32
             crate::host::idle::apply_now(&ctx.own_presence, &ctx.idle, minutes).await;
             IpcResponse::ok(&prefs)
         }
-        Err(e) => IpcResponse::error(500, format!("auto-away not saved: {e}")),
+        Err(_) => IpcResponse::error_with_remediation(
+            500,
+            "Couldn't save the auto-away setting.",
+            "Try again. If the problem persists, restart Rekindle.",
+        ),
     }
 }

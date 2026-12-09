@@ -15,6 +15,40 @@ use crate::host::direct_tests::ann;
 use crate::host::game_totals_tests::run;
 
 #[tokio::test]
+async fn a_refused_auto_away_write_preserves_presence_and_reports_safe_remediation() {
+    let dir = tempfile::tempdir().unwrap();
+    let (host, _owner) = ann(&dir).await;
+    let presence = &host.ctx.own_presence;
+    presence.auto_away();
+    let db = host.ctx.db.current().unwrap();
+    db.call(|conn| {
+        conn.execute_batch(
+            "CREATE TEMP TRIGGER refuse_auto_away BEFORE INSERT ON main.app_settings
+             BEGIN SELECT RAISE(ABORT, 'private storage detail'); END;",
+        )
+    })
+    .await
+    .unwrap();
+
+    let (answer, _) = run(&host, IpcRequest::SetAutoAway { minutes: 0 }).await;
+    let IpcResponse::Error {
+        code,
+        message,
+        remediation,
+    } = answer
+    else {
+        panic!("expected a storage failure");
+    };
+    assert_eq!(code, 500);
+    assert_eq!(message, "Couldn't save the auto-away setting.");
+    assert_eq!(
+        remediation.as_deref(),
+        Some("Try again. If the problem persists, restart Rekindle.")
+    );
+    assert_eq!(presence.view().idle, IdleState::AutoAway);
+}
+
+#[tokio::test]
 async fn turning_auto_away_off_restores_the_status_it_replaced_at_once() {
     let dir = tempfile::tempdir().unwrap();
     let (host, _owner) = ann(&dir).await;
