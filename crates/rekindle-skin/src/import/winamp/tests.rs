@@ -271,20 +271,18 @@ fn cursors_and_region_txt_are_never_read() {
 
 #[test]
 fn an_unsettled_refusal_is_a_draft_with_no_suggestion() {
-    let Outcome::Passed(dark) = import(&skin_on([0xff; 3], [0x40; 3]), "w").unwrap() else {
-        panic!("the derived danger palette should settle the dark skin");
-    };
-    validate::run(&dark.canonical.bytes).unwrap();
-    // Stock Winamp's #ffffff window text on a light window: no lightness of
-    // text.primary passes on every ground. Not an error.
-    let bg = [0xbd, 0xce, 0xd6];
-    let Outcome::Draft(d) = import(&skin_on([0xff; 3], bg), "w").unwrap() else {
-        panic!("#ffffff on {bg:?} fails")
-    };
-    let u = d.unsettled.as_ref().expect("an unsettled failure");
-    assert_ne!(u.why, "");
-    assert!(d.suggested.is_none());
-    assert!(validate::run(&d.package).is_err());
+    // Stock Winamp's #ffffff window text: on #404040 fixed danger.fg ends
+    // up failing on its fill; on a light window no lightness of
+    // text.primary passes on every ground. Neither is an error.
+    for bg in [[0x40; 3], [0xbd, 0xce, 0xd6]] {
+        let Outcome::Draft(d) = import(&skin_on([0xff; 3], bg), "w").unwrap() else {
+            panic!("#ffffff on {bg:?} fails")
+        };
+        let u = d.unsettled.as_ref().expect("an unsettled failure");
+        assert_ne!(u.why, "");
+        assert!(d.suggested.is_none());
+        assert!(validate::run(&d.package).is_err());
+    }
 }
 
 #[test]
