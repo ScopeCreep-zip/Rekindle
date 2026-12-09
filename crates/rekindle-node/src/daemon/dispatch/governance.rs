@@ -141,13 +141,10 @@ pub(crate) async fn handle_role_grant(
         Ok(id) => id,
         Err(e) => return e,
     };
-    let host = adapter(ctx);
-    let done = if grant {
-        host.role_assign(&key, member_pseudonym, id).await
-    } else {
-        host.role_unassign(&key, member_pseudonym, id).await
-    };
-    match done {
+    match adapter(ctx)
+        .role_grant(&key, member_pseudonym, id, grant)
+        .await
+    {
         Ok(()) => IpcResponse::ok(&serde_json::json!({ "assigned": grant, "role_id": role_id })),
         Err(r) => refused(&r),
     }

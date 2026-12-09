@@ -19,7 +19,15 @@ export const config: WebdriverIO.Config = {
   mochaOpts: { ...base.mochaOpts, bail: true, timeout: batonTimeout + 1_200_000 },
   capabilities: [
     {
-      [APP_CAPABILITY]: { window: "login", display: "native" } satisfies AppCapability,
+      // X11 on Linux, as the device specs run: a Wayland compositor gives a
+      // window the test opens no system focus, and the direct chats send
+      // read receipts only from a focused window. On macOS the launcher
+      // hands the app the front (`foreground`).
+      [APP_CAPABILITY]: {
+        window: "login",
+        display: "x11",
+        foreground: true,
+      } satisfies AppCapability,
     } as WebdriverIO.Capabilities,
   ],
 };

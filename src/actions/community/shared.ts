@@ -1,7 +1,7 @@
 import { createStore } from "solid-js/store";
 import type { EventInfo } from "../../ipc/commands";
 import { commands } from "../../ipc/commands";
-import type { Role, ScheduledEvent } from "../../stores/community.store";
+import type { ScheduledEvent } from "../../stores/community.store";
 import { communityState, setCommunityState } from "../../stores/community.store";
 
 // Typing indicator state
@@ -13,14 +13,6 @@ interface TypingUser {
 const [typingUsersStore, setTypingUsers] = createStore<Record<string, TypingUser[]>>({});
 
 export { setTypingUsers, typingUsersStore as typingUsers };
-
-export function computeDisplayRoleName(roleIds: string[], roles: Role[]): string {
-  const highestRole = roleIds
-    .map((roleId) => roles.find((role) => role.id === roleId))
-    .filter((role): role is Role => Boolean(role))
-    .sort((a, b) => b.position - a.position)[0];
-  return highestRole?.name ?? "member";
-}
 
 export function transformEvent(e: EventInfo): ScheduledEvent {
   return {

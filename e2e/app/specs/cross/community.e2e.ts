@@ -9,6 +9,7 @@ import {
   waitUntil,
 } from "../../../walk/helpers.ts";
 import {
+  batonTimeout,
   COMMUNITY_INVITE,
   isAlice,
   peer,
@@ -64,7 +65,16 @@ describe("cross-device community", () => {
 
   step("community-posts", async () => {
     await postMessage(browser, user, stamped(post(user.displayName)));
-    const landed = await seeStamped("community-post", MESSAGES, post(peer), DEADLINE_MS.post);
+    // The invite reaches Bob through the agents (their hop is not the
+    // network's), and he joins before he can post: Alice waits for his first
+    // post as long as a baton may take, as she does for his friend request.
+    const landed = await seeStamped(
+      "community-post",
+      MESSAGES,
+      post(peer),
+      DEADLINE_MS.post,
+      isAlice ? batonTimeout : undefined
+    );
     return `posted and saw ${peer}'s post, ${landed}`;
   });
 

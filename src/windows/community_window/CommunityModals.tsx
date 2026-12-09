@@ -36,11 +36,16 @@ const CommunityModals: Component<{ vm: CommunityVm }> = (props) => {
           communityId={vm.selectedCommunityId()}
           onClose={() => vm.setShowCreateChannel(false)}
         />
-        <CommunitySettingsModal
-          isOpen={vm.showSettings()}
-          community={vm.activeCommunity()!}
-          onClose={() => vm.setShowSettings(false)}
-        />
+        <Show when={vm.activeCommunity()}>
+          {(community) => (
+            <CommunitySettingsModal
+              isOpen={vm.showSettings()}
+              community={community()}
+              initialMember={vm.settingsMember()}
+              onClose={vm.closeSettings}
+            />
+          )}
+        </Show>
         <Show when={vm.showSearch()}>
           <SearchPanel
             communityId={vm.selectedCommunityId()}
@@ -122,23 +127,30 @@ const CommunityModals: Component<{ vm: CommunityVm }> = (props) => {
         )}
       </Show>
       <Show when={vm.shouldShowOnboarding() && vm.activeCommunity()?.onboardingConfig}>
-        <OnboardingWizard
-          communityId={vm.selectedCommunityId()}
-          config={vm.activeCommunity()!.onboardingConfig!}
-          onComplete={() => {
-            setCommunityState("communities", vm.selectedCommunityId(), "onboardingComplete", true);
-            if (vm.activeCommunity()?.welcomeScreen) {
-              vm.setShowWelcomeForCommunity(vm.selectedCommunityId());
+        {(config) => (
+          <OnboardingWizard
+            communityId={vm.selectedCommunityId()}
+            config={config()}
+            onComplete={() => {
+              setCommunityState(
+                "communities",
+                vm.selectedCommunityId(),
+                "onboardingComplete",
+                true
+              );
+              if (vm.activeCommunity()?.welcomeScreen) {
+                vm.setShowWelcomeForCommunity(vm.selectedCommunityId());
+              }
+            }}
+            onCancel={
+              config().mode === "gated"
+                ? undefined
+                : () => {
+                    void handleSubmitOnboarding(vm.selectedCommunityId(), []);
+                  }
             }
-          }}
-          onCancel={
-            vm.activeCommunity()!.onboardingConfig!.mode === "gated"
-              ? undefined
-              : () => {
-                  void handleSubmitOnboarding(vm.selectedCommunityId(), []);
-                }
-          }
-        />
+          />
+        )}
       </Show>
     </>
   );

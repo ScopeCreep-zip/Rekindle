@@ -10,21 +10,18 @@ import {
   Show,
 } from "solid-js";
 import {
-  handleAssignRole,
   handleBanMember,
   handleRemoveCommunityMember,
   handleServerDeafenMember,
   handleServerMuteMember,
   handleSetCommunityBlock,
   handleTimeoutMember,
-  handleUnassignRole,
   loadCommunityBlocks,
 } from "../../actions/community.actions";
 import { useMembersOnScreen } from "../../hooks/useMembersOnScreen";
 import type { MemberGroup } from "../../ipc/commands/dto";
 import {
   communityState,
-  EVERYONE_ROLE_ID,
   type Member,
   type MembersState,
   type Role,
@@ -45,6 +42,7 @@ interface MemberListProps {
   communityId: string;
   roles: Role[];
   myPseudonymKey: string | null;
+  onOpenRoles: (member: string) => void;
 }
 
 const TIMEOUT_PRESETS: { label: string; seconds: number }[] = [
@@ -129,14 +127,6 @@ const MemberList: Component<MemberListProps> = (props) => {
         : [];
   }
 
-  function toggleRole(pseudonymKey: string, roleId: string, hasRole: boolean): void {
-    if (hasRole) {
-      handleUnassignRole(props.communityId, pseudonymKey, roleId);
-    } else {
-      handleAssignRole(props.communityId, pseudonymKey, roleId);
-    }
-  }
-
   /** The status a member's row draws; an unset status is shown online. */
   function memberStatus(member: Member): string {
     return member.status || "online";
@@ -185,44 +175,21 @@ const MemberList: Component<MemberListProps> = (props) => {
     // re-reads, so the menu follows the verdicts as they change.
     const mod = () => member.moderation;
     const voiceChannelId = () => memberVoiceChannelId(member);
-    const assignableRoles = () =>
-      props.roles.filter((r) => r.id !== EVERYONE_ROLE_ID).sort((a, b) => b.position - a.position);
 
     return (
       <ContextMenu.Portal>
         <ContextMenu.Content class="context-menu">
           {/* Never-hide: drawn always, disabled with this member's reason. */}
-          <ContextMenu.Sub>
-            <ContextMenu.SubTrigger
-              class="context-menu-item"
-              disabled={mod().manageRoles !== null}
-              title={mod().manageRoles ?? undefined}
-            >
-              <SkinGlyph name="shield" class="context-menu-icon" />
-              Manage Roles
-            </ContextMenu.SubTrigger>
-            <ContextMenu.Portal>
-              <ContextMenu.SubContent class="context-menu">
-                <For each={assignableRoles()}>
-                  {(role) => {
-                    const hasRole = () => member.roleIds.includes(role.id);
-                    return (
-                      <ContextMenu.CheckboxItem
-                        class="context-menu-item"
-                        checked={hasRole()}
-                        onChange={() => toggleRole(member.pseudonymKey, role.id, hasRole())}
-                      >
-                        <ContextMenu.ItemIndicator class="context-menu-indicator">
-                          ✓
-                        </ContextMenu.ItemIndicator>
-                        {role.name}
-                      </ContextMenu.CheckboxItem>
-                    );
-                  }}
-                </For>
-              </ContextMenu.SubContent>
-            </ContextMenu.Portal>
-          </ContextMenu.Sub>
+          <ContextMenu.Item
+            class="context-menu-item"
+            data-menu-id="member.roles"
+            disabled={mod().manageRoles !== null}
+            title={mod().manageRoles ?? undefined}
+            onSelect={() => props.onOpenRoles(member.pseudonymKey)}
+          >
+            <SkinGlyph name="shield" class="context-menu-icon" />
+            Roles…
+          </ContextMenu.Item>
 
           {/* Never-hide. */}
           <ContextMenu.Sub>
